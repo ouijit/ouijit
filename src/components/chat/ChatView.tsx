@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { terminalInstances } from '../terminal/terminalRegistry';
@@ -9,6 +9,8 @@ import { ChatComposer } from './ChatComposer';
 import { sendHeldPrompt } from './chatActions';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
 import { restartHomeChat } from './homeChatActions';
+import { useStickToBottom } from './useStickToBottom';
+import { JumpToLatest } from './JumpToLatest';
 import type { ChatBackgroundTask, ChatNode, ChatSessionInfo } from '../../chat/model';
 
 const NO_TASKS: ChatBackgroundTask[] = [];
@@ -23,78 +25,6 @@ function useSession(cardId: string) {
     });
   }, [cardId, session]);
   return session;
-}
-
-const READER_SCROLL_MS = 500;
-const READER_SCROLL_KEYS = new Set(['ArrowUp', 'PageUp', 'Home', ' ']);
-
-/**
- * Follow new output while the reader is at the bottom; leave them be once
- * they scroll up. Output grows between node events too, as a message is
- * revealed, so this follows the content's height rather than the nodes.
- *
- * Only the reader scrolling up lets go: a wheel, a key, a touch or a drag
- * selecting text just before the view moved. A resize, a reflow, or the card being hidden moves it too,
- * and "how far from the bottom" alone would read those as the reader leaving.
- * Sending takes hold again: what was sent, and the reply, are what the reader
- * wants next.
- */
-function useStickToBottom(loaded: boolean, lastSent: string | undefined) {
-  const ref = useRef<HTMLDivElement>(null);
-  const content = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
-  const lastTop = useRef(0);
-  const readerAt = useRef(-Infinity);
-  const onScroll = useCallback(() => {
-    const el = ref.current;
-    if (!el) return;
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-    if (atBottom) pinned.current = true;
-    else if (el.scrollTop < lastTop.current && performance.now() - readerAt.current < READER_SCROLL_MS) {
-      pinned.current = false;
-    }
-    lastTop.current = el.scrollTop;
-  }, []);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const inner = content.current;
-    if (!el || !inner) return;
-    const follow = () => {
-      if (!pinned.current) return;
-      el.scrollTop = el.scrollHeight;
-      lastTop.current = el.scrollTop;
-    };
-    const reading = () => (readerAt.current = performance.now());
-    const onWheel = (event: WheelEvent) => event.deltaY < 0 && reading();
-    const onKey = (event: KeyboardEvent) => READER_SCROLL_KEYS.has(event.key) && reading();
-    const onDrag = (event: PointerEvent) => event.buttons !== 0 && reading();
-    el.addEventListener('wheel', onWheel, { passive: true });
-    el.addEventListener('touchmove', reading, { passive: true });
-    el.addEventListener('keydown', onKey);
-    el.addEventListener('pointermove', onDrag, { passive: true });
-    follow();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(follow);
-    observer?.observe(inner);
-    observer?.observe(el);
-    return () => {
-      observer?.disconnect();
-      el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('touchmove', reading);
-      el.removeEventListener('keydown', onKey);
-      el.removeEventListener('pointermove', onDrag);
-    };
-  }, [loaded]);
-  const sentBefore = useRef(lastSent);
-  useLayoutEffect(() => {
-    if (lastSent === sentBefore.current) return;
-    sentBefore.current = lastSent;
-    const el = ref.current;
-    if (!el) return;
-    pinned.current = true;
-    el.scrollTop = el.scrollHeight;
-    lastTop.current = el.scrollTop;
-  }, [lastSent]);
-  return { ref, content, onScroll };
 }
 
 function StatusLine({ info, cardId, quiet }: { info: ChatSessionInfo; cardId: string; quiet: boolean }) {
@@ -178,7 +108,8 @@ export function ChatView({
   const [held, setHeld] = useState(false);
   const nodes = session?.nodes;
   const lastSent = nodes?.findLast((node) => node.kind === 'user_message' && !node.wake)?.id;
-  const { ref, content, onScroll } = useStickToBottom(Boolean(session), lastSent);
+  const { ref, content, onScroll, away, toBottom } = useStickToBottom(Boolean(session), lastSent);
+  const root = useRef<HTMLDivElement>(null);
 
   const children = useMemo(() => {
     const map = new Map<string | null, ChatNode[]>();
@@ -226,6 +157,7 @@ export function ChatView({
   const top = children.get(null) ?? [];
   return (
     <div
+      ref={root}
       className="flex-1 min-h-0 min-w-0 flex flex-col"
       style={{ background: surface === 'page' ? 'var(--color-background)' : 'var(--color-terminal-bg)' }}
     >
@@ -235,7 +167,7 @@ export function ChatView({
       <div
         ref={ref}
         onScroll={onScroll}
-        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden [overflow-anchor:none]"
+        className="chat-scrollable flex-1 min-h-0 overflow-y-auto overflow-x-hidden [overflow-anchor:none]"
       >
         <div ref={content} className="mx-auto max-w-[52rem] min-w-0 px-6 pt-14 pb-12 flex flex-col gap-3">
           {surface === 'card' && top.length === 0 && info.status !== 'starting' && (
@@ -260,7 +192,8 @@ export function ChatView({
           style={{ background: 'linear-gradient(to top, var(--color-background), transparent)' }}
         />
       )}
-      <div className="mx-auto w-full max-w-[52rem]">
+      <div className="relative mx-auto w-full max-w-[52rem]">
+        <JumpToLatest away={away} onJump={toBottom} root={root} />
         {aboveComposer}
         <ChatComposer cardId={cardId} info={info} focusRef={setFocus} />
       </div>

@@ -13,6 +13,7 @@ import alignRight from '@phosphor-icons/core/assets/regular/align-right.svg?raw'
 import alignTop from '@phosphor-icons/core/assets/regular/align-top.svg?raw';
 import archive from '@phosphor-icons/core/assets/regular/archive.svg?raw';
 import arrowCounterClockwise from '@phosphor-icons/core/assets/regular/arrow-counter-clockwise.svg?raw';
+import arrowDown from '@phosphor-icons/core/assets/regular/arrow-down.svg?raw';
 import arrowLeft from '@phosphor-icons/core/assets/regular/arrow-left.svg?raw';
 import arrowRight from '@phosphor-icons/core/assets/regular/arrow-right.svg?raw';
 import arrowsClockwise from '@phosphor-icons/core/assets/regular/arrows-clockwise.svg?raw';
@@ -127,6 +128,7 @@ export const iconMap: Record<string, string> = {
   'align-top': alignTop,
   archive: archive,
   'arrow-counter-clockwise': arrowCounterClockwise,
+  'arrow-down': arrowDown,
   'arrow-left': arrowLeft,
   'arrow-right': arrowRight,
   'arrows-clockwise': arrowsClockwise,

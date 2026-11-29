@@ -484,9 +484,18 @@ describe('reading back up the transcript', () => {
       scroller.scrollTop = 300;
       fireEvent.scroll(scroller);
 
+      expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeTruthy();
       add({ kind: 'assistant_message', id: 'more', parentId: null, createdAt: 0, text: 'More.', status: 'completed' });
+      height.mockReturnValue(2400);
       grew();
       expect(scroller.scrollTop).toBe(300);
+      // What arrived below is marked on the way back down, which follows again once taken.
+      fireEvent.click(screen.getByRole('button', { name: 'Jump to new messages' }));
+      expect(scroller.scrollTop).toBe(2400);
+      expect(screen.queryByRole('button', { name: /^Jump to/ })).toBeNull();
+      fireEvent.wheel(scroller, { deltaY: -120 });
+      scroller.scrollTop = 300;
+      fireEvent.scroll(scroller);
       // A message that only wakes Chat is not the reader's.
       add({
         kind: 'user_message',
@@ -509,7 +518,7 @@ describe('reading back up the transcript', () => {
         attachments: [],
         delivery: 'prompt',
       });
-      expect(scroller.scrollTop).toBe(2000);
+      expect(scroller.scrollTop).toBe(2400);
     } finally {
       height.mockRestore();
       vi.unstubAllGlobals();

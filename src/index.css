@@ -65,6 +65,24 @@ textarea,
   @apply bg-transparent;
 }
 
+/* A chat's scrollbar shows only while the reader scrolls it, as macOS overlay scrollbars do. */
+.chat-scrollable::-webkit-scrollbar {
+  width: 6px;
+}
+
+.chat-scrollable::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: transparent;
+}
+
+.chat-scrollable[data-scrolling]::-webkit-scrollbar-thumb {
+  background: var(--terminal-scrollbar);
+}
+
+.chat-scrollable[data-scrolling]::-webkit-scrollbar-thumb:hover {
+  background: var(--terminal-scrollbar-hover);
+}
+
 .settings-scrollable::-webkit-scrollbar {
   width: 6px;
 }
