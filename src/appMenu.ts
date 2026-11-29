@@ -1,4 +1,4 @@
-import { app, Menu, shell, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, Menu, shell, type BaseWindow, type MenuItemConstructorOptions } from 'electron';
 import { folderName } from './utils/folderName';
 import { DOCS_URL, ISSUES_URL } from './constants/links';
 
@@ -24,6 +24,29 @@ function devInstanceItem({ devServerUrl, appPath }: AppMenuOptions): MenuItemCon
   const worktreeName = folderName(appPath);
   const label = port ? `Dev instance: ${worktreeName} · :${port}` : `Dev instance: ${worktreeName}`;
   return [{ type: 'separator' }, { label, enabled: false }];
+}
+
+/**
+ * Zoom's roles act on whatever has focus, which in a browser tab is its
+ * `<webview>`: the page there takes the keys and the window never zooms.
+ * These zoom the window itself, whatever inside it has focus.
+ */
+function zoomItems(): MenuItemConstructorOptions[] {
+  const zoom = (change: (level: number) => number) => (_item: unknown, window: BaseWindow | undefined) => {
+    if (window instanceof BrowserWindow) window.webContents.setZoomLevel(change(window.webContents.getZoomLevel()));
+  };
+  return [
+    { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: zoom(() => 0) },
+    { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: zoom((level) => level + 0.5) },
+    {
+      label: 'Zoom In',
+      accelerator: 'CmdOrCtrl+=',
+      click: zoom((level) => level + 0.5),
+      visible: false,
+      acceleratorWorksWhenHidden: true,
+    },
+    { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: zoom((level) => level - 0.5) },
+  ];
 }
 
 /**
@@ -55,7 +78,18 @@ export function buildAppMenu(options: AppMenuOptions): Menu {
       : []),
     { role: 'fileMenu' },
     { role: 'editMenu' },
-    { role: 'viewMenu' },
+    {
+      label: 'View',
+      submenu: [
+        { role: 'reload' },
+        { role: 'forceReload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        ...zoomItems(),
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
     { role: 'windowMenu' },
     {
       role: 'help',
