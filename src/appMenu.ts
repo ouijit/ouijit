@@ -33,16 +33,23 @@ function zoomItems(): MenuItemConstructorOptions[] {
   const zoom = (direction: ZoomDirection) => (_item: unknown, window: BaseWindow | undefined) => {
     if (window instanceof BrowserWindow) zoomFocused(window, direction);
   };
+  // Only macOS fires a hidden item's accelerator, so elsewhere the visible one is the unshifted key.
+  const zoomIn: MenuItemConstructorOptions[] =
+    process.platform === 'darwin'
+      ? [
+          { label: 'Zoom In', accelerator: 'Cmd+Plus', click: zoom('in') },
+          {
+            label: 'Zoom In',
+            accelerator: 'Cmd+=',
+            click: zoom('in'),
+            visible: false,
+            acceleratorWorksWhenHidden: true,
+          },
+        ]
+      : [{ label: 'Zoom In', accelerator: 'Ctrl+=', click: zoom('in') }];
   return [
     { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: zoom('reset') },
-    { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: zoom('in') },
-    {
-      label: 'Zoom In',
-      accelerator: 'CmdOrCtrl+=',
-      click: zoom('in'),
-      visible: false,
-      acceleratorWorksWhenHidden: true,
-    },
+    ...zoomIn,
     { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: zoom('out') },
   ];
 }
