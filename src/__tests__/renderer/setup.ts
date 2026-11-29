@@ -87,6 +87,8 @@ const mockApi = {
   setProjectIconColor: vi.fn().mockResolvedValue({ success: true }),
   onFullscreenChange: vi.fn().mockReturnValue(() => {}),
   onNavigate: vi.fn().mockReturnValue(() => {}),
+  onZoom: vi.fn().mockReturnValue(() => {}),
+  zoomWindow: vi.fn().mockResolvedValue(undefined),
   getPathForFile: vi.fn().mockReturnValue(''),
   homePath: vi.fn().mockResolvedValue('/Users/test'),
   getDefaultProjectsFolder: vi.fn().mockResolvedValue('/Users/test/Ouijit'),

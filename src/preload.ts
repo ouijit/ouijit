@@ -277,6 +277,9 @@ contextBridge.exposeInMainWorld('api', {
 
   onFullscreenChange: (callback: (isFullscreen: boolean) => void) => typedListen('fullscreen-change', callback),
   onNavigate: (callback: (direction: 'back' | 'forward') => void) => typedListen('navigate', callback),
+  onZoom: (callback: (direction: import('./types').ZoomDirection, windowLevel: number) => void) =>
+    typedListen('zoom', callback),
+  zoomWindow: (direction: import('./types').ZoomDirection) => typedInvoke('window:zoom', direction),
 
   agentHooks: {
     onStatus: (callback: (ptyId: string, status: string) => void) => typedListen('agent-hook-status', callback),

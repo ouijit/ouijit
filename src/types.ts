@@ -639,6 +639,10 @@ export interface ElectronAPI {
   setProjectIconColor(projectPath: string, color: string | null): Promise<{ success: boolean }>;
   onFullscreenChange(callback: (isFullscreen: boolean) => void): () => void;
   onNavigate(callback: (direction: 'back' | 'forward') => void): () => void;
+  /** Zoom pressed, with the window's zoom level for a browser tab's Actual Size. */
+  onZoom(callback: (direction: ZoomDirection, windowLevel: number) => void): () => void;
+  /** Zoom the window, keeping each browser tab's own zoom on top of it. */
+  zoomWindow(direction: ZoomDirection): Promise<void>;
   /** Listen for app update availability (Linux only) */
   onUpdateAvailable(callback: (info: { version: string; url: string }) => void): () => void;
   /** Listen for a spawned shell that has no integration provider (fish/zsh/bash are integrated) */
@@ -1279,3 +1283,6 @@ declare global {
     api: ElectronAPI;
   }
 }
+
+/** Zoom In, Zoom Out or Actual Size, from the View menu or its keys. */
+export type ZoomDirection = 'in' | 'out' | 'reset';

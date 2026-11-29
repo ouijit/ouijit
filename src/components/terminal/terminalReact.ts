@@ -283,6 +283,13 @@ export function setTerminalFontSize(size: number | null): void {
   applyCachedFontToAll();
 }
 
+/** Zoom pressed in a terminal: a pixel at a time on the Font size setting, every terminal at once. */
+export function zoomTerminalFont(direction: 'in' | 'out' | 'reset'): void {
+  const size = direction === 'reset' ? null : Math.max(6, cachedTerminalFontSize + (direction === 'in' ? 1 : -1));
+  setTerminalFontSize(size);
+  void window.api.globalSettings.set('terminal:font-size', size == null ? '' : String(size));
+}
+
 // ── Git status refresh scheduling ────────────────────────────────────
 
 const pendingTerminalGitRefreshes = new Map<string, ReturnType<typeof setTimeout>>();

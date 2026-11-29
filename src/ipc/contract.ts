@@ -297,6 +297,7 @@ export interface IpcInvokeContract {
 
   // ── Health ───────────────────────────────────────────────────────────
   'health:check': { args: []; return: HealthStatus };
+  'window:zoom': { args: [direction: import('../types').ZoomDirection]; return: void };
 
   // ── Sandbox (cross-provider) ─────────────────────────────────────────
   'sandbox:status': { args: [projectPath: string]; return: SandboxProviderStatus[] };
@@ -558,6 +559,8 @@ export interface IpcPushContract {
   'fullscreen-change': { args: [isFullscreen: boolean] };
   /** A swipe across the trackpad, or the back or forward key a Windows mouse sends as an app command. */
   navigate: { args: [direction: 'back' | 'forward'] };
+  /** Zoom pressed, for whatever has focus: a browser tab, a terminal, or else the window. */
+  zoom: { args: [direction: import('../types').ZoomDirection, windowLevel: number] };
   'agent-hook-status': { args: [ptyId: string, status: import('../hookStatus').HookStatus] };
   'cli:panel-op': { args: [op: CliPanelOp] };
   'cli:tag-op': { args: [op: CliTagOp] };

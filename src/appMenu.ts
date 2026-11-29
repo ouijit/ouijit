@@ -1,6 +1,8 @@
 import { app, BrowserWindow, Menu, shell, type BaseWindow, type MenuItemConstructorOptions } from 'electron';
 import { folderName } from './utils/folderName';
 import { DOCS_URL, ISSUES_URL } from './constants/links';
+import { zoomFocused } from './windowZoom';
+import type { ZoomDirection } from './types';
 
 interface AppMenuOptions {
   /** Vite dev-server URL — truthy only in dev (`npm start`), undefined in packaged builds. */
@@ -26,26 +28,22 @@ function devInstanceItem({ devServerUrl, appPath }: AppMenuOptions): MenuItemCon
   return [{ type: 'separator' }, { label, enabled: false }];
 }
 
-/**
- * Zoom's roles act on whatever has focus, which in a browser tab is its
- * `<webview>`: the page there takes the keys and the window never zooms.
- * These zoom the window itself, whatever inside it has focus.
- */
+/** Zoom's roles zoom only the window; these zoom what has focus, a browser tab or a terminal included. */
 function zoomItems(): MenuItemConstructorOptions[] {
-  const zoom = (change: (level: number) => number) => (_item: unknown, window: BaseWindow | undefined) => {
-    if (window instanceof BrowserWindow) window.webContents.setZoomLevel(change(window.webContents.getZoomLevel()));
+  const zoom = (direction: ZoomDirection) => (_item: unknown, window: BaseWindow | undefined) => {
+    if (window instanceof BrowserWindow) zoomFocused(window, direction);
   };
   return [
-    { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: zoom(() => 0) },
-    { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: zoom((level) => level + 0.5) },
+    { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: zoom('reset') },
+    { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: zoom('in') },
     {
       label: 'Zoom In',
       accelerator: 'CmdOrCtrl+=',
-      click: zoom((level) => level + 0.5),
+      click: zoom('in'),
       visible: false,
       acceleratorWorksWhenHidden: true,
     },
-    { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: zoom((level) => level - 0.5) },
+    { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: zoom('out') },
   ];
 }
 

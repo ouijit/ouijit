@@ -1,5 +1,5 @@
 import { BrowserWindow } from 'electron';
-import { typedPush } from './helpers';
+import { typedHandle, typedPush } from './helpers';
 import { startHookServer, stopHookServer, installWrapper, migrateFromSettingsHooks } from '../hookServer';
 import { cleanupAllPtys } from '../ptyManager';
 import { registerSandboxProviders, cleanupSandboxProviders } from '../sandbox';
@@ -23,6 +23,7 @@ import { registerDecisionHandlers } from './handlers/decisions';
 import { chatHost } from '../chat/host';
 import { initCliPanels } from '../cliPanels';
 import { setLensAnnouncer } from '../lens/announce';
+import { zoomWindow } from '../windowZoom';
 
 /**
  * Registers all IPC handlers for the main process.
@@ -57,6 +58,7 @@ export async function registerIpcHandlers(mainWindow: BrowserWindow): Promise<vo
   registerDecisionHandlers(mainWindow);
   initCliPanels(mainWindow);
   setLensAnnouncer((change) => typedPush(mainWindow, 'lens:changed', change));
+  typedHandle('window:zoom', (direction) => zoomWindow(mainWindow, direction));
 }
 
 export function cleanupIpc(): void {

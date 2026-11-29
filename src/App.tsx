@@ -23,6 +23,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { openProjectPage } from './components/navigation';
 import { installCaptureNavigator } from './capture/navigator';
 import { hydrateTerminalFont } from './components/terminal/terminalReact';
+import { listenForZoom } from './components/zoom';
 import { reconnectOrphanedSessions } from './components/terminal/terminalActions';
 import { reconnectChatSessions } from './components/chat/chatActions';
 import { hydrateNotificationSettings } from './utils/notifications';
@@ -122,6 +123,8 @@ export function App() {
   useEffect(() => {
     hydrateTerminalFont();
   }, []);
+
+  useEffect(() => listenForZoom(), []);
 
   // Hydrate the ready-audio toggle so notifyReady reads it without an async call.
   useEffect(() => {
