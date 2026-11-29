@@ -447,7 +447,7 @@ describe('chat view', () => {
 });
 
 describe('reading back up the transcript', () => {
-  test('lets the view stay where it was as output arrives, and takes it back to the bottom when a message is sent', () => {
+  test('keeps following until the reader scrolls up, then stays where they are as output arrives, and goes back down when a message is sent', () => {
     const shown: ChatNode[] = [...NODES];
     const add = (node: ChatNode) =>
       act(() => {
@@ -456,14 +456,36 @@ describe('reading back up the transcript', () => {
       });
     act(() => useChatStore.getState().adopt({ info: INFO, nodes: [...shown], seq: 0 }));
     const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
+    // jsdom has no layout, so the content growing is said by hand.
+    const observers: ResizeObserverCallback[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          observers.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const grew = () => act(() => observers.forEach((callback) => callback([], {} as ResizeObserver)));
     try {
       const { container } = render(<ChatView cardId={ID} />);
       const scroller = container.querySelector<HTMLElement>('.overflow-y-auto')!;
       expect(scroller.scrollTop).toBe(2000);
+
+      // Moved without the reader, as a resize or the card being hidden moves it, it goes on following.
+      scroller.scrollTop = 0;
+      fireEvent.scroll(scroller);
+      grew();
+      expect(scroller.scrollTop).toBe(2000);
+
+      fireEvent.wheel(scroller, { deltaY: -120 });
       scroller.scrollTop = 300;
       fireEvent.scroll(scroller);
 
       add({ kind: 'assistant_message', id: 'more', parentId: null, createdAt: 0, text: 'More.', status: 'completed' });
+      grew();
       expect(scroller.scrollTop).toBe(300);
       // A message that only wakes Chat is not the reader's.
       add({
@@ -490,6 +512,7 @@ describe('reading back up the transcript', () => {
       expect(scroller.scrollTop).toBe(2000);
     } finally {
       height.mockRestore();
+      vi.unstubAllGlobals();
     }
   });
 });

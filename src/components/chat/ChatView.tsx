@@ -25,27 +25,34 @@ function useSession(cardId: string) {
   return session;
 }
 
+const READER_SCROLL_MS = 500;
+const READER_SCROLL_KEYS = new Set(['ArrowUp', 'PageUp', 'Home', ' ']);
+
 /**
  * Follow new output while the reader is at the bottom; leave them be once
  * they scroll up. Output grows between node events too, as a message is
  * revealed, so this follows the content's height rather than the nodes.
  *
- * Only a move up lets go. The scroll event from following lands a frame
- * later, by when more may have arrived, so "how far from the bottom" alone
- * would read new output as the reader having scrolled away. Sending takes
- * hold again: what was sent, and the reply, are what the reader wants next.
+ * Only the reader scrolling up lets go: a wheel, a key, a touch or a drag
+ * selecting text just before the view moved. A resize, a reflow, or the card being hidden moves it too,
+ * and "how far from the bottom" alone would read those as the reader leaving.
+ * Sending takes hold again: what was sent, and the reply, are what the reader
+ * wants next.
  */
 function useStickToBottom(loaded: boolean, lastSent: string | undefined) {
   const ref = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const lastTop = useRef(0);
+  const readerAt = useRef(-Infinity);
   const onScroll = useCallback(() => {
     const el = ref.current;
     if (!el) return;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
     if (atBottom) pinned.current = true;
-    else if (el.scrollTop < lastTop.current) pinned.current = false;
+    else if (el.scrollTop < lastTop.current && performance.now() - readerAt.current < READER_SCROLL_MS) {
+      pinned.current = false;
+    }
     lastTop.current = el.scrollTop;
   }, []);
   useLayoutEffect(() => {
@@ -57,12 +64,25 @@ function useStickToBottom(loaded: boolean, lastSent: string | undefined) {
       el.scrollTop = el.scrollHeight;
       lastTop.current = el.scrollTop;
     };
+    const reading = () => (readerAt.current = performance.now());
+    const onWheel = (event: WheelEvent) => event.deltaY < 0 && reading();
+    const onKey = (event: KeyboardEvent) => READER_SCROLL_KEYS.has(event.key) && reading();
+    const onDrag = (event: PointerEvent) => event.buttons !== 0 && reading();
+    el.addEventListener('wheel', onWheel, { passive: true });
+    el.addEventListener('touchmove', reading, { passive: true });
+    el.addEventListener('keydown', onKey);
+    el.addEventListener('pointermove', onDrag, { passive: true });
     follow();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(follow);
-    observer.observe(inner);
-    observer.observe(el);
-    return () => observer.disconnect();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(follow);
+    observer?.observe(inner);
+    observer?.observe(el);
+    return () => {
+      observer?.disconnect();
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('touchmove', reading);
+      el.removeEventListener('keydown', onKey);
+      el.removeEventListener('pointermove', onDrag);
+    };
   }, [loaded]);
   const sentBefore = useRef(lastSent);
   useLayoutEffect(() => {
