@@ -102,8 +102,9 @@ function placesEntry(
 }
 
 /**
- * Resume, with New chat and New terminal where chat offers them, in the
+ * Open, with New chat and New terminal where chat offers them, in the
  * project's default place; the other places offer the same behind a row.
+ * From one of the task's own sessions, Open is Open another.
  */
 export function openEntries(
   sandboxProviders: SandboxBackendId[],
@@ -112,16 +113,21 @@ export function openEntries(
   projectDefault: SandboxProviderId,
   started = true,
   opensAsChat = false,
+  another = false,
 ): ContextMenuEntry[] {
   const chat = useHomeChatStore.getState().enabled;
   const sessions = (place: SandboxProviderId): ContextMenuItem[] => {
     const list: ContextMenuItem[] = [
-      { label: started ? 'Resume' : 'Start', icon: 'play', onClick: () => actions.openTerminal(place) },
+      {
+        label: !started ? 'Start' : another ? 'Open another' : 'Open',
+        icon: 'play',
+        onClick: () => actions.openTerminal(place),
+      },
     ];
     const open = actions.openSession;
     if (chat && open && started) {
       list.push({ label: 'New chat', icon: 'chat-circle', onClick: () => open('chat', place) });
-      // Resuming opens a terminal anyway where tasks open in one.
+      // Open starts a terminal anyway where tasks open in one.
       if (opensAsChat) {
         list.push({ label: 'New terminal', icon: 'terminal', onClick: () => open('terminal', place) });
       }
@@ -146,7 +152,7 @@ export function openEntries(
   if (elsewhere.length > 0) entries.push(placesEntry(elsewhere, sessions));
   const apps: ContextMenuEntry[] = [{ label: 'Editor', icon: 'code', onClick: actions.openEditor }];
   if (hasWorktree) apps.push({ label: FILE_MANAGER_NAME, icon: 'folder-open', onClick: actions.openFolder });
-  entries.push({ separator: true }, { label: 'Open in', icon: 'arrow-square-out', submenu: apps });
+  entries.push({ separator: true }, { label: 'Open with', icon: 'arrow-square-out', submenu: apps });
   return entries;
 }
 

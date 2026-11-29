@@ -584,7 +584,9 @@ describe('creating from the sidebar', () => {
     fireEvent.click(row(section('Projects'), 'Ship it'));
     await waitFor(() => expect(front()).toBe(ship));
 
-    // A task's row has the board card's menu, from its "…" as from right-click: Resume adds to its stack.
+    // A task's row has the board card's menu, from its "…" as from right-click: Open shows what it has open.
+    act(() => useAppStore.getState().openPage(ALPHA.path, 'board'));
+    await waitFor(() => expect(front()).toBeUndefined());
     const shipRow = row(section('Projects'), 'Ship it').closest<HTMLElement>('[data-sidebar-row]')!;
     fireEvent.click(within(shipRow).getByRole('button', { name: 'More for Ship it' }));
     const menu = await waitFor(() => {
@@ -593,10 +595,10 @@ describe('creating from the sidebar', () => {
       return open;
     });
     expect(within(menu).getByText('Move to')).toBeTruthy();
-    fireEvent.click(within(menu).getByText('Resume'));
-    await waitFor(() => expect(cards()).toHaveLength(2));
-    const second = front()!;
-    expect(display(second)).toMatchObject({ taskId: 8, projectPath: ALPHA.path });
+    fireEvent.click(within(menu).getByText('Open'));
+    await waitFor(() => expect(front()).toBe(ship));
+    expect(cards()).toHaveLength(1);
+    const second = await spawn(ALPHA.path, 8);
 
     // A terminal under it can be renamed in place.
     await waitFor(() => expect(document.querySelector('.context-menu')).toBeNull());
@@ -666,7 +668,7 @@ describe('creating from the sidebar', () => {
 });
 
 describe('opening a task as a chat', () => {
-  test('Resume in a sandbox starts a chat there rather than resuming one on the host', async () => {
+  test('Open in a sandbox starts a chat there rather than resuming one on the host', async () => {
     vi.mocked(window.api.sandbox.status).mockResolvedValue([
       { providerId: 'nono', available: true } satisfies SandboxProviderStatus,
     ]);
@@ -711,7 +713,7 @@ describe('opening a task as a chat', () => {
       if (!open) throw new Error('the menu did not open');
       return open;
     });
-    fireEvent.click(within(menu).getByText('Resume in Sandbox'));
+    fireEvent.click(within(menu).getByText('Open in Sandbox'));
     await waitFor(() => expect(window.api.chat.start).toHaveBeenCalled());
     const started = vi.mocked(window.api.chat.start).mock.calls[0][0];
     expect(started).toMatchObject({ taskId: 8, sandbox: 'nono' });

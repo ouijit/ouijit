@@ -132,7 +132,7 @@ export function ResumeBanner() {
     >
       <div className="flex items-center gap-3 px-5 py-3">
         <div className="flex flex-col min-w-0 flex-1">
-          <span className="text-sm text-text-primary leading-tight">Resume last session</span>
+          <span className="text-sm text-text-primary leading-tight">Pick up where you left off</span>
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
@@ -162,7 +162,7 @@ export function ResumeBanner() {
             disabled={resuming}
             className="px-4 py-1.5 text-xs font-medium text-accent-ink bg-accent rounded-full hover:bg-accent-hover active:scale-[0.98] transition-all duration-150 disabled:opacity-60"
           >
-            {resuming ? 'Resuming…' : 'Resume'}
+            {resuming ? 'Reopening…' : 'Reopen'}
           </button>
         </div>
       </div>

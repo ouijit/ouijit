@@ -1,5 +1,5 @@
 /**
- * The Resume and Open in entries shared by the kanban card and the terminal
+ * The Open and Open with entries shared by the kanban card and the terminal
  * header, plus the file-manager reveal they delegate to.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -42,10 +42,10 @@ describe('resuming and opening a task', () => {
     const acts = actions();
     const entries = openEntries(['nono', 'custom'], true, acts, 'custom');
     expect(outline(entries)).toEqual([
-      'Resume',
-      'Resume in',
-      ['Host', 'Sandbox'],
+      'Open',
       'Open in',
+      ['Host', 'Sandbox'],
+      'Open with',
       ['Editor', FILE_MANAGER_NAME],
     ]);
     clickAll(entries);
@@ -57,25 +57,25 @@ describe('resuming and opening a task', () => {
 
     // One other place is named outright rather than behind a submenu.
     expect(outline(openEntries(['nono'], true, actions(), 'none'))).toEqual([
-      'Resume',
-      'Resume in Sandbox',
-      'Open in',
+      'Open',
+      'Open in Sandbox',
+      'Open with',
       ['Editor', FILE_MANAGER_NAME],
     ]);
-    expect(outline(openEntries(['nono'], true, actions(), 'nono'))).toContain('Resume on Host');
+    expect(outline(openEntries(['nono'], true, actions(), 'nono'))).toContain('Open on Host');
 
     // A to-do has nothing to resume yet, so it is started.
     expect(outline(openEntries(['nono'], false, actions(), 'none', false))).toEqual([
       'Start',
       'Start in Sandbox',
-      'Open in',
+      'Open with',
       ['Editor'],
     ]);
 
     // With one place there is nowhere else to resume, and with no worktree on
-    // disk there is nothing for the file manager to show. Resuming and the
+    // disk there is nothing for the file manager to show. Opening and the
     // editor create one, so they stay.
-    expect(outline(openEntries([], false, actions(), 'none'))).toEqual(['Resume', 'Open in', ['Editor']]);
+    expect(outline(openEntries([], false, actions(), 'none'))).toEqual(['Open', 'Open with', ['Editor']]);
   });
 });
 
@@ -83,15 +83,15 @@ describe('adding to a task', () => {
   it('offers a new chat beside what the task has once chat is on, a terminal where tasks open as chats, and the same in each other place', () => {
     useHomeChatStore.setState({ enabled: false });
     expect(outline(openEntries([], true, actions(), 'none'))).toEqual([
-      'Resume',
-      'Open in',
+      'Open',
+      'Open with',
       ['Editor', FILE_MANAGER_NAME],
     ]);
 
     useHomeChatStore.setState({ enabled: true });
     const acts = actions();
     const entries = openEntries([], true, acts, 'none');
-    expect(outline(entries)).toEqual(['Resume', 'New chat', 'Open in', ['Editor', FILE_MANAGER_NAME]]);
+    expect(outline(entries)).toEqual(['Open', 'New chat', 'Open with', ['Editor', FILE_MANAGER_NAME]]);
     (entries[1] as ContextMenuItem).onClick();
     expect(acts.openSession).toHaveBeenCalledWith('chat', 'none');
 
@@ -99,12 +99,12 @@ describe('adding to a task', () => {
     const placed = actions();
     const anywhere = openEntries(['nono'], true, placed, 'none', true, true);
     expect(outline(anywhere)).toEqual([
-      'Resume',
+      'Open',
       'New chat',
       'New terminal',
       'In Sandbox',
-      ['Resume', 'New chat', 'New terminal'],
-      'Open in',
+      ['Open', 'New chat', 'New terminal'],
+      'Open with',
       ['Editor', FILE_MANAGER_NAME],
     ]);
     clickAll(anywhere);
@@ -118,18 +118,18 @@ describe('adding to a task', () => {
 
     // More than one other place is a row each, under one.
     expect(outline(openEntries(['nono', 'custom'], true, actions(), 'none', true, true))).toEqual([
-      'Resume',
+      'Open',
       'New chat',
       'New terminal',
       'In a sandbox',
-      ['Sandbox', ['Resume', 'New chat', 'New terminal'], 'Custom', ['Resume', 'New chat', 'New terminal']],
-      'Open in',
+      ['Sandbox', ['Open', 'New chat', 'New terminal'], 'Custom', ['Open', 'New chat', 'New terminal']],
+      'Open with',
       ['Editor', FILE_MANAGER_NAME],
     ]);
     expect(outline(openEntries(['nono', 'custom'], true, actions(), 'nono'))).toContain('Elsewhere');
 
     // A to-do is started first, the way the setting says.
-    expect(outline(openEntries([], false, actions(), 'none', false))).toEqual(['Start', 'Open in', ['Editor']]);
+    expect(outline(openEntries([], false, actions(), 'none', false))).toEqual(['Start', 'Open with', ['Editor']]);
     useHomeChatStore.setState({ enabled: false });
   });
 
@@ -157,11 +157,11 @@ describe('adding to a task', () => {
     const open = vi.fn();
     const entries = openEntries([], true, { ...actions(), earlierChats: { chats, open } }, 'none');
     expect(outline(entries)).toEqual([
-      'Resume',
+      'Open',
       'New chat',
       'Earlier chats',
       ['Make the login form remember the last email', 'Fix the flaky test'],
-      'Open in',
+      'Open with',
       ['Editor', FILE_MANAGER_NAME],
     ]);
     (entries[2] as { submenu: ContextMenuItem[] }).submenu[1].onClick();

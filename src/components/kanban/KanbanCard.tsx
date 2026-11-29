@@ -166,7 +166,7 @@ export const KanbanCard = memo(function KanbanCard({
         moveToEntry(bulkActions),
         { separator: true },
         {
-          label: 'Resume',
+          label: 'Open',
           icon: 'play',
           onClick: () => {
             const store = useProjectStore.getState();

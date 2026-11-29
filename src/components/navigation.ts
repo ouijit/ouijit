@@ -205,13 +205,34 @@ export async function openTaskShell(
   });
 }
 
-/** Another terminal in a task's worktree, as the board opens one, shown in front of `stack` or its own. */
+/** The task's session in `place`, or anywhere, nearest the front: what Open shows rather than starting another. */
+export function openTaskSessionIn(
+  projectPath: string,
+  taskNumber: number,
+  place?: SandboxProviderId,
+): string | undefined {
+  const state = useTerminalStore.getState();
+  return stackMembers(state, stackOf({ ptyId: '', projectPath, taskId: taskNumber })).find((id) => {
+    const display = state.displayStates[id];
+    return display && !display.exited && (place === undefined || (display.sandboxProvider ?? 'none') === place);
+  });
+}
+
+/**
+ * Open, as the task menu offers it: the task's session in that place, or one
+ * started there, in front of `stack` or its own. `another` always starts one.
+ */
 export async function openTaskTerminal(
   projectPath: string,
   task: TaskWithWorkspace,
   sandboxProvider?: SandboxProviderId,
-  stack?: string,
+  { stack, another = false }: { stack?: string; another?: boolean } = {},
 ): Promise<void> {
+  const open = another ? undefined : openTaskSessionIn(projectPath, task.taskNumber, sandboxProvider);
+  if (open) {
+    useAppStore.getState().showTerminal(open, stack);
+    return;
+  }
   if (!(await openTaskShell(projectPath, task, { mode: 'resume', sandbox: sandboxProvider }))) return;
   const [front] = useTerminalStore.getState().order;
   if (front) useAppStore.getState().showTerminal(front, stack);

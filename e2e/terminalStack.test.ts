@@ -124,7 +124,7 @@ test('the sidebar navigates: a board from its project row, a terminal from the b
 
     relaunched = await launchApp(userDataDir);
     const page = await relaunched.firstWindow();
-    await page.getByRole('button', { name: 'Resume', exact: true }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Reopen', exact: true }).click({ timeout: 20_000 });
     await expect.poll(() => projectOrder(page, projects), { timeout: 30_000 }).toEqual(beforeQuit);
   } finally {
     await relaunched?.close().catch(() => {});

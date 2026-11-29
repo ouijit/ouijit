@@ -84,7 +84,7 @@ export const TerminalHeader = memo(function TerminalHeader({
     if (!instance) return [];
     const items: ContextMenuEntry[] = [];
 
-    // A task terminal shares the task's context menu (Resume / Move to /
+    // A task terminal shares the task's context menu (Open / Move to /
     // Branch), so it stays identical to the kanban card. It adds terminal-scoped
     // items — Rename terminal, Close Task — that the card has no notion of.
     if (isTaskTerminal) {
@@ -92,7 +92,7 @@ export const TerminalHeader = memo(function TerminalHeader({
       const actions: TaskMenuActions = {
         openTerminal: (provider) => {
           if (task) {
-            void openTaskTerminal(projectPath, task, provider);
+            void openTaskTerminal(projectPath, task, provider, { another: true });
             return;
           }
           addProjectTerminal(projectPath, undefined, {
@@ -140,6 +140,7 @@ export const TerminalHeader = memo(function TerminalHeader({
           getProjectConfig(projectPath)?.defaultSandbox ?? 'none',
           task?.status !== 'todo',
           tasksOpenAsChat(projectPath),
+          true,
         ),
       );
       items.push({ separator: true });

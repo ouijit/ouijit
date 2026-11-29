@@ -481,7 +481,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
           tooltip={rowTooltip(taskTitle, projectName, 'No terminal open')}
           bright={false}
           faint
-          onClick={pick(at, () => void openTaskTerminal(projectPath, task, undefined, ownStack))}
+          onClick={pick(at, () => void openTaskTerminal(projectPath, task, undefined, { stack: ownStack }))}
           onContextMenu={rowMenu(at, openMenu(null))}
           rename={commitAndClose(taskRename)}
         />
@@ -792,8 +792,8 @@ export function GroupRows({
     for (const idle of waking) units.push(stackOf({ ptyId: '', projectPath: idle.projectPath, taskId: idle.taskId }));
     if (units.length === 0) return;
     const stack = stackFrom(units);
-    void Promise.all(waking.map((idle) => openTaskTerminal(idle.projectPath, idle.task, undefined, stack))).then(() =>
-      showInListOrder(stack, projectOrder, idleIn),
+    void Promise.all(waking.map((idle) => openTaskTerminal(idle.projectPath, idle.task, undefined, { stack }))).then(
+      () => showInListOrder(stack, projectOrder, idleIn),
     );
   };
 

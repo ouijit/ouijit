@@ -189,7 +189,7 @@ describe('the resume banner', () => {
     expect(screen.getByText('Plan the release')).toBeTruthy();
     expect(screen.getByText('Build')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
     await waitFor(() => expect(useAppStore.getState().selection).toEqual({ kind: 'chat' }));
     expect(addProjectTerminal).toHaveBeenCalledTimes(1);
   });

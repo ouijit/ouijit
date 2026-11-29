@@ -39,7 +39,7 @@ export async function showTask(projectPath: string, taskNumber: number): Promise
     return front;
   }
   if (task?.branch && task.worktreePath) {
-    await openTaskTerminal(projectPath, task, undefined, unit);
+    await openTaskTerminal(projectPath, task, undefined, { stack: unit });
     return stackMembers(useTerminalStore.getState(), unit)[0] ?? null;
   }
   await openProjectPage(projectPath, 'board');

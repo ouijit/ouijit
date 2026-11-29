@@ -16,7 +16,7 @@ const isMac = navigator.platform.toLowerCase().includes('mac');
 /** What running a held hook does to its task, in a word. */
 export const HOOK_VERB: Record<string, string> = {
   start: 'Start',
-  continue: 'Resume',
+  continue: 'Open',
   review: 'Review',
   done: 'Finish',
 };

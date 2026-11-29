@@ -120,9 +120,9 @@ test('project mode: terminals, kanban, context menu, and task lifecycle', async 
 
   const contextMenu = appPage.locator('.context-menu--visible');
   await expect(contextMenu).toBeVisible({ timeout: 5_000 });
-  // A to-do is started rather than resumed.
+  // A to-do is started rather than opened.
   await expect(contextMenu.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
-  await expect(contextMenu.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0);
+  await expect(contextMenu.getByRole('button', { name: 'Open', exact: true })).toHaveCount(0);
 
   // "Move to ▸" carries the column moves plus the danger Trash entry.
   await contextMenu.getByRole('button', { name: 'Move to', exact: true }).hover();
@@ -347,7 +347,7 @@ test('missing worktree: recovery dialog recreates worktree on open', async ({ ap
 
   // Try to open the task again — should show recovery dialog
   await ipCard.click({ button: 'right' });
-  await appPage.locator('.context-menu--visible').getByRole('button', { name: 'Resume', exact: true }).click();
+  await appPage.locator('.context-menu--visible').getByRole('button', { name: 'Open', exact: true }).click();
 
   // Recovery dialog should appear
   const recoveryDialog = appPage.locator('[data-testid="dialog-overlay"][data-visible="true"] [data-testid="dialog"]');

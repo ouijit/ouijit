@@ -40,7 +40,7 @@ import { CombinedHookConfigDialog } from '../dialogs/CombinedHookConfigDialog';
 import { ensureWorktree } from '../../services/worktreeRecovery';
 import { Icon } from '../terminal/Icon';
 import { buildChainMap, isDescendantOf } from '../../utils/taskChain';
-import { focusTerminal, openTaskShell } from '../navigation';
+import { focusTerminal, openTaskSessionIn, openTaskShell } from '../navigation';
 
 const COLUMN_ORDER: TaskStatus[] = ['todo', 'in_progress', 'in_review', 'done'];
 const COLUMNS: { status: TaskStatus; label: string }[] = COLUMN_ORDER.map((status) => ({
@@ -511,7 +511,9 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
 
   const handleOpenTerminal = useCallback(
     async (task: TaskWithWorkspace, sandboxProvider?: SandboxProviderId) => {
-      if (await openTaskShell(projectPath, task, { mode: 'resume', sandbox: sandboxProvider })) onTerminalOpened();
+      const open = openTaskSessionIn(projectPath, task.taskNumber, sandboxProvider);
+      if (open) void focusTerminal(open, { projectPath });
+      else if (await openTaskShell(projectPath, task, { mode: 'resume', sandbox: sandboxProvider })) onTerminalOpened();
     },
     [projectPath, onTerminalOpened],
   );

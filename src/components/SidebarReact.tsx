@@ -787,7 +787,7 @@ function showProject(projectPath: string, ptyIds: string[]): void {
     group.ptyIds.length === 0 && group.task ? [group.task] : [],
   );
   if (ptyIds.length === 0 && sleeping.length === 0) return void openProjectPage(projectPath, 'board');
-  void Promise.all(sleeping.map((task) => openTaskTerminal(projectPath, task, undefined, stack))).then(() =>
+  void Promise.all(sleeping.map((task) => openTaskTerminal(projectPath, task, undefined, { stack }))).then(() =>
     showInListOrder(stack, [], projectPath),
   );
 }
