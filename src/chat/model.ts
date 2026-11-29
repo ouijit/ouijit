@@ -55,6 +55,8 @@ export interface UserMessageNode extends AgentUserMessageNode {
   wake?: boolean;
   /** What a wake is about, in a line each for the person reading the transcript; its text is for the agent. */
   notes?: WakeNote[];
+  /** The session that sent it with `ouijit chat send`, for a message no person typed here. */
+  from?: string;
 }
 
 /** `decision` is something the user did; `event` is something that happened. */
@@ -178,7 +180,7 @@ export function transcriptText(nodes: ChatNode[]): string {
   for (const node of nodes) {
     switch (node.kind) {
       case 'user_message':
-        lines.push(`> ${node.text}`);
+        lines.push(node.from ? `> (sent by session ${node.from}) ${node.text}` : `> ${node.text}`);
         break;
       case 'assistant_message':
         if (node.text) lines.push(node.text);

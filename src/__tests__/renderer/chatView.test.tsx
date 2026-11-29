@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, act, within } from '@testing-librar
 
 import { ChatView } from '../../components/chat/ChatView';
 import { useChatStore, listenForChatEvents } from '../../stores/chatStore';
+import { useHomeChatStore } from '../../stores/homeChatStore';
 import {
   NO_CAPABILITIES,
   applyChatEvent,
@@ -740,6 +741,42 @@ describe('a message sent mid-turn', () => {
     expect(screen.getByText('Sent mid-turn')).toBeTruthy();
     expect(screen.queryByText(remark)).toBeNull();
     expect(screen.getByText('Done.')).toBeTruthy();
+  });
+});
+
+describe('a message another session sent', () => {
+  test("sits on the left under Chat's name and conversation, opens it, and can't be edited as yours", async () => {
+    const sent = (id: string, text: string, from?: string): ChatNode => ({
+      id,
+      kind: 'user_message',
+      parentId: null,
+      createdAt: 0,
+      text,
+      attachments: [],
+      delivery: 'prompt',
+      ...(from && { from }),
+    });
+    act(() =>
+      useHomeChatStore.getState().set({
+        currentId: 'home-other',
+        chats: [{ id: 'home-plan', title: 'Plan the week', createdAt: '', activeAt: 0, working: false }],
+        owners: {},
+        following: {},
+      }),
+    );
+    act(() =>
+      useChatStore.getState().adopt({
+        info: { ...INFO, status: 'idle', capabilities: { ...INFO.capabilities, rewind: true } },
+        nodes: [sent('m1', 'Add retry to the upload client'), sent('m2', 'Only retry 5xx', 'home-plan')],
+        seq: 0,
+      }),
+    );
+    render(<ChatView cardId={ID} />);
+
+    const sender = screen.getByRole('button', { name: /Chat.*Plan the week/ });
+    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
+    fireEvent.click(sender);
+    await waitFor(() => expect(window.api.homeChat.switch).toHaveBeenCalledWith('home-plan'));
   });
 });
 

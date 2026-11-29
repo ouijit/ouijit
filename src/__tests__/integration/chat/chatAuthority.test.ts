@@ -28,7 +28,7 @@ import { installHomeChatWakes } from '../../../chat/wake';
 import { getNonoProfile } from '../../../sandbox/nono/config';
 import { decide, decisions } from '../../../decisions';
 import { HOME_CHAT_SETTING_KEYS, taskKey, type HomeChatState } from '../../../chat/preferences';
-import type { ChatSnapshot, UserMessageNode } from '../../../chat/model';
+import { transcriptText, type ChatSnapshot, type UserMessageNode } from '../../../chat/model';
 import { loadCassette, loadCassettes, replayingSpawn } from './cassette';
 
 vi.mock('../../../ptyManager', () => ({
@@ -256,6 +256,9 @@ describe('what Chat can do', () => {
     expect((await api('GET', `chats/${theirs}`)).status).toBe(200);
     expect((await api('POST', `chats/${worker}/requests/any`, { cancel: true })).status).toBe(409);
     expect((await api('POST', `chats/${worker}/messages`, { text: 'Still there?' })).status).toBe(200);
+    const sent = chatHost.snapshot(worker)?.nodes.findLast((node) => node.kind === 'user_message');
+    expect(sent).toMatchObject({ text: 'Still there?', from: sandboxed });
+    expect(transcriptText(chatHost.snapshot(worker)!.nodes)).toContain(`> (sent by session ${sandboxed}) Still there?`);
 
     await chatHost.stop(worker);
     await chatHost.start({ ...opening, id: worker, sandbox: 'none' });

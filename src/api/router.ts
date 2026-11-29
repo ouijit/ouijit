@@ -1452,8 +1452,10 @@ const routes: Route[] = [
       if (!text.trim()) throw new HttpError(400, 'Missing text in body');
       const delivery = r.body.delivery === 'steer' || r.body.delivery === 'queue' ? r.body.delivery : 'auto';
       refuseOutsideOwnSandbox(r, r.segments[1]);
+      const sender = r.auth.ptyId && callerTerminal(r.auth.ptyId);
+      const from = sender && sender !== r.segments[1] ? sender : undefined;
       try {
-        const id = await chatHost.prompt(r.segments[1], { text }, delivery);
+        const id = await chatHost.prompt(r.segments[1], { text, from }, delivery);
         if (callerIsHomeChat(r.auth.ptyId)) follow(r.auth.ptyId, sessionSubject(r.segments[1]));
         return { id };
       } catch (error) {

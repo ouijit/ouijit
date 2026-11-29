@@ -9,6 +9,7 @@ export interface PromptInput {
   attachments?: ChatAttachment[];
   wake?: boolean;
   notes?: WakeNote[];
+  from?: string;
 }
 
 /**
@@ -32,6 +33,7 @@ export async function deliverPrompt(
     delivery: 'prompt',
     ...(input.wake && { wake: true }),
     ...(input.notes?.length && { notes: input.notes }),
+    ...(input.from && { from: input.from }),
   };
   const userInput: UserInput & { id: string } = { id: node.id, text: node.text, attachments: node.attachments };
   if (!busy) {

@@ -281,6 +281,7 @@ function carried(before: ChatNode, node: ChatNode): ChatNode {
       attachments: node.attachments.length ? node.attachments : before.attachments,
       ...(before.wake && { wake: true }),
       ...(before.notes && { notes: before.notes }),
+      ...(before.from && { from: before.from }),
     };
   }
   if (node.kind === 'reasoning' && before.kind === 'reasoning' && before.endedAt !== undefined) {
