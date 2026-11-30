@@ -109,6 +109,8 @@ export function sessionSubject(id: string): string {
  * it; the user taking it over, or it reaching done, ends that.
  */
 export function follow(conversation: string, subject: string): void {
+  // Messaging or answering its own conversation is not news it needs to hear.
+  if (subject === conversation) return;
   getChatRepo().follow(subject, conversation);
   void announce();
 }
