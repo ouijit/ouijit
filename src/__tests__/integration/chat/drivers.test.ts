@@ -330,6 +330,48 @@ describe('claude taking up background work on its own', () => {
   );
 });
 
+describe('claude asked to compact mid-turn', () => {
+  const name = 'claude-compact-queued';
+  const available = recording || fs.existsSync(cassettePath(name));
+
+  test.skipIf(!available)(
+    'holds it as a queued message, then compacts once the turn is over',
+    async () => {
+      const cwd = repo();
+      const probe = recording ? await getDriver('claude').probe() : null;
+      const host = new ChatHost({
+        spawnProcess: recording ? recordingSpawn(name, 'claude', probe?.version) : replayingSpawn(loadCassettes(name)),
+      });
+      const id = 'pty-compact-queued';
+      await host.start({ id, agent: 'claude', projectPath: cwd, cwd, taskId: null });
+
+      // Sent straight behind the first: a replay plays a turn out as soon as it has the input that started it.
+      const first = host.prompt(id, {
+        text: 'Without using any tools, write a 150-word paragraph about lighthouses. Do not ask me anything.',
+      });
+      const sent = await host.prompt(id, { text: '/compact Keep only that the topic was lighthouses' }, 'queue');
+      await first;
+      expect(sent).toMatch(/^user-/);
+      expect(host.snapshot(id)!.nodes.find((n) => n.id === sent)).toMatchObject({ delivery: 'queued' });
+
+      const done = await until(
+        host,
+        id,
+        (s) => s.info.status === 'idle' && !s.info.compacting && s.nodes.some((n) => n.kind === 'compaction'),
+        timeout,
+      );
+      // The paragraph came first and the compaction after it, in the queued message's place.
+      const order = done.nodes.flatMap((n) =>
+        n.kind === 'assistant_message' ? ['reply'] : n.kind === 'compaction' ? ['compaction'] : [],
+      );
+      expect(order.indexOf('reply')).toBeLessThan(order.indexOf('compaction'));
+      expect(done.nodes.some((n) => n.id === sent)).toBe(false);
+      await host.stop(id);
+    },
+    timeout * 2,
+  );
+});
+
 describe.each(['claude', 'codex', 'pi'] as const)('%s stopped mid-turn', (agent) => {
   const name = `${agent}-stopped`;
   const available = recording || fs.existsSync(cassettePath(name));

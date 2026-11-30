@@ -85,7 +85,8 @@ export interface DriverSession {
   readonly modeMidTurn?: boolean;
   /** Undo back to before a user message: the conversation, and the agent's edits where it tracks them. */
   rewind?(userMessageId: string): Promise<void>;
-  compact?(): Promise<void>;
+  /** `instructions` say what the summary keeps; a driver whose agent takes none refuses them. */
+  compact?(instructions?: string): Promise<void>;
   stopBackground?(taskId: string): Promise<void>;
   /** The end of what a background task has printed so far. */
   backgroundOutput?(taskId: string): Promise<string>;

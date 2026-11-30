@@ -50,6 +50,8 @@ export class HostedSession {
   driver: DriverSession | null = null;
   readonly asks = new Map<string, Pending>();
   readonly queued: UserMessageNode[] = [];
+  /** A queued message that is a command, run in its place once the turn is over. */
+  readonly queuedCommands = new Map<string, () => Promise<void>>();
   /**
    * Messages handed to the agent mid-turn that it has not read yet, kept last:
    * what it writes before reading one is not a reply to it. True once the turn

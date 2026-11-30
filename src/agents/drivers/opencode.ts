@@ -657,7 +657,8 @@ class OpencodeSession implements DriverSession {
     this.sink.session({ agentSessionId: this.sessionId });
   }
 
-  async compact(): Promise<void> {
+  async compact(instructions?: string): Promise<void> {
+    if (instructions) throw new Error('OpenCode compacts without instructions; send /compact alone');
     await this.call('POST', `/api/session/${this.sessionId}/compact`, {});
   }
 

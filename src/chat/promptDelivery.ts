@@ -48,9 +48,7 @@ export async function deliverPrompt(
   // Held by Ouijit during a compaction, which would otherwise take the message into what it summarizes.
   const held = session.info.compacting || (!(wantsSteer && driver.capabilities.steer) && !driver.capabilities.queue);
   if (held) {
-    const queued = { ...node, delivery: 'queued' as const };
-    session.queued.push(queued);
-    session.emit({ type: 'node', node: queued });
+    hold(session, node);
   } else if (wantsSteer && driver.capabilities.steer) {
     session.emit({ type: 'node', node: { ...node, delivery: 'steer' } });
     session.unread.set(node.id, false);
@@ -61,6 +59,31 @@ export async function deliverPrompt(
     await runTurn(session, () => driver.send(userInput, 'queue'));
   }
   return node.id;
+}
+
+function hold(session: HostedSession, node: UserMessageNode): void {
+  const queued = { ...node, delivery: 'queued' as const };
+  session.queued.push(queued);
+  session.emit({ type: 'node', node: queued });
+}
+
+/**
+ * A command that cannot run mid-turn, held in the queue as the message it was
+ * typed as, and run in its place when the turn ends.
+ */
+export function holdCommand(session: HostedSession, text: string, run: () => Promise<void>): string {
+  const id = `user-${randomUUID()}`;
+  hold(session, {
+    id,
+    kind: 'user_message',
+    parentId: null,
+    createdAt: Date.now(),
+    text,
+    attachments: [],
+    delivery: 'queued',
+  });
+  session.queuedCommands.set(id, run);
+  return id;
 }
 
 /** A mode picked during the turn takes effect first, so a queued message runs under it. */
@@ -82,8 +105,11 @@ async function drainQueue(session: HostedSession): Promise<void> {
   const next = session.queued.shift();
   if (!next || !session.driver) return;
   const driver = session.driver;
-  // Moved to the end: it is sent now, after whatever the finished turn wrote.
+  const command = session.queuedCommands.get(next.id);
+  session.queuedCommands.delete(next.id);
   session.emit({ type: 'remove', ids: [next.id] });
+  if (command) return runTurn(session, command);
+  // Moved to the end: it is sent now, after whatever the finished turn wrote.
   session.emit({ type: 'node', node: { ...next, delivery: 'prompt', createdAt: Date.now() } });
   session.emit({ type: 'session', patch: { status: 'running' } });
   await runTurn(session, () => driver.prompt({ id: next.id, text: next.text, attachments: next.attachments }));

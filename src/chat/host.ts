@@ -33,7 +33,7 @@ import {
 } from './model';
 import { chatLog, settled, HostedSession, type ChatListener } from './hostedSession';
 import { launch, spawnAgent } from './sessionLaunch';
-import { deliverPrompt, type PromptInput } from './promptDelivery';
+import { deliverPrompt, holdCommand, type PromptInput } from './promptDelivery';
 import * as commands from './conversationCommands';
 
 export type { ChatListener } from './hostedSession';
@@ -283,6 +283,10 @@ export class ChatHost {
     const command = parseSlashCommand(input.text, session.info.commands, session.info.agent);
     if (command?.kind === 'terminal') {
       throw new Error(`/${command.name} runs in the agent's terminal`);
+    }
+    // A compaction would take the turn's own work into its summary, so one asked for mid-turn waits.
+    if (command?.kind === 'conversation' && command.action === 'compact' && busy && driver.compact) {
+      return holdCommand(session, input.text, () => commands.compact(session, command.argument || undefined));
     }
     if (
       command?.kind === 'conversation' &&

@@ -382,8 +382,9 @@ export class ClaudeSession implements DriverSession {
     return (await q?.getTaskOutput?.(taskId))?.output ?? '';
   }
 
-  async compact(): Promise<void> {
-    await this.userMessage({ id: `${USER_PREFIX}${randomUUID()}`, text: '/compact', attachments: [] });
+  async compact(instructions?: string): Promise<void> {
+    const text = instructions ? `/compact ${instructions}` : '/compact';
+    await this.userMessage({ id: `${USER_PREFIX}${randomUUID()}`, text, attachments: [] });
   }
 
   private async restart(extra: Partial<Options>): Promise<void> {

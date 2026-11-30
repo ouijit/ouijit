@@ -577,8 +577,8 @@ class PiSession implements DriverSession {
     this.sink.session({ agentSessionId: str(state.sessionId) ?? null });
   }
 
-  async compact(): Promise<void> {
-    await this.command({ type: 'compact' });
+  async compact(instructions?: string): Promise<void> {
+    await this.command({ type: 'compact', ...(instructions && { customInstructions: instructions }) });
   }
 
   async close(): Promise<void> {

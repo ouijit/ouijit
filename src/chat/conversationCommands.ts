@@ -57,7 +57,7 @@ export async function runConversationCommand(
       return true;
     case 'compact':
       if (!driver.compact) return false;
-      await compact(session);
+      await compact(session, command.argument || undefined);
       return true;
     case 'model':
       if (!driver.setModel) return false;
@@ -78,6 +78,7 @@ export async function interrupt(session: HostedSession): Promise<void> {
   try {
     const driver = await session.readyDriver();
     session.queued.splice(0).forEach((node) => session.emit({ type: 'remove', ids: [node.id] }));
+    session.queuedCommands.clear();
     session.cancelAsks();
     await driver.interrupt();
   } catch (error) {
@@ -140,7 +141,7 @@ export async function backgroundOutput(session: HostedSession, taskId: string): 
   return driver.backgroundOutput ? driver.backgroundOutput(taskId) : null;
 }
 
-export async function compact(session: HostedSession): Promise<void> {
+export async function compact(session: HostedSession, instructions?: string): Promise<void> {
   // Said before anything is awaited: some agents report nothing until the compaction is done.
   if (session.info.status === 'idle') {
     session.emit({ type: 'session', patch: { status: 'running', compacting: Date.now() } });
@@ -148,7 +149,7 @@ export async function compact(session: HostedSession): Promise<void> {
   try {
     const driver = await session.readyDriver();
     if (!driver.compact) throw new Error('This agent cannot compact from chat');
-    await runTurn(session, () => driver.compact!());
+    await runTurn(session, () => driver.compact!(instructions));
   } catch (error) {
     if (session.info.compacting) session.emit({ type: 'session', patch: { status: 'idle', compacting: null } });
     throw error;

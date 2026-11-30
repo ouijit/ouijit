@@ -605,7 +605,8 @@ class CodexSession implements DriverSession {
     this.sink.session({ agentSessionId: this.threadId });
   }
 
-  async compact(): Promise<void> {
+  async compact(instructions?: string): Promise<void> {
+    if (instructions) throw new Error('Codex compacts without instructions; send /compact alone');
     await this.rpc.request('thread/compact/start', { threadId: this.threadId });
   }
 

@@ -198,6 +198,7 @@ function driverSink(session: HostedSession): DriverSink {
     },
     reset: () => {
       session.queued.splice(0);
+      session.queuedCommands.clear();
       session.unread.clear();
       if (session.nodes.length) session.emit({ type: 'remove', ids: session.nodes.map((node) => node.id) });
     },
