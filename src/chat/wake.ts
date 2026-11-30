@@ -1,10 +1,10 @@
 import * as path from 'node:path';
 import { getLogger } from '../logger';
-import { getChatRepo, getTaskByNumber } from '../db';
+import { getChatRepo, getGlobalSetting, getTaskByNumber, setGlobalSetting } from '../db';
 import { taskEvents, type TaskStatusChange } from '../taskEvents';
 import { getSessionSpawnContext, getSessionTaskContext } from '../sessions';
 import { chatHost } from './host';
-import { Mailbox } from './mailbox';
+import { Mailbox, type Check, type Saved } from './mailbox';
 import { announce, loadHomeChatSettings, restartingHomeChat, resumeHomeChat } from './homeChat';
 import { taskKey, taskOfKey, type TaskRef, type WakeEvent } from './preferences';
 import {
@@ -52,22 +52,44 @@ export function sessionTask(id: string): TaskRef | null {
   return context ? { projectPath: context.projectPath, taskNumber: context.taskId } : null;
 }
 
+/** What Chat has not been told yet, kept across restarts. */
+const MAILBOX_KEY = 'homeChat:mailbox';
+
+/** Asks live only in this process; one held from before a restart is no longer waiting. */
+const askChecks = new Map<string, () => boolean>();
+
+function isCurrent(check: Check): boolean {
+  if ('idle' in check) return !busy(chatHost.snapshot(check.idle)?.info.status);
+  if ('request' in check) {
+    const { session, id } = check.request;
+    return pendingRequests(chatHost.snapshot(session)?.nodes ?? []).some((node) => node.id === id);
+  }
+  return askChecks.get(check.ask)?.() ?? false;
+}
+
+/** Its agent gone while its conversation is still open: nothing would ever make it ready again. */
+function dead(id: string): boolean {
+  const status = chatHost.snapshot(id)?.info.status;
+  return status === 'exited' || status === 'error';
+}
+
 const mailbox = new Mailbox({
   exists: (id) => chatHost.roleOf(id) !== null,
   ready: (id) => chatHost.isLive(id) && chatHost.snapshot(id)?.info.status === 'idle' && !restartingHomeChat(id),
   wake: (id) => {
-    if (chatHost.isLive(id)) return;
-    resumeHomeChat(id).catch((error: unknown) =>
-      wakeLog.warn('conversation not started', { id, error: String(error) }),
-    );
+    const live = chatHost.isLive(id);
+    if (live && !dead(id)) return;
+    wakeLog.info(live ? 'restarting a conversation whose agent stopped' : 'starting a conversation', { id });
+    (live ? chatHost.stop(id) : Promise.resolve())
+      .then(() => resumeHomeChat(id))
+      .catch((error: unknown) => wakeLog.warn('conversation not started', { id, error: String(error) }));
   },
   send: async (id, text, notes) => {
-    try {
-      await chatHost.prompt(id, { text, wake: true, notes });
-    } catch (error) {
-      wakeLog.warn('wake not delivered', { id, error: String(error) });
-    }
+    await chatHost.prompt(id, { text, wake: true, notes });
   },
+  isCurrent,
+  save: (saved: Saved) => void setGlobalSetting(MAILBOX_KEY, JSON.stringify(saved)),
+  log: (message, data) => wakeLog.info(message, data),
 });
 
 export function taskSubject(task: TaskRef): string {
@@ -126,13 +148,13 @@ export async function wakeHomeChat(
   text: string,
   note: WakeNote,
   subject: string | null,
-  { release = false, current }: { release?: boolean; current?: () => boolean } = {},
+  { release = false, check }: { release?: boolean; check?: Check } = {},
 ): Promise<void> {
   const to = subject ? getChatRepo().follower(subject) : null;
   if (!to) return;
   if (release) unfollow(subject!);
   if (kind && !(await loadHomeChatSettings()).wake[kind]) return;
-  await mailbox.post(to, text, note, current);
+  await mailbox.post(to, text, note, check);
 }
 
 /** Straight to one conversation, whatever the settings: the answer to something it asked. */
@@ -181,8 +203,20 @@ export async function wakeForAsk(
     `${who} is waiting on the user to run \`${command}\` outside its sandbox${why}. Only the user can run it.`,
     eventNote(`${name} asks you to run \`${command}\``),
     sessionSubject(ptyId),
-    { current: pending },
+    { check: { ask: holdAskCheck(pending) } },
   );
+}
+
+let askCount = 0;
+
+function holdAskCheck(pending: () => boolean): string {
+  const id = `ask-${++askCount}`;
+  askChecks.set(id, () => {
+    const still = pending();
+    if (!still) askChecks.delete(id);
+    return still;
+  });
+  return id;
 }
 
 /** A worker's request as a line: what kind of thing it asks, with the request itself kept for showing in full. */
@@ -223,8 +257,18 @@ function reviseRequest(sessionId: string, request: RequestNode): void {
   chatHost.reviseWakeNotes(revise);
 }
 
+async function restoreMailbox(): Promise<void> {
+  try {
+    const saved = await getGlobalSetting(MAILBOX_KEY);
+    if (saved) await mailbox.restore(JSON.parse(saved) as Saved);
+  } catch (error) {
+    wakeLog.warn('held messages not restored', { error: String(error) });
+  }
+}
+
 /** Follow every other chat and every task for what Chat should hear about. Once per process. */
 export function installHomeChatWakes(): void {
+  void restoreMailbox();
   const lastStatus = new Map<string, ChatSessionStatus>();
   chatHost.subscribe((sessionId, { event }) => {
     const info = chatHost.snapshot(sessionId)?.info;
@@ -243,7 +287,7 @@ export function installHomeChatWakes(): void {
             `${who} finished its turn.`,
             eventNote(`${name} finished its turn`),
             sessionSubject(sessionId),
-            { current: () => !busy(chatHost.snapshot(sessionId)?.info.status) },
+            { check: { idle: sessionId } },
           ),
         );
       }
@@ -261,10 +305,7 @@ export function installHomeChatWakes(): void {
           `${who} is waiting on an approval: ${request.title} (request ${request.id}).`,
           requestNote(sessionId, info, name, request),
           sessionSubject(sessionId),
-          {
-            current: () =>
-              pendingRequests(chatHost.snapshot(sessionId)?.nodes ?? []).some((node) => node.id === request.id),
-          },
+          { check: { request: { session: sessionId, id: request.id } } },
         ),
       );
     }
