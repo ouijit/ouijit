@@ -284,6 +284,52 @@ describe('claude written to as it finishes a turn', () => {
   );
 });
 
+describe('claude taking up background work on its own', () => {
+  const name = 'claude-self-turn';
+  const available = recording || fs.existsSync(cassettePath(name));
+
+  test.skipIf(!available)(
+    'reads as a turn of its own, running until it ends, though nothing was sent to start it',
+    async () => {
+      const cwd = repo();
+      const probe = recording ? await getDriver('claude').probe() : null;
+      const host = new ChatHost({
+        spawnProcess: recording ? recordingSpawn(name, 'claude', probe?.version) : replayingSpawn(loadCassettes(name)),
+      });
+      const stop = approveEverything(host);
+      const id = 'pty-self-turn';
+      const statuses: string[] = [];
+      const listen = host.subscribe((sessionId, { event }) => {
+        if (sessionId === id && event.type === 'session' && event.patch.status) statuses.push(event.patch.status);
+      });
+      await host.start({ id, agent: 'claude', projectPath: cwd, cwd, taskId: null });
+
+      await host.prompt(id, {
+        text:
+          'Use your Bash tool with run_in_background set to true to run: sleep 8; echo finished-waiting. ' +
+          'Then end your turn by replying with exactly: started. ' +
+          'When you are told the command has finished, reply with exactly: done.',
+      });
+      await until(
+        host,
+        id,
+        (s) => s.nodes.some((n) => n.kind === 'assistant_message' && /^\W*done\W*$/i.test(n.text.trim())),
+        timeout,
+      );
+      await until(host, id, (s) => s.info.status === 'idle', timeout);
+
+      // Its own turn ran as one: from idle to running and back, which is what tells Chat it finished.
+      const turns = statuses.filter((status, i) => status !== statuses[i - 1]);
+      const ends = turns.flatMap((status, i) => (status === 'idle' && turns[i - 1] === 'running' ? [i] : []));
+      expect(ends.length).toBeGreaterThanOrEqual(2);
+      listen();
+      stop();
+      await host.stop(id);
+    },
+    timeout * 2,
+  );
+});
+
 describe.each(['claude', 'codex', 'pi'] as const)('%s stopped mid-turn', (agent) => {
   const name = `${agent}-stopped`;
   const available = recording || fs.existsSync(cassettePath(name));

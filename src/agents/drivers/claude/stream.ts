@@ -51,6 +51,8 @@ export class ClaudeStream {
   private readonly listed = new Set<string>();
   private reportedModel: string | undefined;
   private limited = false;
+  /** Between a turn's first output and its result, whoever started it. */
+  private inTurn = false;
   /** From the last limit event: Claude's reply saying the limit is reached comes before the event that does. */
   private resetsAt: number | undefined;
   private lastContext: { tokens: number; model: string | undefined } | null = null;
@@ -91,6 +93,9 @@ export class ClaudeStream {
 
   handle(message: SDKMessage): void {
     this.read(message as unknown as Json);
+    if ((message.type === 'stream_event' || message.type === 'assistant') && !message.parent_tool_use_id) {
+      this.turnStarted();
+    }
     switch (message.type) {
       case 'system':
         this.system(message as unknown as Json);
@@ -118,6 +123,7 @@ export class ClaudeStream {
         return;
       case 'result': {
         const result = message as unknown as Json;
+        this.inTurn = false;
         this.sink.session({ status: 'idle', ...this.usage(result) });
         const stopped = this.conversation.stopping;
         this.conversation.stopping = false;
@@ -188,8 +194,10 @@ export class ClaudeStream {
         }
         return;
       case 'session_state_changed':
-        if (message.state === 'idle') this.sink.session({ status: 'idle' });
-        else if (message.state === 'running') this.sink.session({ status: 'running' });
+        if (message.state === 'idle') {
+          this.inTurn = false;
+          this.sink.session({ status: 'idle' });
+        } else if (message.state === 'running') this.turnStarted();
         return;
       case 'local_command_output':
         this.sink.node({
@@ -302,6 +310,17 @@ export class ClaudeStream {
           return { id, kind: shell ? ('shell' as const) : ('agent' as const), ...known, description };
         }),
     });
+  }
+
+  /**
+   * Claude starts turns of its own, to take what background work hands back,
+   * and says nothing of it beyond the output, so the turn's first output is
+   * what marks it running. Its end is only seen as a change from running.
+   */
+  private turnStarted(): void {
+    if (this.inTurn) return;
+    this.inTurn = true;
+    this.sink.session({ status: 'running' });
   }
 
   /** Said once for as long as the limit lasts, however many turns and agents run into it. */
