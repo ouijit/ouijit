@@ -50,6 +50,9 @@ export class ClaudeStream {
    */
   private readonly listed = new Set<string>();
   private reportedModel: string | undefined;
+  private limited = false;
+  /** From the last limit event: Claude's reply saying the limit is reached comes before the event that does. */
+  private resetsAt: number | undefined;
   private lastContext: { tokens: number; model: string | undefined } | null = null;
   private lastWindow: number | undefined;
 
@@ -96,6 +99,8 @@ export class ClaudeStream {
         this.transcript.streamEvent(message.event as unknown as Json, message.parent_tool_use_id, this.messageIds);
         return;
       case 'assistant':
+        // Claude writes the limit as a reply of its own, once per agent it stops, background ones too.
+        if (message.error === 'rate_limit') return this.limitReached(this.resetsAt);
         this.transcript.assistant(message.message as unknown as Json, message.parent_tool_use_id);
         if (!message.parent_tool_use_id) {
           this.conversation.lastAssistantUuid = message.uuid;
@@ -136,7 +141,9 @@ export class ClaudeStream {
       }
       case 'rate_limit_event': {
         const info = (message as unknown as Json).rate_limit_info as Json | undefined;
-        if (info?.status === 'rejected') this.notice('warning', 'Usage limit reached');
+        if (typeof info?.resetsAt === 'number') this.resetsAt = info.resetsAt;
+        if (info?.status === 'rejected') this.limitReached(Number(info.resetsAt));
+        else if (info?.status === 'allowed') this.limited = false;
         return;
       }
     }
@@ -295,6 +302,18 @@ export class ClaudeStream {
           return { id, kind: shell ? ('shell' as const) : ('agent' as const), ...known, description };
         }),
     });
+  }
+
+  /** Said once for as long as the limit lasts, however many turns and agents run into it. */
+  private limitReached(resetsAt?: number): void {
+    if (this.limited) return;
+    this.limited = true;
+    const resets = resetsAt && Number.isFinite(resetsAt) ? new Date(resetsAt * 1000) : null;
+    const when = resets?.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    this.notice(
+      'warning',
+      when ? `Claude's usage limit is reached. It resets at ${when}.` : "Claude's usage limit is reached.",
+    );
   }
 
   private notice(level: 'info' | 'warning' | 'error', text: string): void {
