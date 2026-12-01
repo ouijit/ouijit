@@ -33,7 +33,7 @@ import {
 } from './model';
 import { chatLog, settled, HostedSession, type ChatListener } from './hostedSession';
 import { launch, spawnAgent } from './sessionLaunch';
-import { deliverPrompt, holdCommand, type PromptInput } from './promptDelivery';
+import { deliverPrompt, holdCommand, holdNext, type PromptInput } from './promptDelivery';
 import * as commands from './conversationCommands';
 
 export type { ChatListener } from './hostedSession';
@@ -294,7 +294,30 @@ export class ChatHost {
     ) {
       return '';
     }
-    return deliverPrompt(session, driver, input, delivery, busy);
+    if (delivery === 'interrupt' && busy) {
+      const id = holdNext(session, input);
+      await commands.interrupt(session);
+      return id;
+    }
+    return deliverPrompt(session, driver, input, delivery === 'interrupt' ? 'auto' : delivery, busy);
+  }
+
+  /** Messages sent that the agent has not read yet: steered into a step not yet over, or waiting for the turn. */
+  unread(id: string): { id: string; text: string; delivery: 'steer' | 'queued' }[] {
+    const session = this.sessions.get(id);
+    if (!session) return [];
+    return session.nodes.flatMap((node) =>
+      node.kind === 'user_message' &&
+      (session.unread.has(node.id) || session.queued.some((queued) => queued.id === node.id))
+        ? [
+            {
+              id: node.id,
+              text: node.text,
+              delivery: node.delivery === 'steer' ? ('steer' as const) : ('queued' as const),
+            },
+          ]
+        : [],
+    );
   }
 
   /** Answer a pending request. False when it was already answered, here or on another client. */

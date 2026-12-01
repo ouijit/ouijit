@@ -77,8 +77,7 @@ export async function interrupt(session: HostedSession): Promise<void> {
   }
   try {
     const driver = await session.readyDriver();
-    session.queued.splice(0).forEach((node) => session.emit({ type: 'remove', ids: [node.id] }));
-    session.queuedCommands.clear();
+    // What was queued is not stopped with the turn: it starts the next one, as it would have anyway.
     session.cancelAsks();
     await driver.interrupt();
   } catch (error) {

@@ -1440,6 +1440,7 @@ const routes: Route[] = [
       return {
         ...snapshot,
         text: transcriptText(snapshot.nodes),
+        unread: chatHost.unread(id),
         pending: pendingRequests(snapshot.nodes).map((node) => ({
           id: node.id,
           title: node.title,
@@ -1459,7 +1460,8 @@ const routes: Route[] = [
     async (r) => {
       const text = typeof r.body.text === 'string' ? r.body.text : '';
       if (!text.trim()) throw new HttpError(400, 'Missing text in body');
-      const delivery = r.body.delivery === 'steer' || r.body.delivery === 'queue' ? r.body.delivery : 'auto';
+      // An agent's message steers, or stops the turn to start the next: one queued behind a long turn can wait hours.
+      const delivery = r.body.delivery === 'interrupt' ? 'interrupt' : 'auto';
       refuseOutsideOwnSandbox(r, r.segments[1]);
       const sender = r.auth.ptyId && callerTerminal(r.auth.ptyId);
       const from = sender && sender !== r.segments[1] ? sender : undefined;

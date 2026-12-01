@@ -366,12 +366,14 @@ ouijit chat open --task <n> [--prompt "<first message>"]  # a new chat on a star
                                               # --prompt - reads it from stdin; --agent claude|codex|pi|opencode|acp
                                               # and --sandbox host|nono|custom, omitted, as the task menu's New chat
                                               # --from <chat-id> starts it on that chat's conversation so far, to carry it on
-ouijit chat read [session-id]                 # → {info, nodes, seq, text, pending} — defaults to this card
+ouijit chat read [session-id]                 # → {info, nodes, seq, text, unread, pending} — defaults to this card
+                                              # unread: messages sent that the agent has not read yet
 ouijit chat read <session-id> --after <seq>   # → {id, events} after a sequence number, for following along
                                               # add --wait <seconds> to wait for the next one (long poll)
 ouijit chat answer <session-id> <request-id> --option <id> [--message "<note>"]
 ouijit chat answer <session-id> <request-id> --answer <question-id>=<value>...  # or --cancel
-ouijit chat send <session-id> "<text>"        # steers a running turn, or starts one; --queue waits for the turn
+ouijit chat send <session-id> "<text>"        # read at the agent's next step, or starts a turn
+ouijit chat send <session-id> --interrupt "<text>"  # stop the turn, ending what it runs, and start the next with this
 ouijit chat send <session-id> -               # text on stdin, for anything multi-line
 ouijit chat interrupt <session-id>            # stop the running turn
 ouijit chat follow <task-or-chat>             # Chats only: hear what happens to it; a task number takes --project
@@ -388,6 +390,12 @@ then messages it, in messages starting "Ouijit:", when that work finishes a
 turn, waits on an approval, changes column or has a hook fail, and once if
 someone takes it over. So rather than wait on it, end your turn; what arrives
 while you work comes together once you are free.
+
+A message steers: the agent reads it at its next step, usually within seconds,
+and carries on. Interrupt only when what it is doing should stop, as when the
+user says so or the work is wrong: it ends whatever the agent has running. A
+message it has not read yet is in chat read's unread, not lost; don't send it
+again.
 
 ## Hook Commands (project lifecycle scripts)
 Hook types: start (task moves to in_progress), continue (a task already in_progress is reopened),

@@ -422,6 +422,49 @@ describe.each(['claude', 'codex', 'pi'] as const)('%s stopped mid-turn', (agent)
   );
 });
 
+describe.each(['claude', 'codex', 'pi'] as const)('%s redirected mid-turn', (agent) => {
+  const name = `${agent}-redirected`;
+  const available = recording || fs.existsSync(cassettePath(name));
+
+  test.skipIf(!available)(
+    'a steered message is unread until its step ends, and one that interrupts stops the turn and starts the next',
+    async () => {
+      const cwd = repo();
+      const probe = recording ? await getDriver(agent).probe() : null;
+      const host = new ChatHost({
+        spawnProcess: recording ? recordingSpawn(name, agent, probe?.version) : replayingSpawn(loadCassettes(name)),
+      });
+      const stop = approveEverything(host);
+      const id = `pty-redirected-${agent}`;
+      await host.start({ id, agent, projectPath: cwd, cwd, taskId: null });
+      await host.prompt(id, { text: 'Run the shell command `sleep 30` and then tell me it finished.' });
+      await until(host, id, (s) => s.nodes.some((n) => n.kind === 'tool_call' && n.status === 'running'), timeout);
+
+      // Sent while a command runs, it waits to be read, and whoever sent it can see so.
+      const steered = await host.prompt(id, { text: 'Also mention the word banana.' });
+      expect(host.unread(id)).toEqual([{ id: steered, text: 'Also mention the word banana.', delivery: 'steer' }]);
+
+      // Sent to interrupt, it stops the turn, command and all, and starts the next.
+      const redirect = 'Stop that. Reply with only: redirected';
+      const sent = await host.prompt(id, { text: redirect }, 'interrupt');
+      const done = await until(
+        host,
+        id,
+        (s) =>
+          s.info.status === 'idle' && s.nodes.some((n) => n.kind === 'assistant_message' && /redirected/i.test(n.text)),
+        timeout,
+      );
+      const at = (match: (n: ChatNode) => boolean) => done.nodes.findIndex(match);
+      expect(at((n) => n.kind === 'notice' && n.text === 'Stopped')).toBeLessThan(at((n) => n.id === sent));
+      expect(done.nodes.find((n) => n.id === sent)).toMatchObject({ delivery: 'prompt' });
+      expect(host.unread(id).map((m) => m.id)).not.toContain(sent);
+      await host.stop(id);
+      stop();
+    },
+    timeout * 2,
+  );
+});
+
 describe('claude rewound and forked', () => {
   const available = recording || fs.existsSync(cassettePath('claude-rewind'));
 

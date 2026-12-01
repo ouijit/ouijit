@@ -85,13 +85,15 @@ Examples:
 
   chat
     .command('send')
-    .description('Send a chat a message; while it works, the message steers the turn or queues')
+    .description('Send a chat a message; while it works, the agent reads it at its next step')
     .argument('<session-id>', 'chat session id')
     .argument('<text>', 'the message, or - to read it from stdin')
-    .option('--queue', 'wait for the running turn to end instead of steering it')
-    .action(async (id: string, text: string, options: { queue?: boolean }) => {
+    .option('--interrupt', 'stop the running turn, ending what it has running, and start the next with this message')
+    .action(async (id: string, text: string, options: { interrupt?: boolean }) => {
       const body = await readBody(text);
-      printJson(await post(`${chatUrl(id)}/messages`, { text: body, ...(options.queue && { delivery: 'queue' }) }));
+      printJson(
+        await post(`${chatUrl(id)}/messages`, { text: body, ...(options.interrupt && { delivery: 'interrupt' }) }),
+      );
     });
 
   chat

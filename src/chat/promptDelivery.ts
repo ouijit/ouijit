@@ -23,18 +23,7 @@ export async function deliverPrompt(
   delivery: ChatDelivery,
   busy: boolean,
 ): Promise<string> {
-  const node: UserMessageNode = {
-    id: `user-${randomUUID()}`,
-    kind: 'user_message',
-    parentId: null,
-    createdAt: Date.now(),
-    text: input.text,
-    attachments: input.attachments ?? [],
-    delivery: 'prompt',
-    ...(input.wake && { wake: true }),
-    ...(input.notes?.length && { notes: input.notes }),
-    ...(input.from && { from: input.from }),
-  };
+  const node = messageNode(input);
   const userInput: UserInput & { id: string } = { id: node.id, text: node.text, attachments: node.attachments };
   if (!busy) {
     // Any the agent never read, from a turn that was stopped, stay where they were sent.
@@ -58,6 +47,29 @@ export async function deliverPrompt(
     session.unread.set(node.id, false);
     await runTurn(session, () => driver.send(userInput, 'queue'));
   }
+  return node.id;
+}
+
+function messageNode(input: PromptInput): UserMessageNode {
+  return {
+    id: `user-${randomUUID()}`,
+    kind: 'user_message',
+    parentId: null,
+    createdAt: Date.now(),
+    text: input.text,
+    attachments: input.attachments ?? [],
+    delivery: 'prompt',
+    ...(input.wake && { wake: true }),
+    ...(input.notes?.length && { notes: input.notes }),
+    ...(input.from && { from: input.from }),
+  };
+}
+
+/** First in the queue, ahead of anything held before it: what starts the turn after a stop. */
+export function holdNext(session: HostedSession, input: PromptInput): string {
+  const node = { ...messageNode(input), delivery: 'queued' as const };
+  session.queued.unshift(node);
+  session.emit({ type: 'node', node });
   return node.id;
 }
 

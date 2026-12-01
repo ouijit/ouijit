@@ -29,4 +29,5 @@ export interface ChatStartOptions {
   reconfigure?: boolean;
 }
 
-export type ChatDelivery = 'auto' | 'steer' | 'queue';
+/** `interrupt` stops a running turn and starts the next with the message. */
+export type ChatDelivery = 'auto' | 'steer' | 'queue' | 'interrupt';
