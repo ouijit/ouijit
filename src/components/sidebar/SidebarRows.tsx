@@ -305,9 +305,11 @@ export function SidebarRow({
 
 function StatusSlot({ display }: { display: TerminalDisplayState }) {
   const unread = useWantsYou(display.ptyId);
+  // A chat is not a process to keep an eye on: like Chat's own rows, it shows only working, finished or failed.
+  const quiet = display.surface === 'chat' && display.status !== 'thinking' && display.status !== 'error' && !unread;
   return (
     <span className="w-3.5 flex items-center justify-center shrink-0">
-      <StatusGlyph status={display.status} sandboxProvider={display.sandboxProvider} unread={unread} />
+      {!quiet && <StatusGlyph status={display.status} sandboxProvider={display.sandboxProvider} unread={unread} />}
     </span>
   );
 }
@@ -670,6 +672,7 @@ function NewTaskRow({ projectPath }: { projectPath: string }) {
 function ShellRow({ ptyId, underTag, shown, onScreen, now, at, pick, rowMenu }: PlacedRowProps & { ptyId: string }) {
   const [menu, openMenu, closeMenu] = useRowMenu();
   const [renaming, setRenaming] = useState(false);
+  const [tagging, setTagging] = useState<{ x: number; y: number } | null>(null);
   const chat = useTerminalStore((s) => s.displayStates[ptyId]?.surface === 'chat');
   return (
     <>
@@ -703,10 +706,14 @@ function ShellRow({ ptyId, underTag, shown, onScreen, now, at, pick, rowMenu }: 
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          items={[{ label: 'Rename', icon: 'pencil-simple', onClick: () => setRenaming(true) }]}
+          items={[
+            { label: 'Rename', icon: 'pencil-simple', onClick: () => setRenaming(true) },
+            ...selectionEntries([ptyId], () => setTagging({ x: menu.x, y: menu.y })),
+          ]}
           onClose={closeMenu}
         />
       )}
+      {tagging && <TagPrompt {...tagging} ptyIds={[ptyId]} onClose={() => setTagging(null)} />}
     </>
   );
 }

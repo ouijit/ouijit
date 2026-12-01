@@ -772,12 +772,31 @@ describe('a chat on a project', () => {
       cwd: ALPHA.path,
       taskId: null,
       sandbox: 'nono',
-      label: 'Chat',
+      label: 'New chat',
     });
     const chat = front()!;
     expect(display(chat)).toMatchObject({ taskId: null, projectPath: ALPHA.path, surface: 'chat' });
     expect(cards()).toHaveLength(2);
-    expect(row(section('Projects'), 'Chat')).toBeTruthy();
+    // A chat is not a process to watch: its row marks only work under way.
+    const chatRow = () => row(section('Projects'), 'New chat');
+    expect(chatRow().querySelector('[data-status]')).toBeNull();
+    act(() => useTerminalStore.getState().updateDisplay(chat, { status: 'thinking' }));
+    expect(chatRow().querySelector('[data-status="thinking"]')).toBeTruthy();
+    act(() => useTerminalStore.getState().updateDisplay(chat, { status: 'ready' }));
+    // Stacked with a terminal, the menu names both as what they are; alone, it is a session's own, and closes it.
+    fireEvent.contextMenu(chatRow());
+    expect(await screen.findByText('Close 2 sessions')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.mouseDown(document.body);
+    await waitFor(() => expect(document.querySelector('.context-menu')).toBeNull());
+    fireEvent.click(chatRow());
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    fireEvent.contextMenu(chatRow());
+    const menu = await waitFor(() => document.querySelector<HTMLElement>('.context-menu')!);
+    expect(within(menu).getByText('Rename')).toBeTruthy();
+    expect(within(menu).getByText('Tag')).toBeTruthy();
+    fireEvent.click(within(menu).getByText('Close'));
+    await waitFor(() => expect(display(chat)).toBeUndefined());
 
     // The project's menu offers one too, beside its terminals, and in each sandbox that can run.
     vi.mocked(window.api.chat.start).mockClear();
@@ -787,7 +806,8 @@ describe('a chat on a project', () => {
     await waitFor(() => expect(window.api.chat.start).toHaveBeenCalled());
     expect(vi.mocked(window.api.chat.start).mock.calls[0][0]).toMatchObject({ taskId: null, sandbox: 'nono' });
     fireEvent.contextMenu(document.querySelector(`[data-project-path="${ALPHA.path}"]`)!);
-    expect(await screen.findByText('New chat')).toBeTruthy();
+    const projectMenu = await waitFor(() => document.querySelector<HTMLElement>('.context-menu')!);
+    expect(within(projectMenu).getByText('New chat')).toBeTruthy();
 
     act(() => useHomeChatStore.getState().setEnabled(false));
     vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);

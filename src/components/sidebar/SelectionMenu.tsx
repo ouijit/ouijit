@@ -42,7 +42,15 @@ async function eachTask(
   useProjectStore.getState().addToast(toast, 'success');
 }
 
-/** What right-clicking a row of a stack of several offers: the same, once, for everything in it. */
+function closeLabel(ptyIds: string[]): string {
+  if (ptyIds.length === 1) return 'Close';
+  const { displayStates } = useTerminalStore.getState();
+  const chats = ptyIds.filter((id) => displayStates[id]?.surface === 'chat').length;
+  const noun = chats === ptyIds.length ? 'chats' : chats === 0 ? 'terminals' : 'sessions';
+  return `Close ${ptyIds.length} ${noun}`;
+}
+
+/** What right-clicking a session's row offers, or a row of a stack of several: the same, once, for everything in it. */
 export function selectionEntries(ptyIds: string[], newTag: () => void): ContextMenuEntry[] {
   const { order, displayStates } = useTerminalStore.getState();
   const tasks = tasksOf(ptyIds);
@@ -91,7 +99,7 @@ export function selectionEntries(ptyIds: string[], newTag: () => void): ContextM
   entries.push(
     { separator: true },
     {
-      label: `Close ${ptyIds.length} terminals`,
+      label: closeLabel(ptyIds),
       icon: 'x',
       onClick: () => {
         for (const id of ptyIds) closeProjectTerminal(id);
@@ -101,7 +109,7 @@ export function selectionEntries(ptyIds: string[], newTag: () => void): ContextM
   return entries;
 }
 
-/** Names a new tag for the terminals of a selection, where the menu was. */
+/** Names a new tag for the sessions of a selection, where the menu was. */
 export function TagPrompt({ x, y, ptyIds, onClose }: { x: number; y: number; ptyIds: string[]; onClose: () => void }) {
   const [value, setValue] = useState('');
   return createPortal(
