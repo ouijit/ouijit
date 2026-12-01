@@ -435,6 +435,13 @@ textarea,
   transition: none !important;
 }
 
+/* Held for the whole drag, whatever the pointer passes over, and without sweeping a text selection behind it. */
+.pane-resizing,
+.pane-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
 .pane-seam {
   background: var(--seam-cut);
   box-shadow: 1px 0 0 var(--seam-catch);

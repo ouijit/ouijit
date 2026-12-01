@@ -8,6 +8,7 @@ import { RunnerPanel } from './RunnerPanel';
 import { DiffPanel } from '../diff/DiffPanel';
 import { PlanPanel } from '../plan/PlanPanel';
 import { BrowserPanel } from '../browser/BrowserPanel';
+import { dragColumns } from '../common/columnDrag';
 import { WaitingDialog } from '../waiting/WaitingDialog';
 import { useTerminalPanels } from './useTerminalPanels';
 import { MainPaneCorner, PanelBar } from './PanelTabs';
@@ -105,55 +106,42 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
     const panel = panelRef.current;
     if (!handle || !row || !panel || !instance) return;
 
-    let active = false;
     const xtermEl = row.querySelector<HTMLElement>('[data-card-main]');
+    let endDrag: (() => void) | null = null;
 
-    const onMouseDown = (e: MouseEvent) => {
-      e.preventDefault();
-      active = true;
-      setDragging(true);
-      panel.style.transition = 'none';
-      if (xtermEl) xtermEl.style.transition = 'none';
-      document.body.style.cursor = 'col-resize';
-      document.body.style.userSelect = 'none';
-    };
-    const onMouseMove = (e: MouseEvent) => {
-      if (!active) return;
+    const follow = (clientX: number) => {
       const rect = row.getBoundingClientRect();
-      const handleWidth = handle.offsetWidth;
-      const totalWidth = rect.width - handleWidth;
-      const mouseX = e.clientX - rect.left;
-      let ratio = 1 - mouseX / totalWidth;
-      ratio = Math.max(0.15, Math.min(0.85, ratio));
+      const totalWidth = rect.width - handle.offsetWidth;
+      const ratio = Math.max(0.15, Math.min(0.85, 1 - (clientX - rect.left) / totalWidth));
       instance.panelSplitRatio = ratio;
       panel.style.flexBasis = `${ratio * 100}%`;
       if (xtermEl) xtermEl.style.flexBasis = `${(1 - ratio) * 100}%`;
     };
-    const onMouseUp = () => {
-      if (!active) return;
-      active = false;
+    const settle = () => {
+      endDrag = null;
       setDragging(false);
       setSplitRatio(instance.panelSplitRatio ?? 0.5);
       panel.style.transition = '';
       if (xtermEl) xtermEl.style.transition = '';
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
       requestAnimationFrame(() => {
         instance.fit();
         const ap = instance.getActivePanel();
         if (ap?.kind === 'runner') instance.runnerChildren.get(ap.id)?.fit();
       });
     };
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      setDragging(true);
+      panel.style.transition = 'none';
+      if (xtermEl) xtermEl.style.transition = 'none';
+      endDrag = dragColumns(follow, settle);
+    };
 
     handle.addEventListener('mousedown', onMouseDown);
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
     return () => {
       handle.removeEventListener('mousedown', onMouseDown);
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
+      endDrag?.();
     };
   }, [split, instance]);
 

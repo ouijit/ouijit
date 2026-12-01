@@ -96,11 +96,7 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
   }, [open]);
 
   // Everything that follows the sidebar's edge eases after it; while dragged it should track the pointer.
-  const startResize = () => {
-    const root = document.documentElement;
-    root.classList.add('sidebar-resizing');
-    document.addEventListener('mouseup', () => root.classList.remove('sidebar-resizing'), { once: true });
-  };
+  const resizing = (on: boolean) => document.documentElement.classList.toggle('sidebar-resizing', on);
 
   const clearTimers = () => {
     if (showTimer.current) clearTimeout(showTimer.current);
@@ -187,7 +183,6 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
         <div
           className="fixed top-0 bottom-0 z-[10002] flex"
           style={{ left: 'calc(var(--sidebar-width) - 1px)' }}
-          onMouseDownCapture={startResize}
           onMouseEnter={clearTimers}
           onMouseLeave={hideRevealed}
         >
@@ -198,6 +193,7 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
             max={SIDEBAR_MAX_WIDTH}
             defaultWidth={SIDEBAR_DEFAULT_WIDTH}
             label="Resize sidebar"
+            onResizing={resizing}
           />
         </div>
       )}
