@@ -547,7 +547,10 @@ describe('reading back up the transcript', () => {
     const shown = Array.from({ length: 100 }, (_, n) => turn(n)).flat();
     const adopt = () => act(() => useChatStore.getState().adopt({ info: INFO, nodes: [...shown], seq: shown.length }));
     adopt();
-    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
+    // jsdom has no layout: each turn drawn is 40px tall, unless held still.
+    let still: number | null = null;
+    const drawn = () => document.querySelectorAll('.chat-turns > div').length * 40;
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => still ?? drawn());
     const screenHeight = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
     const observers: ResizeObserverCallback[] = [];
     vi.stubGlobal(
@@ -569,20 +572,32 @@ describe('reading back up the transcript', () => {
       expect(screen.queryByText('Answer 69')).toBeNull();
 
       // Scrolled up near the top, the page before is drawn above, and the reader stays on what they were reading.
+      expect(height.getMockImplementation()!.call(scroller)).toBe(1200);
       fireEvent.wheel(scroller, { deltaY: -120 });
       scroller.scrollTop = 100;
       fireEvent.scroll(scroller);
       expect(screen.getByText('Answer 40')).toBeTruthy();
       expect(screen.queryByText('Answer 39')).toBeNull();
-      height.mockReturnValue(4000);
+      expect(scroller.scrollTop).toBe(2400 - 1100);
       grew();
-      expect(scroller.scrollTop).toBe(2100);
+      expect(scroller.scrollTop).toBe(1300);
       expect(screen.queryByRole('button', { name: 'Jump to new messages' })).toBeNull();
+
+      // A page that takes no room leaves nothing behind to move the reader later.
+      still = 2400;
+      fireEvent.wheel(scroller, { deltaY: -120 });
+      scroller.scrollTop = 600;
+      fireEvent.scroll(scroller);
+      expect(screen.getByText('Answer 10')).toBeTruthy();
+      expect(scroller.scrollTop).toBe(600);
+      still = null;
+      grew();
+      expect(scroller.scrollTop).toBe(600);
 
       // What arrives meanwhile takes nothing away from above them.
       shown.push(turn(100)[1]);
       adopt();
-      expect(screen.getByText('Answer 40')).toBeTruthy();
+      expect(screen.getByText('Answer 10')).toBeTruthy();
 
       // Back at the bottom, it moves on with the conversation, so it stays as quick to draw.
       fireEvent.click(screen.getByRole('button', { name: /^Jump to/ }));

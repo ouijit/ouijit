@@ -68,7 +68,8 @@ export function useStickToBottom(loaded: boolean, lastSent: string | undefined, 
     else if (el.scrollTop < lastTop.current && byReader) pinned.current = false;
     lastTop.current = el.scrollTop;
     measure(false);
-    if (el.scrollTop < el.clientHeight && fromBottom.current === null && onNearTop.current?.()) {
+    // Two screens ahead, so the page is usually drawn before the reader reaches it and their scrolling runs on.
+    if (el.scrollTop < el.clientHeight * 2 && fromBottom.current === null && onNearTop.current?.()) {
       fromBottom.current = el.scrollHeight - el.scrollTop;
     }
     if (byReader) {
@@ -83,14 +84,6 @@ export function useStickToBottom(loaded: boolean, lastSent: string | undefined, 
     const inner = content.current;
     if (!el || !inner) return;
     const follow = () => {
-      if (fromBottom.current !== null) {
-        // What grew is above the reader, not news below them.
-        el.scrollTop = el.scrollHeight - fromBottom.current;
-        fromBottom.current = null;
-        lastTop.current = el.scrollTop;
-        lastHeight.current = el.scrollHeight;
-        return;
-      }
       const grew = el.scrollHeight > lastHeight.current;
       lastHeight.current = el.scrollHeight;
       if (pinned.current) {
@@ -121,6 +114,17 @@ export function useStickToBottom(loaded: boolean, lastSent: string | undefined, 
       if (hideScrollbar.current) clearTimeout(hideScrollbar.current);
     };
   }, [loaded, measure]);
+
+  // Once a page drawn above has been laid out, whether or not it took any room: the reader is put back
+  // where they were, and what grew is above them, not news below.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || fromBottom.current === null) return;
+    el.scrollTop = el.scrollHeight - fromBottom.current;
+    fromBottom.current = null;
+    lastTop.current = el.scrollTop;
+    lastHeight.current = el.scrollHeight;
+  });
 
   const sentBefore = useRef(lastSent);
   useLayoutEffect(() => {
