@@ -11,6 +11,7 @@ import {
   setPtyLabel,
 } from '../../ptyManager';
 import { resolveSandbox } from '../../sandbox/resolve';
+import { chatHost } from '../../chat/host';
 
 export function registerPtyHandlers(mainWindow: BrowserWindow): void {
   typedHandle('pty:spawn', async ({ sandbox, ...options }) => {
@@ -26,7 +27,11 @@ export function registerPtyHandlers(mainWindow: BrowserWindow): void {
   typedOn('pty:kill', (ptyId) => killPty(ptyId));
   typedHandle('pty:get-active-sessions', () => getActiveSessions());
   typedHandle('pty:reconnect', (ptyId) => reconnectPty(ptyId, mainWindow));
-  typedOn('pty:set-label', (ptyId, label) => setPtyLabel(ptyId, label));
+  typedOn('pty:set-label', (ptyId, label) => {
+    setPtyLabel(ptyId, label);
+    // A chat keeps its own name, which is what it reopens with.
+    chatHost.setLabel(ptyId, label);
+  });
 
   typedOn('pty:set-window', () => {
     setWindow(mainWindow);

@@ -99,10 +99,8 @@ export function homeChatPanelsKey(id: string): string {
   return `homeChat:panels:${id}`;
 }
 
-export const UNTITLED_HOME_CHAT = 'New chat';
-
-/** What a chat opened on a project, with no task, is called until renamed. */
-export const PROJECT_CHAT_LABEL = 'Chat';
+/** A chat with no task, until its first message names it. */
+export const UNTITLED_CHAT = 'New chat';
 
 /** A conversation's title, until renamed: the start of what it was asked first. */
 export function titleFromMessage(text: string): string {
@@ -110,7 +108,7 @@ export function titleFromMessage(text: string): string {
     .split('\n')
     .map((l) => l.replace(/^[\s#>*`-]+/, '').trim())
     .find(Boolean);
-  if (!line) return UNTITLED_HOME_CHAT;
+  if (!line) return UNTITLED_CHAT;
   const flat = line.replace(/\s+/g, ' ').replace(/[`*_]/g, '');
   if (flat.length <= 42) return flat;
   const cut = flat.slice(0, 42);

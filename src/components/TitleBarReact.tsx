@@ -1,6 +1,6 @@
 import { useAppStore, selectIsCloning, type ProjectPage } from '../stores/appStore';
 import { currentHomeChatTitle, useHomeChatStore } from '../stores/homeChatStore';
-import { UNTITLED_HOME_CHAT } from '../chat/preferences';
+import { UNTITLED_CHAT } from '../chat/preferences';
 import { useProjectStore } from '../stores/projectStore';
 import { useUIStore } from '../stores/uiStore';
 import { LIST_TITLES, usePanelStore } from '../stores/panelStore';
@@ -107,7 +107,7 @@ export function TitleBar() {
   );
   const onSettings = selection.kind === 'app-settings' || (selection.kind === 'page' && selection.page === 'settings');
   const onChat = selection.kind === 'chat';
-  const chatTitle = useHomeChatStore((s) => currentHomeChatTitle(s)) ?? UNTITLED_HOME_CHAT;
+  const chatTitle = useHomeChatStore((s) => currentHomeChatTitle(s)) ?? UNTITLED_CHAT;
   const currentChat = useHomeChatStore((s) => s.currentId);
   const offersCreation = !cloning && !onSettings && !onChat;
   const chatEnabled = useHomeChatStore((s) => s.enabled);

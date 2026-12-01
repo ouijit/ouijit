@@ -25,7 +25,7 @@ import { opensAsChat } from '../services/chatSettings';
 import { makePlaceholderId, surfaceStartWarnings } from '../services/taskStartService';
 import { terminalInstances } from './terminal/terminalRegistry';
 import { ensureWorktree } from '../services/worktreeRecovery';
-import { PROJECT_CHAT_LABEL, type TaskSurface } from '../chat/preferences';
+import { UNTITLED_CHAT, type TaskSurface } from '../chat/preferences';
 import { openHomeChat } from './chat/homeChatActions';
 import { openGithubIssueInPanel, openPullRequestInPanel } from '../services/githubTaskActions';
 import { openLinearIssueInPanel } from '../services/linearTaskActions';
@@ -71,7 +71,7 @@ export async function openShell(projectPath: string, sandboxProvider?: SandboxBa
 export async function openProjectChat(projectPath: string, sandboxProvider?: SandboxBackendId): Promise<void> {
   const { selection } = useAppStore.getState();
   const sandbox = sandboxProvider ?? (await projectDefaultSandbox(projectPath));
-  if (!(await addChatCard(projectPath, { sandbox, label: PROJECT_CHAT_LABEL }))) return;
+  if (!(await addChatCard(projectPath, { sandbox, label: UNTITLED_CHAT }))) return;
   const [front] = useTerminalStore.getState().order;
   if (!front) return;
   useAppStore

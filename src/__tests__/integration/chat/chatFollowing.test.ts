@@ -16,8 +16,9 @@ import { issueToken } from '../../../apiAuth';
 import { _resetCacheForTesting, getChatRepo, setGlobalSetting } from '../../../db';
 import { chatHost } from '../../../chat/host';
 import { installHomeChatWakes } from '../../../chat/wake';
+import { installHomeChat } from '../../../chat/homeChat';
 import { getDriver } from '../../../chat/drivers';
-import { HOME_CHAT_SETTING_KEYS } from '../../../chat/preferences';
+import { HOME_CHAT_SETTING_KEYS, UNTITLED_CHAT } from '../../../chat/preferences';
 import type { ChatSnapshot, UserMessageNode } from '../../../chat/model';
 import { loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from './cassette';
 
@@ -80,13 +81,14 @@ beforeAll(async () => {
     spawnProcess: recording
       ? recordingSpawn(CASSETTE, 'claude', probe?.version)
       : replayingSpawn(loadCassettes(CASSETTE)),
-    spawnOneShot: replayingSpawn([]),
+    spawnOneShot: replayingSpawn(loadCassettes('title-claude')),
   });
   await setGlobalSetting(
     HOME_CHAT_SETTING_KEYS.wake,
     JSON.stringify({ turnEnded: true, asked: true, taskMoved: true, hookFailed: true }),
   );
   installHomeChatWakes();
+  installHomeChat();
   await startHookServer(window);
 });
 
@@ -113,24 +115,29 @@ describe('following', () => {
       });
     await start(PROJECT_CHAT, 'App', 'noted');
     await until(PROJECT_CHAT, (s) => s.info.status === 'idle');
-    await start(WORKER, 'Worker', 'done');
+    await start(WORKER, UNTITLED_CHAT, 'done');
     await until(WORKER, (s) => s.info.status === 'idle');
+
+    // A chat with no task is named by the first thing it is asked, as Chat's conversations are.
+    const title = loadCassette('title-claude').entries.at(-1)!.line;
+    await chatHost.prompt(WORKER, { text: 'Hello.', typed: true });
+    await until(WORKER, (s) => settled(1)(s) && s.info.label === title);
 
     // A project chat that messages a worker follows it, and is told when its turn ends.
     token = issueToken(PROJECT_CHAT, 'host');
     expect((await api('POST', `chats/${WORKER}/messages`, { text: 'Begin.' })).status).toBe(200);
     expect(((await api('GET', 'following')).data as { chat: string }[]).map((f) => f.chat)).toEqual([WORKER]);
-    await until(WORKER, settled(1));
+    await until(WORKER, settled(2));
     const told = await until(PROJECT_CHAT, settled(1));
-    expect(wakes(told)).toEqual([`Ouijit: Worker, chat ${WORKER}, finished its turn.`]);
+    expect(wakes(told)).toEqual([`Ouijit: ${title}, chat ${WORKER}, finished its turn.`]);
 
     // Set work by a terminal, the worker is the terminal's: the project chat is told so once, and nothing after.
     token = issueToken('pty-terminal', 'host');
     expect((await api('POST', `chats/${WORKER}/messages`, { text: 'Again.' })).status).toBe(200);
-    await until(WORKER, settled(2));
+    await until(WORKER, settled(3));
     const handedOver = await until(PROJECT_CHAT, settled(2));
     expect(wakes(handedOver).at(-1)).toBe(
-      `Ouijit: a terminal set Worker (chat ${WORKER}) work and follows it now. You won't hear from it again unless you message it.`,
+      `Ouijit: a terminal set ${title} (chat ${WORKER}) work and follows it now. You won't hear from it again unless you message it.`,
     );
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(wakes(chatHost.snapshot(PROJECT_CHAT)!)).toHaveLength(2);

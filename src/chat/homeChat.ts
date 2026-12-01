@@ -12,7 +12,7 @@ import {
   CHAT_SETTING_KEYS,
   HOME_CHAT_ID_PREFIX,
   HOME_CHAT_SETTING_KEYS,
-  UNTITLED_HOME_CHAT,
+  UNTITLED_CHAT,
   homeChatPanelsKey,
   parseHomeChatSettings,
   taskKey,
@@ -86,7 +86,7 @@ function summary(id: string, info: ChatSessionInfo, createdAt: string): HomeChat
   const live = chatHost.snapshot(id)?.nodes.findLast((node) => node.kind === 'user_message')?.createdAt;
   const activeAt = live ?? getChatRepo().lastTurnAt(id) ?? Date.parse(createdAt);
   const working = chatHost.isLive(id) && stillWorking(info);
-  return { id, title: info.label || UNTITLED_HOME_CHAT, createdAt, activeAt, working };
+  return { id, title: info.label || UNTITLED_CHAT, createdAt, activeAt, working };
 }
 
 /** Stored rows lag a running session by a flush, so a live session's own info wins. */
@@ -121,7 +121,7 @@ export async function homeChatState(): Promise<HomeChatState> {
     ]),
   );
   // A conversation is listed once it has been asked something; until then it is only where the plus leads.
-  return { currentId, chats: chats.filter((chat) => chat.title !== UNTITLED_HOME_CHAT), owners, following };
+  return { currentId, chats: chats.filter((chat) => chat.title !== UNTITLED_CHAT), owners, following };
 }
 
 export function onHomeChatChange(listener: (state: HomeChatState) => void): () => void {
@@ -150,7 +150,7 @@ async function startConversation(id: string, eager: boolean | undefined): Promis
     cwd: dir,
     taskId: null,
     sandbox: settings.sandbox,
-    label: UNTITLED_HOME_CHAT,
+    label: UNTITLED_CHAT,
     instructions: [HOME_CHAT_INSTRUCTIONS, settings.instructions.trim()].filter(Boolean).join('\n\n'),
     role: 'home',
     reconfigure: true,
@@ -271,23 +271,29 @@ export function installHomeChat(): void {
       void announce();
       return;
     }
-    if (event.type !== 'node') return;
-    const node = event.node;
-    if (node.kind !== 'user_message') return;
     // A turn beginning, typed or woken, moves its conversation up the list.
-    void announce();
-    if (node.wake) return;
-    const info = chatHost.snapshot(sessionId)?.info;
-    if (!info || (info.label && info.label !== UNTITLED_HOME_CHAT)) return;
-    const placeholder = titleFromMessage(node.text);
-    chatHost.setLabel(sessionId, placeholder);
-    void announce();
-    void chatHost.suggestTitle(sessionId, node.text).then((title) => {
-      // Unless the user renamed it meanwhile.
-      if (!title || chatHost.snapshot(sessionId)?.info.label !== placeholder) return;
-      chatHost.setLabel(sessionId, title);
-      void announce();
-    });
+    if (event.type === 'node' && event.node.kind === 'user_message') void announce();
+  });
+  chatHost.subscribe((sessionId, { event }) => {
+    if (event.type === 'node' && event.node.kind === 'user_message' && !event.node.wake) {
+      nameUntitled(sessionId, event.node.text);
+    }
+  });
+}
+
+/** Any chat with no task takes its name from the first thing it is asked, cut short at once and then summed up. */
+function nameUntitled(id: string, message: string): void {
+  const info = chatHost.snapshot(id)?.info;
+  if (!info || (info.label && info.label !== UNTITLED_CHAT)) return;
+  const placeholder = titleFromMessage(message);
+  const relabel = (label: string) => {
+    chatHost.setLabel(id, label);
+    if (isHomeChat(id)) void announce();
+  };
+  relabel(placeholder);
+  void chatHost.suggestTitle(id, message).then((title) => {
+    // Unless the user renamed it meanwhile.
+    if (title && chatHost.snapshot(id)?.info.label === placeholder) relabel(title);
   });
 }
 

@@ -35,19 +35,23 @@ function cardStatus(status: ChatSessionStatus): 'thinking' | 'ready' | 'error' |
 }
 
 /** A card reads as working until its turn and the work it left in the background have both ended. */
-function forwardStatus(id: string, event: SequencedChatEvent): void {
+function forwardSession(id: string, event: SequencedChatEvent): void {
   const { patch } = event.event.type === 'session' ? event.event : { patch: null };
+  const instance = terminalInstances.get(id);
+  if (patch?.label && instance?.surface === 'chat' && instance.label !== patch.label) {
+    instance.label = patch.label;
+    useTerminalStore.getState().updateDisplay(id, { label: patch.label });
+  }
   if (!patch || (!patch.status && !patch.background)) return;
   const info = useChatStore.getState().sessions[id]?.info;
   if (!info) return;
   const status = stillWorking(info) ? 'thinking' : cardStatus(info.status);
-  const instance = terminalInstances.get(id);
   if (status && instance?.surface === 'chat') instance.setAgentStatus(status);
 }
 
 /** Start feeding chat events to the store and the cards. Call once at startup. */
 export function initChat(): void {
-  listenForChatEvents(forwardStatus);
+  listenForChatEvents(forwardSession);
   listenForHomeChat();
   void loadChatSettings().then(({ enabled }) => setChatEnabled(enabled));
 }

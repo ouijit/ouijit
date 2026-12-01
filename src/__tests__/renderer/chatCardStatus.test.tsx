@@ -29,14 +29,15 @@ const INFO = {
   commands: [],
 } as ChatSessionInfo;
 
-test('a chat card stays working until its turn and its background work have both ended', () => {
+test('a chat card stays working until its turn and its background work have both ended, and takes the name its chat is given', () => {
   let deliver: (id: string, event: SequencedChatEvent) => void = () => {};
   vi.mocked(window.api.chat.onEvent).mockImplementation((listener) => {
     deliver = listener;
     return () => {};
   });
   const setAgentStatus = vi.fn();
-  terminalInstances.set(ID, { surface: 'chat', setAgentStatus } as unknown as OuijitTerminal);
+  const card = { surface: 'chat', label: 'New chat', setAgentStatus };
+  terminalInstances.set(ID, card as unknown as OuijitTerminal);
   useChatStore.getState().adopt({ info: INFO, nodes: [], seq: 0 });
   initChat();
   let seq = 0;
@@ -48,4 +49,7 @@ test('a chat card stays working until its turn and its background work have both
   expect(setAgentStatus).toHaveBeenLastCalledWith('thinking');
   patch({ background: [] });
   expect(setAgentStatus).toHaveBeenLastCalledWith('ready');
+
+  patch({ label: 'Fix the login redirect' });
+  expect(card.label).toBe('Fix the login redirect');
 });
