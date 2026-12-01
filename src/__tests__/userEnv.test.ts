@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-// A shell of the user's own: it reads `~/.zshrc`, as zsh does when interactive, then runs the command.
+// A shell of the user's own: as a login shell it reads `~/.zprofile`, and `~/.zshrc` too when interactive, then runs the command.
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-userenv-'));
 const rc = path.join(home, '.zshrc');
 const shell = path.join(home, 'shell');
@@ -17,7 +17,12 @@ function writeRc(lines: string[]): void {
 }
 
 beforeAll(() => {
-  fs.writeFileSync(shell, '#!/bin/sh\n. "$HOME/.zshrc"\nexec /bin/sh -c "$2"\n', { mode: 0o755 });
+  fs.writeFileSync(
+    shell,
+    '#!/bin/sh\n. "$HOME/.zprofile"\ncase "$1" in *i*) . "$HOME/.zshrc" ;; esac\nexec /bin/sh -c "$2"\n',
+    { mode: 0o755 },
+  );
+  fs.writeFileSync(path.join(home, '.zprofile'), 'export PATH="/login/bin:$PATH"\n');
   writeRc([
     'export GRAFANA_TOKEN=secret-1',
     'export NVM_DIR="$HOME/.nvm"',
@@ -47,10 +52,9 @@ describe("the user's environment", () => {
     expect(process.env.GRAFANA_TOKEN).toBe('secret-1');
     expect(process.env.NVM_DIR).toBe(path.join(home, '.nvm'));
     expect(process.env.MULTILINE).toBe('first\nsecond');
-    // The shell's PATH first, and what the launch had that it lacks after it.
+    // The login shell's PATH, then what the interactive setup adds to it.
     const dirs = process.env.PATH!.split(path.delimiter);
-    expect(dirs[0]).toBe('/opt/tools/bin');
-    expect(dirs).toContain('/launch/only');
+    expect(dirs.slice(0, 5)).toEqual(['/login/bin', '/usr/bin', '/bin', '/launch/only', '/opt/tools/bin']);
     // What only describes the shell that was read stays out.
     expect(process.env.SHLVL).toBe(saved.SHLVL);
     expect(process.env.DISABLE_AUTO_UPDATE).toBe(saved.DISABLE_AUTO_UPDATE);
@@ -59,7 +63,7 @@ describe("the user's environment", () => {
     const sandboxed = await hostEnv({ provider: 'nono', settings: home });
     expect(sandboxed.GRAFANA_TOKEN).toBeUndefined();
     expect(sandboxed.NVM_DIR).toBeUndefined();
-    expect(sandboxed.PATH.split(path.delimiter)[0]).toBe('/opt/tools/bin');
+    expect(sandboxed.PATH).toBe(process.env.PATH);
     expect((await hostEnv(null)).GRAFANA_TOKEN).toBe('secret-1');
 
     // Unchanged, nothing is read again.

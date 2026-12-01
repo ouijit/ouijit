@@ -48,6 +48,15 @@ function shellCommand(): [string, string[]] {
   return [launchEnv.SHELL || '/bin/sh', ['-ilc', PRINT_ENV]];
 }
 
+function loginPathCommand(): [string, string[]] {
+  return [launchEnv.SHELL || '/bin/sh', ['-lc', `printf '${MARK}'; command printenv PATH; printf '${MARK}'`]];
+}
+
+function parseLoginPath(stdout: string): string | undefined {
+  const parts = stdout.split(MARK);
+  return parts.length < 3 ? undefined : parts[1].trim() || undefined;
+}
+
 /** Keeps oh-my-zsh and tmux plugins from updating, or starting tmux, inside a shell no one sees. */
 const QUIET = { DISABLE_AUTO_UPDATE: 'true', ZSH_TMUX_AUTOSTARTED: 'true', ZSH_TMUX_AUTOSTART: 'false' };
 
@@ -91,7 +100,7 @@ function joinPath(...lists: (string | undefined)[]): string {
   return [...seen].join(path.delimiter);
 }
 
-function apply(shell: Record<string, string>): void {
+function apply(shell: Record<string, string>, loginPath: string | undefined): void {
   const next = new Set<string>();
   for (const [key, value] of Object.entries(shell)) {
     if (NOT_IMPORTED.has(key) || key.startsWith('ELECTRON_') || key.startsWith('OUIJIT_')) continue;
@@ -107,8 +116,11 @@ function apply(shell: Record<string, string>): void {
   }
   imported = next;
   const bundled = process.platform === 'darwin' ? APP_BUNDLE_BIN_DIRS.filter((dir) => fs.existsSync(dir)) : [];
-  // The shell's first; what the launch was given stays reachable after it.
-  process.env.PATH = joinPath(shell.PATH, launchEnv.PATH, bundled.join(path.delimiter));
+  // The login shell's PATH ahead of what the interactive setup adds, as it has always been ordered here:
+  // a directory only .zshrc adds, such as a version manager's shims, can shadow the real tool for a
+  // process that runs outside that setup, as a sandbox's credential helper does. What the launch was
+  // given stays reachable after both.
+  process.env.PATH = joinPath(loginPath, shell.PATH, launchEnv.PATH, bundled.join(path.delimiter));
 }
 
 /**
@@ -119,6 +131,28 @@ function apply(shell: Record<string, string>): void {
  */
 export function sandboxedEnv(): Record<string, string | undefined> {
   return { ...launchEnv, PATH: process.env.PATH };
+}
+
+const LOGIN_OPTIONS = { encoding: 'utf8' as const, timeout: TIMEOUT_MS, env: { ...launchEnv, ...QUIET } };
+
+function readLoginPathSync(): string | undefined {
+  const [shell, args] = loginPathCommand();
+  try {
+    return parseLoginPath(execFileSync(shell, args, { ...LOGIN_OPTIONS, stdio: ['ignore', 'pipe', 'ignore'] }));
+  } catch (error) {
+    envLog.warn('login PATH not read', { shell, error: String(error) });
+    return undefined;
+  }
+}
+
+async function readLoginPath(): Promise<string | undefined> {
+  const [shell, args] = loginPathCommand();
+  try {
+    return parseLoginPath((await execFileAsync(shell, args, LOGIN_OPTIONS)).stdout);
+  } catch (error) {
+    envLog.warn('login PATH not read', { shell, error: String(error) });
+    return undefined;
+  }
 }
 
 /** At startup, before anything looks for a binary: blocking, as everything after it depends on it. */
@@ -135,7 +169,7 @@ export function loadUserEnv(): void {
       maxBuffer: 16 * 1024 * 1024,
     });
     const env = parseEnv(stdout);
-    if (env) apply(env);
+    if (env) apply(env, readLoginPathSync());
     else envLog.warn('shell printed no environment', { shell });
   } catch (error) {
     envLog.warn('shell environment not read', { shell, error: String(error) });
@@ -160,7 +194,7 @@ export function refreshUserEnv(): Promise<void> {
       });
       const env = parseEnv(stdout);
       if (env) {
-        apply(env);
+        apply(env, await readLoginPath());
         envLog.info('shell environment read again', { shell });
       }
     } catch (error) {
