@@ -150,5 +150,9 @@ describe('following', () => {
     expect(getChatRepo().follower(WORKER)).toBe(PROJECT_CHAT);
     await chatHost.discard(PROJECT_CHAT);
     expect(getChatRepo().follower(WORKER)).toBeNull();
+
+    // Nor does a chat ever follow itself, as earlier versions could record, and then be woken by its own turns.
+    getChatRepo().follow(WORKER, WORKER);
+    expect(getChatRepo().follower(WORKER)).toBeNull();
   });
 });

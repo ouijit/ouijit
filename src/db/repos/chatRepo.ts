@@ -93,15 +93,19 @@ export class ChatRepo {
     this.db.prepare('DELETE FROM chat_subscriptions WHERE chat_id = ?').run(chatId);
   }
 
+  /** A chat is never its own follower: a row saying so, as earlier versions could leave, would wake it after every turn. */
   follower(subject: string): string | null {
-    const row = this.db.prepare('SELECT chat_id FROM chat_subscriptions WHERE subject = ?').get(subject) as
-      { chat_id: string } | undefined;
+    const row = this.db
+      .prepare('SELECT chat_id FROM chat_subscriptions WHERE subject = ? AND chat_id != subject')
+      .get(subject) as { chat_id: string } | undefined;
     return row?.chat_id ?? null;
   }
 
   following(chatId: string): string[] {
     return (
-      this.db.prepare('SELECT subject FROM chat_subscriptions WHERE chat_id = ? ORDER BY rowid').all(chatId) as {
+      this.db
+        .prepare('SELECT subject FROM chat_subscriptions WHERE chat_id = ? AND subject != chat_id ORDER BY rowid')
+        .all(chatId) as {
         subject: string;
       }[]
     ).map((row) => row.subject);
