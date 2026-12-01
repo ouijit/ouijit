@@ -123,7 +123,7 @@ describe('what Chat can do', () => {
     expect(push.fromSandbox).toBeUndefined();
     expect((await homeChatState()).owners[taskKey(repo, 1)]).toBe(chat);
 
-    // It follows what it starts, and follows or drops anything else when told to; only Chat follows.
+    // It follows what it starts, and follows or drops anything else when told to; only a chat follows.
     const followed = async () =>
       ((await api('GET', 'following')).data as unknown as { task: number }[]).map((f) => f.task);
     expect(await followed()).toEqual([1]);

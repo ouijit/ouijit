@@ -133,7 +133,7 @@ Examples:
 
   chat
     .command('follow')
-    .description('Chat only: hear what happens to a task, or a chat with no task, until it is done or unfollowed')
+    .description('Chats only: hear what happens to a task, or a chat with no task, until it is done or unfollowed')
     .argument('<task-or-chat>', 'a task number, or a chat session id')
     .action(async (taskOrChat: string) => {
       printJson(await put(await target(taskOrChat), {}));
@@ -141,7 +141,7 @@ Examples:
 
   chat
     .command('unfollow')
-    .description('Chat only: stop hearing about a task or chat')
+    .description('Chats only: stop hearing about a task or chat')
     .argument('<task-or-chat>', 'a task number, or a chat session id')
     .action(async (taskOrChat: string) => {
       printJson(await del(await target(taskOrChat)));
@@ -149,7 +149,7 @@ Examples:
 
   chat
     .command('following')
-    .description('Chat only: the tasks and chats this conversation follows')
+    .description('Chats only: the tasks and chats this conversation follows')
     .action(async () => {
       printJson(await get('/api/following'));
     });

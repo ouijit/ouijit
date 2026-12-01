@@ -9,6 +9,7 @@ import { announce, loadHomeChatSettings, restartingHomeChat, resumeHomeChat } fr
 import { taskKey, taskOfKey, type TaskRef, type WakeEvent } from './preferences';
 import {
   pendingRequests,
+  type ChatAnswer,
   type ChatSessionInfo,
   type ChatSessionStatus,
   type RequestNode,
@@ -77,6 +78,8 @@ const mailbox = new Mailbox({
   exists: (id) => chatHost.roleOf(id) !== null,
   ready: (id) => chatHost.isLive(id) && chatHost.snapshot(id)?.info.status === 'idle' && !restartingHomeChat(id),
   wake: (id) => {
+    // A chat on a card runs while its card is open, and takes what it was sent once it is opened again.
+    if (chatHost.roleOf(id) !== 'home') return;
     const live = chatHost.isLive(id);
     if (live && !dead(id)) return;
     wakeLog.info(live ? 'restarting a conversation whose agent stopped' : 'starting a conversation', { id });
@@ -103,16 +106,90 @@ export function sessionSubject(id: string): string {
 }
 
 /**
- * A conversation follows a task, or a chat with no task, and hears what
- * happens to it; Chat hears about nothing else, so what the user drives
- * themselves stays theirs. Starting, messaging or answering something follows
- * it; the user taking it over, or it reaching done, ends that.
+ * Each task, or chat with no task, is followed by whoever last set it work by
+ * starting or messaging it. That is a chat, which hears what happens to it,
+ * or the user or a terminal, which nobody tells. Whoever it passes from is
+ * told once. It ends when the task is done, or the chat following it is
+ * deleted.
  */
-export function follow(conversation: string, subject: string): void {
-  // Messaging or answering its own conversation is not news it needs to hear.
-  if (subject === conversation) return;
-  getChatRepo().follow(subject, conversation);
-  void announce();
+export function follow(by: string | null, subject: string, told?: { text: string; note: WakeNote }): void {
+  // Called after the work it records has been done, which a failure here must not undo.
+  try {
+    const to = by && chatHost.roleOf(by) !== null ? by : null;
+    // Working on its own task, or messaging itself, is not setting anyone work.
+    if (by && (subject === by || subject === sessionSubject(by))) return;
+    const before = getChatRepo().follower(subject);
+    if (before === to) return;
+    if (to) getChatRepo().follow(subject, to);
+    else getChatRepo().unfollow(subject);
+    void announce();
+    if (!before) return;
+    void (told ? Promise.resolve(told) : takenOver(subject, to))
+      .then(({ text, note }) => mailbox.post(before, text, note))
+      .catch((error: unknown) => wakeLog.warn('handover not told', { subject, error: String(error) }));
+  } catch (error) {
+    wakeLog.warn('not followed', { subject, error: String(error) });
+  }
+}
+
+async function takenOver(subject: string, by: string | null): Promise<{ text: string; note: WakeNote }> {
+  const [what, name] = await describeSubject(subject);
+  const info = by ? chatHost.snapshot(by)?.info : undefined;
+  const who = info ? `${await sessionName(info)} (chat ${info.id})` : 'a terminal';
+  return {
+    text: `${who} set ${what} work and follows it now. You won't hear from it again unless you message it.`,
+    note: eventNote(`${name} was taken over`),
+  };
+}
+
+async function describeSubject(subject: string): Promise<[string, string]> {
+  const task = taskOfKey(subject);
+  if (task) {
+    return Promise.all([describeTask(task.projectPath, task.taskNumber), taskName(task.projectPath, task.taskNumber)]);
+  }
+  const info = chatHost.snapshot(subject)?.info;
+  const name = info ? await sessionName(info) : 'A chat';
+  return [`${name} (chat ${subject})`, name];
+}
+
+/** An answer to one of its requests is told to whoever follows it, unless that is who answered. */
+export async function answered(by: string | null, id: string, requestId: string, answer: ChatAnswer): Promise<void> {
+  const to = getChatRepo().follower(sessionSubject(id));
+  const info = chatHost.snapshot(id)?.info;
+  if (!to || to === by || !info) return;
+  const said = describeAnswer(id, requestId, answer);
+  const [who, name] = await Promise.all([describeSession(info), sessionName(info)]);
+  if (!by) {
+    await mailbox.post(to, `the user answered ${who} request ${requestId} themselves: ${said}.`, {
+      kind: 'decision',
+      text: `You answered ${name}: ${said}`,
+    });
+    return;
+  }
+  const answerer = chatHost.snapshot(by)?.info;
+  const whoAnswered = answerer ? `${await sessionName(answerer)} (chat ${by})` : 'a terminal';
+  await mailbox.post(
+    to,
+    `${whoAnswered} answered ${who} request ${requestId}: ${said}.`,
+    eventNote(`${name} was answered: ${said}`),
+  );
+}
+
+/** An answer in the words its options were shown in. */
+function describeAnswer(id: string, requestId: string, answer: ChatAnswer): string {
+  switch (answer.kind) {
+    case 'option': {
+      const request = chatHost.snapshot(id)?.nodes.find((n) => n.id === requestId);
+      const option = request?.kind === 'request' ? request.options.find((o) => o.id === answer.optionId) : undefined;
+      return option?.label ?? answer.optionId;
+    }
+    case 'answers':
+      return Object.entries(answer.answers)
+        .map(([question, reply]) => `${question}=${reply.join('/')}`)
+        .join(', ');
+    default:
+      return answer.kind;
+  }
 }
 
 export function unfollow(subject: string): void {
@@ -142,10 +219,10 @@ export async function following(conversation: string): Promise<Followed[]> {
 }
 
 /**
- * Tell the conversation following `subject` what happened, when Chat's
- * settings ask for that kind. `release` ends the following once told.
+ * Tell the chat following `subject` what happened, when the wake settings ask
+ * for that kind. `release` ends the following once told.
  */
-export async function wakeHomeChat(
+export async function wakeFollower(
   kind: WakeEvent | null,
   text: string,
   note: WakeNote,
@@ -200,7 +277,7 @@ export async function wakeForAsk(
     : context?.taskId != null
       ? await taskName(context.projectPath, context.taskId)
       : 'A terminal';
-  await wakeHomeChat(
+  await wakeFollower(
     'asked',
     `${who} is waiting on the user to run \`${command}\` outside its sandbox${why}. Only the user can run it.`,
     eventNote(`${name} asks you to run \`${command}\``),
@@ -275,16 +352,13 @@ export function installHomeChatWakes(): void {
   chatHost.subscribe((sessionId, { event }) => {
     const info = chatHost.snapshot(sessionId)?.info;
     if (!info) return;
-    if (info.role === 'home') {
-      if (event.type === 'session' && event.patch.status === 'idle') void mailbox.deliver(sessionId);
-      return;
-    }
+    if (event.type === 'session' && event.patch.status === 'idle') void mailbox.deliver(sessionId);
     if (event.type === 'session' && event.patch.status) {
       const before = lastStatus.get(sessionId);
       lastStatus.set(sessionId, event.patch.status);
       if (busy(before) && event.patch.status === 'idle') {
         void Promise.all([describeSession(info), sessionName(info)]).then(([who, name]) =>
-          wakeHomeChat(
+          wakeFollower(
             'turnEnded',
             `${who} finished its turn.`,
             eventNote(`${name} finished its turn`),
@@ -302,7 +376,7 @@ export function installHomeChatWakes(): void {
         return;
       }
       void Promise.all([describeSession(info), sessionName(info)]).then(([who, name]) =>
-        wakeHomeChat(
+        wakeFollower(
           'asked',
           `${who} is waiting on an approval: ${request.title} (request ${request.id}).`,
           requestNote(sessionId, info, name, request),
@@ -324,7 +398,7 @@ export function installHomeChatWakes(): void {
       describeTask(change.projectPath, change.taskNumber),
       taskName(change.projectPath, change.taskNumber),
     ]).then(([who, name]) =>
-      wakeHomeChat(
+      wakeFollower(
         'taskMoved',
         `${who} moved from ${COLUMNS[change.from] ?? change.from} to ${to}.`,
         eventNote(`${name} moved to ${to}`),

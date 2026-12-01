@@ -113,7 +113,16 @@ import { chatHost, ChatSessionNotFound } from '../chat/host';
 import { continuationPrompt } from '../chat/continuation';
 import { CHAT_AGENT_IDS, isChatAgentId, transcriptText, pendingRequests, type ChatAnswer } from '../chat/model';
 import { callerIsHomeChat, homeChatDir, loadHomeChatSettings, ownTask, reconfigureHomeChats } from '../chat/homeChat';
-import { follow, following, quietMove, sessionSubject, taskSubject, unfollow, wakeForAsk } from '../chat/wake';
+import {
+  answered,
+  follow,
+  following,
+  quietMove,
+  sessionSubject,
+  taskSubject,
+  unfollow,
+  wakeForAsk,
+} from '../chat/wake';
 import { addExistingProject, createAndRegisterProject } from '../services/projectRegistration';
 import { holdAsk } from '../chat/decisions';
 import { holdCardAsk, holdOpen } from '../cardAsks';
@@ -197,7 +206,7 @@ function requireProject(query: URLSearchParams): string {
 
 /** The Chat conversation making a request; only Chat follows work. */
 function chatCaller(r: Pick<ParsedRequest, 'auth'>): string {
-  if (!callerIsHomeChat(r.auth.ptyId)) throw new HttpError(403, 'Only Chat follows tasks and chats');
+  if (!r.auth.ptyId || !chatHost.isLive(r.auth.ptyId)) throw new HttpError(403, 'Only a chat follows tasks and chats');
   return r.auth.ptyId;
 }
 
@@ -1407,7 +1416,7 @@ const routes: Route[] = [
         chat: { ...(agent !== undefined && { agent }), ...(prompt && { prompt }) },
       });
       if (!ptyId) throw new HttpError(404, 'The chat did not open');
-      if (callerIsHomeChat(r.auth.ptyId)) follow(r.auth.ptyId, sessionSubject(ptyId));
+      follow(r.auth.ptyId, sessionSubject(ptyId));
       const session = listSessions().find((s) => s.ptyId === ptyId);
       return session ? describeSession(session) : { sessionId: ptyId };
     },
@@ -1456,7 +1465,7 @@ const routes: Route[] = [
       const from = sender && sender !== r.segments[1] ? sender : undefined;
       try {
         const id = await chatHost.prompt(r.segments[1], { text, from }, delivery);
-        if (callerIsHomeChat(r.auth.ptyId)) follow(r.auth.ptyId, sessionSubject(r.segments[1]));
+        follow(r.auth.ptyId, sessionSubject(r.segments[1]));
         return { id };
       } catch (error) {
         if (error instanceof ChatSessionNotFound) throw new HttpError(404, error.message);
@@ -1479,7 +1488,7 @@ const routes: Route[] = [
         if (!chatHost.answer(id, r.segments[3], answer, { byChat: callerIsHomeChat(r.auth.ptyId) })) {
           throw new HttpError(409, 'That request is no longer waiting; it was answered or cancelled');
         }
-        if (callerIsHomeChat(r.auth.ptyId)) follow(r.auth.ptyId, sessionSubject(id));
+        void answered(r.auth.ptyId, id, r.segments[3], answer);
         return { success: true };
       } catch (error) {
         if (error instanceof ChatSessionNotFound) throw new HttpError(404, error.message);
@@ -2180,17 +2189,16 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
     });
     json(res, 200, { data: result });
 
-    // A task Chat made, or started, is the conversation's; one it started, it follows.
+    // A task Chat made is the conversation's, shown with it; one anyone started, they follow.
     const made = (result as { success?: boolean; task?: { taskNumber?: number } } | null) ?? null;
     if (
       method === 'POST' &&
       (segments.join('/') === 'tasks' || isTaskStartRoute(method, segments)) &&
       made?.success &&
-      typeof made.task?.taskNumber === 'number' &&
-      callerIsHomeChat(caller.ptyId)
+      typeof made.task?.taskNumber === 'number'
     ) {
       const task = { projectPath: url.searchParams.get('project') ?? '', taskNumber: made.task.taskNumber };
-      ownTask(caller.ptyId, task.projectPath, task.taskNumber);
+      if (callerIsHomeChat(caller.ptyId)) ownTask(caller.ptyId, task.projectPath, task.taskNumber);
       if (isTaskStartRoute(method, segments)) follow(caller.ptyId, taskSubject(task));
     }
 

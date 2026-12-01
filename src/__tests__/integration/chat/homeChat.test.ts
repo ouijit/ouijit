@@ -23,7 +23,7 @@ import {
   startHomeChat,
   switchHomeChat,
 } from '../../../chat/homeChat';
-import { follow, installHomeChatWakes, sessionSubject, unfollow, wakeHomeChat } from '../../../chat/wake';
+import { follow, installHomeChatWakes, sessionSubject, unfollow, wakeFollower } from '../../../chat/wake';
 import { HOME_CHAT_SETTING_KEYS, UNTITLED_HOME_CHAT } from '../../../chat/preferences';
 import { pendingRequests, type ChatAgentId, type ChatSnapshot, type UserMessageNode } from '../../../chat/model';
 import { CLI_REFERENCE } from '../../../hookServer';
@@ -180,7 +180,7 @@ describe.each(AGENTS)('the app-wide chat on %s', (agent) => {
         JSON.stringify({ turnEnded: false, asked: true, taskMoved: true, hookFailed: true }),
       );
       follow(HOME_CHAT_ID, sessionSubject(worker));
-      await wakeHomeChat('turnEnded', 'Worker finished its turn.', { kind: 'event', text: '' }, sessionSubject(worker));
+      await wakeFollower('turnEnded', 'Worker finished its turn.', { kind: 'event', text: '' }, sessionSubject(worker));
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect(wakes(chatHost.snapshot(HOME_CHAT_ID)!)).toHaveLength(count);
 

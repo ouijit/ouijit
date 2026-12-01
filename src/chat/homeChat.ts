@@ -236,7 +236,6 @@ export async function deleteHomeChat(id: string): Promise<HomeChatState> {
   await chatHost.discard(id);
   deleteGlobalSetting(homeChatPanelsKey(id));
   await trashFolder(conversationDir(id));
-  getChatRepo().unfollowAll(id);
   if (wasCurrent) {
     const next = getChatRepo().listHome()[0]?.id ?? newId();
     await choose(next);

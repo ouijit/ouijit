@@ -5,7 +5,6 @@ import { typedHandle, typedPush } from '../helpers';
 import { chatHost } from '../../chat/host';
 import { getDriver } from '../../chat/drivers';
 import { readImageDataUrl } from '../../markdownImages';
-import type { ChatAnswer } from '../../chat/model';
 import {
   deleteHomeChat,
   homeChatDir,
@@ -16,17 +15,18 @@ import {
   renameHomeChat,
   reconfigureHomeChats,
   restartHomeChat,
-  isHomeChat,
   startHomeChat,
   switchHomeChat,
 } from '../../chat/homeChat';
 import {
+  answered,
   describeSession,
+  follow,
   installHomeChatWakes,
   sessionName,
   sessionSubject,
   taskSubject,
-  wakeHomeChat,
+  wakeFollower,
 } from '../../chat/wake';
 import { dropDecisionsFrom } from '../../decisions';
 
@@ -43,29 +43,13 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
   typedHandle('chat:task-chats', (projectPath) => chatHost.taskChats(projectPath));
   typedHandle('chat:prompt', async (id, input, delivery) => {
     const messageId = await chatHost.prompt(id, input, delivery);
-    if (input.typed && !isHomeChat(id)) {
-      void tellHomeChat(
-        id,
-        (who) =>
-          `the user told ${who} "${input.text}" and has taken it over. You won't hear from it again unless you message it.`,
-        (name) => `You told ${name}: ${clip(input.text)}`,
-        true,
-      );
-    }
+    if (input.typed) void userTookOver(id, input.text);
     return messageId;
   });
   typedHandle('chat:answer', (id, requestId, answer) => {
-    const answered = chatHost.answer(id, requestId, answer);
-    if (answered && !isHomeChat(id)) {
-      const said = describeAnswer(id, requestId, answer);
-      void tellHomeChat(
-        id,
-        (who) => `the user answered ${who} request ${requestId} themselves: ${said}.`,
-        (name) => `You answered ${name}: ${said}`,
-        false,
-      );
-    }
-    return answered;
+    const ok = chatHost.answer(id, requestId, answer);
+    if (ok) void answered(null, id, requestId, answer);
+    return ok;
   });
   typedHandle('chat:interrupt', (id) => chatHost.interrupt(id));
   typedHandle('chat:attachment-preview', (file) => (path.isAbsolute(file) ? readImageDataUrl(file) : null));
@@ -98,49 +82,24 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
     return deleteHomeChat(id);
   });
   typedHandle('homeChat:wake', (event, text, note, about) =>
-    wakeHomeChat(event, text, { kind: 'event', text: note }, about ? taskSubject(about) : null),
+    wakeFollower(event, text, { kind: 'event', text: note }, about ? taskSubject(about) : null),
   );
   typedHandle('homeChat:restart', () => restartHomeChat());
   typedHandle('homeChat:reconfigure', () => reconfigureHomeChats());
 }
 
-/**
- * The user acted on a worker from its own card. Chat hears of it only when it
- * is waiting on that worker; a message from the user takes the worker over,
- * so Chat stops waiting on it.
- */
-async function tellHomeChat(
-  id: string,
-  text: (who: string) => string,
-  note: (name: string) => string,
-  takesOver: boolean,
-): Promise<void> {
+/** A message the user typed sets the chat work, so whoever followed it hears that, once. */
+async function userTookOver(id: string, text: string): Promise<void> {
   const info = chatHost.snapshot(id)?.info;
   if (!info) return;
   const [who, name] = await Promise.all([describeSession(info), sessionName(info)]);
-  await wakeHomeChat(null, text(who), { kind: 'decision', text: note(name) }, sessionSubject(id), {
-    release: takesOver,
+  follow(null, sessionSubject(id), {
+    text: `the user told ${who} "${text}" and has taken it over. You won't hear from it again unless you message it.`,
+    note: { kind: 'decision', text: `You told ${name}: ${clip(text)}` },
   });
 }
 
 function clip(text: string): string {
   const line = text.replace(/\s+/g, ' ').trim();
   return line.length > 80 ? `${line.slice(0, 79)}…` : line;
-}
-
-/** An answer in the words its options were shown in. */
-function describeAnswer(id: string, requestId: string, answer: ChatAnswer): string {
-  switch (answer.kind) {
-    case 'option': {
-      const request = chatHost.snapshot(id)?.nodes.find((n) => n.id === requestId);
-      const option = request?.kind === 'request' ? request.options.find((o) => o.id === answer.optionId) : undefined;
-      return option?.label ?? answer.optionId;
-    }
-    case 'answers':
-      return Object.entries(answer.answers)
-        .map(([question, reply]) => `${question}=${reply.join('/')}`)
-        .join(', ');
-    default:
-      return answer.kind;
-  }
 }

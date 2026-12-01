@@ -374,13 +374,20 @@ ouijit chat answer <session-id> <request-id> --answer <question-id>=<value>...  
 ouijit chat send <session-id> "<text>"        # steers a running turn, or starts one; --queue waits for the turn
 ouijit chat send <session-id> -               # text on stdin, for anything multi-line
 ouijit chat interrupt <session-id>            # stop the running turn
-ouijit chat follow <task-or-chat>             # Chat only: hear what happens to it; a task number takes --project
-ouijit chat unfollow <task-or-chat>           # Chat only: stop hearing about it
-ouijit chat following                         # Chat only: → [{task, project, name, status} | {chat, label, status}]
+ouijit chat follow <task-or-chat>             # Chats only: hear what happens to it; a task number takes --project
+ouijit chat unfollow <task-or-chat>           # Chats only: stop hearing about it
+ouijit chat following                         # Chats only: → [{task, project, name, status} | {chat, label, status}]
 
 A chat is a session like any terminal, so session, tag and panel commands
 reach it the same way. A chat cannot answer its own requests; opening, sending,
 answering and interrupting need a host terminal.
+
+A chat follows a task, or a chat with no task, that it starts, opens a chat on
+or messages, until the task is done or someone else does one of those. Ouijit
+then messages it, in messages starting "Ouijit:", when that work finishes a
+turn, waits on an approval, changes column or has a hook fail, and once if
+someone takes it over. So rather than wait on it, end your turn; what arrives
+while you work comes together once you are free.
 
 ## Hook Commands (project lifecycle scripts)
 Hook types: start (task moves to in_progress), continue (a task already in_progress is reopened),

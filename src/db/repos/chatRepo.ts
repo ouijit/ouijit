@@ -148,11 +148,18 @@ export class ChatRepo {
     })();
   }
 
+  /** A chat gone takes what it followed with it: nothing would ever hear about those again. */
   delete(id: string): void {
     this.db.prepare('DELETE FROM chat_sessions WHERE id = ?').run(id);
+    this.unfollowAll(id);
   }
 
   deleteForTask(projectPath: string, taskId: number): void {
+    this.db
+      .prepare(
+        'DELETE FROM chat_subscriptions WHERE chat_id IN (SELECT id FROM chat_sessions WHERE project_path = ? AND task_id = ?)',
+      )
+      .run(projectPath, taskId);
     this.db.prepare('DELETE FROM chat_sessions WHERE project_path = ? AND task_id = ?').run(projectPath, taskId);
   }
 }
