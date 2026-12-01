@@ -25,7 +25,8 @@ const HOME: Away = { far: false, unread: false };
  * those as the reader leaving. Sending takes hold again: what was sent, and
  * the reply, are what the reader wants next.
  */
-export function useStickToBottom(loaded: boolean, lastSent: string | undefined) {
+/** `nearTop` is told the reader is close to the top; true if it is drawing more there. */
+export function useStickToBottom(loaded: boolean, lastSent: string | undefined, nearTop?: () => boolean) {
   const ref = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -34,6 +35,10 @@ export function useStickToBottom(loaded: boolean, lastSent: string | undefined) 
   const readerAt = useRef(-Infinity);
   const [away, setAway] = useState<Away>(HOME);
   const hideScrollbar = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Set while earlier turns are being drawn above: how far from the bottom the reader was, to put them back there. */
+  const fromBottom = useRef<number | null>(null);
+  const onNearTop = useRef(nearTop);
+  onNearTop.current = nearTop;
 
   const measure = useCallback((grew: boolean) => {
     const el = ref.current;
@@ -63,6 +68,9 @@ export function useStickToBottom(loaded: boolean, lastSent: string | undefined) 
     else if (el.scrollTop < lastTop.current && byReader) pinned.current = false;
     lastTop.current = el.scrollTop;
     measure(false);
+    if (el.scrollTop < el.clientHeight && fromBottom.current === null && onNearTop.current?.()) {
+      fromBottom.current = el.scrollHeight - el.scrollTop;
+    }
     if (byReader) {
       el.dataset.scrolling = '';
       if (hideScrollbar.current) clearTimeout(hideScrollbar.current);
@@ -75,6 +83,14 @@ export function useStickToBottom(loaded: boolean, lastSent: string | undefined) 
     const inner = content.current;
     if (!el || !inner) return;
     const follow = () => {
+      if (fromBottom.current !== null) {
+        // What grew is above the reader, not news below them.
+        el.scrollTop = el.scrollHeight - fromBottom.current;
+        fromBottom.current = null;
+        lastTop.current = el.scrollTop;
+        lastHeight.current = el.scrollHeight;
+        return;
+      }
       const grew = el.scrollHeight > lastHeight.current;
       lastHeight.current = el.scrollHeight;
       if (pinned.current) {
@@ -113,5 +129,7 @@ export function useStickToBottom(loaded: boolean, lastSent: string | undefined) 
     toBottom();
   }, [lastSent, toBottom]);
 
-  return { ref, content, onScroll, away, toBottom };
+  const atBottom = useCallback(() => pinned.current, []);
+
+  return { ref, content, onScroll, away, toBottom, atBottom };
 }

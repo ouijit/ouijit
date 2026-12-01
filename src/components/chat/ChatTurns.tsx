@@ -63,6 +63,11 @@ function isEnding(node: ChatNode): node is NoticeNode {
   return node.kind === 'notice' && Boolean(node.ended);
 }
 
+/** How many nodes each turn holds, in order. */
+export function turnSizes(nodes: ChatNode[]): number[] {
+  return turnsOf(nodes).map((turn) => (turn.opener ? 1 : 0) + turn.body.length + turn.kept.length);
+}
+
 function turnsOf(nodes: ChatNode[]): Turn[] {
   const turns: Turn[] = [];
   let current: Turn | null = null;
@@ -490,6 +495,7 @@ export function ChatTurns({
   compacting = null,
   onHeld,
   background,
+  hidden = 0,
 }: {
   nodes: ChatNode[];
   context: NodeContext;
@@ -502,6 +508,8 @@ export function ChatTurns({
   onHeld?: (held: boolean) => void;
   /** What the agent left running in the background: beside the working line, or the last line once the turn is over. */
   background?: BackgroundBar;
+  /** How many of the earliest turns to leave undrawn, until the reader scrolls up to them. */
+  hidden?: number;
 }) {
   const fromBackground = useBackgroundToggle(background ?? NO_BACKGROUND);
   // Whether each message is paced, decided the first time it is seen and kept:
@@ -536,13 +544,6 @@ export function ChatTurns({
   }
   const cutShort = turns.length - 1 - unread;
   const stepRunning = unread > 0 && stillRunning(turns[cutShort].body);
-  const layouts = turns.map((turn, index) => {
-    const last = index === turns.length - 1;
-    // The step the agent is on stays live above what waits for it; the waiting turn has nothing of its own to show.
-    if (stepRunning && index === cutShort) return layoutOf(turn, true, true);
-    if (stepRunning && index > cutShort) return { turn, pieces: [], doing: null };
-    return layoutOf(turn, open && last, turns[index + 1]?.opener?.delivery === 'steer');
-  });
   const pending = (node: AssistantMessageNode) => !stopping && pacedFor(node.id) && !revealedIds.has(node.id);
 
   // Each run of routine turns shows as one line, from where it starts.
@@ -556,11 +557,24 @@ export function ChatTurns({
     return (run = [turn]);
   });
 
+  // A run of routine turns draws whole or not at all.
+  let first = Math.min(hidden, turns.length);
+  while (first > 0 && runs[first] === 'within') first--;
+
+  const layouts = turns.map((turn, index) => {
+    if (index < first) return null;
+    const last = index === turns.length - 1;
+    // The step the agent is on stays live above what waits for it; the waiting turn has nothing of its own to show.
+    if (stepRunning && index === cutShort) return layoutOf(turn, true, true);
+    if (stepRunning && index > cutShort) return { turn, pieces: [], doing: null };
+    return layoutOf(turn, open && last, turns[index + 1]?.opener?.delivery === 'steer');
+  });
   let held = false;
   let working = false;
   const editedFrom = context.editingFrom ? turns.findIndex((turn) => turn.opener?.id === context.editingFrom) : -1;
-  const shown = layouts.map(({ turn, pieces, doing }, index) => {
-    if (held) return null;
+  const shown = layouts.map((layout, index) => {
+    if (held || !layout) return null;
+    const { turn, pieces, doing } = layout;
     const routineRun = runs[index];
     if (routineRun === 'within') return null;
     if (routineRun) return <RoutineApprovals key={turn.opener!.id} turns={routineRun} />;

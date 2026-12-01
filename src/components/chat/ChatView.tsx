@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { terminalInstances } from '../terminal/terminalRegistry';
 import { type NodeContext } from './ChatNodes';
-import { ChatTurns, RevealHeld } from './ChatTurns';
+import { ChatTurns, RevealHeld, turnSizes } from './ChatTurns';
 import { useBackgroundBar } from './ChatBackground';
 import { ChatComposer } from './ChatComposer';
 import { sendHeldPrompt } from './chatActions';
@@ -15,6 +15,8 @@ import type { ChatBackgroundTask, ChatNode, ChatSessionInfo } from '../../chat/m
 
 const NO_TASKS: ChatBackgroundTask[] = [];
 const NO_NODES: ChatNode[] = [];
+/** A few screens of a conversation, whether its turns are long or short: what is drawn of it at once, and added as the reader scrolls up. */
+const PAGE = { nodes: 250, turns: 30 };
 
 function useSession(cardId: string) {
   const session = useChatStore((s) => s.sessions[cardId]);
@@ -108,19 +110,48 @@ export function ChatView({
   const [held, setHeld] = useState(false);
   const nodes = session?.nodes;
   const lastSent = nodes?.findLast((node) => node.kind === 'user_message' && !node.wake)?.id;
-  const { ref, content, onScroll, away, toBottom } = useStickToBottom(Boolean(session), lastSent);
   const root = useRef<HTMLDivElement>(null);
 
   const children = useMemo(() => {
     const map = new Map<string | null, ChatNode[]>();
+    const ids = new Set(nodes?.map((node) => node.id));
     for (const node of nodes ?? []) {
-      const parent = node.parentId && nodes?.some((n) => n.id === node.parentId) ? node.parentId : null;
+      const parent = node.parentId && ids.has(node.parentId) ? node.parentId : null;
       const list = map.get(parent) ?? [];
       list.push(node);
       map.set(parent, list);
     }
     return map;
   }, [nodes]);
+  const top = children.get(null) ?? NO_NODES;
+
+  // A long conversation draws its latest turns, and earlier ones a page at a time as the reader scrolls up to
+  // them. Where it starts stays put while they read further up, so nothing above them is taken away.
+  const sizes = useMemo(() => turnSizes(top), [top]);
+  const pageFrom = useCallback(
+    (end: number) => {
+      let start = end;
+      for (let drawn = 0; start > 0 && drawn < PAGE.nodes && end - start < PAGE.turns;) drawn += sizes[--start];
+      return start;
+    },
+    [sizes],
+  );
+  const latest = pageFrom(sizes.length);
+  const [earlier, setEarlier] = useState<{ cardId: string; hidden: number } | null>(null);
+  const hidden = earlier?.cardId === cardId ? Math.min(earlier.hidden, latest) : latest;
+  const showEarlier = useCallback(() => {
+    if (hidden === 0) return false;
+    setEarlier({ cardId, hidden: pageFrom(hidden) });
+    return true;
+  }, [cardId, hidden, pageFrom]);
+  const loaded = Boolean(session);
+  const { ref, content, onScroll, away, toBottom, atBottom } = useStickToBottom(loaded, lastSent, showEarlier);
+  useLayoutEffect(() => {
+    if (!loaded) return;
+    // At the bottom it moves on with the conversation, so one left open for hours stays as quick to draw.
+    const next = earlier?.cardId !== cardId || (atBottom() && pageFrom(latest) >= hidden) ? latest : hidden;
+    if (earlier?.cardId !== cardId || earlier.hidden !== next) setEarlier({ cardId, hidden: next });
+  }, [loaded, earlier, cardId, atBottom, latest, hidden, pageFrom]);
 
   const setFocus = useCallback(
     (focus: (() => void) | null) => {
@@ -154,7 +185,6 @@ export function ChatView({
     return <div className="flex-1 flex items-center justify-center text-sm text-text-tertiary">Loading chat</div>;
   }
 
-  const top = children.get(null) ?? [];
   return (
     <div
       ref={root}
@@ -181,6 +211,7 @@ export function ChatView({
             compacting={info.compacting}
             onHeld={setHeld}
             background={bar}
+            hidden={hidden}
           />
           <StatusLine info={info} cardId={cardId} quiet={surface === 'page'} />
           <RevealHeld.Provider value={held}>{footer}</RevealHeld.Provider>

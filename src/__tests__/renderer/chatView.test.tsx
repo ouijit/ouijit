@@ -524,6 +524,78 @@ describe('reading back up the transcript', () => {
       vi.unstubAllGlobals();
     }
   });
+  test('a long conversation draws its latest turns, and earlier ones as the reader scrolls up to them, where they were', () => {
+    const turn = (n: number): ChatNode[] => [
+      {
+        kind: 'user_message',
+        id: `q${n}`,
+        parentId: null,
+        createdAt: 0,
+        text: `Question ${n}`,
+        attachments: [],
+        delivery: 'prompt',
+      },
+      {
+        kind: 'assistant_message',
+        id: `a${n}`,
+        parentId: null,
+        createdAt: 0,
+        text: `Answer ${n}`,
+        status: 'completed',
+      },
+    ];
+    const shown = Array.from({ length: 100 }, (_, n) => turn(n)).flat();
+    const adopt = () => act(() => useChatStore.getState().adopt({ info: INFO, nodes: [...shown], seq: shown.length }));
+    adopt();
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
+    const screenHeight = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
+    const observers: ResizeObserverCallback[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          observers.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const grew = () => act(() => observers.forEach((callback) => callback([], {} as ResizeObserver)));
+    try {
+      const { container } = render(<ChatView cardId={ID} />);
+      const scroller = container.querySelector<HTMLElement>('.overflow-y-auto')!;
+      expect(screen.getByText('Answer 99')).toBeTruthy();
+      expect(screen.getByText('Answer 70')).toBeTruthy();
+      expect(screen.queryByText('Answer 69')).toBeNull();
+
+      // Scrolled up near the top, the page before is drawn above, and the reader stays on what they were reading.
+      fireEvent.wheel(scroller, { deltaY: -120 });
+      scroller.scrollTop = 100;
+      fireEvent.scroll(scroller);
+      expect(screen.getByText('Answer 40')).toBeTruthy();
+      expect(screen.queryByText('Answer 39')).toBeNull();
+      height.mockReturnValue(4000);
+      grew();
+      expect(scroller.scrollTop).toBe(2100);
+      expect(screen.queryByRole('button', { name: 'Jump to new messages' })).toBeNull();
+
+      // What arrives meanwhile takes nothing away from above them.
+      shown.push(turn(100)[1]);
+      adopt();
+      expect(screen.getByText('Answer 40')).toBeTruthy();
+
+      // Back at the bottom, it moves on with the conversation, so it stays as quick to draw.
+      fireEvent.click(screen.getByRole('button', { name: /^Jump to/ }));
+      for (let n = 101; n < 140; n++) shown.push(...turn(n));
+      adopt();
+      expect(screen.getByText('Answer 139')).toBeTruthy();
+      expect(screen.queryByText('Answer 100')).toBeNull();
+    } finally {
+      height.mockRestore();
+      screenHeight.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('a long fold', () => {
