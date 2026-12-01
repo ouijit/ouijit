@@ -103,7 +103,7 @@ export async function spawnAgent(
   spawn: AgentSpawn,
   run: typeof spawnAgentProcess,
 ): Promise<AgentProcess> {
-  const base = await hostEnv();
+  const base = await hostEnv(session.row.sandbox);
   const env: Record<string, string> = {
     ...base,
     ...(token && { ...ouijitSessionEnv(session.info.id, token, base), ...session.referenceEnv }),

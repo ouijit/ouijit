@@ -1,20 +1,22 @@
 import { getApiPort } from './apiPort';
-import { refreshUserEnv } from './userEnv';
+import { refreshUserEnv, sandboxedEnv } from './userEnv';
 import { getWrapperBinDir, getUserDataPath, getCliPath } from './paths';
 import { getShellIntegrationDir } from './shellIntegration';
 import { getVendoredNonoPath } from './sandbox/nono/binary';
 import { getSandboxProvider } from './sandbox/registry';
-import type { SandboxBackendId, SandboxLaunch, SandboxSpec } from './sandbox/types';
+import { isActiveSandbox, type SandboxBackendId, type SandboxLaunch, type SandboxSpec } from './sandbox/types';
 
 /**
  * The user's environment, as their shell builds it, for a process to start
  * from: `process.env`, read again first if a startup file has changed, less
- * the undefined values node-pty and child_process both reject.
+ * the undefined values node-pty and child_process both reject. A sandboxed
+ * one starts from less; see `sandboxedEnv`.
  */
-export async function hostEnv(): Promise<Record<string, string>> {
+export async function hostEnv(sandbox?: SandboxSpec | null): Promise<Record<string, string>> {
   await refreshUserEnv();
+  const source = isActiveSandbox(sandbox?.provider) ? sandboxedEnv() : process.env;
   const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
+  for (const [key, value] of Object.entries(source)) {
     if (value !== undefined) env[key] = value;
   }
   return env;

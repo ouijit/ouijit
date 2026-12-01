@@ -38,9 +38,10 @@ afterAll(() => {
 });
 
 describe("the user's environment", () => {
-  test('comes from their shell, all of it, and again once a startup file changes', async () => {
+  test('comes from their shell, all of it, and again once a startup file changes; a sandbox gets only its PATH', async () => {
     vi.resetModules();
     const { loadUserEnv, refreshUserEnv } = await import('../userEnv');
+    const { hostEnv } = await import('../sessionEnv');
     loadUserEnv();
 
     expect(process.env.GRAFANA_TOKEN).toBe('secret-1');
@@ -53,6 +54,13 @@ describe("the user's environment", () => {
     // What only describes the shell that was read stays out.
     expect(process.env.SHLVL).toBe(saved.SHLVL);
     expect(process.env.DISABLE_AUTO_UPDATE).toBe(saved.DISABLE_AUTO_UPDATE);
+
+    // A sandboxed session gets the shell's PATH and none of what it exports.
+    const sandboxed = await hostEnv({ provider: 'nono', settings: home });
+    expect(sandboxed.GRAFANA_TOKEN).toBeUndefined();
+    expect(sandboxed.NVM_DIR).toBeUndefined();
+    expect(sandboxed.PATH.split(path.delimiter)[0]).toBe('/opt/tools/bin');
+    expect((await hostEnv(null)).GRAFANA_TOKEN).toBe('secret-1');
 
     // Unchanged, nothing is read again.
     await refreshUserEnv();

@@ -179,7 +179,7 @@ export async function spawnPty(
 
     currentWindow = window;
 
-    const baseEnv = await hostEnv();
+    const baseEnv = await hostEnv(sandbox);
     const finalEnv: Record<string, string> = {
       ...baseEnv,
       TERM: 'xterm-256color',

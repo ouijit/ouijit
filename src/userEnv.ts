@@ -111,6 +111,16 @@ function apply(shell: Record<string, string>): void {
   process.env.PATH = joinPath(shell.PATH, launchEnv.PATH, bundled.join(path.delimiter));
 }
 
+/**
+ * What a sandboxed session starts from: what the app was launched with, and the
+ * shell's PATH to find its tools. Nothing else the shell exports goes in: a
+ * secret reaches a sandbox through the sandbox's own credentials, not its
+ * environment.
+ */
+export function sandboxedEnv(): Record<string, string | undefined> {
+  return { ...launchEnv, PATH: process.env.PATH };
+}
+
 /** At startup, before anything looks for a binary: blocking, as everything after it depends on it. */
 export function loadUserEnv(): void {
   if (process.platform === 'win32') return;
