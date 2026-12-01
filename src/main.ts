@@ -2,7 +2,6 @@ import { app, BrowserWindow, Menu, dialog, nativeTheme, shell } from 'electron';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import started from 'electron-squirrel-startup';
-import fixPath from 'fix-path';
 import log from './log';
 import { setLogger, type Logger } from './logger';
 import { setUserDataPath, getDbPath, setCliPath, setDevResourcesRoot, setWorktreesRoot } from './paths';
@@ -35,6 +34,7 @@ import { seedCaptureFixture } from './capture/fixture';
 import { issueCommandToken, issueToken, registerStaticToken } from './apiAuth';
 import { useRecordedAgents } from './chat/e2eAgent';
 import { buildAppMenu } from './appMenu';
+import { loadUserEnv } from './userEnv';
 
 function createElectronLogAdapter(electronLog: typeof log): Logger {
   return {
@@ -63,9 +63,8 @@ app.commandLine.appendSwitch('disable-features', 'Autofill,AutofillServerCommuni
 process.stdout?.on?.('error', () => {});
 process.stderr?.on?.('error', () => {});
 
-// Fix PATH for packaged apps launched from Finder/Dock
-// This sources the user's shell PATH so npm/node are available in PTY
-fixPath();
+// Before anything looks for a binary or starts a process.
+loadUserEnv();
 
 // Allow E2E tests to isolate userData and task worktrees per instance
 if (process.env.OUIJIT_TEST_USER_DATA) {

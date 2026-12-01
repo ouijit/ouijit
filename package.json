@@ -97,7 +97,6 @@
     "dompurify": "^3.4.17",
     "electron-log": "^5.4.4",
     "electron-squirrel-startup": "^1.0.1",
-    "fix-path": "^5.0.0",
     "hotkeys-js": "^4.1.2",
     "koffi": "^3.3.7",
     "launch-editor": "^2.14.2",

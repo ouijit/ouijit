@@ -63,11 +63,12 @@ function describeOutcome(command: string, answer: AskAnswer): string {
 /** Keeps the tail: what the asker gets back is the last lines. */
 const MAX_BUFFERED = 200_000;
 
-function runHeadless(command: string, cwd: string): Promise<{ exitCode: number | null; output: string }> {
+async function runHeadless(command: string, cwd: string): Promise<{ exitCode: number | null; output: string }> {
+  const env = { ...(await hostEnv()), ...NO_PAGER };
   return new Promise((resolve) => {
     const child = spawn('/bin/sh', ['-c', command], {
       cwd,
-      env: { ...hostEnv(), ...NO_PAGER },
+      env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let output = '';
