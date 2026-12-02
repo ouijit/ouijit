@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { getAllProjects, getGlobalSetting } from '../db';
 import { getWorktreesRoot } from '../paths';
 import { CHAT_SETTING_KEYS, parseChatSettings } from './preferences';
@@ -11,6 +12,7 @@ import type {
   ChatAgentId,
   ChatAnswer,
   ChatNode,
+  McpServer,
   ReasoningNode,
   RequestNode,
   ToolCallNode,
@@ -37,7 +39,8 @@ export async function launch(
 ): Promise<void> {
   const driver = getDriver(session.info.agent);
   const id = session.info.id;
-  session.emit({ type: 'session', patch: { status: 'starting' } });
+  session.emit({ type: 'session', patch: { status: 'starting', mcp: undefined } });
+  session.mcpFailed.clear();
   try {
     const probe = await context.probe(session.info.agent);
     if (!probe.installed || probe.problem) {
@@ -63,7 +66,7 @@ export async function launch(
       resume,
       ...(chosenMode && { mode: chosenMode }),
       spawn: (spawn) => context.spawn(token, spawn),
-      sink: driverSink(session),
+      sink: driverSink(session, () => relaunch(session, context)),
       preferences: { piApprovals: settings.piApprovals, acpCommand: settings.acpCommand },
       instructions: [reference, readOnlyChat && CHAT_READ_ONLY, CHAT_SURFACE, session.instructions]
         .filter(Boolean)
@@ -89,6 +92,18 @@ export async function launch(
     session.driver = null;
     revokeToken(id);
   }
+}
+
+function relaunch(session: HostedSession, context: LaunchContext): Promise<void> {
+  session.relaunchPending = false;
+  const previous = session.driver;
+  session.driver = null;
+  const agentSessionId = session.info.agentSessionId;
+  session.starting = (async () => {
+    await previous?.close();
+    await launch(session, agentSessionId ? { agentSessionId, fork: false } : null, context);
+  })();
+  return session.starting;
 }
 
 /** Chat reads every project and every task's worktree to answer about them; it changes them only through tasks. */
@@ -130,7 +145,7 @@ export async function spawnAgent(
   return proc;
 }
 
-function driverSink(session: HostedSession): DriverSink {
+function driverSink(session: HostedSession, relaunchNow: () => Promise<void>): DriverSink {
   const id = session.info.id;
   const sink: DriverSink = {
     node: (node) => {
@@ -158,12 +173,14 @@ function driverSink(session: HostedSession): DriverSink {
           }
         : awaited;
       session.emit({ type: 'session', patch: next });
+      if (next.mcp && 'servers' in next.mcp) noteFailedServers(session, next.mcp.servers);
       if (next.status === 'exited' || next.status === 'error') {
         for (const node of settled(session.nodes)) session.emit({ type: 'node', node });
       }
       if (wasBusy && next.status === 'idle') {
         for (const id of session.unread.keys()) session.unread.set(id, true);
-        void endTurn(session);
+        if (session.relaunchPending) void relaunchNow().then(() => endTurn(session));
+        else void endTurn(session);
       }
     },
     ask: (request) =>
@@ -203,8 +220,31 @@ function driverSink(session: HostedSession): DriverSink {
       if (session.nodes.length) session.emit({ type: 'remove', ids: session.nodes.map((node) => node.id) });
     },
     log: (message, data) => chatLog.info(message, { id, ...data }),
+    relaunch: () => {
+      const busy = session.info.status === 'running' || session.info.status === 'awaiting';
+      if (busy) session.relaunchPending = true;
+      else void relaunchNow();
+    },
   };
   return sink;
+}
+
+function noteFailedServers(session: HostedSession, servers: McpServer[]): void {
+  for (const server of servers) {
+    if (server.state !== 'failed' || session.mcpFailed.has(server.name)) continue;
+    session.mcpFailed.add(server.name);
+    session.emit({
+      type: 'node',
+      node: {
+        id: `mcp-failed-${randomUUID()}`,
+        kind: 'notice',
+        level: 'warning',
+        parentId: null,
+        createdAt: Date.now(),
+        text: server.error ? `${server.name} didn't start: ${server.error}` : `${server.name} didn't start`,
+      },
+    });
+  }
 }
 
 /**

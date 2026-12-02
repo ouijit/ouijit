@@ -241,6 +241,37 @@ export interface ChatSessionInfo {
   usage?: { contextTokens: number; contextWindow?: number };
   /** Work the agent left running between turns. Only agents that report it set this. */
   background?: ChatBackgroundTask[];
+  /** The MCP servers the agent loaded. Absent until it reports them, or where it has none. */
+  mcp?: McpServers;
+}
+
+/** Ready, or why there is no list: an agent too old for MCP, or one Ouijit gives none. */
+export type McpServers = { servers: McpServer[] } | { problem: string };
+
+export type McpState = 'connected' | 'pending' | 'needs-auth' | 'needs-approval' | 'failed' | 'disabled';
+
+export interface McpServer {
+  name: string;
+  /** Your own settings, or the project's, which run only once approved. */
+  scope: 'user' | 'project';
+  state: McpState;
+  /** Why it failed, as the agent or the server put it. Plain text, never markup. */
+  error?: string;
+}
+
+export type McpAction =
+  | { kind: 'refresh' }
+  | { kind: 'add'; spec: McpServerSpec; scope: 'user' | 'project' }
+  | { kind: 'remove'; name: string; scope: 'user' | 'project' }
+  | { kind: 'approve'; name: string }
+  | { kind: 'sign-in'; name: string };
+
+/** A server to add: a command to run on this computer, or the URL of one online. */
+export interface McpServerSpec {
+  name: string;
+  command?: string;
+  args?: string[];
+  url?: string;
 }
 
 export interface ChatBackgroundTask {

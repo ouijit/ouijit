@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, shell } from 'electron';
 import { typedHandle, typedPush } from '../helpers';
 import { chatHost } from '../../chat/host';
 import { getDriver } from '../../chat/drivers';
@@ -63,6 +63,10 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
   typedHandle('chat:set-mode', (id, mode) => chatHost.setMode(id, mode));
   typedHandle('chat:rewind', (id, userMessageId) => chatHost.rewind(id, userMessageId));
   typedHandle('chat:compact', (id) => chatHost.compact(id));
+  typedHandle('chat:mcp', async (id, action) => {
+    const page = await chatHost.mcp(id, action);
+    if (page && /^https?:\/\//i.test(page)) await shell.openExternal(page);
+  });
   typedHandle('chat:stopBackground', (id, taskId) => chatHost.stopBackground(id, taskId));
   typedHandle('chat:backgroundOutput', (id, taskId) => chatHost.backgroundOutput(id, taskId));
   typedHandle('chat:fork', (id) => chatHost.fork(id));

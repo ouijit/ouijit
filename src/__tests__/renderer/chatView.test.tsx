@@ -10,6 +10,7 @@ import {
   type ChatEvent,
   type ChatNode,
   type ChatSessionInfo,
+  type McpAction,
   type SequencedChatEvent,
 } from '../../chat/model';
 
@@ -1138,5 +1139,69 @@ describe('the composer after the card around it changes size', () => {
     clientWidth.mockRestore();
     scrollHeight.mockRestore();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('MCP servers', () => {
+  test('from none, a server is added through the form, and each listed server offers what it needs', async () => {
+    fakeHost({ ...INFO, mcp: { servers: [] } }, []);
+    const actions: McpAction[] = [];
+    window.api.chat.mcp = vi.fn(async (_id, action: McpAction) => {
+      actions.push(action);
+      if (action.kind === 'add') {
+        useChatStore.getState().apply(ID, {
+          seq: 1,
+          event: {
+            type: 'session',
+            patch: {
+              mcp: {
+                servers: [
+                  { name: 'linear', scope: 'user', state: 'needs-auth' },
+                  { name: 'postgres', scope: 'project', state: 'failed', error: 'Connection closed' },
+                  { name: 'repo', scope: 'project', state: 'needs-approval' },
+                ],
+              },
+            },
+          },
+        });
+      }
+    });
+    listenForChatEvents();
+    useChatStore.getState().adopt(await window.api.chat.snapshot(ID)!);
+    render(<ChatView cardId={ID} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'MCP servers' }));
+    const menu = () => within(document.querySelector('[role="menu"]') as HTMLElement);
+    expect(menu().getByText('No MCP servers')).toBeTruthy();
+    fireEvent.click(menu().getByRole('button', { name: 'Add server' }));
+    expect(menu().getByText('Saved in your Claude Code settings.')).toBeTruthy();
+    fireEvent.click(menu().getByRole('radio', { name: 'This project' }));
+    expect(menu().getByText('Saved to .mcp.json in this folder.')).toBeTruthy();
+    fireEvent.click(menu().getByRole('radio', { name: 'Just me' }));
+    fireEvent.change(menu().getByLabelText('Name'), { target: { value: 'linear' } });
+    fireEvent.change(menu().getByLabelText(/Command or URL/), { target: { value: 'npx -y "@acme/linear mcp"' } });
+    fireEvent.click(menu().getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => expect(menu().getByText('Your Claude Code settings')).toBeTruthy());
+    expect(actions.find((a) => a.kind === 'add')).toEqual({
+      kind: 'add',
+      spec: { name: 'linear', command: 'npx', args: ['-y', '@acme/linear mcp'] },
+      scope: 'user',
+    });
+    // The failed one says why, and the chip counts it.
+    expect(menu().getByText('Connection closed')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'MCP servers' }).textContent).toBe('1 failed');
+
+    fireEvent.click(menu().getByRole('button', { name: 'Sign in' }));
+    fireEvent.click(menu().getByRole('button', { name: 'Approve' }));
+    fireEvent.click(menu().getByRole('button', { name: 'Remove postgres' }));
+    // Opening the list asks the agent again, so it shows the servers as they are now.
+    expect(actions[0]).toEqual({ kind: 'refresh' });
+    await waitFor(() => expect(actions).toHaveLength(5));
+    expect(actions.slice(2)).toEqual([
+      { kind: 'sign-in', name: 'linear' },
+      { kind: 'approve', name: 'repo' },
+      { kind: 'remove', name: 'postgres', scope: 'project' },
+    ]);
   });
 });

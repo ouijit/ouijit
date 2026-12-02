@@ -1,4 +1,5 @@
 import { JsonRpcPeer, RpcError } from '../jsonRpc';
+import { CodexMcp } from './codexMcp';
 import { binaryVersion, compareVersions, resolveAgentBinary } from '../binaries';
 import { exited, stderrTail, terminate } from '../process';
 import type { AgentClient, AgentDriver, DriverContext, DriverSession, DriverSink, UserInput } from '../driver';
@@ -309,6 +310,7 @@ class CodexSession implements DriverSession {
 
   private cwd = '';
   private instructions = '';
+  mcp?: CodexMcp;
 
   async open(cwd: string, resume: DriverContext['resume'], instructions: string): Promise<void> {
     this.cwd = cwd;
@@ -318,6 +320,7 @@ class CodexSession implements DriverSession {
       capabilities: { experimentalApi: true },
     });
     this.rpc.notify('initialized');
+    this.mcp = new CodexMcp(this.rpc, this.sink, cwd, () => this.threadId);
     const developerInstructions = instructions || undefined;
     let response: Json;
     if (resume?.fork) {
@@ -349,6 +352,7 @@ class CodexSession implements DriverSession {
     });
     if (resume) await this.importHistory();
     void this.loadModels();
+    void this.mcp.refresh();
   }
 
   private async importHistory(): Promise<void> {
@@ -462,6 +466,12 @@ class CodexSession implements DriverSession {
       case 'configWarning':
       case 'deprecationNotice':
         this.notice('warning', String(params.message ?? params.summary ?? method));
+        return;
+      case 'mcpServer/startupStatus/updated':
+        this.mcp?.startupStatus(params);
+        return;
+      case 'mcpServer/oauthLogin/completed':
+        this.mcp?.signedIn(params);
         return;
       case 'thread/settings/updated':
         if (typeof params.model === 'string') this.sink.session({ model: params.model });

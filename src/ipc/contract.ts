@@ -110,6 +110,7 @@ import type {
   ChatAttachment,
   ChatSessionInfo,
   ChatSnapshot,
+  McpAction,
   SequencedChatEvent,
   TaskChatSummary,
 } from '../chat/model';
@@ -502,6 +503,7 @@ export interface IpcInvokeContract {
   'chat:set-mode': { args: [id: string, mode: string]; return: void };
   'chat:rewind': { args: [id: string, userMessageId: string]; return: void };
   'chat:compact': { args: [id: string]; return: void };
+  'chat:mcp': { args: [id: string, action: McpAction]; return: void };
   'chat:stopBackground': { args: [id: string, taskId: string]; return: void };
   'chat:backgroundOutput': { args: [id: string, taskId: string]; return: string | null };
   'chat:fork': { args: [id: string]; return: ChatSnapshot };

@@ -11,6 +11,7 @@ import {
 } from '../../sandbox/types';
 import { MenuPopover } from '../ui/Menu';
 import { ContextUsage } from './ContextUsage';
+import { McpChip } from './McpServers';
 import { growToFit, useFitOnResize } from '../../hooks/useAutoResize';
 import { useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
@@ -668,6 +669,7 @@ export function ChatComposer({
         />
         <SettingsPicker settings={settingsFor(cardId, info)} />
         {info.sandbox && <SandboxNote info={info} sandbox={info.sandbox.provider} />}
+        <McpChip cardId={cardId} info={info} />
         <span className="flex-1" />
         <ContextUsage usage={info.usage} className="mr-1.5 p-0.5" />
         {busy && caps.interrupt && !info.stopping && (

@@ -58,6 +58,9 @@ export class HostedSession {
    * it was sent into has ended, so it opens the next one instead of steering.
    */
   readonly unread = new Map<string, boolean>();
+  /** MCP servers this launch has already said failed. */
+  readonly mcpFailed = new Set<string>();
+  relaunchPending = false;
   private readonly recent: SequencedChatEvent[] = [];
   private dirty = new Set<string>();
   private removed = new Set<string>();

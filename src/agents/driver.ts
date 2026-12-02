@@ -6,6 +6,7 @@ import type {
   ChatNode,
   ChatSessionInfo,
   ChatTextField,
+  McpServerSpec,
   RequestNode,
 } from './model';
 import type { AgentProcess, AgentSpawn } from './process';
@@ -70,6 +71,8 @@ export interface DriverSink {
   /** The agent dropped its conversation and started another: the transcript starts over too. */
   reset(): void;
   log(message: string, data?: Record<string, unknown>): void;
+  /** Start the agent again on this conversation once its turn is over, so it reads its config afresh. */
+  relaunch(): void;
 }
 
 export interface DriverSession {
@@ -97,6 +100,25 @@ export interface DriverSession {
   clear?(): Promise<void>;
   /** Stop the agent process. Safe to call twice. */
   close(): Promise<void>;
+  mcp?: DriverMcp;
+}
+
+/**
+ * The agent's MCP servers, kept in its own config: what is added here is what
+ * the agent loads in a terminal too. Each change reaches this session before
+ * the promise resolves, and the list arrives through `sink.session({ mcp })`.
+ */
+export interface DriverMcp {
+  refresh(): Promise<void>;
+  add(spec: McpServerSpec, scope: 'user' | 'project'): Promise<void>;
+  remove(name: string, scope: 'user' | 'project'): Promise<void>;
+  /** Let a project's server run, as the agent's own approval would. */
+  approve(name: string): Promise<void>;
+  /**
+   * The page the user signs in on, or null where the agent opens it itself.
+   * The driver reconnects the server once they have.
+   */
+  signIn(name: string): Promise<string | null>;
 }
 
 export interface DriverProbe {

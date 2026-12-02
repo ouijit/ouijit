@@ -1,0 +1,152 @@
+{
+  "agent": "pi",
+  "version": "1.7.0",
+  "entries": [
+    {
+      "dir": "out",
+      "line": "{",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "  \"servers\": [",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "    {",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "      \"name\": \"fixture\",",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "      \"scope\": \"global\",",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "      \"source\": \"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-Zl4AIH/mcp.json\",",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "      \"enabled\": true,",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "      \"exposure\": \"codemode\",",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "      \"transport\": \"node __CWD__/server.mjs fixture\",",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "      \"state\": \"connected\",",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "      \"tools\": [",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "\"echo\"",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "      ]",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "    },",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "    {",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "      \"name\": \"broken\",",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "      \"scope\": \"global\",",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "      \"source\": \"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-Zl4AIH/mcp.json\",",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "      \"enabled\": true,",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "      \"exposure\": \"codemode\",",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "      \"transport\": \"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-Zl4AIH/missing-server\",",
+      "t": 173
+    },
+    {
+      "dir": "out",
+      "line": "      \"state\": \"failed\",",
+      "t": 174
+    },
+    {
+      "dir": "out",
+      "line": "      \"tools\": [],",
+      "t": 174
+    },
+    {
+      "dir": "out",
+      "line": "      \"error\": \"spawn /private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-Zl4AIH/missing-server ENOENT\"",
+      "t": 174
+    },
+    {
+      "dir": "out",
+      "line": "    }",
+      "t": 174
+    },
+    {
+      "dir": "out",
+      "line": "  ],",
+      "t": 174
+    },
+    {
+      "dir": "out",
+      "line": "  \"errors\": [],",
+      "t": 174
+    },
+    {
+      "dir": "out",
+      "line": "  \"note\": \"__CWD__/.pi/mcp.json is ignored because the project is not trusted. Start pi in the project to trust it.\"",
+      "t": 174
+    },
+    {
+      "dir": "out",
+      "line": "}",
+      "t": 174
+    }
+  ],
+  "exit": 1
+}

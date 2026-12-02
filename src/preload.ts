@@ -48,7 +48,7 @@ import type { LensInput } from './lens/config';
 import type { SaveDiffNoteInput } from './diffNotes';
 import type { DiffLensTarget } from './lens/worktreeSubject';
 import type { LensChangedPayload } from './lens/subjectKeys';
-import type { ChatAgentId, ChatAnswer, ChatAttachment, SequencedChatEvent } from './chat/model';
+import type { ChatAgentId, ChatAnswer, ChatAttachment, McpAction, SequencedChatEvent } from './chat/model';
 import type { ChatDelivery, ChatStartOptions } from './chat/startOptions';
 
 // ── Typed IPC helpers ───────────────────────────────────────────────────────
@@ -187,6 +187,7 @@ contextBridge.exposeInMainWorld('api', {
     attachmentSize: (path: string) => typedInvoke('chat:attachment-size', path),
     setModel: (id: string, model: string) => typedInvoke('chat:set-model', id, model),
     setEffort: (id: string, effort: string) => typedInvoke('chat:set-effort', id, effort),
+    mcp: (id: string, action: McpAction) => typedInvoke('chat:mcp', id, action),
     setMode: (id: string, mode: string) => typedInvoke('chat:set-mode', id, mode),
     rewind: (id: string, userMessageId: string) => typedInvoke('chat:rewind', id, userMessageId),
     compact: (id: string) => typedInvoke('chat:compact', id),

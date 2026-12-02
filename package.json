@@ -98,6 +98,7 @@
     "electron-log": "^5.4.4",
     "electron-squirrel-startup": "^1.0.1",
     "hotkeys-js": "^4.1.2",
+    "jsonc-parser": "^3.3.1",
     "koffi": "^3.3.7",
     "launch-editor": "^2.14.2",
     "marked": "^18.2.0",

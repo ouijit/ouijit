@@ -1,0 +1,12 @@
+{
+  "agent": "claude",
+  "version": "2.1.334",
+  "entries": [
+    {
+      "dir": "out",
+      "line": "Added stdio MCP server added to user config",
+      "t": 104
+    }
+  ],
+  "exit": 0
+}

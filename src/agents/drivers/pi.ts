@@ -3,6 +3,7 @@ import { readFile, readdir, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { binaryVersion, compareVersions, resolveAgentBinary } from '../binaries';
+import { PiMcp } from './piMcp';
 import { exited, onLines, stderrTail, terminate, type AgentProcess } from '../process';
 import { getPiApprovalExtensionPath, piGatePrefix } from '../piApprovals';
 import type { AgentClient, AgentDriver, DriverContext, DriverSession, DriverSink, UserInput } from '../driver';
@@ -11,6 +12,8 @@ import { stoppedNode } from '../model';
 
 /** The oldest release the chat driver has been recorded against; RPC mode changed shape before it. */
 const PI_MIN_VERSION = '0.84.0';
+/** Built in from 0.99, and changed through the 1.0 releases in ways the list and the config rely on. */
+const PI_MCP_VERSION = '1.0.0';
 
 const CAPABILITIES: ChatCapabilities = {
   images: true,
@@ -42,7 +45,7 @@ function toolKind(name: string): ToolKind {
     case 'ls':
       return 'search';
     default:
-      return 'other';
+      return name.startsWith('mcp__') ? 'mcp' : 'other';
   }
 }
 
@@ -68,6 +71,10 @@ function toolTitle(name: string, args: Json): string {
     case 'ls':
       return `List ${path ?? '.'}`;
     default:
+      if (name.startsWith('mcp__')) {
+        const [, server, tool] = name.split('__');
+        return `${server}: ${tool ?? ''}`.trim();
+      }
       return name;
   }
 }
@@ -203,6 +210,7 @@ class PiSession implements DriverSession {
   /** Messages sent mid-turn, with the text Pi echoes once it takes each in, which it does in the order they were sent. */
   private readonly unread: { id: string; text: string }[] = [];
   closing = false;
+  mcp?: PiMcp;
 
   constructor(
     private readonly proc: AgentProcess,
@@ -690,6 +698,13 @@ export function piDriver(client: AgentClient): AgentDriver {
       } catch (error) {
         await session.close();
         throw new Error(tail() || (error instanceof Error ? error.message : String(error)));
+      }
+      const version = await binaryVersion(binary);
+      if (version && compareVersions(version, PI_MCP_VERSION) >= 0) {
+        session.mcp = new PiMcp(context, binary);
+        void session.mcp.refresh();
+      } else {
+        context.sink.session({ mcp: { problem: `MCP servers need Pi ${PI_MCP_VERSION} or newer.` } });
       }
       return session;
     },

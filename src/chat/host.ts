@@ -26,6 +26,7 @@ import {
   type ChatRole,
   type ChatSessionInfo,
   type ChatSnapshot,
+  type McpAction,
   type SequencedChatEvent,
   type UserMessageNode,
   type WakeNote,
@@ -393,6 +394,28 @@ export class ChatHost {
 
   async compact(id: string): Promise<void> {
     await commands.compact(this.require(id));
+  }
+
+  /** A sign-in returns the page to open, in the browser rather than here. */
+  async mcp(id: string, action: McpAction): Promise<string | null> {
+    const mcp = this.require(id).driver?.mcp;
+    if (!mcp) throw new Error('This agent has no MCP servers to manage');
+    switch (action.kind) {
+      case 'refresh':
+        await mcp.refresh();
+        return null;
+      case 'add':
+        await mcp.add(action.spec, action.scope);
+        return null;
+      case 'remove':
+        await mcp.remove(action.name, action.scope);
+        return null;
+      case 'approve':
+        await mcp.approve(action.name);
+        return null;
+      case 'sign-in':
+        return mcp.signIn(action.name);
+    }
   }
 
   /**

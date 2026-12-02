@@ -19,6 +19,8 @@ import type { ChatAnswer, ChatCapabilities, ChatOption, RequestOption } from '..
 import { USER_PREFIX, str, toolTitle, type Json } from './transcript';
 import { ClaudeStream, type ClaudeConversation } from './stream';
 import { importHistory } from './history';
+import { ClaudeMcp } from './mcp';
+import { runAgentCommand } from '../../cli';
 
 const CAPABILITIES: ChatCapabilities = {
   images: true,
@@ -138,6 +140,7 @@ export class ClaudeSession implements DriverSession {
   private closing = false;
   private readonly conversation: ClaudeConversation;
   private readonly stream: ClaudeStream;
+  readonly mcp: ClaudeMcp;
 
   constructor(
     private readonly context: DriverContext,
@@ -152,6 +155,13 @@ export class ClaudeSession implements DriverSession {
       stopping: false,
     };
     this.stream = new ClaudeStream(context.sink, this.conversation);
+    this.mcp = new ClaudeMcp(
+      () => this.q,
+      context.sink,
+      context.cwd,
+      (args) => runAgentCommand(context.spawn, binary, args, context.cwd),
+      SETTING_SOURCES,
+    );
   }
 
   private get sink(): DriverSink {
@@ -166,6 +176,7 @@ export class ClaudeSession implements DriverSession {
       this.conversation.mode = await this.startingMode();
       if (this.conversation.mode) this.sink.session({ mode: this.conversation.mode });
     }
+    await this.mcp.hold();
     this.begin(this.context.resume?.fork ? { forkSession: true } : {});
     this.sink.session({ modes: MODES, efforts: EFFORTS });
   }
@@ -192,6 +203,7 @@ export class ClaudeSession implements DriverSession {
       pathToClaudeCodeExecutable: this.binary,
       spawnClaudeCodeProcess: (spawn) => deferredProcess(this.context.spawn({ ...spawn, env: addedEnv(spawn.env) })),
       settingSources: SETTING_SOURCES,
+      ...(this.mcp.held.length && { settings: { disabledMcpjsonServers: this.mcp.held } }),
       systemPrompt: { type: 'preset', preset: 'claude_code', ...(instructions && { append: instructions }) },
       includePartialMessages: true,
       // Without it a thinking block arrives with no text, so there is nothing to show.
@@ -215,6 +227,7 @@ export class ClaudeSession implements DriverSession {
     this.q = q;
     this.loop = this.consume(q);
     void this.loadMetadata(q);
+    void this.mcp.refresh();
   }
 
   private async loadMetadata(q: Query): Promise<void> {

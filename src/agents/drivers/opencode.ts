@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { binaryVersion, compareVersions, resolveAgentBinary } from '../binaries';
 import { exited, onLines, stderrTail, terminate, type AgentProcess } from '../process';
 import { startAcpSession } from './acp';
+import { OpencodeMcp, heldServers } from './opencodeMcp';
 import type { AgentClient, AgentDriver, DriverContext, DriverSession, DriverSink, UserInput } from '../driver';
 import type { ChatCapabilities, ChatNode, ChatOption, FileChange, ToolCallNode, ToolKind } from '../model';
 import { stoppedNode } from '../model';
@@ -192,6 +193,7 @@ class OpencodeSession implements DriverSession {
   private commands = new Set<string>();
   private events: AbortController | null = null;
   closing = false;
+  mcp?: OpencodeMcp;
 
   constructor(
     private readonly url: string,
@@ -199,6 +201,9 @@ class OpencodeSession implements DriverSession {
     private readonly proc: AgentProcess,
     private readonly sink: DriverSink,
     private readonly client: AgentClient,
+    private readonly binary: string,
+    private readonly held: string[],
+    private readonly spawn: DriverContext['spawn'],
   ) {}
 
   private async call<T = Json>(method: string, path: string, body?: unknown): Promise<T> {
@@ -219,6 +224,15 @@ class OpencodeSession implements DriverSession {
 
   async open(resume: DriverContext['resume'], instructions: string, cwd: string): Promise<void> {
     this.instructions = instructions;
+    this.mcp = new OpencodeMcp(
+      (method, path, body) => this.call(method, path, body),
+      this.sink,
+      cwd,
+      this.spawn,
+      this.binary,
+      this.client.dataDir(),
+      this.held,
+    );
     void this.subscribe();
     if (resume?.fork) {
       const { data } = await this.call<{ data: Json }>('POST', `/api/session/${resume.agentSessionId}/fork`, {});
@@ -238,6 +252,7 @@ class OpencodeSession implements DriverSession {
     this.sink.session({ agentSessionId: this.sessionId });
     if (resume) this.sink.history(opencodeHistoryNodes(await this.messages()));
     void this.loadMetadata();
+    void this.mcp.refresh();
   }
 
   /**
@@ -363,6 +378,10 @@ class OpencodeSession implements DriverSession {
     }
     const type = String(event.type);
     const data = (event.data ?? {}) as Json;
+    if (type === 'mcp.status.changed' || type === 'config.updated') {
+      void this.mcp?.refresh();
+      return;
+    }
     if (type === 'session.created') {
       const info = (data.info ?? data) as Json;
       if (info.parentID === this.sessionId || this.children.has(String(info.parentID))) {
@@ -673,10 +692,11 @@ class OpencodeSession implements DriverSession {
 async function startServer(client: AgentClient, context: DriverContext, binary: string): Promise<DriverSession> {
   const password = randomBytes(24).toString('hex');
   const port = await freePort();
+  const { held, content } = await heldServers(context.cwd, client.dataDir(), process.env.OPENCODE_CONFIG_CONTENT);
   const proc = await context.spawn({
     command: binary,
     args: ['serve', '--stdio', '--port', String(port), '--hostname', '127.0.0.1'],
-    env: { OPENCODE_PASSWORD: password },
+    env: { OPENCODE_PASSWORD: password, ...(content && { OPENCODE_CONFIG_CONTENT: content }) },
   });
   const tail = stderrTail(proc);
   const url = await new Promise<string>((resolve, reject) => {
@@ -698,7 +718,7 @@ async function startServer(client: AgentClient, context: DriverContext, binary: 
       reject(new Error(tail() || `opencode exited (code ${code ?? 'signal'})`));
     });
   });
-  const session = new OpencodeSession(url, password, proc, context.sink, client);
+  const session = new OpencodeSession(url, password, proc, context.sink, client, binary, held, context.spawn);
   void exited(proc).then((code) => {
     if (session.closing) return;
     context.sink.session({
