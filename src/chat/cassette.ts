@@ -8,7 +8,9 @@
  * in a different order than it did while recording (metadata calls race the
  * first prompt), so each recorded agent line waits only until as many client
  * lines have arrived as had arrived before it was recorded, and a response
- * waits for the request it answers. Ids the client mints (JSON-RPC ids, control
+ * waits for the request it answers. A client line the recording has no
+ * counterpart for, such as a request a newer driver makes, opens no gate and
+ * gets no answer. Ids the client mints (JSON-RPC ids, control
  * request ids, message uuids) are mapped from the recording onto the live run.
  */
 
@@ -61,28 +63,28 @@ const REDACTED_KEYS = new Set([
   'memory_paths',
 ]);
 
-function redact(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(redact);
+function redact(value: unknown, kept: ReadonlySet<string>): unknown {
+  if (Array.isArray(value)) return value.map((item) => redact(item, kept));
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>).map(([key, inner]) => [
       key,
-      REDACTED_KEYS.has(key)
+      REDACTED_KEYS.has(key) && !kept.has(key)
         ? Array.isArray(inner)
           ? []
           : typeof inner === 'string'
             ? '__REDACTED__'
             : {}
-        : redact(inner),
+        : redact(inner, kept),
     ]),
   );
 }
 
 /** Paths that differ per machine and per run, written as placeholders; personal fields dropped. */
-function scrub(line: string, cwd: string): string {
+function scrub(line: string, cwd: string, kept: ReadonlySet<string> = new Set()): string {
   let out = line;
   try {
-    out = JSON.stringify(redact(JSON.parse(line)));
+    out = JSON.stringify(redact(JSON.parse(line), kept));
   } catch {
     // Not JSON: kept as the agent wrote it.
   }
@@ -95,12 +97,17 @@ function unscrub(line: string, cwd: string): string {
   return line.split('__CWD__').join(cwd).split('__HOME__').join(os.homedir());
 }
 
-/** A spawn that runs the real agent and writes what crossed its stdio to the named cassette when it exits. */
+/**
+ * A spawn that runs the real agent and writes what crossed its stdio to the
+ * named cassette when it exits. `kept` names redacted fields a test may keep,
+ * where it gave the agent a config of its own rather than the user's.
+ */
 export function recordingSpawn(
   dir: string,
   name: string,
   agent: string,
   version: string | undefined,
+  kept: ReadonlySet<string> = new Set(),
 ): typeof spawnAgentProcess {
   let spawned = 0;
   return (file, args, cwd, env) => {
@@ -140,7 +147,8 @@ export function recordingSpawn(
     };
     const write = proc.stdin.write.bind(proc.stdin);
     proc.stdin.write = ((chunk: unknown, ...rest: unknown[]) => {
-      for (const line of String(chunk).split('\n')) if (line.trim()) record({ dir: 'in', line: scrub(line, cwd) });
+      for (const line of String(chunk).split('\n'))
+        if (line.trim()) record({ dir: 'in', line: scrub(line, cwd, kept) });
       return (write as (...a: unknown[]) => boolean)(chunk, ...rest);
     }) as typeof proc.stdin.write;
     // An agent that prints a server URL is talked to over HTTP from then on,
@@ -152,19 +160,20 @@ export function recordingSpawn(
       chain = chain.then(async () => {
         const url = (parse(line) as { url?: unknown } | null)?.url;
         if (typeof url === 'string' && url.startsWith('http')) {
-          const recorder = await recordingProxy(url, record, (l) => scrub(l, cwd));
+          const recorder = await recordingProxy(url, record, (l) => scrub(l, cwd, kept));
           proxy = recorder;
-          record({ dir: 'out', line: scrub(line.split(url).join(URL_PLACEHOLDER), cwd) });
+          record({ dir: 'out', line: scrub(line.split(url).join(URL_PLACEHOLDER), cwd, kept) });
           toDriver.write(line.split(url).join(recorder.url) + '\n');
           return;
         }
-        record({ dir: 'out', line: scrub(line, cwd) });
+        record({ dir: 'out', line: scrub(line, cwd, kept) });
         toDriver.write(line + '\n');
       });
     });
     proc.stdout = toDriver;
     proc.once('exit', (code) => {
       if (!stopped && code !== null) exit = code;
+      void chain.then(() => toDriver.end());
       proxy?.close();
       process.off('exit', save);
       save();
@@ -175,9 +184,11 @@ export function recordingSpawn(
 
 type Json = Record<string, unknown>;
 
+/** A line as a message, or null for one that is not a JSON object, such as a line of a command's pretty-printed output. */
 function parse(line: string): Json | null {
   try {
-    return JSON.parse(line) as Json;
+    const value: unknown = JSON.parse(line);
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : null;
   } catch {
     return null;
   }
@@ -344,8 +355,8 @@ export function replayingSpawn(
             }
             const recordedAnswerKey = recordedIds.get('.id') ?? recordedIds.get('.request_id');
             if (recordedAnswerKey) answered.add(recordedAnswerKey);
+            received++;
           }
-          received++;
         }
         setImmediate(pump);
         done();

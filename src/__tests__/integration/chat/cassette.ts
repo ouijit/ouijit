@@ -11,5 +11,5 @@ export const recording = process.env.RECORD_CASSETTES === '1';
 export const cassettePath = (name: string) => store.cassettePath(CASSETTE_DIR, name);
 export const loadCassette = (name: string) => store.loadCassette(CASSETTE_DIR, name);
 export const loadCassettes = (name: string) => store.loadCassettes(CASSETTE_DIR, name);
-export const recordingSpawn = (name: string, agent: string, version: string | undefined) =>
-  store.recordingSpawn(CASSETTE_DIR, name, agent, version);
+export const recordingSpawn = (name: string, agent: string, version: string | undefined, kept?: ReadonlySet<string>) =>
+  store.recordingSpawn(CASSETTE_DIR, name, agent, version, kept);
