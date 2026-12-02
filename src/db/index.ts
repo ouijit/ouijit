@@ -159,6 +159,53 @@ export async function getTaskByNumber(projectPath: string, taskNumber: number): 
   return row ? rowToTask(row) : null;
 }
 
+export interface TrashedTask extends TaskMetadata {
+  projectPath: string;
+  trashedAt: string;
+  trashedChanges?: string;
+}
+
+function rowToTrashedTask(row: TaskRow): TrashedTask {
+  return {
+    ...rowToTask(row),
+    projectPath: row.project_path,
+    trashedAt: row.trashed_at!,
+    ...(row.trashed_changes && { trashedChanges: row.trashed_changes }),
+  };
+}
+
+export function getTrashedTasks(): TrashedTask[] {
+  return repos().taskRepo.getTrashed().map(rowToTrashedTask);
+}
+
+export function getTrashedTask(projectPath: string, taskNumber: number): TrashedTask | null {
+  const row = repos().taskRepo.getAnyByTaskNumber(projectPath, taskNumber);
+  return row?.trashed_at ? rowToTrashedTask(row) : null;
+}
+
+/** Its chats go to the trash with it. */
+export function markTaskTrashed(projectPath: string, taskNumber: number, changes: string | null): string {
+  const at = new Date().toISOString();
+  const { taskRepo: tr, chatRepo: cr } = repos();
+  getDatabase().transaction(() => {
+    tr.trash(projectPath, taskNumber, at, changes);
+    cr.trashForTask(projectPath, taskNumber, at);
+  })();
+  return at;
+}
+
+export function markTaskRestored(projectPath: string, taskNumber: number): void {
+  const { taskRepo: tr, chatRepo: cr } = repos();
+  getDatabase().transaction(() => {
+    tr.restore(projectPath, taskNumber);
+    cr.restoreForTask(projectPath, taskNumber);
+  })();
+}
+
+export function getProjectTaskPrompts(projectPath: string): (string | null)[] {
+  return repos().taskRepo.getAllPrompts(projectPath);
+}
+
 /** The task whose worktree holds `dir`. Undefined, rather than a throw, until the database is open. */
 export function getTaskHoldingPath(dir: string): { projectPath: string; worktreePath: string } | undefined {
   if (!isDatabaseOpen()) return undefined;
@@ -209,7 +256,7 @@ export async function createTask(
   const { taskRepo: tr } = repos();
 
   // Idempotent: an existing task is returned rather than replaced.
-  const existing = tr.getByTaskNumber(projectPath, taskNumber);
+  const existing = tr.getAnyByTaskNumber(projectPath, taskNumber);
   if (existing) return rowToTask(existing);
 
   const row = tr.create(projectPath, taskNumber, name, options);

@@ -14,6 +14,7 @@ import { ContextMenu, type ContextMenuEntry } from '../ui/ContextMenu';
 import { Tooltip } from '../ui/Tooltip';
 import type { GitFileStatus, SandboxBackendId } from '../../types';
 import { closedTaskChats, openEntries, moveToEntry, trackerEntries, type TaskMenuActions } from '../kanban/taskMenu';
+import { trashTasks } from '../kanban/trashTasks';
 import { revealInFileManager } from '../../utils/fileManager';
 import { useExperimentalStore } from '../../stores/experimentalStore';
 import { openTaskInEditor, openWorktreeInEditor } from '../../services/openInEditor';
@@ -125,11 +126,7 @@ export const TerminalHeader = memo(function TerminalHeader({
           loadTasks(projectPath);
         },
         completeToDone: task ? () => void completeTask({ projectPath, task }) : undefined,
-        trash: async () => {
-          await window.api.task.trash(projectPath, taskId!);
-          loadTasks(projectPath);
-          useProjectStore.getState().addToast('Task moved to trash', 'success');
-        },
+        trash: () => trashTasks(projectPath, [taskId!]),
       };
 
       items.push(

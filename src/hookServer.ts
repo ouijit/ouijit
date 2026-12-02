@@ -280,7 +280,12 @@ ouijit task start <number> --agent codex --run-hook        # start and create-an
 ouijit task set-name <number> <new name>
 ouijit task set-description <number> <text>
 ouijit task set-merge-target <number> <branch>
-ouijit task trash <number>                    # removes task, worktree goes to the system trash
+ouijit task trash <number>                    # to the trash → {branch, branchKept, unmergedCommits, uncommittedFiles, restore}
+                                              # branch, description and chats kept; uncommitted changes saved as a commit;
+                                              # worktree to the system Trash. Deleted for good after 30 days, an unmerged branch left in place
+ouijit task trash <number> --permanent        # delete for good now, branch and unmerged commits included; host only
+ouijit task restore <number>                  # back from the trash, with its worktree and uncommitted changes
+ouijit trash list                             # → {tasks, chats}: this project's trashed tasks and Chat's trashed conversations
 
 ## Session Commands (a terminal or a chat open on a card)
 A terminal or a chat is a session. The user may call one "the terminal", "the
@@ -379,6 +384,7 @@ ouijit chat interrupt <session-id>            # stop the running turn
 ouijit chat follow <task-or-chat>             # Chats only: hear what happens to it; a task number takes --project
 ouijit chat unfollow <task-or-chat>           # Chats only: stop hearing about it
 ouijit chat following                         # Chats only: → [{task, project, name, status} | {chat, label, status}]
+ouijit chat restore <chat-id>                 # one of Chat's conversations back from the trash, an id from trash list
 
 A chat is a session like any terminal, so session, tag and panel commands
 reach it the same way. A chat cannot answer its own requests; opening, sending,

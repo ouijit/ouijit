@@ -23,36 +23,82 @@ export interface TaskRow {
   suggested_branch: string | null;
   /** JSON: ref name to the SHA it held. */
   protected_refs: string | null;
+  trashed_at: string | null;
+  /** A commit of the worktree's uncommitted changes when it was trashed, on top of its HEAD then. */
+  trashed_changes: string | null;
 }
+
+const LIVE = 'trashed_at IS NULL';
 
 export class TaskRepo {
   constructor(private db: Database.Database) {}
 
   getAllForProject(projectPath: string): TaskRow[] {
     return this.db
-      .prepare('SELECT * FROM tasks WHERE project_path = ? ORDER BY sort_order, id')
+      .prepare(`SELECT * FROM tasks WHERE project_path = ? AND ${LIVE} ORDER BY sort_order, id`)
       .all(projectPath) as TaskRow[];
   }
 
+  getTrashed(): TaskRow[] {
+    return this.db
+      .prepare('SELECT * FROM tasks WHERE trashed_at IS NOT NULL ORDER BY trashed_at DESC')
+      .all() as TaskRow[];
+  }
+
+  /** Every task's description in a project, trashed ones included: a trashed task still holds its attachments. */
+  getAllPrompts(projectPath: string): (string | null)[] {
+    return (
+      this.db.prepare('SELECT prompt FROM tasks WHERE project_path = ?').all(projectPath) as { prompt: string | null }[]
+    ).map((row) => row.prompt);
+  }
+
   getByBranch(projectPath: string, branch: string): TaskRow | undefined {
-    return this.db.prepare('SELECT * FROM tasks WHERE project_path = ? AND branch = ?').get(projectPath, branch) as
-      TaskRow | undefined;
+    return this.db
+      .prepare(`SELECT * FROM tasks WHERE project_path = ? AND branch = ? AND ${LIVE}`)
+      .get(projectPath, branch) as TaskRow | undefined;
   }
 
   /** The task whose worktree is `dir` or holds it. */
   getByWorktreeDir(dir: string): TaskRow | undefined {
     return this.db
       .prepare(
-        `SELECT * FROM tasks WHERE worktree_path = ?
-           OR substr(?, 1, length(worktree_path) + 1) = worktree_path || '/'`,
+        `SELECT * FROM tasks WHERE ${LIVE} AND (worktree_path = ?
+           OR substr(?, 1, length(worktree_path) + 1) = worktree_path || '/')`,
       )
       .get(dir, dir) as TaskRow | undefined;
   }
 
   getByTaskNumber(projectPath: string, taskNumber: number): TaskRow | undefined {
     return this.db
+      .prepare(`SELECT * FROM tasks WHERE project_path = ? AND task_number = ? AND ${LIVE}`)
+      .get(projectPath, taskNumber) as TaskRow | undefined;
+  }
+
+  /** Live or trashed. */
+  getAnyByTaskNumber(projectPath: string, taskNumber: number): TaskRow | undefined {
+    return this.db
       .prepare('SELECT * FROM tasks WHERE project_path = ? AND task_number = ?')
       .get(projectPath, taskNumber) as TaskRow | undefined;
+  }
+
+  trash(projectPath: string, taskNumber: number, at: string, changes: string | null): void {
+    this.db
+      .prepare('UPDATE tasks SET trashed_at = ?, trashed_changes = ? WHERE project_path = ? AND task_number = ?')
+      .run(at, changes, projectPath, taskNumber);
+  }
+
+  /** Back at the end of the column it left. */
+  restore(projectPath: string, taskNumber: number): void {
+    this.db.transaction(() => {
+      const row = this.getAnyByTaskNumber(projectPath, taskNumber);
+      if (!row) return;
+      const maxOrder = this.db
+        .prepare(`SELECT MAX(sort_order) as max_order FROM tasks WHERE project_path = ? AND status = ? AND ${LIVE}`)
+        .get(projectPath, row.status) as { max_order: number | null };
+      this.db
+        .prepare('UPDATE tasks SET trashed_at = NULL, trashed_changes = NULL, sort_order = ? WHERE id = ?')
+        .run((maxOrder?.max_order ?? -1) + 1, row.id);
+    })();
   }
 
   getNextTaskNumber(projectPath: string): number {
@@ -207,7 +253,7 @@ export class TaskRepo {
       .prepare(
         `UPDATE tasks SET github_pr_number = ?
            WHERE project_path = ? AND task_number = ? AND github_pr_number IS NULL
-             AND NOT EXISTS (SELECT 1 FROM tasks WHERE project_path = ? AND github_pr_number = ?)`,
+             AND NOT EXISTS (SELECT 1 FROM tasks WHERE project_path = ? AND github_pr_number = ? AND ${LIVE})`,
       )
       .run(prNumber, projectPath, taskNumber, projectPath, prNumber);
     return result.changes > 0;

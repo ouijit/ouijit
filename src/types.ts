@@ -9,7 +9,7 @@ import type {
   BranchInfo,
   DiffBases,
 } from './git';
-import type { TaskWorktreeResult, WorktreeInfo, WorktreeRemoveResult, CheckWorktreeResult } from './worktree';
+import type { TaskWorktreeResult, WorktreeInfo, CheckWorktreeResult } from './worktree';
 import type { AnalysisOverview, DiffSignals } from './analysis/types';
 import type {
   ChatAgentId,
@@ -59,6 +59,7 @@ import type {
   LinearScope,
 } from './linear/types';
 import type { DiffNote, SaveDiffNoteInput } from './diffNotes';
+import type { TaskPurgeResult, TaskRestoreResult, TaskTrashResult, TaskTrashRisk, TrashContents } from './trashTypes';
 import type { MarkdownFile } from './markdownFiles';
 import type { DiffLensTarget } from './lens/worktreeSubject';
 import type { LensChangedPayload } from './lens/subjectKeys';
@@ -100,7 +101,7 @@ export type {
   DiffBaseRef,
   DiffBases,
 } from './git';
-export type { TaskWorktreeResult, WorktreeInfo, WorktreeRemoveResult, CheckWorktreeResult } from './worktree';
+export type { TaskWorktreeResult, WorktreeInfo, CheckWorktreeResult } from './worktree';
 export type { TaskStatus } from './db/repos/taskRepo';
 export type { TaskMetadata, TaskWithWorkspace } from './taskTypes';
 export type {
@@ -435,7 +436,6 @@ export interface ChatAPI {
   backgroundOutput(id: string, taskId: string): Promise<string | null>;
   fork(id: string): Promise<ChatSnapshot>;
   stop(id: string): Promise<void>;
-  discard(id: string): Promise<void>;
   onEvent(callback: (sessionId: string, event: SequencedChatEvent) => void): () => void;
 }
 
@@ -453,7 +453,9 @@ export interface HomeChatAPI {
   /** Chat's own folder, which stands in for a project wherever a setting is per project, such as its sandbox profile. */
   dir(): Promise<string>;
   rename(id: string, title: string): Promise<void>;
+  /** To the trash. */
   delete(id: string): Promise<HomeChatState>;
+  restore(id: string): Promise<HomeChatState>;
   onChanged(callback: (state: HomeChatState) => void): () => void;
 }
 
@@ -491,7 +493,9 @@ export interface TaskAPI {
     taskNumber: number,
     status: TaskStatus,
   ): Promise<{ success: boolean; error?: string; hookWarning?: string }>;
-  trash(projectPath: string, taskNumber: number): Promise<{ success: boolean; error?: string; trashed?: boolean }>;
+  trash(projectPath: string, taskNumber: number): Promise<TaskTrashResult>;
+  trashRisk(projectPath: string, taskNumber: number): Promise<TaskTrashRisk | null>;
+  restore(projectPath: string, taskNumber: number): Promise<TaskRestoreResult>;
   setMergeTarget(
     projectPath: string,
     taskNumber: number,
@@ -525,7 +529,6 @@ export interface TaskAPI {
 export interface WorktreeAPI {
   validateBranchName(projectPath: string, branchName: string): Promise<{ valid: boolean; error?: string }>;
   generateBranchName(projectPath: string, name: string): Promise<string>;
-  remove(projectPath: string, worktreePath: string): Promise<WorktreeRemoveResult>;
   list(projectPath: string): Promise<WorktreeInfo[]>;
   getDiff(projectPath: string, worktreeBranch: string, targetBranch?: string): Promise<WorktreeDiffSummary | null>;
   /** One file, as it differs between `base` and the working tree at `gitPath`. */
@@ -567,6 +570,16 @@ export type EditorOpenResult =
   | { success: false; reason: 'no-editor' | 'missing-file'; editor?: undefined }
   | { success: false; reason: 'launch-failed'; editor: string };
 
+/** Trashed tasks and Chat's trashed conversations, across projects. */
+export interface TrashAPI {
+  list(): Promise<TrashContents>;
+  /** Its branch goes too, unmerged commits and all. */
+  purgeTask(projectPath: string, taskNumber: number): Promise<TaskPurgeResult>;
+  purgeChat(id: string): Promise<void>;
+  /** Everything in it, for good. */
+  empty(): Promise<void>;
+}
+
 export interface ElectronAPI {
   getProjects(): Promise<Project[]>;
   openProject(path: string): Promise<{ success: boolean; error?: string }>;
@@ -583,6 +596,7 @@ export interface ElectronAPI {
   pty: PtyAPI;
   chat: ChatAPI;
   homeChat: HomeChatAPI;
+  trash: TrashAPI;
   worktree: WorktreeAPI;
   task: TaskAPI;
   refreshProjects(): Promise<Project[]>;

@@ -21,6 +21,14 @@ export interface EditorHookInput {
 
 export type EditorHookRequest = EditorHookInput & Pending<ScriptHook | null>;
 
+export interface ConfirmInput {
+  title: string;
+  lines: string[];
+  confirmLabel: string;
+}
+
+export type ConfirmRequest = ConfirmInput & Pending<boolean>;
+
 interface UIStoreState {
   /** The user's choice, persisted in global settings; null until they make one. Read it through `useSidebarShown`. */
   sidebarShown: boolean | null;
@@ -43,6 +51,7 @@ interface UIStoreState {
    * that asked to another column and unmounts it mid-request.
    */
   editorHookQueue: EditorHookRequest[];
+  confirmQueue: ConfirmRequest[];
   diffFileListCollapsed: boolean;
   diffFileListWidth: number;
 }
@@ -62,6 +71,8 @@ interface UIStoreActions {
   resolveMissingWorktree: (id: number, action: MissingWorktreeAction) => void;
   requestEditorHook: (req: EditorHookInput) => Promise<ScriptHook | null>;
   resolveEditorHook: (id: number, hook: ScriptHook | null) => void;
+  requestConfirm: (req: ConfirmInput) => Promise<boolean>;
+  resolveConfirm: (id: number, confirmed: boolean) => void;
   setDiffFileListCollapsed: (collapsed: boolean) => void;
   setDiffFileListWidth: (width: number) => void;
 }
@@ -94,6 +105,7 @@ export const useUIStore = create<UIStore>()((set, get) => ({
   paletteOpen: false,
   missingWorktreeQueue: [],
   editorHookQueue: [],
+  confirmQueue: [],
   diffFileListCollapsed: false,
   diffFileListWidth: DIFF_FILE_LIST_DEFAULT_WIDTH,
 
@@ -154,6 +166,14 @@ export const useUIStore = create<UIStore>()((set, get) => ({
   resolveEditorHook: (id, hook) => {
     const next = settlePrompt(get().editorHookQueue, id, hook);
     if (next) set({ editorHookQueue: next });
+  },
+
+  requestConfirm: (req) =>
+    queuePrompt<ConfirmInput, boolean>(req, (entry) => set((s) => ({ confirmQueue: [...s.confirmQueue, entry] }))),
+
+  resolveConfirm: (id, confirmed) => {
+    const next = settlePrompt(get().confirmQueue, id, confirmed);
+    if (next) set({ confirmQueue: next });
   },
 
   setDiffFileListCollapsed: (collapsed) => {

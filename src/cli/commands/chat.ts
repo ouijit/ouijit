@@ -45,6 +45,14 @@ Examples:
     });
 
   chat
+    .command('restore')
+    .description("Bring one of Chat's conversations back from the trash, with all it held")
+    .argument('<chat-id>', 'an id from ouijit trash list')
+    .action(async (id: string) => {
+      printJson(await post(`/api/chats/${encodeURIComponent(id)}/restore`, {}));
+    });
+
+  chat
     .command('open')
     .description("Open a new chat on a started task, in its worktree, without changing what's on screen")
     .requiredOption('--task <number>', 'the task, which must already be started')

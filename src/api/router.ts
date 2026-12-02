@@ -64,13 +64,7 @@ import {
 } from '../lens/config';
 import { LENS_AGENTS } from '../lens/lensAgents';
 import { getNonoProfile, setNonoProfile } from '../sandbox/nono/config';
-import {
-  beginTask,
-  setTaskStatusWithHooks,
-  trashTaskWithWorktree,
-  getTasksWithWorkspaces,
-  getTaskWithWorkspace,
-} from '../taskLifecycle';
+import { beginTask, setTaskStatusWithHooks, getTasksWithWorkspaces, getTaskWithWorkspace } from '../taskLifecycle';
 import {
   getAvailability as getGithubAvailability,
   getInbox as getGithubInbox,
@@ -112,7 +106,16 @@ import {
 import { chatHost, ChatSessionNotFound } from '../chat/host';
 import { continuationPrompt } from '../chat/continuation';
 import { CHAT_AGENT_IDS, isChatAgentId, transcriptText, pendingRequests, type ChatAnswer } from '../chat/model';
-import { callerIsHomeChat, homeChatDir, loadHomeChatSettings, ownTask, reconfigureHomeChats } from '../chat/homeChat';
+import {
+  callerIsHomeChat,
+  homeChatDir,
+  loadHomeChatSettings,
+  ownTask,
+  reconfigureHomeChats,
+  restoreHomeChat,
+} from '../chat/homeChat';
+import { purgeTask, restoreTask, trashTask } from '../taskTrash';
+import { listTrash } from '../trash';
 import {
   answered,
   follow,
@@ -1001,10 +1004,46 @@ const routes: Route[] = [
     (r) => {
       const project = requireProject(r.query);
       const num = requireInt(r.segments[1], 'Task number');
-      return quietForChat(r, project, num, () => trashTaskWithWorktree(project, num));
+      const permanent = r.query.get('permanent') === '1';
+      if (permanent && r.auth.sandboxed) {
+        throw new HttpError(403, 'Deleting a task for good is not allowed from a sandbox');
+      }
+      return quietForChat(r, project, num, async () => {
+        const trashed = await trashTask(project, num);
+        if (!permanent || !trashed.success) return trashed;
+        const purged = await purgeTask(project, num, { deleteBranch: true });
+        return {
+          ...purged,
+          taskNumber: num,
+          deleted: purged.success,
+          ...(trashed.branch && { branch: trashed.branch, branchDeleted: !purged.branchKept }),
+          ...(trashed.worktreeTrashed && { worktreeTrashed: trashed.worktreeTrashed }),
+        };
+      });
     },
     true,
   ),
+
+  route(
+    'POST',
+    'tasks/:number/restore',
+    (r) => {
+      const project = requireProject(r.query);
+      const num = requireInt(r.segments[1], 'Task number');
+      return quietForChat(r, project, num, async () => {
+        const restored = await restoreTask(project, num);
+        if (!restored.success) throw new HttpError(404, restored.error ?? `Task ${num} is not in the trash`);
+        return { ...restored, task: await getTaskWithWorkspace(project, num) };
+      });
+    },
+    true,
+  ),
+
+  route('GET', 'trash', (r) => {
+    const project = r.query.get('project') ? requireProject(r.query) : null;
+    const trash = listTrash();
+    return project ? { ...trash, tasks: trash.tasks.filter((t) => t.projectPath === project) } : trash;
+  }),
 
   // ── Hooks ────────────────────────────────────────────────────────
   route('GET', 'hooks', async (r) => {
@@ -1382,6 +1421,20 @@ const routes: Route[] = [
 
   // ── Chats ────────────────────────────────────────────────────────
   route('GET', 'chats', () => chatHost.list()),
+
+  route(
+    'POST',
+    'chats/:id/restore',
+    async (r) => {
+      try {
+        await restoreHomeChat(r.segments[1]);
+      } catch (error) {
+        throw new HttpError(404, error instanceof Error ? error.message : String(error));
+      }
+      return { id: r.segments[1], restored: true };
+    },
+    true,
+  ),
 
   // The task menu's New chat, for a task already under way. Opened the way
   // `terminal open` opens a terminal, so a sandboxed caller reaches it alike.

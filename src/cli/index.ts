@@ -27,6 +27,7 @@ import { registerDiffCommands } from './commands/diff';
 import { registerPanelCommands } from './commands/panel';
 import { registerLinkCommands } from './commands/link';
 import { registerAskCommands } from './commands/ask';
+import { registerTrashCommands } from './commands/trash';
 
 const program = new Command();
 
@@ -49,6 +50,7 @@ Examples:
 const project = () => requireProject(program.opts<{ project?: string }>().project);
 
 registerTaskCommands(program, project);
+registerTrashCommands(program, project);
 registerHookCommands(program, project);
 registerSessionCommands(program, project);
 registerTerminalCommands(program, project);

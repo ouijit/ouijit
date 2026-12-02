@@ -16,13 +16,10 @@ import {
   createTask,
   getTask,
   getTaskByNumber,
-  deleteTaskByNumber,
   setTaskBranch,
   setTaskWorktreePath,
   setTaskMergeTarget,
   getGlobalSetting,
-  clearDiffNotes,
-  deleteWorktreeDiffLenses,
   getTaskProtectedRefs,
   setTaskProtectedRefs,
   type TaskMetadata,
@@ -136,11 +133,6 @@ export interface TaskWorktreeResult {
   error?: string;
   /** Non-fatal advisories surfaced to the renderer (e.g., missing CLI tool) */
   warnings?: string[];
-}
-
-export interface WorktreeRemoveResult {
-  success: boolean;
-  error?: string;
 }
 
 export function getWorktreeBaseDir(projectName: string): string {
@@ -779,51 +771,6 @@ export async function createTaskWorktree(
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Failed to create task worktree',
-    };
-  }
-}
-
-/**
- * Remove a git worktree and its task metadata
- */
-export async function removeTaskWorktree(
-  projectPath: string,
-  worktreePath: string,
-  taskNumber: number,
-): Promise<WorktreeRemoveResult> {
-  try {
-    // Get the task to find the branch name
-    const task = await getTaskByNumber(projectPath, taskNumber);
-    const branchName = task?.branch;
-
-    // Remove the worktree
-    await execGit(['worktree', 'remove', worktreePath, '--force'], projectPath);
-
-    // Delete the branch
-    if (branchName) {
-      try {
-        await execGit(['branch', '-D', branchName], projectPath);
-      } catch {
-        // Branch may already be deleted, ignore
-      }
-    }
-
-    // Notes and lenses are keyed by worktree path, and this path is handed out
-    // again the next time the task starts: left here they would come back with
-    // it, describing a tree rebuilt since.
-    await clearDiffNotes(worktreePath);
-    await deleteWorktreeDiffLenses(projectPath, worktreePath);
-
-    // Delete task metadata
-    if (!Number.isNaN(taskNumber)) {
-      await deleteTaskByNumber(projectPath, taskNumber);
-    }
-
-    return { success: true };
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to remove worktree',
     };
   }
 }

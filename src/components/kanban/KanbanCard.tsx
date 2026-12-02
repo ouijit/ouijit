@@ -6,6 +6,7 @@ import { useChatStore } from '../../stores/chatStore';
 import { openTaskChat, openTaskSession } from '../navigation';
 import { moveToEntry, taskEntries, type TaskMenuActions } from './taskMenu';
 import { STATUS_LABELS } from './statusLabels';
+import { trashTasks } from './trashTasks';
 import { useTerminalStore, type TerminalDisplayState } from '../../stores/terminalStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { getProjectTasks, loadTasks } from '../../stores/projectDataStore';
@@ -155,11 +156,8 @@ export const KanbanCard = memo(function KanbanCard({
           useProjectStore.getState().addToast(`Moved ${selected.length} tasks to ${STATUS_LABELS[status]}`, 'success');
         },
         trash: async () => {
-          const selected = [...useProjectStore.getState().selectedTaskNumbers];
-          await Promise.allSettled(selected.map((n) => window.api.task.trash(projectPath, n)));
-          loadTasks(projectPath);
+          await trashTasks(projectPath, [...useProjectStore.getState().selectedTaskNumbers]);
           useProjectStore.getState().clearSelection();
-          useProjectStore.getState().addToast(`Moved ${selected.length} tasks to trash`, 'success');
         },
       };
       const items: ContextMenuEntry[] = [

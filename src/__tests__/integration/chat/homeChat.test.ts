@@ -13,16 +13,19 @@ import { chatHost } from '../../../chat/host';
 import {
   _resetHomeChatForTesting,
   conversationDir,
-  deleteHomeChat,
   homeChatDir,
   homeChatState,
   installHomeChat,
   isHomeChat,
+  listTrashedHomeChats,
   newHomeChat,
   reconfigureHomeChats,
+  restoreHomeChat,
   startHomeChat,
   switchHomeChat,
+  trashHomeChat,
 } from '../../../chat/homeChat';
+import { purgeTrash } from '../../../trash';
 import { follow, installHomeChatWakes, sessionSubject, unfollow, wakeFollower } from '../../../chat/wake';
 import { HOME_CHAT_SETTING_KEYS, UNTITLED_CHAT } from '../../../chat/preferences';
 import { pendingRequests, type ChatAgentId, type ChatSnapshot, type UserMessageNode } from '../../../chat/model';
@@ -219,19 +222,35 @@ describe.each(AGENTS)('the app-wide chat on %s', (agent) => {
       expect((await homeChatState()).currentId).toBe(HOME_CHAT_ID);
 
       // Deleting another conversation leaves this one be; deleting the last one open starts a new one.
-      // Its folder goes with it, and no other conversation's.
+      // Both go to the trash with their transcripts and folders, and come back from it whole.
       fs.writeFileSync(path.join(conversationDir(fresh.info.id), 'notes.md'), 'draft');
-      expect((await deleteHomeChat(fresh.info.id)).chats.map((c) => c.id)).toEqual([HOME_CHAT_ID]);
-      expect(getChatRepo().get(fresh.info.id)).toBeUndefined();
-      expect(fs.existsSync(conversationDir(fresh.info.id))).toBe(false);
-      expect(fs.existsSync(conversationDir(HOME_CHAT_ID))).toBe(true);
-      expect(chatHost.snapshot(fresh.info.id)).toBeNull();
-      const afterDelete = await deleteHomeChat(HOME_CHAT_ID);
-      expect(chatHost.snapshot(HOME_CHAT_ID)).toBeNull();
+      expect((await trashHomeChat(fresh.info.id)).chats.map((c) => c.id)).toEqual([HOME_CHAT_ID]);
+      expect(chatHost.isLive(fresh.info.id)).toBe(false);
+      expect(fs.existsSync(conversationDir(fresh.info.id))).toBe(true);
+      const afterDelete = await trashHomeChat(HOME_CHAT_ID);
+      const transcript = getChatRepo().nodes(HOME_CHAT_ID);
+      expect(transcript.length).toBeGreaterThan(0);
+      expect(chatHost.isLive(HOME_CHAT_ID)).toBe(false);
       expect(afterDelete.chats).toEqual([]);
       expect(isHomeChat(afterDelete.currentId) && afterDelete.currentId !== HOME_CHAT_ID).toBe(true);
       await until(afterDelete.currentId, (s) => s.info.status === 'idle');
       expect(chatHost.snapshot(afterDelete.currentId)!.nodes).toEqual([]);
+      expect(listTrashedHomeChats().map((c) => c.id)).toEqual(expect.arrayContaining([HOME_CHAT_ID, fresh.info.id]));
+      await expect(switchHomeChat(HOME_CHAT_ID)).rejects.toThrow();
+
+      const restored = await restoreHomeChat(HOME_CHAT_ID);
+      expect(restored.chats.map((c) => [c.id, c.title])).toEqual([[HOME_CHAT_ID, title]]);
+      expect(restored.currentId).toBe(afterDelete.currentId);
+      expect(getChatRepo().nodes(HOME_CHAT_ID)).toEqual(transcript);
+
+      // Past its time in the trash it is deleted for good, and only then does its folder go.
+      await purgeTrash({ all: false });
+      expect(getChatRepo().get(fresh.info.id)).toBeDefined();
+      await purgeTrash({ all: false, now: Date.now() + 31 * 24 * 60 * 60 * 1000 });
+      expect(getChatRepo().get(fresh.info.id)).toBeUndefined();
+      expect(getChatRepo().nodes(fresh.info.id)).toEqual([]);
+      expect(fs.existsSync(conversationDir(fresh.info.id))).toBe(false);
+      expect(fs.existsSync(conversationDir(HOME_CHAT_ID))).toBe(true);
       await chatHost.stopAll();
     },
     timeout * 3,

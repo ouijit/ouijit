@@ -11,6 +11,7 @@ import { SettingsTrigger } from '../ui/SettingsTrigger';
 import { AppAppearanceSettings, AppGeneralSettings } from './AppSettingsSections';
 import { ChatSettingsSection } from '../chat/ChatSettingsSection';
 import { LinearSettingsSection } from '../LinearSettingsSection';
+import { TrashSettingsSection } from './TrashSettingsSection';
 import {
   ProjectGeneralSettings,
   ProjectLensesSettings,
@@ -26,6 +27,7 @@ const APP_SECTIONS = {
   Appearance: { icon: 'palette', render: () => <AppAppearanceSettings /> },
   Chat: { icon: 'chat-circle', render: () => <ChatSettingsSection /> },
   Integrations: { icon: 'plugs-connected', render: () => <LinearSettingsSection /> },
+  Trash: { icon: 'trash', render: () => <TrashSettingsSection /> },
 } satisfies Record<string, { icon: string; render: () => ReactNode }>;
 
 const PROJECT_SECTIONS = {
