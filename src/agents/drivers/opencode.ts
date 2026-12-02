@@ -222,12 +222,13 @@ class OpencodeSession implements DriverSession {
 
   private instructions = '';
 
-  async open(resume: DriverContext['resume'], instructions: string, cwd: string): Promise<void> {
+  async open(resume: DriverContext['resume'], instructions: string, cwd: string, projectPath: string): Promise<void> {
     this.instructions = instructions;
     this.mcp = new OpencodeMcp(
       (method, path, body) => this.call(method, path, body),
       this.sink,
       cwd,
+      projectPath,
       this.spawn,
       this.binary,
       this.client.dataDir(),
@@ -692,7 +693,12 @@ class OpencodeSession implements DriverSession {
 async function startServer(client: AgentClient, context: DriverContext, binary: string): Promise<DriverSession> {
   const password = randomBytes(24).toString('hex');
   const port = await freePort();
-  const { held, content } = await heldServers(context.cwd, client.dataDir(), process.env.OPENCODE_CONFIG_CONTENT);
+  const { held, content } = await heldServers(
+    context.cwd,
+    context.projectPath,
+    client.dataDir(),
+    process.env.OPENCODE_CONFIG_CONTENT,
+  );
   const proc = await context.spawn({
     command: binary,
     args: ['serve', '--stdio', '--port', String(port), '--hostname', '127.0.0.1'],
@@ -727,7 +733,7 @@ async function startServer(client: AgentClient, context: DriverContext, binary: 
     });
   });
   try {
-    await session.open(context.resume, context.instructions, context.cwd);
+    await session.open(context.resume, context.instructions, context.cwd, context.projectPath);
   } catch (error) {
     await session.close();
     throw error;

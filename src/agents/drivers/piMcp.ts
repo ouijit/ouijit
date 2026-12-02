@@ -62,7 +62,7 @@ export class PiMcp implements DriverMcp {
 
   /** A project's servers, while Pi does not trust the project and so loads none of them. */
   private async untrusted(): Promise<string[]> {
-    if (await this.trusted()) return [];
+    if (await this.decision(this.context.cwd)) return [];
     try {
       const text = await fs.readFile(path.join(this.context.cwd, '.pi', 'mcp.json'), 'utf8');
       return Object.keys(((JSON.parse(text) as Json).mcpServers ?? {}) as Json);
@@ -72,14 +72,25 @@ export class PiMcp implements DriverMcp {
   }
 
   /** As Pi decides it: the nearest folder at or above this one with a decision. */
-  private async trusted(): Promise<boolean> {
+  private async decision(folder: string): Promise<boolean | undefined> {
     const store = await readTrust(path.join(this.agentDir, 'trust.json'));
-    let dir = await fs.realpath(this.context.cwd);
+    let dir = await fs.realpath(folder);
     for (;;) {
       if (dir in store && store[dir] !== null) return store[dir] === true;
       const parent = path.dirname(dir);
-      if (parent === dir) return false;
+      if (parent === dir) return undefined;
       dir = parent;
+    }
+  }
+
+  /**
+   * Pi knows nothing of worktrees, so before it starts in one with no decision
+   * of its own, the project's trust is copied to it.
+   */
+  async inheritTrust(): Promise<void> {
+    const { cwd, projectPath } = this.context;
+    if ((await this.decision(cwd)) === undefined && (await this.decision(projectPath)) === true) {
+      await this.trust(cwd);
     }
   }
 
@@ -91,7 +102,7 @@ export class PiMcp implements DriverMcp {
       ['mcp', 'add', spec.name, ...(scope === 'project' ? ['-l'] : []), ...target],
       this.context.cwd,
     );
-    if (scope === 'project') await this.trust();
+    if (scope === 'project') await this.trust(this.context.projectPath);
     this.context.sink.relaunch();
   }
 
@@ -107,7 +118,7 @@ export class PiMcp implements DriverMcp {
 
   /** Pi trusts a project whole: its settings, extensions and skills as well as its servers. */
   async approve(): Promise<void> {
-    await this.trust();
+    await this.trust(this.context.projectPath);
     this.context.sink.relaunch();
   }
 
@@ -129,9 +140,9 @@ export class PiMcp implements DriverMcp {
     }
   }
 
-  private async trust(): Promise<void> {
+  private async trust(folder: string): Promise<void> {
     const file = path.join(this.agentDir, 'trust.json');
-    const key = await fs.realpath(this.context.cwd);
+    const key = await fs.realpath(folder);
     const lock = `${file}.lock`;
     await fs.mkdir(path.dirname(file), { recursive: true });
     for (let tries = 0; ; tries++) {

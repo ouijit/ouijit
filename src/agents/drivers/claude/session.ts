@@ -159,6 +159,7 @@ export class ClaudeSession implements DriverSession {
       () => this.q,
       context.sink,
       context.cwd,
+      context.projectPath,
       (args) => runAgentCommand(context.spawn, binary, args, context.cwd),
       SETTING_SOURCES,
     );

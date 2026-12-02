@@ -33,6 +33,8 @@ export interface UserInput {
 
 export interface DriverContext {
   cwd: string;
+  /** The project's own checkout, which `cwd` is, or a worktree of. Approving a project's MCP server covers both. */
+  projectPath: string;
   sessionId: string;
   /** The agent conversation to resume — or to branch a new one from, with `fork` — or null for a new one. */
   resume: { agentSessionId: string; fork: boolean } | null;

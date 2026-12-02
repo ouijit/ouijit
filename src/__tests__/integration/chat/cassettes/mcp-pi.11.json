@@ -1,0 +1,51 @@
+{
+  "agent": "pi",
+  "version": "1.7.0",
+  "entries": [
+    {
+      "dir": "in",
+      "line": "{\"type\":\"get_state\",\"id\":\"ouijit-1\"}",
+      "t": 0
+    },
+    {
+      "dir": "out",
+      "line": "{\"id\":\"ouijit-1\",\"type\":\"response\",\"command\":\"get_state\",\"success\":true,\"data\":{\"model\":{\"id\":\"unknown\",\"name\":\"unknown\",\"api\":\"unknown\",\"provider\":\"unknown\",\"baseUrl\":\"\",\"reasoning\":false,\"input\":[],\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0},\"contextWindow\":0,\"maxTokens\":0},\"thinkingLevel\":\"off\",\"isStreaming\":false,\"isCompacting\":false,\"steeringMode\":\"one-at-a-time\",\"followUpMode\":\"one-at-a-time\",\"sessionFile\":\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-rvPfPy/sessions/--private-var-folders-cj-2nydhc6d3xq0_5zzvndx85h40000gn-T-ouijit-mcp-worktree-3FmQDz--/2026-12-02T23-07-12-715Z_28e96de3-e98d-4a20-ac9a-bbd8eff7a9f8.jsonl\",\"sessionId\":\"28e96de3-e98d-4a20-ac9a-bbd8eff7a9f8\",\"autoCompactionEnabled\":true,\"messageCount\":0,\"pendingMessageCount\":0}}",
+      "t": 171
+    },
+    {
+      "dir": "in",
+      "line": "{\"type\":\"get_available_models\",\"id\":\"ouijit-2\"}",
+      "t": 171
+    },
+    {
+      "dir": "in",
+      "line": "{\"type\":\"get_available_thinking_levels\",\"id\":\"ouijit-3\"}",
+      "t": 171
+    },
+    {
+      "dir": "in",
+      "line": "{\"type\":\"get_commands\",\"id\":\"ouijit-4\"}",
+      "t": 171
+    },
+    {
+      "dir": "out",
+      "line": "{\"id\":\"ouijit-2\",\"type\":\"response\",\"command\":\"get_available_models\",\"success\":true,\"data\":{\"models\":[]}}",
+      "t": 172
+    },
+    {
+      "dir": "out",
+      "line": "{\"id\":\"ouijit-3\",\"type\":\"response\",\"command\":\"get_available_thinking_levels\",\"success\":true,\"data\":{\"levels\":[\"off\"]}}",
+      "t": 172
+    },
+    {
+      "dir": "out",
+      "line": "{\"id\":\"ouijit-4\",\"type\":\"response\",\"command\":\"get_commands\",\"success\":true,\"data\":{\"commands\":[{\"name\":\"llama\",\"description\":\"Manage llama.cpp router models\",\"source\":\"extension\",\"sourceInfo\":{\"path\":\"builtin:llama.cpp\",\"source\":\"builtin\",\"scope\":\"temporary\",\"origin\":\"top-level\"}},{\"name\":\"mcp\",\"description\":\"Manage MCP servers: sign in, reconnect, enable or disable, and change exposure\",\"source\":\"extension\",\"sourceInfo\":{\"path\":\"builtin:mcp\",\"source\":\"builtin\",\"scope\":\"temporary\",\"origin\":\"top-level\"}}]}}",
+      "t": 172
+    },
+    {
+      "dir": "out",
+      "line": "{\"type\":\"extension_ui_request\",\"id\":\"bc11b739-1ba8-40b2-a3a9-a033cfb0526a\",\"method\":\"notify\",\"message\":\"MCP servers need attention:\\n  broken: failed: spawn /private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-rvPfPy/missing-server ENOENT\\nRun /mcp to fix.\",\"notifyType\":\"warning\"}",
+      "t": 196
+    }
+  ]
+}

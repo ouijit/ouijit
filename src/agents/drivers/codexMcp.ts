@@ -30,6 +30,7 @@ export class CodexMcp implements DriverMcp {
     private readonly rpc: JsonRpcPeer,
     private readonly sink: DriverSink,
     private readonly cwd: string,
+    private readonly projectPath: string,
     private readonly threadId: () => string,
   ) {}
 
@@ -125,9 +126,12 @@ export class CodexMcp implements DriverMcp {
     else this.sink.log('codex mcp sign-in failed', { name: params.name, error: params.error });
   }
 
+  /** Codex looks up a worktree's trust under its main checkout. */
   private async trust(): Promise<void> {
     await this.rpc.request('config/batchWrite', {
-      edits: [{ keyPath: 'projects', value: { [this.cwd]: { trust_level: 'trusted' } }, mergeStrategy: 'upsert' }],
+      edits: [
+        { keyPath: 'projects', value: { [this.projectPath]: { trust_level: 'trusted' } }, mergeStrategy: 'upsert' },
+      ],
     });
   }
 

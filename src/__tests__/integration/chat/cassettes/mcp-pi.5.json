@@ -4,13 +4,13 @@
   "entries": [
     {
       "dir": "out",
-      "line": "Added global MCP server \"added\" in /private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-Zl4AIH/mcp.json.",
-      "t": 158
+      "line": "Added global MCP server \"added\" in /private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-rvPfPy/mcp.json.",
+      "t": 140
     },
     {
       "dir": "out",
       "line": "Check it with: pi mcp list",
-      "t": 158
+      "t": 140
     }
   ],
   "exit": 0

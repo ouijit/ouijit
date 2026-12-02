@@ -62,6 +62,7 @@ export async function launch(
       sandbox && session.info.role === 'home' && (await sandboxCliAccessFor(sandbox.settings)) === 'read';
     session.driver = await driver.start({
       cwd: session.row.cwd,
+      projectPath: session.row.project_path,
       sessionId: id,
       resume,
       ...(chosenMode && { mode: chosenMode }),

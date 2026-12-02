@@ -683,6 +683,9 @@ export function piDriver(client: AgentClient): AgentDriver {
       const instructions = context.instructions;
       if (instructions) args.push('--append-system-prompt', instructions);
       if (context.preferences.piApprovals) args.push('--extension', getPiApprovalExtensionPath(client));
+      const version = await binaryVersion(binary);
+      const mcp = version && compareVersions(version, PI_MCP_VERSION) >= 0 ? new PiMcp(context, binary) : null;
+      await mcp?.inheritTrust();
       const proc = await context.spawn({ command: binary, args });
       const tail = stderrTail(proc);
       const session = new PiSession(proc, context.sink, client);
@@ -699,10 +702,9 @@ export function piDriver(client: AgentClient): AgentDriver {
         await session.close();
         throw new Error(tail() || (error instanceof Error ? error.message : String(error)));
       }
-      const version = await binaryVersion(binary);
-      if (version && compareVersions(version, PI_MCP_VERSION) >= 0) {
-        session.mcp = new PiMcp(context, binary);
-        void session.mcp.refresh();
+      if (mcp) {
+        session.mcp = mcp;
+        void mcp.refresh();
       } else {
         context.sink.session({ mcp: { problem: `MCP servers need Pi ${PI_MCP_VERSION} or newer.` } });
       }

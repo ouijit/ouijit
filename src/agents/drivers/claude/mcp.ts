@@ -46,6 +46,7 @@ export class ClaudeMcp implements DriverMcp {
     private readonly query: () => Query | null,
     private readonly sink: DriverSink,
     private readonly cwd: string,
+    private readonly projectPath: string,
     /** Claude's own CLI, run where the session runs. */
     private readonly run: (args: string[]) => Promise<string>,
     private readonly sources: SettingSource[],
@@ -57,16 +58,21 @@ export class ClaudeMcp implements DriverMcp {
     this.held = project;
     if (project.length === 0) return;
     try {
-      const { effective } = await resolveSettings({ cwd: this.cwd, settingSources: this.sources });
-      const local = await this.localApprovals();
-      if (effective.enableAllProjectMcpServers || local.enableAllProjectMcpServers) {
-        this.held = [];
-        return;
+      const ok = new Set<string>();
+      for (const dir of new Set([this.cwd, this.projectPath])) {
+        const { effective } = await resolveSettings({ cwd: dir, settingSources: this.sources });
+        const local = await this.localApprovals(dir);
+        if (effective.enableAllProjectMcpServers || local.enableAllProjectMcpServers) {
+          this.held = [];
+          return;
+        }
+        for (const name of [
+          ...(effective.enabledMcpjsonServers ?? []),
+          ...((local.enabledMcpjsonServers ?? []) as string[]),
+        ]) {
+          ok.add(name);
+        }
       }
-      const ok = new Set([
-        ...(effective.enabledMcpjsonServers ?? []),
-        ...((local.enabledMcpjsonServers ?? []) as string[]),
-      ]);
       this.held = project.filter((name) => !ok.has(name));
     } catch (error) {
       this.sink.log('claude mcp approvals unread', { error: String(error) });
@@ -175,12 +181,16 @@ export class ClaudeMcp implements DriverMcp {
     return dir ? path.join(dir, '.claude.json') : path.join(os.homedir(), '.claude.json');
   }
 
-  /** Where Claude's terminal keeps the answer to "use this project's servers?": the folder's entry in its config. */
-  private async localApprovals(): Promise<Json> {
+  /**
+   * Where Claude's terminal keeps the answer to "use this project's servers?":
+   * the folder's entry in its config. It asks again in each worktree; Ouijit
+   * takes the project checkout's answer for all of them.
+   */
+  private async localApprovals(dir: string): Promise<Json> {
     try {
       const config = parse(await fs.readFile(this.configFile(), 'utf8')) as Json;
       const projects = (config.projects ?? {}) as Record<string, Json>;
-      return projects[await fs.realpath(this.cwd)] ?? {};
+      return projects[await fs.realpath(dir)] ?? {};
     } catch {
       return {};
     }
@@ -188,9 +198,9 @@ export class ClaudeMcp implements DriverMcp {
 
   private async recordApproval(name: string): Promise<void> {
     const file = this.configFile();
-    const key = await fs.realpath(this.cwd);
+    const key = await fs.realpath(this.projectPath);
     const text = await fs.readFile(file, 'utf8').catch(() => '{}');
-    const enabled = ((await this.localApprovals()).enabledMcpjsonServers ?? []) as string[];
+    const enabled = ((await this.localApprovals(this.projectPath)).enabledMcpjsonServers ?? []) as string[];
     if (enabled.includes(name)) return;
     const edits = modify(text, ['projects', key, 'enabledMcpjsonServers'], [...enabled, name], {
       formattingOptions: { insertSpaces: true, tabSize: 2 },

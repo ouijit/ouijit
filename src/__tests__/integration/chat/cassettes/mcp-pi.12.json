@@ -1,0 +1,207 @@
+{
+  "agent": "pi",
+  "version": "1.7.0",
+  "entries": [
+    {
+      "dir": "out",
+      "line": "{",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "  \"servers\": [",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "    {",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"name\": \"fixture\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"scope\": \"global\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"source\": \"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-rvPfPy/mcp.json\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"enabled\": true,",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"exposure\": \"codemode\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"transport\": \"node /private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-project-uDUYIU/server.mjs fixture\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"state\": \"connected\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"tools\": [",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "\"echo\"",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      ]",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "    },",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "    {",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"name\": \"broken\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"scope\": \"global\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"source\": \"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-rvPfPy/mcp.json\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"enabled\": true,",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"exposure\": \"codemode\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"transport\": \"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-rvPfPy/missing-server\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"state\": \"failed\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"tools\": [],",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"error\": \"spawn /private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-rvPfPy/missing-server ENOENT\"",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "    },",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "    {",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"name\": \"repo\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"scope\": \"project\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"source\": \"__CWD__/.pi/mcp.json\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"enabled\": true,",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"exposure\": \"codemode\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"transport\": \"node /private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-project-uDUYIU/server.mjs repo\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"state\": \"connected\",",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      \"tools\": [",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "\"echo\"",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "      ]",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "    }",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "  ],",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "  \"errors\": []",
+      "t": 175
+    },
+    {
+      "dir": "out",
+      "line": "}",
+      "t": 175
+    }
+  ],
+  "exit": 1
+}

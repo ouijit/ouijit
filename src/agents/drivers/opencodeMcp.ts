@@ -56,14 +56,16 @@ async function projectServers(cwd: string): Promise<Json> {
 /**
  * The folder's servers not yet approved, and the inline config that keeps them
  * from starting: `OPENCODE_CONFIG_CONTENT` outranks a project's own file.
+ * Approvals are the project's, so a worktree of it has them too.
  */
 export async function heldServers(
   cwd: string,
+  projectPath: string,
   dataDir: string,
   inline: string | undefined,
 ): Promise<{ held: string[]; content?: string }> {
   const servers = await projectServers(cwd);
-  const approved = new Set((await readApprovals(dataDir))[await fs.realpath(cwd)] ?? []);
+  const approved = new Set((await readApprovals(dataDir))[await fs.realpath(projectPath)] ?? []);
   const held = Object.keys(servers).filter((name) => !approved.has(name));
   if (held.length === 0) return { held };
   let base: Json = {};
@@ -77,9 +79,9 @@ export async function heldServers(
   return { held, content: JSON.stringify({ ...base, mcp }) };
 }
 
-async function recordApproval(cwd: string, dataDir: string, name: string): Promise<void> {
+async function recordApproval(projectPath: string, dataDir: string, name: string): Promise<void> {
   const approvals = await readApprovals(dataDir);
-  const key = await fs.realpath(cwd);
+  const key = await fs.realpath(projectPath);
   approvals[key] = [...new Set([...(approvals[key] ?? []), name])];
   await fs.mkdir(dataDir, { recursive: true });
   await fs.writeFile(approvalsFile(dataDir), `${JSON.stringify(approvals, null, 2)}\n`);
@@ -96,6 +98,7 @@ export class OpencodeMcp implements DriverMcp {
     private readonly call: Call,
     private readonly sink: DriverSink,
     private readonly cwd: string,
+    private readonly projectPath: string,
     private readonly spawn: DriverContext['spawn'],
     private readonly binary: string,
     private readonly dataDir: string,
@@ -137,7 +140,7 @@ export class OpencodeMcp implements DriverMcp {
 
   async add(spec: McpServerSpec, scope: 'user' | 'project'): Promise<void> {
     const target = spec.url ? ['--url', spec.url] : ['--', spec.command ?? '', ...(spec.args ?? [])];
-    if (scope === 'project') await recordApproval(this.cwd, this.dataDir, spec.name);
+    if (scope === 'project') await recordApproval(this.projectPath, this.dataDir, spec.name);
     await runAgentCommand(
       this.spawn,
       this.binary,
@@ -162,7 +165,7 @@ export class OpencodeMcp implements DriverMcp {
   }
 
   async approve(name: string): Promise<void> {
-    await recordApproval(this.cwd, this.dataDir, name);
+    await recordApproval(this.projectPath, this.dataDir, name);
     this.sink.relaunch();
   }
 

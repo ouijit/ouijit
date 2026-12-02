@@ -5,437 +5,437 @@
     {
       "dir": "out",
       "line": "{\"url\":\"__URL__\"}",
-      "t": 400
+      "t": 195
     },
     {
       "dir": "in",
       "line": "{\"http\":{\"seq\":0,\"method\":\"GET\",\"path\":\"/api/event\",\"body\":\"\"}}",
-      "t": 408
+      "t": 202
     },
     {
       "dir": "in",
       "line": "{\"http\":{\"seq\":1,\"method\":\"POST\",\"path\":\"/api/session\",\"body\":\"{\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"}}\"}}",
-      "t": 409
+      "t": 202
     },
     {
       "dir": "out",
       "line": "{\"http\":{\"re\":0,\"status\":200,\"body\":\"\",\"sse\":true}}",
-      "t": 413
+      "t": 207
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bb48001nW3gbxQu8MmRw1\\\",\\\"type\\\":\\\"server.connected\\\",\\\"data\\\":{}}\"}",
-      "t": 413
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_23901329b001bPULH6u74P6hD2\\\",\\\"type\\\":\\\"server.connected\\\",\\\"data\\\":{}}\"}",
+      "t": 208
     },
     {
       "dir": "out",
-      "line": "{\"http\":{\"re\":1,\"status\":200,\"body\":\"{\\\"data\\\":{\\\"id\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"projectID\\\":\\\"global\\\",\\\"cost\\\":0,\\\"tokens\\\":{\\\"input\\\":0,\\\"output\\\":0,\\\"reasoning\\\":0,\\\"cache\\\":{\\\"read\\\":0,\\\"write\\\":0}},\\\"time\\\":{\\\"created\\\":1796246387553,\\\"updated\\\":1796246387553},\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"}}}\"}}",
-      "t": 438
+      "line": "{\"http\":{\"re\":1,\"status\":200,\"body\":\"{\\\"data\\\":{\\\"id\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"projectID\\\":\\\"bbb50de77c25e5bdc78a36489bff19be2e8840c3\\\",\\\"cost\\\":0,\\\"tokens\\\":{\\\"input\\\":0,\\\"output\\\":0,\\\"reasoning\\\":0,\\\"cache\\\":{\\\"read\\\":0,\\\"write\\\":0}},\\\"time\\\":{\\\"created\\\":1796252709555,\\\"updated\\\":1796252709555},\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"}}}\"}}",
+      "t": 231
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bb61001EyffFOabXWtfD3\\\",\\\"created\\\":1796246387553,\\\"type\\\":\\\"worktree.resolved\\\",\\\"data\\\":{\\\"projectID\\\":\\\"global\\\",\\\"directory\\\":\\\"__CWD__\\\",\\\"previous\\\":\\\"global\\\"},\\\"durable\\\":{\\\"aggregateID\\\":\\\"global\\\",\\\"seq\\\":0,\\\"version\\\":1}}\"}",
-      "t": 439
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390132b2001DpcWXPx0Ap76xn\\\",\\\"created\\\":1796252709554,\\\"type\\\":\\\"worktree.resolved\\\",\\\"data\\\":{\\\"projectID\\\":\\\"bbb50de77c25e5bdc78a36489bff19be2e8840c3\\\",\\\"directory\\\":\\\"__CWD__\\\",\\\"previous\\\":\\\"global\\\"},\\\"durable\\\":{\\\"aggregateID\\\":\\\"bbb50de77c25e5bdc78a36489bff19be2e8840c3\\\",\\\"seq\\\":0,\\\"version\\\":1}}\"}",
+      "t": 231
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bb61002PcrduX5MAP42e5\\\",\\\"created\\\":1796246387553,\\\"type\\\":\\\"session.created\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"slug\\\":\\\"cosmic-meadow\\\",\\\"version\\\":\\\"2.2.5\\\",\\\"projectID\\\":\\\"global\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"subpath\\\":\\\"\\\"},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"seq\\\":0,\\\"version\\\":1}}\"}",
-      "t": 439
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390132b3001ysBBgeTGBhlm2j\\\",\\\"created\\\":1796252709555,\\\"type\\\":\\\"session.created\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"slug\\\":\\\"kind-wizard\\\",\\\"version\\\":\\\"2.2.5\\\",\\\"projectID\\\":\\\"bbb50de77c25e5bdc78a36489bff19be2e8840c3\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"subpath\\\":\\\"\\\"},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"seq\\\":0,\\\"version\\\":1}}\"}",
+      "t": 231
     },
     {
       "dir": "in",
-      "line": "{\"http\":{\"seq\":2,\"method\":\"PUT\",\"path\":\"/api/experimental/session/ses_dc75f44b6ffe2fh6V2xvgaE7pA/instructions/entries/ouijit\",\"body\":\"{\\\"value\\\":\\\"# Ouijit CLI Reference\\\\n\\\\nYou are running inside an Ouijit session. The `ouijit` CLI manages tasks, sessions, panels, tags, hooks, and scripts for this project. All commands output JSON to stdout. The CLI is pre-configured via environment variables — no setup needed.\\\\n\\\\n## Environment (pre-set, do not modify)\\\\n- OUIJIT_API_URL — REST API endpoint (already configured)\\\\n- OUIJIT_SESSION_ID — this session's ID (the default for every [session-id] argument)\\\\n\\\\n## Task Commands (most common)\\\\nouijit task list                              # → [{taskNumber, name, status, branch, worktreePath, prompt, ...}]\\\\nouijit task get <number>                      # → the task, with sessions: its open terminals and chats\\\\nouijit task current                           # → the task this session is on, with its sessions\\\\nouijit task create \\\\\\\"<name>\\\\\\\"                   # → {success, task: {taskNumber, ...}}\\\\nouijit task create \\\\\\\"<name>\\\\\\\" --prompt \\\\\\\"<text>\\\\\\\" # set description at creation\\\\nouijit task start <number>                    # creates git worktree, sets in_progress; default: the start hook waits for the user\\\\nouijit task start <number> --branch <name>    # use a custom branch name for the worktree\\\\nouijit task start <number> --run-hook         # run the configured start hook immediately, no dialog\\\\nouijit task start <number> --skip-hook        # spawn the terminal but run no hook\\\\nouijit task start <number> --hook-command \\\\\\\"<cmd>\\\\\\\"  # spawn the terminal running a one-off command instead of the configured hook\\\\nouijit task create-and-start \\\\\\\"<name>\\\\\\\"         # create + start in one step (accepts --prompt, --branch, and the same --run-hook / --skip-hook / --hook-command flags)\\\\nouijit task set-status <number> <status>      # status: todo | in_progress | in_review | done\\\\nouijit task set-status <number> in_review                    # default: the review hook waits for the user\\\\nouijit task set-status <number> in_review --run-hook         # run the configured review hook immediately, no dialog\\\\nouijit task set-status <number> in_review --skip-hook        # change status, run no hook\\\\nouijit task set-status <number> in_review --hook-command \\\\\\\"<cmd>\\\\\\\" # run a one-off command instead of the review hook\\\\nouijit task set-status <number> done                         # default: the done hook waits for the user\\\\nouijit task set-status <number> done --run-hook              # run the configured done hook immediately, no dialog\\\\nouijit task set-status <number> done --skip-hook            # change status, run no hook\\\\nouijit task set-status <number> done --hook-command \\\\\\\"<cmd>\\\\\\\" # run a one-off command instead of the done hook\\\\nouijit task bulk-set-status <status> <n1> <n2>...           # set status on many tasks in parallel (in_progress/in_review/done all take --run-hook/--skip-hook/--hook-command)\\\\nouijit task start <number> --run-hook --sandbox custom      # start, create-and-start, set-status and bulk-set-status all take --sandbox host|nono|custom, overriding the hook's own sandbox for that run\\\\nouijit task start <number> --surface chat                   # start and create-and-start take --surface terminal|chat, overriding the chat setting for that task\\\\nouijit task start <number> --agent codex --run-hook        # start and create-and-start take --agent claude|codex|pi|opencode|acp: a chat with that agent, which gets the first message\\\\nouijit task set-name <number> <new name>\\\\nouijit task set-description <number> <text>\\\\nouijit task set-merge-target <number> <branch>\\\\nouijit task trash <number>                    # removes task, worktree goes to the system trash\\\\n\\\\n## Session Commands (a terminal or a chat open on a card)\\\\nA terminal or a chat is a session. The user may call one \\\\\\\"the terminal\\\\\\\", \\\\\\\"the\\\\nchat\\\\\\\", or name its task; session list shows every one with the task it belongs to.\\\\n\\\\nouijit session list                           # → [{sessionId, kind, label, projectPath, taskNumber, worktreePath, sandbox, agentStatus, background?}] across every project\\\\n                                              # kind: terminal | chat — a chat reads as its transcript, and paste fills its composer\\\\n                                              # agentStatus: thinking | ready, or null where no agent has reported\\\\n                                              # a chat with work still running in the background is thinking, with background: how many\\\\nouijit session list --task <n>                # only that task's, in this project\\\\nouijit session read <session-id> [--lines <n>] # → {sessionId, text, alternateScreen}: its screen and recent scrollback, as text\\\\nouijit session paste <session-id> \\\\\\\"<text>\\\\\\\"    # into its prompt, never pressing Enter: the user sends it\\\\nouijit session paste <session-id> -           # text on stdin, for anything multi-line\\\\nouijit session close <session-id>\\\\nouijit terminal open [--task <n>] [--resume] [--sandbox host|nono|custom]\\\\n                                              # a new terminal in a started task's worktree, or a shell in the project; --resume runs the continue hook\\\\n\\\\nOpening a terminal never changes what the user is looking at: it opens behind\\\\nthe one on screen. A multi-line paste is refused where the program in that\\\\nsession would read each newline as Enter.\\\\n\\\\n## Diff Notes (left by the user on a worktree's diff, for you)\\\\nouijit diff notes                             # → [{id, path, startLine, line, side, snippet, body, createdAt}] on this terminal's worktree\\\\nouijit diff notes --task <n>                  # on a task's worktree instead\\\\nouijit diff open [session-id]                 # show a terminal's diff panel\\\\nouijit diff close [session-id]\\\\n\\\\nEach note is about lines startLine–line of path, kept current as the file\\\\nchanges. side LEFT means code that was removed, numbered as the file was.\\\\nsnippet is the source the note was written against.\\\\n\\\\n## Links (send the user somewhere from your reply)\\\\nouijit link diff <file>[:<line>] [session-id]     # a file, or a line, in this terminal's diff → {url}\\\\nouijit link task <n>                          # its terminal, or its card if it was never started\\\\nouijit link session [session-id]\\\\nouijit link panel <id> [session-id]           # an id from panel list\\\\nouijit link pr <n>\\\\nouijit link issue <id>                        # a GitHub issue number, or a Linear identifier like ENG-231\\\\nouijit link board\\\\nouijit link project\\\\n\\\\nEach prints an ouijit:// url, such as ouijit://horizon/tasks/14/diff/src/auth.ts:88.\\\\nPut it in your reply as is; the user clicks it in the terminal to go there.\\\\nA link only navigates. Nothing in Ouijit moves the user's view for you.\\\\n\\\\nLink where it saves the user a search: when your reply names something that\\\\nlives elsewhere, such as a line in the diff, a panel you opened, a pull\\\\nrequest, a card you made or another task. Link the exact thing, a line rather\\\\nthan its file. The user is already reading this terminal, so don't link it.\\\\n\\\\n## Asking the user to run something (on this computer, outside any sandbox)\\\\nouijit ask run [-m \\\\\\\"<why>\\\\\\\"] [--wait] -- <command> [args]\\\\nouijit ask script <script> [-m \\\\\\\"<why>\\\\\\\"] [--wait]   # a project script, by id or name\\\\n                                              # → {command, cwd, status: pending | declined | exited, panelId?, exitCode?, output? | private?}\\\\n\\\\nThe ask opens over this terminal's card, and while the user is elsewhere it\\\\nshows as a toast. They read the exact command and press Run\\\\nor Decline; nothing runs before that. It runs in a panel\\\\non this terminal, in its worktree. With --wait the reply comes once they\\\\ndecline or it finishes; without it, the reply is pending at once, and panel\\\\nread shows it. Ask for what the sandbox stops, such as credentials,\\\\nthe network or signing, and say in -m why.\\\\n\\\\nThe user can run it privately: then you get only its exit code, with\\\\nprivate: true in place of output, and panel read of that panel the same.\\\\nThe output is theirs; don't ask to run it again to see it.\\\\n\\\\nPut the command itself in the ask, so the user reads what runs. A script it\\\\nruns is shown in full when it is in your worktree or a temp folder, and that\\\\ncopy is what runs; keep such a script short. Pagers are off. A command that\\\\nopens an editor or prompts waits for the user, so pass non-interactive flags.\\\\n\\\\n## Tag Commands (the tags on a session's card)\\\\nouijit tag list                               # → [{name, sessions: [{sessionId, label, projectPath}]}] across open sessions\\\\nouijit tag get [session-id]                   # → {sessionId, tags} — defaults to this session\\\\nouijit tag add <tag> [session-id]             # add a tag to the session\\\\nouijit tag remove <tag> [session-id]          # remove one tag\\\\nouijit tag clear [session-id]                 # remove all of them\\\\n\\\\n## Chat Commands (a task card can run its agent as a chat instead of a terminal)\\\\nouijit chat list                              # → running chats [{id, agent, status, taskId, ...}]\\\\nouijit chat open --task <n> [--prompt \\\\\\\"<first message>\\\\\\\"]  # a new chat on a started task, behind what's on screen → {sessionId, ...}\\\\n                                              # --prompt - reads it from stdin; --agent claude|codex|pi|opencode|acp\\\\n                                              # and --sandbox host|nono|custom, omitted, as the task menu's New chat\\\\n                                              # --from <chat-id> starts it on that chat's conversation so far, to carry it on\\\\nouijit chat read [session-id]                 # → {info, nodes, seq, text, unread, pending} — defaults to this card\\\\n                                              # unread: messages sent that the agent has not read yet\\\\nouijit chat read <session-id> --after <seq>   # → {id, events} after a sequence number, for following along\\\\n                                              # add --wait <seconds> to wait for the next one (long poll)\\\\nouijit chat answer <session-id> <request-id> --option <id> [--message \\\\\\\"<note>\\\\\\\"]\\\\nouijit chat answer <session-id> <request-id> --answer <question-id>=<value>...  # or --cancel\\\\nouijit chat send <session-id> \\\\\\\"<text>\\\\\\\"        # read at the agent's next step, or starts a turn\\\\nouijit chat send <session-id> --interrupt \\\\\\\"<text>\\\\\\\"  # stop the turn, ending what it runs, and start the next with this\\\\nouijit chat send <session-id> -               # text on stdin, for anything multi-line\\\\nouijit chat interrupt <session-id>            # stop the running turn\\\\nouijit chat follow <task-or-chat>             # Chats only: hear what happens to it; a task number takes --project\\\\nouijit chat unfollow <task-or-chat>           # Chats only: stop hearing about it\\\\nouijit chat following                         # Chats only: → [{task, project, name, status} | {chat, label, status}]\\\\n\\\\nA chat is a session like any terminal, so session, tag and panel commands\\\\nreach it the same way. A chat cannot answer its own requests; opening, sending,\\\\nanswering and interrupting need a host terminal.\\\\n\\\\nA chat follows a task, or a chat with no task, that it starts, opens a chat on\\\\nor messages, until the task is done or someone else does one of those. Ouijit\\\\nthen messages it, in messages starting \\\\\\\"Ouijit:\\\\\\\", when that work finishes a\\\\nturn, waits on an approval, changes column or has a hook fail, and once if\\\\nsomeone takes it over. So rather than wait on it, end your turn; what arrives\\\\nwhile you work comes together once you are free.\\\\n\\\\nA message steers: the agent reads it at its next step, usually within seconds,\\\\nand carries on. Interrupt only when what it is doing should stop, as when the\\\\nuser says so or the work is wrong: it ends whatever the agent has running. A\\\\nmessage it has not read yet is in chat read's unread, not lost; don't send it\\\\nagain.\\\\n\\\\n## Hook Commands (project lifecycle scripts)\\\\nHook types: start (task moves to in_progress), continue (a task already in_progress is reopened),\\\\nreview (moves to in_review), done (moves to done)\\\\n\\\\nouijit hook list                              # → {start?: {name, command}, ...}\\\\nouijit hook get <type>\\\\nouijit hook set <type> --name \\\\\\\"<name>\\\\\\\" --command \\\\\\\"<cmd>\\\\\\\" [--description \\\\\\\"<desc>\\\\\\\"] [--sandbox host|nono|custom]\\\\n                                              # omitting --sandbox follows the project default\\\\nouijit hook delete <type>\\\\n\\\\n## Sandbox (host terminals only)\\\\nRun one command in the project's sandbox; the rest of the line stays on the host.\\\\n\\\\nouijit sandbox -- <command> [args]            # in Ouijit's sandbox\\\\nouijit sandbox --custom -- <command> [args]   # in the Custom sandbox\\\\n\\\\n## Settings (what the Settings page sets; each set changes only the flags given)\\\\nouijit settings tasks get                     # → {surface, agent, setup, firstMessage}\\\\nouijit settings tasks set [--surface terminal|chat] [--agent claude|codex|pi|opencode|acp]\\\\n                          [--setup \\\\\\\"<cmd>\\\\\\\"] [--first-message \\\\\\\"<text>\\\\\\\"]\\\\n                                              # a terminal runs the start hook; a chat runs setup, then sends the first\\\\n                                              # message with $OUIJIT_ variables filled in; --first-message - reads stdin\\\\nouijit settings worktree get                  # → {mode, branchFrom}\\\\nouijit settings worktree set [--mode quick-start|clean-checkout] [--branch-from <branch>]\\\\n                                              # quick-start copies ignored files like .env; --branch-from \\\\\\\"\\\\\\\" for the checked-out branch\\\\nouijit settings lens list                     # → [{id, name, instruction}]: the project's lenses, for any diff\\\\nouijit settings lens add \\\\\\\"<name>\\\\\\\" --instruction \\\\\\\"<text>\\\\\\\"   # --instruction - reads stdin\\\\nouijit settings lens edit <id-or-name> [--name \\\\\\\"<name>\\\\\\\"] [--instruction \\\\\\\"<text>\\\\\\\"]\\\\nouijit settings lens remove <id-or-name>\\\\nouijit settings lens agent get                # → {agent}; auto picks the first one installed\\\\nouijit settings lens agent set claude|codex|pi|auto\\\\nouijit settings sandbox get                   # host terminals only → {default, profile: {path, own}, cliAccess, launcher}\\\\nouijit settings sandbox set [--default host|nono|custom] [--profile <file>] [--cli-access view|own-task|board]\\\\n                            [--launcher \\\\\\\"<cmd>\\\\\\\"]\\\\n                                              # host terminals only; --profile \\\\\\\"\\\\\\\" goes back to the project's own\\\\n                                              # launcher: what the Custom sandbox runs as <cmd> -- <shell>, a path\\\\n                                              # or a name on PATH outside the repo; --launcher \\\\\\\"\\\\\\\" clears it\\\\n                                              # cli-access: view, own-task or board, as in Settings\\\\nouijit settings chat get                      # → {enabled, agent, sandbox, launcher, instructions, wake}, app-wide\\\\nouijit settings chat set [--enable|--disable] [--agent <agent>] [--sandbox host|nono|custom]\\\\n                         [--launcher \\\\\\\"<cmd>\\\\\\\"] [--instructions \\\\\\\"<text>\\\\\\\"] [--wake <event>=on|off]...\\\\n                                              # a new agent, place, launcher or instructions restarts the main chat;\\\\n                                              # --sandbox and --launcher are host terminals only, --launcher \\\\\\\"\\\\\\\" clears\\\\n                                              # it; --instructions - reads stdin; events: turnEnded, asked, taskMoved,\\\\n                                              # hookFailed\\\\n\\\\nA project's lens is a grouping any of its diffs can be read by; ouijit pr lens\\\\nwrites the lens shown for one pull request.\\\\n\\\\n## Script Commands (ad-hoc project scripts)\\\\nouijit script list                            # → [{id, name, command, sortOrder}]\\\\nouijit script set --name \\\\\\\"<name>\\\\\\\" --command \\\\\\\"<cmd>\\\\\\\"\\\\nouijit script delete <id>\\\\nouijit script run <id-or-name>                # executes and streams output\\\\nouijit script run <id-or-name> --task <number> # run in task's worktree dir\\\\n\\\\n## Pull Requests\\\\nA task made from a pull request carries its number:\\\\nouijit task current | jq .githubPrNumber\\\\n\\\\nouijit pr list                                # → open PRs, grouped review/yours/others\\\\nouijit pr view <number>                       # → one PR with threads, timeline, checks\\\\nouijit pr link <number> --task <n>            # link a PR to a task\\\\n\\\\n### Review comments (staged locally, sent by the user)\\\\nouijit pr draft list <number>\\\\nouijit pr draft add <number> --file <path> --line <n> --body \\\\\\\"<text>\\\\\\\" [--origin <name>]\\\\nouijit pr draft add <number> --file <path> --line <n> --body -    # body on stdin\\\\nouijit pr draft discard <number> <draft-id>\\\\n\\\\n--body - is the one to use for anything multi-line. --origin names who wrote it,\\\\nso the user can see which comments came from an agent before sending.\\\\nAnchor to a line that appears as an ADDED line in the diff, by its new-file line\\\\nnumber: GitHub rejects the whole review at submit time if any comment points at\\\\na line outside the diff, so a bad anchor loses every comment with it.\\\\n\\\\n### Lenses (how the Code pane groups the diff)\\\\nouijit pr lens get <number> --head-sha <sha>\\\\nouijit pr lens set <number> --body -          # JSON on stdin\\\\nouijit pr lens clear <number>\\\\n\\\\nThe body names the parts of the change and points each at the hunks that make\\\\nit up. One file can appear in several parts — that is the point of it:\\\\n{\\\\\\\"headSha\\\\\\\": \\\\\\\"<sha>\\\\\\\", \\\\\\\"groups\\\\\\\": [\\\\n  {\\\\\\\"title\\\\\\\": \\\\\\\"Draft storage\\\\\\\", \\\\\\\"summary\\\\\\\": \\\\\\\"Where an unsent comment lives\\\\\\\",\\\\n   \\\\\\\"slices\\\\\\\": [{\\\\\\\"path\\\\\\\": \\\\\\\"src/github/service.ts\\\\\\\", \\\\\\\"ranges\\\\\\\": [[329, 388]]},\\\\n              {\\\\\\\"path\\\\\\\": \\\\\\\"src/db/repos/reviewDraftRepo.ts\\\\\\\"}]}\\\\n]}\\\\nRanges are new-file line numbers and select whole hunks; omit \\\\\\\"ranges\\\\\\\" to claim\\\\nthe whole file. headSha must be the PR's current head, or the lens is ignored.\\\\nHunks no group claims are still shown, in a trailing group — a lens can reorder\\\\nand split a diff but never hides part of it, so covering everything is not\\\\nrequired.\\\\n\\\\n## Issues\\\\nA task linked to an issue carries it:\\\\nouijit task current | jq .githubIssueNumber      # GitHub\\\\nouijit task current | jq .linearIssueIdentifier  # Linear\\\\n\\\\nouijit issue link <issue> --task <n>          # a GitHub issue number, or a Linear identifier like ENG-214\\\\n\\\\n## Linear Issues\\\\nouijit linear list                            # → this project's issues, in the panel's groups\\\\nouijit linear view <identifier>               # → one issue with its comments and states\\\\n\\\\n### Comments (staged locally, sent by the user)\\\\nouijit linear draft list <identifier>\\\\nouijit linear draft add <identifier> --body \\\\\\\"<text>\\\\\\\" [--origin <name>]\\\\nouijit linear draft add <identifier> --body -   # body on stdin\\\\nouijit linear draft discard <identifier> <draft-id>\\\\n\\\\nComments stage rather than post, for the reason review comments do: a person\\\\nsends them. There is no command that moves an issue — that is a control on the\\\\nissue, pressed by someone looking at it.\\\\n\\\\n## Panel Commands (the tabs on a terminal)\\\\nouijit panel open markdown <path.md> [session-id] # a markdown file, rendered\\\\nouijit panel open browser <url> [session-id] [-m \\\\\\\"<why>\\\\\\\"]   # a browser tab (http/https)\\\\nouijit panel open script <script> [session-id] [--sandbox host|nono|custom] [-m \\\\\\\"<why>\\\\\\\"]\\\\n                                              # a project script by id or name from script list, in the project's default sandbox\\\\nouijit panel open shell [session-id] [--sandbox host|nono|custom] [-m \\\\\\\"<why>\\\\\\\"]   # a shell to type in, in this terminal's worktree\\\\nouijit panel list [session-id]                # → {sessionId, panels: [{id, kind, label, active, path|url|script}], diffOpen}\\\\n                                              # kind: markdown | browser | script | shell\\\\nouijit panel read <id> [session-id] [--lines <n>] # a script or shell → {kind, text, status, exitCode}; markdown → {path}; browser → {url}\\\\nouijit panel focus <id> [session-id]          # bring one forward\\\\nouijit panel hide [session-id]                # put them away, so the terminal or chat itself is in front\\\\nouijit panel close <id> [session-id]          # close it, stopping what runs in it\\\\n\\\\nOpening one that is already open brings it forward. From a sandbox, a script\\\\nor shell runs in that sandbox, and a browser tab on localhost, 127.0.0.1 or\\\\n[::1] opens at once. A script with --sandbox host, or a browser tab on any\\\\nother page, waits for the user to press Run or Open, as an ask does, and the\\\\nreply is pending until then. A script or shell asked for anywhere but that\\\\nsandbox waits for the user the same way: Run or Open, or privately, when the\\\\noutput stays theirs. Reading or pasting into a terminal, or reading a shell\\\\npanel, works only for those in the same sandbox, and for a shell the user\\\\nopened for this terminal's ask.\\\\n\\\\n## Project Commands\\\\nouijit project list                           # → all registered projects\\\\nouijit project create <name>                  # a new folder in your projects folder, with a git repo, added\\\\nouijit project add <path>                     # add an existing git repo as a project\\\\n\\\\n## Theme Commands (global appearance, not project-scoped)\\\\nouijit theme list                             # → {preference, presets: [...], customThemes: [...]}\\\\nouijit theme use <theme>                      # system | light | dark | a preset/custom id (e.g. dracula)\\\\nouijit theme save '<json>'                    # create or update a custom theme (also: --file <path.json>)\\\\nouijit theme delete <id>                      # remove a custom theme\\\\n\\\\n# A theme is design-token overrides on a \\\\\\\"dark\\\\\\\" or \\\\\\\"light\\\\\\\" base:\\\\n# {\\\\\\\"id\\\\\\\":\\\\\\\"my-theme\\\\\\\",\\\\\\\"name\\\\\\\":\\\\\\\"My Theme\\\\\\\",\\\\\\\"base\\\\\\\":\\\\\\\"dark\\\\\\\",\\\\\\\"tokens\\\\\\\":{\\\\\\\"--color-accent\\\\\\\":\\\\\\\"#ff2d55\\\\\\\"}}\\\\n# The presets in `ouijit theme list` show the full token vocabulary (colors,\\\\n# ANSI palette, shadows). Saving an id that matches a preset overrides it.\\\\n\\\\n## From a sandbox\\\\nA sandboxed terminal reaches Ouijit in its own project, at that project's CLI access level:\\\\n- View, the default (Whole board for Chat): its own task (task current, task get), diff notes,\\\\n  link, ask, pr list and view, pr and linear drafts, pr lenses, linear list\\\\n  and view. On this session: session read, tags, panel list, read and\\\\n  close, markdown panels for files in its worktree, and script, shell and\\\\n  browser panels as above.\\\\n- Own task: also task set-status, set-name and set-description on its own\\\\n  task, pr link and issue link to it, and task create for a to-do card.\\\\n  session read, tags and panels reach every sandboxed session on its task. A hook that\\\\n  runs on the host waits for the user even with --run-hook, and --hook-command\\\\n  and --sandbox are refused.\\\\n- Whole board: what a host terminal can, except changing hooks, scripts, and\\\\n  task opening, worktree and sandbox settings. Tasks, terminals and chats it starts, and the hooks they\\\\n  run, run in its own sandbox whatever --sandbox or the project says, and it\\\\n  messages, answers and interrupts only the agents in its sandbox.\\\\nIt edits and discards only the drafts a sandbox wrote. Anything else is\\\\nForbidden, and the error names the ouijit ask that would run it outside the sandbox.\\\\n\\\\n## Key Behaviors\\\\n- All mutating commands notify the Ouijit app UI in real-time.\\\\n- Task statuses: todo → in_progress → in_review → done (set any directly).\\\\n- \\\\\\\"start\\\\\\\" creates a git worktree branch — the task gets its own isolated directory.\\\\n- The project is this terminal's own, wherever the shell has cd'd. Override with --project <path>.\\\\n- Errors return JSON to stderr: {\\\\\\\"error\\\\\\\": \\\\\\\"message\\\\\\\"} with non-zero exit code.\\\\n- Always prefer ouijit over editing task files directly.\\\\n\\\\n## Common Workflows\\\\n# Update the task owning this terminal:\\\\nouijit task current\\\\nouijit task set-status $(ouijit task current | jq .taskNumber) in_review\\\\n\\\\n# Create a task and immediately start working:\\\\nouijit task create-and-start \\\\\\\"Fix auth timeout\\\\\\\" --prompt \\\\\\\"Session expires too early\\\\\\\"\\\\n\\\\n# Start without waiting for the user: run the hook, skip it, or run something else.\\\\n# The flags are mutually exclusive.\\\\nouijit task start 5 --skip-hook\\\\nouijit task start 5 --run-hook\\\\nouijit task start 5 --hook-command \\\\\\\"claude\\\\\\\"\\\\n\\\\n# Describe a task and tag this terminal:\\\\nouijit task set-description 3 \\\\\\\"Refactor the auth middleware to use JWT refresh tokens\\\\\\\"\\\\nouijit tag add refactor\\\\n\\\\n# Run an agent whenever a task starts:\\\\nouijit hook set start --name \\\\\\\"Agent\\\\\\\" --command 'claude \\\\\\\"$OUIJIT_TASK_DESCRIPTION\\\\\\\"'\\\\n\\\\n# Stage a review comment on the task's pull request:\\\\nPR=$(ouijit task current | jq .githubPrNumber)\\\\nouijit pr draft add $PR --file src/api.ts --line 88 \\\\\\\\\\\\n  --origin claude --body \\\\\\\"this can throw when the token is missing\\\\\\\"\\\\n\\\\n\\\\nYou are talking with the user in Ouijit Chat, which renders your replies as Markdown. To show the user an image, such as a screenshot or a diagram you made, put it in your reply as a Markdown image with an absolute path: ![what it shows](/absolute/path/to/image.png). An image you only read with a tool is seen by you, not by the user.\\\"}\"}}",
-      "t": 440
+      "line": "{\"http\":{\"seq\":2,\"method\":\"PUT\",\"path\":\"/api/experimental/session/ses_dc6fecd63ffeCOjxE7YkGg7agE/instructions/entries/ouijit\",\"body\":\"{\\\"value\\\":\\\"# Ouijit CLI Reference\\\\n\\\\nYou are running inside an Ouijit session. The `ouijit` CLI manages tasks, sessions, panels, tags, hooks, and scripts for this project. All commands output JSON to stdout. The CLI is pre-configured via environment variables — no setup needed.\\\\n\\\\n## Environment (pre-set, do not modify)\\\\n- OUIJIT_API_URL — REST API endpoint (already configured)\\\\n- OUIJIT_SESSION_ID — this session's ID (the default for every [session-id] argument)\\\\n\\\\n## Task Commands (most common)\\\\nouijit task list                              # → [{taskNumber, name, status, branch, worktreePath, prompt, ...}]\\\\nouijit task get <number>                      # → the task, with sessions: its open terminals and chats\\\\nouijit task current                           # → the task this session is on, with its sessions\\\\nouijit task create \\\\\\\"<name>\\\\\\\"                   # → {success, task: {taskNumber, ...}}\\\\nouijit task create \\\\\\\"<name>\\\\\\\" --prompt \\\\\\\"<text>\\\\\\\" # set description at creation\\\\nouijit task start <number>                    # creates git worktree, sets in_progress; default: the start hook waits for the user\\\\nouijit task start <number> --branch <name>    # use a custom branch name for the worktree\\\\nouijit task start <number> --run-hook         # run the configured start hook immediately, no dialog\\\\nouijit task start <number> --skip-hook        # spawn the terminal but run no hook\\\\nouijit task start <number> --hook-command \\\\\\\"<cmd>\\\\\\\"  # spawn the terminal running a one-off command instead of the configured hook\\\\nouijit task create-and-start \\\\\\\"<name>\\\\\\\"         # create + start in one step (accepts --prompt, --branch, and the same --run-hook / --skip-hook / --hook-command flags)\\\\nouijit task set-status <number> <status>      # status: todo | in_progress | in_review | done\\\\nouijit task set-status <number> in_review                    # default: the review hook waits for the user\\\\nouijit task set-status <number> in_review --run-hook         # run the configured review hook immediately, no dialog\\\\nouijit task set-status <number> in_review --skip-hook        # change status, run no hook\\\\nouijit task set-status <number> in_review --hook-command \\\\\\\"<cmd>\\\\\\\" # run a one-off command instead of the review hook\\\\nouijit task set-status <number> done                         # default: the done hook waits for the user\\\\nouijit task set-status <number> done --run-hook              # run the configured done hook immediately, no dialog\\\\nouijit task set-status <number> done --skip-hook            # change status, run no hook\\\\nouijit task set-status <number> done --hook-command \\\\\\\"<cmd>\\\\\\\" # run a one-off command instead of the done hook\\\\nouijit task bulk-set-status <status> <n1> <n2>...           # set status on many tasks in parallel (in_progress/in_review/done all take --run-hook/--skip-hook/--hook-command)\\\\nouijit task start <number> --run-hook --sandbox custom      # start, create-and-start, set-status and bulk-set-status all take --sandbox host|nono|custom, overriding the hook's own sandbox for that run\\\\nouijit task start <number> --surface chat                   # start and create-and-start take --surface terminal|chat, overriding the chat setting for that task\\\\nouijit task start <number> --agent codex --run-hook        # start and create-and-start take --agent claude|codex|pi|opencode|acp: a chat with that agent, which gets the first message\\\\nouijit task set-name <number> <new name>\\\\nouijit task set-description <number> <text>\\\\nouijit task set-merge-target <number> <branch>\\\\nouijit task trash <number>                    # removes task, worktree goes to the system trash\\\\n\\\\n## Session Commands (a terminal or a chat open on a card)\\\\nA terminal or a chat is a session. The user may call one \\\\\\\"the terminal\\\\\\\", \\\\\\\"the\\\\nchat\\\\\\\", or name its task; session list shows every one with the task it belongs to.\\\\n\\\\nouijit session list                           # → [{sessionId, kind, label, projectPath, taskNumber, worktreePath, sandbox, agentStatus, background?}] across every project\\\\n                                              # kind: terminal | chat — a chat reads as its transcript, and paste fills its composer\\\\n                                              # agentStatus: thinking | ready, or null where no agent has reported\\\\n                                              # a chat with work still running in the background is thinking, with background: how many\\\\nouijit session list --task <n>                # only that task's, in this project\\\\nouijit session read <session-id> [--lines <n>] # → {sessionId, text, alternateScreen}: its screen and recent scrollback, as text\\\\nouijit session paste <session-id> \\\\\\\"<text>\\\\\\\"    # into its prompt, never pressing Enter: the user sends it\\\\nouijit session paste <session-id> -           # text on stdin, for anything multi-line\\\\nouijit session close <session-id>\\\\nouijit terminal open [--task <n>] [--resume] [--sandbox host|nono|custom]\\\\n                                              # a new terminal in a started task's worktree, or a shell in the project; --resume runs the continue hook\\\\n\\\\nOpening a terminal never changes what the user is looking at: it opens behind\\\\nthe one on screen. A multi-line paste is refused where the program in that\\\\nsession would read each newline as Enter.\\\\n\\\\n## Diff Notes (left by the user on a worktree's diff, for you)\\\\nouijit diff notes                             # → [{id, path, startLine, line, side, snippet, body, createdAt}] on this terminal's worktree\\\\nouijit diff notes --task <n>                  # on a task's worktree instead\\\\nouijit diff open [session-id]                 # show a terminal's diff panel\\\\nouijit diff close [session-id]\\\\n\\\\nEach note is about lines startLine–line of path, kept current as the file\\\\nchanges. side LEFT means code that was removed, numbered as the file was.\\\\nsnippet is the source the note was written against.\\\\n\\\\n## Links (send the user somewhere from your reply)\\\\nouijit link diff <file>[:<line>] [session-id]     # a file, or a line, in this terminal's diff → {url}\\\\nouijit link task <n>                          # its terminal, or its card if it was never started\\\\nouijit link session [session-id]\\\\nouijit link panel <id> [session-id]           # an id from panel list\\\\nouijit link pr <n>\\\\nouijit link issue <id>                        # a GitHub issue number, or a Linear identifier like ENG-231\\\\nouijit link board\\\\nouijit link project\\\\n\\\\nEach prints an ouijit:// url, such as ouijit://horizon/tasks/14/diff/src/auth.ts:88.\\\\nPut it in your reply as is; the user clicks it in the terminal to go there.\\\\nA link only navigates. Nothing in Ouijit moves the user's view for you.\\\\n\\\\nLink where it saves the user a search: when your reply names something that\\\\nlives elsewhere, such as a line in the diff, a panel you opened, a pull\\\\nrequest, a card you made or another task. Link the exact thing, a line rather\\\\nthan its file. The user is already reading this terminal, so don't link it.\\\\n\\\\n## Asking the user to run something (on this computer, outside any sandbox)\\\\nouijit ask run [-m \\\\\\\"<why>\\\\\\\"] [--wait] -- <command> [args]\\\\nouijit ask script <script> [-m \\\\\\\"<why>\\\\\\\"] [--wait]   # a project script, by id or name\\\\n                                              # → {command, cwd, status: pending | declined | exited, panelId?, exitCode?, output? | private?}\\\\n\\\\nThe ask opens over this terminal's card, and while the user is elsewhere it\\\\nshows as a toast. They read the exact command and press Run\\\\nor Decline; nothing runs before that. It runs in a panel\\\\non this terminal, in its worktree. With --wait the reply comes once they\\\\ndecline or it finishes; without it, the reply is pending at once, and panel\\\\nread shows it. Ask for what the sandbox stops, such as credentials,\\\\nthe network or signing, and say in -m why.\\\\n\\\\nThe user can run it privately: then you get only its exit code, with\\\\nprivate: true in place of output, and panel read of that panel the same.\\\\nThe output is theirs; don't ask to run it again to see it.\\\\n\\\\nPut the command itself in the ask, so the user reads what runs. A script it\\\\nruns is shown in full when it is in your worktree or a temp folder, and that\\\\ncopy is what runs; keep such a script short. Pagers are off. A command that\\\\nopens an editor or prompts waits for the user, so pass non-interactive flags.\\\\n\\\\n## Tag Commands (the tags on a session's card)\\\\nouijit tag list                               # → [{name, sessions: [{sessionId, label, projectPath}]}] across open sessions\\\\nouijit tag get [session-id]                   # → {sessionId, tags} — defaults to this session\\\\nouijit tag add <tag> [session-id]             # add a tag to the session\\\\nouijit tag remove <tag> [session-id]          # remove one tag\\\\nouijit tag clear [session-id]                 # remove all of them\\\\n\\\\n## Chat Commands (a task card can run its agent as a chat instead of a terminal)\\\\nouijit chat list                              # → running chats [{id, agent, status, taskId, ...}]\\\\nouijit chat open --task <n> [--prompt \\\\\\\"<first message>\\\\\\\"]  # a new chat on a started task, behind what's on screen → {sessionId, ...}\\\\n                                              # --prompt - reads it from stdin; --agent claude|codex|pi|opencode|acp\\\\n                                              # and --sandbox host|nono|custom, omitted, as the task menu's New chat\\\\n                                              # --from <chat-id> starts it on that chat's conversation so far, to carry it on\\\\nouijit chat read [session-id]                 # → {info, nodes, seq, text, unread, pending} — defaults to this card\\\\n                                              # unread: messages sent that the agent has not read yet\\\\nouijit chat read <session-id> --after <seq>   # → {id, events} after a sequence number, for following along\\\\n                                              # add --wait <seconds> to wait for the next one (long poll)\\\\nouijit chat answer <session-id> <request-id> --option <id> [--message \\\\\\\"<note>\\\\\\\"]\\\\nouijit chat answer <session-id> <request-id> --answer <question-id>=<value>...  # or --cancel\\\\nouijit chat send <session-id> \\\\\\\"<text>\\\\\\\"        # read at the agent's next step, or starts a turn\\\\nouijit chat send <session-id> --interrupt \\\\\\\"<text>\\\\\\\"  # stop the turn, ending what it runs, and start the next with this\\\\nouijit chat send <session-id> -               # text on stdin, for anything multi-line\\\\nouijit chat interrupt <session-id>            # stop the running turn\\\\nouijit chat follow <task-or-chat>             # Chats only: hear what happens to it; a task number takes --project\\\\nouijit chat unfollow <task-or-chat>           # Chats only: stop hearing about it\\\\nouijit chat following                         # Chats only: → [{task, project, name, status} | {chat, label, status}]\\\\n\\\\nA chat is a session like any terminal, so session, tag and panel commands\\\\nreach it the same way. A chat cannot answer its own requests; opening, sending,\\\\nanswering and interrupting need a host terminal.\\\\n\\\\nA chat follows a task, or a chat with no task, that it starts, opens a chat on\\\\nor messages, until the task is done or someone else does one of those. Ouijit\\\\nthen messages it, in messages starting \\\\\\\"Ouijit:\\\\\\\", when that work finishes a\\\\nturn, waits on an approval, changes column or has a hook fail, and once if\\\\nsomeone takes it over. So rather than wait on it, end your turn; what arrives\\\\nwhile you work comes together once you are free.\\\\n\\\\nA message steers: the agent reads it at its next step, usually within seconds,\\\\nand carries on. Interrupt only when what it is doing should stop, as when the\\\\nuser says so or the work is wrong: it ends whatever the agent has running. A\\\\nmessage it has not read yet is in chat read's unread, not lost; don't send it\\\\nagain.\\\\n\\\\n## Hook Commands (project lifecycle scripts)\\\\nHook types: start (task moves to in_progress), continue (a task already in_progress is reopened),\\\\nreview (moves to in_review), done (moves to done)\\\\n\\\\nouijit hook list                              # → {start?: {name, command}, ...}\\\\nouijit hook get <type>\\\\nouijit hook set <type> --name \\\\\\\"<name>\\\\\\\" --command \\\\\\\"<cmd>\\\\\\\" [--description \\\\\\\"<desc>\\\\\\\"] [--sandbox host|nono|custom]\\\\n                                              # omitting --sandbox follows the project default\\\\nouijit hook delete <type>\\\\n\\\\n## Sandbox (host terminals only)\\\\nRun one command in the project's sandbox; the rest of the line stays on the host.\\\\n\\\\nouijit sandbox -- <command> [args]            # in Ouijit's sandbox\\\\nouijit sandbox --custom -- <command> [args]   # in the Custom sandbox\\\\n\\\\n## Settings (what the Settings page sets; each set changes only the flags given)\\\\nouijit settings tasks get                     # → {surface, agent, setup, firstMessage}\\\\nouijit settings tasks set [--surface terminal|chat] [--agent claude|codex|pi|opencode|acp]\\\\n                          [--setup \\\\\\\"<cmd>\\\\\\\"] [--first-message \\\\\\\"<text>\\\\\\\"]\\\\n                                              # a terminal runs the start hook; a chat runs setup, then sends the first\\\\n                                              # message with $OUIJIT_ variables filled in; --first-message - reads stdin\\\\nouijit settings worktree get                  # → {mode, branchFrom}\\\\nouijit settings worktree set [--mode quick-start|clean-checkout] [--branch-from <branch>]\\\\n                                              # quick-start copies ignored files like .env; --branch-from \\\\\\\"\\\\\\\" for the checked-out branch\\\\nouijit settings lens list                     # → [{id, name, instruction}]: the project's lenses, for any diff\\\\nouijit settings lens add \\\\\\\"<name>\\\\\\\" --instruction \\\\\\\"<text>\\\\\\\"   # --instruction - reads stdin\\\\nouijit settings lens edit <id-or-name> [--name \\\\\\\"<name>\\\\\\\"] [--instruction \\\\\\\"<text>\\\\\\\"]\\\\nouijit settings lens remove <id-or-name>\\\\nouijit settings lens agent get                # → {agent}; auto picks the first one installed\\\\nouijit settings lens agent set claude|codex|pi|auto\\\\nouijit settings sandbox get                   # host terminals only → {default, profile: {path, own}, cliAccess, launcher}\\\\nouijit settings sandbox set [--default host|nono|custom] [--profile <file>] [--cli-access view|own-task|board]\\\\n                            [--launcher \\\\\\\"<cmd>\\\\\\\"]\\\\n                                              # host terminals only; --profile \\\\\\\"\\\\\\\" goes back to the project's own\\\\n                                              # launcher: what the Custom sandbox runs as <cmd> -- <shell>, a path\\\\n                                              # or a name on PATH outside the repo; --launcher \\\\\\\"\\\\\\\" clears it\\\\n                                              # cli-access: view, own-task or board, as in Settings\\\\nouijit settings chat get                      # → {enabled, agent, sandbox, launcher, instructions, wake}, app-wide\\\\nouijit settings chat set [--enable|--disable] [--agent <agent>] [--sandbox host|nono|custom]\\\\n                         [--launcher \\\\\\\"<cmd>\\\\\\\"] [--instructions \\\\\\\"<text>\\\\\\\"] [--wake <event>=on|off]...\\\\n                                              # a new agent, place, launcher or instructions restarts the main chat;\\\\n                                              # --sandbox and --launcher are host terminals only, --launcher \\\\\\\"\\\\\\\" clears\\\\n                                              # it; --instructions - reads stdin; events: turnEnded, asked, taskMoved,\\\\n                                              # hookFailed\\\\n\\\\nA project's lens is a grouping any of its diffs can be read by; ouijit pr lens\\\\nwrites the lens shown for one pull request.\\\\n\\\\n## Script Commands (ad-hoc project scripts)\\\\nouijit script list                            # → [{id, name, command, sortOrder}]\\\\nouijit script set --name \\\\\\\"<name>\\\\\\\" --command \\\\\\\"<cmd>\\\\\\\"\\\\nouijit script delete <id>\\\\nouijit script run <id-or-name>                # executes and streams output\\\\nouijit script run <id-or-name> --task <number> # run in task's worktree dir\\\\n\\\\n## Pull Requests\\\\nA task made from a pull request carries its number:\\\\nouijit task current | jq .githubPrNumber\\\\n\\\\nouijit pr list                                # → open PRs, grouped review/yours/others\\\\nouijit pr view <number>                       # → one PR with threads, timeline, checks\\\\nouijit pr link <number> --task <n>            # link a PR to a task\\\\n\\\\n### Review comments (staged locally, sent by the user)\\\\nouijit pr draft list <number>\\\\nouijit pr draft add <number> --file <path> --line <n> --body \\\\\\\"<text>\\\\\\\" [--origin <name>]\\\\nouijit pr draft add <number> --file <path> --line <n> --body -    # body on stdin\\\\nouijit pr draft discard <number> <draft-id>\\\\n\\\\n--body - is the one to use for anything multi-line. --origin names who wrote it,\\\\nso the user can see which comments came from an agent before sending.\\\\nAnchor to a line that appears as an ADDED line in the diff, by its new-file line\\\\nnumber: GitHub rejects the whole review at submit time if any comment points at\\\\na line outside the diff, so a bad anchor loses every comment with it.\\\\n\\\\n### Lenses (how the Code pane groups the diff)\\\\nouijit pr lens get <number> --head-sha <sha>\\\\nouijit pr lens set <number> --body -          # JSON on stdin\\\\nouijit pr lens clear <number>\\\\n\\\\nThe body names the parts of the change and points each at the hunks that make\\\\nit up. One file can appear in several parts — that is the point of it:\\\\n{\\\\\\\"headSha\\\\\\\": \\\\\\\"<sha>\\\\\\\", \\\\\\\"groups\\\\\\\": [\\\\n  {\\\\\\\"title\\\\\\\": \\\\\\\"Draft storage\\\\\\\", \\\\\\\"summary\\\\\\\": \\\\\\\"Where an unsent comment lives\\\\\\\",\\\\n   \\\\\\\"slices\\\\\\\": [{\\\\\\\"path\\\\\\\": \\\\\\\"src/github/service.ts\\\\\\\", \\\\\\\"ranges\\\\\\\": [[329, 388]]},\\\\n              {\\\\\\\"path\\\\\\\": \\\\\\\"src/db/repos/reviewDraftRepo.ts\\\\\\\"}]}\\\\n]}\\\\nRanges are new-file line numbers and select whole hunks; omit \\\\\\\"ranges\\\\\\\" to claim\\\\nthe whole file. headSha must be the PR's current head, or the lens is ignored.\\\\nHunks no group claims are still shown, in a trailing group — a lens can reorder\\\\nand split a diff but never hides part of it, so covering everything is not\\\\nrequired.\\\\n\\\\n## Issues\\\\nA task linked to an issue carries it:\\\\nouijit task current | jq .githubIssueNumber      # GitHub\\\\nouijit task current | jq .linearIssueIdentifier  # Linear\\\\n\\\\nouijit issue link <issue> --task <n>          # a GitHub issue number, or a Linear identifier like ENG-214\\\\n\\\\n## Linear Issues\\\\nouijit linear list                            # → this project's issues, in the panel's groups\\\\nouijit linear view <identifier>               # → one issue with its comments and states\\\\n\\\\n### Comments (staged locally, sent by the user)\\\\nouijit linear draft list <identifier>\\\\nouijit linear draft add <identifier> --body \\\\\\\"<text>\\\\\\\" [--origin <name>]\\\\nouijit linear draft add <identifier> --body -   # body on stdin\\\\nouijit linear draft discard <identifier> <draft-id>\\\\n\\\\nComments stage rather than post, for the reason review comments do: a person\\\\nsends them. There is no command that moves an issue — that is a control on the\\\\nissue, pressed by someone looking at it.\\\\n\\\\n## Panel Commands (the tabs on a terminal)\\\\nouijit panel open markdown <path.md> [session-id] # a markdown file, rendered\\\\nouijit panel open browser <url> [session-id] [-m \\\\\\\"<why>\\\\\\\"]   # a browser tab (http/https)\\\\nouijit panel open script <script> [session-id] [--sandbox host|nono|custom] [-m \\\\\\\"<why>\\\\\\\"]\\\\n                                              # a project script by id or name from script list, in the project's default sandbox\\\\nouijit panel open shell [session-id] [--sandbox host|nono|custom] [-m \\\\\\\"<why>\\\\\\\"]   # a shell to type in, in this terminal's worktree\\\\nouijit panel list [session-id]                # → {sessionId, panels: [{id, kind, label, active, path|url|script}], diffOpen}\\\\n                                              # kind: markdown | browser | script | shell\\\\nouijit panel read <id> [session-id] [--lines <n>] # a script or shell → {kind, text, status, exitCode}; markdown → {path}; browser → {url}\\\\nouijit panel focus <id> [session-id]          # bring one forward\\\\nouijit panel hide [session-id]                # put them away, so the terminal or chat itself is in front\\\\nouijit panel close <id> [session-id]          # close it, stopping what runs in it\\\\n\\\\nOpening one that is already open brings it forward. From a sandbox, a script\\\\nor shell runs in that sandbox, and a browser tab on localhost, 127.0.0.1 or\\\\n[::1] opens at once. A script with --sandbox host, or a browser tab on any\\\\nother page, waits for the user to press Run or Open, as an ask does, and the\\\\nreply is pending until then. A script or shell asked for anywhere but that\\\\nsandbox waits for the user the same way: Run or Open, or privately, when the\\\\noutput stays theirs. Reading or pasting into a terminal, or reading a shell\\\\npanel, works only for those in the same sandbox, and for a shell the user\\\\nopened for this terminal's ask.\\\\n\\\\n## Project Commands\\\\nouijit project list                           # → all registered projects\\\\nouijit project create <name>                  # a new folder in your projects folder, with a git repo, added\\\\nouijit project add <path>                     # add an existing git repo as a project\\\\n\\\\n## Theme Commands (global appearance, not project-scoped)\\\\nouijit theme list                             # → {preference, presets: [...], customThemes: [...]}\\\\nouijit theme use <theme>                      # system | light | dark | a preset/custom id (e.g. dracula)\\\\nouijit theme save '<json>'                    # create or update a custom theme (also: --file <path.json>)\\\\nouijit theme delete <id>                      # remove a custom theme\\\\n\\\\n# A theme is design-token overrides on a \\\\\\\"dark\\\\\\\" or \\\\\\\"light\\\\\\\" base:\\\\n# {\\\\\\\"id\\\\\\\":\\\\\\\"my-theme\\\\\\\",\\\\\\\"name\\\\\\\":\\\\\\\"My Theme\\\\\\\",\\\\\\\"base\\\\\\\":\\\\\\\"dark\\\\\\\",\\\\\\\"tokens\\\\\\\":{\\\\\\\"--color-accent\\\\\\\":\\\\\\\"#ff2d55\\\\\\\"}}\\\\n# The presets in `ouijit theme list` show the full token vocabulary (colors,\\\\n# ANSI palette, shadows). Saving an id that matches a preset overrides it.\\\\n\\\\n## From a sandbox\\\\nA sandboxed terminal reaches Ouijit in its own project, at that project's CLI access level:\\\\n- View, the default (Whole board for Chat): its own task (task current, task get), diff notes,\\\\n  link, ask, pr list and view, pr and linear drafts, pr lenses, linear list\\\\n  and view. On this session: session read, tags, panel list, read and\\\\n  close, markdown panels for files in its worktree, and script, shell and\\\\n  browser panels as above.\\\\n- Own task: also task set-status, set-name and set-description on its own\\\\n  task, pr link and issue link to it, and task create for a to-do card.\\\\n  session read, tags and panels reach every sandboxed session on its task. A hook that\\\\n  runs on the host waits for the user even with --run-hook, and --hook-command\\\\n  and --sandbox are refused.\\\\n- Whole board: what a host terminal can, except changing hooks, scripts, and\\\\n  task opening, worktree and sandbox settings. Tasks, terminals and chats it starts, and the hooks they\\\\n  run, run in its own sandbox whatever --sandbox or the project says, and it\\\\n  messages, answers and interrupts only the agents in its sandbox.\\\\nIt edits and discards only the drafts a sandbox wrote. Anything else is\\\\nForbidden, and the error names the ouijit ask that would run it outside the sandbox.\\\\n\\\\n## Key Behaviors\\\\n- All mutating commands notify the Ouijit app UI in real-time.\\\\n- Task statuses: todo → in_progress → in_review → done (set any directly).\\\\n- \\\\\\\"start\\\\\\\" creates a git worktree branch — the task gets its own isolated directory.\\\\n- The project is this terminal's own, wherever the shell has cd'd. Override with --project <path>.\\\\n- Errors return JSON to stderr: {\\\\\\\"error\\\\\\\": \\\\\\\"message\\\\\\\"} with non-zero exit code.\\\\n- Always prefer ouijit over editing task files directly.\\\\n\\\\n## Common Workflows\\\\n# Update the task owning this terminal:\\\\nouijit task current\\\\nouijit task set-status $(ouijit task current | jq .taskNumber) in_review\\\\n\\\\n# Create a task and immediately start working:\\\\nouijit task create-and-start \\\\\\\"Fix auth timeout\\\\\\\" --prompt \\\\\\\"Session expires too early\\\\\\\"\\\\n\\\\n# Start without waiting for the user: run the hook, skip it, or run something else.\\\\n# The flags are mutually exclusive.\\\\nouijit task start 5 --skip-hook\\\\nouijit task start 5 --run-hook\\\\nouijit task start 5 --hook-command \\\\\\\"claude\\\\\\\"\\\\n\\\\n# Describe a task and tag this terminal:\\\\nouijit task set-description 3 \\\\\\\"Refactor the auth middleware to use JWT refresh tokens\\\\\\\"\\\\nouijit tag add refactor\\\\n\\\\n# Run an agent whenever a task starts:\\\\nouijit hook set start --name \\\\\\\"Agent\\\\\\\" --command 'claude \\\\\\\"$OUIJIT_TASK_DESCRIPTION\\\\\\\"'\\\\n\\\\n# Stage a review comment on the task's pull request:\\\\nPR=$(ouijit task current | jq .githubPrNumber)\\\\nouijit pr draft add $PR --file src/api.ts --line 88 \\\\\\\\\\\\n  --origin claude --body \\\\\\\"this can throw when the token is missing\\\\\\\"\\\\n\\\\n\\\\nYou are talking with the user in Ouijit Chat, which renders your replies as Markdown. To show the user an image, such as a screenshot or a diagram you made, put it in your reply as a Markdown image with an absolute path: ![what it shows](/absolute/path/to/image.png). An image you only read with a tool is seen by you, not by the user.\\\"}\"}}",
+      "t": 233
     },
     {
       "dir": "out",
       "line": "{\"http\":{\"re\":2,\"status\":204,\"body\":\"\"}}",
-      "t": 445
+      "t": 237
     },
     {
       "dir": "in",
-      "line": "{\"http\":{\"seq\":3,\"method\":\"GET\",\"path\":\"/api/session/ses_dc75f44b6ffe2fh6V2xvgaE7pA\",\"body\":\"\"}}",
-      "t": 448
+      "line": "{\"http\":{\"seq\":3,\"method\":\"GET\",\"path\":\"/api/session/ses_dc6fecd63ffeCOjxE7YkGg7agE\",\"body\":\"\"}}",
+      "t": 240
     },
     {
       "dir": "in",
       "line": "{\"http\":{\"seq\":4,\"method\":\"GET\",\"path\":\"/api/model\",\"body\":\"\"}}",
-      "t": 449
+      "t": 241
     },
     {
       "dir": "in",
       "line": "{\"http\":{\"seq\":5,\"method\":\"GET\",\"path\":\"/api/command\",\"body\":\"\"}}",
-      "t": 449
+      "t": 241
     },
     {
       "dir": "in",
       "line": "{\"http\":{\"seq\":6,\"method\":\"GET\",\"path\":\"/api/mcp?location[directory]=__CWD__\",\"body\":\"\"}}",
-      "t": 449
+      "t": 241
     },
     {
       "dir": "in",
       "line": "{\"http\":{\"seq\":7,\"method\":\"GET\",\"path\":\"/api/config?location[directory]=__CWD__\",\"body\":\"\"}}",
-      "t": 450
+      "t": 241
     },
     {
       "dir": "in",
-      "line": "{\"http\":{\"seq\":8,\"method\":\"POST\",\"path\":\"/api/session/ses_dc75f44b6ffe2fh6V2xvgaE7pA/prompt\",\"body\":\"{\\\"text\\\":\\\"Reply with only: ok\\\"}\"}}",
-      "t": 450
+      "line": "{\"http\":{\"seq\":8,\"method\":\"POST\",\"path\":\"/api/session/ses_dc6fecd63ffeCOjxE7YkGg7agE/prompt\",\"body\":\"{\\\"text\\\":\\\"Reply with only: ok\\\"}\"}}",
+      "t": 242
     },
     {
       "dir": "out",
-      "line": "{\"http\":{\"re\":3,\"status\":200,\"body\":\"{\\\"data\\\":{\\\"id\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"projectID\\\":\\\"global\\\",\\\"cost\\\":0,\\\"tokens\\\":{\\\"input\\\":0,\\\"output\\\":0,\\\"reasoning\\\":0,\\\"cache\\\":{\\\"read\\\":0,\\\"write\\\":0}},\\\"time\\\":{\\\"created\\\":1796246387553,\\\"updated\\\":1796246387553},\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"}}}\"}}",
-      "t": 451
+      "line": "{\"http\":{\"re\":3,\"status\":200,\"body\":\"{\\\"data\\\":{\\\"id\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"projectID\\\":\\\"bbb50de77c25e5bdc78a36489bff19be2e8840c3\\\",\\\"cost\\\":0,\\\"tokens\\\":{\\\"input\\\":0,\\\"output\\\":0,\\\"reasoning\\\":0,\\\"cache\\\":{\\\"read\\\":0,\\\"write\\\":0}},\\\"time\\\":{\\\"created\\\":1796252709555,\\\"updated\\\":1796252709555},\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"}}}\"}}",
+      "t": 242
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bb74001HthRSSQ4ZnjidV\\\",\\\"created\\\":1796246387572,\\\"type\\\":\\\"project.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"id\\\":\\\"global\\\",\\\"canonical\\\":\\\"__CWD__\\\",\\\"vcs\\\":\\\"git\\\",\\\"time\\\":{\\\"created\\\":1796246387552,\\\"updated\\\":1796246387552,\\\"active\\\":1796246387572},\\\"sandboxes\\\":[]}}\"}",
-      "t": 455
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390132c40018DFftzgzJkXBTT\\\",\\\"created\\\":1796252709572,\\\"type\\\":\\\"project.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"id\\\":\\\"bbb50de77c25e5bdc78a36489bff19be2e8840c3\\\",\\\"canonical\\\":\\\"__CWD__\\\",\\\"vcs\\\":\\\"git\\\",\\\"time\\\":{\\\"created\\\":1796252709553,\\\"updated\\\":1796252709553,\\\"active\\\":1796252709572},\\\"sandboxes\\\":[]}}\"}",
+      "t": 246
     },
     {
       "dir": "out",
       "line": "{\"http\":{\"re\":5,\"status\":200,\"body\":\"{\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":[{\\\"name\\\":\\\"init\\\",\\\"description\\\":\\\"guided AGENTS.md setup\\\"},{\\\"name\\\":\\\"review\\\",\\\"description\\\":\\\"review changes [commit|branch|pr], defaults to uncommitted\\\"},{\\\"name\\\":\\\"goal\\\",\\\"description\\\":\\\"keep working until an objective is met [pause|resume|clear]\\\"}]}\"}}",
-      "t": 575
+      "t": 366
     },
     {
       "dir": "out",
       "line": "{\"http\":{\"re\":6,\"status\":200,\"body\":\"{\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":[]}\"}}",
-      "t": 576
+      "t": 367
     },
     {
       "dir": "out",
-      "line": "{\"http\":{\"re\":7,\"status\":200,\"body\":\"[{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/config/opencode/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"fixture\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"fixture\\\"]},\\\"broken\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/missing-server\\\"]}}}}},{\\\"type\\\":\\\"directory\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/config/opencode\\\"},{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"__CWD__/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"]}}}}},{\\\"type\\\":\\\"document\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"],\\\"disabled\\\":true}}}}}]\"}}",
-      "t": 617
+      "line": "{\"http\":{\"re\":7,\"status\":200,\"body\":\"[{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/config/opencode/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"fixture\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"fixture\\\"]},\\\"broken\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/missing-server\\\"]}}}}},{\\\"type\\\":\\\"directory\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/config/opencode\\\"},{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"__CWD__/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"]}}}}},{\\\"type\\\":\\\"document\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"],\\\"disabled\\\":true}}}}}]\"}}",
+      "t": 405
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc3e001VOz9LnmQmxS11f\\\",\\\"created\\\":1796246387774,\\\"type\\\":\\\"mcp.status.changed\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"server\\\":\\\"fixture\\\"}}\"}",
-      "t": 669
-    },
-    {
-      "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc3e0029AoFmQaB6814dB\\\",\\\"created\\\":1796246387774,\\\"type\\\":\\\"mcp.status.changed\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"server\\\":\\\"broken\\\"}}\"}",
-      "t": 669
-    },
-    {
-      "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc3e003WmHwWKvq05M80k\\\",\\\"created\\\":1796246387774,\\\"type\\\":\\\"mcp.status.changed\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"server\\\":\\\"repo\\\"}}\"}",
-      "t": 670
-    },
-    {
-      "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc3e004hp1aXJq3FXwL5X\\\",\\\"created\\\":1796246387775,\\\"type\\\":\\\"integration.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
-      "t": 670
-    },
-    {
-      "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc41001Y486sy9cPT99Tr\\\",\\\"created\\\":1796246387777,\\\"type\\\":\\\"provider.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
-      "t": 670
-    },
-    {
-      "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc44001m5v4kMA0rsRdUd\\\",\\\"created\\\":1796246387780,\\\"type\\\":\\\"model.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
-      "t": 670
-    },
-    {
-      "dir": "in",
-      "line": "{\"http\":{\"seq\":9,\"method\":\"GET\",\"path\":\"/api/mcp?location[directory]=__CWD__\",\"body\":\"\"}}",
-      "t": 671
-    },
-    {
-      "dir": "in",
-      "line": "{\"http\":{\"seq\":10,\"method\":\"GET\",\"path\":\"/api/config?location[directory]=__CWD__\",\"body\":\"\"}}",
-      "t": 671
-    },
-    {
-      "dir": "in",
-      "line": "{\"http\":{\"seq\":11,\"method\":\"GET\",\"path\":\"/api/mcp?location[directory]=__CWD__\",\"body\":\"\"}}",
-      "t": 671
-    },
-    {
-      "dir": "out",
-      "line": "[14:19:47.789] INFO (#830): spawning process {",
-      "t": 672
+      "line": "[16:05:09.782] INFO (#816): spawning process {",
+      "t": 455
     },
     {
       "dir": "out",
       "line": "  command: \"node\",",
-      "t": 672
+      "t": 455
     },
     {
       "dir": "out",
       "line": "  args: [ \"__CWD__/server.mjs\",",
-      "t": 672
+      "t": 455
     },
     {
       "dir": "out",
       "line": "\"fixture\"",
-      "t": 672
+      "t": 455
     },
     {
       "dir": "out",
       "line": "  ],",
-      "t": 672
+      "t": 455
     },
     {
       "dir": "out",
       "line": "  cwd: \"__CWD__\",",
-      "t": 672
+      "t": 455
     },
     {
       "dir": "out",
       "line": "}",
-      "t": 672
-    },
-    {
-      "dir": "in",
-      "line": "{\"http\":{\"seq\":12,\"method\":\"GET\",\"path\":\"/api/config?location[directory]=__CWD__\",\"body\":\"\"}}",
-      "t": 672
-    },
-    {
-      "dir": "in",
-      "line": "{\"http\":{\"seq\":13,\"method\":\"GET\",\"path\":\"/api/mcp?location[directory]=__CWD__\",\"body\":\"\"}}",
-      "t": 672
-    },
-    {
-      "dir": "in",
-      "line": "{\"http\":{\"seq\":14,\"method\":\"GET\",\"path\":\"/api/config?location[directory]=__CWD__\",\"body\":\"\"}}",
-      "t": 672
+      "t": 455
     },
     {
       "dir": "out",
-      "line": "[14:19:47.791] INFO (#831): spawning process {",
-      "t": 673
+      "line": "[16:05:09.784] INFO (#817): spawning process {",
+      "t": 457
     },
     {
       "dir": "out",
-      "line": "  command: \"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/missing-server\",",
-      "t": 673
+      "line": "  command: \"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/missing-server\",",
+      "t": 457
     },
     {
       "dir": "out",
       "line": "  args: [],",
-      "t": 673
+      "t": 457
     },
     {
       "dir": "out",
       "line": "  cwd: \"__CWD__\",",
-      "t": 673
+      "t": 457
     },
     {
       "dir": "out",
       "line": "}",
-      "t": 673
+      "t": 457
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc50001SwJCahkuF8jZxO\\\",\\\"created\\\":1796246387792,\\\"type\\\":\\\"mcp.status.changed\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"server\\\":\\\"broken\\\"}}\"}",
-      "t": 675
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_239013388001WRh9wUXme0SaO7\\\",\\\"created\\\":1796252709768,\\\"type\\\":\\\"mcp.status.changed\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"server\\\":\\\"fixture\\\"}}\"}",
+      "t": 459
     },
     {
       "dir": "out",
-      "line": "{\"http\":{\"re\":9,\"status\":200,\"body\":\"{\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":[{\\\"name\\\":\\\"broken\\\",\\\"status\\\":{\\\"status\\\":\\\"failed\\\",\\\"error\\\":\\\"NotFound: ChildProcess.spawn (/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/missing-server )\\\"}},{\\\"name\\\":\\\"fixture\\\",\\\"status\\\":{\\\"status\\\":\\\"pending\\\"}},{\\\"name\\\":\\\"repo\\\",\\\"status\\\":{\\\"status\\\":\\\"disabled\\\"}}]}\"}}",
-      "t": 676
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_239013388002Iq6Awz9VG01tqD\\\",\\\"created\\\":1796252709768,\\\"type\\\":\\\"mcp.status.changed\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"server\\\":\\\"broken\\\"}}\"}",
+      "t": 459
     },
     {
       "dir": "out",
-      "line": "{\"http\":{\"re\":11,\"status\":200,\"body\":\"{\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":[{\\\"name\\\":\\\"broken\\\",\\\"status\\\":{\\\"status\\\":\\\"failed\\\",\\\"error\\\":\\\"NotFound: ChildProcess.spawn (/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/missing-server )\\\"}},{\\\"name\\\":\\\"fixture\\\",\\\"status\\\":{\\\"status\\\":\\\"pending\\\"}},{\\\"name\\\":\\\"repo\\\",\\\"status\\\":{\\\"status\\\":\\\"disabled\\\"}}]}\"}}",
-      "t": 676
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_239013388003L84ko9u25WblwA\\\",\\\"created\\\":1796252709768,\\\"type\\\":\\\"mcp.status.changed\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"server\\\":\\\"repo\\\"}}\"}",
+      "t": 459
+    },
+    {
+      "dir": "out",
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_239013388004PtiQpIeiJrn9I4\\\",\\\"created\\\":1796252709768,\\\"type\\\":\\\"integration.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
+      "t": 459
+    },
+    {
+      "dir": "out",
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_23901338a0010TsD2L8qZKDfVT\\\",\\\"created\\\":1796252709770,\\\"type\\\":\\\"provider.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
+      "t": 459
+    },
+    {
+      "dir": "out",
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_23901338d001DauV2DTYyiIW5C\\\",\\\"created\\\":1796252709773,\\\"type\\\":\\\"model.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
+      "t": 459
+    },
+    {
+      "dir": "out",
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_23901339900184kwA6KhixGv7x\\\",\\\"created\\\":1796252709785,\\\"type\\\":\\\"mcp.status.changed\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"server\\\":\\\"broken\\\"}}\"}",
+      "t": 459
+    },
+    {
+      "dir": "in",
+      "line": "{\"http\":{\"seq\":9,\"method\":\"GET\",\"path\":\"/api/mcp?location[directory]=__CWD__\",\"body\":\"\"}}",
+      "t": 460
+    },
+    {
+      "dir": "in",
+      "line": "{\"http\":{\"seq\":10,\"method\":\"GET\",\"path\":\"/api/config?location[directory]=__CWD__\",\"body\":\"\"}}",
+      "t": 461
+    },
+    {
+      "dir": "in",
+      "line": "{\"http\":{\"seq\":11,\"method\":\"GET\",\"path\":\"/api/mcp?location[directory]=__CWD__\",\"body\":\"\"}}",
+      "t": 461
+    },
+    {
+      "dir": "in",
+      "line": "{\"http\":{\"seq\":12,\"method\":\"GET\",\"path\":\"/api/config?location[directory]=__CWD__\",\"body\":\"\"}}",
+      "t": 461
+    },
+    {
+      "dir": "in",
+      "line": "{\"http\":{\"seq\":13,\"method\":\"GET\",\"path\":\"/api/mcp?location[directory]=__CWD__\",\"body\":\"\"}}",
+      "t": 461
+    },
+    {
+      "dir": "in",
+      "line": "{\"http\":{\"seq\":14,\"method\":\"GET\",\"path\":\"/api/config?location[directory]=__CWD__\",\"body\":\"\"}}",
+      "t": 462
     },
     {
       "dir": "in",
       "line": "{\"http\":{\"seq\":15,\"method\":\"GET\",\"path\":\"/api/mcp?location[directory]=__CWD__\",\"body\":\"\"}}",
-      "t": 677
+      "t": 462
     },
     {
       "dir": "in",
       "line": "{\"http\":{\"seq\":16,\"method\":\"GET\",\"path\":\"/api/config?location[directory]=__CWD__\",\"body\":\"\"}}",
-      "t": 678
+      "t": 463
     },
     {
       "dir": "out",
-      "line": "{\"http\":{\"re\":10,\"status\":200,\"body\":\"[{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/config/opencode/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"fixture\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"fixture\\\"]},\\\"broken\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/missing-server\\\"]}}}}},{\\\"type\\\":\\\"directory\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/config/opencode\\\"},{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"__CWD__/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"]}}}}},{\\\"type\\\":\\\"document\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"],\\\"disabled\\\":true}}}}}]\"}}",
-      "t": 678
+      "line": "{\"http\":{\"re\":9,\"status\":200,\"body\":\"{\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":[{\\\"name\\\":\\\"broken\\\",\\\"status\\\":{\\\"status\\\":\\\"failed\\\",\\\"error\\\":\\\"NotFound: ChildProcess.spawn (/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/missing-server )\\\"}},{\\\"name\\\":\\\"fixture\\\",\\\"status\\\":{\\\"status\\\":\\\"pending\\\"}},{\\\"name\\\":\\\"repo\\\",\\\"status\\\":{\\\"status\\\":\\\"disabled\\\"}}]}\"}}",
+      "t": 466
     },
     {
       "dir": "out",
-      "line": "{\"http\":{\"re\":12,\"status\":200,\"body\":\"[{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/config/opencode/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"fixture\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"fixture\\\"]},\\\"broken\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/missing-server\\\"]}}}}},{\\\"type\\\":\\\"directory\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/config/opencode\\\"},{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"__CWD__/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"]}}}}},{\\\"type\\\":\\\"document\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"],\\\"disabled\\\":true}}}}}]\"}}",
-      "t": 678
+      "line": "{\"http\":{\"re\":11,\"status\":200,\"body\":\"{\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":[{\\\"name\\\":\\\"broken\\\",\\\"status\\\":{\\\"status\\\":\\\"failed\\\",\\\"error\\\":\\\"NotFound: ChildProcess.spawn (/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/missing-server )\\\"}},{\\\"name\\\":\\\"fixture\\\",\\\"status\\\":{\\\"status\\\":\\\"pending\\\"}},{\\\"name\\\":\\\"repo\\\",\\\"status\\\":{\\\"status\\\":\\\"disabled\\\"}}]}\"}}",
+      "t": 467
     },
     {
       "dir": "out",
-      "line": "{\"http\":{\"re\":13,\"status\":200,\"body\":\"{\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":[{\\\"name\\\":\\\"broken\\\",\\\"status\\\":{\\\"status\\\":\\\"failed\\\",\\\"error\\\":\\\"NotFound: ChildProcess.spawn (/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/missing-server )\\\"}},{\\\"name\\\":\\\"fixture\\\",\\\"status\\\":{\\\"status\\\":\\\"pending\\\"}},{\\\"name\\\":\\\"repo\\\",\\\"status\\\":{\\\"status\\\":\\\"disabled\\\"}}]}\"}}",
-      "t": 678
+      "line": "{\"http\":{\"re\":13,\"status\":200,\"body\":\"{\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":[{\\\"name\\\":\\\"broken\\\",\\\"status\\\":{\\\"status\\\":\\\"failed\\\",\\\"error\\\":\\\"NotFound: ChildProcess.spawn (/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/missing-server )\\\"}},{\\\"name\\\":\\\"fixture\\\",\\\"status\\\":{\\\"status\\\":\\\"pending\\\"}},{\\\"name\\\":\\\"repo\\\",\\\"status\\\":{\\\"status\\\":\\\"disabled\\\"}}]}\"}}",
+      "t": 468
     },
     {
       "dir": "out",
-      "line": "{\"http\":{\"re\":15,\"status\":200,\"body\":\"{\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":[{\\\"name\\\":\\\"broken\\\",\\\"status\\\":{\\\"status\\\":\\\"failed\\\",\\\"error\\\":\\\"NotFound: ChildProcess.spawn (/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/missing-server )\\\"}},{\\\"name\\\":\\\"fixture\\\",\\\"status\\\":{\\\"status\\\":\\\"pending\\\"}},{\\\"name\\\":\\\"repo\\\",\\\"status\\\":{\\\"status\\\":\\\"disabled\\\"}}]}\"}}",
-      "t": 679
+      "line": "{\"http\":{\"re\":10,\"status\":200,\"body\":\"[{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/config/opencode/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"fixture\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"fixture\\\"]},\\\"broken\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/missing-server\\\"]}}}}},{\\\"type\\\":\\\"directory\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/config/opencode\\\"},{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"__CWD__/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"]}}}}},{\\\"type\\\":\\\"document\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"],\\\"disabled\\\":true}}}}}]\"}}",
+      "t": 468
     },
     {
       "dir": "out",
-      "line": "{\"http\":{\"re\":14,\"status\":200,\"body\":\"[{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/config/opencode/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"fixture\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"fixture\\\"]},\\\"broken\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/missing-server\\\"]}}}}},{\\\"type\\\":\\\"directory\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/config/opencode\\\"},{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"__CWD__/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"]}}}}},{\\\"type\\\":\\\"document\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"],\\\"disabled\\\":true}}}}}]\"}}",
-      "t": 680
+      "line": "{\"http\":{\"re\":12,\"status\":200,\"body\":\"[{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/config/opencode/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"fixture\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"fixture\\\"]},\\\"broken\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/missing-server\\\"]}}}}},{\\\"type\\\":\\\"directory\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/config/opencode\\\"},{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"__CWD__/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"]}}}}},{\\\"type\\\":\\\"document\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"],\\\"disabled\\\":true}}}}}]\"}}",
+      "t": 468
     },
     {
       "dir": "out",
-      "line": "{\"http\":{\"re\":16,\"status\":200,\"body\":\"[{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/config/opencode/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"fixture\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"fixture\\\"]},\\\"broken\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/missing-server\\\"]}}}}},{\\\"type\\\":\\\"directory\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/config/opencode\\\"},{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"__CWD__/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"]}}}}},{\\\"type\\\":\\\"document\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"],\\\"disabled\\\":true}}}}}]\"}}",
-      "t": 682
+      "line": "{\"http\":{\"re\":15,\"status\":200,\"body\":\"{\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":[{\\\"name\\\":\\\"broken\\\",\\\"status\\\":{\\\"status\\\":\\\"failed\\\",\\\"error\\\":\\\"NotFound: ChildProcess.spawn (/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/missing-server )\\\"}},{\\\"name\\\":\\\"fixture\\\",\\\"status\\\":{\\\"status\\\":\\\"pending\\\"}},{\\\"name\\\":\\\"repo\\\",\\\"status\\\":{\\\"status\\\":\\\"disabled\\\"}}]}\"}}",
+      "t": 469
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc60001LfWo8PDWlAgzhX\\\",\\\"created\\\":1796246387808,\\\"type\\\":\\\"vcs.branch.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"branch\\\":\\\"main\\\"}}\"}",
-      "t": 704
+      "line": "{\"http\":{\"re\":14,\"status\":200,\"body\":\"[{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/config/opencode/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"fixture\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"fixture\\\"]},\\\"broken\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/missing-server\\\"]}}}}},{\\\"type\\\":\\\"directory\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/config/opencode\\\"},{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"__CWD__/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"]}}}}},{\\\"type\\\":\\\"document\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"],\\\"disabled\\\":true}}}}}]\"}}",
+      "t": 470
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc60002C4lKDwJPJgc89b\\\",\\\"created\\\":1796246387808,\\\"type\\\":\\\"agent.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
-      "t": 704
+      "line": "{\"http\":{\"re\":16,\"status\":200,\"body\":\"[{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/config/opencode/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"fixture\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"fixture\\\"]},\\\"broken\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/missing-server\\\"]}}}}},{\\\"type\\\":\\\"directory\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/config/opencode\\\"},{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"__CWD__/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"]}}}}},{\\\"type\\\":\\\"document\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"],\\\"disabled\\\":true}}}}}]\"}}",
+      "t": 470
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc600030IAZFrOC5Cx7fv\\\",\\\"created\\\":1796246387808,\\\"type\\\":\\\"command.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
-      "t": 704
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390133ab001vcNQyDpWh0N8lU\\\",\\\"created\\\":1796252709803,\\\"type\\\":\\\"vcs.branch.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"branch\\\":\\\"main\\\"}}\"}",
+      "t": 488
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc60004LmtwkM4vzOH4A4\\\",\\\"created\\\":1796246387808,\\\"type\\\":\\\"skill.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
-      "t": 704
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390133ab002D3xdU0G53nGJgB\\\",\\\"created\\\":1796252709803,\\\"type\\\":\\\"agent.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
+      "t": 488
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc62001Zi1QRGwnof71KO\\\",\\\"created\\\":1796246387810,\\\"type\\\":\\\"websearch.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
-      "t": 704
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390133ab003IlkUxvw03GcsdF\\\",\\\"created\\\":1796252709803,\\\"type\\\":\\\"command.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
+      "t": 488
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc6b002rzkyFimYWROBKk\\\",\\\"created\\\":1796246387819,\\\"type\\\":\\\"reference.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
-      "t": 704
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390133ab004QPxKyP4E1csv5V\\\",\\\"created\\\":1796252709803,\\\"type\\\":\\\"skill.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
+      "t": 488
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc6f0029ZvU2HHLjfBdVL\\\",\\\"created\\\":1796246387823,\\\"type\\\":\\\"mcp.resources.changed\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"server\\\":\\\"fixture\\\"}}\"}",
-      "t": 706
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390133ac0015oMsQwdAqM483A\\\",\\\"created\\\":1796252709804,\\\"type\\\":\\\"websearch.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
+      "t": 488
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc6f003Sob7XM39jcID0v\\\",\\\"created\\\":1796246387823,\\\"type\\\":\\\"mcp.status.changed\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"server\\\":\\\"fixture\\\"}}\"}",
-      "t": 706
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390133b60029DMGUN1u1J6EZB\\\",\\\"created\\\":1796252709814,\\\"type\\\":\\\"reference.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
+      "t": 488
+    },
+    {
+      "dir": "out",
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390133ba002HSPbYz2tbBBweM\\\",\\\"created\\\":1796252709818,\\\"type\\\":\\\"mcp.resources.changed\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"server\\\":\\\"fixture\\\"}}\"}",
+      "t": 491
+    },
+    {
+      "dir": "out",
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390133ba003sdBAI4nv8YqdZf\\\",\\\"created\\\":1796252709818,\\\"type\\\":\\\"mcp.status.changed\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"server\\\":\\\"fixture\\\"}}\"}",
+      "t": 491
     },
     {
       "dir": "in",
       "line": "{\"http\":{\"seq\":17,\"method\":\"GET\",\"path\":\"/api/mcp?location[directory]=__CWD__\",\"body\":\"\"}}",
-      "t": 708
+      "t": 493
     },
     {
       "dir": "in",
       "line": "{\"http\":{\"seq\":18,\"method\":\"GET\",\"path\":\"/api/config?location[directory]=__CWD__\",\"body\":\"\"}}",
-      "t": 708
+      "t": 493
     },
     {
       "dir": "out",
-      "line": "{\"http\":{\"re\":17,\"status\":200,\"body\":\"{\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":[{\\\"name\\\":\\\"broken\\\",\\\"status\\\":{\\\"status\\\":\\\"failed\\\",\\\"error\\\":\\\"NotFound: ChildProcess.spawn (/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/missing-server )\\\"}},{\\\"name\\\":\\\"fixture\\\",\\\"status\\\":{\\\"status\\\":\\\"connected\\\"}},{\\\"name\\\":\\\"repo\\\",\\\"status\\\":{\\\"status\\\":\\\"disabled\\\"}}]}\"}}",
-      "t": 710
+      "line": "{\"http\":{\"re\":17,\"status\":200,\"body\":\"{\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":[{\\\"name\\\":\\\"broken\\\",\\\"status\\\":{\\\"status\\\":\\\"failed\\\",\\\"error\\\":\\\"NotFound: ChildProcess.spawn (/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/missing-server )\\\"}},{\\\"name\\\":\\\"fixture\\\",\\\"status\\\":{\\\"status\\\":\\\"connected\\\"}},{\\\"name\\\":\\\"repo\\\",\\\"status\\\":{\\\"status\\\":\\\"disabled\\\"}}]}\"}}",
+      "t": 495
     },
     {
       "dir": "out",
-      "line": "{\"http\":{\"re\":8,\"status\":200,\"body\":\"{\\\"data\\\":{\\\"id\\\":\\\"msg_238a0bbee001mE2ZpKMBUwYzrq\\\",\\\"sessionID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"time\\\":{\\\"created\\\":1796246387830},\\\"type\\\":\\\"user\\\",\\\"payload\\\":{\\\"text\\\":\\\"Reply with only: ok\\\"},\\\"delivery\\\":\\\"steer\\\"}}\"}}",
-      "t": 713
+      "line": "{\"http\":{\"re\":18,\"status\":200,\"body\":\"[{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/config/opencode/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"fixture\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"fixture\\\"]},\\\"broken\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/missing-server\\\"]}}}}},{\\\"type\\\":\\\"directory\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/config/opencode\\\"},{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"__CWD__/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"]}}}}},{\\\"type\\\":\\\"document\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"],\\\"disabled\\\":true}}}}}]\"}}",
+      "t": 497
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc74001MAxHLPFtnA29kr\\\",\\\"created\\\":1796246387828,\\\"type\\\":\\\"plugin.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
-      "t": 727
+      "line": "{\"http\":{\"re\":8,\"status\":200,\"body\":\"{\\\"data\\\":{\\\"id\\\":\\\"msg_23901333e001LE80nxQGH5ljqd\\\",\\\"sessionID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"time\\\":{\\\"created\\\":1796252709825},\\\"type\\\":\\\"user\\\",\\\"payload\\\":{\\\"text\\\":\\\"Reply with only: ok\\\"},\\\"delivery\\\":\\\"steer\\\"}}\"}}",
+      "t": 500
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc76001azRTwDVD3IxKfH\\\",\\\"created\\\":1796246387830,\\\"type\\\":\\\"session.inbox.enqueued\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"inboxID\\\":\\\"msg_238a0bbee001mE2ZpKMBUwYzrq\\\",\\\"sessionID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"item\\\":{\\\"type\\\":\\\"user\\\",\\\"payload\\\":{\\\"text\\\":\\\"Reply with only: ok\\\"},\\\"delivery\\\":\\\"steer\\\"}},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"seq\\\":1,\\\"version\\\":1}}\"}",
-      "t": 727
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390133c0001ruY5Nx2nLy8O8F\\\",\\\"created\\\":1796252709824,\\\"type\\\":\\\"plugin.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
+      "t": 515
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc77001YIC6DXF63OB6AR\\\",\\\"created\\\":1796246387831,\\\"type\\\":\\\"session.execution.started\\\",\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\"},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"seq\\\":2,\\\"version\\\":1}}\"}",
-      "t": 728
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390133c1001cPFk6jPH5eSwnE\\\",\\\"created\\\":1796252709825,\\\"type\\\":\\\"session.inbox.enqueued\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"inboxID\\\":\\\"msg_23901333e001LE80nxQGH5ljqd\\\",\\\"sessionID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"item\\\":{\\\"type\\\":\\\"user\\\",\\\"payload\\\":{\\\"text\\\":\\\"Reply with only: ok\\\"},\\\"delivery\\\":\\\"steer\\\"}},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"seq\\\":1,\\\"version\\\":1}}\"}",
+      "t": 515
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc7a001H0U9osF3zdMV0o\\\",\\\"created\\\":1796246387834,\\\"metadata\\\":{\\\"instructions\\\":{\\\"initial\\\":true}},\\\"type\\\":\\\"session.instructions.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"delta\\\":{\\\"core/codemode\\\":\\\"1f1291478accf8b3e4d96a40c150bf844d60557dede4aae56c47ea0043bbdce2\\\",\\\"core/skill-guidance\\\":\\\"8394362d28c82fa4d13c7a9f5568c05680f6687e07db8f426a0e3c92f3027dc9\\\",\\\"core/date\\\":\\\"28484ce394dd08ccb444d7fc5f1c31ff0fa1867e8a0dae9199707f04e54aef01\\\",\\\"core/environment\\\":\\\"76afeeb21dbf8e11e2ed15616b6a75c505c279a6e649149daa20f78e55cf3ae5\\\",\\\"api/ouijit\\\":\\\"938cfc932a72dd6ebc132353a3227c17ac4d97ab7bcf2b937f07832923b80230\\\"}},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"seq\\\":3,\\\"version\\\":2}}\"}",
-      "t": 728
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390133c3001niptMcBHTJw5Cp\\\",\\\"created\\\":1796252709827,\\\"type\\\":\\\"session.execution.started\\\",\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\"},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"seq\\\":2,\\\"version\\\":1}}\"}",
+      "t": 515
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bc7b001akaAh11NT0DlVt\\\",\\\"created\\\":1796246387835,\\\"type\\\":\\\"session.inbox.delivered\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"inboxID\\\":\\\"msg_238a0bbee001mE2ZpKMBUwYzrq\\\"},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"seq\\\":4,\\\"version\\\":1}}\"}",
-      "t": 728
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390133c7001zdI9wzeJ3UE1cO\\\",\\\"created\\\":1796252709831,\\\"metadata\\\":{\\\"instructions\\\":{\\\"initial\\\":true}},\\\"type\\\":\\\"session.instructions.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"delta\\\":{\\\"core/codemode\\\":\\\"1f1291478accf8b3e4d96a40c150bf844d60557dede4aae56c47ea0043bbdce2\\\",\\\"core/skill-guidance\\\":\\\"8394362d28c82fa4d13c7a9f5568c05680f6687e07db8f426a0e3c92f3027dc9\\\",\\\"core/date\\\":\\\"28484ce394dd08ccb444d7fc5f1c31ff0fa1867e8a0dae9199707f04e54aef01\\\",\\\"core/environment\\\":\\\"43740b0d1b72c819299ee2f83145bc0730642868adde93a2249d14bbcc471e83\\\",\\\"api/ouijit\\\":\\\"938cfc932a72dd6ebc132353a3227c17ac4d97ab7bcf2b937f07832923b80230\\\"}},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"seq\\\":3,\\\"version\\\":2}}\"}",
+      "t": 515
+    },
+    {
+      "dir": "out",
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390133c8001DysNzHDjee6Fpq\\\",\\\"created\\\":1796252709832,\\\"type\\\":\\\"session.inbox.delivered\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"inboxID\\\":\\\"msg_23901333e001LE80nxQGH5ljqd\\\"},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"seq\\\":4,\\\"version\\\":1}}\"}",
+      "t": 515
     },
     {
       "dir": "out",
       "line": "{\"http\":{\"re\":4,\"status\":200,\"body\":\"{\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":[{\\\"id\\\":\\\"big-pickle\\\",\\\"modelID\\\":\\\"big-pickle\\\",\\\"providerID\\\":\\\"opencode\\\",\\\"type\\\":\\\"chat\\\",\\\"family\\\":\\\"big-pickle\\\",\\\"name\\\":\\\"Big Pickle\\\",\\\"compatibility\\\":{\\\"reasoningField\\\":\\\"reasoning_content\\\"},\\\"package\\\":\\\"@opencode/ai/providers/openai-compatible\\\",\\\"settings\\\":{\\\"apiKey\\\":\\\"public\\\",\\\"baseURL\\\":\\\"https://opencode.ai/inference/openai/v1\\\",\\\"provider\\\":\\\"opencode\\\"},\\\"capabilities\\\":{\\\"tools\\\":true,\\\"input\\\":[\\\"text\\\"],\\\"output\\\":[\\\"text\\\"],\\\"temperature\\\":true},\\\"variants\\\":[],\\\"time\\\":{\\\"released\\\":1760659200000},\\\"cost\\\":[{\\\"input\\\":0,\\\"output\\\":0,\\\"cache\\\":{\\\"read\\\":0,\\\"write\\\":0}}],\\\"status\\\":\\\"active\\\",\\\"enabled\\\":true,\\\"limit\\\":{\\\"context\\\":200000,\\\"input\\\":160000,\\\"output\\\":32000}},{\\\"id\\\":\\\"deepseek-v4.1-flash-free\\\",\\\"modelID\\\":\\\"deepseek-v4.1-flash-free\\\",\\\"providerID\\\":\\\"opencode\\\",\\\"type\\\":\\\"chat\\\",\\\"family\\\":\\\"deepseek-flash\\\",\\\"name\\\":\\\"DeepSeek V4.1 Flash Free\\\",\\\"compatibility\\\":{\\\"reasoningField\\\":\\\"reasoning_content\\\"},\\\"package\\\":\\\"@opencode/ai/providers/openai-compatible\\\",\\\"settings\\\":{\\\"apiKey\\\":\\\"public\\\",\\\"baseURL\\\":\\\"https://opencode.ai/inference/openai/v1\\\",\\\"provider\\\":\\\"opencode\\\"},\\\"capabilities\\\":{\\\"tools\\\":true,\\\"input\\\":[\\\"text\\\",\\\"image\\\"],\\\"output\\\":[\\\"text\\\"],\\\"temperature\\\":true},\\\"variants\\\":[{\\\"id\\\":\\\"low\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"low\\\"}},{\\\"id\\\":\\\"high\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"high\\\"}},{\\\"id\\\":\\\"max\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"max\\\"}}],\\\"time\\\":{\\\"released\\\":1788998400000},\\\"cost\\\":[{\\\"input\\\":0,\\\"output\\\":0,\\\"cache\\\":{\\\"read\\\":0,\\\"write\\\":0}}],\\\"status\\\":\\\"active\\\",\\\"enabled\\\":true,\\\"limit\\\":{\\\"context\\\":200000,\\\"output\\\":32000}},{\\\"id\\\":\\\"glm-5.3-flash-free\\\",\\\"modelID\\\":\\\"glm-5.3-flash-free\\\",\\\"providerID\\\":\\\"opencode\\\",\\\"type\\\":\\\"chat\\\",\\\"family\\\":\\\"glm-flash\\\",\\\"name\\\":\\\"GLM-5.3-Flash Free\\\",\\\"compatibility\\\":{\\\"reasoningField\\\":\\\"reasoning_content\\\"},\\\"package\\\":\\\"@opencode/ai/providers/openai-compatible\\\",\\\"settings\\\":{\\\"apiKey\\\":\\\"public\\\",\\\"baseURL\\\":\\\"https://opencode.ai/inference/openai/v1\\\",\\\"provider\\\":\\\"opencode\\\"},\\\"capabilities\\\":{\\\"tools\\\":true,\\\"input\\\":[\\\"text\\\",\\\"image\\\",\\\"video\\\"],\\\"output\\\":[\\\"text\\\"],\\\"temperature\\\":true},\\\"variants\\\":[{\\\"id\\\":\\\"low\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"low\\\"}},{\\\"id\\\":\\\"high\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"high\\\"}},{\\\"id\\\":\\\"max\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"max\\\"}}],\\\"time\\\":{\\\"released\\\":1787702400000},\\\"cost\\\":[{\\\"input\\\":0,\\\"output\\\":0,\\\"cache\\\":{\\\"read\\\":0,\\\"write\\\":0}}],\\\"status\\\":\\\"active\\\",\\\"enabled\\\":true,\\\"limit\\\":{\\\"context\\\":200000,\\\"output\\\":32000}},{\\\"id\\\":\\\"flint-40b-free\\\",\\\"modelID\\\":\\\"flint-40b-free\\\",\\\"providerID\\\":\\\"opencode\\\",\\\"type\\\":\\\"chat\\\",\\\"family\\\":\\\"flint\\\",\\\"name\\\":\\\"Flint 40B Free\\\",\\\"compatibility\\\":{\\\"reasoningField\\\":\\\"reasoning_content\\\"},\\\"package\\\":\\\"@opencode/ai/providers/openai-compatible\\\",\\\"settings\\\":{\\\"apiKey\\\":\\\"public\\\",\\\"baseURL\\\":\\\"https://opencode.ai/inference/openai/v1\\\",\\\"provider\\\":\\\"opencode\\\"},\\\"capabilities\\\":{\\\"tools\\\":true,\\\"input\\\":[\\\"text\\\"],\\\"output\\\":[\\\"text\\\"],\\\"temperature\\\":true},\\\"variants\\\":[{\\\"id\\\":\\\"low\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"low\\\"}},{\\\"id\\\":\\\"medium\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"medium\\\"}},{\\\"id\\\":\\\"high\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"high\\\"}},{\\\"id\\\":\\\"xhigh\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"xhigh\\\"}},{\\\"id\\\":\\\"max\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"max\\\"}}],\\\"time\\\":{\\\"released\\\":1792540800000},\\\"cost\\\":[{\\\"input\\\":0,\\\"output\\\":0,\\\"cache\\\":{\\\"read\\\":0,\\\"write\\\":0}}],\\\"status\\\":\\\"active\\\",\\\"enabled\\\":true,\\\"limit\\\":{\\\"context\\\":262144,\\\"output\\\":65536}},{\\\"id\\\":\\\"nemotron-3.5-super-vl-free\\\",\\\"modelID\\\":\\\"nemotron-3.5-super-vl-free\\\",\\\"providerID\\\":\\\"opencode\\\",\\\"type\\\":\\\"chat\\\",\\\"family\\\":\\\"nemotron\\\",\\\"name\\\":\\\"Nemotron 3.5 Super VL Free\\\",\\\"compatibility\\\":{\\\"reasoningField\\\":\\\"reasoning_content\\\"},\\\"package\\\":\\\"@opencode/ai/providers/openai-compatible\\\",\\\"settings\\\":{\\\"apiKey\\\":\\\"public\\\",\\\"baseURL\\\":\\\"https://opencode.ai/inference/openai/v1\\\",\\\"provider\\\":\\\"opencode\\\"},\\\"capabilities\\\":{\\\"tools\\\":true,\\\"input\\\":[\\\"text\\\",\\\"image\\\"],\\\"output\\\":[\\\"text\\\"],\\\"temperature\\\":true},\\\"variants\\\":[{\\\"id\\\":\\\"none\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"none\\\"}},{\\\"id\\\":\\\"minimal\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"minimal\\\"}},{\\\"id\\\":\\\"low\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"low\\\"}},{\\\"id\\\":\\\"medium\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"medium\\\"}},{\\\"id\\\":\\\"high\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"high\\\"}},{\\\"id\\\":\\\"xhigh\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"xhigh\\\"}}],\\\"time\\\":{\\\"released\\\":1792022400000},\\\"cost\\\":[{\\\"input\\\":0,\\\"output\\\":0,\\\"cache\\\":{\\\"read\\\":0,\\\"write\\\":0}}],\\\"status\\\":\\\"active\\\",\\\"enabled\\\":true,\\\"limit\\\":{\\\"context\\\":1048576,\\\"input\\\":1048576,\\\"output\\\":131072}},{\\\"id\\\":\\\"beam-free\\\",\\\"modelID\\\":\\\"beam-free\\\",\\\"providerID\\\":\\\"opencode\\\",\\\"type\\\":\\\"chat\\\",\\\"family\\\":\\\"beam\\\",\\\"name\\\":\\\"Beam Free\\\",\\\"compatibility\\\":{\\\"reasoningField\\\":\\\"reasoning_content\\\"},\\\"package\\\":\\\"@opencode/ai/providers/openai-compatible\\\",\\\"settings\\\":{\\\"apiKey\\\":\\\"public\\\",\\\"baseURL\\\":\\\"https://opencode.ai/inference/openai/v1\\\",\\\"provider\\\":\\\"opencode\\\"},\\\"capabilities\\\":{\\\"tools\\\":true,\\\"input\\\":[\\\"text\\\"],\\\"output\\\":[\\\"text\\\"],\\\"temperature\\\":true},\\\"variants\\\":[{\\\"id\\\":\\\"low\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"low\\\"}},{\\\"id\\\":\\\"medium\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"medium\\\"}},{\\\"id\\\":\\\"high\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"high\\\"}},{\\\"id\\\":\\\"xhigh\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"xhigh\\\"}},{\\\"id\\\":\\\"max\\\",\\\"settings\\\":{\\\"reasoningEffort\\\":\\\"max\\\"}}],\\\"time\\\":{\\\"released\\\":1791158400000},\\\"cost\\\":[{\\\"input\\\":0,\\\"output\\\":0,\\\"cache\\\":{\\\"read\\\":0,\\\"write\\\":0}}],\\\"status\\\":\\\"active\\\",\\\"enabled\\\":true,\\\"limit\\\":{\\\"context\\\":1048576,\\\"output\\\":131072}},{\\\"id\\\":\\\"mimo-v2.6-flash-free\\\",\\\"modelID\\\":\\\"mimo-v2.6-flash-free\\\",\\\"providerID\\\":\\\"opencode\\\",\\\"type\\\":\\\"chat\\\",\\\"family\\\":\\\"mimo\\\",\\\"name\\\":\\\"MiMo-V2.6-Flash Free\\\",\\\"compatibility\\\":{\\\"reasoningField\\\":\\\"reasoning_content\\\"},\\\"package\\\":\\\"@opencode/ai/providers/openai-compatible\\\",\\\"settings\\\":{\\\"apiKey\\\":\\\"public\\\",\\\"baseURL\\\":\\\"https://opencode.ai/inference/openai/v1\\\",\\\"provider\\\":\\\"opencode\\\"},\\\"capabilities\\\":{\\\"tools\\\":true,\\\"input\\\":[\\\"text\\\",\\\"image\\\",\\\"audio\\\",\\\"video\\\"],\\\"output\\\":[\\\"text\\\"],\\\"temperature\\\":true},\\\"variants\\\":[],\\\"time\\\":{\\\"released\\\":1790035200000},\\\"cost\\\":[{\\\"input\\\":0,\\\"output\\\":0,\\\"cache\\\":{\\\"read\\\":0,\\\"write\\\":0}}],\\\"status\\\":\\\"active\\\",\\\"enabled\\\":true,\\\"limit\\\":{\\\"context\\\":200000,\\\"output\\\":32000}},{\\\"id\\\":\\\"nemotron-3.5-lightning-free\\\",\\\"modelID\\\":\\\"nemotron-3.5-lightning-free\\\",\\\"providerID\\\":\\\"opencode\\\",\\\"type\\\":\\\"chat\\\",\\\"family\\\":\\\"nemotron\\\",\\\"name\\\":\\\"Nemotron 3.5 Lightning Free\\\",\\\"compatibility\\\":{\\\"reasoningField\\\":\\\"reasoning_content\\\"},\\\"package\\\":\\\"@opencode/ai/providers/openai-compatible\\\",\\\"settings\\\":{\\\"apiKey\\\":\\\"public\\\",\\\"baseURL\\\":\\\"https://opencode.ai/inference/openai/v1\\\",\\\"provider\\\":\\\"opencode\\\"},\\\"capabilities\\\":{\\\"tools\\\":true,\\\"input\\\":[\\\"text\\\"],\\\"output\\\":[\\\"text\\\"],\\\"temperature\\\":true},\\\"variants\\\":[],\\\"time\\\":{\\\"released\\\":1786406400000},\\\"cost\\\":[{\\\"input\\\":0,\\\"output\\\":0,\\\"cache\\\":{\\\"read\\\":0,\\\"write\\\":0}}],\\\"status\\\":\\\"active\\\",\\\"enabled\\\":true,\\\"limit\\\":{\\\"context\\\":262144,\\\"output\\\":262144}}]}\"}}",
-      "t": 729
+      "t": 516
     },
     {
       "dir": "out",
-      "line": "{\"http\":{\"re\":18,\"status\":200,\"body\":\"[{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/config/opencode/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"fixture\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"fixture\\\"]},\\\"broken\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/missing-server\\\"]}}}}},{\\\"type\\\":\\\"directory\\\",\\\"path\\\":\\\"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-SFOD5C/config/opencode\\\"},{\\\"type\\\":\\\"document\\\",\\\"path\\\":\\\"__CWD__/opencode.json\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"]}}}}},{\\\"type\\\":\\\"document\\\",\\\"info\\\":{\\\"mcp\\\":{\\\"servers\\\":{\\\"repo\\\":{\\\"type\\\":\\\"local\\\",\\\"command\\\":[\\\"node\\\",\\\"__CWD__/server.mjs\\\",\\\"repo\\\"],\\\"disabled\\\":true}}}}}]\"}}",
-      "t": 729
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_2390134c6001sppq10YjRQFJf4\\\",\\\"created\\\":1796252710086,\\\"type\\\":\\\"models-dev.refreshed\\\",\\\"data\\\":{}}\"}",
+      "t": 925
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0bd82001o1nej4yC1GrWMF\\\",\\\"created\\\":1796246388098,\\\"type\\\":\\\"models-dev.refreshed\\\",\\\"data\\\":{}}\"}",
-      "t": 1149
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_239013547001HIYlxEhq0MZAVH\\\",\\\"created\\\":1796252710215,\\\"type\\\":\\\"integration.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
+      "t": 925
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0be07001dSVjp4Oi9o0ClO\\\",\\\"created\\\":1796246388231,\\\"type\\\":\\\"integration.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
-      "t": 1149
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_239013562001BwQFln3Tb90ysQ\\\",\\\"created\\\":1796252710242,\\\"type\\\":\\\"provider.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
+      "t": 925
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0be22001lnh4jPfrPsApNd\\\",\\\"created\\\":1796246388258,\\\"type\\\":\\\"provider.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
-      "t": 1149
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_239013565001Uwb4ijIwcX3yBW\\\",\\\"created\\\":1796252710245,\\\"type\\\":\\\"model.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
+      "t": 925
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0be25001VWx5p94PNUQWzf\\\",\\\"created\\\":1796246388261,\\\"type\\\":\\\"model.updated\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{}}\"}",
-      "t": 1149
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_23901390e001Lz7Q08jfB498Cv\\\",\\\"created\\\":1796252711182,\\\"type\\\":\\\"session.step.started\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"agent\\\":\\\"build\\\",\\\"model\\\":{\\\"id\\\":\\\"big-pickle\\\",\\\"providerID\\\":\\\"opencode\\\"},\\\"assistantMessageID\\\":\\\"msg_2390133cf00153vbh3VLvbUcKj\\\",\\\"snapshot\\\":\\\"0cc5c255aa62dd46d6ce8a29d442c13b6051cdf4\\\",\\\"started\\\":1796252709841},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"seq\\\":5,\\\"version\\\":1}}\"}",
+      "t": 1864
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0c59e001OmXUDUqDr5BzaO\\\",\\\"created\\\":1796246390174,\\\"type\\\":\\\"session.step.started\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"agent\\\":\\\"build\\\",\\\"model\\\":{\\\"id\\\":\\\"big-pickle\\\",\\\"providerID\\\":\\\"opencode\\\"},\\\"assistantMessageID\\\":\\\"msg_238a0bc82001zBERrVBzCyAxzb\\\",\\\"snapshot\\\":\\\"09c9ad6a98d90956f8ee8251fc0f3866bcee0f16\\\",\\\"started\\\":1796246387844},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"seq\\\":5,\\\"version\\\":1}}\"}",
-      "t": 3066
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_239013912001Kye7WCmHV34x57\\\",\\\"created\\\":1796252711186,\\\"type\\\":\\\"session.text.started\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"assistantMessageID\\\":\\\"msg_2390133cf00153vbh3VLvbUcKj\\\",\\\"ordinal\\\":0},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"seq\\\":6,\\\"version\\\":1}}\"}",
+      "t": 1864
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0c5a10014A7kM0xJ7fCcRj\\\",\\\"created\\\":1796246390177,\\\"type\\\":\\\"session.text.started\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"assistantMessageID\\\":\\\"msg_238a0bc82001zBERrVBzCyAxzb\\\",\\\"ordinal\\\":0},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"seq\\\":6,\\\"version\\\":1}}\"}",
-      "t": 3066
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_239013915001wh2ZDrj4XX7h37\\\",\\\"created\\\":1796252711189,\\\"type\\\":\\\"session.text.delta\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"assistantMessageID\\\":\\\"msg_2390133cf00153vbh3VLvbUcKj\\\",\\\"ordinal\\\":0,\\\"delta\\\":\\\"ok\\\"}}\"}",
+      "t": 1864
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0c5a5001c5PMhOOiBoxeuq\\\",\\\"created\\\":1796246390181,\\\"type\\\":\\\"session.text.delta\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"assistantMessageID\\\":\\\"msg_238a0bc82001zBERrVBzCyAxzb\\\",\\\"ordinal\\\":0,\\\"delta\\\":\\\"ok\\\"}}\"}",
-      "t": 3066
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_239013915002vKrZDkgXUwk8hE\\\",\\\"created\\\":1796252711189,\\\"type\\\":\\\"session.text.ended\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"assistantMessageID\\\":\\\"msg_2390133cf00153vbh3VLvbUcKj\\\",\\\"ordinal\\\":0,\\\"text\\\":\\\"ok\\\"},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"seq\\\":7,\\\"version\\\":1}}\"}",
+      "t": 1864
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0c5a50021sSwEC61xUzA6c\\\",\\\"created\\\":1796246390181,\\\"type\\\":\\\"session.text.ended\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"assistantMessageID\\\":\\\"msg_238a0bc82001zBERrVBzCyAxzb\\\",\\\"ordinal\\\":0,\\\"text\\\":\\\"ok\\\"},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"seq\\\":7,\\\"version\\\":1}}\"}",
-      "t": 3066
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_239013916001kCaurzgTMbsOtZ\\\",\\\"created\\\":1796252711190,\\\"type\\\":\\\"session.step.streamed\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"assistantMessageID\\\":\\\"msg_2390133cf00153vbh3VLvbUcKj\\\"},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"seq\\\":8,\\\"version\\\":1}}\"}",
+      "t": 1864
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0c5a600151CNxilIpJaE01\\\",\\\"created\\\":1796246390182,\\\"type\\\":\\\"session.step.streamed\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"assistantMessageID\\\":\\\"msg_238a0bc82001zBERrVBzCyAxzb\\\"},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"seq\\\":8,\\\"version\\\":1}}\"}",
-      "t": 3066
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_23901391e001CfB7CY2XULq23V\\\",\\\"created\\\":1796252711198,\\\"type\\\":\\\"session.step.ended\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"assistantMessageID\\\":\\\"msg_2390133cf00153vbh3VLvbUcKj\\\",\\\"finish\\\":\\\"stop\\\",\\\"rawFinish\\\":\\\"stop\\\",\\\"tokens\\\":{\\\"input\\\":11171,\\\"output\\\":3,\\\"reasoning\\\":0,\\\"cache\\\":{\\\"read\\\":384,\\\"write\\\":0}},\\\"cost\\\":0,\\\"snapshot\\\":\\\"0cc5c255aa62dd46d6ce8a29d442c13b6051cdf4\\\",\\\"files\\\":[]},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"seq\\\":9,\\\"version\\\":1}}\"}",
+      "t": 1874
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0c5b1001yk1wegTzRzX6PZ\\\",\\\"created\\\":1796246390193,\\\"type\\\":\\\"session.step.ended\\\",\\\"location\\\":{\\\"directory\\\":\\\"__CWD__\\\"},\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"assistantMessageID\\\":\\\"msg_238a0bc82001zBERrVBzCyAxzb\\\",\\\"finish\\\":\\\"stop\\\",\\\"rawFinish\\\":\\\"stop\\\",\\\"tokens\\\":{\\\"input\\\":11169,\\\"output\\\":3,\\\"reasoning\\\":0,\\\"cache\\\":{\\\"read\\\":384,\\\"write\\\":0}},\\\"cost\\\":0,\\\"snapshot\\\":\\\"09c9ad6a98d90956f8ee8251fc0f3866bcee0f16\\\",\\\"files\\\":[]},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"seq\\\":9,\\\"version\\\":1}}\"}",
-      "t": 3077
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_23901391f0015ennA83EPPupF1\\\",\\\"created\\\":1796252711199,\\\"type\\\":\\\"session.usage.updated\\\",\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"cost\\\":0,\\\"tokens\\\":{\\\"input\\\":11171,\\\"output\\\":3,\\\"reasoning\\\":0,\\\"cache\\\":{\\\"read\\\":384,\\\"write\\\":0}}}}\"}",
+      "t": 1874
     },
     {
       "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0c5b2001pPURFO3aVznJBt\\\",\\\"created\\\":1796246390194,\\\"type\\\":\\\"session.usage.updated\\\",\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"cost\\\":0,\\\"tokens\\\":{\\\"input\\\":11169,\\\"output\\\":3,\\\"reasoning\\\":0,\\\"cache\\\":{\\\"read\\\":384,\\\"write\\\":0}}}}\"}",
-      "t": 3077
-    },
-    {
-      "dir": "out",
-      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_238a0c5b2002lxgSB0KhZAhlmT\\\",\\\"created\\\":1796246390194,\\\"type\\\":\\\"session.execution.succeeded\\\",\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\"},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc75f44b6ffe2fh6V2xvgaE7pA\\\",\\\"seq\\\":10,\\\"version\\\":1}}\"}",
-      "t": 3077
+      "line": "{\"sse\":\"{\\\"id\\\":\\\"evt_239013920001AaSK37Jq0d9y8u\\\",\\\"created\\\":1796252711200,\\\"type\\\":\\\"session.execution.succeeded\\\",\\\"data\\\":{\\\"sessionID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\"},\\\"durable\\\":{\\\"aggregateID\\\":\\\"ses_dc6fecd63ffeCOjxE7YkGg7agE\\\",\\\"seq\\\":10,\\\"version\\\":1}}\"}",
+      "t": 1874
     }
   ]
 }

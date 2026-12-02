@@ -312,7 +312,7 @@ class CodexSession implements DriverSession {
   private instructions = '';
   mcp?: CodexMcp;
 
-  async open(cwd: string, resume: DriverContext['resume'], instructions: string): Promise<void> {
+  async open(cwd: string, projectPath: string, resume: DriverContext['resume'], instructions: string): Promise<void> {
     this.cwd = cwd;
     this.instructions = instructions;
     await this.rpc.request('initialize', {
@@ -320,7 +320,7 @@ class CodexSession implements DriverSession {
       capabilities: { experimentalApi: true },
     });
     this.rpc.notify('initialized');
-    this.mcp = new CodexMcp(this.rpc, this.sink, cwd, () => this.threadId);
+    this.mcp = new CodexMcp(this.rpc, this.sink, cwd, projectPath, () => this.threadId);
     const developerInstructions = instructions || undefined;
     let response: Json;
     if (resume?.fork) {
@@ -685,7 +685,7 @@ export function codexDriver(client: AgentClient): AgentDriver {
         });
       });
       try {
-        await session.open(context.cwd, context.resume, context.instructions);
+        await session.open(context.cwd, context.projectPath, context.resume, context.instructions);
       } catch (error) {
         await session.close();
         throw new Error(tail() || (error instanceof Error ? error.message : String(error)));

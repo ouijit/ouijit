@@ -157,14 +157,20 @@ describe.each(AGENTS)('%s MCP servers', (agent) => {
   const available = recording || fs.existsSync(cassettePath(`mcp-${agent}`));
 
   test.skipIf(!available)(
-    'lists the servers it loaded, holds a project one back until approved, and adds and removes one',
+    'lists the servers it loaded, holds a project one back until approved, in its worktrees too, and adds and removes one',
     async () => {
       const cwd = temp('ouijit-mcp-project-');
-      execFileSync('git', ['init', '-q'], { cwd });
+      const git = (...args: string[]) =>
+        execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd });
+      git('init', '-q');
       fs.writeFileSync(path.join(cwd, 'server.mjs'), FIXTURE);
       const server = (name: string) => ({ command: 'node', args: [path.join(cwd, 'server.mjs'), name] });
       userConfig(agent, server);
       projectConfig(agent, cwd, server('repo'));
+      git('add', '-A');
+      git('commit', '-qm', 'project');
+      const worktree = temp('ouijit-mcp-worktree-');
+      git('worktree', 'add', '-q', worktree);
 
       const probe = recording ? await getDriver(agent).probe() : null;
       const host = new ChatHost({
@@ -199,7 +205,12 @@ describe.each(AGENTS)('%s MCP servers', (agent) => {
       await until(host, id, (s) => state(s, 'added') === 'connected');
 
       await host.mcp(id, { kind: 'remove', name: 'added', scope: 'user' });
-      await until(host, id, (s) => state(s, 'added') === undefined);
+      await until(host, id, (s) => servers(s).length > 0 && state(s, 'added') === undefined);
+
+      const inWorktree = `${id}-worktree`;
+      await host.start({ id: inWorktree, agent, projectPath: cwd, cwd: worktree, taskId: null });
+      if (agent === 'opencode') await host.prompt(inWorktree, { text: 'Reply with only: ok' });
+      await until(host, inWorktree, (s) => state(s, 'repo') === 'connected');
 
       await host.stopAll();
     },
