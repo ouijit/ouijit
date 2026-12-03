@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, dialog, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, dialog, nativeTheme, shell } from 'electron';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import started from 'electron-squirrel-startup';
@@ -315,15 +315,21 @@ app.on('ready', async () => {
     }
   }
 
+  // A CLI task start reaches the renderer as a push, dropped if nothing is
+  // listening yet, so e2e drivers get the API only once the renderer is.
+  const rendererListening = new Promise<void>((resolve) => ipcMain.once('renderer:listening', () => resolve()));
+
   mainWindow = createWindow();
   await registerIpcHandlers(mainWindow);
 
   if (process.env.OUIJIT_E2E === '1') {
-    const e2eApi = { url: `http://127.0.0.1:${getApiPort()}`, token: issueToken('e2e-driver', 'host') };
-    // Drivers poll for this file, so it has to appear whole.
-    const e2eApiPath = path.join(app.getPath('userData'), 'e2e-api.json');
-    fs.writeFileSync(`${e2eApiPath}.tmp`, JSON.stringify(e2eApi), { mode: 0o600 });
-    fs.renameSync(`${e2eApiPath}.tmp`, e2eApiPath);
+    void rendererListening.then(() => {
+      const e2eApi = { url: `http://127.0.0.1:${getApiPort()}`, token: issueToken('e2e-driver', 'host') };
+      // Drivers poll for this file, so it has to appear whole.
+      const e2eApiPath = path.join(app.getPath('userData'), 'e2e-api.json');
+      fs.writeFileSync(`${e2eApiPath}.tmp`, JSON.stringify(e2eApi), { mode: 0o600 });
+      fs.renameSync(`${e2eApiPath}.tmp`, e2eApiPath);
+    });
   }
 
   Menu.setApplicationMenu(
