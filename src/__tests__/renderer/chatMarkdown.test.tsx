@@ -72,3 +72,32 @@ test('a set of images in a reply lays out at their own shapes, fills its column,
     column.mockRestore();
   }
 });
+
+test('an image at a local path with spaces in it shows, written plain or the CommonMark ways', () => {
+  const { container } = render(
+    <ChatMarkdown
+      complete
+      text={[
+        '![plain](/Users/me/Library/Application Support/ouijit/chat/v2 worst.png)',
+        '![angled](</Users/me/with space.png>)',
+        '![encoded](/Users/me/with%20space.png)',
+        '![titled](/Users/me/with space.png "The mock")',
+        '![solid](/Users/me/no-space.png)',
+        '![web](https://example.com/a.png)',
+        'And [a link with spaces](https://example.com/page) beside ![inline](/tmp/a b.png).',
+      ].join('\n\n')}
+    />,
+  );
+  expect([...container.querySelectorAll('img')].map((img) => [img.alt, img.getAttribute('src')])).toEqual([
+    ['plain', '/Users/me/Library/Application%20Support/ouijit/chat/v2%20worst.png'],
+    ['angled', '/Users/me/with%20space.png'],
+    ['encoded', '/Users/me/with%20space.png'],
+    ['titled', '/Users/me/with%20space.png'],
+    ['solid', '/Users/me/no-space.png'],
+    ['web', 'https://example.com/a.png'],
+    ['inline', '/tmp/a%20b.png'],
+  ]);
+  const link = screen.getByText('a link with spaces');
+  expect(link.getAttribute('href')).toBe('https://example.com/page');
+  expect(container.textContent).not.toContain('](');
+});

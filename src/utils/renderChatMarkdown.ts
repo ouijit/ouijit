@@ -1,4 +1,4 @@
-import { Marked, type TokenizerAndRendererExtension, type Tokens } from 'marked';
+import { Marked, type TokenizerAndRendererExtension, type TokenizerExtension, type Tokens } from 'marked';
 import DOMPurify from 'dompurify';
 import { LINK_PATTERN } from '../links/ouijitLink';
 import { currentShikiTheme } from '../theme/shikiTheme';
@@ -38,10 +38,25 @@ const ouijitAutolink: TokenizerAndRendererExtension = {
   renderer: (token) => `<a href="${escape(token.raw)}">${escape(token.raw)}</a>`,
 };
 
+const SPACED_LOCAL_IMAGE = /^!\[([^\]\n]*)\]\((\/[^()<>"\n]* [^()<>"\n]*?)(?: +"([^"\n]*)")? *\)/;
+
+/** CommonMark ends a link destination at its first space, so an absolute path with one in it needs its own. */
+const spacedLocalImage: TokenizerExtension = {
+  name: 'spacedLocalImage',
+  level: 'inline',
+  start: (src) => src.indexOf('!['),
+  tokenizer(src) {
+    const match = SPACED_LOCAL_IMAGE.exec(src);
+    if (!match) return undefined;
+    const [raw, text, href, title] = match;
+    return { type: 'image', raw, href, title: title ?? null, text, tokens: this.lexer.inlineTokens(text) };
+  },
+};
+
 /** DOMPurify's own list of safe schemes, and ours. */
 const ALLOWED_URI_REGEXP = /^(?:(?:(?:f|ht)tps?|mailto|tel|ouijit):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
 
-const marked = new Marked({ gfm: true, breaks: true, async: false, extensions: [ouijitAutolink] });
+const marked = new Marked({ gfm: true, breaks: true, async: false, extensions: [ouijitAutolink, spacedLocalImage] });
 
 /** A paragraph of nothing but images, so it shows as a set rather than as text. */
 function onlyImages(tokens: Tokens.Paragraph['tokens']): boolean {
