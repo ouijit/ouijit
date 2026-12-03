@@ -528,6 +528,7 @@ export interface ElectronAPI {
   retryClone(projectPath: string): Promise<StartCloneResult>;
   onClonesChanged(callback: (jobs: CloneJob[]) => void): () => void;
   onCloneLanded(callback: (projectPath: string) => void): () => void;
+  rendererListening(): void;
   /** Repos the signed-in `gh` user can clone */
   listGithubRepos(): Promise<UserReposResult>;
   /** Whether a named repo exists */

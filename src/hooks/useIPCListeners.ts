@@ -293,6 +293,8 @@ export function useIPCListeners() {
       }),
     );
 
+    window.api.rendererListening();
+
     return () => {
       for (const cleanup of cleanups) {
         cleanup();
