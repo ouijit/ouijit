@@ -732,7 +732,7 @@ export const CODEX_WRAPPER = [
   '  case "$arg" in',
   '    -V|--version|-h|--help) exec "$REAL_BIN" "$@" ;;',
   '    -*) continue ;;',
-  '    exec|e|review|login|logout|mcp|mcp-server|app-server|completion|sandbox|debug|apply|a|cloud|features|help)',
+  '    exec|e|review|login|logout|mcp|mcp-server|app-server|exec-server|remote-control|app|completion|sandbox|debug|apply|a|cloud|features|plugin|update|doctor|queue|archive|unarchive|delete|migrate-rollouts|migrate-nfs-db|tcp-tunnel|git-credential|execpolicy|responses-api-proxy|help)',
   '      exec "$REAL_BIN" "$@"',
   '      ;;',
   '    *) break ;;',
