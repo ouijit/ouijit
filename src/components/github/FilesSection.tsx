@@ -151,7 +151,6 @@ const FileSection = memo(function FileSection({
         collapsed={viewed}
         sectionId={sectionId}
         onCollapsedChange={setViewed}
-        collapseLabel="Viewed"
       />
     </DeferredMount>
   );

@@ -22,6 +22,7 @@ import {
   setTaskMergeTarget,
   getGlobalSetting,
   clearDiffNotes,
+  clearDiffViewedFiles,
   deleteWorktreeDiffLenses,
   type TaskMetadata,
 } from './db';
@@ -794,10 +795,11 @@ export async function removeTaskWorktree(
       }
     }
 
-    // Notes and lenses are keyed by worktree path, and this path is handed out
+    // Notes, viewed marks and lenses are keyed by worktree path, and this path is handed out
     // again the next time the task starts: left here they would come back with
     // it, describing a tree rebuilt since.
     await clearDiffNotes(worktreePath);
+    await clearDiffViewedFiles(worktreePath);
     await deleteWorktreeDiffLenses(projectPath, worktreePath);
 
     // Delete task metadata

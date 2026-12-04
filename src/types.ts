@@ -628,6 +628,8 @@ export interface ElectronAPI {
   linear: LinearAPI;
   /** Notes written on a worktree's own diff */
   diffNotes: DiffNotesAPI;
+  /** Files marked read in a worktree's diff, each kept while its content is unchanged */
+  diffViewed: DiffViewedAPI;
   /** Hotspot, coupling, and ownership signals mined from git history */
   analysis: AnalysisAPI;
   /** Agent-written grouping over a worktree's own diff */
@@ -672,6 +674,12 @@ export interface AnalysisAPI {
  * Notes on a worktree diff. Unlike `github.drafts` there is no submit step: a
  * note ends when the code it was written about does.
  */
+export interface DiffViewedAPI {
+  list(worktreePath: string): Promise<string[]>;
+  /** Answers with every file still marked, this one included or not. */
+  set(worktreePath: string, path: string, viewed: boolean): Promise<string[]>;
+}
+
 export interface DiffNotesAPI {
   /**
    * Sweeps before it answers, so a note whose code has gone is never handed

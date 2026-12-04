@@ -222,6 +222,10 @@ const mockApi = {
     discard: vi.fn().mockResolvedValue({ success: true }),
     clear: vi.fn().mockResolvedValue({ success: true }),
   },
+  diffViewed: {
+    list: vi.fn().mockResolvedValue([]),
+    set: vi.fn().mockResolvedValue([]),
+  },
   github: {
     availability: vi.fn().mockResolvedValue({ available: false, reason: 'flag-off' }),
     inbox: vi.fn().mockResolvedValue({

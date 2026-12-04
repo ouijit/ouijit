@@ -475,6 +475,12 @@ contextBridge.exposeInMainWorld('api', {
     clear: (worktreePath: string) => typedInvoke('diff-notes:clear', worktreePath),
   },
 
+  diffViewed: {
+    list: (worktreePath: string) => typedInvoke('diff-viewed:list', worktreePath),
+    set: (worktreePath: string, path: string, viewed: boolean) =>
+      typedInvoke('diff-viewed:set', worktreePath, path, viewed),
+  },
+
   analysis: {
     refresh: (projectPath: string, force?: boolean) => typedInvoke('analysis:refresh', projectPath, force),
     diffSignals: (projectPath: string, paths: string[]) => typedInvoke('analysis:diff-signals', projectPath, paths),
