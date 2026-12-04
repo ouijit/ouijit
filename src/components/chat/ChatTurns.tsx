@@ -88,7 +88,9 @@ function turnsOf(nodes: ChatNode[]): Turn[] {
     }
     // An allowed request leaves nothing to show: the step it gated is in the turn's work.
     if (node.kind === 'request' && allowed(node)) continue;
-    if (KEPT.includes(node.kind) && !isEnding(node)) current.kept.push(node);
+    // Settled otherwise, it is a step the turn took, folded with the rest; only one waiting stands apart.
+    const settled = node.kind === 'request' && node.status !== 'pending';
+    if (KEPT.includes(node.kind) && !settled && !isEnding(node)) current.kept.push(node);
     else if (!isEmptyThought(node)) current.body.push(node);
   }
   return turns;

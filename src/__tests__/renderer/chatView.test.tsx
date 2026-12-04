@@ -1205,3 +1205,44 @@ describe('MCP servers', () => {
     ]);
   });
 });
+
+describe('asks a turn has settled', () => {
+  test('fold into its work, so they never pile up and the working line stays last; one still waiting stands apart', () => {
+    const ask = (id: string, request: 'questions' | 'approval', status: 'pending' | 'answered'): ChatNode => ({
+      id,
+      kind: 'request',
+      parentId: null,
+      createdAt: 0,
+      request,
+      title: `Ask ${id}`,
+      options: [
+        { id: 'go', label: 'Go on', kind: 'other' },
+        { id: 'no', label: 'Decline', kind: 'reject_once' },
+      ],
+      questions: [],
+      status,
+      ...(status === 'answered' && { answer: { kind: 'option', optionId: request === 'approval' ? 'no' : 'go' } }),
+    });
+    const live = (status: ChatSessionInfo['status'], extra: ChatNode[]) =>
+      act(() =>
+        useChatStore.getState().adopt({ info: { ...INFO, status }, nodes: [...NODES.slice(0, 3), ...extra], seq: 0 }),
+      );
+    const settled = [
+      ask('q1', 'questions', 'answered'),
+      ask('q2', 'questions', 'answered'),
+      ask('r1', 'approval', 'answered'),
+    ];
+    live('running', settled);
+    render(<ChatView cardId={ID} />);
+    for (const id of ['q1', 'q2', 'r1']) expect(screen.queryByText(`Ask ${id}`)).toBeNull();
+    const turn = screen.getByRole('status', { name: 'Working' }).closest('.group\\/turn')!;
+    expect(turn.lastElementChild!.contains(screen.getByRole('status', { name: 'Working' }))).toBe(true);
+
+    live('awaiting', [...settled, ask('q3', 'questions', 'pending')]);
+    expect(screen.getByText('Ask q3')).toBeTruthy();
+
+    live('idle', [...settled, ask('q3', 'questions', 'answered')]);
+    expect(screen.queryByText('Ask q3')).toBeNull();
+    expect(screen.getByText(/answered 3 questions, answered 1 request/i)).toBeTruthy();
+  });
+});

@@ -344,9 +344,13 @@ export function foldSummary(nodes: ChatNode[]): string {
   let others = 0;
   let subagents = 0;
   let said = 0;
+  let questions = 0;
+  let approvals = 0;
   const edited = new Set<string>();
   for (const node of nodes) {
     if (node.kind === 'subagent') subagents++;
+    if (node.kind === 'request' && node.request === 'questions') questions++;
+    if (node.kind === 'request' && node.request === 'approval') approvals++;
     if (node.kind === 'assistant_message' && node.text.trim()) said++;
     if (node.kind !== 'tool_call') continue;
     switch (node.tool) {
@@ -381,6 +385,8 @@ export function foldSummary(nodes: ChatNode[]): string {
     fetches && `fetched ${count(fetches, 'page')}`,
     subagents && count(subagents, 'subagent'),
     others && count(others, 'tool call'),
+    questions && `answered ${count(questions, 'question')}`,
+    approvals && `answered ${count(approvals, 'request')}`,
     said && `said ${count(said, 'thing')}`,
   ].filter((part): part is string => Boolean(part));
   if (parts.length === 0) return 'Thought';
