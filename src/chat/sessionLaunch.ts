@@ -150,11 +150,15 @@ function driverSink(session: HostedSession, relaunchNow: () => Promise<void>): D
   const id = session.info.id;
   const sink: DriverSink = {
     node: (node) => {
+      if (session.info.retrying) session.emit({ type: 'session', patch: { retrying: null } });
       session.emit({ type: 'node', node: restamped(session.nodes, node) });
       // Pi reports nothing more once a compaction is done, so its landing ends the wait.
       if (node.kind === 'compaction' && session.info.compacting) sink.session({ status: 'idle' });
     },
-    append: (nodeId, field, delta) => session.emit({ type: 'append', id: nodeId, field, delta }),
+    append: (nodeId, field, delta) => {
+      if (session.info.retrying) session.emit({ type: 'session', patch: { retrying: null } });
+      session.emit({ type: 'append', id: nodeId, field, delta });
+    },
     remove: (ids) => ids.length && session.emit({ type: 'remove', ids }),
     read: (userMessageId) => session.read(userMessageId),
     session: (incoming) => {
@@ -171,6 +175,7 @@ function driverSink(session: HostedSession, relaunchNow: () => Promise<void>): D
             ...awaited,
             ...(session.info.stopping && { stopping: false }),
             ...(session.info.compacting && { compacting: null }),
+            ...(session.info.retrying && { retrying: null }),
           }
         : awaited;
       session.emit({ type: 'session', patch: next });

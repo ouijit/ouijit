@@ -29,6 +29,7 @@ import { ChatBackground, useBackgroundToggle, type BackgroundBar } from './ChatB
 import type {
   AssistantMessageNode,
   ChatNode,
+  ChatSessionInfo,
   NoticeNode,
   ToolCallNode,
   UserMessageNode,
@@ -208,6 +209,13 @@ interface Live {
   stopping: boolean;
   /** Said in place of what the work shows. */
   what?: string;
+  retrying?: ChatSessionInfo['retrying'];
+}
+
+function retryPhrase(retrying: NonNullable<ChatSessionInfo['retrying']>): string {
+  return ['Retrying', retrying.reason.trim().split('\n')[0], retrying.attempt && `attempt ${retrying.attempt}`]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /**
@@ -234,7 +242,13 @@ function WorkFold({
   const [open, setOpen] = useState(false);
   const now = useNow(Boolean(live));
   const latest = useRef<{ phrase: string; since: number }>({ phrase: 'Thinking', since: live?.started ?? 0 });
-  const doing = live && (live.what ? { phrase: live.what, since: live.started } : doingNow(work, context.cardId));
+  const doing =
+    live &&
+    (live.what
+      ? { phrase: live.what, since: live.started }
+      : live.retrying
+        ? { phrase: retryPhrase(live.retrying), since: live.retrying.since }
+        : doingNow(work, context.cardId));
   if (doing && doing.phrase !== latest.current.phrase) latest.current = doing;
   const held = useHeld(latest.current.phrase);
   const since = useRef(new Map<string, number>());
@@ -247,7 +261,13 @@ function WorkFold({
     summary = (
       <>
         <span className="w-3 flex justify-center shrink-0">
-          {!live.stopping && <StatusGlyph status="thinking" size={8} />}
+          {!live.stopping && (
+            <StatusGlyph
+              status="thinking"
+              size={8}
+              color={held.startsWith('Retrying · ') ? 'var(--color-ansi-yellow)' : undefined}
+            />
+          )}
         </span>
         <FadeLine>{live.stopping ? 'Stopping' : held}</FadeLine>
         <Span ms={expanded ? now - live.started : now - (since.current.get(held) ?? live.started)} />
@@ -498,6 +518,7 @@ export function ChatTurns({
   onHeld,
   background,
   hidden = 0,
+  retrying = null,
 }: {
   nodes: ChatNode[];
   context: NodeContext;
@@ -512,6 +533,7 @@ export function ChatTurns({
   background?: BackgroundBar;
   /** How many of the earliest turns to leave undrawn, until the reader scrolls up to them. */
   hidden?: number;
+  retrying?: ChatSessionInfo['retrying'];
 }) {
   const fromBackground = useBackgroundToggle(background ?? NO_BACKGROUND);
   // Whether each message is paced, decided the first time it is seen and kept:
@@ -624,6 +646,8 @@ export function ChatTurns({
       }
     }
     if (!held) {
+      // While the turn runs, what stands apart in it shows above the line saying what it is on.
+      if (doing) for (const node of turn.kept) items.push(<ChatNodeView key={node.id} node={node} context={context} />);
       if (doing) {
         working = true;
         items.push(
@@ -631,7 +655,7 @@ export function ChatTurns({
             key={doing[0]?.id ?? 'doing'}
             work={doing}
             context={context}
-            live={{ started: turn.opener?.createdAt ?? turn.body[0]?.createdAt ?? Date.now(), stopping }}
+            live={{ started: turn.opener?.createdAt ?? turn.body[0]?.createdAt ?? Date.now(), stopping, retrying }}
             aside={fromBackground.toggle}
             under={fromBackground.list}
           />,
@@ -665,7 +689,8 @@ export function ChatTurns({
           ),
         );
       }
-      for (const node of turn.kept) items.push(<ChatNodeView key={node.id} node={node} context={context} />);
+      if (!doing)
+        for (const node of turn.kept) items.push(<ChatNodeView key={node.id} node={node} context={context} />);
     }
     if (items.length === 0) return null;
     return (

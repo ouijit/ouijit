@@ -187,6 +187,15 @@ export class ClaudeStream {
           agentVersion: str(message.claude_code_version),
         });
         return;
+      case 'api_retry':
+        this.sink.session({
+          retrying: {
+            reason: String(message.error ?? 'error').replace(/_/g, ' '),
+            attempt: typeof message.attempt === 'number' ? message.attempt : undefined,
+            since: Date.now(),
+          },
+        });
+        return;
       case 'status':
         if (str(message.permissionMode)) {
           this.conversation.mode = message.permissionMode as PermissionMode;

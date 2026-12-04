@@ -1246,3 +1246,37 @@ describe('asks a turn has settled', () => {
     expect(screen.getByText(/answered 3 questions, answered 1 request/i)).toBeTruthy();
   });
 });
+
+describe('a turn the agent is retrying', () => {
+  test('says so on its working line, which stays below what the turn has to show', () => {
+    const live = (patch: Partial<ChatSessionInfo>, extra: ChatNode[]) =>
+      act(() =>
+        useChatStore.getState().adopt({ info: { ...INFO, ...patch }, nodes: [...NODES.slice(0, 3), ...extra], seq: 0 }),
+      );
+    const warning: ChatNode = {
+      id: 'n1',
+      kind: 'notice',
+      parentId: null,
+      createdAt: 0,
+      level: 'warning',
+      text: 'The sandbox blocked a write',
+    };
+    live(
+      {
+        status: 'running',
+        retrying: { reason: 'Our servers are currently overloaded.\nTry later.', attempt: 2, since: Date.now() },
+      },
+      [warning],
+    );
+    render(<ChatView cardId={ID} />);
+    const working = screen.getByRole('status', { name: 'Working' });
+    expect(working.textContent).toContain('Retrying · Our servers are currently overloaded. · attempt 2');
+    const turn = working.closest('.group\\/turn')!;
+    expect(turn.lastElementChild!.contains(working)).toBe(true);
+    expect(turn.textContent).toContain('The sandbox blocked a write');
+
+    live({ status: 'idle', retrying: null }, [warning]);
+    expect(screen.queryByRole('status', { name: 'Working' })).toBeNull();
+    expect(screen.queryByText(/Retrying/)).toBeNull();
+  });
+});

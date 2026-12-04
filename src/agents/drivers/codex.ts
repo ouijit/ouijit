@@ -459,7 +459,9 @@ class CodexSession implements DriverSession {
       }
       case 'error': {
         const error = params.error as Json;
-        if (!params.willRetry) this.notice('error', String(error?.message ?? 'Codex reported an error'));
+        const message = String(error?.message ?? 'Codex reported an error');
+        if (params.willRetry) this.sink.session({ retrying: { reason: message, since: Date.now() } });
+        else this.notice('error', message);
         return;
       }
       case 'warning':

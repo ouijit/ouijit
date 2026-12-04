@@ -6,7 +6,13 @@ import type { ChatAgentId, ChatNode, ChatSessionInfo, ChatSnapshot } from './mod
 /** What survives a restart: the conversation's settings, not the live process state. */
 export function persistedInfo(info: ChatSessionInfo): ChatSessionInfo {
   const status = info.status === 'error' ? 'error' : 'exited';
-  return { ...info, status, statusDetail: info.status === 'error' ? info.statusDetail : undefined, mcp: undefined };
+  return {
+    ...info,
+    status,
+    statusDetail: info.status === 'error' ? info.statusDetail : undefined,
+    mcp: undefined,
+    retrying: undefined,
+  };
 }
 
 /** The row's columns win over the info it stores, which a client never writes but an older build did. */

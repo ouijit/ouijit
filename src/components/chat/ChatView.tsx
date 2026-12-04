@@ -209,6 +209,7 @@ export function ChatView({
             busy={info.status === 'running' || info.status === 'awaiting'}
             stopping={info.stopping === true}
             compacting={info.compacting}
+            retrying={info.retrying}
             onHeld={setHeld}
             background={bar}
             hidden={hidden}

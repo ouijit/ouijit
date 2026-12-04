@@ -519,7 +519,14 @@ class OpencodeSession implements DriverSession {
         this.sink.session({ usage: undefined });
         return;
       case 'session.retry.scheduled':
-        this.notice('warning', `Retrying: ${String(data.message ?? 'transient error')}`, parentId);
+        if (!top) return;
+        this.sink.session({
+          retrying: {
+            reason: String(data.message ?? 'transient error'),
+            attempt: typeof data.attempt === 'number' ? data.attempt : undefined,
+            since: Date.now(),
+          },
+        });
         return;
       case 'session.step.started': {
         const model = (data.model ?? {}) as Json;

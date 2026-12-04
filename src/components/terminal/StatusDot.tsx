@@ -11,6 +11,8 @@ interface StatusDotProps {
   size?: number;
   /** Wants you: finished while you were elsewhere, or asking to run something, which it may be thinking through. */
   unread?: boolean;
+  /** In place of the status's own colour. */
+  color?: string;
 }
 
 export function sandboxSuffix(sandboxProvider?: SandboxProviderId): string {
@@ -73,8 +75,8 @@ export function SandboxRing({
 }
 
 /** The dot alone, for a place that already says what it means. */
-export function StatusGlyph({ status, sandboxProvider, size = 6, unread }: StatusDotProps) {
-  const background = unread ? 'var(--color-status-unread)' : COLORS[status];
+export function StatusGlyph({ status, sandboxProvider, size = 6, unread, color }: StatusDotProps) {
+  const background = unread ? 'var(--color-status-unread)' : (color ?? COLORS[status]);
   return (
     <SandboxRing sandboxed={isActiveSandbox(sandboxProvider)} size={size} status={unread ? 'unread' : status}>
       {status === 'thinking' && !unread ? (

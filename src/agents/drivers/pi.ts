@@ -204,6 +204,8 @@ class PiSession implements DriverSession {
   private nextId = 1;
   private readonly waiting = new Map<string, { resolve: (data: unknown) => void; reject: (error: Error) => void }>();
   private currentAssistant: unknown = null;
+  /** A reply that failed, said only once Pi has decided not to try it again. */
+  private failed: string | null = null;
   private readonly tools = new Map<string, ToolCallNode>();
   private readonly contextWindows = new Map<string, number>();
   private readonly userOrder: string[] = [];
@@ -294,6 +296,11 @@ class PiSession implements DriverSession {
       case 'agent_start':
         this.sink.session({ status: 'running' });
         return;
+      case 'agent_end':
+        // Whether Pi tries the request again is known only here, after the failed reply.
+        if (this.failed && !event.willRetry) this.notice('error', this.failed);
+        this.failed = null;
+        return;
       case 'agent_settled':
         this.sink.session({ status: 'idle' });
         return;
@@ -339,7 +346,7 @@ class PiSession implements DriverSession {
         this.reportContext(message);
         if (stopped(message)) this.sink.node(stoppedNode(`pi-stopped-${String(message.timestamp)}`));
         else if (message.stopReason === 'error' && str(message.errorMessage))
-          this.notice('error', String(message.errorMessage));
+          this.failed = String(message.errorMessage);
         return;
       }
       case 'tool_execution_start': {
@@ -383,7 +390,13 @@ class PiSession implements DriverSession {
         this.sink.session({ usage: undefined });
         return;
       case 'auto_retry_start':
-        this.notice('warning', `Retrying: ${String(event.errorMessage ?? 'transient error')}`);
+        this.sink.session({
+          retrying: {
+            reason: String(event.errorMessage ?? 'transient error'),
+            attempt: typeof event.attempt === 'number' ? event.attempt : undefined,
+            since: Date.now(),
+          },
+        });
         return;
       case 'extension_error':
         this.notice('error', `Extension error: ${String(event.error ?? '')}`);

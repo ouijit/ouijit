@@ -243,6 +243,8 @@ export interface ChatSessionInfo {
   background?: ChatBackgroundTask[];
   /** The MCP servers the agent loaded. Absent until it reports them, or where it has none. */
   mcp?: McpServers;
+  /** Waiting to send a failed request again: why it failed, and which try comes next where the agent says. */
+  retrying?: { reason: string; attempt?: number; since: number } | null;
 }
 
 /** Ready, or why there is no list: an agent too old for MCP, or one Ouijit gives none. */
