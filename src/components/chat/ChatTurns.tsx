@@ -543,11 +543,15 @@ export function ChatTurns({
   if (!pacedIds.current) {
     pacedIds.current = new Map(nodes.filter((n) => n.kind === 'assistant_message').map((n) => [n.id, false]));
   }
+  // Only what arrives in front of the reader is paced, and leaving shows everything so far whole:
+  // a hidden window gets no animation frames, so a reveal would otherwise sit waiting to be watched.
+  const watched = useWatched();
+  if (!watched) for (const id of pacedIds.current.keys()) pacedIds.current.set(id, false);
   const pacedFor = (id: string): boolean => {
     const known = pacedIds.current!.get(id);
     if (known !== undefined) return known;
-    pacedIds.current!.set(id, busy);
-    return busy;
+    pacedIds.current!.set(id, busy && watched);
+    return busy && watched;
   };
   const [revealedIds, setRevealedIds] = useState<ReadonlySet<string>>(() => new Set());
   const onDone = useCallback((id: string) => setRevealedIds((ids) => (ids.has(id) ? ids : new Set(ids).add(id))), []);
@@ -597,8 +601,10 @@ export function ChatTurns({
   let working = false;
   const editedFrom = context.editingFrom ? turns.findIndex((turn) => turn.opener?.id === context.editingFrom) : -1;
   const shown = layouts.map((layout, index) => {
-    if (held || !layout) return null;
+    if (!layout) return null;
     const { turn, pieces, doing } = layout;
+    // What the reader sent shows at once; only what the agent says waits its turn.
+    if (held && (!turn.opener || turn.opener.wake)) return null;
     const routineRun = runs[index];
     if (routineRun === 'within') return null;
     if (routineRun) return <RoutineApprovals key={turn.opener!.id} turns={routineRun} />;
@@ -619,7 +625,7 @@ export function ChatTurns({
     }
     // Right after the last of what the agent said: a background task's ending can follow it in the turn.
     let afterReply = -1;
-    for (const piece of pieces) {
+    for (const piece of held ? [] : pieces) {
       if (piece.kind === 'work') {
         items.push(<WorkFold key={piece.nodes[0].id} work={piece.nodes} context={context} />);
         continue;
@@ -719,6 +725,24 @@ export function ChatTurns({
       {!working && !compacting && !held && background && <ChatBackground bar={background} />}
     </div>
   );
+}
+
+const isWatched = () => document.visibilityState === 'visible' && document.hasFocus();
+
+function useWatched(): boolean {
+  const [watched, setWatched] = useState(isWatched);
+  useEffect(() => {
+    const update = () => setWatched(isWatched());
+    window.addEventListener('focus', update);
+    window.addEventListener('blur', update);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      window.removeEventListener('focus', update);
+      window.removeEventListener('blur', update);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, []);
+  return watched;
 }
 
 /** True while the transcript is still revealing something; what follows it, like a card, waits. */

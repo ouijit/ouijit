@@ -86,6 +86,20 @@ describe('several things said while you watch', () => {
     expect(screen.queryByRole('button', { name: /Ran 1 command/ })).toBeNull();
     expect(screen.queryByText(/Second part/)).toBeNull();
 
+    // What the reader sends meanwhile shows at once, below what is still being revealed.
+    const sent = {
+      kind: 'user_message',
+      id: 'u2',
+      parentId: null,
+      createdAt: at,
+      text: 'And the tests?',
+      attachments: [],
+      delivery: 'queued',
+    } as ChatNode;
+    rerender(<ChatTurns nodes={[...nodes, sent]} context={context} busy={false} />);
+    expect(screen.getByText('And the tests?')).toBeTruthy();
+    expect(screen.queryByText(/Second part/)).toBeNull();
+
     act(() => vi.advanceTimersByTime(5000));
     expect(screen.getByText(/end of first/)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Ran 1 command/ })).toBeTruthy();
@@ -139,6 +153,39 @@ describe('opening a conversation', () => {
     // And a turn starting later does not replay it.
     rerender(<ChatTurns nodes={[said('h1', 'Already said before you opened it.')]} context={context} busy />);
     expect(screen.getByText('Already said before you opened it.')).toBeTruthy();
+  });
+});
+
+describe('a reply that arrives while you are away', () => {
+  test('shows whole when you come back, as does one you left mid-reveal', () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'performance', 'Date'] });
+    const said = (id: string, text: string) =>
+      ({ kind: 'assistant_message', id, parentId: null, createdAt: Date.now(), text, status: 'completed' }) as ChatNode;
+    const long = (label: string) => `${label} ${'one two three four '.repeat(30)}end of ${label}.`;
+    const context = { cardId: 'home-1', children: new Map(), canEdit: false, onEdit: () => {} };
+    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const { rerender } = render(<ChatTurns nodes={[]} context={context} busy />);
+
+    rerender(<ChatTurns nodes={[said('a1', long('first'))]} context={context} busy />);
+    act(() => vi.advanceTimersByTime(300));
+    expect(screen.queryByText(/end of first/)).toBeNull();
+
+    focused.mockReturnValue(false);
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    rerender(<ChatTurns nodes={[said('a1', long('first')), said('a2', long('second'))]} context={context} busy />);
+    rerender(
+      <ChatTurns nodes={[said('a1', long('first')), said('a2', long('second'))]} context={context} busy={false} />,
+    );
+
+    focused.mockReturnValue(true);
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(screen.getByText(/end of first/)).toBeTruthy();
+    expect(screen.getByText(/end of second/)).toBeTruthy();
+    focused.mockRestore();
   });
 });
 
