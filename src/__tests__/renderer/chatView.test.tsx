@@ -1203,6 +1203,50 @@ describe('MCP servers', () => {
       { kind: 'approve', name: 'repo' },
       { kind: 'remove', name: 'postgres', scope: 'project' },
     ]);
+
+    // In a sandbox, a host it turns away is named, with where to allow it.
+    const sandboxed = (provider: 'nono' | 'custom') =>
+      act(() =>
+        useChatStore.getState().apply(ID, {
+          seq: useChatStore.getState().sessions[ID].seq + 1,
+          event: {
+            type: 'session',
+            patch: {
+              sandbox: { provider, settings: '' },
+              mcp: {
+                servers: [
+                  {
+                    name: 'posthog',
+                    scope: 'user',
+                    state: 'failed',
+                    error:
+                      'Proxy refused to open a tunnel: 403 Forbidden: host oauth.posthog.com:443 is not in the allowlist',
+                  },
+                  {
+                    name: 'docs',
+                    scope: 'user',
+                    state: 'failed',
+                    error: 'nono v0.82.0 Capabilities:\n────\nr+w ~/.claude',
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      );
+    sandboxed('nono');
+    expect(
+      menu().getByText('The sandbox blocks oauth.posthog.com. Add it to allow_domain in the sandbox profile.'),
+    ).toBeTruthy();
+    expect(menu().getByText('It stopped as the sandbox started it.')).toBeTruthy();
+    expect(menu().queryByText(/Capabilities/)).toBeNull();
+    fireEvent.click(menu().getAllByRole('button', { name: 'Open profile' })[0]);
+    expect(window.api.sandbox.openNonoProfile).toHaveBeenCalledWith('/p');
+    sandboxed('custom');
+    expect(
+      menu().getByText("The sandbox blocks oauth.posthog.com. Allow it in the sandbox command's rules."),
+    ).toBeTruthy();
+    expect(menu().queryByRole('button', { name: 'Open profile' })).toBeNull();
   });
 });
 

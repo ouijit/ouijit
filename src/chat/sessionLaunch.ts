@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { getAllProjects, getGlobalSetting } from '../db';
 import { getWorktreesRoot } from '../paths';
 import { CHAT_SETTING_KEYS, parseChatSettings } from './preferences';
@@ -12,7 +11,6 @@ import type {
   ChatAgentId,
   ChatAnswer,
   ChatNode,
-  McpServer,
   ReasoningNode,
   RequestNode,
   ToolCallNode,
@@ -40,7 +38,6 @@ export async function launch(
   const driver = getDriver(session.info.agent);
   const id = session.info.id;
   session.emit({ type: 'session', patch: { status: 'starting', mcp: undefined } });
-  session.mcpFailed.clear();
   try {
     const probe = await context.probe(session.info.agent);
     if (!probe.installed || probe.problem) {
@@ -179,7 +176,6 @@ function driverSink(session: HostedSession, relaunchNow: () => Promise<void>): D
           }
         : awaited;
       session.emit({ type: 'session', patch: next });
-      if (next.mcp && 'servers' in next.mcp) noteFailedServers(session, next.mcp.servers);
       if (next.status === 'exited' || next.status === 'error') {
         for (const node of settled(session.nodes)) session.emit({ type: 'node', node });
       }
@@ -233,24 +229,6 @@ function driverSink(session: HostedSession, relaunchNow: () => Promise<void>): D
     },
   };
   return sink;
-}
-
-function noteFailedServers(session: HostedSession, servers: McpServer[]): void {
-  for (const server of servers) {
-    if (server.state !== 'failed' || session.mcpFailed.has(server.name)) continue;
-    session.mcpFailed.add(server.name);
-    session.emit({
-      type: 'node',
-      node: {
-        id: `mcp-failed-${randomUUID()}`,
-        kind: 'notice',
-        level: 'warning',
-        parentId: null,
-        createdAt: Date.now(),
-        text: server.error ? `${server.name} didn't start: ${server.error}` : `${server.name} didn't start`,
-      },
-    });
-  }
 }
 
 /**

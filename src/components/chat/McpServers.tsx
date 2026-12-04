@@ -41,6 +41,24 @@ export function parseTarget(name: string, target: string): McpServerSpec | null 
   return { name: name.trim(), command: words[0], args: words.slice(1) };
 }
 
+/** nono's proxy turning a host away. */
+const REFUSED_HOST = /host (\S+?)(?::\d+)? is not in the allowlist/;
+/** nono's banner, which is all an agent has to pass on when a server dies as nono starts it. */
+const NONO_BANNER = /^nono v\d/;
+
+/** Why a server failed, in words the reader can act on where the sandbox is the cause. */
+function failure(error: string | undefined, info: ChatSessionInfo): { text?: string; profile: boolean } {
+  const sandbox = info.sandbox?.provider;
+  const host = error?.match(REFUSED_HOST)?.[1];
+  if (!sandbox || (!host && !NONO_BANNER.test(error ?? ''))) return { text: error, profile: false };
+  const where =
+    sandbox === 'nono' ? 'Add it to allow_domain in the sandbox profile.' : "Allow it in the sandbox command's rules.";
+  return {
+    text: host ? `The sandbox blocks ${host}. ${where}` : 'It stopped as the sandbox started it.',
+    profile: sandbox === 'nono',
+  };
+}
+
 function chipLabel(servers: McpServer[]): string {
   const failed = servers.filter((server) => server.state === 'failed').length;
   if (failed) return `${failed} failed`;
@@ -71,7 +89,9 @@ export function McpChip({ cardId, info }: { cardId: string; info: ChatSessionInf
           aria-label="MCP servers"
           aria-expanded={open}
           className={`flex items-center gap-1.5 h-6 px-1.5 rounded-[7px] text-[12px] shrink-0 transition-colors duration-100 ${
-            open ? 'bg-ink/[0.08] text-text-primary' : 'text-text-tertiary hover:text-text-primary hover:bg-ink/[0.06]'
+            open
+              ? 'bg-ink/[0.08] text-text-primary'
+              : `${servers.some((server) => server.state === 'failed') ? 'text-error' : 'text-text-tertiary hover:text-text-primary'} hover:bg-ink/[0.06]`
           }`}
           onClick={() => toggle(!open)}
         >
@@ -127,7 +147,7 @@ function ServerList({
           <div key={scope} className="flex flex-col pb-1 border-b border-separator">
             <div className="px-2.5 pt-2 pb-1 text-[12px] text-text-tertiary">{heading}</div>
             {rows.map((server) => (
-              <ServerRow key={server.name} cardId={cardId} agent={info.agent} server={server} />
+              <ServerRow key={server.name} cardId={cardId} info={info} server={server} />
             ))}
           </div>
         );
@@ -144,7 +164,8 @@ function ServerList({
   );
 }
 
-function ServerRow({ cardId, agent, server }: { cardId: string; agent: ChatAgentId; server: McpServer }) {
+function ServerRow({ cardId, info, server }: { cardId: string; info: ChatSessionInfo; server: McpServer }) {
+  const agent = info.agent;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = (action: McpAction) => {
@@ -164,7 +185,12 @@ function ServerRow({ cardId, agent, server }: { cardId: string; agent: ChatAgent
             act: { kind: 'approve', name: server.name } as const,
           }
         : null;
-  const detail = error ?? (server.state === 'failed' ? server.error : undefined);
+  const failed = server.state === 'failed' ? failure(server.error, info) : { profile: false };
+  const detail = error ?? failed.text;
+  const openProfile = async () => {
+    const result = await window.api.sandbox.openNonoProfile(info.projectPath);
+    if (!result.success) setError(result.error ?? 'Could not open the profile');
+  };
   return (
     <div className="group/server flex items-start gap-2 px-2.5 py-1.5 rounded-[7px] hover:bg-ink/[0.06]">
       <span className="flex-1 min-w-0">
@@ -178,6 +204,15 @@ function ServerRow({ cardId, agent, server }: { cardId: string; agent: ChatAgent
       >
         {STATE_LABELS[server.state]}
       </span>
+      {failed.profile && (
+        <button
+          type="button"
+          className="btn-secondary btn-compact !px-2.5 !py-0.5 !text-[12px] shrink-0"
+          onClick={() => void openProfile()}
+        >
+          Open profile
+        </button>
+      )}
       {action && (
         <button
           type="button"

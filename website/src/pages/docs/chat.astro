@@ -72,6 +72,10 @@ import ChatSandboxAccess from '../../components/home/ChatSandboxAccess.astro';
     to the agent's own settings, for you or the project. <strong>Sign in</strong> opens your browser.
   </p>
   <p>A project's own servers run once you approve them. Pi needs 1.0 or newer. ACP agents get none.</p>
+  <p>
+    In a sandbox, a server can only reach the hosts the sandbox allows. One that fails because its host is blocked
+    names the host; add it to <code>allow_domain</code> in the <a href="/docs/sandbox">sandbox profile</a>.
+  </p>
 
   <h2>Agents</h2>
   <p>Claude Code, Codex, Pi, OpenCode, or any ACP agent.</p>
