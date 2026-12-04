@@ -212,9 +212,9 @@ interface Live {
 
 /**
  * The work between two things said, as one line. While the turn runs, the line
- * says what it is on now and for how long; opened, it shows every step so far
- * under the turn's total, and stays open as the turn ends and it becomes the
- * fold, so nothing moves under the reader.
+ * says what it is on now and for how long; opened, it keeps saying so, with the
+ * turn's total, over every step so far, and stays open as the turn ends and it
+ * becomes the fold, so nothing moves under the reader.
  */
 function WorkFold({
   work,
@@ -243,14 +243,14 @@ function WorkFold({
   const expanded = open && expandable;
 
   let summary: ReactNode;
-  if (live && !expanded) {
+  if (live) {
     summary = (
       <>
         <span className="w-3 flex justify-center shrink-0">
           {!live.stopping && <StatusGlyph status="thinking" size={8} />}
         </span>
         <FadeLine>{live.stopping ? 'Stopping' : held}</FadeLine>
-        <Span ms={now - (since.current.get(held) ?? live.started)} />
+        <Span ms={expanded ? now - live.started : now - (since.current.get(held) ?? live.started)} />
       </>
     );
   } else {
@@ -259,7 +259,7 @@ function WorkFold({
       <>
         <Icon name={expanded ? 'caret-down' : 'caret-right'} className="w-3 h-3 shrink-0" />
         <FadeLine>{foldSummary(work)}</FadeLine>
-        <Span ms={live ? now - live.started : end - work[0].createdAt} />
+        <Span ms={end - work[0].createdAt} />
       </>
     );
   }

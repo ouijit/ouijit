@@ -190,9 +190,10 @@ describe('a turn still working', () => {
     const line = () => screen.getByRole('status', { name: 'Working' });
     expect(line().textContent).toBe('Run driver tests · 2m');
 
-    // Opened, every step so far under the turn's total; the running command shows its latest output.
+    // Opened, it still names the step, now with the turn's total, over every step so far;
+    // the running command shows its latest output.
     act(() => screen.getByRole('button', { expanded: false }).click());
-    expect(screen.getByRole('button', { name: /Ran 2 commands\s?· 7m/ })).toBeTruthy();
+    expect(line().textContent).toBe('Run driver tests · 7m');
     expect(screen.getByRole('button', { name: /Run lint\s?· 5m/ })).toBeTruthy();
     const tail = [...document.querySelectorAll('pre')].map((pre) => pre.textContent);
     expect(tail).toEqual(['two\nthree\nfour\n ✓ codex compacted']);
