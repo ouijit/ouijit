@@ -440,6 +440,8 @@ function approvalsSummary(requests: WakeRequest[]): string {
   return `Approved ${requests.length} ${noun}${requests.length === 1 ? '' : 's'} for ${whose}`;
 }
 
+type RoutineRuns = (Turn[] | 'within' | null)[];
+
 /** Turns of routine approvals in a row, as one line that opens to each. */
 function RoutineApprovals({ turns }: { turns: Turn[] }) {
   const [open, setOpen] = useState(false);
@@ -462,6 +464,57 @@ function RoutineApprovals({ turns }: { turns: Turn[] }) {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+function waitsOnReader(turn: Turn): boolean {
+  return (
+    turn.kept.some((node) => node.kind === 'request' && node.status === 'pending') ||
+    (turn.opener?.notes ?? []).some((note) => note.request?.node.status === 'pending')
+  );
+}
+
+/**
+ * Turns Ouijit woke Chat for, one after another with nothing of the reader's
+ * between, as `[start, end)` of the ones that fold away above the newest.
+ */
+function wakeRuns(turns: Turn[], routines: RoutineRuns, from: number, to: number): [number, number][] {
+  const folds: [number, number][] = [];
+  let start = -1;
+  for (let index = from; index <= to + 1; index++) {
+    const turn = turns[index];
+    if (index <= to && turn.opener?.wake && !waitsOnReader(turn)) {
+      if (start === -1) start = index;
+      continue;
+    }
+    if (start === -1) continue;
+    // The newest is a whole run of routine approvals, which draws from where it starts.
+    let newest = index - 1;
+    while (newest > start && routines[newest] === 'within') newest--;
+    if (newest > start) folds.push([start, newest]);
+    start = -1;
+  }
+  return folds;
+}
+
+/** Earlier updates in a run of them, as one line above the newest that opens to each in turn. */
+function WakeUpdates({ turns, children }: { turns: Turn[]; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const about = [...new Set(turns.flatMap((turn) => (turn.opener?.notes ?? []).map((note) => note.text)))];
+  const summary = [`${turns.length} earlier update${turns.length === 1 ? '' : 's'}`, ...about].join(' · ');
+  return (
+    <div className="min-w-0 flex flex-col gap-[22px]">
+      <button
+        type="button"
+        className="w-full min-w-0 min-h-[22px] flex items-center gap-2 text-left text-[13px] text-text-tertiary hover:text-text-primary transition-colors duration-100"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+      >
+        <Icon name={open ? 'caret-down' : 'caret-right'} className="w-3 h-3 shrink-0" />
+        <FadeLine className="flex-1">{summary}</FadeLine>
+      </button>
+      {open && children}
     </div>
   );
 }
@@ -576,7 +629,7 @@ export function ChatTurns({
 
   // Each run of routine turns shows as one line, from where it starts.
   let run: Turn[] | null = null;
-  const runs = turns.map((turn, index): Turn[] | 'within' | null => {
+  const runs: RoutineRuns = turns.map((turn, index) => {
     if (!routine(turn, open && index === turns.length - 1)) return (run = null);
     if (run) {
       run.push(turn);
@@ -598,6 +651,7 @@ export function ChatTurns({
     return layoutOf(turn, open && last, turns[index + 1]?.opener?.delivery === 'steer');
   });
   let held = false;
+  let heldAt = turns.length - 1;
   let working = false;
   const editedFrom = context.editingFrom ? turns.findIndex((turn) => turn.opener?.id === context.editingFrom) : -1;
   const shown = layouts.map((layout, index) => {
@@ -648,6 +702,7 @@ export function ChatTurns({
       afterReply = items.length;
       if (pending(piece.node)) {
         held = true;
+        heldAt = index;
         break;
       }
     }
@@ -710,9 +765,19 @@ export function ChatTurns({
     );
   });
   useEffect(() => onHeld?.(held), [held, onHeld]);
+  const folded: ReactNode[] = [...shown];
+  for (const [start, end] of wakeRuns(turns, runs, first, heldAt).reverse()) {
+    folded.splice(
+      start,
+      end - start,
+      <WakeUpdates key={`updates-${turns[start].opener!.id}`} turns={turns.slice(start, end)}>
+        {shown.slice(start, end)}
+      </WakeUpdates>,
+    );
+  }
   return (
     <div className="chat-turns min-w-0 flex flex-col gap-[22px]">
-      {shown}
+      {folded}
       {compacting && !held && (
         <WorkFold
           work={[]}

@@ -1280,3 +1280,81 @@ describe('a turn the agent is retrying', () => {
     expect(screen.queryByText(/Retrying/)).toBeNull();
   });
 });
+
+describe('updates Chat is woken for one after another', () => {
+  test('fold above the newest, open to each in order, and a message of yours starts a new run', () => {
+    const message = (id: string, text: string, wake = false): ChatNode => ({
+      kind: 'user_message',
+      id,
+      parentId: null,
+      createdAt: 0,
+      text: wake ? `Ouijit: ${text}` : text,
+      attachments: [],
+      delivery: 'prompt',
+      ...(wake && { wake: true, notes: [{ kind: 'event' as const, text }] }),
+    });
+    const reply = (id: string, text: string): ChatNode => ({
+      kind: 'assistant_message',
+      id,
+      parentId: null,
+      createdAt: 0,
+      text,
+      status: 'completed',
+    });
+    const update = (n: number, said: string) => [
+      message(`w${n}`, `PR ${n} review finished its turn`, true),
+      reply(`r${n}`, said),
+    ];
+    const live = (status: ChatSessionInfo['status'], nodes: ChatNode[]) =>
+      act(() => useChatStore.getState().adopt({ info: { ...INFO, status }, nodes, seq: 0 }));
+    const asked = [message('u1', 'Review PRs 1 to 3'), reply('a1', 'Started three reviews.')];
+    const three = [...update(1, 'PR 1 looks fine.'), ...update(2, 'PR 2 has one bug.'), ...update(3, 'PR 3 is ready.')];
+    live('idle', [...asked, ...three]);
+    render(<ChatView cardId={ID} />);
+
+    const fold = screen.getByRole('button', {
+      name: '2 earlier updates · PR 1 review finished its turn · PR 2 review finished its turn',
+    });
+    expect(screen.getByText('Started three reviews.')).toBeTruthy();
+    expect(screen.getByText('PR 3 is ready.')).toBeTruthy();
+    expect(screen.queryByText('PR 1 looks fine.')).toBeNull();
+    fireEvent.click(fold);
+    const order = ['PR 1 looks fine.', 'PR 2 has one bug.', 'PR 3 is ready.'].map((text) => screen.getByText(text));
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+
+    // One more under way joins the run, with its working line last.
+    live('running', [...asked, ...three, message('w4', 'PR 4 review finished its turn', true)]);
+    expect(screen.getByRole('button', { name: /^3 earlier updates/ })).toBeTruthy();
+    expect(screen.getByRole('status', { name: 'Working' })).toBeTruthy();
+
+    // After a message of yours, the next update stands on its own.
+    live('idle', [
+      ...asked,
+      ...three,
+      message('u2', 'Merge PR 3'),
+      reply('a2', 'Merged.'),
+      ...update(4, 'PR 4 is ready too.'),
+    ]);
+    expect(screen.getByRole('button', { name: /^2 earlier updates/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^1 earlier update/ })).toBeNull();
+    expect(screen.getByText('PR 4 is ready too.')).toBeTruthy();
+
+    // An update still waiting on you stands apart, so nothing folds over it.
+    const waiting: ChatNode = {
+      kind: 'request',
+      id: 'ask',
+      parentId: null,
+      createdAt: 0,
+      request: 'approval',
+      title: 'Push the branch',
+      options: [{ id: 'go', label: 'Allow', kind: 'allow_once' }],
+      questions: [],
+      status: 'pending',
+    };
+    live('awaiting', [...asked, ...update(1, 'PR 1 looks fine.'), message('w2', 'PR 2 asked', true), waiting]);
+    expect(screen.queryByRole('button', { name: /earlier update/ })).toBeNull();
+    expect(screen.getByText('PR 1 looks fine.')).toBeTruthy();
+  });
+});
