@@ -199,6 +199,15 @@ function ServerRow({ cardId, info, server }: { cardId: string; info: ChatSession
     <div className="group/server flex flex-col px-2.5 py-1.5 rounded-[7px] hover:bg-ink/[0.06]">
       <div className="flex items-start gap-2">
         <span className="flex-1 min-w-0 text-sm text-text-secondary truncate">{server.name}</span>
+        <button
+          type="button"
+          aria-label={`Remove ${server.name}`}
+          disabled={busy}
+          className="mt-1 shrink-0 w-0 -ml-2 overflow-hidden text-text-tertiary hover:text-text-primary opacity-0 group-hover/server:w-3 group-hover/server:ml-0 group-hover/server:opacity-100 focus-visible:w-3 focus-visible:ml-0 focus-visible:opacity-100 transition-opacity duration-100"
+          onClick={() => run({ kind: 'remove', name: server.name, scope: server.scope })}
+        >
+          <Icon name="x" className="w-3 h-3" />
+        </button>
         <span
           className={`text-[12px] mt-0.5 shrink-0 ${server.state === 'failed' ? 'text-error' : 'text-text-tertiary'}`}
         >
@@ -214,15 +223,6 @@ function ServerRow({ cardId, info, server }: { cardId: string; info: ChatSession
             {action.label}
           </button>
         )}
-        <button
-          type="button"
-          aria-label={`Remove ${server.name}`}
-          disabled={busy}
-          className="mt-1 shrink-0 w-0 -ml-2 overflow-hidden text-text-tertiary hover:text-text-primary opacity-0 group-hover/server:w-3 group-hover/server:ml-0 group-hover/server:opacity-100 focus-visible:w-3 focus-visible:ml-0 focus-visible:opacity-100 transition-opacity duration-100"
-          onClick={() => run({ kind: 'remove', name: server.name, scope: server.scope })}
-        >
-          <Icon name="x" className="w-3 h-3" />
-        </button>
       </div>
       {detail && <p className="m-0 text-[12px] leading-snug text-text-tertiary break-words line-clamp-3">{detail}</p>}
       {failed.profile && (
