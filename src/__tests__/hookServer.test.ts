@@ -859,6 +859,36 @@ describe('CODEX_WRAPPER', () => {
       expect(CODEX_WRAPPER, `pre-trust hash for ${keySuffix}`).toMatch(re);
     }
   });
+
+  test('injects only into interactive sessions, leaving the argv tools drive untouched', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-wrapper-test-'));
+    try {
+      const wrapperDir = path.join(root, 'wrapper');
+      const stubDir = path.join(root, 'stub');
+      fs.mkdirSync(wrapperDir);
+      fs.mkdirSync(stubDir);
+      fs.writeFileSync(path.join(wrapperDir, 'codex'), CODEX_WRAPPER, { mode: 0o755 });
+      fs.writeFileSync(path.join(stubDir, 'codex'), '#!/bin/bash\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+      const argvOf = (args: string[]) =>
+        execFileSync(path.join(wrapperDir, 'codex'), args, {
+          env: { PATH: `${wrapperDir}:${stubDir}:/usr/bin:/bin`, HOME: root, OUIJIT_API_URL: 'http://stub' },
+          encoding: 'utf8',
+        })
+          .replace(/\n$/, '')
+          .split('\n');
+
+      for (const args of [['app-server'], ['--version'], ['exec', '--json', 'review this']]) {
+        expect(argvOf(args), args.join(' ')).toEqual(args);
+      }
+      for (const args of [[], ['fix the bug'], ['resume', '--last']]) {
+        const argv = argvOf(args);
+        expect(argv, args.join(' ')).toContain('-c');
+        expect(argv.slice(argv.length - args.length)).toEqual(args);
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 // ── ouijit-hook → hook server integration ────────────────────────────

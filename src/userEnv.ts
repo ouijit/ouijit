@@ -155,9 +155,14 @@ async function readLoginPath(): Promise<string | undefined> {
   }
 }
 
+/** The e2e suite's PATH starts with stub agents, which the shell's own PATH would put behind real ones. */
+function keepsLaunchEnv(): boolean {
+  return process.platform === 'win32' || process.env.OUIJIT_E2E_STUB_AGENTS === '1';
+}
+
 /** At startup, before anything looks for a binary: blocking, as everything after it depends on it. */
 export function loadUserEnv(): void {
-  if (process.platform === 'win32') return;
+  if (keepsLaunchEnv()) return;
   const [shell, args] = shellCommand();
   readAt = Date.now();
   try {
@@ -181,7 +186,7 @@ export function loadUserEnv(): void {
  * started after the user exports a key has it without relaunching Ouijit.
  */
 export function refreshUserEnv(): Promise<void> {
-  if (process.platform === 'win32' || lastChanged() <= readAt) return Promise.resolve();
+  if (keepsLaunchEnv() || lastChanged() <= readAt) return Promise.resolve();
   refreshing ??= (async () => {
     const [shell, args] = shellCommand();
     readAt = Date.now();

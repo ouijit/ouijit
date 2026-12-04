@@ -544,6 +544,7 @@ export interface IpcSendContract {
   'pty:kill': { args: [ptyId: string] };
   'pty:set-label': { args: [ptyId: string, label: string] };
   'pty:set-window': { args: [] };
+  'renderer:listening': { args: [] };
 }
 
 /**

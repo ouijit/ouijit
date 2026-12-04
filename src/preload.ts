@@ -116,6 +116,7 @@ contextBridge.exposeInMainWorld('api', {
   retryClone: (projectPath: string) => typedInvoke('clone:retry', projectPath),
   onClonesChanged: (callback: (jobs: CloneJob[]) => void) => typedListen('clone:changed', callback),
   onCloneLanded: (callback: (projectPath: string) => void) => typedListen('clone:landed', callback),
+  rendererListening: () => typedSend('renderer:listening'),
   listGithubRepos: () => typedInvoke('github:user-repos'),
   resolveGithubRepo: (identity: RepoIdentity) => typedInvoke('github:resolve-repo', identity),
   showFolderPicker: (options?: FolderPickerOptions) => typedInvoke('show-folder-picker', options),
