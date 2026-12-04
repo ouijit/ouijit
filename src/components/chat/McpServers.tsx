@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { Icon } from '../terminal/Icon';
 import { MenuPopover } from '../ui/Menu';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
@@ -47,14 +47,20 @@ const REFUSED_HOST = /host (\S+?)(?::\d+)? is not in the allowlist/;
 const NONO_BANNER = /^nono v\d/;
 
 /** Why a server failed, in words the reader can act on where the sandbox is the cause. */
-function failure(error: string | undefined, info: ChatSessionInfo): { text?: string; profile: boolean } {
+function failure(error: string | undefined, info: ChatSessionInfo): { text?: ReactNode; profile: boolean } {
   const sandbox = info.sandbox?.provider;
   const host = error?.match(REFUSED_HOST)?.[1];
   if (!sandbox || (!host && !NONO_BANNER.test(error ?? ''))) return { text: error, profile: false };
   const where =
     sandbox === 'nono' ? 'Add it to allow_domain in the sandbox profile.' : "Allow it in the sandbox command's rules.";
   return {
-    text: host ? `The sandbox blocks ${host}. ${where}` : 'It stopped as the sandbox started it.',
+    text: host ? (
+      <>
+        The sandbox blocks <span className="whitespace-nowrap">{host}</span>. {where}
+      </>
+    ) : (
+      'It stopped as the sandbox started it.'
+    ),
     profile: sandbox === 'nono',
   };
 }
@@ -89,9 +95,7 @@ export function McpChip({ cardId, info }: { cardId: string; info: ChatSessionInf
           aria-label="MCP servers"
           aria-expanded={open}
           className={`flex items-center gap-1.5 h-6 px-1.5 rounded-[7px] text-[12px] shrink-0 transition-colors duration-100 ${
-            open
-              ? 'bg-ink/[0.08] text-text-primary'
-              : `${servers.some((server) => server.state === 'failed') ? 'text-error' : 'text-text-tertiary hover:text-text-primary'} hover:bg-ink/[0.06]`
+            open ? 'bg-ink/[0.08] text-text-primary' : 'text-text-tertiary hover:text-text-primary hover:bg-ink/[0.06]'
           }`}
           onClick={() => toggle(!open)}
         >
@@ -198,21 +202,21 @@ function ServerRow({ cardId, info, server }: { cardId: string; info: ChatSession
         {detail && (
           <span className="block text-[12px] leading-snug text-text-tertiary break-words line-clamp-3">{detail}</span>
         )}
+        {failed.profile && (
+          <button
+            type="button"
+            className="btn-secondary btn-compact !px-2.5 !py-0.5 !text-[12px] mt-1.5"
+            onClick={() => void openProfile()}
+          >
+            Open profile
+          </button>
+        )}
       </span>
       <span
         className={`text-[12px] mt-0.5 shrink-0 ${server.state === 'failed' ? 'text-error' : 'text-text-tertiary'}`}
       >
         {STATE_LABELS[server.state]}
       </span>
-      {failed.profile && (
-        <button
-          type="button"
-          className="btn-secondary btn-compact !px-2.5 !py-0.5 !text-[12px] shrink-0"
-          onClick={() => void openProfile()}
-        >
-          Open profile
-        </button>
-      )}
       {action && (
         <button
           type="button"

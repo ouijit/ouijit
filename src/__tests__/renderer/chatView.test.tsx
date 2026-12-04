@@ -1236,7 +1236,11 @@ describe('MCP servers', () => {
       );
     sandboxed('nono');
     expect(
-      menu().getByText('The sandbox blocks oauth.posthog.com. Add it to allow_domain in the sandbox profile.'),
+      menu().getByText(
+        (_, el) =>
+          el?.textContent === 'The sandbox blocks oauth.posthog.com. Add it to allow_domain in the sandbox profile.' &&
+          el.children.length > 0,
+      ),
     ).toBeTruthy();
     expect(menu().getByText('It stopped as the sandbox started it.')).toBeTruthy();
     expect(menu().queryByText(/Capabilities/)).toBeNull();
@@ -1244,7 +1248,11 @@ describe('MCP servers', () => {
     expect(window.api.sandbox.openNonoProfile).toHaveBeenCalledWith('/p');
     sandboxed('custom');
     expect(
-      menu().getByText("The sandbox blocks oauth.posthog.com. Allow it in the sandbox command's rules."),
+      menu().getByText(
+        (_, el) =>
+          el?.textContent === "The sandbox blocks oauth.posthog.com. Allow it in the sandbox command's rules." &&
+          el.children.length > 0,
+      ),
     ).toBeTruthy();
     expect(menu().queryByRole('button', { name: 'Open profile' })).toBeNull();
   });
