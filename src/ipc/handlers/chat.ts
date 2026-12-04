@@ -11,7 +11,6 @@ import {
   installHomeChat,
   newHomeChat,
   onHomeChatChange,
-  purgeHomeChat,
   renameHomeChat,
   restoreHomeChat,
   reconfigureHomeChats,
@@ -20,7 +19,7 @@ import {
   switchHomeChat,
   trashHomeChat,
 } from '../../chat/homeChat';
-import { listTrash, purgeTrash } from '../../trash';
+import { listTrash, purgeChat, purgeTrash } from '../../trash';
 import { purgeTask } from '../../taskTrash';
 import {
   answered,
@@ -44,7 +43,7 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
   typedHandle('chat:list-live', () => chatHost.list());
   typedHandle('chat:since', (id, seq) => chatHost.since(id, seq));
   typedHandle('chat:latest-for-task', (projectPath, taskId) => chatHost.latestForTask(projectPath, taskId));
-  typedHandle('chat:task-chats', (projectPath) => chatHost.taskChats(projectPath));
+  typedHandle('chat:card-chats', (projectPath) => chatHost.cardChats(projectPath));
   typedHandle('chat:prompt', async (id, input, delivery) => {
     const messageId = await chatHost.prompt(id, input, delivery);
     if (input.typed) void userTookOver(id, input.text);
@@ -75,6 +74,8 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
   typedHandle('chat:backgroundOutput', (id, taskId) => chatHost.backgroundOutput(id, taskId));
   typedHandle('chat:fork', (id) => chatHost.fork(id));
   typedHandle('chat:stop', (id) => chatHost.stop(id));
+  typedHandle('chat:trash', (id) => chatHost.trashProjectChat(id));
+  typedHandle('chat:restore', (id) => chatHost.restoreProjectChat(id));
   installHomeChatWakes();
   installHomeChat();
   onHomeChatChange((state) => typedPush(mainWindow, 'homeChat:changed', state));
@@ -93,7 +94,7 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
   typedHandle('trash:purge-task', (projectPath, taskNumber) =>
     purgeTask(projectPath, taskNumber, { deleteBranch: true }),
   );
-  typedHandle('trash:purge-chat', (id) => purgeHomeChat(id));
+  typedHandle('trash:purge-chat', (id) => purgeChat(id));
   typedHandle('trash:empty', () => purgeTrash({ all: true }));
   typedHandle('homeChat:wake', (event, text, note, about) =>
     wakeFollower(event, text, { kind: 'event', text: note }, about ? taskSubject(about) : null),

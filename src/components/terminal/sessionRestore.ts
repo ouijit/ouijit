@@ -11,6 +11,7 @@ import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { addProjectTerminal } from './terminalActions';
 import { addChatCard } from '../chat/chatActions';
+import { terminalInstances } from './terminalRegistry';
 import { suspendSnapshotSaves, resumeSnapshotSaves, snapshotRecency, rememberSnapshotViews } from './sessionSnapshot';
 import type { LastSessionSnapshot, Project, SnapshotTerminal, TaskStatus } from '../../types';
 
@@ -46,7 +47,7 @@ export async function listRestorable(snapshot: LastSessionSnapshot): Promise<Res
   const out: RestorableEntry[] = [];
   for (const t of snapshot.terminals) {
     const project = projectByPath.get(t.projectPath);
-    if (!project) continue;
+    if (!project || isProjectChat(t)) continue;
 
     let taskName: string | null = null;
     let taskStatus: TaskStatus | null = null;
@@ -68,6 +69,34 @@ export async function listRestorable(snapshot: LastSessionSnapshot): Promise<Res
     });
   }
   return out;
+}
+
+/** A chat on a project with no task, which comes back at launch on its own rather than from the resume banner. */
+export function isProjectChat(terminal: SnapshotTerminal): terminal is SnapshotTerminal & { ptyId: string } {
+  return terminal.surface === 'chat' && terminal.taskNumber == null && !!terminal.ptyId;
+}
+
+/** The project chats open at quit, back as cards with their transcripts; each one's agent starts once it is shown. */
+export async function restoreProjectChats(snapshot: LastSessionSnapshot): Promise<void> {
+  const projects = new Set(useAppStore.getState().projects.map((p) => p.path));
+  const chats = snapshotRecency(snapshot).filter(
+    (t) => isProjectChat(t) && projects.has(t.projectPath) && !terminalInstances.has(t.ptyId),
+  );
+  suspendSnapshotSaves();
+  try {
+    for (const chat of chats.reverse()) {
+      await addChatCard(chat.projectPath, {
+        id: chat.ptyId,
+        agent: chat.chatAgent,
+        sandbox: chat.sandboxProvider,
+        label: chat.label ?? undefined,
+        initialUiState: chat.ui,
+        dormant: true,
+      });
+    }
+  } finally {
+    resumeSnapshotSaves();
+  }
 }
 
 export function summarizeRestorable(entries: RestorableEntry[]): RestoreCounts {
@@ -160,6 +189,9 @@ export async function restoreSession(snapshot: LastSessionSnapshot, entries: Res
       }
     }
 
+    for (const t of snapshot.terminals) {
+      if (isProjectChat(t) && terminalInstances.has(t.ptyId)) renamed.set(t.ptyId, t.ptyId);
+    }
     rememberSnapshotViews(snapshot, renamed);
     const active = snapshot.activeProjectPath;
     if (appView) {

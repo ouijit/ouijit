@@ -14,6 +14,7 @@ import { ChatHost } from '../../../chat/host';
 import { CLI_REFERENCE } from '../../../hookServer';
 import { getCliReferencePath } from '../../../cliReferencePath';
 import { getDriver } from '../../../chat/drivers';
+import { listTrash, purgeChat } from '../../../trash';
 import { _resetCacheForTesting, getChatRepo, setGlobalSetting } from '../../../db';
 import { NO_CAPABILITIES, pendingRequests } from '../../../chat/model';
 import type { ChatAgentId, ChatNode, ChatSnapshot, RequestNode, ToolCallNode } from '../../../chat/model';
@@ -594,22 +595,51 @@ describe.each(['codex', 'pi', 'opencode'] as const)('%s compacted', (agent) => {
   );
 });
 
-describe("a task's chats", () => {
+describe("a project's chats", () => {
   // Replays the first turn of the plain claude cassette, which a recording here would overwrite.
   test.skipIf(recording || !fs.existsSync(cassettePath('claude')))(
-    'are listed by what was first asked in each, leaving out one where nothing was asked yet',
+    "are listed by what was first asked in each, its tasks' and its own, and its own go to the trash and back",
     async () => {
       const cwd = repo();
       const host = new ChatHost({ spawnProcess: replayingSpawn(loadCassettes('claude')) });
       const stop = approveEverything(host);
-      await host.start({ id: 'pty-task-chat', agent: 'claude', projectPath: cwd, cwd, taskId: 7 });
-      expect(host.taskChats(cwd)).toEqual([]);
-      await host.prompt('pty-task-chat', { text: PROMPT });
-      await until(host, 'pty-task-chat', (s) => s.info.status === 'idle' && s.nodes.length > 1, timeout);
+      for (const [id, taskId] of [
+        ['pty-task-chat', 7],
+        ['pty-project-chat', null],
+      ] as const) {
+        await host.start({ id, agent: 'claude', projectPath: cwd, cwd, taskId });
+        expect(host.cardChats(cwd).map((c) => c.id)).not.toContain(id);
+        await host.prompt(id, { text: PROMPT });
+        await until(host, id, (s) => s.info.status === 'idle' && s.nodes.length > 1, timeout);
+      }
       await host.stop('pty-task-chat');
-      expect(host.taskChats(cwd)).toEqual([
-        expect.objectContaining({ id: 'pty-task-chat', taskId: 7, agent: 'claude', firstMessage: PROMPT }),
+      const listed = (taskId: number | null) =>
+        expect.objectContaining({ taskId, agent: 'claude', firstMessage: PROMPT });
+      expect(host.cardChats(cwd)).toEqual(expect.arrayContaining([listed(7), listed(null)]));
+
+      // Only a project's own chat goes to the trash alone: a task's goes with its task.
+      await expect(host.trashProjectChat('pty-task-chat')).rejects.toThrow();
+      await host.trashProjectChat('pty-project-chat');
+      expect(host.isLive('pty-project-chat')).toBe(false);
+      expect(host.cardChats(cwd).map((c) => c.id)).toEqual(['pty-task-chat']);
+      expect(listTrash().chats).toEqual([
+        expect.objectContaining({ id: 'pty-project-chat', title: PROMPT, projectPath: cwd, messages: 1 }),
       ]);
+
+      host.restoreProjectChat('pty-project-chat');
+      expect(listTrash().chats).toEqual([]);
+      expect(
+        host
+          .cardChats(cwd)
+          .map((c) => c.id)
+          .sort(),
+      ).toEqual(['pty-project-chat', 'pty-task-chat']);
+
+      // Deleted for good only from the trash.
+      await host.trashProjectChat('pty-project-chat');
+      await purgeChat('pty-project-chat');
+      expect(getChatRepo().get('pty-project-chat')).toBeUndefined();
+      expect(host.cardChats(cwd).map((c) => c.id)).toEqual(['pty-task-chat']);
       stop();
     },
     timeout * 2,

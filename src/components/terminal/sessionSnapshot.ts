@@ -67,6 +67,17 @@ export function uiFor(term: RegisteredTerminal): SnapshotTerminalUi {
   };
 }
 
+let carried: SnapshotTerminal[] = [];
+
+/**
+ * The last launch's terminals the resume banner still offers. Saves keep them
+ * until it is answered, since a save made meanwhile replaces the snapshot it
+ * reads them from.
+ */
+export function carryIntoSnapshot(terminals: SnapshotTerminal[]): void {
+  carried = terminals;
+}
+
 export function gatherSnapshot(): LastSessionSnapshot {
   const termStore = useTerminalStore.getState();
   const appStore = useAppStore.getState();
@@ -96,6 +107,9 @@ export function gatherSnapshot(): LastSessionSnapshot {
       recencyRank: terminals.length,
       ui: uiFor(term),
     });
+  }
+  for (const term of carried) {
+    if (!(term.ptyId && terminalInstances.has(term.ptyId))) terminals.push({ ...term, recencyRank: terminals.length });
   }
 
   return {
@@ -266,15 +280,16 @@ export async function readSnapshot(): Promise<LastSessionSnapshot | null> {
   }
 }
 
-export async function clearSnapshot(): Promise<void> {
-  // Cancel any pending save so it doesn't fire after the clear and re-populate
-  // the key with the just-restored state.
+/** Once the resume banner is answered, what is open now is all the next launch brings back. */
+export async function settleSnapshot(): Promise<void> {
+  carried = [];
   if (saveTimer) {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
   try {
-    await window.api.globalSettings.set(SNAPSHOT_KEY, '');
+    const snapshot = gatherSnapshot();
+    await window.api.globalSettings.set(SNAPSHOT_KEY, snapshot.terminals.length > 0 ? JSON.stringify(snapshot) : '');
   } catch {
     /* best-effort */
   }

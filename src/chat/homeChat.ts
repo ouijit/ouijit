@@ -22,7 +22,6 @@ import {
   type HomeChatState,
   type HomeChatSummary,
 } from './preferences';
-import type { TrashedChatSummary } from '../trashTypes';
 import { stillWorking, type ChatSessionInfo, type ChatSnapshot } from './model';
 
 export { homeChatDir };
@@ -238,8 +237,7 @@ async function restartConversation(id: string): Promise<void> {
 export async function trashHomeChat(id: string): Promise<HomeChatState> {
   if (!isHomeChat(id)) throw new Error(`Not one of Chat's conversations: ${id}`);
   const wasCurrent = (await currentHomeChatId()) === id;
-  await chatHost.stop(id);
-  getChatRepo().trash(id, new Date().toISOString());
+  await chatHost.trash(id);
   if (wasCurrent) {
     const next = getChatRepo().listHome()[0]?.id ?? newId();
     await choose(next);
@@ -263,17 +261,6 @@ export async function purgeHomeChat(id: string): Promise<void> {
   await chatHost.discard(id);
   deleteGlobalSetting(homeChatPanelsKey(id));
   await trashFolder(conversationDir(id));
-}
-
-export function listTrashedHomeChats(): TrashedChatSummary[] {
-  return getChatRepo()
-    .listTrashedHome()
-    .map((row) => ({
-      id: row.id,
-      title: (JSON.parse(row.info) as ChatSessionInfo).label || UNTITLED_CHAT,
-      trashedAt: row.trashed_at!,
-      messages: getChatRepo().messageCount(row.id),
-    }));
 }
 
 export async function renameHomeChat(id: string, title: string): Promise<void> {

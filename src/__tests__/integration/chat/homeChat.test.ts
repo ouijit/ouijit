@@ -17,7 +17,6 @@ import {
   homeChatState,
   installHomeChat,
   isHomeChat,
-  listTrashedHomeChats,
   newHomeChat,
   reconfigureHomeChats,
   restoreHomeChat,
@@ -25,7 +24,7 @@ import {
   switchHomeChat,
   trashHomeChat,
 } from '../../../chat/homeChat';
-import { purgeTrash } from '../../../trash';
+import { listTrash, purgeTrash } from '../../../trash';
 import { follow, installHomeChatWakes, sessionSubject, unfollow, wakeFollower } from '../../../chat/wake';
 import { HOME_CHAT_SETTING_KEYS, UNTITLED_CHAT } from '../../../chat/preferences';
 import { pendingRequests, type ChatAgentId, type ChatSnapshot, type UserMessageNode } from '../../../chat/model';
@@ -235,7 +234,7 @@ describe.each(AGENTS)('the app-wide chat on %s', (agent) => {
       expect(isHomeChat(afterDelete.currentId) && afterDelete.currentId !== HOME_CHAT_ID).toBe(true);
       await until(afterDelete.currentId, (s) => s.info.status === 'idle');
       expect(chatHost.snapshot(afterDelete.currentId)!.nodes).toEqual([]);
-      expect(listTrashedHomeChats().map((c) => c.id)).toEqual(expect.arrayContaining([HOME_CHAT_ID, fresh.info.id]));
+      expect(listTrash().chats.map((c) => c.id)).toEqual(expect.arrayContaining([HOME_CHAT_ID, fresh.info.id]));
       await expect(switchHomeChat(HOME_CHAT_ID)).rejects.toThrow();
 
       const restored = await restoreHomeChat(HOME_CHAT_ID);

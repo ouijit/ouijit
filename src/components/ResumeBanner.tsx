@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { readSnapshot, clearSnapshot } from './terminal/sessionSnapshot';
+import { readSnapshot, settleSnapshot } from './terminal/sessionSnapshot';
 import {
   listRestorable,
   restoreSession,
@@ -63,7 +63,7 @@ export function ResumeBanner() {
       if (cancelled) return;
       if (list.length === 0) {
         // Nothing left worth restoring — clear silently.
-        await clearSnapshot();
+        await settleSnapshot();
         return;
       }
       setSnapshot(snap);
@@ -101,14 +101,14 @@ export function ResumeBanner() {
     try {
       await restoreSession(snapshot, entries);
     } finally {
-      await clearSnapshot();
+      await settleSnapshot();
       setDismissed(true);
     }
   };
 
   const handleDismiss = async () => {
     setDismissed(true);
-    await clearSnapshot();
+    await settleSnapshot();
     await returnToLastAppView();
   };
 

@@ -13,6 +13,7 @@ import { BranchFromTaskDialog } from '../dialogs/BranchFromTaskDialog';
 import { useChatStore } from '../../stores/chatStore';
 import { taskEntries } from '../kanban/taskMenu';
 import { renameTerminal } from '../terminal/terminalActions';
+import { trashProjectChat } from '../chat/chatActions';
 import { loadTasks, useProjectConfig } from '../../stores/projectDataStore';
 import { useExperimentalStore } from '../../stores/experimentalStore';
 
@@ -428,7 +429,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
           trackers: { github, linear },
           openTerminal: (provider) => void openTaskTerminal(projectPath, task, provider),
           openSession: (surface, place) => void openTaskSession(projectPath, task, surface, place),
-          chats: useChatStore.getState().taskChats[projectPath],
+          chats: useChatStore.getState().cardChats[projectPath],
           openChat: (chat) => void openTaskChat(projectPath, task, chat),
           showTerminal: (id) => void focusTerminal(id),
           branchFrom: () => setBranchingFrom(true),
@@ -709,6 +710,9 @@ function ShellRow({ ptyId, underTag, shown, onScreen, now, at, pick, rowMenu }: 
           items={[
             { label: 'Rename', icon: 'pencil-simple', onClick: () => setRenaming(true) },
             ...selectionEntries([ptyId], () => setTagging({ x: menu.x, y: menu.y })),
+            ...(chat
+              ? [{ label: 'Delete', icon: 'trash', danger: true, onClick: () => void trashProjectChat(ptyId) }]
+              : []),
           ]}
           onClose={closeMenu}
         />

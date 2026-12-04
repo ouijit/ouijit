@@ -41,11 +41,11 @@ export class ChatRepo {
       .all(projectPath, taskId) as ChatSessionRow[];
   }
 
-  /** Every task's chats in a project, most recently active first. */
-  listTaskChats(projectPath: string): ChatSessionRow[] {
+  /** Every card's chat in a project, its tasks' and its own, most recently active first. */
+  listCardChats(projectPath: string): ChatSessionRow[] {
     return this.db
       .prepare(
-        "SELECT * FROM chat_sessions WHERE project_path = ? AND role = 'card' AND task_id IS NOT NULL AND trashed_at IS NULL ORDER BY updated_at DESC",
+        "SELECT * FROM chat_sessions WHERE project_path = ? AND role = 'card' AND trashed_at IS NULL ORDER BY updated_at DESC",
       )
       .all(projectPath) as ChatSessionRow[];
   }
@@ -57,10 +57,13 @@ export class ChatRepo {
       .all() as ChatSessionRow[];
   }
 
-  /** Chat's conversations in the trash, most recently trashed first. A task's chats go with their task instead. */
-  listTrashedHome(): ChatSessionRow[] {
+  /**
+   * Chat's conversations and projects' own chats in the trash, most recently
+   * trashed first. A task's chats go with their task instead.
+   */
+  listTrashed(): ChatSessionRow[] {
     return this.db
-      .prepare("SELECT * FROM chat_sessions WHERE role = 'home' AND trashed_at IS NOT NULL ORDER BY trashed_at DESC")
+      .prepare('SELECT * FROM chat_sessions WHERE task_id IS NULL AND trashed_at IS NOT NULL ORDER BY trashed_at DESC')
       .all() as ChatSessionRow[];
   }
 

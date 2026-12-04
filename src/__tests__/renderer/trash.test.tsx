@@ -79,9 +79,19 @@ describe('the Trash section', () => {
           trashedAt: new Date().toISOString(),
         },
       ],
-      chats: [{ id: 'home-1', title: 'Automatic nono sandboxing', trashedAt: new Date().toISOString(), messages: 14 }],
+      chats: [
+        { id: 'home-1', title: 'Automatic nono sandboxing', trashedAt: new Date().toISOString(), messages: 14 },
+        {
+          id: 'pty-1',
+          title: 'Sketch the checklist',
+          trashedAt: new Date().toISOString(),
+          messages: 1,
+          projectPath: PROJECT,
+        },
+      ],
       retentionDays: 30,
     });
+    useAppStore.setState({ projects: [{ path: PROJECT, name: 'Project' }] });
     render(
       <>
         <TrashSettingsSection />
@@ -104,5 +114,12 @@ describe('the Trash section', () => {
     expect(within(chat).getByText(/14 messages/)).toBeTruthy();
     fireEvent.click(within(chat).getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(window.api.homeChat.restore).toHaveBeenCalledWith('home-1'));
+
+    // A project's own chat names its project, and goes back to that project's earlier chats.
+    const projectChat = screen.getByText('Sketch the checklist').closest('[data-testid=trash-row]') as HTMLElement;
+    expect(within(projectChat).getByText(/^Project · 1 message · today$/)).toBeTruthy();
+    fireEvent.click(within(projectChat).getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(window.api.chat.restore).toHaveBeenCalledWith('pty-1'));
+    expect(window.api.chat.cardChats).toHaveBeenCalledWith(PROJECT);
   });
 });

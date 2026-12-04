@@ -6,7 +6,7 @@ import { type NodeContext } from './ChatNodes';
 import { ChatTurns, RevealHeld, turnSizes } from './ChatTurns';
 import { useBackgroundBar } from './ChatBackground';
 import { ChatComposer } from './ChatComposer';
-import { sendHeldPrompt } from './chatActions';
+import { sendHeldPrompt, wakeDormantChat } from './chatActions';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
 import { restartHomeChat } from './homeChatActions';
 import { useStickToBottom } from './useStickToBottom';
@@ -107,6 +107,7 @@ export function ChatView({
   aboveComposer?: ReactNode;
 }) {
   const session = useSession(cardId);
+  useLayoutEffect(() => wakeDormantChat(cardId), [cardId]);
   const [held, setHeld] = useState(false);
   const nodes = session?.nodes;
   const lastSent = nodes?.findLast((node) => node.kind === 'user_message' && !node.wake)?.id;

@@ -19,7 +19,7 @@ import type {
   ChatSnapshot,
   McpAction,
   SequencedChatEvent,
-  TaskChatSummary,
+  CardChatSummary,
 } from './chat/model';
 import type { DriverProbe } from './agents';
 import type { ChatDelivery, ChatStartOptions } from './chat/startOptions';
@@ -416,7 +416,7 @@ export interface ChatAPI {
   listLive(): Promise<ChatSessionInfo[]>;
   since(id: string, seq: number): Promise<SequencedChatEvent[] | null>;
   latestForTask(projectPath: string, taskId: number): Promise<ChatSnapshot | null>;
-  taskChats(projectPath: string): Promise<TaskChatSummary[]>;
+  cardChats(projectPath: string): Promise<CardChatSummary[]>;
   prompt(
     id: string,
     input: { text: string; attachments?: ChatAttachment[]; typed?: boolean },
@@ -438,6 +438,8 @@ export interface ChatAPI {
   backgroundOutput(id: string, taskId: string): Promise<string | null>;
   fork(id: string): Promise<ChatSnapshot>;
   stop(id: string): Promise<void>;
+  trash(id: string): Promise<void>;
+  restore(id: string): Promise<void>;
   onEvent(callback: (sessionId: string, event: SequencedChatEvent) => void): () => void;
 }
 

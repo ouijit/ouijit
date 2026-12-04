@@ -9,6 +9,7 @@ import {
   storedSandbox,
   storedSnapshot,
 } from './sessionStore';
+import type { ChatSessionRow } from '../db/repos/chatRepo';
 import { resolveSandbox } from '../sandbox/resolve';
 import { revokeToken } from '../apiAuth';
 import { removeUntouchedProjectProfile } from '../sandbox/nono/profile';
@@ -30,7 +31,7 @@ import {
   type SequencedChatEvent,
   type UserMessageNode,
   type WakeNote,
-  type TaskChatSummary,
+  type CardChatSummary,
 } from './model';
 import { chatLog, settled, HostedSession, type ChatListener } from './hostedSession';
 import { launch, spawnAgent } from './sessionLaunch';
@@ -137,22 +138,27 @@ export class ChatHost {
     return this.since(id, seq);
   }
 
-  /** A project's task chats, by the first thing the user asked in each; one with nothing asked yet is left out. */
-  taskChats(projectPath: string): TaskChatSummary[] {
+  firstAsked(id: string): string | null {
+    const asked = this.snapshot(id)?.nodes.find(
+      (node): node is UserMessageNode => node.kind === 'user_message' && !node.wake,
+    );
+    return asked?.text ?? null;
+  }
+
+  /** A project's card chats, by the first thing the user asked in each; one with nothing asked yet is left out. */
+  cardChats(projectPath: string): CardChatSummary[] {
     return getChatRepo()
-      .listTaskChats(projectPath)
+      .listCardChats(projectPath)
       .flatMap((row) => {
-        const asked = this.snapshot(row.id)?.nodes.find(
-          (node): node is UserMessageNode => node.kind === 'user_message' && !node.wake,
-        );
-        if (!asked || row.task_id === null || !isChatAgentId(row.agent)) return [];
+        const asked = this.firstAsked(row.id);
+        if (asked === null || !isChatAgentId(row.agent)) return [];
         return [
           {
             id: row.id,
             taskId: row.task_id,
             agent: row.agent,
             sandbox: storedSandbox(row),
-            firstMessage: asked.text,
+            firstMessage: asked,
             updatedAt: row.updated_at,
           },
         ];
@@ -485,6 +491,23 @@ export class ChatHost {
     removeUntouchedProjectProfile(sandbox.settings);
   }
 
+  async trash(id: string): Promise<void> {
+    await this.stop(id);
+    getChatRepo().trash(id, new Date().toISOString());
+  }
+
+  async trashProjectChat(id: string): Promise<void> {
+    const info = this.snapshot(id)?.info;
+    if (info?.role !== 'card' || info.taskId !== null) throw new Error(`Not a project's chat: ${id}`);
+    await this.trash(id);
+  }
+
+  restoreProjectChat(id: string): void {
+    const row = storedRow(id);
+    if (!isProjectChat(row) || !row.trashed_at) throw new Error(`No chat ${id} in the trash`);
+    getChatRepo().restore(id);
+  }
+
   async discard(id: string): Promise<void> {
     await this.stop(id);
     getChatRepo().delete(id);
@@ -505,6 +528,11 @@ export class ChatHost {
     this.sessions.clear();
     for (const session of ended) this.releaseChatProfile(session);
   }
+}
+
+/** A card's chat on its project alone, with no task to go to the trash with. */
+export function isProjectChat(row: ChatSessionRow | undefined): row is ChatSessionRow {
+  return row?.role === 'card' && row.task_id === null;
 }
 
 export const chatHost = new ChatHost();

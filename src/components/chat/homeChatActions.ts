@@ -56,6 +56,23 @@ export async function newHomeChat(): Promise<void> {
   }
 }
 
+export function confirmChatTrash(title: string): Promise<boolean> {
+  return useUIStore.getState().requestConfirm({
+    title: `Move “${title}” to the trash?`,
+    lines: ['It goes to the trash with its whole conversation.', 'Restore it from Settings › Trash within 30 days.'],
+    confirmLabel: 'Move to Trash',
+  });
+}
+
+export function chatTrashed(undo: () => void): void {
+  useProjectStore.getState().addToast('Conversation moved to trash', {
+    type: 'success',
+    durationMs: 8000,
+    actionLabel: 'Undo',
+    onAction: undo,
+  });
+}
+
 /**
  * To the trash, confirmed first when it holds a conversation, and undoable
  * for a few seconds after. One is listed only once it has been asked
@@ -63,26 +80,14 @@ export async function newHomeChat(): Promise<void> {
  */
 export async function deleteHomeChat(id: string): Promise<void> {
   const chat = useHomeChatStore.getState().chats.find((c) => c.id === id);
-  if (chat) {
-    const confirmed = await useUIStore.getState().requestConfirm({
-      title: `Move “${chat.title}” to the trash?`,
-      lines: ['It goes to the trash with its whole conversation.', 'Restore it from Settings › Trash within 30 days.'],
-      confirmLabel: 'Move to Trash',
-    });
-    if (!confirmed) return;
-  }
+  if (chat && !(await confirmChatTrash(chat.title))) return;
   try {
     useHomeChatStore.getState().set(await window.api.homeChat.delete(id));
   } catch (error) {
     useProjectStore.getState().addToast(String(error), 'error');
     return;
   }
-  useProjectStore.getState().addToast('Conversation moved to trash', {
-    type: 'success',
-    durationMs: 8000,
-    actionLabel: 'Undo',
-    onAction: () => void restoreHomeChat(id),
-  });
+  chatTrashed(() => void restoreHomeChat(id));
   useChatStore.getState().forget(id);
   disposeHomePanelHost(id);
 }

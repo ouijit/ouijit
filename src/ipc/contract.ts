@@ -112,7 +112,7 @@ import type {
   ChatSnapshot,
   McpAction,
   SequencedChatEvent,
-  TaskChatSummary,
+  CardChatSummary,
 } from '../chat/model';
 import type { ChatDelivery, ChatStartOptions } from '../chat/startOptions';
 import type { HomeChatState, TaskRef, WakeEvent } from '../chat/preferences';
@@ -481,7 +481,7 @@ export interface IpcInvokeContract {
   'chat:list-live': { args: []; return: ChatSessionInfo[] };
   'chat:since': { args: [id: string, seq: number]; return: SequencedChatEvent[] | null };
   'chat:latest-for-task': { args: [projectPath: string, taskId: number]; return: ChatSnapshot | null };
-  'chat:task-chats': { args: [projectPath: string]; return: TaskChatSummary[] };
+  'chat:card-chats': { args: [projectPath: string]; return: CardChatSummary[] };
   'chat:prompt': {
     args: [
       id: string,
@@ -507,6 +507,9 @@ export interface IpcInvokeContract {
   'chat:fork': { args: [id: string]; return: ChatSnapshot };
   /** Stop the agent and keep the transcript; resolves once it has exited. */
   'chat:stop': { args: [id: string]; return: void };
+  /** A project's own chat, not a task's: those go with their task. */
+  'chat:trash': { args: [id: string]; return: void };
+  'chat:restore': { args: [id: string]; return: void };
   /** The app-wide chat, started or resumed under its settings. */
   'homeChat:start': { args: []; return: ChatSnapshot };
   /** Restart its agent on the same conversation, after its settings changed. */

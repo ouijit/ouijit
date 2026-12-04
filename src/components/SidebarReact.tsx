@@ -30,7 +30,16 @@ import { StatusGlyph } from './terminal/StatusDot';
 import { Tooltip } from './ui/Tooltip';
 import { HistoryArrows } from './HistoryArrows';
 import { FadeLine } from './ui/FadeLine';
-import { openProject, openProjectChat, openProjectPage, openShell, openTaskTerminal } from './navigation';
+import {
+  openProject,
+  openProjectChat,
+  openProjectPage,
+  openShell,
+  openTaskTerminal,
+  reopenProjectChat,
+} from './navigation';
+import { closedChats, earlierChatsEntry } from './kanban/taskMenu';
+import { loadCardChats, useChatStore } from '../stores/chatStore';
 import { isModKey } from '../utils/modKey';
 import { openTaskSheet } from '../utils/openTaskComposer';
 import { ContextMenu, type ContextMenuEntry, type ContextMenuItem } from './ui/ContextMenu';
@@ -647,6 +656,7 @@ function ProjectGroup({ project }: { project: Project }) {
   const config = useProjectDataStore((s) => s.configByProject[project.path]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const chatEnabled = useHomeChatStore((s) => s.enabled);
+  const earlierChats = useChatStore((s) => s.cardChats[project.path]);
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: project.path });
 
   // Everything the row's own buttons do not: the other pages, a shell, and removal.
@@ -678,6 +688,7 @@ function ProjectGroup({ project }: { project: Project }) {
             icon: 'chat-circle',
             onClick: () => void openProjectChat(project.path, backend),
           })),
+          ...earlierChatsEntry(closedChats(earlierChats, null), (chat) => void reopenProjectChat(project.path, chat)),
         ]
       : []),
     ...(ptyIds.length > 0
@@ -693,6 +704,7 @@ function ProjectGroup({ project }: { project: Project }) {
   ];
   const openMenuAt = (x: number, y: number) => {
     if (!config) void loadProjectConfig(project.path);
+    void loadCardChats(project.path);
     setMenu({ x, y });
   };
 

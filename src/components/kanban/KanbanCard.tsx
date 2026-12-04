@@ -132,7 +132,7 @@ export const KanbanCard = memo(function KanbanCard({
     }
   }, []);
 
-  const taskChats = useChatStore((st) => st.taskChats[projectPath]);
+  const cardChats = useChatStore((st) => st.cardChats[projectPath]);
   const terminalContextMenuItems = useMemo((): ContextMenuEntry[] => {
     if (!terminalContextMenu) return [];
     return [
@@ -186,7 +186,7 @@ export const KanbanCard = memo(function KanbanCard({
       trackers: { github: githubEnabled, linear: linearEnabled },
       openTerminal: (provider) => onOpenTerminal(task, provider),
       openSession: (surface, place) => void openTaskSession(projectPath, task, surface, place),
-      chats: taskChats,
+      chats: cardChats,
       openChat: (chat) => void openTaskChat(projectPath, task, chat),
       showTerminal: onSwitchToTerminal,
       branchFrom: () => setBranchFromDialog(true),
@@ -204,7 +204,7 @@ export const KanbanCard = memo(function KanbanCard({
     onSwitchToTerminal,
     onOpenTerminal,
     handleStartRenameTask,
-    taskChats,
+    cardChats,
   ]);
 
   // A list, not a fragment: the row below the card only exists when there is a

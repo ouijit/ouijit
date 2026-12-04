@@ -6,15 +6,15 @@ import {
   type ChatSessionInfo,
   type ChatSnapshot,
   type SequencedChatEvent,
-  type TaskChatSummary,
+  type CardChatSummary,
 } from '../chat/model';
 
 const chatLog = log.scope('chatStore');
 
-export async function loadTaskChats(projectPath: string): Promise<void> {
+export async function loadCardChats(projectPath: string): Promise<void> {
   try {
-    const chats = await window.api.chat.taskChats(projectPath);
-    useChatStore.setState((s) => ({ taskChats: { ...s.taskChats, [projectPath]: chats } }));
+    const chats = await window.api.chat.cardChats(projectPath);
+    useChatStore.setState((s) => ({ cardChats: { ...s.cardChats, [projectPath]: chats } }));
   } catch (error) {
     chatLog.warn('could not list task chats', { projectPath, error: String(error) });
   }
@@ -34,8 +34,8 @@ interface ChatStore {
   setup: Record<string, SetupState>;
   /** Unsent composer text per card, which `ouijit` and a switch between surfaces both preserve. */
   drafts: Record<string, string>;
-  /** Each project's task chats, as the main process last listed them. */
-  taskChats: Record<string, TaskChatSummary[]>;
+  /** Each project's card chats, as the main process last listed them. */
+  cardChats: Record<string, CardChatSummary[]>;
   /** A message sent earlier, being edited in the composer, and the draft it set aside. */
   editing: Record<string, { messageId: string; setAside: string }>;
   adopt: (snapshot: ChatSnapshot) => void;
@@ -53,7 +53,7 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
   sessions: {},
   setup: {},
   drafts: {},
-  taskChats: {},
+  cardChats: {},
   editing: {},
 
   adopt: (snapshot) =>

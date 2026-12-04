@@ -4,7 +4,8 @@ import { useProjectStore } from '../../stores/projectStore';
 import { useUIStore } from '../../stores/uiStore';
 import { restoreTasks } from '../kanban/trashTasks';
 import { restoreHomeChat } from '../chat/homeChatActions';
-import type { TrashContents, TrashedTaskSummary } from '../../trashTypes';
+import { restoreProjectChat } from '../chat/chatActions';
+import type { TrashContents, TrashedChatSummary, TrashedTaskSummary } from '../../trashTypes';
 
 const PANEL =
   'glass-bevel relative border border-bezel-panel rounded-[14px] overflow-hidden divide-y divide-separator bg-terminal-bg';
@@ -77,6 +78,9 @@ export function TrashSettingsSection() {
     await reload();
   };
 
+  const restoreChat = (chat: TrashedChatSummary) =>
+    chat.projectPath ? restoreProjectChat(chat.projectPath, chat.id) : restoreHomeChat(chat.id);
+
   const emptyTrash = async () => {
     const lines = [
       'Every trashed task and conversation is deleted, with the branches of those tasks.',
@@ -113,16 +117,20 @@ export function TrashSettingsSection() {
         </Part>
       )}
       {trash.chats.length > 0 && (
-        <Part title="Chat">
+        <Part title="Chats">
           <div className={PANEL}>
             {trash.chats.map((chat) => (
               <Row
                 key={chat.id}
                 title={chat.title}
-                detail={[`${chat.messages} ${chat.messages === 1 ? 'message' : 'messages'}`, ago(chat.trashedAt)].join(
-                  ' · ',
-                )}
-                onRestore={() => void restoreHomeChat(chat.id).then(reload)}
+                detail={[
+                  chat.projectPath && projectName(chat.projectPath),
+                  `${chat.messages} ${chat.messages === 1 ? 'message' : 'messages'}`,
+                  ago(chat.trashedAt),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                onRestore={() => void restoreChat(chat).then(reload)}
                 onDelete={async () => {
                   const lines = ['Its whole conversation is deleted.', 'This cannot be undone.'];
                   if (!(await confirm({ title: `Delete “${chat.title}” for good?`, lines, confirmLabel: 'Delete' })))

@@ -49,6 +49,8 @@ export interface TrashedTaskSummary {
 export interface TrashedChatSummary {
   id: string;
   title: string;
+  /** Set for a project's own chat; Chat's conversations have none. */
+  projectPath?: string;
   trashedAt: string;
   messages: number;
 }

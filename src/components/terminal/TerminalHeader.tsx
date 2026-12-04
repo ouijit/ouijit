@@ -13,7 +13,7 @@ import { TerminalHeaderView, TerminalHeaderName } from './TerminalHeaderView';
 import { ContextMenu, type ContextMenuEntry } from '../ui/ContextMenu';
 import { Tooltip } from '../ui/Tooltip';
 import type { GitFileStatus, SandboxBackendId } from '../../types';
-import { closedTaskChats, openEntries, moveToEntry, trackerEntries, type TaskMenuActions } from '../kanban/taskMenu';
+import { closedChats, openEntries, moveToEntry, trackerEntries, type TaskMenuActions } from '../kanban/taskMenu';
 import { trashTasks } from '../kanban/trashTasks';
 import { revealInFileManager } from '../../utils/fileManager';
 import { useExperimentalStore } from '../../stores/experimentalStore';
@@ -79,7 +79,7 @@ export const TerminalHeader = memo(function TerminalHeader({
   const task = useProjectTask(projectPath, taskId);
   const githubEnabled = useExperimentalStore((s) => s.flagsByProject[projectPath]?.github ?? false);
   const linearEnabled = useExperimentalStore((s) => s.flagsByProject[projectPath]?.linear ?? false);
-  const taskChats = useChatStore((s) => s.taskChats[projectPath]);
+  const cardChats = useChatStore((s) => s.cardChats[projectPath]);
 
   const contextMenuItems = useMemo((): ContextMenuEntry[] => {
     if (!instance) return [];
@@ -105,7 +105,7 @@ export const TerminalHeader = memo(function TerminalHeader({
         openSession: task ? (surface, place) => void openTaskSession(projectPath, task, surface, place) : undefined,
         earlierChats: task
           ? {
-              chats: closedTaskChats(taskChats, task.taskNumber),
+              chats: closedChats(cardChats, task.taskNumber),
               open: (chat) => void openTaskChat(projectPath, task, chat),
             }
           : undefined,
@@ -187,7 +187,7 @@ export const TerminalHeader = memo(function TerminalHeader({
     surface,
     chatCapabilities,
     ptyId,
-    taskChats,
+    cardChats,
   ]);
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => {

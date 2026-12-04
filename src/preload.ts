@@ -176,7 +176,7 @@ contextBridge.exposeInMainWorld('api', {
     listLive: () => typedInvoke('chat:list-live'),
     since: (id: string, seq: number) => typedInvoke('chat:since', id, seq),
     latestForTask: (projectPath: string, taskId: number) => typedInvoke('chat:latest-for-task', projectPath, taskId),
-    taskChats: (projectPath: string) => typedInvoke('chat:task-chats', projectPath),
+    cardChats: (projectPath: string) => typedInvoke('chat:card-chats', projectPath),
     prompt: (
       id: string,
       input: { text: string; attachments?: ChatAttachment[]; typed?: boolean },
@@ -196,6 +196,8 @@ contextBridge.exposeInMainWorld('api', {
     backgroundOutput: (id: string, taskId: string) => typedInvoke('chat:backgroundOutput', id, taskId),
     fork: (id: string) => typedInvoke('chat:fork', id),
     stop: (id: string) => typedInvoke('chat:stop', id),
+    trash: (id: string) => typedInvoke('chat:trash', id),
+    restore: (id: string) => typedInvoke('chat:restore', id),
     onEvent: (callback: (sessionId: string, event: SequencedChatEvent) => void) => typedListen('chat:event', callback),
   },
 

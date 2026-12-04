@@ -98,13 +98,13 @@ export type ChatNode = Exclude<AgentChatNode, AgentUserMessageNode | AgentReques
 /** A card's own chat, or one of Chat's conversations, which the API grants Chat's reach. */
 export type ChatRole = 'card' | 'home';
 
-/** A task's chat as its menu lists it, to open again. */
-export interface TaskChatSummary {
+/** A card's chat, on a task or on its project alone, as a menu lists it to open again. */
+export interface CardChatSummary {
   id: string;
-  taskId: number;
+  taskId: number | null;
   agent: ChatAgentId;
   sandbox: SandboxSpec | null;
-  /** What the user first asked, which is what tells one of a task's chats from another. */
+  /** What the user first asked, which is what tells one chat from another. */
   firstMessage: string;
   updatedAt: string;
 }

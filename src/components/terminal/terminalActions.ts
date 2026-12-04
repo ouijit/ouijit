@@ -18,7 +18,7 @@ import type {
 import { SHELL_LABEL, placementProvider } from '../../types';
 import { useTerminalStore, type TerminalDisplayState, type TerminalStatus } from '../../stores/terminalStore';
 import { useProjectStore } from '../../stores/projectStore';
-import { loadTaskChats, useChatStore } from '../../stores/chatStore';
+import { loadCardChats, useChatStore } from '../../stores/chatStore';
 import { isHomeChat } from '../../stores/homeChatStore';
 import { useCanvasStore, persistCanvas } from '../../stores/canvasStore';
 import { useAppStore } from '../../stores/appStore';
@@ -389,7 +389,7 @@ export function closeProjectTerminal(ptyId: string): void {
   const projectPath = instance?.projectPath;
   if (instance) {
     instance.dispose();
-    if (instance.surface === 'chat' && projectPath) void loadTaskChats(projectPath);
+    if (instance.surface === 'chat' && projectPath) void loadCardChats(projectPath);
   }
   useTerminalStore.getState().removeTerminal(ptyId);
 

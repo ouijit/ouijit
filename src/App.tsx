@@ -28,7 +28,12 @@ import { listenForZoom } from './components/zoom';
 import { reconnectOrphanedSessions } from './components/terminal/terminalActions';
 import { reconnectChatSessions } from './components/chat/chatActions';
 import { hydrateNotificationSettings } from './utils/notifications';
-import { installSessionAutoSave, rememberSnapshotViews } from './components/terminal/sessionSnapshot';
+import {
+  carryIntoSnapshot,
+  installSessionAutoSave,
+  rememberSnapshotViews,
+} from './components/terminal/sessionSnapshot';
+import { isProjectChat, restoreProjectChats } from './components/terminal/sessionRestore';
 import { installVisitTracker } from './services/visitTracker';
 import { installCliPanelListener } from './services/cliPanelListener';
 import { installCliTagListener } from './services/cliTagListener';
@@ -171,11 +176,10 @@ export function App() {
       // exactly where they were. (ResumeBanner uses the same live-PTY check to
       // stay silent in that case.)
       const pendingSnapshot = await window.api.globalSettings.get('lastSession:snapshot');
-      const hasResumable = !!pendingSnapshot && pendingSnapshot.length > 0;
 
       let snapshotPtysAlive = false;
       let snapshot: LastSessionSnapshot | null = null;
-      if (hasResumable) {
+      if (pendingSnapshot) {
         try {
           snapshot = JSON.parse(pendingSnapshot) as LastSessionSnapshot;
           const snapPtyIds = new Set((snapshot.terminals ?? []).map((t) => t.ptyId).filter(Boolean));
@@ -194,9 +198,13 @@ export function App() {
         hydrateUIPreferences(),
         reconnectOrphanedSessions().then(() => reconnectChatSessions()),
       ]);
+      if (snapshot) await restoreProjectChats(snapshot);
+      const offered = (snapshot?.terminals ?? []).filter((t) => !isProjectChat(t));
+      const hasResumable = offered.length > 0;
+      if (hasResumable && !snapshotPtysAlive) carryIntoSnapshot(offered);
 
       // As read at launch: the reconnect's saves rewrite the snapshot before views are back.
-      if (snapshot && snapshotPtysAlive) rememberSnapshotViews(snapshot);
+      if (snapshot && (snapshotPtysAlive || !hasResumable)) rememberSnapshotViews(snapshot);
       if (!hasResumable || snapshotPtysAlive) {
         const restored = restoredSelection(await window.api.globalSettings.get('lastActiveView'), projects);
         if (restored) useAppStore.getState().select(restored);

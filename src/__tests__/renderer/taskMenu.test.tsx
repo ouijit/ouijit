@@ -3,9 +3,9 @@
  * header, plus the file-manager reveal they delegate to.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { closedTaskChats, openEntries, type TaskMenuActions } from '../../components/kanban/taskMenu';
+import { closedChats, openEntries, type TaskMenuActions } from '../../components/kanban/taskMenu';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
-import type { TaskChatSummary } from '../../chat/model';
+import type { CardChatSummary } from '../../chat/model';
 import { fileManagerName, FILE_MANAGER_NAME, revealInFileManager } from '../../utils/fileManager';
 import { useProjectStore } from '../../stores/projectStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
@@ -134,7 +134,7 @@ describe('adding to a task', () => {
   });
 
   it('lists the chats no card has open by what was first asked in them, and opens the one picked', () => {
-    const chat = (id: string, taskId: number, firstMessage: string): TaskChatSummary => ({
+    const chat = (id: string, taskId: number | null, firstMessage: string): CardChatSummary => ({
       id,
       taskId,
       agent: 'claude',
@@ -147,11 +147,13 @@ describe('adding to a task', () => {
       chat('b', 3, 'Fix the flaky test\nIt fails one run in ten'),
       chat('c', 3, 'Open already'),
       chat('d', 4, 'Another task'),
+      chat('e', null, 'On the project alone'),
     ];
     terminalInstances.set('c', {} as never);
-    const chats = closedTaskChats(project, 3);
+    const chats = closedChats(project, 3);
     terminalInstances.delete('c');
     expect(chats.map((c) => c.id)).toEqual(['a', 'b']);
+    expect(closedChats(project, null).map((c) => c.id)).toEqual(['e']);
 
     useHomeChatStore.setState({ enabled: true });
     const open = vi.fn();

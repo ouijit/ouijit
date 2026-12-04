@@ -20,7 +20,7 @@ import { loadTasks, projectDefaultSandbox } from '../stores/projectDataStore';
 import { stackMembers, stackOf, useTerminalStore } from '../stores/terminalStore';
 import { useCanvasStore } from '../stores/canvasStore';
 import { addProjectTerminal, reconnectOrphanedSessions } from './terminal/terminalActions';
-import { addChatCard, reconnectChatSessions } from './chat/chatActions';
+import { addChatCard, reconnectChatSessions, type AddChatCardOptions } from './chat/chatActions';
 import { opensAsChat } from '../services/chatSettings';
 import { makePlaceholderId, surfaceStartWarnings } from '../services/taskStartService';
 import { terminalInstances } from './terminal/terminalRegistry';
@@ -33,7 +33,7 @@ import { usePanelStore, type OpenItem, type PanelList } from '../stores/panelSto
 import { useGithubStore } from '../stores/githubStore';
 import { useLinearStore } from '../stores/linearStore';
 import { asOneMove, currentPlace, travel, type Place } from '../stores/navigationHistory';
-import type { ChatAgentId, TaskChatSummary } from '../chat/model';
+import type { ChatAgentId, CardChatSummary } from '../chat/model';
 
 /** Tasks load first, so a board's first paint has its cards. */
 export async function openProjectPage(path: string, page: ProjectPage): Promise<void> {
@@ -69,9 +69,17 @@ export async function openShell(projectPath: string, sandboxProvider?: SandboxBa
  * task, in the project's default sandbox, with the agent tasks open with.
  */
 export async function openProjectChat(projectPath: string, sandboxProvider?: SandboxBackendId): Promise<void> {
-  const { selection } = useAppStore.getState();
   const sandbox = sandboxProvider ?? (await projectDefaultSandbox(projectPath));
-  if (!(await addChatCard(projectPath, { sandbox, label: UNTITLED_CHAT }))) return;
+  await showProjectChat(projectPath, { sandbox, label: UNTITLED_CHAT });
+}
+
+export async function reopenProjectChat(projectPath: string, chat: CardChatSummary): Promise<void> {
+  await showProjectChat(projectPath, { id: chat.id, agent: chat.agent, sandbox: chat.sandbox ?? undefined });
+}
+
+async function showProjectChat(projectPath: string, options: AddChatCardOptions): Promise<void> {
+  const { selection } = useAppStore.getState();
+  if (!(await addChatCard(projectPath, options))) return;
   const [front] = useTerminalStore.getState().order;
   if (!front) return;
   useAppStore
@@ -252,7 +260,7 @@ export async function openTaskSession(
 }
 
 /** One of a task's earlier chats, open as a card again with its conversation. */
-export async function openTaskChat(projectPath: string, task: TaskWithWorkspace, chat: TaskChatSummary): Promise<void> {
+export async function openTaskChat(projectPath: string, task: TaskWithWorkspace, chat: CardChatSummary): Promise<void> {
   const worktree = await ensureTaskWorktree(projectPath, task);
   if (!worktree) return;
   const opened = await addChatCard(projectPath, {
