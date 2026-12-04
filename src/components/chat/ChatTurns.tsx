@@ -792,20 +792,14 @@ export function ChatTurns({
   );
 }
 
-const isWatched = () => document.visibilityState === 'visible' && document.hasFocus();
+const isWatched = () => document.visibilityState === 'visible';
 
 function useWatched(): boolean {
   const [watched, setWatched] = useState(isWatched);
   useEffect(() => {
     const update = () => setWatched(isWatched());
-    window.addEventListener('focus', update);
-    window.addEventListener('blur', update);
     document.addEventListener('visibilitychange', update);
-    return () => {
-      window.removeEventListener('focus', update);
-      window.removeEventListener('blur', update);
-      document.removeEventListener('visibilitychange', update);
-    };
+    return () => document.removeEventListener('visibilitychange', update);
   }, []);
   return watched;
 }

@@ -163,29 +163,29 @@ describe('a reply that arrives while you are away', () => {
       ({ kind: 'assistant_message', id, parentId: null, createdAt: Date.now(), text, status: 'completed' }) as ChatNode;
     const long = (label: string) => `${label} ${'one two three four '.repeat(30)}end of ${label}.`;
     const context = { cardId: 'home-1', children: new Map(), canEdit: false, onEdit: () => {} };
-    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     const { rerender } = render(<ChatTurns nodes={[]} context={context} busy />);
 
     rerender(<ChatTurns nodes={[said('a1', long('first'))]} context={context} busy />);
     act(() => vi.advanceTimersByTime(300));
     expect(screen.queryByText(/end of first/)).toBeNull();
 
-    focused.mockReturnValue(false);
+    visibility.mockReturnValue('hidden');
     act(() => {
-      window.dispatchEvent(new Event('blur'));
+      document.dispatchEvent(new Event('visibilitychange'));
     });
     rerender(<ChatTurns nodes={[said('a1', long('first')), said('a2', long('second'))]} context={context} busy />);
     rerender(
       <ChatTurns nodes={[said('a1', long('first')), said('a2', long('second'))]} context={context} busy={false} />,
     );
 
-    focused.mockReturnValue(true);
+    visibility.mockReturnValue('visible');
     act(() => {
-      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
     });
     expect(screen.getByText(/end of first/)).toBeTruthy();
     expect(screen.getByText(/end of second/)).toBeTruthy();
-    focused.mockRestore();
+    visibility.mockRestore();
   });
 });
 
