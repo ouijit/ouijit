@@ -196,46 +196,46 @@ function ServerRow({ cardId, info, server }: { cardId: string; info: ChatSession
     if (!result.success) setError(result.error ?? 'Could not open the profile');
   };
   return (
-    <div className="group/server flex items-start gap-2 px-2.5 py-1.5 rounded-[7px] hover:bg-ink/[0.06]">
-      <span className="flex-1 min-w-0">
-        <span className="block text-sm text-text-secondary truncate">{server.name}</span>
-        {detail && (
-          <span className="block text-[12px] leading-snug text-text-tertiary break-words line-clamp-3">{detail}</span>
-        )}
-        {failed.profile && (
+    <div className="group/server flex flex-col px-2.5 py-1.5 rounded-[7px] hover:bg-ink/[0.06]">
+      <div className="flex items-start gap-2">
+        <span className="flex-1 min-w-0 text-sm text-text-secondary truncate">{server.name}</span>
+        <span
+          className={`text-[12px] mt-0.5 shrink-0 ${server.state === 'failed' ? 'text-error' : 'text-text-tertiary'}`}
+        >
+          {STATE_LABELS[server.state]}
+        </span>
+        {action && (
           <button
             type="button"
-            className="btn-secondary btn-compact !px-2.5 !py-0.5 !text-[12px] mt-1.5"
+            disabled={busy}
+            className="btn-secondary btn-compact !px-2.5 !py-0.5 !text-[12px] shrink-0"
+            onClick={() => run(action.act)}
+          >
+            {action.label}
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label={`Remove ${server.name}`}
+          disabled={busy}
+          className="mt-1 shrink-0 text-text-tertiary hover:text-text-primary opacity-0 group-hover/server:opacity-100 focus-visible:opacity-100 transition-opacity duration-100"
+          onClick={() => run({ kind: 'remove', name: server.name, scope: server.scope })}
+        >
+          <Icon name="x" className="w-3 h-3" />
+        </button>
+      </div>
+      {detail && <p className="m-0 text-[12px] leading-snug text-text-tertiary break-words line-clamp-3">{detail}</p>}
+      {failed.profile && (
+        <div className="mt-1.5">
+          <button
+            type="button"
+            className="btn-secondary btn-compact !px-2.5 !py-0.5 !text-[12px]"
             onClick={() => void openProfile()}
           >
             Open profile
           </button>
-        )}
-      </span>
-      <span
-        className={`text-[12px] mt-0.5 shrink-0 ${server.state === 'failed' ? 'text-error' : 'text-text-tertiary'}`}
-      >
-        {STATE_LABELS[server.state]}
-      </span>
-      {action && (
-        <button
-          type="button"
-          disabled={busy}
-          className="btn-secondary btn-compact !px-2.5 !py-0.5 !text-[12px] shrink-0"
-          onClick={() => run(action.act)}
-        >
-          {action.label}
-        </button>
+        </div>
       )}
-      <button
-        type="button"
-        aria-label={`Remove ${server.name}`}
-        disabled={busy}
-        className="mt-1 shrink-0 text-text-tertiary hover:text-text-primary opacity-0 group-hover/server:opacity-100 focus-visible:opacity-100 transition-opacity duration-100"
-        onClick={() => run({ kind: 'remove', name: server.name, scope: server.scope })}
-      >
-        <Icon name="x" className="w-3 h-3" />
-      </button>
     </div>
   );
 }
