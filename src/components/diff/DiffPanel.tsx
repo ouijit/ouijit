@@ -353,7 +353,7 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
           collapsed={read}
           sectionId={section}
           onCollapsedChange={setViewed}
-          />
+        />
       </DeferredMount>
     );
   };
