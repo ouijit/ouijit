@@ -396,7 +396,7 @@ test('open in editor: starts a never-started task, asks for an editor, and runs 
   const todoColumn = appPage.locator('.kanban-column[data-status="todo"]');
   await expect(todoColumn.locator('.kanban-card')).toHaveCount(1, { timeout: 5_000 });
   await todoColumn.locator('.kanban-card').first().click({ button: 'right' });
-  await chooseSubmenuItem(appPage, 'Open in', 'Editor');
+  await chooseSubmenuItem(appPage, 'Open with', 'Editor');
 
   const command = appPage.locator('#hook-command');
   await expect(command).toBeVisible({ timeout: 5_000 });
