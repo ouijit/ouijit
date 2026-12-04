@@ -113,6 +113,8 @@ describe('the diff panel, read through a lens', () => {
     vi.mocked(window.api.lens.list).mockResolvedValue([NARRATIVE]);
     vi.mocked(window.api.getFileDiff).mockResolvedValue(null);
     vi.mocked(window.api.worktree.getFileDiff).mockResolvedValue(null);
+    vi.mocked(window.api.diffViewed.list).mockResolvedValue([]);
+    vi.mocked(window.api.diffViewed.set).mockResolvedValue([]);
   });
 
   test('the rail chapters, keeping the directories, and a part folds on both sides at once', async () => {
@@ -196,8 +198,15 @@ describe('the diff panel, read through a lens', () => {
     await waitFor(() => expect(window.api.diffLens.run).toHaveBeenCalledWith(expect.anything(), NARRATIVE.id));
   });
 
-  test('a file split across two parts is navigated, counted and folded a part at a time', async () => {
+  test('a file split across two parts is navigated, counted and marked viewed a part at a time', async () => {
     vi.mocked(window.api.diffLens.get).mockResolvedValue(SPLIT_LENS);
+    const marked = new Set<string>();
+    vi.mocked(window.api.diffViewed.list).mockImplementation(() => Promise.resolve([...marked]));
+    vi.mocked(window.api.diffViewed.set).mockImplementation((_tree, file, viewed) => {
+      if (viewed) marked.add(file);
+      else marked.delete(file);
+      return Promise.resolve([...marked]);
+    });
     vi.mocked(window.api.worktree.getFileDiff).mockImplementation((_path, _base, file) =>
       Promise.resolve(file === 'src/db/repo.ts' ? REPO_DIFF : null),
     );
@@ -208,7 +217,7 @@ describe('the diff panel, read through a lens', () => {
       landed.push(this);
     };
 
-    const { container } = render(<DiffPanel {...PROPS} />);
+    const { container, unmount } = render(<DiffPanel {...PROPS} />);
     await screen.findAllByText('What reads it');
     // Parts are found by their heading: an id belongs to one writing of a lens
     // and says nothing a test can name.
@@ -234,11 +243,23 @@ describe('the diff panel, read through a lens', () => {
     fireEvent.click(chapter.querySelector('[data-path="src/db/repo.ts"]')!);
     expect(landed[0].closest('[data-group]')).toBe(partNamed('What reads it'));
 
-    // Folding one copy leaves the other open.
-    fireEvent.click(read.querySelector('button[aria-label="Collapse"]')!);
+    // One part read leaves the other open, and the file unmarked until both are.
+    fireEvent.click(read.querySelector('button[aria-label="Viewed"]')!);
     expect(read.querySelector('button[aria-pressed="true"]')).toBeTruthy();
     expect(stored.querySelector('button[aria-pressed="true"]')).toBeNull();
     expect(stored.textContent).toContain('+5');
+    expect(marked.size).toBe(0);
+
+    fireEvent.click(stored.querySelector('button[aria-label="Viewed"]')!);
+    expect(marked).toEqual(new Set(['src/db/repo.ts']));
+
+    unmount();
+    render(<DiffPanel {...PROPS} />);
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('.diff-card[data-path="src/db/repo.ts"] button[aria-pressed="true"]'),
+      ).toHaveLength(2),
+    );
   });
 
   test('a grouping that arrives lays its parts in; one the pane opened on does not', async () => {

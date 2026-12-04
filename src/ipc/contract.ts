@@ -412,6 +412,8 @@ export interface IpcInvokeContract {
   'diff-notes:save': { args: [input: SaveDiffNoteInput]; return: { success: boolean } };
   'diff-notes:discard': { args: [id: string]; return: { success: boolean } };
   'diff-notes:clear': { args: [worktreePath: string]; return: { success: boolean } };
+  'diff-viewed:list': { args: [worktreePath: string]; return: string[] };
+  'diff-viewed:set': { args: [worktreePath: string, path: string, viewed: boolean]; return: string[] };
 
   // ── Analysis ───────────────────────────────────────────────────────
   'analysis:refresh': { args: [projectPath: string, force?: boolean]; return: void };

@@ -177,7 +177,6 @@ describe('DiffFileSection', () => {
         diff={diff}
         collapsed={false}
         onCollapsedChange={onCollapsedChange}
-        collapseLabel="Viewed"
       />,
     );
 
@@ -194,7 +193,6 @@ describe('DiffFileSection', () => {
         diff={diff}
         collapsed
         onCollapsedChange={onCollapsedChange}
-        collapseLabel="Viewed"
       />,
     );
 

@@ -1,6 +1,7 @@
 import type { BrowserWindow } from 'electron';
 import { typedHandle, typedPush } from '../helpers';
 import { liveNotes, saveNote, discardNote, clearNotes } from '../../diffNotesService';
+import { viewedFiles, setFileViewed } from '../../diffViewedService';
 import { readDiffLens, writeDiffLens } from '../../lens/worktreeSubject';
 import { listLenses, saveLens, deleteLens, getLensAgentChoice, setLensAgentChoice } from '../../lens/config';
 
@@ -9,6 +10,8 @@ export function registerDiffPanelHandlers(mainWindow: BrowserWindow): void {
   typedHandle('diff-notes:save', (input) => saveNote(input));
   typedHandle('diff-notes:discard', (id) => discardNote(id));
   typedHandle('diff-notes:clear', (worktreePath) => clearNotes(worktreePath));
+  typedHandle('diff-viewed:list', (worktreePath) => viewedFiles(worktreePath));
+  typedHandle('diff-viewed:set', (worktreePath, path, viewed) => setFileViewed(worktreePath, path, viewed));
 
   typedHandle('diff-lens:get', (target) => readDiffLens(target));
   typedHandle('diff-lens:run', (target, lensId) => writeDiffLens(target, lensId));
