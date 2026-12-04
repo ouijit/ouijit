@@ -218,7 +218,7 @@ function ServerRow({ cardId, info, server }: { cardId: string; info: ChatSession
           type="button"
           aria-label={`Remove ${server.name}`}
           disabled={busy}
-          className="mt-1 shrink-0 text-text-tertiary hover:text-text-primary opacity-0 group-hover/server:opacity-100 focus-visible:opacity-100 transition-opacity duration-100"
+          className="mt-1 shrink-0 w-0 -ml-2 overflow-hidden text-text-tertiary hover:text-text-primary opacity-0 group-hover/server:w-3 group-hover/server:ml-0 group-hover/server:opacity-100 focus-visible:w-3 focus-visible:ml-0 focus-visible:opacity-100 transition-opacity duration-100"
           onClick={() => run({ kind: 'remove', name: server.name, scope: server.scope })}
         >
           <Icon name="x" className="w-3 h-3" />
