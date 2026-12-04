@@ -93,7 +93,7 @@
     "@xyflow/react": "^12.12.1",
     "better-sqlite3": "^13.0.3",
     "commander": "^15.1.0",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "electron-log": "^5.4.4",
     "electron-squirrel-startup": "^1.0.1",
     "fix-path": "^5.0.0",
@@ -125,7 +125,8 @@
       "minimatch": "^11.0.7"
     },
     "appdmg": {
-      "image-size": "^2.1.0"
+      "image-size": "^2.1.0",
+      "cross-spawn": "^6.0.7"
     },
     "@eslint/config-array": {
       "minimatch": "^11.0.7"
@@ -135,6 +136,8 @@
     },
     "eslint-plugin-import-x": {
       "minimatch": "^11.0.7"
-    }
+    },
+    "cross-spawn": "^7.1.0",
+    "ws": "^8.22.3"
   }
 }
