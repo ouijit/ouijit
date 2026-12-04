@@ -4,8 +4,8 @@
   "entries": [
     {
       "dir": "out",
-      "line": "MCP server \"added\" added to /private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-opencode-93gR59/config/opencode/opencode.json",
-      "t": 62
+      "line": "MCP server \"added\" added to __AGENT_CONFIG__/config/opencode/opencode.json",
+      "t": 56
     }
   ],
   "exit": 0

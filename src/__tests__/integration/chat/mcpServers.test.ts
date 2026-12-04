@@ -73,7 +73,7 @@ afterAll(() => {
 const temp = (prefix: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 
 /** The agent's user config, in a folder of the test's own, with one working server and one that cannot start. */
-function userConfig(agent: ChatAgentId, server: (name: string) => { command: string; args: string[] }): void {
+function userConfig(agent: ChatAgentId, server: (name: string) => { command: string; args: string[] }): string {
   const home = temp(`ouijit-mcp-${agent}-`);
   const fixture = server('fixture');
   const broken = { command: path.join(home, 'missing-server'), args: [] };
@@ -86,13 +86,13 @@ function userConfig(agent: ChatAgentId, server: (name: string) => { command: str
           mcpServers: { fixture: { type: 'stdio', ...fixture }, broken: { type: 'stdio', ...broken } },
         }),
       );
-      return;
+      return home;
     case 'codex': {
       process.env.CODEX_HOME = home;
       const table = (name: string, s: { command: string; args: string[] }) =>
         `[mcp_servers.${name}]\ncommand = ${JSON.stringify(s.command)}\nargs = ${JSON.stringify(s.args)}\n`;
       fs.writeFileSync(path.join(home, 'config.toml'), table('fixture', fixture) + table('broken', broken));
-      return;
+      return home;
     }
     case 'opencode': {
       process.env.XDG_CONFIG_HOME = path.join(home, 'config');
@@ -103,12 +103,12 @@ function userConfig(agent: ChatAgentId, server: (name: string) => { command: str
         path.join(home, 'config', 'opencode', 'opencode.json'),
         JSON.stringify({ mcp: { fixture: local(fixture), broken: local(broken) } }),
       );
-      return;
+      return home;
     }
     case 'pi':
       process.env.PI_CODING_AGENT_DIR = home;
       fs.writeFileSync(path.join(home, 'mcp.json'), JSON.stringify({ mcpServers: { fixture, broken } }));
-      return;
+      return home;
   }
 }
 
@@ -165,18 +165,19 @@ describe.each(AGENTS)('%s MCP servers', (agent) => {
       git('init', '-q');
       fs.writeFileSync(path.join(cwd, 'server.mjs'), FIXTURE);
       const server = (name: string) => ({ command: 'node', args: [path.join(cwd, 'server.mjs'), name] });
-      userConfig(agent, server);
+      const home = userConfig(agent, server);
       projectConfig(agent, cwd, server('repo'));
       git('add', '-A');
       git('commit', '-qm', 'project');
       const worktree = temp('ouijit-mcp-worktree-');
       git('worktree', 'add', '-q', worktree);
 
+      const folders = { __AGENT_CONFIG__: home, __PROJECT__: cwd, __WORKTREE__: worktree };
       const probe = recording ? await getDriver(agent).probe() : null;
       const host = new ChatHost({
         spawnProcess: recording
-          ? recordingSpawn(`mcp-${agent}`, agent, probe?.version, new Set(['mcp_servers']))
-          : replayingSpawn(loadCassettes(`mcp-${agent}`)),
+          ? recordingSpawn(`mcp-${agent}`, agent, probe?.version, new Set(['mcp_servers']), folders)
+          : replayingSpawn(loadCassettes(`mcp-${agent}`), { folders }),
       });
       const id = `pty-mcp-${agent}`;
       const started = await host.start({ id, agent, projectPath: cwd, cwd, taskId: null });

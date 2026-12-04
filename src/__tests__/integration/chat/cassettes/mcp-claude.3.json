@@ -5,12 +5,12 @@
     {
       "dir": "out",
       "line": "Removed MCP server added from user config",
-      "t": 109
+      "t": 111
     },
     {
       "dir": "out",
-      "line": "File modified: /private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-claude-IknsRY/.claude.json",
-      "t": 109
+      "line": "File modified: __AGENT_CONFIG__/.claude.json",
+      "t": 111
     }
   ],
   "exit": 0

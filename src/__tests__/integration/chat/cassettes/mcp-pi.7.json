@@ -5,262 +5,262 @@
     {
       "dir": "out",
       "line": "{",
-      "t": 178
+      "t": 173
     },
     {
       "dir": "out",
       "line": "  \"servers\": [",
-      "t": 178
+      "t": 173
     },
     {
       "dir": "out",
       "line": "    {",
-      "t": 178
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"name\": \"fixture\",",
-      "t": 178
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"scope\": \"global\",",
-      "t": 178
+      "t": 173
     },
     {
       "dir": "out",
-      "line": "      \"source\": \"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-rvPfPy/mcp.json\",",
-      "t": 178
+      "line": "      \"source\": \"__AGENT_CONFIG__/mcp.json\",",
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"enabled\": true,",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"exposure\": \"codemode\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"transport\": \"node __CWD__/server.mjs fixture\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"state\": \"connected\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"tools\": [",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "\"echo\"",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      ]",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "    },",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "    {",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"name\": \"broken\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"scope\": \"global\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
-      "line": "      \"source\": \"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-rvPfPy/mcp.json\",",
-      "t": 179
+      "line": "      \"source\": \"__AGENT_CONFIG__/mcp.json\",",
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"enabled\": true,",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"exposure\": \"codemode\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
-      "line": "      \"transport\": \"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-rvPfPy/missing-server\",",
-      "t": 179
+      "line": "      \"transport\": \"__AGENT_CONFIG__/missing-server\",",
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"state\": \"failed\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"tools\": [],",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
-      "line": "      \"error\": \"spawn /private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-rvPfPy/missing-server ENOENT\"",
-      "t": 179
+      "line": "      \"error\": \"spawn __AGENT_CONFIG__/missing-server ENOENT\"",
+      "t": 173
     },
     {
       "dir": "out",
       "line": "    },",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "    {",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"name\": \"added\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"scope\": \"global\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
-      "line": "      \"source\": \"/private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-rvPfPy/mcp.json\",",
-      "t": 179
+      "line": "      \"source\": \"__AGENT_CONFIG__/mcp.json\",",
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"enabled\": true,",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"exposure\": \"codemode\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"transport\": \"node __CWD__/server.mjs added\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"state\": \"connected\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"tools\": [",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "\"echo\"",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      ]",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "    },",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "    {",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"name\": \"repo\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"scope\": \"project\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"source\": \"__CWD__/.pi/mcp.json\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"enabled\": true,",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"exposure\": \"codemode\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"transport\": \"node __CWD__/server.mjs repo\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"state\": \"connected\",",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      \"tools\": [",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "\"echo\"",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "      ]",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "    }",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "  ],",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "  \"errors\": []",
-      "t": 179
+      "t": 173
     },
     {
       "dir": "out",
       "line": "}",
-      "t": 179
+      "t": 173
     }
   ],
   "exit": 1

@@ -4,8 +4,8 @@
   "entries": [
     {
       "dir": "out",
-      "line": "Removed global MCP server \"added\" from /private/var/folders/cj/2nydhc6d3xq0_5zzvndx85h40000gn/T/ouijit-mcp-pi-rvPfPy/mcp.json.",
-      "t": 139
+      "line": "Removed global MCP server \"added\" from __AGENT_CONFIG__/mcp.json.",
+      "t": 140
     }
   ],
   "exit": 0

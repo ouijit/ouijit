@@ -81,7 +81,19 @@ function redact(value: unknown, kept: ReadonlySet<string>): unknown {
 }
 
 /** Paths that differ per machine and per run, written as placeholders; personal fields dropped. */
-function scrub(line: string, cwd: string, kept: ReadonlySet<string> = new Set()): string {
+/**
+ * Placeholders for folders a test made for an agent outside its working
+ * folder, such as the agent's own config, named the same while recording and
+ * replaying so a path the agent prints resolves to this run's folder.
+ */
+export type CassetteFolders = Readonly<Record<string, string>>;
+
+function scrub(
+  line: string,
+  cwd: string,
+  kept: ReadonlySet<string> = new Set(),
+  folders: CassetteFolders = {},
+): string {
   let out = line;
   try {
     out = JSON.stringify(redact(JSON.parse(line), kept));
@@ -90,11 +102,15 @@ function scrub(line: string, cwd: string, kept: ReadonlySet<string> = new Set())
   }
   // The real home, not os.homedir(): the integration setup points that at a temp dir.
   const home = os.userInfo().homedir;
-  return out.split(cwd).join('__CWD__').split(home).join('__HOME__').split(os.hostname()).join('__HOST__');
+  out = out.split(cwd).join('__CWD__');
+  for (const [placeholder, folder] of Object.entries(folders)) out = out.split(folder).join(placeholder);
+  return out.split(home).join('__HOME__').split(os.hostname()).join('__HOST__');
 }
 
-function unscrub(line: string, cwd: string): string {
-  return line.split('__CWD__').join(cwd).split('__HOME__').join(os.homedir());
+function unscrub(line: string, cwd: string, folders: CassetteFolders = {}): string {
+  let out = line.split('__CWD__').join(cwd);
+  for (const [placeholder, folder] of Object.entries(folders)) out = out.split(placeholder).join(folder);
+  return out.split('__HOME__').join(os.homedir());
 }
 
 /**
@@ -108,6 +124,7 @@ export function recordingSpawn(
   agent: string,
   version: string | undefined,
   kept: ReadonlySet<string> = new Set(),
+  folders: CassetteFolders = {},
 ): typeof spawnAgentProcess {
   let spawned = 0;
   return (file, args, cwd, env) => {
@@ -148,7 +165,7 @@ export function recordingSpawn(
     const write = proc.stdin.write.bind(proc.stdin);
     proc.stdin.write = ((chunk: unknown, ...rest: unknown[]) => {
       for (const line of String(chunk).split('\n'))
-        if (line.trim()) record({ dir: 'in', line: scrub(line, cwd, kept) });
+        if (line.trim()) record({ dir: 'in', line: scrub(line, cwd, kept, folders) });
       return (write as (...a: unknown[]) => boolean)(chunk, ...rest);
     }) as typeof proc.stdin.write;
     // An agent that prints a server URL is talked to over HTTP from then on,
@@ -160,13 +177,13 @@ export function recordingSpawn(
       chain = chain.then(async () => {
         const url = (parse(line) as { url?: unknown } | null)?.url;
         if (typeof url === 'string' && url.startsWith('http')) {
-          const recorder = await recordingProxy(url, record, (l) => scrub(l, cwd, kept));
+          const recorder = await recordingProxy(url, record, (l) => scrub(l, cwd, kept, folders));
           proxy = recorder;
-          record({ dir: 'out', line: scrub(line.split(url).join(URL_PLACEHOLDER), cwd, kept) });
+          record({ dir: 'out', line: scrub(line.split(url).join(URL_PLACEHOLDER), cwd, kept, folders) });
           toDriver.write(line.split(url).join(recorder.url) + '\n');
           return;
         }
-        record({ dir: 'out', line: scrub(line, cwd, kept) });
+        record({ dir: 'out', line: scrub(line, cwd, kept, folders) });
         toDriver.write(line + '\n');
       });
     });
@@ -242,7 +259,7 @@ const MAX_PACED_GAP_MS = 1500;
  */
 export function replayingSpawn(
   cassettes: Cassette[],
-  options: { paced?: boolean } = {},
+  options: { paced?: boolean; folders?: CassetteFolders } = {},
 ): typeof spawnAgentProcess & { pending(): string[] } {
   const live: { unconsumed: string[] }[] = [];
   let spawned = 0;
@@ -275,7 +292,7 @@ export function replayingSpawn(
 
     let serverUrl = '';
     const substitute = (line: string): string => {
-      let out = unscrub(line, cwd).split(URL_PLACEHOLDER).join(serverUrl);
+      let out = unscrub(line, cwd, options.folders).split(URL_PLACEHOLDER).join(serverUrl);
       for (const [recorded, actual] of ids) {
         if (recorded !== actual)
           out = out.split(`"${recorded}"`).join(`"${actual}"`).split(`:${recorded},`).join(`:${actual},`);
