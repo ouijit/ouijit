@@ -7,6 +7,7 @@ import { TitleBar } from '../../components/TitleBarReact';
 import { useAppStore } from '../../stores/appStore';
 import { useChatStore } from '../../stores/chatStore';
 import { useUIStore } from '../../stores/uiStore';
+import { useProjectStore } from '../../stores/projectStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { HOME_CHAT_SETTING_KEYS, taskKey } from '../../chat/preferences';
 import { ChatSettingsSection } from '../../components/chat/ChatSettingsSection';
@@ -15,6 +16,7 @@ import { useWaitingStore } from '../../stores/waitingStore';
 import type { Decision } from '../../types';
 import { listenForDecisions } from '../../services/decisions';
 import { ToastContainer } from '../../components/ui/ToastContainer';
+import { ConfirmPrompts } from '../../components/dialogs/ConfirmDialog';
 import { DEFAULT_DISPLAY_STATE } from '../../stores/terminalDisplay';
 import {
   NO_CAPABILITIES,
@@ -25,12 +27,13 @@ import {
 } from '../../chat/model';
 
 // xterm cannot construct under jsdom. Chat's panel host is one of these, so the
-// fake keeps what that reads: its panels, and fitting it to the page.
+// fake keeps what that reads: its panels, fitting it to the page, and disposing of it.
 vi.mock('../../components/terminal/terminalReact', () => ({
   OuijitTerminal: class {
     panels = [];
     activePanelId = null;
     fit() {}
+    dispose() {}
     getActivePanel() {
       return undefined;
     }
@@ -114,6 +117,7 @@ function App() {
       <TitleBar />
       <Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />
       <MainView />
+      <ConfirmPrompts />
     </>
   );
 }
@@ -450,10 +454,21 @@ describe('Chat', () => {
     // Its "…" opens the same menu as right-click: what acts on the conversation itself is inside it.
     fireEvent.click(within(group).getByRole('button', { name: 'More for Keychain recovery review' }));
     expect(screen.getByText('Rename')).toBeTruthy();
+    // A conversation goes to the trash, asked first, and can be brought back for a few seconds after.
     fireEvent.click(await screen.findByText('Delete'));
+    expect(await screen.findByText('Move “Keychain recovery review” to the trash?')).toBeTruthy();
+    expect(window.api.homeChat.delete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('dialog-confirm'));
     await waitFor(() => expect(window.api.homeChat.delete).toHaveBeenCalledWith('home-2'));
     await act(async () => {});
     expect(within(group).queryByRole('button', { name: 'Keychain recovery review' })).toBeNull();
+    await waitFor(() =>
+      expect(useProjectStore.getState().toasts.map((t) => t.message)).toContain('Conversation moved to trash'),
+    );
+    const undo = useProjectStore.getState().toasts.find((t) => t.actionLabel === 'Undo');
+    vi.mocked(window.api.homeChat.restore).mockResolvedValueOnce(useHomeChatStore.getState());
+    act(() => undo!.onAction!());
+    await waitFor(() => expect(window.api.homeChat.restore).toHaveBeenCalledWith('home-2'));
     fireEvent.click(within(group).getByRole('button', { name: 'Hide chats' }));
     expect(within(group).queryByRole('button', { name: 'Keychain recovery review' })).toBeNull();
     fireEvent.click(within(group).getByRole('button', { name: 'Show chats' }));

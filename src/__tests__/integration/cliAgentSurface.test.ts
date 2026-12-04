@@ -14,6 +14,7 @@ import { registerPrCommands } from '../../cli/commands/pr';
 import { registerAskCommands } from '../../cli/commands/ask';
 import { registerLinkCommands } from '../../cli/commands/link';
 import { registerProjectCommands } from '../../cli/commands/project';
+import { registerTrashCommands } from '../../cli/commands/trash';
 import { getDefaultProjectsDir } from '../../projectsFolder';
 import { requireProject } from '../../cli/detect';
 import { startHookServer, stopHookServer } from '../../hookServer';
@@ -75,6 +76,7 @@ async function ouijit(...args: string[]): Promise<unknown> {
   registerTerminalCommands(program, project);
   registerDiffCommands(program, project);
   registerTaskCommands(program, project);
+  registerTrashCommands(program, project);
   registerPrCommands(program, project);
   registerAskCommands(program);
   registerLinkCommands(program, project);
@@ -372,15 +374,42 @@ describe('what an agent can see and do from the CLI', () => {
     }
   });
 
-  test('trashing a task removes it and its branch, and sends its worktree to the trash rather than deleting it', async () => {
-    setTrashItem((p) => fs.rename(p, path.join(trashDir, path.basename(p))));
+  test('trashing a task keeps its branch and says how to restore it; only a host deletes one for good', async () => {
+    let trashed = 0;
+    setTrashItem((p) => fs.rename(p, path.join(trashDir, `${path.basename(p)}-${++trashed}`)));
+    execSync('git -c user.email=t@t -c user.name=t commit -q --allow-empty -m wip', { cwd: worktree });
+
+    await setGlobalSetting(sandboxCliAccessSettingKey(repoDir), 'all');
+    as('pty-agent', 'sandbox');
+    await expect(ouijit('task', 'trash', '1', '--permanent')).rejects.toThrow(/not allowed from a sandbox/);
+    expect(await getTaskByNumber(repoDir, 1)).not.toBeNull();
+
     as('pty-shell', 'host');
-
-    expect(await ouijit('task', 'trash', '1')).toEqual(expect.objectContaining({ success: true, trashed: true }));
-
+    expect(await ouijit('task', 'trash', '1')).toEqual(
+      expect.objectContaining({
+        success: true,
+        trashed: true,
+        branch: 'T-1',
+        branchKept: true,
+        unmergedCommits: 1,
+        uncommittedFiles: 1,
+        restore: 'ouijit task restore 1',
+      }),
+    );
     expect(await getTaskByNumber(repoDir, 1)).toBeNull();
-    expect(await fs.readFile(path.join(trashDir, 'T-1', 'auth.ts'), 'utf8')).toContain('login');
-    expect(execSync('git worktree list', { cwd: repoDir, encoding: 'utf8' })).not.toContain('T-1');
+    expect(await fs.readFile(path.join(trashDir, 'T-1-1', 'auth.ts'), 'utf8')).toContain('login');
+    expect(execSync('git branch --list T-1', { cwd: repoDir, encoding: 'utf8' })).toContain('T-1');
+    expect(await ouijit('trash', 'list')).toEqual(
+      expect.objectContaining({ tasks: [expect.objectContaining({ taskNumber: 1, name: 'Fix auth', branch: 'T-1' })] }),
+    );
+
+    expect(await ouijit('task', 'restore', '1')).toEqual(expect.objectContaining({ success: true }));
+    expect(await getTaskByNumber(repoDir, 1)).not.toBeNull();
+
+    expect(await ouijit('task', 'trash', '1', '--permanent')).toEqual(
+      expect.objectContaining({ success: true, deleted: true, branch: 'T-1', branchDeleted: true }),
+    );
     expect(execSync('git branch --list T-1', { cwd: repoDir, encoding: 'utf8' })).toBe('');
+    expect(await ouijit('trash', 'list')).toEqual(expect.objectContaining({ tasks: [] }));
   });
 });

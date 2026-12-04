@@ -7,6 +7,7 @@ import { loadTasks } from '../../stores/projectDataStore';
 import { terminalInstances } from '../terminal/terminalRegistry';
 import { closeProjectTerminal } from '../terminal/terminalActions';
 import { moveToEntry } from '../kanban/taskMenu';
+import { trashTasks } from '../kanban/trashTasks';
 import { STATUS_LABELS } from '../kanban/statusLabels';
 import type { TaskStatus } from '../../types';
 
@@ -68,12 +69,12 @@ export function selectionEntries(ptyIds: string[], newTag: () => void): ContextM
             (path, n) => window.api.task.setStatus(path, n, status),
             `Moved ${tasks.length} ${noun(tasks.length)} to ${STATUS_LABELS[status]}`,
           ),
-        trash: () =>
-          void eachTask(
-            tasks,
-            (path, n) => window.api.task.trash(path, n),
-            `Moved ${tasks.length} ${noun(tasks.length)} to trash`,
-          ),
+        trash: () => {
+          for (const projectPath of new Set(tasks.map((t) => t.projectPath))) {
+            const numbers = tasks.filter((t) => t.projectPath === projectPath).map((t) => t.taskNumber);
+            void trashTasks(projectPath, numbers);
+          }
+        },
       }),
     );
   }

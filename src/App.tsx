@@ -17,6 +17,7 @@ import { WhatsNewDialog } from './components/dialogs/WhatsNewDialog';
 import { HelpDialog } from './components/dialogs/HelpDialog';
 import { AboutDialog } from './components/dialogs/AboutDialog';
 import { MissingWorktreeDialog } from './components/dialogs/MissingWorktreeDialog';
+import { ConfirmPrompts } from './components/dialogs/ConfirmDialog';
 import { HookConfigDialog } from './components/dialogs/HookConfigDialog';
 import { GlobalRunHookDialog } from './components/dialogs/GlobalRunHookDialog';
 import { CommandPalette } from './components/CommandPalette';
@@ -308,6 +309,7 @@ export function App() {
       <GlobalRunHookDialog />
       <GlobalMissingWorktreeDialog />
       <GlobalEditorHookDialog />
+      <ConfirmPrompts />
       <CommandPalette />
     </div>
   );

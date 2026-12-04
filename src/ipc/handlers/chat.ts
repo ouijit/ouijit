@@ -6,18 +6,22 @@ import { chatHost } from '../../chat/host';
 import { getDriver } from '../../chat/drivers';
 import { readImageDataUrl } from '../../markdownImages';
 import {
-  deleteHomeChat,
   homeChatDir,
   homeChatState,
   installHomeChat,
   newHomeChat,
   onHomeChatChange,
+  purgeHomeChat,
   renameHomeChat,
+  restoreHomeChat,
   reconfigureHomeChats,
   restartHomeChat,
   startHomeChat,
   switchHomeChat,
+  trashHomeChat,
 } from '../../chat/homeChat';
+import { listTrash, purgeTrash } from '../../trash';
+import { purgeTask } from '../../taskTrash';
 import {
   answered,
   describeSession,
@@ -71,7 +75,6 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
   typedHandle('chat:backgroundOutput', (id, taskId) => chatHost.backgroundOutput(id, taskId));
   typedHandle('chat:fork', (id) => chatHost.fork(id));
   typedHandle('chat:stop', (id) => chatHost.stop(id));
-  typedHandle('chat:discard', (id) => chatHost.discard(id));
   installHomeChatWakes();
   installHomeChat();
   onHomeChatChange((state) => typedPush(mainWindow, 'homeChat:changed', state));
@@ -83,8 +86,15 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
   typedHandle('homeChat:rename', (id, title) => renameHomeChat(id, title));
   typedHandle('homeChat:delete', async (id) => {
     await dropDecisionsFrom(id);
-    return deleteHomeChat(id);
+    return trashHomeChat(id);
   });
+  typedHandle('homeChat:restore', (id) => restoreHomeChat(id));
+  typedHandle('trash:list', () => listTrash());
+  typedHandle('trash:purge-task', (projectPath, taskNumber) =>
+    purgeTask(projectPath, taskNumber, { deleteBranch: true }),
+  );
+  typedHandle('trash:purge-chat', (id) => purgeHomeChat(id));
+  typedHandle('trash:empty', () => purgeTrash({ all: true }));
   typedHandle('homeChat:wake', (event, text, note, about) =>
     wakeFollower(event, text, { kind: 'event', text: note }, about ? taskSubject(about) : null),
   );

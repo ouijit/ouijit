@@ -16,6 +16,7 @@ export interface ChatSessionRow {
   seq: number;
   created_at: string;
   updated_at: string;
+  trashed_at?: string | null;
 }
 
 export interface ChatNodeWrite {
@@ -34,7 +35,9 @@ export class ChatRepo {
   /** Newest first: the one a task's card resumes is the last one it ran. */
   listForTask(projectPath: string, taskId: number): ChatSessionRow[] {
     return this.db
-      .prepare('SELECT * FROM chat_sessions WHERE project_path = ? AND task_id = ? ORDER BY updated_at DESC')
+      .prepare(
+        'SELECT * FROM chat_sessions WHERE project_path = ? AND task_id = ? AND trashed_at IS NULL ORDER BY updated_at DESC',
+      )
       .all(projectPath, taskId) as ChatSessionRow[];
   }
 
@@ -42,7 +45,7 @@ export class ChatRepo {
   listTaskChats(projectPath: string): ChatSessionRow[] {
     return this.db
       .prepare(
-        "SELECT * FROM chat_sessions WHERE project_path = ? AND role = 'card' AND task_id IS NOT NULL ORDER BY updated_at DESC",
+        "SELECT * FROM chat_sessions WHERE project_path = ? AND role = 'card' AND task_id IS NOT NULL AND trashed_at IS NULL ORDER BY updated_at DESC",
       )
       .all(projectPath) as ChatSessionRow[];
   }
@@ -50,8 +53,50 @@ export class ChatRepo {
   /** The app-wide chat's conversations. */
   listHome(): ChatSessionRow[] {
     return this.db
-      .prepare("SELECT * FROM chat_sessions WHERE role = 'home' ORDER BY created_at DESC")
+      .prepare("SELECT * FROM chat_sessions WHERE role = 'home' AND trashed_at IS NULL ORDER BY created_at DESC")
       .all() as ChatSessionRow[];
+  }
+
+  /** Chat's conversations in the trash, most recently trashed first. A task's chats go with their task instead. */
+  listTrashedHome(): ChatSessionRow[] {
+    return this.db
+      .prepare("SELECT * FROM chat_sessions WHERE role = 'home' AND trashed_at IS NOT NULL ORDER BY trashed_at DESC")
+      .all() as ChatSessionRow[];
+  }
+
+  messageCount(id: string): number {
+    const row = this.db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM chat_nodes WHERE session_id = ? AND json_extract(body, '$.kind') = 'user_message'",
+      )
+      .get(id) as { n: number };
+    return row.n;
+  }
+
+  /**
+   * What it followed and the tasks it owned are let go: nothing should wake a
+   * conversation in the trash, and restoring one does not take them back.
+   */
+  trash(id: string, at: string): void {
+    this.db.transaction(() => {
+      this.db.prepare('UPDATE chat_sessions SET trashed_at = ? WHERE id = ?').run(at, id);
+      this.db.prepare('DELETE FROM chat_task_owners WHERE chat_id = ?').run(id);
+      this.unfollowAll(id);
+    })();
+  }
+
+  restore(id: string): void {
+    this.db.prepare('UPDATE chat_sessions SET trashed_at = NULL WHERE id = ?').run(id);
+  }
+
+  trashForTask(projectPath: string, taskId: number, at: string): void {
+    for (const row of this.listForTask(projectPath, taskId)) this.trash(row.id, at);
+  }
+
+  restoreForTask(projectPath: string, taskId: number): void {
+    this.db
+      .prepare('UPDATE chat_sessions SET trashed_at = NULL WHERE project_path = ? AND task_id = ?')
+      .run(projectPath, taskId);
   }
 
   setTaskOwner(projectPath: string, taskNumber: number, chatId: string): void {

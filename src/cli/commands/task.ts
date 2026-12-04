@@ -137,7 +137,8 @@ Examples:
   ouijit task bulk-set-status done 5 6 7
   ouijit task bulk-set-status done 5 6 7 --skip-hook
   ouijit task set-name 5 "Better name"
-  ouijit task trash 5`,
+  ouijit task trash 5
+  ouijit task restore 5`,
     );
 
   task
@@ -364,13 +365,27 @@ Examples:
 
   task
     .command('trash')
-    .description('Delete a task, moving its worktree to the system trash')
+    .description(
+      "Move a task to the trash: its branch, description and chats are kept, its worktree's uncommitted changes saved, and the worktree sent to the system Trash",
+    )
+    .argument('<number>', 'task number')
+    .option('--permanent', 'delete it for good instead, branch and unmerged commits included')
+    .action(async (number: string, opts: { permanent?: boolean }) => {
+      const num = parseInt(number, 10);
+      if (isNaN(num)) return printError('Task number must be an integer');
+      const project = await requireProject();
+      const query = projectQuery(project) + (opts.permanent ? '&permanent=1' : '');
+      printJson(await del(`/api/tasks/${num}${query}`));
+    });
+
+  task
+    .command('restore')
+    .description('Bring a task back from the trash, with its worktree and the changes it had uncommitted')
     .argument('<number>', 'task number')
     .action(async (number: string) => {
       const num = parseInt(number, 10);
       if (isNaN(num)) return printError('Task number must be an integer');
       const project = await requireProject();
-      const result = await del(`/api/tasks/${num}${projectQuery(project)}`);
-      printJson(result);
+      printJson(await post(`/api/tasks/${num}/restore${projectQuery(project)}`, {}));
     });
 }

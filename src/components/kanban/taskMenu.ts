@@ -2,8 +2,8 @@ import type { ContextMenuEntry, ContextMenuItem } from '../ui/ContextMenu';
 import type { SandboxBackendId, SandboxProviderId, TaskStatus, TaskWithWorkspace } from '../../types';
 import { SANDBOX_LABELS } from '../../types';
 import { STATUS_LABELS } from './statusLabels';
+import { trashTasks } from './trashTasks';
 import type { TerminalDisplayState } from '../../stores/terminalDisplay';
-import { useProjectStore } from '../../stores/projectStore';
 import { getProjectConfig, loadTasks } from '../../stores/projectDataStore';
 import { completeTask } from '../../services/taskCompletion';
 import { openTaskInEditor } from '../../services/openInEditor';
@@ -261,11 +261,7 @@ export function taskEntries(ctx: TaskMenuContext): ContextMenuEntry[] {
       loadTasks(projectPath);
     },
     completeToDone: () => void completeTask({ projectPath, task }),
-    trash: async () => {
-      await window.api.task.trash(projectPath, task.taskNumber);
-      loadTasks(projectPath);
-      useProjectStore.getState().addToast('Task moved to trash', 'success');
-    },
+    trash: () => trashTasks(projectPath, [task.taskNumber]),
   };
   items.push(
     ...openEntries(

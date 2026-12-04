@@ -5,6 +5,7 @@
  * from this file to ensure compile-time type safety across the Electron IPC boundary.
  */
 
+import type { TaskPurgeResult, TaskRestoreResult, TaskTrashResult, TaskTrashRisk, TrashContents } from '../trashTypes';
 import type {
   Project,
   EditorOpenResult,
@@ -28,7 +29,6 @@ import type {
   FileDiff,
   WorktreeDiffSummary,
   WorktreeInfo,
-  WorktreeRemoveResult,
   TaskWorktreeResult,
   CheckWorktreeResult,
   TaskWithWorkspace,
@@ -203,10 +203,9 @@ export interface IpcInvokeContract {
     args: [projectPath: string, taskNumber: number, status: TaskStatus];
     return: { success: boolean; error?: string; hookWarning?: string };
   };
-  'task:trash': {
-    args: [projectPath: string, taskNumber: number];
-    return: { success: boolean; error?: string; trashed?: boolean };
-  };
+  'task:trash': { args: [projectPath: string, taskNumber: number]; return: TaskTrashResult };
+  'task:trash-risk': { args: [projectPath: string, taskNumber: number]; return: TaskTrashRisk | null };
+  'task:restore': { args: [projectPath: string, taskNumber: number]; return: TaskRestoreResult };
   'task:set-merge-target': {
     args: [projectPath: string, taskNumber: number, mergeTarget: string];
     return: { success: boolean; error?: string };
@@ -244,7 +243,6 @@ export interface IpcInvokeContract {
     return: { valid: boolean; error?: string };
   };
   'worktree:generate-branch-name': { args: [projectPath: string, name: string]; return: string };
-  'worktree:remove': { args: [projectPath: string, worktreePath: string]; return: WorktreeRemoveResult };
   'worktree:list': { args: [projectPath: string]; return: WorktreeInfo[] };
   'worktree:get-diff': {
     args: [projectPath: string, worktreeBranch: string, targetBranch?: string];
@@ -509,7 +507,6 @@ export interface IpcInvokeContract {
   'chat:fork': { args: [id: string]; return: ChatSnapshot };
   /** Stop the agent and keep the transcript; resolves once it has exited. */
   'chat:stop': { args: [id: string]; return: void };
-  'chat:discard': { args: [id: string]; return: void };
   /** The app-wide chat, started or resumed under its settings. */
   'homeChat:start': { args: []; return: ChatSnapshot };
   /** Restart its agent on the same conversation, after its settings changed. */
@@ -527,8 +524,15 @@ export interface IpcInvokeContract {
   'homeChat:list': { args: []; return: HomeChatState };
   'homeChat:dir': { args: []; return: string };
   'homeChat:rename': { args: [id: string, title: string]; return: void };
-  /** Gone for good; the state after, with the open conversation moved on if it was the one. */
+  /** To the trash; the state after, with the open conversation moved on if it was the one. */
   'homeChat:delete': { args: [id: string]; return: HomeChatState };
+  'homeChat:restore': { args: [id: string]; return: HomeChatState };
+
+  'trash:list': { args: []; return: TrashContents };
+  /** Its branch goes too, unmerged commits and all. */
+  'trash:purge-task': { args: [projectPath: string, taskNumber: number]; return: TaskPurgeResult };
+  'trash:purge-chat': { args: [id: string]; return: void };
+  'trash:empty': { args: []; return: void };
 
   'decisions:list': { args: []; return: Decision[] };
   'decisions:decide': { args: [id: string, choice: DecisionChoice]; return: boolean };

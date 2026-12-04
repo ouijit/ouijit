@@ -22,15 +22,21 @@ import {
   type HomeChatState,
   type HomeChatSummary,
 } from './preferences';
+import type { TrashedChatSummary } from '../trashTypes';
 import { stillWorking, type ChatSessionInfo, type ChatSnapshot } from './model';
 
 export { homeChatDir };
 
 const chatLog = getLogger().scope('chat:home');
 
-/** One of Chat's conversations, by the role its session was created with. */
+/** One of Chat's conversations, by the role its session was created with, and not in the trash. */
 export function isHomeChat(id: string): boolean {
-  return chatHost.roleOf(id) === 'home';
+  return chatHost.roleOf(id) === 'home' && !getChatRepo().get(id)?.trashed_at;
+}
+
+function isTrashedHomeChat(id: string): boolean {
+  const row = getChatRepo().get(id);
+  return row?.role === 'home' && !!row.trashed_at;
 }
 
 /**
@@ -226,16 +232,14 @@ async function restartConversation(id: string): Promise<void> {
 }
 
 /**
- * Its transcript gone for good, and its folder to the system Trash. Deleting
- * the open conversation moves to the most recent other one, or to a new one
- * when it was the last.
+ * To the trash, transcript and folder kept. Deleting the open conversation
+ * moves to the most recent other one, or to a new one when it was the last.
  */
-export async function deleteHomeChat(id: string): Promise<HomeChatState> {
+export async function trashHomeChat(id: string): Promise<HomeChatState> {
   if (!isHomeChat(id)) throw new Error(`Not one of Chat's conversations: ${id}`);
   const wasCurrent = (await currentHomeChatId()) === id;
-  await chatHost.discard(id);
-  deleteGlobalSetting(homeChatPanelsKey(id));
-  await trashFolder(conversationDir(id));
+  await chatHost.stop(id);
+  getChatRepo().trash(id, new Date().toISOString());
   if (wasCurrent) {
     const next = getChatRepo().listHome()[0]?.id ?? newId();
     await choose(next);
@@ -243,6 +247,33 @@ export async function deleteHomeChat(id: string): Promise<HomeChatState> {
   }
   await announce();
   return homeChatState();
+}
+
+/** Back in the list, with all it held, and not opened. */
+export async function restoreHomeChat(id: string): Promise<HomeChatState> {
+  if (!isTrashedHomeChat(id)) throw new Error(`No conversation ${id} in the trash`);
+  getChatRepo().restore(id);
+  await announce();
+  return homeChatState();
+}
+
+/** Its transcript gone for good, and its folder to the system Trash. */
+export async function purgeHomeChat(id: string): Promise<void> {
+  if (!isTrashedHomeChat(id)) throw new Error(`No conversation ${id} in the trash`);
+  await chatHost.discard(id);
+  deleteGlobalSetting(homeChatPanelsKey(id));
+  await trashFolder(conversationDir(id));
+}
+
+export function listTrashedHomeChats(): TrashedChatSummary[] {
+  return getChatRepo()
+    .listTrashedHome()
+    .map((row) => ({
+      id: row.id,
+      title: (JSON.parse(row.info) as ChatSessionInfo).label || UNTITLED_CHAT,
+      trashedAt: row.trashed_at!,
+      messages: getChatRepo().messageCount(row.id),
+    }));
 }
 
 export async function renameHomeChat(id: string, title: string): Promise<void> {

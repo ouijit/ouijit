@@ -54,7 +54,15 @@ ouijit task bulk-set-status done 5 6 7        # set status on many in parallel
 ouijit task set-name 5 "Better name"
 ouijit task set-description 5 "More detail"
 ouijit task set-merge-target 5 develop
-ouijit task trash 5                           # worktree goes to the system trash</code></pre>
+ouijit task trash 5                           # to the trash; branch kept, uncommitted changes saved
+ouijit task trash 5 --permanent               # delete for good, branch included
+ouijit task restore 5                         # back from the trash, worktree and all
+ouijit trash list                             # trashed tasks and Chat conversations</code></pre>
+  <p>
+    A trashed task keeps its branch, description and chats, and its worktree's uncommitted changes are saved before the
+    worktree goes to the system Trash. Restoring it rebuilds the worktree with those changes. The trash keeps things for
+    30 days, then deletes them, leaving a branch with unmerged commits in place.
+  </p>
   <p>
     <code>--run-hook</code>, <code>--skip-hook</code>, and <code>--hook-command</code> are mutually exclusive.
     By default a status change whose hook would ask first <a href="#queue">waits for you</a>, so an agent
@@ -227,7 +235,8 @@ ouijit chat interrupt pty_abc123</code></pre>
   </p>
   <pre class="glass-bevel"><code>ouijit chat follow 12 --project ~/code/app     # chats only
 ouijit chat unfollow 12 --project ~/code/app
-ouijit chat following                         # what this conversation follows</code></pre>
+ouijit chat following                         # what this conversation follows
+ouijit chat restore home-1f2e                 # a Chat conversation back from the trash</code></pre>
 
   <h2 id="scripts">Scripts</h2>
   <p>

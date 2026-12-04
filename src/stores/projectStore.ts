@@ -62,6 +62,7 @@ interface ProjectStoreActions {
       | {
           type?: 'info' | 'error' | 'success';
           persistent?: boolean;
+          durationMs?: number;
           actionLabel?: string;
           onAction?: () => void;
         },
@@ -155,7 +156,7 @@ export const useProjectStore = create<ProjectStore>()((set, get) => ({
       ],
     }));
     if (!opts.persistent) {
-      setTimeout(() => get().removeToast(id), 4000);
+      setTimeout(() => get().removeToast(id), opts.durationMs ?? 4000);
     }
   },
 

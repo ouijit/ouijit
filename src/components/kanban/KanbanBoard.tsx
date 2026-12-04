@@ -33,6 +33,7 @@ import { OnboardingPanel } from './OnboardingPanel';
 import { KanbanShellBar } from './KanbanShellBar';
 import { focusKanbanAddInput } from './KanbanAddInput';
 import { STATUS_LABELS } from './statusLabels';
+import { trashTasks } from './trashTasks';
 import { useAppStore } from '../../stores/appStore';
 import { useUIStore } from '../../stores/uiStore';
 import { HookConfigDialog } from '../dialogs/HookConfigDialog';
@@ -371,15 +372,10 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
       if (droppedOnTrash) {
         setActiveTask(null);
         if (multiDragTasks) {
-          await Promise.allSettled(multiDragTasks.map((n) => window.api.task.trash(projectPath, n)));
-          loadTasks(projectPath);
+          await trashTasks(projectPath, multiDragTasks);
           useProjectStore.getState().clearSelection();
-          useProjectStore.getState().addToast(`Moved ${multiDragTasks.length} tasks to trash`, 'success');
         } else {
-          const taskNum = parseInt(activeId.replace('task-', ''), 10);
-          await window.api.task.trash(projectPath, taskNum);
-          loadTasks(projectPath);
-          useProjectStore.getState().addToast('Task moved to trash', 'success');
+          await trashTasks(projectPath, [parseInt(activeId.replace('task-', ''), 10)]);
         }
         return;
       }

@@ -4,6 +4,7 @@ import { useProjectStore } from '../../stores/projectStore';
 import { useAppStore } from '../../stores/appStore';
 import { disposeHomePanelHost } from './homeChatPanels';
 import { useHomeChatStore } from '../../stores/homeChatStore';
+import { useUIStore } from '../../stores/uiStore';
 import { generateId } from '../../utils/ids';
 import { HOME_CHAT_ID_PREFIX } from '../../chat/preferences';
 import { NO_CAPABILITIES } from '../../chat/model';
@@ -55,11 +56,40 @@ export async function newHomeChat(): Promise<void> {
   }
 }
 
+/**
+ * To the trash, confirmed first when it holds a conversation, and undoable
+ * for a few seconds after. One is listed only once it has been asked
+ * something, so a listed one always holds one.
+ */
 export async function deleteHomeChat(id: string): Promise<void> {
+  const chat = useHomeChatStore.getState().chats.find((c) => c.id === id);
+  if (chat) {
+    const confirmed = await useUIStore.getState().requestConfirm({
+      title: `Move “${chat.title}” to the trash?`,
+      lines: ['It goes to the trash with its whole conversation.', 'Restore it from Settings › Trash within 30 days.'],
+      confirmLabel: 'Move to Trash',
+    });
+    if (!confirmed) return;
+  }
   try {
     useHomeChatStore.getState().set(await window.api.homeChat.delete(id));
-    disposeHomePanelHost(id);
-    useChatStore.getState().forget(id);
+  } catch (error) {
+    useProjectStore.getState().addToast(String(error), 'error');
+    return;
+  }
+  useProjectStore.getState().addToast('Conversation moved to trash', {
+    type: 'success',
+    durationMs: 8000,
+    actionLabel: 'Undo',
+    onAction: () => void restoreHomeChat(id),
+  });
+  useChatStore.getState().forget(id);
+  disposeHomePanelHost(id);
+}
+
+export async function restoreHomeChat(id: string): Promise<void> {
+  try {
+    useHomeChatStore.getState().set(await window.api.homeChat.restore(id));
   } catch (error) {
     useProjectStore.getState().addToast(String(error), 'error');
   }

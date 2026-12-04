@@ -196,7 +196,6 @@ contextBridge.exposeInMainWorld('api', {
     backgroundOutput: (id: string, taskId: string) => typedInvoke('chat:backgroundOutput', id, taskId),
     fork: (id: string) => typedInvoke('chat:fork', id),
     stop: (id: string) => typedInvoke('chat:stop', id),
-    discard: (id: string) => typedInvoke('chat:discard', id),
     onEvent: (callback: (sessionId: string, event: SequencedChatEvent) => void) => typedListen('chat:event', callback),
   },
 
@@ -212,7 +211,15 @@ contextBridge.exposeInMainWorld('api', {
     dir: () => typedInvoke('homeChat:dir'),
     rename: (id: string, title: string) => typedInvoke('homeChat:rename', id, title),
     delete: (id: string) => typedInvoke('homeChat:delete', id),
+    restore: (id: string) => typedInvoke('homeChat:restore', id),
     onChanged: (callback: (state: HomeChatState) => void) => typedListen('homeChat:changed', callback),
+  },
+
+  trash: {
+    list: () => typedInvoke('trash:list'),
+    purgeTask: (projectPath: string, taskNumber: number) => typedInvoke('trash:purge-task', projectPath, taskNumber),
+    purgeChat: (id: string) => typedInvoke('trash:purge-chat', id),
+    empty: () => typedInvoke('trash:empty'),
   },
 
   worktree: {
@@ -220,7 +227,6 @@ contextBridge.exposeInMainWorld('api', {
       typedInvoke('worktree:validate-branch-name', projectPath, branchName),
     generateBranchName: (projectPath: string, name: string) =>
       typedInvoke('worktree:generate-branch-name', projectPath, name),
-    remove: (projectPath: string, worktreePath: string) => typedInvoke('worktree:remove', projectPath, worktreePath),
     list: (projectPath: string) => typedInvoke('worktree:list', projectPath),
     getDiff: (projectPath: string, worktreeBranch: string, targetBranch?: string) =>
       typedInvoke('worktree:get-diff', projectPath, worktreeBranch, targetBranch),
@@ -246,6 +252,8 @@ contextBridge.exposeInMainWorld('api', {
     setStatus: (projectPath: string, taskNumber: number, status: TaskStatus) =>
       typedInvoke('task:set-status', projectPath, taskNumber, status),
     trash: (projectPath: string, taskNumber: number) => typedInvoke('task:trash', projectPath, taskNumber),
+    trashRisk: (projectPath: string, taskNumber: number) => typedInvoke('task:trash-risk', projectPath, taskNumber),
+    restore: (projectPath: string, taskNumber: number) => typedInvoke('task:restore', projectPath, taskNumber),
     setMergeTarget: (projectPath: string, taskNumber: number, mergeTarget: string) =>
       typedInvoke('task:set-merge-target', projectPath, taskNumber, mergeTarget),
     setName: (projectPath: string, taskNumber: number, name: string) =>

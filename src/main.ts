@@ -7,6 +7,7 @@ import { setLogger, type Logger } from './logger';
 import { setUserDataPath, getDbPath, setCliPath, setDevResourcesRoot, setWorktreesRoot } from './paths';
 import { setTrashItem } from './platform';
 import { registerIpcHandlers, cleanupIpc } from './ipc/register';
+import { purgeTrash } from './trash';
 import { cancelAllClones } from './services/cloneRegistry';
 import { abortLensRuns } from './lens/runRegistry';
 import { getApiPort } from './apiPort';
@@ -333,6 +334,9 @@ app.on('ready', async () => {
 
   mainWindow = createWindow();
   await registerIpcHandlers(mainWindow);
+  void purgeTrash({ all: false }).catch((error: unknown) =>
+    appLog.warn('trash purge failed', { error: String(error) }),
+  );
 
   // Read by the e2e `chat` tests through electronApp.evaluate. `tokenFor`
   // lets a test call the API as a session, Chat say, without taking the
