@@ -594,10 +594,13 @@ export class OuijitTerminal implements RegisteredTerminal {
     else this.xterm.focus();
   }
 
-  /** Status reported by a chat session's protocol, which needs none of the hook heuristics. */
-  setAgentStatus(status: 'thinking' | 'ready' | 'error'): void {
+  /**
+   * Status reported by a chat session's protocol, which needs none of the hook
+   * heuristics. A quiet one is ready without a sound or a notification.
+   */
+  setAgentStatus(status: 'thinking' | 'ready' | 'error', quiet = false): void {
     this.clearIdleTimer();
-    if (status === 'ready') this.becomeReady();
+    if (status === 'ready' && !quiet) this.becomeReady();
     else this.setStatus(status);
   }
 

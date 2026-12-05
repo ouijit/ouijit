@@ -48,7 +48,10 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
   typedHandle('chat:latest-for-task', (projectPath, taskId) => chatHost.latestForTask(projectPath, taskId));
   typedHandle('chat:card-chats', (projectPath) => chatHost.cardChats(projectPath));
   typedHandle('chat:prompt', async (id, input, delivery) => {
-    const messageId = await chatHost.prompt(id, input, delivery);
+    const info = chatHost.snapshot(id)?.info;
+    // Sent by the app rather than typed, it is the first message of whoever opened the chat or started its task.
+    const opener = !input.typed && info ? chatHost.openerOf(id, info.projectPath, info.taskId) : null;
+    const messageId = await chatHost.prompt(id, opener ? { ...input, from: opener, quiet: true } : input, delivery);
     if (input.typed) void userTookOver(id, input.text);
     return messageId;
   });

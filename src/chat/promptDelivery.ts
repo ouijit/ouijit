@@ -10,6 +10,7 @@ export interface PromptInput {
   wake?: boolean;
   notes?: WakeNote[];
   from?: string;
+  quiet?: boolean;
 }
 
 /**
@@ -29,7 +30,7 @@ export async function deliverPrompt(
     // Any the agent never read, from a turn that was stopped, stay where they were sent.
     session.unread.clear();
     session.emit({ type: 'node', node });
-    session.emit({ type: 'session', patch: { status: 'running' } });
+    session.emit({ type: 'session', patch: { status: 'running', quiet: node.quiet === true } });
     await runTurn(session, () => driver.prompt(userInput));
     return node.id;
   }
@@ -62,6 +63,7 @@ function messageNode(input: PromptInput): UserMessageNode {
     ...(input.wake && { wake: true }),
     ...(input.notes?.length && { notes: input.notes }),
     ...(input.from && { from: input.from }),
+    ...(input.quiet && { quiet: true }),
   };
 }
 
@@ -123,7 +125,7 @@ async function drainQueue(session: HostedSession): Promise<void> {
   if (command) return runTurn(session, command);
   // Moved to the end: it is sent now, after whatever the finished turn wrote.
   session.emit({ type: 'node', node: { ...next, delivery: 'prompt', createdAt: Date.now() } });
-  session.emit({ type: 'session', patch: { status: 'running' } });
+  session.emit({ type: 'session', patch: { status: 'running', quiet: next.quiet === true } });
   await runTurn(session, () => driver.prompt({ id: next.id, text: next.text, attachments: next.attachments }));
 }
 

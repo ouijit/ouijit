@@ -340,19 +340,22 @@ export class ChatHost {
     this.openers.set(key, chat);
   }
 
-  /**
-   * A chat starts in the mode of the chat that opened it; on a task, of the
-   * Chat conversation that owns it or the chat that started it. Modes are the
-   * agent's own, so only a chat on the opener's agent takes it.
-   */
+  /** The chat that opened a chat; on a task, the Chat conversation that owns it or the chat that started it. */
+  openerOf(id: string, projectPath: string, taskId: number | null): string | null {
+    return (
+      this.openers.get(id) ??
+      (taskId != null
+        ? (getChatRepo().taskOwner(projectPath, taskId) ?? this.openers.get(taskKey(projectPath, taskId)))
+        : null) ??
+      null
+    );
+  }
+
+  /** A chat starts in its opener's mode. Modes are the agent's own, so only a chat on the opener's agent takes it. */
   private openersMode(options: ChatStartOptions): string | undefined {
-    const repo = getChatRepo();
-    const task = options.taskId == null ? null : taskKey(options.projectPath, options.taskId);
-    const opener =
-      (options.id && this.openers.get(options.id)) ||
-      (options.taskId != null && repo.taskOwner(options.projectPath, options.taskId)) ||
-      (task && this.openers.get(task));
+    const opener = this.openerOf(options.id ?? '', options.projectPath, options.taskId);
     if (!opener) return undefined;
+    const repo = getChatRepo();
     const live = this.sessions.get(opener)?.info;
     const row = live ? undefined : repo.get(opener);
     const chat = live ?? (row ? (JSON.parse(row.info) as ChatSessionInfo) : undefined);

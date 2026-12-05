@@ -29,7 +29,7 @@ const INFO = {
   commands: [],
 } as ChatSessionInfo;
 
-test('a chat card stays working until its turn and its background work have both ended, and takes the name its chat is given', () => {
+test('a chat card stays working until its turn and its background work have both ended, ends quietly a turn another chat set going, and takes the name its chat is given', () => {
   let deliver: (id: string, event: SequencedChatEvent) => void = () => {};
   vi.mocked(window.api.chat.onEvent).mockImplementation((listener) => {
     deliver = listener;
@@ -46,9 +46,19 @@ test('a chat card stays working until its turn and its background work have both
 
   patch({ background: [shell] });
   patch({ status: 'idle' });
-  expect(setAgentStatus).toHaveBeenLastCalledWith('thinking');
+  expect(setAgentStatus).toHaveBeenLastCalledWith('thinking', false);
   patch({ background: [] });
-  expect(setAgentStatus).toHaveBeenLastCalledWith('ready');
+  expect(setAgentStatus).toHaveBeenLastCalledWith('ready', false);
+
+  // Another chat's turn ends without a sound, as that chat reports it; waiting on an approval still sounds.
+  patch({ status: 'running', quiet: true });
+  patch({ status: 'awaiting' });
+  expect(setAgentStatus).toHaveBeenLastCalledWith('ready', false);
+  patch({ status: 'idle' });
+  expect(setAgentStatus).toHaveBeenLastCalledWith('ready', true);
+  patch({ status: 'running', quiet: false });
+  patch({ status: 'idle' });
+  expect(setAgentStatus).toHaveBeenLastCalledWith('ready', false);
 
   patch({ label: 'Fix the login redirect' });
   expect(card.label).toBe('Fix the login redirect');

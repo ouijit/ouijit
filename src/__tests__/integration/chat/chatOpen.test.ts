@@ -232,6 +232,8 @@ describe('ouijit chat open', () => {
       }),
     );
     expect(opened.at(-1)!.taskNumber).toBeUndefined();
+    // Its first message is Chat's, which is what keeps the turn it starts quiet.
+    expect(chatHost.openerOf(projectChat, repo, null)).toBe(chat);
     expect(await ouijit('chat', 'following')).toContainEqual(expect.objectContaining({ chat: projectChat }));
     expect(await ouijit('chat', 'read', projectChat)).toMatchObject({ info: { role: 'card', taskId: null } });
 

@@ -130,8 +130,9 @@ const mailbox = new Mailbox({
       .then(() => resumeHomeChat(id))
       .catch((error: unknown) => wakeLog.warn('conversation not started', { id, error: String(error) }));
   },
+  // A chat another follows reports to it, so news that starts its turn makes no sound of its own.
   send: async (id, text, notes) => {
-    await chatHost.prompt(id, { text, wake: true, notes });
+    await chatHost.prompt(id, { text, wake: true, notes, quiet: getChatRepo().follower(sessionSubject(id)) !== null });
   },
   isCurrent,
   save: (saved: Saved) => void setGlobalSetting(MAILBOX_KEY, JSON.stringify(saved)),

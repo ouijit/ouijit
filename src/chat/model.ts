@@ -62,6 +62,8 @@ export interface UserMessageNode extends AgentUserMessageNode {
   notes?: WakeNote[];
   /** The session that sent it with `ouijit chat send`, for a message no person typed here. */
   from?: string;
+  /** Set going by another chat, which reports what comes of the turn it starts, so the turn ends without a sound. */
+  quiet?: boolean;
 }
 
 /** `decision` is something the user did; `event` is something that happened. */
@@ -127,6 +129,8 @@ export interface ChatSessionInfo extends AgentSessionInfo {
   stopping?: boolean;
   /** When a compaction asked for from chat began, until it ends. */
   compacting?: number | null;
+  /** The running or last turn was started by a message marked `quiet`. */
+  quiet?: boolean;
 }
 
 export type ChatEvent =

@@ -133,11 +133,15 @@ describe('following', () => {
       await until(WORKER, settled(2));
       const told = await until(PROJECT_CHAT, settled(1));
       expect(wakes(told)).toEqual([`Ouijit: ${title}, chat ${WORKER}, finished its turn.`]);
+      // The project chat reports the worker's turn, so that turn ends without a sound; the news it is told does not.
+      expect(chatHost.snapshot(WORKER)!.info.quiet).toBe(true);
+      expect(told.info.quiet).toBe(false);
 
       // Set work by a terminal, the worker is the terminal's: the project chat is told so once, and nothing after.
       token = issueToken('pty-terminal', 'host');
       expect((await api('POST', `chats/${WORKER}/messages`, { text: 'Again.' })).status).toBe(200);
       await until(WORKER, settled(3));
+      expect(chatHost.snapshot(WORKER)!.info.quiet).toBe(false);
       const handedOver = await until(PROJECT_CHAT, settled(2));
       expect(wakes(handedOver).at(-1)).toBe(
         `Ouijit: a terminal set ${title} (chat ${WORKER}) work and follows it now. You won't hear from it again unless you message it.`,

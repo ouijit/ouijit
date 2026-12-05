@@ -1550,7 +1550,11 @@ const routes: Route[] = [
       const from = sender && sender !== r.segments[1] ? sender : undefined;
       refuseEnded(r.segments[1]);
       try {
-        const id = await chatHost.prompt(r.segments[1], { text, from }, delivery);
+        const id = await chatHost.prompt(
+          r.segments[1],
+          { text, from, quiet: from !== undefined && chatHost.isLive(from) },
+          delivery,
+        );
         follow(r.auth.ptyId, sessionSubject(r.segments[1]));
         return { id };
       } catch (error) {

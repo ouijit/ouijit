@@ -59,7 +59,9 @@ function forwardSession(id: string, event: SequencedChatEvent): void {
   const info = useChatStore.getState().sessions[id]?.info;
   if (!info) return;
   const status = stillWorking(info) ? 'thinking' : cardStatus(info.status);
-  if (status && instance?.surface === 'chat') instance.setAgentStatus(status);
+  // Waiting on an approval is never quiet: it may be the user it waits on.
+  if (status && instance?.surface === 'chat')
+    instance.setAgentStatus(status, info.quiet === true && info.status === 'idle');
 }
 
 /** Start feeding chat events to the store and the cards. Call once at startup. */
