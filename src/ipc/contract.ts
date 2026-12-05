@@ -563,6 +563,8 @@ export interface IpcSendContract {
  */
 export interface IpcPushContract {
   'chat:event': { args: [sessionId: string, event: SequencedChatEvent] };
+  /** A card's chat not running has a message waiting for it. */
+  'chat:wanted': { args: [sessionId: string] };
   /** Chat's conversations or the current one changed. */
   'homeChat:changed': { args: [state: HomeChatState] };
   'decisions:changed': { args: [decisions: Decision[]] };

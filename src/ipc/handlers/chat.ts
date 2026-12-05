@@ -26,6 +26,7 @@ import {
   describeSession,
   follow,
   installHomeChatWakes,
+  onChatWanted,
   sessionName,
   sessionSubject,
   taskSubject,
@@ -35,6 +36,7 @@ import { dropDecisionsFrom } from '../../decisions';
 
 export function registerChatHandlers(mainWindow: BrowserWindow): void {
   chatHost.subscribe((sessionId, event) => typedPush(mainWindow, 'chat:event', sessionId, event));
+  onChatWanted((sessionId) => typedPush(mainWindow, 'chat:wanted', sessionId));
 
   typedHandle('chat:probe', (agent) => getDriver(agent).probe());
   // Only Chat's own module makes one of its conversations: the role is what grants its reach.

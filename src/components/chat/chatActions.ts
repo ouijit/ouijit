@@ -65,6 +65,7 @@ function forwardSession(id: string, event: SequencedChatEvent): void {
 /** Start feeding chat events to the store and the cards. Call once at startup. */
 export function initChat(): void {
   listenForChatEvents(forwardSession);
+  listenForWantedChats();
   listenForHomeChat();
   void loadChatSettings().then(({ enabled }) => setChatEnabled(enabled));
 }
@@ -111,6 +112,11 @@ export interface AddChatCardOptions {
 }
 
 const dormant = new Map<string, () => Promise<boolean>>();
+
+/** A chat on a card in the sidebar, its agent not yet started, is started when something it follows has news for it. */
+export function listenForWantedChats(): () => void {
+  return window.api.chat.onWanted(wakeDormantChat);
+}
 
 export function wakeDormantChat(id: string): void {
   const start = dormant.get(id);

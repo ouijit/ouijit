@@ -132,6 +132,7 @@ const mockApi = {
     restore: vi.fn().mockResolvedValue(undefined),
     discard: vi.fn().mockResolvedValue(undefined),
     onEvent: vi.fn().mockReturnValue(() => {}),
+    onWanted: vi.fn().mockReturnValue(() => {}),
   },
   homeChat: {
     start: vi.fn().mockResolvedValue(null),

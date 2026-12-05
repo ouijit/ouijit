@@ -25,6 +25,8 @@ const CHAT_SURFACE = `You are talking with the user in Ouijit Chat, which render
 // Stands over the reference's "From a sandbox" section, which is written for a card.
 const CHAT_READ_ONLY = `As Chat at View, you reach every project rather than one: every command that reads or lists works, as do following and unfollowing, your own tags and panels, drafts, and ouijit ask. Commands that move a task or message, answer or interrupt an agent are Forbidden; ask the user to raise Ouijit CLI access to Whole board in Chat's settings. Even then, tasks you start run in your sandbox, and you steer only the agents running in it.`;
 
+const CARD_CHAT_FOLLOWS = `You follow the tasks and chats you start, open a chat on or message, and \`ouijit chat follow\` adds one. Ouijit messages you about them, in messages starting "Ouijit:", when one finishes a turn, waits on an approval, changes column or has a hook fail, even while this chat is not on screen. So don't sit waiting on that work: end your turn by saying what you are waiting on. Drop one with \`ouijit chat unfollow\`.`;
+
 export interface LaunchContext {
   probe: (agent: ChatAgentId) => Promise<DriverProbe>;
   spawn: (token: string, spawn: AgentSpawn) => Promise<AgentProcess>;
@@ -55,8 +57,9 @@ export async function launch(
     const referenceEnv = await sandboxReferenceEnv(sandbox);
     session.referenceEnv = referenceEnv;
     const reference = readCliReference(referenceEnv.OUIJIT_SANDBOX_REFERENCE_FILE ?? getCliReferencePath());
-    const readOnlyChat =
-      sandbox && session.info.role === 'home' && (await sandboxCliAccessFor(sandbox.settings)) === 'read';
+    const access = sandbox ? await sandboxCliAccessFor(sandbox.settings) : 'all';
+    const readOnlyChat = session.info.role === 'home' && access === 'read';
+    const cardFollows = session.info.role === 'card' && access === 'all';
     session.driver = await driver.start({
       cwd: session.row.cwd,
       projectPath: session.row.project_path,
@@ -66,7 +69,13 @@ export async function launch(
       spawn: (spawn) => context.spawn(token, spawn),
       sink: driverSink(session, () => relaunch(session, context)),
       preferences: { piApprovals: settings.piApprovals, acpCommand: settings.acpCommand },
-      instructions: [reference, readOnlyChat && CHAT_READ_ONLY, CHAT_SURFACE, session.instructions]
+      instructions: [
+        reference,
+        readOnlyChat && CHAT_READ_ONLY,
+        cardFollows && CARD_CHAT_FOLLOWS,
+        CHAT_SURFACE,
+        session.instructions,
+      ]
         .filter(Boolean)
         .join('\n\n'),
     });

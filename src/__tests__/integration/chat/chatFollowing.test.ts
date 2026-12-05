@@ -13,9 +13,9 @@ import { startHookServer, stopHookServer, CLI_REFERENCE } from '../../../hookSer
 import { getApiPort } from '../../../apiPort';
 import { getCliReferencePath } from '../../../cliReferencePath';
 import { issueToken } from '../../../apiAuth';
-import { _resetCacheForTesting, getChatRepo, setGlobalSetting } from '../../../db';
+import { _resetCacheForTesting, createTask, getChatRepo, setGlobalSetting } from '../../../db';
 import { chatHost } from '../../../chat/host';
-import { installHomeChatWakes } from '../../../chat/wake';
+import { installHomeChatWakes, onChatWanted } from '../../../chat/wake';
 import { installHomeChat } from '../../../chat/homeChat';
 import { getDriver } from '../../../chat/drivers';
 import { HOME_CHAT_SETTING_KEYS, UNTITLED_CHAT } from '../../../chat/preferences';
@@ -144,6 +144,32 @@ describe('following', () => {
     // Only a chat can follow.
     expect((await api('GET', 'following')).status).toBe(403);
 
+    // A project chat follows a task in its project, and is told when the task changes column.
+    token = issueToken(PROJECT_CHAT, 'host');
+    await createTask(repo, 1, 'Fix auth', { status: 'todo' });
+    const inRepo = `?project=${encodeURIComponent(repo)}`;
+    expect((await api('PUT', `following/tasks/1${inRepo}`, {})).status).toBe(200);
+    const move = async (status: string) => {
+      token = issueToken('pty-terminal', 'host');
+      expect((await api('PATCH', `tasks/1/status${inRepo}`, { status })).status).toBe(200);
+    };
+    await move('in_review');
+    const moved = await until(PROJECT_CHAT, settled(3));
+    expect(wakes(moved).at(-1)).toBe(`Ouijit: Fix auth (T-1 in ${path.basename(repo)}) moved from To do to In review.`);
+
+    // Not running, it is asked for, and takes the news once started again.
+    await chatHost.stop(PROJECT_CHAT);
+    const wanted: string[] = [];
+    const stopListening = onChatWanted((id) => wanted.push(id));
+    await move('in_progress');
+    await until(PROJECT_CHAT, () => wanted.includes(PROJECT_CHAT));
+    stopListening();
+    await start(PROJECT_CHAT, 'App', 'noted');
+    const resumed = await until(PROJECT_CHAT, settled(4));
+    expect(wakes(resumed).at(-1)).toBe(
+      `Ouijit: Fix auth (T-1 in ${path.basename(repo)}) moved from In review to In progress.`,
+    );
+
     // A chat deleted takes what it followed with it.
     token = issueToken(PROJECT_CHAT, 'host');
     expect((await api('PUT', `following/chats/${WORKER}`, {})).status).toBe(200);
@@ -154,5 +180,5 @@ describe('following', () => {
     // Nor does a chat ever follow itself, as earlier versions could record, and then be woken by its own turns.
     getChatRepo().follow(WORKER, WORKER);
     expect(getChatRepo().follower(WORKER)).toBeNull();
-  });
+  }, timeout * 4);
 });

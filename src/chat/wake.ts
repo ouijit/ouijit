@@ -74,13 +74,24 @@ function dead(id: string): boolean {
   return status === 'exited' || status === 'error';
 }
 
+const wanted = new Set<(id: string) => void>();
+
+/** A card's chat with something waiting for it and no agent running: the window starts it if its card is open. */
+export function onChatWanted(listener: (id: string) => void): () => void {
+  wanted.add(listener);
+  return () => wanted.delete(listener);
+}
+
 const mailbox = new Mailbox({
   exists: (id) => chatHost.roleOf(id) !== null,
   ready: (id) => chatHost.isLive(id) && chatHost.snapshot(id)?.info.status === 'idle' && !restartingHomeChat(id),
   wake: (id) => {
-    // A chat on a card runs while its card is open, and takes what it was sent once it is opened again.
-    if (chatHost.roleOf(id) !== 'home') return;
     const live = chatHost.isLive(id);
+    // A card's chat is started from its card, which the window holds; one whose card is closed takes it once reopened.
+    if (chatHost.roleOf(id) !== 'home') {
+      if (!live) for (const listener of wanted) listener(id);
+      return;
+    }
     if (live && !dead(id)) return;
     wakeLog.info(live ? 'restarting a conversation whose agent stopped' : 'starting a conversation', { id });
     (live ? chatHost.stop(id) : Promise.resolve())

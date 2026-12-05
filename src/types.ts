@@ -441,6 +441,8 @@ export interface ChatAPI {
   trash(id: string): Promise<void>;
   restore(id: string): Promise<void>;
   onEvent(callback: (sessionId: string, event: SequencedChatEvent) => void): () => void;
+  /** A card's chat not running has a message waiting for it. */
+  onWanted(callback: (sessionId: string) => void): () => void;
 }
 
 /** The app-wide chat: its conversations, each running under its settings, that steer the rest. */

@@ -199,6 +199,7 @@ contextBridge.exposeInMainWorld('api', {
     trash: (id: string) => typedInvoke('chat:trash', id),
     restore: (id: string) => typedInvoke('chat:restore', id),
     onEvent: (callback: (sessionId: string, event: SequencedChatEvent) => void) => typedListen('chat:event', callback),
+    onWanted: (callback: (sessionId: string) => void) => typedListen('chat:wanted', callback),
   },
 
   homeChat: {

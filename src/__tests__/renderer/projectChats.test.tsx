@@ -11,6 +11,7 @@ import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { useUIStore } from '../../stores/uiStore';
+import { listenForWantedChats } from '../../components/chat/chatActions';
 import {
   NO_CAPABILITIES,
   type CardChatSummary,
@@ -189,14 +190,22 @@ describe("a project's chats", () => {
     expect(window.api.chat.start).not.toHaveBeenCalled();
     expect(host.live).toBe(false);
 
-    // Opened, it shows what was said and its agent starts behind it.
-    fireEvent.click(chatRow()!);
-    expect(await screen.findByText('Tag, notes, smoke test.')).toBeTruthy();
+    // Something it follows has news for it: its agent starts without it being opened, to take it.
+    listenForWantedChats();
+    const [wanted] = vi.mocked(window.api.chat.onWanted).mock.calls.at(-1)!;
+    act(() => wanted(ID));
     await waitFor(() =>
       expect(window.api.chat.start).toHaveBeenCalledWith(
         expect.objectContaining({ id: ID, agent: 'codex', eager: true }),
       ),
     );
+    expect(host.live).toBe(true);
+    vi.mocked(window.api.chat.start).mockClear();
+
+    // Opened, it shows what was said, its agent already running.
+    fireEvent.click(chatRow()!);
+    expect(await screen.findByText('Tag, notes, smoke test.')).toBeTruthy();
+    expect(window.api.chat.start).not.toHaveBeenCalled();
     expect(host.live).toBe(true);
 
     // Closed, it leaves the sidebar and stops, and the project's menu offers it again.
