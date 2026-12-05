@@ -57,14 +57,14 @@ beforeAll(() => {
   );
 });
 
-function spawnShell(shell: string, command: string) {
+function spawnShell(shell: string, command: string, userHome = home) {
   const launch = resolveShellIntegration(shell).launch({ shell, integrationDir, command });
   const term = pty.spawn(launch.file, launch.args, {
     cols: 120,
     rows: 30,
     cwd: root,
     env: {
-      HOME: home,
+      HOME: userHome,
       PATH: `${wrapperDir}:/usr/bin:/bin`,
       TERM: 'xterm-256color',
       OUIJIT_WRAPPER_DIR: wrapperDir,
@@ -158,4 +158,39 @@ describe('startup command', () => {
       30_000,
     );
   }
+});
+
+describe('startup command under powerlevel10k', () => {
+  it.skipIf(!fs.existsSync('/bin/zsh'))(
+    'has the terminal while an instant prompt would hold it until the first prompt',
+    async () => {
+      // As p10k's instant prompt preamble: unless turned off, stdin reads
+      // /dev/null and output goes to a file until a precmd schedules release.
+      const p10kHome = path.join(root, 'p10k-home');
+      fs.mkdirSync(p10kHome);
+      fs.writeFileSync(
+        path.join(p10kHome, '.zshrc'),
+        [
+          'if [[ $POWERLEVEL9K_INSTANT_PROMPT != off ]]; then',
+          '  exec {held0}<&0 {held1}>&1 {held2}>&2 0</dev/null 1>$HOME/held 2>&1',
+          '  _release() { exec 0<&$held0 1>&$held1 2>&$held2; cat $HOME/held }',
+          '  _schedule_release() { zmodload zsh/sched; sched +0 _release }',
+          '  precmd_functions=(_schedule_release $precmd_functions)',
+          'fi',
+          'typeset -g POWERLEVEL9K_INSTANT_PROMPT=verbose',
+          '',
+        ].join('\n'),
+      );
+
+      const { term, waitFor } = spawnShell('/bin/zsh', `${process.execPath} ${probe}`, p10kHome);
+      try {
+        await waitFor(/started/);
+        term.write('typed\r');
+        await waitFor(/got typed/);
+      } finally {
+        term.kill();
+      }
+    },
+    30_000,
+  );
 });
