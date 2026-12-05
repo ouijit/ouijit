@@ -320,8 +320,11 @@ describe('what Chat can do', () => {
     const push = pushes.findLast(([channel]) => channel === 'cli:task-started')?.[1] as Record<string, unknown>;
     expect(push).toMatchObject({ taskNumber: 9, sandbox: { provider: 'nono', settings: repo }, fromSandbox: true });
 
-    // It steers the agents in its sandbox, and not one on the host.
-    expect((await api('POST', `chats/${sibling}/messages`, { text: 'Still there?' })).status).toBe(200);
+    // It steers the agents in its sandbox, and not one on the host. The sibling's agent has exited here, so
+    // getting as far as being told so is getting past the sandbox.
+    expect((await api('POST', `chats/${sibling}/messages`, { text: 'Still there?' })).error).toMatch(
+      /This chat has ended/,
+    );
     const refused = await api('POST', `chats/${onHost}/messages`, { text: 'hi' });
     expect(refused.status).toBe(403);
     expect(refused.error).toMatch(/runs outside your sandbox/);

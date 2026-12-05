@@ -35,6 +35,7 @@ const window = { isDestroyed: () => false, webContents: { send: () => {} } } as 
 const CASSETTE = 'chat-following-claude';
 const PROJECT_CHAT = 'pty-project-chat';
 const WORKER = 'pty-worker';
+const TASK_CHAT = 'pty-task-chat';
 const timeout = recording ? 240_000 : 15_000;
 const originalPath = process.env.PATH;
 let token: string;
@@ -101,7 +102,7 @@ afterAll(async () => {
 
 describe('following', () => {
   test(
-    'whoever last set a chat work hears what happens to it; a project chat as much as Chat',
+    'whoever last set a chat work hears what happens to it, and of a message it never read; a project chat as much as Chat',
     async () => {
       const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-following-')));
       execSync('git init -q', { cwd: repo });
@@ -173,6 +174,35 @@ describe('following', () => {
       expect(wakes(resumed).at(-1)).toBe(
         `Ouijit: Fix auth (T-1 in ${path.basename(repo)}) moved from In review to In progress.`,
       );
+
+      // A task's chat ends with its task, which says so; a message it had not read yet is told back to who sent it.
+      await chatHost.start({
+        id: TASK_CHAT,
+        agent: 'claude',
+        projectPath: repo,
+        cwd: repo,
+        taskId: 1,
+        label: 'Fix auth',
+      });
+      await until(TASK_CHAT, (s) => s.info.status === 'idle');
+      await chatHost.prompt(TASK_CHAT, { text: 'Write the numbers from 1 to 400, one per line, and nothing else.' });
+      await until(TASK_CHAT, (s) => replies(s) > 0);
+      token = issueToken(PROJECT_CHAT, 'host');
+      expect((await api('POST', `chats/${TASK_CHAT}/messages`, { text: 'Also check the docs.' })).status).toBe(200);
+      token = issueToken('pty-terminal', 'host');
+      expect(await api('PATCH', `tasks/1/status${inRepo}`, { status: 'done', hookMode: 'skip' })).toMatchObject({
+        data: { endedChats: [TASK_CHAT] },
+      });
+      await chatHost.stop(TASK_CHAT);
+      const ended = await until(
+        PROJECT_CHAT,
+        (s) => s.info.status === 'idle' && wakes(s).some((wake) => wake.includes('ended before reading')),
+      );
+      expect(wakes(ended).join('\n')).toContain(
+        `Fix auth (T-1 in ${path.basename(repo)}), chat ${TASK_CHAT}, ended before reading your message "Also check the docs.". Nothing is working on it. Reopen it with \`ouijit chat open --project ${repo} --task 1 --from ${TASK_CHAT}\`.`,
+      );
+      token = issueToken(PROJECT_CHAT, 'host');
+      expect((await api('POST', `chats/${TASK_CHAT}/messages`, { text: 'Hello?' })).status).toBe(409);
 
       // A chat deleted takes what it followed with it.
       token = issueToken(PROJECT_CHAT, 'host');

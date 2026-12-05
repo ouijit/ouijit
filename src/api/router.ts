@@ -121,6 +121,7 @@ import {
   follow,
   following,
   quietMove,
+  reopenHint,
   sessionSubject,
   taskSubject,
   unfollow,
@@ -416,6 +417,22 @@ async function openedSandbox(r: ParsedRequest, projectPath: string): Promise<{ s
   const asked = parseSandbox(r.body.sandbox, 'sandbox');
   if (!caller && !asked) return {};
   return { sandbox: (await resolveSandbox({ projectPath, placement: asked, caller })) ?? 'none' };
+}
+
+/** A chat on a card whose agent is gone takes nothing more, and a message to it would only look sent. */
+function refuseEnded(id: string): void {
+  const info = chatHost.snapshot(id)?.info;
+  if (info?.role !== 'card') return;
+  if (chatHost.isLive(id) && info.status !== 'exited' && info.status !== 'error') return;
+  throw new HttpError(409, `This chat has ended. ${reopenHint(info)}`);
+}
+
+/** The chats on a task that moving it to done closes with its card. */
+function chatsOnTask(projectPath: string, taskNumber: number): string[] {
+  return chatHost
+    .list()
+    .filter((info) => info.projectPath === projectPath && info.taskId === taskNumber)
+    .map((info) => info.id);
 }
 
 /**
@@ -940,7 +957,7 @@ const routes: Route[] = [
   route(
     'PATCH',
     'tasks/:number/status',
-    (r) => {
+    async (r) => {
       const project = requireProject(r.query);
       const num = requireInt(r.segments[1], 'Task number');
       const status = r.body.status;
@@ -952,9 +969,12 @@ const routes: Route[] = [
       // the same hook-control flags as task-start. Validate them up front so a
       // bad hookMode fails before any status is written.
       if (status === 'in_progress' || status === 'in_review' || status === 'done') parseHookControl(r.body);
-      return quietForChat(r, project, num, () =>
+      const closing =
+        status === 'done' && (await getTaskByNumber(project, num))?.status !== 'done' ? chatsOnTask(project, num) : [];
+      const result = await quietForChat(r, project, num, () =>
         setTaskStatusWithHooks(project, num, status as 'todo' | 'in_progress' | 'in_review' | 'done'),
       );
+      return closing.length > 0 && isSuccessfulMutation(result) ? { ...result, endedChats: closing } : result;
     },
     true,
     OWN_TASK,
@@ -1524,6 +1544,7 @@ const routes: Route[] = [
       refuseOutsideOwnSandbox(r, r.segments[1]);
       const sender = r.auth.ptyId && callerTerminal(r.auth.ptyId);
       const from = sender && sender !== r.segments[1] ? sender : undefined;
+      refuseEnded(r.segments[1]);
       try {
         const id = await chatHost.prompt(r.segments[1], { text, from }, delivery);
         follow(r.auth.ptyId, sessionSubject(r.segments[1]));
@@ -1544,6 +1565,7 @@ const routes: Route[] = [
       // An agent answering its own approval would make the approval meaningless.
       if (r.auth.ptyId === id) throw new HttpError(403, 'A chat cannot answer its own requests');
       refuseOutsideOwnSandbox(r, id);
+      refuseEnded(id);
       const answer = parseAnswer(r.body);
       try {
         if (!chatHost.answer(id, r.segments[3], answer, { byChat: callerIsHomeChat(r.auth.ptyId) })) {
@@ -1667,6 +1689,7 @@ const routes: Route[] = [
     'chats/:id/interrupt',
     async (r) => {
       refuseOutsideOwnSandbox(r, r.segments[1]);
+      refuseEnded(r.segments[1]);
       try {
         await chatHost.interrupt(r.segments[1]);
         return { success: true };

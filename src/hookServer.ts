@@ -273,6 +273,7 @@ ouijit task set-status <number> done                         # default: the done
 ouijit task set-status <number> done --run-hook              # run the configured done hook immediately, no dialog
 ouijit task set-status <number> done --skip-hook            # change status, run no hook
 ouijit task set-status <number> done --hook-command "<cmd>" # run a one-off command instead of the done hook
+                                              # done closes the task's terminals and chats; endedChats lists the chats it ended
 ouijit task bulk-set-status <status> <n1> <n2>...           # set status on many tasks in parallel (in_progress/in_review/done all take --run-hook/--skip-hook/--hook-command)
 ouijit task start <number> --run-hook --sandbox custom      # start, create-and-start, set-status and bulk-set-status all take --sandbox host|nono|custom, overriding the hook's own sandbox for that run
 ouijit task start <number> --surface chat                   # start and create-and-start take --surface terminal|chat, overriding the chat setting for that task
@@ -402,7 +403,8 @@ A message steers: the agent reads it at its next step, usually within seconds,
 and carries on. Interrupt only when what it is doing should stop, as when the
 user says so or the work is wrong: it ends whatever the agent has running. A
 message it has not read yet is in chat read's unread, not lost; don't send it
-again.
+again. A chat that has ended, as a task's do when it is done, refuses a
+message with how to reopen it, and one that ends before reading yours tells you.
 
 ## Hook Commands (project lifecycle scripts)
 Hook types: start (task moves to in_progress), continue (a task already in_progress is reopened),

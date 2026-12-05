@@ -242,7 +242,7 @@ describe('ouijit chat open', () => {
     await chatHost.stop('pty-project-chat');
   });
 
-  test('opens a chat that carries on another chat of the task, trimmed to its most recent part', async () => {
+  test('opens a chat that carries on another chat of the task, trimmed to its most recent part, as an ended one says to', async () => {
     vi.stubEnv('OUIJIT_API_TOKEN', issueToken(chat, 'host'));
     await createTask(repo, 3, 'Other work', {
       status: 'in_progress',
@@ -304,5 +304,13 @@ describe('ouijit chat open', () => {
       /Chat pty-missing not found/,
     );
     expect(opened).toHaveLength(before);
+
+    // A chat whose agent has gone takes no message nobody would read, and says how to carry it on.
+    await expect(ouijit('chat', 'send', 'pty-earlier', 'and the docs')).rejects.toThrow(
+      `This chat has ended. Reopen it with \`ouijit chat open --project ${repo} --task 2 --from pty-earlier\`.`,
+    );
+    await expect(ouijit('chat', 'interrupt', 'pty-project-chat')).rejects.toThrow(
+      `The user can reopen it from ${path.basename(repo)}'s sidebar, or open a new one with \`ouijit chat open --project ${repo}\`.`,
+    );
   });
 });

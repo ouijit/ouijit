@@ -266,10 +266,16 @@ Examples:
         hookWarning?: string;
         waiting?: boolean;
         message?: string;
+        endedChats?: string[];
       }>(`/api/tasks/${num}/status${projectQuery(project)}`, { status, ...hook.body });
       if (!result.success) return printError(result.error || 'Failed to set status');
       if (result.waiting) return printJson({ success: true, waiting: true, message: result.message });
-      printJson({ success: true, status: STATUS_LABELS[status] || status, hookWarning: result.hookWarning });
+      printJson({
+        success: true,
+        status: STATUS_LABELS[status] || status,
+        hookWarning: result.hookWarning,
+        ...(result.endedChats && { endedChats: result.endedChats }),
+      });
     });
 
   task
@@ -296,7 +302,7 @@ Examples:
       const project = await requireProject();
       const results = await Promise.allSettled(
         numbers.map((n) =>
-          patch<{ success: boolean; error?: string; hookWarning?: string }>(
+          patch<{ success: boolean; error?: string; hookWarning?: string; endedChats?: string[] }>(
             `/api/tasks/${n}/status${projectQuery(project)}`,
             { status, ...hook.body },
           ).then((r) => ({ taskNumber: n, ...r })),
@@ -304,6 +310,7 @@ Examples:
       );
       const succeeded: number[] = [];
       const failed: Array<{ taskNumber: number; error: string }> = [];
+      const endedChats: string[] = [];
       results.forEach((r, i) => {
         const taskNumber = numbers[i];
         if (r.status === 'rejected') {
@@ -312,6 +319,7 @@ Examples:
           failed.push({ taskNumber, error: r.value.error || 'Failed to set status' });
         } else {
           succeeded.push(taskNumber);
+          endedChats.push(...(r.value.endedChats ?? []));
         }
       });
       printJson({
@@ -319,6 +327,7 @@ Examples:
         status: STATUS_LABELS[status] || status,
         succeeded,
         failed,
+        ...(endedChats.length > 0 && { endedChats }),
       });
     });
 

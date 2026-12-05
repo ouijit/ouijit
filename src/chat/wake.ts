@@ -1,5 +1,6 @@
 import * as path from 'node:path';
 import { getLogger } from '../logger';
+import { shellJoin } from '../utils/shellQuote';
 import { getChatRepo, getGlobalSetting, getTaskByNumber, setGlobalSetting } from '../db';
 import { taskEvents, type TaskStatusChange } from '../taskEvents';
 import { getSessionSpawnContext, getSessionTaskContext } from '../sessions';
@@ -47,6 +48,37 @@ export async function sessionName(info: ChatSessionInfo): Promise<string> {
 
 const eventNote = (text: string): WakeNote => ({ kind: 'event', text });
 
+/** How whoever was working with a chat whose agent has gone carries its conversation on. */
+export function reopenHint(info: ChatSessionInfo): string {
+  if (info.taskId != null) {
+    const open = ['ouijit', 'chat', 'open', '--project', info.projectPath, '--task', String(info.taskId)];
+    return `Reopen it with \`${shellJoin([...open, '--from', info.id])}\`.`;
+  }
+  const open = shellJoin(['ouijit', 'chat', 'open', '--project', info.projectPath]);
+  return `The user can reopen it from ${path.basename(info.projectPath)}'s sidebar, or open a new one with \`${open}\`.`;
+}
+
+function ended(status: ChatSessionStatus): boolean {
+  return status === 'exited' || status === 'error';
+}
+
+/** Whoever messaged a chat that ended before reading it would otherwise take the message as being worked on. */
+async function tellUnreadSenders(info: ChatSessionInfo, unread: { from: string; text: string }[]): Promise<void> {
+  if (unread.length === 0) return;
+  const [who, name] = await Promise.all([describeSession(info), sessionName(info)]);
+  for (const sender of new Set(unread.map((message) => message.from))) {
+    const quoted = unread
+      .filter((message) => message.from === sender)
+      .map((message) => `"${message.text}"`)
+      .join(', ');
+    await mailbox.post(
+      sender,
+      `${who} ended before reading your message ${quoted}. Nothing is working on it. ${reopenHint(info)}`,
+      eventNote(`${name} ended before reading your message`),
+    );
+  }
+}
+
 /** What a session works on, so news of it goes to the conversation that started the task. */
 export function sessionTask(id: string): TaskRef | null {
   const context = getSessionTaskContext(id);
@@ -71,7 +103,7 @@ function isCurrent(check: Check): boolean {
 /** Its agent gone while its conversation is still open: nothing would ever make it ready again. */
 function dead(id: string): boolean {
   const status = chatHost.snapshot(id)?.info.status;
-  return status === 'exited' || status === 'error';
+  return status !== undefined && ended(status);
 }
 
 const wanted = new Set<(id: string) => void>();
@@ -367,6 +399,20 @@ export function installHomeChatWakes(): void {
     if (event.type === 'session' && event.patch.status) {
       const before = lastStatus.get(sessionId);
       lastStatus.set(sessionId, event.patch.status);
+      // Read now: the session and what it had not read are dropped right after it ends.
+      if (ended(event.patch.status) && !(before && ended(before))) {
+        const unread = new Set(chatHost.unread(sessionId).map((message) => message.id));
+        const fromSenders = chatHost
+          .snapshot(sessionId)!
+          .nodes.flatMap((node) =>
+            node.kind === 'user_message' && node.from && unread.has(node.id)
+              ? [{ from: node.from, text: node.text }]
+              : [],
+          );
+        void tellUnreadSenders(info, fromSenders).catch((error: unknown) =>
+          wakeLog.warn('unread senders not told', { sessionId, error: String(error) }),
+        );
+      }
       if (busy(before) && event.patch.status === 'idle') {
         void Promise.all([describeSession(info), sessionName(info)]).then(([who, name]) =>
           wakeFollower(
