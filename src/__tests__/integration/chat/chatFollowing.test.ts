@@ -100,85 +100,91 @@ afterAll(async () => {
 });
 
 describe('following', () => {
-  test('whoever last set a chat work hears what happens to it; a project chat as much as Chat', async () => {
-    const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-following-')));
-    execSync('git init -q', { cwd: repo });
-    const start = (id: string, label: string, word: string) =>
-      chatHost.start({
-        id,
-        agent: 'claude',
-        projectPath: repo,
-        cwd: repo,
-        taskId: null,
-        label,
-        instructions: `Reply to every message with only the word: ${word}`,
-      });
-    await start(PROJECT_CHAT, 'App', 'noted');
-    await until(PROJECT_CHAT, (s) => s.info.status === 'idle');
-    await start(WORKER, UNTITLED_CHAT, 'done');
-    await until(WORKER, (s) => s.info.status === 'idle');
+  test(
+    'whoever last set a chat work hears what happens to it; a project chat as much as Chat',
+    async () => {
+      const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-following-')));
+      execSync('git init -q', { cwd: repo });
+      const start = (id: string, label: string, word: string) =>
+        chatHost.start({
+          id,
+          agent: 'claude',
+          projectPath: repo,
+          cwd: repo,
+          taskId: null,
+          label,
+          instructions: `Reply to every message with only the word: ${word}`,
+        });
+      await start(PROJECT_CHAT, 'App', 'noted');
+      await until(PROJECT_CHAT, (s) => s.info.status === 'idle');
+      await start(WORKER, UNTITLED_CHAT, 'done');
+      await until(WORKER, (s) => s.info.status === 'idle');
 
-    // A chat with no task is named by the first thing it is asked, as Chat's conversations are.
-    const title = loadCassette('title-claude').entries.at(-1)!.line;
-    await chatHost.prompt(WORKER, { text: 'Hello.', typed: true });
-    await until(WORKER, (s) => settled(1)(s) && s.info.label === title);
+      // A chat with no task is named by the first thing it is asked, as Chat's conversations are.
+      const title = loadCassette('title-claude').entries.at(-1)!.line;
+      await chatHost.prompt(WORKER, { text: 'Hello.', typed: true });
+      await until(WORKER, (s) => settled(1)(s) && s.info.label === title);
 
-    // A project chat that messages a worker follows it, and is told when its turn ends.
-    token = issueToken(PROJECT_CHAT, 'host');
-    expect((await api('POST', `chats/${WORKER}/messages`, { text: 'Begin.' })).status).toBe(200);
-    expect(((await api('GET', 'following')).data as { chat: string }[]).map((f) => f.chat)).toEqual([WORKER]);
-    await until(WORKER, settled(2));
-    const told = await until(PROJECT_CHAT, settled(1));
-    expect(wakes(told)).toEqual([`Ouijit: ${title}, chat ${WORKER}, finished its turn.`]);
+      // A project chat that messages a worker follows it, and is told when its turn ends.
+      token = issueToken(PROJECT_CHAT, 'host');
+      expect((await api('POST', `chats/${WORKER}/messages`, { text: 'Begin.' })).status).toBe(200);
+      expect(((await api('GET', 'following')).data as { chat: string }[]).map((f) => f.chat)).toEqual([WORKER]);
+      await until(WORKER, settled(2));
+      const told = await until(PROJECT_CHAT, settled(1));
+      expect(wakes(told)).toEqual([`Ouijit: ${title}, chat ${WORKER}, finished its turn.`]);
 
-    // Set work by a terminal, the worker is the terminal's: the project chat is told so once, and nothing after.
-    token = issueToken('pty-terminal', 'host');
-    expect((await api('POST', `chats/${WORKER}/messages`, { text: 'Again.' })).status).toBe(200);
-    await until(WORKER, settled(3));
-    const handedOver = await until(PROJECT_CHAT, settled(2));
-    expect(wakes(handedOver).at(-1)).toBe(
-      `Ouijit: a terminal set ${title} (chat ${WORKER}) work and follows it now. You won't hear from it again unless you message it.`,
-    );
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(wakes(chatHost.snapshot(PROJECT_CHAT)!)).toHaveLength(2);
-    // Only a chat can follow.
-    expect((await api('GET', 'following')).status).toBe(403);
-
-    // A project chat follows a task in its project, and is told when the task changes column.
-    token = issueToken(PROJECT_CHAT, 'host');
-    await createTask(repo, 1, 'Fix auth', { status: 'todo' });
-    const inRepo = `?project=${encodeURIComponent(repo)}`;
-    expect((await api('PUT', `following/tasks/1${inRepo}`, {})).status).toBe(200);
-    const move = async (status: string) => {
+      // Set work by a terminal, the worker is the terminal's: the project chat is told so once, and nothing after.
       token = issueToken('pty-terminal', 'host');
-      expect((await api('PATCH', `tasks/1/status${inRepo}`, { status })).status).toBe(200);
-    };
-    await move('in_review');
-    const moved = await until(PROJECT_CHAT, settled(3));
-    expect(wakes(moved).at(-1)).toBe(`Ouijit: Fix auth (T-1 in ${path.basename(repo)}) moved from To do to In review.`);
+      expect((await api('POST', `chats/${WORKER}/messages`, { text: 'Again.' })).status).toBe(200);
+      await until(WORKER, settled(3));
+      const handedOver = await until(PROJECT_CHAT, settled(2));
+      expect(wakes(handedOver).at(-1)).toBe(
+        `Ouijit: a terminal set ${title} (chat ${WORKER}) work and follows it now. You won't hear from it again unless you message it.`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(wakes(chatHost.snapshot(PROJECT_CHAT)!)).toHaveLength(2);
+      // Only a chat can follow.
+      expect((await api('GET', 'following')).status).toBe(403);
 
-    // Not running, it is asked for, and takes the news once started again.
-    await chatHost.stop(PROJECT_CHAT);
-    const wanted: string[] = [];
-    const stopListening = onChatWanted((id) => wanted.push(id));
-    await move('in_progress');
-    await until(PROJECT_CHAT, () => wanted.includes(PROJECT_CHAT));
-    stopListening();
-    await start(PROJECT_CHAT, 'App', 'noted');
-    const resumed = await until(PROJECT_CHAT, settled(4));
-    expect(wakes(resumed).at(-1)).toBe(
-      `Ouijit: Fix auth (T-1 in ${path.basename(repo)}) moved from In review to In progress.`,
-    );
+      // A project chat follows a task in its project, and is told when the task changes column.
+      token = issueToken(PROJECT_CHAT, 'host');
+      await createTask(repo, 1, 'Fix auth', { status: 'todo' });
+      const inRepo = `?project=${encodeURIComponent(repo)}`;
+      expect((await api('PUT', `following/tasks/1${inRepo}`, {})).status).toBe(200);
+      const move = async (status: string) => {
+        token = issueToken('pty-terminal', 'host');
+        expect((await api('PATCH', `tasks/1/status${inRepo}`, { status })).status).toBe(200);
+      };
+      await move('in_review');
+      const moved = await until(PROJECT_CHAT, settled(3));
+      expect(wakes(moved).at(-1)).toBe(
+        `Ouijit: Fix auth (T-1 in ${path.basename(repo)}) moved from To do to In review.`,
+      );
 
-    // A chat deleted takes what it followed with it.
-    token = issueToken(PROJECT_CHAT, 'host');
-    expect((await api('PUT', `following/chats/${WORKER}`, {})).status).toBe(200);
-    expect(getChatRepo().follower(WORKER)).toBe(PROJECT_CHAT);
-    await chatHost.discard(PROJECT_CHAT);
-    expect(getChatRepo().follower(WORKER)).toBeNull();
+      // Not running, it is asked for, and takes the news once started again.
+      await chatHost.stop(PROJECT_CHAT);
+      const wanted: string[] = [];
+      const stopListening = onChatWanted((id) => wanted.push(id));
+      await move('in_progress');
+      await until(PROJECT_CHAT, () => wanted.includes(PROJECT_CHAT));
+      stopListening();
+      await start(PROJECT_CHAT, 'App', 'noted');
+      const resumed = await until(PROJECT_CHAT, settled(4));
+      expect(wakes(resumed).at(-1)).toBe(
+        `Ouijit: Fix auth (T-1 in ${path.basename(repo)}) moved from In review to In progress.`,
+      );
 
-    // Nor does a chat ever follow itself, as earlier versions could record, and then be woken by its own turns.
-    getChatRepo().follow(WORKER, WORKER);
-    expect(getChatRepo().follower(WORKER)).toBeNull();
-  }, timeout * 4);
+      // A chat deleted takes what it followed with it.
+      token = issueToken(PROJECT_CHAT, 'host');
+      expect((await api('PUT', `following/chats/${WORKER}`, {})).status).toBe(200);
+      expect(getChatRepo().follower(WORKER)).toBe(PROJECT_CHAT);
+      await chatHost.discard(PROJECT_CHAT);
+      expect(getChatRepo().follower(WORKER)).toBeNull();
+
+      // Nor does a chat ever follow itself, as earlier versions could record, and then be woken by its own turns.
+      getChatRepo().follow(WORKER, WORKER);
+      expect(getChatRepo().follower(WORKER)).toBeNull();
+    },
+    timeout * 4,
+  );
 });
