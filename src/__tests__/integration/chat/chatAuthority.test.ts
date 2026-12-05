@@ -330,6 +330,41 @@ describe('what Chat can do', () => {
     for (const id of [agent, sibling, onHost]) await chatHost.stop(id);
   }, 20_000);
 
+  test("a sandboxed project chat follows its own project's tasks and chats at any access, and nothing elsewhere", async () => {
+    const project = `project=${encodeURIComponent(repo)}`;
+    const elsewhere = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-chat-elsewhere-')));
+    await createTask(repo, 30, 'Followed', { status: 'todo' });
+    await createTask(elsewhere, 1, 'Not ours', { status: 'todo' });
+    const opening = { agent: 'claude' as const, cwd: repo, taskId: null, sandbox: 'nono' as const };
+    const projectChat = (await chatHost.start({ ...opening, projectPath: repo })).info.id;
+    const sibling = (await chatHost.start({ ...opening, projectPath: repo })).info.id;
+    const other = (await chatHost.start({ ...opening, projectPath: elsewhere, cwd: elsewhere })).info.id;
+    const own = token;
+    token = issueToken(projectChat, 'sandbox');
+    const followed = async () => ((await api('GET', 'following')).data ?? []) as unknown as Record<string, unknown>[];
+
+    for (const access of ['read', 'task'] as const) {
+      await setGlobalSetting(sandboxCliAccessSettingKey(repo), access);
+      expect((await api('PUT', `following/tasks/30?${project}`, {})).status).toBe(200);
+      expect((await api('PUT', `following/chats/${sibling}`, {})).status).toBe(200);
+      expect((await followed()).map((f) => f.task ?? f.chat)).toEqual([30, sibling]);
+      expect((await api('DELETE', `following/tasks/30?${project}`)).status).toBe(200);
+      expect((await api('DELETE', `following/chats/${sibling}`)).status).toBe(200);
+      expect(await followed()).toEqual([]);
+
+      const theirs = `project=${encodeURIComponent(elsewhere)}`;
+      expect((await api('PUT', `following/tasks/1?${theirs}`, {})).status).toBe(403);
+      expect((await api('PUT', `following/chats/${other}`, {})).status).toBe(403);
+      expect((await api('PUT', `following/chats/${chat}`, {})).status).toBe(403);
+    }
+
+    // A sandboxed terminal is no chat, and follows nothing.
+    token = issueToken('pty-sandboxed-shell', 'sandbox');
+    expect((await api('GET', 'following')).status).toBe(403);
+    token = own;
+    for (const id of [projectChat, sibling, other]) await chatHost.stop(id);
+  });
+
   test('starts a task as a chat with the agent asked for, which gets its first message', async () => {
     const project = `project=${encodeURIComponent(repo)}`;
     token = issueToken(chat, 'host');

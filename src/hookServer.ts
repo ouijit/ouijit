@@ -563,7 +563,8 @@ A sandboxed terminal reaches Ouijit in its own project, at that project's CLI ac
   link, ask, pr list and view, pr and linear drafts, pr lenses, linear list
   and view. On this session: session read, tags, panel list, read and
   close, markdown panels for files in its worktree, and script, shell and
-  browser panels as above.
+  browser panels as above. A chat also follows, unfollows and lists what it
+  follows, for tasks and chats in its own project.
 - Own task: also task set-status, set-name and set-description on its own
   task, pr link and issue link to it, and task create for a to-do card.
   session read, tags and panels reach every sandboxed session on its task. A hook that

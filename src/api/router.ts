@@ -1606,7 +1606,7 @@ const routes: Route[] = [
   ),
 
   // ── What Chat follows ────────────────────────────────────────────
-  route('GET', 'following', (r) => following(chatCaller(r))),
+  route('GET', 'following', (r) => following(chatCaller(r)), false, CHAT_LISTENS),
   route(
     'PUT',
     'following/tasks/:number',
@@ -2089,7 +2089,8 @@ function sandboxAllows(
   body: Record<string, unknown>,
 ): boolean {
   if (callerIsHomeChat(caller.ptyId)) return homeChatAllows(method, rule, caller, params);
-  if (!rule || rule.owns === 'chat' || (rule.level === 'task' && caller.access !== 'task')) return false;
+  if (rule?.owns === 'chat') return followsInOwnProject(caller, params, query);
+  if (!rule || (rule.level === 'task' && caller.access !== 'task')) return false;
   const project = query.get('project');
   if (project !== null && project !== getSessionSpawnContext(caller.ptyId)?.projectPath) return false;
   if (rule.owns === 'terminal') return ownsTerminal(caller, params.ptyId);
@@ -2115,6 +2116,15 @@ function homeChatAllows(
   if (rule?.level !== 'read') return false;
   if (rule.owns === 'terminal') return params.ptyId === caller.ptyId;
   return rule.owns !== 'project';
+}
+
+/** Following only routes news to a chat, so a project's chat follows its own project's work at any access. */
+function followsInOwnProject(caller: SandboxCaller, params: Record<string, string>, query: URLSearchParams): boolean {
+  const own = chatHost.snapshot(caller.ptyId)?.info;
+  if (own?.role !== 'card') return false;
+  if (params.id !== undefined) return chatHost.snapshot(params.id)?.info.projectPath === own.projectPath;
+  if (params.number !== undefined) return query.get('project') === own.projectPath;
+  return true;
 }
 
 function ownsTerminal(caller: SandboxCaller, ptyId: string | undefined): boolean {

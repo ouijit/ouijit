@@ -59,7 +59,6 @@ export async function launch(
     const reference = readCliReference(referenceEnv.OUIJIT_SANDBOX_REFERENCE_FILE ?? getCliReferencePath());
     const access = sandbox ? await sandboxCliAccessFor(sandbox.settings) : 'all';
     const readOnlyChat = session.info.role === 'home' && access === 'read';
-    const cardFollows = session.info.role === 'card' && access === 'all';
     session.driver = await driver.start({
       cwd: session.row.cwd,
       projectPath: session.row.project_path,
@@ -72,7 +71,7 @@ export async function launch(
       instructions: [
         reference,
         readOnlyChat && CHAT_READ_ONLY,
-        cardFollows && CARD_CHAT_FOLLOWS,
+        session.info.role === 'card' && CARD_CHAT_FOLLOWS,
         CHAT_SURFACE,
         session.instructions,
       ]
