@@ -23,7 +23,7 @@ interface TerminalBodyProps {
    * the side is a card of its own docked beside the transcript, and the title
    * bar names the conversation in place of a pane header.
    */
-  page?: { footer?: ReactNode; aboveComposer?: ReactNode };
+  page?: { footer?: ReactNode };
 }
 
 const EMPTY_PANELS: TerminalPanel[] = [];
@@ -174,7 +174,7 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
         >
           {!page && <MainPaneCorner ptyId={ptyId} />}
           {page ? (
-            <ChatView cardId={ptyId} surface="page" footer={page.footer} aboveComposer={page.aboveComposer} />
+            <ChatView cardId={ptyId} surface="page" footer={page.footer} />
           ) : surface === 'chat' ? (
             <ChatView cardId={ptyId} />
           ) : (

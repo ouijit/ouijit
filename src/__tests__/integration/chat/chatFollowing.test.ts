@@ -16,7 +16,7 @@ import { issueToken } from '../../../apiAuth';
 import { _resetCacheForTesting, createTask, getChatRepo, setGlobalSetting } from '../../../db';
 import { chatHost } from '../../../chat/host';
 import { installHomeChatWakes, onChatWanted } from '../../../chat/wake';
-import { installHomeChat } from '../../../chat/homeChat';
+import { homeChatState, installHomeChat } from '../../../chat/homeChat';
 import { getDriver } from '../../../chat/drivers';
 import { HOME_CHAT_SETTING_KEYS, UNTITLED_CHAT } from '../../../chat/preferences';
 import type { ChatSnapshot, UserMessageNode } from '../../../chat/model';
@@ -152,6 +152,8 @@ describe('following', () => {
       await createTask(repo, 1, 'Fix auth', { status: 'todo' });
       const inRepo = `?project=${encodeURIComponent(repo)}`;
       expect((await api('PUT', `following/tasks/1${inRepo}`, {})).status).toBe(200);
+      // What it follows is its own, for the bar above its composer.
+      expect((await homeChatState()).following[PROJECT_CHAT]).toEqual([{ projectPath: repo, taskNumber: 1 }]);
       const move = async (status: string) => {
         token = issueToken('pty-terminal', 'host');
         expect((await api('PATCH', `tasks/1/status${inRepo}`, { status })).status).toBe(200);

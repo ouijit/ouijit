@@ -11,6 +11,7 @@ import { CHAT_AGENT_LABELS } from '../../chat/preferences';
 import { restartHomeChat } from './homeChatActions';
 import { useStickToBottom } from './useStickToBottom';
 import { JumpToLatest } from './JumpToLatest';
+import { ManagedTasks } from './ManagedTasks';
 import type { ChatBackgroundTask, ChatNode, ChatSessionInfo } from '../../chat/model';
 
 const NO_TASKS: ChatBackgroundTask[] = [];
@@ -97,14 +98,11 @@ export function ChatView({
   cardId,
   surface = 'card',
   footer,
-  aboveComposer,
 }: {
   cardId: string;
   surface?: 'card' | 'page';
   /** After the transcript, as part of it: what the conversation waits on the user for. */
   footer?: ReactNode;
-  /** Held above the composer, out of the transcript's scroll. */
-  aboveComposer?: ReactNode;
 }) {
   const session = useSession(cardId);
   useLayoutEffect(() => wakeDormantChat(cardId), [cardId]);
@@ -227,7 +225,7 @@ export function ChatView({
       )}
       <div className="relative mx-auto w-full max-w-[52rem]">
         <JumpToLatest away={away} onJump={toBottom} root={root} />
-        {aboveComposer}
+        <ManagedTasks conversation={cardId} />
         <ChatComposer cardId={cardId} info={info} focusRef={setFocus} />
       </div>
     </div>

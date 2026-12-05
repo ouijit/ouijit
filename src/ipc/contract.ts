@@ -507,6 +507,8 @@ export interface IpcInvokeContract {
   'chat:fork': { args: [id: string]; return: ChatSnapshot };
   /** Stop the agent and keep the transcript; resolves once it has exited. */
   'chat:stop': { args: [id: string]; return: void };
+  /** Stop whoever follows a task, by its `taskKey`, or a chat, by its id, hearing about it. */
+  'chat:unfollow': { args: [subject: string]; return: void };
   /** A project's own chat, not a task's: those go with their task. */
   'chat:trash': { args: [id: string]; return: void };
   'chat:restore': { args: [id: string]; return: void };

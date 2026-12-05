@@ -30,6 +30,7 @@ import {
   sessionName,
   sessionSubject,
   taskSubject,
+  unfollow,
   wakeFollower,
 } from '../../chat/wake';
 import { dropDecisionsFrom } from '../../decisions';
@@ -76,6 +77,7 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
   typedHandle('chat:backgroundOutput', (id, taskId) => chatHost.backgroundOutput(id, taskId));
   typedHandle('chat:fork', (id) => chatHost.fork(id));
   typedHandle('chat:stop', (id) => chatHost.stop(id));
+  typedHandle('chat:unfollow', (subject) => unfollow(subject));
   typedHandle('chat:trash', (id) => chatHost.trashProjectChat(id));
   typedHandle('chat:restore', (id) => chatHost.restoreProjectChat(id));
   installHomeChatWakes();

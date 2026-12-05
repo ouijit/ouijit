@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ManagedTasks } from '../../components/chat/ManagedTasks';
 import { useAppStore } from '../../stores/appStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
@@ -51,7 +51,7 @@ beforeEach(() => {
   });
 });
 
-describe('the tasks Chat manages, above its composer', () => {
+describe('what a chat follows, above its composer', () => {
   test('fold to one line marked by what most needs you, open to the sidebar rows, and leave once done', () => {
     seed('fix', { taskId: 12, status: 'thinking' });
     seed('docs', { taskId: 16, status: 'ready' });
@@ -59,7 +59,7 @@ describe('the tasks Chat manages, above its composer', () => {
     act(() => useTerminalStore.getState().updateDisplay('pricing', { status: 'thinking' }));
     follow([APP, 12], [APP, 14], [APP, 16], [SITE, 3]);
     render(<ManagedTasks conversation={CHAT} />);
-    const bar = () => screen.getByLabelText('Tasks Chat is managing');
+    const bar = () => screen.getByLabelText('Following');
     const marks = () =>
       within(bar())
         .queryAllByTestId('group-mark')
@@ -99,7 +99,40 @@ describe('the tasks Chat manages, above its composer', () => {
 
     // None: nothing above the composer.
     follow();
-    expect(screen.queryByLabelText('Tasks Chat is managing')).toBeNull();
+    expect(screen.queryByLabelText('Following')).toBeNull();
+  });
+
+  test('show a project chat it follows beside its tasks, open it, and unfollow either from the row menu', async () => {
+    seed('planner', { projectPath: SITE, label: 'Plan the launch', surface: 'chat', status: 'thinking' });
+    act(() =>
+      useHomeChatStore.setState({
+        following: {
+          [CHAT]: [
+            { projectPath: APP, taskNumber: 12 },
+            { chat: 'planner', projectPath: SITE, label: 'Untitled' },
+          ],
+        },
+      }),
+    );
+    render(<ManagedTasks conversation={CHAT} />);
+    fireEvent.click(screen.getByRole('button', { name: /^2 tasks and chats/ }));
+    const rows = () => [...screen.getByLabelText('Following').querySelectorAll<HTMLElement>('[data-sidebar-row]')];
+    // The chat goes by the name its card shows, as the sidebar does.
+    expect(rows().map((row) => row.textContent)).toEqual(['Fix session timeoutApp', 'Plan the launchSite']);
+    expect(within(rows()[1]).getByTestId('group-mark').dataset.state).toBe('thinking');
+
+    fireEvent.click(within(rows()[1]).getByText('Plan the launch'));
+    expect(useAppStore.getState().selection).toMatchObject({ kind: 'terminal', projectPath: SITE });
+
+    fireEvent.contextMenu(rows()[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Unfollow' }));
+    await waitFor(() => expect(window.api.chat.unfollow).toHaveBeenCalledWith('planner'));
+    fireEvent.keyDown(within(rows()[0]).getByText('Fix session timeout'), {
+      key: 'F10',
+      shiftKey: true,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Unfollow' }));
+    await waitFor(() => expect(window.api.chat.unfollow).toHaveBeenCalledWith(`${APP}#12`));
   });
 
   test('say what is still running in the background, tell a running turn from background work alone, and how full the context is', () => {
@@ -131,7 +164,7 @@ describe('the tasks Chat manages, above its composer', () => {
       );
     const shell = (id: string) => ({ id, kind: 'shell' as const, description: id, startedAt: 1 });
     render(<ManagedTasks conversation={CHAT} />);
-    const row = () => screen.getByLabelText('Tasks Chat is managing').querySelector<HTMLElement>('[data-sidebar-row]')!;
+    const row = () => screen.getByLabelText('Following').querySelector<HTMLElement>('[data-sidebar-row]')!;
     const mark = () => within(row()).getByTestId('group-mark').dataset.state;
 
     // The turn running: the thinking mark, and the work it has already left running.

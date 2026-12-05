@@ -438,6 +438,7 @@ export interface ChatAPI {
   backgroundOutput(id: string, taskId: string): Promise<string | null>;
   fork(id: string): Promise<ChatSnapshot>;
   stop(id: string): Promise<void>;
+  unfollow(subject: string): Promise<void>;
   trash(id: string): Promise<void>;
   restore(id: string): Promise<void>;
   onEvent(callback: (sessionId: string, event: SequencedChatEvent) => void): () => void;

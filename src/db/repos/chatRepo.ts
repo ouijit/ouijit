@@ -149,6 +149,13 @@ export class ChatRepo {
     return row?.chat_id ?? null;
   }
 
+  /** Every chat's following, in the order each began. */
+  allFollowing(): { chatId: string; subject: string }[] {
+    return this.db
+      .prepare('SELECT chat_id AS chatId, subject FROM chat_subscriptions WHERE subject != chat_id ORDER BY rowid')
+      .all() as { chatId: string; subject: string }[];
+  }
+
   following(chatId: string): string[] {
     return (
       this.db

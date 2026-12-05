@@ -18,6 +18,7 @@ import {
   taskKey,
   taskOfKey,
   titleFromMessage,
+  type FollowedRef,
   type HomeChatSettings,
   type HomeChatState,
   type HomeChatSummary,
@@ -117,14 +118,13 @@ export async function homeChatState(): Promise<HomeChatState> {
       .taskOwners()
       .map((owner) => [taskKey(owner.projectPath, owner.taskNumber), owner.chatId]),
   );
-  const following = Object.fromEntries(
-    [currentId, ...chats.map((chat) => chat.id)].map((id) => [
-      id,
-      getChatRepo()
-        .following(id)
-        .flatMap((subject) => taskOfKey(subject) ?? []),
-    ]),
-  );
+  const following: Record<string, FollowedRef[]> = {};
+  for (const { chatId, subject } of getChatRepo().allFollowing()) {
+    const info = taskOfKey(subject) ? null : chatHost.snapshot(subject)?.info;
+    const ref =
+      taskOfKey(subject) ?? (info && { chat: subject, projectPath: info.projectPath, label: info.label ?? '' });
+    if (ref) (following[chatId] ??= []).push(ref);
+  }
   // A conversation is listed once it has been asked something; until then it is only where the plus leads.
   return { currentId, chats: chats.filter((chat) => chat.title !== UNTITLED_CHAT), owners, following };
 }

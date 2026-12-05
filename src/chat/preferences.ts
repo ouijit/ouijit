@@ -137,9 +137,12 @@ export interface HomeChatState {
   chats: HomeChatSummary[];
   /** The conversation that started each task, by `taskKey`. */
   owners: Record<string, string>;
-  /** The tasks each conversation follows, by conversation id. */
-  following: Record<string, TaskRef[]>;
+  /** What each chat follows, by its id: any chat, not only Chat's conversations. */
+  following: Record<string, FollowedRef[]>;
 }
+
+/** A task followed, or a chat with no task, which is followed as itself. */
+export type FollowedRef = TaskRef | { chat: string; projectPath: string; label: string };
 
 export const taskKey = (projectPath: string, taskNumber: number) => `${projectPath}#${taskNumber}`;
 

@@ -196,6 +196,7 @@ contextBridge.exposeInMainWorld('api', {
     backgroundOutput: (id: string, taskId: string) => typedInvoke('chat:backgroundOutput', id, taskId),
     fork: (id: string) => typedInvoke('chat:fork', id),
     stop: (id: string) => typedInvoke('chat:stop', id),
+    unfollow: (subject: string) => typedInvoke('chat:unfollow', subject),
     trash: (id: string) => typedInvoke('chat:trash', id),
     restore: (id: string) => typedInvoke('chat:restore', id),
     onEvent: (callback: (sessionId: string, event: SequencedChatEvent) => void) => typedListen('chat:event', callback),

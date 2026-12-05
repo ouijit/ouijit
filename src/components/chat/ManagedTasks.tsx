@@ -1,21 +1,22 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Icon } from '../terminal/Icon';
 import { useAsking, wantsYou } from '../terminal/wantsYou';
 import { GroupMark, SidebarRow, mostUrgent, useProjectName, type GroupState } from '../sidebar/SidebarRows';
 import { StageIcon } from '../sidebar/StageIcon';
-import { focusTerminal, openTaskTerminal } from '../navigation';
+import { focusTerminal, openTaskTerminal, reopenProjectChat } from '../navigation';
+import { ContextMenu } from '../ui/ContextMenu';
 import { useAppStore } from '../../stores/appStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useTerminalStore } from '../../stores/terminalStore';
-import { useChatStore } from '../../stores/chatStore';
+import { loadCardChats, useChatStore } from '../../stores/chatStore';
 import { BackgroundDots } from './ChatBackground';
 import { ContextUsage } from './ContextUsage';
 import { loadTasks } from '../../stores/projectDataStore';
-import type { TaskRef } from '../../chat/preferences';
+import { UNTITLED_CHAT, taskKey, type FollowedRef } from '../../chat/preferences';
 import type { TaskWithWorkspace } from '../../types';
 
-const NONE: TaskRef[] = [];
+const NONE: FollowedRef[] = [];
 
 interface Managed {
   projectPath: string;
@@ -126,50 +127,146 @@ function ManagedRow({ managed, state }: { managed: Managed; state: GroupState | 
   );
 }
 
+type FollowedChat = Extract<FollowedRef, { chat: string }>;
+
+type Followed = { key: string; managed: Managed } | { key: string; chat: FollowedChat };
+
+/** A chat's state as its sidebar row shows it; null while its card is closed. */
+function chatState(s: ReturnType<typeof useTerminalStore.getState>, id: string, asking: string[]): GroupState | null {
+  const display = s.displayStates[id];
+  if (!display) return null;
+  return wantsYou(s, id, asking) ? 'unread' : display.status === 'thinking' ? 'thinking' : 'ready';
+}
+
+async function openChat({ chat: id, projectPath }: FollowedChat): Promise<void> {
+  if (useTerminalStore.getState().displayStates[id]) return void focusTerminal(id, { projectPath });
+  if (!useChatStore.getState().cardChats[projectPath]) await loadCardChats(projectPath);
+  const summary = useChatStore.getState().cardChats[projectPath]?.find((chat) => chat.id === id);
+  if (summary) await reopenProjectChat(projectPath, summary);
+}
+
+function ChatRow({ chat, state }: { chat: FollowedChat; state: GroupState | null }) {
+  const projectName = useProjectName(chat.projectPath);
+  const shown = useTerminalStore((s) => s.displayStates[chat.chat]?.label);
+  const label = shown || chat.label || UNTITLED_CHAT;
+  return (
+    <SidebarRow
+      icon={<Icon name="chat-circle" className="w-3.5 h-3.5 text-text-tertiary" />}
+      title={label}
+      tooltip={`${label} · ${projectName}`}
+      bright={false}
+      faint={!state}
+      unread={state === 'unread'}
+      detail={projectName}
+      end={state && <GroupMark state={state} />}
+      onClick={() => void openChat(chat)}
+    />
+  );
+}
+
+/** A row's menu, from a right-click or, as macOS has no key that fires contextmenu, Shift+F10 and the menu key. */
+function Unfollowable({ subject, children }: { subject: string; children: ReactNode }) {
+  const [menu, setMenu] = useState<{ x: number; y: number; keyboard: boolean } | null>(null);
+  const openMenu = (e: MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, keyboard: false });
+  };
+  const openMenuFromKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) return;
+    e.preventDefault();
+    const box = e.currentTarget.getBoundingClientRect();
+    setMenu({ x: box.left + 10, y: box.bottom, keyboard: true });
+  };
+  return (
+    <div onContextMenu={openMenu} onKeyDown={openMenuFromKey}>
+      {children}
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          autoFocus={menu.keyboard}
+          items={[{ label: 'Unfollow', icon: 'minus-circle', onClick: () => void window.api.chat.unfollow(subject) }]}
+          onClose={() => setMenu(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function countLabel(items: Followed[]): string {
+  const tasks = items.filter((item) => 'managed' in item).length;
+  if (tasks === items.length) return `${tasks} tasks`;
+  if (tasks === 0) return `${items.length} chats`;
+  return `${items.length} tasks and chats`;
+}
+
 /**
- * The tasks a conversation of Chat's follows, as the sidebar shows them: each
- * one's column and state, and a click away from its card. A task leaves once it
- * is done or no longer followed. More than one folds behind a count whose one
- * mark is what most needs the user.
+ * The tasks and chats a chat follows, as the sidebar shows them: each one's
+ * state, a click away from its card, and unfollowed from its menu. A task
+ * leaves once it is done or no longer followed. More than one folds behind a
+ * count whose one mark is what most needs the user.
  */
 export function ManagedTasks({ conversation }: { conversation: string }) {
   const [open, setOpen] = useState(false);
   const refs = useHomeChatStore((s) => s.following[conversation] ?? NONE);
   const found = useAppStore(
     useShallow((s) =>
-      refs.map((ref) => s.taskCacheByProject[ref.projectPath]?.find((t) => t.taskNumber === ref.taskNumber) ?? null),
+      refs.map((ref) =>
+        'chat' in ref
+          ? null
+          : (s.taskCacheByProject[ref.projectPath]?.find((t) => t.taskNumber === ref.taskNumber) ?? null),
+      ),
     ),
   );
-  const tasks = useMemo(
+  const items = useMemo(
     () =>
-      refs.flatMap((ref, i): Managed[] => {
+      refs.flatMap((ref, i): Followed[] => {
+        if ('chat' in ref) return [{ key: ref.chat, chat: ref }];
         const task = found[i];
-        return task && task.status !== 'done' ? [{ projectPath: ref.projectPath, task }] : [];
+        return task && task.status !== 'done'
+          ? [{ key: taskKey(ref.projectPath, task.taskNumber), managed: { projectPath: ref.projectPath, task } }]
+          : [];
       }),
     [refs, found],
   );
   const unloaded = useAppStore(
-    useShallow((s) => [...new Set(refs.map((ref) => ref.projectPath))].filter((path) => !s.taskCacheByProject[path])),
+    useShallow((s) =>
+      [...new Set(refs.flatMap((ref) => ('chat' in ref ? [] : [ref.projectPath])))].filter(
+        (path) => !s.taskCacheByProject[path],
+      ),
+    ),
   );
   useEffect(() => {
     for (const path of unloaded) void loadTasks(path);
   }, [unloaded]);
   const asking = useAsking();
-  const states = useTerminalStore(useShallow((s) => tasks.map((managed) => taskState(s, managed, asking))));
+  const states = useTerminalStore(
+    useShallow((s) =>
+      items.map((item) =>
+        'managed' in item ? taskState(s, item.managed, asking) : chatState(s, item.chat.chat, asking),
+      ),
+    ),
+  );
 
-  if (tasks.length === 0) return null;
-  const rows = tasks.map((managed, i) => (
-    <ManagedRow key={`${managed.projectPath}#${managed.task.taskNumber}`} managed={managed} state={states[i]} />
+  if (items.length === 0) return null;
+  const rows = items.map((item, i) => (
+    <Unfollowable key={item.key} subject={item.key}>
+      {'managed' in item ? (
+        <ManagedRow managed={item.managed} state={states[i]} />
+      ) : (
+        <ChatRow chat={item.chat} state={states[i]} />
+      )}
+    </Unfollowable>
   ));
-  if (tasks.length === 1) {
+  if (items.length === 1) {
     return (
-      <div aria-label="Tasks Chat is managing" className="mx-4 mb-1.5 p-1 rounded-[11px] bg-ink/[0.04]">
+      <div aria-label="Following" className="mx-4 mb-1.5 p-1 rounded-[11px] bg-ink/[0.04]">
         {rows}
       </div>
     );
   }
   return (
-    <div aria-label="Tasks Chat is managing" className="mx-4 mb-1.5 p-1 rounded-[11px] bg-ink/[0.04]">
+    <div aria-label="Following" className="mx-4 mb-1.5 p-1 rounded-[11px] bg-ink/[0.04]">
       <button
         type="button"
         aria-expanded={open}
@@ -183,7 +280,7 @@ export function ManagedTasks({ conversation }: { conversation: string }) {
             className={`w-3 h-3 text-text-tertiary transition-transform duration-150 ${open ? '' : '-rotate-90'}`}
           />
         </span>
-        <span className="flex-1 min-w-0 truncate">{tasks.length} tasks</span>
+        <span className="flex-1 min-w-0 truncate">{countLabel(items)}</span>
         {!open && <GroupMark state={mostUrgent(states.flatMap((state) => state ?? []))} />}
       </button>
       {open && rows}
