@@ -173,10 +173,8 @@ export class ClaudeSession implements DriverSession {
     if (this.context.resume) {
       await importHistory(this.context.resume.agentSessionId, this.context.cwd, this.sink, this.conversation);
     }
-    if (!this.conversation.mode) {
-      this.conversation.mode = await this.startingMode();
-      if (this.conversation.mode) this.sink.session({ mode: this.conversation.mode });
-    }
+    this.conversation.mode ??= await this.startingMode();
+    if (this.conversation.mode) this.sink.session({ mode: this.conversation.mode });
     await this.mcp.hold();
     this.begin(this.context.resume?.fork ? { forkSession: true } : {});
     this.sink.session({ modes: MODES, efforts: EFFORTS });

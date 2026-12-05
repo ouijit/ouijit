@@ -16,6 +16,7 @@ import { getCliReferencePath } from '../../../cliReferencePath';
 import { getDriver } from '../../../chat/drivers';
 import { listTrash, purgeChat } from '../../../trash';
 import { _resetCacheForTesting, getChatRepo, setGlobalSetting } from '../../../db';
+import { taskKey } from '../../../chat/preferences';
 import { NO_CAPABILITIES, pendingRequests } from '../../../chat/model';
 import type { ChatAgentId, ChatNode, ChatSnapshot, RequestNode, ToolCallNode } from '../../../chat/model';
 import {
@@ -1114,7 +1115,7 @@ describe('task chats Chat owns', () => {
   const available = recording || fs.existsSync(cassettePath(name));
 
   test.skipIf(!available)(
-    "start in Chat's mode whether or not Chat is running; a task it does not own starts in auto",
+    'start in the mode of the chat that opened them or started their task, a layer down as much as from Chat',
     async () => {
       const cwd = repo();
       const probe = recording ? await getDriver('claude').probe() : null;
@@ -1133,7 +1134,19 @@ describe('task chats Chat owns', () => {
       expect(owned.info.mode).toBe('acceptEdits');
       const other = await host.start({ id: 'pty-other', agent: 'claude', projectPath: cwd, cwd, taskId: 8 });
       expect(other.info.mode).toBe('auto');
-      for (const id of ['pty-other', 'pty-owned']) await host.stop(id);
+
+      // A chat Chat opens takes its mode, and so does a task that chat starts, a layer down.
+      host.openedBy('pty-project', 'pty-chat');
+      const project = await host.start({ id: 'pty-project', agent: 'claude', projectPath: cwd, cwd, taskId: null });
+      expect(project.info.mode).toBe('acceptEdits');
+      host.openedBy(taskKey(cwd, 9), 'pty-project');
+      const started = await host.start({ id: 'pty-started', agent: 'claude', projectPath: cwd, cwd, taskId: 9 });
+      expect(started.info.mode).toBe('acceptEdits');
+      // Its starter's mode, not Chat's.
+      host.openedBy(taskKey(cwd, 10), 'pty-other');
+      const below = await host.start({ id: 'pty-below', agent: 'claude', projectPath: cwd, cwd, taskId: 10 });
+      expect(below.info.mode).toBe('auto');
+      for (const id of ['pty-below', 'pty-started', 'pty-project', 'pty-other', 'pty-owned']) await host.stop(id);
       if (configDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
       else process.env.CLAUDE_CONFIG_DIR = configDir;
     },

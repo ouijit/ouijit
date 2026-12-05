@@ -23,7 +23,7 @@ async function open(op: CliTerminalOp): Promise<CliTerminalResponse> {
 
   // Named here rather than found as the session that wasn't there before:
   // another terminal on the task can still be re-keying from its placeholder.
-  let ptyId = generateId('pty');
+  let ptyId = op.chat?.id ?? generateId('pty');
   let opened: boolean;
   if (op.taskNumber != null) {
     const task = await window.api.task.getByNumber(projectPath, op.taskNumber);

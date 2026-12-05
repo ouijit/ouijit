@@ -40,6 +40,7 @@ import {
   CHAT_SETTING_KEYS,
   HOME_CHAT_SETTING_KEYS,
   WAKE_EVENTS,
+  taskKey,
   taskOpeningKey,
   parseTaskOpening,
   type TaskOpening,
@@ -88,6 +89,7 @@ import {
   resolveIssueId as resolveLinearIssueId,
 } from '../linear/service';
 import { getProjectList } from '../projectList';
+import { generateId } from '../utils/ids';
 import { shellJoin } from '../utils/shellQuote';
 import { relativeWithin } from '../utils/pathSafety';
 import { fileItRuns } from '../askFile';
@@ -1487,12 +1489,14 @@ const routes: Route[] = [
       } else if (r.body.from !== undefined) {
         throw new HttpError(400, '--from carries on a chat of a task, so it needs --task');
       }
+      const opening = generateId('pty');
+      if (r.auth.ptyId && chatHost.isLive(r.auth.ptyId)) chatHost.openedBy(opening, r.auth.ptyId);
       const { ptyId } = await runTerminalOp({
         action: 'open',
         projectPath,
         ...(taskNumber !== undefined && { taskNumber }),
         ...(await openedSandbox(r, projectPath)),
-        chat: { ...(agent !== undefined && { agent }), ...(prompt && { prompt }) },
+        chat: { id: opening, ...(agent !== undefined && { agent }), ...(prompt && { prompt }) },
       });
       if (!ptyId) throw new HttpError(404, 'The chat did not open');
       follow(r.auth.ptyId, sessionSubject(ptyId));
@@ -2293,6 +2297,9 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
     ) {
       const task = { projectPath: url.searchParams.get('project') ?? '', taskNumber: made.task.taskNumber };
       if (callerIsHomeChat(caller.ptyId)) ownTask(caller.ptyId, task.projectPath, task.taskNumber);
+      else if (caller.ptyId && chatHost.isLive(caller.ptyId) && isTaskStartRoute(method, segments)) {
+        chatHost.openedBy(taskKey(task.projectPath, task.taskNumber), caller.ptyId);
+      }
       if (isTaskStartRoute(method, segments)) follow(caller.ptyId, taskSubject(task));
     }
 

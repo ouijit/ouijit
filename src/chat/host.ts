@@ -14,6 +14,7 @@ import { resolveSandbox } from '../sandbox/resolve';
 import { revokeToken } from '../apiAuth';
 import { removeUntouchedProjectProfile } from '../sandbox/nono/profile';
 import { homeChatDir } from './homeChatDir';
+import { taskKey } from './preferences';
 import { spawnAgentProcess, type DriverProbe, type DriverSession } from '../agents';
 import { generateTitle, titlePrompt } from './title';
 import { getDriver } from './drivers';
@@ -59,6 +60,8 @@ export interface ChatHostOptions {
 
 export class ChatHost {
   private readonly sessions = new Map<string, HostedSession>();
+  /** The chat that opened a chat, by its id, or started a task, by its `taskKey`. */
+  private readonly openers = new Map<string, string>();
   private readonly listeners = new Set<ChatListener>();
   private readonly probed = new Map<ChatAgentId, DriverProbe>();
 
@@ -224,7 +227,7 @@ export class ChatHost {
     if (stored) session.nodes = storedNodes(id);
     session.seq = stored?.seq ?? 0;
     session.instructions = options.instructions ?? '';
-    session.launchMode = options.mode ?? this.ownersMode(options);
+    session.launchMode = options.mode ?? this.openersMode(options);
     for (const node of settled(session.nodes)) session.emit({ type: 'node', node });
     this.sessions.set(id, session);
 
@@ -332,14 +335,26 @@ export class ChatHost {
     return this.require(id).answer(requestId, answer, { byChat });
   }
 
-  /** A task Chat owns starts in Chat's mode. Modes are the agent's own, so only a worker on Chat's agent takes it. */
-  private ownersMode(options: ChatStartOptions): string | undefined {
-    if (options.taskId == null) return undefined;
+  /** What `chat` opens or starts under `key`, a chat's id or a task's `taskKey`, starts in its mode. */
+  openedBy(key: string, chat: string): void {
+    this.openers.set(key, chat);
+  }
+
+  /**
+   * A chat starts in the mode of the chat that opened it; on a task, of the
+   * Chat conversation that owns it or the chat that started it. Modes are the
+   * agent's own, so only a chat on the opener's agent takes it.
+   */
+  private openersMode(options: ChatStartOptions): string | undefined {
     const repo = getChatRepo();
-    const owner = repo.taskOwner(options.projectPath, options.taskId);
-    if (!owner) return undefined;
-    const live = this.sessions.get(owner)?.info;
-    const row = live ? undefined : repo.get(owner);
+    const task = options.taskId == null ? null : taskKey(options.projectPath, options.taskId);
+    const opener =
+      (options.id && this.openers.get(options.id)) ||
+      (options.taskId != null && repo.taskOwner(options.projectPath, options.taskId)) ||
+      (task && this.openers.get(task));
+    if (!opener) return undefined;
+    const live = this.sessions.get(opener)?.info;
+    const row = live ? undefined : repo.get(opener);
     const chat = live ?? (row ? (JSON.parse(row.info) as ChatSessionInfo) : undefined);
     return chat?.agent === options.agent ? chat.mode : undefined;
   }

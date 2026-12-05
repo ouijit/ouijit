@@ -60,6 +60,7 @@ const originalPath = process.env.PATH;
 const opened: CliTerminalOp[] = [];
 let repo: string;
 let chat: string;
+let projectChat: string;
 
 /**
  * The renderer end: an open with chat options becomes a chat card on the task,
@@ -71,7 +72,7 @@ const window = {
     send: (channel: string, op: CliTerminalOp) => {
       if (channel !== 'cli:terminal-op') return;
       opened.push(op);
-      const ptyId = op.taskNumber === undefined ? 'pty-project-chat' : 'pty-chat-new';
+      const ptyId = op.chat!.id!;
       sessions.push({ ptyId, projectPath: op.projectPath!, command: '', label: 'Chat', taskId: op.taskNumber });
       const card =
         op.taskNumber === undefined
@@ -196,14 +197,14 @@ describe('ouijit chat open', () => {
       'host',
     );
     stdin.mockRestore();
-    expect(result).toMatchObject({ sessionId: 'pty-chat-new', taskNumber: 2 });
+    expect(result).toMatchObject({ sessionId: opened[0].chat!.id, taskNumber: 2 });
     expect(opened).toEqual([
       expect.objectContaining({
         action: 'open',
         projectPath: repo,
         taskNumber: 2,
         sandbox: 'none',
-        chat: { agent: 'codex', prompt: 'add tests for the timeout' },
+        chat: { id: expect.any(String), agent: 'codex', prompt: 'add tests for the timeout' },
       }),
     ]);
     // Chat hears what happens on the task its new chat works on.
@@ -218,20 +219,21 @@ describe('ouijit chat open', () => {
 
   test('opens a chat on the project with its first message, which Chat follows and reads as any chat', async () => {
     vi.stubEnv('OUIJIT_API_TOKEN', issueToken(chat, 'host'));
-    await expect(ouijit('chat', 'open', '--from', 'pty-chat-new')).rejects.toThrow(/needs --task/);
+    await expect(ouijit('chat', 'open', '--from', 'pty-earlier')).rejects.toThrow(/needs --task/);
 
     const result = await ouijit('chat', 'open', '--prompt', 'plan the billing work', '--agent', 'codex');
-    expect(result).toMatchObject({ sessionId: 'pty-project-chat', taskNumber: null });
+    projectChat = opened.at(-1)!.chat!.id!;
+    expect(result).toMatchObject({ sessionId: projectChat, taskNumber: null });
     expect(opened.at(-1)).toEqual(
       expect.objectContaining({
         action: 'open',
         projectPath: repo,
-        chat: { agent: 'codex', prompt: 'plan the billing work' },
+        chat: { id: projectChat, agent: 'codex', prompt: 'plan the billing work' },
       }),
     );
     expect(opened.at(-1)!.taskNumber).toBeUndefined();
-    expect(await ouijit('chat', 'following')).toContainEqual(expect.objectContaining({ chat: 'pty-project-chat' }));
-    expect(await ouijit('chat', 'read', 'pty-project-chat')).toMatchObject({ info: { role: 'card', taskId: null } });
+    expect(await ouijit('chat', 'following')).toContainEqual(expect.objectContaining({ chat: projectChat }));
+    expect(await ouijit('chat', 'read', projectChat)).toMatchObject({ info: { role: 'card', taskId: null } });
 
     // From a sandbox below Whole board it is the host's, as a task's chat is.
     await setGlobalSetting(sandboxCliAccessSettingKey(homeChatDir()), 'read');
@@ -239,7 +241,7 @@ describe('ouijit chat open', () => {
     const before = opened.length;
     await expect(ouijit('chat', 'open', '--prompt', 'again')).rejects.toThrow(/Forbidden/);
     expect(opened).toHaveLength(before);
-    await chatHost.stop('pty-project-chat');
+    await chatHost.stop(projectChat);
   });
 
   test('opens a chat that carries on another chat of the task, trimmed to its most recent part, as an ended one says to', async () => {
@@ -309,7 +311,7 @@ describe('ouijit chat open', () => {
     await expect(ouijit('chat', 'send', 'pty-earlier', 'and the docs')).rejects.toThrow(
       `This chat has ended. Reopen it with \`ouijit chat open --project ${repo} --task 2 --from pty-earlier\`.`,
     );
-    await expect(ouijit('chat', 'interrupt', 'pty-project-chat')).rejects.toThrow(
+    await expect(ouijit('chat', 'interrupt', projectChat)).rejects.toThrow(
       `The user can reopen it from ${path.basename(repo)}'s sidebar, or open a new one with \`ouijit chat open --project ${repo}\`.`,
     );
   });

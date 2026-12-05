@@ -1119,7 +1119,7 @@ export interface CliTerminalOp {
   /** open. Absent opens where the project's own would. */
   sandbox?: SandboxPlacement;
   /** open: a new chat, on the task as its menu's New chat opens or on the project as the sidebar's does, rather than a terminal. */
-  chat?: { agent?: ChatAgentId; prompt?: string };
+  chat?: { id?: PtyId; agent?: ChatAgentId; prompt?: string };
 }
 
 /** Renderer's reply for a {@link CliTerminalOp}. */
