@@ -133,5 +133,14 @@
     "eslint": {
       "minimatch": "^11.0.5"
     }
+  },
+  "allowScripts": {
+    "@swc/core": true,
+    "better-sqlite3": true,
+    "electron-winstaller": true,
+    "esbuild": true,
+    "koffi": true,
+    "node-pty": true,
+    "unrs-resolver": true
   }
 }
