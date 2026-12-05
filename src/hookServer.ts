@@ -368,9 +368,10 @@ ouijit tag clear [session-id]                 # remove all of them
 ## Chat Commands (a task card can run its agent as a chat instead of a terminal)
 ouijit chat list                              # → running chats [{id, agent, status, taskId, ...}]
 ouijit chat open --task <n> [--prompt "<first message>"]  # a new chat on a started task, behind what's on screen → {sessionId, ...}
+ouijit chat open [--prompt "<first message>"] # without --task, a chat on the project, in its sidebar as New chat opens one
                                               # --prompt - reads it from stdin; --agent claude|codex|pi|opencode|acp
                                               # and --sandbox host|nono|custom, omitted, as the task menu's New chat
-                                              # --from <chat-id> starts it on that chat's conversation so far, to carry it on
+                                              # --from <chat-id>, with --task, starts it on that chat's conversation so far
 ouijit chat read [session-id]                 # → {info, nodes, seq, text, unread, pending} — defaults to this card
                                               # unread: messages sent that the agent has not read yet
 ouijit chat read <session-id> --after <seq>   # → {id, events} after a sequence number, for following along

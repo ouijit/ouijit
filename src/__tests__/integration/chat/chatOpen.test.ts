@@ -61,22 +61,24 @@ const opened: CliTerminalOp[] = [];
 let repo: string;
 let chat: string;
 
-/** The renderer end: an open with chat options becomes a chat card on the task. */
+/**
+ * The renderer end: an open with chat options becomes a chat card on the task,
+ * and one without a task a chat on the project, whose session runs as the card's would.
+ */
 const window = {
   isDestroyed: () => false,
   webContents: {
     send: (channel: string, op: CliTerminalOp) => {
       if (channel !== 'cli:terminal-op') return;
       opened.push(op);
-      sessions.push({
-        ptyId: 'pty-chat-new',
-        projectPath: op.projectPath!,
-        command: '',
-        label: 'Chat',
-        taskId: op.taskNumber,
-      });
-      const reply: CliTerminalResponse = { ok: true, ptyId: 'pty-chat-new' };
-      setImmediate(() => ipcHandlers.get('cli-terminals:respond')!({}, op.requestId, reply));
+      const ptyId = op.taskNumber === undefined ? 'pty-project-chat' : 'pty-chat-new';
+      sessions.push({ ptyId, projectPath: op.projectPath!, command: '', label: 'Chat', taskId: op.taskNumber });
+      const card =
+        op.taskNumber === undefined
+          ? chatHost.start({ id: ptyId, agent: 'claude', projectPath: repo, cwd: repo, taskId: null, eager: true })
+          : Promise.resolve();
+      const reply: CliTerminalResponse = { ok: true, ptyId };
+      void card.then(() => ipcHandlers.get('cli-terminals:respond')!({}, op.requestId, reply));
     },
   },
 } as unknown as BrowserWindow;
@@ -212,6 +214,32 @@ describe('ouijit chat open', () => {
     vi.stubEnv('OUIJIT_API_TOKEN', issueToken(chat, 'sandbox'));
     await expect(ouijit('chat', 'open', '--task', '2')).rejects.toThrow(/Forbidden/);
     expect(opened).toHaveLength(1);
+  });
+
+  test('opens a chat on the project with its first message, which Chat follows and reads as any chat', async () => {
+    vi.stubEnv('OUIJIT_API_TOKEN', issueToken(chat, 'host'));
+    await expect(ouijit('chat', 'open', '--from', 'pty-chat-new')).rejects.toThrow(/needs --task/);
+
+    const result = await ouijit('chat', 'open', '--prompt', 'plan the billing work', '--agent', 'codex');
+    expect(result).toMatchObject({ sessionId: 'pty-project-chat', taskNumber: null });
+    expect(opened.at(-1)).toEqual(
+      expect.objectContaining({
+        action: 'open',
+        projectPath: repo,
+        chat: { agent: 'codex', prompt: 'plan the billing work' },
+      }),
+    );
+    expect(opened.at(-1)!.taskNumber).toBeUndefined();
+    expect(await ouijit('chat', 'following')).toContainEqual(expect.objectContaining({ chat: 'pty-project-chat' }));
+    expect(await ouijit('chat', 'read', 'pty-project-chat')).toMatchObject({ info: { role: 'card', taskId: null } });
+
+    // From a sandbox below Whole board it is the host's, as a task's chat is.
+    await setGlobalSetting(sandboxCliAccessSettingKey(homeChatDir()), 'read');
+    vi.stubEnv('OUIJIT_API_TOKEN', issueToken(chat, 'sandbox'));
+    const before = opened.length;
+    await expect(ouijit('chat', 'open', '--prompt', 'again')).rejects.toThrow(/Forbidden/);
+    expect(opened).toHaveLength(before);
+    await chatHost.stop('pty-project-chat');
   });
 
   test('opens a chat that carries on another chat of the task, trimmed to its most recent part', async () => {

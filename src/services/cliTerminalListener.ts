@@ -4,7 +4,8 @@ import type { RegisteredTerminal } from '../components/terminal/terminalTypes';
 import { addProjectTerminal, closeProjectTerminal } from '../components/terminal/terminalActions';
 import { openTaskShell } from '../components/navigation';
 import { bufferText, pasteable } from '../components/terminal/terminalText';
-import { resumableChat } from '../components/chat/chatActions';
+import { addChatCard, resumableChat } from '../components/chat/chatActions';
+import { UNTITLED_CHAT } from '../chat/preferences';
 import { opensAsChat } from './chatSettings';
 import { projectDefaultSandbox } from '../stores/projectDataStore';
 import { generateId } from '../utils/ids';
@@ -44,6 +45,15 @@ async function open(op: CliTerminalOp): Promise<CliTerminalResponse> {
       ptyId,
       ...(chat && { chat }),
       ...(op.chat && { fresh: 'chat' as const }),
+    });
+  } else if (op.chat) {
+    opened = await addChatCard(projectPath, {
+      id: ptyId,
+      ...(op.chat.agent && { agent: op.chat.agent }),
+      sandbox: op.sandbox ?? (await projectDefaultSandbox(projectPath)),
+      label: UNTITLED_CHAT,
+      background: true,
+      ...(op.chat.prompt && { firstPrompt: op.chat.prompt }),
     });
   } else {
     opened = await addProjectTerminal(projectPath, undefined, {

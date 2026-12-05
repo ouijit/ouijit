@@ -1436,35 +1436,41 @@ const routes: Route[] = [
     true,
   ),
 
-  // The task menu's New chat, for a task already under way. Opened the way
-  // `terminal open` opens a terminal, so a sandboxed caller reaches it alike.
+  // The task menu's New chat for a task already under way, or the project's
+  // for one with no task. Opened the way `terminal open` opens a terminal, so
+  // a sandboxed caller reaches it alike.
   route(
     'POST',
     'chats',
     async (r) => {
       const projectPath = requireProject(r.query);
-      if (r.body.task === undefined) throw new HttpError(400, 'Missing task');
-      const taskNumber = requireInt(String(r.body.task), 'Task number');
-      const task = await getTaskByNumber(projectPath, taskNumber);
-      if (!task) throw new HttpError(404, `Task ${taskNumber} not found`);
-      if (!task.branch || !task.worktreePath) {
-        throw new HttpError(409, `Task ${taskNumber} is not started; start it with ouijit task start`);
-      }
       const agent = r.body.agent;
       if (agent !== undefined && !isChatAgentId(agent)) {
         throw new HttpError(400, `Invalid agent: ${String(agent)}. Must be one of ${CHAT_AGENT_IDS.join(', ')}`);
       }
       const asked = typeof r.body.prompt === 'string' && r.body.prompt.trim() ? r.body.prompt : undefined;
-      const seeded =
-        r.body.from === undefined
-          ? { prompt: asked }
-          : continuationPrompt(String(r.body.from), { projectPath, taskNumber, name: task.name }, asked);
-      if ('error' in seeded) throw new HttpError(seeded.status, seeded.error);
-      const { prompt } = seeded;
+      let taskNumber: number | undefined;
+      let prompt = asked;
+      if (r.body.task !== undefined) {
+        taskNumber = requireInt(String(r.body.task), 'Task number');
+        const task = await getTaskByNumber(projectPath, taskNumber);
+        if (!task) throw new HttpError(404, `Task ${taskNumber} not found`);
+        if (!task.branch || !task.worktreePath) {
+          throw new HttpError(409, `Task ${taskNumber} is not started; start it with ouijit task start`);
+        }
+        const seeded =
+          r.body.from === undefined
+            ? { prompt: asked }
+            : continuationPrompt(String(r.body.from), { projectPath, taskNumber, name: task.name }, asked);
+        if ('error' in seeded) throw new HttpError(seeded.status, seeded.error);
+        prompt = seeded.prompt;
+      } else if (r.body.from !== undefined) {
+        throw new HttpError(400, '--from carries on a chat of a task, so it needs --task');
+      }
       const { ptyId } = await runTerminalOp({
         action: 'open',
         projectPath,
-        taskNumber,
+        ...(taskNumber !== undefined && { taskNumber }),
         ...(await openedSandbox(r, projectPath)),
         chat: { ...(agent !== undefined && { agent }), ...(prompt && { prompt }) },
       });

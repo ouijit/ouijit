@@ -24,6 +24,7 @@ Examples:
   ouijit chat list
   ouijit chat open --task 12 --prompt "add tests for the session timeout"
   echo "a longer first message" | ouijit chat open --task 12 --prompt -
+  ouijit chat open --prompt "plan the billing migration and run it as tasks"
   ouijit chat read pty_abc123
   ouijit chat read pty_abc123 --after 42
   ouijit chat read pty_abc123 --after 42 --wait 25
@@ -54,21 +55,23 @@ Examples:
 
   chat
     .command('open')
-    .description("Open a new chat on a started task, in its worktree, without changing what's on screen")
-    .requiredOption('--task <number>', 'the task, which must already be started')
+    .description(
+      "Open a new chat on a started task, in its worktree, or on the project, without changing what's on screen",
+    )
+    .option('--task <number>', 'the task, which must already be started; omitted, a chat on the project')
     .option('--prompt <text>', 'its first message, sent once the agent is up, or - to read it from stdin')
     .option('--from <chat-id>', 'another chat on the task, whose conversation so far it starts from')
     .option('--agent <agent>', 'claude, codex, pi, opencode or acp; omitted, the chat setting')
     .option(SANDBOX_FLAG, sandboxFlagHelp('where it runs; omitted, as the task menu would open it'))
-    .action(async (opts: { task: string; prompt?: string; from?: string; agent?: string; sandbox?: string }) => {
+    .action(async (opts: { task?: string; prompt?: string; from?: string; agent?: string; sandbox?: string }) => {
       const parsed = parseSandboxFlag(opts.sandbox);
       if ('error' in parsed) return printError(parsed.error);
-      const task = parseInt(opts.task, 10);
-      if (isNaN(task)) return printError('Task number must be an integer');
+      const task = opts.task === undefined ? undefined : parseInt(opts.task, 10);
+      if (task !== undefined && isNaN(task)) return printError('Task number must be an integer');
       const prompt = opts.prompt === undefined ? undefined : await readBody(opts.prompt);
       printJson(
         await post(`/api/chats${projectQuery(await requireProject())}`, {
-          task,
+          ...(task !== undefined && { task }),
           ...(prompt && { prompt }),
           ...(opts.from && { from: opts.from }),
           ...(opts.agent && { agent: opts.agent }),
