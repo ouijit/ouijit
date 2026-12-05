@@ -51,6 +51,8 @@ export function MenuPopover({
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (menuRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
+      // A context menu opened from a row inside portals to the body, outside this surface.
+      if ((target as Element).closest?.('.context-menu')) return;
       onOpenChange(false);
     };
     const onKey = (e: KeyboardEvent) => {

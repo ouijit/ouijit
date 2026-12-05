@@ -1,5 +1,6 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { Icon } from '../terminal/Icon';
+import { ContextMenu } from '../ui/ContextMenu';
 import { MenuPopover } from '../ui/Menu';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
 import type { ChatAgentId, ChatSessionInfo, McpAction, McpServer, McpServerSpec } from '../../chat/model';
@@ -195,19 +196,30 @@ function ServerRow({ cardId, info, server }: { cardId: string; info: ChatSession
     const result = await window.api.sandbox.openNonoProfile(info.projectPath);
     if (!result.success) setError(result.error ?? 'Could not open the profile');
   };
+  const [menu, setMenu] = useState<{ x: number; y: number; keyboard: boolean } | null>(null);
+  const openMenu = (e: MouseEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.target as Node)) return;
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, keyboard: false });
+  };
+  // macOS has no key that fires contextmenu, so the row answers Shift+F10 and the menu key itself.
+  const openMenuFromKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget || !(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) return;
+    e.preventDefault();
+    const box = e.currentTarget.getBoundingClientRect();
+    setMenu({ x: box.left + 10, y: box.bottom, keyboard: true });
+  };
   return (
-    <div className="group/server flex flex-col px-2.5 py-1.5 rounded-[7px] hover:bg-ink/[0.06]">
+    <div
+      tabIndex={0}
+      className={`flex flex-col px-2.5 py-1.5 rounded-[7px] outline-none hover:bg-ink/[0.06] focus-visible:bg-ink/[0.06] ${
+        menu ? 'bg-ink/[0.06]' : ''
+      }`}
+      onContextMenu={openMenu}
+      onKeyDown={openMenuFromKey}
+    >
       <div className="flex items-start gap-2">
         <span className="flex-1 min-w-0 text-sm text-text-secondary truncate">{server.name}</span>
-        <button
-          type="button"
-          aria-label={`Remove ${server.name}`}
-          disabled={busy}
-          className="mt-1 shrink-0 w-0 -ml-2 overflow-hidden text-text-tertiary hover:text-text-primary opacity-0 group-hover/server:w-3 group-hover/server:ml-0 group-hover/server:opacity-100 focus-visible:w-3 focus-visible:ml-0 focus-visible:opacity-100 transition-opacity duration-100"
-          onClick={() => run({ kind: 'remove', name: server.name, scope: server.scope })}
-        >
-          <Icon name="x" className="w-3 h-3" />
-        </button>
         <span
           className={`text-[12px] mt-0.5 shrink-0 ${server.state === 'failed' ? 'text-error' : 'text-text-tertiary'}`}
         >
@@ -235,6 +247,22 @@ function ServerRow({ cardId, info, server }: { cardId: string; info: ChatSession
             Open profile
           </button>
         </div>
+      )}
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          autoFocus={menu.keyboard}
+          items={[
+            {
+              label: 'Remove',
+              icon: 'trash',
+              danger: true,
+              onClick: () => run({ kind: 'remove', name: server.name, scope: server.scope }),
+            },
+          ]}
+          onClose={() => setMenu(null)}
+        />
       )}
     </div>
   );

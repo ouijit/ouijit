@@ -1194,7 +1194,15 @@ describe('MCP servers', () => {
 
     fireEvent.click(menu().getByRole('button', { name: 'Sign in' }));
     fireEvent.click(menu().getByRole('button', { name: 'Approve' }));
-    fireEvent.click(menu().getByRole('button', { name: 'Remove postgres' }));
+    // Remove is in each row's context menu, by right-click or, from the keyboard, Shift+F10.
+    expect(menu().queryByRole('button', { name: /Remove/ })).toBeNull();
+    fireEvent.contextMenu(menu().getByText('postgres'));
+    const remove = screen.getByRole('button', { name: 'Remove' });
+    fireEvent.mouseDown(remove);
+    fireEvent.click(remove);
+    await waitFor(() => expect(document.querySelector('.context-menu')).toBeNull());
+    fireEvent.keyDown(menu().getByText('repo').closest('[tabindex]')!, { key: 'F10', shiftKey: true });
+    expect(document.activeElement?.textContent).toBe('Remove');
     // Opening the list asks the agent again, so it shows the servers as they are now.
     expect(actions[0]).toEqual({ kind: 'refresh' });
     await waitFor(() => expect(actions).toHaveLength(5));

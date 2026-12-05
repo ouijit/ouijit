@@ -35,6 +35,8 @@ interface ContextMenuProps {
   y: number;
   items: ContextMenuEntry[];
   onClose: () => void;
+  /** Focus the first entry, for a menu opened from the keyboard. */
+  autoFocus?: boolean;
 }
 
 const ITEM_LAYOUT =
@@ -157,7 +159,7 @@ function MenuList({
   );
 }
 
-export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
+export function ContextMenu({ x, y, items, onClose, autoFocus }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [renderedWidth, setRenderedWidth] = useState(0);
@@ -165,6 +167,10 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
   useLayoutEffect(() => {
     setRenderedWidth(menuRef.current?.offsetWidth ?? 0);
   }, []);
+
+  useEffect(() => {
+    if (autoFocus) menuRef.current?.querySelector<HTMLElement>('.context-menu-item')?.focus();
+  }, [autoFocus]);
 
   // Position and animate in
   useEffect(() => {
