@@ -19,8 +19,9 @@ export interface AskRun {
     /** Too large to copy, so the file itself runs, and can change after it is read. */
     uncopied?: boolean;
   };
-  /** The command as it runs: `command` with that script swapped for a copy the agent cannot change. */
+  /** `command` with that script swapped for a copy the agent cannot change, run if the script changes after it is read. */
   runCommand?: string;
+  pin?: { original: string; copy: string };
   /** Answer once the run ends, rather than once it is asked. */
   wait?: boolean;
   /** A page to open in a browser tab on the asker's card rather than a command to run; `command` is the url. */

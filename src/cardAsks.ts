@@ -1,4 +1,5 @@
 import { ASK_WAIT_MS, cliAskRunRequest, cliPanelRequest } from './cliPanels';
+import { commandToRun } from './askFile';
 import { hold } from './decisions';
 import { getLogger } from './logger';
 import type { AskAnswer, AskRun } from './types';
@@ -22,7 +23,11 @@ export function holdCardAsk(
         resolve({ status: 'declined' });
         return;
       }
-      const ran = await cliAskRunRequest({ fromPtyId: from, ask, privately: !!choice.privately });
+      const ran = await cliAskRunRequest({
+        fromPtyId: from,
+        ask: { ...ask, runCommand: commandToRun(ask) },
+        privately: !!choice.privately,
+      });
       if (!ran.ok) cardAsksLog.warn('approved ask did not run', { from, error: ran.error });
       resolve(ran.answer ?? { status: 'declined' });
     });

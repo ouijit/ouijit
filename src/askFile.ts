@@ -59,7 +59,7 @@ function snapshot(file: string): string {
  * else is the agent's, and a host file named in a command is not the card's to
  * display.
  */
-export function fileItRuns(command: string, cwd: string): Pick<AskRun, 'file' | 'runCommand'> {
+export function fileItRuns(command: string, cwd: string): Pick<AskRun, 'file' | 'runCommand' | 'pin'> {
   const roots = [cwd, os.tmpdir(), '/tmp'];
   const tokens = command.split(/(\s+)/);
   for (const token of tokens) {
@@ -78,8 +78,27 @@ export function fileItRuns(command: string, cwd: string): Pick<AskRun, 'file' | 
       ...(!start.binary && start.size > MAX_SHOWN_FILE && { cut: true }),
     };
     if (start.size > MAX_COPIED_FILE) return { file: { ...seen, uncopied: true } };
-    const copy = shellJoin([snapshot(file)]);
-    return { file: seen, runCommand: tokens.map((t) => (t === token ? copy : t)).join('') };
+    const copy = snapshot(file);
+    const quoted = shellJoin([copy]);
+    return {
+      file: seen,
+      runCommand: tokens.map((t) => (t === token ? quoted : t)).join(''),
+      pin: { original: file, copy },
+    };
   }
   return {};
+}
+
+/**
+ * The original runs while it is still what the user read, since a script that
+ * finds its repo through `$0` would find the copy's folder instead.
+ */
+export function commandToRun(ask: AskRun): string {
+  if (!ask.pin || !ask.runCommand) return ask.runCommand ?? ask.command;
+  try {
+    if (fs.readFileSync(ask.pin.original).equals(fs.readFileSync(ask.pin.copy))) return ask.command;
+  } catch {
+    // Gone or unreadable: the copy is what was read.
+  }
+  return ask.runCommand;
 }
