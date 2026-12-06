@@ -1342,7 +1342,7 @@ describe('a turn the agent is retrying', () => {
 });
 
 describe('updates Chat is woken for one after another', () => {
-  test('fold above the newest, open to each in order, and a message of yours starts a new run', () => {
+  test('keep every reply where it was, and join into one line the updates Chat said nothing to', () => {
     const message = (id: string, text: string, wake = false): ChatNode => ({
       kind: 'user_message',
       id,
@@ -1372,49 +1372,23 @@ describe('updates Chat is woken for one after another', () => {
     live('idle', [...asked, ...three]);
     render(<ChatView cardId={ID} />);
 
-    const fold = screen.getByRole('button', {
-      name: '2 earlier updates · PR 1 review finished its turn · PR 2 review finished its turn',
-    });
-    expect(screen.getByText('Started three reviews.')).toBeTruthy();
-    expect(screen.getByText('PR 3 is ready.')).toBeTruthy();
-    expect(screen.queryByText('PR 1 looks fine.')).toBeNull();
-    fireEvent.click(fold);
+    // A newer update hides nothing above it.
     const order = ['PR 1 looks fine.', 'PR 2 has one bug.', 'PR 3 is ready.'].map((text) => screen.getByText(text));
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
-
-    // One more under way joins the run, with its working line last.
+    expect(screen.queryByRole('button', { name: /earlier update/ })).toBeNull();
     live('running', [...asked, ...three, message('w4', 'PR 4 review finished its turn', true)]);
-    expect(screen.getByRole('button', { name: /^3 earlier updates/ })).toBeTruthy();
-    expect(screen.getByRole('status', { name: 'Working' })).toBeTruthy();
+    expect(screen.getByText('PR 1 looks fine.')).toBeTruthy();
 
-    // After a message of yours, the next update stands on its own.
+    // Updates with nothing said between them read as one line, on the update Chat answered.
     live('idle', [
       ...asked,
-      ...three,
-      message('u2', 'Merge PR 3'),
-      reply('a2', 'Merged.'),
-      ...update(4, 'PR 4 is ready too.'),
+      message('w5', 'PR 5 review finished its turn', true),
+      message('w6', 'PR 6 moved to In review', true),
+      reply('r6', 'PR 5 and 6 are both ready.'),
     ]);
-    expect(screen.getByRole('button', { name: /^2 earlier updates/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^1 earlier update/ })).toBeNull();
-    expect(screen.getByText('PR 4 is ready too.')).toBeTruthy();
-
-    // An update still waiting on you stands apart, so nothing folds over it.
-    const waiting: ChatNode = {
-      kind: 'request',
-      id: 'ask',
-      parentId: null,
-      createdAt: 0,
-      request: 'approval',
-      title: 'Push the branch',
-      options: [{ id: 'go', label: 'Allow', kind: 'allow_once' }],
-      questions: [],
-      status: 'pending',
-    };
-    live('awaiting', [...asked, ...update(1, 'PR 1 looks fine.'), message('w2', 'PR 2 asked', true), waiting]);
-    expect(screen.queryByRole('button', { name: /earlier update/ })).toBeNull();
-    expect(screen.getByText('PR 1 looks fine.')).toBeTruthy();
+    expect(screen.getAllByText(/PR 5 review finished its turn/)).toHaveLength(1);
+    expect(screen.getByText(/PR 5 review finished its turn/).textContent).toContain('PR 6 moved to In review');
   });
 });

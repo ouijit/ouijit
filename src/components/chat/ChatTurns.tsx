@@ -468,57 +468,6 @@ function RoutineApprovals({ turns }: { turns: Turn[] }) {
   );
 }
 
-function waitsOnReader(turn: Turn): boolean {
-  return (
-    turn.kept.some((node) => node.kind === 'request' && node.status === 'pending') ||
-    (turn.opener?.notes ?? []).some((note) => note.request?.node.status === 'pending')
-  );
-}
-
-/**
- * Turns Ouijit woke Chat for, one after another with nothing of the reader's
- * between, as `[start, end)` of the ones that fold away above the newest.
- */
-function wakeRuns(turns: Turn[], routines: RoutineRuns, from: number, to: number): [number, number][] {
-  const folds: [number, number][] = [];
-  let start = -1;
-  for (let index = from; index <= to + 1; index++) {
-    const turn = turns[index];
-    if (index <= to && turn.opener?.wake && !waitsOnReader(turn)) {
-      if (start === -1) start = index;
-      continue;
-    }
-    if (start === -1) continue;
-    // The newest is a whole run of routine approvals, which draws from where it starts.
-    let newest = index - 1;
-    while (newest > start && routines[newest] === 'within') newest--;
-    if (newest > start) folds.push([start, newest]);
-    start = -1;
-  }
-  return folds;
-}
-
-/** Earlier updates in a run of them, as one line above the newest that opens to each in turn. */
-function WakeUpdates({ turns, children }: { turns: Turn[]; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const about = [...new Set(turns.flatMap((turn) => (turn.opener?.notes ?? []).map((note) => note.text)))];
-  const summary = [`${turns.length} earlier update${turns.length === 1 ? '' : 's'}`, ...about].join(' · ');
-  return (
-    <div className="min-w-0 flex flex-col gap-[22px]">
-      <button
-        type="button"
-        className="w-full min-w-0 min-h-[22px] flex items-center gap-2 text-left text-[13px] text-text-tertiary hover:text-text-primary transition-colors duration-100"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-      >
-        <Icon name={open ? 'caret-down' : 'caret-right'} className="w-3 h-3 shrink-0" />
-        <FadeLine className="flex-1">{summary}</FadeLine>
-      </button>
-      {open && children}
-    </div>
-  );
-}
-
 function Said({ node, paced, onDone }: { node: AssistantMessageNode; paced: boolean; onDone: (id: string) => void }) {
   const text = useReveal(node.text, paced);
   const done = node.status !== 'running' && revealed(text, node.text);
@@ -651,7 +600,8 @@ export function ChatTurns({
     return layoutOf(turn, open && last, turns[index + 1]?.opener?.delivery === 'steer');
   });
   let held = false;
-  let heldAt = turns.length - 1;
+  // Notes of updates Chat said nothing to, carried into the next update's line.
+  let carried: WakeNote[] = [];
   let working = false;
   const editedFrom = context.editingFrom ? turns.findIndex((turn) => turn.opener?.id === context.editingFrom) : -1;
   const shown = layouts.map((layout, index) => {
@@ -662,18 +612,30 @@ export function ChatTurns({
     const routineRun = runs[index];
     if (routineRun === 'within') return null;
     if (routineRun) return <RoutineApprovals key={turn.opener!.id} turns={routineRun} />;
+    const next = turns[index + 1]?.opener;
+    if (
+      turn.opener?.notes?.length &&
+      next?.wake &&
+      next.notes?.length &&
+      pieces.length === 0 &&
+      !doing &&
+      turn.kept.length === 0
+    ) {
+      carried = [...carried, ...turn.opener.notes];
+      return null;
+    }
+    const opener =
+      turn.opener?.wake && carried.length > 0
+        ? { ...turn.opener, notes: [...carried, ...(turn.opener.notes ?? [])] }
+        : turn.opener;
+    carried = [];
     const items: ReactNode[] = [];
-    if (turn.opener) {
+    if (opener) {
       items.push(
-        turn.opener.wake ? (
-          <WakeOpener key={turn.opener.id} node={turn.opener} settled={!(open && index === turns.length - 1)} />
+        opener.wake ? (
+          <WakeOpener key={opener.id} node={opener} settled={!(open && index === turns.length - 1)} />
         ) : (
-          <ChatNodeView
-            key={turn.opener.id}
-            node={turn.opener}
-            context={context}
-            waiting={index > turns.length - 1 - unread}
-          />
+          <ChatNodeView key={opener.id} node={opener} context={context} waiting={index > turns.length - 1 - unread} />
         ),
       );
     }
@@ -702,7 +664,6 @@ export function ChatTurns({
       afterReply = items.length;
       if (pending(piece.node)) {
         held = true;
-        heldAt = index;
         break;
       }
     }
@@ -765,19 +726,9 @@ export function ChatTurns({
     );
   });
   useEffect(() => onHeld?.(held), [held, onHeld]);
-  const folded: ReactNode[] = [...shown];
-  for (const [start, end] of wakeRuns(turns, runs, first, heldAt).reverse()) {
-    folded.splice(
-      start,
-      end - start,
-      <WakeUpdates key={`updates-${turns[start].opener!.id}`} turns={turns.slice(start, end)}>
-        {shown.slice(start, end)}
-      </WakeUpdates>,
-    );
-  }
   return (
     <div className="chat-turns min-w-0 flex flex-col gap-[22px]">
-      {folded}
+      {shown}
       {compacting && !held && (
         <WorkFold
           work={[]}
