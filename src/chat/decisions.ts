@@ -2,7 +2,6 @@ import { spawn } from 'node:child_process';
 import { getLogger } from '../logger';
 import { hostEnv } from '../sessionEnv';
 import { NO_PAGER, exitedAnswer } from '../askOutput';
-import { commandToRun } from '../askFile';
 import { hold } from '../decisions';
 import { tellConversation } from './wake';
 import type { WakeNote } from './model';
@@ -35,7 +34,7 @@ export function holdAsk(
         if (choice.kind === 'decline') {
           answer = { status: 'declined' };
         } else {
-          const run = await runHeadless(commandToRun(ask), ask.cwd);
+          const run = await runHeadless(ask.runCommand ?? ask.command, ask.cwd);
           answer = exitedAnswer({ ...run, privately: !!choice.privately });
         }
         resolve(answer);

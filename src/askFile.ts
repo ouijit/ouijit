@@ -59,7 +59,7 @@ function snapshot(file: string): string {
  * else is the agent's, and a host file named in a command is not the card's to
  * display.
  */
-export function fileItRuns(command: string, cwd: string): Pick<AskRun, 'file' | 'runCommand' | 'pin'> {
+export function fileItRuns(command: string, cwd: string): Pick<AskRun, 'file' | 'runCommand'> {
   const roots = [cwd, os.tmpdir(), '/tmp'];
   const tokens = command.split(/(\s+)/);
   for (const token of tokens) {
@@ -79,26 +79,41 @@ export function fileItRuns(command: string, cwd: string): Pick<AskRun, 'file' | 
     };
     if (start.size > MAX_COPIED_FILE) return { file: { ...seen, uncopied: true } };
     const copy = snapshot(file);
-    const quoted = shellJoin([copy]);
-    return {
-      file: seen,
-      runCommand: tokens.map((t) => (t === token ? quoted : t)).join(''),
-      pin: { original: file, copy },
-    };
+    const before = tokens.slice(0, tokens.indexOf(token)).filter((t) => t.trim());
+    const swapped = (!start.binary && asItself(before.at(-1), start.head, copy, file)) || shellJoin([copy]);
+    return { file: seen, runCommand: tokens.map((t) => (t === token ? swapped : t)).join('') };
   }
   return {};
 }
 
+const SHELLS = new Set(['sh', 'bash', 'zsh']);
+const COMMAND_STARTS = new Set(['&&', '||', ';', '|']);
+const SHELL_FLAGS = /^-[aefhuvx]+$/;
+/** What the `-c` string can hold unescaped, between double quotes inside single ones, in every shell a runner may be. */
+const PLAIN_PATH = /^[^'"$`\\\n]+$/;
+
 /**
- * The original runs while it is still what the user read, since a script that
- * finds its repo through `$0` would find the copy's folder instead.
+ * The script's shell reading the copy, with `$0` the original's path: a
+ * script that finds its repo through `$0` would otherwise find the copy's
+ * folder. `-c` takes the next word as `$0` and the rest as `$@`, as running
+ * the file would. Null where the script is not plainly a shell script run
+ * from here, and the copy runs as itself.
  */
-export function commandToRun(ask: AskRun): string {
-  if (!ask.pin || !ask.runCommand) return ask.runCommand ?? ask.command;
-  try {
-    if (fs.readFileSync(ask.pin.original).equals(fs.readFileSync(ask.pin.copy))) return ask.command;
-  } catch {
-    // Gone or unreadable: the copy is what was read.
-  }
-  return ask.runCommand;
+function asItself(before: string | undefined, head: string, copy: string, original: string): string | null {
+  if (!PLAIN_PATH.test(copy)) return null;
+  const named = before !== undefined && SHELLS.has(path.basename(before));
+  const shell = named ? [] : before === undefined || COMMAND_STARTS.has(before) ? shebangShell(head) : null;
+  if (!shell) return null;
+  return shellJoin([...shell, '-c', `eval "$(/bin/cat "${copy}")"`, original]);
+}
+
+function shebangShell(head: string): string[] | null {
+  const line = /^#!(.*)/.exec(head)?.[1];
+  if (!line) return null;
+  const [interpreter, ...args] = line.trim().split(/\s+/);
+  if (path.basename(interpreter) === 'env')
+    return args.length === 1 && SHELLS.has(args[0]) ? [interpreter, ...args] : null;
+  return SHELLS.has(path.basename(interpreter)) && args.every((arg) => SHELL_FLAGS.test(arg))
+    ? [interpreter, ...args]
+    : null;
 }

