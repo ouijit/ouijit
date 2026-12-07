@@ -13,7 +13,7 @@ import {
   type SDKUserMessage,
   type SettingSource,
 } from '@anthropic-ai/claude-agent-sdk';
-import { deferredProcess } from '../../process';
+import { deferredProcess, lastWords } from '../../process';
 import type { DriverContext, DriverSession, DriverSink, UserInput } from '../../driver';
 import type { ChatAnswer, ChatCapabilities, ChatOption, RequestOption } from '../../model';
 import { USER_PREFIX, str, toolTitle, type Json } from './transcript';
@@ -138,6 +138,7 @@ export class ClaudeSession implements DriverSession {
   private loop: Promise<void> | null = null;
   private effort: EffortLevel | undefined;
   private closing = false;
+  private lastWords: () => Promise<string> = async () => '';
   private readonly conversation: ClaudeConversation;
   private readonly stream: ClaudeStream;
   readonly mcp: ClaudeMcp;
@@ -200,7 +201,12 @@ export class ClaudeSession implements DriverSession {
     return {
       cwd: this.context.cwd,
       pathToClaudeCodeExecutable: this.binary,
-      spawnClaudeCodeProcess: (spawn) => deferredProcess(this.context.spawn({ ...spawn, env: addedEnv(spawn.env) })),
+      // The SDK reads no stderr from a process it did not spawn, so what Claude or its launcher said on exit is kept here.
+      spawnClaudeCodeProcess: (spawn) => {
+        const proc = deferredProcess(this.context.spawn({ ...spawn, env: addedEnv(spawn.env) }));
+        this.lastWords = lastWords(proc);
+        return proc;
+      },
       settingSources: SETTING_SOURCES,
       ...(this.mcp.held.length && { settings: { disabledMcpjsonServers: this.mcp.held } }),
       systemPrompt: { type: 'preset', preset: 'claude_code', ...(instructions && { append: instructions }) },
@@ -262,9 +268,11 @@ export class ClaudeSession implements DriverSession {
       if (!this.closing && this.q === q)
         this.sink.session({ status: 'exited', statusDetail: 'Claude ended the session' });
     } catch (error) {
-      if (!this.closing && this.q === q) {
-        this.sink.session({ status: 'error', statusDetail: error instanceof Error ? error.message : String(error) });
-      }
+      if (this.closing || this.q !== q) return;
+      const message = error instanceof Error ? error.message : String(error);
+      const said = await this.lastWords();
+      if (!this.closing && this.q === q)
+        this.sink.session({ status: 'error', statusDetail: said ? `${message}\n${said}` : message });
     }
   }
 

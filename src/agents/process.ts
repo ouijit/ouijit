@@ -106,6 +106,21 @@ export function stderrTail(proc: AgentProcess, limit = 4096): () => string {
   return () => tail.trim();
 }
 
+/** The stderr tail once the stream has closed, waiting at most `waitMs` for a process that holds it open. */
+export function lastWords(proc: AgentProcess, waitMs = 500): () => Promise<string> {
+  const tail = stderrTail(proc);
+  const closed = new Promise<void>((resolve) => {
+    if (!proc.stderr) return resolve();
+    proc.stderr.once('end', resolve).once('close', resolve);
+  });
+  return async () => {
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([closed, new Promise((resolve) => (timer = setTimeout(resolve, waitMs)))]);
+    clearTimeout(timer);
+    return tail();
+  };
+}
+
 export function exited(proc: AgentProcess): Promise<number | null> {
   if (proc.exitCode !== null) return Promise.resolve(proc.exitCode);
   return new Promise((resolve) => proc.once('exit', (code) => resolve(code)));
