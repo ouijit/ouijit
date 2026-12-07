@@ -24,12 +24,16 @@ export function tellAsker(
 }
 
 function outcomeNote(command: string, message: string | undefined, answer: AskAnswer): WakeNote {
-  const text = message ?? `Run ${command.trim().split('\n')[0]}`;
-  if (answer.status === 'opened') return { kind: 'decision', text, command, outcome: 'Opened' };
-  if (answer.status !== 'exited') return { kind: 'decision', text, command, outcome: 'Declined' };
+  const note = {
+    kind: 'decision',
+    text: message ?? `Run ${command.trim().split('\n')[0]}`,
+    command,
+    askId: answer.id,
+  } as const;
+  if (answer.status === 'opened') return { ...note, outcome: 'Opened' };
+  if (answer.status !== 'exited') return { ...note, outcome: 'Declined' };
   const ran = 'private' in answer ? 'Ran privately' : 'Ran';
-  const outcome = answer.exitCode === 0 ? ran : `${ran} · exit ${answer.exitCode ?? 'unknown'}`;
-  return { kind: 'decision', text, command, outcome };
+  return { ...note, outcome: answer.exitCode === 0 ? ran : `${ran} · exit ${answer.exitCode ?? 'unknown'}` };
 }
 
 function describeOutcome(command: string, answer: AskAnswer): string {

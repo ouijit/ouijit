@@ -35,7 +35,6 @@ export function useFollowerOf(): (from: string, subject?: string | null) => stri
   };
 }
 
-/** Asks running beside the work a chat follows, by who asked. */
 export function useFollowedRuns(chat: string): { from: string; run: AskRunView }[] {
   const followerOf = useFollowerOf();
   const displays = useTerminalStore((s) => s.displayStates);

@@ -629,8 +629,37 @@ describe('Chat', () => {
     stopListening();
 
     // Settled, each is a line where it was asked, and the one that ran opens to what it printed.
-    adopt(own('exited', 'declined'), { status: 'idle' });
+    // Told how they went, it reads each outcome once: an ask with no line of its own keeps the wake's.
+    const outcome = (askId: string, text: string, command: string, said: string) => ({
+      kind: 'decision' as const,
+      text,
+      command,
+      outcome: said,
+      askId,
+    });
+    adopt(
+      [
+        ...own('exited', 'declined'),
+        node({
+          kind: 'user_message',
+          id: 'wake-asks',
+          text: 'the user ran `gh pr list`',
+          attachments: [],
+          delivery: 'prompt',
+          wake: true,
+          notes: [
+            outcome('d-ask', 'needs your GitHub sign-in', 'gh pr list', 'Ran'),
+            outcome('d-push', 'Run git push', 'git push', 'Declined'),
+            outcome('d-earlier', 'Run make sign', 'make sign', 'Ran'),
+          ],
+        }),
+      ],
+      { status: 'idle' },
+    );
     expect(cards()).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /needs your GitHub sign-in/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /git push/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /Run make sign.*Ran/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /git push.*Declined/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Ran gh pr list.*exit 0/ }));
     expect(screen.getByText('#12 Settings storage')).toBeTruthy();

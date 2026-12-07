@@ -71,10 +71,12 @@ export function turnSizes(nodes: ChatNode[]): number[] {
 
 function turnsOf(nodes: ChatNode[]): Turn[] {
   const turns: Turn[] = [];
+  const asks = new Set(nodes.flatMap((node) => (node.kind === 'ask' ? [node.askId] : [])));
   let current: Turn | null = null;
   for (const node of nodes) {
     if (node.kind === 'user_message') {
-      current = { opener: node, body: [], kept: [] };
+      const notes = node.notes?.filter((note) => !note.askId || !asks.has(note.askId));
+      current = { opener: notes?.length === node.notes?.length ? node : { ...node, notes }, body: [], kept: [] };
       turns.push(current);
       continue;
     }
@@ -377,7 +379,8 @@ function RequestLine({ note, request }: { note: WakeNote; request: WakeRequest }
 
 /** A wake, as what happened: what the user did as a line each, a worker's request as a line of its own, and the rest as one caption. */
 function WakeOpener({ node }: { node: UserMessageNode }) {
-  if (!node.notes?.length) {
+  if (node.notes?.length === 0) return null;
+  if (!node.notes) {
     return <div className="mb-2 text-[13px] text-text-tertiary whitespace-pre-wrap break-words">{node.text}</div>;
   }
   const events = node.notes.filter((n) => n.kind === 'event' && !n.request).map((n) => n.text);

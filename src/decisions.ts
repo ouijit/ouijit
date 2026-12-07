@@ -20,7 +20,6 @@ interface AskRecord {
   onSettled?: (answer: AskAnswer, quiet: boolean) => void;
 }
 
-/** An ask as it stands after any change to it. */
 export type AskChange = Readonly<
   Pick<AskRecord, 'decision' | 'state' | 'privately' | 'exitCode' | 'output' | 'startedAt' | 'endedAt'>
 >;

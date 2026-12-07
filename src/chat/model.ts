@@ -77,6 +77,8 @@ export interface WakeNote {
   outcome?: string;
   /** A worker's request the wake is about, kept current as it is answered. */
   request?: WakeRequest;
+  /** The ask whose outcome it tells; where that ask's node is in the transcript, the node shows it instead. */
+  askId?: string;
 }
 
 export interface WakeRequest {

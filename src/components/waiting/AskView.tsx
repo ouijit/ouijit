@@ -22,7 +22,6 @@ function Command({ text }: { text: string }) {
   );
 }
 
-/** Something an agent left for the user to decide, as a card with its answers. */
 export function WaitingCard({ item, at }: { item: Waiting; at: string }) {
   const asker = useAsker(item.from);
   const ownHome = useIsHomeChat(item.from) && item.from === at;
@@ -211,7 +210,7 @@ function EndedOnCard({ from, run }: { from: string; run: AskRunView }) {
           <span className={`text-[12px] ${failed ? 'text-error' : 'text-success'}`}>{outcome.label}</span>
           {run.output && (
             <button type="button" className="btn-secondary btn-compact" onClick={() => setOpen(!open)}>
-              Output
+              {open ? 'Hide output' : 'Show output'}
             </button>
           )}
           <button type="button" className="btn-secondary btn-compact" onClick={() => dismissAskRun(from, run.askId)}>

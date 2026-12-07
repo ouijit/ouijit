@@ -23,7 +23,6 @@ function askNode({ decision, state, privately, exitCode, output, startedAt, ende
   };
 }
 
-/** A chat's own asks, as lines in its transcript kept current with every change. Install once. */
 export function installAskNodes(): () => void {
   return onAskChange((ask) => {
     if (chatHost.roleOf(ask.decision.from) === null) return;

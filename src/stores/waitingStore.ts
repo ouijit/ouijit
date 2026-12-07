@@ -3,7 +3,6 @@ import type { AskRun, HookType } from '../types';
 
 /** A request to run something on the host. It is decided once: run, or declined. */
 export interface PendingAsk extends AskRun {
-  /** The main process's id for it, which its run and its chat's line go by. */
   askId: string;
   message?: string;
   /** Asked from a sandbox, rather than from an agent already on the host. Terminals' asks go by their card. */

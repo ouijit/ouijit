@@ -223,6 +223,10 @@ describe('an approved ask on a terminal', () => {
     await screen.findByText(/Failed · exit 1/);
     act(() => vi.advanceTimersByTime(STRIP_SUCCESS_MS * 2));
     expect(screen.getByText(/token expired/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide output' }));
+    expect(screen.queryByText(/token expired/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show output' }));
+    expect(screen.getByText(/token expired/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText(/gh auth token/)).toBeNull();
 

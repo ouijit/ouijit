@@ -31,9 +31,7 @@ export interface AskRunChild {
   status: 'running' | 'success' | 'error';
   exitCode?: number;
   endedAt?: number;
-  /** What it printed, kept for the user once it has ended and its PTY is gone. */
   output?: string;
-  /** The tab it was opened in, which holds its runner from then on. */
   panelId?: string;
   /** Null once it has ended outside a tab. */
   runner: RegisteredTerminal | null;
