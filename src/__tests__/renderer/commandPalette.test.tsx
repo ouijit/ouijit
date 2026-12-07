@@ -273,7 +273,7 @@ describe('command palette results', () => {
         working: true,
       },
     ];
-    useHomeChatStore.getState().set({ currentId: 'home-1', chats, owners: {} });
+    useHomeChatStore.getState().set({ currentId: 'home-1', chats, following: {} });
     window.api.homeChat.switch = vi.fn().mockResolvedValue({ info: { id: 'home-2' }, nodes: [], seq: 0 });
 
     // Off, Chat's conversations are nowhere to go.

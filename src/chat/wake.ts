@@ -79,7 +79,7 @@ async function tellUnreadSenders(info: ChatSessionInfo, unread: { from: string; 
   }
 }
 
-/** What a session works on, so news of it goes to the conversation that started the task. */
+/** What a session works on, so news of it goes to the chat that follows the task. */
 export function sessionTask(id: string): TaskRef | null {
   const context = getSessionTaskContext(id);
   return context ? { projectPath: context.projectPath, taskNumber: context.taskId } : null;

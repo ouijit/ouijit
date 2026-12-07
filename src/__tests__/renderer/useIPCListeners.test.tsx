@@ -10,7 +10,7 @@ import { completeTask } from '../../services/taskCompletion';
 import type { TaskWithWorkspace } from '../../types';
 import { seedProject } from './seedProject';
 import { useWaitingStore } from '../../stores/waitingStore';
-import { runWaiting } from '../../components/waiting/WaitingDialog';
+import { runWaiting } from '../../components/waiting/waitingCopy';
 import { useWorktreeSettingsStore } from '../../stores/worktreeSettingsStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 

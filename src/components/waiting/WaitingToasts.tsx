@@ -1,28 +1,15 @@
-import { askVerb } from '../../types';
-import { useShallow } from 'zustand/react/shallow';
-import { toasted, useWaitingStore, type Waiting } from '../../stores/waitingStore';
+import { useWaitingStore, type Waiting } from '../../stores/waitingStore';
 import { focusTerminal } from '../navigation';
 import { isHomeChat } from '../../stores/homeChatStore';
 import { openHomeChat } from '../chat/homeChatActions';
-import { useOwnerOf } from '../chat/HomeChatDecisions';
 import { Icon } from '../terminal/Icon';
-import { HOOK_VERB, runWaiting, useAsker, useMovesOwnTask, useTaskName } from './WaitingDialog';
+import { useAsker } from './WaitingDialog';
+import { usePlaceToGo, useToasted } from './placement';
+import { moveTitle, needsReview, useMovesOwnTask, useTaskName, waitingActions } from './waitingCopy';
 
-/**
- * What agents left on terminals the user has no card open for, until it is
- * answered or its toast is closed. A worker's ask also shows in the Chat
- * conversation that owns its task, so it is not toasted while that is on screen.
- */
+/** What agents left that is shown nowhere on screen, until it is answered or its toast is closed. */
 export function WaitingToasts() {
-  const items = useWaitingStore(useShallow((s) => toasted(s.items, s.shownOn)));
-  const shownOn = useWaitingStore((s) => s.shownOn);
-  const ownerOf = useOwnerOf();
-  return items
-    .filter((item) => {
-      const owner = ownerOf(item);
-      return !(owner && owner in shownOn);
-    })
-    .map((item) => <WaitingToast key={item.id} item={item} />);
+  return useToasted().map((item) => <WaitingToast key={item.id} item={item} />);
 }
 
 const pill =
@@ -32,9 +19,10 @@ function WaitingToast({ item }: { item: Waiting }) {
   const asker = useAsker(item.from);
   const taskName = useTaskName(item);
   const ownTask = useMovesOwnTask(item);
-  const { remove, hideToast } = useWaitingStore.getState();
-  // A script is read before it runs, which takes the full dialog on its card.
-  const runsHere = item.kind === 'move' || !item.ask.file;
+  const { hideToast } = useWaitingStore.getState();
+  const place = usePlaceToGo(item);
+  const actions = waitingActions(item);
+  const run = needsReview(item) ? null : actions.at(-1)!;
 
   return (
     <div
@@ -50,7 +38,7 @@ function WaitingToast({ item }: { item: Waiting }) {
       <div className="flex items-center gap-2 min-w-0">
         <span className="w-1.5 h-1.5 rounded-full bg-status-unread shrink-0" />
         <span className="flex-1 min-w-0 truncate font-semibold">
-          {item.kind === 'ask' ? asker.name : `${HOOK_VERB[item.hookType] ?? 'Move'} ${taskName}`}
+          {item.kind === 'ask' ? asker.name : moveTitle(item, taskName)}
         </span>
         {item.kind === 'ask' && asker.number && (
           <span className="shrink-0 font-mono text-xs text-text-tertiary">{asker.number}</span>
@@ -73,22 +61,19 @@ function WaitingToast({ item }: { item: Waiting }) {
         )}
       </div>
       <div className="pl-3.5 flex items-center gap-1.5">
-        {runsHere && (
-          <button
-            className={`${pill} bg-accent text-accent-ink hover:bg-accent-hover`}
-            onClick={() => runWaiting(item)}
-          >
-            {item.kind === 'ask' ? askVerb(item.ask) : 'Run'}
+        {run && (
+          <button className={`${pill} bg-accent text-accent-ink hover:bg-accent-hover`} onClick={run.act}>
+            {run.label}
           </button>
         )}
         {item.kind === 'move' && (
-          <button className={`${pill} bg-ink/[0.08] hover:bg-ink/[0.12]`} onClick={() => remove(item.id)}>
-            Skip
+          <button className={`${pill} bg-ink/[0.08] hover:bg-ink/[0.12]`} onClick={actions[0].act}>
+            {actions[0].label}
           </button>
         )}
         <button
           className={`${pill} bg-ink/[0.08] hover:bg-ink/[0.12]`}
-          onClick={() => void (isHomeChat(item.from) ? openHomeChat(item.from) : focusTerminal(item.from))}
+          onClick={() => void (isHomeChat(place) ? openHomeChat(place) : focusTerminal(place))}
         >
           Go to
         </button>

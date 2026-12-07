@@ -97,7 +97,7 @@ test('Back from a pull request a Chat link opened lands on that same conversatio
       { id: 'home-1', title: 'Plan the week', createdAt: '2026-11-10T00:00:00Z', activeAt: 2 },
       { id: 'home-2', title: 'Ship the panel', createdAt: '2026-11-09T00:00:00Z', activeAt: 1 },
     ],
-    owners: {},
+    following: {},
   });
   useHomeChatStore.getState().setEnabled(true);
   act(() => {
@@ -157,7 +157,7 @@ test('Back from a pull request a Chat link opened lands on that same conversatio
     useHomeChatStore.getState().set({
       currentId: 'home-3',
       chats: [{ id: 'home-3', title: 'Fresh', createdAt: '2026-11-11T00:00:00Z', activeAt: 3 }],
-      owners: {},
+      following: {},
     }),
   );
   await waitFor(() => expect((arrow('Back') as HTMLButtonElement).disabled).toBe(true));

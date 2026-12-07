@@ -35,13 +35,6 @@ export function up(db: Database.Database): void {
       PRIMARY KEY (session_id, node_id)
     );
 
-    CREATE TABLE chat_task_owners (
-      project_path TEXT NOT NULL,
-      task_number INTEGER NOT NULL,
-      chat_id TEXT NOT NULL REFERENCES chat_sessions (id) ON DELETE CASCADE,
-      PRIMARY KEY (project_path, task_number)
-    );
-
     CREATE TABLE chat_subscriptions (
       subject TEXT PRIMARY KEY,
       chat_id TEXT NOT NULL

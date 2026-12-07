@@ -340,15 +340,15 @@ export class ChatHost {
     this.openers.set(key, chat);
   }
 
-  /** The chat that opened a chat; on a task, the Chat conversation that owns it or the chat that started it. */
+  /**
+   * The chat that opened a chat; on a task, the chat that started it, or after
+   * a relaunch has emptied `openers`, the chat that follows it.
+   */
   openerOf(id: string, projectPath: string, taskId: number | null): string | null {
-    return (
-      this.openers.get(id) ??
-      (taskId != null
-        ? (getChatRepo().taskOwner(projectPath, taskId) ?? this.openers.get(taskKey(projectPath, taskId)))
-        : null) ??
-      null
-    );
+    if (this.openers.has(id)) return this.openers.get(id)!;
+    if (taskId == null) return null;
+    const key = taskKey(projectPath, taskId);
+    return this.openers.get(key) ?? getChatRepo().follower(key);
   }
 
   /** A chat starts in its opener's mode. Modes are the agent's own, so only a chat on the opener's agent takes it. */

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { Terminal } from '@xterm/headless';
 
 import { WaitingDialog } from '../../components/waiting/WaitingDialog';
+import { WaitingCards } from '../../components/waiting/WaitingCards';
 import { ToastContainer } from '../../components/ui/ToastContainer';
 import { installCliAskListener } from '../../services/cliAskListener';
 import { listenForDecisions } from '../../services/decisions';
@@ -10,6 +11,7 @@ import { terminalInstances } from '../../components/terminal/terminalRegistry';
 import type { OuijitTerminal } from '../../components/terminal/terminalReact';
 import { useAppStore } from '../../stores/appStore';
 import { useWaitingStore } from '../../stores/waitingStore';
+import { useHomeChatStore } from '../../stores/homeChatStore';
 import { startRunner } from '../../components/terminal/terminalActions';
 import { DEFAULT_DISPLAY_STATE, useTerminalStore } from '../../stores/terminalStore';
 import type { AskRun, CliAskOp, Decision, TaskWithWorkspace } from '../../types';
@@ -142,6 +144,7 @@ function runner(line: string) {
 beforeEach(() => {
   vi.mocked(startRunner).mockReset();
   useWaitingStore.setState({ items: [], shownOn: {} });
+  useHomeChatStore.setState({ following: {} });
   useAppStore.setState({
     projects: [{ path: PROJECT, name: 'alpha' } as never],
     taskCacheByProject: { [PROJECT]: tasks },
@@ -377,5 +380,58 @@ describe('what an agent leaves for the user', () => {
     expect(decided(test)).toEqual({ kind: 'run', privately: false });
     await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Waiting' })).toBeNull());
     expect(command()).toBe('claude');
+  });
+
+  test('in the chat that follows its task it is a card there, a script read in full before it runs, and a toast while that chat is off screen', async () => {
+    useHomeChatStore.setState({ following: { 'chat-plan': [{ projectPath: PROJECT, taskNumber: 14 }] } });
+    const { rerender } = render(<ToastContainer />);
+    const { ask, decided } = heldAsks();
+
+    const sign = ask('./scripts/sign.sh', {
+      message: 'Signing needs the keychain',
+      file: { path: 'scripts/sign.sh', contents: 'codesign "$@"', size: 40_000, cut: true },
+      runCommand: '/data/ask-runs/1/sign.sh',
+    });
+    ask('rm -rf dist', { from: 'pty-shell' });
+    await waitFor(() => expect(toasts()).toHaveLength(2));
+
+    rerender(
+      <>
+        <WaitingCards at="chat-plan" />
+        <ToastContainer />
+      </>,
+    );
+    // Shown in the chat, it is toasted no longer; what came from work it does not follow still is.
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    within(toasts()[0]).getByText('rm -rf dist');
+    const card = document.querySelector<HTMLElement>('[data-chat-decision]')!;
+    within(card).getByText('Rate limit login asks to run this on your computer');
+    within(card).getByText('./scripts/sign.sh');
+    within(card).getByText('Signing needs the keychain');
+    within(card).getByText(/Runs on your computer, outside its sandbox\. The script runs as it was when asked/);
+    within(card).getByText('Script not shown in full.');
+
+    // A script runs only from where it is read in full; Esc puts the dialog back, still waiting.
+    expect(within(card).queryByRole('button', { name: 'Run' })).toBeNull();
+    fireEvent.click(within(card).getByRole('button', { name: 'Review script' }));
+    expect(codeIn(screen.getByTestId('ask-file'))).toBe('codesign "$@"');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(decided(sign)).toBeUndefined();
+    fireEvent.click(within(card).getByRole('button', { name: 'Review script' }));
+    fireEvent.click(screen.getByTestId('waiting-run'));
+    expect(decided(sign)).toEqual({ kind: 'run', privately: false });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    // A plain command takes every answer on the card.
+    const token = ask('gh auth token');
+    const plain = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-chat-decision]');
+      if (!found?.textContent?.includes('gh auth token')) throw new Error('no card yet');
+      return found;
+    });
+    within(plain).getByRole('button', { name: 'Decline' });
+    fireEvent.click(within(plain).getByRole('button', { name: 'Run privately' }));
+    expect(decided(token)).toEqual({ kind: 'run', privately: true });
   });
 });

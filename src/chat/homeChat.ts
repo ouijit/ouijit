@@ -15,7 +15,6 @@ import {
   UNTITLED_CHAT,
   homeChatPanelsKey,
   parseHomeChatSettings,
-  taskKey,
   taskOfKey,
   titleFromMessage,
   type FollowedRef,
@@ -113,11 +112,6 @@ export async function homeChatState(): Promise<HomeChatState> {
   }
   // Most recently active first, so a conversation still going does not sink as new ones start.
   chats.sort((a, b) => b.activeAt - a.activeAt);
-  const owners = Object.fromEntries(
-    getChatRepo()
-      .taskOwners()
-      .map((owner) => [taskKey(owner.projectPath, owner.taskNumber), owner.chatId]),
-  );
   const following: Record<string, FollowedRef[]> = {};
   for (const { chatId, subject } of getChatRepo().allFollowing()) {
     const info = taskOfKey(subject) ? null : chatHost.snapshot(subject)?.info;
@@ -126,7 +120,7 @@ export async function homeChatState(): Promise<HomeChatState> {
     if (ref) (following[chatId] ??= []).push(ref);
   }
   // A conversation is listed once it has been asked something; until then it is only where the plus leads.
-  return { currentId, chats: chats.filter((chat) => chat.title !== UNTITLED_CHAT), owners, following };
+  return { currentId, chats: chats.filter((chat) => chat.title !== UNTITLED_CHAT), following };
 }
 
 export function onHomeChatChange(listener: (state: HomeChatState) => void): () => void {
@@ -328,19 +322,4 @@ async function clearStartsAnother(id: string): Promise<boolean> {
   if (!isHomeChat(id)) return false;
   await newHomeChat();
   return true;
-}
-
-/**
- * The conversation that started a task hears about it and holds what its
- * worker leaves for the user. The owner row references the conversation's,
- * which a conversation opened a moment ago may not have written yet.
- */
-export function ownTask(conversation: string, projectPath: string, taskNumber: number): void {
-  chatHost.flush(conversation);
-  getChatRepo().setTaskOwner(projectPath, taskNumber, conversation);
-  void announce();
-}
-
-export function taskOwner(projectPath: string, taskNumber: number): string | null {
-  return getChatRepo().taskOwner(projectPath, taskNumber);
 }

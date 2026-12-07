@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { terminalInstances } from '../terminal/terminalRegistry';
@@ -12,6 +12,7 @@ import { restartHomeChat } from './homeChatActions';
 import { useStickToBottom } from './useStickToBottom';
 import { JumpToLatest } from './JumpToLatest';
 import { ManagedTasks } from './ManagedTasks';
+import { WaitingCards } from '../waiting/WaitingCards';
 import type { ChatBackgroundTask, ChatNode, ChatSessionInfo } from '../../chat/model';
 
 const NO_TASKS: ChatBackgroundTask[] = [];
@@ -94,16 +95,7 @@ async function restart(info: ChatSessionInfo): Promise<void> {
 }
 
 /** `page` sits on the window's own background, as the board does; `card` is the surface inside a terminal card. */
-export function ChatView({
-  cardId,
-  surface = 'card',
-  footer,
-}: {
-  cardId: string;
-  surface?: 'card' | 'page';
-  /** After the transcript, as part of it: what the conversation waits on the user for. */
-  footer?: ReactNode;
-}) {
+export function ChatView({ cardId, surface = 'card' }: { cardId: string; surface?: 'card' | 'page' }) {
   const session = useSession(cardId);
   useLayoutEffect(() => wakeDormantChat(cardId), [cardId]);
   const [held, setHeld] = useState(false);
@@ -214,7 +206,9 @@ export function ChatView({
             hidden={hidden}
           />
           <StatusLine info={info} cardId={cardId} quiet={surface === 'page'} />
-          <RevealHeld.Provider value={held}>{footer}</RevealHeld.Provider>
+          <RevealHeld.Provider value={held}>
+            <WaitingCards at={cardId} />
+          </RevealHeld.Provider>
         </div>
       </div>
       {surface === 'page' && (

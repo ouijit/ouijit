@@ -1110,7 +1110,7 @@ describe('claude given a looser mode mid-turn', () => {
   );
 });
 
-describe('task chats Chat owns', () => {
+describe('task chats a chat started', () => {
   const name = 'claude-owned';
   const available = recording || fs.existsSync(cassettePath(name));
 
@@ -1127,7 +1127,8 @@ describe('task chats Chat owns', () => {
       });
       await host.start({ id: 'pty-chat', agent: 'claude', projectPath: cwd, cwd, taskId: null, mode: 'acceptEdits' });
       host.flush('pty-chat');
-      getChatRepo().setTaskOwner(cwd, 7, 'pty-chat');
+      // After a relaunch nothing remembers who started task 7, so the chat that follows it stands in.
+      getChatRepo().follow(taskKey(cwd, 7), 'pty-chat');
       await host.stop('pty-chat');
 
       const owned = await host.start({ id: 'pty-owned', agent: 'claude', projectPath: cwd, cwd, taskId: 7 });

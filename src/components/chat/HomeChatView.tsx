@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { ChatView } from './ChatView';
-import { HomeChatDecisions } from './HomeChatDecisions';
 import { TerminalBody } from '../terminal/TerminalBody';
 import { homePanelHost } from './homeChatPanels';
 
@@ -13,7 +12,6 @@ export function HomeChatView() {
   useEffect(() => {
     if (currentId) void homePanelHost(currentId);
   }, [currentId]);
-  const footer = currentId && <HomeChatDecisions conversation={currentId} />;
   return (
     <div
       className="flex flex-col h-full transition-[margin-left] duration-200 ease-out"
@@ -22,9 +20,9 @@ export function HomeChatView() {
       {currentId && (
         <div key={currentId} className="chat-swap-in flex-1 min-h-0 flex flex-col">
           {projectPath ? (
-            <TerminalBody ptyId={currentId} projectPath={projectPath} page={{ footer }} />
+            <TerminalBody ptyId={currentId} projectPath={projectPath} page />
           ) : (
-            <ChatView cardId={currentId} surface="page" footer={footer} />
+            <ChatView cardId={currentId} surface="page" />
           )}
         </div>
       )}

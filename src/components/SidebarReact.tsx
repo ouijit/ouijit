@@ -49,7 +49,7 @@ import { groupByTag, groupByTask } from './sidebar/sidebarTree';
 import { sidebarShownNow, useSidebarShown } from './sidebar/sidebarShown';
 import { useHomeChatStore } from '../stores/homeChatStore';
 import { deleteHomeChat, newHomeChat, openHomeChat } from './chat/homeChatActions';
-import { useWaitingCount } from './chat/HomeChatDecisions';
+import { useWaitingCount } from './waiting/WaitingCards';
 import {
   GroupDots,
   GroupRows,

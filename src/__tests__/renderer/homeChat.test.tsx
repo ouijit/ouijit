@@ -9,7 +9,7 @@ import { useChatStore } from '../../stores/chatStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useTerminalStore } from '../../stores/terminalStore';
-import { HOME_CHAT_SETTING_KEYS, taskKey } from '../../chat/preferences';
+import { HOME_CHAT_SETTING_KEYS } from '../../chat/preferences';
 import { ChatSettingsSection } from '../../components/chat/ChatSettingsSection';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useWaitingStore } from '../../stores/waitingStore';
@@ -135,7 +135,7 @@ beforeEach(() => {
       { id: CURRENT, title: 'Ship the settings page.', createdAt: '2026-11-10T00:00:00Z', activeAt: 2 },
       { id: 'home-2', title: 'Keychain recovery review', createdAt: '2026-11-09T00:00:00Z', activeAt: 1 },
     ],
-    owners: {},
+    following: {},
   });
   useHomeChatStore.getState().setEnabled(true);
   vi.mocked(window.api.homeChat.create).mockClear();
@@ -535,7 +535,7 @@ describe('Chat', () => {
       status: 'idle',
     });
     // A worker Chat started, in a sandbox, with a request Chat left to the user: Chat's to put to them, not a card here.
-    useHomeChatStore.setState({ owners: { [taskKey('/code/alpha', 12)]: CURRENT } });
+    useHomeChatStore.setState({ following: { [CURRENT]: [{ projectPath: '/code/alpha', taskNumber: 12 }] } });
     act(() =>
       useChatStore.getState().adopt({
         info: {
@@ -645,9 +645,9 @@ describe('Chat', () => {
     expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull();
   });
 
-  test("a worker's ask shows in the conversation that owns its task, and is toasted only while that is off screen", async () => {
+  test("a worker's ask shows in the chat that follows its task, and is toasted only while that is off screen", async () => {
     adopt(transcript(), { status: 'idle' });
-    useHomeChatStore.setState({ owners: { [taskKey('/code/alpha', 12)]: CURRENT } });
+    useHomeChatStore.setState({ following: { [CURRENT]: [{ projectPath: '/code/alpha', taskNumber: 12 }] } });
     useTerminalStore.getState().addTerminal('/code/alpha', 'pty-12', {
       ...DEFAULT_DISPLAY_STATE,
       ptyId: 'pty-12',
@@ -693,7 +693,7 @@ describe("Chat's list in the sidebar", () => {
         createdAt: '2026-11-10T00:00:00Z',
         activeAt: 10 - i,
       })),
-      owners: {},
+      following: {},
     });
     // jsdom lays nothing out: ten rows of 28px in a box six rows tall.
     const tall = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(280);

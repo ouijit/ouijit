@@ -77,13 +77,12 @@ export class ChatRepo {
   }
 
   /**
-   * What it followed and the tasks it owned are let go: nothing should wake a
-   * conversation in the trash, and restoring one does not take them back.
+   * What it followed is let go: nothing should wake a conversation in the
+   * trash, and restoring one does not take it back.
    */
   trash(id: string, at: string): void {
     this.db.transaction(() => {
       this.db.prepare('UPDATE chat_sessions SET trashed_at = ? WHERE id = ?').run(at, id);
-      this.db.prepare('DELETE FROM chat_task_owners WHERE chat_id = ?').run(id);
       this.unfollowAll(id);
     })();
   }
@@ -100,28 +99,6 @@ export class ChatRepo {
     this.db
       .prepare('UPDATE chat_sessions SET trashed_at = NULL WHERE project_path = ? AND task_id = ?')
       .run(projectPath, taskId);
-  }
-
-  setTaskOwner(projectPath: string, taskNumber: number, chatId: string): void {
-    this.db
-      .prepare(
-        `INSERT INTO chat_task_owners (project_path, task_number, chat_id) VALUES (?, ?, ?)
-         ON CONFLICT(project_path, task_number) DO UPDATE SET chat_id = excluded.chat_id`,
-      )
-      .run(projectPath, taskNumber, chatId);
-  }
-
-  taskOwner(projectPath: string, taskNumber: number): string | null {
-    const row = this.db
-      .prepare('SELECT chat_id FROM chat_task_owners WHERE project_path = ? AND task_number = ?')
-      .get(projectPath, taskNumber) as { chat_id: string } | undefined;
-    return row?.chat_id ?? null;
-  }
-
-  taskOwners(): { projectPath: string; taskNumber: number; chatId: string }[] {
-    return this.db
-      .prepare('SELECT project_path AS projectPath, task_number AS taskNumber, chat_id AS chatId FROM chat_task_owners')
-      .all() as { projectPath: string; taskNumber: number; chatId: string }[];
   }
 
   follow(subject: string, chatId: string): void {

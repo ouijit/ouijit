@@ -40,7 +40,6 @@ import {
   CHAT_SETTING_KEYS,
   HOME_CHAT_SETTING_KEYS,
   WAKE_EVENTS,
-  taskKey,
   taskOpeningKey,
   parseTaskOpening,
   type TaskOpening,
@@ -112,7 +111,6 @@ import {
   callerIsHomeChat,
   homeChatDir,
   loadHomeChatSettings,
-  ownTask,
   reconfigureHomeChats,
   restoreHomeChat,
 } from '../chat/homeChat';
@@ -2291,20 +2289,12 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
     });
     json(res, 200, { data: result });
 
-    // A task Chat made is the conversation's, shown with it; one anyone started, they follow.
-    const made = (result as { success?: boolean; task?: { taskNumber?: number } } | null) ?? null;
-    if (
-      method === 'POST' &&
-      (segments.join('/') === 'tasks' || isTaskStartRoute(method, segments)) &&
-      made?.success &&
-      typeof made.task?.taskNumber === 'number'
-    ) {
-      const task = { projectPath: url.searchParams.get('project') ?? '', taskNumber: made.task.taskNumber };
-      if (callerIsHomeChat(caller.ptyId)) ownTask(caller.ptyId, task.projectPath, task.taskNumber);
-      else if (caller.ptyId && chatHost.isLive(caller.ptyId) && isTaskStartRoute(method, segments)) {
-        chatHost.openedBy(taskKey(task.projectPath, task.taskNumber), caller.ptyId);
-      }
-      if (isTaskStartRoute(method, segments)) follow(caller.ptyId, taskSubject(task));
+    // A task a session starts, it follows; one a chat starts, its chats start in that chat's mode.
+    const started = (result as { success?: boolean; task?: { taskNumber?: number } } | null) ?? null;
+    if (isTaskStartRoute(method, segments) && started?.success && typeof started.task?.taskNumber === 'number') {
+      const task = { projectPath: url.searchParams.get('project') ?? '', taskNumber: started.task.taskNumber };
+      if (caller.ptyId && chatHost.isLive(caller.ptyId)) chatHost.openedBy(taskSubject(task), caller.ptyId);
+      follow(caller.ptyId, taskSubject(task));
     }
 
     // Notify renderer after mutating operations

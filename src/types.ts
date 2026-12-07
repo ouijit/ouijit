@@ -452,7 +452,7 @@ export interface HomeChatAPI {
   restart(): Promise<ChatSnapshot>;
   /** After a settings change: every running conversation restarts once it is free. */
   reconfigure(): Promise<ChatSnapshot>;
-  /** Null for something the user did, which Chat always hears about. News of a task goes to the conversation that started it. */
+  /** Null for something the user did, which Chat always hears about. News of a task goes to the chat that follows it. */
   wake(event: WakeEvent | null, text: string, note: string, about?: TaskRef | null): Promise<void>;
   create(id?: string): Promise<ChatSnapshot>;
   switch(id: string): Promise<ChatSnapshot>;

@@ -880,7 +880,6 @@ describe('a message another session sent', () => {
       useHomeChatStore.getState().set({
         currentId: 'home-other',
         chats: [{ id: 'home-plan', title: 'Plan the week', createdAt: '', activeAt: 0, working: false }],
-        owners: {},
         following: {},
       }),
     );

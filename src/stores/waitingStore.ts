@@ -73,10 +73,6 @@ export const useWaitingStore = create<WaitingStore>()((set, get) => ({
   },
 }));
 
-export function toasted(items: Waiting[], shownOn: Record<string, number>): Waiting[] {
-  return items.filter((i) => !i.toastHidden && !(i.from in shownOn));
-}
-
 /** Terminals whose agent is waiting on an answer to an ask. */
 export function askingFrom(items: Waiting[]): string[] {
   return items.flatMap((i) => (i.kind === 'ask' ? [i.from] : []));

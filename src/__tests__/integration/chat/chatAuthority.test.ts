@@ -27,7 +27,7 @@ import { defaultSandboxSettingKey, sandboxCliAccessSettingKey, type SandboxSpec 
 import { installHomeChatWakes } from '../../../chat/wake';
 import { getNonoProfile } from '../../../sandbox/nono/config';
 import { decide, decisions } from '../../../decisions';
-import { HOME_CHAT_SETTING_KEYS, taskKey, type HomeChatState } from '../../../chat/preferences';
+import { HOME_CHAT_SETTING_KEYS, type HomeChatState } from '../../../chat/preferences';
 import { transcriptText, type ChatSnapshot, type UserMessageNode } from '../../../chat/model';
 import { loadCassette, loadCassettes, replayingSpawn } from './cassette';
 
@@ -115,13 +115,13 @@ describe('what Chat can do', () => {
   test('is what where it runs allows, like any session: everything on the host, its CLI access in a sandbox', async () => {
     const project = `project=${encodeURIComponent(repo)}`;
 
-    // On the host it starts a task where it asks to, and the task opens as a chat it owns and follows.
+    // On the host it starts a task where it asks to, and the task opens as a chat it follows.
     const started = await api('POST', `tasks/1/start?${project}`, { hookMode: 'run', hookSandbox: 'none' });
     expect(started.status).toBe(200);
     const push = pushes.find(([channel]) => channel === 'cli:task-started')?.[1] as Record<string, unknown>;
     expect(push).toMatchObject({ taskNumber: 1, sandbox: 'none', surface: 'chat', fromPtyId: chat });
     expect(push.fromSandbox).toBeUndefined();
-    expect((await homeChatState()).owners[taskKey(repo, 1)]).toBe(chat);
+    expect((await homeChatState()).following[chat]).toEqual([{ projectPath: repo, taskNumber: 1 }]);
 
     // It follows what it starts, and follows or drops anything else when told to; only a chat follows.
     const followed = async () =>

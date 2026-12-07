@@ -1,5 +1,5 @@
 import { NewTabPage } from './NewTabPanel';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { useShallow } from 'zustand/react/shallow';
 import { XTermContainer } from './XTermContainer';
@@ -23,7 +23,7 @@ interface TerminalBodyProps {
    * the side is a card of its own docked beside the transcript, and the title
    * bar names the conversation in place of a pane header.
    */
-  page?: { footer?: ReactNode };
+  page?: boolean;
 }
 
 const EMPTY_PANELS: TerminalPanel[] = [];
@@ -174,7 +174,7 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
         >
           {!page && <MainPaneCorner ptyId={ptyId} />}
           {page ? (
-            <ChatView cardId={ptyId} surface="page" footer={page.footer} />
+            <ChatView cardId={ptyId} surface="page" />
           ) : surface === 'chat' ? (
             <ChatView cardId={ptyId} />
           ) : (
@@ -252,7 +252,7 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
           </div>
         )}
       </div>
-      {!page && <WaitingDialog ptyId={ptyId} />}
+      {surface === 'terminal' && <WaitingDialog ptyId={ptyId} />}
     </div>
   );
 }

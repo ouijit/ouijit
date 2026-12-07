@@ -97,7 +97,7 @@ describe('visitTracker', () => {
   });
 
   test("a conversation of Chat's on screen is a visit to it", async () => {
-    useHomeChatStore.getState().set({ currentId: 'home-2', chats: [], owners: {} });
+    useHomeChatStore.getState().set({ currentId: 'home-2', chats: [], following: {} });
     useAppStore.getState().select({ kind: 'chat' });
     await settle();
     expect(written()).toEqual(['chat:home-2']);

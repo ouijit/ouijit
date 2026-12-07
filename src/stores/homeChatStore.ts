@@ -17,11 +17,10 @@ function onScreen(id: string, currentId: string): boolean {
   return id === currentId && useAppStore.getState().selection.kind === 'chat';
 }
 
-/** Chat's conversations, which one is current, and which started each task, as the main process reports them. */
+/** Chat's conversations, which one is current, and what every chat follows, as the main process reports them. */
 export const useHomeChatStore = create<HomeChatStore>()((set) => ({
   currentId: '',
   chats: [],
-  owners: {},
   following: {},
   enabled: false,
   unread: {},

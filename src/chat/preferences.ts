@@ -126,7 +126,7 @@ export interface HomeChatSummary {
   working: boolean;
 }
 
-/** A task, as news about it is routed: to the conversation that started it. */
+/** A task, as news about it is routed: to the chat that follows it. */
 export interface TaskRef {
   projectPath: string;
   taskNumber: number;
@@ -135,8 +135,6 @@ export interface TaskRef {
 export interface HomeChatState {
   currentId: string;
   chats: HomeChatSummary[];
-  /** The conversation that started each task, by `taskKey`. */
-  owners: Record<string, string>;
   /** What each chat follows, by its id: any chat, not only Chat's conversations. */
   following: Record<string, FollowedRef[]>;
 }
