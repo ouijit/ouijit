@@ -24,7 +24,7 @@ import {
   useNow,
   type NodeContext,
 } from './ChatNodes';
-import { ChatRequestView, SettledLine, allowed, approvedByChat, firstLine, settledLabel } from './ChatRequest';
+import { SettledLine, allowed, approvedByChat, firstLine, settledLabel } from './ChatRequest';
 import { ChatBackground, useBackgroundToggle, type BackgroundBar } from './ChatBackground';
 import type {
   AssistantMessageNode,
@@ -375,12 +375,8 @@ function RequestLine({ note, request }: { note: WakeNote; request: WakeRequest }
   );
 }
 
-/**
- * A wake, as what happened: what the user did as a line each, a worker's
- * request as a line of its own, and the rest as one caption. A request Chat
- * left waiting once its turn is over is the user's, shown in full to answer.
- */
-function WakeOpener({ node, settled }: { node: UserMessageNode; settled: boolean }) {
+/** A wake, as what happened: what the user did as a line each, a worker's request as a line of its own, and the rest as one caption. */
+function WakeOpener({ node }: { node: UserMessageNode }) {
   if (!node.notes?.length) {
     return <div className="mb-2 text-[13px] text-text-tertiary whitespace-pre-wrap break-words">{node.text}</div>;
   }
@@ -400,17 +396,6 @@ function WakeOpener({ node, settled }: { node: UserMessageNode; settled: boolean
           );
         }
         if (!n.request) return null;
-        if (settled && n.request.node.status === 'pending') {
-          return (
-            <ChatRequestView
-              key={index}
-              node={n.request.node}
-              cardId={n.request.session}
-              heading={n.text}
-              command={n.request.command}
-            />
-          );
-        }
         return <RequestLine key={index} note={n} request={n.request} />;
       })}
       {events.length > 0 && <div className="text-[12px] text-text-tertiary break-words">{events.join(' · ')}</div>}
@@ -633,7 +618,7 @@ export function ChatTurns({
     if (opener) {
       items.push(
         opener.wake ? (
-          <WakeOpener key={opener.id} node={opener} settled={!(open && index === turns.length - 1)} />
+          <WakeOpener key={opener.id} node={opener} />
         ) : (
           <ChatNodeView key={opener.id} node={opener} context={context} waiting={index > turns.length - 1 - unread} />
         ),

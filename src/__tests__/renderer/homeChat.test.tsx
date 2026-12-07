@@ -204,7 +204,7 @@ function approvalWake(
 }
 
 describe('Chat', () => {
-  test("shows a worker's requests as a line each, folds the ones it approved, and leaves the rest to you", async () => {
+  test("shows a worker's requests as a line each, folds the ones it approved, and never as a card to answer", async () => {
     vi.mocked(window.api.chat.answer).mockClear();
     adopt([
       ...approvalWake(1, 'npx tsc --noEmit -p .', true),
@@ -270,12 +270,10 @@ describe('Chat', () => {
     fireEvent.click(lines[1]);
     expect(screen.getByText(/print\('a'\)/).closest('pre')).toBeTruthy();
 
-    // What Chat left waiting is a card, the command as code, answered on the worker's chat.
+    // What Chat left waiting stays a line: the worker's own chat is where it is answered, not here.
     expect(screen.getByText('This one deletes the build folder, so it is yours to decide.')).toBeTruthy();
-    expect(screen.getByText('Chat asked to run a command')).toBeTruthy();
-    expect(screen.getByText('rm -rf build').closest('pre')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
-    expect(window.api.chat.answer).toHaveBeenCalledWith('pty-605', 'req-4', { kind: 'option', optionId: 'allow' });
+    expect(screen.getByRole('button', { name: 'Chat (T-605) wants to run rm -rf build' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
   });
 
   test("says a command that only works in the agent's own terminal can't run here, with nothing to click", () => {
@@ -536,7 +534,7 @@ describe('Chat', () => {
     adopt(transcript().map((n) => (n.id === 't4' ? { ...n, status: 'completed' } : n)) as ChatNode[], {
       status: 'idle',
     });
-    // A worker Chat started, in a sandbox, with a request Chat left to the user.
+    // A worker Chat started, in a sandbox, with a request Chat left to the user: Chat's to put to them, not a card here.
     useHomeChatStore.setState({ owners: { [taskKey('/code/alpha', 12)]: CURRENT } });
     act(() =>
       useChatStore.getState().adopt({
@@ -603,15 +601,13 @@ describe('Chat', () => {
     expect(ask.textContent).toContain('gh pr list');
     expect(ask.textContent).toContain('needs your GitHub sign-in');
     expect(push.textContent).toContain('git push');
-    // Chat was never told of the worker's request, so it is shown here, as the request card a chat shows.
-    const worker = screen.getByText(/asks: Delete old\.test\.tsx$/).parentElement!;
-    expect(worker.textContent).toContain('rm src/old.test.tsx');
+    expect(screen.queryByText('rm src/old.test.tsx')).toBeNull();
 
     // The row of the conversation carries a dot while anything waits.
     const group = screen
       .getByRole('complementary', { name: 'Sidebar' })
       .querySelector<HTMLElement>('[data-group="home-chat"]')!;
-    expect(within(group).getByLabelText('3 waiting on you')).toBeTruthy();
+    expect(within(group).getByLabelText('2 waiting on you')).toBeTruthy();
 
     // Answering a card answers the main process, and the queue follows what it holds.
     fireEvent.click(within(ask).getByRole('button', { name: 'Run' }));
@@ -621,14 +617,8 @@ describe('Chat', () => {
     act(() => pushDecisions([]));
     expect(useWaitingStore.getState().items).toEqual([]);
     stopListening();
-    fireEvent.click(within(worker).getByRole('button', { name: 'Deny' }));
-    expect(window.api.chat.answer).toHaveBeenCalledWith('pty-12', 'req-1', { kind: 'option', optionId: 'deny' });
 
-    // Nothing waits while Chat is still working out what to do with a request.
-    adopt(transcript(), { status: 'running' });
-    expect(screen.queryByText(/asks: Delete old\.test\.tsx$/)).toBeNull();
-
-    // One Chat was woken for, and left to the user, shows once: where it was told, not again below.
+    // Woken for it, Chat shows the request as a line, with nothing to answer it by.
     const request = useChatStore.getState().sessions['pty-12'].nodes[0] as RequestNode;
     adopt(
       [
@@ -651,8 +641,8 @@ describe('Chat', () => {
       ],
       { status: 'idle' },
     );
-    await waitFor(() => expect(screen.getAllByText('rm src/old.test.tsx')).toHaveLength(1));
-    expect(screen.queryByText(/asks: Delete old\.test\.tsx$/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Settings storage asked for approval' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull();
   });
 
   test("a worker's ask shows in the conversation that owns its task, and is toasted only while that is off screen", async () => {

@@ -1,9 +1,41 @@
-import { useState } from 'react';
+import { useState, type HTMLAttributes, type ReactNode } from 'react';
 import { FadeLine } from '../ui/FadeLine';
 import type { ChatAnswer, RequestNode, RequestOption } from '../../chat/model';
 import { Icon } from '../terminal/Icon';
 import { ChatMarkdown } from './ChatMarkdown';
 import { relativeToCard } from './cardPaths';
+
+/** The frame of anything waiting on the user in a transcript: its title, its answers beside it, and the rest below. */
+export function DecisionCard({
+  title,
+  actions,
+  children,
+  ...rest
+}: { title: ReactNode; actions?: ReactNode; children?: ReactNode } & HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      className="min-w-0 glass-bevel relative border border-bezel-panel rounded-[14px] overflow-hidden bg-terminal-bg"
+      {...rest}
+    >
+      <div className="flex items-center justify-between gap-3 min-h-9 px-3 py-1.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className="w-1.5 h-1.5 rounded-full shrink-0"
+            style={{ background: 'var(--color-status-unread)' }}
+            aria-hidden="true"
+          />
+          <span
+            className={`font-mono text-[12px] font-medium text-text-primary ${actions ? 'overflow-hidden whitespace-nowrap' : 'break-words'}`}
+          >
+            {title}
+          </span>
+        </div>
+        {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
+      </div>
+      {children && <div className="px-3.5 pb-3 flex flex-col gap-2.5 text-[13px] leading-snug">{children}</div>}
+    </div>
+  );
+}
 
 /** A command as a reply's code block: monospace, highlighted, with its copy button. */
 export function CommandBlock({ command }: { command: string }) {
@@ -245,8 +277,7 @@ export function ChatRequestView({
     );
   }
   return (
-    <div className="min-w-0 glass-bevel rounded-[12px] border border-bezel bg-terminal-surface px-3 py-2.5 flex flex-col gap-2">
-      <div className="text-sm text-text-primary break-words">{heading ?? relativeToCard(node.title, cardId)}</div>
+    <DecisionCard title={heading ?? relativeToCard(node.title, cardId)}>
       {command && <CommandBlock command={command} />}
       {node.detail && (
         <pre className="font-mono text-[12px] text-text-secondary whitespace-pre-wrap break-words max-h-48 overflow-y-auto">
@@ -258,6 +289,6 @@ export function ChatRequestView({
       ) : (
         <Questions node={node} cardId={cardId} />
       )}
-    </div>
+    </DecisionCard>
   );
 }
