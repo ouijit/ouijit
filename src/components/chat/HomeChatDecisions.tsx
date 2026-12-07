@@ -115,7 +115,7 @@ function QueuedCard({ item }: { item: Waiting }) {
   }
   return (
     <DecisionCard
-        data-chat-decision
+      data-chat-decision
       title={`${taskName}: ${item.hookName || 'hook'}`}
       actions={
         <>
