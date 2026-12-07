@@ -1,6 +1,5 @@
 import * as path from 'node:path';
 import { getLogger } from '../logger';
-import { shellJoin } from '../utils/shellQuote';
 import { getChatRepo, getGlobalSetting, getTaskByNumber, setGlobalSetting } from '../db';
 import { taskEvents, type TaskStatusChange } from '../taskEvents';
 import { getSessionSpawnContext, getSessionTaskContext } from '../sessions';
@@ -49,13 +48,11 @@ export async function sessionName(info: ChatSessionInfo): Promise<string> {
 const eventNote = (text: string): WakeNote => ({ kind: 'event', text });
 
 /** How whoever was working with a chat whose agent has gone carries its conversation on. */
-export function reopenHint(info: ChatSessionInfo): string {
-  if (info.taskId != null) {
-    const open = ['ouijit', 'chat', 'open', '--project', info.projectPath, '--task', String(info.taskId)];
-    return `Reopen it with \`${shellJoin([...open, '--from', info.id])}\`.`;
+export async function carryOnHint(info: ChatSessionInfo): Promise<string> {
+  if (info.taskId != null && (await getTaskByNumber(info.projectPath, info.taskId))?.status === 'done') {
+    return 'Its task is done.';
   }
-  const open = shellJoin(['ouijit', 'chat', 'open', '--project', info.projectPath]);
-  return `The user can reopen it from ${path.basename(info.projectPath)}'s sidebar, or open a new one with \`${open}\`.`;
+  return 'Message it again and it picks up where it left off.';
 }
 
 function ended(status: ChatSessionStatus): boolean {
@@ -73,7 +70,7 @@ async function tellUnreadSenders(info: ChatSessionInfo, unread: { from: string; 
       .join(', ');
     await mailbox.post(
       sender,
-      `${who} ended before reading your message ${quoted}. Nothing is working on it. ${reopenHint(info)}`,
+      `${who} ended before reading your message ${quoted}. Nothing is working on it. ${await carryOnHint(info)}`,
       eventNote(`${name} ended before reading your message`),
     );
   }

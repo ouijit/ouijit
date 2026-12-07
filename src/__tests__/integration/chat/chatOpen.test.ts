@@ -23,7 +23,7 @@ import { homeChatDir, installHomeChat, startHomeChat } from '../../../chat/homeC
 import { sandboxCliAccessSettingKey } from '../../../sandbox/types';
 import { HOME_CHAT_SETTING_KEYS } from '../../../chat/preferences';
 import { CONTINUATION_BUDGET_CHARS } from '../../../chat/continuation';
-import type { ChatNode } from '../../../chat/model';
+import { NO_CAPABILITIES, type ChatNode } from '../../../chat/model';
 import type { ActiveSession } from '../../../ptyManager';
 import type { CliTerminalOp, CliTerminalResponse } from '../../../types';
 import { loadCassette, loadCassettes, replayingSpawn } from './cassette';
@@ -75,8 +75,15 @@ const window = {
       const ptyId = op.chat!.id!;
       sessions.push({ ptyId, projectPath: op.projectPath!, command: '', label: 'Chat', taskId: op.taskNumber });
       const card =
-        op.taskNumber === undefined
-          ? chatHost.start({ id: ptyId, agent: 'claude', projectPath: repo, cwd: repo, taskId: null, eager: true })
+        op.taskNumber === undefined || getChatRepo().get(ptyId)
+          ? chatHost.start({
+              id: ptyId,
+              agent: 'claude',
+              projectPath: repo,
+              cwd: repo,
+              taskId: op.taskNumber ?? null,
+              eager: true,
+            })
           : Promise.resolve();
       const reply: CliTerminalResponse = { ok: true, ptyId };
       void card.then(() => ipcHandlers.get('cli-terminals:respond')!({}, op.requestId, reply));
@@ -88,7 +95,21 @@ const window = {
 function storedChat(id: string, taskId: number, nodes: ChatNode[]): void {
   const now = new Date().toISOString();
   const cwd = path.join(repo, 'wt');
-  const info = { id, role: 'card', agent: 'claude', projectPath: repo, cwd, worktreePath: cwd, sandbox: null, taskId };
+  const info = {
+    id,
+    role: 'card',
+    agent: 'claude',
+    projectPath: repo,
+    cwd,
+    worktreePath: cwd,
+    sandbox: null,
+    taskId,
+    capabilities: NO_CAPABILITIES,
+    models: [],
+    efforts: [],
+    modes: [],
+    commands: [],
+  };
   getChatRepo().save(
     {
       id,
@@ -309,12 +330,24 @@ describe('ouijit chat open', () => {
     );
     expect(opened).toHaveLength(before);
 
-    // A chat whose agent has gone takes no message nobody would read, and says how to carry it on.
-    await expect(ouijit('chat', 'send', 'pty-earlier', 'and the docs')).rejects.toThrow(
-      `This chat has ended. Reopen it with \`ouijit chat open --project ${repo} --task 2 --from pty-earlier\`.`,
-    );
+    // A chat whose agent has gone picks up where it left off when messaged, as the same chat in its own card.
+    await ouijit('chat', 'send', 'pty-earlier', 'and the docs');
+    expect(opened.at(-1)).toMatchObject({ action: 'open', taskNumber: 2, chat: { id: 'pty-earlier' } });
+    expect(
+      chatHost
+        .snapshot('pty-earlier')!
+        .nodes.slice(0, 4)
+        .map((node) => ('text' in node ? node.text : node.kind)),
+    ).toEqual([
+      'the login times out after a minute',
+      'The session timeout is hardcoded in auth.ts; I will make it configurable.',
+      'tool_call',
+      'and the docs',
+    ]);
+    await chatHost.stop('pty-earlier');
+    // Nothing it was running is left to stop.
     await expect(ouijit('chat', 'interrupt', projectChat)).rejects.toThrow(
-      `The user can reopen it from ${path.basename(repo)}'s sidebar, or open a new one with \`ouijit chat open --project ${repo}\`.`,
+      'This chat has ended, and what it asked or was running with it. Message it again and it picks up where it left off.',
     );
   });
 });

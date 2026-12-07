@@ -118,10 +118,10 @@ import { purgeTask, restoreTask, trashTask } from '../taskTrash';
 import { listTrash } from '../trash';
 import {
   answered,
+  carryOnHint,
   follow,
   following,
   quietMove,
-  reopenHint,
   sessionSubject,
   taskSubject,
   unfollow,
@@ -419,12 +419,53 @@ async function openedSandbox(r: ParsedRequest, projectPath: string): Promise<{ s
   return { sandbox: (await resolveSandbox({ projectPath, placement: asked, caller })) ?? 'none' };
 }
 
-/** A chat on a card whose agent is gone takes nothing more, and a message to it would only look sent. */
-function refuseEnded(id: string): void {
+/**
+ * A chat whose agent has stopped picks up where it left off, as the same chat
+ * on the same conversation, before it is sent anything: in its card where that
+ * is still open, else in its card opened again. One whose task is done stays ended.
+ */
+async function revive(id: string): Promise<void> {
+  const info = chatHost.snapshot(id)?.info;
+  if (info?.role !== 'card') return;
+  const live = chatHost.isLive(id);
+  if (live && info.status !== 'exited' && info.status !== 'error') return;
+  if (live) {
+    await chatHost.stop(id);
+    await chatHost.start({
+      id,
+      agent: info.agent,
+      projectPath: info.projectPath,
+      cwd: info.cwd,
+      taskId: info.taskId,
+      eager: true,
+    });
+    return;
+  }
+  if (info.taskId != null) {
+    const task = await getTaskByNumber(info.projectPath, info.taskId);
+    if (!task || task.status === 'done') throw new HttpError(409, 'This chat ended with its task.');
+  }
+  await runTerminalOp({
+    action: 'open',
+    projectPath: info.projectPath,
+    ...(info.taskId != null && { taskNumber: info.taskId }),
+    chat: { id, agent: info.agent },
+  });
+  // The window starts a card's agent once the card is up, after the open has answered.
+  for (const started = Date.now(); !chatHost.isLive(id);) {
+    if (Date.now() - started > REVIVE_WAIT_MS) throw new HttpError(409, 'This chat did not start again.');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+const REVIVE_WAIT_MS = 15_000;
+
+/** A chat on a card whose agent is gone has nothing running to answer or stop. */
+async function refuseEnded(id: string): Promise<void> {
   const info = chatHost.snapshot(id)?.info;
   if (info?.role !== 'card') return;
   if (chatHost.isLive(id) && info.status !== 'exited' && info.status !== 'error') return;
-  throw new HttpError(409, `This chat has ended. ${reopenHint(info)}`);
+  throw new HttpError(409, `This chat has ended, and what it asked or was running with it. ${await carryOnHint(info)}`);
 }
 
 /** The chats on a task that moving it to done closes with its card. */
@@ -1550,7 +1591,7 @@ const routes: Route[] = [
       refuseOutsideOwnSandbox(r, r.segments[1]);
       const sender = r.auth.ptyId && callerTerminal(r.auth.ptyId);
       const from = sender && sender !== r.segments[1] ? sender : undefined;
-      refuseEnded(r.segments[1]);
+      await revive(r.segments[1]);
       try {
         const id = await chatHost.prompt(
           r.segments[1],
@@ -1570,12 +1611,12 @@ const routes: Route[] = [
   route(
     'POST',
     'chats/:id/requests/:requestId',
-    (r) => {
+    async (r) => {
       const id = r.segments[1];
       // An agent answering its own approval would make the approval meaningless.
       if (r.auth.ptyId === id) throw new HttpError(403, 'A chat cannot answer its own requests');
       refuseOutsideOwnSandbox(r, id);
-      refuseEnded(id);
+      await refuseEnded(id);
       const answer = parseAnswer(r.body);
       try {
         if (!chatHost.answer(id, r.segments[3], answer, { byChat: callerIsHomeChat(r.auth.ptyId) })) {
@@ -1699,7 +1740,7 @@ const routes: Route[] = [
     'chats/:id/interrupt',
     async (r) => {
       refuseOutsideOwnSandbox(r, r.segments[1]);
-      refuseEnded(r.segments[1]);
+      await refuseEnded(r.segments[1]);
       try {
         await chatHost.interrupt(r.segments[1]);
         return { success: true };

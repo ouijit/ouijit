@@ -406,8 +406,8 @@ A message steers: the agent reads it at its next step, usually within seconds,
 and carries on. Interrupt only when what it is doing should stop, as when the
 user says so or the work is wrong: it ends whatever the agent has running. A
 message it has not read yet is in chat read's unread, not lost; don't send it
-again. A chat that has ended, as a task's do when it is done, refuses a
-message with how to reopen it, and one that ends before reading yours tells you.
+again. A chat whose agent stopped picks up where it left off when you message
+it; one whose task is done refuses, and one that ends before reading yours tells you.
 
 ## Hook Commands (project lifecycle scripts)
 Hook types: start (task moves to in_progress), continue (a task already in_progress is reopened),

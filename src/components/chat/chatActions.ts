@@ -130,6 +130,24 @@ export function wakeDormantChat(id: string): void {
   void start();
 }
 
+/** A chat card's agent started again on its own conversation, in the card already open. */
+export async function startCardChat(id: string): Promise<void> {
+  if (dormant.has(id)) return wakeDormantChat(id);
+  const term = terminalInstances.get(id);
+  if (!term) return;
+  const snapshot = await window.api.chat.start({
+    id,
+    agent: term.chatAgent ?? 'claude',
+    projectPath: term.projectPath,
+    cwd: term.worktreePath ?? term.projectPath,
+    taskId: term.taskId,
+    worktreePath: term.worktreePath,
+    sandbox: term.sandbox,
+    eager: true,
+  });
+  useChatStore.getState().adopt(snapshot);
+}
+
 /**
  * The chat a task picks back up where it is reopened in `sandbox`: its latest,
  * unless that started somewhere else, since a conversation stays where it started.

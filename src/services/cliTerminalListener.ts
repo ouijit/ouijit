@@ -4,7 +4,7 @@ import type { RegisteredTerminal } from '../components/terminal/terminalTypes';
 import { addProjectTerminal, closeProjectTerminal } from '../components/terminal/terminalActions';
 import { openTaskShell } from '../components/navigation';
 import { bufferText, pasteable } from '../components/terminal/terminalText';
-import { addChatCard, resumableChat } from '../components/chat/chatActions';
+import { addChatCard, resumableChat, startCardChat } from '../components/chat/chatActions';
 import { UNTITLED_CHAT } from '../chat/preferences';
 import { opensAsChat } from './chatSettings';
 import { projectDefaultSandbox } from '../stores/projectDataStore';
@@ -24,6 +24,11 @@ async function open(op: CliTerminalOp): Promise<CliTerminalResponse> {
   // Named here rather than found as the session that wasn't there before:
   // another terminal on the task can still be re-keying from its placeholder.
   let ptyId = op.chat?.id ?? generateId('pty');
+  // A chat whose card is already here starts in that card.
+  if (op.chat?.id && terminalInstances.has(op.chat.id)) {
+    await startCardChat(op.chat.id);
+    return { ok: true, ptyId };
+  }
   let opened: boolean;
   if (op.taskNumber != null) {
     const task = await window.api.task.getByNumber(projectPath, op.taskNumber);
@@ -51,7 +56,7 @@ async function open(op: CliTerminalOp): Promise<CliTerminalResponse> {
       id: ptyId,
       ...(op.chat.agent && { agent: op.chat.agent }),
       sandbox: op.sandbox ?? (await projectDefaultSandbox(projectPath)),
-      label: UNTITLED_CHAT,
+      label: (op.chat.id && (await window.api.chat.snapshot(op.chat.id))?.info.label) || UNTITLED_CHAT,
       background: true,
       ...(op.chat.prompt && { firstPrompt: op.chat.prompt }),
     });

@@ -205,7 +205,7 @@ describe('following', () => {
         (s) => s.info.status === 'idle' && wakes(s).some((wake) => wake.includes('ended before reading')),
       );
       expect(wakes(ended).join('\n')).toContain(
-        `Fix auth (T-1 in ${path.basename(repo)}), chat ${TASK_CHAT}, ended before reading your message "Also check the docs.". Nothing is working on it. Reopen it with \`ouijit chat open --project ${repo} --task 1 --from ${TASK_CHAT}\`.`,
+        `Fix auth (T-1 in ${path.basename(repo)}), chat ${TASK_CHAT}, ended before reading your message "Also check the docs.". Nothing is working on it. Its task is done.`,
       );
       token = issueToken(PROJECT_CHAT, 'host');
       expect((await api('POST', `chats/${TASK_CHAT}/messages`, { text: 'Hello?' })).status).toBe(409);

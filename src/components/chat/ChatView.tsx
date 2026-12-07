@@ -6,7 +6,7 @@ import { type NodeContext } from './ChatNodes';
 import { ChatTurns, RevealHeld, turnSizes } from './ChatTurns';
 import { useBackgroundBar } from './ChatBackground';
 import { ChatComposer } from './ChatComposer';
-import { sendHeldPrompt, wakeDormantChat } from './chatActions';
+import { sendHeldPrompt, startCardChat, wakeDormantChat } from './chatActions';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
 import { restartHomeChat } from './homeChatActions';
 import { useStickToBottom } from './useStickToBottom';
@@ -74,21 +74,9 @@ function StatusLine({ info, cardId, quiet }: { info: ChatSessionInfo; cardId: st
 
 async function restart(info: ChatSessionInfo): Promise<void> {
   if (info.role === 'home') return restartHomeChat();
-  const cardId = info.id;
-  const term = terminalInstances.get(cardId);
-  if (!term) return;
   try {
-    await window.api.chat.stop(cardId);
-    const snapshot = await window.api.chat.start({
-      id: cardId,
-      agent: term.chatAgent ?? 'claude',
-      projectPath: term.projectPath,
-      cwd: term.worktreePath ?? term.projectPath,
-      taskId: term.taskId,
-      worktreePath: term.worktreePath,
-      sandbox: term.sandbox,
-    });
-    useChatStore.getState().adopt(snapshot);
+    await window.api.chat.stop(info.id);
+    await startCardChat(info.id);
   } catch (error) {
     useProjectStore.getState().addToast(String(error), 'error');
   }
