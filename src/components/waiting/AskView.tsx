@@ -12,6 +12,8 @@ import { askHeadline, moveTitle, useTaskName, useWaitingNote, waitingActions } f
 import type { AskNode } from '../../chat/model';
 
 const TAIL_LINES = 5;
+/** SIGINT, SIGKILL and SIGTERM, as a shell reports a command they ended. */
+const STOPPED_BY_SIGNAL = new Set([130, 137, 143]);
 export const STRIP_SUCCESS_MS = 3000;
 
 function Command({ text }: { text: string }) {
@@ -177,6 +179,7 @@ export function outcomeOf(ask: Ended): Outcome {
     case 'exited': {
       const code = ask.exitCode;
       if (code == null) return { summary: ran, label: 'Stopped', tone: 'error' };
+      if (STOPPED_BY_SIGNAL.has(code)) return { summary: ran, label: `Stopped · exit ${code}`, tone: 'error' };
       if (code !== 0) return { summary: ran, label: `Failed · exit ${code}`, tone: 'error' };
       if (ask.private) return { summary: ran, label: `Privately · exit ${code}` };
       const span = ask.startedAt && ask.endedAt ? formatSpan(ask.endedAt - ask.startedAt) : '';

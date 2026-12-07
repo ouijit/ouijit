@@ -15,6 +15,7 @@ export interface RunnerPanelScript {
   private?: boolean;
   shell?: boolean;
   askedBy?: string;
+  askId?: string;
 }
 
 /**

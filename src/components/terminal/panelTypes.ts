@@ -45,6 +45,8 @@ export interface RunnerPanel {
   shell?: boolean;
   /** The sandboxed agent a shell was opened for, on its ask: it may read it though it runs outside its sandbox. */
   askedBy?: string;
+  /** An approved ask's run, moved here from beside the card. Never restored: that would run it again unasked. */
+  askId?: string;
   status: RunnerStatus;
   /** The last command's exit code, once one has finished. */
   exitCode?: number | null;

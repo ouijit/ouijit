@@ -877,6 +877,7 @@ export class OuijitTerminal implements RegisteredTerminal {
       ...(script?.private && { private: true }),
       ...(script?.shell && { shell: true }),
       ...(script?.askedBy && { askedBy: script.askedBy }),
+      ...(script?.askId && { askId: script.askId }),
       status: 'idle',
     };
     this.appendPanel(panel, activate, replacing);

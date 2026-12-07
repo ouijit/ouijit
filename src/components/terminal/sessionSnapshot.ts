@@ -32,6 +32,7 @@ export function uiFor(term: RegisteredTerminal): SnapshotTerminalUi {
     const before = panels.length;
     switch (p.kind) {
       case 'runner':
+        if (p.askId) break;
         // Persist the script (not the live PTY) for one-click re-run.
         panels.push({
           kind: 'runner',

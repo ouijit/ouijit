@@ -310,7 +310,8 @@ ouijit linear draft discard ENG-214 &lt;draft-id&gt;</code></pre>
   <h2>Panels</h2>
   <p>
     Open <a href="/docs/panels/">panels</a> as tabs on a terminal, list and read them, bring one to the front, and
-    close one. The session id defaults to the current one. Opening one that is already open brings it forward.
+    close one. The session id defaults to the current one. Opening one that is already open brings it forward. A
+    script that exits 0 closes its tab a moment later; one that fails, or that you stop, stays.
   </p>
   <pre class="glass-bevel"><code>ouijit panel open markdown ./plan.md          # uses current OUIJIT_SESSION_ID
 ouijit panel open markdown ./plan.md pty_abc123

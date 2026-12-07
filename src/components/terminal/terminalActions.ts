@@ -469,13 +469,30 @@ export function updateRunnerStatusFromOsc133(data: string, parent: RegisteredTer
   // already visually obsolete by the time the renderer sees them.
   const codes = parseOsc133ExitCodes(data);
   if (codes.length === 0) return;
-  const exitCode = codes[codes.length - 1];
-  const next = exitCode === 0 ? 'success' : 'error';
   const panel = parent.panels.find((p) => p.id === panelId);
-  if (panel?.kind === 'runner' && !panel.shell && (panel.status !== next || panel.exitCode !== exitCode)) {
-    parent.updatePanel(panelId, { status: next, exitCode });
-    if (next === 'error') noteHookFailure(parent, panelId, exitCode);
-  }
+  if (panel?.kind === 'runner' && !panel.shell) runnerEnded(parent, panelId, codes[codes.length - 1]);
+}
+
+export const RUNNER_SUCCESS_MS = 2000;
+const closing = new Map<string, ReturnType<typeof setTimeout>>();
+
+function runnerEnded(instance: RegisteredTerminal, panelId: string, exitCode: number): void {
+  const panel = instance.panels.find((p) => p.id === panelId);
+  if (panel?.kind !== 'runner') return;
+  const status = exitCode === 0 ? 'success' : 'error';
+  if (panel.status === status && panel.exitCode === exitCode) return;
+  instance.updatePanel(panelId, { status, exitCode });
+  if (status === 'error') return noteHookFailure(instance, panelId, exitCode);
+  if (panel.shell) return;
+  clearTimeout(closing.get(panelId));
+  closing.set(
+    panelId,
+    setTimeout(() => {
+      closing.delete(panelId);
+      const now = instance.panels.find((p) => p.id === panelId);
+      if (now?.kind === 'runner' && now.status === 'success') instance.closePanel(panelId);
+    }, RUNNER_SUCCESS_MS),
+  );
 }
 
 /**
@@ -664,10 +681,7 @@ export function runnerPanelHandlers(
       }
       updateRunnerStatusFromOsc133(data, instance, panelId);
     },
-    onExit: (exitCode) => {
-      instance.updatePanel(panelId, { status: exitCode === 0 ? 'success' : 'error', exitCode });
-      if (exitCode !== 0) noteHookFailure(instance, panelId, exitCode);
-    },
+    onExit: (exitCode) => runnerEnded(instance, panelId, exitCode),
   };
 }
 
@@ -958,9 +972,7 @@ export async function reconnectRunnerToParent(session: ActiveSession): Promise<b
       }
       updateRunnerStatusFromOsc133(data, parentTerminal, runnerPanelId);
     },
-    onExit: (exitCode) => {
-      parentTerminal.updatePanel(runnerPanelId, { status: exitCode === 0 ? 'success' : 'error' });
-    },
+    onExit: (exitCode) => runnerEnded(parentTerminal, runnerPanelId, exitCode),
   });
 
   parentTerminal.setRunnerChild(runnerPanelId, runner);

@@ -291,13 +291,14 @@ export async function spawnPty(
       handlePtyOutput(ptyId, `pty:data:${ptyId}`, data);
     });
 
-    ptyProcess.onExit(({ exitCode }) => {
-      ptyLog.info('exited', { ptyId, exitCode });
+    ptyProcess.onExit(({ exitCode, signal }) => {
+      ptyLog.info('exited', { ptyId, exitCode, signal });
       // Drain any output buffered in the same tick as the exit so the user
       // sees the final lines before the exit message.
       flushPendingForward(ptyId, `pty:data:${ptyId}`);
       if (canSendToRenderer()) {
-        currentWindow!.webContents.send(`pty:exit:${ptyId}`, exitCode);
+        // node-pty reports 0 for a process a signal ended; a shell would say 128 + the signal.
+        currentWindow!.webContents.send(`pty:exit:${ptyId}`, signal ? 128 + signal : exitCode);
       }
       const provider = managed.sandbox?.provider;
       if (managed.watchLaunch && provider && exitCode !== 0 && !managed.shellStarted) {

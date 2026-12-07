@@ -537,15 +537,16 @@ ouijit panel focus <id> [session-id]          # bring one forward
 ouijit panel hide [session-id]                # put them away, so the terminal or chat itself is in front
 ouijit panel close <id> [session-id]          # close it, stopping what runs in it
 
-Opening one that is already open brings it forward. From a sandbox, a script
-or shell runs in that sandbox, and a browser tab on localhost, 127.0.0.1 or
-[::1] opens at once. A script with --sandbox host, or a browser tab on any
-other page, waits for the user to press Run or Open, as an ask does, and the
-reply is pending until then. A script or shell asked for anywhere but that
-sandbox waits for the user the same way: Run or Open, or privately, when the
-output stays theirs. Reading or pasting into a terminal, or reading a shell
-panel, works only for those in the same sandbox, and for a shell the user
-opened for this terminal's ask.
+Opening one that is already open brings it forward. A script that exits 0
+closes its tab a moment later; one that fails, or that the user stops, stays.
+From a sandbox, a script or shell runs in that sandbox, and a browser tab on
+localhost, 127.0.0.1 or [::1] opens at once. A script with --sandbox host, or
+a browser tab on any other page, waits for the user to press Run or Open, as
+an ask does, and the reply is pending until then. A script or shell asked for
+anywhere but that sandbox waits for the user the same way: Run or Open, or
+privately, when the output stays theirs. Reading or pasting into a terminal,
+or reading a shell panel, works only for those in the same sandbox, and for a
+shell the user opened for this terminal's ask.
 
 ## Project Commands
 ouijit project list                           # → all registered projects

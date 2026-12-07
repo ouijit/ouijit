@@ -100,7 +100,14 @@ export function openAskRunInTab(ptyId: string, askId: string): string | null {
   const child = instance?.askRuns.get(askId);
   if (!instance || !child?.runner || child.panelId) return null;
   const panelId = instance.addRunnerPanel(
-    { name: child.name, command: child.command, sandbox: child.sandbox, env: NO_PAGER, private: child.private },
+    {
+      name: child.name,
+      command: child.command,
+      sandbox: child.sandbox,
+      env: NO_PAGER,
+      private: child.private,
+      askId,
+    },
     true,
   );
   instance.updatePanel(panelId, { status: child.status, exitCode: child.exitCode });
@@ -111,10 +118,16 @@ export function openAskRunInTab(ptyId: string, askId: string): string | null {
   return panelId;
 }
 
-/** Ends a running ask; its record hears however its PTY exits. */
+export const STOP_GRACE_MS = 2000;
+
+/** Interrupts a running ask as Ctrl-C would, and ends its PTY if that does not; its record hears either way. */
 export function stopAskRun(ptyId: string, askId: string): void {
   const runner = askRunTerminal(ptyId, askId);
-  if (runner) window.api.pty.kill(runner.ptyId);
+  if (!runner) return;
+  window.api.pty.write(runner.ptyId, '\x03');
+  setTimeout(() => {
+    if (terminalInstances.get(ptyId)?.askRuns.get(askId)?.status === 'running') window.api.pty.kill(runner.ptyId);
+  }, STOP_GRACE_MS);
 }
 
 export function dismissAskRun(ptyId: string, askId: string): void {

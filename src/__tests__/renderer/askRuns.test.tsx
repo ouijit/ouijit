@@ -4,11 +4,12 @@ import type { Terminal } from '@xterm/headless';
 
 import { installCliAskListener } from '../../services/cliAskListener';
 import { listenForDecisions } from '../../services/decisions';
-import { askRunTerminal } from '../../services/askRun';
+import { askRunTerminal, STOP_GRACE_MS as STOP_GRACE } from '../../services/askRun';
 import { AskRunStrip, STRIP_SUCCESS_MS } from '../../components/waiting/AskView';
 import { WaitingCards } from '../../components/waiting/WaitingCards';
 import { ChatView } from '../../components/chat/ChatView';
 import { OuijitTerminal } from '../../components/terminal/terminalReact';
+import { RUNNER_SUCCESS_MS } from '../../components/terminal/terminalActions';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
 import { DEFAULT_DISPLAY_STATE, useTerminalStore } from '../../stores/terminalStore';
 import { useChatStore } from '../../stores/chatStore';
@@ -77,6 +78,11 @@ vi.mock('../../components/terminal/terminalReact', async () => {
     }
     setRunnerChild(id: string, child: unknown) {
       this.runnerChildren.set(id, child);
+    }
+    closePanel(id: string) {
+      this.panels = this.panels.filter((p) => p.id !== id);
+      (this.runnerChildren.get(id) as FakeTerminal | undefined)?.dispose();
+      this.runnerChildren.delete(id);
     }
   }
   return { OuijitTerminal: FakeTerminal, resolveTerminalLabel: () => 'Shell' };
@@ -237,10 +243,12 @@ describe('an approved ask on a terminal', () => {
   });
 
   test('moves into a tab on the same run, or stops, from its strip, and either way its end reaches the record', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const card = cardFor('pty-agent');
     vi.mocked(window.api.pty.spawn)
       .mockResolvedValueOnce({ success: true, ptyId: 'pty-dev' })
-      .mockResolvedValueOnce({ success: true, ptyId: 'pty-watch' });
+      .mockResolvedValueOnce({ success: true, ptyId: 'pty-watch' })
+      .mockResolvedValueOnce({ success: true, ptyId: 'pty-serve' });
     const { run, ended, stop } = approvedAsks();
     cleanups.push(stop);
     render(<AskRunStrip ptyId="pty-agent" />);
@@ -261,13 +269,29 @@ describe('an approved ask on a terminal', () => {
     expect(card.panels[0]).toMatchObject({ status: 'success', exitCode: 0 });
     expect(window.api.pty.kill).not.toHaveBeenCalledWith('pty-dev');
     await waitFor(() => expect(screen.queryByText(/npm run dev/)).toBeNull());
+    // In a tab it ends as any runner there does: having gone well, the tab goes, and its shell with it.
+    act(() => vi.advanceTimersByTime(RUNNER_SUCCESS_MS));
+    expect(card.panels).toEqual([]);
+    expect(window.api.pty.kill).toHaveBeenCalledWith('pty-dev');
 
+    // Stopped, it is interrupted as Ctrl-C would, and its PTY ended only if that does not end it.
     await run('pty-agent', 'ask-watch', { command: 'npm run watch' });
     fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
-    expect(window.api.pty.kill).toHaveBeenCalledWith('pty-watch');
-    act(() => runnerOf('pty-agent', 'ask-watch').exit(143));
-    await waitFor(() => expect(ended('ask-watch')).toMatchObject({ exitCode: 143 }));
-    expect(await screen.findByText(/Failed · exit 143/)).toBeTruthy();
+    expect(window.api.pty.write).toHaveBeenCalledWith('pty-watch', '\x03');
+    emit(runnerOf('pty-agent', 'ask-watch'), `^C\r\n${done(130)}`);
+    await waitFor(() => expect(ended('ask-watch')).toMatchObject({ exitCode: 130 }));
+    act(() => vi.advanceTimersByTime(STOP_GRACE));
+    expect(vi.mocked(window.api.pty.kill).mock.calls.filter(([id]) => id === 'pty-watch')).toHaveLength(1);
+    expect(await screen.findByText(/Stopped · exit 130/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    await run('pty-agent', 'ask-serve', { command: 'npm run serve' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+    act(() => vi.advanceTimersByTime(STOP_GRACE));
+    expect(window.api.pty.kill).toHaveBeenCalledWith('pty-serve');
+    act(() => runnerOf('pty-agent', 'ask-serve').exit(143));
+    await waitFor(() => expect(ended('ask-serve')).toMatchObject({ exitCode: 143 }));
+    expect(await screen.findByText(/Stopped · exit 143/)).toBeTruthy();
   });
 });
 

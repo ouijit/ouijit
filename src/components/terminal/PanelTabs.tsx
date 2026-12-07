@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { Icon } from './Icon';
@@ -10,6 +10,7 @@ import { SANDBOX_LABELS, placementProvider } from '../../types';
 import { useTerminalPanels } from './useTerminalPanels';
 import { NewTabField } from './NewTabPanel';
 import { SoftBlur } from '../ui/SoftBlur';
+import { MenuDivider, MenuItem, MenuPopover } from '../ui/Menu';
 
 const EMPTY: TerminalPanel[] = [];
 
@@ -53,7 +54,7 @@ function PaneTab({
       onClick={onClick}
       // Equal shares of the row, as browser tabs are: a tab's width never
       // depends on its title or on which one is open.
-      className={`h-7 flex-[1_1_0] min-w-0 max-w-[200px] flex items-center gap-1.5 pl-2 ${onClose ? 'pr-1' : 'pr-2.5'} rounded-md border-none text-[13px] text-left transition-colors duration-150 ${
+      className={`h-7 flex-[1_1_0] min-w-[112px] max-w-[200px] flex items-center gap-1.5 pl-2 ${onClose ? 'pr-1' : 'pr-2.5'} rounded-md border-none text-[13px] text-left transition-colors duration-150 ${
         active ? 'bg-ink/[0.1] text-ink/90' : 'bg-ink/[0.04] text-ink/55 hover:text-ink/80 hover:bg-ink/[0.07]'
       }`}
     >
@@ -78,6 +79,10 @@ function PaneTab({
       )}
     </button>
   );
+}
+
+function tabLabel(panel: TerminalPanel): string {
+  return panel.kind === 'runner' && panel.status === 'success' && !panel.shell ? 'Exited 0' : panelLabel(panel);
 }
 
 const RUNNER_LABELS: Record<RunnerStatus, string> = {
@@ -174,32 +179,162 @@ function BarButton({ icon, label, onClick }: { icon: string; label: string; onCl
   );
 }
 
+const TAB_SPAN = 112 + 4;
+const ADD_SPAN = 28 + 4;
+const MORE_SPAN = 44 + 4;
+
+function useTabRoom(count: number): [(el: HTMLDivElement | null) => void, number] {
+  const [width, setWidth] = useState<number | null>(null);
+  const observer = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: HTMLDivElement | null) => {
+    observer.current?.disconnect();
+    observer.current = null;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    observer.current = new ResizeObserver(() => setWidth(el.clientWidth));
+    observer.current.observe(el);
+    setWidth(el.clientWidth);
+  }, []);
+  if (width === null || count * TAB_SPAN + ADD_SPAN <= width) return [ref, count];
+  return [ref, Math.max(1, Math.floor((width - ADD_SPAN - MORE_SPAN) / TAB_SPAN))];
+}
+
+type Group = 'Running' | 'Failed' | 'Finished' | 'Other';
+
+function groupOf(panel: TerminalPanel): Group {
+  if (panel.kind !== 'runner') return 'Other';
+  if (panel.status === 'running') return 'Running';
+  if (panel.status === 'error') return 'Failed';
+  return 'Finished';
+}
+
+const GROUPS: Group[] = ['Running', 'Failed', 'Finished', 'Other'];
+
+function MoreTabs({
+  hidden,
+  finished,
+  onOpen,
+  onCloseFinished,
+}: {
+  hidden: TerminalPanel[];
+  finished: number;
+  onOpen: (id: string) => void;
+  onCloseFinished: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const groups = GROUPS.map((group) => [group, hidden.filter((p) => groupOf(p) === group)] as const).filter(
+    ([, panels]) => panels.length > 0,
+  );
+  return (
+    <MenuPopover
+      open={open}
+      onOpenChange={setOpen}
+      className="w-64 max-h-[22rem]"
+      trigger={(ref) => (
+        <button
+          ref={ref}
+          type="button"
+          aria-label={`${hidden.length} more tabs`}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className={`h-7 min-w-[44px] px-2 shrink-0 rounded-md border-none text-[13px] tabular-nums transition-colors duration-150 ${
+            open ? 'bg-ink/[0.1] text-ink/90' : 'bg-ink/[0.04] text-ink/55 hover:text-ink/80 hover:bg-ink/[0.07]'
+          }`}
+        >
+          +{hidden.length}
+        </button>
+      )}
+    >
+      {groups.map(([group, panels], index) => (
+        <div key={group} role="group" aria-label={group}>
+          {index > 0 && <MenuDivider />}
+          <div className="px-2.5 pt-1 pb-1.5 text-[11px] uppercase tracking-wide text-text-tertiary">{group}</div>
+          {panels.map((panel) => (
+            <MenuItem
+              key={panel.id}
+              icon={<PanelMark panel={panel} active />}
+              label={tabLabel(panel)}
+              onClick={() => {
+                setOpen(false);
+                onOpen(panel.id);
+              }}
+            />
+          ))}
+        </div>
+      ))}
+      {finished > 0 && (
+        <>
+          <MenuDivider />
+          <MenuItem
+            label="Close finished"
+            onClick={() => {
+              setOpen(false);
+              onCloseFinished();
+            }}
+          />
+        </>
+      )}
+    </MenuPopover>
+  );
+}
+
+function inRow(panels: TerminalPanel[], room: number, activePanelId: string | null): Set<string> {
+  const shown = panels.slice(0, room);
+  const active = panels.find((p) => p.id === activePanelId);
+  if (active && !shown.includes(active)) shown[shown.length - 1] = active;
+  return new Set(shown.map((p) => p.id));
+}
+
 /** The side pane's header: its tabs, then the pane's own controls, the same whichever tab is open. */
 export function PanelBar({ ptyId }: { ptyId: string }) {
   const { panels, activePanelId, panelFullWidth } = usePanels(ptyId);
   const ops = useTerminalPanels(ptyId);
+  const [measure, room] = useTabRoom(panels.length);
+  const shown = inRow(panels, room, activePanelId);
+  const hidden = panels.filter((p) => !shown.has(p.id));
+  const finished = panels.filter((p) => groupOf(p) === 'Finished');
   return (
     <PanelTipGroup>
       <div className="h-10 flex items-center gap-0.5 px-2 shrink-0">
-        <div role="tablist" aria-label="Panels" className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
-          {panels.map((panel) => {
-            const active = panel.id === activePanelId;
-            if (active && panel.kind === 'newTab')
+        <div
+          ref={measure}
+          role="tablist"
+          aria-label="Panels"
+          className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden"
+        >
+          {panels
+            .filter((p) => shown.has(p.id))
+            .map((panel) => {
+              const active = panel.id === activePanelId;
+              if (active && panel.kind === 'newTab')
+                return (
+                  <NewTabField
+                    key={panel.id}
+                    ptyId={ptyId}
+                    panelId={panel.id}
+                    onClose={() => ops.closePanel(panel.id)}
+                  />
+                );
               return (
-                <NewTabField key={panel.id} ptyId={ptyId} panelId={panel.id} onClose={() => ops.closePanel(panel.id)} />
+                <PanelTabTip key={panel.id} panel={panel}>
+                  <PaneTab
+                    icon={<PanelMark panel={panel} active={active} />}
+                    label={tabLabel(panel)}
+                    active={active}
+                    onClick={() => ops.activatePanel(panel.id)}
+                    onClose={() => ops.closePanel(panel.id)}
+                  />
+                </PanelTabTip>
               );
-            return (
-              <PanelTabTip key={panel.id} panel={panel}>
-                <PaneTab
-                  icon={<PanelMark panel={panel} active={active} />}
-                  label={panelLabel(panel)}
-                  active={active}
-                  onClick={() => ops.activatePanel(panel.id)}
-                  onClose={() => ops.closePanel(panel.id)}
-                />
-              </PanelTabTip>
-            );
-          })}
+            })}
+          {hidden.length > 0 && (
+            <MoreTabs
+              hidden={hidden}
+              finished={finished.length}
+              onOpen={ops.activatePanel}
+              onCloseFinished={() => finished.forEach((p) => ops.closePanel(p.id))}
+            />
+          )}
           <AddButton ptyId={ptyId} label="New tab" />
         </div>
         <BarButton
