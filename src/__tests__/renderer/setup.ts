@@ -220,6 +220,7 @@ const mockApi = {
   cliAsks: {
     onOp: vi.fn().mockReturnValue(() => {}),
     respond: vi.fn().mockResolvedValue(undefined),
+    ended: vi.fn().mockResolvedValue(undefined),
   },
   decisions: {
     list: vi.fn().mockResolvedValue([]),

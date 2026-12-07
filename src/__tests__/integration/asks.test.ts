@@ -11,7 +11,7 @@ import { getApiPort } from '../../apiPort';
 import { issueToken } from '../../apiAuth';
 import { initCliPanels } from '../../cliPanels';
 import { killPty, spawnPty } from '../../ptyManager';
-import { decide, decisions } from '../../decisions';
+import { askRecord, decide, decisions, ended } from '../../decisions';
 import { _resetCacheForTesting } from '../../db';
 import type { CliAskOp, CliAskResponse, Decision } from '../../types';
 
@@ -53,10 +53,21 @@ async function until<T>(read: () => T | undefined | null | false, what: string):
   }
 }
 
+/** An ask read back over the API as `token`'s terminal, for while another command is still running. */
+async function readBack(
+  id: string,
+  token = process.env['OUIJIT_API_TOKEN'],
+): Promise<{ status: number; data: unknown }> {
+  const res = await fetch(`http://127.0.0.1:${getApiPort()}/api/ask/${id}`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  return { status: res.status, data: ((await res.json()) as { data?: unknown }).data };
+}
+
 const held = (command: string) => until(() => decisions().find((d) => d.ask.command === command), command);
 
 /** The window, starting an approved run in its card's runner, as `cli:ask-op` asks it to. */
-async function runsInTheWindow(answer: CliAskResponse): Promise<CliAskOp> {
+async function startsInTheWindow(answer: CliAskResponse): Promise<CliAskOp> {
   const op = await until(() => sent.find(([channel]) => channel === 'cli:ask-op')?.[1] as CliAskOp, 'the run');
   sent.length = 0;
   await respond({} as never, op.requestId, answer);
@@ -93,7 +104,7 @@ afterAll(async () => {
 });
 
 describe("a terminal's ask", () => {
-  test('waits in the main process until the user decides, --wait hears how it went, and a closed terminal declines what it left', async () => {
+  test('waits in the main process until the user decides, is read back by its id however it went, and a closed terminal declines what it left', async () => {
     const signing = ouijit('ask', 'run', '--wait', '-m', 'Needs the keychain', '--', 'npm', 'run', 'sign');
     const sign = await held('npm run sign');
     expect(sign).toMatchObject<Partial<Decision>>({
@@ -103,40 +114,58 @@ describe("a terminal's ask", () => {
       ask: { command: 'npm run sign', cwd: worktree, wait: true },
     });
 
-    // Approved, it runs on its card in the window, and the asker hears how that ended.
+    // Approved, it starts on its card in the window, and the asker hears once the window reports its end.
     const deciding = decide(sign.id, { kind: 'run', privately: true });
-    const op = await runsInTheWindow({
-      ok: true,
-      answer: { status: 'exited', panelId: 'panel-1', exitCode: 0, private: true },
-    });
-    expect(op).toMatchObject({ fromPtyId: ptyId, privately: true, ask: { command: 'npm run sign' } });
+    const op = await startsInTheWindow({ ok: true, started: 'running' });
+    expect(op).toMatchObject({ askId: sign.id, fromPtyId: ptyId, privately: true, ask: { command: 'npm run sign' } });
     expect(await deciding).toBe(true);
-    expect(await signing).toEqual({
+    expect((await readBack(sign.id)).data).toEqual({
       command: 'npm run sign',
       cwd: worktree,
+      id: sign.id,
+      status: 'running',
+    });
+    ended(sign.id, { exitCode: 0, output: 'signed with the keychain' });
+    const signed = {
+      command: 'npm run sign',
+      cwd: worktree,
+      id: sign.id,
       status: 'exited',
-      panelId: 'panel-1',
       exitCode: 0,
       private: true,
-    });
+    };
+    expect(await signing).toEqual(signed);
+    expect(await ouijit('ask', 'get', sign.id)).toEqual(signed);
     expect(await decide(sign.id, { kind: 'decline' })).toBe(false);
 
     const cleaning = ouijit('ask', 'run', '--wait', '--', 'rm', '-rf', 'dist');
-    await decide((await held('rm -rf dist')).id, { kind: 'decline' });
-    expect(await cleaning).toEqual({ command: 'rm -rf dist', cwd: worktree, status: 'declined' });
+    const clean = await held('rm -rf dist');
+    await decide(clean.id, { kind: 'decline' });
+    expect(await cleaning).toEqual({ command: 'rm -rf dist', cwd: worktree, id: clean.id, status: 'declined' });
 
-    // Without --wait the reply comes at once, and the ask still waits on the user.
-    expect(await ouijit('ask', 'run', '--', 'git', 'push')).toEqual({
-      command: 'git push',
-      cwd: worktree,
-      status: 'pending',
-    });
+    // Without --wait the reply comes at once with the id it is read back by, and the ask still waits on the user.
+    const pushing = (await ouijit('ask', 'run', '--', 'git', 'push')) as { id: string };
+    expect(pushing).toEqual({ command: 'git push', cwd: worktree, id: pushing.id, status: 'pending' });
+    const approving = decide(pushing.id, { kind: 'run' });
+    await startsInTheWindow({ ok: true, started: 'running' });
+    await approving;
+    ended(pushing.id, { exitCode: 1, output: `${'noise\n'.repeat(150)}rejected: non-fast-forward` });
+    const pushed = (await ouijit('ask', 'get', pushing.id)) as { output: string };
+    expect(pushed).toMatchObject({ status: 'exited', exitCode: 1 });
+    expect(pushed.output.split('\n')).toHaveLength(100);
+    expect(pushed.output.endsWith('rejected: non-fast-forward')).toBe(true);
+
+    // Only whoever asked reads it back.
+    expect((await readBack(pushing.id, issueToken('pty_stranger', 'host'))).status).toBe(404);
+
+    const tagging = (await ouijit('ask', 'run', '--', 'git', 'tag', 'v2')) as { id: string };
     const deploying = ouijit('ask', 'run', '--wait', '--', 'make', 'deploy');
-    await held('make deploy');
-    expect(decisions().map((d) => d.ask.command)).toEqual(['git push', 'make deploy']);
+    const deploy = await held('make deploy');
+    expect(decisions().map((d) => d.ask.command)).toEqual(['git tag v2', 'make deploy']);
 
     killPty(ptyId);
-    expect(await deploying).toEqual({ command: 'make deploy', cwd: worktree, status: 'declined' });
+    expect(await deploying).toEqual({ command: 'make deploy', cwd: worktree, id: deploy.id, status: 'declined' });
+    expect(askRecord(tagging.id)?.answer).toEqual({ id: tagging.id, status: 'declined' });
     expect(decisions()).toEqual([]);
     expect(sent.some(([channel]) => channel === 'cli:ask-op')).toBe(false);
   });

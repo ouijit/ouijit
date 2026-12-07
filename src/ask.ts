@@ -59,3 +59,22 @@ export interface Decision {
 }
 
 export type DecisionChoice = { kind: 'run'; privately?: boolean } | { kind: 'decline' };
+
+/**
+ * Where an ask is: waiting on the user, running, ended, declined, or opened
+ * in a tab beside the asker's card, which is as far as Ouijit follows a shell
+ * or a page.
+ */
+export type AskState = 'pending' | 'running' | 'exited' | 'declined' | 'opened';
+
+/** An ask as its asker hears it. Run privately, it learns how the run ended and nothing it printed. */
+export type AskAnswer =
+  | { id: string; status: Exclude<AskState, 'exited'> }
+  | { id: string; status: 'exited'; exitCode: number | null; output: string }
+  | { id: string; status: 'exited'; exitCode: number | null; private: true };
+
+/** How a run the window started ended, as it reports it: nothing printed when it ran privately. */
+export interface AskRunEnd {
+  exitCode: number | null;
+  output: string;
+}

@@ -7,8 +7,7 @@ const cliAsksLog = log.scope('cliAsks');
 /** Run the asks the user approves. Install once for the life of the renderer. */
 export function installCliAskListener(): () => void {
   return window.api.cliAsks.onOp((op) => {
-    void runApprovedAsk(op.fromPtyId, op.ask, op.privately)
-      .then((answer): CliAskResponse => ({ ok: true, answer }))
+    void runApprovedAsk(op)
       .catch((err): CliAskResponse => {
         const error = err instanceof Error ? err.message : String(err);
         cliAsksLog.warn('ask failed', { fromPtyId: op.fromPtyId, error });

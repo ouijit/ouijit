@@ -99,15 +99,18 @@ function approvedAsks() {
     return () => {};
   });
   vi.mocked(window.api.cliAsks.respond).mockClear();
+  vi.mocked(window.api.cliAsks.ended).mockClear();
   installCliAskListener();
   let requestId = 0;
   const reply = (id: number) => vi.mocked(window.api.cliAsks.respond).mock.calls.find(([r]) => r === id)?.[1];
+  const ended = (askId: string) => vi.mocked(window.api.cliAsks.ended).mock.calls.find(([a]) => a === askId)?.[1];
   const run = (ask: Partial<AskRun> & { command: string }, privately = false) => {
     const id = ++requestId;
-    send({ requestId: id, fromPtyId: 'pty-agent', ask: { cwd: '/wt/T-14', wait: true, ...ask }, privately });
-    return id;
+    const askId = `ask-${id}`;
+    send({ requestId: id, askId, fromPtyId: 'pty-agent', ask: { cwd: '/wt/T-14', wait: true, ...ask }, privately });
+    return { id, askId };
   };
-  return { run, reply };
+  return { run, reply, ended };
 }
 
 /** A runner on the agent's terminal that prints `line` and ends with `exitCode`, private if it was started so. */
@@ -213,58 +216,43 @@ describe('what an agent leaves for the user', () => {
     expect(decided(test)).toEqual({ kind: 'run', privately: false });
   });
 
-  test('approved, it runs in a runner on the card that asked, and the asker hears how that went', async () => {
+  test('approved, it starts in a runner on the card that asked, and the window reports how the run ended', async () => {
     const finish = runner('signed 3 binaries');
     vi.mocked(startRunner).mockResolvedValue('panel-1');
-    const { run, reply } = approvedAsks();
+    const { run, reply, ended } = approvedAsks();
 
     finish('running');
     const sign = run({ command: './scripts/sign.sh --all', runCommand: '/data/ask-runs/1/sign.sh --all' });
-    await waitFor(() =>
-      expect(startRunner).toHaveBeenCalledWith(
-        'pty-agent',
-        {
-          name: './scripts/sign.sh --all',
-          command: '/data/ask-runs/1/sign.sh --all',
-          env: expect.objectContaining({ PAGER: 'cat', GH_PAGER: 'cat', GIT_PAGER: 'cat' }),
-          private: false,
-        },
-        'none',
-      ),
+    await waitFor(() => expect(reply(sign.id)).toEqual({ ok: true, started: 'running' }));
+    expect(startRunner).toHaveBeenCalledWith(
+      'pty-agent',
+      {
+        name: './scripts/sign.sh --all',
+        command: '/data/ask-runs/1/sign.sh --all',
+        env: expect.objectContaining({ PAGER: 'cat', GH_PAGER: 'cat', GIT_PAGER: 'cat' }),
+        private: false,
+      },
+      'none',
     );
+    expect(ended(sign.askId)).toBeUndefined();
     finish('success', 0);
     await waitFor(() =>
-      expect(reply(sign)).toEqual({
-        ok: true,
-        answer: {
-          status: 'exited',
-          panelId: 'panel-1',
-          exitCode: 0,
-          output: expect.stringContaining('signed 3 binaries'),
-        },
-      }),
+      expect(ended(sign.askId)).toEqual({ exitCode: 0, output: expect.stringContaining('signed 3 binaries') }),
     );
 
-    // Run privately, the agent hears how it ended and nothing it printed.
+    // Run privately, the window reports how it ended and nothing it printed.
     finish('running');
     const token = run({ command: 'gh auth token' }, true);
     await waitFor(() =>
       expect(startRunner).toHaveBeenLastCalledWith('pty-agent', expect.objectContaining({ private: true }), 'none'),
     );
     finish('success', 0);
-    await waitFor(() =>
-      expect(reply(token)).toEqual({
-        ok: true,
-        answer: { status: 'exited', panelId: 'panel-1', exitCode: 0, private: true },
-      }),
-    );
+    await waitFor(() => expect(ended(token.askId)).toEqual({ exitCode: 0, output: '' }));
 
-    // Without --wait it answers with the runner, and a card that cannot run it declines.
-    const lint = run({ command: 'npm run lint', wait: false });
-    await waitFor(() => expect(reply(lint)).toEqual({ ok: true, answer: { status: 'pending', panelId: 'panel-1' } }));
+    // A card that cannot run it says so.
     vi.mocked(startRunner).mockResolvedValue(null);
     const gone = run({ command: 'npm run lint' });
-    await waitFor(() => expect(reply(gone)).toEqual({ ok: true, answer: { status: 'declined' } }));
+    await waitFor(() => expect(reply(gone.id)).toEqual({ ok: false, error: 'No card to run it on' }));
   });
 
   test('from a terminal with no card open, it is a toast until answered, and still waits on its card once the toast is closed', async () => {

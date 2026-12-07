@@ -340,19 +340,22 @@ than its file. The user is already reading this terminal, so don't link it.
 ## Asking the user to run something (on this computer, outside any sandbox)
 ouijit ask run [-m "<why>"] [--wait] -- <command> [args]
 ouijit ask script <script> [-m "<why>"] [--wait]   # a project script, by id or name
-                                              # → {command, cwd, status: pending | declined | exited, panelId?, exitCode?, output? | private?}
+                                              # → {command, cwd, id, status: pending | running | declined | exited | opened,
+                                              #    exitCode?, output? | private?}
+ouijit ask get <id>                           # the same, for an ask you made, as it stands now
 
 The ask opens over this terminal's card, and while the user is elsewhere it
 shows as a toast. They read the exact command and press Run
 or Decline; nothing runs before that. It runs in a panel
 on this terminal, in its worktree. With --wait the reply comes once they
-decline or it finishes; without it, the reply is pending at once, and panel
-read shows it. Ask for what the sandbox stops, such as credentials,
-the network or signing, and say in -m why.
+decline or it finishes; without it, the reply is pending at once, and
+ask get with its id says how it went. A chat that asked is told when it ends.
+Ask for what the sandbox stops, such as credentials, the network or signing,
+and say in -m why.
 
 The user can run it privately: then you get only its exit code, with
-private: true in place of output, and panel read of that panel the same.
-The output is theirs; don't ask to run it again to see it.
+private: true in place of output. The output is theirs; don't ask to run it
+again to see it.
 
 Put the command itself in the ask, so the user reads what runs. A script it
 runs is shown in full when it is in your worktree or a temp folder, and that

@@ -119,15 +119,12 @@ export function cliTerminalRequest(op: Omit<CliTerminalOp, 'requestId'>): Promis
 }
 
 /** How long `ask run --wait` holds its request open before answering that the run is still pending. */
-export const ASK_WAIT_MS = 10 * 60_000;
-
-/** Run an ask the user approved in a runner on its card, answering as the ask would be. */
+/** Start an ask the user approved in a runner on its card; the window reports the run's end on its own. */
 export function cliAskRunRequest(op: Omit<CliAskOp, 'requestId'>): Promise<CliAskResponse> {
-  return request(
-    (window, requestId) => typedPush(window, 'cli:ask-op', { requestId, ...op }),
-    { fromPtyId: op.fromPtyId, action: 'ask-run' },
-    op.ask.wait ? { ms: ASK_WAIT_MS, response: { ok: true, answer: { status: 'pending' } } } : undefined,
-  );
+  return request((window, requestId) => typedPush(window, 'cli:ask-op', { requestId, ...op }), {
+    fromPtyId: op.fromPtyId,
+    action: 'ask-run',
+  });
 }
 
 export function cliTagRequest(op: Omit<CliTagOp, 'requestId'>): Promise<CliTagResponse> {

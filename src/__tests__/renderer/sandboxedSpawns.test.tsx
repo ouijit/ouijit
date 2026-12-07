@@ -6,7 +6,7 @@ import { terminalInstances } from '../../components/terminal/terminalRegistry';
 import { runApprovedAsk } from '../../services/askRun';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import type { ChatSnapshot } from '../../chat/model';
-import type { PtySpawnOptions, SandboxPlacement } from '../../types';
+import type { AskRun, PtySpawnOptions, SandboxPlacement } from '../../types';
 
 vi.mock('electron-log/renderer', () => ({
   default: { scope: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) },
@@ -123,22 +123,25 @@ describe('sandboxed spawns', () => {
     await restartRunner('home-1', started!);
     expect(sandboxOfLastSpawn()).toEqual(chatsSandbox);
 
-    await runApprovedAsk('home-1', { command: 'git push', cwd: '/chat' }, false);
+    const approved = (ask: AskRun, privately: boolean) =>
+      runApprovedAsk({ askId: 'ask-1', fromPtyId: 'home-1', ask, privately });
+    await approved({ command: 'git push', cwd: '/chat' }, false);
     expect(sandboxOfLastSpawn()).toBeUndefined();
 
     // A shell the user opens on its ask is on the host, or where the ask said, and is the asker's to read.
-    const shell = (await runApprovedAsk('home-1', { command: '/bin/zsh', cwd: '/chat', shell: true }, true)) as {
-      panelId: string;
-    };
+    expect(await approved({ command: '/bin/zsh', cwd: '/chat', shell: true }, true)).toEqual({
+      ok: true,
+      started: 'opened',
+    });
     expect(sandboxOfLastSpawn()).toBeUndefined();
     expect(vi.mocked(window.api.pty.spawn).mock.lastCall?.[0]).toMatchObject({ command: '', isRunner: true });
-    expect(host.panels.find((p) => p.id === shell.panelId)).toMatchObject({
+    expect(host.panels.find((p) => p.shell)).toMatchObject({
       shell: true,
       private: true,
       askedBy: 'home-1',
     });
     const elsewhere = { provider: 'custom' as const, settings: '/elsewhere' };
-    await runApprovedAsk('home-1', { command: 'make', cwd: '/chat', sandbox: elsewhere }, false);
+    await approved({ command: 'make', cwd: '/chat', sandbox: elsewhere }, false);
     expect(sandboxOfLastSpawn()).toEqual(elsewhere);
 
     vi.mocked(window.api.chat.snapshot).mockResolvedValue({

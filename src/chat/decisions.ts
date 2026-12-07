@@ -1,18 +1,30 @@
 import { spawn } from 'node:child_process';
 import { getLogger } from '../logger';
 import { hostEnv } from '../sessionEnv';
-import { NO_PAGER, exitedAnswer } from '../askOutput';
-import { hold } from '../decisions';
+import { NO_PAGER } from '../askOutput';
+import { ended, hold } from '../decisions';
+import { chatHost } from './host';
 import { tellConversation } from './wake';
 import type { WakeNote } from './model';
 import type { AskAnswer, AskRun } from '../types';
 
 const decisionLog = getLogger().scope('chat:decisions');
 
-function tell(from: string, text: string, note: WakeNote): void {
-  tellConversation(from, text, note).catch((error: unknown) =>
-    decisionLog.warn('outcome not delivered', { from, error: String(error) }),
-  );
+/**
+ * A chat that asked without `--wait` is told how its ask went; with it, the
+ * answer to its call told it already, and a terminal reads it with `ask get`.
+ */
+export function tellAsker(
+  from: string,
+  ask: AskRun,
+  message: string | undefined,
+): (answer: AskAnswer, quiet: boolean) => void {
+  return (answer, quiet) => {
+    if (ask.wait || quiet || (!chatHost.isLive(from) && chatHost.roleOf(from) !== 'home')) return;
+    tellConversation(from, describeOutcome(ask.command, answer), outcomeNote(ask.command, message, answer)).catch(
+      (error: unknown) => decisionLog.warn('outcome not delivered', { from, error: String(error) }),
+    );
+  };
 }
 
 /**
@@ -20,34 +32,21 @@ function tell(from: string, text: string, note: WakeNote): void {
  * hold a runner, so an approved run happens here, with no input: a command
  * that prompts gets an end of file rather than waiting on nobody.
  */
-export function holdAsk(
-  from: string,
-  ask: AskRun,
-  message: string | undefined,
-  sandboxed: boolean,
-): Promise<AskAnswer> {
-  return new Promise((resolve) => {
-    hold(
-      { kind: 'ask', from, ask, ...(message && { message }), ...(sandboxed && { sandboxed }) },
-      async (choice, quiet) => {
-        let answer: AskAnswer;
-        if (choice.kind === 'decline') {
-          answer = { status: 'declined' };
-        } else {
-          const run = await runHeadless(ask.runCommand ?? ask.command, ask.cwd);
-          answer = exitedAnswer({ ...run, privately: !!choice.privately });
-        }
-        resolve(answer);
-        if (!ask.wait && !quiet)
-          tell(from, describeOutcome(ask.command, answer), outcomeNote(ask.command, message, answer));
-      },
-    );
-    if (!ask.wait) resolve({ status: 'pending' });
-  });
+export function holdAsk(from: string, ask: AskRun, message: string | undefined, sandboxed: boolean): string {
+  const id = hold(
+    { kind: 'ask', from, ask, ...(message && { message }), ...(sandboxed && { sandboxed }) },
+    async (choice) => {
+      if (choice.kind === 'decline') return;
+      ended(id, await runHeadless(ask.runCommand ?? ask.command, ask.cwd));
+    },
+    tellAsker(from, ask, message),
+  );
+  return id;
 }
 
 function outcomeNote(command: string, message: string | undefined, answer: AskAnswer): WakeNote {
   const text = message ?? `Run ${command.trim().split('\n')[0]}`;
+  if (answer.status === 'opened') return { kind: 'decision', text, command, outcome: 'Opened' };
   if (answer.status !== 'exited') return { kind: 'decision', text, command, outcome: 'Declined' };
   const ran = 'private' in answer ? 'Ran privately' : 'Ran';
   const outcome = answer.exitCode === 0 ? ran : `${ran} · exit ${answer.exitCode ?? 'unknown'}`;
@@ -55,6 +54,7 @@ function outcomeNote(command: string, message: string | undefined, answer: AskAn
 }
 
 function describeOutcome(command: string, answer: AskAnswer): string {
+  if (answer.status === 'opened') return `the user opened \`${command}\` beside you.`;
   if (answer.status !== 'exited') return `the user declined to run \`${command}\`.`;
   if ('private' in answer) return `the user ran \`${command}\` privately; it exited with ${answer.exitCode}.`;
   return `the user ran \`${command}\`; it exited with ${answer.exitCode}.\n\n${answer.output}`;

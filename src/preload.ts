@@ -3,7 +3,7 @@
 
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { HomeChatState, TaskRef, WakeEvent } from './chat/preferences';
-import type { Decision, DecisionChoice } from './ask';
+import type { AskRunEnd, Decision, DecisionChoice } from './ask';
 import type { IpcInvokeContract, IpcSendContract, IpcPushContract } from './ipc/contract';
 import type { DiffDefaults } from './git';
 import type {
@@ -332,6 +332,7 @@ contextBridge.exposeInMainWorld('api', {
   cliAsks: {
     onOp: (callback: (op: CliAskOp) => void) => typedListen('cli:ask-op', callback),
     respond: (requestId: number, response: CliAskResponse) => typedInvoke('cli-asks:respond', requestId, response),
+    ended: (askId: string, run: AskRunEnd) => typedInvoke('cli-asks:ended', askId, run),
   },
 
   decisions: {

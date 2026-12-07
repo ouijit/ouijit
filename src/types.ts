@@ -68,7 +68,7 @@ import type { LensInput, LensSummary } from './lens/lensTypes';
 import type { StoredLens } from './lens/readLens';
 import type { TaskStatus } from './db/repos/taskRepo';
 import type { TaskWithWorkspace } from './taskTypes';
-import type { AskRun, Decision, DecisionChoice } from './ask';
+import type { AskRun, AskRunEnd, Decision, DecisionChoice } from './ask';
 import type {
   SandboxProviderId,
   SandboxPlacement,
@@ -81,7 +81,7 @@ import type {
 } from './sandbox/types';
 import type { HookType, ProjectSettings, ScriptHook } from './projectSettings';
 import type { HookStatus, HookStatusEntry } from './hookStatus';
-export type { AskRun, Decision, DecisionChoice } from './ask';
+export type { AskAnswer, AskRun, AskRunEnd, AskState, Decision, DecisionChoice } from './ask';
 export { askPlace, askVerb } from './ask';
 
 export type {
@@ -1148,22 +1148,17 @@ export interface CliPanelRead {
 /** An ask the user approved, for the renderer to run on the card that asked. */
 export interface CliAskOp {
   requestId: number;
+  askId: string;
   fromPtyId: PtyId;
   ask: AskRun;
   privately: boolean;
 }
 
-export type AskAnswer =
-  | { status: 'pending'; panelId?: string }
-  | { status: 'declined' }
-  | { status: 'exited'; panelId?: string; exitCode: number | null; output: string }
-  | { status: 'exited'; panelId?: string; exitCode: number | null; private: true }
-  | { status: 'closed'; panelId: string };
-
+/** What the window made of an approved ask: a run it reports the end of with `ended`, or a tab it opened. */
 export interface CliAskResponse {
   ok: boolean;
   error?: string;
-  answer?: AskAnswer;
+  started?: 'running' | 'opened';
 }
 
 export interface DecisionsAPI {
@@ -1176,6 +1171,7 @@ export interface DecisionsAPI {
 export interface CliAsksAPI {
   onOp(callback: (op: CliAskOp) => void): () => void;
   respond(requestId: number, response: CliAskResponse): Promise<void>;
+  ended(askId: string, run: AskRunEnd): Promise<void>;
 }
 
 export interface CliTerminalsAPI {

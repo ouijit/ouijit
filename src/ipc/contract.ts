@@ -116,7 +116,7 @@ import type {
 } from '../chat/model';
 import type { ChatDelivery, ChatStartOptions } from '../chat/startOptions';
 import type { HomeChatState, TaskRef, WakeEvent } from '../chat/preferences';
-import type { Decision, DecisionChoice } from '../ask';
+import type { AskRunEnd, Decision, DecisionChoice } from '../ask';
 import type { DriverProbe } from '../agents';
 
 export type ProjectHooks = NonNullable<ProjectSettings['hooks']>;
@@ -280,6 +280,7 @@ export interface IpcInvokeContract {
   'cli-tags:respond': { args: [requestId: number, response: CliTagResponse]; return: void };
   'cli-terminals:respond': { args: [requestId: number, response: CliTerminalResponse]; return: void };
   'cli-asks:respond': { args: [requestId: number, response: CliAskResponse]; return: void };
+  'cli-asks:ended': { args: [askId: string, run: AskRunEnd]; return: void };
 
   // ── Scripts ──────────────────────────────────────────────────────────
   'scripts:get-all': { args: [projectPath: string]; return: Script[] };

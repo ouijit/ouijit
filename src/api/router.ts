@@ -128,9 +128,9 @@ import {
   wakeForAsk,
 } from '../chat/wake';
 import { addExistingProject, createAndRegisterProject } from '../services/projectRegistration';
-import { holdAsk } from '../chat/decisions';
-import { holdCardAsk, holdOpen } from '../cardAsks';
-import { isHeld } from '../decisions';
+import { holdAsk, tellAsker } from '../chat/decisions';
+import { answerFor, holdCardAsk, holdOpen } from '../cardAsks';
+import { askRecord, isHeld } from '../decisions';
 import { typedPush } from '../ipc/helpers';
 import { getLogger } from '../logger';
 import { authenticateRequest, type AuthContext } from '../apiAuth';
@@ -511,17 +511,25 @@ function askMessage(r: ParsedRequest): string | undefined {
 
 async function askUser(r: ParsedRequest, ask: AskRun) {
   const message = askMessage(r);
+  let id: string;
   // A command for the host that Chat asks runs here, with no panel; a shell, or anything in a sandbox, opens beside it.
   if (callerIsHomeChat(r.auth.ptyId) && !ask.shell && !ask.sandbox) {
     // The token cannot say: a sandbox at Whole board is served as the host.
     const sandboxed = chatHost.snapshot(r.auth.ptyId)?.info.sandbox != null;
-    const answer = await holdAsk(r.auth.ptyId, ask, message, sandboxed);
-    return { command: ask.command, cwd: ask.cwd, ...answer };
+    id = holdAsk(r.auth.ptyId, ask, message, sandboxed);
+  } else {
+    const from = callerTerminal(r.auth.ptyId);
+    id = holdCardAsk(from, ask, message, tellAsker(from, ask, message));
+    void wakeForAsk(r.auth.ptyId, ask.command, message ?? '', () => isHeld(id));
   }
-  const held = holdCardAsk(callerTerminal(r.auth.ptyId), ask, message);
-  void wakeForAsk(r.auth.ptyId, ask.command, message ?? '', () => isHeld(held.decision));
-  const answer = await held.answer;
-  return { command: ask.command, cwd: ask.cwd, ...answer };
+  return { command: ask.command, cwd: ask.cwd, ...(await answerFor(id, ask)) };
+}
+
+function askReadBack(r: ParsedRequest) {
+  const found = askRecord(r.segments[1]);
+  const callers = [r.auth.ptyId, callerTerminal(r.auth.ptyId)];
+  if (!found || !callers.includes(found.decision.from)) throw new HttpError(404, 'No ask with that id');
+  return { command: found.decision.ask.command, cwd: found.decision.ask.cwd, ...found.answer };
 }
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -1378,6 +1386,7 @@ const routes: Route[] = [
   // Reachable at the lowest CLI access because the caller chooses nothing that
   // runs: the user reads the command and presses Run, or nothing happens.
   route('POST', 'ask/run', async (r) => askUser(r, await askRun(r)), false, READ),
+  route('GET', 'ask/:id', askReadBack, false, READ),
 
   // ── Diff notes ───────────────────────────────────────────────────
   route(
