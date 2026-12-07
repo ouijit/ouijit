@@ -564,6 +564,10 @@ ouijit project list                           # → all registered projects
 ouijit project create <name>                  # a new folder in your projects folder, with a git repo, added
 ouijit project add <path>                     # add an existing git repo as a project
 
+## Updating Ouijit (Linux, installed by the install script)
+ouijit update                                 # install the latest release; the open app keeps its version until restarted
+ouijit update --check                         # → {current, latest, available}, installing nothing
+
 ## Theme Commands (global appearance, not project-scoped)
 ouijit theme list                             # → {preference, presets: [...], customThemes: [...]}
 ouijit theme use <theme>                      # system | light | dark | a preset/custom id (e.g. dracula)

@@ -1,8 +1,19 @@
+import path from 'node:path';
 import { app, autoUpdater, BrowserWindow, dialog, net } from 'electron';
 import { getLogger } from './logger';
 import { typedPush } from './ipc/helpers';
 import { getGlobalSetting, setGlobalSetting } from './db';
 import { semverGt } from './utils/semver';
+import {
+  applyUpdate,
+  fetchLatestRelease as fetchSelfUpdateRelease,
+  findInstall,
+  GITHUB_RELEASES,
+  installedVersion,
+  type Install,
+  type Release,
+  type ReleaseSource,
+} from './selfUpdate';
 
 const updaterLog = getLogger().scope('updater');
 
@@ -11,27 +22,19 @@ const CHECK_INTERVAL = 60 * 60 * 1000;
 
 let updateIntervalId: ReturnType<typeof setInterval> | null = null;
 
-type Release = { version: string; url: string };
+const releaseSource: ReleaseSource = { ...GITHUB_RELEASES, fetch: (input, init) => net.fetch(String(input), init) };
 
 async function fetchLatestRelease(): Promise<Release | null> {
   try {
-    const response = await net.fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
-      headers: { Accept: 'application/vnd.github.v3+json' },
-    });
-
-    if (!response.ok) {
-      updaterLog.warn('GitHub API error', { status: response.status });
-      return null;
-    }
-
-    const release = (await response.json()) as { tag_name: string; html_url: string };
-    return { version: release.tag_name.replace(/^v/, ''), url: release.html_url };
+    return await fetchSelfUpdateRelease(releaseSource);
   } catch (error) {
-    updaterLog.warn('release lookup failed', {
-      error: error instanceof Error ? error.message : String(error),
-    });
+    updaterLog.warn('release lookup failed', { error: describe(error) });
     return null;
   }
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -54,7 +57,7 @@ async function checkForMacUpdate(): Promise<void> {
   autoUpdater.checkForUpdates();
 }
 
-function promptRestart(version: string | null): void {
+function promptRestart(version: string | null, restart: () => void): void {
   dialog
     .showMessageBox({
       type: 'info',
@@ -66,7 +69,7 @@ function promptRestart(version: string | null): void {
       detail: 'Restart to finish updating.',
     })
     .then(({ response }) => {
-      if (response === 0) autoUpdater.quitAndInstall();
+      if (response === 0) restart();
     })
     .catch((error: unknown) => {
       updaterLog.warn('restart prompt failed', {
@@ -95,7 +98,7 @@ function initMacUpdater(): void {
   autoUpdater.on('update-downloaded', (_event, _releaseNotes, releaseName) => {
     const version = releaseName ? releaseName.replace(/^v/, '') : null;
     updaterLog.info('update downloaded', { version });
-    promptRestart(version);
+    promptRestart(version, () => autoUpdater.quitAndInstall());
   });
 
   const check = () => checkForMacUpdate();
@@ -107,6 +110,9 @@ function initMacUpdater(): void {
 let lastNotifiedVersion: string | null = null;
 
 export async function checkForLinuxUpdate(mainWindow: BrowserWindow): Promise<void> {
+  const install = findInstall(app.getAppPath());
+  if (install.managed) return updateManagedInstall(install);
+
   const release = await fetchLatestRelease();
   if (!release) return;
 
@@ -117,6 +123,38 @@ export async function checkForLinuxUpdate(mainWindow: BrowserWindow): Promise<vo
     typedPush(mainWindow, 'update-available', { version: release.version, url: release.url });
     updaterLog.info('update available', { current: currentVersion, latest: release.version });
   }
+}
+
+/**
+ * Installs the latest release beside the running one and offers to relaunch
+ * into it. `ouijit update` may already have installed one, in which case
+ * there is only the relaunch to offer.
+ */
+async function updateManagedInstall(install: Extract<Install, { managed: true }>): Promise<void> {
+  const running = app.getVersion();
+  let ready = installedVersion(install.root);
+
+  if (!ready || !semverGt(ready, running)) {
+    const release = await fetchLatestRelease();
+    if (!release || !semverGt(release.version, running) || release.version === requestedVersion) return;
+    requestedVersion = release.version;
+    try {
+      updaterLog.info('installing update', { current: running, latest: release.version });
+      await applyUpdate(install, release.version, { source: releaseSource });
+      ready = release.version;
+    } catch (error) {
+      updaterLog.warn('update failed', { version: release.version, error: describe(error) });
+      return;
+    }
+  }
+
+  if (ready === lastNotifiedVersion) return;
+  lastNotifiedVersion = ready;
+  const exe = path.join(install.root, 'current', path.basename(process.execPath));
+  promptRestart(ready, () => {
+    app.relaunch({ execPath: exe, args: process.argv.slice(1) });
+    app.quit();
+  });
 }
 
 function initLinuxUpdater(mainWindow: BrowserWindow): void {

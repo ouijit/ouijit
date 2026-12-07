@@ -121,7 +121,7 @@ if (!fs.existsSync(cliPath)) {
     for (const [, group, sub] of invocations) {
       if (!isCommand([], group)) {
         fail(`${source} example uses unknown command: ouijit ${group}`);
-      } else if (sub && !sub.startsWith('-') && !sub.startsWith('$') && !isCommand([group], sub)) {
+      } else if (sub && !sub.startsWith('-') && !sub.startsWith('$') && !sub.startsWith('#') && !isCommand([group], sub)) {
         fail(`${source} example uses unknown subcommand: ouijit ${group} ${sub}`);
       }
     }
