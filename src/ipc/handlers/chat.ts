@@ -1,3 +1,4 @@
+import { installAskNodes } from '../../chat/askNodes';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BrowserWindow, shell } from 'electron';
@@ -84,6 +85,7 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
   typedHandle('chat:trash', (id) => chatHost.trashProjectChat(id));
   typedHandle('chat:restore', (id) => chatHost.restoreProjectChat(id));
   installHomeChatWakes();
+  installAskNodes();
   installHomeChat();
   onHomeChatChange((state) => typedPush(mainWindow, 'homeChat:changed', state));
   typedHandle('homeChat:start', () => startHomeChat({ eager: true }));

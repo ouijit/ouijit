@@ -8,10 +8,14 @@ import { relativeToCard } from './cardPaths';
 /** The frame of anything waiting on the user in a transcript: its title, its answers beside it, and the rest below. */
 export function DecisionCard({
   title,
+  mark,
   actions,
   children,
   ...rest
-}: { title: ReactNode; actions?: ReactNode; children?: ReactNode } & HTMLAttributes<HTMLDivElement>) {
+}: { title: ReactNode; mark?: ReactNode; actions?: ReactNode; children?: ReactNode } & Omit<
+  HTMLAttributes<HTMLDivElement>,
+  'title'
+>) {
   return (
     <div
       className="min-w-0 glass-bevel relative border border-bezel-panel rounded-[14px] overflow-hidden bg-terminal-bg"
@@ -19,11 +23,13 @@ export function DecisionCard({
     >
       <div className="flex items-center justify-between gap-3 min-h-9 px-3 py-1.5">
         <div className="flex items-center gap-2 min-w-0">
-          <span
-            className="w-1.5 h-1.5 rounded-full shrink-0"
-            style={{ background: 'var(--color-status-unread)' }}
-            aria-hidden="true"
-          />
+          {mark ?? (
+            <span
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{ background: 'var(--color-status-unread)' }}
+              aria-hidden="true"
+            />
+          )}
           <span
             className={`font-mono text-[12px] font-medium text-text-primary ${actions ? 'overflow-hidden whitespace-nowrap' : 'break-words'}`}
           >
@@ -77,34 +83,59 @@ export function firstLine(text: string): string {
   return text.trim().split('\n')[0];
 }
 
-/** A request as one quiet line, cut to the width; what it asked for in full behind the disclosure. */
+export function OutputBlock({ text, className = '' }: { text: string; className?: string }) {
+  return (
+    <pre
+      className={`font-mono text-[12px] leading-[1.45] text-text-secondary whitespace-pre-wrap break-words max-h-72 overflow-y-auto rounded-[8px] bg-ink/[0.04] px-3 py-2 ${className}`}
+    >
+      {text}
+    </pre>
+  );
+}
+
+const LABEL_TONE = { ok: 'text-success', error: 'text-error' } as const;
+
+/**
+ * A request as one quiet line, cut to the width; what it asked for in full
+ * behind the disclosure. With `onSelect` the line goes there instead of opening.
+ */
 export function SettledLine({
   summary,
   label,
+  tone,
   command,
   detail,
+  output,
+  onSelect,
 }: {
   summary: string;
   label: string | null;
+  tone?: keyof typeof LABEL_TONE;
   command?: string;
   detail?: string;
+  output?: string;
+  onSelect?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const opens = output !== undefined || !!command || !!detail;
   return (
     <div className="min-w-0 flex flex-col">
       <button
         type="button"
-        className="w-full min-w-0 min-h-[22px] flex items-center gap-2 text-left text-[13px] text-text-tertiary hover:text-text-primary transition-colors duration-100"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
+        className="w-full min-w-0 min-h-[22px] flex items-center gap-2 text-left text-[13px] text-text-tertiary hover:text-text-primary transition-colors duration-100 disabled:hover:text-text-tertiary"
+        onClick={onSelect ?? (() => setOpen(!open))}
+        disabled={!onSelect && !opens}
+        aria-expanded={onSelect || !opens ? undefined : open}
       >
-        <Icon name={open ? 'caret-down' : 'caret-right'} className="w-3 h-3 shrink-0" />
+        <Icon name={onSelect ? 'arrow-square-out' : open ? 'caret-down' : 'caret-right'} className="w-3 h-3 shrink-0" />
         <FadeLine className="flex-1">{summary}</FadeLine>
-        {label && <span className="shrink-0 text-[12px]">{label}</span>}
+        {label && <span className={`shrink-0 text-[12px] ${tone ? LABEL_TONE[tone] : ''}`}>{label}</span>}
       </button>
       {open && (
         <div className="pl-5 min-w-0">
-          {command ? (
+          {output !== undefined ? (
+            <OutputBlock text={output} />
+          ) : command ? (
             <CommandBlock command={command} />
           ) : (
             <div className="text-[13px] text-text-secondary whitespace-pre-wrap break-words py-1">{detail}</div>

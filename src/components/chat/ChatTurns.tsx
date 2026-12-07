@@ -21,9 +21,9 @@ import {
   Span,
   foldSummary,
   isEmptyThought,
-  useNow,
   type NodeContext,
 } from './ChatNodes';
+import { useNow } from './elapsed';
 import { SettledLine, allowed, approvedByChat, firstLine, settledLabel } from './ChatRequest';
 import { ChatBackground, useBackgroundToggle, type BackgroundBar } from './ChatBackground';
 import type {
@@ -58,7 +58,7 @@ interface Turn {
   kept: ChatNode[];
 }
 
-const KEPT: ChatNode['kind'][] = ['request', 'notice', 'plan'];
+const KEPT: ChatNode['kind'][] = ['request', 'notice', 'plan', 'ask'];
 
 function isEnding(node: ChatNode): node is NoticeNode {
   return node.kind === 'notice' && Boolean(node.ended);

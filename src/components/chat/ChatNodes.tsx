@@ -1,4 +1,6 @@
-import { memo, useEffect, useState, type ReactNode } from 'react';
+import { AskNodeView } from '../waiting/AskView';
+import { formatSpan, useNow } from './elapsed';
+import { memo, useState, type ReactNode } from 'react';
 import { FadeLine } from '../ui/FadeLine';
 import { Icon } from '../terminal/Icon';
 import { Markdown } from '../issues/Markdown';
@@ -403,15 +405,6 @@ function lastLines(text: string, count: number): string {
 }
 
 /** The time now, a second at a time while `ticking`. */
-export function useNow(ticking = true): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!ticking) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [ticking]);
-  return now;
-}
 
 /** How long a step took, or has taken so far. */
 function StepSpan({ node }: { node: ToolCallNode }) {
@@ -427,15 +420,6 @@ export function Span({ ms, className = '' }: { ms: number | undefined; className
   return span ? (
     <span className={`shrink-0 -ml-2 tabular-nums whitespace-pre ${className}`}>{` · ${span}`}</span>
   ) : null;
-}
-
-export function formatSpan(ms: number): string {
-  const seconds = Math.round(ms / 1000);
-  if (seconds < 1) return '';
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
 /** A run of sibling nodes, with subagents launched together folded into a group. */
@@ -716,5 +700,7 @@ export const ChatNodeView = memo(function ChatNodeView({
       );
     case 'compaction':
       return <div className="text-[13px] text-text-tertiary">Context compacted</div>;
+    case 'ask':
+      return <AskNodeView node={node} cardId={context.cardId} />;
   }
 });

@@ -10,6 +10,7 @@ import { PlanPanel } from '../plan/PlanPanel';
 import { BrowserPanel } from '../browser/BrowserPanel';
 import { dragColumns } from '../common/columnDrag';
 import { WaitingDialog } from '../waiting/WaitingDialog';
+import { AskRunStrip } from '../waiting/AskView';
 import { useTerminalPanels } from './useTerminalPanels';
 import { MainPaneCorner, PanelBar } from './PanelTabs';
 import { terminalInstances } from './terminalRegistry';
@@ -185,6 +186,7 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
               style={{ background: 'var(--color-terminal-bg)', ...(slotOpen && !split ? { padding: 0 } : {}) }}
             />
           )}
+          {!page && surface === 'terminal' && <AskRunStrip ptyId={ptyId} />}
         </div>
         {/* One pixel of cut, with a grab target either side of it — see
             `.pane-seam`. The target is lifted but the cut is not: the panel

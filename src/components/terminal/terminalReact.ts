@@ -232,7 +232,7 @@ subscribeTheme(() => {
     for (const child of instance.runnerChildren.values()) {
       child.xterm.options.theme = theme;
     }
-    for (const run of instance.askRuns.values()) run.runner.xterm.options.theme = theme;
+    for (const run of instance.askRuns.values()) if (run.runner) run.runner.xterm.options.theme = theme;
   }
 });
 
@@ -754,7 +754,7 @@ export class OuijitTerminal implements RegisteredTerminal {
     for (const child of this.runnerChildren.values()) child.dispose();
     this.runnerChildren.clear();
     this.runnerSpawning.clear();
-    for (const run of this.askRuns.values()) run.runner.dispose();
+    for (const run of this.askRuns.values()) run.runner?.dispose();
     this.askRuns.clear();
 
     // A chat's transcript outlives its card; only the agent process stops.

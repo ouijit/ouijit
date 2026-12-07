@@ -20,8 +20,14 @@ interface AskRecord {
   onSettled?: (answer: AskAnswer, quiet: boolean) => void;
 }
 
+/** An ask as it stands after any change to it. */
+export type AskChange = Readonly<
+  Pick<AskRecord, 'decision' | 'state' | 'privately' | 'exitCode' | 'output' | 'startedAt' | 'endedAt'>
+>;
+
 const asks = new Map<string, AskRecord>();
 const listeners = new Set<(decisions: Decision[]) => void>();
+const askListeners = new Set<(ask: AskChange) => void>();
 const waiters = new Map<string, Set<() => void>>();
 
 /** What waits on the user. */
@@ -34,7 +40,13 @@ export function onDecisionsChange(listener: (decisions: Decision[]) => void): ()
   return () => listeners.delete(listener);
 }
 
-function changed(): void {
+export function onAskChange(listener: (ask: AskChange) => void): () => void {
+  askListeners.add(listener);
+  return () => askListeners.delete(listener);
+}
+
+function changed(record: AskRecord): void {
+  for (const listener of askListeners) listener(record);
   const all = decisions();
   for (const listener of listeners) listener(all);
 }
@@ -59,8 +71,9 @@ export function hold(
   onSettled?: AskRecord['onSettled'],
 ): string {
   const id = randomUUID();
-  asks.set(id, { decision: { ...decision, id, at: Date.now() }, state: 'pending', settle, onSettled });
-  changed();
+  const record: AskRecord = { decision: { ...decision, id, at: Date.now() }, state: 'pending', settle, onSettled };
+  asks.set(id, record);
+  changed(record);
   return id;
 }
 
@@ -83,7 +96,7 @@ export async function decide(id: string, choice: DecisionChoice, quiet = false):
     record.privately = !!choice.privately;
     record.startedAt = Date.now();
   }
-  changed();
+  changed(record);
   if (record.state === 'declined') settled(id, record);
   await settle(choice, quiet);
   return true;
@@ -96,6 +109,7 @@ export function ended(id: string, run: AskRunEnd): void {
   record.exitCode = run.exitCode;
   record.output = record.privately ? undefined : outputTail(run.output);
   record.endedAt = Date.now();
+  changed(record);
   settled(id, record);
 }
 
@@ -105,6 +119,7 @@ export function startedAs(id: string, state: 'opened' | 'declined'): void {
   if (record?.state !== 'running') return;
   record.state = state;
   record.endedAt = Date.now();
+  changed(record);
   settled(id, record);
 }
 

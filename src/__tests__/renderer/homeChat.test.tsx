@@ -20,6 +20,7 @@ import { ConfirmPrompts } from '../../components/dialogs/ConfirmDialog';
 import { DEFAULT_DISPLAY_STATE } from '../../stores/terminalDisplay';
 import {
   NO_CAPABILITIES,
+  type AskNode,
   type ChatNode,
   type ChatSessionInfo,
   type ChatSnapshot,
@@ -531,9 +532,18 @@ describe('Chat', () => {
   });
 
   test('shows what it waits on you for as cards, with the same answers as the queue, and marks the row', async () => {
-    adopt(transcript().map((n) => (n.id === 't4' ? { ...n, status: 'completed' } : n)) as ChatNode[], {
-      status: 'idle',
-    });
+    // Its own asks are in its transcript, as the main process puts them there.
+    const asked = (askId: string, command: string, state: AskNode['state'], extra: Partial<AskNode> = {}) =>
+      ({ kind: 'ask', id: `ask-${askId}`, parentId: null, createdAt: 1, askId, command, state, ...extra }) as AskNode;
+    const own = (askState: AskNode['state'], pushState: AskNode['state']) => [
+      ...(transcript().map((n) => (n.id === 't4' ? { ...n, status: 'completed' } : n)) as ChatNode[]),
+      asked('d-ask', 'gh pr list', askState, {
+        message: 'needs your GitHub sign-in',
+        ...(askState === 'exited' && { exitCode: 0, output: '#12 Settings storage' }),
+      }),
+      asked('d-push', 'git push', pushState),
+    ];
+    adopt(own('pending', 'pending'), { status: 'idle' });
     // A worker Chat started, in a sandbox, with a request Chat left to the user: Chat's to put to them, not a card here.
     useHomeChatStore.setState({ following: { [CURRENT]: [{ projectPath: '/code/alpha', taskNumber: 12 }] } });
     act(() =>
@@ -617,6 +627,13 @@ describe('Chat', () => {
     act(() => pushDecisions([]));
     expect(useWaitingStore.getState().items).toEqual([]);
     stopListening();
+
+    // Settled, each is a line where it was asked, and the one that ran opens to what it printed.
+    adopt(own('exited', 'declined'), { status: 'idle' });
+    expect(cards()).toHaveLength(0);
+    expect(screen.getByRole('button', { name: /git push.*Declined/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Ran gh pr list.*exit 0/ }));
+    expect(screen.getByText('#12 Settings storage')).toBeTruthy();
 
     // Woken for it, Chat shows the request as a line, with nothing to answer it by.
     const request = useChatStore.getState().sessions['pty-12'].nodes[0] as RequestNode;

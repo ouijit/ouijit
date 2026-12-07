@@ -25,12 +25,13 @@ import {
 import { getSessionSpawnContext } from '../../../sessions';
 import { defaultSandboxSettingKey, sandboxCliAccessSettingKey, type SandboxSpec } from '../../../sandbox/types';
 import { installHomeChatWakes } from '../../../chat/wake';
+import { installAskNodes } from '../../../chat/askNodes';
 import { getNonoProfile } from '../../../sandbox/nono/config';
 import { decide, decisions, ended } from '../../../decisions';
 import { initCliPanels } from '../../../cliPanels';
 import type { CliAskOp } from '../../../types';
 import { HOME_CHAT_SETTING_KEYS, type HomeChatState } from '../../../chat/preferences';
-import { transcriptText, type ChatSnapshot, type UserMessageNode } from '../../../chat/model';
+import { transcriptText, type AskNode, type ChatSnapshot, type UserMessageNode } from '../../../chat/model';
 import { loadCassette, loadCassettes, replayingSpawn } from './cassette';
 
 vi.mock('../../../ptyManager', () => ({
@@ -99,6 +100,7 @@ beforeAll(async () => {
     JSON.stringify({ turnEnded: false, asked: false, taskMoved: true, hookFailed: false }),
   );
   installHomeChatWakes();
+  installAskNodes();
   installHomeChat();
   await startHookServer(window);
   initCliPanels(window);
@@ -168,13 +170,24 @@ describe('what Chat can do', () => {
     const ask = await until(() => decisions().find((d) => d.kind === 'ask'), 'the ask');
     expect(ask).toMatchObject({ from: chat, ask: { command: "echo 'from the host'" } });
     expect(ask.sandboxed).toBeUndefined();
+    // It is a line in Chat's own transcript, kept current with the ask, that reads the same once the ask is gone.
+    const line = () => chatHost.snapshot(chat)!.nodes.find((n): n is AskNode => n.kind === 'ask' && n.askId === ask.id);
+    expect(line()).toMatchObject({ command: "echo 'from the host'", state: 'pending' });
     const deciding = decide(ask.id, { kind: 'run' });
     const op = await until(() => pushes.find(([channel]) => channel === 'cli:ask-op')?.[1] as CliAskOp, 'the run');
     expect(op).toMatchObject({ askId: ask.id, fromPtyId: chat, ask: { command: "echo 'from the host'" } });
     await respond({} as never, op.requestId, { ok: true, started: 'running' });
     await deciding;
+    expect(line()).toMatchObject({ state: 'running', startedAt: expect.any(Number) });
     ended(ask.id, { exitCode: 0, output: 'from the host' });
     expect((await asking).data).toMatchObject({ status: 'exited', exitCode: 0, output: 'from the host' });
+    expect(line()).toMatchObject({
+      state: 'exited',
+      exitCode: 0,
+      output: 'from the host',
+      endedAt: expect.any(Number),
+    });
+    expect(chatHost.snapshot(chat)!.nodes.filter((n) => n.kind === 'ask')).toHaveLength(1);
     expect(decisions()).toEqual([]);
 
     // Sandboxed, it starts at Whole board.

@@ -25,6 +25,7 @@ import {
   parseSlashCommand,
   type ChatAgentId,
   type ChatAnswer,
+  type ChatNode,
   type ChatRole,
   type ChatSessionInfo,
   type ChatSnapshot,
@@ -360,6 +361,24 @@ export class ChatHost {
     const row = live ? undefined : repo.get(opener);
     const chat = live ?? (row ? (JSON.parse(row.info) as ChatSessionInfo) : undefined);
     return chat?.agent === options.agent ? chat.mode : undefined;
+  }
+
+  /** Add one of Ouijit's own nodes to a conversation, or replace it by id, whether or not it is running. */
+  putNode(id: string, node: ChatNode): void {
+    const live = this.sessions.get(id);
+    if (live) {
+      live.emit({ type: 'node', node });
+      return;
+    }
+    const row = storedRow(id);
+    if (!row) return;
+    const nodes = storedNodes(id);
+    const at = nodes.findIndex((stored) => stored.id === node.id);
+    getChatRepo().save(
+      row,
+      [{ nodeId: node.id, position: at === -1 ? nodes.length : at, body: JSON.stringify(node) }],
+      [],
+    );
   }
 
   /** Rewrite the notes of every wake a live Chat conversation holds. */

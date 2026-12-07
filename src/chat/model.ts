@@ -9,6 +9,7 @@
  */
 
 import type { SandboxSpec } from '../sandbox/types';
+import type { AskState } from '../ask';
 import type {
   ChatAgentId,
   ChatCommand,
@@ -95,7 +96,31 @@ export interface RequestNode extends AgentRequestNode {
   byChat?: boolean;
 }
 
-export type ChatNode = Exclude<AgentChatNode, AgentUserMessageNode | AgentRequestNode> | UserMessageNode | RequestNode;
+/**
+ * An ask the chat made, as its record stands. Ouijit's own, kept current by
+ * the main process, and complete enough to read once the record is gone.
+ */
+export interface AskNode {
+  id: string;
+  kind: 'ask';
+  parentId: null;
+  createdAt: number;
+  askId: string;
+  command: string;
+  message?: string;
+  shell?: boolean;
+  url?: string;
+  state: AskState;
+  private?: boolean;
+  exitCode?: number | null;
+  startedAt?: number;
+  endedAt?: number;
+  /** The run's last lines, none when it ran privately. */
+  output?: string;
+}
+
+export type ChatNode =
+  Exclude<AgentChatNode, AgentUserMessageNode | AgentRequestNode> | UserMessageNode | RequestNode | AskNode;
 
 /** A card's own chat, or one of Chat's conversations, which the API grants Chat's reach. */
 export type ChatRole = 'card' | 'home';
@@ -208,6 +233,9 @@ export function transcriptText(nodes: ChatNode[]): string {
         break;
       case 'subagent':
         lines.push(`[subagent] ${node.title}`);
+        break;
+      case 'ask':
+        lines.push(`[ask ${node.state}] ${node.url ?? node.command}`);
         break;
       case 'reasoning':
       case 'compaction':

@@ -3,7 +3,7 @@ import type { SandboxProviderId } from '../sandbox/types';
 import type { TerminalPanel } from '../components/terminal/panelTypes';
 import type { TaskSurface } from '../chat/preferences';
 
-/** An ask running beside the card, in no panel; its xterm is `askRunTerminal`'s. */
+/** An ask run beside the card, as `AskRunChild` has it; a running one's xterm is `askRunTerminal`'s. */
 export interface AskRunView {
   askId: string;
   name: string;
@@ -12,6 +12,9 @@ export interface AskRunView {
   startedAt: number;
   status: 'running' | 'success' | 'error';
   exitCode?: number;
+  endedAt?: number;
+  output?: string;
+  panelId?: string;
 }
 
 export type TerminalStatus = 'thinking' | 'ready' | 'success' | 'error';

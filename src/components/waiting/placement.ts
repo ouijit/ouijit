@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useWaitingStore, type Waiting } from '../../stores/waitingStore';
-import { useTerminalStore } from '../../stores/terminalStore';
+import { useTerminalStore, type AskRunView } from '../../stores/terminalStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import { taskKey } from '../../chat/preferences';
 
@@ -11,6 +11,15 @@ import { taskKey } from '../../chat/preferences';
  * process routes that work's news.
  */
 export function usePlaces(): (item: Waiting) => string[] {
+  const followerOf = useFollowerOf();
+  return (item) => {
+    const follower = followerOf(item.from, item.kind === 'move' ? taskKey(item.projectPath, item.taskNumber) : null);
+    return follower && follower !== item.from ? [item.from, follower] : [item.from];
+  };
+}
+
+/** The chat following what `from` does: its task, unless `subject` names another, or itself without one. */
+export function useFollowerOf(): (from: string, subject?: string | null) => string | undefined {
   const following = useHomeChatStore((s) => s.following);
   const displays = useTerminalStore((s) => s.displayStates);
   const followers = useMemo(() => {
@@ -20,17 +29,21 @@ export function usePlaces(): (item: Waiting) => string[] {
     }
     return bySubject;
   }, [following]);
-  return (item) => {
-    const display = displays[item.from];
-    const subject =
-      item.kind === 'move'
-        ? taskKey(item.projectPath, item.taskNumber)
-        : display?.taskId != null
-          ? taskKey(display.projectPath, display.taskId)
-          : item.from;
-    const follower = followers.get(subject);
-    return follower && follower !== item.from ? [item.from, follower] : [item.from];
+  return (from, subject) => {
+    const display = displays[from];
+    return followers.get(subject ?? (display?.taskId != null ? taskKey(display.projectPath, display.taskId) : from));
   };
+}
+
+/** Asks running beside the work a chat follows, by who asked. */
+export function useFollowedRuns(chat: string): { from: string; run: AskRunView }[] {
+  const followerOf = useFollowerOf();
+  const displays = useTerminalStore((s) => s.displayStates);
+  return Object.values(displays).flatMap((display) =>
+    display.ptyId !== chat && followerOf(display.ptyId) === chat
+      ? display.askRuns.filter((run) => run.status === 'running').map((run) => ({ from: display.ptyId, run }))
+      : [],
+  );
 }
 
 /** What shows on a card or chat: what it asked, and what the work it follows asked. */

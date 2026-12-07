@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FadeLine } from '../ui/FadeLine';
 import { Icon } from '../terminal/Icon';
-import { EndedMark, Span, useNow } from './ChatNodes';
+import { EndedMark, Span } from './ChatNodes';
+import { useNow } from './elapsed';
 import type { ChatBackgroundTask, ChatNode, NoticeNode } from '../../chat/model';
 
 /** How much of a task's output shows when its row is opened. */

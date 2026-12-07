@@ -45,6 +45,7 @@ function show(decisions: Decision[], arriving: boolean): void {
         from: decision.from,
         ask: {
           ...decision.ask,
+          askId: decision.id,
           ...(decision.message && { message: decision.message }),
           ...(decision.sandboxed && { outsideSandbox: true }),
           run,

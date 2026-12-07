@@ -18,8 +18,8 @@ export interface RunnerPanelScript {
 }
 
 /**
- * An approved ask running beside its asker's card, in no panel, until the
- * user opens it in a tab. Its handlers outlive that, so its end is still heard.
+ * An approved ask run beside its asker's card, in no panel unless the user
+ * opens it in a tab. Its handlers outlive that, so its end is still heard.
  */
 export interface AskRunChild {
   askId: string;
@@ -30,8 +30,13 @@ export interface AskRunChild {
   startedAt: number;
   status: 'running' | 'success' | 'error';
   exitCode?: number;
-  runner: RegisteredTerminal;
-  /** Set once it is opened in a tab: that panel follows the run from then on. */
+  endedAt?: number;
+  /** What it printed, kept for the user once it has ended and its PTY is gone. */
+  output?: string;
+  /** The tab it was opened in, which holds its runner from then on. */
+  panelId?: string;
+  /** Null once it has ended outside a tab. */
+  runner: RegisteredTerminal | null;
   panel?: { onData(data: string): void; onExit(exitCode: number): void };
 }
 

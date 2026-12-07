@@ -258,7 +258,7 @@ function restamped(nodes: ChatNode[], node: ChatNode): ChatNode {
 }
 
 /** Made by Ouijit as they happen, so no agent's record of the conversation holds them. */
-const OUIJIT_KINDS = new Set<ChatNode['kind']>(['notice', 'request']);
+const OUIJIT_KINDS = new Set<ChatNode['kind']>(['notice', 'request', 'ask']);
 
 /**
  * The transcript an agent's record of the conversation gives, in the record's

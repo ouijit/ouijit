@@ -45,20 +45,27 @@ export async function runApprovedAsk({
     status: 'running',
   };
   let child: AskRunChild | null = null;
-  // The first command to end is the ask's: the shell it ran in stays, as a runner's does.
+  // The first command to end is the ask's. Outside a tab nothing more runs there, so its shell goes.
   const end = (exitCode: number | null, reading: 'now' | 'once-written') => {
-    if (!child || child.status !== 'running') return;
-    child.status = exitCode === 0 ? 'success' : 'error';
-    if (exitCode != null) child.exitCode = exitCode;
-    if (instance.askRuns.has(askId)) syncAskRuns(instance);
-    const { runner } = child;
-    const report = () =>
-      void window.api.cliAsks.ended(askId, {
-        exitCode,
-        output: privately ? '' : bufferText(runner.xterm, ASK_OUTPUT_LINES),
-      });
-    if (reading === 'now') report();
-    else runner.xterm.write('', report);
+    const ending = child;
+    if (!ending?.runner || ending.status !== 'running') return;
+    const runner = ending.runner;
+    ending.status = exitCode === 0 ? 'success' : 'error';
+    if (exitCode != null) ending.exitCode = exitCode;
+    ending.endedAt = Date.now();
+    const finish = () => {
+      const output = bufferText(runner.xterm, ASK_OUTPUT_LINES);
+      void window.api.cliAsks.ended(askId, { exitCode, output: privately ? '' : output });
+      if (ending.panelId) instance.askRuns.delete(askId);
+      else {
+        ending.output = output;
+        ending.runner = null;
+        if (reading === 'once-written') runner.dispose();
+      }
+      syncAskRuns(instance);
+    };
+    if (reading === 'now') finish();
+    else runner.xterm.write('', finish);
   };
   const runner = await spawnRunnerPty(
     instance,
@@ -87,11 +94,11 @@ export function askRunTerminal(ptyId: string, askId: string): RegisteredTerminal
   return terminalInstances.get(ptyId)?.askRuns.get(askId)?.runner ?? null;
 }
 
-/** Moves a run into a runner tab on its card, the same PTY, still reporting its end. The tab's id, or null. */
+/** Moves a running ask into a runner tab on its card, the same PTY, still reporting its end. The tab's id, or null. */
 export function openAskRunInTab(ptyId: string, askId: string): string | null {
   const instance = terminalInstances.get(ptyId);
   const child = instance?.askRuns.get(askId);
-  if (!instance || !child) return null;
+  if (!instance || !child?.runner || child.panelId) return null;
   const panelId = instance.addRunnerPanel(
     { name: child.name, command: child.command, sandbox: child.sandbox, env: NO_PAGER, private: child.private },
     true,
@@ -99,13 +106,21 @@ export function openAskRunInTab(ptyId: string, askId: string): string | null {
   instance.updatePanel(panelId, { status: child.status, exitCode: child.exitCode });
   instance.setRunnerChild(panelId, child.runner);
   child.panel = runnerPanelHandlers(instance, panelId);
-  instance.askRuns.delete(askId);
+  child.panelId = panelId;
   syncAskRuns(instance);
   return panelId;
 }
 
-/** Ends a run beside its card; its record hears however its PTY exits. */
+/** Ends a running ask; its record hears however its PTY exits. */
 export function stopAskRun(ptyId: string, askId: string): void {
   const runner = askRunTerminal(ptyId, askId);
   if (runner) window.api.pty.kill(runner.ptyId);
+}
+
+export function dismissAskRun(ptyId: string, askId: string): void {
+  const instance = terminalInstances.get(ptyId);
+  const child = instance?.askRuns.get(askId);
+  if (!instance || !child || child.status === 'running') return;
+  instance.askRuns.delete(askId);
+  syncAskRuns(instance);
 }
