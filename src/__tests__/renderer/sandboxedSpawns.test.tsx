@@ -28,6 +28,8 @@ vi.mock('../../components/terminal/terminalReact', () => {
     panels: Array<Record<string, unknown> & { id: string }> = [];
     runnerChildren = new Map<string, unknown>();
     runnerSpawning = new Set<string>();
+    askRuns = new Map<string, unknown>();
+    pushDisplayState = vi.fn();
     xterm = { cols: 80, rows: 24, writeln: vi.fn(), focus: vi.fn() };
     surface = 'terminal';
     focus() {
@@ -126,7 +128,7 @@ describe('sandboxed spawns', () => {
     const approved = (ask: AskRun, privately: boolean) =>
       runApprovedAsk({ askId: 'ask-1', fromPtyId: 'home-1', ask, privately });
     await approved({ command: 'git push', cwd: '/chat' }, false);
-    expect(sandboxOfLastSpawn()).toBeUndefined();
+    expect(sandboxOfLastSpawn()).toBe('none');
 
     // A shell the user opens on its ask is on the host, or where the ask said, and is the asker's to read.
     expect(await approved({ command: '/bin/zsh', cwd: '/chat', shell: true }, true)).toEqual({

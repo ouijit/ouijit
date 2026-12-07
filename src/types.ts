@@ -358,6 +358,8 @@ export interface PtySpawnOptions {
   isRunner?: boolean;
   /** Parent PTY ID if this is a runner (for session restoration) */
   parentPtyId?: PtyId;
+  /** The ask a runner runs, which no panel holds. */
+  askId?: string;
   env?: Record<string, string>;
   /** Omitted is a host shell. */
   sandbox?: SandboxPlacement;
@@ -392,6 +394,7 @@ export interface ActiveSession {
   worktreePath?: string;
   isRunner?: boolean;
   parentPtyId?: PtyId;
+  askId?: string;
   sandbox?: SandboxSpec;
 }
 

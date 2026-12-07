@@ -346,8 +346,8 @@ ouijit ask get <id>                           # the same, for an ask you made, a
 
 The ask opens over this terminal's card, and while the user is elsewhere it
 shows as a toast. They read the exact command and press Run
-or Decline; nothing runs before that. It runs in a panel
-on this terminal, in its worktree. With --wait the reply comes once they
+or Decline; nothing runs before that. It runs on this
+terminal's card, in its worktree. With --wait the reply comes once they
 decline or it finishes; without it, the reply is pending at once, and
 ask get with its id says how it went. A chat that asked is told when it ends.
 Ask for what the sandbox stops, such as credentials, the network or signing,

@@ -48,6 +48,7 @@ interface ManagedPty {
   sandbox?: SandboxSpec;
   isRunner: boolean;
   parentPtyId?: PtyId;
+  askId?: string;
   // Array-based buffer for scroll history preservation (avoids string concatenation churn)
   outputChunks: string[];
   outputSize: number;
@@ -261,6 +262,7 @@ export async function spawnPty(
       ...(sandbox && { sandbox }),
       isRunner: options.isRunner || false,
       parentPtyId: options.parentPtyId,
+      ...(options.askId && { askId: options.askId }),
       outputChunks: [],
       outputSize: 0,
       maxBufferSize: MAX_BUFFER_SIZE,
@@ -378,6 +380,7 @@ export function getActiveSessions(): ActiveSession[] {
     worktreePath: managed.worktreePath,
     isRunner: managed.isRunner,
     parentPtyId: managed.parentPtyId,
+    ...(managed.askId && { askId: managed.askId }),
     sandbox: managed.sandbox,
   }));
 }

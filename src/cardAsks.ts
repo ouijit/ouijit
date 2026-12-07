@@ -14,18 +14,19 @@ export function answerFor(id: string, ask: AskRun): Promise<AskAnswer> {
 }
 
 /**
- * A command a terminal's or task chat's agent asks to run on the host. It
- * waits here for the user; approved, it runs in a runner on the card that
- * asked, which only the window can start, and the window reports its end.
+ * A command an agent asks to run outside its sandbox. It waits here for the
+ * user; approved, it runs beside the card that asked, which only the window
+ * can start, and the window reports its end.
  */
 export function holdCardAsk(
   from: string,
   ask: AskRun,
   message: string | undefined,
   onSettled: (answer: AskAnswer, quiet: boolean) => void,
+  sandboxed = false,
 ): string {
   const id = hold(
-    { kind: 'ask', from, ask, ...(message && { message }) },
+    { kind: 'ask', from, ask, ...(message && { message }), ...(sandboxed && { sandboxed }) },
     async (choice) => {
       if (choice.kind === 'decline') return;
       const ran = await cliAskRunRequest({ askId: id, fromPtyId: from, ask, privately: !!choice.privately });

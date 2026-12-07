@@ -617,51 +617,104 @@ function noteHookFailure(instance: RegisteredTerminal, panelId: string, exitCode
 }
 
 async function _spawnRunnerInner(instance: RegisteredTerminal, panelId: string): Promise<void> {
-  const path = instance.projectPath;
-
   const panel = instance.panels.find((p) => p.id === panelId);
   if (!panel || panel.kind !== 'runner' || (!panel.scriptCommand && !panel.shell)) {
     instance.updatePanel(panelId, { status: 'error' });
     return;
   }
   const commandStr = panel.scriptCommand ?? '';
-  const commandName = panel.scriptName ?? commandStr;
-  const hookType = panel.shell ? 'shell' : (panel.hookType ?? (panel.source === 'hook' ? 'run' : 'script'));
 
   // Opt-in: this runnable wants a solo instance, so clear an existing one first.
   // Pass panelId to spare this panel — its command is already set and would else
   // match and close itself.
   if (panel.restartIfRunning) {
-    killExistingCommandInstances(path, commandStr, instance.worktreePath, panelId);
+    killExistingCommandInstances(instance.projectPath, commandStr, instance.worktreePath, panelId);
   }
 
   // Reset the header to the command on (re)start; OSC titles refine it later.
   instance.updatePanel(panelId, { command: commandStr, status: 'running', exitCode: undefined });
 
+  const runner = await spawnRunnerPty(
+    instance,
+    {
+      name: panel.scriptName ?? commandStr,
+      command: commandStr,
+      hookType: panel.shell ? 'shell' : (panel.hookType ?? (panel.source === 'hook' ? 'run' : 'script')),
+      sandbox: panel.sandbox,
+      env: panel.env,
+    },
+    runnerPanelHandlers(instance, panelId),
+  );
+  if (!runner) {
+    instance.updatePanel(panelId, { status: 'error' });
+    return;
+  }
+  instance.setRunnerChild(panelId, runner);
+  instance.updatePanel(panelId, { status: 'running' });
+}
+
+export function runnerPanelHandlers(
+  instance: RegisteredTerminal,
+  panelId: string,
+): { onData(data: string): void; onExit(exitCode: number): void } {
+  return {
+    onData: (data) => {
+      for (const match of data.matchAll(/\x1b\]0;([^\x07]*)\x07/g)) {
+        if (match[1]) instance.updatePanel(panelId, { command: match[1] });
+      }
+      updateRunnerStatusFromOsc133(data, instance, panelId);
+    },
+    onExit: (exitCode) => {
+      instance.updatePanel(panelId, { status: exitCode === 0 ? 'success' : 'error', exitCode });
+      if (exitCode !== 0) noteHookFailure(instance, panelId, exitCode);
+    },
+  };
+}
+
+export interface RunnerSpec {
+  name: string;
+  command: string;
+  hookType: string;
+  sandbox?: SandboxPlacement;
+  env?: Record<string, string>;
+  askId?: string;
+}
+
+/**
+ * A runner's PTY beside `instance`, in its worktree, bound to `handlers`. It
+ * belongs to nothing until the caller puts it somewhere: a panel, or the
+ * card's ask runs. Null when the PTY did not start.
+ */
+export async function spawnRunnerPty(
+  instance: RegisteredTerminal,
+  spec: RunnerSpec,
+  handlers: { onData(data: string): void; onExit(exitCode: number): void; onDispose?: () => void },
+): Promise<OuijitTerminal | null> {
+  const path = instance.projectPath;
   const runner = new OuijitTerminal({
     projectPath: path,
-    label: commandName,
+    label: spec.name,
     isRunner: true,
-    sandbox: panel.sandbox,
+    sandbox: spec.sandbox,
+    onDispose: handlers.onDispose,
   });
-
   runner.openTerminal();
 
-  const cwd = instance.worktreePath || path;
   const spawnOptions: PtySpawnOptions = {
-    cwd,
+    cwd: instance.worktreePath || path,
     projectPath: path,
-    command: commandStr,
+    command: spec.command,
     cols: 80,
     rows: 24,
-    label: commandName,
+    label: spec.name,
     worktreePath: instance.worktreePath,
     isRunner: true,
     parentPtyId: instance.ptyId,
-    sandbox: panel.sandbox,
+    ...(spec.askId && { askId: spec.askId }),
+    sandbox: spec.sandbox,
     env: {
-      ...panel.env,
-      OUIJIT_HOOK_TYPE: hookType,
+      ...spec.env,
+      OUIJIT_HOOK_TYPE: spec.hookType,
       OUIJIT_PROJECT_PATH: path,
       ...(instance.worktreePath && { OUIJIT_WORKTREE_PATH: instance.worktreePath }),
       ...(instance.worktreeBranch && { OUIJIT_TASK_BRANCH: instance.worktreeBranch }),
@@ -677,35 +730,16 @@ async function _spawnRunnerInner(instance: RegisteredTerminal, panelId: string):
 
   try {
     const result = await window.api.pty.spawn(spawnOptions);
-
     if (!result.success || !result.ptyId) {
-      runner.xterm.writeln(`\x1b[31mFailed to start runner: ${result.error || 'Unknown error'}\x1b[0m`);
-      instance.updatePanel(panelId, { status: 'error' });
-      return;
+      actionsLog.warn('runner did not start', { parent: instance.ptyId, error: result.error });
+      return null;
     }
-
     terminalInstances.set(result.ptyId, runner);
-
-    runner.bind(result.ptyId, {
-      skipSideEffects: true,
-      onData: (data) => {
-        const oscMatches = data.matchAll(/\x1b\]0;([^\x07]*)\x07/g);
-        for (const match of oscMatches) {
-          if (match[1]) instance.updatePanel(panelId, { command: match[1] });
-        }
-        updateRunnerStatusFromOsc133(data, instance, panelId);
-      },
-      onExit: (exitCode) => {
-        instance.updatePanel(panelId, { status: exitCode === 0 ? 'success' : 'error', exitCode });
-        if (exitCode !== 0) noteHookFailure(instance, panelId, exitCode);
-      },
-    });
-
-    instance.setRunnerChild(panelId, runner);
-    instance.updatePanel(panelId, { status: 'running' });
+    runner.bind(result.ptyId, { skipSideEffects: true, onData: handlers.onData, onExit: handlers.onExit });
+    return runner;
   } catch (error) {
-    runner.xterm.writeln(`\x1b[31mError: ${error instanceof Error ? error.message : 'Unknown error'}\x1b[0m`);
-    instance.updatePanel(panelId, { status: 'error' });
+    actionsLog.warn('runner did not start', { parent: instance.ptyId, error: String(error) });
+    return null;
   }
 }
 
@@ -815,7 +849,12 @@ export async function reconnectOrphanedSessions(projectPath?: string): Promise<v
   );
 
   const mainSessions = relevant.filter((s) => !s.isRunner);
-  const runnerSessions = relevant.filter((s) => s.isRunner);
+  const runnerSessions = relevant.filter((s) => s.isRunner && !s.askId);
+  // What followed an ask run went with the window, so nothing would report its end.
+  for (const session of relevant.filter((s) => s.askId)) {
+    window.api.pty.kill(session.ptyId);
+    void window.api.cliAsks.ended(session.askId!, { exitCode: null, output: '' });
+  }
   const reattaching = new Set(mainSessions.map((s) => s.ptyId).filter((id) => !terminalInstances.has(id)));
 
   // Reconnect main terminals first, so runner parents exist before runners

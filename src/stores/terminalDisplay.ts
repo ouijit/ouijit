@@ -3,6 +3,17 @@ import type { SandboxProviderId } from '../sandbox/types';
 import type { TerminalPanel } from '../components/terminal/panelTypes';
 import type { TaskSurface } from '../chat/preferences';
 
+/** An ask running beside the card, in no panel; its xterm is `askRunTerminal`'s. */
+export interface AskRunView {
+  askId: string;
+  name: string;
+  command: string;
+  private: boolean;
+  startedAt: number;
+  status: 'running' | 'success' | 'error';
+  exitCode?: number;
+}
+
 export type TerminalStatus = 'thinking' | 'ready' | 'success' | 'error';
 
 /** Renderable state pushed from OuijitTerminal class to React */
@@ -24,6 +35,7 @@ export interface TerminalDisplayState {
   activePanelId: string | null;
   /** Whether the active panel renders full-width or split with the xterm. */
   panelFullWidth: boolean;
+  askRuns: AskRunView[];
   /** Automatic diff takeover (header-driven, separate from the panel tabs). */
   diffPanelOpen: boolean;
   /** Where the diff has been asked to go, until it gets there. */
@@ -54,6 +66,7 @@ export const DEFAULT_DISPLAY_STATE: Omit<
   panels: [],
   activePanelId: null,
   panelFullWidth: false,
+  askRuns: [],
   diffPanelOpen: false,
   diffReveal: null,
   taskId: null,

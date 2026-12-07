@@ -1,38 +1,24 @@
-import { startRunner, startShell } from '../components/terminal/terminalActions';
+import { runnerPanelHandlers, spawnRunnerPty, startShell } from '../components/terminal/terminalActions';
 import { terminalInstances } from '../components/terminal/terminalRegistry';
+import { parseOsc133ExitCodes } from '../components/terminal/osc133';
 import { homePanelHost } from '../components/chat/homeChatPanels';
 import { isHomeChat } from '../stores/homeChatStore';
 import { bufferText } from '../components/terminal/terminalText';
-import { useTerminalStore } from '../stores/terminalStore';
-import type { AskRunEnd, CliAskOp, CliAskResponse } from '../types';
+import type { AskRunChild, RegisteredTerminal } from '../components/terminal/terminalTypes';
+import type { CliAskOp, CliAskResponse } from '../types';
 import { ASK_OUTPUT_LINES, NO_PAGER } from '../askOutput';
 
-/** Resolves once the runner's command has finished, or its panel has closed, which ends it. */
-function runEnd(ptyId: string, panelId: string): Promise<AskRunEnd> {
-  return new Promise((resolve) => {
-    let stop = () => {};
-    const check = () => {
-      const panel = useTerminalStore.getState().displayStates[ptyId]?.panels.find((p) => p.id === panelId);
-      if (panel?.kind !== 'runner') {
-        stop();
-        resolve({ exitCode: null, output: '' });
-      } else if (panel.status === 'success' || panel.status === 'error') {
-        stop();
-        const child = terminalInstances.get(ptyId)?.runnerChildren.get(panelId);
-        resolve({
-          exitCode: panel.exitCode ?? null,
-          output: child && !panel.private ? bufferText(child.xterm, ASK_OUTPUT_LINES) : '',
-        });
-      }
-    };
-    stop = useTerminalStore.subscribe(check);
-    check();
+function syncAskRuns(instance: RegisteredTerminal): void {
+  instance.pushDisplayState({
+    askRuns: [...instance.askRuns.values()].map(
+      ({ runner: _runner, panel: _panel, sandbox: _sandbox, ...view }) => view,
+    ),
   });
 }
 
 /**
- * Start an ask the user approved in a runner on the card that asked, and
- * report its end once it comes. A shell opens beside the card instead.
+ * Start an ask the user approved beside the card that asked, in no panel, and
+ * report its end once it comes. A shell opens in a tab instead.
  */
 export async function runApprovedAsk({
   askId,
@@ -46,17 +32,80 @@ export async function runApprovedAsk({
     const shell = await startShell(fromPtyId, ask.sandbox ?? 'none', { private: privately, askedBy: fromPtyId });
     return shell ? { ok: true, started: 'opened' } : { ok: false, error: 'No card to open a shell on' };
   }
-  const panelId = await startRunner(
-    fromPtyId,
+  const instance = terminalInstances.get(fromPtyId);
+  if (!instance) return { ok: false, error: 'No card to run it on' };
+
+  const run: Omit<AskRunChild, 'runner'> = {
+    askId,
+    name: ask.scriptName ?? ask.command,
+    command: ask.runCommand ?? ask.command,
+    private: privately,
+    sandbox: ask.sandbox ?? 'none',
+    startedAt: Date.now(),
+    status: 'running',
+  };
+  let child: AskRunChild | null = null;
+  // The first command to end is the ask's: the shell it ran in stays, as a runner's does.
+  const end = (exitCode: number | null, reading: 'now' | 'once-written') => {
+    if (!child || child.status !== 'running') return;
+    child.status = exitCode === 0 ? 'success' : 'error';
+    if (exitCode != null) child.exitCode = exitCode;
+    if (instance.askRuns.has(askId)) syncAskRuns(instance);
+    const { runner } = child;
+    const report = () =>
+      void window.api.cliAsks.ended(askId, {
+        exitCode,
+        output: privately ? '' : bufferText(runner.xterm, ASK_OUTPUT_LINES),
+      });
+    if (reading === 'now') report();
+    else runner.xterm.write('', report);
+  };
+  const runner = await spawnRunnerPty(
+    instance,
+    { name: run.name, command: run.command, hookType: 'script', sandbox: run.sandbox, env: NO_PAGER, askId },
     {
-      name: ask.scriptName ?? ask.command,
-      command: ask.runCommand ?? ask.command,
-      env: NO_PAGER,
-      private: privately,
+      onData: (data) => {
+        const codes = parseOsc133ExitCodes(data);
+        if (codes.length > 0) end(codes[codes.length - 1], 'once-written');
+        child?.panel?.onData(data);
+      },
+      onExit: (exitCode) => {
+        end(exitCode, 'once-written');
+        child?.panel?.onExit(exitCode);
+      },
+      onDispose: () => end(null, 'now'),
     },
-    ask.sandbox ?? 'none',
   );
-  if (!panelId) return { ok: false, error: 'No card to run it on' };
-  void runEnd(fromPtyId, panelId).then((run) => window.api.cliAsks.ended(askId, run));
+  if (!runner) return { ok: false, error: 'The run did not start' };
+  child = { ...run, runner };
+  instance.askRuns.set(askId, child);
+  syncAskRuns(instance);
   return { ok: true, started: 'running' };
+}
+
+export function askRunTerminal(ptyId: string, askId: string): RegisteredTerminal | null {
+  return terminalInstances.get(ptyId)?.askRuns.get(askId)?.runner ?? null;
+}
+
+/** Moves a run into a runner tab on its card, the same PTY, still reporting its end. The tab's id, or null. */
+export function openAskRunInTab(ptyId: string, askId: string): string | null {
+  const instance = terminalInstances.get(ptyId);
+  const child = instance?.askRuns.get(askId);
+  if (!instance || !child) return null;
+  const panelId = instance.addRunnerPanel(
+    { name: child.name, command: child.command, sandbox: child.sandbox, env: NO_PAGER, private: child.private },
+    true,
+  );
+  instance.updatePanel(panelId, { status: child.status, exitCode: child.exitCode });
+  instance.setRunnerChild(panelId, child.runner);
+  child.panel = runnerPanelHandlers(instance, panelId);
+  instance.askRuns.delete(askId);
+  syncAskRuns(instance);
+  return panelId;
+}
+
+/** Ends a run beside its card; its record hears however its PTY exits. */
+export function stopAskRun(ptyId: string, askId: string): void {
+  const runner = askRunTerminal(ptyId, askId);
+  if (runner) window.api.pty.kill(runner.ptyId);
 }

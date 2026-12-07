@@ -17,6 +17,24 @@ export interface RunnerPanelScript {
   askedBy?: string;
 }
 
+/**
+ * An approved ask running beside its asker's card, in no panel, until the
+ * user opens it in a tab. Its handlers outlive that, so its end is still heard.
+ */
+export interface AskRunChild {
+  askId: string;
+  name: string;
+  command: string;
+  private: boolean;
+  sandbox: SandboxPlacement;
+  startedAt: number;
+  status: 'running' | 'success' | 'error';
+  exitCode?: number;
+  runner: RegisteredTerminal;
+  /** Set once it is opened in a tab: that panel follows the run from then on. */
+  panel?: { onData(data: string): void; onExit(exitCode: number): void };
+}
+
 export interface RegisteredTerminal {
   ptyId: PtyId;
   readonly projectPath: string;
@@ -42,6 +60,7 @@ export interface RegisteredTerminal {
   diffPanelOpen: boolean;
   runnerChildren: Map<string, RegisteredTerminal>;
   runnerSpawning: Set<string>;
+  askRuns: Map<string, AskRunChild>;
   covered: boolean;
   diffBase?: string;
   gitFileStatus: GitFileStatus | null;

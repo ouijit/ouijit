@@ -7,7 +7,7 @@ import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { BrowserWindow } from 'electron';
+import { ipcMain, type BrowserWindow } from 'electron';
 import { startHookServer, stopHookServer, CLI_REFERENCE } from '../../../hookServer';
 import { getApiPort } from '../../../apiPort';
 import { getCliReferencePath } from '../../../cliReferencePath';
@@ -26,7 +26,9 @@ import { getSessionSpawnContext } from '../../../sessions';
 import { defaultSandboxSettingKey, sandboxCliAccessSettingKey, type SandboxSpec } from '../../../sandbox/types';
 import { installHomeChatWakes } from '../../../chat/wake';
 import { getNonoProfile } from '../../../sandbox/nono/config';
-import { decide, decisions } from '../../../decisions';
+import { decide, decisions, ended } from '../../../decisions';
+import { initCliPanels } from '../../../cliPanels';
+import type { CliAskOp } from '../../../types';
 import { HOME_CHAT_SETTING_KEYS, type HomeChatState } from '../../../chat/preferences';
 import { transcriptText, type ChatSnapshot, type UserMessageNode } from '../../../chat/model';
 import { loadCassette, loadCassettes, replayingSpawn } from './cassette';
@@ -50,6 +52,7 @@ const originalPath = process.env.PATH;
 let repo: string;
 let chat: string;
 let token: string;
+let respond: Parameters<typeof ipcMain.handle>[1];
 
 async function api(method: string, route: string, body?: Record<string, unknown>) {
   const res = await fetch(`http://127.0.0.1:${getApiPort()}/api/${route}`, {
@@ -98,6 +101,8 @@ beforeAll(async () => {
   installHomeChatWakes();
   installHomeChat();
   await startHookServer(window);
+  initCliPanels(window);
+  respond = vi.mocked(ipcMain.handle).mock.calls.find(([channel]) => channel === 'cli-asks:respond')![1];
   const home = await startHomeChat();
   chat = home.info.id;
   await until(() => chatHost.snapshot(chat)?.info.status === 'idle', 'Chat to start');
@@ -157,12 +162,18 @@ describe('what Chat can do', () => {
     expect((await api('DELETE', `tasks/2?${project}`)).status).toBe(200);
     expect(await getTaskByNumber(repo, 2)).toBeFalsy();
 
-    // A command it asks to run on the host waits for the user, and the answer comes back to it.
+    // A command it asks to run on the host waits for the user, runs beside it in the window as any
+    // card's ask does, and the answer comes back to it.
     const asking = api('POST', 'ask/run', { argv: ['echo', 'from the host'], wait: true });
     const ask = await until(() => decisions().find((d) => d.kind === 'ask'), 'the ask');
     expect(ask).toMatchObject({ from: chat, ask: { command: "echo 'from the host'" } });
     expect(ask.sandboxed).toBeUndefined();
-    await decide(ask.id, { kind: 'run' });
+    const deciding = decide(ask.id, { kind: 'run' });
+    const op = await until(() => pushes.find(([channel]) => channel === 'cli:ask-op')?.[1] as CliAskOp, 'the run');
+    expect(op).toMatchObject({ askId: ask.id, fromPtyId: chat, ask: { command: "echo 'from the host'" } });
+    await respond({} as never, op.requestId, { ok: true, started: 'running' });
+    await deciding;
+    ended(ask.id, { exitCode: 0, output: 'from the host' });
     expect((await asking).data).toMatchObject({ status: 'exited', exitCode: 0, output: 'from the host' });
     expect(decisions()).toEqual([]);
 

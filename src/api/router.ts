@@ -128,7 +128,7 @@ import {
   wakeForAsk,
 } from '../chat/wake';
 import { addExistingProject, createAndRegisterProject } from '../services/projectRegistration';
-import { holdAsk, tellAsker } from '../chat/decisions';
+import { tellAsker } from '../chat/decisions';
 import { answerFor, holdCardAsk, holdOpen } from '../cardAsks';
 import { askRecord, isHeld } from '../decisions';
 import { typedPush } from '../ipc/helpers';
@@ -511,17 +511,12 @@ function askMessage(r: ParsedRequest): string | undefined {
 
 async function askUser(r: ParsedRequest, ask: AskRun) {
   const message = askMessage(r);
-  let id: string;
-  // A command for the host that Chat asks runs here, with no panel; a shell, or anything in a sandbox, opens beside it.
-  if (callerIsHomeChat(r.auth.ptyId) && !ask.shell && !ask.sandbox) {
-    // The token cannot say: a sandbox at Whole board is served as the host.
-    const sandboxed = chatHost.snapshot(r.auth.ptyId)?.info.sandbox != null;
-    id = holdAsk(r.auth.ptyId, ask, message, sandboxed);
-  } else {
-    const from = callerTerminal(r.auth.ptyId);
-    id = holdCardAsk(from, ask, message, tellAsker(from, ask, message));
-    void wakeForAsk(r.auth.ptyId, ask.command, message ?? '', () => isHeld(id));
-  }
+  const from = callerTerminal(r.auth.ptyId);
+  const chat = callerIsHomeChat(r.auth.ptyId);
+  // The token cannot say: a sandbox at Whole board is served as the host.
+  const sandboxed = chat && chatHost.snapshot(r.auth.ptyId)?.info.sandbox != null;
+  const id = holdCardAsk(from, ask, message, tellAsker(from, ask, message), sandboxed);
+  if (!chat) void wakeForAsk(r.auth.ptyId, ask.command, message ?? '', () => isHeld(id));
   return { command: ask.command, cwd: ask.cwd, ...(await answerFor(id, ask)) };
 }
 

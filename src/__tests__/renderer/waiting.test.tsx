@@ -1,29 +1,18 @@
-import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { Terminal } from '@xterm/headless';
 
 import { WaitingDialog } from '../../components/waiting/WaitingDialog';
 import { WaitingCards } from '../../components/waiting/WaitingCards';
 import { ToastContainer } from '../../components/ui/ToastContainer';
-import { installCliAskListener } from '../../services/cliAskListener';
 import { listenForDecisions } from '../../services/decisions';
-import { terminalInstances } from '../../components/terminal/terminalRegistry';
-import type { OuijitTerminal } from '../../components/terminal/terminalReact';
 import { useAppStore } from '../../stores/appStore';
 import { useWaitingStore } from '../../stores/waitingStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
-import { startRunner } from '../../components/terminal/terminalActions';
 import { DEFAULT_DISPLAY_STATE, useTerminalStore } from '../../stores/terminalStore';
-import type { AskRun, CliAskOp, Decision, TaskWithWorkspace } from '../../types';
+import type { AskRun, Decision, TaskWithWorkspace } from '../../types';
 
 vi.mock('electron-log/renderer', () => ({
   default: { scope: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) },
-}));
-
-// A runner spawns a PTY, which jsdom cannot.
-vi.mock('../../components/terminal/terminalActions', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../components/terminal/terminalActions')>()),
-  startRunner: vi.fn(),
 }));
 
 const PROJECT = '/code/alpha';
@@ -91,61 +80,7 @@ function heldAsks() {
   return { ask, decided };
 }
 
-/** The main process handing the window an approved ask to run on the card that asked. */
-function approvedAsks() {
-  let send: (op: CliAskOp) => void = () => {};
-  vi.mocked(window.api.cliAsks.onOp).mockImplementation((cb) => {
-    send = cb;
-    return () => {};
-  });
-  vi.mocked(window.api.cliAsks.respond).mockClear();
-  vi.mocked(window.api.cliAsks.ended).mockClear();
-  installCliAskListener();
-  let requestId = 0;
-  const reply = (id: number) => vi.mocked(window.api.cliAsks.respond).mock.calls.find(([r]) => r === id)?.[1];
-  const ended = (askId: string) => vi.mocked(window.api.cliAsks.ended).mock.calls.find(([a]) => a === askId)?.[1];
-  const run = (ask: Partial<AskRun> & { command: string }, privately = false) => {
-    const id = ++requestId;
-    const askId = `ask-${id}`;
-    send({ requestId: id, askId, fromPtyId: 'pty-agent', ask: { cwd: '/wt/T-14', wait: true, ...ask }, privately });
-    return { id, askId };
-  };
-  return { run, reply, ended };
-}
-
-/** A runner on the agent's terminal that prints `line` and ends with `exitCode`, private if it was started so. */
-function runner(line: string) {
-  const xterm = new Terminal({ cols: 40, rows: 5, allowProposedApi: true });
-  xterm.write(`${line}\r\n`);
-  terminalInstances.set('pty-agent', {
-    worktreePath: '/wt/T-14',
-    panels: [],
-    runnerChildren: new Map([['panel-1', { xterm }]]),
-  } as unknown as OuijitTerminal);
-  return (status: string, exitCode?: number) =>
-    act(() =>
-      useTerminalStore.setState((s) => ({
-        displayStates: {
-          ...s.displayStates,
-          'pty-agent': {
-            ...s.displayStates['pty-agent'],
-            panels: [
-              {
-                id: 'panel-1',
-                kind: 'runner',
-                status,
-                exitCode,
-                private: vi.mocked(startRunner).mock.calls.at(-1)?.[1]?.private,
-              } as never,
-            ],
-          },
-        },
-      })),
-    );
-}
-
 beforeEach(() => {
-  vi.mocked(startRunner).mockReset();
   useWaitingStore.setState({ items: [], shownOn: {} });
   useHomeChatStore.setState({ following: {} });
   useAppStore.setState({
@@ -169,8 +104,6 @@ beforeEach(() => {
     },
   });
 });
-
-afterEach(() => terminalInstances.delete('pty-agent'));
 
 describe('what an agent leaves for the user', () => {
   test('from a terminal whose card is open, it shows over that card, script and all, and only answering closes it', async () => {
@@ -214,45 +147,6 @@ describe('what an agent leaves for the user', () => {
     screen.getByLabelText('xterm pty-agent').focus();
     fireEvent.keyDown(document, { key: 'Enter', metaKey: true, ctrlKey: true });
     expect(decided(test)).toEqual({ kind: 'run', privately: false });
-  });
-
-  test('approved, it starts in a runner on the card that asked, and the window reports how the run ended', async () => {
-    const finish = runner('signed 3 binaries');
-    vi.mocked(startRunner).mockResolvedValue('panel-1');
-    const { run, reply, ended } = approvedAsks();
-
-    finish('running');
-    const sign = run({ command: './scripts/sign.sh --all', runCommand: '/data/ask-runs/1/sign.sh --all' });
-    await waitFor(() => expect(reply(sign.id)).toEqual({ ok: true, started: 'running' }));
-    expect(startRunner).toHaveBeenCalledWith(
-      'pty-agent',
-      {
-        name: './scripts/sign.sh --all',
-        command: '/data/ask-runs/1/sign.sh --all',
-        env: expect.objectContaining({ PAGER: 'cat', GH_PAGER: 'cat', GIT_PAGER: 'cat' }),
-        private: false,
-      },
-      'none',
-    );
-    expect(ended(sign.askId)).toBeUndefined();
-    finish('success', 0);
-    await waitFor(() =>
-      expect(ended(sign.askId)).toEqual({ exitCode: 0, output: expect.stringContaining('signed 3 binaries') }),
-    );
-
-    // Run privately, the window reports how it ended and nothing it printed.
-    finish('running');
-    const token = run({ command: 'gh auth token' }, true);
-    await waitFor(() =>
-      expect(startRunner).toHaveBeenLastCalledWith('pty-agent', expect.objectContaining({ private: true }), 'none'),
-    );
-    finish('success', 0);
-    await waitFor(() => expect(ended(token.askId)).toEqual({ exitCode: 0, output: '' }));
-
-    // A card that cannot run it says so.
-    vi.mocked(startRunner).mockResolvedValue(null);
-    const gone = run({ command: 'npm run lint' });
-    await waitFor(() => expect(reply(gone.id)).toEqual({ ok: false, error: 'No card to run it on' }));
   });
 
   test('from a terminal with no card open, it is a toast until answered, and still waits on its card once the toast is closed', async () => {

@@ -118,7 +118,6 @@ export function cliTerminalRequest(op: Omit<CliTerminalOp, 'requestId'>): Promis
   });
 }
 
-/** How long `ask run --wait` holds its request open before answering that the run is still pending. */
 /** Start an ask the user approved in a runner on its card; the window reports the run's end on its own. */
 export function cliAskRunRequest(op: Omit<CliAskOp, 'requestId'>): Promise<CliAskResponse> {
   return request((window, requestId) => typedPush(window, 'cli:ask-op', { requestId, ...op }), {

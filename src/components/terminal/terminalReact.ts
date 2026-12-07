@@ -32,7 +32,7 @@ import { diffBaseSettingKey } from '../../diffSource';
 import { parseOsc133ExitCodes } from './osc133';
 import type { TerminalPanel, RunnerPanel, BrowserPanel } from './panelTypes';
 import { terminalInstances } from './terminalRegistry';
-import type { RegisteredTerminal, RunnerPanelScript } from './terminalTypes';
+import type { AskRunChild, RegisteredTerminal, RunnerPanelScript } from './terminalTypes';
 
 // ── Idle fallback timer constants ────────────────────────────────────
 const IDLE_FALLBACK_MS = 3000;
@@ -63,6 +63,8 @@ export interface TerminalOptions {
   surface?: TaskSurface;
   /** The agent a chat card's conversation belongs to. */
   chatAgent?: ChatAgentId;
+  /** Called as it is disposed, while its xterm can still be read; its PTY's exit is no longer heard after. */
+  onDispose?: () => void;
 }
 
 /** How long to leave an auto-close terminal visible on success before closing. */
@@ -230,6 +232,7 @@ subscribeTheme(() => {
     for (const child of instance.runnerChildren.values()) {
       child.xterm.options.theme = theme;
     }
+    for (const run of instance.askRuns.values()) run.runner.xterm.options.theme = theme;
   }
 });
 
@@ -440,6 +443,7 @@ export class OuijitTerminal implements RegisteredTerminal {
   worktreeBranch?: string;
   mergeTarget?: string;
   private readonly closeOnSuccess: ((ptyId: PtyId) => void) | undefined;
+  private readonly onDispose: (() => void) | undefined;
   /** Guards against scheduling the auto-close timer twice when both the OSC
    *  133;D path and the PTY-exit path fire for the same successful command. */
   private autoCloseScheduled = false;
@@ -456,6 +460,7 @@ export class OuijitTerminal implements RegisteredTerminal {
   runnerChildren = new Map<string, OuijitTerminal>();
   /** Guards against double-spawn per runner panel. */
   runnerSpawning = new Set<string>();
+  askRuns = new Map<string, AskRunChild>();
 
   // ── Diff (automatic, header-driven — not a user-managed panel tab) ──
   diffPanelOpen = false;
@@ -498,6 +503,7 @@ export class OuijitTerminal implements RegisteredTerminal {
     this.worktreeBranch = opts.worktreeBranch;
     this.mergeTarget = opts.mergeTarget;
     this.closeOnSuccess = opts.closeOnSuccess;
+    this.onDispose = opts.onDispose;
     this.surface = opts.surface ?? 'terminal';
     this.chatAgent = opts.chatAgent ?? null;
     void restoreDiffBase(this);
@@ -742,11 +748,14 @@ export class OuijitTerminal implements RegisteredTerminal {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.onDispose?.();
 
     // Kill all runner children first
     for (const child of this.runnerChildren.values()) child.dispose();
     this.runnerChildren.clear();
     this.runnerSpawning.clear();
+    for (const run of this.askRuns.values()) run.runner.dispose();
+    this.askRuns.clear();
 
     // A chat's transcript outlives its card; only the agent process stops.
     if (this.ptyId && this.surface === 'chat') {
