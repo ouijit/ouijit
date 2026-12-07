@@ -1,13 +1,38 @@
 <div class="download-buttons">
   <a
     href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-arm64.dmg"
-    class="btn btn-primary">Download for macOS (Apple Silicon)</a>
+    class="btn btn-primary"
+    data-mac-primary>Download for macOS (Apple Silicon)</a>
   <a
     href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-x64.dmg"
     class="btn btn-secondary">macOS (Intel)</a>
-  <a href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-linux-x64.zip" class="btn btn-secondary"
-    >Linux</a>
+  <div class="install-command">
+    <span class="install-command-label">Linux</span>
+    <code>curl -fsSL https://ouijit.com/install.sh | sh</code>
+    <button type="button" class="install-command-copy" aria-label="Copy the Linux install command">Copy</button>
+  </div>
 </div>
 <div class="mobile-cta">
   <div class="mobile-cta-note" role="note">View on desktop to download</div>
 </div>
+
+<script>
+  const linux = navigator.userAgent.includes('Linux') && !navigator.userAgent.includes('Android');
+  for (const group of document.querySelectorAll<HTMLElement>('.download-buttons')) {
+    if (linux) {
+      group.classList.add('is-linux');
+      group.querySelector('[data-mac-primary]')?.classList.replace('btn-primary', 'btn-secondary');
+    }
+    const command = group.querySelector('.install-command code')?.textContent ?? '';
+    const copy = group.querySelector<HTMLButtonElement>('.install-command-copy');
+    copy?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(command);
+        copy.textContent = 'Copied';
+      } catch {
+        copy.textContent = "Couldn't copy";
+      }
+      setTimeout(() => (copy.textContent = 'Copy'), 1500);
+    });
+  }
+</script>

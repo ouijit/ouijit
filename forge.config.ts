@@ -5,10 +5,11 @@ import { MakerDeb } from '@electron-forge/maker-deb';
 import { MakerDMG } from '@electron-forge/maker-dmg';
 import { VitePlugin } from '@electron-forge/plugin-vite';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
-import { FuseV1Options, FuseVersion } from '@electron/fuses';
+import { FuseV1Options, FuseVersion, flipFuses } from '@electron/fuses';
 import { PublisherGitHub } from '@electron-forge/publisher-github';
 import path from 'path';
 import fs from 'fs';
+import { execFileSync } from 'child_process';
 import { resolveSigningIdentity, notarizeAllowingUnstapled, notarizeDMGs } from './forge.dmg';
 
 const dmgSigningIdentity = resolveSigningIdentity();
@@ -181,9 +182,33 @@ const config: ForgeConfig = {
         await notarizeDMGs(result.artifacts);
       }
 
+      // What the Linux install script and `ouijit update` download: tar is on
+      // every distro, where unzip is missing from minimal Fedora and Arch.
+      for (const result of makeResults) {
+        if (result.platform !== 'linux' || result.artifacts.some((a) => a.endsWith('.tar.gz'))) continue;
+        const name = `ouijit-linux-${result.arch}`;
+        const outDir = path.resolve(__dirname, 'out');
+        if (!fs.existsSync(path.join(outDir, name, 'ouijit'))) throw new Error(`No packaged ${name} to archive`);
+        const tarball = path.join(outDir, 'make', 'tarball', 'linux', result.arch, `${name}.tar.gz`);
+        fs.mkdirSync(path.dirname(tarball), { recursive: true });
+        execFileSync('tar', ['-czf', tarball, '--owner=0', '--group=0', '-C', outDir, name]);
+        console.log(`Archived ${name}.tar.gz`);
+        result.artifacts.push(tarball);
+      }
+
       return makeResults;
     },
     postPackage: async (_config, options) => {
+      // The ~/.local/bin/ouijit launcher runs the bundled CLI with this binary
+      // as node. Only on Linux: on macOS ELECTRON_RUN_AS_NODE would run any
+      // script with the app's signature and the camera and microphone it was granted.
+      if (options.platform === 'linux') {
+        await flipFuses(path.join(options.outputPaths[0], 'ouijit'), {
+          version: FuseVersion.V1,
+          [FuseV1Options.RunAsNode]: true,
+        });
+      }
+
       // Only notarize macOS builds when not skipping
       if (options.platform !== 'darwin' || process.env.SKIP_NOTARIZE) {
         return;

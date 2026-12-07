@@ -30,6 +30,10 @@ import { registerAskCommands } from './commands/ask';
 import { registerTrashCommands } from './commands/trash';
 import { registerUpdateCommand } from './commands/update';
 
+// The Linux launcher runs this with the app's own Electron as node; a command
+// it spawns that inherited the variable would start as node too.
+delete process.env['ELECTRON_RUN_AS_NODE'];
+
 const program = new Command();
 
 program
@@ -73,8 +77,10 @@ registerUpdateCommand(program);
 
 // Command actions are async; parse() would let an API rejection surface as an
 // uncaught error with a raw stack trace. parseAsync + a single catch turns any
-// failure into a clean stderr message and a non-zero exit.
-program.parseAsync().catch((err: unknown) => {
+// failure into a clean stderr message and a non-zero exit. `from: 'node'`
+// because under Electron commander would otherwise take argv[1], the script,
+// for the first argument.
+program.parseAsync(process.argv, { from: 'node' }).catch((err: unknown) => {
   if (err instanceof ApiError) {
     if (err.status === 403) {
       return printError(forbiddenMessage(err.message, process.argv.slice(2)));

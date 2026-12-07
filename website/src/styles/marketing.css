@@ -207,6 +207,54 @@ body.marketing .nav-mobile a[aria-current] {
   justify-content: flex-start;
 }
 
+.install-command {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 6px 6px 22px;
+  border-radius: 9999px;
+  background: #19191b;
+  color: var(--color-text-primary);
+  font-size: 0.9375rem;
+}
+
+.download-buttons.is-linux .install-command {
+  order: -2;
+}
+
+/* Breaks the row after the command, so the macOS buttons sit below it. */
+.download-buttons.is-linux::after {
+  content: '';
+  order: -1;
+  flex-basis: 100%;
+  margin-top: -12px;
+}
+
+.install-command-label {
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.install-command code {
+  font-family: 'Iosevka Extended', 'SF Mono', Monaco, Menlo, monospace;
+  user-select: all;
+}
+
+.install-command-copy {
+  padding: 8px 16px;
+  border-radius: 9999px;
+  border: none;
+  background: #2a2a2e;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.install-command-copy:hover {
+  background: #343438;
+}
+
 .hero-fine-print {
   margin-top: 16px;
   font-size: 0.875rem;
