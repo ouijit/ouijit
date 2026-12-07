@@ -48,11 +48,6 @@ export function askHeadline(ask: PendingAsk): string {
   return ask.shell ? `asks to open a shell ${askPlace(ask)}` : `asks to run this ${askPlace(ask)}`;
 }
 
-/** A script is read in full before it runs, so where there is not room to show it, Run waits for the dialog. */
-export function needsReview(item: Waiting): boolean {
-  return item.kind === 'ask' && !!item.ask.file;
-}
-
 /** Where an item runs and what running it privately keeps back, and what its script was not seen to be. */
 export function useWaitingNote(item: Waiting): { note: string | null; risks: string[] } {
   const sandboxed = useTerminalStore((s) => isActiveSandbox(s.displayStates[item.from]?.sandboxProvider));

@@ -302,9 +302,9 @@ describe('what an agent leaves for the user', () => {
     fireEvent.click(within(move).getByRole('button', { name: 'Skip' }));
     expect(startHook).not.toHaveBeenCalled();
 
-    // A script is read before it runs, so its toast only leads to it. Closed, it still waits on its card.
+    // A script runs from its toast as well, or Go to leads to it in full. Closed, it still waits on its card.
     within(sign).getByText('Rate limit login');
-    expect(within(sign).queryByRole('button', { name: 'Run' })).toBeNull();
+    within(sign).getByRole('button', { name: 'Run' });
     within(sign).getByRole('button', { name: 'Go to' });
     fireEvent.click(within(sign).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(toasts()).toEqual([]));
@@ -382,7 +382,7 @@ describe('what an agent leaves for the user', () => {
     expect(command()).toBe('claude');
   });
 
-  test('in the chat that follows its task it is a card there, a script read in full before it runs, and a toast while that chat is off screen', async () => {
+  test('in the chat that follows its task it is a card there, its script a click away, and a toast while that chat is off screen', async () => {
     useHomeChatStore.setState({ following: { 'chat-plan': [{ projectPath: PROJECT, taskNumber: 14 }] } });
     const { rerender } = render(<ToastContainer />);
     const { ask, decided } = heldAsks();
@@ -411,27 +411,24 @@ describe('what an agent leaves for the user', () => {
     within(card).getByText(/Runs on your computer, outside its sandbox\. The script runs as it was when asked/);
     within(card).getByText('Script not shown in full.');
 
-    // A script runs only from where it is read in full; Esc puts the dialog back, still waiting.
-    expect(within(card).queryByRole('button', { name: 'Run' })).toBeNull();
+    // The script is a click away in full, and Esc puts it back, still waiting; it runs from the card all the same.
     fireEvent.click(within(card).getByRole('button', { name: 'Review script' }));
     expect(codeIn(screen.getByTestId('ask-file'))).toBe('codesign "$@"');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(decided(sign)).toBeUndefined();
-    fireEvent.click(within(card).getByRole('button', { name: 'Review script' }));
-    fireEvent.click(screen.getByTestId('waiting-run'));
-    expect(decided(sign)).toEqual({ kind: 'run', privately: false });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(within(card).getByRole('button', { name: 'Run privately' }));
+    expect(decided(sign)).toEqual({ kind: 'run', privately: true });
 
-    // A plain command takes every answer on the card.
+    // A plain command has no script to review.
     const token = ask('gh auth token');
     const plain = await waitFor(() => {
       const found = document.querySelector<HTMLElement>('[data-chat-decision]');
       if (!found?.textContent?.includes('gh auth token')) throw new Error('no card yet');
       return found;
     });
-    within(plain).getByRole('button', { name: 'Decline' });
-    fireEvent.click(within(plain).getByRole('button', { name: 'Run privately' }));
-    expect(decided(token)).toEqual({ kind: 'run', privately: true });
+    expect(within(plain).queryByRole('button', { name: 'Review script' })).toBeNull();
+    fireEvent.click(within(plain).getByRole('button', { name: 'Run' }));
+    expect(decided(token)).toEqual({ kind: 'run', privately: false });
   });
 });

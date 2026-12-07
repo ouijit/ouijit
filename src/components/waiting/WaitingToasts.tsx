@@ -5,7 +5,7 @@ import { openHomeChat } from '../chat/homeChatActions';
 import { Icon } from '../terminal/Icon';
 import { useAsker } from './WaitingDialog';
 import { usePlaceToGo, useToasted } from './placement';
-import { moveTitle, needsReview, useMovesOwnTask, useTaskName, waitingActions } from './waitingCopy';
+import { moveTitle, useMovesOwnTask, useTaskName, waitingActions } from './waitingCopy';
 
 /** What agents left that is shown nowhere on screen, until it is answered or its toast is closed. */
 export function WaitingToasts() {
@@ -22,7 +22,7 @@ function WaitingToast({ item }: { item: Waiting }) {
   const { hideToast } = useWaitingStore.getState();
   const place = usePlaceToGo(item);
   const actions = waitingActions(item);
-  const run = needsReview(item) ? null : actions.at(-1)!;
+  const run = actions.at(-1)!;
 
   return (
     <div
@@ -61,11 +61,9 @@ function WaitingToast({ item }: { item: Waiting }) {
         )}
       </div>
       <div className="pl-3.5 flex items-center gap-1.5">
-        {run && (
-          <button className={`${pill} bg-accent text-accent-ink hover:bg-accent-hover`} onClick={run.act}>
-            {run.label}
-          </button>
-        )}
+        <button className={`${pill} bg-accent text-accent-ink hover:bg-accent-hover`} onClick={run.act}>
+          {run.label}
+        </button>
         {item.kind === 'move' && (
           <button className={`${pill} bg-ink/[0.08] hover:bg-ink/[0.12]`} onClick={actions[0].act}>
             {actions[0].label}

@@ -5,7 +5,7 @@ import { useRevealGate } from '../chat/ChatTurns';
 import { DecisionCard } from '../chat/ChatRequest';
 import { ReviewDialog, useAsker } from './WaitingDialog';
 import { useWaitingAt } from './placement';
-import { askHeadline, moveTitle, needsReview, useTaskName, useWaitingNote, waitingActions } from './waitingCopy';
+import { askHeadline, moveTitle, useTaskName, useWaitingNote, waitingActions } from './waitingCopy';
 
 /** How many things a chat is waiting on the user for. */
 export function useWaitingCount(id: string): number {
@@ -26,8 +26,7 @@ function WaitingCard({ item, at }: { item: Waiting; at: string }) {
   const taskName = useTaskName(item);
   const { note, risks } = useWaitingNote(item);
   const [reviewing, setReviewing] = useState(false);
-  const review = needsReview(item);
-  const actions = waitingActions(item).filter((action) => !review || action.key === 'decline');
+  const actions = waitingActions(item);
   const title =
     item.kind === 'move' ? moveTitle(item, taskName) : `${ownHome ? 'Chat' : asker.name} ${askHeadline(item.ask)}`;
   return (
@@ -40,19 +39,12 @@ function WaitingCard({ item, at }: { item: Waiting; at: string }) {
             <button
               key={action.key}
               type="button"
-              className={
-                !review && index === actions.length - 1 ? 'btn-primary btn-compact' : 'btn-secondary btn-compact'
-              }
+              className={index === actions.length - 1 ? 'btn-primary btn-compact' : 'btn-secondary btn-compact'}
               onClick={action.act}
             >
               {action.label}
             </button>
           ))}
-          {review && (
-            <button type="button" className="btn-primary btn-compact" onClick={() => setReviewing(true)}>
-              Review script
-            </button>
-          )}
         </>
       }
     >
@@ -63,6 +55,15 @@ function WaitingCard({ item, at }: { item: Waiting; at: string }) {
           {note}
           {risks.length > 0 && <span className="text-error"> {risks.join('. ')}.</span>}
         </div>
+      )}
+      {item.kind === 'ask' && item.ask.file && (
+        <button
+          type="button"
+          className="self-start text-[12px] text-text-tertiary hover:text-text-primary transition-colors duration-100"
+          onClick={() => setReviewing(true)}
+        >
+          Review script
+        </button>
       )}
       {reviewing && <ReviewDialog item={item} onClose={() => setReviewing(false)} />}
     </DecisionCard>
