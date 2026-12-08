@@ -165,7 +165,7 @@ export function RunHookDialog({
               setMessage(e.target.value);
               autoResize(e);
             }}
-            rows={1}
+            rows={3}
           />
         </>
       )}
