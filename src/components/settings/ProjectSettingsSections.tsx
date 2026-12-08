@@ -12,10 +12,17 @@ import { LensList } from '../scripts/LensList';
 import { LensAgentRow } from '../scripts/LensAgentRow';
 import { SegmentedGroup, segmentAccent, segmentBase, segmentQuiet } from '../ui/SegmentedGroup';
 import { AgentPicker } from '../chat/AgentPicker';
-import { ChatTaskStartDialog } from '../dialogs/ChatTaskStartDialog';
+import { ChatHookDialog } from '../dialogs/ChatHookDialog';
 import { saveTaskOpening, useProjectConfig } from '../../stores/projectDataStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
-import { DEFAULT_TASK_OPENING, type TaskOpening, type TaskSurface } from '../../chat/preferences';
+import {
+  CHAT_HOOK_LABELS,
+  CHAT_HOOK_TYPES,
+  DEFAULT_TASK_OPENING,
+  type ChatHookType,
+  type TaskOpening,
+  type TaskSurface,
+} from '../../chat/preferences';
 
 const PANEL =
   'glass-bevel relative border border-bezel-panel rounded-[14px] overflow-hidden divide-y divide-separator bg-terminal-bg';
@@ -30,12 +37,9 @@ function Part({ title, description, children }: { title: string; description?: s
   );
 }
 
-const OPENING_HOOKS: HookEntry[] = [
+const LIFECYCLE_HOOKS: HookEntry[] = [
   { type: 'start', label: 'Start', description: 'Runs when a task moves to In Progress' },
   { type: 'continue', label: 'Continue', description: 'Runs when reopening an In Progress task' },
-];
-
-const MOVING_ON_HOOKS: HookEntry[] = [
   { type: 'review', label: 'Review', description: 'Runs when a task moves to In Review' },
   { type: 'done', label: 'Done', description: 'Runs when a task moves to Done' },
 ];
@@ -66,77 +70,86 @@ export function ProjectGeneralSettings({ projectPath }: { projectPath: string })
 }
 
 function TaskOpeningPanel({ projectPath }: { projectPath: string }) {
-  const chatEnabled = useHomeChatStore((s) => s.enabled);
   const taskAgent = useHomeChatStore((s) => s.taskAgent);
   const opening = useProjectConfig(projectPath)?.taskOpening ?? DEFAULT_TASK_OPENING;
-  const [editingChatStart, setEditingChatStart] = useState(false);
   const update = (patch: Partial<TaskOpening>) => void saveTaskOpening(projectPath, { ...opening, ...patch });
-
-  if (!chatEnabled) return <HookList projectPath={projectPath} hooks={OPENING_HOOKS} />;
-  const chat = opening.surface === 'chat';
   return (
-    <div className="space-y-3">
-      <div className={PANEL}>
-        <div className="flex items-center gap-4 px-4 py-3">
-          <div className="flex-1 min-w-0">
-            <div className="text-sm text-text-primary">Open in</div>
-            <div className="text-xs text-text-tertiary mt-0.5">A task can have more of either, from its menu.</div>
-          </div>
-          <SegmentedGroup>
-            {(['terminal', 'chat'] as TaskSurface[]).map((surface) => (
-              <button
-                key={surface}
-                type="button"
-                aria-pressed={opening.surface === surface}
-                className={`${segmentBase} ${opening.surface === surface ? segmentAccent : segmentQuiet}`}
-                onClick={() => update({ surface })}
-              >
-                {surface === 'chat' ? 'Chat' : 'Terminal'}
-              </button>
-            ))}
-          </SegmentedGroup>
+    <div className={PANEL}>
+      <div className="flex items-center gap-4 px-4 py-3">
+        <div className="flex-1 min-w-0">
+          <div className="text-sm text-text-primary">Open in</div>
+          <div className="text-xs text-text-tertiary mt-0.5">A task can have more of either, from its menu.</div>
         </div>
-        {chat && (
-          <AgentPicker
-            agent={opening.agent}
-            appDefault={taskAgent}
-            ariaLabel="Choose the task chat agent"
-            onChange={(agent) => update({ agent })}
-          />
-        )}
+        <SegmentedGroup>
+          {(['terminal', 'chat'] as TaskSurface[]).map((surface) => (
+            <button
+              key={surface}
+              type="button"
+              aria-pressed={opening.surface === surface}
+              className={`${segmentBase} ${opening.surface === surface ? segmentAccent : segmentQuiet}`}
+              onClick={() => update({ surface })}
+            >
+              {surface === 'chat' ? 'Chat' : 'Terminal'}
+            </button>
+          ))}
+        </SegmentedGroup>
       </div>
-      {chat ? (
-        <div className={PANEL}>
-          <HookRowView
-            label="Setup"
-            description="Runs before the task chat starts"
-            command={opening.chatHooks.start.script || undefined}
-            onAction={() => setEditingChatStart(true)}
-          />
-          <HookRowView
-            label="First message"
-            description="Sent once Setup succeeds"
-            command={opening.chatHooks.start.message || undefined}
-            onAction={() => setEditingChatStart(true)}
-          />
-        </div>
-      ) : (
-        <HookList projectPath={projectPath} hooks={OPENING_HOOKS} />
-      )}
-      {editingChatStart && <ChatTaskStartDialog projectPath={projectPath} onClose={() => setEditingChatStart(false)} />}
+      <AgentPicker
+        agent={opening.agent}
+        appDefault={taskAgent}
+        ariaLabel="Choose the task chat agent"
+        onChange={(agent) => update({ agent })}
+      />
     </div>
   );
 }
 
-export function ProjectTasksSettings({ projectPath }: { projectPath: string }) {
+const CHAT_HOOK_DESCRIPTIONS = Object.fromEntries(
+  LIFECYCLE_HOOKS.map(({ type, description }) => [type, description]),
+) as Record<ChatHookType, string>;
+
+function ChatHookList({ projectPath }: { projectPath: string }) {
+  const { chatHooks } = useProjectConfig(projectPath)?.taskOpening ?? DEFAULT_TASK_OPENING;
+  const [editing, setEditing] = useState<ChatHookType | null>(null);
   return (
     <>
-      <Part title="Opening a task" description="What happens when a task moves to In Progress, or is reopened there.">
-        <TaskOpeningPanel projectPath={projectPath} />
+      <div className={PANEL}>
+        {CHAT_HOOK_TYPES.map((type) => (
+          <HookRowView
+            key={type}
+            label={CHAT_HOOK_LABELS[type]}
+            description={CHAT_HOOK_DESCRIPTIONS[type]}
+            command={chatHooks[type].script || undefined}
+            message={chatHooks[type].message || undefined}
+            onAction={() => setEditing(type)}
+          />
+        ))}
+      </div>
+      {editing && <ChatHookDialog projectPath={projectPath} hookType={editing} onClose={() => setEditing(null)} />}
+    </>
+  );
+}
+
+export function ProjectTasksSettings({ projectPath }: { projectPath: string }) {
+  const chatEnabled = useHomeChatStore((s) => s.enabled);
+  return (
+    <>
+      {chatEnabled && (
+        <Part title="Chat" description="Where new tasks open, and the agent their chats run.">
+          <TaskOpeningPanel projectPath={projectPath} />
+        </Part>
+      )}
+      <Part title="Terminal hooks" description="For tasks that open in a terminal.">
+        <HookList projectPath={projectPath} hooks={LIFECYCLE_HOOKS} />
       </Part>
-      <Part title="Moving a task on">
-        <HookList projectPath={projectPath} hooks={MOVING_ON_HOOKS} />
-      </Part>
+      {chatEnabled && (
+        <Part
+          title="Chat hooks"
+          description="For tasks that open as a chat. The script runs on the task's chat, then the message is sent to it."
+        >
+          <ChatHookList projectPath={projectPath} />
+        </Part>
+      )}
       <Part title="Worktrees" description="How task worktrees are created from this project.">
         <WorktreeSection projectPath={projectPath} />
       </Part>

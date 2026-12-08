@@ -38,6 +38,9 @@ import { useAppStore } from '../../stores/appStore';
 import { useUIStore } from '../../stores/uiStore';
 import { HookConfigDialog } from '../dialogs/HookConfigDialog';
 import { CombinedHookConfigDialog } from '../dialogs/CombinedHookConfigDialog';
+import { ChatHookDialog } from '../dialogs/ChatHookDialog';
+import { isChatHookType, type ChatHookType } from '../../chat/preferences';
+import { tasksOpenAsChat } from '../../services/chatSettings';
 import { ensureWorktree } from '../../services/worktreeRecovery';
 import { Icon } from '../terminal/Icon';
 import { buildChainMap, isDescendantOf } from '../../utils/taskChain';
@@ -88,6 +91,7 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
   const [hookDialog, setHookDialog] = useState<
     | { mode: 'single'; hookType: HookType; existingHook?: ScriptHook }
     | { mode: 'combined'; start?: ScriptHook; continue?: ScriptHook }
+    | { mode: 'chat'; hookType: ChatHookType }
     | null
   >(null);
 
@@ -541,14 +545,17 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
 
   const handleConfigureHook = useCallback(
     (hookTypes: HookType[]) => {
-      if (hookTypes.length === 2 && hookTypes.includes('start') && hookTypes.includes('continue')) {
+      const chatHook = hookTypes.find(isChatHookType);
+      if (chatHook && tasksOpenAsChat(projectPath)) {
+        setHookDialog({ mode: 'chat', hookType: chatHook });
+      } else if (hookTypes.length === 2 && hookTypes.includes('start') && hookTypes.includes('continue')) {
         setHookDialog({ mode: 'combined', start: projectHooks.start, continue: projectHooks.continue });
       } else {
         const hookType = hookTypes[0];
         setHookDialog({ mode: 'single', hookType, existingHook: projectHooks[hookType] });
       }
     },
-    [projectHooks],
+    [projectHooks, projectPath],
   );
 
   const handleHookDialogClose = useCallback(() => setHookDialog(null), []);
@@ -584,6 +591,9 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
             existingHook={hookDialog.existingHook}
             onClose={handleHookDialogClose}
           />
+        )}
+        {hookDialog?.mode === 'chat' && (
+          <ChatHookDialog projectPath={projectPath} hookType={hookDialog.hookType} onClose={handleHookDialogClose} />
         )}
         {hookDialog?.mode === 'combined' && (
           <CombinedHookConfigDialog

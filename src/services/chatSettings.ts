@@ -6,7 +6,7 @@ import {
   type ChatSettings,
   type TaskSurface,
 } from '../chat/preferences';
-import { getProjectConfig, projectTaskOpening, useProjectConfig } from '../stores/projectDataStore';
+import { getProjectConfig, projectTaskOpening } from '../stores/projectDataStore';
 import { useHomeChatStore } from '../stores/homeChatStore';
 import type { HookType, MoveHook, TaskWithWorkspace } from '../types';
 
@@ -63,10 +63,4 @@ export async function hookForMove(
 /** As far as what is loaded knows, for a caller that cannot wait: a project not yet loaded opens in a terminal. */
 export function tasksOpenAsChat(projectPath: string): boolean {
   return useHomeChatStore.getState().enabled && getProjectConfig(projectPath)?.taskOpening.surface === 'chat';
-}
-
-export function useTasksOpenAsChat(projectPath: string): boolean {
-  const enabled = useHomeChatStore((s) => s.enabled);
-  const surface = useProjectConfig(projectPath)?.taskOpening.surface;
-  return enabled && surface === 'chat';
 }

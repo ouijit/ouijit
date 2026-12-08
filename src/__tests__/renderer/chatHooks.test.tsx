@@ -273,7 +273,7 @@ test('a task started as a chat in a terminal project keeps its chat hooks throug
   useProjectStore.getState().resolveRunHookRequest(terminalReview.id, null);
 });
 
-test('a chat task runs its start hook on a new chat, picks its last chat back up when reopened to run its continue hook there, and starts afresh where that chat was another agent’s', async () => {
+test('a chat task runs its start hook on a new chat with the app’s task agent, picks its last chat back up when reopened to run its continue hook there, and starts afresh where that chat was another agent’s', async () => {
   const opening = (start: string) =>
     JSON.stringify({
       surface: 'chat',
@@ -282,7 +282,11 @@ test('a chat task runs its start hook on a new chat, picks its last chat back up
         continue: { script: '', message: 'Carry on' },
       },
     });
-  const stored: Record<string, string> = { 'chat:enabled': '1', [`chat:taskStart:${PROJECT}`]: opening('npm ci') };
+  const stored: Record<string, string> = {
+    'chat:enabled': '1',
+    'chat:taskAgent': 'pi',
+    [`chat:taskStart:${PROJECT}`]: opening('npm ci'),
+  };
   vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) => stored[key]);
   vi.mocked(window.api.hooks.get).mockResolvedValue({});
   const main = fakeMain([task(7, 'todo')]);
@@ -308,7 +312,7 @@ test('a chat task runs its start hook on a new chat, picks its last chat back up
   await until(() => vi.mocked(window.api.chat.prompt).mock.calls.length === 1);
   const [first] = main.chats;
   expect(lastSent()).toEqual([first.id, { text: 'Begin Task 7', attachments: [], typed: false }]);
-  expect(first.agent).toBe('claude');
+  expect(first.agent).toBe('pi');
   expect(main.live(7).surface).toBe('chat');
 
   beginTransition(PROJECT, { origStatus: 'in_review', newStatus: 'in_progress', task: main.live(7) });
@@ -327,7 +331,7 @@ test('a chat task runs its start hook on a new chat, picks its last chat back up
     agent: 'codex',
   });
   await until(() => vi.mocked(window.api.chat.prompt).mock.calls.length === 3);
-  expect(main.chats.map((c) => c.agent)).toEqual(['claude', 'codex']);
+  expect(main.chats.map((c) => c.agent)).toEqual(['pi', 'codex']);
   expect(lastSent()).toEqual([main.chats[1].id, { text: 'Begin Task 7', attachments: [], typed: false }]);
 });
 

@@ -10,8 +10,6 @@ import { HookCliHint } from './HookCliHint';
 import { HookEnvVars } from './HookEnvVars';
 import { Checkbox } from '../ui/Checkbox';
 import { HookSandboxPicker } from '../ui/SandboxPicker';
-import { useTasksOpenAsChat } from '../../services/chatSettings';
-import { ChatTaskStartDialog } from './ChatTaskStartDialog';
 
 const HOOK_LABELS: Record<HookType, { title: string; description: string; envVars?: boolean }> = {
   start: {
@@ -53,15 +51,7 @@ interface HookConfigDialogProps {
   onClose: (hook: ScriptHook | null) => void;
 }
 
-export function HookConfigDialog(props: HookConfigDialogProps) {
-  const chat = useTasksOpenAsChat(props.projectPath);
-  if (chat && props.hookType === 'start') {
-    return <ChatTaskStartDialog projectPath={props.projectPath} onClose={() => props.onClose(null)} />;
-  }
-  return <CommandHookDialog {...props} />;
-}
-
-function CommandHookDialog({ projectPath, hookType, existingHook, onClose }: HookConfigDialogProps) {
+export function HookConfigDialog({ projectPath, hookType, existingHook, onClose }: HookConfigDialogProps) {
   const labels = HOOK_LABELS[hookType];
   const placeholder = useHookCommandDefault(hookType);
   const isRunHook = hookType === 'run';

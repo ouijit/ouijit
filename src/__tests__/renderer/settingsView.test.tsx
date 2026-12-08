@@ -19,7 +19,7 @@ vi.mock('../../components/terminal/terminalReact', () => ({
 const ALPHA = { name: 'alpha', path: '/p/alpha' };
 const BETA = { name: 'beta', path: '/p/beta' };
 
-test("is one page: App's sections and a project's, one at a time, and each project chooses how its tasks open", async () => {
+test("is one page: App's sections and a project's, one at a time; each project chooses how its tasks open, and sets its terminal and chat hooks side by side", async () => {
   const stored: Record<string, string> = { 'chat:enabled': '1' };
   vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) => stored[key]);
   vi.mocked(window.api.globalSettings.set).mockImplementation(async (key, value) => {
@@ -49,15 +49,57 @@ test("is one page: App's sections and a project's, one at a time, and each proje
   expect(heading()).toBe('Tasks');
   await loadProjectConfig(ALPHA.path);
 
-  // Opening a task in a terminal runs the start hook; in a chat, the chosen agent with Setup and a first message.
-  expect(await screen.findByText('Runs when a task moves to In Progress')).toBeTruthy();
+  // Terminal hooks and chat hooks are two lists of the same four moves, whichever way new tasks open.
+  const part = (title: string) => screen.getByRole('heading', { name: title }).closest('section')!;
+  const rows = (title: string) =>
+    within(part(title))
+      .getAllByText(/^Runs when/)
+      .map((description) => [description.previousSibling?.textContent, description.textContent]);
+  const MOVES = [
+    ['Start', 'Runs when a task moves to In Progress'],
+    ['Continue', 'Runs when reopening an In Progress task'],
+    ['Review', 'Runs when a task moves to In Review'],
+    ['Done', 'Runs when a task moves to Done'],
+  ];
+  await waitFor(() => expect(rows('Terminal hooks')).toEqual(MOVES));
+  expect(rows('Chat hooks')).toEqual(MOVES);
+  expect(within(part('Chat hooks')).getByText('$OUIJIT_TASK_DESCRIPTION')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Chat', pressed: false }));
-  expect(await screen.findByText('First message')).toBeTruthy();
-  expect(screen.getByText('Setup')).toBeTruthy();
-  expect(screen.queryByText('Runs when a task moves to In Progress')).toBeNull();
   await waitFor(() => expect(getProjectConfig(ALPHA.path)?.taskOpening.surface).toBe('chat'));
+  expect(rows('Terminal hooks')).toEqual(MOVES);
   expect(await opensAsChat(ALPHA.path, undefined)).toBe(true);
   expect(await opensAsChat(BETA.path, undefined)).toBe(false);
+
+  // The project's agent follows the app's task agent until it picks its own.
+  expect(screen.getByRole('button', { name: 'Choose the task chat agent' }).textContent).toContain(
+    'App default (Claude Code)',
+  );
+
+  // A chat hook is edited as a script and a message, the message previewed for a sample task.
+  const edit = (label: string) => {
+    const row = within(part('Chat hooks')).getByText(label).closest('div.group') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button'));
+  };
+  edit('Review');
+  fireEvent.change(await screen.findByLabelText('Script'), { target: { value: 'npm test' } });
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Check $OUIJIT_TASK_NAME' } });
+  expect(screen.getByTestId('chat-hook-message-preview').textContent).toBe('Check Add a dark mode toggle');
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() =>
+    expect(getProjectConfig(ALPHA.path)?.taskOpening.chatHooks.review).toEqual({
+      script: 'npm test',
+      message: 'Check $OUIJIT_TASK_NAME',
+    }),
+  );
+  expect(await within(part('Chat hooks')).findByText('Check $OUIJIT_TASK_NAME')).toBeTruthy();
+  expect(within(part('Chat hooks')).getByText('npm test')).toBeTruthy();
+  expect(window.api.hooks.save).not.toHaveBeenCalled();
+
+  // Done closes the task's chats, so its chat hook is a script only.
+  await waitFor(() => expect(screen.queryByLabelText('Script')).toBeNull());
+  edit('Done');
+  expect(await screen.findByLabelText('Script')).toBeTruthy();
+  expect(screen.queryByLabelText('Message')).toBeNull();
 
   // App and the project each have a General; App's is App's.
   const [appGeneral, projectGeneral] = within(nav).getAllByRole('button', { name: 'General' });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useProjectStore } from '../../stores/projectStore';
 import { getProjectConfig, loadProjectConfig, saveTaskOpening } from '../../stores/projectDataStore';
-import { parseTaskOpening, type TaskOpening } from '../../chat/preferences';
+import { CHAT_HOOK_LABELS, parseTaskOpening, type ChatHook, type ChatHookType } from '../../chat/preferences';
 import { fillHookVars, taskHookVars } from '../../utils/hookEnvVars';
 import { useAutoResize } from '../../hooks/useAutoResize';
 import { DialogOverlay } from './DialogOverlay';
@@ -17,6 +17,13 @@ const SAMPLE_TASK = {
   status: 'todo' as const,
   order: 0,
   createdAt: '',
+};
+
+const SCRIPT_DESCRIPTIONS: Record<ChatHookType, string> = {
+  start: "Runs on the task's new chat, before the message",
+  continue: "Runs on the task's chat, before the message",
+  review: "Runs on the task's chat, before the message",
+  done: "Runs in the task's worktree as its chats close",
 };
 
 function Field({
@@ -60,11 +67,18 @@ function Field({
   );
 }
 
-/** What a project's task chats run first and are sent first, used in place of its start and continue hooks where tasks open in chat. */
-export function ChatTaskStartDialog({ projectPath, onClose }: { projectPath: string; onClose: () => void }) {
-  const [values, setValues] = useState<TaskOpening>(
-    () => getProjectConfig(projectPath)?.taskOpening ?? parseTaskOpening(null),
-  );
+/** One of a project's chat hooks: a script, then a message, except done, which has a script only. */
+export function ChatHookDialog({
+  projectPath,
+  hookType,
+  onClose,
+}: {
+  projectPath: string;
+  hookType: ChatHookType;
+  onClose: () => void;
+}) {
+  const opening = () => getProjectConfig(projectPath)?.taskOpening ?? parseTaskOpening(null);
+  const [values, setValues] = useState<ChatHook>(() => opening().chatHooks[hookType]);
   const edited = useRef(false);
   const [visible, setVisible] = useState(false);
 
@@ -72,12 +86,12 @@ export function ChatTaskStartDialog({ projectPath, onClose }: { projectPath: str
     requestAnimationFrame(() => setVisible(true));
     if (getProjectConfig(projectPath)) return;
     void loadProjectConfig(projectPath).then(() => {
-      const loaded = getProjectConfig(projectPath)?.taskOpening;
+      const loaded = getProjectConfig(projectPath)?.taskOpening.chatHooks[hookType];
       if (loaded && !edited.current) setValues(loaded);
     });
-  }, [projectPath]);
+  }, [projectPath, hookType]);
 
-  const set = (patch: Partial<TaskOpening>) => {
+  const set = (patch: Partial<ChatHook>) => {
     edited.current = true;
     setValues((current) => ({ ...current, ...patch }));
   };
@@ -87,17 +101,22 @@ export function ChatTaskStartDialog({ projectPath, onClose }: { projectPath: str
     setTimeout(onClose, 200);
   }, [onClose]);
 
-  const save = useCallback(async () => {
-    if (!(await saveTaskOpening(projectPath, values))) {
+  const save = async () => {
+    const current = opening();
+    const saved = await saveTaskOpening(projectPath, {
+      ...current,
+      chatHooks: { ...current.chatHooks, [hookType]: values },
+    });
+    if (!saved) {
       useProjectStore.getState().addToast('Could not save', 'error');
       return;
     }
-    useProjectStore.getState().addToast('Hooks saved', 'success');
+    useProjectStore.getState().addToast(`${CHAT_HOOK_LABELS[hookType]} Hook saved`, 'success');
     dismiss();
-  }, [projectPath, values, dismiss]);
+  };
 
   const sample = fillHookVars(
-    values.chatHooks.start.message,
+    values.message,
     taskHookVars({
       projectPath,
       worktree: { path: `${projectPath}-worktrees/T-12`, branch: 'add-dark-mode-toggle-12' },
@@ -108,37 +127,35 @@ export function ChatTaskStartDialog({ projectPath, onClose }: { projectPath: str
 
   return (
     <DialogOverlay visible={visible} onDismiss={dismiss}>
-      <h2 className="text-lg font-semibold text-text-primary mb-4 text-center">Start Hook</h2>
+      <h2 className="text-lg font-semibold text-text-primary mb-4 text-center">{CHAT_HOOK_LABELS[hookType]} Hook</h2>
 
       <div className="mb-6 flex flex-col gap-4">
         <Field
-          id="chat-setup"
-          label="Setup"
-          description="Runs before the task chat starts"
-          value={values.chatHooks.start.script}
-          onChange={(script) =>
-            set({ chatHooks: { ...values.chatHooks, start: { ...values.chatHooks.start, script } } })
-          }
+          id="chat-hook-script"
+          label="Script"
+          description={SCRIPT_DESCRIPTIONS[hookType]}
+          value={values.script}
+          onChange={(script) => set({ script })}
           autoFocus
         />
-        <div className="flex flex-col gap-1">
-          <Field
-            id="chat-first-message"
-            label="First message"
-            description="Sent to the task chat once Setup succeeds"
-            value={values.chatHooks.start.message}
-            onChange={(message) =>
-              set({ chatHooks: { ...values.chatHooks, start: { ...values.chatHooks.start, message } } })
-            }
-            rows={3}
-          />
-          <div
-            data-testid="first-message-preview"
-            className="mt-1.5 rounded-md bg-ink/[0.04] px-3 py-2 text-[13px] text-text-secondary whitespace-pre-wrap break-words"
-          >
-            {sample || <span className="text-text-tertiary">Nothing is sent; the chat waits for you.</span>}
+        {hookType !== 'done' && (
+          <div className="flex flex-col gap-1">
+            <Field
+              id="chat-hook-message"
+              label="Message"
+              description="Sent to the task's chat once the script succeeds"
+              value={values.message}
+              onChange={(message) => set({ message })}
+              rows={3}
+            />
+            <div
+              data-testid="chat-hook-message-preview"
+              className="mt-1.5 rounded-md bg-ink/[0.04] px-3 py-2 text-[13px] text-text-secondary whitespace-pre-wrap break-words"
+            >
+              {sample || <span className="text-text-tertiary">Nothing is sent.</span>}
+            </div>
           </div>
-        </div>
+        )}
         <HookEnvVars />
       </div>
 
