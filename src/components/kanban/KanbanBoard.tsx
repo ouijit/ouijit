@@ -20,7 +20,6 @@ import type {
   TaskWithWorkspace,
   TaskStatus,
   HookType,
-  ProjectHooks,
   SandboxBackendId,
   SandboxProviderId,
   ScriptHook,
@@ -40,7 +39,7 @@ import { HookConfigDialog } from '../dialogs/HookConfigDialog';
 import { CombinedHookConfigDialog } from '../dialogs/CombinedHookConfigDialog';
 import { ChatHookDialog } from '../dialogs/ChatHookDialog';
 import { isChatHookType, type ChatHookType } from '../../chat/preferences';
-import { tasksOpenAsChat } from '../../services/chatSettings';
+import { useBoardHooks } from './boardHooks';
 import { ensureWorktree } from '../../services/worktreeRecovery';
 import { Icon } from '../terminal/Icon';
 import { buildChainMap, isDescendantOf } from '../../utils/taskChain';
@@ -72,7 +71,6 @@ const customCollision: CollisionDetection = (args) => {
   return rectIntersection(args);
 };
 
-const NO_HOOKS: ProjectHooks = {};
 const NO_BACKENDS: SandboxBackendId[] = [];
 
 interface KanbanBoardProps {
@@ -86,7 +84,7 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
   const [activeTask, setActiveTask] = useState<TaskWithWorkspace | null>(null);
   const activeBadgeDrag = useProjectStore((s) => s.activeBadgeDrag);
   const config = useProjectConfig(projectPath);
-  const projectHooks = config?.hooks ?? NO_HOOKS;
+  const { opensAsChat, terminalHooks: projectHooks, hasHook } = useBoardHooks(projectPath);
   const availableSandboxProviders = config?.availableSandboxProviders ?? NO_BACKENDS;
   const [hookDialog, setHookDialog] = useState<
     | { mode: 'single'; hookType: HookType; existingHook?: ScriptHook }
@@ -546,7 +544,7 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
   const handleConfigureHook = useCallback(
     (hookTypes: HookType[]) => {
       const chatHook = hookTypes.find(isChatHookType);
-      if (chatHook && tasksOpenAsChat(projectPath)) {
+      if (chatHook && opensAsChat) {
         setHookDialog({ mode: 'chat', hookType: chatHook });
       } else if (hookTypes.length === 2 && hookTypes.includes('start') && hookTypes.includes('continue')) {
         setHookDialog({ mode: 'combined', start: projectHooks.start, continue: projectHooks.continue });
@@ -555,7 +553,7 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
         setHookDialog({ mode: 'single', hookType, existingHook: projectHooks[hookType] });
       }
     },
-    [projectHooks, projectPath],
+    [projectHooks, opensAsChat],
   );
 
   const handleHookDialogClose = useCallback(() => setHookDialog(null), []);
@@ -611,9 +609,9 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
         <div className="flex flex-1 min-h-0" style={{ overflowX: 'auto', overflowY: 'hidden' }}>
           {COLUMNS.map((col) => {
             const hookActive =
-              (col.status === 'in_progress' && !!(projectHooks.start || projectHooks.continue)) ||
-              (col.status === 'in_review' && !!projectHooks.review) ||
-              (col.status === 'done' && !!projectHooks.done);
+              (col.status === 'in_progress' && (hasHook('start') || hasHook('continue'))) ||
+              (col.status === 'in_review' && hasHook('review')) ||
+              (col.status === 'done' && hasHook('done'));
 
             return (
               <KanbanColumn
