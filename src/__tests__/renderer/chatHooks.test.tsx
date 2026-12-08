@@ -131,7 +131,12 @@ function fakeMain(tasks: TaskWithWorkspace[]) {
       projectPath: options.projectPath,
       cwd: options.cwd,
       worktreePath: options.worktreePath ?? null,
-      sandbox: null,
+      sandbox:
+        typeof options.sandbox === 'object'
+          ? options.sandbox
+          : options.sandbox && options.sandbox !== 'none'
+            ? { provider: options.sandbox, settings: options.projectPath }
+            : null,
       taskId: options.taskId ?? null,
       status: 'idle',
       capabilities: NO_CAPABILITIES,
@@ -183,7 +188,7 @@ test('a task started as a chat in a terminal project keeps its chat hooks throug
     start: { id: 's', type: 'start', name: 'Agent', command: 'claude "$OUIJIT_TASK_DESCRIPTION"' },
     review: { id: 'r', type: 'review', name: 'Review', command: 'claude review' },
   });
-  const main = fakeMain([task(7, 'todo'), task(8, 'in_progress', 'terminal')]);
+  const main = fakeMain([task(7, 'todo'), task(8, 'in_progress', 'terminal'), task(9, 'in_progress', 'chat')]);
 
   // Started as Chat starts it, the task opens as a chat, sent its chat start hook's message, and remembers so.
   beginTransition(PROJECT, {
@@ -268,6 +273,27 @@ test('a task started as a chat in a terminal project keeps its chat hooks throug
   await reviewAgain();
   expect(main.chats).toHaveLength(1);
 
+  // A chat task with no chat yet gets a new one for its review, in the review hook's sandbox.
+  stored[`chat:taskStart:${PROJECT}`] = JSON.stringify({
+    surface: 'terminal',
+    chatHooks: { review: { script: '', message: 'Look it over', sandbox: 'nono' } },
+  });
+  useProjectDataStore.setState({ configByProject: {} });
+  const sentBefore = vi.mocked(window.api.chat.prompt).mock.calls.length;
+  beginTransition(PROJECT, {
+    origStatus: 'in_progress',
+    newStatus: 'in_review',
+    task: main.live(9),
+    hookControl: { mode: 'run' },
+  });
+  await until(() => vi.mocked(window.api.chat.prompt).mock.calls.length === sentBefore + 1);
+  const reviewChat = main.chats.find((c) => c.taskId === 9)!;
+  expect(reviewChat.sandbox).toEqual({ provider: 'nono', settings: PROJECT });
+  expect(vi.mocked(window.api.chat.prompt).mock.lastCall?.slice(0, 2)).toEqual([
+    reviewChat.id,
+    { text: 'Look it over', attachments: [], typed: false },
+  ]);
+
   // A task that opened in a terminal still gets the project's terminal review hook.
   beginTransition(PROJECT, { origStatus: 'in_progress', newStatus: 'in_review', task: main.live(8) });
   await until(() => useProjectStore.getState().runHookQueue.length === 1);
@@ -337,6 +363,27 @@ test('a chat task runs its start hook on a new chat with the app’s task agent,
   await until(() => vi.mocked(window.api.chat.prompt).mock.calls.length === 3);
   expect(main.chats.map((c) => c.agent)).toEqual(['pi', 'codex']);
   expect(lastSent()).toEqual([main.chats[1].id, { text: 'Begin Task 7', attachments: [], typed: false }]);
+
+  // A continue hook set to run elsewhere doesn't pick up a chat that started on the host: the start hook runs on a new chat there.
+  stored[`chat:taskStart:${PROJECT}`] = JSON.stringify({
+    surface: 'chat',
+    chatHooks: {
+      start: { script: '', message: 'Begin $OUIJIT_TASK_NAME' },
+      continue: { script: '', message: 'Carry on', sandbox: 'nono' },
+    },
+  });
+  useProjectDataStore.setState({ configByProject: {} });
+  beginTransition(PROJECT, {
+    origStatus: 'in_review',
+    newStatus: 'in_progress',
+    task: main.live(7),
+    hookControl: { mode: 'run' },
+    agent: 'codex',
+  });
+  await until(() => vi.mocked(window.api.chat.prompt).mock.calls.length === 4);
+  expect(main.chats).toHaveLength(3);
+  expect(main.chats[2].sandbox).toEqual({ provider: 'nono', settings: PROJECT });
+  expect(lastSent()).toEqual([main.chats[2].id, { text: 'Begin Task 7', attachments: [], typed: false }]);
 });
 
 test("a chat hook's prompt shows the script it runs and the message it sends, filled in for the task moved, and runs with a message alone", async () => {

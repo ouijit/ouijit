@@ -26,10 +26,18 @@ export async function resolveMove(
   const surface = await moveSurface(projectPath, moveType, task, chosen.surface);
   const hook = await hookForMove(projectPath, moveType, surface);
   if (surface !== 'chat' || moveType !== 'continue') return { surface, hookType: moveType, hook, resumed: null };
-  const sandbox = hookSandbox(chosen.sandbox, hook, await projectDefaultSandbox(projectPath));
+  const projectDefault = await projectDefaultSandbox(projectPath);
+  const sandbox = hookSandbox(chosen.sandbox, hook, projectDefault);
   const resumed = await continuedChat(projectPath, task.taskNumber, sandbox, chosen.agent);
   if (resumed) return { surface, hookType: moveType, hook, resumed };
-  return { surface, hookType: 'start', hook: await hookForMove(projectPath, 'start', surface), resumed: null };
+  // The new chat starts where the task was reopened, or the next reopening would not find it either.
+  const start = await hookForMove(projectPath, 'start', surface);
+  return {
+    surface,
+    hookType: 'start',
+    hook: start && { ...start, sandbox: hook?.sandbox ?? projectDefault },
+    resumed: null,
+  };
 }
 
 /** The chat a reopened task picks back up: its latest where it is reopened, unless another agent was asked for. */

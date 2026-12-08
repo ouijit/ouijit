@@ -9,7 +9,7 @@ import { useChatStore } from '../../stores/chatStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useTerminalStore } from '../../stores/terminalStore';
-import { HOME_CHAT_SETTING_KEYS } from '../../chat/preferences';
+import { CHAT_SETTING_KEYS, HOME_CHAT_SETTING_KEYS } from '../../chat/preferences';
 import { ChatSettingsSection } from '../../components/chat/ChatSettingsSection';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useWaitingStore } from '../../stores/waitingStore';
@@ -490,6 +490,11 @@ describe('Chat', () => {
     await waitFor(() => expect(window.api.homeChat.reconfigure).toHaveBeenCalledTimes(1));
     expect(await within(main).findByText('Sandbox profile')).toBeTruthy();
     expect(window.api.sandbox.nonoProfile).toHaveBeenCalledWith(await window.api.homeChat.dir());
+    // Sandboxed, its view of the board is every project, not one task's.
+    fireEvent.click(within(main).getByRole('button', { name: 'Ouijit CLI access' }));
+    const view = screen.getByRole('menuitem', { name: 'View' });
+    expect(document.getElementById(view.getAttribute('aria-describedby')!)?.textContent).toMatch(/^Sees every project/);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
     vi.mocked(window.api.sandbox.chooseNonoProfile).mockResolvedValueOnce({
       path: '/Users/test/strict.json',
       own: false,
@@ -535,6 +540,20 @@ describe('Chat', () => {
       DEFAULT_HOME_CHAT_INSTRUCTIONS,
     );
     await waitFor(() => expect(window.api.homeChat.reconfigure).toHaveBeenCalledTimes(6));
+
+    // An edit cancelled is not kept.
+    fireEvent.click(within(main).getByRole('button', { name: 'Edit instructions' }));
+    fireEvent.change(within(main).getByLabelText('Main chat instructions'), { target: { value: 'Never mind' } });
+    fireEvent.click(within(main).getByRole('button', { name: 'Cancel' }));
+    expect(within(main).getByText("Ouijit's default")).toBeTruthy();
+    expect(window.api.globalSettings.set).not.toHaveBeenCalledWith(HOME_CHAT_SETTING_KEYS.instructions, 'Never mind');
+
+    // Task chats have a default agent of their own, apart from the main chat's.
+    const taskChats = screen.getByRole('region', { name: 'Task chats' });
+    fireEvent.click(within(taskChats).getByRole('button', { name: 'Choose the agent task chats run' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Pi/ }));
+    expect(window.api.globalSettings.set).toHaveBeenCalledWith(CHAT_SETTING_KEYS.taskAgent, 'pi');
+    expect(window.api.globalSettings.set).not.toHaveBeenCalledWith(HOME_CHAT_SETTING_KEYS.agent, 'pi');
 
     // Escape leaves settings for the chat.
     fireEvent.keyDown(document.body, { key: 'Escape' });

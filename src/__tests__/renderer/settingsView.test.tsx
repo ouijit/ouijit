@@ -3,7 +3,12 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MainView } from '../../components/MainView';
 import { useAppStore } from '../../stores/appStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
-import { getProjectConfig, loadProjectConfig, useProjectDataStore } from '../../stores/projectDataStore';
+import {
+  getProjectConfig,
+  loadProjectConfig,
+  saveTaskOpening,
+  useProjectDataStore,
+} from '../../stores/projectDataStore';
 import { opensAsChat } from '../../services/chatSettings';
 
 vi.mock('../../components/terminal/terminalReact', () => ({
@@ -75,6 +80,11 @@ test("is one page: App's sections and a project's, one at a time; each project c
   expect(screen.getByRole('button', { name: 'Choose the task chat agent' }).textContent).toContain(
     'App default (Claude Code)',
   );
+  // Pi's approvals are one app-wide setting, so picking Pi here doesn't offer them as if they were this project's.
+  fireEvent.click(screen.getByRole('button', { name: 'Choose the task chat agent' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: /^Pi/ }));
+  await waitFor(() => expect(getProjectConfig(ALPHA.path)?.taskOpening.agent).toBe('pi'));
+  expect(screen.queryByText('Ask before Pi runs tools')).toBeNull();
 
   // A chat hook is edited as a script and a message, the message previewed for a sample task.
   const edit = (label: string) => {
@@ -94,6 +104,13 @@ test("is one page: App's sections and a project's, one at a time; each project c
   );
   expect(await within(part('Chat hooks')).findByText('Check $OUIJIT_TASK_NAME')).toBeTruthy();
   expect(within(part('Chat hooks')).getByText('npm test')).toBeTruthy();
+  // A chat hook set to run somewhere of its own says where, as a terminal hook does.
+  const opening = getProjectConfig(ALPHA.path)!.taskOpening;
+  await saveTaskOpening(ALPHA.path, {
+    ...opening,
+    chatHooks: { ...opening.chatHooks, review: { ...opening.chatHooks.review, sandbox: 'nono' } },
+  });
+  expect(await within(part('Chat hooks')).findByText('Sandbox')).toBeTruthy();
   expect(window.api.hooks.save).not.toHaveBeenCalled();
 
   // Done closes the task's chats, so its chat hook is a script only.
