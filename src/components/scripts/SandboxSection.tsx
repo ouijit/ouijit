@@ -10,18 +10,20 @@ const CLI_ACCESS: Record<SandboxCliAccess, { label: string; detail: string }> = 
   read: {
     label: 'View',
     detail:
-      "Read only. A task's agent sees its own task and the project's pull requests and issues; Chat sees every project. Either can draft comments and ask you to run things.",
+      "Sees its own task and the project's pull requests and issues. Can draft comments and ask you to run things.",
   },
   task: {
     label: 'Own task',
-    detail: 'Also move, rename and describe its own card, and add to-dos.',
+    detail: 'What View allows, plus moving, renaming and describing its own task and adding to-dos.',
   },
   all: {
     label: 'Whole board',
     detail:
-      "Start and move tasks across your projects, and message the agents in its sandbox. Can't change hooks, scripts, or how tasks open, start their worktrees and are sandboxed. Anything that would run outside its sandbox waits for you.",
+      'What View allows, plus starting and moving tasks across projects. Anything outside its sandbox waits for you.',
   },
 };
+
+const CHAT_VIEW_DETAIL = 'Sees every project. Can draft comments and ask you to run things.';
 
 export function SandboxSection({ projectPath }: { projectPath: string }) {
   const config = useProjectConfig(projectPath);
@@ -63,16 +65,20 @@ export function CliAccessRow({
   value,
   onChange,
   levels = ['read', 'task', 'all'],
+  forChat = false,
 }: {
   value: SandboxCliAccess;
   onChange: (level: SandboxCliAccess) => void;
   levels?: SandboxCliAccess[];
+  forChat?: boolean;
 }) {
+  const detail = (level: SandboxCliAccess) =>
+    forChat && level === 'read' ? CHAT_VIEW_DETAIL : CLI_ACCESS[level].detail;
   return (
     <div className="flex items-center gap-4 px-4 py-3">
       <div className="min-w-0 flex-1">
         <div className="text-sm text-text-primary">Ouijit CLI access</div>
-        <div className="mt-0.5 text-xs text-text-tertiary">{CLI_ACCESS[value].detail}</div>
+        <div className="mt-0.5 text-xs text-text-tertiary">{detail(value)}</div>
       </div>
       <QuietPicker<SandboxCliAccess>
         inSettings
@@ -80,7 +86,7 @@ export function CliAccessRow({
         value={value}
         options={levels}
         optionLabel={(level) => CLI_ACCESS[level].label}
-        optionDetail={(level) => CLI_ACCESS[level].detail}
+        optionDetail={detail}
         onChange={onChange}
       />
     </div>

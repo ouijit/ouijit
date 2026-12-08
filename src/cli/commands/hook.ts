@@ -71,7 +71,12 @@ Examples:
     .option('--command <cmd>', 'hook command')
     .option('--description <desc>', 'hook description')
     .option('--restart-if-running', 'run hook only: restart the command if it is already running in the task')
-    .option(SANDBOX_FLAG, sandboxFlagHelp('start, continue, review, done: the sandbox the hook runs in'))
+    .option(
+      SANDBOX_FLAG,
+      sandboxFlagHelp(
+        'start, continue, review, done: the sandbox the hook runs in; with --chat, default follows the project',
+      ),
+    )
     .option('--chat', CHAT_FLAG_HELP)
     .option('--script <cmd>', 'with --chat: run in a runner on the task\'s chat card first; "" for none')
     .option(
@@ -94,17 +99,20 @@ Examples:
       ) => {
         const t = validateHookType(type, opts.chat);
         if (opts.chat) {
-          if (opts.name || opts.command || opts.description || opts.restartIfRunning || opts.sandbox) {
-            return printError('A chat hook takes --script and --message');
+          if (opts.name || opts.command || opts.description || opts.restartIfRunning) {
+            return printError('A chat hook takes --script, --message and --sandbox');
           }
-          if (opts.script === undefined && opts.message === undefined) {
-            return printError('Give --script, --message, or both');
+          if (opts.script === undefined && opts.message === undefined && opts.sandbox === undefined) {
+            return printError('Give --script, --message, --sandbox, or any of them');
           }
+          const parsed = opts.sandbox === 'default' ? { sandbox: 'default' } : parseSandboxFlag(opts.sandbox);
+          if ('error' in parsed) return printError(parsed.error);
           const project = await requireProject();
           printJson(
             await put(`/api/chat-hooks/${t}${projectQuery(project)}`, {
               ...(opts.script !== undefined && { script: opts.script }),
               ...(opts.message !== undefined && { message: await readBody(opts.message) }),
+              ...(parsed.sandbox && { sandbox: parsed.sandbox }),
             }),
           );
           return;

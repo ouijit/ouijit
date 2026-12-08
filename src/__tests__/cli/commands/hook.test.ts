@@ -131,7 +131,7 @@ describe('hook commands', () => {
     stderr.mockRestore();
   });
 
-  test('--chat addresses the chat hooks: a script and a message from stdin, and neither --name nor a chat-only flag on a terminal hook', async () => {
+  test('--chat addresses the chat hooks: a script, a message from stdin and a sandbox, and neither --name nor a chat-only flag on a terminal hook', async () => {
     vi.mocked(put).mockResolvedValue({ script: 'npm test', message: 'Check the diff' });
     vi.mocked(get).mockResolvedValue({ review: { script: 'npm test', message: 'Check the diff' } });
     vi.mocked(del).mockResolvedValue({ success: true });
@@ -153,6 +153,10 @@ describe('hook commands', () => {
     });
     expect(await run('get', 'review', '--chat')).toEqual({ script: 'npm test', message: 'Check the diff' });
     expect(get).toHaveBeenLastCalledWith(`/api/chat-hooks${q}`);
+    await run('set', 'start', '--chat', '--sandbox', 'nono');
+    expect(put).toHaveBeenLastCalledWith(`/api/chat-hooks/start${q}`, { sandbox: 'nono' });
+    await run('set', 'start', '--chat', '--sandbox', 'default');
+    expect(put).toHaveBeenLastCalledWith(`/api/chat-hooks/start${q}`, { sandbox: 'default' });
     await run('delete', 'review', '--chat');
     expect(del).toHaveBeenLastCalledWith(`/api/chat-hooks/review${q}`);
 
@@ -163,8 +167,12 @@ describe('hook commands', () => {
     vi.mocked(put).mockClear();
     for (const [args, said] of [
       [['set', 'run', '--chat', '--script', 'x'], 'start, continue, review, done'],
-      [['set', 'review', '--chat'], 'Give --script, --message, or both'],
-      [['set', 'review', '--chat', '--name', 'R', '--script', 'x'], 'A chat hook takes --script and --message'],
+      [['set', 'review', '--chat'], 'Give --script, --message, --sandbox, or any of them'],
+      [['set', 'review', '--chat', '--sandbox', 'docker'], 'Invalid --sandbox'],
+      [
+        ['set', 'review', '--chat', '--name', 'R', '--script', 'x'],
+        'A chat hook takes --script, --message and --sandbox',
+      ],
       [['set', 'review', '--name', 'R', '--command', 'x', '--message', 'y'], 'add --chat'],
       [['set', 'review', '--name', 'R'], 'Give --name and --command'],
     ] as const) {

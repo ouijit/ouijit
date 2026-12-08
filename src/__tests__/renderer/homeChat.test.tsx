@@ -477,11 +477,15 @@ describe('Chat', () => {
     act(() => useAppStore.getState().select({ kind: 'app-settings' }));
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('button', { name: 'Chat' }));
     const main = await screen.findByRole('region', { name: 'Main chat' });
+    const runIn = (where: string) => {
+      fireEvent.click(within(main).getByRole('button', { name: 'Choose where the main chat runs' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: where }));
+    };
     // It runs on the host unless set otherwise, with no sandbox profile to show.
-    expect(within(main).getByRole('button', { name: 'Host', pressed: true })).toBeTruthy();
+    expect(within(main).getByRole('button', { name: 'Choose where the main chat runs' }).textContent).toContain('Host');
     expect(within(main).queryByText('Sandbox profile')).toBeNull();
     // In the sandbox it has a profile of its own, and choosing another restarts it.
-    fireEvent.click(within(main).getByRole('button', { name: 'Sandbox' }));
+    runIn('Sandbox');
     expect(window.api.globalSettings.set).toHaveBeenCalledWith(HOME_CHAT_SETTING_KEYS.sandbox, 'nono');
     await waitFor(() => expect(window.api.homeChat.reconfigure).toHaveBeenCalledTimes(1));
     expect(await within(main).findByText('Sandbox profile')).toBeTruthy();
@@ -493,14 +497,14 @@ describe('Chat', () => {
     fireEvent.click(within(main).getByRole('button', { name: 'Change…' }));
     await waitFor(() => expect(window.api.homeChat.reconfigure).toHaveBeenCalledTimes(2));
     expect(within(main).getByText('~/strict.json')).toBeTruthy();
-    fireEvent.click(within(main).getByRole('switch', { name: 'A hook fails' }));
+    fireEvent.click(within(main).getByRole('switch', { name: 'Wake when a hook fails' }));
     expect(window.api.globalSettings.set).toHaveBeenCalledWith(
       HOME_CHAT_SETTING_KEYS.wake,
       JSON.stringify({ turnEnded: true, asked: true, taskMoved: true, hookFailed: false }),
     );
     expect(window.api.homeChat.reconfigure).toHaveBeenCalledTimes(2);
     // In a custom sandbox it has a launcher of its own, and setting one restarts it.
-    fireEvent.click(within(main).getByRole('button', { name: 'Custom' }));
+    runIn('Custom');
     await waitFor(() => expect(window.api.homeChat.reconfigure).toHaveBeenCalledTimes(3));
     fireEvent.click(await within(main).findByRole('button', { name: '+ Configure' }));
     fireEvent.change(within(main).getByLabelText('Launcher command'), { target: { value: 'my-sandbox' } });
@@ -511,15 +515,21 @@ describe('Chat', () => {
     });
 
     // Its instructions start as Ouijit's default, are the user's to rewrite or empty, and come back on request.
-    const instructions = within(main).getByLabelText('Main chat instructions') as HTMLTextAreaElement;
+    expect(within(main).getByText("Ouijit's default")).toBeTruthy();
+    fireEvent.click(within(main).getByRole('button', { name: 'Edit instructions' }));
+    let instructions = within(main).getByLabelText('Main chat instructions') as HTMLTextAreaElement;
     expect(instructions.value).toBe(DEFAULT_HOME_CHAT_INSTRUCTIONS);
     expect(within(main).queryByRole('button', { name: 'Restore default' })).toBeNull();
     fireEvent.change(instructions, { target: { value: '' } });
-    fireEvent.blur(instructions);
+    fireEvent.click(within(main).getByRole('button', { name: 'Save' }));
     expect(window.api.globalSettings.set).toHaveBeenCalledWith(HOME_CHAT_SETTING_KEYS.instructions, '');
     await waitFor(() => expect(window.api.homeChat.reconfigure).toHaveBeenCalledTimes(5));
+    expect(within(main).getByText('Edited')).toBeTruthy();
+    fireEvent.click(within(main).getByRole('button', { name: 'Edit instructions' }));
+    instructions = within(main).getByLabelText('Main chat instructions') as HTMLTextAreaElement;
     fireEvent.click(within(main).getByRole('button', { name: 'Restore default' }));
     expect(instructions.value).toBe(DEFAULT_HOME_CHAT_INSTRUCTIONS);
+    fireEvent.click(within(main).getByRole('button', { name: 'Save' }));
     expect(window.api.globalSettings.set).toHaveBeenLastCalledWith(
       HOME_CHAT_SETTING_KEYS.instructions,
       DEFAULT_HOME_CHAT_INSTRUCTIONS,

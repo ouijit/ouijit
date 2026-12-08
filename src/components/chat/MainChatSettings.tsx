@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
-import { SegmentedGroup, segmentAccent, segmentBase, segmentQuiet } from '../ui/SegmentedGroup';
-import { DEFAULT_HOME_CHAT_INSTRUCTIONS } from '../../chat/homeChatInstructions';
+import { MenuItem, MenuPopover } from '../ui/Menu';
+import { SettingsTrigger } from '../ui/SettingsTrigger';
+import { MainChatInstructionsRow } from './MainChatInstructionsRow';
 import {
   DEFAULT_HOME_CHAT_SETTINGS,
   HOME_CHAT_SETTING_KEYS,
@@ -53,14 +54,13 @@ export const PANEL =
 
 export function MainChatSettings() {
   const [settings, setSettings] = useState<HomeChatSettings>(DEFAULT_HOME_CHAT_SETTINGS);
-  const [instructions, setInstructions] = useState('');
+  const [runInOpen, setRunInOpen] = useState(false);
   const [cliChanges, setCliChanges] = useState(0);
 
   useEffect(() => {
     const load = () =>
       void loadHomeChatSettings().then((loaded) => {
         setSettings(loaded);
-        setInstructions(loaded.instructions);
       });
     load();
     return window.api.onCliChatSettingsChanged(() => {
@@ -101,15 +101,11 @@ export function MainChatSettings() {
     setSettings((current) => ({ ...current, sandbox }));
     void save('sandbox', sandbox, true);
   };
-  const commitInstructions = (text = instructions) => {
+  const saveInstructions = (text: string) => {
     const next = text.trim();
     if (next === settings.instructions) return;
     setSettings((current) => ({ ...current, instructions: next }));
     void save('instructions', next, true);
-  };
-  const restoreInstructions = () => {
-    setInstructions(DEFAULT_HOME_CHAT_INSTRUCTIONS);
-    commitInstructions(DEFAULT_HOME_CHAT_INSTRUCTIONS);
   };
   const toggleWake = (event: WakeEvent) => {
     const wake = { ...settings.wake, [event]: !settings.wake[event] };
@@ -138,23 +134,36 @@ export function MainChatSettings() {
             settings.sandbox === 'none'
               ? 'On your computer.'
               : settings.sandbox === 'nono'
-                ? 'Reads every project, and changes only what its profile allows.'
+                ? 'Limited by its sandbox profile.'
                 : 'Inside your launcher.'
           }
         >
-          <SegmentedGroup>
+          <MenuPopover
+            open={runInOpen}
+            onOpenChange={setRunInOpen}
+            className="w-44"
+            trigger={(ref) => (
+              <SettingsTrigger
+                triggerRef={ref}
+                label="Choose where the main chat runs"
+                value={SANDBOX_LABELS[settings.sandbox]}
+                open={runInOpen}
+                onToggle={() => setRunInOpen(!runInOpen)}
+              />
+            )}
+          >
             {SANDBOX_PROVIDER_IDS.map((provider) => (
-              <button
+              <MenuItem
                 key={provider}
-                type="button"
-                aria-pressed={settings.sandbox === provider}
-                className={`${segmentBase} ${settings.sandbox === provider ? segmentAccent : segmentQuiet}`}
-                onClick={() => setSandbox(provider)}
-              >
-                {SANDBOX_LABELS[provider]}
-              </button>
+                label={SANDBOX_LABELS[provider]}
+                selected={settings.sandbox === provider}
+                onClick={() => {
+                  setRunInOpen(false);
+                  setSandbox(provider);
+                }}
+              />
             ))}
-          </SegmentedGroup>
+          </MenuPopover>
         </Row>
         {settings.sandbox === 'nono' && chatDir && (
           <SandboxProfileRow projectPath={chatDir} onChange={() => void restart()} />
@@ -166,54 +175,22 @@ export function MainChatSettings() {
           <CliAccessRow
             value={cliAccess}
             levels={['read', 'all']}
+            forChat
             onChange={(level) => {
               setCliAccess(level);
               void window.api.globalSettings.set(sandboxCliAccessSettingKey(chatDir), level).then(() => restart());
             }}
           />
         )}
-      </div>
-
-      <div>
-        <div className="flex items-center gap-3 mb-1">
-          <h4 className="flex-1 text-sm text-text-primary">Instructions</h4>
-          {instructions.trim() !== DEFAULT_HOME_CHAT_INSTRUCTIONS && (
-            <button
-              type="button"
-              className="text-xs text-text-tertiary hover:text-text-primary transition-colors duration-100"
-              onClick={restoreInstructions}
-            >
-              Restore default
-            </button>
-          )}
-        </div>
-        <p className="text-xs text-text-tertiary mb-3">
-          Read at the start of every conversation, after what Ouijit tells it about running work here.
-        </p>
-        <textarea
-          aria-label="Main chat instructions"
-          className="field w-full min-h-[16rem] font-mono text-[12px] leading-relaxed resize-y"
-          value={instructions}
-          onChange={(event) => setInstructions(event.target.value)}
-          onBlur={() => commitInstructions()}
-        />
-      </div>
-
-      <div>
-        <h4 className="text-sm text-text-primary mb-1">Wake on</h4>
-        <p className="text-xs text-text-tertiary mb-3">
-          What arrives in the chat as a message without you asking. All off, it speaks only when spoken to.
-        </p>
-        <div className={PANEL}>
-          {WAKE_EVENTS.map((event) => (
-            <ToggleRow
-              key={event}
-              label={WAKE_EVENT_LABELS[event]}
-              checked={settings.wake[event]}
-              onChange={() => toggleWake(event)}
-            />
-          ))}
-        </div>
+        <MainChatInstructionsRow instructions={settings.instructions} onSave={saveInstructions} />
+        {WAKE_EVENTS.map((event) => (
+          <ToggleRow
+            key={event}
+            label={WAKE_EVENT_LABELS[event]}
+            checked={settings.wake[event]}
+            onChange={() => toggleWake(event)}
+          />
+        ))}
       </div>
     </section>
   );

@@ -21,7 +21,7 @@ export const CHAT_SETTING_KEYS = {
 export type TaskSurface = 'terminal' | 'chat';
 
 export interface ChatSettings {
-  /** Experimental, off by default: Chat itself, and tasks opening as a chat. */
+  /** Off by default: Chat itself, and tasks opening as a chat. */
   enabled: boolean;
   piApprovals: boolean;
   acpCommand: string;
@@ -61,6 +61,8 @@ export interface ChatHook {
   script: string;
   /** Always empty for done, which closes the task's chats. */
   message: string;
+  /** Where the script runs, and any chat the hook opens; unset follows the project default. */
+  sandbox?: SandboxProviderId;
 }
 
 export type ChatHooks = Record<ChatHookType, ChatHook>;
@@ -119,6 +121,7 @@ export function parseTaskOpening(raw: string | null | undefined): TaskOpening {
         {
           script: text(hook.script, fallback.script),
           message: type === 'done' ? '' : text(hook.message, fallback.message),
+          ...(isSandboxProviderId(hook.sandbox) && { sandbox: hook.sandbox }),
         },
       ];
     }),
@@ -206,10 +209,10 @@ export const WAKE_EVENTS = ['turnEnded', 'asked', 'taskMoved', 'hookFailed'] as 
 export type WakeEvent = (typeof WAKE_EVENTS)[number];
 
 export const WAKE_EVENT_LABELS: Record<WakeEvent, string> = {
-  turnEnded: 'A worker finishes a turn',
-  asked: 'A worker waits on an approval',
-  taskMoved: 'A task changes column',
-  hookFailed: 'A hook fails',
+  turnEnded: 'Wake when a worker finishes a turn',
+  asked: 'Wake when a worker waits on an approval',
+  taskMoved: 'Wake when a task changes column',
+  hookFailed: 'Wake when a hook fails',
 };
 
 export interface HomeChatSettings {

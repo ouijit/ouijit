@@ -32,12 +32,14 @@ export function AgentPicker({
   appDefault,
   ariaLabel,
   onChange,
+  withOptions = true,
 }: {
   label?: string;
   agent: ChatAgentId | null;
   appDefault?: ChatAgentId;
   ariaLabel: string;
   onChange: (agent: ChatAgentId | null) => void;
+  withOptions?: boolean;
 }) {
   const agent = chosen ?? appDefault ?? 'claude';
   const probes = useAgentProbes();
@@ -97,7 +99,7 @@ export function AgentPicker({
           ))}
         </MenuPopover>
       </Row>
-      {agent === 'pi' && (
+      {withOptions && agent === 'pi' && (
         <ToggleRow
           label="Ask before Pi runs tools"
           description="Pi runs tools without asking. This adds an approval before each one, in chat."
@@ -109,7 +111,7 @@ export function AgentPicker({
           }}
         />
       )}
-      {agent === 'acp' && (
+      {withOptions && agent === 'acp' && (
         <Row label="ACP agent command" description="Any agent that speaks the Agent Client Protocol over stdio.">
           <input
             className="field w-[16rem] font-mono text-[12px]"

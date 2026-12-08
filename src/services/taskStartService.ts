@@ -230,7 +230,6 @@ async function runTransition(projectPath: string, opts: BeginTransitionOptions, 
       hookType,
       hook,
       resumed,
-      chatSandbox,
     } = await resolveMove(projectPath, task, moveType, {
       surface,
       sandbox: sandboxOverride,
@@ -354,7 +353,7 @@ async function runTransition(projectPath: string, opts: BeginTransitionOptions, 
         );
       }
     } else if (hookResult && newStatus === 'in_review') {
-      await runReviewHook(projectPath, resolvedTask, taskSurface, hookResult, chatSandbox, onForegroundOpen);
+      await runReviewHook(projectPath, resolvedTask, taskSurface, hookResult, onForegroundOpen);
     }
 
     taskStartLog.info('transition complete', {
@@ -461,7 +460,6 @@ async function runReviewHook(
   task: TaskWithWorkspace,
   surface: TaskSurface,
   hookResult: RunHookResult,
-  chatSandbox: SandboxPlacement,
   onForegroundOpen?: () => void,
 ): Promise<void> {
   if (!task.worktreePath) return;
@@ -475,7 +473,7 @@ async function runReviewHook(
       {
         worktree: { path: task.worktreePath, branch: task.branch || '' },
         taskId: task.taskNumber,
-        sandbox: chatSandbox,
+        sandbox: hookResult.sandbox,
         background: !hookResult.foreground,
       },
       await chatHookRun(projectPath, task, 'review', hookResult),

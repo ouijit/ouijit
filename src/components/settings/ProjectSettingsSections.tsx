@@ -10,7 +10,9 @@ import { WorktreeSection } from '../scripts/WorktreeSection';
 import { IconColorSection } from '../scripts/IconColorSection';
 import { LensList } from '../scripts/LensList';
 import { LensAgentRow } from '../scripts/LensAgentRow';
-import { SegmentedGroup, segmentAccent, segmentBase, segmentQuiet } from '../ui/SegmentedGroup';
+import { MenuItem, MenuPopover } from '../ui/Menu';
+import { SANDBOX_LABELS } from '../../types';
+import { SettingsTrigger } from '../ui/SettingsTrigger';
 import { AgentPicker } from '../chat/AgentPicker';
 import { ChatHookDialog } from '../dialogs/ChatHookDialog';
 import { saveTaskOpening, useProjectConfig } from '../../stores/projectDataStore';
@@ -44,7 +46,7 @@ const LIFECYCLE_HOOKS: HookEntry[] = [
   { type: 'done', label: 'Done', description: 'Runs when a task moves to Done' },
 ];
 
-const RUN_HOOK: HookEntry[] = [{ type: 'run', label: 'Run', description: "Runs from a terminal's + menu" }];
+const RUN_HOOK: HookEntry[] = [{ type: 'run', label: 'Run', description: 'Opens from New tab' }];
 
 const EDITOR_HOOK: HookEntry[] = [
   { type: 'editor', label: 'Editor', description: 'Opens the task worktree in your editor' },
@@ -73,6 +75,7 @@ function TaskOpeningPanel({ projectPath }: { projectPath: string }) {
   const taskAgent = useHomeChatStore((s) => s.taskAgent);
   const opening = useProjectConfig(projectPath)?.taskOpening ?? DEFAULT_TASK_OPENING;
   const update = (patch: Partial<TaskOpening>) => void saveTaskOpening(projectPath, { ...opening, ...patch });
+  const [openInOpen, setOpenInOpen] = useState(false);
   return (
     <div className={PANEL}>
       <div className="flex items-center gap-4 px-4 py-3">
@@ -80,21 +83,36 @@ function TaskOpeningPanel({ projectPath }: { projectPath: string }) {
           <div className="text-sm text-text-primary">Open in</div>
           <div className="text-xs text-text-tertiary mt-0.5">A task can have more of either, from its menu.</div>
         </div>
-        <SegmentedGroup>
+        <MenuPopover
+          open={openInOpen}
+          onOpenChange={setOpenInOpen}
+          className="w-40"
+          trigger={(ref) => (
+            <SettingsTrigger
+              triggerRef={ref}
+              label="Choose where new tasks open"
+              value={opening.surface === 'chat' ? 'Chat' : 'Terminal'}
+              open={openInOpen}
+              onToggle={() => setOpenInOpen(!openInOpen)}
+            />
+          )}
+        >
           {(['terminal', 'chat'] as TaskSurface[]).map((surface) => (
-            <button
+            <MenuItem
               key={surface}
-              type="button"
-              aria-pressed={opening.surface === surface}
-              className={`${segmentBase} ${opening.surface === surface ? segmentAccent : segmentQuiet}`}
-              onClick={() => update({ surface })}
-            >
-              {surface === 'chat' ? 'Chat' : 'Terminal'}
-            </button>
+              label={surface === 'chat' ? 'Chat' : 'Terminal'}
+              selected={opening.surface === surface}
+              onClick={() => {
+                setOpenInOpen(false);
+                update({ surface });
+              }}
+            />
           ))}
-        </SegmentedGroup>
+        </MenuPopover>
       </div>
       <AgentPicker
+        label="Chat agent"
+        withOptions={false}
         agent={opening.agent}
         appDefault={taskAgent}
         ariaLabel="Choose the task chat agent"
@@ -121,6 +139,7 @@ function ChatHookList({ projectPath }: { projectPath: string }) {
             description={CHAT_HOOK_DESCRIPTIONS[type]}
             command={chatHooks[type].script || undefined}
             message={chatHooks[type].message || undefined}
+            sandboxLabel={chatHooks[type].sandbox ? SANDBOX_LABELS[chatHooks[type].sandbox] : undefined}
             onAction={() => setEditing(type)}
           />
         ))}
@@ -135,7 +154,7 @@ export function ProjectTasksSettings({ projectPath }: { projectPath: string }) {
   return (
     <>
       {chatEnabled && (
-        <Part title="Chat" description="Where new tasks open, and the agent their chats run.">
+        <Part title="New tasks">
           <TaskOpeningPanel projectPath={projectPath} />
         </Part>
       )}
@@ -159,7 +178,7 @@ export function ProjectTasksSettings({ projectPath }: { projectPath: string }) {
 
 export function ProjectScriptsSettings({ projectPath }: { projectPath: string }) {
   return (
-    <Part title="Run commands" description="Commands you can launch from a terminal's + menu.">
+    <Part title="Run commands" description="Listed in New tab, beside any terminal or chat.">
       <div className={PANEL}>
         <HookList projectPath={projectPath} hooks={RUN_HOOK} bare />
         <ScriptList projectPath={projectPath} bare />
@@ -183,11 +202,7 @@ export function ProjectLensesSettings({ projectPath }: { projectPath: string }) 
 }
 
 export function ProjectSandboxSettings({ projectPath }: { projectPath: string }) {
-  return (
-    <Part title="Sandbox" description="Where this project runs things, and what a sandbox can reach.">
-      <SandboxSection projectPath={projectPath} />
-    </Part>
-  );
+  return <SandboxSection projectPath={projectPath} />;
 }
 
 export function ProjectLinearSettings({ projectPath }: { projectPath: string }) {

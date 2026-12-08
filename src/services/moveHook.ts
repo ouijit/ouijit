@@ -1,6 +1,7 @@
 import { resumableChat } from '../components/chat/chatActions';
 import { projectDefaultSandbox } from '../stores/projectDataStore';
 import { hookForMove, moveSurface } from './chatSettings';
+import { hookSandbox } from './hookRun';
 import type { TaskSurface } from '../chat/preferences';
 import type { ChatAgentId } from '../chat/model';
 import type { HookType, MoveHook, SandboxPlacement, TaskWithWorkspace } from '../types';
@@ -21,16 +22,14 @@ export async function resolveMove(
   hookType: HookType | null;
   hook: MoveHook | undefined;
   resumed: TaskChat | null;
-  chatSandbox: SandboxPlacement;
 }> {
   const surface = await moveSurface(projectPath, moveType, task, chosen.surface);
-  const chatSandbox = chosen.sandbox ?? (await projectDefaultSandbox(projectPath));
-  const resumed =
-    surface === 'chat' && moveType === 'continue'
-      ? await continuedChat(projectPath, task.taskNumber, chatSandbox, chosen.agent)
-      : null;
-  const hookType = moveType === 'continue' && surface === 'chat' && !resumed ? 'start' : moveType;
-  return { surface, hookType, hook: await hookForMove(projectPath, hookType, surface), resumed, chatSandbox };
+  const hook = await hookForMove(projectPath, moveType, surface);
+  if (surface !== 'chat' || moveType !== 'continue') return { surface, hookType: moveType, hook, resumed: null };
+  const sandbox = hookSandbox(chosen.sandbox, hook, await projectDefaultSandbox(projectPath));
+  const resumed = await continuedChat(projectPath, task.taskNumber, sandbox, chosen.agent);
+  if (resumed) return { surface, hookType: moveType, hook, resumed };
+  return { surface, hookType: 'start', hook: await hookForMove(projectPath, 'start', surface), resumed: null };
 }
 
 /** The chat a reopened task picks back up: its latest where it is reopened, unless another agent was asked for. */

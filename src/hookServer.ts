@@ -423,10 +423,11 @@ A task that opened as a chat runs the chat hooks instead, at the same moments.
 A chat hook is a script, run in a runner on the task's chat card, then a message
 sent to that chat with $OUIJIT_ variables filled in; done has a script only.
 
-ouijit hook list --chat                       # → {start: {script, message}, continue, review, done}
+ouijit hook list --chat                       # → {start: {script, message, sandbox?}, continue, review, done}
 ouijit hook get <type> --chat
-ouijit hook set <type> --chat [--script "<cmd>"] [--message "<text>"]
+ouijit hook set <type> --chat [--script "<cmd>"] [--message "<text>"] [--sandbox default|host|nono|custom]
                                               # changes only what is given; "" for none; --message - reads stdin
+                                              # --sandbox: where the script runs and any chat the hook opens
 ouijit hook delete <type> --chat
 
 ## Sandbox (host terminals only)

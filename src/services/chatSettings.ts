@@ -47,7 +47,7 @@ export async function hookForMove(
 ): Promise<MoveHook | undefined> {
   if (!hookType) return undefined;
   if (surface === 'chat' && isChatHookType(hookType)) {
-    const { script, message } = (await projectTaskOpening(projectPath)).chatHooks[hookType];
+    const { script, message, sandbox } = (await projectTaskOpening(projectPath)).chatHooks[hookType];
     if (!script.trim() && !message.trim()) return undefined;
     return {
       id: `chat-${hookType}`,
@@ -55,6 +55,7 @@ export async function hookForMove(
       name: CHAT_HOOK_LABELS[hookType],
       command: script.trim(),
       message: message.trim(),
+      ...(sandbox && { sandbox }),
     };
   }
   return (await window.api.hooks.get(projectPath))[hookType] ?? undefined;

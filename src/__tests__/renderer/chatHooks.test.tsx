@@ -51,7 +51,7 @@ vi.mock('../../components/terminal/terminalReact', async () => {
     private sync() {
       useTerminalStore.getState().updateDisplay(this.ptyId, { panels: this.panels as never });
     }
-    addRunnerPanel(script: { name: string; command: string; source: string }) {
+    addRunnerPanel(script: { name: string; command: string; source: string; sandbox?: string }) {
       const id = `panel-${this.panels.length + 1}`;
       this.panels.push({
         id,
@@ -59,6 +59,7 @@ vi.mock('../../components/terminal/terminalReact', async () => {
         scriptName: script.name,
         scriptCommand: script.command,
         source: script.source,
+        ...(script.sandbox && script.sandbox !== 'none' && { sandbox: script.sandbox }),
         status: 'idle',
       });
       this.sync();
@@ -173,7 +174,7 @@ test('a task started as a chat in a terminal project keeps its chat hooks throug
       surface: 'terminal',
       chatHooks: {
         start: { script: '', message: 'Begin: $OUIJIT_TASK_DESCRIPTION' },
-        review: { script: 'npm test', message: 'Check $OUIJIT_TASK_NAME against its description' },
+        review: { script: 'npm test', message: 'Check $OUIJIT_TASK_NAME against its description', sandbox: 'nono' },
       },
     }),
   };
@@ -201,7 +202,8 @@ test('a task started as a chat in a terminal project keeps its chat hooks throug
   expect(main.live(7).surface).toBe('chat');
   expect(vi.mocked(window.api.pty.spawn)).not.toHaveBeenCalled();
 
-  // To review: the dialog offers the chat hook's script and message, not the project's terminal review hook.
+  // To review: the dialog offers the chat hook's script and message, not the project's terminal review hook,
+  // in the hook's own sandbox.
   beginTransition(PROJECT, { origStatus: 'in_progress', newStatus: 'in_review', task: main.live(7) });
   await until(() => useProjectStore.getState().runHookQueue.length === 1);
   const offered = useProjectStore.getState().runHookQueue[0];
@@ -209,18 +211,20 @@ test('a task started as a chat in a terminal project keeps its chat hooks throug
     command: 'npm test',
     message: 'Check $OUIJIT_TASK_NAME against its description',
   });
+  expect(offered.sandbox).toBe('nono');
   vi.mocked(window.api.pty.spawn).mockResolvedValueOnce({ success: true, ptyId: 'runner-1' });
   useProjectStore.getState().resolveRunHookRequest(offered.id, {
     command: 'npm test',
     message: offered.hook.message,
     foreground: false,
-    sandbox: 'none',
+    sandbox: offered.sandbox,
   });
 
   // The script runs in a runner on that chat's card, and the message waits for it to succeed.
   await until(() => runnerExits.has('runner-1'));
   expect(vi.mocked(window.api.pty.spawn).mock.lastCall?.[0]).toMatchObject({
     command: 'npm test',
+    sandbox: 'nono',
     parentPtyId: chatId,
     env: expect.objectContaining({ OUIJIT_HOOK_TYPE: 'review' }),
   });
@@ -335,7 +339,7 @@ test('a chat task runs its start hook on a new chat with the app’s task agent,
   expect(lastSent()).toEqual([main.chats[1].id, { text: 'Begin Task 7', attachments: [], typed: false }]);
 });
 
-test("a chat hook's prompt shows the script it runs and the message it sends, and runs with a message alone", async () => {
+test("a chat hook's prompt shows the script it runs and the message it sends, filled in for the task moved, and runs with a message alone", async () => {
   const onClose = vi.fn();
   const prompt = (hook: { command: string; message: string }) =>
     render(
@@ -344,17 +348,24 @@ test("a chat hook's prompt shows the script it runs and the message it sends, an
         hookType="review"
         hook={{ id: 'chat-review', type: 'review', name: 'Review', ...hook }}
         sandbox="none"
+        task={task(7, 'in_progress', 'chat')}
         onClose={onClose}
       />,
     );
 
-  prompt({ command: 'npm test', message: 'Check the diff' });
+  prompt({ command: 'npm test', message: 'Check $OUIJIT_TASK_NAME on $OUIJIT_TASK_BRANCH' });
+  expect(
+    screen.getByText('Runs when a task moves to In Review: the script on its chat, then the message'),
+  ).toBeTruthy();
   expect((screen.getByLabelText('Script') as HTMLTextAreaElement).value).toBe('npm test');
-  expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('Check the diff');
+  expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe(
+    'Check $OUIJIT_TASK_NAME on $OUIJIT_TASK_BRANCH',
+  );
+  expect(screen.getByTestId('chat-hook-message-preview').textContent).toBe('Check Task 7 on task-7');
   cleanup();
 
   prompt({ command: '', message: 'Carry on' });
-  expect(screen.queryByLabelText('Script')).toBeNull();
+  expect((screen.getByLabelText('Script') as HTMLTextAreaElement).value).toBe('');
   fireEvent.click(screen.getByTestId('dialog-run'));
   await waitFor(() =>
     expect(onClose).toHaveBeenCalledWith({ command: '', foreground: false, sandbox: 'none', message: 'Carry on' }),

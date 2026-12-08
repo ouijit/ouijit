@@ -22,7 +22,7 @@ export function GlobalRunHookDialog() {
       hookType={request.hookType}
       hook={request.hook}
       sandbox={request.sandbox}
-      taskName={request.task.name}
+      task={request.task}
       queuePosition={position}
       queueTotal={total}
       onClose={(result) => useProjectStore.getState().resolveRunHookRequest(request.id, result)}

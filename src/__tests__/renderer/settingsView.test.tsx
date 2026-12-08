@@ -64,7 +64,8 @@ test("is one page: App's sections and a project's, one at a time; each project c
   await waitFor(() => expect(rows('Terminal hooks')).toEqual(MOVES));
   expect(rows('Chat hooks')).toEqual(MOVES);
   expect(within(part('Chat hooks')).getByText('$OUIJIT_TASK_DESCRIPTION')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Chat', pressed: false }));
+  fireEvent.click(screen.getByRole('button', { name: 'Choose where new tasks open' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Chat' }));
   await waitFor(() => expect(getProjectConfig(ALPHA.path)?.taskOpening.surface).toBe('chat'));
   expect(rows('Terminal hooks')).toEqual(MOVES);
   expect(await opensAsChat(ALPHA.path, undefined)).toBe(true);

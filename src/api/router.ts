@@ -46,6 +46,7 @@ import {
   parseTaskOpening,
   parseChatSettings,
   taskChatAgent,
+  type ChatHook,
   type ChatHookType,
   type TaskOpening,
   type WakeEvent,
@@ -292,6 +293,10 @@ function parseCliAccess(value: unknown): SandboxCliAccess | undefined {
 
 function outwardSandbox(id: SandboxProviderId): string {
   return id === 'none' ? 'host' : id;
+}
+
+function outwardChatHook(hook: ChatHook) {
+  return hook.sandbox ? { ...hook, sandbox: outwardSandbox(hook.sandbox) } : hook;
 }
 
 function parseSandbox(value: unknown, field: string): SandboxProviderId | undefined {
@@ -1209,7 +1214,10 @@ const routes: Route[] = [
   ),
 
   // ── What moves do to a task that opened as a chat ────────────────
-  route('GET', 'chat-hooks', async (r) => (await loadTaskOpening(requireProject(r.query))).chatHooks),
+  route('GET', 'chat-hooks', async (r) => {
+    const { chatHooks } = await loadTaskOpening(requireProject(r.query));
+    return Object.fromEntries(Object.entries(chatHooks).map(([type, hook]) => [type, outwardChatHook(hook)]));
+  }),
 
   route(
     'PUT',
@@ -1219,22 +1227,28 @@ const routes: Route[] = [
       const project = requireProject(r.query);
       const type = requireChatHookType(r.segments[1]);
       const { script, message } = r.body;
+      const sandbox = r.body.sandbox === 'default' ? 'default' : parseSandbox(r.body.sandbox, 'sandbox');
       if (script !== undefined && typeof script !== 'string') throw new HttpError(400, 'script must be a string');
       if (message !== undefined && typeof message !== 'string') throw new HttpError(400, 'message must be a string');
       if (message !== undefined && type === 'done') {
         throw new HttpError(400, "The done hook has no message: done closes the task's chats");
       }
-      if (script === undefined && message === undefined) throw new HttpError(400, 'Give a script, a message, or both');
+      if (script === undefined && message === undefined && sandbox === undefined) {
+        throw new HttpError(400, 'Give a script, a message, a sandbox, or any of them');
+      }
       const opening = await loadTaskOpening(project);
-      const hook = {
-        script: script ?? opening.chatHooks[type].script,
-        message: message ?? opening.chatHooks[type].message,
+      const { sandbox: current, ...stored } = opening.chatHooks[type];
+      const kept = sandbox === 'default' ? undefined : (sandbox ?? current);
+      const hook: ChatHook = {
+        script: script ?? stored.script,
+        message: message ?? stored.message,
+        ...(kept && { sandbox: kept }),
       };
       await setGlobalSetting(
         taskOpeningKey(project),
         JSON.stringify({ ...opening, chatHooks: { ...opening.chatHooks, [type]: hook } }),
       );
-      return hook;
+      return outwardChatHook(hook);
     },
     true,
   ),

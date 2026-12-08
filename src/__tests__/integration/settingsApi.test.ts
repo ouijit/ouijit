@@ -137,7 +137,7 @@ describe('project settings', () => {
     });
   });
 
-  test("a project's chat hooks start with the task's description as the first message, carry over a Setup and First message stored before them, and change one part at a time", async () => {
+  test("a project's chat hooks start with the task's description as the first message, carry over a Setup and First message stored before them, and change one part at a time, where they run among them", async () => {
     const hooks = inProject('/api/chat-hooks');
     const hook = (type: string) => inProject(`/api/chat-hooks/${type}`);
     expect((await request('GET', hooks, host())).data).toEqual({
@@ -162,6 +162,15 @@ describe('project settings', () => {
       start: { script: 'npm ci', message: 'Read PLAN.md' },
       review: { script: 'npm test', message: 'Check the diff against $OUIJIT_TASK_NAME' },
     });
+    expect((await request('PUT', hook('review'), host(), { sandbox: 'nono' })).data).toEqual({
+      script: 'npm test',
+      message: 'Check the diff against $OUIJIT_TASK_NAME',
+      sandbox: 'nono',
+    });
+    await request('PUT', hook('start'), host(), { sandbox: 'host' });
+    expect((await request('GET', hooks, host())).data.start.sandbox).toBe('host');
+    await request('PUT', hook('start'), host(), { sandbox: 'default' });
+    expect((await request('GET', hooks, host())).data.start).toEqual({ script: 'npm ci', message: 'Read PLAN.md' });
     expect(told('chat-hooks')).toBe(true);
     expect((await request('GET', inProject('/api/task-opening'), host())).data.surface).toBe('chat');
 
@@ -170,6 +179,7 @@ describe('project settings', () => {
       ['run', { script: 'x' }],
       ['review', {}],
       ['review', { script: 1 }],
+      ['review', { sandbox: 'docker' }],
     ] as const) {
       expect((await request('PUT', hook(type), host(), body)).status).toBe(400);
     }

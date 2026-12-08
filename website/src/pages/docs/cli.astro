@@ -110,7 +110,12 @@ ouijit hook delete done</code></pre>
   <pre class="glass-bevel"><code>ouijit hook list --chat
 ouijit hook set review --chat --script "npm test" --message 'Check the diff against $OUIJIT_TASK_DESCRIPTION'
 echo "Carry on from where you stopped." | ouijit hook set continue --chat --message -
+ouijit hook set start --chat --sandbox nono
 ouijit hook delete review --chat</code></pre>
+  <p>
+    A chat hook's <code>--sandbox</code> sets where its script runs and any chat it opens. It changes only what is
+    given, like the rest of a chat hook, so <code>--sandbox default</code> returns it to the project default.
+  </p>
 
   <h2>Settings</h2>
   <p>
