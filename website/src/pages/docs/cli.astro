@@ -78,7 +78,7 @@ ouijit trash list                             # trashed tasks and Chat conversat
     <code>--surface terminal|chat</code>, on <code>task start</code> and <code>create-and-start</code>, picks
     what the task opens in instead of the chat setting. A task that Chat starts opens as a chat unless it says
     otherwise. <code>--agent claude|codex|pi|opencode|acp</code> on the same two opens it as a chat with that
-    agent, which gets the task's first message.
+    agent, which is sent the chat start hook's message.
   </p>
   <p>
     <code>ouijit task current</code> resolves the task that owns the current terminal, through the
@@ -103,9 +103,14 @@ ouijit hook delete done</code></pre>
     follow the project default.
   </p>
   <p>
-    Where tasks open as chats, a project's start hook gives way to a setup command and the task chat's first message,
-    set with <code>ouijit settings tasks</code> below.
+    A task that opened as a chat runs the project's chat hooks instead, at the same moves. Each is a script, run
+    on the task's chat card, then a message sent to that chat; <code>done</code> has a script only. Add
+    <code>--chat</code> to address them:
   </p>
+  <pre class="glass-bevel"><code>ouijit hook list --chat
+ouijit hook set review --chat --script "npm test" --message 'Check the diff against $OUIJIT_TASK_DESCRIPTION'
+echo "Carry on from where you stopped." | ouijit hook set continue --chat --message -
+ouijit hook delete review --chat</code></pre>
 
   <h2>Settings</h2>
   <p>
@@ -113,7 +118,8 @@ ouijit hook delete done</code></pre>
     given, and the app shows the change at once.
   </p>
   <pre class="glass-bevel"><code>ouijit settings tasks get
-ouijit settings tasks set --surface chat --agent codex --setup "npm install" --first-message 'Read PLAN.md, then: $OUIJIT_TASK_DESCRIPTION'
+ouijit settings tasks set --surface chat --agent codex
+ouijit settings tasks set --agent default            # follow the app's task agent
 ouijit settings worktree get
 ouijit settings worktree set --mode clean-checkout --branch-from origin/main
 ouijit settings lens list
@@ -126,12 +132,13 @@ ouijit settings sandbox get
 ouijit settings sandbox set --default nono --profile ~/.config/nono/profiles/strict.json --cli-access own-task
 ouijit settings sandbox set --launcher "$HOME/.local/bin/ouijit-sandbox --strict"   # the <a href="/docs/sandbox/#custom">Custom sandbox</a>'s launcher
 ouijit settings chat get
-ouijit settings chat set --enable --agent claude --wake taskMoved=off
+ouijit settings chat set --enable --agent claude --task-agent pi --wake taskMoved=off
 echo "Keep replies short." | ouijit settings chat set --instructions -
 ouijit settings chat set --sandbox custom --launcher /usr/local/bin/my-sandbox</code></pre>
   <p>
     A project's lenses are the groupings any of its diffs can be read by; <code>pr lens</code> writes the one lens
-    shown for a pull request. Changing the main chat's agent, where it runs or its instructions restarts it on the
+    shown for a pull request. <code>--task-agent</code> is the agent task chats run where a project does not pick
+    its own. Changing the main chat's agent, where it runs or its instructions restarts it on the
     same conversation. <code>settings sandbox</code> and <code>settings chat set --sandbox</code> and <code>--launcher</code> are host terminals
     only: a sandboxed session gets 403 whatever its Ouijit CLI access.
   </p>
