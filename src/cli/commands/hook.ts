@@ -4,18 +4,22 @@
 
 import type { Command } from 'commander';
 import { get, put, del, projectQuery } from '../api';
-import { printJson, printError } from '../output';
+import { printJson, printError, readBody } from '../output';
+import { CHAT_HOOK_TYPES } from '../../chat/preferences';
 import { SANDBOX_FLAG, parseSandboxFlag, sandboxFlagHelp } from '../sandboxFlag';
 import { SANDBOXABLE_HOOK_TYPES, isActiveSandbox } from '../../sandbox/types';
 
 const VALID_HOOK_TYPES = ['start', 'continue', 'run', 'review', 'done', 'editor'];
 
-function validateHookType(type: string): string {
-  if (!VALID_HOOK_TYPES.includes(type)) {
-    return printError(`Invalid hook type: ${type}. Must be one of: ${VALID_HOOK_TYPES.join(', ')}`);
+function validateHookType(type: string, chat?: boolean): string {
+  const valid: readonly string[] = chat ? CHAT_HOOK_TYPES : VALID_HOOK_TYPES;
+  if (!valid.includes(type)) {
+    return printError(`Invalid ${chat ? 'chat ' : ''}hook type: ${type}. Must be one of: ${valid.join(', ')}`);
   }
   return type;
 }
+
+const CHAT_FLAG_HELP = 'a chat hook: what the move does to a task that opened as a chat';
 
 export function registerHookCommands(parent: Command, requireProject: () => Promise<string>) {
   const hook = parent
@@ -25,11 +29,13 @@ export function registerHookCommands(parent: Command, requireProject: () => Prom
       'after',
       `
 Hook types: start, continue, run, review, done, editor
+Chat hook types (--chat): start, continue, review, done
 
 Examples:
   ouijit hook list
   ouijit hook set start --name "Install deps" --command "npm install"
   ouijit hook set start --name "Claude" --command "claude" --sandbox custom
+  ouijit hook set review --chat --script "npm test" --message "Review your diff against the task"
   ouijit hook get review
   ouijit hook delete done`,
     );
@@ -37,20 +43,23 @@ Examples:
   hook
     .command('list')
     .description('List all hooks')
-    .action(async () => {
+    .option('--chat', CHAT_FLAG_HELP)
+    .action(async (opts: { chat?: boolean }) => {
       const project = await requireProject();
-      const hooks = await get(`/api/hooks${projectQuery(project)}`);
-      printJson(hooks);
+      printJson(await get(`/api/${opts.chat ? 'chat-hooks' : 'hooks'}${projectQuery(project)}`));
     });
 
   hook
     .command('get')
     .description('Get hook by type')
     .argument('<type>', `hook type (${VALID_HOOK_TYPES.join('|')})`)
-    .action(async (type: string) => {
-      const t = validateHookType(type);
+    .option('--chat', CHAT_FLAG_HELP)
+    .action(async (type: string, opts: { chat?: boolean }) => {
+      const t = validateHookType(type, opts.chat);
       const project = await requireProject();
-      const hooks = await get<Record<string, unknown>>(`/api/hooks${projectQuery(project)}`);
+      const hooks = await get<Record<string, unknown>>(
+        `/api/${opts.chat ? 'chat-hooks' : 'hooks'}${projectQuery(project)}`,
+      );
       printJson(hooks[t] || null);
     });
 
@@ -58,17 +67,52 @@ Examples:
     .command('set')
     .description('Create or update a hook')
     .argument('<type>', `hook type (${VALID_HOOK_TYPES.join('|')})`)
-    .requiredOption('--name <name>', 'hook name')
-    .requiredOption('--command <cmd>', 'hook command')
+    .option('--name <name>', 'hook name')
+    .option('--command <cmd>', 'hook command')
     .option('--description <desc>', 'hook description')
     .option('--restart-if-running', 'run hook only: restart the command if it is already running in the task')
     .option(SANDBOX_FLAG, sandboxFlagHelp('start, continue, review, done: the sandbox the hook runs in'))
+    .option('--chat', CHAT_FLAG_HELP)
+    .option('--script <cmd>', 'with --chat: run in a runner on the task\'s chat card first; "" for none')
+    .option(
+      '--message <text>',
+      'with --chat: then sent to the task\'s chat, with $OUIJIT_ variables filled in; - reads stdin, "" for none',
+    )
     .action(
       async (
         type: string,
-        opts: { name: string; command: string; description?: string; restartIfRunning?: boolean; sandbox?: string },
+        opts: {
+          name?: string;
+          command?: string;
+          description?: string;
+          restartIfRunning?: boolean;
+          sandbox?: string;
+          chat?: boolean;
+          script?: string;
+          message?: string;
+        },
       ) => {
-        const t = validateHookType(type);
+        const t = validateHookType(type, opts.chat);
+        if (opts.chat) {
+          if (opts.name || opts.command || opts.description || opts.restartIfRunning || opts.sandbox) {
+            return printError('A chat hook takes --script and --message');
+          }
+          if (opts.script === undefined && opts.message === undefined) {
+            return printError('Give --script, --message, or both');
+          }
+          const project = await requireProject();
+          printJson(
+            await put(`/api/chat-hooks/${t}${projectQuery(project)}`, {
+              ...(opts.script !== undefined && { script: opts.script }),
+              ...(opts.message !== undefined && { message: await readBody(opts.message) }),
+            }),
+          );
+          return;
+        }
+        if (opts.script !== undefined || opts.message !== undefined) {
+          return printError('--script and --message are for a chat hook: add --chat');
+        }
+        if (!opts.name || !opts.command) return printError('Give --name and --command');
         // restartIfRunning only affects the run hook (the only hook surfaced as a
         // runner). Reject it elsewhere so it can't persist an inert, misleading flag.
         if (opts.restartIfRunning && t !== 'run') {
@@ -96,10 +140,10 @@ Examples:
     .command('delete')
     .description('Delete a hook')
     .argument('<type>', `hook type (${VALID_HOOK_TYPES.join('|')})`)
-    .action(async (type: string) => {
-      const t = validateHookType(type);
+    .option('--chat', CHAT_FLAG_HELP)
+    .action(async (type: string, opts: { chat?: boolean }) => {
+      const t = validateHookType(type, opts.chat);
       const project = await requireProject();
-      const result = await del(`/api/hooks/${t}${projectQuery(project)}`);
-      printJson(result);
+      printJson(await del(`/api/${opts.chat ? 'chat-hooks' : 'hooks'}/${t}${projectQuery(project)}`));
     });
 }

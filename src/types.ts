@@ -511,6 +511,11 @@ export interface TaskAPI {
     taskNumber: number,
     mergeTarget: string,
   ): Promise<{ success: boolean; error?: string }>;
+  setSurface(
+    projectPath: string,
+    taskNumber: number,
+    surface: 'terminal' | 'chat',
+  ): Promise<{ success: boolean; error?: string }>;
   setName(projectPath: string, taskNumber: number, name: string): Promise<{ success: boolean; error?: string }>;
   setDescription(
     projectPath: string,

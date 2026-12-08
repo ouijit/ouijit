@@ -176,6 +176,7 @@ function toTaskWithWorkspace(task: TaskMetadata, worktree: WorktreeInfo | undefi
     linearIssueId: task.linearIssueId,
     linearIssueIdentifier: task.linearIssueIdentifier,
     suggestedBranch: task.suggestedBranch,
+    surface: task.surface,
   };
 }
 

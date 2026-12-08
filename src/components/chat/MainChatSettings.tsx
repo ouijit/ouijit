@@ -127,7 +127,11 @@ export function MainChatSettings() {
       </div>
 
       <div className={PANEL}>
-        <AgentPicker agent={settings.agent} ariaLabel="Choose the main chat's agent" onChange={setAgent} />
+        <AgentPicker
+          agent={settings.agent}
+          ariaLabel="Choose the main chat's agent"
+          onChange={(agent) => agent && setAgent(agent)}
+        />
         <Row
           label="Run in"
           description={

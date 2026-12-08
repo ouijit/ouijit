@@ -21,6 +21,7 @@ export interface TaskRow {
   linear_issue_id: string | null;
   linear_issue_identifier: string | null;
   suggested_branch: string | null;
+  surface: 'terminal' | 'chat' | null;
   /** JSON: ref name to the SHA it held. */
   protected_refs: string | null;
   trashed_at: string | null;
@@ -220,6 +221,12 @@ export class TaskRepo {
     this.db
       .prepare('UPDATE tasks SET protected_refs = ? WHERE project_path = ? AND task_number = ?')
       .run(refs, projectPath, taskNumber);
+  }
+
+  updateSurface(projectPath: string, taskNumber: number, surface: 'terminal' | 'chat'): void {
+    this.db
+      .prepare('UPDATE tasks SET surface = ? WHERE project_path = ? AND task_number = ?')
+      .run(surface, projectPath, taskNumber);
   }
 
   updateMergeTarget(projectPath: string, taskNumber: number, mergeTarget: string | null): void {

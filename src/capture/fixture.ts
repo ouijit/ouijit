@@ -39,6 +39,7 @@ interface TaskSeed {
   branch?: string;
   mergeTarget?: string;
   parentTaskNumber?: number;
+  surface?: 'terminal' | 'chat';
 }
 
 const TASK_SEEDS = seedData.tasks as TaskSeed[];
@@ -310,6 +311,7 @@ export function seedCaptureFixture(
       worktreePath,
       createdAt: new Date(Date.now() - (TASK_SEEDS.length - i) * 3600_000).toISOString(),
     });
+    if (seed.surface) taskRepo.updateSurface(projectPath, taskNumber, seed.surface);
   }
 
   for (const hook of seedData.hooks) {

@@ -405,7 +405,7 @@ async function spawnTerminalForInProgress(
       });
       return;
     }
-    const { firstMessage } = await projectTaskOpening(projectPath);
+    const firstMessage = (await projectTaskOpening(projectPath)).chatHooks.start.message;
     await addChatCard(projectPath, {
       agent,
       worktree,

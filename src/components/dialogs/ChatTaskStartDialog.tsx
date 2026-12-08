@@ -97,7 +97,7 @@ export function ChatTaskStartDialog({ projectPath, onClose }: { projectPath: str
   }, [projectPath, values, dismiss]);
 
   const sample = fillHookVars(
-    values.firstMessage,
+    values.chatHooks.start.message,
     taskHookVars({
       projectPath,
       worktree: { path: `${projectPath}-worktrees/T-12`, branch: 'add-dark-mode-toggle-12' },
@@ -115,8 +115,10 @@ export function ChatTaskStartDialog({ projectPath, onClose }: { projectPath: str
           id="chat-setup"
           label="Setup"
           description="Runs before the task chat starts"
-          value={values.setup}
-          onChange={(setup) => set({ setup })}
+          value={values.chatHooks.start.script}
+          onChange={(script) =>
+            set({ chatHooks: { ...values.chatHooks, start: { ...values.chatHooks.start, script } } })
+          }
           autoFocus
         />
         <div className="flex flex-col gap-1">
@@ -124,8 +126,10 @@ export function ChatTaskStartDialog({ projectPath, onClose }: { projectPath: str
             id="chat-first-message"
             label="First message"
             description="Sent to the task chat once Setup succeeds"
-            value={values.firstMessage}
-            onChange={(firstMessage) => set({ firstMessage })}
+            value={values.chatHooks.start.message}
+            onChange={(message) =>
+              set({ chatHooks: { ...values.chatHooks, start: { ...values.chatHooks.start, message } } })
+            }
             rows={3}
           />
           <div

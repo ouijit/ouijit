@@ -29,7 +29,7 @@ export async function hookForMove(
 ): Promise<ScriptHook | undefined> {
   if (!hookType) return undefined;
   if ((hookType === 'start' || hookType === 'continue') && (await opensAsChat(projectPath, surface))) {
-    const command = hookType === 'start' ? (await projectTaskOpening(projectPath)).setup.trim() : '';
+    const command = hookType === 'start' ? (await projectTaskOpening(projectPath)).chatHooks.start.script.trim() : '';
     return command ? { id: 'chat-start', type: 'start', name: 'Setup', command } : undefined;
   }
   return (await window.api.hooks.get(projectPath))[hookType] ?? undefined;

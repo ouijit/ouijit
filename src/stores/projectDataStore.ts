@@ -149,7 +149,8 @@ export function refreshProjectData(projectPath: string, resource: string): void 
     resource === 'hooks' ||
     resource === 'sandbox' ||
     resource === 'sandbox-settings' ||
-    resource === 'task-opening'
+    resource === 'task-opening' ||
+    resource === 'chat-hooks'
   ) {
     if (configByProject[projectPath]) void loadProjectConfig(projectPath);
   } else if (resource === 'worktree-settings') {

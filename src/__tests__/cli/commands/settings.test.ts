@@ -55,18 +55,21 @@ describe('settings commands', () => {
   test("a project's settings send only the flags given, in the API's words, with long text from stdin", async () => {
     await run('tasks', 'set', '--surface', 'chat', '--agent', 'codex');
     expect(put).toHaveBeenLastCalledWith(`/api/task-opening${Q}`, { surface: 'chat', agent: 'codex' });
-    const piped = stdin('Read PLAN.md\nthen start');
-    await run('tasks', 'set', '--first-message', '-');
-    piped.mockRestore();
-    expect(put).toHaveBeenLastCalledWith(`/api/task-opening${Q}`, { firstMessage: 'Read PLAN.md\nthen start' });
+    await run('tasks', 'set', '--agent', 'default');
+    expect(put).toHaveBeenLastCalledWith(`/api/task-opening${Q}`, { agent: 'default' });
+    const quiet = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    await expect(run('tasks', 'set', '--setup', 'npm ci')).rejects.toThrow("unknown option '--setup'");
+    quiet.mockRestore();
 
     await run('worktree', 'set', '--branch-from', '');
     expect(put).toHaveBeenLastCalledWith(`/api/worktree-settings${Q}`, { branchFrom: '' });
 
-    await run('lens', 'add', 'Risk first', '--instruction', 'Riskiest first');
+    const piped = stdin('Riskiest first\nthen the rest');
+    await run('lens', 'add', 'Risk first', '--instruction', '-');
+    piped.mockRestore();
     expect(post).toHaveBeenLastCalledWith(`/api/project-lenses${Q}`, {
       name: 'Risk first',
-      instruction: 'Riskiest first',
+      instruction: 'Riskiest first\nthen the rest',
     });
     await run('lens', 'edit', 'Risk first', '--name', 'Risk');
     expect(put).toHaveBeenLastCalledWith(`/api/project-lenses/Risk%20first${Q}`, { name: 'Risk' });
@@ -106,6 +109,9 @@ describe('settings commands', () => {
     });
     await run('chat', 'set', '--instructions', '');
     expect(put).toHaveBeenLastCalledWith('/api/chat-settings', { instructions: '' });
+    await run('chat', 'set', '--task-agent', 'pi');
+    expect(put).toHaveBeenLastCalledWith('/api/chat-settings', { taskAgent: 'pi' });
+    expect(await refused('chat', 'set', '--task-agent', 'gpt')).toContain('Invalid --task-agent');
   });
 
   test('a bad or empty set is refused before anything is sent', async () => {

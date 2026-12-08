@@ -12,9 +12,9 @@ import { CHAT_AGENT_IDS, isChatAgentId } from '../../chat/model';
 const AGENT_VALUES = CHAT_AGENT_IDS.join('|');
 const PLACE_VALUES = 'host|nono|custom';
 
-function agentFlag(value: string | undefined): string | undefined {
+function agentFlag(value: string | undefined, flag = '--agent'): string | undefined {
   if (value !== undefined && !isChatAgentId(value)) {
-    return printError(`Invalid --agent: ${value}. Must be one of: ${AGENT_VALUES}`);
+    return printError(`Invalid ${flag}: ${value}. Must be one of: ${AGENT_VALUES}`);
   }
   return value;
 }
@@ -52,11 +52,11 @@ export function registerSettingsCommands(parent: Command, requireProject: () => 
       'after',
       `
 Examples:
-  ouijit settings tasks set --surface chat --agent codex --setup "npm install"
+  ouijit settings tasks set --surface chat --agent codex
   ouijit settings worktree set --mode clean-checkout --branch-from origin/main
   ouijit settings lens add "Risk first" --instruction "Lead with what could break in production"
   ouijit settings sandbox set --default nono --cli-access own-task
-  ouijit settings chat set --enable --agent claude --wake taskMoved=off`,
+  ouijit settings chat set --enable --agent claude --task-agent pi --wake taskMoved=off`,
     );
 
   const project = async (route: string) => `${route}${projectQuery(await requireProject())}`;
@@ -66,30 +66,25 @@ Examples:
 
   tasks
     .command('get')
-    .description('Show where tasks open, the chat agent, and the chat setup and first message')
+    .description("Show where tasks open, and the agent their chats run: the project's own, or default for the app's")
     .action(async () => printJson(await get(await project('/api/task-opening'))));
 
   tasks
     .command('set')
     .description('Change what is given; what is left out stays as it was')
     .option('--surface <surface>', 'terminal, where the start hook runs, or chat (terminal|chat)')
-    .option('--agent <agent>', `the agent a task chat runs (${AGENT_VALUES})`)
-    .option('--setup <cmd>', 'shell command run before a new task chat starts; "" for none')
     .option(
-      '--first-message <text>',
-      'sent to the task chat once setup succeeds, with $OUIJIT_ variables filled in; - reads stdin, "" sends nothing',
+      '--agent <agent>',
+      `the agent this project's task chats run; default follows the app's (default|${AGENT_VALUES})`,
     )
-    .action(async (opts: { surface?: string; agent?: string; setup?: string; firstMessage?: string }) => {
+    .action(async (opts: { surface?: string; agent?: string }) => {
       if (opts.surface !== undefined && opts.surface !== 'terminal' && opts.surface !== 'chat') {
         return printError(`Invalid --surface: ${opts.surface}. Must be terminal or chat`);
       }
       const body = defined({
         surface: opts.surface,
-        agent: agentFlag(opts.agent),
-        setup: opts.setup,
-        firstMessage: opts.firstMessage,
+        agent: opts.agent === 'default' ? opts.agent : agentFlag(opts.agent),
       });
-      if (opts.firstMessage !== undefined) body.firstMessage = await readBody(opts.firstMessage);
       printJson(await put(await project('/api/task-opening'), body));
     });
 
@@ -208,7 +203,9 @@ Examples:
 
   chat
     .command('get')
-    .description("Show whether Chat is on, and the main chat's agent, place, instructions and wake events")
+    .description(
+      "Show whether Chat is on, the main chat's agent, place, instructions and wake events, and the task chats' agent",
+    )
     .action(async () => printJson(await get('/api/chat-settings')));
 
   chat
@@ -219,6 +216,7 @@ Examples:
     .option('--enable', 'turn Chat on')
     .option('--disable', 'turn Chat off')
     .option('--agent <agent>', `the main chat's agent (${AGENT_VALUES})`)
+    .option('--task-agent <agent>', `the agent task chats run, where a project does not choose (${AGENT_VALUES})`)
     .option('--sandbox <place>', `where the main chat runs, from a host terminal (${PLACE_VALUES})`)
     .option('--launcher <cmd>', 'the launcher it runs under with --sandbox custom, from a host terminal; "" clears it')
     .option('--instructions <text>', 'read at the start of every conversation; - reads stdin, "" for none')
@@ -233,6 +231,7 @@ Examples:
         enable?: boolean;
         disable?: boolean;
         agent?: string;
+        taskAgent?: string;
         sandbox?: string;
         launcher?: string;
         instructions?: string;
@@ -242,6 +241,7 @@ Examples:
         const body = defined({
           enabled: opts.enable ? true : opts.disable ? false : undefined,
           agent: agentFlag(opts.agent),
+          taskAgent: agentFlag(opts.taskAgent, '--task-agent'),
           sandbox: placeFlag('--sandbox', opts.sandbox),
           launcher: opts.launcher,
           instructions: opts.instructions,

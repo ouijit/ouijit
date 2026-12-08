@@ -260,6 +260,8 @@ contextBridge.exposeInMainWorld('api', {
     restore: (projectPath: string, taskNumber: number) => typedInvoke('task:restore', projectPath, taskNumber),
     setMergeTarget: (projectPath: string, taskNumber: number, mergeTarget: string) =>
       typedInvoke('task:set-merge-target', projectPath, taskNumber, mergeTarget),
+    setSurface: (projectPath: string, taskNumber: number, surface: 'terminal' | 'chat') =>
+      typedInvoke('task:set-surface', projectPath, taskNumber, surface),
     setName: (projectPath: string, taskNumber: number, name: string) =>
       typedInvoke('task:set-name', projectPath, taskNumber, name),
     setDescription: (projectPath: string, taskNumber: number, description: string) =>

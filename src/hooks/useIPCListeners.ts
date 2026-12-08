@@ -6,8 +6,8 @@ import { useTerminalStore } from '../stores/terminalStore';
 import { projectDefaultSandbox, refreshProjectData } from '../stores/projectDataStore';
 import { placementProvider } from '../sandbox/types';
 import { beginTransition } from '../services/taskStartService';
-import { hookForMove, loadChatSettings } from '../services/chatSettings';
-import { setChatEnabled } from '../components/chat/chatActions';
+import { hookForMove } from '../services/chatSettings';
+import { applyChatSettings } from '../components/chat/chatActions';
 import { hookSandbox, hookTypeForTransition } from '../services/hookRun';
 import { useWaitingStore } from '../stores/waitingStore';
 import { completeTask } from '../services/taskCompletion';
@@ -260,7 +260,7 @@ export function useIPCListeners() {
 
     cleanups.push(
       window.api.onCliChatSettingsChanged(() => {
-        void loadChatSettings().then(({ enabled }) => setChatEnabled(enabled));
+        void applyChatSettings();
       }),
     );
 

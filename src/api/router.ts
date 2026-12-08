@@ -40,8 +40,13 @@ import {
   CHAT_SETTING_KEYS,
   HOME_CHAT_SETTING_KEYS,
   WAKE_EVENTS,
+  CHAT_HOOK_TYPES,
+  isChatHookType,
   taskOpeningKey,
   parseTaskOpening,
+  parseChatSettings,
+  taskChatAgent,
+  type ChatHookType,
   type TaskOpening,
   type WakeEvent,
 } from '../chat/preferences';
@@ -359,11 +364,37 @@ async function requireProfileFile(profile: string): Promise<void> {
   if (!stat?.isFile()) throw new HttpError(400, `No profile file at ${profile}`);
 }
 
+async function loadChatSettings() {
+  const values = new Map<string, string | undefined>();
+  for (const key of Object.values(CHAT_SETTING_KEYS)) values.set(key, await getGlobalSetting(key));
+  return parseChatSettings((key) => values.get(key));
+}
+
 async function describeChatSettings() {
-  const enabled = (await getGlobalSetting(CHAT_SETTING_KEYS.enabled)) === '1';
+  const { enabled, taskAgent } = await loadChatSettings();
   const launcher = (await getCustomSandboxConfig(homeChatDir())).command ?? null;
   const settings = await loadHomeChatSettings();
-  return { enabled, ...settings, sandbox: outwardSandbox(settings.sandbox), launcher };
+  return { enabled, ...settings, sandbox: outwardSandbox(settings.sandbox), launcher, taskAgent };
+}
+
+async function loadTaskOpening(project: string): Promise<TaskOpening> {
+  return parseTaskOpening(await getGlobalSetting(taskOpeningKey(project)));
+}
+
+async function describeTaskOpening(project: string) {
+  const opening = await loadTaskOpening(project);
+  return {
+    surface: opening.surface,
+    agent: opening.agent ?? 'default',
+    effectiveAgent: taskChatAgent(opening, await loadChatSettings()),
+  };
+}
+
+function requireChatHookType(segment: string | undefined): ChatHookType {
+  if (!isChatHookType(segment)) {
+    throw new HttpError(400, `Invalid chat hook: ${String(segment)}. Must be one of: ${CHAT_HOOK_TYPES.join(', ')}`);
+  }
+  return segment;
 }
 
 function parseWakes(value: unknown): Partial<Record<WakeEvent, boolean>> | undefined {
@@ -1148,9 +1179,7 @@ const routes: Route[] = [
   ),
 
   // ── How a project's tasks open ───────────────────────────────────
-  route('GET', 'task-opening', async (r) =>
-    parseTaskOpening(await getGlobalSetting(taskOpeningKey(requireProject(r.query)))),
-  ),
+  route('GET', 'task-opening', (r) => describeTaskOpening(requireProject(r.query))),
 
   route(
     'PUT',
@@ -1158,26 +1187,71 @@ const routes: Route[] = [
     async (r) => {
       hostOnly(r);
       const project = requireProject(r.query);
-      const { surface, agent, setup, firstMessage } = r.body;
+      const { surface, agent } = r.body;
       if (surface !== undefined && surface !== 'terminal' && surface !== 'chat') {
         throw new HttpError(400, `Invalid surface: ${String(surface)}. Must be terminal or chat`);
       }
-      if (agent !== undefined && !isChatAgentId(agent)) {
-        throw new HttpError(400, `Invalid agent: ${String(agent)}. Must be one of: ${CHAT_AGENT_IDS.join(', ')}`);
-      }
-      if (setup !== undefined && typeof setup !== 'string') throw new HttpError(400, 'setup must be a string');
-      if (firstMessage !== undefined && typeof firstMessage !== 'string') {
-        throw new HttpError(400, 'firstMessage must be a string');
+      if (agent !== undefined && agent !== 'default' && !isChatAgentId(agent)) {
+        throw new HttpError(
+          400,
+          `Invalid agent: ${String(agent)}. Must be default or one of: ${CHAT_AGENT_IDS.join(', ')}`,
+        );
       }
       const next: TaskOpening = {
-        ...parseTaskOpening(await getGlobalSetting(taskOpeningKey(project))),
+        ...(await loadTaskOpening(project)),
         ...(surface !== undefined && { surface }),
-        ...(agent !== undefined && { agent }),
-        ...(setup !== undefined && { setup }),
-        ...(firstMessage !== undefined && { firstMessage }),
+        ...(agent !== undefined && { agent: isChatAgentId(agent) ? agent : null }),
       };
       await setGlobalSetting(taskOpeningKey(project), JSON.stringify(next));
-      return next;
+      return describeTaskOpening(project);
+    },
+    true,
+  ),
+
+  // ── What moves do to a task that opened as a chat ────────────────
+  route('GET', 'chat-hooks', async (r) => (await loadTaskOpening(requireProject(r.query))).chatHooks),
+
+  route(
+    'PUT',
+    'chat-hooks/:type',
+    async (r) => {
+      hostOnly(r);
+      const project = requireProject(r.query);
+      const type = requireChatHookType(r.segments[1]);
+      const { script, message } = r.body;
+      if (script !== undefined && typeof script !== 'string') throw new HttpError(400, 'script must be a string');
+      if (message !== undefined && typeof message !== 'string') throw new HttpError(400, 'message must be a string');
+      if (message !== undefined && type === 'done') {
+        throw new HttpError(400, "The done hook has no message: done closes the task's chats");
+      }
+      if (script === undefined && message === undefined) throw new HttpError(400, 'Give a script, a message, or both');
+      const opening = await loadTaskOpening(project);
+      const hook = {
+        script: script ?? opening.chatHooks[type].script,
+        message: message ?? opening.chatHooks[type].message,
+      };
+      await setGlobalSetting(
+        taskOpeningKey(project),
+        JSON.stringify({ ...opening, chatHooks: { ...opening.chatHooks, [type]: hook } }),
+      );
+      return hook;
+    },
+    true,
+  ),
+
+  route(
+    'DELETE',
+    'chat-hooks/:type',
+    async (r) => {
+      hostOnly(r);
+      const project = requireProject(r.query);
+      const type = requireChatHookType(r.segments[1]);
+      const opening = await loadTaskOpening(project);
+      await setGlobalSetting(
+        taskOpeningKey(project),
+        JSON.stringify({ ...opening, chatHooks: { ...opening.chatHooks, [type]: { script: '', message: '' } } }),
+      );
+      return { success: true };
     },
     true,
   ),
@@ -1639,13 +1713,19 @@ const routes: Route[] = [
     'PUT',
     'chat-settings',
     async (r) => {
-      const { enabled, agent, instructions, wake, launcher } = r.body;
+      const { enabled, agent, taskAgent, instructions, wake, launcher } = r.body;
       const sandbox = parseSandbox(r.body.sandbox, 'sandbox');
       if (sandbox !== undefined || launcher !== undefined) hostOnly(r);
       if (launcher !== undefined && typeof launcher !== 'string') throw new HttpError(400, 'launcher must be a string');
       if (enabled !== undefined && typeof enabled !== 'boolean') throw new HttpError(400, 'enabled must be a boolean');
       if (agent !== undefined && !isChatAgentId(agent)) {
         throw new HttpError(400, `Invalid agent: ${String(agent)}. Must be one of: ${CHAT_AGENT_IDS.join(', ')}`);
+      }
+      if (taskAgent !== undefined && !isChatAgentId(taskAgent)) {
+        throw new HttpError(
+          400,
+          `Invalid taskAgent: ${String(taskAgent)}. Must be one of: ${CHAT_AGENT_IDS.join(', ')}`,
+        );
       }
       if (instructions !== undefined && typeof instructions !== 'string') {
         throw new HttpError(400, 'instructions must be a string');
@@ -1666,6 +1746,7 @@ const routes: Route[] = [
         wake: { ...before.wake, ...wakes },
       };
       if (enabled !== undefined) await setGlobalSetting(CHAT_SETTING_KEYS.enabled, enabled ? '1' : '');
+      if (taskAgent !== undefined) await setGlobalSetting(CHAT_SETTING_KEYS.taskAgent, taskAgent);
       if (agent !== undefined) await setGlobalSetting(HOME_CHAT_SETTING_KEYS.agent, next.agent);
       if (sandbox !== undefined) await setGlobalSetting(HOME_CHAT_SETTING_KEYS.sandbox, next.sandbox);
       if (instructions !== undefined) await setGlobalSetting(HOME_CHAT_SETTING_KEYS.instructions, next.instructions);

@@ -14,6 +14,7 @@ import {
   useProjectDataStore,
 } from '../../stores/projectDataStore';
 import type { TaskWithWorkspace } from '../../types';
+import { DEFAULT_TASK_OPENING } from '../../chat/preferences';
 
 function makeTask(taskNumber: number, status: string, order: number): TaskWithWorkspace {
   return {
@@ -122,14 +123,14 @@ describe('project config', () => {
       hooks: { editor },
       defaultSandbox: 'nono',
       sandboxCliAccess: 'task',
-      taskOpening: { surface: 'terminal', agent: 'claude', setup: '', firstMessage: '$OUIJIT_TASK_DESCRIPTION' },
+      taskOpening: DEFAULT_TASK_OPENING,
     });
     expect(getProjectConfig('/b')).toMatchObject({
       availableSandboxProviders: [],
       hooks: {},
       defaultSandbox: 'none',
       sandboxCliAccess: 'read',
-      taskOpening: { setup: 'npm ci', firstMessage: '$OUIJIT_TASK_DESCRIPTION' },
+      taskOpening: { chatHooks: { start: { script: 'npm ci', message: '$OUIJIT_TASK_DESCRIPTION' } } },
     });
 
     vi.mocked(window.api.sandbox.status).mockRejectedValueOnce(new Error('boom'));
@@ -148,8 +149,13 @@ describe('project config', () => {
     expect(getProjectConfig('/b')?.hooks).toEqual({});
     expect(window.api.hooks.delete).toHaveBeenCalledWith('/b', 'run');
 
-    // An emptied first message stays empty rather than going back to the default.
-    const chatStart = { surface: 'chat' as const, agent: 'codex' as const, setup: 'npm ci', firstMessage: '' };
+    // An emptied start message stays empty rather than going back to the default.
+    const chatStart = {
+      ...DEFAULT_TASK_OPENING,
+      surface: 'chat' as const,
+      agent: 'codex' as const,
+      chatHooks: { ...DEFAULT_TASK_OPENING.chatHooks, start: { script: 'npm ci', message: '' } },
+    };
     expect(await saveTaskOpening('/b', chatStart)).toBe(true);
     expect(getProjectConfig('/b')?.taskOpening).toEqual(chatStart);
     await loadProjectConfig('/b');

@@ -15,6 +15,7 @@ export const CHAT_SETTING_KEYS = {
   enabled: 'chat:enabled',
   piApprovals: 'chat:piApprovals',
   acpCommand: 'chat:acpCommand',
+  taskAgent: 'chat:taskAgent',
 } as const;
 
 export type TaskSurface = 'terminal' | 'chat';
@@ -24,38 +25,61 @@ export interface ChatSettings {
   enabled: boolean;
   piApprovals: boolean;
   acpCommand: string;
+  /** What a task chat runs where its project does not choose. */
+  taskAgent: ChatAgentId;
 }
 
 export const DEFAULT_CHAT_SETTINGS: ChatSettings = {
   enabled: false,
   piApprovals: false,
   acpCommand: '',
+  taskAgent: 'claude',
 };
 
 export function parseChatSettings(read: (key: string) => string | undefined | null): ChatSettings {
+  const taskAgent = read(CHAT_SETTING_KEYS.taskAgent);
   return {
     enabled: read(CHAT_SETTING_KEYS.enabled) === '1',
     piApprovals: read(CHAT_SETTING_KEYS.piApprovals) === '1',
     acpCommand: read(CHAT_SETTING_KEYS.acpCommand) ?? '',
+    taskAgent: isChatAgentId(taskAgent) ? taskAgent : DEFAULT_CHAT_SETTINGS.taskAgent,
   };
 }
 
-/**
- * How a project's tasks open: in a terminal, where the start hook runs, or as
- * a chat, which runs Setup first and then sends the first message.
- */
+export const CHAT_HOOK_TYPES = ['start', 'continue', 'review', 'done'] as const;
+export type ChatHookType = (typeof CHAT_HOOK_TYPES)[number];
+
+/** What a move does to a task that opened as a chat: a script in a runner on its card, then a message to its chat. */
+export interface ChatHook {
+  script: string;
+  /** Always empty for done, which closes the task's chats. */
+  message: string;
+}
+
+export type ChatHooks = Record<ChatHookType, ChatHook>;
+
+export function isChatHookType(value: unknown): value is ChatHookType {
+  return CHAT_HOOK_TYPES.includes(value as ChatHookType);
+}
+
 export interface TaskOpening {
   surface: TaskSurface;
-  agent: ChatAgentId;
-  setup: string;
-  firstMessage: string;
+  /** Null follows the app's task agent. */
+  agent: ChatAgentId | null;
+  chatHooks: ChatHooks;
 }
+
+const NO_CHAT_HOOK: ChatHook = { script: '', message: '' };
 
 export const DEFAULT_TASK_OPENING: TaskOpening = {
   surface: 'terminal',
-  agent: 'claude',
-  setup: '',
-  firstMessage: '$OUIJIT_TASK_DESCRIPTION',
+  agent: null,
+  chatHooks: {
+    start: { script: '', message: '$OUIJIT_TASK_DESCRIPTION' },
+    continue: NO_CHAT_HOOK,
+    review: NO_CHAT_HOOK,
+    done: NO_CHAT_HOOK,
+  },
 };
 
 /** globalSettings key holding a project's TaskOpening, as JSON. */
@@ -63,24 +87,44 @@ export function taskOpeningKey(projectPath: string): string {
   return `chat:taskStart:${projectPath}`;
 }
 
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+}
+
 export function parseTaskOpening(raw: string | null | undefined): TaskOpening {
   let stored: Record<string, unknown> = {};
   try {
-    const parsed: unknown = raw ? JSON.parse(raw) : {};
-    if (parsed && typeof parsed === 'object') stored = parsed as Record<string, unknown>;
+    stored = record(raw ? JSON.parse(raw) : {});
   } catch {
     // A value that will not parse reads as nothing stored.
   }
-  const text = (key: 'setup' | 'firstMessage') => {
-    const value = stored[key];
-    return typeof value === 'string' ? value : DEFAULT_TASK_OPENING[key];
-  };
+  const hooks = record(stored.chatHooks);
+  if (!stored.chatHooks && ('setup' in stored || 'firstMessage' in stored)) {
+    hooks.start = { script: stored.setup, message: stored.firstMessage };
+  }
+  const text = (value: unknown, fallback: string) => (typeof value === 'string' ? value : fallback);
+  const chatHooks = Object.fromEntries(
+    CHAT_HOOK_TYPES.map((type) => {
+      const hook = record(hooks[type]);
+      const fallback = DEFAULT_TASK_OPENING.chatHooks[type];
+      return [
+        type,
+        {
+          script: text(hook.script, fallback.script),
+          message: type === 'done' ? '' : text(hook.message, fallback.message),
+        },
+      ];
+    }),
+  ) as ChatHooks;
   return {
     surface: stored.surface === 'chat' ? 'chat' : 'terminal',
-    agent: isChatAgentId(stored.agent) ? stored.agent : DEFAULT_TASK_OPENING.agent,
-    setup: text('setup'),
-    firstMessage: text('firstMessage'),
+    agent: isChatAgentId(stored.agent) ? stored.agent : null,
+    chatHooks,
   };
+}
+
+export function taskChatAgent(opening: Pick<TaskOpening, 'agent'>, settings: Pick<ChatSettings, 'taskAgent'>) {
+  return opening.agent ?? settings.taskAgent;
 }
 
 /** Readable in logs and the database; what makes a session one of Chat's is its role, not this. */

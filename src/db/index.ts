@@ -118,6 +118,7 @@ function rowToTask(row: TaskRow): TaskMetadata {
     ...(row.linear_issue_id && { linearIssueId: row.linear_issue_id }),
     ...(row.linear_issue_identifier && { linearIssueIdentifier: row.linear_issue_identifier }),
     ...(row.suggested_branch && { suggestedBranch: row.suggested_branch }),
+    ...(row.surface && { surface: row.surface }),
   };
 }
 
@@ -296,6 +297,17 @@ export async function setTaskMergeTarget(
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
   }
+}
+
+export async function setTaskSurface(
+  projectPath: string,
+  taskNumber: number,
+  surface: 'terminal' | 'chat',
+): Promise<{ success: boolean; error?: string }> {
+  const { taskRepo: tr } = repos();
+  if (!tr.getByTaskNumber(projectPath, taskNumber)) return { success: false, error: 'Task not found' };
+  tr.updateSurface(projectPath, taskNumber, surface);
+  return { success: true };
 }
 
 export async function setTaskParent(

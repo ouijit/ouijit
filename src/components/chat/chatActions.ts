@@ -18,7 +18,7 @@ import { projectTaskOpening } from '../../stores/projectDataStore';
 import { listenForHomeChat, useHomeChatStore } from '../../stores/homeChatStore';
 import { useAppStore } from '../../stores/appStore';
 import { chatTrashed, confirmChatTrash, startHomeChat } from './homeChatActions';
-import { UNTITLED_CHAT, titleFromMessage } from '../../chat/preferences';
+import { UNTITLED_CHAT, taskChatAgent, titleFromMessage } from '../../chat/preferences';
 import { AGENT_TERMINAL_COMMANDS, stillWorking } from '../../chat/model';
 import type {
   ChatAgentId,
@@ -69,7 +69,13 @@ export function initChat(): void {
   listenForChatEvents(forwardSession);
   listenForWantedChats();
   listenForHomeChat();
-  void loadChatSettings().then(({ enabled }) => setChatEnabled(enabled));
+  void applyChatSettings();
+}
+
+export async function applyChatSettings(): Promise<void> {
+  const { enabled, taskAgent } = await loadChatSettings();
+  useHomeChatStore.getState().setTaskAgent(taskAgent);
+  await setChatEnabled(enabled);
 }
 
 /** Turn chat on or off for the app: Chat starts or stops, and its page and sidebar group come and go. */
@@ -173,7 +179,7 @@ export async function addChatCard(projectPath: string, options: AddChatCardOptio
   if (options.taskId != null) task = await window.api.task.getByNumber(projectPath, options.taskId);
 
   let id = options.id;
-  let agent = options.agent ?? opening.agent;
+  let agent = options.agent ?? taskChatAgent(opening, await loadChatSettings());
   const provider = placementProvider(options.sandbox);
   const sandbox = provider ? options.sandbox : undefined;
   if (!id && options.resumeLatest && options.taskId != null) {

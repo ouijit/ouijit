@@ -67,6 +67,7 @@ export function ProjectGeneralSettings({ projectPath }: { projectPath: string })
 
 function TaskOpeningPanel({ projectPath }: { projectPath: string }) {
   const chatEnabled = useHomeChatStore((s) => s.enabled);
+  const taskAgent = useHomeChatStore((s) => s.taskAgent);
   const opening = useProjectConfig(projectPath)?.taskOpening ?? DEFAULT_TASK_OPENING;
   const [editingChatStart, setEditingChatStart] = useState(false);
   const update = (patch: Partial<TaskOpening>) => void saveTaskOpening(projectPath, { ...opening, ...patch });
@@ -98,6 +99,7 @@ function TaskOpeningPanel({ projectPath }: { projectPath: string }) {
         {chat && (
           <AgentPicker
             agent={opening.agent}
+            appDefault={taskAgent}
             ariaLabel="Choose the task chat agent"
             onChange={(agent) => update({ agent })}
           />
@@ -108,13 +110,13 @@ function TaskOpeningPanel({ projectPath }: { projectPath: string }) {
           <HookRowView
             label="Setup"
             description="Runs before the task chat starts"
-            command={opening.setup || undefined}
+            command={opening.chatHooks.start.script || undefined}
             onAction={() => setEditingChatStart(true)}
           />
           <HookRowView
             label="First message"
             description="Sent once Setup succeeds"
-            command={opening.firstMessage || undefined}
+            command={opening.chatHooks.start.message || undefined}
             onAction={() => setEditingChatStart(true)}
           />
         </div>

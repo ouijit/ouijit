@@ -42,11 +42,10 @@ test('where a project opens tasks in chat, the start hook dialog edits Setup and
   expect(preview.textContent).toBe('Nothing is sent; the chat waits for you.');
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() =>
-    expect(getProjectConfig('/project')?.taskOpening).toEqual({
+    expect(getProjectConfig('/project')?.taskOpening).toMatchObject({
       surface: 'chat',
-      agent: 'claude',
-      setup: 'npm install',
-      firstMessage: '',
+      agent: null,
+      chatHooks: { start: { script: 'npm install', message: '' } },
     }),
   );
   expect(window.api.hooks.save).not.toHaveBeenCalled();

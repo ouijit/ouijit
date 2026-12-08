@@ -210,6 +210,10 @@ export interface IpcInvokeContract {
     args: [projectPath: string, taskNumber: number, mergeTarget: string];
     return: { success: boolean; error?: string };
   };
+  'task:set-surface': {
+    args: [projectPath: string, taskNumber: number, surface: 'terminal' | 'chat'];
+    return: { success: boolean; error?: string };
+  };
   'task:set-name': {
     args: [projectPath: string, taskNumber: number, name: string];
     return: { success: boolean; error?: string };

@@ -23,16 +23,23 @@ function Row({ label, description, children }: { label: string; description?: st
  * An agent choice, as rows in a settings panel, with what that agent alone
  * needs set under it. Those options are the agent's wherever it runs, so the
  * main chat and every project show the same values.
+ *
+ * Given `appDefault`, the choice can also be null: follow the app's agent.
  */
 export function AgentPicker({
-  agent,
+  label = 'Agent',
+  agent: chosen,
+  appDefault,
   ariaLabel,
   onChange,
 }: {
-  agent: ChatAgentId;
+  label?: string;
+  agent: ChatAgentId | null;
+  appDefault?: ChatAgentId;
   ariaLabel: string;
-  onChange: (agent: ChatAgentId) => void;
+  onChange: (agent: ChatAgentId | null) => void;
 }) {
+  const agent = chosen ?? appDefault ?? 'claude';
   const probes = useAgentProbes();
   const [open, setOpen] = useState(false);
   const [piApprovals, setPiApprovals] = useState(false);
@@ -48,7 +55,7 @@ export function AgentPicker({
   return (
     <>
       <Row
-        label="Agent"
+        label={label}
         description={probe?.problem ?? (probe?.version ? `${CHAT_AGENT_LABELS[agent]} ${probe.version}` : undefined)}
       >
         <MenuPopover
@@ -59,18 +66,29 @@ export function AgentPicker({
             <SettingsTrigger
               triggerRef={ref}
               label={ariaLabel}
-              value={CHAT_AGENT_LABELS[agent]}
+              value={chosen ? CHAT_AGENT_LABELS[chosen] : `App default (${CHAT_AGENT_LABELS[agent]})`}
               open={open}
               onToggle={() => setOpen(!open)}
             />
           )}
         >
+          {appDefault && (
+            <MenuItem
+              label="App default"
+              hint={CHAT_AGENT_LABELS[appDefault]}
+              selected={!chosen}
+              onClick={() => {
+                setOpen(false);
+                onChange(null);
+              }}
+            />
+          )}
           {CHAT_AGENT_IDS.map((id) => (
             <MenuItem
               key={id}
               label={CHAT_AGENT_LABELS[id]}
               hint={agentHint(id, probes)}
-              selected={agent === id}
+              selected={chosen === id || (!appDefault && agent === id)}
               onClick={() => {
                 setOpen(false);
                 onChange(id);

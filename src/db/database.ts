@@ -21,6 +21,7 @@ import { up as migration019 } from './migrations/019-drop-task-tags';
 import { up as migration020 } from './migrations/020-chat';
 import { up as migration021 } from './migrations/021-trash';
 import { up as migration022 } from './migrations/022-drop-chat-task-owners';
+import { up as migration023 } from './migrations/023-task-surface';
 
 const migrations = [
   { version: 1, up: migration001 },
@@ -45,6 +46,7 @@ const migrations = [
   { version: 20, up: migration020 },
   { version: 21, up: migration021 },
   { version: 22, up: migration022 },
+  { version: 23, up: migration023 },
 ];
 
 let db: Database.Database | null = null;

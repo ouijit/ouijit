@@ -182,6 +182,7 @@ const mockApi = {
     }),
     restore: vi.fn().mockResolvedValue({ success: true }),
     setMergeTarget: vi.fn().mockResolvedValue({ success: true }),
+    setSurface: vi.fn().mockResolvedValue({ success: true }),
     setSandboxed: vi.fn().mockResolvedValue({ success: true }),
     setName: vi.fn().mockResolvedValue({ success: true }),
     setDescription: vi.fn().mockResolvedValue({ success: true }),

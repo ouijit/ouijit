@@ -1,4 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { Readable } from 'node:stream';
 import { Command } from 'commander';
 import { registerHookCommands } from '../../../cli/commands/hook';
 
@@ -125,6 +126,51 @@ describe('hook commands', () => {
     );
     await expect(set('start', '--sandbox', 'vm')).rejects.toThrow('exit');
     expect(stderr).toHaveBeenLastCalledWith(expect.stringContaining('host|nono|custom'));
+    expect(put).not.toHaveBeenCalled();
+    exit.mockRestore();
+    stderr.mockRestore();
+  });
+
+  test('--chat addresses the chat hooks: a script and a message from stdin, and neither --name nor a chat-only flag on a terminal hook', async () => {
+    vi.mocked(put).mockResolvedValue({ script: 'npm test', message: 'Check the diff' });
+    vi.mocked(get).mockResolvedValue({ review: { script: 'npm test', message: 'Check the diff' } });
+    vi.mocked(del).mockResolvedValue({ success: true });
+    const q = `?project=${encodeURIComponent(PROJECT)}`;
+    const run = async (...args: string[]) => {
+      const output = captureOutput();
+      await createProgram().parseAsync(['hook', ...args], { from: 'user' });
+      return output.getJson();
+    };
+
+    const piped = vi
+      .spyOn(process, 'stdin', 'get')
+      .mockReturnValue(Readable.from(['Check the diff']) as unknown as typeof process.stdin);
+    await run('set', 'review', '--chat', '--script', 'npm test', '--message', '-');
+    piped.mockRestore();
+    expect(put).toHaveBeenLastCalledWith(`/api/chat-hooks/review${q}`, {
+      script: 'npm test',
+      message: 'Check the diff',
+    });
+    expect(await run('get', 'review', '--chat')).toEqual({ script: 'npm test', message: 'Check the diff' });
+    expect(get).toHaveBeenLastCalledWith(`/api/chat-hooks${q}`);
+    await run('delete', 'review', '--chat');
+    expect(del).toHaveBeenLastCalledWith(`/api/chat-hooks/review${q}`);
+
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('exit');
+    });
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    vi.mocked(put).mockClear();
+    for (const [args, said] of [
+      [['set', 'run', '--chat', '--script', 'x'], 'start, continue, review, done'],
+      [['set', 'review', '--chat'], 'Give --script, --message, or both'],
+      [['set', 'review', '--chat', '--name', 'R', '--script', 'x'], 'A chat hook takes --script and --message'],
+      [['set', 'review', '--name', 'R', '--command', 'x', '--message', 'y'], 'add --chat'],
+      [['set', 'review', '--name', 'R'], 'Give --name and --command'],
+    ] as const) {
+      await expect(createProgram().parseAsync(['hook', ...args], { from: 'user' })).rejects.toThrow('exit');
+      expect(stderr).toHaveBeenLastCalledWith(expect.stringContaining(said));
+    }
     expect(put).not.toHaveBeenCalled();
     exit.mockRestore();
     stderr.mockRestore();

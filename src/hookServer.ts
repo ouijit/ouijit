@@ -277,7 +277,7 @@ ouijit task set-status <number> done --hook-command "<cmd>" # run a one-off comm
 ouijit task bulk-set-status <status> <n1> <n2>...           # set status on many tasks in parallel (in_progress/in_review/done all take --run-hook/--skip-hook/--hook-command)
 ouijit task start <number> --run-hook --sandbox custom      # start, create-and-start, set-status and bulk-set-status all take --sandbox host|nono|custom, overriding the hook's own sandbox for that run
 ouijit task start <number> --surface chat                   # start and create-and-start take --surface terminal|chat, overriding the chat setting for that task
-ouijit task start <number> --agent codex --run-hook        # start and create-and-start take --agent claude|codex|pi|opencode|acp: a chat with that agent, which gets the first message
+ouijit task start <number> --agent codex --run-hook        # start and create-and-start take --agent claude|codex|pi|opencode|acp: a chat with that agent, sent the chat start hook's message
 ouijit task set-name <number> <new name>
 ouijit task set-description <number> <text>
 ouijit task set-merge-target <number> <branch>
@@ -419,6 +419,16 @@ ouijit hook set <type> --name "<name>" --command "<cmd>" [--description "<desc>"
                                               # omitting --sandbox follows the project default
 ouijit hook delete <type>
 
+A task that opened as a chat runs the chat hooks instead, at the same moments.
+A chat hook is a script, run in a runner on the task's chat card, then a message
+sent to that chat with $OUIJIT_ variables filled in; done has a script only.
+
+ouijit hook list --chat                       # → {start: {script, message}, continue, review, done}
+ouijit hook get <type> --chat
+ouijit hook set <type> --chat [--script "<cmd>"] [--message "<text>"]
+                                              # changes only what is given; "" for none; --message - reads stdin
+ouijit hook delete <type> --chat
+
 ## Sandbox (host terminals only)
 Run one command in the project's sandbox; the rest of the line stays on the host.
 
@@ -426,11 +436,9 @@ ouijit sandbox -- <command> [args]            # in Ouijit's sandbox
 ouijit sandbox --custom -- <command> [args]   # in the Custom sandbox
 
 ## Settings (what the Settings page sets; each set changes only the flags given)
-ouijit settings tasks get                     # → {surface, agent, setup, firstMessage}
-ouijit settings tasks set [--surface terminal|chat] [--agent claude|codex|pi|opencode|acp]
-                          [--setup "<cmd>"] [--first-message "<text>"]
-                                              # a terminal runs the start hook; a chat runs setup, then sends the first
-                                              # message with $OUIJIT_ variables filled in; --first-message - reads stdin
+ouijit settings tasks get                     # → {surface, agent, effectiveAgent}
+ouijit settings tasks set [--surface terminal|chat] [--agent default|claude|codex|pi|opencode|acp]
+                                              # where new tasks open; --agent default follows the app's task agent
 ouijit settings worktree get                  # → {mode, branchFrom}
 ouijit settings worktree set [--mode quick-start|clean-checkout] [--branch-from <branch>]
                                               # quick-start copies ignored files like .env; --branch-from "" for the checked-out branch
@@ -447,9 +455,10 @@ ouijit settings sandbox set [--default host|nono|custom] [--profile <file>] [--c
                                               # launcher: what the Custom sandbox runs as <cmd> -- <shell>, a path
                                               # or a name on PATH outside the repo; --launcher "" clears it
                                               # cli-access: view, own-task or board, as in Settings
-ouijit settings chat get                      # → {enabled, agent, sandbox, launcher, instructions, wake}, app-wide
-ouijit settings chat set [--enable|--disable] [--agent <agent>] [--sandbox host|nono|custom]
+ouijit settings chat get                      # → {enabled, agent, sandbox, launcher, instructions, wake, taskAgent}, app-wide
+ouijit settings chat set [--enable|--disable] [--agent <agent>] [--task-agent <agent>] [--sandbox host|nono|custom]
                          [--launcher "<cmd>"] [--instructions "<text>"] [--wake <event>=on|off]...
+                                              # --task-agent: what task chats run where a project does not choose;
                                               # a new agent, place, launcher or instructions restarts the main chat;
                                               # --sandbox and --launcher are host terminals only, --launcher "" clears
                                               # it; --instructions - reads stdin; events: turnEnded, asked, taskMoved,
