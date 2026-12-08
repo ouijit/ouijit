@@ -147,10 +147,19 @@ describe('project settings', () => {
       done: { script: '', message: '' },
     });
 
+    // Stored before the app had a task agent, Claude was only ever the default, so the project follows the app's;
+    // another agent was picked, so it stays.
+    const opening = () => request('GET', inProject('/api/task-opening'), host()).then((r) => r.data);
     await setGlobalSetting(
       taskOpeningKey(project.path),
-      JSON.stringify({ surface: 'chat', setup: 'npm ci', firstMessage: 'Read PLAN.md' }),
+      JSON.stringify({ surface: 'chat', agent: 'pi', setup: 'npm ci', firstMessage: 'Read PLAN.md' }),
     );
+    expect((await opening()).agent).toBe('pi');
+    await setGlobalSetting(
+      taskOpeningKey(project.path),
+      JSON.stringify({ surface: 'chat', agent: 'claude', setup: 'npm ci', firstMessage: 'Read PLAN.md' }),
+    );
+    expect((await opening()).agent).toBe('default');
     expect((await request('GET', hooks, host())).data.start).toEqual({ script: 'npm ci', message: 'Read PLAN.md' });
 
     expect((await request('PUT', hook('review'), host(), { script: 'npm test' })).data).toEqual({

@@ -286,6 +286,9 @@ async function runTransition(projectPath: string, opts: BeginTransitionOptions, 
         ranHook: !!resolved,
       });
       hookPromise = Promise.resolve(resolved);
+    } else if (hookType && hook?.message && !hook.command.trim()) {
+      // Nothing runs on this machine: the message only goes to the task's own agent, so there is nothing to approve.
+      hookPromise = Promise.resolve({ command: '', foreground: false, sandbox, message: hook.message });
     } else if (hookType && hook) {
       const tDialog = performance.now();
       hookPromise = useProjectStore

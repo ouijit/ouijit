@@ -422,6 +422,7 @@ ouijit hook delete <type>
 A task that opened as a chat runs the chat hooks instead, at the same moments.
 A chat hook is a script, run in a runner on the task's chat card, then a message
 sent to that chat with $OUIJIT_ variables filled in; done has a script only.
+One that is only a message is sent without waiting for the user.
 
 ouijit hook list --chat                       # → {start: {script, message, sandbox?}, continue, review, done}
 ouijit hook get <type> --chat

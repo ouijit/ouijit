@@ -21,16 +21,18 @@ import ChatSandboxAccess from '../../components/home/ChatSandboxAccess.astro';
     It lives under <strong>Chats</strong> in the sidebar and reaches every project. It can create, start and move
     tasks, and read what their agents are doing. It follows the tasks it starts, and a message arrives when one
     changes column, finishes a turn, waits on an approval, or a hook fails. Choose which under
-    <strong>Wake on</strong>. When something has to run on your computer, it asks, and you press Run or Decline.
+    <strong>Settings &rarr; Chat</strong>. When something has to run on your computer, it asks, and you press Run or Decline.
     Start a new conversation from the sidebar. Each keeps its own folder for notes and files.
   </p>
 
   <h2>Tasks as chats</h2>
   <p>
     Under <strong>Project Settings &rarr; Tasks &rarr; Open in</strong>, choose <strong>Chat</strong>, and a task
-    that starts opens as a chat with the agent you pick. <strong>Setup</strong> runs first, in a tab beside the
-    chat, and <strong>First message</strong> goes out once it succeeds, with <code>$OUIJIT_</code> variables filled
-    in. A task can hold several chats and terminals: <strong>New chat</strong> and <strong>New terminal</strong>
+    that starts opens as a chat. It runs the project's <strong>Chat agent</strong>, or the default agent for task
+    chats set under <strong>Settings &rarr; Chat</strong>. A chat task runs the project's <strong>Chat
+    hooks</strong> where a terminal task runs its terminal hooks: on each move, a script in a tab beside the chat,
+    then a message to the chat once the script succeeds, with <code>$OUIJIT_</code> variables filled in. A hook
+    with a script asks before it runs; one that is only a message goes straight to the chat. A task can hold several chats and terminals: <strong>New chat</strong> and <strong>New terminal</strong>
     are in its menu, and <strong>Earlier chats</strong> reopens one.
   </p>
 

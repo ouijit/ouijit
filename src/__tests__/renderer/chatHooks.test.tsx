@@ -346,8 +346,9 @@ test('a chat task runs its start hook on a new chat with the app’s task agent,
   expect(main.live(7).surface).toBe('chat');
 
   beginTransition(PROJECT, { origStatus: 'in_review', newStatus: 'in_progress', task: main.live(7) });
-  expect(await answer('continue')).toMatchObject({ command: '', message: 'Carry on' });
+  // A hook that is only a message runs nothing on this machine, so it goes without asking.
   await until(() => vi.mocked(window.api.chat.prompt).mock.calls.length === 2);
+  expect(useProjectStore.getState().runHookQueue).toHaveLength(0);
   expect(lastSent()).toEqual([first.id, { text: 'Carry on', attachments: [], typed: false }]);
   expect(main.chats).toHaveLength(1);
 

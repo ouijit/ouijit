@@ -108,9 +108,10 @@ export function parseTaskOpening(raw: string | null | undefined): TaskOpening {
     // A value that will not parse reads as nothing stored.
   }
   const hooks = record(stored.chatHooks);
-  if (!stored.chatHooks && ('setup' in stored || 'firstMessage' in stored)) {
-    hooks.start = { script: stored.setup, message: stored.firstMessage };
-  }
+  const legacy = !stored.chatHooks && ('setup' in stored || 'firstMessage' in stored);
+  if (legacy) hooks.start = { script: stored.setup, message: stored.firstMessage };
+  // Before the app had a task agent, every save wrote one, Claude unless picked otherwise.
+  const agent = isChatAgentId(stored.agent) && !(legacy && stored.agent === 'claude') ? stored.agent : null;
   const text = (value: unknown, fallback: string) => (typeof value === 'string' ? value : fallback);
   const chatHooks = Object.fromEntries(
     CHAT_HOOK_TYPES.map((type) => {
@@ -128,7 +129,7 @@ export function parseTaskOpening(raw: string | null | undefined): TaskOpening {
   ) as ChatHooks;
   return {
     surface: stored.surface === 'chat' ? 'chat' : 'terminal',
-    agent: isChatAgentId(stored.agent) ? stored.agent : null,
+    agent,
     chatHooks,
   };
 }
