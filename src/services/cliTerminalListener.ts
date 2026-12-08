@@ -37,7 +37,7 @@ async function open(op: CliTerminalOp): Promise<CliTerminalResponse> {
       return { ok: false, error: `Task ${op.taskNumber} is not started; start it with ouijit task start` };
     let chat = op.chat && { ...op.chat, id: ptyId };
     // Resumed as a chat, it picks its last conversation back up, whose id is already known.
-    if (op.resume && !op.chat && (await opensAsChat(projectPath, undefined))) {
+    if (op.resume && !op.chat && (await opensAsChat(projectPath, task.surface))) {
       const sandbox = op.sandbox ?? (await projectDefaultSandbox(projectPath));
       const latest = await resumableChat(projectPath, task.taskNumber, sandbox);
       if (latest) ptyId = latest.id;

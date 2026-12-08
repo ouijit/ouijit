@@ -8,6 +8,7 @@ import {
   closeProjectTerminal,
 } from '../terminal/terminalActions';
 import { terminalInstances } from '../terminal/terminalRegistry';
+import type { RegisteredTerminal } from '../terminal/terminalTypes';
 import { useChatStore, listenForChatEvents, loadCardChats } from '../../stores/chatStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { useProjectStore } from '../../stores/projectStore';
@@ -18,7 +19,7 @@ import { projectTaskOpening } from '../../stores/projectDataStore';
 import { listenForHomeChat, useHomeChatStore } from '../../stores/homeChatStore';
 import { useAppStore } from '../../stores/appStore';
 import { chatTrashed, confirmChatTrash, startHomeChat } from './homeChatActions';
-import { UNTITLED_CHAT, taskChatAgent, titleFromMessage } from '../../chat/preferences';
+import { UNTITLED_CHAT, taskChatAgent, titleFromMessage, type ChatHookType } from '../../chat/preferences';
 import { AGENT_TERMINAL_COMMANDS, stillWorking } from '../../chat/model';
 import type {
   ChatAgentId,
@@ -93,7 +94,7 @@ export async function setChatEnabled(enabled: boolean): Promise<void> {
 export interface SetupCommand {
   name: string;
   command: string;
-  hookType: 'start' | 'continue';
+  hookType: ChatHookType;
   sandbox?: SandboxPlacement;
 }
 
@@ -123,17 +124,17 @@ const dormant = new Map<string, () => Promise<boolean>>();
 
 /** A chat on a card in the sidebar, its agent not yet started, is started when something it follows has news for it. */
 export function listenForWantedChats(): () => void {
-  return window.api.chat.onWanted(wakeDormantChat);
+  return window.api.chat.onWanted((id) => void wakeDormantChat(id));
 }
 
-export function wakeDormantChat(id: string): void {
+export async function wakeDormantChat(id: string): Promise<void> {
   const start = dormant.get(id);
   if (!start) return;
   dormant.delete(id);
   if (!terminalInstances.has(id)) return;
   const session = useChatStore.getState().sessions[id];
   if (session) useChatStore.getState().adopt({ ...session, info: { ...session.info, status: 'starting' } });
-  void start();
+  await start();
 }
 
 /** A chat card's agent started again on its own conversation, in the card already open. */
@@ -254,27 +255,58 @@ export async function addChatCard(projectPath: string, options: AddChatCardOptio
   }
   term.setAgentStatus('ready');
   if (!(await start(false))) return false;
-
-  const firstPrompt = options.firstPrompt?.trim();
-  if (options.setup?.command.trim()) {
-    void runSetupThenPrompt(term, options.setup, firstPrompt);
-  } else if (firstPrompt) {
-    await sendChat(id, firstPrompt);
-  }
+  await runOnCard(term, options.setup, options.firstPrompt);
   return true;
 }
 
+async function runOnCard(term: RegisteredTerminal, setup: SetupCommand | undefined, prompt: string | undefined) {
+  const message = prompt?.trim();
+  if (setup?.command.trim()) {
+    void runSetupThenPrompt(term, setup, message);
+  } else if (message) {
+    await sendChat(term.ptyId, message);
+  }
+}
+
 /**
- * Setup runs in a runner panel beside the chat, and the first prompt waits for
- * it to succeed.
+ * A chat hook run on a task's chat `chat`: on its card where that is open, its
+ * agent started again if it has stopped, or on its card reopened. With no chat,
+ * on a new one, which the message starts. Resolves the card's id, or null when
+ * no chat could be started.
  */
+export async function runOnTaskChat(
+  projectPath: string,
+  chat: { id: string; agent: ChatAgentId } | null,
+  card: Omit<AddChatCardOptions, 'id' | 'setup' | 'firstPrompt' | 'resumeLatest' | 'dormant'>,
+  hook: { setup?: SetupCommand; message?: string },
+): Promise<string | null> {
+  const open = chat && terminalInstances.get(chat.id);
+  if (chat && open?.surface === 'chat') {
+    const status = useChatStore.getState().sessions[chat.id]?.info.status;
+    if (!status || status === 'exited' || status === 'error') await startCardChat(chat.id);
+    await runOnCard(open, hook.setup, hook.message);
+    return chat.id;
+  }
+  const id = chat?.id ?? generateId('pty');
+  const opened = await addChatCard(projectPath, {
+    ...card,
+    id,
+    ...(chat && { agent: chat.agent }),
+    setup: hook.setup,
+    firstPrompt: hook.message,
+  });
+  return opened ? id : null;
+}
+
+/** A hook's script runs in a runner panel beside the chat, and its message waits for it to succeed. */
 async function runSetupThenPrompt(
-  term: OuijitTerminal,
+  term: RegisteredTerminal,
   setup: SetupCommand,
   firstPrompt: string | undefined,
 ): Promise<void> {
   const id = term.ptyId;
-  if (firstPrompt) useChatStore.getState().setSetup(id, { text: firstPrompt, status: 'running' });
+  const held = { text: firstPrompt ?? '', hookType: setup.hookType };
+  if (firstPrompt) useChatStore.getState().setSetup(id, { ...held, status: 'running' });
   const panelId = term.addRunnerPanel(
     {
       name: setup.name,
@@ -308,7 +340,7 @@ async function runSetupThenPrompt(
     useChatStore.getState().setSetup(id, null);
     await sendChat(id, firstPrompt);
   } else {
-    useChatStore.getState().setSetup(id, { text: firstPrompt, status: 'failed' });
+    useChatStore.getState().setSetup(id, { ...held, status: 'failed' });
   }
 }
 

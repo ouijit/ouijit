@@ -6,7 +6,7 @@ import { useTerminalStore } from '../stores/terminalStore';
 import { projectDefaultSandbox, refreshProjectData } from '../stores/projectDataStore';
 import { placementProvider } from '../sandbox/types';
 import { beginTransition } from '../services/taskStartService';
-import { hookForMove } from '../services/chatSettings';
+import { resolveMove } from '../services/moveHook';
 import { applyChatSettings } from '../components/chat/chatActions';
 import { hookSandbox, hookTypeForTransition } from '../services/hookRun';
 import { useWaitingStore } from '../stores/waitingStore';
@@ -48,20 +48,22 @@ async function stageOrRun(
   run: (background: boolean, control: CliMove) => void,
 ): Promise<void> {
   const { fromPtyId, hookMode } = move;
-  const hook = await hookForMove(projectPath, move.hookType, move.surface);
+  const { hookType, hook } = await resolveMove(projectPath, task, move.hookType, move);
   const command = hookMode === 'command' ? move.hookCommand : hookMode === 'skip' ? undefined : hook?.command;
+  const message = hookMode === 'skip' ? undefined : hook?.message;
   const onHost = !placementProvider(hookSandbox(move.sandbox, hook, await projectDefaultSandbox(projectPath)));
   const wouldOpenDialog = !!hook && !hookMode;
-  const onHostUnseen = !!move.fromSandbox && !!hookMode && onHost;
-  if (command && move.hookType && (wouldOpenDialog || onHostUnseen) && fromPtyId) {
+  const onHostUnseen = !!move.fromSandbox && !!hookMode && onHost && !!command;
+  if ((command || message) && hookType && (wouldOpenDialog || onHostUnseen) && fromPtyId) {
     useWaitingStore.getState().add({
       kind: 'move',
       from: fromPtyId,
       projectPath,
       taskNumber: task.taskNumber,
-      hookType: move.hookType,
+      hookType,
       hookName: hookMode === 'command' ? '' : (hook?.name ?? ''),
-      command,
+      command: command ?? '',
+      ...(message && { message }),
       outsideSandbox: !!move.fromSandbox && onHost,
       run: () => run(true, wouldOpenDialog ? { ...move, hookMode: 'run', hookCommand: undefined } : move),
     });

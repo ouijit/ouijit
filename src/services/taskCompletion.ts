@@ -18,6 +18,7 @@ import { useProjectStore } from '../stores/projectStore';
 import { loadTasks, moveTask, projectDefaultSandbox } from '../stores/projectDataStore';
 import { useTerminalStore } from '../stores/terminalStore';
 import { headlessHookRun, hookSandbox, type HookControl } from './hookRun';
+import { hookForMove, moveSurface } from './chatSettings';
 import { placementProvider, type SandboxPlacement, type TaskWithWorkspace } from '../types';
 
 const completionLog = log.scope('taskCompletion');
@@ -91,7 +92,7 @@ async function completeTaskInner(opts: CompleteTaskOptions): Promise<void> {
   let foreground = false;
   let sandbox: SandboxPlacement = 'none';
   if (hookControl?.mode !== 'skip') {
-    const doneHook = (await window.api.hooks.get(projectPath)).done;
+    const doneHook = await hookForMove(projectPath, 'done', await moveSurface(projectPath, 'done', task, undefined));
     sandbox = hookSandbox(sandboxOverride, doneHook, await projectDefaultSandbox(projectPath));
     if (hookControl) {
       const resolved = headlessHookRun(hookControl, doneHook, sandbox);

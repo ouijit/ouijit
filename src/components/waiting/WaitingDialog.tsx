@@ -50,17 +50,27 @@ function Detail({ item, titleId }: { item: Waiting; titleId: string }) {
         >
           {moveTitle(item, taskName)}
         </h2>
-        <div className="mt-4">
-          <CodePreview
-            testId="waiting-command"
-            code={item.command}
-            lang="bash"
-            path={item.hookName || 'Hook'}
-            showLang={false}
-            lineNumbers={false}
-            maxHeight="max-h-32"
-          />
-        </div>
+        {item.command && (
+          <div className="mt-4">
+            <CodePreview
+              testId="waiting-command"
+              code={item.command}
+              lang="bash"
+              path={item.hookName || 'Hook'}
+              showLang={false}
+              lineNumbers={false}
+              maxHeight="max-h-32"
+            />
+          </div>
+        )}
+        {item.message && (
+          <p
+            data-testid="waiting-message"
+            className="mt-4 max-h-28 overflow-y-auto whitespace-pre-wrap break-words text-[15px] leading-[22px] text-text-primary"
+          >
+            {item.message}
+          </p>
+        )}
         {note && <p className="mt-4 text-xs text-text-tertiary">{note}</p>}
       </>
     );

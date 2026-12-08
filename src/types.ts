@@ -301,11 +301,16 @@ export interface CliHookControl {
 /** A CLI move as the window runs it: absent `sandbox` runs the hook where it or the project says. */
 export type CliMove = Omit<CliHookControl, 'hookSandbox'> & CliCaller & { sandbox?: SandboxPlacement };
 
+/** A hook as a move runs it. A chat hook's command is its script, which may be empty where it has a message. */
+export type MoveHook = ScriptHook & { message?: string };
+
 /** How to run a lifecycle hook: as chosen in its dialog, or decided without one. */
 export interface RunHookResult {
   command: string;
   foreground: boolean;
   sandbox: SandboxPlacement;
+  /** A chat hook's, sent to the task's chat once its command, if any, succeeds. */
+  message?: string;
 }
 
 export interface Script {

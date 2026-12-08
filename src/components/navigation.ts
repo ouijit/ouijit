@@ -186,7 +186,7 @@ export async function openTaskShell(
   const worktree = await ensureTaskWorktree(projectPath, task);
   if (!worktree) return false;
 
-  const chat = options.fresh ? options.fresh === 'chat' : await opensAsChat(projectPath, undefined);
+  const chat = options.fresh ? options.fresh === 'chat' : await opensAsChat(projectPath, task.surface);
   if (options.mode === 'resume' && chat) {
     return addChatCard(projectPath, {
       id: options.chat?.id,

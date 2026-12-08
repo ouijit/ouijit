@@ -8,6 +8,7 @@ import {
   type SequencedChatEvent,
   type CardChatSummary,
 } from '../chat/model';
+import type { ChatHookType } from '../chat/preferences';
 
 const chatLog = log.scope('chatStore');
 
@@ -26,8 +27,8 @@ interface ChatSessionState {
   seq: number;
 }
 
-/** The first prompt of a task's chat, held until its setup hook has run. */
-export type SetupState = { text: string; status: 'running' | 'failed' };
+/** A chat hook's message, held until its script has run. */
+export type SetupState = { text: string; hookType: ChatHookType; status: 'running' | 'failed' };
 
 interface ChatStore {
   sessions: Record<string, ChatSessionState>;

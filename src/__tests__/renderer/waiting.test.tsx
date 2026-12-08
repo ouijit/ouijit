@@ -220,6 +220,28 @@ describe('what an agent leaves for the user', () => {
     expect(screen.queryByText('Rate limit login')).toBeNull();
     expect(screen.queryByText('T-14')).toBeNull();
     expect(screen.queryByText(/Runs on your computer/)).toBeNull();
+
+    // A chat hook with only a message shows the message it sends.
+    act(() => {
+      const [held] = useWaitingStore.getState().items;
+      useWaitingStore.getState().remove(held.id);
+      useWaitingStore.getState().add({
+        kind: 'move',
+        from: 'pty-agent',
+        projectPath: PROJECT,
+        taskNumber: 14,
+        hookType: 'review',
+        hookName: 'Review',
+        command: '',
+        message: 'Check the diff against the task',
+        outsideSandbox: false,
+        run: vi.fn(),
+      });
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('waiting-message').textContent).toBe('Check the diff against the task'),
+    );
+    expect(screen.queryByTestId('waiting-command')).toBeNull();
   });
 
   test('several from one terminal list down the side of its dialog, taken in any order, with no other terminal’s among them', async () => {

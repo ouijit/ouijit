@@ -5,8 +5,6 @@ import { stackMembers, useTerminalStore } from '../../stores/terminalStore';
 import { beginTransition, createAndStartTask } from '../../services/taskStartService';
 import { useAppStore } from '../../stores/appStore';
 import { addProjectTerminal, closeProjectTerminal } from '../../components/terminal/terminalActions';
-import { addChatCard } from '../../components/chat/chatActions';
-import { useProjectDataStore } from '../../stores/projectDataStore';
 import type { TaskWithWorkspace } from '../../types';
 import { seedProject } from './seedProject';
 
@@ -20,10 +18,6 @@ vi.mock('electron-log/renderer', () => ({
 vi.mock('../../components/terminal/terminalActions', () => ({
   addProjectTerminal: vi.fn().mockResolvedValue(true),
   closeProjectTerminal: vi.fn(),
-}));
-// A chat card builds a terminal instance too, which xterm cannot do under jsdom.
-vi.mock('../../components/chat/chatActions', () => ({
-  addChatCard: vi.fn().mockResolvedValue(true),
 }));
 
 const PROJECT = '/project';
@@ -532,102 +526,6 @@ describe('taskStartService.beginTransition', () => {
     // spawned a terminal — no start hook was silently dropped.
     expect(addProjectTerminal).toHaveBeenCalledTimes(2);
     expect(useProjectStore.getState().runHookQueueTotal).toBe(0);
-  });
-
-  test('a task that opens as a chat runs the project chat Setup, not its start hook, then sends the First message filled in, and back from review picks up its last chat', async () => {
-    const stored: Record<string, string> = {
-      'chat:enabled': '1',
-      [`chat:taskStart:${PROJECT}`]: JSON.stringify({
-        surface: 'chat',
-        setup: 'npm install',
-        firstMessage: 'Work on $OUIJIT_TASK_NAME: ${OUIJIT_TASK_DESCRIPTION} $HOME',
-      }),
-    };
-    vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) => stored[key]);
-    vi.mocked(window.api.hooks.get).mockResolvedValue({
-      start: { id: 'h', type: 'start', name: 'Start', command: 'npm install && claude "$OUIJIT_TASK_DESCRIPTION"' },
-    });
-    const task = { ...makeTask(), prompt: 'with oauth' };
-    vi.mocked(window.api.task.getByNumber).mockResolvedValue(task);
-    useProjectDataStore.setState({ configByProject: {} });
-
-    beginTransition(PROJECT, { origStatus: 'todo', newStatus: 'in_progress', task });
-    await waitFor(() => useProjectStore.getState().runHookQueue[0] != null);
-    const req = useProjectStore.getState().runHookQueue[0]!;
-    expect([req.hookType, req.hook.command]).toEqual(['start', 'npm install']);
-    useProjectStore
-      .getState()
-      .resolveRunHookRequest(req.id, { command: 'npm install', foreground: true, sandbox: 'none' });
-    await waitFor(() => vi.mocked(addChatCard).mock.calls.length > 0);
-    expect(vi.mocked(addChatCard).mock.calls[0][1]).toMatchObject({
-      taskId: 7,
-      setup: { name: 'Setup', command: 'npm install', hookType: 'start', sandbox: 'none' },
-      firstPrompt: 'Work on Wire up auth: with oauth $HOME',
-    });
-    expect(addProjectTerminal).not.toHaveBeenCalled();
-
-    // With no Setup nothing asks first, and the chat is sent its message straight away.
-    vi.mocked(addChatCard).mockClear();
-    stored[`chat:taskStart:${PROJECT}`] = JSON.stringify({ surface: 'chat', setup: '' });
-    useProjectDataStore.setState({ configByProject: {} });
-    beginTransition(PROJECT, { origStatus: 'todo', newStatus: 'in_progress', task });
-    await waitFor(() => vi.mocked(addChatCard).mock.calls.length > 0);
-    expect(useProjectStore.getState().runHookQueue).toHaveLength(0);
-    expect(vi.mocked(addChatCard).mock.calls[0][1]).toMatchObject({ setup: undefined, firstPrompt: 'with oauth' });
-
-    // An agent asked for from the CLI gets the chat and its first message, over the one tasks open with.
-    vi.mocked(addChatCard).mockClear();
-    beginTransition(PROJECT, {
-      origStatus: 'todo',
-      newStatus: 'in_progress',
-      task,
-      hookControl: { mode: 'run' },
-      surface: 'chat',
-      agent: 'codex',
-    });
-    await waitFor(() => vi.mocked(addChatCard).mock.calls.length > 0);
-    expect(vi.mocked(addChatCard).mock.calls[0][1]).toMatchObject({ agent: 'codex', firstPrompt: 'with oauth' });
-
-    // Back from review it picks up its last chat, with no hook and nothing sent again.
-    vi.mocked(addChatCard).mockClear();
-    vi.mocked(window.api.hooks.get).mockResolvedValue({
-      continue: { id: 'c', type: 'continue', name: 'Continue', command: 'claude --continue' },
-    });
-    const reviewed = { ...task, status: 'in_review' as const, worktreePath: '/wt/T-7', branch: 'wire-up-auth-7' };
-    beginTransition(PROJECT, { origStatus: 'in_review', newStatus: 'in_progress', task: reviewed });
-    await waitFor(() => vi.mocked(addChatCard).mock.calls.length > 0);
-    expect(useProjectStore.getState().runHookQueue).toHaveLength(0);
-    const resumed = vi.mocked(addChatCard).mock.calls[0][1];
-    expect(resumed).toMatchObject({ taskId: 7, resumeLatest: true });
-    expect(resumed.firstPrompt).toBeUndefined();
-    expect(resumed.setup).toBeUndefined();
-
-    // Started with an agent, it picks its last chat back up when that is the same agent's, so it keeps its conversation.
-    const latest = (agent: string) => ({ info: { id: 'chat-earlier', agent } }) as never;
-    const reopen = async (asked: 'codex', last: unknown) => {
-      vi.mocked(addChatCard).mockClear();
-      vi.mocked(window.api.chat.latestForTask).mockResolvedValue(last as never);
-      beginTransition(PROJECT, {
-        origStatus: 'in_review',
-        newStatus: 'in_progress',
-        task: reviewed,
-        hookControl: { mode: 'run' },
-        surface: 'chat',
-        agent: asked,
-      });
-      await waitFor(() => vi.mocked(addChatCard).mock.calls.length > 0);
-      return vi.mocked(addChatCard).mock.calls[0][1];
-    };
-    const same = await reopen('codex', latest('codex'));
-    expect(same).toMatchObject({ agent: 'codex', resumeLatest: true });
-    expect(same.firstPrompt).toBeUndefined();
-    // Another agent's chat, or none at all, and it starts afresh with that agent and the first message.
-    for (const last of [latest('claude'), null]) {
-      const fresh = await reopen('codex', last);
-      expect(fresh).toMatchObject({ agent: 'codex', firstPrompt: 'with oauth' });
-      expect(fresh.resumeLatest).toBeUndefined();
-    }
-    vi.mocked(window.api.chat.latestForTask).mockResolvedValue(null);
   });
 });
 

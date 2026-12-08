@@ -52,8 +52,12 @@ export function WaitingCard({ item, at }: { item: Waiting; at: string }) {
         </>
       }
     >
-      <Command text={item.kind === 'ask' ? (item.ask.url ?? item.ask.command) : item.command} />
-      {item.kind === 'ask' && item.ask.message && <div className="text-text-secondary">{item.ask.message}</div>}
+      {(item.kind === 'ask' || item.command) && (
+        <Command text={item.kind === 'ask' ? (item.ask.url ?? item.ask.command) : item.command} />
+      )}
+      {(item.kind === 'ask' ? item.ask.message : item.message) && (
+        <div className="text-text-secondary">{item.kind === 'ask' ? item.ask.message : item.message}</div>
+      )}
       {(note || risks.length > 0) && (
         <div className="text-[12px] text-text-tertiary">
           {note}

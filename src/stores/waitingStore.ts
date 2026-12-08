@@ -24,9 +24,10 @@ export type Waiting = { id: number; from: string; at: number; toastHidden?: bool
       projectPath: string;
       taskNumber: number;
       hookType: HookType;
-      /** The hook's name and command, as it will run. */
+      /** The hook's name and command, as it will run. A chat hook's command may be empty beside its message. */
       hookName: string;
       command: string;
+      message?: string;
       /** The hook runs on the host though the agent that moved the task is sandboxed. */
       outsideSandbox: boolean;
       run: () => void;

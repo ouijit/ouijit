@@ -13,6 +13,7 @@ import { useWaitingStore } from '../../stores/waitingStore';
 import { runWaiting } from '../../components/waiting/waitingCopy';
 import { useWorktreeSettingsStore } from '../../stores/worktreeSettingsStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
+import { useProjectDataStore } from '../../stores/projectDataStore';
 
 vi.mock('electron-log/renderer', () => ({
   default: { scope: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) },
@@ -263,6 +264,28 @@ describe('useIPCListeners — CLI task lifecycle', () => {
     await flush();
     expect(beginTransition).toHaveBeenCalledTimes(1);
     expect(useWaitingStore.getState().items).toHaveLength(2);
+
+    // A task that opened as a chat waits on its chat hook, with the message running it sends.
+    const settings: Record<string, string> = {
+      'chat:enabled': '1',
+      [`chat:taskStart:${PROJECT}`]: JSON.stringify({ chatHooks: { review: { script: '', message: 'Check it' } } }),
+    };
+    vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) => settings[key]);
+    useProjectDataStore.setState({ configByProject: {} });
+    stubs.cliTaskTransitionedCb!(
+      transitionPayload({ fromPtyId: 'pty-chat', task: { ...makeTask(), surface: 'chat' } }),
+    );
+    await flush();
+    expect(useWaitingStore.getState().items.at(-1)).toEqual(
+      expect.objectContaining({
+        from: 'pty-chat',
+        hookType: 'review',
+        hookName: 'Review',
+        command: '',
+        message: 'Check it',
+      }),
+    );
+    vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
   });
 
   test('a loop of moves waits as one item each, run oldest first, and a skipped one never runs', async () => {

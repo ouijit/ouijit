@@ -35,13 +35,15 @@ function StatusLine({ info, cardId, quiet }: { info: ChatSessionInfo; cardId: st
   const held = useChatStore((s) => s.setup[cardId]);
   if (held?.status === 'running') {
     return (
-      <div className="text-[13px] text-text-tertiary">Running setup. The task goes to the agent once it succeeds.</div>
+      <div className="text-[13px] text-text-tertiary">
+        Running the {held.hookType} hook. Its message goes to the agent once it succeeds.
+      </div>
     );
   }
   if (held?.status === 'failed') {
     return (
       <div className="flex items-center gap-3 text-[13px] text-text-secondary">
-        <span>Setup failed, so the task has not been sent.</span>
+        <span>The {held.hookType} hook failed, so its message has not been sent.</span>
         <button type="button" className="btn-secondary btn-compact" onClick={() => void sendHeldPrompt(cardId)}>
           Send anyway
         </button>
@@ -85,7 +87,7 @@ async function restart(info: ChatSessionInfo): Promise<void> {
 /** `page` sits on the window's own background, as the board does; `card` is the surface inside a terminal card. */
 export function ChatView({ cardId, surface = 'card' }: { cardId: string; surface?: 'card' | 'page' }) {
   const session = useSession(cardId);
-  useLayoutEffect(() => wakeDormantChat(cardId), [cardId]);
+  useLayoutEffect(() => void wakeDormantChat(cardId), [cardId]);
   const [held, setHeld] = useState(false);
   const nodes = session?.nodes;
   const lastSent = nodes?.findLast((node) => node.kind === 'user_message' && !node.wake)?.id;

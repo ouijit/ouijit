@@ -49,6 +49,13 @@ export function parseChatSettings(read: (key: string) => string | undefined | nu
 export const CHAT_HOOK_TYPES = ['start', 'continue', 'review', 'done'] as const;
 export type ChatHookType = (typeof CHAT_HOOK_TYPES)[number];
 
+export const CHAT_HOOK_LABELS: Record<ChatHookType, string> = {
+  start: 'Start',
+  continue: 'Continue',
+  review: 'Review',
+  done: 'Done',
+};
+
 /** What a move does to a task that opened as a chat: a script in a runner on its card, then a message to its chat. */
 export interface ChatHook {
   script: string;
