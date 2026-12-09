@@ -438,3 +438,37 @@ describe('subagents in an opened fold', () => {
     ).toBeTruthy();
   });
 });
+
+describe('a failure partway through a turn', () => {
+  test('shows where it happened, with the work that carried on after it below it', () => {
+    const at = Date.now();
+    const node = (extra: object) => ({ parentId: null, createdAt: at, ...extra }) as ChatNode;
+    const step = (id: string, title: string) =>
+      node({
+        kind: 'tool_call',
+        id,
+        tool: 'command',
+        title,
+        command: title,
+        files: [],
+        output: '',
+        status: 'completed',
+      });
+    const nodes = [
+      node({ kind: 'user_message', id: 'u', text: 'Build it', attachments: [], delivery: 'prompt' }),
+      step('t1', 'npm run make'),
+      node({ kind: 'notice', id: 'n1', level: 'error', text: 'Claude: server_error' }),
+      step('t2', 'npm run make again'),
+      node({ kind: 'assistant_message', id: 'a1', text: 'Built on the second try.', status: 'completed' }),
+    ];
+    const context = { cardId: 'card-1', children: new Map(), canEdit: false, onEdit: () => {} };
+    render(<ChatTurns nodes={nodes} context={context} busy={false} />);
+    const error = screen.getByText('Claude: server_error');
+    const [before, after] = screen.getAllByRole('button', { name: /^Ran 1 command/ });
+    expect(before.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(error.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      error.compareDocumentPosition(screen.getByText('Built on the second try.')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+});
