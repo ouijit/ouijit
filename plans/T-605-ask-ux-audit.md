@@ -2,7 +2,24 @@
 
 An ask is what an agent's `ouijit ask run` / `ouijit ask script` (and a panel that waits for the user) puts in front of the user: a command, Run or Decline, then the run. This audit covers how it looks from the moment it is asked until long after it ends, in a task chat, in the main Chat, and on a terminal card.
 
-Diagrams are in `plans/ask-audit/`; recorded frames from a real window are in `plans/ask-audit/evidence/`.
+Diagrams are in `plans/ask-audit/`. The `evidence-*.png` sheets there are frames recorded from a real window with the real `claude`, about 80 ms apart; the full frame sets (57 MB, with per-frame measurements) were kept out of the repo.
+
+## Recorded
+
+![](ask-audit/evidence-short-script.png)
+
+- `echo hello`: decision card → grey "Ran echo hello · Did not finish" (+41 ms) → a 41 px Running card between frames → "exit 0" in grey → the same line in the darker tone (+150 ms) → gone for a frame as the agent's work folds (+475 ms) → back, below the agent's one-word reply (+557 ms). Seven states in half a second.
+- A failing `exit 3` showed "Did not finish" for one frame, then "Failed · exit 3".
+
+![](ask-audit/evidence-main-chat-long.png)
+
+- A dev server run from the main Chat: a Running card pinned at the end of the main Chat's transcript, pushed down as the main Chat narrated; after Stop it vanished with no line. The main Chat also printed its own "asks you to run" line and a paragraph telling the user to approve it on the task's card, after it had already been run.
+- The card's height held at 86 px for `python3 -m http.server`, whose output is one line. The changing height comes from commands that print more: the tail grows to 5 wrapped lines.
+
+![](ask-audit/evidence-streaming.png)
+
+- An ask filed while the agent streamed a long reply showed nothing for 10.7 s, then appeared below the finished text.
+- Two asks in one chat stacked as two cards (113 and 141 px); answering the first collapsed it, and the second jumped up 91 px. Asks from a chat not on screen arrived as stacked toasts over the composer.
 
 ## What is wrong today
 
@@ -11,15 +28,17 @@ Ranked by how often it is felt.
 1. **A quick run flashes.** In a chat, one short script goes through four different views in about 200 ms: the card becomes a "Did not finish" line, then a Running card, then a "Ran … exit 0" line, then the same line with different text. Each is a hard swap and the height jumps three times. ![](ask-audit/now-short-script.png)
    - Main marks the ask running before the renderer has spawned anything (`src/decisions.ts:94-98`, spawn at `src/cardAsks.ts:32`), so for that gap the view falls through to a settled line that says "Did not finish" (`AskView.tsx:181-182, 263-264`).
    - The view is chosen per state with nothing smoothing between them (`AskView.tsx:259-265`); there is no minimum display time anywhere.
-   - The run calls it by the script's name (`askRun.ts:40`), the stored node by its command (`askNodes.ts:13`), so the line's text changes when main's update lands.
+   - The run calls it by the script's name (`askRun.ts:40`), the stored node by its command (`askNodes.ts:13`), so the line's text changes when main's update lands; its tone changes then too, grey to full.
+   - When the agent's work folds, the ask line is unmounted for a frame and redrawn below the reply.
 2. **"exit 0" on the fold line.** Every ended ask says "exit N" (`outcomeOf`, `AskView.tsx:169-193`), including success. A code is a detail; the line should say what happened.
-3. **Long runs are noisy, especially in the main Chat.** A followed task's run shows in the main Chat's footer as a Running card with a 5-line live tail (`placement.ts:38-46`). Lines wrap at the runner's 80 columns (`terminalActions.ts:721`), so the card's height changes with nearly every line of a dev server's output, and it sits above the composer for as long as the server runs. When the run ends it vanishes with no record (`askRuns.test.tsx:416-444`). ![](ask-audit/now-long-running.png)
+3. **Long runs are noisy, especially in the main Chat.** A followed task's run shows in the main Chat as a Running card with a 5-line live tail (`placement.ts:38-46`). Lines wrap at the runner's 80 columns (`terminalActions.ts:721`), so for a command that prints, the card grows line by line up to five wrapped lines, and it stays at the end of the main Chat for as long as the server runs, pushed down by everything said above it. When the run ends it vanishes with no record (`askRuns.test.tsx:416-444`). ![](ask-audit/now-long-running.png)
 4. **Nothing ever moves to a tab on its own.** The only way is the "Open in tab" button (`askRun.ts:97-119`); there is no timeout or output rule.
 5. **Cards disappear while text streams.** Asks are drawn only when no message is being revealed (`ChatTurns.tsx:653-658`), so while the agent talks the card is unmounted, losing open output and any open dialog, and comes back somewhere else. ![](ask-audit/now-streaming.png)
 6. **Cards move.** An ask is drawn at the end of its turn, after the reply (`ChatTurns.tsx:660-673, 702-703`), not where it was asked, so text and work that arrive later push it down.
 7. **Several at once stack without limit.** Every queue item and every followed run is its own card in the footer, every run its own strip on a terminal (`WaitingCards.tsx:21-30`, `AskView.tsx:280-283`). No cap, no grouping.
 8. **Two vocabularies.** The line says "exit 0 · 14s", "Failed · exit 3", "Privately · exit 0"; the wake note to the agent says "Ran", "Ran · exit N", "Ran privately" (`src/chat/decisions.ts:33-36`).
-9. **Run isn't acknowledged at once.** Decline removes the card immediately; Run waits for the main-process round trip (`waitingCopy.ts:16-19`), so the first press can feel ignored.
+9. **The main Chat talks over it.** Following a task, it prints its own "asks you to run" line and narrates the ask (recorded: telling the user to approve on the task's card after it had been run), on top of showing the card.
+10. **Run isn't acknowledged at once.** Decline removes the card immediately; Run waits for the main-process round trip (`waitingCopy.ts:16-19`), so the first press can feel ignored.
 
 Not covered by any test: the "Did not finish" interim, the name-to-command swap, an ask hidden while text reveals.
 
