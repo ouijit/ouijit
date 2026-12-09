@@ -11,6 +11,7 @@ interface AskRecord {
   state: AskState;
   privately?: boolean;
   exitCode?: number | null;
+  stopped?: boolean;
   output?: string;
   startedAt?: number;
   endedAt?: number;
@@ -21,7 +22,7 @@ interface AskRecord {
 }
 
 export type AskChange = Readonly<
-  Pick<AskRecord, 'decision' | 'state' | 'privately' | 'exitCode' | 'output' | 'startedAt' | 'endedAt'>
+  Pick<AskRecord, 'decision' | 'state' | 'privately' | 'exitCode' | 'stopped' | 'output' | 'startedAt' | 'endedAt'>
 >;
 
 const asks = new Map<string, AskRecord>();
@@ -52,9 +53,14 @@ function changed(record: AskRecord): void {
 
 function answerOf(id: string, record: AskRecord): AskAnswer {
   if (record.state !== 'exited') return { id, status: record.state };
-  const exitCode = record.exitCode ?? null;
-  if (record.privately) return { id, status: 'exited', exitCode, private: true };
-  return { id, status: 'exited', exitCode, output: record.output ?? '' };
+  const ended = {
+    id,
+    status: 'exited',
+    exitCode: record.exitCode ?? null,
+    ...(record.stopped && { stopped: true }),
+  } as const;
+  if (record.privately) return { ...ended, private: true };
+  return { ...ended, output: record.output ?? '' };
 }
 
 function settled(id: string, record: AskRecord): void {
@@ -106,6 +112,7 @@ export function ended(id: string, run: AskRunEnd): void {
   if (record?.state !== 'running') return;
   record.state = 'exited';
   record.exitCode = run.exitCode;
+  if (run.stopped) record.stopped = true;
   record.output = record.privately ? undefined : outputTail(run.output);
   record.endedAt = Date.now();
   changed(record);

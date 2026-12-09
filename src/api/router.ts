@@ -131,12 +131,11 @@ import {
   sessionSubject,
   taskSubject,
   unfollow,
-  wakeForAsk,
 } from '../chat/wake';
 import { addExistingProject, createAndRegisterProject } from '../services/projectRegistration';
 import { tellAsker } from '../chat/decisions';
 import { answerFor, holdCardAsk, holdOpen } from '../cardAsks';
-import { askRecord, isHeld } from '../decisions';
+import { askRecord } from '../decisions';
 import { typedPush } from '../ipc/helpers';
 import { getLogger } from '../logger';
 import { authenticateRequest, type AuthContext } from '../apiAuth';
@@ -592,8 +591,7 @@ async function askUser(r: ParsedRequest, ask: AskRun) {
   const chat = callerIsHomeChat(r.auth.ptyId);
   // The token cannot say: a sandbox at Whole board is served as the host.
   const sandboxed = chat && chatHost.snapshot(r.auth.ptyId)?.info.sandbox != null;
-  const id = holdCardAsk(from, ask, message, tellAsker(from, ask, message), sandboxed);
-  if (!chat) void wakeForAsk(r.auth.ptyId, ask.command, message ?? '', () => isHeld(id));
+  const id = holdCardAsk(from, ask, message, tellAsker(from, ask), sandboxed);
   return { command: ask.command, cwd: ask.cwd, ...(await answerFor(id, ask)) };
 }
 

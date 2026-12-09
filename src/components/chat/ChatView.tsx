@@ -3,7 +3,7 @@ import { useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { terminalInstances } from '../terminal/terminalRegistry';
 import { type NodeContext } from './ChatNodes';
-import { ChatTurns, RevealHeld, turnSizes } from './ChatTurns';
+import { ChatTurns, turnSizes } from './ChatTurns';
 import { useBackgroundBar } from './ChatBackground';
 import { ChatComposer } from './ChatComposer';
 import { sendHeldPrompt, startCardChat, wakeDormantChat } from './chatActions';
@@ -12,7 +12,7 @@ import { restartHomeChat } from './homeChatActions';
 import { useStickToBottom } from './useStickToBottom';
 import { JumpToLatest } from './JumpToLatest';
 import { ManagedTasks } from './ManagedTasks';
-import { WaitingCards } from '../waiting/WaitingCards';
+import { WaitingArea } from '../waiting/WaitingArea';
 import type { ChatBackgroundTask, ChatNode, ChatSessionInfo } from '../../chat/model';
 
 const NO_TASKS: ChatBackgroundTask[] = [];
@@ -88,7 +88,6 @@ async function restart(info: ChatSessionInfo): Promise<void> {
 export function ChatView({ cardId, surface = 'card' }: { cardId: string; surface?: 'card' | 'page' }) {
   const session = useSession(cardId);
   useLayoutEffect(() => void wakeDormantChat(cardId), [cardId]);
-  const [held, setHeld] = useState(false);
   const nodes = session?.nodes;
   const lastSent = nodes?.findLast((node) => node.kind === 'user_message' && !node.wake)?.id;
   const root = useRef<HTMLDivElement>(null);
@@ -191,14 +190,10 @@ export function ChatView({ cardId, surface = 'card' }: { cardId: string; surface
             stopping={info.stopping === true}
             compacting={info.compacting}
             retrying={info.retrying}
-            onHeld={setHeld}
             background={bar}
             hidden={hidden}
           />
           <StatusLine info={info} cardId={cardId} quiet={surface === 'page'} />
-          <RevealHeld.Provider value={held}>
-            <WaitingCards at={cardId} />
-          </RevealHeld.Provider>
         </div>
       </div>
       {surface === 'page' && (
@@ -210,6 +205,7 @@ export function ChatView({ cardId, surface = 'card' }: { cardId: string; surface
       <div className="relative mx-auto w-full max-w-[52rem]">
         <JumpToLatest away={away} onJump={toBottom} root={root} />
         <ManagedTasks conversation={cardId} />
+        <WaitingArea at={cardId} />
         <ChatComposer cardId={cardId} info={info} focusRef={setFocus} />
       </div>
     </div>

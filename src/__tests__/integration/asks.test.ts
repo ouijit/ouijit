@@ -155,6 +155,14 @@ describe("a terminal's ask", () => {
     expect(pushed.output.split('\n')).toHaveLength(100);
     expect(pushed.output.endsWith('rejected: non-fast-forward')).toBe(true);
 
+    // Stopped by the user, it reads back as stopped whatever it exited with.
+    const serving = (await ouijit('ask', 'run', '--', 'npm', 'run', 'serve')) as { id: string };
+    const approvingServe = decide(serving.id, { kind: 'run' });
+    await startsInTheWindow({ ok: true, started: 'running' });
+    await approvingServe;
+    ended(serving.id, { exitCode: 0, output: 'bye', stopped: true });
+    expect(await ouijit('ask', 'get', serving.id)).toMatchObject({ status: 'exited', exitCode: 0, stopped: true });
+
     // Only whoever asked reads it back.
     expect((await readBack(pushing.id, issueToken('pty_stranger', 'host'))).status).toBe(404);
 

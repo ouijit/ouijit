@@ -560,19 +560,30 @@ describe('Chat', () => {
     expect(useAppStore.getState().selection).toEqual({ kind: 'chat' });
   });
 
-  test('shows what it waits on you for as cards, with the same answers as the queue, and marks the row', async () => {
+  test('shows what it waits on you for one card at a time above the composer, a line each where asked, and marks the row', async () => {
     // Its own asks are in its transcript, as the main process puts them there.
     const asked = (askId: string, command: string, state: AskNode['state'], extra: Partial<AskNode> = {}) =>
-      ({ kind: 'ask', id: `ask-${askId}`, parentId: null, createdAt: 1, askId, command, state, ...extra }) as AskNode;
-    const own = (askState: AskNode['state'], pushState: AskNode['state']) => [
+      ({
+        kind: 'ask',
+        id: `ask-${askId}`,
+        parentId: null,
+        createdAt: 1,
+        askId,
+        command,
+        name: command,
+        state,
+        ...extra,
+      }) as AskNode;
+    const own = (askState: AskNode['state'], pushState: AskNode['state'], logState: AskNode['state']) => [
       ...(transcript().map((n) => (n.id === 't4' ? { ...n, status: 'completed' } : n)) as ChatNode[]),
       asked('d-ask', 'gh pr list', askState, {
         message: 'needs your GitHub sign-in',
         ...(askState === 'exited' && { exitCode: 0, output: '#12 Settings storage' }),
       }),
       asked('d-push', 'git push', pushState),
+      asked('d-log', 'git log', logState),
     ];
-    adopt(own('pending', 'pending'), { status: 'idle' });
+    adopt(own('pending', 'pending', 'pending'), { status: 'idle' });
     // A worker Chat started, in a sandbox, with a request Chat left to the user: Chat's to put to them, not a card here.
     useHomeChatStore.setState({ following: { [CURRENT]: [{ projectPath: '/code/alpha', taskNumber: 12 }] } });
     act(() =>
@@ -628,31 +639,52 @@ describe('Chat', () => {
         kind: 'ask',
         ask: { command: 'git push', cwd: '/code/alpha' },
       },
+      { id: 'd-log', from: CURRENT, at: 3, kind: 'ask', ask: { command: 'git log', cwd: '/code/alpha' } },
     ];
     vi.mocked(window.api.decisions.list).mockResolvedValueOnce(held);
     const stopListening = listenForDecisions();
     render(<App />);
     act(() => useAppStore.getState().select({ kind: 'chat' }));
 
-    const cards = () => [...document.querySelectorAll<HTMLElement>('[data-chat-decision]')];
-    await waitFor(() => expect(cards()).toHaveLength(2));
-    const [ask, push] = cards();
-    expect(ask.textContent).toContain('gh pr list');
-    expect(ask.textContent).toContain('needs your GitHub sign-in');
-    expect(push.textContent).toContain('git push');
+    const card = () => {
+      const cards = [...document.querySelectorAll<HTMLElement>('[data-chat-decision]')];
+      if (cards.length !== 1) throw new Error(`${cards.length} cards`);
+      return cards[0];
+    };
+    await waitFor(() => expect(card().textContent).toContain('gh pr list'));
+    expect(card().textContent).toContain('needs your GitHub sign-in');
+    expect(card().textContent).toContain('1 of 3');
     expect(screen.queryByText('rm src/old.test.tsx')).toBeNull();
+    for (const command of ['gh pr list', 'git push', 'git log']) {
+      expect(screen.getByRole('button', { name: new RegExp(`Asked to run ${command}.*Waiting on you`) })).toBeTruthy();
+    }
 
     // The row of the conversation carries a dot while anything waits.
     const group = screen
       .getByRole('complementary', { name: 'Sidebar' })
       .querySelector<HTMLElement>('[data-group="home-chat"]')!;
-    expect(within(group).getByLabelText('2 waiting on you')).toBeTruthy();
+    expect(within(group).getByLabelText('3 waiting on you')).toBeTruthy();
 
-    // Answering a card answers the main process, and the queue follows what it holds.
-    fireEvent.click(within(ask).getByRole('button', { name: 'Run' }));
-    expect(window.api.decisions.decide).toHaveBeenCalledWith('d-ask', { kind: 'run', privately: false });
-    fireEvent.click(within(push).getByRole('button', { name: 'Decline' }));
+    // Stepped through, each takes the one place in turn.
+    expect(within(card()).getByRole('button', { name: 'Previous' })).toHaveProperty('disabled', true);
+    fireEvent.click(within(card()).getByRole('button', { name: 'Next' }));
+    expect(card().textContent).toMatch(/2 of 3.*git push/);
+    fireEvent.click(within(card()).getByRole('button', { name: 'Next' }));
+    expect(card().textContent).toMatch(/3 of 3.*git log/);
+    expect(within(card()).getByRole('button', { name: 'Next' })).toHaveProperty('disabled', true);
+    fireEvent.click(within(card()).getByRole('button', { name: 'Previous' }));
+
+    // Answering a card answers the main process, and the next takes its place at once.
+    fireEvent.click(within(card()).getByRole('button', { name: 'Decline' }));
     expect(window.api.decisions.decide).toHaveBeenCalledWith('d-push', { kind: 'decline' });
+    await waitFor(() => expect(card().textContent).toMatch(/2 of 2.*git log/));
+    fireEvent.click(within(card()).getByRole('button', { name: 'Run' }));
+    expect(window.api.decisions.decide).toHaveBeenCalledWith('d-log', { kind: 'run', privately: false });
+    await waitFor(() => expect(card().textContent).toContain('gh pr list'));
+    expect(card().textContent).not.toMatch(/\d of \d/);
+    fireEvent.click(within(card()).getByRole('button', { name: 'Run' }));
+    expect(window.api.decisions.decide).toHaveBeenCalledWith('d-ask', { kind: 'run', privately: false });
+    await waitFor(() => expect(document.querySelector('[data-waiting-area]')).toBeNull());
     act(() => pushDecisions([]));
     expect(useWaitingStore.getState().items).toEqual([]);
     stopListening();
@@ -668,7 +700,7 @@ describe('Chat', () => {
     });
     adopt(
       [
-        ...own('exited', 'declined'),
+        ...own('exited', 'declined', 'exited'),
         node({
           kind: 'user_message',
           id: 'wake-asks',
@@ -685,13 +717,16 @@ describe('Chat', () => {
       ],
       { status: 'idle' },
     );
-    expect(cards()).toHaveLength(0);
+    expect(document.querySelector('[data-chat-decision]')).toBeNull();
     expect(screen.queryByRole('button', { name: /needs your GitHub sign-in/ })).toBeNull();
     expect(screen.getAllByRole('button', { name: /git push/ })).toHaveLength(1);
     expect(screen.getByRole('button', { name: /Run make sign.*Ran/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /git push.*Declined/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Ran gh pr list.*exit 0/ }));
+    expect(screen.getByRole('button', { name: 'Declined git push' })).toBeTruthy();
+    const ran = screen.getByRole('button', { name: /^Ran gh pr list/ });
+    expect(ran.textContent).not.toMatch(/exit/);
+    fireEvent.click(ran);
     expect(screen.getByText('#12 Settings storage')).toBeTruthy();
+    expect(screen.getByText('exit 0')).toBeTruthy();
 
     // Woken for it, Chat shows the request as a line, with nothing to answer it by.
     const request = useChatStore.getState().sessions['pty-12'].nodes[0] as RequestNode;
@@ -720,7 +755,7 @@ describe('Chat', () => {
     expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull();
   });
 
-  test("a worker's ask shows in the chat that follows its task, and is toasted only while that is off screen", async () => {
+  test("a worker's ask shows in the chat that follows its task, toasted only while that is off screen, and nothing of its run once decided", async () => {
     adopt(transcript(), { status: 'idle' });
     useHomeChatStore.setState({ following: { [CURRENT]: [{ projectPath: '/code/alpha', taskNumber: 12 }] } });
     useTerminalStore.getState().addTerminal('/code/alpha', 'pty-12', {
@@ -730,7 +765,11 @@ describe('Chat', () => {
       taskId: 12,
       label: 'Settings storage',
     });
-    vi.mocked(window.api.decisions.onChange).mockImplementation(() => () => {});
+    let pushDecisions: (decisions: Decision[]) => void = () => {};
+    vi.mocked(window.api.decisions.onChange).mockImplementation((listener) => {
+      pushDecisions = listener;
+      return () => {};
+    });
     vi.mocked(window.api.decisions.list).mockResolvedValueOnce([
       { id: 'd-worker', from: 'pty-12', at: 1, kind: 'ask', ask: { command: 'npm publish', cwd: '/code/alpha' } },
     ]);
@@ -754,6 +793,23 @@ describe('Chat', () => {
     act(() => useAppStore.getState().select({ kind: 'none' }));
     await waitFor(() => expect(screen.getAllByText('npm publish')).toHaveLength(1));
     expect(document.querySelector('[data-chat-decision]')).toBeNull();
+
+    // Run, it is the worker's to show: Chat has nothing of it while it runs or once it ends.
+    act(() => useAppStore.getState().select({ kind: 'chat' }));
+    const again = await waitFor(() => document.querySelector<HTMLElement>('[data-chat-decision]')!);
+    fireEvent.click(within(again).getByRole('button', { name: 'Run' }));
+    expect(window.api.decisions.decide).toHaveBeenCalledWith('d-worker', { kind: 'run', privately: false });
+    act(() => pushDecisions([]));
+    const run = { askId: 'd-worker', name: 'npm publish', command: 'npm publish', private: false, startedAt: 1 };
+    act(() => useTerminalStore.getState().updateDisplay('pty-12', { askRuns: [{ ...run, status: 'running' }] }));
+    await waitFor(() => expect(document.querySelector('[data-waiting-area]')).toBeNull());
+    expect(screen.queryByText(/npm publish/)).toBeNull();
+    act(() =>
+      useTerminalStore.getState().updateDisplay('pty-12', {
+        askRuns: [{ ...run, status: 'success', exitCode: 0, endedAt: 2, output: '+ pkg' }],
+      }),
+    );
+    expect(screen.queryByText(/npm publish/)).toBeNull();
     stopListening();
   });
 });

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useWaitingStore, type Waiting } from '../../stores/waitingStore';
-import { useTerminalStore, type AskRunView } from '../../stores/terminalStore';
+import { useTerminalStore } from '../../stores/terminalStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import { taskKey } from '../../chat/preferences';
 
@@ -33,16 +33,6 @@ export function useFollowerOf(): (from: string, subject?: string | null) => stri
     const display = displays[from];
     return followers.get(subject ?? (display?.taskId != null ? taskKey(display.projectPath, display.taskId) : from));
   };
-}
-
-export function useFollowedRuns(chat: string): { from: string; run: AskRunView }[] {
-  const followerOf = useFollowerOf();
-  const displays = useTerminalStore((s) => s.displayStates);
-  return Object.values(displays).flatMap((display) =>
-    display.ptyId !== chat && followerOf(display.ptyId) === chat
-      ? display.askRuns.filter((run) => run.status === 'running').map((run) => ({ from: display.ptyId, run }))
-      : [],
-  );
 }
 
 /** What shows on a card or chat: what it asked, and what the work it follows asked. */

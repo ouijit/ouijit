@@ -7,6 +7,7 @@ import { bufferText } from '../components/terminal/terminalText';
 import type { AskRunChild, RegisteredTerminal } from '../components/terminal/terminalTypes';
 import type { CliAskOp, CliAskResponse } from '../types';
 import { ASK_OUTPUT_LINES, NO_PAGER } from '../askOutput';
+import { askName } from '../askLine';
 
 function syncAskRuns(instance: RegisteredTerminal): void {
   instance.pushDisplayState({
@@ -37,7 +38,7 @@ export async function runApprovedAsk({
 
   const run: Omit<AskRunChild, 'runner'> = {
     askId,
-    name: ask.scriptName ?? ask.command,
+    name: askName(ask),
     command: ask.runCommand ?? ask.command,
     private: privately,
     sandbox: ask.sandbox ?? 'none',
@@ -55,7 +56,11 @@ export async function runApprovedAsk({
     ending.endedAt = Date.now();
     const finish = () => {
       const output = bufferText(runner.xterm, ASK_OUTPUT_LINES);
-      void window.api.cliAsks.ended(askId, { exitCode, output: privately ? '' : output });
+      void window.api.cliAsks.ended(askId, {
+        exitCode,
+        output: privately ? '' : output,
+        ...(ending.stopped && { stopped: true }),
+      });
       if (ending.panelId) instance.askRuns.delete(askId);
       else {
         ending.output = output;
@@ -87,6 +92,7 @@ export async function runApprovedAsk({
   child = { ...run, runner };
   instance.askRuns.set(askId, child);
   syncAskRuns(instance);
+  setTimeout(() => openAskRunInTab(fromPtyId, askId, false), ASK_TAB_AFTER_MS);
   return { ok: true, started: 'running' };
 }
 
@@ -95,10 +101,10 @@ export function askRunTerminal(ptyId: string, askId: string): RegisteredTerminal
 }
 
 /** Moves a running ask into a runner tab on its card, the same PTY, still reporting its end. The tab's id, or null. */
-export function openAskRunInTab(ptyId: string, askId: string): string | null {
+export function openAskRunInTab(ptyId: string, askId: string, activate = true): string | null {
   const instance = terminalInstances.get(ptyId);
   const child = instance?.askRuns.get(askId);
-  if (!instance || !child?.runner || child.panelId) return null;
+  if (!instance || !child?.runner || child.status !== 'running' || child.panelId) return null;
   const panelId = instance.addRunnerPanel(
     {
       name: child.name,
@@ -108,7 +114,7 @@ export function openAskRunInTab(ptyId: string, askId: string): string | null {
       private: child.private,
       askId,
     },
-    true,
+    activate,
   );
   instance.updatePanel(panelId, { status: child.status, exitCode: child.exitCode });
   instance.setRunnerChild(panelId, child.runner);
@@ -119,11 +125,14 @@ export function openAskRunInTab(ptyId: string, askId: string): string | null {
 }
 
 export const STOP_GRACE_MS = 2000;
+export const ASK_TAB_AFTER_MS = 5000;
 
 /** Interrupts a running ask as Ctrl-C would, and ends its PTY if that does not; its record hears either way. */
 export function stopAskRun(ptyId: string, askId: string): void {
-  const runner = askRunTerminal(ptyId, askId);
-  if (!runner) return;
+  const child = terminalInstances.get(ptyId)?.askRuns.get(askId);
+  const runner = child?.runner;
+  if (!child || !runner) return;
+  child.stopped = true;
   window.api.pty.write(runner.ptyId, '\x03');
   setTimeout(() => {
     if (terminalInstances.get(ptyId)?.askRuns.get(askId)?.status === 'running') window.api.pty.kill(runner.ptyId);

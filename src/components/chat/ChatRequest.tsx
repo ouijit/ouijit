@@ -107,6 +107,10 @@ export function SettledLine({
   detail,
   output,
   onSelect,
+  aside,
+  children,
+  open: openProp,
+  onOpenChange,
 }: {
   summary: string;
   label: string | null;
@@ -115,25 +119,41 @@ export function SettledLine({
   detail?: string;
   output?: string;
   onSelect?: () => void;
+  aside?: ReactNode;
+  children?: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const opens = output !== undefined || !!command || !!detail;
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = onOpenChange ?? setOwnOpen;
+  const opens = children !== undefined || output !== undefined || !!command || !!detail;
   return (
     <div className="min-w-0 flex flex-col">
-      <button
-        type="button"
-        className="w-full min-w-0 min-h-[22px] flex items-center gap-2 text-left text-[13px] text-text-tertiary hover:text-text-primary transition-colors duration-100 disabled:hover:text-text-tertiary"
-        onClick={onSelect ?? (() => setOpen(!open))}
-        disabled={!onSelect && !opens}
-        aria-expanded={onSelect || !opens ? undefined : open}
-      >
-        <Icon name={onSelect ? 'arrow-square-out' : open ? 'caret-down' : 'caret-right'} className="w-3 h-3 shrink-0" />
-        <FadeLine className="flex-1">{summary}</FadeLine>
-        {label && <span className={`shrink-0 text-[12px] ${tone ? LABEL_TONE[tone] : ''}`}>{label}</span>}
-      </button>
-      {open && (
+      <div className="min-w-0 flex items-center gap-1.5">
+        <button
+          type="button"
+          className="flex-1 min-w-0 min-h-[22px] flex items-center gap-2 text-left text-[13px] text-text-tertiary hover:text-text-primary transition-colors duration-100 disabled:hover:text-text-tertiary"
+          onClick={onSelect ?? (() => setOpen(!open))}
+          disabled={!onSelect && !opens}
+          aria-expanded={onSelect || !opens ? undefined : open}
+        >
+          <Icon
+            name={onSelect ? 'arrow-square-out' : open && opens ? 'caret-down' : 'caret-right'}
+            className="w-3 h-3 shrink-0"
+          />
+          <FadeLine className={`flex-1 ${tone === 'error' ? 'text-error' : ''}`}>{summary}</FadeLine>
+          {label && (
+            <span className={`shrink-0 text-[12px] tabular-nums ${tone ? LABEL_TONE[tone] : ''}`}>{label}</span>
+          )}
+        </button>
+        {aside}
+      </div>
+      {open && opens && (
         <div className="pl-5 min-w-0">
-          {output !== undefined ? (
+          {children !== undefined ? (
+            children
+          ) : output !== undefined ? (
             <OutputBlock text={output} />
           ) : command ? (
             <CommandBlock command={command} />

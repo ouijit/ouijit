@@ -1,20 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useWaitingStore, type Waiting } from '../../stores/waitingStore';
 import { useTerminalStore, type AskRunView } from '../../stores/terminalStore';
 import { useIsHomeChat } from '../../stores/homeChatStore';
 import { terminalInstances } from '../terminal/terminalRegistry';
 import { bufferText } from '../terminal/terminalText';
-import { askRunTerminal, dismissAskRun, openAskRunInTab, stopAskRun } from '../../services/askRun';
-import { DecisionCard, OutputBlock, SettledLine } from '../chat/ChatRequest';
+import { askRunTerminal, dismissAskRun, stopAskRun } from '../../services/askRun';
+import { CommandBlock, DecisionCard, OutputBlock, SettledLine } from '../chat/ChatRequest';
 import { formatSpan, useNow } from '../chat/elapsed';
 import { ReviewDialog, useAsker } from './WaitingDialog';
 import { askHeadline, moveTitle, useTaskName, useWaitingNote, waitingActions } from './waitingCopy';
+import { askLineText, askPhase, endedPhase, type AskPhase } from '../../askLine';
+import { ASK_OUTPUT_LINES } from '../../askOutput';
 import type { AskNode } from '../../chat/model';
 
-const TAIL_LINES = 5;
-/** SIGINT, SIGKILL and SIGTERM, as a shell reports a command they ended. */
-const STOPPED_BY_SIGNAL = new Set([130, 137, 143]);
 export const STRIP_SUCCESS_MS = 3000;
+/** Shorter than this, a run never reads as Running: its line goes from asked to ended in one change. */
+export const SHOW_RUNNING_AFTER_MS = 400;
 
 function Command({ text }: { text: string }) {
   return (
@@ -24,7 +25,17 @@ function Command({ text }: { text: string }) {
   );
 }
 
-export function WaitingCard({ item, at }: { item: Waiting; at: string }) {
+export function WaitingCard({
+  item,
+  at,
+  onAnswer,
+  stepper,
+}: {
+  item: Waiting;
+  at: string;
+  onAnswer?: () => void;
+  stepper?: ReactNode;
+}) {
   const asker = useAsker(item.from);
   const ownHome = useIsHomeChat(item.from) && item.from === at;
   const taskName = useTaskName(item);
@@ -39,12 +50,16 @@ export function WaitingCard({ item, at }: { item: Waiting; at: string }) {
       title={title}
       actions={
         <>
+          {stepper}
           {actions.map((action, index) => (
             <button
               key={action.key}
               type="button"
               className={index === actions.length - 1 ? 'btn-primary btn-compact' : 'btn-secondary btn-compact'}
-              onClick={action.act}
+              onClick={() => {
+                onAnswer?.();
+                action.act();
+              }}
             >
               {action.label}
             </button>
@@ -78,190 +93,211 @@ export function WaitingCard({ item, at }: { item: Waiting; at: string }) {
   );
 }
 
-function useTail(from: string, askId: string): string {
-  const [tail, setTail] = useState('');
+function useLiveOutput(from: string, askId: string): string {
+  const [output, setOutput] = useState('');
   useEffect(() => {
     const runner = askRunTerminal(from, askId);
     if (!runner) return;
-    const read = () => setTail(bufferText(runner.xterm, TAIL_LINES));
+    const read = () => setOutput(bufferText(runner.xterm, ASK_OUTPUT_LINES));
     read();
     const listening = runner.xterm.onWriteParsed(read);
     return () => listening.dispose();
   }, [from, askId]);
-  return tail;
+  return output;
 }
 
-function Spinner() {
+function LiveOutput({ from, askId }: { from: string; askId: string }) {
+  const output = useLiveOutput(from, askId);
+  const ref = useRef<HTMLPreElement>(null);
+  useLayoutEffect(() => {
+    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
+  }, [output]);
   return (
-    <span role="img" aria-label="Running" className="w-3.5 h-3.5 flex items-center justify-center shrink-0">
-      <span
-        className="w-2.5 h-2.5 rounded-full border-[1.5px] border-ink/25 border-t-ink/70"
-        style={{ animation: 'loading-dot-spin 0.8s linear infinite' }}
-      />
-    </span>
-  );
-}
-
-function Dot({ tone }: { tone: 'ok' | 'error' }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`w-1.5 h-1.5 rounded-full shrink-0 ${tone === 'ok' ? 'bg-success' : 'bg-error'}`}
-    />
-  );
-}
-
-function Running({ from, run }: { from: string; run: AskRunView }) {
-  const now = useNow();
-  const tail = useTail(from, run.askId);
-  const span = formatSpan(now - run.startedAt);
-  return (
-    <DecisionCard
-      data-ask-run={run.askId}
-      mark={<Spinner />}
-      title={`Running ${run.name}`}
-      actions={
-        <>
-          {span && <span className="text-[12px] text-text-tertiary tabular-nums">{span}</span>}
-          <button type="button" className="btn-secondary btn-compact" onClick={() => openAskRunInTab(from, run.askId)}>
-            Open in tab
-          </button>
-          <button type="button" className="btn-secondary btn-compact" onClick={() => stopAskRun(from, run.askId)}>
-            Stop
-          </button>
-        </>
-      }
+    <pre
+      ref={ref}
+      className="font-mono text-[12px] leading-[1.45] text-text-secondary whitespace-pre-wrap break-words h-40 overflow-y-auto rounded-[8px] bg-ink/[0.04] px-3 py-2"
     >
-      {tail && <OutputBlock text={tail} className="max-h-none" />}
-    </DecisionCard>
+      {output}
+    </pre>
   );
 }
 
-function showTab(from: string, run: AskRunView): void {
-  if (run.panelId) terminalInstances.get(from)?.activatePanel(run.panelId);
+const STAGE: Record<AskPhase, number> = {
+  pending: 0,
+  unanswered: 0,
+  running: 1,
+  'in-tab': 1,
+  declined: 2,
+  opened: 2,
+  unfinished: 2,
+  ran: 2,
+  failed: 2,
+  stopped: 2,
+};
+
+/** Since this window opened: a pending or running ask from before then was left behind by a restart. */
+function sinceOpened(at: number | undefined): boolean {
+  return at != null && at >= performance.timeOrigin;
 }
 
-function InTab({ from, run, onCard }: { from: string; run: AskRunView; onCard: boolean }) {
-  if (!onCard)
-    return <SettledLine summary={`Ran ${run.name}`} label="Opened in a tab" onSelect={() => showTab(from, run)} />;
-  return (
-    <DecisionCard
-      data-ask-run={run.askId}
-      mark={<Spinner />}
-      title={`${run.name} is still running, in a tab`}
-      actions={
-        <button type="button" className="btn-secondary btn-compact" onClick={() => showTab(from, run)}>
-          Show
-        </button>
-      }
-    />
-  );
+function phaseOf(node: AskNode | undefined, run: AskRunView | undefined, waiting: boolean): AskPhase {
+  if (node && node.state !== 'pending' && node.state !== 'running')
+    return askPhase(node.state, node.exitCode, true, node.stopped);
+  if (run) return run.status !== 'running' ? endedPhase(run.exitCode, run.stopped) : run.panelId ? 'in-tab' : 'running';
+  if (!node) return 'pending';
+  // Answered here, a run not yet started reads as still asked until it has.
+  if (node.state === 'pending') return waiting || sinceOpened(node.createdAt) ? 'pending' : 'unanswered';
+  return sinceOpened(node.startedAt) ? 'pending' : 'unfinished';
 }
 
-interface Outcome {
-  summary: string;
-  label: string;
-  tone?: 'ok' | 'error';
+/** A run shows as running only once it has lasted long enough to read so; true until then. */
+function useTooSoon(run: AskRunView | undefined): boolean {
+  const due = run?.status === 'running' ? run.startedAt + SHOW_RUNNING_AFTER_MS : 0;
+  const [, wake] = useState(0);
+  useEffect(() => {
+    const left = due - Date.now();
+    if (left <= 0) return;
+    const timer = setTimeout(() => wake((n) => n + 1), left);
+    return () => clearTimeout(timer);
+  }, [due]);
+  return due > Date.now();
 }
 
-type Ended = Pick<AskNode, 'command' | 'shell' | 'url' | 'state' | 'private' | 'exitCode' | 'startedAt' | 'endedAt'>;
+const asideButton = 'shrink-0 text-[12px] text-text-tertiary hover:text-text-primary transition-colors duration-100';
 
-export function outcomeOf(ask: Ended): Outcome {
-  const ran = `Ran ${ask.command}`;
-  switch (ask.state) {
-    case 'declined':
-      return { summary: ask.url ?? ask.command, label: 'Declined' };
-    case 'opened':
-      return {
-        summary: ask.shell ? 'Opened a shell' : `Opened ${ask.url ?? ask.command}`,
-        label: 'Opened in a tab',
-      };
+/**
+ * An ask as one line, the same element from asked to ended: only its words and
+ * what sits beside them change, and it never goes back to a state it has left.
+ */
+export function AskLine({
+  from,
+  node,
+  run,
+  waiting = false,
+  onClose,
+}: {
+  /** The card that asked, which it runs beside. */
+  from: string;
+  node?: AskNode;
+  run?: AskRunView;
+  waiting?: boolean;
+  onClose?: () => void;
+}) {
+  const live = phaseOf(node, run, waiting);
+  const tooSoon = useTooSoon(run);
+  const reached = useRef<AskPhase | null>(null);
+  let phase: AskPhase = live === 'running' && tooSoon ? 'pending' : live;
+  if (reached.current && STAGE[phase] < STAGE[reached.current]) phase = reached.current;
+  reached.current = phase;
+
+  const [open, setOpen] = useState(false);
+  const before = useRef(phase);
+  useEffect(() => {
+    if (phase === 'failed' && before.current !== 'failed') setOpen(true);
+    before.current = phase;
+  }, [phase]);
+
+  const now = useNow(phase === 'running');
+  const subject = { command: node?.name ?? run!.name, url: node?.url, shell: node?.shell };
+  const askId = node?.askId ?? run!.askId;
+  const ended = node && STAGE[askPhase(node.state, node.exitCode, true, node.stopped)] === 2 ? node : run;
+  const span = ended?.startedAt && ended.endedAt ? formatSpan(ended.endedAt - ended.startedAt) : '';
+  const startedAt = run?.startedAt ?? node?.startedAt ?? now;
+
+  let label: string | null = null;
+  let aside: ReactNode = null;
+  let expanded: ReactNode;
+  switch (phase) {
     case 'pending':
-      return { summary: ask.url ?? ask.command, label: 'Not answered' };
+      label = waiting ? 'Waiting on you' : null;
+      if (node && !node.url && !node.shell) expanded = <CommandBlock command={node.command} />;
+      break;
+    case 'unanswered':
+      label = 'Not answered';
+      if (node && !node.url && !node.shell) expanded = <CommandBlock command={node.command} />;
+      break;
+    case 'unfinished':
+      label = 'Did not finish';
+      break;
     case 'running':
-      return { summary: ran, label: 'Did not finish' };
-    case 'exited': {
-      const code = ask.exitCode;
-      if (code == null) return { summary: ran, label: 'Stopped', tone: 'error' };
-      if (STOPPED_BY_SIGNAL.has(code)) return { summary: ran, label: `Stopped · exit ${code}`, tone: 'error' };
-      if (code !== 0) return { summary: ran, label: `Failed · exit ${code}`, tone: 'error' };
-      if (ask.private) return { summary: ran, label: `Privately · exit ${code}` };
-      const span = ask.startedAt && ask.endedAt ? formatSpan(ask.endedAt - ask.startedAt) : '';
-      return { summary: ran, label: span ? `exit 0 · ${span}` : 'exit 0', tone: 'ok' };
-    }
-  }
-}
-
-function endedOf(run: AskRunView): Ended {
-  return {
-    command: run.name,
-    state: 'exited',
-    private: run.private,
-    exitCode: run.exitCode ?? null,
-    startedAt: run.startedAt,
-    endedAt: run.endedAt,
-  };
-}
-
-function EndedOnCard({ from, run }: { from: string; run: AskRunView }) {
-  const failed = run.status === 'error';
-  const [open, setOpen] = useState(failed);
-  const outcome = outcomeOf(endedOf(run));
-  return (
-    <DecisionCard
-      data-ask-run={run.askId}
-      mark={<Dot tone={failed ? 'error' : 'ok'} />}
-      title={outcome.summary}
-      actions={
+      label = formatSpan(now - startedAt) || null;
+      aside = (
         <>
-          <span className={`text-[12px] ${failed ? 'text-error' : 'text-success'}`}>{outcome.label}</span>
-          {run.output && (
-            <button type="button" className="btn-secondary btn-compact" onClick={() => setOpen(!open)}>
-              {open ? 'Hide output' : 'Show output'}
-            </button>
-          )}
-          <button type="button" className="btn-secondary btn-compact" onClick={() => dismissAskRun(from, run.askId)}>
+          {label && <Dot />}
+          <StopButton from={from} askId={askId} />
+        </>
+      );
+      expanded = <LiveOutput from={from} askId={askId} />;
+      break;
+    case 'in-tab':
+      aside = (
+        <>
+          <button
+            type="button"
+            className={asideButton}
+            onClick={() => run?.panelId && terminalInstances.get(from)?.activatePanel(run.panelId)}
+          >
+            Show
+          </button>
+          <Dot />
+          <StopButton from={from} askId={askId} />
+        </>
+      );
+      break;
+    case 'ran':
+    case 'failed':
+    case 'stopped': {
+      label = span || null;
+      const output = (node?.state === 'exited' && node.output) || run?.output;
+      const exitCode = node?.state === 'exited' ? node.exitCode : run?.exitCode;
+      const privately = node?.private ?? run?.private;
+      const notes = [exitCode != null && `exit ${exitCode}`, privately && 'Output stayed yours'].filter(Boolean);
+      expanded = (
+        <div className="flex flex-col gap-1.5">
+          {output && <OutputBlock text={output} />}
+          {notes.length > 0 && <div className="text-[12px] text-text-tertiary">{notes.join(' · ')}</div>}
+        </div>
+      );
+      if (onClose)
+        aside = (
+          <button type="button" className={asideButton} onClick={onClose}>
             Close
           </button>
-        </>
-      }
+        );
+      break;
+    }
+  }
+
+  return (
+    <SettledLine
+      summary={askLineText(phase, subject)}
+      label={label}
+      tone={phase === 'failed' ? 'error' : undefined}
+      aside={aside && <span className="shrink-0 flex items-center gap-1.5">{aside}</span>}
+      open={open}
+      onOpenChange={setOpen}
     >
-      {open && run.output && <OutputBlock text={run.output} />}
-    </DecisionCard>
+      {expanded}
+    </SettledLine>
   );
 }
 
-export type AskShown =
-  { kind: 'waiting'; item: Waiting } | { kind: 'run'; from: string; run: AskRunView } | { kind: 'node'; node: AskNode };
+function Dot() {
+  return <span className="text-[12px] text-text-tertiary">·</span>;
+}
 
-export function AskView({ shown, at, onCard = false }: { shown: AskShown; at: string; onCard?: boolean }) {
-  if (shown.kind === 'waiting') return <WaitingCard item={shown.item} at={at} />;
-  if (shown.kind === 'node') {
-    const { node } = shown;
-    const outcome = outcomeOf(node);
-    return <SettledLine summary={outcome.summary} label={outcome.label} tone={outcome.tone} output={node.output} />;
-  }
-  const { from, run } = shown;
-  if (run.panelId) return <InTab from={from} run={run} onCard={onCard} />;
-  if (run.status === 'running') return <Running from={from} run={run} />;
-  if (onCard) return <EndedOnCard from={from} run={run} />;
-  const outcome = outcomeOf(endedOf(run));
+function StopButton({ from, askId }: { from: string; askId: string }) {
   return (
-    <SettledLine
-      summary={outcome.summary}
-      label={outcome.label}
-      tone={outcome.tone}
-      output={run.private ? undefined : run.output}
-    />
+    <button type="button" className={asideButton} onClick={() => stopAskRun(from, askId)}>
+      Stop
+    </button>
   );
 }
 
 export function AskNodeView({ node, cardId }: { node: AskNode; cardId: string }) {
-  const item = useWaitingStore((s) => s.items.find((i) => i.kind === 'ask' && i.ask.askId === node.askId));
+  const waiting = useWaitingStore((s) => s.items.some((i) => i.kind === 'ask' && i.ask.askId === node.askId));
   const run = useTerminalStore((s) => s.displayStates[cardId]?.askRuns.find((r) => r.askId === node.askId));
-  if (node.state === 'pending' && item) return <AskView shown={{ kind: 'waiting', item }} at={cardId} />;
-  if (node.state === 'running' && run) return <AskView shown={{ kind: 'run', from: cardId, run }} at={cardId} />;
-  return <AskView shown={{ kind: 'node', node }} at={cardId} />;
+  return <AskLine from={cardId} node={node} run={run} waiting={waiting} />;
 }
 
 export function AskRunStrip({ ptyId }: { ptyId: string }) {
@@ -277,9 +313,9 @@ export function AskRunStrip({ ptyId }: { ptyId: string }) {
   }, [ptyId, key]);
   if (!runs?.length) return null;
   return (
-    <div className="absolute left-3 right-3 bottom-3 z-10 flex flex-col gap-2 shadow-lg rounded-[14px]">
+    <div className="absolute left-3 right-3 bottom-3 z-10 flex flex-col gap-1 px-3 py-1.5 glass-bevel border border-bezel-panel rounded-[14px] bg-terminal-bg shadow-lg">
       {runs.map((run) => (
-        <AskView key={run.askId} shown={{ kind: 'run', from: ptyId, run }} at={ptyId} onCard />
+        <AskLine key={run.askId} from={ptyId} run={run} onClose={() => dismissAskRun(ptyId, run.askId)} />
       ))}
     </div>
   );

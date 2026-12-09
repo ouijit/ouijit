@@ -2,7 +2,7 @@ import * as path from 'node:path';
 import { getLogger } from '../logger';
 import { getChatRepo, getGlobalSetting, getTaskByNumber, setGlobalSetting } from '../db';
 import { taskEvents, type TaskStatusChange } from '../taskEvents';
-import { getSessionSpawnContext, getSessionTaskContext } from '../sessions';
+import { getSessionTaskContext } from '../sessions';
 import { chatHost } from './host';
 import { Mailbox, type Check, type Saved } from './mailbox';
 import { announce, loadHomeChatSettings, restartingHomeChat, resumeHomeChat } from './homeChat';
@@ -85,16 +85,13 @@ export function sessionTask(id: string): TaskRef | null {
 /** What Chat has not been told yet, kept across restarts. */
 const MAILBOX_KEY = 'homeChat:mailbox';
 
-/** Asks live only in this process; one held from before a restart is no longer waiting. */
-const askChecks = new Map<string, () => boolean>();
-
 function isCurrent(check: Check): boolean {
   if ('idle' in check) return !busy(chatHost.snapshot(check.idle)?.info.status);
   if ('request' in check) {
     const { session, id } = check.request;
     return pendingRequests(chatHost.snapshot(session)?.nodes ?? []).some((node) => node.id === id);
   }
-  return askChecks.get(check.ask)?.() ?? false;
+  return false;
 }
 
 /** Its agent gone while its conversation is still open: nothing would ever make it ready again. */
@@ -296,47 +293,6 @@ export function quietMove(projectPath: string, taskNumber: number): () => void {
 
 function busy(status: ChatSessionStatus | undefined): boolean {
   return status === 'running' || status === 'awaiting';
-}
-
-/** A worker that has asked the user to run something outside its sandbox is stuck until they do. */
-export async function wakeForAsk(
-  ptyId: string,
-  command: string,
-  message: string,
-  pending: () => boolean,
-): Promise<void> {
-  const info = chatHost.snapshot(ptyId)?.info;
-  const context = getSessionSpawnContext(ptyId);
-  const who = info
-    ? await describeSession(info)
-    : context?.taskId != null
-      ? `${await describeTask(context.projectPath, context.taskId)},`
-      : `Terminal ${ptyId},`;
-  const why = message ? ` (${message})` : '';
-  const name = info
-    ? await sessionName(info)
-    : context?.taskId != null
-      ? await taskName(context.projectPath, context.taskId)
-      : 'A terminal';
-  await wakeFollower(
-    'asked',
-    `${who} is waiting on the user to run \`${command}\` outside its sandbox${why}. Only the user can run it.`,
-    eventNote(`${name} asks you to run \`${command}\``),
-    sessionSubject(ptyId),
-    { check: { ask: holdAskCheck(pending) } },
-  );
-}
-
-let askCount = 0;
-
-function holdAskCheck(pending: () => boolean): string {
-  const id = `ask-${++askCount}`;
-  askChecks.set(id, () => {
-    const still = pending();
-    if (!still) askChecks.delete(id);
-    return still;
-  });
-  return id;
 }
 
 /** A worker's request as a line: what kind of thing it asks, with the request itself kept for showing in full. */

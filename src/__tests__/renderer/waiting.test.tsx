@@ -2,7 +2,7 @@ import { describe, test, expect, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { WaitingDialog } from '../../components/waiting/WaitingDialog';
-import { WaitingCards } from '../../components/waiting/WaitingCards';
+import { WaitingArea } from '../../components/waiting/WaitingArea';
 import { ToastContainer } from '../../components/ui/ToastContainer';
 import { listenForDecisions } from '../../services/decisions';
 import { useAppStore } from '../../stores/appStore';
@@ -301,7 +301,7 @@ describe('what an agent leaves for the user', () => {
 
     rerender(
       <>
-        <WaitingCards at="chat-plan" />
+        <WaitingArea at="chat-plan" />
         <ToastContainer />
       </>,
     );

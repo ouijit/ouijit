@@ -70,11 +70,13 @@ export type AskState = 'pending' | 'running' | 'exited' | 'declined' | 'opened';
 /** An ask as its asker hears it. Run privately, it learns how the run ended and nothing it printed. */
 export type AskAnswer =
   | { id: string; status: Exclude<AskState, 'exited'> }
-  | { id: string; status: 'exited'; exitCode: number | null; output: string }
-  | { id: string; status: 'exited'; exitCode: number | null; private: true };
+  | { id: string; status: 'exited'; exitCode: number | null; stopped?: boolean; output: string }
+  | { id: string; status: 'exited'; exitCode: number | null; stopped?: boolean; private: true };
 
 /** How a run the window started ended, as it reports it: nothing printed when it ran privately. */
 export interface AskRunEnd {
   exitCode: number | null;
   output: string;
+  /** The user pressed Stop, whatever it then exited with. */
+  stopped?: boolean;
 }

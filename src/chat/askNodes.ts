@@ -1,8 +1,9 @@
 import { onAskChange, type AskChange } from '../decisions';
 import { chatHost } from './host';
+import { askName } from '../askLine';
 import type { AskNode } from './model';
 
-function askNode({ decision, state, privately, exitCode, output, startedAt, endedAt }: AskChange): AskNode {
+function askNode({ decision, state, privately, exitCode, stopped, output, startedAt, endedAt }: AskChange): AskNode {
   const { ask } = decision;
   return {
     id: `ask-${decision.id}`,
@@ -11,12 +12,14 @@ function askNode({ decision, state, privately, exitCode, output, startedAt, ende
     createdAt: decision.at,
     askId: decision.id,
     command: ask.command,
+    name: askName(ask),
     ...(decision.message && { message: decision.message }),
     ...(ask.shell && { shell: true }),
     ...(ask.url && { url: ask.url }),
     state,
     ...(privately && { private: true }),
     ...(exitCode !== undefined && { exitCode }),
+    ...(stopped && { stopped: true }),
     ...(startedAt !== undefined && { startedAt }),
     ...(endedAt !== undefined && { endedAt }),
     ...(output && { output }),

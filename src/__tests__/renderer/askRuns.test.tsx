@@ -4,10 +4,10 @@ import type { Terminal } from '@xterm/headless';
 
 import { installCliAskListener } from '../../services/cliAskListener';
 import { listenForDecisions } from '../../services/decisions';
-import { askRunTerminal, STOP_GRACE_MS as STOP_GRACE } from '../../services/askRun';
-import { AskRunStrip, STRIP_SUCCESS_MS } from '../../components/waiting/AskView';
-import { WaitingCards } from '../../components/waiting/WaitingCards';
+import { ASK_TAB_AFTER_MS, askRunTerminal, STOP_GRACE_MS as STOP_GRACE } from '../../services/askRun';
+import { AskRunStrip, SHOW_RUNNING_AFTER_MS, STRIP_SUCCESS_MS } from '../../components/waiting/AskView';
 import { ChatView } from '../../components/chat/ChatView';
+import { ChatTurns } from '../../components/chat/ChatTurns';
 import { OuijitTerminal } from '../../components/terminal/terminalReact';
 import { RUNNER_SUCCESS_MS } from '../../components/terminal/terminalActions';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
@@ -15,7 +15,7 @@ import { DEFAULT_DISPLAY_STATE, useTerminalStore } from '../../stores/terminalSt
 import { useChatStore } from '../../stores/chatStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useWaitingStore } from '../../stores/waitingStore';
-import { NO_CAPABILITIES, type AskNode, type ChatSessionInfo } from '../../chat/model';
+import { NO_CAPABILITIES, type AskNode, type ChatNode, type ChatSessionInfo } from '../../chat/model';
 import type { AskRun, CliAskOp, Decision } from '../../types';
 
 vi.mock('electron-log/renderer', () => ({
@@ -67,10 +67,18 @@ vi.mock('../../components/terminal/terminalReact', async () => {
     pushDisplayState(patch: Record<string, unknown>) {
       store.getState().updateDisplay(this.ptyId, patch);
     }
-    addRunnerPanel(script: { name: string; command: string } & Record<string, unknown>) {
+    addRunnerPanel(script: { name: string; command: string } & Record<string, unknown>, activate: boolean) {
       const id = `panel-${this.panels.length}`;
       const { name, command, ...rest } = script;
-      this.panels.push({ id, kind: 'runner', scriptName: name, scriptCommand: command, ...rest, status: 'idle' });
+      this.panels.push({
+        id,
+        kind: 'runner',
+        scriptName: name,
+        scriptCommand: command,
+        ...rest,
+        activate,
+        status: 'idle',
+      });
       return id;
     }
     updatePanel(id: string, patch: Record<string, unknown>) {
@@ -161,6 +169,23 @@ function heldAsks(decisions: Decision[]) {
 const runnerOf = (from: string, askId: string) => askRunTerminal(from, askId) as unknown as FakeRunner;
 const emit = (runner: FakeRunner, data: string) => act(() => runner.emit(data));
 
+/** Each thing the first ask line in `root` has said, in order, as the window drew it. */
+function phrasesOf(root: HTMLElement): () => string[] {
+  const seen: string[] = [];
+  const note = () => {
+    const phrase = (root.matches('button') ? root : root.querySelector('button'))?.querySelector('span')?.textContent;
+    if (phrase && phrase !== seen.at(-1)) seen.push(phrase);
+  };
+  note();
+  const observer = new MutationObserver(note);
+  observer.observe(root, { subtree: true, childList: true, characterData: true });
+  return () => {
+    observer.disconnect();
+    note();
+    return seen;
+  };
+}
+
 let cleanups: (() => void)[] = [];
 
 beforeEach(() => {
@@ -181,7 +206,7 @@ afterEach(() => {
 });
 
 describe('an approved ask on a terminal', () => {
-  test('runs in a strip over the card with no tab, goes on its own once it went well, and stays until closed when it failed', async () => {
+  test('is one line over the card: a quick run goes from asked to ran in one change, a failure opens itself, and only a success goes on its own', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const card = cardFor('pty-agent');
     vi.mocked(window.api.pty.spawn)
@@ -190,10 +215,15 @@ describe('an approved ask on a terminal', () => {
       .mockResolvedValueOnce({ success: false, error: 'spawn refused' });
     const { run, ended, stop } = approvedAsks();
     cleanups.push(stop);
-    render(<AskRunStrip ptyId="pty-agent" />);
+    const { container } = render(<AskRunStrip ptyId="pty-agent" />);
+    const phrases = phrasesOf(container);
 
     expect(
-      await run('pty-agent', 'ask-sign', { command: './scripts/sign.sh', runCommand: '/data/ask-runs/1/sign.sh' }),
+      await run('pty-agent', 'ask-sign', {
+        command: './scripts/sign.sh',
+        scriptName: 'sign',
+        runCommand: '/data/ask-runs/1/sign.sh',
+      }),
     ).toEqual({ ok: true, started: 'running' });
     expect(window.api.pty.spawn).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -207,32 +237,32 @@ describe('an approved ask on a terminal', () => {
     );
     expect(card.panels).toEqual([]);
     const sign = runnerOf('pty-agent', 'ask-sign');
-    emit(sign, 'signing Frameworks\r\nsigning Helpers\r\n');
-    await screen.findByText(/Running \.\/scripts\/sign\.sh/);
-    await waitFor(() => expect(screen.getByText(/signing Helpers/)).toBeTruthy());
-
-    // It ends with its first command: the record hears, its shell goes, and the strip says so, then goes itself.
-    emit(sign, `verified\r\n${done(0)}`);
+    emit(sign, `signing Frameworks\r\nverified\r\n${done(0)}`);
     await waitFor(() =>
       expect(ended('ask-sign')).toEqual({ exitCode: 0, output: expect.stringContaining('verified') }),
     );
     expect(window.api.pty.kill).toHaveBeenCalledWith('pty-sign');
-    expect(await screen.findByText(/exit 0/)).toBeTruthy();
+    const line = await screen.findByRole('button', { name: /^Ran sign/ });
+    expect(phrases()).toEqual(['Asked to run sign', 'Ran sign']);
+    expect(line.textContent).not.toMatch(/exit/);
+    fireEvent.click(line);
+    expect(screen.getByText(/verified/)).toBeTruthy();
+    expect(screen.getByText('exit 0')).toBeTruthy();
     act(() => vi.advanceTimersByTime(STRIP_SUCCESS_MS));
-    await waitFor(() => expect(screen.queryByText(/sign\.sh/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/sign/)).toBeNull());
 
-    // Run privately and failing, the agent gets nothing it printed; the user keeps it open until they close it.
+    // Run privately and failing, the agent gets nothing it printed; the user keeps it, open, until they close it.
     await run('pty-agent', 'ask-token', { command: 'gh auth token' }, true);
     emit(runnerOf('pty-agent', 'ask-token'), `token expired\r\n${done(1)}`);
     await waitFor(() => expect(ended('ask-token')).toEqual({ exitCode: 1, output: '' }));
     expect(window.api.pty.kill).toHaveBeenCalledWith('pty-token');
-    await screen.findByText(/Failed · exit 1/);
+    const failed = await screen.findByRole('button', { name: /gh auth token failed/ });
+    expect(failed.textContent).not.toMatch(/exit/);
+    expect(screen.getByText(/token expired/)).toBeTruthy();
+    expect(screen.getByText('exit 1 · Output stayed yours')).toBeTruthy();
     act(() => vi.advanceTimersByTime(STRIP_SUCCESS_MS * 2));
-    expect(screen.getByText(/token expired/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Hide output' }));
+    fireEvent.click(failed);
     expect(screen.queryByText(/token expired/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Show output' }));
-    expect(screen.getByText(/token expired/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText(/gh auth token/)).toBeNull();
 
@@ -242,7 +272,7 @@ describe('an approved ask on a terminal', () => {
     });
   });
 
-  test('moves into a tab on the same run, or stops, from its strip, and either way its end reaches the record', async () => {
+  test('a run that lasts reads Running, moves into a tab behind the card at 5 s, and stops from its line', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const card = cardFor('pty-agent');
     vi.mocked(window.api.pty.spawn)
@@ -255,13 +285,20 @@ describe('an approved ask on a terminal', () => {
 
     await run('pty-agent', 'ask-dev', { command: 'npm run dev' });
     const dev = runnerOf('pty-agent', 'ask-dev');
+    const line = screen.getByRole('button', { name: /Asked to run npm run dev/ });
+    act(() => vi.advanceTimersByTime(SHOW_RUNNING_AFTER_MS));
+    expect(line.textContent).toContain('Running npm run dev');
     emit(dev, 'ready in 412 ms\r\n');
-    fireEvent.click(await screen.findByRole('button', { name: 'Open in tab' }));
+    fireEvent.click(line);
+    await waitFor(() => expect(screen.getByText(/ready in 412 ms/)).toBeTruthy());
+
+    act(() => vi.advanceTimersByTime(ASK_TAB_AFTER_MS));
     const [tab] = card.panels;
-    expect(tab).toMatchObject({ kind: 'runner', scriptName: 'npm run dev', status: 'running' });
+    expect(tab).toMatchObject({ kind: 'runner', scriptName: 'npm run dev', status: 'running', activate: false });
     expect(card.runnerChildren.get(tab.id)).toBe(dev);
     expect(window.api.pty.spawn).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText('npm run dev is still running, in a tab')).toBeTruthy();
+    expect(line.isConnected).toBe(true);
+    expect(line.textContent).toContain('Running npm run dev in a tab');
     fireEvent.click(screen.getByRole('button', { name: 'Show' }));
     expect(card.activatePanel).toHaveBeenCalledWith(tab.id);
     emit(dev, done(0));
@@ -274,24 +311,26 @@ describe('an approved ask on a terminal', () => {
     expect(card.panels).toEqual([]);
     expect(window.api.pty.kill).toHaveBeenCalledWith('pty-dev');
 
-    // Stopped, it is interrupted as Ctrl-C would, and its PTY ended only if that does not end it.
+    // Stopped, it is interrupted as Ctrl-C would, and its PTY ended only if that does not end it; it reads as stopped even when it then exits cleanly.
     await run('pty-agent', 'ask-watch', { command: 'npm run watch' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+    act(() => vi.advanceTimersByTime(SHOW_RUNNING_AFTER_MS));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(window.api.pty.write).toHaveBeenCalledWith('pty-watch', '\x03');
-    emit(runnerOf('pty-agent', 'ask-watch'), `^C\r\n${done(130)}`);
-    await waitFor(() => expect(ended('ask-watch')).toMatchObject({ exitCode: 130 }));
+    emit(runnerOf('pty-agent', 'ask-watch'), `^C\r\n${done(0)}`);
+    await waitFor(() => expect(ended('ask-watch')).toMatchObject({ exitCode: 0, stopped: true }));
     act(() => vi.advanceTimersByTime(STOP_GRACE));
     expect(vi.mocked(window.api.pty.kill).mock.calls.filter(([id]) => id === 'pty-watch')).toHaveLength(1);
-    expect(await screen.findByText(/Stopped · exit 130/)).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Stopped npm run watch/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
     await run('pty-agent', 'ask-serve', { command: 'npm run serve' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+    act(() => vi.advanceTimersByTime(SHOW_RUNNING_AFTER_MS));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     act(() => vi.advanceTimersByTime(STOP_GRACE));
     expect(window.api.pty.kill).toHaveBeenCalledWith('pty-serve');
     act(() => runnerOf('pty-agent', 'ask-serve').exit(143));
     await waitFor(() => expect(ended('ask-serve')).toMatchObject({ exitCode: 143 }));
-    expect(await screen.findByText(/Stopped · exit 143/)).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Stopped npm run serve/ })).toBeTruthy();
   });
 });
 
@@ -322,6 +361,7 @@ function transcriptWith(ask: Partial<AskNode>) {
     createdAt: 2,
     askId: 'd-sign',
     command: 'sh scripts/sign.sh',
+    name: 'sign',
     message: 'Signing needs the keychain',
     state: 'pending',
     ...ask,
@@ -347,45 +387,51 @@ function transcriptWith(ask: Partial<AskNode>) {
 }
 
 describe("a chat's own ask", () => {
-  test('is a card in its transcript while it waits, runs there with its last lines, and settles to a line that outlives the run', async () => {
-    cardFor('pty-chat', { surface: 'chat', taskId: 14 });
+  test('waits as a card above the composer and is one line in its transcript from asked to ran, by one name, moving to a tab once it lasts', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const card = cardFor('pty-chat', { surface: 'chat', taskId: 14 });
     vi.mocked(window.api.pty.spawn).mockResolvedValueOnce({ success: true, ptyId: 'pty-sign' });
     const asks = approvedAsks();
+    const ask = { command: 'sh scripts/sign.sh', scriptName: 'sign', cwd: '/wt/T-14' };
     const held = heldAsks([
-      {
-        id: 'd-sign',
-        from: 'pty-chat',
-        at: 2,
-        kind: 'ask',
-        message: 'Signing needs the keychain',
-        ask: { command: 'sh scripts/sign.sh', cwd: '/wt/T-14' },
-      },
+      { id: 'd-sign', from: 'pty-chat', at: 2, kind: 'ask', message: 'Signing needs the keychain', ask },
     ]);
     cleanups.push(asks.stop, held.stop);
     transcriptWith({});
     render(<ChatView cardId="pty-chat" />);
 
-    const card = await waitFor(() => {
-      const found = document.querySelector<HTMLElement>('[data-chat-decision]');
+    const decision = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-waiting-area] [data-chat-decision]');
       if (!found) throw new Error('no card yet');
       return found;
     });
-    expect(card.textContent).toContain('Signing needs the keychain');
-    fireEvent.click(within(card).getByRole('button', { name: 'Run' }));
+    expect(decision.textContent).toContain('Signing needs the keychain');
+    const line = screen.getByRole('button', { name: /Asked to run sign.*Waiting on you/ });
+    expect(document.querySelector('.chat-turns [data-chat-decision]')).toBeNull();
+    const phrases = phrasesOf(line);
+
+    // Answered, the card goes at once, before the main process has said so.
+    fireEvent.click(within(decision).getByRole('button', { name: 'Run' }));
     expect(window.api.decisions.decide).toHaveBeenCalledWith('d-sign', { kind: 'run', privately: false });
+    act(() => vi.advanceTimersByTime(150));
+    expect(document.querySelector('[data-chat-decision]')).toBeNull();
 
     held.decided();
     transcriptWith({ state: 'running', startedAt: Date.now() });
-    await asks.run('pty-chat', 'd-sign', { command: 'sh scripts/sign.sh' });
+    await asks.run('pty-chat', 'd-sign', ask);
     const sign = runnerOf('pty-chat', 'd-sign');
     emit(sign, 'Signing Helpers/Ouijit Helper (GPU).app\r\n');
-    expect(await screen.findByText(/Running sh scripts\/sign\.sh/)).toBeTruthy();
+    act(() => vi.advanceTimersByTime(SHOW_RUNNING_AFTER_MS));
+    expect(line.textContent).toContain('Running sign');
+    fireEvent.click(line);
     await waitFor(() => expect(screen.getByText(/Ouijit Helper \(GPU\)/)).toBeTruthy());
-    expect(document.querySelector('[data-chat-decision]')).toBeNull();
 
+    act(() => vi.advanceTimersByTime(ASK_TAB_AFTER_MS));
+    expect(card.panels).toMatchObject([{ kind: 'runner', scriptName: 'sign', activate: false }]);
+    expect(line.textContent).toContain('Running sign in a tab');
     emit(sign, `out/Ouijit.app: accepted\r\n${done(0)}`);
     await waitFor(() => expect(asks.ended('d-sign')).toMatchObject({ exitCode: 0 }));
-    expect(window.api.pty.kill).toHaveBeenCalledWith('pty-sign');
+    expect(line.textContent).toContain('Running sign in a tab');
     transcriptWith({
       state: 'exited',
       exitCode: 0,
@@ -393,53 +439,85 @@ describe("a chat's own ask", () => {
       endedAt: 15_000,
       output: 'out/Ouijit.app: accepted',
     });
-    const line = await screen.findByRole('button', { name: /Ran sh scripts\/sign\.sh.*exit 0 · 14s/ });
-    fireEvent.click(line);
+    expect(line.isConnected).toBe(true);
+    expect(line.textContent).toMatch(/Ran sign.*14s/);
+    expect(line.textContent).not.toMatch(/exit/);
+    expect(phrases()).toEqual(['Asked to run sign', 'Running sign', 'Running sign in a tab', 'Ran sign']);
     expect(screen.getByText('out/Ouijit.app: accepted')).toBeTruthy();
+    expect(screen.getByText('exit 0')).toBeTruthy();
 
-    // Reloaded, with no run or record behind it, the transcript reads the same.
+    // Reloaded, with no run or record behind it, the transcript reads the same, and one left running did not finish.
     terminalInstances.delete('pty-chat');
     useTerminalStore.setState({ displayStates: {} });
-    transcriptWith({
-      state: 'exited',
-      exitCode: 0,
-      startedAt: 1_000,
-      endedAt: 15_000,
-      output: 'out/Ouijit.app: accepted',
-    });
-    expect(screen.getByRole('button', { name: /Ran sh scripts\/sign\.sh.*exit 0 · 14s/ })).toBeTruthy();
+    transcriptWith({ state: 'exited', exitCode: 0, startedAt: 1_000, endedAt: 15_000 });
+    expect(screen.getByRole('button', { name: /Ran sign.*14s/ })).toBeTruthy();
+    transcriptWith({ id: 'ask-d-other', askId: 'd-other', state: 'running', startedAt: 1_000 });
+    expect(screen.getByRole('button', { name: /Ran sign.*Did not finish/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   });
-});
 
-describe('an ask from work a chat follows', () => {
-  test("waits and runs in the follower's footer, and leaves it once settled", async () => {
-    cardFor('pty-agent', { taskId: 14 });
-    useHomeChatStore.setState({ following: { 'home-1': [{ projectPath: '/code/alpha', taskNumber: 14 }] } });
-    vi.mocked(window.api.pty.spawn).mockResolvedValueOnce({ success: true, ptyId: 'pty-push' });
-    const asks = approvedAsks();
-    const held = heldAsks([
-      { id: 'd-push', from: 'pty-agent', at: 1, kind: 'ask', ask: { command: 'git push', cwd: '/wt/T-14' } },
-    ]);
-    cleanups.push(asks.stop, held.stop);
-    render(<WaitingCards at="home-1" />);
+  test('shows its line from the moment it is asked and keeps it where it was asked while a reply streams in', () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'performance', 'Date'] });
+    const nodes: ChatNode[] = [
+      {
+        kind: 'user_message',
+        id: 'u1',
+        parentId: null,
+        createdAt: 1,
+        text: 'Sign the build.',
+        attachments: [],
+        delivery: 'prompt',
+      },
+      {
+        kind: 'ask',
+        id: 'ask-d-sign',
+        parentId: null,
+        createdAt: 2,
+        askId: 'd-sign',
+        command: 'sh scripts/sign.sh',
+        name: 'sign',
+        state: 'declined',
+      },
+    ];
+    const reply = (status: 'running' | 'completed') =>
+      ({
+        kind: 'assistant_message',
+        id: 'a1',
+        parentId: null,
+        createdAt: 3,
+        text: `Signing was declined. ${'Here is what I will do instead. '.repeat(12)}Done.`,
+        status,
+      }) as ChatNode;
+    const context = { cardId: 'pty-chat', children: new Map(), canEdit: false, onEdit: () => {} };
+    const { rerender } = render(<ChatTurns nodes={nodes} context={context} busy />);
+    const line = screen.getByRole('button', { name: /Declined sign/ });
 
-    const card = await waitFor(() => {
-      const found = document.querySelector<HTMLElement>('[data-chat-decision]');
-      if (!found) throw new Error('no card yet');
-      return found;
-    });
-    expect(card.textContent).toContain('git push');
-    fireEvent.click(within(card).getByRole('button', { name: 'Run' }));
-    held.decided();
-    await asks.run('pty-agent', 'd-push', { command: 'git push' });
-    const push = runnerOf('pty-agent', 'd-push');
-    emit(push, 'Writing objects: 100%\r\n');
-    expect(await screen.findByText(/Running git push/)).toBeTruthy();
-    await waitFor(() => expect(screen.getByText(/Writing objects/)).toBeTruthy());
-
-    emit(push, done(0));
-    await waitFor(() => expect(asks.ended('d-push')).toMatchObject({ exitCode: 0 }));
-    await waitFor(() => expect(screen.queryByText(/git push/)).toBeNull());
+    const later: ChatNode = {
+      kind: 'ask',
+      id: 'ask-d-deploy',
+      parentId: null,
+      createdAt: 4,
+      askId: 'd-deploy',
+      command: 'make deploy',
+      name: 'make deploy',
+      state: 'pending',
+    };
+    rerender(<ChatTurns nodes={[...nodes, reply('running')]} context={context} busy />);
+    act(() => vi.advanceTimersByTime(300));
+    expect(screen.getByText(/^Signing was declined/)).toBeTruthy();
+    expect(line.isConnected).toBe(true);
+    // Asked while words before it are still being revealed, it shows at once.
+    rerender(<ChatTurns nodes={[...nodes, reply('running'), later]} context={context} busy />);
+    expect(screen.queryByText(/Done\.$/)).toBeNull();
+    const asked = screen.getByRole('button', { name: /Asked to run make deploy/ });
+    rerender(<ChatTurns nodes={[...nodes, reply('completed'), later]} context={context} busy={false} />);
+    act(() => vi.advanceTimersByTime(100));
+    expect(screen.queryByText(/Done\.$/)).toBeNull();
+    expect(line.isConnected).toBe(true);
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(screen.getByText(/Done\.$/)).toBeTruthy();
+    expect(line.isConnected).toBe(true);
+    expect(line.compareDocumentPosition(screen.getByText(/Done\.$/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(asked.isConnected).toBe(true);
   });
 });

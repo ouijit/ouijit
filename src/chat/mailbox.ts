@@ -7,7 +7,7 @@ const MAX_HELD = 50;
  * What has to still be so for a message to be worth delivering, in a form
  * that outlives the process: a turn still over, a request still pending.
  */
-export type Check = { idle: string } | { request: { session: string; id: string } } | { ask: string };
+export type Check = { idle: string } | { request: { session: string; id: string } };
 
 export interface Held {
   text: string;

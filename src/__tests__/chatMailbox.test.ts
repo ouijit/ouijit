@@ -149,16 +149,15 @@ describe("what Chat is told while it can't take it", () => {
     const before = target({ ready: () => false });
     const first = new Mailbox(before.full);
     await first.post('chat', 'T-1 finished its turn.', note('T-1 finished its turn'), { idle: 'pty-1' });
-    await first.post('chat', 'T-1 is waiting on the user to run `make`.', note('T-1 asks you to run `make`'), {
-      ask: 'ask-1',
+    await first.post('chat', 'T-1 asked to run a command.', note('T-1 asked to run a command'), {
+      request: { session: 'pty-1', id: 'req-1' },
     });
     await first.post('chat', 'T-2 moved to Done.', note('T-2 moved to Done'));
 
-    // The next process knows nothing of asks made in this one.
     const sent: string[] = [];
     const after = target({
       send: async (_id, text) => void sent.push(text),
-      current: new Map([[JSON.stringify({ ask: 'ask-1' }), false]]),
+      current: new Map([[JSON.stringify({ request: { session: 'pty-1', id: 'req-1' } }), false]]),
     });
     await new Mailbox(after.full).restore(before.state.saved);
     expect(sent).toEqual(['Ouijit: while you were busy or away:\n- T-1 finished its turn.\n- T-2 moved to Done.']);

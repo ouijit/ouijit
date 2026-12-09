@@ -1,13 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { FadeLine } from '../ui/FadeLine';
 import { closeOpenMarkup, revealed, useReveal } from './useReveal';
 import { relativeToCard } from './cardPaths';
@@ -27,6 +18,7 @@ import { useNow } from './elapsed';
 import { SettledLine, allowed, approvedByChat, firstLine, settledLabel } from './ChatRequest';
 import { ChatBackground, useBackgroundToggle, type BackgroundBar } from './ChatBackground';
 import type {
+  AskNode,
   AssistantMessageNode,
   ChatNode,
   ChatSessionInfo,
@@ -49,7 +41,8 @@ const NO_BACKGROUND: BackgroundBar = {
 type Piece =
   | { kind: 'work'; nodes: ChatNode[] }
   | { kind: 'said'; node: AssistantMessageNode }
-  | { kind: 'endings'; nodes: NoticeNode[] };
+  | { kind: 'endings'; nodes: NoticeNode[] }
+  | { kind: 'ask'; node: AskNode };
 
 interface Turn {
   opener: UserMessageNode | null;
@@ -58,7 +51,7 @@ interface Turn {
   kept: ChatNode[];
 }
 
-const KEPT: ChatNode['kind'][] = ['request', 'notice', 'plan', 'ask'];
+const KEPT: ChatNode['kind'][] = ['request', 'notice', 'plan'];
 
 function isEnding(node: ChatNode): node is NoticeNode {
   return node.kind === 'notice' && Boolean(node.ended);
@@ -124,6 +117,10 @@ function piecesOf(body: ChatNode[], finished: boolean): Piece[] {
   body.forEach((node, index) => {
     if (said(node) && (index === lastSaid || substantial(node.text))) {
       pieces.push({ kind: 'said', node });
+      return;
+    }
+    if (node.kind === 'ask') {
+      pieces.push({ kind: 'ask', node });
       return;
     }
     const last = pieces.at(-1);
@@ -417,7 +414,7 @@ function routine(turn: Turn, running: boolean): boolean {
     notes.length > 0 &&
     turn.kept.every((node) => node.kind === 'request' && node.status !== 'pending') &&
     notes.every((note) => note.request && approvedByChat(note.request.node)) &&
-    !turn.body.some((node) => said(node) && substantial(node.text))
+    !turn.body.some((node) => node.kind === 'ask' || (said(node) && substantial(node.text)))
   );
 }
 
@@ -505,7 +502,6 @@ export function ChatTurns({
   busy,
   stopping = false,
   compacting = null,
-  onHeld,
   background,
   hidden = 0,
   retrying = null,
@@ -517,8 +513,6 @@ export function ChatTurns({
   stopping?: boolean;
   /** When a compaction began: it is no turn of its own, so it has a working line of its own. */
   compacting?: number | null;
-  /** Whether something said is still being revealed, so what comes after it waits. */
-  onHeld?: (held: boolean) => void;
   /** What the agent left running in the background: beside the working line, or the last line once the turn is over. */
   background?: BackgroundBar;
   /** How many of the earliest turns to leave undrawn, until the reader scrolls up to them. */
@@ -595,8 +589,21 @@ export function ChatTurns({
   const shown = layouts.map((layout, index) => {
     if (!layout) return null;
     const { turn, pieces, doing } = layout;
+    const key = turn.opener?.id ?? turn.body[0]?.id ?? turn.kept[0]?.id ?? `turn-${index}`;
+    // A message of the user's starts a new exchange, and stands further off than a turn Chat began.
+    const className = `group/turn min-w-0 flex flex-col gap-3 transition-opacity duration-150 ${turn.opener && !turn.opener.wake ? 'mt-3.5 first:mt-0' : ''} ${editedFrom !== -1 && index >= editedFrom ? 'opacity-40' : ''}`;
+    const askView = (node: AskNode) => <ChatNodeView key={node.id} node={node} context={context} />;
+    // An ask's line shows from the moment it is asked, even behind words still being revealed.
+    const asksIn = (from: Piece[]) => from.flatMap((piece) => (piece.kind === 'ask' ? [askView(piece.node)] : []));
     // What the reader sent shows at once; only what the agent says waits its turn.
-    if (held && (!turn.opener || turn.opener.wake)) return null;
+    if (held && (!turn.opener || turn.opener.wake)) {
+      const asks = asksIn(pieces);
+      return asks.length > 0 ? (
+        <div key={key} className={className}>
+          {asks}
+        </div>
+      ) : null;
+    }
     const routineRun = runs[index];
     if (routineRun === 'within') return null;
     if (routineRun) return <RoutineApprovals key={turn.opener!.id} turns={routineRun} />;
@@ -629,7 +636,15 @@ export function ChatTurns({
     }
     // Right after the last of what the agent said: a background task's ending can follow it in the turn.
     let afterReply = -1;
-    for (const piece of held ? [] : pieces) {
+    for (const [at, piece] of pieces.entries()) {
+      if (held) {
+        items.push(...asksIn(pieces.slice(at)));
+        break;
+      }
+      if (piece.kind === 'ask') {
+        items.push(askView(piece.node));
+        continue;
+      }
       if (piece.kind === 'work') {
         items.push(<WorkFold key={piece.nodes[0].id} work={piece.nodes} context={context} />);
         continue;
@@ -650,10 +665,7 @@ export function ChatTurns({
       const paced = !stopping && pacedFor(piece.node.id);
       items.push(<Said key={piece.node.id} node={piece.node} paced={paced} onDone={onDone} />);
       afterReply = items.length;
-      if (pending(piece.node)) {
-        held = true;
-        break;
-      }
+      if (pending(piece.node)) held = true;
     }
     if (!held) {
       // While the turn runs, what stands apart in it shows above the line saying what it is on.
@@ -704,16 +716,11 @@ export function ChatTurns({
     }
     if (items.length === 0) return null;
     return (
-      <div
-        key={turn.opener?.id ?? turn.body[0]?.id ?? turn.kept[0]?.id ?? `turn-${index}`}
-        // A message of the user's starts a new exchange, and stands further off than a turn Chat began.
-        className={`group/turn min-w-0 flex flex-col gap-3 transition-opacity duration-150 ${turn.opener && !turn.opener.wake ? 'mt-3.5 first:mt-0' : ''} ${editedFrom !== -1 && index >= editedFrom ? 'opacity-40' : ''}`}
-      >
+      <div key={key} className={className}>
         {items}
       </div>
     );
   });
-  useEffect(() => onHeld?.(held), [held, onHeld]);
   return (
     <div className="chat-turns min-w-0 flex flex-col gap-[22px]">
       {shown}
@@ -741,22 +748,4 @@ function useWatched(): boolean {
     return () => document.removeEventListener('visibilitychange', update);
   }, []);
   return watched;
-}
-
-/** True while the transcript is still revealing something; what follows it, like a card, waits. */
-export const RevealHeld = createContext(false);
-
-/**
- * Of `keys`, the ones to show: everything once the transcript has caught up,
- * and, while it has not, only what was already showing, so nothing jumps
- * ahead of the words that lead to it and nothing shown is taken back.
- */
-export function useRevealGate(keys: string[]): Set<string> {
-  const held = useContext(RevealHeld);
-  const shown = useRef(new Set<string>());
-  const visible = new Set(held ? keys.filter((key) => shown.current.has(key)) : keys);
-  useEffect(() => {
-    for (const key of visible) shown.current.add(key);
-  });
-  return visible;
 }

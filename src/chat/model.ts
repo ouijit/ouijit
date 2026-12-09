@@ -109,12 +109,14 @@ export interface AskNode {
   createdAt: number;
   askId: string;
   command: string;
+  name: string;
   message?: string;
   shell?: boolean;
   url?: string;
   state: AskState;
   private?: boolean;
   exitCode?: number | null;
+  stopped?: boolean;
   startedAt?: number;
   endedAt?: number;
   /** The run's last lines, none when it ran privately. */

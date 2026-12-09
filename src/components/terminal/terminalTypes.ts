@@ -31,6 +31,7 @@ export interface AskRunChild {
   startedAt: number;
   status: 'running' | 'success' | 'error';
   exitCode?: number;
+  stopped?: boolean;
   endedAt?: number;
   output?: string;
   panelId?: string;
