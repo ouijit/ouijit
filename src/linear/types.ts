@@ -136,7 +136,7 @@ export interface LinearIssueGroups {
 }
 
 /** Where the key is kept. The environment is the answer where there is no keychain. */
-export type LinearCredentialStorage = 'keychain' | 'environment';
+export type LinearCredentialStorage = 'keychain' | 'environment' | 'relayed';
 
 /** Whose key it is: the app's, or one this project keeps for itself. */
 export type LinearCredentialSource = 'app' | 'project';

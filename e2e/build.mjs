@@ -101,7 +101,7 @@ await build({
       formats: ['cjs'],
     },
     rolldownOptions: {
-      external: [...external, 'node-pty', 'koffi'],
+      external: [...external, 'koffi'],
     },
     minify: false,
     copyPublicDir: false,

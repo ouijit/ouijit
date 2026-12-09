@@ -31,6 +31,7 @@ vi.mock('../ptyManager', () => ({
 // Prevent real IPC broadcasts; we're driving HTTP directly.
 vi.mock('../ipc/helpers', () => ({
   typedPush: vi.fn(),
+  hasPushListeners: () => false,
 }));
 
 // Stub the business-logic modules the router calls; we only care about

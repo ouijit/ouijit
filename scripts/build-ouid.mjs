@@ -1,10 +1,11 @@
 /**
  * Bundle ouid for plain Node (dist-ouid/ouid.cjs), the build another machine
  * runs. Electron is replaced by a shim; the native modules stay external and
- * travel beside it.
+ * travel beside it, with the holder's source.
  */
 
 import { build } from 'esbuild';
+import { copyFileSync } from 'node:fs';
 import path from 'node:path';
 
 export async function buildOuid(outfile = 'dist-ouid/ouid.cjs') {
@@ -14,7 +15,7 @@ export async function buildOuid(outfile = 'dist-ouid/ouid.cjs') {
     bundle: true,
     platform: 'node',
     format: 'cjs',
-    target: 'node20',
+    target: 'node22',
     external: ['better-sqlite3', 'koffi'],
     mainFields: ['module', 'main'],
     alias: { electron: path.resolve(import.meta.dirname, '../src/ouid/electronShim.ts') },
@@ -22,6 +23,8 @@ export async function buildOuid(outfile = 'dist-ouid/ouid.cjs') {
     define: { 'import.meta.url': '__importMetaUrl' },
     logLevel: 'warning',
   });
+  // Compiled on a machine this build has no holder for.
+  copyFileSync(path.resolve(import.meta.dirname, '../src/ouid/holder.c'), path.join(path.dirname(outfile), 'holder.c'));
   return outfile;
 }
 

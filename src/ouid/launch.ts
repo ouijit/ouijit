@@ -108,7 +108,8 @@ export async function bootstrapJob(label: string, spec: LaunchSpec, dir: string)
 }
 
 export async function kickstartJob(label: string): Promise<void> {
-  await execFileAsync('/bin/launchctl', ['kickstart', `${domain()}/${label}`]);
+  // kickstart waits for the job to run, and a job launchd cannot spawn never does.
+  await execFileAsync('/bin/launchctl', ['kickstart', `${domain()}/${label}`], { timeout: 5000 });
 }
 
 export async function bootoutJob(label: string): Promise<void> {

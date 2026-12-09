@@ -76,7 +76,7 @@ export function liveChatsAtLastStop(): string[] {
   }
 }
 
-type StopHandler = (how: 'restart' | 'shutdown') => Promise<void>;
+type StopHandler = (how: 'restart' | 'shutdown' | 'update') => Promise<void>;
 let stopHandler: StopHandler | null = null;
 
 export function onStop(handler: StopHandler): void {
@@ -86,6 +86,12 @@ export function onStop(handler: StopHandler): void {
 /** Wait for every chat turn to end, then exit to be started again, as an update needs. */
 export function restartOuid(): Promise<void> {
   return stopHandler?.('restart') ?? Promise.resolve();
+}
+
+/** Wait for every chat turn to end, then exit just after the caller hears so, not to be started again. */
+export async function stopForUpdate(): Promise<void> {
+  await drainChats();
+  setImmediate(() => void stopHandler?.('update'));
 }
 
 /** End every terminal and chat, and exit. Only an e2e run's app asks for this. */

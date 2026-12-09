@@ -555,7 +555,9 @@ export class ChatHost {
   }
 
   /** App-quit: no time to wait for a graceful close. */
+  /** Ends every session for good: what their agents report as they go is not heard. */
   killAll(): void {
+    this.listeners.clear();
     for (const session of this.sessions.values()) {
       session.flush();
       for (const proc of session.processes) proc.kill('SIGTERM');

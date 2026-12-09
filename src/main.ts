@@ -32,7 +32,17 @@ import type { Hello } from './ouid/wire';
 const execFileAsync = promisify(execFile);
 
 if (process.argv.includes('--ouid')) startOuid();
+else if (process.argv.includes('--remove-background-item')) removeBackgroundItem();
 else startApp();
+
+/** Unregisters this bundle's launch agent, as uninstalling needs, which stops ouid. */
+function removeBackgroundItem(): void {
+  void app.whenReady().then(() => {
+    if (app.isPackaged && process.platform === 'darwin')
+      app.setLoginItemSettings({ type: 'agentService', serviceName: `${bundledLabel()}.plist`, openAtLogin: false });
+    app.quit();
+  });
+}
 
 // ── ouid, headless in the app's own binary ──────────────────────────────
 
@@ -83,6 +93,13 @@ function buildVersion(): string {
   } catch {
     return app.getVersion();
   }
+}
+
+/** The launch agent this bundle carries, named for its label. */
+function bundledLabel(): string {
+  const agents = path.join(path.dirname(app.getAppPath()), '..', 'Library', 'LaunchAgents');
+  const plist = fs.existsSync(agents) ? fs.readdirSync(agents).find((name) => name.endsWith('.plist')) : undefined;
+  return plist ? plist.slice(0, -'.plist'.length) : OUID_LABEL;
 }
 
 /** The binary and arguments that run ouid, for launchd or a detached spawn. */
@@ -195,17 +212,23 @@ function startApp(): void {
    * through SMAppService; in dev a launchd job under a label of this checkout's
    * own; for tests, and where launchd is not, a detached child.
    */
+  let kicked = false;
   async function startOuidService(): Promise<void> {
     const detached = process.env.OUIJIT_E2E === '1' || isCaptureMode() || process.platform !== 'darwin';
     if (detached) return spawnOuid(userData, ouidExtra);
     if (app.isPackaged) {
-      const service = { type: 'agentService' as const, serviceName: `${OUID_LABEL}.plist` };
+      const label = bundledLabel();
+      const service = { type: 'agentService' as const, serviceName: `${label}.plist` };
+      // launchd keeps the bundle path it resolved when the item was registered, so a bundle since
+      // moved is never started; registering again resolves it afresh.
+      if (kicked) app.setLoginItemSettings({ ...service, openAtLogin: false });
       if (app.getLoginItemSettings(service).status !== 'enabled') {
         app.setLoginItemSettings({ ...service, openAtLogin: true });
       }
       const status = app.getLoginItemSettings(service).status;
       if (status === 'enabled') {
-        await kickstartJob(OUID_LABEL).catch(() => undefined);
+        await kickstartJob(label).catch(() => undefined);
+        kicked = true;
         return;
       }
       appLog.warn('background item not enabled; running ouid as a child', { status });
@@ -521,7 +544,14 @@ function startApp(): void {
       if (!first && mainWindow) appPush(mainWindow, 'ouid:reconnected');
     });
     registerAppHandlers();
-    await client.ready();
+    for (;;) {
+      try {
+        await client.ready();
+        break;
+      } catch (error) {
+        appLog.warn('still waiting for ouid', { error: String(error) });
+      }
+    }
 
     // A CLI task start reaches the renderer as a push, dropped if nothing is
     // listening yet, so e2e drivers get the API only once the renderer is.
@@ -585,7 +615,9 @@ function startApp(): void {
         setTimeout(() => void writeInfo(), 400);
       }
     } else {
-      void initUpdater(mainWindow, settings);
+      // ouid runs from this bundle, which the install replaces: it waits for chat turns to end and
+      // exits for good first, and the new app starts the new one.
+      void initUpdater(mainWindow, settings, () => invoke('ouid:stop-for-update').then(() => client.close()));
     }
 
     // Health probe (git / agent CLI / sandbox detection) — push to renderer once it's ready

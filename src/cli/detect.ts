@@ -47,6 +47,7 @@ function resolveGitRoot(cwd: string): string | null {
 }
 
 export async function requireProject(explicitPath?: string): Promise<string> {
+  if (explicitPath?.startsWith('ssh://')) return explicitPath;
   if (explicitPath) {
     const resolved = path.resolve(explicitPath);
     if (!fs.existsSync(resolved)) return printError(`No project at ${resolved}`);

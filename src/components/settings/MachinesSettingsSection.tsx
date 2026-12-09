@@ -10,7 +10,7 @@ const PANEL =
 function statusLine(machine: MachineInfo): string {
   switch (machine.status) {
     case 'connected':
-      return 'Connected';
+      return machine.warning ? `Connected. ${machine.warning}` : 'Connected';
     case 'connecting':
       return 'Connecting…';
     case 'installing':
@@ -72,8 +72,7 @@ export function MachinesSettingsSection() {
     <>
       <p className="text-xs text-text-tertiary">
         Run projects on another computer you reach over SSH. Its terminals and chats keep running there and show up here
-        beside your own. Ouijit installs itself on the machine when you turn it on; it needs Node.js and the same system
-        as this one.
+        beside your own. Ouijit installs itself on the machine, a Mac or Linux, when you turn it on.
       </p>
       {machines.length === 0 && <p className="text-sm text-text-secondary">No hosts in ~/.ssh/config.</p>}
       {machines.length > 0 && (

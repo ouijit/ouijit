@@ -27,7 +27,9 @@ import Docs from '../../layouts/Docs.astro';
   <p>
     Inside an Ouijit terminal, commands act on that terminal's project, even after the shell has moved into
     another repository. Elsewhere the CLI walks up from your current directory to the nearest git root, following
-    a worktree back to its main repository. Override either with <code>--project &lt;path&gt;</code>.
+    a worktree back to its main repository. Override either with <code>--project &lt;path&gt;</code>. A project
+    on another machine has the path <code>ssh://&lt;host&gt;/&lt;path&gt;</code>, as <code>session list</code>
+    shows it.
   </p>
 
   <h2>Tasks</h2>
@@ -154,7 +156,7 @@ ouijit settings chat set --sandbox custom --launcher /usr/local/bin/my-sandbox</
     transcript, paste a message into one for you to send, and close it. A paste never presses Enter. From a sandbox
     only <code>session read</code> works, on its own session.
   </p>
-  <pre class="glass-bevel"><code>ouijit session list                           # every project's sessions, with kind, task, sandbox and agent status
+  <pre class="glass-bevel"><code>ouijit session list                           # every project's sessions on every machine, with kind, task, sandbox and agent status
 ouijit session list --task 5                  # one task's
 ouijit session read pty_abc123 --lines 40     # its screen and recent scrollback, as text
 ouijit session paste pty_abc123 "run the tests again"
@@ -306,7 +308,7 @@ ouijit issue link ENG-214 --task 5            # a Linear issue</code></pre>
   <p>
     Read the <a href="/docs/pull-requests/">Linear issues</a> this project is scoped to and stage a comment.
     Comments stay local until the user sends them from the app. Nothing here moves an issue. That is a control
-    on the issue itself.
+    on the issue itself. On another machine, Linear goes through this computer's key, so that machine never holds one.
   </p>
   <pre class="glass-bevel"><code>ouijit linear list                            # this project's issues, in the panel's groups
 ouijit linear view ENG-214                    # one issue with its comments and states

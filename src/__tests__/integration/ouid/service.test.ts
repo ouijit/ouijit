@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { output, shutDown, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
@@ -6,13 +7,23 @@ const root = tmpDir('ouijit-ouid-service-');
 const userData = path.join(root, 'data');
 let ouid: OuidProcess | undefined;
 
+// Claude stands in as a process that never answers: what is under test is that its chat comes back.
+const bin = path.join(root, 'bin');
+fs.mkdirSync(bin);
+fs.writeFileSync(
+  path.join(bin, 'claude'),
+  '#!/bin/sh\n[ "$1" = --version ] && echo "2.1.0 (Claude Code)" || exec sleep 60\n',
+  { mode: 0o755 },
+);
+const withClaude = { PATH: `${bin}:${process.env.PATH}` };
+
 afterAll(async () => {
   if (ouid) await shutDown(ouid);
 });
 
 describe('ouid', () => {
-  test('keeps terminals and card layouts running across its own restarts, and an asked-for restart exits to be started again', async () => {
-    ouid = await startOuid(userData);
+  test('keeps terminals, card layouts and chats across its own restarts and updates', async () => {
+    ouid = await startOuid(userData, withClaude);
     let { connection } = ouid;
     const spawned = (await connection.invoke('pty:spawn', [{ cwd: root, projectPath: root, cols: 80, rows: 24 }])) as {
       ptyId: string;
@@ -38,11 +49,23 @@ describe('ouid', () => {
       [spawned.ptyId]: { focusedAt: 7, ui: { panels: [], tags: ['kept'] } },
     });
 
+    const chat = { id: 'pty-chat', agent: 'claude', projectPath: root, cwd: root, taskId: null, eager: true };
+    await connection.invoke('chat:start', [chat]);
+
     // With no chat mid-turn, a restart goes at once, with the status that asks to be started again.
     await connection.invoke('ouid:restart', []);
     expect(await ouid.exited).toBe(75);
-    ouid = await startOuid(userData);
+    ouid = await startOuid(userData, withClaude);
     const still = (await ouid.connection.invoke('pty:get-active-sessions', [])) as { ptyId: string }[];
     expect(still.map((s) => s.ptyId)).toEqual([spawned.ptyId]);
+    const live = (await ouid.connection.invoke('chat:list-live', [])) as { id: string }[];
+    expect(live.map((c) => c.id)).toEqual([chat.id]);
+
+    // Before an update installs, ouid goes with a status that is not started again, and leaves the terminal running.
+    await ouid.connection.invoke('ouid:stop-for-update', []);
+    expect(await ouid.exited).toBe(0);
+    ouid = await startOuid(userData, withClaude);
+    const kept = (await ouid.connection.invoke('pty:get-active-sessions', [])) as { ptyId: string }[];
+    expect(kept.map((s) => s.ptyId)).toEqual([spawned.ptyId]);
   }, 60_000);
 });

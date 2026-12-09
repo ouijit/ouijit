@@ -3,14 +3,18 @@
  * native modules, holder and CLI sit beside the bundle.
  */
 
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { parseOuidArgs, runBridge, runOuid } from './main';
 import { spawnDetached } from './launch';
 import { payloadBeside } from './machines';
+import { relayedFetch, relayReady } from './linearRelay';
+import { relayLinearThrough } from '../linear/client';
 
 const here = __dirname;
+relayLinearThrough({ fetch: relayedFetch, ready: relayReady });
 const args = parseOuidArgs(process.argv);
 const options = {
   ...args,
@@ -36,15 +40,40 @@ const fail = (error: unknown) => {
   process.exit(1);
 };
 
+/**
+ * Started from an SSH login, so that it outlives it: on Linux as a unit of the
+ * user's systemd manager, outside the login's own scope, which ends with it.
+ */
+function startDetached(): void {
+  fs.mkdirSync(options.userData, { recursive: true, mode: 0o700 });
+  const command = [process.execPath, __filename, `--user-data=${options.userData}`];
+  if (process.platform === 'linux') {
+    try {
+      // KillMode=process: its holders stay when it stops, as they do under launchd.
+      execFileSync(
+        'systemd-run',
+        [
+          '--user',
+          '--quiet',
+          '--collect',
+          '--setenv=HOME',
+          '-p',
+          'KillMode=process',
+          `--unit=ouijit-ouid-${process.pid}`,
+          ...command,
+        ],
+        { stdio: 'ignore', timeout: 10_000 },
+      );
+      return;
+    } catch {
+      // no user manager to run it
+    }
+  }
+  spawnDetached({ program: command[0], args: command.slice(1), logPath: path.join(options.userData, 'ouid.out.log') });
+}
+
 if (args.bridge) {
-  void runBridge(options, () => {
-    fs.mkdirSync(options.userData, { recursive: true, mode: 0o700 });
-    spawnDetached({
-      program: process.execPath,
-      args: [__filename, `--user-data=${options.userData}`],
-      logPath: path.join(options.userData, 'ouid.out.log'),
-    });
-  }).catch(fail);
+  void runBridge(options, startDetached).catch(fail);
 } else {
   void runOuid({ ...options, version: version(), payload: payloadBeside(here, version()) }).catch(fail);
 }

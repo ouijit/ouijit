@@ -168,6 +168,7 @@ import {
 import { resolveSandbox } from '../sandbox/resolve';
 import { sandboxCliAccessFor } from '../sandbox/cliAccess';
 import { isCaptureMode } from '../capture/captureMode';
+import { forwardApi, listAcrossMachines, machineNamed } from '../ouid/machines';
 import { handleCaptureNavigate, handleCaptureSnapshot } from '../capture/captureRoutes';
 
 const apiLog = getLogger().scope('api');
@@ -2369,12 +2370,6 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse): Promise<v
     return;
   }
 
-  const matched = matchRoute(routes, method, segments);
-  if (!matched) {
-    json(res, 404, { error: `No route for ${method} /api/${apiPath}` });
-    return;
-  }
-
   let body: Record<string, unknown> = {};
   if (method !== 'GET' && method !== 'DELETE') {
     try {
@@ -2386,12 +2381,54 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse): Promise<v
     }
   }
 
-  const caller = await withCliAccess(auth);
+  await runApi({ method, segments, query: url.searchParams, body }, await withCliAccess(auth), (status, data) =>
+    json(res, status, data),
+  );
+}
+
+export interface ApiCall {
+  method: string;
+  segments: string[];
+  query: URLSearchParams;
+  body: Record<string, unknown>;
+}
+
+/** The host's own authority, for a call another machine's ouid forwards here. */
+export const HOST_CALLER: SandboxCaller = { ptyId: '', scope: 'host', access: 'all', sandboxed: false };
+
+/**
+ * One API call by a caller already known. `reply` is called once, before the
+ * pushes that follow a change. A call naming another machine's session or
+ * project goes to that machine, and a listing takes in theirs.
+ */
+export async function runApi(
+  call: ApiCall,
+  caller: SandboxCaller,
+  reply: (status: number, data: unknown) => void,
+): Promise<void> {
+  const { method, segments, body } = call;
+  const apiPath = segments.join('/');
+  const matched = matchRoute(routes, method, segments);
+  if (!matched) {
+    reply(404, { error: `No route for ${method} /api/${apiPath}` });
+    return;
+  }
+
+  const machine = machineNamed([...segments, ...call.query.values(), body]);
+  if (machine) {
+    if (caller.scope !== 'host') reply(403, { error: 'Forbidden' });
+    else {
+      const answer = await forwardApi(machine, { ...call, query: [...call.query] });
+      reply(answer.status, answer.data);
+    }
+    return;
+  }
+
   if (
     caller.scope !== 'host' &&
-    !sandboxAllows(method, matched.route.sandbox, caller, matched.params, url.searchParams, body)
+    !sandboxAllows(method, matched.route.sandbox, caller, matched.params, call.query, body)
   ) {
-    json(res, 403, { error: 'Forbidden' });
+    reply(403, { error: 'Forbidden' });
     return;
   }
   // A status PATCH to in_progress/in_review/done fires a renderer-side hook,
@@ -2406,32 +2443,35 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse): Promise<v
   ) {
     const num = parseInt(segments[1] ?? '', 10);
     if (!Number.isNaN(num)) {
-      const existing = await getTaskByNumber(url.searchParams.get('project') ?? '', num);
+      const existing = await getTaskByNumber(call.query.get('project') ?? '', num);
       prevStatus = existing?.status;
     }
   }
 
   try {
-    const result = await matched.route.handler({
+    let result = await matched.route.handler({
       method,
       segments,
-      query: url.searchParams,
+      query: call.query,
       body,
       auth: caller,
     });
-    json(res, 200, { data: result });
+    if (caller.scope === 'host' && LISTED_ACROSS_MACHINES.has(`${method} ${apiPath}`)) {
+      result = [...(result as unknown[]), ...(await listAcrossMachines({ ...call, query: [...call.query] }))];
+    }
+    reply(200, { data: result });
 
     // A task a session starts, it follows; one a chat starts, its chats start in that chat's mode.
     const started = (result as { success?: boolean; task?: { taskNumber?: number } } | null) ?? null;
     if (isTaskStartRoute(method, segments) && started?.success && typeof started.task?.taskNumber === 'number') {
-      const task = { projectPath: url.searchParams.get('project') ?? '', taskNumber: started.task.taskNumber };
+      const task = { projectPath: call.query.get('project') ?? '', taskNumber: started.task.taskNumber };
       if (caller.ptyId && chatHost.isLive(caller.ptyId)) chatHost.openedBy(taskSubject(task), caller.ptyId);
       follow(caller.ptyId, taskSubject(task));
     }
 
     // Notify renderer after mutating operations
     if (matched.route.mutating) {
-      const project = url.searchParams.get('project') ?? '';
+      const project = call.query.get('project') ?? '';
       typedPush('cli-change', {
         project,
         action: `${method} /api/${apiPath}`,
@@ -2552,13 +2592,16 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse): Promise<v
     }
   } catch (err) {
     if (err instanceof HttpError) {
-      json(res, err.status, { error: err.message });
+      reply(err.status, { error: err.message });
     } else {
       apiLog.error('handler error', {
         route: `${method} /api/${apiPath}`,
         error: err instanceof Error ? err.message : String(err),
       });
-      json(res, 500, { error: err instanceof Error ? err.message : 'Internal server error' });
+      reply(500, { error: err instanceof Error ? err.message : 'Internal server error' });
     }
   }
 }
+
+/** Listings a call from here answers for every machine, as the window shows them. */
+const LISTED_ACROSS_MACHINES = new Set(['GET terminals', 'GET chats', 'GET projects']);

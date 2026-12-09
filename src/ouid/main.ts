@@ -158,10 +158,9 @@ export async function runOuid(options: OuidOptions): Promise<void> {
     process.exit(code);
   };
   onStop(async (how) => {
-    if (how === 'shutdown') {
-      endAllPtys();
-      return stop(0);
-    }
+    if (how === 'shutdown') endAllPtys();
+    // launchd starts ouid again only after a failed exit.
+    if (how !== 'restart') return stop(0);
     await drainChats();
     await stop(RESTART_EXIT);
   });

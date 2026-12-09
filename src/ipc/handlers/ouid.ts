@@ -1,5 +1,7 @@
 import { typedHandle, typedOn } from '../helpers';
 import { getApiPort } from '../../apiPort';
+import { HOST_CALLER, runApi } from '../../api/router';
+import { answerRelay } from '../../ouid/linearRelay';
 import { issueCommandToken, issueToken } from '../../apiAuth';
 import { onPtyExit } from '../../ptyManager';
 import { cardStates, forgetCard, setCardState } from '../../ouid/cards';
@@ -8,7 +10,7 @@ import { getProjectList } from '../../projectList';
 import { getWorktreesRoot } from '../../paths';
 import { getGlobalSetting, setGlobalSetting } from '../../db';
 import * as os from 'node:os';
-import { isDraining, restartOuid, shutdownOuid } from '../../ouid/drain';
+import { isDraining, restartOuid, shutdownOuid, stopForUpdate } from '../../ouid/drain';
 
 let version = '';
 
@@ -22,12 +24,24 @@ export function registerOuidHandlers(): void {
   typedHandle('ouid:restart', () => {
     void restartOuid();
   });
+  typedHandle('ouid:stop-for-update', () => stopForUpdate());
   typedHandle('card:states', () => cardStates());
   typedHandle('ouid:roots', async () => [
     os.homedir(),
     getWorktreesRoot(),
     ...(await getProjectList()).map((project) => project.path),
   ]);
+  typedHandle(
+    'ouid:api',
+    (call) =>
+      new Promise((resolve) => {
+        const { query, ...rest } = call;
+        void runApi({ ...rest, query: new URLSearchParams(query) }, HOST_CALLER, (status, data) =>
+          resolve({ status, data }),
+        );
+      }),
+  );
+  typedHandle('linear:relay-answer', (id, answer) => answerRelay(id, answer));
   typedHandle('machines:list', () => machineList());
   typedHandle('machines:set-enabled', async (host, enabled) => {
     const current = JSON.parse((await getGlobalSetting(MACHINES_KEY)) || '[]') as string[];

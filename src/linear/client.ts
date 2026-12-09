@@ -29,7 +29,23 @@ import type { LinearErrorKind } from './types';
 
 const linearLog = getLogger().scope('linear:client');
 
-export const LINEAR_API_URL = 'https://api.linear.app/graphql';
+export const LINEAR_API_URL = process.env.OUIJIT_LINEAR_API_URL || 'https://api.linear.app/graphql';
+
+/**
+ * What a project reads Linear with on a machine that keeps no key: its
+ * requests go to the machine it is reached from, which adds its own key.
+ */
+export const RELAYED = 'relayed:';
+
+let relay: { fetch: FetchLike; ready: () => boolean } | null = null;
+
+export function relayLinearThrough(value: { fetch: FetchLike; ready: () => boolean } | null): void {
+  relay = value;
+}
+
+export function linearRelayReady(): boolean {
+  return relay?.ready() ?? false;
+}
 
 /** Attempts including the first, and the ceiling on the wait between them. */
 const MAX_ATTEMPTS = 3;
@@ -81,7 +97,8 @@ export function createLinearRequest(apiKey: string, fetchImpl: FetchLike = fetch
     for (;;) {
       attempt++;
       try {
-        return await send<T>(apiKey, fetchImpl, query, variables);
+        const transport = relay && apiKey.startsWith(RELAYED) ? relay.fetch : fetchImpl;
+        return await send<T>(apiKey, transport, query, variables);
       } catch (error) {
         const failure = error instanceof LinearError ? error : new LinearError('unknown', 'Linear request failed');
         const wait = waitFor(failure, attempt, options.idempotent ?? true);

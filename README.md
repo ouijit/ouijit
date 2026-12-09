@@ -94,6 +94,8 @@ Run agents with their permission checks off without handing them your machine. E
 
 Quitting Ouijit leaves its terminals and chats running, and an update restarts Ouijit without ending them. After a reboot or a crash they come back in their worktrees, under their last screen, with the agent resumed where it can be.
 
+Turn on a host from `~/.ssh/config` in Settings → Machines and its sessions sit on the board beside yours. Ouijit installs itself there, a Mac or Linux with or without Node, and Linear goes through this computer's key.
+
 ## Themes
 
 Choose system, light, dark, or one of five presets, or define your own theme as design-token overrides. Switch in settings or with `ouijit theme use`.
@@ -108,7 +110,7 @@ A sidebar across every project, a configurable projects folder, `git init` for f
 
 Ouijit runs on macOS 13+ (Apple Silicon or Intel) and Linux x64, and needs git 2.20+ on PATH and at least one of the agent CLIs above installed and signed in. The pull request and issues surfaces also need `gh` 2.48 or newer. The downloads above are self-contained.
 
-Building from source also needs Node.js 22.22+ and C/C++ build tools for node-pty:
+Building from source also needs Node.js 22.22+ and a C compiler for the terminal holder:
 
 - **macOS:** `xcode-select --install`
 - **Linux:** `sudo apt install build-essential python3` (Debian/Ubuntu)

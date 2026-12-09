@@ -168,12 +168,12 @@ describe('initUpdater opt-out gates', () => {
 
   it('returns early when OUIJIT_DISABLE_UPDATES=1', async () => {
     process.env.OUIJIT_DISABLE_UPDATES = '1';
-    await initUpdater(mockWindow, settings);
+    await initUpdater(mockWindow, settings, async () => undefined);
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it('returns early in dev mode (not packaged)', async () => {
-    await initUpdater(mockWindow, settings);
+    await initUpdater(mockWindow, settings, async () => undefined);
     expect(mockFetch).not.toHaveBeenCalled();
   });
 });
@@ -186,8 +186,11 @@ describe('macOS update checks', () => {
 
   const hourPasses = () => vi.advanceTimersByTimeAsync(60 * 60 * 1000);
 
+  let ouidStopped: () => void = () => undefined;
+  const beforeInstall = () => new Promise<void>((resolve) => (ouidStopped = resolve));
+
   const launch = async () => {
-    await initUpdater(mockWindow, settings);
+    await initUpdater(mockWindow, settings, beforeInstall);
     await vi.advanceTimersByTimeAsync(0);
   };
 
@@ -262,12 +265,15 @@ describe('macOS update checks', () => {
     expect(mockCheckForUpdates).toHaveBeenCalledTimes(1);
   });
 
-  it('installs the staged update when the user picks Restart', async () => {
+  it('installs the staged update when the user picks Restart, once ouid has stopped', async () => {
     mockShowMessageBox.mockResolvedValue({ response: 0 });
     mockFetch.mockResolvedValue(latestRelease('v1.1.0'));
     await launch();
 
     downloadCompletes('v1.1.0');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mockQuitAndInstall).not.toHaveBeenCalled();
+    ouidStopped();
     await vi.waitFor(() => expect(mockQuitAndInstall).toHaveBeenCalled());
   });
 });

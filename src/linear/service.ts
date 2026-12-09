@@ -87,7 +87,7 @@ export async function getConnection(projectPath?: string, recheck = false): Prom
   const standing = {
     storage: credential.storage,
     source: credential.source,
-    masked: maskCredential(credential.apiKey),
+    ...(credential.storage !== 'relayed' && { masked: maskCredential(credential.apiKey) }),
   };
 
   if (viewer instanceof LinearError) {

@@ -216,6 +216,28 @@ export interface MachineInfo {
   enabled: boolean;
   status: MachineStatus | null;
   detail?: string;
+  /** Connected, with something the user should know about the machine. */
+  warning?: string;
+}
+
+/** An API call one ouid hands another, about a session or project on that one's machine. */
+export interface ForwardedCall {
+  method: string;
+  segments: string[];
+  query: [string, string][];
+  body: Record<string, unknown>;
+}
+
+/** Linear's response to a request another machine's ouid relayed here. */
+export interface RelayAnswer {
+  status: number;
+  headers: [string, string][];
+  body: string;
+}
+
+export interface ForwardedAnswer {
+  status: number;
+  data: unknown;
 }
 
 export interface RunConfig {

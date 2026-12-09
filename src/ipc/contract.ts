@@ -553,11 +553,19 @@ export interface IpcInvokeContract {
   'ouid:status': { args: []; return: { version: string; pid: number; apiPort: number; draining: boolean } };
   /** Restart once no chat has a turn running; terminals carry on in their holders. */
   'ouid:restart': { args: []; return: void };
+  /** Resolves once no chat has a turn running, then ouid exits without being started again. */
+  'ouid:stop-for-update': { args: []; return: void };
   'e2e:api': { args: []; return: { url: string; token: string } };
   'e2e:token-for': { args: [ptyId: string]; return: string };
   'ouid:shutdown': { args: []; return: void };
   /** Where this machine's paths live, so another machine's ouid can tell them in what it relays. */
   'ouid:roots': { args: []; return: string[] };
+  'linear:relay-answer': {
+    args: [id: number, answer: import('../types').RelayAnswer];
+    return: void;
+  };
+  /** An API call another machine's ouid forwards here, answered with this machine's own authority. */
+  'ouid:api': { args: [call: import('../types').ForwardedCall]; return: import('../types').ForwardedAnswer };
   'machines:list': { args: []; return: import('../types').MachineInfo[] };
   'machines:set-enabled': { args: [host: string, enabled: boolean]; return: import('../types').MachineInfo[] };
   'card:states': { args: []; return: Record<string, import('../types').CardState> };

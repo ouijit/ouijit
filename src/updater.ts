@@ -53,7 +53,7 @@ async function checkForMacUpdate(): Promise<void> {
   autoUpdater.checkForUpdates();
 }
 
-function promptRestart(version: string | null): void {
+function promptRestart(version: string | null, beforeInstall: () => Promise<void>): void {
   dialog
     .showMessageBox({
       type: 'info',
@@ -65,7 +65,7 @@ function promptRestart(version: string | null): void {
       detail: 'Restart to finish updating.',
     })
     .then(({ response }) => {
-      if (response === 0) autoUpdater.quitAndInstall();
+      if (response === 0) return beforeInstall().then(() => autoUpdater.quitAndInstall());
     })
     .catch((error: unknown) => {
       updaterLog.warn('restart prompt failed', {
@@ -74,7 +74,7 @@ function promptRestart(version: string | null): void {
     });
 }
 
-function initMacUpdater(): void {
+function initMacUpdater(beforeInstall: () => Promise<void>): void {
   const feedURL = `https://update.electronjs.org/${REPO}/${process.platform}-${process.arch}/${app.getVersion()}`;
 
   autoUpdater.setFeedURL({
@@ -94,7 +94,7 @@ function initMacUpdater(): void {
   autoUpdater.on('update-downloaded', (_event, _releaseNotes, releaseName) => {
     const version = releaseName ? releaseName.replace(/^v/, '') : null;
     updaterLog.info('update downloaded', { version });
-    promptRestart(version);
+    promptRestart(version, beforeInstall);
   });
 
   const check = () => checkForMacUpdate();
@@ -176,7 +176,12 @@ export function _resetForTesting(): void {
   cleanupUpdater();
 }
 
-export async function initUpdater(mainWindow: BrowserWindow, settings: AppSettings): Promise<void> {
+/** `beforeInstall` runs once the user agrees to restart, and the update installs when it resolves. */
+export async function initUpdater(
+  mainWindow: BrowserWindow,
+  settings: AppSettings,
+  beforeInstall: () => Promise<void>,
+): Promise<void> {
   if (process.env.OUIJIT_DISABLE_UPDATES === '1') {
     updaterLog.info('updates disabled by env var');
     return;
@@ -193,7 +198,7 @@ export async function initUpdater(mainWindow: BrowserWindow, settings: AppSettin
   }
 
   if (process.platform === 'darwin') {
-    initMacUpdater();
+    initMacUpdater(beforeInstall);
   } else if (process.platform === 'linux') {
     initLinuxUpdater(mainWindow);
   }

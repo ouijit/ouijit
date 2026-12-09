@@ -287,7 +287,7 @@ ouijit trash list                             # → {tasks, chats}: this project
 A terminal or a chat is a session. The user may call one "the terminal", "the
 chat", or name its task; session list shows every one with the task it belongs to.
 
-ouijit session list                           # → [{sessionId, kind, label, projectPath, taskNumber, worktreePath, sandbox, agentStatus, background?}] across every project
+ouijit session list                           # → [{sessionId, kind, label, projectPath, taskNumber, worktreePath, sandbox, agentStatus, background?}] across every project and machine
                                               # kind: terminal | chat — a chat reads as its transcript, and paste fills its composer
                                               # agentStatus: thinking | ready, or null where no agent has reported
                                               # a chat with work still running in the background is thinking, with background: how many
@@ -595,6 +595,7 @@ Forbidden, and the error names the ouijit ask that would run it outside the sand
 - Task statuses: todo → in_progress → in_review → done (set any directly).
 - "start" creates a git worktree branch — the task gets its own isolated directory.
 - The project is this terminal's own, wherever the shell has cd'd. Override with --project <path>.
+- A project on another machine (Settings → Machines) has the path ssh://<host>/<path>; --project takes it, and that machine's session ids work as local ones do. Its Linear goes through this computer's key.
 - Errors return JSON to stderr: {"error": "message"} with non-zero exit code.
 - Always prefer ouijit over editing task files directly.
 - Terminals and chats outlive the app. After a reboot or crash a terminal starts again in its sandbox, running the command its program last reported through OSC 7577 (signed with $OSC7577_TOKEN), else the task's continue hook, else a shell.
@@ -1204,7 +1205,7 @@ export function installWrapper(): void {
         '  echo "ouijit: CLI not available (run from an Ouijit terminal)" >&2',
         '  exit 1',
         'fi',
-        'exec node "$OUIJIT_CLI_PATH" "$@"',
+        'exec "${OUIJIT_CLI_NODE:-node}" "$OUIJIT_CLI_PATH" "$@"',
         '',
       ].join('\n'),
       { mode: 0o755 },

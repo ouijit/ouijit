@@ -38,6 +38,7 @@
 #include <time.h>
 #include <unistd.h>
 #if defined(__APPLE__)
+#include <spawn.h>
 #include <util.h>
 #else
 #include <pty.h>
@@ -331,7 +332,37 @@ static int listen_on(const char *path) {
   return fd;
 }
 
+#if defined(__APPLE__)
+extern char **environ;
+int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t *attrs, int disclaim) __attribute__((weak_import));
+
+/*
+ * macOS holds the process that started a program responsible for it: its
+ * privacy prompts name that app, and stopping that app's background item ends
+ * the program. The holder takes that on itself by starting over in its own
+ * place, so its terminals answer to neither ouid nor the app.
+ */
+static void disclaim(char **argv) {
+  if (getenv("OUIJIT_HOLDER_DISCLAIMED")) {
+    unsetenv("OUIJIT_HOLDER_DISCLAIMED");
+    return;
+  }
+  if (!responsibility_spawnattrs_setdisclaim) return;
+  posix_spawnattr_t attr;
+  if (posix_spawnattr_init(&attr) != 0) return;
+  posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETEXEC);
+  responsibility_spawnattrs_setdisclaim(&attr, 1);
+  setenv("OUIJIT_HOLDER_DISCLAIMED", "1", 1);
+  posix_spawn(NULL, argv[0], NULL, &attr, argv, environ);
+  unsetenv("OUIJIT_HOLDER_DISCLAIMED");
+  posix_spawnattr_destroy(&attr);
+}
+#endif
+
 int main(int argc, char **argv) {
+#if defined(__APPLE__)
+  if (argc >= 7) disclaim(argv);
+#endif
   if (argc >= 2 && strcmp(argv[1], "--version") == 0) {
     printf("%d\n", VERSION);
     return 0;

@@ -2,13 +2,13 @@
 #
 # Build Ouijit for Linux x64 from macOS
 #
-# This script cross-compiles native modules (node-pty) and downloads the
+# This script cross-compiles the terminal holder and downloads the
 # Linux nono binary into a staging directory, then packages the app. The forge
 # afterCopy hook picks up staged binaries via OUIJIT_CROSS_STAGING so
 # everything is bundled correctly in one pass.
 #
 # Flow:
-#   1. Stage: cross-compile node-pty, download Linux nono
+#   1. Stage: cross-compile ouijit-holder, download Linux nono
 #   2. Package: electron-forge packages with staged binaries
 #   3. Archive: zip the output
 #
@@ -94,33 +94,18 @@ limactl shell "${LIMA_VM}" -- bash -c "
     sudo systemctl start containerd
 "
 
-# 1d. Cross-compile node-pty for Linux x64 in an emulated container. Rootful:
-# a rootless container gets its own, empty binfmt_misc on current kernels, so
-# it cannot see the VM's x86_64 emulator.
-echo "==> Cross-compiling node-pty for Linux x64..."
-limactl shell "${LIMA_VM}" -- bash -c "
-    sudo rm -rf /tmp/node-pty-x64
-    mkdir -p /tmp/node-pty-x64
-    sudo nerdctl run --rm --platform linux/amd64 \
-        -v /tmp/node-pty-x64:/workspace \
-        -w /workspace \
-        node:20 \
-        bash -c 'npm init -y && npm install node-pty'
-"
-
-# 1d'. The terminal holder, compiled in the same emulated container.
+# 1d. The terminal holder, compiled for Linux x64 in an emulated container.
+# Rootful: a rootless container gets its own, empty binfmt_misc on current
+# kernels, so it cannot see the VM's x86_64 emulator.
 echo "==> Cross-compiling ouijit-holder for Linux x64..."
-limactl copy "$PROJECT_DIR/src/ouid/holder.c" "${LIMA_VM}":/tmp/node-pty-x64/holder.c
+limactl shell "${LIMA_VM}" -- bash -c "sudo rm -rf /tmp/ouijit-holder-x64 && mkdir -p /tmp/ouijit-holder-x64"
+limactl copy "$PROJECT_DIR/src/ouid/holder.c" "${LIMA_VM}":/tmp/ouijit-holder-x64/holder.c
 limactl shell "${LIMA_VM}" -- bash -c "
-    sudo nerdctl run --rm --platform linux/amd64 -v /tmp/node-pty-x64:/workspace -w /workspace node:20 \\
+    sudo nerdctl run --rm --platform linux/amd64 -v /tmp/ouijit-holder-x64:/workspace -w /workspace node:20 \\
         cc -O2 -Wall -o ouijit-holder holder.c -lutil
 "
-limactl copy "${LIMA_VM}":/tmp/node-pty-x64/ouijit-holder "$STAGING/bin/ouijit-holder"
+limactl copy "${LIMA_VM}":/tmp/ouijit-holder-x64/ouijit-holder "$STAGING/bin/ouijit-holder"
 chmod 755 "$STAGING/bin/ouijit-holder"
-
-# Copy cross-compiled node-pty into staging
-echo "==> Staging cross-compiled node-pty..."
-limactl copy -r "${LIMA_VM}":/tmp/node-pty-x64/node_modules/node-pty "$STAGING/node_modules/node-pty"
 
 # 1e. Stage koffi's Linux binary, an optional dependency npm skips on macOS
 echo "==> Staging koffi for Linux x64..."
@@ -151,5 +136,5 @@ echo "==> Build complete!"
 echo "    Output: out/ouijit-linux-x64.zip"
 echo ""
 echo "    To verify binaries:"
-echo "    file out/ouijit-linux-x64/resources/app/node_modules/node-pty/build/Release/pty.node"
+echo "    file out/ouijit-linux-x64/resources/bin/ouijit-holder"
 echo "    file out/ouijit-linux-x64/resources/bin/nono"

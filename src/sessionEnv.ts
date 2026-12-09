@@ -9,8 +9,8 @@ import { isActiveSandbox, type SandboxBackendId, type SandboxLaunch, type Sandbo
 /**
  * The user's environment, as their shell builds it, for a process to start
  * from: `process.env`, read again first if a startup file has changed, less
- * the undefined values node-pty and child_process both reject. A sandboxed
- * one starts from less; see `sandboxedEnv`.
+ * the undefined values child_process rejects. A sandboxed one starts from
+ * less; see `sandboxedEnv`.
  */
 export async function hostEnv(sandbox?: SandboxSpec | null): Promise<Record<string, string>> {
   await refreshUserEnv();
@@ -44,6 +44,8 @@ export function ouijitSessionEnv(
   };
   const cliPath = getCliPath();
   if (cliPath) env['OUIJIT_CLI_PATH'] = cliPath;
+  // Under plain Node, as on another machine, that Node may be the only one there.
+  if (!process.versions.electron) env['OUIJIT_CLI_NODE'] = process.execPath;
   // nono's persistent-grant flow ends with `nono profile promote` run outside
   // the sandbox, in an ordinary session, so every session needs the shim
   // pointed at the vendored binary — not only sandboxed ones.

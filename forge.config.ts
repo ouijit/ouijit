@@ -16,6 +16,13 @@ import { buildHolder } from './scripts/build-holder.mjs';
 
 const dmgSigningIdentity = resolveSigningIdentity();
 
+// A build with its own bundle id, name and launch agent label, keeping its data
+// under this path, to test the background item beside an installed Ouijit.
+const testHome = process.env.OUIJIT_TEST_BUILD_HOME;
+const appName = testHome ? 'ouijit-test' : 'ouijit';
+const appBundleId = testHome ? 'com.electron.ouijit.test' : 'com.electron.ouijit';
+const ouidLabel = testHome ? `${OUID_LABEL}.test` : OUID_LABEL;
+
 // Copy a directory tree. Does NOT preserve unix permissions (fs.copyFileSync doesn't),
 // so anything that needs +x must be chmod'd explicitly after copying.
 const copyRecursive = (src: string, dest: string) => {
@@ -34,7 +41,9 @@ const copyRecursive = (src: string, dest: string) => {
 
 const config: ForgeConfig = {
   packagerConfig: {
-    // Disabled ASAR because native modules (node-pty) don't load reliably from archives.
+    name: appName,
+    appBundleId,
+    // Disabled ASAR because native modules don't load reliably from archives.
     // Node's native module loader expects .node files on the real filesystem.
     asar: false,
     icon: './src/assets/icons/icon',
@@ -64,7 +73,7 @@ const config: ForgeConfig = {
         const nodeModulesDest = path.join(buildPath, 'node_modules');
 
         // 1. Copy all native modules
-        const modulesToCopy = ['node-pty', 'koffi', `@koromix/koffi-${platform}-${arch}`, 'better-sqlite3'];
+        const modulesToCopy = ['koffi', `@koromix/koffi-${platform}-${arch}`, 'better-sqlite3'];
         for (const mod of modulesToCopy) {
           const stagedSrc = staging ? path.join(staging, 'node_modules', mod) : null;
           const src = stagedSrc && fs.existsSync(stagedSrc)
@@ -75,25 +84,15 @@ const config: ForgeConfig = {
           copyRecursive(src, dest);
         }
 
-        // better-sqlite3 loads only prebuilds/<platform>-<arch>.node; the rest
-        // is SQLite sources and every other platform's binary.
+        // better-sqlite3 loads only prebuilds/<platform>-<arch>.node here; the
+        // Mac and Linux ones go to machines reached over SSH, and the rest is
+        // SQLite's sources and Windows.
         const sqliteDest = path.join(nodeModulesDest, 'better-sqlite3');
         for (const dir of ['deps', 'src', 'build', 'node_modules']) {
           fs.rmSync(path.join(sqliteDest, dir), { recursive: true, force: true });
         }
         for (const prebuild of fs.readdirSync(path.join(sqliteDest, 'prebuilds'))) {
-          if (prebuild !== `${platform}-${arch}.node`) fs.rmSync(path.join(sqliteDest, 'prebuilds', prebuild));
-        }
-
-        // 2. Fix node-pty spawn-helper permissions (npm strips execute bits from tarballs)
-        const spawnHelpers = [
-          path.join(nodeModulesDest, 'node-pty', 'prebuilds', 'darwin-arm64', 'spawn-helper'),
-          path.join(nodeModulesDest, 'node-pty', 'prebuilds', 'darwin-x64', 'spawn-helper'),
-        ];
-        for (const helper of spawnHelpers) {
-          if (fs.existsSync(helper)) {
-            fs.chmodSync(helper, 0o755);
-          }
+          if (prebuild.startsWith('win32-')) fs.rmSync(path.join(sqliteDest, 'prebuilds', prebuild));
         }
 
         // 3. Copy nono binary (vendored by download-nono.sh / build-linux.sh).
@@ -112,16 +111,19 @@ const config: ForgeConfig = {
         }
 
         // 3b. The terminal holder: staged for a cross build, else compiled for the target.
+        // OUIJIT_REMOTE_HOLDERS holds ones built for other systems, as
+        // <os>-<arch>/ouijit-holder, for machines reached over SSH.
         {
           const binDest = path.join(buildPath, '..', 'bin');
           fs.mkdirSync(binDest, { recursive: true });
           const holderDest = path.join(binDest, 'ouijit-holder');
           const stagedHolder = staging ? path.join(staging, 'bin', 'ouijit-holder') : null;
           if (stagedHolder && fs.existsSync(stagedHolder)) fs.copyFileSync(stagedHolder, holderDest);
-          else if (platform === process.platform) {
-            buildHolder(holderDest, { arches: platform === 'darwin' ? [arch === 'x64' ? 'x86_64' : 'arm64'] : [] });
-          } else throw new Error(`No ouijit-holder staged for ${platform}-${arch}`);
+          else if (platform === process.platform) buildHolder(holderDest, { force: true });
+          else throw new Error(`No ouijit-holder staged for ${platform}-${arch}`);
           fs.chmodSync(holderDest, 0o755);
+          const remoteHolders = process.env.OUIJIT_REMOTE_HOLDERS;
+          if (remoteHolders) fs.cpSync(remoteHolders, path.join(binDest, 'remote'), { recursive: true });
         }
 
         // 3b'. ouid for plain Node, what another machine runs.
@@ -130,23 +132,31 @@ const config: ForgeConfig = {
           stdio: 'inherit',
         });
         fs.mkdirSync(path.join(buildPath, 'ouid'), { recursive: true });
-        fs.copyFileSync(path.join(__dirname, 'dist-ouid', 'ouid.cjs'), path.join(buildPath, 'ouid', 'ouid.cjs'));
+        for (const file of ['ouid.cjs', 'holder.c']) {
+          fs.copyFileSync(path.join(__dirname, 'dist-ouid', file), path.join(buildPath, 'ouid', file));
+        }
 
         // 3c. ouid's launch agent, registered through SMAppService from the bundle.
         if (platform === 'darwin') {
           const agents = path.join(buildPath, '..', '..', 'Library', 'LaunchAgents');
           fs.mkdirSync(agents, { recursive: true });
-          const program = 'Contents/MacOS/ouijit';
+          const program = `Contents/MacOS/${appName}`;
           fs.writeFileSync(
-            path.join(agents, `${OUID_LABEL}.plist`),
+            path.join(agents, `${ouidLabel}.plist`),
             ouidPlist({
-              Label: OUID_LABEL,
+              Label: ouidLabel,
               BundleProgram: program,
-              ProgramArguments: [program, '--ouid'],
-              AssociatedBundleIdentifiers: ['com.electron.ouijit'],
+              ProgramArguments: [program, '--ouid', ...(testHome ? [`--user-data=${testHome}/data`] : [])],
+              AssociatedBundleIdentifiers: [appBundleId],
               RunAtLoad: true,
+              ...(testHome && { EnvironmentVariables: { HOME: testHome } }),
             }),
           );
+        }
+        if (testHome) {
+          const manifest = path.join(buildPath, 'package.json');
+          const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+          fs.writeFileSync(manifest, JSON.stringify({ ...pkg, name: appName, productName: appName }, null, 2));
         }
 
         // 4. Copy vendored nono agent packs and their lockfile
