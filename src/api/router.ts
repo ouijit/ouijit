@@ -2185,9 +2185,10 @@ const routes: Route[] = [
       return runTerminalPanelsOp(r.segments[1], 'focus', r.body.id);
     },
     true,
+    OWN_TERMINAL,
   ),
 
-  route('POST', 'panels/:ptyId/hide', (r) => runTerminalPanelsOp(r.segments[1], 'hide'), true),
+  route('POST', 'panels/:ptyId/hide', (r) => runTerminalPanelsOp(r.segments[1], 'hide'), true, OWN_TERMINAL),
 
   route(
     'POST',

@@ -168,7 +168,7 @@ describe('REST API auth', () => {
     ['GET', '/api/terminals/pty-other/tags'],
     ['GET', '/api/terminals/pty-other/screen'],
     ['POST', '/api/terminals/pty-sbx/paste'],
-    ['POST', '/api/panels/pty-sbx/focus'],
+    ['POST', '/api/panels/pty-other/focus'],
     ['GET', '/api/projects'],
     ['GET', '/api/sandbox-settings'],
     ['PUT', '/api/sandbox-settings'],

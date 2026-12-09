@@ -150,13 +150,21 @@ describe('a panel a sandboxed terminal adds', () => {
     await decide(decisions().find((d) => d.ask.url === 'https://example.org')!.id, { kind: 'decline' });
     expect(panelOps()).toEqual([]);
 
-    // It still adds only to its own terminal, and opens and closes only its own diff.
+    // It still adds only to its own terminal, and opens, brings forward and puts away only what is beside it.
     expect((await add(token, host, 'browser', { url: 'http://localhost:3000' })).status).toBe(403);
     expect((await add(token, host, 'runner', { script: 'Dev' })).status).toBe(403);
-    expect((await call(token, 'POST', `terminals/${sandboxed}/diff`)).status).toBe(200);
-    expect(panelOps()).toMatchObject([{ ptyId: sandboxed, action: 'diff-open' }]);
-    expect((await call(token, 'DELETE', `terminals/${sandboxed}/diff`)).status).toBe(200);
-    expect((await call(token, 'POST', `terminals/${host}/diff`)).status).toBe(403);
+    const own: [string, string, Record<string, unknown>?][] = [
+      ['POST', 'diff'],
+      ['DELETE', 'diff'],
+      ['POST', 'focus', { id: 'panel-1' }],
+      ['POST', 'hide'],
+    ];
+    for (const [method, op, body] of own) {
+      const route = op === 'diff' ? 'terminals' : 'panels';
+      expect((await call(token, method, `${route}/${sandboxed}/${op}`, body)).status).toBe(200);
+      expect(panelOps()).toMatchObject([{ ptyId: sandboxed }]);
+      expect((await call(token, method, `${route}/${host}/${op}`, body)).status).toBe(403);
+    }
     expect(decisions()).toEqual([]);
   });
 
