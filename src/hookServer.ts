@@ -579,9 +579,9 @@ ouijit theme delete <id>                      # remove a custom theme
 A sandboxed terminal reaches Ouijit in its own project, at that project's CLI access level:
 - View, the default (Whole board for Chat): its own task (task current, task get), diff notes,
   link, ask, pr list and view, pr and linear drafts, pr lenses, linear list
-  and view. On this session: session read, tags, panel list, read and
-  close, markdown panels for files in its worktree, and script, shell and
-  browser panels as above. A chat also follows, unfollows and lists what it
+  and view. On this session: session read, tags, diff open and close,
+  panel list, read and close, markdown panels for files in its worktree,
+  and script, shell and browser panels as above. A chat also follows, unfollows and lists what it
   follows, for tasks and chats in its own project.
 - Own task: also task set-status, set-name and set-description on its own
   task, pr link and issue link to it, and task create for a to-do card.

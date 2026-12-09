@@ -1501,8 +1501,8 @@ const routes: Route[] = [
     true,
   ),
 
-  route('POST', 'terminals/:ptyId/diff', (r) => runTerminalPanelsOp(r.segments[1], 'diff-open'), true),
-  route('DELETE', 'terminals/:ptyId/diff', (r) => runTerminalPanelsOp(r.segments[1], 'diff-close'), true),
+  route('POST', 'terminals/:ptyId/diff', (r) => runTerminalPanelsOp(r.segments[1], 'diff-open'), true, OWN_TERMINAL),
+  route('DELETE', 'terminals/:ptyId/diff', (r) => runTerminalPanelsOp(r.segments[1], 'diff-close'), true, OWN_TERMINAL),
 
   // ── Asking the user ──────────────────────────────────────────────
   // Reachable at the lowest CLI access because the caller chooses nothing that

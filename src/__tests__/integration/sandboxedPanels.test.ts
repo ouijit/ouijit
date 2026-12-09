@@ -150,9 +150,13 @@ describe('a panel a sandboxed terminal adds', () => {
     await decide(decisions().find((d) => d.ask.url === 'https://example.org')!.id, { kind: 'decline' });
     expect(panelOps()).toEqual([]);
 
-    // It still adds only to its own terminal.
+    // It still adds only to its own terminal, and opens and closes only its own diff.
     expect((await add(token, host, 'browser', { url: 'http://localhost:3000' })).status).toBe(403);
     expect((await add(token, host, 'runner', { script: 'Dev' })).status).toBe(403);
+    expect((await call(token, 'POST', `terminals/${sandboxed}/diff`)).status).toBe(200);
+    expect(panelOps()).toMatchObject([{ ptyId: sandboxed, action: 'diff-open' }]);
+    expect((await call(token, 'DELETE', `terminals/${sandboxed}/diff`)).status).toBe(200);
+    expect((await call(token, 'POST', `terminals/${host}/diff`)).status).toBe(403);
     expect(decisions()).toEqual([]);
   });
 
