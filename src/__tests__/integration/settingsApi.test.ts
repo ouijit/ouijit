@@ -100,20 +100,20 @@ describe('project settings', () => {
   test("a task chat's agent is the project's own, else the app's task agent, else Claude Code; and how worktrees are made changes only what is given", async () => {
     const opening = inProject('/api/task-opening');
     expect((await request('GET', opening, host())).data).toEqual({
-      surface: 'terminal',
+      surface: 'chat',
       agent: 'default',
       effectiveAgent: 'claude',
     });
     await request('PUT', '/api/chat-settings', host(), { taskAgent: 'pi' });
     expect((await request('GET', '/api/chat-settings', host())).data.taskAgent).toBe('pi');
     expect((await request('GET', opening, host())).data).toMatchObject({ agent: 'default', effectiveAgent: 'pi' });
-    expect((await request('PUT', opening, host(), { surface: 'chat', agent: 'codex' })).data).toEqual({
-      surface: 'chat',
+    expect((await request('PUT', opening, host(), { surface: 'terminal', agent: 'codex' })).data).toEqual({
+      surface: 'terminal',
       agent: 'codex',
       effectiveAgent: 'codex',
     });
     expect((await request('PUT', opening, host(), { agent: 'default' })).data).toEqual({
-      surface: 'chat',
+      surface: 'terminal',
       agent: 'default',
       effectiveAgent: 'pi',
     });

@@ -36,6 +36,7 @@ import { issueCommandToken, issueToken, registerStaticToken } from './apiAuth';
 import { useRecordedAgents } from './chat/e2eAgent';
 import { buildAppMenu } from './appMenu';
 import { loadUserEnv } from './userEnv';
+import { enableChatOnFirstLaunch } from './onboarding';
 
 function createElectronLogAdapter(electronLog: typeof log): Logger {
   return {
@@ -323,6 +324,9 @@ app.on('ready', async () => {
       }
     }
   }
+
+  // The end-to-end suite drives terminals in a fresh profile each test, which would otherwise read as a first launch.
+  if (!isCaptureMode() && process.env.OUIJIT_E2E !== '1') await enableChatOnFirstLaunch();
 
   if (process.env.OUIJIT_E2E === '1' && process.env.OUIJIT_E2E_CHAT) {
     await useRecordedAgents(process.env.OUIJIT_E2E_CHAT, process.env.OUIJIT_E2E_CHAT_RECORD === '1');
