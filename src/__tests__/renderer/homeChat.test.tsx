@@ -15,7 +15,7 @@ import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useWaitingStore } from '../../stores/waitingStore';
 import type { Decision } from '../../types';
 import { listenForDecisions } from '../../services/decisions';
-import { ToastContainer } from '../../components/ui/ToastContainer';
+import { WaitingToasts } from '../../components/waiting/WaitingToasts';
 import { ConfirmPrompts } from '../../components/dialogs/ConfirmDialog';
 import { DEFAULT_DISPLAY_STATE } from '../../stores/terminalDisplay';
 import {
@@ -777,7 +777,7 @@ describe('Chat', () => {
     render(
       <>
         <App />
-        <ToastContainer />
+        <WaitingToasts />
       </>,
     );
     act(() => useAppStore.getState().select({ kind: 'chat' }));

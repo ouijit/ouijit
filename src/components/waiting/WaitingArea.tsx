@@ -11,6 +11,35 @@ export function useWaitingCount(id: string): number {
   return useWaitingAt(id).length;
 }
 
+/** "2 of 3", with the arrows that step between them. */
+export function Stepper({ at, count, onStep }: { at: number; count: number; onStep: (index: number) => void }) {
+  return (
+    <span className="flex items-center gap-0.5 text-[12px] text-text-tertiary tabular-nums">
+      <button
+        type="button"
+        className={stepButton}
+        aria-label="Previous"
+        disabled={at === 0}
+        onClick={() => onStep(at - 1)}
+      >
+        <Icon name="caret-left" className="w-3 h-3" />
+      </button>
+      <span>
+        {at + 1} of {count}
+      </span>
+      <button
+        type="button"
+        className={stepButton}
+        aria-label="Next"
+        disabled={at === count - 1}
+        onClick={() => onStep(at + 1)}
+      >
+        <Icon name="caret-right" className="w-3 h-3" />
+      </button>
+    </span>
+  );
+}
+
 const stepButton =
   'flex items-center justify-center w-5 h-5 rounded-full text-text-tertiary enabled:hover:text-text-primary enabled:hover:bg-ink/[0.06] disabled:opacity-40 transition-colors duration-100';
 
@@ -39,31 +68,7 @@ export function WaitingArea({ at }: { at: string }) {
     setAnswered((ids) => new Set(ids).add(item.id));
     setLeaving(item);
   };
-  const stepper = !leaving && open.length > 1 && (
-    <span className="flex items-center gap-0.5 text-[12px] text-text-tertiary tabular-nums">
-      <button
-        type="button"
-        className={stepButton}
-        aria-label="Previous"
-        disabled={shown === 0}
-        onClick={() => setIndex(shown - 1)}
-      >
-        <Icon name="caret-left" className="w-3 h-3" />
-      </button>
-      <span>
-        {shown + 1} of {open.length}
-      </span>
-      <button
-        type="button"
-        className={stepButton}
-        aria-label="Next"
-        disabled={shown === open.length - 1}
-        onClick={() => setIndex(shown + 1)}
-      >
-        <Icon name="caret-right" className="w-3 h-3" />
-      </button>
-    </span>
-  );
+  const stepper = !leaving && open.length > 1 && <Stepper at={shown} count={open.length} onStep={setIndex} />;
   // The last card closes the gap it leaves as it fades, rather than dropping the transcript at once.
   const closing = leaving && open.length === 0;
   return (

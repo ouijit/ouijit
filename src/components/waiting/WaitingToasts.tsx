@@ -1,3 +1,5 @@
+import { useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useWaitingStore, type Waiting } from '../../stores/waitingStore';
 import { focusTerminal } from '../navigation';
 import { isHomeChat } from '../../stores/homeChatStore';
@@ -5,17 +7,35 @@ import { openHomeChat } from '../chat/homeChatActions';
 import { Icon } from '../terminal/Icon';
 import { useAsker } from './WaitingDialog';
 import { usePlaceToGo, useToasted } from './placement';
+import { Stepper } from './WaitingArea';
 import { moveTitle, useMovesOwnTask, useTaskName, waitingActions } from './waitingCopy';
 
-/** What agents left that is shown nowhere on screen, until it is answered or its toast is closed. */
+/**
+ * What agents left that is shown nowhere on screen, until it is answered or its
+ * toast is closed: one at a time, in the corner, clear of any message box.
+ */
 export function WaitingToasts() {
-  return useToasted().map((item) => <WaitingToast key={item.id} item={item} />);
+  const items = useToasted();
+  const [index, setIndex] = useState(0);
+  const shown = Math.max(0, Math.min(index, items.length - 1));
+  const item = items[shown];
+  if (!item) return null;
+  return createPortal(
+    <div className="fixed top-[60px] right-4 z-[1001]">
+      <WaitingToast
+        key={item.id}
+        item={item}
+        stepper={items.length > 1 && <Stepper at={shown} count={items.length} onStep={setIndex} />}
+      />
+    </div>,
+    document.body,
+  );
 }
 
 const pill =
   'shrink-0 px-2.5 py-1 text-xs font-medium rounded-full transition-colors duration-150 [-webkit-app-region:no-drag]';
 
-function WaitingToast({ item }: { item: Waiting }) {
+function WaitingToast({ item, stepper }: { item: Waiting; stepper: ReactNode }) {
   const asker = useAsker(item.from);
   const taskName = useTaskName(item);
   const ownTask = useMovesOwnTask(item);
@@ -43,6 +63,7 @@ function WaitingToast({ item }: { item: Waiting }) {
         {item.kind === 'ask' && asker.number && (
           <span className="shrink-0 font-mono text-xs text-text-tertiary">{asker.number}</span>
         )}
+        {stepper}
         <button
           className="shrink-0 flex items-center justify-center w-5 h-5 rounded-full text-text-tertiary hover:text-text-secondary hover:bg-ink/[0.06] transition-colors duration-150 [-webkit-app-region:no-drag]"
           onClick={() => hideToast(item.id)}

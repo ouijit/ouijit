@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 
 import { WaitingDialog } from '../../components/waiting/WaitingDialog';
 import { WaitingArea } from '../../components/waiting/WaitingArea';
-import { ToastContainer } from '../../components/ui/ToastContainer';
+import { WaitingToasts } from '../../components/waiting/WaitingToasts';
 import { listenForDecisions } from '../../services/decisions';
 import { useAppStore } from '../../stores/appStore';
 import { useWaitingStore } from '../../stores/waitingStore';
@@ -110,7 +110,7 @@ describe('what an agent leaves for the user', () => {
     render(
       <>
         <Card ptyId="pty-agent" />
-        <ToastContainer />
+        <WaitingToasts />
       </>,
     );
     const { ask, decided } = heldAsks();
@@ -149,8 +149,8 @@ describe('what an agent leaves for the user', () => {
     expect(decided(test)).toEqual({ kind: 'run', privately: false });
   });
 
-  test('from a terminal with no card open, it is a toast until answered, and still waits on its card once the toast is closed', async () => {
-    const { rerender } = render(<ToastContainer />);
+  test('from a terminal with no card open, it is one toast at a time until answered, and still waits on its card once the toast is closed', async () => {
+    const { rerender } = render(<WaitingToasts />);
     const { ask, decided } = heldAsks();
     const startHook = vi.fn();
 
@@ -169,22 +169,28 @@ describe('what an agent leaves for the user', () => {
         run: startHook,
       });
     });
-    await waitFor(() => expect(toasts()).toHaveLength(3));
-    const [lint, sign, move] = toasts();
+    await waitFor(() => expect(screen.getByText('1 of 3')).toBeTruthy());
+    expect(toasts()).toHaveLength(1);
 
-    // A plain command runs from its toast.
+    // A plain command runs from its toast, and the next takes its place.
+    const [lint] = toasts();
     within(lint).getByText('Scratch');
     within(lint).getByText('npm run lint');
     fireEvent.click(within(lint).getByRole('button', { name: 'Run' }));
     expect(decided(lintAsk)).toEqual({ kind: 'run', privately: false });
+    await waitFor(() => expect(screen.getByText('1 of 2')).toBeTruthy());
 
     // A held hook reads as what it does, and can be skipped there.
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const [move] = toasts();
     within(move).getByText('Start Write docs');
     within(move).getByText('Agent, from Rate limit login');
     fireEvent.click(within(move).getByRole('button', { name: 'Skip' }));
     expect(startHook).not.toHaveBeenCalled();
 
     // A script runs from its toast as well, or Go to leads to it in full. Closed, it still waits on its card.
+    await waitFor(() => expect(screen.queryByText(/of 2/)).toBeNull());
+    const [sign] = toasts();
     within(sign).getByText('Rate limit login');
     within(sign).getByRole('button', { name: 'Run' });
     within(sign).getByRole('button', { name: 'Go to' });
@@ -193,7 +199,7 @@ describe('what an agent leaves for the user', () => {
     rerender(
       <>
         <Card ptyId="pty-agent" />
-        <ToastContainer />
+        <WaitingToasts />
       </>,
     );
     expect(command()).toBe('./scripts/sign.sh');
@@ -288,7 +294,7 @@ describe('what an agent leaves for the user', () => {
 
   test('in the chat that follows its task it is a card there, its script a click away, and a toast while that chat is off screen', async () => {
     useHomeChatStore.setState({ following: { 'chat-plan': [{ projectPath: PROJECT, taskNumber: 14 }] } });
-    const { rerender } = render(<ToastContainer />);
+    const { rerender } = render(<WaitingToasts />);
     const { ask, decided } = heldAsks();
 
     const sign = ask('./scripts/sign.sh', {
@@ -297,12 +303,12 @@ describe('what an agent leaves for the user', () => {
       runCommand: '/data/ask-runs/1/sign.sh',
     });
     ask('rm -rf dist', { from: 'pty-shell' });
-    await waitFor(() => expect(toasts()).toHaveLength(2));
+    await waitFor(() => expect(screen.getByText('1 of 2')).toBeTruthy());
 
     rerender(
       <>
         <WaitingArea at="chat-plan" />
-        <ToastContainer />
+        <WaitingToasts />
       </>,
     );
     // Shown in the chat, it is toasted no longer; what came from work it does not follow still is.
