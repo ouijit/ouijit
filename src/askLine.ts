@@ -59,11 +59,11 @@ export function askLineText(phase: AskPhase, ask: AskSubject): string {
       return `Running ${name}`;
     case 'in-tab':
       return `Running ${name} in a tab`;
-    case 'unfinished':
     case 'ran':
       return `Ran ${name}`;
     case 'failed':
       return `${name} failed`;
+    case 'unfinished':
     case 'stopped':
       return `Stopped ${name}`;
   }

@@ -217,7 +217,7 @@ export function AskLine({
       if (node && !node.url && !node.shell) expanded = <CommandBlock command={node.command} />;
       break;
     case 'unfinished':
-      label = 'Did not finish';
+      label = 'Ouijit closed';
       break;
     case 'running':
       label = formatSpan(now - startedAt) || null;

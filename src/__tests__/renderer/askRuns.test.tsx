@@ -446,13 +446,13 @@ describe("a chat's own ask", () => {
     expect(screen.getByText('out/Ouijit.app: accepted')).toBeTruthy();
     expect(screen.getByText('exit 0')).toBeTruthy();
 
-    // Reloaded, with no run or record behind it, the transcript reads the same, and one left running did not finish.
+    // Reloaded, with no run or record behind it, the transcript reads the same, and one left running stopped when Ouijit closed.
     terminalInstances.delete('pty-chat');
     useTerminalStore.setState({ displayStates: {} });
     transcriptWith({ state: 'exited', exitCode: 0, startedAt: 1_000, endedAt: 15_000 });
     expect(screen.getByRole('button', { name: /Ran sign.*14s/ })).toBeTruthy();
     transcriptWith({ id: 'ask-d-other', askId: 'd-other', state: 'running', startedAt: 1_000 });
-    expect(screen.getByRole('button', { name: /Ran sign.*Did not finish/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Stopped sign.*Ouijit closed/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   });
 
