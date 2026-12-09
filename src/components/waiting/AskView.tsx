@@ -198,7 +198,7 @@ export function AskLine({
   }, [phase]);
 
   const now = useNow(phase === 'running');
-  const subject = { command: node?.name ?? run!.name, url: node?.url, shell: node?.shell };
+  const subject = { command: node ? (node.name ?? node.command) : run!.name, url: node?.url, shell: node?.shell };
   const askId = node?.askId ?? run!.askId;
   const ended = node && STAGE[askPhase(node.state, node.exitCode, true, node.stopped)] === 2 ? node : run;
   const span = ended?.startedAt && ended.endedAt ? formatSpan(ended.endedAt - ended.startedAt) : '';

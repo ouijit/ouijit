@@ -109,7 +109,8 @@ export interface AskNode {
   createdAt: number;
   askId: string;
   command: string;
-  name: string;
+  /** Absent on an ask saved before it was kept, which goes by its command. */
+  name?: string;
   message?: string;
   shell?: boolean;
   url?: string;

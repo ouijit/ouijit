@@ -478,6 +478,17 @@ describe("a chat's own ask", () => {
         name: 'sign',
         state: 'declined',
       },
+      // Saved before asks kept a name: it goes by its command.
+      {
+        kind: 'ask',
+        id: 'ask-d-lint',
+        parentId: null,
+        createdAt: 2,
+        askId: 'd-lint',
+        command: 'npm run lint',
+        state: 'exited',
+        exitCode: 0,
+      },
     ];
     const reply = (status: 'running' | 'completed') =>
       ({
@@ -491,6 +502,7 @@ describe("a chat's own ask", () => {
     const context = { cardId: 'pty-chat', children: new Map(), canEdit: false, onEdit: () => {} };
     const { rerender } = render(<ChatTurns nodes={nodes} context={context} busy />);
     const line = screen.getByRole('button', { name: /Declined sign/ });
+    screen.getByRole('button', { name: /Ran npm run lint/ });
 
     const later: ChatNode = {
       kind: 'ask',
