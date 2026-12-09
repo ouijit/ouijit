@@ -2,6 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { afterAll } from 'vitest';
 import { buildHolder } from '../../../../scripts/build-holder.mjs';
 import { buildOuid } from '../../../../scripts/build-ouid.mjs';
 import { connectSocket, type Connection } from '../../../ouid/wire';
@@ -74,8 +75,11 @@ export async function shutDown(ouid: OuidProcess): Promise<void> {
   if (ouid.child.exitCode === null) ouid.child.kill('SIGKILL');
 }
 
+/** A directory removed once the file's tests are done, after the hooks registered after it. */
 export function tmpDir(prefix: string): string {
-  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
 }
 
 /** Collect what a terminal prints, from the pushes a client receives. */
