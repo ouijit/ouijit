@@ -1,10 +1,8 @@
-import { BrowserWindow } from 'electron';
 import { typedHandle, typedOn } from '../helpers';
 import {
   spawnPty,
   reconnectPty,
   getActiveSessions,
-  setWindow,
   writeToPty,
   resizePty,
   killPty,
@@ -13,27 +11,23 @@ import {
 import { resolveSandbox } from '../../sandbox/resolve';
 import { chatHost } from '../../chat/host';
 
-export function registerPtyHandlers(mainWindow: BrowserWindow): void {
+export function registerPtyHandlers(): void {
   typedHandle('pty:spawn', async ({ sandbox, ...options }) => {
     const spec = await resolveSandbox({
       projectPath: options.projectPath || options.cwd,
       placement: sandbox ?? 'none',
     });
-    return await spawnPty(options, mainWindow, spec);
+    return await spawnPty(options, spec);
   });
 
   typedOn('pty:write', (ptyId, data) => writeToPty(ptyId, data));
   typedOn('pty:resize', (ptyId, cols, rows) => resizePty(ptyId, cols, rows));
   typedOn('pty:kill', (ptyId) => killPty(ptyId));
   typedHandle('pty:get-active-sessions', () => getActiveSessions());
-  typedHandle('pty:reconnect', (ptyId) => reconnectPty(ptyId, mainWindow));
+  typedHandle('pty:reconnect', (ptyId) => reconnectPty(ptyId));
   typedOn('pty:set-label', (ptyId, label) => {
     setPtyLabel(ptyId, label);
     // A chat keeps its own name, which is what it reopens with.
     chatHost.setLabel(ptyId, label);
-  });
-
-  typedOn('pty:set-window', () => {
-    setWindow(mainWindow);
   });
 }

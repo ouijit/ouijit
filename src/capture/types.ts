@@ -27,7 +27,6 @@ export type CaptureScene =
   | 'markdown'
   | 'preview'
   | 'issues'
-  | 'resume'
   | 'chat';
 
 export interface CaptureTerminalSeed {
@@ -96,3 +95,11 @@ export interface CaptureNavigatePayload {
   /** Theme rendered for this shot (via previewTheme, never persisted) */
   theme?: string;
 }
+
+export interface CaptureShotRequest {
+  requestId: number;
+  outPath: string;
+  mode: 'native' | 'content';
+}
+
+export type CaptureShot = { ok: true; bytes: number; mode: 'native' | 'content' } | { ok: false; error: string };

@@ -41,6 +41,7 @@ function useStored<T>(read: () => Promise<T>, apply: (value: T) => void): void {
 export function AppGeneralSettings() {
   const [autoUpdate, setAutoUpdate] = useState(true);
   const [readyAudio, setReadyAudio] = useState(true);
+  const [keepAwake, setKeepAwake] = useState(false);
   const [projectsFolder, setProjectsFolder] = useState<string | null>(null);
   const [moveDialog, setMoveDialog] = useState<{
     newFolder: string;
@@ -53,10 +54,12 @@ export function AppGeneralSettings() {
         window.api.globalSettings.get('disableUpdates'),
         window.api.globalSettings.get('disableReadyAudio'),
         window.api.getDefaultProjectsFolder(),
+        window.api.globalSettings.get('power:keepAwake'),
       ]),
-    ([disableUpdates, disableReadyAudio, folder]) => {
+    ([disableUpdates, disableReadyAudio, folder, awake]) => {
       setAutoUpdate(disableUpdates !== '1');
       setReadyAudio(disableReadyAudio !== '1');
+      setKeepAwake(awake === '1');
       setProjectsFolder(folder);
     },
   );
@@ -73,6 +76,12 @@ export function AppGeneralSettings() {
     // Update the notifications cache immediately so the change applies without a reload.
     setReadyAudioDisabled(!next);
     await window.api.globalSettings.set('disableReadyAudio', next ? '0' : '1');
+  };
+
+  const toggleKeepAwake = async () => {
+    const next = !keepAwake;
+    setKeepAwake(next);
+    await window.api.globalSettings.set('power:keepAwake', next ? '1' : '0');
   };
 
   const handleChangeProjectsFolder = async () => {
@@ -151,6 +160,12 @@ export function AppGeneralSettings() {
           description="Plays a chime when a terminal returns to the ready state."
           checked={readyAudio}
           onChange={toggleReadyAudio}
+        />
+        <ToggleRow
+          label="Keep awake while agents work"
+          description="Stops this computer sleeping on its own while an agent is working. Closing the lid on battery still puts it to sleep."
+          checked={keepAwake}
+          onChange={toggleKeepAwake}
         />
       </div>
       {moveDialog && (

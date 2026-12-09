@@ -28,12 +28,8 @@ import { listenForZoom } from './components/zoom';
 import { reconnectOrphanedSessions } from './components/terminal/terminalActions';
 import { reconnectChatSessions } from './components/chat/chatActions';
 import { hydrateNotificationSettings } from './utils/notifications';
-import {
-  carryIntoSnapshot,
-  installSessionAutoSave,
-  rememberSnapshotViews,
-} from './components/terminal/sessionSnapshot';
-import { isProjectChat, restoreProjectChats } from './components/terminal/sessionRestore';
+import { installCardSync } from './components/terminal/cardState';
+import { listenForReattach } from './components/terminal/reattach';
 import { installVisitTracker } from './services/visitTracker';
 import { installCliPanelListener } from './services/cliPanelListener';
 import { installCliTagListener } from './services/cliTagListener';
@@ -43,7 +39,6 @@ import { listenForDecisions } from './services/decisions';
 import { installHookStatusListener } from './services/hookStatusListener';
 import { useUIStore, hydrateUIPreferences } from './stores/uiStore';
 import log from 'electron-log/renderer';
-import type { LastSessionSnapshot } from './types';
 
 const appLog = log.scope('app');
 
@@ -137,11 +132,7 @@ export function App() {
     hydrateNotificationSettings();
   }, []);
 
-  // Subscribe to terminal store changes so the cross-launch session snapshot
-  // stays current. Resume banner reads it on next launch.
-  useEffect(() => {
-    installSessionAutoSave();
-  }, []);
+  useEffect(() => listenForReattach(), []);
 
   useEffect(() => installVisitTracker(), []);
 
@@ -170,45 +161,16 @@ export function App() {
     window.api.getProjects().then(async (projects) => {
       useAppStore.getState().setProjects(projects);
 
-      // A persisted snapshot means "show the resume banner" only on a cold
-      // launch, where its PTYs are gone. When those PTYs are still alive the
-      // renderer merely reloaded: restore the prior selection so the user lands
-      // exactly where they were. (ResumeBanner uses the same live-PTY check to
-      // stay silent in that case.)
-      const pendingSnapshot = await window.api.globalSettings.get('lastSession:snapshot');
-
-      let snapshotPtysAlive = false;
-      let snapshot: LastSessionSnapshot | null = null;
-      if (pendingSnapshot) {
-        try {
-          snapshot = JSON.parse(pendingSnapshot) as LastSessionSnapshot;
-          const snapPtyIds = new Set((snapshot.terminals ?? []).map((t) => t.ptyId).filter(Boolean));
-          if (snapPtyIds.size > 0) {
-            const live = await window.api.pty.getActiveSessions();
-            snapshotPtysAlive = live.some((s) => snapPtyIds.has(s.ptyId));
-          }
-        } catch {
-          /* unparseable snapshot — treat as a cold launch */
-        }
-      }
-
       // The sidebar lists every project's tasks and terminals from the first paint.
       await Promise.all([
         useAppStore.getState().loadHomeRecents(),
         hydrateUIPreferences(),
         reconnectOrphanedSessions().then(() => reconnectChatSessions()),
       ]);
-      if (snapshot) await restoreProjectChats(snapshot);
-      const offered = (snapshot?.terminals ?? []).filter((t) => !isProjectChat(t));
-      const hasResumable = offered.length > 0;
-      if (hasResumable && !snapshotPtysAlive) carryIntoSnapshot(offered);
-
-      // As read at launch: the reconnect's saves rewrite the snapshot before views are back.
-      if (snapshot && (snapshotPtysAlive || !hasResumable)) rememberSnapshotViews(snapshot);
-      if (!hasResumable || snapshotPtysAlive) {
-        const restored = restoredSelection(await window.api.globalSettings.get('lastActiveView'), projects);
-        if (restored) useAppStore.getState().select(restored);
-      }
+      // Only now: before the cards are back, what this window shows would overwrite what ouid kept.
+      installCardSync();
+      const restored = restoredSelection(await window.api.globalSettings.get('lastActiveView'), projects);
+      if (restored) useAppStore.getState().select(restored);
 
       setInitialized(true);
     });

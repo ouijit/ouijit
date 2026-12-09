@@ -9,6 +9,7 @@ import { builtinModules } from 'node:module';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { buildHolder } from '../scripts/build-holder.mjs';
 
 const external = [
   'electron',
@@ -63,6 +64,8 @@ function hashInputs() {
   }
   return hash.digest('hex');
 }
+
+buildHolder('resources/bin/ouijit-holder');
 
 const inputHash = hashInputs();
 const upToDate =

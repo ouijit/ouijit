@@ -1,13 +1,15 @@
 import { describe, test, expect, vi, beforeAll, afterAll } from 'vitest';
 import * as http from 'node:http';
-import type { BrowserWindow } from 'electron';
 
 import { startHookServer, stopHookServer } from '../hookServer';
 import { getApiPort } from '../apiPort';
 import { issueToken } from '../apiAuth';
-import { typedPush } from '../ipc/helpers';
+import { onPush } from '../ipc/helpers';
 import { registerSandboxProviders } from '../sandbox';
 import { setCustomSandboxConfig } from '../sandbox/custom/config';
+
+const pushed = vi.fn();
+onPush((channel, args) => pushed(channel, ...args));
 
 const TASK = { projectPath: '/Users/dev/code/proj', taskId: 3, worktreePath: '/Users/dev/wt/T-3' };
 
@@ -17,7 +19,6 @@ vi.mock('../ptyManager', () => ({
   callerTerminal: (ptyId: string) => ptyId,
   getPtySpawnContext: () => TASK,
 }));
-vi.mock('../ipc/helpers', () => ({ typedPush: vi.fn() }));
 vi.mock('../sandbox/gitDir', () => ({
   sandboxGitGrants: async () => ({ gitDir: '/Users/dev/code/proj/.git', writableDirs: [], writableFiles: [] }),
 }));
@@ -50,7 +51,7 @@ function request(method: string, path: string, token: string, body?: Record<stri
 
 beforeAll(async () => {
   registerSandboxProviders();
-  await startHookServer({ isDestroyed: () => false, webContents: { send: vi.fn() } } as unknown as BrowserWindow);
+  await startHookServer();
 });
 afterAll(() => stopHookServer());
 
@@ -81,7 +82,7 @@ describe('ouijit sandbox', () => {
       '--dangerously-skip-permissions',
     ]);
     expect(wrapped.env.OUIJIT_API_TOKEN).toBe(wrapped.token);
-    expect(vi.mocked(typedPush)).toHaveBeenLastCalledWith(expect.anything(), 'terminal-sandbox', {
+    expect(pushed).toHaveBeenLastCalledWith('terminal-sandbox', {
       ptyId: 'pty-1',
       sandboxProvider: 'custom',
     });
@@ -92,7 +93,7 @@ describe('ouijit sandbox', () => {
 
     expect((await request('POST', '/api/sandbox/release', host, { token: wrapped.token })).status).toBe(200);
     expect((await request('GET', '/api/tasks/current', wrapped.token)).status).toBe(401);
-    expect(vi.mocked(typedPush)).toHaveBeenLastCalledWith(expect.anything(), 'terminal-sandbox', {
+    expect(pushed).toHaveBeenLastCalledWith('terminal-sandbox', {
       ptyId: 'pty-1',
       sandboxProvider: undefined,
     });

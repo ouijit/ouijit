@@ -5,12 +5,12 @@
  */
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as http from 'node:http';
-import type { BrowserWindow } from 'electron';
 
 import { startHookServer, stopHookServer } from '../hookServer';
 import { getApiPort } from '../apiPort';
 import { issueToken, revokeAllTokens } from '../apiAuth';
 import { saveHook } from '../db';
+import { onPush } from '../ipc/helpers';
 
 vi.mock('../ptyManager', () => ({
   isPtyActive: () => true,
@@ -19,9 +19,7 @@ vi.mock('../ptyManager', () => ({
 }));
 
 const typedPushMock = vi.fn();
-vi.mock('../ipc/helpers', () => ({
-  typedPush: (...args: unknown[]) => typedPushMock(...args),
-}));
+let stopListening = () => {};
 
 const createTaskWorktreeMock = vi.fn();
 vi.mock('../worktree', () => ({
@@ -59,13 +57,6 @@ vi.mock('../taskLifecycle', () => ({
 vi.mock('../projectList', () => ({
   getProjectList: vi.fn(async () => []),
 }));
-
-function mockWindow(): BrowserWindow {
-  return {
-    isDestroyed: () => false,
-    webContents: { send: vi.fn() },
-  } as unknown as BrowserWindow;
-}
 
 function request(method: string, path: string, token?: string, body?: Record<string, unknown>) {
   return new Promise<{ status: number; body: Record<string, unknown> }>((resolve, reject) => {
@@ -111,21 +102,23 @@ beforeEach(async () => {
   getTaskWithWorkspaceMock.mockReset();
   getTaskWithWorkspaceMock.mockResolvedValue(null);
   revokeAllTokens();
-  await startHookServer(mockWindow());
+  stopListening = onPush((channel, args) => typedPushMock(channel, ...args));
+  await startHookServer();
 });
 
 afterEach(async () => {
+  stopListening();
   await stopHookServer();
 });
 
 const PROJECT = encodeURIComponent('/tmp/test-project');
 
 function getTaskStartedPushes() {
-  return typedPushMock.mock.calls.filter((call) => call[1] === 'cli:task-started');
+  return typedPushMock.mock.calls.filter((call) => call[0] === 'cli:task-started');
 }
 
 function cliChangePayloads() {
-  return typedPushMock.mock.calls.filter((call) => call[1] === 'cli-change').map((call) => call[2]);
+  return typedPushMock.mock.calls.filter((call) => call[0] === 'cli-change').map((call) => call[1]);
 }
 
 describe('cli:task-started push', () => {
@@ -145,7 +138,7 @@ describe('cli:task-started push', () => {
     expect(res.status).toBe(200);
     const pushes = getTaskStartedPushes();
     expect(pushes).toHaveLength(1);
-    expect(pushes[0][2]).toEqual({
+    expect(pushes[0][1]).toEqual({
       project: '/tmp/test-project',
       taskNumber: 7,
       worktreePath: '/tmp/wt/T-7',
@@ -171,7 +164,7 @@ describe('cli:task-started push', () => {
     expect(res.status).toBe(200);
     const pushes = getTaskStartedPushes();
     expect(pushes).toHaveLength(1);
-    expect(pushes[0][2]).toMatchObject({
+    expect(pushes[0][1]).toMatchObject({
       taskNumber: 42,
       worktreePath: '/tmp/wt/T-42',
       branch: 'fix-42',
@@ -209,7 +202,7 @@ describe('cli:task-started push', () => {
     const token = issueToken('pty-host', 'host');
     await request('POST', `/api/tasks/start?project=${PROJECT}`, token, { name: 'x' });
 
-    const channels = typedPushMock.mock.calls.map((c) => c[1]);
+    const channels = typedPushMock.mock.calls.map((c) => c[0]);
     expect(channels).toContain('cli-change');
     expect(channels).toContain('cli:task-started');
     expect(cliChangePayloads()).toEqual([expect.objectContaining({ resource: 'tasks' })]);
@@ -239,7 +232,7 @@ describe('cli:task-started push', () => {
     expect(res.status).toBe(200);
     const pushes = getTaskStartedPushes();
     expect(pushes).toHaveLength(1);
-    expect(pushes[0][2]).toMatchObject({ hookMode: 'command', hookCommand: 'claude' });
+    expect(pushes[0][1]).toMatchObject({ hookMode: 'command', hookCommand: 'claude' });
   });
 
   test('resolves a sandbox override with or without a hook mode, and rejects an unknown one', async () => {
@@ -258,7 +251,7 @@ describe('cli:task-started push', () => {
       hookSandbox: 'none',
     });
     const pushes = getTaskStartedPushes();
-    expect(pushes.map((p) => [p[2].hookMode, p[2].sandbox])).toEqual([
+    expect(pushes.map((p) => [p[1].hookMode, p[1].sandbox])).toEqual([
       [undefined, { provider: 'custom', settings: '/tmp/test-project' }],
       ['run', 'none'],
     ]);
@@ -280,7 +273,7 @@ describe('cli:task-started push', () => {
     expect(
       (await request('POST', `/api/tasks/start?project=${PROJECT}`, host, { name: 'x', surface: 'chat' })).status,
     ).toBe(200);
-    expect(getTaskStartedPushes()[0][2]).toMatchObject({ surface: 'chat' });
+    expect(getTaskStartedPushes()[0][1]).toMatchObject({ surface: 'chat' });
     expect(
       (await request('POST', `/api/tasks/start?project=${PROJECT}`, host, { name: 'x', surface: 'window' })).status,
     ).toBe(400);
@@ -329,7 +322,7 @@ describe('cli:task-started push', () => {
     expect(res.status).toBe(200);
     const pushes = getTaskStartedPushes();
     expect(pushes).toHaveLength(1);
-    expect(pushes[0][2]).toMatchObject({ taskNumber: 3, hookMode: 'run' });
+    expect(pushes[0][1]).toMatchObject({ taskNumber: 3, hookMode: 'run' });
   });
 
   test('rejects invalid hookMode on POST /api/tasks/:number/start before starting the task', async () => {
@@ -351,7 +344,7 @@ describe('cli:task-started push', () => {
 });
 
 function getTaskTransitionedPushes() {
-  return typedPushMock.mock.calls.filter((call) => call[1] === 'cli:task-transitioned');
+  return typedPushMock.mock.calls.filter((call) => call[0] === 'cli:task-transitioned');
 }
 
 describe('cli:task-transitioned push', () => {
@@ -364,7 +357,7 @@ describe('cli:task-transitioned push', () => {
     expect(res.status).toBe(200);
     const pushes = getTaskTransitionedPushes();
     expect(pushes).toHaveLength(1);
-    expect(pushes[0][2]).toMatchObject({
+    expect(pushes[0][1]).toMatchObject({
       project: '/tmp/test-project',
       taskNumber: 4,
       origStatus: 'in_progress',
@@ -385,7 +378,7 @@ describe('cli:task-transitioned push', () => {
     expect(res.status).toBe(200);
     const pushes = getTaskTransitionedPushes();
     expect(pushes).toHaveLength(1);
-    expect(pushes[0][2]).toMatchObject({ hookMode: 'command', hookCommand: 'claude review' });
+    expect(pushes[0][1]).toMatchObject({ hookMode: 'command', hookCommand: 'claude review' });
   });
 
   test('does not fire when the status is unchanged (no transition)', async () => {
@@ -420,7 +413,7 @@ describe('cli:task-transitioned push', () => {
 });
 
 function getTaskCompletedPushes() {
-  return typedPushMock.mock.calls.filter((call) => call[1] === 'cli:task-completed');
+  return typedPushMock.mock.calls.filter((call) => call[0] === 'cli:task-completed');
 }
 
 describe('cli:task-completed push', () => {
@@ -432,8 +425,8 @@ describe('cli:task-completed push', () => {
     expect(res.status).toBe(200);
     const pushes = getTaskCompletedPushes();
     expect(pushes).toHaveLength(1);
-    expect(pushes[0][2]).toMatchObject({ project: '/tmp/test-project', taskNumber: 8 });
-    expect(pushes[0][2].hookMode).toBeUndefined();
+    expect(pushes[0][1]).toMatchObject({ project: '/tmp/test-project', taskNumber: 8 });
+    expect(pushes[0][1].hookMode).toBeUndefined();
   });
 
   test('forwards hookMode + hookCommand from the request body into the push', async () => {
@@ -448,7 +441,7 @@ describe('cli:task-completed push', () => {
     expect(res.status).toBe(200);
     const pushes = getTaskCompletedPushes();
     expect(pushes).toHaveLength(1);
-    expect(pushes[0][2]).toMatchObject({ hookMode: 'command', hookCommand: 'npm run deploy' });
+    expect(pushes[0][1]).toMatchObject({ hookMode: 'command', hookCommand: 'npm run deploy' });
   });
 
   test('rejects an invalid hookMode on a done PATCH with 400 before writing', async () => {

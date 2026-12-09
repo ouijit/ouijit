@@ -152,7 +152,7 @@ contextBridge.exposeInMainWorld('api', {
     setLabel: (ptyId: PtyId, label: string) => typedSend('pty:set-label', ptyId, label),
     getActiveSessions: () => typedInvoke('pty:get-active-sessions'),
     reconnect: (ptyId: PtyId) => typedInvoke('pty:reconnect', ptyId),
-    setWindow: () => typedSend('pty:set-window'),
+    onRestarted: (callback: (ptyId: PtyId) => void) => typedListen('pty:restarted', callback),
 
     // Dynamic per-PTY channels — not in the contract since names are constructed at runtime
     onData: (ptyId: PtyId, callback: (data: string) => void): (() => void) => {
@@ -369,6 +369,17 @@ contextBridge.exposeInMainWorld('api', {
   onWhatsNew: (callback: (info: { version: string; notes: string }) => void) => typedListen('whats-new', callback),
 
   onShowAbout: listenShowAbout,
+  onOuidReconnected: (callback: () => void) => typedListen('ouid:reconnected', callback),
+  machines: {
+    list: () => typedInvoke('machines:list'),
+    setEnabled: (host: string, enabled: boolean) => typedInvoke('machines:set-enabled', host, enabled),
+    onChanged: (callback: (machines: import('./types').MachineInfo[]) => void) =>
+      typedListen('machines:changed', callback),
+  },
+  cards: {
+    states: () => typedInvoke('card:states'),
+    setState: (id: string, state: import('./types').CardState | null) => typedSend('card:set-state', id, state),
+  },
 
   onCliChange: (
     callback: (payload: { project: string; action: string; resource: string; message?: string; ts: number }) => void,

@@ -90,11 +90,9 @@ A lens is a named instruction you keep with the project, like "lead with what co
 
 Run agents with their permission checks off without handing them your machine. Each project picks a default, host or sandbox, and any terminal, hook, runner, or single command (`ouijit sandbox -- claude …`) can go elsewhere, so the agent runs contained while the dev server beside it stays on the host. The sandbox is [nono](https://github.com/nolabs-ai/nono), in place under Seatbelt/Landlock and configured by a profile file per project, or a launcher of your own.
 
-## Session resume
+## Sessions keep running
 
-Quitting saves the session. The next launch offers to bring its terminals back in their worktrees, panels included.
-
-<img src="website/public/assets/screenshots/resume.png" alt="Resume banner listing the previous session's terminals" width="100%">
+Quitting Ouijit leaves its terminals and chats running, and an update restarts Ouijit without ending them. After a reboot or a crash they come back in their worktrees, under their last screen, with the agent resumed where it can be.
 
 ## Themes
 

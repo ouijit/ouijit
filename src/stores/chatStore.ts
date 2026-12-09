@@ -131,6 +131,12 @@ async function resync(id: string, after: number): Promise<void> {
   }
 }
 
+/** Fetch whatever a chat missed while ouid was out of reach. */
+export function catchUpChat(id: string): Promise<void> {
+  const current = useChatStore.getState().sessions[id];
+  return current ? resync(id, current.seq) : Promise.resolve();
+}
+
 let listening = false;
 
 /** Feed every chat event from the main process into the store. Once per window. */

@@ -80,6 +80,9 @@ export async function sandboxLaunch(
   target: SandboxTarget,
 ): Promise<{ launch: SandboxLaunch; cwd: string }> {
   const provider = getSandboxProvider(target.sandbox?.provider);
+  if (isActiveSandbox(target.sandbox?.provider) && !provider) {
+    throw new SandboxLaunchError(target.sandbox.provider, `The ${target.sandbox.provider} sandbox is not available`);
+  }
   if (!provider || !target.sandbox) return { launch, cwd: target.cwd };
   const context = {
     projectPath: target.projectPath,

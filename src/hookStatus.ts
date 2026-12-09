@@ -9,6 +9,11 @@ export interface HookStatusEntry {
 
 const hookStatusMap = new Map<string, HookStatusEntry>();
 
+/** Whether any terminal's agent is mid-turn, by what its hooks last said. */
+export function anyThinking(): boolean {
+  return [...hookStatusMap.values()].some((entry) => entry.status === 'thinking');
+}
+
 export function getHookStatus(ptyId: string): HookStatusEntry | null {
   return hookStatusMap.get(ptyId) ?? null;
 }

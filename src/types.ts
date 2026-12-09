@@ -165,19 +165,8 @@ export type {
   PrFileVersions,
 } from './github/types';
 
-/**
- * Per-terminal UI state captured for cross-launch session restore.
- *
- * Lives in `lastSession:snapshot` global setting as JSON. Restoring the live
- * shell process is impossible across an app quit — these fields preserve the
- * configuration around it (plan attachment, panel layout, last runner script
- * to one-click re-run).
- */
-/** One persisted user-managed panel in the multi-panel snapshot shape. */
-/** Global-settings key the session snapshot persists under. */
-export const SNAPSHOT_KEY = 'lastSession:snapshot';
-
-export interface SnapshotPanel {
+/** One of a card's tabs, as ouid keeps it between windows. */
+export interface CardPanel {
   kind: 'runner' | 'browser' | 'plan';
   /** runner */
   scriptName?: string | null;
@@ -195,9 +184,8 @@ export interface SnapshotPanel {
   planPath?: string | null;
 }
 
-export interface SnapshotTerminalUi {
-  /** New shape: the ordered tab list. Absence means a legacy snapshot. */
-  panels?: SnapshotPanel[];
+export interface CardLayout {
+  panels?: CardPanel[];
   /** Index of the active panel within `panels`, or null when none was active. */
   activePanelIndex?: number | null;
   /** Whether the active panel was full-width. */
@@ -206,54 +194,28 @@ export interface SnapshotTerminalUi {
   panelSplitRatio?: number;
   /** Automatic diff takeover state (separate from the panel tabs). */
   diffPanelOpen?: boolean;
-  /** Older snapshots omit it; restore those untagged. */
   tags?: string[];
-
-  // ── Legacy singleton fields (kept optional for back-compat) ──────────
-  planPath?: string | null;
-  planPanelOpen?: boolean;
-  browser?: {
-    url: string | null;
-    panelOpen: boolean;
-    fullWidth: boolean;
-    splitRatio: number;
-  } | null;
-  runner?: {
-    scriptName: string | null;
-    scriptCommand: string;
-    panelOpen: boolean;
-    fullWidth: boolean;
-  } | null;
 }
 
-export interface SnapshotTerminal {
-  /** Live PTY id at capture time. Useful only for a renderer-reload reconnect
-   *  (PTYs survive); meaningless across a full quit. Older snapshots omit it. */
-  ptyId?: string;
-  projectPath: string;
-  taskNumber: number | null;
-  worktreePath: string | null;
-  worktreeBranch: string | null;
-  /** A backend, or the spec its session resolved to; omitted/'none' for a host shell. */
-  sandboxProvider?: SandboxPlacement;
-  /** A chat card comes back as its chat, resuming the conversation under the same id. */
-  surface?: 'chat';
-  chatAgent?: ChatAgentId;
-  label: string | null;
-  ordinalInProject: number;
-  isActiveInProject: boolean;
-  /** Place in the recency order across every project, 0 in front. Older snapshots omit it. */
-  recencyRank?: number;
-  ui: SnapshotTerminalUi;
+/**
+ * Each open card's panels and layout, and when it was last brought forward,
+ * kept by ouid so whichever window shows the card next puts it back the same.
+ * A chat card is kept even while its agent is stopped, which is the only
+ * record that the card is open.
+ */
+export interface CardState {
+  ui?: CardLayout;
+  focusedAt?: number;
+  chat?: boolean;
 }
 
-export interface LastSessionSnapshot {
-  version: 1;
-  capturedAt: string;
-  activeProjectPath: string | null;
-  terminals: SnapshotTerminal[];
-  /** Each project's last board or terminal stack. Older snapshots omit it. */
-  views?: Record<string, { stack: string } | { page: 'board' }>;
+export type MachineStatus = 'connecting' | 'installing' | 'connected' | 'unsupported' | 'offline';
+
+export interface MachineInfo {
+  host: string;
+  enabled: boolean;
+  status: MachineStatus | null;
+  detail?: string;
 }
 
 export interface RunConfig {
@@ -413,8 +375,8 @@ export interface PtyAPI {
   onExit(ptyId: PtyId, callback: (exitCode: number) => void): () => void;
   getActiveSessions(): Promise<ActiveSession[]>;
   reconnect(ptyId: PtyId): Promise<PtyReconnectResult>;
-  /** Update window reference after reconnection */
-  setWindow(): void;
+  /** ouid started this terminal again after losing it; its card redraws. */
+  onRestarted(callback: (ptyId: PtyId) => void): () => void;
 }
 
 export interface ChatAPI {
@@ -688,6 +650,17 @@ export interface ElectronAPI {
   /** Listen for "What's New" on first launch after update */
   onWhatsNew(callback: (info: { version: string; notes: string }) => void): () => void;
   onShowAbout(callback: (info: { version: string }) => void): () => void;
+  /** The app found ouid again after losing it. */
+  onOuidReconnected(callback: () => void): () => void;
+  machines: {
+    list(): Promise<MachineInfo[]>;
+    setEnabled(host: string, enabled: boolean): Promise<MachineInfo[]>;
+    onChanged(callback: (machines: MachineInfo[]) => void): () => void;
+  };
+  cards: {
+    states(): Promise<Record<string, CardState>>;
+    setState(id: string, state: CardState | null): void;
+  };
   /** Listen for CLI changes (sentinel file written by ouijit CLI) */
   onCliChange(
     callback: (payload: { project: string; action: string; resource: string; message?: string; ts: number }) => void,

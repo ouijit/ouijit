@@ -12,7 +12,7 @@ import { test as base, expect, type ElectronApplication, type Page } from '@play
 import { execFile } from 'node:child_process';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
-import { createTestRepo, launchApp } from './fixtures';
+import { createTestRepo, endOuid, launchApp } from './fixtures';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 
@@ -41,6 +41,7 @@ const test = base.extend<Fixtures>({
     });
     await use(app);
     await app.close().catch(() => {});
+    await endOuid(userData);
     fs.rmSync(userData, { recursive: true, force: true });
   },
   appPage: async ({ electronApp }, use) => {
@@ -151,9 +152,10 @@ function sampleFrames(page: Page, id: string) {
 }
 
 async function asChat(app: ElectronApplication, id: string, repo: string, args: string[]): Promise<unknown> {
-  const { url, token } = await app.evaluate((_electron, ptyId) => {
-    const api = (globalThis as { __ouijitE2EApi?: { url: string; tokenFor: (id: string) => string } }).__ouijitE2EApi!;
-    return { url: api.url, token: api.tokenFor(ptyId) };
+  const { url, token } = await app.evaluate(async (_electron, ptyId) => {
+    const api = (globalThis as { __ouijitE2EApi?: { url: string; tokenFor: (id: string) => Promise<string> } })
+      .__ouijitE2EApi!;
+    return { url: api.url, token: await api.tokenFor(ptyId) };
   }, id);
   const { stdout } = await execFileAsync(
     process.execPath,

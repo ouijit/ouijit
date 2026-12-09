@@ -104,7 +104,17 @@ const mockApi = {
     onExit: vi.fn().mockReturnValue(() => {}),
     getActiveSessions: vi.fn().mockResolvedValue([]),
     reconnect: vi.fn().mockResolvedValue({ success: true }),
-    setWindow: vi.fn(),
+    onRestarted: vi.fn().mockReturnValue(() => {}),
+  },
+  onOuidReconnected: vi.fn().mockReturnValue(() => {}),
+  cards: {
+    states: vi.fn().mockResolvedValue({}),
+    setState: vi.fn(),
+  },
+  machines: {
+    list: vi.fn().mockResolvedValue([]),
+    setEnabled: vi.fn().mockResolvedValue([]),
+    onChanged: vi.fn().mockReturnValue(() => {}),
   },
   chat: {
     probe: vi.fn().mockResolvedValue({ installed: true }),

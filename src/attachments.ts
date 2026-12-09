@@ -11,9 +11,9 @@ import * as path from 'node:path';
 import { getUserDataPath } from './paths';
 import { generateId } from './utils/ids';
 import { decodeAttachmentPath } from './utils/descriptionAttachments';
-import log from './log';
+import { getLogger } from './logger';
 
-const attachmentsLog = log.scope('attachments');
+const attachmentsLog = getLogger().scope('attachments');
 
 /** Image extensions accepted from a paste. Keyed by normalized lowercase ext. */
 const ALLOWED_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg']);

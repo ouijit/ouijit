@@ -1,7 +1,6 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as path from 'node:path';
 import { Command } from 'commander';
-import type { BrowserWindow } from 'electron';
 
 import { registerTerminalCommands } from '../../../cli/commands/terminal';
 import { registerSessionCommands } from '../../../cli/commands/session';
@@ -11,19 +10,12 @@ import { startHookServer, stopHookServer } from '../../../hookServer';
 import { getApiPort } from '../../../apiPort';
 import { issueToken, revokeAllTokens } from '../../../apiAuth';
 import { initCliPanels } from '../../../cliPanels';
+import { invoke, onPush, type PushListener } from '../../../ipc/helpers';
 import type { ActiveSession, CliPanelOp, CliPanelResponse, CliTerminalOp, CliTerminalResponse } from '../../../types';
 
-const { ipcHandlers, sessions, renderer } = vi.hoisted(() => ({
-  ipcHandlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
+const { sessions, renderer } = vi.hoisted(() => ({
   sessions: [] as ActiveSession[],
   renderer: { terminalOps: [] as unknown[], panelOps: [] as unknown[] },
-}));
-
-vi.mock('electron', () => ({
-  app: { getPath: () => '/tmp/test', isReady: () => true, getLocale: () => 'en-US' },
-  ipcMain: {
-    handle: (channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => ipcHandlers.set(channel, fn),
-  },
 }));
 
 // Live PTYs need a spawned shell; these records stand in for the open ones.
@@ -40,7 +32,7 @@ vi.mock('../../../ptyManager', () => ({
  * as the window's listeners do: an open adds a session, a paste with a
  * newline is refused as a program without bracketed paste refuses it.
  */
-function fakeRendererWindow(): BrowserWindow {
+function fakeRenderer(): PushListener {
   const answerTerminal = (op: CliTerminalOp): CliTerminalResponse => {
     renderer.terminalOps.push(op);
     if (op.action === 'open') {
@@ -61,20 +53,18 @@ function fakeRendererWindow(): BrowserWindow {
     renderer.panelOps.push(op);
     return { ok: true, panels: [], diffOpen: op.action === 'diff-open' };
   };
-  return {
-    isDestroyed: () => false,
-    webContents: {
-      send: (channel: string, op: CliTerminalOp & CliPanelOp) => {
-        if (channel !== 'cli:terminal-op' && channel !== 'cli:panel-op') return;
-        const reply =
-          channel === 'cli:terminal-op'
-            ? ['cli-terminals:respond', answerTerminal(op)]
-            : ['cli-panels:respond', answerPanel(op)];
-        setImmediate(() => ipcHandlers.get(reply[0] as string)!({}, op.requestId, reply[1]));
-      },
-    },
-  } as unknown as BrowserWindow;
+  return (channel, [arg]) => {
+    if (channel !== 'cli:terminal-op' && channel !== 'cli:panel-op') return;
+    const op = arg as CliTerminalOp & CliPanelOp;
+    const [respond, answer] =
+      channel === 'cli:terminal-op'
+        ? ['cli-terminals:respond', answerTerminal(op)]
+        : ['cli-panels:respond', answerPanel(op)];
+    setImmediate(() => void invoke(respond, [op.requestId, answer]));
+  };
 }
+
+let stopRenderer = () => {};
 
 async function ouijit(...args: string[]): Promise<unknown> {
   const chunks: string[] = [];
@@ -107,15 +97,16 @@ beforeEach(async () => {
   });
   renderer.terminalOps = [];
   renderer.panelOps = [];
-  const window = fakeRendererWindow();
-  initCliPanels(window);
-  await startHookServer(window);
+  stopRenderer = onPush(fakeRenderer());
+  initCliPanels();
+  await startHookServer();
   vi.stubEnv('OUIJIT_API_URL', `http://127.0.0.1:${getApiPort()}`);
   vi.stubEnv('OUIJIT_API_TOKEN', issueToken('pty-a', 'host'));
   vi.stubEnv('OUIJIT_SESSION_ID', 'pty-a');
 });
 
 afterEach(async () => {
+  stopRenderer();
   vi.unstubAllEnvs();
   await stopHookServer();
 });

@@ -1,0 +1,271 @@
+/**
+ * What ouid brings back when it starts: terminals whose holders still run are
+ * reattached; ones whose holders are gone (a reboot, a crash) start again in
+ * their own sandbox; and the chats that were running resume their
+ * conversations.
+ */
+
+import * as fs from 'node:fs';
+import { chatHost } from '../chat/host';
+import { settled } from '../chat/hostedSession';
+import { storedNodes, storedRow } from '../chat/sessionStore';
+import { isChatAgentId } from '../chat/model';
+import { describeSession, sessionSubject, wakeFollower } from '../chat/wake';
+import { isHomeChat, resumeHomeChat } from '../chat/homeChat';
+import { getHook, getProjectSettings, getTaskByNumber } from '../db';
+import { pushRaw } from '../ipc/helpers';
+import { getLogger } from '../logger';
+import {
+  getPtyPid,
+  getPtyResumeToken,
+  isPtyActive,
+  onPtyExit,
+  onPtyLost,
+  onPtyOutput,
+  reattachPtys,
+  spawnPty,
+} from '../ptyManager';
+import { hostEnv } from '../sessionEnv';
+import { getWrapperBinDir } from '../paths';
+import { taskHookVars } from '../utils/hookEnvVars';
+import { liveChatsAtLastStop, trackLiveChats } from './drain';
+import {
+  applyReport,
+  chooseRecord,
+  dropExitedOwners,
+  forgetResumeState,
+  loadResumeState,
+  readReport,
+  resolveOnPath,
+  resumeEnabled,
+  ResumeScanner,
+  saveResumeState,
+  shellQuote,
+  type ResumeState,
+} from './resume';
+import { forgetTerminal, loadScreen, type TerminalRecord } from './terminalRecords';
+
+const recoveryLog = getLogger().scope('ouid:recovery');
+
+const OWNER_CHECK_MS = 5000;
+/** A holder gone while ouid runs is started again after this, unless ouid is going down too. */
+const LOST_DELAY_MS = 3000;
+
+let stopping = false;
+
+export function stopRecovering(): void {
+  stopping = true;
+}
+
+export async function recover(): Promise<void> {
+  trackLiveChats();
+  trackResumeReports();
+  for (const record of await reattachPtys()) await restartTerminal(record);
+  onPtyLost((record) =>
+    setTimeout(() => {
+      if (!stopping) void restartTerminal(record);
+    }, LOST_DELAY_MS),
+  );
+  await resumeChats();
+}
+
+// ── OSC 7577 reports ───────────────────────────────────────────────────
+
+const states = new Map<string, ResumeState>();
+const scanners = new Map<string, ResumeScanner>();
+
+function stateOf(ptyId: string): ResumeState {
+  let state = states.get(ptyId);
+  if (!state) {
+    state = loadResumeState(ptyId);
+    states.set(ptyId, state);
+  }
+  return state;
+}
+
+function trackResumeReports(): void {
+  if (!resumeEnabled()) {
+    recoveryLog.warn('program resume is off: ouid state is not private to this user');
+    return;
+  }
+  // Reports are applied one at a time per terminal, in the order they arrived.
+  const queues = new Map<string, Promise<void>>();
+  onPtyOutput((ptyId, data) => {
+    let scanner = scanners.get(ptyId);
+    if (!scanner) {
+      scanner = new ResumeScanner((body) => {
+        const token = getPtyResumeToken(ptyId);
+        const root = getPtyPid(ptyId);
+        if (!token || !root) return;
+        const report = readReport(body, token);
+        const next = (queues.get(ptyId) ?? Promise.resolve())
+          .then(async () => {
+            if (await applyReport(stateOf(ptyId), report, root)) saveResumeState(ptyId, stateOf(ptyId));
+          })
+          .catch((error: unknown) => recoveryLog.warn('resume report not applied', { ptyId, error: String(error) }));
+        queues.set(ptyId, next);
+      });
+      scanners.set(ptyId, scanner);
+    }
+    scanner.feed(data);
+  });
+  onPtyExit((ptyId) => {
+    // A terminal whose program ended or that was closed is not brought back.
+    scanners.delete(ptyId);
+    states.delete(ptyId);
+    forgetResumeState(ptyId);
+  });
+  setInterval(() => void dropEndedPrograms(), OWNER_CHECK_MS).unref();
+}
+
+/** A program that exited while its terminal runs on was ended by the user, so is not resumed. */
+async function dropEndedPrograms(): Promise<void> {
+  if (stopping) return;
+  for (const [ptyId, state] of states) {
+    if (!isPtyActive(ptyId)) continue;
+    if (await dropExitedOwners(state)) saveResumeState(ptyId, state);
+  }
+}
+
+// ── Terminals whose holder is gone ──────────────────────────────────────
+
+const DIVIDER = '\r\n\x1b[2m── Ouijit restarted this terminal ──\x1b[0m\r\n';
+
+async function forget(record: TerminalRecord, why: string): Promise<void> {
+  recoveryLog.info('not restarting a terminal', { ptyId: record.ptyId, why });
+  forgetTerminal(record.ptyId);
+  forgetResumeState(record.ptyId);
+}
+
+function isDir(dir: string | null | undefined): dir is string {
+  try {
+    return !!dir && fs.statSync(dir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** What a restarted terminal runs: its program's resume command, else its task's continue hook, else a shell. */
+async function restartCommand(
+  record: TerminalRecord,
+): Promise<{ command: string; cwd: string; env?: Record<string, string> }> {
+  const { options } = record;
+  const resume = chooseRecord(loadResumeState(record.ptyId));
+  if (resume && resumeEnabled() && (!resume.cwdRequired || isDir(resume.cwd))) {
+    // The path is the one the restarted shell will search, wrappers first, as the program was found before.
+    const pathValue = `${getWrapperBinDir()}:${(await hostEnv(record.sandbox)).PATH ?? ''}`;
+    const program = resolveOnPath(resume.argv[0], pathValue);
+    if (program) {
+      return {
+        command: [program, ...resume.argv.slice(1)].map(shellQuote).join(' '),
+        cwd: isDir(resume.cwd) ? resume.cwd : options.cwd,
+      };
+    }
+  }
+  if (options.taskId != null && options.worktreePath) {
+    const [hook, task] = await Promise.all([
+      getHook(options.projectPath || options.cwd, 'continue'),
+      getTaskByNumber(options.projectPath || options.cwd, options.taskId),
+    ]);
+    if (hook?.command && task?.branch) {
+      return {
+        command: hook.command,
+        cwd: options.cwd,
+        env: taskHookVars({
+          projectPath: options.projectPath || options.cwd,
+          worktree: { path: options.worktreePath, branch: task.branch },
+          name: task.name,
+          task: { ...task, taskNumber: options.taskId } as Parameters<typeof taskHookVars>[0]['task'],
+        }),
+      };
+    }
+  }
+  return { command: '', cwd: options.cwd };
+}
+
+/**
+ * Start a terminal again where it was, in the sandbox it ran in: the record
+ * carries the resolved sandbox, and spawnPty refuses to start a sandboxed
+ * terminal without its backend, so nothing here can reach the host.
+ */
+export async function restartTerminal(record: TerminalRecord): Promise<boolean> {
+  const { options } = record;
+  if (options.isRunner || options.askId) return (await forget(record, 'a runner'), false);
+  const projectPath = options.projectPath || options.cwd;
+  if (!isDir(projectPath) || !isDir(options.cwd)) return (await forget(record, 'its folder is gone'), false);
+  if (!(await getProjectSettings(projectPath).catch(() => null)))
+    return (await forget(record, 'its project is gone'), false);
+  if (options.taskId != null) {
+    const task = await getTaskByNumber(projectPath, options.taskId);
+    if (!task || task.status === 'done') return (await forget(record, 'its task is done'), false);
+  }
+
+  const { command, cwd, env } = await restartCommand(record);
+  forgetResumeState(record.ptyId);
+  states.delete(record.ptyId);
+  const screen = loadScreen(record.ptyId);
+  const preface = screen ? `${screen}\x1b[?1049l\x1b[0m${DIVIDER}` : '';
+  const result = await spawnPty(
+    { ...options, cwd, ptyId: record.ptyId, ...(env && { env: { ...options.env, ...env } }) },
+    record.sandbox,
+    { command, preface },
+  );
+  if (!result.success) {
+    recoveryLog.error('terminal not restarted', { ptyId: record.ptyId, error: result.error });
+    await forget(record, 'it failed to start');
+    return false;
+  }
+  recoveryLog.info('restarted a terminal', {
+    ptyId: record.ptyId,
+    how: command ? (env ? 'continue hook' : 'resume command') : 'shell',
+    sandbox: record.sandbox?.provider ?? 'host',
+  });
+  pushRaw('pty:restarted', [record.ptyId]);
+  return true;
+}
+
+// ── Chats ─────────────────────────────────────────────────────────────
+
+/**
+ * Each chat that was running starts again on its conversation. A turn that was
+ * cut off is marked interrupted, and whoever follows the chat is told; the
+ * turn is not carried on.
+ */
+async function resumeChats(): Promise<void> {
+  for (const id of liveChatsAtLastStop()) {
+    const row = storedRow(id);
+    if (!row || row.trashed_at || !isChatAgentId(row.agent) || chatHost.isLive(id)) continue;
+    if (row.task_id != null) {
+      const task = await getTaskByNumber(row.project_path, row.task_id);
+      if (!task || task.status === 'done') continue;
+    }
+    const cutOff = settled(storedNodes(id)).length > 0;
+    try {
+      if (isHomeChat(id)) await resumeHomeChat(id);
+      else
+        await chatHost.start({
+          id,
+          agent: row.agent,
+          projectPath: row.project_path,
+          cwd: row.cwd,
+          taskId: row.task_id,
+          worktreePath: row.worktree_path ?? undefined,
+          eager: true,
+        });
+    } catch (error) {
+      recoveryLog.warn('chat not resumed', { id, error: String(error) });
+      continue;
+    }
+    recoveryLog.info('resumed a chat', { id, cutOff });
+    if (!cutOff) continue;
+    const info = chatHost.snapshot(id)?.info;
+    if (!info) continue;
+    const who = await describeSession(info);
+    await wakeFollower(
+      null,
+      `${who} was cut off mid-turn when Ouijit restarted. Its conversation is back, but the turn was not carried on; message it to continue.`,
+      { kind: 'event', text: `${info.label ?? 'A chat'} was interrupted by a restart` },
+      sessionSubject(id),
+    );
+  }
+}

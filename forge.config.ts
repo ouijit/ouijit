@@ -8,8 +8,11 @@ import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { PublisherGitHub } from '@electron-forge/publisher-github';
 import path from 'path';
+import { execFileSync } from 'child_process';
 import fs from 'fs';
 import { resolveSigningIdentity, notarizeAllowingUnstapled, notarizeDMGs } from './forge.dmg';
+import { OUID_LABEL, ouidPlist } from './src/ouid/launch';
+import { buildHolder } from './scripts/build-holder.mjs';
 
 const dmgSigningIdentity = resolveSigningIdentity();
 
@@ -106,6 +109,44 @@ const config: ForgeConfig = {
           fs.copyFileSync(nonoSrc, path.join(binDest, 'nono'));
           fs.chmodSync(path.join(binDest, 'nono'), 0o755);
           console.log(`Copied nono from ${nonoSrc}`);
+        }
+
+        // 3b. The terminal holder: staged for a cross build, else compiled for the target.
+        {
+          const binDest = path.join(buildPath, '..', 'bin');
+          fs.mkdirSync(binDest, { recursive: true });
+          const holderDest = path.join(binDest, 'ouijit-holder');
+          const stagedHolder = staging ? path.join(staging, 'bin', 'ouijit-holder') : null;
+          if (stagedHolder && fs.existsSync(stagedHolder)) fs.copyFileSync(stagedHolder, holderDest);
+          else if (platform === process.platform) {
+            buildHolder(holderDest, { arches: platform === 'darwin' ? [arch === 'x64' ? 'x86_64' : 'arm64'] : [] });
+          } else throw new Error(`No ouijit-holder staged for ${platform}-${arch}`);
+          fs.chmodSync(holderDest, 0o755);
+        }
+
+        // 3b'. ouid for plain Node, what another machine runs.
+        execFileSync(process.execPath, [path.join(__dirname, 'scripts', 'build-ouid.mjs')], {
+          cwd: __dirname,
+          stdio: 'inherit',
+        });
+        fs.mkdirSync(path.join(buildPath, 'ouid'), { recursive: true });
+        fs.copyFileSync(path.join(__dirname, 'dist-ouid', 'ouid.cjs'), path.join(buildPath, 'ouid', 'ouid.cjs'));
+
+        // 3c. ouid's launch agent, registered through SMAppService from the bundle.
+        if (platform === 'darwin') {
+          const agents = path.join(buildPath, '..', '..', 'Library', 'LaunchAgents');
+          fs.mkdirSync(agents, { recursive: true });
+          const program = 'Contents/MacOS/ouijit';
+          fs.writeFileSync(
+            path.join(agents, `${OUID_LABEL}.plist`),
+            ouidPlist({
+              Label: OUID_LABEL,
+              BundleProgram: program,
+              ProgramArguments: [program, '--ouid'],
+              AssociatedBundleIdentifiers: ['com.electron.ouijit'],
+              RunAtLoad: true,
+            }),
+          );
         }
 
         // 4. Copy vendored nono agent packs and their lockfile

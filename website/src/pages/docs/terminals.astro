@@ -61,23 +61,17 @@ import Docs from '../../layouts/Docs.astro';
   </p>
   <p>Manage tags from the shell or an agent with <a href="/docs/cli/"><code>ouijit tag</code></a>.</p>
 
-  <h2 id="resume">Resume a session</h2>
-  <img
-    class="docs-screenshot"
-    src="/assets/screenshots/resume.png"
-    alt="Resume banner listing the previous session's terminals"
-    loading="lazy"
-  />
-  <p>With nothing open, the window offers to resume your last session and lists recent tasks.</p>
+  <h2 id="resume">Sessions keep running</h2>
   <p>
-    Quitting saves your open terminals: their project, task, worktree, sandbox, order, tags, and panels, with
-    split sizes and the diff panel. On the next launch, <strong>Resume last session</strong> reopens each one in
-    its worktree with its panels. <strong>Dismiss</strong> clears it. Terminals whose project or task is gone, or
-    whose task is Done, are skipped.
+    Terminals and chats run in Ouijit's background service, so quitting the window leaves them running, and the
+    next launch shows them as you left them, panels, tags and order included. An update restarts the service once
+    no chat is mid-turn, without ending a terminal.
   </p>
   <p>
-    Restored terminals come back as plain shells, so resuming never starts an agent on its own. To pick up an
-    agent's conversation, use its own resume, such as a <code>continue</code> hook running
-    <code>claude -c</code>.
+    After a reboot or a crash, each terminal starts again in its worktree, in its sandbox, under its last screen.
+    A program that reports how to resume itself picks up where it was; otherwise the task's
+    <code>continue</code> hook runs; otherwise a shell opens. Chats resume their conversation, and a turn that
+    was cut off is marked interrupted rather than run again. Terminals whose project or task is gone, or whose
+    task is Done, are not brought back.
   </p>
 </Docs>

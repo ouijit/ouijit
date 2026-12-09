@@ -43,13 +43,18 @@ let imported = new Set<string>();
 let readAt = 0;
 let refreshing: Promise<void> | null = null;
 
+/** launchd starts ouid with no SHELL, so the account's own is read from the user database. */
+function loginShell(): string {
+  return launchEnv.SHELL || os.userInfo().shell || '/bin/sh';
+}
+
 function shellCommand(): [string, string[]] {
   // Interactive as well as login, which is what makes zsh and bash read their rc files.
-  return [launchEnv.SHELL || '/bin/sh', ['-ilc', PRINT_ENV]];
+  return [loginShell(), ['-ilc', PRINT_ENV]];
 }
 
 function loginPathCommand(): [string, string[]] {
-  return [launchEnv.SHELL || '/bin/sh', ['-lc', `printf '${MARK}'; command printenv PATH; printf '${MARK}'`]];
+  return [loginShell(), ['-lc', `printf '${MARK}'; command printenv PATH; printf '${MARK}'`]];
 }
 
 function parseLoginPath(stdout: string): string | undefined {

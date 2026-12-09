@@ -719,6 +719,28 @@ export class OuijitTerminal implements RegisteredTerminal {
     }
   }
 
+  private resyncing = false;
+
+  /**
+   * Redraw from ouid's copy of the output, after ouid restarted or started
+   * this terminal again. Output arriving meanwhile is already in that copy.
+   */
+  async resync(): Promise<void> {
+    if (this.disposed || this.resyncing) return;
+    this.resyncing = true;
+    try {
+      const result = await window.api.pty.reconnect(this.ptyId);
+      if (!result.success || this.disposed) return;
+      this.xterm.reset();
+      this.replayBuffer(result.bufferedOutput, result.lastCols, result.isAltScreen);
+    } finally {
+      this.resyncing = false;
+    }
+    this.lastSentCols = 0;
+    this.lastSentRows = 0;
+    this.syncPtySize();
+  }
+
   /** Detach — disconnect resize observer but keep everything alive. */
   detach(): void {
     this.resizeObserver?.disconnect();
@@ -1023,6 +1045,7 @@ export class OuijitTerminal implements RegisteredTerminal {
 
   private wireDataHandler(skipSideEffects?: boolean, onData?: (data: string) => void): void {
     this.cleanupData = window.api.pty.onData(this.ptyId, (data) => {
+      if (this.resyncing) return;
       const buf = this.xterm.buffer.active;
       const atBottom = buf.viewportY >= buf.baseY;
 

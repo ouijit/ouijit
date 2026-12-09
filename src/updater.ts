@@ -1,7 +1,6 @@
 import { app, autoUpdater, BrowserWindow, dialog, net } from 'electron';
 import { getLogger } from './logger';
-import { typedPush } from './ipc/helpers';
-import { getGlobalSetting, setGlobalSetting } from './db';
+import { appPush, type AppSettings } from './ipc/appIpc';
 import { semverGt } from './utils/semver';
 
 const updaterLog = getLogger().scope('updater');
@@ -114,7 +113,7 @@ export async function checkForLinuxUpdate(mainWindow: BrowserWindow): Promise<vo
 
   if (semverGt(release.version, currentVersion) && release.version !== lastNotifiedVersion) {
     lastNotifiedVersion = release.version;
-    typedPush(mainWindow, 'update-available', { version: release.version, url: release.url });
+    appPush(mainWindow, 'update-available', { version: release.version, url: release.url });
     updaterLog.info('update available', { current: currentVersion, latest: release.version });
   }
 }
@@ -126,15 +125,15 @@ function initLinuxUpdater(mainWindow: BrowserWindow): void {
   updaterLog.info('Linux update checker initialized');
 }
 
-export async function checkWhatsNew(mainWindow: BrowserWindow): Promise<void> {
+export async function checkWhatsNew(mainWindow: BrowserWindow, settings: AppSettings): Promise<void> {
   try {
     const currentVersion = app.getVersion();
-    const lastSeen = await getGlobalSetting('lastSeenVersion');
+    const lastSeen = await settings.get('lastSeenVersion');
 
     if (lastSeen === currentVersion) return;
 
     // Update immediately so we only show once, even if the fetch fails
-    await setGlobalSetting('lastSeenVersion', currentVersion);
+    await settings.set('lastSeenVersion', currentVersion);
 
     // Don't show on first launch (no previous version recorded)
     if (!lastSeen) return;
@@ -155,7 +154,7 @@ export async function checkWhatsNew(mainWindow: BrowserWindow): Promise<void> {
     const notes = release.body?.trim();
     if (!notes) return;
 
-    typedPush(mainWindow, 'whats-new', { version: currentVersion, notes });
+    appPush(mainWindow, 'whats-new', { version: currentVersion, notes });
     updaterLog.info('showing whats new', { version: currentVersion });
   } catch (error) {
     updaterLog.warn('whats new check failed', {
@@ -177,13 +176,13 @@ export function _resetForTesting(): void {
   cleanupUpdater();
 }
 
-export async function initUpdater(mainWindow: BrowserWindow): Promise<void> {
+export async function initUpdater(mainWindow: BrowserWindow, settings: AppSettings): Promise<void> {
   if (process.env.OUIJIT_DISABLE_UPDATES === '1') {
     updaterLog.info('updates disabled by env var');
     return;
   }
 
-  if ((await getGlobalSetting('disableUpdates')) === '1') {
+  if ((await settings.get('disableUpdates')) === '1') {
     updaterLog.info('updates disabled by setting');
     return;
   }
@@ -199,5 +198,5 @@ export async function initUpdater(mainWindow: BrowserWindow): Promise<void> {
     initLinuxUpdater(mainWindow);
   }
 
-  checkWhatsNew(mainWindow);
+  checkWhatsNew(mainWindow, settings);
 }

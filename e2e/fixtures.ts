@@ -4,6 +4,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFile, execSync } from 'node:child_process';
 import { promisify } from 'node:util';
+import { connectSocket } from '../src/ouid/wire';
+import { getOuidSocketPath, setUserDataPath } from '../src/paths';
 
 const execFileAsync = promisify(execFile);
 
@@ -120,6 +122,36 @@ export function launchApp(userDataDir: string, env: Record<string, string> = {})
   });
 }
 
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * ouid outlives the app, as it does for a user, so a test's own goes once the
+ * test is done: its terminals and chats with it.
+ */
+export async function endOuid(userDataDir: string): Promise<void> {
+  setUserDataPath(fs.realpathSync(userDataDir));
+  const socket = getOuidSocketPath();
+  setUserDataPath(userDataDir);
+  for (const candidate of new Set([socket, getOuidSocketPath()])) {
+    try {
+      const connection = await connectSocket(candidate, { timeoutMs: 2000 });
+      await connection.invoke('ouid:shutdown', []).catch(() => undefined);
+      connection.close();
+      const deadline = Date.now() + 10_000;
+      while (isRunning(connection.hello.pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    } catch {
+      // none running under this one
+    }
+  }
+}
+
 export const test = base.extend<OuijitFixtures>({
   testRepo: async ({}, use) => {
     const repo = createTestRepo();
@@ -130,6 +162,7 @@ export const test = base.extend<OuijitFixtures>({
   userDataDir: async ({}, use) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-userdata-'));
     await use(dir);
+    await endOuid(dir);
     fs.rmSync(dir, { recursive: true, force: true });
   },
 

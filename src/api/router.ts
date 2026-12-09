@@ -6,7 +6,6 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { BrowserWindow } from 'electron';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { createTodoTask, createTaskWorktree, branchNamedBy } from '../worktree';
@@ -183,7 +182,6 @@ interface ParsedRequest {
   query: URLSearchParams;
   body: Record<string, unknown>;
   auth: SandboxCaller;
-  window: BrowserWindow;
 }
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -1375,20 +1373,16 @@ const routes: Route[] = [
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw new HttpError(400, 'cwd must be an absolute path');
     if (backend !== undefined && !isSandboxBackendId(backend))
       throw new HttpError(400, `Invalid backend: ${String(backend)}`);
-    return wrapCommand(
-      r.window,
-      r.auth.ptyId,
-      isSandboxBackendId(backend) ? backend : 'nono',
-      argv as string[],
-      cwd,
-    ).catch((error: unknown) => {
-      throw new HttpError(409, error instanceof Error ? error.message : String(error));
-    });
+    return wrapCommand(r.auth.ptyId, isSandboxBackendId(backend) ? backend : 'nono', argv as string[], cwd).catch(
+      (error: unknown) => {
+        throw new HttpError(409, error instanceof Error ? error.message : String(error));
+      },
+    );
   }),
 
   route('POST', 'sandbox/release', (r) => {
     if (typeof r.body.token !== 'string') throw new HttpError(400, 'Missing token');
-    releaseCommand(r.window, r.auth.ptyId, r.body.token);
+    releaseCommand(r.auth.ptyId, r.body.token);
     return { success: true };
   }),
 
@@ -2323,14 +2317,14 @@ function ownsTask(caller: SandboxCaller, project: string | null, taskNumber: unk
 
 // ── Main handler ─────────────────────────────────────────────────────
 
-export function handleApiRequest(req: IncomingMessage, res: ServerResponse, window: BrowserWindow): void {
-  handleAsync(req, res, window).catch((err) => {
+export function handleApiRequest(req: IncomingMessage, res: ServerResponse): void {
+  handleAsync(req, res).catch((err) => {
     apiLog.error('unhandled error', { error: err instanceof Error ? err.message : String(err) });
     if (!res.headersSent) json(res, 500, { error: 'Internal server error' });
   });
 }
 
-async function handleAsync(req: IncomingMessage, res: ServerResponse, window: BrowserWindow): Promise<void> {
+async function handleAsync(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
   const method = req.method ?? 'GET';
 
@@ -2361,9 +2355,9 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
     try {
       let result: unknown;
       if (segments[1] === 'navigate') {
-        result = await handleCaptureNavigate({ window, body });
+        result = await handleCaptureNavigate({ body });
       } else if (segments[1] === 'snapshot') {
-        result = await handleCaptureSnapshot({ window, body });
+        result = await handleCaptureSnapshot({ body });
       } else {
         json(res, 404, { error: `No capture route /api/capture/${segments[1] ?? ''}` });
         return;
@@ -2424,7 +2418,6 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
       query: url.searchParams,
       body,
       auth: caller,
-      window,
     });
     json(res, 200, { data: result });
 
@@ -2437,9 +2430,9 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
     }
 
     // Notify renderer after mutating operations
-    if (matched.route.mutating && window && !window.isDestroyed()) {
+    if (matched.route.mutating) {
       const project = url.searchParams.get('project') ?? '';
-      typedPush(window, 'cli-change', {
+      typedPush('cli-change', {
         project,
         action: `${method} /api/${apiPath}`,
         resource: segments[0] ?? '',
@@ -2449,14 +2442,13 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
       // Theme mutations: the renderer theme manager holds module state, so
       // tell it to re-read global settings and re-apply.
       if (segments[0] === 'themes') {
-        typedPush(window, 'cli:theme-changed');
+        typedPush('cli:theme-changed');
       }
 
       // Chat is turned on and off in the renderer, as it is from Settings.
-      if (segments[0] === 'chat-settings') typedPush(window, 'cli:chat-settings-changed');
+      if (segments[0] === 'chat-settings') typedPush('cli:chat-settings-changed');
 
-      if (segments[0] === 'project-lenses' || segments[0] === 'lens-agent')
-        typedPush(window, 'lens:list-changed', project);
+      if (segments[0] === 'project-lenses' || segments[0] === 'lens-agent') typedPush('lens:list-changed', project);
 
       // A draft written here belongs to a pull request the renderer may have
       // open, and it happened in another process, so there is nothing for the
@@ -2464,7 +2456,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
       // names the one pull request that moved, and its handler does a single
       // local read. It must never grow into "something changed, refetch".
       if (segments[0] === 'pulls' && segments[2] === 'drafts') {
-        typedPush(window, 'github:drafts-changed', {
+        typedPush('github:drafts-changed', {
           projectPath: project,
           prNumber: parseInt(segments[1], 10),
         });
@@ -2476,7 +2468,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
       // by.
       if (segments[0] === 'linear' && segments[3] === 'drafts') {
         const issueId = (result as { issueId?: string } | null)?.issueId;
-        if (issueId) typedPush(window, 'linear:drafts-changed', { projectPath: project, issueId });
+        if (issueId) typedPush('linear:drafts-changed', { projectPath: project, issueId });
       }
 
       // Task-start routes also need a terminal + hook in the renderer.
@@ -2487,7 +2479,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
         const task = startResult.task;
         if (task && startResult.worktreePath && task.branch) {
           const fromChat = callerIsHomeChat(caller.ptyId);
-          typedPush(window, 'cli:task-started', {
+          typedPush('cli:task-started', {
             project,
             taskNumber: task.taskNumber,
             worktreePath: startResult.worktreePath,
@@ -2515,7 +2507,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
         if (!Number.isNaN(taskNumber)) {
           const task = await getTaskWithWorkspace(project, taskNumber);
           if (task) {
-            typedPush(window, 'cli:task-completed', {
+            typedPush('cli:task-completed', {
               project,
               taskNumber,
               task,
@@ -2542,7 +2534,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
         if (!Number.isNaN(taskNumber)) {
           const task = await getTaskWithWorkspace(project, taskNumber);
           if (task) {
-            typedPush(window, 'cli:task-transitioned', {
+            typedPush('cli:task-transitioned', {
               project,
               taskNumber,
               origStatus: prevStatus as 'todo' | 'in_progress' | 'in_review' | 'done',

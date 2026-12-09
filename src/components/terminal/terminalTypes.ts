@@ -58,6 +58,7 @@ export interface RegisteredTerminal {
   worktreeBranch?: string;
   mergeTarget?: string;
   readonly xterm: XTerminal;
+  resync(): Promise<void>;
   panels: TerminalPanel[];
   activePanelId: string | null;
   panelSplitRatio: number;

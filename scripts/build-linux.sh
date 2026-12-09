@@ -108,6 +108,16 @@ limactl shell "${LIMA_VM}" -- bash -c "
         bash -c 'npm init -y && npm install node-pty'
 "
 
+# 1d'. The terminal holder, compiled in the same emulated container.
+echo "==> Cross-compiling ouijit-holder for Linux x64..."
+limactl copy "$PROJECT_DIR/src/ouid/holder.c" "${LIMA_VM}":/tmp/node-pty-x64/holder.c
+limactl shell "${LIMA_VM}" -- bash -c "
+    sudo nerdctl run --rm --platform linux/amd64 -v /tmp/node-pty-x64:/workspace -w /workspace node:20 \\
+        cc -O2 -Wall -o ouijit-holder holder.c -lutil
+"
+limactl copy "${LIMA_VM}":/tmp/node-pty-x64/ouijit-holder "$STAGING/bin/ouijit-holder"
+chmod 755 "$STAGING/bin/ouijit-holder"
+
 # Copy cross-compiled node-pty into staging
 echo "==> Staging cross-compiled node-pty..."
 limactl copy -r "${LIMA_VM}":/tmp/node-pty-x64/node_modules/node-pty "$STAGING/node_modules/node-pty"

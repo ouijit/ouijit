@@ -1,24 +1,13 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Command } from 'commander';
-import type { BrowserWindow } from 'electron';
 
 import { registerTagCommands } from '../../../cli/commands/tag';
 import { startHookServer, stopHookServer } from '../../../hookServer';
 import { getApiPort } from '../../../apiPort';
 import { issueToken, revokeAllTokens } from '../../../apiAuth';
 import { initCliPanels } from '../../../cliPanels';
+import { invoke, onPush, type PushListener } from '../../../ipc/helpers';
 import type { CliTagOp, CliTagResponse } from '../../../types';
-
-const { ipcHandlers } = vi.hoisted(() => ({
-  ipcHandlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
-}));
-
-vi.mock('electron', () => ({
-  app: { getPath: () => '/tmp/test', isReady: () => true, getLocale: () => 'en-US' },
-  ipcMain: {
-    handle: (channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => ipcHandlers.set(channel, fn),
-  },
-}));
 
 // Live PTYs need a spawned shell; these two stand in for open terminals.
 vi.mock('../../../ptyManager', () => ({
@@ -31,7 +20,7 @@ vi.mock('../../../ptyManager', () => ({
  * The renderer end of the bridge: answers each `cli:tag-op` push on
  * `cli-tags:respond`, as the window's listener does, with a tag at most once per terminal whatever its case.
  */
-function fakeRendererWindow(): BrowserWindow {
+function fakeRenderer(): PushListener {
   const tags = new Map<string, string[]>([
     ['pty-a', []],
     ['pty-b', []],
@@ -60,16 +49,14 @@ function fakeRendererWindow(): BrowserWindow {
     if (op.action === 'clear') tags.set(op.ptyId!, []);
     return { ok: true, tags: tags.get(op.ptyId!) };
   };
-  return {
-    isDestroyed: () => false,
-    webContents: {
-      send: (channel: string, op: CliTagOp) => {
-        if (channel !== 'cli:tag-op') return;
-        setImmediate(() => ipcHandlers.get('cli-tags:respond')!({}, op.requestId, answer(op)));
-      },
-    },
-  } as unknown as BrowserWindow;
+  return (channel, [op]) => {
+    if (channel !== 'cli:tag-op') return;
+    const tagOp = op as CliTagOp;
+    setImmediate(() => void invoke('cli-tags:respond', [tagOp.requestId, answer(tagOp)]));
+  };
 }
+
+let stopRenderer = () => {};
 
 async function ouijit(...args: string[]): Promise<unknown> {
   const chunks: string[] = [];
@@ -90,15 +77,16 @@ async function ouijit(...args: string[]): Promise<unknown> {
 
 beforeEach(async () => {
   revokeAllTokens();
-  const window = fakeRendererWindow();
-  initCliPanels(window);
-  await startHookServer(window);
+  stopRenderer = onPush(fakeRenderer());
+  initCliPanels();
+  await startHookServer();
   vi.stubEnv('OUIJIT_API_URL', `http://127.0.0.1:${getApiPort()}`);
   vi.stubEnv('OUIJIT_API_TOKEN', issueToken('pty-a', 'host'));
   vi.stubEnv('OUIJIT_SESSION_ID', 'pty-a');
 });
 
 afterEach(async () => {
+  stopRenderer();
   vi.unstubAllEnvs();
   await stopHookServer();
 });

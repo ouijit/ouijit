@@ -9,6 +9,7 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import * as fsSync from 'node:fs';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -138,4 +139,39 @@ export function setCliPath(p: string): void {
 export function getCliPath(): string {
   if (_cliPath) return _cliPath;
   return '';
+}
+
+/** ouid's own state: terminal records, saved screens and resume records. Private to the user. */
+export function getOuidDir(): string {
+  return privateDir(path.join(getUserDataPath(), 'ouid'));
+}
+
+/**
+ * Where ouid's and the holders' sockets live. A socket path has to fit in
+ * `sun_path`, 104 bytes on macOS, so a deep userData moves them under /tmp,
+ * in a directory named for it.
+ */
+export function getOuidSocketDir(): string {
+  const beside = path.join(getOuidDir(), 'run');
+  if (Buffer.byteLength(beside) <= 80) return privateDir(beside);
+  const hash = createHash('sha256').update(getUserDataPath()).digest('hex').slice(0, 12);
+  return privateDir(path.join(privateDir(`/tmp/ouijit-${os.userInfo().uid}`), hash));
+}
+
+export function getOuidSocketPath(): string {
+  return path.join(getOuidSocketDir(), 'ouid.sock');
+}
+
+/**
+ * A directory only this user can enter. One that exists is tightened, and one
+ * that is a symlink or another user's is refused: the sockets and resume
+ * records in it are trusted for being there.
+ */
+export function privateDir(dir: string): string {
+  fsSync.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const stat = fsSync.lstatSync(dir);
+  if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`${dir} is not a directory`);
+  if (stat.uid !== os.userInfo().uid) throw new Error(`${dir} belongs to another user`);
+  if ((stat.mode & 0o777) !== 0o700) fsSync.chmodSync(dir, 0o700);
+  return dir;
 }

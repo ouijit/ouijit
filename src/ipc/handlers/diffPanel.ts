@@ -1,10 +1,9 @@
-import type { BrowserWindow } from 'electron';
 import { typedHandle, typedPush } from '../helpers';
 import { liveNotes, saveNote, discardNote, clearNotes } from '../../diffNotesService';
 import { readDiffLens, writeDiffLens } from '../../lens/worktreeSubject';
 import { listLenses, saveLens, deleteLens, getLensAgentChoice, setLensAgentChoice } from '../../lens/config';
 
-export function registerDiffPanelHandlers(mainWindow: BrowserWindow): void {
+export function registerDiffPanelHandlers(): void {
   typedHandle('diff-notes:list', (worktreePath, keep) => liveNotes(worktreePath, keep));
   typedHandle('diff-notes:save', (input) => saveNote(input));
   typedHandle('diff-notes:discard', (id) => discardNote(id));
@@ -18,12 +17,12 @@ export function registerDiffPanelHandlers(mainWindow: BrowserWindow): void {
   typedHandle('lens:list', (projectPath) => listLenses(projectPath));
   typedHandle('lens:save', async (projectPath, input) => {
     const lens = await saveLens(projectPath, input);
-    typedPush(mainWindow, 'lens:list-changed', projectPath);
+    typedPush('lens:list-changed', projectPath);
     return lens;
   });
   typedHandle('lens:delete', async (projectPath, lensId) => {
     const result = await deleteLens(projectPath, lensId);
-    typedPush(mainWindow, 'lens:list-changed', projectPath);
+    typedPush('lens:list-changed', projectPath);
     return result;
   });
   typedHandle('lens:agent', (projectPath) => getLensAgentChoice(projectPath));

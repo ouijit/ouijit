@@ -60,6 +60,7 @@ import info from '@phosphor-icons/core/assets/regular/info.svg?raw';
 import kanban from '@phosphor-icons/core/assets/regular/kanban.svg?raw';
 import palette from '@phosphor-icons/core/assets/regular/palette.svg?raw';
 import plugsConnected from '@phosphor-icons/core/assets/regular/plugs-connected.svg?raw';
+import hardDrives from '@phosphor-icons/core/assets/regular/hard-drives.svg?raw';
 import slidersHorizontal from '@phosphor-icons/core/assets/regular/sliders-horizontal.svg?raw';
 import listChecks from '@phosphor-icons/core/assets/regular/list-checks.svg?raw';
 import aperture from '@phosphor-icons/core/assets/regular/aperture.svg?raw';
@@ -175,6 +176,7 @@ export const iconMap: Record<string, string> = {
   kanban: kanban,
   palette: palette,
   'plugs-connected': plugsConnected,
+  'hard-drives': hardDrives,
   'sliders-horizontal': slidersHorizontal,
   'list-checks': listChecks,
   aperture: aperture,

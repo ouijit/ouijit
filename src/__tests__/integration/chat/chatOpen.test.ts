@@ -10,12 +10,12 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { Readable } from 'node:stream';
 import { Command } from 'commander';
-import type { BrowserWindow } from 'electron';
 import { registerChatCommands } from '../../../cli/commands/chat';
 import { startHookServer, stopHookServer, CLI_REFERENCE } from '../../../hookServer';
 import { getApiPort } from '../../../apiPort';
 import { getCliReferencePath } from '../../../cliReferencePath';
 import { initCliPanels } from '../../../cliPanels';
+import { invoke, onPush } from '../../../ipc/helpers';
 import { issueToken } from '../../../apiAuth';
 import { _resetCacheForTesting, createTask, getChatRepo, setGlobalSetting } from '../../../db';
 import { chatHost } from '../../../chat/host';
@@ -28,18 +28,13 @@ import type { ActiveSession } from '../../../ptyManager';
 import type { CliTerminalOp, CliTerminalResponse } from '../../../types';
 import { loadCassette, loadCassettes, replayingSpawn } from './cassette';
 
-const { ipcHandlers, sessions, dataDir } = vi.hoisted(() => ({
-  ipcHandlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
+const { sessions, dataDir } = vi.hoisted(() => ({
   sessions: [] as ActiveSession[],
   dataDir: { path: '' },
 }));
 
-// The integration setup's Electron has no ipcMain; the renderer answers ops through it here.
 vi.mock('electron', () => ({
   app: { getPath: () => dataDir.path, isReady: () => true, getLocale: () => 'en-US' },
-  ipcMain: {
-    handle: (channel: string, fn: (event: unknown, ...args: unknown[]) => unknown) => ipcHandlers.set(channel, fn),
-  },
   safeStorage: { isEncryptionAvailable: () => false },
 }));
 
@@ -66,30 +61,26 @@ let projectChat: string;
  * The renderer end: an open with chat options becomes a chat card on the task,
  * and one without a task a chat on the project, whose session runs as the card's would.
  */
-const window = {
-  isDestroyed: () => false,
-  webContents: {
-    send: (channel: string, op: CliTerminalOp) => {
-      if (channel !== 'cli:terminal-op') return;
-      opened.push(op);
-      const ptyId = op.chat!.id!;
-      sessions.push({ ptyId, projectPath: op.projectPath!, command: '', label: 'Chat', taskId: op.taskNumber });
-      const card =
-        op.taskNumber === undefined || getChatRepo().get(ptyId)
-          ? chatHost.start({
-              id: ptyId,
-              agent: 'claude',
-              projectPath: repo,
-              cwd: repo,
-              taskId: op.taskNumber ?? null,
-              eager: true,
-            })
-          : Promise.resolve();
-      const reply: CliTerminalResponse = { ok: true, ptyId };
-      void card.then(() => ipcHandlers.get('cli-terminals:respond')!({}, op.requestId, reply));
-    },
-  },
-} as unknown as BrowserWindow;
+onPush((channel, [arg]) => {
+  if (channel !== 'cli:terminal-op') return;
+  const op = arg as CliTerminalOp;
+  opened.push(op);
+  const ptyId = op.chat!.id!;
+  sessions.push({ ptyId, projectPath: op.projectPath!, command: '', label: 'Chat', taskId: op.taskNumber });
+  const card =
+    op.taskNumber === undefined || getChatRepo().get(ptyId)
+      ? chatHost.start({
+          id: ptyId,
+          agent: 'claude',
+          projectPath: repo,
+          cwd: repo,
+          taskId: op.taskNumber ?? null,
+          eager: true,
+        })
+      : Promise.resolve();
+  const reply: CliTerminalResponse = { ok: true, ptyId };
+  void card.then(() => invoke('cli-terminals:respond', [op.requestId, reply]));
+});
 
 /** A task chat as Ouijit stored it once its agent had gone. */
 function storedChat(id: string, taskId: number, nodes: ChatNode[]): void {
@@ -172,8 +163,8 @@ beforeAll(async () => {
   await setGlobalSetting(HOME_CHAT_SETTING_KEYS.agent, 'claude');
   await setGlobalSetting(HOME_CHAT_SETTING_KEYS.sandbox, 'none');
   installHomeChat();
-  initCliPanels(window);
-  await startHookServer(window);
+  initCliPanels();
+  await startHookServer();
   chat = (await startHomeChat()).info.id;
   for (let i = 0; i < 300 && chatHost.snapshot(chat)?.info.status !== 'idle'; i++) {
     await new Promise((resolve) => setTimeout(resolve, 25));

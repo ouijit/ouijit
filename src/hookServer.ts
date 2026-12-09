@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { createHash } from 'node:crypto';
-import { BrowserWindow } from 'electron';
+import { typedPush } from './ipc/helpers';
 import { isPtyActive } from './ptyManager';
 import { getShellIntegrationDir, installShellIntegration } from './shellIntegration';
 import { getLogger } from './logger';
@@ -26,7 +26,6 @@ import { SANDBOX_BACKEND_IDS, SANDBOX_CLI_ACCESS, type SandboxCliAccess } from '
 const hookServerLog = getLogger().scope('hookServer');
 
 let server: http.Server | null = null;
-let mainWindow: BrowserWindow | null = null;
 
 // ── Action handlers ──────────────────────────────────────────────────
 
@@ -44,25 +43,21 @@ const actionHandlers: Record<string, ActionHandler> = {
 
     recordHookStatus(ptyId, status as HookStatus);
 
-    // Forward to renderer for real-time UI updates
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('agent-hook-status', ptyId, status);
-    }
+    typedPush('agent-hook-status', ptyId, status as HookStatus);
   },
 };
 
 // ── Server lifecycle ─────────────────────────────────────────────────
 
 /** Call once at app init; resolves once the server is listening. */
-export function startHookServer(window: BrowserWindow): Promise<void> {
+export function startHookServer(port = 0): Promise<void> {
   if (server) return Promise.resolve();
-  mainWindow = window;
 
   return new Promise((resolve, reject) => {
     const s = http.createServer((req, res) => {
       // REST API for CLI
       if (req.url?.startsWith('/api/')) {
-        handleApiRequest(req, res, window);
+        handleApiRequest(req, res);
         return;
       }
 
@@ -136,7 +131,7 @@ export function startHookServer(window: BrowserWindow): Promise<void> {
     });
 
     s.once('error', reject);
-    s.listen(0, '127.0.0.1', () => {
+    s.listen(port, '127.0.0.1', () => {
       const addr = s.address();
       if (addr && typeof addr === 'object') {
         setApiPort(addr.port);
@@ -602,6 +597,7 @@ Forbidden, and the error names the ouijit ask that would run it outside the sand
 - The project is this terminal's own, wherever the shell has cd'd. Override with --project <path>.
 - Errors return JSON to stderr: {"error": "message"} with non-zero exit code.
 - Always prefer ouijit over editing task files directly.
+- Terminals and chats outlive the app. After a reboot or crash a terminal starts again in its sandbox, running the command its program last reported through OSC 7577 (signed with $OSC7577_TOKEN), else the task's continue hook, else a shell.
 
 ## Common Workflows
 # Update the task owning this terminal:

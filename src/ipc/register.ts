@@ -1,7 +1,5 @@
-import { BrowserWindow } from 'electron';
-import { typedHandle, typedPush } from './helpers';
+import { typedPush } from './helpers';
 import { startHookServer, stopHookServer, installWrapper, migrateFromSettingsHooks } from '../hookServer';
-import { cleanupAllPtys } from '../ptyManager';
 import { registerSandboxProviders, cleanupSandboxProviders } from '../sandbox';
 import { registerProjectHandlers } from './handlers/project';
 import { registerGitHandlers } from './handlers/git';
@@ -20,51 +18,46 @@ import { registerDiffPanelHandlers } from './handlers/diffPanel';
 import { registerAnalysisHandlers } from './handlers/analysis';
 import { registerChatHandlers } from './handlers/chat';
 import { registerDecisionHandlers } from './handlers/decisions';
-import { chatHost } from '../chat/host';
+import { registerOuidHandlers } from './handlers/ouid';
 import { initCliPanels } from '../cliPanels';
 import { setLensAnnouncer } from '../lens/announce';
-import { zoomWindow } from '../windowZoom';
 
 /**
- * Registers all IPC handlers for the main process.
- * Domain registration functions are called sequentially to preserve initialization ordering —
- * the hook server must start before any PTY handlers are registered.
+ * Registers ouid's handlers. The hook server comes first: a terminal spawned
+ * before it listens would be handed no API to call.
  */
-export async function registerIpcHandlers(mainWindow: BrowserWindow): Promise<void> {
-  // Start hook API server (must be ready before any PTY spawns)
-  await startHookServer(mainWindow);
+export async function registerIpcHandlers(apiPort = 0): Promise<void> {
+  await startHookServer(apiPort);
   installWrapper();
   migrateFromSettingsHooks();
 
   // Register sandbox backends before PTY handlers so spawns can resolve them.
   registerSandboxProviders();
 
-  registerProjectHandlers(mainWindow);
+  registerProjectHandlers();
   registerGitHandlers();
-  registerPtyHandlers(mainWindow);
+  registerPtyHandlers();
   registerTaskHandlers();
   registerWorktreeHandlers();
   registerHookHandlers();
   registerSandboxHandlers();
   registerSettingsHandlers();
   registerScriptHandlers();
-  registerPlanHandlers(mainWindow);
+  registerPlanHandlers();
   registerHealthHandlers();
   registerGithubHandlers();
   registerLinearHandlers();
-  registerDiffPanelHandlers(mainWindow);
+  registerDiffPanelHandlers();
   registerAnalysisHandlers();
-  registerChatHandlers(mainWindow);
-  registerDecisionHandlers(mainWindow);
-  initCliPanels(mainWindow);
-  setLensAnnouncer((change) => typedPush(mainWindow, 'lens:changed', change));
-  typedHandle('window:zoom', (direction) => zoomWindow(mainWindow, direction));
+  registerChatHandlers();
+  registerDecisionHandlers();
+  registerOuidHandlers();
+  initCliPanels();
+  setLensAnnouncer((change) => typedPush('lens:changed', change));
 }
 
-export function cleanupIpc(): void {
-  chatHost.killAll();
-  cleanupAllPtys();
+export async function cleanupIpc(): Promise<void> {
   cleanupSandboxProviders();
   cleanupPlanWatchers();
-  stopHookServer();
+  await stopHookServer();
 }

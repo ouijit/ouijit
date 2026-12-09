@@ -8,7 +8,6 @@
  */
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as http from 'node:http';
-import type { BrowserWindow } from 'electron';
 
 import { startHookServer, stopHookServer } from '../hookServer';
 import { getApiPort } from '../apiPort';
@@ -74,14 +73,6 @@ vi.mock('../cliPanels', () => ({
   cliPanelRequest: vi.fn(async () => ({ ok: true, panels: [] })),
 }));
 
-const mockSend = vi.fn();
-function mockWindow(): BrowserWindow {
-  return {
-    isDestroyed: () => false,
-    webContents: { send: mockSend },
-  } as unknown as BrowserWindow;
-}
-
 interface Response {
   status: number;
   body: Record<string, unknown>;
@@ -121,10 +112,9 @@ function request(method: string, path: string, token?: string, body?: Record<str
 }
 
 beforeEach(async () => {
-  mockSend.mockClear();
   revokeAllTokens();
   getPtyTaskContextMock.mockReturnValue(null);
-  await startHookServer(mockWindow());
+  await startHookServer();
 });
 
 afterEach(async () => {
@@ -302,7 +292,7 @@ describe('theme routes', () => {
       tokens: { '--color-accent': '#ff2d55' },
     });
     expect(good.status).toBe(200);
-    expect(vi.mocked(typedPush)).toHaveBeenCalledWith(expect.anything(), 'cli:theme-changed');
+    expect(vi.mocked(typedPush)).toHaveBeenCalledWith('cli:theme-changed');
 
     // Preference validation: unknown custom id 404s, presets and built-ins work.
     expect((await request('PUT', '/api/themes/preference', token, { preference: 'custom:nope' })).status).toBe(404);

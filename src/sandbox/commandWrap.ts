@@ -1,4 +1,3 @@
-import type { BrowserWindow } from 'electron';
 import { issueCommandToken, revokeCommandToken } from '../apiAuth';
 import { getApiPort } from '../apiPort';
 import { typedPush } from '../ipc/helpers';
@@ -19,7 +18,6 @@ export interface WrappedCommand extends SandboxLaunch {
  * the terminal's own token: that one is host-scoped.
  */
 export async function wrapCommand(
-  window: BrowserWindow,
   ptyId: string,
   backend: SandboxBackendId,
   argv: string[],
@@ -43,11 +41,11 @@ export async function wrapCommand(
   const token = issueCommandToken(ptyId);
   const env = { ...prepared.env, OUIJIT_API_TOKEN: token };
   const wrapped = await provider.wrapLaunch({ file, args, env }, { ...spawn, cwd: prepared.cwd });
-  typedPush(window, 'terminal-sandbox', { ptyId, sandboxProvider: backend });
+  typedPush('terminal-sandbox', { ptyId, sandboxProvider: backend });
   return { ...wrapped, cwd: prepared.cwd, token };
 }
 
-export function releaseCommand(window: BrowserWindow, ptyId: string, token: string): void {
+export function releaseCommand(ptyId: string, token: string): void {
   if (!revokeCommandToken(ptyId, token)) return;
-  typedPush(window, 'terminal-sandbox', { ptyId, sandboxProvider: getSessionSpawnContext(ptyId)?.sandbox?.provider });
+  typedPush('terminal-sandbox', { ptyId, sandboxProvider: getSessionSpawnContext(ptyId)?.sandbox?.provider });
 }
