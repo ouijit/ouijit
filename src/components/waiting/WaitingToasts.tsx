@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { useWaitingStore, type Waiting } from '../../stores/waitingStore';
 import { focusTerminal } from '../navigation';
 import { isHomeChat } from '../../stores/homeChatStore';
@@ -12,7 +11,7 @@ import { moveTitle, useMovesOwnTask, useTaskName, waitingActions } from './waiti
 
 /**
  * What agents left that is shown nowhere on screen, until it is answered or its
- * toast is closed: one at a time, in the corner, clear of any message box.
+ * toast is closed: one at a time.
  */
 export function WaitingToasts() {
   const items = useToasted();
@@ -20,15 +19,12 @@ export function WaitingToasts() {
   const shown = Math.max(0, Math.min(index, items.length - 1));
   const item = items[shown];
   if (!item) return null;
-  return createPortal(
-    <div className="fixed top-[60px] right-4 z-[1001]">
-      <WaitingToast
-        key={item.id}
-        item={item}
-        stepper={items.length > 1 && <Stepper at={shown} count={items.length} onStep={setIndex} />}
-      />
-    </div>,
-    document.body,
+  return (
+    <WaitingToast
+      key={item.id}
+      item={item}
+      stepper={items.length > 1 && <Stepper at={shown} count={items.length} onStep={setIndex} />}
+    />
   );
 }
 

@@ -10,7 +10,6 @@ import { TitleBar } from './components/TitleBarReact';
 import { Sidebar } from './components/SidebarReact';
 import { MainView } from './components/MainView';
 import { ToastContainer } from './components/ui/ToastContainer';
-import { WaitingToasts } from './components/waiting/WaitingToasts';
 import { AddProjectDialog, type AddProjectResult, type AddProjectStep } from './components/dialogs/AddProjectDialog';
 import { ADD_PROJECT_EVENT, type ProjectSourceKind } from './components/projectSources';
 import { InitGitRepoDialog } from './components/dialogs/InitGitRepoDialog';
@@ -302,7 +301,6 @@ export function App() {
           sidebar, so placed first it would swallow the sidebar's buttons. */}
       <Sidebar onAddProject={handleAddProject} onCloneSelect={handleCloneSelect} />
       <ToastContainer />
-      <WaitingToasts />
       {addProjectStep && <AddProjectDialog initialStep={addProjectStep} onClose={handleAddProjectClose} />}
       {gitInitPath && <InitGitRepoDialog folderPath={gitInitPath} onClose={handleGitInitClose} />}
       {whatsNew && (

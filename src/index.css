@@ -210,7 +210,7 @@ textarea,
 
 @keyframes toast-in {
   0% {
-    transform: translateY(12px) scale(0.96);
+    transform: translateY(-12px) scale(0.96);
     opacity: 0;
   }
   100% {
