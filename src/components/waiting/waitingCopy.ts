@@ -45,7 +45,7 @@ export function moveTitle(item: Extract<Waiting, { kind: 'move' }>, taskName: st
 /** What an ask asks, after the asker's name. */
 export function askHeadline(ask: PendingAsk): string {
   if (ask.url) return 'asks to open this page';
-  return ask.shell ? `asks to open a shell ${askPlace(ask)}` : `asks to run this ${askPlace(ask)}`;
+  return ask.shell ? 'asks to open a shell' : 'asks to run this';
 }
 
 /** Where an item runs and what running it privately keeps back, and what its script was not seen to be. */

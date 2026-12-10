@@ -45,28 +45,7 @@ export function WaitingCard({
   const title =
     item.kind === 'move' ? moveTitle(item, taskName) : `${ownHome ? 'Chat' : asker.name} ${askHeadline(item.ask)}`;
   return (
-    <DecisionCard
-      data-chat-decision
-      title={title}
-      actions={
-        <>
-          {stepper}
-          {actions.map((action, index) => (
-            <button
-              key={action.key}
-              type="button"
-              className={index === actions.length - 1 ? 'btn-primary btn-compact' : 'btn-secondary btn-compact'}
-              onClick={() => {
-                onAnswer?.();
-                action.act();
-              }}
-            >
-              {action.label}
-            </button>
-          ))}
-        </>
-      }
-    >
+    <DecisionCard data-chat-decision title={title} actions={stepper || undefined}>
       {(item.kind === 'ask' || item.command) && (
         <Command text={item.kind === 'ask' ? (item.ask.url ?? item.ask.command) : item.command} />
       )}
@@ -79,15 +58,30 @@ export function WaitingCard({
           {risks.length > 0 && <span className="text-error"> {risks.join('. ')}.</span>}
         </div>
       )}
-      {item.kind === 'ask' && item.ask.file && (
-        <button
-          type="button"
-          className="self-start text-[12px] text-text-tertiary hover:text-text-primary transition-colors duration-100"
-          onClick={() => setReviewing(true)}
-        >
-          Review script
-        </button>
-      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {[...actions].reverse().map((action, index) => (
+          <button
+            key={action.key}
+            type="button"
+            className={index === 0 ? 'btn-primary btn-compact' : 'btn-secondary btn-compact'}
+            onClick={() => {
+              onAnswer?.();
+              action.act();
+            }}
+          >
+            {action.label}
+          </button>
+        ))}
+        {item.kind === 'ask' && item.ask.file && (
+          <button
+            type="button"
+            className="ml-auto text-[12px] text-text-tertiary hover:text-text-primary transition-colors duration-100"
+            onClick={() => setReviewing(true)}
+          >
+            Review script
+          </button>
+        )}
+      </div>
       {reviewing && <ReviewDialog item={item} onClose={() => setReviewing(false)} />}
     </DecisionCard>
   );
