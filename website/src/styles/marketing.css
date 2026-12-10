@@ -320,6 +320,26 @@ body.marketing .btn-secondary:hover {
   color: var(--color-text-primary);
 }
 
+/* Inside an app window the buttons are the app's, not the site's. */
+body.marketing .app-window .btn-secondary {
+  background: var(--color-background-secondary);
+}
+
+body.marketing .app-window .btn-secondary:hover {
+  background: var(--color-background-tertiary);
+}
+
+/* global.css gives the site's scrollers native bars with !important; the app's
+   panes have none at rest. */
+body.marketing .app-window * {
+  scrollbar-width: none;
+}
+
+body.marketing .app-window ::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+}
+
 /* --- Hero workspace scene --- */
 .hero-scene {
   padding: 0 0 100px;
@@ -360,9 +380,63 @@ body.marketing .app-markdown h4 {
   font-weight: 500;
 }
 
+/* The homepage's hero sits close above its window, so more of the window is
+   on screen on landing. */
+.hero.hero--home {
+  padding-top: 80px;
+  padding-bottom: 32px;
+}
+
+body.marketing .hero-replay {
+  margin-top: 16px;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 0.9375rem;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease, color var(--transition-fast);
+}
+
+body.marketing .hero-replay[data-shown] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.hero-scene [data-waiting-area] {
+  animation: hero-ask-rise 0.35s ease-out;
+}
+
+.hero-scene .panel-tab-enter {
+  animation: hero-tab-open 0.25s ease-out;
+}
+
+@keyframes hero-tab-open {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+@keyframes hero-ask-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-scene [data-waiting-area],
+  .hero-scene .panel-tab-enter {
+    animation: none;
+  }
+}
+
 /* --- Full app window mock (hero scene) --- */
 .app-window-frame {
-  max-width: calc(1240px + 2 * var(--content-padding));
+  max-width: calc(1282px + 2 * var(--content-padding));
   margin: 0 auto;
   padding: 0 var(--content-padding);
 }
@@ -420,11 +494,11 @@ body.marketing .app-markdown h4 {
    for are native chrome — the window's own blur never reaches them. */
 .app-window-lights {
   position: absolute;
-  top: 28px;
-  left: 17px;
+  top: 27px;
+  left: 16px;
   z-index: 400;
   display: flex;
-  gap: 8px;
+  gap: 9px;
 }
 
 /* Covers the window, titlebar included, the way the app's palette covers the
@@ -444,8 +518,8 @@ body.marketing .app-markdown h4 {
 }
 
 .app-window-lights span {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
 }
 
@@ -475,7 +549,7 @@ body.marketing .cta-docs-link:hover span {
 
 /* --- Supported agents --- */
 .home-agents {
-  max-width: 960px;
+  max-width: 1160px;
   margin: 0 auto;
   padding: 96px var(--content-padding) 48px;
   text-align: center;
@@ -502,7 +576,7 @@ body.marketing .cta-docs-link:hover span {
   padding: 0;
   margin: 0 0 32px;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -561,9 +635,32 @@ body.marketing .home-agents-footnote a:hover {
   color: #f5f5f7;
 }
 
+@media (max-width: 1000px) {
+  .home-agents-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .home-agents-grid li {
+    grid-column: span 2;
+  }
+
+  .home-agents-grid li:nth-child(4) {
+    grid-column: 2 / span 2;
+  }
+}
+
 @media (max-width: 768px) {
   .home-agents-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-agents-grid li,
+  .home-agents-grid li:nth-child(4) {
+    grid-column: auto;
+  }
+
+  .home-agents-grid li:last-child {
+    grid-column: 1 / -1;
   }
 
 }
@@ -1906,7 +2003,8 @@ body.marketing .feature-end-link {
 }
 
 /* Review section */
-.home-review {
+.home-review,
+.home-following {
   max-width: 1200px;
   margin: 0 auto;
   padding: 140px var(--content-padding) 48px;
@@ -1964,7 +2062,8 @@ body.marketing .feature-end-link {
 }
 
 @media (max-width: 999px) {
-  .home-review {
+  .home-review,
+  .home-following {
     padding: 80px var(--content-padding) 24px;
   }
 

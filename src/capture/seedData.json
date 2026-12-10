@@ -88,6 +88,30 @@
       "branch": "reports-csv-export-105",
       "githubPrNumber": 105,
       "surface": "terminal"
+    },
+    {
+      "name": "Add CSV export to invoices table",
+      "status": "in_review",
+      "prompt": "Export the invoices table as CSV, with the filters that are applied.",
+      "branch": "invoices-csv-export-126",
+      "mergeTarget": "main",
+      "surface": "chat"
+    },
+    {
+      "name": "Add per-row selection to invoices",
+      "status": "in_progress",
+      "prompt": "Let rows in the invoices table be selected one at a time, with a header checkbox for the page.",
+      "branch": "invoices-row-selection-127",
+      "mergeTarget": "main",
+      "surface": "chat"
+    },
+    {
+      "name": "Refactor billing webhook router",
+      "status": "in_progress",
+      "prompt": "Route billing webhooks by event type, and record each delivery so a retry is not handled twice.",
+      "branch": "billing-webhook-router-128",
+      "mergeTarget": "main",
+      "surface": "chat"
     }
   ],
   "hooks": [

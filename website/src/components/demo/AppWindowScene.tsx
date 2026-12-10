@@ -12,7 +12,7 @@ import { MockPlanPanel, MockPreviewPanel, MockDiffPanel } from './MockPanels';
 import { MockPullRequests } from './MockPullRequests';
 import { MockAnalysis } from './MockAnalysis';
 import { MockCommandPalette } from './MockCommandPalette';
-import { MockSidebar, DEMO_WAITING, type DemoPage } from './MockSidebar';
+import { MockSidebar, DEMO_WAITING, HORIZON, type DemoPage, type DemoProject } from './MockSidebar';
 import {
   STACK_TERMINALS,
   type PanelKind,
@@ -35,11 +35,11 @@ const PR_BY_TASK: Record<number, number> = { 99: 486, 98: 482, 95: 479 };
 const CANVAS_WIDTH = 1240;
 const CANVAS_HEIGHT = 800;
 const MIN_SCALE = 0.62;
-/** The app places its pages and stacks 82px down the window, under a 60px title bar. */
-const PAGE_TOP = 22;
+/** The app places its pages and stacks 71px down the window, under a 60px title bar. */
+export const PAGE_TOP = 11;
 
 const PAGE_TITLES: Record<DemoPage, string> = { board: 'Board', prs: 'Pull requests', analysis: 'Analysis' };
-const SQUARE_BTN =
+export const SQUARE_BTN =
   'w-9 h-9 flex items-center justify-center bg-background-secondary glass-bevel relative border border-bezel rounded-[14px] text-text-secondary ml-3 transition-all duration-150 ease-out hover:bg-background-tertiary hover:text-text-primary [&>svg]:w-5 [&>svg]:h-5';
 /** The sidebar and search buttons left of the project name: no bevel and no
  *  border, so they read as titlebar chrome rather than as controls. */
@@ -154,9 +154,9 @@ export default function AppWindowScene() {
           }}
         >
           <div className="app-window-lights" aria-hidden="true">
-            <span style={{ background: '#ff5f57' }} />
-            <span style={{ background: '#febc2e' }} />
-            <span style={{ background: '#28c840' }} />
+            <span style={{ background: '#ff5c60' }} />
+            <span style={{ background: '#fac800' }} />
+            <span style={{ background: '#35c759' }} />
           </div>
           <div className="flex h-full min-h-0">
             {sidebarOpen && (
@@ -376,7 +376,7 @@ export default function AppWindowScene() {
   );
 }
 
-function ProjectAvatar({ size }: { size: number }) {
+export function ProjectAvatar({ size, project = HORIZON }: { size: number; project?: DemoProject }) {
   return (
     <span
       className="flex items-center justify-center shrink-0 overflow-hidden rounded-md font-bold text-white"
@@ -384,11 +384,11 @@ function ProjectAvatar({ size }: { size: number }) {
         width: size,
         height: size,
         fontSize: size >= 40 ? 14 : 12,
-        background: '#e9679f',
+        background: project.color,
         textShadow: '0 1px 2px rgba(0, 0, 0, 0.2)',
       }}
     >
-      HO
+      {project.initials}
     </span>
   );
 }

@@ -1,0 +1,109 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Invoices · horizon</title>
+<style>
+  * { margin: 0; box-sizing: border-box; }
+  ::-webkit-scrollbar { display: none; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    background: #0e0f12; color: #dddee3; min-height: 100vh; font-size: 13px; line-height: 16px;
+    -webkit-font-smoothing: antialiased;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 20px; border-bottom: 1px solid #ffffff0f;
+  }
+  .mark {
+    width: 20px; height: 20px; border-radius: 5px; background: #2a2c33;
+    color: #e6e7eb; font-size: 11px; font-weight: 700;
+    display: grid; place-items: center;
+  }
+  .crumb { color: #83858e; }
+  .crumb b { color: #dddee3; font-weight: 550; }
+  .spacer { flex: 1; }
+  .avatar {
+    width: 22px; height: 22px; border-radius: 50%; background: #3b4252; color: #d5d8e0;
+    font-size: 9px; font-weight: 600; display: grid; place-items: center;
+  }
+  main { padding: 22px 20px; }
+  .head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  h1 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+  .count { color: #6d6f78; font-size: 13px; }
+  .bar { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+  .chip {
+    padding: 4px 9px; border-radius: 6px; border: 1px solid #ffffff14; background: #131418;
+    color: #b9bbc2; font-size: 12px; white-space: nowrap;
+  }
+  .chip span { color: #6d6f78; }
+  .button {
+    padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 550; white-space: nowrap;
+    border: 1px solid #ffffff1a; background: #1a1b20; color: #dddee3; display: flex; align-items: center; gap: 6px;
+  }
+  .button svg { width: 13px; height: 13px; }
+  .selection {
+    display: flex; align-items: center; gap: 10px; padding: 7px 10px; margin-bottom: 8px;
+    border-radius: 7px; background: #5f9bf51a; color: #a9c7f7; font-size: 12px;
+  }
+  .selection b { font-weight: 600; color: #cfe0fb; }
+  .selection a { color: #a9c7f7; text-decoration: none; margin-left: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th {
+    text-align: left; font-weight: 500; font-size: 11.5px; color: #6d6f78;
+    padding: 7px 8px; border-bottom: 1px solid #ffffff0f; white-space: nowrap;
+  }
+  td { padding: 9px 8px; border-bottom: 1px solid #ffffff0a; white-space: nowrap; }
+  tr.on td { background: #5f9bf50d; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .id { color: #9a9ca4; font-variant-numeric: tabular-nums; }
+  .muted { color: #83858e; }
+  .box {
+    width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid #ffffff33; display: grid; place-items: center;
+  }
+  .box.on { background: #5f9bf5; border-color: #5f9bf5; }
+  .box.some { background: #5f9bf5; border-color: #5f9bf5; }
+  .box.on::after { content: ''; width: 7px; height: 4px; border: 1.6px solid #0b1018; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+  .box.some::after { content: ''; width: 7px; height: 1.6px; background: #0b1018; }
+  .pill { font-size: 11px; font-weight: 550; padding: 2px 7px; border-radius: 99px; }
+  .paid { background: #3fb9501f; color: #7dd68a; }
+  .open { background: #ffffff0f; color: #b9bbc2; }
+  .late { background: #f0525214; color: #f08a8a; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="mark">h</div>
+    <span class="crumb">Billing / <b>Invoices</b></span>
+    <div class="spacer"></div>
+    <div class="avatar">MK</div>
+  </header>
+  <main>
+    <div class="head"><h1>Invoices</h1><span class="count">248</span></div>
+    <div class="bar">
+      <span class="chip"><span>Status</span> Any</span>
+      <span class="chip"><span>Issued</span> Last 30 days</span>
+      <div class="spacer"></div>
+      <span class="button"><svg viewBox="0 0 256 256" fill="currentColor"><path d="M224 152v56a16 16 0 0 1-16 16H48a16 16 0 0 1-16-16v-56a8 8 0 0 1 16 0v56h160v-56a8 8 0 0 1 16 0Zm-101.66 5.66a8 8 0 0 0 11.32 0l40-40a8 8 0 0 0-11.32-11.32L136 132.69V40a8 8 0 0 0-16 0v92.69l-26.34-26.35a8 8 0 0 0-11.32 11.32Z"/></svg>Export CSV</span>
+    </div>
+    <div class="selection"><b>2 selected</b> on this page<a>Clear</a></div>
+    <table>
+      <thead><tr><th style="width:22px"><div class="box some"></div></th><th>Invoice</th><th>Customer</th><th>Due</th><th>Status</th><th class="num">Amount</th></tr></thead>
+      <tbody>
+        <tr class="on"><td><div class="box on"></div></td><td class="id">INV-2041</td><td>Northwind Labs</td><td class="muted">Dec 12</td><td><span class="pill open">Open</span></td><td class="num">$4,200.00</td></tr>
+        <tr><td><div class="box"></div></td><td class="id">INV-2040</td><td>Acme Freight</td><td class="muted">Dec 10</td><td><span class="pill paid">Paid</span></td><td class="num">$1,180.50</td></tr>
+        <tr class="on"><td><div class="box on"></div></td><td class="id">INV-2039</td><td>Halcyon Studio</td><td class="muted">Dec 3</td><td><span class="pill late">Overdue</span></td><td class="num">$860.00</td></tr>
+        <tr><td><div class="box"></div></td><td class="id">INV-2038</td><td>Blue Harbor</td><td class="muted">Nov 30</td><td><span class="pill paid">Paid</span></td><td class="num">$12,450.00</td></tr>
+        <tr><td><div class="box"></div></td><td class="id">INV-2037</td><td>Fieldstone Co.</td><td class="muted">Nov 28</td><td><span class="pill paid">Paid</span></td><td class="num">$3,075.00</td></tr>
+        <tr><td><div class="box"></div></td><td class="id">INV-2036</td><td>Larkspur Health</td><td class="muted">Nov 26</td><td><span class="pill open">Open</span></td><td class="num">$2,640.00</td></tr>
+        <tr><td><div class="box"></div></td><td class="id">INV-2035</td><td>Quarry &amp; Pine</td><td class="muted">Nov 21</td><td><span class="pill paid">Paid</span></td><td class="num">$945.20</td></tr>
+        <tr><td><div class="box"></div></td><td class="id">INV-2034</td><td>Meridian Works</td><td class="muted">Nov 19</td><td><span class="pill paid">Paid</span></td><td class="num">$7,300.00</td></tr>
+        <tr><td><div class="box"></div></td><td class="id">INV-2033</td><td>Tidewater Supply</td><td class="muted">Nov 14</td><td><span class="pill paid">Paid</span></td><td class="num">$1,512.75</td></tr>
+        <tr><td><div class="box"></div></td><td class="id">INV-2032</td><td>Orchard Analytics</td><td class="muted">Nov 12</td><td><span class="pill paid">Paid</span></td><td class="num">$5,980.00</td></tr>
+        <tr><td><div class="box"></div></td><td class="id">INV-2031</td><td>Copperline</td><td class="muted">Nov 7</td><td><span class="pill paid">Paid</span></td><td class="num">$2,210.00</td></tr>
+        <tr><td><div class="box"></div></td><td class="id">INV-2030</td><td>Granite Peak</td><td class="muted">Nov 5</td><td><span class="pill paid">Paid</span></td><td class="num">$640.00</td></tr>
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>
