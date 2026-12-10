@@ -303,6 +303,9 @@ export class ClaudeStream {
   }
 
   private reportBackground(): void {
+    // A resumed agent comes back under the id it ended with, so its time starts again.
+    const listed = new Set(this.backgroundTasks.map((task) => String(task.task_id)));
+    for (const id of this.agentsSeen.keys()) if (!listed.has(id)) this.agentsSeen.delete(id);
     this.sink.session({
       background: this.backgroundTasks
         .filter((task) => !task.ambient && !task.parent_task_id)
