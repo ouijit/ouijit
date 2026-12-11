@@ -22,6 +22,10 @@ function readUuids(message: Json): string[] {
   return typeof message.user_message_uuid === 'string' ? [message.user_message_uuid] : [];
 }
 
+function runOf(task: Json): string {
+  return str(task.run_id) ?? String(task.task_id);
+}
+
 function contextOf(message: Json): { tokens: number; model: string | undefined } {
   const usage = (message.usage ?? {}) as Json;
   const tokens =
@@ -41,7 +45,8 @@ export class ClaudeStream {
   private readonly subagents = new Map<string, SubagentNode>();
   /** Background shells, from when each started, for its time and the line that marks its end. */
   private readonly shells = new Map<string, Omit<ChatBackgroundTask, 'id' | 'kind'>>();
-  private readonly agentsSeen = new Map<string, Omit<ChatBackgroundTask, 'id' | 'kind'>>();
+  /** By run: Claude resumes an agent under the id it ended with, as a new run. */
+  private readonly agentRuns = new Map<string, Omit<ChatBackgroundTask, 'id' | 'kind'>>();
   /** The list as Claude last reported it. */
   private backgroundTasks: Json[] = [];
   /**
@@ -249,18 +254,27 @@ export class ClaudeStream {
           });
           // The list can name a task before its start does.
           if (this.backgroundTasks.some((task) => String(task.task_id) === id)) this.reportBackground();
-        } else if (str(message.tool_use_id)) {
-          const node: SubagentNode = {
-            id: `claude-task-${String(message.task_id)}`,
-            kind: 'subagent',
-            parentId: `claude-tool-${String(message.tool_use_id)}`,
-            createdAt: Date.now(),
-            title: String(message.description ?? 'Subagent'),
-            agentType: str(message.subagent_type),
-            status: 'running',
-          };
-          this.subagents.set(String(message.task_id), node);
-          this.sink.node(node);
+        } else {
+          const toolUseId = str(message.tool_use_id);
+          // A resumed agent keeps the description it was first given; the message resuming it names the new work.
+          const title =
+            (toolUseId && this.transcript.sentSummaryOf(toolUseId)) || String(message.description ?? 'Subagent');
+          const run = runOf(message);
+          this.agentRuns.set(run, { description: title, startedAt: this.agentRuns.get(run)?.startedAt ?? Date.now() });
+          if (toolUseId) {
+            const node: SubagentNode = {
+              id: `claude-task-${String(message.task_id)}`,
+              kind: 'subagent',
+              parentId: `claude-tool-${toolUseId}`,
+              createdAt: Date.now(),
+              title,
+              agentType: str(message.subagent_type),
+              status: 'running',
+            };
+            this.subagents.set(String(message.task_id), node);
+            this.sink.node(node);
+          }
+          if (this.backgroundTasks.some((task) => runOf(task) === run)) this.reportBackground();
         }
         return;
       case 'task_notification': {
@@ -303,23 +317,28 @@ export class ClaudeStream {
   }
 
   private reportBackground(): void {
-    // A resumed agent comes back under the id it ended with, so its time starts again.
-    const listed = new Set(this.backgroundTasks.map((task) => String(task.task_id)));
-    for (const id of this.agentsSeen.keys()) if (!listed.has(id)) this.agentsSeen.delete(id);
+    const runs = new Set(this.backgroundTasks.map(runOf));
+    for (const run of this.agentRuns.keys()) if (!runs.has(run)) this.agentRuns.delete(run);
     this.sink.session({
       background: this.backgroundTasks
         .filter((task) => !task.ambient && !task.parent_task_id)
         .map((task) => {
           const id = String(task.task_id);
-          const shell = task.task_type === 'local_bash';
-          const seen = shell ? this.shells : this.agentsSeen;
-          const toolUseId = str(task.tool_use_id) ?? seen.get(id)?.toolCallId?.replace(/^claude-tool-/, '');
-          const raw = String(task.description ?? '');
-          const description = shell ? this.shellTitle(raw, toolUseId) : raw;
-          if (shell) this.listed.add(id);
-          const known = seen.get(id) ?? { description, startedAt: Date.now() };
-          seen.set(id, { ...known, description });
-          return { id, kind: shell ? ('shell' as const) : ('agent' as const), ...known, description };
+          if (task.task_type !== 'local_bash') {
+            const run = runOf(task);
+            const known = this.agentRuns.get(run) ?? {
+              description: String(task.description ?? ''),
+              startedAt: Date.now(),
+            };
+            this.agentRuns.set(run, known);
+            return { id, kind: 'agent' as const, ...known };
+          }
+          const toolUseId = str(task.tool_use_id) ?? this.shells.get(id)?.toolCallId?.replace(/^claude-tool-/, '');
+          const description = this.shellTitle(String(task.description ?? ''), toolUseId);
+          this.listed.add(id);
+          const known = this.shells.get(id) ?? { description, startedAt: Date.now() };
+          this.shells.set(id, { ...known, description });
+          return { id, kind: 'shell' as const, ...known, description };
         }),
     });
   }
