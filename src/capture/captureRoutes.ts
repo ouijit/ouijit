@@ -4,12 +4,14 @@
  * handlers before they read the request.
  */
 
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { typedPush } from '../ipc/helpers';
 import { captureShot } from '../cliPanels';
 import { saveLens } from '../lens/config';
 import { postDiffLens } from '../lens/worktreeSubject';
 import { isCaptureMode } from './captureMode';
+import { conversationDir } from '../chat/homeChat';
 import type { CaptureNavigatePayload } from './types';
 
 export interface CaptureHandlerContext {
@@ -37,6 +39,16 @@ async function stageDiffLens(payload: CaptureNavigatePayload): Promise<void> {
   );
 }
 
+/** Writes the conversation's plan where its agent would have, and tells the renderer where that is. */
+async function stageHomeChatPlan(payload: CaptureNavigatePayload): Promise<void> {
+  const plan = payload.homeChat?.plan;
+  if (!plan) return;
+  const dir = conversationDir(payload.homeChat!.info.id);
+  await fs.promises.mkdir(dir, { recursive: true });
+  plan.path = path.join(dir, plan.filename);
+  await fs.promises.writeFile(plan.path, plan.markdown);
+}
+
 export async function handleCaptureNavigate(ctx: CaptureHandlerContext): Promise<{ ok: true }> {
   if (!isCaptureMode()) throw new Error('Capture mode disabled');
   const payload = ctx.body as unknown as CaptureNavigatePayload;
@@ -44,6 +56,7 @@ export async function handleCaptureNavigate(ctx: CaptureHandlerContext): Promise
     throw new Error('Missing scene in body');
   }
   await stageDiffLens(payload);
+  await stageHomeChatPlan(payload);
   typedPush('capture:navigate', payload);
   return { ok: true };
 }
@@ -69,6 +82,7 @@ export async function handleCaptureSnapshot(
     throw new Error('Missing absolute outPath');
   }
   await stageDiffLens(body.payload);
+  await stageHomeChatPlan(body.payload);
   typedPush('capture:navigate', body.payload);
   await new Promise((r) => setTimeout(r, body.settleMs ?? 800));
   const shot = await captureShot({ outPath: body.outPath, mode: body.mode ?? 'native' });

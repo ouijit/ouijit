@@ -143,6 +143,12 @@ export class ClaudeTranscript {
     return this.tools.get(toolUseId)?.command;
   }
 
+  /** What a SendMessage call said it asks of the agent it resumes. */
+  sentSummaryOf(toolUseId: string): string | undefined {
+    const tool = this.tools.get(toolUseId);
+    return tool?.name === 'SendMessage' ? str((tool.input as Json | undefined)?.summary) : undefined;
+  }
+
   constructor(private readonly sink: Pick<DriverSink, 'node' | 'append'>) {}
 
   private now(): number {

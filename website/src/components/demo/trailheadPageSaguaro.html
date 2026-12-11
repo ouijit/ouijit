@@ -1,0 +1,384 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Wasson Peak Trail · trailhead</title>
+<style>
+  @font-face { font-family: 'Rammetto'; src: url('__RAMMETTO__') format('woff2'); font-weight: 400; }
+  @font-face { font-family: 'Overpass'; src: url('__OVERPASS__') format('woff2'); font-weight: 100 900; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  ::-webkit-scrollbar { display: none; }
+  :root {
+    color-scheme: dark;
+    --midnight: #121630; --violet: #4b447a; --ember: #de7a3c; --cactus: #18231f; --cream: #efe3c4; --mat: #232746;
+    --muted: #a9a8c9; --hair: rgba(239, 227, 196, 0.14);
+    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  }
+  body {
+    background: var(--midnight); color: var(--cream); font-family: 'Overpass', sans-serif; font-size: 14px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums lining-nums;
+  }
+  p { text-wrap: pretty; }
+  .sep { display: inline-block; width: 3px; height: 3px; border-radius: 50%; background: currentColor; vertical-align: 0.28em; margin: 0 0.55em; opacity: 0.6; }
+  .caps { font-weight: 800; font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; }
+
+  .top { display: flex; align-items: center; gap: 10px; padding: var(--s3) var(--s4); }
+  .patch { width: 26px; height: 32px; flex: none; }
+  .word { font-family: 'Rammetto', serif; font-size: 15px; letter-spacing: 0.01em; line-height: 1; padding-top: 2px; }
+  .top .caps { margin-left: auto; color: var(--muted); white-space: nowrap; }
+
+  .print { margin: 0 var(--s4); background: var(--mat); padding: 5px; }
+  .scene { position: relative; }
+  .scene svg { display: block; width: 100%; height: auto; }
+  .title { position: absolute; left: 5%; top: 6.5%; color: var(--cream); }
+  .title .caps { display: block; font-size: clamp(10px, 2.3vw, 12.5px); letter-spacing: 0.34em; margin-bottom: 2px; }
+  .title h1 { font-family: 'Rammetto', serif; font-weight: 400; font-size: clamp(44px, 12.4vw, 66px); line-height: 0.9; letter-spacing: -0.012em; }
+
+  .title h1 { font-size: clamp(34px, 9.4vw, 52px); line-height: 0.92; }
+  .plate { color: var(--cream); padding: var(--s3) 9px var(--s2); }
+  .plate .name { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); padding-bottom: 10px; border-bottom: 1px solid var(--hair); }
+  .plate .name b { font-family: 'Rammetto', serif; font-weight: 400; font-size: 14.5px; letter-spacing: 0.01em; }
+  .plate .name .caps { color: var(--ember); white-space: nowrap; font-size: 10px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); padding-top: 10px; }
+  .stats > div { min-width: 0; padding-left: var(--s3); border-left: 1px solid var(--hair); }
+  .stats > div:first-child { padding-left: 0; border-left: 0; }
+  .stats .caps { font-size: 9.5px; color: var(--muted); }
+  .stats .v { font-family: 'Rammetto', serif; font-size: 20px; line-height: 1.2; white-space: nowrap; }
+  .stats .v small { font-family: 'Overpass', sans-serif; font-size: 11px; font-weight: 800; margin-left: 0.18em; color: var(--ember); }
+
+  .meta { margin: var(--s3) var(--s4) 0; color: var(--muted); font-size: 13px; }
+  .meta b { color: var(--cream); font-weight: 700; }
+
+  .mapprint { margin: var(--s5) var(--s4) 0; background: var(--mat); padding: 5px; }
+  #map { display: block; width: 100%; height: auto; }
+  svg text { font-family: 'Overpass', sans-serif; }
+
+  section { margin: var(--s6) var(--s4) 0; }
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
+  h2 { font-family: 'Rammetto', serif; font-weight: 400; font-size: 21px; line-height: 1.1; letter-spacing: 0.005em; }
+  .readout { font-size: 12.5px; font-weight: 700; color: var(--cream); white-space: nowrap; }
+  .readout .sep { background: var(--ember); opacity: 1; }
+  #profile { display: block; width: 100%; height: auto; margin-top: var(--s3); cursor: crosshair; touch-action: none; }
+
+  .notes { list-style: none; margin-top: var(--s3); }
+  .notes li { display: grid; grid-template-columns: 92px 1fr; gap: var(--s3); padding: var(--s3) 0; border-top: 1px solid var(--hair); }
+  .notes .caps { color: var(--ember); padding-top: 3px; }
+  .notes b { display: block; font-weight: 800; font-size: 14.5px; }
+  .notes p { color: var(--muted); margin-top: 2px; }
+  footer { margin: var(--s4) var(--s4) var(--s6); padding-top: var(--s3); border-top: 1px solid var(--hair); color: var(--muted); font-size: 12px; }
+  @media (max-width: 480px) {
+    .stats .v { font-size: 16px; }
+    .stats > div { padding-left: 8px; }
+    .stats .caps { font-size: 8.5px; letter-spacing: 0.12em; }
+    .notes li { grid-template-columns: 1fr; gap: 4px; }
+    .notes .caps { padding-top: 0; }
+  }
+
+  .stamp { position: absolute; right: 23%; top: 6%; width: 22%; aspect-ratio: 1; transform: rotate(-14deg); pointer-events: none; }
+  .stamp svg { display: block; width: 100%; height: 100%; overflow: visible; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <svg class="patch" viewBox="0 0 26 32" aria-hidden="true">
+      <path d="M1 12.5a12 11.5 0 0 1 24 0V31H1Z" fill="#efe3c4"/>
+      <clipPath id="pc"><path d="M3 12.6a10 9.6 0 0 1 20 0V29H3Z"/></clipPath>
+      <mask id="pm"><circle cx="17.5" cy="9.5" r="3" fill="#fff"/><circle cx="19" cy="8.4" r="2.6" fill="#000"/></mask>
+      <g clip-path="url(#pc)">
+        <rect width="26" height="32" fill="#121630"/>
+        <circle cx="17.5" cy="9.5" r="3" fill="#efe3c4" mask="url(#pm)"/>
+        <circle cx="7" cy="8" r=".45" fill="#efe3c4"/><circle cx="11" cy="5.5" r=".35" fill="#efe3c4"/><circle cx="21" cy="14" r=".35" fill="#efe3c4"/>
+        <path d="M3 20.5h20V23H3Z" fill="#de7a3c"/>
+        <path d="M3 21.5 8 18.6 11.5 19.8 15.5 16.8 19 18.8 23 18v11H3Z" fill="#4b447a"/>
+        <path d="M3 23.5 23 22.6V29H3Z" fill="#18231f"/>
+        <path d="M10.2 28V13.8M10.2 21.5H7.6V17.6M10.2 19.4h2.6V16" stroke="#efe3c4" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      </g>
+    </svg>
+    <span class="word">Trailhead</span>
+    <span class="caps">Tucson, Arizona</span>
+  </div>
+
+  <div class="print">
+    <div class="scene">
+      <svg id="scene" viewBox="0 0 400 280" aria-hidden="true"></svg>
+      <div class="title"><span class="caps">Saguaro National Park</span><h1>Wasson<br>Peak</h1></div>
+      <div class="stamp" aria-label="Saved for offline">
+        <svg viewBox="0 0 100 100">
+          <defs><path id="ring" d="M50,50 m-37,0 a37,37 0 1,1 74,0 a37,37 0 1,1 -74,0"/>
+            <filter id="ink"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3"/><feColorMatrix values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.4 1.9"/><feComposite in="SourceGraphic" operator="in"/></filter></defs>
+          <g filter="url(#ink)" fill="none" stroke="#de7a3c">
+            <circle cx="50" cy="50" r="47" stroke-width="3"/>
+            <circle cx="50" cy="50" r="30" stroke-width="1.6"/>
+            <text font-size="8.4" font-weight="800" letter-spacing="1.1" fill="#de7a3c" stroke="none"><textPath href="#ring">HUGH NORRIS TRAIL · SAGUARO NP ·</textPath></text>
+            <text x="50" y="47" font-size="9.6" font-weight="800" letter-spacing="0.8" fill="#de7a3c" stroke="none" text-anchor="middle">SAVED FOR</text>
+            <text x="50" y="59" font-size="9.6" font-weight="800" letter-spacing="0.8" fill="#de7a3c" stroke="none" text-anchor="middle">OFFLINE</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+    <div class="plate">
+      <div class="name"><b>Hugh Norris Trail</b><span class="caps">Tucson Mountain District</span></div>
+      <div class="stats">
+        <div><div class="caps">Distance</div><div class="v">9.8<small>mi</small></div></div>
+        <div><div class="caps">Gain</div><div class="v">2,090<small>ft</small></div></div>
+        <div><div class="caps">Summit</div><div class="v">4,687<small>ft</small></div></div>
+        <div><div class="caps">Time</div><div class="v">5:30<small>h</small></div></div>
+      </div>
+    </div>
+  </div>
+  <p class="meta"><b>Out and back</b><span class="sep"></span>Strenuous<span class="sep"></span>Best October to&nbsp;April</p>
+
+  <div class="mapprint"><svg id="map" viewBox="0 0 400 270" role="img" aria-label="Map of the route"></svg></div>
+
+  <section class="card">
+    <div class="head"><h2>The climb</h2><span class="readout" id="readout"></span></div>
+    <svg id="profile" viewBox="0 0 400 150"></svg>
+  </section>
+
+  <section>
+    <h2>Before you go</h2>
+    <ul class="notes">
+      <li><span class="caps">Water</span><div><b>None on the trail</b><p>Carry three liters. From May to September, start before sunrise and turn around by&nbsp;10&nbsp;am.</p></div></li>
+      <li><span class="caps">Access</span><div><b>Bajada Loop Drive</b><p>The dirt loop opens at sunrise and closes at sunset. The trailhead lot fills early on winter&nbsp;weekends.</p></div></li>
+    </ul>
+  </section>
+  <footer>Walking times exclude breaks<span class="sep"></span>Contours every 100&nbsp;ft</footer>
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs, parent) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    parent.appendChild(n);
+    return n;
+  };
+  const W = 400, H = 270;
+  const g = (x, y, cx, cy, sx, sy) => Math.exp(-(((x - cx) / sx) ** 2 + ((y - cy) / sy) ** 2));
+  const land = (x, y) => 2450 + (280 - y) * 2.2 + 1500 * g(x, y, 318, 54, 60, 42) + 820 * g(x, y, 236, 92, 120, 26) + 620 * g(x, y, 372, 128, 46, 70) + 380 * g(x, y, 150, 150, 70, 22) - 260 * g(x, y, 250, 236, 140, 40);
+  const height = (x, y) => land(x, y) + 70 * Math.sin(x / 23 + y / 31) + 55 * Math.cos(x / 17 - y / 29) + 30 * Math.sin((x + y) / 9);
+
+  const step = 4, cols = W / step + 1, rows = H / step + 1;
+  const field = [];
+  for (let j = 0; j < rows; j++) { field.push([]); for (let i = 0; i < cols; i++) field[j].push(height(i * step, j * step)); }
+  function contour(level) {
+    let d = '';
+    const lerp = (a, b) => (level - a) / (b - a);
+    for (let j = 0; j < rows - 1; j++) for (let i = 0; i < cols - 1; i++) {
+      const a = field[j][i], b = field[j][i + 1], c = field[j + 1][i + 1], e = field[j + 1][i];
+      const x = i * step, y = j * step;
+      const pts = [];
+      if ((a < level) !== (b < level)) pts.push([x + lerp(a, b) * step, y]);
+      if ((b < level) !== (c < level)) pts.push([x + step, y + lerp(b, c) * step]);
+      if ((e < level) !== (c < level)) pts.push([x + lerp(e, c) * step, y + step]);
+      if ((a < level) !== (e < level)) pts.push([x, y + lerp(a, e) * step]);
+      for (let k = 0; k + 1 < pts.length; k += 2) d += `M${pts[k][0].toFixed(1)},${pts[k][1].toFixed(1)}L${pts[k + 1][0].toFixed(1)},${pts[k + 1][1].toFixed(1)}`;
+    }
+    return d;
+  }
+
+  const ctrl = [[66, 246], [84, 236], [76, 226], [96, 218], [88, 207], [110, 199], [104, 188], [128, 178], [150, 166], [174, 156], [198, 140], [220, 126], [242, 114], [262, 104], [280, 92], [294, 78], [306, 66], [318, 54]];
+  const route = [];
+  for (let s = 0; s < ctrl.length - 1; s++) {
+    const p0 = ctrl[Math.max(s - 1, 0)], p1 = ctrl[s], p2 = ctrl[s + 1], p3 = ctrl[Math.min(s + 2, ctrl.length - 1)];
+    for (let t = 0; t < 1; t += 0.1) {
+      const t2 = t * t, t3 = t2 * t;
+      const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      route.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+  route.push(ctrl[ctrl.length - 1]);
+  const lens = [0];
+  for (let i = 1; i < route.length; i++) lens.push(lens[i - 1] + Math.hypot(route[i][0] - route[i - 1][0], route[i][1] - route[i - 1][1]));
+  const total = lens[lens.length - 1];
+  const miles = lens.map((l) => (l / total) * 4.9);
+  const raw = route.map(([x, y]) => height(x, y));
+  const lo = raw[0], hi = raw[raw.length - 1];
+  const elev = raw.map((v) => 2610 + ((v - lo) / (hi - lo)) * (4687 - 2610));
+  const smooth = elev.map((_, i) => {
+    const a = Math.max(0, i - 2), b = Math.min(elev.length, i + 3);
+    return elev.slice(a, b).reduce((s, v) => s + v, 0) / (b - a);
+  });
+  smooth[0] = elev[0]; smooth[smooth.length - 1] = elev[elev.length - 1];
+  const indexAt = (m) => { let i = 0; while (i < miles.length - 1 && miles[i] < m) i++; return i; };
+  const grade = miles.map((m) => {
+    const a = Math.max(0, m - 0.15), b = Math.min(4.9, m + 0.15);
+    return (smooth[indexAt(b)] - smooth[indexAt(a)]) / ((b - a) * 5280);
+  });
+  const gainTo = (i) => smooth.slice(0, i + 1).reduce((s, v, k) => s + (k && v > smooth[k - 1] ? v - smooth[k - 1] : 0), 0);
+  const nearest = (x, y) => { let best = 0, bd = Infinity; route.forEach((p, i) => { const dd = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (dd < bd) { bd = dd; best = i; } }); return best; };
+  const stops = [[3.0, 'Sendero Esperanza Jct'], [4.6, 'King Canyon Jct']];
+  const routePath = route.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
+  const bindProfile = (prof, L, R, show) => {
+    prof.addEventListener('pointermove', (ev) => {
+      const box = prof.getBoundingClientRect();
+      show(indexAt((((ev.clientX - box.left) / box.width) * 400 - L) / (R - L) * 4.9));
+    });
+    show(indexAt(3.4));
+  };
+
+  const INK = { midnight: '#121630', violet: '#4b447a', cream: '#efe3c4', cactus: '#18231f', ember: '#de7a3c' };
+  const scene = document.getElementById('scene');
+  const pts = (a) => a.map((p) => p.join(',')).join(' ');
+  const poly = (a, attrs, parent) => el('polygon', { points: pts(a), ...attrs }, parent || scene);
+  let seed = 11;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const defs = el('defs', {}, scene);
+  const dots = (id, r, fill, size) => {
+    const p = el('pattern', { id, width: size, height: size, patternUnits: 'userSpaceOnUse' }, defs);
+    el('circle', { cx: size / 4, cy: size / 4, r, fill }, p);
+    el('circle', { cx: (size * 3) / 4, cy: (size * 3) / 4, r, fill }, p);
+  };
+  [0.3, 0.5, 0.72, 0.95, 1.2].forEach((r, k) => dots(`gl${k}`, r, INK.ember, 4));
+  dots('mw0', 0.28, INK.cream, 3); dots('mw1', 0.45, INK.cream, 3);
+  const grain = el('filter', { id: 'grain', x: 0, y: 0, width: '100%', height: '100%' }, defs);
+  el('feTurbulence', { type: 'fractalNoise', baseFrequency: 1.4, numOctaves: 2, seed: 7 }, grain);
+  el('feColorMatrix', { values: '0 0 0 0 0.94  0 0 0 0 0.89  0 0 0 0 0.77  0 0 0 1.6 -0.62' }, grain);
+  const glowClip = el('clipPath', { id: 'glowclip' }, defs);
+  el('ellipse', { cx: 350, cy: 214, rx: 230, ry: 96 }, glowClip);
+  const mwClip = el('clipPath', { id: 'mwclip' }, defs);
+  el('ellipse', { cx: 300, cy: 96, rx: 190, ry: 150 }, mwClip);
+
+  el('rect', { width: 400, height: 280, fill: INK.midnight }, scene);
+  const mw = el('g', { transform: 'rotate(-32 290 120)', 'clip-path': 'url(#mwclip)' }, el('g', {}, scene));
+  el('rect', { x: -120, y: 88, width: 640, height: 64, fill: 'url(#mw0)', opacity: 0.32 }, mw);
+  el('rect', { x: -120, y: 106, width: 640, height: 24, fill: 'url(#mw1)', opacity: 0.32 }, mw);
+  const glow = el('g', { 'clip-path': 'url(#glowclip)' }, scene);
+  [[124, 138], [138, 152], [152, 166], [166, 178], [178, 236]].forEach(([a, b], k) => el('rect', { y: a, width: 400, height: b - a, fill: `url(#gl${k})` }, glow));
+  for (let n = 0; n < 170; n++) {
+    const x = rnd() * 400, y = rnd() * 175, r = 0.28 + rnd() * rnd() * 0.7, o = 0.4 + rnd() * 0.55;
+    if (x < 252 && y < 104) continue;
+    el('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: r.toFixed(2), fill: INK.cream, opacity: o.toFixed(2) }, scene);
+  }
+  [[284, 28, 3.2], [378, 22, 2.4], [262, 76, 2.2], [176, 128, 2.4], [356, 120, 2], [38, 140, 2.2]].forEach(([x, y, s]) =>
+    el('path', { d: `M${x},${y - s} L${x + s * 0.22},${y - s * 0.22} L${x + s},${y} L${x + s * 0.22},${y + s * 0.22} L${x},${y + s} L${x - s * 0.22},${y + s * 0.22} L${x - s},${y} L${x - s * 0.22},${y - s * 0.22} Z`, fill: INK.cream }, scene));
+  const moonMask = el('mask', { id: 'moon' }, defs);
+  el('circle', { cx: 330, cy: 58, r: 15, fill: '#fff' }, moonMask);
+  el('circle', { cx: 337, cy: 53, r: 13, fill: '#000' }, moonMask);
+  el('circle', { cx: 330, cy: 58, r: 15, fill: INK.cream, mask: 'url(#moon)' }, scene);
+
+  const far = [[0, 192], [40, 182], [76, 172], [110, 160], [150, 150], [184, 136], [204, 126], [214, 119], [221, 125], [228, 122], [236, 124], [244, 113], [250, 108], [256, 113], [262, 112], [272, 122], [298, 142], [330, 162], [364, 176], [400, 186]];
+  poly([...far, [400, 236], [0, 236]], { fill: INK.violet });
+  const shade = el('g', { transform: 'translate(-1.2 0.7)' }, scene);
+  poly([[150, 150], [184, 136], [214, 121], [200, 236], [140, 236]], { fill: INK.midnight, opacity: 0.3 }, shade);
+  poly([[221, 125], [228, 122], [236, 124], [244, 113], [250, 108], [240, 160], [236, 236], [204, 236], [214, 119]], { fill: INK.midnight, opacity: 0.42 }, shade);
+  poly([[40, 182], [76, 172], [110, 160], [96, 236], [30, 236]], { fill: INK.midnight, opacity: 0.2 }, shade);
+  poly([[250, 108], [272, 122], [298, 142], [262, 236], [240, 236], [240, 160]], { fill: INK.cream, opacity: 0.06 }, shade);
+
+  const near = [[0, 206], [36, 199], [66, 202], [98, 193], [128, 199], [166, 203], [198, 197], [236, 204], [274, 199], [314, 205], [352, 200], [400, 205]];
+  poly([...near, [400, 236], [0, 236]], { fill: '#2c2952' });
+  [[308, 203], [316, 204], [322, 203.5], [333, 204.4], [341, 204], [352, 202.8], [364, 203.6]].forEach(([x, y]) => el('circle', { cx: x, cy: y, r: 0.55, fill: INK.ember }, scene));
+
+  poly([[0, 214], [120, 210], [240, 212], [400, 208], [400, 280], [0, 280]], { fill: '#2f3058' });
+  poly([[0, 240], [100, 236], [200, 242], [300, 238], [400, 244], [400, 280], [0, 280]], { fill: '#24264a' });
+  el('path', { d: 'M0,232 C60,226 110,236 170,230 S280,236 400,226', fill: 'none', stroke: INK.cream, 'stroke-width': 0.6, opacity: 0.18 }, scene);
+  const saguaro = (x, b, h, w, arms, fill, rim) => {
+    const g = el('g', { stroke: fill, 'stroke-width': w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }, scene);
+    el('path', { d: `M${x},${b} V${b - h}` }, g);
+    const ups = [[x, b, b - h]];
+    arms.forEach(([side, at, out, up]) => {
+      const ay = b - h * at, ax = x + side * out;
+      el('path', { d: `M${x},${ay} H${ax} V${ay - up}` }, g);
+      ups.push([ax, ay, ay - up]);
+    });
+    if (rim) ups.forEach(([ux, y1, y2]) => el('path', { d: `M${ux + w * 0.34},${y1 - w * 0.6} V${y2 + w * 0.2}`, stroke: INK.cream, 'stroke-width': 0.9, opacity: 0.32, 'stroke-linecap': 'round' }, scene));
+  };
+  [[96, 211, 7, 1.1, [[1, 0.6, 2.2, 2.4]]], [148, 210, 9, 1.3, [[-1, 0.55, 2.6, 3], [1, 0.7, 2, 2]]], [212, 211, 6, 1, []], [258, 211, 8, 1.2, [[1, 0.5, 2.4, 3]]], [300, 209, 10, 1.3, [[-1, 0.6, 2.6, 3.2]]], [184, 212, 5, 0.9, []]]
+    .forEach(([x, b, h, w, a]) => saguaro(x, b, h, w, a, '#1e2140'));
+  [[118, 240, 26, 2.6, [[1, 0.52, 5, 8], [-1, 0.64, 4.4, 6]]], [236, 246, 34, 3, [[-1, 0.5, 6, 11], [1, 0.62, 5.4, 8]]], [286, 236, 18, 2, [[1, 0.58, 3.6, 5]]], [176, 238, 14, 1.8, [[-1, 0.6, 3, 4]]]]
+    .forEach(([x, b, h, w, a]) => saguaro(x, b, h, w, a, '#121a20'));
+
+  poly([[0, 258], [70, 252], [150, 262], [230, 258], [300, 266], [400, 254], [400, 280], [0, 280]], { fill: INK.cactus });
+  const ocotillo = (x, b) => {
+    const g = el('g', { stroke: '#0e1513', 'stroke-width': 1, fill: 'none', 'stroke-linecap': 'round' }, scene);
+    [[-26, 44], [-16, 52], [-6, 56], [4, 54], [13, 50], [22, 42], [-30, 34]].forEach(([dx, h]) => {
+      const tx = x + dx, ty = b - h;
+      el('path', { d: `M${x},${b} Q${x + dx * 0.25},${b - h * 0.6} ${tx},${ty}` }, g);
+      el('circle', { cx: tx, cy: ty, r: 1, fill: INK.ember, stroke: 'none' }, scene);
+    });
+  };
+  ocotillo(320, 266);
+  saguaro(36, 300, 160, 9.5, [[1, 0.42, 19, 40], [-1, 0.56, 14, 28]], '#0b1210', true);
+  saguaro(374, 300, 174, 8.5, [[-1, 0.5, 17, 36], [1, 0.64, 12, 22]], '#0b1210', true);
+  el('rect', { width: 400, height: 280, filter: 'url(#grain)', opacity: 0.5, style: 'mix-blend-mode:soft-light' }, scene);
+
+  const map = document.getElementById('map');
+  const S = 2, cv = document.createElement('canvas');
+  cv.width = W * S; cv.height = H * S;
+  const cx = cv.getContext('2d');
+  const bands = [[2850, '#24253f'], [3300, '#32315a'], [3750, INK.violet], [4250, '#6d6094'], [Infinity, '#a493bd']];
+  for (let y = 0; y < H * S; y++) for (let x = 0; x < W * S; x++) {
+    const h = land(x / S, y / S) + 40 * Math.sin(x / S / 23 + y / S / 31) + 30 * Math.cos(x / S / 17 - y / S / 29);
+    cx.fillStyle = bands.find(([lim]) => h < lim)[1];
+    cx.fillRect(x, y, 1, 1);
+  }
+  el('image', { href: cv.toDataURL(), width: W, height: H }, map);
+  for (let lvl = 2600; lvl <= 4700; lvl += 100) {
+    const index = lvl % 500 === 0;
+    el('path', { d: contour(lvl), fill: 'none', stroke: INK.midnight, 'stroke-width': index ? 0.5 : 0.3, opacity: index ? 0.32 : 0.14 }, map);
+  }
+  const washes = el('g', { fill: 'none', stroke: INK.cream, 'stroke-width': 0.7, opacity: 0.34, 'stroke-linecap': 'round' }, map);
+  ['M150,150 C140,175 152,200 128,230 S112,260 102,274', 'M118,188 C126,200 122,214 132,224', 'M212,168 C200,195 216,216 196,240 S186,262 180,274', 'M236,204 C228,214 210,220 206,232',
+    'M262,184 C256,206 272,226 254,248 S248,266 244,274', 'M330,194 C322,218 336,236 318,256 S312,268 310,274', 'M296,226 C304,238 316,240 322,250', 'M374,150 C382,180 366,208 384,236 S392,262 398,274']
+    .forEach((d) => el('path', { d }, washes));
+  el('path', { d: 'M-4,262 C40,254 70,252 66,246 S30,236 -4,238', fill: 'none', stroke: INK.cream, 'stroke-width': 1.1, 'stroke-dasharray': '3 2', opacity: 0.6 }, map);
+  el('path', { d: routePath, fill: 'none', stroke: INK.cream, 'stroke-width': 4.4, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, map);
+  el('path', { d: routePath, fill: 'none', stroke: INK.ember, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, map);
+  const label = (x, y, lines, opts = {}) => {
+    const t = el('text', { x, y, 'font-size': opts.size || 8, 'font-weight': 800, 'letter-spacing': '.06em', fill: opts.fill || INK.cream, 'text-anchor': opts.anchor || 'start', opacity: opts.opacity || 1 }, map);
+    lines.forEach((s, k) => { const sp = el('tspan', { x, dy: k ? (opts.size || 8) * 1.15 : 0 }, t); sp.textContent = s; });
+  };
+  const start = route[0], summit = route[route.length - 1];
+  el('circle', { cx: start[0], cy: start[1], r: 3.4, fill: INK.cream, stroke: INK.midnight, 'stroke-width': 1.4 }, map);
+  label(start[0] + 8, start[1] + 3, ['HUGH NORRIS TRAILHEAD']);
+  label(6, 233, ['BAJADA LOOP DR'], { size: 6, opacity: 0.75 });
+  const stopAt = stops.map(([m, name]) => [indexAt(m), name]);
+  stopAt.forEach(([i]) => el('circle', { cx: route[i][0], cy: route[i][1], r: 2.6, fill: INK.cream, stroke: INK.midnight, 'stroke-width': 1.2 }, map));
+  label(route[stopAt[0][0]][0] + 9, route[stopAt[0][0]][1] + 9, ['SENDERO ESPERANZA', 'JUNCTION'], { size: 7 });
+  label(route[stopAt[1][0]][0] + 10, route[stopAt[1][0]][1] + 6, ['KING CANYON', 'JUNCTION'], { size: 7, fill: INK.midnight });
+  el('path', { d: `M${summit[0]},${summit[1] - 7} l5.5,9 h-11 Z`, fill: INK.midnight }, map);
+  label(summit[0] - 9, summit[1] - 2, ['WASSON PEAK'], { anchor: 'end', fill: INK.midnight });
+  label(summit[0] - 9, summit[1] + 7, ['4,687 FT'], { anchor: 'end', size: 6.5, fill: INK.midnight });
+  const mile = total / 4.9;
+  el('path', { d: `M${380 - mile},252 h${mile} M${380 - mile},249 v6 M${380 - mile / 2},250.5 v3 M380,249 v6`, stroke: INK.cream, 'stroke-width': 1, fill: 'none' }, map);
+  label(380 - mile / 2, 246, ['1 MI'], { anchor: 'middle', size: 6.5 });
+  el('path', { d: 'M16,12 l4,11 -4,-3 -4,3 Z', fill: INK.cream }, map);
+  label(16, 32, ['N'], { anchor: 'middle', size: 7 });
+  const mapMarker = el('circle', { r: 4.6, fill: INK.midnight, stroke: INK.cream, 'stroke-width': 1.8 }, map);
+
+  const prof = document.getElementById('profile');
+  const L = 30, R = 396, T = 6, B = 128, EMIN = 2400, EMAX = 4900;
+  const px = (m) => L + (m / 4.9) * (R - L);
+  const py = (e) => B - ((e - EMIN) / (EMAX - EMIN)) * (B - T);
+  const ridge = smooth.map((e, i) => `${i ? 'L' : 'M'}${px(miles[i]).toFixed(1)},${py(e).toFixed(1)}`).join('');
+  const pdefs = el('defs', {}, prof);
+  const pclip = el('clipPath', { id: 'fillclip' }, pdefs);
+  el('path', { d: `${ridge}L${R},${B}L${L},${B}Z` }, pclip);
+  el('path', { d: `${ridge}L${R},${B}L${L},${B}Z`, fill: INK.ember }, prof);
+  const grid = el('g', { 'clip-path': 'url(#fillclip)' }, prof);
+  [3000, 3500, 4000, 4500].forEach((e) => {
+    el('line', { x1: L, x2: R, y1: py(e), y2: py(e), stroke: INK.midnight, 'stroke-width': 0.8, opacity: e % 1000 ? 0.16 : 0.3 }, grid);
+    if (!(e % 1000)) el('text', { x: L - 5, y: py(e) + 3, 'font-size': 8.5, 'font-weight': 700, fill: '#a9a8c9', 'text-anchor': 'end' }, prof).textContent = `${e / 1000}k`;
+  });
+  el('line', { x1: L, x2: R, y1: B + 0.5, y2: B + 0.5, stroke: INK.cream, 'stroke-width': 0.8, opacity: 0.35 }, prof);
+  [0, 1, 2, 3, 4].forEach((m) => el('text', { x: px(m), y: B + 14, 'font-size': 8.5, 'font-weight': 700, fill: '#a9a8c9', 'text-anchor': m ? 'middle' : 'start' }, prof).textContent = m ? m : '0 mi');
+  el('path', { d: ridge, fill: 'none', stroke: INK.cream, 'stroke-width': 1.6, 'stroke-linejoin': 'round' }, prof);
+  stopAt.forEach(([i, name], k) => {
+    const lx = px(miles[i]), ly = py(smooth[i]);
+    const top = ly - 24;
+    if (!k) el('line', { x1: lx, x2: lx, y1: top + 4, y2: ly - 4, stroke: INK.cream, 'stroke-width': 0.8, opacity: 0.7 }, prof);
+    el('circle', { cx: lx, cy: ly, r: 2.6, fill: INK.cream, stroke: INK.midnight, 'stroke-width': 1.2 }, prof);
+    el('text', { x: k ? lx - 8 : lx + 8, y: k ? ly + 3 : top, 'font-size': 8, 'font-weight': 800, 'letter-spacing': '.06em', fill: INK.cream, 'text-anchor': 'end' }, prof).textContent = name.toUpperCase();
+  });
+  const cross = el('line', { stroke: INK.cream, 'stroke-width': 1 }, prof);
+  const dot = el('circle', { r: 4.6, fill: INK.midnight, stroke: INK.cream, 'stroke-width': 1.8 }, prof);
+  const readout = document.getElementById('readout');
+  const sep = '<span class="sep"></span>';
+  bindProfile(prof, L, R, (i) => {
+    const x = px(miles[i]), y = py(smooth[i]);
+    cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('y1', y + 4); cross.setAttribute('y2', B);
+    dot.setAttribute('cx', x); dot.setAttribute('cy', y);
+    mapMarker.setAttribute('cx', route[i][0]); mapMarker.setAttribute('cy', route[i][1]);
+    readout.innerHTML = `Mile ${miles[i].toFixed(1)}${sep}${Math.round(smooth[i]).toLocaleString()}&#8239;ft${sep}+${Math.round(gainTo(i)).toLocaleString()}&#8239;ft`;
+  });
+</script>
+</body>
+</html>

@@ -56,7 +56,7 @@ const ITEMS: Item[] = [
     context: PROJECT.path,
     action: 'Open',
     leading: (
-      <span className="w-4 h-4 overflow-hidden rounded-[4px] flex items-center justify-center text-[8px] font-bold text-white bg-[#e9679f]">
+      <span className="w-4 h-4 overflow-hidden rounded-[4px] flex items-center justify-center text-[8px] font-bold text-white bg-[#ff69b4]">
         HO
       </span>
     ),

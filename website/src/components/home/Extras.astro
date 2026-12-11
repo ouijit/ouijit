@@ -2,7 +2,7 @@
 import {
   PaletteMock,
   SandboxMock,
-  ChatMock,
+  TerminalToggleMock,
   ScriptsMock,
   HooksMock,
   ThemeMock,
@@ -55,7 +55,7 @@ const TOP: Tool[] = [
     shift: LEAD_DROP,
     w: 540,
     title: 'Find anything with ⌘K',
-    body: 'Terminals, projects, tasks, and pull requests, ranked by how often you come back to them.',
+    body: 'Tasks, chats, projects and pull requests, ranked by how often you come back to them.',
     Mock: PaletteMock,
   },
   {
@@ -67,12 +67,12 @@ const TOP: Tool[] = [
     Mock: SandboxMock,
   },
   {
-    id: 'chat',
+    id: 'terminal',
     shift: LEAD_DROP,
     w: 470,
-    title: 'Run the board from a chat',
-    body: 'Ask it to start tasks, follow them, and tell you when they need you.',
-    Mock: ChatMock,
+    title: "Your agent's own CLI, a click away",
+    body: 'Open any task in a terminal and work in the CLI you already use.',
+    Mock: TerminalToggleMock,
   },
   {
     id: 'shortcuts',
@@ -94,7 +94,7 @@ const TOP: Tool[] = [
     shift: 30,
     w: 430,
     title: 'Start, continue, review, done',
-    body: 'Each runs the command you give it, task context included.',
+    body: "Each can run a script and message the task's agent, task context included.",
     Mock: HooksMock,
   },
 ];
@@ -119,7 +119,7 @@ const BOTTOM: Tool[] = [
     id: 'tags',
     shift: -22,
     w: 410,
-    title: 'Tag a terminal, filter the stack',
+    title: 'Tag a session, find it under Tags',
     Mock: TagsMock,
   },
   {
@@ -127,7 +127,7 @@ const BOTTOM: Tool[] = [
     shift: 30,
     w: 430,
     title: 'Reopen where you left off',
-    body: 'Terminals come back in their worktrees, panels included.',
+    body: 'Chats and terminals come back in their worktrees, panels included.',
     Mock: ResumeMock,
   },
 ];

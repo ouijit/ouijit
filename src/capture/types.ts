@@ -14,6 +14,26 @@ export interface CaptureChatSeed {
   worktreePath?: string;
   info: ChatSessionInfo;
   nodes: ChatNode[];
+  /** Finished while the user was elsewhere. */
+  unread?: boolean;
+}
+
+/** One of Chat's conversations, with the others listed beside it and the tasks it follows. */
+export interface CaptureHomeChatSeed {
+  info: ChatSessionInfo;
+  nodes: ChatNode[];
+  others: { id: string; title: string }[];
+  following: number[];
+  /** A markdown file the conversation wrote into its folder, open beside it. `path` is set by the main process. */
+  plan?: { filename: string; markdown: string; path?: string };
+}
+
+/** An `ouijit ask run` a card's agent is waiting on the user to answer. */
+export interface CaptureAskSeed {
+  from: string;
+  askId: string;
+  command: string;
+  cwd: string;
 }
 
 export type CaptureScene =
@@ -27,7 +47,9 @@ export type CaptureScene =
   | 'markdown'
   | 'preview'
   | 'issues'
-  | 'chat';
+  | 'chat'
+  | 'home-chat'
+  | 'task-ask';
 
 export interface CaptureTerminalSeed {
   ptyId: string;
@@ -57,8 +79,11 @@ export interface CaptureNavigatePayload {
   focusedTaskId?: number;
   /** Canvas scene viewport (pan + zoom) */
   canvasViewport?: { x: number; y: number; zoom: number };
-  /** The chat card the chat scene shows — only consumed by the chat scene */
-  chatSeed?: CaptureChatSeed;
+  /** Chat cards, the first of which the chat and task-ask scenes show */
+  chatSeeds?: CaptureChatSeed[];
+  /** Chat's conversation the home-chat scene shows */
+  homeChat?: CaptureHomeChatSeed;
+  ask?: CaptureAskSeed;
   /** Terminal whose diff takeover opens — only consumed by the diff scene */
   diffPtyId?: string;
   /** Note composer opened on the diff line containing `lineText` — only consumed by the diff scene */

@@ -1,0 +1,232 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Late bus · tempo</title>
+<style>
+  * { margin: 0; box-sizing: border-box; }
+  ::-webkit-scrollbar { display: none; }
+  :root {
+    --bg: #111112; --bar: #161617; --field: #1e1e20; --off: #1f1f22; --off-hover: #29292d; --hair: #26262a;
+    --text: #e6e6e8; --text-2: #9a9aa0; --text-3: #66666c;
+    --kick: #d9785a; --snare: #cfb05a; --hat: #6fb0a2; --clap: #9a8fd0;
+  }
+  body {
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    font: 12px/16px -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums;
+  }
+  .bar { background: var(--bar); border-bottom: 1px solid var(--hair); }
+  .top { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+  .word { font-weight: 650; font-size: 13px; letter-spacing: -0.01em; color: var(--text-2); }
+  .sep { width: 1px; height: 14px; background: var(--hair); }
+  .name { font-weight: 600; font-size: 13px; }
+  .spacer { flex: 1; }
+  .seg { display: flex; border: 1px solid var(--hair); border-radius: 5px; overflow: hidden; }
+  .seg span { width: 22px; height: 20px; display: grid; place-items: center; font-size: 11px; color: var(--text-3); border-left: 1px solid var(--hair); }
+  .seg span:first-child { border-left: 0; }
+  .seg span.on { background: var(--field); color: var(--text); }
+  .controls { display: flex; align-items: center; gap: 6px; padding: 0 14px 10px; }
+  #play {
+    all: unset; cursor: pointer; width: 28px; height: 24px; border-radius: 5px; display: grid; place-items: center;
+    background: var(--text); color: var(--bg);
+  }
+  #play svg { width: 10px; height: 10px; fill: currentColor; }
+  .field {
+    height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 5px; background: var(--field);
+    font-size: 12px; white-space: nowrap;
+  }
+  .field .k { color: var(--text-3); font-size: 11px; }
+  .field.swing { flex: 1; min-width: 0; }
+  .dial { position: relative; flex: 1; min-width: 60px; height: 16px; }
+  #timing { position: absolute; inset: 0; width: 100%; height: 16px; }
+  input[type=range] { -webkit-appearance: none; position: absolute; inset: 0; width: 100%; height: 16px; margin: 0; opacity: 0; cursor: ew-resize; }
+  .late { color: var(--text-3); font-size: 11px; }
+  .grid { padding: 12px 14px 0; }
+  .track { display: grid; grid-template-columns: 48px 1fr; align-items: center; height: 34px; }
+  .tname { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 11.5px; }
+  .tname i { width: 3px; height: 12px; border-radius: 1px; background: var(--c); }
+  .track.sel .tname { color: var(--text); }
+  .steps { display: grid; column-gap: 2px; grid-template-columns: repeat(3, repeat(4, 1fr) 3px) repeat(4, 1fr); }
+  .step { all: unset; cursor: pointer; height: 28px; border-radius: 2px; background: var(--off); }
+  .step:hover { background: var(--off-hover); }
+  .step.on { background: var(--c); }
+  .step.now { box-shadow: inset 0 0 0 1px #ffffffb0; }
+  .ruler { display: grid; grid-template-columns: 48px 1fr; height: 18px; align-items: end; }
+  .ruler span { font-size: 10px; color: var(--text-3); }
+  .ruler span.now { color: var(--text); }
+  .lane { margin: 12px 14px 0; border-top: 1px solid var(--hair); padding-top: 8px; }
+  .lane-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-3); margin-bottom: 6px; }
+  .lane-head b { color: var(--text-2); font-weight: 500; }
+  .lane .row { display: grid; grid-template-columns: 48px 1fr; }
+  .lane .scale { display: flex; flex-direction: column; justify-content: space-between; font-size: 9.5px; color: var(--text-3); height: 84px; }
+  .vel { height: 84px; align-items: end; }
+  .vel span { display: block; border-radius: 1px; background: var(--hat); opacity: 0.85; }
+  .vel span.off { height: 1px !important; background: var(--hair); opacity: 1; }
+  .mix { margin: 14px 14px 0; border-top: 1px solid var(--hair); padding-top: 8px; }
+  .mix .lane-head { margin-bottom: 4px; }
+  .ch { display: grid; grid-template-columns: 48px 1fr 54px 28px; align-items: center; height: 22px; gap: 0 8px; font-size: 11px; color: var(--text-2); }
+  .ch .fader { height: 4px; border-radius: 2px; background: var(--field); position: relative; }
+  .ch .fader i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--c); opacity: 0.75; }
+  .ch .fader b { position: absolute; top: -4px; width: 3px; height: 12px; border-radius: 1px; background: var(--text); }
+  .ch .db, .ch .pan { text-align: right; color: var(--text-3); }
+  .foot { display: flex; justify-content: space-between; padding: 12px 14px; color: var(--text-3); font-size: 11px; }
+  kbd { font: inherit; color: var(--text-2); padding: 0 5px; border-radius: 3px; background: var(--field); }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <div class="top">
+      <span class="word">tempo</span><span class="sep"></span><span class="name">Late bus</span>
+      <span class="spacer"></span>
+      <div class="seg"><span class="on">A</span><span>B</span><span>C</span><span>D</span></div>
+    </div>
+    <div class="controls">
+      <button id="play" aria-label="Play"><svg viewBox="0 0 10 10"><path d="M1 0v10l9-5z"/></svg></button>
+      <span class="field"><span class="k">BPM</span>112</span>
+      <span class="field swing"><span class="k">Swing</span><span id="swing-v">58%</span><span class="dial"><svg id="timing" height="16" aria-hidden="true"></svg><input id="swing" type="range" min="50" max="75" value="58" aria-label="Swing"></span><span class="late" id="late"></span></span>
+    </div>
+  </div>
+  <div class="grid" id="grid"></div>
+  <div class="lane">
+    <div class="lane-head"><span><b>Velocity</b> · Hat</span><span>16 steps · 1/16</span></div>
+    <div class="row"><div class="scale"><span>127</span><span>0</span></div><div class="steps vel" id="vel"></div></div>
+  </div>
+  <div class="mix">
+    <div class="lane-head"><span><b>Mix</b></span><span>Out 1–2</span></div>
+    <div class="ch" style="--c:var(--kick)"><span>Kick</span><span class="fader"><i style="width:76%"></i><b style="left:76%"></b></span><span class="db">−3.0 dB</span><span class="pan">C</span></div>
+    <div class="ch" style="--c:var(--snare)"><span>Snare</span><span class="fader"><i style="width:68%"></i><b style="left:68%"></b></span><span class="db">−6.5 dB</span><span class="pan">L8</span></div>
+    <div class="ch" style="--c:var(--hat)"><span>Hat</span><span class="fader"><i style="width:58%"></i><b style="left:58%"></b></span><span class="db">−11 dB</span><span class="pan">R14</span></div>
+    <div class="ch" style="--c:var(--clap)"><span>Clap</span><span class="fader"><i style="width:64%"></i><b style="left:64%"></b></span><span class="db">−8.0 dB</span><span class="pan">R6</span></div>
+  </div>
+  <div class="foot"><span>Click a step to toggle it</span><span><kbd>Space</kbd> play</span></div>
+<script>
+  const TRACKS = [
+    { name: 'Kick', c: 'var(--kick)', steps: '1000001010000010' },
+    { name: 'Snare', c: 'var(--snare)', steps: '0000100000001001' },
+    { name: 'Hat', c: 'var(--hat)', steps: '1011101110111011', sel: true },
+    { name: 'Clap', c: 'var(--clap)', steps: '0000100000001000' },
+  ].map((t) => ({ ...t, steps: [...t.steps].map((ch) => ch === '1') }));
+  const VEL = [112, 0, 64, 88, 104, 0, 60, 84, 110, 0, 66, 90, 100, 0, 58, 96];
+  let swing = 0.58;
+  const grid = document.getElementById('grid');
+  const cells = [], marks = [];
+  TRACKS.forEach((track, ti) => {
+    const row = document.createElement('div');
+    row.className = 'track' + (track.sel ? ' sel' : '');
+    row.style.setProperty('--c', track.c);
+    row.innerHTML = `<span class="tname"><i></i>${track.name}</span>`;
+    const steps = document.createElement('div');
+    steps.className = 'steps';
+    cells[ti] = [];
+    for (let s = 0; s < 16; s++) {
+      const b = document.createElement('button');
+      b.className = 'step' + (s % 4 === 0 ? ' beat-start' : '') + (track.steps[s] ? ' on' : '');
+      b.setAttribute('aria-label', `${track.name} step ${s + 1}`);
+      b.addEventListener('click', () => { track.steps[s] = !track.steps[s]; b.classList.toggle('on', track.steps[s]); if (track.sel) drawVel(); });
+      steps.appendChild(b);
+      cells[ti][s] = b;
+    }
+    row.appendChild(steps);
+    grid.appendChild(row);
+  });
+  const ruler = document.createElement('div');
+  ruler.className = 'ruler';
+  ruler.innerHTML = '<span></span>';
+  const rs = document.createElement('div');
+  rs.className = 'steps';
+  for (let s = 0; s < 16; s++) {
+    const m = document.createElement('span');
+    m.className = s % 4 === 0 ? 'beat-start' : '';
+    m.textContent = s % 4 === 0 ? `${s / 4 + 1}` : '·';
+    rs.appendChild(m);
+    marks[s] = m;
+  }
+  ruler.appendChild(rs);
+  grid.appendChild(ruler);
+  const vel = document.getElementById('vel');
+  function drawVel() {
+    vel.innerHTML = '';
+    const hat = TRACKS.find((t) => t.sel);
+    for (let s = 0; s < 16; s++) {
+      const v = document.createElement('span');
+      v.className = (s % 4 === 0 ? 'beat-start ' : '') + (hat.steps[s] ? '' : 'off');
+      v.style.height = `${Math.round(((VEL[s] || 96) / 127) * 84)}px`;
+      v.style.gridColumn = String(s + Math.floor(s / 4) + 1);
+      vel.appendChild(v);
+    }
+  }
+  drawVel();
+
+  const stepDur = () => 60 / 112 / 4;
+  document.querySelectorAll('.steps > *').forEach((el) => { const i = [...el.parentElement.children].indexOf(el); el.style.gridColumn = String(i + Math.floor(i / 4) + 1); });
+
+  function drawTiming(svg, w, h, colors) {
+    const pad = 4, x0 = pad, x1 = w - pad, mid = (x0 + x1) / 2, sw = x0 + (x1 - x0) * swing;
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    svg.innerHTML =
+      `<line x1="${x0}" x2="${x1}" y1="${h - 4}" y2="${h - 4}" stroke="${colors.axis}" stroke-width="1"/>` +
+      `<line x1="${x0}" x2="${x0}" y1="3" y2="${h - 4}" stroke="${colors.ink}" stroke-width="2"/>` +
+      `<line x1="${x1}" x2="${x1}" y1="3" y2="${h - 4}" stroke="${colors.ink}" stroke-width="2"/>` +
+      `<line x1="${mid}" x2="${mid}" y1="3" y2="${h - 4}" stroke="${colors.ghost}" stroke-width="1" stroke-dasharray="2 2"/>` +
+      `<line x1="${sw}" x2="${sw}" y1="3" y2="${h - 4}" stroke="${colors.swung}" stroke-width="2"/>` +
+      (sw - mid > 3 ? `<path d="M${mid + 1} ${h / 2} H${sw - 3} m-3 -2.5 l3 2.5 l-3 2.5" fill="none" stroke="${colors.swung}" stroke-width="1"/>` : '');
+  }
+  const input = document.getElementById('swing');
+  function applySwing() {
+    const svg = document.getElementById('timing');
+    drawTiming(svg, svg.getBoundingClientRect().width || 120, 16, { axis: '#4a4a50', ink: '#d0d0d4', ghost: '#808086', swung: '#7cc4b4' });
+    document.getElementById('swing-v').textContent = `${Math.round(swing * 100)}%`;
+    document.getElementById('late').textContent = `+${Math.round((swing - 0.5) * 2 * stepDur() * 1000)} ms`;
+  }
+  input.addEventListener('input', () => { swing = input.value / 100; applySwing(); });
+  applySwing();
+
+  let ctx, playing = false, step = 0, nextTime = 0, timer;
+  function noise(dur) {
+    const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource(); src.buffer = buf; return src;
+  }
+  function voice(ti, t, gain) {
+    const out = ctx.createGain(); out.connect(ctx.destination);
+    if (ti === 0) {
+      const o = ctx.createOscillator(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+      out.gain.setValueAtTime(0.9, t); out.gain.exponentialRampToValueAtTime(0.001, t + 0.35); o.connect(out); o.start(t); o.stop(t + 0.36);
+    } else {
+      const len = ti === 2 ? 0.05 : ti === 1 ? 0.18 : 0.12;
+      const n = noise(len + 0.02), f = ctx.createBiquadFilter();
+      f.type = ti === 2 ? 'highpass' : 'bandpass'; f.frequency.value = ti === 2 ? 7000 : ti === 1 ? 1800 : 1200;
+      out.gain.setValueAtTime((ti === 2 ? 0.3 : 0.5) * gain, t); out.gain.exponentialRampToValueAtTime(0.001, t + len);
+      n.connect(f); f.connect(out); n.start(t); n.stop(t + len + 0.01);
+    }
+  }
+  function show(s) {
+    marks.forEach((m, i) => m.classList.toggle('now', i === s));
+    cells.forEach((row) => row.forEach((c, i) => c.classList.toggle('now', i === s)));
+  }
+  function schedule() {
+    while (nextTime < ctx.currentTime + 0.1) {
+      const s = step % 16;
+      const t = nextTime + (s % 2 ? (swing - 0.5) * 2 * stepDur() : 0);
+      TRACKS.forEach((tr, ti) => { if (tr.steps[s]) voice(ti, t, tr.sel ? (VEL[s] || 96) / 127 : 1); });
+      setTimeout(() => playing && show(s), Math.max(0, (t - ctx.currentTime) * 1000));
+      nextTime += stepDur();
+      step++;
+    }
+  }
+  const play = document.getElementById('play');
+  function toggle() {
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    playing = !playing;
+    play.querySelector('svg').innerHTML = playing ? '<rect width="10" height="10" rx="1"/>' : '<path d="M1 0v10l9-5z"/>';
+    if (playing) { ctx.resume(); step = 0; nextTime = ctx.currentTime + 0.05; timer = setInterval(schedule, 25); }
+    else { clearInterval(timer); show(-1); }
+  }
+  play.addEventListener('click', toggle);
+  addEventListener('keydown', (e) => { if (e.code === 'Space') { e.preventDefault(); toggle(); } });
+  show(6);
+</script>
+</body>
+</html>

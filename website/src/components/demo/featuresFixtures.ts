@@ -1,6 +1,7 @@
 import type { TaskWithWorkspace } from '../../ouijit-ui/types';
 import type { TerminalDisplayState } from '../../ouijit-ui/terminalDisplay';
 import { DEFAULT_DISPLAY_STATE } from '../../ouijit-ui/terminalDisplay';
+import type { SidebarSession } from './MockSidebar';
 
 const PROJECT_PATH = '/demo/horizon';
 
@@ -174,4 +175,52 @@ export const FEATURES_BRANCHES: Record<string, string> = {
   'pty-101-claude': 'rework-onboarding',
   'pty-101-dev': 'rework-onboarding',
   'pty-103-test': 'polish-invitation-email',
+};
+
+/**
+ * The project the app's screenshot pipeline seeds (src/capture/seedData.json),
+ * as the chat scenes show it, so a scene and its capture hold the same tasks.
+ * Tasks 13 to 15, the ones Chat splits a concept's work into, come from chatConcepts.
+ */
+const CHAT_PROJECT = '/Users/you/Code/horizon';
+
+function captureTask(
+  taskNumber: number,
+  name: string,
+  status: TaskWithWorkspace['status'],
+  branch?: string,
+): TaskWithWorkspace {
+  return {
+    taskNumber,
+    name,
+    status,
+    branch,
+    worktreePath: branch ? `${CHAT_PROJECT}-worktrees/T-${taskNumber}` : undefined,
+    createdAt: '2026-12-08T09:00:00Z',
+  };
+}
+
+export const chatBaseTasks: TaskWithWorkspace[] = [
+  captureTask(1, 'Rework onboarding flow', 'in_progress', 'rework-onboarding-flow-124'),
+  captureTask(2, 'Add activity feed to dashboard', 'in_progress', 'dashboard-activity-feed-120'),
+  captureTask(3, 'Polish invitation email template', 'in_progress', 'invite-email-polish-119'),
+  captureTask(4, 'Refine CTA button hover states', 'in_progress', 'cta-hover-states-121'),
+  captureTask(5, 'Wire settings sync across windows', 'todo'),
+  captureTask(6, 'Ship keyboard shortcuts cheatsheet', 'todo'),
+  captureTask(7, 'Fix table flicker on column resize', 'todo'),
+  captureTask(8, 'Speed up initial workspace scan', 'in_review', 'speed-up-workspace-scan-116'),
+  captureTask(9, 'Harden session auth middleware', 'in_review', 'harden-session-auth-115'),
+  captureTask(10, 'Make charts opt-in via feature flag', 'done', 'charts-feature-flag-110'),
+  captureTask(11, 'Bulk row actions', 'done', 'bulk-row-actions-108'),
+  captureTask(12, 'Add CSV export to the reports page', 'done', 'reports-csv-export-105'),
+];
+
+/** What tasks 1 to 4 have open in the capture, all terminals. */
+export const chatBaseSessions: Record<number, SidebarSession[]> = {
+  1: [
+    { ptyId: 'capture-pty-1a', label: 'Rework onboarding flow', status: 'thinking' },
+  ],
+  2: [{ ptyId: 'capture-pty-2', label: 'Add activity feed to dashboard', status: 'thinking' }],
+  3: [{ ptyId: 'capture-pty-3', label: 'Polish invitation email template', status: 'thinking' }],
+  4: [{ ptyId: 'capture-pty-4', label: 'Refine CTA button hover states', status: 'thinking', sandboxed: true }],
 };

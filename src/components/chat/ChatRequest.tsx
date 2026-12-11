@@ -25,14 +25,12 @@ export function DecisionCard({
         <div className="flex items-center gap-2 min-w-0">
           {mark ?? (
             <span
-              className="w-1.5 h-1.5 rounded-full shrink-0"
+              className="w-1.5 h-1.5 rounded-full shrink-0 self-start mt-1.5"
               style={{ background: 'var(--color-status-unread)' }}
               aria-hidden="true"
             />
           )}
-          <span
-            className={`font-mono text-[12px] font-medium text-text-primary ${actions ? 'overflow-hidden whitespace-nowrap' : 'break-words'}`}
-          >
+          <span className="min-w-0 font-mono text-[12px] leading-[18px] font-medium text-text-primary break-words">
             {title}
           </span>
         </div>

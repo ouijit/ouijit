@@ -5,8 +5,9 @@ import ChatSandboxAccess from '../../components/home/ChatSandboxAccess.astro';
 <Docs slug="chat">
   <h1>Chat</h1>
   <p class="lead">
-    Talk to an agent in a chat instead of a terminal. The main chat runs your board across projects, a task can
-    open as a chat, and any project can have one of its own. Turn it on under <strong>Settings &rarr; Chat</strong>.
+    Talk to an agent in a chat instead of a terminal. The main chat runs your board across projects, tasks open
+    as chats, and any project can have one of its own. It is on for new installs; turn it on or off under
+    <strong>Settings &rarr; Chat</strong>.
   </p>
 
   <img
@@ -27,8 +28,8 @@ import ChatSandboxAccess from '../../components/home/ChatSandboxAccess.astro';
 
   <h2>Tasks as chats</h2>
   <p>
-    Under <strong>Project Settings &rarr; Tasks &rarr; Open in</strong>, choose <strong>Chat</strong>, and a task
-    that starts opens as a chat. It runs the project's <strong>Chat agent</strong>, or the default agent for task
+    With Chat on, a task that starts opens as a chat, unless its project picks <strong>Terminal</strong> under
+    <strong>Project Settings &rarr; Tasks &rarr; Open in</strong>. It runs the project's <strong>Chat agent</strong>, or the default agent for task
     chats set under <strong>Settings &rarr; Chat</strong>. A chat task runs the project's <strong>Chat
     hooks</strong> where a terminal task runs its terminal hooks: on each move, a script in a tab beside the chat,
     then a message to the chat once the script succeeds, with <code>$OUIJIT_</code> variables filled in. A hook

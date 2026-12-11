@@ -3,7 +3,7 @@ import { Icon } from '../../ouijit-ui/components/terminal/Icon';
 
 /* ─── Plan ────────────────────────────────────────────────────────── */
 
-interface PlanFixture {
+export interface PlanFixture {
   filename: string;
   body: ReactNode;
 }
@@ -32,8 +32,10 @@ interface DiffFixture {
   files: DiffFile[];
 }
 
-interface PreviewFixture {
+export interface PreviewFixture {
   url: string;
+  /** The page's own title, which names its tab; the host where it has none. */
+  title?: string;
   /** Rendered content shown inside the fake browser viewport. */
   page: ReactNode;
 }
@@ -82,8 +84,8 @@ const ONBOARDING_PLAN_BODY: ReactNode = (
     </p>
     <blockquote>
       <p>
-        Don&rsquo;t reuse the legal-consent dialog from billing here. The product team wants the onboarding to feel
-        like its own surface, not a pop-up.
+        Don&rsquo;t reuse the legal-consent dialog from billing here. The product team wants the onboarding to feel like
+        its own surface, not a pop-up.
       </p>
     </blockquote>
   </>
@@ -93,19 +95,18 @@ const REACT_19_PLAN_BODY: ReactNode = (
   <>
     <h1>Migrate to React 19</h1>
     <p>
-      Bring the app onto React 19. Order matters here — codemod and dep bumps first so the type-check passes,
-      then Suspense + transitions in their own focused passes so we don&rsquo;t conflate diff noise with semantic
-      changes.
+      Bring the app onto React 19. Order matters here — codemod and dep bumps first so the type-check passes, then
+      Suspense + transitions in their own focused passes so we don&rsquo;t conflate diff noise with semantic changes.
     </p>
     <h2>Steps</h2>
     <ul>
       <li>
-        <input type="checkbox" readOnly /> Pin <code>react</code> and <code>react-dom</code> to{' '}
-        <code>19.0.0</code>; bump <code>@testing-library/react</code> to 16
+        <input type="checkbox" readOnly /> Pin <code>react</code> and <code>react-dom</code> to <code>19.0.0</code>;
+        bump <code>@testing-library/react</code> to 16
       </li>
       <li>
-        <input type="checkbox" readOnly /> Run <code>types-react-codemod preset-19</code> across <code>src/</code>{' '}
-        and review the noisy ref-type changes
+        <input type="checkbox" readOnly /> Run <code>types-react-codemod preset-19</code> across <code>src/</code> and
+        review the noisy ref-type changes
       </li>
       <li>
         <input type="checkbox" readOnly /> Push remaining work into two subtasks: Suspense boundaries,{' '}
@@ -225,7 +226,7 @@ const INVITATION_DIFF: DiffFixture = {
           lines: [
             {
               type: 'deletion',
-              content: "  subject: `${inviter.name} added you to ${workspace.name} on Constellation`,",
+              content: '  subject: `${inviter.name} added you to ${workspace.name} on Constellation`,',
               oldNo: 12,
             },
             { type: 'addition', content: '  subject: `${inviter.name} invited you to ${workspace.name}`,', newNo: 12 },
@@ -359,27 +360,44 @@ const PANEL_CHROME = 'flex flex-col absolute inset-0 overflow-hidden bg-terminal
 const PANEL_HEADER_BUTTON =
   'w-7 h-7 flex items-center justify-center p-0 bg-transparent border-none rounded-md text-ink/60 shrink-0 transition-all duration-150 ease-out hover:bg-ink/10 hover:text-ink/90 [&>svg]:w-3.5 [&>svg]:h-3.5';
 
-interface PanelHeaderProps {
-  icon: string;
-  title: string;
-  onClose: () => void;
-  trailing?: ReactNode;
-}
+const TITLE_FADE = 'linear-gradient(to right, black calc(100% - 16px), transparent)';
 
-function PanelHeader({ icon, title, onClose, trailing }: PanelHeaderProps) {
+/** The side pane's header, as the app's PanelBar draws it: its one tab, the plus, then full width and hide. */
+function PanelBar({ icon, title, onClose }: { icon: string; title: string; onClose: () => void }) {
   return (
-    <div className="flex items-center gap-2 px-3 py-1.5 shrink-0">
-      <Icon name={icon} className="w-3.5 h-3.5 text-ink/50 shrink-0" />
-      <span className="text-[13px] text-ink/50 truncate flex-1 font-mono">{title}</span>
-      {trailing}
+    <div className="h-10 flex items-center gap-0.5 px-2 shrink-0">
+      <div role="tablist" aria-label="Panels" className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
+        <button
+          type="button"
+          role="tab"
+          aria-selected
+          className="h-7 flex-[1_1_0] min-w-[112px] max-w-[200px] flex items-center gap-1.5 pl-2 pr-1 rounded-md border-none text-[13px] text-left bg-ink/[0.1] text-ink/90"
+        >
+          <Icon name={icon} className="w-3.5 h-3.5 shrink-0 text-ink/70" />
+          <span className="flex-1 min-w-0 overflow-hidden whitespace-nowrap" style={{ maskImage: TITLE_FADE }}>
+            {title}
+          </span>
+          <span
+            role="button"
+            aria-label={`Close ${title}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
+            className="w-5 h-5 shrink-0 flex items-center justify-center rounded-full opacity-70 hover:opacity-100 hover:bg-ink/10 [&>svg]:w-3 [&>svg]:h-3"
+          >
+            <Icon name="x" />
+          </span>
+        </button>
+        <PanelHeaderButton aria-label="New tab">
+          <Icon name="plus" />
+        </PanelHeaderButton>
+      </div>
       <PanelHeaderButton aria-label="Full width">
         <Icon name="arrows-out-line-horizontal" />
       </PanelHeaderButton>
-      <PanelHeaderButton aria-label="Minimize" onClick={onClose}>
+      <PanelHeaderButton aria-label="Hide" onClick={onClose}>
         <Icon name="minus" />
-      </PanelHeaderButton>
-      <PanelHeaderButton aria-label="Close panel" onClick={onClose}>
-        <Icon name="x" />
       </PanelHeaderButton>
     </div>
   );
@@ -388,16 +406,18 @@ function PanelHeader({ icon, title, onClose, trailing }: PanelHeaderProps) {
 function PanelHeaderButton({
   children,
   onClick,
+  className = PANEL_HEADER_BUTTON,
   ...rest
 }: {
   children: ReactNode;
   onClick?: () => void;
+  className?: string;
   'aria-label'?: string;
 }) {
   return (
     <button
       {...rest}
-      className={PANEL_HEADER_BUTTON}
+      className={className}
       onClick={(e) => {
         e.stopPropagation();
         onClick?.();
@@ -415,13 +435,12 @@ export function MockPlanPanel({ fixture, onClose }: { fixture: PlanFixture; onCl
 
   return (
     <div className={PANEL_CHROME}>
-      <PanelHeader
-        icon="file-text"
-        title={fixture.filename}
-        onClose={onClose}
-        trailing={
+      <PanelBar icon="file-text" title={fixture.filename} onClose={onClose} />
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        <div className="absolute top-0 right-0 z-10 pl-10 pr-2 pt-1.5 pb-5">
           <PanelHeaderButton
             aria-label={copied ? 'Copied' : 'Copy'}
+            className={PANEL_HEADER_BUTTON.replace('text-ink/60', 'text-ink/40')}
             onClick={() => {
               setCopied(true);
               window.setTimeout(() => setCopied(false), 1500);
@@ -429,21 +448,116 @@ export function MockPlanPanel({ fixture, onClose }: { fixture: PlanFixture; onCl
           >
             <Icon name={copied ? 'check' : 'clipboard-text'} className={copied ? 'text-ansi-green' : ''} />
           </PanelHeaderButton>
-        }
-      />
-      <div className="flex-1 overflow-y-auto px-6 py-4">
-        <div className="app-markdown plan-markdown">{fixture.body}</div>
+        </div>
+        <div className="flex-1 overflow-y-auto px-6 py-4">
+          <div className="app-markdown plan-markdown">{fixture.body}</div>
+        </div>
       </div>
     </div>
   );
 }
 
-/* ─── Preview panel ───────────────────────────────────────────────── */
+/* ─── Tabbed panel ────────────────────────────────────────────────── */
 
-export function MockPreviewPanel({ fixture, onClose }: { fixture: PreviewFixture; onClose: () => void }) {
+export interface PanelTabFixture {
+  key: string;
+  icon: string;
+  title: string;
+  body: ReactNode;
+  /** Not opened yet: no tab, but the body is already mounted and loading. */
+  pending?: boolean;
+}
+
+/**
+ * Several panels in one split, as the app's PanelTabs draws them. Every tab's
+ * body stays mounted and the inactive ones are only faded out, so a page in a
+ * tab has loaded before the tab is first shown.
+ */
+export function MockTabbedPanel({
+  tabs,
+  active,
+  onSelect,
+}: {
+  tabs: PanelTabFixture[];
+  active: string;
+  onSelect?: (key: string) => void;
+}) {
   return (
     <div className={PANEL_CHROME}>
-      <div className="flex items-center gap-1 px-2 py-1.5 shrink-0">
+      <div className="h-10 flex items-center gap-0.5 px-2 shrink-0">
+        <div role="tablist" aria-label="Panels" className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
+          {tabs.map((tab, i) => {
+            if (tab.pending) return null;
+            const on = tab.key === active;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => onSelect?.(tab.key)}
+                className={`h-7 flex-[1_1_0] min-w-[112px] max-w-[200px] flex items-center gap-1.5 pl-2 pr-1 rounded-md border-none text-[13px] text-left transition-colors duration-150 ${
+                  i > 0 ? 'panel-tab-enter' : ''
+                } ${on ? 'bg-ink/[0.1] text-ink/90' : 'bg-ink/[0.04] text-ink/55 hover:text-ink/80 hover:bg-ink/[0.07]'}`}
+              >
+                <Icon name={tab.icon} className={`w-3.5 h-3.5 shrink-0 ${on ? 'text-ink/70' : 'text-ink/40'}`} />
+                <span className="flex-1 min-w-0 overflow-hidden whitespace-nowrap" style={{ maskImage: TITLE_FADE }}>
+                  {tab.title}
+                </span>
+                <span
+                  className={`w-5 h-5 shrink-0 flex items-center justify-center rounded-full [&>svg]:w-3 [&>svg]:h-3 ${
+                    on ? 'opacity-70' : 'opacity-40'
+                  }`}
+                >
+                  <Icon name="x" />
+                </span>
+              </button>
+            );
+          })}
+          <PanelHeaderButton aria-label="New tab">
+            <Icon name="plus" />
+          </PanelHeaderButton>
+        </div>
+        <PanelHeaderButton aria-label="Full width">
+          <Icon name="arrows-out-line-horizontal" />
+        </PanelHeaderButton>
+        <PanelHeaderButton aria-label="Hide">
+          <Icon name="minus" />
+        </PanelHeaderButton>
+      </div>
+      <div className="relative flex-1 min-h-0">
+        {tabs.map((tab) => (
+          <div
+            key={tab.key}
+            aria-hidden={tab.key !== active}
+            className="flex flex-col transition-opacity duration-[250ms] ease-out motion-reduce:transition-none"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              opacity: tab.key === active ? 1 : 0,
+              pointerEvents: tab.key === active ? undefined : 'none',
+            }}
+          >
+            {tab.body}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function PlanBody({ fixture }: { fixture: PlanFixture }) {
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
+      <div className="app-markdown plan-markdown">{fixture.body}</div>
+    </div>
+  );
+}
+
+export function PreviewBody({ fixture }: { fixture: PreviewFixture }) {
+  return (
+    <>
+      <div className="flex items-center gap-1 px-2 pb-1.5 shrink-0">
         <span className={`${PANEL_HEADER_BUTTON} !text-ink/20`} aria-hidden="true">
           <Icon name="arrow-left" />
         </span>
@@ -453,20 +567,32 @@ export function MockPreviewPanel({ fixture, onClose }: { fixture: PreviewFixture
         <PanelHeaderButton aria-label="Reload">
           <Icon name="arrows-clockwise" />
         </PanelHeaderButton>
-        <span className="text-[13px] text-ink/60 truncate flex-1 min-w-0 font-mono py-0.5 px-2">
-          {fixture.url.replace(/^https?:\/\//, '')}
-        </span>
-        <PanelHeaderButton aria-label="Full width">
-          <Icon name="arrows-out-line-horizontal" />
-        </PanelHeaderButton>
-        <PanelHeaderButton aria-label="Minimize" onClick={onClose}>
-          <Icon name="minus" />
-        </PanelHeaderButton>
-        <PanelHeaderButton aria-label="Close panel" onClick={onClose}>
-          <Icon name="x" />
-        </PanelHeaderButton>
+        <span className="text-[13px] text-ink/60 truncate flex-1 min-w-0 font-mono py-0.5 px-2">{fixture.url}</span>
       </div>
-      <div className="flex-1 overflow-hidden bg-white">{fixture.page}</div>
+      <div className="flex-1 relative overflow-hidden bg-[var(--color-terminal-bg)]">{fixture.page}</div>
+    </>
+  );
+}
+
+/* ─── Preview panel ───────────────────────────────────────────────── */
+
+export function MockPreviewPanel({ fixture, onClose }: { fixture: PreviewFixture; onClose: () => void }) {
+  return (
+    <div className={PANEL_CHROME}>
+      <PanelBar icon="globe-simple" title={fixture.title ?? new URL(fixture.url).host} onClose={onClose} />
+      <div className="flex items-center gap-1 px-2 pb-1.5 shrink-0">
+        <span className={`${PANEL_HEADER_BUTTON} !text-ink/20`} aria-hidden="true">
+          <Icon name="arrow-left" />
+        </span>
+        <span className={`${PANEL_HEADER_BUTTON} !text-ink/20`} aria-hidden="true">
+          <Icon name="arrow-right" />
+        </span>
+        <PanelHeaderButton aria-label="Reload">
+          <Icon name="arrows-clockwise" />
+        </PanelHeaderButton>
+        <span className="text-[13px] text-ink/60 truncate flex-1 min-w-0 font-mono py-0.5 px-2">{fixture.url}</span>
+      </div>
+      <div className="flex-1 relative overflow-hidden bg-[var(--color-terminal-bg)]">{fixture.page}</div>
     </div>
   );
 }
@@ -664,7 +790,8 @@ const TOKEN_RE = new RegExp(
     /(?<string>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)/.source,
     /(?<constant>\b(?:\d+(?:\.\d+)?|true|false|null|undefined)\b|\b[A-Za-z_$][\w$]*(?=\s*:))/.source,
     /(?<tag><\/?[A-Z][A-Za-z0-9]*)/.source,
-    /(?<keyword>\b(?:import|export|from|const|let|var|function|return|new|type|interface|extends|async|await|if|else|for|of|in|void|typeof|class|default)\b)/.source,
+    /(?<keyword>\b(?:import|export|from|const|let|var|function|return|new|type|interface|extends|async|await|if|else|for|of|in|void|typeof|class|default)\b)/
+      .source,
     /(?<func>\b[A-Za-z_$][\w$]*(?=\())/.source,
   ].join('|'),
   'gm',
@@ -677,8 +804,7 @@ function highlightTsx(content: string): ReactNode {
     const index = match.index ?? 0;
     if (index > cursor) parts.push(content.slice(cursor, index));
     const kind = Object.entries(match.groups ?? {}).find(([, v]) => v != null)?.[0] as
-      | keyof typeof GITHUB_DARK
-      | undefined;
+      keyof typeof GITHUB_DARK | undefined;
     parts.push(
       kind ? (
         <span key={index} style={{ color: GITHUB_DARK[kind] }}>

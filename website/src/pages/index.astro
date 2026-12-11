@@ -1,10 +1,11 @@
 ---
 import Site from '../layouts/Site.astro';
 import DownloadButtons from '../components/home/DownloadButtons.astro';
-import AppWindowScene from '../components/demo/AppWindowScene.tsx';
+import HomeDemoScene from '../components/demo/HomeDemoScene.tsx';
 import Harnesses from '../components/home/Harnesses.astro';
 import Plan from '../components/home/Plan.astro';
 import Build from '../components/home/Build.astro';
+import Following from '../components/home/Following.astro';
 import Review from '../components/home/Review.astro';
 import Extras from '../components/home/Extras.astro';
 import Cta from '../components/home/Cta.astro';
@@ -53,7 +54,7 @@ const softwareSchema = {
   <script is:inline>document.documentElement.classList.add('js');</script>
   <script type="application/ld+json" set:html={JSON.stringify(softwareSchema)} />
 
-  <section class="hero">
+  <section class="hero hero--home">
     <h1 data-reveal>Command coding agents <span class="hero-dim">on your terms.</span></h1>
     <div data-reveal style="--reveal-delay: 180ms">
       <DownloadButtons />
@@ -62,18 +63,21 @@ const softwareSchema = {
   </section>
 
   <section class="hero-scene">
-    <AppWindowScene client:visible />
+    <HomeDemoScene client:visible />
   </section>
 
   <Plan />
 
   <Build />
 
+  <Following />
+
   <Review />
 
   <Extras />
 
   <Harnesses />
+
 
   <Cta />
 

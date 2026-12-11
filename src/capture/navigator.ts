@@ -22,7 +22,15 @@ import { isThemePreference } from '../theme/themes';
 import { OuijitTerminal } from '../components/terminal/terminalReact';
 import { terminalInstances } from '../components/terminal/terminalRegistry';
 import { useChatStore } from '../stores/chatStore';
-import type { CaptureChatSeed, CaptureNavigatePayload, CaptureTerminalSeed } from './types';
+import { useHomeChatStore } from '../stores/homeChatStore';
+import { useWaitingStore } from '../stores/waitingStore';
+import type {
+  CaptureAskSeed,
+  CaptureChatSeed,
+  CaptureHomeChatSeed,
+  CaptureNavigatePayload,
+  CaptureTerminalSeed,
+} from './types';
 
 const captureLog = log.scope('capture');
 
@@ -67,6 +75,7 @@ function seedTerminal(projectPath: string, seed: CaptureTerminalSeed): void {
 }
 
 function seedChat(projectPath: string, seed: CaptureChatSeed): void {
+  useChatStore.getState().adopt({ info: { ...seed.info, projectPath }, nodes: seed.nodes, seq: 0 });
   if (terminalInstances.has(seed.ptyId)) return;
   useTerminalStore.getState().addTerminal(projectPath, seed.ptyId, {
     ...DEFAULT_DISPLAY_STATE,
@@ -77,6 +86,7 @@ function seedChat(projectPath: string, seed: CaptureChatSeed): void {
     status: seed.info.status === 'running' ? 'thinking' : 'ready',
     worktreeBranch: seed.worktreeBranch ?? null,
     surface: 'chat',
+    ...(seed.unread && { statusSince: Date.now(), lastViewedAt: 0 }),
   });
   const term = new OuijitTerminal({
     projectPath,
@@ -89,7 +99,40 @@ function seedChat(projectPath: string, seed: CaptureChatSeed): void {
     chatAgent: seed.info.agent,
   });
   terminalInstances.set(seed.ptyId, term);
-  useChatStore.getState().adopt({ info: { ...seed.info, projectPath }, nodes: seed.nodes, seq: 0 });
+}
+
+/** Chat turned on in this window only: the main process never starts it in capture mode. */
+async function seedHomeChat(projectPath: string, seed: CaptureHomeChatSeed): Promise<void> {
+  const dir = await window.api.homeChat.dir();
+  const { id, label = '' } = seed.info;
+  useChatStore.getState().adopt({ info: { ...seed.info, projectPath: dir, cwd: dir }, nodes: seed.nodes, seq: 0 });
+  const listed = (chatId: string, title: string, activeAt: number) => ({
+    id: chatId,
+    title,
+    createdAt: new Date(activeAt).toISOString(),
+    activeAt,
+    working: false,
+  });
+  const latest = seed.nodes.findLast((node) => node.kind === 'user_message')?.createdAt ?? Date.now();
+  useHomeChatStore.setState({
+    enabled: true,
+    currentId: id,
+    chats: [
+      listed(id, label, latest),
+      ...seed.others.map((other, i) => listed(other.id, other.title, latest - (i + 1) * 86_400_000)),
+    ],
+    following: { [id]: seed.following.map((taskNumber) => ({ projectPath, taskNumber })) },
+  });
+}
+
+function seedAsk(ask: CaptureAskSeed): void {
+  const waiting = useWaitingStore.getState();
+  if (waiting.items.some((item) => item.kind === 'ask' && item.ask.askId === ask.askId)) return;
+  waiting.add({
+    kind: 'ask',
+    from: ask.from,
+    ask: { askId: ask.askId, command: ask.command, cwd: ask.cwd, run: () => {}, decline: () => {} },
+  });
 }
 
 async function waitFor<T>(get: () => T | null | undefined, timeoutMs = 5000): Promise<T | null> {
@@ -289,10 +332,30 @@ export function installCaptureNavigator(): void {
         break;
       }
       case 'chat':
+      case 'task-ask': {
         projectStore.setTerminalLayout('stack');
-        if (payload.chatSeed) {
-          seedChat(projectPath, payload.chatSeed);
-          app.showTerminal(payload.chatSeed.ptyId);
+        if (payload.homeChat) await seedHomeChat(projectPath, payload.homeChat);
+        for (const seed of payload.chatSeeds ?? []) seedChat(projectPath, seed);
+        if (payload.ask) seedAsk(payload.ask);
+        const shown = payload.chatSeeds?.[0];
+        if (shown) {
+          app.showTerminal(shown.ptyId);
+          const term = terminalInstances.get(shown.ptyId);
+          if (term && payload.previewUrl && !term.panels.some((p) => p.kind === 'browser')) {
+            term.addBrowserPanel(payload.previewUrl, { activate: true });
+          }
+        }
+        break;
+      }
+      case 'home-chat':
+        if (payload.homeChat) {
+          await seedHomeChat(projectPath, payload.homeChat);
+          for (const seed of payload.chatSeeds ?? []) seedChat(projectPath, seed);
+          app.select({ kind: 'chat' });
+          await clickWhenPresent('[aria-label="Following"] > button[aria-expanded="false"]');
+          const planPath = payload.homeChat.plan?.path;
+          const host = planPath ? await waitFor(() => terminalInstances.get(payload.homeChat!.info.id)) : null;
+          if (host && planPath && !host.panels.some((p) => p.kind === 'plan')) host.addPlanPanel(planPath);
         }
         break;
       case 'canvas':

@@ -70,11 +70,12 @@ test("is one page: App's sections and a project's, one at a time; each project c
   expect(rows('Chat hooks')).toEqual(MOVES);
   expect(within(part('Chat hooks')).getByText('$OUIJIT_TASK_DESCRIPTION')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Choose where new tasks open' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Chat' }));
-  await waitFor(() => expect(getProjectConfig(ALPHA.path)?.taskOpening.surface).toBe('chat'));
+  // With Chat on, a project's tasks open as chats until it picks Terminal.
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Terminal' }));
+  await waitFor(() => expect(getProjectConfig(ALPHA.path)?.taskOpening.surface).toBe('terminal'));
   expect(rows('Terminal hooks')).toEqual(MOVES);
-  expect(await opensAsChat(ALPHA.path, undefined)).toBe(true);
-  expect(await opensAsChat(BETA.path, undefined)).toBe(false);
+  expect(await opensAsChat(ALPHA.path, undefined)).toBe(false);
+  expect(await opensAsChat(BETA.path, undefined)).toBe(true);
 
   // The project's agent follows the app's task agent until it picks its own.
   expect(screen.getByRole('button', { name: 'Choose the task chat agent' }).textContent).toContain(

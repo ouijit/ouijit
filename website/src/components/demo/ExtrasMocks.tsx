@@ -85,6 +85,28 @@ export function ChatMock() {
   );
 }
 
+export function TerminalToggleMock() {
+  return (
+    <FloatingPanel divided>
+      <div className="flex items-center gap-3 pl-4 pr-2 py-2">
+        <span className="flex-1 min-w-0 truncate text-[13px] text-text-primary">Fix map tiles flickering when zooming</span>
+        <span className="h-8 flex items-center bg-background-secondary glass-bevel relative border border-bezel rounded-[12px] overflow-hidden shrink-0">
+          <span className="w-8 h-full flex items-center justify-center text-text-tertiary">
+            <Icon name="chat-circle" className="w-4 h-4" />
+          </span>
+          <span aria-hidden className="w-px h-4 bg-ink/10" />
+          <span className="w-8 h-full flex items-center justify-center bg-background-tertiary text-text-primary">
+            <Icon name="terminal" className="w-4 h-4" />
+          </span>
+        </span>
+      </div>
+      <div className="px-4 py-3 font-mono text-[12px] text-ink/85 truncate">
+        <span className="text-ink/45">~/Code/trailhead-worktrees/T-14</span> <span className="text-accent">❯</span> claude
+      </div>
+    </FloatingPanel>
+  );
+}
+
 export function ScriptsMock() {
   return (
     <FloatingPanel divided>

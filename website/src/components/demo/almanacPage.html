@@ -1,0 +1,143 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Lisbon, today · almanac</title>
+<style>
+  * { margin: 0; box-sizing: border-box; }
+  ::-webkit-scrollbar { display: none; }
+  :root { --bg: #eef2f8; --card: #ffffff; --ink: #18203a; --muted: #5d6680; --faint: #949bb0; --line: #e1e6f0; --gold: #f0a531; --indigo: #2c3a78; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    background: var(--bg); color: var(--ink); min-height: 100vh; font-size: 13px; line-height: 18px;
+    -webkit-font-smoothing: antialiased;
+  }
+  nav { display: flex; align-items: center; gap: 8px; padding: 12px 16px; }
+  .word { font-family: ui-serif, 'New York', Georgia, serif; font-weight: 700; font-size: 17px; letter-spacing: -0.01em; }
+  .spacer { flex: 1; }
+  .place { display: flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; padding: 5px 10px; border-radius: 99px; background: var(--card); border: 1px solid var(--line); }
+  .place svg { width: 12px; height: 12px; color: var(--muted); }
+  main { padding: 4px 14px 28px; max-width: 720px; margin: 0 auto; }
+  .now { display: flex; align-items: flex-end; justify-content: space-between; padding: 6px 2px 12px; }
+  .temp { font-size: 54px; line-height: 50px; font-weight: 250; letter-spacing: -0.05em; }
+  .temp sup { font-size: 24px; vertical-align: 22px; font-weight: 300; }
+  .cond { text-align: right; color: var(--muted); font-size: 12.5px; line-height: 17px; }
+  .cond b { color: var(--ink); font-weight: 600; display: block; font-size: 14px; }
+  .sky { border-radius: 18px; overflow: hidden; position: relative; background: linear-gradient(#5d8fd8 0%, #9cc0ea 55%, #f6d2a6 100%); }
+  #arc { display: block; width: 100%; height: auto; }
+  .sun-times { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--card); border: 1px solid var(--line); border-radius: 14px; margin-top: 10px; }
+  .sun-times > div { padding: 9px 10px; border-left: 1px solid var(--line); min-width: 0; }
+  .sun-times > div:first-child { border-left: 0; }
+  .sun-times .k { font-size: 10.5px; color: var(--faint); white-space: nowrap; }
+  .sun-times .v { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; margin-top: 1px; white-space: nowrap; }
+  .gold .v { color: #c27c0e; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; margin-top: 10px; padding: 11px 12px 6px; position: relative; }
+  .card h2 { font-size: 13px; font-weight: 650; display: flex; justify-content: space-between; align-items: baseline; }
+  .card h2 span { font-weight: 400; font-size: 11.5px; color: var(--faint); }
+  #hourly { display: block; width: 100%; height: auto; margin-top: 6px; }
+  svg text { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  .days { margin-top: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 4px 12px; }
+  .day { display: grid; grid-template-columns: 44px 22px 1fr 34px; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .day:first-child { border-top: 0; }
+  .day .n { font-weight: 600; }
+  .day .lo { color: var(--faint); text-align: right; }
+  .day .range { height: 5px; border-radius: 3px; background: #eef1f6; position: relative; }
+  .day .range b { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(to right, #7fb0e8, #f0a531); }
+  .day .hi { font-weight: 600; text-align: right; }
+</style>
+</head>
+<body>
+  <nav>
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#2c3a78"/><path d="M5 15h14" stroke="#f0a531" stroke-width="1.6" stroke-linecap="round"/><path d="M8 15a4 4 0 0 1 8 0" fill="#f0a531"/></svg>
+    <span class="word">almanac</span>
+    <span class="spacer"></span>
+    <span class="place"><svg viewBox="0 0 256 256" fill="currentColor"><path d="M128 16a88.1 88.1 0 0 0-88 88c0 75.3 80 132.17 83.41 134.55a8 8 0 0 0 9.18 0C136 236.17 216 179.3 216 104a88.1 88.1 0 0 0-88-88Zm0 56a32 32 0 1 1-32 32 32 32 0 0 1 32-32Z"/></svg>Lisbon</span>
+  </nav>
+  <main>
+    <div class="now">
+      <div class="temp">16<sup>°</sup></div>
+      <div class="cond"><b>Clear</b>Wed 9 Dec · 15:20<br>Wind NE 9 km/h</div>
+    </div>
+    <div class="sky"><svg id="arc" viewBox="0 0 400 170"></svg></div>
+    <div class="sun-times">
+      <div><div class="k">Sunrise</div><div class="v">07:43</div></div>
+      <div class="gold"><div class="k">Golden hour</div><div class="v">16:26</div></div>
+      <div><div class="k">Sunset</div><div class="v">17:14</div></div>
+      <div><div class="k">Daylight</div><div class="v">9h 31m</div></div>
+    </div>
+    <div class="card">
+      <h2>Hourly <span>°C</span></h2>
+      <svg id="hourly" viewBox="0 0 400 140"></svg>
+    </div>
+    <div class="days">
+      <div class="day"><span class="n">Thu</span><span>☀️</span><div class="range"><b style="left:22%;right:30%"></b></div><span class="hi">17°</span></div>
+      <div class="day"><span class="n">Fri</span><span>⛅</span><div class="range"><b style="left:30%;right:38%"></b></div><span class="hi">15°</span></div>
+      <div class="day"><span class="n">Sat</span><span>🌧️</span><div class="range"><b style="left:36%;right:42%"></b></div><span class="hi">14°</span></div>
+    </div>
+  </main>
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs, parent) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); parent.appendChild(n); return n; };
+  const hm = (s) => { const [h, m] = s.split(':').map(Number); return h + m / 60; };
+  const RISE = hm('07:43'), SET = hm('17:14'), NOW = hm('15:20');
+  const GOLD_AM = hm('08:31'), GOLD_PM = hm('16:26');
+
+  const arc = document.getElementById('arc');
+  const cx = 200, cy = 140, rx = 160, ry = 112;
+  const pt = (t) => { const a = Math.PI * (1 - (t - RISE) / (SET - RISE)); return [cx + rx * Math.cos(a), cy - ry * Math.sin(a)]; };
+  const path = (a, b) => { let d = ''; for (let i = 0; i <= 60; i++) { const [x, y] = pt(a + (b - a) * (i / 60)); d += `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`; } return d; };
+  const defs = el('defs', {}, arc);
+  const glow = el('radialGradient', { id: 'glow' }, defs);
+  el('stop', { offset: 0, 'stop-color': '#fff6d8', 'stop-opacity': 0.95 }, glow);
+  el('stop', { offset: 0.35, 'stop-color': '#ffd27a', 'stop-opacity': 0.45 }, glow);
+  el('stop', { offset: 1, 'stop-color': '#ffd27a', 'stop-opacity': 0 }, glow);
+  el('path', { d: path(RISE, SET), fill: 'none', stroke: '#ffffff', 'stroke-opacity': 0.55, 'stroke-width': 1.5, 'stroke-dasharray': '3 4' }, arc);
+  el('path', { d: path(RISE, NOW), fill: 'none', stroke: '#ffffff', 'stroke-width': 2.2, 'stroke-linecap': 'round' }, arc);
+  el('path', { d: path(RISE, GOLD_AM), fill: 'none', stroke: '#ffb43c', 'stroke-width': 4.5, 'stroke-linecap': 'round' }, arc);
+  el('path', { d: path(GOLD_PM, SET), fill: 'none', stroke: '#ffb43c', 'stroke-width': 4.5, 'stroke-linecap': 'round' }, arc);
+  el('rect', { x: 0, y: cy, width: 400, height: 40, fill: '#20305f', opacity: 0.88 }, arc);
+  el('line', { x1: 0, x2: 400, y1: cy, y2: cy, stroke: '#ffffff', 'stroke-opacity': 0.7, 'stroke-width': 1 }, arc);
+  const [sx, sy] = pt(NOW);
+  el('circle', { cx: sx, cy: sy, r: 30, fill: 'url(#glow)' }, arc);
+  el('circle', { cx: sx, cy: sy, r: 9, fill: '#fff3c4', stroke: '#ffffff', 'stroke-width': 2 }, arc);
+  const label = (x, anchor, top, bottom) => {
+    el('text', { x, y: cy + 14, 'font-size': 10.5, 'font-weight': 650, fill: '#ffffff', 'text-anchor': anchor }, arc).textContent = top;
+    el('text', { x, y: cy + 25, 'font-size': 9.5, fill: '#c3cdee', 'text-anchor': anchor }, arc).textContent = bottom;
+  };
+  label(cx - rx, 'middle', '07:43', 'Sunrise');
+  label(cx + rx, 'middle', '17:14', 'Sunset');
+  label(cx, 'middle', '12:28', 'Solar noon');
+  const [gx, gy] = pt(GOLD_PM + 0.15);
+  el('text', { x: gx - 12, y: gy - 2, 'font-size': 10, 'font-weight': 650, fill: '#7a4a05', 'text-anchor': 'end' }, arc).textContent = 'Golden hour';
+  el('text', { x: sx, y: sy - 16, 'font-size': 10, 'font-weight': 650, fill: '#ffffff', 'text-anchor': 'middle' }, arc).textContent = 'Now';
+
+  const hourly = document.getElementById('hourly');
+  const temps = [9, 9, 8, 8, 8, 8, 8, 9, 10, 11, 13, 14, 15, 16, 16, 16, 15, 14, 12, 11, 11, 10, 10, 9, 9];
+  const L = 6, R = 394, T = 18, B = 104, H0 = 6, H1 = 24;
+  const x = (h) => L + ((h - H0) / (H1 - H0)) * (R - L);
+  const y = (t) => B - ((t - 6) / (18 - 6)) * (B - T);
+  el('rect', { x: L, y: T - 10, width: x(RISE) - L, height: B - T + 10, fill: '#2c3a78', opacity: 0.07 }, hourly);
+  el('rect', { x: x(SET), y: T - 10, width: R - x(SET), height: B - T + 10, fill: '#2c3a78', opacity: 0.07 }, hourly);
+  el('rect', { x: x(RISE), y: T - 10, width: x(GOLD_AM) - x(RISE), height: B - T + 10, fill: '#f0a531', opacity: 0.22 }, hourly);
+  el('rect', { x: x(GOLD_PM), y: T - 10, width: x(SET) - x(GOLD_PM), height: B - T + 10, fill: '#f0a531', opacity: 0.22 }, hourly);
+  const pts = []; for (let h = H0; h <= H1; h++) pts.push([x(h), y(temps[h])]);
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; const mx = (x0 + x1) / 2; d += `C${mx},${y0} ${mx},${y1} ${x1},${y1}`; }
+  const grad = el('linearGradient', { id: 'tfill', x1: 0, y1: 0, x2: 0, y2: 1 }, el('defs', {}, hourly));
+  el('stop', { offset: 0, 'stop-color': '#3d6fd0', 'stop-opacity': 0.18 }, grad);
+  el('stop', { offset: 1, 'stop-color': '#3d6fd0', 'stop-opacity': 0 }, grad);
+  el('path', { d: `${d}L${R},${B}L${L},${B}Z`, fill: 'url(#tfill)' }, hourly);
+  el('path', { d, fill: 'none', stroke: '#3d6fd0', 'stroke-width': 2 }, hourly);
+  el('line', { x1: x(NOW), x2: x(NOW), y1: T - 10, y2: B, stroke: '#18203a', 'stroke-width': 1, 'stroke-dasharray': '2 3', opacity: 0.5 }, hourly);
+  el('circle', { cx: x(NOW), cy: y(16), r: 4, fill: '#3d6fd0', stroke: '#fff', 'stroke-width': 2 }, hourly);
+  [6, 9, 12, 15, 18, 21, 24].forEach((h) => {
+    el('text', { x: x(h), y: B + 14, 'font-size': 9.5, fill: '#949bb0', 'text-anchor': h === 6 ? 'start' : h === 24 ? 'end' : 'middle' }, hourly).textContent = h === 24 ? '00' : String(h).padStart(2, '0');
+    if (h < 24) el('text', { x: x(h), y: y(temps[h]) - 7, 'font-size': 10, 'font-weight': 600, fill: '#18203a', 'text-anchor': h === 6 ? 'start' : 'middle' }, hourly).textContent = `${temps[h]}°`;
+  });
+  el('rect', { x: L + 44, y: B + 22, width: 7, height: 7, rx: 2, fill: '#f0a531', opacity: 0.6 }, hourly);
+  el('text', { x: L + 55, y: B + 29, 'font-size': 9.5, fill: '#5d6680' }, hourly).textContent = 'Golden hour';
+  el('rect', { x: L, y: B + 22, width: 7, height: 7, rx: 2, fill: '#2c3a78', opacity: 0.25 }, hourly);
+  el('text', { x: L + 11, y: B + 29, 'font-size': 9.5, fill: '#5d6680' }, hourly).textContent = 'Dark';
+</script>
+</body>
+</html>

@@ -42,16 +42,16 @@ type Piece =
   | { kind: 'work'; nodes: ChatNode[] }
   | { kind: 'said'; node: AssistantMessageNode }
   | { kind: 'endings'; nodes: NoticeNode[] }
-  | { kind: 'ask'; node: AskNode };
+  | { kind: 'line'; node: AskNode | NoticeNode };
 
 interface Turn {
   opener: UserMessageNode | null;
   body: ChatNode[];
-  /** Shown whatever the turn's state: what stops for the user, and failures. */
+  /** Shown whatever the turn's state: what stops for the user. */
   kept: ChatNode[];
 }
 
-const KEPT: ChatNode['kind'][] = ['request', 'notice', 'plan'];
+const KEPT: ChatNode['kind'][] = ['request', 'plan'];
 
 function isEnding(node: ChatNode): node is NoticeNode {
   return node.kind === 'notice' && Boolean(node.ended);
@@ -119,8 +119,8 @@ function piecesOf(body: ChatNode[], finished: boolean): Piece[] {
       pieces.push({ kind: 'said', node });
       return;
     }
-    if (node.kind === 'ask') {
-      pieces.push({ kind: 'ask', node });
+    if (node.kind === 'ask' || (node.kind === 'notice' && !isEnding(node))) {
+      pieces.push({ kind: 'line', node });
       return;
     }
     const last = pieces.at(-1);
@@ -414,7 +414,7 @@ function routine(turn: Turn, running: boolean): boolean {
     notes.length > 0 &&
     turn.kept.every((node) => node.kind === 'request' && node.status !== 'pending') &&
     notes.every((note) => note.request && approvedByChat(note.request.node)) &&
-    !turn.body.some((node) => node.kind === 'ask' || (said(node) && substantial(node.text)))
+    !turn.body.some((node) => node.kind === 'ask' || node.kind === 'notice' || (said(node) && substantial(node.text)))
   );
 }
 
@@ -592,15 +592,15 @@ export function ChatTurns({
     const key = turn.opener?.id ?? turn.body[0]?.id ?? turn.kept[0]?.id ?? `turn-${index}`;
     // A message of the user's starts a new exchange, and stands further off than a turn Chat began.
     const className = `group/turn min-w-0 flex flex-col gap-3 transition-opacity duration-150 ${turn.opener && !turn.opener.wake ? 'mt-3.5 first:mt-0' : ''} ${editedFrom !== -1 && index >= editedFrom ? 'opacity-40' : ''}`;
-    const askView = (node: AskNode) => <ChatNodeView key={node.id} node={node} context={context} />;
-    // An ask's line shows from the moment it is asked, even behind words still being revealed.
-    const asksIn = (from: Piece[]) => from.flatMap((piece) => (piece.kind === 'ask' ? [askView(piece.node)] : []));
+    const lineView = (node: AskNode | NoticeNode) => <ChatNodeView key={node.id} node={node} context={context} />;
+    // An ask or a failure shows where it happened from the moment it does, even behind words still being revealed.
+    const linesIn = (from: Piece[]) => from.flatMap((piece) => (piece.kind === 'line' ? [lineView(piece.node)] : []));
     // What the reader sent shows at once; only what the agent says waits its turn.
     if (held && (!turn.opener || turn.opener.wake)) {
-      const asks = asksIn(pieces);
-      return asks.length > 0 ? (
+      const lines = linesIn(pieces);
+      return lines.length > 0 ? (
         <div key={key} className={className}>
-          {asks}
+          {lines}
         </div>
       ) : null;
     }
@@ -638,11 +638,11 @@ export function ChatTurns({
     let afterReply = -1;
     for (const [at, piece] of pieces.entries()) {
       if (held) {
-        items.push(...asksIn(pieces.slice(at)));
+        items.push(...linesIn(pieces.slice(at)));
         break;
       }
-      if (piece.kind === 'ask') {
-        items.push(askView(piece.node));
+      if (piece.kind === 'line') {
+        items.push(lineView(piece.node));
         continue;
       }
       if (piece.kind === 'work') {

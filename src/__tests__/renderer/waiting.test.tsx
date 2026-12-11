@@ -315,7 +315,7 @@ describe('what an agent leaves for the user', () => {
     await waitFor(() => expect(toasts()).toHaveLength(1));
     within(toasts()[0]).getByText('rm -rf dist');
     const card = document.querySelector<HTMLElement>('[data-chat-decision]')!;
-    within(card).getByText('Rate limit login asks to run this on your computer');
+    within(card).getByText('Rate limit login asks to run this');
     within(card).getByText('./scripts/sign.sh');
     within(card).getByText('Signing needs the keychain');
     within(card).getByText(/Runs on your computer, outside its sandbox\. The script runs as it was when asked/);

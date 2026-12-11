@@ -1,0 +1,88 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Changelog · Ouijit</title>
+<style>
+  @font-face { font-family: 'Iosevka Extended'; src: url('__IOSEVKA__') format('woff2'); font-display: block; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  ::-webkit-scrollbar { display: none; }
+  html { background: #0a0a0c; }
+  body {
+    background: #0a0a0c; color: #f5f5f7; isolation: isolate; min-height: 100vh; line-height: 1.6; font-size: 16px;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  body::after {
+    content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background-image:
+      repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.4) 0 1px, transparent 1px 3px),
+      repeating-linear-gradient(to right, rgba(255, 0, 0, 0.08) 0 1px, rgba(0, 255, 0, 0.08) 1px 2px, rgba(0, 0, 255, 0.08) 2px 3px),
+      radial-gradient(120% 120% at 50% 50%, transparent 45%, rgba(0, 0, 0, 0.55) 100%);
+  }
+  h1, h2 { font-family: 'Iosevka Extended', 'SF Mono', Monaco, Menlo, monospace; color: #f5f5f7; letter-spacing: -0.04em; line-height: 1.05; font-weight: 400; }
+  a { color: #fff; text-decoration: none; }
+  nav { height: 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; max-width: 1100px; margin: 0 auto; }
+  nav img { height: 24px; width: auto; display: block; }
+  nav .links { display: flex; gap: 32px; font-size: 14px; }
+  nav .links a { color: rgba(245, 245, 247, 0.8); }
+  nav .menu { display: none; width: 18px; height: 12px; border-top: 2px solid #fff; border-bottom: 2px solid #fff; position: relative; }
+  nav .menu::after { content: ''; position: absolute; left: 0; right: 0; top: 3px; border-top: 2px solid #fff; }
+  @media (max-width: 640px) { nav .links { display: none; } nav .menu { display: block; } }
+  main { max-width: 760px; margin: 0 auto; padding: 3rem 1.5rem 1rem; }
+  main > h1 { font-size: 2.25rem; margin-bottom: 0.5rem; }
+  .release { padding-top: 2.5rem; margin-top: 2.5rem; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+  .release header { display: flex; align-items: baseline; gap: 0.75rem; margin-bottom: 1rem; flex-wrap: wrap; }
+  .release h2 { font-size: 1.25rem; }
+  .release time, .release .gh { color: #888; font-size: 0.9rem; }
+  .release .gh { margin-left: auto; }
+  .beta { font-size: 0.75rem; color: #f5f5f7; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 99px; padding: 0 8px; line-height: 1.5rem; }
+  .release img.shot { width: 100%; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.1); margin: 0.25rem 0 1.25rem; display: block; }
+  ul { padding-left: 1.25rem; list-style: disc; }
+  li { color: #c0c0c0; line-height: 1.55; margin-bottom: 0.5rem; }
+  li strong { color: #fff; font-weight: 600; }
+  code { font-family: 'SF Mono', Monaco, Menlo, monospace; font-size: 0.85em; background: rgba(255, 255, 255, 0.12); padding: 2px 6px; border-radius: 4px; color: #fff; }
+  .note { color: #888; font-size: 0.9rem; margin: -0.25rem 0 1rem; }
+</style>
+</head>
+<body>
+  <nav>
+    <a href="#"><img src="/assets/ouijit-logo.svg" alt="ouijit" width="133" height="28"></a>
+    <div class="links"><a>Sandbox</a><a>Docs</a><a>Writing</a><a>About</a><a>GitHub</a></div>
+    <span class="menu" aria-hidden="true"></span>
+  </nav>
+  <main>
+    <h1>Changelog</h1>
+
+    <article class="release" id="v1.12.0-beta">
+      <header><h2>v1.12.0</h2><span class="beta">Beta</span><time>9 December 2026</time><a class="gh">GitHub</a></header>
+      <img class="shot" src="/assets/screenshots/chat.png" alt="Chat splitting work into tasks">
+      <ul>
+        <li><strong>Chat</strong>: one conversation that splits work into tasks, starts them, and tells you when one needs you</li>
+        <li><strong>Deleted tasks and conversations go to a trash</strong> and can be restored</li>
+        <li>Start a task as a chat with a chosen agent with <code>--agent</code> on <code>task start</code></li>
+        <li>Each task Chat manages shows its context use as a ring on its row</li>
+        <li>Fixed a zsh startup command under powerlevel10k's instant prompt</li>
+      </ul>
+    </article>
+
+    <article class="release" id="v1.11.4">
+      <header><h2>v1.11.4</h2><time>3 December 2026</time><a class="gh">GitHub</a></header>
+      <ul>
+        <li>The bundled nono sandbox has been bumped to nono 0.82.0</li>
+        <li>Fixed codex subcommands not being passed through the wrapper untouched, affecting some custom sandbox setups</li>
+      </ul>
+    </article>
+
+    <article class="release" id="v1.11.2">
+      <header><h2>v1.11.2</h2><time>21 November 2026</time><a class="gh">GitHub</a></header>
+      <ul>
+        <li>Agent asks now show up over their own terminal card, with several waiting asks listed down the side</li>
+        <li>Panels open split with the terminal by default</li>
+        <li>Added OSC8 link support</li>
+        <li>Fixed ouijit links and the CLI using the shell's repo instead of the terminal's project</li>
+      </ul>
+    </article>
+  </main>
+</body>
+</html>

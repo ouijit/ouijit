@@ -81,7 +81,7 @@ export interface TaskOpening {
 const NO_CHAT_HOOK: ChatHook = { script: '', message: '' };
 
 export const DEFAULT_TASK_OPENING: TaskOpening = {
-  surface: 'terminal',
+  surface: 'chat',
   agent: null,
   chatHooks: {
     start: { script: '', message: '$OUIJIT_TASK_DESCRIPTION' },
@@ -128,7 +128,7 @@ export function parseTaskOpening(raw: string | null | undefined): TaskOpening {
     }),
   ) as ChatHooks;
   return {
-    surface: stored.surface === 'chat' ? 'chat' : 'terminal',
+    surface: stored.surface === 'terminal' ? 'terminal' : 'chat',
     agent,
     chatHooks,
   };

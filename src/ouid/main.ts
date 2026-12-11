@@ -43,6 +43,7 @@ import { listen, type ServeOptions } from './server';
 import { connectSocket } from './wire';
 import { recover, stopRecovering } from './recovery';
 import { drainChats, isDraining, onStop, rememberLiveChats } from './drain';
+import { enableChatOnFirstLaunch } from '../onboarding';
 import { machineRoutes, setMachinePayload, stopMachines, syncMachines, type Payload } from './machines';
 import { installKeepAwake } from './power';
 import { flushCards } from './cards';
@@ -116,6 +117,8 @@ export async function runOuid(options: OuidOptions): Promise<void> {
     const projectName = process.env.OUIJIT_CAPTURE_PROJECT_NAME;
     if (projectPath && projectName) seedCaptureFixture(db, { projectPath, projectName });
   }
+  // The end-to-end suite drives terminals in a fresh profile each test, which would otherwise read as a first launch.
+  if (!isCaptureMode() && process.env.OUIJIT_E2E !== '1') await enableChatOnFirstLaunch();
   if (process.env.OUIJIT_E2E === '1') {
     await setGlobalSetting('hasSeenWelcome', '1');
     if (process.env.OUIJIT_E2E_CHAT)
