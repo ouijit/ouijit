@@ -8,6 +8,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { chatHost } from '../../../chat/host';
+import { CLI_REFERENCE } from '../../../hookServer';
+import { getCliReferencePath } from '../../../cliReferencePath';
 import { getDriver } from '../../../chat/drivers';
 import { _resetCacheForTesting } from '../../../db';
 import type { ChatBackgroundTask } from '../../../chat/model';
@@ -20,6 +22,8 @@ const available = recording || fs.existsSync(cassettePath(CASSETTE));
 beforeAll(async () => {
   _resetCacheForTesting();
   if (!available) return;
+  fs.mkdirSync(path.dirname(getCliReferencePath()), { recursive: true });
+  fs.writeFileSync(getCliReferencePath(), CLI_REFERENCE);
   if (!recording) {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
     fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho "${loadCassette(CASSETTE).version}"\n`, {
