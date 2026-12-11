@@ -10,8 +10,8 @@
   ::-webkit-scrollbar { display: none; }
   :root {
     color-scheme: dark;
-    --midnight: #121630; --violet: #4b447a; --ember: #de7a3c; --cactus: #18231f; --cream: #efe3c4;
-    --muted: #a9a8c9; --hair: rgba(239, 227, 196, 0.14); --ink-hair: rgba(18, 22, 48, 0.22);
+    --midnight: #121630; --violet: #4b447a; --ember: #de7a3c; --cactus: #18231f; --cream: #efe3c4; --mat: #232746;
+    --muted: #a9a8c9; --hair: rgba(239, 227, 196, 0.14);
     --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   }
   body {
@@ -27,7 +27,7 @@
   .word { font-family: 'Rammetto', serif; font-size: 15px; letter-spacing: 0.01em; line-height: 1; padding-top: 2px; }
   .top .caps { margin-left: auto; color: var(--muted); white-space: nowrap; }
 
-  .print { margin: 0 var(--s4); background: var(--cream); padding: 7px 7px 0; }
+  .print { margin: 0 var(--s4); background: var(--mat); padding: 5px; }
   .scene { position: relative; }
   .scene svg { display: block; width: 100%; height: auto; }
   .title { position: absolute; left: 5%; top: 6.5%; color: var(--cream); }
@@ -35,21 +35,21 @@
   .title h1 { font-family: 'Rammetto', serif; font-weight: 400; font-size: clamp(44px, 12.4vw, 66px); line-height: 0.9; letter-spacing: -0.012em; }
 
   .title h1 { font-size: clamp(34px, 9.4vw, 52px); line-height: 0.92; }
-  .plate { color: var(--midnight); padding: var(--s3) 7px var(--s3); }
-  .plate .name { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); padding-bottom: 10px; border-bottom: 1px solid var(--ink-hair); }
+  .plate { color: var(--cream); padding: var(--s3) 9px var(--s2); }
+  .plate .name { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); padding-bottom: 10px; border-bottom: 1px solid var(--hair); }
   .plate .name b { font-family: 'Rammetto', serif; font-weight: 400; font-size: 14.5px; letter-spacing: 0.01em; }
   .plate .name .caps { color: var(--ember); white-space: nowrap; font-size: 10px; }
   .stats { display: grid; grid-template-columns: repeat(4, 1fr); padding-top: 10px; }
-  .stats > div { min-width: 0; padding-left: var(--s3); border-left: 1px solid var(--ink-hair); }
+  .stats > div { min-width: 0; padding-left: var(--s3); border-left: 1px solid var(--hair); }
   .stats > div:first-child { padding-left: 0; border-left: 0; }
-  .stats .caps { font-size: 9.5px; color: var(--ember); }
+  .stats .caps { font-size: 9.5px; color: var(--muted); }
   .stats .v { font-family: 'Rammetto', serif; font-size: 20px; line-height: 1.2; white-space: nowrap; }
   .stats .v small { font-family: 'Overpass', sans-serif; font-size: 11px; font-weight: 800; margin-left: 0.18em; color: var(--ember); }
 
   .meta { margin: var(--s3) var(--s4) 0; color: var(--muted); font-size: 13px; }
   .meta b { color: var(--cream); font-weight: 700; }
 
-  .mapprint { margin: var(--s5) var(--s4) 0; background: var(--cream); padding: 7px; }
+  .mapprint { margin: var(--s5) var(--s4) 0; background: var(--mat); padding: 5px; }
   #map { display: block; width: 100%; height: auto; }
   svg text { font-family: 'Overpass', sans-serif; }
 
@@ -73,6 +73,9 @@
     .notes li { grid-template-columns: 1fr; gap: 4px; }
     .notes .caps { padding-top: 0; }
   }
+
+  .stamp { position: absolute; right: 23%; top: 6%; width: 22%; aspect-ratio: 1; transform: rotate(-14deg); pointer-events: none; }
+  .stamp svg { display: block; width: 100%; height: 100%; overflow: visible; }
 </style>
 </head>
 <body>
@@ -99,6 +102,19 @@
     <div class="scene">
       <svg id="scene" viewBox="0 0 400 280" aria-hidden="true"></svg>
       <div class="title"><span class="caps">Saguaro National Park</span><h1>Wasson<br>Peak</h1></div>
+      <div class="stamp" aria-label="Saved for offline">
+        <svg viewBox="0 0 100 100">
+          <defs><path id="ring" d="M50,50 m-37,0 a37,37 0 1,1 74,0 a37,37 0 1,1 -74,0"/>
+            <filter id="ink"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3"/><feColorMatrix values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.4 1.9"/><feComposite in="SourceGraphic" operator="in"/></filter></defs>
+          <g filter="url(#ink)" fill="none" stroke="#de7a3c">
+            <circle cx="50" cy="50" r="47" stroke-width="3"/>
+            <circle cx="50" cy="50" r="30" stroke-width="1.6"/>
+            <text font-size="8.4" font-weight="800" letter-spacing="1.1" fill="#de7a3c" stroke="none"><textPath href="#ring">HUGH NORRIS TRAIL · SAGUARO NP ·</textPath></text>
+            <text x="50" y="47" font-size="9.6" font-weight="800" letter-spacing="0.8" fill="#de7a3c" stroke="none" text-anchor="middle">SAVED FOR</text>
+            <text x="50" y="59" font-size="9.6" font-weight="800" letter-spacing="0.8" fill="#de7a3c" stroke="none" text-anchor="middle">OFFLINE</text>
+          </g>
+        </svg>
+      </div>
     </div>
     <div class="plate">
       <div class="name"><b>Hugh Norris Trail</b><span class="caps">Tucson Mountain District</span></div>

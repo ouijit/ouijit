@@ -62,6 +62,7 @@ export interface ChatConcept {
   plan: PlanFixture;
   preview: PreviewFixture;
   previewBefore: PreviewFixture;
+  html: string;
 }
 
 const SCROLL_TO_FEATURE = `addEventListener('load', () => setTimeout(() => {
@@ -197,6 +198,7 @@ function build(id: string, source: ConceptSource): ChatConcept {
     plan: source.plan,
     preview,
     previewBefore,
+    html,
   };
 }
 
@@ -899,6 +901,62 @@ ouijit ask run -m "Needs the keychain" -- npm run release:sign`}</code>
     </>,
   ),
   preview: { url: 'http://localhost:4321/docs/chat/#asks', title: 'Chat · Ouijit Docs', html: ouijitDocsPage },
+});
+
+const OUIJIT_HERO: [string, string, string] = [
+  'Fix the double spawn when a task is started twice',
+  'Fix the flaky worktree cleanup test',
+  'Cut cold start time',
+];
+
+export const ouijitHero = build('ouijit-hero', {
+  label: 'Hero · ouijit',
+  project: { name: 'ouijit', initials: 'OU', color: '#4ea1ff' },
+  chatTitle: 'Before the beta',
+  otherChats: ['Beta notes for 1.12', 'Why the e2e chat test flakes'],
+  tasks: OUIJIT_HERO,
+  done: 0,
+  focus: 0,
+  homePrompt: '',
+  started: '',
+  finished: '',
+  taskNodes: [],
+  ask: '',
+  plan: plan(
+    'today.md',
+    <>
+      <h1>Tuesday</h1>
+      <p>Beta goes out Thursday. Three things first, one branch each.</p>
+      <h2>Double spawn (T-13)</h2>
+      <p>
+        <code>ouijit task start 13</code> while the card is mid-drag opens two terminals on one worktree. The board
+        checks <code>startingTaskNumbers</code>; the CLI push goes straight to <code>spawnTerminalForInProgress</code>.
+      </p>
+      <ul>
+        <li>
+          <Box done /> Repro as a test in <code>taskStartService.test.tsx</code>
+        </li>
+        <li>
+          <Box done /> One terminal per task, whichever path starts it
+        </li>
+      </ul>
+      <h2>Flaky cleanup (T-14)</h2>
+      <p>
+        <code>recoverTaskWorktree.test.ts</code> fails about 1 in 15 on CI with <code>ENOTEMPTY</code> in{' '}
+        <code>afterEach</code>.
+      </p>
+      <h2>Cold start (T-15)</h2>
+      <p>2.4 s to first paint on the M1. Profile before touching anything.</p>
+      <pre>
+        <code>{`npx electron --cpu-prof .vite/build/main.js`}</code>
+      </pre>
+      <h2>Open</h2>
+      <ul>
+        <li>Does the legacy JSON import still need to run on every launch?</li>
+      </ul>
+    </>,
+  ),
+  preview: { url: 'http://localhost:4321/docs/chat/', title: 'Chat · Ouijit Docs', html: ouijitDocsPage },
 });
 
 export const CHAT_CONCEPTS: ChatConcept[] = [trailhead, trailheadB, trailheadSaguaro, tempo, tempoB, almanac, ouijitSite, ouijitApp, invoices];

@@ -232,6 +232,7 @@ export function MockSidebar({
   selectedChat = null,
   onChat,
   project = HORIZON,
+  boardOrder = true,
 }: {
   page: DemoPage | null;
   /** The terminals in the stack on screen, none while a page is. */
@@ -255,6 +256,8 @@ export function MockSidebar({
   selectedChat?: string | null;
   onChat?: (id: string) => void;
   project?: DemoProject;
+  /** False lists tasks in the order given rather than by board column. */
+  boardOrder?: boolean;
 }) {
   const unreadIn = (session: SidebarSession) =>
     Boolean(session.unread) || (waiting && session.ptyId === DEMO_WAITING && onScreen[0] !== session.ptyId);
@@ -344,7 +347,7 @@ export function MockSidebar({
           </span>
         </div>
         {todos.length > 0 && <TodoMenuRow todos={todos} onPick={() => onPage?.('board')} />}
-        {listedTasks(tasks, sessionsByTask).map((task) => {
+        {(boardOrder ? listedTasks(tasks, sessionsByTask) : tasks).map((task) => {
           const sessions = sessionsByTask[task.taskNumber] ?? [];
           if (sessions.length === 0) {
             return (

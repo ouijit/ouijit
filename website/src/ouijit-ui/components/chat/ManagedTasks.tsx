@@ -13,7 +13,8 @@ export function BackgroundDots() {
   );
 }
 
-function FollowedRow({ item }: { item: FollowedFixture }) {
+function FollowedRow({ item, onOpen }: { item: FollowedFixture; onOpen?: (item: FollowedFixture) => void }) {
+  const open = onOpen && (() => onOpen(item));
   if (item.kind === 'chat') {
     return (
       <SidebarRow
@@ -24,6 +25,7 @@ function FollowedRow({ item }: { item: FollowedFixture }) {
         unread={item.state === 'unread'}
         detail={item.project}
         end={item.state && <GroupMark state={item.state} />}
+        onClick={open}
       />
     );
   }
@@ -62,6 +64,7 @@ function FollowedRow({ item }: { item: FollowedFixture }) {
           )}
         </>
       }
+      onClick={open}
     />
   );
 }
@@ -74,10 +77,18 @@ function countLabel(items: FollowedFixture[]): string {
 }
 
 /** The tasks and chats a chat follows, above its composer; more than one folds behind a count. */
-export function ManagedTasks({ items, open: initiallyOpen = false }: { items: FollowedFixture[]; open?: boolean }) {
+export function ManagedTasks({
+  items,
+  open: initiallyOpen = false,
+  onOpen,
+}: {
+  items: FollowedFixture[];
+  open?: boolean;
+  onOpen?: (item: FollowedFixture) => void;
+}) {
   const [open, setOpen] = useState(initiallyOpen);
   if (items.length === 0) return null;
-  const rows = items.map((item) => <FollowedRow key={item.key} item={item} />);
+  const rows = items.map((item) => <FollowedRow key={item.key} item={item} onOpen={onOpen} />);
   if (items.length === 1) {
     return (
       <div aria-label="Following" className="mx-4 mb-1.5 p-1 rounded-[11px] bg-ink/[0.04]">

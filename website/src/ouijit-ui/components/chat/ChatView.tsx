@@ -26,6 +26,7 @@ export function ChatView({
   surface = 'card',
   following = [],
   followingOpen,
+  onFollowedOpen,
   waiting = [],
   waitingIndex,
   onWaitingStep,
@@ -37,6 +38,7 @@ export function ChatView({
   surface?: 'card' | 'page';
   following?: FollowedFixture[];
   followingOpen?: boolean;
+  onFollowedOpen?: (item: FollowedFixture) => void;
   waiting?: WaitingFixture[];
   waitingIndex?: number;
   onWaitingStep?: (index: number) => void;
@@ -95,7 +97,7 @@ export function ChatView({
         />
       )}
       <div className="relative mx-auto w-full max-w-[52rem]">
-        <ManagedTasks items={following} open={followingOpen} />
+        <ManagedTasks items={following} open={followingOpen} onOpen={onFollowedOpen} />
         <WaitingArea items={waiting} index={waitingIndex} onStep={onWaitingStep} onAnswer={onWaitingAnswer} />
         <ChatComposer {...composer} />
       </div>
