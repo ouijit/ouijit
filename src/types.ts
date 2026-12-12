@@ -259,6 +259,16 @@ export interface MachineInfo {
   retryAt?: number;
   /** Being added: not saved until its ouid answers. */
   adding?: MachineAdding;
+  /** Its system as it reports it, e.g. `Ubuntu 24.04, x86_64`. */
+  system?: string;
+  /** The nono there, e.g. `0.9.2`, when one was verified and installed. */
+  sandbox?: string;
+  /** When rebuilt: short fingerprints of the ouid trusted before and the one answering now. */
+  identity?: { was: string; now: string };
+  /** Agent CLIs found there, as last checked. */
+  agents?: { agent: string; version?: string; installed: boolean; loggedIn?: boolean }[];
+  /** When `linger` was last checked, in ms since the epoch. */
+  lingerChecked?: number;
 }
 
 /** A machine part way through being added, or failed at it. */
@@ -266,6 +276,8 @@ export interface MachineAdding {
   step: 'connecting' | 'installing' | 'starting';
   /** Why it failed, when it has; nothing was saved. */
   error?: { reason: string; hint: string; login: boolean };
+  /** Reached, with nothing installed: what installing would copy there, for the user to agree to. */
+  consent?: { what: string; where: string; size?: string }[];
 }
 
 /** A Host from ~/.ssh/config, offered as a machine to add. */
