@@ -14,6 +14,7 @@ import { useChatStore } from '../../stores/chatStore';
 import { taskEntries } from '../kanban/taskMenu';
 import { renameTerminal } from '../terminal/terminalActions';
 import { trashProjectChat } from '../chat/chatActions';
+import { BlockedGlyph, chatBlocked } from '../chat/ChatBlocked';
 import { loadTasks, useProjectConfig } from '../../stores/projectDataStore';
 import { useExperimentalStore } from '../../stores/experimentalStore';
 import { machineHostOf, useMachineStore, useReachable } from '../../stores/machineStore';
@@ -317,11 +318,16 @@ export function SidebarRow({
 
 function StatusSlot({ display }: { display: TerminalDisplayState }) {
   const unread = useWantsYou(display.ptyId);
+  const blocked = useChatStore((s) => chatBlocked(s.sessions[display.ptyId]?.info));
   // A chat is not a process to keep an eye on: like Chat's own rows, it shows only working, finished or failed.
   const quiet = display.surface === 'chat' && display.status !== 'thinking' && display.status !== 'error' && !unread;
   return (
     <span className="w-3.5 flex items-center justify-center shrink-0">
-      {!quiet && <StatusGlyph status={display.status} sandboxProvider={display.sandboxProvider} unread={unread} />}
+      {blocked ? (
+        <BlockedGlyph blocked={blocked} />
+      ) : (
+        !quiet && <StatusGlyph status={display.status} sandboxProvider={display.sandboxProvider} unread={unread} />
+      )}
     </span>
   );
 }

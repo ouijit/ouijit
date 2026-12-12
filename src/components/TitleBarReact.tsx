@@ -97,6 +97,7 @@ export function TitleBar() {
   const terminalLayout = useProjectStore((s) => s.terminalLayout);
   const flags = useProjectFlags(project && !cloning ? project.path : null);
   const away = useDimmed(project?.path);
+  const machines = useMachineStore((s) => s.machines);
   const machineName = useMachineStore((s) =>
     project && machineHostOf(project.path) ? machineNameOf(project.path, s.machines) : null,
   );
@@ -189,7 +190,7 @@ export function TitleBar() {
                     <span className="shrink-0 text-text-secondary">{machineName}</span>
                   </>
                 )}
-                <span className="truncate">{tildePath(project.path)}</span>
+                <span className="truncate">{tildePath(project.path, machines)}</span>
               </span>
             </div>
           </div>

@@ -39,7 +39,7 @@ export async function linger(): Promise<{ keeps: boolean; command?: string }> {
     await succeeds('loginctl', ['--no-ask-password', 'enable-linger', '--', user]);
     if (await lingers()) return { keeps: true };
   }
-  return { keeps: false, command: `sudo loginctl enable-linger -- ${user}` };
+  return { keeps: false, command: `sudo loginctl enable-linger ${user}` };
 }
 
 export const OUID_UNIT = 'ouijit-ouid.service';

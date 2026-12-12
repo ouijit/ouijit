@@ -616,6 +616,7 @@ rm -rf "$t.old"; [ ! -d "$t" ] || mv "$t" "$t.old"; mv "$t.next" "$t"; rm -rf "$
     machine.noSandbox = fs.existsSync(path.join(stageDir, 'no-sandbox'))
       ? fs.readFileSync(path.join(stageDir, 'no-sandbox'), 'utf8')
       : undefined;
+    machine.sandbox = machine.noSandbox ? undefined : (nonoVersion(path.join(payload.bin, 'nono')) ?? undefined);
   } finally {
     fs.rmSync(stageDir, { recursive: true, force: true });
   }

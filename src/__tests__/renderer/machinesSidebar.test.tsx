@@ -5,6 +5,7 @@ import { useAppStore } from '../../stores/appStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useMachineStore } from '../../stores/machineStore';
 import { useStopAllStore } from '../../stores/stopAllStore';
+import { useChatStore } from '../../stores/chatStore';
 import { DEFAULT_DISPLAY_STATE, useTerminalStore, type TerminalDisplayState } from '../../stores/terminalStore';
 import { addProjectTerminal } from '../../components/terminal/terminalActions';
 import type { MachineInfo } from '../../types';
@@ -55,6 +56,7 @@ beforeEach(() => {
   useUIStore.setState(useUIStore.getInitialState(), true);
   useMachineStore.setState({ machines: [], sheet: null, addRequested: 0 });
   useStopAllStore.setState({ target: undefined });
+  useChatStore.setState(useChatStore.getInitialState(), true);
   useAppStore.setState({ projects: [LOCAL, BOX, LAB], taskCacheByProject: {}, viewByProject: {} });
   useAppStore.getState().select({ kind: 'none' });
 });
@@ -137,7 +139,7 @@ describe('machines in the sidebar', () => {
     expect(useMachineStore.getState().addRequested).toBe(1);
   });
 
-  test('rows listed away from their project name the machine, and dim while it is not connected', () => {
+  test('rows listed away from their project name the machine, dim while it is not connected, and show a chat waiting on it', () => {
     setMachines([machine('box', { name: 'devbox' }), machine('lab', { status: 'unreachable' })]);
     seed('api-chat', { projectPath: BOX.path, label: 'Refactor auth', surface: 'chat', tags: ['work'] });
     seed('web-shell', { projectPath: LAB.path, label: 'zsh', tags: ['work'] });
@@ -152,5 +154,19 @@ describe('machines in the sidebar', () => {
 
     expect(row('api-chat').dataset.offline).toBeUndefined();
     expect(row('web-shell').dataset.offline).toBe('true');
+
+    expect(within(row('api-chat')).queryByRole('img', { name: 'Needs a login' })).toBeNull();
+    act(() =>
+      useChatStore.setState({
+        sessions: { 'api-chat': { info: { status: 'error', agentLogin: 'claude auth login' } } } as never,
+      }),
+    );
+    expect(within(row('api-chat')).getByRole('img', { name: 'Needs a login' })).toBeTruthy();
+    act(() =>
+      useChatStore.setState({
+        sessions: { 'api-chat': { info: { status: 'error', sandboxRefused: { reason: 'no nono' } } } } as never,
+      }),
+    );
+    expect(within(row('api-chat')).getByRole('img', { name: 'No sandbox' })).toBeTruthy();
   });
 });

@@ -68,7 +68,9 @@ export function machineNote(machine: MachineInfo | undefined, now: number): Mach
 }
 
 /** A path on a machine as its owner would write it: without the `ssh://host`, and home as `~`. */
-export function tildePath(path: string): string {
+export function tildePath(path: string, machines: MachineInfo[] = []): string {
+  const home = machines.find((machine) => machine.host === machineHostOf(path))?.home;
+  if (home && (path === home || path.startsWith(`${home}/`))) return `~${path.slice(home.length)}`;
   return path.replace(/^ssh:\/\/[^/]+/, '').replace(/^\/(?:Users|home)\/[^/]+|^\/root(?=\/|$)/, '~');
 }
 

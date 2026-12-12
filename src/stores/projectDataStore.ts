@@ -20,6 +20,7 @@ import {
   sandboxCliAccessSettingKey,
 } from '../types';
 import { useAppStore } from './appStore';
+import { reachable, useMachineStore } from './machineStore';
 import { useProjectStore } from './projectStore';
 import { loadCardChats } from './chatStore';
 import { useWorktreeSettingsStore } from './worktreeSettingsStore';
@@ -82,7 +83,7 @@ export async function loadTasks(projectPath: string): Promise<void> {
     if (isLatest()) setTasks(projectPath, tasks);
     void loadCardChats(projectPath);
   } catch (err) {
-    if (!isLatest()) return;
+    if (!isLatest() || !reachable(projectPath, useMachineStore.getState().machines)) return;
     useProjectStore
       .getState()
       .addToast(`Failed to load tasks: ${err instanceof Error ? err.message : String(err)}`, 'error');
@@ -122,6 +123,7 @@ export async function loadScripts(projectPath: string): Promise<void> {
     const scripts = await window.api.scripts.getAll(projectPath);
     if (isLatest()) setScripts(projectPath, scripts);
   } catch (err) {
+    if (!reachable(projectPath, useMachineStore.getState().machines)) return;
     useProjectStore
       .getState()
       .addToast(`Failed to load scripts: ${err instanceof Error ? err.message : String(err)}`, 'error');

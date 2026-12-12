@@ -299,7 +299,7 @@ export function buildPaletteItems(input: PaletteInput): PaletteItem[] {
     // and an absolute path would spend most of it on /Users/<name>. Searched in
     // this form too — the match's ranges index the string the row renders, so
     // scoring the full path here would highlight the wrong characters.
-    const displayPath = tildePath(project.path);
+    const displayPath = tildePath(project.path, machines);
     const key = projectKey(project.path);
     push({
       id: key,
