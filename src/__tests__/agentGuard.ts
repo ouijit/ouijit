@@ -34,6 +34,8 @@ if (process.env.RECORD_CASSETTES === '1') {
     });
   }
   process.env.PATH = [binDir, process.env.PATH ?? ''].join(path.delimiter);
+  // Re-reading the login shell's environment would put the real PATH back in front of these.
+  process.env.OUIJIT_E2E_STUB_AGENTS = '1';
 }
 
 // os.homedir() reads HOME, so this also moves Ouijit's own ~/.config/Ouijit and

@@ -205,8 +205,6 @@ describe('a chat on a machine with no sandbox', () => {
     );
     const before = process.env.PATH;
     process.env.PATH = `${agents}:/usr/bin:/bin`;
-    // Agents are stand-ins on that PATH alone, not whatever the login shell would put back.
-    process.env.OUIJIT_E2E_STUB_AGENTS = '1';
     const marker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ouid-install-')), 'no-sandbox');
     fs.writeFileSync(marker, 'No sandbox here: nono could not be verified (nono-aarch64 failed its checksum)');
     watchSandboxMarker(marker);
@@ -276,7 +274,6 @@ describe('a chat on a machine with no sandbox', () => {
     } finally {
       approve();
       process.env.PATH = before;
-      delete process.env.OUIJIT_E2E_STUB_AGENTS;
       fs.rmSync(marker, { force: true });
       await host.stop('chosen');
       await host.stop('other');
