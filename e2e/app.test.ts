@@ -398,7 +398,7 @@ test('open in editor: starts a never-started task, asks for an editor, and runs 
   await todoColumn.locator('.kanban-card').first().click({ button: 'right' });
   await chooseSubmenuItem(appPage, 'Open with', 'Editor');
 
-  const command = appPage.locator('#hook-command');
+  const command = appPage.locator('[data-testid="hook-command-textarea"]');
   await expect(command).toBeVisible({ timeout: 5_000 });
   await command.fill(fakeEditor);
   await appPage.getByRole('button', { name: 'Save' }).click();
@@ -566,7 +566,7 @@ test('update available: persistent toast with download action', async ({ appPage
   });
 
   // Toast should appear with action button
-  const toast = appPage.locator('.fixed.bottom-6');
+  const toast = appPage.locator('.animate-toast-in', { hasText: 'Version 1.1.0 is available' });
   await expect(toast).toBeVisible({ timeout: 5_000 });
   await expect(toast).toContainText('Version 1.1.0 is available');
 
