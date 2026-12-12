@@ -147,7 +147,8 @@ describe('startup command', () => {
           }
 
           term.write('fg\r');
-          await new Promise((resolve) => setTimeout(resolve, 500));
+          // Each shell names the job it resumes; typing before that reaches the shell, not the job.
+          await waitFor(/probe\.js|continued/);
           term.write('resumed\r');
           await waitFor(/got resumed/);
           term.write('\x04');
