@@ -310,7 +310,7 @@ describe('command palette results', () => {
     expect(rowLabels()[0]).not.toContain('/Users/someone');
   });
 
-  test('with projects on more than one machine, rows name the machine, and working agents head the list', async () => {
+  test('with projects on more than one machine, rows name the machine', async () => {
     const remote: Project = { path: 'ssh://box/home/me/api', name: 'api' };
     const tasks = { ...TASKS, [remote.path]: [task({ taskNumber: 3, name: 'Fix auth token refresh' })] };
     window.api.task.getAll = vi.fn(async (path: string) => tasks[path] ?? []);
@@ -339,11 +339,9 @@ describe('command palette results', () => {
     }));
 
     await openPalette();
-    expect(screen.getAllByText(/^(Working now|Recent|Terminals|Projects|Tasks)$/)[0].textContent).toBe('Working now');
+    expect(screen.queryByText('Working now')).toBeNull();
     const labels = rowLabels();
-    expect(labels[0]).toContain('Fix auth token refresh');
-    expect(labels[0]).toContain('devbox / api');
-    expect(labels.filter((l) => l.includes('Fix auth token refresh'))).toHaveLength(1);
+    expect(labels.some((l) => l.includes('Fix auth token refresh') && l.includes('devbox / api'))).toBe(true);
     expect(labels.some((l) => l.includes('api') && l.includes('devbox ~/api'))).toBe(true);
     expect(labels.some((l) => l.includes('Nine') && l.includes('This computer / Alpha'))).toBe(true);
   });

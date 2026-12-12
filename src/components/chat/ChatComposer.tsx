@@ -15,7 +15,7 @@ import { McpChip } from './McpServers';
 import { growToFit, useFitOnResize } from '../../hooks/useAutoResize';
 import { useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
-import { useMachineStore, useReachable } from '../../stores/machineStore';
+import { machineHostOf, useMachineStore, useReachable } from '../../stores/machineStore';
 import { machineNameOf, useUnavailable } from '../machines/machineState';
 import { openAgentTerminal, sendChat } from './chatActions';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
@@ -375,6 +375,7 @@ export function ChatComposer({
   const ready = (info.status !== 'error' && info.status !== 'exited') || blockedPlaceholder !== null;
   const online = useReachable(info.projectPath);
   const away = useUnavailable(info.projectPath);
+  const remote = machineHostOf(info.projectPath) !== null;
   const machineName = useMachineStore((s) => machineNameOf(info.projectPath, s.machines));
   const caps = info.capabilities;
 
@@ -679,7 +680,9 @@ export function ChatComposer({
             event.target.value = '';
           }}
         />
-        {info.role === 'card' && !info.agentSessionId && !busy && <ComposerAgentPicker cardId={cardId} info={info} />}
+        {info.role === 'card' && remote && !info.agentSessionId && !busy && (
+          <ComposerAgentPicker cardId={cardId} info={info} />
+        )}
         <SettingsPicker settings={settingsFor(cardId, info)} />
         {info.sandbox && <SandboxNote info={info} sandbox={info.sandbox.provider} />}
         <McpChip cardId={cardId} info={info} />

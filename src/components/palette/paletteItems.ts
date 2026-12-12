@@ -24,7 +24,6 @@ import type {
   SandboxProviderId,
   TaskWithWorkspace,
 } from '../../types';
-import { isUnread } from '../../stores/terminalDisplay';
 import { machineHostOf } from '../../stores/machineStore';
 import { machineNameOf, tildePath } from '../machines/machineState';
 import type { LinearIssueSummary } from '../../linear/types';
@@ -81,8 +80,6 @@ export interface PaletteItem {
   meta?: string;
   /** Which machine it is on, brighter, before the context, while projects sit on more than one. */
   machine?: string;
-  /** Has an agent mid-turn, or one that finished and has not been looked at, so it heads the list. */
-  working?: 'thinking' | 'review';
   dimmed?: boolean;
   /** Present when a live shell backs the row; renders as the leading dot. */
   shell?: { ptyId: string; status: TerminalStatus; sandboxProvider?: SandboxProviderId };
@@ -133,8 +130,6 @@ interface LiveTerminal {
   exited: boolean;
   status: TerminalStatus;
   sandboxProvider?: SandboxProviderId;
-  /** Finished a turn nobody has looked at yet. */
-  unread: boolean;
   /** Active project first, then hydrated, then merely live. */
   rank: number;
 }
@@ -165,7 +160,6 @@ function collectTerminals(input: PaletteInput): LiveTerminal[] {
         exited: display.exited,
         status: display.status,
         sandboxProvider: display.sandboxProvider,
-        unread: isUnread(display, undefined),
         rank: projectPath === input.activeProjectPath ? 0 : 1,
       });
     }
@@ -186,7 +180,6 @@ function collectTerminals(input: PaletteInput): LiveTerminal[] {
       // one once it reconnects.
       status: 'ready',
       sandboxProvider: session.sandbox?.provider,
-      unread: false,
       rank: session.projectPath === input.activeProjectPath ? 0 : 2,
     });
   }
@@ -241,12 +234,6 @@ export function buildPaletteItems(input: PaletteInput): PaletteItem[] {
   const machines = input.machines ?? [];
   const spread = new Set(input.projects.map((project) => machineHostOf(project.path))).size > 1;
   const machineOf = (path: string) => (spread ? machineNameOf(path, machines) : undefined);
-  const workingOf = (live: LiveTerminal[]): PaletteItem['working'] =>
-    live.some((terminal) => terminal.status === 'thinking')
-      ? 'thinking'
-      : live.some((terminal) => terminal.unread)
-        ? 'review'
-        : undefined;
 
   // ── Chats ──
   for (const chat of input.chats ?? []) {
@@ -285,7 +272,6 @@ export function buildPaletteItems(input: PaletteInput): PaletteItem[] {
       tags: terminal.tags,
       meta: terminal.exited ? 'exited' : undefined,
       machine: machineOf(terminal.projectPath),
-      working: terminal.exited ? undefined : workingOf([terminal]),
       dimmed: terminal.exited,
       shell: { ptyId: terminal.ptyId, status: terminal.status, sandboxProvider: terminal.sandboxProvider },
       action: 'Focus terminal',
@@ -332,8 +318,7 @@ export function buildPaletteItems(input: PaletteInput): PaletteItem[] {
     const live = liveByTask.get(taskId) ?? [];
     const first = live[0];
     const openable = task.worktreePath && task.branch;
-    const working = workingOf(live);
-    const status = working === 'review' ? 'Needs review' : (STATUS_LABELS[task.status] ?? task.status);
+    const status = STATUS_LABELS[task.status] ?? task.status;
 
     push({
       id: taskId,
@@ -349,7 +334,6 @@ export function buildPaletteItems(input: PaletteInput): PaletteItem[] {
       // ages line up, and the long form would truncate.
       meta: `${status} · ${formatAge((Date.now() - new Date(task.createdAt).getTime()) / 1000)}`,
       machine: machineOf(project.path),
-      working,
       // No status dot: the shells carry their own, on their branch rows.
       action: TASK_OPEN_LABEL[first ? 'focus' : openable ? 'open' : 'start'],
       // Shared with the GitHub panel's issue rows, so "take me to the work on

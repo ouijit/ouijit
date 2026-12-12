@@ -207,7 +207,7 @@ export function SettingsView({ projectPath }: { projectPath: string | null }) {
         )}
       </nav>
       <div className="flex-1 min-w-0 overflow-y-auto settings-scrollable">
-        <div className="px-6 pt-4 pb-16 w-full max-w-[calc(44rem+48px)] space-y-8">
+        <div className="px-6 pt-4 pb-16 w-full max-w-[44rem] space-y-8">
           <h1 className="text-base font-semibold text-text-primary">{projectPath ? shownProjectSection : app}</h1>
           {projectPath ? PROJECT_SECTIONS[shownProjectSection].render(projectPath) : APP_SECTIONS[app].render()}
         </div>
