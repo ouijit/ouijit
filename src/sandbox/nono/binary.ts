@@ -37,6 +37,10 @@ export function setSandboxUnavailable(reason: string): void {
   unavailable = reason;
 }
 
+export function sandboxUnavailableReason(): string | null {
+  return unavailable;
+}
+
 export function checkPlatformSupport(): { supported: boolean; reason?: string } {
   if (unavailable) return { supported: false, reason: unavailable };
   if (process.platform === 'darwin') return { supported: true };

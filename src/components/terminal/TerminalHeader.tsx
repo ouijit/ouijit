@@ -22,6 +22,7 @@ import { openTaskChat, openTaskSession, openTaskTerminal } from '../navigation';
 import { BranchFromTaskDialog } from '../dialogs/BranchFromTaskDialog';
 import { describeDiffComparison, filesInDiff } from '../../diffSource';
 import { useWantsYou } from './wantsYou';
+import { chatBlocked } from '../chat/ChatBlocked';
 import { useChatStore } from '../../stores/chatStore';
 import { addChatCard } from '../chat/chatActions';
 
@@ -43,6 +44,7 @@ export const TerminalHeader = memo(function TerminalHeader({
   stackPosition,
   onClose,
 }: TerminalHeaderProps) {
+  const blocked = useChatStore((s) => chatBlocked(s.sessions[ptyId]?.info));
   // One shallow-compared subscription replaces many individual selectors.
   const { label, status, gitFileStatus, lastOscTitle, tags, sandboxProvider, taskId, diffPanelOpen, surface } =
     useTerminalStore(
@@ -308,6 +310,7 @@ export const TerminalHeader = memo(function TerminalHeader({
   return (
     <TerminalHeaderView
       status={status}
+      blocked={blocked}
       sandboxProvider={sandboxProvider}
       unread={unread}
       stackPosition={stackPosition}

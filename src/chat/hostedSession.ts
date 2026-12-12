@@ -59,6 +59,8 @@ export class HostedSession {
    */
   readonly unread = new Map<string, boolean>();
   relaunchPending = false;
+  /** While the agent waits on a login, what checks for it to land. */
+  loginWatch: ReturnType<typeof setInterval> | null = null;
   private readonly recent: SequencedChatEvent[] = [];
   private dirty = new Set<string>();
   private removed = new Set<string>();

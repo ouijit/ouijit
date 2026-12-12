@@ -12,6 +12,7 @@ import { sendHeldPrompt, startCardChat, wakeDormantChat } from './chatActions';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
 import { restartHomeChat } from './homeChatActions';
 import { useStickToBottom } from './useStickToBottom';
+import { ChatBlockedCard, chatBlocked } from './ChatBlocked';
 import { JumpToLatest } from './JumpToLatest';
 import { ManagedTasks } from './ManagedTasks';
 import { WaitingArea } from '../waiting/WaitingArea';
@@ -52,6 +53,7 @@ function StatusLine({ info, cardId, quiet }: { info: ChatSessionInfo; cardId: st
       </div>
     );
   }
+  if (chatBlocked(info)) return <ChatBlockedCard info={info} />;
   switch (info.status) {
     case 'starting':
       // On the Chat page the composer is already there to type into; the agent takes what is sent once up.
@@ -66,7 +68,6 @@ function StatusLine({ info, cardId, quiet }: { info: ChatSessionInfo; cardId: st
           >
             {info.statusDetail ?? `${CHAT_AGENT_LABELS[info.agent]} stopped`}
           </span>
-          {info.agentLogin && <AgentLoginButton info={info} />}
           <button type="button" className="btn-secondary btn-compact shrink-0" onClick={() => void restart(info)}>
             Restart
           </button>

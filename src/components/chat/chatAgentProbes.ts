@@ -1,35 +1,57 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { DriverProbe } from '../../agents';
 import { CHAT_AGENT_IDS, type ChatAgentId } from '../../chat/model';
 import { machineHostOf } from '../../stores/machineStore';
 
 export type AgentProbes = Partial<Record<ChatAgentId, DriverProbe>>;
 
-const lastKnown = new Map<string, AgentProbes>();
+interface Checked {
+  probes: AgentProbes;
+  /** When the last check came back, in ms since the epoch. */
+  at: number | null;
+}
+
+const lastKnown = new Map<string, Checked>();
+const listeners = new Set<() => void>();
+
+function machineKey(projectPath?: string): string {
+  return (projectPath && machineHostOf(projectPath)) ?? 'local';
+}
+
+function check(projectPath: string | undefined, fresh: boolean): void {
+  const machine = machineKey(projectPath);
+  for (const agent of CHAT_AGENT_IDS) {
+    if (agent === 'acp') continue;
+    void window.api.chat
+      .probe(agent, projectPath, fresh)
+      .then((probe) => {
+        const known = lastKnown.get(machine);
+        const probes = { ...known?.probes, [agent]: probe };
+        const times = Object.values(probes).map((each) => each?.checkedAt ?? Date.now());
+        lastKnown.set(machine, { probes, at: Math.min(...times) });
+        for (const listener of listeners) listener();
+      })
+      .catch(() => {});
+  }
+}
 
 /** What each agent looks like on the machine `projectPath` lives on, or this computer without one. */
-export function useAgentProbes(projectPath?: string): AgentProbes {
-  const machine = (projectPath && machineHostOf(projectPath)) ?? 'local';
-  const [probes, setProbes] = useState<AgentProbes>(() => lastKnown.get(machine) ?? {});
+export function useMachineProbes(projectPath?: string): Checked & { checkAgain: () => void } {
+  const machine = machineKey(projectPath);
+  const [checked, setChecked] = useState<Checked>(() => lastKnown.get(machine) ?? { probes: {}, at: null });
   useEffect(() => {
-    let live = true;
-    setProbes(lastKnown.get(machine) ?? {});
-    for (const agent of CHAT_AGENT_IDS) {
-      if (agent === 'acp') continue;
-      void window.api.chat
-        .probe(agent, projectPath)
-        .then((probe) => {
-          const next = { ...lastKnown.get(machine), [agent]: probe };
-          lastKnown.set(machine, next);
-          if (live) setProbes((current) => ({ ...current, [agent]: probe }));
-        })
-        .catch(() => {});
-    }
-    return () => {
-      live = false;
-    };
+    const update = () => setChecked(lastKnown.get(machine) ?? { probes: {}, at: null });
+    update();
+    listeners.add(update);
+    check(projectPath, false);
+    return () => void listeners.delete(update);
   }, [machine, projectPath]);
-  return probes;
+  const checkAgain = useCallback(() => check(projectPath, true), [projectPath]);
+  return { ...checked, checkAgain };
+}
+
+export function useAgentProbes(projectPath?: string): AgentProbes {
+  return useMachineProbes(projectPath).probes;
 }
 
 export function agentHint(agent: ChatAgentId, probes: AgentProbes): string | undefined {
@@ -38,4 +60,12 @@ export function agentHint(agent: ChatAgentId, probes: AgentProbes): string | und
   if (probe?.installed === false) return 'Not installed';
   if (probe?.loggedIn === false) return 'Not logged in';
   return probe?.version;
+}
+
+/** An agent other than `agent` that can start there now, for a chat whose own cannot. */
+export function usableInstead(agent: ChatAgentId, probes: AgentProbes): ChatAgentId | undefined {
+  return CHAT_AGENT_IDS.find((other) => {
+    const probe = probes[other];
+    return other !== agent && probe?.installed && !probe.problem && probe.loggedIn !== false;
+  });
 }

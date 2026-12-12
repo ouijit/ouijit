@@ -132,6 +132,8 @@ export interface DriverProbe {
   loggedIn?: boolean;
   /** The agent's own login, to run in a terminal on the machine it is on. */
   login?: string;
+  /** When this was checked, in ms since the epoch; a probe kept for a while is older than its answer. */
+  checkedAt?: number;
 }
 
 export interface AgentDriver {
