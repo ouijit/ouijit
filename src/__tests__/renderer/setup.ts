@@ -122,6 +122,17 @@ const mockApi = {
     setOption: vi.fn().mockResolvedValue([]),
     onChanged: vi.fn().mockReturnValue(() => {}),
   },
+  sessions: {
+    summary: vi.fn().mockResolvedValue([]),
+    stopAll: vi.fn().mockResolvedValue({ left: 0 }),
+    onConfirmStopAll: vi.fn().mockReturnValue(() => {}),
+    onFocus: vi.fn().mockReturnValue(() => {}),
+  },
+  power: {
+    status: vi.fn().mockResolvedValue({ on: false, here: 0, elsewhere: [] }),
+    onChanged: vi.fn().mockReturnValue(() => {}),
+  },
+  onOpenSettings: vi.fn().mockReturnValue(() => {}),
   chat: {
     probe: vi.fn().mockResolvedValue({ installed: true }),
     start: vi.fn(),

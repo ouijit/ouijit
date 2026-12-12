@@ -10,6 +10,11 @@ interface AppMenuOptions {
   /** Repo/worktree root, used to derive the dev-instance label. */
   appPath: string;
   onShowAbout: () => void;
+  onShowSettings: () => void;
+  onCheckForUpdates: () => void;
+  onStopAll: () => void;
+  /** Whether any terminal or chat runs, on any machine. */
+  sessionsRunning: boolean;
 }
 
 function devServerPort(devServerUrl: string): string {
@@ -61,6 +66,11 @@ function zoomItems(): MenuItemConstructorOptions[] {
 export function buildAppMenu(options: AppMenuOptions): Menu {
   const isMac = process.platform === 'darwin';
   const aboutItem: MenuItemConstructorOptions = { label: `About ${app.name}`, click: options.onShowAbout };
+  const stopAllItem: MenuItemConstructorOptions = {
+    label: 'Stop All Sessions…',
+    enabled: options.sessionsRunning,
+    click: options.onStopAll,
+  };
 
   const template: MenuItemConstructorOptions[] = [
     ...(isMac
@@ -69,6 +79,11 @@ export function buildAppMenu(options: AppMenuOptions): Menu {
             label: app.name,
             submenu: [
               aboutItem,
+              { type: 'separator' },
+              { label: 'Settings…', accelerator: 'Cmd+,', click: options.onShowSettings },
+              { label: 'Check for Updates…', click: options.onCheckForUpdates },
+              { type: 'separator' },
+              stopAllItem,
               { type: 'separator' },
               { role: 'services' },
               { type: 'separator' },
@@ -81,7 +96,19 @@ export function buildAppMenu(options: AppMenuOptions): Menu {
           } as MenuItemConstructorOptions,
         ]
       : []),
-    { role: 'fileMenu' },
+    isMac
+      ? { role: 'fileMenu' }
+      : {
+          label: 'File',
+          submenu: [
+            { label: 'Settings…', accelerator: 'Ctrl+,', click: options.onShowSettings },
+            { label: 'Check for Updates…', click: options.onCheckForUpdates },
+            { type: 'separator' },
+            stopAllItem,
+            { type: 'separator' },
+            { role: 'quit' },
+          ],
+        },
     { role: 'editMenu' },
     {
       label: 'View',

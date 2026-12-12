@@ -85,6 +85,26 @@ ipcRenderer.on('show-about', (_event, info: AboutInfo) => {
   if (aboutSubscribers === 0) unclaimedAbout = info;
 });
 
+// Stop All Sessions… can open a window from cold too.
+let unclaimedStopAll = false;
+let stopAllSubscribers = 0;
+ipcRenderer.on('sessions:confirm-stop-all', () => {
+  if (stopAllSubscribers === 0) unclaimedStopAll = true;
+});
+
+function listenConfirmStopAll(callback: () => void): () => void {
+  stopAllSubscribers++;
+  if (unclaimedStopAll) {
+    unclaimedStopAll = false;
+    callback();
+  }
+  const unsubscribe = typedListen('sessions:confirm-stop-all', callback);
+  return () => {
+    stopAllSubscribers--;
+    unsubscribe();
+  };
+}
+
 function listenShowAbout(callback: (info: AboutInfo) => void): () => void {
   aboutSubscribers++;
   if (unclaimedAbout) {
@@ -370,6 +390,7 @@ contextBridge.exposeInMainWorld('api', {
   onWhatsNew: (callback: (info: { version: string; notes: string }) => void) => typedListen('whats-new', callback),
 
   onShowAbout: listenShowAbout,
+  onOpenSettings: (callback: () => void) => typedListen('open-settings', callback),
   onOuidReconnected: (callback: () => void) => typedListen('ouid:reconnected', callback),
   machines: {
     list: () => typedInvoke('machines:list'),
@@ -391,7 +412,8 @@ contextBridge.exposeInMainWorld('api', {
   sessions: {
     summary: () => typedInvoke('sessions:summary'),
     stopAll: (host?: string | null) => typedInvoke('sessions:stop-all', host),
-    onConfirmStopAll: (callback: () => void) => typedListen('sessions:confirm-stop-all', callback),
+    onConfirmStopAll: listenConfirmStopAll,
+    onFocus: (callback: (sessionId: string, projectPath: string) => void) => typedListen('sessions:focus', callback),
   },
   power: {
     status: () => typedInvoke('power:status'),

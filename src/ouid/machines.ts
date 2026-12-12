@@ -39,7 +39,7 @@ const MERGED = new Set([
 ]);
 
 /** Pushes about the machine itself, which a window shows only for the machine it runs on. */
-const MACHINE_OWN = new Set(['machines:changed', 'homeChat:changed', 'capture:shoot']);
+const MACHINE_OWN = new Set(['machines:changed', 'homeChat:changed', 'capture:shoot', 'power:changed']);
 
 /** Where this build keeps what another machine's ouid is made from. */
 export interface Payload {

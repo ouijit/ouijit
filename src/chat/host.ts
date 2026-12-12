@@ -554,6 +554,18 @@ export class ChatHost {
     await Promise.all([...this.sessions.keys()].map((id) => this.stop(id)));
   }
 
+  /** A session whose agent would not close when asked: its processes go by force, and it is dropped as exited. */
+  kill(id: string): void {
+    const session = this.sessions.get(id);
+    if (!session) return;
+    for (const proc of session.processes) proc.kill('SIGKILL');
+    session.emit({ type: 'session', patch: { status: 'exited' } });
+    session.flush();
+    this.sessions.delete(id);
+    revokeToken(id);
+    this.releaseChatProfile(session);
+  }
+
   /** App-quit: no time to wait for a graceful close. */
   /** Ends every session for good: what their agents report as they go is not heard. */
   killAll(): void {
