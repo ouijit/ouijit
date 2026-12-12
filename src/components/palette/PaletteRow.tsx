@@ -92,7 +92,13 @@ export function PaletteRow({ item, match, selected, rowRef, onHover, onClick }: 
             )}
           </span>
 
-          <span className="w-32 shrink-0 text-[11px] text-text-tertiary truncate">
+          <span className={`${item.machine ? 'w-48' : 'w-32'} shrink-0 text-[11px] text-text-tertiary truncate`}>
+            {item.machine && (
+              <span className="text-text-secondary">
+                {item.machine}
+                {item.kind === 'project' ? ' ' : ' / '}
+              </span>
+            )}
             {highlight(item.context, contextRanges)}
           </span>
 

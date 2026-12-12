@@ -1,9 +1,10 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { Sidebar } from '../../components/SidebarReact';
 import { useAppStore } from '../../stores/appStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useMachineStore } from '../../stores/machineStore';
+import { useStopAllStore } from '../../stores/stopAllStore';
 import { DEFAULT_DISPLAY_STATE, useTerminalStore, type TerminalDisplayState } from '../../stores/terminalStore';
 import { addProjectTerminal } from '../../components/terminal/terminalActions';
 import type { MachineInfo } from '../../types';
@@ -23,10 +24,20 @@ vi.mock('../../components/terminal/terminalReact', () => ({
 const LOCAL = { path: '/code/alpha', name: 'Alpha' };
 const BOX = { path: 'ssh://box/home/me/api', name: 'Api' };
 const LAB = { path: 'ssh://lab/srv/web', name: 'Web' };
-const GONE = { path: 'ssh://gone/x', name: 'Orphan' };
 
 function machine(host: string, over: Partial<MachineInfo> = {}): MachineInfo {
-  return { host, enabled: true, added: true, status: 'idle', forwardAgent: false, startAtBoot: false, ...over };
+  return {
+    host,
+    name: host,
+    target: host,
+    projects: 0,
+    enabled: true,
+    added: true,
+    status: 'connected',
+    forwardAgent: false,
+    startAtBoot: false,
+    ...over,
+  };
 }
 
 function seed(ptyId: string, over: Partial<TerminalDisplayState>) {
@@ -35,100 +46,111 @@ function seed(ptyId: string, over: Partial<TerminalDisplayState>) {
 
 const header = (host: string) => document.querySelector<HTMLElement>(`[data-machine="${host}"]`)!;
 const sectionOf = (host: string) => document.querySelector<HTMLElement>(`[data-machine-section="${host}"]`)!;
+const group = (path: string) => document.querySelector<HTMLElement>(`[data-group="${path}"]`)!;
 const setMachines = (machines: MachineInfo[]) => act(() => useMachineStore.getState().setMachines(machines));
+const renderSidebar = () => render(<Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />);
 
 beforeEach(() => {
   useTerminalStore.setState(useTerminalStore.getInitialState(), true);
   useUIStore.setState(useUIStore.getInitialState(), true);
-  useMachineStore.setState({ machines: [] });
-  useAppStore.setState({ projects: [LOCAL, BOX, LAB, GONE], taskCacheByProject: {}, viewByProject: {} });
+  useMachineStore.setState({ machines: [], sheet: null, addRequested: 0 });
+  useStopAllStore.setState({ target: undefined });
+  useAppStore.setState({ projects: [LOCAL, BOX, LAB], taskCacheByProject: {}, viewByProject: {} });
   useAppStore.getState().select({ kind: 'none' });
 });
 
 describe('machines in the sidebar', () => {
-  test('groups projects under their machine, says what each one needs, and offers the fix', async () => {
-    useAppStore.setState({ projects: [LOCAL] });
-    const { rerender } = render(<Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />);
-    // With nothing but this computer, the tree is as it always was.
+  test('one other machine labels its projects; two group every project under its machine', () => {
+    useAppStore.setState({ projects: [LOCAL, BOX] });
+    setMachines([machine('box', { name: 'devbox' })]);
+    renderSidebar();
     expect(document.querySelector('[data-machine]')).toBeNull();
+    expect(group(BOX.path).textContent).toContain('devbox');
+    expect(group(LOCAL.path).textContent).not.toContain('devbox');
 
-    useAppStore.setState({ projects: [LOCAL, BOX, LAB, GONE] });
-    setMachines([
-      machine('box', { status: 'connected', linger: 'sudo loginctl enable-linger me' }),
-      machine('lab', { status: 'needs_login' }),
-      machine('off', { status: 'idle' }),
-      machine('hidden', { enabled: false }),
+    act(() => useAppStore.setState({ projects: [LOCAL, BOX, LAB] }));
+    setMachines([machine('lab', { name: 'gpu-server' }), machine('box', { name: 'devbox' })]);
+    // This computer first, then the rest by name; the label gives way to the heading.
+    expect([...document.querySelectorAll<HTMLElement>('[data-machine]')].map((h) => h.textContent)).toEqual([
+      'This computer',
+      'devbox',
+      'gpu-server',
     ]);
-    rerender(<Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />);
-
-    expect([...document.querySelectorAll<HTMLElement>('[data-machine]')].map((h) => h.dataset.machine)).toEqual([
-      'local',
-      'box',
-      'lab',
-      'off',
-      'gone',
-    ]);
-    expect(header('local').textContent).toBe('This computer');
-    expect(within(sectionOf('local')).getByText('Alpha')).toBeTruthy();
     expect(within(sectionOf('box')).getByText('Api')).toBeTruthy();
-    expect(within(sectionOf('gone')).getByText('Orphan')).toBeTruthy();
+    expect(group(BOX.path).textContent).not.toContain('devbox');
 
-    // Connected says nothing more; the rest say what they are waiting on.
-    expect(header('box').textContent).toBe('box');
-    expect(header('lab').textContent).toContain('Needs login');
-    expect(header('off').textContent).toContain('Not connected');
+    // A heading folds its machine's projects away.
+    fireEvent.click(within(header('box')).getByRole('button', { name: 'devbox' }));
+    expect(within(sectionOf('box')).queryByText('Api')).toBeNull();
+  });
 
-    // Only what is connected can be worked with; the rest is dimmed.
-    const group = (path: string) => document.querySelector<HTMLElement>(`[data-group="${path}"]`)!.parentElement!;
-    expect(group(BOX.path).dataset.offline).toBeUndefined();
-    expect(group(LAB.path).dataset.offline).toBe('true');
-    expect(group(LOCAL.path).dataset.offline).toBeUndefined();
+  test('a heading says what its machine needs, offers the fix, and fades what cannot be reached', async () => {
+    const now = Date.now();
+    setMachines([
+      machine('box', { status: 'unreachable', lastSeen: now - 3 * 60_000 }),
+      machine('lab', { status: 'needs_login' }),
+      machine('upd', { update: { from: '44.0.1', to: '45.2.3' } }),
+      machine('nas', { linger: 'sudo loginctl enable-linger me' }),
+      machine('pi', { noSandbox: 'nono could not be verified' }),
+      machine('old', { status: 'rebuilt' }),
+      machine('stage', { status: 'connecting', lastSeen: now }),
+      machine('spare', { status: 'needs_install' }),
+    ]);
+    renderSidebar();
 
-    // Needs login opens a login terminal on that machine.
+    expect(header('box').textContent).toBe('boxOffline · 3m');
+    expect(header('lab').textContent).toBe('labNeeds login · Log in');
+    expect(header('upd').textContent).toBe('updUpdate');
+    expect(header('nas').textContent).toBe('nasStops on logout · Fix');
+    expect(header('pi').textContent).toBe('piNo sandbox · Details');
+    expect(header('old').textContent).toBe('oldRebuilt · Connect');
+    expect(header('stage').textContent).toBe('stageReconnecting…');
+    expect(header('spare').textContent).toBe('spareNot installed · Install');
+
+    expect(group(BOX.path).parentElement!.dataset.offline).toBe('true');
+    expect(group(LAB.path).parentElement!.dataset.offline).toBe('true');
+    expect(group(LOCAL.path).parentElement!.dataset.offline).toBeUndefined();
+
     fireEvent.click(within(header('lab')).getByRole('button', { name: 'Log in' }));
     await waitFor(() =>
       expect(addProjectTerminal).toHaveBeenCalledWith('/home', expect.anything(), { label: 'Log in to lab' }),
     );
+    for (const [host, link] of [
+      ['upd', 'Update'],
+      ['nas', 'Fix'],
+      ['old', 'Connect'],
+      ['spare', 'Install'],
+    ]) {
+      fireEvent.click(within(header(host)).getByRole('button', { name: link }));
+      expect(useMachineStore.getState().sheet).toBe(host);
+    }
 
-    // An idle machine dials when its name is clicked; a connected one does not.
-    fireEvent.click(within(header('off')).getByRole('button', { name: 'off' }));
-    expect(window.api.machines.connect).toHaveBeenCalledWith('off');
-    expect(within(header('box')).getByRole('button', { name: 'box' })).toHaveProperty('disabled', true);
+    fireEvent.contextMenu(header('box'));
+    fireEvent.click(await within(document.body).findByText('Stop Sessions Here'));
+    await waitFor(() => expect(useStopAllStore.getState().target).toBe('box'));
+  });
 
-    // A rebuilt machine is trusted again only when asked.
-    setMachines([machine('box', { status: 'rebuilt' })]);
-    expect(header('box').textContent).toContain('Rebuilt');
-    fireEvent.click(within(header('box')).getByRole('button', { name: 'Connect' }));
-    expect(window.api.machines.trust).toHaveBeenCalledWith('box');
-
-    // Linger warns, and hands over the command that fixes it.
-    setMachines([machine('box', { status: 'connected', linger: 'sudo loginctl enable-linger me' })]);
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    fireEvent.click(within(header('box')).getByRole('button', { name: 'Agents on box stop when you disconnect' }));
-    const popover = await screen.findByRole('menu');
-    expect(popover.textContent).toContain('Agents on box stop when you disconnect');
-    fireEvent.click(within(popover).getByRole('button', { name: 'Copy' }));
-    expect(writeText).toHaveBeenCalledWith('sudo loginctl enable-linger me');
-    expect(await within(popover).findByRole('button', { name: 'Copied' })).toBeTruthy();
+  test('Add machine… opens Settings to add one', () => {
+    renderSidebar();
+    fireEvent.click(within(document.body).getByRole('button', { name: 'Add machine…' }));
+    expect(useAppStore.getState().selection.kind).toBe('app-settings');
+    expect(useMachineStore.getState().addRequested).toBe(1);
   });
 
   test('rows listed away from their project name the machine, and dim while it is not connected', () => {
-    setMachines([machine('box', { status: 'connected' }), machine('lab', { status: 'unreachable' })]);
+    setMachines([machine('box', { name: 'devbox' }), machine('lab', { status: 'unreachable' })]);
     seed('api-chat', { projectPath: BOX.path, label: 'Refactor auth', surface: 'chat', tags: ['work'] });
     seed('web-shell', { projectPath: LAB.path, label: 'zsh', tags: ['work'] });
     seed('here', { projectPath: LOCAL.path, label: 'Local shell', tags: ['work'] });
     useUIStore.setState({ sidebarGroupMode: 'tag' });
-    render(<Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />);
+    renderSidebar();
 
     const row = (ptyId: string) => document.querySelector<HTMLElement>(`[data-sidebar-row][data-pty-id="${ptyId}"]`)!;
-    expect(row('api-chat').textContent).toContain('Api · box');
+    expect(row('api-chat').textContent).toContain('Api · devbox');
     expect(row('web-shell').textContent).toContain('Web · lab');
-    expect(row('here').textContent).toContain('Alpha');
     expect(row('here').textContent).not.toContain('·');
 
     expect(row('api-chat').dataset.offline).toBeUndefined();
     expect(row('web-shell').dataset.offline).toBe('true');
-    expect(row('here').dataset.offline).toBeUndefined();
   });
 });

@@ -121,6 +121,8 @@ import house from '@phosphor-icons/core/assets/regular/house.svg?raw';
 import folder from '@phosphor-icons/core/assets/regular/folder.svg?raw';
 import caretUpDown from '@phosphor-icons/core/assets/regular/caret-up-down.svg?raw';
 import arrowElbowDownRight from '@phosphor-icons/core/assets/regular/arrow-elbow-down-right.svg?raw';
+import wifiSlash from '@phosphor-icons/core/assets/regular/wifi-slash.svg?raw';
+import key from '@phosphor-icons/core/assets/regular/key.svg?raw';
 
 const iconsLog = log.scope('icons');
 
@@ -239,6 +241,8 @@ export const iconMap: Record<string, string> = {
   'clock-counter-clockwise': clockCounterClockwise,
   'shield-check': shieldCheck,
   desktop: desktop,
+  'wifi-slash': wifiSlash,
+  key: key,
 };
 
 /**

@@ -14,6 +14,7 @@ import {
 } from '../../stores/terminalStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
+import { useMachineStore } from '../../stores/machineStore';
 import type { ActiveSession, Project, TaskWithWorkspace } from '../../types';
 
 vi.mock('electron-log/renderer', () => ({
@@ -124,6 +125,7 @@ beforeEach(() => {
   });
   vi.mocked(addProjectTerminal).mockResolvedValue(true);
   vi.mocked(reconnectOrphanedSessions).mockResolvedValue(undefined);
+  useMachineStore.setState({ machines: [] });
   seed();
 });
 
@@ -306,6 +308,44 @@ describe('command palette results', () => {
 
     await waitFor(() => expect(rowLabels()[0]).toContain('~/Code/horizon'));
     expect(rowLabels()[0]).not.toContain('/Users/someone');
+  });
+
+  test('with projects on more than one machine, rows name the machine, and working agents head the list', async () => {
+    const remote: Project = { path: 'ssh://box/home/me/api', name: 'api' };
+    const tasks = { ...TASKS, [remote.path]: [task({ taskNumber: 3, name: 'Fix auth token refresh' })] };
+    window.api.task.getAll = vi.fn(async (path: string) => tasks[path] ?? []);
+    useAppStore.setState({ projects: [projectA, projectB, remote], taskCacheByProject: tasks });
+    useMachineStore.setState({
+      machines: [
+        {
+          host: 'box',
+          name: 'devbox',
+          target: 'dev@10.0.4.12',
+          projects: 1,
+          enabled: true,
+          added: true,
+          status: 'connected',
+          forwardAgent: false,
+          startAtBoot: false,
+        },
+      ],
+    });
+    useTerminalStore.setState((s) => ({
+      terminalsByProject: { ...s.terminalsByProject, [remote.path]: ['box-3'] },
+      displayStates: {
+        ...s.displayStates,
+        'box-3': display({ ptyId: 'box-3', projectPath: remote.path, label: 'claude', taskId: 3, status: 'thinking' }),
+      },
+    }));
+
+    await openPalette();
+    expect(screen.getAllByText(/^(Working now|Recent|Terminals|Projects|Tasks)$/)[0].textContent).toBe('Working now');
+    const labels = rowLabels();
+    expect(labels[0]).toContain('Fix auth token refresh');
+    expect(labels[0]).toContain('devbox / api');
+    expect(labels.filter((l) => l.includes('Fix auth token refresh'))).toHaveLength(1);
+    expect(labels.some((l) => l.includes('api') && l.includes('devbox ~/api'))).toBe(true);
+    expect(labels.some((l) => l.includes('Nine') && l.includes('This computer / Alpha'))).toBe(true);
   });
 
   test('the footer names what Enter will do for the selected row', async () => {

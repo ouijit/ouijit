@@ -51,10 +51,14 @@ const useSections = create<{ app: AppSection; project: ProjectSection }>()(() =>
   project: 'General',
 }));
 
+export function openAppSettings(section: AppSection): void {
+  useSections.setState({ app: section });
+  useAppStore.getState().select({ kind: 'app-settings' });
+}
+
 /** Settings › Machines, with its Host field focused for a new machine. */
 export function openAddMachine(): void {
-  useSections.setState({ app: 'Machines' });
-  useAppStore.getState().select({ kind: 'app-settings' });
+  openAppSettings('Machines');
   useMachineStore.getState().requestAdd();
 }
 
