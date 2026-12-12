@@ -374,7 +374,10 @@ contextBridge.exposeInMainWorld('api', {
   machines: {
     list: () => typedInvoke('machines:list'),
     setEnabled: (host: string, enabled: boolean) => typedInvoke('machines:set-enabled', host, enabled),
-    add: (target: string) => typedInvoke('machines:add', target),
+    add: (target: string, name?: string) => typedInvoke('machines:add', target, name),
+    cancelAdd: (host: string) => typedInvoke('machines:cancel-add', host),
+    remove: (host: string) => typedInvoke('machines:remove', host),
+    sshHosts: () => typedInvoke('machines:ssh-hosts'),
     install: (host: string) => typedInvoke('machines:install', host),
     trust: (host: string) => typedInvoke('machines:trust', host),
     connect: (host: string) => typedInvoke('machines:connect', host),
@@ -383,6 +386,17 @@ contextBridge.exposeInMainWorld('api', {
       typedInvoke('machines:set-option', host, option, on),
     onChanged: (callback: (machines: import('./types').MachineInfo[]) => void) =>
       typedListen('machines:changed', callback),
+    listFolder: (path: string) => typedInvoke('fs:list-folder', path),
+  },
+  sessions: {
+    summary: () => typedInvoke('sessions:summary'),
+    stopAll: (host?: string | null) => typedInvoke('sessions:stop-all', host),
+    onConfirmStopAll: (callback: () => void) => typedListen('sessions:confirm-stop-all', callback),
+  },
+  power: {
+    status: () => typedInvoke('power:status'),
+    onChanged: (callback: (status: import('./types').KeepAwakeStatus) => void) =>
+      typedListen('power:changed', callback),
   },
   cards: {
     states: () => typedInvoke('card:states'),

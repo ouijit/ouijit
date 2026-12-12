@@ -845,6 +845,9 @@ export function machineList(): MachineInfo[] {
       noSandbox: machine?.noSandbox,
       forwardAgent: config.forwardAgent,
       startAtBoot: config.startAtBoot,
+      name: host,
+      target: host,
+      projects: config.projects?.length ?? 0,
     };
   });
 }

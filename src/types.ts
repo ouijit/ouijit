@@ -247,6 +247,65 @@ export interface MachineInfo {
   noSandbox?: string;
   forwardAgent: boolean;
   startAtBoot: boolean;
+  /** What it is called here: the name given when it was added, else its host. */
+  name: string;
+  /** Where ssh reaches it, `user@hostname[:port]`, as ~/.ssh/config resolves the host. */
+  target: string;
+  /** How many of its projects this computer lists. */
+  projects: number;
+  /** When it last answered, in ms since the epoch. */
+  lastSeen?: number;
+  /** When it will be dialed again by itself, in ms since the epoch. */
+  retryAt?: number;
+  /** Being added: not saved until its ouid answers. */
+  adding?: MachineAdding;
+}
+
+/** A machine part way through being added, or failed at it. */
+export interface MachineAdding {
+  step: 'connecting' | 'installing' | 'starting';
+  /** Why it failed, when it has; nothing was saved. */
+  error?: { reason: string; hint: string; login: boolean };
+}
+
+/** A Host from ~/.ssh/config, offered as a machine to add. */
+export interface SshHost {
+  host: string;
+  /** `user@hostname[:port]` as the config resolves it. */
+  target: string;
+}
+
+/** What runs on one machine, for Stop All and the menu bar. */
+export interface MachineSessions {
+  /** null for this computer. */
+  host: string | null;
+  name: string;
+  /** Terminals running an agent, and chats. */
+  agents: number;
+  /** Of those, how many have a turn running. */
+  working: number;
+  /** Terminals with no agent in them. */
+  terminals: number;
+  /** Agents that finished a turn or wait on an approval. */
+  waiting: { label: string; projectPath: string; sessionId: string }[];
+}
+
+/** A folder on some machine, listed for the folder browser. */
+export interface FolderListing {
+  /** The folder listed, `ssh://host/...` on another machine. */
+  path: string;
+  home: string;
+  entries: { name: string; path: string; branch?: string }[];
+  /** Git folders opened lately on the same machine, with their branches. */
+  recent: { path: string; branch?: string }[];
+}
+
+export interface KeepAwakeStatus {
+  on: boolean;
+  /** Agents with a turn running on this computer. */
+  here: number;
+  /** Names of other machines where agents are working. */
+  elsewhere: string[];
 }
 
 export type MachineOption = 'forwardAgent' | 'startAtBoot';
@@ -708,13 +767,29 @@ export interface ElectronAPI {
   machines: {
     list(): Promise<MachineInfo[]>;
     setEnabled(host: string, enabled: boolean): Promise<MachineInfo[]>;
-    add(target: string): Promise<MachineInfo[]>;
+    /** Connects, installs and starts it; saved only once its ouid answers. Progress comes as `adding`. */
+    add(target: string, name?: string): Promise<MachineInfo[]>;
+    cancelAdd(host: string): Promise<MachineInfo[]>;
+    remove(host: string): Promise<MachineInfo[]>;
+    sshHosts(): Promise<SshHost[]>;
     install(host: string): Promise<MachineInfo[]>;
     trust(host: string): Promise<MachineInfo[]>;
     connect(host: string): Promise<MachineInfo[]>;
     loginCommand(host: string): Promise<{ command: string; cwd: string }>;
     setOption(host: string, option: MachineOption, on: boolean): Promise<MachineInfo[]>;
     onChanged(callback: (machines: MachineInfo[]) => void): () => void;
+    /** Folders on a machine, `~` for its home; `ssh://host/...` for another machine. */
+    listFolder(path: string): Promise<FolderListing>;
+  };
+  sessions: {
+    summary(): Promise<MachineSessions[]>;
+    /** Stops every terminal and chat on one machine, or on all with no host; resolves with how many are left. */
+    stopAll(host?: string | null): Promise<{ left: number }>;
+    onConfirmStopAll(callback: () => void): () => void;
+  };
+  power: {
+    status(): Promise<KeepAwakeStatus>;
+    onChanged(callback: (status: KeepAwakeStatus) => void): () => void;
   };
   cards: {
     states(): Promise<Record<string, CardState>>;

@@ -569,8 +569,22 @@ export interface IpcInvokeContract {
   'ouid:api': { args: [call: import('../types').ForwardedCall]; return: import('../types').ForwardedAnswer };
   'machines:list': { args: []; return: import('../types').MachineInfo[] };
   'machines:set-enabled': { args: [host: string, enabled: boolean]; return: import('../types').MachineInfo[] };
-  /** A target typed in as `user@host:port`, turned on. */
-  'machines:add': { args: [target: string]; return: import('../types').MachineInfo[] };
+  /** A host or `user@host:port`, connected, installed and started; saved only once its ouid answers. */
+  'machines:add': { args: [target: string, name?: string]; return: import('../types').MachineInfo[] };
+  'machines:cancel-add': { args: [host: string]; return: import('../types').MachineInfo[] };
+  'machines:remove': { args: [host: string]; return: import('../types').MachineInfo[] };
+  'machines:ssh-hosts': { args: []; return: import('../types').SshHost[] };
+  /** Folders at a path on whichever machine it names, `~` for this one's home. */
+  'fs:list-folder': { args: [path: string]; return: import('../types').FolderListing };
+  /** Every machine's sessions, counted. */
+  'sessions:summary': { args: []; return: import('../types').MachineSessions[] };
+  /** This machine's sessions, counted; a remote ouid answers it for its own. */
+  'sessions:local': { args: []; return: import('../types').MachineSessions };
+  /** Kill every terminal and chat on one machine, or all, and count what is left. */
+  'sessions:stop-all': { args: [host?: string | null]; return: { left: number } };
+  /** Kill this machine's own terminals and chats; a remote ouid answers it for its own. */
+  'sessions:stop-local': { args: []; return: { left: number } };
+  'power:status': { args: []; return: import('../types').KeepAwakeStatus };
   /** Copy this computer's ouid there: the first time, or an update of an older one, drained. */
   'machines:install': { args: [host: string]; return: import('../types').MachineInfo[] };
   /** Trust the ouid that now answers there in place of the one trusted before. */
@@ -626,6 +640,9 @@ export interface IpcPushContract {
   /** The app lost ouid and found it again: every card reattaches to its terminal or chat. */
   'ouid:reconnected': { args: [] };
   'machines:changed': { args: [machines: import('../types').MachineInfo[]] };
+  'power:changed': { args: [status: import('../types').KeepAwakeStatus] };
+  /** From the app, Dock or menu bar menu: ask, in the window, before stopping everything. */
+  'sessions:confirm-stop-all': { args: [] };
   'fullscreen-change': { args: [isFullscreen: boolean] };
   /** A swipe across the trackpad, or the back or forward key a Windows mouse sends as an app command. */
   navigate: { args: [direction: 'back' | 'forward'] };
