@@ -18,6 +18,7 @@ import type {
 } from './model';
 import { chatLog, settled, type HostedSession } from './hostedSession';
 import { endTurn } from './promptDelivery';
+import { sandboxUnavailableReason } from '../sandbox/nono/binary';
 import { withConversationCommands } from './conversationCommands';
 
 const CHAT_SURFACE = `You are talking with the user in Ouijit Chat, which renders your replies as Markdown. To show the user an image, such as a screenshot or a diagram you made, put it in your reply as a Markdown image with an absolute path: ![what it shows](/absolute/path/to/image.png). An image you only read with a tool is seen by you, not by the user.`;
@@ -30,13 +31,16 @@ const CARD_CHAT_FOLLOWS = `You follow the tasks and chats you start, open a chat
 Chat, Ouijit's main chat, may be the one driving you rather than the user, and reads your replies when it does. Either way, say what came of the work in your reply itself.`;
 
 class AgentLoggedOut extends Error {}
+class SandboxRefused extends Error {}
+
+const LOGIN_CHECK_MS = 5000;
 
 /** How Claude Code, Codex, pi and opencode say they have no login to work with. */
 const LOGGED_OUT =
   /not logged in|please run \/login|run `?codex login|invalid api key|authentication_error|unauthorized|\b401\b|no api key|credentials? (?:not found|missing)/i;
 
 export interface LaunchContext {
-  probe: (agent: ChatAgentId) => Promise<DriverProbe>;
+  probe: (agent: ChatAgentId, fresh?: boolean) => Promise<DriverProbe>;
   spawn: (token: string, spawn: AgentSpawn) => Promise<AgentProcess>;
 }
 
@@ -47,9 +51,15 @@ export async function launch(
 ): Promise<void> {
   const driver = getDriver(session.info.agent);
   const id = session.info.id;
-  session.emit({ type: 'session', patch: { status: 'starting', mcp: undefined, agentLogin: undefined } });
+  stopLoginWatch(session);
+  session.emit({
+    type: 'session',
+    patch: { status: 'starting', mcp: undefined, agentLogin: undefined, sandboxRefused: undefined },
+  });
   let login: string | undefined;
   try {
+    const noSandbox = session.row.sandbox?.provider === 'nono' ? sandboxUnavailableReason() : null;
+    if (noSandbox) throw new SandboxRefused(noSandbox);
     const probe = await context.probe(session.info.agent);
     if (!probe.installed || probe.problem) {
       throw new Error(probe.problem ?? `${driver.label} is not installed`);
@@ -102,17 +112,58 @@ export async function launch(
         ...(session.info.status === 'starting' && { status: 'idle' }),
       },
     });
+    if (session.queued.some((node) => node.held)) void endTurn(session);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     chatLog.error('chat session failed to start', { id, agent: session.info.agent, error: detail });
     const loggedOut = error instanceof AgentLoggedOut || LOGGED_OUT.test(detail);
     session.emit({
       type: 'session',
-      patch: { status: 'error', statusDetail: detail, ...(loggedOut && login && { agentLogin: login }) },
+      patch: {
+        status: 'error',
+        statusDetail: detail,
+        ...(loggedOut && login && { agentLogin: login }),
+        ...(error instanceof SandboxRefused && { sandboxRefused: { reason: detail, platform: platformName() } }),
+      },
     });
     session.driver = null;
     revokeToken(id);
+    if (loggedOut && login) watchForLogin(session, resume, context);
   }
+}
+
+function platformName(): string {
+  const os = process.platform === 'darwin' ? 'macOS' : process.platform === 'linux' ? 'Linux' : process.platform;
+  return `${os} ${process.arch}`;
+}
+
+/** Once the agent reports a login, the session starts, and what was sent meanwhile goes to it. */
+function watchForLogin(
+  session: HostedSession,
+  resume: { agentSessionId: string; fork: boolean } | null,
+  context: LaunchContext,
+): void {
+  let checking = false;
+  const watch = setInterval(() => {
+    if (checking) return;
+    checking = true;
+    void context
+      .probe(session.info.agent, true)
+      .then((probe) => {
+        if (session.loginWatch !== watch || probe.loggedIn === false) return;
+        stopLoginWatch(session);
+        session.starting = launch(session, resume, context);
+      })
+      .catch(() => undefined)
+      .finally(() => (checking = false));
+  }, LOGIN_CHECK_MS);
+  watch.unref?.();
+  session.loginWatch = watch;
+}
+
+export function stopLoginWatch(session: HostedSession): void {
+  if (session.loginWatch) clearInterval(session.loginWatch);
+  session.loginWatch = null;
 }
 
 function relaunch(session: HostedSession, context: LaunchContext): Promise<void> {

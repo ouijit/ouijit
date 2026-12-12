@@ -46,7 +46,7 @@ export interface RegisteredTerminal {
   command: string | undefined;
   readonly isRunner: boolean;
   readonly surface: TaskSurface;
-  readonly chatAgent: ChatAgentId | null;
+  chatAgent: ChatAgentId | null;
   chatFocus: (() => void) | null;
   label: string;
   tags: string[];

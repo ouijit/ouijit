@@ -7,15 +7,20 @@ import { _resetCacheForTesting } from '../../../db';
 import { registerSandboxProviders } from '../../../sandbox';
 import { _resetSandboxRegistryForTesting } from '../../../sandbox/registry';
 import { setCustomSandboxConfig } from '../../../sandbox/custom/config';
-import type { ChatSnapshot } from '../../../chat/model';
+import { setSandboxUnavailable } from '../../../sandbox/nono/binary';
+import { CLI_REFERENCE } from '../../../hookServer';
+import { getCliReferencePath } from '../../../cliReferencePath';
+import type { ChatSnapshot, UserMessageNode } from '../../../chat/model';
+import { loadCassette, loadCassettes, replayingSpawn } from './cassette';
 
 const originalPath = process.env.PATH;
+let bin: string;
 
 beforeAll(() => {
   _resetCacheForTesting();
   _resetSandboxRegistryForTesting();
   registerSandboxProviders();
-  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
+  bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
   fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "99.0.0"\n', { mode: 0o755 });
   // As Codex answers with no login: `login status` says so and exits 1.
   fs.writeFileSync(
@@ -28,7 +33,20 @@ beforeAll(() => {
 
 afterAll(() => {
   process.env.PATH = originalPath;
+  delete process.env.CLAUDE_CONFIG_DIR;
 });
+
+async function until(host: ChatHost, id: string, done: (snapshot: ChatSnapshot) => boolean): Promise<ChatSnapshot> {
+  for (const started = Date.now(); Date.now() - started < 20_000;) {
+    const snapshot = host.snapshot(id)!;
+    if (done(snapshot)) return snapshot;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`${id} never got there`);
+}
+
+const users = (snapshot: ChatSnapshot) =>
+  snapshot.nodes.filter((node): node is UserMessageNode => node.kind === 'user_message');
 
 async function settled(host: ChatHost, id: string): Promise<ChatSnapshot> {
   for (const started = Date.now(); Date.now() - started < 15_000;) {
@@ -93,4 +111,71 @@ describe('a chat whose launch fails', () => {
       await host.stop('logged-out');
     }
   });
+});
+
+describe('a chat that cannot start yet', () => {
+  test('keeps what is sent, and sends it once the agent logs in; a machine with no sandbox refuses it', async () => {
+    fs.mkdirSync(path.dirname(getCliReferencePath()), { recursive: true });
+    fs.writeFileSync(getCliReferencePath(), CLI_REFERENCE);
+    process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
+    const loggedIn = path.join(bin, 'logged-in');
+    // As Claude Code answers `auth status`: JSON, and exit 1 while logged out.
+    fs.writeFileSync(
+      path.join(bin, 'claude'),
+      `#!/bin/sh\ncase "$1" in auth) if [ -f ${loggedIn} ]; then echo '{"loggedIn":true}'; else echo '{"loggedIn":false}'; exit 1; fi ;; *) echo "${loadCassette('claude').version}" ;; esac\n`,
+      { mode: 0o755 },
+    );
+    const prompt =
+      'Create a file named hello.txt containing the single word hi, using your file editing tool. Then reply with exactly: done';
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-chat-')));
+    const host = new ChatHost({ spawnProcess: replayingSpawn(loadCassettes('claude')) });
+    const approve = host.subscribe((sessionId, { event }) => {
+      if (event.type !== 'node' || event.node.kind !== 'request' || event.node.status !== 'pending') return;
+      const allow = event.node.options.find((option) => option.kind.startsWith('allow'));
+      queueMicrotask(() =>
+        host.answer(
+          sessionId,
+          event.node.id,
+          allow ? { kind: 'option', optionId: allow.id } : { kind: 'answers', answers: {} },
+        ),
+      );
+    });
+
+    try {
+      await host.start({ id: 'waits', agent: 'claude', projectPath: dir, cwd: dir, taskId: null });
+      expect((await settled(host, 'waits')).info.agentLogin).toMatch(/auth login$/);
+      await host.prompt('waits', { text: prompt });
+      expect(users(host.snapshot('waits')!)).toMatchObject([{ text: prompt, held: true }]);
+
+      fs.writeFileSync(loggedIn, '');
+      const answered = await until(
+        host,
+        'waits',
+        (s) => s.info.status === 'idle' && s.nodes.some((n) => n.kind === 'assistant_message' && /done/i.test(n.text)),
+      );
+      expect(answered.info.agentLogin).toBeUndefined();
+      expect(users(answered).map((node) => [node.text, node.held])).toEqual([[prompt, undefined]]);
+
+      setSandboxUnavailable('No sandbox here: nono could not be verified (nono-aarch64 failed its checksum)');
+      await host.start({
+        id: 'unsandboxed',
+        agent: 'claude',
+        projectPath: dir,
+        cwd: dir,
+        taskId: null,
+        sandbox: { provider: 'nono', settings: dir },
+      });
+      const refused = await settled(host, 'unsandboxed');
+      expect(refused.info.sandboxRefused).toEqual({
+        reason: 'No sandbox here: nono could not be verified (nono-aarch64 failed its checksum)',
+        platform: expect.stringMatching(/^(macOS|Linux) /),
+      });
+      await host.prompt('unsandboxed', { text: 'Profile the data loader.' });
+      expect(users(host.snapshot('unsandboxed')!)).toMatchObject([{ text: 'Profile the data loader.', held: true }]);
+    } finally {
+      approve();
+      await host.stop('waits');
+      await host.stop('unsandboxed');
+    }
+  }, 30_000);
 });

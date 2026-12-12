@@ -21,7 +21,7 @@ const probes = new Map<ChatAgentId, { at: number; probe: DriverProbe }>();
 export async function probeAgent(id: ChatAgentId, fresh = false): Promise<DriverProbe> {
   const kept = probes.get(id);
   if (!fresh && kept && Date.now() - kept.at < PROBE_KEPT_MS) return kept.probe;
-  const probe = await getDriver(id).probe();
-  probes.set(id, { at: Date.now(), probe });
+  const probe = { ...(await getDriver(id).probe()), checkedAt: Date.now() };
+  probes.set(id, { at: probe.checkedAt, probe });
   return probe;
 }

@@ -2,6 +2,7 @@ import { type MouseEvent, type ReactNode, Fragment } from 'react';
 import type { SandboxProviderId } from '../../types';
 import type { TerminalStatus } from '../../stores/terminalDisplay';
 import { Icon } from './Icon';
+import { BlockedGlyph } from '../chat/ChatBlocked';
 import { StatusDot } from './StatusDot';
 
 const isMac = typeof navigator !== 'undefined' && navigator.platform.toLowerCase().includes('mac');
@@ -11,6 +12,8 @@ const METADATA_CHIP =
 
 export interface TerminalHeaderViewProps {
   status: TerminalStatus;
+  /** A chat waiting on a login or a sandbox before its agent can start. */
+  blocked?: 'login' | 'sandbox' | null;
   sandboxProvider?: SandboxProviderId;
   unread?: boolean;
   stackPosition?: number;
@@ -45,6 +48,7 @@ export interface TerminalHeaderViewProps {
  */
 export function TerminalHeaderView({
   status,
+  blocked,
   sandboxProvider,
   unread,
   stackPosition,
@@ -78,7 +82,11 @@ export function TerminalHeaderView({
           {/* overflow-hidden keeps rigid identity content (label, tag pills) from
               bleeding over the actions area when the header runs out of room. */}
           <div className="group/meta flex items-center gap-2 min-w-0 overflow-hidden">
-            <StatusDot status={status} sandboxProvider={sandboxProvider} unread={unread} />
+            {blocked ? (
+              <BlockedGlyph blocked={blocked} />
+            ) : (
+              <StatusDot status={status} sandboxProvider={sandboxProvider} unread={unread} />
+            )}
             {!isActive && stackPosition != null && stackPosition <= 9 && (
               <kbd className="inline-flex items-center font-mono text-base text-ink/40 shrink-0">
                 {isMac ? '⌘' : '⌃'}

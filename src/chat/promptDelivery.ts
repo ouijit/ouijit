@@ -67,6 +67,14 @@ function messageNode(input: PromptInput): UserMessageNode {
   };
 }
 
+/** A message for an agent that could not start, shown as sent and sent to it once it starts. */
+export function holdForLaunch(session: HostedSession, input: PromptInput): string {
+  const node = { ...messageNode(input), held: true };
+  session.queued.push(node);
+  session.emit({ type: 'node', node });
+  return node.id;
+}
+
 /** First in the queue, ahead of anything held before it: what starts the turn after a stop. */
 export function holdNext(session: HostedSession, input: PromptInput): string {
   const node = { ...messageNode(input), delivery: 'queued' as const };
@@ -124,7 +132,7 @@ async function drainQueue(session: HostedSession): Promise<void> {
   session.emit({ type: 'remove', ids: [next.id] });
   if (command) return runTurn(session, command);
   // Moved to the end: it is sent now, after whatever the finished turn wrote.
-  session.emit({ type: 'node', node: { ...next, delivery: 'prompt', createdAt: Date.now() } });
+  session.emit({ type: 'node', node: { ...next, held: undefined, delivery: 'prompt', createdAt: Date.now() } });
   session.emit({ type: 'session', patch: { status: 'running', quiet: next.quiet === true } });
   await runTurn(session, () => driver.prompt({ id: next.id, text: next.text, attachments: next.attachments }));
 }

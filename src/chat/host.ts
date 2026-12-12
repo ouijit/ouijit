@@ -36,8 +36,8 @@ import {
   type CardChatSummary,
 } from './model';
 import { chatLog, settled, HostedSession, type ChatListener } from './hostedSession';
-import { launch, spawnAgent } from './sessionLaunch';
-import { deliverPrompt, holdCommand, holdNext, type PromptInput } from './promptDelivery';
+import { launch, spawnAgent, stopLoginWatch } from './sessionLaunch';
+import { deliverPrompt, holdCommand, holdForLaunch, holdNext, type PromptInput } from './promptDelivery';
 import * as commands from './conversationCommands';
 
 export type { ChatListener } from './hostedSession';
@@ -226,6 +226,9 @@ export class ChatHost {
       (sessionId, event) => this.broadcast(sessionId, event),
     );
     if (stored) session.nodes = storedNodes(id);
+    session.queued.push(
+      ...session.nodes.filter((node): node is UserMessageNode => node.kind === 'user_message' && node.held === true),
+    );
     session.seq = stored?.seq ?? 0;
     session.instructions = options.instructions ?? '';
     session.launchMode = options.mode ?? this.openersMode(options);
@@ -237,7 +240,7 @@ export class ChatHost {
     if (options.resume)
       session.info = { ...session.info, agentSessionId: options.resume.fork ? null : options.resume.agentSessionId };
     session.starting = launch(session, resume, {
-      probe: (agent) => this.probe(agent),
+      probe: (agent, fresh) => this.probe(agent, fresh),
       spawn: (token, spawn) => spawnAgent(session, token, spawn, this.options.spawnProcess ?? spawnAgentProcess),
     });
     if (!options.eager) await session.starting;
@@ -245,11 +248,12 @@ export class ChatHost {
   }
 
   /** A version check spawns the agent's binary, so one that passed holds for the rest of the run. */
-  private async probe(agent: ChatAgentId): Promise<DriverProbe> {
+  private async probe(agent: ChatAgentId, fresh = false): Promise<DriverProbe> {
     const known = this.probed.get(agent);
-    if (known) return known;
+    if (known && !fresh) return known;
     const probe = await getDriver(agent).probe();
-    if (probe.installed && !probe.problem) this.probed.set(agent, probe);
+    if (probe.installed && !probe.problem && probe.loggedIn !== false) this.probed.set(agent, probe);
+    else this.probed.delete(agent);
     return probe;
   }
 
@@ -289,6 +293,11 @@ export class ChatHost {
   }
 
   async prompt(id: string, input: PromptInput, delivery: ChatDelivery = 'auto'): Promise<string> {
+    const blocked = this.require(id);
+    await blocked.starting;
+    if (!blocked.driver && (blocked.info.agentLogin || blocked.info.sandboxRefused)) {
+      return holdForLaunch(blocked, input);
+    }
     const { session, driver } = await this.requireDriver(id);
     const busy = session.info.status === 'running' || session.info.status === 'awaiting';
     const command = parseSlashCommand(input.text, session.info.commands, session.info.agent);
@@ -497,6 +506,7 @@ export class ChatHost {
   private async shutDown(session: HostedSession): Promise<void> {
     const id = session.info.id;
     await session.starting;
+    stopLoginWatch(session);
     session.cancelAsks();
     const driver = session.driver;
     session.driver = null;

@@ -412,7 +412,7 @@ export class OuijitTerminal implements RegisteredTerminal {
   command: string | undefined;
   readonly isRunner: boolean;
   readonly surface: TaskSurface;
-  readonly chatAgent: ChatAgentId | null;
+  chatAgent: ChatAgentId | null;
   /** Set by the mounted chat view, so focusing the card focuses its composer. */
   chatFocus: (() => void) | null = null;
 

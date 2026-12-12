@@ -156,6 +156,33 @@ export async function startCardChat(id: string): Promise<void> {
 }
 
 /**
+ * A chat whose agent has not taken a turn yet, on another agent instead. What
+ * was sent meanwhile goes to the new one once it starts.
+ */
+export async function switchChatAgent(id: string, agent: ChatAgentId): Promise<void> {
+  const term = terminalInstances.get(id);
+  if (!term) return;
+  try {
+    await window.api.chat.stop(id);
+    term.chatAgent = agent;
+    const snapshot = await window.api.chat.start({
+      id,
+      agent,
+      projectPath: term.projectPath,
+      cwd: term.worktreePath ?? term.projectPath,
+      taskId: term.taskId,
+      worktreePath: term.worktreePath,
+      sandbox: term.sandbox,
+      eager: true,
+      reconfigure: true,
+    });
+    useChatStore.getState().adopt(snapshot);
+  } catch (error) {
+    useProjectStore.getState().addToast(String(error instanceof Error ? error.message : error), 'error');
+  }
+}
+
+/**
  * The chat a task picks back up where it is reopened in `sandbox`: its latest,
  * unless that started somewhere else, since a conversation stays where it started.
  */
