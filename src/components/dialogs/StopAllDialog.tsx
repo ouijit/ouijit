@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import appIcon from '../../assets/icons/icon.png';
-import { useStopAllStore } from '../../stores/stopAllStore';
+import { THIS_MACHINE, useStopAllStore } from '../../stores/stopAllStore';
 import type { MachineSessions } from '../../types';
 
 function plural(count: number, one: string): string {
@@ -32,7 +32,9 @@ export function StopAllDialog() {
     setLeft(0);
     void window.api.sessions.summary().then((all) => {
       if (!current) return;
-      setMachines(all.filter((machine) => (target === null || machine.host === target) && counts(machine)));
+      setMachines(
+        all.filter((machine) => (target === null || (machine.host ?? THIS_MACHINE) === target) && counts(machine)),
+      );
     });
     return () => {
       current = false;

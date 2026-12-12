@@ -161,7 +161,7 @@ export async function stopSessions(host?: string | null): Promise<{ left: number
   const results = await Promise.all([
     host ? { left: 0 } : stopLocalSessions(),
     ...connectedMachines()
-      .filter((machine) => !host || machine.host === host)
+      .filter((machine) => host === null || host === undefined || machine.host === host)
       .map((machine) =>
         (machine.invoke('sessions:stop-local', []) as Promise<{ left: number }>).catch((error: unknown) => {
           sessionsLog.warn('could not stop sessions', { host: machine.host, error: String(error) });

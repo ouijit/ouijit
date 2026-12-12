@@ -5,7 +5,7 @@ import { openMachineLogin } from '../machines/machineActions';
 import { LOCAL_NAME, machineNote, type MachineDot } from '../machines/machineState';
 import { useNow } from '../chat/elapsed';
 import { useMachineStore } from '../../stores/machineStore';
-import { useStopAllStore } from '../../stores/stopAllStore';
+import { THIS_MACHINE, useStopAllStore } from '../../stores/stopAllStore';
 import { useGroupCollapsed } from './SidebarRows';
 import type { MachineInfo } from '../../types';
 
@@ -90,7 +90,13 @@ export function MachineHeader({ host, machine }: { host: string | null; machine?
                   { label: 'Details', icon: 'hard-drives', onClick: () => useMachineStore.getState().openSheet(host) },
                   { label: 'Stop Sessions Here', icon: 'stop', onClick: () => useStopAllStore.getState().open(host) },
                 ]
-              : [{ label: 'Stop All Sessions…', icon: 'stop', onClick: () => useStopAllStore.getState().open(null) }]
+              : [
+                  {
+                    label: 'Stop Sessions Here',
+                    icon: 'stop',
+                    onClick: () => useStopAllStore.getState().open(THIS_MACHINE),
+                  },
+                ]
           }
         />
       )}

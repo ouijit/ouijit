@@ -587,6 +587,7 @@ export interface IpcInvokeContract {
   /** This machine's sessions, counted; a remote ouid answers it for its own. */
   'sessions:local': { args: []; return: import('../types').MachineSessions };
   /** Kill every terminal and chat on one machine, or all, and count what is left. */
+  /** `''` is this computer alone. */
   'sessions:stop-all': { args: [host?: string | null]; return: { left: number } };
   /** Kill this machine's own terminals and chats; a remote ouid answers it for its own. */
   'sessions:stop-local': { args: []; return: { left: number } };
