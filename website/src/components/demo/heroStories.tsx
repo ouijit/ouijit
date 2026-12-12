@@ -1,27 +1,37 @@
 import type { ChatFixtureNode, ChatStep } from '../../ouijit-ui/components/chat/types';
-import type { MockDiffPanel } from './MockPanels';
-import { DEFAULT_CONCEPT, ouijitHero, type ChatConcept } from './chatConcepts';
+import type { MockDiffPanel, PlanFixture } from './MockPanels';
+import type { DemoProject } from './MockSidebar';
 
 type DiffFixture = Parameters<typeof MockDiffPanel>[0]['fixture'];
 type DiffLine = DiffFixture['files'][number]['hunks'][number]['lines'][number];
 
-export interface HeroTask {
+interface HeroTask {
   nodes: ChatFixtureNode[];
   diff: DiffFixture;
 }
 
-/** One version of the homepage hero: Chat after it started three tasks, one per state. */
-export interface HeroStory {
-  concept: ChatConcept;
-  title: string;
-  unread: number;
-  read: number;
-  running: number;
-  homeNodes: ChatFixtureNode[];
-  tasks: Record<number, HeroTask>;
-  page: string;
-  restTab: 'plan' | 'page';
-}
+export const PROJECT: DemoProject = { name: 'ouijit', initials: 'OU', color: '#4ea1ff' };
+export const CHAT_TITLE = 'Before the beta';
+
+export const SPAWN = 13;
+export const FLAKY = 14;
+export const RELEASE = 15;
+export const HERO_NUMBERS = [SPAWN, FLAKY, RELEASE];
+
+const NAMES: Record<number, string> = {
+  [SPAWN]: 'Fix the double spawn when a task is started twice',
+  [FLAKY]: 'Fix the flaky worktree cleanup test',
+  [RELEASE]: 'Write the 1.12 page',
+};
+export const nameOf = (n: number) => NAMES[n] ?? '';
+
+export const PREVIEW = {
+  url: 'ouijit.com/1.12',
+  href: '/1.12',
+  frame: '/1.12?in=hero',
+  title: "What's new in 1.12",
+  favicon: '/assets/favicon.svg',
+};
 
 const command = (title: string, status?: ChatStep['status']): ChatStep => ({ tool: 'command', title, status });
 const edit = (path: string, added: number, removed = 0): ChatStep => ({ tool: 'edit', title: path, added, removed });
@@ -40,49 +50,82 @@ const removed = (content: string, oldNo: number): DiffLine => ({ type: 'deletion
 const user = (text: string): ChatFixtureNode => ({ kind: 'user', id: 'u1', text });
 const said = (id: string, text: string): ChatFixtureNode => ({ kind: 'said', id, text });
 
-function startedAll(concept: ChatConcept, ms: number): ChatFixtureNode {
-  const name = (n: number) => concept.tasks.find((t) => t.taskNumber === n)?.name ?? '';
-  return {
-    kind: 'work',
-    id: 'w1',
-    ms,
-    steps: [
-      ...concept.numbers.map((n) => command(`ouijit task create "${name(n)}"`)),
-      command(`ouijit task start ${concept.numbers.join(' ')}`),
-    ],
-  };
-}
+export const ASK_PROMPT: ChatFixtureNode = user(
+  'Three before the beta: starting a task twice opens two terminals, the worktree cleanup test flakes on CI, and the 1.12 page still needs writing. Can you take them?',
+);
 
-/* ─── ouijit ──────────────────────────────────────────────────────── */
+export const STARTED_ALL: ChatFixtureNode = {
+  kind: 'work',
+  id: 'w1',
+  ms: 5000,
+  steps: [
+    ...HERO_NUMBERS.map((n) => command(`ouijit task create "${nameOf(n)}"`)),
+    command(`ouijit task start ${HERO_NUMBERS.join(' ')}`),
+  ],
+};
 
-const [SPAWN, FLAKY, COLD] = ouijitHero.numbers;
+export const STARTED_SAID: ChatFixtureNode = said('a1', 'Started all three, each on its own branch.');
 
-const OUIJIT: HeroStory = {
-  concept: ouijitHero,
-  title: 'Before the beta',
+const Box = ({ done = false }: { done?: boolean }) => <input type="checkbox" checked={done} readOnly />;
+
+export const PLAN: PlanFixture = {
+  filename: 'today.md',
+  body: (
+    <>
+      <h1>Tuesday</h1>
+      <p>Beta goes out Thursday. Three things first, one branch each.</p>
+      <h2>Double spawn (T-13)</h2>
+      <p>
+        <code>ouijit task start 13</code> while the card is mid-drag opens two terminals on one worktree. The board
+        checks <code>startingTaskNumbers</code>; the CLI push goes straight to <code>spawnTerminalForInProgress</code>.
+      </p>
+      <ul>
+        <li>
+          <Box done /> Repro as a test in <code>taskStartService.test.tsx</code>
+        </li>
+        <li>
+          <Box done /> One terminal per task, whichever path starts it
+        </li>
+      </ul>
+      <h2>Flaky cleanup (T-14)</h2>
+      <p>
+        <code>recoverTaskWorktree.test.ts</code> fails about 1 in 15 on CI with <code>ENOTEMPTY</code> in{' '}
+        <code>afterEach</code>.
+      </p>
+      <h2>1.12 page (T-15)</h2>
+      <p>
+        What 1.12 adds over 1.11, from <code>git log v1.11.4..HEAD</code> and the docs. One line a feature. Hidden until
+        the release: noindex, out of the nav and the sitemap.
+      </p>
+      <h2>Open</h2>
+      <ul>
+        <li>Is MCP in every chat big enough for its own line?</li>
+      </ul>
+    </>
+  ),
+};
+
+/** Chat after it split the work into three tasks: one back and unread, one back and read, one still running. */
+export const HERO: {
+  unread: number;
+  read: number;
+  running: number;
+  homeNodes: ChatFixtureNode[];
+  tasks: Record<number, HeroTask>;
+} = {
   unread: SPAWN,
   read: FLAKY,
-  running: COLD,
-  page: ouijitHero.html,
-  restTab: 'plan',
+  running: RELEASE,
   homeNodes: [
-    user(
-      'Three before the beta: `ouijit task start` on a card that is already starting opens two terminals, the worktree cleanup test keeps flaking on CI, and cold start feels slow again. Can you take them?',
-    ),
-    startedAll(ouijitHero, 5000),
-    said('a1', 'Started all three, each on its own branch.'),
-    said(
-      'r1',
-      '**Fix the double spawn when a task is started twice** is in review. Reproduced as a failing test, then fixed in `taskStartService.ts`: 2 files, +35 −0, renderer tests 418 passed.',
-    ),
+    ASK_PROMPT,
+    STARTED_ALL,
+    STARTED_SAID,
+    said('r1', '**Fix the double spawn when a task is started twice** is in review, with a test that reproduces it.'),
     said(
       'r2',
       '**Fix the flaky worktree cleanup test** is in review: `recoverTaskWorktree.test.ts` +2 −1, 30 of 30 runs pass.',
     ),
-    said(
-      'r3',
-      '**Cut cold start time** is still running. Its profile puts `importAll` at 610 ms a launch, and it is editing `src/main.ts`.',
-    ),
+    said('r3', '**Write the 1.12 page** is still running. Its draft is at [ouijit.com/1.12](/1.12).'),
   ],
   tasks: {
     [SPAWN]: {
@@ -225,49 +268,47 @@ const OUIJIT: HeroStory = {
         ],
       },
     },
-    [COLD]: {
+    [RELEASE]: {
       nodes: [
         user(
-          'Cold start is about 2.4 s to first paint on my M1. Profile it and cut what you can without changing what launches.',
+          'Write a page for what 1.12 adds over 1.11, at website/src/pages/1.12.astro. Take it from the log and the docs, one line a feature. Keep it out of the nav and the sitemap until the release.',
         ),
         {
           kind: 'work',
           id: 'w1',
-          ms: 128_000,
+          ms: 96_000,
           steps: [
-            read('src/main.ts'),
-            command('npm run package'),
-            command('npx electron --cpu-prof .vite/build/main.js'),
-            read('src/services/dataImportService.ts'),
+            command('git log --oneline v1.11.4..HEAD'),
+            read('website/public/llms.txt'),
+            read('website/src/pages/changelog.astro'),
+            edit('website/src/pages/1.12.astro', 450),
           ],
         },
         said(
           'a0',
-          'Profiled: 2.41 s to first paint. `importAll` takes 610 ms on every launch, rereading legacy JSON that was imported long ago. `registerIpcHandlers` is next at 180 ms.',
+          'Drafted from the 347 commits since 1.11.4: nine features, one line each at the top and a paragraph each below. Asks were in 1.11, so theirs covers what is new: the card above the message box and shells outside the sandbox.',
         ),
-        { kind: 'working', id: 'doing', phrase: 'Editing src/main.ts', ms: 22_000 },
+        { kind: 'working', id: 'doing', phrase: 'Editing website/src/pages/1.12.astro', ms: 22_000 },
       ],
       diff: {
         files: [
           {
-            path: 'src/main.ts',
-            status: 'M',
-            additions: 1,
-            deletions: 1,
+            path: 'website/src/pages/1.12.astro',
+            status: 'A',
+            additions: 450,
+            deletions: 0,
             hunks: [
               {
-                header: "@@ -300,6 +300,6 @@ app.on('ready', async () => {",
+                header: '@@ -0,0 +19,11 @@',
                 lines: [
-                  context('  // end up in the temp DB and displace the fixture.', 300, 300),
-                  context('  const db = initDatabase(getDbPath());', 301, 301),
-                  removed('  if (!isCaptureMode()) {', 302),
-                  added('  if (!isCaptureMode() && !legacyImportDone(db)) {', 302),
-                  context(
-                    '    await importAll(db, new ProjectRepo(db), new TaskRepo(db), new HookRepo(db));',
-                    303,
-                    303,
-                  ),
-                  context('  }', 304, 304),
+                  added('const features: Feature[] = [', 19),
+                  added('  {', 20),
+                  added("    id: 'chat',", 21),
+                  added("    title: 'Chat runs your board',", 22),
+                  added('    line: {', 23),
+                  added("      page: 'Plans, starts and follows tasks, and wakes when one needs you.',", 24),
+                  added("      hero: 'Plans, starts and follows tasks. There’s one on your left.',", 25),
+                  added('    },', 26),
                 ],
               },
             ],
@@ -277,161 +318,3 @@ const OUIJIT: HeroStory = {
     },
   },
 };
-
-/* ─── trailhead ───────────────────────────────────────────────────── */
-
-const trailhead = DEFAULT_CONCEPT;
-const [PROFILE, FLICKER, OFFLINE] = trailhead.numbers;
-
-const TRAILHEAD_REPORTS = {
-  [FLICKER]: 'Map flicker fixed: one tile layer across zoom steps, so no blank frames.',
-  [PROFILE]: 'Elevation profile added under the map; hovering it moves the marker.',
-};
-
-const TRAILHEAD: HeroStory = {
-  concept: trailhead,
-  title: 'Wasson Peak page',
-  unread: PROFILE,
-  read: FLICKER,
-  running: OFFLINE,
-  page: trailhead.html.replace('</head>', '<style>.stamp{display:none}</style></head>'),
-  restTab: 'page',
-  homeNodes: [
-    user(
-      'Get the Wasson Peak page ready: the map flickers when you zoom, it needs the elevation profile under the map, and saved trails should work offline.',
-    ),
-    startedAll(trailhead, 4000),
-    said('a1', 'Started all three, each on its own branch.'),
-    said(`r${FLICKER}`, TRAILHEAD_REPORTS[FLICKER]),
-    said(`r${PROFILE}`, TRAILHEAD_REPORTS[PROFILE]),
-    said('end', 'Two are in review; offline caching is still running.'),
-  ],
-  tasks: {
-    [FLICKER]: {
-      nodes: [
-        user('Tiles flicker every time you zoom the trail map. Find out why and fix it.'),
-        {
-          kind: 'work',
-          id: 'w1',
-          ms: 76_000,
-          steps: [
-            read('src/map/TrailMap.tsx'),
-            search('TileLayer key'),
-            edit('src/map/TrailMap.tsx', 3, 5),
-            command('npm test -- map'),
-          ],
-        },
-        said('a1', TRAILHEAD_REPORTS[FLICKER]),
-      ],
-      diff: {
-        files: [
-          {
-            path: 'src/map/TrailMap.tsx',
-            status: 'M',
-            additions: 3,
-            deletions: 5,
-            hunks: [
-              {
-                header: '@@ -38,11 +38,9 @@ export function TrailMap',
-                lines: [
-                  context('  const tiles = useTileSource(style);', 38, 38),
-                  removed('  const zoom = useZoom(map);', 39),
-                  context('  return (', 40, 39),
-                  context('    <MapContainer ref={map} bounds={trail.bbox}>', 41, 40),
-                  removed('      <TileLayer key={zoom} source={tiles} />', 42),
-                  added('      <TileLayer source={tiles} keepBuffer={2} />', 41),
-                  context('      <RouteLine points={trail.points} />', 43, 42),
-                  removed('      {zoom > 13 && <Contours />}', 44),
-                  added('      <Contours minZoom={13} />', 43),
-                  context('    </MapContainer>', 45, 44),
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    },
-    [PROFILE]: {
-      nodes: [
-        user('Add an elevation profile under the map on trail pages, with a marker that follows the cursor.'),
-        {
-          kind: 'work',
-          id: 'w1',
-          ms: 76_000,
-          steps: [
-            read('src/lib/gpx.ts'),
-            edit('src/trails/ElevationProfile.tsx', 168),
-            edit('src/trails/TrailPage.tsx', 9, 2),
-            command('npm test -- trails'),
-          ],
-        },
-        said('a1', TRAILHEAD_REPORTS[PROFILE]),
-      ],
-      diff: {
-        files: [
-          {
-            path: 'src/trails/ElevationProfile.tsx',
-            status: 'A',
-            additions: 168,
-            deletions: 0,
-            hunks: [
-              {
-                header: '@@ -0,0 +1,168 @@',
-                lines: [
-                  added("import { useTrailCursor } from './useTrailCursor';", 1),
-                  added("import { milesAlong, smooth } from '../lib/gpx';", 2),
-                  added('', 3),
-                  added('export function ElevationProfile({ points }: Props) {', 4),
-                  added('  const miles = milesAlong(points);', 5),
-                  added('  const ele = smooth(points.map((p) => p.ele), 5);', 6),
-                  added('  const { at, setAt } = useTrailCursor();', 7),
-                  added('  return (', 8),
-                  added('    <svg viewBox="0 0 400 150" onPointerMove={setAt}>', 9),
-                  added('      <path d={area(miles, ele)} className="fill" />', 10),
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    },
-    [OFFLINE]: {
-      nodes: [
-        user('Cache trail maps so a saved trail still works with no signal.'),
-        { kind: 'work', id: 'w1', ms: 76_000, steps: [read('vite.config.ts'), edit('src/sw/tiles.ts', 86)] },
-        { kind: 'working', id: 'doing', phrase: 'Editing vite.config.ts', ms: 14_000 },
-      ],
-      diff: {
-        files: [
-          {
-            path: 'src/sw/tiles.ts',
-            status: 'A',
-            additions: 86,
-            deletions: 0,
-            hunks: [
-              {
-                header: '@@ -0,0 +1,86 @@',
-                lines: [
-                  added("import { registerRoute } from 'workbox-routing';", 1),
-                  added("import { CacheFirst } from 'workbox-strategies';", 2),
-                  added('', 3),
-                  added('export async function saveTiles(trail: Trail) {', 4),
-                  added('  const urls = tilesIn(trail.bbox, { min: 10, max: 15 });', 5),
-                  added("  const cache = await caches.open('trail-tiles');", 6),
-                  added('  await cache.addAll(urls);', 7),
-                  added('}', 8),
-                  added('', 9),
-                  added("registerRoute(isTile, new CacheFirst({ cacheName: 'trail-tiles' }));", 10),
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    },
-  },
-};
-
-export const HERO_STORIES = { ouijit: OUIJIT, trailhead: TRAILHEAD };
-export type HeroId = keyof typeof HERO_STORIES;
-export const DEFAULT_HERO: HeroId = 'ouijit';

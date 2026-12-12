@@ -66,22 +66,11 @@ img {
 }
 
 @media (max-width: 768px) {
-  /* CRT-styled sticky bar: opaque page color + the same scanlines/grille as
-     the site background, viewport-aligned so they line up. No glass blur. */
   .site-nav {
     position: sticky;
     top: 0;
     z-index: 100;
     background-color: var(--marketing-bg);
-    background-image:
-      repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.4) 0 1px, transparent 1px 3px),
-      repeating-linear-gradient(
-        to right,
-        rgba(255, 0, 0, 0.08) 0 1px,
-        rgba(0, 255, 0, 0.08) 1px 2px,
-        rgba(0, 0, 255, 0.08) 2px 3px
-      );
-    background-attachment: fixed;
   }
 
 }
@@ -143,17 +132,7 @@ body.marketing .nav-mobile a[aria-current] {
 .nav-mobile {
   display: none;
   padding: 8px var(--content-padding) 16px;
-  /* CRT-styled panel, continuous with the sticky nav (same fixed scanlines). */
   background-color: var(--marketing-bg);
-  background-image:
-    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.4) 0 1px, transparent 1px 3px),
-    repeating-linear-gradient(
-      to right,
-      rgba(255, 0, 0, 0.08) 0 1px,
-      rgba(0, 255, 0, 0.08) 1px 2px,
-      rgba(0, 0, 255, 0.08) 2px 3px
-    );
-  background-attachment: fixed;
   position: relative;
   z-index: 100;
 }
@@ -308,8 +287,6 @@ body.marketing .btn-primary:hover {
   transform: translateY(-1px);
 }
 
-/* Opaque fills (matching the old translucent shades over --marketing-bg) so
-   the site-wide CRT background doesn't show through the ghost buttons. */
 body.marketing .btn-secondary {
   background: #19191b;
   color: var(--color-text-primary);
@@ -442,24 +419,6 @@ body.marketing .app-markdown h4 {
   overflow: hidden;
 }
 
-/* Narrow viewports clip the window's right side instead of both edges, so
-   the titlebar, sidebar, and busiest columns stay in frame. */
-@media (max-width: 700px) {
-  .app-window-clip {
-    justify-content: flex-start;
-  }
-
-  .app-window {
-    transform-origin: top left;
-  }
-
-  /* Off the edge of the page, not a hard cut with a gutter after it. */
-  .app-window-frame {
-    padding-right: 0;
-  }
-
-}
-
 .app-window-titlebar {
   display: flex;
   align-items: center;
@@ -588,6 +547,11 @@ body.marketing .home-agents-grid a:hover {
   width: 40px;
   height: 40px;
   display: block;
+}
+
+.home-agents-grid img.home-agents-wordmark {
+  width: 72px;
+  object-fit: contain;
 }
 
 .home-agents-name {
@@ -1413,30 +1377,6 @@ body.marketing .docs-sidebar a.active {
 
 body.marketing {
   overflow-x: clip;
-}
-
-/* ===================================
-   Site-wide CRT overlay — scanlines + tube vignette fixed over the viewport.
-   The animated hero scene and the supported-harness cards opt out by sitting
-   above it (raised z-index below). pointer-events: none so it never blocks.
-   =================================== */
-body.marketing::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -1; /* behind all content — CRT shows only through the background */
-  pointer-events: none;
-  background-image:
-    /* scanlines (darken content rows) */
-    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.4) 0 1px, transparent 1px 3px),
-    /* vertical R/G/B phosphor grille — adds color shimmer even on dark areas */
-    repeating-linear-gradient(
-        to right,
-        rgba(255, 0, 0, 0.08) 0 1px,
-        rgba(0, 255, 0, 0.08) 1px 2px,
-        rgba(0, 0, 255, 0.08) 2px 3px
-      ),
-    /* tube vignette */ radial-gradient(120% 120% at 50% 50%, transparent 45%, rgba(0, 0, 0, 0.55) 100%);
 }
 
 /* --- Lifecycle chapters --- */

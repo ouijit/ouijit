@@ -38,6 +38,8 @@ export interface PreviewFixture {
   title?: string;
   /** Rendered content shown inside the fake browser viewport. */
   page: ReactNode;
+  /** Where the address opens when clicked, in a new tab. */
+  href?: string;
 }
 
 export interface PanelFixtures {
@@ -88,64 +90,6 @@ const ONBOARDING_PLAN_BODY: ReactNode = (
         its own surface, not a pop-up.
       </p>
     </blockquote>
-  </>
-);
-
-const REACT_19_PLAN_BODY: ReactNode = (
-  <>
-    <h1>Migrate to React 19</h1>
-    <p>
-      Bring the app onto React 19. Order matters here — codemod and dep bumps first so the type-check passes, then
-      Suspense + transitions in their own focused passes so we don&rsquo;t conflate diff noise with semantic changes.
-    </p>
-    <h2>Steps</h2>
-    <ul>
-      <li>
-        <input type="checkbox" readOnly /> Pin <code>react</code> and <code>react-dom</code> to <code>19.0.0</code>;
-        bump <code>@testing-library/react</code> to 16
-      </li>
-      <li>
-        <input type="checkbox" readOnly /> Run <code>types-react-codemod preset-19</code> across <code>src/</code> and
-        review the noisy ref-type changes
-      </li>
-      <li>
-        <input type="checkbox" readOnly /> Push remaining work into two subtasks: Suspense boundaries,{' '}
-        <code>useTransition</code> audit
-      </li>
-      <li>
-        <input type="checkbox" readOnly /> Move parent task to <code>in_review</code> once codemod lands and the
-        subtasks are queued
-      </li>
-    </ul>
-    <h2>Subtasks</h2>
-    <p>
-      Each subtask gets its own worktree so the codemod, Suspense rewrite, and transitions audit can be reviewed
-      independently and merged in any order.
-    </p>
-  </>
-);
-
-const INVITATION_PLAN_BODY: ReactNode = (
-  <>
-    <h1>Polish invitation email</h1>
-    <p>
-      Bring the invitation email in line with the rest of the transactional templates. Subject line, body, and
-      plain-text fallback all needed an editor pass and a design-token sweep.
-    </p>
-    <ul>
-      <li>
-        <input type="checkbox" checked readOnly /> Tighten the subject line to under 60 characters
-      </li>
-      <li>
-        <input type="checkbox" checked readOnly /> Replace ad-hoc colors with <code>--brand-*</code> tokens
-      </li>
-      <li>
-        <input type="checkbox" checked readOnly /> Refresh the plain-text fallback so it actually scans
-      </li>
-      <li>
-        <input type="checkbox" readOnly /> Send through Litmus once design signs off
-      </li>
-    </ul>
   </>
 );
 
@@ -213,143 +157,17 @@ const ONBOARDING_DIFF: DiffFixture = {
   ],
 };
 
-const INVITATION_DIFF: DiffFixture = {
-  files: [
-    {
-      path: 'app/mailers/templates/invitation.tsx',
-      status: 'M',
-      additions: 24,
-      deletions: 16,
-      hunks: [
-        {
-          header: '@@ -12,10 +12,12 @@ Subject + heading',
-          lines: [
-            {
-              type: 'deletion',
-              content: '  subject: `${inviter.name} added you to ${workspace.name} on Constellation`,',
-              oldNo: 12,
-            },
-            { type: 'addition', content: '  subject: `${inviter.name} invited you to ${workspace.name}`,', newNo: 12 },
-            { type: 'context', content: '  preview: `Open the link below to join.`,', oldNo: 13, newNo: 13 },
-            { type: 'context', content: '', oldNo: 14, newNo: 14 },
-            {
-              type: 'deletion',
-              content: '  body: <Card style={{ background: "#0e1729", color: "#e7eaf6" }}>',
-              oldNo: 15,
-            },
-            { type: 'addition', content: '  body: <Card>', newNo: 15 },
-            { type: 'context', content: '    <Heading>You’ve been invited</Heading>', oldNo: 16, newNo: 16 },
-          ],
-        },
-      ],
-    },
-    {
-      path: 'app/mailers/templates/styles.ts',
-      status: 'M',
-      additions: 6,
-      deletions: 6,
-      hunks: [
-        {
-          header: '@@ -3,8 +3,8 @@ token map',
-          lines: [
-            { type: 'context', content: 'export const tokens = {', oldNo: 3, newNo: 3 },
-            { type: 'deletion', content: "  primary: '#0e1729',", oldNo: 4 },
-            { type: 'addition', content: "  primary: 'var(--brand-ink)',", newNo: 4 },
-            { type: 'deletion', content: "  accent: '#e7eaf6',", oldNo: 5 },
-            { type: 'addition', content: "  accent: 'var(--brand-paper)',", newNo: 5 },
-            { type: 'context', content: '};', oldNo: 6, newNo: 6 },
-          ],
-        },
-      ],
-    },
-  ],
-};
-
 const ONBOARDING_PREVIEW: PreviewFixture = {
   url: 'http://localhost:5173/onboarding',
   page: <OnboardingPreviewPage />,
 };
 
-const REACT_19_DIFF: DiffFixture = {
-  files: [
-    {
-      path: 'package.json',
-      status: 'M',
-      additions: 2,
-      deletions: 2,
-      hunks: [
-        {
-          header: '@@ -22,8 +22,8 @@ "dependencies"',
-          lines: [
-            { type: 'context', content: '  "dependencies": {', oldNo: 22, newNo: 22 },
-            { type: 'context', content: '    "@tanstack/react-query": "^5.59.0",', oldNo: 23, newNo: 23 },
-            { type: 'deletion', content: '    "react": "18.3.1",', oldNo: 24 },
-            { type: 'deletion', content: '    "react-dom": "18.3.1",', oldNo: 25 },
-            { type: 'addition', content: '    "react": "19.0.0",', newNo: 24 },
-            { type: 'addition', content: '    "react-dom": "19.0.0",', newNo: 25 },
-            { type: 'context', content: '    "zustand": "^5.0.1"', oldNo: 26, newNo: 26 },
-            { type: 'context', content: '  },', oldNo: 27, newNo: 27 },
-          ],
-        },
-      ],
-    },
-    {
-      path: 'src/components/Settings.tsx',
-      status: 'M',
-      additions: 4,
-      deletions: 4,
-      hunks: [
-        {
-          header: '@@ -8,12 +8,12 @@ ref types',
-          lines: [
-            { type: 'context', content: 'import { forwardRef } from "react";', oldNo: 8, newNo: 8 },
-            { type: 'context', content: '', oldNo: 9, newNo: 9 },
-            { type: 'deletion', content: 'export const Settings = forwardRef<HTMLDivElement, Props>(', oldNo: 10 },
-            { type: 'deletion', content: '  function Settings(props, ref) {', oldNo: 11 },
-            { type: 'addition', content: 'export function Settings(props: Props) {', newNo: 10 },
-            { type: 'addition', content: '  const { ref, ...rest } = props;', newNo: 11 },
-            { type: 'context', content: '    return (', oldNo: 12, newNo: 12 },
-            { type: 'context', content: '      <div ref={ref} className="settings">', oldNo: 13, newNo: 13 },
-          ],
-        },
-      ],
-    },
-    {
-      path: 'src/types/refs.d.ts',
-      status: 'D',
-      additions: 0,
-      deletions: 12,
-      hunks: [],
-    },
-  ],
+/** The panels open beside the Review section's onboarding task. */
+export const ONBOARDING_PANELS: PanelFixtures = {
+  plan: { filename: 'plan.md', body: ONBOARDING_PLAN_BODY },
+  diff: ONBOARDING_DIFF,
+  preview: ONBOARDING_PREVIEW,
 };
-
-const FIXTURES: Record<string, PanelFixtures> = {
-  'pty-101-claude': {
-    plan: { filename: 'plan.md', body: ONBOARDING_PLAN_BODY },
-    diff: ONBOARDING_DIFF,
-  },
-  'pty-101-dev': {
-    plan: { filename: 'plan.md', body: ONBOARDING_PLAN_BODY },
-    diff: ONBOARDING_DIFF,
-    preview: ONBOARDING_PREVIEW,
-  },
-  'pty-103-test': {
-    plan: { filename: 'invitation-polish.md', body: INVITATION_PLAN_BODY },
-    diff: INVITATION_DIFF,
-  },
-  'pty-105-shell': {
-    diff: { files: [] },
-  },
-  'pty-142-claude': {
-    plan: { filename: 'plan.md', body: REACT_19_PLAN_BODY },
-    diff: REACT_19_DIFF,
-  },
-};
-
-export function getPanelFixtures(ptyId: string): PanelFixtures {
-  return FIXTURES[ptyId] ?? {};
-}
 
 /* ─── Shared chrome ───────────────────────────────────────────────── */
 
@@ -361,47 +179,6 @@ const PANEL_HEADER_BUTTON =
   'w-7 h-7 flex items-center justify-center p-0 bg-transparent border-none rounded-md text-ink/60 shrink-0 transition-all duration-150 ease-out hover:bg-ink/10 hover:text-ink/90 [&>svg]:w-3.5 [&>svg]:h-3.5';
 
 const TITLE_FADE = 'linear-gradient(to right, black calc(100% - 16px), transparent)';
-
-/** The side pane's header, as the app's PanelBar draws it: its one tab, the plus, then full width and hide. */
-function PanelBar({ icon, title, onClose }: { icon: string; title: string; onClose: () => void }) {
-  return (
-    <div className="h-10 flex items-center gap-0.5 px-2 shrink-0">
-      <div role="tablist" aria-label="Panels" className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
-        <button
-          type="button"
-          role="tab"
-          aria-selected
-          className="h-7 flex-[1_1_0] min-w-[112px] max-w-[200px] flex items-center gap-1.5 pl-2 pr-1 rounded-md border-none text-[13px] text-left bg-ink/[0.1] text-ink/90"
-        >
-          <Icon name={icon} className="w-3.5 h-3.5 shrink-0 text-ink/70" />
-          <span className="flex-1 min-w-0 overflow-hidden whitespace-nowrap" style={{ maskImage: TITLE_FADE }}>
-            {title}
-          </span>
-          <span
-            role="button"
-            aria-label={`Close ${title}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onClose();
-            }}
-            className="w-5 h-5 shrink-0 flex items-center justify-center rounded-full opacity-70 hover:opacity-100 hover:bg-ink/10 [&>svg]:w-3 [&>svg]:h-3"
-          >
-            <Icon name="x" />
-          </span>
-        </button>
-        <PanelHeaderButton aria-label="New tab">
-          <Icon name="plus" />
-        </PanelHeaderButton>
-      </div>
-      <PanelHeaderButton aria-label="Full width">
-        <Icon name="arrows-out-line-horizontal" />
-      </PanelHeaderButton>
-      <PanelHeaderButton aria-label="Hide" onClick={onClose}>
-        <Icon name="minus" />
-      </PanelHeaderButton>
-    </div>
-  );
-}
 
 function PanelHeaderButton({
   children,
@@ -430,38 +207,11 @@ function PanelHeaderButton({
 
 /* ─── Plan panel ──────────────────────────────────────────────────── */
 
-export function MockPlanPanel({ fixture, onClose }: { fixture: PlanFixture; onClose: () => void }) {
-  const [copied, setCopied] = useState(false);
-
-  return (
-    <div className={PANEL_CHROME}>
-      <PanelBar icon="file-text" title={fixture.filename} onClose={onClose} />
-      <div className="relative flex-1 min-h-0 flex flex-col">
-        <div className="absolute top-0 right-0 z-10 pl-10 pr-2 pt-1.5 pb-5">
-          <PanelHeaderButton
-            aria-label={copied ? 'Copied' : 'Copy'}
-            className={PANEL_HEADER_BUTTON.replace('text-ink/60', 'text-ink/40')}
-            onClick={() => {
-              setCopied(true);
-              window.setTimeout(() => setCopied(false), 1500);
-            }}
-          >
-            <Icon name={copied ? 'check' : 'clipboard-text'} className={copied ? 'text-ansi-green' : ''} />
-          </PanelHeaderButton>
-        </div>
-        <div className="flex-1 overflow-y-auto px-6 py-4">
-          <div className="app-markdown plan-markdown">{fixture.body}</div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ─── Tabbed panel ────────────────────────────────────────────────── */
-
 export interface PanelTabFixture {
   key: string;
   icon: string;
+  /** A browser tab's page icon, shown in place of `icon` as the app's PanelTabs does. */
+  favicon?: string;
   title: string;
   body: ReactNode;
   /** Not opened yet: no tab, but the body is already mounted and loading. */
@@ -500,7 +250,11 @@ export function MockTabbedPanel({
                   i > 0 ? 'panel-tab-enter' : ''
                 } ${on ? 'bg-ink/[0.1] text-ink/90' : 'bg-ink/[0.04] text-ink/55 hover:text-ink/80 hover:bg-ink/[0.07]'}`}
               >
-                <Icon name={tab.icon} className={`w-3.5 h-3.5 shrink-0 ${on ? 'text-ink/70' : 'text-ink/40'}`} />
+                {tab.favicon ? (
+                  <Favicon src={tab.favicon} fallback={tab.icon} active={on} />
+                ) : (
+                  <Icon name={tab.icon} className={`w-3.5 h-3.5 shrink-0 ${on ? 'text-ink/70' : 'text-ink/40'}`} />
+                )}
                 <span className="flex-1 min-w-0 overflow-hidden whitespace-nowrap" style={{ maskImage: TITLE_FADE }}>
                   {tab.title}
                 </span>
@@ -546,6 +300,20 @@ export function MockTabbedPanel({
   );
 }
 
+function Favicon({ src, fallback, active }: { src: string; fallback: string; active: boolean }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  if (broken === src)
+    return <Icon name={fallback} className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-ink/70' : 'text-ink/40'}`} />;
+  return (
+    <img
+      src={src}
+      alt=""
+      className="w-3.5 h-3.5 shrink-0 rounded-[3px] object-contain"
+      onError={() => setBroken(src)}
+    />
+  );
+}
+
 export function PlanBody({ fixture }: { fixture: PlanFixture }) {
   return (
     <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
@@ -567,7 +335,18 @@ export function PreviewBody({ fixture }: { fixture: PreviewFixture }) {
         <PanelHeaderButton aria-label="Reload">
           <Icon name="arrows-clockwise" />
         </PanelHeaderButton>
-        <span className="text-[13px] text-ink/60 truncate flex-1 min-w-0 font-mono py-0.5 px-2">{fixture.url}</span>
+        {fixture.href ? (
+          <a
+            href={fixture.href}
+            target="_blank"
+            rel="noopener"
+            className="text-[13px] !text-ink/60 hover:!text-ink/85 truncate flex-1 min-w-0 font-mono py-0.5 px-2 transition-colors duration-150"
+          >
+            {fixture.url}
+          </a>
+        ) : (
+          <span className="text-[13px] text-ink/60 truncate flex-1 min-w-0 font-mono py-0.5 px-2">{fixture.url}</span>
+        )}
       </div>
       <div className="flex-1 relative overflow-hidden bg-[var(--color-terminal-bg)]">{fixture.page}</div>
     </>
@@ -575,27 +354,6 @@ export function PreviewBody({ fixture }: { fixture: PreviewFixture }) {
 }
 
 /* ─── Preview panel ───────────────────────────────────────────────── */
-
-export function MockPreviewPanel({ fixture, onClose }: { fixture: PreviewFixture; onClose: () => void }) {
-  return (
-    <div className={PANEL_CHROME}>
-      <PanelBar icon="globe-simple" title={fixture.title ?? new URL(fixture.url).host} onClose={onClose} />
-      <div className="flex items-center gap-1 px-2 pb-1.5 shrink-0">
-        <span className={`${PANEL_HEADER_BUTTON} !text-ink/20`} aria-hidden="true">
-          <Icon name="arrow-left" />
-        </span>
-        <span className={`${PANEL_HEADER_BUTTON} !text-ink/20`} aria-hidden="true">
-          <Icon name="arrow-right" />
-        </span>
-        <PanelHeaderButton aria-label="Reload">
-          <Icon name="arrows-clockwise" />
-        </PanelHeaderButton>
-        <span className="text-[13px] text-ink/60 truncate flex-1 min-w-0 font-mono py-0.5 px-2">{fixture.url}</span>
-      </div>
-      <div className="flex-1 relative overflow-hidden bg-[var(--color-terminal-bg)]">{fixture.page}</div>
-    </div>
-  );
-}
 
 function OnboardingPreviewPage() {
   return (

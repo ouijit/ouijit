@@ -5,10 +5,21 @@ import { TerminalHeaderView, TerminalHeaderName } from '../../ouijit-ui/componen
 import { useTheaterLoop, BeatDots } from './theaterLoop';
 import { MockScale } from './MockScale';
 import { DeskWash } from './DeskWash';
-import { DEFAULT_CONCEPT } from './chatConcepts';
+import {
+  ASK_PROMPT,
+  CHAT_TITLE,
+  RELEASE,
+  FLAKY,
+  HERO,
+  HERO_NUMBERS,
+  PROJECT,
+  STARTED_ALL,
+  STARTED_SAID,
+  nameOf,
+} from './heroStories';
 
-const concept = DEFAULT_CONCEPT;
-const [FOCUS_NAME, DONE_NAME] = [concept.names[concept.focus], concept.names[concept.done]];
+const ASKER = nameOf(RELEASE);
+const ASK_COMMAND = 'npx playwright install chromium';
 
 const BEAT_KEYS = ['wake', 'ask', 'task'] as const;
 const CAPTIONS = [
@@ -33,40 +44,24 @@ const STAGE_HEIGHT = 560;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const upTo = (text: string, p: number) => text.slice(0, Math.round(text.length * clamp01(p)));
 
-const [userNode, workNode, startedNode, wakeNode, finishedNode] = concept.homeNodes;
+const WAKE: ChatFixtureNode = {
+  kind: 'wake',
+  id: 'k1',
+  notes: [{ kind: 'event', text: `${nameOf(FLAKY)} finished its turn` }],
+};
+const FINISHED =
+  '**Fix the flaky worktree cleanup test** is in review. `afterEach` removed the tmpdir while git still had the worktree registered; it prunes first now, and 30 of 30 runs pass. The other two are still running.';
 
-const FOLLOW_UP = 'Also keep the map centred on the pinch point while it zooms.';
-
-const TASK_NODES: ChatFixtureNode[] = [
-  { kind: 'user', id: 'u1', text: 'Tiles flicker every time you zoom the trail map. Find out why and fix it.' },
-  {
-    kind: 'work',
-    id: 'w1',
-    ms: 96_000,
-    steps: [
-      { tool: 'read', title: 'src/map/TrailMap.tsx' },
-      { tool: 'search', title: 'TileLayer' },
-      { tool: 'edit', title: 'src/map/TrailMap.tsx', added: 3, removed: 5 },
-      { tool: 'edit', title: 'src/map/TrailMap.test.tsx', added: 28, removed: 0 },
-      { tool: 'command', title: 'npm test -- map' },
-      { tool: 'command', title: 'git commit -m "Keep one tile layer across zoom steps"' },
-    ],
-  },
-  {
-    kind: 'said',
-    id: 'a1',
-    text: 'Fixed in `a91c3e0`. `<TileLayer key={zoom}>` remounted the layer on every zoom step, so each step refetched 38 tiles and blanked the map for ~180 ms. One layer now: 6 requests a step. 31 passed.',
-  },
-];
+const FOLLOW_UP = 'Check the other integration tests for the same afterEach.';
 
 function following(finished: boolean): FollowedFixture[] {
-  return concept.names.map((name, i) => {
-    const done = finished && i === concept.done;
+  return HERO_NUMBERS.map((n, i) => {
+    const done = finished && n === FLAKY;
     return {
       kind: 'task',
-      key: `t${concept.numbers[i]}`,
-      name,
-      project: concept.project.name,
+      key: `t${n}`,
+      name: nameOf(n),
+      project: PROJECT.name,
       status: done ? 'in_review' : 'in_progress',
       state: done ? 'unread' : 'thinking',
       usage: { used: [38_000, 52_000, 47_000][i], window: 200_000 },
@@ -80,11 +75,16 @@ export function FollowingSection() {
   const wake = p('wake');
   const ask = p('ask');
   const task = p('task');
-  const finishedText = finishedNode.kind === 'said' ? finishedNode.text.replace(' Opened the trail page so you can try it.', '') : '';
 
-  const homeNodes: ChatFixtureNode[] = [userNode, workNode, startedNode];
-  if (wake > 0.15) homeNodes.push(wakeNode);
-  if (wake > 0.3) homeNodes.push({ kind: 'said', id: 'a2', text: finishedText, revealedChars: upTo(finishedText, (wake - 0.3) / 0.6).length });
+  const homeNodes: ChatFixtureNode[] = [ASK_PROMPT, STARTED_ALL, STARTED_SAID];
+  if (wake > 0.15) homeNodes.push(WAKE);
+  if (wake > 0.3)
+    homeNodes.push({
+      kind: 'said',
+      id: 'a2',
+      text: FINISHED,
+      revealedChars: upTo(FINISHED, (wake - 0.3) / 0.6).length,
+    });
 
   const onTask = task > 0.1;
 
@@ -98,17 +98,21 @@ export function FollowingSection() {
             <div className="relative" style={{ height: STAGE_HEIGHT }}>
               <div
                 className="absolute inset-0 glass-bevel rounded-[14px] overflow-hidden border border-bezel-panel flex flex-col transition-opacity duration-300"
-                style={{ background: 'var(--color-background)', boxShadow: 'var(--shadow-panel)', opacity: onTask ? 0 : 1 }}
+                style={{
+                  background: 'var(--color-background)',
+                  boxShadow: 'var(--shadow-panel)',
+                  opacity: onTask ? 0 : 1,
+                }}
               >
                 <div className="h-12 shrink-0 flex items-center px-5 text-[14px] font-semibold text-text-primary">
-                  {concept.chatTitle}
+                  {CHAT_TITLE}
                 </div>
                 <ChatView
                   surface="page"
                   nodes={homeNodes}
                   following={following(wake > 0.15)}
                   followingOpen
-                  waiting={ask > 0.15 ? [{ id: 'ask1', asker: FOCUS_NAME, command: concept.ask }] : []}
+                  waiting={ask > 0.15 ? [{ id: 'ask1', asker: ASKER, command: ASK_COMMAND }] : []}
                   composer={{ usage: { used: 24_000, window: 200_000 } }}
                 />
               </div>
@@ -117,9 +121,13 @@ export function FollowingSection() {
                 style={{ opacity: onTask ? 1 : 0, pointerEvents: onTask ? undefined : 'none' }}
               >
                 <TerminalCardView isActive>
-                  <TerminalHeaderView status="ready" isActive nameContent={<TerminalHeaderName label={DONE_NAME} />} />
+                  <TerminalHeaderView
+                    status="ready"
+                    isActive
+                    nameContent={<TerminalHeaderName label={nameOf(FLAKY)} />}
+                  />
                   <ChatView
-                    nodes={TASK_NODES}
+                    nodes={HERO.tasks[FLAKY].nodes}
                     composer={{ typed: upTo(FOLLOW_UP, (task - 0.25) / 0.5), usage: { used: 52_000, window: 200_000 } }}
                   />
                 </TerminalCardView>
@@ -129,7 +137,12 @@ export function FollowingSection() {
         </div>
         <div className="beat-row">
           {CAPTIONS.map((c, i) => (
-            <button type="button" key={c.title} className={i === active ? 'is-active' : undefined} onClick={() => seek(i)}>
+            <button
+              type="button"
+              key={c.title}
+              className={i === active ? 'is-active' : undefined}
+              onClick={() => seek(i)}
+            >
               <h3>{c.title}</h3>
               <p>{c.body}</p>
             </button>

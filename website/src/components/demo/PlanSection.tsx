@@ -23,17 +23,17 @@ function task(taskNumber: number, name: string, branch: string): TaskWithWorkspa
     name,
     status: 'todo',
     branch,
-    worktreePath: `/demo/trailhead/.ouijit/worktrees/T-${taskNumber}`,
+    worktreePath: `/Users/you/Ouijit/worktrees/ouijit/T-${taskNumber}`,
     createdAt: '2026-05-08T09:00:00Z',
   };
 }
 
-const SEED_TASK = task(16, 'Bump Vite to 6.3', 'bump-vite-6-3');
+const SEED_TASK = task(16, 'Bump Electron to 46', 'bump-electron-to-46-16');
 
 const TASK_BY_SOURCE: Record<SourceKey, TaskWithWorkspace> = {
-  agent: task(17, 'Add a report-a-closure link', 'report-a-closure-link'),
-  issue: task(18, 'Pins vanish after switching map style', 'pins-vanish-after-switching'),
-  manual: task(19, 'Show sunset time on trail pages', 'show-sunset-time-on'),
+  agent: task(17, 'Add a trash retention setting', 'add-a-trash-retention-setting-17'),
+  issue: task(18, 'Zoom In does nothing on Linux', 'zoom-in-does-nothing-on-linux-18'),
+  manual: task(19, 'Copy a chat as Markdown', 'copy-a-chat-as-markdown-19'),
 };
 
 const SEQUENCE: SourceKey[] = ['agent', 'issue', 'manual'];
@@ -60,9 +60,9 @@ function Swap({ from, to, on, className = '' }: { from: ReactNode; to: ReactNode
 }
 
 const DRAFT = {
-  name: 'Show sunset time on trail pages',
+  name: 'Copy a chat as Markdown',
   /** The prompt the Build section's fourth session is working from. */
-  description: 'Next to the trailhead, so a late start knows how much light is left.',
+  description: 'From the chat’s menu, so a transcript can go in a pull request.',
 };
 
 function ComposerSheet({ created, anchorRef }: { created: boolean; anchorRef?: (el: HTMLDivElement | null) => void }) {
@@ -108,12 +108,12 @@ function ComposerSheet({ created, anchorRef }: { created: boolean; anchorRef?: (
 }
 
 const ASK_NODES: ChatFixtureNode[] = [
-  { kind: 'user', id: 'u1', text: 'Hikers want a way to report a closed trail from its page.' },
+  { kind: 'user', id: 'u1', text: 'People keep asking how long the trash keeps things. Make it a setting.' },
   {
     kind: 'work',
     id: 'w1',
     ms: 4_000,
-    steps: [{ tool: 'command', title: 'ouijit task create "Add a report-a-closure link" --project trailhead' }],
+    steps: [{ tool: 'command', title: 'ouijit task create "Add a trash retention setting" --project ouijit' }],
   },
 ];
 
@@ -125,7 +125,7 @@ function AgentPane({ created, anchorRef }: { created: boolean; anchorRef?: (el: 
           not move the anchor the flight leaves from. */}
       <div ref={anchorRef} className="transition-opacity duration-300" style={{ opacity: created ? 1 : 0 }}>
         <ChatTurns
-          nodes={[{ kind: 'said', id: 'a1', text: `Created **${TASK_BY_SOURCE.agent.name}** in trailhead, in To Do.` }]}
+          nodes={[{ kind: 'said', id: 'a1', text: `Created **${TASK_BY_SOURCE.agent.name}** in ouijit, in To Do.` }]}
         />
       </div>
     </div>
@@ -138,13 +138,13 @@ function IssuePane({ created, anchorRef }: { created: boolean; anchorRef?: (el: 
       <div className="px-4 pb-1 text-[13px] text-text-tertiary">Open</div>
       <div ref={anchorRef} className="relative w-full px-4 py-2 flex flex-col gap-0.5 bg-ink/[0.07]">
         <span className="flex items-baseline gap-2">
-          <span className="flex-1 min-w-0 truncate text-[15px] text-text-primary">Pins vanish after switching map style</span>
+          <span className="flex-1 min-w-0 truncate text-[15px] text-text-primary">Zoom In does nothing on Linux</span>
           <span className="shrink-0 text-[13px] text-text-tertiary">2 days ago</span>
         </span>
         <span className="flex items-center gap-2 min-w-0 text-[13px] text-text-tertiary">
           <Icon name="circle-dashed" className="w-3.5 h-3.5 shrink-0 text-vcs-added" />
           <span className="shrink-0">sofialind</span>
-          <span className="flex-1 min-w-0 truncate font-mono text-[12px]">#212</span>
+          <span className="flex-1 min-w-0 truncate font-mono text-[12px]">#1184</span>
           <span className="shrink-0 text-[13px]">
             <Swap
               on={created}
@@ -163,13 +163,13 @@ function IssuePane({ created, anchorRef }: { created: boolean; anchorRef?: (el: 
       </div>
       <div className="relative w-full px-4 py-2 flex flex-col gap-0.5 opacity-50">
         <span className="flex items-baseline gap-2">
-          <span className="flex-1 min-w-0 truncate text-[15px] text-text-primary">Elevation gain doesn’t match Strava</span>
+          <span className="flex-1 min-w-0 truncate text-[15px] text-text-primary">Diff panel loses its scroll on refresh</span>
           <span className="shrink-0 text-[13px] text-text-tertiary">4 days ago</span>
         </span>
         <span className="flex items-center gap-2 min-w-0 text-[13px] text-text-tertiary">
           <Icon name="circle-dashed" className="w-3.5 h-3.5 shrink-0 text-vcs-added" />
           <span className="shrink-0">tkwan</span>
-          <span className="flex-1 min-w-0 truncate font-mono text-[12px]">#209</span>
+          <span className="flex-1 min-w-0 truncate font-mono text-[12px]">#1179</span>
         </span>
       </div>
     </div>

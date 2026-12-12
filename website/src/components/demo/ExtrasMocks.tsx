@@ -6,7 +6,7 @@ import { HookRowView } from '../../ouijit-ui/components/scripts/HookRowView';
 import { KeyHint, PaletteBranchRow, PaletteFooter, PaletteHeader, PaletteRow } from './paletteParts';
 
 /**
- * Static renders of app chrome for the "Also in the box." bento. Each mock
+ * Static renders of app chrome for the power tools bento. Each mock
  * copies its component's real classes — palette, settings rows, terminal
  * header fragments — so the tiles show the product, not an illustration.
  */
@@ -32,18 +32,23 @@ function FloatingPanel({ children, divided = false }: { children: ReactNode; div
 export function PaletteMock() {
   return (
     <FloatingPanel>
-      <PaletteHeader query="onboarding" />
-      <div className="px-3 pt-2 pb-1 text-[11px] text-ink/40">Terminals</div>
-      <PaletteRow selected leading={<StatusDot status="thinking" />} title="Rework onboarding flow" context="ouijit" />
+      <PaletteHeader query="start" />
       <div className="px-3 pt-2 pb-1 text-[11px] text-ink/40">Tasks</div>
       <PaletteRow
-        leading={<span className="font-mono text-[11px] text-text-tertiary tabular-nums">T-101</span>}
-        title="Rework onboarding flow"
+        selected
+        leading={<span className="font-mono text-[11px] text-text-tertiary tabular-nums">T-15</span>}
+        title="Cut cold start time"
+        context="ouijit"
+        meta="in progress · 2h"
+      />
+      <PaletteBranchRow title="Editing src/main.ts…" status="thinking" last />
+      <PaletteRow
+        leading={<span className="font-mono text-[11px] text-text-tertiary tabular-nums">T-13</span>}
+        title="Fix the double spawn when a task is started twice"
         context="ouijit"
         meta="in review · 2h"
       />
-      <PaletteBranchRow title="Editing onboarding stepper…" status="thinking" last={false} />
-      <PaletteBranchRow title="live dev server" status="ready" last />
+      <PaletteBranchRow title="Fix the double spawn when a task is started twice" status="ready" last />
       <PaletteFooter action="Focus terminal" />
     </FloatingPanel>
   );
@@ -55,31 +60,10 @@ export function SandboxMock() {
       <div className="flex items-center gap-2 px-3 py-2.5">
         <StatusDot status="thinking" sandboxed />
         <span className="font-mono text-xs font-medium text-ink/85 min-w-0 truncate">
-          Refine CTA button hover states
+          Fix the flaky worktree cleanup test
         </span>
-        <span className="font-mono text-xs text-ink/40 min-w-0 truncate">Running npm test…</span>
+        <span className="font-mono text-xs text-ink/40 min-w-0 truncate">Running npx vitest…</span>
         <span className={`${METADATA_CHIP} ml-auto`}>nono</span>
-      </div>
-    </FloatingPanel>
-  );
-}
-
-export function ChatMock() {
-  return (
-    <FloatingPanel>
-      <div className="flex flex-col gap-2.5 px-4 py-3 text-[13px]">
-        <div className="self-end max-w-[85%] rounded-[12px] bg-ink/[0.07] px-3 py-1.5 text-text-primary">
-          Start the auth fix and tell me when it's done.
-        </div>
-        <div className="flex items-center gap-1.5 text-text-tertiary">
-          <Icon name="caret-right" className="w-3 h-3 shrink-0" />
-          <span className="truncate">Started Fix flaky auth test · 1m</span>
-        </div>
-        <div className="flex items-center gap-2 text-text-tertiary">
-          <StatusDot status="ready" sandboxed />
-          <span className="truncate">Fix flaky auth test finished its turn</span>
-        </div>
-        <div className="text-text-primary">The test passes now. Open a pull request?</div>
       </div>
     </FloatingPanel>
   );
@@ -89,7 +73,7 @@ export function TerminalToggleMock() {
   return (
     <FloatingPanel divided>
       <div className="flex items-center gap-3 pl-4 pr-2 py-2">
-        <span className="flex-1 min-w-0 truncate text-[13px] text-text-primary">Fix map tiles flickering when zooming</span>
+        <span className="flex-1 min-w-0 truncate text-[13px] text-text-primary">Fix the flaky worktree cleanup test</span>
         <span className="h-8 flex items-center bg-background-secondary glass-bevel relative border border-bezel rounded-[12px] overflow-hidden shrink-0">
           <span className="w-8 h-full flex items-center justify-center text-text-tertiary">
             <Icon name="chat-circle" className="w-4 h-4" />
@@ -101,7 +85,7 @@ export function TerminalToggleMock() {
         </span>
       </div>
       <div className="px-4 py-3 font-mono text-[12px] text-ink/85 truncate">
-        <span className="text-ink/45">~/Code/trailhead-worktrees/T-14</span> <span className="text-accent">❯</span> claude
+        <span className="text-ink/45">~/Ouijit/worktrees/ouijit/T-14</span> <span className="text-accent">❯</span> claude
       </div>
     </FloatingPanel>
   );
@@ -152,11 +136,11 @@ export function TagsMock() {
       <div className="flex items-center gap-2 px-3 py-2.5">
         <StatusDot status="ready" />
         <span className="font-mono text-xs font-medium text-ink/85 min-w-0 truncate">
-          Refactor billing webhook router
+          Cut cold start time
         </span>
         <span className="inline-flex items-center gap-1 min-w-0">
-          <span className={METADATA_CHIP}>frontend</span>
-          <span className={METADATA_CHIP}>api</span>
+          <span className={METADATA_CHIP}>perf</span>
+          <span className={METADATA_CHIP}>beta</span>
         </span>
       </div>
     </FloatingPanel>
@@ -183,7 +167,7 @@ export function ResumeMock() {
         <div className="flex flex-col min-w-0 flex-1">
           <span className="text-sm text-text-primary leading-tight">Resume last session</span>
           <span className="inline-flex items-center gap-1 mt-0.5 text-[11px] text-text-tertiary">
-            4 terminals across 2 tasks and 1 project
+            Chat and 4 terminals across 2 tasks and 1 project
             <Icon name="caret-down" className="w-2.5 h-2.5 -rotate-90" />
           </span>
         </div>
@@ -201,10 +185,10 @@ export function CliMock() {
     <FloatingPanel>
       <div className="px-4 py-3 font-mono text-[12px] leading-relaxed">
         <div className="text-ink/85">
-          <span className="text-accent">❯</span> ouijit task create-and-start &quot;Fix flaky auth test&quot; --hook-command claude
+          <span className="text-accent">❯</span> ouijit task create-and-start &quot;Cut cold start time&quot; --agent claude
         </div>
         <div className="text-ink/45 truncate">
-          {'{"success": true, "task": {"taskNumber": 12, "branch": "fix-flaky-auth-test-12"}}'}
+          {'{"success": true, "task": {"taskNumber": 15, "branch": "cut-cold-start-time-15"}}'}
         </div>
       </div>
     </FloatingPanel>

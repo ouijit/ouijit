@@ -1,15 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { TaskStatus, TaskWithWorkspace } from '../../ouijit-ui/types';
 import { Icon } from '../../ouijit-ui/components/terminal/Icon';
 import { StatusDot } from '../../ouijit-ui/components/terminal/StatusDot';
 import { SidebarChats, SidebarRow } from '../../ouijit-ui/components/chat/SidebarChats';
 import type { SidebarChatFixture } from '../../ouijit-ui/components/chat/types';
-import { featuresTasks, featuresTerminalsByTask } from './featuresFixtures';
-
-export type DemoPage = 'board' | 'prs' | 'analysis';
-
-/** The terminal the demo treats as having finished while you were elsewhere. */
-export const DEMO_WAITING = 'pty-103-test';
 
 const STAGE_LABELS: Record<TaskStatus, string> = {
   todo: 'To Do',
@@ -18,11 +11,7 @@ const STAGE_LABELS: Record<TaskStatus, string> = {
   done: 'Done',
 };
 
-const ROW =
-  'w-full h-7 flex items-center gap-2 pl-2 pr-2.5 rounded-[7px] text-[13px] text-left whitespace-nowrap transition-colors duration-100';
 const ROW_IDLE = 'hover:bg-ink/5';
-const ROW_SELECTED = 'bg-accent/15';
-const DIM = 'color-mix(in srgb, var(--color-text-primary) 62%, transparent)';
 const ROW_BUTTON = 'w-6 h-6 flex items-center justify-center rounded-md transition-colors duration-100';
 
 /** A terminal or chat as the sidebar lists it under its task. */
@@ -35,17 +24,6 @@ export interface SidebarSession {
   chat?: boolean;
   /** Finished while you were elsewhere, or asking you something. */
   unread?: boolean;
-}
-
-/** The project's in-progress and in-review tasks in board order, then any other task with a session open. */
-function listedTasks(tasks: TaskWithWorkspace[], sessionsByTask: Record<number, SidebarSession[]>) {
-  return (['todo', 'in_progress', 'in_review', 'done'] as const).flatMap((status) =>
-    tasks.filter(
-      (task) =>
-        task.status === status &&
-        (status === 'in_progress' || status === 'in_review' || (sessionsByTask[task.taskNumber]?.length ?? 0) > 0),
-    ),
-  );
 }
 
 function StageGlyph({ status }: { status: TaskStatus }) {
@@ -94,30 +72,6 @@ function StageIcon({ status }: { status: TaskStatus }) {
   );
 }
 
-function TodoStackGlyph() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <circle
-        cx="10"
-        cy="6"
-        r="4.4"
-        stroke="color-mix(in srgb, var(--color-ink) 20%, transparent)"
-        strokeWidth="1.4"
-        strokeDasharray="1.9 1.8"
-      />
-      <circle
-        cx="6.5"
-        cy="9.5"
-        r="4.4"
-        fill="var(--sidebar-bg)"
-        stroke="color-mix(in srgb, var(--color-ink) 36%, transparent)"
-        strokeWidth="1.4"
-        strokeDasharray="1.9 1.8"
-      />
-    </svg>
-  );
-}
-
 /** A chat that is done and read shows nothing: only a terminal's ready is worth a dot. */
 function StatusSlot({ session, unread }: { session: SidebarSession; unread: boolean }) {
   const quiet = session.chat && session.status !== 'thinking' && !unread;
@@ -131,79 +85,10 @@ function StatusSlot({ session, unread }: { session: SidebarSession; unread: bool
 const ARROW =
   'w-8 h-9 flex items-center justify-center rounded-[10px] transition-colors duration-150 [&>svg]:w-[18px] [&>svg]:h-[18px] text-text-tertiary opacity-50';
 
-/** The row for a project's waiting to-dos, opening the menu that lists them. */
-function TodoMenuRow({ todos, onPick }: { todos: TaskWithWorkspace[]; onPick: () => void }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const escape = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', away);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('mousedown', away);
-      document.removeEventListener('keydown', escape);
-    };
-  }, [open]);
-
-  return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        className={`${ROW} ${open ? 'bg-ink/[0.06]' : ROW_IDLE} cursor-default select-none`}
-        onClick={() => setOpen(!open)}
-      >
-        <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0">
-          <TodoStackGlyph />
-        </span>
-        <span className="flex-1 min-w-0 truncate" style={{ color: open ? 'var(--color-text-primary)' : DIM }}>
-          To do
-        </span>
-        <span className="shrink-0 min-w-[18px] h-[17px] px-1.5 rounded-full bg-ink/[0.07] flex items-center justify-center text-[11px] font-medium text-text-secondary">
-          {todos.length}
-        </span>
-      </button>
-      {open && (
-        <div
-          role="menu"
-          className="absolute left-0 top-[34px] w-64 flex flex-col overflow-hidden glass-bevel border border-bezel rounded-[12px] z-[500]"
-          style={{ background: 'var(--color-terminal-bg)', boxShadow: 'var(--shadow-menu)' }}
-        >
-          <div className="min-h-0 overflow-y-auto p-1">
-            {todos.map((task) => (
-              <button
-                key={task.taskNumber}
-                type="button"
-                role="menuitem"
-                className="w-full text-left px-2.5 py-1.5 rounded-[7px] text-sm flex items-center gap-2 text-text-secondary hover:bg-ink/[0.08] hover:text-text-primary transition-colors duration-100"
-                onClick={() => {
-                  setOpen(false);
-                  onPick();
-                }}
-              >
-                <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0">
-                  <StageGlyph status="todo" />
-                </span>
-                <span className="flex-1 truncate">{task.name}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-const PAGE_BUTTONS: { page: DemoPage | null; icon: string; label: string }[] = [
-  { page: 'board', icon: 'kanban', label: 'Board' },
-  { page: null, icon: 'plus', label: 'New task' },
-  { page: null, icon: 'dots-three', label: 'More' },
+const PAGE_BUTTONS: { icon: string; label: string }[] = [
+  { icon: 'kanban', label: 'Board' },
+  { icon: 'plus', label: 'New task' },
+  { icon: 'dots-three', label: 'More' },
 ];
 
 export interface DemoProject {
@@ -212,56 +97,38 @@ export interface DemoProject {
   color: string;
 }
 
-export const HORIZON: DemoProject = { name: 'horizon', initials: 'HO', color: '#ff69b4' };
-
 /** The app's sidebar: Chat's conversations when Chat is on, then the project's tasks and what each has open. */
 export function MockSidebar({
-  page,
   onScreen,
-  waiting = false,
-  onPage,
   onTerminal,
   onTerminalAlone,
   onTask,
-  onHide,
-  searching = false,
-  onSearch,
-  tasks = featuresTasks,
-  sessionsByTask = featuresTerminalsByTask,
+  tasks,
+  sessionsByTask,
   chats,
   selectedChat = null,
   onChat,
-  project = HORIZON,
-  boardOrder = true,
+  project,
 }: {
-  page: DemoPage | null;
-  /** The terminals in the stack on screen, none while a page is. */
+  /** The terminals in the stack on screen. */
   onScreen: string[];
-  waiting?: boolean;
-  onPage?: (page: DemoPage) => void;
   /** Shows the terminal with the rest of its task's. */
   onTerminal?: (ptyId: string) => void;
   /** Shows the terminal on its own, as picking one of a task's several does. */
   onTerminalAlone?: (ptyId: string) => void;
   /** Shows a task's terminals together. */
   onTask?: (taskNumber: number) => void;
-  onHide?: () => void;
-  searching?: boolean;
-  onSearch?: () => void;
-  tasks?: TaskWithWorkspace[];
-  sessionsByTask?: Record<number, SidebarSession[]>;
+  tasks: TaskWithWorkspace[];
+  sessionsByTask: Record<number, SidebarSession[]>;
   /** Chat's conversations, listed above the projects while Chat is on. */
   chats?: SidebarChatFixture[];
   /** The conversation on screen, while Chat's page is. */
   selectedChat?: string | null;
   onChat?: (id: string) => void;
-  project?: DemoProject;
-  /** False lists tasks in the order given rather than by board column. */
-  boardOrder?: boolean;
+  project: DemoProject;
 }) {
   const unreadIn = (session: SidebarSession) =>
-    Boolean(session.unread) || (waiting && session.ptyId === DEMO_WAITING && onScreen[0] !== session.ptyId);
-  const todos = tasks.filter((task) => task.status === 'todo' && !sessionsByTask[task.taskNumber]?.length);
+    Boolean(session.unread);
 
   return (
     <div
@@ -286,11 +153,7 @@ export function MockSidebar({
         <button
           type="button"
           aria-label="Toggle search"
-          aria-expanded={searching}
-          className={`w-9 h-9 flex items-center justify-center rounded-[10px] transition-colors duration-150 hover:bg-background-secondary hover:text-text-primary [&>svg]:w-5 [&>svg]:h-5 ${
-            searching ? 'bg-background-secondary text-text-primary' : 'text-text-secondary'
-          }`}
-          onClick={onSearch}
+          className="w-9 h-9 flex items-center justify-center rounded-[10px] text-text-secondary transition-colors duration-150 hover:bg-background-secondary hover:text-text-primary [&>svg]:w-5 [&>svg]:h-5"
         >
           <Icon name="magnifying-glass" />
         </button>
@@ -298,7 +161,6 @@ export function MockSidebar({
           type="button"
           aria-label="Hide sidebar"
           className="w-9 h-9 flex items-center justify-center rounded-[10px] text-text-secondary transition-colors duration-150 hover:bg-background-secondary hover:text-text-primary [&>svg]:w-5 [&>svg]:h-5"
-          onClick={onHide}
         >
           <Icon name="sidebar-simple" />
         </button>
@@ -311,10 +173,7 @@ export function MockSidebar({
             <span className="text-text-tertiary">Tags</span>
           </span>
         </div>
-        <div
-          className={`group/header h-7 flex items-center gap-0.5 px-1 rounded-[7px] ${page ? ROW_SELECTED : ROW_IDLE}`}
-          data-selected={page ? true : undefined}
-        >
+        <div className={`group/header h-7 flex items-center gap-0.5 px-1 rounded-[7px] ${ROW_IDLE}`}>
           <span className="w-5 h-5 flex items-center justify-center shrink-0 text-text-secondary">
             <Icon name="caret-right" className="w-3 h-3" style={{ transform: 'rotate(90deg)' }} />
           </span>
@@ -329,25 +188,19 @@ export function MockSidebar({
             <span className="truncate flex-1 min-w-0">{project.name}</span>
           </span>
           <span className="flex gap-px shrink-0 overflow-hidden max-w-0 opacity-0 group-hover/header:max-w-none group-hover/header:opacity-100 focus-within:max-w-none focus-within:opacity-100">
-            {PAGE_BUTTONS.map(({ page: target, icon, label }) => (
+            {PAGE_BUTTONS.map(({ icon, label }) => (
               <button
                 key={label}
                 type="button"
                 aria-label={label}
-                className={`${ROW_BUTTON} ${
-                  target && page === target
-                    ? 'bg-ink/10 text-text-primary'
-                    : 'text-text-secondary hover:text-text-primary hover:bg-ink/10'
-                }`}
-                onClick={target ? () => onPage?.(target) : undefined}
+                className={`${ROW_BUTTON} text-text-secondary hover:text-text-primary hover:bg-ink/10`}
               >
                 <Icon name={icon} className="w-3.5 h-3.5" />
               </button>
             ))}
           </span>
         </div>
-        {todos.length > 0 && <TodoMenuRow todos={todos} onPick={() => onPage?.('board')} />}
-        {(boardOrder ? listedTasks(tasks, sessionsByTask) : tasks).map((task) => {
+        {tasks.map((task) => {
           const sessions = sessionsByTask[task.taskNumber] ?? [];
           if (sessions.length === 0) {
             return (

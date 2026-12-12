@@ -33,17 +33,6 @@ export function PaletteHeader({ query, placeholder }: { query?: ReactNode; place
   );
 }
 
-export function PaletteGroupTitle({ children }: { children: ReactNode }) {
-  return (
-    <div
-      className="sticky top-0 z-10 px-3 pt-2 pb-1 text-[11px] text-ink/40"
-      style={{ background: 'var(--color-terminal-bg)' }}
-    >
-      {children}
-    </div>
-  );
-}
-
 export function PaletteFooter({ action }: { action?: string }) {
   return (
     <div className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 border-t border-ink/[0.06] text-[11px] text-ink/40">
