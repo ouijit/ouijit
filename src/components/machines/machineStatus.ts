@@ -36,8 +36,9 @@ export function machineState(machine: MachineInfo, place: 'row' | 'sheet'): { do
   switch (machine.status) {
     case 'connected': {
       const version = machine.version ? `Ouijit ${releaseOf(machine.version)}` : null;
-      const last = place === 'row' ? plural(machine.projects, 'project') : machine.system;
-      return { dot: warned(machine) ? 'warn' : 'ok', text: ['Connected', version, last].filter(Boolean).join(' · ') };
+      const last = place === 'row' ? plural(machine.projects, 'project') : machine.update ? null : machine.system;
+      const dot = place === 'row' && warned(machine) ? 'warn' : 'ok';
+      return { dot, text: ['Connected', version, last].filter(Boolean).join(' · ') };
     }
     case 'connecting':
       return { dot: 'wait', text: 'Connecting…' };

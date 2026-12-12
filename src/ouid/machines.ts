@@ -953,18 +953,23 @@ async function rememberProjects(machine: Machine, projects: unknown): Promise<vo
   await updateConfig(machine.host, { projects });
 }
 
+function needsLogin(stderr: string): boolean {
+  return LOGIN_NEEDED.test(stderr) || /passphrase/i.test(stderr);
+}
+
+/** What ssh wanted that it could not ask for, in its own terms. */
+function loginWhy(stderr: string): string {
+  if (/passphrase/i.test(stderr)) return 'ssh asked for your key passphrase';
+  if (/host key|identification/i.test(stderr)) return 'its host key is new or has changed';
+  if (/password|keyboard-interactive/i.test(stderr) && !/publickey/i.test(stderr)) return 'ssh asked for a password';
+  return "ssh couldn't log in with your keys";
+}
+
 /** Why a machine being added could not be reached, said so the user can act on it. */
 function addError(host: string, stderr: string, detail: string): NonNullable<MachineAdding['error']> {
-  if (LOGIN_NEEDED.test(stderr) || /passphrase/i.test(stderr)) {
-    const why = /passphrase/i.test(stderr)
-      ? 'ssh asked for your key passphrase'
-      : /host key|identification/i.test(stderr)
-        ? 'its host key is new or has changed'
-        : /password|keyboard-interactive/i.test(stderr) && !/publickey/i.test(stderr)
-          ? 'ssh asked for a password'
-          : "ssh couldn't log in with your keys";
+  if (needsLogin(stderr)) {
     return {
-      reason: `Needs login: ${why}.`,
+      reason: `Needs login: ${loginWhy(stderr)}.`,
       hint: 'Log in once in Terminal, then try again. Nothing was saved.',
       login: true,
     };
@@ -1008,11 +1013,9 @@ function failed(machine: Machine, error: unknown): void {
     return announce();
   }
   if (machine.status === 'unsupported' || !current(machine)) return announce();
-  if (LOGIN_NEEDED.test(stderr)) {
+  if (needsLogin(stderr)) {
     machine.status = 'needs_login';
-    machine.detail = /host key|identification/i.test(stderr)
-      ? 'Its host key is new or has changed'
-      : 'SSH needs you to log in';
+    machine.detail = loginWhy(stderr);
     schedule(machine, LOGIN_RETRY_MS[Math.min(machine.loginFailures++, LOGIN_RETRY_MS.length - 1)]);
   } else {
     machine.status = 'unreachable';

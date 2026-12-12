@@ -7,7 +7,6 @@ import { useMachineStore } from '../../stores/machineStore';
 import { useStopAllStore } from '../../stores/stopAllStore';
 import { useChatStore } from '../../stores/chatStore';
 import { DEFAULT_DISPLAY_STATE, useTerminalStore, type TerminalDisplayState } from '../../stores/terminalStore';
-import { addProjectTerminal } from '../../components/terminal/terminalActions';
 import type { MachineInfo } from '../../types';
 
 vi.mock('../../components/terminal/terminalActions', async (importOriginal) => ({
@@ -69,14 +68,27 @@ describe('machines in the sidebar', () => {
     expect(document.querySelector('[data-machine]')).toBeNull();
     expect(group(BOX.path).textContent).toContain('devbox');
     expect(group(LOCAL.path).textContent).not.toContain('devbox');
+    expect(within(group(BOX.path)).queryByRole('img', { name: 'Out of reach' })).toBeNull();
+    expect(within(group(BOX.path)).getByRole('button', { name: 'New task in Api' })).toHaveProperty('disabled', false);
+
+    // Out of reach, the label keeps its place with one glyph; hovering swaps both for the row's actions.
+    setMachines([machine('box', { name: 'devbox', status: 'unreachable' })]);
+    const label = within(group(BOX.path)).getByRole('img', { name: 'Out of reach' }).parentElement!;
+    expect(label.textContent).toBe('devbox');
+    expect(label.className).toContain('group-hover/header:hidden');
+    expect(label.className).toContain('group-focus-within/header:hidden');
+    expect(group(BOX.path).parentElement!.dataset.offline).toBe('true');
+    expect(within(group(BOX.path)).getByRole('button', { name: 'Board' })).toHaveProperty('disabled', false);
+    expect(within(group(BOX.path)).getByRole('button', { name: 'New task in Api' })).toHaveProperty('disabled', true);
+    expect(within(group(BOX.path)).getByRole('button', { name: 'More for Api' })).toHaveProperty('disabled', false);
 
     act(() => useAppStore.setState({ projects: [LOCAL, BOX, LAB] }));
     setMachines([machine('lab', { name: 'gpu-server' }), machine('box', { name: 'devbox' })]);
-    // This computer first, then the rest by name; the label gives way to the heading.
+    // This computer first, then the rest as Settings lists them; the label gives way to the heading.
     expect([...document.querySelectorAll<HTMLElement>('[data-machine]')].map((h) => h.textContent)).toEqual([
       'This computer',
-      'devbox',
       'gpu-server',
+      'devbox',
     ]);
     expect(within(sectionOf('box')).getByText('Api')).toBeTruthy();
     expect(group(BOX.path).textContent).not.toContain('devbox');
@@ -86,50 +98,52 @@ describe('machines in the sidebar', () => {
     expect(within(sectionOf('box')).queryByText('Api')).toBeNull();
   });
 
-  test('a heading says what its machine needs, offers the fix, and fades what cannot be reached', async () => {
-    const now = Date.now();
+  test('a heading is only its name while healthy, whatever the machine sheet has to say', async () => {
     setMachines([
-      machine('box', { status: 'unreachable', lastSeen: now - 3 * 60_000 }),
-      machine('lab', { status: 'needs_login' }),
-      machine('upd', { update: { from: '44.0.1', to: '45.2.3' } }),
-      machine('nas', { linger: 'sudo loginctl enable-linger me' }),
-      machine('pi', { noSandbox: 'nono could not be verified' }),
-      machine('old', { status: 'rebuilt' }),
-      machine('stage', { status: 'connecting', lastSeen: now }),
-      machine('spare', { status: 'needs_install' }),
+      machine('box'),
+      machine('lab', {
+        update: { from: '44.0.1', to: '45.2.3' },
+        linger: 'sudo loginctl enable-linger me',
+        noSandbox: 'nono could not be verified',
+      }),
     ]);
     renderSidebar();
-
-    expect(header('box').textContent).toBe('boxOffline · 3m');
-    expect(header('lab').textContent).toBe('labNeeds login · Log in');
-    expect(header('upd').textContent).toBe('updUpdate');
-    expect(header('nas').textContent).toBe('nasStops on logout · Fix');
-    expect(header('pi').textContent).toBe('piNo sandbox · Details');
-    expect(header('old').textContent).toBe('oldRebuilt · Connect');
-    expect(header('stage').textContent).toBe('stageReconnecting…');
-    expect(header('spare').textContent).toBe('spareNot installed · Install');
-
-    expect(group(BOX.path).parentElement!.dataset.offline).toBe('true');
-    expect(group(LAB.path).parentElement!.dataset.offline).toBe('true');
-    expect(group(LOCAL.path).parentElement!.dataset.offline).toBeUndefined();
-
-    fireEvent.click(within(header('lab')).getByRole('button', { name: 'Log in' }));
-    await waitFor(() =>
-      expect(addProjectTerminal).toHaveBeenCalledWith('/home', expect.anything(), { label: 'Log in to lab' }),
-    );
-    for (const [host, link] of [
-      ['upd', 'Update'],
-      ['nas', 'Fix'],
-      ['old', 'Connect'],
-      ['spare', 'Install'],
-    ]) {
-      fireEvent.click(within(header(host)).getByRole('button', { name: link }));
-      expect(useMachineStore.getState().sheet).toBe(host);
+    for (const host of ['local', 'box', 'lab']) {
+      expect(header(host).dataset.unavailable).toBeUndefined();
+      expect(within(header(host)).getAllByRole('button')).toHaveLength(1);
+      expect(within(header(host)).queryByRole('img')).toBeNull();
     }
+    expect(header('lab').textContent).toBe('lab');
+    expect(document.querySelector('[data-machine-section] [class*="accent"]')).toBeNull();
 
     fireEvent.contextMenu(header('box'));
     fireEvent.click(await within(document.body).findByText('Stop Sessions Here'));
     await waitFor(() => expect(useStopAllStore.getState().target).toBe('box'));
+  });
+
+  test('a machine that drops says nothing for 30 seconds, then dims its projects under one glyph until it is back', () => {
+    vi.useFakeTimers();
+    try {
+      setMachines([machine('box'), machine('lab', { status: 'needs_login', lastSeen: Date.now() })]);
+      renderSidebar();
+      const glyph = () => within(header('lab')).queryByRole('img', { name: 'Out of reach' });
+      expect(glyph()).toBeNull();
+      expect(group(LAB.path).parentElement!.dataset.offline).toBeUndefined();
+
+      act(() => vi.advanceTimersByTime(29_000));
+      expect(glyph()).toBeNull();
+      act(() => vi.advanceTimersByTime(1_000));
+      expect(glyph()).toBeTruthy();
+      expect(header('lab').dataset.unavailable).toBe('true');
+      expect(group(LAB.path).parentElement!.dataset.offline).toBe('true');
+      expect(group(BOX.path).parentElement!.dataset.offline).toBeUndefined();
+
+      setMachines([machine('box'), machine('lab', { lastSeen: Date.now() })]);
+      expect(glyph()).toBeNull();
+      expect(group(LAB.path).parentElement!.dataset.offline).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('Add machine… opens Settings to add one', () => {

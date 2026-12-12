@@ -1,6 +1,6 @@
 import { openAgentLogin } from '../machines/machineActions';
 import { machineHostOf } from '../../stores/machineStore';
-import { useDimmed } from '../machines/machineState';
+import { useUnavailable } from '../machines/machineState';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
@@ -174,7 +174,7 @@ export function ChatView({ cardId, surface = 'card' }: { cardId: string; surface
   );
 
   const info = session?.info;
-  const stale = useDimmed(info?.projectPath);
+  const stale = useUnavailable(info?.projectPath);
   const editing = useChatStore((s) => s.editing[cardId]);
   const bar = useBackgroundBar(cardId, info?.background ?? NO_TASKS, nodes ?? NO_NODES);
   const context: NodeContext = useMemo(

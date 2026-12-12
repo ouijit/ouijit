@@ -1,70 +1,42 @@
+import { useNow } from '../chat/elapsed';
 import { machineHostOf, useMachineStore } from '../../stores/machineStore';
 import type { MachineInfo } from '../../types';
 
-export type MachineDot = 'ok' | 'warn' | 'off' | 'wait';
-
-/** What a machine's heading shows beside its name, and the one thing to do about it. */
-export interface MachineNote {
-  dot: MachineDot;
-  note?: string;
-  link?: { label: string; does: 'login' | 'sheet' };
-  /** Its projects can't be worked with now, so their rows fade. */
-  dim: boolean;
-}
-
 export const LOCAL_NAME = navigator.platform.toLowerCase().includes('mac') ? 'This Mac' : 'This computer';
 
-/** `3m`, `2h`, `4d`: how long since `at`. */
-export function shortSince(at: number, now: number): string {
-  const minutes = Math.max(0, Math.floor((now - at) / 60_000));
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
+/** A line that drops and comes back within this long shows nothing. */
+export const QUIET_MS = 30_000;
+
+const UNAVAILABLE = new Set<MachineInfo['status']>([
+  'unreachable',
+  'needs_login',
+  'rebuilt',
+  'needs_install',
+  'needs_update',
+  'unsupported',
+]);
+
+/**
+ * Whether a machine's projects show as out of reach: faded, with a glyph, and
+ * a bar saying why. `undefined` is a machine no longer turned on whose
+ * projects are still listed.
+ */
+export function unavailable(machine: MachineInfo | undefined, now: number): boolean {
+  if (!machine) return true;
+  if (!UNAVAILABLE.has(machine.status)) return false;
+  return machine.lastSeen === undefined || now - machine.lastSeen >= QUIET_MS;
 }
 
-function updating(machine: MachineInfo): boolean {
-  return (
-    (machine.status === 'installing' && !!machine.version) ||
-    (machine.status === 'connected' && /^Updates/.test(machine.detail ?? ''))
-  );
+export function useHostUnavailable(host: string | null): boolean {
+  const machine = useMachineStore((state) => (host ? state.machines.find((m) => m.host === host) : undefined));
+  const waiting = !!machine && UNAVAILABLE.has(machine.status) && machine.lastSeen !== undefined;
+  const now = useNow(waiting && Date.now() - machine.lastSeen! < QUIET_MS);
+  return !!host && unavailable(machine, now);
 }
 
-export function machineNote(machine: MachineInfo | undefined, now: number): MachineNote {
-  if (!machine) return { dot: 'off', dim: true };
-  if (updating(machine)) return { dot: 'wait', note: 'Updating…', dim: false };
-  switch (machine.status) {
-    case 'connected':
-      if (machine.update) return { dot: 'ok', link: { label: 'Update', does: 'sheet' }, dim: false };
-      if (machine.linger)
-        return { dot: 'warn', note: 'Stops on logout', link: { label: 'Fix', does: 'sheet' }, dim: false };
-      if (machine.noSandbox)
-        return { dot: 'warn', note: 'No sandbox', link: { label: 'Details', does: 'sheet' }, dim: false };
-      return { dot: 'ok', dim: false };
-    case 'needs_login':
-      return { dot: 'warn', note: 'Needs login', link: { label: 'Log in', does: 'login' }, dim: true };
-    case 'rebuilt':
-      return { dot: 'off', note: 'Rebuilt', link: { label: 'Connect', does: 'sheet' }, dim: true };
-    case 'needs_install':
-      return { dot: 'off', note: 'Not installed', link: { label: 'Install', does: 'sheet' }, dim: true };
-    case 'needs_update':
-      return machine.update
-        ? { dot: 'off', link: { label: 'Update', does: 'sheet' }, dim: true }
-        : { dot: 'off', note: 'Needs update', link: { label: 'Details', does: 'sheet' }, dim: true };
-    case 'unsupported':
-      return { dot: 'off', note: "Can't run here", link: { label: 'Details', does: 'sheet' }, dim: true };
-    case 'installing':
-      return { dot: 'wait', note: 'Installing…', dim: false };
-    case 'connecting':
-      return { dot: 'wait', note: machine.lastSeen ? 'Reconnecting…' : 'Connecting…', dim: false };
-    case 'unreachable':
-      return {
-        dot: 'off',
-        note: machine.lastSeen ? `Offline · ${shortSince(machine.lastSeen, now)}` : 'Offline',
-        dim: true,
-      };
-    default:
-      return { dot: 'off', dim: false };
-  }
+/** Whether what is at `path` sits on a machine shown as out of reach. */
+export function useUnavailable(path: string | null | undefined): boolean {
+  return useHostUnavailable(machineHostOf(path));
 }
 
 /** A path on a machine as its owner would write it: without the `ssh://host`, and home as `~`. */
@@ -102,18 +74,4 @@ export function agoText(at: number, now: number): string {
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.floor(minutes / 60);
   return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
-}
-
-/** Whether what is at `path` sits on a machine that can't be worked with now, so it fades. */
-export function useDimmed(path: string | null | undefined): boolean {
-  return useMachineStore((state) => {
-    const host = machineHostOf(path);
-    return (
-      !!host &&
-      machineNote(
-        state.machines.find((machine) => machine.host === host),
-        Date.now(),
-      ).dim
-    );
-  });
 }
