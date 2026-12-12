@@ -1,107 +1,21 @@
 ---
 import iosevkaExtended from '../../../src/assets/fonts/iosevka-extended-regular.woff2?url';
-import { AskMock, McpMock, TabsMock, TaskChatMock, TrashMock } from '../components/release/ReleaseMocks';
+import { ChatWindowMock } from '../components/release/ChatWindowMock';
 import '../styles/global.css';
 import '../styles/marketing.css';
 
-/** A line that reads differently when the homepage hero shows this page in its browser tab. */
-type Framed = string | { page: string; hero: string };
-
-interface Feature {
-  id: string;
-  title: Framed;
-  line: Framed;
-  detail: string;
-  Mock?: typeof TabsMock;
-  wash?: string;
-}
-
-const features: Feature[] = [
-  {
-    id: 'chat',
-    title: 'Chat runs your board',
-    line: {
-      page: 'Describe the work. Chat starts the tasks and tells you when one needs you.',
-      hero: 'Chat starts tasks and follows them. It’s on your left.',
-    },
-    detail:
-      'Describe what you’re after and Chat plans the work, creates and starts tasks in any project, and follows them. It wakes when one of them needs you. Choose what wakes it in Settings › Chat.',
-  },
-  {
-    id: 'tasks',
-    title: 'Tasks open as chats',
-    line: 'Each turn’s work folds into one line, whichever agent runs it.',
-    detail:
-      'While a turn runs you see one working line. When it ends, the work folds into a line above the reply that opens if you want the detail. A project that would rather have a terminal can say so in its settings.',
-    Mock: TaskChatMock,
-    wash: 'iris',
-  },
-  {
-    id: 'project-chats',
-    title: 'Chats in a project',
-    line: 'Ask about a checkout without making a task first.',
-    detail:
-      'Start one from the title bar or a project’s menu. It works in the project’s own checkout, stays in the sidebar across restarts, and can follow the tasks it starts.',
-  },
-  {
-    id: 'tabs',
-    title: 'Tabs beside every task',
-    line: {
-      page: 'Open a page next to the task it’s for.',
-      hero: 'Open a page next to the task it’s for. You’re reading this in one.',
-    },
-    detail:
-      'Open notes, a page or a shell beside the task or chat it belongs to. Shell tabs are new. Preview is called Browser now.',
-    Mock: TabsMock,
-    wash: 'graphite',
-  },
-  {
-    id: 'mcp',
-    title: 'MCP servers in chats',
-    line: 'See and add a chat’s servers from the composer.',
-    detail:
-      'A cube in the composer lists the chat’s servers and each one’s status. Adding a server writes it to the agent’s own config, signing in opens your browser, and a project’s servers wait for your approval. ACP agents don’t get them.',
-    Mock: McpMock,
-    wash: 'graphite',
-  },
-  {
-    id: 'asks',
-    title: 'Asks wait for you',
-    line: 'One card above the message box, one at a time.',
-    detail:
-      'Asks came in 1.11. In 1.12 they wait in a card above the message box, one at a time, and a sandboxed agent can ask for a shell outside its sandbox as well as a command.',
-    Mock: AskMock,
-    wash: 'prism',
-  },
-  {
-    id: 'trash',
-    title: 'Trash, with undo',
-    line: 'Deleted tasks keep their branch and work for 30 days.',
-    detail:
-      'Deleting a task or chat shows Undo. A deleted task keeps its branch, description, chats and uncommitted work for 30 days. `ouijit task restore` brings one back after the toast has gone.',
-    Mock: TrashMock,
-    wash: 'graphite',
-  },
-  {
-    id: 'history',
-    title: 'Back and forward',
-    line: '⌘[ and ⌘]. You know how these work.',
-    detail: 'They sit beside the sidebar’s search and grey out when there’s nowhere to go. Your mouse’s side buttons and a swipe work too.',
-  },
-  {
-    id: 'settings',
-    title: 'Settings on one page',
-    line: 'It takes the whole window now.',
-    detail: 'One full-window page, with its sections listed down the side.',
-  },
+const chat = [
+  'Orchestrate across research, projects, and tasks to get more done without micromanaging individual agents.',
 ];
 
-const lead = features[0];
-const shown = features.filter((f) => f.Mock);
-const rest = features.filter((f) => f !== lead && !f.Mock);
+const also = [
+  'Deleting a task no longer loses anything. Restore it within 30 days, branch and uncommitted work included.',
+  'There are back and forward buttons now, like in a browser.',
+  'Settings are reorganised and easier to find your way around.',
+];
+
 const withCode = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/`([^`]+)`/g, '<code>$1</code>');
-const both = (text: Framed) => (typeof text === 'string' ? { page: text, hero: text } : text);
 ---
 <!doctype html>
 <html lang="en">
@@ -137,60 +51,28 @@ const both = (text: Framed) => (typeof text === 'string' ? { page: text, hero: t
     <span class="rn-since">Since 1.11.4</span>
   </header>
 
-  <ol class="rn-index">
-    {features.map((f) => {
-      const title = both(f.title);
-      const line = both(f.line);
-      return (
-        <li>
-          <a href={`#${f.id}`}>
-            <span class="rn-name">
-              <span data-v="page">{title.page}</span>
-              <span data-v="hero">{title.hero}</span>
-            </span>
-            <span class="rn-line">
-              <span data-v="page">{line.page}</span>
-              <span data-v="hero">{line.hero}</span>
-            </span>
-          </a>
-        </li>
-      );
-    })}
-  </ol>
-
   <main class="rn-details">
-    <section class="rn-lead" id={lead.id}>
-      <h2>{both(lead.title).page}</h2>
-      <p set:html={withCode(lead.detail)} />
+    <section class="rn-lead" id="chat">
+      <div class="rn-copy">
+        <h2>Run every task from one chat</h2>
+        {chat.map((t) => <p>{t}</p>)}
+      </div>
+      <div class="rn-desk desk-wash desk-wash--iris">
+        <div class="desk-wash-field" aria-hidden="true"><span class="desk-wash-grain"></span></div>
+        <div class="rn-mock"><ChatWindowMock client:visible /></div>
+      </div>
     </section>
 
-    {shown.map(({ id, title, detail, Mock, wash }) => (
-      <section class="rn-row" id={id}>
-        <div class="rn-copy">
-          <h2>{both(title).page}</h2>
-          <p set:html={withCode(detail)} />
-        </div>
-        {Mock && (
-          <div class={`rn-desk desk-wash desk-wash--${wash}`}>
-            <div class="desk-wash-field" aria-hidden="true"><span class="desk-wash-grain"></span></div>
-            <div class="rn-mock">{Mock === TaskChatMock ? <TaskChatMock client:visible /> : <Mock />}</div>
-          </div>
-        )}
-      </section>
-    ))}
-
-    <div class="rn-rest">
-      {rest.map(({ id, title, detail }) => (
-        <section id={id}>
-          <h2>{both(title).page}</h2>
-          <p set:html={withCode(detail)} />
-        </section>
-      ))}
-    </div>
+    <section class="rn-also" id="also">
+      <h2>Also in 1.12</h2>
+      <ul>
+        {also.map((t) => <li set:html={withCode(t)} />)}
+      </ul>
+    </section>
   </main>
 
   <footer class="rn-foot">
-    <span data-v="page">Not linked from anywhere until 1.12 ships. You found it anyway.</span>
+    <span data-v="page">1.12 isn’t out yet. This page is unlisted until it ships.</span>
     <a href="/changelog/" target="_top">Changelog</a>
   </footer>
 </body>
@@ -215,7 +97,6 @@ const both = (text: Framed) => (typeof text === 'string' ? { page: text, hero: t
   }
 
   .rn-mast,
-  .rn-index,
   .rn-details,
   .rn-foot {
     max-width: var(--rn-max);
@@ -228,6 +109,7 @@ const both = (text: Framed) => (typeof text === 'string' ? { page: text, hero: t
     align-items: baseline;
     gap: 12px;
     padding: 22px 0 14px;
+    border-bottom: 1px solid var(--rn-rule);
   }
 
   .rn-home {
@@ -261,73 +143,24 @@ const both = (text: Framed) => (typeof text === 'string' ? { page: text, hero: t
     white-space: nowrap;
   }
 
-  .rn-index {
-    list-style: none;
-    padding: 0;
-    margin-top: 0;
-    margin-bottom: 0;
-    border-bottom: 1px solid var(--rn-rule);
-  }
-
-  .rn-index a {
-    display: grid;
-    grid-template-columns: 11.25rem minmax(0, 1fr);
-    gap: 12px;
-    align-items: baseline;
-    padding: 5px 0;
-    border-top: 1px solid var(--rn-rule);
-    font-size: 0.8125rem;
-    line-height: 1.35;
-    text-decoration: none;
-    color: var(--rn-muted);
-    transition: color 150ms ease;
-  }
-
-  .rn-index a:hover {
-    color: #f5f5f7;
-  }
-
-  .rn-name {
-    font-weight: 600;
-    color: #f5f5f7;
-    white-space: nowrap;
-  }
-
-  .rn-line {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .rn h2 {
-    font-family: inherit;
-    font-weight: 600;
-    font-size: 1.0625rem;
-    letter-spacing: -0.01em;
-    line-height: 1.3;
-    margin: 0 0 8px;
-  }
-
-  .rn p {
+  .rn p,
+  .rn-also li {
     margin: 0;
     color: var(--rn-muted);
     font-size: 0.9375rem;
     line-height: 1.55;
-    max-width: 52ch;
   }
 
-  .rn p :global(code) {
+  .rn :global(code) {
     font-family: 'Iosevka Extended', 'SF Mono', Monaco, Menlo, monospace;
     font-size: 0.85em;
     color: #f5f5f7;
   }
 
-  .rn-details section {
-    scroll-margin-top: 24px;
-  }
-
   .rn-lead {
-    padding: 112px 0 8px;
+    display: grid;
+    gap: 28px;
+    padding-top: 28px;
   }
 
   .rn-lead h2 {
@@ -335,18 +168,21 @@ const both = (text: Framed) => (typeof text === 'string' ? { page: text, hero: t
     font-weight: 400;
     font-size: clamp(1.5rem, 3vw, 2.25rem);
     letter-spacing: -0.04em;
-    margin-bottom: 14px;
+    line-height: 1.2;
+    margin: 0 0 14px;
   }
 
-  .rn-lead p {
+  .rn-copy p {
+    max-width: 52ch;
+  }
+
+  .rn-copy p:first-of-type {
     font-size: 1.0625rem;
-    max-width: 46ch;
+    color: #e4e4e8;
   }
 
-  .rn-row {
-    display: grid;
-    gap: 20px;
-    padding-top: 56px;
+  .rn-copy p + p {
+    margin-top: 12px;
   }
 
   .desk-wash--iris {
@@ -357,21 +193,35 @@ const both = (text: Framed) => (typeof text === 'string' ? { page: text, hero: t
     position: relative;
     overflow: hidden;
     border-radius: 16px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: clamp(20px, 4vw, 36px);
   }
 
   .rn-mock {
-    width: 100%;
-    max-width: 500px;
+    position: relative;
+    user-select: none;
   }
 
-  .rn-rest {
-    display: grid;
-    gap: 32px;
-    padding-top: 64px;
+  .rn-also {
+    padding-top: 56px;
+  }
+
+  .rn-also h2 {
+    font-family: inherit;
+    font-weight: 600;
+    font-size: 0.9375rem;
+    letter-spacing: -0.01em;
+    margin: 0 0 10px;
+  }
+
+  .rn-also ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-width: 68ch;
+  }
+
+  .rn-also li {
+    padding: 10px 0;
+    border-top: 1px solid var(--rn-rule);
   }
 
   .rn-foot {
@@ -387,18 +237,6 @@ const both = (text: Framed) => (typeof text === 'string' ? { page: text, hero: t
 
   .rn-foot a {
     color: rgba(245, 245, 247, 0.75);
-  }
-
-  @media (max-width: 520px) {
-    .rn-index a {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 0;
-      padding: 7px 0;
-    }
-
-    .rn-line {
-      white-space: normal;
-    }
   }
 
   @media (min-width: 900px) {
@@ -420,39 +258,12 @@ const both = (text: Framed) => (typeof text === 'string' ? { page: text, hero: t
       font-size: 0.875rem;
     }
 
-    .rn-index {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      column-gap: 32px;
-      border-bottom: none;
-    }
-
-    .rn-index a {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 2px;
-      align-content: start;
-      height: 100%;
-      padding: 14px 0 16px;
-      font-size: 0.875rem;
-    }
-
-    .rn-line {
-      white-space: normal;
-    }
-
     .rn-lead {
-      padding-top: 120px;
+      gap: 40px;
+      padding-top: 64px;
     }
 
-    .rn-row {
-      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-      gap: 48px;
-      align-items: center;
-      padding-top: 72px;
-    }
-
-    .rn-rest {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+    .rn-also {
       padding-top: 96px;
     }
   }

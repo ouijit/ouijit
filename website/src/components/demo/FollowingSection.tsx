@@ -95,7 +95,11 @@ export function FollowingSection() {
         <div className="plan-desk desk-wash" style={{ width: '100%' }}>
           <DeskWash style={{ '--wash': 'var(--wash-iris)', opacity: 0.9 } as React.CSSProperties} />
           <MockScale width={STAGE_WIDTH}>
-            <div className="relative" style={{ height: STAGE_HEIGHT }}>
+            <div
+              className="relative pointer-events-none select-none"
+              aria-hidden="true"
+              style={{ height: STAGE_HEIGHT }}
+            >
               <div
                 className="absolute inset-0 glass-bevel rounded-[14px] overflow-hidden border border-bezel-panel flex flex-col transition-opacity duration-300"
                 style={{
@@ -118,7 +122,7 @@ export function FollowingSection() {
               </div>
               <div
                 className="absolute inset-0 flex flex-col transition-opacity duration-300"
-                style={{ opacity: onTask ? 1 : 0, pointerEvents: onTask ? undefined : 'none' }}
+                style={{ opacity: onTask ? 1 : 0 }}
               >
                 <TerminalCardView isActive>
                   <TerminalHeaderView

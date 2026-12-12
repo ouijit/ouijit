@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { TerminalCardView } from '../../ouijit-ui/components/terminal/TerminalCardView';
 import { TerminalHeaderView, TerminalHeaderName } from '../../ouijit-ui/components/terminal/TerminalHeaderView';
 import { ChatView } from '../../ouijit-ui/components/chat/ChatView';
-import type { FollowedFixture } from '../../ouijit-ui/components/chat/types';
-import type { TaskWithWorkspace } from '../../ouijit-ui/types';
-import { MockSidebar, type SidebarSession } from './MockSidebar';
+import { MockSidebar } from './MockSidebar';
 import { MockDiffPanel, MockTabbedPanel, PlanBody, PreviewBody } from './MockPanels';
 import { AppWindow, PAGE_TOP, TaskTitlebar, WINDOW_HEIGHT, WINDOW_WIDTH } from './AppWindow';
-import { CHAT_TITLE, HERO, HERO_NUMBERS, PLAN, PREVIEW, PROJECT, SIDE_ORDER, SIDE_TASKS, nameOf } from './heroStories';
+import { PTY_PREFIX, heroFollowing, heroSidebarProjects, isRunning, ptyOf } from './heroScene';
+import { CHAT_TITLE, HERO, PLAN, PREVIEW, PROJECT, SIDE_TASKS, nameOf } from './heroStories';
 
 const MIN_SCALE = 0.62;
 /** Below MIN_SCALE the full window would clip, so a phone gets the chat column on its own, as wide as this. */
@@ -16,8 +15,6 @@ const COMPACT_WIDTH = 480;
 const HEIGHT_MARGIN = 64;
 const HOME = 'home-capture';
 
-const PTY_PREFIX = 'capture-chat-';
-const ptyOf = (n: number) => `${PTY_PREFIX}${n}`;
 const noop = () => {};
 const taskContent = (n: number) => HERO.tasks[n] ?? SIDE_TASKS[n];
 
@@ -56,7 +53,6 @@ function useFrameScale() {
  * can open any task's chat and what is open beside it.
  */
 export default function HomeDemoScene() {
-  const { running } = HERO;
   const { ref, scale, compact } = useFrameScale();
   const width = compact ? COMPACT_WIDTH : WINDOW_WIDTH;
   const [open, setOpen] = useState<number | null>(null);
@@ -67,50 +63,14 @@ export default function HomeDemoScene() {
     setOpen(n);
     setSeen((list) => (list.includes(n) ? list : [...list, n]));
   };
-  const isRunning = (n: number) => n === running || SIDE_TASKS[n]?.status === 'in_progress';
   const projectOf = (n: number) => SIDE_TASKS[n]?.project ?? PROJECT;
   const openPty = (ptyId: string) => openTask(Number(ptyId.slice(PTY_PREFIX.length)));
-
-  const atRest = [HERO.unread, running, ...HERO.read];
-  const sidebarProjects = SIDE_ORDER.map(({ project, numbers }) => {
-    const listed = project === PROJECT ? [...atRest, ...numbers] : numbers;
-    const tasks: TaskWithWorkspace[] = listed.map((n) => ({
-      taskNumber: n,
-      name: nameOf(n),
-      status: isRunning(n) ? 'in_progress' : 'in_review',
-      createdAt: '2026-12-08T09:00:00Z',
-    }));
-    const sessionsByTask: Record<number, SidebarSession[]> = Object.fromEntries(
-      listed.map((n) => [
-        n,
-        [
-          {
-            ptyId: ptyOf(n),
-            label: nameOf(n),
-            chat: true,
-            status: isRunning(n) ? 'thinking' : 'ready',
-            unread: HERO_NUMBERS.includes(n) && !isRunning(n) && !seen.includes(n),
-          },
-        ],
-      ]),
-    );
-    return { project, tasks, sessionsByTask };
-  });
-
-  const following: FollowedFixture[] = atRest.map((n) => ({
-    kind: 'task',
-    key: `t${n}`,
-    name: nameOf(n),
-    project: PROJECT.name,
-    status: n === running ? 'in_progress' : 'in_review',
-    state: n === running ? 'thinking' : seen.includes(n) ? null : 'unread',
-    usage: { used: 41_000, window: 200_000 },
-  }));
+  const following = heroFollowing(seen);
 
   const sidebar = (
     <MockSidebar
       onScreen={open === null ? [] : [ptyOf(open)]}
-      projects={sidebarProjects}
+      projects={heroSidebarProjects(seen)}
       chats={[{ id: HOME, title: CHAT_TITLE }]}
       selectedChat={open === null ? HOME : null}
       onChat={() => setOpen(null)}
