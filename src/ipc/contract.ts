@@ -509,6 +509,8 @@ export interface IpcInvokeContract {
   'chat:set-mode': { args: [id: string, mode: string]; return: void };
   'chat:rewind': { args: [id: string, userMessageId: string]; return: void };
   'chat:compact': { args: [id: string]; return: void };
+  /** Start a chat refused for want of a sandbox without one, on the user's say-so, for that chat alone. */
+  'chat:run-unsandboxed': { args: [id: string]; return: void };
   /** A sign-in answers with the page to open in the browser. */
   'chat:mcp': { args: [id: string, action: McpAction]; return: string | null };
   'chat:stopBackground': { args: [id: string, taskId: string]; return: void };

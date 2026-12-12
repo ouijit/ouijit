@@ -161,6 +161,7 @@ const mockApi = {
     setMode: vi.fn().mockResolvedValue(undefined),
     rewind: vi.fn().mockResolvedValue(undefined),
     compact: vi.fn().mockResolvedValue(undefined),
+    runUnsandboxed: vi.fn().mockResolvedValue(undefined),
     stopBackground: vi.fn().mockResolvedValue(undefined),
     backgroundOutput: vi.fn().mockResolvedValue(null),
     fork: vi.fn(),

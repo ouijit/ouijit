@@ -72,6 +72,7 @@ export function registerChatHandlers(): void {
   typedHandle('chat:set-mode', (id, mode) => chatHost.setMode(id, mode));
   typedHandle('chat:rewind', (id, userMessageId) => chatHost.rewind(id, userMessageId));
   typedHandle('chat:compact', (id) => chatHost.compact(id));
+  typedHandle('chat:run-unsandboxed', (id) => chatHost.runUnsandboxed(id));
   typedHandle('chat:mcp', (id, action) => chatHost.mcp(id, action));
   typedHandle('chat:stopBackground', (id, taskId) => chatHost.stopBackground(id, taskId));
   typedHandle('chat:backgroundOutput', (id, taskId) => chatHost.backgroundOutput(id, taskId));
