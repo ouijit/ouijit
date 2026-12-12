@@ -22,7 +22,16 @@ import { connect, GENERATION, type Connection } from './wire';
 import { sendRelayed, type RelayRequest } from './linearRelay';
 import { koffiFor, localTarget, nodeFor, nonoFor, parseTarget, targetName, type Target } from './runtimes';
 import type { ServeOptions } from './server';
-import type { ForwardedAnswer, ForwardedCall, MachineInfo, MachineOption, MachineStatus } from '../types';
+import type { ChatAgentId } from '../agents/model';
+import type {
+  ForwardedAnswer,
+  ForwardedCall,
+  MachineAdding,
+  MachineInfo,
+  MachineOption,
+  MachineStatus,
+  SshHost,
+} from '../types';
 
 const machineLog = getLogger().scope('ouid:machines');
 
@@ -134,10 +143,17 @@ export function toRemote(host: string, value: unknown): unknown {
 
 // ── SSH ─────────────────────────────────────────────────────────────────
 
-/** Host aliases from ~/.ssh/config and the files it includes, wildcards left out. */
-export function sshHosts(configFile = path.join(os.homedir(), '.ssh', 'config')): string[] {
-  const hosts = new Set<string>();
+interface SshBlock {
+  patterns: string[];
+  options: Map<string, string>;
+}
+
+/** The Host blocks of ~/.ssh/config and the files it includes, in the order ssh reads them. */
+function sshBlocks(configFile: string): SshBlock[] {
+  const blocks: SshBlock[] = [];
   const seen = new Set<string>();
+  let current: SshBlock = { patterns: ['*'], options: new Map() };
+  blocks.push(current);
   const read = (file: string) => {
     if (seen.has(file)) return;
     seen.add(file);
@@ -148,20 +164,76 @@ export function sshHosts(configFile = path.join(os.homedir(), '.ssh', 'config'))
       return;
     }
     for (const raw of text.split('\n')) {
-      const [keyword, ...rest] = raw.trim().split(/\s+/);
-      if (!keyword || keyword.startsWith('#')) continue;
-      if (keyword.toLowerCase() === 'host') {
-        for (const name of rest) if (!/[*?!]/.test(name)) hosts.add(name);
-      } else if (keyword.toLowerCase() === 'include') {
+      const [word, ...rest] = raw.trim().split(/\s+|=/).filter(Boolean);
+      if (!word || word.startsWith('#')) continue;
+      const keyword = word.toLowerCase();
+      if (keyword === 'host') {
+        current = { patterns: rest, options: new Map() };
+        blocks.push(current);
+      } else if (keyword === 'match') {
+        current = { patterns: [], options: new Map() };
+        blocks.push(current);
+      } else if (keyword === 'include') {
         for (const pattern of rest) {
           const full = path.resolve(path.join(os.homedir(), '.ssh'), pattern.replace(/^~(?=\/)/, os.homedir()));
           for (const match of globFiles(full)) read(match);
         }
+      } else if (!current.options.has(keyword) && rest.length) {
+        current.options.set(keyword, rest.join(' '));
       }
     }
   };
   read(configFile);
+  return blocks;
+}
+
+function globMatch(pattern: string, text: string): boolean {
+  const re = pattern
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*/g, '.*')
+    .replace(/\?/g, '.');
+  return new RegExp(`^${re}$`, 'i').test(text);
+}
+
+/** Whether ssh applies a Host block to `alias`: one pattern matches and no negated one does. */
+function applies(block: SshBlock, alias: string): boolean {
+  const negated = block.patterns.filter((p) => p.startsWith('!'));
+  if (negated.some((p) => globMatch(p.slice(1), alias))) return false;
+  return block.patterns.some((p) => !p.startsWith('!') && globMatch(p, alias));
+}
+
+/** Host aliases from ~/.ssh/config and the files it includes, wildcards left out. */
+export function sshHosts(configFile = path.join(os.homedir(), '.ssh', 'config')): string[] {
+  const hosts = new Set<string>();
+  for (const block of sshBlocks(configFile)) {
+    for (const name of block.patterns) if (!/[*?!]/.test(name)) hosts.add(name);
+  }
   return [...hosts];
+}
+
+/** Each alias with the `user@hostname[:port]` ssh would reach it at, the first value for each option winning. */
+export function sshHostTargets(configFile = path.join(os.homedir(), '.ssh', 'config')): SshHost[] {
+  const blocks = sshBlocks(configFile);
+  return sshHosts(configFile).map((host) => ({ host, target: resolveTarget(host, blocks) }));
+}
+
+function resolveTarget(alias: string, blocks: SshBlock[]): string {
+  const option = (name: string) =>
+    blocks.find((block) => applies(block, alias) && block.options.has(name))?.options.get(name);
+  const port = option('port');
+  return `${option('user') ?? os.userInfo().username}@${option('hostname')?.replace(/%h/g, alias) ?? alias}${port && port !== '22' ? `:${port}` : ''}`;
+}
+
+function sshConfigFile(): string {
+  return path.join(os.homedir(), '.ssh', 'config');
+}
+
+/** Where a machine kept under `host` is reached: as ~/.ssh/config resolves an alias, or as typed. */
+function targetOf(host: string, blocks: SshBlock[]): string {
+  if (host.includes('@')) return host;
+  const { dest, port } = destination(host);
+  const resolved = resolveTarget(dest, blocks);
+  return port ? `${resolved.replace(/:\d+$/, '')}:${port}` : resolved;
 }
 
 function globFiles(pattern: string): string[] {
@@ -198,6 +270,12 @@ interface MachineConfig {
   pin?: string;
   /** Its projects as last listed, shown while it is not connected. */
   projects?: unknown[];
+  /** What it is called here, when given a name of its own. */
+  name?: string;
+  lastSeen?: number;
+  /** Its system and sandbox as last reported, shown while it is not connected. */
+  system?: string;
+  sandbox?: string;
 }
 
 let configs: Record<string, MachineConfig> = {};
@@ -293,9 +371,11 @@ class SshError extends Error {
   }
 }
 
-function sshRun(host: string, command: string, input?: NodeJS.ReadableStream): Promise<string> {
+function sshRun(host: string, command: string, input?: NodeJS.ReadableStream, machine?: Machine): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = ssh(host, command);
+    machine?.procs.add(child);
+    child.on('exit', () => machine?.procs.delete(child));
     let out = '';
     let err = '';
     child.stdout?.on('data', (chunk) => (out += String(chunk)));
@@ -341,6 +421,8 @@ echo "version=$(cat "$d/version" 2>/dev/null)"
 echo "runtime=$(cat "$d/runtime" 2>/dev/null)"
 echo "generation=$(cat "$d/generation" 2>/dev/null)"
 echo "noSandbox=$(cat "$d/no-sandbox" 2>/dev/null)"
+echo "nono=$("$d/bin/nono" --version 2>/dev/null | head -n 1)"
+if [ -r /etc/os-release ]; then (. /etc/os-release; echo "os=$NAME $VERSION_ID"); elif command -v sw_vers >/dev/null 2>&1; then echo "os=macOS $(sw_vers -productVersion)"; fi
 n=$(command -v node 2>/dev/null) && echo "node=$n" && echo "nodeVersion=$("$n" -v 2>/dev/null)"
 true`;
 
@@ -352,14 +434,21 @@ const NODE_MAJOR = 22;
 
 type Facts = Record<string, string>;
 
-async function probe(host: string): Promise<Facts> {
-  const out = await sshRun(host, posix(PROBE));
+async function probe(host: string, machine?: Machine): Promise<Facts> {
+  const out = await sshRun(host, posix(PROBE), undefined, machine);
   return Object.fromEntries(
     out.split('\n').flatMap((line) => {
       const at = line.indexOf('=');
       return at > 0 ? [[line.slice(0, at), line.slice(at + 1).trim()]] : [];
     }),
   );
+}
+
+/** `Ubuntu 24.04, x86_64`, from what the probe found. */
+function systemOf(facts: Facts): string | undefined {
+  const arch = facts.system?.split(' ')[1]?.replace(/^aarch64$/, 'arm64');
+  const name = facts.os || facts.system?.split(' ')[0];
+  return name ? [name, arch].filter(Boolean).join(', ') : undefined;
 }
 
 function remoteNodeOf(facts: Facts): string | null {
@@ -468,13 +557,20 @@ function installs(facts: Facts): string {
 }
 
 /** Put this build's ouid on the machine, made for the machine's own system. Only ever on the user's say-so. */
-async function install(machine: Machine, facts: Facts, target: Target): Promise<void> {
+async function install(machine: Machine, facts: Facts, target: Target, force = false): Promise<void> {
   if (!payload) throw new Error('No ouid build to install');
   const remoteNode = remoteNodeOf(facts);
   // Which Node it runs on is part of what is installed: one that changes there means installing again.
   const runtime = remoteNode ?? 'shipped';
-  if (facts.version === payload.version && facts.runtime === runtime && facts.generation === String(GENERATION)) return;
+  if (
+    !force &&
+    facts.version === payload.version &&
+    facts.runtime === runtime &&
+    facts.generation === String(GENERATION)
+  )
+    return;
   machine.status = 'installing';
+  if (machine.adding) machine.adding = { step: 'installing' };
   announce();
   machineLog.info('installing ouid', { host: machine.host, version: payload.version, target: targetName(target) });
   const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouid-install-'));
@@ -509,6 +605,7 @@ printf %s ${shellQuote(runtime)} > runtime
 printf %s ${GENERATION} > generation
 rm -rf "$t.old"; [ ! -d "$t" ] || mv "$t" "$t.old"; mv "$t.next" "$t"; rm -rf "$t.old"`),
       tar.stdout!,
+      machine,
     ).catch((error: Error & { code?: number | null }) => {
       if (error.code === UNBUILDABLE) {
         machine.status = 'unsupported';
@@ -547,6 +644,20 @@ interface Machine {
   /** Asked to restart onto what was installed, and not yet back. */
   updating: boolean;
   lingerTimer: ReturnType<typeof setInterval> | null;
+  /** Being added, and not saved until its ouid answers. */
+  adding?: MachineAdding;
+  /** The name to save it under once added. */
+  addingName?: string;
+  /** ssh processes running for it, ended if the add is cancelled. */
+  procs: Set<ChildProcess>;
+  retryAt?: number;
+  /** A fingerprint of the ouid answering, when it is not the one trusted. */
+  answering?: string;
+  agents?: MachineInfo['agents'];
+  lingerChecked?: number;
+  home?: string;
+  system?: string;
+  sandbox?: string;
 }
 
 const machines = new Map<string, Machine>();
@@ -580,15 +691,89 @@ function dial(machine: Machine, consent = false): Promise<void> {
   return machine.dialing;
 }
 
+/** Still the machine kept under its host: not cancelled, removed or turned off while a step ran. */
+function current(machine: Machine): boolean {
+  return machines.get(machine.host) === machine;
+}
+
+function fingerprint(id: string): string {
+  const hash = createHash('sha256').update(id).digest('hex');
+  return `${hash.slice(0, 4)}·${hash.slice(4, 8)}`;
+}
+
+function release(version: string): string {
+  return version.split('+')[0];
+}
+
+const sizes = new Map<string, number>();
+
+function bytesIn(file: string, skip: (file: string) => boolean): number {
+  if (skip(file)) return 0;
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  if (!stat) return 0;
+  if (!stat.isDirectory()) return stat.size;
+  return fs.readdirSync(file).reduce((sum, name) => sum + bytesIn(path.join(file, name), skip), 0);
+}
+
+function megabytes(bytes: number): string {
+  return `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+}
+
+/** Roughly what installing copies: the bundle, the CLI and the native modules, as on this machine. */
+function payloadSize(from: Payload): string {
+  const cached = sizes.get(from.ouid);
+  if (cached !== undefined) return megabytes(cached);
+  const skipped = ['deps', 'src', 'build'].map((dir) => path.join(from.modules, 'better-sqlite3', dir));
+  const total = [from.ouid, from.cli, path.join(from.modules, 'better-sqlite3'), path.join(from.modules, 'koffi')]
+    .map((file) => bytesIn(file, (f) => skipped.includes(f)))
+    .reduce((a, b) => a + b, 0);
+  sizes.set(from.ouid, total);
+  return megabytes(total);
+}
+
+/** What installing would copy there, row by row, for the user to agree to. */
+async function consentRows(facts: Facts, target: Target): Promise<NonNullable<MachineAdding['consent']>> {
+  if (!payload) return [];
+  const system = `${target.os === 'darwin' ? 'macOS' : 'Linux'} ${facts.system?.split(' ')[1] ?? target.arch}`;
+  const rows: NonNullable<MachineAdding['consent']> = [
+    {
+      what: `Ouijit ${release(payload.version)} for ${system}`,
+      where: `~/${REMOTE_DIR}/ouid`,
+      size: payloadSize(payload),
+    },
+  ];
+  if (!remoteNodeOf(facts)) {
+    rows.push({ what: `Node ${process.versions.node}, to run it`, where: `~/${REMOTE_DIR}/node` });
+  }
+  try {
+    const nono = await nonoTo(payload, target);
+    const verified = targetName(target) === targetName(localTarget()) ? '' : ' · checksum verified';
+    rows.push({
+      what: ['nono', nonoVersion(nono), 'sandbox'].filter(Boolean).join(' '),
+      where: `~/${REMOTE_DIR}/bin/nono`,
+      size: `${megabytes(fs.statSync(nono).size)}${verified}`,
+    });
+  } catch {
+    rows.push({ what: 'No sandbox', where: `~/${REMOTE_DIR}/bin/nono`, size: "nono couldn't be verified" });
+  }
+  rows.push({ what: 'Settings and session data', where: '~/.ouijit/' });
+  return rows;
+}
+
 async function open(machine: Machine, consent: boolean): Promise<void> {
   if (machine.timer) clearTimeout(machine.timer);
   machine.timer = null;
+  machine.retryAt = undefined;
   if (!machine.updating) {
     machine.status = 'connecting';
     machine.detail = undefined;
   }
+  if (machine.adding) machine.adding = { step: 'connecting' };
   announce();
-  const facts = await probe(machine.host);
+  const facts = await probe(machine.host, machine);
+  if (!current(machine)) return;
+  machine.system = systemOf(facts);
+  machine.sandbox = /(\d+\.\d+\.\d+)/.exec(facts.nono ?? '')?.[1];
   const target = parseTarget(facts.system ?? '', facts.libc ?? '');
   if (!target) {
     machine.status = 'unsupported';
@@ -601,6 +786,7 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
     if (!consent) {
       machine.status = 'needs_install';
       machine.installs = installs(facts);
+      if (machine.adding) machine.adding = { step: 'connecting', consent: await consentRows(facts, target) };
       return announce();
     }
     await install(machine, facts, target);
@@ -608,7 +794,10 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
     // Never over a newer one: another computer put it there, and still talks to it.
     await install(machine, facts, target);
   }
+  if (!current(machine)) return;
   machine.installs = undefined;
+  if (machine.adding) machine.adding = { step: 'starting' };
+  announce();
 
   const child = ssh(
     machine.host,
@@ -622,6 +811,11 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
   ended.catch(() => undefined);
   // The far end may have to start its ouid first.
   const connection = await Promise.race([connect(child.stdout!, child.stdin!, { timeoutMs: 30_000 }), ended]);
+  if (!current(machine)) {
+    connection.close();
+    child.kill();
+    return;
+  }
   const { hello } = connection;
   machine.version = hello.version;
 
@@ -657,9 +851,15 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
     machine.child = null;
     machine.status = 'rebuilt';
     machine.detail = 'A different Ouijit answers there';
+    machine.answering = fingerprint(hello.id);
     return announce();
   }
-  if (!pin) await updateConfig(machine.host, { pin: hello.id });
+  machine.answering = undefined;
+  if (machine.adding) {
+    await updateConfig(machine.host, { enabled: true, added: true, name: machine.addingName, pin: hello.id });
+    machine.adding = undefined;
+    machine.addingName = undefined;
+  } else if (!pin) await updateConfig(machine.host, { pin: hello.id });
 
   machine.connection = connection;
   connection.onClose(() => {
@@ -669,7 +869,8 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
     machine.child = null;
     if (machine.lingerTimer) clearInterval(machine.lingerTimer);
     machine.lingerTimer = null;
-    if (machines.get(machine.host) !== machine) return;
+    if (!current(machine)) return;
+    void updateConfig(machine.host, { lastSeen: Date.now() });
     // A line that drops is dialed again at once: what dropped it is usually already gone.
     machine.status = 'connecting';
     announce();
@@ -684,6 +885,7 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
     pushRaw(channel, toLocal(machine, withLocalRequestId(machine.host, args)) as unknown[]);
   });
   machine.roots = (await connection.invoke('ouid:roots', [])) as string[];
+  machine.home = machine.roots[0] ? remotePath(machine.host, machine.roots[0]) : undefined;
   for (const channel of ['pty:get-active-sessions', 'chat:list-live']) {
     learnIds(machine, await connection.invoke(channel, []));
   }
@@ -698,6 +900,7 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
     machine.lingerTimer = setInterval(() => void checkLinger(machine), LINGER_CHECK_MS);
     machine.lingerTimer.unref?.();
   }
+  await updateConfig(machine.host, { lastSeen: Date.now(), system: machine.system, sandbox: machine.sandbox });
   machine.status = 'connected';
   machine.updating = machine.updating && hello.version !== ours;
   machine.detail = machine.updating ? 'Updates once its chats finish' : undefined;
@@ -709,6 +912,25 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
       : undefined;
   machineLog.info('connected', { host: machine.host, pid: hello.pid, version: hello.version });
   announce();
+  if (hello.invoke.includes('chat:probe')) void probeAgents(machine);
+}
+
+const PROBED_AGENTS: ChatAgentId[] = ['claude', 'codex', 'pi', 'opencode'];
+
+async function probeAgents(machine: Machine): Promise<void> {
+  const connection = machine.connection;
+  if (!connection) return;
+  machine.agents = await Promise.all(
+    PROBED_AGENTS.map(async (agent) => {
+      const found = (await connection.invoke('chat:probe', [agent]).catch(() => null)) as {
+        installed?: boolean;
+        version?: string;
+        loggedIn?: boolean;
+      } | null;
+      return { agent, installed: !!found?.installed, version: found?.version, loggedIn: found?.loggedIn };
+    }),
+  );
+  announce();
 }
 
 async function checkLinger(machine: Machine): Promise<void> {
@@ -717,6 +939,7 @@ async function checkLinger(machine: Machine): Promise<void> {
     command?: string;
   } | null;
   if (!answer) return;
+  machine.lingerChecked = Date.now();
   const linger = answer.keeps ? undefined : answer.command;
   if (linger === machine.linger) return;
   machine.linger = linger;
@@ -729,14 +952,61 @@ async function rememberProjects(machine: Machine, projects: unknown): Promise<vo
   await updateConfig(machine.host, { projects });
 }
 
+/** Why a machine being added could not be reached, said so the user can act on it. */
+function addError(host: string, stderr: string, detail: string): NonNullable<MachineAdding['error']> {
+  if (LOGIN_NEEDED.test(stderr) || /passphrase/i.test(stderr)) {
+    const why = /passphrase/i.test(stderr)
+      ? 'ssh asked for your key passphrase'
+      : /host key|identification/i.test(stderr)
+        ? 'its host key is new or has changed'
+        : /password|keyboard-interactive/i.test(stderr) && !/publickey/i.test(stderr)
+          ? 'ssh asked for a password'
+          : "ssh couldn't log in with your keys";
+    return {
+      reason: `Needs login: ${why}.`,
+      hint: 'Log in once in Terminal, then try again. Nothing was saved.',
+      login: true,
+    };
+  }
+  return {
+    reason: `Can't reach ${host}: ${detail.replace(/\.?$/, '.')}`,
+    hint: 'Check the host, then try again. Nothing was saved.',
+    login: false,
+  };
+}
+
+/** A machine being added that stopped short of running says why, and nothing about it is kept. */
+function settleAdding(machine: Machine): void {
+  const adding = machine.adding;
+  if (!adding || adding.consent || adding.error || !current(machine)) return;
+  if (machine.status !== 'unsupported' && machine.status !== 'needs_update') return;
+  machine.adding = {
+    step: adding.step,
+    error: { reason: machine.detail ?? 'Ouijit cannot run there.', hint: 'Nothing was saved.', login: false },
+  };
+  announce();
+}
+
 function failed(machine: Machine, error: unknown): void {
   machine.connection?.close();
   machine.connection = null;
   machine.child?.kill();
   machine.child = null;
-  if (machine.status === 'unsupported' || machines.get(machine.host) !== machine) return announce();
   const stderr = error instanceof SshError ? error.stderr : '';
   const detail = error instanceof Error ? error.message : String(error);
+  if (machine.adding) {
+    if (!current(machine)) return;
+    machine.adding = {
+      step: machine.adding.step,
+      error:
+        machine.status === 'unsupported'
+          ? { reason: machine.detail ?? detail, hint: 'Nothing was saved.', login: false }
+          : addError(machine.host, stderr, detail),
+    };
+    machineLog.warn('could not add', { host: machine.host, detail });
+    return announce();
+  }
+  if (machine.status === 'unsupported' || !current(machine)) return announce();
   if (LOGIN_NEEDED.test(stderr)) {
     machine.status = 'needs_login';
     machine.detail = /host key|identification/i.test(stderr)
@@ -755,6 +1025,7 @@ function failed(machine: Machine, error: unknown): void {
 /** Dial again later, in the background, which never installs. */
 function schedule(machine: Machine, delay: number): void {
   if (machine.timer) clearTimeout(machine.timer);
+  machine.retryAt = Date.now() + delay;
   machine.timer = setTimeout(() => {
     machine.timer = null;
     void dial(machine);
@@ -784,7 +1055,7 @@ function watchLogin(host: string): void {
     if (!up && Date.now() < until && machine) return;
     clearInterval(watch);
     loginWatches.delete(host);
-    if (up && machine && !machine.connection) void dialNow(machine);
+    if (up && machine && !machine.connection) void dialNow(machine).then(() => settleAdding(machine));
   }, 1000);
   watch.unref?.();
   loginWatches.set(host, watch);
@@ -812,12 +1083,31 @@ async function relayLinear(machine: Machine, request: RelayRequest): Promise<voi
   await machine.connection?.invoke('linear:relay-answer', [request.id, answer]).catch(() => undefined);
 }
 
+function newMachine(host: string): Machine {
+  return {
+    host,
+    status: 'idle',
+    connection: null,
+    child: null,
+    roots: [],
+    ids: new Set(),
+    failures: 0,
+    loginFailures: 0,
+    timer: null,
+    dialing: null,
+    updating: false,
+    lingerTimer: null,
+    procs: new Set(),
+  };
+}
+
 function drop(machine: Machine): void {
-  machines.delete(machine.host);
+  if (current(machine)) machines.delete(machine.host);
   if (machine.timer) clearTimeout(machine.timer);
   if (machine.lingerTimer) clearInterval(machine.lingerTimer);
   machine.connection?.close();
   machine.child?.kill();
+  for (const child of machine.procs) child.kill();
 }
 
 function announce(): void {
@@ -826,9 +1116,10 @@ function announce(): void {
 
 export function machineList(): MachineInfo[] {
   const listed = new Set([
-    ...sshHosts(),
     ...Object.keys(configs).filter((host) => configs[host].added || configs[host].enabled),
+    ...[...machines.values()].filter((machine) => machine.adding).map((machine) => machine.host),
   ]);
+  const blocks = sshBlocks(sshConfigFile());
   return [...listed].map((host) => {
     const config = configFor(host);
     const machine = machines.get(host);
@@ -845,9 +1136,19 @@ export function machineList(): MachineInfo[] {
       noSandbox: machine?.noSandbox,
       forwardAgent: config.forwardAgent,
       startAtBoot: config.startAtBoot,
-      name: host,
-      target: host,
+      name: config.name || machine?.addingName || host,
+      target: targetOf(host, blocks),
       projects: config.projects?.length ?? 0,
+      lastSeen: config.lastSeen,
+      retryAt: machine?.timer ? machine.retryAt : undefined,
+      adding: machine?.adding,
+      system: machine?.system ?? config.system,
+      sandbox: machine?.noSandbox ? undefined : (machine?.sandbox ?? config.sandbox),
+      identity: machine?.answering && config.pin ? { was: fingerprint(config.pin), now: machine.answering } : undefined,
+      agents: machine?.agents,
+      lingerChecked: machine?.lingerChecked,
+      updatingTo: machine?.updating && payload ? release(payload.version) : undefined,
+      home: machine?.home,
     };
   });
 }
@@ -858,23 +1159,12 @@ export function machineList(): MachineInfo[] {
  */
 export async function syncMachines(): Promise<void> {
   await loadConfigs();
-  for (const machine of [...machines.values()]) if (!configFor(machine.host).enabled) drop(machine);
+  for (const machine of [...machines.values()]) {
+    if (!configFor(machine.host).enabled && !machine.adding) drop(machine);
+  }
   for (const [host, config] of Object.entries(configs)) {
     if (!config.enabled || machines.has(host)) continue;
-    machines.set(host, {
-      host,
-      status: 'idle',
-      connection: null,
-      child: null,
-      roots: [],
-      ids: new Set(),
-      failures: 0,
-      loginFailures: 0,
-      timer: null,
-      dialing: null,
-      updating: false,
-      lingerTimer: null,
-    });
+    machines.set(host, newMachine(host));
   }
   watchForWake();
   announce();
@@ -900,7 +1190,7 @@ export function connectedMachines(): {
       ? [
           {
             host: machine.host,
-            name: machine.host,
+            name: configFor(machine.host).name || machine.host,
             invoke: (channel: string, args: unknown[]) => connection.invoke(channel, args),
           },
         ]
@@ -920,11 +1210,63 @@ export async function setMachineEnabled(host: string, enabled: boolean): Promise
   return machineList();
 }
 
-export async function addMachine(text: string): Promise<MachineInfo[]> {
+export function machineSshHosts(): SshHost[] {
+  return sshHostTargets(sshConfigFile());
+}
+
+/**
+ * Connect to a host or `user@host:port`, and once the user agrees, install
+ * and start Ouijit there. Nothing is saved until its ouid answers.
+ */
+export async function addMachine(text: string, name?: string): Promise<MachineInfo[]> {
   const host = parseMachineTarget(text);
-  if (!host) throw new Error('Enter a host, like user@host or user@host:2222');
-  await updateConfig(host, { enabled: true, added: true });
-  await syncMachines();
+  if (!host) throw new Error('Enter a host, like gpu-server or user@host:2222');
+  if (configFor(host).added || configFor(host).enabled) throw new Error(`${host} is already added`);
+  const existing = machines.get(host);
+  if (existing) drop(existing);
+  const machine = newMachine(host);
+  machine.adding = { step: 'connecting' };
+  machine.addingName = name?.trim() || undefined;
+  machines.set(host, machine);
+  void dial(machine).then(() => settleAdding(machine));
+  return machineList();
+}
+
+export function cancelAddMachine(host: string): MachineInfo[] {
+  const machine = machines.get(host);
+  if (machine?.adding) drop(machine);
+  announce();
+  return machineList();
+}
+
+/**
+ * Forget the machine. If it is connected, its sessions end and what Ouijit
+ * put there, all of it under ~/.ouijit, is deleted.
+ */
+export async function removeMachine(host: string): Promise<MachineInfo[]> {
+  const machine = machines.get(host);
+  const connection = machine?.connection;
+  if (connection) {
+    if (connection.hello.invoke.includes('ouid:start-at-boot')) {
+      await connection.invoke('ouid:start-at-boot', [false]).catch(() => undefined);
+    }
+    if (connection.hello.invoke.includes('sessions:stop-local')) {
+      await connection.invoke('sessions:stop-local', []).catch(() => undefined);
+    }
+    await connection.invoke('ouid:stop-for-update', []).catch(() => undefined);
+  }
+  if (machine) drop(machine);
+  if (connection) {
+    await sshRun(
+      host,
+      posix(`for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "$HOME/${REMOTE_DIR}/ouid.cjs" >/dev/null 2>&1 || break; sleep 0.5; done
+pkill -f "$HOME/${REMOTE_DIR}/bin/ouijit-holder" 2>/dev/null
+rm -rf "$HOME/.ouijit"`),
+    ).catch((error: unknown) => machineLog.warn('could not delete what was installed', { host, error: String(error) }));
+  }
+  delete configs[host];
+  await setGlobalSetting(MACHINES_KEY, JSON.stringify(configs));
+  announce();
   return machineList();
 }
 
@@ -940,21 +1282,54 @@ export async function installMachine(host: string): Promise<MachineInfo[]> {
   if (machine.connection) {
     if (!machine.update) return machineList();
     // The line goes when the ouid there restarts, and the redial finds what was installed.
-    const facts = await probe(host);
-    const target = parseTarget(facts.system ?? '', facts.libc ?? '');
-    if (!target) throw new Error(`${host} is not a system Ouijit runs on`);
-    if (facts.version && payload && compareVersions(facts.version, payload.version) > 0)
-      throw new Error(`${host} has a newer Ouijit than this computer`);
-    await install(machine, facts, target);
-    await machine.connection?.invoke('ouid:restart', []);
-    machine.updating = true;
-    machine.update = undefined;
-    machine.status = 'connected';
-    machine.detail = 'Updates once its chats finish';
-    announce();
+    await reinstall(machine, false);
     return machineList();
   }
   await dialNow(machine, true);
+  settleAdding(machine);
+  return machineList();
+}
+
+/** Copy this computer's ouid over the one there, which restarts onto it once its chats' turns end. */
+async function reinstall(machine: Machine, force: boolean): Promise<void> {
+  const facts = await probe(machine.host, machine);
+  const target = parseTarget(facts.system ?? '', facts.libc ?? '');
+  if (!target) throw new Error(`${machine.host} is not a system Ouijit runs on`);
+  if (facts.version && payload && compareVersions(facts.version, payload.version) > 0)
+    throw new Error(`${machine.host} has a newer Ouijit than this computer`);
+  await install(machine, facts, target, force);
+  await machine.connection?.invoke('ouid:restart', []);
+  machine.updating = true;
+  machine.update = undefined;
+  machine.status = 'connected';
+  machine.detail = 'Updates once its chats finish';
+  announce();
+}
+
+/** Keep the ouid there running as it is: what was installed waits for its next restart. */
+export async function cancelMachineUpdate(host: string): Promise<MachineInfo[]> {
+  const machine = enabledMachine(host);
+  if (!machine.updating) return machineList();
+  await machine.connection?.invoke('ouid:cancel-restart', []);
+  machine.updating = false;
+  machine.detail = undefined;
+  const ours = payload?.version;
+  machine.update =
+    ours && machine.version && compareVersions(machine.version, ours) < 0
+      ? { from: machine.version, to: ours }
+      : undefined;
+  announce();
+  return machineList();
+}
+
+/** Try again to verify a nono for it, installing it with this computer's ouid if that works. */
+export async function retryMachineSandbox(host: string): Promise<MachineInfo[]> {
+  const machine = enabledMachine(host);
+  if (!machine.connection) {
+    await dialNow(machine, true);
+    return machineList();
+  }
+  await reinstall(machine, true);
   return machineList();
 }
 

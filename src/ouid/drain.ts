@@ -21,20 +21,34 @@ function busy(): string[] {
     .map((info) => info.id);
 }
 
-/** Resolves at the first moment no chat has a turn running. */
-export function drainChats(): Promise<void> {
+let cancelDrain: (() => void) | null = null;
+
+/** Resolves true at the first moment no chat has a turn running, or false if the wait is cancelled first. */
+export function drainChats(): Promise<boolean> {
   draining = true;
   drainLog.info('draining', { busy: busy() });
   return new Promise((resolve) => {
-    const check = () => {
-      if (busy().length > 0) return;
+    const finish = (drained: boolean) => {
       unsubscribe();
-      drainLog.info('drained');
-      resolve();
+      cancelDrain = null;
+      if (!drained) draining = false;
+      drainLog.info(drained ? 'drained' : 'drain cancelled');
+      resolve(drained);
+    };
+    const check = () => {
+      if (busy().length === 0) finish(true);
     };
     const unsubscribe = chatHost.subscribe(() => check());
+    cancelDrain = () => finish(false);
     check();
   });
+}
+
+/** Stop waiting to restart: ouid carries on as it is. */
+export function cancelRestart(): boolean {
+  if (!cancelDrain) return false;
+  cancelDrain();
+  return true;
 }
 
 function liveFile(): string {
@@ -90,7 +104,7 @@ export function restartOuid(): Promise<void> {
 
 /** Wait for every chat turn to end, then exit just after the caller hears so, not to be started again. */
 export async function stopForUpdate(): Promise<void> {
-  await drainChats();
+  if (!(await drainChats())) return;
   setImmediate(() => void stopHandler?.('update'));
 }
 

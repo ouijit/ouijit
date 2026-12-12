@@ -378,6 +378,8 @@ contextBridge.exposeInMainWorld('api', {
     cancelAdd: (host: string) => typedInvoke('machines:cancel-add', host),
     remove: (host: string) => typedInvoke('machines:remove', host),
     sshHosts: () => typedInvoke('machines:ssh-hosts'),
+    cancelUpdate: (host: string) => typedInvoke('machines:cancel-update', host),
+    retrySandbox: (host: string) => typedInvoke('machines:retry-sandbox', host),
     install: (host: string) => typedInvoke('machines:install', host),
     trust: (host: string) => typedInvoke('machines:trust', host),
     connect: (host: string) => typedInvoke('machines:connect', host),

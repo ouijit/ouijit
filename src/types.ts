@@ -269,6 +269,10 @@ export interface MachineInfo {
   agents?: { agent: string; version?: string; installed: boolean; loggedIn?: boolean }[];
   /** When `linger` was last checked, in ms since the epoch. */
   lingerChecked?: number;
+  /** Updating to this release, once its chats finish their turns. */
+  updatingTo?: string;
+  /** Its home folder, as `ssh://host/...`, once connected. */
+  home?: string;
 }
 
 /** A machine part way through being added, or failed at it. */
@@ -784,6 +788,8 @@ export interface ElectronAPI {
     cancelAdd(host: string): Promise<MachineInfo[]>;
     remove(host: string): Promise<MachineInfo[]>;
     sshHosts(): Promise<SshHost[]>;
+    cancelUpdate(host: string): Promise<MachineInfo[]>;
+    retrySandbox(host: string): Promise<MachineInfo[]>;
     install(host: string): Promise<MachineInfo[]>;
     trust(host: string): Promise<MachineInfo[]>;
     connect(host: string): Promise<MachineInfo[]>;

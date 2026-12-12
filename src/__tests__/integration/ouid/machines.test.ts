@@ -64,7 +64,7 @@ cd "$home" && HOME="$home" exec /bin/sh -c "$1"
 fs.mkdirSync(path.join(root, '.ssh'));
 fs.writeFileSync(
   path.join(root, '.ssh', 'config'),
-  'Host standin\n  HostName localhost\nHost bare\nHost *\n  ServerAliveInterval 30\n',
+  'Host standin\n  HostName localhost\nHost bare\n  User builder\nHost *\n  Port 2200\n  ServerAliveInterval 30\n',
 );
 const agent = net.createServer((socket) => socket.end());
 
@@ -146,8 +146,12 @@ async function offline(host: string, home: string, change: () => void): Promise<
 describe('another machine', () => {
   test('installs ouid there only when asked, and its projects and terminals join this one, each call going to the machine it is about', async () => {
     const { connection } = local;
-    const listed = (await connection.invoke('machines:list', [])) as MachineInfo[];
-    expect(listed.map((m) => m.host)).toEqual(['standin', 'bare']);
+    const me = os.userInfo().username;
+    expect(await connection.invoke('machines:ssh-hosts', [])).toEqual([
+      { host: 'standin', target: `${me}@localhost:2200` },
+      { host: 'bare', target: 'builder@bare:2200' },
+    ]);
+    expect(await connection.invoke('machines:list', [])).toEqual([]);
     const standin = machine('standin');
     const installed = path.join(remoteHome, '.ouijit', 'ouid');
 
@@ -260,7 +264,9 @@ describe('another machine', () => {
     expect(await connection.invoke('get-projects', [])).toEqual(projectsBefore);
     expect(await standin()).toMatchObject({ status: 'idle' });
     await connection.invoke('machines:connect', ['standin']);
-    expect(await standin()).toMatchObject({ status: 'rebuilt' });
+    const rebuilt = await standin();
+    expect(rebuilt).toMatchObject({ status: 'rebuilt', identity: { was: expect.stringMatching(/^\w{4}·\w{4}$/) } });
+    expect(rebuilt.identity!.now).not.toBe(rebuilt.identity!.was);
     await connection.invoke('machines:trust', ['standin']);
     expect(await standin()).toMatchObject({ status: 'connected' });
 
@@ -361,23 +367,45 @@ describe('another machine', () => {
     expect(refused).toMatchObject({ success: false, error: expect.stringContaining(reason) });
   }, 120_000);
 
-  test('a typed target that needs a login says so, and is used the moment the login is made', async () => {
+  test('a machine is saved only once its ouid answers: a login it needs is said so, cancelling keeps nothing, and removing it deletes what was installed', async () => {
     const { connection } = local;
     await expect(connection.invoke('machines:add', ['-oProxyCommand=touch x'])).rejects.toThrow(/Enter a host/);
     const host = 'me@locked:2222';
     const locked = machine(host);
-    await connection.invoke('machines:add', [host]);
-    await connection.invoke('machines:connect', [host]);
-    expect(await locked()).toMatchObject({ added: true, status: 'needs_login' });
-    expect(fs.readFileSync(sshLog, 'utf8')).toContain('-p 2222 me@locked');
+    const listed = async () => ((await connection.invoke('machines:list', [])) as MachineInfo[]).map((m) => m.host);
 
+    await connection.invoke('machines:add', [host, 'lab']);
+    expect(await until(locked, (m) => !!m?.adding?.error, 'never failed')).toMatchObject({
+      name: 'lab',
+      target: host,
+      added: false,
+      adding: { error: { reason: "Needs login: ssh couldn't log in with your keys.", login: true } },
+    });
+    expect(fs.readFileSync(sshLog, 'utf8')).toContain('-p 2222 me@locked');
+    await connection.invoke('machines:cancel-add', [host]);
+    expect(await listed()).not.toContain(host);
+
+    await connection.invoke('machines:add', [host, 'lab']);
+    await until(locked, (m) => !!m?.adding?.error, 'never failed again');
     const { command, cwd } = (await connection.invoke('machines:login-command', [host])) as {
       command: string;
       cwd: string;
     };
     expect(command).toContain('ControlMaster=auto');
     execSync(command, { cwd, env: { ...process.env, FAKE_SSH_LOG: sshLog } });
-    // Well inside the two minutes a failed login waits before it is tried again.
-    await until(locked, (m) => m.status === 'needs_install', 'the login was not used at once');
-  }, 60_000);
+    // Used at once, well inside the two minutes a failed login waits; installing waits for the user's say-so.
+    const consent = await until(locked, (m) => !!m?.adding?.consent, 'the login was not used at once');
+    expect(consent.adding!.consent!.map((row) => row.where)).toContain('~/.ouijit/ouid/ouid');
+    expect(fs.existsSync(path.join(lockedHome, '.ouijit'))).toBe(false);
+    expect(consent.added).toBe(false);
+
+    await connection.invoke('machines:install', [host]);
+    const added = await until(locked, (m) => m?.status === 'connected', 'never connected');
+    expect(added).toMatchObject({ name: 'lab', added: true });
+    expect(added.adding).toBeUndefined();
+
+    await connection.invoke('machines:remove', [host]);
+    expect(await listed()).not.toContain(host);
+    expect(fs.existsSync(path.join(lockedHome, '.ouijit'))).toBe(false);
+  }, 90_000);
 });
