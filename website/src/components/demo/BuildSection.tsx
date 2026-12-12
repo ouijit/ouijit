@@ -81,7 +81,7 @@ const DESK_GRAPHITE =
 /** Every task on the board is mid-run; none of them shows a finished dot. */
 const CONNECTED: TerminalDisplayState[] = SESSIONS.map((session, i) => ({
   ...DEFAULT_DISPLAY_STATE,
-  projectPath: '/demo/trailhead',
+  projectPath: '/Users/you/Code/ouijit',
   ptyId: `pty-${TODO_COLUMN[i].taskNumber}-claude`,
   label: 'Chat',
   status: 'thinking',

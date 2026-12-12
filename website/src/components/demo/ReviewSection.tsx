@@ -4,7 +4,7 @@ import { TerminalHeaderView, TerminalHeaderName } from '../../ouijit-ui/componen
 import { Icon } from '../../ouijit-ui/components/terminal/Icon';
 import { MockAnalysis, HotspotTip } from './MockAnalysis';
 import { Sidebar as PullRequestSidebar } from './MockPullRequests';
-import { getPanelFixtures } from './MockPanels';
+import { ONBOARDING_PANELS } from './MockPanels';
 import {
   ActiveActions,
   BranchLabel,
@@ -451,7 +451,6 @@ function ReviewSession({ p }: { p: (k: string) => number }) {
 /** The review terminal: session left, noted diff split right. `depth` is its
  * place in the stack — 0 while it holds the front, higher once it does not. */
 function RoundTripTerminal({ p, depth, tip }: { p: (k: string) => number; depth: number; tip?: boolean }) {
-  const fixtures = getPanelFixtures('pty-101-dev');
   const receded = depth > 0;
   const fixing = p('fix') > 0.06;
   /* The beat ends with the fix landed, so the card stops reading as busy
@@ -472,7 +471,7 @@ function RoundTripTerminal({ p, depth, tip }: { p: (k: string) => number; depth:
           />
         }
         branchContent={receded ? undefined : <BranchLabel branch="rework-onboarding" />}
-        actions={receded ? undefined : <ActiveActions fixtures={fixtures} openPanel="diff" onToggle={() => {}} />}
+        actions={receded ? undefined : <ActiveActions fixtures={ONBOARDING_PANELS} openPanel="diff" onToggle={() => {}} />}
       />
       <div className="flex-1 min-h-0 flex">
         <div className="flex-1 min-w-0 flex flex-col overflow-hidden">

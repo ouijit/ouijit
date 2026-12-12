@@ -62,6 +62,8 @@ export function toolTitle(name: string, input: Json): string {
     case 'Task':
     case 'Agent':
       return str(input.description) ?? 'Run a subagent';
+    case 'Skill':
+      return `/${str(input.skill) ?? 'skill'} ${str(input.args) ?? ''}`.trim();
     default:
       if (name.startsWith('mcp__')) {
         const [, server, tool] = name.split('__');
@@ -150,6 +152,15 @@ export class ClaudeTranscript {
   }
 
   constructor(private readonly sink: Pick<DriverSink, 'node' | 'append'>) {}
+
+  /** A skill runs inline or forks an agent, and a SendMessage may resume one: only the task it starts tells. */
+  startedAgent(toolUseId: string): void {
+    const node = this.tools.get(toolUseId);
+    if (!node || node.tool === 'subagent') return;
+    const launcher: ToolCallNode = { ...node, tool: 'subagent' };
+    this.tools.set(toolUseId, launcher);
+    this.sink.node(launcher);
+  }
 
   private now(): number {
     return this.at ?? Date.now();

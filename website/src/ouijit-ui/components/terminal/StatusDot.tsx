@@ -47,7 +47,10 @@ export function StatusDot({ status, sandboxed = false, size = 6, unread }: Statu
       {isThinking ? (
         <Grid color={background} />
       ) : (
-        <span className="status-dot-fill rounded-full transition-all duration-200 ease-out" style={{ background }} />
+        <span
+          className="status-dot-fill rounded-full transition-[background-color,width,height] duration-200 ease-out"
+          style={{ background }}
+        />
       )}
     </span>
   );

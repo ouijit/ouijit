@@ -59,7 +59,7 @@ import gridFour from '@phosphor-icons/core/assets/regular/grid-four.svg?raw';
 import gitDiff from '@phosphor-icons/core/assets/regular/git-diff.svg?raw';
 import gitMerge from '@phosphor-icons/core/assets/regular/git-merge.svg?raw';
 import gitPullRequest from '@phosphor-icons/core/assets/regular/git-pull-request.svg?raw';
-import githubLogo from '@phosphor-icons/core/assets/regular/github-logo.svg?raw';
+import githubLogo from '@phosphor-icons/core/assets/fill/github-logo-fill.svg?raw';
 import info from '@phosphor-icons/core/assets/regular/info.svg?raw';
 import kanban from '@phosphor-icons/core/assets/regular/kanban.svg?raw';
 import listChecks from '@phosphor-icons/core/assets/regular/list-checks.svg?raw';

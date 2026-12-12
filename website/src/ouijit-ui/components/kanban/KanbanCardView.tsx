@@ -321,7 +321,7 @@ export const KanbanCardView = memo(function KanbanCardView({
             </span>
           </div>
           {task.branch && (
-            <div className="flex items-center gap-1 font-mono text-[13px] text-white/50 min-w-0 overflow-hidden [&>svg]:w-3 [&>svg]:h-3 [&>svg]:shrink-0">
+            <div className="flex items-center gap-1 font-mono text-[13px] text-ink/50 min-w-0 overflow-hidden [&>svg]:w-3 [&>svg]:h-3 [&>svg]:shrink-0">
               <Icon name="git-branch" />
               <span className="truncate min-w-0">{task.branch}</span>
             </div>

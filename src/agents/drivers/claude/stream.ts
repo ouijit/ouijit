@@ -36,11 +36,22 @@ function contextOf(message: Json): { tokens: number; model: string | undefined }
   return { tokens, model: str(message.model) };
 }
 
+type ListedModel = { value: string; resolvedModel?: string };
+
+/** Claude's own rule: a `[1m]` tag is ignored, and a dated id is the undated one. */
+function sameModel(id: string): string {
+  return id.replace(/\[1m\]$/i, '').replace(/-\d{8}$/, '');
+}
+
 export class ClaudeStream {
   private readonly transcript: ClaudeTranscript;
   private readonly messageIds = new Map<string | null, string>();
-  /** Claude reports the model it resolved (`claude-opus-5-5`); the menu lists the aliases that resolve to them. */
-  private readonly modelAliases = new Map<string, string>();
+  /**
+   * Claude reports the model it resolved (`claude-opus-5-5`); the menu lists
+   * aliases that resolve to them, and which row stands for a model can change
+   * from one launch to the next (`fable`, then `claude-fable-5-2[1m]`).
+   */
+  private models: ListedModel[] = [];
   /** A subagent outlives its Agent call when Claude runs it in the background, so it finishes on its own report. */
   private readonly subagents = new Map<string, SubagentNode>();
   /** Background shells, from when each started, for its time and the line that marks its end. */
@@ -54,7 +65,7 @@ export class ClaudeStream {
    * every shell, in the foreground too; only these were background work.
    */
   private readonly listed = new Set<string>();
-  private reportedModel: string | undefined;
+  private runningModel: string | undefined;
   private limited = false;
   /** Between a turn's first output and its result, whoever started it. */
   private inTurn = false;
@@ -76,16 +87,24 @@ export class ClaudeStream {
     this.sink.session({ background: [] });
   }
 
-  modelPatch(models: { value: string; resolvedModel?: string }[] | null, reported?: string): { model?: string } {
-    for (const model of models ?? []) {
-      if (model.resolvedModel && !this.modelAliases.has(model.resolvedModel)) {
-        this.modelAliases.set(model.resolvedModel, model.value);
-      }
+  /** A model the menu does not list would show as no model at all, so the shown one is left as it was. */
+  modelPatch(models: ListedModel[] | null, running?: string): { model?: string } {
+    if (models) this.models = models;
+    if (running) this.runningModel = running;
+    if (!this.runningModel) {
+      // A new conversation runs the model Claude lists first, its default; a resumed one runs the one it had.
+      return models?.[0] && !this.conversation.sessionId ? { model: models[0].value } : {};
     }
-    if (reported) this.reportedModel = reported;
-    // Until its first turn reports one, Claude runs the model it lists first: its default.
-    if (!this.reportedModel) return models?.[0] ? { model: models[0].value } : {};
-    return { model: this.modelAliases.get(this.reportedModel) ?? this.reportedModel };
+    const id = sameModel(this.runningModel);
+    const listed =
+      this.models.find((model) => sameModel(model.value) === id) ??
+      this.models.find((model) => model.resolvedModel && sameModel(model.resolvedModel) === id);
+    return listed ? { model: listed.value } : {};
+  }
+
+  /** By a value the menu lists or an id Claude resolved. */
+  runs(model: string): void {
+    this.runningModel = this.models.find((listed) => listed.value === model)?.resolvedModel ?? model;
   }
 
   /** Frames of a turn, system ones first, name the user messages it has read, before the reply that answers them. */
@@ -262,6 +281,7 @@ export class ClaudeStream {
           const run = runOf(message);
           this.agentRuns.set(run, { description: title, startedAt: this.agentRuns.get(run)?.startedAt ?? Date.now() });
           if (toolUseId) {
+            this.transcript.startedAgent(toolUseId);
             const node: SubagentNode = {
               id: `claude-task-${String(message.task_id)}`,
               kind: 'subagent',

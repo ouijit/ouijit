@@ -172,7 +172,13 @@ export class ClaudeSession implements DriverSession {
 
   async open(): Promise<void> {
     if (this.context.resume) {
-      await importHistory(this.context.resume.agentSessionId, this.context.cwd, this.sink, this.conversation);
+      const model = await importHistory(
+        this.context.resume.agentSessionId,
+        this.context.cwd,
+        this.sink,
+        this.conversation,
+      );
+      if (model) this.stream.runs(model);
     }
     this.conversation.mode ??= await this.startingMode();
     if (this.conversation.mode) this.sink.session({ mode: this.conversation.mode });
@@ -363,6 +369,7 @@ export class ClaudeSession implements DriverSession {
 
   async setModel(model: string): Promise<void> {
     await this.q?.setModel(model);
+    this.stream.runs(model);
   }
 
   async setMode(mode: string): Promise<void> {
