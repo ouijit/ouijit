@@ -1,3 +1,5 @@
+/** Agent status reported by hooks, kept in the main process so it survives renderer reloads. */
+
 export type HookStatus = 'thinking' | 'ready';
 
 export interface HookStatusEntry {
@@ -13,17 +15,10 @@ export function getHookStatus(ptyId: string): HookStatusEntry | null {
 
 export function recordHookStatus(ptyId: string, status: HookStatus): void {
   const entry = hookStatusMap.get(ptyId);
-  if (status === 'thinking') {
-    hookStatusMap.set(ptyId, {
-      status: 'thinking',
-      thinkingCount: (entry?.thinkingCount ?? 0) + 1,
-    });
-  } else {
-    hookStatusMap.set(ptyId, {
-      status: 'ready',
-      thinkingCount: entry?.thinkingCount ?? 0,
-    });
-  }
+  hookStatusMap.set(ptyId, {
+    status,
+    thinkingCount: (entry?.thinkingCount ?? 0) + (status === 'thinking' ? 1 : 0),
+  });
 }
 
 export function clearHookStatus(ptyId: string): void {

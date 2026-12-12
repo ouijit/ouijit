@@ -3,7 +3,8 @@ import type { TaskWithWorkspace } from '../../ouijit-ui/types';
 import { KanbanColumnView } from '../../ouijit-ui/components/kanban/KanbanColumnView';
 import { KanbanCardView } from '../../ouijit-ui/components/kanban/KanbanCardView';
 import { Icon } from '../../ouijit-ui/components/terminal/Icon';
-import { ClaudeUser, AssistantSay, ToolCall, ToolResult, BODY_CLS } from './stackParts';
+import { ChatTurns } from '../../ouijit-ui/components/chat/ChatTurns';
+import type { ChatFixtureNode } from '../../ouijit-ui/components/chat/types';
 import { KeyHint } from './paletteParts';
 import { DeskWash } from './DeskWash';
 import { MockScale } from './MockScale';
@@ -22,17 +23,17 @@ function task(taskNumber: number, name: string, branch: string): TaskWithWorkspa
     name,
     status: 'todo',
     branch,
-    worktreePath: `/demo/horizon/.ouijit/worktrees/T-${taskNumber}`,
+    worktreePath: `/Users/you/Ouijit/worktrees/ouijit/T-${taskNumber}`,
     createdAt: '2026-05-08T09:00:00Z',
   };
 }
 
-const SEED_TASK = task(116, 'Bump deps for security advisory', 'bump-deps-advisory');
+const SEED_TASK = task(16, 'Bump Electron to 46', 'bump-electron-to-46-16');
 
 const TASK_BY_SOURCE: Record<SourceKey, TaskWithWorkspace> = {
-  agent: task(119, 'Add rate-limit headers to the public API', 'api-rate-limit-headers'),
-  issue: task(121, 'Support SSO re-auth prompt', 'sso-reauth-prompt'),
-  manual: task(120, 'Fix flaky signup e2e', 'fix-signup-e2e'),
+  agent: task(17, 'Add a trash retention setting', 'add-a-trash-retention-setting-17'),
+  issue: task(18, 'Zoom In does nothing on Linux', 'zoom-in-does-nothing-on-linux-18'),
+  manual: task(19, 'Copy a chat as Markdown', 'copy-a-chat-as-markdown-19'),
 };
 
 const SEQUENCE: SourceKey[] = ['agent', 'issue', 'manual'];
@@ -59,9 +60,9 @@ function Swap({ from, to, on, className = '' }: { from: ReactNode; to: ReactNode
 }
 
 const DRAFT = {
-  name: 'Fix flaky signup e2e',
+  name: 'Copy a chat as Markdown',
   /** The prompt the Build section's fourth session is working from. */
-  description: 'The signup e2e fails about one run in five. Find out why.',
+  description: 'From the chat’s menu, so a transcript can go in a pull request.',
 };
 
 function ComposerSheet({ created, anchorRef }: { created: boolean; anchorRef?: (el: HTMLDivElement | null) => void }) {
@@ -106,19 +107,26 @@ function ComposerSheet({ created, anchorRef }: { created: boolean; anchorRef?: (
   );
 }
 
+const ASK_NODES: ChatFixtureNode[] = [
+  { kind: 'user', id: 'u1', text: 'People keep asking how long the trash keeps things. Make it a setting.' },
+  {
+    kind: 'work',
+    id: 'w1',
+    ms: 4_000,
+    steps: [{ tool: 'command', title: 'ouijit task create "Add a trash retention setting" --project ouijit' }],
+  },
+];
+
 function AgentPane({ created, anchorRef }: { created: boolean; anchorRef?: (el: HTMLDivElement | null) => void }) {
   return (
-    <div className={`${BODY_CLS} !p-5`}>
-      <ClaudeUser>break the API hardening work into tasks on the board</ClaudeUser>
-      <AssistantSay>Rate limiting first — it blocks the other two. Creating it.</AssistantSay>
-      <ToolCall
-        name="Bash"
-        args={'ouijit task create "Add rate-limit headers to the public API"\n       --prompt "429 + Retry-After on every public route"'}
-      />
-      {/* Rendered from the first frame either way: the result appearing must
+    <div className="flex-1 min-h-0 overflow-hidden px-5 pt-4 flex flex-col gap-3 text-sm">
+      <ChatTurns nodes={ASK_NODES} />
+      {/* Rendered from the first frame either way: the reply appearing must
           not move the anchor the flight leaves from. */}
       <div ref={anchorRef} className="transition-opacity duration-300" style={{ opacity: created ? 1 : 0 }}>
-        <ToolResult>{'{"success": true, "task": {"taskNumber": 119}}'}</ToolResult>
+        <ChatTurns
+          nodes={[{ kind: 'said', id: 'a1', text: `Created **${TASK_BY_SOURCE.agent.name}** in ouijit, in To Do.` }]}
+        />
       </div>
     </div>
   );
@@ -130,13 +138,13 @@ function IssuePane({ created, anchorRef }: { created: boolean; anchorRef?: (el: 
       <div className="px-4 pb-1 text-[13px] text-text-tertiary">Open</div>
       <div ref={anchorRef} className="relative w-full px-4 py-2 flex flex-col gap-0.5 bg-ink/[0.07]">
         <span className="flex items-baseline gap-2">
-          <span className="flex-1 min-w-0 truncate text-[15px] text-text-primary">Support SSO re-auth prompt</span>
+          <span className="flex-1 min-w-0 truncate text-[15px] text-text-primary">Zoom In does nothing on Linux</span>
           <span className="shrink-0 text-[13px] text-text-tertiary">2 days ago</span>
         </span>
         <span className="flex items-center gap-2 min-w-0 text-[13px] text-text-tertiary">
           <Icon name="circle-dashed" className="w-3.5 h-3.5 shrink-0 text-vcs-added" />
-          <span className="shrink-0">jkataja</span>
-          <span className="flex-1 min-w-0 truncate font-mono text-[12px]">#491</span>
+          <span className="shrink-0">sofialind</span>
+          <span className="flex-1 min-w-0 truncate font-mono text-[12px]">#1184</span>
           <span className="shrink-0 text-[13px]">
             <Swap
               on={created}
@@ -155,13 +163,13 @@ function IssuePane({ created, anchorRef }: { created: boolean; anchorRef?: (el: 
       </div>
       <div className="relative w-full px-4 py-2 flex flex-col gap-0.5 opacity-50">
         <span className="flex items-baseline gap-2">
-          <span className="flex-1 min-w-0 truncate text-[15px] text-text-primary">Export audit log as CSV</span>
+          <span className="flex-1 min-w-0 truncate text-[15px] text-text-primary">Diff panel loses its scroll on refresh</span>
           <span className="shrink-0 text-[13px] text-text-tertiary">4 days ago</span>
         </span>
         <span className="flex items-center gap-2 min-w-0 text-[13px] text-text-tertiary">
           <Icon name="circle-dashed" className="w-3.5 h-3.5 shrink-0 text-vcs-added" />
-          <span className="shrink-0">mara-oduya</span>
-          <span className="flex-1 min-w-0 truncate font-mono text-[12px]">#488</span>
+          <span className="shrink-0">tkwan</span>
+          <span className="flex-1 min-w-0 truncate font-mono text-[12px]">#1179</span>
         </span>
       </div>
     </div>
@@ -403,8 +411,8 @@ const past = (progress: Record<SourceKey, number>, t: number) =>
 const ROWS: { key: SourceKey; title: string; body: string }[] = [
   {
     key: 'agent',
-    title: 'Agent assisted',
-    body: 'Agents know how to use Ouijit out of the box.',
+    title: 'Ask for it',
+    body: 'Describe the work and Chat splits it into tasks, in whichever project it belongs to.',
   },
   { key: 'issue', title: 'Pull from GitHub or Linear', body: 'Turn any open issue into a task on the board with one click.' },
   { key: 'manual', title: 'On the fly', body: '⌘N opens the composer from anywhere in the app.' },
@@ -418,7 +426,7 @@ function rowMock(
 ) {
   if (key === 'agent')
     return (
-      <Panel firing={firing} style={{ height: 250 }} ledge={ledge('terminal', 'claude', 'ouijit task create')}>
+      <Panel firing={firing} style={{ height: 250 }} ledge={ledge('chat-circle', 'Chat')}>
         <AgentPane created={created} anchorRef={setSource('agent')} />
       </Panel>
     );

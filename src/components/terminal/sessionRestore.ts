@@ -6,9 +6,12 @@
  */
 
 import log from 'electron-log/renderer';
-import { useAppStore } from '../../stores/appStore';
+import { restoredSelection, useAppStore, type Selection } from '../../stores/appStore';
+import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { addProjectTerminal } from './terminalActions';
+import { addChatCard } from '../chat/chatActions';
+import { terminalInstances } from './terminalRegistry';
 import { suspendSnapshotSaves, resumeSnapshotSaves, snapshotRecency, rememberSnapshotViews } from './sessionSnapshot';
 import type { LastSessionSnapshot, Project, SnapshotTerminal, TaskStatus } from '../../types';
 
@@ -44,7 +47,7 @@ export async function listRestorable(snapshot: LastSessionSnapshot): Promise<Res
   const out: RestorableEntry[] = [];
   for (const t of snapshot.terminals) {
     const project = projectByPath.get(t.projectPath);
-    if (!project) continue;
+    if (!project || isProjectChat(t)) continue;
 
     let taskName: string | null = null;
     let taskStatus: TaskStatus | null = null;
@@ -68,14 +71,60 @@ export async function listRestorable(snapshot: LastSessionSnapshot): Promise<Res
   return out;
 }
 
+/** A chat on a project with no task, which comes back at launch on its own rather than from the resume banner. */
+export function isProjectChat(terminal: SnapshotTerminal): terminal is SnapshotTerminal & { ptyId: string } {
+  return terminal.surface === 'chat' && terminal.taskNumber == null && !!terminal.ptyId;
+}
+
+/** The project chats open at quit, back as cards with their transcripts; each one's agent starts once it is shown. */
+export async function restoreProjectChats(snapshot: LastSessionSnapshot): Promise<void> {
+  const projects = new Set(useAppStore.getState().projects.map((p) => p.path));
+  const chats = snapshotRecency(snapshot).filter(
+    (t) => isProjectChat(t) && projects.has(t.projectPath) && !terminalInstances.has(t.ptyId),
+  );
+  suspendSnapshotSaves();
+  try {
+    for (const chat of chats.reverse()) {
+      await addChatCard(chat.projectPath, {
+        id: chat.ptyId,
+        agent: chat.chatAgent,
+        sandbox: chat.sandboxProvider,
+        label: chat.label ?? undefined,
+        initialUiState: chat.ui,
+        dormant: true,
+      });
+    }
+  } finally {
+    resumeSnapshotSaves();
+  }
+}
+
 export function summarizeRestorable(entries: RestorableEntry[]): RestoreCounts {
   const projectSet = new Set(entries.map((e) => e.project.path));
   const taskSet = new Set(entries.filter((e) => e.taskNumber != null).map((e) => `${e.project.path}#${e.taskNumber}`));
   return { total: entries.length, tasks: taskSet.size, projects: projectSet.size };
 }
 
+/**
+ * Chat, or the app's settings, when one was on screen at quit. Launch leaves
+ * the last view to the resume banner whenever there is a session to resume,
+ * and the session only knows projects, so these come back from here.
+ */
+async function lastAppView(): Promise<Selection | null> {
+  const saved = restoredSelection(await window.api.globalSettings.get('lastActiveView'), []);
+  if (saved?.kind === 'chat' && useHomeChatStore.getState().enabled) return saved;
+  return saved?.kind === 'app-settings' ? saved : null;
+}
+
+/** On dismissing the resume banner: back to Chat or the app's settings, if one was on screen. */
+export async function returnToLastAppView(): Promise<void> {
+  const view = await lastAppView();
+  if (view) useAppStore.getState().select(view);
+}
+
 export async function restoreSession(snapshot: LastSessionSnapshot, entries: RestorableEntry[]): Promise<void> {
   const projects = useAppStore.getState().projects;
+  const appView = await lastAppView();
   const projectByPath = new Map(projects.map((p) => [p.path, p]));
 
   // Suspend snapshot auto-save during restore: every spawn/navigate fires a
@@ -94,17 +143,33 @@ export async function restoreSession(snapshot: LastSessionSnapshot, entries: Res
       const source = entry.source;
       try {
         const restoredProvider = source.sandboxProvider;
+        // A chat comes back as its conversation, resumed under the same id.
+        if (source.surface === 'chat' && source.ptyId) {
+          const resumed = await addChatCard(projectPath, {
+            id: source.ptyId,
+            agent: source.chatAgent,
+            worktree: source.worktreePath
+              ? { path: source.worktreePath, branch: source.worktreeBranch ?? '' }
+              : undefined,
+            taskId: source.taskNumber ?? undefined,
+            sandbox: restoredProvider,
+            label: source.label ?? undefined,
+            initialUiState: source.ui,
+          });
+          // A chat keeps its id, so its views map onto itself.
+          if (resumed) renamed.set(source.ptyId, source.ptyId);
+          continue;
+        }
         const spawned = await addProjectTerminal(projectPath, undefined, {
           existingWorktree: source.worktreePath
             ? {
                 path: source.worktreePath,
                 branch: source.worktreeBranch ?? '',
                 createdAt: '',
-                sandboxProvider: restoredProvider,
               }
             : undefined,
           taskId: source.taskNumber ?? undefined,
-          sandboxProvider: restoredProvider,
+          sandbox: restoredProvider,
           // Carry through a user rename so a restored card keeps its name
           // instead of snapping back to the task name.
           label: source.label ?? undefined,
@@ -124,9 +189,14 @@ export async function restoreSession(snapshot: LastSessionSnapshot, entries: Res
       }
     }
 
+    for (const t of snapshot.terminals) {
+      if (isProjectChat(t) && terminalInstances.has(t.ptyId)) renamed.set(t.ptyId, t.ptyId);
+    }
     rememberSnapshotViews(snapshot, renamed);
     const active = snapshot.activeProjectPath;
-    if (active && projectByPath.has(active)) {
+    if (appView) {
+      useAppStore.getState().select(appView);
+    } else if (active && projectByPath.has(active)) {
       const app = useAppStore.getState();
       const view = app.projectView(active);
       if (view) app.select(view);

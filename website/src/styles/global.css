@@ -36,20 +36,21 @@ body.marketing {
 html::-webkit-scrollbar,
 body.marketing::-webkit-scrollbar,
 body.marketing ::-webkit-scrollbar {
-  width: 12px !important;
-  height: 12px !important;
+  width: 10px !important;
+  height: 10px !important;
 }
 html::-webkit-scrollbar-track,
 body.marketing::-webkit-scrollbar-track,
 body.marketing ::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.04);
+  background: transparent;
 }
 html::-webkit-scrollbar-thumb,
 body.marketing::-webkit-scrollbar-thumb,
 body.marketing ::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.18);
-  border-radius: 6px;
-  border: 3px solid var(--marketing-bg);
+  background-clip: padding-box;
+  border-radius: 5px;
+  border: 2px solid transparent;
 }
 html::-webkit-scrollbar-thumb:hover,
 body.marketing::-webkit-scrollbar-thumb:hover,
@@ -71,10 +72,6 @@ body.marketing ::-webkit-scrollbar-thumb:hover {
 
 body.marketing {
   background: var(--marketing-bg);
-  /* Establish a stacking context so the CRT overlay (body.marketing::after,
-     z-index: -1) layers above this opaque background instead of dropping
-     behind the body box into the root context, where the background hides it. */
-  isolation: isolate;
   color: #f5f5f7;
   font-family:
     system-ui,

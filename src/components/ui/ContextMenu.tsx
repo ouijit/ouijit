@@ -35,6 +35,8 @@ interface ContextMenuProps {
   y: number;
   items: ContextMenuEntry[];
   onClose: () => void;
+  /** Focus the first entry, for a menu opened from the keyboard. */
+  autoFocus?: boolean;
 }
 
 const ITEM_LAYOUT =
@@ -95,7 +97,9 @@ function MenuList({
           return (
             <div key={i} className="relative" onMouseEnter={() => openSubmenu(i)} onMouseLeave={scheduleClose}>
               <button type="button" className={`${ITEM_CLASS} justify-between ${open ? 'bg-ink/[0.08]' : ''}`}>
-                <span className={`flex items-center gap-1.5 ${item.value ? 'text-[11px] text-text-tertiary' : ''}`}>
+                <span
+                  className={`flex items-center gap-1.5 [&>svg]:w-3 [&>svg]:h-3 [&>svg]:opacity-60 ${item.value ? 'text-[11px] text-text-tertiary' : ''}`}
+                >
                   {item.icon && <Icon name={item.icon} />}
                   {item.label}
                 </span>
@@ -155,7 +159,7 @@ function MenuList({
   );
 }
 
-export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
+export function ContextMenu({ x, y, items, onClose, autoFocus }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [renderedWidth, setRenderedWidth] = useState(0);
@@ -163,6 +167,10 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
   useLayoutEffect(() => {
     setRenderedWidth(menuRef.current?.offsetWidth ?? 0);
   }, []);
+
+  useEffect(() => {
+    if (autoFocus) menuRef.current?.querySelector<HTMLElement>('.context-menu-item')?.focus();
+  }, [autoFocus]);
 
   // Position and animate in
   useEffect(() => {

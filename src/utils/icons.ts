@@ -13,6 +13,7 @@ import alignRight from '@phosphor-icons/core/assets/regular/align-right.svg?raw'
 import alignTop from '@phosphor-icons/core/assets/regular/align-top.svg?raw';
 import archive from '@phosphor-icons/core/assets/regular/archive.svg?raw';
 import arrowCounterClockwise from '@phosphor-icons/core/assets/regular/arrow-counter-clockwise.svg?raw';
+import arrowDown from '@phosphor-icons/core/assets/regular/arrow-down.svg?raw';
 import arrowLeft from '@phosphor-icons/core/assets/regular/arrow-left.svg?raw';
 import arrowRight from '@phosphor-icons/core/assets/regular/arrow-right.svg?raw';
 import arrowsClockwise from '@phosphor-icons/core/assets/regular/arrows-clockwise.svg?raw';
@@ -23,6 +24,7 @@ import arrowsOutLineVertical from '@phosphor-icons/core/assets/regular/arrows-ou
 import binoculars from '@phosphor-icons/core/assets/regular/binoculars.svg?raw';
 import bug from '@phosphor-icons/core/assets/regular/bug.svg?raw';
 import arrowElbowDownLeft from '@phosphor-icons/core/assets/regular/arrow-elbow-down-left.svg?raw';
+import flowArrow from '@phosphor-icons/core/assets/regular/flow-arrow.svg?raw';
 import caretDown from '@phosphor-icons/core/assets/regular/caret-down.svg?raw';
 import command from '@phosphor-icons/core/assets/regular/command.svg?raw';
 import control from '@phosphor-icons/core/assets/regular/control.svg?raw';
@@ -37,7 +39,10 @@ import code from '@phosphor-icons/core/assets/regular/code.svg?raw';
 import copy from '@phosphor-icons/core/assets/regular/copy.svg?raw';
 import cube from '@phosphor-icons/core/assets/regular/cube.svg?raw';
 import download from '@phosphor-icons/core/assets/regular/download.svg?raw';
+import file from '@phosphor-icons/core/assets/regular/file.svg?raw';
 import fileDashed from '@phosphor-icons/core/assets/regular/file-dashed.svg?raw';
+import fileImage from '@phosphor-icons/core/assets/regular/file-image.svg?raw';
+import filePdf from '@phosphor-icons/core/assets/regular/file-pdf.svg?raw';
 import fileMinus from '@phosphor-icons/core/assets/regular/file-minus.svg?raw';
 import filePlus from '@phosphor-icons/core/assets/regular/file-plus.svg?raw';
 import fileText from '@phosphor-icons/core/assets/regular/file-text.svg?raw';
@@ -53,6 +58,9 @@ import gitDiff from '@phosphor-icons/core/assets/regular/git-diff.svg?raw';
 import gitMerge from '@phosphor-icons/core/assets/regular/git-merge.svg?raw';
 import info from '@phosphor-icons/core/assets/regular/info.svg?raw';
 import kanban from '@phosphor-icons/core/assets/regular/kanban.svg?raw';
+import palette from '@phosphor-icons/core/assets/regular/palette.svg?raw';
+import plugsConnected from '@phosphor-icons/core/assets/regular/plugs-connected.svg?raw';
+import slidersHorizontal from '@phosphor-icons/core/assets/regular/sliders-horizontal.svg?raw';
 import listChecks from '@phosphor-icons/core/assets/regular/list-checks.svg?raw';
 import aperture from '@phosphor-icons/core/assets/regular/aperture.svg?raw';
 import magnifyingGlass from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
@@ -100,6 +108,13 @@ import gitPullRequest from '@phosphor-icons/core/assets/regular/git-pull-request
 import minusCircle from '@phosphor-icons/core/assets/regular/minus-circle.svg?raw';
 import warning from '@phosphor-icons/core/assets/regular/warning.svg?raw';
 import xCircle from '@phosphor-icons/core/assets/regular/x-circle.svg?raw';
+import stop from '@phosphor-icons/core/assets/regular/stop.svg?raw';
+import paperclip from '@phosphor-icons/core/assets/regular/paperclip.svg?raw';
+import brain from '@phosphor-icons/core/assets/regular/brain.svg?raw';
+import arrowBendUpLeft from '@phosphor-icons/core/assets/regular/arrow-bend-up-left.svg?raw';
+import clockCounterClockwise from '@phosphor-icons/core/assets/regular/clock-counter-clockwise.svg?raw';
+import shieldCheck from '@phosphor-icons/core/assets/regular/shield-check.svg?raw';
+import desktop from '@phosphor-icons/core/assets/regular/desktop.svg?raw';
 
 const iconsLog = log.scope('icons');
 
@@ -113,6 +128,7 @@ export const iconMap: Record<string, string> = {
   'align-top': alignTop,
   archive: archive,
   'arrow-counter-clockwise': arrowCounterClockwise,
+  'arrow-down': arrowDown,
   'arrow-left': arrowLeft,
   'arrow-right': arrowRight,
   'arrows-clockwise': arrowsClockwise,
@@ -123,6 +139,7 @@ export const iconMap: Record<string, string> = {
   binoculars: binoculars,
   bug: bug,
   'arrow-elbow-down-left': arrowElbowDownLeft,
+  'flow-arrow': flowArrow,
   'caret-down': caretDown,
   command: command,
   control: control,
@@ -137,7 +154,10 @@ export const iconMap: Record<string, string> = {
   copy: copy,
   cube: cube,
   download: download,
+  file: file,
   'file-dashed': fileDashed,
+  'file-image': fileImage,
+  'file-pdf': filePdf,
   'file-minus': fileMinus,
   'file-plus': filePlus,
   'file-text': fileText,
@@ -153,6 +173,9 @@ export const iconMap: Record<string, string> = {
   'git-merge': gitMerge,
   info: info,
   kanban: kanban,
+  palette: palette,
+  'plugs-connected': plugsConnected,
+  'sliders-horizontal': slidersHorizontal,
   'list-checks': listChecks,
   aperture: aperture,
   'magnifying-glass': magnifyingGlass,
@@ -197,6 +220,13 @@ export const iconMap: Record<string, string> = {
   'minus-circle': minusCircle,
   warning: warning,
   'x-circle': xCircle,
+  stop: stop,
+  paperclip: paperclip,
+  brain: brain,
+  'arrow-bend-up-left': arrowBendUpLeft,
+  'clock-counter-clockwise': clockCounterClockwise,
+  'shield-check': shieldCheck,
+  desktop: desktop,
 };
 
 /**

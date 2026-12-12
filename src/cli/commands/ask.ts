@@ -5,7 +5,7 @@
  */
 
 import type { Command } from 'commander';
-import { post } from '../api';
+import { get, post } from '../api';
 import { printJson } from '../output';
 
 interface AskOptions {
@@ -30,10 +30,11 @@ Examples:
   ouijit ask script "Dev server"
 
 The ask waits in Ouijit's queue. Nothing runs until the user opens it, reads
-the command and presses Run; it then runs in a runner panel on this
-terminal. Without --wait the reply is {status: "pending"}; read the runner with
-\`ouijit panel read\`. With --wait it comes once the user declines or the run
-ends: {status: "declined"} or {status: "exited", exitCode, output, panelId}.`,
+the command and presses Run. The reply carries the ask's id: without --wait it
+comes at once, {id, status: "pending"}, and \`ouijit ask get <id>\` reads how it
+stands. With --wait it comes once the user declines, the run ends, or a shell
+opens: {status: "declined"}, {status: "exited", exitCode, output} or
+{status: "opened"}.`,
     );
 
   command
@@ -45,6 +46,14 @@ ends: {status: "declined"} or {status: "exited", exitCode, output, panelId}.`,
     .allowUnknownOption()
     .action(async (argv: string[], opts: AskOptions) => {
       printJson(await ask({ argv }, opts));
+    });
+
+  command
+    .command('get')
+    .description('How an ask you made stands: pending, running, exited, declined or opened')
+    .argument('<id>', 'the id `ask run` or `ask script` replied with')
+    .action(async (id: string) => {
+      printJson(await get(`/api/ask/${encodeURIComponent(id)}`));
     });
 
   command

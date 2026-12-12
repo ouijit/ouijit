@@ -66,22 +66,11 @@ img {
 }
 
 @media (max-width: 768px) {
-  /* CRT-styled sticky bar: opaque page color + the same scanlines/grille as
-     the site background, viewport-aligned so they line up. No glass blur. */
   .site-nav {
     position: sticky;
     top: 0;
     z-index: 100;
     background-color: var(--marketing-bg);
-    background-image:
-      repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.4) 0 1px, transparent 1px 3px),
-      repeating-linear-gradient(
-        to right,
-        rgba(255, 0, 0, 0.08) 0 1px,
-        rgba(0, 255, 0, 0.08) 1px 2px,
-        rgba(0, 0, 255, 0.08) 2px 3px
-      );
-    background-attachment: fixed;
   }
 
 }
@@ -143,17 +132,7 @@ body.marketing .nav-mobile a[aria-current] {
 .nav-mobile {
   display: none;
   padding: 8px var(--content-padding) 16px;
-  /* CRT-styled panel, continuous with the sticky nav (same fixed scanlines). */
   background-color: var(--marketing-bg);
-  background-image:
-    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.4) 0 1px, transparent 1px 3px),
-    repeating-linear-gradient(
-      to right,
-      rgba(255, 0, 0, 0.08) 0 1px,
-      rgba(0, 255, 0, 0.08) 1px 2px,
-      rgba(0, 0, 255, 0.08) 2px 3px
-    );
-  background-attachment: fixed;
   position: relative;
   z-index: 100;
 }
@@ -308,8 +287,6 @@ body.marketing .btn-primary:hover {
   transform: translateY(-1px);
 }
 
-/* Opaque fills (matching the old translucent shades over --marketing-bg) so
-   the site-wide CRT background doesn't show through the ghost buttons. */
 body.marketing .btn-secondary {
   background: #19191b;
   color: var(--color-text-primary);
@@ -318,6 +295,26 @@ body.marketing .btn-secondary {
 body.marketing .btn-secondary:hover {
   background: #232326;
   color: var(--color-text-primary);
+}
+
+/* Inside an app window the buttons are the app's, not the site's. */
+body.marketing .app-window .btn-secondary {
+  background: var(--color-background-secondary);
+}
+
+body.marketing .app-window .btn-secondary:hover {
+  background: var(--color-background-tertiary);
+}
+
+/* global.css gives the site's scrollers native bars with !important; the app's
+   panes have none at rest. */
+body.marketing .app-window * {
+  scrollbar-width: none;
+}
+
+body.marketing .app-window ::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
 }
 
 /* --- Hero workspace scene --- */
@@ -360,9 +357,45 @@ body.marketing .app-markdown h4 {
   font-weight: 500;
 }
 
+/* The homepage's hero sits close above its window, so more of the window is
+   on screen on landing. */
+.hero.hero--home {
+  padding-top: 80px;
+  padding-bottom: 32px;
+}
+
+.hero-scene [data-waiting-area] {
+  animation: hero-ask-rise 0.35s ease-out;
+}
+
+.hero-scene .panel-tab-enter {
+  animation: hero-tab-open 0.25s ease-out;
+}
+
+@keyframes hero-tab-open {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+@keyframes hero-ask-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-scene [data-waiting-area],
+  .hero-scene .panel-tab-enter {
+    animation: none;
+  }
+}
+
 /* --- Full app window mock (hero scene) --- */
 .app-window-frame {
-  max-width: calc(1240px + 2 * var(--content-padding));
+  max-width: calc(1282px + 2 * var(--content-padding));
   margin: 0 auto;
   padding: 0 var(--content-padding);
 }
@@ -386,24 +419,6 @@ body.marketing .app-markdown h4 {
   overflow: hidden;
 }
 
-/* Narrow viewports clip the window's right side instead of both edges, so
-   the titlebar, sidebar, and busiest columns stay in frame. */
-@media (max-width: 700px) {
-  .app-window-clip {
-    justify-content: flex-start;
-  }
-
-  .app-window {
-    transform-origin: top left;
-  }
-
-  /* Off the edge of the page, not a hard cut with a gutter after it. */
-  .app-window-frame {
-    padding-right: 0;
-  }
-
-}
-
 .app-window-titlebar {
   display: flex;
   align-items: center;
@@ -420,11 +435,11 @@ body.marketing .app-markdown h4 {
    for are native chrome — the window's own blur never reaches them. */
 .app-window-lights {
   position: absolute;
-  top: 28px;
-  left: 17px;
+  top: 27px;
+  left: 16px;
   z-index: 400;
   display: flex;
-  gap: 8px;
+  gap: 9px;
 }
 
 /* Covers the window, titlebar included, the way the app's palette covers the
@@ -444,8 +459,8 @@ body.marketing .app-markdown h4 {
 }
 
 .app-window-lights span {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
 }
 
@@ -475,7 +490,7 @@ body.marketing .cta-docs-link:hover span {
 
 /* --- Supported agents --- */
 .home-agents {
-  max-width: 960px;
+  max-width: 1160px;
   margin: 0 auto;
   padding: 96px var(--content-padding) 48px;
   text-align: center;
@@ -502,7 +517,7 @@ body.marketing .cta-docs-link:hover span {
   padding: 0;
   margin: 0 0 32px;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -534,6 +549,11 @@ body.marketing .home-agents-grid a:hover {
   display: block;
 }
 
+.home-agents-grid img.home-agents-wordmark {
+  width: 72px;
+  object-fit: contain;
+}
+
 .home-agents-name {
   font-size: 1rem;
   font-weight: 500;
@@ -561,9 +581,32 @@ body.marketing .home-agents-footnote a:hover {
   color: #f5f5f7;
 }
 
+@media (max-width: 1000px) {
+  .home-agents-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .home-agents-grid li {
+    grid-column: span 2;
+  }
+
+  .home-agents-grid li:nth-child(4) {
+    grid-column: 2 / span 2;
+  }
+}
+
 @media (max-width: 768px) {
   .home-agents-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-agents-grid li,
+  .home-agents-grid li:nth-child(4) {
+    grid-column: auto;
+  }
+
+  .home-agents-grid li:last-child {
+    grid-column: 1 / -1;
   }
 
 }
@@ -1336,30 +1379,6 @@ body.marketing {
   overflow-x: clip;
 }
 
-/* ===================================
-   Site-wide CRT overlay — scanlines + tube vignette fixed over the viewport.
-   The animated hero scene and the supported-harness cards opt out by sitting
-   above it (raised z-index below). pointer-events: none so it never blocks.
-   =================================== */
-body.marketing::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -1; /* behind all content — CRT shows only through the background */
-  pointer-events: none;
-  background-image:
-    /* scanlines (darken content rows) */
-    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.4) 0 1px, transparent 1px 3px),
-    /* vertical R/G/B phosphor grille — adds color shimmer even on dark areas */
-    repeating-linear-gradient(
-        to right,
-        rgba(255, 0, 0, 0.08) 0 1px,
-        rgba(0, 255, 0, 0.08) 1px 2px,
-        rgba(0, 0, 255, 0.08) 2px 3px
-      ),
-    /* tube vignette */ radial-gradient(120% 120% at 50% 50%, transparent 45%, rgba(0, 0, 0, 0.55) 100%);
-}
-
 /* --- Lifecycle chapters --- */
 .lc {
   padding-top: 150px;
@@ -1906,7 +1925,8 @@ body.marketing .feature-end-link {
 }
 
 /* Review section */
-.home-review {
+.home-review,
+.home-following {
   max-width: 1200px;
   margin: 0 auto;
   padding: 140px var(--content-padding) 48px;
@@ -1964,7 +1984,8 @@ body.marketing .feature-end-link {
 }
 
 @media (max-width: 999px) {
-  .home-review {
+  .home-review,
+  .home-following {
     padding: 80px var(--content-padding) 24px;
   }
 

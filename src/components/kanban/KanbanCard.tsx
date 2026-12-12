@@ -2,8 +2,11 @@ import { memo, useState, useCallback, useEffect, useMemo, useRef, type ReactNode
 import { useDraggable } from '@dnd-kit/core';
 import { useShallow } from 'zustand/react/shallow';
 import type { TaskWithWorkspace, SandboxBackendId, SandboxProviderId } from '../../types';
+import { useChatStore } from '../../stores/chatStore';
+import { openTaskChat, openTaskSession } from '../navigation';
 import { moveToEntry, taskEntries, type TaskMenuActions } from './taskMenu';
 import { STATUS_LABELS } from './statusLabels';
+import { trashTasks } from './trashTasks';
 import { useTerminalStore, type TerminalDisplayState } from '../../stores/terminalStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { getProjectTasks, loadTasks } from '../../stores/projectDataStore';
@@ -129,6 +132,7 @@ export const KanbanCard = memo(function KanbanCard({
     }
   }, []);
 
+  const cardChats = useChatStore((st) => st.cardChats[projectPath]);
   const terminalContextMenuItems = useMemo((): ContextMenuEntry[] => {
     if (!terminalContextMenu) return [];
     return [
@@ -152,18 +156,15 @@ export const KanbanCard = memo(function KanbanCard({
           useProjectStore.getState().addToast(`Moved ${selected.length} tasks to ${STATUS_LABELS[status]}`, 'success');
         },
         trash: async () => {
-          const selected = [...useProjectStore.getState().selectedTaskNumbers];
-          await Promise.allSettled(selected.map((n) => window.api.task.trash(projectPath, n)));
-          loadTasks(projectPath);
+          await trashTasks(projectPath, [...useProjectStore.getState().selectedTaskNumbers]);
           useProjectStore.getState().clearSelection();
-          useProjectStore.getState().addToast(`Moved ${selected.length} tasks to trash`, 'success');
         },
       };
       const items: ContextMenuEntry[] = [
         moveToEntry(bulkActions),
         { separator: true },
         {
-          label: 'Resume',
+          label: 'Open',
           icon: 'play',
           onClick: () => {
             const store = useProjectStore.getState();
@@ -184,6 +185,9 @@ export const KanbanCard = memo(function KanbanCard({
       terminals: connectedDisplays,
       trackers: { github: githubEnabled, linear: linearEnabled },
       openTerminal: (provider) => onOpenTerminal(task, provider),
+      openSession: (surface, place) => void openTaskSession(projectPath, task, surface, place),
+      chats: cardChats,
+      openChat: (chat) => void openTaskChat(projectPath, task, chat),
       showTerminal: onSwitchToTerminal,
       branchFrom: () => setBranchFromDialog(true),
       rename: handleStartRenameTask,
@@ -200,6 +204,7 @@ export const KanbanCard = memo(function KanbanCard({
     onSwitchToTerminal,
     onOpenTerminal,
     handleStartRenameTask,
+    cardChats,
   ]);
 
   // A list, not a fragment: the row below the card only exists when there is a

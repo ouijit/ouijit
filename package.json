@@ -28,6 +28,7 @@
     "test:e2e:ci": "node e2e/build.mjs && xvfb-run npx playwright test --config e2e/playwright.config.ts",
     "build:cli": "node scripts/build-cli.mjs",
     "docs:check": "node scripts/build-cli.mjs && node scripts/docs-check.mjs",
+    "smoke:chat": "node scripts/smoke-packaged-chat.mjs",
     "test:full": "vitest run && node e2e/build.mjs && npx playwright test --config e2e/playwright.config.ts",
     "postinstall": "{ [ \"$(uname)\" != Darwin ] || patch-package; } && ./scripts/download-nono.sh && chmod +x node_modules/node-pty/prebuilds/*/spawn-helper 2>/dev/null || true",
     "db:reset": "node scripts/dev-db.mjs reset",
@@ -84,6 +85,7 @@
     "vitest": "^5.1.0"
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.316",
     "@floating-ui/dom": "^1.8.0",
     "@linear/sdk": "^101.1.0",
     "@phosphor-icons/core": "^2.1.1",
@@ -93,11 +95,11 @@
     "@xyflow/react": "^12.12.1",
     "better-sqlite3": "^13.0.3",
     "commander": "^15.1.0",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "electron-log": "^5.4.4",
     "electron-squirrel-startup": "^1.0.1",
-    "fix-path": "^5.0.0",
     "hotkeys-js": "^4.1.2",
+    "jsonc-parser": "^3.3.1",
     "koffi": "^3.3.7",
     "launch-editor": "^2.14.2",
     "marked": "^18.2.0",
@@ -109,7 +111,7 @@
     "zustand": "^5.1.0"
   },
   "overrides": {
-    "tar": "^7.5.7",
+    "tar": "^7.5.24",
     "tmp": "^0.2.5",
     "@xmldom/xmldom": "^0.8.13",
     "lodash": "^4.18.1",
@@ -118,20 +120,26 @@
     "make-fetch-happen": "^15.0.5",
     "macos-alias": "npm:@napi-rs/macos-alias@^0.0.4",
     "@electron/asar@4": {
-      "minimatch": "^11.0.5",
-      "glob": "^14.0.4"
+      "minimatch": "^11.0.7",
+      "glob": "^14.0.6"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "^11.0.5"
+      "minimatch": "^11.0.7"
     },
     "appdmg": {
-      "image-size": "^2.1.0"
+      "image-size": "^2.1.0",
+      "cross-spawn": "^6.0.7"
     },
     "@eslint/config-array": {
-      "minimatch": "^11.0.5"
+      "minimatch": "^11.0.7"
     },
     "eslint": {
-      "minimatch": "^11.0.5"
-    }
+      "minimatch": "^11.0.7"
+    },
+    "eslint-plugin-import-x": {
+      "minimatch": "^11.0.7"
+    },
+    "cross-spawn": "^7.1.0",
+    "ws": "^8.22.3"
   }
 }

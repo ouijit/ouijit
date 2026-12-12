@@ -2,10 +2,10 @@ import { Component, useCallback, useEffect, useState, type ErrorInfo, type React
 import { useIPCListeners } from './hooks/useIPCListeners';
 import { usePaletteShortcut } from './hooks/usePaletteShortcut';
 import { useTerminalShortcuts } from './components/terminal/terminalShortcuts';
-import { useAppStore, selectIsCloning, type Selection } from './stores/appStore';
+import { useHistoryShortcuts } from './components/HistoryArrows';
+import { useAppStore, restoredSelection, selectIsCloning } from './stores/appStore';
 import { useProjectStore } from './stores/projectStore';
 import { useExperimentalStore } from './stores/experimentalStore';
-import { stackMembers, stackOf, useTerminalStore } from './stores/terminalStore';
 import { TitleBar } from './components/TitleBarReact';
 import { Sidebar } from './components/SidebarReact';
 import { MainView } from './components/MainView';
@@ -17,24 +17,33 @@ import { WhatsNewDialog } from './components/dialogs/WhatsNewDialog';
 import { HelpDialog } from './components/dialogs/HelpDialog';
 import { AboutDialog } from './components/dialogs/AboutDialog';
 import { MissingWorktreeDialog } from './components/dialogs/MissingWorktreeDialog';
+import { ConfirmPrompts } from './components/dialogs/ConfirmDialog';
 import { HookConfigDialog } from './components/dialogs/HookConfigDialog';
 import { GlobalRunHookDialog } from './components/dialogs/GlobalRunHookDialog';
 import { CommandPalette } from './components/CommandPalette';
 import { openProjectPage } from './components/navigation';
 import { installCaptureNavigator } from './capture/navigator';
 import { hydrateTerminalFont } from './components/terminal/terminalReact';
+import { listenForZoom } from './components/zoom';
 import { reconnectOrphanedSessions } from './components/terminal/terminalActions';
+import { reconnectChatSessions } from './components/chat/chatActions';
 import { hydrateNotificationSettings } from './utils/notifications';
-import { installSessionAutoSave, rememberSnapshotViews } from './components/terminal/sessionSnapshot';
+import {
+  carryIntoSnapshot,
+  installSessionAutoSave,
+  rememberSnapshotViews,
+} from './components/terminal/sessionSnapshot';
+import { isProjectChat, restoreProjectChats } from './components/terminal/sessionRestore';
 import { installVisitTracker } from './services/visitTracker';
 import { installCliPanelListener } from './services/cliPanelListener';
 import { installCliTagListener } from './services/cliTagListener';
 import { installCliTerminalListener } from './services/cliTerminalListener';
 import { installCliAskListener } from './services/cliAskListener';
+import { listenForDecisions } from './services/decisions';
 import { installHookStatusListener } from './services/hookStatusListener';
 import { useUIStore, hydrateUIPreferences } from './stores/uiStore';
 import log from 'electron-log/renderer';
-import type { LastSessionSnapshot, Project } from './types';
+import type { LastSessionSnapshot } from './types';
 
 const appLog = log.scope('app');
 
@@ -42,27 +51,6 @@ const appLog = log.scope('app');
  * What was on screen when the renderer last ran. A terminal that did not
  * survive, or a project since removed, leaves nothing selected.
  */
-function restoredSelection(saved: string | undefined, projects: Project[]): Selection | null {
-  let view: { type?: string; ptyId?: string; stack?: string; path?: string; page?: string };
-  try {
-    view = JSON.parse(saved ?? '');
-  } catch {
-    return null;
-  }
-  if (view.type === 'terminal') {
-    const terminals = useTerminalStore.getState();
-    const [front] = view.stack ? stackMembers(terminals, view.stack) : [];
-    const display = terminals.displayStates[front ?? view.ptyId ?? ''];
-    if (!display) return null;
-    return { kind: 'terminal', stack: front ? view.stack! : stackOf(display), projectPath: display.projectPath };
-  }
-  if (view.type === 'app-settings') return { kind: 'app-settings' };
-  const path = view.path;
-  if (!path || !projects.some((p) => p.path === path)) return null;
-  const pages = ['board', 'settings', 'pull-requests', 'analysis'] as const;
-  const page = pages.find((p) => p === view.page) ?? 'board';
-  return { kind: 'page', projectPath: path, page };
-}
 
 class ViewErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state: { error: Error | null } = { error: null };
@@ -104,6 +92,7 @@ export function App() {
   useIPCListeners();
   usePaletteShortcut();
   useTerminalShortcuts();
+  useHistoryShortcuts();
 
   const activeProjectPath = useAppStore((s) => s.activeProjectPath);
   const whatsNew = useAppStore((s) => s.whatsNew);
@@ -141,6 +130,8 @@ export function App() {
     hydrateTerminalFont();
   }, []);
 
+  useEffect(() => listenForZoom(), []);
+
   // Hydrate the ready-audio toggle so notifyReady reads it without an async call.
   useEffect(() => {
     hydrateNotificationSettings();
@@ -161,6 +152,7 @@ export function App() {
   useEffect(() => installCliTerminalListener(), []);
 
   useEffect(() => installCliAskListener(), []);
+  useEffect(() => listenForDecisions(), []);
 
   useEffect(() => installHookStatusListener(), []);
 
@@ -184,11 +176,10 @@ export function App() {
       // exactly where they were. (ResumeBanner uses the same live-PTY check to
       // stay silent in that case.)
       const pendingSnapshot = await window.api.globalSettings.get('lastSession:snapshot');
-      const hasResumable = !!pendingSnapshot && pendingSnapshot.length > 0;
 
       let snapshotPtysAlive = false;
       let snapshot: LastSessionSnapshot | null = null;
-      if (hasResumable) {
+      if (pendingSnapshot) {
         try {
           snapshot = JSON.parse(pendingSnapshot) as LastSessionSnapshot;
           const snapPtyIds = new Set((snapshot.terminals ?? []).map((t) => t.ptyId).filter(Boolean));
@@ -205,11 +196,15 @@ export function App() {
       await Promise.all([
         useAppStore.getState().loadHomeRecents(),
         hydrateUIPreferences(),
-        reconnectOrphanedSessions(),
+        reconnectOrphanedSessions().then(() => reconnectChatSessions()),
       ]);
+      if (snapshot) await restoreProjectChats(snapshot);
+      const offered = (snapshot?.terminals ?? []).filter((t) => !isProjectChat(t));
+      const hasResumable = offered.length > 0;
+      if (hasResumable && !snapshotPtysAlive) carryIntoSnapshot(offered);
 
       // As read at launch: the reconnect's saves rewrite the snapshot before views are back.
-      if (snapshot && snapshotPtysAlive) rememberSnapshotViews(snapshot);
+      if (snapshot && (snapshotPtysAlive || !hasResumable)) rememberSnapshotViews(snapshot);
       if (!hasResumable || snapshotPtysAlive) {
         const restored = restoredSelection(await window.api.globalSettings.get('lastActiveView'), projects);
         if (restored) useAppStore.getState().select(restored);
@@ -322,6 +317,7 @@ export function App() {
       <GlobalRunHookDialog />
       <GlobalMissingWorktreeDialog />
       <GlobalEditorHookDialog />
+      <ConfirmPrompts />
       <CommandPalette />
     </div>
   );

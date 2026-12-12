@@ -6,23 +6,24 @@ import { SandboxProfileRow } from './SandboxProfileRow';
 import { CustomLauncherRow } from './CustomLauncherRow';
 import { CARD } from './sandboxStyles';
 
-const CLI_ACCESS: Record<SandboxCliAccess, { label: string; detail: string; option: string }> = {
+const CLI_ACCESS: Record<SandboxCliAccess, { label: string; detail: string }> = {
   read: {
-    label: 'Read only',
-    detail: 'Sandboxed commands can read their task, draft comments, and ask you to run a command.',
-    option: 'Read its task, draft comments, ask you to run a command',
+    label: 'View',
+    detail:
+      "Sees its own task and the project's pull requests and issues. Can draft comments and ask you to run things.",
   },
   task: {
-    label: 'Its own task',
-    detail: 'Sandboxed commands can also edit and move their task, add to-do tasks, and read its terminals.',
-    option: 'Also edit and move its task, add to-dos, read its terminals',
+    label: 'Own task',
+    detail: 'What View allows, plus moving, renaming and describing its own task and adding to-dos.',
   },
   all: {
-    label: 'Everything',
-    detail: 'Sandboxed commands can make Ouijit run anything on the host.',
-    option: 'Run anything on the host through Ouijit',
+    label: 'Whole board',
+    detail:
+      'What View allows, plus starting and moving tasks across projects. Anything outside its sandbox waits for you.',
   },
 };
+
+const CHAT_VIEW_DETAIL = 'Sees every project. Can draft comments and ask you to run things.';
 
 export function SandboxSection({ projectPath }: { projectPath: string }) {
   const config = useProjectConfig(projectPath);
@@ -45,6 +46,7 @@ export function SandboxSection({ projectPath }: { projectPath: string }) {
           </div>
         </div>
         <QuietPicker<SandboxProviderId>
+          inSettings
           label="Default"
           value={defaultSandbox}
           options={SANDBOX_PROVIDER_IDS}
@@ -54,22 +56,39 @@ export function SandboxSection({ projectPath }: { projectPath: string }) {
       </div>
       <SandboxProfileRow projectPath={projectPath} />
       <CustomLauncherRow projectPath={projectPath} />
-      <div className="flex items-center gap-4 px-4 py-3">
-        <div className="min-w-0 flex-1">
-          <div className="text-sm text-text-primary">Ouijit CLI access</div>
-          <div className={`mt-0.5 text-xs ${cliAccess === 'all' ? 'text-error' : 'text-text-tertiary'}`}>
-            {CLI_ACCESS[cliAccess].detail}
-          </div>
-        </div>
-        <QuietPicker<SandboxCliAccess>
-          label="Ouijit CLI access"
-          value={cliAccess}
-          options={['read', 'task', 'all']}
-          optionLabel={(level) => CLI_ACCESS[level].label}
-          optionDetail={(level) => CLI_ACCESS[level].option}
-          onChange={(level) => void setSandboxCliAccess(projectPath, level)}
-        />
+      <CliAccessRow value={cliAccess} onChange={(level) => void setSandboxCliAccess(projectPath, level)} />
+    </div>
+  );
+}
+
+export function CliAccessRow({
+  value,
+  onChange,
+  levels = ['read', 'task', 'all'],
+  forChat = false,
+}: {
+  value: SandboxCliAccess;
+  onChange: (level: SandboxCliAccess) => void;
+  levels?: SandboxCliAccess[];
+  forChat?: boolean;
+}) {
+  const detail = (level: SandboxCliAccess) =>
+    forChat && level === 'read' ? CHAT_VIEW_DETAIL : CLI_ACCESS[level].detail;
+  return (
+    <div className="flex items-center gap-4 px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <div className="text-sm text-text-primary">Ouijit CLI access</div>
+        <div className="mt-0.5 text-xs text-text-tertiary">{detail(value)}</div>
       </div>
+      <QuietPicker<SandboxCliAccess>
+        inSettings
+        label="Ouijit CLI access"
+        value={value}
+        options={levels}
+        optionLabel={(level) => CLI_ACCESS[level].label}
+        optionDetail={detail}
+        onChange={onChange}
+      />
     </div>
   );
 }

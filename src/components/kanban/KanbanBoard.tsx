@@ -20,7 +20,6 @@ import type {
   TaskWithWorkspace,
   TaskStatus,
   HookType,
-  ProjectHooks,
   SandboxBackendId,
   SandboxProviderId,
   ScriptHook,
@@ -33,14 +32,18 @@ import { OnboardingPanel } from './OnboardingPanel';
 import { KanbanShellBar } from './KanbanShellBar';
 import { focusKanbanAddInput } from './KanbanAddInput';
 import { STATUS_LABELS } from './statusLabels';
+import { trashTasks } from './trashTasks';
 import { useAppStore } from '../../stores/appStore';
 import { useUIStore } from '../../stores/uiStore';
 import { HookConfigDialog } from '../dialogs/HookConfigDialog';
 import { CombinedHookConfigDialog } from '../dialogs/CombinedHookConfigDialog';
+import { ChatHookDialog } from '../dialogs/ChatHookDialog';
+import { isChatHookType, type ChatHookType } from '../../chat/preferences';
+import { useBoardHooks } from './boardHooks';
 import { ensureWorktree } from '../../services/worktreeRecovery';
 import { Icon } from '../terminal/Icon';
 import { buildChainMap, isDescendantOf } from '../../utils/taskChain';
-import { focusTerminal, openTaskShell } from '../navigation';
+import { focusTerminal, openTaskSessionIn, openTaskShell } from '../navigation';
 
 const COLUMN_ORDER: TaskStatus[] = ['todo', 'in_progress', 'in_review', 'done'];
 const COLUMNS: { status: TaskStatus; label: string }[] = COLUMN_ORDER.map((status) => ({
@@ -68,7 +71,6 @@ const customCollision: CollisionDetection = (args) => {
   return rectIntersection(args);
 };
 
-const NO_HOOKS: ProjectHooks = {};
 const NO_BACKENDS: SandboxBackendId[] = [];
 
 interface KanbanBoardProps {
@@ -82,11 +84,12 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
   const [activeTask, setActiveTask] = useState<TaskWithWorkspace | null>(null);
   const activeBadgeDrag = useProjectStore((s) => s.activeBadgeDrag);
   const config = useProjectConfig(projectPath);
-  const projectHooks = config?.hooks ?? NO_HOOKS;
+  const { opensAsChat, terminalHooks: projectHooks, hasHook } = useBoardHooks(projectPath);
   const availableSandboxProviders = config?.availableSandboxProviders ?? NO_BACKENDS;
   const [hookDialog, setHookDialog] = useState<
     | { mode: 'single'; hookType: HookType; existingHook?: ScriptHook }
     | { mode: 'combined'; start?: ScriptHook; continue?: ScriptHook }
+    | { mode: 'chat'; hookType: ChatHookType }
     | null
   >(null);
 
@@ -371,15 +374,10 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
       if (droppedOnTrash) {
         setActiveTask(null);
         if (multiDragTasks) {
-          await Promise.allSettled(multiDragTasks.map((n) => window.api.task.trash(projectPath, n)));
-          loadTasks(projectPath);
+          await trashTasks(projectPath, multiDragTasks);
           useProjectStore.getState().clearSelection();
-          useProjectStore.getState().addToast(`Moved ${multiDragTasks.length} tasks to trash`, 'success');
         } else {
-          const taskNum = parseInt(activeId.replace('task-', ''), 10);
-          await window.api.task.trash(projectPath, taskNum);
-          loadTasks(projectPath);
-          useProjectStore.getState().addToast('Task moved to trash', 'success');
+          await trashTasks(projectPath, [parseInt(activeId.replace('task-', ''), 10)]);
         }
         return;
       }
@@ -511,7 +509,9 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
 
   const handleOpenTerminal = useCallback(
     async (task: TaskWithWorkspace, sandboxProvider?: SandboxProviderId) => {
-      if (await openTaskShell(projectPath, task, { mode: 'resume', sandboxProvider })) onTerminalOpened();
+      const open = openTaskSessionIn(projectPath, task.taskNumber, sandboxProvider);
+      if (open) void focusTerminal(open, { projectPath });
+      else if (await openTaskShell(projectPath, task, { mode: 'resume', sandbox: sandboxProvider })) onTerminalOpened();
     },
     [projectPath, onTerminalOpened],
   );
@@ -543,14 +543,17 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
 
   const handleConfigureHook = useCallback(
     (hookTypes: HookType[]) => {
-      if (hookTypes.length === 2 && hookTypes.includes('start') && hookTypes.includes('continue')) {
+      const chatHook = hookTypes.find(isChatHookType);
+      if (chatHook && opensAsChat) {
+        setHookDialog({ mode: 'chat', hookType: chatHook });
+      } else if (hookTypes.length === 2 && hookTypes.includes('start') && hookTypes.includes('continue')) {
         setHookDialog({ mode: 'combined', start: projectHooks.start, continue: projectHooks.continue });
       } else {
         const hookType = hookTypes[0];
         setHookDialog({ mode: 'single', hookType, existingHook: projectHooks[hookType] });
       }
     },
-    [projectHooks],
+    [projectHooks, opensAsChat],
   );
 
   const handleHookDialogClose = useCallback(() => setHookDialog(null), []);
@@ -570,7 +573,7 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
       }}
     >
       <div
-        className="kanban-board glass-bevel fixed top-[82px] bottom-4 z-[140] flex flex-col opacity-100 rounded-[14px] overflow-hidden border border-bezel-panel"
+        className="kanban-board glass-bevel fixed top-[var(--content-top)] bottom-4 z-[140] flex flex-col opacity-100 rounded-[14px] overflow-hidden border border-bezel-panel"
         style={{
           left: 'calc(var(--sidebar-offset, 0px) + 16px)',
           right: showTrash ? 144 : 16,
@@ -586,6 +589,9 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
             existingHook={hookDialog.existingHook}
             onClose={handleHookDialogClose}
           />
+        )}
+        {hookDialog?.mode === 'chat' && (
+          <ChatHookDialog projectPath={projectPath} hookType={hookDialog.hookType} onClose={handleHookDialogClose} />
         )}
         {hookDialog?.mode === 'combined' && (
           <CombinedHookConfigDialog
@@ -603,9 +609,9 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
         <div className="flex flex-1 min-h-0" style={{ overflowX: 'auto', overflowY: 'hidden' }}>
           {COLUMNS.map((col) => {
             const hookActive =
-              (col.status === 'in_progress' && !!(projectHooks.start || projectHooks.continue)) ||
-              (col.status === 'in_review' && !!projectHooks.review) ||
-              (col.status === 'done' && !!projectHooks.done);
+              (col.status === 'in_progress' && (hasHook('start') || hasHook('continue'))) ||
+              (col.status === 'in_review' && hasHook('review')) ||
+              (col.status === 'done' && hasHook('done'));
 
             return (
               <KanbanColumn
@@ -693,7 +699,7 @@ const KanbanTrashZone = forwardRef<HTMLDivElement, { visible: boolean; isOver: b
         if (typeof ref === 'function') ref(node);
         else if (ref) ref.current = node;
       }}
-      className="fixed top-[82px] right-4 bottom-4 z-[140] flex flex-col items-center justify-center gap-2 overflow-hidden rounded-[14px]"
+      className="fixed top-[var(--content-top)] right-4 bottom-4 z-[140] flex flex-col items-center justify-center gap-2 overflow-hidden rounded-[14px]"
       style={{
         width: visible ? 120 : 0,
         opacity: visible ? 1 : 0,

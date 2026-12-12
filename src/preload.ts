@@ -2,6 +2,8 @@
 // https://www.electronjs.org/docs/latest/tutorial/process-model#preload-scripts
 
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { HomeChatState, TaskRef, WakeEvent } from './chat/preferences';
+import type { AskRunEnd, Decision, DecisionChoice } from './ask';
 import type { IpcInvokeContract, IpcSendContract, IpcPushContract } from './ipc/contract';
 import type { DiffDefaults } from './git';
 import type {
@@ -46,6 +48,8 @@ import type { LensInput } from './lens/config';
 import type { SaveDiffNoteInput } from './diffNotes';
 import type { DiffLensTarget } from './lens/worktreeSubject';
 import type { LensChangedPayload } from './lens/subjectKeys';
+import type { ChatAgentId, ChatAnswer, ChatAttachment, McpAction, SequencedChatEvent } from './chat/model';
+import type { ChatDelivery, ChatStartOptions } from './chat/startOptions';
 
 // ── Typed IPC helpers ───────────────────────────────────────────────────────
 // These ensure channel names, argument types, and return types are all
@@ -165,12 +169,68 @@ contextBridge.exposeInMainWorld('api', {
     },
   },
 
+  chat: {
+    probe: (agent: ChatAgentId) => typedInvoke('chat:probe', agent),
+    start: (options: ChatStartOptions) => typedInvoke('chat:start', options),
+    snapshot: (id: string) => typedInvoke('chat:snapshot', id),
+    listLive: () => typedInvoke('chat:list-live'),
+    since: (id: string, seq: number) => typedInvoke('chat:since', id, seq),
+    latestForTask: (projectPath: string, taskId: number) => typedInvoke('chat:latest-for-task', projectPath, taskId),
+    cardChats: (projectPath: string) => typedInvoke('chat:card-chats', projectPath),
+    prompt: (
+      id: string,
+      input: { text: string; attachments?: ChatAttachment[]; typed?: boolean },
+      delivery: ChatDelivery = 'auto',
+    ) => typedInvoke('chat:prompt', id, input, delivery),
+    answer: (id: string, requestId: string, answer: ChatAnswer) => typedInvoke('chat:answer', id, requestId, answer),
+    interrupt: (id: string) => typedInvoke('chat:interrupt', id),
+    attachmentPreview: (path: string) => typedInvoke('chat:attachment-preview', path),
+    attachmentSize: (path: string) => typedInvoke('chat:attachment-size', path),
+    setModel: (id: string, model: string) => typedInvoke('chat:set-model', id, model),
+    setEffort: (id: string, effort: string) => typedInvoke('chat:set-effort', id, effort),
+    mcp: (id: string, action: McpAction) => typedInvoke('chat:mcp', id, action),
+    setMode: (id: string, mode: string) => typedInvoke('chat:set-mode', id, mode),
+    rewind: (id: string, userMessageId: string) => typedInvoke('chat:rewind', id, userMessageId),
+    compact: (id: string) => typedInvoke('chat:compact', id),
+    stopBackground: (id: string, taskId: string) => typedInvoke('chat:stopBackground', id, taskId),
+    backgroundOutput: (id: string, taskId: string) => typedInvoke('chat:backgroundOutput', id, taskId),
+    fork: (id: string) => typedInvoke('chat:fork', id),
+    stop: (id: string) => typedInvoke('chat:stop', id),
+    unfollow: (subject: string) => typedInvoke('chat:unfollow', subject),
+    trash: (id: string) => typedInvoke('chat:trash', id),
+    restore: (id: string) => typedInvoke('chat:restore', id),
+    onEvent: (callback: (sessionId: string, event: SequencedChatEvent) => void) => typedListen('chat:event', callback),
+    onWanted: (callback: (sessionId: string) => void) => typedListen('chat:wanted', callback),
+  },
+
+  homeChat: {
+    start: () => typedInvoke('homeChat:start'),
+    restart: () => typedInvoke('homeChat:restart'),
+    reconfigure: () => typedInvoke('homeChat:reconfigure'),
+    wake: (event: WakeEvent | null, text: string, note: string, about?: TaskRef | null) =>
+      typedInvoke('homeChat:wake', event, text, note, about ?? null),
+    create: (id?: string) => typedInvoke('homeChat:new', id),
+    switch: (id: string) => typedInvoke('homeChat:switch', id),
+    list: () => typedInvoke('homeChat:list'),
+    dir: () => typedInvoke('homeChat:dir'),
+    rename: (id: string, title: string) => typedInvoke('homeChat:rename', id, title),
+    delete: (id: string) => typedInvoke('homeChat:delete', id),
+    restore: (id: string) => typedInvoke('homeChat:restore', id),
+    onChanged: (callback: (state: HomeChatState) => void) => typedListen('homeChat:changed', callback),
+  },
+
+  trash: {
+    list: () => typedInvoke('trash:list'),
+    purgeTask: (projectPath: string, taskNumber: number) => typedInvoke('trash:purge-task', projectPath, taskNumber),
+    purgeChat: (id: string) => typedInvoke('trash:purge-chat', id),
+    empty: () => typedInvoke('trash:empty'),
+  },
+
   worktree: {
     validateBranchName: (projectPath: string, branchName: string) =>
       typedInvoke('worktree:validate-branch-name', projectPath, branchName),
     generateBranchName: (projectPath: string, name: string) =>
       typedInvoke('worktree:generate-branch-name', projectPath, name),
-    remove: (projectPath: string, worktreePath: string) => typedInvoke('worktree:remove', projectPath, worktreePath),
     list: (projectPath: string) => typedInvoke('worktree:list', projectPath),
     getDiff: (projectPath: string, worktreeBranch: string, targetBranch?: string) =>
       typedInvoke('worktree:get-diff', projectPath, worktreeBranch, targetBranch),
@@ -196,8 +256,12 @@ contextBridge.exposeInMainWorld('api', {
     setStatus: (projectPath: string, taskNumber: number, status: TaskStatus) =>
       typedInvoke('task:set-status', projectPath, taskNumber, status),
     trash: (projectPath: string, taskNumber: number) => typedInvoke('task:trash', projectPath, taskNumber),
+    trashRisk: (projectPath: string, taskNumber: number) => typedInvoke('task:trash-risk', projectPath, taskNumber),
+    restore: (projectPath: string, taskNumber: number) => typedInvoke('task:restore', projectPath, taskNumber),
     setMergeTarget: (projectPath: string, taskNumber: number, mergeTarget: string) =>
       typedInvoke('task:set-merge-target', projectPath, taskNumber, mergeTarget),
+    setSurface: (projectPath: string, taskNumber: number, surface: 'terminal' | 'chat') =>
+      typedInvoke('task:set-surface', projectPath, taskNumber, surface),
     setName: (projectPath: string, taskNumber: number, name: string) =>
       typedInvoke('task:set-name', projectPath, taskNumber, name),
     setDescription: (projectPath: string, taskNumber: number, description: string) =>
@@ -228,6 +292,10 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   onFullscreenChange: (callback: (isFullscreen: boolean) => void) => typedListen('fullscreen-change', callback),
+  onNavigate: (callback: (direction: 'back' | 'forward') => void) => typedListen('navigate', callback),
+  onZoom: (callback: (direction: import('./types').ZoomDirection, windowLevel: number) => void) =>
+    typedListen('zoom', callback),
+  zoomWindow: (direction: import('./types').ZoomDirection) => typedInvoke('window:zoom', direction),
 
   agentHooks: {
     onStatus: (callback: (ptyId: string, status: string) => void) => typedListen('agent-hook-status', callback),
@@ -244,6 +312,7 @@ contextBridge.exposeInMainWorld('api', {
     checkFilesExist: (workspaceRoot: string, filePaths: string[]) =>
       typedInvoke('plan:check-files-exist', workspaceRoot, filePaths),
     pickFile: (defaultPath?: string) => typedInvoke('plan:pick-file', defaultPath),
+    listFiles: (dir: string) => typedInvoke('plan:list-files', dir),
   },
 
   cliPanels: {
@@ -265,6 +334,13 @@ contextBridge.exposeInMainWorld('api', {
   cliAsks: {
     onOp: (callback: (op: CliAskOp) => void) => typedListen('cli:ask-op', callback),
     respond: (requestId: number, response: CliAskResponse) => typedInvoke('cli-asks:respond', requestId, response),
+    ended: (askId: string, run: AskRunEnd) => typedInvoke('cli-asks:ended', askId, run),
+  },
+
+  decisions: {
+    list: () => typedInvoke('decisions:list'),
+    decide: (id: string, choice: DecisionChoice) => typedInvoke('decisions:decide', id, choice),
+    onChange: (callback: (decisions: Decision[]) => void) => typedListen('decisions:changed', callback),
   },
 
   globalSettings: {
@@ -299,6 +375,7 @@ contextBridge.exposeInMainWorld('api', {
   ) => typedListen('cli-change', callback),
 
   onCliThemeChanged: (callback: () => void) => typedListen('cli:theme-changed', callback),
+  onCliChatSettingsChanged: (callback: () => void) => typedListen('cli:chat-settings-changed', callback),
 
   onCliTaskStarted: (
     callback: (

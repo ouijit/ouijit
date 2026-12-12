@@ -30,7 +30,7 @@ import Docs from '../../layouts/Docs.astro';
     <tbody>
       <tr><td><code>OUIJIT_API_URL</code></td><td>Base URL of the local REST API the CLI talks to. Unset outside Ouijit terminals, so scripts can detect the environment.</td></tr>
       <tr><td><code>OUIJIT_API_TOKEN</code></td><td>Bearer token scoped to this terminal session.</td></tr>
-      <tr><td><code>OUIJIT_PTY_ID</code></td><td>This terminal's id. Every command that takes a <code>[pty-id]</code> defaults to it.</td></tr>
+      <tr><td><code>OUIJIT_SESSION_ID</code></td><td>This terminal's id. Every command that takes a <code>[session-id]</code> defaults to it.</td></tr>
     </tbody>
   </table>
   <p><a href="/docs/hooks/#hook-environment">Hooks</a> also get <code>OUIJIT_TASK_*</code> context.</p>
@@ -52,10 +52,10 @@ ouijit task set-status "$TASK" in_review --skip-hook</code></pre>
   <h2>Open panels beside the terminal</h2>
   <p>
     An agent can put its plan or its running app next to its own terminal. Both commands default to the current
-    terminal via <code>OUIJIT_PTY_ID</code>:
+    terminal via <code>OUIJIT_SESSION_ID</code>:
   </p>
-  <pre class="glass-bevel"><code>ouijit markdown add ./plan.md
-ouijit preview add http://localhost:3000</code></pre>
+  <pre class="glass-bevel"><code>ouijit panel open markdown ./plan.md
+ouijit panel open browser http://localhost:3000</code></pre>
 
   <h2>Review without posting</h2>
   <p>
@@ -90,8 +90,8 @@ ouijit linear draft add $ISSUE --origin claude \
     Inside a <a href="/docs/sandbox/">sandbox</a>, <code>ouijit</code> can do what the project's <a
     href="/docs/sandbox/#cli">Ouijit CLI access</a> allows. By default it can read its own task and diff notes,
     stage comments, and print links. On its own terminal it can read the screen, set tags, read panels and open
-    markdown from its worktree. At Its own task it can also move, rename and describe its task. At Everything it
-    can do what a host terminal can. At any level it can <a href="/docs/cli/#ask">ask the user to run a
+    markdown from its worktree. At Own task it can also move, rename and describe its task. At Whole board it
+    can start, move and message tasks across your projects, with what it starts running in its own sandbox. At any level it can <a href="/docs/cli/#ask">ask the user to run a
     command</a> outside the sandbox, which runs only when they press Run. A hook that would run on the host
     waits for the user even with <code>--run-hook</code>. Pull request drafts written from a sandbox are stamped
     with a <code>sandbox</code> origin the caller cannot forge. Under the Custom sandbox, whether

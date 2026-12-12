@@ -23,6 +23,8 @@ export interface TaskMetadata {
    * works offline. Provider-neutral: nothing about it is Linear's.
    */
   suggestedBranch?: string;
+  /** What the task last opened as. Its hooks are that surface's. */
+  surface?: 'terminal' | 'chat';
 }
 
 export interface TaskWithWorkspace {
@@ -47,4 +49,5 @@ export interface TaskWithWorkspace {
   linearIssueIdentifier?: string;
   /** The branch the task should start on, captured when it was created. */
   suggestedBranch?: string;
+  surface?: 'terminal' | 'chat';
 }

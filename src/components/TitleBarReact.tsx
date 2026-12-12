@@ -1,10 +1,12 @@
 import { useAppStore, selectIsCloning, type ProjectPage } from '../stores/appStore';
+import { currentHomeChatTitle, useHomeChatStore } from '../stores/homeChatStore';
+import { UNTITLED_CHAT } from '../chat/preferences';
 import { useProjectStore } from '../stores/projectStore';
 import { useUIStore } from '../stores/uiStore';
 import { LIST_TITLES, usePanelStore } from '../stores/panelStore';
 import { projectIconColor, getInitials } from '../utils/projectIcon';
 import { Icon } from './terminal/Icon';
-import { openShell } from './navigation';
+import { openProjectChat, openShell } from './navigation';
 import { useProjectFlags } from '../stores/experimentalStore';
 import { openTaskComposer } from '../utils/openTaskComposer';
 import { Tooltip } from './ui/Tooltip';
@@ -20,6 +22,8 @@ import {
 } from '../stores/terminalStore';
 import { showInListOrder } from './sidebar/SidebarRows';
 import { useSidebarShown } from './sidebar/sidebarShown';
+import { PanelsAway } from './terminal/PanelTabs';
+import { HistoryArrows } from './HistoryArrows';
 
 const isMac = navigator.platform.toLowerCase().includes('mac');
 
@@ -34,6 +38,12 @@ const iconButton =
   'w-9 h-9 flex items-center justify-center rounded-[10px] text-text-secondary transition-colors duration-150 hover:bg-background-secondary hover:text-text-primary [&>svg]:w-5 [&>svg]:h-5';
 const raisedButton =
   'w-9 h-9 flex items-center justify-center bg-background-secondary glass-bevel relative border border-bezel rounded-[14px] text-text-secondary transition-all duration-150 ease-out ml-3 [-webkit-app-region:no-drag] hover:bg-background-tertiary hover:text-text-primary [&>svg]:w-5 [&>svg]:h-5';
+
+/** Two raised buttons as one, for actions that are the same thing in two forms. */
+const raisedGroup =
+  'h-9 flex items-center bg-background-secondary glass-bevel relative border border-bezel rounded-[14px] overflow-hidden ml-3 [-webkit-app-region:no-drag]';
+const joinedButton =
+  'w-9 h-full flex items-center justify-center text-text-secondary transition-all duration-150 ease-out hover:bg-background-tertiary hover:text-text-primary [&>svg]:w-5 [&>svg]:h-5';
 
 /** What the stack on screen holds: one task by name, a whole project or tag, or a count. */
 function useShownStackName(): string | null {
@@ -88,16 +98,23 @@ export function TitleBar() {
   const stackName = useShownStackName();
   const listView = usePanelStore((s) => s.listView);
   const pageTitle = (page: ProjectPage) => (page === 'pull-requests' ? LIST_TITLES[listView] : PAGE_TITLES[page]);
-  const page = selection.kind === 'page' && !cloning ? pageTitle(selection.page) : stackName;
+  const page =
+    selection.kind === 'page' && !cloning ? pageTitle(selection.page) : selection.kind === 'chat' ? 'Chat' : stackName;
   const showsTerminal = selection.kind === 'terminal';
   const onBoard = selection.kind === 'page' && selection.page === 'board' && !cloning;
   const hasTerminals = useTerminalStore(
     (s) => project != null && (s.terminalsByProject[project.path]?.length ?? 0) > 0,
   );
   const onSettings = selection.kind === 'app-settings' || (selection.kind === 'page' && selection.page === 'settings');
-  const offersCreation = !cloning && !onSettings;
+  const onChat = selection.kind === 'chat';
+  const chatTitle = useHomeChatStore((s) => currentHomeChatTitle(s)) ?? UNTITLED_CHAT;
+  const currentChat = useHomeChatStore((s) => s.currentId);
+  const offersCreation = !cloning && !onSettings && !onChat;
+  const chatEnabled = useHomeChatStore((s) => s.enabled);
   // With the sidebar out of the way the traffic lights sit over the title bar.
-  const leftPad = !sidebarShown && !sidebarRevealed && isMac && !fullscreen ? 88 : 16;
+  // Settings takes the whole window, sidebar and all.
+  const sidebarAway = onSettings || (!sidebarShown && !sidebarRevealed);
+  const leftPad = sidebarAway && isMac && !fullscreen ? 88 : 16;
 
   return (
     <header
@@ -114,7 +131,7 @@ export function TitleBar() {
         className={`box-content h-9 flex items-center gap-2 ${isMac ? 'pt-4' : 'pt-2'} pb-2 pr-4 transition-[padding-left] duration-200`}
         style={{ paddingLeft: `calc(var(--sidebar-offset, 0px) + ${leftPad}px)` }}
       >
-        {!sidebarShown && (
+        {!sidebarShown && !onSettings && (
           <div className="flex items-center h-9 shrink-0 [-webkit-app-region:no-drag]">
             <Tooltip text="Show sidebar" placement="bottom-start">
               <button
@@ -128,7 +145,20 @@ export function TitleBar() {
             </Tooltip>
           </div>
         )}
-        {project && (
+        {sidebarAway && <HistoryArrows />}
+        {onChat && (
+          <div className="flex items-center ml-1.5 min-w-0">
+            <span className="text-[15px] font-semibold text-text-primary leading-none tracking-tight truncate">
+              {chatTitle}
+            </span>
+          </div>
+        )}
+        {onSettings && (
+          <div className="flex items-center ml-1.5 min-w-0">
+            <span className="text-[15px] font-semibold text-text-primary leading-none tracking-tight">Settings</span>
+          </div>
+        )}
+        {project && !onChat && !onSettings && (
           <div className="flex items-center gap-3 ml-1.5 min-w-0">
             <div
               className="w-8 h-8 shrink-0 overflow-hidden rounded-md flex items-center justify-center text-xs font-bold text-white"
@@ -153,6 +183,11 @@ export function TitleBar() {
           </div>
         )}
         <div className="flex-1" />
+        {onChat && currentChat && (
+          <div className="flex items-center [-webkit-app-region:no-drag]">
+            <PanelsAway ptyId={currentChat} />
+          </div>
+        )}
         {showsTerminal && flags.canvas && (
           <Tooltip text={terminalLayout === 'canvas' ? 'Stack' : 'Canvas'} placement="bottom">
             <button
@@ -176,17 +211,36 @@ export function TitleBar() {
             </button>
           </Tooltip>
         )}
-        {offersCreation && (
-          <Tooltip text="New terminal" placement="bottom">
-            <button
-              className={raisedButton}
-              aria-label="New terminal"
-              onClick={async () => openShell(project?.path ?? (await window.api.homePath()))}
-            >
-              <Icon name="terminal" />
-            </button>
-          </Tooltip>
-        )}
+        {offersCreation &&
+          (project && chatEnabled ? (
+            <div className={raisedGroup}>
+              <Tooltip text="New project chat" placement="bottom" referenceClassName="h-full flex">
+                <button
+                  className={joinedButton}
+                  aria-label="New project chat"
+                  onClick={() => void openProjectChat(project.path)}
+                >
+                  <Icon name="chat-circle" />
+                </button>
+              </Tooltip>
+              <div aria-hidden className="w-px h-4 bg-ink/10" />
+              <Tooltip text="New terminal" placement="bottom" referenceClassName="h-full flex">
+                <button className={joinedButton} aria-label="New terminal" onClick={() => void openShell(project.path)}>
+                  <Icon name="terminal" />
+                </button>
+              </Tooltip>
+            </div>
+          ) : (
+            <Tooltip text="New terminal" placement="bottom">
+              <button
+                className={raisedButton}
+                aria-label="New terminal"
+                onClick={async () => openShell(project?.path ?? (await window.api.homePath()))}
+              >
+                <Icon name="terminal" />
+              </button>
+            </Tooltip>
+          ))}
         {project && offersCreation && (
           <Tooltip text="New task" placement="bottom">
             <button className={raisedButton} aria-label="New task" onClick={() => openTaskComposer()}>

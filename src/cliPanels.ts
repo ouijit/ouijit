@@ -10,9 +10,9 @@
  * timeout here means the window itself is not answering.
  *
  * These ops are the only way a panel appears without a click, and they always
- * reflect what's on screen. `ouijit tag`, `terminal` and `ask` cross the same
- * bridge on channels of their own, since tags, the xterm buffer and the queue
- * live there too.
+ * reflect what's on screen. `ouijit tag`, `terminal` and an approved `ask`
+ * cross the same bridge on channels of their own, since tags, the xterm buffer
+ * and runners live there too.
  */
 
 import { BrowserWindow, ipcMain } from 'electron';
@@ -118,15 +118,12 @@ export function cliTerminalRequest(op: Omit<CliTerminalOp, 'requestId'>): Promis
   });
 }
 
-/** How long `ask run --wait` holds its request open before answering that the run is still pending. */
-const ASK_WAIT_MS = 10 * 60_000;
-
-export function cliAskRequest(op: Omit<CliAskOp, 'requestId'>): Promise<CliAskResponse> {
-  return request(
-    (window, requestId) => typedPush(window, 'cli:ask-op', { requestId, ...op }),
-    { fromPtyId: op.fromPtyId, action: 'ask' },
-    op.ask.wait ? { ms: ASK_WAIT_MS, response: { ok: true, answer: { status: 'pending' } } } : undefined,
-  );
+/** Start an ask the user approved in a runner on its card; the window reports the run's end on its own. */
+export function cliAskRunRequest(op: Omit<CliAskOp, 'requestId'>): Promise<CliAskResponse> {
+  return request((window, requestId) => typedPush(window, 'cli:ask-op', { requestId, ...op }), {
+    fromPtyId: op.fromPtyId,
+    action: 'ask-run',
+  });
 }
 
 export function cliTagRequest(op: Omit<CliTagOp, 'requestId'>): Promise<CliTagResponse> {

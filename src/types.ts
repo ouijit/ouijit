@@ -9,8 +9,21 @@ import type {
   BranchInfo,
   DiffBases,
 } from './git';
-import type { TaskWorktreeResult, WorktreeInfo, WorktreeRemoveResult, CheckWorktreeResult } from './worktree';
+import type { TaskWorktreeResult, WorktreeInfo, CheckWorktreeResult } from './worktree';
 import type { AnalysisOverview, DiffSignals } from './analysis/types';
+import type {
+  ChatAgentId,
+  ChatAnswer,
+  ChatAttachment,
+  ChatSessionInfo,
+  ChatSnapshot,
+  McpAction,
+  SequencedChatEvent,
+  CardChatSummary,
+} from './chat/model';
+import type { DriverProbe } from './agents';
+import type { ChatDelivery, ChatStartOptions } from './chat/startOptions';
+import type { HomeChatState, TaskRef, WakeEvent } from './chat/preferences';
 import type {
   RepoIdentity,
   GithubAvailability,
@@ -47,14 +60,19 @@ import type {
   LinearScope,
 } from './linear/types';
 import type { DiffNote, SaveDiffNoteInput } from './diffNotes';
+import type { TaskPurgeResult, TaskRestoreResult, TaskTrashResult, TaskTrashRisk, TrashContents } from './trashTypes';
+import type { MarkdownFile } from './markdownFiles';
 import type { DiffLensTarget } from './lens/worktreeSubject';
 import type { LensChangedPayload } from './lens/subjectKeys';
 import type { LensInput, LensSummary } from './lens/lensTypes';
 import type { StoredLens } from './lens/readLens';
 import type { TaskStatus } from './db/repos/taskRepo';
 import type { TaskWithWorkspace } from './taskTypes';
+import type { AskRun, AskRunEnd, Decision, DecisionChoice } from './ask';
 import type {
   SandboxProviderId,
+  SandboxPlacement,
+  SandboxSpec,
   SandboxProviderStatus,
   NonoProfile,
   CustomSandboxConfig,
@@ -63,6 +81,8 @@ import type {
 } from './sandbox/types';
 import type { HookType, ProjectSettings, ScriptHook } from './projectSettings';
 import type { HookStatus, HookStatusEntry } from './hookStatus';
+export type { AskAnswer, AskRun, AskRunEnd, AskState, Decision, DecisionChoice } from './ask';
+export { askPlace, askVerb } from './ask';
 
 export type {
   GitStatus,
@@ -82,12 +102,14 @@ export type {
   DiffBaseRef,
   DiffBases,
 } from './git';
-export type { TaskWorktreeResult, WorktreeInfo, WorktreeRemoveResult, CheckWorktreeResult } from './worktree';
+export type { TaskWorktreeResult, WorktreeInfo, CheckWorktreeResult } from './worktree';
 export type { TaskStatus } from './db/repos/taskRepo';
 export type { TaskMetadata, TaskWithWorkspace } from './taskTypes';
 export type {
   SandboxProviderId,
   SandboxBackendId,
+  SandboxPlacement,
+  SandboxSpec,
   SandboxProviderStatus,
   NonoProfile,
   CustomSandboxConfig,
@@ -102,6 +124,7 @@ export {
   SANDBOXABLE_HOOK_TYPES,
   isActiveSandbox,
   isSandboxProviderId,
+  placementProvider,
   defaultSandboxSettingKey,
   runnerSandboxSettingKey,
   sandboxCliAccessSettingKey,
@@ -155,16 +178,18 @@ export type {
 export const SNAPSHOT_KEY = 'lastSession:snapshot';
 
 export interface SnapshotPanel {
-  kind: 'runner' | 'webPreview' | 'plan';
+  kind: 'runner' | 'browser' | 'plan';
   /** runner */
   scriptName?: string | null;
   scriptCommand?: string | null;
   source?: 'hook' | 'script';
   restartIfRunning?: boolean;
-  sandboxProvider?: SandboxProviderId;
+  /** A backend, or the spec the runner's session resolved to. */
+  sandboxProvider?: SandboxPlacement;
   env?: Record<string, string>;
   private?: boolean;
-  /** webPreview (only user-set URLs are persisted) */
+  shell?: boolean;
+  /** browser (only user-set URLs are persisted) */
   url?: string | null;
   /** plan */
   planPath?: string | null;
@@ -187,7 +212,7 @@ export interface SnapshotTerminalUi {
   // ── Legacy singleton fields (kept optional for back-compat) ──────────
   planPath?: string | null;
   planPanelOpen?: boolean;
-  webPreview?: {
+  browser?: {
     url: string | null;
     panelOpen: boolean;
     fullWidth: boolean;
@@ -209,8 +234,11 @@ export interface SnapshotTerminal {
   taskNumber: number | null;
   worktreePath: string | null;
   worktreeBranch: string | null;
-  /** Sandbox backend for the terminal; omitted/'none' for a host shell. */
-  sandboxProvider?: SandboxProviderId;
+  /** A backend, or the spec its session resolved to; omitted/'none' for a host shell. */
+  sandboxProvider?: SandboxPlacement;
+  /** A chat card comes back as its chat, resuming the conversation under the same id. */
+  surface?: 'chat';
+  chatAgent?: ChatAgentId;
   label: string | null;
   ordinalInProject: number;
   isActiveInProject: boolean;
@@ -264,13 +292,25 @@ export interface CliHookControl {
   hookCommand?: string;
   /** Overrides the hook's own sandbox setting. */
   hookSandbox?: SandboxProviderId;
+  /** What the task opens in, instead of the chat setting. */
+  surface?: 'terminal' | 'chat';
+  /** The chat's agent, instead of the one the project's tasks open with. */
+  agent?: ChatAgentId;
 }
+
+/** A CLI move as the window runs it: absent `sandbox` runs the hook where it or the project says. */
+export type CliMove = Omit<CliHookControl, 'hookSandbox'> & CliCaller & { sandbox?: SandboxPlacement };
+
+/** A hook as a move runs it. A chat hook's command is its script, which may be empty where it has a message. */
+export type MoveHook = ScriptHook & { message?: string };
 
 /** How to run a lifecycle hook: as chosen in its dialog, or decided without one. */
 export interface RunHookResult {
   command: string;
   foreground: boolean;
-  sandbox: SandboxProviderId;
+  sandbox: SandboxPlacement;
+  /** A chat hook's, sent to the task's chat once its command, if any, succeeds. */
+  message?: string;
 }
 
 export interface Script {
@@ -323,9 +363,14 @@ export interface PtySpawnOptions {
   isRunner?: boolean;
   /** Parent PTY ID if this is a runner (for session restoration) */
   parentPtyId?: PtyId;
+  /** The ask a runner runs, which no panel holds. */
+  askId?: string;
   env?: Record<string, string>;
-  /** Which sandbox backend runs this terminal, or omitted/'none' for a host shell. */
-  sandboxProvider?: SandboxProviderId;
+  /** Omitted is a host shell. */
+  sandbox?: SandboxPlacement;
+  /** Reuse a card's id instead of minting one, so a chat card that switches to
+   *  its terminal keeps its tags, panels and CLI identity. The id must not be live. */
+  ptyId?: PtyId;
 }
 
 export interface PtySpawnResult {
@@ -345,6 +390,19 @@ export interface PtyReconnectResult {
   error?: string;
 }
 
+export interface ActiveSession {
+  ptyId: PtyId;
+  projectPath: string;
+  command: string;
+  label: string;
+  taskId?: number;
+  worktreePath?: string;
+  isRunner?: boolean;
+  parentPtyId?: PtyId;
+  askId?: string;
+  sandbox?: SandboxSpec;
+}
+
 export interface PtyAPI {
   spawn(options: PtySpawnOptions): Promise<PtySpawnResult>;
   write(ptyId: PtyId, data: string): void;
@@ -359,16 +417,61 @@ export interface PtyAPI {
   setWindow(): void;
 }
 
-export interface ActiveSession {
-  ptyId: PtyId;
-  projectPath: string;
-  command: string;
-  label: string;
-  taskId?: number;
-  worktreePath?: string;
-  isRunner?: boolean;
-  parentPtyId?: PtyId;
-  sandboxProvider?: SandboxProviderId;
+export interface ChatAPI {
+  probe(agent: ChatAgentId): Promise<DriverProbe>;
+  start(options: ChatStartOptions): Promise<ChatSnapshot>;
+  snapshot(id: string): Promise<ChatSnapshot | null>;
+  listLive(): Promise<ChatSessionInfo[]>;
+  since(id: string, seq: number): Promise<SequencedChatEvent[] | null>;
+  latestForTask(projectPath: string, taskId: number): Promise<ChatSnapshot | null>;
+  cardChats(projectPath: string): Promise<CardChatSummary[]>;
+  prompt(
+    id: string,
+    input: { text: string; attachments?: ChatAttachment[]; typed?: boolean },
+    delivery?: ChatDelivery,
+  ): Promise<string>;
+  answer(id: string, requestId: string, answer: ChatAnswer): Promise<boolean>;
+  interrupt(id: string): Promise<void>;
+  /** An image attachment as a data URL, or null for anything else. */
+  attachmentPreview(path: string): Promise<string | null>;
+  /** Bytes, or null for a file that is gone. */
+  attachmentSize(path: string): Promise<number | null>;
+  setModel(id: string, model: string): Promise<void>;
+  setEffort(id: string, effort: string): Promise<void>;
+  setMode(id: string, mode: string): Promise<void>;
+  rewind(id: string, userMessageId: string): Promise<void>;
+  compact(id: string): Promise<void>;
+  mcp(id: string, action: McpAction): Promise<void>;
+  stopBackground(id: string, taskId: string): Promise<void>;
+  backgroundOutput(id: string, taskId: string): Promise<string | null>;
+  fork(id: string): Promise<ChatSnapshot>;
+  stop(id: string): Promise<void>;
+  unfollow(subject: string): Promise<void>;
+  trash(id: string): Promise<void>;
+  restore(id: string): Promise<void>;
+  onEvent(callback: (sessionId: string, event: SequencedChatEvent) => void): () => void;
+  /** A card's chat not running has a message waiting for it. */
+  onWanted(callback: (sessionId: string) => void): () => void;
+}
+
+/** The app-wide chat: its conversations, each running under its settings, that steer the rest. */
+export interface HomeChatAPI {
+  start(): Promise<ChatSnapshot>;
+  restart(): Promise<ChatSnapshot>;
+  /** After a settings change: every running conversation restarts once it is free. */
+  reconfigure(): Promise<ChatSnapshot>;
+  /** Null for something the user did, which Chat always hears about. News of a task goes to the chat that follows it. */
+  wake(event: WakeEvent | null, text: string, note: string, about?: TaskRef | null): Promise<void>;
+  create(id?: string): Promise<ChatSnapshot>;
+  switch(id: string): Promise<ChatSnapshot>;
+  list(): Promise<HomeChatState>;
+  /** Chat's own folder, which stands in for a project wherever a setting is per project, such as its sandbox profile. */
+  dir(): Promise<string>;
+  rename(id: string, title: string): Promise<void>;
+  /** To the trash. */
+  delete(id: string): Promise<HomeChatState>;
+  restore(id: string): Promise<HomeChatState>;
+  onChanged(callback: (state: HomeChatState) => void): () => void;
 }
 
 export interface HooksAPI {
@@ -405,11 +508,18 @@ export interface TaskAPI {
     taskNumber: number,
     status: TaskStatus,
   ): Promise<{ success: boolean; error?: string; hookWarning?: string }>;
-  trash(projectPath: string, taskNumber: number): Promise<{ success: boolean; error?: string; trashed?: boolean }>;
+  trash(projectPath: string, taskNumber: number): Promise<TaskTrashResult>;
+  trashRisk(projectPath: string, taskNumber: number): Promise<TaskTrashRisk | null>;
+  restore(projectPath: string, taskNumber: number): Promise<TaskRestoreResult>;
   setMergeTarget(
     projectPath: string,
     taskNumber: number,
     mergeTarget: string,
+  ): Promise<{ success: boolean; error?: string }>;
+  setSurface(
+    projectPath: string,
+    taskNumber: number,
+    surface: 'terminal' | 'chat',
   ): Promise<{ success: boolean; error?: string }>;
   setName(projectPath: string, taskNumber: number, name: string): Promise<{ success: boolean; error?: string }>;
   setDescription(
@@ -439,7 +549,6 @@ export interface TaskAPI {
 export interface WorktreeAPI {
   validateBranchName(projectPath: string, branchName: string): Promise<{ valid: boolean; error?: string }>;
   generateBranchName(projectPath: string, name: string): Promise<string>;
-  remove(projectPath: string, worktreePath: string): Promise<WorktreeRemoveResult>;
   list(projectPath: string): Promise<WorktreeInfo[]>;
   getDiff(projectPath: string, worktreeBranch: string, targetBranch?: string): Promise<WorktreeDiffSummary | null>;
   /** One file, as it differs between `base` and the working tree at `gitPath`. */
@@ -481,6 +590,16 @@ export type EditorOpenResult =
   | { success: false; reason: 'no-editor' | 'missing-file'; editor?: undefined }
   | { success: false; reason: 'launch-failed'; editor: string };
 
+/** Trashed tasks and Chat's trashed conversations, across projects. */
+export interface TrashAPI {
+  list(): Promise<TrashContents>;
+  /** Its branch goes too, unmerged commits and all. */
+  purgeTask(projectPath: string, taskNumber: number): Promise<TaskPurgeResult>;
+  purgeChat(id: string): Promise<void>;
+  /** Everything in it, for good. */
+  empty(): Promise<void>;
+}
+
 export interface ElectronAPI {
   getProjects(): Promise<Project[]>;
   openProject(path: string): Promise<{ success: boolean; error?: string }>;
@@ -495,6 +614,9 @@ export interface ElectronAPI {
   ): Promise<EditorOpenResult>;
   openExternal(url: string): Promise<void>;
   pty: PtyAPI;
+  chat: ChatAPI;
+  homeChat: HomeChatAPI;
+  trash: TrashAPI;
   worktree: WorktreeAPI;
   task: TaskAPI;
   refreshProjects(): Promise<Project[]>;
@@ -551,6 +673,11 @@ export interface ElectronAPI {
   /** Set a custom icon color for a project, or null to revert to the generated color */
   setProjectIconColor(projectPath: string, color: string | null): Promise<{ success: boolean }>;
   onFullscreenChange(callback: (isFullscreen: boolean) => void): () => void;
+  onNavigate(callback: (direction: 'back' | 'forward') => void): () => void;
+  /** Zoom pressed, with the window's zoom level for a browser tab's Actual Size. */
+  onZoom(callback: (direction: ZoomDirection, windowLevel: number) => void): () => void;
+  /** Zoom the window, keeping each browser tab's own zoom on top of it. */
+  zoomWindow(direction: ZoomDirection): Promise<void>;
   /** Listen for app update availability (Linux only) */
   onUpdateAvailable(callback: (info: { version: string; url: string }) => void): () => void;
   /** Listen for a spawned shell that has no integration provider (fish/zsh/bash are integrated) */
@@ -567,6 +694,7 @@ export interface ElectronAPI {
   ): () => void;
   /** Listen for a CLI theme mutation — re-read and re-apply theme settings */
   onCliThemeChanged(callback: () => void): () => void;
+  onCliChatSettingsChanged(callback: () => void): () => void;
   /** Listen for a CLI-initiated task start that requires spawning a terminal */
   onCliTaskStarted(
     callback: (
@@ -606,12 +734,13 @@ export interface ElectronAPI {
   /** CLI agent hook events (claude/codex/pi/opencode) */
   agentHooks: AgentHooksAPI;
   plan: PlanAPI;
-  /** CLI-driven terminal panel ops (markdown / web preview) */
+  /** CLI-driven terminal panel ops (markdown, browser, runner) */
   cliPanels: CliPanelsAPI;
   /** CLI-driven terminal tag ops */
   cliTags: CliTagsAPI;
   cliTerminals: CliTerminalsAPI;
   cliAsks: CliAsksAPI;
+  decisions: DecisionsAPI;
   /** Get file path from a dropped File object */
   getPathForFile(file: File): string;
   homePath(): Promise<string>;
@@ -860,11 +989,12 @@ export interface PlanAPI {
   onContentChanged(callback: (planPath: string, content: string) => void): () => void;
   checkFilesExist(workspaceRoot: string, filePaths: string[]): Promise<Record<string, boolean>>;
   pickFile(defaultPath?: string): Promise<{ canceled: boolean; filePath: string | null }>;
+  listFiles(dir: string): Promise<MarkdownFile[]>;
 }
 
 /**
  * CLI-driven terminal panel operations. The CLI (and agents) can add, list, and
- * remove the two user-addressable panel kinds — markdown files and web previews
+ * remove the two user-addressable panel kinds — markdown files and browser tabs
  * — on a given terminal. The renderer owns the live panel list, so these ops are
  * a request/response bridge: the main process forwards the op to the renderer,
  * which mutates the terminal and replies with the resulting panel set.
@@ -872,20 +1002,23 @@ export interface PlanAPI {
  * A terminal's panel kind is `'plan'` internally; the CLI surfaces it as
  * `'markdown'` to match the UI's "Markdown File" tab.
  */
-export type CliPanelKind = 'markdown' | 'preview' | 'runner';
+export type CliPanelKind = 'markdown' | 'browser' | 'runner';
+
+/** What `panel list` and `panel read` call a panel: a runner is a script or a shell, as `panel open` names them. */
+export type CliPanelShownKind = 'markdown' | 'browser' | 'script' | 'shell';
 
 /** A single panel as reported back to the CLI. */
 export interface CliPanelInfo {
   /** What `ouijit panel focus` takes. */
   id: string;
-  kind: CliPanelKind;
+  kind: CliPanelShownKind;
   /** Tab label shown in the UI. */
   label: string;
   /** Absolute file path — markdown panels only. */
   path?: string;
-  /** Preview URL — preview panels only. */
+  /** URL — browser panels only. */
   url?: string;
-  /** Script name — runner panels only. */
+  /** Script name — script panels only. */
   script?: string;
   /** Whether this panel is the terminal's active (foreground) panel. */
   active: boolean;
@@ -901,12 +1034,20 @@ export interface CliPanelOp {
    * every kind, `focus` taking a panel id or `terminal`. `diff-open` and
    * `diff-close` toggle the diff, which is not a panel.
    */
-  action: 'list' | 'add' | 'remove' | 'list-all' | 'focus' | 'diff-open' | 'diff-close' | 'read';
+  action: 'add' | 'list-all' | 'focus' | 'close' | 'hide' | 'diff-open' | 'diff-close' | 'read';
   kind?: CliPanelKind;
-  /** Absolute path (markdown), URL (preview) or script id or name (runner) for add/remove; a panel id for focus and read. */
+  /** Absolute path (markdown), URL (browser) or script id or name (runner) for add/remove; a panel id for focus and read. */
   value?: string;
   /** read: how many lines of a runner's screen. */
   lines?: number;
+  /** add runner: where its script runs, `none` for the host. Absent is the project's default. */
+  sandbox?: SandboxSpec | 'none';
+  /** add runner: a shell to type in, in place of a script. */
+  shell?: boolean;
+  /** read: the sandbox of a sandboxed caller, which reads a shell only inside it; null for one with no spec. */
+  readerSandbox?: SandboxSpec | null;
+  /** read: the sandboxed caller, which also reads a shell the user opened for it. */
+  readerPtyId?: string;
 }
 
 /**
@@ -917,6 +1058,9 @@ export interface CliPanelOp {
  */
 export const TERMINAL_READY_WAIT_MS = 3000;
 
+/** What a shell's runner tab is called, and the name the CLI removes it by. */
+export const SHELL_LABEL = 'Shell';
+
 /** Renderer's reply for a {@link CliPanelOp}. */
 export interface CliPanelResponse {
   ok: boolean;
@@ -925,7 +1069,7 @@ export interface CliPanelResponse {
   /** The terminal's panels after the op ran: of the op's kind, or all of them. */
   panels?: CliPanelInfo[];
   diffOpen?: boolean;
-  /** read: a runner's screen, or where a markdown or preview panel points. */
+  /** read: a runner's screen, or where a markdown or browser panel points. */
   read?: CliPanelRead;
 }
 
@@ -950,7 +1094,7 @@ export interface CliTagOp {
 
 export interface CliTagListing {
   name: string;
-  terminals: { ptyId: PtyId; label: string; projectPath: string }[];
+  sessions: { sessionId: PtyId; label: string; projectPath: string }[];
 }
 
 /** Renderer's reply for a {@link CliTagOp}. */
@@ -986,7 +1130,10 @@ export interface CliTerminalOp {
   projectPath?: string;
   taskNumber?: number;
   resume?: boolean;
-  sandbox?: SandboxProviderId;
+  /** open. Absent opens where the project's own would. */
+  sandbox?: SandboxPlacement;
+  /** open: a new chat, on the task as its menu's New chat opens or on the project as the sidebar's does, rather than a terminal. */
+  chat?: { id?: PtyId; agent?: ChatAgentId; prompt?: string };
 }
 
 /** Renderer's reply for a {@link CliTerminalOp}. */
@@ -1001,66 +1148,43 @@ export interface CliTerminalResponse {
 }
 
 export interface CliPanelRead {
-  kind: CliPanelKind;
+  kind: CliPanelShownKind;
   text?: string;
   status?: 'running' | 'success' | 'error' | 'idle';
   exitCode?: number | null;
   path?: string;
   url?: string;
-  /** A runner the user ran privately: `text` is withheld. */
+  /** A script or shell the user ran privately: `text` is withheld. */
   private?: true;
 }
 
-/** Op forwarded to the renderer for `ouijit ask`. */
+/** An ask the user approved, for the renderer to run on the card that asked. */
 export interface CliAskOp {
   requestId: number;
+  askId: string;
   fromPtyId: PtyId;
   ask: AskRun;
-  /** Why the agent asks, in its words. */
-  message?: string;
+  privately: boolean;
 }
 
-/** What `ouijit ask run` asks the user to run on the host, resolved before the user sees it. */
-export interface AskRun {
-  command: string;
-  /** The project script it names, if it named one. */
-  scriptName?: string;
-  cwd: string;
-  /** A script the command runs that the agent could have written, as the user is shown it. */
-  file?: {
-    path: string;
-    /** As much of it as is shown: all of it, unless it is `cut`. */
-    contents: string;
-    size: number;
-    /** Longer than is shown. */
-    cut?: boolean;
-    /** Not text, so nothing of it is shown. */
-    binary?: boolean;
-    /** Too large to copy, so the file itself runs, and can change after it is read. */
-    uncopied?: boolean;
-  };
-  /** The command as it runs: `command` with that script swapped for a copy the agent cannot change. */
-  runCommand?: string;
-  /** Answer once the run ends, rather than once it is asked. */
-  wait?: boolean;
-}
-
-export type AskAnswer =
-  | { status: 'pending'; panelId?: string }
-  | { status: 'declined' }
-  | { status: 'exited'; panelId: string; exitCode: number | null; output: string }
-  | { status: 'exited'; panelId: string; exitCode: number | null; private: true }
-  | { status: 'closed'; panelId: string };
-
+/** What the window made of an approved ask: a run it reports the end of with `ended`, or a tab it opened. */
 export interface CliAskResponse {
   ok: boolean;
   error?: string;
-  answer?: AskAnswer;
+  started?: 'running' | 'opened';
+}
+
+export interface DecisionsAPI {
+  list(): Promise<Decision[]>;
+  /** False when it was already decided. */
+  decide(id: string, choice: DecisionChoice): Promise<boolean>;
+  onChange(callback: (decisions: Decision[]) => void): () => void;
 }
 
 export interface CliAsksAPI {
   onOp(callback: (op: CliAskOp) => void): () => void;
   respond(requestId: number, response: CliAskResponse): Promise<void>;
+  ended(askId: string, run: AskRunEnd): Promise<void>;
 }
 
 export interface CliTerminalsAPI {
@@ -1190,3 +1314,6 @@ declare global {
     api: ElectronAPI;
   }
 }
+
+/** Zoom In, Zoom Out or Actual Size, from the View menu or its keys. */
+export type ZoomDirection = 'in' | 'out' | 'reset';

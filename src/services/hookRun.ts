@@ -1,10 +1,19 @@
-import type { CliHookMode, HookType, RunHookResult, SandboxProviderId, ScriptHook, TaskStatus } from '../types';
+import type {
+  CliHookMode,
+  HookType,
+  MoveHook,
+  RunHookResult,
+  SandboxPlacement,
+  SandboxProviderId,
+  ScriptHook,
+  TaskStatus,
+} from '../types';
 
 export function hookSandbox(
-  override: SandboxProviderId | undefined,
+  override: SandboxPlacement | undefined,
   hook: ScriptHook | undefined,
   projectDefault: SandboxProviderId,
-): SandboxProviderId {
+): SandboxPlacement {
   return override ?? hook?.sandbox ?? projectDefault;
 }
 
@@ -14,14 +23,17 @@ export interface HookControl {
   command?: string;
 }
 
-/** What a hook mode chosen without the dialog runs; null runs no hook. */
+/** What a hook mode chosen without the dialog runs; null runs no hook. A command replaces a chat hook's script and keeps its message. */
 export function headlessHookRun(
   control: HookControl,
-  hook: ScriptHook | undefined,
-  sandbox: SandboxProviderId,
+  hook: MoveHook | undefined,
+  sandbox: SandboxPlacement,
 ): RunHookResult | null {
-  if (control.mode === 'command' && control.command) return { command: control.command, foreground: false, sandbox };
-  if (control.mode === 'run' && hook) return { command: hook.command, foreground: false, sandbox };
+  const message = hook?.message ? { message: hook.message } : {};
+  if (control.mode === 'command' && control.command) {
+    return { command: control.command, foreground: false, sandbox, ...message };
+  }
+  if (control.mode === 'run' && hook) return { command: hook.command, foreground: false, sandbox, ...message };
   return null;
 }
 

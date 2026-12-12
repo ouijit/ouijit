@@ -9,10 +9,12 @@ import {
   loadTasks,
   moveTask,
   refreshProjectData,
+  saveTaskOpening,
   saveHook,
   useProjectDataStore,
 } from '../../stores/projectDataStore';
 import type { TaskWithWorkspace } from '../../types';
+import { DEFAULT_TASK_OPENING } from '../../chat/preferences';
 
 function makeTask(taskNumber: number, status: string, order: number): TaskWithWorkspace {
   return {
@@ -94,7 +96,7 @@ describe('project tasks', () => {
 });
 
 describe('project config', () => {
-  test('is loaded per project, keeps what it had when a load fails, and reflects a saved or deleted hook', async () => {
+  test('is loaded per project, keeps what it had when a load fails, and reflects a saved or deleted hook and chat start', async () => {
     const statuses = [
       { providerId: 'nono' as const, available: true },
       { providerId: 'custom' as const, available: false, detail: 'Set a launcher first.' },
@@ -102,9 +104,16 @@ describe('project config', () => {
     const editor = { id: 'e', type: 'editor' as const, name: 'edit', command: 'code' };
     vi.mocked(window.api.sandbox.status).mockResolvedValueOnce(statuses).mockResolvedValueOnce([]);
     vi.mocked(window.api.hooks.get).mockResolvedValueOnce({ editor }).mockResolvedValueOnce({});
-    vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) =>
-      key === 'defaultSandbox:/a' ? 'nono' : key === 'sandboxCliAccess:/a' ? 'task' : undefined,
-    );
+    const stored: Record<string, string> = {
+      'defaultSandbox:/a': 'nono',
+      'sandboxCliAccess:/a': 'task',
+      'chat:taskStart:/b': JSON.stringify({ setup: 'npm ci' }),
+    };
+    vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) => stored[key]);
+    vi.mocked(window.api.globalSettings.set).mockImplementation(async (key, value) => {
+      stored[key] = value;
+      return { success: true };
+    });
 
     await loadProjectConfig('/a');
     await loadProjectConfig('/b');
@@ -114,12 +123,14 @@ describe('project config', () => {
       hooks: { editor },
       defaultSandbox: 'nono',
       sandboxCliAccess: 'task',
+      taskOpening: DEFAULT_TASK_OPENING,
     });
     expect(getProjectConfig('/b')).toMatchObject({
       availableSandboxProviders: [],
       hooks: {},
       defaultSandbox: 'none',
       sandboxCliAccess: 'read',
+      taskOpening: { chatHooks: { start: { script: 'npm ci', message: '$OUIJIT_TASK_DESCRIPTION' } } },
     });
 
     vi.mocked(window.api.sandbox.status).mockRejectedValueOnce(new Error('boom'));
@@ -137,5 +148,17 @@ describe('project config', () => {
     await deleteHook('/b', 'run');
     expect(getProjectConfig('/b')?.hooks).toEqual({});
     expect(window.api.hooks.delete).toHaveBeenCalledWith('/b', 'run');
+
+    // An emptied start message stays empty rather than going back to the default.
+    const chatStart = {
+      ...DEFAULT_TASK_OPENING,
+      surface: 'chat' as const,
+      agent: 'codex' as const,
+      chatHooks: { ...DEFAULT_TASK_OPENING.chatHooks, start: { script: 'npm ci', message: '' } },
+    };
+    expect(await saveTaskOpening('/b', chatStart)).toBe(true);
+    expect(getProjectConfig('/b')?.taskOpening).toEqual(chatStart);
+    await loadProjectConfig('/b');
+    expect(getProjectConfig('/b')?.taskOpening).toEqual(chatStart);
   });
 });

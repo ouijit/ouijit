@@ -12,12 +12,14 @@ import type {
   RunnerScript,
   SnapshotTerminalUi,
   TaskWithWorkspace,
-  SandboxProviderId,
-  SandboxBackendId,
+  SandboxPlacement,
+  SandboxSpec,
 } from '../../types';
-import { isActiveSandbox } from '../../types';
+import { SHELL_LABEL, placementProvider } from '../../types';
 import { useTerminalStore, type TerminalDisplayState, type TerminalStatus } from '../../stores/terminalStore';
 import { useProjectStore } from '../../stores/projectStore';
+import { loadCardChats, useChatStore } from '../../stores/chatStore';
+import { isHomeChat } from '../../stores/homeChatStore';
 import { useCanvasStore, persistCanvas } from '../../stores/canvasStore';
 import { useAppStore } from '../../stores/appStore';
 import { OuijitTerminal, resolveTerminalLabel } from './terminalReact';
@@ -29,6 +31,7 @@ import { parseOsc133ExitCodes } from './osc133';
 import { buildEditorCommand } from './editorCommand';
 import { readSnapshot, snapshotRecency } from './sessionSnapshot';
 import { descriptionToHookPrompt } from '../../utils/descriptionAttachments';
+import { taskHookVars } from '../../utils/hookEnvVars';
 import { detectPullRequestForTask } from '../../services/githubTaskActions';
 import { hookSandbox } from '../../services/hookRun';
 import { projectDefaultSandbox } from '../../stores/projectDataStore';
@@ -39,19 +42,21 @@ const actionsLog = log.scope('terminalActions');
 // ── Types ────────────────────────────────────────────────────────────
 
 export interface AddProjectTerminalOptions {
-  existingWorktree?: WorktreeInfo & { prompt?: string; sandboxProvider?: SandboxProviderId };
+  /** The id its session takes, chosen by the caller; one is minted otherwise. Must not be live. */
+  ptyId?: string;
+  existingWorktree?: WorktreeInfo & { prompt?: string };
   /**
    * Overrides a restored terminal's sandbox, or where the continue hook runs.
    * Absent, a terminal that runs no hook opens on the host.
    */
-  sandboxProvider?: SandboxProviderId;
+  sandbox?: SandboxPlacement;
   taskId?: number;
   skipAutoHook?: boolean;
   background?: boolean;
   /** Overrides the auto-derived card label (e.g. a user-renamed terminal being
    *  restored from a session snapshot). */
   label?: string;
-  /** Apply persisted UI state (plan, web preview, runner panel) after spawn — for session restore. */
+  /** Apply persisted UI state (plan, browser, runner panel) after spawn — for session restore. */
   initialUiState?: SnapshotTerminalUi;
   /** If set, the new terminal takes this loading slot's place in the stack
    *  instead of entering it anew, so the loading card becomes the terminal. */
@@ -93,14 +98,15 @@ export async function applyInitialUiState(term: OuijitTerminal, ui: SnapshotTerm
             // a restored runner is idle until the user re-runs it.
             source: sp.source ?? 'script',
             restartIfRunning: sp.restartIfRunning ?? false,
-            ...(isActiveSandbox(sp.sandboxProvider) && { sandboxProvider: sp.sandboxProvider }),
+            ...(placementProvider(sp.sandboxProvider) && { sandbox: sp.sandboxProvider }),
             ...(sp.env && { env: sp.env }),
             ...(sp.private && { private: true }),
+            ...(sp.shell && { shell: true }),
             status: 'idle',
           });
           break;
-        case 'webPreview':
-          if (sp.url) panels.push({ id, kind: 'webPreview', url: sp.url });
+        case 'browser':
+          if (sp.url) panels.push({ id, kind: 'browser', url: sp.url });
           break;
         case 'plan':
           if (sp.planPath) panels.push({ id, kind: 'plan', planPath: sp.planPath });
@@ -118,10 +124,10 @@ export async function applyInitialUiState(term: OuijitTerminal, ui: SnapshotTerm
       panels.push({ id, kind: 'plan', planPath: ui.planPath });
       if (ui.planPanelOpen ?? true) activeId = id;
     }
-    if (ui.webPreview?.url) {
+    if (ui.browser?.url) {
       const id = generateId('panel');
-      panels.push({ id, kind: 'webPreview', url: ui.webPreview.url });
-      if (ui.webPreview.panelOpen) activeId = id;
+      panels.push({ id, kind: 'browser', url: ui.browser.url });
+      if (ui.browser.panelOpen) activeId = id;
     }
     if (ui.runner) {
       const id = generateId('panel');
@@ -136,8 +142,8 @@ export async function applyInitialUiState(term: OuijitTerminal, ui: SnapshotTerm
         status: 'idle',
       });
     }
-    term.panelFullWidth = ui.webPreview?.fullWidth ?? ui.runner?.fullWidth ?? true;
-    if (ui.webPreview?.splitRatio != null) term.panelSplitRatio = ui.webPreview.splitRatio;
+    term.panelFullWidth = ui.browser?.fullWidth ?? ui.runner?.fullWidth ?? true;
+    if (ui.browser?.splitRatio != null) term.panelSplitRatio = ui.browser.splitRatio;
   }
 
   term.setTags(ui.tags ?? []);
@@ -155,7 +161,7 @@ export async function applyInitialUiState(term: OuijitTerminal, ui: SnapshotTerm
 
 // ── Add a terminal to the system ─────────────────────────────────────
 
-function registerTerminal(
+export function registerTerminal(
   term: OuijitTerminal,
   projectPath: string,
   initial: Partial<TerminalDisplayState>,
@@ -181,24 +187,12 @@ function registerTerminal(
   useCanvasStore.getState().addNode(projectPath, ptyId);
   persistCanvas(projectPath);
 
-  if (!background) requestAnimationFrame(() => term.xterm.focus());
+  if (!background) requestAnimationFrame(() => term.focus());
 }
 
 // ── Worktree hook environment ────────────────────────────────────────
 
-/**
- * Build the env vars handed to a worktree-backed terminal's hook.
- *
- * The task description MUST come from `task` — a live DB fetch — and never
- * from the worktree snapshot in `AddProjectTerminalOptions.existingWorktree`.
- * That snapshot is captured when the worktree is created and never refreshed,
- * so sourcing it from there leaves OUIJIT_TASK_DESCRIPTION stale (or absent
- * entirely, since the var is only set when the value is truthy) after a task's
- * description is edited.
- *
- * OUIJIT_TASK_PROMPT is kept as a deprecated alias of OUIJIT_TASK_DESCRIPTION
- * so existing user hooks that reference the old name keep working.
- */
+/** The env vars handed to a worktree-backed terminal's hook. */
 export function buildWorktreeStartEnv(params: {
   hookType: string;
   projectPath: string;
@@ -207,21 +201,10 @@ export function buildWorktreeStartEnv(params: {
   task: TaskWithWorkspace | null;
 }): Record<string, string> {
   const { hookType, projectPath, worktreeInfo, label, task } = params;
-  const env: Record<string, string> = {
+  return {
     OUIJIT_HOOK_TYPE: hookType,
-    OUIJIT_PROJECT_PATH: projectPath,
-    OUIJIT_WORKTREE_PATH: worktreeInfo.path,
-    OUIJIT_TASK_BRANCH: worktreeInfo.branch,
-    OUIJIT_TASK_NAME: label,
-    ...(task && { OUIJIT_TASK_NUMBER: String(task.taskNumber) }),
+    ...taskHookVars({ projectPath, worktree: worktreeInfo, name: label, task }),
   };
-  const description = task?.prompt;
-  if (description) {
-    const descriptionForHook = descriptionToHookPrompt(description);
-    env.OUIJIT_TASK_DESCRIPTION = descriptionForHook;
-    env.OUIJIT_TASK_PROMPT = descriptionForHook;
-  }
-  return env;
 }
 
 // ── Spawn a new project terminal ─────────────────────────────────────
@@ -254,8 +237,7 @@ export async function addProjectTerminal(
 
   let startCommand = command;
   let startEnv: Record<string, string> | undefined;
-  let requestedProvider: SandboxProviderId | undefined =
-    options?.sandboxProvider ?? options?.existingWorktree?.sandboxProvider;
+  let requested: SandboxPlacement | undefined = options?.sandbox;
 
   if (worktreeInfo) {
     startEnv = buildWorktreeStartEnv({
@@ -272,20 +254,21 @@ export async function addProjectTerminal(
         projectDefaultSandbox(projectPath),
       ]);
       if (hooks.continue) startCommand = hooks.continue.command;
-      requestedProvider = hookSandbox(requestedProvider, hooks.continue, projectDefault);
+      requested = hookSandbox(requested, hooks.continue, projectDefault);
     }
   }
 
   // An unavailable backend is passed through regardless: the spawn refuses it
   // with a reason, where falling back would run the command unsandboxed.
-  const sandboxProvider = isActiveSandbox(requestedProvider) ? requestedProvider : undefined;
+  const sandboxProvider = placementProvider(requested);
   const useSandbox = sandboxProvider != null;
+  const sandbox = useSandbox ? requested : undefined;
 
   const term = new OuijitTerminal({
     projectPath,
     command: startCommand,
     label,
-    sandboxProvider,
+    sandbox,
     taskId: options?.taskId ?? null,
     taskPrompt,
     worktreePath: worktreeInfo?.path,
@@ -325,7 +308,8 @@ export async function addProjectTerminal(
     taskId: options?.taskId,
     worktreePath: worktreeInfo?.path,
     env: startEnv,
-    sandboxProvider,
+    sandbox,
+    ...(options?.ptyId && { ptyId: options.ptyId }),
   };
 
   try {
@@ -405,6 +389,7 @@ export function closeProjectTerminal(ptyId: string): void {
   const projectPath = instance?.projectPath;
   if (instance) {
     instance.dispose();
+    if (instance.surface === 'chat' && projectPath) void loadCardChats(projectPath);
   }
   useTerminalStore.getState().removeTerminal(ptyId);
 
@@ -426,7 +411,7 @@ export async function reconnectTerminal(
     projectPath: session.projectPath,
     command: session.command,
     label,
-    sandboxProvider: session.sandboxProvider,
+    sandbox: session.sandbox,
     taskId: session.taskId ?? null,
     worktreePath: session.worktreePath,
     worktreeBranch: opts.worktreeBranch,
@@ -457,7 +442,7 @@ export async function reconnectTerminal(
     session.projectPath,
     {
       label,
-      sandboxProvider: session.sandboxProvider,
+      sandboxProvider: session.sandbox?.provider,
       taskId: session.taskId ?? null,
       worktreeBranch: opts.worktreeBranch ?? null,
       status: opts.initialStatus ?? 'ready',
@@ -484,12 +469,30 @@ export function updateRunnerStatusFromOsc133(data: string, parent: RegisteredTer
   // already visually obsolete by the time the renderer sees them.
   const codes = parseOsc133ExitCodes(data);
   if (codes.length === 0) return;
-  const exitCode = codes[codes.length - 1];
-  const next = exitCode === 0 ? 'success' : 'error';
   const panel = parent.panels.find((p) => p.id === panelId);
-  if (panel?.kind === 'runner' && (panel.status !== next || panel.exitCode !== exitCode)) {
-    parent.updatePanel(panelId, { status: next, exitCode });
-  }
+  if (panel?.kind === 'runner' && !panel.shell) runnerEnded(parent, panelId, codes[codes.length - 1]);
+}
+
+export const RUNNER_SUCCESS_MS = 2000;
+const closing = new Map<string, ReturnType<typeof setTimeout>>();
+
+function runnerEnded(instance: RegisteredTerminal, panelId: string, exitCode: number): void {
+  const panel = instance.panels.find((p) => p.id === panelId);
+  if (panel?.kind !== 'runner') return;
+  const status = exitCode === 0 ? 'success' : 'error';
+  if (panel.status === status && panel.exitCode === exitCode) return;
+  instance.updatePanel(panelId, { status, exitCode });
+  if (status === 'error') return noteHookFailure(instance, panelId, exitCode);
+  if (panel.shell) return;
+  clearTimeout(closing.get(panelId));
+  closing.set(
+    panelId,
+    setTimeout(() => {
+      closing.delete(panelId);
+      const now = instance.panels.find((p) => p.id === panelId);
+      if (now?.kind === 'runner' && now.status === 'success') instance.closePanel(panelId);
+    }, RUNNER_SUCCESS_MS),
+  );
 }
 
 /**
@@ -517,13 +520,33 @@ async function resolveRunnable(
   };
 }
 
+/** One of Chat's conversations runs what its panels start in its own sandbox, if it has one. */
+async function homeChatSandbox(ptyId: string): Promise<SandboxSpec | undefined> {
+  if (!isHomeChat(ptyId)) return undefined;
+  const info = useChatStore.getState().sessions[ptyId]?.info ?? (await window.api.chat.snapshot(ptyId))?.info;
+  return info?.sandbox ?? undefined;
+}
+
+/**
+ * Where a runner on this card runs. Beside a sandboxed Chat, Chat's sandbox,
+ * unless the user approved an ask for somewhere else: the host ('none'), or a
+ * resolved sandbox of its own.
+ */
+async function cardPlacement(ptyId: string, sandbox?: SandboxPlacement): Promise<SandboxPlacement | undefined> {
+  if (sandbox === 'none' || typeof sandbox === 'object') return sandbox;
+  return (await homeChatSandbox(ptyId)) ?? sandbox;
+}
+
+/** `sandbox` absent is wherever the card runs its runners. */
 export async function startRunner(
   ptyId: string,
   script?: RunnerScript,
-  sandboxProvider?: SandboxBackendId,
+  sandbox?: SandboxPlacement,
+  replacing?: string,
 ): Promise<string | null> {
   const instance = terminalInstances.get(ptyId);
   if (!instance) return null;
+  const placement = await cardPlacement(ptyId, sandbox);
 
   const resolved = await resolveRunnable(instance.projectPath, script);
   if (!resolved) {
@@ -533,7 +556,40 @@ export async function startRunner(
     return null;
   }
 
-  const panelId = instance.addRunnerPanel({ ...resolved.runnable, source: resolved.source, sandboxProvider });
+  const panelId = instance.addRunnerPanel(
+    { ...resolved.runnable, source: resolved.source, sandbox: placement },
+    true,
+    replacing,
+  );
+  await spawnRunner(ptyId, panelId);
+  return panelId;
+}
+
+/**
+ * A shell beside the card, in its worktree: where the card runs its runners
+ * unless `sandbox` says. One the user opened for a sandboxed agent's ask is
+ * `askedBy` it, which may then read it unless it is private.
+ */
+export async function startShell(
+  ptyId: string,
+  sandbox?: SandboxPlacement,
+  opts: { replacing?: string; private?: boolean; askedBy?: string } = {},
+): Promise<string | null> {
+  const instance = terminalInstances.get(ptyId);
+  if (!instance) return null;
+  const placement = await cardPlacement(ptyId, sandbox);
+  const panelId = instance.addRunnerPanel(
+    {
+      name: SHELL_LABEL,
+      command: '',
+      sandbox: placement,
+      shell: true,
+      ...(opts.private && { private: true }),
+      ...(opts.askedBy && { askedBy: opts.askedBy }),
+    },
+    true,
+    opts.replacing,
+  );
   await spawnRunner(ptyId, panelId);
   return panelId;
 }
@@ -563,52 +619,116 @@ export async function spawnRunner(ptyId: string, panelId: string): Promise<void>
   }
 }
 
-async function _spawnRunnerInner(instance: RegisteredTerminal, panelId: string): Promise<void> {
-  const path = instance.projectPath;
-
+/** A hook that fails is Chat's to hear about, since it stops the task it was starting. */
+function noteHookFailure(instance: RegisteredTerminal, panelId: string, exitCode: number | undefined): void {
   const panel = instance.panels.find((p) => p.id === panelId);
-  if (!panel || panel.kind !== 'runner' || !panel.scriptCommand) {
+  if (!panel || panel.kind !== 'runner' || panel.source !== 'hook') return;
+  const who = instance.taskId != null ? `${instance.label} (T-${instance.taskId})` : instance.label;
+  const code = exitCode != null ? ` with exit code ${exitCode}` : '';
+  void window.api.homeChat.wake(
+    'hookFailed',
+    `The ${panel.hookType ?? 'run'} hook on ${who} in ${instance.projectPath} failed${code}: ${panel.scriptCommand ?? ''}`,
+    `The ${panel.hookType ?? 'run'} hook on ${instance.label} failed`,
+    instance.taskId != null ? { projectPath: instance.projectPath, taskNumber: instance.taskId } : null,
+  );
+}
+
+async function _spawnRunnerInner(instance: RegisteredTerminal, panelId: string): Promise<void> {
+  const panel = instance.panels.find((p) => p.id === panelId);
+  if (!panel || panel.kind !== 'runner' || (!panel.scriptCommand && !panel.shell)) {
     instance.updatePanel(panelId, { status: 'error' });
     return;
   }
-  const commandStr = panel.scriptCommand;
-  const commandName = panel.scriptName ?? commandStr;
-  const hookType = panel.source === 'hook' ? 'run' : 'script';
+  const commandStr = panel.scriptCommand ?? '';
 
   // Opt-in: this runnable wants a solo instance, so clear an existing one first.
   // Pass panelId to spare this panel — its command is already set and would else
   // match and close itself.
   if (panel.restartIfRunning) {
-    killExistingCommandInstances(path, commandStr, instance.worktreePath, panelId);
+    killExistingCommandInstances(instance.projectPath, commandStr, instance.worktreePath, panelId);
   }
 
   // Reset the header to the command on (re)start; OSC titles refine it later.
   instance.updatePanel(panelId, { command: commandStr, status: 'running', exitCode: undefined });
 
+  const runner = await spawnRunnerPty(
+    instance,
+    {
+      name: panel.scriptName ?? commandStr,
+      command: commandStr,
+      hookType: panel.shell ? 'shell' : (panel.hookType ?? (panel.source === 'hook' ? 'run' : 'script')),
+      sandbox: panel.sandbox,
+      env: panel.env,
+    },
+    runnerPanelHandlers(instance, panelId),
+  );
+  if (!runner) {
+    instance.updatePanel(panelId, { status: 'error' });
+    return;
+  }
+  instance.setRunnerChild(panelId, runner);
+  instance.updatePanel(panelId, { status: 'running' });
+}
+
+export function runnerPanelHandlers(
+  instance: RegisteredTerminal,
+  panelId: string,
+): { onData(data: string): void; onExit(exitCode: number): void } {
+  return {
+    onData: (data) => {
+      for (const match of data.matchAll(/\x1b\]0;([^\x07]*)\x07/g)) {
+        if (match[1]) instance.updatePanel(panelId, { command: match[1] });
+      }
+      updateRunnerStatusFromOsc133(data, instance, panelId);
+    },
+    onExit: (exitCode) => runnerEnded(instance, panelId, exitCode),
+  };
+}
+
+export interface RunnerSpec {
+  name: string;
+  command: string;
+  hookType: string;
+  sandbox?: SandboxPlacement;
+  env?: Record<string, string>;
+  askId?: string;
+}
+
+/**
+ * A runner's PTY beside `instance`, in its worktree, bound to `handlers`. It
+ * belongs to nothing until the caller puts it somewhere: a panel, or the
+ * card's ask runs. Null when the PTY did not start.
+ */
+export async function spawnRunnerPty(
+  instance: RegisteredTerminal,
+  spec: RunnerSpec,
+  handlers: { onData(data: string): void; onExit(exitCode: number): void; onDispose?: () => void },
+): Promise<OuijitTerminal | null> {
+  const path = instance.projectPath;
   const runner = new OuijitTerminal({
     projectPath: path,
-    label: commandName,
+    label: spec.name,
     isRunner: true,
-    sandboxProvider: panel.sandboxProvider,
+    sandbox: spec.sandbox,
+    onDispose: handlers.onDispose,
   });
-
   runner.openTerminal();
 
-  const cwd = instance.worktreePath || path;
   const spawnOptions: PtySpawnOptions = {
-    cwd,
+    cwd: instance.worktreePath || path,
     projectPath: path,
-    command: commandStr,
+    command: spec.command,
     cols: 80,
     rows: 24,
-    label: commandName,
+    label: spec.name,
     worktreePath: instance.worktreePath,
     isRunner: true,
     parentPtyId: instance.ptyId,
-    sandboxProvider: panel.sandboxProvider,
+    ...(spec.askId && { askId: spec.askId }),
+    sandbox: spec.sandbox,
     env: {
-      ...panel.env,
-      OUIJIT_HOOK_TYPE: hookType,
+      ...spec.env,
+      OUIJIT_HOOK_TYPE: spec.hookType,
       OUIJIT_PROJECT_PATH: path,
       ...(instance.worktreePath && { OUIJIT_WORKTREE_PATH: instance.worktreePath }),
       ...(instance.worktreeBranch && { OUIJIT_TASK_BRANCH: instance.worktreeBranch }),
@@ -624,34 +744,16 @@ async function _spawnRunnerInner(instance: RegisteredTerminal, panelId: string):
 
   try {
     const result = await window.api.pty.spawn(spawnOptions);
-
     if (!result.success || !result.ptyId) {
-      runner.xterm.writeln(`\x1b[31mFailed to start runner: ${result.error || 'Unknown error'}\x1b[0m`);
-      instance.updatePanel(panelId, { status: 'error' });
-      return;
+      actionsLog.warn('runner did not start', { parent: instance.ptyId, error: result.error });
+      return null;
     }
-
     terminalInstances.set(result.ptyId, runner);
-
-    runner.bind(result.ptyId, {
-      skipSideEffects: true,
-      onData: (data) => {
-        const oscMatches = data.matchAll(/\x1b\]0;([^\x07]*)\x07/g);
-        for (const match of oscMatches) {
-          if (match[1]) instance.updatePanel(panelId, { command: match[1] });
-        }
-        updateRunnerStatusFromOsc133(data, instance, panelId);
-      },
-      onExit: (exitCode) => {
-        instance.updatePanel(panelId, { status: exitCode === 0 ? 'success' : 'error', exitCode });
-      },
-    });
-
-    instance.setRunnerChild(panelId, runner);
-    instance.updatePanel(panelId, { status: 'running' });
+    runner.bind(result.ptyId, { skipSideEffects: true, onData: handlers.onData, onExit: handlers.onExit });
+    return runner;
   } catch (error) {
-    runner.xterm.writeln(`\x1b[31mError: ${error instanceof Error ? error.message : 'Unknown error'}\x1b[0m`);
-    instance.updatePanel(panelId, { status: 'error' });
+    actionsLog.warn('runner did not start', { parent: instance.ptyId, error: String(error) });
+    return null;
   }
 }
 
@@ -761,7 +863,12 @@ export async function reconnectOrphanedSessions(projectPath?: string): Promise<v
   );
 
   const mainSessions = relevant.filter((s) => !s.isRunner);
-  const runnerSessions = relevant.filter((s) => s.isRunner);
+  const runnerSessions = relevant.filter((s) => s.isRunner && !s.askId);
+  // What followed an ask run went with the window, so nothing would report its end.
+  for (const session of relevant.filter((s) => s.askId)) {
+    window.api.pty.kill(session.ptyId);
+    void window.api.cliAsks.ended(session.askId!, { exitCode: null, output: '' });
+  }
   const reattaching = new Set(mainSessions.map((s) => s.ptyId).filter((id) => !terminalInstances.has(id)));
 
   // Reconnect main terminals first, so runner parents exist before runners
@@ -828,7 +935,11 @@ export async function reconnectRunnerToParent(session: ActiveSession): Promise<b
   if (!panelId) {
     panelId = parentTerminal.addRunnerPanel(
       session.command
-        ? { name: session.label, command: session.command, sandboxProvider: session.sandboxProvider }
+        ? {
+            name: session.label,
+            command: session.command,
+            sandbox: session.sandbox,
+          }
         : null,
       /* activate */ false,
     );
@@ -840,7 +951,7 @@ export async function reconnectRunnerToParent(session: ActiveSession): Promise<b
     label: session.label,
     isRunner: true,
     ptyId: session.ptyId,
-    sandboxProvider: session.sandboxProvider,
+    sandbox: session.sandbox,
   });
   runner.openTerminal();
 
@@ -861,9 +972,7 @@ export async function reconnectRunnerToParent(session: ActiveSession): Promise<b
       }
       updateRunnerStatusFromOsc133(data, parentTerminal, runnerPanelId);
     },
-    onExit: (exitCode) => {
-      parentTerminal.updatePanel(runnerPanelId, { status: exitCode === 0 ? 'success' : 'error' });
-    },
+    onExit: (exitCode) => runnerEnded(parentTerminal, runnerPanelId, exitCode),
   });
 
   parentTerminal.setRunnerChild(runnerPanelId, runner);

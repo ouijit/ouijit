@@ -127,7 +127,7 @@ jobs:
       - name: Smoke test the Linux build
         if: matrix.platform == 'linux'
         timeout-minutes: 10
-        run: xvfb-run -a node scripts/smoke-packaged.mjs "out/make/zip/linux/${{ matrix.arch }}/ouijit-linux-${{ matrix.arch }}.zip"
+        run: xvfb-run -a node scripts/smoke-packaged.mjs out/make/zip/linux/${{ matrix.arch }}/ouijit-linux-${{ matrix.arch }}*.zip
 
       - name: Publish
         if: github.event_name == 'push'

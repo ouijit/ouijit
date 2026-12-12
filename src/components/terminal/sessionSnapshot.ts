@@ -23,7 +23,8 @@ export { SNAPSHOT_KEY };
 
 // ── Gather ───────────────────────────────────────────────────────────
 
-function uiFor(term: RegisteredTerminal): SnapshotTerminalUi {
+/** A card's panels and layout, as saved and restored with it. */
+export function uiFor(term: RegisteredTerminal): SnapshotTerminalUi {
   const panels: SnapshotPanel[] = [];
   let activePanelIndex: number | null = null;
 
@@ -31,6 +32,7 @@ function uiFor(term: RegisteredTerminal): SnapshotTerminalUi {
     const before = panels.length;
     switch (p.kind) {
       case 'runner':
+        if (p.askId) break;
         // Persist the script (not the live PTY) for one-click re-run.
         panels.push({
           kind: 'runner',
@@ -38,16 +40,19 @@ function uiFor(term: RegisteredTerminal): SnapshotTerminalUi {
           scriptCommand: p.scriptCommand,
           source: p.source,
           restartIfRunning: p.restartIfRunning,
-          sandboxProvider: p.sandboxProvider,
+          sandboxProvider: p.sandbox,
           ...(p.env && { env: p.env }),
           ...(p.private && { private: true }),
+          ...(p.shell && { shell: true }),
         });
         break;
-      case 'webPreview':
-        if (p.url) panels.push({ kind: 'webPreview', url: p.url });
+      case 'browser':
+        if (p.url) panels.push({ kind: 'browser', url: p.url });
         break;
       case 'plan':
         panels.push({ kind: 'plan', planPath: p.planPath });
+        break;
+      case 'newTab':
         break;
     }
     if (panels.length > before && p.id === term.activePanelId) activePanelIndex = panels.length - 1;
@@ -61,6 +66,17 @@ function uiFor(term: RegisteredTerminal): SnapshotTerminalUi {
     diffPanelOpen: term.diffPanelOpen,
     tags: term.tags,
   };
+}
+
+let carried: SnapshotTerminal[] = [];
+
+/**
+ * The last launch's terminals the resume banner still offers. Saves keep them
+ * until it is answered, since a save made meanwhile replaces the snapshot it
+ * reads them from.
+ */
+export function carryIntoSnapshot(terminals: SnapshotTerminal[]): void {
+  carried = terminals;
 }
 
 export function gatherSnapshot(): LastSessionSnapshot {
@@ -83,13 +99,18 @@ export function gatherSnapshot(): LastSessionSnapshot {
       taskNumber: term.taskId,
       worktreePath: term.worktreePath ?? null,
       worktreeBranch: term.worktreeBranch ?? null,
-      sandboxProvider: term.sandboxProvider,
+      sandboxProvider: term.sandbox,
+      ...(term.surface === 'chat' && { surface: 'chat' as const }),
+      ...(term.chatAgent && { chatAgent: term.chatAgent }),
       label: term.label || null,
       ordinalInProject: (termStore.terminalsByProject[projectPath] ?? []).indexOf(ptyId),
       isActiveInProject: projectFronts.get(projectPath) === ptyId,
       recencyRank: terminals.length,
       ui: uiFor(term),
     });
+  }
+  for (const term of carried) {
+    if (!(term.ptyId && terminalInstances.has(term.ptyId))) terminals.push({ ...term, recencyRank: terminals.length });
   }
 
   return {
@@ -260,15 +281,16 @@ export async function readSnapshot(): Promise<LastSessionSnapshot | null> {
   }
 }
 
-export async function clearSnapshot(): Promise<void> {
-  // Cancel any pending save so it doesn't fire after the clear and re-populate
-  // the key with the just-restored state.
+/** Once the resume banner is answered, what is open now is all the next launch brings back. */
+export async function settleSnapshot(): Promise<void> {
+  carried = [];
   if (saveTimer) {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
   try {
-    await window.api.globalSettings.set(SNAPSHOT_KEY, '');
+    const snapshot = gatherSnapshot();
+    await window.api.globalSettings.set(SNAPSHOT_KEY, snapshot.terminals.length > 0 ? JSON.stringify(snapshot) : '');
   } catch {
     /* best-effort */
   }

@@ -41,6 +41,31 @@ describe('the script an ask runs', () => {
     );
   });
 
+  test('runs as itself, with $0 its own path in the repo, though what runs is the copy', () => {
+    const repo = path.join(tmpDir, 'my repo');
+    fs.mkdirSync(path.join(repo, 'scripts'), { recursive: true });
+    const gate = 'cd "$(dirname "$0")/.."\necho "$(pwd -P) $#:$1"\n';
+    fs.writeFileSync(path.join(repo, 'scripts', 'gate.sh'), gate);
+    fs.writeFileSync(path.join(repo, 'scripts', 'check'), `#!/usr/bin/env bash\n${gate}`, { mode: 0o755 });
+    fs.writeFileSync(path.join(repo, 'scripts', 'lint.py'), '#!/usr/bin/env python3\nprint("linted")\n', {
+      mode: 0o755,
+    });
+    const run = (command: string) => execFileSync('sh', ['-c', command], { cwd: repo, encoding: 'utf8' });
+    const inRepo = `${fs.realpathSync(repo)} 1:x\n`;
+
+    const named = fileItRuns('bash scripts/gate.sh x', repo).runCommand!;
+    const shebang = fileItRuns('true && scripts/check x', repo).runCommand!;
+    fs.writeFileSync(path.join(repo, 'scripts', 'gate.sh'), 'echo changed\n');
+    fs.writeFileSync(path.join(repo, 'scripts', 'check'), '#!/bin/sh\necho changed\n');
+    expect(run(named)).toBe(inRepo);
+    expect(run(shebang)).toBe(inRepo);
+
+    // Not a shell script: the copy runs as itself, from the copy's folder.
+    const python = fileItRuns('./scripts/lint.py', repo).runCommand!;
+    expect(python).toContain('ask-runs');
+    expect(run(python)).toBe('linted\n');
+  });
+
   test('is shown from a temp folder, where agents write scripts, but never from elsewhere on the host', () => {
     const script = path.join(tmpDir, 'publish.sh');
     fs.writeFileSync(script, 'gh release create v1\n');

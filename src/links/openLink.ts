@@ -1,6 +1,9 @@
 import log from 'electron-log/renderer';
-import { focusTerminal, openProject, openProjectPage, openTaskTerminal } from '../components/navigation';
+import { focusTerminal, navigate, openProject, openProjectPage, openTaskTerminal } from '../components/navigation';
 import { terminalInstances } from '../components/terminal/terminalRegistry';
+import { homePanelHost } from '../components/chat/homeChatPanels';
+import { openHomeChat } from '../components/chat/homeChatActions';
+import { isHomeChat } from '../stores/homeChatStore';
 import { openPullRequestInPanel } from '../services/githubTaskActions';
 import { openLinearIssueInPanel } from '../services/linearTaskActions';
 import { useAppStore } from '../stores/appStore';
@@ -36,7 +39,7 @@ export async function showTask(projectPath: string, taskNumber: number): Promise
     return front;
   }
   if (task?.branch && task.worktreePath) {
-    await openTaskTerminal(projectPath, task, undefined, unit);
+    await openTaskTerminal(projectPath, task, undefined, { stack: unit });
     return stackMembers(useTerminalStore.getState(), unit)[0] ?? null;
   }
   await openProjectPage(projectPath, 'board');
@@ -47,8 +50,20 @@ export async function showTask(projectPath: string, taskNumber: number): Promise
  * Go where an `ouijit://` link says. It only navigates. Where the place has
  * gone — a terminal closed since — it lands on what held it.
  */
-export async function openLink(uri: string): Promise<void> {
+export function openLink(uri: string): Promise<void> {
+  return navigate(() => follow(uri));
+}
+
+async function follow(uri: string): Promise<void> {
   const target = parseLink(uri);
+  if (target?.kind === 'terminal' && isHomeChat(target.ptyId)) {
+    await openHomeChat(target.ptyId);
+    const host = await homePanelHost(target.ptyId);
+    if (!target.panelId) return;
+    if (host?.panels.some((p) => p.id === target.panelId)) host.activatePanel(target.panelId);
+    else useProjectStore.getState().addToast('That panel was closed');
+    return;
+  }
   const projectPath = target && projectPathOf(target.project);
   if (!target || !projectPath) {
     linkLog.warn('unresolved link', { uri });

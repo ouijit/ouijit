@@ -59,7 +59,7 @@ import gridFour from '@phosphor-icons/core/assets/regular/grid-four.svg?raw';
 import gitDiff from '@phosphor-icons/core/assets/regular/git-diff.svg?raw';
 import gitMerge from '@phosphor-icons/core/assets/regular/git-merge.svg?raw';
 import gitPullRequest from '@phosphor-icons/core/assets/regular/git-pull-request.svg?raw';
-import githubLogo from '@phosphor-icons/core/assets/regular/github-logo.svg?raw';
+import githubLogo from '@phosphor-icons/core/assets/fill/github-logo-fill.svg?raw';
 import info from '@phosphor-icons/core/assets/regular/info.svg?raw';
 import kanban from '@phosphor-icons/core/assets/regular/kanban.svg?raw';
 import listChecks from '@phosphor-icons/core/assets/regular/list-checks.svg?raw';
@@ -85,6 +85,14 @@ import userCircle from '@phosphor-icons/core/assets/regular/user-circle.svg?raw'
 import xCircle from '@phosphor-icons/core/assets/regular/x-circle.svg?raw';
 import webhooksLogo from '@phosphor-icons/core/assets/regular/webhooks-logo.svg?raw';
 import x from '@phosphor-icons/core/assets/regular/x.svg?raw';
+import arrowUp from '@phosphor-icons/core/assets/regular/arrow-up.svg?raw';
+import paperclip from '@phosphor-icons/core/assets/regular/paperclip.svg?raw';
+import stop from '@phosphor-icons/core/assets/regular/stop.svg?raw';
+import flowArrow from '@phosphor-icons/core/assets/regular/flow-arrow.svg?raw';
+import brain from '@phosphor-icons/core/assets/regular/brain.svg?raw';
+import terminalWindow from '@phosphor-icons/core/assets/regular/terminal-window.svg?raw';
+import circleHalf from '@phosphor-icons/core/assets/regular/circle-half.svg?raw';
+import circle from '@phosphor-icons/core/assets/regular/circle.svg?raw';
 
 // Map of icon names (kebab-case) to SVG strings
 export const iconMap: Record<string, string> = {
@@ -168,6 +176,14 @@ export const iconMap: Record<string, string> = {
   'webhooks-logo': webhooksLogo,
   x: x,
   'x-circle': xCircle,
+  'arrow-up': arrowUp,
+  'paperclip': paperclip,
+  'stop': stop,
+  'flow-arrow': flowArrow,
+  'brain': brain,
+  'terminal-window': terminalWindow,
+  'circle-half': circleHalf,
+  'circle': circle,
 };
 
 /**

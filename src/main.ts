@@ -2,12 +2,12 @@ import { app, BrowserWindow, ipcMain, Menu, dialog, nativeTheme, shell } from 'e
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import started from 'electron-squirrel-startup';
-import fixPath from 'fix-path';
 import log from './log';
 import { setLogger, type Logger } from './logger';
 import { setUserDataPath, getDbPath, setCliPath, setDevResourcesRoot, setWorktreesRoot } from './paths';
 import { setTrashItem } from './platform';
 import { registerIpcHandlers, cleanupIpc } from './ipc/register';
+import { purgeTrash } from './trash';
 import { cancelAllClones } from './services/cloneRegistry';
 import { abortLensRuns } from './lens/runRegistry';
 import { getApiPort } from './apiPort';
@@ -32,8 +32,11 @@ import {
   isCaptureMode,
 } from './capture/captureMode';
 import { seedCaptureFixture } from './capture/fixture';
-import { issueToken, registerStaticToken } from './apiAuth';
+import { issueCommandToken, issueToken, registerStaticToken } from './apiAuth';
+import { useRecordedAgents } from './chat/e2eAgent';
 import { buildAppMenu } from './appMenu';
+import { loadUserEnv } from './userEnv';
+import { enableChatOnFirstLaunch } from './onboarding';
 
 function createElectronLogAdapter(electronLog: typeof log): Logger {
   return {
@@ -62,10 +65,8 @@ app.commandLine.appendSwitch('disable-features', 'Autofill,AutofillServerCommuni
 process.stdout?.on?.('error', () => {});
 process.stderr?.on?.('error', () => {});
 
-// Fix PATH for packaged apps launched from Finder/Dock
-// This sources the user's shell PATH so npm/node are available in PTY.
-// The e2e suite's PATH starts with stub agents a login PATH would put behind real ones.
-if (process.env.OUIJIT_E2E_STUB_AGENTS !== '1') fixPath();
+// Before anything looks for a binary or starts a process.
+loadUserEnv();
 
 // Allow E2E tests to isolate userData and task worktrees per instance
 if (process.env.OUIJIT_TEST_USER_DATA) {
@@ -221,7 +222,7 @@ const createWindow = (): BrowserWindow => {
     return { action: 'deny' };
   });
 
-  // Lock down <webview> elements used for web preview panels. We strip node
+  // Lock down <webview> elements used for browser panels. We strip node
   // integration, disable the preload script, and prevent new window spawns so
   // an embedded dev server page can't escape the sandbox.
   window.webContents.on('will-attach-webview', (_event, webPreferences, params) => {
@@ -249,6 +250,15 @@ const createWindow = (): BrowserWindow => {
   });
   window.on('leave-full-screen', () => {
     typedPush(window, 'fullscreen-change', false);
+  });
+  // macOS sends a swipe only for three fingers, or two when its trackpad settings say so.
+  window.on('swipe', (_event, direction) => {
+    if (direction === 'right') typedPush(window, 'navigate', 'back');
+    else if (direction === 'left') typedPush(window, 'navigate', 'forward');
+  });
+  window.on('app-command', (_event, command) => {
+    if (command === 'browser-backward') typedPush(window, 'navigate', 'back');
+    else if (command === 'browser-forward') typedPush(window, 'navigate', 'forward');
   });
 
   window.on('close', (e) => {
@@ -315,14 +325,31 @@ app.on('ready', async () => {
     }
   }
 
+  // The end-to-end suite drives terminals in a fresh profile each test, which would otherwise read as a first launch.
+  if (!isCaptureMode() && process.env.OUIJIT_E2E !== '1') await enableChatOnFirstLaunch();
+
+  if (process.env.OUIJIT_E2E === '1' && process.env.OUIJIT_E2E_CHAT) {
+    await useRecordedAgents(process.env.OUIJIT_E2E_CHAT, process.env.OUIJIT_E2E_CHAT_RECORD === '1');
+  }
+
   // A CLI task start reaches the renderer as a push, dropped if nothing is
   // listening yet, so e2e drivers get the API only once the renderer is.
   const rendererListening = new Promise<void>((resolve) => ipcMain.once('renderer:listening', () => resolve()));
 
   mainWindow = createWindow();
   await registerIpcHandlers(mainWindow);
+  void purgeTrash({ all: false }).catch((error: unknown) =>
+    appLog.warn('trash purge failed', { error: String(error) }),
+  );
 
+  // Read by the e2e `chat` tests through electronApp.evaluate. `tokenFor`
+  // lets a test call the API as a session, Chat say, without taking the
+  // session's own token away from it.
   if (process.env.OUIJIT_E2E === '1') {
+    (globalThis as Record<string, unknown>).__ouijitE2EApi = {
+      url: `http://127.0.0.1:${getApiPort()}`,
+      tokenFor: (ptyId: string) => issueCommandToken(ptyId),
+    };
     void rendererListening.then(() => {
       const e2eApi = { url: `http://127.0.0.1:${getApiPort()}`, token: issueToken('e2e-driver', 'host') };
       // Drivers poll for this file, so it has to appear whole.

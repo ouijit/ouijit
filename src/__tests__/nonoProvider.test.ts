@@ -1,14 +1,19 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 
 import { nonoProvider } from '../sandbox/nono/provider';
 import type { SandboxLaunch, SandboxSpawnContext } from '../sandbox/types';
+import type { SandboxGitGrants } from '../sandbox/gitDir';
 
 // Control binary/config resolution so the provider logic is exercised in
 // isolation (no real nono, git, or DB).
 const isNonoInstalled = vi.fn<() => Promise<boolean>>();
 const checkPlatformSupport = vi.fn<() => { supported: boolean; reason?: string }>();
-const getMainGitDir = vi.fn<(wt: string) => Promise<string | null>>();
+const sandboxGitGrants = vi.fn<(ctx: SandboxSpawnContext) => Promise<SandboxGitGrants | null>>();
 const ensureUnionProfile = vi.fn<() => Promise<void>>();
+const ensureHooksGuardProfile = vi.fn<(checkout: string) => Promise<string>>();
 const getNonoPath = vi.fn<() => string>();
 
 vi.mock('../sandbox/nono/binary', () => ({
@@ -20,13 +25,16 @@ vi.mock('../sandbox/nono/binary', () => ({
   checkPlatformSupport: () => checkPlatformSupport(),
 }));
 vi.mock('../sandbox/gitDir', () => ({
-  getMainGitDir: (wt: string) => getMainGitDir(wt),
+  sandboxGitGrants: (ctx: SandboxSpawnContext) => sandboxGitGrants(ctx),
 }));
+// Keyed by the sandbox settings they belong to, as stored profiles are.
 vi.mock('../sandbox/nono/config', () => ({
-  getNonoProfile: () => Promise.resolve({ path: '/profiles/ouijit-proj.json', own: true }),
+  getNonoProfile: (owner: string) =>
+    Promise.resolve({ path: owner === '/proj' ? '/profiles/ouijit-proj.json' : `/profiles${owner}.json`, own: true }),
 }));
 vi.mock('../sandbox/nono/profile', () => ({
   ensureUnionProfile: () => ensureUnionProfile(),
+  ensureHooksGuardProfile: (checkout: string) => ensureHooksGuardProfile(checkout),
 }));
 vi.mock('../paths', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../paths')>()),
@@ -40,6 +48,7 @@ const ctx: SandboxSpawnContext = {
   cwd: '/Users/dev/wt/T-3',
   worktreePath: '/Users/dev/wt/T-3',
   apiPort: 7777,
+  settings: '/proj',
 };
 const launch: SandboxLaunch = { file: '/bin/zsh', args: ['-il'], env: {} };
 
@@ -47,7 +56,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   checkPlatformSupport.mockReturnValue({ supported: true });
   isNonoInstalled.mockResolvedValue(true);
-  getMainGitDir.mockResolvedValue('/Users/dev/code/proj/.git');
+  sandboxGitGrants.mockResolvedValue({
+    gitDir: '/Users/dev/code/proj/.git',
+    writableDirs: ['/Users/dev/code/proj/.git/objects'],
+    writableFiles: [],
+  });
   ensureUnionProfile.mockResolvedValue(undefined);
   getNonoPath.mockReturnValue('/opt/bin/nono');
 });
@@ -104,6 +117,7 @@ describe('nonoProvider', () => {
     // Grants derived from the spawn context.
     expect(wrapped.args).toContain('/Users/dev/wt/T-3'); // worktree
     expect(wrapped.args).toContain('/Users/dev/code/proj/.git'); // main git dir (not the worktree's)
+    expect(sandboxGitGrants).toHaveBeenCalledWith(ctx);
     const openPortIdx = wrapped.args.indexOf('--open-port');
     expect(wrapped.args[openPortIdx + 1]).toBe('7777');
     // The vendored binary itself is read-granted (a single file, so via
@@ -117,11 +131,51 @@ describe('nonoProvider', () => {
     expect(wrapped.args.slice(-3)).toEqual(['--', '/bin/zsh', '-il']);
   });
 
-  test('wrapLaunch falls back to <worktree>/.git when the git dir cannot be resolved', async () => {
-    getMainGitDir.mockResolvedValue(null);
-    const wrapped = await nonoProvider.wrapLaunch(launch, ctx);
-    expect(wrapped.args).toContain('/Users/dev/wt/T-3/.git');
+  test("a launch under another's sandbox settings runs under its profile, with the task's own grants", async () => {
+    const wrapped = await nonoProvider.wrapLaunch(launch, { ...ctx, settings: '/chat' });
+    expect(wrapped.args.slice(0, 3)).toEqual(['run', '--profile', '/profiles/chat.json']);
+    expect(wrapped.args[wrapped.args.indexOf('--allow') + 1]).toBe('/Users/dev/wt/T-3');
+    expect(wrapped.args).not.toContain('/chat');
   });
+
+  test('wrapLaunch grants no .git for a folder that is not a repository, and still grants the folder', async () => {
+    sandboxGitGrants.mockResolvedValue(null);
+    const wrapped = await nonoProvider.wrapLaunch(launch, ctx);
+    expect(wrapped.args.some((arg) => arg.includes('.git'))).toBe(false);
+    expect(wrapped.args[wrapped.args.indexOf('--allow') + 1]).toBe('/Users/dev/wt/T-3');
+  });
+
+  test.skipIf(process.platform !== 'darwin')(
+    "a terminal in the project's own checkout takes on the guard over its hooks, and a task's doesn't",
+    async () => {
+      const checkout = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-guarded-'));
+      fs.mkdirSync(path.join(checkout, '.git', 'hooks'), { recursive: true });
+      const gitDir = path.join(checkout, '.git');
+      sandboxGitGrants.mockResolvedValue({ gitDir, writableDirs: [path.join(gitDir, 'objects')], writableFiles: [] });
+      ensureHooksGuardProfile.mockResolvedValue('ouijit-hooks-guard-test');
+
+      const project = await nonoProvider.wrapLaunch(launch, {
+        ...ctx,
+        taskId: undefined,
+        cwd: checkout,
+        worktreePath: undefined,
+      });
+      expect(ensureHooksGuardProfile).toHaveBeenCalledWith(checkout);
+      expect(project.args.slice(0, 5)).toEqual([
+        'run',
+        '--profile',
+        '/profiles/ouijit-proj.json',
+        '--startup-timeout',
+        '0',
+      ]);
+      expect(project.args[project.args.indexOf('--extends') + 1]).toBe('ouijit-hooks-guard-test');
+
+      ensureHooksGuardProfile.mockClear();
+      const task = await nonoProvider.wrapLaunch(launch, ctx);
+      expect(ensureHooksGuardProfile).not.toHaveBeenCalled();
+      expect(task.args).not.toContain('--extends');
+    },
+  );
 
   test('getStatus reports unavailable with a reason on an unsupported platform', async () => {
     checkPlatformSupport.mockReturnValue({ supported: false, reason: 'unsupported OS' });

@@ -1,26 +1,18 @@
-import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { Terminal } from '@xterm/headless';
 
 import { WaitingDialog } from '../../components/waiting/WaitingDialog';
-import { ToastContainer } from '../../components/ui/ToastContainer';
-import { installCliAskListener } from '../../services/cliAskListener';
-import { terminalInstances } from '../../components/terminal/terminalRegistry';
-import type { OuijitTerminal } from '../../components/terminal/terminalReact';
+import { WaitingArea } from '../../components/waiting/WaitingArea';
+import { WaitingToasts } from '../../components/waiting/WaitingToasts';
+import { listenForDecisions } from '../../services/decisions';
 import { useAppStore } from '../../stores/appStore';
 import { useWaitingStore } from '../../stores/waitingStore';
-import { startRunner } from '../../components/terminal/terminalActions';
+import { useHomeChatStore } from '../../stores/homeChatStore';
 import { DEFAULT_DISPLAY_STATE, useTerminalStore } from '../../stores/terminalStore';
-import type { AskRun, CliAskOp, TaskWithWorkspace } from '../../types';
+import type { AskRun, Decision, TaskWithWorkspace } from '../../types';
 
 vi.mock('electron-log/renderer', () => ({
   default: { scope: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) },
-}));
-
-// A runner spawns a PTY, which jsdom cannot.
-vi.mock('../../components/terminal/terminalActions', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../components/terminal/terminalActions')>()),
-  startRunner: vi.fn(),
 }));
 
 const PROJECT = '/code/alpha';
@@ -47,66 +39,50 @@ function Card({ ptyId }: { ptyId: string }) {
   );
 }
 
-function cliAsks() {
-  let send: (op: CliAskOp) => void = () => {};
-  vi.mocked(window.api.cliAsks.onOp).mockImplementation((cb) => {
-    send = cb;
+let asked = 0;
+
+/** Asks as the main process holds them: each waits until it is decided, once, and then leaves every window's queue. */
+function heldAsks() {
+  let push: (decisions: Decision[]) => void = () => {};
+  let held: Decision[] = [];
+  vi.mocked(window.api.decisions.onChange).mockImplementation((listener) => {
+    push = listener;
     return () => {};
   });
-  vi.mocked(window.api.cliAsks.respond).mockClear();
-  installCliAskListener();
-  let requestId = 0;
-  const reply = (id: number) => vi.mocked(window.api.cliAsks.respond).mock.calls.find(([r]) => r === id)?.[1];
+  vi.mocked(window.api.decisions.decide).mockClear();
+  vi.mocked(window.api.decisions.decide).mockImplementation(async (id) => {
+    const was = held.length;
+    held = held.filter((d) => d.id !== id);
+    push(held);
+    return held.length < was;
+  });
+  listenForDecisions();
   const ask = (
     run: string,
     { message, from = 'pty-agent', ...rest }: Partial<AskRun> & { message?: string; from?: string } = {},
   ) => {
-    const id = ++requestId;
-    send({
-      requestId: id,
-      fromPtyId: from,
-      ask: { command: run, cwd: '/wt/T-14', wait: true, ...rest },
-      ...(message && { message }),
-    });
+    const id = `d-${++asked}`;
+    held = [
+      ...held,
+      {
+        id,
+        from,
+        at: asked,
+        kind: 'ask',
+        ask: { command: run, cwd: '/wt/T-14', wait: true, ...rest },
+        ...(message && { message }),
+      },
+    ];
+    act(() => push(held));
     return id;
   };
-  return { ask, reply };
-}
-
-/** A runner on the agent's terminal that prints `line` and ends with `exitCode`, private if it was started so. */
-function runner(line: string) {
-  const xterm = new Terminal({ cols: 40, rows: 5, allowProposedApi: true });
-  xterm.write(`${line}\r\n`);
-  terminalInstances.set('pty-agent', {
-    worktreePath: '/wt/T-14',
-    panels: [],
-    runnerChildren: new Map([['panel-1', { xterm }]]),
-  } as unknown as OuijitTerminal);
-  return (status: string, exitCode?: number) =>
-    act(() =>
-      useTerminalStore.setState((s) => ({
-        displayStates: {
-          ...s.displayStates,
-          'pty-agent': {
-            ...s.displayStates['pty-agent'],
-            panels: [
-              {
-                id: 'panel-1',
-                kind: 'runner',
-                status,
-                exitCode,
-                private: vi.mocked(startRunner).mock.calls.at(-1)?.[1]?.private,
-              } as never,
-            ],
-          },
-        },
-      })),
-    );
+  const decided = (id: string) => vi.mocked(window.api.decisions.decide).mock.calls.find(([d]) => d === id)?.[1];
+  return { ask, decided };
 }
 
 beforeEach(() => {
-  vi.mocked(startRunner).mockReset();
   useWaitingStore.setState({ items: [], shownOn: {} });
+  useHomeChatStore.setState({ following: {} });
   useAppStore.setState({
     projects: [{ path: PROJECT, name: 'alpha' } as never],
     taskCacheByProject: { [PROJECT]: tasks },
@@ -129,19 +105,15 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => terminalInstances.delete('pty-agent'));
-
 describe('what an agent leaves for the user', () => {
   test('from a terminal whose card is open, it shows over that card, script and all, and only answering closes it', async () => {
-    const finish = runner('signed 3 binaries');
-    vi.mocked(startRunner).mockResolvedValue('panel-1');
     render(
       <>
         <Card ptyId="pty-agent" />
-        <ToastContainer />
+        <WaitingToasts />
       </>,
     );
-    const { ask, reply } = cliAsks();
+    const { ask, decided } = heldAsks();
 
     const sign = ask('./scripts/sign.sh --all', {
       message: 'Signing needs the keychain',
@@ -159,64 +131,30 @@ describe('what an agent leaves for the user', () => {
     expect(toasts()).toEqual([]);
 
     fireEvent.keyDown(document, { key: 'Escape' });
-    finish('running');
     fireEvent.click(screen.getByTestId('waiting-run'));
-    await waitFor(() =>
-      expect(startRunner).toHaveBeenCalledWith('pty-agent', {
-        name: './scripts/sign.sh --all',
-        command: '/data/ask-runs/1/sign.sh --all',
-        env: expect.objectContaining({ PAGER: 'cat', GH_PAGER: 'cat', GIT_PAGER: 'cat' }),
-        private: false,
-      }),
-    );
+    expect(decided(sign)).toEqual({ kind: 'run', privately: false });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    finish('success', 0);
-    await waitFor(() =>
-      expect(reply(sign)).toEqual({
-        ok: true,
-        answer: {
-          status: 'exited',
-          panelId: 'panel-1',
-          exitCode: 0,
-          output: expect.stringContaining('signed 3 binaries'),
-        },
-      }),
-    );
 
-    // Run privately, the agent hears how it ended and nothing it printed.
-    finish('running');
     const token = ask('gh auth token');
     fireEvent.click(await screen.findByTestId('waiting-run-private'));
-    await waitFor(() =>
-      expect(startRunner).toHaveBeenLastCalledWith('pty-agent', expect.objectContaining({ private: true })),
-    );
-    finish('success', 0);
-    await waitFor(() =>
-      expect(reply(token)).toEqual({
-        ok: true,
-        answer: { status: 'exited', panelId: 'panel-1', exitCode: 0, private: true },
-      }),
-    );
+    expect(decided(token)).toEqual({ kind: 'run', privately: true });
 
     // The run shortcut answers only from the card the keyboard is in.
-    finish('running');
-    ask('npm test');
+    const test = ask('npm test');
     await screen.findByRole('dialog');
     fireEvent.keyDown(document, { key: 'Enter', metaKey: true, ctrlKey: true });
-    expect(startRunner).toHaveBeenCalledTimes(2);
+    expect(decided(test)).toBeUndefined();
     screen.getByLabelText('xterm pty-agent').focus();
     fireEvent.keyDown(document, { key: 'Enter', metaKey: true, ctrlKey: true });
-    await waitFor(() => expect(startRunner).toHaveBeenCalledTimes(3));
+    expect(decided(test)).toEqual({ kind: 'run', privately: false });
   });
 
-  test('from a terminal with no card open, it is a toast until answered, and still waits on its card once the toast is closed', async () => {
-    vi.mocked(startRunner).mockResolvedValue('panel-1');
-    runner('');
-    const { rerender } = render(<ToastContainer />);
-    const { ask } = cliAsks();
+  test('from a terminal with no card open, it is one toast at a time until answered, and still waits on its card once the toast is closed', async () => {
+    const { rerender } = render(<WaitingToasts />);
+    const { ask, decided } = heldAsks();
     const startHook = vi.fn();
 
-    ask('npm run lint', { from: 'pty-shell' });
+    const lintAsk = ask('npm run lint', { from: 'pty-shell' });
     ask('./scripts/sign.sh', { file: { path: 'scripts/sign.sh', contents: 'codesign "$@"', size: 13 } });
     act(() => {
       useWaitingStore.getState().add({
@@ -231,31 +169,37 @@ describe('what an agent leaves for the user', () => {
         run: startHook,
       });
     });
-    await waitFor(() => expect(toasts()).toHaveLength(3));
-    const [lint, sign, move] = toasts();
+    await waitFor(() => expect(screen.getByText('1 of 3')).toBeTruthy());
+    expect(toasts()).toHaveLength(1);
 
-    // A plain command runs from its toast.
+    // A plain command runs from its toast, and the next takes its place.
+    const [lint] = toasts();
     within(lint).getByText('Scratch');
     within(lint).getByText('npm run lint');
     fireEvent.click(within(lint).getByRole('button', { name: 'Run' }));
-    await waitFor(() => expect(startRunner).toHaveBeenCalledWith('pty-shell', expect.anything()));
+    expect(decided(lintAsk)).toEqual({ kind: 'run', privately: false });
+    await waitFor(() => expect(screen.getByText('1 of 2')).toBeTruthy());
 
     // A held hook reads as what it does, and can be skipped there.
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const [move] = toasts();
     within(move).getByText('Start Write docs');
     within(move).getByText('Agent, from Rate limit login');
     fireEvent.click(within(move).getByRole('button', { name: 'Skip' }));
     expect(startHook).not.toHaveBeenCalled();
 
-    // A script is read before it runs, so its toast only leads to it. Closed, it still waits on its card.
+    // A script runs from its toast as well, or Go to leads to it in full. Closed, it still waits on its card.
+    await waitFor(() => expect(screen.queryByText(/of 2/)).toBeNull());
+    const [sign] = toasts();
     within(sign).getByText('Rate limit login');
-    expect(within(sign).queryByRole('button', { name: 'Run' })).toBeNull();
+    within(sign).getByRole('button', { name: 'Run' });
     within(sign).getByRole('button', { name: 'Go to' });
     fireEvent.click(within(sign).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(toasts()).toEqual([]));
     rerender(
       <>
         <Card ptyId="pty-agent" />
-        <ToastContainer />
+        <WaitingToasts />
       </>,
     );
     expect(command()).toBe('./scripts/sign.sh');
@@ -282,15 +226,35 @@ describe('what an agent leaves for the user', () => {
     expect(screen.queryByText('Rate limit login')).toBeNull();
     expect(screen.queryByText('T-14')).toBeNull();
     expect(screen.queryByText(/Runs on your computer/)).toBeNull();
+
+    // A chat hook with only a message shows the message it sends.
+    act(() => {
+      const [held] = useWaitingStore.getState().items;
+      useWaitingStore.getState().remove(held.id);
+      useWaitingStore.getState().add({
+        kind: 'move',
+        from: 'pty-agent',
+        projectPath: PROJECT,
+        taskNumber: 14,
+        hookType: 'review',
+        hookName: 'Review',
+        command: '',
+        message: 'Check the diff against the task',
+        outsideSandbox: false,
+        run: vi.fn(),
+      });
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('waiting-message').textContent).toBe('Check the diff against the task'),
+    );
+    expect(screen.queryByTestId('waiting-command')).toBeNull();
   });
 
   test('several from one terminal list down the side of its dialog, taken in any order, with no other terminal’s among them', async () => {
-    vi.mocked(startRunner).mockResolvedValue('panel-1');
-    runner('');
     render(<Card ptyId="pty-agent" />);
-    const { ask, reply } = cliAsks();
+    const { ask, decided } = heldAsks();
 
-    ask('npm test');
+    const test = ask('npm test');
     await screen.findByRole('dialog');
     expect(screen.queryByRole('navigation', { name: 'Waiting' })).toBeNull();
 
@@ -318,27 +282,63 @@ describe('what an agent leaves for the user', () => {
     fireEvent.click(within(list).getByText('Signing needs the keychain'));
     expect(command()).toBe('./scripts/sign.sh');
     fireEvent.click(screen.getByTestId('waiting-decline'));
-    await waitFor(() => expect(reply(sign)).toEqual({ ok: true, answer: { status: 'declined' } }));
+    expect(decided(sign)).toEqual({ kind: 'decline' });
     expect(command()).toBe('npm test');
     within(screen.getByRole('navigation', { name: 'Waiting' })).getByText('2 waiting on you');
 
     fireEvent.click(screen.getByTestId('waiting-run'));
+    expect(decided(test)).toEqual({ kind: 'run', privately: false });
     await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Waiting' })).toBeNull());
     expect(command()).toBe('claude');
   });
 
-  test('one from a terminal that closes is declined', async () => {
-    render(<ToastContainer />);
-    const { ask, reply } = cliAsks();
-    const scratch = ask('rm -rf node_modules', { from: 'pty-shell' });
-    await waitFor(() => expect(toasts()).toHaveLength(1));
-    act(() =>
-      useTerminalStore.setState((s) => {
-        const { 'pty-shell': _, ...rest } = s.displayStates;
-        return { displayStates: rest };
-      }),
+  test('in the chat that follows its task it is a card there, its script a click away, and a toast while that chat is off screen', async () => {
+    useHomeChatStore.setState({ following: { 'chat-plan': [{ projectPath: PROJECT, taskNumber: 14 }] } });
+    const { rerender } = render(<WaitingToasts />);
+    const { ask, decided } = heldAsks();
+
+    const sign = ask('./scripts/sign.sh', {
+      message: 'Signing needs the keychain',
+      file: { path: 'scripts/sign.sh', contents: 'codesign "$@"', size: 40_000, cut: true },
+      runCommand: '/data/ask-runs/1/sign.sh',
+    });
+    ask('rm -rf dist', { from: 'pty-shell' });
+    await waitFor(() => expect(screen.getByText('1 of 2')).toBeTruthy());
+
+    rerender(
+      <>
+        <WaitingArea at="chat-plan" />
+        <WaitingToasts />
+      </>,
     );
-    await waitFor(() => expect(reply(scratch)).toEqual({ ok: true, answer: { status: 'declined' } }));
-    expect(toasts()).toEqual([]);
+    // Shown in the chat, it is toasted no longer; what came from work it does not follow still is.
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    within(toasts()[0]).getByText('rm -rf dist');
+    const card = document.querySelector<HTMLElement>('[data-chat-decision]')!;
+    within(card).getByText('Rate limit login asks to run this');
+    within(card).getByText('./scripts/sign.sh');
+    within(card).getByText('Signing needs the keychain');
+    within(card).getByText(/Runs on your computer, outside its sandbox\. The script runs as it was when asked/);
+    within(card).getByText('Script not shown in full.');
+
+    // The script is a click away in full, and Esc puts it back, still waiting; it runs from the card all the same.
+    fireEvent.click(within(card).getByRole('button', { name: 'Review script' }));
+    expect(codeIn(screen.getByTestId('ask-file'))).toBe('codesign "$@"');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(decided(sign)).toBeUndefined();
+    fireEvent.click(within(card).getByRole('button', { name: 'Run privately' }));
+    expect(decided(sign)).toEqual({ kind: 'run', privately: true });
+
+    // A plain command has no script to review.
+    const token = ask('gh auth token');
+    const plain = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-chat-decision]');
+      if (!found?.textContent?.includes('gh auth token')) throw new Error('no card yet');
+      return found;
+    });
+    expect(within(plain).queryByRole('button', { name: 'Review script' })).toBeNull();
+    fireEvent.click(within(plain).getByRole('button', { name: 'Run' }));
+    expect(decided(token)).toEqual({ kind: 'run', privately: false });
   });
 });

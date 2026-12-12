@@ -1,5 +1,8 @@
 import type { Terminal as XTerminal } from '@xterm/xterm';
-import type { GitFileStatus, PtyId, SandboxProviderId } from '../../types';
+import type { GitFileStatus, PtyId } from '../../types';
+import type { SandboxBackendId, SandboxPlacement } from '../../sandbox/types';
+import type { ChatAgentId } from '../../chat/model';
+import type { TaskSurface } from '../../chat/preferences';
 import type { TerminalPanel } from './panelTypes';
 
 export interface RunnerPanelScript {
@@ -7,9 +10,34 @@ export interface RunnerPanelScript {
   command: string;
   source?: 'hook' | 'script';
   restartIfRunning?: boolean;
-  sandboxProvider?: SandboxProviderId;
+  sandbox?: SandboxPlacement;
   env?: Record<string, string>;
   private?: boolean;
+  shell?: boolean;
+  askedBy?: string;
+  askId?: string;
+}
+
+/**
+ * An approved ask run beside its asker's card, in no panel unless the user
+ * opens it in a tab. Its handlers outlive that, so its end is still heard.
+ */
+export interface AskRunChild {
+  askId: string;
+  name: string;
+  command: string;
+  private: boolean;
+  sandbox: SandboxPlacement;
+  startedAt: number;
+  status: 'running' | 'success' | 'error';
+  exitCode?: number;
+  stopped?: boolean;
+  endedAt?: number;
+  output?: string;
+  panelId?: string;
+  /** Null once it has ended outside a tab. */
+  runner: RegisteredTerminal | null;
+  panel?: { onData(data: string): void; onExit(exitCode: number): void };
 }
 
 export interface RegisteredTerminal {
@@ -17,9 +45,13 @@ export interface RegisteredTerminal {
   readonly projectPath: string;
   command: string | undefined;
   readonly isRunner: boolean;
+  readonly surface: TaskSurface;
+  readonly chatAgent: ChatAgentId | null;
+  chatFocus: (() => void) | null;
   label: string;
   tags: string[];
-  readonly sandboxProvider: SandboxProviderId | undefined;
+  sandbox: SandboxPlacement | undefined;
+  readonly sandboxProvider: SandboxBackendId | undefined;
   readonly taskId: number | null;
   readonly taskPrompt?: string;
   worktreePath?: string;
@@ -33,11 +65,14 @@ export interface RegisteredTerminal {
   diffPanelOpen: boolean;
   runnerChildren: Map<string, RegisteredTerminal>;
   runnerSpawning: Set<string>;
+  askRuns: Map<string, AskRunChild>;
   covered: boolean;
   diffBase?: string;
   gitFileStatus: GitFileStatus | null;
 
   getViewportElement(): HTMLDivElement;
+  focus(): void;
+  setAgentStatus(status: 'thinking' | 'ready' | 'error', quiet?: boolean): void;
   pushDisplayState(patch: Record<string, unknown>): void;
   fit(): void;
   syncPtySize(): void;
@@ -49,9 +84,10 @@ export interface RegisteredTerminal {
   activatePanel(id: string): void;
   deactivatePanel(): void;
   setPanelFullWidth(fullWidth: boolean): void;
-  addRunnerPanel(script?: RunnerPanelScript | null, activate?: boolean): string;
-  addWebPreviewPanel(url?: string | null, opts?: { activate?: boolean }): string;
-  addPlanPanel(planPath: string, activate?: boolean): string;
+  addRunnerPanel(script?: RunnerPanelScript | null, activate?: boolean, replacing?: string): string;
+  addBrowserPanel(url?: string | null, opts?: { activate?: boolean; replacing?: string }): string;
+  addPlanPanel(planPath: string, activate?: boolean, replacing?: string): string;
+  addNewTabPanel(): string;
   setDiffPanelOpen(open: boolean): void;
   revealInDiff(path: string, line: number | null): void;
   toggleDiffPanel(): void;

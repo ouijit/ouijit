@@ -103,7 +103,7 @@ function stubAgentEnv(): { PATH: string; ZDOTDIR: string } {
 
 let agentEnv: { PATH: string; ZDOTDIR: string } | undefined;
 
-export function launchApp(userDataDir: string): Promise<ElectronApplication> {
+export function launchApp(userDataDir: string, env: Record<string, string> = {}): Promise<ElectronApplication> {
   agentEnv ??= stubAgentEnv();
   // A relaunch into the same userData would otherwise find the last run's token.
   fs.rmSync(apiCredentialsPath(userDataDir), { force: true });
@@ -115,6 +115,7 @@ export function launchApp(userDataDir: string): Promise<ElectronApplication> {
       OUIJIT_TEST_USER_DATA: userDataDir,
       OUIJIT_E2E: '1',
       OUIJIT_E2E_STUB_AGENTS: '1',
+      ...env,
     },
   });
 }
@@ -152,7 +153,7 @@ export const test = base.extend<OuijitFixtures>({
       const api = await (credentials ??= apiCredentials(userDataDir));
       // The runner may itself be inside an Ouijit terminal, whose session would
       // otherwise answer the markdown and preview commands.
-      const { OUIJIT_PTY_ID: _, ...env } = process.env;
+      const { OUIJIT_SESSION_ID: _, ...env } = process.env;
       // The driver's token belongs to no terminal, so a command that needs a
       // project has to name one.
       const projectFlag = project ? '--project "$OUIJIT_E2E_PROJECT" ' : '';

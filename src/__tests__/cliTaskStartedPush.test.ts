@@ -41,6 +41,8 @@ vi.mock('../db', () => ({
   saveScript: vi.fn(),
   deleteScript: vi.fn(),
   getTaskByNumber: (...args: unknown[]) => getTaskByNumberMock(...args),
+  getGlobalSetting: vi.fn(),
+  setGlobalSetting: vi.fn(),
 }));
 
 const beginTaskMock = vi.fn();
@@ -240,7 +242,7 @@ describe('cli:task-started push', () => {
     expect(pushes[0][2]).toMatchObject({ hookMode: 'command', hookCommand: 'claude' });
   });
 
-  test('forwards a sandbox override with or without a hook mode, and rejects an unknown one', async () => {
+  test('resolves a sandbox override with or without a hook mode, and rejects an unknown one', async () => {
     const started = {
       success: true,
       worktreePath: '/tmp/wt/T-5',
@@ -256,8 +258,8 @@ describe('cli:task-started push', () => {
       hookSandbox: 'none',
     });
     const pushes = getTaskStartedPushes();
-    expect(pushes.map((p) => [p[2].hookMode, p[2].hookSandbox])).toEqual([
-      [undefined, 'custom'],
+    expect(pushes.map((p) => [p[2].hookMode, p[2].sandbox])).toEqual([
+      [undefined, { provider: 'custom', settings: '/tmp/test-project' }],
       ['run', 'none'],
     ]);
 
@@ -265,6 +267,24 @@ describe('cli:task-started push', () => {
     const res = await request('POST', `/api/tasks/start?project=${PROJECT}`, token, { name: 'x', hookSandbox: 'vm' });
     expect(res.status).toBe(400);
     expect(createTaskWorktreeMock).not.toHaveBeenCalled();
+  });
+
+  test('opens a task as a chat when the caller asks', async () => {
+    const started = {
+      success: true,
+      worktreePath: '/tmp/wt/T-9',
+      task: { taskNumber: 9, branch: 'feat-9', createdAt: '2026-05-10T00:00:00.000Z' },
+    };
+    createTaskWorktreeMock.mockResolvedValue(started);
+    const host = issueToken('pty-host', 'host');
+    expect(
+      (await request('POST', `/api/tasks/start?project=${PROJECT}`, host, { name: 'x', surface: 'chat' })).status,
+    ).toBe(200);
+    expect(getTaskStartedPushes()[0][2]).toMatchObject({ surface: 'chat' });
+    expect(
+      (await request('POST', `/api/tasks/start?project=${PROJECT}`, host, { name: 'x', surface: 'window' })).status,
+    ).toBe(400);
+    expect(createTaskWorktreeMock).toHaveBeenCalledTimes(1);
   });
 
   test('rejects an invalid hookMode with 400 and does not start the task', async () => {

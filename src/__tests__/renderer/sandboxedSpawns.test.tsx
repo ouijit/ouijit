@@ -3,7 +3,10 @@ import { describe, test, expect, beforeEach, vi } from 'vitest';
 import { addProjectTerminal, restartRunner, startRunner } from '../../components/terminal/terminalActions';
 import { OuijitTerminal } from '../../components/terminal/terminalReact';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
-import type { PtySpawnOptions, SandboxProviderId } from '../../types';
+import { runApprovedAsk } from '../../services/askRun';
+import { useHomeChatStore } from '../../stores/homeChatStore';
+import type { ChatSnapshot } from '../../chat/model';
+import type { AskRun, PtySpawnOptions, SandboxPlacement } from '../../types';
 
 vi.mock('electron-log/renderer', () => ({
   default: { scope: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) },
@@ -21,11 +24,17 @@ vi.mock('../../components/terminal/terminalReact', () => {
     ptyId = 'pending';
     projectPath: string;
     worktreePath?: string;
-    sandboxProvider?: SandboxProviderId;
+    sandbox?: SandboxPlacement;
     panels: Array<Record<string, unknown> & { id: string }> = [];
     runnerChildren = new Map<string, unknown>();
     runnerSpawning = new Set<string>();
+    askRuns = new Map<string, unknown>();
+    pushDisplayState = vi.fn();
     xterm = { cols: 80, rows: 24, writeln: vi.fn(), focus: vi.fn() };
+    surface = 'terminal';
+    focus() {
+      this.xterm.focus();
+    }
     openTerminal = vi.fn();
     bind = vi.fn();
     dispose = vi.fn();
@@ -37,19 +46,21 @@ vi.mock('../../components/terminal/terminalReact', () => {
       shellSpawns.calls.push(opts);
       return shellSpawns.result;
     });
-    constructor(opts: { projectPath: string; worktreePath?: string; sandboxProvider?: SandboxProviderId }) {
+    constructor(opts: { projectPath: string; worktreePath?: string; sandbox?: SandboxPlacement }) {
       this.projectPath = opts.projectPath;
       this.worktreePath = opts.worktreePath;
-      this.sandboxProvider = opts.sandboxProvider;
+      this.sandbox = opts.sandbox;
     }
-    addRunnerPanel(script: { name: string; command: string; sandboxProvider?: SandboxProviderId }) {
+    addRunnerPanel(script: { name: string; command: string; sandbox?: SandboxPlacement } & Record<string, unknown>) {
       const id = `panel-${this.panels.length}`;
+      const { name, command, sandbox, ...rest } = script;
       this.panels.push({
         id,
         kind: 'runner',
-        scriptName: script.name,
-        scriptCommand: script.command,
-        ...(script.sandboxProvider && script.sandboxProvider !== 'none' && { sandboxProvider: script.sandboxProvider }),
+        scriptName: name,
+        scriptCommand: command,
+        ...rest,
+        ...(sandbox && sandbox !== 'none' && { sandbox }),
         status: 'idle',
       });
       return id;
@@ -64,8 +75,8 @@ vi.mock('../../components/terminal/terminalReact', () => {
 const PROJECT = '/project';
 const WORKTREE = { path: '/wt/T-7', branch: 'T-7', createdAt: '' };
 
-function sandboxOfLastSpawn(): SandboxProviderId | undefined {
-  return vi.mocked(window.api.pty.spawn).mock.lastCall?.[0].sandboxProvider;
+function sandboxOfLastSpawn(): SandboxPlacement | undefined {
+  return vi.mocked(window.api.pty.spawn).mock.lastCall?.[0].sandbox;
 }
 
 describe('sandboxed spawns', () => {
@@ -81,7 +92,7 @@ describe('sandboxed spawns', () => {
     const parent = new (OuijitTerminal as unknown as new (o: object) => OuijitTerminal)({
       projectPath: PROJECT,
       worktreePath: '/wt/T-7',
-      sandboxProvider: 'custom',
+      sandbox: 'custom',
     });
     terminalInstances.set('parent', parent);
     const script = { name: 'Dev', command: 'npm run dev' };
@@ -97,14 +108,61 @@ describe('sandboxed spawns', () => {
     expect(vi.mocked(window.api.pty.spawn).mock.lastCall?.[0]).toMatchObject({ cwd: '/wt/T-7', isRunner: true });
   });
 
+  test("a sandboxed Chat's panels run what they start in Chat's sandbox, except an ask approved for the host", async () => {
+    const chatsSandbox = { provider: 'nono' as const, settings: '/chat' };
+    useHomeChatStore.setState({ currentId: 'home-1' });
+    vi.mocked(window.api.chat.snapshot).mockResolvedValue({
+      info: { id: 'home-1', role: 'home', sandbox: chatsSandbox },
+    } as unknown as ChatSnapshot);
+    const host = new (OuijitTerminal as unknown as new (o: object) => OuijitTerminal)({ projectPath: '/chat' });
+    terminalInstances.set('home-1', host);
+    const script = { name: 'Dev', command: 'npm run dev' };
+
+    const started = await startRunner('home-1', script);
+    expect(sandboxOfLastSpawn()).toEqual(chatsSandbox);
+    await startRunner('home-1', script, 'custom');
+    expect(sandboxOfLastSpawn()).toEqual(chatsSandbox);
+    await restartRunner('home-1', started!);
+    expect(sandboxOfLastSpawn()).toEqual(chatsSandbox);
+
+    const approved = (ask: AskRun, privately: boolean) =>
+      runApprovedAsk({ askId: 'ask-1', fromPtyId: 'home-1', ask, privately });
+    await approved({ command: 'git push', cwd: '/chat' }, false);
+    expect(sandboxOfLastSpawn()).toBe('none');
+
+    // A shell the user opens on its ask is on the host, or where the ask said, and is the asker's to read.
+    expect(await approved({ command: '/bin/zsh', cwd: '/chat', shell: true }, true)).toEqual({
+      ok: true,
+      started: 'opened',
+    });
+    expect(sandboxOfLastSpawn()).toBeUndefined();
+    expect(vi.mocked(window.api.pty.spawn).mock.lastCall?.[0]).toMatchObject({ command: '', isRunner: true });
+    expect(host.panels.find((p) => p.shell)).toMatchObject({
+      shell: true,
+      private: true,
+      askedBy: 'home-1',
+    });
+    const elsewhere = { provider: 'custom' as const, settings: '/elsewhere' };
+    await approved({ command: 'make', cwd: '/chat', sandbox: elsewhere }, false);
+    expect(sandboxOfLastSpawn()).toEqual(elsewhere);
+
+    vi.mocked(window.api.chat.snapshot).mockResolvedValue({
+      info: { id: 'home-1', role: 'home', sandbox: null },
+    } as unknown as ChatSnapshot);
+    await startRunner('home-1', script);
+    expect(sandboxOfLastSpawn()).toBeUndefined();
+    useHomeChatStore.setState({ currentId: null });
+    vi.mocked(window.api.chat.snapshot).mockResolvedValue(null);
+  });
+
   test("reopening a task runs its continue hook in that hook's sandbox, and an explicit choice wins", async () => {
     vi.mocked(window.api.hooks.get).mockResolvedValue({
       continue: { id: 'h', type: 'continue', name: 'Continue', command: 'claude -c', sandbox: 'custom' },
     });
     await addProjectTerminal(PROJECT, undefined, { existingWorktree: WORKTREE });
-    await addProjectTerminal(PROJECT, undefined, { existingWorktree: WORKTREE, sandboxProvider: 'none' });
+    await addProjectTerminal(PROJECT, undefined, { existingWorktree: WORKTREE, sandbox: 'none' });
 
-    expect(shellSpawns.calls.map((c) => [c.command, c.sandboxProvider])).toEqual([
+    expect(shellSpawns.calls.map((c) => [c.command, c.sandbox])).toEqual([
       ['claude -c', 'custom'],
       ['claude -c', undefined],
     ]);
@@ -115,11 +173,12 @@ describe('sandboxed spawns', () => {
 
     // The store says Custom cannot run; the spawn is still asked for it.
     const opened = await addProjectTerminal(PROJECT, undefined, {
-      existingWorktree: { ...WORKTREE, sandboxProvider: 'custom' },
+      existingWorktree: WORKTREE,
+      sandbox: 'custom',
       skipAutoHook: true,
     });
 
     expect(opened).toBe(false);
-    expect(shellSpawns.calls.map((c) => c.sandboxProvider)).toEqual(['custom']);
+    expect(shellSpawns.calls.map((c) => c.sandbox)).toEqual(['custom']);
   });
 });

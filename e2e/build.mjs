@@ -26,6 +26,7 @@ const outputs = [
   `${outRoot}/build/preload.cjs`,
   `${outRoot}/renderer/main_window/index.html`,
   'dist-cli/ouijit.js',
+  `${outRoot}/build/cli/ouijit.js`,
 ];
 
 const inputs = [
@@ -141,6 +142,12 @@ await build({
     minify: false,
   },
 });
+
+// A packaged app finds its CLI beside main.js, and hands that path to every
+// session it starts; without a copy there, `ouijit` fails in every terminal
+// and chat agent the e2e app opens.
+fs.mkdirSync(`${outRoot}/build/cli`, { recursive: true });
+fs.copyFileSync('dist-cli/ouijit.js', `${outRoot}/build/cli/ouijit.js`);
 
 fs.writeFileSync(hashFile, `${inputHash}\n`);
 console.log('\nE2E build complete.');

@@ -5,6 +5,7 @@
  * from this file to ensure compile-time type safety across the Electron IPC boundary.
  */
 
+import type { TaskPurgeResult, TaskRestoreResult, TaskTrashResult, TaskTrashRisk, TrashContents } from '../trashTypes';
 import type {
   Project,
   EditorOpenResult,
@@ -28,11 +29,10 @@ import type {
   FileDiff,
   WorktreeDiffSummary,
   WorktreeInfo,
-  WorktreeRemoveResult,
   TaskWorktreeResult,
   CheckWorktreeResult,
   TaskWithWorkspace,
-  CliHookControl,
+  CliMove,
   TaskStatus,
   ScriptHook,
   HookType,
@@ -51,7 +51,6 @@ import type {
   CliTerminalResponse,
   CliAskOp,
   CliAskResponse,
-  CliCaller,
 } from '../types';
 import type {
   RepoIdentity,
@@ -90,6 +89,7 @@ import type {
 } from '../linear/types';
 import type { LensInput, LensSummary } from '../lens/config';
 import type { DiffNote, SaveDiffNoteInput } from '../diffNotes';
+import type { MarkdownFile } from '../markdownFiles';
 import type { AnalysisOverview, DiffSignals } from '../analysis/types';
 import type { DiffLensTarget } from '../lens/worktreeSubject';
 import type { StoredLens } from '../lens/readLens';
@@ -104,6 +104,20 @@ import type {
 import type { HookStatusEntry } from '../hookStatus';
 import type { HealthStatus } from '../healthCheck';
 import type { CaptureNavigatePayload } from '../capture/types';
+import type {
+  ChatAgentId,
+  ChatAnswer,
+  ChatAttachment,
+  ChatSessionInfo,
+  ChatSnapshot,
+  McpAction,
+  SequencedChatEvent,
+  CardChatSummary,
+} from '../chat/model';
+import type { ChatDelivery, ChatStartOptions } from '../chat/startOptions';
+import type { HomeChatState, TaskRef, WakeEvent } from '../chat/preferences';
+import type { AskRunEnd, Decision, DecisionChoice } from '../ask';
+import type { DriverProbe } from '../agents';
 
 export type ProjectHooks = NonNullable<ProjectSettings['hooks']>;
 
@@ -189,12 +203,15 @@ export interface IpcInvokeContract {
     args: [projectPath: string, taskNumber: number, status: TaskStatus];
     return: { success: boolean; error?: string; hookWarning?: string };
   };
-  'task:trash': {
-    args: [projectPath: string, taskNumber: number];
-    return: { success: boolean; error?: string; trashed?: boolean };
-  };
+  'task:trash': { args: [projectPath: string, taskNumber: number]; return: TaskTrashResult };
+  'task:trash-risk': { args: [projectPath: string, taskNumber: number]; return: TaskTrashRisk | null };
+  'task:restore': { args: [projectPath: string, taskNumber: number]; return: TaskRestoreResult };
   'task:set-merge-target': {
     args: [projectPath: string, taskNumber: number, mergeTarget: string];
+    return: { success: boolean; error?: string };
+  };
+  'task:set-surface': {
+    args: [projectPath: string, taskNumber: number, surface: 'terminal' | 'chat'];
     return: { success: boolean; error?: string };
   };
   'task:set-name': {
@@ -230,7 +247,6 @@ export interface IpcInvokeContract {
     return: { valid: boolean; error?: string };
   };
   'worktree:generate-branch-name': { args: [projectPath: string, name: string]; return: string };
-  'worktree:remove': { args: [projectPath: string, worktreePath: string]; return: WorktreeRemoveResult };
   'worktree:list': { args: [projectPath: string]; return: WorktreeInfo[] };
   'worktree:get-diff': {
     args: [projectPath: string, worktreeBranch: string, targetBranch?: string];
@@ -261,12 +277,14 @@ export interface IpcInvokeContract {
   'plan:unwatch': { args: [planPath: string]; return: void };
   'plan:check-files-exist': { args: [workspaceRoot: string, filePaths: string[]]; return: Record<string, boolean> };
   'plan:pick-file': { args: [defaultPath?: string]; return: { canceled: boolean; filePath: string | null } };
+  'plan:list-files': { args: [dir: string]; return: MarkdownFile[] };
 
   // ── CLI panel ops (renderer → main reply for a cli:panel-op push) ─────
   'cli-panels:respond': { args: [requestId: number, response: CliPanelResponse]; return: void };
   'cli-tags:respond': { args: [requestId: number, response: CliTagResponse]; return: void };
   'cli-terminals:respond': { args: [requestId: number, response: CliTerminalResponse]; return: void };
   'cli-asks:respond': { args: [requestId: number, response: CliAskResponse]; return: void };
+  'cli-asks:ended': { args: [askId: string, run: AskRunEnd]; return: void };
 
   // ── Scripts ──────────────────────────────────────────────────────────
   'scripts:get-all': { args: [projectPath: string]; return: Script[] };
@@ -283,6 +301,7 @@ export interface IpcInvokeContract {
 
   // ── Health ───────────────────────────────────────────────────────────
   'health:check': { args: []; return: HealthStatus };
+  'window:zoom': { args: [direction: import('../types').ZoomDirection]; return: void };
 
   // ── Sandbox (cross-provider) ─────────────────────────────────────────
   'sandbox:status': { args: [projectPath: string]; return: SandboxProviderStatus[] };
@@ -458,6 +477,75 @@ export interface IpcInvokeContract {
     return: { success: boolean; error?: string; taskNumber?: number };
   };
   'github:task-from-pr': { args: [projectPath: string, prNumber: number]; return: PromoteToTaskResult };
+
+  // ── Chat ─────────────────────────────────────────────────────────────
+  'chat:probe': { args: [agent: ChatAgentId]; return: DriverProbe };
+  'chat:start': { args: [options: ChatStartOptions]; return: ChatSnapshot };
+  'chat:snapshot': { args: [id: string]; return: ChatSnapshot | null };
+  /** Sessions running in the main process, for a reloaded window to put their cards back. */
+  'chat:list-live': { args: []; return: ChatSessionInfo[] };
+  'chat:since': { args: [id: string, seq: number]; return: SequencedChatEvent[] | null };
+  'chat:latest-for-task': { args: [projectPath: string, taskId: number]; return: ChatSnapshot | null };
+  'chat:card-chats': { args: [projectPath: string]; return: CardChatSummary[] };
+  'chat:prompt': {
+    args: [
+      id: string,
+      /** `typed` marks a message a person wrote in the composer, as opposed to one the app sent for them. */
+      input: { text: string; attachments?: ChatAttachment[]; typed?: boolean },
+      delivery: ChatDelivery,
+    ];
+    return: string;
+  };
+  'chat:answer': { args: [id: string, requestId: string, answer: ChatAnswer]; return: boolean };
+  'chat:interrupt': { args: [id: string]; return: void };
+  'chat:attachment-preview': { args: [path: string]; return: string | null };
+  /** Bytes, or null for a file that is gone or is not a file. */
+  'chat:attachment-size': { args: [path: string]; return: number | null };
+  'chat:set-model': { args: [id: string, model: string]; return: void };
+  'chat:set-effort': { args: [id: string, effort: string]; return: void };
+  'chat:set-mode': { args: [id: string, mode: string]; return: void };
+  'chat:rewind': { args: [id: string, userMessageId: string]; return: void };
+  'chat:compact': { args: [id: string]; return: void };
+  'chat:mcp': { args: [id: string, action: McpAction]; return: void };
+  'chat:stopBackground': { args: [id: string, taskId: string]; return: void };
+  'chat:backgroundOutput': { args: [id: string, taskId: string]; return: string | null };
+  'chat:fork': { args: [id: string]; return: ChatSnapshot };
+  /** Stop the agent and keep the transcript; resolves once it has exited. */
+  'chat:stop': { args: [id: string]; return: void };
+  /** Stop whoever follows a task, by its `taskKey`, or a chat, by its id, hearing about it. */
+  'chat:unfollow': { args: [subject: string]; return: void };
+  /** A project's own chat, not a task's: those go with their task. */
+  'chat:trash': { args: [id: string]; return: void };
+  'chat:restore': { args: [id: string]; return: void };
+  /** The app-wide chat, started or resumed under its settings. */
+  'homeChat:start': { args: []; return: ChatSnapshot };
+  /** Restart its agent on the same conversation, after its settings changed. */
+  'homeChat:restart': { args: []; return: ChatSnapshot };
+  'homeChat:reconfigure': { args: []; return: ChatSnapshot };
+  /** Something the renderer saw that Chat should hear about, under one of its wake settings. */
+  'homeChat:wake': {
+    args: [event: WakeEvent | null, text: string, note: string, about: TaskRef | null];
+    return: void;
+  };
+  /** A fresh conversation, which becomes the current one. */
+  'homeChat:new': { args: [id?: string]; return: ChatSnapshot };
+  /** Another of Chat's conversations, resumed as the current one. */
+  'homeChat:switch': { args: [id: string]; return: ChatSnapshot };
+  'homeChat:list': { args: []; return: HomeChatState };
+  'homeChat:dir': { args: []; return: string };
+  'homeChat:rename': { args: [id: string, title: string]; return: void };
+  /** To the trash; the state after, with the open conversation moved on if it was the one. */
+  'homeChat:delete': { args: [id: string]; return: HomeChatState };
+  'homeChat:restore': { args: [id: string]; return: HomeChatState };
+
+  'trash:list': { args: []; return: TrashContents };
+  /** Its branch goes too, unmerged commits and all. */
+  'trash:purge-task': { args: [projectPath: string, taskNumber: number]; return: TaskPurgeResult };
+  'trash:purge-chat': { args: [id: string]; return: void };
+  'trash:empty': { args: []; return: void };
+
+  'decisions:list': { args: []; return: Decision[] };
+  'decisions:decide': { args: [id: string, choice: DecisionChoice]; return: boolean };
 }
 
 /**
@@ -481,7 +569,17 @@ export interface IpcSendContract {
  * handled directly in preload.ts and ptyManager.ts.
  */
 export interface IpcPushContract {
+  'chat:event': { args: [sessionId: string, event: SequencedChatEvent] };
+  /** A card's chat not running has a message waiting for it. */
+  'chat:wanted': { args: [sessionId: string] };
+  /** Chat's conversations or the current one changed. */
+  'homeChat:changed': { args: [state: HomeChatState] };
+  'decisions:changed': { args: [decisions: Decision[]] };
   'fullscreen-change': { args: [isFullscreen: boolean] };
+  /** A swipe across the trackpad, or the back or forward key a Windows mouse sends as an app command. */
+  navigate: { args: [direction: 'back' | 'forward'] };
+  /** Zoom pressed, for whatever has focus: a browser tab, a terminal, or else the window. */
+  zoom: { args: [direction: import('../types').ZoomDirection, windowLevel: number] };
   'agent-hook-status': { args: [ptyId: string, status: import('../hookStatus').HookStatus] };
   'cli:panel-op': { args: [op: CliPanelOp] };
   'cli:tag-op': { args: [op: CliTagOp] };
@@ -511,6 +609,8 @@ export interface IpcPushContract {
   };
   /** A CLI theme mutation wrote global settings — re-read and re-apply. */
   'cli:theme-changed': { args: [] };
+  /** The CLI changed Chat's settings, after restarting Chat where the change needed it. */
+  'cli:chat-settings-changed': { args: [] };
   'cli:task-started': {
     args: [
       payload: {
@@ -519,8 +619,7 @@ export interface IpcPushContract {
         worktreePath: string;
         branch: string;
         createdAt: string;
-      } & CliHookControl &
-        CliCaller,
+      } & CliMove,
     ];
   };
   'cli:task-completed': {
@@ -532,8 +631,7 @@ export interface IpcPushContract {
          *  look it up in projectStore.tasks (which only holds the *active*
          *  project's tasks — would miss when the user is viewing a different project). */
         task: TaskWithWorkspace;
-      } & CliHookControl &
-        CliCaller,
+      } & CliMove,
     ];
   };
   'cli:task-transitioned': {
@@ -547,8 +645,7 @@ export interface IpcPushContract {
         newStatus: TaskStatus;
         /** Full task record fetched server-side (same rationale as cli:task-completed). */
         task: TaskWithWorkspace;
-      } & CliHookControl &
-        CliCaller,
+      } & CliMove,
     ];
   };
   'capture:navigate': { args: [payload: CaptureNavigatePayload] };

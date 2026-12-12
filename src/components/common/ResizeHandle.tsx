@@ -1,4 +1,5 @@
 import { useCallback, type KeyboardEvent, type MouseEvent } from 'react';
+import { dragColumns } from './columnDrag';
 
 interface ResizeHandleProps {
   /** Current width of the pane to the left of this handle. */
@@ -9,6 +10,8 @@ interface ResizeHandleProps {
   /** Double-clicking the handle returns to this. Omitted, it does nothing. */
   defaultWidth?: number;
   label?: string;
+  /** Told when a drag starts and ends. */
+  onResizing?: (resizing: boolean) => void;
 }
 
 const STEP = 16;
@@ -36,31 +39,21 @@ export function ResizeHandle({
   max = 500,
   defaultWidth,
   label = 'Resize',
+  onResizing,
 }: ResizeHandleProps) {
   const onMouseDown = useCallback(
     (event: MouseEvent) => {
+      if (event.button !== 0) return;
       event.preventDefault();
       const startX = event.clientX;
       const startWidth = width;
-
-      const body = document.body;
-      const previousCursor = body.style.cursor;
-      const previousSelect = body.style.userSelect;
-      body.style.cursor = 'col-resize';
-      body.style.userSelect = 'none';
-
-      const onMove = (move: globalThis.MouseEvent) => onWidth(clamp(startWidth + move.clientX - startX, min, max));
-      const onUp = () => {
-        body.style.cursor = previousCursor;
-        body.style.userSelect = previousSelect;
-        document.removeEventListener('mousemove', onMove);
-        document.removeEventListener('mouseup', onUp);
-      };
-
-      document.addEventListener('mousemove', onMove);
-      document.addEventListener('mouseup', onUp);
+      onResizing?.(true);
+      dragColumns(
+        (x) => onWidth(clamp(startWidth + x - startX, min, max)),
+        () => onResizing?.(false),
+      );
     },
-    [width, onWidth, min, max],
+    [width, onWidth, onResizing, min, max],
   );
 
   const onKeyDown = useCallback(

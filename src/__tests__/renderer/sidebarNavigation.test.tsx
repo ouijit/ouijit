@@ -8,10 +8,19 @@ import { useTerminalShortcuts } from '../../components/terminal/terminalShortcut
 import { addProjectTerminal } from '../../components/terminal/terminalActions';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
 import { useAppStore } from '../../stores/appStore';
-import { useUIStore } from '../../stores/uiStore';
+import { hydrateUIPreferences, useUIStore } from '../../stores/uiStore';
 import { DEFAULT_DISPLAY_STATE, useTerminalStore, type TerminalDisplayState } from '../../stores/terminalStore';
 import { useWaitingStore } from '../../stores/waitingStore';
-import type { GitFileStatus, PtySpawnOptions, SandboxProviderStatus, TaskWithWorkspace } from '../../types';
+import { useHomeChatStore } from '../../stores/homeChatStore';
+import { loadChatSettings } from '../../services/chatSettings';
+import { NO_CAPABILITIES } from '../../chat/model';
+import type {
+  GitFileStatus,
+  PtySpawnOptions,
+  SandboxProviderStatus,
+  SandboxSpec,
+  TaskWithWorkspace,
+} from '../../types';
 
 // xterm cannot construct under jsdom. The stand-in keeps the state the cards
 // read and spawns through the mocked IPC, so everything above it is real.
@@ -31,6 +40,10 @@ vi.mock('../../components/terminal/terminalReact', () => {
     isRunner = false;
     xterm = { focus: () => {}, cols: 80, rows: 24, write: () => {} };
     tags: string[] = [];
+    surface = 'terminal';
+    focus() {
+      this.xterm.focus();
+    }
     constructor(opts: Record<string, unknown>) {
       this.ptyId = (opts.ptyId as string) ?? `placeholder-${Math.random()}`;
       this.projectPath = opts.projectPath as string;
@@ -56,6 +69,8 @@ vi.mock('../../components/terminal/terminalReact', () => {
     fit() {}
     bind() {}
     refreshGitStatus() {}
+    bindChat() {}
+    setAgentStatus() {}
     setProjectNameGetter() {}
     suppressResizeDuring() {}
     dispose() {}
@@ -569,18 +584,21 @@ describe('creating from the sidebar', () => {
     fireEvent.click(row(section('Projects'), 'Ship it'));
     await waitFor(() => expect(front()).toBe(ship));
 
-    // A task's row has the board card's menu: Resume adds to its stack.
-    fireEvent.contextMenu(row(section('Projects'), 'Ship it'));
+    // A task's row has the board card's menu, from its "…" as from right-click: Open shows what it has open.
+    act(() => useAppStore.getState().openPage(ALPHA.path, 'board'));
+    await waitFor(() => expect(front()).toBeUndefined());
+    const shipRow = row(section('Projects'), 'Ship it').closest<HTMLElement>('[data-sidebar-row]')!;
+    fireEvent.click(within(shipRow).getByRole('button', { name: 'More for Ship it' }));
     const menu = await waitFor(() => {
       const open = document.querySelector<HTMLElement>('.context-menu--visible');
       if (!open) throw new Error('the menu did not open');
       return open;
     });
     expect(within(menu).getByText('Move to')).toBeTruthy();
-    fireEvent.click(within(menu).getByText('Resume'));
-    await waitFor(() => expect(cards()).toHaveLength(2));
-    const second = front()!;
-    expect(display(second)).toMatchObject({ taskId: 8, projectPath: ALPHA.path });
+    fireEvent.click(within(menu).getByText('Open'));
+    await waitFor(() => expect(front()).toBe(ship));
+    expect(cards()).toHaveLength(1);
+    const second = await spawn(ALPHA.path, 8);
 
     // A terminal under it can be renamed in place.
     await waitFor(() => expect(document.querySelector('.context-menu')).toBeNull());
@@ -591,14 +609,12 @@ describe('creating from the sidebar', () => {
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(display(second).label).toBe('review');
 
-    // A task in progress with nothing open stays listed, asleep, and wakes into a terminal.
-    const idle = row(section('Projects'), 'Tidy up').closest<HTMLElement>('[data-sidebar-row]')!;
-    expect(within(idle).getByLabelText('No terminal open')).toBeTruthy();
+    // A task in progress with nothing open stays listed, faint, and wakes into a terminal.
+    expect(row(section('Projects'), 'Tidy up').dataset.faint).toBe('true');
     expect(within(section('Projects')).queryByText('Plan it')).toBeNull();
     fireEvent.click(row(section('Projects'), 'Tidy up'));
     await waitFor(() => expect(display(front()!)).toMatchObject({ taskId: 11, projectPath: ALPHA.path }));
-    const woken = row(section('Projects'), 'Tidy up').closest<HTMLElement>('[data-sidebar-row]')!;
-    expect(within(woken).queryByLabelText('No terminal open')).toBeNull();
+    expect(row(section('Projects'), 'Tidy up').dataset.faint).toBeUndefined();
 
     // A to-do with nothing open waits behind one To do row, whose menu starts the one picked.
     const todos = within(section('Projects')).getByRole('button', { name: /^To do/ });
@@ -651,6 +667,154 @@ describe('creating from the sidebar', () => {
   });
 });
 
+describe('opening a task as a chat', () => {
+  test('Open in a sandbox starts a chat there rather than resuming one on the host', async () => {
+    vi.mocked(window.api.sandbox.status).mockResolvedValue([
+      { providerId: 'nono', available: true } satisfies SandboxProviderStatus,
+    ]);
+    vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) =>
+      key === 'chat:enabled'
+        ? '1'
+        : key === `chat:taskStart:${ALPHA.path}`
+          ? JSON.stringify({ surface: 'chat' })
+          : undefined,
+    );
+    const snapshot = (id: string, sandbox: SandboxSpec | null) => ({
+      info: {
+        id,
+        agent: 'claude' as const,
+        agentSessionId: null,
+        projectPath: ALPHA.path,
+        cwd: '/wt/8',
+        worktreePath: '/wt/8',
+        sandbox,
+        taskId: 8,
+        status: 'idle' as const,
+        capabilities: NO_CAPABILITIES,
+        models: [],
+        efforts: [],
+        modes: [],
+        commands: [],
+      },
+      nodes: [],
+      seq: 0,
+    });
+    vi.mocked(window.api.chat.latestForTask).mockResolvedValue(snapshot('host-chat', null));
+    vi.mocked(window.api.chat.start).mockImplementation(async (options) =>
+      snapshot(options.id ?? 'new', options.sandbox === 'nono' ? { provider: 'nono', settings: ALPHA.path } : null),
+    );
+    await loadChatSettings();
+    await spawn(ALPHA.path, 8);
+    render(<App />);
+
+    fireEvent.contextMenu(row(section('Projects'), 'Ship it'));
+    const menu = await waitFor(() => {
+      const open = document.querySelector<HTMLElement>('.context-menu--visible');
+      if (!open) throw new Error('the menu did not open');
+      return open;
+    });
+    fireEvent.click(within(menu).getByText('Open in Sandbox'));
+    await waitFor(() => expect(window.api.chat.start).toHaveBeenCalled());
+    const started = vi.mocked(window.api.chat.start).mock.calls[0][0];
+    expect(started).toMatchObject({ taskId: 8, sandbox: 'nono' });
+    expect(started.id).not.toBe('host-chat');
+
+    vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
+    vi.mocked(window.api.chat.latestForTask).mockResolvedValue(null);
+    vi.mocked(window.api.sandbox.status).mockResolvedValue([]);
+    await loadChatSettings();
+  });
+});
+
+describe('a chat on a project', () => {
+  test("opens from the title bar beside New terminal, in the project's checkout with no task, where its terminals run", async () => {
+    vi.mocked(window.api.sandbox.status).mockResolvedValue([
+      { providerId: 'nono', available: true } satisfies SandboxProviderStatus,
+    ]);
+    vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) =>
+      key === `defaultSandbox:${ALPHA.path}` ? 'nono' : undefined,
+    );
+    vi.mocked(window.api.chat.start).mockImplementation(async (options) => ({
+      info: {
+        id: options.id ?? 'new',
+        label: options.label,
+        agent: 'claude' as const,
+        agentSessionId: null,
+        projectPath: options.projectPath,
+        cwd: options.cwd,
+        worktreePath: null,
+        sandbox: { provider: 'nono', settings: ALPHA.path },
+        taskId: null,
+        status: 'idle' as const,
+        capabilities: NO_CAPABILITIES,
+        models: [],
+        efforts: [],
+        modes: [],
+        commands: [],
+      },
+      nodes: [],
+      seq: 0,
+    }));
+    await spawn(ALPHA.path, 9);
+    render(<App />);
+    fireEvent.click(row(section('Projects'), 'Write docs'));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+
+    // Only while Chat is on.
+    act(() => useHomeChatStore.getState().setEnabled(false));
+    expect(screen.queryByRole('button', { name: 'New project chat' })).toBeNull();
+    act(() => useHomeChatStore.getState().setEnabled(true));
+    fireEvent.click(screen.getByRole('button', { name: 'New project chat' }));
+
+    await waitFor(() => expect(window.api.chat.start).toHaveBeenCalled());
+    expect(vi.mocked(window.api.chat.start).mock.calls[0][0]).toMatchObject({
+      projectPath: ALPHA.path,
+      cwd: ALPHA.path,
+      taskId: null,
+      sandbox: 'nono',
+      label: 'New chat',
+    });
+    const chat = front()!;
+    expect(display(chat)).toMatchObject({ taskId: null, projectPath: ALPHA.path, surface: 'chat' });
+    expect(cards()).toHaveLength(2);
+    // A chat is not a process to watch: its row marks only work under way.
+    const chatRow = () => row(section('Projects'), 'New chat');
+    expect(chatRow().querySelector('[data-status]')).toBeNull();
+    act(() => useTerminalStore.getState().updateDisplay(chat, { status: 'thinking' }));
+    expect(chatRow().querySelector('[data-status="thinking"]')).toBeTruthy();
+    act(() => useTerminalStore.getState().updateDisplay(chat, { status: 'ready' }));
+    // Stacked with a terminal, the menu names both as what they are; alone, it is a session's own, and closes it.
+    fireEvent.contextMenu(chatRow());
+    expect(await screen.findByText('Close 2 sessions')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.mouseDown(document.body);
+    await waitFor(() => expect(document.querySelector('.context-menu')).toBeNull());
+    fireEvent.click(chatRow());
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    fireEvent.contextMenu(chatRow());
+    const menu = await waitFor(() => document.querySelector<HTMLElement>('.context-menu')!);
+    expect(within(menu).getByText('Rename')).toBeTruthy();
+    expect(within(menu).getByText('Tag')).toBeTruthy();
+    fireEvent.click(within(menu).getByText('Close'));
+    await waitFor(() => expect(display(chat)).toBeUndefined());
+
+    // The project's menu offers one too, beside its terminals, and in each sandbox that can run.
+    vi.mocked(window.api.chat.start).mockClear();
+    vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
+    fireEvent.contextMenu(document.querySelector(`[data-project-path="${ALPHA.path}"]`)!);
+    fireEvent.click(await screen.findByText('New sandbox chat'));
+    await waitFor(() => expect(window.api.chat.start).toHaveBeenCalled());
+    expect(vi.mocked(window.api.chat.start).mock.calls[0][0]).toMatchObject({ taskId: null, sandbox: 'nono' });
+    fireEvent.contextMenu(document.querySelector(`[data-project-path="${ALPHA.path}"]`)!);
+    const projectMenu = await waitFor(() => document.querySelector<HTMLElement>('.context-menu')!);
+    expect(within(projectMenu).getByText('New chat')).toBeTruthy();
+
+    act(() => useHomeChatStore.getState().setEnabled(false));
+    vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
+    vi.mocked(window.api.sandbox.status).mockResolvedValue([]);
+  });
+});
+
 describe('the sidebar tree', () => {
   function seed(ptyId: string, over: Partial<TerminalDisplayState>): void {
     useTerminalStore.getState().addTerminal(over.projectPath ?? ALPHA.path, ptyId, {
@@ -667,6 +831,52 @@ describe('the sidebar tree', () => {
     changedFiles: [{ path: 'a.ts', status: 'M', additions: 400, deletions: 168 }],
     untrackedFiles: [{ path: 'b.ts', status: '?', additions: 12, deletions: 0 }],
   } as GitFileStatus;
+
+  test("a row's status dot stays hidden under its … while the menu it opened is open, and comes back when it closes", async () => {
+    seed('tidy', { taskId: 11, label: 'Tidy up', status: 'thinking' });
+    render(<Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />);
+    const tidy = document.querySelector<HTMLElement>('[data-sidebar-row][data-pty-id="tidy"]')!;
+    const dotHidden = () => !!tidy.querySelector('.status-dot')!.closest('[style*="visibility: hidden"]');
+    expect(dotHidden()).toBe(false);
+
+    // The pointer leaves the row for the menu, which no longer hovers it.
+    fireEvent.click(within(tidy).getByRole('button', { name: /^More for / }));
+    expect(await screen.findByText('Rename terminal')).toBeTruthy();
+    expect(dotHidden()).toBe(true);
+
+    // Closing it brings the dot back.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    fireEvent.mouseDown(document.body);
+    await waitFor(() => expect(dotHidden()).toBe(false));
+  });
+
+  test('a title too long for its row fades out at the edge, short of the … , and one that fits is left whole', async () => {
+    seed('long', { taskId: 12, label: 'Move the session snapshot into the main process and restore it on relaunch' });
+    seed('short', { taskId: 13, label: 'Tidy up' });
+    // jsdom lays nothing out: a line is as wide as its text, in a row 150px wide.
+    const wide = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return (this.textContent ?? '').length * 7;
+    });
+    const room = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(150);
+    try {
+      render(<Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />);
+      const title = (ptyId: string) => {
+        const row = document.querySelector<HTMLElement>(`[data-sidebar-row][data-pty-id="${ptyId}"]`)!;
+        return within(row).getByText(useTerminalStore.getState().displayStates[ptyId].label);
+      };
+      expect(title('long').style.maskImage).toContain('linear-gradient');
+      expect(title('long').className).not.toContain('truncate');
+      expect(title('short').style.maskImage).toBe('');
+      // The fade is the title's own, so the … beside it stays clear of it.
+      const more = within(title('long').closest<HTMLElement>('[data-sidebar-row]')!).getByRole('button', {
+        name: /^More for /,
+      });
+      expect(more.contains(title('long'))).toBe(false);
+    } finally {
+      wide.mockRestore();
+      room.mockRestore();
+    }
+  });
 
   test('lists tasks in board order, branches multi-terminal tasks, groups by tag, and keeps every terminal reachable', async () => {
     seed('docs', { taskId: 9, label: 'Write docs', tags: ['Docs'] });
@@ -728,11 +938,14 @@ describe('the sidebar tree', () => {
     expect(row(section('Projects'), 'Write docs').dataset.bright).toBeUndefined();
     expect(row(section('Projects'), 'Tidy up').querySelector('[data-status="unread"]')).toBeTruthy();
 
-    // A folded project still shows what is working or waiting in it.
+    // A folded project still shows what is working or waiting in it, as one mark: what wants you first.
+    const folded = (path: string) =>
+      within(document.querySelector<HTMLElement>(`[data-project-path="${path}"]`)!).getAllByTestId('group-mark');
     fireEvent.click(screen.getByLabelText('Hide Bravo'));
-    expect(
-      within(document.querySelector<HTMLElement>(`[data-project-path="${BRAVO.path}"]`)!).getByTestId('group-dots'),
-    ).toBeTruthy();
+    expect(folded(BRAVO.path).map((mark) => mark.dataset.state)).toEqual(['thinking']);
+    fireEvent.click(screen.getByLabelText('Hide Alpha'));
+    expect(folded(ALPHA.path).map((mark) => mark.dataset.state)).toEqual(['unread']);
+    fireEvent.click(screen.getByLabelText('Show Alpha'));
 
     // By tag: a task sits under each tag its terminals carry, listing only those terminals,
     // with its project beside it; the rest go under No tag.
@@ -777,4 +990,28 @@ test('on a first launch the sidebar stays closed until there is a project, then 
   fireEvent.click(within(sidebar()).getByRole('button', { name: 'Hide sidebar' }));
   expect(showSidebar()).toBeTruthy();
   expect(window.api.globalSettings.set).toHaveBeenCalledWith('ui:sidebar-shown', '0');
+});
+
+test('a section hidden or shown stays that way across a relaunch', async () => {
+  const stored = new Map<string, string>();
+  vi.mocked(window.api.globalSettings.set).mockImplementation(async (key, value) => {
+    stored.set(key, value);
+    return { success: true };
+  });
+  vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) => stored.get(key));
+  render(<App />);
+  fireEvent.click(within(sidebar()).getByLabelText('Hide Alpha'));
+  expect(within(sidebar()).getByLabelText('Show Alpha')).toBeTruthy();
+
+  // Everything the store held is gone; only what reached settings comes back.
+  act(() => useUIStore.setState({ collapsedGroups: {} }));
+  expect(within(sidebar()).getByLabelText('Hide Alpha')).toBeTruthy();
+  await act(() => hydrateUIPreferences());
+  expect(within(sidebar()).getByLabelText('Show Alpha')).toBeTruthy();
+
+  fireEvent.click(within(sidebar()).getByLabelText('Show Alpha'));
+  act(() => useUIStore.setState({ collapsedGroups: { [ALPHA.path]: true } }));
+  await act(() => hydrateUIPreferences());
+  expect(within(sidebar()).getByLabelText('Hide Alpha')).toBeTruthy();
+  vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
 });

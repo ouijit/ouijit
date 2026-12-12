@@ -8,7 +8,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { BrowserWindow } from 'electron';
 import * as path from 'node:path';
-import { createTodoTask, createTaskWorktree } from '../worktree';
+import * as fs from 'node:fs/promises';
+import { createTodoTask, createTaskWorktree, branchNamedBy } from '../worktree';
 import {
   setTaskMergeTarget,
   setTaskName,
@@ -36,12 +37,40 @@ import {
 } from '../theme/themes';
 import { PRESET_THEMES, withPresets, selectionOrphanedByDelete } from '../theme/presets';
 import {
-  beginTask,
-  setTaskStatusWithHooks,
-  trashTaskWithWorktree,
-  getTasksWithWorkspaces,
-  getTaskWithWorkspace,
-} from '../taskLifecycle';
+  CHAT_SETTING_KEYS,
+  HOME_CHAT_SETTING_KEYS,
+  WAKE_EVENTS,
+  CHAT_HOOK_TYPES,
+  isChatHookType,
+  taskOpeningKey,
+  parseTaskOpening,
+  parseChatSettings,
+  taskChatAgent,
+  type ChatHook,
+  type ChatHookType,
+  type TaskOpening,
+  type WakeEvent,
+} from '../chat/preferences';
+import {
+  WORKTREE_MODES,
+  isWorktreeMode,
+  parseWorktreeSettings,
+  serializeWorktreeSettings,
+  worktreeSettingsKey,
+  type WorktreeMode,
+  type WorktreeSettings,
+} from '../worktreeSettings';
+import {
+  listLenses,
+  saveLens,
+  deleteLens,
+  getLensAgentChoice,
+  setLensAgentChoice,
+  type LensSummary,
+} from '../lens/config';
+import { LENS_AGENTS } from '../lens/lensAgents';
+import { getNonoProfile, setNonoProfile } from '../sandbox/nono/config';
+import { beginTask, setTaskStatusWithHooks, getTasksWithWorkspaces, getTaskWithWorkspace } from '../taskLifecycle';
 import {
   getAvailability as getGithubAvailability,
   getInbox as getGithubInbox,
@@ -65,15 +94,48 @@ import {
   resolveIssueId as resolveLinearIssueId,
 } from '../linear/service';
 import { getProjectList } from '../projectList';
+import { generateId } from '../utils/ids';
 import { shellJoin } from '../utils/shellQuote';
 import { relativeWithin } from '../utils/pathSafety';
 import { fileItRuns } from '../askFile';
 import { getCustomSandboxConfig, setCustomSandboxConfig } from '../sandbox/custom/config';
 import { releaseCommand, wrapCommand } from '../sandbox/commandWrap';
-import { cliAskRequest, cliPanelRequest, cliTagRequest, cliTerminalRequest } from '../cliPanels';
-import { isPtyActive, getPtyTaskContext, getActiveSessions, getPtySpawnContext, callerTerminal } from '../ptyManager';
-import { getHookStatus } from '../hookStatus';
+import { cliPanelRequest, cliTagRequest, cliTerminalRequest } from '../cliPanels';
+import { callerTerminal } from '../ptyManager';
 import { liveNotes } from '../diffNotesService';
+import {
+  isSessionLive,
+  getSessionSpawnContext,
+  getSessionTaskContext,
+  listSessions,
+  type SessionListing,
+} from '../sessions';
+import { chatHost, ChatSessionNotFound } from '../chat/host';
+import { continuationPrompt } from '../chat/continuation';
+import { CHAT_AGENT_IDS, isChatAgentId, transcriptText, pendingRequests, type ChatAnswer } from '../chat/model';
+import {
+  callerIsHomeChat,
+  homeChatDir,
+  loadHomeChatSettings,
+  reconfigureHomeChats,
+  restoreHomeChat,
+} from '../chat/homeChat';
+import { purgeTask, restoreTask, trashTask } from '../taskTrash';
+import { listTrash } from '../trash';
+import {
+  answered,
+  carryOnHint,
+  follow,
+  following,
+  quietMove,
+  sessionSubject,
+  taskSubject,
+  unfollow,
+} from '../chat/wake';
+import { addExistingProject, createAndRegisterProject } from '../services/projectRegistration';
+import { tellAsker } from '../chat/decisions';
+import { answerFor, holdCardAsk, holdOpen } from '../cardAsks';
+import { askRecord } from '../decisions';
 import { typedPush } from '../ipc/helpers';
 import { getLogger } from '../logger';
 import { authenticateRequest, type AuthContext } from '../apiAuth';
@@ -86,17 +148,25 @@ import type {
   CliTerminalOp,
   CliTerminalResponse,
   CliCaller,
+  CliMove,
   SandboxCliAccess,
   SandboxProviderId,
-  ActiveSession,
 } from '../types';
+import { SHELL_LABEL } from '../types';
 import {
   SANDBOXABLE_HOOK_TYPES,
-  SANDBOX_PROVIDER_IDS,
+  SANDBOX_CLI_ACCESS,
+  SANDBOX_BACKEND_IDS,
+  defaultSandboxSettingKey,
   isActiveSandbox,
+  sandboxCliAccessSettingKey,
   isSandboxBackendId,
   isSandboxProviderId,
+  sameSandbox,
+  type SandboxPlacement,
+  type SandboxSpec,
 } from '../sandbox/types';
+import { resolveSandbox } from '../sandbox/resolve';
 import { sandboxCliAccessFor } from '../sandbox/cliAccess';
 import { isCaptureMode } from '../capture/captureMode';
 import { handleCaptureNavigate, handleCaptureSnapshot } from '../capture/captureRoutes';
@@ -112,7 +182,7 @@ interface ParsedRequest {
   segments: string[]; // URL path segments after /api/
   query: URLSearchParams;
   body: Record<string, unknown>;
-  auth: AuthContext;
+  auth: SandboxCaller;
   window: BrowserWindow;
 }
 
@@ -141,6 +211,12 @@ function requireProject(query: URLSearchParams): string {
   const project = query.get('project');
   if (!project) throw new HttpError(400, 'Missing ?project= query parameter');
   return project;
+}
+
+/** The Chat conversation making a request; only Chat follows work. */
+function chatCaller(r: Pick<ParsedRequest, 'auth'>): string {
+  if (!r.auth.ptyId || !chatHost.isLive(r.auth.ptyId)) throw new HttpError(403, 'Only a chat follows tasks and chats');
+  return r.auth.ptyId;
 }
 
 function requireInt(value: string | undefined, label: string): number {
@@ -181,13 +257,52 @@ function isSuccessfulStart(result: unknown): result is TaskStartResult {
  */
 function parseHookControl(body: Record<string, unknown>): CliHookControl {
   const hookSandbox = parseSandbox(body.hookSandbox, 'hookSandbox');
-  return { ...parseHookMode(body), ...(hookSandbox && { hookSandbox }) };
+  const { agent } = body;
+  if (agent !== undefined && !isChatAgentId(agent)) {
+    throw new HttpError(400, `Invalid agent: ${String(agent)}. Must be one of: ${CHAT_AGENT_IDS.join(', ')}`);
+  }
+  const surface = body.surface ?? (agent !== undefined ? 'chat' : undefined);
+  if (surface !== undefined && surface !== 'terminal' && surface !== 'chat') {
+    throw new HttpError(400, `Invalid surface: ${String(surface)}. Must be terminal or chat`);
+  }
+  if (agent !== undefined && surface !== 'chat') throw new HttpError(400, 'An agent opens the task as a chat');
+  return {
+    ...parseHookMode(body),
+    ...(hookSandbox && { hookSandbox }),
+    ...(surface && { surface }),
+    ...(agent !== undefined && { agent }),
+  } as CliHookControl;
+}
+
+/** The API says `host` where a placement is stored as `none`. */
+const HOST_WORDS = ['host', ...SANDBOX_BACKEND_IDS].join(', ');
+
+/** The API names CLI access as Settings does; the stored levels are read, task and all. */
+const CLI_ACCESS_WORDS: Record<SandboxCliAccess, string> = { read: 'view', task: 'own-task', all: 'board' };
+
+function parseCliAccess(value: unknown): SandboxCliAccess | undefined {
+  if (value === undefined) return undefined;
+  const level = SANDBOX_CLI_ACCESS.find((access) => CLI_ACCESS_WORDS[access] === value);
+  if (level) return level;
+  throw new HttpError(
+    400,
+    `Invalid cliAccess: ${String(value)}. Must be one of: ${Object.values(CLI_ACCESS_WORDS).join(', ')}`,
+  );
+}
+
+function outwardSandbox(id: SandboxProviderId): string {
+  return id === 'none' ? 'host' : id;
+}
+
+function outwardChatHook(hook: ChatHook) {
+  return hook.sandbox ? { ...hook, sandbox: outwardSandbox(hook.sandbox) } : hook;
 }
 
 function parseSandbox(value: unknown, field: string): SandboxProviderId | undefined {
   if (value === undefined) return undefined;
+  if (value === 'host') return 'none';
   if (isSandboxProviderId(value)) return value;
-  throw new HttpError(400, `Invalid ${field}: ${String(value)}. Must be one of: ${SANDBOX_PROVIDER_IDS.join(', ')}`);
+  throw new HttpError(400, `Invalid ${field}: ${String(value)}. Must be one of: ${HOST_WORDS}`);
 }
 
 function parseHookMode(body: Record<string, unknown>): Omit<CliHookControl, 'hookSandbox'> {
@@ -206,26 +321,243 @@ function parseHookMode(body: Record<string, unknown>): Omit<CliHookControl, 'hoo
   return { hookMode: mode };
 }
 
+// ── Settings route helpers ───────────────────────────────────────────
+
+function describeWorktreeSettings({ mode, base }: WorktreeSettings): { mode: WorktreeMode; branchFrom: string | null } {
+  return { mode, branchFrom: base };
+}
+
+function findLens(lenses: LensSummary[], segment: string): LensSummary {
+  const wanted = decodeURIComponent(segment);
+  const lens = lenses.find((l) => l.id === wanted) ?? lenses.find((l) => l.name === wanted);
+  if (!lens) throw new HttpError(404, `No lens ${wanted}`);
+  return lens;
+}
+
+function lensInput(body: Record<string, unknown>, current: { name: string; instruction: string }) {
+  const read = (key: 'name' | 'instruction') => {
+    const value = body[key] ?? current[key];
+    if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `Missing ${key}`);
+    return value.trim();
+  };
+  return { name: read('name'), instruction: read('instruction') };
+}
+
+function refuseLensNameTaken(lenses: LensSummary[], name: string): void {
+  if (lenses.some((lens) => lens.name === name)) throw new HttpError(409, `A lens called "${name}" already exists`);
+}
+
+async function describeSandboxSettings(project: string) {
+  const [place, profile, cliAccess, custom] = await Promise.all([
+    getGlobalSetting(defaultSandboxSettingKey(project)),
+    getNonoProfile(project),
+    sandboxCliAccessFor(project),
+    getCustomSandboxConfig(project),
+  ]);
+  return {
+    default: outwardSandbox(isSandboxProviderId(place) ? place : 'none'),
+    profile,
+    cliAccess: CLI_ACCESS_WORDS[cliAccess],
+    launcher: custom.command ?? null,
+  };
+}
+
+async function requireProfileFile(profile: string): Promise<void> {
+  if (!path.isAbsolute(profile)) throw new HttpError(400, 'profile must be an absolute path');
+  const stat = await fs.stat(profile).catch((): null => null);
+  if (!stat?.isFile()) throw new HttpError(400, `No profile file at ${profile}`);
+}
+
+async function loadChatSettings() {
+  const values = new Map<string, string | undefined>();
+  for (const key of Object.values(CHAT_SETTING_KEYS)) values.set(key, await getGlobalSetting(key));
+  return parseChatSettings((key) => values.get(key));
+}
+
+async function describeChatSettings() {
+  const { enabled, taskAgent } = await loadChatSettings();
+  const launcher = (await getCustomSandboxConfig(homeChatDir())).command ?? null;
+  const settings = await loadHomeChatSettings();
+  return { enabled, ...settings, sandbox: outwardSandbox(settings.sandbox), launcher, taskAgent };
+}
+
+async function loadTaskOpening(project: string): Promise<TaskOpening> {
+  return parseTaskOpening(await getGlobalSetting(taskOpeningKey(project)));
+}
+
+async function describeTaskOpening(project: string) {
+  const opening = await loadTaskOpening(project);
+  return {
+    surface: opening.surface,
+    agent: opening.agent ?? 'default',
+    effectiveAgent: taskChatAgent(opening, await loadChatSettings()),
+  };
+}
+
+function requireChatHookType(segment: string | undefined): ChatHookType {
+  if (!isChatHookType(segment)) {
+    throw new HttpError(400, `Invalid chat hook: ${String(segment)}. Must be one of: ${CHAT_HOOK_TYPES.join(', ')}`);
+  }
+  return segment;
+}
+
+function parseWakes(value: unknown): Partial<Record<WakeEvent, boolean>> | undefined {
+  if (value === undefined) return undefined;
+  const entries = value && typeof value === 'object' ? Object.entries(value) : null;
+  if (!entries || entries.some(([event, on]) => !WAKE_EVENTS.includes(event as WakeEvent) || typeof on !== 'boolean')) {
+    throw new HttpError(400, `wake must map events (${WAKE_EVENTS.join(', ')}) to true or false`);
+  }
+  return Object.fromEntries(entries);
+}
+
+/**
+ * For what decides where things run and what a sandbox may do. A sandbox at
+ * "Whole board" is otherwise served as the host, and these would let it widen
+ * its own walls.
+ */
+function hostOnly(r: Pick<ParsedRequest, 'auth'>): void {
+  if (r.auth.sandboxed) throw new HttpError(403, 'Forbidden');
+}
+
 /** Why an agent asks, in a line or two: anything longer is cut. */
 const MAX_ASK_MESSAGE = 200;
 
-function cliCaller(auth: AuthContext): CliCaller {
-  return {
-    fromPtyId: callerTerminal(auth.ptyId),
-    ...(auth.scope === 'sandbox' && { fromSandbox: true }),
-  };
+/** A sandboxed caller's own sandbox, which everything it starts runs in. */
+function callerSandbox(auth: SandboxCaller): SandboxSpec | null {
+  if (!auth.sandboxed) return null;
+  return getSessionSpawnContext(auth.ptyId)?.sandbox ?? null;
+}
+
+function cliCaller(auth: SandboxCaller): CliCaller {
+  return { fromPtyId: callerTerminal(auth.ptyId), ...(auth.sandboxed && { fromSandbox: true }) };
+}
+
+/**
+ * What a CLI move asks of the hook it fires, with where the hook runs resolved
+ * here when the request or a sandboxed caller decides it; otherwise the window
+ * runs it where the hook or the project says.
+ */
+async function cliMove(r: Pick<ParsedRequest, 'auth' | 'body'>, project: string, hookType: string): Promise<CliMove> {
+  const { hookSandbox, ...control } = parseHookControl(r.body);
+  const caller = callerSandbox(r.auth);
+  const decided =
+    (caller || hookSandbox) &&
+    ((await resolveSandbox({ projectPath: project, placement: hookSandbox, caller, hookType })) ?? 'none');
+  return { ...control, ...cliCaller(r.auth), ...(decided && { sandbox: decided }) };
+}
+
+/** Where a session the caller opens runs: as asked, unless the caller is sandboxed. */
+async function openedSandbox(r: ParsedRequest, projectPath: string): Promise<{ sandbox?: SandboxPlacement }> {
+  const caller = callerSandbox(r.auth);
+  const asked = parseSandbox(r.body.sandbox, 'sandbox');
+  if (!caller && !asked) return {};
+  return { sandbox: (await resolveSandbox({ projectPath, placement: asked, caller })) ?? 'none' };
+}
+
+/**
+ * A chat whose agent has stopped picks up where it left off, as the same chat
+ * on the same conversation, before it is sent anything: in its card where that
+ * is still open, else in its card opened again. One whose task is done stays ended.
+ */
+async function revive(id: string): Promise<void> {
+  const info = chatHost.snapshot(id)?.info;
+  if (info?.role !== 'card') return;
+  const live = chatHost.isLive(id);
+  if (live && info.status !== 'exited' && info.status !== 'error') return;
+  if (live) {
+    await chatHost.stop(id);
+    await chatHost.start({
+      id,
+      agent: info.agent,
+      projectPath: info.projectPath,
+      cwd: info.cwd,
+      taskId: info.taskId,
+      eager: true,
+    });
+    return;
+  }
+  if (info.taskId != null) {
+    const task = await getTaskByNumber(info.projectPath, info.taskId);
+    if (!task || task.status === 'done') throw new HttpError(409, 'This chat ended with its task.');
+  }
+  await runTerminalOp({
+    action: 'open',
+    projectPath: info.projectPath,
+    ...(info.taskId != null && { taskNumber: info.taskId }),
+    chat: { id, agent: info.agent },
+  });
+  // The window starts a card's agent once the card is up, after the open has answered.
+  for (const started = Date.now(); !chatHost.isLive(id);) {
+    if (Date.now() - started > REVIVE_WAIT_MS) throw new HttpError(409, 'This chat did not start again.');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+const REVIVE_WAIT_MS = 15_000;
+
+/** A chat on a card whose agent is gone has nothing running to answer or stop. */
+async function refuseEnded(id: string): Promise<void> {
+  const info = chatHost.snapshot(id)?.info;
+  if (info?.role !== 'card') return;
+  if (chatHost.isLive(id) && info.status !== 'exited' && info.status !== 'error') return;
+  throw new HttpError(409, `This chat has ended, and what it asked or was running with it. ${await carryOnHint(info)}`);
+}
+
+/** The chats on a task that moving it to done closes with its card. */
+function chatsOnTask(projectPath: string, taskNumber: number): string[] {
+  return chatHost
+    .list()
+    .filter((info) => info.projectPath === projectPath && info.taskId === taskNumber)
+    .map((info) => info.id);
+}
+
+/**
+ * A sandboxed caller steers only the sessions in its own sandbox: one outside
+ * it could act where the sandbox would not let the caller.
+ */
+function refuseOutsideOwnSandbox(r: ParsedRequest, id: string): void {
+  const caller = callerSandbox(r.auth);
+  const info = caller && chatHost.snapshot(id)?.info;
+  if (!caller || !info) return;
+  if (sameSandbox(info.sandbox, caller)) return;
+  const instead =
+    info.taskId != null
+      ? ` To work on its task, open a chat of your own: ouijit chat open --task ${info.taskId} --project ${info.projectPath}`
+      : '';
+  throw new HttpError(
+    403,
+    `Chat ${id} runs outside your sandbox, so you cannot message, answer or interrupt it.${instead}`,
+  );
+}
+
+/**
+ * Chat follows the tasks it starts, and is not told of a move it made itself.
+ */
+async function quietForChat<T>(
+  r: Pick<ParsedRequest, 'auth'>,
+  project: string,
+  taskNumber: number,
+  act: () => Promise<T>,
+): Promise<T> {
+  if (!callerIsHomeChat(r.auth.ptyId)) return act();
+  const unquiet = quietMove(project, taskNumber);
+  try {
+    return await act();
+  } finally {
+    unquiet();
+  }
 }
 
 /** `file` relative to the terminal's worktree, or null when it lies outside it. */
 function worktreeRelative(ptyId: string, file: string): string | null {
-  const ctx = getPtySpawnContext(ptyId);
+  const ctx = getSessionSpawnContext(ptyId);
   const root = ctx?.worktreePath || ctx?.projectPath;
   if (!root || !path.isAbsolute(file)) return null;
   return relativeWithin(root, file) || null;
 }
 
 function callerContext(r: ParsedRequest) {
-  const ctx = getPtySpawnContext(r.auth.ptyId);
+  const ctx = getSessionSpawnContext(r.auth.ptyId);
   if (!ctx) throw new HttpError(404, `PTY ${r.auth.ptyId} not found or inactive`);
   return ctx;
 }
@@ -248,6 +580,99 @@ async function askRun(r: ParsedRequest): Promise<AskRun> {
   return { command, cwd, ...fileItRuns(command, cwd), wait };
 }
 
+function askMessage(r: ParsedRequest): string | undefined {
+  const message = typeof r.body.message === 'string' ? r.body.message.trim().slice(0, MAX_ASK_MESSAGE) : '';
+  return message || undefined;
+}
+
+async function askUser(r: ParsedRequest, ask: AskRun) {
+  const message = askMessage(r);
+  const from = callerTerminal(r.auth.ptyId);
+  const chat = callerIsHomeChat(r.auth.ptyId);
+  // The token cannot say: a sandbox at Whole board is served as the host.
+  const sandboxed = chat && chatHost.snapshot(r.auth.ptyId)?.info.sandbox != null;
+  const id = holdCardAsk(from, ask, message, tellAsker(from, ask), sandboxed);
+  return { command: ask.command, cwd: ask.cwd, ...(await answerFor(id, ask)) };
+}
+
+function askReadBack(r: ParsedRequest) {
+  const found = askRecord(r.segments[1]);
+  const callers = [r.auth.ptyId, callerTerminal(r.auth.ptyId)];
+  if (!found || !callers.includes(found.decision.from)) throw new HttpError(404, 'No ask with that id');
+  return { command: found.decision.ask.command, cwd: found.decision.ask.cwd, ...found.answer };
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * What a sandboxed caller adds runs in its own sandbox. A runner on the host,
+ * or a page other than its own machine's, waits for the user as an ask does.
+ */
+async function addSandboxedPanel(r: ParsedRequest, ptyId: string, kind: CliPanelKind, value: string) {
+  if (kind === 'markdown') {
+    if (worktreeRelative(r.auth.ptyId, value) === null) {
+      throw new HttpError(403, 'A sandboxed terminal attaches markdown from its own worktree');
+    }
+    return runPanelOp(ptyId, 'add', kind, value);
+  }
+  if (kind === 'browser') {
+    if (LOOPBACK_HOSTS.has(new URL(value).hostname)) return runPanelOp(ptyId, 'add', kind, value);
+    const ctx = callerContext(r);
+    holdOpen(r.auth.ptyId, ptyId, value, ctx.worktreePath || ctx.projectPath, askMessage(r));
+    return { sessionId: ptyId, kind, status: 'pending' };
+  }
+  const place = await elsewhere(r);
+  if (place) return askUser(r, { ...(await askRun(r)), ...place });
+  return runPanelOp(ptyId, 'add', kind, value, callerSandbox(r.auth)!);
+}
+
+/**
+ * Where a sandboxed caller asked for something to run, when that is outside
+ * its own sandbox: the host, or another sandbox, which the user approves.
+ */
+async function elsewhere(r: ParsedRequest): Promise<{ sandbox?: SandboxSpec } | null> {
+  const asked = parseSandbox(r.body.sandbox, 'sandbox');
+  const own = callerSandbox(r.auth);
+  if (own && (!asked || asked === own.provider)) return null;
+  if (!asked || asked === 'none') return {};
+  const projectPath = callerContext(r).projectPath;
+  const sandbox = await resolveSandbox({ projectPath, placement: asked });
+  return sandbox ? { sandbox } : {};
+}
+
+/** A sandboxed caller's shell opens in its own sandbox; anywhere else, once the user approves. */
+async function addShell(r: ParsedRequest, ptyId: string) {
+  if (!r.auth.sandboxed) {
+    return runPanelOp(ptyId, 'add', 'runner', SHELL_LABEL, await hostRunnerSandbox(r, ptyId), true);
+  }
+  const place = await elsewhere(r);
+  if (place) {
+    const ctx = callerContext(r);
+    const shell = process.env.SHELL || '/bin/sh';
+    return askUser(r, { command: shell, cwd: ctx.worktreePath || ctx.projectPath, shell: true, ...place });
+  }
+  return runPanelOp(ptyId, 'add', 'runner', SHELL_LABEL, callerSandbox(r.auth)!, true);
+}
+
+/**
+ * A sandboxed caller reads and types into only the terminals in its own
+ * sandbox: one outside it may be the user's own shell.
+ */
+function refuseTerminalOutsideOwnSandbox(r: ParsedRequest, ptyId: string): void {
+  if (!r.auth.sandboxed || ptyId === r.auth.ptyId) return;
+  const own = callerSandbox(r.auth);
+  if (own && sameSandbox(getSessionSpawnContext(ptyId)?.sandbox, own)) return;
+  throw new HttpError(403, `Terminal ${ptyId} runs outside your sandbox`);
+}
+
+/** Where a host caller's runner runs: as asked, or where the window's project default says. */
+async function hostRunnerSandbox(r: ParsedRequest, ptyId: string): Promise<SandboxSpec | 'none' | undefined> {
+  const asked = parseSandbox(r.body.sandbox, 'sandbox');
+  const projectPath = getSessionSpawnContext(ptyId)?.projectPath;
+  if (!asked || !projectPath) return undefined;
+  return (await resolveSandbox({ projectPath, placement: asked })) ?? 'none';
+}
+
 async function readCustomThemes(): Promise<CustomTheme[]> {
   return parseCustomThemes(await getGlobalSetting(CUSTOM_THEMES_KEY));
 }
@@ -265,8 +690,11 @@ function isStatusPatchRoute(method: string, segments: string[]): boolean {
   return method === 'PATCH' && segments.length === 3 && segments[0] === 'tasks' && segments[2] === 'status';
 }
 
+/** A move held for the user has not happened yet, so nothing that follows a move may fire for it. */
 function isSuccessfulMutation(result: unknown): result is { success: true } {
-  return typeof result === 'object' && result !== null && (result as Record<string, unknown>).success === true;
+  if (typeof result !== 'object' || result === null) return false;
+  const fields = result as Record<string, unknown>;
+  return fields.success === true && fields.waiting !== true;
 }
 
 // ── Route dispatch ───────────────────────────────────────────────────
@@ -285,7 +713,7 @@ interface Route {
 /**
  * Who in a sandbox may call a route; without one, only the host may. `level`
  * is the project's Ouijit CLI access it needs. `owns` is what the request must
- * name of the caller's own: its terminal, which at "Its own task" widens to
+ * name of the caller's own: its terminal, which at "Own task" widens to
  * every sandboxed terminal on its task; its task, by `:number` or
  * `taskNumber`; or a `:ptyId` in its project. Any `?project=` must be the
  * caller's own project.
@@ -295,13 +723,14 @@ interface Route {
  */
 interface SandboxRule {
   level: 'read' | 'task';
-  owns?: 'terminal' | 'task' | 'project';
+  owns?: 'terminal' | 'task' | 'project' | 'chat';
 }
 
 const READ: SandboxRule = { level: 'read' };
 const OWN_TERMINAL: SandboxRule = { level: 'read', owns: 'terminal' };
 const OWN_TASK: SandboxRule = { level: 'task', owns: 'task' };
 const IN_OWN_PROJECT: SandboxRule = { level: 'read', owns: 'project' };
+const CHAT_LISTENS: SandboxRule = { level: 'read', owns: 'chat' };
 
 function matchRoute(
   routes: Route[],
@@ -385,8 +814,8 @@ function draftInput(body: Record<string, unknown>): {
 // ── Panel route helpers ──────────────────────────────────────────────
 
 function parsePanelKind(segment: string): CliPanelKind {
-  if (segment === 'markdown' || segment === 'preview' || segment === 'runner') return segment;
-  throw new HttpError(404, `Unknown panel kind '${segment}' (expected 'markdown', 'preview' or 'runner')`);
+  if (segment === 'markdown' || segment === 'browser' || segment === 'runner') return segment;
+  throw new HttpError(404, `Unknown panel kind '${segment}' (expected 'markdown', 'browser' or 'runner')`);
 }
 
 /**
@@ -412,7 +841,7 @@ function panelValue(kind: CliPanelKind, rawPath?: unknown, rawUrl?: unknown, raw
     throw new HttpError(400, `Invalid url: ${rawUrl}`);
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new HttpError(400, 'Preview url must be http(s)');
+    throw new HttpError(400, 'A browser url must be http(s)');
   }
   return rawUrl;
 }
@@ -422,69 +851,97 @@ function readLines(query: URLSearchParams): number | undefined {
   return lines === null ? undefined : Math.max(1, requireInt(lines, 'lines'));
 }
 
-/** Of the panels a sandbox may add or remove, only markdown: see the panel routes. */
-function sandboxPanelKind(r: ParsedRequest, kind: CliPanelKind): CliPanelKind {
-  if (r.auth.scope === 'sandbox' && kind !== 'markdown') {
-    throw new HttpError(403, `A sandboxed terminal cannot add or remove a ${kind} panel`);
-  }
-  return kind;
-}
-
 /** Forward a panel op to the renderer (via the CLI panel bridge) and shape the reply. */
 async function runPanelOp(
   ptyId: string,
-  action: 'list' | 'add' | 'remove',
+  action: 'add',
   kind: CliPanelKind,
   value?: string,
-): Promise<{ ptyId: string; kind: CliPanelKind; panels: unknown }> {
-  if (!isPtyActive(ptyId)) throw new HttpError(404, `PTY ${ptyId} not found or inactive`);
-  const result = await cliPanelRequest({ ptyId, action, kind, value });
+  sandbox?: SandboxSpec | 'none',
+  shell?: boolean,
+): Promise<{ sessionId: string; kind: CliPanelKind; panels: unknown }> {
+  if (!isSessionLive(ptyId)) throw new HttpError(404, `PTY ${ptyId} not found or inactive`);
+  const result = await cliPanelRequest({
+    ptyId,
+    action,
+    kind,
+    value,
+    ...(sandbox && { sandbox }),
+    ...(shell && { shell }),
+  });
   if (!result.ok) throw new HttpError(404, result.error ?? 'Panel operation failed');
-  return { ptyId, kind, panels: result.panels ?? [] };
+  return { sessionId: ptyId, kind, panels: result.panels ?? [] };
 }
 
 /** A panel op that spans every kind, or the diff, which is not a panel. */
 async function runTerminalPanelsOp(
   ptyId: string,
-  action: 'list-all' | 'focus' | 'diff-open' | 'diff-close',
+  action: 'list-all' | 'focus' | 'close' | 'hide' | 'diff-open' | 'diff-close',
   value?: string,
-): Promise<{ ptyId: string; panels: unknown; diffOpen: boolean }> {
-  if (!isPtyActive(ptyId)) throw new HttpError(404, `PTY ${ptyId} not found or inactive`);
+): Promise<{ sessionId: string; panels: unknown; diffOpen: boolean }> {
+  if (!isSessionLive(ptyId)) throw new HttpError(404, `PTY ${ptyId} not found or inactive`);
   const result = await cliPanelRequest({ ptyId, action, value });
   if (!result.ok) throw new HttpError(404, result.error ?? 'Panel operation failed');
-  return { ptyId, panels: result.panels ?? [], diffOpen: result.diffOpen ?? false };
+  return { sessionId: ptyId, panels: result.panels ?? [], diffOpen: result.diffOpen ?? false };
 }
 
 async function runTerminalOp(op: Omit<CliTerminalOp, 'requestId'>): Promise<CliTerminalResponse> {
-  if (op.ptyId && !isPtyActive(op.ptyId)) throw new HttpError(404, `PTY ${op.ptyId} not found or inactive`);
+  if (op.ptyId && !isSessionLive(op.ptyId)) throw new HttpError(404, `PTY ${op.ptyId} not found or inactive`);
   const result = await cliTerminalRequest(op);
   if (!result.ok) throw new HttpError(op.action === 'paste' ? 400 : 404, result.error ?? 'Terminal operation failed');
   return result;
 }
 
-function describeTerminal(session: ActiveSession) {
+function describeSession(session: SessionListing) {
   return {
-    ptyId: session.ptyId,
+    sessionId: session.ptyId,
+    kind: session.surface,
     label: session.label,
     projectPath: session.projectPath,
     taskNumber: session.taskId ?? null,
     worktreePath: session.worktreePath ?? null,
-    sandbox: session.sandboxProvider ?? 'none',
-    agentStatus: getHookStatus(session.ptyId)?.status ?? null,
+    sandbox: outwardSandbox(session.sandbox?.provider ?? 'none'),
+    agentStatus: session.agentStatus,
+    ...(session.background && { background: session.background }),
   };
+}
+
+function taskSessions(project: string, taskNumber: number) {
+  return listSessions()
+    .filter((session) => !session.isRunner && session.projectPath === project && session.taskId === taskNumber)
+    .map(describeSession);
 }
 
 /** Forward a tag op to the renderer, where a terminal's tags live. */
 async function runTagOp(op: Omit<CliTagOp, 'requestId'>): Promise<CliTagResponse> {
-  if (op.ptyId && !isPtyActive(op.ptyId)) throw new HttpError(404, `PTY ${op.ptyId} not found or inactive`);
+  if (op.ptyId && !isSessionLive(op.ptyId)) throw new HttpError(404, `PTY ${op.ptyId} not found or inactive`);
   const result = await cliTagRequest(op);
   if (!result.ok) throw new HttpError(404, result.error ?? 'Tag operation failed');
   return result;
 }
 
-async function terminalTags(op: Omit<CliTagOp, 'requestId'>): Promise<{ ptyId: string; tags: string[] }> {
+async function terminalTags(op: Omit<CliTagOp, 'requestId'>): Promise<{ sessionId: string; tags: string[] }> {
   const { tags } = await runTagOp(op);
-  return { ptyId: op.ptyId!, tags: tags ?? [] };
+  return { sessionId: op.ptyId!, tags: tags ?? [] };
+}
+
+function parseAnswer(body: Record<string, unknown>): ChatAnswer {
+  if (typeof body.option === 'string') {
+    return {
+      kind: 'option',
+      optionId: body.option,
+      ...(typeof body.message === 'string' && { message: body.message }),
+    };
+  }
+  if (body.answers && typeof body.answers === 'object') {
+    const answers: Record<string, string[]> = {};
+    for (const [key, value] of Object.entries(body.answers as Record<string, unknown>)) {
+      answers[key] = (Array.isArray(value) ? value : [value]).map(String);
+    }
+    return { kind: 'answers', answers };
+  }
+  if (body.cancel === true) return { kind: 'cancel' };
+  throw new HttpError(400, 'Body needs option, answers or cancel');
 }
 
 const routes: Route[] = [
@@ -501,11 +958,11 @@ const routes: Route[] = [
     'GET',
     'tasks/current',
     async (r) => {
-      const ctx = getPtyTaskContext(r.auth.ptyId);
-      if (!ctx) throw new HttpError(404, 'Current PTY is not associated with a task');
+      const ctx = getSessionTaskContext(r.auth.ptyId);
+      if (!ctx) throw new HttpError(404, 'This session is not on a task');
       const task = await getTaskWithWorkspace(ctx.projectPath, ctx.taskId);
       if (!task) throw new HttpError(404, `Task ${ctx.taskId} not found`);
-      return task;
+      return { ...task, sessions: taskSessions(ctx.projectPath, ctx.taskId) };
     },
     false,
     READ,
@@ -514,10 +971,20 @@ const routes: Route[] = [
   route(
     'GET',
     'tasks/:number',
-    (r) => {
+    async (r) => {
       const project = requireProject(r.query);
-      return getTaskWithWorkspace(project, requireInt(r.segments[1], 'Task number'));
+      const taskNumber = requireInt(r.segments[1], 'Task number');
+      const task = await getTaskWithWorkspace(project, taskNumber);
+      return task && { ...task, sessions: taskSessions(project, taskNumber) };
     },
+    false,
+    { level: 'read', owns: 'task' },
+  ),
+
+  route(
+    'GET',
+    'tasks/:number/sessions',
+    (r) => taskSessions(requireProject(r.query), requireInt(r.segments[1], 'Task number')),
     false,
     { level: 'read', owns: 'task' },
   ),
@@ -568,7 +1035,7 @@ const routes: Route[] = [
   route(
     'PATCH',
     'tasks/:number/status',
-    (r) => {
+    async (r) => {
       const project = requireProject(r.query);
       const num = requireInt(r.segments[1], 'Task number');
       const status = r.body.status;
@@ -580,7 +1047,12 @@ const routes: Route[] = [
       // the same hook-control flags as task-start. Validate them up front so a
       // bad hookMode fails before any status is written.
       if (status === 'in_progress' || status === 'in_review' || status === 'done') parseHookControl(r.body);
-      return setTaskStatusWithHooks(project, num, status as 'todo' | 'in_progress' | 'in_review' | 'done');
+      const closing =
+        status === 'done' && (await getTaskByNumber(project, num))?.status !== 'done' ? chatsOnTask(project, num) : [];
+      const result = await quietForChat(r, project, num, () =>
+        setTaskStatusWithHooks(project, num, status as 'todo' | 'in_progress' | 'in_review' | 'done'),
+      );
+      return closing.length > 0 && isSuccessfulMutation(result) ? { ...result, endedChats: closing } : result;
     },
     true,
     OWN_TASK,
@@ -630,20 +1102,63 @@ const routes: Route[] = [
     (r) => {
       const project = requireProject(r.query);
       const num = requireInt(r.segments[1], 'Task number');
-      return trashTaskWithWorktree(project, num);
+      const permanent = r.query.get('permanent') === '1';
+      if (permanent && r.auth.sandboxed) {
+        throw new HttpError(403, 'Deleting a task for good is not allowed from a sandbox');
+      }
+      return quietForChat(r, project, num, async () => {
+        const trashed = await trashTask(project, num);
+        if (!permanent || !trashed.success) return trashed;
+        const purged = await purgeTask(project, num, { deleteBranch: true });
+        return {
+          ...purged,
+          taskNumber: num,
+          deleted: purged.success,
+          ...(trashed.branch && { branch: trashed.branch, branchDeleted: !purged.branchKept }),
+          ...(trashed.worktreeTrashed && { worktreeTrashed: trashed.worktreeTrashed }),
+        };
+      });
     },
     true,
   ),
 
+  route(
+    'POST',
+    'tasks/:number/restore',
+    (r) => {
+      const project = requireProject(r.query);
+      const num = requireInt(r.segments[1], 'Task number');
+      return quietForChat(r, project, num, async () => {
+        const restored = await restoreTask(project, num);
+        if (!restored.success) throw new HttpError(404, restored.error ?? `Task ${num} is not in the trash`);
+        return { ...restored, task: await getTaskWithWorkspace(project, num) };
+      });
+    },
+    true,
+  ),
+
+  route('GET', 'trash', (r) => {
+    const project = r.query.get('project') ? requireProject(r.query) : null;
+    const trash = listTrash();
+    return project ? { ...trash, tasks: trash.tasks.filter((t) => t.projectPath === project) } : trash;
+  }),
+
   // ── Hooks ────────────────────────────────────────────────────────
-  route('GET', 'hooks', (r) => {
-    return getHooks(requireProject(r.query));
+  route('GET', 'hooks', async (r) => {
+    const hooks = await getHooks(requireProject(r.query));
+    return Object.fromEntries(
+      Object.entries(hooks).map(([type, hook]) => [
+        type,
+        hook.sandbox ? { ...hook, sandbox: outwardSandbox(hook.sandbox) } : hook,
+      ]),
+    );
   }),
 
   route(
     'PUT',
     'hooks/:type',
     (r) => {
+      hostOnly(r);
       const project = requireProject(r.query);
       const type = r.segments[1];
       if (isActiveSandbox(parseSandbox(r.body.sandbox, 'sandbox')) && !SANDBOXABLE_HOOK_TYPES.includes(type)) {
@@ -658,6 +1173,7 @@ const routes: Route[] = [
     'DELETE',
     'hooks/:type',
     (r) => {
+      hostOnly(r);
       const project = requireProject(r.query);
       const type = r.segments[1];
       return deleteHook(project, type as Parameters<typeof deleteHook>[1]);
@@ -665,10 +1181,191 @@ const routes: Route[] = [
     true,
   ),
 
-  // ── Sandbox command (custom backend launcher) ────────────────────
-  // The only route family that decides what the next sandboxed spawn executes:
-  // a sandbox token must never reach it.
-  route('GET', 'sandbox/command', (r) => getCustomSandboxConfig(requireProject(r.query))),
+  // ── How a project's tasks open ───────────────────────────────────
+  route('GET', 'task-opening', (r) => describeTaskOpening(requireProject(r.query))),
+
+  route(
+    'PUT',
+    'task-opening',
+    async (r) => {
+      hostOnly(r);
+      const project = requireProject(r.query);
+      const { surface, agent } = r.body;
+      if (surface !== undefined && surface !== 'terminal' && surface !== 'chat') {
+        throw new HttpError(400, `Invalid surface: ${String(surface)}. Must be terminal or chat`);
+      }
+      if (agent !== undefined && agent !== 'default' && !isChatAgentId(agent)) {
+        throw new HttpError(
+          400,
+          `Invalid agent: ${String(agent)}. Must be default or one of: ${CHAT_AGENT_IDS.join(', ')}`,
+        );
+      }
+      const next: TaskOpening = {
+        ...(await loadTaskOpening(project)),
+        ...(surface !== undefined && { surface }),
+        ...(agent !== undefined && { agent: isChatAgentId(agent) ? agent : null }),
+      };
+      await setGlobalSetting(taskOpeningKey(project), JSON.stringify(next));
+      return describeTaskOpening(project);
+    },
+    true,
+  ),
+
+  // ── What moves do to a task that opened as a chat ────────────────
+  route('GET', 'chat-hooks', async (r) => {
+    const { chatHooks } = await loadTaskOpening(requireProject(r.query));
+    return Object.fromEntries(Object.entries(chatHooks).map(([type, hook]) => [type, outwardChatHook(hook)]));
+  }),
+
+  route(
+    'PUT',
+    'chat-hooks/:type',
+    async (r) => {
+      hostOnly(r);
+      const project = requireProject(r.query);
+      const type = requireChatHookType(r.segments[1]);
+      const { script, message } = r.body;
+      const sandbox = r.body.sandbox === 'default' ? 'default' : parseSandbox(r.body.sandbox, 'sandbox');
+      if (script !== undefined && typeof script !== 'string') throw new HttpError(400, 'script must be a string');
+      if (message !== undefined && typeof message !== 'string') throw new HttpError(400, 'message must be a string');
+      if (message !== undefined && type === 'done') {
+        throw new HttpError(400, "The done hook has no message: done closes the task's chats");
+      }
+      if (script === undefined && message === undefined && sandbox === undefined) {
+        throw new HttpError(400, 'Give a script, a message, a sandbox, or any of them');
+      }
+      const opening = await loadTaskOpening(project);
+      const { sandbox: current, ...stored } = opening.chatHooks[type];
+      const kept = sandbox === 'default' ? undefined : (sandbox ?? current);
+      const hook: ChatHook = {
+        script: script ?? stored.script,
+        message: message ?? stored.message,
+        ...(kept && { sandbox: kept }),
+      };
+      await setGlobalSetting(
+        taskOpeningKey(project),
+        JSON.stringify({ ...opening, chatHooks: { ...opening.chatHooks, [type]: hook } }),
+      );
+      return outwardChatHook(hook);
+    },
+    true,
+  ),
+
+  route(
+    'DELETE',
+    'chat-hooks/:type',
+    async (r) => {
+      hostOnly(r);
+      const project = requireProject(r.query);
+      const type = requireChatHookType(r.segments[1]);
+      const opening = await loadTaskOpening(project);
+      await setGlobalSetting(
+        taskOpeningKey(project),
+        JSON.stringify({ ...opening, chatHooks: { ...opening.chatHooks, [type]: { script: '', message: '' } } }),
+      );
+      return { success: true };
+    },
+    true,
+  ),
+
+  // ── Worktree settings ────────────────────────────────────────────
+  route('GET', 'worktree-settings', async (r) =>
+    describeWorktreeSettings(
+      parseWorktreeSettings(await getGlobalSetting(worktreeSettingsKey(requireProject(r.query)))),
+    ),
+  ),
+
+  route(
+    'PUT',
+    'worktree-settings',
+    async (r) => {
+      hostOnly(r);
+      const project = requireProject(r.query);
+      const { mode, branchFrom } = r.body;
+      if (mode !== undefined && !isWorktreeMode(mode)) {
+        throw new HttpError(400, `Invalid mode: ${String(mode)}. Must be one of: ${WORKTREE_MODES.join(', ')}`);
+      }
+      if (branchFrom !== undefined && branchFrom !== null && typeof branchFrom !== 'string') {
+        throw new HttpError(400, 'branchFrom must be a string or null');
+      }
+      const base = branchFrom || null;
+      if (base && !(await branchNamedBy(project, base))) {
+        throw new HttpError(400, `${base} isn't a branch in this repository`);
+      }
+      const next = {
+        ...parseWorktreeSettings(await getGlobalSetting(worktreeSettingsKey(project))),
+        ...(mode !== undefined && { mode }),
+        ...(branchFrom !== undefined && { base }),
+      };
+      await setGlobalSetting(worktreeSettingsKey(project), serializeWorktreeSettings(next));
+      return describeWorktreeSettings(next);
+    },
+    true,
+  ),
+
+  // ── A project's lenses (the groupings a diff can be read by; a PR's own lens is under pulls) ──
+  route('GET', 'project-lenses', (r) => listLenses(requireProject(r.query))),
+
+  route('GET', 'lens-agent', async (r) => ({ agent: (await getLensAgentChoice(requireProject(r.query))) ?? 'auto' })),
+
+  route(
+    'PUT',
+    'lens-agent',
+    async (r) => {
+      const project = requireProject(r.query);
+      const { agent } = r.body;
+      if (agent !== 'auto' && !LENS_AGENTS.some((a) => a.id === agent)) {
+        throw new HttpError(
+          400,
+          `Invalid agent: ${String(agent)}. Must be auto or one of: ${LENS_AGENTS.map((a) => a.id).join(', ')}`,
+        );
+      }
+      await setLensAgentChoice(project, agent === 'auto' ? null : (agent as string));
+      return { agent };
+    },
+    true,
+  ),
+
+  route(
+    'POST',
+    'project-lenses',
+    async (r) => {
+      const project = requireProject(r.query);
+      const input = lensInput(r.body, { name: '', instruction: '' });
+      refuseLensNameTaken(await listLenses(project), input.name);
+      return saveLens(project, input);
+    },
+    true,
+  ),
+
+  route(
+    'PUT',
+    'project-lenses/:lens',
+    async (r) => {
+      const project = requireProject(r.query);
+      const lenses = await listLenses(project);
+      const lens = findLens(lenses, r.segments[1]);
+      const input = lensInput(r.body, lens);
+      refuseLensNameTaken(
+        lenses.filter((other) => other.id !== lens.id),
+        input.name,
+      );
+      return saveLens(project, { id: lens.id, ...input });
+    },
+    true,
+  ),
+
+  route(
+    'DELETE',
+    'project-lenses/:lens',
+    async (r) => {
+      const project = requireProject(r.query);
+      const lens = findLens(await listLenses(project), r.segments[1]);
+      await deleteLens(project, lens.id);
+      return lens;
+    },
+    true,
+  ),
 
   route('POST', 'sandbox/wrap', (r) => {
     const { argv, cwd, backend } = r.body;
@@ -695,36 +1392,52 @@ const routes: Route[] = [
     return { success: true };
   }),
 
+  // ── Sandbox settings (where a project's work runs) ───────────────
+  route('GET', 'sandbox-settings', (r) => {
+    hostOnly(r);
+    return describeSandboxSettings(requireProject(r.query));
+  }),
+
   route(
     'PUT',
-    'sandbox/command',
+    'sandbox-settings',
     async (r) => {
+      hostOnly(r);
       const project = requireProject(r.query);
-      const command = typeof r.body.command === 'string' ? r.body.command.trim() : '';
-      if (!command) throw new HttpError(400, 'command is required');
-      const result = await setCustomSandboxConfig(project, { command });
-      if (!result.success && result.error) throw new HttpError(400, result.error);
-      return result;
+      const place = parseSandbox(r.body.default, 'default');
+      const { profile, launcher } = r.body;
+      const cliAccess = parseCliAccess(r.body.cliAccess);
+      if (profile !== undefined && profile !== null && typeof profile !== 'string') {
+        throw new HttpError(400, "profile must be a path, or null for the project's own");
+      }
+      if (launcher !== undefined && typeof launcher !== 'string') throw new HttpError(400, 'launcher must be a string');
+      if (profile) await requireProfileFile(profile);
+      if (launcher !== undefined) {
+        const saved = await setCustomSandboxConfig(project, launcher.trim() ? { command: launcher } : {});
+        if (!saved.success) throw new HttpError(400, saved.error ?? 'Could not save the launcher');
+      }
+      if (place) await setGlobalSetting(defaultSandboxSettingKey(project), place);
+      if (cliAccess !== undefined) await setGlobalSetting(sandboxCliAccessSettingKey(project), cliAccess);
+      if (profile !== undefined) await setNonoProfile(project, profile || null);
+      return describeSandboxSettings(project);
     },
     true,
   ),
 
-  route('DELETE', 'sandbox/command', (r) => setCustomSandboxConfig(requireProject(r.query), {}), true),
-
   // ── Terminals ────────────────────────────────────────────────────
   route('GET', 'terminals', () =>
-    getActiveSessions()
+    listSessions()
       .filter((session) => !session.isRunner)
-      .map(describeTerminal),
+      .map(describeSession),
   ),
 
   route(
     'GET',
     'terminals/:ptyId',
     (r) => {
-      const session = getActiveSessions().find((s) => s.ptyId === r.segments[1] && !s.isRunner);
+      const session = listSessions().find((s) => s.ptyId === r.segments[1] && !s.isRunner);
       if (!session) throw new HttpError(404, `PTY ${r.segments[1]} not found or inactive`);
-      return describeTerminal(session);
+      return describeSession(session);
     },
     false,
     IN_OWN_PROJECT,
@@ -736,17 +1449,16 @@ const routes: Route[] = [
     async (r) => {
       const projectPath = requireProject(r.query);
       const taskNumber = r.body.task === undefined ? undefined : requireInt(String(r.body.task), 'Task number');
-      const sandbox = parseSandbox(r.body.sandbox, 'sandbox');
       const { ptyId } = await runTerminalOp({
         action: 'open',
         projectPath,
         taskNumber,
         resume: r.body.resume === true,
-        sandbox,
+        ...(await openedSandbox(r, projectPath)),
       });
-      const session = getActiveSessions().find((s) => s.ptyId === ptyId);
+      const session = listSessions().find((s) => s.ptyId === ptyId);
       if (!session) throw new HttpError(404, 'The terminal did not open');
-      return describeTerminal(session);
+      return describeSession(session);
     },
     true,
   ),
@@ -756,7 +1468,7 @@ const routes: Route[] = [
     'terminals/:ptyId',
     async (r) => {
       await runTerminalOp({ action: 'close', ptyId: r.segments[1] });
-      return { ptyId: r.segments[1], closed: true };
+      return { sessionId: r.segments[1], closed: true };
     },
     true,
   ),
@@ -765,12 +1477,13 @@ const routes: Route[] = [
     'GET',
     'terminals/:ptyId/screen',
     async (r) => {
+      refuseTerminalOutsideOwnSandbox(r, r.segments[1]);
       const { text, alternateScreen } = await runTerminalOp({
         action: 'read',
         ptyId: r.segments[1],
         lines: readLines(r.query),
       });
-      return { ptyId: r.segments[1], text: text ?? '', alternateScreen: alternateScreen ?? false };
+      return { sessionId: r.segments[1], text: text ?? '', alternateScreen: alternateScreen ?? false };
     },
     false,
     OWN_TERMINAL,
@@ -781,35 +1494,21 @@ const routes: Route[] = [
     'terminals/:ptyId/paste',
     async (r) => {
       if (typeof r.body.text !== 'string' || !r.body.text) throw new HttpError(400, 'Missing text');
+      refuseTerminalOutsideOwnSandbox(r, r.segments[1]);
       await runTerminalOp({ action: 'paste', ptyId: r.segments[1], text: r.body.text });
-      return { ptyId: r.segments[1], pasted: true };
+      return { sessionId: r.segments[1], pasted: true };
     },
     true,
   ),
 
-  route('POST', 'terminals/:ptyId/diff', (r) => runTerminalPanelsOp(r.segments[1], 'diff-open'), true),
-  route('DELETE', 'terminals/:ptyId/diff', (r) => runTerminalPanelsOp(r.segments[1], 'diff-close'), true),
+  route('POST', 'terminals/:ptyId/diff', (r) => runTerminalPanelsOp(r.segments[1], 'diff-open'), true, OWN_TERMINAL),
+  route('DELETE', 'terminals/:ptyId/diff', (r) => runTerminalPanelsOp(r.segments[1], 'diff-close'), true, OWN_TERMINAL),
 
   // ── Asking the user ──────────────────────────────────────────────
   // Reachable at the lowest CLI access because the caller chooses nothing that
   // runs: the user reads the command and presses Run, or nothing happens.
-  route(
-    'POST',
-    'ask/run',
-    async (r) => {
-      const ask = await askRun(r);
-      const message = typeof r.body.message === 'string' ? r.body.message.trim().slice(0, MAX_ASK_MESSAGE) : '';
-      const result = await cliAskRequest({
-        fromPtyId: callerTerminal(r.auth.ptyId),
-        ask,
-        ...(message && { message }),
-      });
-      if (!result.ok) throw new HttpError(404, result.error ?? 'Ask failed');
-      return { command: ask.command, cwd: ask.cwd, ...result.answer };
-    },
-    false,
-    READ,
-  ),
+  route('POST', 'ask/run', async (r) => askUser(r, await askRun(r)), false, READ),
+  route('GET', 'ask/:id', askReadBack, false, READ),
 
   // ── Diff notes ───────────────────────────────────────────────────
   route(
@@ -871,10 +1570,306 @@ const routes: Route[] = [
     OWN_TERMINAL,
   ),
 
+  // ── Chats ────────────────────────────────────────────────────────
+  route('GET', 'chats', () => chatHost.list()),
+
+  route(
+    'POST',
+    'chats/:id/restore',
+    async (r) => {
+      try {
+        await restoreHomeChat(r.segments[1]);
+      } catch (error) {
+        throw new HttpError(404, error instanceof Error ? error.message : String(error));
+      }
+      return { id: r.segments[1], restored: true };
+    },
+    true,
+  ),
+
+  // The task menu's New chat for a task already under way, or the project's
+  // for one with no task. Opened the way `terminal open` opens a terminal, so
+  // a sandboxed caller reaches it alike.
+  route(
+    'POST',
+    'chats',
+    async (r) => {
+      const projectPath = requireProject(r.query);
+      const agent = r.body.agent;
+      if (agent !== undefined && !isChatAgentId(agent)) {
+        throw new HttpError(400, `Invalid agent: ${String(agent)}. Must be one of ${CHAT_AGENT_IDS.join(', ')}`);
+      }
+      const asked = typeof r.body.prompt === 'string' && r.body.prompt.trim() ? r.body.prompt : undefined;
+      let taskNumber: number | undefined;
+      let prompt = asked;
+      if (r.body.task !== undefined) {
+        taskNumber = requireInt(String(r.body.task), 'Task number');
+        const task = await getTaskByNumber(projectPath, taskNumber);
+        if (!task) throw new HttpError(404, `Task ${taskNumber} not found`);
+        if (!task.branch || !task.worktreePath) {
+          throw new HttpError(409, `Task ${taskNumber} is not started; start it with ouijit task start`);
+        }
+        const seeded =
+          r.body.from === undefined
+            ? { prompt: asked }
+            : continuationPrompt(String(r.body.from), { projectPath, taskNumber, name: task.name }, asked);
+        if ('error' in seeded) throw new HttpError(seeded.status, seeded.error);
+        prompt = seeded.prompt;
+      } else if (r.body.from !== undefined) {
+        throw new HttpError(400, '--from carries on a chat of a task, so it needs --task');
+      }
+      const opening = generateId('pty');
+      if (r.auth.ptyId && chatHost.isLive(r.auth.ptyId)) chatHost.openedBy(opening, r.auth.ptyId);
+      const { ptyId } = await runTerminalOp({
+        action: 'open',
+        projectPath,
+        ...(taskNumber !== undefined && { taskNumber }),
+        ...(await openedSandbox(r, projectPath)),
+        chat: { id: opening, ...(agent !== undefined && { agent }), ...(prompt && { prompt }) },
+      });
+      if (!ptyId) throw new HttpError(404, 'The chat did not open');
+      follow(r.auth.ptyId, sessionSubject(ptyId));
+      const session = listSessions().find((s) => s.ptyId === ptyId);
+      return session ? describeSession(session) : { sessionId: ptyId };
+    },
+    true,
+  ),
+
+  route(
+    'GET',
+    'chats/:ptyId',
+    async (r) => {
+      const id = r.segments[1];
+      const after = r.query.get('after');
+      if (after !== null) {
+        const wait = Math.min(Number(r.query.get('wait') ?? 0) || 0, 30) * 1000;
+        const events = await chatHost.waitFor(id, requireInt(after, 'after'), wait);
+        if (events === null) throw new HttpError(410, 'Those events are gone; read the chat again');
+        return { id, events };
+      }
+      const snapshot = chatHost.snapshot(id);
+      if (!snapshot) throw new HttpError(404, `Chat ${id} not found`);
+      return {
+        ...snapshot,
+        text: transcriptText(snapshot.nodes),
+        unread: chatHost.unread(id),
+        pending: pendingRequests(snapshot.nodes).map((node) => ({
+          id: node.id,
+          title: node.title,
+          detail: node.detail,
+          options: node.options,
+          questions: node.questions,
+        })),
+      };
+    },
+    false,
+    OWN_TERMINAL,
+  ),
+
+  route(
+    'POST',
+    'chats/:id/messages',
+    async (r) => {
+      const text = typeof r.body.text === 'string' ? r.body.text : '';
+      if (!text.trim()) throw new HttpError(400, 'Missing text in body');
+      // An agent's message steers, or stops the turn to start the next: one queued behind a long turn can wait hours.
+      const delivery = r.body.delivery === 'interrupt' ? 'interrupt' : 'auto';
+      refuseOutsideOwnSandbox(r, r.segments[1]);
+      const sender = r.auth.ptyId && callerTerminal(r.auth.ptyId);
+      const from = sender && sender !== r.segments[1] ? sender : undefined;
+      await revive(r.segments[1]);
+      try {
+        const id = await chatHost.prompt(
+          r.segments[1],
+          { text, from, quiet: from !== undefined && chatHost.isLive(from) },
+          delivery,
+        );
+        follow(r.auth.ptyId, sessionSubject(r.segments[1]));
+        return { id };
+      } catch (error) {
+        if (error instanceof ChatSessionNotFound) throw new HttpError(404, error.message);
+        throw error;
+      }
+    },
+    true,
+  ),
+
+  route(
+    'POST',
+    'chats/:id/requests/:requestId',
+    async (r) => {
+      const id = r.segments[1];
+      // An agent answering its own approval would make the approval meaningless.
+      if (r.auth.ptyId === id) throw new HttpError(403, 'A chat cannot answer its own requests');
+      refuseOutsideOwnSandbox(r, id);
+      await refuseEnded(id);
+      const answer = parseAnswer(r.body);
+      try {
+        if (!chatHost.answer(id, r.segments[3], answer, { byChat: callerIsHomeChat(r.auth.ptyId) })) {
+          throw new HttpError(409, 'That request is no longer waiting; it was answered or cancelled');
+        }
+        void answered(r.auth.ptyId, id, r.segments[3], answer);
+        return { success: true };
+      } catch (error) {
+        if (error instanceof ChatSessionNotFound) throw new HttpError(404, error.message);
+        throw error;
+      }
+    },
+    true,
+  ),
+
+  // ── Chat's own settings (app-wide, not project-scoped) ───────────
+  route('GET', 'chat-settings', describeChatSettings),
+
+  route(
+    'PUT',
+    'chat-settings',
+    async (r) => {
+      const { enabled, agent, taskAgent, instructions, wake, launcher } = r.body;
+      const sandbox = parseSandbox(r.body.sandbox, 'sandbox');
+      if (sandbox !== undefined || launcher !== undefined) hostOnly(r);
+      if (launcher !== undefined && typeof launcher !== 'string') throw new HttpError(400, 'launcher must be a string');
+      if (enabled !== undefined && typeof enabled !== 'boolean') throw new HttpError(400, 'enabled must be a boolean');
+      if (agent !== undefined && !isChatAgentId(agent)) {
+        throw new HttpError(400, `Invalid agent: ${String(agent)}. Must be one of: ${CHAT_AGENT_IDS.join(', ')}`);
+      }
+      if (taskAgent !== undefined && !isChatAgentId(taskAgent)) {
+        throw new HttpError(
+          400,
+          `Invalid taskAgent: ${String(taskAgent)}. Must be one of: ${CHAT_AGENT_IDS.join(', ')}`,
+        );
+      }
+      if (instructions !== undefined && typeof instructions !== 'string') {
+        throw new HttpError(400, 'instructions must be a string');
+      }
+      const wakes = parseWakes(wake);
+
+      const before = await loadHomeChatSettings();
+      const launcherBefore = (await getCustomSandboxConfig(homeChatDir())).command ?? '';
+      if (launcher !== undefined) {
+        const saved = await setCustomSandboxConfig(homeChatDir(), { command: launcher });
+        if (!saved.success) throw new HttpError(400, saved.error ?? 'Could not save the launcher');
+      }
+      const launcherChanged = launcher !== undefined && launcher.trim() !== launcherBefore;
+      const next = {
+        agent: agent ?? before.agent,
+        sandbox: sandbox ?? before.sandbox,
+        instructions: instructions?.trim() ?? before.instructions,
+        wake: { ...before.wake, ...wakes },
+      };
+      if (enabled !== undefined) await setGlobalSetting(CHAT_SETTING_KEYS.enabled, enabled ? '1' : '');
+      if (taskAgent !== undefined) await setGlobalSetting(CHAT_SETTING_KEYS.taskAgent, taskAgent);
+      if (agent !== undefined) await setGlobalSetting(HOME_CHAT_SETTING_KEYS.agent, next.agent);
+      if (sandbox !== undefined) await setGlobalSetting(HOME_CHAT_SETTING_KEYS.sandbox, next.sandbox);
+      if (instructions !== undefined) await setGlobalSetting(HOME_CHAT_SETTING_KEYS.instructions, next.instructions);
+      if (wakes) await setGlobalSetting(HOME_CHAT_SETTING_KEYS.wake, JSON.stringify(next.wake));
+      if (
+        enabled !== false &&
+        (next.agent !== before.agent ||
+          next.sandbox !== before.sandbox ||
+          next.instructions !== before.instructions ||
+          (launcherChanged && next.sandbox === 'custom'))
+      ) {
+        await reconfigureHomeChats();
+      }
+      return describeChatSettings();
+    },
+    true,
+  ),
+
+  // ── What Chat follows ────────────────────────────────────────────
+  route('GET', 'following', (r) => following(chatCaller(r)), false, CHAT_LISTENS),
+  route(
+    'PUT',
+    'following/tasks/:number',
+    async (r) => {
+      const project = requireProject(r.query);
+      const taskNumber = requireInt(r.segments[2], 'Task number');
+      if (!(await getTaskByNumber(project, taskNumber))) throw new HttpError(404, `Task ${taskNumber} not found`);
+      follow(chatCaller(r), taskSubject({ projectPath: project, taskNumber }));
+      return { success: true };
+    },
+    true,
+    CHAT_LISTENS,
+  ),
+  route(
+    'DELETE',
+    'following/tasks/:number',
+    (r) => {
+      chatCaller(r);
+      unfollow(
+        taskSubject({ projectPath: requireProject(r.query), taskNumber: requireInt(r.segments[2], 'Task number') }),
+      );
+      return { success: true };
+    },
+    true,
+    CHAT_LISTENS,
+  ),
+  route(
+    'PUT',
+    'following/chats/:id',
+    (r) => {
+      if (!chatHost.snapshot(r.segments[2])) throw new HttpError(404, `No chat ${r.segments[2]}`);
+      follow(chatCaller(r), sessionSubject(r.segments[2]));
+      return { success: true };
+    },
+    true,
+    CHAT_LISTENS,
+  ),
+  route(
+    'DELETE',
+    'following/chats/:id',
+    (r) => {
+      chatCaller(r);
+      unfollow(sessionSubject(r.segments[2]));
+      return { success: true };
+    },
+    true,
+    CHAT_LISTENS,
+  ),
+
+  route(
+    'POST',
+    'chats/:id/interrupt',
+    async (r) => {
+      refuseOutsideOwnSandbox(r, r.segments[1]);
+      await refuseEnded(r.segments[1]);
+      try {
+        await chatHost.interrupt(r.segments[1]);
+        return { success: true };
+      } catch (error) {
+        if (error instanceof ChatSessionNotFound) throw new HttpError(404, error.message);
+        throw error;
+      }
+    },
+    true,
+  ),
+
   // ── Projects ─────────────────────────────────────────────────────
   route('GET', 'projects', () => {
     return getProjectList();
   }),
+  route(
+    'POST',
+    'projects',
+    (r) => {
+      const name = typeof r.body.name === 'string' ? r.body.name.trim() : '';
+      if (!name) throw new HttpError(400, 'Missing name in body');
+      return createAndRegisterProject({ name });
+    },
+    true,
+  ),
+  route(
+    'POST',
+    'projects/add',
+    (r) => {
+      if (typeof r.body.path !== 'string' || !path.isAbsolute(r.body.path)) {
+        throw new HttpError(400, 'Missing an absolute path in body');
+      }
+      return addExistingProject(r.body.path);
+    },
+    true,
+  ),
 
   route('GET', 'projects/current', (r) => ({ projectPath: callerContext(r).projectPath }), false, READ),
 
@@ -887,6 +1882,7 @@ const routes: Route[] = [
     'PUT',
     'scripts/:id',
     (r) => {
+      hostOnly(r);
       const project = requireProject(r.query);
       return saveScript(project, r.body as unknown as Parameters<typeof saveScript>[1]);
     },
@@ -897,6 +1893,7 @@ const routes: Route[] = [
     'DELETE',
     'scripts/:id',
     (r) => {
+      hostOnly(r);
       const project = requireProject(r.query);
       const id = r.segments[1];
       return deleteScript(project, id);
@@ -1175,11 +2172,11 @@ const routes: Route[] = [
 
   // ── Panels ────────────────────────────────────────────────────────
   // A sandbox may list its own terminal's panels and read them, and attach
-  // markdown from its worktree. Previews and runners stay the host's: one loads
+  // markdown from its worktree. Browser tabs and runners stay the host's: one loads
   // any URL in this window, the other runs a script on the host.
   route('GET', 'panels/:ptyId', (r) => runTerminalPanelsOp(r.segments[1], 'list-all'), false, OWN_TERMINAL),
 
-  // Matched before the panel-kind routes, whose `:kind` would otherwise read `focus`.
+  // Matched before the panel-kind routes, whose `:kind` would otherwise read `focus`, `close` or `hide`.
   route(
     'POST',
     'panels/:ptyId/focus',
@@ -1188,13 +2185,19 @@ const routes: Route[] = [
       return runTerminalPanelsOp(r.segments[1], 'focus', r.body.id);
     },
     true,
+    OWN_TERMINAL,
   ),
 
+  route('POST', 'panels/:ptyId/hide', (r) => runTerminalPanelsOp(r.segments[1], 'hide'), true, OWN_TERMINAL),
+
   route(
-    'GET',
-    'panels/:ptyId/:kind',
-    (r) => runPanelOp(r.segments[1], 'list', parsePanelKind(r.segments[2])),
-    false,
+    'POST',
+    'panels/:ptyId/close',
+    (r) => {
+      if (typeof r.body.id !== 'string' || !r.body.id) throw new HttpError(400, 'Missing id');
+      return runTerminalPanelsOp(r.segments[1], 'close', r.body.id);
+    },
+    true,
     OWN_TERMINAL,
   ),
 
@@ -1207,9 +2210,10 @@ const routes: Route[] = [
         action: 'read',
         value: r.segments[2],
         lines: readLines(r.query),
+        ...(r.auth.sandboxed && { readerSandbox: callerSandbox(r.auth), readerPtyId: r.auth.ptyId }),
       });
       if (!result.ok) throw new HttpError(404, result.error ?? 'Panel read failed');
-      return { ptyId: r.segments[1], id: r.segments[2], ...result.read };
+      return { sessionId: r.segments[1], id: r.segments[2], ...result.read };
     },
     false,
     OWN_TERMINAL,
@@ -1218,32 +2222,13 @@ const routes: Route[] = [
   route(
     'POST',
     'panels/:ptyId/:kind',
-    (r) => {
-      const kind = sandboxPanelKind(r, parsePanelKind(r.segments[2]));
+    async (r) => {
+      const ptyId = r.segments[1];
+      const kind = parsePanelKind(r.segments[2]);
+      if (kind === 'runner' && r.body.shell === true) return addShell(r, ptyId);
       const value = panelValue(kind, r.body.path, r.body.url, r.body.script);
-      if (r.auth.scope === 'sandbox' && worktreeRelative(r.auth.ptyId, value) === null) {
-        throw new HttpError(403, 'A sandboxed terminal attaches markdown from its own worktree');
-      }
-      return runPanelOp(r.segments[1], 'add', kind, value);
-    },
-    true,
-    OWN_TERMINAL,
-  ),
-
-  route(
-    'DELETE',
-    'panels/:ptyId/:kind',
-    (r) => {
-      const kind = sandboxPanelKind(r, parsePanelKind(r.segments[2]));
-      // DELETE carries no body through the CLI client; the target comes in the
-      // query string (?path= / ?url= / ?script=).
-      const value = panelValue(
-        kind,
-        r.query.get('path') ?? undefined,
-        r.query.get('url') ?? undefined,
-        r.query.get('script') ?? undefined,
-      );
-      return runPanelOp(r.segments[1], 'remove', kind, value);
+      if (r.auth.sandboxed) return addSandboxedPanel(r, ptyId, kind, value);
+      return runPanelOp(ptyId, 'add', kind, value, kind === 'runner' ? await hostRunnerSandbox(r, ptyId) : undefined);
     },
     true,
     OWN_TERMINAL,
@@ -1254,35 +2239,65 @@ const routes: Route[] = [
 
 interface SandboxCaller extends AuthContext {
   access: SandboxCliAccess;
+  /** Whether the token is a sandbox's, which its scope stops saying at "Whole board". */
+  sandboxed: boolean;
 }
 
 /**
  * A sandboxed terminal's access comes from its project's setting. At
- * "Everything" it is treated as a host caller throughout, handlers included.
+ * "Whole board" it is treated as a host caller throughout, handlers included.
  */
 async function withCliAccess(auth: AuthContext): Promise<SandboxCaller> {
-  if (auth.scope === 'host') return { ...auth, access: 'all' };
-  const context = getPtySpawnContext(auth.ptyId);
-  const access = context ? await sandboxCliAccessFor(context.projectPath) : 'read';
-  return access === 'all' ? { ...auth, scope: 'host', access } : { ...auth, access };
+  if (auth.scope === 'host') return { ...auth, scope: 'host', access: 'all', sandboxed: false };
+  const context = getSessionSpawnContext(auth.ptyId);
+  const access = context ? await sandboxCliAccessFor(context.sandbox?.settings ?? context.projectPath) : 'read';
+  return { ...auth, ...(access === 'all' && { scope: 'host' }), access, sandboxed: true };
 }
 
 function sandboxAllows(
+  method: string,
   rule: SandboxRule | undefined,
   caller: SandboxCaller,
   params: Record<string, string>,
   query: URLSearchParams,
   body: Record<string, unknown>,
 ): boolean {
+  if (callerIsHomeChat(caller.ptyId)) return homeChatAllows(method, rule, caller, params);
+  if (rule?.owns === 'chat') return followsInOwnProject(caller, params, query);
   if (!rule || (rule.level === 'task' && caller.access !== 'task')) return false;
   const project = query.get('project');
-  if (project !== null && project !== getPtySpawnContext(caller.ptyId)?.projectPath) return false;
+  if (project !== null && project !== getSessionSpawnContext(caller.ptyId)?.projectPath) return false;
   if (rule.owns === 'terminal') return ownsTerminal(caller, params.ptyId);
   if (rule.owns === 'project') {
-    const theirs = getPtySpawnContext(params.ptyId)?.projectPath;
-    return !!theirs && theirs === getPtySpawnContext(caller.ptyId)?.projectPath;
+    const theirs = getSessionSpawnContext(params.ptyId)?.projectPath;
+    return !!theirs && theirs === getSessionSpawnContext(caller.ptyId)?.projectPath;
   }
   if (rule.owns === 'task') return ownsTask(caller, query.get('project'), params.number ?? body.taskNumber);
+  return true;
+}
+
+/**
+ * Chat at View sees every project: anything read, its own card's tabs and
+ * drafts, and following. What moves a task or steers an agent needs Whole board.
+ */
+function homeChatAllows(
+  method: string,
+  rule: SandboxRule | undefined,
+  caller: SandboxCaller,
+  params: Record<string, string>,
+): boolean {
+  if (method === 'GET') return true;
+  if (rule?.level !== 'read') return false;
+  if (rule.owns === 'terminal') return params.ptyId === caller.ptyId;
+  return rule.owns !== 'project';
+}
+
+/** Following only routes news to a chat, so a project's chat follows its own project's work at any access. */
+function followsInOwnProject(caller: SandboxCaller, params: Record<string, string>, query: URLSearchParams): boolean {
+  const own = chatHost.snapshot(caller.ptyId)?.info;
+  if (own?.role !== 'card') return false;
+  if (params.id !== undefined) return chatHost.snapshot(params.id)?.info.projectPath === own.projectPath;
+  if (params.number !== undefined) return query.get('project') === own.projectPath;
   return true;
 }
 
@@ -1290,19 +2305,19 @@ function ownsTerminal(caller: SandboxCaller, ptyId: string | undefined): boolean
   if (!ptyId) return false;
   if (ptyId === caller.ptyId) return true;
   if (caller.access !== 'task') return false;
-  const own = getPtyTaskContext(caller.ptyId);
-  const theirs = getPtyTaskContext(ptyId);
+  const own = getSessionTaskContext(caller.ptyId);
+  const theirs = getSessionTaskContext(ptyId);
   return (
     !!own &&
     !!theirs &&
     own.projectPath === theirs.projectPath &&
     own.taskId === theirs.taskId &&
-    isActiveSandbox(getPtySpawnContext(ptyId)?.sandboxProvider)
+    !!getSessionSpawnContext(ptyId)?.sandbox
   );
 }
 
 function ownsTask(caller: SandboxCaller, project: string | null, taskNumber: unknown): boolean {
-  const own = getPtyTaskContext(caller.ptyId);
+  const own = getSessionTaskContext(caller.ptyId);
   return !!own && own.projectPath === project && String(own.taskId) === String(taskNumber);
 }
 
@@ -1380,12 +2395,11 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
   const caller = await withCliAccess(auth);
   if (
     caller.scope !== 'host' &&
-    !sandboxAllows(matched.route.sandbox, caller, matched.params, url.searchParams, body)
+    !sandboxAllows(method, matched.route.sandbox, caller, matched.params, url.searchParams, body)
   ) {
     json(res, 403, { error: 'Forbidden' });
     return;
   }
-
   // A status PATCH to in_progress/in_review/done fires a renderer-side hook,
   // which needs the *old* status to disambiguate start vs continue and to skip
   // a no-op (status unchanged — e.g. re-running set-status on a task already in
@@ -1414,6 +2428,14 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
     });
     json(res, 200, { data: result });
 
+    // A task a session starts, it follows; one a chat starts, its chats start in that chat's mode.
+    const started = (result as { success?: boolean; task?: { taskNumber?: number } } | null) ?? null;
+    if (isTaskStartRoute(method, segments) && started?.success && typeof started.task?.taskNumber === 'number') {
+      const task = { projectPath: url.searchParams.get('project') ?? '', taskNumber: started.task.taskNumber };
+      if (caller.ptyId && chatHost.isLive(caller.ptyId)) chatHost.openedBy(taskSubject(task), caller.ptyId);
+      follow(caller.ptyId, taskSubject(task));
+    }
+
     // Notify renderer after mutating operations
     if (matched.route.mutating && window && !window.isDestroyed()) {
       const project = url.searchParams.get('project') ?? '';
@@ -1429,6 +2451,12 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
       if (segments[0] === 'themes') {
         typedPush(window, 'cli:theme-changed');
       }
+
+      // Chat is turned on and off in the renderer, as it is from Settings.
+      if (segments[0] === 'chat-settings') typedPush(window, 'cli:chat-settings-changed');
+
+      if (segments[0] === 'project-lenses' || segments[0] === 'lens-agent')
+        typedPush(window, 'lens:list-changed', project);
 
       // A draft written here belongs to a pull request the renderer may have
       // open, and it happened in another process, so there is nothing for the
@@ -1458,15 +2486,16 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
         const startResult = result as TaskStartResult;
         const task = startResult.task;
         if (task && startResult.worktreePath && task.branch) {
-          const hookControl = parseHookControl(body);
+          const fromChat = callerIsHomeChat(caller.ptyId);
           typedPush(window, 'cli:task-started', {
             project,
             taskNumber: task.taskNumber,
             worktreePath: startResult.worktreePath,
             branch: task.branch,
             createdAt: task.createdAt,
-            ...hookControl,
-            ...cliCaller(caller),
+            // What Chat starts it steers, which takes a chat.
+            ...(fromChat && { surface: 'chat' as const }),
+            ...(await cliMove({ auth: caller, body }, project, 'start')),
           });
         }
       }
@@ -1486,13 +2515,11 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
         if (!Number.isNaN(taskNumber)) {
           const task = await getTaskWithWorkspace(project, taskNumber);
           if (task) {
-            const hookControl = parseHookControl(body);
             typedPush(window, 'cli:task-completed', {
               project,
               taskNumber,
               task,
-              ...hookControl,
-              ...cliCaller(caller),
+              ...(await cliMove({ auth: caller, body }, project, 'done')),
             });
           }
         }
@@ -1515,15 +2542,17 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
         if (!Number.isNaN(taskNumber)) {
           const task = await getTaskWithWorkspace(project, taskNumber);
           if (task) {
-            const hookControl = parseHookControl(body);
             typedPush(window, 'cli:task-transitioned', {
               project,
               taskNumber,
               origStatus: prevStatus as 'todo' | 'in_progress' | 'in_review' | 'done',
               newStatus: body.status,
               task,
-              ...hookControl,
-              ...cliCaller(caller),
+              ...(await cliMove(
+                { auth: caller, body },
+                project,
+                body.status === 'in_review' ? 'review' : prevStatus === 'todo' ? 'start' : 'continue',
+              )),
             });
           }
         }

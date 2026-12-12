@@ -3,6 +3,38 @@ import type { LensGroup } from '../lens/lens';
 import type { SandboxProviderId } from '../sandbox/types';
 import type { GithubAvailability, GithubIssueList, InboxResult } from '../github/types';
 import type { LinearAvailability, LinearIssueGroups } from '../linear/types';
+import type { ChatNode, ChatSessionInfo } from '../chat/model';
+
+/** A chat card with its conversation handed over ready-made, since a capture cannot run an agent. */
+export interface CaptureChatSeed {
+  ptyId: string;
+  taskId: number;
+  label: string;
+  worktreeBranch?: string;
+  worktreePath?: string;
+  info: ChatSessionInfo;
+  nodes: ChatNode[];
+  /** Finished while the user was elsewhere. */
+  unread?: boolean;
+}
+
+/** One of Chat's conversations, with the others listed beside it and the tasks it follows. */
+export interface CaptureHomeChatSeed {
+  info: ChatSessionInfo;
+  nodes: ChatNode[];
+  others: { id: string; title: string }[];
+  following: number[];
+  /** A markdown file the conversation wrote into its folder, open beside it. `path` is set by the main process. */
+  plan?: { filename: string; markdown: string; path?: string };
+}
+
+/** An `ouijit ask run` a card's agent is waiting on the user to answer. */
+export interface CaptureAskSeed {
+  from: string;
+  askId: string;
+  command: string;
+  cwd: string;
+}
 
 export type CaptureScene =
   | 'kanban'
@@ -15,7 +47,10 @@ export type CaptureScene =
   | 'markdown'
   | 'preview'
   | 'issues'
-  | 'resume';
+  | 'resume'
+  | 'chat'
+  | 'home-chat'
+  | 'task-ask';
 
 export interface CaptureTerminalSeed {
   ptyId: string;
@@ -45,6 +80,11 @@ export interface CaptureNavigatePayload {
   focusedTaskId?: number;
   /** Canvas scene viewport (pan + zoom) */
   canvasViewport?: { x: number; y: number; zoom: number };
+  /** Chat cards, the first of which the chat and task-ask scenes show */
+  chatSeeds?: CaptureChatSeed[];
+  /** Chat's conversation the home-chat scene shows */
+  homeChat?: CaptureHomeChatSeed;
+  ask?: CaptureAskSeed;
   /** Terminal whose diff takeover opens — only consumed by the diff scene */
   diffPtyId?: string;
   /** Note composer opened on the diff line containing `lineText` — only consumed by the diff scene */
@@ -75,7 +115,7 @@ export interface CaptureNavigatePayload {
     linear: LinearAvailability;
     linearGroups: LinearIssueGroups;
   };
-  /** URL and terminal for the web preview panel — only consumed by the preview scene */
+  /** URL and terminal for the browser panel — only consumed by the preview scene */
   previewUrl?: string;
   previewPtyId?: string;
   /** Theme rendered for this shot (via previewTheme, never persisted) */

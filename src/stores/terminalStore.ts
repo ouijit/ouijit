@@ -3,7 +3,13 @@ import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { DEFAULT_DISPLAY_STATE, type TerminalDisplayState } from './terminalDisplay';
 
-export { DEFAULT_DISPLAY_STATE, isUnread, type TerminalDisplayState, type TerminalStatus } from './terminalDisplay';
+export {
+  DEFAULT_DISPLAY_STATE,
+  isUnread,
+  type AskRunView,
+  type TerminalDisplayState,
+  type TerminalStatus,
+} from './terminalDisplay';
 
 /**
  * A task's terminals share a stack; a shell is a stack of its own. Every stack

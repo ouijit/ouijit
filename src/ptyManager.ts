@@ -1,19 +1,17 @@
 import * as pty from 'node-pty';
 import { BrowserWindow } from 'electron';
-import type { ActiveSession, PtyId, PtySpawnOptions, PtySpawnResult, SandboxProviderId } from './types';
-import { isActiveSandbox } from './sandbox/types';
-import { sandboxCliAccessFor } from './sandbox/cliAccess';
-import type { SandboxProvider } from './sandbox/provider';
+import type { ActiveSession, PtyId, PtySpawnOptions, PtySpawnResult } from './types';
+import type { SandboxSpec } from './sandbox/types';
+import { getSandboxProvider } from './sandbox/registry';
 import { generateId } from './utils/ids';
-import { getApiPort } from './apiPort';
 import { clearHookStatus, clearAllHookStatuses } from './hookStatus';
-import { getCliReferencePath } from './cliReferencePath';
-import { getWrapperBinDir, getUserDataPath, getCliPath } from './paths';
 import { getShellIntegrationDir, resolveShellIntegration } from './shellIntegration';
+import { hostEnv, ouijitSessionEnv, sandboxLaunch, SandboxLaunchError } from './sessionEnv';
+import { sandboxReferenceEnv } from './sandbox/cliAccess';
 import { typedPush } from './ipc/helpers';
 import { getLogger } from './logger';
-import { getVendoredNonoPath } from './sandbox/nono/binary';
 import { issueToken, revokeToken, revokeAllTokens } from './apiAuth';
+import { dropDecisionsFrom } from './decisions';
 import { terminalLocale } from './locale';
 
 const ptyLog = getLogger().scope('pty');
@@ -46,10 +44,11 @@ interface ManagedPty {
   label: string;
   taskId?: number;
   worktreePath?: string;
-  /** Sandbox backend running this PTY, or undefined for a plain host shell. */
-  sandboxProvider?: SandboxProviderId;
+  /** Absent for a plain host shell. */
+  sandbox?: SandboxSpec;
   isRunner: boolean;
   parentPtyId?: PtyId;
+  askId?: string;
   // Array-based buffer for scroll history preservation (avoids string concatenation churn)
   outputChunks: string[];
   outputSize: number;
@@ -170,69 +169,30 @@ function handlePtyOutput(ptyId: PtyId, channel: string, data: string): void {
  * Spawn a new PTY with the user's shell
  */
 export async function spawnPty(
-  options: PtySpawnOptions,
+  options: Omit<PtySpawnOptions, 'sandbox'>,
   window: BrowserWindow,
-  wrapper?: SandboxProvider,
+  sandbox?: SandboxSpec | null,
 ): Promise<PtySpawnResult> {
-  const ptyId = generateId('pty');
+  const wrapper = getSandboxProvider(sandbox?.provider);
+  const ptyId = options.ptyId ?? generateId('pty');
   try {
     const shell = getDefaultShell();
 
     currentWindow = window;
 
-    // node-pty rejects undefined values, so process.env is filtered first.
-    const baseEnv: Record<string, string> = {};
-    for (const [key, value] of Object.entries(process.env)) {
-      if (value !== undefined) {
-        baseEnv[key] = value;
-      }
-    }
+    const baseEnv = await hostEnv(sandbox);
     const finalEnv: Record<string, string> = {
       ...baseEnv,
       TERM: 'xterm-256color',
       ...(await terminalLocale(baseEnv)),
     };
-    // Add custom env vars (these take precedence)
     if (options.env) {
       for (const [key, value] of Object.entries(options.env)) {
-        if (value !== undefined) {
-          finalEnv[key] = value;
-        }
+        if (value !== undefined) finalEnv[key] = value;
       }
     }
-
-    // Inject hook API env vars so Claude Code hooks can reach us. A wrapper
-    // provider (e.g. nono) runs the shell inside a sandbox, so it gets the
-    // restricted 'sandbox' token scope.
-    finalEnv['OUIJIT_PTY_ID'] = ptyId;
-    finalEnv['OUIJIT_API_URL'] = `http://127.0.0.1:${getApiPort()}`;
-    finalEnv['OUIJIT_API_TOKEN'] = issueToken(ptyId, wrapper ? 'sandbox' : 'host');
-    if (wrapper) {
-      const access = await sandboxCliAccessFor(options.projectPath || options.cwd).catch((): 'read' => 'read');
-      finalEnv['OUIJIT_SANDBOX_REFERENCE_FILE'] = getCliReferencePath({ provider: wrapper.id, access });
-    }
-
-    // Shell integration: wrapper dir + integration dir for PATH fix scripts
-    const wrapperBinDir = getWrapperBinDir();
-    const shellIntegrationDir = getShellIntegrationDir();
-    finalEnv['OUIJIT_WRAPPER_DIR'] = wrapperBinDir;
-    finalEnv['OUIJIT_SHELL_INTEGRATION_DIR'] = shellIntegrationDir;
-
-    // Prepend wrapper bin dir so `claude` and `ouijit` resolve to our wrappers first
-    finalEnv['PATH'] = `${wrapperBinDir}:${finalEnv['PATH'] || ''}`;
-
-    // Inject CLI env vars so the `ouijit` wrapper can find the bundled CLI
-    finalEnv['OUIJIT_USER_DATA'] = getUserDataPath();
-    const cliPath = getCliPath();
-    if (cliPath) finalEnv['OUIJIT_CLI_PATH'] = cliPath;
-
-    // Point the `nono` shim at the vendored binary. Every task terminal needs
-    // it, not just sandboxed ones: nono's persistent-grant flow ends with the
-    // user running `nono profile promote` outside the sandbox, i.e. in a
-    // regular task terminal. Unset when nono is user-installed (the shim falls
-    // through to PATH); sandboxed spawns re-set the same value.
-    const vendoredNono = getVendoredNonoPath();
-    if (vendoredNono) finalEnv['OUIJIT_NONO_PATH'] = vendoredNono;
+    Object.assign(finalEnv, ouijitSessionEnv(ptyId, issueToken(ptyId, wrapper ? 'sandbox' : 'host'), finalEnv));
+    Object.assign(finalEnv, await sandboxReferenceEnv(wrapper && sandbox));
 
     const expandedCommand = buildCommandString(options.command, options.env);
 
@@ -242,7 +202,7 @@ export async function spawnPty(
     const integration = resolveShellIntegration(shell);
     const launch = integration.launch({
       shell,
-      integrationDir: shellIntegrationDir,
+      integrationDir: getShellIntegrationDir(),
       command: expandedCommand,
       zdotdir: finalEnv['ZDOTDIR'],
     });
@@ -259,36 +219,28 @@ export async function spawnPty(
       typedPush(window, 'shell-unsupported', { shell });
     }
 
-    // A wrapper provider transforms the fully-built host launch: it
-    // prefixes its own argv around the shell and may overlay cwd/env. The
-    // shell-integration recipe, wrapper-PATH, and OUIJIT_* env are already in
-    // place, so the sandboxed shell keeps status reporting and shell integration.
-    let launchFile = launch.file;
-    let launchArgs = launch.args;
-    let spawnCwd = options.cwd;
-    if (wrapper) {
-      const spawnContext = {
-        projectPath: options.projectPath || options.cwd,
-        taskId: options.taskId,
-        worktreePath: options.worktreePath,
-        apiPort: getApiPort(),
-      };
-      try {
-        const prepared = await wrapper.prepare({ ...spawnContext, cwd: options.cwd });
-        spawnCwd = prepared.cwd;
-        if (prepared.env) Object.assign(finalEnv, prepared.env);
-        const wrapped = await wrapper.wrapLaunch(
-          { file: launch.file, args: launch.args, env: finalEnv },
-          { ...spawnContext, cwd: spawnCwd },
-        );
-        launchFile = wrapped.file;
-        launchArgs = wrapped.args;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        typedPush(window, 'sandbox-launch-failed', { ptyId, provider: wrapper.id, error: message });
-        throw error;
+    let sandboxed: Awaited<ReturnType<typeof sandboxLaunch>>;
+    try {
+      sandboxed = await sandboxLaunch(
+        { file: launch.file, args: launch.args, env: finalEnv },
+        {
+          sandbox: wrapper && sandbox,
+          projectPath: options.projectPath || options.cwd,
+          cwd: options.cwd,
+          taskId: options.taskId,
+          worktreePath: options.worktreePath,
+        },
+      );
+    } catch (error) {
+      if (error instanceof SandboxLaunchError) {
+        typedPush(window, 'sandbox-launch-failed', { ptyId, provider: error.provider, error: error.message });
       }
+      throw error;
     }
+    const launchFile = sandboxed.launch.file;
+    const launchArgs = sandboxed.launch.args;
+    const spawnCwd = sandboxed.cwd;
+    Object.assign(finalEnv, sandboxed.launch.env);
 
     const ptyProcess = pty.spawn(launchFile, launchArgs, {
       name: 'xterm-256color',
@@ -307,9 +259,10 @@ export async function spawnPty(
       label,
       taskId: options.taskId,
       worktreePath: options.worktreePath,
-      sandboxProvider: wrapper?.id ?? options.sandboxProvider,
+      ...(sandbox && { sandbox }),
       isRunner: options.isRunner || false,
       parentPtyId: options.parentPtyId,
+      ...(options.askId && { askId: options.askId }),
       outputChunks: [],
       outputSize: 0,
       maxBufferSize: MAX_BUFFER_SIZE,
@@ -338,16 +291,17 @@ export async function spawnPty(
       handlePtyOutput(ptyId, `pty:data:${ptyId}`, data);
     });
 
-    ptyProcess.onExit(({ exitCode }) => {
-      ptyLog.info('exited', { ptyId, exitCode });
+    ptyProcess.onExit(({ exitCode, signal }) => {
+      ptyLog.info('exited', { ptyId, exitCode, signal });
       // Drain any output buffered in the same tick as the exit so the user
       // sees the final lines before the exit message.
       flushPendingForward(ptyId, `pty:data:${ptyId}`);
       if (canSendToRenderer()) {
-        currentWindow!.webContents.send(`pty:exit:${ptyId}`, exitCode);
+        // node-pty reports 0 for a process a signal ended; a shell would say 128 + the signal.
+        currentWindow!.webContents.send(`pty:exit:${ptyId}`, signal ? 128 + signal : exitCode);
       }
-      const provider = managed.sandboxProvider;
-      if (managed.watchLaunch && isActiveSandbox(provider) && exitCode !== 0 && !managed.shellStarted) {
+      const provider = managed.sandbox?.provider;
+      if (managed.watchLaunch && provider && exitCode !== 0 && !managed.shellStarted) {
         ptyLog.error('sandbox launcher exited before starting the shell', {
           ptyId,
           provider,
@@ -361,6 +315,7 @@ export async function spawnPty(
       activePtys.delete(ptyId);
       clearHookStatus(ptyId);
       revokeToken(ptyId);
+      void dropDecisionsFrom(ptyId);
     });
 
     return { success: true, ptyId };
@@ -426,7 +381,8 @@ export function getActiveSessions(): ActiveSession[] {
     worktreePath: managed.worktreePath,
     isRunner: managed.isRunner,
     parentPtyId: managed.parentPtyId,
-    sandboxProvider: managed.sandboxProvider,
+    ...(managed.askId && { askId: managed.askId }),
+    sandbox: managed.sandbox,
   }));
 }
 
@@ -465,11 +421,11 @@ export function callerTerminal(ptyId: PtyId): PtyId {
 
 export function getPtySpawnContext(
   ptyId: PtyId,
-): { projectPath: string; taskId?: number; worktreePath?: string; sandboxProvider?: SandboxProviderId } | null {
+): { projectPath: string; taskId?: number; worktreePath?: string; sandbox?: SandboxSpec } | null {
   const managed = activePtys.get(ptyId);
   if (!managed) return null;
-  const { projectPath, taskId, worktreePath, sandboxProvider } = managed;
-  return { projectPath, taskId, worktreePath, sandboxProvider };
+  const { projectPath, taskId, worktreePath, sandbox } = managed;
+  return { projectPath, taskId, worktreePath, sandbox };
 }
 
 export function getPtyTaskContext(ptyId: PtyId): { projectPath: string; taskId: number } | null {
@@ -529,6 +485,7 @@ export function killPty(ptyId: PtyId): void {
   activePtys.delete(ptyId);
   clearHookStatus(ptyId);
   revokeToken(ptyId);
+  void dropDecisionsFrom(ptyId);
 }
 
 export function cleanupAllPtys(): void {

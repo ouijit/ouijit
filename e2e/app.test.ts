@@ -120,9 +120,9 @@ test('project mode: terminals, kanban, context menu, and task lifecycle', async 
 
   const contextMenu = appPage.locator('.context-menu--visible');
   await expect(contextMenu).toBeVisible({ timeout: 5_000 });
-  // A to-do is started rather than resumed.
+  // A to-do is started rather than opened.
   await expect(contextMenu.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
-  await expect(contextMenu.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0);
+  await expect(contextMenu.getByRole('button', { name: 'Open', exact: true })).toHaveCount(0);
 
   // "Move to ▸" carries the column moves plus the danger Trash entry.
   await contextMenu.getByRole('button', { name: 'Move to', exact: true }).hover();
@@ -347,7 +347,7 @@ test('missing worktree: recovery dialog recreates worktree on open', async ({ ap
 
   // Try to open the task again — should show recovery dialog
   await ipCard.click({ button: 'right' });
-  await appPage.locator('.context-menu--visible').getByRole('button', { name: 'Resume', exact: true }).click();
+  await appPage.locator('.context-menu--visible').getByRole('button', { name: 'Open', exact: true }).click();
 
   // Recovery dialog should appear
   const recoveryDialog = appPage.locator('[data-testid="dialog-overlay"][data-visible="true"] [data-testid="dialog"]');
@@ -396,9 +396,9 @@ test('open in editor: starts a never-started task, asks for an editor, and runs 
   const todoColumn = appPage.locator('.kanban-column[data-status="todo"]');
   await expect(todoColumn.locator('.kanban-card')).toHaveCount(1, { timeout: 5_000 });
   await todoColumn.locator('.kanban-card').first().click({ button: 'right' });
-  await chooseSubmenuItem(appPage, 'Open in', 'Editor');
+  await chooseSubmenuItem(appPage, 'Open with', 'Editor');
 
-  const command = appPage.locator('#hook-command');
+  const command = appPage.locator('[data-testid="hook-command-textarea"]');
   await expect(command).toBeVisible({ timeout: 5_000 });
   await command.fill(fakeEditor);
   await appPage.getByRole('button', { name: 'Save' }).click();
@@ -566,7 +566,7 @@ test('update available: persistent toast with download action', async ({ appPage
   });
 
   // Toast should appear with action button
-  const toast = appPage.locator('.fixed.bottom-6');
+  const toast = appPage.locator('.animate-toast-in', { hasText: 'Version 1.1.0 is available' });
   await expect(toast).toBeVisible({ timeout: 5_000 });
   await expect(toast).toContainText('Version 1.1.0 is available');
 

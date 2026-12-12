@@ -9,6 +9,8 @@
  * Env:
  *   OUIJIT_CAPTURE_KEEP=1  leave the temp dir + app running for inspection
  *   OUIJIT_CAPTURE_SKIP_SCREENCAPTURE=1  dry-run navigate-only
+ *   OUIJIT_CAPTURE_SCENES=chat,diff  capture only these scenes, and no theme composite
+ *   OUIJIT_CAPTURE_OUT_DIR=/tmp/shots  write there instead of the website's screenshots
  *
  * Usage: npm run capture
  */
@@ -28,7 +30,9 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 // Write straight into the website's served/committed asset dir so a capture run
 // actually updates the images the site (index.astro) and README reference. Astro
 // serves `public/` at the site root, so these land at /assets/screenshots/*.png.
-const OUT_DIR = path.join(REPO_ROOT, 'website', 'public', 'assets', 'screenshots');
+const OUT_DIR = process.env.OUIJIT_CAPTURE_OUT_DIR
+  ? path.resolve(process.env.OUIJIT_CAPTURE_OUT_DIR)
+  : path.join(REPO_ROOT, 'website', 'public', 'assets', 'screenshots');
 
 if (process.platform !== 'darwin') {
   console.error('npm run capture is macOS only (uses screencapture).');
@@ -206,6 +210,14 @@ const PREVIEW_PAGE = `<!doctype html>
 </html>
 `;
 
+// The invoices page as the three invoice tasks leave it: the export button and
+// a checkbox column, two rows picked. The task-ask scene opens it beside a chat,
+// and the site's mock of that scene frames the same file.
+const INVOICES_PAGE = fs.readFileSync(
+  path.join(REPO_ROOT, 'website', 'src', 'components', 'demo', 'invoicesPage.html'),
+  'utf8',
+);
+
 /** Narrower than CLAUDE_RULE: the lens scene gives this terminal a third of
  *  the split, 38 columns. */
 const FEED_RULE = '\x1b[38;5;240m' + '─'.repeat(36) + '\x1b[0m\r\n';
@@ -237,7 +249,7 @@ function startPreviewServer(port) {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(PREVIEW_PAGE);
+      res.end(req.url?.startsWith('/invoices') ? INVOICES_PAGE : PREVIEW_PAGE);
     });
     // The preferred port matches the seeded vite screen's printed URL; when
     // something real is already listening there, any free port still works.
@@ -322,6 +334,349 @@ function buildTerminalSeeds() {
   ];
 }
 
+/** Node builders for one transcript, timed in seconds from `start`. */
+function transcript(start) {
+  const at = (seconds) => start + seconds * 1000;
+  const tool = (id, seconds, tool, title, extra = {}) => ({
+    id,
+    kind: 'tool_call',
+    parentId: null,
+    createdAt: at(seconds),
+    tool,
+    name: tool === 'command' ? 'Bash' : tool === 'edit' ? 'Edit' : 'Read',
+    title,
+    input: {},
+    output: '',
+    files: [],
+    status: 'completed',
+    ...extra,
+  });
+  const say = (id, seconds, text, status = 'completed') => ({
+    id,
+    kind: 'assistant_message',
+    parentId: null,
+    createdAt: at(seconds),
+    text,
+    status,
+  });
+  const user = (id, seconds, text, extra = {}) => ({
+    id,
+    kind: 'user_message',
+    parentId: null,
+    createdAt: at(seconds),
+    text,
+    attachments: [],
+    delivery: 'prompt',
+    ...extra,
+  });
+  return { at, tool, say, user };
+}
+
+const CHAT_CAPABILITIES = {
+  images: true,
+  steer: true,
+  queue: true,
+  interrupt: true,
+  models: true,
+  effort: true,
+  modes: true,
+  commands: true,
+  fork: true,
+  rewind: true,
+  compact: true,
+};
+
+function chatInfo(id, { role = 'card', label, cwd, worktreePath = cwd, taskId = null, status, contextTokens }) {
+  return {
+    id,
+    role,
+    label,
+    agent: 'claude',
+    agentSessionId: 'capture',
+    projectPath: '',
+    cwd,
+    worktreePath,
+    sandbox: null,
+    taskId,
+    status,
+    capabilities: CHAT_CAPABILITIES,
+    model: 'opus',
+    models: [{ id: 'opus', label: 'Opus' }],
+    efforts: [],
+    modes: [],
+    commands: [],
+    usage: { contextTokens, contextWindow: 200_000 },
+  };
+}
+
+function cardChatSeed(taskId, label, branch, { status, nodes, contextTokens, unread }) {
+  const ptyId = `capture-chat-${taskId}`;
+  const worktreePath = path.join(worktreesPath, `T-${taskId}`);
+  return {
+    ptyId,
+    taskId,
+    label,
+    worktreeBranch: branch,
+    worktreePath,
+    nodes,
+    unread,
+    info: chatInfo(ptyId, { label, cwd: worktreePath, taskId, status, contextTokens }),
+  };
+}
+
+/**
+ * Task 2's chat: a finished turn folded to one line above its reply, and a
+ * follow-up still running. Timestamps are relative to the capture so the
+ * durations read the same every run.
+ */
+function buildChatSeed() {
+  const { at, tool, say, user } = transcript(Date.now() - 7 * 60_000);
+  const nodes = [
+    user('u1', 0, 'Add an activity feed to the dashboard. Poll the events table so it keeps up.'),
+    {
+      id: 'r1',
+      kind: 'reasoning',
+      parentId: null,
+      createdAt: at(2),
+      endedAt: at(11),
+      text: 'The dashboard reads from the api layer, so the query belongs there.',
+      status: 'completed',
+    },
+    tool('t1', 12, 'read', 'Read the dashboard layout'),
+    tool('t2', 18, 'search', 'Find where events are stored'),
+    say('s1', 25, "I'll add the query first, then the component, then wire it into the dashboard."),
+    tool('t3', 31, 'edit', 'Add the activity query', { files: [{ path: 'src/api/activity.ts', change: 'add' }] }),
+    tool('t4', 58, 'edit', 'Add the feed component', {
+      files: [{ path: 'src/dashboard/ActivityFeed.tsx', change: 'add' }],
+    }),
+    tool('t5', 96, 'edit', 'Wire the feed into the dashboard', {
+      files: [{ path: 'src/dashboard/Dashboard.tsx', change: 'modify' }],
+    }),
+    tool('t6', 130, 'command', 'Run the tests', { command: 'npm test', output: '14 passing', exitCode: 0 }),
+    say(
+      's2',
+      214,
+      'The feed is on the dashboard and refreshes every five seconds.\n\n' +
+        '- **src/api/activity.ts** reads the newest 50 events\n' +
+        '- **ActivityFeed.tsx** lists them, newest first\n\n' +
+        'The tests pass. Should it stop polling while the tab is hidden?',
+    ),
+    user('u2', 300, 'Yes, pause it while the tab is hidden.'),
+    tool('t7', 309, 'read', 'Read the polling hook'),
+    tool('t8', 318, 'edit', 'Pause polling while the tab is hidden', {
+      status: 'running',
+      files: [{ path: 'src/dashboard/Dashboard.tsx', change: 'modify' }],
+    }),
+  ];
+  return cardChatSeed(2, 'Add activity feed to dashboard', 'dashboard-activity-feed-120', {
+    status: 'running',
+    nodes,
+    contextTokens: 41_000,
+  });
+}
+
+// Tasks 13 to 15 in seedData.json: what Chat split the invoices work into.
+const INVOICE_TASKS = {
+  csv: { taskId: 13, label: 'Add CSV export to invoices table', branch: 'invoices-csv-export-126' },
+  rows: { taskId: 14, label: 'Add per-row selection to invoices', branch: 'invoices-row-selection-127' },
+  webhooks: { taskId: 15, label: 'Refactor billing webhook router', branch: 'billing-webhook-router-128' },
+};
+
+function invoiceChat(key, options) {
+  const { taskId, label, branch } = INVOICE_TASKS[key];
+  return cardChatSeed(taskId, label, branch, options);
+}
+
+function csvExportChat() {
+  const { tool, say, user } = transcript(Date.now() - 5 * 60_000);
+  return invoiceChat('csv', {
+    status: 'idle',
+    unread: true,
+    contextTokens: 38_000,
+    nodes: [
+      user('u1', 0, 'Export the invoices table as CSV, with the filters that are applied.'),
+      tool('t1', 4, 'read', 'Read the invoices table'),
+      tool('t2', 11, 'edit', 'Add the CSV writer', { files: [{ path: 'src/invoices/exportCsv.ts', change: 'add' }] }),
+      tool('t3', 40, 'edit', 'Add Export to the toolbar', {
+        files: [{ path: 'src/invoices/InvoicesToolbar.tsx', change: 'modify' }],
+      }),
+      tool('t4', 66, 'command', 'Run the invoices tests', {
+        command: 'npm test -- invoices',
+        output: '22 passing',
+        exitCode: 0,
+      }),
+      say(
+        's1',
+        92,
+        'Export is in the invoices toolbar. It writes the rows the current filters show, with the column headers as they read on screen. The tests pass.',
+      ),
+    ],
+  });
+}
+
+function rowSelectionChat() {
+  const { tool, user } = transcript(Date.now() - 5 * 60_000);
+  return invoiceChat('rows', {
+    status: 'running',
+    contextTokens: 52_000,
+    nodes: [
+      user('u1', 0, 'Let rows in the invoices table be selected one at a time, with a header checkbox for the page.'),
+      tool('t1', 5, 'read', 'Read the invoices table'),
+      tool('t2', 14, 'edit', 'Add a checkbox column', {
+        files: [{ path: 'src/invoices/InvoicesTable.tsx', change: 'modify' }],
+      }),
+      tool('t3', 61, 'edit', 'Keep the selection across pages', {
+        files: [{ path: 'src/invoices/useSelection.ts', change: 'add' }],
+      }),
+      tool('t4', 120, 'command', 'Run the invoices tests', { command: 'npm test -- invoices', status: 'running' }),
+    ],
+  });
+}
+
+const MIGRATE_ASK = {
+  from: `capture-chat-${INVOICE_TASKS.webhooks.taskId}`,
+  askId: 'capture-ask-1',
+  command: 'npm run db:migrate',
+  cwd: path.join(worktreesPath, `T-${INVOICE_TASKS.webhooks.taskId}`),
+};
+
+function webhookRouterChat({ asking }) {
+  const { at, tool, say, user } = transcript(Date.now() - 5 * 60_000);
+  const nodes = [
+    user('u1', 0, 'Route billing webhooks by event type, and record each delivery so a retry is not handled twice.'),
+    tool('t1', 6, 'read', 'Read the webhook handler'),
+    tool('t2', 13, 'search', 'Find where deliveries are logged'),
+    tool('t3', 25, 'edit', 'Split the router by event type', {
+      files: [{ path: 'src/billing/webhooks/router.ts', change: 'modify' }],
+    }),
+    tool('t4', 71, 'edit', 'Add the deliveries migration', {
+      files: [{ path: 'migrations/0042_webhook_deliveries.sql', change: 'add' }],
+    }),
+  ];
+  if (!asking) {
+    nodes.push(
+      tool('t5', 98, 'edit', 'Skip deliveries already handled', {
+        status: 'running',
+        files: [{ path: 'src/billing/webhooks/router.ts', change: 'modify' }],
+      }),
+    );
+  } else {
+    nodes.push(
+      say(
+        's1',
+        96,
+        'The router now records each delivery in a **webhook_deliveries** table and skips one it has already handled. The tests need that table, so the migration has to run first.',
+      ),
+      tool('t5', 101, 'command', 'Ask to run the migration', {
+        command: 'ouijit ask run --wait "npm run db:migrate"',
+        status: 'running',
+      }),
+      {
+        id: 'ask-capture-1',
+        kind: 'ask',
+        parentId: null,
+        createdAt: at(102),
+        askId: MIGRATE_ASK.askId,
+        command: MIGRATE_ASK.command,
+        name: MIGRATE_ASK.command,
+        state: 'pending',
+      },
+    );
+  }
+  return invoiceChat('webhooks', { status: 'running', contextTokens: 47_000, nodes });
+}
+
+const INVOICES_PLAN = `# Invoices work
+
+Three tasks in **horizon**, each on its own branch so they can be reviewed apart.
+
+1. **Add CSV export to invoices table.** An Export CSV button in the toolbar, writing the rows the current filters show.
+2. **Add per-row selection to invoices.** A checkbox column, and a header checkbox for the page.
+3. **Refactor billing webhook router.** Route by event type, and record each delivery so a retry is skipped.
+
+## Why apart
+
+Export and selection both change \`InvoicesTable.tsx\`, but neither needs the other. Kept apart, export can ship while selection gets another pass, and whichever lands second rebases.
+
+## What needs you
+
+- Review each task as it moves to In Review.
+- The webhook router needs \`npm run db:migrate\` before its tests pass. It will ask.
+`;
+
+/**
+ * Chat's conversation that split the invoices work into tasks 13 to 15, and
+ * heard back when the first finished its turn. It ends idle, the reply read.
+ */
+function buildHomeChatSeed() {
+  const { tool, say, user } = transcript(Date.now() - 6 * 60_000);
+  const id = 'home-capture';
+  const project = '~/Code/horizon';
+  const create = (n, seconds, key, prompt) => {
+    const { label } = INVOICE_TASKS[key];
+    return tool(`c${n}`, seconds, 'command', `Create ${label}`, {
+      command: `ouijit task create "${label}" --prompt "${prompt}" --project ${project}`,
+      output: `{"success":true,"task":{"taskNumber":${INVOICE_TASKS[key].taskId}}}`,
+      exitCode: 0,
+    });
+  };
+  const start = (n, seconds, key) =>
+    tool(`s${n}`, seconds, 'command', `Start task ${INVOICE_TASKS[key].taskId}`, {
+      command: `ouijit task start ${INVOICE_TASKS[key].taskId} --run-hook --project ${project}`,
+      output: `{"success":true,"branch":"${INVOICE_TASKS[key].branch}"}`,
+      exitCode: 0,
+    });
+  const nodes = [
+    user(
+      'u1',
+      0,
+      'Split the invoices work into tasks and start them. Keep the CSV export apart from the row selection.',
+    ),
+    create(1, 3, 'csv', 'Export the invoices table as CSV, with the filters that are applied.'),
+    create(
+      2,
+      4,
+      'rows',
+      'Let rows in the invoices table be selected one at a time, with a header checkbox for the page.',
+    ),
+    create(
+      3,
+      5,
+      'webhooks',
+      'Route billing webhooks by event type, and record each delivery so a retry is not handled twice.',
+    ),
+    start(4, 7, 'csv'),
+    start(5, 9, 'rows'),
+    start(6, 12, 'webhooks'),
+    say(
+      'a1',
+      14,
+      'Started three tasks, each on its own branch: **Add CSV export to invoices table**, **Add per-row selection to invoices** and **Refactor billing webhook router**. I’ll tell you when one needs you.',
+    ),
+    user('w1', 260, `${INVOICE_TASKS.csv.label} (task 13 in horizon) finished its turn.`, {
+      wake: true,
+      notes: [{ kind: 'event', text: `${INVOICE_TASKS.csv.label} finished its turn` }],
+    }),
+    say('a2', 266, 'The CSV export is done and in review. Row selection is still running its tests.'),
+  ];
+  return {
+    info: chatInfo(id, {
+      role: 'home',
+      label: 'Invoices work',
+      cwd: '',
+      worktreePath: null,
+      status: 'idle',
+      contextTokens: 24_000,
+    }),
+    nodes,
+    others: [
+      { id: 'home-capture-2', title: 'Release notes for 2.4' },
+      { id: 'home-capture-3', title: 'Why CI is slow on main' },
+    ],
+    following: Object.values(INVOICE_TASKS).map((task) => task.taskId),
+    plan: { filename: 'invoices-plan.md', markdown: INVOICES_PLAN },
+  };
+}
 
 /**
  * The Issues list with both trackers connected — the shot that shows one list
@@ -392,9 +747,7 @@ function buildIssuesSeed() {
           updatedAt: '2026-07-02T14:00:00.000Z',
         }),
       ],
-      assigned: [
-        linear('ENG-231', 'Stream events into the activity feed', { updatedAt: '2026-07-02T12:00:00.000Z' }),
-      ],
+      assigned: [linear('ENG-231', 'Stream events into the activity feed', { updatedAt: '2026-07-02T12:00:00.000Z' })],
       cycle: [
         linear('ENG-244', 'Tighten the invitation email copy', {
           assignee: person('Rowan Diaz', 'rowan'),
@@ -415,7 +768,14 @@ function buildIssuesSeed() {
 const SCENES = [
   { scene: 'kanban', file: 'kanban.png', needsProject: true, seeds: buildTerminalSeeds(), theme: 'dark' },
   { scene: 'markdown', file: 'markdown.png', needsProject: true, theme: 'dark', settleMs: 1600 },
-  { scene: 'preview', file: 'preview.png', needsProject: true, previewPtyId: 'capture-pty-1a', theme: 'dark', settleMs: 2500 },
+  {
+    scene: 'preview',
+    file: 'preview.png',
+    needsProject: true,
+    previewPtyId: 'capture-pty-1a',
+    theme: 'dark',
+    settleMs: 2500,
+  },
   { scene: 'palette', file: 'palette.png', needsProject: true, theme: 'dark' },
   {
     scene: 'diff',
@@ -449,10 +809,7 @@ const SCENES = [
         {
           title: 'Polling that outlives the page',
           summary: 'A five-second interval, and the unbounded query behind it.',
-          slices: [
-            { path: 'src/dashboard/Dashboard.tsx', ranges: [[13, 18]] },
-            { path: 'src/api/activity.ts' },
-          ],
+          slices: [{ path: 'src/dashboard/Dashboard.tsx', ranges: [[13, 18]] }, { path: 'src/api/activity.ts' }],
         },
         {
           title: 'The feed itself',
@@ -469,6 +826,37 @@ const SCENES = [
   },
   { scene: 'issues', file: 'issues.png', needsProject: true, theme: 'dark', issues: buildIssuesSeed() },
   { scene: 'settings', file: 'settings.png', needsProject: true, theme: 'dark' },
+  {
+    scene: 'chat',
+    file: 'chat.png',
+    needsProject: true,
+    seeds: buildTerminalSeeds(),
+    theme: 'dark',
+    chatSeeds: [buildChatSeed()],
+    settleMs: 1600,
+  },
+  {
+    scene: 'home-chat',
+    file: 'home-chat.png',
+    needsProject: true,
+    seeds: buildTerminalSeeds(),
+    theme: 'dark',
+    homeChat: buildHomeChatSeed(),
+    chatSeeds: [csvExportChat(), rowSelectionChat(), webhookRouterChat({ asking: false })],
+    settleMs: 2500,
+  },
+  {
+    scene: 'task-ask',
+    file: 'task-ask.png',
+    needsProject: true,
+    seeds: buildTerminalSeeds(),
+    theme: 'dark',
+    homeChat: buildHomeChatSeed(),
+    chatSeeds: [webhookRouterChat({ asking: true }), csvExportChat(), rowSelectionChat()],
+    ask: MIGRATE_ASK,
+    previewPath: 'invoices',
+    settleMs: 2500,
+  },
   // The resume banner lists one row per snapshot terminal; three rows reads as
   // an example, the full seed list reads as clutter.
   {
@@ -601,16 +989,7 @@ async function main() {
     const info = await waitForReady(userDataDir);
     electronPid = info.pid;
     const apiPort = info.port;
-    console.log(
-      'apiPort:',
-      apiPort,
-      'electronPid:',
-      info.pid,
-      'cgWindowId:',
-      info.cgWindowId,
-      'bounds:',
-      info.bounds,
-    );
+    console.log('apiPort:', apiPort, 'electronPid:', info.pid, 'cgWindowId:', info.cgWindowId, 'bounds:', info.bounds);
     // Let the renderer settle before the first navigate
     await sleep(1500);
 
@@ -631,7 +1010,9 @@ async function main() {
       }
     };
 
+    const only = process.env.OUIJIT_CAPTURE_SCENES?.split(',');
     for (const scene of SCENES) {
+      if (only && !only.includes(scene.scene)) continue;
       const payload = { scene: scene.scene };
       if (scene.needsProject) payload.projectPath = projectPath;
       if (scene.seeds) payload.terminalSeeds = scene.seeds;
@@ -640,15 +1021,23 @@ async function main() {
       if (scene.diffLens) payload.diffLens = scene.diffLens;
       if (scene.diffNote) payload.diffNote = scene.diffNote;
       if (scene.issues) payload.issues = scene.issues;
+      if (scene.chatSeeds) payload.chatSeeds = scene.chatSeeds;
+      if (scene.homeChat) payload.homeChat = scene.homeChat;
+      if (scene.ask) payload.ask = scene.ask;
       if (scene.previewPtyId) {
         payload.previewPtyId = scene.previewPtyId;
         payload.previewUrl = previewUrl;
       }
+      if (scene.previewPath) payload.previewUrl = previewUrl + scene.previewPath;
 
       console.log(`→ ${scene.file}`);
       await capture(payload, path.join(OUT_DIR, scene.file), scene.settleMs);
     }
 
+    if (only && !only.includes('themes')) {
+      console.log('Done.');
+      return;
+    }
     console.log(`→ ${THEME_COMPOSITE.file}`);
     const slicePaths = [];
     for (const [i, theme] of THEME_COMPOSITE.themes.entries()) {

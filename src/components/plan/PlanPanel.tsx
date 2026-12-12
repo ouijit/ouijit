@@ -3,19 +3,14 @@ import { renderPlanMarkdown } from '../../utils/renderPlanMarkdown';
 import { useResolvedTheme } from '../../hooks/useResolvedTheme';
 import { terminalInstances } from '../terminal/terminalRegistry';
 import { Icon } from '../terminal/Icon';
-import { TooltipButton } from '../ui/TooltipButton';
-import { FullWidthToggle, MinimizeButton, PanelCloseButton } from '../terminal/FullWidthToggle';
+import { PaneCorner } from '../terminal/PanelTabs';
+import { LabelTip, PanelTip } from '../terminal/PanelTips';
 import { openFileInEditor } from '../../services/openInEditor';
 
 interface PlanPanelProps {
   ptyId: string;
   panelId: string;
   planPath: string;
-  onChangePlanFile: (newPath: string) => void;
-  fullWidth: boolean;
-  onToggleFullWidth: () => void;
-  onMinimize: () => void;
-  onClose: () => void;
 }
 
 // ── File existence helpers ───────────────────────────────────────────
@@ -30,23 +25,13 @@ function applyFileExistence(container: HTMLElement, existence: Record<string, bo
   });
 }
 
-export function PlanPanel({
-  ptyId,
-  planPath,
-  onChangePlanFile,
-  fullWidth,
-  onToggleFullWidth,
-  onMinimize,
-  onClose,
-}: PlanPanelProps) {
+export function PlanPanel({ ptyId, planPath }: PlanPanelProps) {
   const [content, setContent] = useState<string | null>(null);
   const [renderedHtml, setRenderedHtml] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
 
   const renderGenRef = useRef(0);
-
-  const filename = planPath.split('/').pop() ?? 'plan.md';
 
   // Load initial content and start file watching
   useEffect(() => {
@@ -203,50 +188,33 @@ export function PlanPanel({
   }, [content]);
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      {/* Header */}
-      <div className="flex items-center gap-2 px-3 py-1.5 shrink-0">
-        <Icon name="file-text" className="w-3.5 h-3.5 text-ink/50 shrink-0" />
-        <button
-          className="text-[13px] text-ink/50 truncate flex-1 font-mono bg-transparent border-none p-0 text-left transition-colors duration-150 hover:text-ink/80"
-          title={planPath}
-          onClick={async () => {
-            const inst = terminalInstances.get(ptyId);
-            const defaultDir = inst?.worktreePath || inst?.projectPath;
-            const result = await window.api.plan.pickFile(defaultDir);
-            if (!result.canceled && result.filePath) {
-              onChangePlanFile(result.filePath);
-            }
-          }}
-        >
-          {filename}
-        </button>
-        <TooltipButton
-          text={copied ? 'Copied!' : 'Copy to clipboard'}
-          placement="bottom"
-          className="w-7 h-7 flex items-center justify-center p-0 bg-transparent border-none rounded-md text-ink/40 shrink-0 transition-all duration-150 ease-out hover:bg-ink/10 hover:text-ink/90 [&>svg]:w-3.5 [&>svg]:h-3.5"
-          onClick={handleCopy}
-        >
-          <Icon name={copied ? 'check' : 'clipboard-text'} className={copied ? 'text-ansi-green' : ''} />
-        </TooltipButton>
-        <FullWidthToggle fullWidth={fullWidth} onToggle={onToggleFullWidth} />
-        <MinimizeButton onMinimize={onMinimize} />
-        <PanelCloseButton onClose={onClose} />
-      </div>
-
-      {/* Content */}
-      <div className="flex-1 overflow-y-auto px-6 py-4" onClick={handleClick}>
-        {loading ? (
-          <div className="text-sm text-ink/40">Loading</div>
-        ) : content === null ? (
-          <div className="text-sm text-ink/40">Markdown file not found</div>
-        ) : (
-          <div
-            ref={contentRef}
-            className="app-markdown plan-markdown"
-            dangerouslySetInnerHTML={{ __html: renderedHtml }}
-          />
-        )}
+    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        <PaneCorner>
+          <PanelTip tip={<LabelTip text={copied ? 'Copied' : 'Copy'} />} placement="bottom-end">
+            <button
+              type="button"
+              aria-label="Copy"
+              className="w-7 h-7 flex items-center justify-center p-0 bg-transparent border-none rounded-md text-ink/40 shrink-0 transition-all duration-150 ease-out hover:bg-ink/10 hover:text-ink/90 [&>svg]:w-3.5 [&>svg]:h-3.5"
+              onClick={handleCopy}
+            >
+              <Icon name={copied ? 'check' : 'clipboard-text'} className={copied ? 'text-ansi-green' : ''} />
+            </button>
+          </PanelTip>
+        </PaneCorner>
+        <div className="flex-1 overflow-y-auto px-6 py-4" onClick={handleClick}>
+          {loading ? (
+            <div className="text-sm text-ink/40">Loading</div>
+          ) : content === null ? (
+            <div className="text-sm text-ink/40">Markdown file not found</div>
+          ) : (
+            <div
+              ref={contentRef}
+              className="app-markdown plan-markdown"
+              dangerouslySetInnerHTML={{ __html: renderedHtml }}
+            />
+          )}
+        </div>
       </div>
     </div>
   );

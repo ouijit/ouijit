@@ -1,92 +1,148 @@
-import { startRunner } from '../components/terminal/terminalActions';
+import { runnerPanelHandlers, spawnRunnerPty, startShell } from '../components/terminal/terminalActions';
 import { terminalInstances } from '../components/terminal/terminalRegistry';
+import { parseOsc133ExitCodes } from '../components/terminal/osc133';
+import { homePanelHost } from '../components/chat/homeChatPanels';
+import { isHomeChat } from '../stores/homeChatStore';
 import { bufferText } from '../components/terminal/terminalText';
-import { useAppStore } from '../stores/appStore';
-import { notifyUnfocused } from '../utils/notifications';
-import { useWaitingStore } from '../stores/waitingStore';
-import { useTerminalStore } from '../stores/terminalStore';
-import type { AskAnswer, AskRun, CliAskResponse } from '../types';
+import type { AskRunChild, RegisteredTerminal } from '../components/terminal/terminalTypes';
+import type { CliAskOp, CliAskResponse } from '../types';
+import { ASK_OUTPUT_LINES, NO_PAGER } from '../askOutput';
+import { askName } from '../askLine';
 
-const OUTPUT_LINES = 100;
-
-/**
- * The run is a real terminal, so `gh api` or `git log` would open a pager and
- * wait for a keypress nobody is there to give. An editor still waits: that one
- * the user can answer in the panel, and turning it off would change the command.
- */
-const NO_PAGER = { PAGER: 'cat', GH_PAGER: 'cat', GIT_PAGER: 'cat' };
-
-/** Resolves once the runner's command has finished, or its panel has closed. */
-function outcome(ptyId: string, panelId: string): Promise<AskAnswer> {
-  return new Promise((resolve) => {
-    let stop = () => {};
-    const check = () => {
-      const panel = useTerminalStore.getState().displayStates[ptyId]?.panels.find((p) => p.id === panelId);
-      if (panel?.kind !== 'runner') {
-        stop();
-        resolve({ status: 'closed', panelId });
-      } else if (panel.status === 'success' || panel.status === 'error') {
-        stop();
-        const ended = { status: 'exited' as const, panelId, exitCode: panel.exitCode ?? null };
-        if (panel.private) {
-          resolve({ ...ended, private: true });
-          return;
-        }
-        const child = terminalInstances.get(ptyId)?.runnerChildren.get(panelId);
-        resolve({ ...ended, output: child ? bufferText(child.xterm, OUTPUT_LINES) : '' });
-      }
-    };
-    stop = useTerminalStore.subscribe(check);
-    check();
+function syncAskRuns(instance: RegisteredTerminal): void {
+  instance.pushDisplayState({
+    askRuns: [...instance.askRuns.values()].map(
+      ({ runner: _runner, panel: _panel, sandbox: _sandbox, ...view }) => view,
+    ),
   });
 }
 
 /**
- * Leave `ouijit ask run` on its terminal for the user to answer.
- * Approved, it runs on the host in a runner panel on that terminal. The reply
- * comes at once, or with `wait` once the user declines or the run ends.
+ * Start an ask the user approved beside the card that asked, in no panel, and
+ * report its end once it comes. A shell opens in a tab instead.
  */
-export function askToRun(fromPtyId: string, ask: AskRun, message: string | undefined): Promise<CliAskResponse> {
-  if (!(fromPtyId in useTerminalStore.getState().displayStates)) {
-    return Promise.resolve({ ok: false, error: `No terminal ${fromPtyId}` });
+export async function runApprovedAsk({
+  askId,
+  fromPtyId,
+  ask,
+  privately,
+}: Omit<CliAskOp, 'requestId'>): Promise<CliAskResponse> {
+  // One of Chat's conversations runs it beside itself, in its own folder.
+  if (isHomeChat(fromPtyId)) await homePanelHost(fromPtyId);
+  if (ask.shell) {
+    const shell = await startShell(fromPtyId, ask.sandbox ?? 'none', { private: privately, askedBy: fromPtyId });
+    return shell ? { ok: true, started: 'opened' } : { ok: false, error: 'No card to open a shell on' };
   }
-  return new Promise((resolve) => {
-    const answer = (a: AskAnswer) => resolve({ ok: true, answer: a });
-    let decided = false;
-    const id = useWaitingStore.getState().add({
-      kind: 'ask',
-      from: fromPtyId,
-      ask: {
-        ...ask,
-        ...(message && { message }),
-        run: (privately = false) => {
-          if (decided) return;
-          decided = true;
-          void startRunner(fromPtyId, {
-            name: ask.scriptName ?? ask.command,
-            command: ask.runCommand ?? ask.command,
-            env: NO_PAGER,
-            private: privately,
-          }).then(async (panelId) => {
-            // Its runner shows how it goes from here, so it is no longer waiting on the user.
-            useWaitingStore.getState().remove(id);
-            if (!panelId) {
-              answer({ status: 'declined' });
-              return;
-            }
-            answer(ask.wait ? await outcome(fromPtyId, panelId) : { status: 'pending', panelId });
-          });
-        },
-        decline: () => {
-          if (decided) return;
-          decided = true;
-          answer({ status: 'declined' });
-        },
+  const instance = terminalInstances.get(fromPtyId);
+  if (!instance) return { ok: false, error: 'No card to run it on' };
+
+  const run: Omit<AskRunChild, 'runner'> = {
+    askId,
+    name: askName(ask),
+    command: ask.runCommand ?? ask.command,
+    private: privately,
+    sandbox: ask.sandbox ?? 'none',
+    startedAt: Date.now(),
+    status: 'running',
+  };
+  let child: AskRunChild | null = null;
+  // The first command to end is the ask's. Outside a tab nothing more runs there, so its shell goes.
+  const end = (exitCode: number | null, reading: 'now' | 'once-written') => {
+    const ending = child;
+    if (!ending?.runner || ending.status !== 'running') return;
+    const runner = ending.runner;
+    ending.status = exitCode === 0 ? 'success' : 'error';
+    if (exitCode != null) ending.exitCode = exitCode;
+    ending.endedAt = Date.now();
+    const finish = () => {
+      const output = bufferText(runner.xterm, ASK_OUTPUT_LINES);
+      void window.api.cliAsks.ended(askId, {
+        exitCode,
+        output: privately ? '' : output,
+        ...(ending.stopped && { stopped: true }),
+      });
+      if (ending.panelId) instance.askRuns.delete(askId);
+      else {
+        ending.output = output;
+        ending.runner = null;
+        if (reading === 'once-written') runner.dispose();
+      }
+      syncAskRuns(instance);
+    };
+    if (reading === 'now') finish();
+    else runner.xterm.write('', finish);
+  };
+  const runner = await spawnRunnerPty(
+    instance,
+    { name: run.name, command: run.command, hookType: 'script', sandbox: run.sandbox, env: NO_PAGER, askId },
+    {
+      onData: (data) => {
+        const codes = parseOsc133ExitCodes(data);
+        if (codes.length > 0) end(codes[codes.length - 1], 'once-written');
+        child?.panel?.onData(data);
       },
-    });
-    const display = useTerminalStore.getState().displayStates[fromPtyId];
-    const project = useAppStore.getState().projects.find((p) => p.path === display.projectPath);
-    notifyUnfocused(project?.name ?? 'Ouijit', `${display.label} asks to run ${ask.command}`);
-    if (!ask.wait) answer({ status: 'pending' });
-  });
+      onExit: (exitCode) => {
+        end(exitCode, 'once-written');
+        child?.panel?.onExit(exitCode);
+      },
+      onDispose: () => end(null, 'now'),
+    },
+  );
+  if (!runner) return { ok: false, error: 'The run did not start' };
+  child = { ...run, runner };
+  instance.askRuns.set(askId, child);
+  syncAskRuns(instance);
+  setTimeout(() => openAskRunInTab(fromPtyId, askId, false), ASK_TAB_AFTER_MS);
+  return { ok: true, started: 'running' };
+}
+
+export function askRunTerminal(ptyId: string, askId: string): RegisteredTerminal | null {
+  return terminalInstances.get(ptyId)?.askRuns.get(askId)?.runner ?? null;
+}
+
+/** Moves a running ask into a runner tab on its card, the same PTY, still reporting its end. The tab's id, or null. */
+export function openAskRunInTab(ptyId: string, askId: string, activate = true): string | null {
+  const instance = terminalInstances.get(ptyId);
+  const child = instance?.askRuns.get(askId);
+  if (!instance || !child?.runner || child.status !== 'running' || child.panelId) return null;
+  const panelId = instance.addRunnerPanel(
+    {
+      name: child.name,
+      command: child.command,
+      sandbox: child.sandbox,
+      env: NO_PAGER,
+      private: child.private,
+      askId,
+    },
+    activate,
+  );
+  instance.updatePanel(panelId, { status: child.status, exitCode: child.exitCode });
+  instance.setRunnerChild(panelId, child.runner);
+  child.panel = runnerPanelHandlers(instance, panelId);
+  child.panelId = panelId;
+  syncAskRuns(instance);
+  return panelId;
+}
+
+export const STOP_GRACE_MS = 2000;
+export const ASK_TAB_AFTER_MS = 5000;
+
+/** Interrupts a running ask as Ctrl-C would, and ends its PTY if that does not; its record hears either way. */
+export function stopAskRun(ptyId: string, askId: string): void {
+  const child = terminalInstances.get(ptyId)?.askRuns.get(askId);
+  const runner = child?.runner;
+  if (!child || !runner) return;
+  child.stopped = true;
+  window.api.pty.write(runner.ptyId, '\x03');
+  setTimeout(() => {
+    if (terminalInstances.get(ptyId)?.askRuns.get(askId)?.status === 'running') window.api.pty.kill(runner.ptyId);
+  }, STOP_GRACE_MS);
+}
+
+export function dismissAskRun(ptyId: string, askId: string): void {
+  const instance = terminalInstances.get(ptyId);
+  const child = instance?.askRuns.get(askId);
+  if (!instance || !child || child.status === 'running') return;
+  instance.askRuns.delete(askId);
+  syncAskRuns(instance);
 }

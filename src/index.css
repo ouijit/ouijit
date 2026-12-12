@@ -65,6 +65,24 @@ textarea,
   @apply bg-transparent;
 }
 
+/* A chat's scrollbar shows only while the reader scrolls it, as macOS overlay scrollbars do. */
+.chat-scrollable::-webkit-scrollbar {
+  width: 6px;
+}
+
+.chat-scrollable::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: transparent;
+}
+
+.chat-scrollable[data-scrolling]::-webkit-scrollbar-thumb {
+  background: var(--terminal-scrollbar);
+}
+
+.chat-scrollable[data-scrolling]::-webkit-scrollbar-thumb:hover {
+  background: var(--terminal-scrollbar-hover);
+}
+
 .settings-scrollable::-webkit-scrollbar {
   width: 6px;
 }
@@ -155,6 +173,35 @@ textarea,
   }
 }
 
+/* Work going on apart from the agent, such as a shell it left running: two
+   dots taking turns, quieter than the agent's own grid. */
+.background-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.background-dots > span {
+  width: 4px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-text-secondary);
+  animation: background-dots-turn 1.2s ease-in-out infinite;
+}
+
+.background-dots > span:nth-child(2) {
+  animation-delay: -0.6s;
+}
+
+@keyframes background-dots-turn {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.2;
+  }
+}
+
 @keyframes loading-dot-spin {
   to {
     transform: rotate(360deg);
@@ -163,7 +210,7 @@ textarea,
 
 @keyframes toast-in {
   0% {
-    transform: translateY(12px) scale(0.96);
+    transform: translateY(-12px) scale(0.96);
     opacity: 0;
   }
   100% {
@@ -350,11 +397,31 @@ textarea,
   z-index: 10;
 }
 
-/* `background-secondary` is a 6% wash, invisible over a pane's own content,
-   so it needs an opaque base underneath. */
-.segmented-floating {
+/* The composer's command menu floats above it; the rule above would put it in the composer's flow. */
+.glass-bevel > .composer-menu {
+  position: absolute;
+  z-index: 20;
+}
+
+/* A small control floating over content, such as a thumbnail's remove button: lit from above
+   and lifted off what it sits on, where a border would only outline it. */
+.raised-badge {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--color-ink) 9%, var(--color-terminal-surface)),
+    var(--color-terminal-surface)
+  );
+  box-shadow: var(--shadow-md);
+}
+
+/* `background-secondary` is a 6% wash: over a pane's own content the content
+   shows through, so a group placed over it needs an opaque base underneath. */
+.segmented-opaque {
   background:
     linear-gradient(var(--color-background-secondary), var(--color-background-secondary)), var(--color-surface);
+}
+
+.segmented-floating {
   box-shadow: var(--shadow-menu);
 }
 
@@ -366,6 +433,13 @@ textarea,
 .sidebar-resizing,
 .sidebar-resizing * {
   transition: none !important;
+}
+
+/* Held for the whole drag, whatever the pointer passes over, and without sweeping a text selection behind it. */
+.pane-resizing,
+.pane-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 
 .pane-seam {
@@ -690,8 +764,33 @@ textarea,
   @apply text-sm font-medium text-ink/90 mt-3 mb-1;
 }
 
+/* What Chat says arrives softly rather than landing all at once. */
+.chat-said-in {
+  animation: chat-swap-in 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-said-in {
+    animation: none;
+  }
+}
+
+/* Chat's replies read as conversation: a heading is a bold line, not a change of size. */
+.chat-turns .app-markdown :is(h1, h2, h3, h4) {
+  @apply text-sm font-semibold text-text-primary mt-3 mb-1;
+}
+
 .app-markdown p {
   @apply my-2;
+}
+
+/* A reply's own edges are the turn's spacing, not its first and last paragraphs'. */
+.chat-markdown > :first-child {
+  margin-top: 0;
+}
+
+.chat-markdown > :last-child {
+  margin-bottom: 0;
 }
 
 .app-markdown ul,
@@ -864,6 +963,74 @@ textarea,
   background-size: 12px;
   background-position: center;
   background-repeat: no-repeat;
+}
+
+/* Code in a chat reply, with a slim bar for the language and a copy button. */
+.chat-markdown .chat-code {
+  @apply my-3 rounded-[10px] overflow-hidden border border-separator;
+  background: color-mix(in srgb, var(--color-ink) 3%, transparent);
+}
+
+.chat-markdown .chat-code-bar {
+  @apply flex items-center justify-between px-3 pt-1.5 font-mono text-[11px] text-text-tertiary;
+}
+
+.chat-markdown .chat-code-bar button {
+  @apply font-sans text-[11px] text-text-tertiary hover:text-text-primary transition-colors duration-100;
+}
+
+/* Wide content scrolls inside itself rather than widening the transcript. */
+.chat-markdown table {
+  @apply block overflow-x-auto;
+}
+
+.chat-markdown img {
+  display: block;
+  max-width: 100%;
+  max-height: min(420px, 55vh);
+  width: auto;
+  height: auto;
+  margin: 8px 0;
+  border: 1px solid var(--color-bezel);
+  border-radius: 10px;
+  cursor: zoom-in;
+}
+
+.chat-markdown .chat-images {
+  margin: 8px 0;
+}
+
+/* Two or more: justified rows, each image at its own shape, sized by justifyImageSets. Until it
+   runs, and while an image loads, each holds a placeholder's space. */
+.chat-markdown .chat-images:has(> img + img) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chat-markdown .chat-images:has(> img + img) > img {
+  width: auto;
+  height: 180px;
+  aspect-ratio: 3 / 2;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  object-fit: cover;
+  border: none;
+  border-radius: 14px;
+  outline: 1px solid color-mix(in srgb, var(--color-ink) 10%, transparent);
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  cursor: zoom-in;
+}
+
+.chat-markdown .chat-code pre {
+  @apply m-0 px-3 pt-1 pb-3 border-0 rounded-none text-[13px] leading-relaxed overflow-x-auto;
+  background: transparent !important;
+}
+
+.chat-markdown .chat-code pre code {
+  @apply p-0 bg-transparent text-text-primary;
 }
 
 /* Shiki highlighted code blocks */
@@ -1205,4 +1372,17 @@ textarea,
    back on the file they were on while the parts are still transparent. */
 .lens-part-enter {
   animation: lens-part-enter 320ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+/* A conversation taking the place of another in the Chat view. */
+.chat-swap-in {
+  animation: chat-swap-in 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes chat-swap-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }

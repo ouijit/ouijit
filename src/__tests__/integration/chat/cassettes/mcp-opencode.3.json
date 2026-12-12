@@ -1,0 +1,12 @@
+{
+  "agent": "opencode",
+  "version": "2.2.5",
+  "entries": [
+    {
+      "dir": "out",
+      "line": "MCP server \"added\" added to __AGENT_CONFIG__/config/opencode/opencode.json",
+      "t": 56
+    }
+  ],
+  "exit": 0
+}

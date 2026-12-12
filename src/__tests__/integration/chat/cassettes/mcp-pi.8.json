@@ -1,0 +1,12 @@
+{
+  "agent": "pi",
+  "version": "1.7.0",
+  "entries": [
+    {
+      "dir": "out",
+      "line": "Removed global MCP server \"added\" from __AGENT_CONFIG__/mcp.json.",
+      "t": 140
+    }
+  ],
+  "exit": 0
+}

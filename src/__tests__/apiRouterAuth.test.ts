@@ -3,7 +3,7 @@
  * hook server with a real HTTP client. Covers:
  *   - Unauthenticated requests get 401.
  *   - Host-only routes reject sandbox-scoped tokens with 403.
- *   - A sandbox reaches its own terminal's panels, and attaches only markdown from its worktree.
+ *   - A sandbox reaches its own terminal's panels, and attaches markdown only from its worktree.
  *   - POST /api/tasks/start with sandboxed:false is refused on sandbox scope.
  */
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -26,6 +26,7 @@ vi.mock('../ptyManager', () => ({
   getPtyTaskContext: () => getPtyTaskContextMock(),
   callerTerminal: (ptyId: string) => ptyId,
   getPtySpawnContext: () => ({ projectPath: '/tmp/test-project', worktreePath: '/tmp/test-project/T-7' }),
+  getActiveSessions: () => [],
 }));
 
 // Prevent real IPC broadcasts; we're driving HTTP directly.
@@ -167,38 +168,14 @@ describe('REST API auth', () => {
     ['GET', '/api/terminals/pty-other/tags'],
     ['GET', '/api/terminals/pty-other/screen'],
     ['POST', '/api/terminals/pty-sbx/paste'],
-    ['POST', '/api/panels/pty-sbx/focus'],
+    ['POST', '/api/panels/pty-other/focus'],
     ['GET', '/api/projects'],
-    ['GET', '/api/sandbox/command'],
-    ['PUT', '/api/sandbox/command'],
-    ['DELETE', '/api/sandbox/command'],
+    ['GET', '/api/sandbox-settings'],
+    ['PUT', '/api/sandbox-settings'],
   ])('sandbox scope cannot hit %s %s', async (method, route) => {
     const token = issueToken('pty-sbx', 'sandbox');
     const res = await request(method, `${route}?project=${PROJECT}`, token, { name: 'x', type: 'run', command: 'x' });
     expect(res.status).toBe(403);
-  });
-});
-
-describe('sandbox command setting', () => {
-  test('host token can read and write it; bad launchers are refused at save time', async () => {
-    const token = issueToken('pty-host', 'host');
-    expect((await request('GET', `/api/sandbox/command?project=${PROJECT}`, token)).status).toBe(200);
-
-    const ok = await request('PUT', `/api/sandbox/command?project=${PROJECT}`, token, { command: '/opt/sb --strict' });
-    expect(ok.status).toBe(200);
-    expect(vi.mocked(typedPush)).toHaveBeenCalledWith(
-      expect.anything(),
-      'cli-change',
-      expect.objectContaining({ resource: 'sandbox' }),
-    );
-
-    expect((await request('PUT', `/api/sandbox/command?project=${PROJECT}`, token, {})).status).toBe(400);
-    const relative = await request('PUT', `/api/sandbox/command?project=${PROJECT}`, token, {
-      command: 'scripts/sandbox',
-    });
-    expect(relative.status).toBe(400);
-
-    expect((await request('DELETE', `/api/sandbox/command?project=${PROJECT}`, token)).status).toBe(200);
   });
 });
 
@@ -339,18 +316,16 @@ describe('theme routes', () => {
 });
 
 describe('panel scope', () => {
-  test("a sandbox reaches its own terminal's panels, and attaches only markdown from its worktree", async () => {
+  test("a sandbox reaches its own terminal's panels, and attaches markdown only from its worktree", async () => {
     const token = issueToken('pty-42', 'sandbox');
     const post = (kind: string, body: Record<string, unknown>) =>
       request('POST', `/api/panels/pty-42/${kind}`, token, body).then((r) => r.status);
 
-    expect((await request('GET', '/api/panels/pty-42/markdown', token)).status).toBe(200);
-    expect((await request('GET', '/api/panels/pty-other/markdown', token)).status).toBe(403);
+    expect((await request('GET', '/api/panels/pty-42', token)).status).toBe(200);
+    expect((await request('GET', '/api/panels/pty-other', token)).status).toBe(403);
     expect(await post('markdown', { path: '/tmp/test-project/T-7/plan.md' })).toBe(200);
     expect(await post('markdown', { path: '/tmp/x.md' })).toBe(403);
     expect(await post('markdown', { path: '/tmp/test-project/T-7/../../x.md' })).toBe(403);
-    expect(await post('preview', { url: 'http://localhost:3000' })).toBe(403);
-    expect(await post('runner', { script: 'Dev server' })).toBe(403);
   });
 
   test('host token can POST a markdown panel', async () => {
@@ -359,9 +334,9 @@ describe('panel scope', () => {
     expect(res.status).toBe(200);
   });
 
-  test('host token can POST a preview panel', async () => {
+  test('host token can POST a browser panel', async () => {
     const token = issueToken('pty-42', 'host');
-    const res = await request('POST', '/api/panels/pty-42/preview', token, { url: 'http://localhost:3000' });
+    const res = await request('POST', '/api/panels/pty-42/browser', token, { url: 'http://localhost:3000' });
     expect(res.status).toBe(200);
   });
 });

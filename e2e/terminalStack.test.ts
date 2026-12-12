@@ -36,12 +36,12 @@ const projectOrder = (appPage: Page, projects: string[]): Promise<string[]> =>
     return s.order.map((id: string) => s.displayStates[id].projectPath).filter((p: string) => projects.includes(p));
   }, projects);
 
-/** Starts or resumes a task in a new terminal from its card on the board, where the project defaults to: the host. */
-async function openFromBoard(appPage: Page, taskName: string): Promise<string> {
+/** Starts a task from its card on the board, where the project defaults to: the host. */
+async function startFromBoard(appPage: Page, taskName: string): Promise<string> {
   const before = (await order(appPage)).length;
   await appPage.locator('.kanban-card', { hasText: taskName }).first().click({ button: 'right' });
   const menu = appPage.locator('.context-menu--visible');
-  await menu.getByRole('button', { name: /^(Start|Resume)$/ }).click();
+  await menu.getByRole('button', { name: 'Start', exact: true }).click();
   await expect.poll(async () => (await order(appPage)).length, { timeout: 15_000 }).toBe(before + 1);
   const [ptyId] = await order(appPage);
   await expect.poll(() => front(appPage), { timeout: 10_000 }).toBe(ptyId);
@@ -71,9 +71,11 @@ test('the sidebar navigates: a board from its project row, a terminal from the b
     // Two terminals on one task: its stack holds both, the newer in front, and ⌘1 reaches the other.
     await openBoard(appPage, testRepo.repoPath);
     await expect(appPage.getByRole('banner').getByText('Board', { exact: true })).toBeVisible();
-    const t1 = await openFromBoard(appPage, 'Ship it');
-    await appPage.keyboard.press(`${modifier}+t`);
-    const t2 = await openFromBoard(appPage, 'Ship it');
+    const t1 = await startFromBoard(appPage, 'Ship it');
+    await appPage.locator('.project-card--active .pane-ledge').click({ button: 'right', position: { x: 300, y: 10 } });
+    await appPage.locator('.context-menu--visible').getByRole('button', { name: 'Open another', exact: true }).click();
+    await expect.poll(async () => (await order(appPage)).length, { timeout: 15_000 }).toBe(2);
+    const [t2] = await order(appPage);
     await expect(appPage.locator('.project-card')).toHaveCount(2);
     await pressInTerminal(appPage, '1');
     await expect.poll(() => front(appPage)).toBe(t1);
@@ -124,7 +126,7 @@ test('the sidebar navigates: a board from its project row, a terminal from the b
 
     relaunched = await launchApp(userDataDir);
     const page = await relaunched.firstWindow();
-    await page.getByRole('button', { name: 'Resume', exact: true }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Reopen', exact: true }).click({ timeout: 20_000 });
     await expect.poll(() => projectOrder(page, projects), { timeout: 30_000 }).toEqual(beforeQuit);
   } finally {
     await relaunched?.close().catch(() => {});

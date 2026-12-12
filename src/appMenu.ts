@@ -1,6 +1,8 @@
-import { app, Menu, shell, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, Menu, shell, type BaseWindow, type MenuItemConstructorOptions } from 'electron';
 import { folderName } from './utils/folderName';
 import { DOCS_URL, ISSUES_URL } from './constants/links';
+import { zoomFocused } from './windowZoom';
+import type { ZoomDirection } from './types';
 
 interface AppMenuOptions {
   /** Vite dev-server URL — truthy only in dev (`npm start`), undefined in packaged builds. */
@@ -24,6 +26,32 @@ function devInstanceItem({ devServerUrl, appPath }: AppMenuOptions): MenuItemCon
   const worktreeName = folderName(appPath);
   const label = port ? `Dev instance: ${worktreeName} · :${port}` : `Dev instance: ${worktreeName}`;
   return [{ type: 'separator' }, { label, enabled: false }];
+}
+
+/** Zoom's roles zoom only the window; these zoom what has focus, a browser tab or a terminal included. */
+function zoomItems(): MenuItemConstructorOptions[] {
+  const zoom = (direction: ZoomDirection) => (_item: unknown, window: BaseWindow | undefined) => {
+    if (window instanceof BrowserWindow) zoomFocused(window, direction);
+  };
+  // Only macOS fires a hidden item's accelerator, so elsewhere the visible one is the unshifted key.
+  const zoomIn: MenuItemConstructorOptions[] =
+    process.platform === 'darwin'
+      ? [
+          { label: 'Zoom In', accelerator: 'Cmd+Plus', click: zoom('in') },
+          {
+            label: 'Zoom In',
+            accelerator: 'Cmd+=',
+            click: zoom('in'),
+            visible: false,
+            acceleratorWorksWhenHidden: true,
+          },
+        ]
+      : [{ label: 'Zoom In', accelerator: 'Ctrl+=', click: zoom('in') }];
+  return [
+    { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: zoom('reset') },
+    ...zoomIn,
+    { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: zoom('out') },
+  ];
 }
 
 /**
@@ -55,7 +83,18 @@ export function buildAppMenu(options: AppMenuOptions): Menu {
       : []),
     { role: 'fileMenu' },
     { role: 'editMenu' },
-    { role: 'viewMenu' },
+    {
+      label: 'View',
+      submenu: [
+        { role: 'reload' },
+        { role: 'forceReload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        ...zoomItems(),
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
     { role: 'windowMenu' },
     {
       role: 'help',
