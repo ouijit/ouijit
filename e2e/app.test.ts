@@ -452,23 +452,22 @@ test('command palette: opens over a focused terminal and jumps to a session in a
     await appPage.reload();
     await appPage.waitForLoadState('domcontentloaded');
     await expect(appPage.locator('.project-card--active')).toHaveCount(1, { timeout: 30_000 });
-    await appPage.waitForTimeout(3_000);
+    const shellText = () =>
+      appPage.evaluate(() => document.querySelector('.terminal-xterm-container .xterm-rows')?.textContent ?? '');
+    // The reattached PTY replays its prompt; keys typed before that are dropped.
+    await expect.poll(shellText, { timeout: 30_000 }).toMatch(/\S/);
 
     // Put the keystroke in the hardest place for it to survive: a focused xterm.
     await appPage.locator('.terminal-xterm-container').first().click();
     await appPage.keyboard.type('PALETTE_MARKER');
-    await appPage.waitForTimeout(500);
+    await expect.poll(shellText, { timeout: 10_000 }).toContain('PALETTE_MARKER');
 
     await appPage.keyboard.press(`${modifier}+k`);
     const palette = appPage.locator('[data-testid="command-palette"]');
     await expect(palette).toBeVisible({ timeout: 5_000 });
 
     // The shell must not have received the `k` as input.
-    const shellText = await appPage.evaluate(
-      () => document.querySelector('.terminal-xterm-container .xterm-rows')?.textContent ?? '',
-    );
-    expect(shellText).toContain('PALETTE_MARKER');
-    expect(shellText, 'the `k` leaked into the terminal instead of opening the palette').not.toContain(
+    expect(await shellText(), 'the `k` leaked into the terminal instead of opening the palette').not.toContain(
       'PALETTE_MARKERk',
     );
 
