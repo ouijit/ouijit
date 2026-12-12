@@ -888,6 +888,26 @@ export function stopMachines(): void {
   wakeWatch = null;
 }
 
+/** The machines connected now, to ask each the same thing. */
+export function connectedMachines(): {
+  host: string;
+  name: string;
+  invoke: (channel: string, args: unknown[]) => Promise<unknown>;
+}[] {
+  return [...machines.values()].flatMap((machine) => {
+    const connection = machine.connection;
+    return connection
+      ? [
+          {
+            host: machine.host,
+            name: machine.host,
+            invoke: (channel: string, args: unknown[]) => connection.invoke(channel, args),
+          },
+        ]
+      : [];
+  });
+}
+
 function enabledMachine(host: string): Machine {
   const machine = machines.get(host);
   if (!machine) throw new Error(`${host} is not turned on`);

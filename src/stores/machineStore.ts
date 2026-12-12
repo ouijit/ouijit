@@ -4,11 +4,16 @@ import type { MachineInfo } from '../types';
 interface MachineState {
   machines: MachineInfo[];
   setMachines: (machines: MachineInfo[]) => void;
+  /** Bumped by "Add machine…", for Settings › Machines to focus its Host field. */
+  addRequested: number;
+  requestAdd: () => void;
 }
 
 export const useMachineStore = create<MachineState>((set) => ({
   machines: [],
   setMachines: (machines) => set({ machines }),
+  addRequested: 0,
+  requestAdd: () => set((state) => ({ addRequested: state.addRequested + 1 })),
 }));
 
 /** The machine a path is on, by its `ssh://<host>` prefix; null for this computer. */
