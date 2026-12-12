@@ -76,7 +76,7 @@ function toolTitle(name: string, input: Json): string {
     case 'subagent':
       return str(input.description) ?? 'Run a subagent';
     default:
-      return name;
+      return name === 'skill' ? `/${str(input.name) ?? 'skill'}` : name;
   }
 }
 

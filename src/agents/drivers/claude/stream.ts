@@ -262,6 +262,7 @@ export class ClaudeStream {
           const run = runOf(message);
           this.agentRuns.set(run, { description: title, startedAt: this.agentRuns.get(run)?.startedAt ?? Date.now() });
           if (toolUseId) {
+            this.transcript.startedAgent(toolUseId);
             const node: SubagentNode = {
               id: `claude-task-${String(message.task_id)}`,
               kind: 'subagent',

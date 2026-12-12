@@ -1191,6 +1191,58 @@ describe('claude subagents', () => {
   );
 });
 
+describe('claude skills', () => {
+  const name = 'claude-skills';
+  const available = recording || fs.existsSync(cassettePath(name));
+
+  test.skipIf(!available)(
+    'a skill reads as one step named after it, and one that forks an agent as that agent',
+    async () => {
+      const cwd = repo();
+      const skill = (skillName: string, frontmatter: string) => {
+        const dir = path.join(cwd, '.claude', 'skills', skillName);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(
+          path.join(dir, 'SKILL.md'),
+          `---\nname: ${skillName}\ndescription: Replies ok.\n${frontmatter}---\n\nUse no tools. Reply with only: ok\n`,
+        );
+      };
+      skill('say-ok', '');
+      skill('fork-ok', 'context: fork\n');
+      const probe = recording ? await getDriver('claude').probe() : null;
+      const host = new ChatHost({
+        spawnProcess: recording ? recordingSpawn(name, 'claude', probe?.version) : replayingSpawn(loadCassettes(name)),
+      });
+      const stop = approveEverything(host);
+      const id = 'pty-skills-claude';
+      await host.start({ id, agent: 'claude', projectPath: cwd, cwd, taskId: null });
+      await host.prompt(id, {
+        text:
+          'Use the Skill tool to run the skill say-ok, then use the Skill tool to run the skill fork-ok. ' +
+          'Then reply with only: done',
+      });
+      const done = await until(
+        host,
+        id,
+        (s) => s.info.status === 'idle' && s.nodes.some((n) => n.kind === 'subagent' && n.status === 'completed'),
+        timeout * 2,
+      );
+
+      const calls = done.nodes.filter((n): n is ToolCallNode => n.kind === 'tool_call' && n.name === 'Skill');
+      expect(calls.map((call) => [call.title, call.tool])).toEqual([
+        ['/say-ok', 'other'],
+        ['/fork-ok', 'subagent'],
+      ]);
+      const agents = done.nodes.filter((n) => n.kind === 'subagent');
+      expect(agents.map((agent) => agent.parentId)).toEqual([calls[1].id]);
+      expect(done.nodes.filter((n) => n.kind === 'user_message')).toHaveLength(1);
+      stop();
+      await host.stop(id);
+    },
+    timeout * 3,
+  );
+});
+
 describe('a chat reopened after its agent is gone', () => {
   test('settles the work that was still running: a launched subagent as done, the rest as stopped', async () => {
     const cwd = repo();
