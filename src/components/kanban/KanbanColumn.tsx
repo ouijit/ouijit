@@ -8,6 +8,7 @@ import { useProjectStore } from '../../stores/projectStore';
 import { KanbanCard } from './KanbanCard';
 import { KanbanAddInput } from './KanbanAddInput';
 import { KanbanColumnView } from './KanbanColumnView';
+import { useUnavailable } from '../machines/machineState';
 
 /** Hook types each column's config button opens. */
 const COLUMN_HOOK_TYPES: Record<string, HookType[]> = {
@@ -57,6 +58,7 @@ export function KanbanColumn({
   const hookTypes = COLUMN_HOOK_TYPES[status] ?? [];
 
   const showOverHighlight = isOver && tasks.length === 0;
+  const away = useUnavailable(projectPath);
 
   // Only shown when a done hook is configured, or the cue promises nothing.
   const shiftKeyHeld = useProjectStore((s) => s.shiftKeyHeld);
@@ -95,7 +97,7 @@ export function KanbanColumn({
           />
         ))}
       </SortableContext>
-      {status === 'todo' && tasks.length === 0 && (
+      {status === 'todo' && tasks.length === 0 && !away && (
         <div className="px-3 py-3 text-xs text-text-tertiary leading-relaxed">
           No tasks yet. Type a name below to add one.
         </div>

@@ -3,6 +3,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import { ChatComposer } from '../../components/chat/ChatComposer';
 import { TerminalBody } from '../../components/terminal/TerminalBody';
 import { MachineBar } from '../../components/machines/MachineBar';
+import { KanbanColumn } from '../../components/kanban/KanbanColumn';
 import { useHostUnavailable } from '../../components/machines/machineState';
 import { useChatStore } from '../../stores/chatStore';
 import { useMachineStore } from '../../stores/machineStore';
@@ -160,4 +161,12 @@ test('a view that last rendered just before the quiet window ended still shows t
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("an empty board on a machine out of reach doesn't invite adding a task until the machine is back", () => {
+  render(<KanbanColumn status="todo" label="To Do" tasks={[]} projectPath={REMOTE} onAddTask={() => {}} />);
+  expect(screen.queryByText(/No tasks yet/)).toBeNull();
+
+  act(() => useMachineStore.getState().setMachines([box('connected')]));
+  expect(screen.getByText('No tasks yet. Type a name below to add one.')).toBeTruthy();
 });
