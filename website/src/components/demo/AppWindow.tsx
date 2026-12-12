@@ -45,7 +45,7 @@ export function AppWindow({
             <div className="pane-seam relative z-[1] w-px shrink-0 -ml-px" />
           </>
         )}
-        <div className="flex flex-col flex-1 min-w-0">
+        <div className="isolate flex flex-col flex-1 min-w-0">
           <div className="app-window-titlebar" style={sidebar ? { paddingLeft: 16 } : undefined}>
             {titlebar}
           </div>

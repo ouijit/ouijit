@@ -90,8 +90,8 @@ const features: Feature[] = [
   },
   {
     id: 'settings',
-    title: { page: 'Settings on one page', hero: 'Settings on one' },
-    line: { page: 'It takes the whole window now.', hero: '' },
+    title: 'Settings on one page',
+    line: 'It takes the whole window now.',
     detail: 'One full-window page, with its sections listed down the side.',
   },
 ];
@@ -146,7 +146,7 @@ const both = (text: Framed) => (typeof text === 'string' ? { page: text, hero: t
           <a href={`#${f.id}`}>
             <span class="rn-name">
               <span data-v="page">{title.page}</span>
-              <span data-v="hero">{title.hero}{title.hero !== title.page && <span class="terminal-cursor" />}</span>
+              <span data-v="hero">{title.hero}</span>
             </span>
             <span class="rn-line">
               <span data-v="page">{line.page}</span>
@@ -191,7 +191,6 @@ const both = (text: Framed) => (typeof text === 'string' ? { page: text, hero: t
 
   <footer class="rn-foot">
     <span data-v="page">Not linked from anywhere until 1.12 ships. You found it anyway.</span>
-    <span data-v="hero">Draft.</span>
     <a href="/changelog/" target="_top">Changelog</a>
   </footer>
 </body>

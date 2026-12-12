@@ -97,18 +97,23 @@ export interface DemoProject {
   color: string;
 }
 
+/** A project as the sidebar lists it: its header, then its tasks and what each has open. */
+export interface SidebarProject {
+  project: DemoProject;
+  tasks: TaskWithWorkspace[];
+  sessionsByTask: Record<number, SidebarSession[]>;
+}
+
 /** The app's sidebar: Chat's conversations when Chat is on, then the project's tasks and what each has open. */
 export function MockSidebar({
   onScreen,
   onTerminal,
   onTerminalAlone,
   onTask,
-  tasks,
-  sessionsByTask,
+  projects,
   chats,
   selectedChat = null,
   onChat,
-  project,
 }: {
   /** The terminals in the stack on screen. */
   onScreen: string[];
@@ -118,17 +123,14 @@ export function MockSidebar({
   onTerminalAlone?: (ptyId: string) => void;
   /** Shows a task's terminals together. */
   onTask?: (taskNumber: number) => void;
-  tasks: TaskWithWorkspace[];
-  sessionsByTask: Record<number, SidebarSession[]>;
+  projects: SidebarProject[];
   /** Chat's conversations, listed above the projects while Chat is on. */
   chats?: SidebarChatFixture[];
   /** The conversation on screen, while Chat's page is. */
   selectedChat?: string | null;
   onChat?: (id: string) => void;
-  project: DemoProject;
 }) {
-  const unreadIn = (session: SidebarSession) =>
-    Boolean(session.unread);
+  const unreadIn = (session: SidebarSession) => Boolean(session.unread);
 
   return (
     <div
@@ -173,88 +175,94 @@ export function MockSidebar({
             <span className="text-text-tertiary">Tags</span>
           </span>
         </div>
-        <div className={`group/header h-7 flex items-center gap-0.5 px-1 rounded-[7px] ${ROW_IDLE}`}>
-          <span className="w-5 h-5 flex items-center justify-center shrink-0 text-text-secondary">
-            <Icon name="caret-right" className="w-3 h-3" style={{ transform: 'rotate(90deg)' }} />
-          </span>
-          <span className="flex-1 min-w-0 h-7 flex items-center gap-2 pl-0.5 pr-1 text-[13px] font-medium text-text-primary">
-            <span
-              aria-hidden="true"
-              className="w-4 h-4 shrink-0 rounded flex items-center justify-center text-[7px] font-bold text-white"
-              style={{ backgroundColor: project.color, textShadow: '0 1px 1px rgba(0, 0, 0, 0.2)' }}
-            >
-              {project.initials}
-            </span>
-            <span className="truncate flex-1 min-w-0">{project.name}</span>
-          </span>
-          <span className="flex gap-px shrink-0 overflow-hidden max-w-0 opacity-0 group-hover/header:max-w-none group-hover/header:opacity-100 focus-within:max-w-none focus-within:opacity-100">
-            {PAGE_BUTTONS.map(({ icon, label }) => (
-              <button
-                key={label}
-                type="button"
-                aria-label={label}
-                className={`${ROW_BUTTON} text-text-secondary hover:text-text-primary hover:bg-ink/10`}
-              >
-                <Icon name={icon} className="w-3.5 h-3.5" />
-              </button>
-            ))}
-          </span>
+        <div className="flex flex-col gap-1.5">
+          {projects.map((group) => (
+            <div key={group.project.name} className="flex flex-col">
+              <div className={`group/header h-7 flex items-center gap-0.5 px-1 rounded-[7px] ${ROW_IDLE}`}>
+                <span className="w-5 h-5 flex items-center justify-center shrink-0 text-text-secondary">
+                  <Icon name="caret-right" className="w-3 h-3" style={{ transform: 'rotate(90deg)' }} />
+                </span>
+                <span className="flex-1 min-w-0 h-7 flex items-center gap-2 pl-0.5 pr-1 text-[13px] font-medium text-text-primary">
+                  <span
+                    aria-hidden="true"
+                    className="w-4 h-4 shrink-0 rounded flex items-center justify-center text-[7px] font-bold text-white"
+                    style={{ backgroundColor: group.project.color, textShadow: '0 1px 1px rgba(0, 0, 0, 0.2)' }}
+                  >
+                    {group.project.initials}
+                  </span>
+                  <span className="truncate flex-1 min-w-0">{group.project.name}</span>
+                </span>
+                <span className="flex gap-px shrink-0 overflow-hidden max-w-0 opacity-0 group-hover/header:max-w-none group-hover/header:opacity-100 focus-within:max-w-none focus-within:opacity-100">
+                  {PAGE_BUTTONS.map(({ icon, label }) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-label={label}
+                      className={`${ROW_BUTTON} text-text-secondary hover:text-text-primary hover:bg-ink/10`}
+                    >
+                      <Icon name={icon} className="w-3.5 h-3.5" />
+                    </button>
+                  ))}
+                </span>
+              </div>
+              {group.tasks.map((task) => {
+                const sessions = group.sessionsByTask[task.taskNumber] ?? [];
+                if (sessions.length === 0) {
+                  return (
+                    <SidebarRow
+                      key={task.taskNumber}
+                      icon={<StageIcon status={task.status} />}
+                      title={task.name ?? ''}
+                      bright={false}
+                      faint
+                    />
+                  );
+                }
+                if (sessions.length === 1) {
+                  const [only] = sessions;
+                  const unread = unreadIn(only);
+                  return (
+                    <SidebarRow
+                      key={task.taskNumber}
+                      icon={<StageIcon status={task.status} />}
+                      title={task.name ?? ''}
+                      bright={unread || onScreen[0] === only.ptyId}
+                      unread={unread}
+                      selected={onScreen.includes(only.ptyId)}
+                      trailing={<StatusSlot session={only} unread={unread} />}
+                      onClick={() => onTerminal?.(only.ptyId)}
+                    />
+                  );
+                }
+                const anyUnread = sessions.some(unreadIn);
+                return [
+                  <SidebarRow
+                    key={task.taskNumber}
+                    icon={<StageIcon status={task.status} />}
+                    title={task.name ?? ''}
+                    bright={anyUnread}
+                    unread={anyUnread}
+                    selected={sessions.every((d) => onScreen.includes(d.ptyId))}
+                    onClick={() => onTask?.(task.taskNumber)}
+                  />,
+                  ...sessions.map((d) => (
+                    <SidebarRow
+                      key={d.ptyId}
+                      icon={<span className="font-mono text-xs opacity-45">└</span>}
+                      title={d.lastOscTitle || d.label}
+                      mono
+                      bright={unreadIn(d) || onScreen[0] === d.ptyId}
+                      unread={unreadIn(d)}
+                      selected={onScreen.includes(d.ptyId)}
+                      trailing={<StatusSlot session={d} unread={unreadIn(d)} />}
+                      onClick={() => onTerminalAlone?.(d.ptyId)}
+                    />
+                  )),
+                ];
+              })}
+            </div>
+          ))}
         </div>
-        {tasks.map((task) => {
-          const sessions = sessionsByTask[task.taskNumber] ?? [];
-          if (sessions.length === 0) {
-            return (
-              <SidebarRow
-                key={task.taskNumber}
-                icon={<StageIcon status={task.status} />}
-                title={task.name ?? ''}
-                bright={false}
-                faint
-              />
-            );
-          }
-          if (sessions.length === 1) {
-            const [only] = sessions;
-            const unread = unreadIn(only);
-            return (
-              <SidebarRow
-                key={task.taskNumber}
-                icon={<StageIcon status={task.status} />}
-                title={task.name ?? ''}
-                bright={unread || onScreen[0] === only.ptyId}
-                unread={unread}
-                selected={onScreen.includes(only.ptyId)}
-                trailing={<StatusSlot session={only} unread={unread} />}
-                onClick={() => onTerminal?.(only.ptyId)}
-              />
-            );
-          }
-          const anyUnread = sessions.some(unreadIn);
-          return [
-            <SidebarRow
-              key={task.taskNumber}
-              icon={<StageIcon status={task.status} />}
-              title={task.name ?? ''}
-              bright={anyUnread}
-              unread={anyUnread}
-              selected={sessions.every((d) => onScreen.includes(d.ptyId))}
-              onClick={() => onTask?.(task.taskNumber)}
-            />,
-            ...sessions.map((d) => (
-              <SidebarRow
-                key={d.ptyId}
-                icon={<span className="font-mono text-xs opacity-45">└</span>}
-                title={d.lastOscTitle || d.label}
-                mono
-                bright={unreadIn(d) || onScreen[0] === d.ptyId}
-                unread={unreadIn(d)}
-                selected={onScreen.includes(d.ptyId)}
-                trailing={<StatusSlot session={d} unread={unreadIn(d)} />}
-                onClick={() => onTerminalAlone?.(d.ptyId)}
-              />
-            )),
-          ];
-        })}
       </div>
       <div className="shrink-0 px-2.5 pt-2 pb-3 pane-seam-top">
         {[

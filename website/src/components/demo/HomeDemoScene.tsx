@@ -7,7 +7,7 @@ import type { TaskWithWorkspace } from '../../ouijit-ui/types';
 import { MockSidebar, type SidebarSession } from './MockSidebar';
 import { MockDiffPanel, MockTabbedPanel, PlanBody, PreviewBody } from './MockPanels';
 import { AppWindow, PAGE_TOP, TaskTitlebar, WINDOW_HEIGHT, WINDOW_WIDTH } from './AppWindow';
-import { CHAT_TITLE, HERO, HERO_NUMBERS, PLAN, PREVIEW, PROJECT, nameOf } from './heroStories';
+import { CHAT_TITLE, HERO, HERO_NUMBERS, PLAN, PREVIEW, PROJECT, SIDE_ORDER, SIDE_TASKS, nameOf } from './heroStories';
 
 const MIN_SCALE = 0.62;
 /** Below MIN_SCALE the full window would clip, so a phone gets the chat column on its own, as wide as this. */
@@ -16,8 +16,10 @@ const COMPACT_WIDTH = 480;
 const HEIGHT_MARGIN = 64;
 const HOME = 'home-capture';
 
-const ptyOf = (n: number) => `capture-chat-${n}`;
+const PTY_PREFIX = 'capture-chat-';
+const ptyOf = (n: number) => `${PTY_PREFIX}${n}`;
 const noop = () => {};
+const taskContent = (n: number) => HERO.tasks[n] ?? SIDE_TASKS[n];
 
 /** Fits the window to the frame's width and, so it is whole once scrolled to, to the viewport's height. */
 function useFrameScale() {
@@ -49,49 +51,51 @@ function useFrameScale() {
 }
 
 /**
- * Chat after it split the work into three tasks: one back and unread, one back
- * and read, one still running. The sidebar, the Following list and the panel's
- * tabs all work, so a visitor can open each task's chat and its diff.
+ * Chat after it split the work into four tasks, beside work it isn't following.
+ * The sidebar, the Following list and the panel's tabs all work, so a visitor
+ * can open any task's chat and what is open beside it.
  */
 export default function HomeDemoScene() {
   const { running } = HERO;
   const { ref, scale, compact } = useFrameScale();
   const width = compact ? COMPACT_WIDTH : WINDOW_WIDTH;
   const [open, setOpen] = useState<number | null>(null);
-  const [seen, setSeen] = useState<number[]>([HERO.read]);
+  const [seen, setSeen] = useState<number[]>(HERO.read);
   const [tab, setTab] = useState<string>('page');
 
   const openTask = (n: number) => {
     setOpen(n);
     setSeen((list) => (list.includes(n) ? list : [...list, n]));
   };
-  const openPty = (ptyId: string) => {
-    const n = HERO_NUMBERS.find((m) => ptyOf(m) === ptyId);
-    if (n !== undefined) openTask(n);
-  };
+  const isRunning = (n: number) => n === running || SIDE_TASKS[n]?.status === 'in_progress';
+  const projectOf = (n: number) => SIDE_TASKS[n]?.project ?? PROJECT;
+  const openPty = (ptyId: string) => openTask(Number(ptyId.slice(PTY_PREFIX.length)));
 
-  const atRest = [HERO.unread, running, HERO.read];
-  const tasks: TaskWithWorkspace[] = atRest.map((n) => ({
-    taskNumber: n,
-    name: nameOf(n),
-    status: n === running ? 'in_progress' : 'in_review',
-    createdAt: '2026-12-08T09:00:00Z',
-  }));
-
-  const sessions: Record<number, SidebarSession[]> = Object.fromEntries(
-    HERO_NUMBERS.map((n) => [
-      n,
-      [
-        {
-          ptyId: ptyOf(n),
-          label: nameOf(n),
-          chat: true,
-          status: n === running ? 'thinking' : 'ready',
-          unread: n !== running && !seen.includes(n),
-        },
-      ],
-    ]),
-  );
+  const atRest = [HERO.unread, running, ...HERO.read];
+  const sidebarProjects = SIDE_ORDER.map(({ project, numbers }) => {
+    const listed = project === PROJECT ? [...atRest, ...numbers] : numbers;
+    const tasks: TaskWithWorkspace[] = listed.map((n) => ({
+      taskNumber: n,
+      name: nameOf(n),
+      status: isRunning(n) ? 'in_progress' : 'in_review',
+      createdAt: '2026-12-08T09:00:00Z',
+    }));
+    const sessionsByTask: Record<number, SidebarSession[]> = Object.fromEntries(
+      listed.map((n) => [
+        n,
+        [
+          {
+            ptyId: ptyOf(n),
+            label: nameOf(n),
+            chat: true,
+            status: isRunning(n) ? 'thinking' : 'ready',
+            unread: HERO_NUMBERS.includes(n) && !isRunning(n) && !seen.includes(n),
+          },
+        ],
+      ]),
+    );
+    return { project, tasks, sessionsByTask };
+  });
 
   const following: FollowedFixture[] = atRest.map((n) => ({
     kind: 'task',
@@ -106,10 +110,8 @@ export default function HomeDemoScene() {
   const sidebar = (
     <MockSidebar
       onScreen={open === null ? [] : [ptyOf(open)]}
-      tasks={tasks}
-      sessionsByTask={sessions}
+      projects={sidebarProjects}
       chats={[{ id: HOME, title: CHAT_TITLE }]}
-      project={PROJECT}
       selectedChat={open === null ? HOME : null}
       onChat={() => setOpen(null)}
       onTerminal={openPty}
@@ -203,7 +205,7 @@ export default function HomeDemoScene() {
       scale={scale}
       width={width}
       sidebar={compact ? null : sidebar}
-      titlebar={<TaskTitlebar project={PROJECT} name={nameOf(n)} />}
+      titlebar={<TaskTitlebar project={projectOf(n)} name={nameOf(n)} />}
     >
       <div className="flex-1 min-w-0 relative">
         <div className="absolute" style={{ left: 16, right: 16, bottom: 16, top: PAGE_TOP }}>
@@ -211,7 +213,7 @@ export default function HomeDemoScene() {
             <TerminalHeaderView
               showCloseButton
               onClose={() => setOpen(null)}
-              status={n === running ? 'thinking' : 'ready'}
+              status={isRunning(n) ? 'thinking' : ''}
               isActive
               nameContent={<TerminalHeaderName label={nameOf(n)} />}
             />
@@ -222,8 +224,8 @@ export default function HomeDemoScene() {
               >
                 <ChatView
                   key={n}
-                  nodes={HERO.tasks[n].nodes}
-                  composer={{ usage: { used: 41_000, window: 200_000 }, busy: n === running }}
+                  nodes={taskContent(n).nodes}
+                  composer={{ usage: { used: 41_000, window: 200_000 }, busy: isRunning(n) }}
                 />
               </div>
               {!compact && (
@@ -233,7 +235,7 @@ export default function HomeDemoScene() {
                     className="relative flex flex-col min-h-0 overflow-hidden grow-0 shrink basis-[58%]"
                     style={{ background: 'var(--color-terminal-bg)' }}
                   >
-                    <MockDiffPanel fixture={HERO.tasks[n].diff} compact onClose={noop} />
+                    <TaskPanel key={n} task={taskContent(n)} />
                   </div>
                 </>
               )}
@@ -252,4 +254,10 @@ export default function HomeDemoScene() {
       </div>
     </div>
   );
+}
+
+function TaskPanel({ task }: { task: ReturnType<typeof taskContent> }) {
+  const [active, setActive] = useState(task.tabs?.active ?? '');
+  if (task.tabs) return <MockTabbedPanel tabs={task.tabs.list} active={active} onSelect={setActive} />;
+  return task.diff ? <MockDiffPanel fixture={task.diff} compact onClose={noop} /> : null;
 }

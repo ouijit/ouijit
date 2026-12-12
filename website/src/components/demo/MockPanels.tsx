@@ -216,7 +216,17 @@ export interface PanelTabFixture {
   body: ReactNode;
   /** Not opened yet: no tab, but the body is already mounted and loading. */
   pending?: boolean;
+  /** A script or shell, marked by its state in place of an icon as the app's PanelTabs does. */
+  runner?: RunnerState;
 }
+
+type RunnerState = 'running' | 'failed' | 'stopped';
+
+const RUNNER_COLOR: Record<RunnerState, string> = {
+  running: 'var(--color-status-ready)',
+  failed: 'var(--color-ansi-red)',
+  stopped: 'color-mix(in srgb, var(--color-ink) 30%, transparent)',
+};
 
 /**
  * Several panels in one split, as the app's PanelTabs draws them. Every tab's
@@ -250,7 +260,11 @@ export function MockTabbedPanel({
                   i > 0 ? 'panel-tab-enter' : ''
                 } ${on ? 'bg-ink/[0.1] text-ink/90' : 'bg-ink/[0.04] text-ink/55 hover:text-ink/80 hover:bg-ink/[0.07]'}`}
               >
-                {tab.favicon ? (
+                {tab.runner ? (
+                  <span className="w-3.5 h-3.5 shrink-0 flex items-center justify-center">
+                    <span className="w-1.5 h-1.5 rounded-full" style={{ background: RUNNER_COLOR[tab.runner] }} />
+                  </span>
+                ) : tab.favicon ? (
                   <Favicon src={tab.favicon} fallback={tab.icon} active={on} />
                 ) : (
                   <Icon name={tab.icon} className={`w-3.5 h-3.5 shrink-0 ${on ? 'text-ink/70' : 'text-ink/40'}`} />
@@ -318,6 +332,15 @@ export function PlanBody({ fixture }: { fixture: PlanFixture }) {
   return (
     <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
       <div className="app-markdown plan-markdown">{fixture.body}</div>
+    </div>
+  );
+}
+
+/** A script's or shell's output, as its tab shows it. */
+export function ShellBody({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex-1 min-h-0 overflow-hidden px-4 py-3 font-mono text-[12.5px] leading-[1.6] text-ink/80 whitespace-pre">
+      {children}
     </div>
   );
 }
