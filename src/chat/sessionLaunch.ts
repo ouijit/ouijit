@@ -19,6 +19,7 @@ import type {
 import { chatLog, settled, type HostedSession } from './hostedSession';
 import { endTurn } from './promptDelivery';
 import { sandboxUnavailableReason } from '../sandbox/nono/binary';
+import type { SandboxSpec } from '../sandbox/types';
 import { withConversationCommands } from './conversationCommands';
 
 const CHAT_SURFACE = `You are talking with the user in Ouijit Chat, which renders your replies as Markdown. To show the user an image, such as a screenshot or a diagram you made, put it in your reply as a Markdown image with an absolute path: ![what it shows](/absolute/path/to/image.png). An image you only read with a tool is seen by you, not by the user.`;
@@ -59,7 +60,8 @@ export async function launch(
   let login: string | undefined;
   try {
     const noSandbox = session.row.sandbox?.provider === 'nono' ? sandboxUnavailableReason() : null;
-    if (noSandbox) throw new SandboxRefused(noSandbox);
+    if (noSandbox && !session.info.unsandboxed) throw new SandboxRefused(noSandbox);
+    if (!noSandbox && session.info.unsandboxed) session.emit({ type: 'session', patch: { unsandboxed: undefined } });
     const probe = await context.probe(session.info.agent);
     if (!probe.installed || probe.problem) {
       throw new Error(probe.problem ?? `${driver.label} is not installed`);
@@ -72,7 +74,7 @@ export async function launch(
       Object.values(CHAT_SETTING_KEYS).map(async (key) => stored.set(key, await getGlobalSetting(key))),
     );
     const settings = parseChatSettings((key) => stored.get(key));
-    const sandbox = session.row.sandbox;
+    const sandbox = sandboxOf(session);
     const chosenMode = session.launchMode ?? (resume ? (session.info.pendingMode ?? session.info.mode) : undefined);
     const token = issueToken(id, sandbox ? 'sandbox' : 'host');
     const referenceEnv = await sandboxReferenceEnv(sandbox);
@@ -129,8 +131,25 @@ export async function launch(
     session.driver = null;
     revokeToken(id);
     if (loggedOut && login) watchForLogin(session, resume, context);
-    if (error instanceof SandboxRefused) watchForSandbox(session, resume, context);
+    if (error instanceof SandboxRefused) {
+      session.retryLaunch = () => launch(session, resume, context);
+      watchForSandbox(session, resume, context);
+    }
   }
+}
+
+/** The sandbox it launches in: none only once the user chose that for this chat, on a machine with none. */
+function sandboxOf(session: HostedSession): SandboxSpec | null {
+  return session.info.unsandboxed ? null : session.row.sandbox;
+}
+
+/** Start a chat that is waiting for want of a sandbox without one: the user's choice, for this chat alone. */
+export function runUnsandboxed(session: HostedSession): void {
+  const retry = session.retryLaunch;
+  if (!session.info.sandboxRefused || !retry) throw new Error('This chat is not waiting on a sandbox');
+  session.retryLaunch = null;
+  session.emit({ type: 'session', patch: { unsandboxed: true } });
+  session.starting = retry();
 }
 
 function platformName(): string {
@@ -178,6 +197,7 @@ function watchForSandbox(
 }
 
 export function stopLaunchWatch(session: HostedSession): void {
+  session.retryLaunch = null;
   if (session.launchWatch) clearInterval(session.launchWatch);
   session.launchWatch = null;
 }
@@ -206,7 +226,8 @@ export async function spawnAgent(
   spawn: AgentSpawn,
   run: typeof spawnAgentProcess,
 ): Promise<AgentProcess> {
-  const base = await hostEnv(session.row.sandbox);
+  const sandbox = sandboxOf(session);
+  const base = await hostEnv(sandbox);
   const env: Record<string, string> = {
     ...base,
     ...(token && { ...ouijitSessionEnv(session.info.id, token, base), ...session.referenceEnv }),
@@ -218,7 +239,7 @@ export async function spawnAgent(
   const { launch, cwd } = await sandboxLaunch(
     { file: spawn.command, args: spawn.args, env },
     {
-      sandbox: session.row.sandbox,
+      sandbox,
       projectPath: session.row.project_path,
       cwd: spawn.cwd ?? session.row.cwd,
       taskId: session.row.task_id ?? undefined,
@@ -226,7 +247,7 @@ export async function spawnAgent(
       ...(session.info.role === 'home' && { readPaths: await chatReadPaths() }),
     },
   );
-  chatLog.info('spawning agent', { id: session.info.id, file: launch.file, sandbox: session.row.sandbox });
+  chatLog.info('spawning agent', { id: session.info.id, file: launch.file, sandbox });
   const proc = run(launch.file, launch.args, cwd, launch.env);
   session.processes.add(proc);
   proc.once('exit', () => session.processes.delete(proc));

@@ -36,7 +36,7 @@ import {
   type CardChatSummary,
 } from './model';
 import { chatLog, settled, HostedSession, type ChatListener } from './hostedSession';
-import { launch, spawnAgent, stopLaunchWatch } from './sessionLaunch';
+import { launch, runUnsandboxed, spawnAgent, stopLaunchWatch } from './sessionLaunch';
 import { deliverPrompt, holdCommand, holdForLaunch, holdNext, type PromptInput } from './promptDelivery';
 import * as commands from './conversationCommands';
 
@@ -442,6 +442,13 @@ export class ChatHost {
 
   async backgroundOutput(id: string, taskId: string): Promise<string | null> {
     return commands.backgroundOutput(this.require(id), taskId);
+  }
+
+  async runUnsandboxed(id: string): Promise<void> {
+    const session = this.require(id);
+    await session.starting;
+    runUnsandboxed(session);
+    await session.starting;
   }
 
   async compact(id: string): Promise<void> {

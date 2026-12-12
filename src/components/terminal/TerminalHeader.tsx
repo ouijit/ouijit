@@ -45,6 +45,7 @@ export const TerminalHeader = memo(function TerminalHeader({
   onClose,
 }: TerminalHeaderProps) {
   const blocked = useChatStore((s) => chatBlocked(s.sessions[ptyId]?.info));
+  const unsandboxed = useChatStore((s) => !!s.sessions[ptyId]?.info.unsandboxed);
   // One shallow-compared subscription replaces many individual selectors.
   const { label, status, gitFileStatus, lastOscTitle, tags, sandboxProvider, taskId, diffPanelOpen, surface } =
     useTerminalStore(
@@ -311,6 +312,7 @@ export const TerminalHeader = memo(function TerminalHeader({
     <TerminalHeaderView
       status={status}
       blocked={blocked}
+      unsandboxed={unsandboxed}
       sandboxProvider={sandboxProvider}
       unread={unread}
       stackPosition={stackPosition}

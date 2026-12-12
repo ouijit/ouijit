@@ -2,7 +2,7 @@ import { type MouseEvent, type ReactNode, Fragment } from 'react';
 import type { SandboxProviderId } from '../../types';
 import type { TerminalStatus } from '../../stores/terminalDisplay';
 import { Icon } from './Icon';
-import { BlockedGlyph } from '../chat/ChatBlocked';
+import { BlockedGlyph, UnsandboxedMark } from '../chat/ChatBlocked';
 import { StatusDot } from './StatusDot';
 
 const isMac = typeof navigator !== 'undefined' && navigator.platform.toLowerCase().includes('mac');
@@ -14,6 +14,8 @@ export interface TerminalHeaderViewProps {
   status: TerminalStatus;
   /** A chat waiting on a login or a sandbox before its agent can start. */
   blocked?: 'login' | 'sandbox' | null;
+  /** A chat running without the sandbox it was given, as the user chose. */
+  unsandboxed?: boolean;
   sandboxProvider?: SandboxProviderId;
   unread?: boolean;
   stackPosition?: number;
@@ -49,6 +51,7 @@ export interface TerminalHeaderViewProps {
 export function TerminalHeaderView({
   status,
   blocked,
+  unsandboxed,
   sandboxProvider,
   unread,
   stackPosition,
@@ -85,7 +88,7 @@ export function TerminalHeaderView({
             {blocked ? (
               <BlockedGlyph blocked={blocked} />
             ) : (
-              <StatusDot status={status} sandboxProvider={sandboxProvider} unread={unread} />
+              <StatusDot status={status} sandboxProvider={unsandboxed ? undefined : sandboxProvider} unread={unread} />
             )}
             {!isActive && stackPosition != null && stackPosition <= 9 && (
               <kbd className="inline-flex items-center font-mono text-base text-ink/40 shrink-0">
@@ -94,6 +97,7 @@ export function TerminalHeaderView({
               </kbd>
             )}
             {nameContent}
+            {unsandboxed && <UnsandboxedMark />}
             {tagsContent && <span className="inline-flex items-center gap-1 min-w-0 shrink-0">{tagsContent}</span>}
           </div>
           {isActive && branchContent}

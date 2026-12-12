@@ -185,9 +185,9 @@ describe('a chat whose agent cannot start there', () => {
     expect(screen.getByRole('status').textContent).toContain(
       "ml-train runs chats in the sandbox, and nono couldn't be verified for Linux arm64 on gpu-server. Ouijit won't drop the sandbox on its own.",
     );
-    expect(screen.queryByRole('button', { name: /Unsandboxed/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Run This Chat Unsandboxed…' })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Message' }).getAttribute('placeholder')).toBe(
-      'This chat starts once gpu-server has a sandbox.',
+      'This chat starts once it has a sandbox, or once you choose to run it without one.',
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'gpu-server Details' }));

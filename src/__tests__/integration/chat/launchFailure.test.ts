@@ -191,3 +191,95 @@ describe('a chat that cannot start yet', () => {
     }
   }, 30_000);
 });
+
+describe('a chat on a machine with no sandbox', () => {
+  test('runs without one only once the user chooses that for it, and no other chat follows', async () => {
+    fs.mkdirSync(path.dirname(getCliReferencePath()), { recursive: true });
+    fs.writeFileSync(getCliReferencePath(), CLI_REFERENCE);
+    process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
+    const agents = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
+    fs.writeFileSync(
+      path.join(agents, 'claude'),
+      `#!/bin/sh\ncase "$1" in auth) echo '{"loggedIn":true}' ;; *) echo "${loadCassette('claude').version}" ;; esac\n`,
+      { mode: 0o755 },
+    );
+    const before = process.env.PATH;
+    process.env.PATH = `${agents}:/usr/bin:/bin`;
+    // Agents are stand-ins on that PATH alone, not whatever the login shell would put back.
+    process.env.OUIJIT_E2E_STUB_AGENTS = '1';
+    const marker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ouid-install-')), 'no-sandbox');
+    fs.writeFileSync(marker, 'No sandbox here: nono could not be verified (nono-aarch64 failed its checksum)');
+    watchSandboxMarker(marker);
+    const replay = replayingSpawn(loadCassettes('claude'));
+    const spawned: string[][] = [];
+    const host = new ChatHost({
+      spawnProcess: (file, args, ...rest) => {
+        spawned.push([file, ...args]);
+        return replay(file, args, ...rest);
+      },
+    });
+    const approve = host.subscribe((sessionId, { event }) => {
+      if (event.type !== 'node' || event.node.kind !== 'request' || event.node.status !== 'pending') return;
+      const allow = event.node.options.find((option) => option.kind.startsWith('allow'));
+      queueMicrotask(() =>
+        host.answer(
+          sessionId,
+          event.node.id,
+          allow ? { kind: 'option', optionId: allow.id } : { kind: 'answers', answers: {} },
+        ),
+      );
+    });
+    const prompt =
+      'Create a file named hello.txt containing the single word hi, using your file editing tool. Then reply with exactly: done';
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-chat-')));
+    const start = (id: string) =>
+      host.start({
+        id,
+        agent: 'claude',
+        projectPath: dir,
+        cwd: dir,
+        taskId: null,
+        sandbox: { provider: 'nono', settings: dir },
+      });
+
+    try {
+      await start('chosen');
+      await start('other');
+      await host.prompt('chosen', { text: prompt });
+      await expect(host.runUnsandboxed('nobody')).rejects.toThrow();
+
+      // Well past the interval it checks for a sandbox on, neither has started.
+      await new Promise((resolve) => setTimeout(resolve, 6000));
+      for (const id of ['chosen', 'other']) {
+        expect(host.snapshot(id)!.info).toMatchObject({ status: 'error', sandboxRefused: expect.anything() });
+        expect(host.snapshot(id)!.info.unsandboxed).toBeUndefined();
+      }
+      expect(users(host.snapshot('chosen')!)).toMatchObject([{ text: prompt, held: true }]);
+      expect(spawned).toEqual([]);
+      await host.runUnsandboxed('chosen');
+      const started = await until(
+        host,
+        'chosen',
+        (s) => s.info.status === 'idle' && s.nodes.some((n) => n.kind === 'assistant_message'),
+      );
+      expect(started.info).toMatchObject({ unsandboxed: true });
+      expect(started.info.sandboxRefused).toBeUndefined();
+      expect(users(started).map((node) => [node.text, node.held])).toEqual([[prompt, undefined]]);
+      expect(spawned).toHaveLength(1);
+      expect(spawned[0][0]).toBe(path.join(agents, 'claude'));
+      expect(spawned[0].join(' ')).not.toMatch(/nono/);
+
+      const other = host.snapshot('other')!.info;
+      expect(other).toMatchObject({ status: 'error', sandboxRefused: expect.anything() });
+      expect(other.unsandboxed).toBeUndefined();
+      await expect(host.runUnsandboxed('chosen')).rejects.toThrow(/not waiting on a sandbox/);
+    } finally {
+      approve();
+      process.env.PATH = before;
+      delete process.env.OUIJIT_E2E_STUB_AGENTS;
+      fs.rmSync(marker, { force: true });
+      await host.stop('chosen');
+      await host.stop('other');
+    }
+  }, 40_000);
+});

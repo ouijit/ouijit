@@ -319,6 +319,7 @@ export function SidebarRow({
 function StatusSlot({ display }: { display: TerminalDisplayState }) {
   const unread = useWantsYou(display.ptyId);
   const blocked = useChatStore((s) => chatBlocked(s.sessions[display.ptyId]?.info));
+  const unsandboxed = useChatStore((s) => !!s.sessions[display.ptyId]?.info.unsandboxed);
   // A chat is not a process to keep an eye on: like Chat's own rows, it shows only working, finished or failed.
   const quiet = display.surface === 'chat' && display.status !== 'thinking' && display.status !== 'error' && !unread;
   return (
@@ -326,7 +327,13 @@ function StatusSlot({ display }: { display: TerminalDisplayState }) {
       {blocked ? (
         <BlockedGlyph blocked={blocked} />
       ) : (
-        !quiet && <StatusGlyph status={display.status} sandboxProvider={display.sandboxProvider} unread={unread} />
+        !quiet && (
+          <StatusGlyph
+            status={display.status}
+            sandboxProvider={unsandboxed ? undefined : display.sandboxProvider}
+            unread={unread}
+          />
+        )
       )}
     </span>
   );

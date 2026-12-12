@@ -533,6 +533,7 @@ export interface ChatAPI {
   setMode(id: string, mode: string): Promise<void>;
   rewind(id: string, userMessageId: string): Promise<void>;
   compact(id: string): Promise<void>;
+  runUnsandboxed(id: string): Promise<void>;
   mcp(id: string, action: McpAction): Promise<void>;
   stopBackground(id: string, taskId: string): Promise<void>;
   backgroundOutput(id: string, taskId: string): Promise<string | null>;

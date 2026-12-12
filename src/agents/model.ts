@@ -232,6 +232,8 @@ export interface ChatSessionInfo {
   agentLogin?: string;
   /** Set when it would not start because it runs in the sandbox and this machine has none. */
   sandboxRefused?: { reason: string; platform: string };
+  /** Runs without the sandbox it was given, because this machine has none and the user chose to, for this chat. */
+  unsandboxed?: boolean;
   agentVersion?: string;
   capabilities: ChatCapabilities;
   model?: string;
