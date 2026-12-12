@@ -300,7 +300,6 @@ export const HERO: {
           {
             key: 'watch',
             icon: 'terminal',
-            runner: 'running',
             title: 'test:watch',
             body: (
               <ShellBody>
@@ -352,7 +351,6 @@ export const HERO: {
           {
             key: 'dev',
             icon: 'terminal',
-            runner: 'running',
             title: 'website dev',
             body: (
               <ShellBody>
@@ -585,7 +583,6 @@ export const SIDE_TASKS: Record<
         {
           key: 'shell',
           icon: 'terminal',
-          runner: 'running',
           title: 'zsh',
           body: (
             <ShellBody>
