@@ -30,6 +30,13 @@ export interface AgentSpawn {
   cwd?: string;
 }
 
+/**
+ * Processes that have exited. One a signal killed never gets an exit code, so
+ * `exitCode` alone cannot say it is gone, and its 'exit' has already fired.
+ */
+const ended = new WeakSet<AgentProcess>();
+const hasEnded = (proc: AgentProcess) => proc.exitCode !== null || ended.has(proc);
+
 /** A plain host spawn, after the caller has sandboxed the launch. */
 export function spawnAgentProcess(
   file: string,
@@ -41,7 +48,7 @@ export function spawnAgentProcess(
   // A write after the agent has exited fails with EPIPE, and unheard it crashes the process. The exit
   // itself is what the drivers act on, and they hear it from 'exit'.
   child.stdin.on('error', () => {});
-  return {
+  const proc: AgentProcess = {
     stdin: child.stdin,
     stdout: child.stdout,
     stderr: child.stderr,
@@ -66,6 +73,8 @@ export function spawnAgentProcess(
     once: child.once.bind(child) as AgentProcess['once'],
     off: child.off.bind(child) as AgentProcess['off'],
   };
+  child.once('exit', () => ended.add(proc));
+  return proc;
 }
 
 /**
@@ -122,12 +131,12 @@ export function lastWords(proc: AgentProcess, waitMs = 500): () => Promise<strin
 }
 
 export function exited(proc: AgentProcess): Promise<number | null> {
-  if (proc.exitCode !== null) return Promise.resolve(proc.exitCode);
+  if (hasEnded(proc)) return Promise.resolve(proc.exitCode);
   return new Promise((resolve) => proc.once('exit', (code) => resolve(code)));
 }
 
 export async function terminate(proc: AgentProcess, graceMs = 3000): Promise<void> {
-  if (proc.exitCode !== null) return;
+  if (hasEnded(proc)) return;
   const done = exited(proc);
   proc.kill('SIGTERM');
   const timer = setTimeout(() => proc.kill('SIGKILL'), graceMs);

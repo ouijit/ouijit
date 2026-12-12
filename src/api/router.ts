@@ -425,7 +425,7 @@ const MAX_ASK_MESSAGE = 200;
 /** A sandboxed caller's own sandbox, which everything it starts runs in. */
 function callerSandbox(auth: SandboxCaller): SandboxSpec | null {
   if (!auth.sandboxed) return null;
-  return getSessionSpawnContext(auth.ptyId)?.sandbox ?? null;
+  return auth.sandbox ?? getSessionSpawnContext(auth.ptyId)?.sandbox ?? null;
 }
 
 function cliCaller(auth: SandboxCaller): CliCaller {
@@ -2250,7 +2250,8 @@ interface SandboxCaller extends AuthContext {
 async function withCliAccess(auth: AuthContext): Promise<SandboxCaller> {
   if (auth.scope === 'host') return { ...auth, scope: 'host', access: 'all', sandboxed: false };
   const context = getSessionSpawnContext(auth.ptyId);
-  const access = context ? await sandboxCliAccessFor(context.sandbox?.settings ?? context.projectPath) : 'read';
+  const settings = auth.sandbox?.settings ?? context?.sandbox?.settings ?? context?.projectPath;
+  const access = settings ? await sandboxCliAccessFor(settings) : 'read';
   return { ...auth, ...(access === 'all' && { scope: 'host' }), access, sandboxed: true };
 }
 

@@ -17,6 +17,12 @@ beforeAll(() => {
   registerSandboxProviders();
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
   fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "99.0.0"\n', { mode: 0o755 });
+  // Starts, and never answers the driver's first request.
+  fs.writeFileSync(
+    path.join(bin, 'codex'),
+    '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "99.0.0"; exit 0; fi\nexec sleep 600\n',
+    { mode: 0o755 },
+  );
   process.env.PATH = `${bin}:${originalPath}`;
 });
 
@@ -73,4 +79,19 @@ describe('a chat whose launch fails', () => {
       await host.stop('unset');
     }
   });
+
+  test('that never finishes starting can still be stopped', async () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-chat-')));
+    const host = new ChatHost();
+    await host.start({ id: 'silent', agent: 'codex', projectPath: dir, cwd: dir, taskId: null, eager: true });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(host.snapshot('silent')?.info.status).toBe('starting');
+
+    const stopped = await Promise.race([
+      host.stop('silent').then(() => true),
+      new Promise<false>((resolve) => setTimeout(() => resolve(false), 5_000)),
+    ]);
+    expect(stopped).toBe(true);
+    expect(host.isLive('silent')).toBe(false);
+  }, 15_000);
 });
