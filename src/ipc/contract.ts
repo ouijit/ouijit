@@ -574,6 +574,12 @@ export interface IpcInvokeContract {
   'machines:cancel-add': { args: [host: string]; return: import('../types').MachineInfo[] };
   'machines:remove': { args: [host: string]; return: import('../types').MachineInfo[] };
   'machines:ssh-hosts': { args: []; return: import('../types').SshHost[] };
+  /** Leave the ouid there running as it is, rather than restart it onto what was installed. */
+  'machines:cancel-update': { args: [host: string]; return: import('../types').MachineInfo[] };
+  /** Verify a nono for it again, and install it with this computer's ouid if that works. */
+  'machines:retry-sandbox': { args: [host: string]; return: import('../types').MachineInfo[] };
+  /** On a machine's own ouid: stop waiting to restart. */
+  'ouid:cancel-restart': { args: []; return: boolean };
   /** Folders at a path on whichever machine it names, `~` for this one's home. */
   'fs:list-folder': { args: [path: string]; return: import('../types').FolderListing };
   /** Every machine's sessions, counted. */

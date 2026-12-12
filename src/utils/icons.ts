@@ -61,6 +61,8 @@ import kanban from '@phosphor-icons/core/assets/regular/kanban.svg?raw';
 import palette from '@phosphor-icons/core/assets/regular/palette.svg?raw';
 import plugsConnected from '@phosphor-icons/core/assets/regular/plugs-connected.svg?raw';
 import hardDrives from '@phosphor-icons/core/assets/regular/hard-drives.svg?raw';
+import shieldSlash from '@phosphor-icons/core/assets/regular/shield-slash.svg?raw';
+import arrowCircleUp from '@phosphor-icons/core/assets/regular/arrow-circle-up.svg?raw';
 import slidersHorizontal from '@phosphor-icons/core/assets/regular/sliders-horizontal.svg?raw';
 import listChecks from '@phosphor-icons/core/assets/regular/list-checks.svg?raw';
 import aperture from '@phosphor-icons/core/assets/regular/aperture.svg?raw';
@@ -115,7 +117,6 @@ import brain from '@phosphor-icons/core/assets/regular/brain.svg?raw';
 import arrowBendUpLeft from '@phosphor-icons/core/assets/regular/arrow-bend-up-left.svg?raw';
 import clockCounterClockwise from '@phosphor-icons/core/assets/regular/clock-counter-clockwise.svg?raw';
 import shieldCheck from '@phosphor-icons/core/assets/regular/shield-check.svg?raw';
-import shieldSlash from '@phosphor-icons/core/assets/regular/shield-slash.svg?raw';
 import key from '@phosphor-icons/core/assets/regular/key.svg?raw';
 import desktop from '@phosphor-icons/core/assets/regular/desktop.svg?raw';
 import laptop from '@phosphor-icons/core/assets/regular/laptop.svg?raw';
@@ -189,6 +190,8 @@ export const iconMap: Record<string, string> = {
   'plugs-connected': plugsConnected,
   'hard-drives': hardDrives,
   house: house,
+  'shield-slash': shieldSlash,
+  'arrow-circle-up': arrowCircleUp,
   'sliders-horizontal': slidersHorizontal,
   'list-checks': listChecks,
   aperture: aperture,
@@ -241,7 +244,6 @@ export const iconMap: Record<string, string> = {
   'arrow-bend-up-left': arrowBendUpLeft,
   'clock-counter-clockwise': clockCounterClockwise,
   'shield-check': shieldCheck,
-  'shield-slash': shieldSlash,
   key: key,
   desktop: desktop,
   'wifi-slash': wifiSlash,

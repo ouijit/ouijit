@@ -121,6 +121,16 @@ const mockApi = {
     loginCommand: vi.fn().mockResolvedValue({ command: 'ssh host', cwd: '/home' }),
     setOption: vi.fn().mockResolvedValue([]),
     onChanged: vi.fn().mockReturnValue(() => {}),
+    cancelAdd: vi.fn().mockResolvedValue([]),
+    remove: vi.fn().mockResolvedValue([]),
+    sshHosts: vi.fn().mockResolvedValue([]),
+    cancelUpdate: vi.fn().mockResolvedValue([]),
+    retrySandbox: vi.fn().mockResolvedValue([]),
+  },
+  sessions: {
+    summary: vi.fn().mockResolvedValue([]),
+    stopAll: vi.fn().mockResolvedValue({ left: 0 }),
+    onConfirmStopAll: vi.fn().mockReturnValue(() => {}),
   },
   sessions: {
     summary: vi.fn().mockResolvedValue([]),

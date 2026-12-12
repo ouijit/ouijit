@@ -7,10 +7,15 @@ import { onPtyExit } from '../../ptyManager';
 import { cardStates, forgetCard, setCardState } from '../../ouid/cards';
 import {
   addMachine,
+  cancelAddMachine,
+  cancelMachineUpdate,
   connectMachine,
   installMachine,
   machineList,
   machineLoginCommand,
+  machineSshHosts,
+  removeMachine,
+  retryMachineSandbox,
   setMachineEnabled,
   setMachineOption,
   trustMachine,
@@ -20,7 +25,7 @@ import { registerAgentSocket } from '../../sshAgent';
 import { getProjectList } from '../../projectList';
 import { getWorktreesRoot } from '../../paths';
 import * as os from 'node:os';
-import { isDraining, restartOuid, shutdownOuid, stopForUpdate } from '../../ouid/drain';
+import { cancelRestart, isDraining, restartOuid, shutdownOuid, stopForUpdate } from '../../ouid/drain';
 
 let version = '';
 
@@ -60,6 +65,12 @@ export function registerOuidHandlers(): void {
   typedHandle('machines:connect', connectMachine);
   typedHandle('machines:login-command', machineLoginCommand);
   typedHandle('machines:set-option', setMachineOption);
+  typedHandle('machines:cancel-add', cancelAddMachine);
+  typedHandle('machines:remove', removeMachine);
+  typedHandle('machines:ssh-hosts', () => machineSshHosts());
+  typedHandle('machines:cancel-update', cancelMachineUpdate);
+  typedHandle('machines:retry-sandbox', retryMachineSandbox);
+  typedHandle('ouid:cancel-restart', () => cancelRestart());
   typedHandle('ouid:linger', linger);
   typedHandle('ouid:start-at-boot', startAtBoot);
   typedHandle('ouid:agent-socket', registerAgentSocket);
