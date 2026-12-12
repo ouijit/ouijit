@@ -182,10 +182,12 @@ export function App() {
     if (projects.some((p) => p.path === addedPath)) await openProjectPage(addedPath, 'board');
   }, []);
 
-  const handleAddExisting = useCallback(async () => {
-    const result = await window.api.showFolderPicker();
-    if (!result.canceled && result.filePaths.length > 0) {
-      const addedPath = result.filePaths[0];
+  const addFolder = useCallback(
+    async (addedPath: string) => {
+      if (useAppStore.getState().projects.some((p) => p.path === addedPath)) {
+        await openProjectPage(addedPath, 'board');
+        return;
+      }
       const addResult = await window.api.addProject(addedPath);
       if (addResult.success) {
         await finalizeAddedProject(addedPath);
@@ -195,8 +197,14 @@ export function App() {
       } else if (addResult.error) {
         useProjectStore.getState().addToast(addResult.error, 'error');
       }
-    }
-  }, [finalizeAddedProject]);
+    },
+    [finalizeAddedProject],
+  );
+
+  const handleAddExisting = useCallback(async () => {
+    const result = await window.api.showFolderPicker();
+    if (!result.canceled && result.filePaths.length > 0) await addFolder(result.filePaths[0]);
+  }, [addFolder]);
 
   const handleGitInitClose = useCallback(
     async (result: { initialized: boolean; initialCommit: boolean } | null) => {
@@ -238,10 +246,11 @@ export function App() {
       setAddProjectStep(null);
       if (!result) return;
       if (result.kind === 'add-existing') await handleAddExisting();
+      else if (result.kind === 'add-path') await addFolder(result.projectPath);
       else if (result.kind === 'created') await finalizeAddedProject(result.projectPath);
       else handleCloneSelect(result.projectPath);
     },
-    [handleAddExisting, finalizeAddedProject, handleCloneSelect],
+    [handleAddExisting, addFolder, finalizeAddedProject, handleCloneSelect],
   );
 
   if (!initialized) {

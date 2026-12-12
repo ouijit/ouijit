@@ -2,6 +2,7 @@ import { typedPush } from './helpers';
 import { startHookServer, stopHookServer, installWrapper, migrateFromSettingsHooks } from '../hookServer';
 import { registerSandboxProviders, cleanupSandboxProviders } from '../sandbox';
 import { registerProjectHandlers } from './handlers/project';
+import { registerFolderHandlers } from './handlers/folders';
 import { registerGitHandlers } from './handlers/git';
 import { registerPtyHandlers } from './handlers/pty';
 import { registerTaskHandlers } from './handlers/task';
@@ -35,6 +36,7 @@ export async function registerIpcHandlers(apiPort = 0): Promise<void> {
   registerSandboxProviders();
 
   registerProjectHandlers();
+  registerFolderHandlers();
   registerGitHandlers();
   registerPtyHandlers();
   registerTaskHandlers();

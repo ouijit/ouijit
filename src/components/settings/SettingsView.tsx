@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { useAppStore } from '../../stores/appStore';
+import { useMachineStore } from '../../stores/machineStore';
 import { loadScripts } from '../../stores/projectDataStore';
 import { useExperimentalStore } from '../../stores/experimentalStore';
 import { useWorktreeSettingsStore } from '../../stores/worktreeSettingsStore';
@@ -49,6 +50,13 @@ const useSections = create<{ app: AppSection; project: ProjectSection }>()(() =>
   app: 'General',
   project: 'General',
 }));
+
+/** Settings › Machines, with its Host field focused for a new machine. */
+export function openAddMachine(): void {
+  useSections.setState({ app: 'Machines' });
+  useAppStore.getState().select({ kind: 'app-settings' });
+  useMachineStore.getState().requestAdd();
+}
 
 /** The project the Project sections are about while App is shown: the last one looked at. */
 function useNavProject(scopePath: string | null): string | null {
