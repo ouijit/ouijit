@@ -300,6 +300,8 @@ export interface MachineSessions {
   terminals: number;
   /** Agents that finished a turn or wait on an approval. */
   waiting: { label: string; projectPath: string; sessionId: string }[];
+  /** Every terminal and chat there, labelled `<project> / <card>`. */
+  sessions: { label: string; projectPath: string; sessionId: string; working: boolean }[];
 }
 
 /** A folder on some machine, listed for the folder browser. */
@@ -774,6 +776,7 @@ export interface ElectronAPI {
   /** Listen for "What's New" on first launch after update */
   onWhatsNew(callback: (info: { version: string; notes: string }) => void): () => void;
   onShowAbout(callback: (info: { version: string }) => void): () => void;
+  onOpenSettings(callback: () => void): () => void;
   /** The app found ouid again after losing it. */
   onOuidReconnected(callback: () => void): () => void;
   machines: {
@@ -798,6 +801,7 @@ export interface ElectronAPI {
     /** Stops every terminal and chat on one machine, or on all with no host; resolves with how many are left. */
     stopAll(host?: string | null): Promise<{ left: number }>;
     onConfirmStopAll(callback: () => void): () => void;
+    onFocus(callback: (sessionId: string, projectPath: string) => void): () => void;
   };
   power: {
     status(): Promise<KeepAwakeStatus>;

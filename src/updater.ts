@@ -1,4 +1,4 @@
-import { app, autoUpdater, BrowserWindow, dialog, net } from 'electron';
+import { app, autoUpdater, BrowserWindow, dialog, net, shell, type MessageBoxOptions } from 'electron';
 import { getLogger } from './logger';
 import { appPush, type AppSettings } from './ipc/appIpc';
 import { semverGt } from './utils/semver';
@@ -74,7 +74,51 @@ function promptRestart(version: string | null, beforeInstall: () => Promise<void
     });
 }
 
+let macUpdaterReady = false;
+
+/** Check for Updates…: say what was found, and download it where Squirrel can. */
+export async function checkForUpdatesNow(window: BrowserWindow | null): Promise<void> {
+  const show = (options: MessageBoxOptions) =>
+    window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
+  const latest = await fetchLatestRelease();
+  const current = app.getVersion();
+  if (!latest) {
+    await show({
+      type: 'warning',
+      message: "Couldn't check for updates",
+      detail: 'Check your connection and try again.',
+    });
+    return;
+  }
+  if (!semverGt(latest.version, current)) {
+    await show({ type: 'info', message: "You're up to date", detail: `Ouijit ${current} is the latest version.` });
+    return;
+  }
+  if (macUpdaterReady) {
+    if (latest.version !== requestedVersion) {
+      requestedVersion = latest.version;
+      autoUpdater.checkForUpdates();
+    }
+    await show({
+      type: 'info',
+      message: `Ouijit ${latest.version} is downloading`,
+      detail: "You'll be asked to restart when it's ready.",
+    });
+    return;
+  }
+  const { response } = await show({
+    type: 'info',
+    message: `Ouijit ${latest.version} is available`,
+    detail: `You have ${current}.`,
+    buttons: ['Download', 'Later'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response === 0) await shell.openExternal(latest.url);
+}
+
 function initMacUpdater(beforeInstall: () => Promise<void>): void {
+  macUpdaterReady = true;
   const feedURL = `https://update.electronjs.org/${REPO}/${process.platform}-${process.arch}/${app.getVersion()}`;
 
   autoUpdater.setFeedURL({
@@ -173,6 +217,7 @@ export function cleanupUpdater(): void {
 export function _resetForTesting(): void {
   lastNotifiedVersion = null;
   requestedVersion = null;
+  macUpdaterReady = false;
   cleanupUpdater();
 }
 

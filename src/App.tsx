@@ -16,6 +16,7 @@ import { InitGitRepoDialog } from './components/dialogs/InitGitRepoDialog';
 import { WhatsNewDialog } from './components/dialogs/WhatsNewDialog';
 import { HelpDialog } from './components/dialogs/HelpDialog';
 import { AboutDialog } from './components/dialogs/AboutDialog';
+import { StopAllDialog } from './components/dialogs/StopAllDialog';
 import { MissingWorktreeDialog } from './components/dialogs/MissingWorktreeDialog';
 import { ConfirmPrompts } from './components/dialogs/ConfirmDialog';
 import { HookConfigDialog } from './components/dialogs/HookConfigDialog';
@@ -290,6 +291,7 @@ export function App() {
       <GlobalEditorHookDialog />
       <ConfirmPrompts />
       <CommandPalette />
+      <StopAllDialog />
     </div>
   );
 }

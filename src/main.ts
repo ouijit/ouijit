@@ -8,7 +8,8 @@ import started from 'electron-squirrel-startup';
 import log from './log';
 import { setLogger, type Logger } from './logger';
 import { getOuidDir, getOuidSocketPath, setUserDataPath } from './paths';
-import { initUpdater, cleanupUpdater } from './updater';
+import { initUpdater, cleanupUpdater, checkForUpdatesNow } from './updater';
+import { QUIT_SHEET_KEY, startSessionMenus, totals } from './sessionMenus';
 import { THEME_PREFERENCE_KEY, WINDOW_BACKGROUND_KEY, isWindowBackgroundColor } from './theme/themes';
 import {
   CAPTURE_READY_SENTINEL,
@@ -270,6 +271,83 @@ function startApp(): void {
     const push = () => appPush(window, 'show-about', { version: app.getVersion() });
     if (window.webContents.isLoading()) window.webContents.once('did-finish-load', push);
     else push();
+  }
+
+  /** Bring the window up, making one if none is open, and run `then` once its page has loaded. */
+  async function showWindow(then?: (window: BrowserWindow) => void): Promise<void> {
+    if (!mainWindow || mainWindow.isDestroyed()) mainWindow = await createWindow();
+    const window = mainWindow;
+    if (window.isMinimized()) window.restore();
+    if (!backgroundE2E) {
+      window.show();
+      window.focus();
+    }
+    if (!then) return;
+    if (window.webContents.isLoading()) window.webContents.once('did-finish-load', () => then(window));
+    else then(window);
+  }
+
+  const confirmStopAll = () => void showWindow((window) => appPush(window, 'sessions:confirm-stop-all'));
+
+  function setAppMenu(sessionsRunning: boolean): void {
+    Menu.setApplicationMenu(
+      buildAppMenu({
+        devServerUrl: MAIN_WINDOW_VITE_DEV_SERVER_URL,
+        appPath: app.getAppPath(),
+        onShowAbout: () => void showAbout(),
+        onShowSettings: () => void showWindow((window) => appPush(window, 'open-settings')),
+        onCheckForUpdates: () => void checkForUpdatesNow(mainWindow),
+        onStopAll: confirmStopAll,
+        sessionsRunning,
+      }),
+    );
+  }
+
+  /**
+   * Quitting leaves agents running, which is the point of ouid; the first
+   * time, while some are mid-turn, say so and offer to stop them instead.
+   */
+  let quitDecided = !!started || isCaptureMode() || process.env.OUIJIT_E2E === '1';
+  let deciding = false;
+  async function decideQuit(): Promise<void> {
+    if (deciding) return;
+    deciding = true;
+    try {
+      // ouid may be gone or restarting; quitting must not wait on it.
+      const soon = <T>(work: Promise<T>, fallback: T) =>
+        Promise.race([work, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), 3000))]).catch(
+          () => fallback,
+        );
+      const hidden = (await soon(settings.get(QUIT_SHEET_KEY), undefined)) === '1';
+      const machines = hidden ? [] : await soon(invoke('sessions:summary'), []);
+      const { working } = totals(machines);
+      if (working > 0) {
+        const where = process.platform === 'darwin' ? 'the Ouijit menu' : 'the File menu';
+        const options = {
+          type: 'none' as const,
+          message: `${working} ${working === 1 ? 'agent is' : 'agents are'} still working`,
+          detail: `They'll keep running after Ouijit quits. You can stop them any time from ${where}.`,
+          buttons: ['Quit', 'Stop All and Quit', 'Cancel'],
+          defaultId: 0,
+          cancelId: 2,
+          checkboxLabel: "Don't show this again",
+        };
+        const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+        const { response, checkboxChecked } = window
+          ? await dialog.showMessageBox(window, options)
+          : await dialog.showMessageBox(options);
+        if (checkboxChecked) await settings.set(QUIT_SHEET_KEY, '1').catch(() => undefined);
+        if (response === 2) return;
+        if (response === 1) {
+          const { left } = await invoke('sessions:stop-all', null).catch(() => ({ left: -1 }));
+          appLog.info('stopped every session before quitting', { left });
+        }
+      }
+      quitDecided = true;
+      app.quit();
+    } finally {
+      deciding = false;
+    }
   }
 
   // Handle creating/removing shortcuts on Windows when installing/uninstalling.
@@ -576,13 +654,19 @@ function startApp(): void {
       });
     }
 
-    Menu.setApplicationMenu(
-      buildAppMenu({
-        devServerUrl: MAIN_WINDOW_VITE_DEV_SERVER_URL,
-        appPath: app.getAppPath(),
-        onShowAbout: () => void showAbout(),
-      }),
-    );
+    setAppMenu(false);
+    if (!isCaptureMode()) {
+      startSessionMenus({
+        summary: () => invoke('sessions:summary'),
+        getSetting: (key) => settings.get(key),
+        setSetting: (key, value) => settings.set(key, value),
+        confirmStopAll,
+        openWindow: () => void showWindow(),
+        focusSession: (sessionId, projectPath) =>
+          void showWindow((window) => appPush(window, 'sessions:focus', sessionId, projectPath)),
+        onRunningChanged: setAppMenu,
+      });
+    }
 
     if (isCaptureMode()) {
       // Write the API port + actual window bounds to a well-known file after
@@ -617,7 +701,10 @@ function startApp(): void {
     } else {
       // ouid runs from this bundle, which the install replaces: it waits for chat turns to end and
       // exits for good first, and the new app starts the new one.
-      void initUpdater(mainWindow, settings, () => invoke('ouid:stop-for-update').then(() => client.close()));
+      void initUpdater(mainWindow, settings, () => {
+        quitDecided = true;
+        return invoke('ouid:stop-for-update').then(() => client.close());
+      });
     }
 
     // Health probe (git / agent CLI / sandbox detection) — push to renderer once it's ready
@@ -630,6 +717,12 @@ function startApp(): void {
       if (window.webContents.isLoading()) window.webContents.once('did-finish-load', () => void pushHealth());
       else void pushHealth();
     }
+  });
+
+  app.on('before-quit', (event) => {
+    if (quitDecided) return;
+    event.preventDefault();
+    void decideQuit();
   });
 
   app.on('will-quit', () => {

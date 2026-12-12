@@ -643,6 +643,10 @@ export interface IpcPushContract {
   'power:changed': { args: [status: import('../types').KeepAwakeStatus] };
   /** From the app, Dock or menu bar menu: ask, in the window, before stopping everything. */
   'sessions:confirm-stop-all': { args: [] };
+  /** From the menu bar menu: bring a terminal or chat to the front. */
+  'sessions:focus': { args: [sessionId: string, projectPath: string] };
+  /** Settings… in the app menu. */
+  'open-settings': { args: [] };
   'fullscreen-change': { args: [isFullscreen: boolean] };
   /** A swipe across the trackpad, or the back or forward key a Windows mouse sends as an app command. */
   navigate: { args: [direction: 'back' | 'forward'] };

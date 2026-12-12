@@ -12,6 +12,8 @@ import { hookSandbox, hookTypeForTransition } from '../services/hookRun';
 import { useWaitingStore } from '../stores/waitingStore';
 import { completeTask } from '../services/taskCompletion';
 import { reloadTheme } from '../theme/themeManager';
+import { useStopAllStore } from '../stores/stopAllStore';
+import { focusTerminal, navigate, openProject } from '../components/navigation';
 import log from 'electron-log/renderer';
 
 const ipcLog = log.scope('ipcListeners');
@@ -230,6 +232,17 @@ export function useIPCListeners() {
     cleanups.push(
       window.api.onShowAbout(({ version }) => {
         useAppStore.getState().setAboutVersion(version);
+      }),
+    );
+
+    cleanups.push(window.api.sessions.onConfirmStopAll(() => useStopAllStore.getState().open(null)));
+    cleanups.push(window.api.onOpenSettings(() => useAppStore.getState().select({ kind: 'app-settings' })));
+    cleanups.push(
+      window.api.sessions.onFocus((sessionId, projectPath) => {
+        void navigate(async () => {
+          await focusTerminal(sessionId, { projectPath });
+          if (!(sessionId in useTerminalStore.getState().displayStates)) await openProject(projectPath);
+        });
       }),
     );
 

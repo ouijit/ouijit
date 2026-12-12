@@ -20,6 +20,7 @@ import { registerAnalysisHandlers } from './handlers/analysis';
 import { registerChatHandlers } from './handlers/chat';
 import { registerDecisionHandlers } from './handlers/decisions';
 import { registerOuidHandlers } from './handlers/ouid';
+import { registerSessionHandlers } from './handlers/sessions';
 import { initCliPanels } from '../cliPanels';
 import { setLensAnnouncer } from '../lens/announce';
 
@@ -54,6 +55,7 @@ export async function registerIpcHandlers(apiPort = 0): Promise<void> {
   registerChatHandlers();
   registerDecisionHandlers();
   registerOuidHandlers();
+  registerSessionHandlers();
   initCliPanels();
   setLensAnnouncer((change) => typedPush('lens:changed', change));
 }
