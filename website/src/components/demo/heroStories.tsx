@@ -38,8 +38,8 @@ export const nameOf = (n: number) => NAMES[n] ?? SIDE_TASKS[n]?.name ?? '';
 
 export const PREVIEW = {
   url: 'ouijit.com/1.12',
-  href: '/1.12',
-  frame: '/1.12?in=hero',
+  href: '/1.12/',
+  frame: '/1.12/?in=hero',
   title: "What's new in 1.12",
   favicon: '/assets/favicon.svg',
 };
@@ -149,7 +149,7 @@ export const HERO: {
       'r4',
       '**Refresh the README screenshots** is in review: all 9 scenes retaken, with the board shot’s alt text saying chats.',
     ),
-    said('r3', '**Write the 1.12 page** is still running. Its draft is at [ouijit.com/1.12](/1.12).'),
+    said('r3', '**Write the 1.12 page** is still running. Its draft is at [ouijit.com/1.12](/1.12/).'),
   ],
   tasks: {
     [SPAWN]: {
