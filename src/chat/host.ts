@@ -36,7 +36,7 @@ import {
   type CardChatSummary,
 } from './model';
 import { chatLog, settled, HostedSession, type ChatListener } from './hostedSession';
-import { launch, spawnAgent, stopLoginWatch } from './sessionLaunch';
+import { launch, spawnAgent, stopLaunchWatch } from './sessionLaunch';
 import { deliverPrompt, holdCommand, holdForLaunch, holdNext, type PromptInput } from './promptDelivery';
 import * as commands from './conversationCommands';
 
@@ -506,7 +506,7 @@ export class ChatHost {
   private async shutDown(session: HostedSession): Promise<void> {
     const id = session.info.id;
     await session.starting;
-    stopLoginWatch(session);
+    stopLaunchWatch(session);
     session.cancelAsks();
     const driver = session.driver;
     session.driver = null;

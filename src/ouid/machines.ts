@@ -1298,6 +1298,12 @@ async function reinstall(machine: Machine, force: boolean): Promise<void> {
   if (facts.version && payload && compareVersions(facts.version, payload.version) > 0)
     throw new Error(`${machine.host} has a newer Ouijit than this computer`);
   await install(machine, facts, target, force);
+  // The same release reads its new sandbox without restarting; its refused chats start once it has one.
+  if (facts.version === payload?.version) {
+    machine.status = 'connected';
+    machine.detail = undefined;
+    return announce();
+  }
   await machine.connection?.invoke('ouid:restart', []);
   machine.updating = true;
   machine.update = undefined;

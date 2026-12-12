@@ -51,7 +51,7 @@ export async function launch(
 ): Promise<void> {
   const driver = getDriver(session.info.agent);
   const id = session.info.id;
-  stopLoginWatch(session);
+  stopLaunchWatch(session);
   session.emit({
     type: 'session',
     patch: { status: 'starting', mcp: undefined, agentLogin: undefined, sandboxRefused: undefined },
@@ -129,6 +129,7 @@ export async function launch(
     session.driver = null;
     revokeToken(id);
     if (loggedOut && login) watchForLogin(session, resume, context);
+    if (error instanceof SandboxRefused) watchForSandbox(session, resume, context);
   }
 }
 
@@ -150,20 +151,35 @@ function watchForLogin(
     void context
       .probe(session.info.agent, true)
       .then((probe) => {
-        if (session.loginWatch !== watch || probe.loggedIn === false) return;
-        stopLoginWatch(session);
+        if (session.launchWatch !== watch || probe.loggedIn === false) return;
+        stopLaunchWatch(session);
         session.starting = launch(session, resume, context);
       })
       .catch(() => undefined)
       .finally(() => (checking = false));
   }, LOGIN_CHECK_MS);
   watch.unref?.();
-  session.loginWatch = watch;
+  session.launchWatch = watch;
 }
 
-export function stopLoginWatch(session: HostedSession): void {
-  if (session.loginWatch) clearInterval(session.loginWatch);
-  session.loginWatch = null;
+/** Once this machine has a sandbox, the session starts, and what was sent meanwhile goes to it. */
+function watchForSandbox(
+  session: HostedSession,
+  resume: { agentSessionId: string; fork: boolean } | null,
+  context: LaunchContext,
+): void {
+  const watch = setInterval(() => {
+    if (session.launchWatch !== watch || sandboxUnavailableReason()) return;
+    stopLaunchWatch(session);
+    session.starting = launch(session, resume, context);
+  }, LOGIN_CHECK_MS);
+  watch.unref?.();
+  session.launchWatch = watch;
+}
+
+export function stopLaunchWatch(session: HostedSession): void {
+  if (session.launchWatch) clearInterval(session.launchWatch);
+  session.launchWatch = null;
 }
 
 function relaunch(session: HostedSession, context: LaunchContext): Promise<void> {

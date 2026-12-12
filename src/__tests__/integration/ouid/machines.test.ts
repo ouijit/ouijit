@@ -327,7 +327,7 @@ describe('another machine', () => {
     await connection.invoke('machines:install', ['bare']);
     expect(await bare()).toMatchObject({
       status: 'connected',
-      linger: `sudo loginctl enable-linger -- ${os.userInfo().username}`,
+      linger: `sudo loginctl enable-linger ${os.userInfo().username}`,
     });
     const shipped = path.join(bareHome, '.ouijit', 'ouid', 'node', 'bin', 'node');
     expect(fs.existsSync(shipped)).toBe(true);
@@ -365,6 +365,18 @@ describe('another machine', () => {
       .invoke('pty:spawn', [{ cwd: there, projectPath: there, cols: 80, rows: 24, sandbox: 'nono' }])
       .catch((error: Error) => ({ success: false, error: error.message }))) as { success: boolean; error?: string };
     expect(refused).toMatchObject({ success: false, error: expect.stringContaining(reason) });
+
+    // Trying again puts a verified nono beside the same release, which takes it up without restarting.
+    await connection.invoke('machines:retry-sandbox', ['bare']);
+    const verified = await bare();
+    expect(verified.status).toBe('connected');
+    expect(verified.noSandbox).toBeUndefined();
+    expect(fs.existsSync(path.join(bareHome, '.ouijit', 'ouid', 'no-sandbox'))).toBe(false);
+    const sandboxed = (await connection
+      .invoke('pty:spawn', [{ cwd: there, projectPath: there, cols: 80, rows: 24, sandbox: 'nono' }])
+      .catch((error: Error) => ({ success: false, error: error.message }))) as { success: boolean; ptyId?: string };
+    expect(sandboxed).toMatchObject({ success: true });
+    connection.send('pty:kill', [sandboxed.ptyId!]);
   }, 120_000);
 
   test('a machine is saved only once its ouid answers: a login it needs is said so, cancelling keeps nothing, and removing it deletes what was installed', async () => {

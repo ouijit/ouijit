@@ -7,7 +7,7 @@ import { _resetCacheForTesting } from '../../../db';
 import { registerSandboxProviders } from '../../../sandbox';
 import { _resetSandboxRegistryForTesting } from '../../../sandbox/registry';
 import { setCustomSandboxConfig } from '../../../sandbox/custom/config';
-import { setSandboxUnavailable } from '../../../sandbox/nono/binary';
+import { watchSandboxMarker } from '../../../sandbox/nono/binary';
 import { CLI_REFERENCE } from '../../../hookServer';
 import { getCliReferencePath } from '../../../cliReferencePath';
 import type { ChatSnapshot, UserMessageNode } from '../../../chat/model';
@@ -114,7 +114,7 @@ describe('a chat whose launch fails', () => {
 });
 
 describe('a chat that cannot start yet', () => {
-  test('keeps what is sent, and sends it once the agent logs in; a machine with no sandbox refuses it', async () => {
+  test('keeps what is sent, and sends it once the agent logs in, or once a machine with no sandbox gets one', async () => {
     fs.mkdirSync(path.dirname(getCliReferencePath()), { recursive: true });
     fs.writeFileSync(getCliReferencePath(), CLI_REFERENCE);
     process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
@@ -156,7 +156,9 @@ describe('a chat that cannot start yet', () => {
       expect(answered.info.agentLogin).toBeUndefined();
       expect(users(answered).map((node) => [node.text, node.held])).toEqual([[prompt, undefined]]);
 
-      setSandboxUnavailable('No sandbox here: nono could not be verified (nono-aarch64 failed its checksum)');
+      const marker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ouid-install-')), 'no-sandbox');
+      fs.writeFileSync(marker, 'No sandbox here: nono could not be verified (nono-aarch64 failed its checksum)');
+      watchSandboxMarker(marker);
       await host.start({
         id: 'unsandboxed',
         agent: 'claude',
@@ -170,8 +172,18 @@ describe('a chat that cannot start yet', () => {
         reason: 'No sandbox here: nono could not be verified (nono-aarch64 failed its checksum)',
         platform: expect.stringMatching(/^(macOS|Linux) /),
       });
-      await host.prompt('unsandboxed', { text: 'Profile the data loader.' });
-      expect(users(host.snapshot('unsandboxed')!)).toMatchObject([{ text: 'Profile the data loader.', held: true }]);
+      await host.prompt('unsandboxed', { text: prompt });
+      expect(users(host.snapshot('unsandboxed')!)).toMatchObject([{ text: prompt, held: true }]);
+
+      // Installing a verified nono there takes the marker away; the chat starts by itself and gets what was sent.
+      fs.rmSync(marker);
+      const started = await until(
+        host,
+        'unsandboxed',
+        (s) => s.info.status === 'idle' && s.nodes.some((n) => n.kind === 'assistant_message'),
+      );
+      expect(started.info.sandboxRefused).toBeUndefined();
+      expect(users(started).map((node) => [node.text, node.held])).toEqual([[prompt, undefined]]);
     } finally {
       approve();
       await host.stop('waits');

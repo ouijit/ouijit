@@ -13,7 +13,7 @@ import { OUID_UNIT, startsAtBoot } from './hostSetup';
 import { payloadBeside } from './machines';
 import { relayedFetch, relayReady } from './linearRelay';
 import { relayLinearThrough } from '../linear/client';
-import { setSandboxUnavailable } from '../sandbox/nono/binary';
+import { watchSandboxMarker } from '../sandbox/nono/binary';
 
 const here = __dirname;
 relayLinearThrough({ fetch: relayedFetch, ready: relayReady });
@@ -82,8 +82,7 @@ function startDetached(): void {
   spawnDetached({ program: command[0], args: command.slice(1), logPath: path.join(options.userData, 'ouid.out.log') });
 }
 
-const noSandbox = path.join(here, 'no-sandbox');
-if (fs.existsSync(noSandbox)) setSandboxUnavailable(fs.readFileSync(noSandbox, 'utf8').trim());
+watchSandboxMarker(path.join(here, 'no-sandbox'));
 
 if (args.bridge) {
   void runBridge(options, startDetached).catch(fail);

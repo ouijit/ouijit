@@ -31,6 +31,11 @@ export function setDevResourcesRoot(p: string): void {
   _bundledBinaryCache.clear();
 }
 
+/** Look for a bundled binary again, as one was installed after it was first looked for. */
+export function forgetBundledBinary(name: string): void {
+  _bundledBinaryCache.delete(name);
+}
+
 /** Candidate absolute paths for a bundled resource, packaged root first. */
 function bundledCandidates(...segments: string[]): string[] {
   const roots = [process.resourcesPath, _devResourcesRoot].filter((r): r is string => !!r);
