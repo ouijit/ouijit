@@ -228,6 +228,8 @@ export interface ChatSessionInfo {
   status: ChatSessionStatus;
   /** Why the session is in `error` or `exited`, in the agent's words where it gave any. */
   statusDetail?: string;
+  /** The agent's own login, set when it stopped for want of one, to run where the agent is. */
+  agentLogin?: string;
   agentVersion?: string;
   capabilities: ChatCapabilities;
   model?: string;

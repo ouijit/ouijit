@@ -14,7 +14,16 @@ import type { Duplex } from 'node:stream';
  * {"$undefined":1}, since handlers tell an omitted argument from null.
  */
 
+/**
+ * What the messages mean. An ouid talks only to one of the same generation;
+ * versions within one differ in what they do, not in how they are asked.
+ */
+export const GENERATION = 1;
+
 export interface Hello {
+  generation: number;
+  /** This ouid's identity, which another machine's ouid pins. */
+  id: string;
   version: string;
   pid: number;
   /** The machine this ouid runs on, as its hostname. */

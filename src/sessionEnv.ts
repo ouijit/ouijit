@@ -4,6 +4,7 @@ import { getWrapperBinDir, getUserDataPath, getCliPath } from './paths';
 import { getShellIntegrationDir } from './shellIntegration';
 import { getVendoredNonoPath } from './sandbox/nono/binary';
 import { getSandboxProvider } from './sandbox/registry';
+import { sessionAgentSocket } from './sshAgent';
 import { isActiveSandbox, type SandboxBackendId, type SandboxLaunch, type SandboxSpec } from './sandbox/types';
 
 /**
@@ -51,6 +52,8 @@ export function ouijitSessionEnv(
   // pointed at the vendored binary — not only sandboxed ones.
   const vendoredNono = getVendoredNonoPath();
   if (vendoredNono) env['OUIJIT_NONO_PATH'] = vendoredNono;
+  const agentSocket = sessionAgentSocket();
+  if (agentSocket) env['SSH_AUTH_SOCK'] = agentSocket;
   return env;
 }
 

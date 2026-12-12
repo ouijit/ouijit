@@ -170,7 +170,8 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   chat: {
-    probe: (agent: ChatAgentId) => typedInvoke('chat:probe', agent),
+    probe: (agent: ChatAgentId, projectPath?: string, fresh?: boolean) =>
+      typedInvoke('chat:probe', agent, projectPath, fresh),
     start: (options: ChatStartOptions) => typedInvoke('chat:start', options),
     snapshot: (id: string) => typedInvoke('chat:snapshot', id),
     listLive: () => typedInvoke('chat:list-live'),
@@ -373,6 +374,13 @@ contextBridge.exposeInMainWorld('api', {
   machines: {
     list: () => typedInvoke('machines:list'),
     setEnabled: (host: string, enabled: boolean) => typedInvoke('machines:set-enabled', host, enabled),
+    add: (target: string) => typedInvoke('machines:add', target),
+    install: (host: string) => typedInvoke('machines:install', host),
+    trust: (host: string) => typedInvoke('machines:trust', host),
+    connect: (host: string) => typedInvoke('machines:connect', host),
+    loginCommand: (host: string) => typedInvoke('machines:login-command', host),
+    setOption: (host: string, option: import('./types').MachineOption, on: boolean) =>
+      typedInvoke('machines:set-option', host, option, on),
     onChanged: (callback: (machines: import('./types').MachineInfo[]) => void) =>
       typedListen('machines:changed', callback),
   },

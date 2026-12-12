@@ -3,7 +3,8 @@ import * as net from 'node:net';
 import * as os from 'node:os';
 import { invoke, invokeChannels, onPush, send, sendChannels } from '../ipc/helpers';
 import { getLogger } from '../logger';
-import { encode, LineReader, type Hello } from './wire';
+import { encode, GENERATION, LineReader, type Hello } from './wire';
+import { ouidId } from './identity';
 
 const serverLog = getLogger().scope('ouid');
 
@@ -21,6 +22,8 @@ export interface ServeOptions {
 
 export function hello(options: ServeOptions): Hello {
   return {
+    generation: GENERATION,
+    id: ouidId(),
     version: options.version,
     pid: process.pid,
     host: os.hostname(),

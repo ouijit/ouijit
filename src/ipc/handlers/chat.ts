@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { typedHandle, typedPush } from '../helpers';
 import { chatHost } from '../../chat/host';
-import { getDriver } from '../../chat/drivers';
+import { probeAgent } from '../../chat/drivers';
 import { readImageDataUrl } from '../../markdownImages';
 import {
   homeChatDir,
@@ -39,7 +39,7 @@ export function registerChatHandlers(): void {
   chatHost.subscribe((sessionId, event) => typedPush('chat:event', sessionId, event));
   onChatWanted((sessionId) => typedPush('chat:wanted', sessionId));
 
-  typedHandle('chat:probe', (agent) => getDriver(agent).probe());
+  typedHandle('chat:probe', (agent, _projectPath, fresh) => probeAgent(agent, fresh));
   // Only Chat's own module makes one of its conversations: the role is what grants its reach.
   typedHandle('chat:start', ({ role: _role, ...options }) => chatHost.start(options));
   typedHandle('chat:snapshot', (id) => chatHost.snapshot(id));

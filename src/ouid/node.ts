@@ -9,9 +9,11 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { parseOuidArgs, runBridge, runOuid } from './main';
 import { spawnDetached } from './launch';
+import { OUID_UNIT, startsAtBoot } from './hostSetup';
 import { payloadBeside } from './machines';
 import { relayedFetch, relayReady } from './linearRelay';
 import { relayLinearThrough } from '../linear/client';
+import { setSandboxUnavailable } from '../sandbox/nono/binary';
 
 const here = __dirname;
 relayLinearThrough({ fetch: relayedFetch, ready: relayReady });
@@ -47,6 +49,14 @@ const fail = (error: unknown) => {
 function startDetached(): void {
   fs.mkdirSync(options.userData, { recursive: true, mode: 0o700 });
   const command = [process.execPath, __filename, `--user-data=${options.userData}`];
+  if (process.platform === 'linux' && startsAtBoot()) {
+    try {
+      execFileSync('systemctl', ['--user', 'start', OUID_UNIT], { stdio: 'ignore', timeout: 10_000 });
+      return;
+    } catch {
+      // fall through to a unit of its own
+    }
+  }
   if (process.platform === 'linux') {
     try {
       // KillMode=process: its holders stay when it stops, as they do under launchd.
@@ -71,6 +81,9 @@ function startDetached(): void {
   }
   spawnDetached({ program: command[0], args: command.slice(1), logPath: path.join(options.userData, 'ouid.out.log') });
 }
+
+const noSandbox = path.join(here, 'no-sandbox');
+if (fs.existsSync(noSandbox)) setSandboxUnavailable(fs.readFileSync(noSandbox, 'utf8').trim());
 
 if (args.bridge) {
   void runBridge(options, startDetached).catch(fail);

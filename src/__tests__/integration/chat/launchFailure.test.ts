@@ -17,6 +17,12 @@ beforeAll(() => {
   registerSandboxProviders();
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
   fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "99.0.0"\n', { mode: 0o755 });
+  // As Codex answers with no login: `login status` says so and exits 1.
+  fs.writeFileSync(
+    path.join(bin, 'codex'),
+    '#!/bin/sh\ncase "$1" in login) echo "Not logged in"; exit 1 ;; *) echo "codex-cli 0.177.3" ;; esac\n',
+    { mode: 0o755 },
+  );
   process.env.PATH = `${bin}:${originalPath}`;
 });
 
@@ -34,7 +40,7 @@ async function settled(host: ChatHost, id: string): Promise<ChatSnapshot> {
 }
 
 describe('a chat whose launch fails', () => {
-  test('says why: what the launcher printed, or why Ouijit could not run it', async () => {
+  test('says why: what the launcher printed, why Ouijit could not run it, or that the agent needs a login', async () => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-chat-')));
     const launcher = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-launcher-')), 'launch');
     fs.writeFileSync(launcher, '#!/bin/sh\necho "launch: rule mcp-proxy is not valid" >&2\nexit 1\n', { mode: 0o755 });
@@ -68,9 +74,23 @@ describe('a chat whose launch fails', () => {
       const notSet = await settled(host, 'unset');
       expect(notSet.info.status).toBe('error');
       expect(notSet.info.statusDetail).toContain('No sandbox command configured');
+
+      // An agent with no login is not started, and its own login command comes back for a terminal to run.
+      const keys = { OPENAI_API_KEY: process.env.OPENAI_API_KEY, CODEX_API_KEY: process.env.CODEX_API_KEY };
+      delete process.env.OPENAI_API_KEY;
+      delete process.env.CODEX_API_KEY;
+      await host.start({ id: 'logged-out', agent: 'codex', projectPath: unset, cwd: unset, taskId: null });
+      const loggedOut = await settled(host, 'logged-out');
+      for (const [key, value] of Object.entries(keys)) if (value !== undefined) process.env[key] = value;
+      expect(loggedOut.info).toMatchObject({
+        status: 'error',
+        statusDetail: 'Codex is not logged in.',
+        agentLogin: expect.stringMatching(/codex login --device-auth$/),
+      });
     } finally {
       await host.stop('refused');
       await host.stop('unset');
+      await host.stop('logged-out');
     }
   });
 });

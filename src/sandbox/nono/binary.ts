@@ -30,7 +30,15 @@ const MIN_LINUX_KERNEL = [5, 13] as const;
  * (always available); Linux needs Landlock, added in kernel 5.13. Returns a
  * reason string when unsupported so the UI can explain why nono is unavailable.
  */
+let unavailable: string | null = null;
+
+/** Why this machine has no sandbox, where Ouijit was installed on it without a nono it could verify. */
+export function setSandboxUnavailable(reason: string): void {
+  unavailable = reason;
+}
+
 export function checkPlatformSupport(): { supported: boolean; reason?: string } {
+  if (unavailable) return { supported: false, reason: unavailable };
   if (process.platform === 'darwin') return { supported: true };
   if (process.platform !== 'linux') {
     return { supported: false, reason: 'nono supports macOS and Linux only' };

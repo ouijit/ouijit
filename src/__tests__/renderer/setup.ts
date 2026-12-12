@@ -114,6 +114,12 @@ const mockApi = {
   machines: {
     list: vi.fn().mockResolvedValue([]),
     setEnabled: vi.fn().mockResolvedValue([]),
+    add: vi.fn().mockResolvedValue([]),
+    install: vi.fn().mockResolvedValue([]),
+    trust: vi.fn().mockResolvedValue([]),
+    connect: vi.fn().mockResolvedValue([]),
+    loginCommand: vi.fn().mockResolvedValue({ command: 'ssh host', cwd: '/home' }),
+    setOption: vi.fn().mockResolvedValue([]),
     onChanged: vi.fn().mockReturnValue(() => {}),
   },
   chat: {

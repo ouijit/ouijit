@@ -128,6 +128,10 @@ export interface DriverProbe {
   version?: string;
   /** Why chat cannot run with what is installed, in words a person can act on. */
   problem?: string;
+  /** From the agent's own status command; absent where it has none, or would not say. */
+  loggedIn?: boolean;
+  /** The agent's own login, to run in a terminal on the machine it is on. */
+  login?: string;
 }
 
 export interface AgentDriver {

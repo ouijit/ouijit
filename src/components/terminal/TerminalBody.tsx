@@ -14,6 +14,8 @@ import { AskRunStrip } from '../waiting/AskView';
 import { useTerminalPanels } from './useTerminalPanels';
 import { MainPaneCorner, PanelBar } from './PanelTabs';
 import { terminalInstances } from './terminalRegistry';
+import { Icon } from './Icon';
+import { machineHostOf, useReachable } from '../../stores/machineStore';
 import type { TerminalPanel } from './panelTypes';
 
 interface TerminalBodyProps {
@@ -47,6 +49,7 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
   );
 
   const ops = useTerminalPanels(ptyId);
+  const online = useReachable(projectPath);
 
   const activePanel = panels.find((p) => p.id === activePanelId) ?? null;
   // The diff takes the panel slot while it is open rather than covering the
@@ -181,12 +184,21 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
           ) : (
             <XTermContainer
               ptyId={ptyId}
-              className={XTERM_CLASS}
+              className={`${XTERM_CLASS} ${online ? '' : 'opacity-60'}`}
               // Collapse padding too when hidden, so basis 0 means truly zero width.
               style={{ background: 'var(--color-terminal-bg)', ...(slotOpen && !split ? { padding: 0 } : {}) }}
             />
           )}
           {!page && surface === 'terminal' && <AskRunStrip ptyId={ptyId} />}
+          {!page && surface === 'terminal' && !online && (
+            <div
+              role="status"
+              className="absolute left-3 right-3 bottom-3 z-10 flex items-center gap-2 px-3 h-8 glass-bevel border border-bezel-panel rounded-[14px] bg-terminal-bg shadow-lg text-[13px] text-text-secondary"
+            >
+              <Icon name="plugs-connected" className="w-3.5 h-3.5 text-text-tertiary" />
+              {machineHostOf(projectPath)} is not connected
+            </div>
+          )}
         </div>
         {/* One pixel of cut, with a grab target either side of it — see
             `.pane-seam`. The target is lifted but the cut is not: the panel

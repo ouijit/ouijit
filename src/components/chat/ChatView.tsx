@@ -1,3 +1,5 @@
+import { openAgentLogin } from '../machines/machineActions';
+import { machineHostOf } from '../../stores/machineStore';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
@@ -64,14 +66,37 @@ function StatusLine({ info, cardId, quiet }: { info: ChatSessionInfo; cardId: st
           >
             {info.statusDetail ?? `${CHAT_AGENT_LABELS[info.agent]} stopped`}
           </span>
+          {info.agentLogin && <AgentLoginButton info={info} />}
           <button type="button" className="btn-secondary btn-compact shrink-0" onClick={() => void restart(info)}>
             Restart
           </button>
         </div>
       );
     default:
-      return null;
+      if (!info.agentLogin) return null;
+      return (
+        <div className="flex items-center gap-3 text-[13px] text-text-secondary">
+          <span className="flex-1">
+            {CHAT_AGENT_LABELS[info.agent]} is not logged in
+            {machineHostOf(info.projectPath) ? ` on ${machineHostOf(info.projectPath)}` : ''}.
+          </span>
+          <AgentLoginButton info={info} />
+        </div>
+      );
   }
+}
+
+function AgentLoginButton({ info }: { info: ChatSessionInfo }) {
+  const host = machineHostOf(info.projectPath);
+  return (
+    <button
+      type="button"
+      className="btn-secondary btn-compact shrink-0"
+      onClick={() => void openAgentLogin(info.projectPath, CHAT_AGENT_LABELS[info.agent], info.agentLogin!)}
+    >
+      {host ? `Log in on ${host}` : 'Log in'}
+    </button>
+  );
 }
 
 async function restart(info: ChatSessionInfo): Promise<void> {
@@ -180,7 +205,7 @@ export function ChatView({ cardId, surface = 'card' }: { cardId: string; surface
         className="chat-scrollable flex-1 min-h-0 overflow-y-auto overflow-x-hidden [overflow-anchor:none]"
       >
         <div ref={content} className="mx-auto max-w-[52rem] min-w-0 px-6 pt-14 pb-12 flex flex-col gap-3">
-          {surface === 'card' && top.length === 0 && info.status !== 'starting' && (
+          {surface === 'card' && top.length === 0 && !['starting', 'error', 'exited'].includes(info.status) && (
             <div className="text-sm text-text-tertiary">{CHAT_AGENT_LABELS[info.agent]} is ready.</div>
           )}
           <ChatTurns

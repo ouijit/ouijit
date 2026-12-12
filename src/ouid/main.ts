@@ -218,6 +218,13 @@ export async function runBridge(options: Omit<OuidOptions, 'version'>, start: ()
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }
+  // ssh sets this only for a connection that forwards the user's agent.
+  const agent = process.env.SSH_AUTH_SOCK;
+  if (agent) {
+    await connectSocket(socketPath)
+      .then((connection) => connection.invoke('ouid:agent-socket', [agent]).finally(() => connection.close()))
+      .catch(() => undefined);
+  }
   const socket = net.connect(socketPath);
   process.stdin.pipe(socket);
   socket.pipe(process.stdout);

@@ -3,6 +3,7 @@ import { terminalInstances } from './terminalRegistry';
 import { reconnectOrphanedSessions } from './terminalActions';
 import { reconnectChatSessions } from '../chat/chatActions';
 import { useAppStore } from '../../stores/appStore';
+import { listenForMachines } from '../../stores/machineStore';
 
 /**
  * Cards follow ouid across its restarts: a terminal it started again redraws
@@ -20,8 +21,7 @@ export function listenForReattach(): () => void {
     for (const id of Object.keys(useChatStore.getState().sessions)) void catchUpChat(id);
     void reconnectOrphanedSessions().then(() => reconnectChatSessions());
   });
-  // A machine that connects brings its projects, terminals and chats.
-  const offMachines = window.api.machines.onChanged(async () => {
+  const offMachines = listenForMachines(async () => {
     useAppStore.getState().setProjects(await window.api.refreshProjects());
     await reconnectOrphanedSessions();
     await reconnectChatSessions();

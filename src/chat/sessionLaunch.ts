@@ -29,6 +29,12 @@ const CARD_CHAT_FOLLOWS = `You follow the tasks and chats you start, open a chat
 
 Chat, Ouijit's main chat, may be the one driving you rather than the user, and reads your replies when it does. Either way, say what came of the work in your reply itself.`;
 
+class AgentLoggedOut extends Error {}
+
+/** How Claude Code, Codex, pi and opencode say they have no login to work with. */
+const LOGGED_OUT =
+  /not logged in|please run \/login|run `?codex login|invalid api key|authentication_error|unauthorized|\b401\b|no api key|credentials? (?:not found|missing)/i;
+
 export interface LaunchContext {
   probe: (agent: ChatAgentId) => Promise<DriverProbe>;
   spawn: (token: string, spawn: AgentSpawn) => Promise<AgentProcess>;
@@ -41,12 +47,15 @@ export async function launch(
 ): Promise<void> {
   const driver = getDriver(session.info.agent);
   const id = session.info.id;
-  session.emit({ type: 'session', patch: { status: 'starting', mcp: undefined } });
+  session.emit({ type: 'session', patch: { status: 'starting', mcp: undefined, agentLogin: undefined } });
+  let login: string | undefined;
   try {
     const probe = await context.probe(session.info.agent);
     if (!probe.installed || probe.problem) {
       throw new Error(probe.problem ?? `${driver.label} is not installed`);
     }
+    login = probe.login;
+    if (probe.loggedIn === false) throw new AgentLoggedOut(`${driver.label} is not logged in.`);
     session.emit({ type: 'session', patch: { agentVersion: probe.version } });
     const stored = new Map<string, string | undefined>();
     await Promise.all(
@@ -68,7 +77,7 @@ export async function launch(
       resume,
       ...(chosenMode && { mode: chosenMode }),
       spawn: (spawn) => context.spawn(token, spawn),
-      sink: driverSink(session, () => relaunch(session, context)),
+      sink: driverSink(session, () => relaunch(session, context), login),
       preferences: { piApprovals: settings.piApprovals, acpCommand: settings.acpCommand },
       instructions: [
         reference,
@@ -96,7 +105,11 @@ export async function launch(
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     chatLog.error('chat session failed to start', { id, agent: session.info.agent, error: detail });
-    session.emit({ type: 'session', patch: { status: 'error', statusDetail: detail } });
+    const loggedOut = error instanceof AgentLoggedOut || LOGGED_OUT.test(detail);
+    session.emit({
+      type: 'session',
+      patch: { status: 'error', statusDetail: detail, ...(loggedOut && login && { agentLogin: login }) },
+    });
     session.driver = null;
     revokeToken(id);
   }
@@ -153,10 +166,13 @@ export async function spawnAgent(
   return proc;
 }
 
-function driverSink(session: HostedSession, relaunchNow: () => Promise<void>): DriverSink {
+function driverSink(session: HostedSession, relaunchNow: () => Promise<void>, login?: string): DriverSink {
   const id = session.info.id;
   const sink: DriverSink = {
     node: (node) => {
+      if (login && node.kind === 'notice' && node.level === 'error' && LOGGED_OUT.test(node.text)) {
+        session.emit({ type: 'session', patch: { agentLogin: login } });
+      }
       if (session.info.retrying) session.emit({ type: 'session', patch: { retrying: null } });
       session.emit({ type: 'node', node: restamped(session.nodes, node) });
       // Pi reports nothing more once a compaction is done, so its landing ends the wait.
@@ -184,7 +200,9 @@ function driverSink(session: HostedSession, relaunchNow: () => Promise<void>): D
             ...(session.info.compacting && { compacting: null }),
             ...(session.info.retrying && { retrying: null }),
           }
-        : awaited;
+        : awaited.status === 'running' && session.info.agentLogin
+          ? { ...awaited, agentLogin: undefined }
+          : awaited;
       session.emit({ type: 'session', patch: next });
       if (next.status === 'exited' || next.status === 'error') {
         for (const node of settled(session.nodes)) session.emit({ type: 'node', node });

@@ -481,7 +481,8 @@ export interface IpcInvokeContract {
   'github:task-from-pr': { args: [projectPath: string, prNumber: number]; return: PromoteToTaskResult };
 
   // ── Chat ─────────────────────────────────────────────────────────────
-  'chat:probe': { args: [agent: ChatAgentId]; return: DriverProbe };
+  /** On the machine `projectPath` is on; `fresh` skips the answer kept from the last minute. */
+  'chat:probe': { args: [agent: ChatAgentId, projectPath?: string, fresh?: boolean]; return: DriverProbe };
   'chat:start': { args: [options: ChatStartOptions]; return: ChatSnapshot };
   'chat:snapshot': { args: [id: string]; return: ChatSnapshot | null };
   /** Sessions running in the main process, for a reloaded window to put their cards back. */
@@ -568,6 +569,25 @@ export interface IpcInvokeContract {
   'ouid:api': { args: [call: import('../types').ForwardedCall]; return: import('../types').ForwardedAnswer };
   'machines:list': { args: []; return: import('../types').MachineInfo[] };
   'machines:set-enabled': { args: [host: string, enabled: boolean]; return: import('../types').MachineInfo[] };
+  /** A target typed in as `user@host:port`, turned on. */
+  'machines:add': { args: [target: string]; return: import('../types').MachineInfo[] };
+  /** Copy this computer's ouid there: the first time, or an update of an older one, drained. */
+  'machines:install': { args: [host: string]; return: import('../types').MachineInfo[] };
+  /** Trust the ouid that now answers there in place of the one trusted before. */
+  'machines:trust': { args: [host: string]; return: import('../types').MachineInfo[] };
+  'machines:connect': { args: [host: string]; return: import('../types').MachineInfo[] };
+  /** The ssh command that logs in once for every connection to it, run in a terminal here. */
+  'machines:login-command': { args: [host: string]; return: { command: string; cwd: string } };
+  'machines:set-option': {
+    args: [host: string, option: import('../types').MachineOption, on: boolean];
+    return: import('../types').MachineInfo[];
+  };
+  /** On a machine's own ouid: whether it keeps running after logout, and the command that would make it. */
+  'ouid:linger': { args: []; return: { keeps: boolean; command?: string } };
+  /** On a machine's own ouid: start it when the machine boots, or stop doing so. */
+  'ouid:start-at-boot': { args: [on: boolean]; return: void };
+  /** On a machine's own ouid: an SSH agent a connection brought, for its terminals and chats to use. */
+  'ouid:agent-socket': { args: [socket: string]; return: void };
   'card:states': { args: []; return: Record<string, import('../types').CardState> };
   'decisions:decide': { args: [id: string, choice: DecisionChoice]; return: boolean };
 }

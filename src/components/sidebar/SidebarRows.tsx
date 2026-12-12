@@ -16,6 +16,7 @@ import { renameTerminal } from '../terminal/terminalActions';
 import { trashProjectChat } from '../chat/chatActions';
 import { loadTasks, useProjectConfig } from '../../stores/projectDataStore';
 import { useExperimentalStore } from '../../stores/experimentalStore';
+import { machineHostOf, useReachable } from '../../stores/machineStore';
 
 import { Icon } from '../terminal/Icon';
 import { StatusGlyph } from '../terminal/StatusDot';
@@ -66,6 +67,11 @@ export function homeRelative(path: string): string {
 
 function projectNameOf(projects: Project[], projectPath: string): string {
   return projects.find((p) => p.path === projectPath)?.name ?? homeRelative(projectPath);
+}
+
+function whereFrom(projectName: string, projectPath: string): string {
+  const host = machineHostOf(projectPath);
+  return host ? `${projectName} · ${host}` : projectName;
 }
 
 export function useProjectName(projectPath: string): string {
@@ -128,6 +134,7 @@ interface RowProps {
   /** Swaps the title for a field, prefilled, until committed or cancelled. */
   rename?: Rename;
   ptyId?: string;
+  offline?: boolean;
 }
 
 export interface Rename {
@@ -234,6 +241,7 @@ export function SidebarRow({
   onContextMenu,
   rename,
   ptyId,
+  offline = false,
 }: RowProps) {
   const ref = useRevealed(selected);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -241,8 +249,9 @@ export function SidebarRow({
   // tooltip of its own, opens the row too; the button's click bubbles to it.
   return (
     <div
-      className={`group/row relative ${ROW} ${selected ? ROW_SELECTED : ROW_IDLE} cursor-default select-none`}
+      className={`group/row relative ${ROW} ${selected ? ROW_SELECTED : ROW_IDLE} cursor-default select-none ${offline ? 'opacity-60' : ''}`}
       data-sidebar-row
+      data-offline={offline || undefined}
       data-selected={selected || undefined}
       data-pty-id={ptyId}
       onClick={onClick}
@@ -327,6 +336,7 @@ interface TerminalRowProps {
   onClick: (e: React.MouseEvent) => void;
   onContextMenu?: (e: React.MouseEvent) => void;
   rename?: Rename;
+  offline?: boolean;
 }
 
 function TerminalRow({
@@ -341,6 +351,7 @@ function TerminalRow({
   onClick,
   onContextMenu,
   rename,
+  offline,
 }: TerminalRowProps) {
   const display = useTerminalStore((s) => s.displayStates[ptyId]);
   const unread = useWantsYou(ptyId);
@@ -362,6 +373,7 @@ function TerminalRow({
       onClick={onClick}
       onContextMenu={onContextMenu}
       rename={rename}
+      offline={offline}
     />
   );
 }
@@ -405,6 +417,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
   const { projectPath, task } = group;
   const ownStack = stackOf({ ptyId: '', projectPath, taskId: group.taskId });
   const projectName = useProjectName(projectPath);
+  const online = useReachable(projectPath);
   const displays = useTerminalStore(useShallow((s) => group.ptyIds.map((id) => s.displayStates[id])));
   const asking = useAsking();
   const anyUnread = useTerminalStore((s) => group.ptyIds.some((id) => wantsYou(s, id, asking)));
@@ -417,7 +430,8 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
 
   const taskTitle = task?.name || displays[0]?.label || 'Untitled';
   const icon = task ? <StageIcon status={task.status} /> : <Icon name="terminal-window" className="w-3.5 h-3.5" />;
-  const detail = underTag ? projectName : null;
+  const detail = underTag ? whereFrom(projectName, projectPath) : null;
+  const offline = underTag && !online;
 
   const menuItems = (ptyId: string | null): ContextMenuEntry[] => {
     const items: ContextMenuEntry[] = task
@@ -484,6 +498,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
           tooltip={rowTooltip(taskTitle, projectName, 'No terminal open')}
           bright={false}
           faint
+          offline={offline}
           onClick={pick(at, () => void openTaskTerminal(projectPath, task, undefined, { stack: ownStack }))}
           onContextMenu={rowMenu(at, openMenu(null))}
           rename={commitAndClose(taskRename)}
@@ -494,6 +509,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
           title={() => taskTitle}
           icon={icon}
           detail={detail}
+          offline={offline}
           shown={shown}
           selected={onScreen.includes(group.ptyIds[0])}
           now={now}
@@ -512,6 +528,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
               unread={anyUnread}
               selected={group.ptyIds.every((id) => onScreen.includes(id))}
               detail={detail}
+              offline={offline}
               onClick={pick(at, () => {
                 const { order } = useTerminalStore.getState();
                 const latest = order.find((id) => group.ptyIds.includes(id)) ?? group.ptyIds[0];
@@ -528,6 +545,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
               title={(d) => d.lastOscTitle || d.label}
               mono
               icon={<span className="font-mono text-xs opacity-45">└</span>}
+              offline={offline}
               shown={shown}
               selected={onScreen.includes(ptyId)}
               now={now}
@@ -675,13 +693,19 @@ function ShellRow({ ptyId, underTag, shown, onScreen, now, at, pick, rowMenu }: 
   const [renaming, setRenaming] = useState(false);
   const [tagging, setTagging] = useState<{ x: number; y: number } | null>(null);
   const chat = useTerminalStore((s) => s.displayStates[ptyId]?.surface === 'chat');
+  const online = useReachable(useTerminalStore((s) => s.displayStates[ptyId]?.projectPath));
   return (
     <>
       <TerminalRow
         ptyId={ptyId}
         title={(d) => d.label || 'Shell'}
         icon={<Icon name={chat ? 'chat-circle' : 'terminal-window'} className="w-3.5 h-3.5 text-text-tertiary" />}
-        detail={underTag ? (d) => projectNameOf(useAppStore.getState().projects, d.projectPath) : undefined}
+        detail={
+          underTag
+            ? (d) => whereFrom(projectNameOf(useAppStore.getState().projects, d.projectPath), d.projectPath)
+            : undefined
+        }
+        offline={underTag && !online}
         shown={shown}
         selected={onScreen.includes(ptyId)}
         now={now}

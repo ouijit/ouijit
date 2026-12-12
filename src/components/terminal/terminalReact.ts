@@ -33,6 +33,7 @@ import { parseOsc133ExitCodes } from './osc133';
 import type { TerminalPanel, RunnerPanel, BrowserPanel } from './panelTypes';
 import { terminalInstances } from './terminalRegistry';
 import type { AskRunChild, RegisteredTerminal, RunnerPanelScript } from './terminalTypes';
+import { reachable, useMachineStore } from '../../stores/machineStore';
 
 // ── Idle fallback timer constants ────────────────────────────────────
 const IDLE_FALLBACK_MS = 3000;
@@ -538,7 +539,7 @@ export class OuijitTerminal implements RegisteredTerminal {
     this.xterm.loadAddon(new WebLinksAddon(openClickedLink, { urlRegex: LINK_PATTERN }));
 
     setupTerminalAppHotkeys(this.xterm, (data) => {
-      if (this.ptyId) window.api.pty.write(this.ptyId, data);
+      if (this.ptyId && this.reachable()) window.api.pty.write(this.ptyId, data);
     });
 
     // Minimal: React owns the card chrome around this.
@@ -1092,10 +1093,14 @@ export class OuijitTerminal implements RegisteredTerminal {
     this.maybeScheduleAutoClose(exitCode);
   }
 
+  private reachable(): boolean {
+    return reachable(this.projectPath, useMachineStore.getState().machines);
+  }
+
   private wireInputForwarding(): void {
     this.xterm.onData((data) => {
       const input = dropUnmeasuredMouseReports(data);
-      if (this.ptyId && input) {
+      if (this.ptyId && input && this.reachable()) {
         window.api.pty.write(this.ptyId, input);
       }
     });

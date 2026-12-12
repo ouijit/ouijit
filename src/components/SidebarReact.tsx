@@ -48,6 +48,8 @@ import { LIST_TITLES, usePanelStore, type PanelList } from '../stores/panelStore
 import { groupByTag, groupByTask } from './sidebar/sidebarTree';
 import { sidebarShownNow, useSidebarShown } from './sidebar/sidebarShown';
 import { useHomeChatStore } from '../stores/homeChatStore';
+import { machineHostOf, useMachineStore, useReachable } from '../stores/machineStore';
+import { MachineHeader } from './sidebar/MachineHeader';
 import { deleteHomeChat, newHomeChat, openHomeChat } from './chat/homeChatActions';
 import { useWaitingCount } from './waiting/WaitingArea';
 import {
@@ -531,27 +533,53 @@ function ProjectsTree({ onCloneSelect }: { onCloneSelect: (projectPath: string) 
     [orderedPaths],
   );
 
+  const machines = useMachineStore((s) => s.machines);
+  const sections = useMemo(() => {
+    const hosts: (string | null)[] = [null, ...machines.filter((m) => m.enabled).map((m) => m.host)];
+    const byHost = new Map<string | null, { paths: string[]; cloning: string[]; unregistered: string[] }>();
+    const section = (host: string | null) => {
+      if (!byHost.has(host)) {
+        byHost.set(host, { paths: [], cloning: [], unregistered: [] });
+        if (!hosts.includes(host)) hosts.push(host);
+      }
+      return byHost.get(host)!;
+    };
+    for (const host of hosts) section(host);
+    for (const path of orderedPaths) section(machineHostOf(path)).paths.push(path);
+    for (const path of cloningPaths) section(machineHostOf(path)).cloning.push(path);
+    for (const path of unregistered) section(machineHostOf(path)).unregistered.push(path);
+    return hosts.map((host) => ({ host, ...byHost.get(host)! }));
+  }, [machines, orderedPaths, cloningPaths, unregistered]);
+  const withHeaders = sections.length > 1;
+
   return (
     <div className="flex flex-col gap-1.5">
-      {orderedPaths.length === 0 && cloningPaths.length === 0 && unregistered.length === 0 && (
+      {orderedPaths.length === 0 && cloningPaths.length === 0 && unregistered.length === 0 && !withHeaders && (
         <p className="px-2.5 py-1 text-[12.5px] leading-snug text-text-tertiary">
           No projects yet. Add one to list its tasks and terminals here.
         </p>
       )}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-        <SortableContext items={orderedPaths} strategy={verticalListSortingStrategy}>
-          {orderedPaths.map((path) => {
-            const project = projectMap.get(path);
-            return project ? <ProjectGroup key={path} project={project} /> : null;
-          })}
-        </SortableContext>
+        {sections.map(({ host, paths, cloning, unregistered: loose }) => (
+          <div key={host ?? ''} className="flex flex-col gap-1.5" data-machine-section={host ?? 'local'}>
+            {withHeaders && (
+              <MachineHeader host={host} machine={host ? machines.find((m) => m.host === host) : undefined} />
+            )}
+            <SortableContext items={paths} strategy={verticalListSortingStrategy}>
+              {paths.map((path) => {
+                const project = projectMap.get(path);
+                return project ? <ProjectGroup key={path} project={project} /> : null;
+              })}
+            </SortableContext>
+            {cloning.map((path) => (
+              <CloneRow key={path} projectPath={path} onSelect={() => onCloneSelect(path)} />
+            ))}
+            {loose.map((path) => (
+              <PathGroup key={path} path={path} />
+            ))}
+          </div>
+        ))}
       </DndContext>
-      {cloningPaths.map((path) => (
-        <CloneRow key={path} projectPath={path} onSelect={() => onCloneSelect(path)} />
-      ))}
-      {unregistered.map((path) => (
-        <PathGroup key={path} path={path} />
-      ))}
     </div>
   );
 }
@@ -658,6 +686,7 @@ function ProjectGroup({ project }: { project: Project }) {
   const chatEnabled = useHomeChatStore((s) => s.enabled);
   const earlierChats = useChatStore((s) => s.cardChats[project.path]);
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: project.path });
+  const online = useReachable(project.path);
 
   // Everything the row's own buttons do not: the other pages, a shell, and removal.
   const overflowPages: ProjectPage[] = [...(flags.analysis ? (['analysis'] as const) : []), 'settings'];
@@ -712,7 +741,8 @@ function ProjectGroup({ project }: { project: Project }) {
     <div
       ref={setNodeRef}
       className="flex flex-col"
-      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1 }}
+      data-offline={online ? undefined : true}
+      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : online ? 1 : 0.6 }}
     >
       <GroupHeader
         groupKey={project.path}
@@ -833,8 +863,9 @@ function CloneRow({ projectPath, onSelect }: { projectPath: string; onSelect: ()
 function PathGroup({ path }: { path: string }) {
   const ptyIds = useTerminalsAt(path);
   const [collapsed] = useGroupCollapsed(path);
+  const online = useReachable(path);
   return (
-    <div className="flex flex-col">
+    <div className={`flex flex-col ${online ? '' : 'opacity-60'}`} data-offline={online ? undefined : true}>
       <GroupHeader
         groupKey={path}
         name={homeRelative(path)}

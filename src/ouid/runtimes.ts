@@ -63,15 +63,7 @@ export async function nodeFor(target: Target, version = process.versions.node): 
     ? `https://unofficial-builds.nodejs.org/download/release/v${version}`
     : `https://nodejs.org/dist/v${version}`;
   const file = `node-v${version}-${flavor}.tar.gz`;
-  const sums = (await download(`${base}/SHASUMS256.txt`)).toString('utf8');
-  const expected = sums
-    .split('\n')
-    .find((line) => line.trim().endsWith(` ${file}`))
-    ?.split(/\s+/)[0];
-  if (!expected) throw new Error(`No Node ${version} for ${flavor}`);
-  const archive = await download(`${base}/${file}`);
-  if (createHash('sha256').update(archive).digest('hex') !== expected) throw new Error(`${file} failed its checksum`);
-  unpack(archive, dir, 1);
+  unpack(await verified(base, 'SHASUMS256.txt', file), dir, 1);
   return binary;
 }
 
@@ -91,16 +83,34 @@ export async function koffiFor(target: Target, version: string): Promise<string>
   return dir;
 }
 
-/** nono for the target at `version`, from its GitHub release. nono builds Linux for glibc only. */
-export async function nonoFor(target: Target, version: string): Promise<string | null> {
-  if (target.musl) return null;
-  const triple = `${target.arch === 'x64' ? 'x86_64' : 'aarch64'}-${target.os === 'darwin' ? 'apple-darwin' : 'unknown-linux-gnu'}`;
+/** The sha256 a release's checksum file gives for `file`. */
+function checksumOf(sums: string, file: string): string | undefined {
+  return sums
+    .split('\n')
+    .find((line) => line.trim().endsWith(` ${file}`))
+    ?.split(/\s+/)[0];
+}
+
+async function verified(base: string, sumsFile: string, file: string): Promise<Buffer> {
+  const expected = checksumOf((await download(`${base}/${sumsFile}`)).toString('utf8'), file);
+  if (!expected) throw new Error(`No checksum published for ${file}`);
+  const archive = await download(`${base}/${file}`);
+  if (createHash('sha256').update(archive).digest('hex') !== expected) throw new Error(`${file} failed its checksum`);
+  return archive;
+}
+
+/**
+ * nono for the target at `version`, from its GitHub release, checked against
+ * the release's SHA256SUMS. nono builds musl for x86_64 only.
+ */
+export async function nonoFor(target: Target, version: string): Promise<string> {
+  if (target.musl && target.arch !== 'x64') throw new Error('nono has no build for musl on arm64');
+  const libc = target.musl ? 'musl' : 'gnu';
+  const triple = `${target.arch === 'x64' ? 'x86_64' : 'aarch64'}-${target.os === 'darwin' ? 'apple-darwin' : `unknown-linux-${libc}`}`;
   const dir = cacheDir(`nono-v${version}-${triple}`);
   const binary = path.join(dir, 'nono');
   if (fs.existsSync(binary)) return binary;
-  const archive = await download(
-    `https://github.com/nolabs-ai/nono/releases/download/v${version}/nono-v${version}-${triple}.tar.gz`,
-  );
-  unpack(archive, dir, 0);
+  const base = process.env.OUIJIT_NONO_RELEASES ?? 'https://github.com/nolabs-ai/nono/releases/download';
+  unpack(await verified(`${base}/v${version}`, 'SHA256SUMS.txt', `nono-v${version}-${triple}.tar.gz`), dir, 0);
   return binary;
 }

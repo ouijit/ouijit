@@ -209,16 +209,47 @@ export interface CardState {
   chat?: boolean;
 }
 
-export type MachineStatus = 'connecting' | 'installing' | 'connected' | 'unsupported' | 'offline';
+/**
+ * `idle`: on, and dialed only once something needs it. `needs_install`: no
+ * Ouijit there, waiting for the user to agree to copy it. `needs_update`: its
+ * ouid speaks another protocol generation. `rebuilt`: a different ouid answers
+ * than the one first trusted there.
+ */
+export type MachineStatus =
+  | 'idle'
+  | 'connecting'
+  | 'installing'
+  | 'connected'
+  | 'needs_install'
+  | 'needs_update'
+  | 'needs_login'
+  | 'rebuilt'
+  | 'unreachable'
+  | 'unsupported';
 
 export interface MachineInfo {
+  /** An ~/.ssh/config Host, or a target typed in as `user@host:port`. */
   host: string;
   enabled: boolean;
+  /** Typed in rather than found in ~/.ssh/config. */
+  added: boolean;
   status: MachineStatus | null;
   detail?: string;
-  /** Connected, with something the user should know about the machine. */
-  warning?: string;
+  /** The ouid running there. */
+  version?: string;
+  /** What installing would copy there, for the user to agree to. */
+  installs?: string;
+  /** Older than this computer's, and compatible: it runs on until the user updates it. */
+  update?: { from: string; to: string };
+  /** On Linux, where its ouid ends at logout: the command that keeps it running. */
+  linger?: string;
+  /** Why nothing sandboxed starts there: no nono could be verified for it. */
+  noSandbox?: string;
+  forwardAgent: boolean;
+  startAtBoot: boolean;
 }
+
+export type MachineOption = 'forwardAgent' | 'startAtBoot';
 
 /** An API call one ouid hands another, about a session or project on that one's machine. */
 export interface ForwardedCall {
@@ -402,7 +433,7 @@ export interface PtyAPI {
 }
 
 export interface ChatAPI {
-  probe(agent: ChatAgentId): Promise<DriverProbe>;
+  probe(agent: ChatAgentId, projectPath?: string, fresh?: boolean): Promise<DriverProbe>;
   start(options: ChatStartOptions): Promise<ChatSnapshot>;
   snapshot(id: string): Promise<ChatSnapshot | null>;
   listLive(): Promise<ChatSessionInfo[]>;
@@ -677,6 +708,12 @@ export interface ElectronAPI {
   machines: {
     list(): Promise<MachineInfo[]>;
     setEnabled(host: string, enabled: boolean): Promise<MachineInfo[]>;
+    add(target: string): Promise<MachineInfo[]>;
+    install(host: string): Promise<MachineInfo[]>;
+    trust(host: string): Promise<MachineInfo[]>;
+    connect(host: string): Promise<MachineInfo[]>;
+    loginCommand(host: string): Promise<{ command: string; cwd: string }>;
+    setOption(host: string, option: MachineOption, on: boolean): Promise<MachineInfo[]>;
     onChanged(callback: (machines: MachineInfo[]) => void): () => void;
   };
   cards: {

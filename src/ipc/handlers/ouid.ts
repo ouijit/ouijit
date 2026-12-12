@@ -5,10 +5,20 @@ import { answerRelay } from '../../ouid/linearRelay';
 import { issueCommandToken, issueToken } from '../../apiAuth';
 import { onPtyExit } from '../../ptyManager';
 import { cardStates, forgetCard, setCardState } from '../../ouid/cards';
-import { machineList, MACHINES_KEY, syncMachines } from '../../ouid/machines';
+import {
+  addMachine,
+  connectMachine,
+  installMachine,
+  machineList,
+  machineLoginCommand,
+  setMachineEnabled,
+  setMachineOption,
+  trustMachine,
+} from '../../ouid/machines';
+import { linger, startAtBoot } from '../../ouid/hostSetup';
+import { registerAgentSocket } from '../../sshAgent';
 import { getProjectList } from '../../projectList';
 import { getWorktreesRoot } from '../../paths';
-import { getGlobalSetting, setGlobalSetting } from '../../db';
 import * as os from 'node:os';
 import { isDraining, restartOuid, shutdownOuid, stopForUpdate } from '../../ouid/drain';
 
@@ -43,13 +53,16 @@ export function registerOuidHandlers(): void {
   );
   typedHandle('linear:relay-answer', (id, answer) => answerRelay(id, answer));
   typedHandle('machines:list', () => machineList());
-  typedHandle('machines:set-enabled', async (host, enabled) => {
-    const current = JSON.parse((await getGlobalSetting(MACHINES_KEY)) || '[]') as string[];
-    const next = enabled ? [...new Set([...current, host])] : current.filter((name) => name !== host);
-    await setGlobalSetting(MACHINES_KEY, JSON.stringify(next));
-    await syncMachines();
-    return machineList();
-  });
+  typedHandle('machines:set-enabled', setMachineEnabled);
+  typedHandle('machines:add', addMachine);
+  typedHandle('machines:install', installMachine);
+  typedHandle('machines:trust', trustMachine);
+  typedHandle('machines:connect', connectMachine);
+  typedHandle('machines:login-command', machineLoginCommand);
+  typedHandle('machines:set-option', setMachineOption);
+  typedHandle('ouid:linger', linger);
+  typedHandle('ouid:start-at-boot', startAtBoot);
+  typedHandle('ouid:agent-socket', registerAgentSocket);
   typedOn('card:set-state', (id, state) => setCardState(id, state));
   onPtyExit((ptyId) => forgetCard(ptyId));
   if (process.env.OUIJIT_E2E === '1') {

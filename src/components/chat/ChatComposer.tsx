@@ -15,6 +15,7 @@ import { McpChip } from './McpServers';
 import { growToFit, useFitOnResize } from '../../hooks/useAutoResize';
 import { useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
+import { machineHostOf, useReachable } from '../../stores/machineStore';
 import { openAgentTerminal, sendChat } from './chatActions';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
 import { commandMenu, type MenuItem } from '../../chat/commandMenu';
@@ -368,6 +369,7 @@ export function ChatComposer({
   const busy = info.status === 'running' || info.status === 'awaiting';
   // A message sent while the agent starts waits for it in the host, so only a stopped agent refuses one.
   const ready = info.status !== 'error' && info.status !== 'exited';
+  const online = useReachable(info.projectPath);
   const caps = info.capabilities;
 
   useEffect(() => {
@@ -402,7 +404,7 @@ export function ChatComposer({
 
   const send = async (override?: string) => {
     const text = (override ?? draft).trim();
-    if ((!text && attachments.length === 0) || !ready) return;
+    if ((!text && attachments.length === 0) || !ready || !online) return;
     const command = parseSlashCommand(text, info.commands, info.agent);
     if (command?.kind === 'terminal') {
       setTerminalCommand(command.name);
@@ -618,6 +620,15 @@ export function ChatComposer({
           </button>
         </div>
       )}
+      {!online && (
+        <div
+          role="status"
+          className="flex items-center gap-2 px-3 h-8 border-b border-separator text-[13px] text-text-secondary"
+        >
+          <Icon name="plugs-connected" className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
+          <span className="flex-1 min-w-0 truncate">{machineHostOf(info.projectPath)} is not connected</span>
+        </div>
+      )}
       {attachments.length > 0 && (
         <div className="flex flex-wrap items-end gap-2 px-3 pt-3">
           {attachments.map((attachment, index) => (
@@ -686,7 +697,7 @@ export function ChatComposer({
         <button
           type="button"
           aria-label="Send"
-          disabled={!ready || (!draft.trim() && attachments.length === 0)}
+          disabled={!ready || !online || (!draft.trim() && attachments.length === 0)}
           className="p-1.5 rounded-full bg-accent text-accent-ink disabled:opacity-30 transition-opacity duration-100"
           onClick={() => void send()}
         >
