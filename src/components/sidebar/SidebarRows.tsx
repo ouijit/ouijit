@@ -16,7 +16,8 @@ import { renameTerminal } from '../terminal/terminalActions';
 import { trashProjectChat } from '../chat/chatActions';
 import { loadTasks, useProjectConfig } from '../../stores/projectDataStore';
 import { useExperimentalStore } from '../../stores/experimentalStore';
-import { machineHostOf, useReachable } from '../../stores/machineStore';
+import { machineHostOf, useMachineStore, useReachable } from '../../stores/machineStore';
+import { machineNameOf } from '../machines/machineState';
 
 import { Icon } from '../terminal/Icon';
 import { StatusGlyph } from '../terminal/StatusDot';
@@ -70,8 +71,9 @@ function projectNameOf(projects: Project[], projectPath: string): string {
 }
 
 function whereFrom(projectName: string, projectPath: string): string {
-  const host = machineHostOf(projectPath);
-  return host ? `${projectName} · ${host}` : projectName;
+  return machineHostOf(projectPath)
+    ? `${projectName} · ${machineNameOf(projectPath, useMachineStore.getState().machines)}`
+    : projectName;
 }
 
 export function useProjectName(projectPath: string): string {

@@ -17,6 +17,7 @@
  *   empty   grouped browse, led by the places you actually return to.
  */
 
+import { useMachineStore } from '../stores/machineStore';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAppStore } from '../stores/appStore';
@@ -47,7 +48,7 @@ const EXIT_MS = 200;
 
 const GROUP_ORDER: PaletteKind[] = ['chat', 'terminal', 'project', 'task', 'pull', 'issue'];
 
-type GroupKey = 'results' | 'recent' | PaletteKind;
+type GroupKey = 'results' | 'working' | 'recent' | PaletteKind;
 
 interface RankedItem {
   item: PaletteItem;
@@ -225,6 +226,7 @@ function PaletteBody({ visible }: { visible: boolean }) {
     return [...linearGroups.triage, ...linearGroups.started, ...linearGroups.assigned, ...linearGroups.cycle];
   }, [linearEnabled, linearGroups]);
 
+  const machines = useMachineStore((s) => s.machines);
   const items = useMemo(
     () =>
       buildPaletteItems({
@@ -237,6 +239,7 @@ function PaletteBody({ visible }: { visible: boolean }) {
         pullRequests,
         linearIssues,
         chats,
+        machines,
       }),
     [
       projects,
@@ -248,6 +251,7 @@ function PaletteBody({ visible }: { visible: boolean }) {
       pullRequests,
       linearIssues,
       chats,
+      machines,
     ],
   );
 
@@ -288,8 +292,15 @@ function PaletteBody({ visible }: { visible: boolean }) {
     }
 
     const result: Group[] = [];
-    const recentKeys = new Set<string>();
+    const working: RankedItem[] = parents
+      .filter((item) => item.working)
+      .sort((a, b) => (a.working === b.working ? a.order - b.order : a.working === 'thinking' ? -1 : 1))
+      .map((item): RankedItem => ({ item, match: null, score: 0 }));
+    if (working.length > 0)
+      result.push({ key: 'working', title: 'Working now', rows: withChildren(working), hidden: 0 });
+    const recentKeys = new Set<string>(working.map((entry) => entry.item.key));
     const recent: RankedItem[] = parents
+      .filter((item) => !recentKeys.has(item.key))
       .map((item): RankedItem => ({ item, match: null, score: frecencyBoost(frecency[item.key], openedAt) }))
       .filter((entry) => entry.score > 0)
       .sort((a, b) => b.score - a.score)

@@ -15,7 +15,8 @@ import { McpChip } from './McpServers';
 import { growToFit, useFitOnResize } from '../../hooks/useAutoResize';
 import { useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
-import { machineHostOf, useReachable } from '../../stores/machineStore';
+import { useMachineStore, useReachable } from '../../stores/machineStore';
+import { machineNameOf, useDimmed } from '../machines/machineState';
 import { openAgentTerminal, sendChat } from './chatActions';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
 import { commandMenu, type MenuItem } from '../../chat/commandMenu';
@@ -370,6 +371,8 @@ export function ChatComposer({
   // A message sent while the agent starts waits for it in the host, so only a stopped agent refuses one.
   const ready = info.status !== 'error' && info.status !== 'exited';
   const online = useReachable(info.projectPath);
+  const away = useDimmed(info.projectPath);
+  const machineName = useMachineStore((s) => machineNameOf(info.projectPath, s.machines));
   const caps = info.capabilities;
 
   useEffect(() => {
@@ -620,15 +623,6 @@ export function ChatComposer({
           </button>
         </div>
       )}
-      {!online && (
-        <div
-          role="status"
-          className="flex items-center gap-2 px-3 h-8 border-b border-separator text-[13px] text-text-secondary"
-        >
-          <Icon name="plugs-connected" className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
-          <span className="flex-1 min-w-0 truncate">{machineHostOf(info.projectPath)} is not connected</span>
-        </div>
-      )}
       {attachments.length > 0 && (
         <div className="flex flex-wrap items-end gap-2 px-3 pt-3">
           {attachments.map((attachment, index) => (
@@ -644,8 +638,8 @@ export function ChatComposer({
         ref={textarea}
         rows={1}
         value={draft}
-        disabled={!ready}
-        placeholder={ready ? 'Send a message' : ''}
+        disabled={!ready || away}
+        placeholder={away ? `You can send messages when ${machineName} is back.` : ready ? 'Send a message' : ''}
         aria-label="Message"
         className="block w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm text-text-primary placeholder:text-text-tertiary outline-none min-h-14 max-h-60 overflow-y-auto"
         onChange={(event) => {

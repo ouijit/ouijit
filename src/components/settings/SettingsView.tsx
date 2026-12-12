@@ -50,6 +50,11 @@ const useSections = create<{ app: AppSection; project: ProjectSection }>()(() =>
   project: 'General',
 }));
 
+export function openAppSettings(section: AppSection): void {
+  useSections.setState({ app: section });
+  useAppStore.getState().select({ kind: 'app-settings' });
+}
+
 /** The project the Project sections are about while App is shown: the last one looked at. */
 function useNavProject(scopePath: string | null): string | null {
   const projects = useAppStore((s) => s.projects);

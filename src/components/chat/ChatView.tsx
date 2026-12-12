@@ -1,5 +1,6 @@
 import { openAgentLogin } from '../machines/machineActions';
 import { machineHostOf } from '../../stores/machineStore';
+import { useDimmed } from '../machines/machineState';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
@@ -172,6 +173,7 @@ export function ChatView({ cardId, surface = 'card' }: { cardId: string; surface
   );
 
   const info = session?.info;
+  const stale = useDimmed(info?.projectPath);
   const editing = useChatStore((s) => s.editing[cardId]);
   const bar = useBackgroundBar(cardId, info?.background ?? NO_TASKS, nodes ?? NO_NODES);
   const context: NodeContext = useMemo(
@@ -204,7 +206,10 @@ export function ChatView({ cardId, surface = 'card' }: { cardId: string; surface
         onScroll={onScroll}
         className="chat-scrollable flex-1 min-h-0 overflow-y-auto overflow-x-hidden [overflow-anchor:none]"
       >
-        <div ref={content} className="mx-auto max-w-[52rem] min-w-0 px-6 pt-14 pb-12 flex flex-col gap-3">
+        <div
+          ref={content}
+          className={`mx-auto max-w-[52rem] min-w-0 px-6 pt-14 pb-12 flex flex-col gap-3 ${stale ? 'opacity-55' : ''}`}
+        >
           {surface === 'card' && top.length === 0 && !['starting', 'error', 'exited'].includes(info.status) && (
             <div className="text-sm text-text-tertiary">{CHAT_AGENT_LABELS[info.agent]} is ready.</div>
           )}

@@ -116,6 +116,8 @@ import arrowBendUpLeft from '@phosphor-icons/core/assets/regular/arrow-bend-up-l
 import clockCounterClockwise from '@phosphor-icons/core/assets/regular/clock-counter-clockwise.svg?raw';
 import shieldCheck from '@phosphor-icons/core/assets/regular/shield-check.svg?raw';
 import desktop from '@phosphor-icons/core/assets/regular/desktop.svg?raw';
+import wifiSlash from '@phosphor-icons/core/assets/regular/wifi-slash.svg?raw';
+import key from '@phosphor-icons/core/assets/regular/key.svg?raw';
 
 const iconsLog = log.scope('icons');
 
@@ -229,6 +231,8 @@ export const iconMap: Record<string, string> = {
   'clock-counter-clockwise': clockCounterClockwise,
   'shield-check': shieldCheck,
   desktop: desktop,
+  'wifi-slash': wifiSlash,
+  key: key,
 };
 
 /**

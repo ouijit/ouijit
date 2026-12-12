@@ -14,8 +14,8 @@ import { AskRunStrip } from '../waiting/AskView';
 import { useTerminalPanels } from './useTerminalPanels';
 import { MainPaneCorner, PanelBar } from './PanelTabs';
 import { terminalInstances } from './terminalRegistry';
-import { Icon } from './Icon';
-import { machineHostOf, useReachable } from '../../stores/machineStore';
+import { useReachable } from '../../stores/machineStore';
+import { MachineBar } from '../machines/MachineBar';
 import type { TerminalPanel } from './panelTypes';
 
 interface TerminalBodyProps {
@@ -161,6 +161,7 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
 
   return (
     <div className="relative flex flex-col flex-1 min-h-0 overflow-hidden">
+      {!page && <MachineBar path={projectPath} className="shrink-0 mx-3 mt-3 mb-1" />}
       <div
         ref={rowRef}
         className={`relative flex-1 flex flex-row min-h-0 ${page && slotOpen ? `pr-4 pb-4 pt-1 ${split ? '' : 'pl-4'}` : 'overflow-hidden'}`}
@@ -190,15 +191,6 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
             />
           )}
           {!page && surface === 'terminal' && <AskRunStrip ptyId={ptyId} />}
-          {!page && surface === 'terminal' && !online && (
-            <div
-              role="status"
-              className="absolute left-3 right-3 bottom-3 z-10 flex items-center gap-2 px-3 h-8 glass-bevel border border-bezel-panel rounded-[14px] bg-terminal-bg shadow-lg text-[13px] text-text-secondary"
-            >
-              <Icon name="plugs-connected" className="w-3.5 h-3.5 text-text-tertiary" />
-              {machineHostOf(projectPath)} is not connected
-            </div>
-          )}
         </div>
         {/* One pixel of cut, with a grab target either side of it — see
             `.pane-seam`. The target is lifted but the cut is not: the panel

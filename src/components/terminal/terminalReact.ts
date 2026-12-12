@@ -33,7 +33,8 @@ import { parseOsc133ExitCodes } from './osc133';
 import type { TerminalPanel, RunnerPanel, BrowserPanel } from './panelTypes';
 import { terminalInstances } from './terminalRegistry';
 import type { AskRunChild, RegisteredTerminal, RunnerPanelScript } from './terminalTypes';
-import { reachable, useMachineStore } from '../../stores/machineStore';
+import { machineHostOf, reachable, useMachineStore } from '../../stores/machineStore';
+import { machineNameOf } from '../machines/machineState';
 
 // ── Idle fallback timer constants ────────────────────────────────────
 const IDLE_FALLBACK_MS = 3000;
@@ -574,7 +575,11 @@ export class OuijitTerminal implements RegisteredTerminal {
 
   private becomeReady(): void {
     if (!this.setStatus('ready')) return;
-    notifyReady(this.getProjectName?.() ?? 'Ouijit', readyBody(this.label, this.lastOscTitle));
+    const project = this.getProjectName?.() ?? 'Ouijit';
+    const remote = machineHostOf(this.projectPath)
+      ? `${machineNameOf(this.projectPath, useMachineStore.getState().machines)} / ${project} / ${this.label}`
+      : null;
+    notifyReady(remote ?? project, remote ? 'Finished. Ready for review.' : readyBody(this.label, this.lastOscTitle));
   }
 
   setProjectNameGetter(getter: () => string): void {
