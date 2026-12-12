@@ -6,6 +6,7 @@ import { CHAT_AGENT_LABELS, CHAT_SETTING_KEYS } from '../../chat/preferences';
 import { CHAT_AGENT_IDS, type ChatAgentId } from '../../chat/model';
 import { loadChatSettings } from '../../services/chatSettings';
 import { agentHint, useAgentProbes } from './chatAgentProbes';
+import { machineHostOf } from '../../stores/machineStore';
 
 function Row({ label, description, children }: { label: string; description?: string; children: React.ReactNode }) {
   return (
@@ -33,6 +34,7 @@ export function AgentPicker({
   ariaLabel,
   onChange,
   withOptions = true,
+  projectPath,
 }: {
   label?: string;
   agent: ChatAgentId | null;
@@ -40,9 +42,10 @@ export function AgentPicker({
   ariaLabel: string;
   onChange: (agent: ChatAgentId | null) => void;
   withOptions?: boolean;
+  projectPath?: string;
 }) {
   const agent = chosen ?? appDefault ?? 'claude';
-  const probes = useAgentProbes();
+  const probes = useAgentProbes(projectPath);
   const [open, setOpen] = useState(false);
   const [piApprovals, setPiApprovals] = useState(false);
   const [acpCommand, setAcpCommand] = useState('');
@@ -58,7 +61,14 @@ export function AgentPicker({
     <>
       <Row
         label={label}
-        description={probe?.problem ?? (probe?.version ? `${CHAT_AGENT_LABELS[agent]} ${probe.version}` : undefined)}
+        description={
+          probe?.problem ??
+          (probe?.loggedIn === false
+            ? `${CHAT_AGENT_LABELS[agent]} is not logged in${projectPath && machineHostOf(projectPath) ? ` on ${machineHostOf(projectPath)}` : ''}`
+            : probe?.version
+              ? `${CHAT_AGENT_LABELS[agent]} ${probe.version}`
+              : undefined)
+        }
       >
         <MenuPopover
           open={open}

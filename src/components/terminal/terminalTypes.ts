@@ -46,7 +46,7 @@ export interface RegisteredTerminal {
   command: string | undefined;
   readonly isRunner: boolean;
   readonly surface: TaskSurface;
-  readonly chatAgent: ChatAgentId | null;
+  chatAgent: ChatAgentId | null;
   chatFocus: (() => void) | null;
   label: string;
   tags: string[];
@@ -58,6 +58,7 @@ export interface RegisteredTerminal {
   worktreeBranch?: string;
   mergeTarget?: string;
   readonly xterm: XTerminal;
+  resync(): Promise<void>;
   panels: TerminalPanel[];
   activePanelId: string | null;
   panelSplitRatio: number;

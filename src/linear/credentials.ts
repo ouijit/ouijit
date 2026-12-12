@@ -13,7 +13,7 @@
 import { safeStorage } from 'electron';
 import { getGlobalSetting, setGlobalSetting } from '../db';
 import { getLogger } from '../logger';
-import { createLinearRequest, LinearError } from './client';
+import { createLinearRequest, LinearError, linearRelayReady, RELAYED } from './client';
 import { VIEWER_QUERY } from './queries';
 import type { LinearCredentialSource, LinearCredentialStorage, LinearViewer } from './types';
 
@@ -66,7 +66,8 @@ export async function readCredential(projectPath?: string): Promise<StoredCreden
   if (shared) return { apiKey: shared, storage: 'keychain', source: 'app' };
 
   const fromEnv = process.env[LINEAR_ENV_VAR]?.trim();
-  return fromEnv ? { apiKey: fromEnv, storage: 'environment', source: 'app' } : null;
+  if (fromEnv) return { apiKey: fromEnv, storage: 'environment', source: 'app' };
+  return linearRelayReady() ? { apiKey: `${RELAYED}${projectPath ?? ''}`, storage: 'relayed', source: 'app' } : null;
 }
 
 async function decrypt(key: string): Promise<string | null> {

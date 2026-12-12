@@ -1,0 +1,233 @@
+/**
+ * ouid: Ouijit's background server. It owns the database, the API the CLI
+ * calls, terminals (through their holders) and chats, so quitting the app
+ * ends none of them. The app is one of its clients.
+ *
+ * It runs as the app's own binary with `--ouid` (`src/main.ts`), or under
+ * plain Node from the `ouid.cjs` bundle, as on a remote machine.
+ */
+
+import * as fs from 'node:fs';
+import * as net from 'node:net';
+import * as path from 'node:path';
+import { setLogger } from '../logger';
+import {
+  getDbPath,
+  getOuidDir,
+  getOuidSocketPath,
+  setCliPath,
+  setDevResourcesRoot,
+  setUserDataPath,
+  setWorktreesRoot,
+} from '../paths';
+import { loadUserEnv } from '../userEnv';
+import { initDatabase, closeDatabase } from '../db/database';
+import { ProjectRepo } from '../db/repos/projectRepo';
+import { TaskRepo } from '../db/repos/taskRepo';
+import { HookRepo } from '../db/repos/hookRepo';
+import { importAll } from '../services/dataImportService';
+import { registerIpcHandlers, cleanupIpc } from '../ipc/register';
+import { getApiPort } from '../apiPort';
+import { purgeTrash } from '../trash';
+import { cancelAllClones } from '../services/cloneRegistry';
+import { abortLensRuns } from '../lens/runRegistry';
+import { chatHost } from '../chat/host';
+import { getCaptureToken, isCaptureMode } from '../capture/captureMode';
+import { seedCaptureFixture } from '../capture/fixture';
+import { registerStaticToken } from '../apiAuth';
+import { useRecordedAgents as replayRecordedAgents } from '../chat/e2eAgent';
+import { setGlobalSetting } from '../db';
+import { detachAllPtys, endAllPtys } from '../ptyManager';
+import { createFileLogger } from './log';
+import { listen, type ServeOptions } from './server';
+import { connectSocket } from './wire';
+import { recover, stopRecovering } from './recovery';
+import { drainChats, isDraining, onStop, rememberLiveChats } from './drain';
+import { enableChatOnFirstLaunch } from '../onboarding';
+import { machineRoutes, setMachinePayload, stopMachines, syncMachines, type Payload } from './machines';
+import { installKeepAwake } from './power';
+import { flushCards } from './cards';
+import { setOuidVersion } from '../ipc/handlers/ouid';
+
+export interface OuidOptions {
+  userData: string;
+  version: string;
+  cliPath?: string;
+  worktreesRoot?: string;
+  resourcesRoot?: string;
+  /** What to install on another machine; without one, this ouid reaches none. */
+  payload?: Payload;
+  /** A capture run's app: ouid ends everything it runs once that process is gone. */
+  exitWith?: number;
+}
+
+/** Exit status that asks whoever runs ouid to start it again: launchd's KeepAlive, or the app. */
+export const RESTART_EXIT = 75;
+
+export function parseOuidArgs(argv: string[]): Omit<OuidOptions, 'version'> & { bridge: boolean } {
+  const value = (name: string) => argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
+  return {
+    userData: value('user-data') ?? '',
+    cliPath: value('cli'),
+    worktreesRoot: value('worktrees'),
+    resourcesRoot: value('resources'),
+    exitWith: value('exit-with') ? Number(value('exit-with')) : undefined,
+    bridge: argv.includes('--bridge'),
+  };
+}
+
+function configure(options: Omit<OuidOptions, 'version'>): void {
+  if (options.userData) setUserDataPath(options.userData);
+  if (options.worktreesRoot) setWorktreesRoot(options.worktreesRoot);
+  if (options.cliPath) setCliPath(options.cliPath);
+  if (options.resourcesRoot) setDevResourcesRoot(options.resourcesRoot);
+}
+
+/** Whether an ouid already answers on this socket. */
+export async function ouidRunning(socketPath = getOuidSocketPath()): Promise<boolean> {
+  try {
+    const connection = await connectSocket(socketPath, { timeoutMs: 3000 });
+    connection.close();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function runOuid(options: OuidOptions): Promise<void> {
+  configure(options);
+  const socketPath = getOuidSocketPath();
+  setLogger(createFileLogger(path.join(getOuidDir(), 'ouid.log')));
+  const log = (await import('../logger')).getLogger().scope('ouid');
+
+  if (await ouidRunning(socketPath)) {
+    log.info('another ouid is already serving; leaving it be', { socketPath });
+    return;
+  }
+  fs.rmSync(socketPath, { force: true });
+  log.info('starting', { version: options.version, pid: process.pid, userData: options.userData });
+
+  loadUserEnv();
+  const db = initDatabase(getDbPath());
+  if (!isCaptureMode()) await importAll(db, new ProjectRepo(db), new TaskRepo(db), new HookRepo(db));
+  if (isCaptureMode()) {
+    const token = getCaptureToken();
+    if (token) registerStaticToken(token, 'capture-driver', 'host');
+    const projectPath = process.env.OUIJIT_CAPTURE_PROJECT_PATH;
+    const projectName = process.env.OUIJIT_CAPTURE_PROJECT_NAME;
+    if (projectPath && projectName) seedCaptureFixture(db, { projectPath, projectName });
+  }
+  // The end-to-end suite drives terminals in a fresh profile each test, which would otherwise read as a first launch.
+  if (!isCaptureMode() && process.env.OUIJIT_E2E !== '1') await enableChatOnFirstLaunch();
+  if (process.env.OUIJIT_E2E === '1') {
+    await setGlobalSetting('hasSeenWelcome', '1');
+    if (process.env.OUIJIT_E2E_CHAT)
+      await replayRecordedAgents(process.env.OUIJIT_E2E_CHAT, process.env.OUIJIT_E2E_CHAT_RECORD === '1');
+  }
+
+  await registerIpcHandlers(previousApiPort());
+  rememberApiPort(getApiPort());
+  void purgeTrash({ all: false }).catch((error: unknown) => log.warn('trash purge failed', { error: String(error) }));
+
+  setOuidVersion(options.version);
+  const serve: ServeOptions = { version: options.version, draining: isDraining, ...machineRoutes() };
+  const server = await listen(socketPath, serve);
+  await recover();
+  installKeepAwake();
+  if (options.payload) {
+    setMachinePayload(options.payload);
+    void syncMachines();
+  }
+
+  let stopping = false;
+  const stop = async (code: number) => {
+    if (stopping) return;
+    stopping = true;
+    stopRecovering();
+    stopMachines();
+    log.info('stopping', { code });
+    server.close();
+    fs.rmSync(socketPath, { force: true });
+    cancelAllClones();
+    abortLensRuns();
+    // Terminals carry on in their holders. A chat's agent cannot, so it ends
+    // here and resumes from its conversation when ouid is back.
+    rememberLiveChats();
+    flushCards();
+    detachAllPtys();
+    chatHost.killAll();
+    await cleanupIpc();
+    closeDatabase();
+    process.exit(code);
+  };
+  onStop(async (how) => {
+    if (how === 'shutdown') endAllPtys();
+    // launchd starts ouid again only after a failed exit.
+    if (how !== 'restart') return stop(0);
+    if (!(await drainChats())) return;
+    await stop(RESTART_EXIT);
+  });
+  if (options.exitWith) {
+    const parent = options.exitWith;
+    setInterval(() => {
+      try {
+        process.kill(parent, 0);
+      } catch {
+        log.info('the app that started this ouid is gone; ending its sessions');
+        endAllPtys();
+        void stop(0);
+      }
+    }, 500).unref();
+  }
+  process.on('SIGTERM', () => void stop(0));
+  process.on('SIGINT', () => void stop(0));
+  process.on('SIGHUP', () => void stop(0));
+}
+
+function stateFile(): string {
+  return path.join(getOuidDir(), 'state.json');
+}
+
+/** The API's port, so terminals still running from before a restart still reach it at the URL they were given. */
+function previousApiPort(): number {
+  try {
+    const port = (JSON.parse(fs.readFileSync(stateFile(), 'utf8')) as { apiPort?: number }).apiPort;
+    return typeof port === 'number' ? port : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function rememberApiPort(apiPort: number): void {
+  fs.writeFileSync(stateFile(), JSON.stringify({ apiPort }), { mode: 0o600 });
+}
+
+/**
+ * `ouid --bridge`: connect stdin and stdout to this machine's ouid, starting
+ * it first if it is not running. A local ouid reaches a remote one this way,
+ * over SSH.
+ */
+export async function runBridge(options: Omit<OuidOptions, 'version'>, start: () => void): Promise<void> {
+  configure(options);
+  const socketPath = getOuidSocketPath();
+  if (!(await ouidRunning(socketPath))) {
+    start();
+    const deadline = Date.now() + 20_000;
+    while (!(await ouidRunning(socketPath))) {
+      if (Date.now() > deadline) throw new Error('ouid did not start');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  // ssh sets this only for a connection that forwards the user's agent.
+  const agent = process.env.SSH_AUTH_SOCK;
+  if (agent) {
+    await connectSocket(socketPath)
+      .then((connection) => connection.invoke('ouid:agent-socket', [agent]).finally(() => connection.close()))
+      .catch(() => undefined);
+  }
+  const socket = net.connect(socketPath);
+  process.stdin.pipe(socket);
+  socket.pipe(process.stdout);
+  socket.on('close', () => process.exit(0));
+  process.stdin.on('end', () => socket.end());
+}

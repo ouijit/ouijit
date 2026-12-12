@@ -34,6 +34,22 @@ export function resolveAgentBinary(name: string, client: AgentClient, envPath = 
   return null;
 }
 
+export function shellWord(text: string): string {
+  return /^[\w./-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
+}
+
+/** What a status command printed and how it exited, with no output for one that could not run. */
+export async function runStatus(file: string, args: string[]): Promise<{ ok: boolean; out: string } | null> {
+  try {
+    const { stdout, stderr } = await execFileAsync(file, args, { timeout: 10_000 });
+    return { ok: true, out: `${stdout}${stderr}` };
+  } catch (error) {
+    const failed = error as { stdout?: string; stderr?: string; code?: unknown };
+    if (typeof failed.code !== 'number') return null;
+    return { ok: false, out: `${failed.stdout ?? ''}${failed.stderr ?? ''}` };
+  }
+}
+
 /** The first version-shaped token a binary prints, or undefined if it will not say. */
 export async function binaryVersion(file: string, args = ['--version']): Promise<string | undefined> {
   try {

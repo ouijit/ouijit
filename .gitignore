@@ -114,3 +114,4 @@ test-results/
 # Claude Code local state; project skills are checked in
 .claude/*
 !.claude/skills/
+dist-ouid/

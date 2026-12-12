@@ -1,25 +1,23 @@
-import { describe, test, expect, vi, beforeAll, afterAll } from 'vitest';
+import { describe, test, expect, beforeAll, afterAll } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { ipcMain, type BrowserWindow } from 'electron';
 
 import { startHookServer, stopHookServer } from '../../hookServer';
 import { getApiPort } from '../../apiPort';
 import { issueToken } from '../../apiAuth';
 import { initCliPanels } from '../../cliPanels';
-import { killPty, spawnPty } from '../../ptyManager';
+import { invoke, onPush } from '../../ipc/helpers';
+import { endAllPtys, spawnPty } from '../../ptyManager';
 import { decide, decisions } from '../../decisions';
 import { _resetCacheForTesting, saveScript, setGlobalSetting } from '../../db';
 import { sandboxCliAccessSettingKey } from '../../sandbox/types';
 import { setCustomSandboxConfig } from '../../sandbox/custom/config';
 import type { CliAskOp, CliPanelOp } from '../../types';
+import { registerSandboxProviders } from '../../sandbox';
 
 const sent: [string, ...unknown[]][] = [];
-const window = {
-  isDestroyed: () => false,
-  webContents: { send: (channel: string, ...args: unknown[]) => sent.push([channel, ...args]) },
-} as unknown as BrowserWindow;
+onPush((channel, args) => sent.push([channel, ...args]));
 
 let tmpDir: string;
 let repo: string;
@@ -38,21 +36,14 @@ async function until<T>(read: () => T | undefined | null | false, what: string):
 
 /** The window, answering every panel op and approved ask it is sent, as the renderer does. */
 function answerAsTheWindow(): void {
-  const handlers = new Map(vi.mocked(ipcMain.handle).mock.calls);
-  const handler = (channel: string) => handlers.get(channel)!;
-  const send = window.webContents.send;
-  window.webContents.send = (channel: string, ...args: unknown[]) => {
-    send(channel, ...args);
-    const op = args[0] as { requestId: number };
-    if (channel === 'cli:panel-op')
-      void handler('cli-panels:respond')({} as never, op.requestId, { ok: true, panels: [] });
-    if (channel === 'cli:terminal-op') {
-      void handler('cli-terminals:respond')({} as never, op.requestId, { ok: true, text: '' });
-    }
+  onPush((channel, [arg]) => {
+    const op = arg as { requestId: number };
+    if (channel === 'cli:panel-op') void invoke('cli-panels:respond', [op.requestId, { ok: true, panels: [] }]);
+    if (channel === 'cli:terminal-op') void invoke('cli-terminals:respond', [op.requestId, { ok: true, text: '' }]);
     if (channel === 'cli:ask-op') {
-      void handler('cli-asks:respond')({} as never, op.requestId, { ok: true, answer: { status: 'pending' } });
+      void invoke('cli-asks:respond', [op.requestId, { ok: true, answer: { status: 'pending' } }]);
     }
-  };
+  });
 }
 
 const panelOps = () => sent.filter(([c]) => c === 'cli:panel-op').map(([, op]) => op as CliPanelOp);
@@ -73,6 +64,7 @@ const add = (token: string, onto: string, kind: string, body: Record<string, unk
 
 beforeAll(async () => {
   _resetCacheForTesting();
+  registerSandboxProviders();
   tmpDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'ouijit-sandboxed-panels-')));
   repo = path.join(tmpDir, 'project');
   await fs.mkdir(repo);
@@ -82,20 +74,21 @@ beforeAll(async () => {
   await saveScript(repo, { id: '', name: 'Dev', command: 'npm run dev' });
   await saveScript(repo, { id: '', name: 'Deploy', command: 'npm run deploy' });
 
-  await startHookServer(window);
-  initCliPanels(window);
+  await startHookServer();
+  initCliPanels();
   answerAsTheWindow();
   const options = { cwd: repo, projectPath: repo, label: 'Shell' };
-  const inSandbox = await spawnPty(options, window, { provider: 'custom', settings: repo });
-  const onHost = await spawnPty(options, window);
+  const inSandbox = await spawnPty(options, { provider: 'custom', settings: repo });
+  const onHost = await spawnPty(options);
   if (!inSandbox.success || !onHost.success) throw new Error(inSandbox.error ?? onHost.error);
   sandboxed = inSandbox.ptyId!;
   host = onHost.ptyId!;
 });
 
 afterAll(async () => {
-  killPty(sandboxed);
-  killPty(host);
+  endAllPtys();
+  // Long enough for the holders to read the kill before this worker exits.
+  await new Promise((resolve) => setTimeout(resolve, 200));
   await stopHookServer();
   await fs.rm(tmpDir, { recursive: true, force: true });
 });

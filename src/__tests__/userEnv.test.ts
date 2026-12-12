@@ -33,6 +33,7 @@ beforeAll(() => {
   process.env.HOME = home;
   process.env.SHELL = shell;
   process.env.PATH = '/usr/bin:/bin:/launch/only';
+  delete process.env.OUIJIT_E2E_STUB_AGENTS;
   delete process.env.GRAFANA_TOKEN;
   delete process.env.NVM_DIR;
 });

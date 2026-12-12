@@ -103,7 +103,7 @@ import type {
 } from '../sandbox/types';
 import type { HookStatusEntry } from '../hookStatus';
 import type { HealthStatus } from '../healthCheck';
-import type { CaptureNavigatePayload } from '../capture/types';
+import type { CaptureNavigatePayload, CaptureShot, CaptureShotRequest } from '../capture/types';
 import type {
   ChatAgentId,
   ChatAnswer,
@@ -285,6 +285,7 @@ export interface IpcInvokeContract {
   'cli-terminals:respond': { args: [requestId: number, response: CliTerminalResponse]; return: void };
   'cli-asks:respond': { args: [requestId: number, response: CliAskResponse]; return: void };
   'cli-asks:ended': { args: [askId: string, run: AskRunEnd]; return: void };
+  'capture:shot': { args: [requestId: number, shot: CaptureShot]; return: void };
 
   // ── Scripts ──────────────────────────────────────────────────────────
   'scripts:get-all': { args: [projectPath: string]; return: Script[] };
@@ -307,6 +308,7 @@ export interface IpcInvokeContract {
   'sandbox:status': { args: [projectPath: string]; return: SandboxProviderStatus[] };
   'sandbox:nono-profile': { args: [projectPath: string]; return: NonoProfile };
   'sandbox:choose-nono-profile': { args: [projectPath: string]; return: NonoProfile | null };
+  'sandbox:set-nono-profile': { args: [projectPath: string, file: string]; return: NonoProfile };
   'sandbox:reset-nono-profile': { args: [projectPath: string]; return: NonoProfile };
   'sandbox:open-nono-profile': { args: [projectPath: string]; return: { success: boolean; error?: string } };
   'sandbox:custom-config': { args: [projectPath: string]; return: CustomSandboxConfig };
@@ -479,7 +481,8 @@ export interface IpcInvokeContract {
   'github:task-from-pr': { args: [projectPath: string, prNumber: number]; return: PromoteToTaskResult };
 
   // ── Chat ─────────────────────────────────────────────────────────────
-  'chat:probe': { args: [agent: ChatAgentId]; return: DriverProbe };
+  /** On the machine `projectPath` is on; `fresh` skips the answer kept from the last minute. */
+  'chat:probe': { args: [agent: ChatAgentId, projectPath?: string, fresh?: boolean]; return: DriverProbe };
   'chat:start': { args: [options: ChatStartOptions]; return: ChatSnapshot };
   'chat:snapshot': { args: [id: string]; return: ChatSnapshot | null };
   /** Sessions running in the main process, for a reloaded window to put their cards back. */
@@ -506,7 +509,10 @@ export interface IpcInvokeContract {
   'chat:set-mode': { args: [id: string, mode: string]; return: void };
   'chat:rewind': { args: [id: string, userMessageId: string]; return: void };
   'chat:compact': { args: [id: string]; return: void };
-  'chat:mcp': { args: [id: string, action: McpAction]; return: void };
+  /** Start a chat refused for want of a sandbox without one, on the user's say-so, for that chat alone. */
+  'chat:run-unsandboxed': { args: [id: string]; return: void };
+  /** A sign-in answers with the page to open in the browser. */
+  'chat:mcp': { args: [id: string, action: McpAction]; return: string | null };
   'chat:stopBackground': { args: [id: string, taskId: string]; return: void };
   'chat:backgroundOutput': { args: [id: string, taskId: string]; return: string | null };
   'chat:fork': { args: [id: string]; return: ChatSnapshot };
@@ -545,6 +551,67 @@ export interface IpcInvokeContract {
   'trash:empty': { args: []; return: void };
 
   'decisions:list': { args: []; return: Decision[] };
+
+  // ── ouid ─────────────────────────────────────────────────────────────
+  'ouid:status': { args: []; return: { version: string; pid: number; apiPort: number; draining: boolean } };
+  /** Restart once no chat has a turn running; terminals carry on in their holders. */
+  'ouid:restart': { args: []; return: void };
+  /** Resolves once no chat has a turn running, then ouid exits without being started again. */
+  'ouid:stop-for-update': { args: []; return: void };
+  'e2e:api': { args: []; return: { url: string; token: string } };
+  'e2e:token-for': { args: [ptyId: string]; return: string };
+  'ouid:shutdown': { args: []; return: void };
+  /** Where this machine's paths live, so another machine's ouid can tell them in what it relays. */
+  'ouid:roots': { args: []; return: string[] };
+  'linear:relay-answer': {
+    args: [id: number, answer: import('../types').RelayAnswer];
+    return: void;
+  };
+  /** An API call another machine's ouid forwards here, answered with this machine's own authority. */
+  'ouid:api': { args: [call: import('../types').ForwardedCall]; return: import('../types').ForwardedAnswer };
+  'machines:list': { args: []; return: import('../types').MachineInfo[] };
+  'machines:set-enabled': { args: [host: string, enabled: boolean]; return: import('../types').MachineInfo[] };
+  /** A host or `user@host:port`, connected, installed and started; saved only once its ouid answers. */
+  'machines:add': { args: [target: string, name?: string]; return: import('../types').MachineInfo[] };
+  'machines:cancel-add': { args: [host: string]; return: import('../types').MachineInfo[] };
+  'machines:remove': { args: [host: string]; return: import('../types').MachineInfo[] };
+  'machines:ssh-hosts': { args: []; return: import('../types').SshHost[] };
+  /** Leave the ouid there running as it is, rather than restart it onto what was installed. */
+  'machines:cancel-update': { args: [host: string]; return: import('../types').MachineInfo[] };
+  /** Verify a nono for it again, and install it with this computer's ouid if that works. */
+  'machines:retry-sandbox': { args: [host: string]; return: import('../types').MachineInfo[] };
+  /** On a machine's own ouid: stop waiting to restart. */
+  'ouid:cancel-restart': { args: []; return: boolean };
+  /** Folders at a path on whichever machine it names, `~` for this one's home. */
+  'fs:list-folder': { args: [path: string]; return: import('../types').FolderListing };
+  /** Every machine's sessions, counted. */
+  'sessions:summary': { args: []; return: import('../types').MachineSessions[] };
+  /** This machine's sessions, counted; a remote ouid answers it for its own. */
+  'sessions:local': { args: []; return: import('../types').MachineSessions };
+  /** Kill every terminal and chat on one machine, or all, and count what is left. */
+  /** `''` is this computer alone. */
+  'sessions:stop-all': { args: [host?: string | null]; return: { left: number } };
+  /** Kill this machine's own terminals and chats; a remote ouid answers it for its own. */
+  'sessions:stop-local': { args: []; return: { left: number } };
+  'power:status': { args: []; return: import('../types').KeepAwakeStatus };
+  /** Copy this computer's ouid there: the first time, or an update of an older one, drained. */
+  'machines:install': { args: [host: string]; return: import('../types').MachineInfo[] };
+  /** Trust the ouid that now answers there in place of the one trusted before. */
+  'machines:trust': { args: [host: string]; return: import('../types').MachineInfo[] };
+  'machines:connect': { args: [host: string]; return: import('../types').MachineInfo[] };
+  /** The ssh command that logs in once for every connection to it, run in a terminal here. */
+  'machines:login-command': { args: [host: string]; return: { command: string; cwd: string } };
+  'machines:set-option': {
+    args: [host: string, option: import('../types').MachineOption, on: boolean];
+    return: import('../types').MachineInfo[];
+  };
+  /** On a machine's own ouid: whether it keeps running after logout, and the command that would make it. */
+  'ouid:linger': { args: []; return: { keeps: boolean; command?: string } };
+  /** On a machine's own ouid: start it when the machine boots, or stop doing so. */
+  'ouid:start-at-boot': { args: [on: boolean]; return: void };
+  /** On a machine's own ouid: an SSH agent a connection brought, for its terminals and chats to use. */
+  'ouid:agent-socket': { args: [socket: string]; return: void };
+  'card:states': { args: []; return: Record<string, import('../types').CardState> };
   'decisions:decide': { args: [id: string, choice: DecisionChoice]; return: boolean };
 }
 
@@ -557,7 +624,9 @@ export interface IpcSendContract {
   'pty:resize': { args: [ptyId: string, cols: number, rows: number] };
   'pty:kill': { args: [ptyId: string] };
   'pty:set-label': { args: [ptyId: string, label: string] };
-  'pty:set-window': { args: [] };
+  /** A card's panels and layout, and when it was last in front, kept with its terminal. */
+  /** A card's layout and when it was last in front, or null once the card is closed. */
+  'card:set-state': { args: [id: string, state: import('../types').CardState | null] };
   'renderer:listening': { args: [] };
 }
 
@@ -575,6 +644,18 @@ export interface IpcPushContract {
   /** Chat's conversations or the current one changed. */
   'homeChat:changed': { args: [state: HomeChatState] };
   'decisions:changed': { args: [decisions: Decision[]] };
+  /** A terminal whose holder was lost started again under the same id; its card reattaches. */
+  'pty:restarted': { args: [ptyId: string] };
+  /** The app lost ouid and found it again: every card reattaches to its terminal or chat. */
+  'ouid:reconnected': { args: [] };
+  'machines:changed': { args: [machines: import('../types').MachineInfo[]] };
+  'power:changed': { args: [status: import('../types').KeepAwakeStatus] };
+  /** From the app, Dock or menu bar menu: ask, in the window, before stopping everything. */
+  'sessions:confirm-stop-all': { args: [] };
+  /** From the menu bar menu: bring a terminal or chat to the front. */
+  'sessions:focus': { args: [sessionId: string, projectPath: string] };
+  /** Settings… in the app menu. */
+  'open-settings': { args: [] };
   'fullscreen-change': { args: [isFullscreen: boolean] };
   /** A swipe across the trackpad, or the back or forward key a Windows mouse sends as an app command. */
   navigate: { args: [direction: 'back' | 'forward'] };
@@ -649,6 +730,8 @@ export interface IpcPushContract {
     ];
   };
   'capture:navigate': { args: [payload: CaptureNavigatePayload] };
+  /** For the app, which holds the window: take a screenshot of it and answer on `capture:shot`. */
+  'capture:shoot': { args: [request: CaptureShotRequest] };
   /** A review draft was written or discarded outside the renderer (the CLI). */
   'github:drafts-changed': { args: [payload: GithubDraftsChangedPayload] };
   /** The same, for a comment staged against a Linear issue. */

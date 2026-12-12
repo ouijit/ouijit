@@ -17,6 +17,7 @@
  *   empty   grouped browse, led by the places you actually return to.
  */
 
+import { useMachineStore } from '../stores/machineStore';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAppStore } from '../stores/appStore';
@@ -225,6 +226,7 @@ function PaletteBody({ visible }: { visible: boolean }) {
     return [...linearGroups.triage, ...linearGroups.started, ...linearGroups.assigned, ...linearGroups.cycle];
   }, [linearEnabled, linearGroups]);
 
+  const machines = useMachineStore((s) => s.machines);
   const items = useMemo(
     () =>
       buildPaletteItems({
@@ -237,6 +239,7 @@ function PaletteBody({ visible }: { visible: boolean }) {
         pullRequests,
         linearIssues,
         chats,
+        machines,
       }),
     [
       projects,
@@ -248,6 +251,7 @@ function PaletteBody({ visible }: { visible: boolean }) {
       pullRequests,
       linearIssues,
       chats,
+      machines,
     ],
   );
 

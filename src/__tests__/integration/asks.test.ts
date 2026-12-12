@@ -3,28 +3,24 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { Command } from 'commander';
-import { ipcMain, type BrowserWindow } from 'electron';
 
 import { registerAskCommands } from '../../cli/commands/ask';
 import { startHookServer, stopHookServer } from '../../hookServer';
 import { getApiPort } from '../../apiPort';
 import { issueToken } from '../../apiAuth';
 import { initCliPanels } from '../../cliPanels';
-import { killPty, spawnPty } from '../../ptyManager';
+import { invoke, onPush } from '../../ipc/helpers';
+import { endAllPtys, killPty, spawnPty } from '../../ptyManager';
 import { askRecord, decide, decisions, ended } from '../../decisions';
 import { _resetCacheForTesting } from '../../db';
 import type { CliAskOp, CliAskResponse, Decision } from '../../types';
 
 const sent: [string, ...unknown[]][] = [];
-const window = {
-  isDestroyed: () => false,
-  webContents: { send: (channel: string, ...args: unknown[]) => sent.push([channel, ...args]) },
-} as unknown as BrowserWindow;
+onPush((channel, args) => sent.push([channel, ...args]));
 
 let tmpDir: string;
 let worktree: string;
 let ptyId: string;
-let respond: Parameters<typeof ipcMain.handle>[1];
 
 async function ouijit(...args: string[]): Promise<unknown> {
   const chunks: string[] = [];
@@ -70,7 +66,7 @@ const held = (command: string) => until(() => decisions().find((d) => d.ask.comm
 async function startsInTheWindow(answer: CliAskResponse): Promise<CliAskOp> {
   const op = await until(() => sent.find(([channel]) => channel === 'cli:ask-op')?.[1] as CliAskOp, 'the run');
   sent.length = 0;
-  await respond({} as never, op.requestId, answer);
+  await invoke('cli-asks:respond', [op.requestId, answer]);
   return op;
 }
 
@@ -82,13 +78,15 @@ beforeAll(async () => {
   await fs.mkdir(repo);
   await fs.mkdir(worktree);
 
-  await startHookServer(window);
-  initCliPanels(window);
-  respond = vi.mocked(ipcMain.handle).mock.calls.find(([channel]) => channel === 'cli-asks:respond')![1];
-  const spawned = await spawnPty(
-    { cwd: worktree, projectPath: repo, taskId: 1, worktreePath: worktree, label: 'Fix auth' },
-    window,
-  );
+  await startHookServer();
+  initCliPanels();
+  const spawned = await spawnPty({
+    cwd: worktree,
+    projectPath: repo,
+    taskId: 1,
+    worktreePath: worktree,
+    label: 'Fix auth',
+  });
   if (!spawned.success) throw new Error(spawned.error);
   ptyId = spawned.ptyId!;
   vi.stubEnv('OUIJIT_API_URL', `http://127.0.0.1:${getApiPort()}`);
@@ -97,11 +95,13 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  killPty(ptyId);
+  endAllPtys();
+  // The test's own killPty gives an interactive shell, which ignores SIGTERM, 3s before forcing it.
+  await new Promise((resolve) => setTimeout(resolve, 3500));
   vi.unstubAllEnvs();
   await stopHookServer();
   await fs.rm(tmpDir, { recursive: true, force: true });
-});
+}, 10_000);
 
 describe("a terminal's ask", () => {
   test('waits in the main process until the user decides, is read back by its id however it went, and a closed terminal declines what it left', async () => {

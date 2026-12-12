@@ -1,0 +1,126 @@
+/**
+ * Starting ouid so that it outlives the app.
+ *
+ * On macOS a child keeps its parent app's coalition whatever setsid does, and
+ * macOS can end the whole coalition when the app quits; only launchd starts a
+ * process in a coalition of its own. So ouid runs as a launchd job: from the
+ * app bundle through SMAppService when packaged, or bootstrapped from a plist
+ * under a label of its own in dev. Elsewhere, and for tests, it is a detached
+ * child.
+ */
+
+import { execFile, spawn } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+
+export const OUID_LABEL = 'com.ouijit.ouid';
+
+export interface LaunchSpec {
+  program: string;
+  args: string[];
+  logPath: string;
+  env?: Record<string, string>;
+}
+
+export function spawnDetached(spec: LaunchSpec): number | undefined {
+  const log = fs.openSync(spec.logPath, 'a', 0o600);
+  const child = spawn(spec.program, spec.args, {
+    detached: true,
+    stdio: ['ignore', log, log],
+    env: spec.env ?? (process.env as Record<string, string>),
+  });
+  fs.closeSync(log);
+  child.unref();
+  return child.pid;
+}
+
+function escape(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function plistValue(value: unknown, indent: string): string {
+  if (typeof value === 'string') return `${indent}<string>${escape(value)}</string>`;
+  if (typeof value === 'number') return `${indent}<integer>${value}</integer>`;
+  if (typeof value === 'boolean') return `${indent}<${value}/>`;
+  if (Array.isArray(value)) {
+    return [`${indent}<array>`, ...value.map((v) => plistValue(v, `${indent}  `)), `${indent}</array>`].join('\n');
+  }
+  const entries = Object.entries(value as Record<string, unknown>);
+  return [
+    `${indent}<dict>`,
+    ...entries.flatMap(([key, v]) => [`${indent}  <key>${escape(key)}</key>`, plistValue(v, `${indent}  `)]),
+    `${indent}</dict>`,
+  ].join('\n');
+}
+
+/**
+ * The job: kept alive only after a failed exit, which is how ouid asks to be
+ * started again after an update; its holders, in its process group, are
+ * abandoned rather than killed when it stops.
+ */
+export function ouidPlist(job: Record<string, unknown>): string {
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0">',
+    plistValue(
+      {
+        KeepAlive: { SuccessfulExit: false },
+        AbandonProcessGroup: true,
+        ProcessType: 'Interactive',
+        ThrottleInterval: 2,
+        ...job,
+      },
+      '',
+    ),
+    '</plist>',
+    '',
+  ].join('\n');
+}
+
+function domain(): string {
+  return `gui/${os.userInfo().uid}`;
+}
+
+/** Bootstrap a job from a plist in `dir`, replacing one already there under the label, and start it. */
+export async function bootstrapJob(label: string, spec: LaunchSpec, dir: string): Promise<void> {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const plist = path.join(dir, `${label}.plist`);
+  fs.writeFileSync(
+    plist,
+    ouidPlist({
+      Label: label,
+      ProgramArguments: [spec.program, ...spec.args],
+      RunAtLoad: false,
+      StandardOutPath: spec.logPath,
+      StandardErrorPath: spec.logPath,
+      ...(spec.env && { EnvironmentVariables: spec.env }),
+    }),
+    { mode: 0o600 },
+  );
+  await bootoutJob(label);
+  await execFileAsync('/bin/launchctl', ['bootstrap', domain(), plist]);
+  await kickstartJob(label);
+}
+
+export async function kickstartJob(label: string): Promise<void> {
+  // kickstart waits for the job to run, and a job launchd cannot spawn never does.
+  await execFileAsync('/bin/launchctl', ['kickstart', `${domain()}/${label}`], { timeout: 5000 });
+}
+
+export async function bootoutJob(label: string): Promise<void> {
+  await execFileAsync('/bin/launchctl', ['bootout', `${domain()}/${label}`]).catch(() => undefined);
+}
+
+export async function jobLoaded(label: string): Promise<boolean> {
+  try {
+    await execFileAsync('/bin/launchctl', ['print', `${domain()}/${label}`]);
+    return true;
+  } catch {
+    return false;
+  }
+}

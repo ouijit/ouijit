@@ -18,7 +18,6 @@ import { HomeChatView } from './chat/HomeChatView';
 import { CloningProjectView } from './CloningProjectView';
 import { ProjectSourceList, openAddProject } from './projectSources';
 import { RecentTasksPanel } from './RecentTasksPanel';
-import { ResumeBanner } from './ResumeBanner';
 import { openProjectPage } from './navigation';
 import { openTaskComposer } from '../utils/openTaskComposer';
 import { useComposerStore } from '../stores/composerStore';
@@ -213,9 +212,6 @@ function NothingSelected() {
           className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-text-tertiary rounded-[14px] border border-dashed border-ink/10"
           style={{ background: 'var(--color-terminal-bg)' }}
         >
-          <div className="w-full max-w-[36rem] px-6 empty:hidden">
-            <ResumeBanner />
-          </div>
           <div className="text-sm">No tasks yet.</div>
           <div className="flex items-center gap-2 text-xs">
             <span className="font-mono text-[13px]">{isMac ? '⌘ I' : '⌃ I'}</span>
@@ -225,7 +221,6 @@ function NothingSelected() {
       ) : (
         <div className="absolute inset-0 flex items-center justify-center overflow-hidden p-6">
           <div className="w-full max-w-[36rem] flex flex-col gap-3 max-h-full min-h-0">
-            <ResumeBanner />
             <RecentTasksPanel projects={projects} />
           </div>
         </div>

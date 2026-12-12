@@ -65,6 +65,8 @@ export interface UserMessageNode extends AgentUserMessageNode {
   from?: string;
   /** Set going by another chat, which reports what comes of the turn it starts, so the turn ends without a sound. */
   quiet?: boolean;
+  /** Sent while the agent could not start, and sent to it once it does. */
+  held?: boolean;
 }
 
 /** `decision` is something the user did; `event` is something that happened. */

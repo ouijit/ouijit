@@ -1,5 +1,5 @@
 import { webContents, type BrowserWindow, type WebContents } from 'electron';
-import { typedPush } from './ipc/helpers';
+import { appPush } from './ipc/appIpc';
 import type { ZoomDirection } from './types';
 
 const STEP = 0.5;
@@ -18,7 +18,7 @@ function guestsOf(host: WebContents): WebContents[] {
  * reporting a browser tab's `<webview>` focused after the page is clicked.
  */
 export function zoomFocused(window: BrowserWindow, direction: ZoomDirection): void {
-  typedPush(window, 'zoom', direction, window.webContents.getZoomLevel());
+  appPush(window, 'zoom', direction, window.webContents.getZoomLevel());
 }
 
 /**

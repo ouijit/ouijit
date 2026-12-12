@@ -12,7 +12,7 @@ import { test as base, expect, type ElectronApplication, type Page } from '@play
 import { execFile } from 'node:child_process';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
-import { createTestRepo, launchApp } from './fixtures';
+import { createTestRepo, endOuid, launchApp } from './fixtures';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 
@@ -41,6 +41,7 @@ const test = base.extend<Fixtures>({
     });
     await use(app);
     await app.close().catch(() => {});
+    await endOuid(userData);
     fs.rmSync(userData, { recursive: true, force: true });
   },
   appPage: async ({ electronApp }, use) => {
@@ -151,9 +152,10 @@ function sampleFrames(page: Page, id: string) {
 }
 
 async function asChat(app: ElectronApplication, id: string, repo: string, args: string[]): Promise<unknown> {
-  const { url, token } = await app.evaluate((_electron, ptyId) => {
-    const api = (globalThis as { __ouijitE2EApi?: { url: string; tokenFor: (id: string) => string } }).__ouijitE2EApi!;
-    return { url: api.url, token: api.tokenFor(ptyId) };
+  const { url, token } = await app.evaluate(async (_electron, ptyId) => {
+    const api = (globalThis as { __ouijitE2EApi?: { url: string; tokenFor: (id: string) => Promise<string> } })
+      .__ouijitE2EApi!;
+    return { url: api.url, token: await api.tokenFor(ptyId) };
   }, id);
   const { stdout } = await execFileAsync(
     process.execPath,
@@ -221,7 +223,7 @@ test('turn: one line while Chat works, then what it says in order, its work fold
   await expect(appPage.locator('[aria-label="Working"]')).toHaveCount(0);
 });
 
-test('decision: a card waits for the words before it, and Chat hears how you decided', async ({
+test('decision: a card shows while Chat is still talking, and Chat hears how you decided', async ({
   appPage,
   electronApp,
   testRepo,
@@ -241,8 +243,8 @@ test('decision: a card waits for the words before it, and Chat hears how you dec
     status: 'pending',
   });
   const { frames } = await sampleFrames(appPage, id);
-  const revealed = frames.findIndex((f) => f.said.length > 0 && f.said[0] === frames.at(-1)!.said[0]);
-  expect(frames.slice(0, revealed).every((f) => f.cards === 0)).toBe(true);
+  const whole = frames.at(-1)!.said[0];
+  expect(frames.some((f) => f.cards === 1 && f.said[0] < whole)).toBe(true);
   const card = appPage.locator('[data-chat-decision]');
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('echo hi');
@@ -250,11 +252,9 @@ test('decision: a card waits for the words before it, and Chat hears how you dec
   // Declined, Chat is told, in a line that says what you did.
   await card.getByRole('button', { name: 'Decline' }).click();
   await expect(card).toHaveCount(0);
-  const line = appPage.getByRole('button', { name: /Run echo hi.*Declined/ });
-  await expect(line).toBeVisible({ timeout: TIMEOUT });
-  await line.click();
-  await expect(appPage.locator('.chat-turns pre', { hasText: 'echo hi' })).toBeVisible();
+  await expect(appPage.getByRole('button', { name: /^Declined echo hi/ })).toBeVisible({ timeout: TIMEOUT });
   await chatIdle(appPage, id);
+  await expect(appPage.locator('.chat-turns .chat-said-in').last()).toContainText('You declined');
 });
 
 test('switching: going to another conversation and back shows the first one whole, without streaming it again, and what it had open beside it', async ({

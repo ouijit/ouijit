@@ -48,14 +48,21 @@ import { LIST_TITLES, usePanelStore, type PanelList } from '../stores/panelStore
 import { groupByTag, groupByTask } from './sidebar/sidebarTree';
 import { sidebarShownNow, useSidebarShown } from './sidebar/sidebarShown';
 import { useHomeChatStore } from '../stores/homeChatStore';
+import { machineHostOf, useMachineStore } from '../stores/machineStore';
+import { MachineHeader, useMachineCollapsed } from './sidebar/MachineHeader';
+import { openAppSettings } from './settings/SettingsView';
+import { machineNameOf, otherMachines, useUnavailable } from './machines/machineState';
 import { deleteHomeChat, newHomeChat, openHomeChat } from './chat/homeChatActions';
 import { useWaitingCount } from './waiting/WaitingArea';
 import {
+  FadedRows,
   GroupDots,
   GroupRows,
   ROW_IDLE,
   ROW_SELECTED,
   SidebarRow,
+  fadeStyle,
+  rowSelected,
   type Rename,
   homeRelative,
   useGroupCollapsed,
@@ -179,6 +186,14 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
 
           <div className="shrink-0 px-2.5 pt-2 pb-3 pane-seam-top">
             <FooterButton icon="plus" label="Add project" onClick={onAddProject} />
+            <FooterButton
+              icon="hard-drives"
+              label="Add machine…"
+              onClick={() => {
+                openAppSettings('Machines');
+                useMachineStore.getState().requestAdd();
+              }}
+            />
             <FooterButton
               icon="gear"
               label="Settings"
@@ -531,27 +546,64 @@ function ProjectsTree({ onCloneSelect }: { onCloneSelect: (projectPath: string) 
     [orderedPaths],
   );
 
+  const machines = useMachineStore((s) => s.machines);
+  const others = useMemo(
+    () => otherMachines([...orderedPaths, ...cloningPaths, ...unregistered], machines),
+    [machines, orderedPaths, cloningPaths, unregistered],
+  );
+  const withHeaders = others.length > 1;
+  const sections = useMemo(() => {
+    const hosts: (string | null)[] = withHeaders ? [null, ...others] : [null];
+    const byHost = new Map(
+      hosts.map((host) => [host, { paths: [] as string[], cloning: [] as string[], unregistered: [] as string[] }]),
+    );
+    const section = (path: string) => byHost.get(withHeaders ? machineHostOf(path) : null)!;
+    for (const path of orderedPaths) section(path).paths.push(path);
+    for (const path of cloningPaths) section(path).cloning.push(path);
+    for (const path of unregistered) section(path).unregistered.push(path);
+    return hosts.map((host) => ({ host, ...byHost.get(host)! }));
+  }, [others, withHeaders, orderedPaths, cloningPaths, unregistered]);
+
   return (
     <div className="flex flex-col gap-1.5">
-      {orderedPaths.length === 0 && cloningPaths.length === 0 && unregistered.length === 0 && (
+      {orderedPaths.length === 0 && cloningPaths.length === 0 && unregistered.length === 0 && !withHeaders && (
         <p className="px-2.5 py-1 text-[12.5px] leading-snug text-text-tertiary">
           No projects yet. Add one to list its tasks and terminals here.
         </p>
       )}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-        <SortableContext items={orderedPaths} strategy={verticalListSortingStrategy}>
-          {orderedPaths.map((path) => {
-            const project = projectMap.get(path);
-            return project ? <ProjectGroup key={path} project={project} /> : null;
-          })}
-        </SortableContext>
+        {sections.map(({ host, paths, cloning, unregistered: loose }) => (
+          <MachineSection key={host ?? ''} host={host} headed={withHeaders}>
+            <SortableContext items={paths} strategy={verticalListSortingStrategy}>
+              {paths.map((path) => {
+                const project = projectMap.get(path);
+                const label = !withHeaders && machineHostOf(path) ? machineNameOf(path, machines) : undefined;
+                return project ? <ProjectGroup key={path} project={project} machineLabel={label} /> : null;
+              })}
+            </SortableContext>
+            {cloning.map((path) => (
+              <CloneRow key={path} projectPath={path} onSelect={() => onCloneSelect(path)} />
+            ))}
+            {loose.map((path) => (
+              <PathGroup key={path} path={path} />
+            ))}
+          </MachineSection>
+        ))}
       </DndContext>
-      {cloningPaths.map((path) => (
-        <CloneRow key={path} projectPath={path} onSelect={() => onCloneSelect(path)} />
-      ))}
-      {unregistered.map((path) => (
-        <PathGroup key={path} path={path} />
-      ))}
+    </div>
+  );
+}
+
+function MachineSection({ host, headed, children }: { host: string | null; headed: boolean; children: ReactNode }) {
+  const machine = useMachineStore((s) => (host ? s.machines.find((m) => m.host === host) : undefined));
+  const [collapsed] = useMachineCollapsed(host);
+  return (
+    <div
+      className={`flex flex-col gap-1.5 ${headed ? 'mt-2.5 first:mt-0' : ''}`}
+      data-machine-section={host ?? 'local'}
+    >
+      {headed && <MachineHeader host={host} machine={machine} />}
+      {!(headed && collapsed) && children}
     </div>
   );
 }
@@ -575,6 +627,10 @@ interface GroupHeaderProps {
   onOpen?: () => void;
   /** Stacks every terminal in the group, on ⌘-clicking the name. */
   onOpenAll?: () => void;
+  /** Dim text at the row's end, such as the machine a project is on, giving way to the actions under the pointer. */
+  detail?: ReactNode;
+  /** On a machine out of reach. */
+  faded?: boolean;
 }
 
 function GroupHeader({
@@ -589,12 +645,15 @@ function GroupHeader({
   projectPath,
   onOpen,
   onOpenAll,
+  detail,
+  faded = false,
 }: GroupHeaderProps) {
   const [collapsed, toggle] = useGroupCollapsed(groupKey);
   return (
     <div
       {...rowProps}
-      className={`group/header h-7 flex items-center gap-0.5 px-1 rounded-[7px] ${selected ? ROW_SELECTED : ROW_IDLE}`}
+      className={`group/header h-7 flex items-center gap-0.5 px-1 rounded-[7px] ${rowSelected(!!selected, faded)}`}
+      style={fadeStyle(faded, selected)}
       data-selected={selected || undefined}
       data-project-path={projectPath}
       data-group={groupKey}
@@ -623,7 +682,16 @@ function GroupHeader({
       >
         {icon}
         <FadeLine className="flex-1">{name}</FadeLine>
-        {collapsed && <GroupDots ptyIds={ptyIds} />}
+        {detail && (
+          <span className="shrink-0 flex items-center gap-1 text-[12px] font-normal text-text-tertiary group-hover/header:hidden group-focus-within/header:hidden">
+            {detail}
+          </span>
+        )}
+        {collapsed && (
+          <span className="flex group-hover/header:hidden group-focus-within/header:hidden">
+            <GroupDots ptyIds={ptyIds} />
+          </span>
+        )}
       </button>
       {actions}
     </div>
@@ -646,7 +714,7 @@ const ROW_BUTTON = 'w-6 h-6 flex items-center justify-center rounded-md transiti
 const rowButtonState = (active: boolean) =>
   active ? 'bg-ink/10 text-text-primary' : 'text-text-secondary hover:text-text-primary hover:bg-ink/10';
 
-function ProjectGroup({ project }: { project: Project }) {
+function ProjectGroup({ project, machineLabel }: { project: Project; machineLabel?: string }) {
   const ptyIds = useTerminalsAt(project.path);
   const [collapsed] = useGroupCollapsed(project.path);
   const openPage = useAppStore((s) =>
@@ -658,6 +726,7 @@ function ProjectGroup({ project }: { project: Project }) {
   const chatEnabled = useHomeChatStore((s) => s.enabled);
   const earlierChats = useChatStore((s) => s.cardChats[project.path]);
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: project.path });
+  const away = useUnavailable(project.path);
 
   // Everything the row's own buttons do not: the other pages, a shell, and removal.
   const overflowPages: ProjectPage[] = [...(flags.analysis ? (['analysis'] as const) : []), 'settings'];
@@ -712,6 +781,7 @@ function ProjectGroup({ project }: { project: Project }) {
     <div
       ref={setNodeRef}
       className="flex flex-col"
+      data-offline={away || undefined}
       style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1 }}
     >
       <GroupHeader
@@ -723,6 +793,19 @@ function ProjectGroup({ project }: { project: Project }) {
         onOpenAll={() => showProject(project.path, ptyIds)}
         icon={<ProjectTile project={project} />}
         selected={openPage !== null}
+        detail={
+          machineLabel && (
+            <>
+              {away && (
+                <span role="img" aria-label="Out of reach" className="flex">
+                  <Icon name="cloud-slash" className="w-3 h-3" />
+                </span>
+              )}
+              {machineLabel}
+            </>
+          )
+        }
+        faded={away}
         rowProps={listeners}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -752,7 +835,8 @@ function ProjectGroup({ project }: { project: Project }) {
               <button
                 type="button"
                 aria-label={`New task in ${project.name}`}
-                className={`${ROW_BUTTON} ${rowButtonState(false)}`}
+                disabled={away}
+                className={`${ROW_BUTTON} ${rowButtonState(false)} disabled:opacity-35 disabled:pointer-events-none`}
                 onClick={() => openTaskSheet(project.path)}
               >
                 <Icon name="plus" className="w-3.5 h-3.5" />
@@ -776,7 +860,11 @@ function ProjectGroup({ project }: { project: Project }) {
           </div>
         }
       />
-      {!collapsed && <GroupRows ptyIds={ptyIds} idleIn={project.path} />}
+      {!collapsed && (
+        <FadedRows.Provider value={away}>
+          <GroupRows ptyIds={ptyIds} idleIn={project.path} />
+        </FadedRows.Provider>
+      )}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={overflow} onClose={() => setMenu(null)} />}
     </div>
   );
@@ -833,15 +921,21 @@ function CloneRow({ projectPath, onSelect }: { projectPath: string; onSelect: ()
 function PathGroup({ path }: { path: string }) {
   const ptyIds = useTerminalsAt(path);
   const [collapsed] = useGroupCollapsed(path);
+  const away = useUnavailable(path);
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col" data-offline={away || undefined}>
       <GroupHeader
         groupKey={path}
         name={homeRelative(path)}
         ptyIds={ptyIds}
         onOpenAll={() => showInListOrder(stackFrom([projectUnit(path)]))}
+        faded={away}
       />
-      {!collapsed && <GroupRows ptyIds={ptyIds} />}
+      {!collapsed && (
+        <FadedRows.Provider value={away}>
+          <GroupRows ptyIds={ptyIds} />
+        </FadedRows.Provider>
+      )}
     </div>
   );
 }

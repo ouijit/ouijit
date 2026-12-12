@@ -16,7 +16,16 @@
  * panels on a parent card and never list at all.
  */
 
-import type { ActiveSession, Project, PullRequestSummary, SandboxProviderId, TaskWithWorkspace } from '../../types';
+import type {
+  ActiveSession,
+  MachineInfo,
+  Project,
+  PullRequestSummary,
+  SandboxProviderId,
+  TaskWithWorkspace,
+} from '../../types';
+import { machineHostOf } from '../../stores/machineStore';
+import { machineNameOf, tildePath } from '../machines/machineState';
 import type { LinearIssueSummary } from '../../linear/types';
 import type { HomeChatSummary } from '../../chat/preferences';
 import type { TerminalDisplayState, TerminalStatus } from '../../stores/terminalStore';
@@ -69,6 +78,8 @@ export interface PaletteItem {
   tags?: string[];
   /** Right-aligned, dim. */
   meta?: string;
+  /** Which machine it is on, brighter, before the context, while projects sit on more than one. */
+  machine?: string;
   dimmed?: boolean;
   /** Present when a live shell backs the row; renders as the leading dot. */
   shell?: { ptyId: string; status: TerminalStatus; sandboxProvider?: SandboxProviderId };
@@ -105,6 +116,7 @@ export interface PaletteInput {
   linearIssues?: LinearIssueSummary[];
   /** Chat's conversations, latest first, while Chat is on. */
   chats?: HomeChatSummary[];
+  machines?: MachineInfo[];
 }
 
 /** One live, switchable shell, from either source. */
@@ -219,6 +231,9 @@ export function buildPaletteItems(input: PaletteInput): PaletteItem[] {
 
   const items: PaletteItem[] = [];
   const push = (item: Omit<PaletteItem, 'order'>) => items.push({ ...item, order: items.length });
+  const machines = input.machines ?? [];
+  const spread = new Set(input.projects.map((project) => machineHostOf(project.path))).size > 1;
+  const machineOf = (path: string) => (spread ? machineNameOf(path, machines) : undefined);
 
   // ── Chats ──
   for (const chat of input.chats ?? []) {
@@ -256,6 +271,7 @@ export function buildPaletteItems(input: PaletteInput): PaletteItem[] {
       taskNumber: terminal.taskId ?? undefined,
       tags: terminal.tags,
       meta: terminal.exited ? 'exited' : undefined,
+      machine: machineOf(terminal.projectPath),
       dimmed: terminal.exited,
       shell: { ptyId: terminal.ptyId, status: terminal.status, sandboxProvider: terminal.sandboxProvider },
       action: 'Focus terminal',
@@ -269,7 +285,7 @@ export function buildPaletteItems(input: PaletteInput): PaletteItem[] {
     // and an absolute path would spend most of it on /Users/<name>. Searched in
     // this form too — the match's ranges index the string the row renders, so
     // scoring the full path here would highlight the wrong characters.
-    const displayPath = project.path.replace(/^\/Users\/[^/]+/, '~');
+    const displayPath = tildePath(project.path, machines);
     const key = projectKey(project.path);
     push({
       id: key,
@@ -282,6 +298,7 @@ export function buildPaletteItems(input: PaletteInput): PaletteItem[] {
         { key: 'path', text: displayPath, weight: 0.6 },
       ],
       project,
+      machine: machineOf(project.path),
       action: 'Open',
       run: () => void openProject(project.path),
     });
@@ -316,6 +333,7 @@ export function buildPaletteItems(input: PaletteInput): PaletteItem[] {
       // Compact age, not "3 days ago": the meta column is fixed-width so the
       // ages line up, and the long form would truncate.
       meta: `${status} · ${formatAge((Date.now() - new Date(task.createdAt).getTime()) / 1000)}`,
+      machine: machineOf(project.path),
       // No status dot: the shells carry their own, on their branch rows.
       action: TASK_OPEN_LABEL[first ? 'focus' : openable ? 'open' : 'start'],
       // Shared with the GitHub panel's issue rows, so "take me to the work on

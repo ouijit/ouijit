@@ -1,42 +1,135 @@
 import { app, BrowserWindow, ipcMain, Menu, dialog, nativeTheme, shell } from 'electron';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import * as fs from 'node:fs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import started from 'electron-squirrel-startup';
 import log from './log';
 import { setLogger, type Logger } from './logger';
-import { setUserDataPath, getDbPath, setCliPath, setDevResourcesRoot, setWorktreesRoot } from './paths';
-import { setTrashItem } from './platform';
-import { registerIpcHandlers, cleanupIpc } from './ipc/register';
-import { purgeTrash } from './trash';
-import { cancelAllClones } from './services/cloneRegistry';
-import { abortLensRuns } from './lens/runRegistry';
-import { getApiPort } from './apiPort';
-import { getActiveSessionCount } from './ptyManager';
-import { typedPush } from './ipc/helpers';
-import * as fs from 'node:fs';
-import { initDatabase, getDatabase, closeDatabase } from './db/database';
-import { ProjectRepo } from './db/repos/projectRepo';
-import { TaskRepo } from './db/repos/taskRepo';
-import { HookRepo } from './db/repos/hookRepo';
-import { importAll } from './services/dataImportService';
-import { initUpdater, cleanupUpdater } from './updater';
-import { checkHealth } from './healthCheck';
-import { setGlobalSetting } from './db';
-import { GlobalSettingsRepo } from './db/repos/globalSettingsRepo';
+import { getOuidDir, getOuidSocketPath, setUserDataPath } from './paths';
+import { initUpdater, cleanupUpdater, checkForUpdatesNow } from './updater';
+import { QUIT_SHEET_KEY, startSessionMenus, totals } from './sessionMenus';
 import { THEME_PREFERENCE_KEY, WINDOW_BACKGROUND_KEY, isWindowBackgroundColor } from './theme/themes';
 import {
   CAPTURE_READY_SENTINEL,
   CAPTURE_WINDOW_HEIGHT,
   CAPTURE_WINDOW_WIDTH,
-  getCaptureToken,
   isCaptureMode,
 } from './capture/captureMode';
-import { seedCaptureFixture } from './capture/fixture';
-import { issueCommandToken, issueToken, registerStaticToken } from './apiAuth';
-import { useRecordedAgents } from './chat/e2eAgent';
 import { buildAppMenu } from './appMenu';
-import { loadUserEnv } from './userEnv';
-import { enableChatOnFirstLaunch } from './onboarding';
+import { zoomWindow } from './windowZoom';
+import { appHandle, appPush, type AppSettings } from './ipc/appIpc';
+import type { IpcInvokeContract } from './ipc/contract';
+import type { CaptureShotRequest } from './capture/types';
+import type { HealthStatus } from './healthCheck';
+import type { NonoProfile } from './sandbox/types';
+import { OuidClient } from './ouid/client';
+import { bootstrapJob, kickstartJob, OUID_LABEL, spawnDetached, type LaunchSpec } from './ouid/launch';
+import { parseOuidArgs, runBridge, runOuid } from './ouid/main';
+import { payloadBeside } from './ouid/machines';
+import type { Hello } from './ouid/wire';
+
+const execFileAsync = promisify(execFile);
+
+if (process.argv.includes('--ouid')) startOuid();
+else if (process.argv.includes('--remove-background-item')) removeBackgroundItem();
+else startApp();
+
+/** Unregisters this bundle's launch agent, as uninstalling needs, which stops ouid. */
+function removeBackgroundItem(): void {
+  void app.whenReady().then(() => {
+    if (app.isPackaged && process.platform === 'darwin')
+      app.setLoginItemSettings({ type: 'agentService', serviceName: `${bundledLabel()}.plist`, openAtLogin: false });
+    app.quit();
+  });
+}
+
+// ── ouid, headless in the app's own binary ──────────────────────────────
+
+/**
+ * The app's binary, run by launchd or the app with `--ouid`. It never opens a
+ * window: Electron is here for the native modules it was built with, the
+ * keychain (safeStorage) and a process macOS lists as Ouijit.
+ */
+function startOuid(): void {
+  if (process.platform === 'darwin') app.setActivationPolicy('accessory');
+  app.disableHardwareAcceleration();
+  const args = parseOuidArgs(process.argv);
+  const userData = args.userData || app.getPath('userData');
+  // Chromium keeps its own profile in userData, which the app's window holds open.
+  app.setPath('userData', path.join(userData, 'ouid', 'electron'));
+  const options = {
+    ...args,
+    userData,
+    cliPath: args.cliPath ?? path.join(app.getAppPath(), 'cli', 'ouijit.js'),
+  };
+  if (args.bridge) {
+    void runBridge(options, () => spawnOuid(userData, options)).catch((error: unknown) => {
+      process.stderr.write(`${String(error)}\n`);
+      process.exit(1);
+    });
+    return;
+  }
+  void app.whenReady().then(() =>
+    runOuid({ ...options, version: buildVersion(), payload: payloadBeside(ouidBundleDir(), buildVersion()) }).catch(
+      (error: unknown) => {
+        process.stderr.write(`ouid failed to start: ${error instanceof Error ? error.stack : String(error)}\n`);
+        process.exit(1);
+      },
+    ),
+  );
+}
+
+/** Where this build keeps ouid for plain Node: in the app, or in the checkout once built. */
+function ouidBundleDir(): string {
+  if (app.isPackaged) return path.join(app.getAppPath(), 'ouid');
+  return path.join(repoRoot(app.getAppPath()) ?? app.getAppPath(), 'dist-ouid');
+}
+
+/** The version and this build's own stamp, so a dev rebuild counts as a new ouid too. */
+function buildVersion(): string {
+  try {
+    return `${app.getVersion()}+${Math.round(fs.statSync(__filename).mtimeMs)}`;
+  } catch {
+    return app.getVersion();
+  }
+}
+
+/** The launch agent this bundle carries, named for its label. */
+function bundledLabel(): string {
+  const agents = path.join(path.dirname(app.getAppPath()), '..', 'Library', 'LaunchAgents');
+  const plist = fs.existsSync(agents) ? fs.readdirSync(agents).find((name) => name.endsWith('.plist')) : undefined;
+  return plist ? plist.slice(0, -'.plist'.length) : OUID_LABEL;
+}
+
+/** The binary and arguments that run ouid, for launchd or a detached spawn. */
+function ouidCommand(userData: string, extra: { cliPath?: string; worktreesRoot?: string; resourcesRoot?: string }) {
+  const entry =
+    !app.isPackaged && process.argv[1] && fs.existsSync(process.argv[1]) && fs.statSync(process.argv[1]).isFile()
+      ? process.argv[1]
+      : app.getAppPath();
+  const args = [
+    ...(app.isPackaged ? [] : [entry]),
+    '--ouid',
+    `--user-data=${userData}`,
+    ...(extra.cliPath ? [`--cli=${extra.cliPath}`] : []),
+    ...(extra.worktreesRoot ? [`--worktrees=${extra.worktreesRoot}`] : []),
+    ...(extra.resourcesRoot ? [`--resources=${extra.resourcesRoot}`] : []),
+    ...(isCaptureMode() ? [`--exit-with=${process.pid}`] : []),
+  ];
+  return { program: process.execPath, args };
+}
+
+function spawnOuid(
+  userData: string,
+  extra: { cliPath?: string; worktreesRoot?: string; resourcesRoot?: string },
+): void {
+  const { program, args } = ouidCommand(userData, extra);
+  spawnDetached({ program, args, logPath: path.join(getOuidDir(), 'ouid.out.log') });
+}
+
+// ── The app ───────────────────────────────────────────────────────────
 
 function createElectronLogAdapter(electronLog: typeof log): Logger {
   return {
@@ -56,432 +149,602 @@ function createElectronLogAdapter(electronLog: typeof log): Logger {
   };
 }
 
-const appLog = log.scope('app');
-
-// Suppress Chromium/DevTools errors for features not available in Electron
-app.commandLine.appendSwitch('disable-features', 'Autofill,AutofillServerCommunication');
-
-// Prevent EPIPE crashes when stdout/stderr aren't connected (packaged app launched from Finder/Dock)
-process.stdout?.on?.('error', () => {});
-process.stderr?.on?.('error', () => {});
-
-// Before anything looks for a binary or starts a process.
-loadUserEnv();
-
-// Allow E2E tests to isolate userData and task worktrees per instance
-if (process.env.OUIJIT_TEST_USER_DATA) {
-  app.setPath('userData', process.env.OUIJIT_TEST_USER_DATA);
-  setUserDataPath(process.env.OUIJIT_TEST_USER_DATA);
-  // git reports worktree paths with symlinks resolved (macOS tmpdirs sit
-  // under /var -> /private/var), and listWorktrees matches them by prefix.
-  fs.mkdirSync(process.env.OUIJIT_TEST_USER_DATA, { recursive: true });
-  setWorktreesRoot(path.join(fs.realpathSync(process.env.OUIJIT_TEST_USER_DATA), 'worktrees'));
-} else if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-  // Isolate dev state per worktree so multiple dev instances can run in parallel
-  // without stomping on each other (and without touching production).
-  const repoHash = createHash('sha256').update(app.getAppPath()).digest('hex').slice(0, 8);
-  const devPath = `${app.getPath('userData')}-dev-${repoHash}`;
-  app.setPath('userData', devPath);
-  setUserDataPath(devPath);
-  appLog.info('dev instance', {
-    repoPath: app.getAppPath(),
-    devServerUrl: MAIN_WINDOW_VITE_DEV_SERVER_URL,
-    userDataPath: devPath,
-  });
-} else {
-  setUserDataPath(app.getPath('userData'));
+/** The repo checkout an unpackaged app runs from, for the binaries `npm install` put in its resources. */
+function repoRoot(from: string): string | undefined {
+  for (let dir = from; dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, 'resources', 'bin'))) return dir;
+  }
+  return undefined;
 }
-
-// Set CLI path so PTY sessions can find the bundled ouijit CLI
-if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-  setCliPath(path.join(app.getAppPath(), 'dist-cli', 'ouijit.js'));
-  // Resolve vendored binaries/resources (nono, agent packs) from the repo
-  // checkout so dev matches packaged builds instead of falling back to
-  // whatever happens to be on PATH.
-  setDevResourcesRoot(path.join(app.getAppPath(), 'resources'));
-} else {
-  setCliPath(path.join(app.getAppPath(), 'cli', 'ouijit.js'));
-}
-
-let mainWindow: BrowserWindow | null = null;
-let quitConfirmed = false;
-
-// Playwright drives the page over CDP, which needs neither a visible window
-// nor OS focus, so the suite runs without taking the screen from the user.
-// macOS only: on Linux the suite runs under xvfb, and there a never-mapped
-// window renders so slowly that tests time out.
-const backgroundE2E =
-  process.platform === 'darwin' && process.env.OUIJIT_E2E === '1' && process.env.OUIJIT_E2E_HEADFUL !== '1';
-if (backgroundE2E) app.setActivationPolicy('accessory');
-
-// Reachable from the menu bar with no window open: macOS keeps the app alive
-// after the last window closes, so this has to be able to make one.
-function showAbout(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createWindow();
-  const window = mainWindow;
-
-  if (window.isMinimized()) window.restore();
-  if (!backgroundE2E) window.show();
-
-  const push = () => typedPush(window, 'show-about', { version: app.getVersion() });
-  if (window.webContents.isLoading()) window.webContents.once('did-finish-load', push);
-  else push();
-}
-
-// Handle creating/removing shortcuts on Windows when installing/uninstalling.
-if (started) {
-  app.quit();
-}
-
-// First-launch fallbacks only: after the first theme apply the renderer
-// mirrors the exact tokens.css --color-background into `ui:themeBackground`,
-// which resolveWindowBackgroundColor prefers. The native window background
-// has to match the renderer theme: the WebContents surface lags behind the
-// native frame during live resize and a mismatched window background flashes
-// through as bars on the bottom and right edges.
-const DARK_WINDOW_BACKGROUND = '#1c1c1e';
-const LIGHT_WINDOW_BACKGROUND = '#f5f5f7';
 
 /**
- * Resolve the native window background from the persisted theme settings.
- * Any explicit preference uses the `ui:themeBackground` mirror (written by
- * src/theme/themeManager.ts on every theme apply), so retuning tokens.css
- * propagates here without touching the fallback constants. 'system' can't
- * trust the mirror: the OS appearance may have changed since the last run.
+ * Channels the app answers itself. Every other one in the contract is ouid's,
+ * forwarded as it is.
  */
-const resolveWindowBackgroundColor = (): string => {
-  const settings = new GlobalSettingsRepo(getDatabase());
-  const preference = settings.get(THEME_PREFERENCE_KEY) ?? 'system';
-  if (preference !== 'system') {
-    const stored = settings.get(WINDOW_BACKGROUND_KEY);
-    if (stored && isWindowBackgroundColor(stored)) return stored;
+const APP_CHANNELS = new Set<keyof IpcInvokeContract>([
+  'window:zoom',
+  'open-project',
+  'open-in-finder',
+  'open-external',
+  'show-folder-picker',
+  'plan:pick-file',
+  'sandbox:choose-nono-profile',
+  'sandbox:open-nono-profile',
+  'chat:mcp',
+  'settings:set-global',
+]);
+
+function startApp(): void {
+  const appLog = log.scope('app');
+
+  // Suppress Chromium/DevTools errors for features not available in Electron
+  app.commandLine.appendSwitch('disable-features', 'Autofill,AutofillServerCommunication');
+
+  // Prevent EPIPE crashes when stdout/stderr aren't connected (packaged app launched from Finder/Dock)
+  process.stdout?.on?.('error', () => {});
+  process.stderr?.on?.('error', () => {});
+
+  let worktreesRoot: string | undefined;
+  // Allow E2E tests to isolate userData and task worktrees per instance
+  if (process.env.OUIJIT_TEST_USER_DATA) {
+    app.setPath('userData', process.env.OUIJIT_TEST_USER_DATA);
+    // git reports worktree paths with symlinks resolved (macOS tmpdirs sit
+    // under /var -> /private/var), and listWorktrees matches them by prefix.
+    fs.mkdirSync(process.env.OUIJIT_TEST_USER_DATA, { recursive: true });
+    worktreesRoot = path.join(fs.realpathSync(process.env.OUIJIT_TEST_USER_DATA), 'worktrees');
+  } else if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+    // Isolate dev state per worktree so multiple dev instances can run in parallel
+    // without stomping on each other (and without touching production).
+    const repoHash = createHash('sha256').update(app.getAppPath()).digest('hex').slice(0, 8);
+    app.setPath('userData', `${app.getPath('userData')}-dev-${repoHash}`);
   }
-  if (preference === 'dark') return DARK_WINDOW_BACKGROUND;
-  if (preference === 'light') return LIGHT_WINDOW_BACKGROUND;
-  return nativeTheme.shouldUseDarkColors ? DARK_WINDOW_BACKGROUND : LIGHT_WINDOW_BACKGROUND;
-};
+  const userData = app.getPath('userData');
+  setUserDataPath(userData);
 
-const createWindow = (): BrowserWindow => {
-  const backgroundColor = resolveWindowBackgroundColor();
+  const cliPath = MAIN_WINDOW_VITE_DEV_SERVER_URL
+    ? path.join(app.getAppPath(), 'dist-cli', 'ouijit.js')
+    : path.join(app.getAppPath(), 'cli', 'ouijit.js');
+  const root = app.isPackaged ? undefined : repoRoot(app.getAppPath());
+  const resourcesRoot = root && path.join(root, 'resources');
+  const ouidExtra = { cliPath, worktreesRoot, resourcesRoot };
 
-  const isMac = process.platform === 'darwin';
-  const isLinux = process.platform === 'linux';
-  const captureMode = isCaptureMode();
-  const width = captureMode ? CAPTURE_WINDOW_WIDTH : 1200;
-  const height = captureMode ? CAPTURE_WINDOW_HEIGHT : 800;
-  const window = new BrowserWindow({
-    width,
-    height,
-    minWidth: captureMode ? width : 600,
-    minHeight: captureMode ? height : 400,
-    useContentSize: captureMode,
-    // macOS: hidden title bar with inset traffic lights
-    // Linux/Windows: use default frame (has native window controls)
-    ...(isMac && { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 27 } }),
-    // Linux needs explicit icon (macOS uses .icns from app bundle)
-    ...(isLinux && { icon: path.join(__dirname, '..', '..', 'icon.png') }),
-    backgroundColor,
-    ...(backgroundE2E && { show: false }),
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      webviewTag: true,
-      ...(backgroundE2E && { backgroundThrottling: false }),
-    },
-  });
-
-  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-    window.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
-  } else {
-    window.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
-  }
-
-  // Open the DevTools in development mode only — capture mode keeps them closed
-  // so screenshots aren't polluted by the detached debugger window.
-  if (MAIN_WINDOW_VITE_DEV_SERVER_URL && !captureMode) {
-    window.webContents.openDevTools();
-  }
-
-  // Capture mode: pin the window to a known position so the driver can use
-  // screencapture -R with fixed coordinates (pid → window-id resolution via
-  // System Events is fragile). Also emit a sentinel so logs still show the
-  // load marker.
-  if (captureMode) {
-    window.setPosition(100, 50);
-    window.webContents.once('did-finish-load', () => {
-      setTimeout(() => {
-        process.stdout.write(`${CAPTURE_READY_SENTINEL}\n`);
-      }, 250);
-    });
-  }
-
-  // Prevent links from opening inside the Electron window.
-  // Intercept window.open() calls (e.g. target="_blank" links) and open in
-  // the system default browser instead of spawning an Electron popup.
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
-    return { action: 'deny' };
-  });
-
-  // Lock down <webview> elements used for browser panels. We strip node
-  // integration, disable the preload script, and prevent new window spawns so
-  // an embedded dev server page can't escape the sandbox.
-  window.webContents.on('will-attach-webview', (_event, webPreferences, params) => {
-    delete webPreferences.preload;
-    webPreferences.nodeIntegration = false;
-    webPreferences.contextIsolation = true;
-    webPreferences.sandbox = true;
-
-    // Only allow http(s) URLs. A bad src attribute can't ship us to a file:// page.
-    if (!/^https?:\/\//i.test(params.src || '')) {
-      params.src = 'about:blank';
-    }
-  });
-
-  // Prevent the main window from navigating away to an external URL.
-  window.webContents.on('will-navigate', (event, url) => {
-    // Allow dev-server reloads but block everything else.
-    if (MAIN_WINDOW_VITE_DEV_SERVER_URL && url.startsWith(MAIN_WINDOW_VITE_DEV_SERVER_URL)) return;
-    event.preventDefault();
-    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
-  });
-
-  window.on('enter-full-screen', () => {
-    typedPush(window, 'fullscreen-change', true);
-  });
-  window.on('leave-full-screen', () => {
-    typedPush(window, 'fullscreen-change', false);
-  });
-  // macOS sends a swipe only for three fingers, or two when its trackpad settings say so.
-  window.on('swipe', (_event, direction) => {
-    if (direction === 'right') typedPush(window, 'navigate', 'back');
-    else if (direction === 'left') typedPush(window, 'navigate', 'forward');
-  });
-  window.on('app-command', (_event, command) => {
-    if (command === 'browser-backward') typedPush(window, 'navigate', 'back');
-    else if (command === 'browser-forward') typedPush(window, 'navigate', 'forward');
-  });
-
-  window.on('close', (e) => {
-    if (quitConfirmed) return;
-
-    const count = getActiveSessionCount();
-    if (count === 0 || process.env.OUIJIT_E2E === '1') return;
-
-    e.preventDefault();
-    const s = count === 1 ? 'session' : 'sessions';
-    dialog
-      .showMessageBox(window, {
-        type: 'question',
-        buttons: ['Quit', 'Cancel'],
-        defaultId: 1,
-        cancelId: 1,
-        message: 'Quit Ouijit?',
-        detail: `You have ${count} active terminal ${s} that will be terminated.`,
-      })
-      .then(({ response }) => {
-        if (response === 0) {
-          quitConfirmed = true;
-          app.quit();
-        }
-      });
-  });
-
-  return window;
-};
-
-app.on('ready', async () => {
-  log.initialize(); // Inject preload for renderer IPC bridge
-  setLogger(createElectronLogAdapter(log));
-  setTrashItem((p) => shell.trashItem(p));
-  appLog.info('app ready', { version: app.getVersion(), userData: app.getPath('userData') });
-
-  // Initialize SQLite. In capture mode we skip the legacy-JSON import so
-  // the user's real projects (read from ~/Ouijit/added-projects.json) don't
-  // end up in the temp DB and displace the fixture.
-  const db = initDatabase(getDbPath());
-  if (!isCaptureMode()) {
-    await importAll(db, new ProjectRepo(db), new TaskRepo(db), new HookRepo(db));
-  }
-
-  // Capture mode: register the driver's pre-shared token so it can hit the
-  // REST API without needing to spawn a PTY first, and seed fixture data
-  // into the temp DB.
-  if (isCaptureMode()) {
-    const token = getCaptureToken();
-    if (token) registerStaticToken(token, 'capture-driver', 'host');
-
-    const projectPath = process.env.OUIJIT_CAPTURE_PROJECT_PATH;
-    const projectName = process.env.OUIJIT_CAPTURE_PROJECT_NAME;
-    if (!projectPath || !projectName) {
-      appLog.error('capture fixture missing OUIJIT_CAPTURE_PROJECT_PATH/NAME');
-    } else {
-      try {
-        seedCaptureFixture(db, { projectPath, projectName });
-      } catch (err) {
-        appLog.error('capture fixture seed failed', {
-          error: err instanceof Error ? err.message : String(err),
-        });
+  /**
+   * Starts ouid. Packaged on macOS it is the bundle's launch agent, registered
+   * through SMAppService; in dev a launchd job under a label of this checkout's
+   * own; for tests, and where launchd is not, a detached child.
+   */
+  let kicked = false;
+  async function startOuidService(): Promise<void> {
+    const detached = process.env.OUIJIT_E2E === '1' || isCaptureMode() || process.platform !== 'darwin';
+    if (detached) return spawnOuid(userData, ouidExtra);
+    if (app.isPackaged) {
+      const label = bundledLabel();
+      const service = { type: 'agentService' as const, serviceName: `${label}.plist` };
+      // launchd keeps the bundle path it resolved when the item was registered, so a bundle since
+      // moved is never started; registering again resolves it afresh.
+      if (kicked) app.setLoginItemSettings({ ...service, openAtLogin: false });
+      if (app.getLoginItemSettings(service).status !== 'enabled') {
+        app.setLoginItemSettings({ ...service, openAtLogin: true });
       }
-    }
-  }
-
-  // The end-to-end suite drives terminals in a fresh profile each test, which would otherwise read as a first launch.
-  if (!isCaptureMode() && process.env.OUIJIT_E2E !== '1') await enableChatOnFirstLaunch();
-
-  if (process.env.OUIJIT_E2E === '1' && process.env.OUIJIT_E2E_CHAT) {
-    await useRecordedAgents(process.env.OUIJIT_E2E_CHAT, process.env.OUIJIT_E2E_CHAT_RECORD === '1');
-  }
-
-  // A CLI task start reaches the renderer as a push, dropped if nothing is
-  // listening yet, so e2e drivers get the API only once the renderer is.
-  const rendererListening = new Promise<void>((resolve) => ipcMain.once('renderer:listening', () => resolve()));
-
-  mainWindow = createWindow();
-  await registerIpcHandlers(mainWindow);
-  void purgeTrash({ all: false }).catch((error: unknown) =>
-    appLog.warn('trash purge failed', { error: String(error) }),
-  );
-
-  // Read by the e2e `chat` tests through electronApp.evaluate. `tokenFor`
-  // lets a test call the API as a session, Chat say, without taking the
-  // session's own token away from it.
-  if (process.env.OUIJIT_E2E === '1') {
-    (globalThis as Record<string, unknown>).__ouijitE2EApi = {
-      url: `http://127.0.0.1:${getApiPort()}`,
-      tokenFor: (ptyId: string) => issueCommandToken(ptyId),
-    };
-    void rendererListening.then(() => {
-      const e2eApi = { url: `http://127.0.0.1:${getApiPort()}`, token: issueToken('e2e-driver', 'host') };
-      // Drivers poll for this file, so it has to appear whole.
-      const e2eApiPath = path.join(app.getPath('userData'), 'e2e-api.json');
-      fs.writeFileSync(`${e2eApiPath}.tmp`, JSON.stringify(e2eApi), { mode: 0o600 });
-      fs.renameSync(`${e2eApiPath}.tmp`, e2eApiPath);
-    });
-  }
-
-  Menu.setApplicationMenu(
-    buildAppMenu({
-      devServerUrl: MAIN_WINDOW_VITE_DEV_SERVER_URL,
-      appPath: app.getAppPath(),
-      onShowAbout: showAbout,
-    }),
-  );
-
-  if (isCaptureMode()) {
-    // Write the hook server port + actual window bounds to a well-known
-    // file after the renderer finishes first paint, so the driver has
-    // ground-truth coordinates for `screencapture -R`.
-    const writeInfo = () => {
-      try {
-        if (!mainWindow) return;
-        mainWindow.show();
-        mainWindow.focus();
-        const bounds = mainWindow.getContentBounds();
-        // getMediaSourceId returns "window:<cgwindowid>:0" on macOS — this is
-        // the id `screencapture -l` expects (AXWindow ids from System Events
-        // do NOT work).
-        const mediaSourceId = mainWindow.getMediaSourceId();
-        const match = /^window:(\d+):/.exec(mediaSourceId);
-        const cgWindowId = match ? match[1] : null;
-        const infoPath = path.join(app.getPath('userData'), 'capture-info.json');
-        fs.writeFileSync(
-          infoPath,
-          JSON.stringify({
-            port: getApiPort(),
-            pid: process.pid,
-            bounds,
-            cgWindowId,
-            mediaSourceId,
-          }),
-        );
-        appLog.info('capture info written', { bounds, cgWindowId });
-      } catch (err) {
-        appLog.error('capture info write failed', {
-          error: err instanceof Error ? err.message : String(err),
-        });
+      const status = app.getLoginItemSettings(service).status;
+      if (status === 'enabled') {
+        await kickstartJob(label).catch(() => undefined);
+        kicked = true;
+        return;
       }
-    };
-    if (mainWindow.webContents.isLoading()) {
-      mainWindow.webContents.once('did-finish-load', () => setTimeout(writeInfo, 400));
-    } else {
-      setTimeout(writeInfo, 400);
+      appLog.warn('background item not enabled; running ouid as a child', { status });
+      return spawnOuid(userData, ouidExtra);
     }
-  } else {
-    initUpdater(mainWindow);
+    const { program, args } = ouidCommand(userData, ouidExtra);
+    const label = `${OUID_LABEL}.dev.${createHash('sha256').update(userData).digest('hex').slice(0, 8)}`;
+    const spec: LaunchSpec = { program, args, logPath: path.join(getOuidDir(), 'ouid.out.log') };
+    await bootstrapJob(label, spec, path.join(getOuidDir(), 'launchd'));
   }
 
-  // Health probe (git / agent CLI / sandbox detection) — push to renderer once it's ready
-  if (!isCaptureMode() && mainWindow) {
-    const pushHealth = async () => {
-      const status = await checkHealth();
-      if (mainWindow) typedPush(mainWindow, 'health', status);
-    };
-    if (mainWindow.webContents.isLoading()) {
-      mainWindow.webContents.once('did-finish-load', pushHealth);
-    } else {
-      pushHealth();
-    }
-  }
-
-  // E2E suite expects no welcome dialog interfering with existing flows.
-  // Pre-set the seen flag so the renderer's first-run pull treats it as already shown.
-  if (process.env.OUIJIT_E2E === '1') {
-    await setGlobalSetting('hasSeenWelcome', '1');
-  }
-});
-
-app.on('before-quit', (e) => {
-  if (quitConfirmed) return;
-
-  const count = getActiveSessionCount();
-  if (count === 0 || process.env.OUIJIT_E2E === '1') return;
-
-  e.preventDefault();
-  const s = count === 1 ? 'session' : 'sessions';
-  const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
-  const opts = {
-    type: 'question' as const,
-    buttons: ['Quit', 'Cancel'],
-    defaultId: 1,
-    cancelId: 1,
-    message: 'Quit Ouijit?',
-    detail: `You have ${count} active terminal ${s} that will be terminated.`,
+  const client = new OuidClient(getOuidSocketPath(), startOuidService);
+  const invoke = <C extends keyof IpcInvokeContract>(channel: C, ...args: IpcInvokeContract[C]['args']) =>
+    client.invoke(channel, args) as Promise<IpcInvokeContract[C]['return']>;
+  const settings: AppSettings = {
+    get: (key) => invoke('settings:get-global', key),
+    set: (key, value) => invoke('settings:set-global', key, value),
   };
-  (parent ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts)).then(({ response }) => {
-    if (response === 0) {
-      quitConfirmed = true;
+
+  let mainWindow: BrowserWindow | null = null;
+
+  // Playwright drives the page over CDP, which needs neither a visible window
+  // nor OS focus, so the suite runs without taking the screen from the user.
+  // macOS only: on Linux the suite runs under xvfb, and there a never-mapped
+  // window renders so slowly that tests time out.
+  const backgroundE2E =
+    process.platform === 'darwin' && process.env.OUIJIT_E2E === '1' && process.env.OUIJIT_E2E_HEADFUL !== '1';
+  if (backgroundE2E) app.setActivationPolicy('accessory');
+
+  // Reachable from the menu bar with no window open: macOS keeps the app alive
+  // after the last window closes, so this has to be able to make one.
+  async function showAbout(): Promise<void> {
+    if (!mainWindow || mainWindow.isDestroyed()) mainWindow = await createWindow();
+    const window = mainWindow;
+
+    if (window.isMinimized()) window.restore();
+    if (!backgroundE2E) window.show();
+
+    const push = () => appPush(window, 'show-about', { version: app.getVersion() });
+    if (window.webContents.isLoading()) window.webContents.once('did-finish-load', push);
+    else push();
+  }
+
+  /** Bring the window up, making one if none is open, and run `then` once its page has loaded. */
+  async function showWindow(then?: (window: BrowserWindow) => void): Promise<void> {
+    if (!mainWindow || mainWindow.isDestroyed()) mainWindow = await createWindow();
+    const window = mainWindow;
+    if (window.isMinimized()) window.restore();
+    if (!backgroundE2E) {
+      window.show();
+      window.focus();
+    }
+    if (!then) return;
+    if (window.webContents.isLoading()) window.webContents.once('did-finish-load', () => then(window));
+    else then(window);
+  }
+
+  const confirmStopAll = () => void showWindow((window) => appPush(window, 'sessions:confirm-stop-all'));
+
+  function setAppMenu(sessionsRunning: boolean): void {
+    Menu.setApplicationMenu(
+      buildAppMenu({
+        devServerUrl: MAIN_WINDOW_VITE_DEV_SERVER_URL,
+        appPath: app.getAppPath(),
+        onShowAbout: () => void showAbout(),
+        onShowSettings: () => void showWindow((window) => appPush(window, 'open-settings')),
+        onCheckForUpdates: () => void checkForUpdatesNow(mainWindow),
+        onStopAll: confirmStopAll,
+        sessionsRunning,
+      }),
+    );
+  }
+
+  /**
+   * Quitting leaves agents running, which is the point of ouid; the first
+   * time, while some are mid-turn, say so and offer to stop them instead.
+   */
+  let quitDecided = !!started || isCaptureMode() || process.env.OUIJIT_E2E === '1';
+  let deciding = false;
+  async function decideQuit(): Promise<void> {
+    if (deciding) return;
+    deciding = true;
+    try {
+      // ouid may be gone or restarting; quitting must not wait on it.
+      const soon = <T>(work: Promise<T>, fallback: T) =>
+        Promise.race([work, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), 3000))]).catch(
+          () => fallback,
+        );
+      const hidden = (await soon(settings.get(QUIT_SHEET_KEY), undefined)) === '1';
+      const machines = hidden ? [] : await soon(invoke('sessions:summary'), []);
+      const { working } = totals(machines);
+      if (working > 0) {
+        const where = process.platform === 'darwin' ? 'the Ouijit menu' : 'the File menu';
+        const options = {
+          type: 'none' as const,
+          message: `${working} ${working === 1 ? 'agent is' : 'agents are'} still working`,
+          detail: `They'll keep running after Ouijit quits. You can stop them any time from ${where}.`,
+          buttons: ['Quit', 'Stop All and Quit', 'Cancel'],
+          defaultId: 0,
+          cancelId: 2,
+          checkboxLabel: "Don't show this again",
+        };
+        const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+        const { response, checkboxChecked } = window
+          ? await dialog.showMessageBox(window, options)
+          : await dialog.showMessageBox(options);
+        if (checkboxChecked) await settings.set(QUIT_SHEET_KEY, '1').catch(() => undefined);
+        if (response === 2) return;
+        if (response === 1) {
+          const { left } = await invoke('sessions:stop-all', null).catch(() => ({ left: -1 }));
+          appLog.info('stopped every session before quitting', { left });
+        }
+      }
+      quitDecided = true;
+      app.quit();
+    } finally {
+      deciding = false;
+    }
+  }
+
+  // Handle creating/removing shortcuts on Windows when installing/uninstalling.
+  if (started) {
+    app.quit();
+  }
+
+  // First-launch fallbacks only: after the first theme apply the renderer
+  // mirrors the exact tokens.css --color-background into `ui:themeBackground`,
+  // which resolveWindowBackgroundColor prefers. The native window background
+  // has to match the renderer theme: the WebContents surface lags behind the
+  // native frame during live resize and a mismatched window background flashes
+  // through as bars on the bottom and right edges.
+  const DARK_WINDOW_BACKGROUND = '#1c1c1e';
+  const LIGHT_WINDOW_BACKGROUND = '#f5f5f7';
+
+  /**
+   * Resolve the native window background from the persisted theme settings.
+   * Any explicit preference uses the `ui:themeBackground` mirror (written by
+   * src/theme/themeManager.ts on every theme apply), so retuning tokens.css
+   * propagates here without touching the fallback constants. 'system' can't
+   * trust the mirror: the OS appearance may have changed since the last run.
+   */
+  const resolveWindowBackgroundColor = async (): Promise<string> => {
+    const preference = (await settings.get(THEME_PREFERENCE_KEY)) ?? 'system';
+    if (preference !== 'system') {
+      const stored = await settings.get(WINDOW_BACKGROUND_KEY);
+      if (stored && isWindowBackgroundColor(stored)) return stored;
+    }
+    if (preference === 'dark') return DARK_WINDOW_BACKGROUND;
+    if (preference === 'light') return LIGHT_WINDOW_BACKGROUND;
+    return nativeTheme.shouldUseDarkColors ? DARK_WINDOW_BACKGROUND : LIGHT_WINDOW_BACKGROUND;
+  };
+
+  const createWindow = async (): Promise<BrowserWindow> => {
+    const backgroundColor = await resolveWindowBackgroundColor();
+
+    const isMac = process.platform === 'darwin';
+    const isLinux = process.platform === 'linux';
+    const captureMode = isCaptureMode();
+    const width = captureMode ? CAPTURE_WINDOW_WIDTH : 1200;
+    const height = captureMode ? CAPTURE_WINDOW_HEIGHT : 800;
+    const window = new BrowserWindow({
+      width,
+      height,
+      minWidth: captureMode ? width : 600,
+      minHeight: captureMode ? height : 400,
+      useContentSize: captureMode,
+      // macOS: hidden title bar with inset traffic lights
+      // Linux/Windows: use default frame (has native window controls)
+      ...(isMac && { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 27 } }),
+      // Linux needs explicit icon (macOS uses .icns from app bundle)
+      ...(isLinux && { icon: path.join(__dirname, '..', '..', 'icon.png') }),
+      backgroundColor,
+      ...(backgroundE2E && { show: false }),
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.cjs'),
+        webviewTag: true,
+        ...(backgroundE2E && { backgroundThrottling: false }),
+      },
+    });
+
+    if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+      window.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
+    } else {
+      window.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
+    }
+
+    // Open the DevTools in development mode only — capture mode keeps them closed
+    // so screenshots aren't polluted by the detached debugger window.
+    if (MAIN_WINDOW_VITE_DEV_SERVER_URL && !captureMode) {
+      window.webContents.openDevTools();
+    }
+
+    // Capture mode: pin the window to a known position so the driver can use
+    // screencapture -R with fixed coordinates.
+    if (captureMode) {
+      window.setPosition(100, 50);
+      window.webContents.once('did-finish-load', () => {
+        setTimeout(() => {
+          process.stdout.write(`${CAPTURE_READY_SENTINEL}\n`);
+        }, 250);
+      });
+    }
+
+    // Prevent links from opening inside the Electron window.
+    // Intercept window.open() calls (e.g. target="_blank" links) and open in
+    // the system default browser instead of spawning an Electron popup.
+    window.webContents.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+      return { action: 'deny' };
+    });
+
+    // Lock down <webview> elements used for browser panels. We strip node
+    // integration, disable the preload script, and prevent new window spawns so
+    // an embedded dev server page can't escape the sandbox.
+    window.webContents.on('will-attach-webview', (_event, webPreferences, params) => {
+      delete webPreferences.preload;
+      webPreferences.nodeIntegration = false;
+      webPreferences.contextIsolation = true;
+      webPreferences.sandbox = true;
+
+      // Only allow http(s) URLs. A bad src attribute can't ship us to a file:// page.
+      if (!/^https?:\/\//i.test(params.src || '')) {
+        params.src = 'about:blank';
+      }
+    });
+
+    // Prevent the main window from navigating away to an external URL.
+    window.webContents.on('will-navigate', (event, url) => {
+      // Allow dev-server reloads but block everything else.
+      if (MAIN_WINDOW_VITE_DEV_SERVER_URL && url.startsWith(MAIN_WINDOW_VITE_DEV_SERVER_URL)) return;
+      event.preventDefault();
+      if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    });
+
+    window.on('enter-full-screen', () => appPush(window, 'fullscreen-change', true));
+    window.on('leave-full-screen', () => appPush(window, 'fullscreen-change', false));
+    // macOS sends a swipe only for three fingers, or two when its trackpad settings say so.
+    window.on('swipe', (_event, direction) => {
+      if (direction === 'right') appPush(window, 'navigate', 'back');
+      else if (direction === 'left') appPush(window, 'navigate', 'forward');
+    });
+    window.on('app-command', (_event, command) => {
+      if (command === 'browser-backward') appPush(window, 'navigate', 'back');
+      else if (command === 'browser-forward') appPush(window, 'navigate', 'forward');
+    });
+
+    return window;
+  };
+
+  /** ouid's channels, bound again whenever it comes back, since an updated one may have more. */
+  const bound = { invoke: new Set<string>(), send: new Set<string>() };
+  function bindOuidChannels(hello: Hello): void {
+    for (const channel of bound.invoke) ipcMain.removeHandler(channel);
+    for (const channel of bound.send) ipcMain.removeAllListeners(channel);
+    bound.invoke.clear();
+    bound.send.clear();
+    for (const channel of hello.invoke) {
+      if (APP_CHANNELS.has(channel as keyof IpcInvokeContract)) continue;
+      ipcMain.handle(channel, (_event, ...args: unknown[]) => client.invoke(channel, args));
+      bound.invoke.add(channel);
+    }
+    for (const channel of hello.send) {
+      ipcMain.on(channel, (_event, ...args: unknown[]) => client.send(channel, args));
+      bound.send.add(channel);
+    }
+  }
+
+  async function captureShot(request: CaptureShotRequest): Promise<void> {
+    const window = mainWindow;
+    const answer = (shot: IpcInvokeContract['capture:shot']['args'][1]) =>
+      void invoke('capture:shot', request.requestId, shot);
+    if (!window || window.isDestroyed()) return answer({ ok: false, error: 'No window' });
+    try {
+      if (request.mode === 'native' && process.platform === 'darwin') {
+        const match = /^window:(\d+):/.exec(window.getMediaSourceId());
+        if (!match) throw new Error(`Unexpected mediaSourceId shape: ${window.getMediaSourceId()}`);
+        await execFileAsync('/usr/sbin/screencapture', ['-x', '-t', 'png', '-l', match[1], request.outPath]);
+        return answer({ ok: true, bytes: fs.statSync(request.outPath).size, mode: 'native' });
+      }
+      const png = (await window.webContents.capturePage()).toPNG();
+      fs.mkdirSync(path.dirname(request.outPath), { recursive: true });
+      fs.writeFileSync(request.outPath, png);
+      answer({ ok: true, bytes: png.length, mode: 'content' });
+    } catch (error) {
+      answer({ ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  function registerAppHandlers(): void {
+    const focused = () => BrowserWindow.getFocusedWindow() ?? mainWindow;
+    appHandle('window:zoom', (direction) => {
+      if (mainWindow) zoomWindow(mainWindow, direction);
+    });
+    // Finder (or the desktop's file manager) is the handler for a directory.
+    // openPath answers with an error string, a deleted worktree being the usual one.
+    const reveal = async (target: string) => {
+      const error = await shell.openPath(target);
+      if (error) appLog.warn('open path failed', { target, error });
+      return error ? { success: false, error } : { success: true };
+    };
+    appHandle('open-project', reveal);
+    appHandle('open-in-finder', reveal);
+    appHandle('open-external', (url) => {
+      if (!/^https?:\/\//i.test(url)) throw new Error('Only HTTP(S) URLs are allowed');
+      return shell.openExternal(url);
+    });
+    appHandle('show-folder-picker', async (options) => {
+      const window = focused();
+      const dialogOptions: Electron.OpenDialogOptions = {
+        properties: ['openDirectory', 'createDirectory'],
+        title: options?.title ?? 'Add Project Folder',
+        buttonLabel: options?.buttonLabel ?? 'Add Project',
+        ...(options?.defaultPath ? { defaultPath: options.defaultPath } : {}),
+      };
+      const result = window
+        ? await dialog.showOpenDialog(window, dialogOptions)
+        : await dialog.showOpenDialog(dialogOptions);
+      return { canceled: result.canceled, filePaths: result.filePaths };
+    });
+    appHandle('plan:pick-file', async (defaultPath) => {
+      const window = focused();
+      const dialogOptions: Electron.OpenDialogOptions = {
+        properties: ['openFile', 'showHiddenFiles'],
+        filters: [{ name: 'Markdown', extensions: ['md'] }],
+        defaultPath: defaultPath ?? undefined,
+        title: 'Select Markdown File',
+        buttonLabel: 'Open',
+      };
+      const result = window
+        ? await dialog.showOpenDialog(window, dialogOptions)
+        : await dialog.showOpenDialog(dialogOptions);
+      return { canceled: result.canceled, filePath: result.filePaths[0] ?? null };
+    });
+    appHandle('sandbox:choose-nono-profile', async (projectPath): Promise<NonoProfile | null> => {
+      const current = await invoke('sandbox:nono-profile', projectPath);
+      const window = focused();
+      const dialogOptions: Electron.OpenDialogOptions = {
+        properties: ['openFile', 'showHiddenFiles'],
+        filters: [{ name: 'nono profile', extensions: ['json'] }],
+        defaultPath: path.dirname(current.path),
+        title: 'Choose a sandbox profile',
+        buttonLabel: 'Use',
+      };
+      const result = window
+        ? await dialog.showOpenDialog(window, dialogOptions)
+        : await dialog.showOpenDialog(dialogOptions);
+      const [file] = result.filePaths;
+      if (result.canceled || !file) return null;
+      return invoke('sandbox:set-nono-profile', projectPath, file);
+    });
+    appHandle('sandbox:open-nono-profile', async (projectPath) =>
+      reveal((await invoke('sandbox:nono-profile', projectPath)).path),
+    );
+    appHandle('chat:mcp', async (id, action) => {
+      const page = await invoke('chat:mcp', id, action);
+      if (page && /^https?:\/\//i.test(page)) await shell.openExternal(page);
+      return page;
+    });
+    appHandle('settings:set-global', async (key, value) => {
+      const result = await invoke('settings:set-global', key, value);
+      // The renderer mirrors the resolved theme background here (see
+      // src/theme/themeManager.ts); repaint the native window chrome to match
+      // so live resize doesn't flash the previous theme's color.
+      if (result.success && key === WINDOW_BACKGROUND_KEY && isWindowBackgroundColor(value)) {
+        for (const window of BrowserWindow.getAllWindows()) window.setBackgroundColor(value);
+      }
+      return result;
+    });
+  }
+
+  app.on('ready', async () => {
+    log.initialize(); // Inject preload for renderer IPC bridge
+    setLogger(createElectronLogAdapter(log));
+    appLog.info('app ready', { version: app.getVersion(), userData });
+
+    client.onPush((channel, args) => {
+      if (channel === 'capture:shoot') {
+        void captureShot(args[0] as CaptureShotRequest);
+        return;
+      }
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);
+    });
+    client.onConnect((hello, first) => {
+      bindOuidChannels(hello);
+      // An app newer than the ouid it found asks it to restart into this build, once no chat is mid-turn.
+      if (hello.version !== buildVersion() && !hello.draining) {
+        appLog.info('ouid is another build; asking it to restart', { ouid: hello.version, app: buildVersion() });
+        void client.invoke('ouid:restart', []).catch(() => undefined);
+      }
+      if (!first && mainWindow) appPush(mainWindow, 'ouid:reconnected');
+    });
+    registerAppHandlers();
+    for (;;) {
+      try {
+        await client.ready();
+        break;
+      } catch (error) {
+        appLog.warn('still waiting for ouid', { error: String(error) });
+      }
+    }
+
+    // A CLI task start reaches the renderer as a push, dropped if nothing is
+    // listening yet, so e2e drivers get the API only once the renderer is.
+    const rendererListening = new Promise<void>((resolve) => ipcMain.once('renderer:listening', () => resolve()));
+
+    mainWindow = await createWindow();
+
+    // Read by the e2e `chat` tests through electronApp.evaluate. `tokenFor`
+    // lets a test call the API as a session, Chat say, without taking the
+    // session's own token away from it.
+    if (process.env.OUIJIT_E2E === '1') {
+      const e2eApi = await invoke('e2e:api');
+      (globalThis as Record<string, unknown>).__ouijitE2EApi = {
+        url: e2eApi.url,
+        tokenFor: (ptyId: string) => invoke('e2e:token-for', ptyId),
+      };
+      void rendererListening.then(() => {
+        // Drivers poll for this file, so it has to appear whole.
+        const e2eApiPath = path.join(userData, 'e2e-api.json');
+        fs.writeFileSync(`${e2eApiPath}.tmp`, JSON.stringify(e2eApi), { mode: 0o600 });
+        fs.renameSync(`${e2eApiPath}.tmp`, e2eApiPath);
+      });
+    }
+
+    setAppMenu(false);
+    if (!isCaptureMode()) {
+      startSessionMenus({
+        summary: () => invoke('sessions:summary'),
+        getSetting: (key) => settings.get(key),
+        setSetting: (key, value) => settings.set(key, value),
+        confirmStopAll,
+        openWindow: () => void showWindow(),
+        focusSession: (sessionId, projectPath) =>
+          void showWindow((window) => appPush(window, 'sessions:focus', sessionId, projectPath)),
+        onRunningChanged: setAppMenu,
+      });
+    }
+
+    if (isCaptureMode()) {
+      // Write the API port + actual window bounds to a well-known file after
+      // the renderer finishes first paint, so the driver has ground-truth
+      // coordinates for `screencapture -R`.
+      const writeInfo = async () => {
+        try {
+          if (!mainWindow) return;
+          mainWindow.show();
+          mainWindow.focus();
+          const bounds = mainWindow.getContentBounds();
+          // getMediaSourceId returns "window:<cgwindowid>:0" on macOS — the id
+          // `screencapture -l` expects.
+          const mediaSourceId = mainWindow.getMediaSourceId();
+          const match = /^window:(\d+):/.exec(mediaSourceId);
+          const cgWindowId = match ? match[1] : null;
+          const { apiPort } = await invoke('ouid:status');
+          fs.writeFileSync(
+            path.join(userData, 'capture-info.json'),
+            JSON.stringify({ port: apiPort, pid: process.pid, bounds, cgWindowId, mediaSourceId }),
+          );
+          appLog.info('capture info written', { bounds, cgWindowId });
+        } catch (err) {
+          appLog.error('capture info write failed', { error: err instanceof Error ? err.message : String(err) });
+        }
+      };
+      if (mainWindow.webContents.isLoading()) {
+        mainWindow.webContents.once('did-finish-load', () => setTimeout(() => void writeInfo(), 400));
+      } else {
+        setTimeout(() => void writeInfo(), 400);
+      }
+    } else {
+      // ouid runs from this bundle, which the install replaces: it waits for chat turns to end and
+      // exits for good first, and the new app starts the new one.
+      void initUpdater(mainWindow, settings, () => {
+        quitDecided = true;
+        return invoke('ouid:stop-for-update').then(() => client.close());
+      });
+    }
+
+    // Health probe (git / agent CLI / sandbox detection) — push to renderer once it's ready
+    if (!isCaptureMode() && mainWindow) {
+      const window = mainWindow;
+      const pushHealth = async () => {
+        const status = (await invoke('health:check')) as HealthStatus;
+        appPush(window, 'health', status);
+      };
+      if (window.webContents.isLoading()) window.webContents.once('did-finish-load', () => void pushHealth());
+      else void pushHealth();
+    }
+  });
+
+  app.on('before-quit', (event) => {
+    if (quitDecided) return;
+    event.preventDefault();
+    void decideQuit();
+  });
+
+  app.on('will-quit', () => {
+    appLog.info('app quitting');
+    cleanupUpdater();
+    client.close();
+  });
+
+  // Quit when all windows are closed, except on macOS. There, it's common
+  // for applications and their menu bar to stay active until the user quits
+  // explicitly with Cmd + Q.
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
       app.quit();
     }
   });
-});
 
-app.on('will-quit', () => {
-  appLog.info('app quitting');
-  // The clone subprocess is detached, so quitting does not take it with us.
-  // A half-cloned repo is worth nothing on the next launch anyway.
-  cancelAllClones();
-  abortLensRuns();
-  cleanupUpdater();
-  cleanupIpc();
-  closeDatabase();
-});
-
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
-});
-
-app.on('activate', () => {
-  // On OS X it's common to re-create a window in the app when the
-  // dock icon is clicked and there are no other windows open.
-  if (BrowserWindow.getAllWindows().length === 0) {
-    mainWindow = createWindow();
-  }
-});
-
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and import them here.
+  app.on('activate', async () => {
+    // On OS X it's common to re-create a window in the app when the
+    // dock icon is clicked and there are no other windows open.
+    if (BrowserWindow.getAllWindows().length === 0) {
+      mainWindow = await createWindow();
+    }
+  });
+}

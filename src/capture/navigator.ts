@@ -21,8 +21,6 @@ import { previewTheme } from '../theme/themeManager';
 import { isThemePreference } from '../theme/themes';
 import { OuijitTerminal } from '../components/terminal/terminalReact';
 import { terminalInstances } from '../components/terminal/terminalRegistry';
-import { SNAPSHOT_KEY, suspendSnapshotSaves } from '../components/terminal/sessionSnapshot';
-import type { LastSessionSnapshot, SnapshotTerminal } from '../types';
 import { useChatStore } from '../stores/chatStore';
 import { useHomeChatStore } from '../stores/homeChatStore';
 import { useWaitingStore } from '../stores/waitingStore';
@@ -225,41 +223,6 @@ export function installCaptureNavigator(): void {
     for (const term of terminalInstances.values()) {
       term.setDiffPanelOpen(false);
       term.setPanelFullWidth(false);
-    }
-
-    // The resume banner only renders with nothing selected, reads its snapshot
-    // once on mount, and stays hidden if any snapshot PTY is still alive. So
-    // stage it explicitly: stop the auto-save (it would overwrite the snapshot
-    // as the stores change), drop the seeded terminals, write a snapshot with
-    // no ptyIds, and select nothing to remount the banner.
-    if (payload.scene === 'resume') {
-      suspendSnapshotSaves();
-      if (payload.projectPath) {
-        useTerminalStore.getState().clearProject(payload.projectPath);
-        if (payload.terminalSeeds) {
-          const projectPath = payload.projectPath;
-          const snapshot: LastSessionSnapshot = {
-            version: 1,
-            capturedAt: new Date(Date.now() - 30 * 60_000).toISOString(),
-            activeProjectPath: projectPath,
-            terminals: payload.terminalSeeds.map((seed, i): SnapshotTerminal => ({
-              projectPath,
-              taskNumber: seed.taskId,
-              worktreePath: seed.worktreePath ?? null,
-              worktreeBranch: seed.worktreeBranch ?? null,
-              label: seed.label,
-              ordinalInProject: i,
-              isActiveInProject: i === 0,
-              recencyRank: i,
-              ui: {},
-            })),
-          };
-          await window.api.globalSettings.set(SNAPSHOT_KEY, JSON.stringify(snapshot));
-        }
-      }
-      useAppStore.getState().select({ kind: 'none' });
-      await clickWhenPresent('button[aria-label="Show session details"]');
-      return;
     }
 
     // Seed terminal display rows first so kanban cards + stack can render them

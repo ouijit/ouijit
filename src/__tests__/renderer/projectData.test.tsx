@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
 import { useProjectStore } from '../../stores/projectStore';
 import { useAppStore } from '../../stores/appStore';
+import { useMachineStore } from '../../stores/machineStore';
 import {
   deleteHook,
   getProjectConfig,
@@ -13,7 +14,7 @@ import {
   saveHook,
   useProjectDataStore,
 } from '../../stores/projectDataStore';
-import type { TaskWithWorkspace } from '../../types';
+import type { MachineInfo, TaskWithWorkspace } from '../../types';
 import { DEFAULT_TASK_OPENING } from '../../chat/preferences';
 
 function makeTask(taskNumber: number, status: string, order: number): TaskWithWorkspace {
@@ -74,6 +75,29 @@ describe('project tasks', () => {
     vi.mocked(window.api.task.getAll).mockResolvedValueOnce([makeTask(9, 'done', 0)]);
     refreshProjectData('/b', 'tasks');
     await vi.waitFor(() => expect(column('/b', 'done')).toEqual([9]));
+  });
+
+  test('a project on a machine that is not connected keeps its last tasks quietly; a failure anywhere else is reported', async () => {
+    const remote = 'ssh://gpu-server/home/me/ml';
+    const machine = (status: MachineInfo['status']): MachineInfo => ({
+      host: 'gpu-server',
+      enabled: true,
+      added: false,
+      status,
+    });
+    vi.mocked(window.api.task.getAll).mockResolvedValueOnce([makeTask(1, 'todo', 0)]);
+    await loadTasks(remote);
+
+    useMachineStore.setState({ machines: [machine('needs_login')] });
+    vi.mocked(window.api.task.getAll).mockRejectedValueOnce(new Error('gpu-server is not connected'));
+    await loadTasks(remote);
+    expect(column(remote, 'todo')).toEqual([1]);
+    expect(useProjectStore.getState().toasts).toEqual([]);
+
+    useMachineStore.setState({ machines: [machine('connected')] });
+    vi.mocked(window.api.task.getAll).mockRejectedValueOnce(new Error('disk full'));
+    await loadTasks(remote);
+    expect(useProjectStore.getState().toasts.map((t) => t.message)).toEqual(['Failed to load tasks: disk full']);
   });
 
   test('moving a task reorders its column at once, and rolls back when the write fails', async () => {

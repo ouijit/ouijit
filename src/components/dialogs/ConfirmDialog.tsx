@@ -6,10 +6,11 @@ interface ConfirmDialogProps {
   title: string;
   lines: string[];
   confirmLabel: string;
+  cancelByDefault?: boolean;
   onClose: (confirmed: boolean) => void;
 }
 
-export function ConfirmDialog({ title, lines, confirmLabel, onClose }: ConfirmDialogProps) {
+export function ConfirmDialog({ title, lines, confirmLabel, cancelByDefault, onClose }: ConfirmDialogProps) {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -35,10 +36,20 @@ export function ConfirmDialog({ title, lines, confirmLabel, onClose }: ConfirmDi
         ))}
       </ul>
       <div className="flex gap-2 justify-end mt-5">
-        <button data-testid="dialog-cancel" className="btn-secondary" onClick={() => dismiss(false)}>
+        <button
+          data-testid="dialog-cancel"
+          className={cancelByDefault ? 'btn-primary' : 'btn-secondary'}
+          autoFocus={cancelByDefault}
+          onClick={() => dismiss(false)}
+        >
           Cancel
         </button>
-        <button data-testid="dialog-confirm" className="btn-primary" autoFocus onClick={() => dismiss(true)}>
+        <button
+          data-testid="dialog-confirm"
+          className={cancelByDefault ? 'btn-secondary' : 'btn-primary'}
+          autoFocus={!cancelByDefault}
+          onClick={() => dismiss(true)}
+        >
           {confirmLabel}
         </button>
       </div>
@@ -56,6 +67,7 @@ export function ConfirmPrompts() {
       title={request.title}
       lines={request.lines}
       confirmLabel={request.confirmLabel}
+      cancelByDefault={request.cancelByDefault}
       onClose={(confirmed) => useUIStore.getState().resolveConfirm(request.id, confirmed)}
     />
   );

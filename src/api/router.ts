@@ -6,7 +6,6 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { BrowserWindow } from 'electron';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { createTodoTask, createTaskWorktree, branchNamedBy } from '../worktree';
@@ -169,6 +168,7 @@ import {
 import { resolveSandbox } from '../sandbox/resolve';
 import { sandboxCliAccessFor } from '../sandbox/cliAccess';
 import { isCaptureMode } from '../capture/captureMode';
+import { forwardApi, listAcrossMachines, machineNamed } from '../ouid/machines';
 import { handleCaptureNavigate, handleCaptureSnapshot } from '../capture/captureRoutes';
 
 const apiLog = getLogger().scope('api');
@@ -183,7 +183,6 @@ interface ParsedRequest {
   query: URLSearchParams;
   body: Record<string, unknown>;
   auth: SandboxCaller;
-  window: BrowserWindow;
 }
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -1375,20 +1374,16 @@ const routes: Route[] = [
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw new HttpError(400, 'cwd must be an absolute path');
     if (backend !== undefined && !isSandboxBackendId(backend))
       throw new HttpError(400, `Invalid backend: ${String(backend)}`);
-    return wrapCommand(
-      r.window,
-      r.auth.ptyId,
-      isSandboxBackendId(backend) ? backend : 'nono',
-      argv as string[],
-      cwd,
-    ).catch((error: unknown) => {
-      throw new HttpError(409, error instanceof Error ? error.message : String(error));
-    });
+    return wrapCommand(r.auth.ptyId, isSandboxBackendId(backend) ? backend : 'nono', argv as string[], cwd).catch(
+      (error: unknown) => {
+        throw new HttpError(409, error instanceof Error ? error.message : String(error));
+      },
+    );
   }),
 
   route('POST', 'sandbox/release', (r) => {
     if (typeof r.body.token !== 'string') throw new HttpError(400, 'Missing token');
-    releaseCommand(r.window, r.auth.ptyId, r.body.token);
+    releaseCommand(r.auth.ptyId, r.body.token);
     return { success: true };
   }),
 
@@ -2323,14 +2318,14 @@ function ownsTask(caller: SandboxCaller, project: string | null, taskNumber: unk
 
 // ── Main handler ─────────────────────────────────────────────────────
 
-export function handleApiRequest(req: IncomingMessage, res: ServerResponse, window: BrowserWindow): void {
-  handleAsync(req, res, window).catch((err) => {
+export function handleApiRequest(req: IncomingMessage, res: ServerResponse): void {
+  handleAsync(req, res).catch((err) => {
     apiLog.error('unhandled error', { error: err instanceof Error ? err.message : String(err) });
     if (!res.headersSent) json(res, 500, { error: 'Internal server error' });
   });
 }
 
-async function handleAsync(req: IncomingMessage, res: ServerResponse, window: BrowserWindow): Promise<void> {
+async function handleAsync(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
   const method = req.method ?? 'GET';
 
@@ -2361,9 +2356,9 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
     try {
       let result: unknown;
       if (segments[1] === 'navigate') {
-        result = await handleCaptureNavigate({ window, body });
+        result = await handleCaptureNavigate({ body });
       } else if (segments[1] === 'snapshot') {
-        result = await handleCaptureSnapshot({ window, body });
+        result = await handleCaptureSnapshot({ body });
       } else {
         json(res, 404, { error: `No capture route /api/capture/${segments[1] ?? ''}` });
         return;
@@ -2372,12 +2367,6 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
     } catch (err) {
       json(res, 400, { error: err instanceof Error ? err.message : 'Capture error' });
     }
-    return;
-  }
-
-  const matched = matchRoute(routes, method, segments);
-  if (!matched) {
-    json(res, 404, { error: `No route for ${method} /api/${apiPath}` });
     return;
   }
 
@@ -2392,12 +2381,54 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
     }
   }
 
-  const caller = await withCliAccess(auth);
+  await runApi({ method, segments, query: url.searchParams, body }, await withCliAccess(auth), (status, data) =>
+    json(res, status, data),
+  );
+}
+
+export interface ApiCall {
+  method: string;
+  segments: string[];
+  query: URLSearchParams;
+  body: Record<string, unknown>;
+}
+
+/** The host's own authority, for a call another machine's ouid forwards here. */
+export const HOST_CALLER: SandboxCaller = { ptyId: '', scope: 'host', access: 'all', sandboxed: false };
+
+/**
+ * One API call by a caller already known. `reply` is called once, before the
+ * pushes that follow a change. A call naming another machine's session or
+ * project goes to that machine, and a listing takes in theirs.
+ */
+export async function runApi(
+  call: ApiCall,
+  caller: SandboxCaller,
+  reply: (status: number, data: unknown) => void,
+): Promise<void> {
+  const { method, segments, body } = call;
+  const apiPath = segments.join('/');
+  const matched = matchRoute(routes, method, segments);
+  if (!matched) {
+    reply(404, { error: `No route for ${method} /api/${apiPath}` });
+    return;
+  }
+
+  const machine = machineNamed([...segments, ...call.query.values(), body]);
+  if (machine) {
+    if (caller.scope !== 'host') reply(403, { error: 'Forbidden' });
+    else {
+      const answer = await forwardApi(machine, { ...call, query: [...call.query] });
+      reply(answer.status, answer.data);
+    }
+    return;
+  }
+
   if (
     caller.scope !== 'host' &&
-    !sandboxAllows(method, matched.route.sandbox, caller, matched.params, url.searchParams, body)
+    !sandboxAllows(method, matched.route.sandbox, caller, matched.params, call.query, body)
   ) {
-    json(res, 403, { error: 'Forbidden' });
+    reply(403, { error: 'Forbidden' });
     return;
   }
   // A status PATCH to in_progress/in_review/done fires a renderer-side hook,
@@ -2412,34 +2443,36 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
   ) {
     const num = parseInt(segments[1] ?? '', 10);
     if (!Number.isNaN(num)) {
-      const existing = await getTaskByNumber(url.searchParams.get('project') ?? '', num);
+      const existing = await getTaskByNumber(call.query.get('project') ?? '', num);
       prevStatus = existing?.status;
     }
   }
 
   try {
-    const result = await matched.route.handler({
+    let result = await matched.route.handler({
       method,
       segments,
-      query: url.searchParams,
+      query: call.query,
       body,
       auth: caller,
-      window,
     });
-    json(res, 200, { data: result });
+    if (caller.scope === 'host' && LISTED_ACROSS_MACHINES.has(`${method} ${apiPath}`)) {
+      result = [...(result as unknown[]), ...(await listAcrossMachines({ ...call, query: [...call.query] }))];
+    }
+    reply(200, { data: result });
 
     // A task a session starts, it follows; one a chat starts, its chats start in that chat's mode.
     const started = (result as { success?: boolean; task?: { taskNumber?: number } } | null) ?? null;
     if (isTaskStartRoute(method, segments) && started?.success && typeof started.task?.taskNumber === 'number') {
-      const task = { projectPath: url.searchParams.get('project') ?? '', taskNumber: started.task.taskNumber };
+      const task = { projectPath: call.query.get('project') ?? '', taskNumber: started.task.taskNumber };
       if (caller.ptyId && chatHost.isLive(caller.ptyId)) chatHost.openedBy(taskSubject(task), caller.ptyId);
       follow(caller.ptyId, taskSubject(task));
     }
 
     // Notify renderer after mutating operations
-    if (matched.route.mutating && window && !window.isDestroyed()) {
-      const project = url.searchParams.get('project') ?? '';
-      typedPush(window, 'cli-change', {
+    if (matched.route.mutating) {
+      const project = call.query.get('project') ?? '';
+      typedPush('cli-change', {
         project,
         action: `${method} /api/${apiPath}`,
         resource: segments[0] ?? '',
@@ -2449,14 +2482,13 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
       // Theme mutations: the renderer theme manager holds module state, so
       // tell it to re-read global settings and re-apply.
       if (segments[0] === 'themes') {
-        typedPush(window, 'cli:theme-changed');
+        typedPush('cli:theme-changed');
       }
 
       // Chat is turned on and off in the renderer, as it is from Settings.
-      if (segments[0] === 'chat-settings') typedPush(window, 'cli:chat-settings-changed');
+      if (segments[0] === 'chat-settings') typedPush('cli:chat-settings-changed');
 
-      if (segments[0] === 'project-lenses' || segments[0] === 'lens-agent')
-        typedPush(window, 'lens:list-changed', project);
+      if (segments[0] === 'project-lenses' || segments[0] === 'lens-agent') typedPush('lens:list-changed', project);
 
       // A draft written here belongs to a pull request the renderer may have
       // open, and it happened in another process, so there is nothing for the
@@ -2464,7 +2496,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
       // names the one pull request that moved, and its handler does a single
       // local read. It must never grow into "something changed, refetch".
       if (segments[0] === 'pulls' && segments[2] === 'drafts') {
-        typedPush(window, 'github:drafts-changed', {
+        typedPush('github:drafts-changed', {
           projectPath: project,
           prNumber: parseInt(segments[1], 10),
         });
@@ -2476,7 +2508,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
       // by.
       if (segments[0] === 'linear' && segments[3] === 'drafts') {
         const issueId = (result as { issueId?: string } | null)?.issueId;
-        if (issueId) typedPush(window, 'linear:drafts-changed', { projectPath: project, issueId });
+        if (issueId) typedPush('linear:drafts-changed', { projectPath: project, issueId });
       }
 
       // Task-start routes also need a terminal + hook in the renderer.
@@ -2487,7 +2519,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
         const task = startResult.task;
         if (task && startResult.worktreePath && task.branch) {
           const fromChat = callerIsHomeChat(caller.ptyId);
-          typedPush(window, 'cli:task-started', {
+          typedPush('cli:task-started', {
             project,
             taskNumber: task.taskNumber,
             worktreePath: startResult.worktreePath,
@@ -2515,7 +2547,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
         if (!Number.isNaN(taskNumber)) {
           const task = await getTaskWithWorkspace(project, taskNumber);
           if (task) {
-            typedPush(window, 'cli:task-completed', {
+            typedPush('cli:task-completed', {
               project,
               taskNumber,
               task,
@@ -2542,7 +2574,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
         if (!Number.isNaN(taskNumber)) {
           const task = await getTaskWithWorkspace(project, taskNumber);
           if (task) {
-            typedPush(window, 'cli:task-transitioned', {
+            typedPush('cli:task-transitioned', {
               project,
               taskNumber,
               origStatus: prevStatus as 'todo' | 'in_progress' | 'in_review' | 'done',
@@ -2560,13 +2592,16 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
     }
   } catch (err) {
     if (err instanceof HttpError) {
-      json(res, err.status, { error: err.message });
+      reply(err.status, { error: err.message });
     } else {
       apiLog.error('handler error', {
         route: `${method} /api/${apiPath}`,
         error: err instanceof Error ? err.message : String(err),
       });
-      json(res, 500, { error: err instanceof Error ? err.message : 'Internal server error' });
+      reply(500, { error: err instanceof Error ? err.message : 'Internal server error' });
     }
   }
 }
+
+/** Listings a call from here answers for every machine, as the window shows them. */
+const LISTED_ACROSS_MACHINES = new Set(['GET terminals', 'GET chats', 'GET projects']);

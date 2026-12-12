@@ -15,8 +15,12 @@ import { McpChip } from './McpServers';
 import { growToFit, useFitOnResize } from '../../hooks/useAutoResize';
 import { useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
+import { machineHostOf, useMachineStore, useReachable } from '../../stores/machineStore';
+import { machineNameOf, useUnavailable } from '../machines/machineState';
 import { openAgentTerminal, sendChat } from './chatActions';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
+import { useBlockedPlaceholder } from './ChatBlocked';
+import { ComposerAgentPicker } from './ComposerAgentPicker';
 import { commandMenu, type MenuItem } from '../../chat/commandMenu';
 import {
   parseSlashCommand,
@@ -366,8 +370,13 @@ export function ChatComposer({
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const busy = info.status === 'running' || info.status === 'awaiting';
-  // A message sent while the agent starts waits for it in the host, so only a stopped agent refuses one.
-  const ready = info.status !== 'error' && info.status !== 'exited';
+  // A message sent while the agent starts, or waits on a login or a sandbox, waits for it in the host.
+  const blockedPlaceholder = useBlockedPlaceholder(info);
+  const ready = (info.status !== 'error' && info.status !== 'exited') || blockedPlaceholder !== null;
+  const online = useReachable(info.projectPath);
+  const away = useUnavailable(info.projectPath);
+  const remote = machineHostOf(info.projectPath) !== null;
+  const machineName = useMachineStore((s) => machineNameOf(info.projectPath, s.machines));
   const caps = info.capabilities;
 
   useEffect(() => {
@@ -402,7 +411,7 @@ export function ChatComposer({
 
   const send = async (override?: string) => {
     const text = (override ?? draft).trim();
-    if ((!text && attachments.length === 0) || !ready) return;
+    if ((!text && attachments.length === 0) || !ready || !online) return;
     const command = parseSlashCommand(text, info.commands, info.agent);
     if (command?.kind === 'terminal') {
       setTerminalCommand(command.name);
@@ -633,8 +642,12 @@ export function ChatComposer({
         ref={textarea}
         rows={1}
         value={draft}
-        disabled={!ready}
-        placeholder={ready ? 'Send a message' : ''}
+        disabled={!ready || away}
+        placeholder={
+          away
+            ? `You can send messages when ${machineName} is back.`
+            : (blockedPlaceholder ?? (ready ? 'Send a message' : ''))
+        }
         aria-label="Message"
         className="block w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm text-text-primary placeholder:text-text-tertiary outline-none min-h-14 max-h-60 overflow-y-auto"
         onChange={(event) => {
@@ -667,6 +680,9 @@ export function ChatComposer({
             event.target.value = '';
           }}
         />
+        {info.role === 'card' && remote && !info.agentSessionId && !busy && (
+          <ComposerAgentPicker cardId={cardId} info={info} />
+        )}
         <SettingsPicker settings={settingsFor(cardId, info)} />
         {info.sandbox && <SandboxNote info={info} sandbox={info.sandbox.provider} />}
         <McpChip cardId={cardId} info={info} />
@@ -686,7 +702,7 @@ export function ChatComposer({
         <button
           type="button"
           aria-label="Send"
-          disabled={!ready || (!draft.trim() && attachments.length === 0)}
+          disabled={!ready || !online || (!draft.trim() && attachments.length === 0)}
           className="p-1.5 rounded-full bg-accent text-accent-ink disabled:opacity-30 transition-opacity duration-100"
           onClick={() => void send()}
         >

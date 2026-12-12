@@ -4,7 +4,6 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import { execSync } from 'node:child_process';
 import { Command } from 'commander';
-import type { BrowserWindow } from 'electron';
 
 import { registerTerminalCommands } from '../../cli/commands/terminal';
 import { registerSessionCommands } from '../../cli/commands/session';
@@ -57,11 +56,6 @@ let tmpDir: string;
 let repoDir: string;
 let worktree: string;
 let trashDir: string;
-
-const fakeWindow = {
-  isDestroyed: () => false,
-  webContents: { send: () => {} },
-} as unknown as BrowserWindow;
 
 async function ouijit(...args: string[]): Promise<unknown> {
   const chunks: string[] = [];
@@ -124,7 +118,7 @@ beforeEach(async () => {
     { ptyId: 'pty-runner', projectPath: repoDir, command: 'npm run dev', label: 'Run', isRunner: true },
   );
 
-  await startHookServer(fakeWindow);
+  await startHookServer();
   vi.stubEnv('OUIJIT_API_URL', `http://127.0.0.1:${getApiPort()}`);
 });
 

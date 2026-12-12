@@ -154,6 +154,7 @@ function describe(connection: LinearConnection | null, showScope?: boolean): str
   const viewer = connection.viewer;
   const who = viewer ? `${viewer.name} in ${viewer.workspaceName}` : '';
   if (connection.storage === 'environment') return `${who} · From LINEAR_API_KEY`;
+  if (connection.storage === 'relayed') return `${who} · Key kept on this computer`;
   if (!showScope) return who;
   return connection.source === 'project' ? `${who} · This project only` : `${who} · Shared with every project`;
 }

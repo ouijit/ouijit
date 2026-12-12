@@ -4,14 +4,17 @@ export interface ToggleRowProps {
   description?: string;
   checked: boolean;
   onChange: () => void;
+  /** Shown under the description, with the switch kept beside the label. */
+  children?: React.ReactNode;
 }
 
-export function ToggleRow({ label, description, checked, onChange }: ToggleRowProps) {
+export function ToggleRow({ label, description, checked, onChange, children }: ToggleRowProps) {
   return (
-    <label className="flex items-center gap-4 px-4 py-3 hover:bg-ink/[0.02]">
+    <label className={`flex gap-4 px-4 py-3 hover:bg-ink/[0.02] ${children ? 'items-start' : 'items-center'}`}>
       <div className="flex-1 min-w-0">
         <div className="text-sm text-text-primary">{label}</div>
         {description && <div className="text-xs text-text-tertiary mt-0.5">{description}</div>}
+        {children}
       </div>
       <button
         type="button"

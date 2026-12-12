@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { checkForLinuxUpdate, initUpdater, cleanupUpdater, _resetForTesting } from '../updater';
 import { semverGt } from '../utils/semver';
+import type { AppSettings } from '../ipc/appIpc';
 
 const mockGetVersion = vi.fn(() => '1.0.0');
 const mockFetch = vi.fn();
@@ -33,13 +34,15 @@ vi.mock('electron', () => ({
     fetch: (...args: unknown[]) => mockFetch(...args),
   },
   BrowserWindow: vi.fn(),
+  ipcMain: { handle: vi.fn() },
 }));
 
-vi.mock('../ipc/helpers', () => ({
-  typedPush: (...args: unknown[]) => mockTypedPush(...args),
-}));
-
-const mockWindow = { isDestroyed: () => false } as any;
+const mockWindow = { isDestroyed: () => false, webContents: { send: mockTypedPush } } as any;
+const stored = new Map<string, string>();
+const settings: AppSettings = {
+  get: async (key) => stored.get(key),
+  set: async (key, value) => stored.set(key, value),
+};
 
 describe('semverGt', () => {
   it('returns true when a > b (patch)', () => {
@@ -83,7 +86,7 @@ describe('checkForLinuxUpdate', () => {
 
     await checkForLinuxUpdate(mockWindow);
 
-    expect(mockTypedPush).toHaveBeenCalledWith(mockWindow, 'update-available', {
+    expect(mockTypedPush).toHaveBeenCalledWith('update-available', {
       version: '1.1.0',
       url: 'https://github.com/ouijit/ouijit/releases/v1.1.0',
     });
@@ -97,7 +100,7 @@ describe('checkForLinuxUpdate', () => {
 
     await checkForLinuxUpdate(mockWindow);
 
-    expect(mockTypedPush).toHaveBeenCalledWith(mockWindow, 'update-available', {
+    expect(mockTypedPush).toHaveBeenCalledWith('update-available', {
       version: '2.0.0',
       url: 'https://example.com',
     });
@@ -165,12 +168,12 @@ describe('initUpdater opt-out gates', () => {
 
   it('returns early when OUIJIT_DISABLE_UPDATES=1', async () => {
     process.env.OUIJIT_DISABLE_UPDATES = '1';
-    await initUpdater(mockWindow);
+    await initUpdater(mockWindow, settings, async () => undefined);
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it('returns early in dev mode (not packaged)', async () => {
-    await initUpdater(mockWindow);
+    await initUpdater(mockWindow, settings, async () => undefined);
     expect(mockFetch).not.toHaveBeenCalled();
   });
 });
@@ -183,8 +186,11 @@ describe('macOS update checks', () => {
 
   const hourPasses = () => vi.advanceTimersByTimeAsync(60 * 60 * 1000);
 
+  let ouidStopped: () => void = () => undefined;
+  const beforeInstall = () => new Promise<void>((resolve) => (ouidStopped = resolve));
+
   const launch = async () => {
-    await initUpdater(mockWindow);
+    await initUpdater(mockWindow, settings, beforeInstall);
     await vi.advanceTimersByTimeAsync(0);
   };
 
@@ -259,12 +265,15 @@ describe('macOS update checks', () => {
     expect(mockCheckForUpdates).toHaveBeenCalledTimes(1);
   });
 
-  it('installs the staged update when the user picks Restart', async () => {
+  it('installs the staged update when the user picks Restart, once ouid has stopped', async () => {
     mockShowMessageBox.mockResolvedValue({ response: 0 });
     mockFetch.mockResolvedValue(latestRelease('v1.1.0'));
     await launch();
 
     downloadCompletes('v1.1.0');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mockQuitAndInstall).not.toHaveBeenCalled();
+    ouidStopped();
     await vi.waitFor(() => expect(mockQuitAndInstall).toHaveBeenCalled());
   });
 });

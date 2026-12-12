@@ -1,7 +1,6 @@
-import { app, autoUpdater, BrowserWindow, dialog, net } from 'electron';
+import { app, autoUpdater, BrowserWindow, dialog, net, shell, type MessageBoxOptions } from 'electron';
 import { getLogger } from './logger';
-import { typedPush } from './ipc/helpers';
-import { getGlobalSetting, setGlobalSetting } from './db';
+import { appPush, type AppSettings } from './ipc/appIpc';
 import { semverGt } from './utils/semver';
 
 const updaterLog = getLogger().scope('updater');
@@ -54,7 +53,7 @@ async function checkForMacUpdate(): Promise<void> {
   autoUpdater.checkForUpdates();
 }
 
-function promptRestart(version: string | null): void {
+function promptRestart(version: string | null, beforeInstall: () => Promise<void>): void {
   dialog
     .showMessageBox({
       type: 'info',
@@ -66,7 +65,7 @@ function promptRestart(version: string | null): void {
       detail: 'Restart to finish updating.',
     })
     .then(({ response }) => {
-      if (response === 0) autoUpdater.quitAndInstall();
+      if (response === 0) return beforeInstall().then(() => autoUpdater.quitAndInstall());
     })
     .catch((error: unknown) => {
       updaterLog.warn('restart prompt failed', {
@@ -75,7 +74,51 @@ function promptRestart(version: string | null): void {
     });
 }
 
-function initMacUpdater(): void {
+let macUpdaterReady = false;
+
+/** Check for Updates…: say what was found, and download it where Squirrel can. */
+export async function checkForUpdatesNow(window: BrowserWindow | null): Promise<void> {
+  const show = (options: MessageBoxOptions) =>
+    window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
+  const latest = await fetchLatestRelease();
+  const current = app.getVersion();
+  if (!latest) {
+    await show({
+      type: 'warning',
+      message: "Couldn't check for updates",
+      detail: 'Check your connection and try again.',
+    });
+    return;
+  }
+  if (!semverGt(latest.version, current)) {
+    await show({ type: 'info', message: "You're up to date", detail: `Ouijit ${current} is the latest version.` });
+    return;
+  }
+  if (macUpdaterReady) {
+    if (latest.version !== requestedVersion) {
+      requestedVersion = latest.version;
+      autoUpdater.checkForUpdates();
+    }
+    await show({
+      type: 'info',
+      message: `Ouijit ${latest.version} is downloading`,
+      detail: "You'll be asked to restart when it's ready.",
+    });
+    return;
+  }
+  const { response } = await show({
+    type: 'info',
+    message: `Ouijit ${latest.version} is available`,
+    detail: `You have ${current}.`,
+    buttons: ['Download', 'Later'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response === 0) await shell.openExternal(latest.url);
+}
+
+function initMacUpdater(beforeInstall: () => Promise<void>): void {
+  macUpdaterReady = true;
   const feedURL = `https://update.electronjs.org/${REPO}/${process.platform}-${process.arch}/${app.getVersion()}`;
 
   autoUpdater.setFeedURL({
@@ -95,7 +138,7 @@ function initMacUpdater(): void {
   autoUpdater.on('update-downloaded', (_event, _releaseNotes, releaseName) => {
     const version = releaseName ? releaseName.replace(/^v/, '') : null;
     updaterLog.info('update downloaded', { version });
-    promptRestart(version);
+    promptRestart(version, beforeInstall);
   });
 
   const check = () => checkForMacUpdate();
@@ -114,7 +157,7 @@ export async function checkForLinuxUpdate(mainWindow: BrowserWindow): Promise<vo
 
   if (semverGt(release.version, currentVersion) && release.version !== lastNotifiedVersion) {
     lastNotifiedVersion = release.version;
-    typedPush(mainWindow, 'update-available', { version: release.version, url: release.url });
+    appPush(mainWindow, 'update-available', { version: release.version, url: release.url });
     updaterLog.info('update available', { current: currentVersion, latest: release.version });
   }
 }
@@ -126,15 +169,15 @@ function initLinuxUpdater(mainWindow: BrowserWindow): void {
   updaterLog.info('Linux update checker initialized');
 }
 
-export async function checkWhatsNew(mainWindow: BrowserWindow): Promise<void> {
+export async function checkWhatsNew(mainWindow: BrowserWindow, settings: AppSettings): Promise<void> {
   try {
     const currentVersion = app.getVersion();
-    const lastSeen = await getGlobalSetting('lastSeenVersion');
+    const lastSeen = await settings.get('lastSeenVersion');
 
     if (lastSeen === currentVersion) return;
 
     // Update immediately so we only show once, even if the fetch fails
-    await setGlobalSetting('lastSeenVersion', currentVersion);
+    await settings.set('lastSeenVersion', currentVersion);
 
     // Don't show on first launch (no previous version recorded)
     if (!lastSeen) return;
@@ -155,7 +198,7 @@ export async function checkWhatsNew(mainWindow: BrowserWindow): Promise<void> {
     const notes = release.body?.trim();
     if (!notes) return;
 
-    typedPush(mainWindow, 'whats-new', { version: currentVersion, notes });
+    appPush(mainWindow, 'whats-new', { version: currentVersion, notes });
     updaterLog.info('showing whats new', { version: currentVersion });
   } catch (error) {
     updaterLog.warn('whats new check failed', {
@@ -174,16 +217,22 @@ export function cleanupUpdater(): void {
 export function _resetForTesting(): void {
   lastNotifiedVersion = null;
   requestedVersion = null;
+  macUpdaterReady = false;
   cleanupUpdater();
 }
 
-export async function initUpdater(mainWindow: BrowserWindow): Promise<void> {
+/** `beforeInstall` runs once the user agrees to restart, and the update installs when it resolves. */
+export async function initUpdater(
+  mainWindow: BrowserWindow,
+  settings: AppSettings,
+  beforeInstall: () => Promise<void>,
+): Promise<void> {
   if (process.env.OUIJIT_DISABLE_UPDATES === '1') {
     updaterLog.info('updates disabled by env var');
     return;
   }
 
-  if ((await getGlobalSetting('disableUpdates')) === '1') {
+  if ((await settings.get('disableUpdates')) === '1') {
     updaterLog.info('updates disabled by setting');
     return;
   }
@@ -194,10 +243,10 @@ export async function initUpdater(mainWindow: BrowserWindow): Promise<void> {
   }
 
   if (process.platform === 'darwin') {
-    initMacUpdater();
+    initMacUpdater(beforeInstall);
   } else if (process.platform === 'linux') {
     initLinuxUpdater(mainWindow);
   }
 
-  checkWhatsNew(mainWindow);
+  checkWhatsNew(mainWindow, settings);
 }

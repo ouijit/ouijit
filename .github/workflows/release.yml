@@ -39,10 +39,28 @@ jobs:
               --generate-notes
           fi
 
+  # The terminal holder for Linux machines reached over SSH, static so one
+  # binary serves glibc and musl alike, carried by every platform's build.
+  remote-holders:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build static holders
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+          mkdir -p holders/linux-x64 holders/linux-arm64
+          gcc -O2 -static -o holders/linux-x64/ouijit-holder src/ouid/holder.c -lutil
+          aarch64-linux-gnu-gcc -O2 -static -o holders/linux-arm64/ouijit-holder src/ouid/holder.c -lutil
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remote-holders
+          path: holders
+
   publish:
-    needs: [test, create-draft]
+    needs: [test, create-draft, remote-holders]
     # create-draft is skipped on a dry run, which would otherwise skip this too.
-    if: ${{ !cancelled() && needs.test.result == 'success' && (needs.create-draft.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && needs.test.result == 'success' && needs.remote-holders.result == 'success' && (needs.create-draft.result == 'success' || github.event_name == 'workflow_dispatch') }}
     permissions:
       contents: write
     strategy:
@@ -70,6 +88,14 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: remote-holders
+          path: ${{ runner.temp }}/remote-holders
+
+      - name: Make the remote holders executable
+        run: chmod 755 "$RUNNER_TEMP"/remote-holders/*/ouijit-holder
 
       # Set package.json version from the git tag (after npm ci to avoid lockfile mismatch)
       - name: Set version from tag
@@ -114,6 +140,7 @@ jobs:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           BUILD_ARCH: ${{ matrix.arch }}
+          OUIJIT_REMOTE_HOLDERS: ${{ runner.temp }}/remote-holders
           SKIP_SIGN: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
           SKIP_NOTARIZE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
         run: npm run make -- --arch="$BUILD_ARCH"

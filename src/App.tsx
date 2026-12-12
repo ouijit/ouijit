@@ -16,8 +16,10 @@ import { InitGitRepoDialog } from './components/dialogs/InitGitRepoDialog';
 import { WhatsNewDialog } from './components/dialogs/WhatsNewDialog';
 import { HelpDialog } from './components/dialogs/HelpDialog';
 import { AboutDialog } from './components/dialogs/AboutDialog';
+import { StopAllDialog } from './components/dialogs/StopAllDialog';
 import { MissingWorktreeDialog } from './components/dialogs/MissingWorktreeDialog';
 import { ConfirmPrompts } from './components/dialogs/ConfirmDialog';
+import { MachineSheet } from './components/machines/MachineSheet';
 import { HookConfigDialog } from './components/dialogs/HookConfigDialog';
 import { GlobalRunHookDialog } from './components/dialogs/GlobalRunHookDialog';
 import { CommandPalette } from './components/CommandPalette';
@@ -28,12 +30,8 @@ import { listenForZoom } from './components/zoom';
 import { reconnectOrphanedSessions } from './components/terminal/terminalActions';
 import { reconnectChatSessions } from './components/chat/chatActions';
 import { hydrateNotificationSettings } from './utils/notifications';
-import {
-  carryIntoSnapshot,
-  installSessionAutoSave,
-  rememberSnapshotViews,
-} from './components/terminal/sessionSnapshot';
-import { isProjectChat, restoreProjectChats } from './components/terminal/sessionRestore';
+import { installCardSync } from './components/terminal/cardState';
+import { listenForReattach } from './components/terminal/reattach';
 import { installVisitTracker } from './services/visitTracker';
 import { installCliPanelListener } from './services/cliPanelListener';
 import { installCliTagListener } from './services/cliTagListener';
@@ -43,7 +41,6 @@ import { listenForDecisions } from './services/decisions';
 import { installHookStatusListener } from './services/hookStatusListener';
 import { useUIStore, hydrateUIPreferences } from './stores/uiStore';
 import log from 'electron-log/renderer';
-import type { LastSessionSnapshot } from './types';
 
 const appLog = log.scope('app');
 
@@ -137,11 +134,7 @@ export function App() {
     hydrateNotificationSettings();
   }, []);
 
-  // Subscribe to terminal store changes so the cross-launch session snapshot
-  // stays current. Resume banner reads it on next launch.
-  useEffect(() => {
-    installSessionAutoSave();
-  }, []);
+  useEffect(() => listenForReattach(), []);
 
   useEffect(() => installVisitTracker(), []);
 
@@ -170,45 +163,16 @@ export function App() {
     window.api.getProjects().then(async (projects) => {
       useAppStore.getState().setProjects(projects);
 
-      // A persisted snapshot means "show the resume banner" only on a cold
-      // launch, where its PTYs are gone. When those PTYs are still alive the
-      // renderer merely reloaded: restore the prior selection so the user lands
-      // exactly where they were. (ResumeBanner uses the same live-PTY check to
-      // stay silent in that case.)
-      const pendingSnapshot = await window.api.globalSettings.get('lastSession:snapshot');
-
-      let snapshotPtysAlive = false;
-      let snapshot: LastSessionSnapshot | null = null;
-      if (pendingSnapshot) {
-        try {
-          snapshot = JSON.parse(pendingSnapshot) as LastSessionSnapshot;
-          const snapPtyIds = new Set((snapshot.terminals ?? []).map((t) => t.ptyId).filter(Boolean));
-          if (snapPtyIds.size > 0) {
-            const live = await window.api.pty.getActiveSessions();
-            snapshotPtysAlive = live.some((s) => snapPtyIds.has(s.ptyId));
-          }
-        } catch {
-          /* unparseable snapshot — treat as a cold launch */
-        }
-      }
-
       // The sidebar lists every project's tasks and terminals from the first paint.
       await Promise.all([
         useAppStore.getState().loadHomeRecents(),
         hydrateUIPreferences(),
         reconnectOrphanedSessions().then(() => reconnectChatSessions()),
       ]);
-      if (snapshot) await restoreProjectChats(snapshot);
-      const offered = (snapshot?.terminals ?? []).filter((t) => !isProjectChat(t));
-      const hasResumable = offered.length > 0;
-      if (hasResumable && !snapshotPtysAlive) carryIntoSnapshot(offered);
-
-      // As read at launch: the reconnect's saves rewrite the snapshot before views are back.
-      if (snapshot && (snapshotPtysAlive || !hasResumable)) rememberSnapshotViews(snapshot);
-      if (!hasResumable || snapshotPtysAlive) {
-        const restored = restoredSelection(await window.api.globalSettings.get('lastActiveView'), projects);
-        if (restored) useAppStore.getState().select(restored);
-      }
+      // Only now: before the cards are back, what this window shows would overwrite what ouid kept.
+      installCardSync();
+      const restored = restoredSelection(await window.api.globalSettings.get('lastActiveView'), projects);
+      if (restored) useAppStore.getState().select(restored);
 
       setInitialized(true);
     });
@@ -220,10 +184,12 @@ export function App() {
     if (projects.some((p) => p.path === addedPath)) await openProjectPage(addedPath, 'board');
   }, []);
 
-  const handleAddExisting = useCallback(async () => {
-    const result = await window.api.showFolderPicker();
-    if (!result.canceled && result.filePaths.length > 0) {
-      const addedPath = result.filePaths[0];
+  const addFolder = useCallback(
+    async (addedPath: string) => {
+      if (useAppStore.getState().projects.some((p) => p.path === addedPath)) {
+        await openProjectPage(addedPath, 'board');
+        return;
+      }
       const addResult = await window.api.addProject(addedPath);
       if (addResult.success) {
         await finalizeAddedProject(addedPath);
@@ -233,8 +199,14 @@ export function App() {
       } else if (addResult.error) {
         useProjectStore.getState().addToast(addResult.error, 'error');
       }
-    }
-  }, [finalizeAddedProject]);
+    },
+    [finalizeAddedProject],
+  );
+
+  const handleAddExisting = useCallback(async () => {
+    const result = await window.api.showFolderPicker();
+    if (!result.canceled && result.filePaths.length > 0) await addFolder(result.filePaths[0]);
+  }, [addFolder]);
 
   const handleGitInitClose = useCallback(
     async (result: { initialized: boolean; initialCommit: boolean } | null) => {
@@ -276,10 +248,11 @@ export function App() {
       setAddProjectStep(null);
       if (!result) return;
       if (result.kind === 'add-existing') await handleAddExisting();
+      else if (result.kind === 'add-path') await addFolder(result.projectPath);
       else if (result.kind === 'created') await finalizeAddedProject(result.projectPath);
       else handleCloneSelect(result.projectPath);
     },
-    [handleAddExisting, finalizeAddedProject, handleCloneSelect],
+    [handleAddExisting, addFolder, finalizeAddedProject, handleCloneSelect],
   );
 
   if (!initialized) {
@@ -317,8 +290,10 @@ export function App() {
       <GlobalRunHookDialog />
       <GlobalMissingWorktreeDialog />
       <GlobalEditorHookDialog />
+      <MachineSheet />
       <ConfirmPrompts />
       <CommandPalette />
+      <StopAllDialog />
     </div>
   );
 }

@@ -7,7 +7,7 @@ import { FontPickerRow } from '../FontPickerRow';
 import { ThemeSettingsSection } from '../ThemeSettingsSection';
 import { ToggleRow } from '../ui/SettingsRows';
 import { MoveProjectsDialog } from '../dialogs/MoveProjectsDialog';
-import type { AffectedProject, ProjectsFolderChangeAction } from '../../types';
+import type { AffectedProject, KeepAwakeStatus, ProjectsFolderChangeAction } from '../../types';
 import log from 'electron-log/renderer';
 
 const settingsLog = log.scope('globalSettings');
@@ -38,9 +38,53 @@ function useStored<T>(read: () => Promise<T>, apply: (value: T) => void): void {
   }, []);
 }
 
+const IS_MAC = navigator.platform.toLowerCase().includes('mac');
+const THIS_MACHINE = IS_MAC ? 'this Mac' : 'this computer';
+
+function joinNames(names: string[]): string {
+  return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** What keep-awake is doing now: holding this machine awake, or why it need not. */
+export function KeepAwakeLine({ status }: { status: KeepAwakeStatus }) {
+  const holding = status.here > 0;
+  return (
+    <div className="mt-2.5 grid grid-cols-[8px_1fr] items-center gap-x-[9px] gap-y-0.5 rounded-lg bg-ink/[0.04] px-2.5 py-2 text-[12.5px] text-text-primary">
+      <span
+        className={`block h-2 w-2 rounded-full ${holding ? 'bg-status-ready' : 'border-[1.5px] border-text-tertiary'}`}
+      />
+      {holding
+        ? `Keeping ${THIS_MACHINE} awake: ${status.here} ${status.here === 1 ? 'agent' : 'agents'} working`
+        : `Not needed right now: no agents are working on ${THIS_MACHINE}.`}
+      {!holding && status.elsewhere.length > 0 && (
+        <span className="col-start-2 text-text-tertiary">
+          Agents on {joinNames(status.elsewhere)} keep running while {THIS_MACHINE} sleeps.
+        </span>
+      )}
+    </div>
+  );
+}
+
+function useKeepAwakeStatus(): KeepAwakeStatus | null {
+  const [status, setStatus] = useState<KeepAwakeStatus | null>(null);
+  useEffect(() => {
+    let current = true;
+    void window.api.power.status().then((value) => current && setStatus(value));
+    const unsubscribe = window.api.power.onChanged(setStatus);
+    return () => {
+      current = false;
+      unsubscribe();
+    };
+  }, []);
+  return status;
+}
+
 export function AppGeneralSettings() {
   const [autoUpdate, setAutoUpdate] = useState(true);
   const [readyAudio, setReadyAudio] = useState(true);
+  const [keepAwake, setKeepAwake] = useState(false);
+  const [menuBar, setMenuBar] = useState(true);
+  const awakeStatus = useKeepAwakeStatus();
   const [projectsFolder, setProjectsFolder] = useState<string | null>(null);
   const [moveDialog, setMoveDialog] = useState<{
     newFolder: string;
@@ -53,10 +97,14 @@ export function AppGeneralSettings() {
         window.api.globalSettings.get('disableUpdates'),
         window.api.globalSettings.get('disableReadyAudio'),
         window.api.getDefaultProjectsFolder(),
+        window.api.globalSettings.get('power:keepAwake'),
+        window.api.globalSettings.get('menuBar:show'),
       ]),
-    ([disableUpdates, disableReadyAudio, folder]) => {
+    ([disableUpdates, disableReadyAudio, folder, awake, showMenuBar]) => {
       setAutoUpdate(disableUpdates !== '1');
       setReadyAudio(disableReadyAudio !== '1');
+      setKeepAwake(awake === '1');
+      setMenuBar(showMenuBar !== '0');
       setProjectsFolder(folder);
     },
   );
@@ -73,6 +121,18 @@ export function AppGeneralSettings() {
     // Update the notifications cache immediately so the change applies without a reload.
     setReadyAudioDisabled(!next);
     await window.api.globalSettings.set('disableReadyAudio', next ? '0' : '1');
+  };
+
+  const toggleKeepAwake = async () => {
+    const next = !keepAwake;
+    setKeepAwake(next);
+    await window.api.globalSettings.set('power:keepAwake', next ? '1' : '0');
+  };
+
+  const toggleMenuBar = async () => {
+    const next = !menuBar;
+    setMenuBar(next);
+    await window.api.globalSettings.set('menuBar:show', next ? '1' : '0');
   };
 
   const handleChangeProjectsFolder = async () => {
@@ -152,6 +212,26 @@ export function AppGeneralSettings() {
           checked={readyAudio}
           onChange={toggleReadyAudio}
         />
+        <ToggleRow
+          label="Keep awake while agents work"
+          description={
+            IS_MAC
+              ? 'Stops this Mac from sleeping on its own while an agent here is working. Closing the lid still puts your Mac to sleep.'
+              : 'Stops this computer from sleeping on its own while an agent here is working. Closing the lid still puts your computer to sleep.'
+          }
+          checked={keepAwake}
+          onChange={toggleKeepAwake}
+        >
+          {keepAwake && awakeStatus && <KeepAwakeLine status={awakeStatus} />}
+        </ToggleRow>
+        {IS_MAC && (
+          <ToggleRow
+            label="Show in menu bar while agents work"
+            description="Lists what runs on each machine, and stops it all from there."
+            checked={menuBar}
+            onChange={toggleMenuBar}
+          />
+        )}
       </div>
       {moveDialog && (
         <MoveProjectsDialog

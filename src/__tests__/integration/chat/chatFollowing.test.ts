@@ -8,7 +8,6 @@ import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { BrowserWindow } from 'electron';
 import { startHookServer, stopHookServer, CLI_REFERENCE } from '../../../hookServer';
 import { getApiPort } from '../../../apiPort';
 import { getCliReferencePath } from '../../../cliReferencePath';
@@ -29,8 +28,6 @@ vi.mock('../../../ptyManager', () => ({
   getPtySpawnContext: () => null,
   getPtyTaskContext: () => null,
 }));
-
-const window = { isDestroyed: () => false, webContents: { send: () => {} } } as unknown as BrowserWindow;
 
 const CASSETTE = 'chat-following-claude';
 const PROJECT_CHAT = 'pty-project-chat';
@@ -90,7 +87,7 @@ beforeAll(async () => {
   );
   installHomeChatWakes();
   installHomeChat();
-  await startHookServer(window);
+  await startHookServer();
 });
 
 afterAll(async () => {

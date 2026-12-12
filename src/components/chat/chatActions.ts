@@ -28,7 +28,7 @@ import type {
   SequencedChatEvent,
   UserMessageNode,
 } from '../../chat/model';
-import type { SandboxPlacement, SnapshotTerminalUi, TaskWithWorkspace } from '../../types';
+import type { SandboxPlacement, CardLayout, TaskWithWorkspace } from '../../types';
 import type { ChatDelivery } from '../../chat/startOptions';
 
 const chatLog = log.scope('chatActions');
@@ -115,7 +115,7 @@ export interface AddChatCardOptions {
   firstPrompt?: string;
   /** Pick up the task's most recent chat rather than starting a new one. */
   resumeLatest?: boolean;
-  initialUiState?: SnapshotTerminalUi;
+  initialUiState?: CardLayout;
   /** Show a stored chat's transcript, and start its agent only once the card is on screen. */
   dormant?: boolean;
 }
@@ -153,6 +153,33 @@ export async function startCardChat(id: string): Promise<void> {
     eager: true,
   });
   useChatStore.getState().adopt(snapshot);
+}
+
+/**
+ * A chat whose agent has not taken a turn yet, on another agent instead. What
+ * was sent meanwhile goes to the new one once it starts.
+ */
+export async function switchChatAgent(id: string, agent: ChatAgentId): Promise<void> {
+  const term = terminalInstances.get(id);
+  if (!term) return;
+  try {
+    await window.api.chat.stop(id);
+    term.chatAgent = agent;
+    const snapshot = await window.api.chat.start({
+      id,
+      agent,
+      projectPath: term.projectPath,
+      cwd: term.worktreePath ?? term.projectPath,
+      taskId: term.taskId,
+      worktreePath: term.worktreePath,
+      sandbox: term.sandbox,
+      eager: true,
+      reconfigure: true,
+    });
+    useChatStore.getState().adopt(snapshot);
+  } catch (error) {
+    useProjectStore.getState().addToast(String(error instanceof Error ? error.message : error), 'error');
+  }
 }
 
 /**
@@ -423,7 +450,8 @@ export async function restoreProjectChat(projectPath: string, id: string): Promi
 
 /** Put the cards of chat sessions still running in the main process back, after a window reload. */
 export async function reconnectChatSessions(projectPath?: string): Promise<void> {
-  const live = await window.api.chat.listLive();
+  const [live, cards] = await Promise.all([window.api.chat.listLive(), window.api.cards.states()]);
+  const liveIds = new Set(live.map((info) => info.id));
   for (const info of live) {
     if (info.role === 'home') continue;
     if (projectPath && info.projectPath !== projectPath) continue;
@@ -435,8 +463,25 @@ export async function reconnectChatSessions(projectPath?: string): Promise<void>
       worktree: info.worktreePath ? { path: info.worktreePath, branch: '' } : undefined,
       sandbox: info.sandbox ?? undefined,
       ...(info.label && { label: info.label }),
+      ...(cards[info.id]?.ui && { initialUiState: cards[info.id].ui }),
       background: true,
     });
     if (!ok) chatLog.warn('could not reconnect chat card', { id: info.id });
+  }
+  // A card whose agent is not running: its transcript, the agent started once it is shown.
+  for (const [id, card] of Object.entries(cards)) {
+    if (!card.chat || liveIds.has(id) || terminalInstances.has(id)) continue;
+    const info = (await window.api.chat.snapshot(id))?.info;
+    if (!info || (projectPath && info.projectPath !== projectPath)) continue;
+    await addChatCard(info.projectPath, {
+      id,
+      agent: info.agent,
+      taskId: info.taskId ?? undefined,
+      worktree: info.worktreePath ? { path: info.worktreePath, branch: '' } : undefined,
+      sandbox: info.sandbox ?? undefined,
+      ...(card.ui && { initialUiState: card.ui }),
+      background: true,
+      dormant: true,
+    });
   }
 }

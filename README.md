@@ -90,11 +90,11 @@ A lens is a named instruction you keep with the project, like "lead with what co
 
 Run agents with their permission checks off without handing them your machine. Each project picks a default, host or sandbox, and any terminal, hook, runner, or single command (`ouijit sandbox -- claude …`) can go elsewhere, so the agent runs contained while the dev server beside it stays on the host. The sandbox is [nono](https://github.com/nolabs-ai/nono), in place under Seatbelt/Landlock and configured by a profile file per project, or a launcher of your own.
 
-## Session resume
+## Sessions keep running
 
-Quitting saves the session. The next launch offers to bring its terminals back in their worktrees, panels included.
+Quitting Ouijit leaves its terminals and chats running, and an update restarts Ouijit without ending them. After a reboot or a crash they come back in their worktrees, under their last screen, with the agent resumed where it can be.
 
-<img src="website/public/assets/screenshots/resume.png" alt="Resume banner listing the previous session's terminals" width="100%">
+Turn on a host from `~/.ssh/config` in Settings → Machines and its sessions sit on the board beside yours. Ouijit installs itself there, a Mac or Linux with or without Node, and Linear goes through this computer's key.
 
 ## Themes
 
@@ -110,7 +110,7 @@ A sidebar across every project, a configurable projects folder, `git init` for f
 
 Ouijit runs on macOS 13+ (Apple Silicon or Intel) and Linux x64, and needs git 2.20+ on PATH and at least one of the agent CLIs above installed and signed in. The pull request and issues surfaces also need `gh` 2.48 or newer. The downloads above are self-contained.
 
-Building from source also needs Node.js 22.22+ and C/C++ build tools for node-pty:
+Building from source also needs Node.js 22.22+ and a C compiler for the terminal holder:
 
 - **macOS:** `xcode-select --install`
 - **Linux:** `sudo apt install build-essential python3` (Debian/Ubuntu)

@@ -857,16 +857,6 @@ const SCENES = [
     previewPath: 'invoices',
     settleMs: 2500,
   },
-  // The resume banner lists one row per snapshot terminal; three rows reads as
-  // an example, the full seed list reads as clutter.
-  {
-    scene: 'resume',
-    file: 'resume.png',
-    needsProject: true,
-    seeds: buildTerminalSeeds().slice(0, 3),
-    theme: 'dark',
-    settleMs: 2500,
-  },
 ];
 
 // One kanban shot per theme, joined into slanted bands — a single image that
@@ -1042,8 +1032,6 @@ async function main() {
     const slicePaths = [];
     for (const [i, theme] of THEME_COMPOSITE.themes.entries()) {
       const slicePath = path.join(tempRoot, `theme-${i}.png`);
-      // Re-seed: the resume scene cleared the terminals, and the board reads
-      // better with agent chips on the cards.
       await capture(
         { scene: THEME_COMPOSITE.scene, projectPath, theme, terminalSeeds: buildTerminalSeeds() },
         slicePath,

@@ -24,6 +24,8 @@ import { showInListOrder } from './sidebar/SidebarRows';
 import { useSidebarShown } from './sidebar/sidebarShown';
 import { PanelsAway } from './terminal/PanelTabs';
 import { HistoryArrows } from './HistoryArrows';
+import { machineHostOf, useMachineStore } from '../stores/machineStore';
+import { machineNameOf, tildePath, useUnavailable } from './machines/machineState';
 
 const isMac = navigator.platform.toLowerCase().includes('mac');
 
@@ -94,6 +96,11 @@ export function TitleBar() {
   const sidebarRevealed = useUIStore((s) => s.sidebarRevealed);
   const terminalLayout = useProjectStore((s) => s.terminalLayout);
   const flags = useProjectFlags(project && !cloning ? project.path : null);
+  const away = useUnavailable(project?.path);
+  const machines = useMachineStore((s) => s.machines);
+  const machineName = useMachineStore((s) =>
+    project && machineHostOf(project.path) ? machineNameOf(project.path, s.machines) : null,
+  );
 
   const stackName = useShownStackName();
   const listView = usePanelStore((s) => s.listView);
@@ -161,7 +168,7 @@ export function TitleBar() {
         {project && !onChat && !onSettings && (
           <div className="flex items-center gap-3 ml-1.5 min-w-0">
             <div
-              className="w-8 h-8 shrink-0 overflow-hidden rounded-md flex items-center justify-center text-xs font-bold text-white"
+              className={`w-8 h-8 shrink-0 overflow-hidden rounded-md flex items-center justify-center text-xs font-bold text-white ${away ? 'opacity-55' : ''}`}
               style={{ backgroundColor: projectIconColor(project), textShadow: '0 1px 2px rgba(0, 0, 0, 0.2)' }}
             >
               {getInitials(project.name)}
@@ -176,8 +183,14 @@ export function TitleBar() {
                   </>
                 )}
               </span>
-              <span className="text-[11px] font-mono text-text-tertiary leading-[1.3] truncate">
-                {project.path.replace(/^\/Users\/[^/]+/, '~')}
+              <span className="flex items-center gap-1.5 text-[11px] font-mono text-text-tertiary leading-[1.3] min-w-0">
+                {machineName && (
+                  <>
+                    <Icon name="hard-drives" className="w-[11px] h-[11px] shrink-0" />
+                    <span className="shrink-0 text-text-secondary">{machineName}</span>
+                  </>
+                )}
+                <span className="truncate">{tildePath(project.path, machines)}</span>
               </span>
             </div>
           </div>
@@ -216,8 +229,9 @@ export function TitleBar() {
             <div className={raisedGroup}>
               <Tooltip text="New project chat" placement="bottom" referenceClassName="h-full flex">
                 <button
-                  className={joinedButton}
+                  className={`${joinedButton} disabled:opacity-35 disabled:pointer-events-none`}
                   aria-label="New project chat"
+                  disabled={away}
                   onClick={() => void openProjectChat(project.path)}
                 >
                   <Icon name="chat-circle" />
@@ -225,7 +239,12 @@ export function TitleBar() {
               </Tooltip>
               <div aria-hidden className="w-px h-4 bg-ink/10" />
               <Tooltip text="New terminal" placement="bottom" referenceClassName="h-full flex">
-                <button className={joinedButton} aria-label="New terminal" onClick={() => void openShell(project.path)}>
+                <button
+                  className={`${joinedButton} disabled:opacity-35 disabled:pointer-events-none`}
+                  aria-label="New terminal"
+                  disabled={away}
+                  onClick={() => void openShell(project.path)}
+                >
                   <Icon name="terminal" />
                 </button>
               </Tooltip>
@@ -233,8 +252,9 @@ export function TitleBar() {
           ) : (
             <Tooltip text="New terminal" placement="bottom">
               <button
-                className={raisedButton}
+                className={`${raisedButton} disabled:opacity-35 disabled:pointer-events-none`}
                 aria-label="New terminal"
+                disabled={away}
                 onClick={async () => openShell(project?.path ?? (await window.api.homePath()))}
               >
                 <Icon name="terminal" />
@@ -243,7 +263,12 @@ export function TitleBar() {
           ))}
         {project && offersCreation && (
           <Tooltip text="New task" placement="bottom">
-            <button className={raisedButton} aria-label="New task" onClick={() => openTaskComposer()}>
+            <button
+              className={`${raisedButton} disabled:opacity-35 disabled:pointer-events-none`}
+              aria-label="New task"
+              disabled={away}
+              onClick={() => openTaskComposer()}
+            >
               <Icon name="plus" />
             </button>
           </Tooltip>

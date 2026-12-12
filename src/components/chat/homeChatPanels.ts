@@ -3,11 +3,11 @@ import { OuijitTerminal } from '../terminal/terminalReact';
 import type { RegisteredTerminal } from '../terminal/terminalTypes';
 import { restoreTerminalOnce, terminalInstances, whenTerminalReady } from '../terminal/terminalRegistry';
 import { applyInitialUiState } from '../terminal/terminalActions';
-import { uiFor } from '../terminal/sessionSnapshot';
+import { uiFor } from '../terminal/cardState';
 import { DEFAULT_DISPLAY_STATE, useTerminalStore } from '../../stores/terminalStore';
 import { useChatStore } from '../../stores/chatStore';
 import { homeChatPanelsKey } from '../../chat/preferences';
-import { TERMINAL_READY_WAIT_MS, type SnapshotTerminalUi } from '../../types';
+import { TERMINAL_READY_WAIT_MS, type CardLayout } from '../../types';
 
 const panelsLog = log.scope('homeChatPanels');
 
@@ -57,7 +57,7 @@ async function create(id: string): Promise<void> {
   const stored = await window.api.globalSettings.get(homeChatPanelsKey(id));
   if (stored) {
     try {
-      await applyInitialUiState(term, JSON.parse(stored) as SnapshotTerminalUi);
+      await applyInitialUiState(term, JSON.parse(stored) as CardLayout);
     } catch (error) {
       panelsLog.warn('panels not restored', { id, error: String(error) });
     }

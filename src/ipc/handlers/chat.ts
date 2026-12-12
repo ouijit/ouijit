@@ -1,10 +1,9 @@
 import { installAskNodes } from '../../chat/askNodes';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { BrowserWindow, shell } from 'electron';
 import { typedHandle, typedPush } from '../helpers';
 import { chatHost } from '../../chat/host';
-import { getDriver } from '../../chat/drivers';
+import { probeAgent } from '../../chat/drivers';
 import { readImageDataUrl } from '../../markdownImages';
 import {
   homeChatDir,
@@ -36,11 +35,11 @@ import {
 } from '../../chat/wake';
 import { dropDecisionsFrom } from '../../decisions';
 
-export function registerChatHandlers(mainWindow: BrowserWindow): void {
-  chatHost.subscribe((sessionId, event) => typedPush(mainWindow, 'chat:event', sessionId, event));
-  onChatWanted((sessionId) => typedPush(mainWindow, 'chat:wanted', sessionId));
+export function registerChatHandlers(): void {
+  chatHost.subscribe((sessionId, event) => typedPush('chat:event', sessionId, event));
+  onChatWanted((sessionId) => typedPush('chat:wanted', sessionId));
 
-  typedHandle('chat:probe', (agent) => getDriver(agent).probe());
+  typedHandle('chat:probe', (agent, _projectPath, fresh) => probeAgent(agent, fresh));
   // Only Chat's own module makes one of its conversations: the role is what grants its reach.
   typedHandle('chat:start', ({ role: _role, ...options }) => chatHost.start(options));
   typedHandle('chat:snapshot', (id) => chatHost.snapshot(id));
@@ -73,10 +72,8 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
   typedHandle('chat:set-mode', (id, mode) => chatHost.setMode(id, mode));
   typedHandle('chat:rewind', (id, userMessageId) => chatHost.rewind(id, userMessageId));
   typedHandle('chat:compact', (id) => chatHost.compact(id));
-  typedHandle('chat:mcp', async (id, action) => {
-    const page = await chatHost.mcp(id, action);
-    if (page && /^https?:\/\//i.test(page)) await shell.openExternal(page);
-  });
+  typedHandle('chat:run-unsandboxed', (id) => chatHost.runUnsandboxed(id));
+  typedHandle('chat:mcp', (id, action) => chatHost.mcp(id, action));
   typedHandle('chat:stopBackground', (id, taskId) => chatHost.stopBackground(id, taskId));
   typedHandle('chat:backgroundOutput', (id, taskId) => chatHost.backgroundOutput(id, taskId));
   typedHandle('chat:fork', (id) => chatHost.fork(id));
@@ -87,7 +84,7 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
   installHomeChatWakes();
   installAskNodes();
   installHomeChat();
-  onHomeChatChange((state) => typedPush(mainWindow, 'homeChat:changed', state));
+  onHomeChatChange((state) => typedPush('homeChat:changed', state));
   typedHandle('homeChat:start', () => startHomeChat({ eager: true }));
   typedHandle('homeChat:new', (id) => newHomeChat(id));
   typedHandle('homeChat:switch', (id) => switchHomeChat(id));

@@ -165,19 +165,8 @@ export type {
   PrFileVersions,
 } from './github/types';
 
-/**
- * Per-terminal UI state captured for cross-launch session restore.
- *
- * Lives in `lastSession:snapshot` global setting as JSON. Restoring the live
- * shell process is impossible across an app quit — these fields preserve the
- * configuration around it (plan attachment, panel layout, last runner script
- * to one-click re-run).
- */
-/** One persisted user-managed panel in the multi-panel snapshot shape. */
-/** Global-settings key the session snapshot persists under. */
-export const SNAPSHOT_KEY = 'lastSession:snapshot';
-
-export interface SnapshotPanel {
+/** One of a card's tabs, as ouid keeps it between windows. */
+export interface CardPanel {
   kind: 'runner' | 'browser' | 'plan';
   /** runner */
   scriptName?: string | null;
@@ -195,9 +184,8 @@ export interface SnapshotPanel {
   planPath?: string | null;
 }
 
-export interface SnapshotTerminalUi {
-  /** New shape: the ordered tab list. Absence means a legacy snapshot. */
-  panels?: SnapshotPanel[];
+export interface CardLayout {
+  panels?: CardPanel[];
   /** Index of the active panel within `panels`, or null when none was active. */
   activePanelIndex?: number | null;
   /** Whether the active panel was full-width. */
@@ -206,54 +194,158 @@ export interface SnapshotTerminalUi {
   panelSplitRatio?: number;
   /** Automatic diff takeover state (separate from the panel tabs). */
   diffPanelOpen?: boolean;
-  /** Older snapshots omit it; restore those untagged. */
   tags?: string[];
-
-  // ── Legacy singleton fields (kept optional for back-compat) ──────────
-  planPath?: string | null;
-  planPanelOpen?: boolean;
-  browser?: {
-    url: string | null;
-    panelOpen: boolean;
-    fullWidth: boolean;
-    splitRatio: number;
-  } | null;
-  runner?: {
-    scriptName: string | null;
-    scriptCommand: string;
-    panelOpen: boolean;
-    fullWidth: boolean;
-  } | null;
 }
 
-export interface SnapshotTerminal {
-  /** Live PTY id at capture time. Useful only for a renderer-reload reconnect
-   *  (PTYs survive); meaningless across a full quit. Older snapshots omit it. */
-  ptyId?: string;
-  projectPath: string;
-  taskNumber: number | null;
-  worktreePath: string | null;
-  worktreeBranch: string | null;
-  /** A backend, or the spec its session resolved to; omitted/'none' for a host shell. */
-  sandboxProvider?: SandboxPlacement;
-  /** A chat card comes back as its chat, resuming the conversation under the same id. */
-  surface?: 'chat';
-  chatAgent?: ChatAgentId;
-  label: string | null;
-  ordinalInProject: number;
-  isActiveInProject: boolean;
-  /** Place in the recency order across every project, 0 in front. Older snapshots omit it. */
-  recencyRank?: number;
-  ui: SnapshotTerminalUi;
+/**
+ * Each open card's panels and layout, and when it was last brought forward,
+ * kept by ouid so whichever window shows the card next puts it back the same.
+ * A chat card is kept even while its agent is stopped, which is the only
+ * record that the card is open.
+ */
+export interface CardState {
+  ui?: CardLayout;
+  focusedAt?: number;
+  chat?: boolean;
 }
 
-export interface LastSessionSnapshot {
-  version: 1;
-  capturedAt: string;
-  activeProjectPath: string | null;
-  terminals: SnapshotTerminal[];
-  /** Each project's last board or terminal stack. Older snapshots omit it. */
-  views?: Record<string, { stack: string } | { page: 'board' }>;
+/**
+ * `idle`: on, and dialed only once something needs it. `needs_install`: no
+ * Ouijit there, waiting for the user to agree to copy it. `needs_update`: its
+ * ouid speaks another protocol generation. `rebuilt`: a different ouid answers
+ * than the one first trusted there.
+ */
+export type MachineStatus =
+  | 'idle'
+  | 'connecting'
+  | 'installing'
+  | 'connected'
+  | 'needs_install'
+  | 'needs_update'
+  | 'needs_login'
+  | 'rebuilt'
+  | 'unreachable'
+  | 'unsupported';
+
+export interface MachineInfo {
+  /** An ~/.ssh/config Host, or a target typed in as `user@host:port`. */
+  host: string;
+  enabled: boolean;
+  /** Typed in rather than found in ~/.ssh/config. */
+  added: boolean;
+  status: MachineStatus | null;
+  detail?: string;
+  /** The ouid running there. */
+  version?: string;
+  /** What installing would copy there, for the user to agree to. */
+  installs?: string;
+  /** Older than this computer's, and compatible: it runs on until the user updates it. */
+  update?: { from: string; to: string };
+  /** On Linux, where its ouid ends at logout: the command that keeps it running. */
+  linger?: string;
+  /** Why nothing sandboxed starts there: no nono could be verified for it. */
+  noSandbox?: string;
+  forwardAgent: boolean;
+  startAtBoot: boolean;
+  /** What it is called here: the name given when it was added, else its host. */
+  name: string;
+  /** Where ssh reaches it, `user@hostname[:port]`, as ~/.ssh/config resolves the host. */
+  target: string;
+  /** How many of its projects this computer lists. */
+  projects: number;
+  /** When it last answered, in ms since the epoch. */
+  lastSeen?: number;
+  /** When it will be dialed again by itself, in ms since the epoch. */
+  retryAt?: number;
+  /** Being added: not saved until its ouid answers. */
+  adding?: MachineAdding;
+  /** Its system as it reports it, e.g. `Ubuntu 24.04, x86_64`. */
+  system?: string;
+  /** The nono there, e.g. `0.9.2`, when one was verified and installed. */
+  sandbox?: string;
+  /** When rebuilt: short fingerprints of the ouid trusted before and the one answering now. */
+  identity?: { was: string; now: string };
+  /** Agent CLIs found there, as last checked. */
+  agents?: { agent: string; version?: string; installed: boolean; loggedIn?: boolean }[];
+  /** When `linger` was last checked, in ms since the epoch. */
+  lingerChecked?: number;
+  /** Updating to this release, once its chats finish their turns. */
+  updatingTo?: string;
+  /** Its home folder, as `ssh://host/...`, once connected. */
+  home?: string;
+}
+
+/** A machine part way through being added, or failed at it. */
+export interface MachineAdding {
+  step: 'connecting' | 'installing' | 'starting';
+  /** Why it failed, when it has; nothing was saved. */
+  error?: { reason: string; hint: string; login: boolean };
+  /** Reached, with nothing installed: what installing would copy there, for the user to agree to. */
+  consent?: { what: string; where: string; size?: string }[];
+}
+
+/** A Host from ~/.ssh/config, offered as a machine to add. */
+export interface SshHost {
+  host: string;
+  /** `user@hostname[:port]` as the config resolves it. */
+  target: string;
+}
+
+/** What runs on one machine, for Stop All and the menu bar. */
+export interface MachineSessions {
+  /** null for this computer. */
+  host: string | null;
+  name: string;
+  /** Terminals running an agent, and chats. */
+  agents: number;
+  /** Of those, how many have a turn running. */
+  working: number;
+  /** Terminals with no agent in them. */
+  terminals: number;
+  /** Agents that finished a turn or wait on an approval. */
+  waiting: { label: string; projectPath: string; sessionId: string }[];
+  /** Every terminal and chat there, labelled `<project> / <card>`. */
+  sessions: { label: string; projectPath: string; sessionId: string; working: boolean }[];
+}
+
+/** A folder on some machine, listed for the folder browser. */
+export interface FolderListing {
+  /** The folder listed, `ssh://host/...` on another machine. */
+  path: string;
+  home: string;
+  entries: { name: string; path: string; branch?: string }[];
+  /** Git folders opened lately on the same machine, with their branches. */
+  recent: { path: string; branch?: string }[];
+}
+
+export interface KeepAwakeStatus {
+  on: boolean;
+  /** Agents with a turn running on this computer. */
+  here: number;
+  /** Names of other machines where agents are working. */
+  elsewhere: string[];
+}
+
+export type MachineOption = 'forwardAgent' | 'startAtBoot';
+
+/** An API call one ouid hands another, about a session or project on that one's machine. */
+export interface ForwardedCall {
+  method: string;
+  segments: string[];
+  query: [string, string][];
+  body: Record<string, unknown>;
+}
+
+/** Linear's response to a request another machine's ouid relayed here. */
+export interface RelayAnswer {
+  status: number;
+  headers: [string, string][];
+  body: string;
+}
+
+export interface ForwardedAnswer {
+  status: number;
+  data: unknown;
 }
 
 export interface RunConfig {
@@ -413,12 +505,12 @@ export interface PtyAPI {
   onExit(ptyId: PtyId, callback: (exitCode: number) => void): () => void;
   getActiveSessions(): Promise<ActiveSession[]>;
   reconnect(ptyId: PtyId): Promise<PtyReconnectResult>;
-  /** Update window reference after reconnection */
-  setWindow(): void;
+  /** ouid started this terminal again after losing it; its card redraws. */
+  onRestarted(callback: (ptyId: PtyId) => void): () => void;
 }
 
 export interface ChatAPI {
-  probe(agent: ChatAgentId): Promise<DriverProbe>;
+  probe(agent: ChatAgentId, projectPath?: string, fresh?: boolean): Promise<DriverProbe>;
   start(options: ChatStartOptions): Promise<ChatSnapshot>;
   snapshot(id: string): Promise<ChatSnapshot | null>;
   listLive(): Promise<ChatSessionInfo[]>;
@@ -441,6 +533,7 @@ export interface ChatAPI {
   setMode(id: string, mode: string): Promise<void>;
   rewind(id: string, userMessageId: string): Promise<void>;
   compact(id: string): Promise<void>;
+  runUnsandboxed(id: string): Promise<void>;
   mcp(id: string, action: McpAction): Promise<void>;
   stopBackground(id: string, taskId: string): Promise<void>;
   backgroundOutput(id: string, taskId: string): Promise<string | null>;
@@ -688,6 +781,43 @@ export interface ElectronAPI {
   /** Listen for "What's New" on first launch after update */
   onWhatsNew(callback: (info: { version: string; notes: string }) => void): () => void;
   onShowAbout(callback: (info: { version: string }) => void): () => void;
+  onOpenSettings(callback: () => void): () => void;
+  /** The app found ouid again after losing it. */
+  onOuidReconnected(callback: () => void): () => void;
+  machines: {
+    list(): Promise<MachineInfo[]>;
+    setEnabled(host: string, enabled: boolean): Promise<MachineInfo[]>;
+    /** Connects, installs and starts it; saved only once its ouid answers. Progress comes as `adding`. */
+    add(target: string, name?: string): Promise<MachineInfo[]>;
+    cancelAdd(host: string): Promise<MachineInfo[]>;
+    remove(host: string): Promise<MachineInfo[]>;
+    sshHosts(): Promise<SshHost[]>;
+    cancelUpdate(host: string): Promise<MachineInfo[]>;
+    retrySandbox(host: string): Promise<MachineInfo[]>;
+    install(host: string): Promise<MachineInfo[]>;
+    trust(host: string): Promise<MachineInfo[]>;
+    connect(host: string): Promise<MachineInfo[]>;
+    loginCommand(host: string): Promise<{ command: string; cwd: string }>;
+    setOption(host: string, option: MachineOption, on: boolean): Promise<MachineInfo[]>;
+    onChanged(callback: (machines: MachineInfo[]) => void): () => void;
+    /** Folders on a machine, `~` for its home; `ssh://host/...` for another machine. */
+    listFolder(path: string): Promise<FolderListing>;
+  };
+  sessions: {
+    summary(): Promise<MachineSessions[]>;
+    /** Stops every terminal and chat on one machine, or on all with no host; resolves with how many are left. */
+    stopAll(host?: string | null): Promise<{ left: number }>;
+    onConfirmStopAll(callback: () => void): () => void;
+    onFocus(callback: (sessionId: string, projectPath: string) => void): () => void;
+  };
+  power: {
+    status(): Promise<KeepAwakeStatus>;
+    onChanged(callback: (status: KeepAwakeStatus) => void): () => void;
+  };
+  cards: {
+    states(): Promise<Record<string, CardState>>;
+    setState(id: string, state: CardState | null): void;
+  };
   /** Listen for CLI changes (sentinel file written by ouijit CLI) */
   onCliChange(
     callback: (payload: { project: string; action: string; resource: string; message?: string; ts: number }) => void,

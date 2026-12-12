@@ -1,4 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../../stores/appStore';
 import { stackFrom, stackMembers, stackOf, terminalUnit, useTerminalStore } from '../../stores/terminalStore';
@@ -14,8 +23,11 @@ import { useChatStore } from '../../stores/chatStore';
 import { taskEntries } from '../kanban/taskMenu';
 import { renameTerminal } from '../terminal/terminalActions';
 import { trashProjectChat } from '../chat/chatActions';
+import { BlockedGlyph, chatBlocked } from '../chat/ChatBlocked';
 import { loadTasks, useProjectConfig } from '../../stores/projectDataStore';
 import { useExperimentalStore } from '../../stores/experimentalStore';
+import { machineHostOf, useMachineStore } from '../../stores/machineStore';
+import { machineNameOf, useUnavailable } from '../machines/machineState';
 
 import { Icon } from '../terminal/Icon';
 import { StatusGlyph } from '../terminal/StatusDot';
@@ -34,6 +46,19 @@ export const ROW =
   'w-full h-7 flex items-center gap-2 pl-2 pr-2.5 rounded-[7px] text-[13px] text-left whitespace-nowrap transition-colors duration-100';
 export const ROW_IDLE = 'hover:bg-ink/5';
 export const ROW_SELECTED = 'bg-accent/15';
+const ROW_SELECTED_FADED = 'bg-ink/10';
+
+/** Rows of a project on a machine out of reach. */
+export const FadedRows = createContext(false);
+
+export function rowSelected(selected: boolean, faded: boolean): string {
+  if (!selected) return ROW_IDLE;
+  return faded ? ROW_SELECTED_FADED : ROW_SELECTED;
+}
+
+export function fadeStyle(faded: boolean, selected = false): CSSProperties | undefined {
+  return faded ? { opacity: selected ? 0.7 : 0.45 } : undefined;
+}
 const DIM = 'color-mix(in srgb, var(--color-text-primary) 62%, transparent)';
 /** A task with no terminal open: there, but nothing is happening in it. */
 const FAINT = 'var(--color-text-tertiary)';
@@ -66,6 +91,12 @@ export function homeRelative(path: string): string {
 
 function projectNameOf(projects: Project[], projectPath: string): string {
   return projects.find((p) => p.path === projectPath)?.name ?? homeRelative(projectPath);
+}
+
+function whereFrom(projectName: string, projectPath: string): string {
+  return machineHostOf(projectPath)
+    ? `${projectName} · ${machineNameOf(projectPath, useMachineStore.getState().machines)}`
+    : projectName;
 }
 
 export function useProjectName(projectPath: string): string {
@@ -128,6 +159,7 @@ interface RowProps {
   /** Swaps the title for a field, prefilled, until committed or cancelled. */
   rename?: Rename;
   ptyId?: string;
+  offline?: boolean;
 }
 
 export interface Rename {
@@ -234,15 +266,19 @@ export function SidebarRow({
   onContextMenu,
   rename,
   ptyId,
+  offline = false,
 }: RowProps) {
   const ref = useRevealed(selected);
   const [menuOpen, setMenuOpen] = useState(false);
+  const faded = useContext(FadedRows) || offline;
   // The click is taken here rather than on the button so the icon, which has a
   // tooltip of its own, opens the row too; the button's click bubbles to it.
   return (
     <div
-      className={`group/row relative ${ROW} ${selected ? ROW_SELECTED : ROW_IDLE} cursor-default select-none`}
+      className={`group/row relative ${ROW} ${rowSelected(selected, faded)} cursor-default select-none`}
+      style={fadeStyle(faded, selected)}
       data-sidebar-row
+      data-offline={offline || undefined}
       data-selected={selected || undefined}
       data-pty-id={ptyId}
       onClick={onClick}
@@ -306,11 +342,23 @@ export function SidebarRow({
 
 function StatusSlot({ display }: { display: TerminalDisplayState }) {
   const unread = useWantsYou(display.ptyId);
+  const blocked = useChatStore((s) => chatBlocked(s.sessions[display.ptyId]?.info));
+  const unsandboxed = useChatStore((s) => !!s.sessions[display.ptyId]?.info.unsandboxed);
   // A chat is not a process to keep an eye on: like Chat's own rows, it shows only working, finished or failed.
   const quiet = display.surface === 'chat' && display.status !== 'thinking' && display.status !== 'error' && !unread;
   return (
     <span className="w-3.5 flex items-center justify-center shrink-0">
-      {!quiet && <StatusGlyph status={display.status} sandboxProvider={display.sandboxProvider} unread={unread} />}
+      {blocked ? (
+        <BlockedGlyph blocked={blocked} />
+      ) : (
+        !quiet && (
+          <StatusGlyph
+            status={display.status}
+            sandboxProvider={unsandboxed ? undefined : display.sandboxProvider}
+            unread={unread}
+          />
+        )
+      )}
     </span>
   );
 }
@@ -327,6 +375,7 @@ interface TerminalRowProps {
   onClick: (e: React.MouseEvent) => void;
   onContextMenu?: (e: React.MouseEvent) => void;
   rename?: Rename;
+  offline?: boolean;
 }
 
 function TerminalRow({
@@ -341,6 +390,7 @@ function TerminalRow({
   onClick,
   onContextMenu,
   rename,
+  offline,
 }: TerminalRowProps) {
   const display = useTerminalStore((s) => s.displayStates[ptyId]);
   const unread = useWantsYou(ptyId);
@@ -362,6 +412,7 @@ function TerminalRow({
       onClick={onClick}
       onContextMenu={onContextMenu}
       rename={rename}
+      offline={offline}
     />
   );
 }
@@ -405,6 +456,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
   const { projectPath, task } = group;
   const ownStack = stackOf({ ptyId: '', projectPath, taskId: group.taskId });
   const projectName = useProjectName(projectPath);
+  const away = useUnavailable(projectPath);
   const displays = useTerminalStore(useShallow((s) => group.ptyIds.map((id) => s.displayStates[id])));
   const asking = useAsking();
   const anyUnread = useTerminalStore((s) => group.ptyIds.some((id) => wantsYou(s, id, asking)));
@@ -417,7 +469,8 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
 
   const taskTitle = task?.name || displays[0]?.label || 'Untitled';
   const icon = task ? <StageIcon status={task.status} /> : <Icon name="terminal-window" className="w-3.5 h-3.5" />;
-  const detail = underTag ? projectName : null;
+  const detail = underTag ? whereFrom(projectName, projectPath) : null;
+  const offline = underTag && away;
 
   const menuItems = (ptyId: string | null): ContextMenuEntry[] => {
     const items: ContextMenuEntry[] = task
@@ -484,6 +537,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
           tooltip={rowTooltip(taskTitle, projectName, 'No terminal open')}
           bright={false}
           faint
+          offline={offline}
           onClick={pick(at, () => void openTaskTerminal(projectPath, task, undefined, { stack: ownStack }))}
           onContextMenu={rowMenu(at, openMenu(null))}
           rename={commitAndClose(taskRename)}
@@ -494,6 +548,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
           title={() => taskTitle}
           icon={icon}
           detail={detail}
+          offline={offline}
           shown={shown}
           selected={onScreen.includes(group.ptyIds[0])}
           now={now}
@@ -512,6 +567,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
               unread={anyUnread}
               selected={group.ptyIds.every((id) => onScreen.includes(id))}
               detail={detail}
+              offline={offline}
               onClick={pick(at, () => {
                 const { order } = useTerminalStore.getState();
                 const latest = order.find((id) => group.ptyIds.includes(id)) ?? group.ptyIds[0];
@@ -528,6 +584,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
               title={(d) => d.lastOscTitle || d.label}
               mono
               icon={<span className="font-mono text-xs opacity-45">└</span>}
+              offline={offline}
               shown={shown}
               selected={onScreen.includes(ptyId)}
               now={now}
@@ -566,6 +623,7 @@ const FILTER_FROM = 8;
 
 /** One row for a project's waiting to-dos, opening a menu that starts the one picked. */
 function TodoMenuRow({ projectPath, todos }: { projectPath: string; todos: TaskWithWorkspace[] }) {
+  const faded = useContext(FadedRows);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
@@ -627,6 +685,7 @@ function TodoMenuRow({ projectPath, todos }: { projectPath: string; todos: TaskW
           aria-haspopup="menu"
           aria-expanded={open}
           className={`${ROW} ${open ? 'bg-ink/[0.06]' : ROW_IDLE} cursor-default select-none`}
+          style={fadeStyle(faded)}
           onClick={() => (open ? close() : setOpen(true))}
           onKeyDown={(e) => open && walkRows(e)}
         >
@@ -662,6 +721,7 @@ function NewTaskRow({ projectPath }: { projectPath: string }) {
     <button
       type="button"
       className={`${ROW} ${ROW_IDLE} text-text-tertiary hover:text-text-secondary`}
+      style={fadeStyle(useContext(FadedRows))}
       onClick={() => openTaskSheet(projectPath)}
     >
       <Icon name="plus" className="w-3.5 h-3.5" />
@@ -675,13 +735,19 @@ function ShellRow({ ptyId, underTag, shown, onScreen, now, at, pick, rowMenu }: 
   const [renaming, setRenaming] = useState(false);
   const [tagging, setTagging] = useState<{ x: number; y: number } | null>(null);
   const chat = useTerminalStore((s) => s.displayStates[ptyId]?.surface === 'chat');
+  const away = useUnavailable(useTerminalStore((s) => s.displayStates[ptyId]?.projectPath));
   return (
     <>
       <TerminalRow
         ptyId={ptyId}
         title={(d) => d.label || 'Shell'}
         icon={<Icon name={chat ? 'chat-circle' : 'terminal-window'} className="w-3.5 h-3.5 text-text-tertiary" />}
-        detail={underTag ? (d) => projectNameOf(useAppStore.getState().projects, d.projectPath) : undefined}
+        detail={
+          underTag
+            ? (d) => whereFrom(projectNameOf(useAppStore.getState().projects, d.projectPath), d.projectPath)
+            : undefined
+        }
+        offline={underTag && away}
         shown={shown}
         selected={onScreen.includes(ptyId)}
         now={now}

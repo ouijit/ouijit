@@ -1,18 +1,22 @@
-import * as pty from 'node-pty';
-import { BrowserWindow } from 'electron';
+import { StringDecoder } from 'node:string_decoder';
 import type { ActiveSession, PtyId, PtySpawnOptions, PtySpawnResult } from './types';
 import type { SandboxSpec } from './sandbox/types';
 import { getSandboxProvider } from './sandbox/registry';
 import { generateId } from './utils/ids';
-import { clearHookStatus, clearAllHookStatuses } from './hookStatus';
+import { clearHookStatus } from './hookStatus';
 import { getShellIntegrationDir, resolveShellIntegration } from './shellIntegration';
 import { hostEnv, ouijitSessionEnv, sandboxLaunch, SandboxLaunchError } from './sessionEnv';
 import { sandboxReferenceEnv } from './sandbox/cliAccess';
-import { typedPush } from './ipc/helpers';
+import { pushRaw, typedPush } from './ipc/helpers';
 import { getLogger } from './logger';
-import { issueToken, revokeToken, revokeAllTokens } from './apiAuth';
+import { issueToken, registerStaticToken, revokeToken, type ApiScope } from './apiAuth';
 import { dropDecisionsFrom } from './decisions';
 import { terminalLocale } from './locale';
+import { randomBytes } from 'node:crypto';
+import * as path from 'node:path';
+import { getOuidSocketDir } from './paths';
+import { attachHolder, exitStatus, spawnHolder, type HolderLink, type Welcome } from './ouid/holderLink';
+import { forgetTerminal, loadRecords, saveRecord, saveScreen, type TerminalRecord } from './ouid/terminalRecords';
 
 const ptyLog = getLogger().scope('pty');
 
@@ -38,7 +42,10 @@ export function buildCommandString(command: string | undefined, _env?: Record<st
 }
 
 interface ManagedPty {
-  process: pty.IPty;
+  link: HolderLink;
+  pid: number;
+  decoder: StringDecoder;
+  record: TerminalRecord;
   projectPath: string;
   command: string;
   label: string;
@@ -52,13 +59,13 @@ interface ManagedPty {
   // Array-based buffer for scroll history preservation (avoids string concatenation churn)
   outputChunks: string[];
   outputSize: number;
-  maxBufferSize: number;
-  // Per-tick IPC coalescing — heavy output (find /, builds, log tails) emits
-  // many small chunks; sending each as its own IPC message saturates the
-  // renderer with serialization work and stutters the UI. We collect chunks
-  // and flush once per Node event-loop tick.
+  // Per-tick coalescing — heavy output (find /, builds, log tails) emits many
+  // small chunks; pushing each as its own message saturates the renderer with
+  // serialization work and stutters the UI. We collect chunks and flush once
+  // per Node event-loop tick.
   pendingForwardChunks: string[];
   forwardFlushScheduled: boolean;
+  screenTimer: ReturnType<typeof setTimeout> | null;
   isAltScreen: boolean;
   lastCols: number;
   lastRows: number;
@@ -73,16 +80,43 @@ interface ManagedPty {
 }
 
 const activePtys = new Map<PtyId, ManagedPty>();
-let currentWindow: BrowserWindow | null = null;
 
 // Shells we've already shown the "limited support" notice for this session, so
 // the toast fires once per shell rather than on every spawn.
 const warnedUnsupportedShells = new Set<string>();
 
-const MAX_BUFFER_SIZE = 100 * 1024;
+/** As much as the holder keeps, so a restarted ouid has the same history a running one does. */
+const MAX_BUFFER_SIZE = 1024 * 1024;
 const SIGKILL_GRACE = 3000;
+const SCREEN_SAVE_DELAY = 2000;
 const OSC_133_PREFIX = '\x1b]133;';
 const LAUNCH_FAILURE_LOG_BYTES = 2048;
+
+type OutputListener = (ptyId: PtyId, data: string) => void;
+const outputListeners = new Set<OutputListener>();
+type ExitListener = (ptyId: PtyId, record: TerminalRecord, status: number) => void;
+const exitListeners = new Set<ExitListener>();
+
+/** Every terminal's output as it arrives, after it is kept for replay. */
+export function onPtyOutput(listener: OutputListener): () => void {
+  outputListeners.add(listener);
+  return () => outputListeners.delete(listener);
+}
+
+/** A terminal whose program ended, or that was closed. */
+export function onPtyExit(listener: ExitListener): () => void {
+  exitListeners.add(listener);
+  return () => exitListeners.delete(listener);
+}
+
+type LostListener = (record: TerminalRecord) => void;
+const lostListeners = new Set<LostListener>();
+
+/** A terminal whose holder went away with its program still running, as a crash or a machine going down does. */
+export function onPtyLost(listener: LostListener): () => void {
+  lostListeners.add(listener);
+  return () => lostListeners.delete(listener);
+}
 
 function getDefaultShell(): string {
   if (process.platform === 'win32') {
@@ -91,94 +125,89 @@ function getDefaultShell(): string {
   return process.env.SHELL || '/bin/bash';
 }
 
-/** The window every PTY message is forwarded to; replaced on reconnect. */
-export function setWindow(window: BrowserWindow): void {
-  currentWindow = window;
-}
-
 /**
- * Check if we can send to the renderer
+ * Flush any pending forwarded chunks for a PTY as a single message.
  */
-function canSendToRenderer(): boolean {
-  return currentWindow !== null && !currentWindow.isDestroyed();
-}
-
-/**
- * Flush any pending forwarded chunks for a PTY as a single concatenated IPC
- * message. Safe to call when nothing is pending or when no renderer is attached.
- */
-function flushPendingForward(ptyId: PtyId, channel: string): void {
+function flushPendingForward(ptyId: PtyId): void {
   const managed = activePtys.get(ptyId);
   if (!managed) return;
   managed.forwardFlushScheduled = false;
   if (managed.pendingForwardChunks.length === 0) return;
-  if (!canSendToRenderer()) {
-    // Drop the queue if there's no renderer to receive it; the chunks are
-    // already retained in `outputChunks` for reconnection replay.
-    managed.pendingForwardChunks.length = 0;
-    return;
-  }
   const payload =
     managed.pendingForwardChunks.length === 1 ? managed.pendingForwardChunks[0] : managed.pendingForwardChunks.join('');
   managed.pendingForwardChunks.length = 0;
-  currentWindow!.webContents.send(channel, payload);
+  pushRaw(`pty:data:${ptyId}`, [payload]);
+}
+
+function trackAltScreen(managed: ManagedPty, data: string): void {
+  const on = Math.max(data.lastIndexOf('\x1b[?1049h'), data.lastIndexOf('\x1b[?47h'));
+  const off = Math.max(data.lastIndexOf('\x1b[?1049l'), data.lastIndexOf('\x1b[?47l'));
+  if (on > off) managed.isAltScreen = true;
+  else if (off > on) managed.isAltScreen = false;
+}
+
+function keep(managed: ManagedPty, data: string): void {
+  managed.outputChunks.push(data);
+  managed.outputSize += data.length;
+  while (managed.outputSize > MAX_BUFFER_SIZE && managed.outputChunks.length > 1) {
+    const removed = managed.outputChunks.shift()!;
+    managed.outputSize -= removed.length;
+  }
+  managed.screenTimer ??= setTimeout(() => {
+    managed.screenTimer = null;
+    if (activePtys.get(managed.record.ptyId) === managed)
+      saveScreen(managed.record.ptyId, managed.outputChunks.join(''));
+  }, SCREEN_SAVE_DELAY);
 }
 
 /**
- * Handle PTY output: always buffer for history, and forward to renderer if connected.
- *
- * Forwarding is coalesced once per Node event-loop tick via `setImmediate`. A
- * heavy command (build, `find /`, log tail) can emit many small data events
- * per millisecond; sending each as its own IPC was saturating the renderer
- * with serialization + xterm side-effect work, stuttering kanban drag and
- * other UI animations.
+ * Handle PTY output: always buffer for history, and forward to clients.
  */
-function handlePtyOutput(ptyId: PtyId, channel: string, data: string): void {
+function handlePtyOutput(ptyId: PtyId, data: string): void {
   const managed = activePtys.get(ptyId);
-  if (!managed) return;
+  if (!managed || !data) return;
 
-  // Track alternate screen mode (smcup/rmcup) for reconnection replay
-  if (data.includes('\x1b[?1049h') || data.includes('\x1b[?47h')) {
-    managed.isAltScreen = true;
-  }
-  if (data.includes('\x1b[?1049l') || data.includes('\x1b[?47l')) {
-    managed.isAltScreen = false;
-  }
+  trackAltScreen(managed, data);
   if (managed.watchLaunch && !managed.shellStarted) {
     const window = managed.outputTail + data;
     if (window.includes(OSC_133_PREFIX)) managed.shellStarted = true;
     managed.outputTail = window.slice(-(OSC_133_PREFIX.length - 1));
   }
 
-  // Array-based history buffer (preserved per-chunk for accurate replay)
-  managed.outputChunks.push(data);
-  managed.outputSize += data.length;
-  while (managed.outputSize > managed.maxBufferSize && managed.outputChunks.length > 1) {
-    const removed = managed.outputChunks.shift()!;
-    managed.outputSize -= removed.length;
-  }
+  keep(managed, data);
+  for (const listener of outputListeners) listener(ptyId, data);
 
   managed.pendingForwardChunks.push(data);
   if (!managed.forwardFlushScheduled) {
     managed.forwardFlushScheduled = true;
-    setImmediate(() => flushPendingForward(ptyId, channel));
+    setImmediate(() => flushPendingForward(ptyId));
   }
 }
 
+function holderSocketFor(ptyId: PtyId): string {
+  return path.join(getOuidSocketDir(), `${randomBytes(6).toString('hex')}-${ptyId.slice(-8)}.sock`);
+}
+
+export interface SpawnExtras {
+  /** Run this instead of the record's command, as recovery does after a reboot. */
+  command?: string;
+  /** Output shown before the program's own, such as the screen it had before a reboot. */
+  preface?: string;
+}
+
 /**
- * Spawn a new PTY with the user's shell
+ * Spawn a new PTY with the user's shell, under a holder.
  */
 export async function spawnPty(
   options: Omit<PtySpawnOptions, 'sandbox'>,
-  window: BrowserWindow,
   sandbox?: SandboxSpec | null,
+  extras: SpawnExtras = {},
 ): Promise<PtySpawnResult> {
   const wrapper = getSandboxProvider(sandbox?.provider);
   const ptyId = options.ptyId ?? generateId('pty');
+  const scope: ApiScope = wrapper ? 'sandbox' : 'host';
   try {
     const shell = getDefaultShell();
-
-    currentWindow = window;
 
     const baseEnv = await hostEnv(sandbox);
     const finalEnv: Record<string, string> = {
@@ -191,10 +220,13 @@ export async function spawnPty(
         if (value !== undefined) finalEnv[key] = value;
       }
     }
-    Object.assign(finalEnv, ouijitSessionEnv(ptyId, issueToken(ptyId, wrapper ? 'sandbox' : 'host'), finalEnv));
+    const token = issueToken(ptyId, scope);
+    const resumeToken = randomBytes(16).toString('hex');
+    Object.assign(finalEnv, ouijitSessionEnv(ptyId, token, finalEnv));
     Object.assign(finalEnv, await sandboxReferenceEnv(wrapper && sandbox));
+    finalEnv.OSC7577_TOKEN = resumeToken;
 
-    const expandedCommand = buildCommandString(options.command, options.env);
+    const expandedCommand = buildCommandString(extras.command ?? options.command, options.env);
 
     // Resolve the shell's integration provider (zsh/bash/fish, or a fail-open
     // POSIX fallback for anything else) and let it build the spawn recipe: the
@@ -216,7 +248,7 @@ export async function spawnPty(
     if (!integration.isIntegrated && !warnedUnsupportedShells.has(shell)) {
       warnedUnsupportedShells.add(shell);
       ptyLog.warn('shell has no integration provider', { shell });
-      typedPush(window, 'shell-unsupported', { shell });
+      typedPush('shell-unsupported', { shell });
     }
 
     let sandboxed: Awaited<ReturnType<typeof sandboxLaunch>>;
@@ -224,7 +256,7 @@ export async function spawnPty(
       sandboxed = await sandboxLaunch(
         { file: launch.file, args: launch.args, env: finalEnv },
         {
-          sandbox: wrapper && sandbox,
+          sandbox: sandbox ?? undefined,
           projectPath: options.projectPath || options.cwd,
           cwd: options.cwd,
           taskId: options.taskId,
@@ -233,94 +265,60 @@ export async function spawnPty(
       );
     } catch (error) {
       if (error instanceof SandboxLaunchError) {
-        typedPush(window, 'sandbox-launch-failed', { ptyId, provider: error.provider, error: error.message });
+        typedPush('sandbox-launch-failed', { ptyId, provider: error.provider, error: error.message });
       }
       throw error;
     }
-    const launchFile = sandboxed.launch.file;
-    const launchArgs = sandboxed.launch.args;
-    const spawnCwd = sandboxed.cwd;
     Object.assign(finalEnv, sandboxed.launch.env);
 
-    const ptyProcess = pty.spawn(launchFile, launchArgs, {
-      name: 'xterm-256color',
-      cols: options.cols || 80,
-      rows: options.rows || 24,
-      cwd: spawnCwd,
+    const cols = options.cols || 80;
+    const rows = options.rows || 24;
+    const holderSocket = holderSocketFor(ptyId);
+    const { link, welcome, tail } = await spawnHolder({
+      socketPath: holderSocket,
+      cols,
+      rows,
+      cwd: sandboxed.cwd,
+      file: sandboxed.launch.file,
+      args: sandboxed.launch.args,
       env: finalEnv,
     });
 
-    const label = options.label || expandedCommand || 'Shell';
-
-    const managed: ManagedPty = {
-      process: ptyProcess,
-      projectPath: options.projectPath || options.cwd,
+    const { ptyId: _ptyId, ...recordOptions } = options;
+    const record: TerminalRecord = {
+      ptyId,
+      options: recordOptions,
+      sandbox: sandbox ?? null,
+      label: options.label || expandedCommand || 'Shell',
       command: expandedCommand,
-      label,
-      taskId: options.taskId,
-      worktreePath: options.worktreePath,
-      ...(sandbox && { sandbox }),
-      isRunner: options.isRunner || false,
-      parentPtyId: options.parentPtyId,
-      ...(options.askId && { askId: options.askId }),
-      outputChunks: [],
-      outputSize: 0,
-      maxBufferSize: MAX_BUFFER_SIZE,
-      pendingForwardChunks: [],
-      forwardFlushScheduled: false,
-      isAltScreen: false,
-      lastCols: options.cols || 80,
-      lastRows: options.rows || 24,
-      watchLaunch: wrapper != null && integration.isIntegrated,
-      shellStarted: false,
-      outputTail: '',
+      holderSocket,
+      token,
+      scope,
+      resumeToken,
+      cols,
+      rows,
+      createdAt: new Date().toISOString(),
     };
-
-    activePtys.set(ptyId, managed);
+    saveRecord(record);
+    const managed = manage(record, link, welcome, { watchLaunch: wrapper != null && integration.isIntegrated });
+    if (extras.preface) keep(managed, extras.preface);
+    // What the program printed before ouid attached, such as a launcher's banner or a fast failure.
+    if (tail.length > 0) handlePtyOutput(ptyId, managed.decoder.write(tail));
+    link.start();
     ptyLog.info('spawned', {
       ptyId,
       shell,
       shellIntegration: integration.id,
       spawnFile: launch.file,
       cwd: options.cwd,
-      pid: ptyProcess.pid,
-      label,
-    });
-
-    ptyProcess.onData((data: string) => {
-      handlePtyOutput(ptyId, `pty:data:${ptyId}`, data);
-    });
-
-    ptyProcess.onExit(({ exitCode, signal }) => {
-      ptyLog.info('exited', { ptyId, exitCode, signal });
-      // Drain any output buffered in the same tick as the exit so the user
-      // sees the final lines before the exit message.
-      flushPendingForward(ptyId, `pty:data:${ptyId}`);
-      if (canSendToRenderer()) {
-        // node-pty reports 0 for a process a signal ended; a shell would say 128 + the signal.
-        currentWindow!.webContents.send(`pty:exit:${ptyId}`, signal ? 128 + signal : exitCode);
-      }
-      const provider = managed.sandbox?.provider;
-      if (managed.watchLaunch && provider && exitCode !== 0 && !managed.shellStarted) {
-        ptyLog.error('sandbox launcher exited before starting the shell', {
-          ptyId,
-          provider,
-          exitCode,
-          output: managed.outputChunks.join('').slice(-LAUNCH_FAILURE_LOG_BYTES),
-        });
-        if (canSendToRenderer()) {
-          typedPush(currentWindow!, 'sandbox-launch-failed', { ptyId, provider, exitCode });
-        }
-      }
-      activePtys.delete(ptyId);
-      clearHookStatus(ptyId);
-      revokeToken(ptyId);
-      void dropDecisionsFrom(ptyId);
+      pid: welcome.pid,
+      label: record.label,
     });
 
     return { success: true, ptyId };
   } catch (error) {
     revokeToken(ptyId);
+    ptyLog.error('spawn failed', { ptyId, error: error instanceof Error ? error.message : String(error) });
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Failed to spawn PTY',
@@ -328,14 +326,147 @@ export async function spawnPty(
   }
 }
 
+function manage(
+  record: TerminalRecord,
+  link: HolderLink,
+  welcome: Welcome,
+  launch: { watchLaunch: boolean },
+): ManagedPty {
+  const { ptyId, options } = record;
+  const managed: ManagedPty = {
+    link,
+    pid: welcome.pid,
+    decoder: new StringDecoder('utf8'),
+    record,
+    projectPath: options.projectPath || options.cwd,
+    command: record.command,
+    label: record.label,
+    taskId: options.taskId,
+    worktreePath: options.worktreePath,
+    ...(record.sandbox && { sandbox: record.sandbox }),
+    isRunner: options.isRunner || false,
+    parentPtyId: options.parentPtyId,
+    ...(options.askId && { askId: options.askId }),
+    outputChunks: [],
+    outputSize: 0,
+    pendingForwardChunks: [],
+    forwardFlushScheduled: false,
+    screenTimer: null,
+    isAltScreen: false,
+    lastCols: welcome.cols,
+    lastRows: welcome.rows,
+    watchLaunch: launch.watchLaunch,
+    shellStarted: !launch.watchLaunch,
+    outputTail: '',
+  };
+  activePtys.set(ptyId, managed);
+
+  link.on('output', (bytes) => handlePtyOutput(ptyId, managed.decoder.write(bytes)));
+  link.on('exited', (exit) => ended(managed, exit.signal ? 128 + exit.signal : exit.code, exit.code));
+  link.on('close', () => {
+    if (activePtys.get(ptyId) !== managed) return;
+    // Its record and saved screen stay, for recovery to start it again.
+    activePtys.delete(ptyId);
+    if (managed.screenTimer) clearTimeout(managed.screenTimer);
+    saveScreen(ptyId, managed.outputChunks.join(''));
+    revokeToken(ptyId);
+    ptyLog.warn('holder lost', { ptyId });
+    for (const listener of lostListeners) listener(managed.record);
+  });
+  return managed;
+}
+
+function ended(managed: ManagedPty, status: number, exitCode: number): void {
+  const { ptyId } = managed.record;
+  if (activePtys.get(ptyId) !== managed) return;
+  handlePtyOutput(ptyId, managed.decoder.end());
+  ptyLog.info('exited', { ptyId, status });
+  // Drain any output buffered in the same tick as the exit so the user
+  // sees the final lines before the exit message.
+  flushPendingForward(ptyId);
+  pushRaw(`pty:exit:${ptyId}`, [status]);
+  const provider = managed.sandbox?.provider;
+  if (managed.watchLaunch && provider && exitCode !== 0 && !managed.shellStarted) {
+    ptyLog.error('sandbox launcher exited before starting the shell', {
+      ptyId,
+      provider,
+      exitCode,
+      output: managed.outputChunks.join('').slice(-LAUNCH_FAILURE_LOG_BYTES),
+    });
+    typedPush('sandbox-launch-failed', { ptyId, provider, exitCode });
+  }
+  forget(managed);
+  for (const listener of exitListeners) listener(ptyId, managed.record, status);
+}
+
+function forget(managed: ManagedPty): void {
+  const { ptyId } = managed.record;
+  activePtys.delete(ptyId);
+  if (managed.screenTimer) clearTimeout(managed.screenTimer);
+  managed.link.release();
+  forgetTerminal(ptyId);
+  clearHookStatus(ptyId);
+  revokeToken(ptyId);
+  void dropDecisionsFrom(ptyId);
+}
+
+/**
+ * Reattach to every terminal a previous ouid left running. Returns the records
+ * whose holder is gone, which recovery starts again.
+ */
+export async function reattachPtys(): Promise<TerminalRecord[]> {
+  const lost: TerminalRecord[] = [];
+  for (const record of loadRecords()) {
+    if (activePtys.has(record.ptyId)) continue;
+    try {
+      const { link, welcome, tail } = await attachHolder(record.holderSocket);
+      registerStaticToken(record.token, record.ptyId, record.scope);
+      const managed = manage(record, link, welcome, { watchLaunch: false });
+      const replay = managed.decoder.write(tail);
+      trackAltScreen(managed, replay);
+      keep(managed, replay);
+      link.start();
+      if (!welcome.exited) {
+        // A full-screen program repaints on a size change, so its screen is whole again.
+        link.resize(welcome.cols, Math.max(1, welcome.rows - 1));
+        setTimeout(() => link.resize(welcome.cols, welcome.rows), 50);
+      }
+      ptyLog.info('reattached', { ptyId: record.ptyId, pid: welcome.pid, exited: welcome.exited });
+    } catch (error) {
+      ptyLog.info('holder gone', { ptyId: record.ptyId, error: String(error) });
+      lost.push(record);
+    }
+  }
+  return lost;
+}
+
+/** ouid is going away and coming back: let go of every holder, leaving its program running. */
+export function detachAllPtys(): void {
+  for (const managed of activePtys.values()) {
+    if (managed.screenTimer) clearTimeout(managed.screenTimer);
+    saveScreen(managed.record.ptyId, managed.outputChunks.join(''));
+    managed.link.removeAllListeners();
+    managed.link.detach();
+  }
+  activePtys.clear();
+}
+
+/** End every terminal at once, holders included. */
+export function endAllPtys(): void {
+  for (const managed of activePtys.values()) {
+    managed.link.removeAllListeners();
+    managed.link.signal('SIGKILL');
+    managed.link.release();
+    forgetTerminal(managed.record.ptyId);
+  }
+  activePtys.clear();
+}
+
 /**
  * Reconnect to an existing PTY after renderer reload
  * Returns buffered output (full scroll history) for replay
  */
-export function reconnectPty(
-  ptyId: PtyId,
-  window: BrowserWindow,
-): {
+export function reconnectPty(ptyId: PtyId): {
   success: boolean;
   bufferedOutput?: string;
   isAltScreen?: boolean;
@@ -348,20 +479,15 @@ export function reconnectPty(
     return { success: false, error: `PTY ${ptyId} not found` };
   }
 
-  currentWindow = window;
-
   // Drop any chunks queued for forwarding — `outputChunks` already contains
   // them, and the renderer replays the full history below. Without this clear,
   // a scheduled setImmediate flush would re-send those same chunks after the
   // replay, producing duplicated output on reconnect.
   managed.pendingForwardChunks.length = 0;
 
-  // Join chunks for replay (only done on reconnection, not per data event)
-  const bufferedOutput = managed.outputChunks.join('');
-
   return {
     success: true,
-    bufferedOutput,
+    bufferedOutput: managed.outputChunks.join(''),
     isAltScreen: managed.isAltScreen,
     lastCols: managed.lastCols,
     lastRows: managed.lastRows,
@@ -397,18 +523,16 @@ export function getActiveSessionCount(): number {
  */
 export function setPtyLabel(ptyId: PtyId, label: string): void {
   const managed = activePtys.get(ptyId);
-  if (managed) managed.label = label;
+  if (!managed) return;
+  managed.label = label;
+  managed.record.label = label;
+  saveRecord(managed.record);
 }
 
 export function isPtyActive(ptyId: PtyId): boolean {
   return activePtys.has(ptyId);
 }
 
-/**
- * Resolve the task context for a ptyId. Returns null when the pty isn't live
- * or isn't bound to a task.
- */
-/** What a sandbox needs to wrap a command run inside this PTY. */
 /**
  * The terminal a pty's commands speak for: a runner's parent. A runner has no
  * row of its own, so what it asks or leaves waiting belongs to the terminal it
@@ -419,6 +543,7 @@ export function callerTerminal(ptyId: PtyId): PtyId {
   return managed?.isRunner && managed.parentPtyId ? managed.parentPtyId : ptyId;
 }
 
+/** What a sandbox needs to wrap a command run inside this PTY. */
 export function getPtySpawnContext(
   ptyId: PtyId,
 ): { projectPath: string; taskId?: number; worktreePath?: string; sandbox?: SandboxSpec } | null {
@@ -428,6 +553,10 @@ export function getPtySpawnContext(
   return { projectPath, taskId, worktreePath, sandbox };
 }
 
+/**
+ * Resolve the task context for a ptyId. Returns null when the pty isn't live
+ * or isn't bound to a task.
+ */
 export function getPtyTaskContext(ptyId: PtyId): { projectPath: string; taskId: number } | null {
   const managed = activePtys.get(ptyId);
   if (managed && managed.taskId != null) {
@@ -436,71 +565,53 @@ export function getPtyTaskContext(ptyId: PtyId): { projectPath: string; taskId: 
   return null;
 }
 
+/** The terminal's first process, which every program it resumes descends from. */
+export function getPtyPid(ptyId: PtyId): number | null {
+  return activePtys.get(ptyId)?.pid ?? null;
+}
+
+/** The secret a terminal's program signs its resume reports with. */
+export function getPtyResumeToken(ptyId: PtyId): string | null {
+  return activePtys.get(ptyId)?.record.resumeToken ?? null;
+}
+
 export function writeToPty(ptyId: PtyId, data: string): void {
-  const managed = activePtys.get(ptyId);
-  if (managed) {
-    managed.process.write(data);
-  }
+  activePtys.get(ptyId)?.link.input(data);
 }
 
 export function resizePty(ptyId: PtyId, cols: number, rows: number): void {
   const managed = activePtys.get(ptyId);
-  if (managed) {
-    managed.process.resize(cols, rows);
-    managed.lastCols = cols;
-    managed.lastRows = rows;
-  }
+  if (!managed) return;
+  managed.link.resize(cols, rows);
+  managed.lastCols = cols;
+  managed.lastRows = rows;
+  managed.record.cols = cols;
+  managed.record.rows = rows;
 }
 
+/**
+ * End a terminal: its whole process group, so what the shell started (dev
+ * servers, watchers) goes with it, and after a grace period by force.
+ */
 export function killPty(ptyId: PtyId): void {
   const managed = activePtys.get(ptyId);
   if (!managed) return;
-
-  const pid = managed.process.pid;
-  ptyLog.info('killing', { ptyId, pid });
-
-  // Kill the entire process group (negative PID) to ensure child processes
-  // (dev servers, watchers, etc.) are terminated — not just the shell.
-  // node-pty uses forkpty() which creates a new session, so pid === pgid.
-  try {
-    process.kill(-pid, 'SIGTERM');
-  } catch {
-    // Process group kill failed (already dead), fall back to node-pty kill
-    try {
-      managed.process.kill();
-    } catch {
-      // Already dead
-    }
-  }
-
-  // Escalate to SIGKILL after grace period if process is still alive
-  setTimeout(() => {
-    try {
-      process.kill(-pid, 'SIGKILL');
-    } catch {
-      // Already dead
-    }
+  ptyLog.info('killing', { ptyId, pid: managed.pid });
+  const { link } = managed;
+  link.removeAllListeners();
+  link.signal('SIGHUP');
+  const force = setTimeout(() => {
+    link.signal('SIGKILL');
+    link.release();
   }, SIGKILL_GRACE);
-
+  link.once('exited', () => link.release());
+  link.once('close', () => clearTimeout(force));
+  link.start();
   activePtys.delete(ptyId);
+  if (managed.screenTimer) clearTimeout(managed.screenTimer);
+  forgetTerminal(ptyId);
   clearHookStatus(ptyId);
   revokeToken(ptyId);
   void dropDecisionsFrom(ptyId);
-}
-
-export function cleanupAllPtys(): void {
-  for (const [, managed] of activePtys) {
-    try {
-      process.kill(-managed.process.pid, 'SIGTERM');
-    } catch {
-      try {
-        managed.process.kill();
-      } catch {
-        // Ignore errors during cleanup
-      }
-    }
-  }
-  activePtys.clear();
-  clearAllHookStatuses();
-  revokeAllTokens();
+  for (const listener of exitListeners) listener(ptyId, managed.record, exitStatus({ code: 0, signal: 1 }));
 }

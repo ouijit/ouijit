@@ -85,6 +85,26 @@ ipcRenderer.on('show-about', (_event, info: AboutInfo) => {
   if (aboutSubscribers === 0) unclaimedAbout = info;
 });
 
+// Stop All Sessions… can open a window from cold too.
+let unclaimedStopAll = false;
+let stopAllSubscribers = 0;
+ipcRenderer.on('sessions:confirm-stop-all', () => {
+  if (stopAllSubscribers === 0) unclaimedStopAll = true;
+});
+
+function listenConfirmStopAll(callback: () => void): () => void {
+  stopAllSubscribers++;
+  if (unclaimedStopAll) {
+    unclaimedStopAll = false;
+    callback();
+  }
+  const unsubscribe = typedListen('sessions:confirm-stop-all', callback);
+  return () => {
+    stopAllSubscribers--;
+    unsubscribe();
+  };
+}
+
 function listenShowAbout(callback: (info: AboutInfo) => void): () => void {
   aboutSubscribers++;
   if (unclaimedAbout) {
@@ -152,7 +172,7 @@ contextBridge.exposeInMainWorld('api', {
     setLabel: (ptyId: PtyId, label: string) => typedSend('pty:set-label', ptyId, label),
     getActiveSessions: () => typedInvoke('pty:get-active-sessions'),
     reconnect: (ptyId: PtyId) => typedInvoke('pty:reconnect', ptyId),
-    setWindow: () => typedSend('pty:set-window'),
+    onRestarted: (callback: (ptyId: PtyId) => void) => typedListen('pty:restarted', callback),
 
     // Dynamic per-PTY channels — not in the contract since names are constructed at runtime
     onData: (ptyId: PtyId, callback: (data: string) => void): (() => void) => {
@@ -170,7 +190,8 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   chat: {
-    probe: (agent: ChatAgentId) => typedInvoke('chat:probe', agent),
+    probe: (agent: ChatAgentId, projectPath?: string, fresh?: boolean) =>
+      typedInvoke('chat:probe', agent, projectPath, fresh),
     start: (options: ChatStartOptions) => typedInvoke('chat:start', options),
     snapshot: (id: string) => typedInvoke('chat:snapshot', id),
     listLive: () => typedInvoke('chat:list-live'),
@@ -192,6 +213,7 @@ contextBridge.exposeInMainWorld('api', {
     setMode: (id: string, mode: string) => typedInvoke('chat:set-mode', id, mode),
     rewind: (id: string, userMessageId: string) => typedInvoke('chat:rewind', id, userMessageId),
     compact: (id: string) => typedInvoke('chat:compact', id),
+    runUnsandboxed: (id: string) => typedInvoke('chat:run-unsandboxed', id),
     stopBackground: (id: string, taskId: string) => typedInvoke('chat:stopBackground', id, taskId),
     backgroundOutput: (id: string, taskId: string) => typedInvoke('chat:backgroundOutput', id, taskId),
     fork: (id: string) => typedInvoke('chat:fork', id),
@@ -369,6 +391,42 @@ contextBridge.exposeInMainWorld('api', {
   onWhatsNew: (callback: (info: { version: string; notes: string }) => void) => typedListen('whats-new', callback),
 
   onShowAbout: listenShowAbout,
+  onOpenSettings: (callback: () => void) => typedListen('open-settings', callback),
+  onOuidReconnected: (callback: () => void) => typedListen('ouid:reconnected', callback),
+  machines: {
+    list: () => typedInvoke('machines:list'),
+    setEnabled: (host: string, enabled: boolean) => typedInvoke('machines:set-enabled', host, enabled),
+    add: (target: string, name?: string) => typedInvoke('machines:add', target, name),
+    cancelAdd: (host: string) => typedInvoke('machines:cancel-add', host),
+    remove: (host: string) => typedInvoke('machines:remove', host),
+    sshHosts: () => typedInvoke('machines:ssh-hosts'),
+    cancelUpdate: (host: string) => typedInvoke('machines:cancel-update', host),
+    retrySandbox: (host: string) => typedInvoke('machines:retry-sandbox', host),
+    install: (host: string) => typedInvoke('machines:install', host),
+    trust: (host: string) => typedInvoke('machines:trust', host),
+    connect: (host: string) => typedInvoke('machines:connect', host),
+    loginCommand: (host: string) => typedInvoke('machines:login-command', host),
+    setOption: (host: string, option: import('./types').MachineOption, on: boolean) =>
+      typedInvoke('machines:set-option', host, option, on),
+    onChanged: (callback: (machines: import('./types').MachineInfo[]) => void) =>
+      typedListen('machines:changed', callback),
+    listFolder: (path: string) => typedInvoke('fs:list-folder', path),
+  },
+  sessions: {
+    summary: () => typedInvoke('sessions:summary'),
+    stopAll: (host?: string | null) => typedInvoke('sessions:stop-all', host),
+    onConfirmStopAll: listenConfirmStopAll,
+    onFocus: (callback: (sessionId: string, projectPath: string) => void) => typedListen('sessions:focus', callback),
+  },
+  power: {
+    status: () => typedInvoke('power:status'),
+    onChanged: (callback: (status: import('./types').KeepAwakeStatus) => void) =>
+      typedListen('power:changed', callback),
+  },
+  cards: {
+    states: () => typedInvoke('card:states'),
+    setState: (id: string, state: import('./types').CardState | null) => typedSend('card:set-state', id, state),
+  },
 
   onCliChange: (
     callback: (payload: { project: string; action: string; resource: string; message?: string; ts: number }) => void,

@@ -18,6 +18,8 @@ import type {
 } from './model';
 import { chatLog, settled, type HostedSession } from './hostedSession';
 import { endTurn } from './promptDelivery';
+import { sandboxUnavailableReason } from '../sandbox/nono/binary';
+import type { SandboxSpec } from '../sandbox/types';
 import { withConversationCommands } from './conversationCommands';
 
 const CHAT_SURFACE = `You are talking with the user in Ouijit Chat, which renders your replies as Markdown. To show the user an image, such as a screenshot or a diagram you made, put it in your reply as a Markdown image with an absolute path: ![what it shows](/absolute/path/to/image.png). An image you only read with a tool is seen by you, not by the user.`;
@@ -29,8 +31,17 @@ const CARD_CHAT_FOLLOWS = `You follow the tasks and chats you start, open a chat
 
 Chat, Ouijit's main chat, may be the one driving you rather than the user, and reads your replies when it does. Either way, say what came of the work in your reply itself.`;
 
+class AgentLoggedOut extends Error {}
+class SandboxRefused extends Error {}
+
+const LOGIN_CHECK_MS = 5000;
+
+/** How Claude Code, Codex, pi and opencode say they have no login to work with. */
+const LOGGED_OUT =
+  /not logged in|please run \/login|run `?codex login|invalid api key|authentication_error|unauthorized|\b401\b|no api key|credentials? (?:not found|missing)/i;
+
 export interface LaunchContext {
-  probe: (agent: ChatAgentId) => Promise<DriverProbe>;
+  probe: (agent: ChatAgentId, fresh?: boolean) => Promise<DriverProbe>;
   spawn: (token: string, spawn: AgentSpawn) => Promise<AgentProcess>;
 }
 
@@ -41,19 +52,29 @@ export async function launch(
 ): Promise<void> {
   const driver = getDriver(session.info.agent);
   const id = session.info.id;
-  session.emit({ type: 'session', patch: { status: 'starting', mcp: undefined } });
+  stopLaunchWatch(session);
+  session.emit({
+    type: 'session',
+    patch: { status: 'starting', mcp: undefined, agentLogin: undefined, sandboxRefused: undefined },
+  });
+  let login: string | undefined;
   try {
+    const noSandbox = session.row.sandbox?.provider === 'nono' ? sandboxUnavailableReason() : null;
+    if (noSandbox && !session.info.unsandboxed) throw new SandboxRefused(noSandbox);
+    if (!noSandbox && session.info.unsandboxed) session.emit({ type: 'session', patch: { unsandboxed: undefined } });
     const probe = await context.probe(session.info.agent);
     if (!probe.installed || probe.problem) {
       throw new Error(probe.problem ?? `${driver.label} is not installed`);
     }
+    login = probe.login;
+    if (probe.loggedIn === false) throw new AgentLoggedOut(`${driver.label} is not logged in.`);
     session.emit({ type: 'session', patch: { agentVersion: probe.version } });
     const stored = new Map<string, string | undefined>();
     await Promise.all(
       Object.values(CHAT_SETTING_KEYS).map(async (key) => stored.set(key, await getGlobalSetting(key))),
     );
     const settings = parseChatSettings((key) => stored.get(key));
-    const sandbox = session.row.sandbox;
+    const sandbox = sandboxOf(session);
     const chosenMode = session.launchMode ?? (resume ? (session.info.pendingMode ?? session.info.mode) : undefined);
     const token = issueToken(id, sandbox ? 'sandbox' : 'host');
     const referenceEnv = await sandboxReferenceEnv(sandbox);
@@ -68,7 +89,7 @@ export async function launch(
       resume,
       ...(chosenMode && { mode: chosenMode }),
       spawn: (spawn) => context.spawn(token, spawn),
-      sink: driverSink(session, () => relaunch(session, context)),
+      sink: driverSink(session, () => relaunch(session, context), login),
       preferences: { piApprovals: settings.piApprovals, acpCommand: settings.acpCommand },
       instructions: [
         reference,
@@ -93,13 +114,92 @@ export async function launch(
         ...(session.info.status === 'starting' && { status: 'idle' }),
       },
     });
+    if (session.queued.some((node) => node.held)) void endTurn(session);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     chatLog.error('chat session failed to start', { id, agent: session.info.agent, error: detail });
-    session.emit({ type: 'session', patch: { status: 'error', statusDetail: detail } });
+    const loggedOut = error instanceof AgentLoggedOut || LOGGED_OUT.test(detail);
+    session.emit({
+      type: 'session',
+      patch: {
+        status: 'error',
+        statusDetail: detail,
+        ...(loggedOut && login && { agentLogin: login }),
+        ...(error instanceof SandboxRefused && { sandboxRefused: { reason: detail, platform: platformName() } }),
+      },
+    });
     session.driver = null;
     revokeToken(id);
+    if (loggedOut && login) watchForLogin(session, resume, context);
+    if (error instanceof SandboxRefused) {
+      session.retryLaunch = () => launch(session, resume, context);
+      watchForSandbox(session, resume, context);
+    }
   }
+}
+
+/** The sandbox it launches in: none only once the user chose that for this chat, on a machine with none. */
+function sandboxOf(session: HostedSession): SandboxSpec | null {
+  return session.info.unsandboxed ? null : session.row.sandbox;
+}
+
+/** Start a chat that is waiting for want of a sandbox without one: the user's choice, for this chat alone. */
+export function runUnsandboxed(session: HostedSession): void {
+  const retry = session.retryLaunch;
+  if (!session.info.sandboxRefused || !retry) throw new Error('This chat is not waiting on a sandbox');
+  session.retryLaunch = null;
+  session.emit({ type: 'session', patch: { unsandboxed: true } });
+  session.starting = retry();
+}
+
+function platformName(): string {
+  const os = process.platform === 'darwin' ? 'macOS' : process.platform === 'linux' ? 'Linux' : process.platform;
+  return `${os} ${process.arch}`;
+}
+
+/** Once the agent reports a login, the session starts, and what was sent meanwhile goes to it. */
+function watchForLogin(
+  session: HostedSession,
+  resume: { agentSessionId: string; fork: boolean } | null,
+  context: LaunchContext,
+): void {
+  let checking = false;
+  const watch = setInterval(() => {
+    if (checking) return;
+    checking = true;
+    void context
+      .probe(session.info.agent, true)
+      .then((probe) => {
+        if (session.launchWatch !== watch || probe.loggedIn === false) return;
+        stopLaunchWatch(session);
+        session.starting = launch(session, resume, context);
+      })
+      .catch(() => undefined)
+      .finally(() => (checking = false));
+  }, LOGIN_CHECK_MS);
+  watch.unref?.();
+  session.launchWatch = watch;
+}
+
+/** Once this machine has a sandbox, the session starts, and what was sent meanwhile goes to it. */
+function watchForSandbox(
+  session: HostedSession,
+  resume: { agentSessionId: string; fork: boolean } | null,
+  context: LaunchContext,
+): void {
+  const watch = setInterval(() => {
+    if (session.launchWatch !== watch || sandboxUnavailableReason()) return;
+    stopLaunchWatch(session);
+    session.starting = launch(session, resume, context);
+  }, LOGIN_CHECK_MS);
+  watch.unref?.();
+  session.launchWatch = watch;
+}
+
+export function stopLaunchWatch(session: HostedSession): void {
+  session.retryLaunch = null;
+  if (session.launchWatch) clearInterval(session.launchWatch);
+  session.launchWatch = null;
 }
 
 function relaunch(session: HostedSession, context: LaunchContext): Promise<void> {
@@ -126,7 +226,8 @@ export async function spawnAgent(
   spawn: AgentSpawn,
   run: typeof spawnAgentProcess,
 ): Promise<AgentProcess> {
-  const base = await hostEnv(session.row.sandbox);
+  const sandbox = sandboxOf(session);
+  const base = await hostEnv(sandbox);
   const env: Record<string, string> = {
     ...base,
     ...(token && { ...ouijitSessionEnv(session.info.id, token, base), ...session.referenceEnv }),
@@ -138,7 +239,7 @@ export async function spawnAgent(
   const { launch, cwd } = await sandboxLaunch(
     { file: spawn.command, args: spawn.args, env },
     {
-      sandbox: session.row.sandbox,
+      sandbox,
       projectPath: session.row.project_path,
       cwd: spawn.cwd ?? session.row.cwd,
       taskId: session.row.task_id ?? undefined,
@@ -146,17 +247,20 @@ export async function spawnAgent(
       ...(session.info.role === 'home' && { readPaths: await chatReadPaths() }),
     },
   );
-  chatLog.info('spawning agent', { id: session.info.id, file: launch.file, sandbox: session.row.sandbox });
+  chatLog.info('spawning agent', { id: session.info.id, file: launch.file, sandbox });
   const proc = run(launch.file, launch.args, cwd, launch.env);
   session.processes.add(proc);
   proc.once('exit', () => session.processes.delete(proc));
   return proc;
 }
 
-function driverSink(session: HostedSession, relaunchNow: () => Promise<void>): DriverSink {
+function driverSink(session: HostedSession, relaunchNow: () => Promise<void>, login?: string): DriverSink {
   const id = session.info.id;
   const sink: DriverSink = {
     node: (node) => {
+      if (login && node.kind === 'notice' && node.level === 'error' && LOGGED_OUT.test(node.text)) {
+        session.emit({ type: 'session', patch: { agentLogin: login } });
+      }
       if (session.info.retrying) session.emit({ type: 'session', patch: { retrying: null } });
       session.emit({ type: 'node', node: restamped(session.nodes, node) });
       // Pi reports nothing more once a compaction is done, so its landing ends the wait.
@@ -184,7 +288,9 @@ function driverSink(session: HostedSession, relaunchNow: () => Promise<void>): D
             ...(session.info.compacting && { compacting: null }),
             ...(session.info.retrying && { retrying: null }),
           }
-        : awaited;
+        : awaited.status === 'running' && session.info.agentLogin
+          ? { ...awaited, agentLogin: undefined }
+          : awaited;
       session.emit({ type: 'session', patch: next });
       if (next.status === 'exited' || next.status === 'error') {
         for (const node of settled(session.nodes)) session.emit({ type: 'node', node });

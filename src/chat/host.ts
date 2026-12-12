@@ -36,8 +36,8 @@ import {
   type CardChatSummary,
 } from './model';
 import { chatLog, settled, HostedSession, type ChatListener } from './hostedSession';
-import { launch, spawnAgent } from './sessionLaunch';
-import { deliverPrompt, holdCommand, holdNext, type PromptInput } from './promptDelivery';
+import { launch, runUnsandboxed, spawnAgent, stopLaunchWatch } from './sessionLaunch';
+import { deliverPrompt, holdCommand, holdForLaunch, holdNext, type PromptInput } from './promptDelivery';
 import * as commands from './conversationCommands';
 
 export type { ChatListener } from './hostedSession';
@@ -226,6 +226,9 @@ export class ChatHost {
       (sessionId, event) => this.broadcast(sessionId, event),
     );
     if (stored) session.nodes = storedNodes(id);
+    session.queued.push(
+      ...session.nodes.filter((node): node is UserMessageNode => node.kind === 'user_message' && node.held === true),
+    );
     session.seq = stored?.seq ?? 0;
     session.instructions = options.instructions ?? '';
     session.launchMode = options.mode ?? this.openersMode(options);
@@ -237,7 +240,7 @@ export class ChatHost {
     if (options.resume)
       session.info = { ...session.info, agentSessionId: options.resume.fork ? null : options.resume.agentSessionId };
     session.starting = launch(session, resume, {
-      probe: (agent) => this.probe(agent),
+      probe: (agent, fresh) => this.probe(agent, fresh),
       spawn: (token, spawn) => spawnAgent(session, token, spawn, this.options.spawnProcess ?? spawnAgentProcess),
     });
     if (!options.eager) await session.starting;
@@ -245,11 +248,12 @@ export class ChatHost {
   }
 
   /** A version check spawns the agent's binary, so one that passed holds for the rest of the run. */
-  private async probe(agent: ChatAgentId): Promise<DriverProbe> {
+  private async probe(agent: ChatAgentId, fresh = false): Promise<DriverProbe> {
     const known = this.probed.get(agent);
-    if (known) return known;
+    if (known && !fresh) return known;
     const probe = await getDriver(agent).probe();
-    if (probe.installed && !probe.problem) this.probed.set(agent, probe);
+    if (probe.installed && !probe.problem && probe.loggedIn !== false) this.probed.set(agent, probe);
+    else this.probed.delete(agent);
     return probe;
   }
 
@@ -289,6 +293,11 @@ export class ChatHost {
   }
 
   async prompt(id: string, input: PromptInput, delivery: ChatDelivery = 'auto'): Promise<string> {
+    const blocked = this.require(id);
+    await blocked.starting;
+    if (!blocked.driver && (blocked.info.agentLogin || blocked.info.sandboxRefused)) {
+      return holdForLaunch(blocked, input);
+    }
     const { session, driver } = await this.requireDriver(id);
     const busy = session.info.status === 'running' || session.info.status === 'awaiting';
     const command = parseSlashCommand(input.text, session.info.commands, session.info.agent);
@@ -435,6 +444,13 @@ export class ChatHost {
     return commands.backgroundOutput(this.require(id), taskId);
   }
 
+  async runUnsandboxed(id: string): Promise<void> {
+    const session = this.require(id);
+    await session.starting;
+    runUnsandboxed(session);
+    await session.starting;
+  }
+
   async compact(id: string): Promise<void> {
     await commands.compact(this.require(id));
   }
@@ -497,6 +513,7 @@ export class ChatHost {
   private async shutDown(session: HostedSession): Promise<void> {
     const id = session.info.id;
     await session.starting;
+    stopLaunchWatch(session);
     session.cancelAsks();
     const driver = session.driver;
     session.driver = null;
@@ -554,8 +571,22 @@ export class ChatHost {
     await Promise.all([...this.sessions.keys()].map((id) => this.stop(id)));
   }
 
+  /** A session whose agent would not close when asked: its processes go by force, and it is dropped as exited. */
+  kill(id: string): void {
+    const session = this.sessions.get(id);
+    if (!session) return;
+    for (const proc of session.processes) proc.kill('SIGKILL');
+    session.emit({ type: 'session', patch: { status: 'exited' } });
+    session.flush();
+    this.sessions.delete(id);
+    revokeToken(id);
+    this.releaseChatProfile(session);
+  }
+
   /** App-quit: no time to wait for a graceful close. */
+  /** Ends every session for good: what their agents report as they go is not heard. */
   killAll(): void {
+    this.listeners.clear();
     for (const session of this.sessions.values()) {
       session.flush();
       for (const proc of session.processes) proc.kill('SIGTERM');
