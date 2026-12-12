@@ -46,7 +46,7 @@ function FolderRow({
       tabIndex={-1}
       onClick={onSelect}
       onDoubleClick={onEnter}
-      className={`h-[30px] flex items-center gap-2.5 px-2.5 rounded-[7px] text-[13.5px] text-text-primary cursor-default ${selected ? 'bg-accent/[0.22]' : 'hover:bg-ink/[0.04]'}`}
+      className={`h-[30px] flex items-center gap-2.5 px-2.5 rounded-[7px] text-[13.5px] text-text-primary cursor-default select-none ${selected ? 'bg-accent/[0.22]' : 'hover:bg-ink/[0.04]'}`}
     >
       <Icon name="folder" className="w-4 h-4 text-text-secondary" />
       {children}

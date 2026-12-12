@@ -158,7 +158,7 @@ export function getOuidDir(): string {
  */
 export function getOuidSocketDir(): string {
   const beside = path.join(getOuidDir(), 'run');
-  if (Buffer.byteLength(beside) <= 80) return privateDir(beside);
+  if (Buffer.byteLength(beside) <= 76) return privateDir(beside);
   const hash = createHash('sha256').update(getUserDataPath()).digest('hex').slice(0, 12);
   return privateDir(path.join(privateDir(`/tmp/ouijit-${os.userInfo().uid}`), hash));
 }

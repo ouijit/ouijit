@@ -16,9 +16,11 @@ interface Bar {
   action: 'retry' | 'login' | 'sheet';
 }
 
+const COUNTDOWN_FROM_MS = 60_000;
+
 function barFor(machine: MachineInfo, now: number): Bar | null {
   if (!unavailable(machine, now)) return null;
-  const retry = machine.retryAt && machine.retryAt > now ? machine.retryAt : undefined;
+  const retry = machine.retryAt && machine.retryAt - now >= COUNTDOWN_FROM_MS ? machine.retryAt : undefined;
   const parts = (...items: (string | number | false | undefined)[]) => items.filter(Boolean).join(' · ');
   switch (machine.status) {
     case 'unreachable':

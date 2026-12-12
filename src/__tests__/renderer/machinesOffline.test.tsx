@@ -1,8 +1,9 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { ChatComposer } from '../../components/chat/ChatComposer';
 import { TerminalBody } from '../../components/terminal/TerminalBody';
 import { MachineBar } from '../../components/machines/MachineBar';
+import { useHostUnavailable } from '../../components/machines/machineState';
 import { useChatStore } from '../../stores/chatStore';
 import { useMachineStore } from '../../stores/machineStore';
 import { DEFAULT_DISPLAY_STATE, useTerminalStore } from '../../stores/terminalStore';
@@ -86,7 +87,7 @@ describe('input to a machine that is not connected', () => {
     );
   });
 
-  test('a terminal says its machine is offline, when it was last seen and when it tries again, and dims until it is back', () => {
+  test('a terminal says its machine is offline and when it was last seen, leaves out a retry seconds away, and dims until it is back', () => {
     const now = Date.now();
     useMachineStore.setState({
       machines: [box('unreachable', { lastSeen: now - 4 * 60_000, retryAt: now + 20_000 })],
@@ -95,7 +96,7 @@ describe('input to a machine that is not connected', () => {
     const { container } = render(<TerminalBody ptyId="pty-1" projectPath={REMOTE} />);
     const bar = screen.getByRole('status');
     expect(bar.textContent).toBe(
-      "devbox is offline. Agents there keep running.Can't reach host · last seen 4 min ago · trying again in 20sRetry",
+      "devbox is offline. Agents there keep running.Can't reach host · last seen 4 min agoRetry",
     );
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(window.api.machines.connect).toHaveBeenCalledWith('box');
@@ -139,6 +140,23 @@ test('a machine that just dropped shows no bar for 30 seconds, then says what it
 
     act(() => useMachineStore.getState().setMachines([box('connected')]));
     expect(screen.queryByRole('status')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a view that last rendered just before the quiet window ended still shows the machine unavailable once it has', () => {
+  vi.useFakeTimers();
+  try {
+    const lastSeen = Date.now();
+    useMachineStore.setState({ machines: [box('unreachable', { lastSeen })] });
+    vi.setSystemTime(lastSeen + 29_900);
+    const { result } = renderHook(() => useHostUnavailable('box'));
+    expect(result.current).toBe(false);
+    vi.setSystemTime(lastSeen + 30_100);
+    act(() => useMachineStore.getState().setMachines([box('unreachable', { lastSeen, detail: 'timed out' })]));
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(result.current).toBe(true);
   } finally {
     vi.useRealTimers();
   }

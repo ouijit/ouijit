@@ -1,4 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../../stores/appStore';
 import { stackFrom, stackMembers, stackOf, terminalUnit, useTerminalStore } from '../../stores/terminalStore';
@@ -17,8 +26,8 @@ import { trashProjectChat } from '../chat/chatActions';
 import { BlockedGlyph, chatBlocked } from '../chat/ChatBlocked';
 import { loadTasks, useProjectConfig } from '../../stores/projectDataStore';
 import { useExperimentalStore } from '../../stores/experimentalStore';
-import { machineHostOf, useMachineStore, useReachable } from '../../stores/machineStore';
-import { machineNameOf } from '../machines/machineState';
+import { machineHostOf, useMachineStore } from '../../stores/machineStore';
+import { machineNameOf, useUnavailable } from '../machines/machineState';
 
 import { Icon } from '../terminal/Icon';
 import { StatusGlyph } from '../terminal/StatusDot';
@@ -37,6 +46,19 @@ export const ROW =
   'w-full h-7 flex items-center gap-2 pl-2 pr-2.5 rounded-[7px] text-[13px] text-left whitespace-nowrap transition-colors duration-100';
 export const ROW_IDLE = 'hover:bg-ink/5';
 export const ROW_SELECTED = 'bg-accent/15';
+const ROW_SELECTED_FADED = 'bg-ink/10';
+
+/** Rows of a project on a machine out of reach. */
+export const FadedRows = createContext(false);
+
+export function rowSelected(selected: boolean, faded: boolean): string {
+  if (!selected) return ROW_IDLE;
+  return faded ? ROW_SELECTED_FADED : ROW_SELECTED;
+}
+
+export function fadeStyle(faded: boolean, selected = false): CSSProperties | undefined {
+  return faded ? { opacity: selected ? 0.7 : 0.45 } : undefined;
+}
 const DIM = 'color-mix(in srgb, var(--color-text-primary) 62%, transparent)';
 /** A task with no terminal open: there, but nothing is happening in it. */
 const FAINT = 'var(--color-text-tertiary)';
@@ -248,11 +270,13 @@ export function SidebarRow({
 }: RowProps) {
   const ref = useRevealed(selected);
   const [menuOpen, setMenuOpen] = useState(false);
+  const faded = useContext(FadedRows) || offline;
   // The click is taken here rather than on the button so the icon, which has a
   // tooltip of its own, opens the row too; the button's click bubbles to it.
   return (
     <div
-      className={`group/row relative ${ROW} ${selected ? ROW_SELECTED : ROW_IDLE} cursor-default select-none ${offline ? 'opacity-60' : ''}`}
+      className={`group/row relative ${ROW} ${rowSelected(selected, faded)} cursor-default select-none`}
+      style={fadeStyle(faded, selected)}
       data-sidebar-row
       data-offline={offline || undefined}
       data-selected={selected || undefined}
@@ -432,7 +456,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
   const { projectPath, task } = group;
   const ownStack = stackOf({ ptyId: '', projectPath, taskId: group.taskId });
   const projectName = useProjectName(projectPath);
-  const online = useReachable(projectPath);
+  const away = useUnavailable(projectPath);
   const displays = useTerminalStore(useShallow((s) => group.ptyIds.map((id) => s.displayStates[id])));
   const asking = useAsking();
   const anyUnread = useTerminalStore((s) => group.ptyIds.some((id) => wantsYou(s, id, asking)));
@@ -446,7 +470,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
   const taskTitle = task?.name || displays[0]?.label || 'Untitled';
   const icon = task ? <StageIcon status={task.status} /> : <Icon name="terminal-window" className="w-3.5 h-3.5" />;
   const detail = underTag ? whereFrom(projectName, projectPath) : null;
-  const offline = underTag && !online;
+  const offline = underTag && away;
 
   const menuItems = (ptyId: string | null): ContextMenuEntry[] => {
     const items: ContextMenuEntry[] = task
@@ -599,6 +623,7 @@ const FILTER_FROM = 8;
 
 /** One row for a project's waiting to-dos, opening a menu that starts the one picked. */
 function TodoMenuRow({ projectPath, todos }: { projectPath: string; todos: TaskWithWorkspace[] }) {
+  const faded = useContext(FadedRows);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
@@ -660,6 +685,7 @@ function TodoMenuRow({ projectPath, todos }: { projectPath: string; todos: TaskW
           aria-haspopup="menu"
           aria-expanded={open}
           className={`${ROW} ${open ? 'bg-ink/[0.06]' : ROW_IDLE} cursor-default select-none`}
+          style={fadeStyle(faded)}
           onClick={() => (open ? close() : setOpen(true))}
           onKeyDown={(e) => open && walkRows(e)}
         >
@@ -695,6 +721,7 @@ function NewTaskRow({ projectPath }: { projectPath: string }) {
     <button
       type="button"
       className={`${ROW} ${ROW_IDLE} text-text-tertiary hover:text-text-secondary`}
+      style={fadeStyle(useContext(FadedRows))}
       onClick={() => openTaskSheet(projectPath)}
     >
       <Icon name="plus" className="w-3.5 h-3.5" />
@@ -708,7 +735,7 @@ function ShellRow({ ptyId, underTag, shown, onScreen, now, at, pick, rowMenu }: 
   const [renaming, setRenaming] = useState(false);
   const [tagging, setTagging] = useState<{ x: number; y: number } | null>(null);
   const chat = useTerminalStore((s) => s.displayStates[ptyId]?.surface === 'chat');
-  const online = useReachable(useTerminalStore((s) => s.displayStates[ptyId]?.projectPath));
+  const away = useUnavailable(useTerminalStore((s) => s.displayStates[ptyId]?.projectPath));
   return (
     <>
       <TerminalRow
@@ -720,7 +747,7 @@ function ShellRow({ ptyId, underTag, shown, onScreen, now, at, pick, rowMenu }: 
             ? (d) => whereFrom(projectNameOf(useAppStore.getState().projects, d.projectPath), d.projectPath)
             : undefined
         }
-        offline={underTag && !online}
+        offline={underTag && away}
         shown={shown}
         selected={onScreen.includes(ptyId)}
         now={now}

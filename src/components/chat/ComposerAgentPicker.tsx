@@ -90,7 +90,7 @@ export function ComposerAgentPicker({ cardId, info }: { cardId: string; info: Ch
                 {probe.login && (
                   <button
                     type="button"
-                    className="text-accent hover:underline"
+                    className="text-text-primary underline underline-offset-2"
                     onClick={(event) => {
                       event.stopPropagation();
                       setOpen(false);
@@ -113,7 +113,11 @@ export function ComposerAgentPicker({ cardId, info }: { cardId: string; info: Ch
             ? `Checking${where.host ? ` on ${where.name}` : ''}…`
             : `Checked${where.host ? ` on ${where.name}` : ''} ${ago(now - at)}`}
         </span>
-        <button type="button" className="text-accent hover:underline" onClick={checkAgain}>
+        <button
+          type="button"
+          className="text-text-secondary underline underline-offset-2 hover:text-text-primary"
+          onClick={checkAgain}
+        >
           Check again
         </button>
       </div>

@@ -14,7 +14,7 @@ import { AskRunStrip } from '../waiting/AskView';
 import { useTerminalPanels } from './useTerminalPanels';
 import { MainPaneCorner, PanelBar } from './PanelTabs';
 import { terminalInstances } from './terminalRegistry';
-import { useReachable } from '../../stores/machineStore';
+import { useUnavailable } from '../machines/machineState';
 import { MachineBar } from '../machines/MachineBar';
 import type { TerminalPanel } from './panelTypes';
 
@@ -49,7 +49,7 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
   );
 
   const ops = useTerminalPanels(ptyId);
-  const online = useReachable(projectPath);
+  const away = useUnavailable(projectPath);
 
   const activePanel = panels.find((p) => p.id === activePanelId) ?? null;
   // The diff takes the panel slot while it is open rather than covering the
@@ -185,7 +185,7 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
           ) : (
             <XTermContainer
               ptyId={ptyId}
-              className={`${XTERM_CLASS} ${online ? '' : 'opacity-60'}`}
+              className={`${XTERM_CLASS} ${away ? 'opacity-60' : ''}`}
               // Collapse padding too when hidden, so basis 0 means truly zero width.
               style={{ background: 'var(--color-terminal-bg)', ...(slotOpen && !split ? { padding: 0 } : {}) }}
             />

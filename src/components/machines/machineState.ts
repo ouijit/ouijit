@@ -1,4 +1,4 @@
-import { useNow } from '../chat/elapsed';
+import { useEffect, useReducer } from 'react';
 import { machineHostOf, useMachineStore } from '../../stores/machineStore';
 import type { MachineInfo } from '../../types';
 
@@ -29,9 +29,17 @@ export function unavailable(machine: MachineInfo | undefined, now: number): bool
 
 export function useHostUnavailable(host: string | null): boolean {
   const machine = useMachineStore((state) => (host ? state.machines.find((m) => m.host === host) : undefined));
-  const waiting = !!machine && UNAVAILABLE.has(machine.status) && machine.lastSeen !== undefined;
-  const now = useNow(waiting && Date.now() - machine.lastSeen! < QUIET_MS);
-  return !!host && unavailable(machine, now);
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const quietEnds =
+    machine && UNAVAILABLE.has(machine.status) && machine.lastSeen !== undefined
+      ? machine.lastSeen + QUIET_MS
+      : undefined;
+  useEffect(() => {
+    if (quietEnds === undefined || quietEnds <= Date.now()) return;
+    const timer = setTimeout(rerender, quietEnds - Date.now());
+    return () => clearTimeout(timer);
+  }, [quietEnds]);
+  return !!host && unavailable(machine, Date.now());
 }
 
 /** Whether what is at `path` sits on a machine shown as out of reach. */

@@ -48,18 +48,21 @@ import { LIST_TITLES, usePanelStore, type PanelList } from '../stores/panelStore
 import { groupByTag, groupByTask } from './sidebar/sidebarTree';
 import { sidebarShownNow, useSidebarShown } from './sidebar/sidebarShown';
 import { useHomeChatStore } from '../stores/homeChatStore';
-import { machineHostOf, useMachineStore, useReachable } from '../stores/machineStore';
+import { machineHostOf, useMachineStore } from '../stores/machineStore';
 import { MachineHeader, useMachineCollapsed } from './sidebar/MachineHeader';
 import { openAppSettings } from './settings/SettingsView';
 import { machineNameOf, otherMachines, useUnavailable } from './machines/machineState';
 import { deleteHomeChat, newHomeChat, openHomeChat } from './chat/homeChatActions';
 import { useWaitingCount } from './waiting/WaitingArea';
 import {
+  FadedRows,
   GroupDots,
   GroupRows,
   ROW_IDLE,
   ROW_SELECTED,
   SidebarRow,
+  fadeStyle,
+  rowSelected,
   type Rename,
   homeRelative,
   useGroupCollapsed,
@@ -649,8 +652,8 @@ function GroupHeader({
   return (
     <div
       {...rowProps}
-      className={`group/header h-7 flex items-center gap-0.5 px-1 rounded-[7px] ${selected ? ROW_SELECTED : ROW_IDLE}`}
-      style={faded ? { opacity: selected ? 0.7 : 0.45 } : undefined}
+      className={`group/header h-7 flex items-center gap-0.5 px-1 rounded-[7px] ${rowSelected(!!selected, faded)}`}
+      style={fadeStyle(faded, selected)}
       data-selected={selected || undefined}
       data-project-path={projectPath}
       data-group={groupKey}
@@ -724,7 +727,6 @@ function ProjectGroup({ project, machineLabel }: { project: Project; machineLabe
   const earlierChats = useChatStore((s) => s.cardChats[project.path]);
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: project.path });
   const away = useUnavailable(project.path);
-  const reachable = useReachable(project.path);
 
   // Everything the row's own buttons do not: the other pages, a shell, and removal.
   const overflowPages: ProjectPage[] = [...(flags.analysis ? (['analysis'] as const) : []), 'settings'];
@@ -833,7 +835,7 @@ function ProjectGroup({ project, machineLabel }: { project: Project; machineLabe
               <button
                 type="button"
                 aria-label={`New task in ${project.name}`}
-                disabled={!reachable}
+                disabled={away}
                 className={`${ROW_BUTTON} ${rowButtonState(false)} disabled:opacity-35 disabled:pointer-events-none`}
                 onClick={() => openTaskSheet(project.path)}
               >
@@ -858,14 +860,11 @@ function ProjectGroup({ project, machineLabel }: { project: Project; machineLabe
           </div>
         }
       />
-      {!collapsed &&
-        (away ? (
-          <div className="flex flex-col opacity-45">
-            <GroupRows ptyIds={ptyIds} idleIn={project.path} />
-          </div>
-        ) : (
+      {!collapsed && (
+        <FadedRows.Provider value={away}>
           <GroupRows ptyIds={ptyIds} idleIn={project.path} />
-        ))}
+        </FadedRows.Provider>
+      )}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={overflow} onClose={() => setMenu(null)} />}
     </div>
   );
@@ -924,14 +923,19 @@ function PathGroup({ path }: { path: string }) {
   const [collapsed] = useGroupCollapsed(path);
   const away = useUnavailable(path);
   return (
-    <div className={`flex flex-col ${away ? 'opacity-45' : ''}`} data-offline={away || undefined}>
+    <div className="flex flex-col" data-offline={away || undefined}>
       <GroupHeader
         groupKey={path}
         name={homeRelative(path)}
         ptyIds={ptyIds}
         onOpenAll={() => showInListOrder(stackFrom([projectUnit(path)]))}
+        faded={away}
       />
-      {!collapsed && <GroupRows ptyIds={ptyIds} />}
+      {!collapsed && (
+        <FadedRows.Provider value={away}>
+          <GroupRows ptyIds={ptyIds} />
+        </FadedRows.Provider>
+      )}
     </div>
   );
 }
