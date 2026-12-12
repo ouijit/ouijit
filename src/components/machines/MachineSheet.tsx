@@ -31,10 +31,10 @@ function folderName(path: string): string {
 
 type Attention = 'rebuilt' | 'updating' | 'update' | 'sandbox' | 'linger' | null;
 
-function attentionOf(machine: MachineInfo, updateDismissed: boolean): Attention {
+function attentionOf(machine: MachineInfo, updateAsked: boolean): Attention {
   if (machine.status === 'rebuilt') return 'rebuilt';
   if (machine.updatingTo) return 'updating';
-  if (machine.update && !updateDismissed) return 'update';
+  if (machine.update && updateAsked) return 'update';
   if (machine.noSandbox) return 'sandbox';
   if (machine.linger) return 'linger';
   return null;
@@ -354,8 +354,16 @@ function DetailRows({ machine, sessions }: { machine: MachineInfo; sessions: Mac
   );
 }
 
-function UpdateButton({ machine, attention }: { machine: MachineInfo; attention: Attention }) {
-  if (machine.status !== 'connected' || (attention && attention !== 'update' && attention !== 'updating')) return null;
+function UpdateButton({
+  machine,
+  attention,
+  onAsk,
+}: {
+  machine: MachineInfo;
+  attention: Attention;
+  onAsk: () => void;
+}) {
+  if (machine.status !== 'connected' || (attention && attention !== 'updating')) return null;
   if (machine.updatingTo) {
     return (
       <button type="button" className="btn-secondary btn-compact" disabled>
@@ -365,12 +373,8 @@ function UpdateButton({ machine, attention }: { machine: MachineInfo; attention:
   }
   if (machine.update) {
     return (
-      <button
-        type="button"
-        className="btn-primary btn-compact"
-        onClick={() => void attempt(() => window.api.machines.install(machine.host))}
-      >
-        Update
+      <button type="button" className="btn-primary btn-compact" onClick={onAsk}>
+        Update…
       </button>
     );
   }
@@ -406,7 +410,7 @@ function Sheet({ machine, onClose }: { machine: MachineInfo; onClose: () => void
   const [visible, setVisible] = useState(false);
   const [sessions, setSessions] = useState<MachineSessions | undefined>();
   const [busyChats, setBusyChats] = useState<string[]>([]);
-  const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [updateAsked, setUpdateAsked] = useState(false);
   const { host, name } = machine;
 
   useEffect(() => {
@@ -446,7 +450,7 @@ function Sheet({ machine, onClose }: { machine: MachineInfo; onClose: () => void
     void attempt(() => window.api.machines.setOption(host, option, !machine[option]));
 
   const { dot, text } = machineState(machine, 'sheet');
-  const attention = attentionOf(machine, updateDismissed);
+  const attention = attentionOf(machine, updateAsked);
 
   return (
     <DialogOverlay visible={visible} onDismiss={dismiss} maxWidth={600}>
@@ -471,12 +475,15 @@ function Sheet({ machine, onClose }: { machine: MachineInfo; onClose: () => void
         <div className="flex items-center gap-2 text-[13px] text-text-secondary mt-3.5 mb-4">
           <MachineDot dot={dot} className="w-[7px] h-[7px]" />
           {text}
+          {machine.status === 'connected' && machine.update && !machine.updatingTo && (
+            <span className="text-text-tertiary">· {releaseOf(machine.update.to)} is available</span>
+          )}
         </div>
         <AttentionBlock
           kind={attention}
           machine={machine}
           busyChats={busyChats}
-          onDismiss={() => setUpdateDismissed(true)}
+          onDismiss={() => setUpdateAsked(false)}
           onClose={dismiss}
         />
         <div className={`${PANEL} ${attention ? 'mt-3.5' : ''}`}>
@@ -512,7 +519,7 @@ function Sheet({ machine, onClose }: { machine: MachineInfo; onClose: () => void
           >
             Stop Sessions Here
           </button>
-          <UpdateButton machine={machine} attention={attention} />
+          <UpdateButton machine={machine} attention={attention} onAsk={() => setUpdateAsked(true)} />
         </div>
       </div>
     </DialogOverlay>

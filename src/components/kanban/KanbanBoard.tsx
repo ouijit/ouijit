@@ -1,6 +1,6 @@
 import { useEffect, useCallback, useState, useMemo, useRef, forwardRef } from 'react';
 import { MachineBar, useMachineBarShown } from '../machines/MachineBar';
-import { useDimmed } from '../machines/machineState';
+import { useUnavailable } from '../machines/machineState';
 import {
   DndContext,
   DragOverlay,
@@ -560,7 +560,7 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
 
   const handleHookDialogClose = useCallback(() => setHookDialog(null), []);
   const barShown = useMachineBarShown(projectPath);
-  const away = useDimmed(projectPath);
+  const away = useUnavailable(projectPath);
 
   return (
     <DndContext

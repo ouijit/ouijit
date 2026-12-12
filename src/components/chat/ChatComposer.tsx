@@ -16,7 +16,7 @@ import { growToFit, useFitOnResize } from '../../hooks/useAutoResize';
 import { useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useMachineStore, useReachable } from '../../stores/machineStore';
-import { machineNameOf, useDimmed } from '../machines/machineState';
+import { machineNameOf, useUnavailable } from '../machines/machineState';
 import { openAgentTerminal, sendChat } from './chatActions';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
 import { useBlockedPlaceholder } from './ChatBlocked';
@@ -374,7 +374,7 @@ export function ChatComposer({
   const blockedPlaceholder = useBlockedPlaceholder(info);
   const ready = (info.status !== 'error' && info.status !== 'exited') || blockedPlaceholder !== null;
   const online = useReachable(info.projectPath);
-  const away = useDimmed(info.projectPath);
+  const away = useUnavailable(info.projectPath);
   const machineName = useMachineStore((s) => machineNameOf(info.projectPath, s.machines));
   const caps = info.capabilities;
 

@@ -173,12 +173,16 @@ describe('Settings › Machines', () => {
     expect(useStopAllStore.getState().target).toBe('devbox');
 
     sheet = openSheet(machine('devbox', { version: '44.0.1', update: { from: '44.0.1', to: '45.2.3' } }));
+    expect(sheet.textContent).toContain('Connected · Ouijit 44.0.1· 45.2.3 is available');
+    expect(within(sheet).queryByTestId('machine-attention')).toBeNull();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Update…' }));
     expect(sheet.textContent).toContain('Ouijit 45.2.3 is on this Mac. devbox has 44.0.1.');
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Update devbox' }));
-    expect(window.api.machines.install).toHaveBeenCalledWith('devbox');
+    expect(window.api.machines.install).not.toHaveBeenCalled();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Not Now' }));
     expect(within(sheet).queryByTestId('machine-attention')).toBeNull();
-    expect(within(sheet).getByRole('button', { name: 'Update' })).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Update…' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Update devbox' }));
+    expect(window.api.machines.install).toHaveBeenCalledWith('devbox');
 
     sheet = openSheet(machine('devbox', { updatingTo: '45.2.3' }));
     expect(sheet.textContent).toContain('Updating to 45.2.3');

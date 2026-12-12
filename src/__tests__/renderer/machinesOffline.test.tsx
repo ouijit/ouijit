@@ -95,9 +95,9 @@ describe('input to a machine that is not connected', () => {
     const { container } = render(<TerminalBody ptyId="pty-1" projectPath={REMOTE} />);
     const bar = screen.getByRole('status');
     expect(bar.textContent).toBe(
-      "devbox is offline. Agents there keep running.Can't reach host · last seen 4 min ago · retrying in 20sRetry now",
+      "devbox is offline. Agents there keep running.Can't reach host · last seen 4 min ago · trying again in 20sRetry",
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Retry now' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(window.api.machines.connect).toHaveBeenCalledWith('box');
     expect(container.querySelector('.terminal-xterm-container')!.className).toContain('opacity-60');
 
@@ -107,17 +107,39 @@ describe('input to a machine that is not connected', () => {
   });
 });
 
-test('a machine that needs a login says what ssh said, when it tries again, and opens the login', async () => {
-  useMachineStore.setState({
-    machines: [box('needs_login', { detail: 'ssh: Permission denied (publickey)', retryAt: Date.now() + 4 * 60_000 })],
-  });
-  render(<MachineBar path={REMOTE} />);
-  expect(screen.getByRole('status').textContent).toBe(
-    'devbox needs you to log in. Agents there keep running.ssh: Permission denied (publickey) · next try in 4 minLog in',
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
-  await waitFor(() => expect(window.api.machines.loginCommand).toHaveBeenCalledWith('box'));
+test('a machine that just dropped shows no bar for 30 seconds, then says what it needs and offers one fix', () => {
+  vi.useFakeTimers();
+  try {
+    useMachineStore.setState({
+      machines: [
+        box('needs_login', {
+          detail: 'ssh asked for your key passphrase',
+          lastSeen: Date.now(),
+          retryAt: Date.now() + 4 * 60_000 + 30_000,
+        }),
+      ],
+    });
+    render(<MachineBar path={REMOTE} />);
+    act(() => vi.advanceTimersByTime(29_000));
+    expect(screen.queryByRole('status')).toBeNull();
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(screen.getByRole('status').textContent).toBe(
+      'devbox needs you to log in. Agents there keep running.ssh asked for your key passphrase · trying again in 4 minLog in',
+    );
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(window.api.machines.loginCommand).toHaveBeenCalledWith('box');
 
-  act(() => useMachineStore.getState().setMachines([box('connected')]));
-  expect(screen.queryByRole('status')).toBeNull();
+    act(() => useMachineStore.getState().setMachines([box('rebuilt')]));
+    expect(screen.getByRole('status').textContent).toBe(
+      "devbox isn't connected.A different Ouijit answered thereDetails",
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(useMachineStore.getState().sheet).toBe('box');
+
+    act(() => useMachineStore.getState().setMachines([box('connected')]));
+    expect(screen.queryByRole('status')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });
