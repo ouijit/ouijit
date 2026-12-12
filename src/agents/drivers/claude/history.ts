@@ -1,7 +1,7 @@
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
 import type { DriverSink } from '../../driver';
 import type { ChatNode } from '../../model';
-import { ClaudeTranscript, USER_PREFIX, type Json } from './transcript';
+import { ClaudeTranscript, USER_PREFIX, str, type Json } from './transcript';
 import type { ClaudeConversation } from './stream';
 
 export async function importHistory(
@@ -9,7 +9,7 @@ export async function importHistory(
   cwd: string,
   sink: DriverSink,
   conversation: ClaudeConversation,
-): Promise<void> {
+): Promise<string | undefined> {
   try {
     const messages = await getSessionMessages(sessionId, { dir: cwd, includeSystemMessages: true });
     const nodes = new Map<string, ChatNode>();
@@ -21,6 +21,7 @@ export async function importHistory(
     // the summary that follows its boundary, and takes the boundary's uuid
     // as the live stream does.
     let boundary: string | null = null;
+    let model: string | undefined;
     for (const message of messages) {
       const body = (message.message ?? {}) as Json;
       const entry = message as unknown as Json;
@@ -35,6 +36,9 @@ export async function importHistory(
       } else if (message.type === 'assistant') {
         collector.assistant(body, message.parent_tool_use_id);
         conversation.lastAssistantUuid = message.uuid;
+        // Claude writes a reply it made up itself, such as a limit reached, under the model `<synthetic>`.
+        const replied = str(body.model);
+        if (!message.parent_tool_use_id && replied && replied !== '<synthetic>') model = replied;
       } else if (message.type === 'user') {
         const structured = (message as unknown as Json).tool_use_result;
         collector.user(body, structured, message.parent_tool_use_id, message.uuid);
@@ -44,7 +48,9 @@ export async function importHistory(
       }
     }
     sink.history([...nodes.values()]);
+    return model;
   } catch (error) {
     sink.log('claude history import failed', { error: String(error) });
+    return undefined;
   }
 }
