@@ -500,20 +500,22 @@ body.ct-body {
   padding-top: 8px;
 }
 
-/* A puck: a thick rounded slab. Lit face, a bright rim on the two edges that
-   face the key light, a dark far edge, the slab's side stacked under it, and
-   a contact shadow on the board. */
+/* A puck: the app's (.puck in the app's index.css, 12px radius at 15px
+   type, here scaled to 16.5px) on a thicker slab. Its edge is the app's: a
+   hard bezel line around it and 1px rims inside, the top one lit; the side
+   and shadows fall outside that line and never stand in for it. */
 .ct-puck {
   position: relative;
   display: grid;
-  border-radius: 20px;
+  border-radius: 13px;
   background:
     linear-gradient(140deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.02) 45%, rgba(0, 0, 0, 0.2)),
     #28282b;
   box-shadow:
-    inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.22),
-    inset -1px -1px 0 rgba(0, 0, 0, 0.55),
-    0 1px 0 #19191b,
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    inset 1px 0 0 rgba(255, 255, 255, 0.05),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4),
+    0 0 0 1px var(--color-bezel),
     0 2px 0 #151517,
     0 3px 0 #121214,
     0 4px 0 #101012,
@@ -522,7 +524,6 @@ body.ct-body {
     0 8px 6px rgba(0, 0, 0, 0.6),
     0 22px 34px rgba(0, 0, 0, 0.55);
 }
-
 
 .ct-puck > *,
 .ct-puck-then {
@@ -551,7 +552,7 @@ body.ct-body {
 
 .ct-puck .kanban-card > .flex-col > div {
   padding: 6px 10px 6px 4px !important;
-  border-radius: 10px !important;
+  border-radius: 9px !important;
   background: rgba(0, 0, 0, 0.32);
   box-shadow:
     inset 0 1px 2px rgba(0, 0, 0, 0.55),
