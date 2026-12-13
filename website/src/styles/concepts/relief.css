@@ -113,128 +113,37 @@
     inset 0 0 var(--rl-feather) calc(var(--rl-feather) * 0.15) var(--rl-surface);
 }
 
-/* ─── Raised: keys, pucks and screen slabs as one family ──────────── */
-
-/* Each is built like the showpiece's pucks: a face lit from the top left, a
-   bright line on its lit edges and a dark one on its far edges, its side
-   stacked under it as thickness, a tight contact shadow and a long soft
-   drop. The recipe below is declared once and resolves per element, so each
-   kind sets only its size (--rs-t thickness, --rs-lw lit line, --rs-b bevel
-   band) and each material only its colors (--m-*). */
+/* Raised: the same screens lifted off the surface the way the keys are,
+   with the keys' shadows scaled by --rl-rise; keep the two in step. */
 :root[data-skin^='raised'] {
-  --rs-slab-t: 8px;
-  --rs-puck-t: 6px;
-  --rs-key-t: 3px;
-  --rs-slab-b: 3px;
+  --rl-rise: 1.4;
 }
 
 :root[data-skin='raised-deep'] {
-  --rs-slab-t: 14px;
-  --rs-puck-t: 8px;
-  --rs-key-t: 5px;
-  --rs-slab-b: 5px;
+  --rl-rise: 2.8;
 }
 
-/* Materials. The surface's own, in light and dark, and the dark screens'. */
-:root[data-skin^='raised'] {
-  --m-face-hi: rgba(255, 255, 255, 0.45);
-  --m-face-lo: rgb(var(--rl-shade) / 0.06);
-  --m-lit: rgba(255, 255, 255, 0.95);
-  --m-band-lit: rgba(255, 255, 255, 0.3);
-  --m-band-dark: rgb(var(--rl-shade) / 0.07);
-  --m-edge: rgb(var(--rl-shade) / 0.2);
-  --m-side: color-mix(in oklab, var(--rl-surface), rgb(var(--rl-shade)) 18%);
-  --m-side-to: color-mix(in oklab, var(--rl-surface), rgb(var(--rl-shade)) 40%);
-  --m-contact: rgb(var(--rl-shade) / 0.3);
-  --m-drop: rgb(var(--rl-shade) / 0.17);
-}
-
-:root[data-skin^='raised'][data-theme='dark'] {
-  --m-face-hi: rgba(255, 255, 255, 0.05);
-  --m-face-lo: rgba(0, 0, 0, 0.12);
-  --m-lit: rgba(255, 255, 255, 0.14);
-  --m-band-lit: rgba(255, 255, 255, 0.04);
-  --m-band-dark: rgba(0, 0, 0, 0.25);
-  --m-edge: rgba(0, 0, 0, 0.5);
-  --m-side: oklch(21% 0.004 270);
-  --m-side-to: oklch(14% 0.004 270);
-  --m-contact: rgba(0, 0, 0, 0.6);
-  --m-drop: rgba(0, 0, 0, 0.45);
-}
-
-:root[data-skin^='raised'] .ct-tile--dark,
-:root[data-skin^='raised'] .ct-puck {
-  --m-lit: rgba(255, 255, 255, 0.24);
-  --m-band-lit: rgba(255, 255, 255, 0.07);
-  --m-band-dark: rgba(0, 0, 0, 0.35);
-  --m-edge: rgba(0, 0, 0, 0.55);
-  --m-side: #19191b;
-  --m-side-to: #0b0b0c;
-}
-
-:root[data-skin^='raised'] .ct-tile--dark {
-  --m-lit: rgba(255, 255, 255, 0.3);
-}
-
-/* Pucks rest on the showpiece's dark board in either theme. */
-:root[data-skin^='raised'] .ct-puck {
-  --m-contact: rgba(0, 0, 0, 0.6);
-  --m-drop: rgba(0, 0, 0, 0.55);
-}
-
-:root[data-skin^='raised'] .ct-pill--ink {
-  --m-lit: rgba(255, 255, 255, 0.4);
-  --m-band-lit: transparent;
-  --m-band-dark: transparent;
-  --m-edge: rgba(0, 0, 0, 0.25);
-  --m-side: color-mix(in oklab, var(--color-accent), #000 30%);
-  --m-side-to: color-mix(in oklab, var(--color-accent), #000 55%);
-}
-
-/* Sizes, and the recipe itself. */
-:root[data-skin^='raised'] :is(.ct-recess, .ct-crop .ct-crop-media) {
-  --rs-t: var(--rs-slab-t);
-  --rs-lw: 2px;
-  --rs-b: var(--rs-slab-b);
-}
-
-:root[data-skin^='raised'] .ct-puck {
-  --rs-t: var(--rs-puck-t);
-  --rs-lw: 1.5px;
-  --rs-b: 0px;
-}
-
-:root[data-skin^='raised'] .ct-pill {
-  --rs-t: var(--rs-key-t);
-  --rs-lw: 1px;
-  --rs-b: 0px;
-}
-
-:root[data-skin^='raised'] :is(.ct-recess, .ct-crop .ct-crop-media, .ct-puck, .ct-pill) {
-  --rs-edges:
-    inset var(--rs-lw) var(--rs-lw) 0 var(--m-lit),
-    inset -1px -1px 0 var(--m-edge),
-    inset var(--rs-b) var(--rs-b) 0 var(--m-band-lit),
-    inset calc(-1 * var(--rs-b)) calc(-1 * var(--rs-b)) 0 var(--m-band-dark);
-  --rs-body:
-    0 calc(var(--rs-t) * 0.25) 0 var(--m-side),
-    0 calc(var(--rs-t) * 0.5) 0 color-mix(in oklab, var(--m-side), var(--m-side-to) 33%),
-    0 calc(var(--rs-t) * 0.75) 0 color-mix(in oklab, var(--m-side), var(--m-side-to) 66%),
-    0 var(--rs-t) 0 var(--m-side-to),
-    0 calc(var(--rs-t) + 2px) calc(var(--rs-t) * 0.6 + 2px) var(--m-contact),
-    calc(var(--rs-t) * 0.6) calc(var(--rs-t) * 3 + 6px) calc(var(--rs-t) * 5 + 16px) calc(var(--rs-t) * -0.6) var(--m-drop);
-}
-
-/* Slabs: the edges go over the screen's content, which fills the slab. */
-:root[data-skin^='raised'] :is(.ct-recess, .ct-crop .ct-crop-media) {
+:root[data-skin^='raised'] .ct-recess,
+:root[data-skin^='raised'] .ct-crop .ct-crop-media {
   border-radius: var(--rl-round);
-  box-shadow: var(--rs-body);
+  box-shadow:
+    0 calc(1px * var(--rl-rise)) calc(2px * var(--rl-rise)) rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa))),
+    calc(3px * var(--rl-rise)) calc(6px * var(--rl-rise)) calc(16px * var(--rl-rise)) calc(-3px * var(--rl-rise)) rgb(var(--rl-shade) / calc(0.2 * var(--rl-sa))),
+    calc(-2px * var(--rl-rise)) calc(-3px * var(--rl-rise)) calc(10px * var(--rl-rise)) calc(-2px * var(--rl-rise)) var(--rl-hi);
 }
 
-:root[data-skin^='raised'] :is(.ct-recess.ct-wall, .ct-crop .ct-crop-media) {
-  background-image: linear-gradient(140deg, var(--m-face-hi), transparent 45%, var(--m-face-lo));
+:root[data-skin^='raised'] .ct-recess.ct-wall,
+:root[data-skin^='raised'] .ct-crop .ct-crop-media {
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.4), transparent 75%), var(--rl-grain);
+  background-size: auto, 160px;
 }
 
+:root[data-skin^='raised'][data-theme='dark'] :is(.ct-recess.ct-wall, .ct-crop .ct-crop-media) {
+  background-image: var(--rl-grain);
+  background-size: 160px;
+}
+
+/* Drawn over the screen, since its content fills the slab. */
 :root[data-skin^='raised'] .ct-recess::before,
 :root[data-skin^='raised'] .ct-crop .ct-crop-media::before {
   content: '';
@@ -243,11 +152,11 @@
   z-index: 20;
   pointer-events: none;
   border-radius: inherit;
-  box-shadow: var(--rs-edges);
+  box-shadow: inset 0 1px 1px var(--rl-hi);
 }
 
-:root[data-skin^='raised'] .ct-puck {
-  box-shadow: var(--rs-edges), var(--rs-body);
+:root[data-skin^='raised'] .ct-tile--dark::before {
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.14);
 }
 
 /* The ⌘K and sandbox media get a dish or slab of their own beside their
@@ -331,21 +240,4 @@
 :root[data-skin] .ct-bar {
   border-bottom: 0;
   box-shadow: 0 6px 24px -10px rgb(var(--rl-shade) / calc(0.25 * var(--rl-sa)));
-}
-
-/* Keys, pressed in on :active by losing most of their thickness. */
-:root[data-skin^='raised'] .ct-pill {
-  background-image: linear-gradient(140deg, var(--m-face-hi), transparent 45%, var(--m-face-lo));
-  box-shadow: var(--rs-edges), var(--rs-body);
-  transition: box-shadow 80ms ease, transform 80ms ease;
-}
-
-:root[data-skin^='raised'] .ct-pill:active {
-  --rs-t: 1px;
-  transform: translateY(calc(var(--rs-key-t) - 1px));
-  box-shadow: var(--rs-edges), var(--rs-body);
-}
-
-:root[data-skin^='raised'] .ct-pill--ink:active {
-  box-shadow: var(--rs-edges), var(--rs-body);
 }
