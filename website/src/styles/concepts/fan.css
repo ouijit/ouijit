@@ -124,7 +124,7 @@
   }
 }
 
-/* ─── Sources and their fibers ─── */
+/* ─── Sources ─── */
 
 .ct-fan-source {
   position: absolute;
@@ -135,118 +135,22 @@
   color: var(--ct-gray);
 }
 
-.ct-fan-fibers {
+.ct-fan-mote {
+  --mote: var(--ct-ink);
   position: absolute;
-  inset: 0 auto auto 0;
-  width: calc((var(--lane) + 1) * var(--pitch));
-  height: calc(12 * var(--pitch));
-  overflow: visible;
-  fill: none;
-}
-
-.ct-fan-fibers path {
-  vector-effect: non-scaling-stroke;
-  stroke-linecap: round;
-}
-
-.ct-fiber {
-  stroke: var(--ct-ink);
-  stroke-opacity: 0.07;
-  stroke-width: 1px;
-}
-
-.ct-fiber-core,
-.ct-fiber-glow {
-  --seg: 16px;
-  --end: calc(var(--seg) * 0.25 - var(--len) * var(--pitch));
-  stroke: var(--color-status-unread);
-  stroke-dasharray: var(--seg) 9999px;
-  stroke-dashoffset: var(--seg);
-  opacity: 0;
-}
-
-.ct-fiber-core {
-  stroke-width: 1.25px;
-}
-
-.ct-fiber-glow {
-  stroke-width: 4px;
-  stroke-opacity: 0.22;
-}
-
-.ct-fan.is-playing .ct-fiber-run {
-  animation: ct-fiber-run var(--run) cubic-bezier(0.4, 0, 0.6, 1) var(--run-at) forwards;
-}
-
-.ct-fan.is-playing .ct-fiber-idle {
-  animation: ct-fiber-idle var(--idle-period) linear var(--idle-at) infinite;
-}
-
-.ct-fan.is-playing .ct-fan-ping::after {
-  animation: ct-fan-ping var(--idle-period) ease-out var(--ping-at) infinite;
-}
-
-.ct-fan-ping::after {
-  content: '';
-  position: absolute;
-  inset: 50% auto auto 50%;
+  left: -12px;
+  top: -2px;
   width: 14px;
-  height: 14px;
-  margin: -7px 0 0 -7px;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--color-status-unread) 55%, transparent), transparent);
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--mote) 55%, transparent) 55%, var(--mote) 85%);
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--mote) 70%, transparent));
   opacity: 0;
+  pointer-events: none;
 }
 
-@keyframes ct-fiber-run {
-  0% {
-    stroke-dashoffset: var(--seg);
-    opacity: 1;
-  }
-  85% {
-    opacity: 1;
-  }
-  100% {
-    stroke-dashoffset: var(--end);
-    opacity: 0;
-  }
-}
-
-/* A 0.8s run at the start of each cycle, dark for the rest of it. */
-@keyframes ct-fiber-idle {
-  0% {
-    stroke-dashoffset: var(--seg);
-    opacity: 0;
-  }
-  0.4% {
-    opacity: 1;
-  }
-  2.4% {
-    opacity: 1;
-  }
-  2.96% {
-    stroke-dashoffset: var(--end);
-    opacity: 0;
-  }
-  100% {
-    stroke-dashoffset: var(--end);
-    opacity: 0;
-  }
-}
-
-@keyframes ct-fan-ping {
-  0% {
-    opacity: 0;
-  }
-  0.6% {
-    opacity: 1;
-  }
-  4% {
-    opacity: 0;
-  }
-  100% {
-    opacity: 0;
-  }
+:root[data-theme='dark'] .ct-fan-mote {
+  --mote: #fff;
 }
 
 /* The few still working once the rest settle: thinking from their turn on.
@@ -311,10 +215,7 @@
   .ct-fan .ct-fan-done {
     opacity: 1;
   }
-  .ct-fan .status-dot-grid > span,
-  .ct-fan .ct-fiber-core,
-  .ct-fan .ct-fiber-glow,
-  .ct-fan .ct-fan-ping::after {
+  .ct-fan .status-dot-grid > span {
     animation: none !important;
   }
 }

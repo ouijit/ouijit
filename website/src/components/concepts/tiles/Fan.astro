@@ -12,8 +12,7 @@ const ROWS = 12;
 const COLS = 22;
 const LAYOUTS = [22, 16, 9] as const;
 
-/* The first pulse is mostly run by the time the fan starts, so its dot comes at once. */
-const DOWN = [0.04, 0.2, 0.32];
+const DOWN = [0, 0.14, 0.24];
 const DOWN_STEP = 0.05;
 const OUT_AT = 0.8;
 const ROW_LAG = 0.22;
@@ -41,61 +40,13 @@ const stays = (cols: number) => [
   [8, cols - 1],
 ];
 
-/* Where the twelve starting tasks came from, Chat the most. Fibers run from
-   the source's icon to the task's first-column dot; positions are in units
-   of the field's pitch, so the drawing scales with it. */
-const LANE = 3;
+/* Where tasks come from: icons in a lane left of the field, at these rows. */
 const SOURCES = [
   { key: 'chat', y: 1.5, svg: chatCircle, view: '0 0 256 256' },
   { key: 'linear', y: 6, svg: linearSvg, view: '0 0 24 24' },
   { key: 'github', y: 10.5, svg: githubSvg, view: '0 0 24 24' },
 ];
-const FROM = ['chat', 'chat', 'chat', 'linear', 'chat', 'github', 'linear', 'chat', 'github', 'chat', 'linear', 'github'];
 const innerSvg = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)![1].replace(/<title>[\s\S]*?<\/title>|<style>[\s\S]*?<\/style>/g, '');
-
-/* After the opening, now and then a pulse runs to one of these: one every
-   IDLE_GAP seconds, each fiber on its own turn of the cycle. */
-const IDLE_ROWS = [4, 9, 1, 6, 11, 3];
-const IDLE_FROM = 9;
-const IDLE_GAP = 4.5;
-const IDLE_PERIOD = IDLE_ROWS.length * IDLE_GAP;
-const PULSE = 0.8;
-
-/* Bezier arc length by sampling, in pitch units: the pulse's dash is in
-   screen px under non-scaling-stroke, so CSS needs the length to run it. */
-function arcLength(p: number[][]): number {
-  const at = (t: number) =>
-    [0, 1].map((k) => (1 - t) ** 3 * p[0][k] + 3 * (1 - t) ** 2 * t * p[1][k] + 3 * (1 - t) * t ** 2 * p[2][k] + t ** 3 * p[3][k]);
-  let len = 0;
-  let prev = at(0);
-  for (let i = 1; i <= 64; i++) {
-    const q = at(i / 64);
-    len += Math.hypot(q[0] - prev[0], q[1] - prev[1]);
-    prev = q;
-  }
-  return len;
-}
-
-const fibers = FROM.map((key, r) => {
-  const src = SOURCES.find((s) => s.key === key)!;
-  const x0 = 1.05;
-  const y0 = src.y;
-  const x1 = LANE + 0.2;
-  const y1 = r + 0.5;
-  const at = appear(r, 0);
-  const dur = Math.min(0.45, Math.max(0.18, at));
-  const idle = IDLE_ROWS.indexOf(r);
-  const pts = [[x0, y0], [x0 + 0.95, y0], [x1 - 0.95, y1], [x1, y1]];
-  return {
-    d: `M${x0} ${y0} C${pts[1].join(' ')} ${pts[2].join(' ')} ${x1} ${y1}`,
-    style: `--len: ${arcLength(pts).toFixed(3)}; --run: ${dur.toFixed(2)}s; --run-at: ${(at - dur).toFixed(2)}s`,
-    idle: idle < 0 ? null : `--idle-at: ${(IDLE_FROM + idle * IDLE_GAP).toFixed(2)}s; --idle-period: ${IDLE_PERIOD}s`,
-  };
-});
-const pingAt = (r: number) => {
-  const i = IDLE_ROWS.indexOf(r);
-  return i < 0 ? '' : `; --ping-at: ${(IDLE_FROM + i * IDLE_GAP + PULSE * 0.85).toFixed(2)}s; --idle-period: ${IDLE_PERIOD}s`;
-};
 
 const cells = [];
 for (let r = 0; r < ROWS; r++) {
@@ -109,7 +60,7 @@ for (let r = 0; r < ROWS; r++) {
     cells.push({
       r,
       c,
-      cls: [`ct-fan-in-${narrowest}`, ...stay.map((n) => `ct-fan-stay-${n}`), c === 0 && IDLE_ROWS.includes(r) && 'ct-fan-ping'],
+      cls: [`ct-fan-in-${narrowest}`, ...stay.map((n) => `ct-fan-stay-${n}`)],
       style: [
         `grid-area: ${r + Math.floor(r / 3) + 1} / ${c + 1}`,
         `--at: ${at.toFixed(2)}s`,
@@ -117,7 +68,7 @@ for (let r = 0; r < ROWS; r++) {
         `--think: ${think.toFixed(2)}s`,
         `--done-at: ${(at + SETUP + think).toFixed(2)}s`,
         `--orbits: ${Math.ceil(think / ORBIT) + 1}`,
-      ].join('; ') + (c === 0 ? pingAt(r) : ''),
+      ].join('; '),
     });
   }
 }
@@ -133,23 +84,8 @@ for (let r = 0; r < ROWS; r++) {
   </div>
   <div class="ct-fan-stage" aria-hidden="true">
     {SOURCES.map((src) => (
-      <svg class="ct-fan-source" style={`--y: ${src.y}`} viewBox={src.view} fill="currentColor" set:html={innerSvg(src.svg)} />
+      <svg class="ct-fan-source" data-source={src.key} style={`--y: ${src.y}`} viewBox={src.view} fill="currentColor" set:html={innerSvg(src.svg)} />
     ))}
-    <svg class="ct-fan-fibers" viewBox={`0 0 ${LANE + 1} ${ROWS}`}>
-      {fibers.map((f) => (
-        <g style={f.style}>
-          <path class="ct-fiber" d={f.d} />
-          <path class="ct-fiber-glow ct-fiber-run" d={f.d} />
-          <path class="ct-fiber-core ct-fiber-run" d={f.d} />
-          {f.idle && (
-            <g style={f.idle}>
-              <path class="ct-fiber-glow ct-fiber-idle" d={f.d} />
-              <path class="ct-fiber-core ct-fiber-idle" d={f.d} />
-            </g>
-          )}
-        </g>
-      ))}
-    </svg>
   <div class="ct-fan-field">
     {cells.map((cell) => (
       <span class:list={['ct-fan-dot', ...cell.cls]} style={cell.style}>
@@ -167,13 +103,129 @@ for (let r = 0; r < ROWS; r++) {
 </section>
 
 <script>
+  /* Sources kick off dots as fresh tasks: a mote runs from an icon to a dot,
+     which then replays its own sequence. Busy while the fan fills, calm once
+     it has settled. */
+  const BUSY_UNTIL = 5200;
+  const CALM_FROM = 9000;
+  const BUSY_GAP = [250, 200];
+  const CALM_GAP = [2000, 2000];
+  const BUSY_FLYING = 4;
+  const CALM_FLYING = 2;
+  const FIRST_KICK = 900;
+
+  function seeded(seed: number) {
+    return () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const shown = (dot: HTMLElement) => dot.offsetParent !== null && getComputedStyle(dot).opacity === '1';
+  const settled = (dot: HTMLElement) => shown(dot) && getComputedStyle(dot.lastElementChild as HTMLElement).opacity === '1';
+
+  function centre(el: Element, origin: DOMRect) {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2 - origin.left, y: r.top + r.height / 2 - origin.top };
+  }
+
+  /* Its own animations, restarted at the moment it first arrived: the
+     delays between setup, thinking and done stay as the fan set them. */
+  function restart(dot: HTMLElement) {
+    const at = parseFloat(dot.style.getPropertyValue('--at')) * 1000;
+    const now = document.timeline.currentTime as number;
+    for (const a of dot.getAnimations({ subtree: true })) a.startTime = now - at;
+  }
+
+  function fly(stage: HTMLElement, from: Element, dot: HTMLElement, done: () => void) {
+    const origin = stage.getBoundingClientRect();
+    const a = centre(from, origin);
+    const b = centre(dot, origin);
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dist = Math.hypot(dx, dy);
+    const bend = 0.18 * (dy > 0 ? -1 : 1);
+    const cx = a.x + dx / 2 - dy * bend;
+    const cy = a.y + dy / 2 + dx * bend;
+    const point = (t: number) => ({
+      x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * cx + t * t * b.x,
+      y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * cy + t * t * b.y,
+    });
+    const frames = Array.from({ length: 17 }, (_, i) => {
+      const t = i / 16;
+      const p = point(t);
+      const q = point(Math.min(1, t + 0.01));
+      const r = point(Math.max(0, t - 0.01));
+      return {
+        transform: `translate(${p.x}px, ${p.y}px) rotate(${Math.atan2(q.y - r.y, q.x - r.x)}rad)`,
+        opacity: t < 0.08 ? t / 0.08 : t > 0.92 ? (1 - t) / 0.08 : 1,
+      };
+    });
+    const mote = document.createElement('span');
+    mote.className = 'ct-fan-mote';
+    stage.append(mote);
+    from.animate([{ opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }], { duration: 360, easing: 'ease-out' });
+    mote.animate(frames, { duration: 500 + Math.min(1, dist / 900) * 400, easing: 'cubic-bezier(0.45, 0, 0.35, 1)' }).onfinish = () => {
+      mote.remove();
+      restart(dot);
+      done();
+    };
+  }
+
   document.querySelectorAll<HTMLElement>('[data-fan]').forEach((tile) => {
+    const stage = tile.querySelector<HTMLElement>('.ct-fan-stage')!;
+    const sources = [...tile.querySelectorAll('[data-source]')];
+    const dots = [...tile.querySelectorAll<HTMLElement>('.ct-fan-dot')];
+    const random = seeded(0x0f1a);
+    const still = matchMedia('(prefers-reduced-motion: reduce)');
+    let timer = 0;
+    let playingSince = 0;
+    let flying = 0;
+    let last = -1;
+
+    /* From quick succession while the field fills to the calm cadence, eased between. */
+    const pace = (elapsed: number) => {
+      const k = Math.min(1, Math.max(0, (elapsed - BUSY_UNTIL) / (CALM_FROM - BUSY_UNTIL)));
+      const ease = k * k * (3 - 2 * k);
+      const lerp = (i: number) => BUSY_GAP[i] + (CALM_GAP[i] - BUSY_GAP[i]) * ease;
+      return { gap: lerp(0) + random() * lerp(1), busy: k < 0.5 };
+    };
+
+    const kick = () => {
+      const { gap, busy } = pace(performance.now() - playingSince);
+      const pool = dots.filter(busy ? shown : settled);
+      if (pool.length && flying < (busy ? BUSY_FLYING : CALM_FLYING)) {
+        let s = Math.floor(random() * sources.length);
+        if (s === last) s = (s + 1 + Math.floor(random() * (sources.length - 1))) % sources.length;
+        last = s;
+        flying++;
+        fly(stage, sources[s], pool[Math.floor(random() * pool.length)], () => flying--);
+      }
+      schedule(gap);
+    };
+    const schedule = (ms: number) => {
+      clearTimeout(timer);
+      timer = window.setTimeout(kick, ms);
+    };
+    const update = () => {
+      const on = tile.classList.contains('is-live') && playingSince && !document.hidden && !still.matches;
+      if (!on) clearTimeout(timer);
+      else schedule(Math.max(BUSY_GAP[0], FIRST_KICK - (performance.now() - playingSince)));
+    };
+
     new IntersectionObserver(
       ([e]) => {
         tile.classList.toggle('is-live', e.isIntersecting);
-        if (e.intersectionRatio >= 0.2) tile.classList.add('is-playing');
+        if (e.intersectionRatio >= 0.2 && !playingSince) {
+          tile.classList.add('is-playing');
+          playingSince = performance.now();
+        }
+        update();
       },
       { threshold: [0, 0.2] },
     ).observe(tile);
+    document.addEventListener('visibilitychange', update);
   });
 </script>
