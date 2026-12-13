@@ -46,7 +46,7 @@
 }
 
 .ct-fan.is-playing .ct-fan-setup {
-  animation: ct-fan-hold 0.45s linear var(--at) forwards;
+  animation: ct-fan-hold 0.36s linear var(--at) forwards;
 }
 
 .ct-fan.is-playing .ct-fan-setup > span {
