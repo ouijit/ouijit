@@ -19,7 +19,7 @@
 }
 
 :root[data-theme='dark'] {
-  --ct-surface: oklch(18.5% 0.004 270);
+  --ct-surface: oklch(21% 0.004 270);
   --ct-hi: rgba(255, 255, 255, 0.06);
   --ct-shade: 6 6 8;
   --ct-sa: 2.6;
@@ -76,20 +76,40 @@ body.ct-body {
   transition: opacity 260ms ease;
 }
 
-/* The page's own surface, opaque behind the links and blurring what passes
-   under it, then fading out well below the bar so it never shows an edge. */
-.ct-bar::before {
-  content: '';
+/* Glass that thickens toward the top: four backdrop blurs of rising strength,
+   each masked to its own band, under a thin wash of the page's surface. What
+   scrolls beneath stays visible and dissolves, so there is no edge. */
+.ct-bar-glass {
   position: absolute;
   inset: 0 0 auto;
-  height: 112px;
+  height: 124px;
   z-index: -1;
-  background: var(--ct-surface) var(--ct-grain) 0 0 / 160px;
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  --fade: linear-gradient(#000 0, #000 34px, rgba(0, 0, 0, 0.86) 54px, rgba(0, 0, 0, 0.4) 80px, transparent 112px);
-  -webkit-mask-image: var(--fade);
-  mask-image: var(--fade);
+  pointer-events: none;
+}
+
+.ct-bar-glass i {
+  position: absolute;
+  inset: 0;
+  -webkit-backdrop-filter: blur(var(--b)) saturate(1.35);
+  backdrop-filter: blur(var(--b)) saturate(1.35);
+  -webkit-mask-image: linear-gradient(#000 var(--from), transparent var(--to));
+  mask-image: linear-gradient(#000 var(--from), transparent var(--to));
+}
+
+.ct-bar-glass i:nth-child(1) { --b: 1px; --from: 55%; --to: 100%; }
+.ct-bar-glass i:nth-child(2) { --b: 3px; --from: 40%; --to: 84%; }
+.ct-bar-glass i:nth-child(3) { --b: 8px; --from: 26%; --to: 66%; }
+.ct-bar-glass i:nth-child(4) { --b: 20px; --from: 12%; --to: 48%; }
+
+.ct-bar-glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    color-mix(in oklab, var(--ct-surface) 62%, transparent) 0,
+    color-mix(in oklab, var(--ct-surface) 38%, transparent) 40%,
+    transparent 100%
+  );
 }
 
 .ct-bar a {
@@ -284,7 +304,7 @@ body.ct-body {
 }
 
 :root[data-theme='dark'] .ct-pill:not(.ct-pill--ink) {
-  background-color: oklch(23% 0.004 270);
+  background-color: oklch(25% 0.004 270);
 }
 
 .ct-pill:active {
