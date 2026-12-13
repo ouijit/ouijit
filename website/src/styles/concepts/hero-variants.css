@@ -118,7 +118,8 @@
    contact shadow, then the shadow it throws. */
 .ct-hv--a,
 .ct-hv--e,
-.ct-hv--k {
+.ct-hv--k,
+.ct-hv--l {
   --win-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
     0 1px 0 var(--slab-side),
@@ -233,6 +234,24 @@
   --cast: rgba(0, 0, 0, 0.45);
   --cast-far: rgba(0, 0, 0, 0.3);
   --light: radial-gradient(120% 90% at 30% 0%, transparent 40%, rgba(0, 0, 0, 0.35) 100%);
+}
+
+/* L · E's camera on the prism, its shadows tinted like K's. */
+.ct-hv--l {
+  --slab-side: rgba(20, 8, 18, 0.45);
+  --contact: rgba(30, 8, 24, 0.4);
+  --cast: rgba(50, 12, 40, 0.28);
+  --cast-far: rgba(50, 12, 40, 0.18);
+  --x: 8%;
+  --y: 12%;
+  --ax: 0%;
+  --ay: 0%;
+  --z: 0.92;
+  --rx: 26deg;
+  --rz: -4deg;
+  --lens: 1700px;
+  --po: 40% 0%;
+  --light: radial-gradient(120% 90% at 30% 0%, transparent 40%, rgba(30, 10, 28, 0.18) 100%);
 }
 
 /* F · tilted back from its bottom edge, on a flat ground. */
