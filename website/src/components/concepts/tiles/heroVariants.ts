@@ -1,88 +1,77 @@
 export interface HeroVariantInfo {
   letter: string;
   name: string;
-  perspective: string;
-  subject: string;
-  background: string;
-  light: string;
+  camera: string;
+  ground: string;
   /** Dark on a light page too. */
   alwaysDark?: boolean;
+  /** A masked blur over the out-of-focus part of the frame. */
+  dof?: boolean;
+  grain?: boolean;
 }
 
 export const HERO_VARIANTS: HeroVariantInfo[] = [
   {
     letter: 'a',
-    name: 'Raking puck board',
-    perspective: 'Low and raking',
-    subject: 'Board, as pucks',
-    background: 'Near-black, one key light',
-    light: 'Depth of field, soft shadow, grain',
+    name: 'Three-quarter, key light',
+    camera: 'Strong three-quarter angle, lying on the ground, focus across the conversation',
+    ground: 'Near-black, one key light, grain',
     alwaysDark: true,
+    dof: true,
+    grain: true,
   },
   {
     letter: 'b',
-    name: 'Chat under spotlight',
-    perspective: 'Strong off-axis, macro on the conversation',
-    subject: 'Chat conversation',
-    background: 'One soft spotlight on dark',
-    light: 'Depth of field, soft shadow, grain',
+    name: 'Raking along graphite',
+    camera: 'Low and raking along the surface, focus on the near band',
+    ground: 'Graphite, light low from the left, grain',
     alwaysDark: true,
+    dof: true,
+    grain: true,
   },
   {
     letter: 'c',
-    name: 'Terminal stack overhead',
-    perspective: 'Top-down, receding',
-    subject: 'Terminal card stack',
-    background: 'Near-black, key light and falloff',
-    light: 'No depth of field, soft shadow, grain',
-    alwaysDark: true,
+    name: 'Turned left, wallpaper',
+    camera: 'Upright, turned left',
+    ground: 'Current wallpaper, soft shadow',
   },
   {
     letter: 'd',
-    name: 'Diff note macro, warm',
-    perspective: 'Strong off-axis, macro on the note',
-    subject: 'Diff with a note',
-    background: 'Warm neutral sweep',
-    light: 'Depth of field, soft shadow, grain',
+    name: 'Turned right, teal',
+    camera: 'Upright, turned right',
+    ground: 'Quiet teal, soft shadow',
   },
   {
     letter: 'e',
-    name: 'Flat window on paper',
-    perspective: 'Straight on and flat',
-    subject: 'Chat window',
-    background: 'Pale paper, soft cast shadow',
-    light: 'No depth of field, soft shadow, clean',
+    name: 'From above, paper',
+    camera: 'Seen from above, lying on the ground',
+    ground: 'Pale paper, cast shadow',
   },
   {
     letter: 'f',
-    name: 'Composer close-up',
-    perspective: 'Straight on, macro on the composer',
-    subject: 'Chat composer and its task list',
-    background: 'Plain flat tone',
-    light: 'No depth of field, soft shadow, clean',
+    name: 'Tilted back, flat dark',
+    camera: 'Tilted back from its bottom edge',
+    ground: 'Flat dark, contact shadow',
+    alwaysDark: true,
   },
   {
     letter: 'g',
-    name: 'Lifted card, window behind',
-    perspective: 'Slight turn, two depths, focus on the near one',
-    subject: 'Chat and board together',
-    background: 'Current wallpaper',
-    light: 'Depth of field, soft shadow, grain',
+    name: 'Slight lean, flat light',
+    camera: 'Nearly flat, a slight lean',
+    ground: 'Flat light, soft shadow',
   },
   {
     letter: 'h',
-    name: 'Task list, hard light',
-    perspective: 'Strong off-axis, macro on the task list',
-    subject: 'Sidebar task list',
-    background: 'Graphite, flat',
-    light: 'No depth of field, hard shadow, clean',
+    name: 'Close, key light',
+    camera: 'Close, overflowing the right and bottom edges, a slight turn',
+    ground: 'Near-black, one key light, grain',
+    alwaysDark: true,
+    grain: true,
   },
   {
     letter: 'i',
-    name: 'Flat board on teal',
-    perspective: 'Straight on and flat',
-    subject: 'Board, as the app draws it',
-    background: 'Quiet teal, flat',
-    light: 'No depth of field, soft shadow, clean',
+    name: 'Further back, graphite',
+    camera: 'Further back so most of the window shows, a slight turn',
+    ground: 'Graphite, soft shadow',
   },
 ];

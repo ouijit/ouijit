@@ -402,13 +402,12 @@ body.ct-body {
   mask-image: var(--m);
 }
 
-/* Anything that moves inside a copy re-rasterizes it and its blur every
-   frame: the app's spinners hold still here. */
-.ct-macro-stage *,
-.ct-macro-stage *::before,
-.ct-macro-stage *::after {
-  animation: none !important;
-  transition: none !important;
+/* Moving parts re-rasterize both copies and the blur every frame, so they
+   run only while the tile is on screen and the page is not scrolling.
+   Paused, they hold where they are, so the frame never jumps. */
+.ct-macro:not(.is-live) .ct-macro-stage *,
+.ct-macro.is-scrolling .ct-macro-stage * {
+  animation-play-state: paused !important;
 }
 
 .ct-plane {
@@ -418,6 +417,12 @@ body.ct-body {
   width: 1300px;
   transform-origin: 0 0;
   transform: rotateX(54deg) rotateZ(-31deg) scale(2.05);
+  animation: ct-drift 38s ease-in-out infinite alternate;
+}
+
+@keyframes ct-drift {
+  from { translate: 0 0; }
+  to { translate: -70px 26px; }
 }
 
 /* The board's own panel, a slab the pucks rest on. */
@@ -511,6 +516,11 @@ body.ct-body {
 }
 
 
+.ct-puck > *,
+.ct-puck-then {
+  grid-area: 1 / 1;
+}
+
 .ct-puck .kanban-card {
   background: transparent !important;
   border-bottom: 0 !important;
@@ -569,6 +579,37 @@ body.ct-body {
 
 .ct-puck--accent .status-dot-fill {
   box-shadow: 0 0 1px color-mix(in srgb, var(--color-accent) 70%, transparent);
+}
+
+/* The card that finishes while you watch: its running state crossfades to
+   its result and back. */
+.ct-puck--turn > :first-child {
+  animation: ct-turn-out 14s ease-in-out infinite;
+}
+
+.ct-puck-then {
+  opacity: 0;
+  animation: ct-turn-in 14s ease-in-out infinite;
+}
+
+@keyframes ct-turn-out {
+  0%, 45% { opacity: 1; }
+  52%, 93% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes ct-turn-in {
+  0%, 45% { opacity: 0; }
+  52%, 93% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-plane,
+  .ct-puck--turn > :first-child,
+  .ct-puck-then {
+    animation: none;
+  }
 }
 
 /* The key light: brightest near-left, sinking to black toward the top where

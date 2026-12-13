@@ -8,10 +8,11 @@ interface Props {
 const { lead, rest } = Astro.props;
 
 /* The same plane twice: blurred whole, and sharp in the focal band. It is
-   server HTML so the copies match; nothing in it may hydrate or move. */
+   server HTML so the copies match; nothing in it may hydrate, and its CSS
+   animations run in step in both copies. */
 const LAYERS = ['soft', 'sharp'] as const;
 ---
-<section class="ct-tile ct-tile--dark ct-dark ct-macro ct-span-12">
+<section class="ct-tile ct-tile--dark ct-dark ct-macro ct-span-12" data-macro>
   <div class="ct-macro-stage" aria-hidden="true">
     {LAYERS.map((layer) => (
       <div class:list={['ct-dof', `ct-dof--${layer}`]}>
@@ -28,3 +29,20 @@ const LAYERS = ['soft', 'sharp'] as const;
   </div>
   <p class="ct-macro-copy ct-copy"><strong>{lead}</strong> {rest}</p>
 </section>
+
+<script>
+  const SETTLE_MS = 180;
+  document.querySelectorAll<HTMLElement>('[data-macro]').forEach((tile) => {
+    new IntersectionObserver(([e]) => tile.classList.toggle('is-live', e.isIntersecting)).observe(tile);
+    let settle = 0;
+    window.addEventListener(
+      'scroll',
+      () => {
+        tile.classList.add('is-scrolling');
+        clearTimeout(settle);
+        settle = window.setTimeout(() => tile.classList.remove('is-scrolling'), SETTLE_MS);
+      },
+      { passive: true },
+    );
+  });
+</script>

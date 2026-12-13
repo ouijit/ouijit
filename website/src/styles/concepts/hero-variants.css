@@ -1,45 +1,25 @@
-/* ─── Hero variations: the top row's media tile, shot nine ways ───── */
+/* ─── Hero variations: the hero's own window, under nine cameras ──── */
 
 .ct-hv {
   padding: 0;
   height: clamp(640px, calc(100vh - 2 * var(--ct-gap)), 980px);
   --vs: 1;
-
-  --cx: 50%;
-  --cy: 50%;
+  --x: 50%;
+  --y: 50%;
+  --ax: 50%;
+  --ay: 50%;
+  --z: 0.9;
   --rx: 0deg;
+  --ry: 0deg;
   --rz: 0deg;
-  --s: 1;
-  --lens: 2400px;
-  --lx: 30%;
-  --ly: 20%;
-  --lr: 80%;
-  --lf: 0.4;
+  --lens: 2000px;
+  --po: 50% 40%;
+  --win-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 30px 70px -20px rgba(0, 0, 0, 0.35);
+  --light: none;
   --fa: 180deg;
-  --fat: 50%;
-  --fw: 20%;
+  --fat: 55%;
+  --fw: 9%;
   --bf: 4px;
-
-  --ct-cast: color-mix(in oklab, color-mix(in oklab, var(--bd-deep), #000 45%) 40%, transparent);
-  --ct-cast-far: color-mix(in oklab, color-mix(in oklab, var(--bd-deep), #000 30%) 18%, transparent);
-  --ct-contact: color-mix(in oklab, color-mix(in oklab, var(--bd-deep), #000 60%) 50%, transparent);
-  --ct-side-lift: 30%;
-  --ct-rim: rgba(255, 255, 255, 0.95);
-  --ct-sheen-tint: rgba(255, 255, 255, 0.5);
-}
-
-.ct-hv:not(.ct-wall) {
-  background: var(--bd);
-}
-
-:root[data-theme='dark'] .ct-hv,
-.ct-hv.ct-dark {
-  --ct-cast: rgba(0, 0, 0, 0.62);
-  --ct-cast-far: rgba(0, 0, 0, 0.4);
-  --ct-contact: rgba(0, 0, 0, 0.75);
-  --ct-side-lift: 0%;
-  --ct-rim: rgba(255, 255, 255, 0.2);
-  --ct-sheen-tint: rgba(255, 255, 255, 0.12);
 }
 
 .ct-hv,
@@ -48,8 +28,8 @@
   user-select: none;
 }
 
-/* Spinners and cursors hold still: a moving part inside a blurred copy
-   re-rasterizes the copy and its blur every frame. */
+/* The window's spinners and cursors hold still; only the embedded page is
+   live, and it has no timers. */
 .ct-hv *,
 .ct-hv *::before,
 .ct-hv *::after {
@@ -57,291 +37,303 @@
   transition: none !important;
 }
 
+.ct-hv-ground,
+.ct-hv-cam,
+.ct-hv-light,
+.ct-hv-dof {
+  position: absolute;
+  inset: 0;
+}
+
+.ct-wall .ct-hv-ground {
+  display: none;
+}
+
+.ct-hv-cam {
+  perspective: calc(var(--lens) * var(--vs));
+  perspective-origin: var(--po);
+  overflow: hidden;
+}
+
+.ct-hv-obj {
+  position: absolute;
+  width: max-content;
+  left: var(--x);
+  top: var(--y);
+  transform-origin: var(--ax) var(--ay);
+  transform: translate(calc(-1 * var(--ax)), calc(-1 * var(--ay))) rotateX(var(--rx)) rotateY(var(--ry)) rotateZ(var(--rz));
+}
+
+/* Sized by zoom, not scale(), so text is laid out and rastered at the size it
+   shows. The transparent margin keeps the window's edge inside the turned
+   layer, where it is filtered, rather than on the layer's own jagged edge. */
+.ct-hv-window {
+  zoom: calc(var(--z) * var(--vs));
+  padding: 4px;
+}
+
+.ct-hv .app-window-frame {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ct-hv .app-window-clip {
+  justify-content: flex-start;
+  overflow: visible;
+}
+
+.ct-hv .app-window {
+  box-shadow: var(--win-shadow);
+}
+
+.ct-hv-light {
+  background: var(--light);
+}
+
+/* One copy of the window, so the live page in its panel loads once; the
+   out-of-focus part of the frame is blurred from in front. */
+.ct-hv-dof {
+  -webkit-backdrop-filter: blur(calc(var(--bf) * var(--vs)));
+  backdrop-filter: blur(calc(var(--bf) * var(--vs)));
+  --m: linear-gradient(var(--fa), #000 calc(var(--fat) - var(--fw) * 3), transparent calc(var(--fat) - var(--fw)), transparent calc(var(--fat) + var(--fw)), #000 calc(var(--fat) + var(--fw) * 3));
+  -webkit-mask-image: var(--m);
+  mask-image: var(--m);
+}
+
+.ct-hv-grain {
+  opacity: 0.5;
+}
+
 @media (max-width: 1100px) {
   .ct-hv {
-    --vs: 0.8;
+    --vs: 0.78;
   }
 }
 
 @media (max-width: 760px) {
   .ct-hv {
     height: 440px;
-    --vs: 0.58;
+    --vs: 0.5;
   }
 }
 
-/* A · the board as pucks, raked by one low light. */
+/* Lying on the ground: the window is a slab, its side stacked under it, a
+   contact shadow, then the shadow it throws. */
+.ct-hv--a,
+.ct-hv--b,
+.ct-hv--e {
+  --win-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 0 var(--slab-side),
+    0 2px 0 var(--slab-side),
+    0 3px 0 var(--slab-side),
+    0 4px 0 var(--slab-side),
+    0 6px 4px var(--contact),
+    0 30px 50px var(--cast),
+    0 80px 120px var(--cast-far);
+}
+
+/* A · three-quarter, near-black, one key light. */
 .ct-hv--a {
-  --bd: #060606;
-  --bd-lit: #1c1c1e;
-  --bd-deep: #000;
-  --cx: 58%;
-  --cy: 54%;
-  --rx: 60deg;
-  --rz: -16deg;
-  --s: 2.3;
-  --lens: 1000px;
-  --lx: 30%;
-  --ly: 70%;
-  --lr: 85%;
-  --lf: 1;
+  background: #050505;
+  --slab-side: #0d0d0f;
+  --contact: rgba(0, 0, 0, 0.8);
+  --cast: rgba(0, 0, 0, 0.75);
+  --cast-far: rgba(0, 0, 0, 0.6);
+  --x: 80%;
+  --y: 56%;
+  --z: 1;
+  --rx: 50deg;
+  --rz: -28deg;
+  --lens: 1500px;
+  --po: 45% 25%;
+  --light:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.3) 30%, transparent 50%),
+    radial-gradient(120% 95% at 20% 90%, transparent 0%, rgba(0, 0, 0, 0.2) 40%, rgba(0, 0, 0, 0.75) 80%, #000 100%);
+  --fa: 172deg;
+  --fat: 58%;
+  --fw: 9%;
+  --bf: 5px;
+}
+
+/* B · low along graphite, lit from the left. */
+.ct-hv--b {
+  background: #1b1c1f;
+  --slab-side: #121214;
+  --contact: rgba(0, 0, 0, 0.7);
+  --cast: rgba(0, 0, 0, 0.55);
+  --cast-far: rgba(0, 0, 0, 0.4);
+  --x: 78%;
+  --y: 64%;
+  --z: 1.1;
+  --rx: 70deg;
+  --rz: 0deg;
+  --lens: 1100px;
+  --po: 50% 0%;
+  --light:
+    linear-gradient(180deg, rgba(10, 10, 12, 0.9) 0%, rgba(10, 10, 12, 0.4) 26%, transparent 44%),
+    radial-gradient(110% 80% at 0% 72%, rgba(255, 255, 255, 0.07), transparent 60%),
+    linear-gradient(90deg, transparent 50%, rgba(0, 0, 0, 0.45) 100%);
   --fa: 180deg;
-  --fat: 55%;
+  --fat: 66%;
   --fw: 8%;
   --bf: 5px;
 }
 
-.ct-hv--a .ct-plate-plane {
-  width: 846px;
-}
-
-/* B · the conversation alone, in a pool of light. */
-.ct-hv--b {
-  --bd: #08080a;
-  --bd-lit: #2c2c30;
-  --bd-deep: #000;
-  --cx: 50%;
-  --cy: 50%;
-  --rx: 34deg;
-  --rz: 22deg;
-  --s: 1.15;
-  --lens: 1300px;
-  --lx: 50%;
-  --ly: 50%;
-  --lr: 60%;
-  --lf: 1;
-  --fa: 165deg;
-  --fat: 50%;
-  --fw: 9%;
-  --bf: 4.5px;
-}
-
-.ct-hv-chat {
-  --ct-slab-side: #1b1b1e;
-  overflow: hidden;
-}
-
-/* C · the stack of worktree terminals, from overhead. */
+/* C · upright, turned left, on the wallpaper. */
 .ct-hv--c {
-  --bd: #030303;
-  --bd-lit: #101012;
-  --bd-deep: #000;
-  --cx: 56%;
-  --cy: 56%;
-  --rx: 30deg;
-  --rz: 0deg;
-  --s: 1.12;
-  --lens: 1400px;
-  --lx: 40%;
-  --ly: 40%;
-  --lr: 80%;
-  --lf: 0.7;
+  --x: 9%;
+  --y: 15%;
+  --ax: 0%;
+  --ay: 0%;
+  --z: 0.88;
+  --ry: 20deg;
+  --rx: 2deg;
+  --lens: 1800px;
+  --po: 10% 40%;
+  --win-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.2),
+    0 18px 40px -8px rgba(10, 20, 60, 0.3),
+    -30px 70px 110px -30px rgba(10, 20, 60, 0.55);
 }
 
-.ct-hv--c .project-card {
-  background: #1c1c1f !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 -1px 0 rgba(255, 255, 255, 0.06),
-    0 40px 70px rgba(0, 0, 0, 0.85) !important;
-}
-
-/* D · the diff sheet, turned the other way on a warm sweep. */
+/* D · upright, turned right, on quiet teal. */
 .ct-hv--d {
-  --bd: oklch(90% 0.022 75);
-  --bd-lit: oklch(97.5% 0.01 80);
-  --bd-deep: oklch(60% 0.045 60);
-  --cx: 46%;
-  --cy: 8%;
-  --rx: 48deg;
-  --rz: -26deg;
-  --s: 2;
-  --lens: 1400px;
-  --lx: 30%;
-  --ly: 40%;
-  --lr: 80%;
-  --lf: 0.45;
-  --fa: 172deg;
-  --fat: 60%;
-  --fw: 11%;
-  --bf: 4px;
+  --ground: oklch(86% 0.045 204);
+  --ground-lit: oklch(92% 0.03 204);
+  --deep: oklch(52% 0.07 212);
+  background: var(--ground);
+  --x: 7%;
+  --y: 16%;
+  --ax: 0%;
+  --ay: 0%;
+  --z: 0.88;
+  --ry: -22deg;
+  --rx: 2deg;
+  --lens: 1800px;
+  --po: 10% 40%;
+  --win-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.15),
+    0 18px 40px -10px color-mix(in oklab, var(--deep) 40%, transparent),
+    40px 70px 110px -30px color-mix(in oklab, var(--deep) 60%, transparent);
+  --light: radial-gradient(90% 70% at 85% 10%, var(--ground-lit), transparent 70%);
 }
 
 :root[data-theme='dark'] .ct-hv--d {
-  --bd: oklch(24% 0.018 60);
-  --bd-lit: oklch(35% 0.024 65);
-  --bd-deep: oklch(8% 0.01 60);
+  --ground: oklch(26% 0.045 212);
+  --ground-lit: oklch(32% 0.05 208);
+  --deep: oklch(8% 0.02 215);
 }
 
-/* E · the window flat on paper. */
+/* E · from above, on paper. */
 .ct-hv--e {
-  --bd: oklch(96.5% 0.007 85);
-  --bd-lit: oklch(98.8% 0.004 85);
-  --bd-deep: oklch(78% 0.012 80);
-  --s: 0.95;
-  --lx: 20%;
-  --ly: 10%;
-  --lf: 0.18;
+  background: oklch(96.5% 0.007 85);
+  --slab-side: color-mix(in oklab, var(--color-background), #000 12%);
+  --contact: rgba(60, 50, 30, 0.22);
+  --cast: rgba(60, 50, 30, 0.16);
+  --cast-far: rgba(60, 50, 30, 0.1);
+  --x: 8%;
+  --y: 12%;
+  --ax: 0%;
+  --ay: 0%;
+  --z: 0.92;
+  --rx: 26deg;
+  --rz: -4deg;
+  --lens: 1700px;
+  --po: 40% 0%;
+  --light: radial-gradient(120% 90% at 30% 0%, transparent 40%, rgba(80, 70, 50, 0.08) 100%);
 }
 
 :root[data-theme='dark'] .ct-hv--e {
-  --bd: #1c1c1e;
-  --bd-lit: #242426;
-  --bd-deep: #0a0a0b;
+  background: #1f1e1c;
+  --contact: rgba(0, 0, 0, 0.6);
+  --cast: rgba(0, 0, 0, 0.45);
+  --cast-far: rgba(0, 0, 0, 0.3);
+  --light: radial-gradient(120% 90% at 30% 0%, transparent 40%, rgba(0, 0, 0, 0.35) 100%);
 }
 
-.ct-hv--e .app-window {
-  box-shadow:
+/* F · tilted back from its bottom edge, on flat dark. */
+.ct-hv--f {
+  background: #161618;
+  --x: 76%;
+  --y: 97%;
+  --ax: 50%;
+  --ay: 100%;
+  --z: 1;
+  --rx: 38deg;
+  --lens: 1300px;
+  --po: 50% 30%;
+  --win-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.06),
+    0 2px 2px rgba(0, 0, 0, 0.6),
+    0 20px 40px -10px rgba(0, 0, 0, 0.7);
+  --light: linear-gradient(180deg, rgba(0, 0, 0, 0.35), transparent 40%);
+}
+
+/* G · nearly flat, a slight lean, on flat light. */
+.ct-hv--g {
+  background: #ececee;
+  --x: 7%;
+  --y: 14%;
+  --ax: 0%;
+  --ay: 0%;
+  --z: 0.84;
+  --ry: 6deg;
+  --rz: -1.5deg;
+  --lens: 2600px;
+  --win-shadow:
     0 0 0 0.5px rgba(0, 0, 0, 0.12),
     0 2px 6px rgba(0, 0, 0, 0.06),
-    0 40px 90px -30px color-mix(in oklab, var(--bd-deep) 70%, transparent);
+    0 40px 80px -30px rgba(0, 0, 0, 0.28);
 }
 
-/* The flat shots hang from their top-left corner, so the subject's left
-   edge stays in frame however narrow the tile; lengths here scale with the
-   plane's zoom. */
-.ct-hv--e .ct-plate-plane,
-.ct-hv--i .ct-plate-plane {
-  left: 0;
-  top: 0;
-  margin: 130px 0 0 52px;
-  transform: none;
+:root[data-theme='dark'] .ct-hv--g {
+  background: #232325;
+  --win-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.06),
+    0 2px 6px rgba(0, 0, 0, 0.3),
+    0 40px 80px -30px rgba(0, 0, 0, 0.7);
 }
 
-.ct-hv--f .ct-plate-plane {
-  left: 0;
-  top: auto;
-  bottom: 0;
-  margin: 0 0 60px 44px;
-  transform: none;
-}
-
-/* F · the bottom of the conversation, close, on a plain tone. */
-.ct-hv--f {
-  --bd: #e9e9eb;
-  --bd-lit: #e9e9eb;
-  --bd-deep: #b9b9bf;
-  --s: 1.2;
-  --lf: 0;
-}
-
-:root[data-theme='dark'] .ct-hv--f {
-  --bd: #1b1b1d;
-  --bd-lit: #1b1b1d;
-  --bd-deep: #000;
-}
-
-.ct-hv-panel {
-  border-radius: 20px;
-  overflow: hidden;
-  border: 1px solid var(--color-bezel-panel);
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.08),
-    0 24px 50px -24px color-mix(in oklab, var(--bd-deep) 80%, transparent);
-}
-
-/* G · one card lifted off the board, sharp, over the window it came from. */
-.ct-hv--g {
-  --bd-deep: oklch(40% 0.1 262);
-  --cx: 84%;
-  --cy: 44%;
-  --rx: 18deg;
-  --rz: -7deg;
-  --s: 0.95;
-  --lens: 1700px;
-  --fa: 180deg;
-  --fat: 55%;
-  --fw: 8%;
-  --bf: 3.5px;
-}
-
-.ct-hv--g .ct-plate-backdrop,
-.ct-hv--g .ct-plate-light {
-  display: none;
-}
-
-.ct-hv--g .ct-plate-plane,
-.ct-hv-g-scene {
-  transform-style: preserve-3d;
-}
-
-.ct-hv-g-scene {
-  position: relative;
-}
-
-.ct-hv-g-scene .app-window {
-  box-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.2),
-    0 18px 40px -8px rgba(10, 20, 60, 0.3),
-    0 70px 120px -30px rgba(10, 20, 60, 0.5);
-}
-
-.ct-hv-g-card {
-  position: absolute;
-  left: 250px;
-  top: 440px;
-  width: 400px;
-  transform: translateZ(300px);
-}
-
-.ct-hv-g-card > div {
-  box-shadow:
-    0 2px 4px rgba(0, 0, 0, 0.12),
-    0 40px 70px -14px rgba(10, 20, 60, 0.5),
-    0 110px 140px -50px rgba(10, 20, 60, 0.5);
-}
-
-/* H · the sidebar's task list, close and turned, under a hard light. */
+/* H · close, overflowing two edges, one key light. */
 .ct-hv--h {
-  --bd: oklch(90% 0.004 260);
-  --bd-lit: oklch(93% 0.004 260);
-  --bd-deep: oklch(55% 0.01 260);
-  --cx: 52%;
-  --cy: 54%;
-  --rx: 34deg;
-  --rz: 28deg;
-  --s: 1.85;
+  background: #060606;
+  --x: 10%;
+  --y: 14%;
+  --ax: 0%;
+  --ay: 0%;
+  --z: 1.3;
+  --ry: 16deg;
+  --rx: 5deg;
   --lens: 1500px;
-  --lx: 10%;
-  --ly: 0%;
-  --lf: 0.2;
+  --po: 10% 30%;
+  --win-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 40px 90px rgba(0, 0, 0, 0.8);
+  --light:
+    radial-gradient(85% 75% at 30% 35%, transparent 35%, rgba(0, 0, 0, 0.45) 75%, rgba(0, 0, 0, 0.8) 100%);
 }
 
-:root[data-theme='dark'] .ct-hv--h {
-  --bd: #222326;
-  --bd-lit: #2a2b2f;
-  --bd-deep: #050506;
-}
-
-.ct-hv-sidebar {
-  overflow: hidden;
-  --ct-slab-side: var(--color-background);
-}
-
-/* I · the board flat, as the app draws it, on quiet teal. */
+/* I · further back on graphite, a slight turn. */
 .ct-hv--i {
-  --bd: oklch(87% 0.045 204);
-  --bd-lit: oklch(90% 0.04 204);
-  --bd-deep: oklch(55% 0.07 212);
-  --s: 1;
-  --lf: 0.12;
+  background: oklch(88% 0.006 260);
+  --x: 57%;
+  --y: 60%;
+  --z: 0.66;
+  --ry: -10deg;
+  --rx: 3deg;
+  --lens: 1800px;
+  --win-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.15),
+    0 20px 40px -12px rgba(20, 22, 30, 0.3),
+    0 60px 100px -30px rgba(20, 22, 30, 0.4);
 }
 
 :root[data-theme='dark'] .ct-hv--i {
-  --bd: oklch(26% 0.045 212);
-  --bd-lit: oklch(30% 0.05 210);
-  --bd-deep: oklch(10% 0.02 215);
-}
-
-.ct-hv-board {
-  width: 1040px;
-  height: 760px;
-}
-
-.ct-hv-board > div {
-  box-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.1),
-    0 40px 80px -30px color-mix(in oklab, var(--bd-deep) 75%, transparent) !important;
+  background: #202124;
+  --win-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.06),
+    0 20px 40px -12px rgba(0, 0, 0, 0.6),
+    0 60px 100px -30px rgba(0, 0, 0, 0.7);
 }
 
 /* The live hero waits out of sight while its replacement is fetched. */
