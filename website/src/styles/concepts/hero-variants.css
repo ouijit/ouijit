@@ -28,6 +28,12 @@
     0 80px 120px var(--cast-far);
 }
 
+/* The border is translucent, so over the tile's own near-black it draws a
+   black line; in light it should tint the page as other cards' do. */
+:root[data-theme='light'] .ct-hv {
+  background-clip: padding-box;
+}
+
 .ct-hv,
 .ct-hv * {
   pointer-events: none;
