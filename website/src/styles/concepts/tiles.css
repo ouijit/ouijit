@@ -1006,6 +1006,9 @@ body.ct-body {
   inset: 0 0 auto;
   z-index: 10;
   height: 84px;
+  /* A backdrop filter isn't clipped by the panel's rounded overflow, so the
+     fade carries the panel's top corners itself. */
+  border-radius: 13px 13px 0 0;
   pointer-events: none;
   background: linear-gradient(
     to bottom,
