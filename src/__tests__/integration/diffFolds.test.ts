@@ -58,6 +58,19 @@ describe("what is folded in a worktree's diff", () => {
     expect(await folded()).toEqual(['a.ts']);
     await write('a.ts', 'back again\n');
     expect(await folded()).toEqual([]);
+
+    // A file that becomes a directory, or whose directory becomes a file, is gone.
+    await fs.mkdir(path.join(tree, 'lib'));
+    await write('lib/c.ts', 'export const c = 1;\n');
+    await setDiffFolds(tree, [
+      { id: 'a.ts', folded: true, file: 'a.ts' },
+      { id: 'lib/c.ts', folded: true, file: 'lib/c.ts' },
+    ]);
+    await fs.rm(path.join(tree, 'a.ts'));
+    await fs.mkdir(path.join(tree, 'a.ts'));
+    await fs.rm(path.join(tree, 'lib'), { recursive: true });
+    await write('lib', 'now a file\n');
+    expect(await folded()).toEqual([]);
   });
 
   test('inside a lens, folds and part marks last as long as that writing of it', async () => {

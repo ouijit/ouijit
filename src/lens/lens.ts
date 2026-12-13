@@ -200,7 +200,6 @@ export function writingOf(groups: LensGroup[]): string {
   return (low >>> 0).toString(36) + (high >>> 0).toString(36);
 }
 
-/** The writing an id keyed under a part belongs to. */
 export function writingOfPart(id: string): string {
   return id.split(':', 1)[0];
 }

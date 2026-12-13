@@ -18,9 +18,9 @@ import { parseLens, writingOf, writingOfPart } from './lens/lens';
 import type { DiffFoldChange } from './types';
 
 /**
- * A deleted file is read as its deletion, so absence hashes like any content.
- * Null when it is unreadable otherwise (a submodule is a directory), which says
- * nothing about whether it changed.
+ * A deleted file is read as its deletion, and a directory (a submodule) as being
+ * one, so either hashes like any content. Null when it is unreadable otherwise,
+ * which says nothing about whether it changed.
  */
 async function contentHash(worktreePath: string, file: string): Promise<string | null> {
   const hash = createHash('sha1');
@@ -28,7 +28,9 @@ async function contentHash(worktreePath: string, file: string): Promise<string |
     for await (const chunk of createReadStream(path.join(worktreePath, file))) hash.update(chunk);
     return hash.digest('hex');
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : null;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return 'absent';
+    return code === 'EISDIR' ? 'directory' : null;
   }
 }
 
