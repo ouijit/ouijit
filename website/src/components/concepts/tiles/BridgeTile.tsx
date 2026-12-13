@@ -88,7 +88,7 @@ const SETTLED: FollowedFixture[] = HERO_NUMBERS.map((n, i) => {
 
 const PHRASES: Phrase[] = [
   {
-    say: 'Show me the 1.12 page.',
+    say: 'Pull up the release page.',
     runs: ['ouijit panel open browser localhost:4321/1.12'],
     does: (
       <Piece height={230}>
