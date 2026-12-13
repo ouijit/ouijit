@@ -187,7 +187,7 @@ const PHRASES: Phrase[] = [
       `ouijit task bulk-set-status in_review ${HERO_NUMBERS.filter((n) => n !== FLAKY).join(' ')} --run-hook`,
       `ouijit panel open markdown ${PLAN.filename}`,
     ],
-    note: 'Each move to review runs your review hook, and the task sent back wakes Chat when it is done.',
+    note: 'Then it keeps going on its own. Tasks in review run the script you set for that step, and the agent that got the failures reports back when they pass.',
     does: (
       <div className="flex flex-col gap-3">
         <Piece className="pt-3 pb-1.5">
