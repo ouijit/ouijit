@@ -278,18 +278,21 @@ body.ct-body {
 /* Its lip and the shade under it in its own blue: the neutral bevel's
    faint blacks vanish on a saturated face. */
 :root[data-theme='light'] .ct-pill--ink {
-  border-color: color-mix(in oklab, var(--color-accent), #000 12%);
+  border-color: color-mix(in oklab, var(--color-accent), #000 10%);
   box-shadow:
-    0 1px 2px rgba(0, 50, 140, 0.18),
-    3px 6px 16px -3px rgba(0, 60, 160, 0.3),
+    0 1px 2px rgba(0, 40, 120, 0.22),
+    3px 6px 16px -3px rgba(0, 50, 150, 0.42),
     -2px -3px 10px -2px var(--ct-hi);
 }
 
+/* Same rim as the neutral key, lit all the way round and softest at the
+   bottom: no dark lip, so the depth is the offset shadow alone, as on Docs. */
 :root[data-theme='light'] .ct-pill--ink::before {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    inset 0 -1px 0 color-mix(in oklab, var(--color-accent), #000 18%),
-    inset 0 -3px 4px -4px color-mix(in oklab, var(--color-accent), #000 60%);
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 1px 0 0 rgba(255, 255, 255, 0.16),
+    inset -1px 0 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.1);
 }
 
 :root[data-theme='light'] .ct-pill--ink:active {

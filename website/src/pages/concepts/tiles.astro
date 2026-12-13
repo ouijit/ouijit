@@ -3,6 +3,7 @@ import iosevkaExtended from '../../../../src/assets/fonts/iosevka-extended-regul
 import appleLogo from '@phosphor-icons/core/assets/regular/apple-logo.svg?raw';
 import linuxLogo from '@phosphor-icons/core/assets/regular/linux-logo.svg?raw';
 import arrowDown from '@phosphor-icons/core/assets/bold/arrow-down-bold.svg?raw';
+import githubLogo from '@phosphor-icons/core/assets/regular/github-logo.svg?raw';
 import webhooks from '@phosphor-icons/core/assets/regular/webhooks-logo.svg?raw';
 import shieldCheck from '@phosphor-icons/core/assets/regular/shield-check.svg?raw';
 import Showpiece from '../../components/concepts/tiles/Showpiece.astro';
@@ -75,7 +76,9 @@ const TRACKERS = [
         <a class="glass-bevel relative border border-bezel ct-pill ct-pill--ink" href={DMG}>
           <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download
         </a>
-        <a class="glass-bevel relative border border-bezel ct-pill" href="/docs/">Docs</a>
+        <a class="glass-bevel relative border border-bezel ct-pill" href="https://github.com/ouijit/ouijit">
+          <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(githubLogo)} />Star on GitHub
+        </a>
       </div>
       <p class="ct-fine">Free and open source. No account, no sign-in, no telemetry.</p>
       <div class="ct-platforms">
