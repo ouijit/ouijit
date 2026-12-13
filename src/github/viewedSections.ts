@@ -6,6 +6,7 @@
 
 import { sectionKey, type ResolvedGroup } from '../lens/lens';
 import { toggleIn } from '../utils/toggleIn';
+import type { DiffFoldChange } from '../types';
 
 export function isSectionViewed(
   viewedPaths: ReadonlySet<string>,
@@ -69,7 +70,7 @@ export function partsOfFile(groups: readonly ResolvedGroup[] | null): Map<string
 
 /**
  * `markSection` over one set that holds files by path and parts by section key,
- * answered as the ids that change.
+ * answered as the ids that change, each naming the file whose content it holds to.
  */
 export function viewedChanges(
   marks: ReadonlySet<string>,
@@ -77,10 +78,10 @@ export function viewedChanges(
   siblings: readonly string[],
   section: string,
   next: boolean,
-): { id: string; folded: boolean }[] {
+): DiffFoldChange[] {
   const moved = markSection(marks, marks.has(path), siblings, section, next);
   const after = toggleIn(moved.sections, path, moved.file ?? marks.has(path));
   return [...new Set([path, ...siblings])]
     .filter((id) => after.has(id) !== marks.has(id))
-    .map((id) => ({ id, folded: after.has(id) }));
+    .map((id) => ({ id, folded: after.has(id), file: path }));
 }

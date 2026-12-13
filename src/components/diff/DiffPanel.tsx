@@ -287,12 +287,9 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
   const shownRef = useRef(lens.shown);
   shownRef.current = lens.shown;
   const setViewed = useCallback(
-    (section: string, next: boolean) => {
-      const parts = partsOfFile(shownRef.current);
-      const path = [...parts].find(([, sections]) => sections.includes(section))?.[0] ?? section;
-      change((marks) =>
-        viewedChanges(marks, path, parts.get(path) ?? [path], section, next).map((mark) => ({ ...mark, file: path })),
-      );
+    (section: string, next: boolean, path: string) => {
+      const siblings = partsOfFile(shownRef.current).get(path) ?? [path];
+      change((marks) => viewedChanges(marks, path, siblings, section, next));
     },
     [change],
   );

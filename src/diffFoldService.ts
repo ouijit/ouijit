@@ -52,8 +52,11 @@ function inTurn<T>(run: () => Promise<T>): Promise<T> {
   return result;
 }
 
-async function sweep(worktreePath: string, hashOf: (file: string) => Promise<string>): Promise<string[]> {
-  const live = await liveWritings(worktreePath);
+async function sweep(
+  worktreePath: string,
+  live: Set<string>,
+  hashOf: (file: string) => Promise<string>,
+): Promise<string[]> {
   const rows = await getDiffFolds(worktreePath);
   const current = await Promise.all(
     rows.map(
@@ -70,7 +73,7 @@ async function sweep(worktreePath: string, hashOf: (file: string) => Promise<str
 }
 
 export function foldsInDiff(worktreePath: string): Promise<string[]> {
-  return inTurn(() => sweep(worktreePath, hasher(worktreePath)));
+  return inTurn(async () => sweep(worktreePath, await liveWritings(worktreePath), hasher(worktreePath)));
 }
 
 export function setDiffFolds(worktreePath: string, changes: readonly DiffFoldChange[]): Promise<string[]> {
@@ -79,18 +82,21 @@ export function setDiffFolds(worktreePath: string, changes: readonly DiffFoldCha
     const hashOf = hasher(worktreePath);
     const added = changes
       .filter((change) => change.folded)
-      .map(async ({ id, file }) => ({
-        worktree_path: worktreePath,
-        id,
-        lens: live.has(writingOfPart(id)) ? writingOfPart(id) : '',
-        path: file ?? null,
-        content_hash: file ? await hashOf(file) : null,
-      }));
+      .map(async ({ id, file }) => {
+        const writing = writingOfPart(id);
+        return {
+          worktree_path: worktreePath,
+          id,
+          lens: live.has(writing) ? writing : '',
+          path: file ?? null,
+          content_hash: file ? await hashOf(file) : null,
+        };
+      });
     await applyDiffFolds(
       worktreePath,
       changes.filter((change) => !change.folded).map((change) => change.id),
       await Promise.all(added),
     );
-    return sweep(worktreePath, hashOf);
+    return sweep(worktreePath, live, hashOf);
   });
 }

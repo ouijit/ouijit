@@ -4,15 +4,15 @@ import { toggleIn } from '../../utils/toggleIn';
 
 /**
  * What is folded in one worktree's diff, kept in main so it survives the panel
- * closing. Re-read whenever `revision` changes, which is when a file edited since
- * it was marked Viewed comes back unread.
+ * closing. Re-read with the diff it folds, so a file edited since it was marked
+ * Viewed comes back unread as its new diff loads.
  */
 export function useDiffFolds(worktreePath: string, revision: string) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   // Through a ref so `change` keeps its identity: it reaches every memoized file section.
   const foldedRef = useRef(folded);
   foldedRef.current = folded;
-  // A read sent before a write answers after it, and would undo the change on screen.
+  // A read still in flight when a change lands would put back the set from before it.
   const latest = useRef(0);
 
   const apply = useCallback(async (request: Promise<string[]>) => {

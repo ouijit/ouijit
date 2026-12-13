@@ -586,8 +586,6 @@ export async function clearDiffNotes(worktreePath: string): Promise<void> {
 
 // ── Diff folds ───────────────────────────────────────────────────────
 
-export type { DiffFoldRow } from './repos/diffFoldRepo';
-
 export async function getDiffFolds(worktreePath: string): Promise<DiffFoldRow[]> {
   return repos().diffFoldRepo.getForWorktree(worktreePath);
 }
