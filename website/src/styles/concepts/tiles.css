@@ -64,25 +64,51 @@ body.ct-body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: color-mix(in srgb, var(--ct-surface) 78%, transparent);
-  backdrop-filter: saturate(1.6) blur(18px);
-  -webkit-backdrop-filter: saturate(1.6) blur(18px);
-  box-shadow: 0 6px 24px -10px rgb(var(--ct-shade) / calc(0.25 * var(--ct-sa)));
-  transform: translateY(-100%);
-  transition: transform 260ms ease;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 260ms ease, visibility 0s 260ms;
 }
 
 .ct-bar.is-shown {
-  transform: none;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 260ms ease;
+}
+
+/* The page's own surface, opaque behind the links and blurring what passes
+   under it, then fading out well below the bar so it never shows an edge. */
+.ct-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 112px;
+  z-index: -1;
+  background: var(--ct-surface) var(--ct-grain) 0 0 / 160px;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  --fade: linear-gradient(#000 0, #000 34px, rgba(0, 0, 0, 0.86) 54px, rgba(0, 0, 0, 0.4) 80px, transparent 112px);
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
+}
+
+.ct-bar a {
+  pointer-events: auto;
 }
 
 .ct-bar-logo {
   display: flex;
   align-items: center;
-  gap: 9px;
-  font-size: 17px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
+}
+
+.ct-bar-logo img {
+  height: 24px;
+  width: auto;
+}
+
+:root[data-theme='dark'] .ct-bar-logo--light,
+:root:not([data-theme='dark']) .ct-bar-logo--dark {
+  display: none;
 }
 
 .ct-bar nav {
@@ -90,6 +116,17 @@ body.ct-body {
   align-items: center;
   gap: 26px;
   font-size: 14px;
+}
+
+.ct-bar-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ct-bar-download svg {
+  width: 13px;
+  height: 13px;
 }
 
 /* ─── Grid ────────────────────────────────────────────────────────── */
@@ -1470,7 +1507,7 @@ body.ct-body {
   .ct-bar {
     padding: 0 18px;
   }
-  .ct-bar nav a:not(.ct-pill) {
+  .ct-bar nav a:not(.ct-bar-download) {
     display: none;
   }
   .ct-hero-copy {

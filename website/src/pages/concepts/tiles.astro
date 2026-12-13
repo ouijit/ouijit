@@ -55,14 +55,17 @@ const TRACKERS = [
   </script>
   <style set:html={darkScopeCss(":root[data-theme='dark'] .ct-dark")}></style>
 </head>
-<body class="ct-body">
+<body class="ct-body" id="top">
   <header class="ct-bar" data-bar>
-    <a class="ct-bar-logo" href="/"><img src="/assets/ouijit-app-icon.png" alt="" width="22" height="22" />Ouijit</a>
+    <a class="ct-bar-logo" href="#top" aria-label="Ouijit">
+      <img class="ct-bar-logo--light" src="/assets/ouijit-logo-dark.svg" alt="" width="114" height="24" />
+      <img class="ct-bar-logo--dark" src="/assets/ouijit-logo.svg" alt="" width="114" height="24" />
+    </a>
     <nav>
       <a href="/docs/">Docs</a>
       <a href="/changelog/">Changelog</a>
       <a href="https://github.com/ouijit/ouijit">GitHub</a>
-      <a class="glass-bevel relative border border-bezel ct-pill ct-pill--ink ct-pill--sm" href={DMG}>Download</a>
+      <a class="ct-bar-download" href={DMG}><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download</a>
     </nav>
   </header>
 
