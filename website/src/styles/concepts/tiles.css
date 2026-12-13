@@ -133,9 +133,6 @@ body.ct-body {
 .ct-recess,
 .ct-crop .ct-crop-media {
   border-radius: var(--ct-radius);
-  box-shadow:
-    0 1.4px 2.8px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
-    4.2px 8.4px 22.4px -4.2px rgb(var(--ct-shade) / calc(0.2 * var(--ct-sa)));
 }
 
 .ct-tile--dark {
@@ -315,12 +312,24 @@ body.ct-body {
   margin-top: 20px;
 }
 
+.ct-recess,
+.ct-crop .ct-crop-media,
 .ct-app-icon {
-  width: 64px;
-  height: 64px;
+  box-shadow:
+    0 1.4px 2.8px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
+    4.2px 8.4px 22.4px -4.2px rgb(var(--ct-shade) / calc(0.2 * var(--ct-sa)));
+}
+
+/* The icon as a card of its own shape. The PNG's squircle fills 623 of its
+   775px, inset 76px, and its corner meets a 22.5% radius, so the box crops
+   to the squircle and the bezel lands on the icon's own edge. */
+.ct-app-icon {
+  display: block;
+  width: 96px;
+  height: 96px;
   margin-bottom: 36px;
   border-radius: 22.5%;
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.14));
+  background: url('/assets/ouijit-app-icon.png') center / calc(100% * 775 / 623) border-box;
 }
 
 
