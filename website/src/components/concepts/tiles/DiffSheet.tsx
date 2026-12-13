@@ -64,13 +64,14 @@ function SheetFile({ file, tokens }: { file: DiffFile; tokens?: SheetToken[][][]
       <div className="ct-sheet-path">
         <span className="text-ink/35">{file.path.slice(0, cut + 1)}</span>
         <span className="text-ink/90">{file.path.slice(cut + 1)}</span>
+        {/* Beside the name in the app; at the right here, so it sits over its card. */}
         {file.path === HOT_PATH && (
-          <span className="ml-2.5 shrink-0 flex items-center gap-1 font-sans text-[10px] px-1 py-px rounded font-medium bg-git-light text-git">
+          <span className="ml-auto shrink-0 flex items-center gap-1 font-sans text-[10px] px-1 py-px rounded font-medium bg-git-light text-git">
             <Icon name="flame" className="!w-3 !h-3" />
             hotspot
           </span>
         )}
-        <span className="ml-auto">
+        <span className={file.path === HOT_PATH ? 'ml-3' : 'ml-auto'}>
           <span className="text-diff-added">+{file.additions}</span>
           {file.deletions > 0 && <span className="text-diff-removed"> −{file.deletions}</span>}
         </span>
