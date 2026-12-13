@@ -71,7 +71,7 @@ function card(p: Puck, status: TaskStatus, activity = p.activity, dot = p.status
     branch: `t-${p.n}`,
     createdAt: '2026-12-08T09:00:00Z',
   };
-  return <KanbanCardView task={task} isSelected={p.accent} connectedDisplays={[display(p.n, activity, dot)]} />;
+  return <KanbanCardView task={task} connectedDisplays={[display(p.n, activity, dot)]} />;
 }
 
 /**

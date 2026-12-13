@@ -596,11 +596,6 @@ body.ct-body {
     #262a31;
 }
 
-.ct-puck--accent .kanban-card {
-  box-shadow: inset 3px 0 0 0 var(--color-accent) !important;
-  border-radius: 20px 0 0 20px;
-}
-
 .ct-puck--accent .status-dot-fill {
   box-shadow: 0 0 6px 1px color-mix(in srgb, var(--color-accent) 80%, transparent),
     0 0 18px 4px color-mix(in srgb, var(--color-accent) 40%, transparent);
