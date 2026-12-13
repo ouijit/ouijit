@@ -1,0 +1,34 @@
+---
+import { DiffSheet } from './DiffSheet';
+
+/* Depth of field is the sheet rendered twice through one camera: a copy
+   blurred whole, and a sharp copy masked to the focal band. The sheet is
+   server HTML so the copies match; it must not hydrate or animate, or both
+   copies and the blur re-rasterize every frame. */
+const LAYERS = ['soft', 'sharp'] as const;
+---
+<section class="ct-tile ct-span-8 ct-review-plate" aria-hidden="true">
+  <div class="ct-plate-frame" data-plate-frame>
+    <div class="ct-plate-backdrop"></div>
+    {LAYERS.map((layer) => (
+      <div class:list={['ct-plate-dof', `ct-plate-dof--${layer}`]}>
+        <div class="ct-plate-plane"><DiffSheet /></div>
+      </div>
+    ))}
+    <div class="ct-plate-light"></div>
+    <div class="ct-grain ct-plate-grain"></div>
+  </div>
+</section>
+
+<script>
+  /* The camera was set on a 1440×900 frame; scale it to cover this one. */
+  const fit = (el: HTMLElement) => {
+    const { width, height } = el.getBoundingClientRect();
+    el.style.setProperty('--vs', String(Math.max(width / 1440, height / 900)));
+  };
+  const ro = new ResizeObserver((entries) => entries.forEach((e) => fit(e.target as HTMLElement)));
+  document.querySelectorAll<HTMLElement>('[data-plate-frame]').forEach((f) => {
+    fit(f);
+    ro.observe(f);
+  });
+</script>

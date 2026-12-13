@@ -650,10 +650,6 @@ body.ct-body {
   opacity: 0.6;
 }
 
-.ct-grain--soft {
-  opacity: 0.35;
-}
-
 /* ─── Small tiles with a vignette ─────────────────────────────────── */
 
 .ct-small {
@@ -735,44 +731,29 @@ body.ct-body {
   color: var(--ct-ink);
 }
 
-/* ─── Build: the softer echo of the showpiece ─────────────────────── */
+/* ─── Build: the worktree stack, straight on ─────────────────────── */
 
 .ct-build-macro {
   padding: 0;
   min-height: 600px;
-  perspective: 1600px;
-  perspective-origin: 20% 10%;
 }
 
 .ct-build-plane {
   position: absolute;
-  left: 10%;
-  top: 14%;
-  transform-origin: 0 0;
-  transform: rotateX(24deg) rotateY(-18deg) rotateZ(-6deg) scale(0.92);
+  left: 64px;
+  top: 140px;
 }
 
 .ct-build-plane .project-card {
   box-shadow:
-    inset 1px 1px 0 rgba(255, 255, 255, 0.08),
-    0 2px 0 rgba(0, 0, 0, 0.14),
-    0 20px 40px -10px rgba(10, 20, 60, 0.45) !important;
-}
-
-.ct-build-light {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  background:
-    radial-gradient(70% 60% at 12% 12%, rgba(255, 255, 255, 0.22), transparent 70%),
-    linear-gradient(200deg, transparent 50%, rgba(8, 14, 40, 0.32));
+    0 2px 4px rgba(0, 0, 0, 0.1),
+    0 18px 40px -8px rgba(10, 20, 60, 0.3),
+    0 60px 100px -30px rgba(10, 20, 60, 0.45) !important;
 }
 
 /* ─── Follow / Review media ───────────────────────────────────────── */
 
-.ct-follow,
-.ct-review {
+.ct-follow {
   padding: 0;
   min-height: 620px;
 }
@@ -785,8 +766,7 @@ body.ct-body {
   height: 640px;
 }
 
-.ct-follow-panel,
-.ct-diff-panel {
+.ct-follow-panel {
   height: 100%;
   box-shadow:
     0 2px 4px rgba(0, 0, 0, 0.1),
@@ -794,12 +774,243 @@ body.ct-body {
     0 60px 100px -30px rgba(10, 20, 60, 0.45) !important;
 }
 
-.ct-review-frame {
+/* ─── Review: the diff as a sheet, shot from overhead ─────────────── */
+
+.ct-review-plate {
+  padding: 0;
+  min-height: 620px;
+  --cx: 40%;
+  --cy: 44%;
+  --rx: 10deg;
+  --rz: -12deg;
+  --s: 1.3;
+  --lens: 2400px;
+  --lx: 12%;
+  --ly: 8%;
+  --lr: 80%;
+  --lf: 0.45;
+  --fa: 180deg;
+  --fat: 50%;
+  --fw: 30%;
+  --bf: 3.5px;
+  --vs: 1;
+
+  --bd: oklch(86% 0.05 206);
+  --bd-lit: oklch(96% 0.018 205);
+  --bd-deep: oklch(60% 0.08 212);
+  --ct-cast: color-mix(in oklab, color-mix(in oklab, var(--bd-deep), #000 45%) 46%, transparent);
+  --ct-cast-far: color-mix(in oklab, color-mix(in oklab, var(--bd-deep), #000 30%) 22%, transparent);
+  --ct-contact: color-mix(in oklab, color-mix(in oklab, var(--bd-deep), #000 60%) 55%, transparent);
+  --ct-side-lift: 30%;
+  --ct-rim: rgba(255, 255, 255, 0.95);
+  --ct-sheen-tint: rgba(255, 255, 255, 0.5);
+  background: var(--bd);
+}
+
+:root[data-theme='dark'] .ct-review-plate {
+  --bd: oklch(27% 0.05 212);
+  --bd-lit: oklch(40% 0.065 208);
+  --bd-deep: oklch(10% 0.02 215);
+  --ct-cast: rgba(0, 0, 0, 0.62);
+  --ct-cast-far: rgba(0, 0, 0, 0.4);
+  --ct-contact: rgba(0, 0, 0, 0.75);
+  --ct-side-lift: 0%;
+  --ct-rim: rgba(255, 255, 255, 0.2);
+  --ct-sheen-tint: rgba(255, 255, 255, 0.12);
+}
+
+.ct-plate-frame {
   position: absolute;
-  top: 64px;
-  left: 64px;
-  width: 1100px;
-  height: 640px;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* The seamless sweep: lit where the key light falls, the floor curving up
+   into the wall a little below center. */
+.ct-plate-backdrop {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, transparent 52%, color-mix(in oklab, var(--bd-deep) 10%, transparent) 64%, transparent 80%),
+    radial-gradient(calc(var(--lr) * 1.5) calc(var(--lr) * 1.3) at var(--lx) var(--ly), var(--bd-lit), var(--bd) 55%, color-mix(in oklab, var(--bd), var(--bd-deep) 55%) 120%);
+}
+
+.ct-plate-dof {
+  position: absolute;
+  inset: 0;
+  perspective: calc(var(--lens) * var(--vs));
+  perspective-origin: var(--cx) var(--cy);
+}
+
+.ct-plate-dof--soft {
+  filter: blur(calc(var(--bf) * var(--vs)));
+}
+
+.ct-plate-dof--sharp {
+  --m: linear-gradient(var(--fa), transparent calc(var(--fat) - var(--fw) * 3), #000 calc(var(--fat) - var(--fw)), #000 calc(var(--fat) + var(--fw)), transparent calc(var(--fat) + var(--fw) * 3));
+  -webkit-mask-image: var(--m);
+  mask-image: var(--m);
+}
+
+.ct-plate-frame *,
+.ct-plate-frame *::before,
+.ct-plate-frame *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+.ct-plate-plane {
+  position: absolute;
+  left: var(--cx);
+  top: var(--cy);
+  width: max-content;
+  zoom: calc(var(--s) * var(--vs));
+  transform: translate(-50%, -50%) rotateX(var(--rx)) rotateZ(var(--rz));
+}
+
+/* Falloff is the backdrop's own deep tone, so the sheet sinks into the same
+   color as the sweep behind it. */
+.ct-plate-light {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    calc(var(--lr) * 1.7) calc(var(--lr) * 1.5) at var(--lx) var(--ly),
+    transparent 18%,
+    color-mix(in oklab, var(--bd-deep) calc(var(--lf) * 55%), transparent) 70%,
+    color-mix(in oklab, var(--bd-deep) calc(var(--lf) * 100%), transparent) 110%
+  );
+}
+
+.ct-plate-light::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(calc(var(--lr) * 0.8) calc(var(--lr) * 0.7) at var(--lx) var(--ly), rgba(255, 255, 255, 0.14), transparent 70%);
+}
+
+.ct-plate-grain {
+  opacity: 0.5;
+}
+
+.ct-slab {
+  position: relative;
+  isolation: isolate;
+  background: var(--color-terminal-bg);
+  --ct-slab-side: var(--color-terminal-bg);
+}
+
+.ct-sheen {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  background: linear-gradient(150deg, var(--ct-sheen-tint), transparent 34%, transparent 66%, rgba(0, 0, 0, 0.07));
+  mix-blend-mode: soft-light;
+  box-shadow:
+    inset 1.5px 1.5px 0 var(--ct-rim),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.18),
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+}
+
+.ct-review-sheet {
+  position: relative;
+  width: 760px;
+}
+
+.ct-sheet {
+  overflow: hidden;
+  background: var(--color-diff-card, var(--color-terminal-bg));
+  padding-bottom: 12px;
+}
+
+.ct-sheet-file + .ct-sheet-file {
+  margin-top: 14px;
+  border-top: 1px solid color-mix(in srgb, var(--color-ink) 7%, transparent);
+}
+
+.ct-sheet-path {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 18px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-ink) 6%, transparent);
+}
+
+.ct-hunk {
+  padding: 6px 18px 6px 104px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: color-mix(in srgb, var(--color-ink) 35%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ct-line {
+  display: flex;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 24px;
+  color: var(--color-diff-fg);
+}
+
+.ct-line-no {
+  width: 44px;
+  padding-right: 8px;
+  text-align: right;
+  flex-shrink: 0;
+  color: color-mix(in srgb, var(--color-ink) 25%, transparent);
+  background: var(--color-terminal-inset);
+}
+
+.ct-line-sign {
+  width: 22px;
+  flex-shrink: 0;
+  text-align: center;
+}
+
+.ct-line-text {
+  white-space: pre;
+  overflow: hidden;
+  padding-right: 18px;
+}
+
+.ct-line--add { background: color-mix(in srgb, var(--color-diff-added) 11%, transparent); }
+.ct-line--add .ct-line-no { background: color-mix(in srgb, var(--color-diff-added) 14%, var(--color-terminal-inset)); }
+.ct-line--add .ct-line-sign { color: var(--color-diff-added); }
+.ct-line--del { background: color-mix(in srgb, var(--color-diff-removed) 9%, transparent); }
+.ct-line--del .ct-line-sign { color: var(--color-diff-removed); }
+
+/* The note sits on the sheet, not in it: its own shadow, its own angle. */
+.ct-pinned {
+  position: absolute;
+  top: 830px;
+  left: 170px;
+  width: 430px;
+  transform: rotate(-3.5deg);
+}
+
+.ct-note {
+  padding: 12px 16px 14px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--color-text-primary);
+  background: var(--color-terminal-surface);
+}
+
+.ct-note::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 14px;
+  bottom: 14px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--color-accent);
 }
 
 /* ─── CLI ─────────────────────────────────────────────────────────── */
@@ -1101,12 +1312,13 @@ body.ct-body {
   }
   .ct-build-macro,
   .ct-follow,
-  .ct-review {
+  .ct-review-plate {
     min-height: 420px;
   }
   .ct-build-plane {
-    transform: rotateX(28deg) rotateY(-16deg) rotateZ(-7deg) scale(0.62);
-    left: 6%;
+    left: 26px;
+    top: 90px;
+    zoom: 0.62;
   }
   .ct-vignette > * {
     zoom: 0.62;
@@ -1115,8 +1327,7 @@ body.ct-body {
     top: 26px;
     left: 26px;
   }
-  .ct-follow-frame,
-  .ct-review-frame {
+  .ct-follow-frame {
     top: 26px;
     left: 26px;
     transform: scale(0.62);

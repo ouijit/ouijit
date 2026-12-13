@@ -1,17 +1,13 @@
 import type { ReactNode } from 'react';
 import { TerminalCardView } from '../../../ouijit-ui/components/terminal/TerminalCardView';
 import { TerminalHeaderView, TerminalHeaderName } from '../../../ouijit-ui/components/terminal/TerminalHeaderView';
-import { KanbanCardView } from '../../../ouijit-ui/components/kanban/KanbanCardView';
 import { ChatView } from '../../../ouijit-ui/components/chat/ChatView';
 import { ChatTurns } from '../../../ouijit-ui/components/chat/ChatTurns';
 import { BranchLabel } from '../../demo/stackParts';
 import { SESSIONS } from '../../demo/buildSessions';
 import { KeyHint, PaletteRow } from '../../demo/paletteParts';
-import { MockDiffPanel } from '../../demo/MockPanels';
-import { HERO, ASK_PROMPT, STARTED_ALL, STARTED_SAID, CHAT_TITLE, FLAKY, RELEASE, nameOf, SPAWN } from '../../demo/heroStories';
+import { HERO, ASK_PROMPT, STARTED_ALL, STARTED_SAID, CHAT_TITLE, FLAKY, RELEASE, nameOf } from '../../demo/heroStories';
 import { heroFollowing } from '../../demo/heroScene';
-
-const noop = () => {};
 
 /** The app's floating panel: bevelled glass on terminal-bg. */
 function Panel({ children, className = '' }: { children: ReactNode; className?: string }) {
@@ -117,34 +113,6 @@ export function FollowScene() {
         followingOpen
         waiting={[{ id: 'ask1', asker: nameOf(RELEASE), command: 'npx playwright install chromium', sandboxed: true }]}
         composer={{ usage: { used: 24_000, window: 200_000 } }}
-      />
-    </Panel>
-  );
-}
-
-/* ─── Review: the diff of the double-spawn fix ───────────────────── */
-
-export function DiffScene() {
-  const diff = HERO.tasks[SPAWN].diff!;
-  return (
-    <Panel className="ct-diff-panel">
-      <div className="flex items-center gap-2 px-4 h-11 shrink-0 border-b border-ink/[0.06]">
-        <span className="font-mono text-xs font-medium text-ink/85 truncate">{nameOf(SPAWN)}</span>
-      </div>
-      <div className="relative flex-1 min-h-0 flex">
-        <MockDiffPanel fixture={diff} onClose={noop} />
-      </div>
-    </Panel>
-  );
-}
-
-/* ─── Harnesses ──────────────────────────────────────────────────── */
-
-export function TaskCardVignette() {
-  return (
-    <Panel className="ct-vignette-panel">
-      <KanbanCardView
-        task={{ taskNumber: 19, name: 'Copy a chat as Markdown', status: 'todo', createdAt: '2026-12-08T09:00:00Z' }}
       />
     </Panel>
   );

@@ -15,8 +15,8 @@ import {
   ComposerVignette,
   TerminalStack,
   FollowScene,
-  DiffScene,
 } from '../../components/concepts/tiles/Media';
+import ReviewPlate from '../../components/concepts/tiles/ReviewPlate.astro';
 import CliTile from '../../components/concepts/tiles/CliTile';
 import { darkScopeCss } from '../../components/concepts/tiles/darkScope';
 import '../../styles/global.css';
@@ -113,10 +113,8 @@ const AGENTS = [
     </section>
 
     <!-- Build -->
-    <section class="ct-tile ct-span-6 ct-wall ct-wall--soft ct-build-macro" aria-hidden="true">
+    <section class="ct-tile ct-span-6 ct-wall ct-build-macro" aria-hidden="true">
       <div class="ct-build-plane"><TerminalStack /></div>
-      <div class="ct-build-light"></div>
-      <div class="ct-grain ct-grain--soft"></div>
     </section>
     <section class="ct-tile ct-span-6 ct-text">
       <p class="ct-copy ct-copy--lg"><strong>Build in parallel.</strong> Starting a task cuts it a git worktree and a branch, so agents never work in each other's files.</p>
@@ -145,9 +143,7 @@ const AGENTS = [
     </section>
 
     <!-- Review -->
-    <section class="ct-tile ct-span-8 ct-wall ct-review" aria-hidden="true">
-      <div class="ct-review-frame"><DiffScene client:visible /></div>
-    </section>
+    <ReviewPlate />
     <section class="ct-tile ct-span-4 ct-text">
       <p class="ct-copy ct-copy--lg"><strong>Review in depth.</strong> Files that change often and are complicated are marked as hotspots on the diff you’re reviewing, read from the repository’s own history.</p>
       <div class="ct-points ct-points--stack">
