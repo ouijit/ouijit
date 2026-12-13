@@ -8,10 +8,10 @@ import { StatusDot } from '../../../ouijit-ui/components/terminal/StatusDot';
    box, up to the optical size of the source icons. A task
    passes through one on its way to the field. */
 const AGENTS = [
-  { name: 'Claude Code', y: 4.16, k: 1.05, logo: '/assets/agents/claude-code.svg' },
-  { name: 'Codex', y: 5.84, k: 1.3, logo: '/assets/agents/codex-mono.svg' },
-  { name: 'Pi', y: 7.52, k: 1.6, logo: '/assets/agents/pi.svg' },
-  { name: 'OpenCode', y: 9.2, k: 1.25, logo: '/assets/agents/opencode-mono.svg' },
+  { name: 'Claude Code', y: 4.13, k: 1.05, logo: '/assets/agents/claude-code.svg' },
+  { name: 'Codex', y: 5.87, k: 1.3, logo: '/assets/agents/codex-mono.svg' },
+  { name: 'Pi', y: 7.61, k: 1.6, logo: '/assets/agents/pi.svg' },
+  { name: 'OpenCode', y: 9.35, k: 1.25, logo: '/assets/agents/opencode-mono.svg' },
 ];
 
 /* One request fans down into tasks, three to a project, then every task fans
@@ -52,8 +52,8 @@ const stays = (cols: number) => [
 
 /* Where tasks come from: icons in a lane left of the field, at these rows. */
 const SOURCES = [
-  { key: 'linear', y: 0.8, svg: linearSvg, view: '0 0 24 24' },
-  { key: 'github', y: 2.48, svg: githubSvg, view: '0 0 24 24' },
+  { key: 'linear', y: 0.65, svg: linearSvg, view: '0 0 24 24' },
+  { key: 'github', y: 2.39, svg: githubSvg, view: '0 0 24 24' },
 ];
 const innerSvg = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)![1].replace(/<title>[\s\S]*?<\/title>|<style>[\s\S]*?<\/style>/g, '');
 
