@@ -14,18 +14,15 @@ const AGENTS = [
   { name: 'OpenCode', y: 9.35, k: 1.25, logo: '/assets/agents/opencode-mono.svg' },
 ];
 
-/* One request fans down into tasks, three to a project, then every task fans
-   out into parallel work: rows start a beat apart so the leading edge sweeps
-   down and right. Each dot runs the app's own indicators in turn, setting up,
+/* One request becomes a column of tasks, then every task spreads out into
+   parallel work: rows start at scattered moments and each has a ragged
+   leading edge moving right. Each dot runs the app's own indicators in turn, setting up,
    thinking, then unread, all on CSS delays computed here. */
 const ROWS = 10;
 const COLS = 19;
 const LAYOUTS = [19, 16, 9] as const;
 
-const DOWN = [0, 0.14, 0.24];
-const DOWN_STEP = 0.05;
 const OUT_AT = 0.8;
-const ROW_LAG = 0.22;
 const COL_STEP = 0.05;
 const SETUP = 0.36;
 const THINK = 0.8;
@@ -34,13 +31,19 @@ const LINGER = 1.6;
 const LINGER_SPREAD = 3.2;
 const ORBIT = 0.9;
 
-function appear(r: number, c: number): number {
-  if (c > 0) return OUT_AT + r * ROW_LAG + (c - 1) * COL_STEP;
-  return DOWN[r] ?? DOWN[2] + 0.2 + (r - 3) * DOWN_STEP;
-}
-
-/* A fixed scatter, so thinking times vary without the page changing per build. */
+/* A fixed scatter, so timings vary without the page changing per build. */
 const jitter = (r: number, c: number) => ((Math.sin(r * 12.9898 + c * 78.233) * 43758.5453) % 1 + 1) % 1;
+
+/* Rows don't start top to bottom: each row gets its own start somewhere in
+   ROW_SPREAD, then spreads to the right, and every task is a little early or
+   late within START_SPREAD, the way thinking times vary. */
+const ROW_SPREAD = 1.9;
+const START_SPREAD = 0.7;
+const rowStart = (r: number) => jitter(r + 71, 5) * ROW_SPREAD;
+function appear(r: number, c: number): number {
+  if (c === 0) return rowStart(r) * 0.45 + jitter(r + 7, 91) * 0.2;
+  return OUT_AT + rowStart(r) + (c - 1) * COL_STEP + jitter(r + 11, c + 43) * START_SPREAD;
+}
 
 /* The few cells near each layout's far edge that are still working when the rest settle. */
 const stays = (cols: number) => [
