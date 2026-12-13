@@ -56,7 +56,7 @@ const TRACKERS = [
       if (hero && hero !== 'e') document.documentElement.dataset.hero = hero;
     })();
   </script>
-  <style set:html={darkScopeCss('.ct-dark')}></style>
+  <style set:html={darkScopeCss(":root[data-theme='dark'] .ct-dark")}></style>
 </head>
 <body class="ct-body">
   <header class="ct-bar" data-bar>

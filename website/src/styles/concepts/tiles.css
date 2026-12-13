@@ -701,6 +701,84 @@ body.ct-body {
   opacity: 0.6;
 }
 
+/* The same shot in daylight. With no rim light to find the pucks' edges,
+   their slabs and warm shadows carry the depth. */
+:root[data-theme='light'] .ct-macro {
+  color: #1b1915;
+  --ct-ink: #1b1915;
+  --ct-gray: #57524b;
+  --ct-quiet: rgb(var(--ct-shade) / 0.07);
+  background: oklch(89% 0.017 75);
+}
+
+:root[data-theme='light'] .ct-plane-surface {
+  background: radial-gradient(90% 70% at 12% 30%, #f7f3ec, #e8e1d6 55%, #dbd2c4);
+  box-shadow:
+    inset 1px 1px 0 #fff,
+    inset -1px -1px 0 rgba(92, 70, 44, 0.12),
+    0 2px 0 #ddd5c9,
+    0 4px 0 #d3cabd,
+    0 30px 60px rgba(70, 50, 30, 0.38);
+}
+
+:root[data-theme='light'] .ct-plane-lights span {
+  background: #ddd7ce;
+  box-shadow: inset 0 1px 1px rgba(92, 70, 44, 0.22), 0 1px 0 #fff;
+}
+
+:root[data-theme='light'] .ct-puck-board .kanban-column > div:first-child span {
+  color: #8c857b;
+}
+
+:root[data-theme='light'] .ct-puck {
+  --color-status-ready: #aaa398;
+  --color-status-thinking: #6f6a63;
+  background:
+    linear-gradient(140deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.2) 45%, rgba(92, 70, 44, 0.06)),
+    #fbfaf7;
+  box-shadow:
+    0 2px 0 #e2dbd0,
+    0 3px 0 #dbd3c7,
+    0 4px 0 #d4ccbf,
+    0 5px 0 #cdc4b6,
+    0 6px 0 #c6bcae,
+    0 8px 6px rgba(80, 58, 34, 0.34),
+    0 24px 38px rgba(70, 50, 30, 0.36);
+}
+
+:root[data-theme='light'] .ct-puck--accent {
+  --color-status-ready: var(--color-accent);
+}
+
+:root[data-theme='light'] .ct-puck .kanban-card-name {
+  color: #1d1d1f !important;
+}
+
+:root[data-theme='light'] .ct-puck .kanban-card > .flex-col > div {
+  background: rgba(92, 70, 44, 0.06);
+  box-shadow:
+    inset 0 1px 3px rgba(92, 70, 44, 0.16),
+    inset 1px 0 3px -1px rgba(92, 70, 44, 0.1),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.8);
+}
+
+:root[data-theme='light'] .ct-puck--accent .status-dot-fill {
+  box-shadow: none;
+}
+
+/* Lit from the near-left as in the dark shot, settling to the surface where
+   the copy sits and to a deeper warm tone in the far corner. */
+:root[data-theme='light'] .ct-macro-light {
+  background:
+    linear-gradient(180deg, oklch(89% 0.017 75) 0%, oklch(89% 0.017 75 / 0.94) 22%, oklch(89% 0.017 75 / 0.4) 46%, transparent 64%),
+    radial-gradient(120% 95% at 8% 92%, transparent 0%, rgba(80, 58, 34, 0.1) 40%, rgba(80, 58, 34, 0.3) 78%, rgba(70, 50, 30, 0.44) 100%);
+}
+
+:root[data-theme='light'] .ct-macro-light::after {
+  background: radial-gradient(60% 55% at 16% 76%, rgba(255, 251, 244, 0.75), transparent 70%);
+  mix-blend-mode: soft-light;
+}
+
 /* ─── Small tiles with a vignette ─────────────────────────────────── */
 
 .ct-small {
