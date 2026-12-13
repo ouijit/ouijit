@@ -21,13 +21,14 @@
   position: relative;
   padding-left: calc(var(--lane) * var(--pitch));
   --pitch: min(40px, (100cqw - 438px) / 25);
+  justify-self: end;
   pointer-events: none;
 }
 
 .ct-fan-field {
   display: grid;
-  grid-template-columns: repeat(22, var(--pitch));
-  grid-template-rows: repeat(4, var(--pitch) var(--pitch) var(--pitch) 0);
+  grid-template-columns: repeat(19, var(--pitch));
+  grid-template-rows: repeat(10, var(--pitch));
   justify-content: start;
   pointer-events: none;
   user-select: none;
@@ -156,13 +157,13 @@
 /* The few still working once the rest settle: thinking from their turn on.
    Each layout has its own, at its own far edge. */
 @media (min-width: 1101px) {
-  .ct-fan.is-playing .ct-fan-stay-22 .ct-fan-think {
+  .ct-fan.is-playing .ct-fan-stay-19 .ct-fan-think {
     animation: ct-fan-on 0.01s linear var(--think-at) forwards;
   }
-  .ct-fan.is-playing .ct-fan-stay-22 .ct-fan-done {
+  .ct-fan.is-playing .ct-fan-stay-19 .ct-fan-done {
     animation: none;
   }
-  .ct-fan .ct-fan-stay-22 .status-dot-grid > span {
+  .ct-fan .ct-fan-stay-19 .status-dot-grid > span {
     animation-iteration-count: infinite;
   }
 }
@@ -227,11 +228,12 @@
   }
   .ct-fan-stage {
     --pitch: min(40px, 100cqw / 19);
+    justify-self: start;
   }
   .ct-fan-field {
     grid-template-columns: repeat(16, var(--pitch));
   }
-  .ct-fan-in-22 {
+  .ct-fan-in-19 {
     display: none;
   }
 }

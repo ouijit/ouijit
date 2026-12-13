@@ -6,19 +6,19 @@ import { StatusDot } from '../../../ouijit-ui/components/terminal/StatusDot';
 /* The agents a task can run: a second column in the lane, between the
    sources and the field, staggered against them. A task passes through one. */
 const AGENTS = [
-  { name: 'Claude Code', y: 2.4, logo: '/assets/agents/claude-code.svg' },
-  { name: 'Codex', y: 4.8, logo: '/assets/agents/codex-mono.svg' },
-  { name: 'Pi', y: 7.2, logo: '/assets/agents/pi.svg' },
-  { name: 'OpenCode', y: 9.6, logo: '/assets/agents/opencode-mono.svg' },
+  { name: 'Claude Code', y: 1.4, logo: '/assets/agents/claude-code.svg' },
+  { name: 'Codex', y: 3.8, logo: '/assets/agents/codex-mono.svg' },
+  { name: 'Pi', y: 6.2, logo: '/assets/agents/pi.svg' },
+  { name: 'OpenCode', y: 8.6, logo: '/assets/agents/opencode-mono.svg' },
 ];
 
 /* One request fans down into tasks, three to a project, then every task fans
    out into parallel work: rows start a beat apart so the leading edge sweeps
    down and right. Each dot runs the app's own indicators in turn, setting up,
    thinking, then unread, all on CSS delays computed here. */
-const ROWS = 12;
-const COLS = 22;
-const LAYOUTS = [22, 16, 9] as const;
+const ROWS = 10;
+const COLS = 19;
+const LAYOUTS = [19, 16, 9] as const;
 
 const DOWN = [0, 0.14, 0.24];
 const DOWN_STEP = 0.05;
@@ -42,18 +42,18 @@ const jitter = (r: number, c: number) => ((Math.sin(r * 12.9898 + c * 78.233) * 
 
 /* The few cells near each layout's far edge that are still working when the rest settle. */
 const stays = (cols: number) => [
-  [11, cols - 1],
-  [11, cols - 3],
-  [10, cols - 2],
-  [8, cols - 1],
+  [ROWS - 1, cols - 1],
+  [ROWS - 1, cols - 3],
+  [ROWS - 2, cols - 2],
+  [ROWS - 4, cols - 1],
 ];
 
 /* Where tasks come from: icons in a lane left of the field, at these rows. */
 const SOURCES = [
   /* Chat is Ouijit's own, so it wears the Ouijit mark. */
-  { key: 'chat', y: 3.6, logo: '/assets/ouijit-mark-open.svg' },
-  { key: 'linear', y: 6, svg: linearSvg, view: '0 0 24 24' },
-  { key: 'github', y: 8.4, svg: githubSvg, view: '0 0 24 24' },
+  { key: 'chat', y: 2.6, logo: '/assets/ouijit-mark-open.svg' },
+  { key: 'linear', y: 5, svg: linearSvg, view: '0 0 24 24' },
+  { key: 'github', y: 7.4, svg: githubSvg, view: '0 0 24 24' },
 ];
 const innerSvg = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)![1].replace(/<title>[\s\S]*?<\/title>|<style>[\s\S]*?<\/style>/g, '');
 
@@ -73,7 +73,7 @@ for (let r = 0; r < ROWS; r++) {
       sandboxed: jitter(r + 53, c + 29) < 0.25,
       cls: [`ct-fan-in-${narrowest}`, ...stay.map((n) => `ct-fan-stay-${n}`)],
       style: [
-        `grid-area: ${r + Math.floor(r / 3) + 1} / ${c + 1}`,
+        `grid-area: ${r + 1} / ${c + 1}`,
         `--at: ${at.toFixed(2)}s`,
         `--think-at: ${(at + SETUP).toFixed(2)}s`,
         `--think: ${think.toFixed(2)}s`,
