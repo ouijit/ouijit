@@ -27,7 +27,7 @@ function buildTurndown() {
   turndown.remove('script');
   // The page-action buttons are chrome, not content.
   turndown.addRule('drop-docs-actions', {
-    filter: (node) => node.nodeType === 1 && /\bdocs-actions\b/.test(node.getAttribute?.('class') ?? ''),
+    filter: (node) => node.nodeType === 1 && /\bct-docs-actions\b/.test(node.getAttribute?.('class') ?? ''),
     replacement: () => '',
   });
   // A tab's panels are hidden but for one; Markdown has room for all of them, each under its tab's name.
@@ -47,8 +47,8 @@ function absoluteUrls(markdown) {
 }
 
 function extractContent(html) {
-  const match = html.match(/<main class="docs-content">([\s\S]*?)<\/main>/);
-  if (!match) throw new Error('No <main class="docs-content"> found');
+  const match = html.match(/<main class="ct-docs-main">([\s\S]*?)<\/main>/);
+  if (!match) throw new Error('No <main class="ct-docs-main"> found');
   return match[1];
 }
 

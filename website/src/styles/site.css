@@ -772,10 +772,19 @@ body.ct-body {
   color: var(--ct-ink);
 }
 
+/* Chrome breaks after a hyphen, splitting flags like --run-hook; phones
+   keep the break so long paths can't push the page sideways. */
+@media (min-width: 761px) {
+  .ct-prose :not(pre) > code {
+    white-space: nowrap;
+  }
+}
+
 /* Code is a screen: a lifted card, like the product shots. */
 .ct-prose pre {
   position: relative;
   margin: 0 0 22px;
+  border: 1px solid var(--color-bezel);
   border-radius: var(--ct-radius);
   background: var(--ct-surface);
   overflow: hidden;
@@ -818,6 +827,10 @@ body.ct-body {
   vertical-align: top;
 }
 
+.ct-prose td code {
+  white-space: nowrap;
+}
+
 .ct-prose th {
   font-weight: 500;
   color: var(--ct-ink);
@@ -828,13 +841,10 @@ body.ct-body {
   height: auto;
 }
 
+/* The captures carry the window's own shadow in a transparent margin. */
 .ct-prose img.docs-screenshot {
   width: 100%;
   margin: 8px 0 28px;
-  border-radius: var(--ct-radius);
-  box-shadow:
-    0 1.4px 2.8px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
-    4.2px 8.4px 22.4px -4.2px rgb(var(--ct-shade) / calc(0.2 * var(--ct-sa)));
 }
 
 /* ─── Docs ────────────────────────────────────────────────────────── */
