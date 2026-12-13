@@ -1684,14 +1684,6 @@ body.ct-body {
   color: var(--ct-gray);
 }
 
-.ct-phrase-note {
-  padding-left: 2ch;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--ct-gray);
-}
-
 .ct-phrase-does {
   min-width: 0;
 }

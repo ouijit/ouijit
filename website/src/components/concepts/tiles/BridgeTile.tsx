@@ -22,8 +22,6 @@ import { CHAT_TITLE, HERO, PLAN, PREVIEW, PROJECT, SPAWN, HERO_NUMBERS, FLAKY, n
 interface Phrase {
   say: string;
   runs: string[];
-  /** A plain line under the command, for what the command alone does not say. */
-  note?: string;
   does: ReactNode;
 }
 
@@ -134,7 +132,6 @@ const PHRASES: Phrase[] = [
   {
     say: 'Take me to the fix for the double spawn.',
     runs: ['ouijit link diff src/services/taskStartService.ts:403'],
-    note: 'It replies with a link. Click it and the diff opens on that line.',
     does: (
       <Piece height={262} className="ct-phrase-diff">
         <MockDiffPanel fixture={FIX} compact onClose={() => {}} />
@@ -144,7 +141,6 @@ const PHRASES: Phrase[] = [
   {
     say: 'Split the 1.12 list into tasks and start them.',
     runs: [`ouijit task create-and-start "${nameOf(HERO_NUMBERS[0])}"`],
-    note: 'And three more.',
     does: (
       <Piece className="pt-3 pb-1.5">
         <ManagedTasks items={STARTED} open />
@@ -187,7 +183,6 @@ const PHRASES: Phrase[] = [
       `ouijit task bulk-set-status in_review ${HERO_NUMBERS.filter((n) => n !== FLAKY).join(' ')} --run-hook`,
       `ouijit panel open markdown ${PLAN.filename}`,
     ],
-    note: 'Then it keeps going on its own. Tasks in review run the script you set for that step, and the agent that got the failures reports back when they pass.',
     does: (
       <div className="flex flex-col gap-3">
         <Piece className="pt-3 pb-1.5">
@@ -234,7 +229,6 @@ export default function BridgeTile() {
             {p.runs.map((line) => (
               <code key={line}>{line}</code>
             ))}
-            {p.note && <span className="ct-phrase-note">{p.note}</span>}
           </div>
           <div className="ct-phrase-does" inert>
             {p.does}
