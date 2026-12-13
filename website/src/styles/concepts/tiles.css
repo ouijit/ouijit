@@ -1391,11 +1391,6 @@ body.ct-body {
   pointer-events: none;
 }
 
-.ct-palette .ct-crop-media > * {
-  width: 820px;
-  zoom: 1.15;
-}
-
 .ct-sandbox .ct-crop-media > * {
   zoom: 1.1;
 }
@@ -1582,7 +1577,6 @@ body.ct-body {
     margin: 32px calc(-1 * var(--ct-pad)) 0;
     padding: 32px 0 0 28px;
   }
-  .ct-palette .ct-crop-media > *,
   .ct-sandbox .ct-crop-media > * {
     zoom: 0.8;
   }
