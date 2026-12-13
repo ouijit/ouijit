@@ -2,7 +2,9 @@
 
 .ct-fan {
   display: grid;
-  grid-template-columns: minmax(0, 370px) minmax(0, 1fr);
+  /* The field takes the width its dots need; the copy gets the rest, never
+     less than the 370px the pitch is sized around. */
+  grid-template-columns: minmax(370px, 1fr) auto;
   align-items: center;
   gap: 56px;
   min-height: 640px;
@@ -11,6 +13,7 @@
 }
 
 .ct-fan-copy {
+  max-width: 660px;
   display: flex;
   flex-direction: column;
   gap: 40px;
