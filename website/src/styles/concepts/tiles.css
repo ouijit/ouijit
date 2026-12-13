@@ -1402,17 +1402,58 @@ body.ct-body {
 
 /* ─── Closing ─────────────────────────────────────────────────────── */
 
+/* The close runs the full width: the mark and a large line on the left, the
+   downloads set against its baseline on the right. */
 .ct-closing {
-  min-height: 520px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
+  min-height: 460px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: 1fr auto auto;
+  column-gap: 64px;
+  align-items: end;
+}
+
+.ct-closing > :first-child {
+  grid-area: 1 / 1 / 2 / 3;
+  align-self: start;
+}
+
+.ct-closing .ct-h1 {
+  grid-area: 2 / 1 / 4 / 2;
+  font-size: clamp(48px, 7.4vw, 112px);
+  line-height: 0.98;
+  letter-spacing: -0.045em;
 }
 
 .ct-closing .ct-actions {
-  justify-content: center;
+  grid-area: 2 / 2;
+  margin-top: 0;
+  justify-content: flex-end;
+}
+
+.ct-closing .ct-fine {
+  grid-area: 3 / 2;
+  max-width: 26em;
+  margin-left: auto;
+  text-align: right;
+}
+
+@media (max-width: 900px) {
+  .ct-closing {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 0;
+  }
+  .ct-closing .ct-actions {
+    margin-top: 30px;
+    justify-content: flex-start;
+  }
+  .ct-closing .ct-fine {
+    margin-left: 0;
+    text-align: left;
+  }
 }
 
 /* ─── Footer ──────────────────────────────────────────────────────── */
