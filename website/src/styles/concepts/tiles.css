@@ -340,6 +340,13 @@ body.ct-body {
   background: url('/assets/ouijit-app-icon.png') center / calc(100% * 775 / 623) border-box;
 }
 
+:root[data-theme='light'] .ct-app-icon {
+  background:
+    radial-gradient(90% 80% at 22% 14%, rgba(255, 255, 255, 0.06), transparent 65%),
+    linear-gradient(rgba(232, 232, 255, 0.04), rgba(232, 232, 255, 0.04)),
+    url('/assets/ouijit-app-icon.png') center / calc(100% * 775 / 623) border-box;
+}
+
 :root[data-theme='light'] .ct-app-icon::before {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.2),
