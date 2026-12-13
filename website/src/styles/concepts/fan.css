@@ -129,10 +129,10 @@
 
 .ct-fan-source {
   position: absolute;
-  left: calc(0.6 * var(--pitch) - 11.5px);
-  top: calc(var(--y) * var(--pitch) - 11.5px);
-  width: 23px;
-  height: 23px;
+  left: calc(0.6 * var(--pitch) - 10px);
+  top: calc(var(--y) * var(--pitch) - 10px);
+  width: 20px;
+  height: 20px;
   color: var(--ct-gray);
 }
 
@@ -266,10 +266,10 @@
    of their marks, without the app-icon tile behind them. */
 .ct-fan-agent {
   position: absolute;
-  left: calc(0.6 * var(--pitch) - 11.5px);
-  top: calc(var(--y) * var(--pitch) - 11.5px);
-  width: 23px;
-  height: 23px;
+  left: calc(0.6 * var(--pitch) - 10px);
+  top: calc(var(--y) * var(--pitch) - 10px);
+  width: 20px;
+  height: 20px;
   background-color: var(--ct-gray);
   scale: var(--k, 1);
   -webkit-mask: var(--logo) center / contain no-repeat;
