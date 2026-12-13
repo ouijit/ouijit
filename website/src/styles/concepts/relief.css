@@ -1,11 +1,13 @@
-/* Relief skin (?skin=relief, ?skin=relief-deep): the page is one soft
-   surface lit from the top left. Copy sits flush on it; only the product
-   screens (ct-recess sections, and the media of the ⌘K and sandbox sections)
-   are pressed into it as dishes. Without data-skin none of this applies. */
+/* Relief skins: the page is one soft surface lit from the top left, with
+   the copy flush on it. Only the product screens (ct-recess sections, and
+   the media of the ⌘K and sandbox sections) leave it: ?skin=relief and
+   relief-deep press them in as dishes, ?skin=raised and raised-deep lift
+   them off as slabs. Without data-skin none of this applies. */
 
-:root[data-skin^='relief'] {
+:root[data-skin] {
   --rl-surface: oklch(95% 0.011 78);
   --rl-hi: rgba(255, 255, 255, 0.75);
+  --rl-lit: rgba(255, 255, 255, 0.85);
   /* Shadow color as channels from the surface's own hue, so each shadow
      sets only its alpha; --rl-sa scales them for the darker material. */
   --rl-shade: 92 70 44;
@@ -28,7 +30,7 @@
   --ct-quiet: rgb(var(--rl-shade) / 0.07);
 }
 
-:root[data-skin='relief-deep'] {
+:root[data-skin$='-deep'] {
   --rl-depth: 30px;
   --rl-feather: 20px;
   --rl-round: 44px;
@@ -36,9 +38,10 @@
   --ct-gap: 26px;
 }
 
-:root[data-skin^='relief'][data-theme='dark'] {
+:root[data-skin][data-theme='dark'] {
   --rl-surface: oklch(26.5% 0.004 270);
   --rl-hi: rgba(255, 255, 255, 0.06);
+  --rl-lit: rgba(255, 255, 255, 0.09);
   --rl-shade: 6 6 8;
   --rl-sa: 2.6;
   --rl-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.04 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
@@ -48,8 +51,8 @@
   --ct-quiet: rgba(255, 255, 255, 0.07);
 }
 
-:root[data-skin^='relief'],
-:root[data-skin^='relief'] .ct-body {
+:root[data-skin],
+:root[data-skin] .ct-body {
   background-color: var(--rl-surface);
   background-image: var(--rl-grain);
   background-size: 160px;
@@ -57,7 +60,7 @@
 
 /* ─── Flush: sections without a screen are just the surface ─────── */
 
-:root[data-skin^='relief'] .ct-tile:not(.ct-recess) {
+:root[data-skin] .ct-tile:not(.ct-recess) {
   background: transparent;
   border-radius: 0;
 }
@@ -74,20 +77,20 @@
     calc(var(--rl-depth) * 0.3) calc(var(--rl-depth) * 0.4) calc(var(--rl-depth) * 1.6) calc(var(--rl-depth) * -0.6) var(--rl-hi);
 }
 
-:root[data-skin^='relief'] .ct-recess.ct-wall,
-:root[data-skin^='relief'] .ct-crop .ct-crop-media {
+:root[data-skin] .ct-recess.ct-wall,
+:root[data-skin] .ct-crop .ct-crop-media {
   background-color: var(--rl-surface);
   background-image: var(--rl-grain);
   background-size: 160px;
 }
 
-:root[data-skin^='relief'] .ct-review-plate {
+:root[data-skin] .ct-review-plate {
   --bd: var(--rl-surface);
   --bd-lit: oklch(97% 0.008 78);
   --bd-deep: oklch(55% 0.035 64);
 }
 
-:root[data-skin^='relief'][data-theme='dark'] .ct-review-plate {
+:root[data-skin][data-theme='dark'] .ct-review-plate {
   --bd-lit: oklch(30% 0.004 270);
   --bd-deep: oklch(8% 0.004 270);
 }
@@ -110,8 +113,38 @@
     inset 0 0 var(--rl-feather) calc(var(--rl-feather) * 0.15) var(--rl-surface);
 }
 
-/* The ⌘K and sandbox media get a dish of their own beside their copy. */
-:root[data-skin^='relief'] .ct-crop .ct-crop-media {
+/* Raised: the same screens as slabs lifted off the surface, lit along the
+   top-left edge and casting a long soft shadow to the bottom right. */
+:root[data-skin^='raised'] .ct-recess,
+:root[data-skin^='raised'] .ct-crop .ct-crop-media {
+  border-radius: var(--rl-round);
+  box-shadow:
+    0 1px 2px rgb(var(--rl-shade) / calc(0.12 * var(--rl-sa))),
+    calc(var(--rl-depth) * 0.5) calc(var(--rl-depth) * 0.8) calc(var(--rl-depth) * 2.4) calc(var(--rl-depth) * -0.4) rgb(var(--rl-shade) / calc(0.16 * var(--rl-sa))),
+    calc(var(--rl-depth) * 1.5) calc(var(--rl-depth) * 2.5) calc(var(--rl-depth) * 6) calc(var(--rl-depth) * -1) rgb(var(--rl-shade) / calc(0.13 * var(--rl-sa)));
+}
+
+:root[data-skin^='raised'] .ct-recess::before,
+:root[data-skin^='raised'] .ct-crop .ct-crop-media::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow:
+    inset calc(var(--rl-depth) * 0.2) calc(var(--rl-depth) * 0.3) calc(var(--rl-depth) * 1) calc(var(--rl-depth) * -0.2) var(--rl-lit),
+    inset calc(var(--rl-depth) * -0.2) calc(var(--rl-depth) * -0.3) calc(var(--rl-depth) * 1) calc(var(--rl-depth) * -0.2) rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa)));
+}
+
+/* A dark screen catches less light along its edge. */
+:root[data-skin^='raised'] .ct-tile--dark {
+  --rl-lit: rgba(255, 255, 255, 0.14);
+}
+
+/* The ⌘K and sandbox media get a dish or slab of their own beside their
+   copy. */
+:root[data-skin] .ct-crop .ct-crop-media {
   top: 24px;
   right: 0;
   bottom: 24px;
@@ -121,7 +154,7 @@
 }
 
 @media (max-width: 760px) {
-  :root[data-skin^='relief'] .ct-crop .ct-crop-media {
+  :root[data-skin] .ct-crop .ct-crop-media {
     inset: auto;
     margin: 32px calc(-1 * var(--ct-pad)) 0;
     padding: 32px 0 0 28px;
@@ -130,14 +163,14 @@
 
 /* The dark theme's outline separates the icon from the flat page's black
    tiles; on the graphite surface it reads as a border. */
-:root[data-skin^='relief'] .ct-app-icon {
+:root[data-skin] .ct-app-icon {
   box-shadow: none;
   outline: 0;
 }
 
 /* ─── Keys ────────────────────────────────────────────────────────── */
 
-:root[data-skin^='relief'] .ct-pill {
+:root[data-skin] .ct-pill {
   border-radius: 12px;
   background-color: var(--rl-surface);
   background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.4), transparent 75%);
@@ -150,36 +183,36 @@
   transition: box-shadow 120ms ease, transform 120ms ease;
 }
 
-:root[data-skin^='relief'][data-theme='dark'] .ct-pill:not(.ct-pill--ink) {
+:root[data-skin][data-theme='dark'] .ct-pill:not(.ct-pill--ink) {
   background-color: oklch(30% 0.004 270);
   background-image: none;
 }
 
-:root[data-skin^='relief'] .ct-pill--ink {
+:root[data-skin] .ct-pill--ink {
   background-color: var(--color-accent);
   background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.08), transparent 70%);
   color: var(--color-accent-ink) !important;
 }
 
-:root[data-skin^='relief'] .ct-pill:hover {
+:root[data-skin] .ct-pill:hover {
   opacity: 1;
 }
 
-:root[data-skin^='relief'] .ct-pill:active {
+:root[data-skin] .ct-pill:active {
   transform: translateY(1px);
   box-shadow:
     inset 1px 2px 5px rgb(var(--rl-shade) / calc(0.2 * var(--rl-sa))),
     0 0 1px rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa)));
 }
 
-:root[data-skin^='relief'] .ct-pill--ink:active {
+:root[data-skin] .ct-pill--ink:active {
   box-shadow:
     inset 1px 2px 5px rgba(0, 0, 0, 0.28),
     0 0 1px rgb(var(--rl-shade) / 0.2);
 }
 
 /* The CLI's own keys sit on its dark screen. */
-:root[data-skin^='relief'] .ct-tile--dark .ct-pill {
+:root[data-skin] .ct-tile--dark .ct-pill {
   background: rgba(255, 255, 255, 0.08);
   color: #c9c9ce !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -187,7 +220,7 @@
 
 /* ─── Bar ─────────────────────────────────────────────────────────── */
 
-:root[data-skin^='relief'] .ct-bar {
+:root[data-skin] .ct-bar {
   border-bottom: 0;
   box-shadow: 0 6px 24px -10px rgb(var(--rl-shade) / calc(0.25 * var(--rl-sa)));
 }

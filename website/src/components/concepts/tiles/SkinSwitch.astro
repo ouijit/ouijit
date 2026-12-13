@@ -1,11 +1,13 @@
 ---
 /* Review tool: flips /concepts/tiles between its flat tiles and the relief
-   skins, keeping ?skin= in the URL. Remove this component and its one use to
-   retire it. */
+   skins, recessed and raised, keeping ?skin= in the URL. Remove this
+   component and its one use to retire it. */
 const SKINS = [
   { id: '', label: 'Flat' },
   { id: 'relief', label: 'Relief' },
   { id: 'relief-deep', label: 'Deep' },
+  { id: 'raised', label: 'Raised' },
+  { id: 'raised-deep', label: 'Raised deep' },
 ];
 ---
 <div class="ct-skin-switch" role="group" aria-label="Tile skin">

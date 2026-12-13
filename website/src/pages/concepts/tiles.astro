@@ -56,7 +56,7 @@ const TRACKERS = [
       const hero = params.get('hero');
       if (hero) document.documentElement.dataset.hero = hero;
       const skin = params.get('skin');
-      if (skin === 'relief' || skin === 'relief-deep') document.documentElement.dataset.skin = skin;
+      if (['relief', 'relief-deep', 'raised', 'raised-deep'].includes(skin)) document.documentElement.dataset.skin = skin;
     })();
   </script>
   <style set:html={darkScopeCss('.ct-dark')}></style>
