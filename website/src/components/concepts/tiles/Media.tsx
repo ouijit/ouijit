@@ -1,10 +1,22 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { TerminalCardView } from '../../../ouijit-ui/components/terminal/TerminalCardView';
 import { TerminalHeaderView, TerminalHeaderName } from '../../../ouijit-ui/components/terminal/TerminalHeaderView';
 import { ChatView } from '../../../ouijit-ui/components/chat/ChatView';
 import { BranchLabel } from '../../demo/stackParts';
 import type { FollowedFixture } from '../../../ouijit-ui/components/chat/types';
-import { HERO, ASK_PROMPT, STARTED_ALL, STARTED_SAID, CHAT_TITLE, SPAWN, FLAKY, RELEASE, README, PROJECT, nameOf } from '../../demo/heroStories';
+import {
+  HERO,
+  ASK_PROMPT,
+  STARTED_ALL,
+  STARTED_SAID,
+  CHAT_TITLE,
+  SPAWN,
+  FLAKY,
+  RELEASE,
+  README,
+  PROJECT,
+  nameOf,
+} from '../../demo/heroStories';
 
 /** The app's floating panel: bevelled glass on terminal-bg. */
 function Panel({ children, className = '' }: { children: ReactNode; className?: string }) {
@@ -24,7 +36,8 @@ function Panel({ children, className = '' }: { children: ReactNode; className?: 
    one after the other with Chat saying what changed, then a third stops to
    ask for a command outside its sandbox. It holds there, waiting on you. */
 const FOLLOWED = [SPAWN, FLAKY, RELEASE, README];
-const BEATS = [1500, 1900, 2100];
+const BEATS = [1600, 2400, 2600];
+const EASE = 'cubic-bezier(0.45, 0, 0.25, 1)';
 const REPORTS = [HERO.homeNodes[3], HERO.homeNodes[4]];
 const DONE_AT: Record<number, number> = { [SPAWN]: 1, [FLAKY]: 2 };
 
@@ -35,6 +48,43 @@ export function FollowScene() {
     if (beat >= BEATS.length) return;
     const t = window.setTimeout(() => setBeat(beat + 1), BEATS[beat]);
     return () => clearTimeout(t);
+  }, [beat]);
+
+  /* What a beat adds grows into place instead of appearing: a new message
+     opens from no height, and the ask's row opens from 0fr, so the chat's own
+     pinning scrolls everything above it up smoothly, frame by frame. */
+  const root = useRef<HTMLDivElement>(null);
+  const seen = useRef<WeakSet<Element> | null>(null);
+  useLayoutEffect(() => {
+    if (!root.current) return;
+    const all = [...root.current.querySelectorAll('.chat-scrollable *, [data-waiting-area]')];
+    const before = seen.current;
+    seen.current = new WeakSet(all);
+    if (!before || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    for (const el of all) {
+      if (before.has(el) || !el.parentElement || !(before.has(el.parentElement) || el.matches('[data-waiting-area]')))
+        continue;
+      if (el.matches('[data-waiting-area]')) {
+        el.animate(
+          [
+            { gridTemplateRows: '0fr', opacity: 0 },
+            { opacity: 0, offset: 0.35 },
+            { gridTemplateRows: '1fr', opacity: 1 },
+          ],
+          { duration: 950, easing: EASE },
+        );
+      } else {
+        const height = (el as HTMLElement).offsetHeight;
+        el.animate(
+          [
+            { height: '0px', marginTop: '-12px', opacity: 0, overflow: 'hidden' },
+            { opacity: 0, offset: 0.4 },
+            { height: `${height}px`, marginTop: '0px', opacity: 1, overflow: 'hidden' },
+          ],
+          { duration: 850, easing: EASE },
+        );
+      }
+    }
   }, [beat]);
 
   const following: FollowedFixture[] = FOLLOWED.map((n) => {
@@ -52,15 +102,23 @@ export function FollowScene() {
 
   return (
     <Panel className="ct-follow-panel">
-      <div className="h-12 shrink-0 flex items-center px-5 text-[14px] font-semibold text-text-primary">{CHAT_TITLE}</div>
-      <ChatView
-        surface="page"
-        nodes={[ASK_PROMPT, STARTED_ALL, STARTED_SAID, ...REPORTS.slice(0, Math.min(beat, 2))]}
-        following={following}
-        followingOpen
-        waiting={beat >= 3 ? [{ id: 'ask1', asker: nameOf(RELEASE), command: 'npx playwright install chromium', sandboxed: true }] : []}
-        composer={{ usage: { used: 24_000, window: 200_000 } }}
-      />
+      <div className="h-12 shrink-0 flex items-center px-5 text-[14px] font-semibold text-text-primary">
+        {CHAT_TITLE}
+      </div>
+      <div ref={root} className="contents">
+        <ChatView
+          surface="page"
+          nodes={[ASK_PROMPT, STARTED_ALL, STARTED_SAID, ...REPORTS.slice(0, Math.min(beat, 2))]}
+          following={following}
+          followingOpen
+          waiting={
+            beat >= 3
+              ? [{ id: 'ask1', asker: nameOf(RELEASE), command: 'npx playwright install chromium', sandboxed: true }]
+              : []
+          }
+          composer={{ usage: { used: 24_000, window: 200_000 } }}
+        />
+      </div>
     </Panel>
   );
 }
@@ -79,7 +137,10 @@ export function SandboxScene() {
           branchContent={<BranchLabel branch="fix-the-flaky-worktree-cleanup-test-14" />}
         />
         <div className="relative flex-1 min-h-0 flex flex-col">
-          <ChatView nodes={HERO.tasks[FLAKY].nodes} composer={{ usage: { used: 38_000, window: 200_000 }, busy: true }} />
+          <ChatView
+            nodes={HERO.tasks[FLAKY].nodes}
+            composer={{ usage: { used: 38_000, window: 200_000 }, busy: true }}
+          />
         </div>
       </TerminalCardView>
     </div>
