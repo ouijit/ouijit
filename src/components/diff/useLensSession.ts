@@ -87,6 +87,8 @@ export interface LensSession {
    * finding the same lens changed nothing under the reader.
    */
   landed: number;
+  /** Whether a read for this diff has come back, lens or none. */
+  read: boolean;
   run: (pick: LensSummary) => Promise<void>;
 }
 
@@ -111,6 +113,7 @@ export function useLensSession(source: LensSource, diffs: Map<string, FileDiff |
   const readFor = useRef<string | null>(null);
 
   const [landed, setLanded] = useState(0);
+  const [readOf, setReadOf] = useState<string | null>(null);
   /** Whether a read for this diff has come back at all, and what it found. */
   const held = useRef({ grouped: false, read: false });
 
@@ -135,6 +138,7 @@ export function useLensSession(source: LensSource, diffs: Map<string, FileDiff |
     held.current = { grouped: Boolean(next?.groups), read: true };
 
     setLens(next);
+    setReadOf(at);
     if (arriving) setLanded((n) => n + 1);
     syncRun(at, next?.running ?? null);
     if (apply && next?.groups) setChosen(null);
@@ -205,8 +209,9 @@ export function useLensSession(source: LensSource, diffs: Map<string, FileDiff |
       setLensOn: setChosen,
       writing,
       landed,
+      read: key !== null && readOf === key,
       run,
     }),
-    [lens, resolved, lensOn, setChosen, writing, landed, run],
+    [lens, resolved, lensOn, setChosen, writing, landed, key, readOf, run],
   );
 }

@@ -181,9 +181,9 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
   const openTo = useCallback(
     (path: string, line: number | null, within?: string) => {
       const shown = shownRef.current;
-      const part = partHolding(shown, diffsRef.current.get(path), path, line);
-      // A line outside every part's hunks, or a file with no text diff, is in no
-      // one copy, so every part naming the file opens.
+      const part = line === null ? undefined : partHolding(shown, diffsRef.current.get(path), path, line);
+      // Without a line, or with one outside every part's hunks, no one copy holds
+      // the target, so every part naming the file opens.
       const holding = part
         ? [part]
         : (shown ?? []).filter((group) => group.slices.some((slice) => slice.path === path)).map((group) => group.id);
@@ -195,15 +195,15 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
   );
 
   // Waits for the file's diff, which a section needs to have lines to land on, and
-  // for the folds, which would otherwise arrive after and shut it again.
+  // for the folds and the lens, which would otherwise arrive after and shut it again.
   const reveal = useTerminalStore((s) => s.displayStates[ptyId]?.diffReveal ?? null);
   useEffect(() => {
-    if (!reveal || loading || !foldsLoaded) return;
+    if (!reveal || loading || !foldsLoaded || !lens.read) return;
     const listed = files.some((f) => f.path === reveal.path);
     if (listed && !diffs.has(reveal.path)) return;
     useTerminalStore.getState().updateDisplay(ptyId, { diffReveal: null });
     if (listed) openTo(reveal.path, reveal.line, reveal.line === null ? undefined : `[data-new-line="${reveal.line}"]`);
-  }, [reveal, loading, foldsLoaded, files, diffs, ptyId, openTo]);
+  }, [reveal, loading, foldsLoaded, lens.read, files, diffs, ptyId, openTo]);
 
   const { setComposingAt, setEditingId } = notes;
   const startNote = useCallback(
