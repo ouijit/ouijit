@@ -1622,10 +1622,9 @@ body.ct-body {
 
 /* Every row is one thing you can ask for: what you say, what the agent runs,
    and the piece of the app that answers. All of it is on screen at once. */
-/* Not a card: its results are pieces of the app's window, and a card around them would be a box of boxes. */
+/* A raised card like the text tiles, with the card's own padding on every side. */
 .ct-bridge-tile {
-  min-width: 0;
-  padding: 112px var(--ct-pad) 80px;
+  padding: var(--ct-pad);
 }
 
 .ct-bridge-lede {
