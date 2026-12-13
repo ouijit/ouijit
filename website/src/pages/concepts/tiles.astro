@@ -12,12 +12,14 @@ import { TerminalStack, FollowScene, SandboxScene } from '../../components/conce
 import { PaletteWide } from '../../components/concepts/tiles/Palette';
 import ReviewPlate from '../../components/concepts/tiles/ReviewPlate.astro';
 import HeroCycler from '../../components/concepts/tiles/HeroCycler.astro';
+import SkinSwitch from '../../components/concepts/tiles/SkinSwitch.astro';
 import CliTile from '../../components/concepts/tiles/CliTile';
 import { darkScopeCss } from '../../components/concepts/tiles/darkScope';
 import '../../styles/global.css';
 import '../../styles/marketing.css';
 import '../../styles/concepts/tiles.css';
 import '../../styles/concepts/hero-variants.css';
+import '../../styles/concepts/relief.css';
 
 const DMG = 'https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-arm64.dmg';
 const inner = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)?.[1] ?? '';
@@ -50,8 +52,11 @@ const TRACKERS = [
       const apply = () => (document.documentElement.dataset.theme = q.matches ? 'light' : 'dark');
       apply();
       q.addEventListener('change', apply);
-      const hero = new URLSearchParams(location.search).get('hero');
+      const params = new URLSearchParams(location.search);
+      const hero = params.get('hero');
       if (hero) document.documentElement.dataset.hero = hero;
+      const skin = params.get('skin');
+      if (skin === 'relief' || skin === 'relief-deep') document.documentElement.dataset.skin = skin;
     })();
   </script>
   <style set:html={darkScopeCss('.ct-dark')}></style>
@@ -69,7 +74,7 @@ const TRACKERS = [
 
   <main class="ct-grid">
     <!-- Hero -->
-    <section class="ct-tile ct-span-6 ct-hero-copy">
+    <section class="ct-tile ct-raised ct-span-6 ct-hero-copy">
       <img class="ct-app-icon" src="/assets/ouijit-app-icon.png" alt="Ouijit" width="64" height="64" />
       <h1 class="ct-h1">Command coding agents <span>on your terms.</span></h1>
       <div class="ct-actions">
@@ -85,7 +90,7 @@ const TRACKERS = [
       </div>
     </section>
 
-    <section class="ct-tile ct-span-6 ct-wall ct-hero-window">
+    <section class="ct-tile ct-inset ct-span-6 ct-wall ct-hero-window">
       <div class="ct-hero-window-tilt">
         <HomeDemoScene client:load />
       </div>
@@ -98,10 +103,10 @@ const TRACKERS = [
     />
 
     <!-- Build -->
-    <section class="ct-tile ct-span-6 ct-wall ct-build-macro" aria-hidden="true">
+    <section class="ct-tile ct-inset ct-span-6 ct-wall ct-build-macro" aria-hidden="true">
       <div class="ct-build-plane"><TerminalStack /></div>
     </section>
-    <section class="ct-tile ct-span-6 ct-text">
+    <section class="ct-tile ct-raised ct-span-6 ct-text">
       <p class="ct-copy ct-copy--lg"><strong>Build in parallel.</strong> Starting a task cuts it a git worktree and a branch, so agents never work in each other's files.</p>
       <div class="ct-points">
         <div>
@@ -116,20 +121,20 @@ const TRACKERS = [
     </section>
 
     <!-- Follow -->
-    <section class="ct-tile ct-span-5 ct-text">
+    <section class="ct-tile ct-raised ct-span-5 ct-text">
       <p class="ct-copy ct-copy--lg"><strong>Follow from one place.</strong> Chat follows every task it starts. When one finishes a turn or is waiting on you, Chat tells you what changed, so you can leave the tabs alone.</p>
       <div class="ct-points ct-points--stack">
         <p><strong>Approve what leaves the sandbox.</strong> An agent that needs a command run outside its sandbox shows you the exact command in the chat and waits.</p>
         <p><strong>Talk to any task directly.</strong> Every task is its own chat with its agent. Open one to change course, or switch it to a terminal running the agent’s own CLI.</p>
       </div>
     </section>
-    <section class="ct-tile ct-span-7 ct-wall ct-follow" aria-hidden="true">
+    <section class="ct-tile ct-inset ct-span-7 ct-wall ct-follow" aria-hidden="true">
       <div class="ct-follow-frame"><FollowScene client:visible /></div>
     </section>
 
     <!-- Review -->
     <ReviewPlate />
-    <section class="ct-tile ct-span-4 ct-text">
+    <section class="ct-tile ct-raised ct-span-4 ct-text">
       <p class="ct-copy ct-copy--lg"><strong>Review in depth.</strong> Files that change often and are complicated are marked as hotspots on the diff you’re reviewing, read from the repository’s own history.</p>
       <div class="ct-points ct-points--stack">
         <p><strong>View diffs and PRs through a new lens.</strong> Keep an instruction like ‘lead with the decision, mechanical churn last’, and an agent regroups any diff into named parts.</p>
@@ -137,17 +142,17 @@ const TRACKERS = [
     </section>
 
     <!-- Power tools -->
-    <section class="ct-tile ct-span-12 ct-crop ct-palette">
+    <section class="ct-tile ct-raised ct-span-12 ct-crop ct-palette">
       <div class="ct-points ct-points--stack">
         <p><strong>Find anything with ⌘K.</strong> Tasks, chats, projects and pull requests, ranked by how often you come back to them.</p>
         <p><strong>Start, continue, review, done.</strong> Each can run a script and message the task's agent, task context included.</p>
         <p><strong>Reopen where you left off.</strong> Chats and terminals come back in their worktrees, panels included.</p>
       </div>
-      <div class="ct-crop-media" aria-hidden="true"><PaletteWide /></div>
+      <div class="ct-crop-media ct-well" aria-hidden="true"><PaletteWide /></div>
     </section>
 
     <!-- CLI -->
-    <section class="ct-tile ct-span-12 ct-tile--dark ct-dark ct-cli-tile">
+    <section class="ct-tile ct-inset ct-span-12 ct-tile--dark ct-dark ct-cli-tile">
       <div class="ct-cli-head">
         <h2 class="ct-h2">Drive the app <span>with the CLI</span></h2>
       </div>
@@ -159,7 +164,7 @@ const TRACKERS = [
     </section>
 
     <!-- What it works with -->
-    <section class="ct-tile ct-span-6 ct-small ct-logos">
+    <section class="ct-tile ct-raised ct-span-6 ct-small ct-logos">
       <ul class="ct-logo-list">
         {AGENTS.map((a) => (
           <li><a href={a.href}><img src={a.logo} alt="" width="44" height="44" /><span>{a.name}</span></a></li>
@@ -167,7 +172,7 @@ const TRACKERS = [
       </ul>
       <p class="ct-copy ct-copy--lg"><strong>Supported harnesses.</strong> Claude Code, Codex, Pi and OpenCode, and any ACP agent in chats. To request support for another harness, <a href="https://github.com/ouijit/ouijit/issues/new">open an issue</a>.</p>
     </section>
-    <section class="ct-tile ct-span-6 ct-small ct-logos">
+    <section class="ct-tile ct-raised ct-span-6 ct-small ct-logos">
       <ul class="ct-logo-list">
         {TRACKERS.map((t) => (
           <li><a href={t.href}><img src={t.logo} alt="" width="44" height="44" /><span>{t.name}</span></a></li>
@@ -177,13 +182,13 @@ const TRACKERS = [
     </section>
 
     <!-- Sandbox -->
-    <section class="ct-tile ct-span-12 ct-crop ct-sandbox">
+    <section class="ct-tile ct-raised ct-span-12 ct-crop ct-sandbox">
       <p class="ct-copy ct-copy--lg"><strong>Agents, sandboxed.</strong> Run an agent with its permission checks off, held to its worktree by Seatbelt or Landlock. <a href="/sandbox/">How the sandbox works</a></p>
-      <div class="ct-crop-media" aria-hidden="true"><SandboxScene /></div>
+      <div class="ct-crop-media ct-well" aria-hidden="true"><SandboxScene /></div>
     </section>
 
     <!-- Closing -->
-    <section class="ct-tile ct-span-5 ct-closing">
+    <section class="ct-tile ct-raised ct-span-5 ct-closing">
       <img class="ct-app-icon" src="/assets/ouijit-app-icon.png" alt="" width="64" height="64" />
       <h2 class="ct-h1">Start commanding.</h2>
       <div class="ct-actions">
@@ -195,7 +200,7 @@ const TRACKERS = [
       </div>
       <p class="ct-fine">Free and open source. No account, no sign-in, no telemetry. <a href="/docs/">Read the docs</a> or the source on <a href="https://github.com/ouijit/ouijit">GitHub</a>.</p>
     </section>
-    <section class="ct-tile ct-span-7 ct-wall ct-closing-board" aria-hidden="true">
+    <section class="ct-tile ct-inset ct-span-7 ct-wall ct-closing-board" aria-hidden="true">
       <div><BoardPanel columns={[0, 1, 2]} /></div>
     </section>
   </main>
@@ -212,5 +217,6 @@ const TRACKERS = [
     onScroll();
   </script>
   <HeroCycler />
+  <SkinSwitch />
 </body>
 </html>

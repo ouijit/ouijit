@@ -1,0 +1,73 @@
+---
+/* Review tool: flips /concepts/tiles between its flat tiles and the relief
+   skins, keeping ?skin= in the URL. Remove this component and its one use to
+   retire it. */
+const SKINS = [
+  { id: '', label: 'Flat' },
+  { id: 'relief', label: 'Relief' },
+  { id: 'relief-deep', label: 'Deep' },
+];
+---
+<div class="ct-skin-switch" role="group" aria-label="Tile skin">
+  {SKINS.map((s) => <button type="button" data-skin-id={s.id}>{s.label}</button>)}
+</div>
+
+<script is:inline>
+  (() => {
+    const root = document.documentElement;
+    const buttons = document.querySelectorAll('[data-skin-id]');
+    const mark = () => {
+      for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.skinId === (root.dataset.skin ?? '')));
+    };
+    for (const b of buttons) {
+      b.addEventListener('click', () => {
+        const id = b.dataset.skinId;
+        if (id) root.dataset.skin = id;
+        else delete root.dataset.skin;
+        const url = new URL(location.href);
+        if (id) url.searchParams.set('skin', id);
+        else url.searchParams.delete('skin');
+        history.replaceState(history.state, '', url);
+        mark();
+      });
+    }
+    mark();
+  })();
+</script>
+
+<style is:global>
+  .ct-skin-switch {
+    position: fixed;
+    right: 14px;
+    bottom: 14px;
+    z-index: 60;
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid #d4d4d8;
+    border-radius: 7px;
+    background: #fafafa;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    font: 500 11.5px/1 system-ui, sans-serif;
+  }
+
+  .ct-skin-switch button {
+    padding: 5px 9px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: #6b6b72;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .ct-skin-switch button[aria-pressed='true'] {
+    background: #e6e6ea;
+    color: #18181b;
+  }
+
+  .ct-skin-switch button:focus-visible {
+    outline: 2px solid #3b82f6;
+    outline-offset: 1px;
+  }
+</style>

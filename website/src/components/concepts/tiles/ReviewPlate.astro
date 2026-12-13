@@ -7,7 +7,7 @@ import { DiffSheet } from './DiffSheet';
    copies and the blur re-rasterize every frame. */
 const LAYERS = ['soft', 'sharp'] as const;
 ---
-<section class="ct-tile ct-span-8 ct-review-plate" aria-hidden="true">
+<section class="ct-tile ct-inset ct-span-8 ct-review-plate" aria-hidden="true">
   <div class="ct-plate-frame" data-plate-frame>
     <div class="ct-plate-backdrop"></div>
     {LAYERS.map((layer) => (
