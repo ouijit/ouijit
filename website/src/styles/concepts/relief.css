@@ -1,38 +1,26 @@
-/* Relief skin (?skin=relief, ?skin=relief-deep): the sections are the
-   surface. They butt edge to edge, each at one of three heights (ct-l0 low,
-   ct-l1 mid, ct-l2 high), lit from the top left. Without data-skin none of
-   this applies.
-
-   Every step is drawn by the higher section as outer box-shadows: its cast
-   shadow down and right, its lit ramp up and left. A section's z-index is
-   its level, so a neighbor at the same height or higher paints over both,
-   and they only show where they fall on a lower one. That holds for any
-   arrangement, stacked on a phone too, with one constraint: a raised section
-   must not have a same-level neighbor directly above or to its left, or its
-   ramp lands on that neighbor. */
+/* Relief skin (?skin=relief, ?skin=relief-deep): the page is one soft
+   surface lit from the top left. Copy sits flush on it; only the product
+   screens (ct-recess sections, and the media of the ⌘K and sandbox sections)
+   are pressed into it as dishes. Without data-skin none of this applies. */
 
 :root[data-skin^='relief'] {
-  --rl-l0: oklch(91% 0.012 76);
-  --rl-l1: oklch(93.4% 0.011 77);
-  --rl-l2: oklch(95.6% 0.01 78);
-  --rl-frame: oklch(86% 0.012 74);
-  --rl-hi: rgba(255, 255, 255, 0.95);
-  --rl-ramp: rgba(255, 255, 255, 0.22);
-  --rl-seam: rgb(var(--rl-shade) / 0.12);
-  /* Shadow color as channels, so each shadow sets only its own alpha;
-     --rl-sa scales them all for the darker material. */
-  --rl-shade: 70 52 32;
+  --rl-surface: oklch(95% 0.011 78);
+  --rl-hi: rgba(255, 255, 255, 0.75);
+  /* Shadow color as channels from the surface's own hue, so each shadow
+     sets only its alpha; --rl-sa scales them for the darker material. */
+  --rl-shade: 92 70 44;
   --rl-sa: 1;
-  --rl-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.38 0 0 0 0 0.3 0 0 0 0.11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 
-  /* One step's height: how far a shadow is cast and how wide the ramp. */
-  --rl-step: 3px;
-  --rl-ramp-w: 2px;
-  --rl-key: 2px;
+  /* The dish: its depth sets how far the shading reaches in, the feather how
+     far the surface's own color runs over the edge of what lies inside. */
+  --rl-depth: 12px;
+  --rl-feather: 8px;
+  --rl-round: 30px;
+  --rl-key: 1;
 
-  --ct-canvas: var(--rl-frame);
-  --ct-tile: var(--rl-l1);
-  --ct-gap: 0px;
+  --ct-canvas: var(--rl-surface);
+  --ct-tile: var(--rl-surface);
+  --ct-gap: 18px;
   --ct-ink: #1b1915;
   --ct-gray: #69645d;
   --ct-faint: #a39d94;
@@ -40,22 +28,18 @@
 }
 
 :root[data-skin='relief-deep'] {
-  --rl-step: 8px;
-  --rl-ramp-w: 6px;
-  --rl-key: 5px;
+  --rl-depth: 26px;
+  --rl-feather: 14px;
+  --rl-round: 44px;
+  --rl-key: 1.8;
+  --ct-gap: 26px;
 }
 
 :root[data-skin^='relief'][data-theme='dark'] {
-  --rl-l0: oklch(23.5% 0.004 270);
-  --rl-l1: oklch(27% 0.004 270);
-  --rl-l2: oklch(30.5% 0.004 270);
-  --rl-frame: oklch(16% 0.003 270);
-  --rl-hi: rgba(255, 255, 255, 0.13);
-  --rl-ramp: rgba(255, 255, 255, 0.025);
-  --rl-seam: rgba(0, 0, 0, 0.45);
-  --rl-shade: 0 0 0;
-  --rl-sa: 2.4;
-  --rl-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --rl-surface: oklch(26.5% 0.004 270);
+  --rl-hi: rgba(255, 255, 255, 0.06);
+  --rl-shade: 6 6 8;
+  --rl-sa: 2.6;
   --ct-ink: #efeeec;
   --ct-gray: #9c9ba0;
   --ct-faint: #6a6a6f;
@@ -64,84 +48,80 @@
 
 :root[data-skin^='relief'],
 :root[data-skin^='relief'] .ct-body {
-  background: var(--rl-frame);
-}
-
-/* ─── The block: one outer edge, sections edge to edge inside ─────── */
-
-:root[data-skin^='relief'] .ct-grid {
-  margin: 10px;
-  padding: 0;
-  border-radius: 16px;
-  overflow: clip;
-}
-
-:root[data-skin^='relief'] .ct-tile {
-  border-radius: 0;
-  z-index: var(--rl-z);
-  /* One hairline per shared edge, drawn by the section above or left of it. */
-  box-shadow: inset -1px -1px 0 var(--rl-seam);
-}
-
-:root[data-skin^='relief'] .ct-l0 {
-  --rl-floor: var(--rl-l0);
-  --rl-z: 0;
-}
-
-:root[data-skin^='relief'] .ct-l1 {
-  --rl-floor: var(--rl-l1);
-  --rl-z: 1;
-}
-
-:root[data-skin^='relief'] .ct-l2 {
-  --rl-floor: var(--rl-l2);
-  --rl-z: 2;
-}
-
-:root[data-skin^='relief'] .ct-l1,
-:root[data-skin^='relief'] .ct-l2 {
-  box-shadow:
-    inset -1px -1px 0 var(--rl-seam),
-    -1px -1px 0 var(--rl-hi),
-    calc(var(--rl-ramp-w) * -0.4) calc(var(--rl-ramp-w) * -0.4) 0 var(--rl-ramp),
-    calc(var(--rl-ramp-w) * -0.7) calc(var(--rl-ramp-w) * -0.7) 0 var(--rl-ramp),
-    calc(-1 * var(--rl-ramp-w)) calc(-1 * var(--rl-ramp-w)) 0 var(--rl-ramp),
-    calc(var(--rl-step) * 0.3) calc(var(--rl-step) * 0.5) calc(var(--rl-step) * 0.8) calc(var(--rl-step) * -0.2) rgb(var(--rl-shade) / calc(0.22 * var(--rl-sa))),
-    calc(var(--rl-step) * 1) calc(var(--rl-step) * 1.8) calc(var(--rl-step) * 3.5) calc(var(--rl-step) * -1.2) rgb(var(--rl-shade) / calc(0.14 * var(--rl-sa)));
-}
-
-/* The hero variations keep their own grounds; every other section, colored
-   wallpaper included, takes its level's floor. */
-:root[data-skin^='relief'] .ct-tile:not(.ct-hv, .ct-tile--dark) {
-  background-color: var(--rl-floor);
-  background-image: var(--rl-grain);
-  background-size: 160px;
-}
-
-:root[data-skin^='relief'] .ct-tile--dark {
-  background-color: var(--ct-dark-tile);
+  background-color: var(--rl-surface);
   background-image: none;
 }
 
-:root[data-skin^='relief'] .ct-macro {
-  background-color: #050505;
+/* ─── Flush: sections without a screen are just the surface ─────── */
+
+:root[data-skin^='relief'] .ct-tile:not(.ct-recess) {
+  background: transparent;
+  border-radius: 0;
 }
 
-:root[data-skin^='relief'] .ct-cli-tile {
-  background-color: #111112;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
-  background-size: 22px 22px;
+/* ─── Dishes ──────────────────────────────────────────────────────── */
+
+:root[data-skin^='relief'] .ct-recess,
+:root[data-skin^='relief'] .ct-crop .ct-crop-media {
+  border-radius: var(--rl-round);
+  /* The dish fades out at its rim, content and all, so the surface shows
+     through and no edge is left to draw a line: a clipped edge, even a
+     rounded one, leaves an antialiased hairline of whatever lies inside. */
+  --rl-m: transparent, #000 var(--rl-feather), #000 calc(100% - var(--rl-feather)), transparent;
+  -webkit-mask-image: linear-gradient(90deg, var(--rl-m)), linear-gradient(180deg, var(--rl-m));
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(90deg, var(--rl-m)), linear-gradient(180deg, var(--rl-m));
+  mask-composite: intersect;
+}
+
+:root[data-skin^='relief'] .ct-recess.ct-wall,
+:root[data-skin^='relief'] .ct-crop .ct-crop-media {
+  background-color: var(--rl-surface);
+  background-image: none;
 }
 
 :root[data-skin^='relief'] .ct-review-plate {
-  --bd: var(--rl-floor);
-  --bd-lit: oklch(96.5% 0.009 78);
-  --bd-deep: oklch(52% 0.03 62);
+  --bd: var(--rl-surface);
+  --bd-lit: oklch(97% 0.008 78);
+  --bd-deep: oklch(55% 0.035 64);
 }
 
 :root[data-skin^='relief'][data-theme='dark'] .ct-review-plate {
-  --bd-lit: oklch(31% 0.004 270);
+  --bd-lit: oklch(30% 0.004 270);
   --bd-deep: oklch(8% 0.004 270);
+}
+
+/* The slope's shading, drawn over what lies in the dish since that fills it. */
+:root[data-skin^='relief'] .ct-recess::before,
+:root[data-skin^='relief'] .ct-crop .ct-crop-media::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow:
+    inset calc(var(--rl-depth) * 0.5) calc(var(--rl-depth) * 0.7) calc(var(--rl-depth) * 2) calc(var(--rl-feather) * 0.6) rgb(var(--rl-shade) / calc(0.16 * var(--rl-sa))),
+    inset calc(var(--rl-depth) * 1) calc(var(--rl-depth) * 1.4) calc(var(--rl-depth) * 4) calc(var(--rl-feather) * 0.4) rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa))),
+    inset calc(var(--rl-depth) * -0.5) calc(var(--rl-depth) * -0.7) calc(var(--rl-depth) * 2) 0 var(--rl-hi);
+}
+
+/* The ⌘K and sandbox media get a dish of their own beside their copy. */
+:root[data-skin^='relief'] .ct-crop .ct-crop-media {
+  top: 24px;
+  right: 0;
+  bottom: 24px;
+  left: 44%;
+  overflow: hidden;
+  padding: 48px 0 0 44px;
+}
+
+@media (max-width: 760px) {
+  :root[data-skin^='relief'] .ct-crop .ct-crop-media {
+    inset: auto;
+    margin: 32px calc(-1 * var(--ct-pad)) 0;
+    padding: 32px 0 0 28px;
+  }
 }
 
 /* The dark theme's outline separates the icon from the flat page's black
@@ -154,28 +134,27 @@
 /* ─── Keys ────────────────────────────────────────────────────────── */
 
 :root[data-skin^='relief'] .ct-pill {
-  border-radius: 10px;
-  background-color: var(--rl-l2);
-  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.35), transparent 70%);
+  border-radius: 12px;
+  background-color: var(--rl-surface);
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.4), transparent 75%);
   color: var(--ct-ink) !important;
   box-shadow:
-    inset 1px 1px 0 var(--rl-hi),
-    inset -1px -1px 0 rgb(var(--rl-shade) / calc(0.08 * var(--rl-sa))),
-    0 0 0 0.5px rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa))),
-    calc(var(--rl-key) * 0.3 + 0.5px) calc(var(--rl-key) * 0.5 + 1px) calc(var(--rl-key) * 0.6 + 1px) rgb(var(--rl-shade) / calc(0.2 * var(--rl-sa))),
-    calc(var(--rl-key) * 0.8 + 1px) calc(var(--rl-key) * 1.4 + 2px) calc(var(--rl-key) * 2.5 + 4px) rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa)));
-  transition: box-shadow 80ms ease, transform 80ms ease;
+    inset 0 1px 1px var(--rl-hi),
+    0 calc(1px * var(--rl-key)) calc(2px * var(--rl-key)) rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa))),
+    calc(3px * var(--rl-key)) calc(6px * var(--rl-key)) calc(16px * var(--rl-key)) calc(-3px * var(--rl-key)) rgb(var(--rl-shade) / calc(0.22 * var(--rl-sa))),
+    calc(-2px * var(--rl-key)) calc(-3px * var(--rl-key)) calc(10px * var(--rl-key)) calc(-2px * var(--rl-key)) var(--rl-hi);
+  transition: box-shadow 120ms ease, transform 120ms ease;
 }
 
-:root[data-skin^='relief'][data-theme='dark'] .ct-pill {
-  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.04), transparent 70%);
+:root[data-skin^='relief'][data-theme='dark'] .ct-pill:not(.ct-pill--ink) {
+  background-color: oklch(30% 0.004 270);
+  background-image: none;
 }
 
 :root[data-skin^='relief'] .ct-pill--ink {
   background-color: var(--color-accent);
   background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.08), transparent 70%);
   color: var(--color-accent-ink) !important;
-  --rl-hi: rgba(255, 255, 255, 0.35);
 }
 
 :root[data-skin^='relief'] .ct-pill:hover {
@@ -183,17 +162,16 @@
 }
 
 :root[data-skin^='relief'] .ct-pill:active {
-  transform: translate(0.5px, 1px);
+  transform: translateY(1px);
   box-shadow:
-    inset 1px 1.5px 2.5px rgb(var(--rl-shade) / calc(0.25 * var(--rl-sa))),
-    inset -1px -1px 0 var(--rl-hi),
-    0 0 0 0.5px rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa)));
+    inset 1px 2px 5px rgb(var(--rl-shade) / calc(0.2 * var(--rl-sa))),
+    0 0 1px rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa)));
 }
 
 :root[data-skin^='relief'] .ct-pill--ink:active {
   box-shadow:
-    inset 1px 1.5px 3px rgba(0, 0, 0, 0.3),
-    0 0 0 0.5px rgb(var(--rl-shade) / 0.2);
+    inset 1px 2px 5px rgba(0, 0, 0, 0.28),
+    0 0 1px rgb(var(--rl-shade) / 0.2);
 }
 
 /* The CLI's own keys sit on its dark screen. */
@@ -206,9 +184,6 @@
 /* ─── Bar ─────────────────────────────────────────────────────────── */
 
 :root[data-skin^='relief'] .ct-bar {
-  --ct-canvas: var(--rl-l2);
   border-bottom: 0;
-  box-shadow:
-    inset 0 -1px 0 var(--rl-seam),
-    0 2px 4px rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa)));
+  box-shadow: 0 6px 24px -10px rgb(var(--rl-shade) / calc(0.25 * var(--rl-sa)));
 }
