@@ -115,3 +115,6 @@ test-results/
 .claude/*
 !.claude/skills/
 dist-ouid/
+
+# PR media lives on the pr-assets branch
+/docs/pr-assets/

@@ -51,6 +51,7 @@ import type {
   CliTerminalResponse,
   CliAskOp,
   CliAskResponse,
+  DiffFoldChange,
 } from '../types';
 import type {
   RepoIdentity,
@@ -433,6 +434,8 @@ export interface IpcInvokeContract {
   'diff-notes:save': { args: [input: SaveDiffNoteInput]; return: { success: boolean } };
   'diff-notes:discard': { args: [id: string]; return: { success: boolean } };
   'diff-notes:clear': { args: [worktreePath: string]; return: { success: boolean } };
+  'diff-folds:list': { args: [worktreePath: string]; return: string[] };
+  'diff-folds:set': { args: [worktreePath: string, changes: DiffFoldChange[]]; return: string[] };
 
   // ── Analysis ───────────────────────────────────────────────────────
   'analysis:refresh': { args: [projectPath: string, force?: boolean]; return: void };

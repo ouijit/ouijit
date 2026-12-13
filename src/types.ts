@@ -887,6 +887,8 @@ export interface ElectronAPI {
   linear: LinearAPI;
   /** Notes written on a worktree's own diff */
   diffNotes: DiffNotesAPI;
+  /** Viewed marks, lens parts and folders folded away in a worktree's diff */
+  diffFolds: DiffFoldsAPI;
   /** Hotspot, coupling, and ownership signals mined from git history */
   analysis: AnalysisAPI;
   /** Agent-written grouping over a worktree's own diff */
@@ -925,6 +927,19 @@ export interface AnalysisAPI {
   refresh(projectPath: string, force?: boolean): Promise<void>;
   diffSignals(projectPath: string, paths: string[]): Promise<DiffSignals | null>;
   overview(projectPath: string): Promise<AnalysisOverview | null>;
+}
+
+/** A Viewed mark names `file`, whose content it holds to. */
+export interface DiffFoldChange {
+  id: string;
+  folded: boolean;
+  file?: string;
+}
+
+export interface DiffFoldsAPI {
+  list(worktreePath: string): Promise<string[]>;
+  /** Answers with every fold still held. */
+  set(worktreePath: string, changes: DiffFoldChange[]): Promise<string[]>;
 }
 
 /**
