@@ -118,7 +118,8 @@
    contact shadow, then the shadow it throws. */
 .ct-hv--a,
 .ct-hv--e,
-.ct-hv--k {
+.ct-hv--k,
+.ct-hv--m {
   --win-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
     0 1px 0 var(--slab-side),
@@ -135,6 +136,15 @@
    rather than grey film over it. */
 .ct-hv.desk-wash {
   background-color: #0f0f11;
+}
+
+/* The iris wash's violet, blue and cyan, without its green end. */
+.ct-hv.desk-wash--iris {
+  --wash: oklch(80% 0.13 295), oklch(78% 0.12 250), oklch(83% 0.11 190);
+}
+
+:root[data-theme='dark'] .ct-hv.desk-wash--iris {
+  --wash: oklch(40% 0.09 295), oklch(39% 0.09 250), oklch(42% 0.08 190);
 }
 
 /* The prism's hues, sunk to a depth the dark app sits on. */
@@ -209,7 +219,8 @@
 }
 
 /* E · from above, on K's ground: the prism under K's light. */
-.ct-hv--e {
+.ct-hv--e,
+.ct-hv--m {
   --slab-side: rgba(20, 8, 18, 0.45);
   --contact: rgba(30, 8, 24, 0.4);
   --cast: rgba(50, 12, 40, 0.28);
@@ -232,6 +243,17 @@
    E's leaves it open, so its sweep runs twice the tile's height. */
 .ct-hv--e .desk-wash-field {
   bottom: -100%;
+}
+
+/* M · E's camera and K's light, in indigo rather than plum. */
+.ct-hv--m {
+  --slab-side: rgba(10, 14, 40, 0.45);
+  --contact: rgba(10, 16, 48, 0.4);
+  --cast: rgba(14, 24, 70, 0.28);
+  --cast-far: rgba(14, 24, 70, 0.18);
+  --light:
+    linear-gradient(180deg, rgba(14, 16, 48, 0.28) 0%, transparent 34%),
+    radial-gradient(120% 95% at 20% 90%, rgba(235, 244, 255, 0.12) 0%, transparent 45%, rgba(12, 16, 44, 0.16) 85%, rgba(12, 16, 44, 0.3) 100%);
 }
 
 /* F · tilted back from its bottom edge, on a flat ground. */
