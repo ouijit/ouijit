@@ -22,6 +22,7 @@
   padding-left: calc(var(--lane) * var(--pitch));
   --pitch: min(40px, (100cqw - 438px) / 25);
   justify-self: end;
+  margin-right: calc(1.5 * var(--pitch));
   pointer-events: none;
 }
 
@@ -229,6 +230,7 @@
   .ct-fan-stage {
     --pitch: min(40px, 100cqw / 19);
     justify-self: start;
+    margin-right: 0;
   }
   .ct-fan-field {
     grid-template-columns: repeat(16, var(--pitch));
