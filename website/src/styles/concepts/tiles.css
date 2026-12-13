@@ -1503,27 +1503,36 @@ body.ct-body {
 
 /* ─── Agents know Ouijit: what you ask, and the app doing it ─────── */
 
-/* The stage needs the room: a narrower text column than the old CLI tile. */
+/* Stacked, so nothing is squeezed: the words across the top, the asks in a
+   row of three, then the chat and its panel at full width. */
 .ct-bridge-tile {
-  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
-  column-gap: 48px;
-  padding-top: 96px;
-  padding-bottom: 96px;
+  display: block;
+  padding: 96px var(--ct-pad);
+}
+
+.ct-bridge-tile .ct-cli-head {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  column-gap: 64px;
+  align-items: end;
+  margin-bottom: 44px;
 }
 
 .ct-bridge {
-  display: contents;
+  display: block;
 }
 
 .ct-bridge-lede {
-  margin-top: 18px;
-  max-width: 44ch;
+  margin: 0;
+  max-width: 62ch;
 }
 
 .ct-bridge-asks {
-  grid-column: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 28px;
   list-style: none;
-  margin: 0;
+  margin: 0 0 32px;
   padding: 0;
 }
 
@@ -1532,7 +1541,7 @@ body.ct-body {
 .ct-bridge-asks button {
   display: block;
   width: 100%;
-  padding: 9px 0 9px 16px;
+  padding: 8px 0 8px 16px;
   border: 0;
   border-left: 2px solid var(--ct-quiet);
   background: none;
@@ -1555,14 +1564,34 @@ body.ct-body {
 }
 
 .ct-bridge-stage {
-  grid-column: 2;
-  grid-row: 1 / span 4;
-  align-self: center;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
-  height: 560px;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 7fr);
+  gap: 12px;
+  height: 600px;
   pointer-events: none;
+}
+
+.ct-bridge-tile .ct-cli-foot {
+  margin-top: 40px;
+  max-width: 62ch;
+}
+
+@media (max-width: 900px) {
+  .ct-bridge-tile .ct-cli-head {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 18px;
+  }
+  .ct-bridge-asks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ct-bridge-stage {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+  .ct-bridge-chat,
+  .ct-bridge-panel {
+    height: 460px;
+  }
 }
 
 .ct-bridge-chat,
