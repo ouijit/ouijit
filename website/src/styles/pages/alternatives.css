@@ -1,0 +1,54 @@
+.alt-shot {
+  display: block;
+  width: 100%;
+  max-width: 960px;
+  height: auto;
+  margin: 0 0 72px;
+}
+
+.alt-body .alt-map {
+  margin-top: 8px;
+}
+
+.alt-body .alt-map td:first-child {
+  width: 38%;
+  color: var(--ct-ink);
+}
+
+@media (max-width: 760px) {
+  .alt-shot {
+    margin-bottom: 48px;
+  }
+
+  .alt-body .alt-map,
+  .alt-body .alt-map tbody,
+  .alt-body .alt-map tr,
+  .alt-body .alt-map td {
+    display: block;
+    width: auto;
+    overflow: visible;
+  }
+
+  .alt-body .alt-map thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .alt-body .alt-map tr {
+    padding: 12px 0;
+    border-bottom: 1px solid rgb(var(--ct-shade) / calc(0.12 * var(--ct-sa)));
+  }
+
+  .alt-body .alt-map td {
+    padding: 0;
+    border: 0;
+  }
+
+  .alt-body .alt-map td:first-child {
+    width: auto;
+    margin-bottom: 2px;
+  }
+}

@@ -1,5 +1,6 @@
 ---
 import Docs from '../../layouts/Docs.astro';
+import '../../styles/pages/docs-index.css';
 ---
 <Docs slug="getting-started">
   <h1>Getting started</h1>
@@ -16,19 +17,19 @@ import Docs from '../../layouts/Docs.astro';
   </ul>
 
   <h2>Install</h2>
-  <div class="docs-tabs">
-    <div class="docs-tablist" role="tablist" aria-label="Platform">
-      <button type="button" role="tab" id="install-tab-macos" aria-controls="install-macos" aria-selected="true">macOS</button>
-      <button type="button" role="tab" id="install-tab-linux" aria-controls="install-linux" aria-selected="false" tabindex="-1">Linux</button>
+  <div class="docs-index-tabs">
+    <div class="docs-index-tablist" role="tablist" aria-label="Platform">
+      <button type="button" class="ct-pill ct-pill--sm glass-bevel relative border border-bezel" role="tab" id="install-tab-macos" aria-controls="install-macos" aria-selected="true">macOS</button>
+      <button type="button" class="ct-pill ct-pill--sm glass-bevel relative border border-bezel" role="tab" id="install-tab-linux" aria-controls="install-linux" aria-selected="false" tabindex="-1">Linux</button>
     </div>
-    <div class="docs-tabpanel" role="tabpanel" id="install-macos" aria-labelledby="install-tab-macos" data-label="macOS">
+    <div class="docs-index-tabpanel" role="tabpanel" id="install-macos" aria-labelledby="install-tab-macos" data-label="macOS">
       <ul>
         <li><a href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-arm64.dmg">Apple Silicon</a></li>
         <li><a href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-x64.dmg">Intel</a></li>
       </ul>
       <p>Open the DMG and drag <strong>Ouijit.app</strong> into Applications.</p>
     </div>
-    <div class="docs-tabpanel" role="tabpanel" id="install-linux" aria-labelledby="install-tab-linux" data-label="Linux" hidden>
+    <div class="docs-index-tabpanel" role="tabpanel" id="install-linux" aria-labelledby="install-tab-linux" data-label="Linux" hidden>
       <p>On Debian or Ubuntu, install the package:</p>
       <pre class="glass-bevel"><code>curl -LO https://github.com/ouijit/ouijit/releases/latest/download/ouijit-linux-x64.deb
 sudo apt install ./ouijit-linux-x64.deb</code></pre>
@@ -97,7 +98,7 @@ npm start</code></pre>
 </Docs>
 
 <script>
-  for (const tabs of document.querySelectorAll<HTMLElement>('.docs-tabs')) {
+  for (const tabs of document.querySelectorAll<HTMLElement>('.docs-index-tabs')) {
     const buttons = [...tabs.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
     const select = (chosen: HTMLButtonElement) => {
       for (const button of buttons) {

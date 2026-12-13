@@ -1,5 +1,6 @@
 ---
 import Docs from '../../layouts/Docs.astro';
+import '../../styles/pages/docs-sandbox.css';
 
 const LOCKED_PROFILE = `{
   "meta": { "name": "ouijit-myapp-1a2b3c" },
@@ -210,7 +211,7 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
     from the project path and Ouijit's own directories, never from the worktree, and a launcher is free to ignore
     them.
   </p>
-  <table>
+  <table class="sandbox-vars">
     <thead><tr><th>Variable</th><th>What Ouijit's other backends do with it</th></tr></thead>
     <tbody>
       <tr><td><code>OUIJIT_SANDBOX_WORKTREE</code></td><td>The task worktree, read+write.</td></tr>

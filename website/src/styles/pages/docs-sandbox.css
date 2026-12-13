@@ -1,0 +1,27 @@
+@media (max-width: 760px) {
+  .sandbox-vars thead,
+  .sandbox-vars tbody,
+  .sandbox-vars tr,
+  .sandbox-vars th,
+  .sandbox-vars td {
+    display: block;
+  }
+
+  .sandbox-vars tr {
+    padding: 12px 0;
+    border-bottom: 1px solid rgb(var(--ct-shade) / calc(0.12 * var(--ct-sa)));
+  }
+
+  .ct-prose .sandbox-vars :is(th, td) {
+    padding: 0;
+    border: 0;
+  }
+
+  .ct-prose .sandbox-vars :is(th, td) + :is(th, td) {
+    margin-top: 4px;
+  }
+
+  .ct-prose .sandbox-vars td:first-child {
+    overflow-wrap: normal;
+  }
+}

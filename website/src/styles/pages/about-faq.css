@@ -1,0 +1,16 @@
+.af-body h2 {
+  margin: 48px 0 10px;
+}
+
+.af-body > :first-child h2 {
+  margin-top: 0;
+}
+
+.af-item p {
+  margin: 0;
+}
+
+.af-body .af-foot {
+  margin-top: 56px;
+  font-size: 13px;
+}

@@ -1,5 +1,6 @@
 ---
 import Site from '../../layouts/Site.astro';
+import '../../styles/pages/about-faq.css';
 
 interface Faq {
   q: string;
@@ -67,52 +68,26 @@ const faqSchema = {
 };
 ---
 <Site
+  skin="tiles"
   title="FAQ · Ouijit"
   description="Frequently asked questions about Ouijit: what it is, supported operating systems, agent integrations, worktree isolation, and sandboxing.">
   <script type="application/ld+json" set:html={JSON.stringify(faqSchema)} />
-  <main class="faq-content">
-    <h1>FAQ</h1>
-    {
-      faqs.map((f) => (
-        <section class="faq-item">
-          <h2>{f.q}</h2>
-          <p>{f.a}</p>
-        </section>
-      ))
-    }
-    <p class="faq-footer">
-      For full reference, see the <a href="/docs/">documentation</a>.
-    </p>
+  <main class="ct-page">
+    <header class="ct-page-head">
+      <h1 class="ct-h1">FAQ</h1>
+    </header>
+    <div class="ct-prose af-body">
+      {
+        faqs.map((f) => (
+          <section class="af-item">
+            <h2>{f.q}</h2>
+            <p>{f.a}</p>
+          </section>
+        ))
+      }
+      <p class="af-foot">
+        For full reference, see the <a href="/docs/">documentation</a>.
+      </p>
+    </div>
   </main>
 </Site>
-
-<style>
-  .faq-content {
-    max-width: 720px;
-    margin: 0 auto;
-    padding: 4rem 1.5rem 6rem;
-  }
-  .faq-content h1 {
-    font-size: 2.25rem;
-    margin-bottom: 2rem;
-  }
-  .faq-item {
-    padding: 1.25rem 0;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-  }
-  .faq-item h2 {
-    font-size: 1.05rem;
-    font-weight: 600;
-    margin: 0 0 0.5rem;
-  }
-  .faq-item p {
-    margin: 0;
-    color: var(--text-secondary, #c0c0c0);
-    line-height: 1.55;
-  }
-  .faq-footer {
-    margin-top: 3rem;
-    color: var(--text-tertiary, #888);
-    font-size: 0.9rem;
-  }
-</style>

@@ -1,0 +1,25 @@
+.docs-index-tablist {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0 20px;
+}
+
+.docs-index-tablist .ct-pill {
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.docs-index-tabs .docs-index-tablist .ct-pill[role='tab'][aria-selected='false'] {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--ct-gray) !important;
+}
+
+.docs-index-tablist .ct-pill[role='tab'][aria-selected='false']::before {
+  content: none;
+}
+
+.docs-index-tablist .ct-pill[role='tab'][aria-selected='false']:hover {
+  color: var(--ct-ink) !important;
+}
