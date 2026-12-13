@@ -1622,23 +1622,19 @@ body.ct-body {
 
 /* Every row is one thing you can ask for: what you say, what the agent runs,
    and the piece of the app that answers. All of it is on screen at once. */
+/* Not a card: its results are pieces of the app's window, and a card around them would be a box of boxes. */
 .ct-bridge-tile {
-  display: block;
-  padding: 96px var(--ct-pad);
-  background-image: none;
-}
-
-.ct-bridge-tile .ct-cli-head {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  column-gap: 64px;
-  align-items: end;
-  margin-bottom: 56px;
+  min-width: 0;
+  padding: 56px var(--ct-pad) 64px;
 }
 
 .ct-bridge-lede {
-  margin: 0;
-  max-width: 62ch;
+  margin: 0 0 44px;
+  max-width: 34em;
+}
+
+.ct-bridge-tile .ct-cli-links {
+  margin-top: 28px;
 }
 
 .ct-phrase {
@@ -1737,18 +1733,7 @@ body.ct-body {
   }
 }
 
-.ct-bridge-tile .ct-cli-foot {
-  margin-top: 0;
-  padding-top: 32px;
-  border-top: 1px solid var(--ct-quiet);
-  max-width: none;
-}
-
 @media (max-width: 900px) {
-  .ct-bridge-tile .ct-cli-head {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 18px;
-  }
   .ct-phrase {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 14px;
