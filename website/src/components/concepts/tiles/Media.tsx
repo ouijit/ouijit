@@ -133,7 +133,9 @@ export function FollowScene() {
 
   return (
     <Panel className="ct-follow-panel">
-      <div className="h-12 shrink-0 flex items-center px-5 text-[14px] font-semibold text-text-primary">
+      {/* As in the app: the title floats over the chat, which blurs and fades out beneath it. */}
+      <div className="ct-follow-fade" />
+      <div className="ct-follow-title text-text-primary">
         {CHAT_TITLE}
       </div>
       <div ref={root} className="contents">

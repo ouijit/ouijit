@@ -988,6 +988,38 @@ body.ct-body {
     -28px 64px 100px -30px rgba(10, 14, 50, 0.5) !important;
 }
 
+.ct-follow-title {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 20;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  font-size: 14px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.ct-follow-fade {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 10;
+  height: 84px;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    var(--color-background) 0%,
+    color-mix(in srgb, var(--color-background) 82%, transparent) 38%,
+    color-mix(in srgb, var(--color-background) 40%, transparent) 68%,
+    transparent 100%
+  );
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 45%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 45%, transparent 100%);
+}
+
 /* ─── Review: the diff as a sheet, shot from overhead ─────────────── */
 
 .ct-review-plate {
