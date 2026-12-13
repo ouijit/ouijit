@@ -19,7 +19,6 @@ import { DiffLensRepo, type DiffLensRow } from './repos/diffLensRepo';
 import { worktreeKeyPrefix } from '../lens/subjectKeys';
 import { DiffNoteRepo, type DiffNoteRow } from './repos/diffNoteRepo';
 import { ChatRepo } from './repos/chatRepo';
-import { DiffViewedFileRepo, type DiffViewedFileRow } from './repos/diffViewedFileRepo';
 import { DiffFoldRepo, type DiffFoldRow } from './repos/diffFoldRepo';
 import type { ProjectSettings, ScriptHook } from '../projectSettings';
 import type { TaskMetadata } from '../taskTypes';
@@ -46,7 +45,6 @@ let linearDraftRepo: LinearDraftRepo | null = null;
 let diffLensRepo: DiffLensRepo | null = null;
 let diffNoteRepo: DiffNoteRepo | null = null;
 let chatRepo: ChatRepo | null = null;
-let diffViewedFileRepo: DiffViewedFileRepo | null = null;
 let diffFoldRepo: DiffFoldRepo | null = null;
 
 function repos() {
@@ -62,7 +60,6 @@ function repos() {
     diffLensRepo = new DiffLensRepo(db);
     diffNoteRepo = new DiffNoteRepo(db);
     chatRepo = new ChatRepo(db);
-    diffViewedFileRepo = new DiffViewedFileRepo(db);
     diffFoldRepo = new DiffFoldRepo(db);
   }
   return {
@@ -76,7 +73,6 @@ function repos() {
     diffLensRepo: diffLensRepo!,
     diffNoteRepo: diffNoteRepo!,
     chatRepo: chatRepo!,
-    diffViewedFileRepo: diffViewedFileRepo!,
     diffFoldRepo: diffFoldRepo!,
   };
 }
@@ -95,7 +91,6 @@ export function _resetCacheForTesting(): void {
   diffLensRepo = new DiffLensRepo(db);
   diffNoteRepo = new DiffNoteRepo(db);
   chatRepo = new ChatRepo(db);
-  diffViewedFileRepo = new DiffViewedFileRepo(db);
   diffFoldRepo = new DiffFoldRepo(db);
 }
 
@@ -589,26 +584,6 @@ export async function clearDiffNotes(worktreePath: string): Promise<void> {
   dr.deleteForWorktree(worktreePath);
 }
 
-// ── Diff viewed files ────────────────────────────────────────────────
-
-export type { DiffViewedFileRow } from './repos/diffViewedFileRepo';
-
-export async function getDiffViewedFiles(worktreePath: string): Promise<DiffViewedFileRow[]> {
-  return repos().diffViewedFileRepo.getForWorktree(worktreePath);
-}
-
-export async function replaceDiffViewedFile(
-  worktreePath: string,
-  path: string,
-  rows: readonly DiffViewedFileRow[],
-): Promise<void> {
-  repos().diffViewedFileRepo.replaceFile(worktreePath, path, rows);
-}
-
-export async function deleteDiffViewedFiles(rows: readonly DiffViewedFileRow[]): Promise<void> {
-  repos().diffViewedFileRepo.delete(rows);
-}
-
 // ── Diff folds ───────────────────────────────────────────────────────
 
 export type { DiffFoldRow } from './repos/diffFoldRepo';
@@ -617,19 +592,16 @@ export async function getDiffFolds(worktreePath: string): Promise<DiffFoldRow[]>
   return repos().diffFoldRepo.getForWorktree(worktreePath);
 }
 
-export async function setDiffFold(row: DiffFoldRow, folded: boolean): Promise<void> {
-  repos().diffFoldRepo.set(row, folded);
+export async function saveDiffFolds(rows: readonly DiffFoldRow[]): Promise<void> {
+  repos().diffFoldRepo.save(rows);
 }
 
-export async function deleteDiffFoldsInLenses(worktreePath: string, lenses: readonly string[]): Promise<void> {
-  repos().diffFoldRepo.deleteLenses(worktreePath, lenses);
+export async function deleteDiffFolds(worktreePath: string, ids: readonly string[]): Promise<void> {
+  repos().diffFoldRepo.delete(worktreePath, ids);
 }
 
-/** Viewed marks included. */
 export async function clearDiffFolds(worktreePath: string): Promise<void> {
-  const { diffViewedFileRepo, diffFoldRepo } = repos();
-  diffViewedFileRepo.deleteForWorktree(worktreePath);
-  diffFoldRepo.deleteForWorktree(worktreePath);
+  repos().diffFoldRepo.deleteForWorktree(worktreePath);
 }
 
 // ── Lenses ───────────────────────────────────────────────────────────

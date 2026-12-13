@@ -28,6 +28,8 @@ const FILES = [
   { path: 'src/ui/Panel.tsx', status: 'M' as const, additions: 3, deletions: 3 },
 ];
 
+const held = new Set<string>();
+
 const WROTE = { lensId: NARRATIVE.id, lensName: NARRATIVE.name };
 
 const LENS = lensOnFile(
@@ -113,8 +115,16 @@ describe('the diff panel, read through a lens', () => {
     vi.mocked(window.api.lens.list).mockResolvedValue([NARRATIVE]);
     vi.mocked(window.api.getFileDiff).mockResolvedValue(null);
     vi.mocked(window.api.worktree.getFileDiff).mockResolvedValue(null);
-    vi.mocked(window.api.diffViewed.list).mockResolvedValue([]);
-    vi.mocked(window.api.diffViewed.set).mockResolvedValue([]);
+    // Main's contract: changes applied, answered with everything still folded.
+    held.clear();
+    vi.mocked(window.api.diffFolds.list).mockImplementation(() => Promise.resolve([...held]));
+    vi.mocked(window.api.diffFolds.set).mockImplementation((_tree, changes) => {
+      for (const { id, folded } of changes) {
+        if (folded) held.add(id);
+        else held.delete(id);
+      }
+      return Promise.resolve([...held]);
+    });
   });
 
   test('the rail chapters, keeping the directories, and a part folds on both sides at once', async () => {
@@ -200,14 +210,6 @@ describe('the diff panel, read through a lens', () => {
 
   test('a file split across two parts is navigated, counted and marked viewed a part at a time', async () => {
     vi.mocked(window.api.diffLens.get).mockResolvedValue(SPLIT_LENS);
-    // Main's contract: a file's marks replaced at once, answered with every mark.
-    const byFile = new Map<string, string[]>();
-    const marked = () => [...byFile].flatMap(([file, sections]) => sections.map((section) => section || file));
-    vi.mocked(window.api.diffViewed.list).mockImplementation(() => Promise.resolve(marked()));
-    vi.mocked(window.api.diffViewed.set).mockImplementation((_tree, file, whole, sections) => {
-      byFile.set(file, whole ? [''] : sections);
-      return Promise.resolve(marked());
-    });
     vi.mocked(window.api.worktree.getFileDiff).mockImplementation((_path, _base, file) =>
       Promise.resolve(file === 'src/db/repo.ts' ? REPO_DIFF : null),
     );
@@ -251,15 +253,15 @@ describe('the diff panel, read through a lens', () => {
     expect(read.querySelector('button[aria-pressed="true"]')).toBeTruthy();
     expect(stored.querySelector('button[aria-pressed="true"]')).toBeNull();
     expect(stored.textContent).toContain('+5');
-    expect(marked()).toHaveLength(1);
-    expect(marked()).not.toContain('src/db/repo.ts');
+    expect(held.size).toBe(1);
+    expect(held.has('src/db/repo.ts')).toBe(false);
 
     unmount();
     render(<DiffPanel {...PROPS} />);
     await waitFor(() => expect(pressed()).toHaveLength(1));
 
     fireEvent.click(copyIn('Where it is stored').querySelector('button[aria-label="Viewed"]')!);
-    expect(marked()).toEqual(['src/db/repo.ts']);
+    expect(held).toEqual(new Set(['src/db/repo.ts']));
     expect(pressed()).toHaveLength(2);
   });
 

@@ -10,7 +10,7 @@ import { useTerminalStore } from '../../stores/terminalStore';
 import { DEFAULT_DISPLAY_STATE } from '../../stores/terminalDisplay';
 import { _resetLensRunsForTesting } from '../../components/diff/useLensSession';
 import { _resetCacheForTesting, saveDiffLens } from '../../db';
-import { foldsInDiff, setDiffFolded, setFileViewed, viewedFiles } from '../../diffFoldService';
+import { foldsInDiff, setDiffFolds } from '../../diffFoldService';
 import { worktreeSubjectKey } from '../../lens/subjectKeys';
 import { parseLens } from '../../lens/lens';
 import { NARRATIVE, lensOnFile } from '../lensFixtures';
@@ -56,11 +56,6 @@ function openPanel() {
   return render(<DiffPanel ptyId="pty-1" projectPath={tree} fullWidth onToggleFullWidth={vi.fn()} onClose={vi.fn()} />);
 }
 
-/** A panel closed by hand reopens long after main has answered; this one reopens at once. */
-async function settled(...calls: ((...args: never[]) => Promise<unknown>)[]): Promise<void> {
-  await Promise.all(calls.flatMap((call) => vi.mocked(call).mock.results.map((result) => result.value)));
-}
-
 const part = () => screen.getAllByRole('button', { name: /Where it is stored/ })[0];
 const viewedButton = () =>
   document.querySelector<HTMLButtonElement>('.diff-card[data-path="src/ui/Panel.tsx"] button[aria-label="Viewed"]');
@@ -89,10 +84,8 @@ describe("what is folded in a worktree's diff", () => {
     vi.mocked(window.api.lens.list).mockResolvedValue([NARRATIVE]);
     vi.mocked(window.api.getFileDiff).mockResolvedValue(null);
     vi.mocked(window.api.worktree.getFileDiff).mockResolvedValue(null);
-    vi.mocked(window.api.diffViewed.list).mockImplementation(viewedFiles);
-    vi.mocked(window.api.diffViewed.set).mockImplementation(setFileViewed);
     vi.mocked(window.api.diffFolds.list).mockImplementation(foldsInDiff);
-    vi.mocked(window.api.diffFolds.set).mockImplementation(setDiffFolded);
+    vi.mocked(window.api.diffFolds.set).mockImplementation(setDiffFolds);
   });
 
   test('a viewed file, a folded part and a folded folder survive the panel closing; an edit reopens only the file', async () => {
@@ -102,7 +95,8 @@ describe("what is folded in a worktree's diff", () => {
     fireEvent.click(viewedButton()!);
     fireEvent.click(part());
     fireEvent.click(within(folder()).getByText('src/ui'));
-    await settled(window.api.diffViewed.set, window.api.diffFolds.set);
+    // A panel closed by hand reopens long after main has answered; this one reopens at once.
+    await Promise.all(vi.mocked(window.api.diffFolds.set).mock.results.map((result) => result.value));
 
     unmount();
     openPanel();

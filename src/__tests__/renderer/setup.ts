@@ -290,10 +290,6 @@ const mockApi = {
     discard: vi.fn().mockResolvedValue({ success: true }),
     clear: vi.fn().mockResolvedValue({ success: true }),
   },
-  diffViewed: {
-    list: vi.fn().mockResolvedValue([]),
-    set: vi.fn().mockResolvedValue([]),
-  },
   diffFolds: {
     list: vi.fn().mockResolvedValue([]),
     set: vi.fn().mockResolvedValue([]),

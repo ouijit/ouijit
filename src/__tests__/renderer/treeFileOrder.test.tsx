@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
-import { treeFileOrder, DiffFileTree } from '../../components/diff/DiffFileTree';
+import { treeFileOrder, DiffFileTreeNodes } from '../../components/diff/DiffFileTree';
 import type { ChangedFile } from '../../types';
 
 /**
@@ -48,7 +48,7 @@ describe('treeFileOrder', () => {
     ];
     const files: ChangedFile[] = paths.map((path) => ({ path, status: 'M', additions: 1, deletions: 1 }));
 
-    render(<DiffFileTree files={files} onFileClick={() => {}} />);
+    render(<DiffFileTreeNodes files={files} onFileClick={() => {}} />);
 
     const rendered = screen.getAllByText(/\.(ts|tsx|md)$/).map((node) => node.closest('[data-path]'));
     const rail = rendered.map((row) => row?.getAttribute('data-path'));

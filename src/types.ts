@@ -757,9 +757,7 @@ export interface ElectronAPI {
   linear: LinearAPI;
   /** Notes written on a worktree's own diff */
   diffNotes: DiffNotesAPI;
-  /** Files marked read in a worktree's diff, each kept while its content is unchanged */
-  diffViewed: DiffViewedAPI;
-  /** Parts and folders folded away in a worktree's diff */
+  /** Viewed marks, lens parts and folders folded away in a worktree's diff */
   diffFolds: DiffFoldsAPI;
   /** Hotspot, coupling, and ownership signals mined from git history */
   analysis: AnalysisAPI;
@@ -801,17 +799,20 @@ export interface AnalysisAPI {
   overview(projectPath: string): Promise<AnalysisOverview | null>;
 }
 
-/** Files marked read in a worktree's diff by path, and parts of one under a lens by section key. */
-export interface DiffViewedAPI {
-  list(worktreePath: string): Promise<string[]>;
-  /** Replaces the file's marks: the whole of it, or the parts read so far. Answers with every mark held. */
-  set(worktreePath: string, path: string, whole: boolean, sections: string[]): Promise<string[]>;
+/** A Viewed mark names `file`, whose content it holds to. */
+export interface DiffFoldChange {
+  id: string;
+  folded: boolean;
+  file?: string;
 }
 
 export interface DiffFoldsAPI {
   list(worktreePath: string): Promise<string[]>;
-  /** `lens` is the writing a fold inside a lens belongs to. Answers with every fold still held. */
-  set(worktreePath: string, fold: string, folded: boolean, lens?: string): Promise<string[]>;
+  /**
+   * `lens` is the writing of the lens on screen: an id under one of its parts
+   * lasts as long as that writing. Answers with every fold still held.
+   */
+  set(worktreePath: string, changes: DiffFoldChange[], lens?: string): Promise<string[]>;
 }
 
 /**

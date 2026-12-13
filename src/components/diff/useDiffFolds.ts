@@ -1,24 +1,46 @@
-import { useCallback, useEffect } from 'react';
-import { writingOfPart } from '../../lens/lens';
-import { toggleIn } from '../../utils/toggleIn';
-import { useStoredSet } from './useStoredSet';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { DiffFoldChange } from '../../types';
 
-/** Parts and folders folded in one worktree's diff, kept so they survive the panel closing. */
+/**
+ * What is folded in one worktree's diff, kept in main so it survives the panel
+ * closing. Re-read whenever `revision` changes, which is when a file edited since
+ * it was marked Viewed comes back unread.
+ */
 export function useDiffFolds(worktreePath: string, revision: string) {
-  const { members: folded, setMembers, apply } = useStoredSet();
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  // Through a ref so `change` keeps its identity: it reaches every memoized file section.
+  const foldedRef = useRef(folded);
+  foldedRef.current = folded;
+  // A read sent before a write answers after it, and would undo the change on screen.
+  const latest = useRef(0);
+
+  const apply = useCallback(async (request: Promise<string[]>) => {
+    const ticket = ++latest.current;
+    try {
+      const next = await request;
+      if (ticket === latest.current) setFolded(new Set(next));
+    } catch {
+      // The diff is still readable without them.
+    }
+  }, []);
 
   useEffect(() => {
     void apply(window.api.diffFolds.list(worktreePath));
   }, [apply, worktreePath, revision]);
 
-  /** `inLens` for a part, or a folder in one: its id begins with the part's. */
-  const fold = useCallback(
-    (id: string, next: boolean, inLens: boolean) => {
-      setMembers((prev) => toggleIn(prev, id, next));
-      void apply(window.api.diffFolds.set(worktreePath, id, next, inLens ? writingOfPart(id) : undefined));
+  const change = useCallback(
+    (changesFrom: (folded: ReadonlySet<string>) => DiffFoldChange[], lens?: string) => {
+      const changes = changesFrom(foldedRef.current);
+      const next = new Set(foldedRef.current);
+      for (const { id, folded } of changes) {
+        if (folded) next.add(id);
+        else next.delete(id);
+      }
+      setFolded(next);
+      void apply(window.api.diffFolds.set(worktreePath, changes, lens));
     },
-    [apply, setMembers, worktreePath],
+    [apply, worktreePath],
   );
 
-  return { folded, fold };
+  return { folded, change };
 }

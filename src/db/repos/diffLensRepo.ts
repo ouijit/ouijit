@@ -82,7 +82,7 @@ export class DiffLensRepo {
       .run(projectPath, subjectKey);
   }
 
-  /** Across projects: a worktree belongs to one. Matched as `deleteByKeyPrefix` is. */
+  /** Across projects: a worktree belongs to one. */
   groupsUnderKeyPrefix(prefix: string): string[] {
     const rows = this.db
       .prepare('SELECT groups FROM diff_lenses WHERE substr(subject_key, 1, ?) = ? AND groups IS NOT NULL')

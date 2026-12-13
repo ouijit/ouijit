@@ -3,9 +3,9 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { _resetCacheForTesting, saveDiffLens } from '../../db';
-import { viewedFiles, setFileViewed, foldsInDiff, setDiffFolded } from '../../diffFoldService';
+import { foldsInDiff, setDiffFolds } from '../../diffFoldService';
 import { worktreeSubjectKey } from '../../lens/subjectKeys';
-import { parseLens, sectionKey, writingOf, type LensGroup } from '../../lens/lens';
+import { parseLens, sectionKey, writingOf } from '../../lens/lens';
 
 let tree: string;
 
@@ -13,11 +13,13 @@ async function write(file: string, content: string): Promise<void> {
   await fs.writeFile(path.join(tree, file), content);
 }
 
-async function storeLens(groups: LensGroup[], base: string | null = null): Promise<string> {
-  const body = JSON.stringify({ groups });
+async function storeLens(title: string, base: string | null = null): Promise<string> {
+  const body = JSON.stringify({ groups: [{ title, slices: [{ path: 'a.ts' }, { path: 'b.ts' }] }] });
   await saveDiffLens(tree, worktreeSubjectKey(tree, base), 'pin', body, null);
   return writingOf(parseLens(body)!);
 }
+
+const folded = async () => (await foldsInDiff(tree)).sort();
 
 beforeEach(async () => {
   _resetCacheForTesting();
@@ -27,58 +29,61 @@ beforeEach(async () => {
 });
 
 describe("what is folded in a worktree's diff", () => {
-  test('a file marked viewed stays viewed until it changes', async () => {
-    expect(await setFileViewed(tree, 'a.ts', true)).toEqual(['a.ts']);
-    expect((await setFileViewed(tree, 'b.ts', true)).sort()).toEqual(['a.ts', 'b.ts']);
+  test('a Viewed mark holds until its file changes, and a deleted file stays viewed while deleted', async () => {
+    await setDiffFolds(tree, [
+      { id: 'a.ts', folded: true, file: 'a.ts' },
+      { id: 'b.ts', folded: true, file: 'b.ts' },
+    ]);
+    expect(await folded()).toEqual(['a.ts', 'b.ts']);
 
     await write('a.ts', 'export const a = 2;\n');
-    expect(await viewedFiles(tree)).toEqual(['b.ts']);
-
+    expect(await folded()).toEqual(['b.ts']);
     // Let go for good: putting the old content back does not restore the mark.
     await write('a.ts', 'export const a = 1;\n');
-    expect(await viewedFiles(tree)).toEqual(['b.ts']);
+    expect(await folded()).toEqual(['b.ts']);
+
+    await fs.rm(path.join(tree, 'a.ts'));
+    await setDiffFolds(tree, [
+      { id: 'a.ts', folded: true, file: 'a.ts' },
+      { id: 'b.ts', folded: false },
+    ]);
+    expect(await folded()).toEqual(['a.ts']);
+    await write('a.ts', 'back again\n');
+    expect(await folded()).toEqual([]);
 
     const other = await fs.mkdtemp(path.join(os.tmpdir(), 'ouijit-diff-folds-'));
-    await fs.writeFile(path.join(other, 'b.ts'), 'export const b = 1;\n');
-    expect(await viewedFiles(other)).toEqual([]);
-
-    expect(await setFileViewed(tree, 'b.ts', false)).toEqual([]);
-
-    // A deleted file is viewed while it stays deleted.
-    await fs.rm(path.join(tree, 'a.ts'));
-    await setFileViewed(tree, 'a.ts', true);
-    expect(await viewedFiles(tree)).toEqual(['a.ts']);
-    await write('a.ts', 'back again\n');
-    expect(await viewedFiles(tree)).toEqual([]);
+    expect(await foldsInDiff(other)).toEqual([]);
   });
 
   test('inside a lens, folds and part marks last as long as that writing of it', async () => {
-    const first = await storeLens([{ title: 'Storage', slices: [{ path: 'a.ts' }, { path: 'b.ts' }] }]);
+    const first = await storeLens('Storage');
     const part = `${first}:0`;
-    const folder = sectionKey(part, 'src');
     // Another comparison of the same worktree, with its own lens.
-    const branch = await storeLens([{ title: 'Branch', slices: [{ path: 'a.ts' }] }], 'main');
+    const branch = await storeLens('Branch', 'main');
 
-    await setDiffFolded(tree, part, true, first);
-    await setDiffFolded(tree, folder, true, first);
-    await setDiffFolded(tree, `${branch}:0`, true, branch);
-    await setDiffFolded(tree, 'docs', true);
-    await setFileViewed(tree, 'a.ts', false, [sectionKey(part, 'a.ts')]);
-    await setFileViewed(tree, 'b.ts', true);
-    expect((await foldsInDiff(tree)).sort()).toEqual([part, folder, `${branch}:0`, 'docs'].sort());
-    expect((await viewedFiles(tree)).sort()).toEqual([sectionKey(part, 'a.ts'), 'b.ts'].sort());
+    await setDiffFolds(
+      tree,
+      [
+        { id: part, folded: true },
+        { id: sectionKey(part, 'src'), folded: true },
+        { id: sectionKey(part, 'a.ts'), folded: true, file: 'a.ts' },
+        { id: 'b.ts', folded: true, file: 'b.ts' },
+        { id: 'docs', folded: true },
+      ],
+      first,
+    );
+    await setDiffFolds(tree, [{ id: `${branch}:0`, folded: true }], branch);
+    expect(await folded()).toEqual(
+      [part, sectionKey(part, 'src'), sectionKey(part, 'a.ts'), 'b.ts', 'docs', `${branch}:0`].sort(),
+    );
 
     // A part mark holds to its file's content like a whole one.
     await write('a.ts', 'export const a = 2;\n');
-    expect(await viewedFiles(tree)).toEqual(['b.ts']);
-    await setFileViewed(tree, 'a.ts', false, [sectionKey(part, 'a.ts')]);
+    expect(await folded()).not.toContain(sectionKey(part, 'a.ts'));
 
-    // Rewritten, the lens starts unfolded; the other comparison's lens and the
-    // folders outside any lens are untouched.
-    await storeLens([{ title: 'Storage, again', slices: [{ path: 'a.ts' }, { path: 'b.ts' }] }]);
-    expect((await foldsInDiff(tree)).sort()).toEqual([`${branch}:0`, 'docs'].sort());
-    expect(await viewedFiles(tree)).toEqual(['b.ts']);
-
-    expect(await setDiffFolded(tree, 'docs', false)).toEqual([`${branch}:0`]);
+    // Rewritten, the lens starts unfolded; the other comparison's lens and
+    // everything outside a lens are untouched.
+    await storeLens('Storage, again');
+    expect(await folded()).toEqual(['b.ts', 'docs', `${branch}:0`].sort());
   });
 });

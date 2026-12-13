@@ -32,6 +32,7 @@ import type {
   CliTerminalResponse,
   CliAskOp,
   CliAskResponse,
+  DiffFoldChange,
 } from './types';
 import type { CaptureNavigatePayload } from './capture/types';
 import type {
@@ -552,16 +553,10 @@ contextBridge.exposeInMainWorld('api', {
     clear: (worktreePath: string) => typedInvoke('diff-notes:clear', worktreePath),
   },
 
-  diffViewed: {
-    list: (worktreePath: string) => typedInvoke('diff-viewed:list', worktreePath),
-    set: (worktreePath: string, path: string, whole: boolean, sections: string[]) =>
-      typedInvoke('diff-viewed:set', worktreePath, path, whole, sections),
-  },
-
   diffFolds: {
     list: (worktreePath: string) => typedInvoke('diff-folds:list', worktreePath),
-    set: (worktreePath: string, fold: string, folded: boolean, lens?: string) =>
-      typedInvoke('diff-folds:set', worktreePath, fold, folded, lens),
+    set: (worktreePath: string, changes: DiffFoldChange[], lens?: string) =>
+      typedInvoke('diff-folds:set', worktreePath, changes, lens),
   },
 
   analysis: {
