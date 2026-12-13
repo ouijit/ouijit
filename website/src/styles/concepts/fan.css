@@ -53,11 +53,11 @@
 }
 
 .ct-fan.is-playing .ct-fan-setup {
-  animation: ct-fan-hold 0.36s linear var(--at) forwards;
+  animation: ct-fan-hold var(--setup, 0.36s) linear var(--at) forwards;
 }
 
 .ct-fan.is-playing .ct-fan-setup > span {
-  animation: loading-dot-spin 0.8s linear var(--at) 1;
+  animation: loading-dot-spin 0.8s linear var(--at) var(--spins, 1);
 }
 
 .ct-fan.is-playing .ct-fan-think {

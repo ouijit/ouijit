@@ -131,15 +131,30 @@ for (let r = 0; r < ROWS; r++) {
     return { x: r.left + r.width / 2 - origin.left, y: r.top + r.height / 2 - origin.top };
   }
 
-  /* Its own animations, restarted at the moment it first arrived: the
-     delays between setup, thinking and done stay as the fan set them. */
-  function restart(dot: HTMLElement) {
-    const at = parseFloat(dot.style.getPropertyValue('--at')) * 1000;
+  /* A kicked task takes its time: a longer setup and a long think, its own
+     each kick, then its animations restart from the moment it first arrived
+     so the CSS sequence plays again with these timings. */
+  const KICK_SETUP = [0.9, 0.3];
+  const KICK_THINK = [3, 3];
+  const ORBIT = 0.9;
+
+  function restart(dot: HTMLElement, random: () => number): number {
+    const at = parseFloat(dot.style.getPropertyValue('--at'));
+    const setup = KICK_SETUP[0] + random() * KICK_SETUP[1];
+    const think = KICK_THINK[0] + random() * KICK_THINK[1];
+    dot.style.setProperty('--setup', `${setup.toFixed(2)}s`);
+    dot.style.setProperty('--spins', `${Math.ceil(setup / 0.8)}`);
+    dot.style.setProperty('--think-at', `${(at + setup).toFixed(2)}s`);
+    dot.style.setProperty('--think', `${think.toFixed(2)}s`);
+    dot.style.setProperty('--done-at', `${(at + setup + think).toFixed(2)}s`);
+    dot.style.setProperty('--orbits', `${Math.ceil(think / ORBIT) + 1}`);
+    getComputedStyle(dot).opacity;
     const now = document.timeline.currentTime as number;
-    for (const a of dot.getAnimations({ subtree: true })) a.startTime = now - at;
+    for (const a of dot.getAnimations({ subtree: true })) a.startTime = now - at * 1000;
+    return (setup + think + 0.4) * 1000;
   }
 
-  function fly(stage: HTMLElement, from: Element, dot: HTMLElement, done: () => void) {
+  function fly(stage: HTMLElement, from: Element, dot: HTMLElement, landed: () => void) {
     const origin = stage.getBoundingClientRect();
     const a = centre(from, origin);
     const b = centre(dot, origin);
@@ -169,8 +184,7 @@ for (let r = 0; r < ROWS; r++) {
     from.animate([{ opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }], { duration: 360, easing: 'ease-out' });
     mote.animate(frames, { duration: 500 + Math.min(1, dist / 900) * 400, easing: 'cubic-bezier(0.45, 0, 0.35, 1)' }).onfinish = () => {
       mote.remove();
-      restart(dot);
-      done();
+      landed();
     };
   }
 
@@ -184,6 +198,8 @@ for (let r = 0; r < ROWS; r++) {
     let playingSince = 0;
     let flying = 0;
     let last = -1;
+    /* Targeted or still working through a kick: not picked again until settled. */
+    const busyDots = new Set<HTMLElement>();
 
     /* From quick succession while the field fills to the calm cadence, eased between. */
     const pace = (elapsed: number) => {
@@ -195,13 +211,18 @@ for (let r = 0; r < ROWS; r++) {
 
     const kick = () => {
       const { gap, busy } = pace(performance.now() - playingSince);
-      const pool = dots.filter(busy ? shown : settled);
+      const pool = dots.filter((d) => !busyDots.has(d) && !/ct-fan-stay/.test(d.className) && (busy ? shown(d) : settled(d)));
       if (pool.length && flying < (busy ? BUSY_FLYING : CALM_FLYING)) {
         let s = Math.floor(random() * sources.length);
         if (s === last) s = (s + 1 + Math.floor(random() * (sources.length - 1))) % sources.length;
         last = s;
+        const dot = pool[Math.floor(random() * pool.length)];
+        busyDots.add(dot);
         flying++;
-        fly(stage, sources[s], pool[Math.floor(random() * pool.length)], () => flying--);
+        fly(stage, sources[s], dot, () => {
+          flying--;
+          window.setTimeout(() => busyDots.delete(dot), restart(dot, random));
+        });
       }
       schedule(gap);
     };
