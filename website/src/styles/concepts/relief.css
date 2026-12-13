@@ -1,52 +1,60 @@
-/* Relief skin (?skin=relief, ?skin=relief-deep): the page is one molded
-   surface lit from the top left. Tiles marked ct-raised stand out of it,
-   ct-inset tiles and ct-well areas are cut into it. Without data-skin none of
-   this applies. */
+/* Relief skin (?skin=relief, ?skin=relief-deep): the sections are the
+   surface. They butt edge to edge, each at one of three heights (ct-l0 low,
+   ct-l1 mid, ct-l2 high), lit from the top left. Without data-skin none of
+   this applies.
+
+   Every step is drawn by the higher section as outer box-shadows: its cast
+   shadow down and right, its lit ramp up and left. A section's z-index is
+   its level, so a neighbor at the same height or higher paints over both,
+   and they only show where they fall on a lower one. That holds for any
+   arrangement, stacked on a phone too, with one constraint: a raised section
+   must not have a same-level neighbor directly above or to its left, or its
+   ramp lands on that neighbor. */
 
 :root[data-skin^='relief'] {
-  --rl-surface: oklch(94.8% 0.011 78);
-  --rl-floor: oklch(91.6% 0.012 76);
-  --rl-lift: rgba(255, 255, 255, 0.4);
+  --rl-l0: oklch(91% 0.012 76);
+  --rl-l1: oklch(93.4% 0.011 77);
+  --rl-l2: oklch(95.6% 0.01 78);
+  --rl-frame: oklch(86% 0.012 74);
   --rl-hi: rgba(255, 255, 255, 0.95);
-  --rl-lip: rgba(255, 255, 255, 0.85);
+  --rl-ramp: rgba(255, 255, 255, 0.22);
+  --rl-seam: rgb(var(--rl-shade) / 0.12);
   /* Shadow color as channels, so each shadow sets only its own alpha;
      --rl-sa scales them all for the darker material. */
   --rl-shade: 70 52 32;
   --rl-sa: 1;
-  --rl-accent: var(--color-accent);
   --rl-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.38 0 0 0 0 0.3 0 0 0 0.11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 
-  /* Depth: how far a raised tile stands, how deep a well is cut, the bevel
-     on a lit edge, and the channel between tiles. */
-  --rl-h: 2px;
-  --rl-d: 3px;
-  --rl-bevel: 1px;
-  --rl-seam: 8px;
+  /* One step's height: how far a shadow is cast and how wide the ramp. */
+  --rl-step: 3px;
+  --rl-ramp-w: 2px;
+  --rl-key: 2px;
 
-  --ct-canvas: var(--rl-surface);
-  --ct-tile: var(--rl-surface);
-  --ct-gap: var(--rl-seam);
+  --ct-canvas: var(--rl-frame);
+  --ct-tile: var(--rl-l1);
+  --ct-gap: 0px;
   --ct-ink: #1b1915;
-  --ct-gray: #6f6a63;
+  --ct-gray: #69645d;
   --ct-faint: #a39d94;
   --ct-quiet: rgb(var(--rl-shade) / 0.07);
 }
 
 :root[data-skin='relief-deep'] {
-  --rl-h: 6px;
-  --rl-d: 10px;
-  --rl-bevel: 2px;
-  --rl-seam: 12px;
+  --rl-step: 8px;
+  --rl-ramp-w: 6px;
+  --rl-key: 5px;
 }
 
 :root[data-skin^='relief'][data-theme='dark'] {
-  --rl-surface: oklch(28.5% 0.004 270);
-  --rl-floor: oklch(24% 0.004 270);
-  --rl-lift: rgba(255, 255, 255, 0.035);
-  --rl-hi: rgba(255, 255, 255, 0.11);
-  --rl-lip: rgba(255, 255, 255, 0.09);
+  --rl-l0: oklch(23.5% 0.004 270);
+  --rl-l1: oklch(27% 0.004 270);
+  --rl-l2: oklch(30.5% 0.004 270);
+  --rl-frame: oklch(16% 0.003 270);
+  --rl-hi: rgba(255, 255, 255, 0.13);
+  --rl-ramp: rgba(255, 255, 255, 0.025);
+  --rl-seam: rgba(0, 0, 0, 0.45);
   --rl-shade: 0 0 0;
-  --rl-sa: 2.6;
+  --rl-sa: 2.4;
   --rl-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --ct-ink: #efeeec;
   --ct-gray: #9c9ba0;
@@ -56,66 +64,75 @@
 
 :root[data-skin^='relief'],
 :root[data-skin^='relief'] .ct-body {
-  background-color: var(--rl-surface);
+  background: var(--rl-frame);
+}
+
+/* ─── The block: one outer edge, sections edge to edge inside ─────── */
+
+:root[data-skin^='relief'] .ct-grid {
+  margin: 10px;
+  padding: 0;
+  border-radius: 16px;
+  overflow: clip;
+}
+
+:root[data-skin^='relief'] .ct-tile {
+  border-radius: 0;
+  z-index: var(--rl-z);
+  /* One hairline per shared edge, drawn by the section above or left of it. */
+  box-shadow: inset -1px -1px 0 var(--rl-seam);
+}
+
+:root[data-skin^='relief'] .ct-l0 {
+  --rl-floor: var(--rl-l0);
+  --rl-z: 0;
+}
+
+:root[data-skin^='relief'] .ct-l1 {
+  --rl-floor: var(--rl-l1);
+  --rl-z: 1;
+}
+
+:root[data-skin^='relief'] .ct-l2 {
+  --rl-floor: var(--rl-l2);
+  --rl-z: 2;
+}
+
+:root[data-skin^='relief'] .ct-l1,
+:root[data-skin^='relief'] .ct-l2 {
+  box-shadow:
+    inset -1px -1px 0 var(--rl-seam),
+    -1px -1px 0 var(--rl-hi),
+    calc(var(--rl-ramp-w) * -0.4) calc(var(--rl-ramp-w) * -0.4) 0 var(--rl-ramp),
+    calc(var(--rl-ramp-w) * -0.7) calc(var(--rl-ramp-w) * -0.7) 0 var(--rl-ramp),
+    calc(-1 * var(--rl-ramp-w)) calc(-1 * var(--rl-ramp-w)) 0 var(--rl-ramp),
+    calc(var(--rl-step) * 0.3) calc(var(--rl-step) * 0.5) calc(var(--rl-step) * 0.8) calc(var(--rl-step) * -0.2) rgb(var(--rl-shade) / calc(0.22 * var(--rl-sa))),
+    calc(var(--rl-step) * 1) calc(var(--rl-step) * 1.8) calc(var(--rl-step) * 3.5) calc(var(--rl-step) * -1.2) rgb(var(--rl-shade) / calc(0.14 * var(--rl-sa)));
+}
+
+/* The hero variations keep their own grounds; every other section, colored
+   wallpaper included, takes its level's floor. */
+:root[data-skin^='relief'] .ct-tile:not(.ct-hv, .ct-tile--dark) {
+  background-color: var(--rl-floor);
   background-image: var(--rl-grain);
   background-size: 160px;
 }
 
-/* ─── Raised ──────────────────────────────────────────────────────── */
-
-:root[data-skin^='relief'] .ct-raised {
-  background-color: var(--rl-surface);
-  background-image: linear-gradient(160deg, var(--rl-lift), transparent 55%), var(--rl-grain);
-  background-size: auto, 160px;
-  box-shadow:
-    inset var(--rl-bevel) var(--rl-bevel) 0 var(--rl-hi),
-    inset calc(-1 * var(--rl-bevel)) calc(-1 * var(--rl-bevel)) 0 rgb(var(--rl-shade) / calc(0.07 * var(--rl-sa))),
-    calc(var(--rl-h) * 0.3) calc(var(--rl-h) * 0.5) calc(var(--rl-h) * 0.6) rgb(var(--rl-shade) / calc(0.2 * var(--rl-sa))),
-    calc(var(--rl-h) * 1.2) calc(var(--rl-h) * 2.2) calc(var(--rl-h) * 4) rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa)));
-}
-
-/* ─── Inset: the tile is a well, its media at the bottom ──────────── */
-
-:root[data-skin^='relief'] .ct-inset.ct-wall,
-:root[data-skin^='relief'] .ct-well {
-  background-color: var(--rl-floor);
+:root[data-skin^='relief'] .ct-tile--dark {
+  background-color: var(--ct-dark-tile);
   background-image: none;
 }
 
-/* Where the surface breaks into the well: the edge facing away from the
-   light is dark, the far edge catches it. */
-:root[data-skin^='relief'] .ct-inset,
-:root[data-skin^='relief'] .ct-well {
-  box-shadow:
-    -1px -1px 0 rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa))),
-    1px 1px 0 var(--rl-hi);
+:root[data-skin^='relief'] .ct-macro {
+  background-color: #050505;
 }
 
-/* The rim is drawn over the media, since the media fills the well. */
-:root[data-skin^='relief'] .ct-inset::before,
-:root[data-skin^='relief'] .ct-well::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 20;
-  pointer-events: none;
-  border-radius: inherit;
-  box-shadow:
-    inset 0 0 0 1px rgb(var(--rl-shade) / calc(0.09 * var(--rl-sa))),
-    inset calc(var(--rl-d) * 0.4) calc(var(--rl-d) * 0.6) calc(var(--rl-d) * 0.9) rgb(var(--rl-shade) / calc(0.2 * var(--rl-sa))),
-    inset calc(var(--rl-d) * 1.2) calc(var(--rl-d) * 2) calc(var(--rl-d) * 4) rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa))),
-    inset -1px -1px 0 var(--rl-lip);
+:root[data-skin^='relief'] .ct-cli-tile {
+  background-color: #111112;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 22px 22px;
 }
 
-/* Black takes no shade, so a dark screen's rim is drawn in black and white. */
-:root[data-skin^='relief'] .ct-inset.ct-tile--dark::before {
-  box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.5),
-    inset calc(var(--rl-d) * 0.4) calc(var(--rl-d) * 0.6) calc(var(--rl-d) * 0.9) rgba(0, 0, 0, 0.6),
-    inset -1px -1px 0 rgba(255, 255, 255, 0.14);
-}
-
-/* The diff plate drops its teal and lies on the well's floor. */
 :root[data-skin^='relief'] .ct-review-plate {
   --bd: var(--rl-floor);
   --bd-lit: oklch(96.5% 0.009 78);
@@ -123,49 +140,39 @@
 }
 
 :root[data-skin^='relief'][data-theme='dark'] .ct-review-plate {
-  --bd: var(--rl-floor);
   --bd-lit: oklch(31% 0.004 270);
   --bd-deep: oklch(8% 0.004 270);
 }
 
-/* ─── A well inside a raised tile ─────────────────────────────────── */
-
-:root[data-skin^='relief'] .ct-crop .ct-well {
-  top: 32px;
-  right: 32px;
-  bottom: 32px;
-  left: 44%;
-  overflow: hidden;
-  border-radius: calc(var(--ct-radius) - 4px);
-  padding: 40px 0 0 36px;
-}
-
-@media (max-width: 760px) {
-  :root[data-skin^='relief'] .ct-crop .ct-well {
-    inset: auto;
-    margin: 32px 0 0;
-    padding: 28px 0 0 24px;
-  }
+/* The dark theme's outline separates the icon from the flat page's black
+   tiles; on the graphite surface it reads as a border. */
+:root[data-skin^='relief'] .ct-app-icon {
+  box-shadow: none;
+  outline: 0;
 }
 
 /* ─── Keys ────────────────────────────────────────────────────────── */
 
 :root[data-skin^='relief'] .ct-pill {
   border-radius: 10px;
-  background-color: var(--rl-surface);
-  background-image: linear-gradient(160deg, var(--rl-lift), transparent 70%);
+  background-color: var(--rl-l2);
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.35), transparent 70%);
   color: var(--ct-ink) !important;
   box-shadow:
     inset 1px 1px 0 var(--rl-hi),
     inset -1px -1px 0 rgb(var(--rl-shade) / calc(0.08 * var(--rl-sa))),
     0 0 0 0.5px rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa))),
-    calc(var(--rl-h) * 0.3 + 0.5px) calc(var(--rl-h) * 0.5 + 1px) calc(var(--rl-h) * 0.6 + 1px) rgb(var(--rl-shade) / calc(0.2 * var(--rl-sa))),
-    calc(var(--rl-h) * 0.8 + 1px) calc(var(--rl-h) * 1.4 + 2px) calc(var(--rl-h) * 2.5 + 4px) rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa)));
+    calc(var(--rl-key) * 0.3 + 0.5px) calc(var(--rl-key) * 0.5 + 1px) calc(var(--rl-key) * 0.6 + 1px) rgb(var(--rl-shade) / calc(0.2 * var(--rl-sa))),
+    calc(var(--rl-key) * 0.8 + 1px) calc(var(--rl-key) * 1.4 + 2px) calc(var(--rl-key) * 2.5 + 4px) rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa)));
   transition: box-shadow 80ms ease, transform 80ms ease;
 }
 
+:root[data-skin^='relief'][data-theme='dark'] .ct-pill {
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.04), transparent 70%);
+}
+
 :root[data-skin^='relief'] .ct-pill--ink {
-  background-color: var(--rl-accent);
+  background-color: var(--color-accent);
   background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.08), transparent 70%);
   color: var(--color-accent-ink) !important;
   --rl-hi: rgba(255, 255, 255, 0.35);
@@ -199,8 +206,9 @@
 /* ─── Bar ─────────────────────────────────────────────────────────── */
 
 :root[data-skin^='relief'] .ct-bar {
+  --ct-canvas: var(--rl-l2);
   border-bottom: 0;
   box-shadow:
-    inset 0 -1px 0 rgb(var(--rl-shade) / calc(0.08 * var(--rl-sa))),
-    0 1px 3px rgb(var(--rl-shade) / calc(0.08 * var(--rl-sa)));
+    inset 0 -1px 0 var(--rl-seam),
+    0 2px 4px rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa)));
 }
