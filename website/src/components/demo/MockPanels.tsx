@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from '../../ouijit-ui/components/terminal/Icon';
 
 /* ─── Plan ────────────────────────────────────────────────────────── */
@@ -551,6 +551,16 @@ const GITHUB_DARK = {
   keyword: '#ff7b72',
 } as const;
 
+/* The same token classes in github-light, for a page that has a light theme. */
+const GITHUB_LIGHT: Record<keyof typeof GITHUB_DARK, string> = {
+  comment: '#6e7781',
+  string: '#0a3069',
+  constant: '#0550ae',
+  tag: '#116329',
+  func: '#8250df',
+  keyword: '#cf222e',
+};
+
 const TOKEN_RE = new RegExp(
   [
     /(?<comment>\/\/.*$)/.source,
@@ -574,7 +584,11 @@ function highlightTsx(content: string): ReactNode {
       keyof typeof GITHUB_DARK | undefined;
     parts.push(
       kind ? (
-        <span key={index} style={{ color: GITHUB_DARK[kind] }}>
+        <span
+          key={index}
+          className="syn-tok"
+          style={{ color: GITHUB_DARK[kind], '--tl': GITHUB_LIGHT[kind] } as CSSProperties}
+        >
           {match[0]}
         </span>
       ) : (

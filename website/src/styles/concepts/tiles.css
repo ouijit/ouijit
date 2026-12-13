@@ -1625,6 +1625,7 @@ body.ct-body {
 .ct-bridge-tile {
   display: block;
   padding: 96px var(--ct-pad);
+  background-image: none;
 }
 
 .ct-bridge-tile .ct-cli-head {
@@ -1642,10 +1643,10 @@ body.ct-body {
 
 .ct-phrase {
   display: grid;
-  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr) minmax(0, 5fr);
-  column-gap: 48px;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 6fr);
+  column-gap: 44px;
   align-items: center;
-  padding: 26px 0;
+  padding: 28px 0;
   border-top: 1px solid var(--ct-quiet);
 }
 
@@ -1688,59 +1689,30 @@ body.ct-body {
   color: var(--ct-gray);
 }
 
-.ct-phrase-runs code.is-more {
+.ct-phrase-note {
+  padding-left: 2ch;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
   color: var(--ct-gray);
-}
-
-.ct-phrase-runs code.is-more::before {
-  content: '  ';
 }
 
 .ct-phrase-does {
   min-width: 0;
 }
 
-/* A panel's tab strip, and what the tab in front shows. */
-.ct-phrase-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 6px;
-  border: 1px solid var(--color-bezel-panel, var(--ct-quiet));
-  border-radius: 12px;
-  background: var(--color-terminal-bg);
+/* The diff is cut narrow here, so its card gives up the margins it has in a full panel. */
+.ct-phrase-diff .diff-card {
+  margin-inline: 10px;
 }
 
-.ct-phrase-out {
-  margin: 0;
-  padding: 4px 8px 8px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--color-text-secondary);
+.ct-phrase-diff .diff-card .pr-12 {
+  padding-right: 10px;
 }
 
-.ct-phrase-out b {
-  font-weight: 600;
-  color: var(--color-success);
-}
-
-.ct-phrase-said {
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--color-text-primary);
-}
-
-/* A link the agent hands you should read as one. */
-.ct-phrase-said .chat-markdown a {
-  color: var(--color-accent);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-/* The app's list of followed tasks, without the chat's side margins. */
-.ct-phrase-tasks > div {
-  margin: 0;
+/* The mock diff colors its code for the dark theme; in light it takes the light palette it carries. */
+:root:not([data-theme='dark']) .ct-phrase-diff .syn-tok {
+  color: var(--tl) !important;
 }
 
 /* Each row arrives left to right, once: the ask, the command, then the app. */

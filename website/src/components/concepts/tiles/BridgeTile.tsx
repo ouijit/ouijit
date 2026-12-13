@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Icon } from '../../../ouijit-ui/components/terminal/Icon';
 import { UserMessageView } from '../../../ouijit-ui/components/chat/ChatNodes';
-import { ChatMarkdown } from '../../../ouijit-ui/components/chat/ChatMarkdown';
 import { ManagedTasks } from '../../../ouijit-ui/components/chat/ManagedTasks';
 import { WaitingCard } from '../../../ouijit-ui/components/chat/Waiting';
 import type { FollowedFixture } from '../../../ouijit-ui/components/chat/types';
-import { PREVIEW, PROJECT, HERO_NUMBERS, FLAKY, nameOf } from '../../demo/heroStories';
+import {
+  MockDiffPanel,
+  MockTabbedPanel,
+  PlanBody,
+  PreviewBody,
+  ShellBody,
+  type PanelTabFixture,
+} from '../../demo/MockPanels';
+import { CHAT_TITLE, HERO, PLAN, PREVIEW, PROJECT, SPAWN, HERO_NUMBERS, FLAKY, nameOf } from '../../demo/heroStories';
 
 /**
  * An agent in Ouijit knows the app. Every row is one thing you can ask for:
@@ -16,42 +22,71 @@ import { PREVIEW, PROJECT, HERO_NUMBERS, FLAKY, nameOf } from '../../demo/heroSt
 interface Phrase {
   say: string;
   runs: string[];
+  /** A plain line under the command, for what the command alone does not say. */
+  note?: string;
   does: ReactNode;
 }
 
-/** A panel tab, drawn as the app's PanelTabs draws one. */
-function Tab({ icon, favicon, title, on = false }: { icon: string; favicon?: string; title: string; on?: boolean }) {
+/** A piece of the app's window: its surface, bevel and shadow, cut to the part that answers. */
+function Piece({ children, height, className = '' }: { children: ReactNode; height?: number; className?: string }) {
   return (
-    <span
-      className={`h-7 min-w-0 flex items-center gap-1.5 pl-2 pr-1 rounded-md text-[13px] ${
-        on ? 'bg-ink/[0.1] text-ink/90' : 'bg-ink/[0.04] text-ink/55'
-      }`}
+    <div
+      className="glass-bevel relative rounded-[14px] border border-bezel-panel overflow-hidden"
+      style={{ background: 'var(--color-terminal-bg)', boxShadow: 'var(--shadow-panel)', height }}
     >
-      {favicon ? (
-        <img src={favicon} alt="" className="w-3.5 h-3.5 shrink-0 rounded-[3px] object-contain" />
-      ) : (
-        <Icon name={icon} className={`w-3.5 h-3.5 shrink-0 ${on ? 'text-ink/70' : 'text-ink/40'}`} />
-      )}
-      <span className="min-w-0 truncate">{title}</span>
-      <span
-        className={`w-5 h-5 shrink-0 flex items-center justify-center rounded-full [&>svg]:w-3 [&>svg]:h-3 ${
-          on ? 'opacity-70' : 'opacity-40'
-        }`}
-      >
-        <Icon name="x" />
-      </span>
-    </span>
-  );
-}
-
-function Tabs({ children, under }: { children: ReactNode; under?: ReactNode }) {
-  return (
-    <div className="ct-phrase-panel">
-      <div className="flex items-center gap-1">{children}</div>
-      {under}
+      <div className={`relative ${height ? 'h-full' : ''} ${className}`}>{children}</div>
     </div>
   );
 }
+
+const PLAN_TAB: PanelTabFixture = {
+  key: 'plan',
+  icon: 'file-text',
+  title: PLAN.filename,
+  body: <PlanBody fixture={PLAN} />,
+};
+const PAGE_TAB: PanelTabFixture = {
+  key: 'page',
+  icon: 'globe-simple',
+  favicon: PREVIEW.favicon,
+  title: PREVIEW.title,
+  body: (
+    <PreviewBody
+      fixture={{
+        url: 'localhost:4321/1.12',
+        title: PREVIEW.title,
+        page: (
+          <iframe
+            title={PREVIEW.title}
+            src={PREVIEW.frame}
+            tabIndex={-1}
+            loading="lazy"
+            className="absolute top-0 left-0 border-0 origin-top-left"
+            style={{ width: '200%', height: '200%', transform: 'scale(0.5)' }}
+          />
+        ),
+      }}
+    />
+  ),
+};
+const TESTS = ` ✓ src/__tests__/taskLifecycle.test.ts (38)
+ ✓ src/__tests__/cli/commands.test.ts (91)
+ …
+ Test Files  46 passed (46)
+      Tests  412 passed (412)
+   Duration  38.21s`;
+const TEST_TAB: PanelTabFixture = {
+  key: 'test',
+  icon: 'terminal',
+  title: 'test',
+  body: <ShellBody>{TESTS}</ShellBody>,
+};
+
+/* The fix, from the line above it: the link lands on 403, so that is where the diff is cut. */
+const FIX_FILE = HERO.tasks[SPAWN].diff!.files[0];
+const FIX = {
+  files: [{ ...FIX_FILE, hunks: FIX_FILE.hunks.map((h) => ({ ...h, lines: h.lines.slice(3) })) }],
+};
 
 const STARTED: FollowedFixture[] = HERO_NUMBERS.map((n, i) => ({
   kind: 'task',
@@ -68,71 +103,66 @@ const PHRASES: Phrase[] = [
     say: 'Show me the 1.12 page.',
     runs: ['ouijit panel open browser localhost:4321/1.12'],
     does: (
-      <Tabs>
-        <Tab icon="file-text" title="plan.md" />
-        <Tab icon="globe-simple" favicon={PREVIEW.favicon} title={PREVIEW.title} on />
-      </Tabs>
+      <Piece height={230}>
+        <MockTabbedPanel tabs={[PLAN_TAB, PAGE_TAB]} active="page" />
+      </Piece>
     ),
   },
   {
     say: 'Run the tests.',
     runs: ['ouijit panel open script test'],
     does: (
-      <Tabs
-        under={
-          <pre className="ct-phrase-out">
-            {' Test Files  '}
-            <b>46 passed</b>
-            {' (46)\n      Tests  '}
-            <b>412 passed</b>
-            {' (412)'}
-          </pre>
-        }
-      >
-        <Tab icon="terminal" title="test" on />
-      </Tabs>
+      <Piece height={176}>
+        <MockTabbedPanel tabs={[PLAN_TAB, PAGE_TAB, TEST_TAB]} active="test" />
+      </Piece>
     ),
   },
   {
-    say: 'Where did the double spawn come from?',
+    say: 'Take me to the fix for the double spawn.',
     runs: ['ouijit link diff src/services/taskStartService.ts:403'],
+    note: 'It replies with a link. Click it and the diff opens on that line.',
     does: (
-      <div className="ct-phrase-said">
-        <ChatMarkdown text="The CLI skipped the check the board makes before it starts a task. The fix is at [taskStartService.ts:403](#)." />
-      </div>
+      <Piece height={262} className="ct-phrase-diff">
+        <MockDiffPanel fixture={FIX} compact onClose={() => {}} />
+      </Piece>
     ),
   },
   {
     say: 'Split the 1.12 list into tasks and start them.',
-    runs: [`ouijit task create-and-start "${nameOf(HERO_NUMBERS[0])}"`, '… and three more'],
+    runs: [`ouijit task create-and-start "${nameOf(HERO_NUMBERS[0])}"`],
+    note: 'And three more.',
     does: (
-      <div className="ct-phrase-tasks">
+      <Piece className="pt-3 pb-1.5">
         <ManagedTasks items={STARTED} open />
-      </div>
+      </Piece>
     ),
   },
   {
     say: 'Have the cleanup fix check the other tests too.',
     runs: ['ouijit chat send T-14 "Check the other integration tests for the same afterEach."'],
     does: (
-      <UserMessageView
-        text="Check the other integration tests for the same afterEach."
-        from={{ name: 'Chat', detail: nameOf(FLAKY), chat: true }}
-      />
+      <Piece className="px-4 py-3.5">
+        <UserMessageView
+          text="Check the other integration tests for the same afterEach."
+          from={{ name: 'Chat', detail: CHAT_TITLE, chat: true }}
+        />
+      </Piece>
     ),
   },
   {
     say: 'Install the browsers the tests need.',
     runs: ['ouijit ask run -- npx playwright install chromium'],
     does: (
-      <WaitingCard
-        item={{
-          id: 'ask',
-          asker: nameOf(FLAKY),
-          command: 'npx playwright install chromium',
-          sandboxed: true,
-        }}
-      />
+      <Piece className="p-3">
+        <WaitingCard
+          item={{
+            id: 'ask',
+            asker: nameOf(FLAKY),
+            command: 'npx playwright install chromium',
+            sandboxed: true,
+          }}
+        />
+      </Piece>
     ),
   },
 ];
@@ -168,10 +198,9 @@ export default function BridgeTile() {
           <p className="ct-phrase-say">{p.say}</p>
           <div className="ct-phrase-runs">
             {p.runs.map((line) => (
-              <code key={line} className={line.startsWith('…') ? 'is-more' : undefined}>
-                {line}
-              </code>
+              <code key={line}>{line}</code>
             ))}
+            {p.note && <span className="ct-phrase-note">{p.note}</span>}
           </div>
           <div className="ct-phrase-does" inert>
             {p.does}
