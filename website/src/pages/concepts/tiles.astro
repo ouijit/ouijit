@@ -148,6 +148,17 @@ const TRACKERS = [
   </footer>
 
   <script>
+    /* The Follow window is drawn at one size; scale it down to fit whatever frame it is given. */
+    const fitFollow = (el: HTMLElement) => {
+      const { width, height } = el.getBoundingClientRect();
+      el.style.setProperty('--fz', Math.min(1, width / 730, height / 830).toFixed(3));
+    };
+    const followRo = new ResizeObserver((entries) => entries.forEach((e) => fitFollow(e.target as HTMLElement)));
+    document.querySelectorAll<HTMLElement>('.ct-follow-frame').forEach((f) => {
+      fitFollow(f);
+      followRo.observe(f);
+    });
+
     const bar = document.querySelector<HTMLElement>('[data-bar]');
     const onScroll = () => bar?.classList.toggle('is-shown', window.scrollY > window.innerHeight * 0.7);
     window.addEventListener('scroll', onScroll, { passive: true });

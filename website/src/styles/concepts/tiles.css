@@ -591,14 +591,20 @@ body.ct-body {
 .ct-macro-stage {
   position: absolute;
   inset: 0;
+  contain: layout paint;
   pointer-events: none;
   user-select: none;
 }
 
-/* One camera for both copies: they differ only in blur and mask. */
+/* One camera for both copies: they differ only in blur and mask. Each copy
+   is kept as one compositor layer: left to the page's own tiling, a blurred
+   or masked copy can be redrawn a strip at a time when it scrolls back into
+   view, and a strip that has not caught up shows as a band. */
 .ct-dof {
   position: absolute;
   inset: 0;
+  will-change: transform;
+  backface-visibility: hidden;
   perspective: 1100px;
   perspective-origin: 30% 20%;
 }
@@ -1184,6 +1190,14 @@ body.ct-body {
   --ct-sheen-tint: rgba(255, 255, 255, 0.12);
 }
 
+/* The camera covers a 16:10 frame; a wider one would crop the note and the
+   send bar off the bottom, so the plate grows with its width. */
+.ct-review-plate::after {
+  content: '';
+  display: block;
+  padding-top: 62%;
+}
+
 .ct-plate-frame {
   position: absolute;
   inset: 0;
@@ -1210,6 +1224,8 @@ body.ct-body {
 .ct-plate-dof {
   position: absolute;
   inset: 0;
+  will-change: transform;
+  backface-visibility: hidden;
   perspective: calc(var(--lens) * var(--vs));
   perspective-origin: var(--cx) var(--cy);
 }
@@ -1949,6 +1965,17 @@ body.ct-body {
   .ct-span-8 {
     grid-column: span 6;
   }
+  /* A screen beside its copy needs room: below this the pair stacks, so the
+     Follow window and the Review plate always get the full width. */
+  .ct-text,
+  .ct-follow,
+  .ct-review-plate {
+    grid-column: span 12;
+  }
+  .ct-text {
+    min-height: 0;
+    padding-block: 72px;
+  }
   .ct-cli-tile {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2000,12 +2027,26 @@ body.ct-body {
   .ct-points {
     grid-template-columns: minmax(0, 1fr);
   }
-  .ct-follow,
+  .ct-follow {
+    min-height: 0;
+    aspect-ratio: 730 / 830;
+  }
+  /* Pulled back on a phone, so the note and the hotspot card both stay in frame. */
   .ct-review-plate {
     min-height: 420px;
+    --s: 0.84;
+    --cx: 45%;
+    --cy: 30%;
   }
-  .ct-follow-frame {
-    --fz: 0.6;
+  .ct-closing .ct-actions {
+    width: 100%;
+  }
+  .ct-closing .ct-actions .ct-pill {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+  .ct-closing .ct-actions .ct-pill:first-child {
+    flex-basis: 100%;
   }
   .ct-cli-tile {
     padding: 56px var(--ct-pad);
