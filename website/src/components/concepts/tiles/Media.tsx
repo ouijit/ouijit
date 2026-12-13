@@ -133,11 +133,6 @@ export function FollowScene() {
 
   return (
     <Panel className="ct-follow-panel">
-      {/* As in the app: the title floats over the chat, which blurs and fades out beneath it. */}
-      <div className="ct-follow-fade" />
-      <div className="ct-follow-title text-text-primary">
-        {CHAT_TITLE}
-      </div>
       <div ref={root} className="contents">
         <ChatView
           surface="page"
@@ -152,6 +147,10 @@ export function FollowScene() {
           composer={{ usage: { used: 24_000, window: 200_000 } }}
         />
       </div>
+      {/* As in the app: the title floats over the chat, which blurs and fades out beneath it.
+          After the chat in the DOM and on the bevel's own layer or below, so the lit rim stays on top. */}
+      <div className="ct-follow-fade" />
+      <div className="ct-follow-title text-text-primary">{CHAT_TITLE}</div>
     </Panel>
   );
 }

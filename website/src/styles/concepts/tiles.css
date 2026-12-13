@@ -991,7 +991,7 @@ body.ct-body {
 .ct-follow-title {
   position: absolute;
   inset: 0 0 auto;
-  z-index: 20;
+  z-index: 0;
   height: 48px;
   display: flex;
   align-items: center;
@@ -1004,7 +1004,7 @@ body.ct-body {
 .ct-follow-fade {
   position: absolute;
   inset: 0 0 auto;
-  z-index: 10;
+  z-index: 0;
   height: 84px;
   /* A backdrop filter isn't clipped by the panel's rounded overflow, so the
      fade carries the panel's top corners itself. */
