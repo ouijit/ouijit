@@ -119,12 +119,14 @@ function changesIn(diff: FileDiff, hunks: number[]): Pick<ResolvedSlice, 'change
   return { changes: { additions, deletions } };
 }
 
+/** Without a line, the first part that names the file. */
 export function partHolding(
   groups: ResolvedGroup[] | null,
   diff: FileDiff | null | undefined,
   path: string,
-  line: number,
+  line: number | null,
 ): string | undefined {
+  if (line === null) return groups?.find((group) => group.slices.some((slice) => slice.path === path))?.id;
   if (!groups || !diff) return undefined;
   const [hunk] = hunksInRanges(diff, [[line, line]]);
   if (hunk === undefined) return undefined;

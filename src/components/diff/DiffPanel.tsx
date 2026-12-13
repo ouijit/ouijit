@@ -168,8 +168,8 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
 
   // With the group, not just the path: a lens can name the same file in three
   // parts, and every copy of it answers to `[data-path]`.
-  const scrollToFile = useCallback((path: string, group?: string) => {
-    scrollToSection(contentRef.current, fileSelector(path, group));
+  const scrollToFile = useCallback((path: string, group?: string, within?: string) => {
+    scrollToSection(contentRef.current, fileSelector(path, group), within);
   }, []);
 
   // Through a ref so `setViewed` keeps its identity while the lens resolves
@@ -177,25 +177,19 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
   const shownRef = useRef(lens.shown);
   shownRef.current = lens.shown;
 
-  /**
-   * A link or a note lands on lines, so whatever folds them away opens first. The
-   * jump waits a frame: a folded part has nothing inside it to land on yet.
-   */
+  /** A link or a note lands on lines, so whatever folds them away opens first. */
   const openTo = useCallback(
     (path: string, line: number | null, within?: string) => {
       const shown = shownRef.current;
-      const part =
-        line === null
-          ? shown?.find((group) => group.slices.some((slice) => slice.path === path))?.id
-          : partHolding(shown, diffsRef.current.get(path), path, line);
+      const part = partHolding(shown, diffsRef.current.get(path), path, line);
       const siblings = partsOfFile(shown).get(path) ?? [path];
       change((folded) => [
         ...(part && folded.has(part) ? [{ id: part, folded: false }] : []),
         ...viewedChanges(folded, path, siblings, sectionKey(part, path), false),
       ]);
-      requestAnimationFrame(() => scrollToSection(contentRef.current, fileSelector(path, part), within));
+      scrollToFile(path, part, within);
     },
-    [change],
+    [change, scrollToFile],
   );
 
   // Waits for the file's diff: a section has no lines to land on before it loads.
@@ -205,10 +199,7 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
     const listed = files.some((f) => f.path === reveal.path);
     if (listed && !diffs.has(reveal.path)) return;
     useTerminalStore.getState().updateDisplay(ptyId, { diffReveal: null });
-    if (listed) {
-      const line = reveal.line ?? null;
-      openTo(reveal.path, line, line === null ? undefined : `[data-new-line="${line}"]`);
-    }
+    if (listed) openTo(reveal.path, reveal.line, reveal.line === null ? undefined : `[data-new-line="${reveal.line}"]`);
   }, [reveal, loading, files, diffs, ptyId, openTo]);
 
   const { setComposingAt, setEditingId } = notes;

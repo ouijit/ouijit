@@ -37,6 +37,7 @@ export function useDiffFolds(worktreePath: string, revision: string) {
   const change = useCallback(
     (changesFrom: (folded: ReadonlySet<string>) => DiffFoldChange[]) => {
       const changes = changesFrom(foldedRef.current);
+      if (changes.length === 0) return;
       foldedRef.current = changes.reduce((set, { id, folded }) => toggleIn(set, id, folded), foldedRef.current);
       setFolded(foldedRef.current);
       void apply(window.api.diffFolds.set(worktreePath, changes).catch(() => window.api.diffFolds.list(worktreePath)));
