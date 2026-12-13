@@ -7,7 +7,7 @@ import { ProjectTile } from './ProjectTile';
 import type { CloneJob, Project } from '../types';
 import { SANDBOX_LABELS } from '../types';
 import { loadProjectConfig, useProjectDataStore } from '../stores/projectDataStore';
-import { useAppStore, selectCloneJob, type ProjectPage } from '../stores/appStore';
+import { useAppStore, isSettings, selectCloneJob, type ProjectPage } from '../stores/appStore';
 import { useExperimentalStore, useProjectFlags } from '../stores/experimentalStore';
 import {
   projectUnit,
@@ -26,8 +26,20 @@ import {
 } from '../stores/uiStore';
 import { ResizeHandle } from './common/ResizeHandle';
 import { Icon } from './terminal/Icon';
+import { StatusGlyph } from './terminal/StatusDot';
 import { Tooltip } from './ui/Tooltip';
-import { openProject, openProjectPage, openShell, openTaskTerminal } from './navigation';
+import { HistoryArrows } from './HistoryArrows';
+import { FadeLine } from './ui/FadeLine';
+import {
+  openProject,
+  openProjectChat,
+  openProjectPage,
+  openShell,
+  openTaskTerminal,
+  reopenProjectChat,
+} from './navigation';
+import { closedChats, earlierChatsEntry } from './kanban/taskMenu';
+import { loadCardChats, useChatStore } from '../stores/chatStore';
 import { isModKey } from '../utils/modKey';
 import { openTaskSheet } from '../utils/openTaskComposer';
 import { ContextMenu, type ContextMenuEntry, type ContextMenuItem } from './ui/ContextMenu';
@@ -35,11 +47,16 @@ import { PAGE_TITLES } from './TitleBarReact';
 import { LIST_TITLES, usePanelStore, type PanelList } from '../stores/panelStore';
 import { groupByTag, groupByTask } from './sidebar/sidebarTree';
 import { sidebarShownNow, useSidebarShown } from './sidebar/sidebarShown';
+import { useHomeChatStore } from '../stores/homeChatStore';
+import { deleteHomeChat, newHomeChat, openHomeChat } from './chat/homeChatActions';
+import { useWaitingCount } from './waiting/WaitingArea';
 import {
   GroupDots,
   GroupRows,
   ROW_IDLE,
   ROW_SELECTED,
+  SidebarRow,
+  type Rename,
   homeRelative,
   useGroupCollapsed,
   showInListOrder,
@@ -71,8 +88,9 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
   const shown = useSidebarShown();
   const revealed = useUIStore((s) => s.sidebarRevealed);
   const width = useUIStore((s) => s.sidebarWidth);
-  const appSettingsOpen = useAppStore((s) => s.selection.kind === 'app-settings');
-  const open = shown || revealed;
+  const chatEnabled = useHomeChatStore((s) => s.enabled);
+  const settingsOpen = useAppStore((s) => isSettings(s.selection));
+  const open = (shown || revealed) && !settingsOpen;
   const showTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -87,11 +105,7 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
   }, [open]);
 
   // Everything that follows the sidebar's edge eases after it; while dragged it should track the pointer.
-  const startResize = () => {
-    const root = document.documentElement;
-    root.classList.add('sidebar-resizing');
-    document.addEventListener('mouseup', () => root.classList.remove('sidebar-resizing'), { once: true });
-  };
+  const resizing = (on: boolean) => document.documentElement.classList.toggle('sidebar-resizing', on);
 
   const clearTimers = () => {
     if (showTimer.current) clearTimeout(showTimer.current);
@@ -107,7 +121,8 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
   };
 
   return (
-    <>
+    // Hidden rather than gone, so what it had open and where it was scrolled are there when settings close.
+    <div className="contents" hidden={settingsOpen}>
       {!open && (
         <div
           className="fixed top-0 bottom-0 left-0 z-[10000]"
@@ -140,6 +155,7 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
           <div
             className={`${isMac ? 'h-[72px]' : 'h-[52px]'} shrink-0 flex items-center justify-end gap-0.5 px-2.5 ${open ? '[-webkit-app-region:drag]' : ''}`}
           >
+            <HistoryArrows />
             <SearchButton />
             <Tooltip text={shown ? 'Hide sidebar' : 'Keep sidebar open'} placement="bottom-end">
               <button
@@ -157,6 +173,7 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
             data-sidebar-scroller
             className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2.5 pt-1 pb-4 flex flex-col [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
+            {chatEnabled && <ChatGroup />}
             <TreeSection onCloneSelect={onCloneSelect} />
           </div>
 
@@ -165,7 +182,6 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
             <FooterButton
               icon="gear"
               label="Settings"
-              selected={appSettingsOpen}
               onClick={() => useAppStore.getState().select({ kind: 'app-settings' })}
             />
           </div>
@@ -176,7 +192,6 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
         <div
           className="fixed top-0 bottom-0 z-[10002] flex"
           style={{ left: 'calc(var(--sidebar-width) - 1px)' }}
-          onMouseDownCapture={startResize}
           onMouseEnter={clearTimers}
           onMouseLeave={hideRevealed}
         >
@@ -187,10 +202,11 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
             max={SIDEBAR_MAX_WIDTH}
             defaultWidth={SIDEBAR_DEFAULT_WIDTH}
             label="Resize sidebar"
+            onResizing={resizing}
           />
         </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -234,6 +250,190 @@ function FooterButton({
       <Icon name={icon} className="w-3.5 h-3.5" />
       <span>{label}</span>
     </button>
+  );
+}
+
+const CHAT_ROWS_SHOWN = 6;
+const EDGE_FADE = 28;
+
+/**
+ * Which ends of a scrolled list have more past them, faded so a list left
+ * scrolled down still shows there are newer rows above.
+ */
+function useScrollEdges(deps: unknown): {
+  ref: (node: HTMLDivElement | null) => void;
+  onScroll: () => void;
+  style: React.CSSProperties | undefined;
+} {
+  const node = useRef<HTMLDivElement | null>(null);
+  const [edges, setEdges] = useState({ above: false, below: false });
+  const measure = useCallback(() => {
+    const el = node.current;
+    if (!el) return;
+    const above = el.scrollTop > 0;
+    const below = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+    setEdges((was) => (was.above === above && was.below === below ? was : { above, below }));
+  }, []);
+  useEffect(measure, [measure, deps]);
+  const ref = useCallback(
+    (el: HTMLDivElement | null) => {
+      node.current = el;
+      measure();
+    },
+    [measure],
+  );
+  if (!edges.above && !edges.below) return { ref, onScroll: measure, style: undefined };
+  const top = edges.above ? EDGE_FADE : 0;
+  const bottom = edges.below ? EDGE_FADE : 0;
+  const mask = `linear-gradient(to bottom, transparent, black ${top}px, black calc(100% - ${bottom}px), transparent)`;
+  return { ref, onScroll: measure, style: { maskImage: mask, WebkitMaskImage: mask } };
+}
+
+/** Chat's conversations, above the projects they work across, newest started first. */
+function ChatGroup() {
+  const [collapsed, toggle] = useGroupCollapsed('home-chat');
+  const currentId = useHomeChatStore((s) => s.currentId);
+  const chats = useHomeChatStore((s) => s.chats);
+  const inChat = useAppStore((s) => s.selection.kind === 'chat');
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const edges = useScrollEdges(chats.length);
+  return (
+    <div className="flex flex-col mb-2" data-group="home-chat">
+      <div className={`group/header h-7 flex items-center gap-0.5 px-1 rounded-[7px] ${ROW_IDLE}`}>
+        <button
+          type="button"
+          aria-label={collapsed ? 'Show chats' : 'Hide chats'}
+          aria-expanded={!collapsed}
+          className="w-5 h-5 flex items-center justify-center shrink-0 rounded-md text-text-secondary hover:text-text-primary hover:bg-ink/10"
+          onClick={toggle}
+        >
+          <Icon
+            name="caret-right"
+            className="w-3 h-3 transition-transform duration-150 ease-out"
+            style={{ transform: collapsed ? 'none' : 'rotate(90deg)' }}
+          />
+        </button>
+        <button
+          type="button"
+          aria-label="Chat"
+          className="flex-1 min-w-0 h-7 flex items-center pl-1 text-[13px] font-medium text-text-primary"
+          onClick={() => void openHomeChat(currentId)}
+        >
+          Chats
+        </button>
+        <Tooltip text="New chat" placement="bottom">
+          <button
+            type="button"
+            aria-label="New chat"
+            className={`${ROW_BUTTON} ${rowButtonState(false)} opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100`}
+            onClick={() => void newHomeChat()}
+          >
+            <Icon name="plus" className="w-3.5 h-3.5" />
+          </button>
+        </Tooltip>
+      </div>
+      {!collapsed && (
+        <div className="relative">
+          <div
+            ref={edges.ref}
+            onScroll={edges.onScroll}
+            className="overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            style={{ maxHeight: CHAT_ROWS_SHOWN * 28, ...edges.style }}
+            data-chat-list
+          >
+            {chats.map((chat) => (
+              <ChatRow
+                key={chat.id}
+                id={chat.id}
+                title={chat.title}
+                selected={inChat && chat.id === currentId}
+                rename={
+                  renaming === chat.id
+                    ? {
+                        initial: chat.title,
+                        onCommit: (title) => {
+                          void window.api.homeChat.rename(chat.id, title);
+                          setRenaming(null);
+                        },
+                        onCancel: () => setRenaming(null),
+                      }
+                    : undefined
+                }
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setMenu({ x: e.clientX, y: e.clientY, id: chat.id });
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          items={[
+            { label: 'Rename', icon: 'pencil-simple', onClick: () => setRenaming(menu.id) },
+            { label: 'Delete', icon: 'trash', danger: true, onClick: () => void deleteHomeChat(menu.id) },
+          ]}
+          onClose={() => setMenu(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function ChatRow({
+  id,
+  title,
+  selected,
+  rename,
+  onContextMenu,
+}: {
+  id: string;
+  title: string;
+  selected: boolean;
+  rename?: Rename;
+  onContextMenu: (e: React.MouseEvent) => void;
+}) {
+  const waiting = useWaitingCount(id);
+  const working = useHomeChatStore((s) => s.chats.find((chat) => chat.id === id)?.working ?? false);
+  const unread = useHomeChatStore((s) => !!s.unread[id]);
+  useEffect(() => {
+    if (selected) useHomeChatStore.getState().markRead(id);
+  }, [selected, unread, id]);
+  return (
+    <SidebarRow
+      icon={null}
+      title={title}
+      unread={unread}
+      trailing={
+        waiting > 0 ? (
+          <span
+            className="w-1.5 h-1.5 rounded-full shrink-0"
+            style={{ background: 'var(--color-status-unread)' }}
+            aria-label={`${waiting} waiting on you`}
+          />
+        ) : working ? (
+          <span className="w-3.5 flex items-center justify-center shrink-0" aria-label="Working">
+            <StatusGlyph status="thinking" />
+          </span>
+        ) : (
+          unread && (
+            <span className="w-3.5 flex items-center justify-center shrink-0" aria-label="Done, not yet read">
+              <StatusGlyph status="ready" unread />
+            </span>
+          )
+        )
+      }
+      tooltip={title}
+      bright={selected}
+      selected={selected}
+      onClick={() => void openHomeChat(id)}
+      onContextMenu={onContextMenu}
+      rename={rename}
+    />
   );
 }
 
@@ -422,7 +622,7 @@ function GroupHeader({
         }}
       >
         {icon}
-        <span className="truncate flex-1 min-w-0">{name}</span>
+        <FadeLine className="flex-1">{name}</FadeLine>
         {collapsed && <GroupDots ptyIds={ptyIds} />}
       </button>
       {actions}
@@ -452,10 +652,11 @@ function ProjectGroup({ project }: { project: Project }) {
   const openPage = useAppStore((s) =>
     s.selection.kind === 'page' && s.selection.projectPath === project.path ? s.selection.page : null,
   );
-  const onScreen = useAppStore((s) => s.activeProjectPath === project.path);
   const flags = useProjectFlags(project.path);
   const config = useProjectDataStore((s) => s.configByProject[project.path]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const chatEnabled = useHomeChatStore((s) => s.enabled);
+  const earlierChats = useChatStore((s) => s.cardChats[project.path]);
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: project.path });
 
   // Everything the row's own buttons do not: the other pages, a shell, and removal.
@@ -479,6 +680,17 @@ function ProjectGroup({ project }: { project: Project }) {
       icon: 'terminal',
       onClick: () => void openShell(project.path, backend),
     })),
+    ...(chatEnabled
+      ? [
+          { label: 'New chat', icon: 'chat-circle', onClick: () => void openProjectChat(project.path) },
+          ...(config?.availableSandboxProviders ?? []).map((backend): ContextMenuItem => ({
+            label: `New ${SANDBOX_LABELS[backend].toLowerCase()} chat`,
+            icon: 'chat-circle',
+            onClick: () => void openProjectChat(project.path, backend),
+          })),
+          ...earlierChatsEntry(closedChats(earlierChats, null), (chat) => void reopenProjectChat(project.path, chat)),
+        ]
+      : []),
     ...(ptyIds.length > 0
       ? [{ label: 'All terminals', icon: 'cards-three', onClick: () => showProject(project.path, ptyIds) }]
       : []),
@@ -492,6 +704,7 @@ function ProjectGroup({ project }: { project: Project }) {
   ];
   const openMenuAt = (x: number, y: number) => {
     if (!config) void loadProjectConfig(project.path);
+    void loadCardChats(project.path);
     setMenu({ x, y });
   };
 
@@ -519,7 +732,7 @@ function ProjectGroup({ project }: { project: Project }) {
           <div
             // Hidden, they take no width either: the name has the whole row until they show.
             className={`flex gap-px shrink-0 overflow-hidden ${
-              onScreen || menu
+              menu
                 ? ''
                 : 'max-w-0 group-hover/header:max-w-none focus-within:max-w-none opacity-0 group-hover/header:opacity-100 focus-within:opacity-100'
             }`}
@@ -582,7 +795,7 @@ function showProject(projectPath: string, ptyIds: string[]): void {
     group.ptyIds.length === 0 && group.task ? [group.task] : [],
   );
   if (ptyIds.length === 0 && sleeping.length === 0) return void openProjectPage(projectPath, 'board');
-  void Promise.all(sleeping.map((task) => openTaskTerminal(projectPath, task, undefined, stack))).then(() =>
+  void Promise.all(sleeping.map((task) => openTaskTerminal(projectPath, task, undefined, { stack }))).then(() =>
     showInListOrder(stack, [], projectPath),
   );
 }
@@ -606,7 +819,7 @@ function CloneRow({ projectPath, onSelect }: { projectPath: string; onSelect: ()
       <span className="opacity-50">
         <ProjectTile project={{ name: job.name }} />
       </span>
-      <span className="flex-1 min-w-0 truncate font-medium text-text-secondary">{job.name}</span>
+      <FadeLine className="flex-1 font-medium text-text-secondary">{job.name}</FadeLine>
       <span
         className={`shrink-0 font-mono text-[10.5px] ${job.status === 'failed' ? 'text-error' : 'text-text-tertiary'}`}
       >

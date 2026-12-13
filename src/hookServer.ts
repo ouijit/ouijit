@@ -18,10 +18,10 @@ import { getLogger } from './logger';
 import { handleApiRequest } from './api/router';
 import { authenticateRequest, type AuthContext } from './apiAuth';
 import { getWrapperBinDir } from './paths';
-import { SANDBOX_BACKEND_IDS, SANDBOX_CLI_ACCESS, type SandboxCliAccess } from './sandbox/types';
 import { setApiPort } from './apiPort';
 import { recordHookStatus, type HookStatus } from './hookStatus';
 import { getCliReferencePath, type SandboxReference } from './cliReferencePath';
+import { SANDBOX_BACKEND_IDS, SANDBOX_CLI_ACCESS, type SandboxCliAccess } from './sandbox/types';
 
 const hookServerLog = getLogger().scope('hookServer');
 
@@ -162,16 +162,16 @@ export function stopHookServer(): Promise<void> {
 // ── Hook definitions ─────────────────────────────────────────────────
 
 const ACCESS_NOTES: Record<SandboxCliAccess, string> = {
-  read: 'reading your own task and diff notes, and asking',
-  task: 'your own task, which you can also move and rename, and creating to-do cards',
-  all: 'everything a host terminal can',
+  read: 'View, reading your own task and diff notes, and asking',
+  task: 'Own task, your own task, which you can also move and rename, and creating to-do cards',
+  all: 'Whole board, starting, moving and messaging tasks in every project, inside your sandbox',
 };
 
 /** What Ouijit knows about a sandboxed terminal when it starts: the profile or launcher decides the rest. */
 function sandboxNote({ provider, access }: SandboxReference): string {
   const allowed =
     provider === 'nono'
-      ? "You can write this checkout, the repo's commits and branches, and a package cache. The project's sandbox profile decides the rest; most network access, other credentials and writes elsewhere are blocked. `nono why <path>` says why something was denied."
+      ? "You can write this checkout, the repo's commits and branches, and a package cache. The project's sandbox profile decides the rest. nono's default blocks other credentials and writes elsewhere, but leaves the network open unless the profile limits it. `nono why <path>` says why something was denied."
       : "This project's own launcher decides what you can reach; Ouijit doesn't know its rules.";
   return [
     '# This terminal is sandboxed',
@@ -224,11 +224,11 @@ export const HELPER_SCRIPT = [
   '[ -z "$OUIJIT_API_TOKEN" ] && exit 0',
   '',
   '# Validate inputs to prevent malformed JSON',
-  `[[ "$OUIJIT_PTY_ID" =~ ^${SAFE_VALUE}$ ]] || exit 0`,
+  `[[ "$OUIJIT_SESSION_ID" =~ ^${SAFE_VALUE}$ ]] || exit 0`,
   'action="$1"; shift',
   `[[ "$action" =~ ^${SAFE_VALUE}$ ]] || exit 0`,
   '',
-  'json="\\"ptyId\\":\\"$OUIJIT_PTY_ID\\",\\"action\\":\\"$action\\""',
+  'json="\\"ptyId\\":\\"$OUIJIT_SESSION_ID\\",\\"action\\":\\"$action\\""',
   'for arg in "$@"; do',
   '  key="${arg%%=*}"; val="${arg#*=}"',
   `  [[ "$key" =~ ^${SAFE_VALUE}$ ]] || continue`,
@@ -246,16 +246,16 @@ export const HELPER_SCRIPT = [
 /** CLI reference loaded by Claude Code via --append-system-prompt-file. */
 export const CLI_REFERENCE = `# Ouijit CLI Reference
 
-You are running inside an Ouijit terminal. The \`ouijit\` CLI manages tasks, terminals, panels, tags, hooks, and scripts for this project. All commands output JSON to stdout. The CLI is pre-configured via environment variables — no setup needed.
+You are running inside an Ouijit session. The \`ouijit\` CLI manages tasks, sessions, panels, tags, hooks, and scripts for this project. All commands output JSON to stdout. The CLI is pre-configured via environment variables — no setup needed.
 
 ## Environment (pre-set, do not modify)
 - OUIJIT_API_URL — REST API endpoint (already configured)
-- OUIJIT_PTY_ID — this terminal session's ID (the default for every [pty-id] argument)
+- OUIJIT_SESSION_ID — this session's ID (the default for every [session-id] argument)
 
 ## Task Commands (most common)
 ouijit task list                              # → [{taskNumber, name, status, branch, worktreePath, prompt, ...}]
-ouijit task get <number>                      # → single task object
-ouijit task current                           # → task owning this terminal (resolves via OUIJIT_PTY_ID)
+ouijit task get <number>                      # → the task, with sessions: its open terminals and chats
+ouijit task current                           # → the task this session is on, with its sessions
 ouijit task create "<name>"                   # → {success, task: {taskNumber, ...}}
 ouijit task create "<name>" --prompt "<text>" # set description at creation
 ouijit task start <number>                    # creates git worktree, sets in_progress; default: the start hook waits for the user
@@ -263,7 +263,7 @@ ouijit task start <number> --branch <name>    # use a custom branch name for the
 ouijit task start <number> --run-hook         # run the configured start hook immediately, no dialog
 ouijit task start <number> --skip-hook        # spawn the terminal but run no hook
 ouijit task start <number> --hook-command "<cmd>"  # spawn the terminal running a one-off command instead of the configured hook
-ouijit task create-and-start "<name>"         # create + start in one step (accepts --prompt, --branch, and the same --run-hook / --skip-hook / --hook-command flags); aliased as "task spawn"
+ouijit task create-and-start "<name>"         # create + start in one step (accepts --prompt, --branch, and the same --run-hook / --skip-hook / --hook-command flags)
 ouijit task set-status <number> <status>      # status: todo | in_progress | in_review | done
 ouijit task set-status <number> in_review                    # default: the review hook waits for the user
 ouijit task set-status <number> in_review --run-hook         # run the configured review hook immediately, no dialog
@@ -273,42 +273,56 @@ ouijit task set-status <number> done                         # default: the done
 ouijit task set-status <number> done --run-hook              # run the configured done hook immediately, no dialog
 ouijit task set-status <number> done --skip-hook            # change status, run no hook
 ouijit task set-status <number> done --hook-command "<cmd>" # run a one-off command instead of the done hook
+                                              # done closes the task's terminals and chats; endedChats lists the chats it ended
 ouijit task bulk-set-status <status> <n1> <n2>...           # set status on many tasks in parallel (in_progress/in_review/done all take --run-hook/--skip-hook/--hook-command)
 ouijit task start <number> --run-hook --sandbox custom      # start, create-and-start, set-status and bulk-set-status all take --sandbox host|nono|custom, overriding the hook's own sandbox for that run
+ouijit task start <number> --surface chat                   # start and create-and-start take --surface terminal|chat, overriding the chat setting for that task
+ouijit task start <number> --agent codex --run-hook        # start and create-and-start take --agent claude|codex|pi|opencode|acp: a chat with that agent, sent the chat start hook's message
 ouijit task set-name <number> <new name>
 ouijit task set-description <number> <text>
 ouijit task set-merge-target <number> <branch>
-ouijit task trash <number>                    # removes task, worktree goes to the system trash
+ouijit task trash <number>                    # to the trash → {branch, branchKept, unmergedCommits, uncommittedFiles, restore}
+                                              # branch, description and chats kept; uncommitted changes saved as a commit;
+                                              # worktree to the system Trash. Deleted for good after 30 days, an unmerged branch left in place
+ouijit task trash <number> --permanent        # delete for good now, branch and unmerged commits included; host only
+ouijit task restore <number>                  # back from the trash, with its worktree and uncommitted changes
+ouijit trash list                             # → {tasks, chats}: this project's trashed tasks and Chat's trashed conversations
 
-## Terminal Commands
-ouijit terminal list                          # → [{ptyId, label, projectPath, taskNumber, worktreePath, sandbox, agentStatus}] across every project
+## Session Commands (a terminal or a chat open on a card)
+A terminal or a chat is a session. The user may call one "the terminal", "the
+chat", or name its task; session list shows every one with the task it belongs to.
+
+ouijit session list                           # → [{sessionId, kind, label, projectPath, taskNumber, worktreePath, sandbox, agentStatus, background?}] across every project
+                                              # kind: terminal | chat — a chat reads as its transcript, and paste fills its composer
                                               # agentStatus: thinking | ready, or null where no agent has reported
-ouijit terminal read <pty-id> [--lines <n>]   # → {ptyId, text, alternateScreen}: its screen and recent scrollback, as text
+                                              # a chat with work still running in the background is thinking, with background: how many
+ouijit session list --task <n>                # only that task's, in this project
+ouijit session read <session-id> [--lines <n>] # → {sessionId, text, alternateScreen}: its screen and recent scrollback, as text
+ouijit session paste <session-id> "<text>"    # into its prompt, never pressing Enter: the user sends it
+ouijit session paste <session-id> -           # text on stdin, for anything multi-line
+ouijit session close <session-id>
 ouijit terminal open [--task <n>] [--resume] [--sandbox host|nono|custom]
-                                              # a terminal in a started task's worktree, or a shell in the project; --resume runs the continue hook
-ouijit terminal paste <pty-id> "<text>"       # into its prompt, never pressing Enter: the user sends it
-ouijit terminal paste <pty-id> -              # text on stdin, for anything multi-line
-ouijit terminal close <pty-id>
+                                              # a new terminal in a started task's worktree, or a shell in the project; --resume runs the continue hook
 
 Opening a terminal never changes what the user is looking at: it opens behind
 the one on screen. A multi-line paste is refused where the program in that
-terminal would read each newline as Enter.
+session would read each newline as Enter.
 
 ## Diff Notes (left by the user on a worktree's diff, for you)
 ouijit diff notes                             # → [{id, path, startLine, line, side, snippet, body, createdAt}] on this terminal's worktree
 ouijit diff notes --task <n>                  # on a task's worktree instead
-ouijit diff open [pty-id]                     # show a terminal's diff panel
-ouijit diff close [pty-id]
+ouijit diff open [session-id]                 # show a terminal's diff panel
+ouijit diff close [session-id]
 
 Each note is about lines startLine–line of path, kept current as the file
 changes. side LEFT means code that was removed, numbered as the file was.
 snippet is the source the note was written against.
 
 ## Links (send the user somewhere from your reply)
-ouijit link diff <file>[:<line>] [pty-id]     # a file, or a line, in this terminal's diff → {url}
+ouijit link diff <file>[:<line>] [session-id]     # a file, or a line, in this terminal's diff → {url}
 ouijit link task <n>                          # its terminal, or its card if it was never started
-ouijit link terminal [pty-id]
-ouijit link panel <id> [pty-id]               # an id from panel list
+ouijit link session [session-id]
+ouijit link panel <id> [session-id]           # an id from panel list
 ouijit link pr <n>
 ouijit link issue <id>                        # a GitHub issue number, or a Linear identifier like ENG-231
 ouijit link board
@@ -326,31 +340,74 @@ than its file. The user is already reading this terminal, so don't link it.
 ## Asking the user to run something (on this computer, outside any sandbox)
 ouijit ask run [-m "<why>"] [--wait] -- <command> [args]
 ouijit ask script <script> [-m "<why>"] [--wait]   # a project script, by id or name
-                                              # → {command, cwd, status: pending | declined | exited, panelId?, exitCode?, output? | private?}
+                                              # → {command, cwd, id, status: pending | running | declined | exited | opened,
+                                              #    exitCode?, output? | private?}
+ouijit ask get <id>                           # the same, for an ask you made, as it stands now
 
 The ask opens over this terminal's card, and while the user is elsewhere it
 shows as a toast. They read the exact command and press Run
-or Decline; nothing runs before that. It runs in a runner panel
-on this terminal, in its worktree. With --wait the reply comes once they
-decline or it finishes; without it, the reply is pending at once, and panel
-read shows the runner. Ask for what the sandbox stops, such as credentials,
-the network or signing, and say in -m why.
+or Decline; nothing runs before that. It runs on this
+terminal's card, in its worktree. With --wait the reply comes once they
+decline or it finishes; without it, the reply is pending at once, and
+ask get with its id says how it went. A chat that asked is told when it ends.
+Ask for what the sandbox stops, such as credentials, the network or signing,
+and say in -m why.
 
 The user can run it privately: then you get only its exit code, with
-private: true in place of output, and panel read of that runner the same.
-The output is theirs; don't ask to run it again to see it.
+private: true in place of output. The output is theirs; don't ask to run it
+again to see it.
 
 Put the command itself in the ask, so the user reads what runs. A script it
 runs is shown in full when it is in your worktree or a temp folder, and that
 copy is what runs; keep such a script short. Pagers are off. A command that
 opens an editor or prompts waits for the user, so pass non-interactive flags.
 
-## Tag Commands (the tags on a terminal's card)
-ouijit tag list                               # → [{name, terminals: [{ptyId, label, projectPath}]}] across open terminals
-ouijit tag get [pty-id]                       # → {ptyId, tags} — defaults to this terminal
-ouijit tag add <tag> [pty-id]                 # add a tag to the terminal
-ouijit tag remove <tag> [pty-id]              # remove one tag
-ouijit tag clear [pty-id]                     # remove all of them
+## Tag Commands (the tags on a session's card)
+ouijit tag list                               # → [{name, sessions: [{sessionId, label, projectPath}]}] across open sessions
+ouijit tag get [session-id]                   # → {sessionId, tags} — defaults to this session
+ouijit tag add <tag> [session-id]             # add a tag to the session
+ouijit tag remove <tag> [session-id]          # remove one tag
+ouijit tag clear [session-id]                 # remove all of them
+
+## Chat Commands (a task card can run its agent as a chat instead of a terminal)
+ouijit chat list                              # → running chats [{id, agent, status, taskId, ...}]
+ouijit chat open --task <n> [--prompt "<first message>"]  # a new chat on a started task, behind what's on screen → {sessionId, ...}
+ouijit chat open [--prompt "<first message>"] # without --task, a chat on the project, in its sidebar as New chat opens one
+                                              # --prompt - reads it from stdin; --agent claude|codex|pi|opencode|acp
+                                              # and --sandbox host|nono|custom, omitted, as the task menu's New chat
+                                              # --from <chat-id>, with --task, starts it on that chat's conversation so far
+ouijit chat read [session-id]                 # → {info, nodes, seq, text, unread, pending} — defaults to this card
+                                              # unread: messages sent that the agent has not read yet
+ouijit chat read <session-id> --after <seq>   # → {id, events} after a sequence number, for following along
+                                              # add --wait <seconds> to wait for the next one (long poll)
+ouijit chat answer <session-id> <request-id> --option <id> [--message "<note>"]
+ouijit chat answer <session-id> <request-id> --answer <question-id>=<value>...  # or --cancel
+ouijit chat send <session-id> "<text>"        # read at the agent's next step, or starts a turn
+ouijit chat send <session-id> --interrupt "<text>"  # stop the turn, ending what it runs, and start the next with this
+ouijit chat send <session-id> -               # text on stdin, for anything multi-line
+ouijit chat interrupt <session-id>            # stop the running turn
+ouijit chat follow <task-or-chat>             # Chats only: hear what happens to it; a task number takes --project
+ouijit chat unfollow <task-or-chat>           # Chats only: stop hearing about it
+ouijit chat following                         # Chats only: → [{task, project, name, status} | {chat, label, status}]
+ouijit chat restore <chat-id>                 # one of Chat's conversations back from the trash, an id from trash list
+
+A chat is a session like any terminal, so session, tag and panel commands
+reach it the same way. A chat cannot answer its own requests; opening, sending,
+answering and interrupting need a host terminal.
+
+A chat follows a task, or a chat with no task, that it starts, opens a chat on
+or messages, until the task is done or someone else does one of those. Ouijit
+then messages it, in messages starting "Ouijit:", when that work finishes a
+turn, waits on an approval, changes column or has a hook fail, and once if
+someone takes it over. So rather than wait on it, end your turn; what arrives
+while you work comes together once you are free.
+
+A message steers: the agent reads it at its next step, usually within seconds,
+and carries on. Interrupt only when what it is doing should stop, as when the
+user says so or the work is wrong: it ends whatever the agent has running. A
+message it has not read yet is in chat read's unread, not lost; don't send it
+again. A chat whose agent stopped picks up where it left off when you message
+it; one whose task is done refuses, and one that ends before reading yours tells you.
 
 ## Hook Commands (project lifecycle scripts)
 Hook types: start (task moves to in_progress), continue (a task already in_progress is reopened),
@@ -362,18 +419,55 @@ ouijit hook set <type> --name "<name>" --command "<cmd>" [--description "<desc>"
                                               # omitting --sandbox follows the project default
 ouijit hook delete <type>
 
+A task that opened as a chat runs the chat hooks instead, at the same moments.
+A chat hook is a script, run in a runner on the task's chat card, then a message
+sent to that chat with $OUIJIT_ variables filled in; done has a script only.
+One that is only a message is sent without waiting for the user.
+
+ouijit hook list --chat                       # → {start: {script, message, sandbox?}, continue, review, done}
+ouijit hook get <type> --chat
+ouijit hook set <type> --chat [--script "<cmd>"] [--message "<text>"] [--sandbox default|host|nono|custom]
+                                              # changes only what is given; "" for none; --message - reads stdin
+                                              # --sandbox: where the script runs and any chat the hook opens
+ouijit hook delete <type> --chat
+
 ## Sandbox (host terminals only)
 Run one command in the project's sandbox; the rest of the line stays on the host.
 
 ouijit sandbox -- <command> [args]            # in Ouijit's sandbox
 ouijit sandbox --custom -- <command> [args]   # in the Custom sandbox
 
-The Custom sandbox's launcher, run as <command> -- <shell>. Not reachable from
-inside a sandbox.
+## Settings (what the Settings page sets; each set changes only the flags given)
+ouijit settings tasks get                     # → {surface, agent, effectiveAgent}
+ouijit settings tasks set [--surface terminal|chat] [--agent default|claude|codex|pi|opencode|acp]
+                                              # where new tasks open; --agent default follows the app's task agent
+ouijit settings worktree get                  # → {mode, branchFrom}
+ouijit settings worktree set [--mode quick-start|clean-checkout] [--branch-from <branch>]
+                                              # quick-start copies ignored files like .env; --branch-from "" for the checked-out branch
+ouijit settings lens list                     # → [{id, name, instruction}]: the project's lenses, for any diff
+ouijit settings lens add "<name>" --instruction "<text>"   # --instruction - reads stdin
+ouijit settings lens edit <id-or-name> [--name "<name>"] [--instruction "<text>"]
+ouijit settings lens remove <id-or-name>
+ouijit settings lens agent get                # → {agent}; auto picks the first one installed
+ouijit settings lens agent set claude|codex|pi|auto
+ouijit settings sandbox get                   # host terminals only → {default, profile: {path, own}, cliAccess, launcher}
+ouijit settings sandbox set [--default host|nono|custom] [--profile <file>] [--cli-access view|own-task|board]
+                            [--launcher "<cmd>"]
+                                              # host terminals only; --profile "" goes back to the project's own
+                                              # launcher: what the Custom sandbox runs as <cmd> -- <shell>, a path
+                                              # or a name on PATH outside the repo; --launcher "" clears it
+                                              # cli-access: view, own-task or board, as in Settings
+ouijit settings chat get                      # → {enabled, agent, sandbox, launcher, instructions, wake, taskAgent}, app-wide
+ouijit settings chat set [--enable|--disable] [--agent <agent>] [--task-agent <agent>] [--sandbox host|nono|custom]
+                         [--launcher "<cmd>"] [--instructions "<text>"] [--wake <event>=on|off]...
+                                              # --task-agent: what task chats run where a project does not choose;
+                                              # a new agent, place, launcher or instructions restarts the main chat;
+                                              # --sandbox and --launcher are host terminals only, --launcher "" clears
+                                              # it; --instructions - reads stdin; events: turnEnded, asked, taskMoved,
+                                              # hookFailed
 
-ouijit sandbox-command get                    # → {command?}
-ouijit sandbox-command set "<launcher>"       # absolute path or a name on PATH, outside the repo
-ouijit sandbox-command clear
+A project's lens is a grouping any of its diffs can be read by; ouijit pr lens
+writes the lens shown for one pull request.
 
 ## Script Commands (ad-hoc project scripts)
 ouijit script list                            # → [{id, name, command, sortOrder}]
@@ -441,28 +535,34 @@ Comments stage rather than post, for the reason review comments do: a person
 sends them. There is no command that moves an issue — that is a control on the
 issue, pressed by someone looking at it.
 
-## Markdown Panel Commands (open .md files as tabs in this terminal)
-ouijit markdown add <path.md>                 # open a markdown file panel on this terminal
-ouijit markdown list                          # → {ptyId, kind, panels: [{id, label, path, active}, ...]}
-ouijit markdown remove <path.md>              # close that markdown panel
+## Panel Commands (the tabs on a terminal)
+ouijit panel open markdown <path.md> [session-id] # a markdown file, rendered
+ouijit panel open browser <url> [session-id] [-m "<why>"]   # a browser tab (http/https)
+ouijit panel open script <script> [session-id] [--sandbox host|nono|custom] [-m "<why>"]
+                                              # a project script by id or name from script list, in the project's default sandbox
+ouijit panel open shell [session-id] [--sandbox host|nono|custom] [-m "<why>"]   # a shell to type in, in this terminal's worktree
+ouijit panel list [session-id]                # → {sessionId, panels: [{id, kind, label, active, path|url|script}], diffOpen}
+                                              # kind: markdown | browser | script | shell
+ouijit panel read <id> [session-id] [--lines <n>] # a script or shell → {kind, text, status, exitCode}; markdown → {path}; browser → {url}
+ouijit panel focus <id> [session-id]          # bring one forward
+ouijit panel hide [session-id]                # put them away, so the terminal or chat itself is in front
+ouijit panel close <id> [session-id]          # close it, stopping what runs in it
 
-## Web Preview Commands (open a URL as a tab in this terminal)
-ouijit preview add <url>                      # open a web preview panel (http/https) on this terminal
-ouijit preview list                           # → {ptyId, kind, panels: [{id, label, url, active}, ...]}
-ouijit preview remove <url>                   # close that preview panel
-
-## Runner Commands (run a project script in a tab on this terminal)
-ouijit runner add <script>                    # by id or name from script list, in the project's default sandbox
-ouijit runner list                            # → {ptyId, kind, panels: [{id, label, script, active}, ...]}
-ouijit runner remove <script>                 # close it, stopping the script
-
-## Panel Commands (every kind of tab on a terminal)
-ouijit panel list [pty-id]                    # → {ptyId, panels: [{id, kind, label, active, ...}], diffOpen}
-ouijit panel read <id> [pty-id] [--lines <n>] # a runner → {kind, text, status, exitCode}; markdown → {path}; preview → {url}
-ouijit panel focus <id> [pty-id]              # bring one forward; focus terminal shows the terminal itself
+Opening one that is already open brings it forward. A script that exits 0
+closes its tab a moment later; one that fails, or that the user stops, stays.
+From a sandbox, a script or shell runs in that sandbox, and a browser tab on
+localhost, 127.0.0.1 or [::1] opens at once. A script with --sandbox host, or
+a browser tab on any other page, waits for the user to press Run or Open, as
+an ask does, and the reply is pending until then. A script or shell asked for
+anywhere but that sandbox waits for the user the same way: Run or Open, or
+privately, when the output stays theirs. Reading or pasting into a terminal,
+or reading a shell panel, works only for those in the same sandbox, and for a
+shell the user opened for this terminal's ask.
 
 ## Project Commands
 ouijit project list                           # → all registered projects
+ouijit project create <name>                  # a new folder in your projects folder, with a git repo, added
+ouijit project add <path>                     # add an existing git repo as a project
 
 ## Theme Commands (global appearance, not project-scoped)
 ouijit theme list                             # → {preference, presets: [...], customThemes: [...]}
@@ -477,16 +577,21 @@ ouijit theme delete <id>                      # remove a custom theme
 
 ## From a sandbox
 A sandboxed terminal reaches Ouijit in its own project, at that project's CLI access level:
-- Read only, the default: its own task (task current, task get), diff notes,
+- View, the default (Whole board for Chat): its own task (task current, task get), diff notes,
   link, ask, pr list and view, pr and linear drafts, pr lenses, linear list
-  and view. On this terminal: terminal read, tags, panel list and read, and
-  markdown add and remove for files in its worktree.
-- Its own task: also task set-status, set-name and set-description on its own
+  and view. On this session: session read, tags, diff open and close,
+  panel list, read, focus, hide and close, markdown panels for files in
+  its worktree, and script, shell and browser panels as above. A chat also follows, unfollows and lists what it
+  follows, for tasks and chats in its own project.
+- Own task: also task set-status, set-name and set-description on its own
   task, pr link and issue link to it, and task create for a to-do card.
-  terminal read, tags and panels reach every sandboxed terminal on its task. A hook that
+  session read, tags and panels reach every sandboxed session on its task. A hook that
   runs on the host waits for the user even with --run-hook, and --hook-command
   and --sandbox are refused.
-- Everything: what a host terminal can.
+- Whole board: what a host terminal can, except changing hooks, scripts, and
+  task opening, worktree and sandbox settings. Tasks, terminals and chats it starts, and the hooks they
+  run, run in its own sandbox whatever --sandbox or the project says, and it
+  messages, answers and interrupts only the agents in its sandbox.
 It edits and discards only the drafts a sandbox wrote. Anything else is
 Forbidden, and the error names the ouijit ask that would run it outside the sandbox.
 

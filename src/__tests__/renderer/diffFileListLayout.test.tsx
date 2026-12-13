@@ -39,7 +39,7 @@ function dragResizerBy(distance: number) {
   const handle = resizer();
   if (!handle) throw new Error('the file list has no resize handle');
   fireEvent.mouseDown(handle, { clientX: 0 });
-  fireEvent.mouseMove(document, { clientX: distance });
+  fireEvent.mouseMove(document, { clientX: distance, buttons: 1 });
   fireEvent.mouseUp(document);
 }
 

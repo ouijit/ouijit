@@ -6,8 +6,15 @@ import type { Command } from 'commander';
 import { get, post, patch, del, projectQuery } from '../api';
 import { printJson, printError } from '../output';
 import { SANDBOX_FLAG, parseSandboxFlag, sandboxFlagHelp } from '../sandboxFlag';
+import { CHAT_AGENT_IDS, isChatAgentId } from '../../chat/model';
 
 const HOOK_SANDBOX_HELP = sandboxFlagHelp("run the hook in this sandbox instead of the hook's own setting");
+
+const SURFACE_FLAG = '--surface <surface>';
+const SURFACE_HELP = 'open the task in this surface (terminal or chat) instead of the chat setting';
+
+const AGENT_FLAG = '--agent <agent>';
+const AGENT_HELP = `open the task as a chat with this agent, which gets its first message (${CHAT_AGENT_IDS.join('|')})`;
 
 const VALID_STATUSES = ['todo', 'in_progress', 'in_review', 'done'];
 
@@ -16,9 +23,11 @@ interface HookFlags {
   skipHook?: boolean;
   hookCommand?: string;
   sandbox?: string;
+  surface?: string;
+  agent?: string;
 }
 
-type HookBody = { hookMode?: string; hookCommand?: string; hookSandbox?: string };
+type HookBody = { hookMode?: string; hookCommand?: string; hookSandbox?: string; surface?: string; agent?: string };
 
 /**
  * Resolve the --run-hook / --skip-hook / --hook-command flags into the
@@ -35,7 +44,19 @@ function resolveHookFlags(opts: HookFlags): HookBody | { error: string } {
   const hookSandbox = parsed.sandbox;
   const mode = resolveHookMode(opts);
   if ('error' in mode) return mode;
-  return { ...mode, ...(hookSandbox && { hookSandbox }) };
+  if (opts.surface !== undefined && opts.surface !== 'terminal' && opts.surface !== 'chat') {
+    return { error: `--surface must be terminal or chat, not ${opts.surface}` };
+  }
+  if (opts.agent !== undefined && !isChatAgentId(opts.agent)) {
+    return { error: `--agent must be one of ${CHAT_AGENT_IDS.join(', ')}, not ${opts.agent}` };
+  }
+  if (opts.agent !== undefined && opts.surface === 'terminal') return { error: '--agent opens the task as a chat' };
+  return {
+    ...mode,
+    ...(hookSandbox && { hookSandbox }),
+    ...(opts.surface && { surface: opts.surface }),
+    ...(opts.agent && { agent: opts.agent }),
+  };
 }
 
 function resolveHookMode(opts: HookFlags): { hookMode?: string; hookCommand?: string } | { error: string } {
@@ -116,7 +137,8 @@ Examples:
   ouijit task bulk-set-status done 5 6 7
   ouijit task bulk-set-status done 5 6 7 --skip-hook
   ouijit task set-name 5 "Better name"
-  ouijit task trash 5`,
+  ouijit task trash 5
+  ouijit task restore 5`,
     );
 
   task
@@ -143,10 +165,10 @@ Examples:
 
   task
     .command('current')
-    .description('Get the task owning this terminal (uses OUIJIT_PTY_ID)')
+    .description('Get the task owning this terminal (uses OUIJIT_SESSION_ID)')
     .action(async () => {
-      if (!process.env['OUIJIT_PTY_ID']) {
-        return printError('OUIJIT_PTY_ID not set — run from an Ouijit terminal');
+      if (!process.env['OUIJIT_SESSION_ID']) {
+        return printError('OUIJIT_SESSION_ID not set — run from an Ouijit terminal');
       }
       const t = await get('/api/tasks/current');
       if (!t) return printError('Current terminal is not associated with a task');
@@ -174,6 +196,8 @@ Examples:
     .option('--skip-hook', 'spawn the terminal but run no hook')
     .option('--hook-command <cmd>', 'spawn the terminal running a one-off custom command')
     .option(SANDBOX_FLAG, HOOK_SANDBOX_HELP)
+    .option(SURFACE_FLAG, SURFACE_HELP)
+    .option(AGENT_FLAG, AGENT_HELP)
     .action(async (number: string, opts: { branch?: string } & HookFlags) => {
       const num = parseInt(number, 10);
       if (isNaN(num)) return printError('Task number must be an integer');
@@ -192,8 +216,7 @@ Examples:
 
   task
     .command('create-and-start')
-    .alias('spawn')
-    .description('Create + start in one step (alias: spawn)')
+    .description('Create + start in one step')
     .argument('<name>', 'task name')
     .option('--prompt <text>', 'task prompt/description')
     .option('--branch <name>', 'custom branch name')
@@ -201,6 +224,8 @@ Examples:
     .option('--skip-hook', 'spawn the terminal but run no hook')
     .option('--hook-command <cmd>', 'spawn the terminal running a one-off custom command')
     .option(SANDBOX_FLAG, HOOK_SANDBOX_HELP)
+    .option(SURFACE_FLAG, SURFACE_HELP)
+    .option(AGENT_FLAG, AGENT_HELP)
     .action(async (name: string, opts: { prompt?: string; branch?: string } & HookFlags) => {
       const hook = resolveHookFlags(opts);
       if ('error' in hook) return printError(hook.error);
@@ -235,12 +260,22 @@ Examples:
       const hook = resolveStatusHookFlags(status, opts);
       if ('error' in hook) return printError(hook.error);
       const project = await requireProject();
-      const result = await patch<{ success: boolean; error?: string; hookWarning?: string }>(
-        `/api/tasks/${num}/status${projectQuery(project)}`,
-        { status, ...hook.body },
-      );
+      const result = await patch<{
+        success: boolean;
+        error?: string;
+        hookWarning?: string;
+        waiting?: boolean;
+        message?: string;
+        endedChats?: string[];
+      }>(`/api/tasks/${num}/status${projectQuery(project)}`, { status, ...hook.body });
       if (!result.success) return printError(result.error || 'Failed to set status');
-      printJson({ success: true, status: STATUS_LABELS[status] || status, hookWarning: result.hookWarning });
+      if (result.waiting) return printJson({ success: true, waiting: true, message: result.message });
+      printJson({
+        success: true,
+        status: STATUS_LABELS[status] || status,
+        hookWarning: result.hookWarning,
+        ...(result.endedChats && { endedChats: result.endedChats }),
+      });
     });
 
   task
@@ -267,7 +302,7 @@ Examples:
       const project = await requireProject();
       const results = await Promise.allSettled(
         numbers.map((n) =>
-          patch<{ success: boolean; error?: string; hookWarning?: string }>(
+          patch<{ success: boolean; error?: string; hookWarning?: string; endedChats?: string[] }>(
             `/api/tasks/${n}/status${projectQuery(project)}`,
             { status, ...hook.body },
           ).then((r) => ({ taskNumber: n, ...r })),
@@ -275,6 +310,7 @@ Examples:
       );
       const succeeded: number[] = [];
       const failed: Array<{ taskNumber: number; error: string }> = [];
+      const endedChats: string[] = [];
       results.forEach((r, i) => {
         const taskNumber = numbers[i];
         if (r.status === 'rejected') {
@@ -283,6 +319,7 @@ Examples:
           failed.push({ taskNumber, error: r.value.error || 'Failed to set status' });
         } else {
           succeeded.push(taskNumber);
+          endedChats.push(...(r.value.endedChats ?? []));
         }
       });
       printJson({
@@ -290,6 +327,7 @@ Examples:
         status: STATUS_LABELS[status] || status,
         succeeded,
         failed,
+        ...(endedChats.length > 0 && { endedChats }),
       });
     });
 
@@ -336,13 +374,27 @@ Examples:
 
   task
     .command('trash')
-    .description('Delete a task, moving its worktree to the system trash')
+    .description(
+      "Move a task to the trash: its branch, description and chats are kept, its worktree's uncommitted changes saved, and the worktree sent to the system Trash",
+    )
+    .argument('<number>', 'task number')
+    .option('--permanent', 'delete it for good instead, branch and unmerged commits included')
+    .action(async (number: string, opts: { permanent?: boolean }) => {
+      const num = parseInt(number, 10);
+      if (isNaN(num)) return printError('Task number must be an integer');
+      const project = await requireProject();
+      const query = projectQuery(project) + (opts.permanent ? '&permanent=1' : '');
+      printJson(await del(`/api/tasks/${num}${query}`));
+    });
+
+  task
+    .command('restore')
+    .description('Bring a task back from the trash, with its worktree and the changes it had uncommitted')
     .argument('<number>', 'task number')
     .action(async (number: string) => {
       const num = parseInt(number, 10);
       if (isNaN(num)) return printError('Task number must be an integer');
       const project = await requireProject();
-      const result = await del(`/api/tasks/${num}${projectQuery(project)}`);
-      printJson(result);
+      printJson(await post(`/api/tasks/${num}/restore${projectQuery(project)}`, {}));
     });
 }

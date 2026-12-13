@@ -1,7 +1,8 @@
 import { useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useProjectStore } from '../../stores/projectStore';
-import { getProjectTasks, loadTasks, useProjectTasks } from '../../stores/projectDataStore';
+import { trashTasks } from './trashTasks';
+import { getProjectTasks, useProjectTasks } from '../../stores/projectDataStore';
 import type { TaskWithWorkspace, TaskStatus, SandboxProviderId } from '../../types';
 import { bulkTransitionTasks } from '../../services/taskStartService';
 import { Icon } from '../terminal/Icon';
@@ -33,27 +34,9 @@ export function BulkActionBar({ projectPath, onOpenTerminal }: BulkActionBarProp
   );
 
   const handleDelete = useCallback(async () => {
-    const store = useProjectStore.getState();
-    const selected = [...store.selectedTaskNumbers];
-    if (selected.length > 5) {
-      store.addToast(`Move ${selected.length} tasks to trash?`, {
-        type: 'info',
-        persistent: true,
-        actionLabel: 'Move to Trash',
-        onAction: async () => {
-          const nums = [...useProjectStore.getState().selectedTaskNumbers];
-          await Promise.allSettled(nums.map((n) => window.api.task.trash(projectPath, n)));
-          loadTasks(projectPath);
-          useProjectStore.getState().clearSelection();
-          useProjectStore.getState().addToast(`Moved ${nums.length} tasks to trash`, 'success');
-        },
-      });
-      return;
-    }
-    await Promise.allSettled(selected.map((n) => window.api.task.trash(projectPath, n)));
-    loadTasks(projectPath);
+    const selected = [...useProjectStore.getState().selectedTaskNumbers];
+    await trashTasks(projectPath, selected);
     useProjectStore.getState().clearSelection();
-    useProjectStore.getState().addToast(`Moved ${selected.length} tasks to trash`, 'success');
   }, [projectPath]);
 
   const handleOpenTerminals = useCallback(() => {

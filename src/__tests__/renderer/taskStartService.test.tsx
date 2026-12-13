@@ -50,6 +50,7 @@ describe('taskStartService.beginTransition', () => {
     useTerminalStore.setState({ terminalsByProject: {}, displayStates: {}, order: [] });
     vi.clearAllMocks();
     vi.mocked(window.api.hooks.get).mockResolvedValue({});
+    vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
     vi.mocked(window.api.task.start).mockResolvedValue({
       success: true,
       worktreePath: '/wt/T-7',
@@ -86,7 +87,7 @@ describe('taskStartService.beginTransition', () => {
       .resolveRunHookRequest(req.id, { command: 'claude -p', foreground: true, sandbox: 'custom' });
     await waitFor(() => vi.mocked(addProjectTerminal).mock.calls.length > 0);
     expect(vi.mocked(addProjectTerminal).mock.calls[0][1]?.command).toBe('claude -p');
-    expect(vi.mocked(addProjectTerminal).mock.calls[0][2]?.sandboxProvider).toBe('custom');
+    expect(vi.mocked(addProjectTerminal).mock.calls[0][2]?.sandbox).toBe('custom');
 
     vi.mocked(window.api.task.create).mockResolvedValue({ success: false, error: 'disk full' });
     expect(await createAndStartTask(PROJECT, 'Again', undefined)).toBe(false);
@@ -144,7 +145,7 @@ describe('taskStartService.beginTransition', () => {
       }
       await waitFor(() => vi.mocked(addProjectTerminal).mock.calls.length > 0);
       await waitFor(() => !useProjectStore.getState().startingTaskNumbers.has(7));
-      return vi.mocked(addProjectTerminal).mock.calls[0][2]?.sandboxProvider;
+      return vi.mocked(addProjectTerminal).mock.calls[0][2]?.sandbox;
     }
 
     // With no hook, the plain shell opens in the project default.

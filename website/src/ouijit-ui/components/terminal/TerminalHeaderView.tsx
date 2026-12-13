@@ -38,7 +38,8 @@ export interface TerminalHeaderViewProps {
 
 /**
  * Vendored port of the app's pure terminal header. `sandboxed` replaces the
- * app's sandbox-provider prop; the demos only need the boolean.
+ * app's sandbox-provider prop; the demos only need the boolean. An empty `status`
+ * leaves the dot out, as the sidebar does for a chat that is done and read.
  */
 export function TerminalHeaderView({
   status,
@@ -76,7 +77,7 @@ export function TerminalHeaderView({
           {/* overflow-hidden keeps rigid identity content (label, tag pills) from
               bleeding over the actions area when the header runs out of room. */}
           <div className="group/meta flex items-center gap-2 min-w-0 overflow-hidden">
-            <StatusDot status={status} sandboxed={sandboxed} unread={unread} />
+            {status && <StatusDot status={status} sandboxed={sandboxed} unread={unread} />}
             {!isActive && stackPosition != null && stackPosition <= 9 && (
               <kbd className="inline-flex items-center font-mono text-base text-ink/40 shrink-0">
                 {isMac ? '⌘' : '⌃'}

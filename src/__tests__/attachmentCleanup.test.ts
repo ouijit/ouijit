@@ -2,7 +2,8 @@ import { describe, test, expect, beforeEach } from 'vitest';
 import * as fs from 'node:fs';
 import { createTask, getTaskByNumber } from '../db';
 import { saveAttachment } from '../attachments';
-import { trashTaskWithWorktree, updateTaskDescription } from '../taskLifecycle';
+import { updateTaskDescription } from '../taskLifecycle';
+import { purgeTask, trashTask } from '../taskTrash';
 
 const PROJECT = '/test/attachment-cleanup';
 
@@ -50,23 +51,17 @@ describe('attachment cleanup', () => {
     expect(fs.existsSync(dropped)).toBe(false);
   });
 
-  test('trashTaskWithWorktree removes the task’s attachments', async () => {
-    const filePath = await makeAttachment();
-    await updateTaskDescription(PROJECT, 1, `with ![](${filePath})`);
-
-    const result = await trashTaskWithWorktree(PROJECT, 1);
-
-    expect(result.success).toBe(true);
-    expect(fs.existsSync(filePath)).toBe(false);
-  });
-
-  test('trashTaskWithWorktree keeps attachments still referenced by other tasks', async () => {
+  test('a trashed task keeps its attachments until it is deleted for good, and then only those no other task references', async () => {
+    const own = await makeAttachment();
     const shared = await makeAttachment();
-    await updateTaskDescription(PROJECT, 1, `mine ![](${shared})`);
+    await updateTaskDescription(PROJECT, 1, `mine ![](${own}) ![](${shared})`);
     await updateTaskDescription(PROJECT, 2, `mine too ![](${shared})`);
 
-    await trashTaskWithWorktree(PROJECT, 1);
+    expect((await trashTask(PROJECT, 1)).success).toBe(true);
+    expect(fs.existsSync(own)).toBe(true);
 
+    expect((await purgeTask(PROJECT, 1, { deleteBranch: true })).success).toBe(true);
+    expect(fs.existsSync(own)).toBe(false);
     expect(fs.existsSync(shared)).toBe(true);
   });
 });

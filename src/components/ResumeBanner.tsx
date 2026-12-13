@@ -7,11 +7,18 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { readSnapshot, clearSnapshot } from './terminal/sessionSnapshot';
-import { listRestorable, restoreSession, summarizeRestorable, type RestorableEntry } from './terminal/sessionRestore';
+import { readSnapshot, settleSnapshot } from './terminal/sessionSnapshot';
+import {
+  listRestorable,
+  restoreSession,
+  returnToLastAppView,
+  summarizeRestorable,
+  type RestorableEntry,
+} from './terminal/sessionRestore';
 import { Icon } from './terminal/Icon';
 import { projectIconColor, getInitials } from '../utils/projectIcon';
 import type { LastSessionSnapshot, Project, TaskStatus } from '../types';
+import { currentHomeChatTitle, useHomeChatStore } from '../stores/homeChatStore';
 
 const STATUS_LABEL: Record<TaskStatus, string> = {
   todo: 'to do',
@@ -26,6 +33,8 @@ export function ResumeBanner() {
   const [resuming, setResuming] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  // Chat starts its conversation on every launch; listed so the banner says all that comes back.
+  const chatTitle = useHomeChatStore((s) => (s.enabled ? currentHomeChatTitle(s) : undefined));
 
   useEffect(() => {
     let cancelled = false;
@@ -54,7 +63,7 @@ export function ResumeBanner() {
       if (cancelled) return;
       if (list.length === 0) {
         // Nothing left worth restoring — clear silently.
-        await clearSnapshot();
+        await settleSnapshot();
         return;
       }
       setSnapshot(snap);
@@ -92,24 +101,26 @@ export function ResumeBanner() {
     try {
       await restoreSession(snapshot, entries);
     } finally {
-      await clearSnapshot();
+      await settleSnapshot();
       setDismissed(true);
     }
   };
 
   const handleDismiss = async () => {
     setDismissed(true);
-    await clearSnapshot();
+    await settleSnapshot();
+    await returnToLastAppView();
   };
 
   const { total, tasks, projects } = counts;
   const terminalLabel = total === 1 ? 'terminal' : 'terminals';
   const taskLabel = tasks === 1 ? 'task' : 'tasks';
   const projectLabel = projects === 1 ? 'project' : 'projects';
-  const subtitle =
+  const terminals =
     tasks > 0
       ? `${total} ${terminalLabel} across ${tasks} ${taskLabel} and ${projects} ${projectLabel}`
       : `${total} ${terminalLabel} across ${projects} ${projectLabel}`;
+  const subtitle = chatTitle ? `Chat and ${terminals}` : terminals;
 
   return (
     <div
@@ -121,7 +132,7 @@ export function ResumeBanner() {
     >
       <div className="flex items-center gap-3 px-5 py-3">
         <div className="flex flex-col min-w-0 flex-1">
-          <span className="text-sm text-text-primary leading-tight">Resume last session</span>
+          <span className="text-sm text-text-primary leading-tight">Pick up where you left off</span>
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
@@ -151,14 +162,23 @@ export function ResumeBanner() {
             disabled={resuming}
             className="px-4 py-1.5 text-xs font-medium text-accent-ink bg-accent rounded-full hover:bg-accent-hover active:scale-[0.98] transition-all duration-150 disabled:opacity-60"
           >
-            {resuming ? 'Resuming…' : 'Resume'}
+            {resuming ? 'Reopening…' : 'Reopen'}
           </button>
         </div>
       </div>
       {expanded && (
         <div className="border-t border-separator max-h-[14rem] overflow-y-auto settings-scrollable">
+          {chatTitle && (
+            <div className="flex items-center gap-2 px-5 py-2.5 min-w-0">
+              <span className="shrink-0 w-10 flex items-center text-text-tertiary">
+                <Icon name="chat-circle" className="w-3 h-3" />
+              </span>
+              <span className="text-[12px] text-text-secondary truncate flex-1">{chatTitle}</span>
+              <span className="text-[10px] text-text-tertiary shrink-0 uppercase tracking-wider">Chat</span>
+            </div>
+          )}
           {grouped.map((group, idx) => (
-            <ProjectGroup key={group.project.path} group={group} isFirst={idx === 0} />
+            <ProjectGroup key={group.project.path} group={group} isFirst={idx === 0 && !chatTitle} />
           ))}
         </div>
       )}

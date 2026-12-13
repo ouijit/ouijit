@@ -1,8 +1,7 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
-import type { ScriptHook, HookType, RunHookResult, SandboxProviderId } from '../../types';
-import { useAutoResize } from '../../hooks/useAutoResize';
-import { DialogOverlay } from './DialogOverlay';
-import { HookEnvVars } from './HookEnvVars';
+import { useState } from 'react';
+import type { MoveHook, HookType, RunHookResult, SandboxProviderId, TaskWithWorkspace } from '../../types';
+import { taskHookVars } from '../../utils/hookEnvVars';
+import { HookFields, HookForm, hookDescription, useHookDialogFade } from './HookForm';
 import { SandboxPicker } from '../ui/SandboxPicker';
 
 const HOOK_TITLES: Record<string, string> = {
@@ -18,9 +17,9 @@ interface RunHookDialogProps {
   /** Set when the prompt belongs to a project other than the one on screen. */
   projectName?: string;
   hookType: HookType;
-  hook: ScriptHook;
+  hook: MoveHook;
   sandbox: SandboxProviderId;
-  taskName?: string;
+  task?: TaskWithWorkspace;
   /** 1-based position of this prompt in the queue (only set when queued). */
   queuePosition?: number;
   /** Total prompts in the current queue run (only set when more than one). */
@@ -38,7 +37,7 @@ export function RunHookDialog({
   hookType,
   hook,
   sandbox: initialSandbox,
-  taskName,
+  task,
   queuePosition,
   queueTotal,
   onClose,
@@ -46,136 +45,113 @@ export function RunHookDialog({
   onSkipAll,
 }: RunHookDialogProps) {
   const [command, setCommand] = useState(hook.command);
+  const [message, setMessage] = useState(hook.message ?? '');
   const [sandbox, setSandbox] = useState(initialSandbox);
-  const [visible, setVisible] = useState(false);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const autoResize = useAutoResize();
+  const chat = hook.message !== undefined;
+  const showsMessage = chat && hookType !== 'done';
+  const { visible, fadeOut } = useHookDialogFade();
 
-  useEffect(() => {
-    requestAnimationFrame(() => setVisible(true));
-    if (textareaRef.current) {
-      textareaRef.current.focus();
-      textareaRef.current.style.height = 'auto';
-      textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`;
-    }
-  }, []);
-
-  const dismiss = useCallback(
-    (result: RunHookResult | null) => {
-      setVisible(false);
-      setTimeout(() => onClose(result), 200);
-    },
-    [onClose],
-  );
-
-  const dismissRunAll = useCallback(
-    (result: RunHookResult) => {
-      setVisible(false);
-      setTimeout(() => onRunAll?.(result), 200);
-    },
-    [onRunAll],
-  );
-
-  const dismissSkipAll = useCallback(() => {
-    setVisible(false);
-    setTimeout(() => onSkipAll?.(), 200);
-  }, [onSkipAll]);
+  const dismiss = (result: RunHookResult | null) => fadeOut(() => onClose(result));
+  const dismissRunAll = (result: RunHookResult) => fadeOut(() => onRunAll?.(result));
+  const dismissSkipAll = () => fadeOut(() => onSkipAll?.());
 
   const title = HOOK_TITLES[hookType] || hookType;
   const queued = queueTotal != null && queueTotal > 1;
+  const runnable = !!command.trim() || !!message.trim();
+  const result = (foreground: boolean): RunHookResult => ({
+    command: command.trim(),
+    foreground,
+    sandbox,
+    ...(chat && message.trim() && { message: message.trim() }),
+  });
 
   return (
-    <DialogOverlay visible={visible} onDismiss={() => dismiss(null)} maxWidth={420}>
-      <h2
-        data-testid="dialog-title"
-        className={`dialog-title text-lg font-semibold text-text-primary text-center ${queued || projectName ? 'mb-1' : 'mb-4'}`}
-      >
-        {title}
-      </h2>
-
-      {projectName && (
-        <div
-          data-testid="hook-project"
-          className={`text-xs text-text-secondary text-center truncate ${queued ? 'mb-1' : 'mb-4'}`}
-        >
-          {projectName}
-        </div>
-      )}
-
-      {queued && (
-        <div data-testid="hook-queue-stepper" className="text-xs text-text-secondary text-center mb-4">
-          Hook {queuePosition} of {queueTotal}
-          {taskName ? (
-            <span className="text-text-tertiary">
-              {' '}
-              {'·'} {taskName}
-            </span>
-          ) : null}
-        </div>
-      )}
-
-      <textarea
-        ref={textareaRef}
-        data-testid="hook-command-textarea"
-        className="start-command-textarea w-full px-3 py-2 mb-2 font-mono text-sm leading-snug text-text-primary bg-background border border-border rounded-md outline-none resize-none overflow-hidden transition-all duration-150 ease-out focus:border-accent focus:ring-3 focus:ring-accent-light"
-        value={command}
-        onChange={(e) => {
-          setCommand(e.target.value);
-          autoResize(e);
-        }}
-        rows={1}
-      />
-
-      <HookEnvVars />
-
-      <div className="mt-3">
-        <SandboxPicker projectPath={projectPath} value={sandbox} onChange={setSandbox} />
-      </div>
-
-      <div className="flex gap-2 justify-end mt-4 items-center">
-        <div className="flex gap-2">
+    <HookForm
+      visible={visible}
+      onDismiss={() => dismiss(null)}
+      title={title}
+      context={
+        <>
+          {projectName && (
+            <div data-testid="hook-project" className="text-xs text-text-secondary text-center truncate mb-1">
+              {projectName}
+            </div>
+          )}
+          {queued && (
+            <div data-testid="hook-queue-stepper" className="text-xs text-text-secondary text-center mb-1">
+              Hook {queuePosition} of {queueTotal}
+              {task ? (
+                <span className="text-text-tertiary">
+                  {' '}
+                  {'·'} {task.name}
+                </span>
+              ) : null}
+            </div>
+          )}
+        </>
+      }
+      description={hookDescription(hookType, chat)}
+      actions={
+        <>
           <button data-testid="dialog-cancel" className="btn-secondary" onClick={() => dismiss(null)}>
             {queued ? 'Skip' : 'Cancel'}
           </button>
           <button
             data-testid="dialog-run-open"
             className="btn-primary whitespace-nowrap"
-            onClick={() => dismiss({ command: command.trim(), foreground: true, sandbox })}
-            disabled={!command.trim()}
+            onClick={() => dismiss(result(true))}
+            disabled={!runnable}
           >
             Run & Open
           </button>
           <button
             data-testid="dialog-run"
             className="btn-primary"
-            onClick={() => dismiss({ command: command.trim(), foreground: false, sandbox })}
-            disabled={!command.trim()}
+            onClick={() => dismiss(result(false))}
+            disabled={!runnable}
           >
             Run
           </button>
-        </div>
-      </div>
-
-      {queued && (
-        <div className="flex justify-end items-center gap-4 mt-3 pt-3 border-t border-border text-xs">
-          <span className="text-text-tertiary mr-auto">{queueTotal} hooks queued</span>
-          <button
-            data-testid="dialog-skip-all"
-            className="text-text-secondary hover:text-text-primary outline-none [-webkit-app-region:no-drag] transition-colors duration-100"
-            onClick={dismissSkipAll}
-          >
-            Skip all
-          </button>
-          <button
-            data-testid="dialog-run-all"
-            className="text-accent hover:text-accent-hover outline-none [-webkit-app-region:no-drag] transition-colors duration-100 disabled:opacity-40"
-            onClick={() => dismissRunAll({ command: command.trim(), foreground: false, sandbox })}
-            disabled={!command.trim()}
-          >
-            Run all
-          </button>
-        </div>
-      )}
-    </DialogOverlay>
+        </>
+      }
+      footer={
+        queued && (
+          <div className="flex justify-end items-center gap-4 mt-3 pt-3 border-t border-border text-xs">
+            <span className="text-text-tertiary mr-auto">{queueTotal} hooks queued</span>
+            <button
+              data-testid="dialog-skip-all"
+              className="text-text-secondary hover:text-text-primary outline-none [-webkit-app-region:no-drag] transition-colors duration-100"
+              onClick={dismissSkipAll}
+            >
+              Skip all
+            </button>
+            <button
+              data-testid="dialog-run-all"
+              className="text-accent hover:text-accent-hover outline-none [-webkit-app-region:no-drag] transition-colors duration-100 disabled:opacity-40"
+              onClick={() => dismissRunAll(result(false))}
+              disabled={!runnable}
+            >
+              Run all
+            </button>
+          </div>
+        )
+      }
+    >
+      <HookFields
+        scriptLabel={chat ? 'Script' : 'Command'}
+        script={{ value: command, onChange: setCommand }}
+        message={showsMessage ? { value: message, onChange: setMessage } : undefined}
+        previewVars={
+          task &&
+          taskHookVars({
+            projectPath,
+            worktree: { path: task.worktreePath ?? '', branch: task.branch ?? '' },
+            name: task.name,
+            task,
+          })
+        }
+        runIn={<SandboxPicker projectPath={projectPath} value={sandbox} onChange={setSandbox} />}
+      />
+    </HookForm>
   );
 }

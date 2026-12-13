@@ -16,7 +16,7 @@ import type {
   CliTerminalOp,
   CliTerminalResponse,
   PtySpawnOptions,
-  SandboxProviderId,
+  SandboxPlacement,
   TaskWithWorkspace,
 } from '../../types';
 
@@ -27,37 +27,49 @@ vi.mock('electron-log/renderer', () => ({
 // xterm cannot construct under jsdom. The fake keeps the panel list the way
 // OuijitTerminal does — one active panel or none, the diff beside them — and
 // spawns the next PTY id it is handed.
-const spawned = vi.hoisted(() => ({ next: [] as string[], calls: [] as PtySpawnOptions[] }));
+const spawned = vi.hoisted(() => ({
+  next: [] as string[],
+  calls: [] as PtySpawnOptions[],
+  during: undefined as (() => void) | undefined,
+}));
 vi.mock('../../components/terminal/terminalReact', () => {
   class FakeTerminal {
     ptyId = 'pending';
     projectPath: string;
     worktreePath?: string;
-    sandboxProvider?: SandboxProviderId;
+    sandbox?: SandboxPlacement;
     panels: Array<Record<string, unknown> & { id: string; kind: string }> = [];
     activePanelId: string | null = null;
     diffPanelOpen = false;
     runnerChildren = new Map<string, unknown>();
     runnerSpawning = new Set<string>();
     xterm = { cols: 80, rows: 24, writeln: vi.fn(), focus: vi.fn() };
+    focus() {
+      this.xterm.focus();
+    }
     openTerminal = vi.fn();
     fit = vi.fn();
     bind = vi.fn();
     dispose = vi.fn();
     refreshGitStatus = vi.fn();
+    bindChat = vi.fn();
+    setAgentStatus = vi.fn();
     setProjectNameGetter = vi.fn();
     killRunnerChild = vi.fn();
     setRunnerChild = vi.fn();
     spawnPty = vi.fn(async (opts: PtySpawnOptions) => {
       spawned.calls.push(opts);
-      const ptyId = spawned.next.shift() ?? null;
+      spawned.during?.();
+      // As the main process does: the id the caller chose, else a new one.
+      const ptyId = opts.ptyId ?? spawned.next.shift() ?? null;
       if (ptyId) this.ptyId = ptyId;
       return ptyId;
     });
-    constructor(opts: { projectPath: string; worktreePath?: string; sandboxProvider?: SandboxProviderId }) {
+    constructor(opts: { ptyId?: string; projectPath: string; worktreePath?: string; sandbox?: SandboxPlacement }) {
+      if (opts.ptyId) this.ptyId = opts.ptyId;
       this.projectPath = opts.projectPath;
       this.worktreePath = opts.worktreePath;
-      this.sandboxProvider = opts.sandboxProvider;
+      this.sandbox = opts.sandbox;
     }
     private append(panel: Record<string, unknown> & { kind: string }): string {
       const id = `panel-${this.panels.length + 1}`;
@@ -65,20 +77,20 @@ vi.mock('../../components/terminal/terminalReact', () => {
       this.activePanelId = id;
       return id;
     }
-    addRunnerPanel(script: { name: string; command: string; sandboxProvider?: SandboxProviderId }) {
+    addRunnerPanel(script: { name: string; command: string; sandbox?: SandboxPlacement }) {
       return this.append({
         kind: 'runner',
         scriptName: script.name,
         scriptCommand: script.command,
-        ...(script.sandboxProvider && script.sandboxProvider !== 'none' && { sandboxProvider: script.sandboxProvider }),
+        ...(script.sandbox && script.sandbox !== 'none' && { sandbox: script.sandbox }),
         status: 'idle',
       });
     }
     addPlanPanel(planPath: string) {
       return this.append({ kind: 'plan', planPath });
     }
-    addWebPreviewPanel(url: string) {
-      return this.append({ kind: 'webPreview', url });
+    addBrowserPanel(url: string) {
+      return this.append({ kind: 'browser', url });
     }
     updatePanel(id: string, patch: Record<string, unknown>) {
       Object.assign(this.panels.find((p) => p.id === id) ?? {}, patch);
@@ -158,17 +170,25 @@ describe('terminals an agent opens and closes', () => {
     const front = terminalInstances.get('pty-front')!;
     vi.mocked(front.xterm.focus).mockClear();
 
-    spawned.next = ['pty-task', 'pty-shell'];
-    expect(await terminalOp({ action: 'open', projectPath: PROJECT, taskNumber: 4 })).toEqual({
-      ok: true,
-      ptyId: 'pty-task',
-    });
-    expect(spawned.calls.at(-1)).toEqual(expect.objectContaining({ cwd: '/wt/T-4' }));
-    expect(await terminalOp({ action: 'open', projectPath: PROJECT })).toEqual({ ok: true, ptyId: 'pty-shell' });
+    // Another terminal on the task gets its real id while this one opens; the reply still names this one.
+    useTerminalStore
+      .getState()
+      .addTerminal(PROJECT, 'loading-terminal', { taskId: 4, isLoading: true }, { background: true });
+    spawned.during = () => useTerminalStore.getState().rekeyTerminal('loading-terminal', 'pty-other');
+    spawned.next = ['pty-minted', 'pty-minted-2'];
+    const onTask = await terminalOp({ action: 'open', projectPath: PROJECT, taskNumber: 4 });
+    spawned.during = undefined;
+    expect(onTask.ok).toBe(true);
+    const task = onTask.ptyId!;
+    expect(task).not.toBe('pty-other');
+    expect(spawned.calls.at(-1)).toEqual(expect.objectContaining({ cwd: '/wt/T-4', ptyId: task }));
+    expect(useTerminalStore.getState().displayStates[task]).toMatchObject({ taskId: 4 });
+    const shell = (await terminalOp({ action: 'open', projectPath: PROJECT })).ptyId!;
+    expect(spawned.calls.at(-1)).toEqual(expect.objectContaining({ ptyId: shell }));
 
     expect(useTerminalStore.getState().order[0]).toBe('pty-front');
-    expect(terminalInstances.get('pty-task')!.xterm.focus).not.toHaveBeenCalled();
-    expect(terminalInstances.get('pty-shell')!.xterm.focus).not.toHaveBeenCalled();
+    expect(terminalInstances.get(task)!.xterm.focus).not.toHaveBeenCalled();
+    expect(terminalInstances.get(shell)!.xterm.focus).not.toHaveBeenCalled();
 
     expect(await terminalOp({ action: 'open', projectPath: PROJECT, taskNumber: 9 })).toEqual({
       ok: false,
@@ -176,8 +196,90 @@ describe('terminals an agent opens and closes', () => {
     });
     expect(window.api.task.start).not.toHaveBeenCalled();
 
-    expect(await terminalOp({ action: 'close', ptyId: 'pty-task' })).toEqual({ ok: true, ptyId: 'pty-task' });
-    expect(useTerminalStore.getState().terminalsByProject[PROJECT]).toEqual(['pty-front', 'pty-shell']);
+    expect(await terminalOp({ action: 'close', ptyId: task })).toEqual({ ok: true, ptyId: task });
+    expect(useTerminalStore.getState().terminalsByProject[PROJECT]).toEqual(['pty-front', 'pty-other', shell]);
+  });
+
+  test("opens a new chat on a started task the way its menu's New chat does, sends it the first message, and names it though another session on the task lands meanwhile", async () => {
+    // The task's terminal is still coming up under a placeholder, and gets its real id while the chat opens.
+    useTerminalStore
+      .getState()
+      .addTerminal(PROJECT, 'loading-terminal', { taskId: 4, isLoading: true }, { background: true });
+    vi.mocked(window.api.chat.start).mockImplementation(async (options) => {
+      useTerminalStore.getState().rekeyTerminal('loading-terminal', 'pty-terminal');
+      return {
+        info: { id: options.id!, agent: options.agent, status: 'idle', background: [] } as never,
+        nodes: [],
+        seq: 0,
+      };
+    });
+    const reply = await terminalOp({
+      action: 'open',
+      projectPath: PROJECT,
+      taskNumber: 4,
+      sandbox: 'none',
+      chat: { agent: 'codex', prompt: 'add tests for the timeout' },
+    });
+    expect(reply.ok).toBe(true);
+    const id = reply.ptyId!;
+    expect(id).not.toBe('pty-terminal');
+    // A new conversation in the task's worktree, not the task's latest picked back up.
+    expect(window.api.chat.latestForTask).not.toHaveBeenCalled();
+    expect(window.api.chat.start).toHaveBeenCalledWith(
+      expect.objectContaining({ id, agent: 'codex', cwd: '/wt/T-4', taskId: 4, worktreePath: '/wt/T-4' }),
+    );
+    expect(window.api.chat.prompt).toHaveBeenCalledWith(
+      id,
+      expect.objectContaining({ text: 'add tests for the timeout' }),
+      'auto',
+    );
+    expect(useTerminalStore.getState().displayStates[id]).toMatchObject({ surface: 'chat', taskId: 4 });
+    expect(useTerminalStore.getState().order[0]).toBe('pty-front');
+
+    expect(await terminalOp({ action: 'open', projectPath: PROJECT, taskNumber: 9, chat: {} })).toEqual({
+      ok: false,
+      error: expect.stringMatching(/not started/),
+    });
+  });
+
+  test('resumes a task that opens as a chat by its last conversation, named by that id though another session lands meanwhile', async () => {
+    vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) =>
+      key === 'chat:enabled'
+        ? '1'
+        : key === `chat:taskStart:${PROJECT}`
+          ? JSON.stringify({ surface: 'chat' })
+          : undefined,
+    );
+    useTerminalStore
+      .getState()
+      .addTerminal(PROJECT, 'loading-terminal', { taskId: 4, isLoading: true }, { background: true });
+    vi.mocked(window.api.chat.start).mockImplementation(async (options) => {
+      useTerminalStore.getState().rekeyTerminal('loading-terminal', 'pty-other');
+      return {
+        info: { id: options.id!, agent: options.agent, status: 'idle', background: [] } as never,
+        nodes: [],
+        seq: 0,
+      };
+    });
+    vi.mocked(window.api.chat.latestForTask).mockResolvedValue({
+      info: { id: 'chat-earlier', agent: 'codex', sandbox: null },
+    } as never);
+
+    expect(await terminalOp({ action: 'open', projectPath: PROJECT, taskNumber: 4, resume: true })).toEqual({
+      ok: true,
+      ptyId: 'chat-earlier',
+    });
+    expect(window.api.chat.start).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 'chat-earlier', agent: 'codex' }),
+    );
+    expect(useTerminalStore.getState().displayStates['chat-earlier']).toMatchObject({ surface: 'chat', taskId: 4 });
+
+    // With no conversation to pick up, a new one opens, named before it does.
+    vi.mocked(window.api.chat.latestForTask).mockResolvedValue(null);
+    const fresh = await terminalOp({ action: 'open', projectPath: PROJECT, taskNumber: 4, resume: true });
+    expect(fresh.ok).toBe(true);
+    expect(window.api.chat.start).toHaveBeenLastCalledWith(expect.objectContaining({ id: fresh.ptyId }));
+    vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
   });
 
   test('a runner the user ran privately cannot be read by its own id either', async () => {
@@ -205,25 +307,21 @@ describe("a terminal's panels, from the CLI", () => {
     });
     const added = await panelOp({ ptyId: 'pty-front', action: 'add', kind: 'runner', value: 'scr-1' });
     expect(added.panels).toEqual([
-      { id: 'panel-1', kind: 'runner', label: 'Dev server', script: 'Dev server', active: true },
+      { id: 'panel-1', kind: 'script', label: 'Dev server', script: 'Dev server', active: true },
     ]);
-    expect(vi.mocked(window.api.pty.spawn).mock.lastCall?.[0]).toEqual(
-      expect.objectContaining({ sandboxProvider: 'nono' }),
-    );
+    expect(vi.mocked(window.api.pty.spawn).mock.lastCall?.[0]).toEqual(expect.objectContaining({ sandbox: 'nono' }));
 
     // Adding the same script again brings its panel forward rather than running it twice.
     await panelOp({ ptyId: 'pty-front', action: 'add', kind: 'markdown', value: '/wt/plan.md' });
     await panelOp({ ptyId: 'pty-front', action: 'add', kind: 'runner', value: 'Dev server' });
     const all = await panelOp({ ptyId: 'pty-front', action: 'list-all' });
     expect(all.panels?.map((p) => [p.kind, p.active])).toEqual([
-      ['runner', true],
+      ['script', true],
       ['markdown', false],
     ]);
 
     expect((await panelOp({ ptyId: 'pty-front', action: 'focus', value: 'panel-2' })).panels?.[1].active).toBe(true);
-    expect(
-      (await panelOp({ ptyId: 'pty-front', action: 'focus', value: 'terminal' })).panels?.some((p) => p.active),
-    ).toBe(false);
+    expect((await panelOp({ ptyId: 'pty-front', action: 'hide' })).panels?.some((p) => p.active)).toBe(false);
     expect(await panelOp({ ptyId: 'pty-front', action: 'focus', value: 'panel-9' })).toEqual({
       ok: false,
       error: 'No panel panel-9',
@@ -237,8 +335,12 @@ describe("a terminal's panels, from the CLI", () => {
     await openLink('ouijit://alpha/terminals/pty-front/panels/panel-2');
     expect(terminalInstances.get('pty-front')?.activePanelId).toBe('panel-2');
 
-    const removed = await panelOp({ ptyId: 'pty-front', action: 'remove', kind: 'runner', value: 'scr-1' });
-    expect(removed.panels).toEqual([]);
+    const closed = await panelOp({ ptyId: 'pty-front', action: 'close', value: 'panel-1' });
+    expect(closed.panels?.map((p) => p.id)).not.toContain('panel-1');
+    expect(await panelOp({ ptyId: 'pty-front', action: 'close', value: 'panel-1' })).toEqual({
+      ok: false,
+      error: 'No panel panel-1',
+    });
     await openLink('ouijit://alpha/terminals/pty-front/panels/panel-1');
     expect(useProjectStore.getState().toasts.map((t) => t.message)).toContain('That panel was closed');
     expect(await panelOp({ ptyId: 'pty-front', action: 'add', kind: 'runner', value: 'nope' })).toEqual({

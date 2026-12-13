@@ -12,20 +12,22 @@ import { forbiddenMessage, printError } from './output';
 import { registerTaskCommands } from './commands/task';
 import { registerHookCommands } from './commands/hook';
 import { registerTagCommands } from './commands/tag';
+import { registerChatCommands } from './commands/chat';
 import { registerProjectCommands } from './commands/project';
 import { registerScriptCommands } from './commands/script';
 import { registerSandboxCommands } from './commands/sandbox';
-import { registerMarkdownCommands } from './commands/markdown';
-import { registerPreviewCommands } from './commands/preview';
 import { registerThemeCommands } from './commands/theme';
+import { registerSettingsCommands } from './commands/settings';
 import { registerPrCommands } from './commands/pr';
 import { registerLinearCommands } from './commands/linear';
 import { registerIssueCommands } from './commands/issue';
 import { registerTerminalCommands } from './commands/terminal';
+import { registerSessionCommands } from './commands/session';
 import { registerDiffCommands } from './commands/diff';
 import { registerPanelCommands } from './commands/panel';
 import { registerLinkCommands } from './commands/link';
 import { registerAskCommands } from './commands/ask';
+import { registerTrashCommands } from './commands/trash';
 
 const program = new Command();
 
@@ -48,22 +50,24 @@ Examples:
 const project = () => requireProject(program.opts<{ project?: string }>().project);
 
 registerTaskCommands(program, project);
+registerTrashCommands(program, project);
 registerHookCommands(program, project);
+registerSessionCommands(program, project);
 registerTerminalCommands(program, project);
 registerTagCommands(program);
+registerChatCommands(program, project);
 registerProjectCommands(program);
 registerScriptCommands(program, project);
-registerSandboxCommands(program, project);
+registerSandboxCommands(program);
 registerPrCommands(program, project);
 registerLinearCommands(program, project);
 registerIssueCommands(program, project);
 registerDiffCommands(program, project);
-registerMarkdownCommands(program);
-registerPreviewCommands(program);
 registerPanelCommands(program);
 registerLinkCommands(program, project);
 registerAskCommands(program);
 registerThemeCommands(program);
+registerSettingsCommands(program, project);
 
 // Command actions are async; parse() would let an API rejection surface as an
 // uncaught error with a raw stack trace. parseAsync + a single catch turns any

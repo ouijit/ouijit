@@ -15,6 +15,7 @@
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { getLogger } from './logger';
+import type { SandboxSpec } from './sandbox/types';
 
 const authLog = getLogger().scope('apiAuth');
 
@@ -23,14 +24,11 @@ export type ApiScope = 'host' | 'sandbox';
 export interface AuthContext {
   ptyId: string;
   scope: ApiScope;
+  /** Where a command token's command runs, which its PTY, often a host shell, does not say. */
+  sandbox?: SandboxSpec;
 }
 
-interface TokenEntry {
-  ptyId: string;
-  scope: ApiScope;
-}
-
-const tokens = new Map<string, TokenEntry>();
+const tokens = new Map<string, AuthContext>();
 const ptyToToken = new Map<string, string>();
 /** Sandbox-scoped tokens handed to commands run under `ouijit sandbox` in a PTY. */
 const commandTokens = new Map<string, Set<string>>();
@@ -65,9 +63,9 @@ export function registerStaticToken(token: string, ptyId: string, scope: ApiScop
 }
 
 /** A sandbox-scoped token for one command inside a PTY; it dies with the PTY at the latest. */
-export function issueCommandToken(ptyId: string): string {
+export function issueCommandToken(ptyId: string, sandbox?: SandboxSpec): string {
   const token = randomBytes(32).toString('hex');
-  tokens.set(token, { ptyId, scope: 'sandbox' });
+  tokens.set(token, { ptyId, scope: 'sandbox', ...(sandbox && { sandbox }) });
   const forPty = commandTokens.get(ptyId) ?? new Set<string>();
   forPty.add(token);
   commandTokens.set(ptyId, forPty);

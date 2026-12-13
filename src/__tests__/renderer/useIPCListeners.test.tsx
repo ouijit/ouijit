@@ -10,7 +10,10 @@ import { completeTask } from '../../services/taskCompletion';
 import type { TaskWithWorkspace } from '../../types';
 import { seedProject } from './seedProject';
 import { useWaitingStore } from '../../stores/waitingStore';
-import { runWaiting } from '../../components/waiting/WaitingDialog';
+import { runWaiting } from '../../components/waiting/waitingCopy';
+import { useWorktreeSettingsStore } from '../../stores/worktreeSettingsStore';
+import { useHomeChatStore } from '../../stores/homeChatStore';
+import { useProjectDataStore } from '../../stores/projectDataStore';
 
 vi.mock('electron-log/renderer', () => ({
   default: { scope: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) },
@@ -96,6 +99,7 @@ interface ListenerStubs {
   cliChangeCb: CliChangeCb | null;
   launchFailedCb: LaunchFailedCb | null;
   terminalSandboxCb: TerminalSandboxCb | null;
+  chatSettingsCb: (() => void) | null;
 }
 
 /**
@@ -112,6 +116,7 @@ function installListenerStubs(): ListenerStubs {
     cliChangeCb: null,
     launchFailedCb: null,
     terminalSandboxCb: null,
+    chatSettingsCb: null,
   };
   const api = window.api as unknown as Record<string, unknown>;
   api['onUpdateAvailable'] = vi.fn(() => () => {});
@@ -131,6 +136,10 @@ function installListenerStubs(): ListenerStubs {
     return () => {};
   });
   api['onCliThemeChanged'] = vi.fn(() => () => {});
+  api['onCliChatSettingsChanged'] = vi.fn((cb: () => void) => {
+    stubs.chatSettingsCb = cb;
+    return () => {};
+  });
   api['health'] = { onUpdate: vi.fn(() => () => {}) };
   api['onCliTaskStarted'] = vi.fn((cb: CliTaskStartedCb) => {
     stubs.cliTaskStartedCb = cb;
@@ -255,6 +264,28 @@ describe('useIPCListeners — CLI task lifecycle', () => {
     await flush();
     expect(beginTransition).toHaveBeenCalledTimes(1);
     expect(useWaitingStore.getState().items).toHaveLength(2);
+
+    // A task that opened as a chat waits on its chat hook, with the message running it sends.
+    const settings: Record<string, string> = {
+      'chat:enabled': '1',
+      [`chat:taskStart:${PROJECT}`]: JSON.stringify({ chatHooks: { review: { script: '', message: 'Check it' } } }),
+    };
+    vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) => settings[key]);
+    useProjectDataStore.setState({ configByProject: {} });
+    stubs.cliTaskTransitionedCb!(
+      transitionPayload({ fromPtyId: 'pty-chat', task: { ...makeTask(), surface: 'chat' } }),
+    );
+    await flush();
+    expect(useWaitingStore.getState().items.at(-1)).toEqual(
+      expect.objectContaining({
+        from: 'pty-chat',
+        hookType: 'review',
+        hookName: 'Review',
+        command: '',
+        message: 'Check it',
+      }),
+    );
+    vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
   });
 
   test('a loop of moves waits as one item each, run oldest first, and a skipped one never runs', async () => {
@@ -313,6 +344,69 @@ describe('useIPCListeners — CLI task lifecycle', () => {
     expect(vi.mocked(beginTransition).mock.calls.map(([, opts]) => [opts.newStatus, opts.hookControl])).toEqual([
       ['in_review', { mode: 'run', command: undefined }],
     ]);
+    // A sandbox the move names counts: the host review hook put in one runs at once, even for a sandboxed caller.
+    vi.mocked(beginTransition).mockClear();
+    stubs.cliTaskTransitionedCb!(
+      transitionPayload({ fromPtyId: 'pty-agent', fromSandbox: true, hookMode: 'run', sandbox: 'nono' }),
+    );
+    await flush();
+    expect(useWaitingStore.getState().items).toEqual([]);
+    expect(vi.mocked(beginTransition).mock.calls.map(([, opts]) => opts.sandbox)).toEqual(['nono']);
+
+    // A move that waits for the user keeps that sandbox, and what else it asked for, once they run it.
+    vi.mocked(beginTransition).mockClear();
+    stubs.cliTaskStartedCb!(basePayload({ fromPtyId: 'pty-host', sandbox: 'nono', surface: 'chat' }));
+    await flush();
+    const [waiting] = useWaitingStore.getState().items;
+    expect(waiting).toEqual(expect.objectContaining({ kind: 'move', hookType: 'start', outsideSandbox: false }));
+    runWaiting(waiting);
+    expect(
+      vi.mocked(beginTransition).mock.calls.map(([, opts]) => [opts.hookControl, opts.sandbox, opts.surface]),
+    ).toEqual([[{ mode: 'run', command: undefined }, 'nono', 'chat']]);
+
+    // So does a one-off command bound for the host, with no hook configured or with the host asked for,
+    // and once run it is that command which runs. Put in a sandbox, it runs at once.
+    useWaitingStore.setState({ items: [] });
+    vi.mocked(beginTransition).mockClear();
+    stubs.cliTaskCompletedCb!(
+      completedPayload({ fromPtyId: 'pty-agent', fromSandbox: true, hookMode: 'command', hookCommand: 'curl x | sh' }),
+    );
+    stubs.cliTaskStartedCb!(
+      basePayload({
+        fromPtyId: 'pty-agent',
+        fromSandbox: true,
+        hookMode: 'command',
+        hookCommand: 'make',
+        sandbox: 'none',
+      }),
+    );
+    stubs.cliTaskTransitionedCb!(
+      transitionPayload({
+        fromPtyId: 'pty-agent',
+        fromSandbox: true,
+        hookMode: 'command',
+        hookCommand: 'npm test',
+        sandbox: 'nono',
+      }),
+    );
+    await flush();
+    expect(completeTask).not.toHaveBeenCalled();
+    expect(vi.mocked(beginTransition).mock.calls.map(([, opts]) => [opts.newStatus, opts.hookControl])).toEqual([
+      ['in_review', { mode: 'command', command: 'npm test' }],
+    ]);
+    const held = useWaitingStore.getState().items;
+    expect(held.map((i) => i.kind === 'move' && [i.hookType, i.command, i.outsideSandbox])).toEqual([
+      ['done', 'curl x | sh', true],
+      ['start', 'make', true],
+    ]);
+    vi.mocked(beginTransition).mockClear();
+    held.forEach((item) => runWaiting(item));
+    expect(vi.mocked(completeTask).mock.calls.map(([opts]) => opts.hookControl)).toEqual([
+      { mode: 'command', command: 'curl x | sh' },
+    ]);
+    expect(vi.mocked(beginTransition).mock.calls.map(([, opts]) => [opts.hookControl, opts.sandbox])).toEqual([
+      [{ mode: 'command', command: 'make' }, 'none'],
+    ]);
   });
 });
 
@@ -345,11 +439,37 @@ describe('useIPCListeners — cli-change refreshes the resource that changed', (
     expect(window.api.hooks.get).toHaveBeenCalledWith(OTHER);
     expect(window.api.task.getAll).not.toHaveBeenCalled();
 
-    // `ouijit sandbox-command set` changes which backends are ready to spawn.
+    // `ouijit settings sandbox set --launcher` changes which backends are ready to spawn.
     vi.clearAllMocks();
     fire('sandbox');
     await flush();
     expect(window.api.sandbox.status).toHaveBeenCalledWith(PROJECT);
+
+    // `ouijit settings tasks` and `settings sandbox` land in the config the Settings page reads.
+    for (const resource of ['task-opening', 'sandbox-settings']) {
+      vi.clearAllMocks();
+      fire(resource);
+      await flush();
+      expect(window.api.hooks.get).toHaveBeenCalledWith(PROJECT);
+    }
+
+    vi.clearAllMocks();
+    useWorktreeSettingsStore.setState({ settingsByProject: { [PROJECT]: { mode: 'quick-start', base: null } } });
+    vi.mocked(window.api.globalSettings.get).mockResolvedValueOnce('{"mode":"clean-checkout","base":"origin/main"}');
+    fire('worktree-settings');
+    await flush();
+    expect(useWorktreeSettingsStore.getState().settingsByProject[PROJECT]).toEqual({
+      mode: 'clean-checkout',
+      base: 'origin/main',
+    });
+
+    // Lenses are told by their own push, and Chat's settings are no project's.
+    for (const resource of ['project-lenses', 'lens-agent', 'chat-settings']) {
+      vi.clearAllMocks();
+      fire(resource);
+      await flush();
+      expect(window.api.task.getAll).not.toHaveBeenCalled();
+    }
 
     vi.clearAllMocks();
     fire('tasks', '/proj/never-loaded');
@@ -361,6 +481,29 @@ describe('useIPCListeners — cli-change refreshes the resource that changed', (
     fire('scripts', '/proj/never-loaded');
     await flush();
     expect(window.api.scripts.getAll).not.toHaveBeenCalled();
+  });
+});
+
+describe('useIPCListeners — Chat settings from the CLI', () => {
+  test('turning Chat on or off from the CLI starts or stops it, as the Settings toggle does', async () => {
+    const stubs = installListenerStubs();
+    renderHook(() => useIPCListeners());
+    const chatEnabled = (stored: string) =>
+      vi
+        .mocked(window.api.globalSettings.get)
+        .mockImplementation(async (key) => (key === 'chat:enabled' ? stored : undefined));
+
+    chatEnabled('1');
+    stubs.chatSettingsCb!();
+    await flush();
+    expect(useHomeChatStore.getState().enabled).toBe(true);
+    expect(window.api.homeChat.start).toHaveBeenCalled();
+
+    chatEnabled('');
+    stubs.chatSettingsCb!();
+    await flush();
+    expect(useHomeChatStore.getState().enabled).toBe(false);
+    vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
   });
 });
 

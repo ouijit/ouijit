@@ -1,6 +1,22 @@
 import type { GitFileStatus } from '../git';
 import type { SandboxProviderId } from '../sandbox/types';
 import type { TerminalPanel } from '../components/terminal/panelTypes';
+import type { TaskSurface } from '../chat/preferences';
+
+/** An ask run beside the card, as `AskRunChild` has it; a running one's xterm is `askRunTerminal`'s. */
+export interface AskRunView {
+  askId: string;
+  name: string;
+  command: string;
+  private: boolean;
+  startedAt: number;
+  status: 'running' | 'success' | 'error';
+  exitCode?: number;
+  stopped?: boolean;
+  endedAt?: number;
+  output?: string;
+  panelId?: string;
+}
 
 export type TerminalStatus = 'thinking' | 'ready' | 'success' | 'error';
 
@@ -23,6 +39,7 @@ export interface TerminalDisplayState {
   activePanelId: string | null;
   /** Whether the active panel renders full-width or split with the xterm. */
   panelFullWidth: boolean;
+  askRuns: AskRunView[];
   /** Automatic diff takeover (header-driven, separate from the panel tabs). */
   diffPanelOpen: boolean;
   /** Where the diff has been asked to go, until it gets there. */
@@ -33,6 +50,8 @@ export interface TerminalDisplayState {
   worktreeBranch: string | null;
   projectPath: string;
   exited: boolean;
+  /** What the card's body shows: its PTY, or its chat session. */
+  surface: TaskSurface;
   /** Placeholder slot for an in-flight task start. Card renders the loading
    *  body; the slot will be rekey'd + flag cleared when the real PTY spawns. */
   isLoading: boolean;
@@ -51,11 +70,13 @@ export const DEFAULT_DISPLAY_STATE: Omit<
   panels: [],
   activePanelId: null,
   panelFullWidth: false,
+  askRuns: [],
   diffPanelOpen: false,
   diffReveal: null,
   taskId: null,
   worktreeBranch: null,
   exited: false,
+  surface: 'terminal',
   isLoading: false,
 };
 

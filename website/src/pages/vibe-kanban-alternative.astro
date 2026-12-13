@@ -6,13 +6,13 @@ const rows: [string, string][] = [
   ['Project', 'Project'],
   ['Issue', 'Task. A card on the board, with a name and a prompt for the agent.'],
   ['Sub-issue', 'None as a status relation. Branch from this task, in the task menu, starts a new task off the parent\'s branch.'],
-  ['Workspace', "A started task: its worktree and the terminals open in it. One repository per task."],
-  ['Session', 'A terminal on the task. Open several to run several agents on one task.'],
-  ['Setup script', 'Start hook. It runs in the new worktree when the task starts, and usually launches your agent.'],
-  ['Dev server script', 'Scripts, under Run Commands. Each runs in a runner panel beside the terminal.'],
+  ['Workspace', "A started task: its worktree and the chats and terminals running in it. One repository per task."],
+  ['Session', 'A chat or terminal on the task. Open several to run several agents on one task.'],
+  ['Setup script', 'Start hook. It runs in the new worktree when the task starts.'],
+  ['Dev server script', 'Scripts, under Project Settings → Scripts. Each opens in a tab beside the chat or terminal.'],
   ['Cleanup script', 'Done hook'],
-  ['Chat interface and slash commands', "The agent's own CLI, in a terminal"],
-  ['Preview browser', 'Web preview panel'],
+  ['Chat interface and slash commands', "Chat. A task opens as one, with the agent's slash commands."],
+  ['Preview browser', 'Browser panel'],
   ['Changes panel and comments', 'Diff review, with notes the agent reads'],
   ['Target branch', 'Merge target'],
   ['Create PR', 'Pull requests, from the project menu'],
@@ -40,8 +40,8 @@ const rows: [string, string][] = [
 
     <h2>Why Ouijit</h2>
     <p>
-      The agent runs as its own CLI in a terminal, in the task's worktree, so Claude Code, Codex, Pi and OpenCode
-      work exactly as they do anywhere else.
+      The agent runs in the task's worktree, as a chat or as its own CLI in a terminal. Open a task in a terminal
+      and Claude Code, Codex, Pi and OpenCode work exactly as they do anywhere else.
     </p>
     <p>
       Every agent gets the <a href="/docs/cli/"><code>ouijit</code> command</a>. Ask it to split a feature into
@@ -56,9 +56,11 @@ const rows: [string, string][] = [
 
     <h2>What maps to what</h2>
 <p>
-      A hook is a command the project runs when a task changes status. The start hook runs in the new worktree
-      with the task's prompt in <code>$OUIJIT_TASK_DESCRIPTION</code>, and the done hook runs when the task is
-      marked done. Both live under <strong>Project Settings → Lifecycle Hooks</strong>.
+      A hook runs when a task changes status. The start hook runs in the new worktree, and the done hook runs
+      when the task is marked done. Tasks open as chats, where a hook runs a script and then sends the agent a
+      message; the start hook's message is the task's prompt. They live under
+      <strong>Project Settings → Tasks → Chat hooks</strong>. A project that opens tasks in a terminal uses
+      <strong>Terminal hooks</strong> instead, where each hook is a command.
     </p>
     <table>
       <thead>
@@ -82,8 +84,8 @@ const rows: [string, string][] = [
     <h2>Move a project over</h2>
     <ol>
       <li><a href="/docs/">Install Ouijit</a> and open the repository as a project.</li>
-      <li>Under <strong>Project Settings → Lifecycle Hooks</strong>, put your setup script and your agent command in the start hook, for example <code>npm install &amp;&amp; claude "$OUIJIT_TASK_DESCRIPTION"</code>.</li>
-      <li>Add your dev server script under <strong>Project Settings → Run Commands</strong>.</li>
+      <li>Under <strong>Project Settings → Tasks</strong>, pick your agent under <strong>Chat agent</strong>, then put your setup script in the start hook under <strong>Chat hooks</strong>, for example <code>npm install</code>. The hook already sends the task's prompt to the agent.</li>
+      <li>Add your dev server script under <strong>Project Settings → Scripts</strong>.</li>
       <li>Put your cleanup script in the done hook.</li>
       <li>Recreate open issues as tasks with <code>⌘N</code> and start them. The start hook runs in each new worktree.</li>
     </ol>

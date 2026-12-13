@@ -4,7 +4,6 @@ import * as path from 'node:path';
 import { isNonoInstalled } from './sandbox/nono/binary';
 import { getWrapperBinDir } from './paths';
 import { probeGh } from './github/client';
-import { ensureLoginPath } from './loginPath';
 import { getLogger } from './logger';
 
 const execFileAsync = promisify(execFile);
@@ -66,10 +65,6 @@ async function detectAgent(binary: string): Promise<boolean> {
 }
 
 export async function checkHealth(): Promise<HealthStatus> {
-  // Before anything is looked for. A windowed launch inherits a PATH with
-  // none of the places these binaries install themselves into.
-  await ensureLoginPath();
-
   const [git, claude, codex, pi, opencode, nono, gh] = await Promise.all([
     detectGit(),
     detectAgent('claude'),

@@ -1,19 +1,30 @@
+import { NewTabPage } from './NewTabPanel';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { useShallow } from 'zustand/react/shallow';
 import { XTermContainer } from './XTermContainer';
+import { ChatView } from '../chat/ChatView';
 import { RunnerPanel } from './RunnerPanel';
 import { DiffPanel } from '../diff/DiffPanel';
 import { PlanPanel } from '../plan/PlanPanel';
-import { WebPreviewPanel } from '../webPreview/WebPreviewPanel';
+import { BrowserPanel } from '../browser/BrowserPanel';
+import { dragColumns } from '../common/columnDrag';
 import { WaitingDialog } from '../waiting/WaitingDialog';
+import { AskRunStrip } from '../waiting/AskView';
 import { useTerminalPanels } from './useTerminalPanels';
+import { MainPaneCorner, PanelBar } from './PanelTabs';
 import { terminalInstances } from './terminalRegistry';
 import type { TerminalPanel } from './panelTypes';
 
 interface TerminalBodyProps {
   ptyId: string;
   projectPath: string;
+  /**
+   * The main chat's page rather than a card: no frame around the two sides, so
+   * the side is a card of its own docked beside the transcript, and the title
+   * bar names the conversation in place of a pane header.
+   */
+  page?: boolean;
 }
 
 const EMPTY_PANELS: TerminalPanel[] = [];
@@ -21,11 +32,12 @@ const EMPTY_PANELS: TerminalPanel[] = [];
 const XTERM_CLASS =
   'terminal-xterm-container flex-1 min-h-0 min-w-0 rounded-none border-none pt-4 pl-4 pr-2 pb-2 overflow-hidden';
 
-export function TerminalBody({ ptyId, projectPath }: TerminalBodyProps) {
-  const { panels, activePanelId, panelFullWidth, diffPanelOpen } = useTerminalStore(
+export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
+  const { panels, activePanelId, panelFullWidth, diffPanelOpen, surface } = useTerminalStore(
     useShallow((s) => {
       const d = s.displayStates[ptyId];
       return {
+        surface: d?.surface ?? 'terminal',
         panels: d?.panels ?? EMPTY_PANELS,
         activePanelId: d?.activePanelId ?? null,
         panelFullWidth: d?.panelFullWidth ?? false,
@@ -46,6 +58,11 @@ export function TerminalBody({ ptyId, projectPath }: TerminalBodyProps) {
   // that has gone counts as an empty slot.
   const slotKey = diffPanelOpen ? 'diff' : (activePanel?.id ?? null);
   const slotOpen = slotKey !== null;
+  // A page loaded in a browser tab is kept while its tab is in the background or
+  // the side is hidden: a <webview> taken out of the document drops its page,
+  // and one moved to another parent reloads it.
+  const browsers = panels.filter((p) => p.kind === 'browser');
+  const slotMounted = slotOpen || browsers.length > 0;
   const split = slotOpen && !panelFullWidth;
 
   const instance = terminalInstances.get(ptyId);
@@ -90,55 +107,42 @@ export function TerminalBody({ ptyId, projectPath }: TerminalBodyProps) {
     const panel = panelRef.current;
     if (!handle || !row || !panel || !instance) return;
 
-    let active = false;
-    const xtermEl = row.querySelector<HTMLElement>('.terminal-xterm-container');
+    const xtermEl = row.querySelector<HTMLElement>('[data-card-main]');
+    let endDrag: (() => void) | null = null;
 
-    const onMouseDown = (e: MouseEvent) => {
-      e.preventDefault();
-      active = true;
-      setDragging(true);
-      panel.style.transition = 'none';
-      if (xtermEl) xtermEl.style.transition = 'none';
-      document.body.style.cursor = 'col-resize';
-      document.body.style.userSelect = 'none';
-    };
-    const onMouseMove = (e: MouseEvent) => {
-      if (!active) return;
+    const follow = (clientX: number) => {
       const rect = row.getBoundingClientRect();
-      const handleWidth = handle.offsetWidth;
-      const totalWidth = rect.width - handleWidth;
-      const mouseX = e.clientX - rect.left;
-      let ratio = 1 - mouseX / totalWidth;
-      ratio = Math.max(0.15, Math.min(0.85, ratio));
+      const totalWidth = rect.width - handle.offsetWidth;
+      const ratio = Math.max(0.15, Math.min(0.85, 1 - (clientX - rect.left) / totalWidth));
       instance.panelSplitRatio = ratio;
       panel.style.flexBasis = `${ratio * 100}%`;
       if (xtermEl) xtermEl.style.flexBasis = `${(1 - ratio) * 100}%`;
     };
-    const onMouseUp = () => {
-      if (!active) return;
-      active = false;
+    const settle = () => {
+      endDrag = null;
       setDragging(false);
       setSplitRatio(instance.panelSplitRatio ?? 0.5);
       panel.style.transition = '';
       if (xtermEl) xtermEl.style.transition = '';
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
       requestAnimationFrame(() => {
         instance.fit();
         const ap = instance.getActivePanel();
         if (ap?.kind === 'runner') instance.runnerChildren.get(ap.id)?.fit();
       });
     };
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      setDragging(true);
+      panel.style.transition = 'none';
+      if (xtermEl) xtermEl.style.transition = 'none';
+      endDrag = dragColumns(follow, settle);
+    };
 
     handle.addEventListener('mousedown', onMouseDown);
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
     return () => {
       handle.removeEventListener('mousedown', onMouseDown);
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
+      endDrag?.();
     };
   }, [split, instance]);
 
@@ -154,20 +158,36 @@ export function TerminalBody({ ptyId, projectPath }: TerminalBodyProps) {
 
   return (
     <div className="relative flex flex-col flex-1 min-h-0 overflow-hidden">
-      <div ref={rowRef} className="relative flex-1 flex flex-row min-h-0 overflow-hidden">
-        <XTermContainer
-          ptyId={ptyId}
-          className={XTERM_CLASS}
+      <div
+        ref={rowRef}
+        className={`relative flex-1 flex flex-row min-h-0 ${page && slotOpen ? `pr-4 pb-4 pt-1 ${split ? '' : 'pl-4'}` : 'overflow-hidden'}`}
+      >
+        <div
+          data-card-main
+          className="relative flex flex-col min-h-0 min-w-0 overflow-hidden"
           style={{
             flexGrow: slotOpen ? 0 : 1,
             flexShrink: 1,
             flexBasis: xtermBasis,
             transition,
-            // Collapse padding too when hidden, so basis 0 means truly zero width.
-            ...(slotOpen && !split ? { padding: 0 } : {}),
-            background: 'var(--color-terminal-bg)',
+            background: page ? undefined : 'var(--color-terminal-bg)',
           }}
-        />
+        >
+          {!page && <MainPaneCorner ptyId={ptyId} />}
+          {page ? (
+            <ChatView cardId={ptyId} surface="page" />
+          ) : surface === 'chat' ? (
+            <ChatView cardId={ptyId} />
+          ) : (
+            <XTermContainer
+              ptyId={ptyId}
+              className={XTERM_CLASS}
+              // Collapse padding too when hidden, so basis 0 means truly zero width.
+              style={{ background: 'var(--color-terminal-bg)', ...(slotOpen && !split ? { padding: 0 } : {}) }}
+            />
+          )}
+          {!page && surface === 'terminal' && <AskRunStrip ptyId={ptyId} />}
+        </div>
         {/* One pixel of cut, with a grab target either side of it — see
             `.pane-seam`. The target is lifted but the cut is not: the panel
             is flush and positioned, so it would otherwise take the half of
@@ -175,23 +195,31 @@ export function TerminalBody({ ptyId, projectPath }: TerminalBodyProps) {
         {split && (
           <div
             ref={handleRef}
-            className="pane-seam relative w-px shrink-0 after:content-[''] after:absolute after:z-[1] after:top-0 after:bottom-0 after:-left-2 after:-right-2"
+            className={
+              page
+                ? 'w-3 shrink-0'
+                : "pane-seam relative w-px shrink-0 after:content-[''] after:absolute after:z-[1] after:top-0 after:bottom-0 after:-left-2 after:-right-2"
+            }
             style={{ cursor: 'col-resize' }}
           />
         )}
-        {slotOpen && (
+        {slotMounted && (
           // Flush to the card it opens in: the card's own rounding clips the
           // outer corners.
           <div
             ref={panelRef}
-            className="relative flex flex-col min-h-0 overflow-hidden"
+            className={`relative flex flex-col min-h-0 overflow-hidden ${
+              page ? 'glass-bevel rounded-[14px] border border-bezel-panel' : ''
+            }`}
             style={{
               flexGrow: 0,
               flexShrink: 1,
               flexBasis: panelBasis,
               transition,
               background: 'var(--color-terminal-bg)',
+              ...(page && { boxShadow: 'var(--shadow-panel)' }),
               ...(dragging ? { pointerEvents: 'none' } : {}),
+              ...(!slotOpen && { ...HIDDEN_SLOT, width: `${splitRatio * 100}%` }),
             }}
           >
             {diffPanelOpen ? (
@@ -203,36 +231,62 @@ export function TerminalBody({ ptyId, projectPath }: TerminalBodyProps) {
                 onClose={() => terminalInstances.get(ptyId)?.setDiffPanelOpen(false)}
               />
             ) : (
-              activePanel && (
-                <ActivePanel
-                  ptyId={ptyId}
-                  panel={activePanel}
-                  ops={ops}
-                  fullWidth={panelFullWidth}
-                  onToggleFullWidth={() => ops.setPanelFullWidth(!panelFullWidth)}
-                />
-              )
+              activePanel && <PanelBar ptyId={ptyId} />
             )}
+            {!diffPanelOpen && activePanel && activePanel.kind !== 'browser' && (
+              <ActivePanel ptyId={ptyId} panel={activePanel} ops={ops} />
+            )}
+            {browsers.map((panel) => (
+              <div
+                key={panel.id}
+                className="flex flex-col flex-1 min-h-0"
+                style={!diffPanelOpen && panel.id === activePanel?.id ? undefined : HIDDEN_PREVIEW}
+              >
+                <BrowserPanel
+                  ptyId={ptyId}
+                  panelId={panel.id}
+                  url={panel.url ?? ''}
+                  onChangeUrl={(url) => ops.changeBrowserUrl(panel.id, url)}
+                  onPageInfo={(info) => terminalInstances.get(ptyId)?.updatePanel(panel.id, info)}
+                />
+              </div>
+            ))}
           </div>
         )}
       </div>
-      <WaitingDialog ptyId={ptyId} />
+      {surface === 'terminal' && <WaitingDialog ptyId={ptyId} />}
     </div>
   );
 }
+
+/** Hidden but laid out, so a page kept in it keeps its size for when it is shown again. */
+const HIDDEN_SLOT = {
+  position: 'absolute',
+  top: 0,
+  right: 0,
+  bottom: 0,
+  visibility: 'hidden',
+  opacity: 0,
+  pointerEvents: 'none',
+} as const;
+// Opacity as well as visibility, here and above: a child with `transition-all`
+// animates the visibility it inherits, staying visible through its transition.
+const HIDDEN_PREVIEW = {
+  position: 'absolute',
+  inset: 0,
+  visibility: 'hidden',
+  opacity: 0,
+  pointerEvents: 'none',
+} as const;
 
 function ActivePanel({
   ptyId,
   panel,
   ops,
-  fullWidth,
-  onToggleFullWidth,
 }: {
   ptyId: string;
   panel: TerminalPanel;
   ops: ReturnType<typeof useTerminalPanels>;
-  fullWidth: boolean;
-  onToggleFullWidth: () => void;
 }) {
   switch (panel.kind) {
     case 'runner':
@@ -242,37 +296,13 @@ function ActivePanel({
           panelId={panel.id}
           onRestart={() => ops.restartRunner(panel.id)}
           onKill={() => ops.killRunner(panel.id)}
-          fullWidth={fullWidth}
-          onToggleFullWidth={onToggleFullWidth}
-          onMinimize={() => ops.minimizePanel()}
-          onClose={() => ops.closePanel(panel.id)}
         />
       );
-    case 'webPreview':
-      return (
-        <WebPreviewPanel
-          ptyId={ptyId}
-          panelId={panel.id}
-          url={panel.url ?? ''}
-          onChangeUrl={(url) => ops.changeWebPreviewUrl(panel.id, url)}
-          fullWidth={fullWidth}
-          onToggleFullWidth={onToggleFullWidth}
-          onMinimize={() => ops.minimizePanel()}
-          onClose={() => ops.closePanel(panel.id)}
-        />
-      );
+    case 'browser':
+      return null;
     case 'plan':
-      return (
-        <PlanPanel
-          ptyId={ptyId}
-          panelId={panel.id}
-          planPath={panel.planPath}
-          onChangePlanFile={(path) => ops.changePlanFile(panel.id, path)}
-          fullWidth={fullWidth}
-          onToggleFullWidth={onToggleFullWidth}
-          onMinimize={() => ops.minimizePanel()}
-          onClose={() => ops.closePanel(panel.id)}
-        />
-      );
+      return <PlanPanel ptyId={ptyId} panelId={panel.id} planPath={panel.planPath} />;
+    case 'newTab':
+      return <NewTabPage key={panel.id} ptyId={ptyId} panelId={panel.id} />;
   }
 }

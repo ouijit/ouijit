@@ -78,8 +78,42 @@ export function fileItRuns(command: string, cwd: string): Pick<AskRun, 'file' | 
       ...(!start.binary && start.size > MAX_SHOWN_FILE && { cut: true }),
     };
     if (start.size > MAX_COPIED_FILE) return { file: { ...seen, uncopied: true } };
-    const copy = shellJoin([snapshot(file)]);
-    return { file: seen, runCommand: tokens.map((t) => (t === token ? copy : t)).join('') };
+    const copy = snapshot(file);
+    const before = tokens.slice(0, tokens.indexOf(token)).filter((t) => t.trim());
+    const swapped = (!start.binary && asItself(before.at(-1), start.head, copy, file)) || shellJoin([copy]);
+    return { file: seen, runCommand: tokens.map((t) => (t === token ? swapped : t)).join('') };
   }
   return {};
+}
+
+const SHELLS = new Set(['sh', 'bash', 'zsh']);
+const COMMAND_STARTS = new Set(['&&', '||', ';', '|']);
+const SHELL_FLAGS = /^-[aefhuvx]+$/;
+/** What the `-c` string can hold unescaped, between double quotes inside single ones, in every shell a runner may be. */
+const PLAIN_PATH = /^[^'"$`\\\n]+$/;
+
+/**
+ * The script's shell reading the copy, with `$0` the original's path: a
+ * script that finds its repo through `$0` would otherwise find the copy's
+ * folder. `-c` takes the next word as `$0` and the rest as `$@`, as running
+ * the file would. Null where the script is not plainly a shell script run
+ * from here, and the copy runs as itself.
+ */
+function asItself(before: string | undefined, head: string, copy: string, original: string): string | null {
+  if (!PLAIN_PATH.test(copy)) return null;
+  const named = before !== undefined && SHELLS.has(path.basename(before));
+  const shell = named ? [] : before === undefined || COMMAND_STARTS.has(before) ? shebangShell(head) : null;
+  if (!shell) return null;
+  return shellJoin([...shell, '-c', `eval "$(/bin/cat "${copy}")"`, original]);
+}
+
+function shebangShell(head: string): string[] | null {
+  const line = /^#!(.*)/.exec(head)?.[1];
+  if (!line) return null;
+  const [interpreter, ...args] = line.trim().split(/\s+/);
+  if (path.basename(interpreter) === 'env')
+    return args.length === 1 && SHELLS.has(args[0]) ? [interpreter, ...args] : null;
+  return SHELLS.has(path.basename(interpreter)) && args.every((arg) => SHELL_FLAGS.test(arg))
+    ? [interpreter, ...args]
+    : null;
 }

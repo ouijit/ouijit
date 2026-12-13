@@ -21,6 +21,14 @@ export interface EditorHookInput {
 
 export type EditorHookRequest = EditorHookInput & Pending<ScriptHook | null>;
 
+export interface ConfirmInput {
+  title: string;
+  lines: string[];
+  confirmLabel: string;
+}
+
+export type ConfirmRequest = ConfirmInput & Pending<boolean>;
+
 interface UIStoreState {
   /** The user's choice, persisted in global settings; null until they make one. Read it through `useSidebarShown`. */
   sidebarShown: boolean | null;
@@ -43,6 +51,7 @@ interface UIStoreState {
    * that asked to another column and unmounts it mid-request.
    */
   editorHookQueue: EditorHookRequest[];
+  confirmQueue: ConfirmRequest[];
   diffFileListCollapsed: boolean;
   diffFileListWidth: number;
 }
@@ -62,6 +71,8 @@ interface UIStoreActions {
   resolveMissingWorktree: (id: number, action: MissingWorktreeAction) => void;
   requestEditorHook: (req: EditorHookInput) => Promise<ScriptHook | null>;
   resolveEditorHook: (id: number, hook: ScriptHook | null) => void;
+  requestConfirm: (req: ConfirmInput) => Promise<boolean>;
+  resolveConfirm: (id: number, confirmed: boolean) => void;
   setDiffFileListCollapsed: (collapsed: boolean) => void;
   setDiffFileListWidth: (width: number) => void;
 }
@@ -94,6 +105,7 @@ export const useUIStore = create<UIStore>()((set, get) => ({
   paletteOpen: false,
   missingWorktreeQueue: [],
   editorHookQueue: [],
+  confirmQueue: [],
   diffFileListCollapsed: false,
   diffFileListWidth: DIFF_FILE_LIST_DEFAULT_WIDTH,
 
@@ -119,13 +131,13 @@ export const useUIStore = create<UIStore>()((set, get) => ({
 
   toggleGroupCollapsed: (key) => {
     const { [key]: collapsed, ...rest } = get().collapsedGroups;
-    set({ collapsedGroups: collapsed ? rest : { ...rest, [key]: true } });
+    saveCollapsedGroups(collapsed ? rest : { ...rest, [key]: true });
   },
 
   expandGroups: (keys) => {
     const collapsed = get().collapsedGroups;
     if (!keys.some((key) => collapsed[key])) return;
-    set({ collapsedGroups: Object.fromEntries(Object.entries(collapsed).filter(([key]) => !keys.includes(key))) });
+    saveCollapsedGroups(Object.fromEntries(Object.entries(collapsed).filter(([key]) => !keys.includes(key))));
   },
 
   setGitDropdownVisible: (visible) => set({ gitDropdownVisible: visible }),
@@ -156,6 +168,14 @@ export const useUIStore = create<UIStore>()((set, get) => ({
     if (next) set({ editorHookQueue: next });
   },
 
+  requestConfirm: (req) =>
+    queuePrompt<ConfirmInput, boolean>(req, (entry) => set((s) => ({ confirmQueue: [...s.confirmQueue, entry] }))),
+
+  resolveConfirm: (id, confirmed) => {
+    const next = settlePrompt(get().confirmQueue, id, confirmed);
+    if (next) set({ confirmQueue: next });
+  },
+
   setDiffFileListCollapsed: (collapsed) => {
     set({ diffFileListCollapsed: collapsed });
     void window.api.globalSettings.set('ui:diff-file-list-collapsed', collapsed ? '1' : '0');
@@ -168,13 +188,31 @@ export const useUIStore = create<UIStore>()((set, get) => ({
   },
 }));
 
+const COLLAPSED_GROUPS_KEY = 'ui:sidebar-collapsed';
+
+function saveCollapsedGroups(collapsedGroups: Record<string, true>): void {
+  useUIStore.setState({ collapsedGroups });
+  void window.api.globalSettings.set(COLLAPSED_GROUPS_KEY, JSON.stringify(Object.keys(collapsedGroups)));
+}
+
+function parseCollapsedGroups(raw: string | undefined): Record<string, true> | null {
+  try {
+    const keys: unknown = JSON.parse(raw ?? '');
+    if (!Array.isArray(keys)) return null;
+    return Object.fromEntries(keys.filter((key) => typeof key === 'string').map((key) => [key, true as const]));
+  } catch {
+    return null;
+  }
+}
+
 export async function hydrateUIPreferences(): Promise<void> {
-  const [shown, groupMode, sidebarWidth, collapsed, width] = await Promise.all([
+  const [shown, groupMode, sidebarWidth, collapsed, width, collapsedGroups] = await Promise.all([
     window.api.globalSettings.get('ui:sidebar-shown'),
     window.api.globalSettings.get('ui:sidebar-group'),
     window.api.globalSettings.get('ui:sidebar-width'),
     window.api.globalSettings.get('ui:diff-file-list-collapsed'),
     window.api.globalSettings.get('ui:diff-file-list-width'),
+    window.api.globalSettings.get(COLLAPSED_GROUPS_KEY),
   ]);
 
   const next: Partial<UIStoreState> = {};
@@ -185,6 +223,8 @@ export async function hydrateUIPreferences(): Promise<void> {
   if (collapsed === '0' || collapsed === '1') next.diffFileListCollapsed = collapsed === '1';
   const parsedWidth = Number(width);
   if (width && Number.isFinite(parsedWidth)) next.diffFileListWidth = clampFileListWidth(parsedWidth);
+  const groups = parseCollapsedGroups(collapsedGroups);
+  if (groups) next.collapsedGroups = groups;
 
   useUIStore.setState(next);
 }

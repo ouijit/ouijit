@@ -15,18 +15,18 @@ import { DeskWash } from './DeskWash';
  * Build in parallel — the Plan section's handoff, carried on.
  *
  * The silhouette mirrors Plan's: the column moves to the left rail, in the
- * desk it was charged in, and the wide desk on the right is the terminal
+ * desk it was charged in, and the wide desk on the right is the session
  * stack rather than Plan's source panes. The traffic mirrors with it — cards
  * flew right into the column there, sessions spawn right out of it here,
  * draining the charge it arrived with.
  * There, cards fly from source desks into the To Do column. Here the column
  * arrives full and stays full: starting a task does not take it off the board,
- * it gives it a terminal. Each task grows the connected-terminal row the
- * kanban card already draws, and the session it spawned flies to the stack.
+ * it opens it as a chat. Each task grows the connected-session row the
+ * kanban card already draws, and the chat it opened flies to the stack.
  *
  * The stack keeps the app's behaviour: the arriving session takes the front,
  * everything already on it goes one peek further back, and ⌘1 is the deepest
- * card. The one difference is when the terminal appears — it materialises as
+ * card. The one difference is when the chat appears — it materialises as
  * the flight lands.
  */
 
@@ -63,8 +63,8 @@ const CAPTIONS = [
     body: 'Starting a task cuts it a git worktree and a branch, so agents never work in each other\'s files.',
   },
   {
-    title: 'Reuse workflows with hooks',
-    body: 'Run custom scripts and agent prompts automatically as a task changes status.',
+    title: 'Run your workflow on every move',
+    body: 'A hook can run a script and message the task\'s agent as it changes column, with the task\'s details filled in.',
   },
   {
     title: 'Run agents full auto',
@@ -81,11 +81,10 @@ const DESK_GRAPHITE =
 /** Every task on the board is mid-run; none of them shows a finished dot. */
 const CONNECTED: TerminalDisplayState[] = SESSIONS.map((session, i) => ({
   ...DEFAULT_DISPLAY_STATE,
-  projectPath: '/demo/horizon',
+  projectPath: '/Users/you/Code/ouijit',
   ptyId: `pty-${TODO_COLUMN[i].taskNumber}-claude`,
-  label: session.label,
+  label: 'Chat',
   status: 'thinking',
-  lastOscTitle: session.osc,
   taskId: TODO_COLUMN[i].taskNumber,
 }));
 
@@ -325,7 +324,7 @@ export function BuildSection() {
                       isBackCard={!front}
                       stackPosition={front ? undefined : rank}
                       nameContent={
-                        <TerminalHeaderName label={session.label} lastOscTitle={session.osc} />
+                        <TerminalHeaderName label={session.label} />
                       }
                       branchContent={
                         front ? (

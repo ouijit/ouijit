@@ -1,5 +1,56 @@
 ---
 import Docs from '../../layouts/Docs.astro';
+
+const LOCKED_PROFILE = `{
+  "meta": { "name": "ouijit-myapp-1a2b3c" },
+  "extends": ["ouijit"],
+  "network": {
+    "allow_domain": ["*"],
+    "deny_domain": ["pastebin.com", "*.ngrok.io"],
+    "open_port": [5173, 5432],
+    "credentials": ["github"],
+    "custom_credentials": {
+      "github": {
+        "upstream": "https://api.github.com",
+        "credential_key": "cmd://github",
+        "env_var": "GITHUB_TOKEN",
+        "credential_format": "token {}"
+      }
+    }
+  },
+  "credential_capture": {
+    "github": { "command": ["gh", "auth", "token"], "timeout_secs": 10, "cache_ttl_secs": 900 }
+  },
+  "filesystem": {
+    "allow": ["$HOME/.local/state/nono-ssh"],
+    "unix_socket": ["$HOME/.local/state/nono-ssh/agent.sock"]
+  },
+  "environment": {
+    "set_vars": {
+      "SSH_AUTH_SOCK": "$HOME/.local/state/nono-ssh/agent.sock",
+      "GIT_SSH_COMMAND": "ssh -o ProxyCommand='python3 -I $HOME/.local/state/nono-ssh/connect.py %h %p' -o UserKnownHostsFile=$HOME/.local/state/nono-ssh/known_hosts -o StrictHostKeyChecking=accept-new"
+    }
+  }
+}`;
+
+const SSH_HELPER = String.raw`import base64, os, socket, sys, threading, urllib.parse
+host, port = sys.argv[1], sys.argv[2]
+p = urllib.parse.urlparse(os.environ["HTTPS_PROXY"])
+s = socket.create_connection((p.hostname, p.port))
+auth = base64.b64encode(f"{p.username}:{p.password}".encode()).decode()
+s.sendall(f"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\nProxy-Authorization: Basic {auth}\r\n\r\n".encode())
+reply = b""
+while b"\r\n\r\n" not in reply:
+    chunk = s.recv(1)
+    if not chunk: sys.exit(1)
+    reply += chunk
+if b" 200 " not in reply.split(b"\r\n")[0]:
+    sys.stderr.write(reply.split(b"\r\n")[0].decode() + "\n"); sys.exit(1)
+def up():
+    while (d := sys.stdin.buffer.read1(65536)): s.sendall(d)
+    s.shutdown(socket.SHUT_WR)
+threading.Thread(target=up, daemon=True).start()
+while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush()`;
 ---
 <Docs slug="sandbox">
   <h1>Sandbox</h1>
@@ -48,14 +99,23 @@ import Docs from '../../layouts/Docs.astro';
   <h2 id="cli">The Ouijit CLI inside a sandbox</h2>
   <p>
     Set it under <strong>Project Settings &rarr; Sandbox &rarr; Ouijit CLI access</strong>. At every level a
-    sandboxed command reaches only its own project, and it edits only the comment drafts a sandbox wrote, never
-    yours:
+    sandboxed command edits only the comment drafts a sandbox wrote, never yours:
   </p>
   <ul>
-    <li><strong>Read only</strong>, the default. A sandboxed command can read its own task, its diff notes and pull requests, draft pull request and Linear comments, print links to places in Ouijit, and ask you to run a command. On its own terminal it can read the screen, add tags, read panels, and open markdown files from its worktree.</li>
-    <li><strong>Its own task.</strong> It can also move, rename and describe its own task, link it to a pull request or issue, and add to-do tasks. It can read every sandboxed terminal on its task. Moving a task runs that column's hook as usual, but a hook that would run on the host waits for you to open it, even with <code>--run-hook</code>. A one-off <code>--hook-command</code> or <code>--sandbox</code> is refused.</li>
-    <li><strong>Everything.</strong> It can do anything a host terminal can, which includes having Ouijit run commands on the host. Choose this only for agents you would run unsandboxed anyway.</li>
+    <li><strong>View</strong>, the default. Read only, in its own project. A sandboxed command can read its own task, its diff notes and pull requests, draft pull request and Linear comments, print links to places in Ouijit, and ask you to run a command. On its own terminal it can read the screen, add tags, read panels, open markdown files from its worktree, run scripts and open shells in runners inside its own sandbox, and open previews of localhost. A runner or shell anywhere else, or a preview of any other page, waits for you to approve it, as an ask does.</li>
+    <li><strong>Own task.</strong> It can also move, rename and describe its own task, link it to a pull request or issue, and add to-do tasks. It can read every sandboxed terminal on its task. Moving a task runs that column's hook as usual, but a hook that would run on the host waits for you to open it, even with <code>--run-hook</code>. A one-off <code>--hook-command</code> or <code>--sandbox</code> is refused.</li>
+    <li><strong>Whole board.</strong> It can start, move and message tasks across your projects, but not change hooks, scripts, or how tasks open, start their worktrees and are sandboxed. The tasks, terminals and chats it starts, and the hooks they run, run in its own sandbox whatever the project says, and it can message, answer or interrupt only the agents running there. Anything that would run outside its sandbox waits for you.</li>
   </ul>
+  <p>
+    Sandboxed Chat has its own setting, under <strong>Settings &rarr; Chat</strong>, with two levels.
+    <strong>Whole board</strong>, the default, is as above, under Chat's profile or launcher, with each task it
+    starts writing only its own worktree. At <strong>View</strong> it can read every project and follow tasks and
+    chats, but not move a task or message an agent.
+  </p>
+  <p>
+    Chat, like any sandboxed agent, can steer only the agents running in its own sandbox: steering an agent means
+    using its access.
+  </p>
 
   <h2>Ouijit's sandbox</h2>
   <p>
@@ -64,11 +124,18 @@ import Docs from '../../layouts/Docs.astro';
     Landlock on Linux). It is a kernel access policy on a host process rather than a separate machine, so it
     starts instantly with no file sync.
   </p>
+  <p>
+    Ouijit runs nono's default profile and nono's own agent packs unchanged. It adds only what a task needs: its
+    worktree, the repository's git history, a package cache, and the <code>ouijit</code> CLI. Everything else,
+    including whether the network is open, comes from the profile, which you own and can edit.
+  </p>
   <h3>What it grants</h3>
   <p>
     Filesystem access is limited to the worktree and the repository's git data. <code>.git</code> is read-only
-    apart from read/write overlays at <code>objects/</code>, <code>refs/</code>, <code>logs/</code>, and
-    <code>worktrees/</code>, so commits land while <code>hooks/</code> and <code>config</code> stay read-only.
+    apart from what the task's own commits write: <code>objects/</code>, the task's entry under
+    <code>worktrees/</code>, and its own branch's ref and reflog. Other branches, other tasks' worktrees,
+    <code>hooks/</code> and <code>config</code> stay read-only, and a merge refuses if the branch it lands on
+    moved while the task ran by anything but git on your machine.
     Ouijit also grants a per-project package cache and keeps its status port reachable, so agent status reports
     back even when the network is blocked. All of this is derived from the task at spawn time.
   </p>
@@ -84,6 +151,28 @@ import Docs from '../../layouts/Docs.astro';
     outside the repository, where a sandboxed agent cannot edit its own permissions.
   </p>
 
+  <h3 id="locking-down">Locking it down</h3>
+  <p>
+    Out of the box the sandbox limits files. The network stays open, and the agent can reach your SSH agent and
+    keychain. This profile closes off the hosts you name, keeps your GitHub token out of the agent's hands, and
+    keeps local servers and git over SSH working. Open it from <strong>Sandbox profile</strong> in settings and add
+    what you need. We tested it with the nono Ouijit bundles, on macOS.
+  </p>
+  <pre><code>{LOCKED_PROFILE}</code></pre>
+  <ul>
+    <li><strong>Hosts.</strong> <code>allow_domain: ["*"]</code> with <code>deny_domain</code> lets everything through except the hosts denied. List hosts in place of <code>"*"</code> to allow only those.</li>
+    <li><strong>GitHub token.</strong> nono runs <code>gh auth token</code> outside the sandbox and adds the token to requests to api.github.com on their way out. The agent's <code>GITHUB_TOKEN</code> is a stand-in that is useless anywhere else. Every request from inside to api.github.com goes out with your token, so add <code>endpoint_rules</code> to limit what it can call. curl, Node, Python and git pick this up. Go tools such as <code>gh</code> don't trust nono's proxy certificate by default.</li>
+    <li><strong>Local ports.</strong> <code>open_port</code> lets the agent reach a dev server or database on your machine.</li>
+    <li><strong>Git over SSH.</strong> ssh can't use an HTTP proxy, so <code>GIT_SSH_COMMAND</code> tunnels through nono's with a small helper. Save it as <code>~/.local/state/nono-ssh/connect.py</code>. macOS gives your SSH agent a new path at each login, so keep a link to it current from your shell profile.</li>
+  </ul>
+  <pre><code>ln -sf "$SSH_AUTH_SOCK" ~/.local/state/nono-ssh/agent.sock</code></pre>
+  <pre><code>{SSH_HELPER}</code></pre>
+  <p>
+    Any domain rule or credential route sends the sandbox's traffic through nono's proxy. From then on only the
+    ports you open reach your machine, plain ssh stops (hence the helper), and your SSH agent needs the socket
+    grant above.
+  </p>
+
   <h3>Requirements</h3>
   <p>Ouijit bundles the <code>nono</code> binary and the agent packs it uses. There is nothing extra to install.</p>
   <ul>
@@ -96,7 +185,7 @@ import Docs from '../../layouts/Docs.astro';
     The Custom backend runs a task's terminals under a launcher you provide: a reviewed script in your team's
     control, with its own pinned sandbox binary, committed policy, and preflight checks. Ouijit grants nothing
     itself. The launcher owns the boundary. Set the command under <strong>Project Settings &rarr; Sandbox &rarr;
-    Custom launcher</strong> or with <code>ouijit sandbox-command set</code>.
+    Custom launcher</strong> or with <code>ouijit settings sandbox set --launcher</code>.
   </p>
   <p>
     Don't start the launcher by hand from a task terminal. That terminal's <code>OUIJIT_API_TOKEN</code> has
@@ -109,7 +198,7 @@ import Docs from '../../layouts/Docs.astro';
   <p>
     Ouijit runs <code>&lt;launcher&gt; [args] -- &lt;shell&gt; [shell args]</code> with the working directory set
     to the task worktree and the full terminal environment: <code>OUIJIT_API_URL</code> and a
-    <strong>sandbox-scoped</strong> <code>OUIJIT_API_TOKEN</code>, <code>OUIJIT_PTY_ID</code>,
+    <strong>sandbox-scoped</strong> <code>OUIJIT_API_TOKEN</code>, <code>OUIJIT_SESSION_ID</code>,
     <code>OUIJIT_WRAPPER_DIR</code>, <code>OUIJIT_CLI_PATH</code> (when the bundled CLI is present),
     <code>OUIJIT_SHELL_INTEGRATION_DIR</code>,
     and the shell integration's <code>ZDOTDIR</code>. The launcher's argv is exactly the configured command,
@@ -125,8 +214,9 @@ import Docs from '../../layouts/Docs.astro';
     <thead><tr><th>Variable</th><th>What Ouijit's other backends do with it</th></tr></thead>
     <tbody>
       <tr><td><code>OUIJIT_SANDBOX_WORKTREE</code></td><td>The task worktree, read+write.</td></tr>
-      <tr><td><code>OUIJIT_SANDBOX_GIT_DIR</code></td><td>The repository's <code>.git</code>, read-only.</td></tr>
-      <tr><td><code>OUIJIT_SANDBOX_GIT_WRITABLE_DIRS</code></td><td>Colon-separated <code>objects</code>, <code>refs</code>, <code>logs</code>, <code>worktrees</code> under it, writable so commits land while <code>hooks/</code> and <code>config</code> stay read-only.</td></tr>
+      <tr><td><code>OUIJIT_SANDBOX_GIT_DIR</code></td><td>The repository's <code>.git</code>, read-only. Unset for a folder that is not a repository.</td></tr>
+      <tr><td><code>OUIJIT_SANDBOX_GIT_WRITABLE_DIRS</code></td><td>Colon-separated directories under it to make writable: <code>objects</code>, and the task's entry under <code>worktrees</code>.</td></tr>
+      <tr><td><code>OUIJIT_SANDBOX_GIT_WRITABLE_FILES</code></td><td>Colon-separated files under it to make writable: the task branch's ref, its <code>.lock</code>, its reflog, and <code>packed-refs.lock</code>. Empty outside a task.</td></tr>
       <tr><td><code>OUIJIT_SANDBOX_HOOK_PORT</code></td><td>The localhost port that must stay reachable for agent status to report back.</td></tr>
       <tr><td><code>OUIJIT_SANDBOX_CACHE_DIR</code></td><td>A per-project package-manager cache outside any worktree, read+write. Shared by every task of the project.</td></tr>
       <tr><td><code>OUIJIT_SANDBOX_WRAPPER_DIR</code></td><td>Ouijit's agent shims and CLI reference, read-only. Its <code>bin/</code> is first on <code>PATH</code>.</td></tr>

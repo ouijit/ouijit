@@ -10,6 +10,12 @@
 
 import log from 'electron-log/renderer';
 import { addProjectTerminal } from '../components/terminal/terminalActions';
+import { runOnTaskChat, type SetupCommand } from '../components/chat/chatActions';
+import { terminalInstances } from '../components/terminal/terminalRegistry';
+import { resolveMove, type TaskChat } from './moveHook';
+import { CHAT_HOOK_LABELS, type ChatHookType, type TaskSurface } from '../chat/preferences';
+import type { ChatAgentId } from '../chat/model';
+import { fillHookVars, taskHookVars } from '../utils/hookEnvVars';
 import { STATUS_LABELS } from '../components/kanban/statusLabels';
 import { completeTask } from './taskCompletion';
 import { headlessHookRun, hookSandbox, hookTypeForTransition, type HookControl } from './hookRun';
@@ -17,7 +23,13 @@ import { useProjectStore } from '../stores/projectStore';
 import { joinStack, useAppStore } from '../stores/appStore';
 import { getProjectTasks, loadTasks, projectDefaultSandbox } from '../stores/projectDataStore';
 import { stackOf, useTerminalStore } from '../stores/terminalStore';
-import type { RunHookResult, SandboxProviderId, ScriptHook, TaskStatus, TaskWithWorkspace } from '../types';
+import {
+  placementProvider,
+  type RunHookResult,
+  type SandboxPlacement,
+  type TaskStatus,
+  type TaskWithWorkspace,
+} from '../types';
 
 let placeholderCounter = 0;
 /** Id for a loading slot standing in for a task's terminal while it spawns. */
@@ -50,9 +62,13 @@ export interface BeginTransitionOptions {
   /** CLI-driven hook control — when set, the start-hook dialog is skipped. */
   hookControl?: HookControl;
   /** Overrides the hook's own sandbox setting; with no hook to run, sandboxes the plain shell. */
-  sandbox?: SandboxProviderId;
+  sandbox?: SandboxPlacement;
   /** Open the terminal behind the one in front, and leave keyboard focus where it is. */
   background?: boolean;
+  /** What the task opens in, instead of the chat setting. */
+  surface?: TaskSurface;
+  /** Its chat's agent, instead of the one the project's tasks open with. */
+  agent?: ChatAgentId;
 }
 
 /**
@@ -173,7 +189,17 @@ export async function bulkTransitionTasks(
 }
 
 async function runTransition(projectPath: string, opts: BeginTransitionOptions, t0: number): Promise<void> {
-  const { task, origStatus, newStatus, onForegroundOpen, hookControl, sandbox: sandboxOverride, background } = opts;
+  const {
+    task,
+    origStatus,
+    newStatus,
+    onForegroundOpen,
+    hookControl,
+    sandbox: sandboxOverride,
+    background,
+    surface,
+    agent,
+  } = opts;
   const taskNumber = task.taskNumber;
   const transitioningToInProgress = newStatus === 'in_progress';
 
@@ -197,12 +223,20 @@ async function runTransition(projectPath: string, opts: BeginTransitionOptions, 
   }
 
   try {
-    // 1. Look up any configured hook for this transition.
-    const hookType = hookTypeForTransition(origStatus, newStatus);
-    let hook: ScriptHook | undefined;
-    if (hookType) {
-      const hooks = await window.api.hooks.get(projectPath);
-      hook = hooks[hookType] ?? undefined;
+    // 1. Look up any configured hook for this transition, of the surface the task opened as.
+    const moveType = hookTypeForTransition(origStatus, newStatus);
+    const {
+      surface: taskSurface,
+      hookType,
+      hook,
+      resumed,
+    } = await resolveMove(projectPath, task, moveType, {
+      surface,
+      sandbox: sandboxOverride,
+      agent,
+    });
+    if (moveType === 'start' || (surface && transitioningToInProgress)) {
+      await window.api.task.setSurface(projectPath, taskNumber, taskSurface);
     }
 
     // 2. Kick off worktree creation in parallel with the hook prompt.
@@ -252,11 +286,14 @@ async function runTransition(projectPath: string, opts: BeginTransitionOptions, 
         ranHook: !!resolved,
       });
       hookPromise = Promise.resolve(resolved);
+    } else if (hookType && hook?.message && !hook.command.trim()) {
+      // Nothing runs on this machine: the message only goes to the task's own agent, so there is nothing to approve.
+      hookPromise = Promise.resolve({ command: '', foreground: false, sandbox, message: hook.message });
     } else if (hookType && hook) {
       const tDialog = performance.now();
       hookPromise = useProjectStore
         .getState()
-        .requestRunHook({ projectPath, hookType, hook, task, sandbox })
+        .requestRunHook({ projectPath, hookType, hook, task, sandbox: placementProvider(sandbox) ?? 'none' })
         .then((res) => {
           taskStartLog.info('hook dialog closed', {
             taskNumber,
@@ -311,13 +348,15 @@ async function runTransition(projectPath: string, opts: BeginTransitionOptions, 
           projectPath,
           resolvedTask,
           hookResult,
+          hookType === 'continue' ? 'continue' : 'start',
           hookResult?.sandbox ?? sandbox,
           slotId,
           background,
+          taskSurface === 'chat' ? { chat: resumed, agent } : null,
         );
       }
-    } else if (hookResult) {
-      await runNonStartHookInTerminal(projectPath, resolvedTask, newStatus, hookResult, onForegroundOpen);
+    } else if (hookResult && newStatus === 'in_review') {
+      await runReviewHook(projectPath, resolvedTask, taskSurface, hookResult, onForegroundOpen);
     }
 
     taskStartLog.info('transition complete', {
@@ -352,12 +391,31 @@ async function spawnTerminalForInProgress(
   projectPath: string,
   task: TaskWithWorkspace,
   hookResult: RunHookResult | null,
-  sandbox: SandboxProviderId | undefined,
+  hookType: 'start' | 'continue',
+  sandbox: SandboxPlacement | undefined,
   loadingSlot: string | null,
   background: boolean | undefined,
+  asChat: { chat: TaskChat | null; agent: ChatAgentId | undefined } | null,
 ): Promise<void> {
   if (!task.worktreePath) {
     // Worktree creation must have failed earlier; nothing to do.
+    return;
+  }
+
+  if (asChat) {
+    const worktree = { path: task.worktreePath, branch: task.branch || '' };
+    await runOnTaskChat(
+      projectPath,
+      asChat.chat,
+      {
+        agent: asChat.agent,
+        worktree,
+        taskId: task.taskNumber,
+        sandbox,
+        replaceLoadingId: loadingSlot ?? undefined,
+      },
+      await chatHookRun(projectPath, task, hookType, hookResult),
+    );
     return;
   }
 
@@ -369,33 +427,78 @@ async function spawnTerminalForInProgress(
     existingWorktree: { path: task.worktreePath, branch: task.branch || '', createdAt: task.createdAt },
     taskId: task.taskNumber,
     skipAutoHook: true,
-    sandboxProvider: sandbox,
+    sandbox,
     replaceLoadingId: loadingSlot ?? undefined,
     background,
   });
 }
 
-async function runNonStartHookInTerminal(
+/** A chat hook as accepted: its script for a runner on the card, and its message with the task's variables filled in. */
+async function chatHookRun(
   projectPath: string,
   task: TaskWithWorkspace,
-  newStatus: TaskStatus,
+  hookType: ChatHookType,
+  hookResult: RunHookResult | null,
+): Promise<{ setup?: SetupCommand; message?: string }> {
+  if (!hookResult) return {};
+  const worktree = { path: task.worktreePath ?? projectPath, branch: task.branch || '' };
+  const live = (await window.api.task.getByNumber(projectPath, task.taskNumber)) ?? task;
+  const vars = taskHookVars({ projectPath, worktree, name: live.name, task: live });
+  return {
+    ...(hookResult.command.trim() && {
+      setup: {
+        name: CHAT_HOOK_LABELS[hookType],
+        command: hookResult.command,
+        hookType,
+        sandbox: hookResult.sandbox,
+      },
+    }),
+    ...(hookResult.message && { message: fillHookVars(hookResult.message, vars) }),
+  };
+}
+
+/** On a terminal task, in a new terminal beside it; on a chat task, on its latest chat, sent the hook's message. */
+async function runReviewHook(
+  projectPath: string,
+  task: TaskWithWorkspace,
+  surface: TaskSurface,
   hookResult: RunHookResult,
   onForegroundOpen?: () => void,
 ): Promise<void> {
-  if (newStatus === 'in_review' && task.worktreePath) {
-    await addProjectTerminal(
+  if (!task.worktreePath) return;
+  if (surface === 'chat') {
+    const latest = await window.api.chat.latestForTask(projectPath, task.taskNumber);
+    const chat = latest && { id: latest.info.id, agent: latest.info.agent };
+    const wasOpen = !!chat && terminalInstances.has(chat.id);
+    const id = await runOnTaskChat(
       projectPath,
-      { name: 'Review', command: hookResult.command, source: 'custom', priority: 0 },
+      chat,
       {
-        existingWorktree: { path: task.worktreePath, branch: task.branch || '', createdAt: task.createdAt },
+        worktree: { path: task.worktreePath, branch: task.branch || '' },
         taskId: task.taskNumber,
-        skipAutoHook: true,
-        sandboxProvider: hookResult.sandbox,
+        sandbox: hookResult.sandbox,
         background: !hookResult.foreground,
       },
+      await chatHookRun(projectPath, task, 'review', hookResult),
     );
-    if (hookResult.foreground && onForegroundOpen) onForegroundOpen();
+    if (hookResult.foreground && id) {
+      if (wasOpen) useAppStore.getState().showTerminal(id);
+      onForegroundOpen?.();
+    }
+    return;
   }
+  await addProjectTerminal(
+    projectPath,
+    { name: 'Review', command: hookResult.command, source: 'custom', priority: 0 },
+    {
+      existingWorktree: { path: task.worktreePath, branch: task.branch || '', createdAt: task.createdAt },
+      taskId: task.taskNumber,
+      skipAutoHook: true,
+      sandbox: hookResult.sandbox,
+      background: !hookResult.foreground,
+    },
+  );
+  if (hookResult.foreground && onForegroundOpen) onForegroundOpen();
 }
 
 /**

@@ -1,0 +1,17 @@
+{
+  "agent": "pi",
+  "version": "1.7.0",
+  "entries": [
+    {
+      "dir": "out",
+      "line": "Added global MCP server \"added\" in __AGENT_CONFIG__/mcp.json.",
+      "t": 137
+    },
+    {
+      "dir": "out",
+      "line": "Check it with: pi mcp list",
+      "t": 137
+    }
+  ],
+  "exit": 0
+}

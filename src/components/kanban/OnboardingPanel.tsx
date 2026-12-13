@@ -1,11 +1,12 @@
 import { useEffect, useState, useMemo, useRef } from 'react';
 import { Icon } from '../terminal/Icon';
 import { useProjectStore } from '../../stores/projectStore';
-import { loadTasks, moveTask, saveHook, useProjectConfig, useProjectTasks } from '../../stores/projectDataStore';
+import { loadTasks, moveTask, saveHook, useProjectTasks } from '../../stores/projectDataStore';
 import { useAppStore } from '../../stores/appStore';
 import { type OnboardingStorageIO, patchOnboardingState, readOnboardingState } from '../../onboardingState';
 import type { FirstProjectSource, OnboardingState } from '../../types';
 import { useHookCommandDefault } from '../../utils/hookDefaults';
+import { useBoardHooks } from './boardHooks';
 
 interface OnboardingPanelProps {
   projectPath: string;
@@ -27,7 +28,8 @@ const io: OnboardingStorageIO = {
  */
 export function OnboardingPanel({ projectPath, onConfigureCliAgent, onOpenHelp }: OnboardingPanelProps) {
   const tasks = useProjectTasks(projectPath);
-  const startHookConfigured = !!useProjectConfig(projectPath)?.hooks.start;
+  const { opensAsChat, hasHook } = useBoardHooks(projectPath);
+  const startHookConfigured = hasHook('start');
   const exampleStartHookCommand = useHookCommandDefault('start');
   // `undefined` = not yet loaded, `null` = loaded but no state exists yet.
   const [state, setState] = useState<OnboardingState | null | undefined>(undefined);
@@ -140,7 +142,7 @@ export function OnboardingPanel({ projectPath, onConfigureCliAgent, onOpenHelp }
       {s === 'intro' && <IntroStage source={state.source} />}
       {s === 'setup' && (
         <SetupStage
-          command={exampleStartHookCommand}
+          command={opensAsChat ? undefined : exampleStartHookCommand}
           configured={startHookConfigured}
           onUseExampleHook={handleUseExampleHook}
         />
@@ -148,6 +150,7 @@ export function OnboardingPanel({ projectPath, onConfigureCliAgent, onOpenHelp }
       {s === 'in-flight' && (
         <InFlightStage
           stuck={stuckLatched}
+          opensAsChat={opensAsChat}
           startHookConfigured={startHookConfigured}
           onConfigureCliAgent={onConfigureCliAgent}
           onMoveBackToTodo={handleMoveBackToTodo}
@@ -156,6 +159,7 @@ export function OnboardingPanel({ projectPath, onConfigureCliAgent, onOpenHelp }
       {s === 'complete' && <CompleteStage />}
       <StageCtas
         stage={s}
+        opensAsChat={opensAsChat}
         startHookConfigured={startHookConfigured}
         seeding={seeding}
         stuck={s === 'in-flight' && stuckLatched}
@@ -222,6 +226,7 @@ function StageCrossfade({ stage, renderStage }: { stage: Stage; renderStage: (s:
 
 interface StageCtasProps {
   stage: Stage;
+  opensAsChat: boolean;
   startHookConfigured: boolean;
   seeding: boolean;
   stuck: boolean;
@@ -234,6 +239,7 @@ interface StageCtasProps {
 
 function StageCtas({
   stage,
+  opensAsChat,
   startHookConfigured,
   seeding,
   stuck,
@@ -272,7 +278,7 @@ function StageCtas({
           }`}
           onClick={onConfigureCliAgent}
         >
-          <Icon name="terminal" className="w-3.5 h-3.5" />
+          <Icon name={opensAsChat ? 'chat-circle' : 'terminal'} className="w-3.5 h-3.5" />
           {startHookConfigured ? 'Edit start hook' : 'Configure start hook'}
         </button>
       )}
@@ -281,7 +287,7 @@ function StageCtas({
           className="inline-flex items-center justify-center gap-1.5 px-3 py-1 text-xs font-medium rounded-full text-accent-ink bg-accent hover:bg-accent-hover active:scale-[0.98] transition-all duration-150 ease-out"
           onClick={onConfigureCliAgent}
         >
-          <Icon name="terminal" className="w-3.5 h-3.5" />
+          <Icon name={opensAsChat ? 'chat-circle' : 'terminal'} className="w-3.5 h-3.5" />
           Configure start hook
         </button>
       )}
@@ -380,7 +386,7 @@ function SetupStage({
   configured,
   onUseExampleHook,
 }: {
-  command: string;
+  command?: string;
   configured: boolean;
   onUseExampleHook: () => void;
 }) {
@@ -395,23 +401,31 @@ function SetupStage({
           <StepBadge done={configured} number={1} />
           <div className={`min-w-0 ${configured ? 'opacity-50' : ''}`}>
             <div className="text-xs font-medium text-text-primary mb-1">Configure a start hook</div>
-            <div className="text-xs text-text-secondary leading-relaxed mb-2">
-              The command Ouijit runs when a task enters In Progress. For example:
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <code className="inline-block font-mono text-[12px] text-text-primary bg-ink/5 rounded-md px-2.5 py-1.5 max-w-full overflow-x-auto whitespace-nowrap">
-                {command}
-              </code>
-              {!configured && (
-                <button
-                  type="button"
-                  onClick={onUseExampleHook}
-                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-full text-accent-ink bg-accent hover:bg-accent-hover active:scale-[0.98] transition-all duration-150 ease-out"
-                >
-                  Use this
-                </button>
-              )}
-            </div>
+            {command ? (
+              <>
+                <div className="text-xs text-text-secondary leading-relaxed mb-2">
+                  The command Ouijit runs when a task enters In Progress. For example:
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <code className="inline-block font-mono text-[12px] text-text-primary bg-ink/5 rounded-md px-2.5 py-1.5 max-w-full overflow-x-auto whitespace-nowrap">
+                    {command}
+                  </code>
+                  {!configured && (
+                    <button
+                      type="button"
+                      onClick={onUseExampleHook}
+                      className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-full text-accent-ink bg-accent hover:bg-accent-hover active:scale-[0.98] transition-all duration-150 ease-out"
+                    >
+                      Use this
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="text-xs text-text-secondary leading-relaxed">
+                What Ouijit runs and sends the task&rsquo;s chat when a task enters In Progress.
+              </div>
+            )}
           </div>
         </li>
         <li
@@ -434,12 +448,13 @@ function SetupStage({
 
 interface InFlightStageProps {
   stuck: boolean;
+  opensAsChat: boolean;
   startHookConfigured: boolean;
   onConfigureCliAgent: () => void;
   onMoveBackToTodo: () => void;
 }
 
-function InFlightStage({ stuck, startHookConfigured }: InFlightStageProps) {
+function InFlightStage({ stuck, opensAsChat, startHookConfigured }: InFlightStageProps) {
   if (stuck) {
     return (
       <>
@@ -468,7 +483,7 @@ function InFlightStage({ stuck, startHookConfigured }: InFlightStageProps) {
         </div>
       </div>
       <div className="text-xs text-text-secondary leading-relaxed">
-        The start hook is running in the task&rsquo;s terminal.
+        The start hook is running in the task&rsquo;s {opensAsChat ? 'chat' : 'terminal'}.
       </div>
     </>
   );

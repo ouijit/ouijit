@@ -6,16 +6,34 @@
  * visit, and `visitTracker` reads that off the view itself.
  */
 
-import type { Project, SandboxBackendId, SandboxProviderId, TaskWithWorkspace, WorktreeInfo } from '../types';
+import type {
+  Project,
+  SandboxBackendId,
+  SandboxPlacement,
+  SandboxProviderId,
+  TaskWithWorkspace,
+  WorktreeInfo,
+} from '../types';
 import { joinStack, useAppStore, type ProjectPage } from '../stores/appStore';
 import { useProjectStore } from '../stores/projectStore';
 import { loadTasks, projectDefaultSandbox } from '../stores/projectDataStore';
 import { stackMembers, stackOf, useTerminalStore } from '../stores/terminalStore';
 import { useCanvasStore } from '../stores/canvasStore';
 import { addProjectTerminal, reconnectOrphanedSessions } from './terminal/terminalActions';
+import { addChatCard, reconnectChatSessions, type AddChatCardOptions } from './chat/chatActions';
+import { opensAsChat } from '../services/chatSettings';
 import { makePlaceholderId, surfaceStartWarnings } from '../services/taskStartService';
 import { terminalInstances } from './terminal/terminalRegistry';
 import { ensureWorktree } from '../services/worktreeRecovery';
+import { UNTITLED_CHAT, type TaskSurface } from '../chat/preferences';
+import { openHomeChat } from './chat/homeChatActions';
+import { openGithubIssueInPanel, openPullRequestInPanel } from '../services/githubTaskActions';
+import { openLinearIssueInPanel } from '../services/linearTaskActions';
+import { usePanelStore, type OpenItem, type PanelList } from '../stores/panelStore';
+import { useGithubStore } from '../stores/githubStore';
+import { useLinearStore } from '../stores/linearStore';
+import { asOneMove, currentPlace, travel, type Place } from '../stores/navigationHistory';
+import type { ChatAgentId, CardChatSummary } from '../chat/model';
 
 /** Tasks load first, so a board's first paint has its cards. */
 export async function openProjectPage(path: string, page: ProjectPage): Promise<void> {
@@ -38,7 +56,30 @@ function showTaskTerminals(projectPath: string, taskNumber: number): void {
 /** A shell in `projectPath`, shown once it spawns, in the stack on screen when that is the same project's. */
 export async function openShell(projectPath: string, sandboxProvider?: SandboxBackendId): Promise<void> {
   const { selection } = useAppStore.getState();
-  if (!(await addProjectTerminal(projectPath, undefined, { sandboxProvider }))) return;
+  if (!(await addProjectTerminal(projectPath, undefined, { sandbox: sandboxProvider }))) return;
+  const [front] = useTerminalStore.getState().order;
+  if (!front) return;
+  useAppStore
+    .getState()
+    .showTerminal(front, joinStack(selection, projectPath, stackOf({ ptyId: front, projectPath, taskId: null })));
+}
+
+/**
+ * A chat in the project's own checkout, as `openShell` opens a shell there: no
+ * task, in the project's default sandbox, with the agent tasks open with.
+ */
+export async function openProjectChat(projectPath: string, sandboxProvider?: SandboxBackendId): Promise<void> {
+  const sandbox = sandboxProvider ?? (await projectDefaultSandbox(projectPath));
+  await showProjectChat(projectPath, { sandbox, label: UNTITLED_CHAT });
+}
+
+export async function reopenProjectChat(projectPath: string, chat: CardChatSummary): Promise<void> {
+  await showProjectChat(projectPath, { id: chat.id, agent: chat.agent, sandbox: chat.sandbox ?? undefined });
+}
+
+async function showProjectChat(projectPath: string, options: AddChatCardOptions): Promise<void> {
+  const { selection } = useAppStore.getState();
+  if (!(await addChatCard(projectPath, options))) return;
   const [front] = useTerminalStore.getState().order;
   if (!front) return;
   useAppStore
@@ -52,7 +93,7 @@ function focusXterm(ptyId: string): void {
     const instance = terminalInstances.get(ptyId);
     if (!instance) return;
     instance.fit();
-    instance.xterm.focus();
+    instance.focus();
   });
 }
 
@@ -70,6 +111,7 @@ export async function focusTerminal(
   if (!display) {
     if (!projectPath) return;
     await reconnectOrphanedSessions(projectPath);
+    await reconnectChatSessions(projectPath);
     display = useTerminalStore.getState().displayStates[ptyId];
     if (!display) return;
   }
@@ -97,7 +139,13 @@ export interface OpenTaskShellOptions {
    */
   mode: 'resume' | 'shell';
   /** Never persisted on the task — passed straight to the spawn. */
-  sandboxProvider?: SandboxProviderId;
+  sandbox?: SandboxPlacement;
+  /** A new one of these, in place of picking the task back up the way the chat setting says. */
+  fresh?: TaskSurface;
+  /** The id the terminal's session takes, where one opens; a chat's is in `chat`. */
+  ptyId?: string;
+  /** A fresh chat: its id, its agent where not the chat setting's, and its first message. */
+  chat?: { id?: string; agent?: ChatAgentId; prompt?: string };
   replaceLoadingId?: string;
   background?: boolean;
 }
@@ -133,32 +181,96 @@ export async function openTaskShell(
   task: TaskWithWorkspace,
   options: OpenTaskShellOptions,
 ): Promise<boolean> {
-  const skipAutoHook = options.mode === 'shell' || !task.branch;
+  const skipAutoHook = options.mode === 'shell' || options.fresh === 'terminal' || !task.branch;
 
   const worktree = await ensureTaskWorktree(projectPath, task);
   if (!worktree) return false;
 
+  const chat = options.fresh ? options.fresh === 'chat' : await opensAsChat(projectPath, task.surface);
+  if (options.mode === 'resume' && chat) {
+    return addChatCard(projectPath, {
+      id: options.chat?.id,
+      agent: options.chat?.agent,
+      firstPrompt: options.chat?.prompt,
+      worktree,
+      taskId: task.taskNumber,
+      sandbox: options.sandbox ?? (await projectDefaultSandbox(projectPath)),
+      replaceLoadingId: options.replaceLoadingId,
+      background: options.background,
+      resumeLatest: !options.fresh,
+    });
+  }
+
   return addProjectTerminal(projectPath, undefined, {
+    ptyId: options.ptyId,
     existingWorktree: worktree,
     taskId: task.taskNumber,
     skipAutoHook,
     // A terminal that runs the continue hook resolves its own default.
-    sandboxProvider: options.sandboxProvider ?? (skipAutoHook ? await projectDefaultSandbox(projectPath) : undefined),
+    sandbox: options.sandbox ?? (skipAutoHook ? await projectDefaultSandbox(projectPath) : undefined),
     replaceLoadingId: options.replaceLoadingId,
     background: options.background,
   });
 }
 
-/** Another terminal in a task's worktree, as the board opens one, shown in front of `stack` or its own. */
+/** The task's session in `place`, or anywhere, nearest the front: what Open shows rather than starting another. */
+export function openTaskSessionIn(
+  projectPath: string,
+  taskNumber: number,
+  place?: SandboxProviderId,
+): string | undefined {
+  const state = useTerminalStore.getState();
+  return stackMembers(state, stackOf({ ptyId: '', projectPath, taskId: taskNumber })).find((id) => {
+    const display = state.displayStates[id];
+    return display && !display.exited && (place === undefined || (display.sandboxProvider ?? 'none') === place);
+  });
+}
+
+/**
+ * Open, as the task menu offers it: the task's session in that place, or one
+ * started there, in front of `stack` or its own. `another` always starts one.
+ */
 export async function openTaskTerminal(
   projectPath: string,
   task: TaskWithWorkspace,
   sandboxProvider?: SandboxProviderId,
-  stack?: string,
+  { stack, another = false }: { stack?: string; another?: boolean } = {},
 ): Promise<void> {
-  if (!(await openTaskShell(projectPath, task, { mode: 'resume', sandboxProvider }))) return;
+  const open = another ? undefined : openTaskSessionIn(projectPath, task.taskNumber, sandboxProvider);
+  if (open) {
+    useAppStore.getState().showTerminal(open, stack);
+    return;
+  }
+  if (!(await openTaskShell(projectPath, task, { mode: 'resume', sandbox: sandboxProvider }))) return;
   const [front] = useTerminalStore.getState().order;
   if (front) useAppStore.getState().showTerminal(front, stack);
+}
+
+/** A new chat, or a plain terminal, on a task, beside whatever it already has. */
+export async function openTaskSession(
+  projectPath: string,
+  task: TaskWithWorkspace,
+  surface: TaskSurface,
+  sandboxProvider: SandboxProviderId,
+  stack?: string,
+): Promise<void> {
+  if (!(await openTaskShell(projectPath, task, { mode: 'resume', fresh: surface, sandbox: sandboxProvider }))) return;
+  const [front] = useTerminalStore.getState().order;
+  if (front) useAppStore.getState().showTerminal(front, stack);
+}
+
+/** One of a task's earlier chats, open as a card again with its conversation. */
+export async function openTaskChat(projectPath: string, task: TaskWithWorkspace, chat: CardChatSummary): Promise<void> {
+  const worktree = await ensureTaskWorktree(projectPath, task);
+  if (!worktree) return;
+  const opened = await addChatCard(projectPath, {
+    id: chat.id,
+    agent: chat.agent,
+    worktree,
+    taskId: task.taskNumber,
+    sandbox: chat.sandbox ?? undefined,
+  });
+  if (opened) useAppStore.getState().showTerminal(chat.id);
 }
 
 /** Lands on the first task that actually opened. */
@@ -252,4 +364,50 @@ export async function activateTask(project: Project, task: TaskWithWorkspace, kn
     return;
   }
   await startTaskWorktree(project, task);
+}
+
+/**
+ * A move that takes more than one step, or waits on something between them,
+ * as one place in the history rather than each step it passes through.
+ */
+export function navigate<T>(work: () => Promise<T>): Promise<T> {
+  return asOneMove(work);
+}
+
+/** Back to the last place the user was that is still there, or Forward again to where Back left. */
+export function goTo(direction: 'back' | 'forward'): Promise<void> {
+  return asOneMove(async () => {
+    const place = travel(direction, currentPlace());
+    if (place) await restorePlace(place);
+  }, false);
+}
+
+async function restorePlace(place: Place): Promise<void> {
+  switch (place.kind) {
+    case 'terminal':
+      await focusTerminal(place.ptyId, { stack: place.stack });
+      return;
+    case 'chat':
+      await openHomeChat(place.conversation);
+      return;
+    case 'app-settings':
+      useAppStore.getState().select({ kind: 'app-settings' });
+      return;
+    case 'page':
+      if (place.page === 'pull-requests') showPanel(place.projectPath, place.list, place.open);
+      else await openProjectPage(place.projectPath, place.page);
+  }
+}
+
+function showPanel(projectPath: string, list: PanelList, open: OpenItem): void {
+  if (open?.source === 'github-pr') openPullRequestInPanel(projectPath, open.number);
+  else if (open?.source === 'github-issue') openGithubIssueInPanel(projectPath, open.number);
+  else if (open?.source === 'linear') openLinearIssueInPanel(projectPath, open.id);
+  else {
+    useAppStore.getState().openPage(projectPath, 'pull-requests');
+    usePanelStore.getState().setProject(projectPath);
+    useGithubStore.getState().closeDetail();
+    useLinearStore.getState().closeDetail();
+  }
+  usePanelStore.getState().setListView(list);
 }
