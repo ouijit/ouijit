@@ -117,16 +117,22 @@ for (let r = 0; r < ROWS; r++) {
 </section>
 
 <script>
-  /* Sources kick off dots as fresh tasks: a mote runs from a source to an
-     agent, then on from the agent to a dot, which replays its own sequence. Busy while the fan fills, calm once
+  /* Sources start tasks: a streak runs from a source to an agent, then on to
+     a dot. While the fan fills, each streak is timed to land as its dot first
+     appears, so it reads as what started that task. Once the field is full, an
+     occasional streak sends a settled task back to work. Busy while the fan fills, calm once
      it has settled. */
   const BUSY_UNTIL = 5200;
   const CALM_FROM = 9000;
-  const BUSY_GAP = [250, 200];
-  const CALM_GAP = [2000, 2000];
-  const BUSY_FLYING = 4;
-  const CALM_FLYING = 2;
-  const FIRST_KICK = 900;
+  const BUSY_GAP = [260, 220];
+  const CALM_GAP = [4000, 2500];
+  const BUSY_FLYING = 3;
+  const CALM_FLYING = 1;
+  const FIRST_KICK = 0;
+  /* How far ahead of a dot's arrival its streak is planned, in ms. */
+  const LEAD = [1250, 1900];
+  const HOP = 260;
+  const flight = (dist: number) => (dist < 140 ? HOP : 500 + Math.min(1, dist / 900) * 400);
 
   function seeded(seed: number) {
     return () => {
@@ -202,7 +208,7 @@ for (let r = 0; r < ROWS; r++) {
     mote.className = 'ct-fan-mote';
     stage.append(mote);
     from.animate([{ opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }], { duration: 360, easing: 'ease-out' });
-    mote.animate(frames, { duration: dist < 140 ? 260 : 500 + Math.min(1, dist / 900) * 400, easing: 'cubic-bezier(0.45, 0, 0.35, 1)' }).onfinish = () => {
+    mote.animate(frames, { duration: flight(dist), easing: 'cubic-bezier(0.45, 0, 0.35, 1)' }).onfinish = () => {
       mote.remove();
       landed();
     };
@@ -232,7 +238,15 @@ for (let r = 0; r < ROWS; r++) {
 
     const kick = () => {
       const { gap, busy } = pace(performance.now() - playingSince);
-      const pool = dots.filter((d) => !busyDots.has(d) && !/ct-fan-stay/.test(d.className) && (busy ? shown(d) : settled(d)));
+      const elapsed = performance.now() - playingSince;
+      const due = (d: HTMLElement) => parseFloat(d.style.getPropertyValue('--at')) * 1000 - elapsed;
+      /* Filling: dots about to arrive. Full: settled ones. */
+      const arriving = dots.filter((d) => !busyDots.has(d) && d.offsetParent !== null && due(d) >= LEAD[0] && due(d) <= LEAD[1]);
+      const pool = arriving.length
+        ? arriving
+        : busy
+          ? []
+          : dots.filter((d) => !busyDots.has(d) && !/ct-fan-stay/.test(d.className) && settled(d));
       if (pool.length && flying < (busy ? BUSY_FLYING : CALM_FLYING)) {
         let s = Math.floor(random() * sources.length);
         if (s === last) s = (s + 1 + Math.floor(random() * (sources.length - 1))) % sources.length;
@@ -241,12 +255,22 @@ for (let r = 0; r < ROWS; r++) {
         busyDots.add(dot);
         flying++;
         const agent = agents[Math.floor(random() * agents.length)];
-        fly(stage, sources[s], agent, () =>
-          fly(stage, agent, dot, () => {
-            flying--;
-            window.setTimeout(() => busyDots.delete(dot), restart(dot, random));
-          }),
-        );
+        const fresh = pool === arriving;
+        const launch = () =>
+          fly(stage, sources[s], agent, () =>
+            fly(stage, agent, dot, () => {
+              flying--;
+              /* A fresh task runs its own sequence; a settled one starts over. */
+              if (fresh) return;
+              window.setTimeout(() => busyDots.delete(dot), restart(dot, random));
+            }),
+          );
+        if (fresh) {
+          const origin = stage.getBoundingClientRect();
+          const a = centre(agent, origin);
+          const b = centre(dot, origin);
+          window.setTimeout(launch, Math.max(0, due(dot) - HOP - flight(Math.hypot(b.x - a.x, b.y - a.y))));
+        } else launch();
       }
       schedule(gap);
     };
