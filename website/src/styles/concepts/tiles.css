@@ -942,23 +942,23 @@ body.ct-body {
 
 /* ─── Follow / Review media ───────────────────────────────────────── */
 
-/* The whole chat sits inside the tile on a cool wash, blue through teal, so
-   it reads apart from the hero's violet. */
+/* The whole chat sits inside the tile on the hero's iris wash (its M light):
+   the same violet, blue and cyan, with the same indigo shading. */
 .ct-follow {
   padding: 0;
   min-height: 700px;
-  --follow-wash: oklch(80% 0.1 245), oklch(83% 0.09 210), oklch(87% 0.085 170);
+  --follow-wash: oklch(80% 0.13 295), oklch(78% 0.12 250), oklch(83% 0.11 190);
   --follow-light:
-    linear-gradient(180deg, rgba(10, 24, 48, 0.2) 0%, transparent 36%),
-    radial-gradient(120% 95% at 22% 92%, rgba(235, 250, 255, 0.16) 0%, transparent 45%, rgba(8, 22, 40, 0.14) 85%, rgba(8, 22, 40, 0.26) 100%);
+    linear-gradient(180deg, rgba(14, 16, 48, 0.28) 0%, transparent 34%),
+    radial-gradient(120% 95% at 20% 90%, rgba(235, 244, 255, 0.12) 0%, transparent 45%, rgba(12, 16, 44, 0.16) 85%, rgba(12, 16, 44, 0.3) 100%);
 }
 
 :root[data-theme='dark'] .ct-follow {
-  --follow-wash: oklch(37% 0.085 250), oklch(38% 0.075 215), oklch(41% 0.07 172);
+  --follow-wash: oklch(40% 0.09 295), oklch(39% 0.09 250), oklch(42% 0.08 190);
 }
 
 .ct-recess.ct-wall.ct-follow {
-  background-image: var(--follow-light), linear-gradient(155deg, var(--follow-wash));
+  background-image: var(--follow-light), linear-gradient(160deg, var(--follow-wash));
   background-size: auto;
 }
 
