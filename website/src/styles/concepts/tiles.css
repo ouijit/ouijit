@@ -295,17 +295,24 @@ body.ct-body {
   justify-content: flex-end;
 }
 
+.ct-hero-copy {
+  container-type: inline-size;
+}
+
+/* Sized to the tile, so "hyperproductive with agents" holds one line. */
 .ct-hero-copy .ct-h1 {
-  max-width: 11em;
-  font-size: clamp(32px, 3.4vw, 54px);
+  font-size: clamp(30px, 7.4cqi, 64px);
   line-height: 1.04;
   text-wrap: balance;
 }
 
+.ct-hero-sub,
+.ct-hero-copy .ct-fine {
+  max-width: none;
+}
+
 .ct-hero-sub {
   margin-top: 20px;
-  max-width: 24em;
-  text-wrap: balance;
 }
 
 .ct-app-icon {
