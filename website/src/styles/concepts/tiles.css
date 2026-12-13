@@ -1625,7 +1625,7 @@ body.ct-body {
 /* Not a card: its results are pieces of the app's window, and a card around them would be a box of boxes. */
 .ct-bridge-tile {
   min-width: 0;
-  padding: 56px var(--ct-pad) 64px;
+  padding: 112px var(--ct-pad) 80px;
 }
 
 .ct-bridge-lede {
