@@ -148,6 +148,12 @@ for (let r = 0; r < ROWS; r++) {
     dot.style.setProperty('--think', `${think.toFixed(2)}s`);
     dot.style.setProperty('--done-at', `${(at + setup + think).toFixed(2)}s`);
     dot.style.setProperty('--orbits', `${Math.ceil(think / ORBIT) + 1}`);
+    /* Finished animations that don't fill (the ring's spin, the spinner's
+       orbits) are no longer in getAnimations(), so they would sit still on a
+       second run. Drop every animation and let the CSS make them afresh. */
+    dot.classList.add('is-reset');
+    getComputedStyle(dot).opacity;
+    dot.classList.remove('is-reset');
     getComputedStyle(dot).opacity;
     const now = document.timeline.currentTime as number;
     for (const a of dot.getAnimations({ subtree: true })) a.startTime = now - at * 1000;

@@ -250,3 +250,9 @@
     display: none;
   }
 }
+
+/* One frame with nothing running, so a kicked dot's whole sequence is rebuilt. */
+.ct-fan .ct-fan-dot.is-reset,
+.ct-fan .ct-fan-dot.is-reset * {
+  animation: none !important;
+}
