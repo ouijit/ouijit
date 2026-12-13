@@ -3,13 +3,14 @@ import linearSvg from '../../../../public/assets/trackers/linear.svg?raw';
 import githubSvg from '../../../../public/assets/trackers/github.svg?raw';
 import { StatusDot } from '../../../ouijit-ui/components/terminal/StatusDot';
 
-/* The agents a task can run, below the sources in the same column. A task
+/* The agents a task can run, below the sources in the same column, all
+   seven evenly spaced. A task
    passes through one on its way to the field. */
 const AGENTS = [
-  { name: 'Claude Code', y: 5.3, logo: '/assets/agents/claude-code.svg' },
-  { name: 'Codex', y: 6.6, logo: '/assets/agents/codex-mono.svg' },
-  { name: 'Pi', y: 7.9, logo: '/assets/agents/pi.svg' },
-  { name: 'OpenCode', y: 9.2, logo: '/assets/agents/opencode-mono.svg' },
+  { name: 'Claude Code', y: 5, logo: '/assets/agents/claude-code.svg' },
+  { name: 'Codex', y: 6.3, logo: '/assets/agents/codex-mono.svg' },
+  { name: 'Pi', y: 7.6, logo: '/assets/agents/pi.svg' },
+  { name: 'OpenCode', y: 8.9, logo: '/assets/agents/opencode-mono.svg' },
 ];
 
 /* One request fans down into tasks, three to a project, then every task fans
@@ -51,9 +52,9 @@ const stays = (cols: number) => [
 /* Where tasks come from: icons in a lane left of the field, at these rows. */
 const SOURCES = [
   /* Chat is Ouijit's own, so it wears the Ouijit mark. */
-  { key: 'chat', y: 1, logo: '/assets/ouijit-mark-open.svg' },
-  { key: 'linear', y: 2.3, svg: linearSvg, view: '0 0 24 24' },
-  { key: 'github', y: 3.6, svg: githubSvg, view: '0 0 24 24' },
+  { key: 'chat', y: 1.1, logo: '/assets/ouijit-mark-open.svg' },
+  { key: 'linear', y: 2.4, svg: linearSvg, view: '0 0 24 24' },
+  { key: 'github', y: 3.7, svg: githubSvg, view: '0 0 24 24' },
 ];
 const innerSvg = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)![1].replace(/<title>[\s\S]*?<\/title>|<style>[\s\S]*?<\/style>/g, '');
 
