@@ -189,7 +189,7 @@ const UNGROUPED_TITLE = 'Not in this lens';
  * Taken from the stored groups, so it holds still while the diff loads: an id
  * that moved then would hand one part's marks to another.
  */
-function writingOf(groups: LensGroup[]): string {
+export function writingOf(groups: LensGroup[]): string {
   const body = JSON.stringify(groups);
   let low = 0x811c9dc5;
   let high = 0xc2b2ae35;
@@ -199,6 +199,11 @@ function writingOf(groups: LensGroup[]): string {
     high = Math.imul(high ^ c, 0x85ebca6b);
   }
   return (low >>> 0).toString(36) + (high >>> 0).toString(36);
+}
+
+/** The writing a part's id, or a section or folder keyed under one, belongs to. */
+export function writingOfPart(id: string): string {
+  return id.slice(0, id.indexOf(':'));
 }
 
 export interface LensCoverage {

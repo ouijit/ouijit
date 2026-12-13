@@ -759,6 +759,8 @@ export interface ElectronAPI {
   diffNotes: DiffNotesAPI;
   /** Files marked read in a worktree's diff, each kept while its content is unchanged */
   diffViewed: DiffViewedAPI;
+  /** Parts and folders folded away in a worktree's diff */
+  diffFolds: DiffFoldsAPI;
   /** Hotspot, coupling, and ownership signals mined from git history */
   analysis: AnalysisAPI;
   /** Agent-written grouping over a worktree's own diff */
@@ -799,16 +801,23 @@ export interface AnalysisAPI {
   overview(projectPath: string): Promise<AnalysisOverview | null>;
 }
 
+/** Files marked read in a worktree's diff by path, and parts of one under a lens by section key. */
+export interface DiffViewedAPI {
+  list(worktreePath: string): Promise<string[]>;
+  /** Replaces the file's marks: the whole of it, or the parts read so far. Answers with every mark held. */
+  set(worktreePath: string, path: string, whole: boolean, sections: string[]): Promise<string[]>;
+}
+
+export interface DiffFoldsAPI {
+  list(worktreePath: string): Promise<string[]>;
+  /** `lens` is the writing a fold inside a lens belongs to. Answers with every fold still held. */
+  set(worktreePath: string, fold: string, folded: boolean, lens?: string): Promise<string[]>;
+}
+
 /**
  * Notes on a worktree diff. Unlike `github.drafts` there is no submit step: a
  * note ends when the code it was written about does.
  */
-export interface DiffViewedAPI {
-  list(worktreePath: string): Promise<string[]>;
-  /** Answers with every file still marked, this one included or not. */
-  set(worktreePath: string, path: string, viewed: boolean): Promise<string[]>;
-}
-
 export interface DiffNotesAPI {
   /**
    * Sweeps before it answers, so a note whose code has gone is never handed

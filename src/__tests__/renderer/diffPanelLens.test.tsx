@@ -200,12 +200,13 @@ describe('the diff panel, read through a lens', () => {
 
   test('a file split across two parts is navigated, counted and marked viewed a part at a time', async () => {
     vi.mocked(window.api.diffLens.get).mockResolvedValue(SPLIT_LENS);
-    const marked = new Set<string>();
-    vi.mocked(window.api.diffViewed.list).mockImplementation(() => Promise.resolve([...marked]));
-    vi.mocked(window.api.diffViewed.set).mockImplementation((_tree, file, viewed) => {
-      if (viewed) marked.add(file);
-      else marked.delete(file);
-      return Promise.resolve([...marked]);
+    // Main's contract: a file's marks replaced at once, answered with every mark.
+    const byFile = new Map<string, string[]>();
+    const marked = () => [...byFile].flatMap(([file, sections]) => sections.map((section) => section || file));
+    vi.mocked(window.api.diffViewed.list).mockImplementation(() => Promise.resolve(marked()));
+    vi.mocked(window.api.diffViewed.set).mockImplementation((_tree, file, whole, sections) => {
+      byFile.set(file, whole ? [''] : sections);
+      return Promise.resolve(marked());
     });
     vi.mocked(window.api.worktree.getFileDiff).mockImplementation((_path, _base, file) =>
       Promise.resolve(file === 'src/db/repo.ts' ? REPO_DIFF : null),
@@ -217,12 +218,14 @@ describe('the diff panel, read through a lens', () => {
       landed.push(this);
     };
 
-    const { container, unmount } = render(<DiffPanel {...PROPS} />);
+    const { unmount } = render(<DiffPanel {...PROPS} />);
+    const pressed = () =>
+      document.querySelectorAll('.diff-card[data-path="src/db/repo.ts"] button[aria-pressed="true"]');
     await screen.findAllByText('What reads it');
     // Parts are found by their heading: an id belongs to one writing of a lens
     // and says nothing a test can name.
     const partNamed = (title: string) =>
-      [...container.querySelectorAll<HTMLElement>('[data-group]')].find((part) =>
+      [...document.querySelectorAll<HTMLElement>('[data-group]')].find((part) =>
         part.querySelector('button')?.textContent?.includes(title),
       )!;
     const copyIn = (title: string) => partNamed(title).querySelector('.diff-card[data-path="src/db/repo.ts"]')!;
@@ -248,18 +251,16 @@ describe('the diff panel, read through a lens', () => {
     expect(read.querySelector('button[aria-pressed="true"]')).toBeTruthy();
     expect(stored.querySelector('button[aria-pressed="true"]')).toBeNull();
     expect(stored.textContent).toContain('+5');
-    expect(marked.size).toBe(0);
-
-    fireEvent.click(stored.querySelector('button[aria-label="Viewed"]')!);
-    expect(marked).toEqual(new Set(['src/db/repo.ts']));
+    expect(marked()).toHaveLength(1);
+    expect(marked()).not.toContain('src/db/repo.ts');
 
     unmount();
     render(<DiffPanel {...PROPS} />);
-    await waitFor(() =>
-      expect(
-        document.querySelectorAll('.diff-card[data-path="src/db/repo.ts"] button[aria-pressed="true"]'),
-      ).toHaveLength(2),
-    );
+    await waitFor(() => expect(pressed()).toHaveLength(1));
+
+    fireEvent.click(copyIn('Where it is stored').querySelector('button[aria-label="Viewed"]')!);
+    expect(marked()).toEqual(['src/db/repo.ts']);
+    expect(pressed()).toHaveLength(2);
   });
 
   test('a grouping that arrives lays its parts in; one the pane opened on does not', async () => {

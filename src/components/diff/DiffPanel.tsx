@@ -25,6 +25,7 @@ import { DiffNotesIsland } from './DiffNotesIsland';
 import { DiffComparisonPicker } from './DiffComparisonPicker';
 import { useDiffNotes } from './useDiffNotes';
 import { useViewedFiles } from './useViewedFiles';
+import { useDiffFolds } from './useDiffFolds';
 import { useProjectLenses } from './useProjectLenses';
 import { useLensSession } from './useLensSession';
 import { worktreeSubjectKey } from '../../lens/subjectKeys';
@@ -36,7 +37,6 @@ import { anchorKey, anchorStart, blockAt, composingAt, describeAnchor, type Diff
 import { MAX_DIFF_FILES, diffShape, diffSubject, filesInDiff, baseToReadAgainst } from '../../diffSource';
 import { partHolding, sectionKey, type ResolvedSlice } from '../../lens/lens';
 import type { DiffLensTarget } from '../../lens/worktreeSubject';
-import { toggleIn } from '../../utils/toggleIn';
 import { useAnalysisSignals } from '../../hooks/useAnalysisSignals';
 import { AnalysisChip, AnalysisRailDot, worthAChip } from './AnalysisChip';
 
@@ -57,8 +57,6 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
   const [diffs, setDiffs] = useState<Map<string, FileDiff | null>>(new Map());
   const sidebarCollapsed = useUIStore((s) => s.diffFileListCollapsed);
   const sidebarWidth = useUIStore((s) => s.diffFileListWidth);
-  /** Parts of the lens folded away in the document, by group id. */
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const contentRef = useRef<HTMLDivElement>(null);
   // Through a ref so callbacks survive each batch of diffs arriving.
   const diffsRef = useRef(diffs);
@@ -95,6 +93,8 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
   // being closed and reopened mid-review.
   const notes = useDiffNotes(gitPath, filesFingerprint);
   const viewed = useViewedFiles(gitPath, filesFingerprint);
+  // Lens parts by group id, and folders in the file list, in the one set.
+  const { folded, fold } = useDiffFolds(gitPath, filesFingerprint);
 
   // Against the project repo, not the worktree: the history is shared, and
   // diff paths are repo-relative either way.
@@ -284,7 +284,7 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
   const revealing = useLensReveal(lens.landed, contentRef);
   const sliceFor = useDiffSlices();
 
-  /** Marking one part read has to know what the others are, since the mark kept is on the file. */
+  /** Marking one part read has to know the file's other parts: once all are marked, the file is. */
   const parts = useMemo(() => {
     const ofFile = new Map<string, string[]>();
     const fileOf = new Map<string, string>();
@@ -307,9 +307,8 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
     [mark, parts],
   );
 
-  const toggleGroup = useCallback((id: string, next: boolean) => {
-    setCollapsed((prev) => toggleIn(prev, id, next));
-  }, []);
+  const toggleGroup = useCallback((id: string, next: boolean) => fold(id, next, true), [fold]);
+  const folders = useMemo(() => ({ folded, onFoldedChange: fold }), [folded, fold]);
 
   const stats = useMemo(() => {
     const displayed = files.length;
@@ -378,7 +377,8 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
           )}
           <DiffFileTree
             files={files}
-            lens={{ groups: lens.shown, collapsed, onCollapsedChange: toggleGroup }}
+            lens={{ groups: lens.shown, collapsed: folded, onCollapsedChange: toggleGroup }}
+            folders={folders}
             onFileClick={scrollToFile}
             renderFileTrailing={analysisSignals ? railTrailing : undefined}
             revealing={revealing}
@@ -438,7 +438,7 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
               order={order}
               groups={lens.shown}
               renderFile={renderFile}
-              collapsed={collapsed}
+              collapsed={folded}
               onCollapsedChange={toggleGroup}
               revealing={revealing}
             />

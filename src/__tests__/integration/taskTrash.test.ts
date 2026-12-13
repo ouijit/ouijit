@@ -17,6 +17,7 @@ import { setTrashItem } from '../../platform';
 import { saveAttachment } from '../../attachments';
 import { purgeTask, restoreTask, taskTrashRisk, trashTask } from '../../taskTrash';
 import { listTrash, purgeTrash } from '../../trash';
+import { foldsInDiff, setDiffFolded, setFileViewed, viewedFiles } from '../../diffFoldService';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -92,7 +93,7 @@ afterEach(async () => {
 });
 
 describe('a trashed task', () => {
-  test('keeps its branch, description, chats and uncommitted changes, and comes back whole', async () => {
+  test('keeps its branch, description, chats, uncommitted changes and diff folds, and comes back whole', async () => {
     const worktree = await startedTask(1, 'feature', 3);
     const tip = git('rev-parse feature');
     const attachment = (await saveAttachment(new Uint8Array([1, 2, 3]), 'png')).path!;
@@ -103,6 +104,8 @@ describe('a trashed task', () => {
     fs.writeFileSync(path.join(worktree, 'new.txt'), 'untracked\n');
     fs.rmSync(path.join(worktree, 'old.txt'));
     git('add README.md', worktree);
+    await setFileViewed(worktree, 'README.md', true);
+    await setDiffFolded(worktree, 'docs', true);
 
     expect(await taskTrashRisk(repoDir, 1)).toEqual({
       branch: 'feature',
@@ -143,6 +146,8 @@ describe('a trashed task', () => {
     expect(fs.readFileSync(path.join(worktree, 'README.md'), 'utf8')).toBe('hello, edited\n');
     expect(fs.readFileSync(path.join(worktree, 'new.txt'), 'utf8')).toBe('untracked\n');
     expect(fs.existsSync(path.join(worktree, 'old.txt'))).toBe(false);
+    expect(await viewedFiles(worktree)).toEqual(['README.md']);
+    expect(await foldsInDiff(worktree)).toEqual(['docs']);
     const status = execSync('git status --porcelain', { cwd: worktree, encoding: 'utf8' });
     expect(status.split('\n').filter(Boolean).sort()).toEqual([' D old.txt', ' M README.md', '?? new.txt']);
     expect(git('for-each-ref refs/ouijit/trash')).toBe('');
@@ -171,11 +176,16 @@ describe('a trashed task', () => {
     expect(await restoreTask(repoDir, 1)).toMatchObject({ success: false });
   });
 
-  test('deleted for good by hand takes its branch, unmerged commits and all', async () => {
-    await startedTask(1, 'doomed', 2);
+  test('deleted for good by hand takes its branch, unmerged commits, diff folds and all', async () => {
+    const worktree = await startedTask(1, 'doomed', 2);
+    await setFileViewed(worktree, 'doomed-0.txt', true);
+    await setDiffFolded(worktree, 'docs', true);
     await trashTask(repoDir, 1);
     expect(await purgeTask(repoDir, 1, { deleteBranch: true })).toEqual({ success: true });
     expect(git('branch --list doomed')).toBe('');
+    // The path is handed out again the next time a task numbered 1 starts.
+    expect(await viewedFiles(worktree)).toEqual([]);
+    expect(await foldsInDiff(worktree)).toEqual([]);
     expect(listTrash().tasks).toEqual([]);
   });
 

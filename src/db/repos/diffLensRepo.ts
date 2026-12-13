@@ -82,6 +82,14 @@ export class DiffLensRepo {
       .run(projectPath, subjectKey);
   }
 
+  /** Across projects: a worktree belongs to one. Matched as `deleteByKeyPrefix` is. */
+  groupsUnderKeyPrefix(prefix: string): string[] {
+    const rows = this.db
+      .prepare('SELECT groups FROM diff_lenses WHERE substr(subject_key, 1, ?) = ? AND groups IS NOT NULL')
+      .all(prefix.length, prefix) as { groups: string }[];
+    return rows.map((row) => row.groups);
+  }
+
   /**
    * Matched by prefix length rather than LIKE, whose wildcards a path
    * containing an underscore would trip.
