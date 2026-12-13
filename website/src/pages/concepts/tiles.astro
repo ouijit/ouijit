@@ -5,7 +5,6 @@ import linuxLogo from '@phosphor-icons/core/assets/regular/linux-logo.svg?raw';
 import arrowDown from '@phosphor-icons/core/assets/bold/arrow-down-bold.svg?raw';
 import githubLogo from '@phosphor-icons/core/assets/regular/github-logo.svg?raw';
 import Showpiece from '../../components/concepts/tiles/Showpiece.astro';
-import { BoardPanel } from '../../components/concepts/tiles/PuckBoard';
 import { FollowScene, SandboxScene } from '../../components/concepts/tiles/Media';
 import { PaletteWide } from '../../components/concepts/tiles/Palette';
 import ReviewPlate from '../../components/concepts/tiles/ReviewPlate.astro';
@@ -167,7 +166,7 @@ const TRACKERS = [
     </section>
 
     <!-- Closing -->
-    <section class="glass-bevel relative border border-bezel ct-tile ct-span-5 ct-closing">
+    <section class="glass-bevel relative border border-bezel ct-tile ct-span-12 ct-closing">
       <Badge />
       <h2 class="ct-h1">Start commanding.</h2>
       <div class="ct-actions">
@@ -178,9 +177,6 @@ const TRACKERS = [
         <a class="glass-bevel relative border border-bezel ct-pill" href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-linux-x64.zip">Linux</a>
       </div>
       <p class="ct-fine">Free and open source. No account, no sign-in, no telemetry. <a href="/docs/">Read the docs</a> or the source on <a href="https://github.com/ouijit/ouijit">GitHub</a>.</p>
-    </section>
-    <section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-span-7 ct-wall ct-closing-board" aria-hidden="true">
-      <div><BoardPanel columns={[0, 1, 2]} /></div>
     </section>
   </main>
 

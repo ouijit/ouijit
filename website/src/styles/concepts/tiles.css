@@ -1403,30 +1403,16 @@ body.ct-body {
 /* ─── Closing ─────────────────────────────────────────────────────── */
 
 .ct-closing {
-  min-height: 620px;
+  min-height: 520px;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
 }
 
-.ct-closing-board {
-  padding: 0;
-  min-height: 620px;
-}
-
-.ct-closing-board > div {
-  position: absolute;
-  top: 72px;
-  left: 64px;
-  width: 980px;
-  height: 640px;
-}
-
-.ct-closing-board .glass-bevel {
-  box-shadow:
-    0 2px 4px rgba(0, 0, 0, 0.1),
-    0 18px 40px -8px rgba(10, 20, 60, 0.3),
-    0 60px 100px -30px rgba(10, 20, 60, 0.45) !important;
+.ct-closing .ct-actions {
+  justify-content: center;
 }
 
 /* ─── Footer ──────────────────────────────────────────────────────── */
@@ -1516,10 +1502,6 @@ body.ct-body {
   .ct-follow,
   .ct-review-plate {
     min-height: 420px;
-  }
-  .ct-closing-board > div {
-    top: 26px;
-    left: 26px;
   }
   .ct-follow-frame {
     top: 26px;
