@@ -31,14 +31,8 @@ export const HERO_VARIANTS: HeroVariantInfo[] = [
   },
   {
     letter: 'e',
-    name: 'From above, paper',
-    camera: 'Seen from above, lying on the ground',
-    ground: 'Paper, cast shadow',
-  },
-  {
-    letter: 'l',
     name: 'From above, site colors',
-    camera: "E's view from above, lying on the ground",
+    camera: 'Seen from above, lying on the ground',
     ground: "The site's prism desk wash, plum-tinted cast shadow",
     wash: true,
   },

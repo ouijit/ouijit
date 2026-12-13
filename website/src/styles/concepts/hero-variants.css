@@ -118,8 +118,7 @@
    contact shadow, then the shadow it throws. */
 .ct-hv--a,
 .ct-hv--e,
-.ct-hv--k,
-.ct-hv--l {
+.ct-hv--k {
   --win-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
     0 1px 0 var(--slab-side),
@@ -209,35 +208,8 @@
     radial-gradient(120% 95% at 20% 90%, transparent 0%, rgba(0, 0, 0, 0.2) 40%, rgba(0, 0, 0, 0.75) 80%, #000 100%);
 }
 
-/* E · from above, on paper. */
+/* E · from above, on the prism, its shadows tinted like K's. */
 .ct-hv--e {
-  background: oklch(96.5% 0.007 85);
-  --slab-side: color-mix(in oklab, var(--color-background), #000 12%);
-  --contact: rgba(60, 50, 30, 0.22);
-  --cast: rgba(60, 50, 30, 0.16);
-  --cast-far: rgba(60, 50, 30, 0.1);
-  --x: 8%;
-  --y: 12%;
-  --ax: 0%;
-  --ay: 0%;
-  --z: 0.92;
-  --rx: 26deg;
-  --rz: -4deg;
-  --lens: 1700px;
-  --po: 40% 0%;
-  --light: radial-gradient(120% 90% at 30% 0%, transparent 40%, rgba(80, 70, 50, 0.08) 100%);
-}
-
-:root[data-theme='dark'] .ct-hv--e {
-  background: #1f1e1c;
-  --contact: rgba(0, 0, 0, 0.6);
-  --cast: rgba(0, 0, 0, 0.45);
-  --cast-far: rgba(0, 0, 0, 0.3);
-  --light: radial-gradient(120% 90% at 30% 0%, transparent 40%, rgba(0, 0, 0, 0.35) 100%);
-}
-
-/* L · E's camera on the prism, its shadows tinted like K's. */
-.ct-hv--l {
   --slab-side: rgba(20, 8, 18, 0.45);
   --contact: rgba(30, 8, 24, 0.4);
   --cast: rgba(50, 12, 40, 0.28);
