@@ -114,3 +114,6 @@ test-results/
 # Claude Code local state; project skills are checked in
 .claude/*
 !.claude/skills/
+
+# PR media lives on the pr-assets branch
+/docs/pr-assets/
