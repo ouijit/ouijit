@@ -277,6 +277,7 @@
   width: 23px;
   height: 23px;
   background-color: var(--ct-gray);
+  scale: var(--k, 1);
   -webkit-mask: var(--logo) center / contain no-repeat;
   mask: var(--logo) center / contain no-repeat;
 }
