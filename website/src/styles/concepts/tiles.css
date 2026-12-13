@@ -942,18 +942,30 @@ body.ct-body {
 
 /* ─── Follow / Review media ───────────────────────────────────────── */
 
+/* The whole chat sits inside the tile on a cool wash, blue through teal, so
+   it reads apart from the hero's violet. */
 .ct-follow {
   padding: 0;
-  min-height: 620px;
+  min-height: 700px;
+  --follow-wash: oklch(80% 0.1 245), oklch(83% 0.09 210), oklch(87% 0.085 170);
+  --follow-light:
+    linear-gradient(180deg, rgba(10, 24, 48, 0.2) 0%, transparent 36%),
+    radial-gradient(120% 95% at 22% 92%, rgba(235, 250, 255, 0.16) 0%, transparent 45%, rgba(8, 22, 40, 0.14) 85%, rgba(8, 22, 40, 0.26) 100%);
+}
+
+:root[data-theme='dark'] .ct-follow {
+  --follow-wash: oklch(37% 0.085 250), oklch(38% 0.075 215), oklch(41% 0.07 172);
+}
+
+.ct-recess.ct-wall.ct-follow {
+  background-image: var(--follow-light), linear-gradient(155deg, var(--follow-wash));
+  background-size: auto;
 }
 
 .ct-follow-frame {
   position: absolute;
   pointer-events: none;
-  top: 64px;
-  left: 64px;
-  width: 640px;
-  height: 640px;
+  inset: 56px;
 }
 
 .ct-follow-panel {
@@ -1545,8 +1557,9 @@ body.ct-body {
     min-height: 420px;
   }
   .ct-follow-frame {
-    top: 26px;
-    left: 26px;
+    inset: 26px;
+    width: calc((100% - 52px) / 0.62);
+    height: calc((100% - 52px) / 0.62);
     transform: scale(0.62);
     transform-origin: 0 0;
   }
