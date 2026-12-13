@@ -24,14 +24,6 @@ export const HERO_VARIANTS: HeroVariantInfo[] = [
     live: true,
   },
   {
-    letter: 'k',
-    name: 'Three-quarter, site colors',
-    camera: "A's three-quarter angle, lying on the ground, focus across the conversation",
-    ground: "The site's prism desk wash, lit from the lower left and falling off to the top",
-    wash: true,
-    dof: true,
-  },
-  {
     letter: 'a',
     name: 'Three-quarter, key light',
     camera: 'Strong three-quarter angle, lying on the ground, focus across the conversation',
@@ -39,27 +31,6 @@ export const HERO_VARIANTS: HeroVariantInfo[] = [
     alwaysDark: true,
     dof: true,
     grain: true,
-  },
-  {
-    letter: 'b',
-    name: 'Raking along graphite',
-    camera: 'Low and raking along the surface, focus on the near band',
-    ground: 'Graphite, light low from the left, grain',
-    alwaysDark: true,
-    dof: true,
-    grain: true,
-  },
-  {
-    letter: 'c',
-    name: 'Turned left, wallpaper',
-    camera: 'Upright, turned left',
-    ground: 'Current wallpaper, soft shadow',
-  },
-  {
-    letter: 'd',
-    name: 'Turned right, teal',
-    camera: 'Upright, turned right',
-    ground: 'Quiet teal, soft shadow',
   },
   {
     letter: 'e',
@@ -89,9 +60,11 @@ export const HERO_VARIANTS: HeroVariantInfo[] = [
     grain: true,
   },
   {
-    letter: 'i',
-    name: 'Further back, graphite',
-    camera: 'Further back so most of the window shows, a slight turn',
-    ground: 'Graphite, soft shadow',
+    letter: 'k',
+    name: 'Three-quarter, site colors',
+    camera: "A's three-quarter angle, lying on the ground, focus across the conversation",
+    ground: "The site's prism desk wash, lit from the lower left and falling off to the top",
+    wash: true,
+    dof: true,
   },
 ];

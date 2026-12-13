@@ -45,10 +45,6 @@
   inset: 0;
 }
 
-.ct-wall .ct-hv-ground {
-  display: none;
-}
-
 .ct-hv-cam {
   perspective: calc(var(--lens) * var(--vs));
   perspective-origin: var(--po);
@@ -121,7 +117,6 @@
 /* Lying on the ground: the window is a slab, its side stacked under it, a
    contact shadow, then the shadow it throws. */
 .ct-hv--a,
-.ct-hv--b,
 .ct-hv--e,
 .ct-hv--k {
   --win-shadow:
@@ -195,75 +190,6 @@
   --fat: 58%;
   --fw: 9%;
   --bf: 5px;
-}
-
-/* B · low along graphite, lit from the left. */
-.ct-hv--b {
-  background: #1b1c1f;
-  --slab-side: #121214;
-  --contact: rgba(0, 0, 0, 0.7);
-  --cast: rgba(0, 0, 0, 0.55);
-  --cast-far: rgba(0, 0, 0, 0.4);
-  --x: 78%;
-  --y: 64%;
-  --z: 1.1;
-  --rx: 70deg;
-  --rz: 0deg;
-  --lens: 1100px;
-  --po: 50% 0%;
-  --light:
-    linear-gradient(180deg, rgba(10, 10, 12, 0.9) 0%, rgba(10, 10, 12, 0.4) 26%, transparent 44%),
-    radial-gradient(110% 80% at 0% 72%, rgba(255, 255, 255, 0.07), transparent 60%),
-    linear-gradient(90deg, transparent 50%, rgba(0, 0, 0, 0.45) 100%);
-  --fa: 180deg;
-  --fat: 66%;
-  --fw: 8%;
-  --bf: 5px;
-}
-
-/* C · upright, turned left, on the wallpaper. */
-.ct-hv--c {
-  --x: 9%;
-  --y: 15%;
-  --ax: 0%;
-  --ay: 0%;
-  --z: 0.88;
-  --ry: 20deg;
-  --rx: 2deg;
-  --lens: 1800px;
-  --po: 10% 40%;
-  --win-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.2),
-    0 18px 40px -8px rgba(10, 20, 60, 0.3),
-    -30px 70px 110px -30px rgba(10, 20, 60, 0.55);
-}
-
-/* D · upright, turned right, on quiet teal. */
-.ct-hv--d {
-  --ground: oklch(86% 0.045 204);
-  --ground-lit: oklch(92% 0.03 204);
-  --deep: oklch(52% 0.07 212);
-  background: var(--ground);
-  --x: 7%;
-  --y: 16%;
-  --ax: 0%;
-  --ay: 0%;
-  --z: 0.88;
-  --ry: -22deg;
-  --rx: 2deg;
-  --lens: 1800px;
-  --po: 10% 40%;
-  --win-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.15),
-    0 18px 40px -10px color-mix(in oklab, var(--deep) 40%, transparent),
-    40px 70px 110px -30px color-mix(in oklab, var(--deep) 60%, transparent);
-  --light: radial-gradient(90% 70% at 85% 10%, var(--ground-lit), transparent 70%);
-}
-
-:root[data-theme='dark'] .ct-hv--d {
-  --ground: oklch(26% 0.045 212);
-  --ground-lit: oklch(32% 0.05 208);
-  --deep: oklch(8% 0.02 215);
 }
 
 /* E · from above, on paper. */
@@ -351,29 +277,6 @@
   --win-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 40px 90px rgba(0, 0, 0, 0.8);
   --light:
     radial-gradient(85% 75% at 30% 35%, transparent 35%, rgba(0, 0, 0, 0.45) 75%, rgba(0, 0, 0, 0.8) 100%);
-}
-
-/* I · further back on graphite, a slight turn. */
-.ct-hv--i {
-  background: oklch(88% 0.006 260);
-  --x: 57%;
-  --y: 60%;
-  --z: 0.66;
-  --ry: -10deg;
-  --rx: 3deg;
-  --lens: 1800px;
-  --win-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.15),
-    0 20px 40px -12px rgba(20, 22, 30, 0.3),
-    0 60px 100px -30px rgba(20, 22, 30, 0.4);
-}
-
-:root[data-theme='dark'] .ct-hv--i {
-  background: #202124;
-  --win-shadow:
-    0 0 0 0.5px rgba(255, 255, 255, 0.06),
-    0 20px 40px -12px rgba(0, 0, 0, 0.6),
-    0 60px 100px -30px rgba(0, 0, 0, 0.7);
 }
 
 /* ─── The comparison page ─────────────────────────────────────────── */
