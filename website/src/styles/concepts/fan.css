@@ -18,7 +18,7 @@
   --pitch: 34px;
   display: grid;
   grid-template-columns: repeat(22, var(--pitch));
-  grid-template-rows: repeat(4, var(--pitch) var(--pitch) var(--pitch) 14px);
+  grid-template-rows: repeat(4, var(--pitch) var(--pitch) var(--pitch) 0);
   justify-content: start;
   pointer-events: none;
   user-select: none;
