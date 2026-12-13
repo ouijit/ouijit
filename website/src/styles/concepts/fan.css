@@ -17,7 +17,7 @@
 }
 
 .ct-fan-stage {
-  --lane: 3;
+  --lane: 2;
   position: relative;
   padding-left: calc(var(--lane) * var(--pitch));
   --pitch: min(40px, (100cqw - 438px) / 25);
@@ -272,7 +272,7 @@
    of their marks, without the app-icon tile behind them. */
 .ct-fan-agent {
   position: absolute;
-  left: calc(1.9 * var(--pitch) - 11.5px);
+  left: calc(0.6 * var(--pitch) - 11.5px);
   top: calc(var(--y) * var(--pitch) - 11.5px);
   width: 23px;
   height: 23px;

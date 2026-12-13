@@ -3,13 +3,13 @@ import linearSvg from '../../../../public/assets/trackers/linear.svg?raw';
 import githubSvg from '../../../../public/assets/trackers/github.svg?raw';
 import { StatusDot } from '../../../ouijit-ui/components/terminal/StatusDot';
 
-/* The agents a task can run: a second column in the lane, between the
-   sources and the field, staggered against them. A task passes through one. */
+/* The agents a task can run, below the sources in the same column. A task
+   passes through one on its way to the field. */
 const AGENTS = [
-  { name: 'Claude Code', y: 1.4, logo: '/assets/agents/claude-code.svg' },
-  { name: 'Codex', y: 3.8, logo: '/assets/agents/codex-mono.svg' },
-  { name: 'Pi', y: 6.2, logo: '/assets/agents/pi.svg' },
-  { name: 'OpenCode', y: 8.6, logo: '/assets/agents/opencode-mono.svg' },
+  { name: 'Claude Code', y: 5.3, logo: '/assets/agents/claude-code.svg' },
+  { name: 'Codex', y: 6.6, logo: '/assets/agents/codex-mono.svg' },
+  { name: 'Pi', y: 7.9, logo: '/assets/agents/pi.svg' },
+  { name: 'OpenCode', y: 9.2, logo: '/assets/agents/opencode-mono.svg' },
 ];
 
 /* One request fans down into tasks, three to a project, then every task fans
@@ -51,9 +51,9 @@ const stays = (cols: number) => [
 /* Where tasks come from: icons in a lane left of the field, at these rows. */
 const SOURCES = [
   /* Chat is Ouijit's own, so it wears the Ouijit mark. */
-  { key: 'chat', y: 2.6, logo: '/assets/ouijit-mark-open.svg' },
-  { key: 'linear', y: 5, svg: linearSvg, view: '0 0 24 24' },
-  { key: 'github', y: 7.4, svg: githubSvg, view: '0 0 24 24' },
+  { key: 'chat', y: 1, logo: '/assets/ouijit-mark-open.svg' },
+  { key: 'linear', y: 2.3, svg: linearSvg, view: '0 0 24 24' },
+  { key: 'github', y: 3.6, svg: githubSvg, view: '0 0 24 24' },
 ];
 const innerSvg = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)![1].replace(/<title>[\s\S]*?<\/title>|<style>[\s\S]*?<\/style>/g, '');
 
@@ -128,7 +128,7 @@ for (let r = 0; r < ROWS; r++) {
   const CALM_FLYING = 1;
   const FIRST_KICK = 0;
   /* How far ahead of a dot's arrival its streak is planned, in ms. */
-  const LEAD = [1250, 1900];
+  const LEAD = [1500, 2100];
   const HOP = 260;
   const flight = (dist: number) => (dist < 140 ? HOP : 500 + Math.min(1, dist / 900) * 400);
 
@@ -265,9 +265,11 @@ for (let r = 0; r < ROWS; r++) {
           );
         if (fresh) {
           const origin = stage.getBoundingClientRect();
+          const o = centre(sources[s], origin);
           const a = centre(agent, origin);
           const b = centre(dot, origin);
-          window.setTimeout(launch, Math.max(0, due(dot) - HOP - flight(Math.hypot(b.x - a.x, b.y - a.y))));
+          const hops = flight(Math.hypot(a.x - o.x, a.y - o.y)) + flight(Math.hypot(b.x - a.x, b.y - a.y));
+          window.setTimeout(launch, Math.max(0, due(dot) - hops));
         } else launch();
       }
       schedule(gap);
