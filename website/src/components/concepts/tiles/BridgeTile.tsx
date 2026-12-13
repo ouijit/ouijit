@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { UserMessageView } from '../../../ouijit-ui/components/chat/ChatNodes';
+import { ChatTurns } from '../../../ouijit-ui/components/chat/ChatTurns';
 import { ManagedTasks } from '../../../ouijit-ui/components/chat/ManagedTasks';
-import type { FollowedFixture } from '../../../ouijit-ui/components/chat/types';
+import type { ChatFixtureNode, FollowedFixture } from '../../../ouijit-ui/components/chat/types';
 import { MockTabbedPanel, PlanBody, PreviewBody, ShellBody, type PanelTabFixture } from '../../demo/MockPanels';
 import { CHAT_TITLE, PLAN, PREVIEW, PROJECT, HERO_NUMBERS, FLAKY, nameOf } from '../../demo/heroStories';
 
@@ -86,6 +86,30 @@ const SETTLED: FollowedFixture[] = HERO_NUMBERS.map((n, i) => {
   };
 });
 
+/* The cleanup task's own chat, a minute after the message lands: its agent already at work on it. */
+const STEERED: ChatFixtureNode[] = [
+  {
+    kind: 'user',
+    id: 'steer',
+    text: 'Check the other integration tests for the same afterEach.',
+    from: { name: 'Chat', detail: CHAT_TITLE, chat: true },
+  },
+  { kind: 'said', id: 'found', text: 'Two more files remove their tmpdir before pruning the worktree. Fixing both.' },
+  {
+    kind: 'work',
+    id: 'fixing',
+    open: true,
+    ms: 48_000,
+    steps: [
+      { tool: 'read', title: 'src/__tests__/integration/worktreeLifecycle.test.ts' },
+      { tool: 'read', title: 'src/__tests__/integration/taskTrash.test.ts' },
+      { tool: 'edit', title: 'src/__tests__/integration/worktreeLifecycle.test.ts', added: 3, removed: 2 },
+      { tool: 'edit', title: 'src/__tests__/integration/taskTrash.test.ts', added: 3, removed: 2 },
+    ],
+  },
+  { kind: 'working', id: 'running', phrase: 'Running the integration tests', ms: 12_000 },
+];
+
 const PHRASES: Phrase[] = [
   {
     say: 'Pull up the release page.',
@@ -101,10 +125,7 @@ const PHRASES: Phrase[] = [
     runs: ['ouijit chat send T-14 "Check the other integration tests for the same afterEach."'],
     does: (
       <Piece className="px-4 py-3.5">
-        <UserMessageView
-          text="Check the other integration tests for the same afterEach."
-          from={{ name: 'Chat', detail: CHAT_TITLE, chat: true }}
-        />
+        <ChatTurns nodes={STEERED} />
       </Piece>
     ),
   },
