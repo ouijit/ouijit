@@ -1,0 +1,105 @@
+---
+import { StatusDot } from '../../../ouijit-ui/components/terminal/StatusDot';
+
+/* One request fans down into tasks, three to a project, then every task fans
+   out into parallel work: rows start a beat apart so the leading edge sweeps
+   down and right. Each dot runs the app's own indicators in turn, setting up,
+   thinking, then unread, all on CSS delays computed here. */
+const ROWS = 12;
+const COLS = 22;
+const LAYOUTS = [22, 16, 9] as const;
+
+const DOWN = [0.2, 0.85, 1.1];
+const DOWN_STEP = 0.09;
+const OUT_AT = 2.3;
+const ROW_LAG = 0.3;
+const COL_STEP = 0.065;
+const SETUP = 0.45;
+const THINK = 0.8;
+const THINK_SPREAD = 0.5;
+const ORBIT = 0.9;
+
+function appear(r: number, c: number): number {
+  if (c > 0) return OUT_AT + r * ROW_LAG + (c - 1) * COL_STEP;
+  return DOWN[r] ?? DOWN[2] + 0.2 + (r - 3) * DOWN_STEP;
+}
+
+/* A fixed scatter, so thinking times vary without the page changing per build. */
+const jitter = (r: number, c: number) => ((Math.sin(r * 12.9898 + c * 78.233) * 43758.5453) % 1 + 1) % 1;
+
+/* The few cells near each layout's far edge that are still working when the rest settle. */
+const stays = (cols: number) => [
+  [11, cols - 1],
+  [11, cols - 3],
+  [10, cols - 2],
+  [8, cols - 1],
+];
+
+const cells = [];
+for (let r = 0; r < ROWS; r++) {
+  for (let c = 0; c < COLS; c++) {
+    const at = appear(r, c);
+    const think = THINK + jitter(r, c) * THINK_SPREAD;
+    const stay = LAYOUTS.filter((n) => c < n && stays(n).some(([sr, sc]) => sr === r && sc === c));
+    const narrowest = LAYOUTS.filter((n) => c < n).at(-1)!;
+    cells.push({
+      r,
+      c,
+      cls: [`ct-fan-in-${narrowest}`, ...stay.map((n) => `ct-fan-stay-${n}`)],
+      style: [
+        `grid-area: ${r + Math.floor(r / 3) + 1} / ${c + 1}`,
+        `--at: ${at.toFixed(2)}s`,
+        `--think-at: ${(at + SETUP).toFixed(2)}s`,
+        `--think: ${think.toFixed(2)}s`,
+        `--done-at: ${(at + SETUP + think).toFixed(2)}s`,
+        `--orbits: ${Math.ceil(think / ORBIT) + 1}`,
+      ].join('; '),
+    });
+  }
+}
+---
+<section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-wall ct-span-12 ct-fan" data-fan>
+  <div class="ct-fan-copy">
+    <p class="ct-copy ct-copy--lg"><strong>Plan and build at scale.</strong> Talk through the work and Chat creates the tasks, across your projects. Starting one cuts it a git worktree and a branch, so agents run side by side and never in each other's files.</p>
+    <div class="ct-points ct-points--stack">
+      <p><strong>Pull from GitHub or Linear.</strong> Turn any open issue into a task on the board with one click.</p>
+      <p><strong>On the fly.</strong> ⌘N opens the composer from anywhere in the app.</p>
+    </div>
+  </div>
+  <div class="ct-fan-field" aria-hidden="true">
+    {cells.map((cell) => (
+      <span class:list={['ct-fan-dot', ...cell.cls]} style={cell.style}>
+        <span class="ct-fan-setup">
+          <span
+            class="w-2 h-2 rounded-full bg-transparent border-[1.5px] border-ink/30 border-t-ink/80 shrink-0"
+          ></span>
+        </span>
+        <span class="ct-fan-think"><StatusDot status="thinking" /></span>
+        <span class="ct-fan-done"><StatusDot status="ready" unread /></span>
+      </span>
+    ))}
+  </div>
+</section>
+
+<script>
+  const SETTLE_MS = 180;
+  document.querySelectorAll<HTMLElement>('[data-fan]').forEach((tile) => {
+    new IntersectionObserver(
+      ([e]) => {
+        tile.classList.toggle('is-live', e.isIntersecting);
+        if (e.intersectionRatio >= 0.45) tile.classList.add('is-playing');
+      },
+      { threshold: [0, 0.45] },
+    ).observe(tile);
+    let settle = 0;
+    window.addEventListener(
+      'scroll',
+      () => {
+        tile.classList.add('is-scrolling');
+        clearTimeout(settle);
+        settle = window.setTimeout(() => tile.classList.remove('is-scrolling'), SETTLE_MS);
+      },
+      { passive: true },
+    );
+  });
+</script>

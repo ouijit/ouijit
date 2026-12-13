@@ -1,0 +1,208 @@
+/* ─── Plan and build: the fan of status dots ──────────────────────── */
+
+.ct-fan {
+  display: grid;
+  grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
+  align-items: center;
+  gap: 72px;
+  min-height: 640px;
+}
+
+.ct-fan-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+.ct-fan-field {
+  --pitch: 34px;
+  display: grid;
+  grid-template-columns: repeat(22, var(--pitch));
+  grid-template-rows: repeat(4, var(--pitch) var(--pitch) var(--pitch) 14px);
+  justify-content: start;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* The app's indicators at their own sizes, enlarged together. */
+.ct-fan-dot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  scale: 1.6;
+  opacity: 0;
+}
+
+.ct-fan-dot > span {
+  grid-area: 1 / 1;
+  display: flex;
+  opacity: 0;
+}
+
+.ct-fan.is-playing .ct-fan-dot {
+  animation: ct-fan-arrive 0.3s cubic-bezier(0.2, 0.7, 0.3, 1.2) var(--at) both;
+}
+
+.ct-fan.is-playing .ct-fan-setup {
+  animation: ct-fan-hold 0.45s linear var(--at) forwards;
+}
+
+.ct-fan.is-playing .ct-fan-setup > span {
+  animation: loading-dot-spin 0.8s linear var(--at) 1;
+}
+
+.ct-fan.is-playing .ct-fan-think {
+  animation: ct-fan-hold var(--think) linear var(--think-at) forwards;
+}
+
+.ct-fan.is-playing .ct-fan-done {
+  animation: ct-fan-settle 0.35s ease-out var(--done-at) forwards;
+}
+
+.ct-fan:not(.is-playing) .status-dot-grid > span {
+  animation-name: none;
+}
+
+/* The app's orbit, started at the dot's own turn to think: its cells keep the
+   app's quarter-turn offsets from that moment. */
+.ct-fan .status-dot-grid > span {
+  animation-delay: var(--think-at);
+  animation-iteration-count: var(--orbits);
+}
+
+.ct-fan .status-dot-grid > span:nth-child(2) {
+  animation-delay: calc(var(--think-at) - var(--status-orbit-duration) * 0.75);
+}
+
+.ct-fan .status-dot-grid > span:nth-child(4) {
+  animation-delay: calc(var(--think-at) - var(--status-orbit-duration) * 0.5);
+}
+
+.ct-fan .status-dot-grid > span:nth-child(3) {
+  animation-delay: calc(var(--think-at) - var(--status-orbit-duration) * 0.25);
+}
+
+@keyframes ct-fan-arrive {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+  to {
+    opacity: 1;
+    scale: 1.6;
+  }
+}
+
+/* Shown for the length of the animation, gone before and after it. */
+@keyframes ct-fan-hold {
+  0%,
+  99.9% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes ct-fan-settle {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The few still working once the rest settle: thinking from their turn on.
+   Each layout has its own, at its own far edge. */
+@media (min-width: 1101px) {
+  .ct-fan.is-playing .ct-fan-stay-22 .ct-fan-think {
+    animation: ct-fan-on 0.01s linear var(--think-at) forwards;
+  }
+  .ct-fan.is-playing .ct-fan-stay-22 .ct-fan-done {
+    animation: none;
+  }
+  .ct-fan .ct-fan-stay-22 .status-dot-grid > span {
+    animation-iteration-count: infinite;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1100px) {
+  .ct-fan.is-playing .ct-fan-stay-16 .ct-fan-think {
+    animation: ct-fan-on 0.01s linear var(--think-at) forwards;
+  }
+  .ct-fan.is-playing .ct-fan-stay-16 .ct-fan-done {
+    animation: none;
+  }
+  .ct-fan .ct-fan-stay-16 .status-dot-grid > span {
+    animation-iteration-count: infinite;
+  }
+}
+
+@media (max-width: 760px) {
+  .ct-fan.is-playing .ct-fan-stay-9 .ct-fan-think {
+    animation: ct-fan-on 0.01s linear var(--think-at) forwards;
+  }
+  .ct-fan.is-playing .ct-fan-stay-9 .ct-fan-done {
+    animation: none;
+  }
+  .ct-fan .ct-fan-stay-9 .status-dot-grid > span {
+    animation-iteration-count: infinite;
+  }
+}
+
+@keyframes ct-fan-on {
+  to {
+    opacity: 1;
+  }
+}
+
+.ct-fan:not(.is-live) *,
+.ct-fan.is-scrolling * {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-fan .ct-fan-dot {
+    opacity: 1;
+    animation: none !important;
+  }
+  .ct-fan .ct-fan-dot > span,
+  .ct-fan .ct-fan-setup > span {
+    animation: none !important;
+  }
+  .ct-fan .ct-fan-done {
+    opacity: 1;
+  }
+  .ct-fan .status-dot-grid > span {
+    animation: none !important;
+  }
+}
+
+@media (max-width: 1100px) {
+  .ct-fan {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 56px;
+  }
+  .ct-fan-field {
+    grid-template-columns: repeat(16, var(--pitch));
+  }
+  .ct-fan-in-22 {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .ct-fan {
+    padding: var(--ct-pad);
+  }
+  .ct-fan-field {
+    --pitch: 30px;
+    grid-template-columns: repeat(9, var(--pitch));
+  }
+  .ct-fan-in-16 {
+    display: none;
+  }
+}

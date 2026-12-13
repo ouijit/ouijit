@@ -4,21 +4,21 @@ import appleLogo from '@phosphor-icons/core/assets/regular/apple-logo.svg?raw';
 import linuxLogo from '@phosphor-icons/core/assets/regular/linux-logo.svg?raw';
 import arrowDown from '@phosphor-icons/core/assets/bold/arrow-down-bold.svg?raw';
 import githubLogo from '@phosphor-icons/core/assets/regular/github-logo.svg?raw';
-import webhooks from '@phosphor-icons/core/assets/regular/webhooks-logo.svg?raw';
-import shieldCheck from '@phosphor-icons/core/assets/regular/shield-check.svg?raw';
 import Showpiece from '../../components/concepts/tiles/Showpiece.astro';
 import { BoardPanel } from '../../components/concepts/tiles/PuckBoard';
-import { PlanColumn, TerminalStack, FollowScene, SandboxScene } from '../../components/concepts/tiles/Media';
+import { FollowScene, SandboxScene } from '../../components/concepts/tiles/Media';
 import { PaletteWide } from '../../components/concepts/tiles/Palette';
 import ReviewPlate from '../../components/concepts/tiles/ReviewPlate.astro';
 import Badge from '../../components/concepts/tiles/Badge.astro';
 import Hero from '../../components/concepts/tiles/Hero.astro';
+import Fan from '../../components/concepts/tiles/Fan.astro';
 import CliTile from '../../components/concepts/tiles/CliTile';
 import { darkScopeCss } from '../../components/concepts/tiles/darkScope';
 import '../../styles/global.css';
 import '../../styles/marketing.css';
 import '../../styles/concepts/tiles.css';
 import '../../styles/concepts/hero.css';
+import '../../styles/concepts/fan.css';
 
 const DMG = 'https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-arm64.dmg';
 const inner = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)?.[1] ?? '';
@@ -96,35 +96,8 @@ const TRACKERS = [
     <!-- Plan: the showpiece -->
     <Showpiece copy="Agents that know their task, environment, and the broader context of your work deliver better results." tail="Here that happens automatically." />
 
-    <!-- Plan -->
-    <section class="glass-bevel relative border border-bezel ct-tile ct-span-5 ct-text">
-      <p class="ct-copy ct-copy--lg"><strong>Plan at scale.</strong> Talk through the work and Chat creates the tasks, across your projects.</p>
-      <div class="ct-points ct-points--stack">
-        <p><strong>Pull from GitHub or Linear.</strong> Turn any open issue into a task on the board with one click.</p>
-        <p><strong>On the fly.</strong> ⌘N opens the composer from anywhere in the app.</p>
-      </div>
-    </section>
-    <section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-span-7 ct-wall ct-plan" aria-hidden="true">
-      <div class="ct-plan-frame"><PlanColumn /></div>
-    </section>
-
-    <!-- Build -->
-    <section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-span-6 ct-wall ct-build-macro" aria-hidden="true">
-      <div class="ct-build-plane"><TerminalStack /></div>
-    </section>
-    <section class="glass-bevel relative border border-bezel ct-tile ct-span-6 ct-text">
-      <p class="ct-copy ct-copy--lg"><strong>Build in parallel.</strong> Starting a task cuts it a git worktree and a branch, so agents never work in each other's files.</p>
-      <div class="ct-points">
-        <div>
-          <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(webhooks)} />
-          <p><strong>Run your workflow on every move.</strong> A hook can run a script and message the task's agent as it changes column, with the task's details filled in.</p>
-        </div>
-        <div>
-          <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(shieldCheck)} />
-          <p><strong>Run agents full auto.</strong> Turn permission checks off inside a sandbox that holds the agent to its worktree. The rest of your machine is out of reach.</p>
-        </div>
-      </div>
-    </section>
+    <!-- Plan and build -->
+    <Fan />
 
     <!-- Follow -->
     <section class="glass-bevel relative border border-bezel ct-tile ct-span-5 ct-text">
