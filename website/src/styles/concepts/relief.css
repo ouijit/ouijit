@@ -13,7 +13,7 @@
      --rl-sa scales them all for the darker material. */
   --rl-shade: 70 52 32;
   --rl-sa: 1;
-  --rl-accent: oklch(60% 0.19 38);
+  --rl-accent: var(--color-accent);
   --rl-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.38 0 0 0 0 0.3 0 0 0 0.11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 
   /* Depth: how far a raised tile stands, how deep a well is cut, the bevel
@@ -166,8 +166,8 @@
 
 :root[data-skin^='relief'] .ct-pill--ink {
   background-color: var(--rl-accent);
-  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.16), transparent 70%);
-  color: #fff !important;
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.08), transparent 70%);
+  color: var(--color-accent-ink) !important;
   --rl-hi: rgba(255, 255, 255, 0.35);
 }
 
