@@ -22,7 +22,7 @@
   padding-left: calc(var(--lane) * var(--pitch));
   --pitch: min(40px, (100cqw - 438px) / 25);
   justify-self: end;
-  margin-right: calc(1.5 * var(--pitch));
+  margin-right: calc(0.8 * var(--pitch));
   pointer-events: none;
 }
 
