@@ -5,7 +5,7 @@ import linuxLogo from '@phosphor-icons/core/assets/regular/linux-logo.svg?raw';
 import arrowDown from '@phosphor-icons/core/assets/bold/arrow-down-bold.svg?raw';
 import githubLogo from '@phosphor-icons/core/assets/regular/github-logo.svg?raw';
 import Showpiece from '../../components/concepts/tiles/Showpiece.astro';
-import { FollowScene, SandboxScene } from '../../components/concepts/tiles/Media';
+import { FollowScene } from '../../components/concepts/tiles/Media';
 import ReviewPlate from '../../components/concepts/tiles/ReviewPlate.astro';
 import Badge from '../../components/concepts/tiles/Badge.astro';
 import Hero from '../../components/concepts/tiles/Hero.astro';
@@ -125,30 +125,6 @@ const TRACKERS = [
       <div class="ct-cli-links">
         <a class="glass-bevel relative border border-bezel ct-pill" href="/docs/cli/">CLI reference →</a>
       </div>
-    </section>
-
-    <!-- What it works with -->
-    <section class="glass-bevel relative border border-bezel ct-tile ct-span-6 ct-small ct-logos">
-      <ul class="ct-logo-list">
-        {AGENTS.map((a) => (
-          <li><a href={a.href}><img src={a.logo} alt="" width="44" height="44" /><span>{a.name}</span></a></li>
-        ))}
-      </ul>
-      <p class="ct-copy ct-copy--lg"><strong>Supported harnesses.</strong> Claude Code, Codex, Pi and OpenCode, and any ACP agent in chats. To request support for another harness, <a href="https://github.com/ouijit/ouijit/issues/new">open an issue</a>.</p>
-    </section>
-    <section class="glass-bevel relative border border-bezel ct-tile ct-span-6 ct-small ct-logos">
-      <ul class="ct-logo-list">
-        {TRACKERS.map((t) => (
-          <li><a href={t.href}><img src={t.logo} alt="" width="44" height="44" /><span>{t.name}</span></a></li>
-        ))}
-      </ul>
-      <p class="ct-copy ct-copy--lg"><strong>Pull from GitHub or Linear.</strong> Turn any open issue into a task on the board with one click.</p>
-    </section>
-
-    <!-- Sandbox -->
-    <section class="glass-bevel relative border border-bezel ct-tile ct-span-12 ct-crop ct-sandbox">
-      <p class="ct-copy ct-copy--lg"><strong>Agents, sandboxed.</strong> Run an agent with its permission checks off, held to its worktree by Seatbelt or Landlock. <a href="/sandbox/">How the sandbox works</a></p>
-      <div class="glass-bevel relative border border-bezel ct-crop-media" aria-hidden="true"><SandboxScene /></div>
     </section>
 
     <!-- Closing -->
