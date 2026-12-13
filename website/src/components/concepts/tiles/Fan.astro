@@ -21,16 +21,23 @@ const LINGER = 1.6;
 const LINGER_SPREAD = 3.2;
 const ORBIT = 0.9;
 
-/* The close: every dot outside three right-facing chevrons switches off, left
-   to right, the chevrons hold in relief, then they go too. */
+/* The close: every dot outside three right-pointing triangles switches off,
+   left to right, the triangles hold in relief, then they go too. */
 const OFF_AT = 8.2;
 const OFF_STEP = 0.035;
 const HOLD = 3;
 const CHEVRON_STEP = 0.05;
+/* Three solid play triangles, flat edge left and point right, each a size smaller. */
+const TRIANGLES = [
+  { col: 2, height: 12 },
+  { col: 10, height: 10 },
+  { col: 16, height: 8 },
+];
 const chevron = (r: number, c: number) =>
-  [1, 8, 15].some((base) => {
-    const lead = base + Math.min(r, ROWS - 1 - r);
-    return c === lead || c === lead + 1;
+  TRIANGLES.some(({ col, height }) => {
+    const y = r - (ROWS - height) / 2;
+    if (y < 0 || y >= height) return false;
+    return c >= col && c <= col + Math.min(y, height - 1 - y);
   });
 
 function appear(r: number, c: number): number {
