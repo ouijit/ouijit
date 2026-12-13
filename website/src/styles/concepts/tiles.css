@@ -1230,9 +1230,9 @@ body.ct-body {
   mask-image: var(--m);
 }
 
-.ct-plate-frame *:not(.status-dot-grid > span),
-.ct-plate-frame *::before,
-.ct-plate-frame *::after {
+.ct-plate-dof:not(.ct-plate-dof--pins) *:not(.status-dot-grid > span),
+.ct-plate-dof:not(.ct-plate-dof--pins) *::before,
+.ct-plate-dof:not(.ct-plate-dof--pins) *::after {
   animation: none !important;
   transition: none !important;
 }
@@ -1383,15 +1383,54 @@ body.ct-body {
   color: var(--td);
 }
 
-/* Three things sit on the sheet, not in it: each its own shadow and angle. */
+/* Three things sit on the sheet, not in it: each its own shadow and angle.
+   They are drawn on the pins layer only, sharp, where they can move: a slow
+   float of their own, a lean toward the pointer, and a lift under it. */
 .ct-pinned {
   position: absolute;
+  --k: 1;
+  --tilt: 0deg;
+  transform: translate(calc(var(--px, 0) * var(--k) * 9px), calc(var(--py, 0) * var(--k) * 7px)) rotate(var(--tilt));
+}
+
+.ct-plate-dof--soft .ct-pinned,
+.ct-plate-dof--sharp .ct-pinned,
+.ct-plate-dof--pins .ct-sheet {
+  visibility: hidden;
+}
+
+.ct-plate-dof--pins .ct-pinned {
+  pointer-events: auto;
+  transition: scale 380ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.ct-plate-dof--pins .ct-pinned:hover {
+  scale: 1.035;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ct-plate-dof--pins .ct-pinned {
+    animation: ct-pin-float var(--float, 7s) ease-in-out infinite alternate;
+    animation-delay: var(--float-at, 0s);
+  }
+}
+
+@keyframes ct-pin-float {
+  from {
+    translate: 0 3px;
+  }
+  to {
+    translate: 0 -4px;
+  }
 }
 
 .ct-pinned--hot {
   top: 690px;
   left: 690px;
-  transform: rotate(2.5deg);
+  --tilt: 2.5deg;
+  --k: 1.5;
+  --float: 7.5s;
+  --float-at: -2s;
 }
 
 .ct-hot > div:first-child {
@@ -1405,13 +1444,19 @@ body.ct-body {
   top: 872px;
   left: 84px;
   width: 360px;
-  transform: rotate(-3.5deg);
+  --tilt: -3.5deg;
+  --k: 1;
+  --float: 6.2s;
+  --float-at: -4s;
 }
 
 .ct-pinned--send {
   top: 1030px;
   left: 372px;
-  transform: rotate(-1.5deg);
+  --tilt: -1.5deg;
+  --k: 0.6;
+  --float: 8.4s;
+  --float-at: -1s;
 }
 
 .ct-send {

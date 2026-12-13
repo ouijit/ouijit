@@ -30,9 +30,12 @@ const tokens: SheetTokens = await Promise.all(
    blurred whole, and a sharp copy masked to the focal band. The sheet is
    server HTML so the copies match; it must not hydrate or animate, or both
    copies and the blur re-rasterize every frame. */
-const LAYERS = ['soft', 'sharp'] as const;
+const LAYERS = ['soft', 'sharp', 'pins'] as const;
+/* The three things pinned over the sheet are drawn once more on a layer of
+   their own, outside the blur and the mask, so they stay sharp wherever they
+   sit and can move without re-rasterizing the sheet under them. */
 ---
-<section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-span-8 ct-review-plate" aria-hidden="true">
+<section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-span-8 ct-review-plate" aria-hidden="true" data-plate>
   <div class="ct-plate-frame" data-plate-frame>
     <div class="ct-plate-backdrop"></div>
     {LAYERS.map((layer) => (
@@ -56,4 +59,28 @@ const LAYERS = ['soft', 'sharp'] as const;
     fit(f);
     ro.observe(f);
   });
+
+  /* The pinned things lean a little toward the pointer, eased, and settle back when it leaves. */
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    document.querySelectorAll<HTMLElement>('[data-plate]').forEach((plate) => {
+      let tx = 0, ty = 0, x = 0, y = 0, raf = 0;
+      const step = () => {
+        x += (tx - x) * 0.08;
+        y += (ty - y) * 0.08;
+        plate.style.setProperty('--px', x.toFixed(4));
+        plate.style.setProperty('--py', y.toFixed(4));
+        raf = Math.abs(tx - x) + Math.abs(ty - y) > 0.002 ? requestAnimationFrame(step) : 0;
+      };
+      const aim = (nx: number, ny: number) => {
+        tx = nx;
+        ty = ny;
+        if (!raf) raf = requestAnimationFrame(step);
+      };
+      plate.addEventListener('pointermove', (e) => {
+        const r = plate.getBoundingClientRect();
+        aim(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1);
+      });
+      plate.addEventListener('pointerleave', () => aim(0, 0));
+    });
+  }
 </script>
