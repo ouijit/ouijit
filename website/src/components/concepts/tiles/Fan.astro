@@ -48,11 +48,10 @@ const stays = (cols: number) => [
   [8, cols - 1],
 ];
 
-/* Where tasks come from: icons in a lane left of the field, at these rows. */
+/* Where tasks come from: icons in a lane left of the field, at these rows.
+   Ouijit itself is not one of them: its mark roams the field (see the rover). */
 const SOURCES = [
-  /* Chat is Ouijit's own, so it wears the Ouijit mark. */
-  { key: 'chat', y: 3.6, logo: '/assets/ouijit-mark-open.svg' },
-  { key: 'linear', y: 6, svg: linearSvg, view: '0 0 24 24' },
+  { key: 'linear', y: 3.6, svg: linearSvg, view: '0 0 24 24' },
   { key: 'github', y: 8.4, svg: githubSvg, view: '0 0 24 24' },
 ];
 const innerSvg = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)![1].replace(/<title>[\s\S]*?<\/title>|<style>[\s\S]*?<\/style>/g, '');
@@ -90,13 +89,10 @@ for (let r = 0; r < ROWS; r++) {
     <p class="ct-copy ct-copy--lg"><strong>Plan and build at scale.</strong> Tell Chat what you want done and it creates the tasks, across all your projects. Each task starts in its own git worktree and branch, so agents work side by side without touching each other's files.</p>
   </div>
   <div class="ct-fan-stage" aria-hidden="true">
-    {SOURCES.map((src) =>
-      src.logo ? (
-        <span class="ct-fan-source ct-fan-source--mask" data-source={src.key} style={`--y: ${src.y}; --logo: url(${src.logo})`}></span>
-      ) : (
-        <svg class="ct-fan-source" data-source={src.key} style={`--y: ${src.y}`} viewBox={src.view} fill="currentColor" set:html={innerSvg(src.svg!)} />
-      ),
-    )}
+    {SOURCES.map((src) => (
+      <svg class="ct-fan-source" data-source={src.key} style={`--y: ${src.y}`} viewBox={src.view} fill="currentColor" set:html={innerSvg(src.svg)} />
+    ))}
+    <span class="ct-fan-rover" data-rover></span>
     {AGENTS.map((a) => (
       <span class="ct-fan-agent" data-agent={a.name} style={`--y: ${a.y}; --logo: url(${a.logo})`}></span>
     ))}
@@ -235,7 +231,7 @@ for (let r = 0; r < ROWS; r++) {
       const pool = dots.filter((d) => !busyDots.has(d) && !/ct-fan-stay/.test(d.className) && (busy ? shown(d) : settled(d)));
       if (pool.length && flying < (busy ? BUSY_FLYING : CALM_FLYING)) {
         let s = Math.floor(random() * sources.length);
-        if (s === last) s = (s + 1 + Math.floor(random() * (sources.length - 1))) % sources.length;
+        if (s === last && sources.length > 1) s = (s + 1 + Math.floor(random() * (sources.length - 1))) % sources.length;
         last = s;
         const dot = pool[Math.floor(random() * pool.length)];
         busyDots.add(dot);
@@ -260,6 +256,65 @@ for (let r = 0; r < ROWS; r++) {
       else schedule(Math.max(BUSY_GAP[0], FIRST_KICK - (performance.now() - playingSince)));
     };
 
+    /* Ouijit's mark glides over the field, stopping in the gap up and left of
+       a task to look in on it; a settled task it visits goes back to work. */
+    const rover = tile.querySelector<HTMLElement>('[data-rover]')!;
+    let roverTimer = 0;
+    let roverAt: { x: number; y: number } | null = null;
+    let roving: Animation | null = null;
+    const perch = (dot: HTMLElement) => {
+      const origin = stage.getBoundingClientRect();
+      const pitch = dots[1].getBoundingClientRect().left - dots[0].getBoundingClientRect().left;
+      const c = centre(dot, origin);
+      return { x: c.x - pitch / 2, y: c.y - pitch / 2 };
+    };
+    const place = (p: { x: number; y: number }) => `translate(${p.x}px, ${p.y}px)`;
+    const rove = () => {
+      const seen = dots.filter((d) => shown(d) && !/ct-fan-stay/.test(d.className));
+      if (!seen.length) return void (roverTimer = window.setTimeout(rove, 300));
+      const working = seen.filter((d) => !settled(d));
+      const pool = working.length && random() < 0.6 ? working : seen;
+      const dot = pool[Math.floor(random() * pool.length)];
+      const to = perch(dot);
+      const from = roverAt ?? to;
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const bend = 0.22 * (random() < 0.5 ? -1 : 1);
+      const cx = from.x + dx / 2 - dy * bend;
+      const cy = from.y + dy / 2 + dx * bend;
+      const frames = Array.from({ length: 25 }, (_, i) => {
+        const t = i / 24;
+        return {
+          transform: place({
+            x: (1 - t) ** 2 * from.x + 2 * (1 - t) * t * cx + t * t * to.x,
+            y: (1 - t) ** 2 * from.y + 2 * (1 - t) * t * cy + t * t * to.y,
+          }),
+        };
+      });
+      rover.classList.add('is-out');
+      roving = rover.animate(frames, { duration: 1100 + Math.min(1, Math.hypot(dx, dy) / 600) * 1300, easing: 'cubic-bezier(0.5, 0, 0.2, 1)' });
+      roving.onfinish = () => {
+        roving = null;
+        roverAt = to;
+        rover.style.transform = place(to);
+        if (settled(dot) && !busyDots.has(dot)) {
+          busyDots.add(dot);
+          window.setTimeout(() => busyDots.delete(dot), restart(dot, random));
+        }
+        roverTimer = window.setTimeout(rove, 900 + random() * 1300);
+      };
+    };
+    const roam = () => {
+      const on = tile.classList.contains('is-live') && playingSince && !document.hidden && !still.matches;
+      clearTimeout(roverTimer);
+      if (!on) roving?.pause();
+      else if (roving) roving.play();
+      else roverTimer = window.setTimeout(rove, roverAt ? 600 : 1400);
+    };
+    new ResizeObserver(() => {
+      if (!roving) roverAt = null;
+    }).observe(stage);
+
     new IntersectionObserver(
       ([e]) => {
         tile.classList.toggle('is-live', e.isIntersecting);
@@ -268,9 +323,13 @@ for (let r = 0; r < ROWS; r++) {
           playingSince = performance.now();
         }
         update();
+        roam();
       },
       { threshold: [0, 0.2] },
     ).observe(tile);
-    document.addEventListener('visibilitychange', update);
+    document.addEventListener('visibilitychange', () => {
+      update();
+      roam();
+    });
   });
 </script>
