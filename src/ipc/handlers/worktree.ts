@@ -1,12 +1,5 @@
-import * as path from 'node:path';
 import { typedHandle } from '../helpers';
-import {
-  validateBranchName,
-  generateBranchName,
-  removeTaskWorktree,
-  listWorktrees,
-  shipWorktree,
-} from '../../worktree';
+import { validateBranchName, generateBranchName, listWorktrees, shipWorktree } from '../../worktree';
 import { getNextTaskNumber } from '../../db';
 import { getWorktreeDiff, getWorktreeFileDiff, mergeWorktreeBranch, listBranches, getMainBranch } from '../../git';
 
@@ -18,15 +11,6 @@ export function registerWorktreeHandlers(): void {
   typedHandle('worktree:generate-branch-name', async (projectPath, name) => {
     const taskNumber = await getNextTaskNumber(projectPath);
     return generateBranchName(name, taskNumber);
-  });
-
-  typedHandle('worktree:remove', (projectPath, worktreePath) => {
-    const dirName = path.basename(worktreePath);
-    const taskNumber = parseInt(dirName.slice(2), 10);
-    if (isNaN(taskNumber)) {
-      return { success: false, error: 'Invalid worktree path: cannot extract task number' };
-    }
-    return removeTaskWorktree(projectPath, worktreePath, taskNumber);
   });
 
   typedHandle('worktree:list', (projectPath) => listWorktrees(projectPath));

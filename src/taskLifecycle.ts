@@ -3,10 +3,6 @@
  * Extracted from IPC handlers to keep handlers as thin one-liner delegations.
  */
 
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { existsSync } from 'node:fs';
-import { trashItem } from './platform';
 import {
   getProjectTasks,
   getTaskByNumber,
@@ -14,8 +10,7 @@ import {
   createTask,
   setTaskStatus,
   setTaskDescription,
-  deleteTaskByNumber,
-  clearParentReferences,
+  getProjectTaskPrompts,
   reorderTask,
   type TaskStatus,
   type TaskMetadata,
@@ -26,32 +21,18 @@ import { getCachedHealth } from './healthCheck';
 import { getLogger } from './logger';
 import { deleteOrphanedAttachments, extractAttachmentPaths } from './attachments';
 
-const execFileAsync = promisify(execFile);
-
 const taskLog = getLogger().scope('task');
 
 /**
- * Remove attachment files referenced by `candidatePaths` that no longer appear
- * in any task description for the project. The check is project-scoped because
- * attachments live under userData (shared by all projects' tasks) and a chip
- * could conceivably be copy-pasted from one task to another inside the same
- * project. `excludeTaskNumber` skips a task that is about to be deleted or has
- * already been updated to a stale value.
+ * Remove attachment files referenced by `candidatePaths` that no task
+ * description in the project still references, trashed tasks' included.
+ * Attachments live under userData, shared by every project's tasks, and a
+ * chip can be copy-pasted from one task to another inside a project.
  */
-async function cleanupAttachments(
-  projectPath: string,
-  candidatePaths: readonly string[],
-  excludeTaskNumber?: number,
-): Promise<void> {
+export async function cleanupAttachments(projectPath: string, candidatePaths: readonly string[]): Promise<void> {
   if (candidatePaths.length === 0) return;
-  const tasks = await getProjectTasks(projectPath);
-  const stillReferenced = new Set<string>();
-  for (const task of tasks) {
-    if (excludeTaskNumber !== undefined && task.taskNumber === excludeTaskNumber) continue;
-    for (const p of extractAttachmentPaths(task.prompt)) stillReferenced.add(p);
-  }
-  const orphans = candidatePaths.filter((p) => !stillReferenced.has(p));
-  await deleteOrphanedAttachments(orphans);
+  const stillReferenced = new Set(getProjectTaskPrompts(projectPath).flatMap((p) => extractAttachmentPaths(p)));
+  await deleteOrphanedAttachments(candidatePaths.filter((p) => !stillReferenced.has(p)));
 }
 
 /**
@@ -72,7 +53,7 @@ export async function updateTaskDescription(
   if (oldPaths.length === 0) return result;
   const newPaths = new Set(extractAttachmentPaths(description));
   const removed = oldPaths.filter((p) => !newPaths.has(p));
-  await cleanupAttachments(projectPath, removed, taskNumber);
+  await cleanupAttachments(projectPath, removed);
   return result;
 }
 
@@ -176,63 +157,6 @@ export async function reorderTaskWithHooks(
   return result;
 }
 
-/**
- * Delete a task, moving its worktree directory to the OS trash (recoverable)
- * instead of permanently deleting it with `git worktree remove --force`.
- */
-export async function trashTaskWithWorktree(
-  projectPath: string,
-  taskNumber: number,
-): Promise<{ success: boolean; error?: string; trashed?: boolean }> {
-  const task = await getTaskByNumber(projectPath, taskNumber);
-
-  // Clear parent references on children before deleting
-  await clearParentReferences(projectPath, taskNumber);
-
-  // Resolve the worktree path — prefer the DB path, fall back to git worktree list
-  let worktreePath: string | undefined;
-  if (task?.worktreePath && existsSync(task.worktreePath)) {
-    worktreePath = task.worktreePath;
-  } else if (task?.branch) {
-    const worktrees = await listWorktrees(projectPath);
-    const wt = worktrees.find((w) => w.branch === task.branch);
-    if (wt) worktreePath = wt.path;
-  }
-
-  if (worktreePath) {
-    taskLog.info('trashing task worktree', { taskNumber, worktreePath });
-    try {
-      await trashItem(worktreePath);
-      await execFileAsync('git', ['worktree', 'prune'], { cwd: projectPath, encoding: 'utf8' });
-    } catch (trashError) {
-      const msg = trashError instanceof Error ? trashError.message : String(trashError);
-      taskLog.error('trashItem failed', { taskNumber, error: msg });
-      return { success: false, error: `Failed to move worktree to trash: ${msg}` };
-    }
-
-    if (task?.branch) {
-      try {
-        await execFileAsync('git', ['branch', '-D', task.branch], { cwd: projectPath, encoding: 'utf8' });
-      } catch {
-        // Branch may already be deleted
-      }
-    }
-
-    const dbResult = await deleteTaskByNumber(projectPath, taskNumber);
-    if (dbResult.success) {
-      await cleanupAttachments(projectPath, extractAttachmentPaths(task?.prompt), taskNumber);
-    }
-    return { ...dbResult, trashed: true };
-  }
-
-  taskLog.info('trashing task (metadata-only)', { taskNumber });
-  const dbResult = await deleteTaskByNumber(projectPath, taskNumber);
-  if (dbResult.success) {
-    await cleanupAttachments(projectPath, extractAttachmentPaths(task?.prompt), taskNumber);
-  }
-  return dbResult;
-}
-
 /** A stored task plus its resolved worktree, in the shape the renderer takes. */
 function toTaskWithWorkspace(task: TaskMetadata, worktree: WorktreeInfo | undefined): TaskWithWorkspace {
   return {
@@ -252,6 +176,7 @@ function toTaskWithWorkspace(task: TaskMetadata, worktree: WorktreeInfo | undefi
     linearIssueId: task.linearIssueId,
     linearIssueIdentifier: task.linearIssueIdentifier,
     suggestedBranch: task.suggestedBranch,
+    surface: task.surface,
   };
 }
 

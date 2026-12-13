@@ -1,18 +1,13 @@
 import { useEffect } from 'react';
 import { useAppStore } from '../stores/appStore';
-import {
-  SANDBOX_LABELS,
-  type CliCaller,
-  type CliHookControl,
-  type HookType,
-  type TaskStatus,
-  type TaskWithWorkspace,
-} from '../types';
+import { SANDBOX_LABELS, type CliMove, type HookType, type TaskStatus, type TaskWithWorkspace } from '../types';
 import { useProjectStore } from '../stores/projectStore';
 import { useTerminalStore } from '../stores/terminalStore';
 import { projectDefaultSandbox, refreshProjectData } from '../stores/projectDataStore';
-import { isActiveSandbox } from '../sandbox/types';
+import { placementProvider } from '../sandbox/types';
 import { beginTransition } from '../services/taskStartService';
+import { resolveMove } from '../services/moveHook';
+import { applyChatSettings } from '../components/chat/chatActions';
 import { hookSandbox, hookTypeForTransition } from '../services/hookRun';
 import { useWaitingStore } from '../stores/waitingStore';
 import { completeTask } from '../services/taskCompletion';
@@ -21,14 +16,19 @@ import log from 'electron-log/renderer';
 
 const ipcLog = log.scope('ipcListeners');
 
-interface CliStart extends CliHookControl, CliCaller {
+type CliStart = CliMove & {
   taskNumber: number;
   worktreePath: string;
   branch: string;
-}
+};
 
-function hookOptions({ hookMode, hookCommand, hookSandbox }: CliHookControl) {
-  return { hookControl: hookMode ? { mode: hookMode, command: hookCommand } : undefined, sandbox: hookSandbox };
+function hookOptions({ hookMode, hookCommand, sandbox, surface, agent }: CliMove) {
+  return {
+    hookControl: hookMode ? { mode: hookMode, command: hookCommand } : undefined,
+    sandbox,
+    surface,
+    agent,
+  };
 }
 
 /**
@@ -37,30 +37,35 @@ function hookOptions({ hookMode, hookCommand, hookSandbox }: CliHookControl) {
  * the user picks it there, having read the command. Otherwise it runs at once,
  * its terminal behind the one on screen.
  *
- * A sandboxed caller's `--run-hook` waits for the user too when the hook runs
- * on the host, since it would run there in a worktree the caller wrote.
+ * A sandboxed caller's `--run-hook` or `--hook-command` waits for the user too
+ * when the command runs on the host, since it would run there in a worktree
+ * the caller wrote.
  */
 async function stageOrRun(
   projectPath: string,
   task: TaskWithWorkspace,
-  move: CliHookControl & CliCaller & { hookType: HookType | null },
-  run: (background: boolean, control: CliHookControl) => void,
+  move: CliMove & { hookType: HookType | null },
+  run: (background: boolean, control: CliMove) => void,
 ): Promise<void> {
-  const { fromPtyId } = move;
-  const hook = move.hookType != null ? (await window.api.hooks.get(projectPath))[move.hookType] : undefined;
-  const onHost = !!hook && !isActiveSandbox(hookSandbox(undefined, hook, await projectDefaultSandbox(projectPath)));
-  const onHostUnseen = !!move.fromSandbox && move.hookMode === 'run' && onHost;
-  if (hook && move.hookType && (!move.hookMode || onHostUnseen) && fromPtyId) {
+  const { fromPtyId, hookMode } = move;
+  const { hookType, hook } = await resolveMove(projectPath, task, move.hookType, move);
+  const command = hookMode === 'command' ? move.hookCommand : hookMode === 'skip' ? undefined : hook?.command;
+  const message = hookMode === 'skip' ? undefined : hook?.message;
+  const onHost = !placementProvider(hookSandbox(move.sandbox, hook, await projectDefaultSandbox(projectPath)));
+  const wouldOpenDialog = !!hook && !hookMode;
+  const onHostUnseen = !!move.fromSandbox && !!hookMode && onHost && !!command;
+  if ((command || message) && hookType && (wouldOpenDialog || onHostUnseen) && fromPtyId) {
     useWaitingStore.getState().add({
       kind: 'move',
       from: fromPtyId,
       projectPath,
       taskNumber: task.taskNumber,
-      hookType: move.hookType,
-      hookName: hook.name,
-      command: hook.command,
+      hookType,
+      hookName: hookMode === 'command' ? '' : (hook?.name ?? ''),
+      command: command ?? '',
+      ...(message && { message }),
       outsideSandbox: !!move.fromSandbox && onHost,
-      run: () => run(true, { hookMode: 'run' }),
+      run: () => run(true, wouldOpenDialog ? { ...move, hookMode: 'run', hookCommand: undefined } : move),
     });
     return;
   }
@@ -112,7 +117,7 @@ async function spawnTerminalForCliStart(projectPath: string, start: CliStart): P
  */
 async function runCliTransition(
   projectPath: string,
-  transition: CliHookControl & CliCaller & { origStatus: TaskStatus; newStatus: TaskStatus; task: TaskWithWorkspace },
+  transition: CliMove & { origStatus: TaskStatus; newStatus: TaskStatus; task: TaskWithWorkspace },
 ): Promise<void> {
   const { origStatus, newStatus, task } = transition;
   await stageOrRun(
@@ -129,10 +134,7 @@ async function runCliTransition(
  * wrote the status (skipStatusWrite), so this drives the done lifecycle:
  * terminal cleanup and the done hook.
  */
-async function runCliCompletion(
-  projectPath: string,
-  completion: CliHookControl & CliCaller & { task: TaskWithWorkspace },
-): Promise<void> {
+async function runCliCompletion(projectPath: string, completion: CliMove & { task: TaskWithWorkspace }): Promise<void> {
   await stageOrRun(projectPath, completion.task, { ...completion, hookType: 'done' }, (_background, control) => {
     void completeTask({
       projectPath,
@@ -240,7 +242,11 @@ export function useIPCListeners() {
     cleanups.push(
       window.api.onCliChange((payload) => {
         ipcLog.info('CLI change detected, refreshing', { action: payload.action, project: payload.project });
-        refreshProjectData(payload.project, payload.resource);
+        if (payload.resource === 'projects') {
+          void window.api.refreshProjects().then((projects) => useAppStore.getState().setProjects(projects));
+        } else {
+          refreshProjectData(payload.project, payload.resource);
+        }
         if (payload.message) useProjectStore.getState().addToast(payload.message, 'info');
       }),
     );
@@ -251,6 +257,12 @@ export function useIPCListeners() {
       window.api.onCliThemeChanged(() => {
         ipcLog.info('CLI theme change detected, reloading theme');
         void reloadTheme();
+      }),
+    );
+
+    cleanups.push(
+      window.api.onCliChatSettingsChanged(() => {
+        void applyChatSettings();
       }),
     );
 

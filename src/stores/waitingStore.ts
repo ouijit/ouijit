@@ -3,7 +3,10 @@ import type { AskRun, HookType } from '../types';
 
 /** A request to run something on the host. It is decided once: run, or declined. */
 export interface PendingAsk extends AskRun {
+  askId: string;
   message?: string;
+  /** Asked from a sandbox, rather than from an agent already on the host. Terminals' asks go by their card. */
+  outsideSandbox?: boolean;
   /** Privately, the agent is told how it ended but not what it printed. */
   run: (privately?: boolean) => void;
   decline: () => void;
@@ -21,9 +24,10 @@ export type Waiting = { id: number; from: string; at: number; toastHidden?: bool
       projectPath: string;
       taskNumber: number;
       hookType: HookType;
-      /** The hook's name and command, as it will run. */
+      /** The hook's name and command, as it will run. A chat hook's command may be empty beside its message. */
       hookName: string;
       command: string;
+      message?: string;
       /** The hook runs on the host though the agent that moved the task is sandboxed. */
       outsideSandbox: boolean;
       run: () => void;
@@ -70,10 +74,6 @@ export const useWaitingStore = create<WaitingStore>()((set, get) => ({
     return () => count(-1);
   },
 }));
-
-export function toasted(items: Waiting[], shownOn: Record<string, number>): Waiting[] {
-  return items.filter((i) => !i.toastHidden && !(i.from in shownOn));
-}
 
 /** Terminals whose agent is waiting on an answer to an ask. */
 export function askingFrom(items: Waiting[]): string[] {

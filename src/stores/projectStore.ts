@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { TaskWithWorkspace, ScriptHook, HookType, SandboxProviderId, RunHookResult } from '../types';
+import type { TaskWithWorkspace, MoveHook, HookType, SandboxProviderId, RunHookResult } from '../types';
 import { queuePrompt, settlePrompt, settleAllPrompts, type Pending } from './promptQueue';
 
 export type TerminalLayout = 'stack' | 'canvas';
@@ -7,7 +7,7 @@ export type TerminalLayout = 'stack' | 'canvas';
 export interface RunHookInput {
   projectPath: string;
   hookType: HookType;
-  hook: ScriptHook;
+  hook: MoveHook;
   task: TaskWithWorkspace;
   /** What the dialog preselects, and what "Run all" uses for the hooks behind it. */
   sandbox: SandboxProviderId;
@@ -62,6 +62,7 @@ interface ProjectStoreActions {
       | {
           type?: 'info' | 'error' | 'success';
           persistent?: boolean;
+          durationMs?: number;
           actionLabel?: string;
           onAction?: () => void;
         },
@@ -155,7 +156,7 @@ export const useProjectStore = create<ProjectStore>()((set, get) => ({
       ],
     }));
     if (!opts.persistent) {
-      setTimeout(() => get().removeToast(id), 4000);
+      setTimeout(() => get().removeToast(id), opts.durationMs ?? 4000);
     }
   },
 
@@ -246,7 +247,14 @@ export const useProjectStore = create<ProjectStore>()((set, get) => ({
     // each one.
     set({
       runHookQueue: settleAllPrompts<RunHookResult | null, RunHookRequest>(queue, (req, index) =>
-        index === 0 ? headResult : { command: req.hook.command, foreground: false, sandbox: req.sandbox },
+        index === 0
+          ? headResult
+          : {
+              command: req.hook.command,
+              foreground: false,
+              sandbox: req.sandbox,
+              ...(req.hook.message && { message: req.hook.message }),
+            },
       ),
       runHookQueueTotal: 0,
     });

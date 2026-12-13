@@ -209,10 +209,14 @@ const zshIntegration: ShellIntegration = {
   launch({ shell, integrationDir, command, zdotdir }) {
     // ZDOTDIR trick: zsh sources $ZDOTDIR/.zshenv first; ours restores the real
     // ZDOTDIR, sources the user's .zshenv, then registers the PATH-fix hooks.
+    // powerlevel10k's instant prompt points stdin at /dev/null and stdout at a
+    // file until the first prompt is drawn, which is after the precmd hook that
+    // runs the startup command. It reads this before the user's rc can set it.
     const env = {
       OUIJIT_ZSH_ZDOTDIR: zdotdir ?? '',
       ZDOTDIR: path.join(integrationDir, 'zsh'),
       ...startupEnv(command),
+      ...(command && { POWERLEVEL9K_INSTANT_PROMPT: 'off' }),
     };
     return { file: shell, args: [], env };
   },

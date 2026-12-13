@@ -1,7 +1,7 @@
 import { test, expect, enterProject } from './fixtures';
 
-interface Terminal {
-  ptyId: string;
+interface Session {
+  sessionId: string;
   taskNumber: number | null;
   agentStatus: 'thinking' | 'ready' | null;
 }
@@ -31,20 +31,20 @@ test('a task runs an agent from its start hook, its edit shows in the diff, and 
   );
   await cli(`task start ${task.taskNumber} --run-hook`, project);
 
-  let ptyId = '';
-  const terminal = async () => {
-    const terminals = await cli<Terminal[]>('terminal list');
-    const found = terminals.find((t) => t.taskNumber === task.taskNumber);
-    ptyId = found?.ptyId ?? '';
+  let sessionId = '';
+  const session = async () => {
+    const sessions = await cli<Session[]>('session list');
+    const found = sessions.find((s) => s.taskNumber === task.taskNumber);
+    sessionId = found?.sessionId ?? '';
     return found;
   };
-  const screen = async () => (await cli<{ text: string }>(`terminal read ${ptyId}`)).text;
-  await expect.poll(async () => (await terminal())?.ptyId, { timeout: 15_000 }).toBeTruthy();
+  const screen = async () => (await cli<{ text: string }>(`session read ${sessionId}`)).text;
+  await expect.poll(async () => (await session())?.sessionId, { timeout: 15_000 }).toBeTruthy();
 
   // The hook's prompt makes a turn: thinking while it works, ready once it answers.
   await expect.poll(screen, { timeout: 15_000 }).toContain('STUB_AGENT_READY');
-  await expect.poll(async () => (await terminal())?.agentStatus, { intervals: [100] }).toBe('thinking');
-  await expect.poll(async () => (await terminal())?.agentStatus, { timeout: 10_000 }).toBe('ready');
+  await expect.poll(async () => (await session())?.agentStatus, { intervals: [100] }).toBe('thinking');
+  await expect.poll(async () => (await session())?.agentStatus, { timeout: 10_000 }).toBe('ready');
   await expect.poll(screen).toContain('heard 1 line(s): write the stub file');
 
   // Typed into the terminal: Shift+Enter breaks the line rather than sending it.
@@ -53,20 +53,20 @@ test('a task runs an agent from its start hook, its edit shows in the diff, and 
     .locator('div.flex-row', { hasText: '─' })
     .first()
     .click();
-  const xterm = appPage.locator(`[data-pty-id="${ptyId}"] .terminal-xterm-container`);
+  const xterm = appPage.locator(`[data-pty-id="${sessionId}"] .terminal-xterm-container`);
   await xterm.click();
   await appPage.keyboard.type('stub-');
   await appPage.keyboard.press('Shift+Enter');
   await appPage.keyboard.type('done');
   await appPage.keyboard.press('Enter');
-  await expect.poll(async () => (await terminal())?.agentStatus, { intervals: [100] }).toBe('thinking');
+  await expect.poll(async () => (await session())?.agentStatus, { intervals: [100] }).toBe('thinking');
   await expect.poll(screen, { timeout: 10_000 }).toContain('heard 2 line(s): stub- | done');
-  await expect.poll(async () => (await terminal())?.agentStatus, { timeout: 10_000 }).toBe('ready');
+  await expect.poll(async () => (await session())?.agentStatus, { timeout: 10_000 }).toBe('ready');
 
   await appPage.keyboard.press('Control+c');
   await expect.poll(screen).toContain('STUB_AGENT_EXITED');
 
-  await cli(`diff open ${ptyId}`);
+  await cli(`diff open ${sessionId}`);
   await expect(appPage.locator('.diff-card[data-path="stub-agent.md"]')).toBeVisible({ timeout: 15_000 });
 
   await cli(`task set-status ${task.taskNumber} in_review --skip-hook`, project);

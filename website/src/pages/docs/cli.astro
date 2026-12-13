@@ -43,9 +43,9 @@ ouijit task start 5 --run-hook                # run the configured start hook, n
 ouijit task start 5 --skip-hook               # spawn the terminal, run no hook
 ouijit task start 5 --hook-command "claude"   # one-off command instead of the configured hook
 ouijit task start 5 --run-hook --sandbox custom # run it in a sandbox other than the hook's own
+ouijit task start 5 --surface chat            # open it as a chat, whatever the chat setting says
 ouijit task create-and-start "Add 2FA"        # create + start in one step
 ouijit task create-and-start "Add 2FA" --prompt "..." --branch custom --skip-hook
-ouijit task spawn "Add 2FA"                   # alias for create-and-start
 ouijit task set-status 5 in_review            # the review hook waits for you by default
 ouijit task set-status 5 in_review --run-hook # run the review hook, no dialog
 ouijit task set-status 5 in_review --skip-hook
@@ -54,7 +54,15 @@ ouijit task bulk-set-status done 5 6 7        # set status on many in parallel
 ouijit task set-name 5 "Better name"
 ouijit task set-description 5 "More detail"
 ouijit task set-merge-target 5 develop
-ouijit task trash 5                           # worktree goes to the system trash</code></pre>
+ouijit task trash 5                           # to the trash; branch kept, uncommitted changes saved
+ouijit task trash 5 --permanent               # delete for good, branch included
+ouijit task restore 5                         # back from the trash, worktree and all
+ouijit trash list                             # trashed tasks and Chat conversations</code></pre>
+  <p>
+    A trashed task keeps its branch, description and chats, and its worktree's uncommitted changes are saved before the
+    worktree goes to the system Trash. Restoring it rebuilds the worktree with those changes. The trash keeps things for
+    30 days, then deletes them, leaving a branch with unmerged commits in place.
+  </p>
   <p>
     <code>--run-hook</code>, <code>--skip-hook</code>, and <code>--hook-command</code> are mutually exclusive.
     By default a status change whose hook would ask first <a href="#queue">waits for you</a>, so an agent
@@ -67,10 +75,14 @@ ouijit task trash 5                           # worktree goes to the system tras
   <p>
     <code>--sandbox host|nono|custom</code> overrides the hook's own <a href="/docs/sandbox/">sandbox</a> setting
     for that run, with or without the flags above. When the hook waits for you, the dialog preselects it.
+    <code>--surface terminal|chat</code>, on <code>task start</code> and <code>create-and-start</code>, picks
+    what the task opens in instead of the chat setting. A task that Chat starts opens as a chat unless it says
+    otherwise. <code>--agent claude|codex|pi|opencode|acp</code> on the same two opens it as a chat with that
+    agent, which is sent the chat start hook's message.
   </p>
   <p>
     <code>ouijit task current</code> resolves the task that owns the current terminal, through the
-    <code>OUIJIT_PTY_ID</code> variable Ouijit sets on every spawn:
+    <code>OUIJIT_SESSION_ID</code> variable Ouijit sets on every spawn:
   </p>
   <pre class="glass-bevel"><code>TASK=$(ouijit task current | jq -r .taskNumber)
 ouijit task set-status "$TASK" in_review</code></pre>
@@ -90,33 +102,71 @@ ouijit hook delete done</code></pre>
     sandbox. <code>hook set</code> replaces the whole hook, so leaving <code>--sandbox</code> out makes the hook
     follow the project default.
   </p>
-
-  <h2>Sandbox command</h2>
   <p>
-    The launcher for the <a href="/docs/sandbox/#custom">Custom sandbox</a> backend. Host terminals only. A
-    sandboxed session gets 403.
+    A task that opened as a chat runs the project's chat hooks instead, at the same moves. Each is a script, run
+    on the task's chat card, then a message sent to that chat; <code>done</code> has a script only. Add
+    <code>--chat</code> to address them:
   </p>
-  <pre class="glass-bevel"><code>ouijit sandbox-command get
-ouijit sandbox-command set "$HOME/.local/bin/ouijit-sandbox --strict"
-ouijit sandbox-command clear</code></pre>
-
-  <h2>Terminals</h2>
+  <pre class="glass-bevel"><code>ouijit hook list --chat
+ouijit hook set review --chat --script "npm test" --message 'Check the diff against $OUIJIT_TASK_DESCRIPTION'
+echo "Carry on from where you stopped." | ouijit hook set continue --chat --message -
+ouijit hook set start --chat --sandbox nono
+ouijit hook delete review --chat</code></pre>
   <p>
-    See every open terminal, read what's on its screen, open and close terminals, and paste a message into
-    one for you to send. A terminal opened here goes behind the one on screen, and a paste never presses Enter.
-    From a sandbox only <code>terminal read</code> works, on its own terminal.
+    A chat hook's <code>--sandbox</code> sets where its script runs and any chat it opens. It changes only what is
+    given, like the rest of a chat hook, so <code>--sandbox default</code> returns it to the project default.
   </p>
-  <pre class="glass-bevel"><code>ouijit terminal list                          # every project's terminals, with task, sandbox and agent status
-ouijit terminal read pty_abc123 --lines 40    # its screen and recent scrollback, as text
-ouijit terminal open --task 5                 # a shell in a started task's worktree
+
+  <h2>Settings</h2>
+  <p>
+    What the Settings page sets, for the project and for Chat. Each <code>set</code> changes only the flags it is
+    given, and the app shows the change at once.
+  </p>
+  <pre class="glass-bevel"><code>ouijit settings tasks get
+ouijit settings tasks set --surface chat --agent codex
+ouijit settings tasks set --agent default            # follow the app's task agent
+ouijit settings worktree get
+ouijit settings worktree set --mode clean-checkout --branch-from origin/main
+ouijit settings lens list
+ouijit settings lens add "Risk first" --instruction "Lead with what could break in production"
+ouijit settings lens edit "Risk first" --name "Risk"
+ouijit settings lens remove "Risk"
+ouijit settings lens agent get
+ouijit settings lens agent set codex
+ouijit settings sandbox get
+ouijit settings sandbox set --default nono --profile ~/.config/nono/profiles/strict.json --cli-access own-task
+ouijit settings sandbox set --launcher "$HOME/.local/bin/ouijit-sandbox --strict"   # the <a href="/docs/sandbox/#custom">Custom sandbox</a>'s launcher
+ouijit settings chat get
+ouijit settings chat set --enable --agent claude --task-agent pi --wake taskMoved=off
+echo "Keep replies short." | ouijit settings chat set --instructions -
+ouijit settings chat set --sandbox custom --launcher /usr/local/bin/my-sandbox</code></pre>
+  <p>
+    A project's lenses are the groupings any of its diffs can be read by; <code>pr lens</code> writes the one lens
+    shown for a pull request. <code>--task-agent</code> is the agent task chats run where a project does not pick
+    its own. Changing the main chat's agent, where it runs or its instructions restarts it on the
+    same conversation. <code>settings sandbox</code> and <code>settings chat set --sandbox</code> and <code>--launcher</code> are host terminals
+    only: a sandboxed session gets 403 whatever its Ouijit CLI access.
+  </p>
+
+  <h2>Sessions</h2>
+  <p>
+    A terminal or a chat on a card is a session. See every one with its task, read what's on its screen or in its
+    transcript, paste a message into one for you to send, and close it. A paste never presses Enter. From a sandbox
+    only <code>session read</code> works, on its own session.
+  </p>
+  <pre class="glass-bevel"><code>ouijit session list                           # every project's sessions, with kind, task, sandbox and agent status
+ouijit session list --task 5                  # one task's
+ouijit session read pty_abc123 --lines 40     # its screen and recent scrollback, as text
+ouijit session paste pty_abc123 "run the tests again"
+ouijit session paste pty_abc123 - &lt; followup.md
+ouijit session close pty_abc123</code></pre>
+  <p>
+    A multi-line paste is refused where the program in that session would read each newline as Enter.
+    <code>terminal open</code> opens a new terminal, behind the one on screen.
+  </p>
+  <pre class="glass-bevel"><code>ouijit terminal open --task 5                 # a shell in a started task's worktree
 ouijit terminal open --task 5 --resume        # running the continue hook
-ouijit terminal open                          # a shell in the project
-ouijit terminal paste pty_abc123 "run the tests again"
-ouijit terminal paste pty_abc123 - &lt; followup.md
-ouijit terminal close pty_abc123</code></pre>
-  <p>
-    A multi-line paste is refused where the program in that terminal would read each newline as Enter.
-  </p>
+ouijit terminal open                          # a shell in the project</code></pre>
 
   <h2>Diff notes</h2>
   <p>
@@ -135,7 +185,7 @@ ouijit diff close</code></pre>
   </p>
   <pre class="glass-bevel"><code>ouijit link diff src/auth/session.ts:88       # → {`{"url": "ouijit://horizon/tasks/14/diff/src/auth/session.ts:88"}`}
 ouijit link task 14
-ouijit link terminal pty_abc123
+ouijit link session pty_abc123
 ouijit link panel panel-3fa9
 ouijit link pr 212
 ouijit link issue ENG-231                     # or a GitHub issue number
@@ -155,25 +205,51 @@ ouijit link project</code></pre>
     <a href="#queue">waits for you</a> on its terminal's card. It shows the exact command, where it
     runs and the script file it runs, then Run or Decline. Nothing runs until you press Run. A script the
     command runs, from the agent's worktree or a temp folder, is shown in full, and the copy you read is what
-    runs. The command runs in a runner panel on the agent's terminal, without a pager. With <code>--wait</code>
-    the agent gets the exit code and output back. Run privately and the agent gets only the exit code. It can't
-    read that runner's output.
+    runs. The command runs on the agent's card, in its worktree, without a pager. With <code>--wait</code>
+    the agent gets the exit code and output back; without it, the agent reads them later by the ask's id. Run
+    privately and the agent gets only the exit code.
   </p>
   <pre class="glass-bevel"><code>ouijit ask run -m "Needs the keychain" -- npm run release:sign
 ouijit ask run --wait -- ./scripts/migrate.sh --dry-run
-ouijit ask script "Dev server"                # a project script, by id or name</code></pre>
+ouijit ask script "Dev server"                # a project script, by id or name
+ouijit ask get 3f2c9a1e-…                     # how an ask stands: pending, running, exited, declined or opened</code></pre>
 
   <h2>Tags</h2>
   <p>
     Tag a terminal to <a href="/docs/terminals/">group and filter</a> it. A terminal can carry several, and the pty
     id defaults to the current terminal. A sandboxed session can tag its own terminal.
   </p>
-  <pre class="glass-bevel"><code>ouijit tag list                               # tags on open terminals, and which carry each
-ouijit tag get                                # this terminal's tags
+  <pre class="glass-bevel"><code>ouijit tag list                               # tags on open sessions, and which carry each
+ouijit tag get                                # this session's tags
 ouijit tag add review
-ouijit tag add review pty_abc123              # explicit pty id
+ouijit tag add review pty_abc123              # another session
 ouijit tag remove review
 ouijit tag clear                              # removes all of them</code></pre>
+
+  <h2 id="chats">Chats</h2>
+  <p>
+    A task can run its agent as a chat instead of a terminal. These open a chat on a task, read a chat and send it
+    messages; a chat is a session, so the session, tag and panel commands work on it too. Opening, sending, answering and
+    interrupting are host only, and a chat cannot answer its own approvals.
+  </p>
+  <pre class="glass-bevel"><code>ouijit chat list                              # running chats
+ouijit chat open --task 12 --prompt "add tests for the timeout"   # a new chat on a started task
+ouijit chat open --task 12 --from pty_abc123   # a new chat that carries on another chat's conversation
+ouijit chat read                              # this card's chat: status, transcript, pending approvals
+ouijit chat read pty_abc123 --after 42        # only what happened since sequence 42
+ouijit chat read pty_abc123 --after 42 --wait 25   # wait for the next event
+ouijit chat answer pty_abc123 claude-approval-toolu_1 --option allow
+ouijit chat send pty_abc123 "also update the docs"
+ouijit chat send pty_abc123 --interrupt "stop, the tests are already fixed"
+ouijit chat interrupt pty_abc123</code></pre>
+  <p>
+    A chat hears about the tasks and chats it follows, and nothing else. Starting one, opening a chat on it or messaging
+    it follows it, until it is done or someone else does one of those, you included.
+  </p>
+  <pre class="glass-bevel"><code>ouijit chat follow 12 --project ~/code/app     # chats only
+ouijit chat unfollow 12 --project ~/code/app
+ouijit chat following                         # what this conversation follows
+ouijit chat restore home-1f2e                 # a Chat conversation back from the trash</code></pre>
 
   <h2 id="scripts">Scripts</h2>
   <p>
@@ -243,34 +319,30 @@ ouijit linear draft discard ENG-214 &lt;draft-id&gt;</code></pre>
     <code>ouijit task current | jq .linearIssueIdentifier</code> is the issue an agent is working on.
   </p>
 
-  <h2>Markdown panels</h2>
-  <p>Open markdown files as <a href="/docs/panels/">panels</a> on a terminal. The pty id defaults to the current terminal.</p>
-  <pre class="glass-bevel"><code>ouijit markdown add ./plan.md                 # uses current OUIJIT_PTY_ID
-ouijit markdown add ./plan.md pty_abc123      # explicit pty id
-ouijit markdown list
-ouijit markdown remove ./plan.md</code></pre>
-
-  <h2>Web preview panels</h2>
-  <pre class="glass-bevel"><code>ouijit preview add http://localhost:3000      # uses current OUIJIT_PTY_ID
-ouijit preview add http://localhost:3000 pty_abc123
-ouijit preview list
-ouijit preview remove http://localhost:3000</code></pre>
-
-  <h2>Runners</h2>
-  <p>
-    Run a project <a href="#scripts">script</a> in a <a href="/docs/panels/">runner panel</a> beside a terminal,
-    as the <strong>+</strong> menu does, in the project's default sandbox.
-  </p>
-  <pre class="glass-bevel"><code>ouijit runner add "Dev server"                # by id or name
-ouijit runner list
-ouijit runner remove "Dev server"             # stops the script</code></pre>
-
   <h2>Panels</h2>
-  <p>List every panel on a terminal, read one, and bring one to the front.</p>
-  <pre class="glass-bevel"><code>ouijit panel list                             # ids, kinds, labels, which is active
-ouijit panel read panel-3fa9 --lines 40       # a runner's screen, status and exit code
-ouijit panel focus panel-3fa9
-ouijit panel focus terminal                   # back to the terminal itself</code></pre>
+  <p>
+    Open <a href="/docs/panels/">panels</a> as tabs on a terminal, list and read them, bring one to the front, and
+    close one. The session id defaults to the current one. Opening one that is already open brings it forward. A
+    script that exits 0 closes its tab a moment later; one that fails, or that you stop, stays.
+  </p>
+  <pre class="glass-bevel"><code>ouijit panel open markdown ./plan.md          # uses current OUIJIT_SESSION_ID
+ouijit panel open markdown ./plan.md pty_abc123
+ouijit panel open browser http://localhost:3000
+ouijit panel open script "Dev server"         # a project <a href="#scripts">script</a>, by id or name
+ouijit panel open script "Deploy" --sandbox host -m "needs the keychain"
+ouijit panel open shell                       # a shell in this terminal's worktree
+ouijit panel list                             # ids, kinds, labels, which is active
+ouijit panel read panel-3fa9 --lines 40       # a script's screen, status and exit code
+ouijit panel focus panel-3fa9                 # bring one to the front
+ouijit panel hide                             # back to the terminal or chat itself
+ouijit panel close panel-3fa9                 # stops what runs in it</code></pre>
+  <p>
+    A script or shell runs in the project's default sandbox, and from a sandbox, in that sandbox.
+    <code>--sandbox host</code> from a sandbox waits for you to press <strong>Run</strong>, as an
+    <a href="#ask">ask</a> does, and so does a script or shell asked for in a different sandbox. From a sandbox, a
+    browser tab on <code>localhost</code>, <code>127.0.0.1</code> or <code>[::1]</code> opens at once. Any other
+    page waits for you to press <strong>Open</strong>, with <code>-m "&lt;why&gt;"</code> shown beside it.
+  </p>
 
   <h2>Themes</h2>
   <p><a href="/docs/themes/">Themes</a> are global, not project-scoped.</p>
@@ -282,7 +354,9 @@ ouijit theme save --file my-theme.json
 ouijit theme delete my-theme`}</code></pre>
 
   <h2>Projects</h2>
-  <pre class="glass-bevel"><code>ouijit project list                           # every project registered with the app</code></pre>
+  <pre class="glass-bevel"><code>ouijit project list                           # every project registered with the app
+ouijit project create my-tool                 # a new folder in your projects folder, with a git repo
+ouijit project add ~/code/existing-repo       # a repo you already have</code></pre>
 
   <h2 id="environment-variables">Environment variables</h2>
   <p>Ouijit sets these on every terminal it spawns:</p>
@@ -293,7 +367,7 @@ ouijit theme delete my-theme`}</code></pre>
     <tbody>
       <tr><td><code>OUIJIT_API_URL</code></td><td>Base URL for the local REST API the CLI talks to.</td></tr>
       <tr><td><code>OUIJIT_API_TOKEN</code></td><td>Bearer token scoped to this terminal session.</td></tr>
-      <tr><td><code>OUIJIT_PTY_ID</code></td><td>Unique id for this terminal session. Every command that takes a <code>[pty-id]</code> defaults to it.</td></tr>
+      <tr><td><code>OUIJIT_SESSION_ID</code></td><td>Unique id for this terminal session. Every command that takes a <code>[session-id]</code> defaults to it.</td></tr>
     </tbody>
   </table>
   <p>

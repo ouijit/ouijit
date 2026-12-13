@@ -1,13 +1,14 @@
 import * as path from 'node:path';
+import { existsSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { getOuijitDir, getCliPath } from '../../paths';
 import { getLogger } from '../../logger';
 import type { SandboxProvider } from '../provider';
 import type { SandboxLaunch, SandboxProviderStatus, SandboxSpawnContext } from '../types';
 import { getNonoPath, getVendoredNonoPath, isNonoInstalled, checkPlatformSupport } from './binary';
-import { getMainGitDir } from '../gitDir';
+import { sandboxGitGrants } from '../gitDir';
 import { getNonoProfile } from './config';
-import { ensureUnionProfile } from './profile';
+import { ensureHooksGuardProfile, ensureUnionProfile } from './profile';
 import { sandboxCacheEnv } from './cacheEnv';
 import { buildNonoLaunch } from './argv';
 import { sandboxCacheDir } from '../cacheDir';
@@ -67,30 +68,35 @@ export const nonoProvider: SandboxProvider = {
 
   async wrapLaunch(launch: SandboxLaunch, ctx: SandboxSpawnContext): Promise<SandboxLaunch> {
     const worktreePath = ctx.worktreePath ?? ctx.cwd;
-    // Independent: a `git rev-parse` subprocess and a DB read. Run them together
-    // so the config read isn't stuck behind the git subprocess on the spawn path.
-    const [resolvedGitDir, profile] = await Promise.all([getMainGitDir(worktreePath), getNonoProfile(ctx.projectPath)]);
-    const mainGitDir = resolvedGitDir ?? path.join(worktreePath, '.git');
+    const [git, profile] = await Promise.all([sandboxGitGrants(ctx), getNonoProfile(ctx.settings)]);
     const cliPath = getCliPath();
     const cliDir = cliPath ? path.dirname(cliPath) : undefined;
     const cacheDir = sandboxCacheDir(ctx.projectPath);
+    const checkout = git && !ctx.worktreePath ? path.dirname(git.gitDir) : null;
+    const guard =
+      checkout && process.platform === 'darwin' && existsSync(path.join(checkout, '.git', 'hooks'))
+        ? await ensureHooksGuardProfile(checkout)
+        : null;
 
     nonoLog.info('wrapping launch under nono', {
       worktreePath,
-      mainGitDir,
+      git,
       apiPort: ctx.apiPort,
       profile: profile.path,
     });
 
     return buildNonoLaunch(getNonoPath(), launch, {
       worktreePath,
-      mainGitDir,
+      git,
       apiPort: ctx.apiPort,
       wrapperDir: getOuijitDir(),
       cliDir,
       cacheDir,
       nonoBinPath: getVendoredNonoPath() ?? undefined,
       profile: profile.path,
+      ...(guard && { extends: [guard] }),
+      // nono refuses a grant for a path that does not exist.
+      readPaths: ctx.readPaths?.filter((dir) => existsSync(dir)),
     });
   },
 };

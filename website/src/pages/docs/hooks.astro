@@ -16,7 +16,11 @@ import Docs from '../../layouts/Docs.astro';
   />
 
   <h2>Lifecycle hooks</h2>
-  <p>Configure these from the kanban column headers or Project Settings.</p>
+  <p>
+    Configure these from the kanban column headers or Project Settings. They run for tasks that open in a
+    terminal. When Chat is on, as it is for new installs, tasks open as chats and run the project's
+    <a href="/docs/chat/">chat hooks</a> instead.
+  </p>
   <table>
     <thead>
       <tr><th>Hook</th><th>When it runs</th><th>Example</th></tr>

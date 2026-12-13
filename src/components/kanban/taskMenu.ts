@@ -1,14 +1,18 @@
-import type { ContextMenuEntry } from '../ui/ContextMenu';
+import type { ContextMenuEntry, ContextMenuItem } from '../ui/ContextMenu';
 import type { SandboxBackendId, SandboxProviderId, TaskStatus, TaskWithWorkspace } from '../../types';
 import { SANDBOX_LABELS } from '../../types';
 import { STATUS_LABELS } from './statusLabels';
+import { trashTasks } from './trashTasks';
 import type { TerminalDisplayState } from '../../stores/terminalDisplay';
-import { useProjectStore } from '../../stores/projectStore';
 import { getProjectConfig, loadTasks } from '../../stores/projectDataStore';
 import { completeTask } from '../../services/taskCompletion';
 import { openTaskInEditor } from '../../services/openInEditor';
 import { FILE_MANAGER_NAME, revealInFileManager } from '../../utils/fileManager';
 import { terminalInstances } from '../terminal/terminalRegistry';
+import { useHomeChatStore } from '../../stores/homeChatStore';
+import { tasksOpenAsChat } from '../../services/chatSettings';
+import type { CardChatSummary } from '../../chat/model';
+import type { TaskSurface } from '../../chat/preferences';
 import {
   openPullRequestInPanel,
   createPullRequestForTask,
@@ -17,10 +21,40 @@ import {
 } from '../../services/githubTaskActions';
 import { openLinearIssueInPanel, unlinkLinearIssue } from '../../services/linearTaskActions';
 
+const CHAT_LABEL_LENGTH = 48;
+
+/** A chat named by the first thing asked in it: its first line, cut at a word to fit a menu. */
+export function chatLabel(text: string): string {
+  const line = text.trim().split('\n')[0];
+  if (line.length <= CHAT_LABEL_LENGTH) return line;
+  const cut = line.slice(0, CHAT_LABEL_LENGTH);
+  const word = cut.lastIndexOf(' ');
+  return word > CHAT_LABEL_LENGTH / 2 ? cut.slice(0, word) : cut;
+}
+
+/** Of a project's card chats, the ones of this task, or of the project alone with null, that no card has open. */
+export function closedChats(chats: CardChatSummary[] | undefined, taskNumber: number | null): CardChatSummary[] {
+  return (chats ?? []).filter((chat) => chat.taskId === taskNumber && !terminalInstances.has(chat.id));
+}
+export function earlierChatsEntry(chats: CardChatSummary[], open: (chat: CardChatSummary) => void): ContextMenuEntry[] {
+  if (chats.length === 0) return [];
+  return [
+    {
+      label: 'Earlier chats',
+      icon: 'clock-counter-clockwise',
+      submenu: chats.map((past) => ({ label: chatLabel(past.firstMessage), onClick: () => open(past) })),
+    },
+  ];
+}
+
 /** Callers supply the handlers and add their own entries around these. */
 export interface TaskMenuActions {
-  /** Resume the task in a new terminal, overriding the continue hook's sandbox. */
+  /** Open the task in that place, as a terminal or a chat by preference, overriding the continue hook's sandbox. */
   openTerminal: (provider: SandboxProviderId) => void;
+  /** Add a new chat, or a plain terminal, in that place beside what the task already has. */
+  openSession?: (surface: TaskSurface, provider: SandboxProviderId) => void;
+  /** The task's chats that are not open as a card, newest first, and how to open one again. */
+  earlierChats?: { chats: CardChatSummary[]; open: (chat: CardChatSummary) => void };
   openEditor: () => void;
   /** Reveal the task's worktree in the OS file manager. */
   openFolder: () => void;
@@ -34,11 +68,54 @@ export interface TaskMenuActions {
   trash: () => void;
 }
 
+function placeIcon(place: SandboxProviderId): string {
+  return place === 'none' ? 'desktop' : 'shield-check';
+}
+
+function inPlace(place: SandboxProviderId): string {
+  return place === 'none' ? 'on Host' : `in ${SANDBOX_LABELS[place]}`;
+}
+
 /**
- * Resume runs the continue hook where the project defaults to; a to-do offers
- * Start instead. "Resume in" names the one other place, or lists every place
- * with the default checked. Either creates the worktree a task has never had;
- * the file manager needs one already on disk.
+ * The places other than the project's default. One place is a row of its
+ * own; more are rows under one. A place offering a single entry is that entry
+ * named with the place, rather than a submenu of one.
+ */
+function placesEntry(
+  places: SandboxProviderId[],
+  sessions: (place: SandboxProviderId) => ContextMenuItem[],
+): ContextMenuEntry {
+  const single = sessions(places[0]).length === 1;
+  if (places.length === 1) {
+    const [place] = places;
+    const capital = inPlace(place).replace(/^./, (c) => c.toUpperCase());
+    if (!single) return { label: capital, icon: placeIcon(place), submenu: sessions(place) };
+    const [only] = sessions(place);
+    return { ...only, label: `${only.label} ${inPlace(place)}`, icon: placeIcon(place) };
+  }
+  if (single) {
+    const label = sessions(places[0])[0].label;
+    return {
+      label: `${label} in`,
+      icon: 'shield-check',
+      submenu: places.map((place) => ({ ...sessions(place)[0], label: SANDBOX_LABELS[place], icon: placeIcon(place) })),
+    };
+  }
+  return {
+    label: places.includes('none') ? 'Elsewhere' : 'In a sandbox',
+    icon: 'shield-check',
+    submenu: places.map((place) => ({
+      label: SANDBOX_LABELS[place],
+      icon: placeIcon(place),
+      submenu: sessions(place),
+    })),
+  };
+}
+
+/**
+ * Open, with New chat and New terminal where chat offers them, in the
+ * project's default place; the other places offer the same behind a row.
+ * From one of the task's own sessions, Open is Open another.
  */
 export function openEntries(
   sandboxProviders: SandboxBackendId[],
@@ -46,29 +123,38 @@ export function openEntries(
   actions: TaskMenuActions,
   projectDefault: SandboxProviderId,
   started = true,
+  opensAsChat = false,
+  another = false,
 ): ContextMenuEntry[] {
-  const verb = started ? 'Resume' : 'Start';
-  const places: SandboxProviderId[] = ['none', ...sandboxProviders];
-  const elsewhere = places.filter((place) => place !== projectDefault);
-  const entries: ContextMenuEntry[] = [
-    { label: verb, icon: 'play', onClick: () => actions.openTerminal(projectDefault) },
-  ];
-  if (elsewhere.length === 1) {
-    const [place] = elsewhere;
-    entries.push({ label: `${verb} in ${SANDBOX_LABELS[place]}`, onClick: () => actions.openTerminal(place) });
-  } else if (elsewhere.length > 1) {
-    entries.push({
-      label: `${verb} in`,
-      submenu: places.map((place) => ({
-        label: SANDBOX_LABELS[place],
-        checked: place === projectDefault,
+  const chat = useHomeChatStore.getState().enabled;
+  const sessions = (place: SandboxProviderId): ContextMenuItem[] => {
+    const list: ContextMenuItem[] = [
+      {
+        label: !started ? 'Start' : another ? 'Open another' : 'Open',
+        icon: 'play',
         onClick: () => actions.openTerminal(place),
-      })),
-    });
-  }
+      },
+    ];
+    const open = actions.openSession;
+    if (chat && open && started) {
+      list.push({ label: 'New chat', icon: 'chat-circle', onClick: () => open('chat', place) });
+      // Open starts a terminal anyway where tasks open in one.
+      if (opensAsChat) {
+        list.push({ label: 'New terminal', icon: 'terminal', onClick: () => open('terminal', place) });
+      }
+    }
+    return list;
+  };
+
+  const entries: ContextMenuEntry[] = sessions(projectDefault);
+  const earlier = actions.earlierChats;
+  if (chat && earlier) entries.push(...earlierChatsEntry(earlier.chats, earlier.open));
+
+  const elsewhere = (['none', ...sandboxProviders] as SandboxProviderId[]).filter((place) => place !== projectDefault);
+  if (elsewhere.length > 0) entries.push(placesEntry(elsewhere, sessions));
   const apps: ContextMenuEntry[] = [{ label: 'Editor', icon: 'code', onClick: actions.openEditor }];
   if (hasWorktree) apps.push({ label: FILE_MANAGER_NAME, icon: 'folder-open', onClick: actions.openFolder });
-  entries.push({ label: 'Open in', submenu: apps });
+  entries.push({ separator: true }, { label: 'Open with', icon: 'arrow-square-out', submenu: apps });
   return entries;
 }
 
@@ -132,6 +218,7 @@ export function moveToEntry(
 ): ContextMenuEntry {
   return {
     label: 'Move to',
+    icon: 'kanban',
     submenu: [
       { label: STATUS_LABELS.todo, onClick: () => actions.setStatus('todo') },
       { label: STATUS_LABELS.in_progress, onClick: () => actions.setStatus('in_progress') },
@@ -151,6 +238,10 @@ export interface TaskMenuContext {
   terminals: TerminalDisplayState[];
   trackers: { github: boolean; linear: boolean };
   openTerminal: (provider: SandboxProviderId) => void;
+  openSession: (surface: TaskSurface, provider: SandboxProviderId) => void;
+  /** The project's task chats, as the chat store lists them. */
+  chats: CardChatSummary[] | undefined;
+  openChat: (chat: CardChatSummary) => void;
   showTerminal: (ptyId: string) => void;
   branchFrom: () => void;
   rename: () => void;
@@ -163,6 +254,8 @@ export function taskEntries(ctx: TaskMenuContext): ContextMenuEntry[] {
 
   const actions: TaskMenuActions = {
     openTerminal: ctx.openTerminal,
+    openSession: ctx.openSession,
+    earlierChats: { chats: closedChats(ctx.chats, task.taskNumber), open: ctx.openChat },
     openEditor: () => void openTaskInEditor(projectPath, task),
     openFolder: () => void revealInFileManager(task.worktreePath!),
     setStatus: async (status) => {
@@ -170,11 +263,7 @@ export function taskEntries(ctx: TaskMenuContext): ContextMenuEntry[] {
       loadTasks(projectPath);
     },
     completeToDone: () => void completeTask({ projectPath, task }),
-    trash: async () => {
-      await window.api.task.trash(projectPath, task.taskNumber);
-      loadTasks(projectPath);
-      useProjectStore.getState().addToast('Task moved to trash', 'success');
-    },
+    trash: () => trashTasks(projectPath, [task.taskNumber]),
   };
   items.push(
     ...openEntries(
@@ -183,6 +272,7 @@ export function taskEntries(ctx: TaskMenuContext): ContextMenuEntry[] {
       actions,
       getProjectConfig(ctx.projectPath)?.defaultSandbox ?? 'none',
       task.status !== 'todo',
+      tasksOpenAsChat(ctx.projectPath),
     ),
   );
 

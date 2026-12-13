@@ -1,0 +1,270 @@
+---
+import iosevkaExtended from '../../../src/assets/fonts/iosevka-extended-regular.woff2?url';
+import { ChatWindowMock } from '../components/release/ChatWindowMock';
+import '../styles/global.css';
+import '../styles/marketing.css';
+
+const chat = [
+  'Orchestrate across research, projects, and tasks to get more done without micromanaging individual agents.',
+];
+
+const also = [
+  'Deleting a task no longer loses anything. Restore it within 30 days, branch and uncommitted work included.',
+  'There are back and forward buttons now, like in a browser.',
+  'Settings are reorganised and easier to find your way around.',
+];
+
+const withCode = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/`([^`]+)`/g, '<code>$1</code>');
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>What's new in 1.12 · Ouijit</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="icon" type="image/png" href="/assets/favicon.png" />
+  <link rel="preload" href={iosevkaExtended} as="font" type="font/woff2" crossorigin />
+  <script is:inline>
+    if (new URLSearchParams(location.search).get('in') === 'hero' || window.self !== window.top) {
+      document.documentElement.dataset.framed = '';
+    }
+    // Following a #fragment inside an iframe also scrolls every page around it.
+    document.addEventListener('click', (event) => {
+      const link = event.target.closest('a[href^="#"]');
+      const target = link && document.getElementById(link.getAttribute('href').slice(1));
+      if (!target) return;
+      event.preventDefault();
+      window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY, behavior: 'smooth' });
+      history.replaceState(null, '', link.getAttribute('href'));
+    });
+  </script>
+</head>
+<body class="marketing rn">
+  <header class="rn-mast">
+    <a class="rn-home" href="/" target="_top" aria-label="Ouijit">
+      <img src="/assets/favicon.svg" alt="" width="18" height="18" />
+    </a>
+    <h1>What's new in <span class="rn-num">1.12</span></h1>
+    <span class="rn-since">Since 1.11.4</span>
+  </header>
+
+  <main class="rn-details">
+    <section class="rn-lead" id="chat">
+      <div class="rn-copy">
+        <h2>Run every task from one chat</h2>
+        {chat.map((t) => <p>{t}</p>)}
+      </div>
+      <div class="rn-desk desk-wash desk-wash--iris">
+        <div class="desk-wash-field" aria-hidden="true"><span class="desk-wash-grain"></span></div>
+        <div class="rn-mock"><ChatWindowMock client:visible /></div>
+      </div>
+    </section>
+
+    <section class="rn-also" id="also">
+      <h2>Also in 1.12</h2>
+      <ul>
+        {also.map((t) => <li set:html={withCode(t)} />)}
+      </ul>
+    </section>
+  </main>
+
+  <footer class="rn-foot">
+    <span data-v="page">1.12 isn’t out yet. This page is unlisted until it ships.</span>
+    <a href="/changelog/" target="_top">Changelog</a>
+  </footer>
+</body>
+</html>
+
+<style>
+  :global(html) {
+    scroll-behavior: smooth;
+  }
+
+  :global(html[data-framed]) [data-v='page'],
+  :global(html:not([data-framed])) [data-v='hero'] {
+    display: none;
+  }
+
+  .rn {
+    --rn-pad: clamp(20px, 4vw, 48px);
+    --rn-max: 1120px;
+    --rn-rule: rgba(255, 255, 255, 0.08);
+    --rn-muted: oklch(74% 0.008 285);
+    padding: 0 var(--rn-pad);
+  }
+
+  .rn-mast,
+  .rn-details,
+  .rn-foot {
+    max-width: var(--rn-max);
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .rn-mast {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 22px 0 14px;
+    border-bottom: 1px solid var(--rn-rule);
+  }
+
+  .rn-home {
+    align-self: center;
+    display: flex;
+    opacity: 0.8;
+    transition: opacity 150ms ease;
+  }
+
+  .rn-home:hover {
+    opacity: 1;
+  }
+
+  .rn-mast h1 {
+    flex: 1;
+    margin: 0;
+    font-size: 1.625rem;
+    letter-spacing: -0.035em;
+  }
+
+  .rn-num {
+    background: linear-gradient(100deg, var(--wash-prism));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .rn-since {
+    font-size: 0.75rem;
+    color: rgba(245, 245, 247, 0.45);
+    white-space: nowrap;
+  }
+
+  .rn p,
+  .rn-also li {
+    margin: 0;
+    color: var(--rn-muted);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+  }
+
+  .rn :global(code) {
+    font-family: 'Iosevka Extended', 'SF Mono', Monaco, Menlo, monospace;
+    font-size: 0.85em;
+    color: #f5f5f7;
+  }
+
+  .rn-lead {
+    display: grid;
+    gap: 28px;
+    padding-top: 28px;
+  }
+
+  .rn-lead h2 {
+    font-family: 'Iosevka Extended', 'SF Mono', Monaco, Menlo, monospace;
+    font-weight: 400;
+    font-size: clamp(1.5rem, 3vw, 2.25rem);
+    letter-spacing: -0.04em;
+    line-height: 1.2;
+    margin: 0 0 14px;
+  }
+
+  .rn-copy p {
+    max-width: 52ch;
+  }
+
+  .rn-copy p:first-of-type {
+    font-size: 1.0625rem;
+    color: #e4e4e8;
+  }
+
+  .rn-copy p + p {
+    margin-top: 12px;
+  }
+
+  .desk-wash--iris {
+    --wash: var(--wash-iris);
+  }
+
+  .rn-desk {
+    position: relative;
+    overflow: hidden;
+    border-radius: 16px;
+  }
+
+  .rn-mock {
+    position: relative;
+    user-select: none;
+  }
+
+  .rn-also {
+    padding-top: 56px;
+  }
+
+  .rn-also h2 {
+    font-family: inherit;
+    font-weight: 600;
+    font-size: 0.9375rem;
+    letter-spacing: -0.01em;
+    margin: 0 0 10px;
+  }
+
+  .rn-also ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-width: 68ch;
+  }
+
+  .rn-also li {
+    padding: 10px 0;
+    border-top: 1px solid var(--rn-rule);
+  }
+
+  .rn-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 72px;
+    padding: 24px 0 40px;
+    border-top: 1px solid var(--rn-rule);
+    font-size: 0.8125rem;
+    color: rgba(245, 245, 247, 0.5);
+  }
+
+  .rn-foot a {
+    color: rgba(245, 245, 247, 0.75);
+  }
+
+  @media (min-width: 900px) {
+    .rn-mast {
+      padding: 56px 0 28px;
+      gap: 16px;
+    }
+
+    .rn-mast h1 {
+      font-size: clamp(2.5rem, 4.4vw, 3.75rem);
+    }
+
+    .rn-home img {
+      width: 24px;
+      height: 24px;
+    }
+
+    .rn-since {
+      font-size: 0.875rem;
+    }
+
+    .rn-lead {
+      gap: 40px;
+      padding-top: 64px;
+    }
+
+    .rn-also {
+      padding-top: 96px;
+    }
+  }
+</style>

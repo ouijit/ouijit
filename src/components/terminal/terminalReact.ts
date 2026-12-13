@@ -1,9 +1,9 @@
 /**
- * OuijitTerminal (React) — encapsulates xterm instance, PTY lifecycle,
- * and display state push to Zustand terminalStore.
+ * OuijitTerminal (React) — one card: its identity, panels, tags and status,
+ * and the session behind its body. The body is a PTY in an xterm, or a chat
+ * session the main process runs.
  *
  * React owns the card chrome (header, tags, git stats, runner panel).
- * This class owns only the xterm viewport and imperative PTY wiring.
  */
 
 import { Terminal as XTerminal } from '@xterm/xterm';
@@ -14,16 +14,25 @@ import { openLinkFromTerminal } from '../../links/terminalLinkOpener';
 import { dropUnmeasuredMouseReports } from './mouseReports';
 import { subscribeTheme } from '../../theme/themeManager';
 import { buildXtermTheme } from '../../theme/xtermTheme';
-import type { PtyId, PtySpawnOptions, DiffDefaults, GitFileStatus, SandboxProviderId } from '../../types';
-import { isActiveSandbox } from '../../types';
+import type {
+  PtyId,
+  PtySpawnOptions,
+  DiffDefaults,
+  GitFileStatus,
+  SandboxBackendId,
+  SandboxPlacement,
+} from '../../types';
+import type { ChatAgentId } from '../../chat/model';
+import type { TaskSurface } from '../../chat/preferences';
+import { placementProvider } from '../../types';
 import { notifyReady, readyBody } from '../../utils/notifications';
 import { generateId } from '../../utils/ids';
 import { useTerminalStore, type TerminalStatus } from '../../stores/terminalStore';
 import { diffBaseSettingKey } from '../../diffSource';
 import { parseOsc133ExitCodes } from './osc133';
-import type { TerminalPanel, RunnerPanel, WebPreviewPanel } from './panelTypes';
+import type { TerminalPanel, RunnerPanel, BrowserPanel } from './panelTypes';
 import { terminalInstances } from './terminalRegistry';
-import type { RegisteredTerminal, RunnerPanelScript } from './terminalTypes';
+import type { AskRunChild, RegisteredTerminal, RunnerPanelScript } from './terminalTypes';
 
 // ── Idle fallback timer constants ────────────────────────────────────
 const IDLE_FALLBACK_MS = 3000;
@@ -35,7 +44,7 @@ export interface TerminalOptions {
   projectPath: string;
   command?: string;
   label: string;
-  sandboxProvider?: SandboxProviderId;
+  sandbox?: SandboxPlacement;
   taskId?: number | null;
   taskPrompt?: string;
   worktreePath?: string;
@@ -51,6 +60,11 @@ export interface TerminalOptions {
    * debuggable in the interactive shell that survives the command.
    */
   closeOnSuccess?: (ptyId: PtyId) => void;
+  surface?: TaskSurface;
+  /** The agent a chat card's conversation belongs to. */
+  chatAgent?: ChatAgentId;
+  /** Called as it is disposed, while its xterm can still be read; its PTY's exit is no longer heard after. */
+  onDispose?: () => void;
 }
 
 /** How long to leave an auto-close terminal visible on success before closing. */
@@ -218,6 +232,7 @@ subscribeTheme(() => {
     for (const child of instance.runnerChildren.values()) {
       child.xterm.options.theme = theme;
     }
+    for (const run of instance.askRuns.values()) if (run.runner) run.runner.xterm.options.theme = theme;
   }
 });
 
@@ -269,6 +284,13 @@ export function setTerminalFontFamily(family: string | null): void {
 export function setTerminalFontSize(size: number | null): void {
   cachedTerminalFontSize = size && Number.isFinite(size) && size > 0 ? size : DEFAULT_TERMINAL_FONT_SIZE;
   applyCachedFontToAll();
+}
+
+/** Zoom pressed in a terminal: a pixel at a time on the Font size setting, every terminal at once. */
+export function zoomTerminalFont(direction: 'in' | 'out' | 'reset'): void {
+  const size = direction === 'reset' ? null : Math.max(6, cachedTerminalFontSize + (direction === 'in' ? 1 : -1));
+  setTerminalFontSize(size);
+  void window.api.globalSettings.set('terminal:font-size', size == null ? '' : String(size));
 }
 
 // ── Git status refresh scheduling ────────────────────────────────────
@@ -387,6 +409,10 @@ export class OuijitTerminal implements RegisteredTerminal {
   readonly projectPath: string;
   command: string | undefined;
   readonly isRunner: boolean;
+  readonly surface: TaskSurface;
+  readonly chatAgent: ChatAgentId | null;
+  /** Set by the mounted chat view, so focusing the card focuses its composer. */
+  chatFocus: (() => void) | null = null;
 
   // ── xterm + viewport ───────────────────────────────────────────────
   readonly xterm: XTerminal;
@@ -406,18 +432,23 @@ export class OuijitTerminal implements RegisteredTerminal {
   tags: string[] = [];
 
   // ── Task/worktree metadata ──────────────────────────────────────────
-  readonly sandboxProvider: SandboxProviderId | undefined;
+  /** A chat card's is its session's, once it has started. */
+  sandbox: SandboxPlacement | undefined;
+  get sandboxProvider(): SandboxBackendId | undefined {
+    return placementProvider(this.sandbox);
+  }
   readonly taskId: number | null;
   readonly taskPrompt?: string;
   worktreePath?: string;
   worktreeBranch?: string;
   mergeTarget?: string;
   private readonly closeOnSuccess: ((ptyId: PtyId) => void) | undefined;
+  private readonly onDispose: (() => void) | undefined;
   /** Guards against scheduling the auto-close timer twice when both the OSC
    *  133;D path and the PTY-exit path fire for the same successful command. */
   private autoCloseScheduled = false;
 
-  // ── Panels (runner / web preview / plan / diff) ────────────────────
+  // ── Panels (runner / browser / plan / diff) ────────────────────
   // An ordered tab list; one is active at a time. Runner/preview/plan can have
   // multiple instances, diff is limited to one.
   panels: TerminalPanel[] = [];
@@ -429,6 +460,7 @@ export class OuijitTerminal implements RegisteredTerminal {
   runnerChildren = new Map<string, OuijitTerminal>();
   /** Guards against double-spawn per runner panel. */
   runnerSpawning = new Set<string>();
+  askRuns = new Map<string, AskRunChild>();
 
   // ── Diff (automatic, header-driven — not a user-managed panel tab) ──
   diffPanelOpen = false;
@@ -464,13 +496,16 @@ export class OuijitTerminal implements RegisteredTerminal {
     this.projectPath = opts.projectPath;
     this.command = opts.command;
     this.isRunner = opts.isRunner ?? false;
-    this.sandboxProvider = opts.sandboxProvider;
+    this.sandbox = opts.sandbox;
     this.taskId = opts.taskId ?? null;
     this.taskPrompt = opts.taskPrompt;
     this.worktreePath = opts.worktreePath;
     this.worktreeBranch = opts.worktreeBranch;
     this.mergeTarget = opts.mergeTarget;
     this.closeOnSuccess = opts.closeOnSuccess;
+    this.onDispose = opts.onDispose;
+    this.surface = opts.surface ?? 'terminal';
+    this.chatAgent = opts.chatAgent ?? null;
     void restoreDiffBase(this);
 
     this.label = opts.label;
@@ -556,8 +591,23 @@ export class OuijitTerminal implements RegisteredTerminal {
    *  that's handled by debouncedResize (via ResizeObserver) which coalesces
    *  rapid layout changes and avoids spurious SIGWINCH to the shell. */
   fit(): void {
-    if (this.covered) return;
+    if (this.covered || this.surface === 'chat') return;
     scrollSafeFit(this.xterm, this.fitAddon);
+  }
+
+  focus(): void {
+    if (this.surface === 'chat') this.chatFocus?.();
+    else this.xterm.focus();
+  }
+
+  /**
+   * Status reported by a chat session's protocol, which needs none of the hook
+   * heuristics. A quiet one is ready without a sound or a notification.
+   */
+  setAgentStatus(status: 'thinking' | 'ready' | 'error', quiet = false): void {
+    this.clearIdleTimer();
+    if (status === 'ready' && !quiet) this.becomeReady();
+    else this.setStatus(status);
   }
 
   /** Suppress PTY resizes during reconnection until layout settles. */
@@ -606,6 +656,18 @@ export class OuijitTerminal implements RegisteredTerminal {
     this.wireExitHandler(opts?.onExit);
     this.wireInputForwarding();
     this.wireResizeObserver();
+  }
+
+  /** Register under a chat session's id. The chat view reads the session itself; nothing is wired here. */
+  bindChat(id: PtyId): void {
+    if (this.disposed) return;
+    if (this.ptyId !== id) {
+      if (terminalInstances.get(this.ptyId) === this) terminalInstances.delete(this.ptyId);
+      useTerminalStore.getState().rekeyTerminal(this.ptyId, id);
+    }
+    this.ptyId = id;
+    terminalInstances.set(id, this);
+    this.bound = true;
   }
 
   async spawnPty(options: PtySpawnOptions): Promise<PtyId | null> {
@@ -686,14 +748,20 @@ export class OuijitTerminal implements RegisteredTerminal {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.onDispose?.();
 
     // Kill all runner children first
     for (const child of this.runnerChildren.values()) child.dispose();
     this.runnerChildren.clear();
     this.runnerSpawning.clear();
+    for (const run of this.askRuns.values()) run.runner?.dispose();
+    this.askRuns.clear();
 
-    // Kill main PTY
-    if (this.ptyId) {
+    // A chat's transcript outlives its card; only the agent process stops.
+    if (this.ptyId && this.surface === 'chat') {
+      void window.api.chat.stop(this.ptyId);
+      this.clearIdleTimer();
+    } else if (this.ptyId) {
       window.api.pty.kill(this.ptyId);
       this.clearIdleTimer();
       this.clearDataThrottle();
@@ -740,8 +808,14 @@ export class OuijitTerminal implements RegisteredTerminal {
     });
   }
 
-  private appendPanel(panel: TerminalPanel, activate = true): void {
-    this.panels = [...this.panels, panel];
+  /** Adds a panel, or puts it where the new tab `replacing` was, open as that tab was. */
+  private appendPanel(panel: TerminalPanel, activate = true, replacing?: string): void {
+    const at = replacing ? this.panels.findIndex((p) => p.id === replacing && p.kind === 'newTab') : -1;
+    if (at === -1) this.panels = [...this.panels, panel];
+    else {
+      this.panels = this.panels.map((p, i) => (i === at ? panel : p));
+      if (this.activePanelId === replacing) this.activePanelId = panel.id;
+    }
     if (activate) {
       this.activePanelId = panel.id;
       this.closeDiffForActivation();
@@ -788,7 +862,7 @@ export class OuijitTerminal implements RegisteredTerminal {
     this.syncPanels();
   }
 
-  addRunnerPanel(script?: RunnerPanelScript | null, activate = true): string {
+  addRunnerPanel(script?: RunnerPanelScript | null, activate = true, replacing?: string): string {
     const id = generateId('panel');
     const panel: RunnerPanel = {
       id,
@@ -798,29 +872,38 @@ export class OuijitTerminal implements RegisteredTerminal {
       command: script?.command ?? null,
       source: script?.source ?? 'script',
       restartIfRunning: script?.restartIfRunning ?? false,
-      ...(isActiveSandbox(script?.sandboxProvider) && { sandboxProvider: script.sandboxProvider }),
+      ...(placementProvider(script?.sandbox) && { sandbox: script!.sandbox }),
       ...(script?.env && { env: script.env }),
       ...(script?.private && { private: true }),
+      ...(script?.shell && { shell: true }),
+      ...(script?.askedBy && { askedBy: script.askedBy }),
+      ...(script?.askId && { askId: script.askId }),
       status: 'idle',
     };
-    this.appendPanel(panel, activate);
+    this.appendPanel(panel, activate, replacing);
     return id;
   }
 
-  addWebPreviewPanel(url: string | null = null, opts?: { activate?: boolean }): string {
+  addBrowserPanel(url: string | null = null, opts?: { activate?: boolean; replacing?: string }): string {
     const id = generateId('panel');
-    const panel: WebPreviewPanel = {
+    const panel: BrowserPanel = {
       id,
-      kind: 'webPreview',
+      kind: 'browser',
       url: url || null,
     };
-    this.appendPanel(panel, opts?.activate ?? true);
+    this.appendPanel(panel, opts?.activate ?? true, opts?.replacing);
     return id;
   }
 
-  addPlanPanel(planPath: string, activate = true): string {
+  addPlanPanel(planPath: string, activate = true, replacing?: string): string {
     const id = generateId('panel');
-    this.appendPanel({ id, kind: 'plan', planPath }, activate);
+    this.appendPanel({ id, kind: 'plan', planPath }, activate, replacing);
+    return id;
+  }
+
+  addNewTabPanel(): string {
+    const id = generateId('panel');
+    this.appendPanel({ id, kind: 'newTab' });
     return id;
   }
 

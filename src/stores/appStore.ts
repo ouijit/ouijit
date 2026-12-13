@@ -15,6 +15,7 @@ export type ProjectPage = 'board' | 'settings' | 'pull-requests' | 'analysis';
 export type Selection =
   | { kind: 'terminal'; stack: string; projectPath: string }
   | { kind: 'page'; projectPath: string; page: ProjectPage }
+  | { kind: 'chat' }
   | { kind: 'app-settings' }
   | { kind: 'none' };
 
@@ -32,7 +33,7 @@ export function joinStack(selection: Selection, projectPath: string, unit: strin
   return stackFrom([...unitsOf(selection.stack), unit]);
 }
 
-function isSettings(selection: Selection): boolean {
+export function isSettings(selection: Selection): boolean {
   return selection.kind === 'app-settings' || (selection.kind === 'page' && selection.page === 'settings');
 }
 
@@ -152,8 +153,34 @@ function persistSelection(selection: Selection): void {
         }
       : selection.kind === 'page'
         ? { type: 'page', path: selection.projectPath, page: selection.page }
-        : { type: selection.kind };
+        : selection.kind === 'chat'
+          ? { type: 'chat' }
+          : { type: selection.kind };
   void window.api.globalSettings.set('lastActiveView', JSON.stringify(view));
+}
+
+/** The view `persistSelection` saved, if what it shows is still there. */
+export function restoredSelection(saved: string | undefined, projects: Project[]): Selection | null {
+  let view: { type?: string; ptyId?: string; stack?: string; path?: string; page?: string };
+  try {
+    view = JSON.parse(saved ?? '');
+  } catch {
+    return null;
+  }
+  if (view.type === 'terminal') {
+    const terminals = useTerminalStore.getState();
+    const [front] = view.stack ? stackMembers(terminals, view.stack) : [];
+    const display = terminals.displayStates[front ?? view.ptyId ?? ''];
+    if (!display) return null;
+    return { kind: 'terminal', stack: front ? view.stack! : stackOf(display), projectPath: display.projectPath };
+  }
+  if (view.type === 'app-settings') return { kind: 'app-settings' };
+  if (view.type === 'chat') return view.page === 'settings' ? { kind: 'app-settings' } : { kind: 'chat' };
+  const path = view.path;
+  if (!path || !projects.some((p) => p.path === path)) return null;
+  const pages = ['board', 'settings', 'pull-requests', 'analysis'] as const;
+  const page = pages.find((p) => p === view.page) ?? 'board';
+  return { kind: 'page', projectPath: path, page };
 }
 
 /**

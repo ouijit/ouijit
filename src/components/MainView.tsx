@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useAppStore, selectIsCloning, type Selection } from '../stores/appStore';
+import { useHomeChatStore } from '../stores/homeChatStore';
 import { useProjectStore } from '../stores/projectStore';
 import { stackMembers, useTerminalStore } from '../stores/terminalStore';
 import { useCanvasStore, persistCanvas } from '../stores/canvasStore';
@@ -9,11 +10,11 @@ import { loadProjectConfig, loadScripts } from '../stores/projectDataStore';
 import { TerminalCardStack } from './terminal/TerminalCardStack';
 import { TerminalCanvas } from './canvas/TerminalCanvas';
 import { KanbanBoard } from './kanban/KanbanBoard';
-import { ProjectSettingsPanel } from './scripts/ProjectSettingsPanel';
 import { PullRequestsPanel } from './github/PullRequestsPanel';
 import { AnalysisPanel } from './analysis/AnalysisPanel';
 import { StandaloneComposerSheet } from './kanban/StandaloneComposerSheet';
-import { GlobalSettingsPanel } from './GlobalSettingsPanel';
+import { SettingsView } from './settings/SettingsView';
+import { HomeChatView } from './chat/HomeChatView';
 import { CloningProjectView } from './CloningProjectView';
 import { ProjectSourceList, openAddProject } from './projectSources';
 import { RecentTasksPanel } from './RecentTasksPanel';
@@ -39,7 +40,7 @@ function selectCanvasNode(projectPath: string, ptyId: string): void {
     useCanvasStore.getState().loadCanvas(projectPath, { ...canvas, nodes });
   }
   const instance = terminalInstances.get(ptyId);
-  if (instance) requestAnimationFrame(() => instance.xterm.focus());
+  if (instance) requestAnimationFrame(() => instance.focus());
 }
 
 /** PR detection and analysis for the project on screen, paused while the window is hidden. */
@@ -154,7 +155,11 @@ function Selected({
   projectPath: string | null;
   onCanvas: boolean;
 }) {
-  if (selection.kind === 'app-settings') return <GlobalSettingsPanel />;
+  const chatEnabled = useHomeChatStore((s) => s.enabled);
+  if (selection.kind === 'app-settings') return <SettingsView projectPath={null} />;
+  if (selection.kind === 'chat' && chatEnabled) {
+    return <HomeChatView />;
+  }
   if (selection.kind === 'terminal') {
     return onCanvas && projectPath ? (
       <TerminalCanvas projectPath={projectPath} />
@@ -172,7 +177,7 @@ function Selected({
           />
         );
       case 'settings':
-        return <ProjectSettingsPanel projectPath={projectPath} />;
+        return <SettingsView projectPath={projectPath} />;
       case 'pull-requests':
         return <PullRequestsPanel projectPath={projectPath} />;
       case 'analysis':
@@ -191,7 +196,7 @@ function NothingSelected() {
 
   return (
     <div
-      className="fixed top-[82px] right-4 bottom-4 z-[100] overflow-visible"
+      className="fixed top-[var(--content-top)] right-4 bottom-4 z-[100] overflow-visible"
       style={{
         left: 'calc(var(--sidebar-offset, 0px) + 16px)',
         transition: 'left 0.2s ease-out, right 0.25s ease, top 0.2s ease',

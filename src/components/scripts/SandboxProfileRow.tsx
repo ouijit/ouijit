@@ -8,10 +8,12 @@ function tildePath(file: string, home: string | null): string {
   return home && file.startsWith(`${home}/`) ? `~${file.slice(home.length)}` : file;
 }
 
-export function SandboxProfileRow({ projectPath }: { projectPath: string }) {
+/** `onChange` runs after another profile is chosen, or the project's own restored. */
+export function SandboxProfileRow({ projectPath, onChange }: { projectPath: string; onChange?: () => void }) {
   const [profile, setProfile] = useState<NonoProfile | null>(null);
   const [home, setHome] = useState<string | null>(null);
-  const status = useProjectConfig(projectPath)?.sandboxStatuses.find((st) => st.providerId === 'nono');
+  const statuses = useProjectConfig(projectPath)?.sandboxStatuses;
+  const status = statuses?.find((st) => st.providerId === 'nono');
 
   useEffect(() => {
     let active = true;
@@ -23,7 +25,8 @@ export function SandboxProfileRow({ projectPath }: { projectPath: string }) {
     return () => {
       active = false;
     };
-  }, [projectPath]);
+    // A reload of the project's config, which a change from the CLI sets off, renews `statuses`.
+  }, [projectPath, statuses]);
 
   const open = async () => {
     const result = await window.api.sandbox.openNonoProfile(projectPath);
@@ -31,9 +34,14 @@ export function SandboxProfileRow({ projectPath }: { projectPath: string }) {
   };
   const choose = async () => {
     const next = await window.api.sandbox.chooseNonoProfile(projectPath);
-    if (next) setProfile(next);
+    if (!next) return;
+    setProfile(next);
+    onChange?.();
   };
-  const reset = async () => setProfile(await window.api.sandbox.resetNonoProfile(projectPath));
+  const reset = async () => {
+    setProfile(await window.api.sandbox.resetNonoProfile(projectPath));
+    onChange?.();
+  };
 
   const unavailable = status && !status.available ? status.detail : undefined;
 
@@ -44,6 +52,11 @@ export function SandboxProfileRow({ projectPath }: { projectPath: string }) {
         <div className="mt-0.5 truncate text-xs text-text-tertiary">
           {unavailable ?? (profile && <code className="font-mono">{tildePath(profile.path, home)}</code>)}
         </div>
+        {!unavailable && (
+          <div className="mt-0.5 text-xs text-text-tertiary">
+            Limits files. The network, your SSH agent and keychain stay open unless the profile closes them.
+          </div>
+        )}
       </div>
       {profile && (
         <>

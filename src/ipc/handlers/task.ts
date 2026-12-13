@@ -1,12 +1,12 @@
 import { typedHandle } from '../helpers';
 import { saveAttachment } from '../../attachments';
 import { createTaskWorktree, createTodoTask, checkTaskWorktree, recoverTaskWorktree } from '../../worktree';
-import { setTaskMergeTarget, setTaskName, setTaskParent } from '../../db';
+import { setTaskMergeTarget, setTaskName, setTaskParent, setTaskSurface } from '../../db';
+import { restoreTask, taskTrashRisk, trashTask } from '../../taskTrash';
 import {
   beginTask,
   setTaskStatusWithHooks,
   reorderTaskWithHooks,
-  trashTaskWithWorktree,
   getTasksWithWorkspaces,
   getTaskWithWorkspace,
   createBranchFromTask,
@@ -29,10 +29,16 @@ export function registerTaskHandlers(): void {
     setTaskStatusWithHooks(projectPath, taskNumber, status),
   );
 
-  typedHandle('task:trash', (projectPath, taskNumber) => trashTaskWithWorktree(projectPath, taskNumber));
+  typedHandle('task:trash', (projectPath, taskNumber) => trashTask(projectPath, taskNumber));
+  typedHandle('task:trash-risk', (projectPath, taskNumber) => taskTrashRisk(projectPath, taskNumber));
+  typedHandle('task:restore', (projectPath, taskNumber) => restoreTask(projectPath, taskNumber));
 
   typedHandle('task:set-merge-target', (projectPath, taskNumber, mergeTarget) =>
     setTaskMergeTarget(projectPath, taskNumber, mergeTarget),
+  );
+
+  typedHandle('task:set-surface', (projectPath, taskNumber, surface) =>
+    setTaskSurface(projectPath, taskNumber, surface),
   );
 
   typedHandle('task:set-name', (projectPath, taskNumber, name) => setTaskName(projectPath, taskNumber, name));

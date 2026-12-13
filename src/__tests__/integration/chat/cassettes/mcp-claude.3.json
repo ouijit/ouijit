@@ -1,0 +1,17 @@
+{
+  "agent": "claude",
+  "version": "2.1.334",
+  "entries": [
+    {
+      "dir": "out",
+      "line": "Removed MCP server added from user config",
+      "t": 111
+    },
+    {
+      "dir": "out",
+      "line": "File modified: __AGENT_CONFIG__/.claude.json",
+      "t": 111
+    }
+  ],
+  "exit": 0
+}

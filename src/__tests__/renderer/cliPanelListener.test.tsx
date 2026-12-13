@@ -8,16 +8,21 @@ import { TERMINAL_READY_WAIT_MS, type CliPanelOp, type CliPanelResponse } from '
 
 type Panel = {
   id: string;
-  kind: 'plan' | 'webPreview' | 'runner';
+  kind: 'plan' | 'browser' | 'runner';
   planPath?: string;
   url?: string;
   scriptName?: string;
   status?: string;
   exitCode?: number;
+  private?: boolean;
+  shell?: boolean;
+  sandbox?: unknown;
+  askedBy?: string;
 };
 
 /** The slice of `OuijitTerminal`'s panel surface the listener drives. */
 class FakeTerminal {
+  projectPath = '/repo';
   panels: Panel[] = [];
   activePanelId: string | null = null;
   runnerChildren = new Map<string, { xterm: Terminal }>();
@@ -33,9 +38,9 @@ class FakeTerminal {
     return this.append({ id: `panel-${this.nextId++}`, kind: 'plan', planPath }, activate);
   }
 
-  addWebPreviewPanel(url: string | null = null, opts?: { activate?: boolean }): string {
+  addBrowserPanel(url: string | null = null, opts?: { activate?: boolean }): string {
     return this.append(
-      { id: `panel-${this.nextId++}`, kind: 'webPreview', url: url ?? undefined },
+      { id: `panel-${this.nextId++}`, kind: 'browser', url: url ?? undefined },
       opts?.activate ?? true,
     );
   }
@@ -96,7 +101,7 @@ describe('CLI panel listener', () => {
 
   afterEach(() => vi.useRealTimers());
 
-  it('adds, lists, and removes panels, activating what it adds', async () => {
+  it('adds panels, activating what it adds, and closes them by id', async () => {
     const term = new FakeTerminal();
     register('pty-home', term);
 
@@ -107,26 +112,21 @@ describe('CLI panel listener', () => {
     });
 
     // A second add of the same file surfaces the panel it already has.
-    await run({ ptyId: 'pty-home', action: 'add', kind: 'preview', value: 'http://localhost:3000' });
+    await run({ ptyId: 'pty-home', action: 'add', kind: 'browser', value: 'http://localhost:3000' });
     await run({ ptyId: 'pty-home', action: 'add', kind: 'markdown', value: '/notes.md' });
     expect(term.panels).toHaveLength(2);
     expect(term.activePanelId).toBe('panel-1');
 
-    // Listing is scoped to the kind asked for.
-    const listed = await run({ ptyId: 'pty-home', action: 'list', kind: 'preview' });
-    expect(listed.panels).toEqual([
-      { id: 'panel-2', kind: 'preview', label: 'localhost:3000', url: 'http://localhost:3000', active: false },
+    // Closing goes by the id a listing gives, whatever the kind.
+    const closed = await run({ ptyId: 'pty-home', action: 'close', value: 'panel-1' });
+    expect(closed.panels).toEqual([
+      { id: 'panel-2', kind: 'browser', label: 'localhost:3000', url: 'http://localhost:3000', active: true },
     ]);
+    expect(term.panels.map((p) => p.kind)).toEqual(['browser']);
 
-    expect(await run({ ptyId: 'pty-home', action: 'remove', kind: 'markdown', value: '/notes.md' })).toEqual({
-      ok: true,
-      panels: [],
-    });
-    expect(term.panels.map((p) => p.kind)).toEqual(['webPreview']);
-
-    const gone = await run({ ptyId: 'pty-home', action: 'remove', kind: 'markdown', value: '/notes.md' });
+    const gone = await run({ ptyId: 'pty-home', action: 'close', value: 'panel-1' });
     expect(gone.ok).toBe(false);
-    expect(gone.error).toContain('/notes.md');
+    expect(gone.error).toContain('panel-1');
   });
 
   it("reads a runner's screen, status and exit code, where any other panel points, and only how a private one ended", async () => {
@@ -146,7 +146,7 @@ describe('CLI panel listener', () => {
 
     expect(await run({ ptyId: 'pty-agent', action: 'read', value: 'panel-r', lines: 1 })).toEqual({
       ok: true,
-      read: { kind: 'runner', text: '  ✗ refresh keeps the session', status: 'error', exitCode: 1 },
+      read: { kind: 'script', text: '  ✗ refresh keeps the session', status: 'error', exitCode: 1 },
     });
     expect(await run({ ptyId: 'pty-agent', action: 'read', value: 'panel-p' })).toEqual({
       ok: true,
@@ -154,11 +154,50 @@ describe('CLI panel listener', () => {
     });
     expect(await run({ ptyId: 'pty-agent', action: 'read', value: 'panel-s' })).toEqual({
       ok: true,
-      read: { kind: 'runner', status: 'success', exitCode: 0, private: true },
+      read: { kind: 'script', status: 'success', exitCode: 0, private: true },
     });
     expect(await run({ ptyId: 'pty-agent', action: 'read', value: 'panel-x' })).toEqual({
       ok: false,
       error: 'No panel panel-x',
+    });
+  });
+
+  it("reads a shell only for a reader in the shell's own sandbox, or the host", async () => {
+    const term = new FakeTerminal();
+    register('pty-agent', term);
+    const screen = new Terminal({ cols: 40, rows: 5, allowProposedApi: true });
+    const written = new Promise<void>((done) => screen.write('$ whoami\r\nme\r\n', done));
+    await vi.advanceTimersByTimeAsync(50);
+    await written;
+    term.panels = [
+      { id: 'panel-host', kind: 'runner', scriptName: 'Shell', shell: true, status: 'running' },
+      { id: 'panel-box', kind: 'runner', scriptName: 'Shell', shell: true, sandbox: 'nono', status: 'running' },
+    ];
+    term.runnerChildren.set('panel-host', { xterm: screen });
+    term.runnerChildren.set('panel-box', { xterm: screen });
+    const inBox = { provider: 'nono' as const, settings: '/repo' };
+
+    const host = await run({ ptyId: 'pty-agent', action: 'read', value: 'panel-host', readerSandbox: inBox });
+    expect(host).toEqual({ ok: false, error: 'The shell panel-host runs outside your sandbox' });
+    const box = await run({ ptyId: 'pty-agent', action: 'read', value: 'panel-box', readerSandbox: inBox });
+    expect(box.read?.text).toContain('me');
+    const other = { provider: 'nono' as const, settings: '/elsewhere' };
+    expect((await run({ ptyId: 'pty-agent', action: 'read', value: 'panel-box', readerSandbox: other })).ok).toBe(
+      false,
+    );
+    expect((await run({ ptyId: 'pty-agent', action: 'read', value: 'panel-host' })).read?.text).toContain('me');
+
+    // One the user opened on its ask, it reads; one opened privately, it learns only how it ended.
+    term.panels[0] = { ...term.panels[0], askedBy: 'pty-agent' };
+    const asked = { ptyId: 'pty-agent', action: 'read' as const, value: 'panel-host', readerSandbox: inBox };
+    expect((await run({ ...asked, readerPtyId: 'pty-agent' })).read?.text).toContain('me');
+    expect((await run({ ...asked, readerPtyId: 'pty-other' })).ok).toBe(false);
+    term.panels[0] = { ...term.panels[0], private: true };
+    expect((await run({ ...asked, readerPtyId: 'pty-agent' })).read).toEqual({
+      kind: 'shell',
+      status: 'running',
+      exitCode: null,
+      private: true,
     });
   });
 

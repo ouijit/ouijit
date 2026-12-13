@@ -40,6 +40,6 @@ test('with nothing selected, the main area offers to resume the last session eve
 
   render(<MainView />);
 
-  expect(await screen.findByRole('button', { name: 'Resume' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Reopen' })).toBeTruthy();
   expect(screen.getByText('No tasks yet.')).toBeTruthy();
 });

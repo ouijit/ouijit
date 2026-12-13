@@ -3,6 +3,7 @@ import { getGlobalSetting, getTaskByNumber, setGlobalSetting } from './db';
 import { getLogger } from './logger';
 import { type OnboardingStorageIO, patchOnboardingState, readOnboardingState } from './onboardingState';
 import { getProjectList } from './projectList';
+import { CHAT_SETTING_KEYS } from './chat/preferences';
 import type { FirstProjectSource } from './types';
 
 const onboardingLog = getLogger().scope('onboarding');
@@ -13,7 +14,7 @@ export const ONBOARDING_TASK_PROMPT = `Welcome to Ouijit. This is a practice tas
 
 Create a file named \`hello.txt\` in the project root containing the text \`hello world\`, then move this task to In Review.
 
-The \`ouijit\` CLI is available in this terminal; use \`ouijit --help\` if you need it.`;
+The \`ouijit\` CLI is available to you; use \`ouijit --help\` if you need it.`;
 
 const io: OnboardingStorageIO = {
   get: getGlobalSetting,
@@ -90,6 +91,20 @@ export async function seedOnboardingTaskIfFirstProject(projectPath: string): Pro
   } catch (error) {
     onboardingLog.error('seed failed unexpectedly', {
       projectPath,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/** A first launch starts with Chat on; anyone who has used Ouijit keeps what they had, Chat off unless they turned it on. */
+export async function enableChatOnFirstLaunch(): Promise<void> {
+  try {
+    if ((await getGlobalSetting(CHAT_SETTING_KEYS.enabled)) !== undefined) return;
+    if ((await getProjectList()).length > 0) return;
+    await setGlobalSetting(CHAT_SETTING_KEYS.enabled, '1');
+    onboardingLog.info('first launch; Chat on');
+  } catch (error) {
+    onboardingLog.error('enableChatOnFirstLaunch failed', {
       error: error instanceof Error ? error.message : String(error),
     });
   }

@@ -2,72 +2,17 @@
  * Editor launching utilities.
  *
  * Uses launch-editor (by Evan You) for editor detection and file:line opening.
- * Handles Electron quirks: GUI apps don't inherit shell PATH, and editor CLIs
- * often live inside app bundles that were never added to PATH.
+ * It finds editors on PATH, which `userEnv` fills in for a windowed launch.
  */
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import launchEditor from 'launch-editor';
 import { getHook } from './db';
 import type { EditorOpenResult } from './types';
 import { getLogger } from './logger';
 
 const editorLog = getLogger().scope('editor');
-
-// ── PATH resolution ─────────────────────────────────────────────────
-
-/** Known macOS app bundles that embed CLI binaries. */
-const MACOS_EDITOR_BIN_DIRS = [
-  '/Applications/Visual Studio Code.app/Contents/Resources/app/bin',
-  '/Applications/Visual Studio Code - Insiders.app/Contents/Resources/app/bin',
-  '/Applications/VSCodium.app/Contents/Resources/app/bin',
-  '/Applications/Cursor.app/Contents/Resources/app/bin',
-  '/Applications/Zed.app/Contents/MacOS',
-];
-
-let pathResolved = false;
-
-/**
- * Ensures process.env.PATH includes the user's login shell PATH and
- * known editor CLI binary directories. Cached after the first call.
- */
-function ensureEditorPath(): void {
-  if (pathResolved) return;
-  pathResolved = true;
-
-  const parts: string[] = [];
-
-  // 1. Resolve the user's login shell PATH
-  try {
-    const sh = process.env.SHELL || '/bin/sh';
-    const resolved = execFileSync(sh, ['-l', '-c', 'printenv PATH'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 5000,
-    }).trim();
-    if (resolved) parts.push(resolved);
-  } catch {
-    /* keep existing PATH */
-  }
-
-  // 2. Prepend known editor bin dirs that exist on disk
-  if (process.platform === 'darwin') {
-    for (const dir of MACOS_EDITOR_BIN_DIRS) {
-      try {
-        if (fs.statSync(dir).isDirectory()) parts.unshift(dir);
-      } catch {
-        /* dir doesn't exist */
-      }
-    }
-  }
-
-  if (parts.length > 0) {
-    const existing = process.env.PATH || '';
-    process.env.PATH = [...parts, existing].join(path.delimiter);
-  }
-}
 
 // ── Public API ──────────────────────────────────────────────────────
 
@@ -85,8 +30,6 @@ export async function openFileInEditor(
   filePath: string,
   line?: number,
 ): Promise<EditorOpenResult> {
-  ensureEditorPath();
-
   const fullPath = path.resolve(workspaceRoot, filePath);
 
   const hook = await getHook(projectPath, 'editor');

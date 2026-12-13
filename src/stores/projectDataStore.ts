@@ -21,6 +21,9 @@ import {
 } from '../types';
 import { useAppStore } from './appStore';
 import { useProjectStore } from './projectStore';
+import { loadCardChats } from './chatStore';
+import { useWorktreeSettingsStore } from './worktreeSettingsStore';
+import { taskOpeningKey, parseTaskOpening, type TaskOpening } from '../chat/preferences';
 
 export interface ProjectConfig {
   sandboxStatuses: SandboxProviderStatus[];
@@ -32,6 +35,7 @@ export interface ProjectConfig {
   /** Where Run and scripts from a terminal's + menu go, when the last one run there was moved off the default. */
   runnerSandbox?: SandboxProviderId;
   sandboxCliAccess: SandboxCliAccess;
+  taskOpening: TaskOpening;
 }
 
 interface ProjectDataState {
@@ -76,6 +80,7 @@ export async function loadTasks(projectPath: string): Promise<void> {
   try {
     const tasks = await window.api.task.getAll(projectPath);
     if (isLatest()) setTasks(projectPath, tasks);
+    void loadCardChats(projectPath);
   } catch (err) {
     if (!isLatest()) return;
     useProjectStore
@@ -87,12 +92,13 @@ export async function loadTasks(projectPath: string): Promise<void> {
 export async function loadProjectConfig(projectPath: string): Promise<void> {
   const isLatest = configLoads.begin(projectPath);
   try {
-    const [statuses, hooks, defaultSandbox, runnerSandbox, sandboxCliAccess] = await Promise.all([
+    const [statuses, hooks, defaultSandbox, runnerSandbox, sandboxCliAccess, taskOpening] = await Promise.all([
       window.api.sandbox.status(projectPath),
       window.api.hooks.get(projectPath),
       window.api.globalSettings.get(defaultSandboxSettingKey(projectPath)),
       window.api.globalSettings.get(runnerSandboxSettingKey(projectPath)),
       window.api.globalSettings.get(sandboxCliAccessSettingKey(projectPath)),
+      window.api.globalSettings.get(taskOpeningKey(projectPath)),
     ]);
     if (!isLatest()) return;
     setConfig(projectPath, {
@@ -102,6 +108,7 @@ export async function loadProjectConfig(projectPath: string): Promise<void> {
       defaultSandbox: isSandboxProviderId(defaultSandbox) ? defaultSandbox : 'none',
       runnerSandbox: isSandboxProviderId(runnerSandbox) ? runnerSandbox : undefined,
       sandboxCliAccess: isSandboxCliAccess(sandboxCliAccess) ? sandboxCliAccess : 'read',
+      taskOpening: parseTaskOpening(taskOpening),
     });
   } catch {
     // Swallowed: with no config the cards render without sandbox and hook
@@ -138,9 +145,18 @@ export function refreshProjectData(projectPath: string, resource: string): void 
   const { configByProject, scriptsByProject } = useProjectDataStore.getState();
   if (resource === 'scripts') {
     if (scriptsByProject[projectPath]) void loadScripts(projectPath);
-  } else if (resource === 'hooks' || resource === 'sandbox') {
+  } else if (
+    resource === 'hooks' ||
+    resource === 'sandbox' ||
+    resource === 'sandbox-settings' ||
+    resource === 'task-opening' ||
+    resource === 'chat-hooks'
+  ) {
     if (configByProject[projectPath]) void loadProjectConfig(projectPath);
-  } else {
+  } else if (resource === 'worktree-settings') {
+    const worktree = useWorktreeSettingsStore.getState();
+    if (worktree.settingsByProject[projectPath]) void worktree.loadFor(projectPath);
+  } else if (resource !== 'project-lenses' && resource !== 'lens-agent' && resource !== 'chat-settings') {
     void loadTasks(projectPath);
   }
 }
@@ -157,6 +173,18 @@ export async function deleteHook(projectPath: string, hookType: HookType): Promi
     const { [hookType]: _deleted, ...hooks } = c.hooks;
     return { hooks };
   });
+}
+
+export async function saveTaskOpening(projectPath: string, taskOpening: TaskOpening): Promise<boolean> {
+  const { success } = await window.api.globalSettings.set(taskOpeningKey(projectPath), JSON.stringify(taskOpening));
+  if (success) patchConfig(projectPath, () => ({ taskOpening }));
+  return success;
+}
+
+/** Loaded first when nothing has, so a project never opened still gets its own. */
+export async function projectTaskOpening(projectPath: string): Promise<TaskOpening> {
+  if (!getProjectConfig(projectPath)) await loadProjectConfig(projectPath);
+  return getProjectConfig(projectPath)?.taskOpening ?? parseTaskOpening(null);
 }
 
 /** Loads the project's config first when nothing has, so a project never opened still gets its own default. */

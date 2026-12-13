@@ -7,7 +7,7 @@
  */
 
 import * as path from 'node:path';
-import { getDatabase, _initTestDatabase } from './database';
+import { getDatabase, isDatabaseOpen, _initTestDatabase } from './database';
 import { ProjectRepo } from './repos/projectRepo';
 import { TaskRepo, type TaskStatus, type TaskRow } from './repos/taskRepo';
 import { HookRepo, type HookType } from './repos/hookRepo';
@@ -18,10 +18,12 @@ import { LinearDraftRepo, type LinearDraftRow } from './repos/linearDraftRepo';
 import { DiffLensRepo, type DiffLensRow } from './repos/diffLensRepo';
 import { worktreeKeyPrefix } from '../lens/subjectKeys';
 import { DiffNoteRepo, type DiffNoteRow } from './repos/diffNoteRepo';
+import { ChatRepo } from './repos/chatRepo';
 import type { ProjectSettings, ScriptHook } from '../projectSettings';
 import type { TaskMetadata } from '../taskTypes';
 import { SANDBOXABLE_HOOK_TYPES, isSandboxProviderId } from '../sandbox/types';
 import { getLogger } from '../logger';
+import { taskEvents } from '../taskEvents';
 
 const dbLog = getLogger().scope('db');
 
@@ -41,6 +43,7 @@ let reviewDraftRepo: ReviewDraftRepo | null = null;
 let linearDraftRepo: LinearDraftRepo | null = null;
 let diffLensRepo: DiffLensRepo | null = null;
 let diffNoteRepo: DiffNoteRepo | null = null;
+let chatRepo: ChatRepo | null = null;
 
 function repos() {
   if (!taskRepo) {
@@ -54,6 +57,7 @@ function repos() {
     linearDraftRepo = new LinearDraftRepo(db);
     diffLensRepo = new DiffLensRepo(db);
     diffNoteRepo = new DiffNoteRepo(db);
+    chatRepo = new ChatRepo(db);
   }
   return {
     projectRepo: projectRepo!,
@@ -65,6 +69,7 @@ function repos() {
     linearDraftRepo: linearDraftRepo!,
     diffLensRepo: diffLensRepo!,
     diffNoteRepo: diffNoteRepo!,
+    chatRepo: chatRepo!,
   };
 }
 
@@ -81,6 +86,7 @@ export function _resetCacheForTesting(): void {
   linearDraftRepo = new LinearDraftRepo(db);
   diffLensRepo = new DiffLensRepo(db);
   diffNoteRepo = new DiffNoteRepo(db);
+  chatRepo = new ChatRepo(db);
 }
 
 // ── Row → TaskMetadata conversion ────────────────────────────────────
@@ -112,6 +118,7 @@ function rowToTask(row: TaskRow): TaskMetadata {
     ...(row.linear_issue_id && { linearIssueId: row.linear_issue_id }),
     ...(row.linear_issue_identifier && { linearIssueIdentifier: row.linear_issue_identifier }),
     ...(row.suggested_branch && { suggestedBranch: row.suggested_branch }),
+    ...(row.surface && { surface: row.surface }),
   };
 }
 
@@ -153,6 +160,75 @@ export async function getTaskByNumber(projectPath: string, taskNumber: number): 
   return row ? rowToTask(row) : null;
 }
 
+export interface TrashedTask extends TaskMetadata {
+  projectPath: string;
+  trashedAt: string;
+  trashedChanges?: string;
+}
+
+function rowToTrashedTask(row: TaskRow): TrashedTask {
+  return {
+    ...rowToTask(row),
+    projectPath: row.project_path,
+    trashedAt: row.trashed_at!,
+    ...(row.trashed_changes && { trashedChanges: row.trashed_changes }),
+  };
+}
+
+export function getTrashedTasks(): TrashedTask[] {
+  return repos().taskRepo.getTrashed().map(rowToTrashedTask);
+}
+
+export function getTrashedTask(projectPath: string, taskNumber: number): TrashedTask | null {
+  const row = repos().taskRepo.getAnyByTaskNumber(projectPath, taskNumber);
+  return row?.trashed_at ? rowToTrashedTask(row) : null;
+}
+
+/** Its chats go to the trash with it. */
+export function markTaskTrashed(projectPath: string, taskNumber: number, changes: string | null): string {
+  const at = new Date().toISOString();
+  const { taskRepo: tr, chatRepo: cr } = repos();
+  getDatabase().transaction(() => {
+    tr.trash(projectPath, taskNumber, at, changes);
+    cr.trashForTask(projectPath, taskNumber, at);
+  })();
+  return at;
+}
+
+export function markTaskRestored(projectPath: string, taskNumber: number): void {
+  const { taskRepo: tr, chatRepo: cr } = repos();
+  getDatabase().transaction(() => {
+    tr.restore(projectPath, taskNumber);
+    cr.restoreForTask(projectPath, taskNumber);
+  })();
+}
+
+export function getProjectTaskPrompts(projectPath: string): (string | null)[] {
+  return repos().taskRepo.getAllPrompts(projectPath);
+}
+
+/** The task whose worktree holds `dir`. Undefined, rather than a throw, until the database is open. */
+export function getTaskHoldingPath(dir: string): { projectPath: string; worktreePath: string } | undefined {
+  if (!isDatabaseOpen()) return undefined;
+  const row = repos().taskRepo.getByWorktreeDir(dir);
+  return row?.worktree_path ? { projectPath: row.project_path, worktreePath: row.worktree_path } : undefined;
+}
+
+export async function setTaskProtectedRefs(
+  projectPath: string,
+  taskNumber: number,
+  refs: Record<string, string>,
+): Promise<void> {
+  repos().taskRepo.updateProtectedRefs(projectPath, taskNumber, JSON.stringify(refs));
+}
+
+/** Undefined for a task started before Ouijit recorded them, and until the database is open. */
+export function getTaskProtectedRefs(projectPath: string, branch: string): Record<string, string> | undefined {
+  if (!isDatabaseOpen()) return undefined;
+  const json = repos().taskRepo.getByBranch(projectPath, branch)?.protected_refs;
+  return json ? (JSON.parse(json) as Record<string, string>) : undefined;
+}
+
 export async function getNextTaskNumber(projectPath: string): Promise<number> {
   ensureProject(projectPath);
   const { taskRepo: tr } = repos();
@@ -181,7 +257,7 @@ export async function createTask(
   const { taskRepo: tr } = repos();
 
   // Idempotent: an existing task is returned rather than replaced.
-  const existing = tr.getByTaskNumber(projectPath, taskNumber);
+  const existing = tr.getAnyByTaskNumber(projectPath, taskNumber);
   if (existing) return rowToTask(existing);
 
   const row = tr.create(projectPath, taskNumber, name, options);
@@ -199,6 +275,7 @@ export async function setTaskStatus(
     if (!row) return { success: false, error: 'Task not found' };
 
     tr.updateStatus(projectPath, taskNumber, status);
+    if (row.status !== status) taskEvents.emit('status', { projectPath, taskNumber, from: row.status, to: status });
     return { success: true };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
@@ -220,6 +297,17 @@ export async function setTaskMergeTarget(
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
   }
+}
+
+export async function setTaskSurface(
+  projectPath: string,
+  taskNumber: number,
+  surface: 'terminal' | 'chat',
+): Promise<{ success: boolean; error?: string }> {
+  const { taskRepo: tr } = repos();
+  if (!tr.getByTaskNumber(projectPath, taskNumber)) return { success: false, error: 'Task not found' };
+  tr.updateSurface(projectPath, taskNumber, surface);
+  return { success: true };
 }
 
 export async function setTaskParent(
@@ -538,8 +626,9 @@ export async function deleteTaskByNumber(
   taskNumber: number,
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const { taskRepo: tr } = repos();
+    const { taskRepo: tr, chatRepo: cr } = repos();
     tr.delete(projectPath, taskNumber);
+    cr.deleteForTask(projectPath, taskNumber);
     return { success: true };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
@@ -558,6 +647,9 @@ export async function reorderTask(
     if (!row) return { success: false, error: 'Task not found' };
 
     tr.reorder(projectPath, taskNumber, newStatus, targetIndex);
+    if (row.status !== newStatus) {
+      taskEvents.emit('status', { projectPath, taskNumber, from: row.status, to: newStatus });
+    }
     return { success: true };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
@@ -704,6 +796,10 @@ export async function setGlobalSetting(key: string, value: string): Promise<{ su
   }
 }
 
+export function deleteGlobalSetting(key: string): void {
+  repos().globalSettingsRepo.delete(key);
+}
+
 // ── Script functions ────────────────────────────────────────────────
 
 export interface Script {
@@ -761,4 +857,10 @@ export async function reorderScripts(projectPath: string, scriptIds: string[]): 
     dbLog.error('failed to reorder scripts', { error: error instanceof Error ? error.message : String(error) });
     return { success: false };
   }
+}
+
+// ── Chat sessions ────────────────────────────────────────────────────
+
+export function getChatRepo(): ChatRepo {
+  return repos().chatRepo;
 }

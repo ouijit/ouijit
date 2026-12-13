@@ -226,14 +226,14 @@ async function smoke(build) {
 
   step("find the task's terminal");
   const terminal = await until('a terminal on the task', () =>
-    cli('terminal', 'list').find((t) => t.projectPath === dirs.repo && t.taskNumber === taskNumber),
+    cli('session', 'list').find((t) => t.projectPath === dirs.repo && t.taskNumber === taskNumber),
   );
 
   step('read the command output back from the terminal');
   let screen = '';
   try {
     await until(`"${TERMINAL_OUTPUT}" in the terminal`, () => {
-      screen = cli('terminal', 'read', terminal.ptyId).text;
+      screen = cli('session', 'read', terminal.sessionId).text;
       return screen.includes(TERMINAL_OUTPUT);
     });
   } catch (err) {
@@ -241,7 +241,7 @@ async function smoke(build) {
   }
 
   step('close the terminal');
-  cli('terminal', 'close', terminal.ptyId);
+  cli('session', 'close', terminal.sessionId);
 
   step('quit the app');
   await quit();
