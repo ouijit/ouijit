@@ -71,6 +71,11 @@ export function renderChatMarkdown(md: string): string {
     ) {
       paragraph.push(lines[i++]);
     }
+    /* A paragraph of nothing but images is a set, as the app's renderer makes it. */
+    if (paragraph.every((text) => /^\s*(!\[[^\]]*\]\([^)\s]+\)\s*)+$/.test(text))) {
+      html.push(`<div class="chat-images">${paragraph.map(inline).join('')}</div>`);
+      continue;
+    }
     html.push(`<p>${paragraph.map(inline).join('<br>')}</p>`);
   }
   return html.join('');

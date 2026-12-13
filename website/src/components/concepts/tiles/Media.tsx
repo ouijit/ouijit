@@ -43,6 +43,7 @@ const woke = (id: string, n: number): ChatFixtureNode => ({
   id,
   notes: [{ kind: 'event', text: `${nameOf(n)} finished its turn` }],
 });
+const SHOTS = ['/assets/screenshots/kanban.png', '/assets/screenshots/chat.png', '/assets/screenshots/diff.png'];
 const STORY: ChatFixtureNode[][] = [
   [ASK_PROMPT, STARTED_ALL, STARTED_SAID],
   [woke('k1', SPAWN), HERO.homeNodes[3]],
@@ -51,7 +52,7 @@ const STORY: ChatFixtureNode[][] = [
     {
       kind: 'said',
       id: 'r4i',
-      text: '**Refresh the README screenshots** is in review: all 9 scenes retaken. The board now shows chats:\n\n![The board, retaken](/assets/screenshots/kanban.png)',
+      text: `**Refresh the README screenshots** is in review. All 9 scenes are retaken; here are the board, a chat and a diff.\n\n![The board](${SHOTS[0]}) ![A chat](${SHOTS[1]}) ![A diff](${SHOTS[2]})`,
     },
   ],
   [
@@ -70,6 +71,13 @@ const DONE_AT: Record<number, number> = { [SPAWN]: 1, [README]: 2, [FLAKY]: 4 };
 
 export function FollowScene() {
   const [beat, setBeat] = useState(0);
+  /* Fetch and decode the story's images before the beat that shows them. */
+  useEffect(() => {
+    for (const src of SHOTS)
+      void Object.assign(new Image(), { src })
+        .decode?.()
+        .catch(() => {});
+  }, []);
   useEffect(() => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setBeat(BEATS.length);
     if (beat >= BEATS.length) return;
@@ -138,11 +146,22 @@ export function FollowScene() {
         fill: 'forwards',
       },
     );
+    /* The caret turns with the fold, from its first frame. It keeps the turn
+       after the press, or the button's own transition would replay it. */
+    const caret = button.querySelector('.transition-transform');
+    const turn = caret?.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(-90deg)' }], {
+      duration: 950,
+      easing: EASE,
+      fill: 'forwards',
+    });
     fold.onfinish = () => {
       button.click();
       fold.cancel();
     };
-    return () => fold.cancel();
+    return () => {
+      fold.cancel();
+      turn?.cancel();
+    };
   }, [beat]);
 
   const following: FollowedFixture[] = FOLLOWED.map((n) => {

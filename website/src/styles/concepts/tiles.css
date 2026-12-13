@@ -988,14 +988,31 @@ body.ct-body {
     -28px 64px 100px -30px rgba(10, 14, 50, 0.5) !important;
 }
 
-/* An image Chat shows inline: a thumbnail in the transcript, not a full-width figure. */
-.ct-follow-panel .chat-markdown img {
+/* Images Chat shows inline, as the app's set of thumbnails in a row under
+   the message. The site's screenshots carry a baked shadow margin, so each is
+   clipped to its window and pulled in by the same amounts: at 140px tall the
+   window is 196 by 122. */
+.ct-follow-panel .chat-markdown .chat-images {
+  display: flex;
+  gap: 6px;
+  margin: 10px 0 2px;
+}
+
+.ct-follow-panel .chat-markdown .chat-images > img {
   display: block;
-  width: 300px;
-  max-width: 100%;
-  margin-top: 8px;
-  border-radius: 8px;
-  border: 1px solid var(--color-border, rgba(127, 127, 127, 0.25));
+  flex: none;
+  /* Both sizes fixed, so the row holds its space before the files arrive. */
+  width: 213.7px;
+  height: 140px;
+  max-width: none;
+  border: none;
+  margin: -6px -8.8px -11.6px -8.8px;
+  clip-path: inset(6px 8.8px 11.6px 8.8px round 7px);
+}
+
+/* Dark windows on the dark chat need a little lift to read as separate. */
+:root[data-theme='dark'] .ct-follow-panel .chat-markdown .chat-images > img {
+  filter: brightness(1.35) contrast(0.96);
 }
 
 .ct-follow-title {
