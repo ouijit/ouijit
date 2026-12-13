@@ -42,9 +42,9 @@ const stays = (cols: number) => [
 
 /* Where tasks come from: icons in a lane left of the field, at these rows. */
 const SOURCES = [
-  { key: 'chat', y: 1.5, svg: chatCircle, view: '0 0 256 256' },
+  { key: 'chat', y: 3.6, svg: chatCircle, view: '0 0 256 256' },
   { key: 'linear', y: 6, svg: linearSvg, view: '0 0 24 24' },
-  { key: 'github', y: 10.5, svg: githubSvg, view: '0 0 24 24' },
+  { key: 'github', y: 8.4, svg: githubSvg, view: '0 0 24 24' },
 ];
 const innerSvg = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)![1].replace(/<title>[\s\S]*?<\/title>|<style>[\s\S]*?<\/style>/g, '');
 

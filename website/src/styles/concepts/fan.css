@@ -128,10 +128,10 @@
 
 .ct-fan-source {
   position: absolute;
-  left: calc(0.6 * var(--pitch) - 9px);
-  top: calc(var(--y) * var(--pitch) - 9px);
-  width: 18px;
-  height: 18px;
+  left: calc(0.6 * var(--pitch) - 11.5px);
+  top: calc(var(--y) * var(--pitch) - 11.5px);
+  width: 23px;
+  height: 23px;
   color: var(--ct-gray);
 }
 
