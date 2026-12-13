@@ -674,10 +674,10 @@ body.ct-body {
   width: 4px;
 }
 
-/* No color but one: the status dots go to the frame's grays. */
+/* Finished dots go to the frame's grays, leaving the app's own colors to
+   work in progress and the card waiting on you. */
 .ct-puck {
   --color-status-ready: #8e8e94;
-  --color-status-thinking: #b4b4ba;
 }
 
 .ct-puck--accent {
@@ -780,7 +780,6 @@ body.ct-body {
 
 :root[data-theme='light'] .ct-puck {
   --color-status-ready: #aaa398;
-  --color-status-thinking: #6f6a63;
   background:
     linear-gradient(140deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.2) 45%, rgba(92, 70, 44, 0.06)),
     #fbfaf7;
@@ -1031,7 +1030,7 @@ body.ct-body {
   mask-image: var(--m);
 }
 
-.ct-plate-frame *,
+.ct-plate-frame *:not(.status-dot-grid > span),
 .ct-plate-frame *::before,
 .ct-plate-frame *::after {
   animation: none !important;

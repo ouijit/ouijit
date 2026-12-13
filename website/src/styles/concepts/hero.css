@@ -112,9 +112,9 @@
   pointer-events: none;
 }
 
-/* The window's spinners and cursors hold still; only the embedded page is
-   live, and it has no timers. */
-.ct-hv *,
+/* The window holds still but for its thinking spinners; the embedded page
+   is live and has no timers. */
+.ct-hv *:not(.status-dot-grid > span),
 .ct-hv *::before,
 .ct-hv *::after {
   animation: none !important;
