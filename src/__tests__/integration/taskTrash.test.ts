@@ -106,7 +106,7 @@ describe('a trashed task', () => {
     git('add README.md', worktree);
     await setDiffFolds(worktree, [
       { id: 'README.md', folded: true, file: 'README.md' },
-      { id: 'docs', folded: true },
+      { id: 'docs/', folded: true },
     ]);
 
     expect(await taskTrashRisk(repoDir, 1)).toEqual({
@@ -148,7 +148,7 @@ describe('a trashed task', () => {
     expect(fs.readFileSync(path.join(worktree, 'README.md'), 'utf8')).toBe('hello, edited\n');
     expect(fs.readFileSync(path.join(worktree, 'new.txt'), 'utf8')).toBe('untracked\n');
     expect(fs.existsSync(path.join(worktree, 'old.txt'))).toBe(false);
-    expect((await foldsInDiff(worktree)).sort()).toEqual(['README.md', 'docs']);
+    expect((await foldsInDiff(worktree)).sort()).toEqual(['README.md', 'docs/']);
     const status = execSync('git status --porcelain', { cwd: worktree, encoding: 'utf8' });
     expect(status.split('\n').filter(Boolean).sort()).toEqual([' D old.txt', ' M README.md', '?? new.txt']);
     expect(git('for-each-ref refs/ouijit/trash')).toBe('');
@@ -179,7 +179,7 @@ describe('a trashed task', () => {
 
   test('deleted for good by hand takes its branch, unmerged commits, diff folds and all', async () => {
     const worktree = await startedTask(1, 'doomed', 2);
-    await setDiffFolds(worktree, [{ id: 'docs', folded: true }]);
+    await setDiffFolds(worktree, [{ id: 'docs/', folded: true }]);
     await trashTask(repoDir, 1);
     expect(await purgeTask(repoDir, 1, { deleteBranch: true })).toEqual({ success: true });
     expect(git('branch --list doomed')).toBe('');

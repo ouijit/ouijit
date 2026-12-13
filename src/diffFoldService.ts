@@ -11,7 +11,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import path from 'node:path';
 import { getDiffFolds, applyDiffFolds, getWorktreeLensGroups } from './db';
 import { parseLens, writingOf, writingOfPart } from './lens/lens';
@@ -75,7 +75,11 @@ async function sweep(
 }
 
 export function foldsInDiff(worktreePath: string): Promise<string[]> {
-  return inTurn(async () => sweep(worktreePath, await liveWritings(worktreePath), hasher(worktreePath)));
+  return inTurn(async () => {
+    // A worktree moved to the trash would read every marked file as deleted.
+    const hashOf = existsSync(worktreePath) ? hasher(worktreePath) : async () => null;
+    return sweep(worktreePath, await liveWritings(worktreePath), hashOf);
+  });
 }
 
 export function setDiffFolds(worktreePath: string, changes: readonly DiffFoldChange[]): Promise<string[]> {

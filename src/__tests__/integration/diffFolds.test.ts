@@ -33,12 +33,16 @@ afterEach(async () => {
 });
 
 describe("what is folded in a worktree's diff", () => {
-  test('a Viewed mark holds until its file changes, and a deleted file stays viewed while deleted', async () => {
+  test('a Viewed mark holds until its file changes, not while its worktree is gone, and a deleted file stays viewed while deleted', async () => {
     await setDiffFolds(tree, [
       { id: 'a.ts', folded: true, file: 'a.ts' },
       { id: 'b.ts', folded: true, file: 'b.ts' },
     ]);
     expect(await folded()).toEqual(['a.ts', 'b.ts']);
+
+    await fs.rename(tree, `${tree}-trashed`);
+    expect(await folded()).toEqual(['a.ts', 'b.ts']);
+    await fs.rename(`${tree}-trashed`, tree);
 
     await write('a.ts', 'export const a = 2;\n');
     expect(await folded()).toEqual(['b.ts']);
@@ -64,14 +68,14 @@ describe("what is folded in a worktree's diff", () => {
 
     await setDiffFolds(tree, [
       { id: part, folded: true },
-      { id: sectionKey(part, 'src'), folded: true },
+      { id: sectionKey(part, 'src/'), folded: true },
       { id: sectionKey(part, 'a.ts'), folded: true, file: 'a.ts' },
       { id: 'b.ts', folded: true, file: 'b.ts' },
-      { id: 'docs', folded: true },
+      { id: 'docs/', folded: true },
     ]);
     await setDiffFolds(tree, [{ id: `${branch}:0`, folded: true }]);
     expect(await folded()).toEqual(
-      [part, sectionKey(part, 'src'), sectionKey(part, 'a.ts'), 'b.ts', 'docs', `${branch}:0`].sort(),
+      [part, sectionKey(part, 'src/'), sectionKey(part, 'a.ts'), 'b.ts', 'docs/', `${branch}:0`].sort(),
     );
 
     // A part mark holds to its file's content like a whole one.
@@ -81,6 +85,6 @@ describe("what is folded in a worktree's diff", () => {
     // Rewritten, the lens starts unfolded; the other comparison's lens and
     // everything outside a lens are untouched.
     await storeLens('Storage, again');
-    expect(await folded()).toEqual(['b.ts', 'docs', `${branch}:0`].sort());
+    expect(await folded()).toEqual(['b.ts', 'docs/', `${branch}:0`].sort());
   });
 });
