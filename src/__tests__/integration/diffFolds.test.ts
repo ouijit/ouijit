@@ -71,6 +71,21 @@ describe("what is folded in a worktree's diff", () => {
     await fs.rm(path.join(tree, 'lib'), { recursive: true });
     await write('lib', 'now a file\n');
     expect(await folded()).toEqual([]);
+
+    // A symlink is its target path, and a file its executable bit too, as git diffs them.
+    await write('twin.ts', 'export const b = 1;\n');
+    await fs.symlink('b.ts', path.join(tree, 'link'));
+    await setDiffFolds(tree, [
+      { id: 'b.ts', folded: true, file: 'b.ts' },
+      { id: 'link', folded: true, file: 'link' },
+    ]);
+    await write('b.ts', 'export const b = 2;\n');
+    await fs.rm(path.join(tree, 'link'));
+    await fs.symlink('twin.ts', path.join(tree, 'link'));
+    await setDiffFolds(tree, [{ id: 'b.ts', folded: true, file: 'b.ts' }]);
+    expect(await folded()).toEqual(['b.ts']);
+    await fs.chmod(path.join(tree, 'b.ts'), 0o755);
+    expect(await folded()).toEqual([]);
   });
 
   test('inside a lens, folds and part marks last as long as that writing of it', async () => {

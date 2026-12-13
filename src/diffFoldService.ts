@@ -12,25 +12,37 @@
 
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
+import { lstat, readlink } from 'node:fs/promises';
 import path from 'node:path';
 import { getDiffFolds, applyDiffFolds, getWorktreeLensGroups } from './db';
 import { parseLens, writingOf, writingOfPart } from './lens/lens';
 import type { DiffFoldChange } from './types';
 
 /**
- * A deleted file is read as its deletion, and a directory (a submodule) as being
- * one, so either hashes like any content. Null when it is unreadable otherwise,
- * which says nothing about whether it changed.
+ * What git diffs: a symlink's target path rather than what it points at, and a
+ * file's executable bit alongside its bytes. A deleted file is read as its
+ * deletion, and a directory (a submodule) as being one, so either hashes like
+ * any content. Null when it is unreadable otherwise, which says nothing about
+ * whether it changed.
  */
 async function contentHash(worktreePath: string, file: string): Promise<string | null> {
-  const hash = createHash('sha1');
+  const at = path.join(worktreePath, file);
   try {
-    for await (const chunk of createReadStream(path.join(worktreePath, file))) hash.update(chunk);
+    const stat = await lstat(at);
+    if (stat.isDirectory()) return 'directory';
+    const hash = createHash('sha1');
+    if (stat.isSymbolicLink()) {
+      hash.update('symlink\0').update(await readlink(at));
+    } else if (stat.isFile()) {
+      hash.update(stat.mode & 0o111 ? 'executable\0' : 'file\0');
+      for await (const chunk of createReadStream(at)) hash.update(chunk);
+    } else {
+      return null;
+    }
     return hash.digest('hex');
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return 'absent';
-    return code === 'EISDIR' ? 'directory' : null;
+    return code === 'ENOENT' || code === 'ENOTDIR' ? 'absent' : null;
   }
 }
 
