@@ -1,23 +1,15 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { UserMessageView } from '../../../ouijit-ui/components/chat/ChatNodes';
 import { ManagedTasks } from '../../../ouijit-ui/components/chat/ManagedTasks';
-import { WaitingCard } from '../../../ouijit-ui/components/chat/Waiting';
 import type { FollowedFixture } from '../../../ouijit-ui/components/chat/types';
-import {
-  MockDiffPanel,
-  MockTabbedPanel,
-  PlanBody,
-  PreviewBody,
-  ShellBody,
-  type PanelTabFixture,
-} from '../../demo/MockPanels';
-import { CHAT_TITLE, HERO, PLAN, PREVIEW, PROJECT, SPAWN, HERO_NUMBERS, FLAKY, nameOf } from '../../demo/heroStories';
+import { MockTabbedPanel, PlanBody, PreviewBody, ShellBody, type PanelTabFixture } from '../../demo/MockPanels';
+import { CHAT_TITLE, PLAN, PREVIEW, PROJECT, HERO_NUMBERS, FLAKY, nameOf } from '../../demo/heroStories';
 
 /**
- * An agent in Ouijit knows the app. Every row is one thing you can ask for:
- * what you say, the command the agent runs to do it, and the piece of the app
- * that answers. All of them are on screen at once, so the range reads at a
- * glance instead of over a playback.
+ * An agent in Ouijit knows the app. Three asks, each reaching further than the
+ * last: one thing opened for you, another agent steered, then a whole board
+ * moved by one sentence. Each row is what you say, what the agent runs, and
+ * the piece of the app that answers.
  */
 interface Phrase {
   say: string;
@@ -80,22 +72,6 @@ const TEST_TAB: PanelTabFixture = {
   body: <ShellBody>{TESTS}</ShellBody>,
 };
 
-/* The fix, from the line above it: the link lands on 403, so that is where the diff is cut. */
-const FIX_FILE = HERO.tasks[SPAWN].diff!.files[0];
-const FIX = {
-  files: [{ ...FIX_FILE, hunks: FIX_FILE.hunks.map((h) => ({ ...h, lines: h.lines.slice(3) })) }],
-};
-
-const STARTED: FollowedFixture[] = HERO_NUMBERS.map((n, i) => ({
-  kind: 'task',
-  key: `t${n}`,
-  name: nameOf(n),
-  project: PROJECT.name,
-  status: 'in_progress',
-  state: 'thinking',
-  usage: { used: [38_000, 52_000, 47_000, 29_000][i], window: 200_000 },
-}));
-
 /* After the compound ask: three tasks moved to review, the one whose tests failed back at work. */
 const SETTLED: FollowedFixture[] = HERO_NUMBERS.map((n, i) => {
   const failed = n === FLAKY;
@@ -121,33 +97,6 @@ const PHRASES: Phrase[] = [
     ),
   },
   {
-    say: 'Run the tests.',
-    runs: ['ouijit panel open script test'],
-    does: (
-      <Piece height={176}>
-        <MockTabbedPanel tabs={[PLAN_TAB, PAGE_TAB, TEST_TAB]} active="test" />
-      </Piece>
-    ),
-  },
-  {
-    say: 'Take me to the fix for the double spawn.',
-    runs: ['ouijit link diff src/services/taskStartService.ts:403'],
-    does: (
-      <Piece height={262} className="ct-phrase-diff">
-        <MockDiffPanel fixture={FIX} compact onClose={() => {}} />
-      </Piece>
-    ),
-  },
-  {
-    say: 'Split the 1.12 list into tasks and start them.',
-    runs: [`ouijit task create-and-start "${nameOf(HERO_NUMBERS[0])}"`],
-    does: (
-      <Piece className="pt-3 pb-1.5">
-        <ManagedTasks items={STARTED} open />
-      </Piece>
-    ),
-  },
-  {
     say: 'Have the cleanup fix check the other tests too.',
     runs: ['ouijit chat send T-14 "Check the other integration tests for the same afterEach."'],
     does: (
@@ -155,22 +104,6 @@ const PHRASES: Phrase[] = [
         <UserMessageView
           text="Check the other integration tests for the same afterEach."
           from={{ name: 'Chat', detail: CHAT_TITLE, chat: true }}
-        />
-      </Piece>
-    ),
-  },
-  {
-    say: 'Install the browsers the tests need.',
-    runs: ['ouijit ask run -- npx playwright install chromium'],
-    does: (
-      <Piece className="p-3">
-        <WaitingCard
-          item={{
-            id: 'ask',
-            asker: nameOf(FLAKY),
-            command: 'npx playwright install chromium',
-            sandboxed: true,
-          }}
         />
       </Piece>
     ),
