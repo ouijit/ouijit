@@ -34,7 +34,7 @@ async function contentHash(worktreePath: string, file: string): Promise<string |
     if (stat.isSymbolicLink()) {
       hash.update('symlink\0').update(await readlink(at));
     } else if (stat.isFile()) {
-      hash.update(stat.mode & 0o111 ? 'executable\0' : 'file\0');
+      hash.update(stat.mode & 0o100 ? 'executable\0' : 'file\0');
       for await (const chunk of createReadStream(at)) hash.update(chunk);
     } else {
       return null;
