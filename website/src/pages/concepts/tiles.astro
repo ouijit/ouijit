@@ -12,14 +12,12 @@ import { PlanColumn, TerminalStack, FollowScene, SandboxScene } from '../../comp
 import { PaletteWide } from '../../components/concepts/tiles/Palette';
 import ReviewPlate from '../../components/concepts/tiles/ReviewPlate.astro';
 import HeroCycler from '../../components/concepts/tiles/HeroCycler.astro';
-import SkinSwitch from '../../components/concepts/tiles/SkinSwitch.astro';
 import CliTile from '../../components/concepts/tiles/CliTile';
 import { darkScopeCss } from '../../components/concepts/tiles/darkScope';
 import '../../styles/global.css';
 import '../../styles/marketing.css';
 import '../../styles/concepts/tiles.css';
 import '../../styles/concepts/hero-variants.css';
-import '../../styles/concepts/relief.css';
 
 const DMG = 'https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-arm64.dmg';
 const inner = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)?.[1] ?? '';
@@ -55,8 +53,6 @@ const TRACKERS = [
       const params = new URLSearchParams(location.search);
       const hero = params.get('hero');
       if (hero) document.documentElement.dataset.hero = hero;
-      const skin = params.get('skin');
-      if (['relief', 'relief-deep', 'raised', 'raised-deep'].includes(skin)) document.documentElement.dataset.skin = skin;
     })();
   </script>
   <style set:html={darkScopeCss('.ct-dark')}></style>
@@ -82,7 +78,7 @@ const TRACKERS = [
         <a class="glass-bevel relative border border-bezel ct-pill ct-pill--ink" href={DMG}>
           <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download
         </a>
-        <a class="glass-bevel relative border border-bezel ct-pill ct-pill--quiet" href="/docs/">Docs</a>
+        <a class="glass-bevel relative border border-bezel ct-pill" href="/docs/">Docs</a>
       </div>
       <p class="ct-fine">Free and open source. No account, no sign-in, no telemetry.</p>
       <div class="ct-platforms">
@@ -169,7 +165,7 @@ const TRACKERS = [
       <CliTile client:visible />
       <p class="ct-copy ct-cli-foot">The <code>ouijit</code> CLI is on the PATH in every terminal the app opens, sandboxed ones included. Tasks, tags, hooks, scripts, drafts, themes, as commands with JSON out.</p>
       <div class="ct-cli-links">
-        <a class="glass-bevel relative border border-bezel ct-pill ct-pill--quiet" href="/docs/cli/">CLI reference →</a>
+        <a class="glass-bevel relative border border-bezel ct-pill" href="/docs/cli/">CLI reference →</a>
       </div>
     </section>
 
@@ -205,8 +201,8 @@ const TRACKERS = [
         <a class="glass-bevel relative border border-bezel ct-pill ct-pill--ink" href={DMG}>
           <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download for macOS
         </a>
-        <a class="glass-bevel relative border border-bezel ct-pill ct-pill--quiet" href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-x64.dmg">Intel</a>
-        <a class="glass-bevel relative border border-bezel ct-pill ct-pill--quiet" href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-linux-x64.zip">Linux</a>
+        <a class="glass-bevel relative border border-bezel ct-pill" href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-x64.dmg">Intel</a>
+        <a class="glass-bevel relative border border-bezel ct-pill" href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-linux-x64.zip">Linux</a>
       </div>
       <p class="ct-fine">Free and open source. No account, no sign-in, no telemetry. <a href="/docs/">Read the docs</a> or the source on <a href="https://github.com/ouijit/ouijit">GitHub</a>.</p>
     </section>
@@ -227,6 +223,5 @@ const TRACKERS = [
     onScroll();
   </script>
   <HeroCycler />
-  <SkinSwitch />
 </body>
 </html>

@@ -2,41 +2,36 @@
    class is prefixed ct- so nothing here reaches the live site's pages. */
 
 :root {
-  --ct-canvas: #ffffff;
-  --ct-tile: #f2f2f3;
-  --ct-ink: #161618;
-  --ct-gray: #7b7b82;
-  --ct-faint: #a6a6ad;
-  --ct-quiet: rgba(0, 0, 0, 0.06);
-  --ct-gap: 6px;
+  --ct-surface: oklch(95% 0.011 78);
+  --ct-hi: rgba(255, 255, 255, 0.75);
+  /* Shadow color as channels from the surface's own hue, so each shadow
+     sets only its alpha; --ct-sa scales them for the darker material. */
+  --ct-shade: 92 70 44;
+  --ct-sa: 1;
+  --ct-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.38 0 0 0 0 0.3 0 0 0 0.08 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --ct-ink: #1b1915;
+  --ct-gray: #69645d;
+  --ct-faint: #a39d94;
+  --ct-quiet: rgb(var(--ct-shade) / 0.07);
+  --ct-gap: 18px;
   --ct-radius: 14px;
   --ct-pad: 64px;
-  --ct-dark-tile: #0b0b0c;
-
-  /* Wallpaper: the app's accent blue with the iris wash's violet and teal. */
-  --ct-wall-base: oklch(82% 0.075 255);
-  --ct-wall-a: oklch(86% 0.07 292);
-  --ct-wall-b: oklch(70% 0.13 252);
-  --ct-wall-c: oklch(86% 0.07 200);
 }
 
 :root[data-theme='dark'] {
-  --ct-canvas: #0b0b0c;
-  --ct-tile: #17171a;
-  --ct-ink: #f2f2f4;
-  --ct-gray: #8b8b92;
-  --ct-faint: #5d5d63;
-  --ct-quiet: rgba(255, 255, 255, 0.08);
-  --ct-dark-tile: #0b0b0c;
-
-  --ct-wall-base: oklch(30% 0.07 262);
-  --ct-wall-a: oklch(36% 0.08 292);
-  --ct-wall-b: oklch(42% 0.13 252);
-  --ct-wall-c: oklch(36% 0.06 205);
+  --ct-surface: oklch(26.5% 0.004 270);
+  --ct-hi: rgba(255, 255, 255, 0.06);
+  --ct-shade: 6 6 8;
+  --ct-sa: 2.6;
+  --ct-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.04 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --ct-ink: #efeeec;
+  --ct-gray: #9c9ba0;
+  --ct-faint: #6a6a6f;
+  --ct-quiet: rgba(255, 255, 255, 0.07);
 }
 
 html {
-  background: var(--ct-canvas);
+  background: var(--ct-surface) var(--ct-grain) 0 0 / 160px;
   color-scheme: light dark;
   scroll-behavior: smooth;
 }
@@ -44,7 +39,7 @@ html {
 body.ct-body {
   margin: 0;
   overflow: auto;
-  background: var(--ct-canvas);
+  background: var(--ct-surface) var(--ct-grain) 0 0 / 160px;
   color: var(--ct-ink);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif;
   font-size: 15px;
@@ -69,10 +64,10 @@ body.ct-body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: color-mix(in srgb, var(--ct-canvas) 78%, transparent);
+  background: color-mix(in srgb, var(--ct-surface) 78%, transparent);
   backdrop-filter: saturate(1.6) blur(18px);
   -webkit-backdrop-filter: saturate(1.6) blur(18px);
-  border-bottom: 1px solid var(--ct-quiet);
+  box-shadow: 0 6px 24px -10px rgb(var(--ct-shade) / calc(0.25 * var(--ct-sa)));
   transform: translateY(-100%);
   transition: transform 260ms ease;
 }
@@ -119,25 +114,42 @@ body.ct-body {
   overflow: hidden;
   isolation: isolate;
   border-radius: var(--ct-radius);
-  background: var(--ct-tile);
+  background: var(--ct-surface);
   padding: var(--ct-pad);
   min-width: 0;
 }
 
+/* Copy sits flush on the surface; only the product screens (ct-recess, and
+   the media beside the ⌘K and sandbox copy) are cards, lifted off it. */
+.ct-tile:not(.ct-recess) {
+  background: transparent;
+  border-color: transparent;
+}
+
+.ct-tile:not(.ct-recess)::before {
+  content: none;
+}
+
+.ct-recess,
+.ct-crop .ct-crop-media {
+  border-radius: var(--ct-radius);
+  box-shadow:
+    0 1.4px 2.8px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
+    4.2px 8.4px 22.4px -4.2px rgb(var(--ct-shade) / calc(0.2 * var(--ct-sa)));
+}
+
 .ct-tile--dark {
-  background: var(--ct-dark-tile);
   color: #f2f2f4;
   --ct-ink: #f2f2f4;
   --ct-gray: #85858c;
   --ct-quiet: rgba(255, 255, 255, 0.08);
 }
 
-.ct-wall {
-  background-color: var(--ct-wall-base);
-  background-image:
-    radial-gradient(60% 55% at 12% 8%, var(--ct-wall-a), transparent 70%),
-    radial-gradient(55% 60% at 78% 30%, var(--ct-wall-b), transparent 72%),
-    radial-gradient(70% 55% at 45% 105%, var(--ct-wall-c), transparent 70%);
+.ct-recess.ct-wall,
+.ct-crop .ct-crop-media {
+  background-color: var(--ct-surface);
+  background-image: var(--ct-grain);
+  background-size: 160px;
 }
 
 .ct-wall::after {
@@ -223,12 +235,29 @@ body.ct-body {
   gap: 7px;
   height: 42px;
   padding: 0 19px;
-  border-radius: 999px;
+  border-radius: var(--ct-radius);
+  background-color: var(--ct-surface);
   font-size: 16px;
   font-weight: 500;
   letter-spacing: -0.015em;
   white-space: nowrap;
-  transition: opacity 150ms ease, background 150ms ease;
+  color: var(--ct-ink) !important;
+  box-shadow:
+    0 1px 2px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
+    3px 6px 16px -3px rgb(var(--ct-shade) / calc(0.22 * var(--ct-sa))),
+    -2px -3px 10px -2px var(--ct-hi);
+  transition: box-shadow 120ms ease, transform 120ms ease;
+}
+
+:root[data-theme='dark'] .ct-pill:not(.ct-pill--ink) {
+  background-color: oklch(30% 0.004 270);
+}
+
+.ct-pill:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 1px 2px 5px rgb(var(--ct-shade) / calc(0.2 * var(--ct-sa))),
+    0 0 1px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa)));
 }
 
 .ct-pill svg {
@@ -237,21 +266,14 @@ body.ct-body {
 }
 
 .ct-pill--ink {
-  background: var(--ct-ink);
-  color: var(--ct-canvas) !important;
+  background-color: var(--color-accent);
+  color: var(--color-accent-ink) !important;
 }
 
-.ct-pill--ink:hover {
-  opacity: 0.86;
-}
-
-.ct-pill--quiet {
-  background: var(--ct-quiet);
-  color: var(--ct-gray) !important;
-}
-
-.ct-pill--quiet:hover {
-  color: var(--ct-ink) !important;
+.ct-pill--ink:active {
+  box-shadow:
+    inset 1px 2px 5px rgba(0, 0, 0, 0.28),
+    0 0 1px rgb(var(--ct-shade) / 0.2);
 }
 
 .ct-pill--sm {
@@ -294,11 +316,6 @@ body.ct-body {
   filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.14));
 }
 
-:root[data-theme='dark'] .ct-app-icon {
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-  outline: 1px solid rgba(255, 255, 255, 0.12);
-  outline-offset: -1px;
-}
 
 .ct-fine {
   margin: 22px 0 0;
@@ -789,9 +806,9 @@ body.ct-body {
   --bf: 3.5px;
   --vs: 1;
 
-  --bd: oklch(86% 0.05 206);
-  --bd-lit: oklch(96% 0.018 205);
-  --bd-deep: oklch(60% 0.08 212);
+  --bd: var(--ct-surface);
+  --bd-lit: oklch(97% 0.008 78);
+  --bd-deep: oklch(55% 0.035 64);
   --ct-cast: color-mix(in oklab, color-mix(in oklab, var(--bd-deep), #000 45%) 46%, transparent);
   --ct-cast-far: color-mix(in oklab, color-mix(in oklab, var(--bd-deep), #000 30%) 22%, transparent);
   --ct-contact: color-mix(in oklab, color-mix(in oklab, var(--bd-deep), #000 60%) 55%, transparent);
@@ -802,9 +819,8 @@ body.ct-body {
 }
 
 :root[data-theme='dark'] .ct-review-plate {
-  --bd: oklch(27% 0.05 212);
-  --bd-lit: oklch(40% 0.065 208);
-  --bd-deep: oklch(10% 0.02 215);
+  --bd-lit: oklch(30% 0.004 270);
+  --bd-deep: oklch(8% 0.004 270);
   --ct-cast: rgba(0, 0, 0, 0.62);
   --ct-cast-far: rgba(0, 0, 0, 0.4);
   --ct-contact: rgba(0, 0, 0, 0.75);
@@ -1022,7 +1038,6 @@ body.ct-body {
 
 :root[data-theme='dark'] .ct-cli-tile {
   --ct-cli-dot: rgba(255, 255, 255, 0.07);
-  background-color: #111112;
 }
 
 .ct-cli-head {
@@ -1188,8 +1203,12 @@ body.ct-body {
 
 .ct-crop-media {
   position: absolute;
-  top: 72px;
+  top: 24px;
+  right: 0;
+  bottom: 24px;
   left: 44%;
+  overflow: hidden;
+  padding: 48px 0 0 44px;
   pointer-events: none;
 }
 
@@ -1377,11 +1396,10 @@ body.ct-body {
   }
   .ct-crop-media {
     position: relative;
-    top: auto;
-    left: auto;
+    inset: auto;
     height: 380px;
-    margin: 40px calc(-1 * var(--ct-pad)) calc(-1 * var(--ct-pad)) 0;
-    overflow: hidden;
+    margin: 32px calc(-1 * var(--ct-pad)) 0;
+    padding: 32px 0 0 28px;
   }
   .ct-palette .ct-crop-media > *,
   .ct-sandbox .ct-crop-media > * {
