@@ -25,6 +25,8 @@ interface Props {
   skin?: 'legacy' | 'tiles';
   /** End the page with the download row. */
   closing?: boolean;
+  /** The homepage: the bar stays hidden until the hero has scrolled past, and its logo returns to the top. */
+  home?: boolean;
 }
 
 const {
@@ -37,6 +39,7 @@ const {
   published,
   skin = 'legacy',
   closing = false,
+  home = false,
 } = Astro.props;
 const hasWriting = (await listPosts()).length > 0;
 
@@ -84,8 +87,8 @@ const ogImage = new URL(image, Astro.site ?? 'https://ouijit.com').toString();
   {skin === 'tiles' && <ThemeHead />}
 </head>
 {skin === 'tiles' ? (
-  <body class="ct-body">
-    <SiteBar />
+  <body class="ct-body" id={home ? 'top' : undefined}>
+    {home ? <SiteBar reveal home="#top" /> : <SiteBar />}
     <slot />
     {closing && <div class="ct-grid"><Closing /></div>}
     <SiteFoot />

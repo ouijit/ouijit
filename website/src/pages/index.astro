@@ -1,14 +1,28 @@
 ---
 import Site from '../layouts/Site.astro';
-import DownloadButtons from '../components/home/DownloadButtons.astro';
-import HomeDemoScene from '../components/demo/HomeDemoScene.tsx';
-import Harnesses from '../components/home/Harnesses.astro';
-import Plan from '../components/home/Plan.astro';
-import Build from '../components/home/Build.astro';
-import Following from '../components/home/Following.astro';
-import Review from '../components/home/Review.astro';
-import Extras from '../components/home/Extras.astro';
-import Cta from '../components/home/Cta.astro';
+import appleLogo from '@phosphor-icons/core/assets/regular/apple-logo.svg?raw';
+import linuxLogo from '@phosphor-icons/core/assets/regular/linux-logo.svg?raw';
+import arrowDown from '@phosphor-icons/core/assets/bold/arrow-down-bold.svg?raw';
+import githubLogo from '@phosphor-icons/core/assets/regular/github-logo.svg?raw';
+import Showpiece from '../components/concepts/tiles/Showpiece.astro';
+import { FollowScene } from '../components/concepts/tiles/Media';
+import ReviewPlate from '../components/concepts/tiles/ReviewPlate.astro';
+import Badge from '../components/site/Badge.astro';
+import Closing from '../components/site/Closing.astro';
+import { DMG, LINUX_ZIP, inner } from '../components/site/downloads';
+import Hero from '../components/concepts/tiles/Hero.astro';
+import Fan from '../components/concepts/tiles/Fan.astro';
+import BridgeTile from '../components/concepts/tiles/BridgeTile';
+import '../styles/concepts/tiles.css';
+import '../styles/concepts/hero.css';
+import '../styles/concepts/fan.css';
+
+
+
+const TRACKERS = [
+  { name: 'GitHub', logo: '/assets/trackers/github.svg', href: 'https://github.com' },
+  { name: 'Linear', logo: '/assets/trackers/linear.svg', href: 'https://linear.app' },
+];
 
 const softwareSchema = {
   '@context': 'https://schema.org',
@@ -50,39 +64,86 @@ const softwareSchema = {
   sameAs: ['https://github.com/ouijit/ouijit'],
 };
 ---
-<Site>
-  <script is:inline>document.documentElement.classList.add('js');</script>
+<Site
+  skin="tiles"
+  home
+  title="Ouijit · Hyperproductive with coding agents"
+  socialTitle="Ouijit makes you hyperproductive with agents"
+>
   <script type="application/ld+json" set:html={JSON.stringify(softwareSchema)} />
 
-  <section class="hero hero--home">
-    <h1 data-reveal>Command coding agents <span class="hero-dim">on your terms.</span></h1>
-    <div data-reveal style="--reveal-delay: 180ms">
-      <DownloadButtons />
-    </div>
-    <p class="hero-fine-print" data-reveal style="--reveal-delay: 260ms">Free and open source. No account, no sign-in, no telemetry.</p>
-  </section>
+  <main class="ct-grid">
+    <!-- Hero -->
+    <section class="glass-bevel relative border border-bezel ct-tile ct-span-6 ct-hero-copy">
+      <Badge />
+      <h1 class="ct-h1">Ouijit makes you hyperproductive with&nbsp;agents</h1>
+      <div class="ct-actions">
+        <a class="glass-bevel relative border border-bezel ct-pill ct-pill--ink" href={DMG}>
+          <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download
+        </a>
+        <a class="glass-bevel relative border border-bezel ct-pill" href="https://github.com/ouijit/ouijit">
+          <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(githubLogo)} />Star on GitHub
+        </a>
+      </div>
+      <p class="ct-fine">Free and open source. No account, no sign-in, no telemetry.</p>
+      <div class="ct-platforms">
+        <a href={DMG} title="macOS, Apple Silicon"><svg viewBox="0 0 256 256" fill="currentColor" set:html={inner(appleLogo)} /></a>
+        <a href={LINUX_ZIP} title="Linux x64"><svg viewBox="0 0 256 256" fill="currentColor" set:html={inner(linuxLogo)} /></a>
+      </div>
+    </section>
 
-  <section class="hero-scene">
-    <HomeDemoScene client:visible />
-  </section>
+    <Hero />
 
-  <Plan />
+    <!-- Plan: the showpiece -->
+    <Showpiece copy="Agents that know their task, environment, and the broader context of your work deliver better results." tail="Ouijit makes that happen." />
 
-  <Build />
+    <!-- Plan and build -->
+    <Fan />
 
-  <Following />
+    <!-- Follow -->
+    <section class="glass-bevel relative border border-bezel ct-tile ct-span-5 ct-text">
+      <p class="ct-copy ct-copy--lg"><strong>Follow from one place.</strong> Chat follows every task it starts. When one finishes a turn or is waiting on you, Chat tells you what changed, so you can leave the tabs alone.</p>
+      <div class="ct-points ct-points--stack">
+        <p><strong>Approve what leaves the sandbox.</strong> An agent that needs a command run outside its sandbox shows you the exact command in the chat and waits.</p>
+        <p><strong>Talk to any task directly.</strong> Every task is its own chat with its agent. Open one to change course, or switch it to a terminal running the agent’s own CLI.</p>
+      </div>
+    </section>
+    <section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-span-7 ct-wall ct-follow" aria-hidden="true">
+      <div class="ct-follow-frame"><FollowScene client:visible /></div>
+    </section>
 
-  <Review />
+    <!-- Review -->
+    <ReviewPlate />
+    <section class="glass-bevel relative border border-bezel ct-tile ct-span-4 ct-text">
+      <p class="ct-copy ct-copy--lg"><strong>Review in depth.</strong> Files that change often and are complicated are marked as hotspots on the diff you’re reviewing, read from the repository’s own history.</p>
+      <div class="ct-points ct-points--stack">
+        <p><strong>Leave notes for your agent.</strong> Write a note on any line of the diff, then send them all straight to the task’s agent.</p>
+        <p><strong>View diffs and PRs through a new lens.</strong> Keep an instruction like ‘lead with the decision, mechanical churn last’, and an agent regroups any diff into named parts.</p>
+      </div>
+    </section>
 
-  <Extras />
+    <!-- Agents know Ouijit -->
+    <section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-span-12 ct-bridge-tile">
+      <p class="ct-copy ct-copy--lg ct-bridge-lede"><strong>An extra set of hands, or a hundred.</strong> In Ouijit an agent isn’t confined to its chat. It can reach the whole app: start tasks and steer the agents on them, open a page or a script beside you, take you to the exact line. Every agent starts knowing how, in any harness.</p>
+      <BridgeTile client:idle />
+      <div class="ct-cli-links">
+        <a class="glass-bevel relative border border-bezel ct-pill" href="/docs/cli/">CLI reference →</a>
+      </div>
+    </section>
 
-  <Harnesses />
-
-
-  <Cta />
+    <Closing />
+  </main>
 
   <script>
-    import { initHomeChrome } from '../scripts/homeChrome';
-    initHomeChrome();
+    /* The Follow window is drawn at one size; scale it down to fit whatever frame it is given. */
+    const fitFollow = (el: HTMLElement) => {
+      const { width, height } = el.getBoundingClientRect();
+      el.style.setProperty('--fz', Math.min(1, width / 730, height / 830).toFixed(3));
+    };
+    const followRo = new ResizeObserver((entries) => entries.forEach((e) => fitFollow(e.target as HTMLElement)));
+    document.querySelectorAll<HTMLElement>('.ct-follow-frame').forEach((f) => {
+      fitFollow(f);
+      followRo.observe(f);
+    });
   </script>
 </Site>
