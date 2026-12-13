@@ -19,7 +19,9 @@ export function useDiffFolds(worktreePath: string, revision: string) {
     const ticket = ++latest.current;
     try {
       const next = await request;
-      if (ticket === latest.current) setFolded(new Set(next));
+      if (ticket !== latest.current) return;
+      foldedRef.current = new Set(next);
+      setFolded(foldedRef.current);
     } catch {
       // The diff is still readable without them.
     }
@@ -32,7 +34,13 @@ export function useDiffFolds(worktreePath: string, revision: string) {
 
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   useEffect(() => {
-    void apply(window.api.diffFolds.list(worktreePath)).then(() => setLoadedFor(worktreePath));
+    let current = true;
+    void apply(window.api.diffFolds.list(worktreePath)).then(() => {
+      if (current) setLoadedFor(worktreePath);
+    });
+    return () => {
+      current = false;
+    };
   }, [apply, worktreePath, revision]);
 
   const change = useCallback(

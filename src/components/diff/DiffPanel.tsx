@@ -34,7 +34,7 @@ import { LensedFileList } from './LensedFileList';
 import { LensDialog } from '../dialogs/LensDialog';
 import { anchorKey, anchorStart, blockAt, composingAt, describeAnchor, type DiffLineAnchor } from '../../diffAnchor';
 import { MAX_DIFF_FILES, diffShape, diffSubject, filesInDiff, baseToReadAgainst } from '../../diffSource';
-import { partHolding, type ResolvedSlice } from '../../lens/lens';
+import { partHolding, sectionKey, type ResolvedSlice } from '../../lens/lens';
 import { partsOfFile, viewedChanges } from '../../github/viewedSections';
 import type { DiffLensTarget } from '../../lens/worktreeSubject';
 import { useAnalysisSignals } from '../../hooks/useAnalysisSignals';
@@ -187,8 +187,13 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
       const holding = part
         ? [part]
         : (shown ?? []).filter((group) => group.slices.some((slice) => slice.path === path)).map((group) => group.id);
-      const ids = [path, ...(partsOfFile(shown).get(path) ?? []), ...holding];
-      change((folded) => ids.filter((id) => folded.has(id)).map((id) => ({ id, folded: false })));
+      const siblings = partsOfFile(shown).get(path) ?? [];
+      change((folded) => {
+        const unread = part
+          ? viewedChanges(folded, path, siblings, sectionKey(part, path), false)
+          : [path, ...siblings].filter((id) => folded.has(id)).map((id) => ({ id, folded: false }));
+        return [...unread, ...holding.filter((id) => folded.has(id)).map((id) => ({ id, folded: false }))];
+      });
       scrollToFile(path, part, within);
     },
     [change, scrollToFile],
