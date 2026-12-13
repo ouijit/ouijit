@@ -1390,7 +1390,11 @@ body.ct-body {
   position: absolute;
   --k: 1;
   --tilt: 0deg;
-  transform: translate(calc(var(--px, 0) * var(--k) * 9px), calc(var(--py, 0) * var(--k) * 7px)) rotate(var(--tilt));
+  transform: translate(
+      calc(var(--px, 0) * var(--k) * 9px),
+      calc(var(--py, 0) * var(--k) * 7px - var(--sy, 0) * var(--k) * 16px)
+    )
+    rotate(var(--tilt));
 }
 
 .ct-plate-dof--soft .ct-pinned,
