@@ -33,7 +33,7 @@ const COLUMNS: { status: TaskStatus; label: string; pucks: Puck[] }[] = [
         name: 'Fix the flaky worktree cleanup test',
         activity: 'Running npx vitest run worktree',
         status: 'thinking',
-        then: { activity: '30 of 30 runs pass', status: 'ready' },
+        then: { activity: 'Running it 30 times to be sure', status: 'thinking' },
       },
       {
         n: 15,
