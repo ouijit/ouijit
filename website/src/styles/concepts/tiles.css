@@ -1055,7 +1055,7 @@ body.ct-body {
 .ct-review-plate {
   padding: 0;
   min-height: 620px;
-  --cx: 40%;
+  --cx: 51%;
   --cy: 37%;
   --rx: 10deg;
   --rz: -12deg;
@@ -1191,7 +1191,7 @@ body.ct-body {
 
 .ct-review-sheet {
   position: relative;
-  width: 760px;
+  width: 1040px;
 }
 
 .ct-sheet {
@@ -1274,8 +1274,8 @@ body.ct-body {
 }
 
 .ct-pinned--hot {
-  top: 700px;
-  left: 470px;
+  top: 690px;
+  left: 690px;
   transform: rotate(2.5deg);
 }
 
