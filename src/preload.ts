@@ -555,8 +555,7 @@ contextBridge.exposeInMainWorld('api', {
 
   diffFolds: {
     list: (worktreePath: string) => typedInvoke('diff-folds:list', worktreePath),
-    set: (worktreePath: string, changes: DiffFoldChange[], lens?: string) =>
-      typedInvoke('diff-folds:set', worktreePath, changes, lens),
+    set: (worktreePath: string, changes: DiffFoldChange[]) => typedInvoke('diff-folds:set', worktreePath, changes),
   },
 
   analysis: {

@@ -592,12 +592,12 @@ export async function getDiffFolds(worktreePath: string): Promise<DiffFoldRow[]>
   return repos().diffFoldRepo.getForWorktree(worktreePath);
 }
 
-export async function saveDiffFolds(rows: readonly DiffFoldRow[]): Promise<void> {
-  repos().diffFoldRepo.save(rows);
-}
-
-export async function deleteDiffFolds(worktreePath: string, ids: readonly string[]): Promise<void> {
-  repos().diffFoldRepo.delete(worktreePath, ids);
+export async function applyDiffFolds(
+  worktreePath: string,
+  removed: readonly string[],
+  added: readonly DiffFoldRow[],
+): Promise<void> {
+  repos().diffFoldRepo.apply(worktreePath, removed, added);
 }
 
 export async function clearDiffFolds(worktreePath: string): Promise<void> {

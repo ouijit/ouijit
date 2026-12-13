@@ -34,9 +34,8 @@ import { LensedFileList } from './LensedFileList';
 import { LensDialog } from '../dialogs/LensDialog';
 import { anchorKey, anchorStart, blockAt, composingAt, describeAnchor, type DiffLineAnchor } from '../../diffAnchor';
 import { MAX_DIFF_FILES, diffShape, diffSubject, filesInDiff, baseToReadAgainst } from '../../diffSource';
-import { partHolding, sectionKey, writingOfPart, type ResolvedSlice } from '../../lens/lens';
-import { markSection } from '../../github/viewedSections';
-import { toggleIn } from '../../utils/toggleIn';
+import { partHolding, type ResolvedSlice } from '../../lens/lens';
+import { partsOfFile, viewedChanges } from '../../github/viewedSections';
 import type { DiffLensTarget } from '../../lens/worktreeSubject';
 import { useAnalysisSignals } from '../../hooks/useAnalysisSignals';
 import { AnalysisChip, AnalysisRailDot, worthAChip } from './AnalysisChip';
@@ -93,8 +92,6 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
   // Keyed by worktree, not by panel or session, so notes survive the panel
   // being closed and reopened mid-review.
   const notes = useDiffNotes(gitPath, filesFingerprint);
-  // Viewed marks by path, or by section for one part of a split file; lens parts
-  // by group id; folders by path, under their part's id inside a lens.
   const { folded, change } = useDiffFolds(gitPath, filesFingerprint);
 
   // Against the project repo, not the worktree: the history is shared, and
@@ -285,40 +282,22 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
   const revealing = useLensReveal(lens.landed, contentRef);
   const sliceFor = useDiffSlices();
 
-  /** Marking one part read has to know the file's other parts: once all are marked, the file is. */
-  const parts = useMemo(() => {
-    const ofFile = new Map<string, string[]>();
-    const fileOf = new Map<string, string>();
-    for (const group of lens.shown ?? []) {
-      for (const slice of group.slices) {
-        const section = sectionKey(group.id, slice.path);
-        ofFile.set(slice.path, [...(ofFile.get(slice.path) ?? []), section]);
-        fileOf.set(section, slice.path);
-      }
-    }
-    const writing = lens.shown?.[0] && writingOfPart(lens.shown[0].id);
-    return { ofFile, fileOf, writing };
-  }, [lens.shown]);
-
+  // Through a ref so `setViewed` keeps its identity while the lens resolves
+  // batch by batch: it reaches every memoized file section.
+  const shownRef = useRef(lens.shown);
+  shownRef.current = lens.shown;
   const setViewed = useCallback(
     (section: string, next: boolean) => {
-      const path = parts.fileOf.get(section) ?? section;
-      const siblings = parts.ofFile.get(path) ?? [path];
-      change((marks) => {
-        const moved = markSection(marks, marks.has(path), siblings, section, next);
-        const after = toggleIn(moved.sections, path, moved.file ?? marks.has(path));
-        return [...new Set([path, ...siblings])]
-          .filter((id) => after.has(id) !== marks.has(id))
-          .map((id) => ({ id, folded: after.has(id), file: path }));
-      }, parts.writing);
+      const parts = partsOfFile(shownRef.current);
+      const path = [...parts].find(([, sections]) => sections.includes(section))?.[0] ?? section;
+      change((marks) =>
+        viewedChanges(marks, path, parts.get(path) ?? [path], section, next).map((mark) => ({ ...mark, file: path })),
+      );
     },
-    [change, parts],
+    [change],
   );
 
-  const toggleFold = useCallback(
-    (id: string, next: boolean) => change(() => [{ id, folded: next }], parts.writing),
-    [change, parts.writing],
-  );
+  const toggleFold = useCallback((id: string, next: boolean) => change(() => [{ id, folded: next }]), [change]);
 
   const stats = useMemo(() => {
     const displayed = files.length;
@@ -388,6 +367,7 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
           <DiffFileTree
             files={files}
             lens={{ groups: lens.shown, collapsed: folded, onCollapsedChange: toggleFold }}
+            folders={{ collapsed: folded, onCollapsedChange: toggleFold }}
             onFileClick={scrollToFile}
             renderFileTrailing={analysisSignals ? railTrailing : undefined}
             revealing={revealing}

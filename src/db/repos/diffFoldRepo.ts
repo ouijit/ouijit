@@ -15,17 +15,17 @@ export class DiffFoldRepo {
     return this.db.prepare('SELECT * FROM diff_folds WHERE worktree_path = ?').all(worktreePath) as DiffFoldRow[];
   }
 
-  save(rows: readonly DiffFoldRow[]): void {
+  apply(worktreePath: string, removed: readonly string[], added: readonly DiffFoldRow[]): void {
+    if (removed.length === 0 && added.length === 0) return;
+    const drop = this.db.prepare('DELETE FROM diff_folds WHERE worktree_path = ? AND id = ?');
     const insert = this.db.prepare(
       `INSERT OR REPLACE INTO diff_folds (worktree_path, id, lens, path, content_hash)
        VALUES (@worktree_path, @id, @lens, @path, @content_hash)`,
     );
-    this.db.transaction(() => rows.forEach((row) => insert.run(row)))();
-  }
-
-  delete(worktreePath: string, ids: readonly string[]): void {
-    const drop = this.db.prepare('DELETE FROM diff_folds WHERE worktree_path = ? AND id = ?');
-    this.db.transaction(() => ids.forEach((id) => drop.run(worktreePath, id)))();
+    this.db.transaction(() => {
+      for (const id of removed) drop.run(worktreePath, id);
+      for (const row of added) insert.run(row);
+    })();
   }
 
   deleteForWorktree(worktreePath: string): void {

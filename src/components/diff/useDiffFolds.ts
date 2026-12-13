@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DiffFoldChange } from '../../types';
+import { toggleIn } from '../../utils/toggleIn';
 
 /**
  * What is folded in one worktree's diff, kept in main so it survives the panel
@@ -29,15 +30,10 @@ export function useDiffFolds(worktreePath: string, revision: string) {
   }, [apply, worktreePath, revision]);
 
   const change = useCallback(
-    (changesFrom: (folded: ReadonlySet<string>) => DiffFoldChange[], lens?: string) => {
+    (changesFrom: (folded: ReadonlySet<string>) => DiffFoldChange[]) => {
       const changes = changesFrom(foldedRef.current);
-      const next = new Set(foldedRef.current);
-      for (const { id, folded } of changes) {
-        if (folded) next.add(id);
-        else next.delete(id);
-      }
-      setFolded(next);
-      void apply(window.api.diffFolds.set(worktreePath, changes, lens));
+      setFolded(changes.reduce((set, { id, folded }) => toggleIn(set, id, folded), foldedRef.current));
+      void apply(window.api.diffFolds.set(worktreePath, changes));
     },
     [apply, worktreePath],
   );

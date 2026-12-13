@@ -181,10 +181,9 @@ const UNGROUPED_TITLE = 'Not in this lens';
 
 /**
  * Parts belong to one writing of a lens. Folds and read marks are keyed by their
- * ids and are cleared per head, not per writing, so a part of the lens written
- * next would otherwise come up already folded and already ticked — and a stale
- * mark standing in for a part nobody read is enough to roll a file up and write
- * it to disk as read.
+ * ids, so a part of the lens written next would otherwise come up already folded
+ * and already ticked — and a stale mark standing in for a part nobody read is
+ * enough to roll a file up and write it to disk as read.
  *
  * Taken from the stored groups, so it holds still while the diff loads: an id
  * that moved then would hand one part's marks to another.
@@ -201,9 +200,9 @@ export function writingOf(groups: LensGroup[]): string {
   return (low >>> 0).toString(36) + (high >>> 0).toString(36);
 }
 
-/** The writing a part's id, or a section or folder keyed under one, belongs to. */
+/** The writing an id keyed under a part belongs to. */
 export function writingOfPart(id: string): string {
-  return id.slice(0, id.indexOf(':'));
+  return id.split(':', 1)[0];
 }
 
 export interface LensCoverage {

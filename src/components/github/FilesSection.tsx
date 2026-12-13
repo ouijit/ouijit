@@ -19,8 +19,8 @@ import {
   type DiffLineAnchor,
 } from '../../diffAnchor';
 import { describeLines } from '../../diffAnchor';
-import { sectionKey, type ResolvedGroup, type ResolvedSlice } from '../../lens/lens';
-import { isSectionViewed } from '../../github/viewedSections';
+import type { ResolvedGroup, ResolvedSlice } from '../../lens/lens';
+import { isSectionViewed, partsOfFile } from '../../github/viewedSections';
 import { unanchoredThreads } from './reviewAnchors';
 import { Icon } from '../terminal/Icon';
 import { ReviewThreadView } from './ReviewThreadView';
@@ -383,19 +383,7 @@ export function FilesSection({ projectPath, detail, order, groups, revealing }: 
 
   const viewed = useMemo(() => new Set(viewedPaths), [viewedPaths]);
 
-  /**
-   * Marking one part read has to know what the others are, since the claim that
-   * gets written down is about the file.
-   */
-  const partsOf = useMemo(() => {
-    const byFile = new Map<string, string[]>();
-    for (const group of groups ?? []) {
-      for (const slice of group.slices) {
-        byFile.set(slice.path, [...(byFile.get(slice.path) ?? []), sectionKey(group.id, slice.path)]);
-      }
-    }
-    return byFile;
-  }, [groups]);
+  const partsOf = useMemo(() => partsOfFile(groups), [groups]);
 
   const setViewed = useCallback(
     (section: string, path: string, next: boolean) => {

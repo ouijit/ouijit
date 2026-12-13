@@ -1,6 +1,7 @@
 /**
  * What a reader has folded away in a worktree's diff, kept across the panel
- * closing: Viewed marks, lens parts and folders, all as ids in one set.
+ * closing: Viewed marks by path, or by section for one part of a split file;
+ * lens parts by group id; folders by path, under their part's id inside a lens.
  *
  * A Viewed mark holds only while its file is as it was when marked: the agent is
  * still writing in this tree, and a file it has touched since has not been read.
@@ -11,8 +12,8 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { getDiffFolds, saveDiffFolds, deleteDiffFolds, getWorktreeLensGroups } from './db';
-import { parseLens, writingOf } from './lens/lens';
+import { getDiffFolds, applyDiffFolds, getWorktreeLensGroups } from './db';
+import { parseLens, writingOf, writingOfPart } from './lens/lens';
 import type { DiffFoldChange } from './types';
 
 /** A deleted file is read as its deletion, so absence hashes like any content. */
@@ -26,40 +27,53 @@ async function contentHash(worktreePath: string, file: string): Promise<string> 
   }
 }
 
-export async function foldsInDiff(worktreePath: string): Promise<string[]> {
-  const live = new Set((await getWorktreeLensGroups(worktreePath)).map((body) => writingOf(parseLens(body) ?? [])));
-  const kept: string[] = [];
-  const stale: string[] = [];
-  for (const row of await getDiffFolds(worktreePath)) {
-    const current =
-      (row.lens === '' || live.has(row.lens)) &&
-      (row.path === null || (await contentHash(worktreePath, row.path)) === row.content_hash);
-    (current ? kept : stale).push(row.id);
-  }
-  await deleteDiffFolds(worktreePath, stale);
-  return kept;
+/** One read of each file, however many parts of it are marked. */
+function hasher(worktreePath: string): (file: string) => Promise<string> {
+  const hashes = new Map<string, Promise<string>>();
+  return (file) => {
+    if (!hashes.has(file)) hashes.set(file, contentHash(worktreePath, file));
+    return hashes.get(file)!;
+  };
 }
 
-/** `lens` is the writing of the lens on screen; an id under one of its parts starts with it. */
-export async function setDiffFolds(
-  worktreePath: string,
-  changes: readonly DiffFoldChange[],
-  lens = '',
-): Promise<string[]> {
-  const scope = (id: string) => (lens && id.startsWith(`${lens}:`) ? lens : '');
-  await deleteDiffFolds(
-    worktreePath,
-    changes.filter((change) => !change.folded).map((change) => change.id),
+async function liveWritings(worktreePath: string): Promise<Set<string>> {
+  const groups = (await getWorktreeLensGroups(worktreePath)).map(parseLens).filter((parsed) => parsed !== null);
+  return new Set(groups.map(writingOf));
+}
+
+export async function foldsInDiff(worktreePath: string, hashOf = hasher(worktreePath)): Promise<string[]> {
+  const live = await liveWritings(worktreePath);
+  const rows = await getDiffFolds(worktreePath);
+  const current = await Promise.all(
+    rows.map(
+      async (row) =>
+        (row.lens === '' || live.has(row.lens)) && (row.path === null || (await hashOf(row.path)) === row.content_hash),
+    ),
   );
-  const rows = changes
+  await applyDiffFolds(
+    worktreePath,
+    rows.filter((_, at) => !current[at]).map((row) => row.id),
+    [],
+  );
+  return rows.filter((_, at) => current[at]).map((row) => row.id);
+}
+
+export async function setDiffFolds(worktreePath: string, changes: readonly DiffFoldChange[]): Promise<string[]> {
+  const live = await liveWritings(worktreePath);
+  const hashOf = hasher(worktreePath);
+  const added = changes
     .filter((change) => change.folded)
     .map(async ({ id, file }) => ({
       worktree_path: worktreePath,
       id,
-      lens: scope(id),
+      lens: live.has(writingOfPart(id)) ? writingOfPart(id) : '',
       path: file ?? null,
-      content_hash: file ? await contentHash(worktreePath, file) : null,
+      content_hash: file ? await hashOf(file) : null,
     }));
-  await saveDiffFolds(await Promise.all(rows));
-  return foldsInDiff(worktreePath);
+  await applyDiffFolds(
+    worktreePath,
+    changes.filter((change) => !change.folded).map((change) => change.id),
+    await Promise.all(added),
+  );
+  return foldsInDiff(worktreePath, hashOf);
 }

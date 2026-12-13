@@ -11,7 +11,7 @@ export function registerDiffPanelHandlers(mainWindow: BrowserWindow): void {
   typedHandle('diff-notes:discard', (id) => discardNote(id));
   typedHandle('diff-notes:clear', (worktreePath) => clearNotes(worktreePath));
   typedHandle('diff-folds:list', (worktreePath) => foldsInDiff(worktreePath));
-  typedHandle('diff-folds:set', (worktreePath, changes, lens) => setDiffFolds(worktreePath, changes, lens));
+  typedHandle('diff-folds:set', (worktreePath, changes) => setDiffFolds(worktreePath, changes));
 
   typedHandle('diff-lens:get', (target) => readDiffLens(target));
   typedHandle('diff-lens:run', (target, lensId) => writeDiffLens(target, lensId));

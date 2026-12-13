@@ -1,9 +1,10 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { ChangedFile } from '../../types';
 import { sectionKey, sectionPath, type ResolvedGroup } from '../../lens/lens';
 import { Icon } from '../terminal/Icon';
 import { statusIcon, statusColorClass, badgeColorClass } from './diffStatus';
 import { partEnter } from './lensReveal';
+import { toggleIn } from '../../utils/toggleIn';
 
 /**
  * Under a lens a row is one part of a file, so anything about how far through it
@@ -11,7 +12,14 @@ import { partEnter } from './lensReveal';
  */
 type FileTrailing<T> = (file: T, hunks?: number, section?: string) => ReactNode;
 
-const NONE: ReadonlySet<string> = new Set();
+/** Folders folded shut, by path, under their part's id inside a lens part. */
+interface Folds {
+  collapsed: ReadonlySet<string>;
+  onCollapsedChange: (id: string, next: boolean) => void;
+  part?: string;
+}
+
+const UNFOLDABLE: Folds = { collapsed: new Set(), onCollapsedChange: () => {} };
 
 /**
  * Paths only: a file's status and line counts arrive in batches while the diff
@@ -94,16 +102,15 @@ export function treeFileOrder(files: readonly { path: string }[]): string[] {
 export interface DiffFileTreeProps {
   files: ChangedFile[];
   onFileClick: (path: string, group?: string) => void;
-  /**
-   * Absent, or with null groups, runs the flat tree. `collapsed` holds folders
-   * too, by path, under their part's id inside a part.
-   */
+  /** Absent, or with null groups, runs the flat tree. */
   lens?: {
     groups: ResolvedGroup[] | null;
     collapsed: ReadonlySet<string>;
     onCollapsedChange: (id: string, next: boolean) => void;
   };
   renderFileTrailing?: FileTrailing<ChangedFile>;
+  /** Absent, folders stay folded only while the tree is mounted. */
+  folders?: Omit<Folds, 'part'>;
   header?: ReactNode;
   /** The section in view, marked in the rail — the path itself when no lens splits it. */
   activeSection?: string | null;
@@ -118,19 +125,14 @@ export function DiffFileTreeNodes<T extends ChangedFile>({
   onFileClick,
   renderFileTrailing,
   activePath,
-  collapsed = NONE,
-  onCollapsedChange,
-  part,
+  folds = UNFOLDABLE,
 }: {
   files: readonly T[];
   onFileClick: (path: string) => void;
   renderFileTrailing?: (file: T) => ReactNode;
   /** The file being read, or null when it is not one of these. */
   activePath?: string | null;
-  collapsed?: ReadonlySet<string>;
-  onCollapsedChange?: (id: string, next: boolean) => void;
-  /** The lens part this tree is drawn in. */
-  part?: string;
+  folds?: Folds;
 }) {
   const paths = useMemo(() => files.map((file) => file.path).join('\n'), [files]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the fingerprint is the point: it changes only when the list does
@@ -147,9 +149,7 @@ export function DiffFileTreeNodes<T extends ChangedFile>({
           onFileClick={onFileClick}
           renderFileTrailing={renderFileTrailing}
           activePath={activePath}
-          collapsed={collapsed}
-          onCollapsedChange={onCollapsedChange}
-          part={part}
+          folds={folds}
         />
       ))}
     </>
@@ -165,7 +165,9 @@ function DiffFileTreeChapters<T extends ChangedFile>({
   renderFileTrailing,
   activeSection,
   revealing,
+  folders,
 }: {
+  folders: Omit<Folds, 'part'>;
   groups: ResolvedGroup[];
   byPath: Map<string, T>;
   collapsed: ReadonlySet<string>;
@@ -226,9 +228,7 @@ function DiffFileTreeChapters<T extends ChangedFile>({
                     ? (file) => renderFileTrailing(file, hunks.get(file.path), sectionKey(group.id, file.path))
                     : undefined
                 }
-                collapsed={collapsed}
-                onCollapsedChange={onCollapsedChange}
-                part={group.id}
+                folds={{ ...folders, part: group.id }}
               />
             )}
           </div>
@@ -246,9 +246,15 @@ export function DiffFileTree({
   header,
   activeSection,
   revealing,
+  folders,
   footer,
 }: DiffFileTreeProps) {
   const byPath = useMemo(() => new Map(files.map((file) => [file.path, file])), [files]);
+  const [own, setOwn] = useState<ReadonlySet<string>>(new Set());
+  const folds = folders ?? {
+    collapsed: own,
+    onCollapsedChange: (id: string, next: boolean) => setOwn((prev) => toggleIn(prev, id, next)),
+  };
   const chaptered = lens?.groups;
 
   return (
@@ -266,6 +272,7 @@ export function DiffFileTree({
           renderFileTrailing={renderFileTrailing}
           activeSection={activeSection}
           revealing={revealing}
+          folders={folds}
         />
       ) : (
         <DiffFileTreeNodes
@@ -273,8 +280,7 @@ export function DiffFileTree({
           onFileClick={onFileClick}
           renderFileTrailing={renderFileTrailing}
           activePath={activeSection}
-          collapsed={lens?.collapsed}
-          onCollapsedChange={lens?.onCollapsedChange}
+          folds={folds}
         />
       )}
       {footer}
@@ -288,21 +294,17 @@ function TreeNodeView<T extends ChangedFile>({
   onFileClick,
   renderFileTrailing,
   activePath,
-  collapsed,
-  onCollapsedChange,
-  part,
+  folds,
 }: {
   node: TreeNode;
   byPath: Map<string, T>;
   onFileClick: (path: string) => void;
   renderFileTrailing?: (file: T) => ReactNode;
   activePath?: string | null;
-  collapsed: ReadonlySet<string>;
-  onCollapsedChange?: (id: string, next: boolean) => void;
-  part?: string;
+  folds: Folds;
 }) {
-  const id = sectionKey(part, node.fullPath);
-  const expanded = !collapsed.has(id);
+  const id = sectionKey(folds.part, node.fullPath);
+  const expanded = !folds.collapsed.has(id);
   const file = node.isFile ? byPath.get(node.fullPath) : undefined;
 
   if (file) {
@@ -338,7 +340,7 @@ function TreeNodeView<T extends ChangedFile>({
     <div data-expanded={expanded}>
       <div
         className="flex items-center gap-1.5 py-1 pl-3 pr-3 text-[13px] text-ink/50 transition-colors duration-150 ease-out hover:bg-ink/5 hover:text-ink/70"
-        onClick={() => onCollapsedChange?.(id, expanded)}
+        onClick={() => folds.onCollapsedChange(id, expanded)}
       >
         <Icon name={expanded ? 'caret-down' : 'caret-right'} className="!w-3 !h-3" />
         <span className="flex-1 min-w-0 truncate">{node.name}</span>
@@ -353,9 +355,7 @@ function TreeNodeView<T extends ChangedFile>({
               onFileClick={onFileClick}
               renderFileTrailing={renderFileTrailing}
               activePath={activePath}
-              collapsed={collapsed}
-              onCollapsedChange={onCollapsedChange}
-              part={part}
+              folds={folds}
             />
           ))}
         </div>

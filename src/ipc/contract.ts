@@ -433,7 +433,7 @@ export interface IpcInvokeContract {
   'diff-notes:discard': { args: [id: string]; return: { success: boolean } };
   'diff-notes:clear': { args: [worktreePath: string]; return: { success: boolean } };
   'diff-folds:list': { args: [worktreePath: string]; return: string[] };
-  'diff-folds:set': { args: [worktreePath: string, changes: DiffFoldChange[], lens?: string]; return: string[] };
+  'diff-folds:set': { args: [worktreePath: string, changes: DiffFoldChange[]]; return: string[] };
 
   // ── Analysis ───────────────────────────────────────────────────────
   'analysis:refresh': { args: [projectPath: string, force?: boolean]; return: void };

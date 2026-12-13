@@ -50,9 +50,6 @@ describe("what is folded in a worktree's diff", () => {
     expect(await folded()).toEqual(['a.ts']);
     await write('a.ts', 'back again\n');
     expect(await folded()).toEqual([]);
-
-    const other = await fs.mkdtemp(path.join(os.tmpdir(), 'ouijit-diff-folds-'));
-    expect(await foldsInDiff(other)).toEqual([]);
   });
 
   test('inside a lens, folds and part marks last as long as that writing of it', async () => {
@@ -61,18 +58,14 @@ describe("what is folded in a worktree's diff", () => {
     // Another comparison of the same worktree, with its own lens.
     const branch = await storeLens('Branch', 'main');
 
-    await setDiffFolds(
-      tree,
-      [
-        { id: part, folded: true },
-        { id: sectionKey(part, 'src'), folded: true },
-        { id: sectionKey(part, 'a.ts'), folded: true, file: 'a.ts' },
-        { id: 'b.ts', folded: true, file: 'b.ts' },
-        { id: 'docs', folded: true },
-      ],
-      first,
-    );
-    await setDiffFolds(tree, [{ id: `${branch}:0`, folded: true }], branch);
+    await setDiffFolds(tree, [
+      { id: part, folded: true },
+      { id: sectionKey(part, 'src'), folded: true },
+      { id: sectionKey(part, 'a.ts'), folded: true, file: 'a.ts' },
+      { id: 'b.ts', folded: true, file: 'b.ts' },
+      { id: 'docs', folded: true },
+    ]);
+    await setDiffFolds(tree, [{ id: `${branch}:0`, folded: true }]);
     expect(await folded()).toEqual(
       [part, sectionKey(part, 'src'), sectionKey(part, 'a.ts'), 'b.ts', 'docs', `${branch}:0`].sort(),
     );

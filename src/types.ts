@@ -808,11 +808,8 @@ export interface DiffFoldChange {
 
 export interface DiffFoldsAPI {
   list(worktreePath: string): Promise<string[]>;
-  /**
-   * `lens` is the writing of the lens on screen: an id under one of its parts
-   * lasts as long as that writing. Answers with every fold still held.
-   */
-  set(worktreePath: string, changes: DiffFoldChange[], lens?: string): Promise<string[]>;
+  /** Answers with every fold still held. */
+  set(worktreePath: string, changes: DiffFoldChange[]): Promise<string[]>;
 }
 
 /**
