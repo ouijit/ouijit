@@ -1,5 +1,4 @@
 ---
-import chatCircle from '@phosphor-icons/core/assets/regular/chat-circle.svg?raw';
 import linearSvg from '../../../../public/assets/trackers/linear.svg?raw';
 import githubSvg from '../../../../public/assets/trackers/github.svg?raw';
 import { StatusDot } from '../../../ouijit-ui/components/terminal/StatusDot';
@@ -51,7 +50,8 @@ const stays = (cols: number) => [
 
 /* Where tasks come from: icons in a lane left of the field, at these rows. */
 const SOURCES = [
-  { key: 'chat', y: 3.6, svg: chatCircle, view: '0 0 256 256' },
+  /* Chat is Ouijit's own, so it wears the Ouijit mark. */
+  { key: 'chat', y: 3.6, logo: '/assets/ouijit-mark-open.svg' },
   { key: 'linear', y: 6, svg: linearSvg, view: '0 0 24 24' },
   { key: 'github', y: 8.4, svg: githubSvg, view: '0 0 24 24' },
 ];
@@ -90,9 +90,13 @@ for (let r = 0; r < ROWS; r++) {
     <p class="ct-copy ct-copy--lg"><strong>Plan and build at scale.</strong> Tell Chat what you want done and it creates the tasks, across all your projects. Each task starts in its own git worktree and branch, so agents work side by side without touching each other's files.</p>
   </div>
   <div class="ct-fan-stage" aria-hidden="true">
-    {SOURCES.map((src) => (
-      <svg class="ct-fan-source" data-source={src.key} style={`--y: ${src.y}`} viewBox={src.view} fill="currentColor" set:html={innerSvg(src.svg)} />
-    ))}
+    {SOURCES.map((src) =>
+      src.logo ? (
+        <span class="ct-fan-source ct-fan-source--mask" data-source={src.key} style={`--y: ${src.y}; --logo: url(${src.logo})`}></span>
+      ) : (
+        <svg class="ct-fan-source" data-source={src.key} style={`--y: ${src.y}`} viewBox={src.view} fill="currentColor" set:html={innerSvg(src.svg!)} />
+      ),
+    )}
     {AGENTS.map((a) => (
       <span class="ct-fan-agent" data-agent={a.name} style={`--y: ${a.y}; --logo: url(${a.logo})`}></span>
     ))}

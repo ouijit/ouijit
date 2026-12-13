@@ -257,6 +257,12 @@
   animation: none !important;
 }
 
+.ct-fan-source--mask {
+  background-color: var(--ct-gray);
+  -webkit-mask: var(--logo) center / contain no-repeat;
+  mask: var(--logo) center / contain no-repeat;
+}
+
 /* ─── Agents ─── */
 
 /* Each logo is used as a mask over the page's gray, so all four are the one
