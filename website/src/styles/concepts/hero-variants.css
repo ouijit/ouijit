@@ -28,10 +28,18 @@
     0 80px 120px var(--cast-far);
 }
 
-/* The border is translucent, so over the tile's own near-black it draws a
-   black line; in light it should tint the page as other cards' do. */
+/* The border is translucent and the wash and light are children clipped at
+   the padding edge, so in light the section paints the same layers itself
+   for the border to sit on: 90% wash over the tile's near-black, then the
+   light. */
 :root[data-theme='light'] .ct-hv {
-  background-clip: padding-box;
+  background-image:
+    var(--light),
+    linear-gradient(rgba(15, 15, 17, 0.1), rgba(15, 15, 17, 0.1)),
+    linear-gradient(160deg, var(--wash));
+  background-origin: border-box;
+  background-repeat: no-repeat;
+  background-size: 100% 100%, 100% 100%, 100% var(--wash-h, 100%);
 }
 
 .ct-hv,
@@ -121,6 +129,10 @@
   --light:
     linear-gradient(180deg, rgba(28, 12, 40, 0.28) 0%, transparent 34%),
     radial-gradient(120% 95% at 20% 90%, rgba(255, 244, 230, 0.12) 0%, transparent 45%, rgba(30, 10, 28, 0.16) 85%, rgba(30, 10, 28, 0.3) 100%);
+}
+
+.ct-hv--e {
+  --wash-h: 200%;
 }
 
 .ct-hv--e .desk-wash-field {
