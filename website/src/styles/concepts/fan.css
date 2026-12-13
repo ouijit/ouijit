@@ -161,8 +161,9 @@
   }
 }
 
-.ct-fan:not(.is-live) *,
-.ct-fan.is-scrolling * {
+/* Held only while off screen: it keeps playing through a scroll, so it starts
+   the moment it comes into view. */
+.ct-fan:not(.is-live) * {
   animation-play-state: paused !important;
 }
 

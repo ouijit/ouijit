@@ -9,9 +9,9 @@ const ROWS = 12;
 const COLS = 22;
 const LAYOUTS = [22, 16, 9] as const;
 
-const DOWN = [0.05, 0.38, 0.54];
-const DOWN_STEP = 0.07;
-const OUT_AT = 1.4;
+const DOWN = [0, 0.14, 0.24];
+const DOWN_STEP = 0.05;
+const OUT_AT = 0.8;
 const ROW_LAG = 0.22;
 const COL_STEP = 0.05;
 const SETUP = 0.36;
@@ -86,7 +86,6 @@ for (let r = 0; r < ROWS; r++) {
 </section>
 
 <script>
-  const SETTLE_MS = 80;
   document.querySelectorAll<HTMLElement>('[data-fan]').forEach((tile) => {
     new IntersectionObserver(
       ([e]) => {
@@ -95,15 +94,5 @@ for (let r = 0; r < ROWS; r++) {
       },
       { threshold: [0, 0.2] },
     ).observe(tile);
-    let settle = 0;
-    window.addEventListener(
-      'scroll',
-      () => {
-        tile.classList.add('is-scrolling');
-        clearTimeout(settle);
-        settle = window.setTimeout(() => tile.classList.remove('is-scrolling'), SETTLE_MS);
-      },
-      { passive: true },
-    );
   });
 </script>
