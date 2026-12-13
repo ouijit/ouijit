@@ -7,19 +7,22 @@ import githubLogo from '@phosphor-icons/core/assets/regular/github-logo.svg?raw'
 import Showpiece from '../../components/concepts/tiles/Showpiece.astro';
 import { FollowScene } from '../../components/concepts/tiles/Media';
 import ReviewPlate from '../../components/concepts/tiles/ReviewPlate.astro';
-import Badge from '../../components/concepts/tiles/Badge.astro';
+import Badge from '../../components/site/Badge.astro';
+import SiteBar from '../../components/site/SiteBar.astro';
+import SiteFoot from '../../components/site/SiteFoot.astro';
+import Closing from '../../components/site/Closing.astro';
+import ThemeHead from '../../components/site/ThemeHead.astro';
+import { DMG, LINUX_ZIP, inner } from '../../components/site/downloads';
 import Hero from '../../components/concepts/tiles/Hero.astro';
 import Fan from '../../components/concepts/tiles/Fan.astro';
 import BridgeTile from '../../components/concepts/tiles/BridgeTile';
-import { darkScopeCss } from '../../components/concepts/tiles/darkScope';
 import '../../styles/global.css';
 import '../../styles/marketing.css';
+import '../../styles/site.css';
 import '../../styles/concepts/tiles.css';
 import '../../styles/concepts/hero.css';
 import '../../styles/concepts/fan.css';
 
-const DMG = 'https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-arm64.dmg';
-const inner = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)?.[1] ?? '';
 
 const AGENTS = [
   { name: 'Claude Code', logo: '/assets/agents/claude-code.svg', href: 'https://claude.com/claude-code' },
@@ -43,30 +46,10 @@ const TRACKERS = [
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
   <link rel="icon" type="image/png" href="/assets/favicon.png" />
   <link rel="preload" href={iosevkaExtended} as="font" type="font/woff2" crossorigin />
-  <script is:inline>
-    (() => {
-      const q = window.matchMedia('(prefers-color-scheme: light)');
-      const apply = () => (document.documentElement.dataset.theme = q.matches ? 'light' : 'dark');
-      apply();
-      q.addEventListener('change', apply);
-    })();
-  </script>
-  <style set:html={darkScopeCss(":root[data-theme='dark'] .ct-dark")}></style>
+  <ThemeHead />
 </head>
 <body class="ct-body" id="top">
-  <header class="ct-bar" data-bar>
-    <div class="ct-bar-glass" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-    <a class="ct-bar-logo" href="#top" aria-label="Ouijit">
-      <img class="ct-bar-logo--light" src="/assets/ouijit-logo-dark-open.svg" alt="" width="114" height="24" />
-      <img class="ct-bar-logo--dark" src="/assets/ouijit-logo-open.svg" alt="" width="114" height="24" />
-    </a>
-    <nav>
-      <a href="/docs/">Docs</a>
-      <a href="/changelog/">Changelog</a>
-      <a href="https://github.com/ouijit/ouijit">GitHub</a>
-      <a class="ct-bar-download" href={DMG}><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download</a>
-    </nav>
-  </header>
+  <SiteBar reveal home="#top" />
 
   <main class="ct-grid">
     <!-- Hero -->
@@ -84,7 +67,7 @@ const TRACKERS = [
       <p class="ct-fine">Free and open source. No account, no sign-in, no telemetry.</p>
       <div class="ct-platforms">
         <a href={DMG} title="macOS, Apple Silicon"><svg viewBox="0 0 256 256" fill="currentColor" set:html={inner(appleLogo)} /></a>
-        <a href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-linux-x64.zip" title="Linux x64"><svg viewBox="0 0 256 256" fill="currentColor" set:html={inner(linuxLogo)} /></a>
+        <a href={LINUX_ZIP} title="Linux x64"><svg viewBox="0 0 256 256" fill="currentColor" set:html={inner(linuxLogo)} /></a>
       </div>
     </section>
 
@@ -127,25 +110,10 @@ const TRACKERS = [
       </div>
     </section>
 
-    <!-- Closing -->
-    <section class="glass-bevel relative border border-bezel ct-tile ct-span-12 ct-closing">
-      <Badge />
-      <h2 class="ct-h1">Download Ouijit</h2>
-      <div class="ct-actions">
-        <a class="glass-bevel relative border border-bezel ct-pill ct-pill--ink" href={DMG}>
-          <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download for macOS
-        </a>
-        <a class="glass-bevel relative border border-bezel ct-pill" href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-x64.dmg">Intel</a>
-        <a class="glass-bevel relative border border-bezel ct-pill" href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-linux-x64.zip">Linux</a>
-      </div>
-      <p class="ct-fine">Free and open source. No account, no sign-in, no telemetry. <a href="/docs/">Read the docs</a> or the source on <a href="https://github.com/ouijit/ouijit">GitHub</a>.</p>
-    </section>
+    <Closing />
   </main>
 
-  <footer class="ct-foot">
-    <span>© Ouijit</span>
-    <nav><a href="/docs/">Docs</a><a href="/changelog/">Changelog</a><a href="/writing/">Writing</a><a href="https://github.com/ouijit/ouijit">GitHub</a></nav>
-  </footer>
+  <SiteFoot />
 
   <script>
     /* The Follow window is drawn at one size; scale it down to fit whatever frame it is given. */
@@ -158,11 +126,6 @@ const TRACKERS = [
       fitFollow(f);
       followRo.observe(f);
     });
-
-    const bar = document.querySelector<HTMLElement>('[data-bar]');
-    const onScroll = () => bar?.classList.toggle('is-shown', window.scrollY > window.innerHeight * 0.7);
-    window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
   </script>
 </body>
 </html>

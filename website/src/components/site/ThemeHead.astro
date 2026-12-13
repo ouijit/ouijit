@@ -1,0 +1,12 @@
+---
+import { darkScopeCss } from '../concepts/tiles/darkScope';
+---
+<script is:inline>
+  (() => {
+    const q = window.matchMedia('(prefers-color-scheme: light)');
+    const apply = () => (document.documentElement.dataset.theme = q.matches ? 'light' : 'dark');
+    apply();
+    q.addEventListener('change', apply);
+  })();
+</script>
+<style set:html={darkScopeCss(":root[data-theme='dark'] .ct-dark")}></style>
