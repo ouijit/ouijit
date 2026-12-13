@@ -336,11 +336,6 @@
     0 60px 100px -30px rgba(0, 0, 0, 0.7);
 }
 
-/* The live hero waits out of sight while its replacement is fetched. */
-:root[data-hero] .ct-hero-window > * {
-  visibility: hidden;
-}
-
 /* ─── The comparison page ─────────────────────────────────────────── */
 
 .ct-hv-figure {

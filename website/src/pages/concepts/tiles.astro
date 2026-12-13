@@ -11,6 +11,7 @@ import { BoardPanel } from '../../components/concepts/tiles/PuckBoard';
 import { TerminalStack, FollowScene, SandboxScene } from '../../components/concepts/tiles/Media';
 import { PaletteWide } from '../../components/concepts/tiles/Palette';
 import ReviewPlate from '../../components/concepts/tiles/ReviewPlate.astro';
+import HeroCycler from '../../components/concepts/tiles/HeroCycler.astro';
 import CliTile from '../../components/concepts/tiles/CliTile';
 import { darkScopeCss } from '../../components/concepts/tiles/darkScope';
 import '../../styles/global.css';
@@ -209,20 +210,7 @@ const TRACKERS = [
     const onScroll = () => bar?.classList.toggle('is-shown', window.scrollY > window.innerHeight * 0.7);
     window.addEventListener('scroll', onScroll, { passive: true });
     onScroll();
-
-    /* ?hero=<letter> shows one of /concepts/tiles-hero/'s variations in the hero's place. */
-    const hero = document.documentElement.dataset.hero;
-    if (hero) {
-      fetch('/concepts/tiles-hero/')
-        .then((r) => r.text())
-        .then((html) => {
-          const doc = new DOMParser().parseFromString(html, 'text/html');
-          const variant = doc.querySelector(`[data-hero-variant="${CSS.escape(hero)}"]`);
-          const current = document.querySelector('.ct-hero-window');
-          if (variant && current) current.replaceWith(document.importNode(variant, true));
-          else delete document.documentElement.dataset.hero;
-        });
-    }
   </script>
+  <HeroCycler />
 </body>
 </html>

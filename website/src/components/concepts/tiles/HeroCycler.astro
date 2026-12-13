@@ -1,0 +1,118 @@
+---
+/* Review tool: click the hero media tile to step through /concepts/tiles-hero/'s
+   variations in place. Remove this component and its one use to retire it. */
+import { HERO_VARIANTS } from './heroVariants';
+
+const names = Object.fromEntries(HERO_VARIANTS.map((v) => [v.letter, v.name]));
+---
+<script is:inline define:vars={{ names }}>
+  (() => {
+    const live = document.querySelector('.ct-hero-window');
+    if (!live) return;
+    const order = ['', ...Object.keys(names)];
+    const variants = {};
+    const label = document.createElement('span');
+    label.className = 'ct-hero-cycle-label';
+    let current = live;
+    let index = 0;
+    let hovered = false;
+
+    const nameOf = (l) => (l ? `${l.toUpperCase()} · ${names[l]}` : 'Current');
+
+    const show = (i) => {
+      index = (i + order.length) % order.length;
+      const letter = order[index];
+      const next = letter ? variants[letter] : live;
+      if (!next) return;
+      const hadFocus = document.activeElement === current;
+      if (next !== current) {
+        current.classList.remove('ct-hero-cycle');
+        for (const a of ['role', 'tabindex', 'aria-label']) current.removeAttribute(a);
+        if (current === live) live.style.display = 'none';
+        else current.remove();
+        if (next !== live) live.after(next);
+        live.style.display = next === live ? '' : 'none';
+        current = next;
+      }
+      current.classList.add('ct-hero-cycle');
+      current.removeAttribute('aria-hidden');
+      current.setAttribute('role', 'button');
+      current.tabIndex = 0;
+      current.setAttribute('aria-label', `Hero variation: ${nameOf(letter)}. Show the next one`);
+      label.textContent = nameOf(letter);
+      current.append(label);
+      if (hadFocus) current.focus({ preventScroll: true });
+      const url = new URL(location.href);
+      if (letter) url.searchParams.set('hero', letter);
+      else url.searchParams.delete('hero');
+      history.replaceState(history.state, '', url);
+      delete document.documentElement.dataset.hero;
+    };
+
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('.ct-hero-cycle')) show(index + (e.shiftKey ? -1 : 1));
+    });
+    document.addEventListener('mouseover', (e) => {
+      hovered = Boolean(e.target.closest('.ct-hero-cycle'));
+    });
+    document.addEventListener('keydown', (e) => {
+      const focused = document.activeElement === current;
+      if (!(focused || hovered)) return;
+      if (e.key === 'ArrowRight' || (focused && (e.key === 'Enter' || e.key === ' '))) show(index + 1);
+      else if (e.key === 'ArrowLeft') show(index - 1);
+      else return;
+      e.preventDefault();
+    });
+
+    if (!document.documentElement.dataset.hero) show(0);
+    fetch('/concepts/tiles-hero/')
+      .then((r) => r.text())
+      .then((html) => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        for (const l of order.slice(1)) {
+          const v = doc.querySelector(`[data-hero-variant="${l}"]`);
+          if (v) variants[l] = document.importNode(v, true);
+        }
+        const start = order.indexOf(new URLSearchParams(location.search).get('hero') ?? '');
+        show(start > 0 ? start : 0);
+      })
+      .catch(() => delete document.documentElement.dataset.hero);
+  })();
+</script>
+
+<style is:global>
+  /* The live hero waits out of sight while a requested variation is fetched. */
+  :root[data-hero] .ct-hero-window > * {
+    visibility: hidden;
+  }
+
+  .ct-hero-cycle {
+    cursor: pointer;
+    pointer-events: auto !important;
+  }
+
+  .ct-hero-cycle * {
+    pointer-events: none !important;
+  }
+
+  .ct-hero-cycle:focus-visible {
+    outline: 2px solid var(--ct-ink);
+    outline-offset: 3px;
+  }
+
+  .ct-hero-cycle-label {
+    position: absolute;
+    left: 14px;
+    bottom: 14px;
+    z-index: 20;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: rgba(255, 255, 255, 0.86);
+    background: rgba(0, 0, 0, 0.42);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    visibility: visible !important;
+  }
+</style>
