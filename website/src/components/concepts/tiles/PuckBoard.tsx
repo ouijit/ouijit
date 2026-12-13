@@ -83,7 +83,7 @@ export function PuckBoard({ columns = [1, 2] }: { columns?: number[] }) {
       {columns.map((i) => COLUMNS[i]).map((col) => (
         <KanbanColumnView key={col.status} status={col.status} label={col.label} count={col.pucks.length}>
           {col.pucks.map((p) => (
-            <div key={p.n} className={`ct-puck${p.accent ? ' ct-puck--accent' : ''}${p.then ? ' ct-puck--turn' : ''}`}>
+            <div key={p.n} className={`glass-bevel relative border border-bezel ct-puck${p.accent ? ' ct-puck--accent' : ''}${p.then ? ' ct-puck--turn' : ''}`}>
               {card(p, col.status)}
               {p.then && <div className="ct-puck-then">{card(p, col.status, p.then.activity, p.then.status)}</div>}
             </div>

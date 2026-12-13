@@ -7,7 +7,6 @@
 :root[data-skin] {
   --rl-surface: oklch(95% 0.011 78);
   --rl-hi: rgba(255, 255, 255, 0.75);
-  --rl-lit: rgba(255, 255, 255, 0.85);
   /* Shadow color as channels from the surface's own hue, so each shadow
      sets only its alpha; --rl-sa scales them for the darker material. */
   --rl-shade: 92 70 44;
@@ -18,7 +17,6 @@
      far the surface's own color runs over the edge of what lies inside. */
   --rl-depth: 14px;
   --rl-feather: 12px;
-  --rl-round: 30px;
   --rl-key: 1;
 
   --ct-canvas: var(--rl-surface);
@@ -33,7 +31,6 @@
 :root[data-skin$='-deep'] {
   --rl-depth: 30px;
   --rl-feather: 20px;
-  --rl-round: 44px;
   --rl-key: 1.8;
   --ct-gap: 26px;
 }
@@ -41,7 +38,6 @@
 :root[data-skin][data-theme='dark'] {
   --rl-surface: oklch(26.5% 0.004 270);
   --rl-hi: rgba(255, 255, 255, 0.06);
-  --rl-lit: rgba(255, 255, 255, 0.09);
   --rl-shade: 6 6 8;
   --rl-sa: 2.6;
   --rl-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.04 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
@@ -62,14 +58,29 @@
 
 :root[data-skin] .ct-tile:not(.ct-recess) {
   background: transparent;
-  border-radius: 0;
+  border-color: transparent;
+}
+
+:root[data-skin] .ct-tile:not(.ct-recess)::before {
+  content: none;
+}
+
+/* Every card is the app's glass-bevel at its 14px; on the flat page the
+   crop media and the keys are not cards. */
+:root:not([data-skin]) :is(.ct-crop-media, .ct-pill) {
+  border-color: transparent;
+}
+
+:root:not([data-skin]) :is(.ct-crop-media, .ct-pill)::before {
+  content: none;
 }
 
 /* ─── Dishes ──────────────────────────────────────────────────────── */
 
 :root[data-skin^='relief'] .ct-recess,
 :root[data-skin^='relief'] .ct-crop .ct-crop-media {
-  border-radius: var(--rl-round);
+  border-radius: var(--ct-radius);
+  border-color: transparent;
   /* Just outside the rim the surface is already turning: away from the
      light at the top left, toward it at the bottom right. */
   box-shadow:
@@ -117,8 +128,8 @@
     inset 0 0 var(--rl-feather) calc(var(--rl-feather) * 0.15) var(--rl-surface);
 }
 
-/* Raised: the same screens lifted off the surface the way the keys are,
-   with the keys' shadows scaled by --rl-rise; keep the two in step. */
+/* Raised: the same screens as the app's glass-bevel cards, lifted by a
+   drop shadow outside the bevel; the two strengths differ only in it. */
 :root[data-skin^='raised'] {
   --rl-rise: 1.4;
 }
@@ -129,38 +140,10 @@
 
 :root[data-skin^='raised'] .ct-recess,
 :root[data-skin^='raised'] .ct-crop .ct-crop-media {
-  border-radius: var(--rl-round);
+  border-radius: var(--ct-radius);
   box-shadow:
     0 calc(1px * var(--rl-rise)) calc(2px * var(--rl-rise)) rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa))),
-    calc(3px * var(--rl-rise)) calc(6px * var(--rl-rise)) calc(16px * var(--rl-rise)) calc(-3px * var(--rl-rise)) rgb(var(--rl-shade) / calc(0.2 * var(--rl-sa))),
-    calc(-2px * var(--rl-rise)) calc(-3px * var(--rl-rise)) calc(10px * var(--rl-rise)) calc(-2px * var(--rl-rise)) var(--rl-hi);
-}
-
-:root[data-skin^='raised'] .ct-recess.ct-wall,
-:root[data-skin^='raised'] .ct-crop .ct-crop-media {
-  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.4), transparent 75%), var(--rl-grain);
-  background-size: auto, 160px;
-}
-
-:root[data-skin^='raised'][data-theme='dark'] :is(.ct-recess.ct-wall, .ct-crop .ct-crop-media) {
-  background-image: var(--rl-grain);
-  background-size: 160px;
-}
-
-/* Drawn over the screen, since its content fills the slab. */
-:root[data-skin^='raised'] .ct-recess::before,
-:root[data-skin^='raised'] .ct-crop .ct-crop-media::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 20;
-  pointer-events: none;
-  border-radius: inherit;
-  box-shadow: inset 0 1px 1px var(--rl-hi);
-}
-
-:root[data-skin^='raised'] .ct-tile--dark::before {
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.14);
+    calc(3px * var(--rl-rise)) calc(6px * var(--rl-rise)) calc(16px * var(--rl-rise)) calc(-3px * var(--rl-rise)) rgb(var(--rl-shade) / calc(0.2 * var(--rl-sa)));
 }
 
 /* The ⌘K and sandbox media get a dish or slab of their own beside their
@@ -192,12 +175,10 @@
 /* ─── Keys ────────────────────────────────────────────────────────── */
 
 :root[data-skin] .ct-pill {
-  border-radius: 12px;
+  border-radius: var(--ct-radius);
   background-color: var(--rl-surface);
-  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.4), transparent 75%);
   color: var(--ct-ink) !important;
   box-shadow:
-    inset 0 1px 1px var(--rl-hi),
     0 calc(1px * var(--rl-key)) calc(2px * var(--rl-key)) rgb(var(--rl-shade) / calc(0.1 * var(--rl-sa))),
     calc(3px * var(--rl-key)) calc(6px * var(--rl-key)) calc(16px * var(--rl-key)) calc(-3px * var(--rl-key)) rgb(var(--rl-shade) / calc(0.22 * var(--rl-sa))),
     calc(-2px * var(--rl-key)) calc(-3px * var(--rl-key)) calc(10px * var(--rl-key)) calc(-2px * var(--rl-key)) var(--rl-hi);
@@ -206,12 +187,10 @@
 
 :root[data-skin][data-theme='dark'] .ct-pill:not(.ct-pill--ink) {
   background-color: oklch(30% 0.004 270);
-  background-image: none;
 }
 
 :root[data-skin] .ct-pill--ink {
   background-color: var(--color-accent);
-  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.08), transparent 70%);
   color: var(--color-accent-ink) !important;
 }
 
@@ -230,13 +209,6 @@
   box-shadow:
     inset 1px 2px 5px rgba(0, 0, 0, 0.28),
     0 0 1px rgb(var(--rl-shade) / 0.2);
-}
-
-/* The CLI's own keys sit on its dark screen. */
-:root[data-skin] .ct-tile--dark .ct-pill {
-  background: rgba(255, 255, 255, 0.08);
-  color: #c9c9ce !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 /* ─── Bar ─────────────────────────────────────────────────────────── */

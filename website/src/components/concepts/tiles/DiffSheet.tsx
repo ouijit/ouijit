@@ -45,13 +45,13 @@ export function DiffSheet() {
   const files = HERO.tasks[SPAWN].diff!.files;
   return (
     <div className="ct-review-sheet">
-      <Slab depth={3} side={[0.4, 1]} radius={16} cast={[22, 30, 46]} className="ct-sheet">
+      <Slab depth={3} side={[0.4, 1]} radius={14} cast={[22, 30, 46]} className="ct-sheet">
         {[...files, ...files].map((f, i) => (
           <SheetFile key={i} file={f} />
         ))}
       </Slab>
       <div className="ct-pinned">
-        <Slab depth={2} side={[0.4, 1]} radius={12} cast={[30, 44, 40]} className="ct-note">
+        <Slab depth={2} side={[0.4, 1]} radius={14} cast={[30, 44, 40]} className="ct-note">
           <span className="block text-[11px] text-accent mb-0.5">Note · 403</span>
           Log which start won, so the next race shows up in the logs.
         </Slab>

@@ -10,7 +10,7 @@ const { letter } = Astro.props;
 const v = HERO_VARIANTS.find((x) => x.letter === letter)!;
 ---
 <section
-  class:list={['ct-tile ct-recess ct-span-6 ct-hv', `ct-hv--${letter}`, v.wash && 'desk-wash desk-wash--prism']}
+  class:list={['glass-bevel relative border border-bezel ct-tile ct-recess ct-span-6 ct-hv', `ct-hv--${letter}`, v.wash && 'desk-wash desk-wash--prism']}
   data-hero-variant={letter}
   aria-hidden="true"
 >
