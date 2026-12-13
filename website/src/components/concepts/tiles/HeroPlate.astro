@@ -1,0 +1,23 @@
+---
+/* One camera over a subject, on a lit backdrop. With depth of field the
+   subject is rendered twice, blurred whole and sharp in the focal band, so it
+   must be server HTML that never hydrates or moves. */
+interface Props {
+  dof?: boolean;
+  grain?: boolean;
+}
+const { dof = false, grain = false } = Astro.props;
+const subject = await Astro.slots.render('default');
+const layers = dof ? ['soft', 'sharp'] : ['sharp'];
+---
+<div class="ct-plate-frame ct-hv-frame">
+  <div class="ct-plate-backdrop"></div>
+  {layers.map((layer) => (
+    <div class:list={['ct-plate-dof', dof && `ct-plate-dof--${layer}`]}>
+      <div class="ct-plate-plane"><Fragment set:html={subject} /></div>
+    </div>
+  ))}
+  <div class="ct-plate-light"></div>
+  {grain && <div class="ct-grain ct-plate-grain"></div>}
+  <slot name="over" />
+</div>

@@ -16,6 +16,7 @@ import { darkScopeCss } from '../../components/concepts/tiles/darkScope';
 import '../../styles/global.css';
 import '../../styles/marketing.css';
 import '../../styles/concepts/tiles.css';
+import '../../styles/concepts/hero-variants.css';
 
 const DMG = 'https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-arm64.dmg';
 const inner = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)?.[1] ?? '';
@@ -48,6 +49,8 @@ const TRACKERS = [
       const apply = () => (document.documentElement.dataset.theme = q.matches ? 'light' : 'dark');
       apply();
       q.addEventListener('change', apply);
+      const hero = new URLSearchParams(location.search).get('hero');
+      if (hero) document.documentElement.dataset.hero = hero;
     })();
   </script>
   <style set:html={darkScopeCss('.ct-dark')}></style>
@@ -206,6 +209,20 @@ const TRACKERS = [
     const onScroll = () => bar?.classList.toggle('is-shown', window.scrollY > window.innerHeight * 0.7);
     window.addEventListener('scroll', onScroll, { passive: true });
     onScroll();
+
+    /* ?hero=<letter> shows one of /concepts/tiles-hero/'s variations in the hero's place. */
+    const hero = document.documentElement.dataset.hero;
+    if (hero) {
+      fetch('/concepts/tiles-hero/')
+        .then((r) => r.text())
+        .then((html) => {
+          const doc = new DOMParser().parseFromString(html, 'text/html');
+          const variant = doc.querySelector(`[data-hero-variant="${CSS.escape(hero)}"]`);
+          const current = document.querySelector('.ct-hero-window');
+          if (variant && current) current.replaceWith(document.importNode(variant, true));
+          else delete document.documentElement.dataset.hero;
+        });
+    }
   </script>
 </body>
 </html>

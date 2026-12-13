@@ -1,0 +1,389 @@
+/* ─── Hero variations: the top row's media tile, shot nine ways ───── */
+
+.ct-hv {
+  padding: 0;
+  height: clamp(640px, calc(100vh - 2 * var(--ct-gap)), 980px);
+  --vs: 1;
+
+  --cx: 50%;
+  --cy: 50%;
+  --rx: 0deg;
+  --rz: 0deg;
+  --s: 1;
+  --lens: 2400px;
+  --lx: 30%;
+  --ly: 20%;
+  --lr: 80%;
+  --lf: 0.4;
+  --fa: 180deg;
+  --fat: 50%;
+  --fw: 20%;
+  --bf: 4px;
+
+  --ct-cast: color-mix(in oklab, color-mix(in oklab, var(--bd-deep), #000 45%) 40%, transparent);
+  --ct-cast-far: color-mix(in oklab, color-mix(in oklab, var(--bd-deep), #000 30%) 18%, transparent);
+  --ct-contact: color-mix(in oklab, color-mix(in oklab, var(--bd-deep), #000 60%) 50%, transparent);
+  --ct-side-lift: 30%;
+  --ct-rim: rgba(255, 255, 255, 0.95);
+  --ct-sheen-tint: rgba(255, 255, 255, 0.5);
+}
+
+.ct-hv:not(.ct-wall) {
+  background: var(--bd);
+}
+
+:root[data-theme='dark'] .ct-hv,
+.ct-hv.ct-dark {
+  --ct-cast: rgba(0, 0, 0, 0.62);
+  --ct-cast-far: rgba(0, 0, 0, 0.4);
+  --ct-contact: rgba(0, 0, 0, 0.75);
+  --ct-side-lift: 0%;
+  --ct-rim: rgba(255, 255, 255, 0.2);
+  --ct-sheen-tint: rgba(255, 255, 255, 0.12);
+}
+
+.ct-hv,
+.ct-hv * {
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Spinners and cursors hold still: a moving part inside a blurred copy
+   re-rasterizes the copy and its blur every frame. */
+.ct-hv *,
+.ct-hv *::before,
+.ct-hv *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (max-width: 1100px) {
+  .ct-hv {
+    --vs: 0.8;
+  }
+}
+
+@media (max-width: 760px) {
+  .ct-hv {
+    height: 440px;
+    --vs: 0.58;
+  }
+}
+
+/* A · the board as pucks, raked by one low light. */
+.ct-hv--a {
+  --bd: #060606;
+  --bd-lit: #1c1c1e;
+  --bd-deep: #000;
+  --cx: 58%;
+  --cy: 54%;
+  --rx: 60deg;
+  --rz: -16deg;
+  --s: 2.3;
+  --lens: 1000px;
+  --lx: 30%;
+  --ly: 70%;
+  --lr: 85%;
+  --lf: 1;
+  --fa: 180deg;
+  --fat: 55%;
+  --fw: 8%;
+  --bf: 5px;
+}
+
+.ct-hv--a .ct-plate-plane {
+  width: 846px;
+}
+
+/* B · the conversation alone, in a pool of light. */
+.ct-hv--b {
+  --bd: #08080a;
+  --bd-lit: #2c2c30;
+  --bd-deep: #000;
+  --cx: 50%;
+  --cy: 50%;
+  --rx: 34deg;
+  --rz: 22deg;
+  --s: 1.15;
+  --lens: 1300px;
+  --lx: 50%;
+  --ly: 50%;
+  --lr: 60%;
+  --lf: 1;
+  --fa: 165deg;
+  --fat: 50%;
+  --fw: 9%;
+  --bf: 4.5px;
+}
+
+.ct-hv-chat {
+  --ct-slab-side: #1b1b1e;
+  overflow: hidden;
+}
+
+/* C · the stack of worktree terminals, from overhead. */
+.ct-hv--c {
+  --bd: #030303;
+  --bd-lit: #101012;
+  --bd-deep: #000;
+  --cx: 56%;
+  --cy: 56%;
+  --rx: 30deg;
+  --rz: 0deg;
+  --s: 1.12;
+  --lens: 1400px;
+  --lx: 40%;
+  --ly: 40%;
+  --lr: 80%;
+  --lf: 0.7;
+}
+
+.ct-hv--c .project-card {
+  background: #1c1c1f !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 40px 70px rgba(0, 0, 0, 0.85) !important;
+}
+
+/* D · the diff sheet, turned the other way on a warm sweep. */
+.ct-hv--d {
+  --bd: oklch(90% 0.022 75);
+  --bd-lit: oklch(97.5% 0.01 80);
+  --bd-deep: oklch(60% 0.045 60);
+  --cx: 46%;
+  --cy: 8%;
+  --rx: 48deg;
+  --rz: -26deg;
+  --s: 2;
+  --lens: 1400px;
+  --lx: 30%;
+  --ly: 40%;
+  --lr: 80%;
+  --lf: 0.45;
+  --fa: 172deg;
+  --fat: 60%;
+  --fw: 11%;
+  --bf: 4px;
+}
+
+:root[data-theme='dark'] .ct-hv--d {
+  --bd: oklch(24% 0.018 60);
+  --bd-lit: oklch(35% 0.024 65);
+  --bd-deep: oklch(8% 0.01 60);
+}
+
+/* E · the window flat on paper. */
+.ct-hv--e {
+  --bd: oklch(96.5% 0.007 85);
+  --bd-lit: oklch(98.8% 0.004 85);
+  --bd-deep: oklch(78% 0.012 80);
+  --s: 0.95;
+  --lx: 20%;
+  --ly: 10%;
+  --lf: 0.18;
+}
+
+:root[data-theme='dark'] .ct-hv--e {
+  --bd: #1c1c1e;
+  --bd-lit: #242426;
+  --bd-deep: #0a0a0b;
+}
+
+.ct-hv--e .app-window {
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.12),
+    0 2px 6px rgba(0, 0, 0, 0.06),
+    0 40px 90px -30px color-mix(in oklab, var(--bd-deep) 70%, transparent);
+}
+
+/* The flat shots hang from their top-left corner, so the subject's left
+   edge stays in frame however narrow the tile; lengths here scale with the
+   plane's zoom. */
+.ct-hv--e .ct-plate-plane,
+.ct-hv--i .ct-plate-plane {
+  left: 0;
+  top: 0;
+  margin: 130px 0 0 52px;
+  transform: none;
+}
+
+.ct-hv--f .ct-plate-plane {
+  left: 0;
+  top: auto;
+  bottom: 0;
+  margin: 0 0 60px 44px;
+  transform: none;
+}
+
+/* F · the bottom of the conversation, close, on a plain tone. */
+.ct-hv--f {
+  --bd: #e9e9eb;
+  --bd-lit: #e9e9eb;
+  --bd-deep: #b9b9bf;
+  --s: 1.2;
+  --lf: 0;
+}
+
+:root[data-theme='dark'] .ct-hv--f {
+  --bd: #1b1b1d;
+  --bd-lit: #1b1b1d;
+  --bd-deep: #000;
+}
+
+.ct-hv-panel {
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid var(--color-bezel-panel);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 24px 50px -24px color-mix(in oklab, var(--bd-deep) 80%, transparent);
+}
+
+/* G · one card lifted off the board, sharp, over the window it came from. */
+.ct-hv--g {
+  --bd-deep: oklch(40% 0.1 262);
+  --cx: 84%;
+  --cy: 44%;
+  --rx: 18deg;
+  --rz: -7deg;
+  --s: 0.95;
+  --lens: 1700px;
+  --fa: 180deg;
+  --fat: 55%;
+  --fw: 8%;
+  --bf: 3.5px;
+}
+
+.ct-hv--g .ct-plate-backdrop,
+.ct-hv--g .ct-plate-light {
+  display: none;
+}
+
+.ct-hv--g .ct-plate-plane,
+.ct-hv-g-scene {
+  transform-style: preserve-3d;
+}
+
+.ct-hv-g-scene {
+  position: relative;
+}
+
+.ct-hv-g-scene .app-window {
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.2),
+    0 18px 40px -8px rgba(10, 20, 60, 0.3),
+    0 70px 120px -30px rgba(10, 20, 60, 0.5);
+}
+
+.ct-hv-g-card {
+  position: absolute;
+  left: 250px;
+  top: 440px;
+  width: 400px;
+  transform: translateZ(300px);
+}
+
+.ct-hv-g-card > div {
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.12),
+    0 40px 70px -14px rgba(10, 20, 60, 0.5),
+    0 110px 140px -50px rgba(10, 20, 60, 0.5);
+}
+
+/* H · the sidebar's task list, close and turned, under a hard light. */
+.ct-hv--h {
+  --bd: oklch(90% 0.004 260);
+  --bd-lit: oklch(93% 0.004 260);
+  --bd-deep: oklch(55% 0.01 260);
+  --cx: 52%;
+  --cy: 54%;
+  --rx: 34deg;
+  --rz: 28deg;
+  --s: 1.85;
+  --lens: 1500px;
+  --lx: 10%;
+  --ly: 0%;
+  --lf: 0.2;
+}
+
+:root[data-theme='dark'] .ct-hv--h {
+  --bd: #222326;
+  --bd-lit: #2a2b2f;
+  --bd-deep: #050506;
+}
+
+.ct-hv-sidebar {
+  overflow: hidden;
+  --ct-slab-side: var(--color-background);
+}
+
+/* I · the board flat, as the app draws it, on quiet teal. */
+.ct-hv--i {
+  --bd: oklch(87% 0.045 204);
+  --bd-lit: oklch(90% 0.04 204);
+  --bd-deep: oklch(55% 0.07 212);
+  --s: 1;
+  --lf: 0.12;
+}
+
+:root[data-theme='dark'] .ct-hv--i {
+  --bd: oklch(26% 0.045 212);
+  --bd-lit: oklch(30% 0.05 210);
+  --bd-deep: oklch(10% 0.02 215);
+}
+
+.ct-hv-board {
+  width: 1040px;
+  height: 760px;
+}
+
+.ct-hv-board > div {
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.1),
+    0 40px 80px -30px color-mix(in oklab, var(--bd-deep) 75%, transparent) !important;
+}
+
+/* The live hero waits out of sight while its replacement is fetched. */
+:root[data-hero] .ct-hero-window > * {
+  visibility: hidden;
+}
+
+/* ─── The comparison page ─────────────────────────────────────────── */
+
+.ct-hv-figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ct-hv-caption {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 14px 6px 4px;
+  font-size: 14px;
+  color: var(--ct-gray);
+}
+
+.ct-hv-caption strong {
+  font-weight: 500;
+  color: var(--ct-ink);
+}
+
+.ct-hv-caption a {
+  margin-left: auto;
+  color: var(--ct-ink);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ct-ink) 30%, transparent);
+  text-underline-offset: 3px;
+}
+
+.ct-hv-axes {
+  margin: 0;
+  padding: 0 6px 18px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ct-gray);
+}

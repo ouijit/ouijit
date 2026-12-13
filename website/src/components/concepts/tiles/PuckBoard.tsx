@@ -111,3 +111,17 @@ export function BoardPanel({ columns = [1, 2] }: { columns?: number[] }) {
     </div>
   );
 }
+
+/** One card lifted off the board, as its own small panel. */
+export function LoneCard({ n }: { n: number }) {
+  const col = COLUMNS.find((c) => c.pucks.some((p) => p.n === n))!;
+  const p = col.pucks.find((x) => x.n === n)!;
+  return (
+    <div
+      className="glass-bevel relative rounded-[14px] overflow-hidden border border-bezel-panel"
+      style={{ background: 'var(--color-terminal-bg)' }}
+    >
+      {card(p, col.status)}
+    </div>
+  );
+}

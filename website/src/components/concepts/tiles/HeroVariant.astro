@@ -1,0 +1,76 @@
+---
+import HeroPlate from './HeroPlate.astro';
+import { PuckBoard, BoardPanel, LoneCard } from './PuckBoard';
+import { TerminalStack } from './Media';
+import { DiffSheet } from './DiffSheet';
+import { Slab } from './Material';
+import { ChatWindow, ChatColumn, SidebarColumn } from './HeroStills';
+import { HERO_VARIANTS } from './heroVariants';
+
+interface Props {
+  letter: string;
+}
+const { letter } = Astro.props;
+const info = HERO_VARIANTS.find((v) => v.letter === letter)!;
+---
+<section
+  class:list={['ct-tile ct-span-6 ct-hv', `ct-hv--${letter}`, info.alwaysDark && 'ct-dark', letter === 'g' && 'ct-wall']}
+  data-hero-variant={letter}
+  aria-hidden="true"
+>
+  {letter === 'a' && (
+    <HeroPlate dof grain>
+      <div class="ct-plane-surface">
+        <div class="ct-plane-lights"><span></span><span></span><span></span></div>
+        <PuckBoard columns={[1, 2]} />
+      </div>
+    </HeroPlate>
+  )}
+  {letter === 'b' && (
+    <HeroPlate dof grain>
+      <Slab depth={6} side={[0.5, 1]} radius={22} cast={[30, 50, 70]} className="ct-hv-chat">
+        <ChatColumn />
+      </Slab>
+    </HeroPlate>
+  )}
+  {letter === 'c' && (
+    <HeroPlate grain>
+      <TerminalStack />
+    </HeroPlate>
+  )}
+  {letter === 'd' && (
+    <HeroPlate dof grain>
+      <DiffSheet />
+    </HeroPlate>
+  )}
+  {letter === 'e' && (
+    <HeroPlate>
+      <ChatWindow />
+    </HeroPlate>
+  )}
+  {letter === 'f' && (
+    <HeroPlate>
+      <div class="ct-hv-panel"><ChatColumn width={600} height={860} /></div>
+    </HeroPlate>
+  )}
+  {letter === 'g' && (
+    <HeroPlate dof>
+      <div class="ct-hv-g-scene">
+        <ChatWindow />
+        <div class="ct-hv-g-card"><LoneCard n={15} /></div>
+      </div>
+    </HeroPlate>
+  )}
+  {letter === 'h' && (
+    <HeroPlate>
+      <Slab depth={4} side={[0.6, 1]} radius={16} cast={[46, 54, 2]} className="ct-hv-sidebar">
+        <SidebarColumn />
+      </Slab>
+    </HeroPlate>
+  )}
+  {letter === 'i' && (
+    <HeroPlate>
+      <div class="ct-hv-board"><BoardPanel columns={[0, 1, 2]} /></div>
+    </HeroPlate>
+  )}
+</section>
