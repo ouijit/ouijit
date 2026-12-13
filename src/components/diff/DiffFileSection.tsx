@@ -49,9 +49,7 @@ export interface DiffFileSectionProps {
    */
   sectionId?: string;
   /** Enables the fold control, on this copy of the file alone. */
-  onCollapsedChange?: (sectionId: string, collapsed: boolean) => void;
-  /** Wording for the fold control — "Viewed" in a review, "Collapse" outside one. */
-  collapseLabel?: string;
+  onCollapsedChange?: (sectionId: string, collapsed: boolean, path: string) => void;
 }
 
 export const DiffFileSection = memo(function DiffFileSection({
@@ -71,7 +69,6 @@ export const DiffFileSection = memo(function DiffFileSection({
   collapsed,
   sectionId,
   onCollapsedChange,
-  collapseLabel = 'Collapse',
 }: DiffFileSectionProps) {
   // Skip tokenizing a folded file: nothing below the header renders.
   const tokens = useSyntaxHighlight(collapsed ? undefined : diff, path);
@@ -82,7 +79,7 @@ export const DiffFileSection = memo(function DiffFileSection({
   const belowLine = useCallback((anchor: DiffLineAnchor) => renderBelowLine?.(path, anchor), [renderBelowLine, path]);
   const lineMarked = useCallback((anchor: DiffLineAnchor) => markLine?.(path, anchor) ?? false, [markLine, path]);
   const setCollapsed = useCallback(
-    (next: boolean) => onCollapsedChange?.(sectionId ?? path, next),
+    (next: boolean) => onCollapsedChange?.(sectionId ?? path, next, path),
     [onCollapsedChange, sectionId, path],
   );
 
@@ -99,8 +96,8 @@ export const DiffFileSection = memo(function DiffFileSection({
         {onCollapsedChange && (
           <button
             type="button"
-            title={collapsed ? `${collapseLabel} — click to unfold` : collapseLabel}
-            aria-label={collapseLabel}
+            title={collapsed ? 'Viewed — click to unfold' : 'Viewed'}
+            aria-label="Viewed"
             aria-pressed={Boolean(collapsed)}
             className={`shrink-0 w-4 h-4 rounded border flex items-center justify-center transition-colors duration-150 [&>svg]:w-3 [&>svg]:h-3 ${
               collapsed

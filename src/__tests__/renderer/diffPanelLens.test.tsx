@@ -1,11 +1,19 @@
-import { describe, test, expect, beforeEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, onTestFinished, vi } from 'vitest';
 import { act, render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
 
 import { DiffPanel } from '../../components/diff/DiffPanel';
 import { useUIStore, DIFF_FILE_LIST_DEFAULT_WIDTH } from '../../stores/uiStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { DEFAULT_DISPLAY_STATE } from '../../stores/terminalDisplay';
 import { _resetLensRunsForTesting } from '../../components/diff/useLensSession';
+import { _resetCacheForTesting, saveDiffLens } from '../../db';
+import { foldsInDiff, setDiffFolds } from '../../diffFoldService';
+import { worktreeSubjectKey } from '../../lens/subjectKeys';
+import { parseLens } from '../../lens/lens';
+import type { StoredLens } from '../../lens/readLens';
 import { NARRATIVE, hunk, lensOnFile } from '../lensFixtures';
 
 // terminalReact pulls xterm in, which hangs under jsdom.
@@ -81,15 +89,37 @@ function edit({ additions }: { additions: number }): void {
   });
 }
 
+/** `scrollToSection` lands again 250ms on, so a panel an earlier test unmounted can still scroll. */
+function recordScrolls(): Element[] {
+  const landed: Element[] = [];
+  Element.prototype.scrollIntoView = function scrollIntoView() {
+    if (this.isConnected) landed.push(this);
+  };
+  return landed;
+}
+
+/** Stored where main sweeps folds against, and handed to the panel as main would read it back. */
+async function readThrough(lens: StoredLens, tree = '/w'): Promise<void> {
+  const body = JSON.stringify({ groups: lens.groups });
+  await saveDiffLens(tree, worktreeSubjectKey(tree, 'main'), 'pin', body, null);
+  vi.mocked(window.api.diffLens.get).mockResolvedValue({ ...lens, groups: parseLens(body) });
+}
+
+/** A panel closed by hand reopens long after main has answered; one in a test reopens at once. */
+async function settled(): Promise<void> {
+  await Promise.all(vi.mocked(window.api.diffFolds.set).mock.results.map((result) => result.value));
+}
+
 /**
  * A worktree diff read through a lens. The engine is shared with the pull
  * request pane and covered there; what is only true here is the panel's own
  * chaptered rail, and folding a part away on either side of the seam.
  */
 describe('the diff panel, read through a lens', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     cleanup();
     vi.clearAllMocks();
+    _resetCacheForTesting();
     _resetLensRunsForTesting();
     useUIStore.setState({ diffFileListCollapsed: false, diffFileListWidth: DIFF_FILE_LIST_DEFAULT_WIDTH });
     useTerminalStore.setState({
@@ -109,10 +139,12 @@ describe('the diff panel, read through a lens', () => {
         },
       },
     });
-    vi.mocked(window.api.diffLens.get).mockResolvedValue(LENS);
+    await readThrough(LENS);
     vi.mocked(window.api.lens.list).mockResolvedValue([NARRATIVE]);
     vi.mocked(window.api.getFileDiff).mockResolvedValue(null);
     vi.mocked(window.api.worktree.getFileDiff).mockResolvedValue(null);
+    vi.mocked(window.api.diffFolds.list).mockImplementation(foldsInDiff);
+    vi.mocked(window.api.diffFolds.set).mockImplementation(setDiffFolds);
   });
 
   test('the rail chapters, keeping the directories, and a part folds on both sides at once', async () => {
@@ -196,17 +228,14 @@ describe('the diff panel, read through a lens', () => {
     await waitFor(() => expect(window.api.diffLens.run).toHaveBeenCalledWith(expect.anything(), NARRATIVE.id));
   });
 
-  test('a file split across two parts is navigated, counted and folded a part at a time', async () => {
-    vi.mocked(window.api.diffLens.get).mockResolvedValue(SPLIT_LENS);
+  test('a file split across two parts is navigated, counted and marked viewed a part at a time', async () => {
+    await readThrough(SPLIT_LENS);
     vi.mocked(window.api.worktree.getFileDiff).mockImplementation((_path, _base, file) =>
       Promise.resolve(file === 'src/db/repo.ts' ? REPO_DIFF : null),
     );
     // jsdom has no layout, so the jump is only observable as the element it
     // was asked to bring into view.
-    const landed: Element[] = [];
-    Element.prototype.scrollIntoView = function scrollIntoView() {
-      landed.push(this);
-    };
+    const landed = recordScrolls();
 
     const { container } = render(<DiffPanel {...PROPS} />);
     await screen.findAllByText('What reads it');
@@ -234,8 +263,8 @@ describe('the diff panel, read through a lens', () => {
     fireEvent.click(chapter.querySelector('[data-path="src/db/repo.ts"]')!);
     expect(landed[0].closest('[data-group]')).toBe(partNamed('What reads it'));
 
-    // Folding one copy leaves the other open.
-    fireEvent.click(read.querySelector('button[aria-label="Collapse"]')!);
+    // One part read leaves the other open, and the file unmarked until both are.
+    fireEvent.click(read.querySelector('button[aria-label="Viewed"]')!);
     expect(read.querySelector('button[aria-pressed="true"]')).toBeTruthy();
     expect(stored.querySelector('button[aria-pressed="true"]')).toBeNull();
     expect(stored.textContent).toContain('+5');
@@ -287,10 +316,7 @@ describe('the diff panel, read through a lens', () => {
     vi.mocked(window.api.worktree.getFileDiff).mockImplementation((_path, _base, file) =>
       file === 'src/db/repo.ts' ? new Promise((resolve) => (loadRepo = resolve)) : Promise.resolve(null),
     );
-    const landed: Element[] = [];
-    Element.prototype.scrollIntoView = function scrollIntoView() {
-      landed.push(this);
-    };
+    const landed = recordScrolls();
     const display = useTerminalStore.getState().displayStates['pty-1'];
     useTerminalStore.setState({
       displayStates: { 'pty-1': { ...display, diffReveal: { path: 'src/db/repo.ts', line: 22 } } },
@@ -303,5 +329,50 @@ describe('the diff panel, read through a lens', () => {
     await act(async () => loadRepo(REPO_DIFF));
     await waitFor(() => expect(landed.some((el) => el.getAttribute('data-new-line') === '22')).toBe(true));
     expect(useTerminalStore.getState().displayStates['pty-1'].diffReveal).toBeNull();
+  });
+
+  test('a viewed file, a folded part and a folded folder survive the panel closing; an edit reopens only the file', async () => {
+    const tree = await fs.mkdtemp(path.join(os.tmpdir(), 'ouijit-diff-panel-folds-'));
+    onTestFinished(() => fs.rm(tree, { recursive: true, force: true }));
+    for (const file of FILES) {
+      await fs.mkdir(path.dirname(path.join(tree, file.path)), { recursive: true });
+      await fs.writeFile(path.join(tree, file.path), `${file.path}\n`);
+    }
+    const show = (files: typeof FILES) => {
+      const display = useTerminalStore.getState().displayStates['pty-1'];
+      useTerminalStore.setState({
+        displayStates: {
+          'pty-1': { ...display, projectPath: tree, gitFileStatus: { ...display.gitFileStatus!, changedFiles: files } },
+        },
+      });
+    };
+    show(FILES);
+    await readThrough(LENS, tree);
+    const open = () => render(<DiffPanel {...PROPS} projectPath={tree} />);
+    const part = () => screen.getAllByRole('button', { name: /Where it is stored/ })[0];
+    const viewed = (file = 'src/ui/Panel.tsx') =>
+      document.querySelector(`.diff-card[data-path="${file}"] button[aria-label="Viewed"]`);
+    const folder = () => screen.getByText('src/ui').closest('[data-expanded]')!;
+
+    const first = open();
+    await screen.findAllByText('Where it is stored');
+    fireEvent.click(viewed()!);
+    fireEvent.click(part());
+    fireEvent.click(screen.getByText('src/ui'));
+    await settled();
+
+    first.unmount();
+    open();
+    await waitFor(() => {
+      expect(viewed()?.getAttribute('aria-pressed')).toBe('true');
+      expect(part().getAttribute('aria-expanded')).toBe('false');
+      expect(folder().getAttribute('data-expanded')).toBe('false');
+    });
+
+    await fs.writeFile(path.join(tree, 'src/ui/Panel.tsx'), 'edited\n');
+    await act(async () => show([...FILES.slice(0, 2), { ...FILES[2], additions: 4 }]));
+    await waitFor(() => expect(viewed()?.getAttribute('aria-pressed')).toBe('false'));
+    expect(part().getAttribute('aria-expanded')).toBe('false');
+    expect(folder().getAttribute('data-expanded')).toBe('false');
   });
 });

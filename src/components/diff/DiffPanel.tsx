@@ -24,6 +24,7 @@ import { InlineCommentBox, InlineCommentCard } from './InlineCommentBox';
 import { DiffNotesIsland } from './DiffNotesIsland';
 import { DiffComparisonPicker } from './DiffComparisonPicker';
 import { useDiffNotes } from './useDiffNotes';
+import { useDiffFolds } from './useDiffFolds';
 import { useProjectLenses } from './useProjectLenses';
 import { useLensSession } from './useLensSession';
 import { worktreeSubjectKey } from '../../lens/subjectKeys';
@@ -34,8 +35,8 @@ import { LensDialog } from '../dialogs/LensDialog';
 import { anchorKey, anchorStart, blockAt, composingAt, describeAnchor, type DiffLineAnchor } from '../../diffAnchor';
 import { MAX_DIFF_FILES, diffShape, diffSubject, filesInDiff, baseToReadAgainst } from '../../diffSource';
 import { partHolding, type ResolvedSlice } from '../../lens/lens';
+import { partsOfFile, viewedChanges } from '../../github/viewedSections';
 import type { DiffLensTarget } from '../../lens/worktreeSubject';
-import { toggleIn } from '../../utils/toggleIn';
 import { useAnalysisSignals } from '../../hooks/useAnalysisSignals';
 import { AnalysisChip, AnalysisRailDot, worthAChip } from './AnalysisChip';
 
@@ -56,11 +57,6 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
   const [diffs, setDiffs] = useState<Map<string, FileDiff | null>>(new Map());
   const sidebarCollapsed = useUIStore((s) => s.diffFileListCollapsed);
   const sidebarWidth = useUIStore((s) => s.diffFileListWidth);
-  // By section, not by path: a lens can put one file in three parts, and each is
-  // folded on its own.
-  const [folded, setFolded] = useState<Set<string>>(new Set());
-  /** Parts of the lens folded away in the document, by group id. */
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const contentRef = useRef<HTMLDivElement>(null);
   // Through a ref so callbacks survive each batch of diffs arriving.
   const diffsRef = useRef(diffs);
@@ -96,6 +92,7 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
   // Keyed by worktree, not by panel or session, so notes survive the panel
   // being closed and reopened mid-review.
   const notes = useDiffNotes(gitPath, filesFingerprint);
+  const { folded, change } = useDiffFolds(gitPath, filesFingerprint);
 
   // Against the project repo, not the worktree: the history is shared, and
   // diff paths are repo-relative either way.
@@ -285,13 +282,20 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
   const revealing = useLensReveal(lens.landed, contentRef);
   const sliceFor = useDiffSlices();
 
-  const toggleFolded = useCallback((section: string, next: boolean) => {
-    setFolded((prev) => toggleIn(prev, section, next));
-  }, []);
+  // Through a ref so `setViewed` keeps its identity while the lens resolves
+  // batch by batch: it reaches every memoized file section.
+  const shownRef = useRef(lens.shown);
+  shownRef.current = lens.shown;
 
-  const toggleGroup = useCallback((id: string, next: boolean) => {
-    setCollapsed((prev) => toggleIn(prev, id, next));
-  }, []);
+  const setViewed = useCallback(
+    (section: string, next: boolean, path: string) => {
+      const siblings = partsOfFile(shownRef.current).get(path) ?? [path];
+      change((marks) => viewedChanges(marks, path, siblings, section, next));
+    },
+    [change],
+  );
+
+  const toggleFold = useCallback((id: string, next: boolean) => change(() => [{ id, folded: next }]), [change]);
 
   const stats = useMemo(() => {
     const displayed = files.length;
@@ -312,12 +316,13 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
     const section = key ?? file.path;
     const diff = sliceFor(file.path, diffs.get(file.path), slice?.hunks);
     const changes = slice?.changes ?? file;
+    const read = folded.has(file.path) || folded.has(section);
 
     return (
       <DeferredMount
         key={section}
         dataPath={file.path}
-        estimatedHeight={estimateFileHeight(diff, changes.additions + changes.deletions, 1, folded.has(section))}
+        estimatedHeight={estimateFileHeight(diff, changes.additions + changes.deletions, 1, read)}
       >
         <DiffFileSection
           path={file.path}
@@ -331,9 +336,9 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
           renderBelowLine={hasNotes ? renderBelowLine : undefined}
           markLine={spans.length > 0 ? markLine : undefined}
           headerRight={analysisChips?.get(file.path)}
-          collapsed={folded.has(section)}
+          collapsed={read}
           sectionId={section}
-          onCollapsedChange={toggleFolded}
+          onCollapsedChange={setViewed}
         />
       </DeferredMount>
     );
@@ -359,7 +364,8 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
           )}
           <DiffFileTree
             files={files}
-            lens={{ groups: lens.shown, collapsed, onCollapsedChange: toggleGroup }}
+            lens={{ groups: lens.shown, collapsed: folded, onCollapsedChange: toggleFold }}
+            folders={{ collapsed: folded, onCollapsedChange: toggleFold }}
             onFileClick={scrollToFile}
             renderFileTrailing={analysisSignals ? railTrailing : undefined}
             revealing={revealing}
@@ -419,8 +425,8 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
               order={order}
               groups={lens.shown}
               renderFile={renderFile}
-              collapsed={collapsed}
-              onCollapsedChange={toggleGroup}
+              collapsed={folded}
+              onCollapsedChange={toggleFold}
               revealing={revealing}
             />
           )}

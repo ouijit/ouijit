@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { trashItem } from './platform';
 import {
+  clearDiffFolds,
   clearDiffNotes,
   clearParentReferences,
   deleteTaskByNumber,
@@ -249,6 +250,7 @@ export async function purgeTask(
 
   if (trashed.worktreePath) {
     await clearDiffNotes(trashed.worktreePath);
+    await clearDiffFolds(trashed.worktreePath);
     await deleteWorktreeDiffLenses(projectPath, trashed.worktreePath);
   }
   const deleted = await deleteTaskByNumber(projectPath, taskNumber);
