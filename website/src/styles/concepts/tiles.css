@@ -962,18 +962,51 @@ body.ct-body {
   background-size: auto;
 }
 
+/* Shot like the page's other plates: the camera is close and off to one
+   side, on the task list and the ask, and the window runs out of frame. */
 .ct-follow-frame {
   position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
   pointer-events: none;
-  inset: 56px;
+  perspective: 1700px;
+  perspective-origin: 62% 40%;
+  --fz: 1.06;
 }
 
 .ct-follow-panel {
-  height: 100%;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 700px;
+  height: 700px;
+  transform: translate(-47%, -57%) rotateX(17deg) rotateY(-13deg) rotateZ(5deg) scale(var(--fz));
   box-shadow:
-    0 2px 4px rgba(0, 0, 0, 0.1),
-    0 18px 40px -8px rgba(10, 20, 60, 0.3),
-    0 60px 100px -30px rgba(10, 20, 60, 0.45) !important;
+    0 2px 4px rgba(0, 0, 0, 0.12),
+    -14px 30px 50px -10px rgba(10, 14, 50, 0.4),
+    -40px 90px 120px -30px rgba(10, 14, 50, 0.55) !important;
+}
+
+/* The far end of the window falls out of focus and into shade; the near
+   corner drops off too, so the eye lands on the list and the ask. */
+.ct-follow-frame::before,
+.ct-follow-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+.ct-follow-frame::before {
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+  -webkit-mask-image: linear-gradient(170deg, #000 0%, #000 12%, transparent 40%);
+  mask-image: linear-gradient(170deg, #000 0%, #000 12%, transparent 40%);
+}
+.ct-follow-frame::after {
+  background:
+    linear-gradient(172deg, rgba(14, 16, 48, 0.42) 0%, transparent 38%),
+    radial-gradient(90% 80% at 46% 62%, transparent 55%, rgba(12, 16, 44, 0.34) 100%);
 }
 
 /* ─── Review: the diff as a sheet, shot from overhead ─────────────── */
@@ -1557,11 +1590,7 @@ body.ct-body {
     min-height: 420px;
   }
   .ct-follow-frame {
-    inset: 26px;
-    width: calc((100% - 52px) / 0.62);
-    height: calc((100% - 52px) / 0.62);
-    transform: scale(0.62);
-    transform-origin: 0 0;
+    --fz: 0.66;
   }
   .ct-cli-tile {
     padding: 56px var(--ct-pad);
