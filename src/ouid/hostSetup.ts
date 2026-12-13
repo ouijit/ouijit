@@ -29,9 +29,10 @@ let triedLinger = false;
  */
 export async function linger(): Promise<{ keeps: boolean; command?: string }> {
   const user = os.userInfo().username;
-  const lingers = async () =>
-    fs.existsSync(`/var/lib/systemd/linger/${user}`) ||
-    (await succeeds('loginctl', ['show-user', user, '--property=Linger', '--value'])) === 'yes';
+  const lingers = async () => {
+    const answer = await succeeds('loginctl', ['show-user', user, '--property=Linger', '--value']);
+    return answer === null ? fs.existsSync(`/var/lib/systemd/linger/${user}`) : answer === 'yes';
+  };
   if ((await succeeds('sh', ['-c', 'command -v loginctl'])) === null) return { keeps: true };
   if (await lingers()) return { keeps: true };
   if (!triedLinger) {

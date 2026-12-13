@@ -6,7 +6,7 @@ import * as net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { output, shutDown, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
+import { output, pids, shutDown, signalAll, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
 import type { MachineInfo } from '../../../types';
 
 // ssh, stood in for by a script that runs the command here, as another user
@@ -23,6 +23,16 @@ const fakeSsh = path.join(root, 'ssh');
 const sshLog = path.join(root, 'ssh.log');
 const agentSocket = path.join(root, 'agent.sock');
 for (const home of [remoteHome, bareHome, lockedHome]) fs.mkdirSync(home);
+// Each machine's systemd user manager: none to run a unit, and one that notes what it is asked to enable.
+const managerBin = path.join(root, 'manager-bin');
+const managerLog = path.join(root, 'systemctl.log');
+fs.mkdirSync(managerBin);
+fs.writeFileSync(path.join(managerBin, 'systemd-run'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+fs.writeFileSync(
+  path.join(managerBin, 'systemctl'),
+  `#!/bin/sh\necho "$*" >> '${managerLog}'\n[ "$2" = start ] && exit 1\nexit 0\n`,
+  { mode: 0o755 },
+);
 // A Linux that will not let its user linger.
 fs.mkdirSync(path.join(bareHome, 'bin'));
 fs.writeFileSync(
@@ -48,8 +58,9 @@ done
 host="$1"
 shift
 home="$FAKE_REMOTE_HOME"
+PATH="${managerBin}:$PATH"
 case "$host" in
-  bare) home="$FAKE_BARE_HOME"; PATH="$FAKE_BARE_HOME/bin:/usr/bin:/bin" ;;
+  bare) home="$FAKE_BARE_HOME"; PATH="$FAKE_BARE_HOME/bin:${managerBin}:/usr/bin:/bin" ;;
   *locked)
     if [ -n "$master" ]; then : > "$control"; exit 0; fi
     [ -e "$control" ] || { echo "$host: Permission denied (publickey)." >&2; exit 255; }
@@ -106,7 +117,7 @@ afterAll(async () => {
   linear.close();
   agent.close();
   // The remote ouid outlives the bridge, as it would on a real machine.
-  execSync(`pkill -TERM -f '${root}/.*/.ouijit/ouid/ouid.cjs' || true`);
+  signalAll(`${root}/.*/.ouijit/ouid/ouid.cjs`, 'TERM');
 });
 
 async function until<T>(read: () => Promise<T>, ok: (value: T) => boolean, what: string): Promise<T> {
@@ -127,9 +138,9 @@ function machine(host: string): () => Promise<MachineInfo> {
 /** End the ouid running in a stand-in home, as a reboot there would. */
 async function stopRemote(home: string): Promise<void> {
   const pattern = `${home}/.ouijit/ouid/ouid.cjs`;
-  execSync(`pkill -TERM -f '${pattern}' || true`);
+  signalAll(pattern, 'TERM');
   await until(
-    async () => execSync(`pgrep -f '${pattern}' || true`).toString().trim(),
+    async () => pids(pattern),
     (pids) => pids === '',
     'the remote ouid never stopped',
   );
@@ -225,10 +236,7 @@ describe('another machine', () => {
       'the remote terminal never ended',
     );
     await until(
-      async () =>
-        execSync(`pgrep -f -- '--${spawned.ptyId.split('-').pop()}.sock' || true`)
-          .toString()
-          .trim(),
+      async () => pids(`--${spawned.ptyId.split('-').pop()}.sock`),
       (pids) => pids === '',
       'its process outlived it',
     );
@@ -347,13 +355,22 @@ describe('another machine', () => {
     await printed.waitFor(`cli=${shipped}`);
     connection.send('pty:kill', [spawned.ptyId]);
 
-    // A Mac there starts it at login with a launch agent of its own.
-    const plist = path.join(bareHome, 'Library', 'LaunchAgents', 'com.ouijit.ouid.remote.plist');
+    // A Mac there starts it at login with a launch agent of its own; a Linux, with a systemd user unit.
     await connection.invoke('machines:set-option', ['bare', 'startAtBoot', true]);
-    expect(fs.readFileSync(plist, 'utf8')).toMatch(/<key>RunAtLoad<\/key>\s*<true\/>/);
-    expect(fs.readFileSync(plist, 'utf8')).toContain(path.join(bareHome, '.ouijit', 'ouid', 'ouid'));
-    await connection.invoke('machines:set-option', ['bare', 'startAtBoot', false]);
-    expect(fs.existsSync(plist)).toBe(false);
+    if (process.platform === 'darwin') {
+      const plist = path.join(bareHome, 'Library', 'LaunchAgents', 'com.ouijit.ouid.remote.plist');
+      expect(fs.readFileSync(plist, 'utf8')).toMatch(/<key>RunAtLoad<\/key>\s*<true\/>/);
+      expect(fs.readFileSync(plist, 'utf8')).toContain(path.join(bareHome, '.ouijit', 'ouid', 'ouid'));
+      await connection.invoke('machines:set-option', ['bare', 'startAtBoot', false]);
+      expect(fs.existsSync(plist)).toBe(false);
+    } else {
+      const unit = path.join(bareHome, '.config', 'systemd', 'user', 'ouijit-ouid.service');
+      expect(fs.readFileSync(unit, 'utf8')).toContain('ExecStart=%h/.ouijit/ouid/ouid');
+      expect(fs.readFileSync(managerLog, 'utf8')).toContain('--user enable ouijit-ouid.service');
+      await connection.invoke('machines:set-option', ['bare', 'startAtBoot', false]);
+      expect(fs.existsSync(unit)).toBe(false);
+      expect(fs.readFileSync(managerLog, 'utf8')).toContain('--user disable ouijit-ouid.service');
+    }
 
     const reason = 'No sandbox here: nono could not be verified (no release for it)';
     await offline('bare', bareHome, () =>

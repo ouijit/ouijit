@@ -26,14 +26,44 @@ export interface LaunchSpec {
   env?: Record<string, string>;
 }
 
+/**
+ * Descriptors past stdio this process holds without close-on-exec, as Electron leaves those it was
+ * started with. libuv on Linux forks without closing them, where macOS's posix_spawn does, so ouid
+ * would hold a launcher's pipes open for as long as it runs, and whatever waits on them, such as
+ * Playwright, waits forever.
+ */
+function inheritable(): number[] {
+  if (process.platform !== 'linux') return [];
+  return fs
+    .readdirSync('/proc/self/fd')
+    .map(Number)
+    .filter((fd) => {
+      if (fd <= 2) return false;
+      try {
+        const flags = /^flags:\s*(\d+)/m.exec(fs.readFileSync(`/proc/self/fdinfo/${fd}`, 'utf8'))?.[1];
+        return flags !== undefined && (parseInt(flags, 8) & O_CLOEXEC) === 0;
+      } catch {
+        return false;
+      }
+    });
+}
+
+const O_CLOEXEC = 0o2000000;
+
 export function spawnDetached(spec: LaunchSpec): number | undefined {
   const log = fs.openSync(spec.logPath, 'a', 0o600);
+  const passed = inheritable();
+  const nothing = passed.length ? fs.openSync('/dev/null', 'r') : -1;
+  const beyond = Array.from({ length: passed.length ? Math.max(...passed) - 2 : 0 }, (_, i) =>
+    passed.includes(i + 3) ? nothing : ('ignore' as const),
+  );
   const child = spawn(spec.program, spec.args, {
     detached: true,
-    stdio: ['ignore', log, log],
+    stdio: ['ignore', log, log, ...beyond],
     env: spec.env ?? (process.env as Record<string, string>),
   });
   fs.closeSync(log);
+  if (nothing >= 0) fs.closeSync(nothing);
   child.unref();
   return child.pid;
 }

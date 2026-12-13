@@ -95,18 +95,17 @@ static void on_sigchld(int sig) {
 
 static void tail_push(const char *data, size_t n) {
   offset += n;
-  if (n >= TAIL_BYTES) {
-    memcpy(tail, data + n - TAIL_BYTES, TAIL_BYTES);
-    tail_start = 0;
-    tail_len = TAIL_BYTES;
-    return;
+  if (n > TAIL_BYTES) {
+    data += n - TAIL_BYTES;
+    n = TAIL_BYTES;
   }
-  for (size_t i = 0; i < n; i++) {
-    size_t at = (tail_start + tail_len) % TAIL_BYTES;
-    tail[at] = data[i];
-    if (tail_len < TAIL_BYTES) tail_len++;
-    else tail_start = (tail_start + 1) % TAIL_BYTES;
-  }
+  size_t end = (tail_start + tail_len) % TAIL_BYTES;
+  size_t first = TAIL_BYTES - end < n ? TAIL_BYTES - end : n;
+  memcpy(tail + end, data, first);
+  memcpy(tail, data + first, n - first);
+  size_t over = tail_len + n > TAIL_BYTES ? tail_len + n - TAIL_BYTES : 0;
+  tail_len += n - over;
+  tail_start = (tail_start + over) % TAIL_BYTES;
 }
 
 static void queue(int kind, const char *payload, size_t len) {

@@ -2,7 +2,7 @@ import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { output, shutDown, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
+import { output, shutDown, signalAll, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
 import { endAllPtys, spawnPty } from '../../../ptyManager';
 
 const root = tmpDir('ouijit-sandboxed-resume-');
@@ -68,7 +68,7 @@ describe("a sandboxed terminal's resume command", () => {
     connection.onPush((channel, args) => {
       if (channel === 'pty:restarted' && args[0] === spawned.ptyId) restarted = true;
     });
-    execSync(`pkill -KILL -f -- '--${spawned.ptyId.split('-').pop()}.sock'`);
+    signalAll(`--${spawned.ptyId.split('-').pop()}.sock`, 'KILL');
     await until(() => restarted, 'ouid never started the terminal again');
     await until(() => fs.existsSync(ranAt), 'the resume command never ran');
     expect(fs.readFileSync(ranAt, 'utf8').trim()).toBe('inside=1');

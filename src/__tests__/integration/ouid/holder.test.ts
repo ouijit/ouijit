@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { spawnHolder } from '../../../ouid/holderLink';
+import { attachHolder, spawnHolder } from '../../../ouid/holderLink';
 import { tmpDir } from './ouidProcess';
 
 const root = tmpDir('ouijit-holder-');
@@ -23,6 +23,33 @@ function responsibleFor(pids: number[]): number[] {
   }
   return execFileSync(binary, pids.map(String), { encoding: 'utf8' }).trim().split('\n').map(Number);
 }
+
+test('the terminal holder hands the next ouid the last megabyte of output, in order', async () => {
+  const socketPath = path.join(root, 'tail.sock');
+  const first = await spawnHolder({
+    socketPath,
+    cols: 80,
+    rows: 24,
+    cwd: root,
+    file: '/bin/sh',
+    args: ['-c', 'seq 1 300000; echo END; sleep 30'],
+    env: { PATH: '/usr/bin:/bin' },
+  });
+  const chunks = [first.tail];
+  first.link.on('output', (chunk) => chunks.push(chunk));
+  first.link.start();
+  await expect.poll(() => Buffer.concat(chunks).toString('latin1'), { timeout: 15_000 }).toMatch(/END\r?\n$/);
+  first.link.detach();
+
+  const next = await attachHolder(socketPath);
+  try {
+    const all = Buffer.concat(chunks);
+    expect(all.length).toBeGreaterThan(1024 * 1024);
+    expect(next.tail.equals(all.subarray(all.length - 1024 * 1024))).toBe(true);
+  } finally {
+    next.link.release();
+  }
+});
 
 describe.skipIf(process.platform !== 'darwin')('the terminal holder on macOS', () => {
   test('answers for its program itself, rather than the app that started it, and leaves its environment alone', async () => {

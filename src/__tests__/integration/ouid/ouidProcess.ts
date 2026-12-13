@@ -1,4 +1,4 @@
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -101,4 +101,13 @@ export function output(
       }
     },
   };
+}
+
+/** Run without a shell: on Linux, `pgrep -f` and `pkill -f` match a shell whose command line holds their pattern. */
+export function pids(pattern: string): string {
+  return spawnSync('pgrep', ['-f', '--', pattern], { encoding: 'utf8' }).stdout.trim();
+}
+
+export function signalAll(pattern: string, signal: 'TERM' | 'KILL'): void {
+  spawnSync('pkill', [`-${signal}`, '-f', '--', pattern]);
 }

@@ -112,6 +112,9 @@ function ouidCommand(userData: string, extra: { cliPath?: string; worktreesRoot?
   const args = [
     ...(app.isPackaged ? [] : [entry]),
     '--ouid',
+    // Chromium on Linux aborts at launch, before any of ouid runs, unless chrome-sandbox is setuid root.
+    // ouid renders nothing, so its renderer sandbox guards nothing.
+    ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
     `--user-data=${userData}`,
     ...(extra.cliPath ? [`--cli=${extra.cliPath}`] : []),
     ...(extra.worktreesRoot ? [`--worktrees=${extra.worktreesRoot}`] : []),

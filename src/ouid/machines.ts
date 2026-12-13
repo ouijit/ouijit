@@ -1263,8 +1263,9 @@ export async function removeMachine(host: string): Promise<MachineInfo[]> {
   if (connection) {
     await sshRun(
       host,
-      posix(`for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "$HOME/${REMOTE_DIR}/ouid.cjs" >/dev/null 2>&1 || break; sleep 0.5; done
-pkill -f "$HOME/${REMOTE_DIR}/bin/ouijit-holder" 2>/dev/null
+      // A bracketed first letter keeps pgrep and pkill from matching this script's own shell, whose command line holds the pattern.
+      posix(`for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "$HOME/${REMOTE_DIR}/[o]uid.cjs" >/dev/null 2>&1 || break; sleep 0.5; done
+pkill -f "$HOME/${REMOTE_DIR}/bin/[o]uijit-holder" 2>/dev/null
 rm -rf "$HOME/.ouijit"`),
     ).catch((error: unknown) => machineLog.warn('could not delete what was installed', { host, error: String(error) }));
   }
