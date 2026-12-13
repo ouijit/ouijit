@@ -274,8 +274,16 @@ body.ct-body {
 }
 
 .ct-hero-copy .ct-h1 {
-  font-size: clamp(28px, 3.4vw, 54px);
+  max-width: 11em;
+  font-size: clamp(32px, 3.4vw, 54px);
   line-height: 1.04;
+  text-wrap: balance;
+}
+
+.ct-hero-sub {
+  margin-top: 20px;
+  max-width: 24em;
+  text-wrap: balance;
 }
 
 .ct-app-icon {

@@ -42,7 +42,7 @@ const TRACKERS = [
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex" />
-  <title>Ouijit · Command coding agents on your terms</title>
+  <title>Ouijit makes agents and you hyperproductive</title>
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
   <link rel="icon" type="image/png" href="/assets/favicon.png" />
   <link rel="preload" href={iosevkaExtended} as="font" type="font/woff2" crossorigin />
@@ -76,7 +76,8 @@ const TRACKERS = [
     <!-- Hero -->
     <section class="ct-tile ct-span-6 ct-hero-copy">
       <img class="ct-app-icon" src="/assets/ouijit-app-icon.png" alt="Ouijit" width="64" height="64" />
-      <h1 class="ct-h1">Command coding agents <span>on your terms.</span></h1>
+      <h1 class="ct-h1">Ouijit makes agents and you&nbsp;hyperproductive.</h1>
+      <p class="ct-copy ct-copy--lg ct-hero-sub">A task and terminal manager for running coding agents in parallel.</p>
       <div class="ct-actions">
         <a class="ct-pill ct-pill--ink" href={DMG}>
           <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download
@@ -97,10 +98,7 @@ const TRACKERS = [
     </section>
 
     <!-- Plan: the showpiece -->
-    <Showpiece
-      lead="A task and terminal manager for running coding agents in parallel."
-      rest="Each task gets its own git worktree and a chat or terminal, and Chat runs the board from a conversation."
-    />
+    <Showpiece copy="Each task gets its own git worktree and a chat or terminal, and Chat runs the board from a conversation." />
 
     <!-- Build -->
     <section class="ct-tile ct-recess ct-span-6 ct-wall ct-build-macro" aria-hidden="true">
