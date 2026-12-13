@@ -528,7 +528,7 @@ body.ct-body {
 .ct-macro {
   height: clamp(620px, 62vw, 920px);
   padding: 0;
-  background: #0d0d0f;
+  background: #121214;
 }
 
 .ct-macro-copy {
@@ -785,8 +785,8 @@ body.ct-body {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(180deg, rgba(13, 13, 15, 0.9) 0%, rgba(13, 13, 15, 0.68) 22%, rgba(13, 13, 15, 0.24) 46%, transparent 62%),
-    radial-gradient(120% 95% at 8% 92%, transparent 0%, rgba(13, 13, 15, 0.22) 40%, rgba(13, 13, 15, 0.66) 78%, rgba(13, 13, 15, 0.84) 100%);
+    linear-gradient(180deg, rgba(18, 18, 20, 0.9) 0%, rgba(18, 18, 20, 0.68) 22%, rgba(18, 18, 20, 0.24) 46%, transparent 62%),
+    radial-gradient(120% 95% at 8% 92%, transparent 0%, rgba(18, 18, 20, 0.22) 40%, rgba(18, 18, 20, 0.66) 78%, rgba(18, 18, 20, 0.84) 100%);
 }
 
 .ct-macro-light::after {
