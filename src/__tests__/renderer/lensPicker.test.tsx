@@ -35,7 +35,6 @@ function open(
     setLensOn: onLensOn,
     writing: over.writing ?? null,
     landed: 0,
-    read: true,
     run: async (pick) => onRun(pick),
   };
   render(

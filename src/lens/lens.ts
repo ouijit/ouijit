@@ -200,11 +200,7 @@ export function writingOf(groups: LensGroup[]): string {
   return (low >>> 0).toString(36) + (high >>> 0).toString(36);
 }
 
-function partId(writing: string, at: number | 'rest'): string {
-  return `${writing}:${at}`;
-}
-
-/** The writing an id keyed under a part belongs to: the inverse of `partId`. */
+/** The writing an id keyed under a part belongs to. */
 export function writingOfPart(id: string): string {
   return id.split(':', 1)[0];
 }
@@ -270,7 +266,7 @@ export function resolveLens(
     // In the rail's order, not the lens's: the rail draws each part as a tree,
     // and a tree sorts.
     resolved.push({
-      id: partId(writing, at),
+      id: `${writing}:${at}`,
       title: group.title,
       ...(group.summary ? { summary: group.summary } : {}),
       slices: slices.sort((a, b) => rank.get(a.path)! - rank.get(b.path)!),
@@ -288,7 +284,7 @@ export function resolveLens(
     if (hunks.length > 0) rest.push({ path, hunks, ...changesIn(diff, hunks) });
   }
   if (rest.length > 0) {
-    resolved.push({ id: partId(writing, 'rest'), title: UNGROUPED_TITLE, ungrouped: true, slices: rest });
+    resolved.push({ id: `${writing}:rest`, title: UNGROUPED_TITLE, ungrouped: true, slices: rest });
   }
 
   return resolved;

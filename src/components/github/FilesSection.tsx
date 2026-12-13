@@ -71,7 +71,7 @@ interface FileSectionProps {
   markLine?: (path: string, anchor: DiffLineAnchor) => boolean;
   analysis?: FileAnalysis;
   viewed: boolean;
-  onViewedChange: (sectionId: string, path: string, viewed: boolean) => void;
+  onViewedChange: (sectionId: string, viewed: boolean, path: string) => void;
 }
 
 /**
@@ -110,11 +110,6 @@ const FileSection = memo(function FileSection({
     [projectPath, prNumber, baseSha, headSha, file.path, file.oldPath],
   );
 
-  const setViewed = useCallback(
-    (section: string, next: boolean) => onViewedChange(section, file.path, next),
-    [onViewedChange, file.path],
-  );
-
   const headerRight = useMemo(
     () =>
       file.oldPath || analysis ? (
@@ -150,7 +145,7 @@ const FileSection = memo(function FileSection({
         headerRight={headerRight}
         collapsed={viewed}
         sectionId={sectionId}
-        onCollapsedChange={setViewed}
+        onCollapsedChange={onViewedChange}
       />
     </DeferredMount>
   );
@@ -386,7 +381,7 @@ export function FilesSection({ projectPath, detail, order, groups, revealing }: 
   const partsOf = useMemo(() => partsOfFile(groups), [groups]);
 
   const setViewed = useCallback(
-    (section: string, path: string, next: boolean) => {
+    (section: string, next: boolean, path: string) => {
       useGithubStore.getState().markSectionViewed(path, section, partsOf.get(path) ?? [path], next);
     },
     [partsOf],

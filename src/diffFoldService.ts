@@ -63,22 +63,15 @@ async function sweep(
   hashOf: (file: string) => Promise<string | null>,
 ): Promise<string[]> {
   const rows = await getDiffFolds(worktreePath);
-  const unchanged = async (file: string, was: string | null) => {
-    const hash = await hashOf(file);
-    return hash === null || hash === was;
-  };
-  const current = await Promise.all(
-    rows.map(
-      async (row) =>
-        (row.lens === '' || live.has(row.lens)) && (row.path === null || (await unchanged(row.path, row.content_hash))),
-    ),
-  );
-  await applyDiffFolds(
-    worktreePath,
-    rows.filter((_, at) => !current[at]).map((row) => row.id),
-    [],
-  );
-  return rows.filter((_, at) => current[at]).map((row) => row.id);
+  const hashes = await Promise.all(rows.map((row) => (row.path === null ? null : hashOf(row.path))));
+  const held: string[] = [];
+  const gone: string[] = [];
+  rows.forEach((row, at) => {
+    const current = (row.lens === '' || live.has(row.lens)) && (hashes[at] === null || hashes[at] === row.content_hash);
+    (current ? held : gone).push(row.id);
+  });
+  await applyDiffFolds(worktreePath, gone, []);
+  return held;
 }
 
 export function foldsInDiff(worktreePath: string): Promise<string[]> {
@@ -106,6 +99,8 @@ export function setDiffFolds(worktreePath: string, changes: readonly DiffFoldCha
       changes.filter((change) => !change.folded).map((change) => change.id),
       await Promise.all(added),
     );
-    return sweep(worktreePath, live, hashOf);
+    // Edited files are released by the list that follows the diff changing, not
+    // by rereading every marked file on each click.
+    return sweep(worktreePath, live, async () => null);
   });
 }

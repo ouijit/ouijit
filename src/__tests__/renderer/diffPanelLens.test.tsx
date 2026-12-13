@@ -237,14 +237,12 @@ describe('the diff panel, read through a lens', () => {
     // was asked to bring into view.
     const landed = recordScrolls();
 
-    const { unmount } = render(<DiffPanel {...PROPS} />);
-    const pressed = () =>
-      document.querySelectorAll('.diff-card[data-path="src/db/repo.ts"] button[aria-pressed="true"]');
+    const { container } = render(<DiffPanel {...PROPS} />);
     await screen.findAllByText('What reads it');
     // Parts are found by their heading: an id belongs to one writing of a lens
     // and says nothing a test can name.
     const partNamed = (title: string) =>
-      [...document.querySelectorAll<HTMLElement>('[data-group]')].find((part) =>
+      [...container.querySelectorAll<HTMLElement>('[data-group]')].find((part) =>
         part.querySelector('button')?.textContent?.includes(title),
       )!;
     const copyIn = (title: string) => partNamed(title).querySelector('.diff-card[data-path="src/db/repo.ts"]')!;
@@ -270,17 +268,6 @@ describe('the diff panel, read through a lens', () => {
     expect(read.querySelector('button[aria-pressed="true"]')).toBeTruthy();
     expect(stored.querySelector('button[aria-pressed="true"]')).toBeNull();
     expect(stored.textContent).toContain('+5');
-
-    // The one part read is kept on its own, and the second rolls the file up.
-    await settled();
-    unmount();
-    const reopened = render(<DiffPanel {...PROPS} />);
-    await waitFor(() => expect(pressed()).toHaveLength(1));
-    fireEvent.click(copyIn('Where it is stored').querySelector('button[aria-label="Viewed"]')!);
-    await settled();
-    reopened.unmount();
-    render(<DiffPanel {...PROPS} />);
-    await waitFor(() => expect(pressed()).toHaveLength(2));
   });
 
   test('a grouping that arrives lays its parts in; one the pane opened on does not', async () => {
@@ -370,7 +357,6 @@ describe('the diff panel, read through a lens', () => {
     const first = open();
     await screen.findAllByText('Where it is stored');
     fireEvent.click(viewed()!);
-    fireEvent.click(viewed('src/db/repo.ts')!);
     fireEvent.click(part());
     fireEvent.click(screen.getByText('src/ui'));
     await settled();
@@ -388,11 +374,5 @@ describe('the diff panel, read through a lens', () => {
     await waitFor(() => expect(viewed()?.getAttribute('aria-pressed')).toBe('false'));
     expect(part().getAttribute('aria-expanded')).toBe('false');
     expect(folder().getAttribute('data-expanded')).toBe('false');
-
-    // A link into a folded part opens it and the file rather than landing on
-    // nothing, even when no hunk on screen holds its line.
-    act(() => useTerminalStore.getState().updateDisplay('pty-1', { diffReveal: { path: 'src/db/repo.ts', line: 22 } }));
-    await waitFor(() => expect(part().getAttribute('aria-expanded')).toBe('true'));
-    await waitFor(() => expect(viewed('src/db/repo.ts')?.getAttribute('aria-pressed')).toBe('false'));
   });
 });

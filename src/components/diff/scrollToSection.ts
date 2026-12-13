@@ -3,8 +3,7 @@
  *
  * Instant, not smooth: animating past a long diff lays out and paints every
  * frame on the way. The landing repeats because sections mounted during the
- * jump replace their estimated heights and move the target, and a target being
- * unfolded is not in the document until the next render.
+ * jump replace their estimated heights and move the target.
  */
 export function scrollToSection(container: HTMLElement | null, selector: string, within?: string): void {
   if (!container) return;
@@ -14,6 +13,8 @@ export function scrollToSection(container: HTMLElement | null, selector: string,
     if (inner) inner.scrollIntoView?.({ block: 'center' });
     else container.querySelector(selector)?.scrollIntoView?.({ block: 'start' });
   };
+  if (!container.querySelector(selector)) return;
+
   land();
   // Once for the mount the jump triggered, once more for the layout it costs.
   requestAnimationFrame(() => requestAnimationFrame(land));
