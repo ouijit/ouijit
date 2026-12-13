@@ -208,7 +208,7 @@
     radial-gradient(120% 95% at 20% 90%, transparent 0%, rgba(0, 0, 0, 0.2) 40%, rgba(0, 0, 0, 0.75) 80%, #000 100%);
 }
 
-/* E · from above, on the prism, its shadows tinted like K's. */
+/* E · from above, on K's ground: the prism under K's light. */
 .ct-hv--e {
   --slab-side: rgba(20, 8, 18, 0.45);
   --contact: rgba(30, 8, 24, 0.4);
@@ -223,7 +223,15 @@
   --rz: -4deg;
   --lens: 1700px;
   --po: 40% 0%;
-  --light: radial-gradient(120% 90% at 30% 0%, transparent 40%, rgba(30, 10, 28, 0.18) 100%);
+  --light:
+    linear-gradient(180deg, rgba(28, 12, 40, 0.28) 0%, transparent 34%),
+    radial-gradient(120% 95% at 20% 90%, rgba(255, 244, 230, 0.12) 0%, transparent 45%, rgba(30, 10, 28, 0.16) 85%, rgba(30, 10, 28, 0.3) 100%);
+}
+
+/* K's window covers the lower half of the sweep, where the yellow end is;
+   E's leaves it open, so its sweep runs twice the tile's height. */
+.ct-hv--e .desk-wash-field {
+  bottom: -100%;
 }
 
 /* F · tilted back from its bottom edge, on a flat ground. */
