@@ -1,5 +1,30 @@
 ---
-import { DiffSheet } from './DiffSheet';
+import { codeToTokens } from 'shiki';
+import { DiffSheet, sheetFiles, type SheetTokens } from './DiffSheet';
+
+/* Syntax colors as the app's diff has them: each hunk tokenized whole with
+   shiki's GitHub themes, at build time, in both themes at once. */
+const LANG: Record<string, string> = { ts: 'typescript', tsx: 'tsx', js: 'javascript', jsx: 'jsx', css: 'css', json: 'json', md: 'markdown' };
+const tokens: SheetTokens = await Promise.all(
+  sheetFiles().map((file) =>
+    Promise.all(
+      file.hunks.map(async (hunk) => {
+        const lang = LANG[file.path.split('.').pop() ?? ''] ?? 'text';
+        const out = await codeToTokens(hunk.lines.map((l) => l.content).join('\n'), {
+          lang: lang as 'typescript',
+          themes: { light: 'github-light', dark: 'github-dark' },
+        });
+        return out.tokens.map((line) =>
+          line.map((t) => ({
+            c: t.content,
+            l: /(?:^|;)color:([^;]+)/.exec(t.htmlStyle ? Object.entries(t.htmlStyle).map(([k, v]) => `${k}:${v}`).join(';') : '')?.[1] ?? t.color,
+            d: t.htmlStyle?.['--shiki-dark'],
+          })),
+        );
+      }),
+    ),
+  ),
+);
 
 /* Depth of field is the sheet rendered twice through one camera: a copy
    blurred whole, and a sharp copy masked to the focal band. The sheet is
@@ -12,7 +37,7 @@ const LAYERS = ['soft', 'sharp'] as const;
     <div class="ct-plate-backdrop"></div>
     {LAYERS.map((layer) => (
       <div class:list={['ct-plate-dof', `ct-plate-dof--${layer}`]}>
-        <div class="ct-plate-plane"><DiffSheet /></div>
+        <div class="ct-plate-plane"><DiffSheet tokens={tokens} /></div>
       </div>
     ))}
     <div class="ct-plate-light"></div>

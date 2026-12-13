@@ -8,7 +8,7 @@ import { Icon } from '../../ouijit-ui/components/terminal/Icon';
  * side by side.
  */
 
-interface Signal {
+export interface Signal {
   path: string;
   commits: number;
   monthly: number[];
@@ -236,8 +236,8 @@ export function MockAnalysis({ showAdvice }: { showAdvice?: boolean } = {}) {
  * panel gives a file, on the file itself. Tooltip chrome included, since the
  * demo has no hover to open it with.
  */
-export function HotspotTip({ path }: { path: string }) {
-  const signal = HOTSPOTS.find((s) => s.path === path) ?? HOTSPOTS[0];
+export function HotspotTip({ path, signal: given }: { path?: string; signal?: Signal }) {
+  const signal = given ?? HOTSPOTS.find((s) => s.path === path) ?? HOTSPOTS[0];
   /* The seam advice is the partner line below, so the lever repeating it goes.
      The app drops it by handing the chip no partner. */
   const levers = signal.levers.filter((lever) => lever.icon !== 'git-fork');
