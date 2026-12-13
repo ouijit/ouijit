@@ -98,6 +98,20 @@ const STARTED: FollowedFixture[] = HERO_NUMBERS.map((n, i) => ({
   usage: { used: [38_000, 52_000, 47_000, 29_000][i], window: 200_000 },
 }));
 
+/* After the compound ask: three tasks moved to review, the one whose tests failed back at work. */
+const SETTLED: FollowedFixture[] = HERO_NUMBERS.map((n, i) => {
+  const failed = n === FLAKY;
+  return {
+    kind: 'task',
+    key: `s${n}`,
+    name: nameOf(n),
+    project: PROJECT.name,
+    status: failed ? 'in_progress' : 'in_review',
+    state: failed ? 'thinking' : 'unread',
+    usage: { used: [61_000, 88_000, 72_000, 44_000][i], window: 200_000 },
+  };
+});
+
 const PHRASES: Phrase[] = [
   {
     say: 'Show me the 1.12 page.',
@@ -163,6 +177,26 @@ const PHRASES: Phrase[] = [
           }}
         />
       </Piece>
+    ),
+  },
+  {
+    say: 'When all four finish, run the tests on each. Send any failures back, move the rest to review and open the plan.',
+    runs: [
+      ...HERO_NUMBERS.map((n) => `ouijit script run test --task ${n}`),
+      `ouijit chat send T-${FLAKY} "Two cleanup tests still fail. Output attached."`,
+      `ouijit task bulk-set-status in_review ${HERO_NUMBERS.filter((n) => n !== FLAKY).join(' ')} --run-hook`,
+      `ouijit panel open markdown ${PLAN.filename}`,
+    ],
+    note: 'Each move to review runs your review hook, and the task sent back wakes Chat when it is done.',
+    does: (
+      <div className="flex flex-col gap-3">
+        <Piece className="pt-3 pb-1.5">
+          <ManagedTasks items={SETTLED} open />
+        </Piece>
+        <Piece height={236}>
+          <MockTabbedPanel tabs={[PLAN_TAB, PAGE_TAB, TEST_TAB]} active="plan" />
+        </Piece>
+      </div>
     ),
   },
 ];
