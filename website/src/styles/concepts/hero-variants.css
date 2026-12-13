@@ -262,23 +262,6 @@
     0 40px 80px -30px rgba(0, 0, 0, 0.7);
 }
 
-/* H · close, overflowing two edges, one key light. */
-.ct-hv--h {
-  background: #060606;
-  --x: 10%;
-  --y: 14%;
-  --ax: 0%;
-  --ay: 0%;
-  --z: 1.3;
-  --ry: 16deg;
-  --rx: 5deg;
-  --lens: 1500px;
-  --po: 10% 30%;
-  --win-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 40px 90px rgba(0, 0, 0, 0.8);
-  --light:
-    radial-gradient(85% 75% at 30% 35%, transparent 35%, rgba(0, 0, 0, 0.45) 75%, rgba(0, 0, 0, 0.8) 100%);
-}
-
 /* ─── The comparison page ─────────────────────────────────────────── */
 
 .ct-hv-figure {

@@ -52,14 +52,6 @@ export const HERO_VARIANTS: HeroVariantInfo[] = [
     ground: 'Flat light, soft shadow',
   },
   {
-    letter: 'h',
-    name: 'Close, key light',
-    camera: 'Close, overflowing the right and bottom edges, a slight turn',
-    ground: 'Near-black, one key light, grain',
-    alwaysDark: true,
-    grain: true,
-  },
-  {
     letter: 'k',
     name: 'Three-quarter, site colors',
     camera: "A's three-quarter angle, lying on the ground, focus across the conversation",
