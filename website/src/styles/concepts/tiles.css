@@ -1392,7 +1392,7 @@ body.ct-body {
   --tilt: 0deg;
   transform: translate(
       calc(var(--px, 0) * var(--k) * 9px),
-      calc(var(--py, 0) * var(--k) * 7px - var(--sy, 0) * var(--k) * 16px)
+      calc(var(--py, 0) * var(--k) * 7px - var(--sy, 0) * var(--k) * 44px)
     )
     rotate(var(--tilt));
 }
