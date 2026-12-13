@@ -946,7 +946,7 @@ body.ct-body {
    the same violet, blue and cyan, with the same indigo shading. */
 .ct-follow {
   padding: 0;
-  min-height: 700px;
+  min-height: 880px;
   --follow-wash: oklch(80% 0.13 295), oklch(78% 0.12 250), oklch(83% 0.11 190);
   --follow-light:
     linear-gradient(180deg, rgba(14, 16, 48, 0.28) 0%, transparent 34%),
@@ -980,12 +980,22 @@ body.ct-body {
   left: 50%;
   top: 50%;
   width: 660px;
-  height: 580px;
+  height: 760px;
   transform: translate(-50%, -50%) rotateX(4deg) rotateY(-6deg) rotateZ(1.2deg) scale(var(--fz));
   box-shadow:
     0 2px 4px rgba(0, 0, 0, 0.12),
     -10px 22px 44px -10px rgba(10, 14, 50, 0.36),
     -28px 64px 100px -30px rgba(10, 14, 50, 0.5) !important;
+}
+
+/* An image Chat shows inline: a thumbnail in the transcript, not a full-width figure. */
+.ct-follow-panel .chat-markdown img {
+  display: block;
+  width: 300px;
+  max-width: 100%;
+  margin-top: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border, rgba(127, 127, 127, 0.25));
 }
 
 .ct-follow-title {

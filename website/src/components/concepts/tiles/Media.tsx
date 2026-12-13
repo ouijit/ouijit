@@ -3,7 +3,7 @@ import { TerminalCardView } from '../../../ouijit-ui/components/terminal/Termina
 import { TerminalHeaderView, TerminalHeaderName } from '../../../ouijit-ui/components/terminal/TerminalHeaderView';
 import { ChatView } from '../../../ouijit-ui/components/chat/ChatView';
 import { BranchLabel } from '../../demo/stackParts';
-import type { FollowedFixture } from '../../../ouijit-ui/components/chat/types';
+import type { ChatFixtureNode, FollowedFixture } from '../../../ouijit-ui/components/chat/types';
 import {
   HERO,
   ASK_PROMPT,
@@ -32,14 +32,41 @@ function Panel({ children, className = '' }: { children: ReactNode; className?: 
 
 /* ─── Follow: Chat with the work it is following ─────────────────── */
 
-/* The scene plays once as a short story: four tasks at work, two come back
-   one after the other with Chat saying what changed, then a third stops to
-   ask for a command outside its sandbox. It holds there, waiting on you. */
+/* The scene plays once as a short story of a morning's work coming back to
+   one chat: each task that finishes wakes Chat, which says what changed (one
+   with the screenshot it retook), routine approvals fold to a line, and at the
+   end a task stops to ask for a command outside its sandbox. It holds there,
+   waiting on you. Each beat adds its nodes; ASK_AT is the beat the ask lands. */
 const FOLLOWED = [SPAWN, FLAKY, RELEASE, README];
-const BEATS = [1600, 2400, 2600];
+const woke = (id: string, n: number): ChatFixtureNode => ({
+  kind: 'wake',
+  id,
+  notes: [{ kind: 'event', text: `${nameOf(n)} finished its turn` }],
+});
+const STORY: ChatFixtureNode[][] = [
+  [ASK_PROMPT, STARTED_ALL, STARTED_SAID],
+  [woke('k1', SPAWN), HERO.homeNodes[3]],
+  [
+    woke('k2', README),
+    {
+      kind: 'said',
+      id: 'r4i',
+      text: '**Refresh the README screenshots** is in review: all 9 scenes retaken. The board now shows chats:\n\n![The board, retaken](/assets/screenshots/kanban.png)',
+    },
+  ],
+  [
+    {
+      kind: 'approvals',
+      id: 'ap1',
+      summary: 'Approved 6 routine requests from 3 tasks',
+    },
+  ],
+  [woke('k3', FLAKY), HERO.homeNodes[4]],
+];
+const BEATS = [1600, 2600, 3000, 1900, 2600];
+const ASK_AT = BEATS.length;
 const EASE = 'cubic-bezier(0.45, 0, 0.25, 1)';
-const REPORTS = [HERO.homeNodes[3], HERO.homeNodes[4]];
-const DONE_AT: Record<number, number> = { [SPAWN]: 1, [FLAKY]: 2 };
+const DONE_AT: Record<number, number> = { [SPAWN]: 1, [README]: 2, [FLAKY]: 4 };
 
 export function FollowScene() {
   const [beat, setBeat] = useState(0);
@@ -137,11 +164,11 @@ export function FollowScene() {
       <div ref={root} className="flex-1 min-h-0 flex flex-col">
         <ChatView
           surface="page"
-          nodes={[ASK_PROMPT, STARTED_ALL, STARTED_SAID, ...REPORTS.slice(0, Math.min(beat, 2))]}
+          nodes={STORY.slice(0, beat + 1).flat()}
           following={following}
           followingOpen
           waiting={
-            beat >= 3
+            beat >= ASK_AT
               ? [{ id: 'ask1', asker: nameOf(RELEASE), command: 'npx playwright install chromium', sandboxed: true }]
               : []
           }
