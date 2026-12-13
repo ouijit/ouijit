@@ -2,9 +2,9 @@
 
 .ct-fan {
   display: grid;
-  grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 370px) minmax(0, 1fr);
   align-items: center;
-  gap: 72px;
+  gap: 56px;
   min-height: 640px;
   /* The field's pitch is sized from the card, so the dots never reach its edge. */
   container-type: inline-size;
@@ -17,7 +17,7 @@
 }
 
 .ct-fan-field {
-  --pitch: min(34px, (100cqw - 484px) / 22);
+  --pitch: min(40px, (100cqw - 438px) / 22);
   display: grid;
   grid-template-columns: repeat(22, var(--pitch));
   grid-template-rows: repeat(4, var(--pitch) var(--pitch) var(--pitch) 0);
@@ -31,7 +31,7 @@
   position: relative;
   display: grid;
   place-items: center;
-  scale: 1.6;
+  scale: 1.25;
   opacity: 0;
 }
 
@@ -91,7 +91,7 @@
   }
   to {
     opacity: 1;
-    scale: 1.6;
+    scale: 1.25;
   }
 }
 
@@ -189,7 +189,7 @@
     gap: 56px;
   }
   .ct-fan-field {
-    --pitch: min(34px, 100cqw / 16);
+    --pitch: min(40px, 100cqw / 16);
     grid-template-columns: repeat(16, var(--pitch));
   }
   .ct-fan-in-22 {
@@ -202,7 +202,7 @@
     padding: var(--ct-pad);
   }
   .ct-fan-field {
-    --pitch: min(30px, 100cqw / 9);
+    --pitch: min(36px, (100cqw - 8px) / 9);
     grid-template-columns: repeat(9, var(--pitch));
   }
   .ct-fan-in-16 {
