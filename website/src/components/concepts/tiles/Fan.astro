@@ -9,9 +9,9 @@ const ROWS = 12;
 const COLS = 22;
 const LAYOUTS = [22, 16, 9] as const;
 
-const DOWN = [0.15, 0.62, 0.82];
+const DOWN = [0.05, 0.38, 0.54];
 const DOWN_STEP = 0.07;
-const OUT_AT = 1.75;
+const OUT_AT = 1.4;
 const ROW_LAG = 0.22;
 const COL_STEP = 0.05;
 const SETUP = 0.36;
@@ -86,14 +86,14 @@ for (let r = 0; r < ROWS; r++) {
 </section>
 
 <script>
-  const SETTLE_MS = 180;
+  const SETTLE_MS = 80;
   document.querySelectorAll<HTMLElement>('[data-fan]').forEach((tile) => {
     new IntersectionObserver(
       ([e]) => {
         tile.classList.toggle('is-live', e.isIntersecting);
-        if (e.intersectionRatio >= 0.45) tile.classList.add('is-playing');
+        if (e.intersectionRatio >= 0.2) tile.classList.add('is-playing');
       },
-      { threshold: [0, 0.45] },
+      { threshold: [0, 0.2] },
     ).observe(tile);
     let settle = 0;
     window.addEventListener(
