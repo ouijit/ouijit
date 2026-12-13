@@ -10,7 +10,7 @@ import * as path from 'node:path';
 import { startHookServer, stopHookServer, CLI_REFERENCE } from '../../../hookServer';
 import { getApiPort } from '../../../apiPort';
 import { getCliReferencePath } from '../../../cliReferencePath';
-import { issueToken } from '../../../apiAuth';
+import { issueCommandToken, issueToken } from '../../../apiAuth';
 import { _resetCacheForTesting, createTask, getTaskByNumber, setGlobalSetting } from '../../../db';
 import { chatHost } from '../../../chat/host';
 import {
@@ -347,6 +347,16 @@ describe('what Chat can do', () => {
     const refused = await api('POST', `chats/${onHost}/messages`, { text: 'hi' });
     expect(refused.status).toBe(403);
     expect(refused.error).toMatch(/runs outside your sandbox/);
+
+    // A command run under `ouijit sandbox` in a host session is held to the sandbox it runs in, not to its session's host.
+    token = issueCommandToken(onHost, { provider: 'nono', settings: repo });
+    await createTask(repo, 10, 'Started by a sandboxed command', { status: 'todo' });
+    expect((await api('POST', `tasks/10/start?${project}`, { hookMode: 'run', hookSandbox: 'none' })).status).toBe(200);
+    expect(pushes.findLast(([channel]) => channel === 'cli:task-started')?.[1]).toMatchObject({
+      taskNumber: 10,
+      sandbox: { provider: 'nono', settings: repo },
+    });
+    expect((await api('POST', `chats/${onHost}/messages`, { text: 'hi' })).status).toBe(403);
 
     token = own;
     for (const id of [agent, sibling, onHost]) await chatHost.stop(id);

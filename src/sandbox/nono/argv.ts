@@ -1,3 +1,4 @@
+import * as path from 'node:path';
 import type { SandboxLaunch } from '../types';
 import type { SandboxGitGrants } from '../gitDir';
 
@@ -86,6 +87,9 @@ export function buildNonoLaunch(nonoPath: string, launch: SandboxLaunch, ctx: No
   // the sandbox without exposing anything else bundled next to it. Granted
   // with --read-file: nono rejects file paths on the directory flags.
   if (ctx.nonoBinPath) args.push('--read-file', ctx.nonoBinPath);
+  // nono resolves the file to run before it applies the sandbox, then refuses
+  // one the profile cannot read, such as an agent binary in a folder of its own.
+  if (path.isAbsolute(launch.file)) args.push('--read-file', launch.file);
 
   args.push('--', launch.file, ...launch.args);
 

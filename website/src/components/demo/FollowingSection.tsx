@@ -50,7 +50,7 @@ const WAKE: ChatFixtureNode = {
   notes: [{ kind: 'event', text: `${nameOf(FLAKY)} finished its turn` }],
 };
 const FINISHED =
-  '**Fix the flaky worktree cleanup test** is in review. `afterEach` removed the tmpdir while git still had the worktree registered; it prunes first now, and 30 of 30 runs pass. The other two are still running.';
+  '**Fix the flaky worktree cleanup test** is in review. `afterEach` removed the tmpdir while git still had the worktree registered; it prunes first now, and 30 of 30 runs pass. The other three are still running.';
 
 const FOLLOW_UP = 'Check the other integration tests for the same afterEach.';
 
@@ -64,12 +64,12 @@ function following(finished: boolean): FollowedFixture[] {
       project: PROJECT.name,
       status: done ? 'in_review' : 'in_progress',
       state: done ? 'unread' : 'thinking',
-      usage: { used: [38_000, 52_000, 47_000][i], window: 200_000 },
+      usage: { used: [38_000, 52_000, 47_000, 29_000][i], window: 200_000 },
     };
   });
 }
 
-/** Chat's page while three tasks run: one finishes and Chat says so, then another asks. */
+/** Chat's page while four tasks run: one finishes and Chat says so, then another asks. */
 export function FollowingSection() {
   const { rootRef, p, t, active, seek, paused, pauseAt, play } = useTheaterLoop(BEAT_KEYS, BEAT_MS);
   const wake = p('wake');
@@ -95,7 +95,11 @@ export function FollowingSection() {
         <div className="plan-desk desk-wash" style={{ width: '100%' }}>
           <DeskWash style={{ '--wash': 'var(--wash-iris)', opacity: 0.9 } as React.CSSProperties} />
           <MockScale width={STAGE_WIDTH}>
-            <div className="relative" style={{ height: STAGE_HEIGHT }}>
+            <div
+              className="relative pointer-events-none select-none"
+              aria-hidden="true"
+              style={{ height: STAGE_HEIGHT }}
+            >
               <div
                 className="absolute inset-0 glass-bevel rounded-[14px] overflow-hidden border border-bezel-panel flex flex-col transition-opacity duration-300"
                 style={{
@@ -118,7 +122,7 @@ export function FollowingSection() {
               </div>
               <div
                 className="absolute inset-0 flex flex-col transition-opacity duration-300"
-                style={{ opacity: onTask ? 1 : 0, pointerEvents: onTask ? undefined : 'none' }}
+                style={{ opacity: onTask ? 1 : 0 }}
               >
                 <TerminalCardView isActive>
                   <TerminalHeaderView

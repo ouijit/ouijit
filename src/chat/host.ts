@@ -512,6 +512,8 @@ export class ChatHost {
 
   private async shutDown(session: HostedSession): Promise<void> {
     const id = session.info.id;
+    // A start waiting on an agent that never answers settles only once the agent is gone.
+    if (!session.driver) for (const proc of session.processes) proc.kill('SIGTERM');
     await session.starting;
     stopLaunchWatch(session);
     session.cancelAsks();

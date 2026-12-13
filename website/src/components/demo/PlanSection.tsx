@@ -87,7 +87,9 @@ function ComposerSheet({ created, anchorRef }: { created: boolean; anchorRef?: (
           <Swap
             on={created}
             from={<span className="text-ink/80">{DRAFT.description}</span>}
-            to={<span className="text-text-tertiary">Describe the task, or write the prompt to start from&hellip;</span>}
+            to={
+              <span className="text-text-tertiary">Describe the task, or write the prompt to start from&hellip;</span>
+            }
           />
         </div>
       </div>
@@ -163,7 +165,9 @@ function IssuePane({ created, anchorRef }: { created: boolean; anchorRef?: (el: 
       </div>
       <div className="relative w-full px-4 py-2 flex flex-col gap-0.5 opacity-50">
         <span className="flex items-baseline gap-2">
-          <span className="flex-1 min-w-0 truncate text-[15px] text-text-primary">Diff panel loses its scroll on refresh</span>
+          <span className="flex-1 min-w-0 truncate text-[15px] text-text-primary">
+            Diff panel loses its scroll on refresh
+          </span>
           <span className="shrink-0 text-[13px] text-text-tertiary">4 days ago</span>
         </span>
         <span className="flex items-center gap-2 min-w-0 text-[13px] text-text-tertiary">
@@ -411,10 +415,14 @@ const past = (progress: Record<SourceKey, number>, t: number) =>
 const ROWS: { key: SourceKey; title: string; body: string }[] = [
   {
     key: 'agent',
-    title: 'Ask for it',
-    body: 'Describe the work and Chat splits it into tasks, in whichever project it belongs to.',
+    title: 'Hand it to Chat',
+    body: 'Talk through the work and Chat creates the tasks, across your projects.',
   },
-  { key: 'issue', title: 'Pull from GitHub or Linear', body: 'Turn any open issue into a task on the board with one click.' },
+  {
+    key: 'issue',
+    title: 'Pull from GitHub or Linear',
+    body: 'Turn any open issue into a task on the board with one click.',
+  },
   { key: 'manual', title: 'On the fly', body: '⌘N opens the composer from anywhere in the app.' },
 ];
 
@@ -422,7 +430,7 @@ function rowMock(
   key: SourceKey,
   firing: boolean,
   created: boolean,
-  setSource: (key: SourceKey) => (el: HTMLDivElement | null) => void
+  setSource: (key: SourceKey) => (el: HTMLDivElement | null) => void,
 ) {
   if (key === 'agent')
     return (
@@ -494,7 +502,7 @@ const SLICE_STOPS: Record<SourceKey, string> = {
 const CHARGE_STEPS = SEQUENCE.map((_, i) =>
   SEQUENCE.slice(0, i + 1)
     .map((k) => SLICE_STOPS[k])
-    .join(', ')
+    .join(', '),
 );
 
 function ChargingDesk({ landed, children }: { landed: Record<SourceKey, boolean>; children: ReactNode }) {
@@ -525,7 +533,6 @@ function ChargingDesk({ landed, children }: { landed: Record<SourceKey, boolean>
  *  min-widths of their own, not text. */
 const ROW_MOCK_WIDTH = 460;
 const COLUMN_WIDTH = 300;
-
 
 /** Narrow viewports and reduced motion get the finished state with no
  * choreography: every card landed, the column charged, nothing in flight. */
@@ -578,7 +585,6 @@ function CreateStage() {
     </div>
   );
 }
-
 
 /* ─── The section ─────────────────────────────────────────────────── */
 

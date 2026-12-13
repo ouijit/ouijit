@@ -79,33 +79,19 @@ const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-smoke-'));
 console.log(`# ${path.relative(root, binary)}, user data in ${userData}`);
 
 try {
-  // Chat is off by default: nothing of it shows, and its agent never starts.
-  let app = await launch(binary, userData);
-  await new Promise((resolve) => setTimeout(resolve, 3000));
-  check(
-    (await app.page.locator('[data-group="home-chat"]').count()) === 0,
-    'with chat off, the sidebar has no Chat group',
-  );
-  check(
-    (await app.page.evaluate(() => window.api.chat.listLive())).length === 0,
-    'with chat off, no chat session runs',
-  );
+  const chatGroup = (page) =>
+    until(page, () => document.querySelector('[data-group="home-chat"]') !== null, null, 15000, 'the Chat group');
 
-  // Turned on and set to run sandboxed, Chat comes up there and answers a real turn.
-  await app.page.evaluate(async () => {
-    await window.api.globalSettings.set('chat:enabled', '1');
-    await window.api.globalSettings.set('homeChat:sandbox', 'nono');
-  });
+  let app = await launch(binary, userData);
+  await chatGroup(app.page);
+  check(true, 'a first launch has the Chat group in the sidebar');
+
+  // Set to run sandboxed, Chat comes up there and answers a real turn.
+  await app.page.evaluate(() => window.api.globalSettings.set('homeChat:sandbox', 'nono'));
   await app.close();
   app = await launch(binary, userData);
-  await until(
-    app.page,
-    () => document.querySelector('[data-group="home-chat"]') !== null,
-    null,
-    15000,
-    'the Chat group',
-  );
-  check(true, 'with chat on, the sidebar has the Chat group');
+  await chatGroup(app.page);
+  check(true, 'relaunched, the sidebar still has the Chat group');
   const id = await until(
     app.page,
     async () => (await window.api.homeChat.list()).currentId,
@@ -128,7 +114,10 @@ try {
     !ready.error,
     `Chat's agent starts${ready.error ? `: ${ready.error}` : ` (${ready.agent} ${ready.agentVersion})`}`,
   );
-  check(ready.role === 'home' && ready.sandbox !== null, `Chat runs as Chat, in a sandbox (${ready.sandbox})`);
+  check(
+    ready.role === 'home' && ready.sandbox !== null,
+    `Chat runs as Chat, in a sandbox (${ready.sandbox?.provider})`,
+  );
   await app.page.evaluate(
     (cid) => window.api.chat.prompt(cid, { text: 'Reply with only the word: packaged', typed: true }),
     id,
@@ -137,13 +126,16 @@ try {
     app.page,
     async (cid) => {
       const s = await window.api.chat.snapshot(cid);
-      return s.info.status === 'idle' && s.nodes.find((n) => n.kind === 'assistant_message')?.text;
+      if (s.info.status === 'error') return { error: s.info.statusDetail ?? 'error' };
+      const text = s.info.status === 'idle' && s.nodes.find((n) => n.kind === 'assistant_message')?.text;
+      return text ? { text } : null;
     },
     id,
     120000,
     "Chat's reply",
   );
-  check(/packaged/i.test(reply), `Chat answers a turn (${JSON.stringify(reply)})`);
+  check(!reply.error, `Chat's turn runs${reply.error ? `: ${reply.error}` : ''}`);
+  check(/packaged/i.test(reply.text), `Chat answers a turn (${JSON.stringify(reply.text)})`);
   await app.close();
   console.log('# smoke passed');
 } catch (error) {

@@ -91,7 +91,15 @@ describe('buildNonoLaunch', () => {
     expect(readTargets).toContain('/Users/dev/.config/Ouijit');
     // Global git config is not granted here — the union profile's git_config group covers it.
     expect(readTargets).not.toContain('/Users/dev/.config/git');
-    expect(args).not.toContain('--read-file');
+  });
+
+  test('grants the file it launches, alone, so an agent binary outside the profile still runs', () => {
+    const fileReads = (args: string[]) => args.flatMap((a, i) => (a === '--read-file' ? [args[i + 1]] : []));
+    const shim = buildNonoLaunch('/opt/bin/nono', { ...launch, file: '/Users/dev/.shims/bin/claude' }, baseCtx);
+    expect(fileReads(shim.args)).toEqual(['/Users/dev/.shims/bin/claude']);
+    expect(shim.args).not.toContain('/Users/dev/.shims/bin');
+    // A bare name is left for nono to find on PATH.
+    expect(fileReads(buildNonoLaunch('/opt/bin/nono', { ...launch, file: 'claude' }, baseCtx).args)).toEqual([]);
   });
 
   test('grants the bundled CLI dir read so the `ouijit` shim can exec it', () => {

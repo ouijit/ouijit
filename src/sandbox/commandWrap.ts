@@ -38,7 +38,7 @@ export async function wrapCommand(
     apiPort: getApiPort(),
   };
   const prepared = await provider.prepare({ ...spawn, cwd });
-  const token = issueCommandToken(ptyId);
+  const token = issueCommandToken(ptyId, sandbox);
   const env = { ...prepared.env, OUIJIT_API_TOKEN: token };
   const wrapped = await provider.wrapLaunch({ file, args, env }, { ...spawn, cwd: prepared.cwd });
   typedPush('terminal-sandbox', { ptyId, sandboxProvider: backend });

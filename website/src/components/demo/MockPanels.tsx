@@ -322,6 +322,15 @@ export function PlanBody({ fixture }: { fixture: PlanFixture }) {
   );
 }
 
+/** A script's or shell's output, as its tab shows it. */
+export function ShellBody({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex-1 min-h-0 overflow-hidden px-4 py-3 font-mono text-[12.5px] leading-[1.6] text-ink/80 whitespace-pre">
+      {children}
+    </div>
+  );
+}
+
 export function PreviewBody({ fixture }: { fixture: PreviewFixture }) {
   return (
     <>

@@ -22,10 +22,12 @@ beforeAll(() => {
   registerSandboxProviders();
   bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
   fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "99.0.0"\n', { mode: 0o755 });
-  // As Codex answers with no login: `login status` says so and exits 1.
+  // As Codex answers `login status`, exiting 1 while logged out; otherwise it starts and never answers the driver.
   fs.writeFileSync(
     path.join(bin, 'codex'),
-    '#!/bin/sh\ncase "$1" in login) echo "Not logged in"; exit 1 ;; *) echo "codex-cli 0.177.3" ;; esac\n',
+    `#!/bin/sh
+case "$1" in --version) echo "codex-cli 0.177.3" ;; login) if [ -f ${bin}/codex-logged-in ]; then echo "Logged in"; else echo "Not logged in"; exit 1; fi ;; *) exec sleep 600 ;; esac
+`,
     { mode: 0o755 },
   );
   process.env.PATH = `${bin}:${originalPath}`;
@@ -111,6 +113,22 @@ describe('a chat whose launch fails', () => {
       await host.stop('logged-out');
     }
   });
+
+  test('that never finishes starting can still be stopped', async () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-chat-')));
+    fs.writeFileSync(path.join(bin, 'codex-logged-in'), '');
+    const host = new ChatHost();
+    await host.start({ id: 'silent', agent: 'codex', projectPath: dir, cwd: dir, taskId: null, eager: true });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(host.snapshot('silent')?.info.status).toBe('starting');
+
+    const stopped = await Promise.race([
+      host.stop('silent').then(() => true),
+      new Promise<false>((resolve) => setTimeout(() => resolve(false), 5_000)),
+    ]);
+    expect(stopped).toBe(true);
+    expect(host.isLive('silent')).toBe(false);
+  }, 15_000);
 });
 
 describe('a chat that cannot start yet', () => {
