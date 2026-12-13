@@ -1131,18 +1131,26 @@ body.ct-body {
   margin-top: 22px;
 }
 
-/* ─── Agents ──────────────────────────────────────────────────────── */
+/* ─── Works with: harnesses and trackers ─────────────────────────── */
 
-.ct-agent-list {
+.ct-logos {
+  min-height: 380px;
+}
+
+.ct-logo-list {
   list-style: none;
   margin: 0;
   padding: 24px 0 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
+  justify-content: center;
   gap: 10px;
 }
 
-.ct-agent-list a {
+.ct-logo-list li {
+  width: 128px;
+}
+
+.ct-logo-list a {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1154,16 +1162,29 @@ body.ct-body {
   transition: background 150ms ease, color 150ms ease;
 }
 
-.ct-agent-list a:hover {
+.ct-logo-list a:hover {
   background: var(--ct-quiet);
   color: var(--ct-ink);
 }
 
-.ct-agent-list img {
+.ct-logo-list img {
   width: 44px;
   height: 44px;
 }
 
+/* ─── Sandbox: copy beside its two mocks ──────────────────────────── */
+
+.ct-sandbox {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 48px;
+  min-height: 360px;
+}
+
+.ct-sandbox .ct-vignette {
+  padding-top: 0;
+}
 
 /* ─── Closing ─────────────────────────────────────────────────────── */
 
@@ -1340,8 +1361,14 @@ body.ct-body {
     white-space: pre-wrap;
     word-break: break-all;
   }
-  .ct-agent-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .ct-logo-list {
+    flex-wrap: wrap;
+  }
+  .ct-logo-list li {
+    width: calc(50% - 5px);
+  }
+  .ct-sandbox {
+    grid-template-columns: minmax(0, 1fr);
   }
   .ct-foot {
     flex-direction: column;

@@ -2,10 +2,8 @@ import type { ReactNode } from 'react';
 import { TerminalCardView } from '../../../ouijit-ui/components/terminal/TerminalCardView';
 import { TerminalHeaderView, TerminalHeaderName } from '../../../ouijit-ui/components/terminal/TerminalHeaderView';
 import { ChatView } from '../../../ouijit-ui/components/chat/ChatView';
-import { ChatTurns } from '../../../ouijit-ui/components/chat/ChatTurns';
 import { BranchLabel } from '../../demo/stackParts';
 import { SESSIONS } from '../../demo/buildSessions';
-import { KeyHint, PaletteRow } from '../../demo/paletteParts';
 import { HERO, ASK_PROMPT, STARTED_ALL, STARTED_SAID, CHAT_TITLE, FLAKY, RELEASE, nameOf } from '../../demo/heroStories';
 import { heroFollowing } from '../../demo/heroScene';
 
@@ -18,54 +16,6 @@ function Panel({ children, className = '' }: { children: ReactNode; className?: 
     >
       {children}
     </div>
-  );
-}
-
-/* ─── Plan vignettes ─────────────────────────────────────────────── */
-
-export function ChatVignette() {
-  return (
-    <Panel className="ct-vignette-panel">
-      <div className="px-4 pt-3 pb-1 [&_.chat-turns]:!px-0">
-        <ChatTurns nodes={[{ ...ASK_PROMPT, text: 'The cleanup test flakes on CI and starting a task twice opens two terminals. Can you take both?' }, { ...STARTED_ALL, steps: STARTED_ALL.steps.slice(0, 2) }]} />
-      </div>
-    </Panel>
-  );
-}
-
-export function IssueVignette() {
-  return (
-    <Panel className="ct-vignette-panel">
-      <div className="px-3 pt-2 pb-1 text-[11px] text-ink/40">Issues</div>
-      <PaletteRow
-        selected
-        leading={<span className="font-mono text-[11px] text-text-tertiary tabular-nums">#412</span>}
-        title="Zoom In does nothing on Linux"
-        context="GitHub"
-        meta={<span className="text-accent">Create task</span>}
-      />
-      <PaletteRow
-        leading={<span className="font-mono text-[11px] text-text-tertiary tabular-nums">ENG-231</span>}
-        title="Copy a chat as Markdown"
-        context="Linear"
-      />
-    </Panel>
-  );
-}
-
-export function ComposerVignette() {
-  return (
-    <Panel className="ct-vignette-panel">
-      <div className="px-4 pt-3 pb-2 text-[15px] text-text-primary">
-        Add a trash retention setting<span className="terminal-cursor" />
-      </div>
-      <div className="px-4 pb-3 text-[13px] text-text-tertiary">Describe the task, or write the prompt to start from…</div>
-      <div className="flex items-center gap-4 px-4 py-2 border-t border-ink/[0.06] text-[11px] text-ink/40">
-        <KeyHint keys="⌘N" label="New task" />
-        <span className="flex-1" />
-        <KeyHint keys="↵" label="Create" />
-      </div>
-    </Panel>
   );
 }
 

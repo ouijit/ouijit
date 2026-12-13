@@ -9,13 +9,7 @@ import HomeDemoScene from '../../components/demo/HomeDemoScene.tsx';
 import { PaletteMock, HooksMock, ResumeMock, SandboxMock, TerminalToggleMock } from '../../components/demo/ExtrasMocks';
 import Showpiece from '../../components/concepts/tiles/Showpiece.astro';
 import { BoardPanel } from '../../components/concepts/tiles/PuckBoard';
-import {
-  ChatVignette,
-  IssueVignette,
-  ComposerVignette,
-  TerminalStack,
-  FollowScene,
-} from '../../components/concepts/tiles/Media';
+import { TerminalStack, FollowScene } from '../../components/concepts/tiles/Media';
 import ReviewPlate from '../../components/concepts/tiles/ReviewPlate.astro';
 import CliTile from '../../components/concepts/tiles/CliTile';
 import { darkScopeCss } from '../../components/concepts/tiles/darkScope';
@@ -31,6 +25,11 @@ const AGENTS = [
   { name: 'Codex', logo: '/assets/agents/codex.svg', href: 'https://github.com/openai/codex' },
   { name: 'Pi', logo: '/assets/agents/pi.svg', href: 'https://pi.dev' },
   { name: 'OpenCode', logo: '/assets/agents/opencode.svg', href: 'https://opencode.ai' },
+];
+
+const TRACKERS = [
+  { name: 'GitHub', logo: '/assets/trackers/github.svg', href: 'https://github.com' },
+  { name: 'Linear', logo: '/assets/trackers/linear.svg', href: 'https://linear.app' },
 ];
 ---
 <!doctype html>
@@ -98,20 +97,6 @@ const AGENTS = [
       rest="Each task gets its own git worktree and a chat or terminal, and Chat runs the board from a conversation."
     />
 
-    <!-- Plan: where tasks come from -->
-    <section class="ct-tile ct-span-4 ct-small">
-      <div class="ct-vignette" aria-hidden="true"><ChatVignette /></div>
-      <p class="ct-copy"><strong>Hand it to Chat.</strong> Talk through the work and Chat creates the tasks, across your projects.</p>
-    </section>
-    <section class="ct-tile ct-span-4 ct-small">
-      <div class="ct-vignette" aria-hidden="true"><IssueVignette /></div>
-      <p class="ct-copy"><strong>Pull from GitHub or Linear.</strong> Turn any open issue into a task on the board with one click.</p>
-    </section>
-    <section class="ct-tile ct-span-4 ct-small">
-      <div class="ct-vignette" aria-hidden="true"><ComposerVignette /></div>
-      <p class="ct-copy"><strong>On the fly.</strong> ⌘N opens the composer from anywhere in the app.</p>
-    </section>
-
     <!-- Build -->
     <section class="ct-tile ct-span-6 ct-wall ct-build-macro" aria-hidden="true">
       <div class="ct-build-plane"><TerminalStack /></div>
@@ -177,21 +162,31 @@ const AGENTS = [
       </div>
     </section>
 
-    <!-- Sandbox and harnesses -->
-    <section class="ct-tile ct-span-6 ct-small ct-sandbox">
+    <!-- What it works with -->
+    <section class="ct-tile ct-span-6 ct-small ct-logos">
+      <ul class="ct-logo-list">
+        {AGENTS.map((a) => (
+          <li><a href={a.href}><img src={a.logo} alt="" width="44" height="44" /><span>{a.name}</span></a></li>
+        ))}
+      </ul>
+      <p class="ct-copy ct-copy--lg"><strong>Supported harnesses.</strong> Claude Code, Codex, Pi and OpenCode, and any ACP agent in chats. To request support for another harness, <a href="https://github.com/ouijit/ouijit/issues/new">open an issue</a>.</p>
+    </section>
+    <section class="ct-tile ct-span-6 ct-small ct-logos">
+      <ul class="ct-logo-list">
+        {TRACKERS.map((t) => (
+          <li><a href={t.href}><img src={t.logo} alt="" width="44" height="44" /><span>{t.name}</span></a></li>
+        ))}
+      </ul>
+      <p class="ct-copy ct-copy--lg"><strong>Pull from GitHub or Linear.</strong> Turn any open issue into a task on the board with one click.</p>
+    </section>
+
+    <!-- Sandbox -->
+    <section class="ct-tile ct-span-12 ct-sandbox">
+      <p class="ct-copy ct-copy--lg"><strong>Agents, sandboxed.</strong> Run an agent with its permission checks off, held to its worktree by Seatbelt or Landlock. <a href="/sandbox/">How the sandbox works</a></p>
       <div class="ct-vignette ct-vignette--stack" aria-hidden="true">
         <SandboxMock />
         <TerminalToggleMock />
       </div>
-      <p class="ct-copy ct-copy--lg"><strong>Agents, sandboxed.</strong> Run an agent with its permission checks off, held to its worktree by Seatbelt or Landlock. <a href="/sandbox/">How the sandbox works</a></p>
-    </section>
-    <section class="ct-tile ct-span-6 ct-small ct-agents">
-      <ul class="ct-agent-list">
-        {AGENTS.map((a) => (
-          <li><a href={a.href}><img src={a.logo} alt="" width="40" height="40" /><span>{a.name}</span></a></li>
-        ))}
-      </ul>
-      <p class="ct-copy ct-copy--lg"><strong>Supported harnesses.</strong> Claude Code, Codex, Pi and OpenCode, and any ACP agent in chats. To request support for another harness, <a href="https://github.com/ouijit/ouijit/issues/new">open an issue</a>.</p>
     </section>
 
     <!-- Closing -->
