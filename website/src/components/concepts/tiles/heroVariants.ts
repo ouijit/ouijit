@@ -8,9 +8,29 @@ export interface HeroVariantInfo {
   /** A masked blur over the out-of-focus part of the frame. */
   dof?: boolean;
   grain?: boolean;
+  /** The site's prism desk wash as the ground. */
+  wash?: boolean;
+  /** The live hero's own turn and framing instead of a camera rig. */
+  live?: boolean;
 }
 
 export const HERO_VARIANTS: HeroVariantInfo[] = [
+  {
+    letter: 'j',
+    name: 'Current, site colors',
+    camera: "The live hero's turn, framing and shadow",
+    ground: "The site's prism desk wash, warm-tinted shadow",
+    wash: true,
+    live: true,
+  },
+  {
+    letter: 'k',
+    name: 'Three-quarter, site colors',
+    camera: "A's three-quarter angle, lying on the ground, focus across the conversation",
+    ground: "The site's prism desk wash, lit from the lower left and falling off to the top",
+    wash: true,
+    dof: true,
+  },
   {
     letter: 'a',
     name: 'Three-quarter, key light',

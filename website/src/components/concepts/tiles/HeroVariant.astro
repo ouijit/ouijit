@@ -1,5 +1,6 @@
 ---
 import HomeDemoScene from '../../demo/HomeDemoScene.tsx';
+import { DeskWash } from '../../demo/DeskWash';
 import { HERO_VARIANTS } from './heroVariants';
 
 interface Props {
@@ -9,16 +10,22 @@ const { letter } = Astro.props;
 const v = HERO_VARIANTS.find((x) => x.letter === letter)!;
 ---
 <section
-  class:list={['ct-tile ct-span-6 ct-hv', `ct-hv--${letter}`, v.alwaysDark && 'ct-dark', letter === 'c' && 'ct-wall']}
+  class:list={['ct-tile ct-span-6 ct-hv', `ct-hv--${letter}`, v.alwaysDark && 'ct-dark', letter === 'c' && 'ct-wall', v.wash && 'desk-wash desk-wash--prism']}
   data-hero-variant={letter}
   aria-hidden="true"
 >
-  <div class="ct-hv-ground"></div>
-  <div class="ct-hv-cam">
-    <div class="ct-hv-obj">
-      <div class="ct-hv-window"><HomeDemoScene /></div>
-    </div>
-  </div>
+  {v.wash ? <DeskWash /> : <div class="ct-hv-ground"></div>}
+  {
+    v.live ? (
+      <div class="ct-hero-window-tilt"><HomeDemoScene /></div>
+    ) : (
+      <div class="ct-hv-cam">
+        <div class="ct-hv-obj">
+          <div class="ct-hv-window"><HomeDemoScene /></div>
+        </div>
+      </div>
+    )
+  }
   <div class="ct-hv-light"></div>
   {v.dof && <div class="ct-hv-dof"></div>}
   {v.grain && <div class="ct-grain ct-hv-grain"></div>}
