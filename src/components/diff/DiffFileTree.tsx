@@ -19,8 +19,6 @@ interface Folds {
   part?: string;
 }
 
-const UNFOLDABLE: Folds = { collapsed: new Set(), onCollapsedChange: () => {} };
-
 /**
  * Paths only: a file's status and line counts arrive in batches while the diff
  * loads, and a tree holding those objects would be rebuilt on every batch.
@@ -119,20 +117,19 @@ export interface DiffFileTreeProps {
   footer?: ReactNode;
 }
 
-/** Just the nodes, for a caller that already owns its scrolling. */
-export function DiffFileTreeNodes<T extends ChangedFile>({
+function DiffFileTreeNodes<T extends ChangedFile>({
   files,
   onFileClick,
   renderFileTrailing,
   activePath,
-  folds = UNFOLDABLE,
+  folds,
 }: {
   files: readonly T[];
   onFileClick: (path: string) => void;
   renderFileTrailing?: (file: T) => ReactNode;
   /** The file being read, or null when it is not one of these. */
   activePath?: string | null;
-  folds?: Folds;
+  folds: Folds;
 }) {
   const paths = useMemo(() => files.map((file) => file.path).join('\n'), [files]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the fingerprint is the point: it changes only when the list does

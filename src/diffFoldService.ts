@@ -41,7 +41,18 @@ async function liveWritings(worktreePath: string): Promise<Set<string>> {
   return new Set(groups.map(writingOf));
 }
 
-export async function foldsInDiff(worktreePath: string, hashOf = hasher(worktreePath)): Promise<string[]> {
+/**
+ * IPC handlers run concurrently, and a write that hashes files would otherwise
+ * land after a later one that did not, or a sweep delete a mark set while it read.
+ */
+let turn: Promise<unknown> = Promise.resolve();
+function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  const result = turn.then(run);
+  turn = result.catch(() => undefined);
+  return result;
+}
+
+async function sweep(worktreePath: string, hashOf: (file: string) => Promise<string>): Promise<string[]> {
   const live = await liveWritings(worktreePath);
   const rows = await getDiffFolds(worktreePath);
   const current = await Promise.all(
@@ -58,22 +69,28 @@ export async function foldsInDiff(worktreePath: string, hashOf = hasher(worktree
   return rows.filter((_, at) => current[at]).map((row) => row.id);
 }
 
-export async function setDiffFolds(worktreePath: string, changes: readonly DiffFoldChange[]): Promise<string[]> {
-  const live = await liveWritings(worktreePath);
-  const hashOf = hasher(worktreePath);
-  const added = changes
-    .filter((change) => change.folded)
-    .map(async ({ id, file }) => ({
-      worktree_path: worktreePath,
-      id,
-      lens: live.has(writingOfPart(id)) ? writingOfPart(id) : '',
-      path: file ?? null,
-      content_hash: file ? await hashOf(file) : null,
-    }));
-  await applyDiffFolds(
-    worktreePath,
-    changes.filter((change) => !change.folded).map((change) => change.id),
-    await Promise.all(added),
-  );
-  return foldsInDiff(worktreePath, hashOf);
+export function foldsInDiff(worktreePath: string): Promise<string[]> {
+  return inTurn(() => sweep(worktreePath, hasher(worktreePath)));
+}
+
+export function setDiffFolds(worktreePath: string, changes: readonly DiffFoldChange[]): Promise<string[]> {
+  return inTurn(async () => {
+    const live = await liveWritings(worktreePath);
+    const hashOf = hasher(worktreePath);
+    const added = changes
+      .filter((change) => change.folded)
+      .map(async ({ id, file }) => ({
+        worktree_path: worktreePath,
+        id,
+        lens: live.has(writingOfPart(id)) ? writingOfPart(id) : '',
+        path: file ?? null,
+        content_hash: file ? await hashOf(file) : null,
+      }));
+    await applyDiffFolds(
+      worktreePath,
+      changes.filter((change) => !change.folded).map((change) => change.id),
+      await Promise.all(added),
+    );
+    return sweep(worktreePath, hashOf);
+  });
 }

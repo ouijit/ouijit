@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as os from 'node:os';
@@ -26,6 +26,10 @@ beforeEach(async () => {
   tree = await fs.mkdtemp(path.join(os.tmpdir(), 'ouijit-diff-folds-'));
   await write('a.ts', 'export const a = 1;\n');
   await write('b.ts', 'export const b = 1;\n');
+});
+
+afterEach(async () => {
+  await fs.rm(tree, { recursive: true, force: true });
 });
 
 describe("what is folded in a worktree's diff", () => {

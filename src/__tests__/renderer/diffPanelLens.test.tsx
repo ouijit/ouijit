@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, onTestFinished, vi } from 'vitest';
 import { act, render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
@@ -343,6 +343,7 @@ describe('the diff panel, read through a lens', () => {
 
   test('a viewed file, a folded part and a folded folder survive the panel closing; an edit reopens only the file', async () => {
     const tree = await fs.mkdtemp(path.join(os.tmpdir(), 'ouijit-diff-panel-folds-'));
+    onTestFinished(() => fs.rm(tree, { recursive: true, force: true }));
     for (const file of FILES) {
       await fs.mkdir(path.dirname(path.join(tree, file.path)), { recursive: true });
       await fs.writeFile(path.join(tree, file.path), `${file.path}\n`);
