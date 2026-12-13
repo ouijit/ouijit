@@ -12,8 +12,8 @@ const ROWS = 12;
 const COLS = 22;
 const LAYOUTS = [22, 16, 9] as const;
 
-/* The first dot waits for its fiber's pulse, a beat. */
-const DOWN = [0.15, 0.29, 0.39];
+/* The first pulse is mostly run by the time the fan starts, so its dot comes at once. */
+const DOWN = [0.04, 0.2, 0.32];
 const DOWN_STEP = 0.05;
 const OUT_AT = 0.8;
 const ROW_LAG = 0.22;
