@@ -42,17 +42,7 @@
 }
 
 .ct-fan.is-playing .ct-fan-dot {
-  animation:
-    ct-fan-arrive 0.3s cubic-bezier(0.2, 0.7, 0.3, 1.2) var(--at) both,
-    ct-fan-off 0.45s ease-out var(--off-at) forwards;
-}
-
-/* Switched off: still there, barely. */
-@keyframes ct-fan-off {
-  to {
-    opacity: 0.12;
-    scale: 1.6;
-  }
+  animation: ct-fan-arrive 0.3s cubic-bezier(0.2, 0.7, 0.3, 1.2) var(--at) both;
 }
 
 .ct-fan.is-playing .ct-fan-setup {

@@ -21,25 +21,6 @@ const LINGER = 1.6;
 const LINGER_SPREAD = 3.2;
 const ORBIT = 0.9;
 
-/* The close: every dot outside three right-pointing triangles switches off,
-   left to right, the triangles hold in relief, then they go too. */
-const OFF_AT = 8.2;
-const OFF_STEP = 0.035;
-const HOLD = 3;
-const CHEVRON_STEP = 0.05;
-/* Three identical solid play triangles, flat edge left and point right, evenly spaced. */
-const TRIANGLES = [
-  { col: 1, height: 12 },
-  { col: 8, height: 12 },
-  { col: 15, height: 12 },
-];
-const chevron = (r: number, c: number) =>
-  TRIANGLES.some(({ col, height }) => {
-    const y = r - (ROWS - height) / 2;
-    if (y < 0 || y >= height) return false;
-    return c >= col && c <= col + Math.min(y, height - 1 - y);
-  });
-
 function appear(r: number, c: number): number {
   if (c > 0) return OUT_AT + r * ROW_LAG + (c - 1) * COL_STEP;
   return DOWN[r] ?? DOWN[2] + 0.2 + (r - 3) * DOWN_STEP;
@@ -61,12 +42,9 @@ for (let r = 0; r < ROWS; r++) {
   for (let c = 0; c < COLS; c++) {
     const at = appear(r, c);
     /* About one in five takes a good deal longer, so purple lingers in the settled blue. */
-    const mark = chevron(r, c);
     const slow = jitter(r + 31, c + 17);
-    /* A chevron's dots are all settled by the time it is revealed. */
-    const think = THINK + jitter(r, c) * THINK_SPREAD + (!mark && slow < 0.2 ? LINGER + (slow / 0.2) * LINGER_SPREAD : 0);
-    const stay = mark ? [] : LAYOUTS.filter((n) => c < n && stays(n).some(([sr, sc]) => sr === r && sc === c));
-    const off = mark ? OFF_AT + HOLD + c * CHEVRON_STEP : OFF_AT + c * OFF_STEP + jitter(r + 7, c + 3) * 0.3;
+    const think = THINK + jitter(r, c) * THINK_SPREAD + (slow < 0.2 ? LINGER + (slow / 0.2) * LINGER_SPREAD : 0);
+    const stay = LAYOUTS.filter((n) => c < n && stays(n).some(([sr, sc]) => sr === r && sc === c));
     const narrowest = LAYOUTS.filter((n) => c < n).at(-1)!;
     cells.push({
       r,
@@ -79,13 +57,12 @@ for (let r = 0; r < ROWS; r++) {
         `--think: ${think.toFixed(2)}s`,
         `--done-at: ${(at + SETUP + think).toFixed(2)}s`,
         `--orbits: ${Math.ceil(think / ORBIT) + 1}`,
-        `--off-at: ${off.toFixed(2)}s`,
       ].join('; '),
     });
   }
 }
 ---
-<section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-wall ct-span-12 ct-fan" data-fan>
+<section class="glass-bevel relative border border-bezel ct-tile ct-span-12 ct-fan" data-fan>
   <div class="ct-fan-copy">
     <p class="ct-copy ct-copy--lg"><strong>Plan and build at scale.</strong> Talk through the work and Chat creates the tasks, across your projects. Starting one cuts it a git worktree and a branch, so agents run side by side and never in each other's files.</p>
     <div class="ct-points ct-points--stack">
@@ -111,18 +88,6 @@ for (let r = 0; r < ROWS; r++) {
 <script>
   const SETTLE_MS = 180;
   document.querySelectorAll<HTMLElement>('[data-fan]').forEach((tile) => {
-    /* When the last chevron dot has gone dark, rest a moment and play again. */
-    const dots = tile.querySelectorAll<HTMLElement>('.ct-fan-dot');
-    const lastOff = Math.max(...[...dots].map((d) => parseFloat(d.style.getPropertyValue('--off-at'))));
-    tile.addEventListener('animationend', (e) => {
-      if (e.animationName !== 'ct-fan-off') return;
-      if (parseFloat((e.target as HTMLElement).style.getPropertyValue('--off-at')) < lastOff) return;
-      window.setTimeout(() => {
-        tile.classList.remove('is-playing');
-        void tile.offsetWidth;
-        if (tile.classList.contains('is-live')) tile.classList.add('is-playing');
-      }, 1600);
-    });
     new IntersectionObserver(
       ([e]) => {
         tile.classList.toggle('is-live', e.isIntersecting);
