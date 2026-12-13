@@ -30,8 +30,9 @@ export function useDiffFolds(worktreePath: string, revision: string) {
     setFolded(foldedRef.current);
   }, [worktreePath]);
 
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
   useEffect(() => {
-    void apply(window.api.diffFolds.list(worktreePath));
+    void apply(window.api.diffFolds.list(worktreePath)).then(() => setLoadedFor(worktreePath));
   }, [apply, worktreePath, revision]);
 
   const change = useCallback(
@@ -45,5 +46,5 @@ export function useDiffFolds(worktreePath: string, revision: string) {
     [apply, worktreePath],
   );
 
-  return { folded, change };
+  return { folded, change, loaded: loadedFor === worktreePath };
 }

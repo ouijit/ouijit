@@ -11,7 +11,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import { getDiffFolds, applyDiffFolds, getWorktreeLensGroups } from './db';
 import { parseLens, writingOf, writingOfPart } from './lens/lens';
@@ -23,10 +23,10 @@ import type { DiffFoldChange } from './types';
  * nothing about whether it changed.
  */
 async function contentHash(worktreePath: string, file: string): Promise<string | null> {
+  const hash = createHash('sha1');
   try {
-    return createHash('sha1')
-      .update(await readFile(path.join(worktreePath, file)))
-      .digest('hex');
+    for await (const chunk of createReadStream(path.join(worktreePath, file))) hash.update(chunk);
+    return hash.digest('hex');
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : null;
   }

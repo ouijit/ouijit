@@ -84,8 +84,8 @@ export class DiffLensRepo {
 
   groupsUnderKeyPrefix(prefix: string): string[] {
     const rows = this.db
-      .prepare('SELECT groups FROM diff_lenses WHERE substr(subject_key, 1, ?) = ? AND groups IS NOT NULL')
-      .all(prefix.length, prefix) as { groups: string }[];
+      .prepare('SELECT groups FROM diff_lenses WHERE instr(subject_key, ?) = 1 AND groups IS NOT NULL')
+      .all(prefix) as { groups: string }[];
     return rows.map((row) => row.groups);
   }
 

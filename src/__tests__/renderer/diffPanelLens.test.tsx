@@ -363,12 +363,14 @@ describe('the diff panel, read through a lens', () => {
     await readThrough(LENS, tree);
     const open = () => render(<DiffPanel {...PROPS} projectPath={tree} />);
     const part = () => screen.getAllByRole('button', { name: /Where it is stored/ })[0];
-    const viewed = () => document.querySelector('.diff-card[data-path="src/ui/Panel.tsx"] button[aria-label="Viewed"]');
+    const viewed = (file = 'src/ui/Panel.tsx') =>
+      document.querySelector(`.diff-card[data-path="${file}"] button[aria-label="Viewed"]`);
     const folder = () => screen.getByText('src/ui').closest('[data-expanded]')!;
 
     const first = open();
     await screen.findAllByText('Where it is stored');
     fireEvent.click(viewed()!);
+    fireEvent.click(viewed('src/db/repo.ts')!);
     fireEvent.click(part());
     fireEvent.click(screen.getByText('src/ui'));
     await settled();
@@ -387,10 +389,10 @@ describe('the diff panel, read through a lens', () => {
     expect(part().getAttribute('aria-expanded')).toBe('false');
     expect(folder().getAttribute('data-expanded')).toBe('false');
 
-    // A link into a folded part opens it rather than landing on nothing.
-    act(() =>
-      useTerminalStore.getState().updateDisplay('pty-1', { diffReveal: { path: 'src/db/repo.ts', line: null } }),
-    );
+    // A link into a folded part opens it and the file rather than landing on
+    // nothing, even when no hunk on screen holds its line.
+    act(() => useTerminalStore.getState().updateDisplay('pty-1', { diffReveal: { path: 'src/db/repo.ts', line: 22 } }));
     await waitFor(() => expect(part().getAttribute('aria-expanded')).toBe('true'));
+    await waitFor(() => expect(viewed('src/db/repo.ts')?.getAttribute('aria-pressed')).toBe('false'));
   });
 });

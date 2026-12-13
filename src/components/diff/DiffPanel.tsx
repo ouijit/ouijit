@@ -34,7 +34,7 @@ import { LensedFileList } from './LensedFileList';
 import { LensDialog } from '../dialogs/LensDialog';
 import { anchorKey, anchorStart, blockAt, composingAt, describeAnchor, type DiffLineAnchor } from '../../diffAnchor';
 import { MAX_DIFF_FILES, diffShape, diffSubject, filesInDiff, baseToReadAgainst } from '../../diffSource';
-import { partHolding, sectionKey, type ResolvedSlice } from '../../lens/lens';
+import { partHolding, type ResolvedSlice } from '../../lens/lens';
 import { partsOfFile, viewedChanges } from '../../github/viewedSections';
 import type { DiffLensTarget } from '../../lens/worktreeSubject';
 import { useAnalysisSignals } from '../../hooks/useAnalysisSignals';
@@ -92,7 +92,7 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
   // Keyed by worktree, not by panel or session, so notes survive the panel
   // being closed and reopened mid-review.
   const notes = useDiffNotes(gitPath, filesFingerprint);
-  const { folded, change } = useDiffFolds(gitPath, filesFingerprint);
+  const { folded, change, loaded: foldsLoaded } = useDiffFolds(gitPath, filesFingerprint);
 
   // Against the project repo, not the worktree: the history is shared, and
   // diff paths are repo-relative either way.
@@ -182,25 +182,28 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
     (path: string, line: number | null, within?: string) => {
       const shown = shownRef.current;
       const part = partHolding(shown, diffsRef.current.get(path), path, line);
-      const siblings = partsOfFile(shown).get(path) ?? [path];
-      change((folded) => [
-        ...(part && folded.has(part) ? [{ id: part, folded: false }] : []),
-        ...viewedChanges(folded, path, siblings, sectionKey(part, path), false),
-      ]);
+      // A line outside every part's hunks, or a file with no text diff, is in no
+      // one copy, so every part naming the file opens.
+      const holding = part
+        ? [part]
+        : (shown ?? []).filter((group) => group.slices.some((slice) => slice.path === path)).map((group) => group.id);
+      const ids = [path, ...(partsOfFile(shown).get(path) ?? []), ...holding];
+      change((folded) => ids.filter((id) => folded.has(id)).map((id) => ({ id, folded: false })));
       scrollToFile(path, part, within);
     },
     [change, scrollToFile],
   );
 
-  // Waits for the file's diff: a section has no lines to land on before it loads.
+  // Waits for the file's diff, which a section needs to have lines to land on, and
+  // for the folds, which would otherwise arrive after and shut it again.
   const reveal = useTerminalStore((s) => s.displayStates[ptyId]?.diffReveal ?? null);
   useEffect(() => {
-    if (!reveal || loading) return;
+    if (!reveal || loading || !foldsLoaded) return;
     const listed = files.some((f) => f.path === reveal.path);
     if (listed && !diffs.has(reveal.path)) return;
     useTerminalStore.getState().updateDisplay(ptyId, { diffReveal: null });
     if (listed) openTo(reveal.path, reveal.line, reveal.line === null ? undefined : `[data-new-line="${reveal.line}"]`);
-  }, [reveal, loading, files, diffs, ptyId, openTo]);
+  }, [reveal, loading, foldsLoaded, files, diffs, ptyId, openTo]);
 
   const { setComposingAt, setEditingId } = notes;
   const startNote = useCallback(
