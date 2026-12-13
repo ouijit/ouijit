@@ -314,7 +314,7 @@ body.ct-body {
 
 .ct-recess,
 .ct-crop .ct-crop-media,
-.ct-app-icon {
+.ct-badge-shadow {
   box-shadow:
     0 1.4px 2.8px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
     4.2px 8.4px 22.4px -4.2px rgb(var(--ct-shade) / calc(0.2 * var(--ct-sa)));
@@ -327,9 +327,70 @@ body.ct-body {
   display: block;
   width: 96px;
   height: 96px;
-  margin-bottom: 36px;
   border-radius: 22.5%;
   background: url('/assets/ouijit-app-icon.png') center / calc(100% * 775 / 623) border-box;
+}
+
+/* ─── The badge: the icon lying on the surface, on a spring ─────────── */
+
+.ct-badge {
+  --rx: 0;
+  --ry: 0;
+  --sink: 0;
+  --glare: 0;
+  position: relative;
+  display: block;
+  width: 96px;
+  height: 96px;
+  margin: 0 0 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 22.5%;
+  background: none;
+  cursor: pointer;
+  perspective: 420px;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.ct-badge:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 4px;
+}
+
+.ct-badge-shadow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  transform: translate(calc(var(--ry) * -0.35px), calc(var(--rx) * 0.35px)) scale(calc(1 - var(--sink)));
+  opacity: calc(1 - var(--sink) * 8);
+}
+
+/* At rest the badge carries no transform, so its bevel renders flat and
+   crisp rather than as a 3D layer. */
+.ct-badge.is-moving .ct-app-icon {
+  transform: rotateX(calc(var(--rx) * 1deg)) rotateY(calc(var(--ry) * 1deg)) scale(calc(1 - var(--sink)));
+}
+
+.ct-app-icon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    120% 120% at calc(50% - var(--ry) * 6%) calc(50% + var(--rx) * 6%),
+    rgba(255, 255, 255, 0.22),
+    transparent 60%
+  );
+  opacity: var(--glare);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-badge:active .ct-app-icon {
+    transform: scale(0.97);
+  }
 }
 
 
