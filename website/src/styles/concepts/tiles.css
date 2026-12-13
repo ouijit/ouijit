@@ -19,7 +19,7 @@
 }
 
 :root[data-theme='dark'] {
-  --ct-surface: oklch(26.5% 0.004 270);
+  --ct-surface: oklch(22.5% 0.004 270);
   --ct-hi: rgba(255, 255, 255, 0.06);
   --ct-shade: 6 6 8;
   --ct-sa: 2.6;
@@ -284,7 +284,7 @@ body.ct-body {
 }
 
 :root[data-theme='dark'] .ct-pill:not(.ct-pill--ink) {
-  background-color: oklch(30% 0.004 270);
+  background-color: oklch(26.5% 0.004 270);
 }
 
 .ct-pill:active {
