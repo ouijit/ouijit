@@ -133,7 +133,8 @@ export function FollowScene() {
 
   return (
     <Panel className="ct-follow-panel">
-      <div ref={root} className="contents">
+      {/* A real box, so it is its own layer under the card's bevel: the chat's top fade is z-10 and would cover the lit rim. */}
+      <div ref={root} className="flex-1 min-h-0 flex flex-col">
         <ChatView
           surface="page"
           nodes={[ASK_PROMPT, STARTED_ALL, STARTED_SAID, ...REPORTS.slice(0, Math.min(beat, 2))]}
