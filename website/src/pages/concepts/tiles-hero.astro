@@ -34,7 +34,6 @@ import '../../styles/concepts/hero-variants.css';
       <figure class="ct-span-6 ct-hv-figure">
         <figcaption class="ct-hv-caption">
           <strong>{v.letter.toUpperCase()} · {v.name}</strong>
-          {v.alwaysDark && <span>dark in both</span>}
           <a href={`/concepts/tiles/?hero=${v.letter}`}>In place</a>
         </figcaption>
         <HeroVariant letter={v.letter} />

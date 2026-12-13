@@ -137,6 +137,11 @@
   background-color: #0f0f11;
 }
 
+/* The prism's hues, sunk to a depth the dark app sits on. */
+:root[data-theme='dark'] .ct-hv.desk-wash--prism {
+  --wash: oklch(40% 0.09 295), oklch(39% 0.09 330), oklch(38% 0.1 15), oklch(39% 0.1 45), oklch(42% 0.09 80), oklch(43% 0.09 130);
+}
+
 /* J · the live hero, framed by the same .ct-hero-window-tilt. */
 .ct-hv--j {
   perspective: 2400px;
@@ -169,13 +174,13 @@
   --bf: 5px;
 }
 
-/* A · three-quarter, near-black, one key light. */
+/* A · three-quarter, one key light from the lower left. */
 .ct-hv--a {
-  background: #050505;
-  --slab-side: #0d0d0f;
-  --contact: rgba(0, 0, 0, 0.8);
-  --cast: rgba(0, 0, 0, 0.75);
-  --cast-far: rgba(0, 0, 0, 0.6);
+  background: oklch(91% 0.006 80);
+  --slab-side: color-mix(in oklab, var(--color-background), #000 14%);
+  --contact: rgba(40, 34, 24, 0.32);
+  --cast: rgba(40, 34, 24, 0.24);
+  --cast-far: rgba(40, 34, 24, 0.14);
   --x: 80%;
   --y: 56%;
   --z: 1;
@@ -184,12 +189,23 @@
   --lens: 1500px;
   --po: 45% 25%;
   --light:
-    linear-gradient(180deg, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.3) 30%, transparent 50%),
-    radial-gradient(120% 95% at 20% 90%, transparent 0%, rgba(0, 0, 0, 0.2) 40%, rgba(0, 0, 0, 0.75) 80%, #000 100%);
+    linear-gradient(180deg, rgba(36, 32, 26, 0.3) 0%, rgba(36, 32, 26, 0.08) 30%, transparent 50%),
+    radial-gradient(120% 95% at 20% 90%, rgba(255, 252, 245, 0.35) 0%, transparent 40%, rgba(36, 32, 26, 0.2) 80%, rgba(36, 32, 26, 0.34) 100%);
   --fa: 172deg;
   --fat: 58%;
   --fw: 9%;
   --bf: 5px;
+}
+
+:root[data-theme='dark'] .ct-hv--a {
+  background: #050505;
+  --slab-side: #0d0d0f;
+  --contact: rgba(0, 0, 0, 0.8);
+  --cast: rgba(0, 0, 0, 0.75);
+  --cast-far: rgba(0, 0, 0, 0.6);
+  --light:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.3) 30%, transparent 50%),
+    radial-gradient(120% 95% at 20% 90%, transparent 0%, rgba(0, 0, 0, 0.2) 40%, rgba(0, 0, 0, 0.75) 80%, #000 100%);
 }
 
 /* E · from above, on paper. */
@@ -219,9 +235,9 @@
   --light: radial-gradient(120% 90% at 30% 0%, transparent 40%, rgba(0, 0, 0, 0.35) 100%);
 }
 
-/* F · tilted back from its bottom edge, on flat dark. */
+/* F · tilted back from its bottom edge, on a flat ground. */
 .ct-hv--f {
-  background: #161618;
+  background: #e6e6e9;
   --x: 76%;
   --y: 97%;
   --ax: 50%;
@@ -231,13 +247,22 @@
   --lens: 1300px;
   --po: 50% 30%;
   --win-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.12),
+    0 2px 2px rgba(0, 0, 0, 0.12),
+    0 20px 40px -10px rgba(0, 0, 0, 0.28);
+  --light: linear-gradient(180deg, rgba(0, 0, 0, 0.08), transparent 40%);
+}
+
+:root[data-theme='dark'] .ct-hv--f {
+  background: #161618;
+  --win-shadow:
     0 0 0 0.5px rgba(255, 255, 255, 0.06),
     0 2px 2px rgba(0, 0, 0, 0.6),
     0 20px 40px -10px rgba(0, 0, 0, 0.7);
   --light: linear-gradient(180deg, rgba(0, 0, 0, 0.35), transparent 40%);
 }
 
-/* G · nearly flat, a slight lean, on flat light. */
+/* G · nearly flat, a slight lean, on a flat ground. */
 .ct-hv--g {
   background: #ececee;
   --x: 7%;

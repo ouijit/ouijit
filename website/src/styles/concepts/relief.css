@@ -84,6 +84,10 @@
   background-size: 160px;
 }
 
+:root[data-skin] .ct-cli-tile {
+  background-color: var(--rl-surface);
+}
+
 :root[data-skin] .ct-review-plate {
   --bd: var(--rl-surface);
   --bd-lit: oklch(97% 0.008 78);

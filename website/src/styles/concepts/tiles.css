@@ -987,9 +987,14 @@ body.ct-body {
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   column-gap: 64px;
   padding: 120px var(--ct-pad);
-  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  --ct-cli-dot: rgba(0, 0, 0, 0.08);
+  background-image: radial-gradient(var(--ct-cli-dot) 1px, transparent 1px);
   background-size: 22px 22px;
   background-position: 11px 11px;
+}
+
+:root[data-theme='dark'] .ct-cli-tile {
+  --ct-cli-dot: rgba(255, 255, 255, 0.07);
   background-color: #111112;
 }
 
@@ -1058,8 +1063,8 @@ body.ct-body {
   font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 1.6;
-  color: #d9d9de;
-  background: rgba(255, 255, 255, 0.05);
+  color: var(--ct-ink);
+  background: var(--ct-quiet);
   border: 1px solid transparent;
   border-radius: 10px;
   padding: 0 14px;
@@ -1072,7 +1077,7 @@ body.ct-body {
 }
 
 .ct-cli-list li.is-open .ct-cli-code code {
-  border-color: rgba(255, 255, 255, 0.08);
+  border-color: var(--ct-quiet);
   padding: 10px 14px;
   margin: 2px 0 10px 26px;
 }

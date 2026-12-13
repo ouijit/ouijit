@@ -3,8 +3,6 @@ export interface HeroVariantInfo {
   name: string;
   camera: string;
   ground: string;
-  /** Dark on a light page too. */
-  alwaysDark?: boolean;
   /** A masked blur over the out-of-focus part of the frame. */
   dof?: boolean;
   grain?: boolean;
@@ -27,8 +25,7 @@ export const HERO_VARIANTS: HeroVariantInfo[] = [
     letter: 'a',
     name: 'Three-quarter, key light',
     camera: 'Strong three-quarter angle, lying on the ground, focus across the conversation',
-    ground: 'Near-black, one key light, grain',
-    alwaysDark: true,
+    ground: 'One key light from the lower left, grain',
     dof: true,
     grain: true,
   },
@@ -36,20 +33,19 @@ export const HERO_VARIANTS: HeroVariantInfo[] = [
     letter: 'e',
     name: 'From above, paper',
     camera: 'Seen from above, lying on the ground',
-    ground: 'Pale paper, cast shadow',
+    ground: 'Paper, cast shadow',
   },
   {
     letter: 'f',
-    name: 'Tilted back, flat dark',
+    name: 'Tilted back, flat ground',
     camera: 'Tilted back from its bottom edge',
-    ground: 'Flat dark, contact shadow',
-    alwaysDark: true,
+    ground: 'Flat, contact shadow',
   },
   {
     letter: 'g',
-    name: 'Slight lean, flat light',
+    name: 'Slight lean, flat ground',
     camera: 'Nearly flat, a slight lean',
-    ground: 'Flat light, soft shadow',
+    ground: 'Flat, soft shadow',
   },
   {
     letter: 'k',
