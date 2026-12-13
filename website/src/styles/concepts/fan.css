@@ -257,22 +257,10 @@
   animation: none !important;
 }
 
-/* Ouijit's mark, roaming the field. Centered on the point JS moves it to. */
-.ct-fan-rover {
-  position: absolute;
-  left: -11px;
-  top: -11px;
-  z-index: 2;
-  width: 22px;
-  height: 22px;
-  background-color: var(--ct-ink);
-  -webkit-mask: url(/assets/ouijit-mark-open.svg) center / contain no-repeat;
-  mask: url(/assets/ouijit-mark-open.svg) center / contain no-repeat;
-  opacity: 0;
-  transition: opacity 0.5s ease;
-}
-.ct-fan-rover.is-out {
-  opacity: 1;
+.ct-fan-source--mask {
+  background-color: var(--ct-gray);
+  -webkit-mask: var(--logo) center / contain no-repeat;
+  mask: var(--logo) center / contain no-repeat;
 }
 
 /* ─── Agents ─── */
