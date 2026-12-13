@@ -8,7 +8,7 @@ import shieldCheck from '@phosphor-icons/core/assets/regular/shield-check.svg?ra
 import HomeDemoScene from '../../components/demo/HomeDemoScene.tsx';
 import Showpiece from '../../components/concepts/tiles/Showpiece.astro';
 import { BoardPanel } from '../../components/concepts/tiles/PuckBoard';
-import { TerminalStack, FollowScene, SandboxScene } from '../../components/concepts/tiles/Media';
+import { PlanColumn, TerminalStack, FollowScene, SandboxScene } from '../../components/concepts/tiles/Media';
 import { PaletteWide } from '../../components/concepts/tiles/Palette';
 import ReviewPlate from '../../components/concepts/tiles/ReviewPlate.astro';
 import HeroCycler from '../../components/concepts/tiles/HeroCycler.astro';
@@ -99,6 +99,18 @@ const TRACKERS = [
 
     <!-- Plan: the showpiece -->
     <Showpiece copy="Each task gets its own git worktree and a chat or terminal, and Chat runs the board from a conversation." />
+
+    <!-- Plan -->
+    <section class="ct-tile ct-span-5 ct-text">
+      <p class="ct-copy ct-copy--lg"><strong>Plan at scale.</strong> Talk through the work and Chat creates the tasks, across your projects.</p>
+      <div class="ct-points ct-points--stack">
+        <p><strong>Pull from GitHub or Linear.</strong> Turn any open issue into a task on the board with one click.</p>
+        <p><strong>On the fly.</strong> ⌘N opens the composer from anywhere in the app.</p>
+      </div>
+    </section>
+    <section class="ct-tile ct-recess ct-span-7 ct-wall ct-plan" aria-hidden="true">
+      <div class="ct-plan-frame"><PlanColumn /></div>
+    </section>
 
     <!-- Build -->
     <section class="ct-tile ct-recess ct-span-6 ct-wall ct-build-macro" aria-hidden="true">

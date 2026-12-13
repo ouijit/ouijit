@@ -725,6 +725,29 @@ body.ct-body {
     0 60px 100px -30px rgba(10, 20, 60, 0.45) !important;
 }
 
+/* ─── Plan: the To Do column, close up ───────────────────────────── */
+
+.ct-plan {
+  padding: 0;
+  min-height: 620px;
+}
+
+.ct-plan-frame {
+  position: absolute;
+  pointer-events: none;
+  top: 64px;
+  left: 64px;
+  width: 400px;
+  zoom: 1.55;
+}
+
+.ct-plan-panel {
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.1),
+    0 18px 40px -8px rgba(10, 20, 60, 0.3),
+    0 60px 100px -30px rgba(10, 20, 60, 0.45) !important;
+}
+
 /* ─── Follow / Review media ───────────────────────────────────────── */
 
 .ct-follow {
@@ -1308,6 +1331,10 @@ body.ct-body {
   .ct-points {
     grid-template-columns: minmax(0, 1fr);
   }
+  .ct-plan {
+    min-height: 0;
+    height: 380px;
+  }
   .ct-build-macro,
   .ct-follow,
   .ct-review-plate {
@@ -1321,6 +1348,11 @@ body.ct-body {
   .ct-closing-board > div {
     top: 26px;
     left: 26px;
+  }
+  .ct-plan-frame {
+    top: 26px;
+    left: 26px;
+    zoom: 0.95;
   }
   .ct-follow-frame {
     top: 26px;
