@@ -3,8 +3,10 @@ import { PuckBoard } from './PuckBoard';
 
 interface Props {
   copy: string;
+  /** A quieter second sentence, set in gray after the lead. */
+  tail?: string;
 }
-const { copy } = Astro.props;
+const { copy, tail } = Astro.props;
 
 /* The same plane twice: blurred whole, and sharp in the focal band. It is
    server HTML so the copies match; nothing in it may hydrate, and its CSS
@@ -26,7 +28,7 @@ const LAYERS = ['soft', 'sharp'] as const;
     <div class="ct-macro-light"></div>
     <div class="ct-grain"></div>
   </div>
-  <p class="ct-macro-copy ct-copy">{copy}</p>
+  <p class="ct-macro-copy ct-copy">{copy}{tail && <span> {tail}</span>}</p>
 </section>
 
 <script>

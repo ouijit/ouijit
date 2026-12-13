@@ -479,10 +479,16 @@ body.ct-body {
   top: var(--ct-pad);
   left: var(--ct-pad);
   z-index: 5;
-  max-width: 600px;
-  font-size: 20px;
-  line-height: 1.4;
-  letter-spacing: -0.018em;
+  max-width: 21em;
+  font-size: clamp(26px, 2.5vw, 38px);
+  font-weight: 500;
+  line-height: 1.16;
+  letter-spacing: -0.028em;
+  color: var(--ct-ink);
+}
+
+.ct-macro-copy span {
+  color: var(--ct-gray);
 }
 
 .ct-macro-stage {
@@ -1476,7 +1482,7 @@ body.ct-body {
     height: 640px;
   }
   .ct-macro-copy {
-    font-size: 17px;
+    font-size: 24px;
     right: var(--ct-pad);
   }
   .ct-copy--lg {
