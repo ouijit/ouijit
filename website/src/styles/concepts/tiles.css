@@ -1501,6 +1501,87 @@ body.ct-body {
   margin-top: 22px;
 }
 
+/* ─── Agents know Ouijit: what you ask, and the app doing it ─────── */
+
+/* The stage needs the room: a narrower text column than the old CLI tile. */
+.ct-bridge-tile {
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  column-gap: 48px;
+  padding-top: 96px;
+  padding-bottom: 96px;
+}
+
+.ct-bridge {
+  display: contents;
+}
+
+.ct-bridge-lede {
+  margin-top: 18px;
+  max-width: 44ch;
+}
+
+.ct-bridge-asks {
+  grid-column: 1;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Each ask is something you would say, so it reads as a line of speech,
+   with a rule at its side that fills in for the one being shown. */
+.ct-bridge-asks button {
+  display: block;
+  width: 100%;
+  padding: 9px 0 9px 16px;
+  border: 0;
+  border-left: 2px solid var(--ct-quiet);
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: left;
+  color: var(--ct-gray);
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease;
+}
+
+.ct-bridge-asks button:hover,
+.ct-bridge-asks li.is-on button {
+  color: var(--ct-ink);
+}
+
+.ct-bridge-asks li.is-on button {
+  border-left-color: var(--color-accent);
+}
+
+.ct-bridge-stage {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  align-self: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  height: 560px;
+  pointer-events: none;
+}
+
+.ct-bridge-chat,
+.ct-bridge-panel {
+  min-width: 0;
+  height: 100%;
+}
+
+/* A link the agent hands you should read as one. */
+.ct-bridge-chat .chat-markdown a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ct-bridge-empty {
+  flex: 1;
+}
+
 /* ─── Works with: harnesses and trackers ─────────────────────────── */
 
 .ct-logos {
