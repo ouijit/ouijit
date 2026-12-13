@@ -5,13 +5,13 @@ import linuxLogo from '@phosphor-icons/core/assets/regular/linux-logo.svg?raw';
 import arrowDown from '@phosphor-icons/core/assets/bold/arrow-down-bold.svg?raw';
 import webhooks from '@phosphor-icons/core/assets/regular/webhooks-logo.svg?raw';
 import shieldCheck from '@phosphor-icons/core/assets/regular/shield-check.svg?raw';
-import HomeDemoScene from '../../components/demo/HomeDemoScene.tsx';
 import Showpiece from '../../components/concepts/tiles/Showpiece.astro';
 import { BoardPanel } from '../../components/concepts/tiles/PuckBoard';
 import { PlanColumn, TerminalStack, FollowScene, SandboxScene } from '../../components/concepts/tiles/Media';
 import { PaletteWide } from '../../components/concepts/tiles/Palette';
 import ReviewPlate from '../../components/concepts/tiles/ReviewPlate.astro';
 import Badge from '../../components/concepts/tiles/Badge.astro';
+import HeroVariant from '../../components/concepts/tiles/HeroVariant.astro';
 import HeroCycler from '../../components/concepts/tiles/HeroCycler.astro';
 import CliTile from '../../components/concepts/tiles/CliTile';
 import { darkScopeCss } from '../../components/concepts/tiles/darkScope';
@@ -53,7 +53,7 @@ const TRACKERS = [
       q.addEventListener('change', apply);
       const params = new URLSearchParams(location.search);
       const hero = params.get('hero');
-      if (hero) document.documentElement.dataset.hero = hero;
+      if (hero && hero !== 'e') document.documentElement.dataset.hero = hero;
     })();
   </script>
   <style set:html={darkScopeCss('.ct-dark')}></style>
@@ -88,11 +88,7 @@ const TRACKERS = [
       </div>
     </section>
 
-    <section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-span-6 ct-wall ct-hero-window">
-      <div class="ct-hero-window-tilt">
-        <HomeDemoScene client:load />
-      </div>
-    </section>
+    <HeroVariant letter="e" />
 
     <!-- Plan: the showpiece -->
     <Showpiece copy="Each task gets its own git worktree and a chat or terminal, and Chat runs the board from a conversation." />

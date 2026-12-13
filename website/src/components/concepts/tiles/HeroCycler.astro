@@ -1,5 +1,5 @@
 ---
-/* Review tool: click the hero media tile to step through /concepts/tiles-hero/'s
+/* Review tool: click the hero media tile to flip between /concepts/tiles-hero/'s
    variations in place. Remove this component and its one use to retire it. */
 import { HERO_VARIANTS } from './heroVariants';
 
@@ -7,31 +7,31 @@ const names = Object.fromEntries(HERO_VARIANTS.map((v) => [v.letter, v.name]));
 ---
 <script is:inline define:vars={{ names }}>
   (() => {
-    const live = document.querySelector('.ct-hero-window');
-    if (!live) return;
-    const order = ['', ...Object.keys(names)];
-    const variants = {};
+    const base = document.querySelector('[data-hero-variant="e"]');
+    if (!base) return;
+    const order = Object.keys(names);
+    const variants = { e: base };
     const label = document.createElement('span');
     label.className = 'ct-hero-cycle-label';
-    let current = live;
+    let current = base;
     let index = 0;
     let hovered = false;
 
-    const nameOf = (l) => (l ? `${l.toUpperCase()} · ${names[l]}` : 'Current');
+    const nameOf = (l) => `${l.toUpperCase()} · ${names[l]}`;
 
     const show = (i) => {
       index = (i + order.length) % order.length;
       const letter = order[index];
-      const next = letter ? variants[letter] : live;
+      const next = variants[letter];
       if (!next) return;
       const hadFocus = document.activeElement === current;
       if (next !== current) {
         current.classList.remove('ct-hero-cycle');
         for (const a of ['role', 'tabindex', 'aria-label']) current.removeAttribute(a);
-        if (current === live) live.style.display = 'none';
+        if (current === base) base.style.display = 'none';
         else current.remove();
-        if (next !== live) live.after(next);
-        live.style.display = next === live ? '' : 'none';
+        if (next !== base) base.after(next);
+        base.style.display = next === base ? '' : 'none';
         current = next;
       }
       current.classList.add('ct-hero-cycle');
@@ -43,7 +43,7 @@ const names = Object.fromEntries(HERO_VARIANTS.map((v) => [v.letter, v.name]));
       current.append(label);
       if (hadFocus) current.focus({ preventScroll: true });
       const url = new URL(location.href);
-      if (letter) url.searchParams.set('hero', letter);
+      if (index) url.searchParams.set('hero', letter);
       else url.searchParams.delete('hero');
       history.replaceState(history.state, '', url);
       delete document.documentElement.dataset.hero;
@@ -73,16 +73,15 @@ const names = Object.fromEntries(HERO_VARIANTS.map((v) => [v.letter, v.name]));
           const v = doc.querySelector(`[data-hero-variant="${l}"]`);
           if (v) variants[l] = document.importNode(v, true);
         }
-        const start = order.indexOf(new URLSearchParams(location.search).get('hero') ?? '');
-        show(start > 0 ? start : 0);
+        show(Math.max(0, order.indexOf(new URLSearchParams(location.search).get('hero'))));
       })
       .catch(() => delete document.documentElement.dataset.hero);
   })();
 </script>
 
 <style is:global>
-  /* The live hero waits out of sight while a requested variation is fetched. */
-  :root[data-hero] .ct-hero-window > * {
+  /* E waits out of sight while a requested variation is fetched. */
+  :root[data-hero] [data-hero-variant='e'] > * {
     visibility: hidden;
   }
 

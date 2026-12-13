@@ -1,25 +1,31 @@
-/* ─── Hero variations: the hero's own window, under several cameras ─ */
+/* ─── Hero variations: the hero's own window seen from above, on a site
+   wash, lying on the ground: a slab with its side stacked under it, a
+   contact shadow, then the shadow it throws. ─────────────────────────── */
 
 .ct-hv {
   padding: 0;
   height: clamp(640px, calc(100vh - 2 * var(--ct-gap)), 980px);
+  background-color: #0f0f11;
   --vs: 1;
-  --x: 50%;
-  --y: 50%;
-  --ax: 50%;
-  --ay: 50%;
-  --z: 0.9;
-  --rx: 0deg;
+  --x: 8%;
+  --y: 12%;
+  --ax: 0%;
+  --ay: 0%;
+  --z: 0.92;
+  --rx: 26deg;
   --ry: 0deg;
-  --rz: 0deg;
-  --lens: 2000px;
-  --po: 50% 40%;
-  --win-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 30px 70px -20px rgba(0, 0, 0, 0.35);
-  --light: none;
-  --fa: 180deg;
-  --fat: 55%;
-  --fw: 9%;
-  --bf: 4px;
+  --rz: -4deg;
+  --lens: 1700px;
+  --po: 40% 0%;
+  --win-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 0 var(--slab-side),
+    0 2px 0 var(--slab-side),
+    0 3px 0 var(--slab-side),
+    0 4px 0 var(--slab-side),
+    0 6px 4px var(--contact),
+    0 30px 50px var(--cast),
+    0 80px 120px var(--cast-far);
 }
 
 .ct-hv,
@@ -37,10 +43,8 @@
   transition: none !important;
 }
 
-.ct-hv-ground,
 .ct-hv-cam,
-.ct-hv-light,
-.ct-hv-dof {
+.ct-hv-light {
   position: absolute;
   inset: 0;
 }
@@ -87,20 +91,6 @@
   background: var(--light);
 }
 
-/* One copy of the window, so the live page in its panel loads once; the
-   out-of-focus part of the frame is blurred from in front. */
-.ct-hv-dof {
-  -webkit-backdrop-filter: blur(calc(var(--bf) * var(--vs)));
-  backdrop-filter: blur(calc(var(--bf) * var(--vs)));
-  --m: linear-gradient(var(--fa), #000 calc(var(--fat) - var(--fw) * 3), transparent calc(var(--fat) - var(--fw)), transparent calc(var(--fat) + var(--fw)), #000 calc(var(--fat) + var(--fw) * 3));
-  -webkit-mask-image: var(--m);
-  mask-image: var(--m);
-}
-
-.ct-hv-grain {
-  opacity: 0.5;
-}
-
 @media (max-width: 1100px) {
   .ct-hv {
     --vs: 0.78;
@@ -114,139 +104,31 @@
   }
 }
 
-/* Lying on the ground: the window is a slab, its side stacked under it, a
-   contact shadow, then the shadow it throws. */
-.ct-hv--a,
-.ct-hv--e,
-.ct-hv--k,
-.ct-hv--m {
-  --win-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 1px 0 var(--slab-side),
-    0 2px 0 var(--slab-side),
-    0 3px 0 var(--slab-side),
-    0 4px 0 var(--slab-side),
-    0 6px 4px var(--contact),
-    0 30px 50px var(--cast),
-    0 80px 120px var(--cast-far);
-}
-
-/* J and K stand on the homepage's prism desk wash, its own classes and
-   field; the shadows take a plum tint so they read as shade on the sweep
-   rather than grey film over it. */
-.ct-hv.desk-wash {
-  background-color: #0f0f11;
-}
-
-/* The iris wash's violet, blue and cyan, without its green end. */
-.ct-hv.desk-wash--iris {
-  --wash: oklch(80% 0.13 295), oklch(78% 0.12 250), oklch(83% 0.11 190);
-}
-
-:root[data-theme='dark'] .ct-hv.desk-wash--iris {
-  --wash: oklch(40% 0.09 295), oklch(39% 0.09 250), oklch(42% 0.08 190);
-}
-
-/* The prism's hues, sunk to a depth the dark app sits on. */
-:root[data-theme='dark'] .ct-hv.desk-wash--prism {
-  --wash: oklch(40% 0.09 295), oklch(39% 0.09 330), oklch(38% 0.1 15), oklch(39% 0.1 45), oklch(42% 0.09 80), oklch(43% 0.09 130);
-}
-
-/* J · the live hero, framed by the same .ct-hero-window-tilt. */
-.ct-hv--j {
-  perspective: 2400px;
-  --win-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.2),
-    0 2px 4px rgba(40, 10, 30, 0.14),
-    0 18px 40px -8px rgba(60, 15, 45, 0.32),
-    0 70px 120px -30px rgba(60, 15, 45, 0.5);
-}
-
-/* K · A's camera on the prism, lit from the lower left. */
-.ct-hv--k {
-  --slab-side: rgba(20, 8, 18, 0.55);
-  --contact: rgba(30, 8, 24, 0.6);
-  --cast: rgba(50, 12, 40, 0.4);
-  --cast-far: rgba(50, 12, 40, 0.3);
-  --x: 80%;
-  --y: 56%;
-  --z: 1;
-  --rx: 50deg;
-  --rz: -28deg;
-  --lens: 1500px;
-  --po: 45% 25%;
-  --light:
-    linear-gradient(180deg, rgba(28, 12, 40, 0.28) 0%, transparent 34%),
-    radial-gradient(120% 95% at 20% 90%, rgba(255, 244, 230, 0.12) 0%, transparent 45%, rgba(30, 10, 28, 0.16) 85%, rgba(30, 10, 28, 0.3) 100%);
-  --fa: 172deg;
-  --fat: 58%;
-  --fw: 9%;
-  --bf: 5px;
-}
-
-/* A · three-quarter, one key light from the lower left. */
-.ct-hv--a {
-  background: oklch(91% 0.006 80);
-  --slab-side: color-mix(in oklab, var(--color-background), #000 14%);
-  --contact: rgba(40, 34, 24, 0.32);
-  --cast: rgba(40, 34, 24, 0.24);
-  --cast-far: rgba(40, 34, 24, 0.14);
-  --x: 80%;
-  --y: 56%;
-  --z: 1;
-  --rx: 50deg;
-  --rz: -28deg;
-  --lens: 1500px;
-  --po: 45% 25%;
-  --light:
-    linear-gradient(180deg, rgba(36, 32, 26, 0.3) 0%, rgba(36, 32, 26, 0.08) 30%, transparent 50%),
-    radial-gradient(120% 95% at 20% 90%, rgba(255, 252, 245, 0.35) 0%, transparent 40%, rgba(36, 32, 26, 0.2) 80%, rgba(36, 32, 26, 0.34) 100%);
-  --fa: 172deg;
-  --fat: 58%;
-  --fw: 9%;
-  --bf: 5px;
-}
-
-:root[data-theme='dark'] .ct-hv--a {
-  background: #050505;
-  --slab-side: #0d0d0f;
-  --contact: rgba(0, 0, 0, 0.8);
-  --cast: rgba(0, 0, 0, 0.75);
-  --cast-far: rgba(0, 0, 0, 0.6);
-  --light:
-    linear-gradient(180deg, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.3) 30%, transparent 50%),
-    radial-gradient(120% 95% at 20% 90%, transparent 0%, rgba(0, 0, 0, 0.2) 40%, rgba(0, 0, 0, 0.75) 80%, #000 100%);
-}
-
-/* E · from above, on K's ground: the prism under K's light. */
-.ct-hv--e,
-.ct-hv--m {
+/* E · the prism wash, its shadows and light in plum so they read as shade
+   on the sweep rather than grey film over it. Its sweep runs twice the
+   tile's height, so only the violet-to-pink half shows. */
+.ct-hv--e {
   --slab-side: rgba(20, 8, 18, 0.45);
   --contact: rgba(30, 8, 24, 0.4);
   --cast: rgba(50, 12, 40, 0.28);
   --cast-far: rgba(50, 12, 40, 0.18);
-  --x: 8%;
-  --y: 12%;
-  --ax: 0%;
-  --ay: 0%;
-  --z: 0.92;
-  --rx: 26deg;
-  --rz: -4deg;
-  --lens: 1700px;
-  --po: 40% 0%;
   --light:
     linear-gradient(180deg, rgba(28, 12, 40, 0.28) 0%, transparent 34%),
     radial-gradient(120% 95% at 20% 90%, rgba(255, 244, 230, 0.12) 0%, transparent 45%, rgba(30, 10, 28, 0.16) 85%, rgba(30, 10, 28, 0.3) 100%);
 }
 
-/* K's window covers the lower half of the sweep, where the yellow end is;
-   E's leaves it open, so its sweep runs twice the tile's height. */
 .ct-hv--e .desk-wash-field {
   bottom: -100%;
 }
 
-/* M · E's camera and K's light, in indigo rather than plum. */
+:root[data-theme='dark'] .ct-hv--e {
+  --wash: oklch(40% 0.09 295), oklch(39% 0.09 330), oklch(38% 0.1 15), oklch(39% 0.1 45), oklch(42% 0.09 80), oklch(43% 0.09 130);
+}
+
+/* M · the iris wash's violet, blue and cyan, without its green end; the
+   same light and shadows in indigo. */
 .ct-hv--m {
+  --wash: oklch(80% 0.13 295), oklch(78% 0.12 250), oklch(83% 0.11 190);
   --slab-side: rgba(10, 14, 40, 0.45);
   --contact: rgba(10, 16, 48, 0.4);
   --cast: rgba(14, 24, 70, 0.28);
@@ -256,56 +138,8 @@
     radial-gradient(120% 95% at 20% 90%, rgba(235, 244, 255, 0.12) 0%, transparent 45%, rgba(12, 16, 44, 0.16) 85%, rgba(12, 16, 44, 0.3) 100%);
 }
 
-/* F · tilted back from its bottom edge, on a flat ground. */
-.ct-hv--f {
-  background: #e6e6e9;
-  --x: 76%;
-  --y: 97%;
-  --ax: 50%;
-  --ay: 100%;
-  --z: 1;
-  --rx: 38deg;
-  --lens: 1300px;
-  --po: 50% 30%;
-  --win-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.12),
-    0 2px 2px rgba(0, 0, 0, 0.12),
-    0 20px 40px -10px rgba(0, 0, 0, 0.28);
-  --light: linear-gradient(180deg, rgba(0, 0, 0, 0.08), transparent 40%);
-}
-
-:root[data-theme='dark'] .ct-hv--f {
-  background: #161618;
-  --win-shadow:
-    0 0 0 0.5px rgba(255, 255, 255, 0.06),
-    0 2px 2px rgba(0, 0, 0, 0.6),
-    0 20px 40px -10px rgba(0, 0, 0, 0.7);
-  --light: linear-gradient(180deg, rgba(0, 0, 0, 0.35), transparent 40%);
-}
-
-/* G · nearly flat, a slight lean, on a flat ground. */
-.ct-hv--g {
-  background: #ececee;
-  --x: 7%;
-  --y: 14%;
-  --ax: 0%;
-  --ay: 0%;
-  --z: 0.84;
-  --ry: 6deg;
-  --rz: -1.5deg;
-  --lens: 2600px;
-  --win-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.12),
-    0 2px 6px rgba(0, 0, 0, 0.06),
-    0 40px 80px -30px rgba(0, 0, 0, 0.28);
-}
-
-:root[data-theme='dark'] .ct-hv--g {
-  background: #232325;
-  --win-shadow:
-    0 0 0 0.5px rgba(255, 255, 255, 0.06),
-    0 2px 6px rgba(0, 0, 0, 0.3),
-    0 40px 80px -30px rgba(0, 0, 0, 0.7);
+:root[data-theme='dark'] .ct-hv--m {
+  --wash: oklch(40% 0.09 295), oklch(39% 0.09 250), oklch(42% 0.08 190);
 }
 
 /* ─── The comparison page ─────────────────────────────────────────── */

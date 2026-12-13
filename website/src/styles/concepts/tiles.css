@@ -281,8 +281,7 @@ body.ct-body {
 
 /* ─── Hero ────────────────────────────────────────────────────────── */
 
-.ct-hero-copy,
-.ct-hero-window {
+.ct-hero-copy {
   height: clamp(640px, calc(100vh - 2 * var(--ct-gap)), 980px);
 }
 
@@ -423,41 +422,6 @@ body.ct-body {
 
 .ct-platforms a:hover {
   color: var(--ct-ink);
-}
-
-.ct-hero-window {
-  padding: 0;
-  perspective: 2400px;
-}
-
-/* The live hero scene, at its own size, turned a few degrees off the
-   wallpaper and cropped by the tile. */
-.ct-hero-window-tilt {
-  position: absolute;
-  top: 17%;
-  left: 7%;
-  width: 1282px;
-  transform-origin: 0 0;
-  transform: scale(0.9) rotateY(-9deg) rotateX(3deg) rotateZ(-0.6deg);
-}
-
-.ct-hero-window .app-window-frame {
-  max-width: none;
-  margin: 0;
-  padding: 0;
-}
-
-.ct-hero-window .app-window-clip {
-  justify-content: flex-start;
-  overflow: visible;
-}
-
-.ct-hero-window .app-window {
-  box-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.2),
-    0 2px 4px rgba(0, 0, 0, 0.12),
-    0 18px 40px -8px rgba(10, 20, 60, 0.35),
-    0 70px 120px -30px rgba(10, 20, 60, 0.55);
 }
 
 /* ─── Showpiece: the board as a macro photograph ──────────────────── */
@@ -1360,9 +1324,6 @@ body.ct-body {
   .ct-span-8 {
     grid-column: span 6;
   }
-  .ct-hero-window-tilt {
-    left: -24%;
-  }
   .ct-cli-tile {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1390,14 +1351,6 @@ body.ct-body {
   .ct-hero-copy {
     height: auto;
     padding-top: 120px;
-  }
-  .ct-hero-window {
-    height: 440px;
-  }
-  .ct-hero-window-tilt {
-    top: 40px;
-    left: 26px;
-    transform: scale(0.42) rotateY(-9deg) rotateX(3deg);
   }
   .ct-macro {
     height: 640px;
