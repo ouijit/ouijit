@@ -26,6 +26,11 @@ export function useDiffFolds(worktreePath: string, revision: string) {
   }, []);
 
   useEffect(() => {
+    foldedRef.current = new Set();
+    setFolded(foldedRef.current);
+  }, [worktreePath]);
+
+  useEffect(() => {
     void apply(window.api.diffFolds.list(worktreePath));
   }, [apply, worktreePath, revision]);
 
@@ -34,7 +39,7 @@ export function useDiffFolds(worktreePath: string, revision: string) {
       const changes = changesFrom(foldedRef.current);
       foldedRef.current = changes.reduce((set, { id, folded }) => toggleIn(set, id, folded), foldedRef.current);
       setFolded(foldedRef.current);
-      void apply(window.api.diffFolds.set(worktreePath, changes));
+      void apply(window.api.diffFolds.set(worktreePath, changes).catch(() => window.api.diffFolds.list(worktreePath)));
     },
     [apply, worktreePath],
   );

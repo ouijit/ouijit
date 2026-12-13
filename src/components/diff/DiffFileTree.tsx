@@ -12,7 +12,11 @@ import { toggleIn } from '../../utils/toggleIn';
  */
 type FileTrailing<T> = (file: T, hunks?: number, section?: string) => ReactNode;
 
-/** Folders folded shut, by path, under their part's id inside a lens part. */
+/**
+ * Folders folded shut, by path and a trailing `/`, under their part's id inside a
+ * lens part. The slash keeps them apart from Viewed marks, which share the set
+ * and are keyed by a file's bare path.
+ */
 interface Folds {
   collapsed: ReadonlySet<string>;
   onCollapsedChange: (id: string, next: boolean) => void;
@@ -300,7 +304,7 @@ function TreeNodeView<T extends ChangedFile>({
   activePath?: string | null;
   folds: Folds;
 }) {
-  const id = sectionKey(folds.part, node.fullPath);
+  const id = sectionKey(folds.part, `${node.fullPath}/`);
   const expanded = !folds.collapsed.has(id);
   const file = node.isFile ? byPath.get(node.fullPath) : undefined;
 

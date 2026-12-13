@@ -34,7 +34,7 @@ import { LensedFileList } from './LensedFileList';
 import { LensDialog } from '../dialogs/LensDialog';
 import { anchorKey, anchorStart, blockAt, composingAt, describeAnchor, type DiffLineAnchor } from '../../diffAnchor';
 import { MAX_DIFF_FILES, diffShape, diffSubject, filesInDiff, baseToReadAgainst } from '../../diffSource';
-import { partHolding, type ResolvedSlice } from '../../lens/lens';
+import { partHolding, sectionKey, type ResolvedSlice } from '../../lens/lens';
 import { partsOfFile, viewedChanges } from '../../github/viewedSections';
 import type { DiffLensTarget } from '../../lens/worktreeSubject';
 import { useAnalysisSignals } from '../../hooks/useAnalysisSignals';
@@ -172,6 +172,32 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
     scrollToSection(contentRef.current, fileSelector(path, group));
   }, []);
 
+  // Through a ref so `setViewed` keeps its identity while the lens resolves
+  // batch by batch: it reaches every memoized file section.
+  const shownRef = useRef(lens.shown);
+  shownRef.current = lens.shown;
+
+  /**
+   * A link or a note lands on lines, so whatever folds them away opens first. The
+   * jump waits a frame: a folded part has nothing inside it to land on yet.
+   */
+  const openTo = useCallback(
+    (path: string, line: number | null, within?: string) => {
+      const shown = shownRef.current;
+      const part =
+        line === null
+          ? shown?.find((group) => group.slices.some((slice) => slice.path === path))?.id
+          : partHolding(shown, diffsRef.current.get(path), path, line);
+      const siblings = partsOfFile(shown).get(path) ?? [path];
+      change((folded) => [
+        ...(part && folded.has(part) ? [{ id: part, folded: false }] : []),
+        ...viewedChanges(folded, path, siblings, sectionKey(part, path), false),
+      ]);
+      requestAnimationFrame(() => scrollToSection(contentRef.current, fileSelector(path, part), within));
+    },
+    [change],
+  );
+
   // Waits for the file's diff: a section has no lines to land on before it loads.
   const reveal = useTerminalStore((s) => s.displayStates[ptyId]?.diffReveal ?? null);
   useEffect(() => {
@@ -179,10 +205,11 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
     const listed = files.some((f) => f.path === reveal.path);
     if (listed && !diffs.has(reveal.path)) return;
     useTerminalStore.getState().updateDisplay(ptyId, { diffReveal: null });
-    if (!listed) return;
-    const line = reveal.line != null ? `[data-new-line="${reveal.line}"]` : undefined;
-    scrollToSection(contentRef.current, fileSelector(reveal.path), line);
-  }, [reveal, loading, files, diffs, ptyId]);
+    if (listed) {
+      const line = reveal.line ?? null;
+      openTo(reveal.path, line, line === null ? undefined : `[data-new-line="${line}"]`);
+    }
+  }, [reveal, loading, files, diffs, ptyId, openTo]);
 
   const { setComposingAt, setEditingId } = notes;
   const startNote = useCallback(
@@ -282,10 +309,6 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
   const revealing = useLensReveal(lens.landed, contentRef);
   const sliceFor = useDiffSlices();
 
-  // Through a ref so `setViewed` keeps its identity while the lens resolves
-  // batch by batch: it reaches every memoized file section.
-  const shownRef = useRef(lens.shown);
-  shownRef.current = lens.shown;
   const setViewed = useCallback(
     (section: string, next: boolean, path: string) => {
       const siblings = partsOfFile(shownRef.current).get(path) ?? [path];
@@ -440,9 +463,7 @@ export function DiffPanel({ ptyId, projectPath, fullWidth, onToggleFullWidth, on
           inView={inView}
           subject={diffSubject(base, branch)}
           ptyId={ptyId}
-          onJump={(note) =>
-            scrollToFile(note.path, partHolding(lens.shown, diffsRef.current.get(note.path), note.path, note.line))
-          }
+          onJump={(note) => openTo(note.path, note.line)}
           onDiscard={notes.discard}
           onClear={notes.clear}
         />

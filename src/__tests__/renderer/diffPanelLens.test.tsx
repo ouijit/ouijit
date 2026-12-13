@@ -89,6 +89,15 @@ function edit({ additions }: { additions: number }): void {
   });
 }
 
+/** `scrollToSection` lands again 250ms on, so a panel an earlier test unmounted can still scroll. */
+function recordScrolls(): Element[] {
+  const landed: Element[] = [];
+  Element.prototype.scrollIntoView = function scrollIntoView() {
+    if (this.isConnected) landed.push(this);
+  };
+  return landed;
+}
+
 /** Stored where main sweeps folds against, and handed to the panel as main would read it back. */
 async function readThrough(lens: StoredLens, tree = '/w'): Promise<void> {
   const body = JSON.stringify({ groups: lens.groups });
@@ -226,10 +235,7 @@ describe('the diff panel, read through a lens', () => {
     );
     // jsdom has no layout, so the jump is only observable as the element it
     // was asked to bring into view.
-    const landed: Element[] = [];
-    Element.prototype.scrollIntoView = function scrollIntoView() {
-      landed.push(this);
-    };
+    const landed = recordScrolls();
 
     const { unmount } = render(<DiffPanel {...PROPS} />);
     const pressed = () =>
@@ -323,10 +329,7 @@ describe('the diff panel, read through a lens', () => {
     vi.mocked(window.api.worktree.getFileDiff).mockImplementation((_path, _base, file) =>
       file === 'src/db/repo.ts' ? new Promise((resolve) => (loadRepo = resolve)) : Promise.resolve(null),
     );
-    const landed: Element[] = [];
-    Element.prototype.scrollIntoView = function scrollIntoView() {
-      landed.push(this);
-    };
+    const landed = recordScrolls();
     const display = useTerminalStore.getState().displayStates['pty-1'];
     useTerminalStore.setState({
       displayStates: { 'pty-1': { ...display, diffReveal: { path: 'src/db/repo.ts', line: 22 } } },
@@ -383,5 +386,11 @@ describe('the diff panel, read through a lens', () => {
     await waitFor(() => expect(viewed()?.getAttribute('aria-pressed')).toBe('false'));
     expect(part().getAttribute('aria-expanded')).toBe('false');
     expect(folder().getAttribute('data-expanded')).toBe('false');
+
+    // A link into a folded part opens it rather than landing on nothing.
+    act(() =>
+      useTerminalStore.getState().updateDisplay('pty-1', { diffReveal: { path: 'src/db/repo.ts', line: null } }),
+    );
+    await waitFor(() => expect(part().getAttribute('aria-expanded')).toBe('true'));
   });
 });

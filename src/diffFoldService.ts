@@ -1,7 +1,8 @@
 /**
  * What a reader has folded away in a worktree's diff, kept across the panel
  * closing: Viewed marks by path, or by section for one part of a split file;
- * lens parts by group id; folders by path, under their part's id inside a lens.
+ * lens parts by group id; folders by path and a trailing `/`, under their part's
+ * id inside a lens.
  *
  * A Viewed mark holds only while its file is as it was when marked: the agent is
  * still writing in this tree, and a file it has touched since has not been read.
@@ -16,20 +17,24 @@ import { getDiffFolds, applyDiffFolds, getWorktreeLensGroups } from './db';
 import { parseLens, writingOf, writingOfPart } from './lens/lens';
 import type { DiffFoldChange } from './types';
 
-/** A deleted file is read as its deletion, so absence hashes like any content. */
-async function contentHash(worktreePath: string, file: string): Promise<string> {
+/**
+ * A deleted file is read as its deletion, so absence hashes like any content.
+ * Null when it is unreadable otherwise (a submodule is a directory), which says
+ * nothing about whether it changed.
+ */
+async function contentHash(worktreePath: string, file: string): Promise<string | null> {
   try {
     return createHash('sha1')
       .update(await readFile(path.join(worktreePath, file)))
       .digest('hex');
-  } catch {
-    return 'absent';
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : null;
   }
 }
 
 /** One read of each file, however many parts of it are marked. */
-function hasher(worktreePath: string): (file: string) => Promise<string> {
-  const hashes = new Map<string, Promise<string>>();
+function hasher(worktreePath: string): (file: string) => Promise<string | null> {
+  const hashes = new Map<string, Promise<string | null>>();
   return (file) => {
     if (!hashes.has(file)) hashes.set(file, contentHash(worktreePath, file));
     return hashes.get(file)!;
@@ -55,13 +60,17 @@ function inTurn<T>(run: () => Promise<T>): Promise<T> {
 async function sweep(
   worktreePath: string,
   live: Set<string>,
-  hashOf: (file: string) => Promise<string>,
+  hashOf: (file: string) => Promise<string | null>,
 ): Promise<string[]> {
   const rows = await getDiffFolds(worktreePath);
+  const unchanged = async (file: string, was: string | null) => {
+    const hash = await hashOf(file);
+    return hash === null || hash === was;
+  };
   const current = await Promise.all(
     rows.map(
       async (row) =>
-        (row.lens === '' || live.has(row.lens)) && (row.path === null || (await hashOf(row.path)) === row.content_hash),
+        (row.lens === '' || live.has(row.lens)) && (row.path === null || (await unchanged(row.path, row.content_hash))),
     ),
   );
   await applyDiffFolds(
