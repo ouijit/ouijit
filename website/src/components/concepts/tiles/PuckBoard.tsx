@@ -10,8 +10,6 @@ interface Puck {
   activity: string;
   status: 'thinking' | 'ready';
   accent?: boolean;
-  /** Crossfades to this, so one card on the board finishes while you watch. */
-  then?: { activity: string; status: 'thinking' | 'ready' };
 }
 
 const COLUMNS: { status: TaskStatus; label: string; pucks: Puck[] }[] = [
@@ -34,7 +32,6 @@ const COLUMNS: { status: TaskStatus; label: string; pucks: Puck[] }[] = [
         name: 'Fix the flaky worktree cleanup test',
         activity: 'Running npx vitest run worktree',
         status: 'thinking',
-        then: { activity: '30 of 30 runs pass', status: 'ready' },
       },
       {
         n: 15,
@@ -63,7 +60,7 @@ function display(n: number, activity: string, status: 'thinking' | 'ready'): Ter
   return { ...DEFAULT_DISPLAY_STATE, ptyId: `puck-${n}`, projectPath: '', label: activity, status };
 }
 
-function card(p: Puck, status: TaskStatus, activity = p.activity, dot = p.status): ReactNode {
+function card(p: Puck, status: TaskStatus): ReactNode {
   const task: TaskWithWorkspace = {
     taskNumber: p.n,
     name: p.name,
@@ -71,7 +68,7 @@ function card(p: Puck, status: TaskStatus, activity = p.activity, dot = p.status
     branch: `t-${p.n}`,
     createdAt: '2026-12-08T09:00:00Z',
   };
-  return <KanbanCardView task={task} connectedDisplays={[display(p.n, activity, dot)]} />;
+  return <KanbanCardView task={task} connectedDisplays={[display(p.n, p.activity, p.status)]} />;
 }
 
 /**
@@ -84,9 +81,8 @@ export function PuckBoard({ columns = [1, 2] }: { columns?: number[] }) {
       {columns.map((i) => COLUMNS[i]).map((col) => (
         <KanbanColumnView key={col.status} status={col.status} label={col.label} count={col.pucks.length}>
           {col.pucks.map((p) => (
-            <div key={p.n} className={`ct-puck${p.accent ? ' ct-puck--accent' : ''}${p.then ? ' ct-puck--turn' : ''}`}>
+            <div key={p.n} className={`ct-puck${p.accent ? ' ct-puck--accent' : ''}`}>
               {card(p, col.status)}
-              {p.then && <div className="ct-puck-then">{card(p, col.status, p.then.activity, p.then.status)}</div>}
             </div>
           ))}
         </KanbanColumnView>

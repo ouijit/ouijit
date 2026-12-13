@@ -75,11 +75,11 @@ export default function CliTile() {
     return () => io.disconnect();
   }, []);
 
-  const [ran, setRan] = useState<number[]>([]);
+  const [ran, setRan] = useState<number[]>(() => COMMANDS.map((_, i) => i).slice(1));
 
   const select = (i: number, byHand: boolean) => {
     if (byHand) setAuto(false);
-    if (typed >= COMMANDS[active].command.length) setRan((list) => [...list, active].slice(-3));
+    if (typed >= COMMANDS[active].command.length) setRan((list) => [...list, active].slice(-5));
     setActive(i);
     setTyped(reduced ? COMMANDS[i].command.length : 0);
   };
@@ -127,28 +127,27 @@ export default function CliTile() {
             nameContent={<TerminalHeaderName label="Cut cold start time" />}
             branchContent={<BranchLabel branch="cut-cold-start-time-15" />}
           />
-          <div className="flex-1 min-h-0 px-4 py-3 font-mono text-[12px] leading-[1.7] text-ink/85 overflow-hidden">
-            <div className="text-ink/40">~/Ouijit/worktrees/ouijit/T-15</div>
+          <div className="flex-1 min-h-0 px-4 py-3 font-mono text-[13px] leading-[1.7] text-ink/85 overflow-hidden flex flex-col justify-end">
             {ran.map((i, k) => (
               <div key={`${k}-${i}`} className="mb-2">
-                <div className="whitespace-pre-wrap break-all">
+                <div className="whitespace-pre">
                   <span className="text-accent">❯</span> {COMMANDS[i].command}
                 </div>
                 {COMMANDS[i].output.map((line) => (
-                  <div key={line} className="text-ink/50 whitespace-pre-wrap break-all">
+                  <div key={line} className="text-ink/50 whitespace-pre">
                     {line}
                   </div>
                 ))}
               </div>
             ))}
-            <div className="whitespace-pre-wrap break-all">
+            <div className="whitespace-pre">
               <span className="text-accent">❯</span> {cmd.command.slice(0, typed)}
               {!done && <span className="terminal-cursor" />}
             </div>
             {done && (
               <>
                 {cmd.output.map((line) => (
-                  <div key={line} className="text-ink/50 whitespace-pre-wrap break-all">
+                  <div key={line} className="text-ink/50 whitespace-pre">
                     {line}
                   </div>
                 ))}

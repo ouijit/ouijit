@@ -6,10 +6,10 @@ import arrowDown from '@phosphor-icons/core/assets/bold/arrow-down-bold.svg?raw'
 import webhooks from '@phosphor-icons/core/assets/regular/webhooks-logo.svg?raw';
 import shieldCheck from '@phosphor-icons/core/assets/regular/shield-check.svg?raw';
 import HomeDemoScene from '../../components/demo/HomeDemoScene.tsx';
-import { PaletteMock, HooksMock, ResumeMock, SandboxMock, TerminalToggleMock } from '../../components/demo/ExtrasMocks';
 import Showpiece from '../../components/concepts/tiles/Showpiece.astro';
 import { BoardPanel } from '../../components/concepts/tiles/PuckBoard';
-import { TerminalStack, FollowScene } from '../../components/concepts/tiles/Media';
+import { TerminalStack, FollowScene, SandboxScene } from '../../components/concepts/tiles/Media';
+import { PaletteWide } from '../../components/concepts/tiles/Palette';
 import ReviewPlate from '../../components/concepts/tiles/ReviewPlate.astro';
 import CliTile from '../../components/concepts/tiles/CliTile';
 import { darkScopeCss } from '../../components/concepts/tiles/darkScope';
@@ -65,7 +65,7 @@ const TRACKERS = [
 
   <main class="ct-grid">
     <!-- Hero -->
-    <section class="ct-tile ct-span-3 ct-hero-copy">
+    <section class="ct-tile ct-span-6 ct-hero-copy">
       <img class="ct-app-icon" src="/assets/ouijit-app-icon.png" alt="Ouijit" width="64" height="64" />
       <h1 class="ct-h1">Command coding agents <span>on your terms.</span></h1>
       <div class="ct-actions">
@@ -85,10 +85,6 @@ const TRACKERS = [
       <div class="ct-hero-window-tilt">
         <HomeDemoScene client:load />
       </div>
-    </section>
-
-    <section class="ct-tile ct-span-3 ct-wall ct-hero-board" aria-hidden="true">
-      <div class="ct-hero-board-panel"><BoardPanel columns={[1]} /></div>
     </section>
 
     <!-- Plan: the showpiece -->
@@ -137,17 +133,13 @@ const TRACKERS = [
     </section>
 
     <!-- Power tools -->
-    <section class="ct-tile ct-span-4 ct-small">
-      <div class="ct-vignette" aria-hidden="true"><PaletteMock /></div>
-      <p class="ct-copy"><strong>Find anything with ⌘K.</strong> Tasks, chats, projects and pull requests, ranked by how often you come back to them.</p>
-    </section>
-    <section class="ct-tile ct-span-4 ct-small">
-      <div class="ct-vignette" aria-hidden="true"><HooksMock /></div>
-      <p class="ct-copy"><strong>Start, continue, review, done.</strong> Each can run a script and message the task's agent, task context included.</p>
-    </section>
-    <section class="ct-tile ct-span-4 ct-small">
-      <div class="ct-vignette" aria-hidden="true"><ResumeMock /></div>
-      <p class="ct-copy"><strong>Reopen where you left off.</strong> Chats and terminals come back in their worktrees, panels included.</p>
+    <section class="ct-tile ct-span-12 ct-crop ct-palette">
+      <div class="ct-points ct-points--stack">
+        <p><strong>Find anything with ⌘K.</strong> Tasks, chats, projects and pull requests, ranked by how often you come back to them.</p>
+        <p><strong>Start, continue, review, done.</strong> Each can run a script and message the task's agent, task context included.</p>
+        <p><strong>Reopen where you left off.</strong> Chats and terminals come back in their worktrees, panels included.</p>
+      </div>
+      <div class="ct-crop-media" aria-hidden="true"><PaletteWide /></div>
     </section>
 
     <!-- CLI -->
@@ -181,12 +173,9 @@ const TRACKERS = [
     </section>
 
     <!-- Sandbox -->
-    <section class="ct-tile ct-span-12 ct-sandbox">
+    <section class="ct-tile ct-span-12 ct-crop ct-sandbox">
       <p class="ct-copy ct-copy--lg"><strong>Agents, sandboxed.</strong> Run an agent with its permission checks off, held to its worktree by Seatbelt or Landlock. <a href="/sandbox/">How the sandbox works</a></p>
-      <div class="ct-vignette ct-vignette--stack" aria-hidden="true">
-        <SandboxMock />
-        <TerminalToggleMock />
-      </div>
+      <div class="ct-crop-media" aria-hidden="true"><SandboxScene /></div>
     </section>
 
     <!-- Closing -->

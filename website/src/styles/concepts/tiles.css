@@ -140,11 +140,6 @@ body.ct-body {
     radial-gradient(70% 55% at 45% 105%, var(--ct-wall-c), transparent 70%);
 }
 
-.ct-hero-window,
-.ct-hero-board {
-  background-attachment: fixed;
-}
-
 .ct-wall::after {
   content: '';
   position: absolute;
@@ -267,11 +262,8 @@ body.ct-body {
 
 /* ─── Hero ────────────────────────────────────────────────────────── */
 
-/* Fixed to the viewport, so the two media tiles read as windows onto one
-   wallpaper rather than two gradients. */
 .ct-hero-copy,
-.ct-hero-window,
-.ct-hero-board {
+.ct-hero-window {
   height: clamp(640px, calc(100vh - 2 * var(--ct-gap)), 980px);
 }
 
@@ -279,6 +271,11 @@ body.ct-body {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+}
+
+.ct-hero-copy .ct-h1 {
+  font-size: clamp(28px, 3.4vw, 54px);
+  line-height: 1.04;
 }
 
 .ct-app-icon {
@@ -335,11 +332,11 @@ body.ct-body {
    wallpaper and cropped by the tile. */
 .ct-hero-window-tilt {
   position: absolute;
-  top: 13%;
-  left: 9%;
+  top: 17%;
+  left: 7%;
   width: 1282px;
   transform-origin: 0 0;
-  transform: scale(0.66) rotateY(-9deg) rotateX(3deg) rotateZ(-0.6deg);
+  transform: scale(0.9) rotateY(-9deg) rotateX(3deg) rotateZ(-0.6deg);
 }
 
 .ct-hero-window .app-window-frame {
@@ -359,26 +356,6 @@ body.ct-body {
     0 2px 4px rgba(0, 0, 0, 0.12),
     0 18px 40px -8px rgba(10, 20, 60, 0.35),
     0 70px 120px -30px rgba(10, 20, 60, 0.55);
-}
-
-.ct-hero-board {
-  padding: 0;
-}
-
-.ct-hero-board-panel {
-  position: absolute;
-  top: 13%;
-  left: 15%;
-  width: 330px;
-  height: 120%;
-  transform: rotate(-0.6deg);
-}
-
-.ct-hero-board-panel > div {
-  box-shadow:
-    0 2px 4px rgba(0, 0, 0, 0.12),
-    0 18px 40px -8px rgba(10, 20, 60, 0.35),
-    0 70px 120px -30px rgba(10, 20, 60, 0.55) !important;
 }
 
 /* ─── Showpiece: the board as a macro photograph ──────────────────── */
@@ -407,7 +384,7 @@ body.ct-body {
   user-select: none;
 }
 
-/* One camera for all three layers: they differ only in blur and mask. */
+/* One camera for both copies: they differ only in blur and mask. */
 .ct-dof {
   position: absolute;
   inset: 0;
@@ -415,19 +392,23 @@ body.ct-body {
   perspective-origin: 30% 20%;
 }
 
-.ct-dof--far {
-  filter: blur(7px);
+.ct-dof--soft {
+  filter: blur(var(--ct-dof-blur, 5.5px));
 }
 
-.ct-dof--near {
-  filter: blur(2.6px);
-  -webkit-mask-image: linear-gradient(172deg, transparent 22%, #000 38%, #000 80%, transparent 96%);
-  mask-image: linear-gradient(172deg, transparent 22%, #000 38%, #000 80%, transparent 96%);
+.ct-dof--sharp {
+  --m: linear-gradient(172deg, transparent 29%, #000 48%, #000 67%, transparent 96%);
+  -webkit-mask-image: var(--m);
+  mask-image: var(--m);
 }
 
-.ct-dof--focus {
-  -webkit-mask-image: linear-gradient(172deg, transparent 40%, #000 51%, #000 63%, transparent 75%);
-  mask-image: linear-gradient(172deg, transparent 40%, #000 51%, #000 63%, transparent 75%);
+/* Anything that moves inside a copy re-rasterizes it and its blur every
+   frame: the app's spinners hold still here. */
+.ct-macro-stage *,
+.ct-macro-stage *::before,
+.ct-macro-stage *::after {
+  animation: none !important;
+  transition: none !important;
 }
 
 .ct-plane {
@@ -437,12 +418,6 @@ body.ct-body {
   width: 1300px;
   transform-origin: 0 0;
   transform: rotateX(54deg) rotateZ(-31deg) scale(2.05);
-  animation: ct-drift 38s ease-in-out infinite alternate;
-}
-
-@keyframes ct-drift {
-  from { translate: 0 0; }
-  to { translate: -70px 26px; }
 }
 
 /* The board's own panel, a slab the pucks rest on. */
@@ -535,10 +510,6 @@ body.ct-body {
     0 22px 34px rgba(0, 0, 0, 0.55);
 }
 
-.ct-puck > *,
-.ct-puck-then {
-  grid-area: 1 / 1;
-}
 
 .ct-puck .kanban-card {
   background: transparent !important;
@@ -600,29 +571,6 @@ body.ct-body {
   box-shadow: 0 0 1px color-mix(in srgb, var(--color-accent) 70%, transparent);
 }
 
-/* The card that finishes while you watch: its running state crossfades to
-   its result and back. */
-.ct-puck--turn > :first-child {
-  animation: ct-turn-out 14s ease-in-out infinite;
-}
-
-.ct-puck-then {
-  opacity: 0;
-  animation: ct-turn-in 14s ease-in-out infinite;
-}
-
-@keyframes ct-turn-out {
-  0%, 45% { opacity: 1; }
-  52%, 93% { opacity: 0; }
-  100% { opacity: 1; }
-}
-
-@keyframes ct-turn-in {
-  0%, 45% { opacity: 0; }
-  52%, 93% { opacity: 1; }
-  100% { opacity: 0; }
-}
-
 /* The key light: brightest near-left, sinking to black toward the top where
    the copy sits. Multiplied over the shot, so it only ever darkens. */
 .ct-macro-light {
@@ -663,30 +611,6 @@ body.ct-body {
 
 .ct-small .ct-copy {
   padding: 0 8px;
-}
-
-.ct-vignette {
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding-top: 24px;
-  pointer-events: none;
-}
-
-.ct-vignette > * {
-  width: 520px !important;
-  flex-shrink: 0;
-  zoom: 0.75;
-}
-
-.ct-vignette--stack {
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-}
-
-.ct-vignette .glass-bevel {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 14px 34px -10px rgba(0, 0, 0, 0.22) !important;
 }
 
 /* ─── Text tiles ──────────────────────────────────────────────────── */
@@ -740,6 +664,7 @@ body.ct-body {
 
 .ct-build-plane {
   position: absolute;
+  pointer-events: none;
   left: 64px;
   top: 140px;
 }
@@ -760,6 +685,7 @@ body.ct-body {
 
 .ct-follow-frame {
   position: absolute;
+  pointer-events: none;
   top: 64px;
   left: 64px;
   width: 640px;
@@ -1119,6 +1045,7 @@ body.ct-body {
   grid-row: 1 / span 4;
   position: relative;
   min-height: 460px;
+  margin: 0 calc(-1 * var(--ct-pad)) -120px 0;
 }
 
 .ct-cli-foot {
@@ -1172,18 +1099,34 @@ body.ct-body {
   height: 44px;
 }
 
-/* ─── Sandbox: copy beside its two mocks ──────────────────────────── */
+/* ─── Copy beside media the tile crops ────────────────────────────── */
 
-.ct-sandbox {
+.ct-crop {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   align-items: center;
-  gap: 48px;
-  min-height: 360px;
+  min-height: 560px;
 }
 
-.ct-sandbox .ct-vignette {
-  padding-top: 0;
+.ct-crop .ct-copy,
+.ct-crop .ct-points {
+  max-width: 440px;
+}
+
+.ct-crop-media {
+  position: absolute;
+  top: 72px;
+  left: 44%;
+  pointer-events: none;
+}
+
+.ct-palette .ct-crop-media > * {
+  width: 820px;
+  zoom: 1.15;
+}
+
+.ct-sandbox .ct-crop-media > * {
+  zoom: 1.1;
 }
 
 /* ─── Closing ─────────────────────────────────────────────────────── */
@@ -1234,16 +1177,6 @@ body.ct-body {
   color: var(--ct-ink);
 }
 
-/* ─── Motion ──────────────────────────────────────────────────────── */
-
-@media (prefers-reduced-motion: reduce) {
-  .ct-plane,
-  .ct-puck--turn > :first-child,
-  .ct-puck-then {
-    animation: none;
-  }
-}
-
 /* ─── Narrow ──────────────────────────────────────────────────────── */
 
 @media (max-width: 1100px) {
@@ -1258,16 +1191,8 @@ body.ct-body {
   .ct-span-8 {
     grid-column: span 6;
   }
-  .ct-hero-copy {
-    grid-column: span 12;
-    height: auto;
-    min-height: 520px;
-  }
-  .ct-hero-window {
-    grid-column: span 8;
-  }
-  .ct-hero-board {
-    grid-column: span 4;
+  .ct-hero-window-tilt {
+    left: -24%;
   }
   .ct-cli-tile {
     grid-template-columns: minmax(0, 1fr);
@@ -1275,7 +1200,8 @@ body.ct-body {
   .ct-cli-term {
     grid-column: 1;
     grid-row: auto;
-    margin-top: 36px;
+    order: 1;
+    margin-top: 48px;
   }
 }
 
@@ -1294,7 +1220,7 @@ body.ct-body {
     display: none;
   }
   .ct-hero-copy {
-    min-height: 0;
+    height: auto;
     padding-top: 120px;
   }
   .ct-hero-window {
@@ -1304,9 +1230,6 @@ body.ct-body {
     top: 40px;
     left: 26px;
     transform: scale(0.42) rotateY(-9deg) rotateX(3deg);
-  }
-  .ct-hero-board {
-    display: none;
   }
   .ct-macro {
     height: 640px;
@@ -1341,9 +1264,6 @@ body.ct-body {
     top: 90px;
     zoom: 0.62;
   }
-  .ct-vignette > * {
-    zoom: 0.62;
-  }
   .ct-closing-board > div {
     top: 26px;
     left: 26px;
@@ -1357,6 +1277,9 @@ body.ct-body {
   .ct-cli-tile {
     padding: 56px var(--ct-pad);
   }
+  .ct-cli-term {
+    margin-bottom: -56px;
+  }
   .ct-cli-code code {
     white-space: pre-wrap;
     word-break: break-all;
@@ -1367,8 +1290,21 @@ body.ct-body {
   .ct-logo-list li {
     width: calc(50% - 5px);
   }
-  .ct-sandbox {
-    grid-template-columns: minmax(0, 1fr);
+  .ct-crop {
+    display: block;
+    min-height: 0;
+  }
+  .ct-crop-media {
+    position: relative;
+    top: auto;
+    left: auto;
+    height: 380px;
+    margin: 40px calc(-1 * var(--ct-pad)) calc(-1 * var(--ct-pad)) 0;
+    overflow: hidden;
+  }
+  .ct-palette .ct-crop-media > *,
+  .ct-sandbox .ct-crop-media > * {
+    zoom: 0.8;
   }
   .ct-foot {
     flex-direction: column;

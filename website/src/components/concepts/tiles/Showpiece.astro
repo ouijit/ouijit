@@ -7,9 +7,9 @@ interface Props {
 }
 const { lead, rest } = Astro.props;
 
-/* Nearest to farthest focus: each layer is the same plane, blurred more and
-   masked to the bands further from the focal one. */
-const LAYERS = ['far', 'near', 'focus'] as const;
+/* The same plane twice: blurred whole, and sharp in the focal band. It is
+   server HTML so the copies match; nothing in it may hydrate or move. */
+const LAYERS = ['soft', 'sharp'] as const;
 ---
 <section class="ct-tile ct-tile--dark ct-dark ct-macro ct-span-12">
   <div class="ct-macro-stage" aria-hidden="true">
