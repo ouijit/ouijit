@@ -27,11 +27,11 @@ const OFF_AT = 8.2;
 const OFF_STEP = 0.035;
 const HOLD = 3;
 const CHEVRON_STEP = 0.05;
-/* Three solid play triangles, flat edge left and point right, each a size smaller. */
+/* Three identical solid play triangles, flat edge left and point right, evenly spaced. */
 const TRIANGLES = [
-  { col: 2, height: 12 },
-  { col: 10, height: 10 },
-  { col: 16, height: 8 },
+  { col: 1, height: 12 },
+  { col: 8, height: 12 },
+  { col: 15, height: 12 },
 ];
 const chevron = (r: number, c: number) =>
   TRIANGLES.some(({ col, height }) => {
