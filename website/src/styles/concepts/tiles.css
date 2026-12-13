@@ -41,7 +41,14 @@ body.ct-body {
   overflow: auto;
   background: var(--ct-surface) var(--ct-grain) 0 0 / 160px;
   color: var(--ct-ink);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'SF Pro Text',
+    'Helvetica Neue',
+    Arial,
+    sans-serif;
   font-size: 15px;
   line-height: 1.5;
   letter-spacing: -0.011em;
@@ -67,7 +74,9 @@ body.ct-body {
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 260ms ease, visibility 0s 260ms;
+  transition:
+    opacity 260ms ease,
+    visibility 0s 260ms;
 }
 
 .ct-bar.is-shown {
@@ -96,10 +105,26 @@ body.ct-body {
   mask-image: linear-gradient(#000 var(--from), transparent var(--to));
 }
 
-.ct-bar-glass i:nth-child(1) { --b: 1px; --from: 55%; --to: 100%; }
-.ct-bar-glass i:nth-child(2) { --b: 3px; --from: 40%; --to: 84%; }
-.ct-bar-glass i:nth-child(3) { --b: 8px; --from: 26%; --to: 66%; }
-.ct-bar-glass i:nth-child(4) { --b: 20px; --from: 12%; --to: 48%; }
+.ct-bar-glass i:nth-child(1) {
+  --b: 1px;
+  --from: 55%;
+  --to: 100%;
+}
+.ct-bar-glass i:nth-child(2) {
+  --b: 3px;
+  --from: 40%;
+  --to: 84%;
+}
+.ct-bar-glass i:nth-child(3) {
+  --b: 8px;
+  --from: 26%;
+  --to: 66%;
+}
+.ct-bar-glass i:nth-child(4) {
+  --b: 20px;
+  --from: 12%;
+  --to: 48%;
+}
 
 .ct-bar-glass::after {
   content: '';
@@ -158,13 +183,27 @@ body.ct-body {
   padding: var(--ct-gap);
 }
 
-.ct-span-3 { grid-column: span 3; }
-.ct-span-4 { grid-column: span 4; }
-.ct-span-5 { grid-column: span 5; }
-.ct-span-6 { grid-column: span 6; }
-.ct-span-7 { grid-column: span 7; }
-.ct-span-8 { grid-column: span 8; }
-.ct-span-12 { grid-column: span 12; }
+.ct-span-3 {
+  grid-column: span 3;
+}
+.ct-span-4 {
+  grid-column: span 4;
+}
+.ct-span-5 {
+  grid-column: span 5;
+}
+.ct-span-6 {
+  grid-column: span 6;
+}
+.ct-span-7 {
+  grid-column: span 7;
+}
+.ct-span-8 {
+  grid-column: span 8;
+}
+.ct-span-12 {
+  grid-column: span 12;
+}
 
 .ct-tile {
   position: relative;
@@ -300,7 +339,9 @@ body.ct-body {
     0 1px 2px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
     3px 6px 16px -3px rgb(var(--ct-shade) / calc(0.22 * var(--ct-sa))),
     -2px -3px 10px -2px var(--ct-hi);
-  transition: box-shadow 120ms ease, transform 120ms ease;
+  transition:
+    box-shadow 120ms ease,
+    transform 120ms ease;
 }
 
 :root[data-theme='dark'] .ct-pill:not(.ct-pill--ink) {
@@ -491,7 +532,6 @@ body.ct-body {
   }
 }
 
-
 .ct-fine {
   margin: 22px 0 0;
   font-size: 13px;
@@ -592,8 +632,12 @@ body.ct-body {
 }
 
 @keyframes ct-drift {
-  from { translate: 0 0; }
-  to { translate: -70px 26px; }
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: -70px 26px;
+  }
 }
 
 /* The board's own panel, a slab the pucks rest on. */
@@ -601,8 +645,7 @@ body.ct-body {
   position: relative;
   padding: 54px 30px 120px;
   border-radius: var(--ct-radius);
-  background:
-    radial-gradient(90% 70% at 12% 30%, #29292c, #18181a 55%, #111113);
+  background: radial-gradient(90% 70% at 12% 30%, #29292c, #18181a 55%, #111113);
   box-shadow:
     inset 1px 1px 0 rgba(255, 255, 255, 0.09),
     inset -1px -1px 0 rgba(0, 0, 0, 0.8),
@@ -624,7 +667,9 @@ body.ct-body {
   height: 13px;
   border-radius: 50%;
   background: #3a3a3e;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 1px 2px rgba(0, 0, 0, 0.8);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    0 1px 2px rgba(0, 0, 0, 0.8);
 }
 
 .ct-puck-board {
@@ -671,8 +716,7 @@ body.ct-body {
   display: grid;
   border-radius: var(--ct-radius);
   background:
-    linear-gradient(140deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.02) 45%, rgba(0, 0, 0, 0.2)),
-    #28282b;
+    linear-gradient(140deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.02) 45%, rgba(0, 0, 0, 0.2)), #28282b;
   box-shadow:
     0 2px 0 #151517,
     0 3px 0 #121214,
@@ -740,8 +784,7 @@ body.ct-body {
 .ct-puck--accent {
   --color-status-ready: var(--color-accent);
   background:
-    linear-gradient(140deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02) 45%, rgba(0, 0, 0, 0.18)),
-    #2a2a2d;
+    linear-gradient(140deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02) 45%, rgba(0, 0, 0, 0.18)), #2a2a2d;
 }
 
 .ct-puck--accent .status-dot-fill {
@@ -760,15 +803,31 @@ body.ct-body {
 }
 
 @keyframes ct-turn-out {
-  0%, 45% { opacity: 1; }
-  52%, 93% { opacity: 0; }
-  100% { opacity: 1; }
+  0%,
+  45% {
+    opacity: 1;
+  }
+  52%,
+  93% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
 }
 
 @keyframes ct-turn-in {
-  0%, 45% { opacity: 0; }
-  52%, 93% { opacity: 1; }
-  100% { opacity: 0; }
+  0%,
+  45% {
+    opacity: 0;
+  }
+  52%,
+  93% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -785,8 +844,20 @@ body.ct-body {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(180deg, rgba(18, 18, 20, 0.9) 0%, rgba(18, 18, 20, 0.68) 22%, rgba(18, 18, 20, 0.24) 46%, transparent 62%),
-    radial-gradient(120% 95% at 8% 92%, transparent 0%, rgba(18, 18, 20, 0.22) 40%, rgba(18, 18, 20, 0.66) 78%, rgba(18, 18, 20, 0.84) 100%);
+    linear-gradient(
+      180deg,
+      rgba(18, 18, 20, 0.9) 0%,
+      rgba(18, 18, 20, 0.68) 22%,
+      rgba(18, 18, 20, 0.24) 46%,
+      transparent 62%
+    ),
+    radial-gradient(
+      120% 95% at 8% 92%,
+      transparent 0%,
+      rgba(18, 18, 20, 0.22) 40%,
+      rgba(18, 18, 20, 0.66) 78%,
+      rgba(18, 18, 20, 0.84) 100%
+    );
 }
 
 .ct-macro-light::after {
@@ -828,7 +899,9 @@ body.ct-body {
 
 :root[data-theme='light'] .ct-plane-lights span {
   background: #ddd7ce;
-  box-shadow: inset 0 1px 1px rgba(92, 70, 44, 0.22), 0 1px 0 #fff;
+  box-shadow:
+    inset 0 1px 1px rgba(92, 70, 44, 0.22),
+    0 1px 0 #fff;
 }
 
 :root[data-theme='light'] .ct-puck-board .kanban-column > div:first-child span {
@@ -838,8 +911,7 @@ body.ct-body {
 :root[data-theme='light'] .ct-puck {
   --color-status-ready: #aaa398;
   background:
-    linear-gradient(140deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.2) 45%, rgba(92, 70, 44, 0.06)),
-    #fbfaf7;
+    linear-gradient(140deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.2) 45%, rgba(92, 70, 44, 0.06)), #fbfaf7;
   box-shadow:
     0 2px 0 #e2dbd0,
     0 3px 0 #dbd3c7,
@@ -874,8 +946,20 @@ body.ct-body {
    the copy sits and to a deeper warm tone in the far corner. */
 :root[data-theme='light'] .ct-macro-light {
   background:
-    linear-gradient(180deg, oklch(89% 0.017 75) 0%, oklch(89% 0.017 75 / 0.94) 22%, oklch(89% 0.017 75 / 0.4) 46%, transparent 64%),
-    radial-gradient(120% 95% at 8% 92%, transparent 0%, rgba(80, 58, 34, 0.1) 40%, rgba(80, 58, 34, 0.3) 78%, rgba(70, 50, 30, 0.44) 100%);
+    linear-gradient(
+      180deg,
+      oklch(89% 0.017 75) 0%,
+      oklch(89% 0.017 75 / 0.94) 22%,
+      oklch(89% 0.017 75 / 0.4) 46%,
+      transparent 64%
+    ),
+    radial-gradient(
+      120% 95% at 8% 92%,
+      transparent 0%,
+      rgba(80, 58, 34, 0.1) 40%,
+      rgba(80, 58, 34, 0.3) 78%,
+      rgba(70, 50, 30, 0.44) 100%
+    );
 }
 
 :root[data-theme='light'] .ct-macro-light::after {
@@ -950,7 +1034,13 @@ body.ct-body {
   --follow-wash: oklch(80% 0.13 295), oklch(78% 0.12 250), oklch(83% 0.11 190);
   --follow-light:
     linear-gradient(180deg, rgba(14, 16, 48, 0.28) 0%, transparent 34%),
-    radial-gradient(120% 95% at 20% 90%, rgba(235, 244, 255, 0.12) 0%, transparent 45%, rgba(12, 16, 44, 0.16) 85%, rgba(12, 16, 44, 0.3) 100%);
+    radial-gradient(
+      120% 95% at 20% 90%,
+      rgba(235, 244, 255, 0.12) 0%,
+      transparent 45%,
+      rgba(12, 16, 44, 0.16) 85%,
+      rgba(12, 16, 44, 0.3) 100%
+    );
 }
 
 :root[data-theme='dark'] .ct-follow {
@@ -1109,7 +1199,12 @@ body.ct-body {
   inset: 0;
   background:
     linear-gradient(180deg, transparent 52%, color-mix(in oklab, var(--bd-deep) 10%, transparent) 64%, transparent 80%),
-    radial-gradient(calc(var(--lr) * 1.5) calc(var(--lr) * 1.3) at var(--lx) var(--ly), var(--bd-lit), var(--bd) 55%, color-mix(in oklab, var(--bd), var(--bd-deep) 55%) 120%);
+    radial-gradient(
+      calc(var(--lr) * 1.5) calc(var(--lr) * 1.3) at var(--lx) var(--ly),
+      var(--bd-lit),
+      var(--bd) 55%,
+      color-mix(in oklab, var(--bd), var(--bd-deep) 55%) 120%
+    );
 }
 
 .ct-plate-dof {
@@ -1124,7 +1219,13 @@ body.ct-body {
 }
 
 .ct-plate-dof--sharp {
-  --m: linear-gradient(var(--fa), transparent calc(var(--fat) - var(--fw) * 3), #000 calc(var(--fat) - var(--fw)), #000 calc(var(--fat) + var(--fw)), transparent calc(var(--fat) + var(--fw) * 3));
+  --m: linear-gradient(
+    var(--fa),
+    transparent calc(var(--fat) - var(--fw) * 3),
+    #000 calc(var(--fat) - var(--fw)),
+    #000 calc(var(--fat) + var(--fw)),
+    transparent calc(var(--fat) + var(--fw) * 3)
+  );
   -webkit-mask-image: var(--m);
   mask-image: var(--m);
 }
@@ -1162,7 +1263,11 @@ body.ct-body {
   content: '';
   position: absolute;
   inset: 0;
-  background: radial-gradient(calc(var(--lr) * 0.8) calc(var(--lr) * 0.7) at var(--lx) var(--ly), rgba(255, 255, 255, 0.14), transparent 70%);
+  background: radial-gradient(
+    calc(var(--lr) * 0.8) calc(var(--lr) * 0.7) at var(--lx) var(--ly),
+    rgba(255, 255, 255, 0.14),
+    transparent 70%
+  );
 }
 
 .ct-plate-grain {
@@ -1254,11 +1359,21 @@ body.ct-body {
   padding-right: 18px;
 }
 
-.ct-line--add { background: color-mix(in srgb, var(--color-diff-added) 11%, transparent); }
-.ct-line--add .ct-line-no { background: color-mix(in srgb, var(--color-diff-added) 14%, var(--color-terminal-inset)); }
-.ct-line--add .ct-line-sign { color: var(--color-diff-added); }
-.ct-line--del { background: color-mix(in srgb, var(--color-diff-removed) 9%, transparent); }
-.ct-line--del .ct-line-sign { color: var(--color-diff-removed); }
+.ct-line--add {
+  background: color-mix(in srgb, var(--color-diff-added) 11%, transparent);
+}
+.ct-line--add .ct-line-no {
+  background: color-mix(in srgb, var(--color-diff-added) 14%, var(--color-terminal-inset));
+}
+.ct-line--add .ct-line-sign {
+  color: var(--color-diff-added);
+}
+.ct-line--del {
+  background: color-mix(in srgb, var(--color-diff-removed) 9%, transparent);
+}
+.ct-line--del .ct-line-sign {
+  color: var(--color-diff-removed);
+}
 
 /* Syntax colors per theme, set per token by the plate. */
 .ct-tok {
@@ -1466,7 +1581,9 @@ body.ct-body {
   border-radius: 10px;
   padding: 0 14px;
   margin: 0 0 0 26px;
-  transition: padding 260ms ease, margin 260ms ease;
+  transition:
+    padding 260ms ease,
+    margin 260ms ease;
 }
 
 .ct-cli-list li:not(.is-open) .ct-cli-code code {
@@ -1501,10 +1618,10 @@ body.ct-body {
   margin-top: 22px;
 }
 
-/* ─── Agents know Ouijit: what you ask, and the app doing it ─────── */
+/* ─── Agents know Ouijit: a phrasebook ───────────────────────────── */
 
-/* Stacked, so nothing is squeezed: the words across the top, the asks in a
-   row of three, then the chat and its panel at full width. */
+/* Every row is one thing you can ask for: what you say, what the agent runs,
+   and the piece of the app that answers. All of it is on screen at once. */
 .ct-bridge-tile {
   display: block;
   padding: 96px var(--ct-pad);
@@ -1515,11 +1632,7 @@ body.ct-body {
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   column-gap: 64px;
   align-items: end;
-  margin-bottom: 44px;
-}
-
-.ct-bridge {
-  display: block;
+  margin-bottom: 56px;
 }
 
 .ct-bridge-lede {
@@ -1527,53 +1640,136 @@ body.ct-body {
   max-width: 62ch;
 }
 
-.ct-bridge-asks {
+.ct-phrase {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px 28px;
-  list-style: none;
-  margin: 0 0 32px;
-  padding: 0;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr) minmax(0, 5fr);
+  column-gap: 48px;
+  align-items: center;
+  padding: 26px 0;
+  border-top: 1px solid var(--ct-quiet);
 }
 
-/* Each ask is something you would say, so it reads as a line of speech,
-   with a rule at its side that fills in for the one being shown. */
-.ct-bridge-asks button {
-  display: block;
-  width: 100%;
-  padding: 8px 0 8px 16px;
-  border: 0;
-  border-left: 2px solid var(--ct-quiet);
-  background: none;
-  font: inherit;
-  font-size: 15px;
-  line-height: 1.4;
-  text-align: left;
+.ct-phrase--head {
+  padding: 0 0 12px;
+  border-top: 0;
+  font-size: 13px;
   color: var(--ct-gray);
-  cursor: pointer;
-  transition: color 150ms ease, border-color 150ms ease;
 }
 
-.ct-bridge-asks button:hover,
-.ct-bridge-asks li.is-on button {
+.ct-phrase-say {
+  margin: 0;
+  font-size: 21px;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
   color: var(--ct-ink);
+  text-wrap: balance;
 }
 
-.ct-bridge-asks li.is-on button {
-  border-left-color: var(--color-accent);
+.ct-phrase-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
 
-.ct-bridge-stage {
-  display: grid;
-  grid-template-columns: minmax(0, 6fr) minmax(0, 7fr);
-  gap: 12px;
-  height: 600px;
-  pointer-events: none;
+.ct-phrase-runs code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ct-ink);
+  overflow-wrap: anywhere;
+  padding-left: 2ch;
+  text-indent: -2ch;
+}
+
+.ct-phrase-runs code::before {
+  content: '$ ';
+  white-space: pre;
+  color: var(--ct-gray);
+}
+
+.ct-phrase-runs code.is-more {
+  color: var(--ct-gray);
+}
+
+.ct-phrase-runs code.is-more::before {
+  content: '  ';
+}
+
+.ct-phrase-does {
+  min-width: 0;
+}
+
+/* A panel's tab strip, and what the tab in front shows. */
+.ct-phrase-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid var(--color-bezel-panel, var(--ct-quiet));
+  border-radius: 12px;
+  background: var(--color-terminal-bg);
+}
+
+.ct-phrase-out {
+  margin: 0;
+  padding: 4px 8px 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.ct-phrase-out b {
+  font-weight: 600;
+  color: var(--color-success);
+}
+
+.ct-phrase-said {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-text-primary);
+}
+
+/* A link the agent hands you should read as one. */
+.ct-phrase-said .chat-markdown a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* The app's list of followed tasks, without the chat's side margins. */
+.ct-phrase-tasks > div {
+  margin: 0;
+}
+
+/* Each row arrives left to right, once: the ask, the command, then the app. */
+@media (prefers-reduced-motion: no-preference) {
+  .ct-phrases .ct-phrase:not(.ct-phrase--head) > * {
+    opacity: 0;
+    transform: translateY(6px);
+    transition:
+      opacity 500ms ease,
+      transform 500ms cubic-bezier(0.2, 0.7, 0.2, 1);
+    transition-delay: calc(var(--i) * 140ms + var(--col, 0) * 260ms);
+  }
+  .ct-phrases .ct-phrase > :nth-child(2) {
+    --col: 1;
+  }
+  .ct-phrases .ct-phrase > :nth-child(3) {
+    --col: 2;
+  }
+  .ct-phrases.is-seen .ct-phrase > * {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .ct-bridge-tile .ct-cli-foot {
-  margin-top: 40px;
-  max-width: 62ch;
+  margin-top: 0;
+  padding-top: 32px;
+  border-top: 1px solid var(--ct-quiet);
+  max-width: none;
 }
 
 @media (max-width: 900px) {
@@ -1581,34 +1777,13 @@ body.ct-body {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 18px;
   }
-  .ct-bridge-asks {
+  .ct-phrase {
     grid-template-columns: minmax(0, 1fr);
+    row-gap: 14px;
   }
-  .ct-bridge-stage {
-    grid-template-columns: minmax(0, 1fr);
-    height: auto;
+  .ct-phrase--head {
+    display: none;
   }
-  .ct-bridge-chat,
-  .ct-bridge-panel {
-    height: 460px;
-  }
-}
-
-.ct-bridge-chat,
-.ct-bridge-panel {
-  min-width: 0;
-  height: 100%;
-}
-
-/* A link the agent hands you should read as one. */
-.ct-bridge-chat .chat-markdown a {
-  color: var(--color-accent);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.ct-bridge-empty {
-  flex: 1;
 }
 
 /* ─── Works with: harnesses and trackers ─────────────────────────── */
@@ -1639,7 +1814,9 @@ body.ct-body {
   border-radius: 12px;
   font-size: 13.5px;
   color: var(--ct-gray);
-  transition: background 150ms ease, color 150ms ease;
+  transition:
+    background 150ms ease,
+    color 150ms ease;
 }
 
 .ct-logo-list a:hover {

@@ -1,235 +1,183 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChatView } from '../../../ouijit-ui/components/chat/ChatView';
-import type { ChatFixtureNode, FollowedFixture } from '../../../ouijit-ui/components/chat/types';
-import { MockTabbedPanel, PlanBody, PreviewBody, ShellBody, type PanelTabFixture } from '../../demo/MockPanels';
-import { PLAN, PREVIEW, PROJECT, HERO_NUMBERS, FLAKY, nameOf } from '../../demo/heroStories';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Icon } from '../../../ouijit-ui/components/terminal/Icon';
+import { UserMessageView } from '../../../ouijit-ui/components/chat/ChatNodes';
+import { ChatMarkdown } from '../../../ouijit-ui/components/chat/ChatMarkdown';
+import { ManagedTasks } from '../../../ouijit-ui/components/chat/ManagedTasks';
+import { WaitingCard } from '../../../ouijit-ui/components/chat/Waiting';
+import type { FollowedFixture } from '../../../ouijit-ui/components/chat/types';
+import { PREVIEW, PROJECT, HERO_NUMBERS, FLAKY, nameOf } from '../../demo/heroStories';
 
 /**
- * An agent in Ouijit knows the app: you ask in plain words, it runs the CLI,
- * and the app does the thing. Each ask is one exchange in a chat, with the
- * command it ran folded open under your message and whatever it opened shown
- * in the panel beside the chat.
+ * An agent in Ouijit knows the app. Every row is one thing you can ask for:
+ * what you say, the command the agent runs to do it, and the piece of the app
+ * that answers. All of them are on screen at once, so the range reads at a
+ * glance instead of over a playback.
  */
-interface Ask {
-  /** What you say. */
-  ask: string;
-  /** What the agent runs to do it. */
-  commands: string[];
-  /** What it says back, as markdown. */
-  reply: string;
-  /** The tab it opens or brings forward, if any. */
-  tab?: 'plan' | 'page' | 'tests';
-  /** Tasks it is following once this is done. */
-  following?: 'thinking' | 'mixed';
+interface Phrase {
+  say: string;
+  runs: string[];
+  does: ReactNode;
 }
 
-const ASKS: Ask[] = [
-  {
-    ask: 'Split the 1.12 list into tasks and start them.',
-    commands: HERO_NUMBERS.map((n) => `ouijit task create-and-start "${nameOf(n)}" --run-hook`),
-    reply: 'Started four tasks, each in its own worktree. I’m following all of them.',
-    tab: 'plan',
-    following: 'thinking',
-  },
-  {
-    ask: 'How is the cleanup fix going?',
-    commands: ['ouijit chat read capture-chat-14'],
-    reply:
-      '**Fix the flaky worktree cleanup test** found the cause: three tests removed their tmpdir before pruning the worktree. It’s 22 runs into a 30-run check, all passing.',
-    following: 'thinking',
-  },
-  {
-    ask: 'Have it check the other integration tests too.',
-    commands: ['ouijit chat send capture-chat-14 "Check the other integration tests for the same afterEach."'],
-    reply: 'Sent. It read the message and is going through them now.',
-    following: 'thinking',
-  },
-  {
-    ask: 'Show me the 1.12 page.',
-    commands: ['ouijit panel open browser http://localhost:4321/1.12/'],
-    reply: 'It’s open beside us.',
-    tab: 'page',
-    following: 'mixed',
-  },
-  {
-    ask: 'Run the tests.',
-    commands: ['ouijit panel open script test'],
-    reply: 'All 412 pass, in 38 seconds.',
-    tab: 'tests',
-    following: 'mixed',
-  },
-  {
-    ask: 'Where did the double spawn come from?',
-    commands: ['ouijit link diff src/services/taskStartService.ts:403'],
-    reply:
-      'The CLI path skipped the check the board makes before it starts a task. The fix is here: [taskStartService.ts:403](ouijit://ouijit/tasks/13/diff/src/services/taskStartService.ts:403)',
-    following: 'mixed',
-  },
-];
-
-const TESTS = ` RUN  v3.2.4  ~/dev/ouijit
-
- ✓ src/__tests__/taskLifecycle.test.ts (38)
- ✓ src/__tests__/worktree.test.ts (27)
- ✓ src/__tests__/renderer/taskStartService.test.tsx (12)
- ✓ src/__tests__/chat/chatSession.test.ts (64)
- ✓ src/__tests__/cli/commands.test.ts (91)
- …
-
- Test Files  46 passed (46)
-      Tests  412 passed (412)
-   Duration  38.21s`;
-
-const TABS: Record<NonNullable<Ask['tab']>, PanelTabFixture> = {
-  plan: { key: 'plan', icon: 'file-text', title: PLAN.filename, body: <PlanBody fixture={PLAN} /> },
-  page: {
-    key: 'page',
-    icon: 'globe-simple',
-    favicon: PREVIEW.favicon,
-    title: PREVIEW.title,
-    body: (
-      <PreviewBody
-        fixture={{
-          url: 'localhost:4321/1.12',
-          title: PREVIEW.title,
-          page: (
-            <iframe
-              title={PREVIEW.title}
-              src={PREVIEW.frame}
-              tabIndex={-1}
-              className="absolute inset-0 w-full h-full border-0"
-            />
-          ),
-        }}
-      />
-    ),
-  },
-  tests: { key: 'tests', icon: 'terminal', title: 'test', body: <ShellBody>{TESTS}</ShellBody> },
-};
-const TAB_ORDER: NonNullable<Ask['tab']>[] = ['plan', 'page', 'tests'];
-
-/* An exchange arrives in three steps: your message, the command, the reply. */
-const STEP_MS = [500, 1100];
-const HOLD_MS = 4200;
-
-function following(state: Ask['following']): FollowedFixture[] {
-  if (!state) return [];
-  return HERO_NUMBERS.map((n, i) => {
-    const done = state === 'mixed' && i % 3 === 0;
-    return {
-      kind: 'task',
-      key: `t${n}`,
-      name: nameOf(n),
-      project: PROJECT.name,
-      status: done ? 'in_review' : 'in_progress',
-      state: done ? 'unread' : 'thinking',
-      usage: { used: [38_000, 52_000, 47_000, 29_000][i], window: 200_000 },
-    };
-  });
-}
-
-function Frame({ children, className = '' }: { children: ReactNode; className?: string }) {
+/** A panel tab, drawn as the app's PanelTabs draws one. */
+function Tab({ icon, favicon, title, on = false }: { icon: string; favicon?: string; title: string; on?: boolean }) {
   return (
-    <div
-      className={`glass-bevel relative flex flex-col rounded-[14px] border border-bezel-panel overflow-hidden ${className}`}
-      style={{ background: 'var(--color-terminal-bg)', boxShadow: 'var(--shadow-panel)' }}
+    <span
+      className={`h-7 min-w-0 flex items-center gap-1.5 pl-2 pr-1 rounded-md text-[13px] ${
+        on ? 'bg-ink/[0.1] text-ink/90' : 'bg-ink/[0.04] text-ink/55'
+      }`}
     >
-      {children}
+      {favicon ? (
+        <img src={favicon} alt="" className="w-3.5 h-3.5 shrink-0 rounded-[3px] object-contain" />
+      ) : (
+        <Icon name={icon} className={`w-3.5 h-3.5 shrink-0 ${on ? 'text-ink/70' : 'text-ink/40'}`} />
+      )}
+      <span className="min-w-0 truncate">{title}</span>
+      <span
+        className={`w-5 h-5 shrink-0 flex items-center justify-center rounded-full [&>svg]:w-3 [&>svg]:h-3 ${
+          on ? 'opacity-70' : 'opacity-40'
+        }`}
+      >
+        <Icon name="x" />
+      </span>
+    </span>
+  );
+}
+
+function Tabs({ children, under }: { children: ReactNode; under?: ReactNode }) {
+  return (
+    <div className="ct-phrase-panel">
+      <div className="flex items-center gap-1">{children}</div>
+      {under}
     </div>
   );
 }
 
+const STARTED: FollowedFixture[] = HERO_NUMBERS.map((n, i) => ({
+  kind: 'task',
+  key: `t${n}`,
+  name: nameOf(n),
+  project: PROJECT.name,
+  status: 'in_progress',
+  state: 'thinking',
+  usage: { used: [38_000, 52_000, 47_000, 29_000][i], window: 200_000 },
+}));
+
+const PHRASES: Phrase[] = [
+  {
+    say: 'Show me the 1.12 page.',
+    runs: ['ouijit panel open browser localhost:4321/1.12'],
+    does: (
+      <Tabs>
+        <Tab icon="file-text" title="plan.md" />
+        <Tab icon="globe-simple" favicon={PREVIEW.favicon} title={PREVIEW.title} on />
+      </Tabs>
+    ),
+  },
+  {
+    say: 'Run the tests.',
+    runs: ['ouijit panel open script test'],
+    does: (
+      <Tabs
+        under={
+          <pre className="ct-phrase-out">
+            {' Test Files  '}
+            <b>46 passed</b>
+            {' (46)\n      Tests  '}
+            <b>412 passed</b>
+            {' (412)'}
+          </pre>
+        }
+      >
+        <Tab icon="terminal" title="test" on />
+      </Tabs>
+    ),
+  },
+  {
+    say: 'Where did the double spawn come from?',
+    runs: ['ouijit link diff src/services/taskStartService.ts:403'],
+    does: (
+      <div className="ct-phrase-said">
+        <ChatMarkdown text="The CLI skipped the check the board makes before it starts a task. The fix is at [taskStartService.ts:403](#)." />
+      </div>
+    ),
+  },
+  {
+    say: 'Split the 1.12 list into tasks and start them.',
+    runs: [`ouijit task create-and-start "${nameOf(HERO_NUMBERS[0])}"`, '… and three more'],
+    does: (
+      <div className="ct-phrase-tasks">
+        <ManagedTasks items={STARTED} open />
+      </div>
+    ),
+  },
+  {
+    say: 'Have the cleanup fix check the other tests too.',
+    runs: ['ouijit chat send T-14 "Check the other integration tests for the same afterEach."'],
+    does: (
+      <UserMessageView
+        text="Check the other integration tests for the same afterEach."
+        from={{ name: 'Chat', detail: nameOf(FLAKY), chat: true }}
+      />
+    ),
+  },
+  {
+    say: 'Install the browsers the tests need.',
+    runs: ['ouijit ask run -- npx playwright install chromium'],
+    does: (
+      <WaitingCard
+        item={{
+          id: 'ask',
+          asker: nameOf(FLAKY),
+          command: 'npx playwright install chromium',
+          sandboxed: true,
+        }}
+      />
+    ),
+  },
+];
+
 export default function BridgeTile() {
-  const [active, setActive] = useState(0);
-  const [step, setStep] = useState(2);
-  const [auto, setAuto] = useState(true);
-  const [visible, setVisible] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const reduced = useRef(false);
+  const [seen, setSeen] = useState(false);
 
   useEffect(() => {
-    reduced.current = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const el = root.current;
     if (!el) return;
-    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { threshold: 0.3 });
+    const io = new IntersectionObserver(
+      ([e]) => {
+        if (!e.isIntersecting) return;
+        setSeen(true);
+        io.disconnect();
+      },
+      { threshold: 0.15 },
+    );
     io.observe(el);
     return () => io.disconnect();
   }, []);
 
-  const select = (i: number, byHand: boolean) => {
-    if (byHand) setAuto(false);
-    setActive(i);
-    setStep(reduced.current ? 2 : 0);
-  };
-
-  useEffect(() => {
-    if (!visible) return;
-    if (step < 2) {
-      const t = setTimeout(() => setStep(step + 1), STEP_MS[step]);
-      return () => clearTimeout(t);
-    }
-    if (!auto || reduced.current) return;
-    const t = setTimeout(() => select((active + 1) % ASKS.length, false), HOLD_MS);
-    return () => clearTimeout(t);
-  }, [visible, step, auto, active]);
-
-  const ask = ASKS[active];
-  const nodes: ChatFixtureNode[] = [
-    { kind: 'user', id: `u${active}`, text: ask.ask },
-    ...(step >= 1
-      ? [
-          {
-            kind: 'work' as const,
-            id: `w${active}`,
-            ms: 2000 + ask.commands.length * 900,
-            open: true,
-            steps: ask.commands.map((title) => ({ tool: 'command' as const, title })),
-          },
-        ]
-      : []),
-    ...(step >= 2 ? [{ kind: 'said' as const, id: `s${active}`, text: ask.reply }] : []),
-  ];
-
-  /* Tabs open as the asks reach them and stay open; the newest one asked for is in front. */
-  const reached = (i: number) => i < active || (i === active && step >= 2);
-  const opened = TAB_ORDER.filter((key) => ASKS.some((a, i) => a.tab === key && reached(i)));
-  const front = [...ASKS.keys()].reverse().find((i) => ASKS[i].tab && reached(i));
-  const frontKey = front === undefined ? undefined : ASKS[front].tab;
-  /* Before the first ask lands, the last scene's tasks are not there yet. */
-  const followed = following(reached(active) ? ask.following : active === 0 ? undefined : ASKS[active - 1].following);
-
   return (
-    <div className="ct-bridge">
-      <ol className="ct-bridge-asks">
-        {ASKS.map((a, i) => (
-          <li key={a.ask} className={i === active ? 'is-on' : undefined}>
-            <button type="button" onClick={() => select(i, true)} aria-pressed={i === active}>
-              {a.ask}
-            </button>
-          </li>
-        ))}
-      </ol>
-      {/* Observed here: the root is display: contents and has no box to intersect. */}
-      <div ref={root} className="ct-bridge-stage" aria-hidden="true">
-        <Frame className="ct-bridge-chat">
-          <ChatView
-            key={active}
-            surface="page"
-            nodes={nodes}
-            following={followed}
-            composer={{ usage: { used: 31_000, window: 200_000 }, busy: step < 2 }}
-          />
-        </Frame>
-        <Frame className="ct-bridge-panel">
-          {opened.length > 0 && frontKey ? (
-            <div className="relative flex-1 min-h-0">
-              <MockTabbedPanel tabs={opened.map((key) => TABS[key])} active={frontKey} />
-            </div>
-          ) : (
-            <div className="ct-bridge-empty" />
-          )}
-        </Frame>
+    <div ref={root} className={`ct-phrases${seen ? ' is-seen' : ''}`}>
+      <div className="ct-phrase ct-phrase--head" aria-hidden="true">
+        <span>You say</span>
+        <span>Your agent runs</span>
+        <span>Ouijit does</span>
       </div>
+      {PHRASES.map((p, i) => (
+        <div key={p.say} className="ct-phrase" style={{ '--i': i } as CSSProperties}>
+          <p className="ct-phrase-say">{p.say}</p>
+          <div className="ct-phrase-runs">
+            {p.runs.map((line) => (
+              <code key={line} className={line.startsWith('…') ? 'is-more' : undefined}>
+                {line}
+              </code>
+            ))}
+          </div>
+          <div className="ct-phrase-does" inert>
+            {p.does}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
