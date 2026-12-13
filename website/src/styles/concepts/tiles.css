@@ -1,0 +1,1152 @@
+/* Tiles concept: the whole page is a grid of tiles on a plain canvas. Every
+   class is prefixed ct- so nothing here reaches the live site's pages. */
+
+:root {
+  --ct-canvas: #ffffff;
+  --ct-tile: #f2f2f3;
+  --ct-ink: #161618;
+  --ct-gray: #7b7b82;
+  --ct-faint: #a6a6ad;
+  --ct-quiet: rgba(0, 0, 0, 0.06);
+  --ct-gap: 6px;
+  --ct-radius: 14px;
+  --ct-pad: 64px;
+  --ct-dark-tile: #0b0b0c;
+
+  /* Wallpaper: the app's accent blue with the iris wash's violet and teal. */
+  --ct-wall-base: oklch(82% 0.075 255);
+  --ct-wall-a: oklch(86% 0.07 292);
+  --ct-wall-b: oklch(70% 0.13 252);
+  --ct-wall-c: oklch(86% 0.07 200);
+}
+
+:root[data-theme='dark'] {
+  --ct-canvas: #0b0b0c;
+  --ct-tile: #17171a;
+  --ct-ink: #f2f2f4;
+  --ct-gray: #8b8b92;
+  --ct-faint: #5d5d63;
+  --ct-quiet: rgba(255, 255, 255, 0.08);
+  --ct-dark-tile: #0b0b0c;
+
+  --ct-wall-base: oklch(30% 0.07 262);
+  --ct-wall-a: oklch(36% 0.08 292);
+  --ct-wall-b: oklch(42% 0.13 252);
+  --ct-wall-c: oklch(36% 0.06 205);
+}
+
+html {
+  background: var(--ct-canvas);
+  color-scheme: light dark;
+  scroll-behavior: smooth;
+}
+
+body.ct-body {
+  margin: 0;
+  overflow: auto;
+  background: var(--ct-canvas);
+  color: var(--ct-ink);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  letter-spacing: -0.011em;
+  -webkit-font-smoothing: antialiased;
+}
+
+.ct-body a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ─── Bar ─────────────────────────────────────────────────────────── */
+
+.ct-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 50;
+  height: 54px;
+  padding: 0 70px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: color-mix(in srgb, var(--ct-canvas) 78%, transparent);
+  backdrop-filter: saturate(1.6) blur(18px);
+  -webkit-backdrop-filter: saturate(1.6) blur(18px);
+  border-bottom: 1px solid var(--ct-quiet);
+  transform: translateY(-100%);
+  transition: transform 260ms ease;
+}
+
+.ct-bar.is-shown {
+  transform: none;
+}
+
+.ct-bar-logo {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.ct-bar nav {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  font-size: 14px;
+}
+
+/* ─── Grid ────────────────────────────────────────────────────────── */
+
+.ct-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--ct-gap);
+  padding: var(--ct-gap);
+}
+
+.ct-span-3 { grid-column: span 3; }
+.ct-span-4 { grid-column: span 4; }
+.ct-span-5 { grid-column: span 5; }
+.ct-span-6 { grid-column: span 6; }
+.ct-span-7 { grid-column: span 7; }
+.ct-span-8 { grid-column: span 8; }
+.ct-span-12 { grid-column: span 12; }
+
+.ct-tile {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: var(--ct-radius);
+  background: var(--ct-tile);
+  padding: var(--ct-pad);
+  min-width: 0;
+}
+
+.ct-tile--dark {
+  background: var(--ct-dark-tile);
+  color: #f2f2f4;
+  --ct-ink: #f2f2f4;
+  --ct-gray: #85858c;
+  --ct-quiet: rgba(255, 255, 255, 0.08);
+}
+
+.ct-wall {
+  background-color: var(--ct-wall-base);
+  background-image:
+    radial-gradient(60% 55% at 12% 8%, var(--ct-wall-a), transparent 70%),
+    radial-gradient(55% 60% at 78% 30%, var(--ct-wall-b), transparent 72%),
+    radial-gradient(70% 55% at 45% 105%, var(--ct-wall-c), transparent 70%);
+}
+
+.ct-hero-window,
+.ct-hero-board {
+  background-attachment: fixed;
+}
+
+.ct-wall::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background-image: var(--ct-noise);
+  background-size: 160px;
+  mix-blend-mode: soft-light;
+  opacity: 0.55;
+}
+
+:root {
+  --ct-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 1.4 -0.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ─── Type ────────────────────────────────────────────────────────── */
+
+.ct-h1,
+.ct-h2 {
+  margin: 0;
+  font-family: inherit;
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.028em;
+  color: var(--ct-ink);
+}
+
+.ct-h1 span,
+.ct-h2 span {
+  display: block;
+  color: var(--ct-gray);
+}
+
+.ct-copy {
+  margin: 0;
+  max-width: 36em;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ct-gray);
+  text-wrap: pretty;
+}
+
+.ct-copy strong {
+  font-weight: 500;
+  color: var(--ct-ink);
+}
+
+.ct-copy--lg {
+  font-size: 19px;
+  line-height: 1.42;
+  letter-spacing: -0.018em;
+}
+
+.ct-copy a {
+  color: var(--ct-ink);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ct-ink) 30%, transparent);
+  text-underline-offset: 3px;
+}
+
+.ct-copy code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  color: var(--ct-ink);
+}
+
+/* ─── Pills ───────────────────────────────────────────────────────── */
+
+.ct-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 30px;
+}
+
+.ct-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 42px;
+  padding: 0 19px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  transition: opacity 150ms ease, background 150ms ease;
+}
+
+.ct-pill svg {
+  width: 16px;
+  height: 16px;
+}
+
+.ct-pill--ink {
+  background: var(--ct-ink);
+  color: var(--ct-canvas) !important;
+}
+
+.ct-pill--ink:hover {
+  opacity: 0.86;
+}
+
+.ct-pill--quiet {
+  background: var(--ct-quiet);
+  color: var(--ct-gray) !important;
+}
+
+.ct-pill--quiet:hover {
+  color: var(--ct-ink) !important;
+}
+
+.ct-pill--sm {
+  height: 30px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+/* ─── Hero ────────────────────────────────────────────────────────── */
+
+/* Fixed to the viewport, so the two media tiles read as windows onto one
+   wallpaper rather than two gradients. */
+.ct-hero-copy,
+.ct-hero-window,
+.ct-hero-board {
+  height: clamp(640px, calc(100vh - 2 * var(--ct-gap)), 980px);
+}
+
+.ct-hero-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.ct-app-icon {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 36px;
+  border-radius: 22.5%;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.14));
+}
+
+:root[data-theme='dark'] .ct-app-icon {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  outline: 1px solid rgba(255, 255, 255, 0.12);
+  outline-offset: -1px;
+}
+
+.ct-fine {
+  margin: 22px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ct-gray);
+  max-width: 24em;
+}
+
+.ct-fine a {
+  color: var(--ct-ink);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ct-ink) 30%, transparent);
+  text-underline-offset: 3px;
+}
+
+.ct-platforms {
+  display: flex;
+  gap: 14px;
+  margin-top: 26px;
+  color: var(--ct-gray);
+}
+
+.ct-platforms svg {
+  width: 21px;
+  height: 21px;
+}
+
+.ct-platforms a:hover {
+  color: var(--ct-ink);
+}
+
+.ct-hero-window {
+  padding: 0;
+  perspective: 2400px;
+}
+
+/* The live hero scene, at its own size, turned a few degrees off the
+   wallpaper and cropped by the tile. */
+.ct-hero-window-tilt {
+  position: absolute;
+  top: 13%;
+  left: 9%;
+  width: 1282px;
+  transform-origin: 0 0;
+  transform: scale(0.66) rotateY(-9deg) rotateX(3deg) rotateZ(-0.6deg);
+}
+
+.ct-hero-window .app-window-frame {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ct-hero-window .app-window-clip {
+  justify-content: flex-start;
+  overflow: visible;
+}
+
+.ct-hero-window .app-window {
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.2),
+    0 2px 4px rgba(0, 0, 0, 0.12),
+    0 18px 40px -8px rgba(10, 20, 60, 0.35),
+    0 70px 120px -30px rgba(10, 20, 60, 0.55);
+}
+
+.ct-hero-board {
+  padding: 0;
+}
+
+.ct-hero-board-panel {
+  position: absolute;
+  top: 13%;
+  left: 15%;
+  width: 330px;
+  height: 120%;
+  transform: rotate(-0.6deg);
+}
+
+.ct-hero-board-panel > div {
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.12),
+    0 18px 40px -8px rgba(10, 20, 60, 0.35),
+    0 70px 120px -30px rgba(10, 20, 60, 0.55) !important;
+}
+
+/* ─── Showpiece: the board as a macro photograph ──────────────────── */
+
+.ct-macro {
+  height: clamp(620px, 62vw, 920px);
+  padding: 0;
+  background: #050505;
+}
+
+.ct-macro-copy {
+  position: absolute;
+  top: var(--ct-pad);
+  left: var(--ct-pad);
+  z-index: 5;
+  max-width: 600px;
+  font-size: 20px;
+  line-height: 1.4;
+  letter-spacing: -0.018em;
+}
+
+.ct-macro-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* One camera for all three layers: they differ only in blur and mask. */
+.ct-dof {
+  position: absolute;
+  inset: 0;
+  perspective: 1100px;
+  perspective-origin: 30% 20%;
+}
+
+.ct-dof--far {
+  filter: blur(7px);
+}
+
+.ct-dof--near {
+  filter: blur(2.6px);
+  -webkit-mask-image: linear-gradient(172deg, transparent 22%, #000 38%, #000 80%, transparent 96%);
+  mask-image: linear-gradient(172deg, transparent 22%, #000 38%, #000 80%, transparent 96%);
+}
+
+.ct-dof--focus {
+  -webkit-mask-image: linear-gradient(172deg, transparent 40%, #000 51%, #000 63%, transparent 75%);
+  mask-image: linear-gradient(172deg, transparent 40%, #000 51%, #000 63%, transparent 75%);
+}
+
+.ct-plane {
+  position: absolute;
+  left: 2%;
+  top: 34%;
+  width: 1300px;
+  transform-origin: 0 0;
+  transform: rotateX(54deg) rotateZ(-31deg) scale(2.05);
+  animation: ct-drift 38s ease-in-out infinite alternate;
+}
+
+@keyframes ct-drift {
+  from { translate: 0 0; }
+  to { translate: -70px 26px; }
+}
+
+/* The board's own panel, a slab the pucks rest on. */
+.ct-plane-surface {
+  position: relative;
+  padding: 54px 30px 120px;
+  border-radius: 34px;
+  background:
+    radial-gradient(90% 70% at 12% 30%, #29292c, #18181a 55%, #111113);
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 255, 255, 0.09),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.8),
+    0 2px 0 #0a0a0b,
+    0 4px 0 #080809,
+    0 30px 60px rgba(0, 0, 0, 0.8);
+}
+
+.ct-plane-lights {
+  position: absolute;
+  top: 22px;
+  left: 30px;
+  display: flex;
+  gap: 9px;
+}
+
+.ct-plane-lights span {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #3a3a3e;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+.ct-puck-board {
+  display: flex;
+  gap: 26px;
+}
+
+.ct-puck-board .kanban-column {
+  flex: 0 0 380px !important;
+  min-width: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+
+.ct-puck-board .kanban-column::before,
+.ct-puck-board .kanban-column::after,
+.ct-puck-board .pane-ledge::after,
+.ct-puck-board .pane-ledge::before {
+  display: none !important;
+}
+
+.ct-puck-board .kanban-column > div:first-child {
+  background: none !important;
+  box-shadow: none !important;
+  padding-left: 6px;
+}
+
+.ct-puck-board .kanban-column > div:first-child span {
+  font-size: 15px;
+  color: #8a8a90;
+}
+
+.ct-puck-board .kanban-column-body {
+  gap: 18px;
+  overflow: visible !important;
+  padding-top: 8px;
+}
+
+/* A puck: a thick rounded slab. Lit face, a bright rim on the two edges that
+   face the key light, a dark far edge, the slab's side stacked under it, and
+   a contact shadow on the board. */
+.ct-puck {
+  position: relative;
+  display: grid;
+  border-radius: 20px;
+  background:
+    linear-gradient(140deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.02) 45%, rgba(0, 0, 0, 0.2)),
+    #28282b;
+  box-shadow:
+    inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.22),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.55),
+    0 1px 0 #19191b,
+    0 2px 0 #151517,
+    0 3px 0 #121214,
+    0 4px 0 #101012,
+    0 5px 0 #0e0e10,
+    0 6px 0 #0c0c0d,
+    0 8px 6px rgba(0, 0, 0, 0.6),
+    0 22px 34px rgba(0, 0, 0, 0.55);
+}
+
+.ct-puck > *,
+.ct-puck-then {
+  grid-area: 1 / 1;
+}
+
+.ct-puck .kanban-card {
+  background: transparent !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+  padding: 16px 16px 16px 18px !important;
+}
+
+.ct-puck .kanban-card-name {
+  font-size: 16.5px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  color: #e9e9ec !important;
+}
+
+/* The status line, recessed into the face. */
+.ct-puck .kanban-card > .flex-col {
+  margin-top: 9px;
+  padding-top: 0 !important;
+}
+
+.ct-puck .kanban-card > .flex-col > div {
+  padding: 6px 10px 6px 4px !important;
+  border-radius: 10px !important;
+  background: rgba(0, 0, 0, 0.32);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.55),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.ct-puck .kanban-card > .flex-col span {
+  font-size: 11.5px !important;
+}
+
+.ct-puck .status-dot {
+  --status-dot-size: 9px !important;
+  margin-right: 3px;
+}
+
+.ct-puck .kanban-card > .flex-col > div > span:first-child {
+  opacity: 0 !important;
+  width: 4px;
+}
+
+/* No color but one: the status dots go to the frame's grays. */
+.ct-puck {
+  --color-status-ready: #8e8e94;
+  --color-status-thinking: #b4b4ba;
+}
+
+.ct-puck--accent {
+  --color-status-ready: var(--color-accent);
+  background:
+    linear-gradient(140deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02) 45%, rgba(0, 0, 0, 0.18)),
+    #262a31;
+}
+
+.ct-puck--accent .kanban-card {
+  box-shadow: inset 3px 0 0 0 var(--color-accent) !important;
+  border-radius: 20px 0 0 20px;
+}
+
+.ct-puck--accent .status-dot-fill {
+  box-shadow: 0 0 6px 1px color-mix(in srgb, var(--color-accent) 80%, transparent),
+    0 0 18px 4px color-mix(in srgb, var(--color-accent) 40%, transparent);
+  animation: ct-glow 4.8s ease-in-out infinite;
+}
+
+@keyframes ct-glow {
+  50% { filter: brightness(1.35); }
+}
+
+/* The card that finishes while you watch: its running state crossfades to
+   its result and back. */
+.ct-puck--turn > :first-child {
+  animation: ct-turn-out 14s ease-in-out infinite;
+}
+
+.ct-puck-then {
+  opacity: 0;
+  animation: ct-turn-in 14s ease-in-out infinite;
+}
+
+@keyframes ct-turn-out {
+  0%, 45% { opacity: 1; }
+  52%, 93% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes ct-turn-in {
+  0%, 45% { opacity: 0; }
+  52%, 93% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* The key light: brightest near-left, sinking to black toward the top where
+   the copy sits. Multiplied over the shot, so it only ever darkens. */
+.ct-macro-light {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.92) 22%, rgba(0, 0, 0, 0.35) 46%, transparent 64%),
+    radial-gradient(120% 95% at 8% 92%, transparent 0%, rgba(0, 0, 0, 0.25) 40%, rgba(0, 0, 0, 0.82) 78%, #000 100%);
+}
+
+.ct-macro-light::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(60% 55% at 16% 76%, rgba(255, 255, 255, 0.12), transparent 70%);
+  mix-blend-mode: screen;
+}
+
+.ct-grain {
+  position: absolute;
+  inset: 0;
+  background-image: var(--ct-noise);
+  background-size: 140px;
+  mix-blend-mode: overlay;
+  opacity: 0.6;
+}
+
+.ct-grain--soft {
+  opacity: 0.35;
+}
+
+/* ─── Small tiles with a vignette ─────────────────────────────────── */
+
+.ct-small {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 40px;
+  min-height: 420px;
+  padding: 40px 40px 48px;
+}
+
+.ct-small .ct-copy {
+  padding: 0 8px;
+}
+
+.ct-vignette {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 24px;
+  pointer-events: none;
+}
+
+.ct-vignette > * {
+  width: 520px !important;
+  flex-shrink: 0;
+  zoom: 0.75;
+}
+
+.ct-vignette--stack {
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.ct-vignette .glass-bevel {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 14px 34px -10px rgba(0, 0, 0, 0.22) !important;
+}
+
+/* ─── Text tiles ──────────────────────────────────────────────────── */
+
+.ct-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 48px;
+  min-height: 560px;
+}
+
+.ct-points {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
+  max-width: 640px;
+}
+
+.ct-points--stack {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+
+.ct-points svg {
+  width: 26px;
+  height: 26px;
+  color: var(--ct-gray);
+  margin-bottom: 12px;
+}
+
+.ct-points p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ct-gray);
+}
+
+.ct-points strong {
+  display: block;
+  font-weight: 500;
+  color: var(--ct-ink);
+}
+
+/* ─── Build: the softer echo of the showpiece ─────────────────────── */
+
+.ct-build-macro {
+  padding: 0;
+  min-height: 600px;
+  perspective: 1600px;
+  perspective-origin: 20% 10%;
+}
+
+.ct-build-plane {
+  position: absolute;
+  left: 10%;
+  top: 14%;
+  transform-origin: 0 0;
+  transform: rotateX(24deg) rotateY(-18deg) rotateZ(-6deg) scale(0.92);
+}
+
+.ct-build-plane .project-card {
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 255, 255, 0.08),
+    0 2px 0 rgba(0, 0, 0, 0.14),
+    0 20px 40px -10px rgba(10, 20, 60, 0.45) !important;
+}
+
+.ct-build-light {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    radial-gradient(70% 60% at 12% 12%, rgba(255, 255, 255, 0.22), transparent 70%),
+    linear-gradient(200deg, transparent 50%, rgba(8, 14, 40, 0.32));
+}
+
+/* ─── Follow / Review media ───────────────────────────────────────── */
+
+.ct-follow,
+.ct-review {
+  padding: 0;
+  min-height: 620px;
+}
+
+.ct-follow-frame {
+  position: absolute;
+  top: 64px;
+  left: 64px;
+  width: 640px;
+  height: 640px;
+}
+
+.ct-follow-panel,
+.ct-diff-panel {
+  height: 100%;
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.1),
+    0 18px 40px -8px rgba(10, 20, 60, 0.3),
+    0 60px 100px -30px rgba(10, 20, 60, 0.45) !important;
+}
+
+.ct-review-frame {
+  position: absolute;
+  top: 64px;
+  left: 64px;
+  width: 1100px;
+  height: 640px;
+}
+
+/* ─── CLI ─────────────────────────────────────────────────────────── */
+
+.ct-cli-tile {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  column-gap: 64px;
+  padding: 120px var(--ct-pad);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 22px 22px;
+  background-position: 11px 11px;
+  background-color: #111112;
+}
+
+.ct-cli-head {
+  grid-column: 1;
+  margin-bottom: 40px;
+}
+
+.ct-cli {
+  display: contents;
+}
+
+.ct-cli-list {
+  grid-column: 1;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ct-cli-list button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  color: var(--ct-gray);
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+
+.ct-cli-list button:hover,
+.ct-cli-list li.is-open button {
+  color: var(--ct-ink);
+}
+
+.ct-cli-list svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  transition: transform 200ms ease;
+}
+
+.ct-cli-list li.is-open svg {
+  transform: rotate(90deg);
+}
+
+.ct-cli-code {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 260ms ease;
+}
+
+.ct-cli-list li.is-open .ct-cli-code {
+  grid-template-rows: 1fr;
+}
+
+.ct-cli-code code {
+  display: block;
+  overflow: hidden;
+  min-height: 0;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #d9d9de;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 0 14px;
+  margin: 0 0 0 26px;
+  transition: padding 260ms ease, margin 260ms ease;
+}
+
+.ct-cli-list li:not(.is-open) .ct-cli-code code {
+  visibility: hidden;
+}
+
+.ct-cli-list li.is-open .ct-cli-code code {
+  border-color: rgba(255, 255, 255, 0.08);
+  padding: 10px 14px;
+  margin: 2px 0 10px 26px;
+}
+
+.ct-cli-bin {
+  color: var(--color-accent);
+}
+
+.ct-cli-term {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  position: relative;
+  min-height: 460px;
+}
+
+.ct-cli-foot {
+  grid-column: 1;
+  margin-top: 36px;
+}
+
+.ct-cli-links {
+  grid-column: 1;
+  margin-top: 22px;
+}
+
+/* ─── Agents ──────────────────────────────────────────────────────── */
+
+.ct-agent-list {
+  list-style: none;
+  margin: 0;
+  padding: 24px 0 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ct-agent-list a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 26px 8px 20px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  color: var(--ct-gray);
+  transition: background 150ms ease, color 150ms ease;
+}
+
+.ct-agent-list a:hover {
+  background: var(--ct-quiet);
+  color: var(--ct-ink);
+}
+
+.ct-agent-list img {
+  width: 44px;
+  height: 44px;
+}
+
+
+/* ─── Closing ─────────────────────────────────────────────────────── */
+
+.ct-closing {
+  min-height: 620px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.ct-closing-board {
+  padding: 0;
+  min-height: 620px;
+}
+
+.ct-closing-board > div {
+  position: absolute;
+  top: 72px;
+  left: 64px;
+  width: 980px;
+  height: 640px;
+}
+
+.ct-closing-board .glass-bevel {
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.1),
+    0 18px 40px -8px rgba(10, 20, 60, 0.3),
+    0 60px 100px -30px rgba(10, 20, 60, 0.45) !important;
+}
+
+/* ─── Footer ──────────────────────────────────────────────────────── */
+
+.ct-foot {
+  display: flex;
+  justify-content: space-between;
+  padding: 26px calc(var(--ct-gap) + 58px) 40px;
+  font-size: 13px;
+  color: var(--ct-gray);
+}
+
+.ct-foot nav {
+  display: flex;
+  gap: 22px;
+}
+
+.ct-foot a:hover {
+  color: var(--ct-ink);
+}
+
+/* ─── Motion ──────────────────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-plane,
+  .ct-puck--accent .status-dot-fill,
+  .ct-puck--turn > :first-child,
+  .ct-puck-then {
+    animation: none;
+  }
+}
+
+/* ─── Narrow ──────────────────────────────────────────────────────── */
+
+@media (max-width: 1100px) {
+  :root {
+    --ct-pad: 44px;
+  }
+  .ct-span-3,
+  .ct-span-4,
+  .ct-span-5,
+  .ct-span-6,
+  .ct-span-7,
+  .ct-span-8 {
+    grid-column: span 6;
+  }
+  .ct-hero-copy {
+    grid-column: span 12;
+    height: auto;
+    min-height: 520px;
+  }
+  .ct-hero-window {
+    grid-column: span 8;
+  }
+  .ct-hero-board {
+    grid-column: span 4;
+  }
+  .ct-cli-tile {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ct-cli-term {
+    grid-column: 1;
+    grid-row: auto;
+    margin-top: 36px;
+  }
+}
+
+@media (max-width: 760px) {
+  :root {
+    --ct-pad: 26px;
+    --ct-radius: 12px;
+  }
+  .ct-grid > * {
+    grid-column: span 12 !important;
+  }
+  .ct-bar {
+    padding: 0 18px;
+  }
+  .ct-bar nav a:not(.ct-pill) {
+    display: none;
+  }
+  .ct-hero-copy {
+    min-height: 0;
+    padding-top: 120px;
+  }
+  .ct-hero-window {
+    height: 440px;
+  }
+  .ct-hero-window-tilt {
+    top: 40px;
+    left: 26px;
+    transform: scale(0.42) rotateY(-9deg) rotateX(3deg);
+  }
+  .ct-hero-board {
+    display: none;
+  }
+  .ct-macro {
+    height: 640px;
+  }
+  .ct-macro-copy {
+    font-size: 17px;
+    right: var(--ct-pad);
+  }
+  .ct-copy--lg {
+    font-size: 17px;
+  }
+  .ct-plane {
+    top: 36%;
+    left: -46%;
+    transform: rotateX(54deg) rotateZ(-31deg) scale(1.45);
+  }
+  .ct-small,
+  .ct-text {
+    min-height: 0;
+    padding: var(--ct-pad);
+  }
+  .ct-points {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ct-build-macro,
+  .ct-follow,
+  .ct-review {
+    min-height: 420px;
+  }
+  .ct-build-plane {
+    transform: rotateX(28deg) rotateY(-16deg) rotateZ(-7deg) scale(0.62);
+    left: 6%;
+  }
+  .ct-vignette > * {
+    zoom: 0.62;
+  }
+  .ct-closing-board > div {
+    top: 26px;
+    left: 26px;
+  }
+  .ct-follow-frame,
+  .ct-review-frame {
+    top: 26px;
+    left: 26px;
+    transform: scale(0.62);
+    transform-origin: 0 0;
+  }
+  .ct-cli-tile {
+    padding: 56px var(--ct-pad);
+  }
+  .ct-cli-code code {
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .ct-agent-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ct-foot {
+    flex-direction: column;
+    gap: 14px;
+    padding: 24px 32px 40px;
+  }
+}

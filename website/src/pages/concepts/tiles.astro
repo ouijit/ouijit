@@ -1,0 +1,231 @@
+---
+import iosevkaExtended from '../../../../src/assets/fonts/iosevka-extended-regular.woff2?url';
+import appleLogo from '@phosphor-icons/core/assets/regular/apple-logo.svg?raw';
+import linuxLogo from '@phosphor-icons/core/assets/regular/linux-logo.svg?raw';
+import arrowDown from '@phosphor-icons/core/assets/bold/arrow-down-bold.svg?raw';
+import webhooks from '@phosphor-icons/core/assets/regular/webhooks-logo.svg?raw';
+import shieldCheck from '@phosphor-icons/core/assets/regular/shield-check.svg?raw';
+import HomeDemoScene from '../../components/demo/HomeDemoScene.tsx';
+import { PaletteMock, HooksMock, ResumeMock, SandboxMock, TerminalToggleMock } from '../../components/demo/ExtrasMocks';
+import Showpiece from '../../components/concepts/tiles/Showpiece.astro';
+import { BoardPanel } from '../../components/concepts/tiles/PuckBoard';
+import {
+  ChatVignette,
+  IssueVignette,
+  ComposerVignette,
+  TerminalStack,
+  FollowScene,
+  DiffScene,
+} from '../../components/concepts/tiles/Media';
+import CliTile from '../../components/concepts/tiles/CliTile';
+import { darkScopeCss } from '../../components/concepts/tiles/darkScope';
+import '../../styles/global.css';
+import '../../styles/marketing.css';
+import '../../styles/concepts/tiles.css';
+
+const DMG = 'https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-arm64.dmg';
+const inner = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)?.[1] ?? '';
+
+const AGENTS = [
+  { name: 'Claude Code', logo: '/assets/agents/claude-code.svg', href: 'https://claude.com/claude-code' },
+  { name: 'Codex', logo: '/assets/agents/codex.svg', href: 'https://github.com/openai/codex' },
+  { name: 'Pi', logo: '/assets/agents/pi.svg', href: 'https://pi.dev' },
+  { name: 'OpenCode', logo: '/assets/agents/opencode.svg', href: 'https://opencode.ai' },
+];
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>Ouijit · Command coding agents on your terms</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="icon" type="image/png" href="/assets/favicon.png" />
+  <link rel="preload" href={iosevkaExtended} as="font" type="font/woff2" crossorigin />
+  <script is:inline>
+    (() => {
+      const q = window.matchMedia('(prefers-color-scheme: light)');
+      const apply = () => (document.documentElement.dataset.theme = q.matches ? 'light' : 'dark');
+      apply();
+      q.addEventListener('change', apply);
+    })();
+  </script>
+  <style set:html={darkScopeCss('.ct-dark')}></style>
+</head>
+<body class="ct-body">
+  <header class="ct-bar" data-bar>
+    <a class="ct-bar-logo" href="/"><img src="/assets/ouijit-app-icon.png" alt="" width="22" height="22" />Ouijit</a>
+    <nav>
+      <a href="/docs/">Docs</a>
+      <a href="/changelog/">Changelog</a>
+      <a href="https://github.com/ouijit/ouijit">GitHub</a>
+      <a class="ct-pill ct-pill--ink ct-pill--sm" href={DMG}>Download</a>
+    </nav>
+  </header>
+
+  <main class="ct-grid">
+    <!-- Hero -->
+    <section class="ct-tile ct-span-3 ct-hero-copy">
+      <img class="ct-app-icon" src="/assets/ouijit-app-icon.png" alt="Ouijit" width="64" height="64" />
+      <h1 class="ct-h1">Command coding agents <span>on your terms.</span></h1>
+      <div class="ct-actions">
+        <a class="ct-pill ct-pill--ink" href={DMG}>
+          <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download
+        </a>
+        <a class="ct-pill ct-pill--quiet" href="/docs/">Docs</a>
+      </div>
+      <p class="ct-fine">Free and open source. No account, no sign-in, no telemetry.</p>
+      <div class="ct-platforms">
+        <a href={DMG} title="macOS, Apple Silicon"><svg viewBox="0 0 256 256" fill="currentColor" set:html={inner(appleLogo)} /></a>
+        <a href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-linux-x64.zip" title="Linux x64"><svg viewBox="0 0 256 256" fill="currentColor" set:html={inner(linuxLogo)} /></a>
+      </div>
+    </section>
+
+    <section class="ct-tile ct-span-6 ct-wall ct-hero-window">
+      <div class="ct-hero-window-tilt">
+        <HomeDemoScene client:load />
+      </div>
+    </section>
+
+    <section class="ct-tile ct-span-3 ct-wall ct-hero-board" aria-hidden="true">
+      <div class="ct-hero-board-panel"><BoardPanel columns={[1]} /></div>
+    </section>
+
+    <!-- Plan: the showpiece -->
+    <Showpiece
+      lead="A task and terminal manager for running coding agents in parallel."
+      rest="Each task gets its own git worktree and a chat or terminal, and Chat runs the board from a conversation."
+    />
+
+    <!-- Plan: where tasks come from -->
+    <section class="ct-tile ct-span-4 ct-small">
+      <div class="ct-vignette" aria-hidden="true"><ChatVignette /></div>
+      <p class="ct-copy"><strong>Hand it to Chat.</strong> Talk through the work and Chat creates the tasks, across your projects.</p>
+    </section>
+    <section class="ct-tile ct-span-4 ct-small">
+      <div class="ct-vignette" aria-hidden="true"><IssueVignette /></div>
+      <p class="ct-copy"><strong>Pull from GitHub or Linear.</strong> Turn any open issue into a task on the board with one click.</p>
+    </section>
+    <section class="ct-tile ct-span-4 ct-small">
+      <div class="ct-vignette" aria-hidden="true"><ComposerVignette /></div>
+      <p class="ct-copy"><strong>On the fly.</strong> ⌘N opens the composer from anywhere in the app.</p>
+    </section>
+
+    <!-- Build -->
+    <section class="ct-tile ct-span-6 ct-wall ct-wall--soft ct-build-macro" aria-hidden="true">
+      <div class="ct-build-plane"><TerminalStack /></div>
+      <div class="ct-build-light"></div>
+      <div class="ct-grain ct-grain--soft"></div>
+    </section>
+    <section class="ct-tile ct-span-6 ct-text">
+      <p class="ct-copy ct-copy--lg"><strong>Build in parallel.</strong> Starting a task cuts it a git worktree and a branch, so agents never work in each other's files.</p>
+      <div class="ct-points">
+        <div>
+          <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(webhooks)} />
+          <p><strong>Run your workflow on every move.</strong> A hook can run a script and message the task's agent as it changes column, with the task's details filled in.</p>
+        </div>
+        <div>
+          <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(shieldCheck)} />
+          <p><strong>Run agents full auto.</strong> Turn permission checks off inside a sandbox that holds the agent to its worktree. The rest of your machine is out of reach.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Follow -->
+    <section class="ct-tile ct-span-5 ct-text">
+      <p class="ct-copy ct-copy--lg"><strong>Follow from one place.</strong> Chat follows every task it starts. When one finishes a turn or is waiting on you, Chat tells you what changed, so you can leave the tabs alone.</p>
+      <div class="ct-points ct-points--stack">
+        <p><strong>Approve what leaves the sandbox.</strong> An agent that needs a command run outside its sandbox shows you the exact command in the chat and waits.</p>
+        <p><strong>Talk to any task directly.</strong> Every task is its own chat with its agent. Open one to change course, or switch it to a terminal running the agent’s own CLI.</p>
+      </div>
+    </section>
+    <section class="ct-tile ct-span-7 ct-wall ct-follow" aria-hidden="true">
+      <div class="ct-follow-frame"><FollowScene client:visible /></div>
+    </section>
+
+    <!-- Review -->
+    <section class="ct-tile ct-span-8 ct-wall ct-review" aria-hidden="true">
+      <div class="ct-review-frame"><DiffScene client:visible /></div>
+    </section>
+    <section class="ct-tile ct-span-4 ct-text">
+      <p class="ct-copy ct-copy--lg"><strong>Review in depth.</strong> Files that change often and are complicated are marked as hotspots on the diff you’re reviewing, read from the repository’s own history.</p>
+      <div class="ct-points ct-points--stack">
+        <p><strong>View diffs and PRs through a new lens.</strong> Keep an instruction like ‘lead with the decision, mechanical churn last’, and an agent regroups any diff into named parts.</p>
+      </div>
+    </section>
+
+    <!-- Power tools -->
+    <section class="ct-tile ct-span-4 ct-small">
+      <div class="ct-vignette" aria-hidden="true"><PaletteMock /></div>
+      <p class="ct-copy"><strong>Find anything with ⌘K.</strong> Tasks, chats, projects and pull requests, ranked by how often you come back to them.</p>
+    </section>
+    <section class="ct-tile ct-span-4 ct-small">
+      <div class="ct-vignette" aria-hidden="true"><HooksMock /></div>
+      <p class="ct-copy"><strong>Start, continue, review, done.</strong> Each can run a script and message the task's agent, task context included.</p>
+    </section>
+    <section class="ct-tile ct-span-4 ct-small">
+      <div class="ct-vignette" aria-hidden="true"><ResumeMock /></div>
+      <p class="ct-copy"><strong>Reopen where you left off.</strong> Chats and terminals come back in their worktrees, panels included.</p>
+    </section>
+
+    <!-- CLI -->
+    <section class="ct-tile ct-span-12 ct-tile--dark ct-dark ct-cli-tile">
+      <div class="ct-cli-head">
+        <h2 class="ct-h2">Drive the app <span>with the CLI</span></h2>
+      </div>
+      <CliTile client:visible />
+      <p class="ct-copy ct-cli-foot">The <code>ouijit</code> CLI is on the PATH in every terminal the app opens, sandboxed ones included. Tasks, tags, hooks, scripts, drafts, themes, as commands with JSON out.</p>
+      <div class="ct-cli-links">
+        <a class="ct-pill ct-pill--quiet" href="/docs/cli/">CLI reference →</a>
+      </div>
+    </section>
+
+    <!-- Sandbox and harnesses -->
+    <section class="ct-tile ct-span-6 ct-small ct-sandbox">
+      <div class="ct-vignette ct-vignette--stack" aria-hidden="true">
+        <SandboxMock />
+        <TerminalToggleMock />
+      </div>
+      <p class="ct-copy ct-copy--lg"><strong>Agents, sandboxed.</strong> Run an agent with its permission checks off, held to its worktree by Seatbelt or Landlock. <a href="/sandbox/">How the sandbox works</a></p>
+    </section>
+    <section class="ct-tile ct-span-6 ct-small ct-agents">
+      <ul class="ct-agent-list">
+        {AGENTS.map((a) => (
+          <li><a href={a.href}><img src={a.logo} alt="" width="40" height="40" /><span>{a.name}</span></a></li>
+        ))}
+      </ul>
+      <p class="ct-copy ct-copy--lg"><strong>Supported harnesses.</strong> Claude Code, Codex, Pi and OpenCode, and any ACP agent in chats. To request support for another harness, <a href="https://github.com/ouijit/ouijit/issues/new">open an issue</a>.</p>
+    </section>
+
+    <!-- Closing -->
+    <section class="ct-tile ct-span-5 ct-closing">
+      <img class="ct-app-icon" src="/assets/ouijit-app-icon.png" alt="" width="64" height="64" />
+      <h2 class="ct-h1">Start commanding.</h2>
+      <div class="ct-actions">
+        <a class="ct-pill ct-pill--ink" href={DMG}>
+          <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download for macOS
+        </a>
+        <a class="ct-pill ct-pill--quiet" href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-x64.dmg">Intel</a>
+        <a class="ct-pill ct-pill--quiet" href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-linux-x64.zip">Linux</a>
+      </div>
+      <p class="ct-fine">Free and open source. No account, no sign-in, no telemetry. <a href="/docs/">Read the docs</a> or the source on <a href="https://github.com/ouijit/ouijit">GitHub</a>.</p>
+    </section>
+    <section class="ct-tile ct-span-7 ct-wall ct-closing-board" aria-hidden="true">
+      <div><BoardPanel columns={[0, 1, 2]} /></div>
+    </section>
+  </main>
+
+  <footer class="ct-foot">
+    <span>© Ouijit</span>
+    <nav><a href="/docs/">Docs</a><a href="/changelog/">Changelog</a><a href="/writing/">Writing</a><a href="https://github.com/ouijit/ouijit">GitHub</a></nav>
+  </footer>
+
+  <script>
+    const bar = document.querySelector<HTMLElement>('[data-bar]');
+    const onScroll = () => bar?.classList.toggle('is-shown', window.scrollY > window.innerHeight * 0.7);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+  </script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+---
+import { PuckBoard } from './PuckBoard';
+
+interface Props {
+  lead: string;
+  rest: string;
+}
+const { lead, rest } = Astro.props;
+
+/* Nearest to farthest focus: each layer is the same plane, blurred more and
+   masked to the bands further from the focal one. */
+const LAYERS = ['far', 'near', 'focus'] as const;
+---
+<section class="ct-tile ct-tile--dark ct-dark ct-macro ct-span-12">
+  <div class="ct-macro-stage" aria-hidden="true">
+    {LAYERS.map((layer) => (
+      <div class:list={['ct-dof', `ct-dof--${layer}`]}>
+        <div class="ct-plane">
+          <div class="ct-plane-surface">
+            <div class="ct-plane-lights"><span></span><span></span><span></span></div>
+            <PuckBoard />
+          </div>
+        </div>
+      </div>
+    ))}
+    <div class="ct-macro-light"></div>
+    <div class="ct-grain"></div>
+  </div>
+  <p class="ct-macro-copy ct-copy"><strong>{lead}</strong> {rest}</p>
+</section>
