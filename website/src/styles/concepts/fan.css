@@ -256,3 +256,19 @@
 .ct-fan .ct-fan-dot.is-reset * {
   animation: none !important;
 }
+
+/* ─── Agents ─── */
+
+/* Each logo is used as a mask over the page's gray, so all four are the one
+   flat tone the source icons are. Codex and OpenCode use single-shape copies
+   of their marks, without the app-icon tile behind them. */
+.ct-fan-agent {
+  position: absolute;
+  left: calc(1.9 * var(--pitch) - 11.5px);
+  top: calc(var(--y) * var(--pitch) - 11.5px);
+  width: 23px;
+  height: 23px;
+  background-color: var(--ct-gray);
+  -webkit-mask: var(--logo) center / contain no-repeat;
+  mask: var(--logo) center / contain no-repeat;
+}

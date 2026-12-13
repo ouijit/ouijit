@@ -4,6 +4,15 @@ import linearSvg from '../../../../public/assets/trackers/linear.svg?raw';
 import githubSvg from '../../../../public/assets/trackers/github.svg?raw';
 import { StatusDot } from '../../../ouijit-ui/components/terminal/StatusDot';
 
+/* The agents a task can run: a second column in the lane, between the
+   sources and the field, staggered against them. A task passes through one. */
+const AGENTS = [
+  { name: 'Claude Code', y: 2.4, logo: '/assets/agents/claude-code.svg' },
+  { name: 'Codex', y: 4.8, logo: '/assets/agents/codex-mono.svg' },
+  { name: 'Pi', y: 7.2, logo: '/assets/agents/pi.svg' },
+  { name: 'OpenCode', y: 9.6, logo: '/assets/agents/opencode-mono.svg' },
+];
+
 /* One request fans down into tasks, three to a project, then every task fans
    out into parallel work: rows start a beat apart so the leading edge sweeps
    down and right. Each dot runs the app's own indicators in turn, setting up,
@@ -79,14 +88,13 @@ for (let r = 0; r < ROWS; r++) {
 <section class="glass-bevel relative border border-bezel ct-tile ct-span-12 ct-fan" data-fan>
   <div class="ct-fan-copy">
     <p class="ct-copy ct-copy--lg"><strong>Plan and build at scale.</strong> Tell Chat what you want done and it creates the tasks, across all your projects. Each task starts in its own git worktree and branch, so agents work side by side without touching each other's files.</p>
-    <div class="ct-points ct-points--stack">
-      <p><strong>Pull from GitHub or Linear.</strong> Turn any open issue into a task on the board with one click.</p>
-      <p><strong>On the fly.</strong> ⌘N opens the composer from anywhere in the app.</p>
-    </div>
   </div>
   <div class="ct-fan-stage" aria-hidden="true">
     {SOURCES.map((src) => (
       <svg class="ct-fan-source" data-source={src.key} style={`--y: ${src.y}`} viewBox={src.view} fill="currentColor" set:html={innerSvg(src.svg)} />
+    ))}
+    {AGENTS.map((a) => (
+      <span class="ct-fan-agent" data-agent={a.name} style={`--y: ${a.y}; --logo: url(${a.logo})`}></span>
     ))}
   <div class="ct-fan-field">
     {cells.map((cell) => (
@@ -105,8 +113,8 @@ for (let r = 0; r < ROWS; r++) {
 </section>
 
 <script>
-  /* Sources kick off dots as fresh tasks: a mote runs from an icon to a dot,
-     which then replays its own sequence. Busy while the fan fills, calm once
+  /* Sources kick off dots as fresh tasks: a mote runs from a source to an
+     agent, then on from the agent to a dot, which replays its own sequence. Busy while the fan fills, calm once
      it has settled. */
   const BUSY_UNTIL = 5200;
   const CALM_FROM = 9000;
@@ -190,7 +198,7 @@ for (let r = 0; r < ROWS; r++) {
     mote.className = 'ct-fan-mote';
     stage.append(mote);
     from.animate([{ opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }], { duration: 360, easing: 'ease-out' });
-    mote.animate(frames, { duration: 500 + Math.min(1, dist / 900) * 400, easing: 'cubic-bezier(0.45, 0, 0.35, 1)' }).onfinish = () => {
+    mote.animate(frames, { duration: dist < 140 ? 260 : 500 + Math.min(1, dist / 900) * 400, easing: 'cubic-bezier(0.45, 0, 0.35, 1)' }).onfinish = () => {
       mote.remove();
       landed();
     };
@@ -199,6 +207,7 @@ for (let r = 0; r < ROWS; r++) {
   document.querySelectorAll<HTMLElement>('[data-fan]').forEach((tile) => {
     const stage = tile.querySelector<HTMLElement>('.ct-fan-stage')!;
     const sources = [...tile.querySelectorAll('[data-source]')];
+    const agents = [...tile.querySelectorAll('[data-agent]')];
     const dots = [...tile.querySelectorAll<HTMLElement>('.ct-fan-dot')];
     const random = seeded(0x0f1a);
     const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -227,10 +236,13 @@ for (let r = 0; r < ROWS; r++) {
         const dot = pool[Math.floor(random() * pool.length)];
         busyDots.add(dot);
         flying++;
-        fly(stage, sources[s], dot, () => {
-          flying--;
-          window.setTimeout(() => busyDots.delete(dot), restart(dot, random));
-        });
+        const agent = agents[Math.floor(random() * agents.length)];
+        fly(stage, sources[s], agent, () =>
+          fly(stage, agent, dot, () => {
+            flying--;
+            window.setTimeout(() => busyDots.delete(dot), restart(dot, random));
+          }),
+        );
       }
       schedule(gap);
     };
