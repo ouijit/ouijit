@@ -69,8 +69,6 @@ for (let r = 0; r < ROWS; r++) {
     cells.push({
       r,
       c,
-      /* About one task in four runs sandboxed, and wears the app's sandbox ring. */
-      sandboxed: jitter(r + 53, c + 29) < 0.25,
       cls: [`ct-fan-in-${narrowest}`, ...stay.map((n) => `ct-fan-stay-${n}`)],
       style: [
         `grid-area: ${r + 1} / ${c + 1}`,
@@ -108,8 +106,8 @@ for (let r = 0; r < ROWS; r++) {
             class="w-2 h-2 rounded-full bg-transparent border-[1.5px] border-ink/30 border-t-ink/80 shrink-0"
           ></span>
         </span>
-        <span class="ct-fan-think"><StatusDot status="thinking" sandboxed={cell.sandboxed} /></span>
-        <span class="ct-fan-done"><StatusDot status="ready" unread sandboxed={cell.sandboxed} /></span>
+        <span class="ct-fan-think"><StatusDot status="thinking" /></span>
+        <span class="ct-fan-done"><StatusDot status="ready" unread /></span>
       </span>
     ))}
   </div>
