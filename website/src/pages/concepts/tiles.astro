@@ -11,14 +11,13 @@ import { PlanColumn, TerminalStack, FollowScene, SandboxScene } from '../../comp
 import { PaletteWide } from '../../components/concepts/tiles/Palette';
 import ReviewPlate from '../../components/concepts/tiles/ReviewPlate.astro';
 import Badge from '../../components/concepts/tiles/Badge.astro';
-import HeroVariant from '../../components/concepts/tiles/HeroVariant.astro';
-import HeroCycler from '../../components/concepts/tiles/HeroCycler.astro';
+import Hero from '../../components/concepts/tiles/Hero.astro';
 import CliTile from '../../components/concepts/tiles/CliTile';
 import { darkScopeCss } from '../../components/concepts/tiles/darkScope';
 import '../../styles/global.css';
 import '../../styles/marketing.css';
 import '../../styles/concepts/tiles.css';
-import '../../styles/concepts/hero-variants.css';
+import '../../styles/concepts/hero.css';
 
 const DMG = 'https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-arm64.dmg';
 const inner = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)?.[1] ?? '';
@@ -51,9 +50,6 @@ const TRACKERS = [
       const apply = () => (document.documentElement.dataset.theme = q.matches ? 'light' : 'dark');
       apply();
       q.addEventListener('change', apply);
-      const params = new URLSearchParams(location.search);
-      const hero = params.get('hero');
-      if (hero && hero !== 'e') document.documentElement.dataset.hero = hero;
     })();
   </script>
   <style set:html={darkScopeCss(":root[data-theme='dark'] .ct-dark")}></style>
@@ -88,7 +84,7 @@ const TRACKERS = [
       </div>
     </section>
 
-    <HeroVariant letter="e" />
+    <Hero />
 
     <!-- Plan: the showpiece -->
     <Showpiece copy="Each task gets its own git worktree and a chat or terminal, and Chat runs the board from a conversation." />
@@ -219,6 +215,5 @@ const TRACKERS = [
     window.addEventListener('scroll', onScroll, { passive: true });
     onScroll();
   </script>
-  <HeroCycler />
 </body>
 </html>

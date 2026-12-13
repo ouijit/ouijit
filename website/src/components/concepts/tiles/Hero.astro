@@ -1,0 +1,51 @@
+---
+import HomeDemoScene from '../../demo/HomeDemoScene.tsx';
+import { DeskWash } from '../../demo/DeskWash';
+---
+<section
+  class="glass-bevel relative border border-bezel ct-tile ct-recess ct-span-6 ct-hv desk-wash desk-wash--prism"
+  data-hero
+  data-state="e"
+  data-edge="e"
+  aria-hidden="true"
+>
+  <DeskWash />
+  <div class="ct-hv-sweep ct-hv-sweep--wash"><DeskWash /></div>
+  <div class="ct-hv-cam">
+    <div class="ct-hv-obj">
+      <div class="ct-hv-window"><HomeDemoScene /></div>
+    </div>
+  </div>
+  <div class="ct-hv-light"></div>
+  <div class="ct-hv-sweep ct-hv-light ct-hv-light--m"></div>
+</section>
+
+<script is:inline>
+  (() => {
+    const hero = document.currentScript.previousElementSibling;
+    const SWEEP_MS = 820;
+    let settle = 0;
+
+    const set = (state, animate) => {
+      hero.classList.toggle('is-instant', !animate);
+      hero.dataset.state = state;
+      clearTimeout(settle);
+      settle = setTimeout(() => (hero.dataset.edge = state), animate ? SWEEP_MS : 0);
+    };
+
+    if (new URLSearchParams(location.search).get('hero') === 'm') set('m', false);
+
+    hero.addEventListener('click', (e) => {
+      const r = hero.getBoundingClientRect();
+      const at = hero.dataset.state === hero.dataset.edge;
+      if (at) {
+        const x = e.clientX - r.left;
+        const y = e.clientY - r.top;
+        hero.style.setProperty('--sx', `${x}px`);
+        hero.style.setProperty('--sy', `${y}px`);
+        hero.style.setProperty('--reach', `${Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y))}px`);
+      }
+      set(hero.dataset.state === 'e' ? 'm' : 'e', !matchMedia('(prefers-reduced-motion: reduce)').matches);
+    });
+  })();
+</script>
