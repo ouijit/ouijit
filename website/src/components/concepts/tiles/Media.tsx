@@ -87,6 +87,37 @@ export function FollowScene() {
     }
   }, [beat]);
 
+  /* When the ask arrives, the task list folds to its count so the ask has the
+     floor. The list keeps its own open state, so the fold is its own button,
+     pressed once the box has eased down to its folded height. */
+  useLayoutEffect(() => {
+    if (beat < BEATS.length) return;
+    const button = root.current?.querySelector<HTMLButtonElement>(
+      '[aria-label="Following"] > button[aria-expanded="true"]',
+    );
+    const box = button?.parentElement;
+    if (!button || !box) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return button.click();
+    const folded =
+      button.offsetHeight + box.offsetHeight - box.clientHeight + 2 * parseFloat(getComputedStyle(box).paddingTop);
+    const fold = box.animate(
+      [
+        { height: `${box.offsetHeight}px`, overflow: 'hidden' },
+        { height: `${folded}px`, overflow: 'hidden' },
+      ],
+      {
+        duration: 950,
+        easing: EASE,
+        fill: 'forwards',
+      },
+    );
+    fold.onfinish = () => {
+      button.click();
+      fold.cancel();
+    };
+    return () => fold.cancel();
+  }, [beat]);
+
   const following: FollowedFixture[] = FOLLOWED.map((n) => {
     const done = DONE_AT[n] !== undefined && beat >= DONE_AT[n];
     return {
