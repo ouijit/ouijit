@@ -2,9 +2,9 @@
 
 .ct-fan {
   display: grid;
-  /* The field starts on the page's own column line, the one the Follow
-     screen below starts on (five of twelve), and runs to the card's edge. */
-  --fan-copy: calc((100% + 2 * var(--ct-pad) + var(--ct-gap)) * 5 / 12 - var(--ct-pad));
+  /* The field starts on the page's own column line, the one the hero
+     screen above starts on (six of twelve), and runs to the card's edge. */
+  --fan-copy: calc((100% + 2 * var(--ct-pad) + var(--ct-gap)) * 6 / 12 - var(--ct-pad));
   grid-template-columns: var(--fan-copy) minmax(0, 1fr);
   align-items: center;
   gap: 56px 0;
@@ -27,7 +27,7 @@
   padding-left: calc(var(--lane) * var(--pitch));
   /* The pitch fills that span, so the field grows with the card; the dots
      and logos step up with it on wide screens (--big). */
-  --fan-span: calc(100cqw - ((100cqw + 2 * var(--ct-pad) + var(--ct-gap)) * 5 / 12 - var(--ct-pad)));
+  --fan-span: calc(100cqw - ((100cqw + 2 * var(--ct-pad) + var(--ct-gap)) * 6 / 12 - var(--ct-pad)));
   --pitch: min(76px, (var(--fan-span) - 10px) / 20.85);
   --big: 1;
   justify-self: start;
