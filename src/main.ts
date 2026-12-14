@@ -24,6 +24,7 @@ import type { IpcInvokeContract } from './ipc/contract';
 import type { CaptureShotRequest } from './capture/types';
 import type { HealthStatus } from './healthCheck';
 import type { NonoProfile } from './sandbox/types';
+import type { LaunchTimes } from './types';
 import { OuidClient } from './ouid/client';
 import {
   bootstrapJob,
@@ -192,6 +193,7 @@ function repoRoot(from: string): string | undefined {
  */
 const APP_CHANNELS = new Set<keyof IpcInvokeContract>([
   'window:zoom',
+  'app:ouid-ready',
   'open-project',
   'open-in-finder',
   'open-external',
@@ -406,15 +408,26 @@ function startApp(): void {
    * propagates here without touching the fallback constants. 'system' can't
    * trust the mirror: the OS appearance may have changed since the last run.
    */
+  const systemBackground = () => (nativeTheme.shouldUseDarkColors ? DARK_WINDOW_BACKGROUND : LIGHT_WINDOW_BACKGROUND);
+  // Kept beside ouid's settings so a window opened before ouid answers already has the theme's color.
+  const backgroundCache = path.join(userData, 'window-background');
   const resolveWindowBackgroundColor = async (): Promise<string> => {
-    const preference = (await settings.get(THEME_PREFERENCE_KEY)) ?? 'system';
-    if (preference !== 'system') {
-      const stored = await settings.get(WINDOW_BACKGROUND_KEY);
-      if (stored && isWindowBackgroundColor(stored)) return stored;
+    if (!client.hello) {
+      const cached = fs.existsSync(backgroundCache) ? fs.readFileSync(backgroundCache, 'utf8') : '';
+      return isWindowBackgroundColor(cached) ? cached : systemBackground();
     }
-    if (preference === 'dark') return DARK_WINDOW_BACKGROUND;
-    if (preference === 'light') return LIGHT_WINDOW_BACKGROUND;
-    return nativeTheme.shouldUseDarkColors ? DARK_WINDOW_BACKGROUND : LIGHT_WINDOW_BACKGROUND;
+    const preference = (await settings.get(THEME_PREFERENCE_KEY)) ?? 'system';
+    const stored = preference === 'system' ? undefined : await settings.get(WINDOW_BACKGROUND_KEY);
+    const color =
+      stored && isWindowBackgroundColor(stored)
+        ? stored
+        : preference === 'dark'
+          ? DARK_WINDOW_BACKGROUND
+          : preference === 'light'
+            ? LIGHT_WINDOW_BACKGROUND
+            : systemBackground();
+    fs.writeFileSync(backgroundCache, preference === 'system' ? '' : color);
+    return color;
   };
 
   const createWindow = async (): Promise<BrowserWindow> => {
@@ -558,6 +571,7 @@ function startApp(): void {
     appHandle('window:zoom', (direction) => {
       if (mainWindow) zoomWindow(mainWindow, direction);
     });
+    appHandle('app:ouid-ready', () => ouidReady);
     // Finder (or the desktop's file manager) is the handler for a directory.
     // openPath answers with an error string, a deleted worktree being the usual one.
     const reveal = async (target: string) => {
@@ -635,7 +649,26 @@ function startApp(): void {
     });
   }
 
+  let ouidReady: Promise<LaunchTimes> = new Promise(() => undefined);
+  async function waitForOuid(appReadyAt: number): Promise<LaunchTimes> {
+    for (;;) {
+      try {
+        await client.ready();
+        break;
+      } catch (error) {
+        appLog.warn('still waiting for ouid', { error: String(error) });
+      }
+    }
+    return {
+      processStartAt: Math.round(performance.timeOrigin),
+      appReadyAt,
+      ouidStartAt: client.firstStartAt,
+      connectedAt: Date.now(),
+    };
+  }
+
   app.on('ready', async () => {
+    const appReadyAt = Date.now();
     log.initialize(); // Inject preload for renderer IPC bridge
     setLogger(createElectronLogAdapter(log));
     appLog.info('app ready', { version: app.getVersion(), userData });
@@ -657,20 +690,20 @@ function startApp(): void {
       if (!first && mainWindow) appPush(mainWindow, 'ouid:reconnected');
     });
     registerAppHandlers();
-    for (;;) {
-      try {
-        await client.ready();
-        break;
-      } catch (error) {
-        appLog.warn('still waiting for ouid', { error: String(error) });
-      }
-    }
-
     // A CLI task start reaches the renderer as a push, dropped if nothing is
     // listening yet, so e2e drivers get the API only once the renderer is.
     const rendererListening = new Promise<void>((resolve) => ipcMain.once('renderer:listening', () => resolve()));
 
+    // The window opens at once; the renderer waits on ouid itself, through app:ouid-ready.
+    ouidReady = waitForOuid(appReadyAt);
     mainWindow = await createWindow();
+    const launch = await ouidReady;
+    appLog.info('ouid ready', {
+      ms: launch.connectedAt - launch.processStartAt,
+      started: launch.ouidStartAt !== null,
+    });
+    const background = await resolveWindowBackgroundColor();
+    if (!mainWindow.isDestroyed()) mainWindow.setBackgroundColor(background);
 
     // Read by the e2e `chat` tests through electronApp.evaluate. `tokenFor`
     // lets a test call the API as a session, Chat say, without taking the

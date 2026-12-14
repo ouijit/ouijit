@@ -228,6 +228,15 @@ export type MachineStatus =
   | 'unsupported';
 
 /** `removed` false: the machine couldn't be reached, and nothing changed. */
+/** When this launch's app process reached each step, in ms since the epoch. */
+export interface LaunchTimes {
+  processStartAt: number;
+  appReadyAt: number;
+  /** When the app had to start ouid; null when one was already running. */
+  ouidStartAt: number | null;
+  connectedAt: number;
+}
+
 export interface MachineRemoval {
   removed: boolean;
   /** What Ouijit installed there was deleted, as it is unless the machine was forgotten unreached. */
@@ -782,6 +791,8 @@ export interface ElectronAPI {
   onZoom(callback: (direction: ZoomDirection, windowLevel: number) => void): () => void;
   /** Zoom the window, keeping each browser tab's own zoom on top of it. */
   zoomWindow(direction: ZoomDirection): Promise<void>;
+  /** Resolves once ouid answers and every other call can be made, however long that takes. */
+  whenOuidReady(): Promise<LaunchTimes>;
   /** Listen for app update availability (Linux only) */
   onUpdateAvailable(callback: (info: { version: string; url: string }) => void): () => void;
   /** Listen for a spawned shell that has no integration provider (fish/zsh/bash are integrated) */

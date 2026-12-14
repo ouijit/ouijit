@@ -21,6 +21,8 @@ export class OuidClient {
   private closed = false;
   private connectedOnce = false;
   private lastStart = 0;
+  /** When this app first had to start ouid, or null while it has found one running. */
+  firstStartAt: number | null = null;
 
   constructor(
     private readonly socketPath: string,
@@ -84,8 +86,11 @@ export class OuidClient {
           this.adopt(connection);
           return;
         } catch {
-          if (Date.now() - since > START_AFTER_MS && Date.now() - this.lastStart > 10_000) {
+          // Before the first connection none is coming back, so it starts at once; after one, launchd may be restarting it.
+          const startAfter = this.connectedOnce ? START_AFTER_MS : 0;
+          if (Date.now() - since >= startAfter && Date.now() - this.lastStart > 10_000) {
             this.lastStart = Date.now();
+            this.firstStartAt ??= this.lastStart;
             clientLog.info('starting ouid');
             await this.start().catch((error: unknown) =>
               clientLog.error('could not start ouid', { error: String(error) }),

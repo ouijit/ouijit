@@ -90,6 +90,7 @@ const mockApi = {
   onNavigate: vi.fn().mockReturnValue(() => {}),
   onZoom: vi.fn().mockReturnValue(() => {}),
   zoomWindow: vi.fn().mockResolvedValue(undefined),
+  whenOuidReady: vi.fn().mockResolvedValue({ processStartAt: 0, appReadyAt: 0, ouidStartAt: null, connectedAt: 0 }),
   getPathForFile: vi.fn().mockReturnValue(''),
   homePath: vi.fn().mockResolvedValue('/Users/test'),
   getDefaultProjectsFolder: vi.fn().mockResolvedValue('/Users/test/Ouijit'),

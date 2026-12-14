@@ -56,15 +56,24 @@ import type { ChatDelivery, ChatStartOptions } from './chat/startOptions';
 // These ensure channel names, argument types, and return types are all
 // checked against the IPC contract at compile time.
 
+// main binds ouid's channels once ouid answers, and the window opens before that: what is asked sooner waits, in order.
+let ouidAnswered = false;
+const ouidReady: Promise<import('./types').LaunchTimes> = ipcRenderer.invoke('app:ouid-ready').then((times) => {
+  ouidAnswered = true;
+  return times;
+});
+
 function typedInvoke<C extends keyof IpcInvokeContract>(
   channel: C,
   ...args: IpcInvokeContract[C]['args']
 ): Promise<IpcInvokeContract[C]['return']> {
-  return ipcRenderer.invoke(channel, ...args);
+  if (ouidAnswered) return ipcRenderer.invoke(channel, ...args);
+  return ouidReady.then(() => ipcRenderer.invoke(channel, ...args));
 }
 
 function typedSend<C extends keyof IpcSendContract>(channel: C, ...args: IpcSendContract[C]['args']): void {
-  ipcRenderer.send(channel, ...args);
+  if (ouidAnswered) ipcRenderer.send(channel, ...args);
+  else void ouidReady.then(() => ipcRenderer.send(channel, ...args));
 }
 
 function typedListen<C extends keyof IpcPushContract>(
@@ -319,6 +328,7 @@ contextBridge.exposeInMainWorld('api', {
   onZoom: (callback: (direction: import('./types').ZoomDirection, windowLevel: number) => void) =>
     typedListen('zoom', callback),
   zoomWindow: (direction: import('./types').ZoomDirection) => typedInvoke('window:zoom', direction),
+  whenOuidReady: () => ouidReady,
 
   agentHooks: {
     onStatus: (callback: (ptyId: string, status: string) => void) => typedListen('agent-hook-status', callback),

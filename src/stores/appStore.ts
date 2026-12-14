@@ -316,14 +316,15 @@ export const useAppStore = create<AppStore>()((set, get) => ({
     set({ viewByProject: { ...get().viewByProject, ...Object.fromEntries(views.map((v) => [v.projectPath, v])) } }),
 
   loadHomeRecents: async () => {
+    const tasksOf = (path: string) => window.api.task.getAll(path).catch(() => [] as TaskWithWorkspace[]);
     const projects = get().projects;
+    // A machine's projects wait on its ssh connection, so they come in as it answers rather than hold up the rest.
+    for (const project of projects.filter((p) => machineHostOf(p.path))) {
+      void tasksOf(project.path).then((tasks) => get().updateProjectTaskCache(project.path, tasks));
+    }
+    const local = projects.filter((p) => !machineHostOf(p.path));
     const results = await Promise.all(
-      projects.map((project) =>
-        window.api.task
-          .getAll(project.path)
-          .then((tasks) => ({ path: project.path, tasks }))
-          .catch(() => ({ path: project.path, tasks: [] as TaskWithWorkspace[] })),
-      ),
+      local.map(async (project) => ({ path: project.path, tasks: await tasksOf(project.path) })),
     );
     const cache: Record<string, TaskWithWorkspace[]> = { ...get().taskCacheByProject };
     for (const { path, tasks } of results) cache[path] = tasks;

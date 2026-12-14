@@ -305,6 +305,7 @@ export interface IpcInvokeContract {
   // ── Health ───────────────────────────────────────────────────────────
   'health:check': { args: []; return: HealthStatus };
   'window:zoom': { args: [direction: import('../types').ZoomDirection]; return: void };
+  'app:ouid-ready': { args: []; return: import('../types').LaunchTimes };
 
   // ── Sandbox (cross-provider) ─────────────────────────────────────────
   'sandbox:status': { args: [projectPath: string]; return: SandboxProviderStatus[] };

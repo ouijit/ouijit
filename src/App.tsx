@@ -41,6 +41,7 @@ import { listenForDecisions } from './services/decisions';
 import { installHookStatusListener } from './services/hookStatusListener';
 import { useUIStore, hydrateUIPreferences } from './stores/uiStore';
 import log from 'electron-log/renderer';
+import { launched, useLaunchStore, type LaunchState } from './stores/launchStore';
 
 const appLog = log.scope('app');
 
@@ -83,6 +84,30 @@ class ViewErrorBoundary extends Component<{ children: ReactNode }, { error: Erro
     }
     return this.props.children;
   }
+}
+
+/** What the window shows while launching, whatever the phase; it asks nothing of ouid. */
+export function Launching() {
+  return <div className="h-screen [-webkit-app-region:drag]" />;
+}
+
+/** The window until ouid answers: nothing in `children` may ask anything of it before then. */
+export function Launch({ children }: { children: ReactNode }) {
+  const connecting = useLaunchStore((s) => s.phase === 'connecting');
+  return connecting ? <Launching /> : children;
+}
+
+/** Each step's ms since the app process started. */
+function logLaunch(times: LaunchState['times']): void {
+  const since = (at: number | null | undefined) =>
+    at == null || !times.processStartAt ? null : at - times.processStartAt;
+  appLog.info('launched', {
+    appReady: since(times.appReadyAt),
+    ouidStarted: since(times.ouidStartAt),
+    rendererStart: since(times.rendererStartAt),
+    ouidConnected: since(times.connectedAt),
+    restored: since(times.restoredAt),
+  });
 }
 
 export function App() {
@@ -175,6 +200,7 @@ export function App() {
       if (restored) useAppStore.getState().select(restored);
 
       setInitialized(true);
+      logLaunch(launched());
     });
   }, []);
 
@@ -255,9 +281,7 @@ export function App() {
     [handleAddExisting, addFolder, finalizeAddedProject, handleCloneSelect],
   );
 
-  if (!initialized) {
-    return <div className="flex h-screen overflow-hidden" style={{ visibility: 'hidden' }} />;
-  }
+  if (!initialized) return <Launching />;
 
   return (
     <div className="flex h-screen overflow-hidden">

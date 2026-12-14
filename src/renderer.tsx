@@ -1,7 +1,8 @@
 import './tailwind.css';
 import '@xterm/xterm/css/xterm.css';
 import { createRoot } from 'react-dom/client';
-import { App } from './App';
+import { App, Launch } from './App';
+import { connectToOuid, useLaunchStore } from './stores/launchStore';
 import { initIcons } from './utils/icons';
 import { initChat } from './components/chat/chatActions';
 import { openTerminalLink } from './links/terminalLink';
@@ -16,7 +17,7 @@ import { setTerminalLinkOpener } from './links/terminalLinkOpener';
 // Apply the cached theme before first render (no dark flash for light-mode
 // users), then reconcile with the persisted settings asynchronously.
 initThemeSync();
-void initTheme();
+void connectToOuid().then(() => initTheme());
 
 initIcons();
 trackWindowFocus();
@@ -29,8 +30,13 @@ setTerminalLinkOpener(openTerminalLink);
 (window as any).__projectStore = useProjectStore;
 (window as any).__terminalStore = useTerminalStore;
 (window as any).__waitingStore = useWaitingStore;
+(window as any).__launchStore = useLaunchStore;
 
 const root = document.getElementById('root');
 if (root) {
-  createRoot(root).render(<App />);
+  createRoot(root).render(
+    <Launch>
+      <App />
+    </Launch>,
+  );
 }
