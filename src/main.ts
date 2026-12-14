@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, dialog, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, dialog, nativeTheme, safeStorage, shell } from 'electron';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -42,6 +42,7 @@ import { exitBecause, parseOuidArgs, runBridge, runOuid } from './ouid/main';
 import { crashLooping, keepOutput, ouidOutputPath, readStarts, recordStart } from './ouid/output';
 import { payloadBeside } from './ouid/machines';
 import type { Hello } from './ouid/wire';
+import { handOverLinearKeys } from './linear/keyHandoff';
 
 const execFileAsync = promisify(execFile);
 
@@ -534,6 +535,15 @@ function startApp(): void {
     return window;
   };
 
+  async function handOverLinearKey(): Promise<void> {
+    try {
+      const adopted = await handOverLinearKeys((channel, args) => invoke(channel, ...args), safeStorage);
+      if (adopted) appLog.info('handed Linear keys to ouid', { adopted });
+    } catch (error) {
+      appLog.warn('could not hand Linear keys to ouid', { error: String(error) });
+    }
+  }
+
   /** ouid's channels, bound again whenever it comes back, since an updated one may have more. */
   const bound = { invoke: new Set<string>(), send: new Set<string>() };
   function bindOuidChannels(hello: Hello): void {
@@ -719,6 +729,7 @@ function startApp(): void {
         void client.invoke('ouid:restart', []).catch(() => undefined);
       }
       if (!first && mainWindow) appPush(mainWindow, 'ouid:reconnected');
+      if (hello.invoke.includes('linear:legacy-keys')) void handOverLinearKey();
     });
     registerAppHandlers();
     watchOuid();
