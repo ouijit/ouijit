@@ -1086,8 +1086,7 @@
   min-width: 0;
 }
 
-/* The standing order: the command being run is lit, the rest wait their turn,
-   and a task that starts slides into the slot the last one left. */
+/* The standing order: the command being run is lit, the rest wait their turn. */
 .ct-phrase-runs--live code {
   opacity: 0.4;
   transition: opacity 260ms ease;
@@ -1096,22 +1095,49 @@
   opacity: 1;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .ct-loop [aria-label='Following'] > :not(button) {
-    animation: ct-loop-in 420ms cubic-bezier(0.2, 0.7, 0.2, 1);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .ct-phrase-runs--live code {
     opacity: 1;
   }
 }
 
-@keyframes ct-loop-in {
-  from {
-    opacity: 0;
-    transform: translateX(-8px);
+/* The board is drawn 708px wide and zoomed to its column. Cards cross
+   columns, so the columns can't clip; the frame does. */
+.ct-loop-frame {
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.ct-loop-board {
+  display: flex;
+  width: 708px;
+  height: 392px;
+  zoom: var(--lz, 0.78);
+}
+
+.ct-loop-board .kanban-column {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+}
+
+.ct-loop-board .kanban-column-body {
+  overflow: visible !important;
+}
+
+/* On a phone the backlog column goes, so the two that tell the story stay readable. */
+@media (max-width: 600px) {
+  .ct-loop-board {
+    width: 472px;
   }
+  .ct-loop-board .kanban-column[data-status='todo'] {
+    display: none;
+  }
+}
+
+/* Opaque, so a card crossing the board covers what it passes over. */
+.ct-loop-board .kanban-card {
+  position: relative;
+  background: var(--color-terminal-bg) !important;
 }
 
 /* Each row arrives left to right, once: the ask, the command, then the app. */
