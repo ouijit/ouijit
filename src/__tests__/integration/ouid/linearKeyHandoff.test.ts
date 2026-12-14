@@ -3,9 +3,26 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { keychainStore, readCredential, storeCredentialsIn, writeCredential } from '../../../linear/credentials';
+import { _resetCacheForTesting, getGlobalSetting, setGlobalSetting } from '../../../db';
+import { hasPushListeners, onPush } from '../../../ipc/helpers';
+import { relayLinearThrough, type FetchLike } from '../../../linear/client';
+import {
+  adoptLegacyCredential,
+  hasLegacyCredentials,
+  invalidateCredentialCache,
+  keptByAppStore,
+  keychainStore,
+  legacyCredentials,
+  readCredential,
+  resolveViewer,
+  storeCredentialsIn,
+  writeCredential,
+} from '../../../linear/credentials';
 import { macKeychain } from '../../../linear/keychain';
-import { handOverLinearKeys } from '../../../linear/keyHandoff';
+import { answerLinearRelay, handOverLinearKeys } from '../../../linear/keyHandoff';
+import { linuxSecretService, type SecretServiceCalls } from '../../../linear/secretService';
+import { answerRelay, relayedFetch, type RelayRequest } from '../../../ouid/linearRelay';
+import { viewerResponse } from '../linearResponses';
 import { shutDown, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
 
 const root = tmpDir('ouijit-ouid-linear-key-');
@@ -77,5 +94,84 @@ describe.skipIf(process.platform !== 'darwin')('the Linear key an Electron ouid 
     expect(await ouid.connection.invoke('linear:adopt-key', ['projects:list', 'lin_api_x'])).toEqual({
       adopted: false,
     });
+  });
+});
+
+/**
+ * libsecret over D-Bus as it behaves: no daemon on the bus fails every call,
+ * and a locked collection is reported rather than unlocked.
+ */
+function fakeSecretService() {
+  const items = new Map<string, string>();
+  const id = (attributes: Record<string, string>) => JSON.stringify(Object.entries(attributes).sort());
+  const state = { running: false, locked: true };
+  const calls: SecretServiceCalls = {
+    defaultCollectionUnlocked() {
+      if (!state.running) throw new Error('The name org.freedesktop.secrets was not provided by any .service files');
+      return !state.locked;
+    },
+    lookup: (attributes) => items.get(id(attributes)) ?? null,
+    store: (_label, attributes, secret) => void items.set(id(attributes), secret),
+    clear: (attributes) => void items.delete(id(attributes)),
+  };
+  return { state, calls };
+}
+
+describe('the Linear key an Electron ouid left behind, on Linux', () => {
+  test('stays with the app while the Secret Service cannot keep it, and moves there once it can', async () => {
+    _resetCacheForTesting();
+    const linuxUserData = '/home/someone/.ouijit/data';
+    await setGlobalSetting('linear:credential', encrypted('lin_api_app'));
+    await setGlobalSetting(`linear:credential:${project}`, encrypted('lin_api_project'));
+    await setGlobalSetting('linear:credential:/elsewhere', Buffer.from('from another keychain').toString('base64'));
+
+    const invoke = ((channel: string, args: unknown[]) => {
+      if (channel === 'linear:legacy-keys') return legacyCredentials();
+      if (channel === 'linear:adopt-key') return adoptLegacyCredential(args[0] as string, args[1] as string);
+      if (channel === 'linear:relay-answer') return answerRelay(...(args as Parameters<typeof answerRelay>));
+      throw new Error(`unexpected ${channel}`);
+    }) as never;
+    const sentWith: string[] = [];
+    const linear: FetchLike = async (_url, init) => {
+      sentWith.push((init.headers as Record<string, string>).Authorization);
+      return new Response(JSON.stringify(viewerResponse()), { headers: { 'content-type': 'application/json' } });
+    };
+    const stopListening = onPush((channel, args) => {
+      if (channel === 'linear:relay') void answerLinearRelay(invoke, safeStorage, args[0] as RelayRequest, linear);
+    });
+
+    const secretService = fakeSecretService();
+    for (const running of [false, true]) {
+      secretService.state.running = running;
+      expect(linuxSecretService('Ouijit', secretService.calls)).toBeNull();
+    }
+
+    storeCredentialsIn(keptByAppStore);
+    relayLinearThrough({ fetch: relayedFetch, ready: () => hasPushListeners() && hasLegacyCredentials() });
+    invalidateCredentialCache();
+    expect(await handOverLinearKeys(invoke, safeStorage)).toBe(0);
+    expect(await legacyCredentials()).toHaveLength(3);
+    expect(await resolveViewer(project)).toMatchObject({ workspaceId: 'workspace-acme' });
+    expect(await resolveViewer('/no/key/of/its/own')).toMatchObject({ workspaceId: 'workspace-acme' });
+    expect(sentWith).toEqual(['lin_api_project', 'lin_api_app']);
+    expect((await writeCredential('lin_api_pasted')).success).toBe(false);
+    stopListening();
+    relayLinearThrough(null);
+
+    secretService.state.locked = false;
+    const keychain = linuxSecretService('Ouijit', secretService.calls)!;
+    storeCredentialsIn(keychainStore(keychain, linuxUserData));
+    secretService.state.locked = true;
+    expect(await handOverLinearKeys(invoke, safeStorage)).toBe(0);
+    expect(await legacyCredentials()).toHaveLength(3);
+
+    secretService.state.locked = false;
+    expect(await handOverLinearKeys(invoke, safeStorage)).toBe(2);
+    expect(await legacyCredentials()).toEqual([
+      { key: 'linear:credential:/elsewhere', ciphertext: Buffer.from('from another keychain').toString('base64') },
+    ]);
+    expect(await getGlobalSetting('linear:credential')).toBeUndefined();
+    expect(await readCredential()).toEqual({ apiKey: 'lin_api_app', storage: 'keychain', source: 'app' });
+    expect(await readCredential(project)).toMatchObject({ apiKey: 'lin_api_project', source: 'project' });
   });
 });

@@ -14,13 +14,15 @@ import { OUID_UNIT, startsAtBoot } from './hostSetup';
 import { payloadBeside } from './machines';
 import { relayedFetch, relayReady } from './linearRelay';
 import { relayLinearThrough } from '../linear/client';
-import { keychainStore, storeCredentialsIn } from '../linear/credentials';
+import { hasLegacyCredentials, keptByAppStore, keychainStore, storeCredentialsIn } from '../linear/credentials';
 import { macKeychain } from '../linear/keychain';
+import { linuxSecretService } from '../linear/secretService';
 import { watchSandboxMarker } from '../sandbox/nono/binary';
 import { cloneAsAnotherMachine } from '../repoCloner';
 
 const here = __dirname;
-if (!process.argv.includes('--local')) {
+const local = process.argv.includes('--local');
+if (!local) {
   relayLinearThrough({ fetch: relayedFetch, ready: relayReady });
   cloneAsAnotherMachine();
 }
@@ -36,8 +38,12 @@ const options = {
     [here, path.join(here, '..', 'resources')].find((dir) => fs.existsSync(path.join(dir, 'bin', 'ouijit-holder'))),
 };
 
-const keychain = macKeychain('Ouijit');
+const keychain = macKeychain('Ouijit') ?? (local ? linuxSecretService('Ouijit') : null);
 if (keychain) storeCredentialsIn(keychainStore(keychain, options.userData));
+else if (local) {
+  storeCredentialsIn(keptByAppStore);
+  relayLinearThrough({ fetch: relayedFetch, ready: () => relayReady() && hasLegacyCredentials() });
+}
 
 function version(): string {
   try {
