@@ -1086,6 +1086,34 @@
   min-width: 0;
 }
 
+/* The standing order: the command being run is lit, the rest wait their turn,
+   and a task that starts slides into the slot the last one left. */
+.ct-phrase-runs--live code {
+  opacity: 0.4;
+  transition: opacity 260ms ease;
+}
+.ct-phrase-runs--live code.is-on {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ct-loop [aria-label='Following'] > :not(button) {
+    animation: ct-loop-in 420ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ct-phrase-runs--live code {
+    opacity: 1;
+  }
+}
+
+@keyframes ct-loop-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
 /* Each row arrives left to right, once: the ask, the command, then the app. */
 @media (prefers-reduced-motion: no-preference) {
   .ct-phrases .ct-phrase:not(.ct-phrase--head) > * {
