@@ -88,8 +88,29 @@ function SheetFile({ file, tokens }: { file: DiffFile; tokens?: SheetToken[][][]
   );
 }
 
+/** The lens the sheet is read through, and the parts it made of the change. */
+const LENS_NAME = 'Decision first';
+const PARTS: { title: string; summary: string; files: number[] }[] = [
+  {
+    title: 'The decision',
+    summary: 'A start that finds the task already has a terminal stops there, so two starts open one.',
+    files: [0],
+  },
+  {
+    title: 'The test that reproduces it',
+    summary: 'Starts a task from the CLI while the board is starting it, and expects a single terminal.',
+    files: [1],
+  },
+  {
+    title: 'Mechanical churn',
+    summary: 'Log lines and test setup the fix dragged along.',
+    files: [0, 1],
+  },
+];
+
 /**
- * The double-spawn fix as one long sheet, run twice so it outlasts the frame.
+ * The double-spawn fix as one long sheet, read through a lens: the change
+ * regrouped into named parts, each with the summary an agent wrote for it.
  * Three things are lifted off it: what the analysis says about the hotspot
  * file, a note left on a line, and the bar that sends the notes to the agent.
  */
@@ -98,8 +119,23 @@ export function DiffSheet({ tokens }: { tokens?: SheetTokens }) {
   return (
     <div className="ct-review-sheet">
       <Slab depth={3} side={[0.4, 1]} radius={14} cast={[22, 30, 46]} className="ct-sheet">
-        {[...files, ...files].map((f, i) => (
-          <SheetFile key={i} file={f} tokens={tokens?.[i % files.length]} />
+        <div className="ct-lens-bar">
+          <Icon name="aperture" />
+          <span className="text-ink/80">{LENS_NAME}</span>
+          <Icon name="caret-down" className="ct-lens-caret" />
+          <span className="ml-auto font-mono text-[11px] text-ink/35">{PARTS.length} parts</span>
+        </div>
+        {PARTS.map((part) => (
+          <div key={part.title} className="ct-part">
+            <div className="ct-part-head">
+              <Icon name="caret-down" />
+              {part.title}
+            </div>
+            <p className="ct-part-sum">{part.summary}</p>
+            {part.files.map((n) => (
+              <SheetFile key={n} file={files[n]} tokens={tokens?.[n]} />
+            ))}
+          </div>
         ))}
       </Slab>
       <div className="ct-pinned ct-pinned--hot">

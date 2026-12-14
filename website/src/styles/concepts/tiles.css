@@ -738,8 +738,11 @@
     inset 0 0 0 0.5px rgba(0, 0, 0, 0.12);
 }
 
+/* The camera looks at the sheet's center; the offset puts the first part's
+   file there, with the lens ledge above it in frame. */
 .ct-review-sheet {
   position: relative;
+  top: 561px;
   width: 1040px;
 }
 
@@ -749,9 +752,63 @@
   padding-bottom: 12px;
 }
 
+/* Read through a lens: the picker's ledge, then each part's header and the
+   summary written for it, over the files it claimed. */
+.ct-lens-bar,
+.ct-part-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 18px;
+  font-size: 13px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-ink) 7%, transparent);
+}
+
+.ct-lens-bar {
+  height: 42px;
+  color: color-mix(in srgb, var(--color-ink) 55%, transparent);
+}
+
+.ct-lens-bar svg,
+.ct-part-head svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.ct-lens-bar .ct-lens-caret,
+.ct-part-head svg {
+  width: 11px;
+  height: 11px;
+  opacity: 0.6;
+}
+
+.ct-part-head {
+  height: 40px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  background: var(--color-terminal-surface);
+}
+
+.ct-part + .ct-part {
+  margin-top: 18px;
+  border-top: 1px solid color-mix(in srgb, var(--color-ink) 7%, transparent);
+}
+
+.ct-part-sum {
+  margin: 0;
+  padding: 12px 18px 14px 37px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--color-ink) 55%, transparent);
+}
+
+.ct-sheet-file {
+  border-top: 1px solid color-mix(in srgb, var(--color-ink) 7%, transparent);
+}
+
 .ct-sheet-file + .ct-sheet-file {
   margin-top: 14px;
-  border-top: 1px solid color-mix(in srgb, var(--color-ink) 7%, transparent);
 }
 
 .ct-sheet-path {
@@ -873,7 +930,7 @@
 }
 
 .ct-pinned--hot {
-  top: 690px;
+  top: 184px;
   left: 690px;
   --tilt: 2.5deg;
   --k: 1.5;
@@ -889,7 +946,7 @@
 }
 
 .ct-pinned--note {
-  top: 872px;
+  top: 366px;
   left: 84px;
   width: 360px;
   --tilt: -3.5deg;
@@ -899,7 +956,7 @@
 }
 
 .ct-pinned--send {
-  top: 1030px;
+  top: 524px;
   left: 372px;
   --tilt: -1.5deg;
   --k: 0.6;
@@ -1269,7 +1326,6 @@
   width: 44px;
   height: 44px;
 }
-
 
 /* ─── Narrow ──────────────────────────────────────────────────────── */
 
