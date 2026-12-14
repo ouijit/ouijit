@@ -14,9 +14,11 @@ import { useWaitingStore } from './stores/waitingStore';
 import { useHomeChatStore } from './stores/homeChatStore';
 import { installNavigationHistory } from './stores/navigationHistory';
 import { setTerminalLinkOpener } from './links/terminalLinkOpener';
-import { listenForResync } from './services/serverResync';
+import { listenForResync, onResync } from './services/serverResync';
+import { reloadFrecencyIfUnread } from './utils/paletteFrecency';
 
 listenForResync();
+onResync(reloadFrecencyIfUnread);
 
 // Apply the cached theme before first render (no dark flash for light-mode
 // users), then reconcile with the persisted settings asynchronously.
