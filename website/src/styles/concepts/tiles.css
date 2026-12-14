@@ -1101,17 +1101,32 @@
   }
 }
 
-/* A task's card, drawn 720px wide and zoomed to its column: the chat, and
-   the panel that opens beside it when the first command runs. */
+/* The issue inbox and the task working the issue at its head, drawn 760px
+   wide and zoomed to the column. */
 .ct-loop-frame {
   overflow: hidden;
   border-radius: inherit;
 }
 
 .ct-loop-card {
-  width: 720px;
-  height: 380px;
-  zoom: var(--lz, 0.7);
+  display: flex;
+  width: 760px;
+  height: 400px;
+  zoom: var(--lz, 0.72);
+}
+
+.ct-loop-inbox {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 290px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ct-loop-task {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .ct-loop-turn {
@@ -1120,97 +1135,53 @@
   height: 100%;
 }
 
+/* Pinned to the bottom, so each pass pushes the ones before it up. */
 .ct-loop-chat {
-  position: relative;
   flex: 1 1 0;
-  min-width: 0;
-  padding: 18px 18px 0;
-  overflow: hidden;
-}
-
-.ct-loop-panel {
-  display: flex;
-  flex: 0 0 0;
-  min-width: 0;
-  overflow: hidden;
-  opacity: 0;
-}
-
-.ct-loop-panel-body {
-  position: relative;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  flex: 0 0 439px;
-  min-height: 0;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 0 18px 18px;
+  overflow: hidden;
 }
 
-.ct-loop-card.is-open .ct-loop-panel {
-  flex-basis: 440px;
-  opacity: 1;
-}
-
-/* What the last command leaves on the card before the next task takes it. */
 .ct-loop-moved {
-  position: absolute;
-  left: 18px;
-  bottom: 16px;
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 13px;
   color: var(--color-text-secondary);
-  opacity: 0;
-}
-
-.ct-loop-moved.is-on {
-  opacity: 1;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .ct-loop-panel {
-    transition:
-      flex-basis 620ms cubic-bezier(0.3, 0.7, 0.2, 1),
-      opacity 320ms ease;
+  .ct-loop-turn,
+  .ct-issue,
+  .ct-loop-chat > div > *,
+  .ct-pop {
+    animation: ct-loop-in 460ms cubic-bezier(0.3, 0.7, 0.2, 1) both;
   }
-  .ct-loop-turn {
-    animation: ct-loop-turn 520ms cubic-bezier(0.3, 0.7, 0.2, 1);
-  }
-  .ct-loop-moved {
-    transform: translateY(6px);
-    transition:
-      opacity 320ms ease,
-      transform 420ms cubic-bezier(0.3, 0.7, 0.2, 1);
-  }
-  .ct-loop-moved.is-on {
-    transform: none;
-  }
-  /* The script prints a line at a time, once the panel has opened. */
-  .ct-run-line {
-    animation: ct-run-line 1ms linear both;
-    animation-delay: calc(700ms + var(--n) * 190ms);
+  .ct-issue {
+    transition: background-color 240ms ease;
   }
 }
 
-@keyframes ct-loop-turn {
+@keyframes ct-loop-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
 }
 
-@keyframes ct-run-line {
-  from {
-    opacity: 0;
-  }
-}
-
-/* On a phone the card is narrower: the panel takes it over when it opens. */
+/* On a phone the inbox goes and the task has the card. */
 @media (max-width: 600px) {
   .ct-loop-card {
-    width: 480px;
-    height: 330px;
+    width: 470px;
+    height: 380px;
   }
-  .ct-loop-card.is-open .ct-loop-chat {
+  .ct-loop-inbox,
+  .ct-loop-inbox + .pane-seam {
     display: none;
   }
 }

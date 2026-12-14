@@ -10,6 +10,8 @@ import {
 import { ChatTurns } from '../../../ouijit-ui/components/chat/ChatTurns';
 import type { ChatFixtureNode } from '../../../ouijit-ui/components/chat/types';
 import { KanbanBadgeView } from '../../../ouijit-ui/components/kanban/KanbanBadgeView';
+import { KanbanPrBadgeView } from '../../../ouijit-ui/components/kanban/KanbanPrBadgeView';
+import { Icon } from '../../../ouijit-ui/components/terminal/Icon';
 import { TerminalHeaderView, TerminalHeaderName } from '../../../ouijit-ui/components/terminal/TerminalHeaderView';
 import {
   FloatingPanel,
@@ -19,7 +21,7 @@ import {
   ShellBody,
   type PanelTabFixture,
 } from '../../demo/MockPanels';
-import { CHAT_TITLE, PLAN, PREVIEW, RELEASE, nameOf } from '../../demo/heroStories';
+import { CHAT_TITLE, PLAN, PREVIEW } from '../../demo/heroStories';
 
 /**
  * An agent in Ouijit knows the app. Three asks, each reaching further than the
@@ -74,66 +76,98 @@ const PAGE_TAB: PanelTabFixture = {
 };
 /* ─── The standing order: a loop that never finishes ──────────────── */
 
-/* Each turn is one finished task, on its own card: a panel opens and runs the
-   tests, they fail and the output goes back to the task's agent, the tests run
-   again and pass, the page opens in a browser tab, and the task moves to
-   review. Five commands, top to bottom, then the next task; the list comes
-   round again, so it never ends. */
-interface LoopTask {
-  name: string;
-  done: string;
-  url: string;
-  frame: string;
+/* Each turn is one GitHub issue: it is picked off the inbox, a task starts for
+   it, its agent implements the fix and then simplifies and reviews its own
+   work until both passes come back clean, the task moves to review and a draft
+   pull request opens. Five commands, top to bottom, then the next issue; new
+   ones keep arriving, so it never ends. */
+interface Issue {
   title: string;
-  fails: number;
-  file: string;
+  label: string;
+  files: [string, number, number][];
 }
-const LOOP_TASKS: LoopTask[] = [
+const ISSUES: Issue[] = [
   {
-    name: nameOf(RELEASE),
-    done: 'The 1.12 page is written, with every release note linked.',
-    url: 'localhost:4321/1.12',
-    frame: PREVIEW.frame,
-    title: PREVIEW.title,
-    fails: 2,
-    file: 'src/content/links.test.ts',
+    title: 'Mouse reports are NaN after opening an Ouijit link',
+    label: 'bug',
+    files: [
+      ['src/terminal/mouseReports.ts', 9, 4],
+      ['src/__tests__/terminal/mouseReports.test.ts', 22, 0],
+    ],
   },
   {
-    name: 'Add 1.12 to the changelog',
-    done: 'The 1.12 entry is in, above 1.11.4.',
-    url: 'localhost:4321/changelog',
-    frame: '/changelog/',
-    title: 'Changelog',
-    fails: 1,
-    file: 'src/pages/changelog.test.ts',
+    title: 'Folded hunks reopen when I come back to a diff',
+    label: 'bug',
+    files: [
+      ['src/stores/diffFoldStore.ts', 14, 3],
+      ['src/components/diff/DiffHunk.tsx', 6, 5],
+    ],
   },
   {
-    name: 'Document the chat hooks',
-    done: 'The hooks page now covers chat hooks, with an example of each.',
-    url: 'localhost:4321/docs/hooks',
-    frame: '/docs/hooks/',
-    title: 'Hooks',
-    fails: 3,
-    file: 'src/content/docs.test.ts',
+    title: 'Markdown panels should render inline images',
+    label: 'feature',
+    files: [
+      ['src/components/panels/MarkdownBody.tsx', 31, 2],
+      ['src/utils/markdownImages.ts', 18, 0],
+    ],
+  },
+  {
+    title: 'codex subcommands are swallowed by the wrapper',
+    label: 'bug',
+    files: [
+      ['src/sandbox/wrapper.ts', 7, 6],
+      ['src/__tests__/sandbox/wrapper.test.ts', 26, 0],
+    ],
+  },
+  {
+    title: 'OSC 8 links are not clickable in terminals',
+    label: 'feature',
+    files: [
+      ['src/terminal/linkProvider.ts', 24, 1],
+      ['src/terminal/osc8.ts', 37, 0],
+    ],
   },
 ];
-const FIRST_LOOP = RELEASE;
+const FIRST_ISSUE = 412;
+const FIRST_TASK = 17;
+const FIRST_PR = 431;
+const issueAt = (k: number) => ISSUES[k % ISSUES.length];
+const ORDER = 'Implement it. Then /simplify and /code-review until both come back clean.';
+/* The passes after the fix, as many as it takes: each finds less than the last. */
+const PASSES = [
+  '**/simplify** applied 4 fixes',
+  '**/code-review** found 2 issues, fixed both',
+  '**/simplify** applied 1 fix',
+  '**/code-review** came back clean',
+];
 
+/** The beats of a turn: the command lit during each (1 to 5; 0 rests) and how long it holds. */
+const BEATS: [number, number][] = [
+  [0, 1100],
+  [1, 1500],
+  [2, 1500],
+  [3, 1700],
+  [3, 1200],
+  [3, 1200],
+  [3, 1100],
+  [3, 1300],
+  [4, 1500],
+  [5, 2100],
+];
+const IMPLEMENTED = 4;
 interface Loop {
-  /** Tasks done so far; the one on the card is FIRST_LOOP + turn. */
   turn: number;
-  /** 0 rests; 1 to 5 is the command being run. */
-  phase: number;
+  beat: number;
 }
-const HOLD = [1500, 3000, 2600, 2800, 2800, 1900];
-const step = (l: Loop): Loop => (l.phase === 5 ? { turn: l.turn + 1, phase: 0 } : { ...l, phase: l.phase + 1 });
+const step = (l: Loop): Loop =>
+  l.beat === BEATS.length - 1 ? { turn: l.turn + 1, beat: 0 } : { ...l, beat: l.beat + 1 };
 
-/** Runs the loop while the row is on screen; under reduced motion it holds on the open page. */
+/** Runs the loop while the row is on screen; under reduced motion it holds on a finished issue. */
 function useLoop(seen: boolean, el: RefObject<HTMLElement | null>): Loop {
-  const [loop, setLoop] = useState<Loop>({ turn: 0, phase: 0 });
+  const [loop, setLoop] = useState<Loop>({ turn: 0, beat: 0 });
   const [onScreen, setOnScreen] = useState(false);
   useEffect(() => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setLoop({ turn: 0, phase: 4 });
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setLoop({ turn: 0, beat: BEATS.length - 1 });
     if (!el.current) return;
     const io = new IntersectionObserver(([e]) => setOnScreen(e.isIntersecting));
     io.observe(el.current);
@@ -141,33 +175,36 @@ function useLoop(seen: boolean, el: RefObject<HTMLElement | null>): Loop {
   }, [el]);
   useEffect(() => {
     if (!seen || !onScreen) return;
-    const t = window.setTimeout(() => setLoop(step), HOLD[loop.phase]);
+    const t = window.setTimeout(() => setLoop(step), BEATS[loop.beat][1]);
     return () => clearTimeout(t);
   }, [seen, onScreen, loop]);
   return loop;
 }
 
-/** A test run as the script panel prints it: each line arrives in turn, the verdict last. */
-function TestRun({ task, pass }: { task: LoopTask; pass: boolean }) {
-  const lines: [string, string?][] = [
-    ['$ npm test'],
-    [''],
-    [' ✓ src/pages/routes.test.ts (14)'],
-    pass ? [` ✓ ${task.file} (9)`] : [` ❯ ${task.file} (9 | ${task.fails} failed)`, 'text-diff-removed'],
-    [''],
-    pass
-      ? ['      Tests  23 passed (23)', 'text-diff-added']
-      : [`      Tests  ${task.fails} failed | ${23 - task.fails} passed (23)`, 'text-diff-removed'],
-    ['   Duration  6.41s'],
-  ];
+/** An issue in the inbox, as the app's Issues tab lists it; once picked up it shows its task and pull request. */
+function IssueRow({ k, active, task, pr }: { k: number; active: boolean; task?: number; pr?: number }) {
+  const issue = issueAt(k);
   return (
-    <ShellBody>
-      {lines.map(([text, tone], n) => (
-        <div key={n} className={`ct-run-line ${tone ?? ''}`} style={{ '--n': n } as CSSProperties}>
-          {text || '\u00a0'}
-        </div>
-      ))}
-    </ShellBody>
+    <div className={`ct-issue px-4 py-2 flex flex-col gap-0.5 ${active ? 'bg-ink/[0.07]' : ''}`}>
+      <span className="truncate text-[14px] text-text-primary">{issue.title}</span>
+      <span className="flex items-center gap-2 min-w-0 h-[22px] text-[12px] text-text-tertiary">
+        <Icon name="circle-dashed" className="w-3.5 h-3.5 shrink-0 text-vcs-added" />
+        <span className="font-mono">#{FIRST_ISSUE + k}</span>
+        <span className="truncate">{issue.label}</span>
+        <span className="ml-auto flex items-center gap-1.5 shrink-0">
+          {task != null && (
+            <span className="ct-pop">
+              <KanbanBadgeView taskNumber={task} />
+            </span>
+          )}
+          {pr != null && (
+            <span className="ct-pop">
+              <KanbanPrBadgeView prNumber={pr} />
+            </span>
+          )}
+        </span>
+      </span>
+    </div>
   );
 }
 
@@ -185,79 +222,82 @@ function LoopCard({ loop }: { loop: Loop }) {
     return () => ro.disconnect();
   }, []);
 
-  const { phase } = loop;
-  const n = FIRST_LOOP + loop.turn;
-  const task = LOOP_TASKS[loop.turn % LOOP_TASKS.length];
-  const tests = `${task.fails} ${task.fails === 1 ? 'test fails' : 'tests fail'}`;
-  const nodes: ChatFixtureNode[] = [{ kind: 'said', id: 'done', text: task.done }];
-  if (phase >= 2)
-    nodes.push({
-      kind: 'user',
-      id: 'back',
-      text: `${tests}. Output attached.`,
-      from: { name: 'Chat', detail: CHAT_TITLE, chat: true },
-    });
-  if (phase === 2)
-    nodes.push({ kind: 'working', id: 'fixing', phrase: `Fixing ${task.file.split('/').pop()}`, ms: 9_000 });
-  if (phase >= 3) nodes.push({ kind: 'said', id: 'fixed', text: 'Fixed. Ready for another run.' });
+  const { turn, beat } = loop;
+  const phase = BEATS[beat][0];
+  const issue = issueAt(turn);
+  const task = FIRST_TASK + turn;
+  const pr = FIRST_PR + turn;
 
-  const tabs: PanelTabFixture[] = [
-    {
-      key: 'test',
-      icon: 'terminal',
-      title: 'test',
-      body: phase >= 3 ? <TestRun key="pass" task={task} pass /> : <TestRun key="fail" task={task} pass={false} />,
-    },
-  ];
-  if (phase >= 4)
-    tabs.push({
-      key: 'page',
-      icon: 'globe-simple',
-      favicon: PREVIEW.favicon,
-      title: task.title,
-      body: (
-        <PreviewBody
-          fixture={{
-            url: task.url,
-            title: task.title,
-            page: (
-              <iframe
-                title={task.title}
-                src={task.frame}
-                tabIndex={-1}
-                className="absolute top-0 left-0 border-0 origin-top-left"
-                style={{ width: '200%', height: '200%', transform: 'scale(0.5)' }}
-              />
-            ),
-          }}
-        />
-      ),
+  const nodes: ChatFixtureNode[] = [];
+  if (phase === 2) nodes.push({ kind: 'working', id: 'setup', phrase: 'Setting up its worktree', ms: 2_000 });
+  if (phase >= 3)
+    nodes.push({ kind: 'user', id: 'order', text: ORDER, from: { name: 'Chat', detail: CHAT_TITLE, chat: true } });
+  if (beat === 3) nodes.push({ kind: 'working', id: 'impl', phrase: `Reading ${issue.files[0][0]}`, ms: 14_000 });
+  if (beat >= IMPLEMENTED)
+    nodes.push({
+      kind: 'work',
+      id: 'fix',
+      ms: 96_000,
+      steps: issue.files.map(([title, added, removed]) => ({ tool: 'edit', title, added, removed })),
     });
+  PASSES.forEach((text, n) => {
+    if (beat >= IMPLEMENTED + n) nodes.push({ kind: 'said', id: `pass${n}`, text });
+  });
+  if (beat >= IMPLEMENTED && beat < IMPLEMENTED + PASSES.length - 1)
+    nodes.push({ kind: 'working', id: 'next', phrase: beat % 2 ? '/simplify' : '/code-review', ms: 31_000 });
 
   return (
-    <div ref={card} className={`ct-loop-card${phase >= 1 ? ' is-open' : ''}`}>
-      {/* Keyed by task, so the next one arrives as a new card. */}
-      <div key={n} className="ct-loop-turn">
-        <TerminalHeaderView
-          status={phase === 2 ? 'thinking' : 'ready'}
-          isActive
-          nameContent={<TerminalHeaderName label={task.name} />}
-        />
-        <div className="relative flex-1 flex flex-row min-h-0 overflow-hidden">
-          <div className="ct-loop-chat">
-            <ChatTurns nodes={nodes} />
-            <div className={`ct-loop-moved${phase === 5 ? ' is-on' : ''}`}>
-              <KanbanBadgeView taskNumber={n} />
-              Moved to In Review
-            </div>
-          </div>
-          <div className="ct-loop-panel">
-            <div className="pane-seam relative w-px shrink-0" />
-            <div className="ct-loop-panel-body">
-              <MockTabbedPanel tabs={tabs} active={phase >= 4 ? 'page' : 'test'} />
-            </div>
-          </div>
+    <div ref={card} className="ct-loop-card">
+      <div className="ct-loop-inbox">
+        <nav className="flex items-center gap-4 pane-ledge h-11 px-4 shrink-0 text-[13px] font-medium">
+          <span className="text-text-tertiary">Pull requests</span>
+          <span className="self-stretch flex items-center gap-1.5 border-b-2 border-accent text-text-primary">
+            Issues <span className="opacity-50 tabular-nums">4</span>
+          </span>
+        </nav>
+        <div className="px-4 pt-3 pb-1 text-[12px] text-text-tertiary">Assigned to you</div>
+        {/* Keyed by issue, so the one that is done leaves and the rest move up. */}
+        <div className="ct-issues">
+          {[0, 1, 2, 3].map((slot) => {
+            const k = turn + slot;
+            const mine = slot === 0;
+            return (
+              <IssueRow
+                key={k}
+                k={k}
+                active={mine && phase >= 1}
+                task={mine && phase >= 2 ? task : undefined}
+                pr={mine && phase >= 5 ? pr : undefined}
+              />
+            );
+          })}
         </div>
+      </div>
+      <div className="pane-seam relative w-px shrink-0" />
+      <div className="ct-loop-task">
+        {phase >= 2 && (
+          <div key={task} className="ct-loop-turn">
+            <TerminalHeaderView
+              status={beat >= IMPLEMENTED + PASSES.length - 1 ? 'ready' : 'thinking'}
+              isActive
+              nameContent={<TerminalHeaderName label={issue.title} />}
+            />
+            <div className="ct-loop-chat">
+              <ChatTurns nodes={nodes} />
+              {phase >= 4 && (
+                <div className="ct-loop-moved ct-pop">
+                  <Icon name="check-circle" className="w-4 h-4 text-vcs-added" />
+                  Moved to In Review
+                  {phase >= 5 && (
+                    <span className="ct-pop flex items-center gap-2">
+                      · draft pull request <KanbanPrBadgeView prNumber={pr} />
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -266,24 +306,24 @@ function LoopCard({ loop }: { loop: Loop }) {
 function LoopPhrase({ seen, i }: { seen: boolean; i: number }) {
   const row = useRef<HTMLDivElement>(null);
   const loop = useLoop(seen, row);
-  const n = FIRST_LOOP + loop.turn;
-  const task = LOOP_TASKS[loop.turn % LOOP_TASKS.length];
+  const phase = BEATS[loop.beat][0];
+  const task = FIRST_TASK + loop.turn;
   const runs = [
-    `ouijit panel open script test T-${n}`,
-    `ouijit chat send T-${n} "${task.fails} ${task.fails === 1 ? 'test fails' : 'tests fail'}. Output attached."`,
-    `ouijit panel open script test T-${n}`,
-    `ouijit panel open browser ${task.url} T-${n}`,
-    `ouijit task set-status ${n} in_review --run-hook`,
+    'gh issue list --assignee @me',
+    `ouijit task create-and-start "#${FIRST_ISSUE + loop.turn} ${issueAt(loop.turn).title}" --run-hook`,
+    `ouijit chat send T-${task} "${ORDER}"`,
+    `ouijit task set-status ${task} in_review --run-hook`,
+    'gh pr create --draft --fill',
   ];
   return (
     <div ref={row} className="ct-phrase" style={{ '--i': i } as CSSProperties}>
       <p className="ct-phrase-say">
-        As each task finishes, run its tests until they pass, sending failures back. Then open its page and move it to
-        review.
+        Take each GitHub issue assigned to me and start a task that implements it, then simplifies and reviews its own
+        work until nothing is left. Move it to review and open a draft PR.
       </p>
       <div className="ct-phrase-runs ct-phrase-runs--live">
         {runs.map((line, k) => (
-          <code key={k} className={k === loop.phase - 1 ? 'is-on' : undefined}>
+          <code key={k} className={k === phase - 1 ? 'is-on' : undefined}>
             {line}
           </code>
         ))}
