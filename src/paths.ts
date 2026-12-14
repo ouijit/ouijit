@@ -11,6 +11,7 @@ import * as fsSync from 'node:fs';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
+import { withoutProtected } from './protectedPaths';
 
 const execFileAsync = promisify(execFile);
 
@@ -89,7 +90,7 @@ export function resolveBundledResourceDir(...segments: string[]): string | null 
 export async function isBundledBinaryInstalled(name: string): Promise<boolean> {
   if (resolveBundledBinary(name) !== name) return true;
   try {
-    await execFileAsync('which', [name]);
+    await execFileAsync('which', [name], { env: { ...process.env, PATH: withoutProtected(process.env.PATH ?? '') } });
     return true;
   } catch {
     return false;

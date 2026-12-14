@@ -759,7 +759,7 @@ export function opencodeDriver(client: AgentClient): AgentDriver {
     },
 
     async probe() {
-      const binary = resolveAgentBinary('opencode', client);
+      const binary = resolveAgentBinary('opencode', client, { quiet: true });
       if (!binary) return { installed: false, problem: 'opencode is not installed. Install it from opencode.ai.' };
       return { installed: true, version: await binaryVersion(binary) };
     },

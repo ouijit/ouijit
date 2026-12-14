@@ -5,6 +5,7 @@ import { isNonoInstalled } from './sandbox/nono/binary';
 import { getWrapperBinDir } from './paths';
 import { probeGh } from './github/client';
 import { getLogger } from './logger';
+import { withoutProtected } from './protectedPaths';
 
 const execFileAsync = promisify(execFile);
 
@@ -56,7 +57,7 @@ export function withoutWrapperDir(pathValue: string, wrapperDir: string): string
 async function detectAgent(binary: string): Promise<boolean> {
   try {
     await execFileAsync('which', [binary], {
-      env: { ...process.env, PATH: withoutWrapperDir(process.env.PATH ?? '', getWrapperBinDir()) },
+      env: { ...process.env, PATH: withoutProtected(withoutWrapperDir(process.env.PATH ?? '', getWrapperBinDir())) },
     });
     return true;
   } catch {

@@ -647,7 +647,7 @@ export function codexDriver(client: AgentClient): AgentDriver {
     },
 
     async probe() {
-      const binary = resolveAgentBinary('codex', client);
+      const binary = resolveAgentBinary('codex', client, { quiet: true });
       if (!binary)
         return { installed: false, problem: 'Codex is not installed. Install it from github.com/openai/codex.' };
       const version = await binaryVersion(binary);

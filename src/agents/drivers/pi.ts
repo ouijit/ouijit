@@ -671,7 +671,7 @@ export function piDriver(client: AgentClient): AgentDriver {
     },
 
     async probe() {
-      const binary = resolveAgentBinary('pi', client);
+      const binary = resolveAgentBinary('pi', client, { quiet: true });
       if (!binary) return { installed: false, problem: 'Pi is not installed. Install it from pi.dev.' };
       const version = await binaryVersion(binary);
       if (version && compareVersions(version, PI_MIN_VERSION) < 0) {
