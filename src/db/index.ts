@@ -824,6 +824,10 @@ export async function setGlobalSetting(key: string, value: string): Promise<{ su
   }
 }
 
+export function globalSettingsStartingWith(prefix: string): Array<{ key: string; value: string }> {
+  return repos().globalSettingsRepo.startingWith(prefix);
+}
+
 export function deleteGlobalSetting(key: string): void {
   repos().globalSettingsRepo.delete(key);
 }

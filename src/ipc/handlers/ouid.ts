@@ -2,6 +2,7 @@ import { typedHandle, typedOn } from '../helpers';
 import { getApiPort } from '../../apiPort';
 import { forwardedCaller, runApi } from '../../api/router';
 import { answerRelay } from '../../ouid/linearRelay';
+import { adoptLegacyCredential, legacyCredentials } from '../../linear/credentials';
 import { issueCommandToken, issueToken } from '../../apiAuth';
 import { onPtyExit } from '../../ptyManager';
 import { cardStates, forgetCard, setCardState } from '../../ouid/cards';
@@ -57,6 +58,8 @@ export function registerOuidHandlers(): void {
       }),
   );
   typedHandle('linear:relay-answer', (id, answer) => answerRelay(id, answer));
+  typedHandle('linear:legacy-keys', () => legacyCredentials());
+  typedHandle('linear:adopt-key', (key, apiKey) => adoptLegacyCredential(key, apiKey));
   typedHandle('machines:list', () => machineList());
   typedHandle('machines:set-enabled', setMachineEnabled);
   typedHandle('machines:add', addMachine);

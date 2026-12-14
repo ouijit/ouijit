@@ -13,6 +13,8 @@ import { OUID_UNIT, startsAtBoot } from './hostSetup';
 import { payloadBeside } from './machines';
 import { relayedFetch, relayReady } from './linearRelay';
 import { relayLinearThrough } from '../linear/client';
+import { keychainStore, storeCredentialsIn } from '../linear/credentials';
+import { macKeychain } from '../linear/keychain';
 import { watchSandboxMarker } from '../sandbox/nono/binary';
 import { cloneAsAnotherMachine } from '../repoCloner';
 
@@ -30,6 +32,9 @@ const options = {
     args.resourcesRoot ??
     [here, path.join(here, '..', 'resources')].find((dir) => fs.existsSync(path.join(dir, 'bin', 'ouijit-holder'))),
 };
+
+const keychain = macKeychain('Ouijit');
+if (keychain) storeCredentialsIn(keychainStore(keychain, options.userData));
 
 function version(): string {
   try {

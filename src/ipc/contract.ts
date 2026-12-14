@@ -570,6 +570,10 @@ export interface IpcInvokeContract {
   'ouid:shutdown': { args: []; return: void };
   /** Where this machine's paths live, so another machine's ouid can tell them in what it relays. */
   'ouid:roots': { args: []; return: string[] };
+  /** For the app: keys an Electron ouid left under `safeStorage`, which only the app can still decrypt. */
+  'linear:legacy-keys': { args: []; return: Array<{ key: string; ciphertext: string }> };
+  /** For the app: one of those keys, decrypted, for ouid to keep; its row goes once it is kept. */
+  'linear:adopt-key': { args: [key: string, apiKey: string]; return: { adopted: boolean } };
   'linear:relay-answer': {
     args: [id: number, answer: import('../types').RelayAnswer];
     return: void;
