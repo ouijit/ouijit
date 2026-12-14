@@ -11,12 +11,11 @@ const RECENT_SHOWN = 5;
 
 /**
  * A folder named the way the folder browser names it, on this machine. `~`
- * is the home here; a remote caller's `ssh://host/~` arrives as `/~`, and one
- * with a space in it arrives unmapped, still with its `ssh://host` in front.
+ * is the home here; a remote caller's `ssh://host/~` arrives as `/~`.
  */
 export function resolveFolder(input: string): string {
   const home = os.homedir();
-  const plain = input.trim().replace(/^ssh:\/\/[^/]+/, '');
+  const plain = input.trim();
   const tilde = /^\/?~(\/.*)?$/.exec(plain);
   if (!plain || tilde) return path.join(home, tilde?.[1] ?? '');
   return path.resolve(home, plain);

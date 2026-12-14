@@ -116,9 +116,9 @@ export function remotePath(host: string, local: string): string {
   return `${SCHEME}${host}${local}`;
 }
 
-/** A path, or a key built around one, as opposed to text that happens to begin with one. */
+/** Every path, and key built around one, in a value: a path may hold spaces, but text over several lines is never one. */
 function mapStrings(value: unknown, fn: (text: string) => string): unknown {
-  if (typeof value === 'string') return /\s/.test(value) ? value : fn(value);
+  if (typeof value === 'string') return value.includes('\n') ? value : fn(value);
   if (Array.isArray(value)) return value.map((item) => mapStrings(item, fn));
   if (value && typeof value === 'object' && !(value instanceof Uint8Array)) {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mapStrings(item, fn)]));

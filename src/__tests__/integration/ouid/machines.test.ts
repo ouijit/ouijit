@@ -621,7 +621,7 @@ describe('another machine', () => {
     await told('The review hook on Followed there failed');
   }, 120_000);
 
-  test('creates and clones projects on a machine, the clone reaching GitHub with what that machine has', async () => {
+  test('creates, clones and opens projects on a machine, spaces in their paths and all, the clone reaching GitHub with what that machine has', async () => {
     const { connection } = local;
     const devbox = machine('devbox');
     await connection.invoke('machines:set-enabled', ['devbox', true]);
@@ -635,13 +635,21 @@ describe('another machine', () => {
     expect(folder).toBe(`ssh://devbox${devHome}/Ouijit/projects`);
     expect(await connection.invoke('projects:get-default-folder', [])).toBe(path.join(root, 'Ouijit', 'projects'));
 
-    expect(await connection.invoke('create-project', [{ name: 'fresh', parentDir: folder }])).toEqual({
+    const created = `${folder}/My Widget`;
+    expect(await connection.invoke('create-project', [{ name: 'My Widget', parentDir: folder }])).toEqual({
       success: true,
-      projectPath: `${folder}/fresh`,
+      projectPath: created,
     });
-    expect(fs.existsSync(path.join(devHome, 'Ouijit', 'projects', 'fresh', '.git'))).toBe(true);
+    expect(fs.existsSync(path.join(devHome, 'Ouijit', 'projects', 'My Widget', '.git'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'Ouijit'))).toBe(false);
-    expect(await projects()).toContain(`${folder}/fresh`);
+    expect(await projects()).toContain(created);
+
+    const legacy = path.join(devHome, 'Old Stuff', 'legacy app');
+    fs.mkdirSync(legacy, { recursive: true });
+    execSync('git init -q', { cwd: legacy });
+    const opened = `ssh://devbox${legacy}`;
+    expect(await connection.invoke('add-project', [opened])).toMatchObject({ success: true });
+    expect(await projects()).toContain(opened);
 
     const source = path.join(root, 'widget-source');
     fs.mkdirSync(source);
@@ -656,15 +664,16 @@ describe('another machine', () => {
     });
     const jobs = async () => (await connection.invoke('clone:list', [])) as CloneJob[];
     const widget = { host: 'github.com', owner: 'acme', repo: 'widget' };
-    const projectPath = `${folder}/widget`;
-    expect(await connection.invoke('clone:start', [{ repo: widget, parentDir: folder }])).toEqual({
+    const clientWork = `ssh://devbox${devHome}/Client Work`;
+    const projectPath = `${clientWork}/widget`;
+    expect(await connection.invoke('clone:start', [{ repo: widget, parentDir: clientWork }])).toEqual({
       success: true,
       projectPath,
     });
     const refused = await until(jobs, (list) => list.some((job) => job.status === 'failed'), 'the clone never failed');
     expect(refused).toEqual([expect.objectContaining({ projectPath, status: 'failed', noAccess: true })]);
     expect(pushed.at(-1)).toEqual([refused, `ssh://devbox${devHome}`]);
-    expect(fs.readdirSync(path.join(devHome, 'Ouijit', 'projects'))).toEqual(['fresh']);
+    expect(fs.readdirSync(path.join(devHome, 'Client Work'))).toEqual([]);
 
     // With the agent forwarded, the same clone goes through over SSH.
     await connection.invoke('machines:set-option', ['devbox', 'forwardAgent', true]);
@@ -682,10 +691,26 @@ describe('another machine', () => {
     expect(await connection.invoke('clone:retry', [projectPath])).toEqual({ success: true, projectPath });
     await until(jobs, (list) => list.length === 0, 'the clone never landed');
     expect(await projects()).toContain(projectPath);
-    const landed = path.join(devHome, 'Ouijit', 'projects', 'widget');
+    const landed = path.join(devHome, 'Client Work', 'widget');
     expect(fs.readFileSync(path.join(landed, 'README.md'), 'utf8')).toBe('# widget\n');
     expect(execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: landed, encoding: 'utf8' }).trim()).toBe(
       'git@github.com:acme/widget.git',
     );
+
+    // Each is worked on there: a terminal in it starts on the machine, in the folder it names.
+    for (const [project, there] of [
+      [created, path.join(devHome, 'Ouijit', 'projects', 'My Widget')],
+      [opened, legacy],
+      [projectPath, landed],
+    ]) {
+      const spawned = (await connection.invoke('pty:spawn', [
+        { cwd: project, projectPath: project, cols: 80, rows: 24 },
+      ])) as { success: boolean; ptyId: string };
+      expect(spawned).toMatchObject({ success: true });
+      const printed = output(connection, spawned.ptyId);
+      connection.send('pty:write', [spawned.ptyId, 'echo "in [$PWD]"\r']);
+      await printed.waitFor(`in [${there}]`);
+      connection.send('pty:kill', [spawned.ptyId]);
+    }
   }, 120_000);
 });

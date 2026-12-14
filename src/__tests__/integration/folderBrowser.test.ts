@@ -55,9 +55,9 @@ describe('the folder browser', () => {
     ]);
     expect(atHome.recent).toEqual([]);
 
-    // Another machine names its home and the folders under it with its own host in front.
+    // Another machine's `ssh://host/~`, and the folders under it, arrive with the host taken off.
     expect((await listFolder('/~')).path).toBe(home);
-    const work = await listFolder('ssh://gpu-server/~/work');
+    const work = await listFolder('/~/work');
     expect(work.entries.map((entry) => [entry.name, entry.branch])).toEqual([
       ['checkout', 'side'],
       ['ml-train', 'dedupe-shards'],
