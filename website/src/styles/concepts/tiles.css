@@ -1091,7 +1091,7 @@
    and a marker rides down the lines and returns to the top like a carriage. */
 .ct-phrase-runs--live {
   position: relative;
-  --thunk: cubic-bezier(0.3, 1.45, 0.45, 1);
+  --thunk: cubic-bezier(0.3, 1.12, 0.45, 1);
 }
 
 .ct-phrase-runs--live code {
@@ -1122,7 +1122,7 @@
   }
   /* A task that takes a slot is driven into it from above. */
   .ct-loop-chat [aria-label='Following'] > :not(button) {
-    animation: ct-thunk-in 300ms var(--thunk, cubic-bezier(0.3, 1.45, 0.45, 1)) both;
+    animation: ct-thunk-in 300ms var(--thunk, cubic-bezier(0.3, 1.12, 0.45, 1)) both;
   }
 }
 
@@ -1138,7 +1138,7 @@
 @keyframes ct-thunk-in {
   from {
     opacity: 0;
-    transform: translateY(-14px);
+    transform: translateY(-9px);
   }
   35% {
     opacity: 1;

@@ -104,7 +104,7 @@ const SPLITS = [
 ];
 const TICKS = 7;
 /* A part driven home: fast, a hair past, and back. */
-const THUNK = 'cubic-bezier(0.3, 1.45, 0.45, 1)';
+const THUNK = 'cubic-bezier(0.3, 1.12, 0.45, 1)';
 const FIRST_ISSUE = 412;
 const FIRST_TASK = 17;
 const FIRST_PR = 431;
@@ -218,7 +218,7 @@ function LoopChat({ loop }: { loop: Loop }) {
     if (!struck.current) return void (struck.current = true);
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     /* The stroke lands hard; a sub-beat that moves a task lands lighter; the rest are silent. */
-    const depth = loop.sub === 0 ? 3 : [1, 3, 6].includes(loop.beat) ? 1.5 : 0;
+    const depth = loop.sub === 0 ? 2 : [1, 3, 6].includes(loop.beat) ? 1 : 0;
     if (!depth) return;
     root.current?.animate(
       [
