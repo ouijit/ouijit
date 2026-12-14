@@ -238,52 +238,45 @@ describe('KanbanAddInput', () => {
     expect(document.activeElement).toBe(getTitle());
   });
 
-  it('saves an image attachment from clipboard paste with no source path', async () => {
+  it('copies a pasted or dropped file into the attachment store, as bytes, rather than keep its path', async () => {
     const onAdd = vi.fn();
-    const saveAttachment = vi.fn().mockResolvedValue({ success: true, path: '/tmp/img-test.png' });
-    const getPathForFile = vi.fn().mockReturnValue('');
-    stubApi({ task: { ...window.api.task, saveAttachment }, getPathForFile });
-
-    render(<KanbanAddInput onAdd={onAdd} />);
-    const title = openComposer();
-    fireEvent.change(title, { target: { value: 'With image' } });
-
-    const editor = getDescription()!;
-    const file = new File([new Uint8Array([1, 2, 3])], 'paste.png', { type: 'image/png' });
-    const dataTransfer = {
-      items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }],
-    } as unknown as DataTransfer;
-    fireEvent.paste(editor, { clipboardData: dataTransfer });
-    await new Promise((r) => setTimeout(r, 0));
-
-    fireEvent.keyDown(editor, { key: 'Enter', ...MOD });
-    expect(getPathForFile).toHaveBeenCalledTimes(1);
-    expect(saveAttachment).toHaveBeenCalledTimes(1);
-    expect(onAdd).toHaveBeenCalledWith('With image', '![](/tmp/img-test.png)');
-  });
-
-  it('uses the original file path on drop, with no copy and any extension', async () => {
-    const onAdd = vi.fn();
-    const saveAttachment = vi.fn().mockResolvedValue({ success: false, error: 'should not be called' });
+    const saved: { bytes: number[]; name: string }[] = [];
+    const saveAttachment = vi.fn(async (data: Uint8Array, name: string) => {
+      saved.push({ bytes: [...data], name });
+      return { success: true, path: `/data/attachments/att_${saved.length}-${name}` };
+    });
     const getPathForFile = vi.fn().mockReturnValue('/Users/me/notes/agenda.txt');
     stubApi({ task: { ...window.api.task, saveAttachment }, getPathForFile });
 
     render(<KanbanAddInput onAdd={onAdd} />);
     const title = openComposer();
-    fireEvent.change(title, { target: { value: 'With file' } });
+    fireEvent.change(title, { target: { value: 'With files' } });
 
     const editor = getDescription()!;
-    const file = new File([new Uint8Array([1])], 'agenda.txt', { type: 'text/plain' });
-    const dataTransfer = {
-      items: [{ kind: 'file', type: 'text/plain' }],
-      files: [file],
-    } as unknown as DataTransfer;
-    fireEvent.drop(editor, { dataTransfer, clientX: 0, clientY: 0 });
+    const image = new File([new Uint8Array([1, 2, 3])], 'paste.png', { type: 'image/png' });
+    fireEvent.paste(editor, {
+      clipboardData: {
+        items: [{ kind: 'file', type: 'image/png', getAsFile: () => image }],
+      } as unknown as DataTransfer,
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    const text = new File([new Uint8Array([9])], 'agenda.txt', { type: 'text/plain' });
+    fireEvent.drop(editor, {
+      dataTransfer: { items: [{ kind: 'file', type: 'text/plain' }], files: [text] } as unknown as DataTransfer,
+      clientX: 0,
+      clientY: 0,
+    });
     await new Promise((r) => setTimeout(r, 0));
 
     fireEvent.keyDown(editor, { key: 'Enter', ...MOD });
-    expect(getPathForFile).toHaveBeenCalledTimes(1);
-    expect(saveAttachment).not.toHaveBeenCalled();
-    expect(onAdd).toHaveBeenCalledWith('With file', '![](/Users/me/notes/agenda.txt)');
+    expect(saved).toEqual([
+      { bytes: [1, 2, 3], name: 'paste.png' },
+      { bytes: [9], name: 'agenda.txt' },
+    ]);
+    expect(getPathForFile).not.toHaveBeenCalled();
+    expect(onAdd).toHaveBeenCalledWith(
+      'With files',
+      '![](/data/attachments/att_1-paste.png)![](/data/attachments/att_2-agenda.txt)',
+    );
   });
 });

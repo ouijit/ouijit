@@ -31,6 +31,7 @@ import {
   type UserMessageNode,
 } from '../../chat/model';
 import { fileIcon, isImage, previewOf } from './MessageAttachments';
+import { resolveAttachmentPath } from '../../utils/taskAttachments';
 import type { ChatDelivery } from '../../chat/startOptions';
 
 const MIME_BY_EXTENSION: Record<string, string> = {
@@ -43,8 +44,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   pdf: 'application/pdf',
 };
 
-function attachmentFor(path: string): ChatAttachment {
-  const name = path.split('/').pop() ?? path;
+function attachmentFor(path: string, name: string): ChatAttachment {
   const extension = name.split('.').pop()?.toLowerCase() ?? '';
   return { path, name, mimeType: MIME_BY_EXTENSION[extension] ?? 'text/plain' };
 }
@@ -498,26 +498,25 @@ export function ChatComposer({
     }
   };
 
-  const addPaths = (paths: string[]) => setAttachments((current) => [...current, ...paths.map(attachmentFor)]);
-
-  const onPaste = async (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    const images = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith('image/'));
-    if (images.length === 0) return;
-    event.preventDefault();
-    for (const image of images) {
-      const extension = image.type.split('/')[1] ?? 'png';
-      const saved = await window.api.task.saveAttachment(new Uint8Array(await image.arrayBuffer()), extension);
-      if (saved.success && saved.path) addPaths([saved.path]);
+  const attach = async (files: File[]) => {
+    for (const file of files) {
+      const path = await resolveAttachmentPath(file);
+      if (path) setAttachments((current) => [...current, attachmentFor(path, file.name || path.split('/').pop()!)]);
     }
   };
 
-  const onDrop = (event: DragEvent<HTMLDivElement>) => {
-    const paths = Array.from(event.dataTransfer.files)
-      .map((file) => window.api.getPathForFile(file))
-      .filter((path): path is string => !!path);
-    if (paths.length === 0) return;
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const images = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith('image/'));
+    if (images.length === 0) return;
     event.preventDefault();
-    addPaths(paths);
+    void attach(images);
+  };
+
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length === 0) return;
+    event.preventDefault();
+    void attach(files);
   };
 
   return (
@@ -673,10 +672,7 @@ export function ChatComposer({
           multiple
           hidden
           onChange={(event) => {
-            const paths = Array.from(event.target.files ?? [])
-              .map((file) => window.api.getPathForFile(file))
-              .filter((path): path is string => !!path);
-            addPaths(paths);
+            void attach(Array.from(event.target.files ?? []));
             event.target.value = '';
           }}
         />
