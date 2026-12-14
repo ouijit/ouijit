@@ -654,7 +654,19 @@ body.ct-body {
 
 .ct-foot nav {
   display: flex;
-  gap: 22px;
+  flex-wrap: wrap;
+  gap: 28px 56px;
+}
+
+.ct-foot nav > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ct-foot-head {
+  font-weight: 500;
+  color: var(--ct-ink);
 }
 
 .ct-foot a:hover {

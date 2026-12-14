@@ -1,4 +1,5 @@
-const RELEASES = 'https://github.com/ouijit/ouijit/releases/latest/download';
+export const REPO = 'https://github.com/ouijit/ouijit';
+const RELEASES = `${REPO}/releases/latest/download`;
 
 export const DMG = `${RELEASES}/ouijit-darwin-arm64.dmg`;
 export const DMG_INTEL = `${RELEASES}/ouijit-darwin-x64.dmg`;
