@@ -100,13 +100,15 @@ Where a test goes, per `vitest.config.ts`:
 - `npm run smoke:packaged` — a packaged build, launched with a fresh `HOME`
   and driven through its bundled CLI; the release workflow runs it on each
   platform's build.
-- `npm run smoke:ouid` — macOS: ouid alone, run headless from the packaged
-  build's background helper as its launch agent would run it, for 35 s. Run
-  it on any build before it is handed over: nothing else runs ouid from that
-  helper. `npm run smoke:update` (after `npm run make`) goes on to install the
-  zip over a copy of the app through the local update feed and Squirrel's own
-  ShipIt, and checks the new ouid takes back the old one's terminal; the
-  release workflow runs that on each Mac build.
+- `npm run smoke:ouid` — macOS: ouid alone, installed from the packaged
+  build into a throwaway userData and run headless as the launchd job the app
+  starts, for 35 s. Run it on any build before it is handed over: nothing else
+  runs that build's `Ouijit Server.app`. It keeps a Linear key in the login
+  Keychain and removes it; `--skip-keychain` leaves that out.
+  `npm run smoke:update` (after `npm run make`) goes on to install the zip
+  over a copy of the app through the local update feed and Squirrel's own
+  ShipIt, installs its ouid, and checks the new ouid takes back the old one's
+  terminal; the release workflow runs that on each Mac build.
 - `npm run update:serve` — serves `out/make`'s zip as an update feed on this
   computer, and prints the `launchctl setenv` that points an installed build's
   Check for Updates… at it.

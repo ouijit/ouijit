@@ -30,7 +30,6 @@ const STAGING = '.staging-';
 export interface LocalInstall {
   /** The installed version's own directory. */
   root: string;
-  /** What launchd runs. */
   program: string[];
   version: string;
   generation: number;

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Usage: node scripts/smoke-ouid.mjs [build] [--seconds=N] [--update=<zip>]
+// Usage: node scripts/smoke-ouid.mjs [build] [--seconds=N] [--update=<zip>] [--skip-keychain]
 //   build: a .dmg, a .app, or a payload directory (scripts/build-ouid-payload.mjs).
 //   Defaults to `npm run package` output for this Mac.
 //
@@ -28,6 +28,7 @@ const STAY_UP_MS = 1000 * Number(process.argv.find((arg) => arg.startsWith('--se
 const ANSWER_TIMEOUT_MS = 30_000;
 const TERMINAL_OUTPUT = 'ouid-smoke-42';
 const LINEAR_KEY = 'linear:credential';
+const keychain = !process.argv.includes('--skip-keychain');
 const updateZip = process.argv.find((arg) => arg.startsWith('--update='))?.slice(9);
 
 // A socket path has to fit in sun_path, so the user-data directory stays short.
@@ -285,7 +286,9 @@ function shipIt(target, update) {
 async function main() {
   const build = locateApp(process.argv.slice(2).find((arg) => !arg.startsWith('--')));
   fs.mkdirSync(userData, { recursive: true });
-  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(path.join(home, 'Library'), { recursive: true });
+  // The login keychain is found under HOME.
+  fs.symlinkSync(path.join(os.homedir(), 'Library', 'Keychains'), path.join(home, 'Library', 'Keychains'));
   const project = path.join(root, 'project');
   fs.mkdirSync(project);
   const code = await appCode();
@@ -314,7 +317,7 @@ async function main() {
   await until('the terminal to print after reconnecting', printed(client, spawned.ptyId, 'reconnected-42'), 15_000);
 
   say('keep a Linear key in the Keychain and read it back');
-  if (!(await client.invoke('linear:adopt-key', [LINEAR_KEY, 'ouid-smoke-secret'])).adopted)
+  if (keychain && !(await client.invoke('linear:adopt-key', [LINEAR_KEY, 'ouid-smoke-secret'])).adopted)
     fail('ouid could not keep a key in the Keychain without asking');
 
   say(`stay up for ${STAY_UP_MS / 1000}s`);
@@ -344,7 +347,7 @@ async function main() {
     last.close();
     last = await answering(await installAndStart(code, app));
     say('read the Linear key back after the update');
-    if (!(await last.invoke('linear:adopt-key', [LINEAR_KEY, 'smoke-unused'])).adopted)
+    if (keychain && !(await last.invoke('linear:adopt-key', [LINEAR_KEY, 'smoke-unused'])).adopted)
       fail('the key kept before the update could not be read');
     say('take back the terminal the old ouid left running');
     const back = await last.invoke('pty:reconnect', [spawned.ptyId]);
@@ -356,7 +359,7 @@ async function main() {
   }
 
   say('forget the Linear key');
-  const forgot = await last.invoke('linear:set-credential', ['']);
+  const forgot = keychain ? await last.invoke('linear:set-credential', ['']) : { success: true };
   if (!forgot?.success) fail(`linear:set-credential: ${JSON.stringify(forgot)}`);
 
   say('end the terminal and stop ouid, as booting out its job does');

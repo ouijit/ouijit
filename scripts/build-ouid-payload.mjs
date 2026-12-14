@@ -124,10 +124,6 @@ export function signPayload(dest, identity) {
   if (fs.existsSync(app)) sign(app, ['--entitlements', SERVER_ENTITLEMENTS]);
 }
 
-/**
- * @param {string} dest
- * @param {{ platform?: string, arch?: string, version?: string, bundleId?: string, sign?: string, staging?: string }} [options]
- */
 export async function buildOuidPayload(dest, options = {}) {
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;

@@ -52,7 +52,7 @@ const config: ForgeConfig = {
       ? undefined
       : {
           optionsForFile: (file: string) => ({
-            entitlements: file.includes(`/${SERVER_APP}/`) ? SERVER_ENTITLEMENTS : './entitlements.mac.plist',
+            entitlements: file.includes(`/${SERVER_APP}`) ? SERVER_ENTITLEMENTS : './entitlements.mac.plist',
           }),
         },
     // ── Native module packaging ──────────────────────────────────────────
