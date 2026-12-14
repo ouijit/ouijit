@@ -6,6 +6,7 @@ import { notifyUnfocused } from '../utils/notifications';
 import { machineHostOf, useMachineStore } from '../stores/machineStore';
 import { machineNameOf } from '../components/machines/machineState';
 import { askVerb, type Decision, type DecisionChoice } from '../types';
+import { onResync } from './serverResync';
 
 /** Each decision the main process holds, by the waiting item that shows it. */
 const shown = new Map<string, number>();
@@ -69,6 +70,13 @@ export function listenForDecisions(): () => void {
     pushed = true;
     show(decisions, true);
   });
-  void window.api.decisions.list().then((decisions) => pushed || show(decisions, false));
-  return stop;
+  void window.api.decisions
+    .list()
+    .then((decisions) => pushed || show(decisions, false))
+    .catch(() => {});
+  const offResync = onResync(async () => show(await window.api.decisions.list(), false));
+  return () => {
+    stop();
+    offResync();
+  };
 }

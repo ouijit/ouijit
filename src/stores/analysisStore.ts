@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { AnalysisOverview, DiffSignals } from '../analysis/types';
 import { describeError } from '../utils/describeError';
+import { onResync } from '../services/serverResync';
 
 const MAX_CACHED = 20;
 
@@ -83,3 +84,8 @@ export const useAnalysisStore = create<AnalysisStoreState & AnalysisStoreActions
     inflight.delete(key);
   },
 }));
+
+onResync(() => {
+  const { overviewProject, overviewError } = useAnalysisStore.getState();
+  if (overviewProject && overviewError) return useAnalysisStore.getState().loadOverview(overviewProject);
+});

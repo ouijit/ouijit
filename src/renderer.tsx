@@ -11,8 +11,12 @@ import { useAppStore } from './stores/appStore';
 import { useProjectStore } from './stores/projectStore';
 import { trackWindowFocus, useTerminalStore } from './stores/terminalStore';
 import { useWaitingStore } from './stores/waitingStore';
+import { useHomeChatStore } from './stores/homeChatStore';
 import { installNavigationHistory } from './stores/navigationHistory';
 import { setTerminalLinkOpener } from './links/terminalLinkOpener';
+import { listenForResync } from './services/serverResync';
+
+listenForResync();
 
 // Apply the cached theme before first render (no dark flash for light-mode
 // users), then reconcile with the persisted settings asynchronously.
@@ -31,6 +35,7 @@ setTerminalLinkOpener(openTerminalLink);
 (window as any).__terminalStore = useTerminalStore;
 (window as any).__waitingStore = useWaitingStore;
 (window as any).__launchStore = useLaunchStore;
+(window as any).__homeChatStore = useHomeChatStore;
 
 const root = document.getElementById('root');
 if (root) {

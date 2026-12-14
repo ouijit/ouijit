@@ -32,6 +32,7 @@ import { diffBaseSettingKey } from '../../diffSource';
 import { parseOsc133ExitCodes } from './osc133';
 import type { TerminalPanel, RunnerPanel, BrowserPanel } from './panelTypes';
 import { terminalInstances } from './terminalRegistry';
+import { onResync } from '../../services/serverResync';
 import type { AskRunChild, RegisteredTerminal, RunnerPanelScript } from './terminalTypes';
 import { machineHostOf, reachable, useMachineStore } from '../../stores/machineStore';
 import { machineNameOf } from '../machines/machineState';
@@ -257,7 +258,10 @@ export async function hydrateTerminalFont(): Promise<void> {
   const [family, size] = await Promise.all([
     window.api.globalSettings.get('terminal:font-family'),
     window.api.globalSettings.get('terminal:font-size'),
-  ]);
+  ]).catch((error: unknown) => {
+    terminalFontHydrationStarted = false;
+    throw error;
+  });
   if (family?.trim()) cachedTerminalFontFamily = family.trim();
   const parsed = parseFloat((size ?? '').trim());
   if (Number.isFinite(parsed) && parsed > 0) cachedTerminalFontSize = parsed;
@@ -270,6 +274,12 @@ function applyCachedFontToAll(): void {
     t.fit();
   }
 }
+
+onResync(async () => {
+  if (terminalFontHydrationStarted) return;
+  await hydrateTerminalFont();
+  applyCachedFontToAll();
+});
 
 /**
  * Update only the font family. Pass null/empty to revert to the default.

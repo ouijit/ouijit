@@ -19,6 +19,7 @@ import { placementProvider, sameSandbox } from '../../sandbox/types';
 import { loadChatSettings } from '../../services/chatSettings';
 import { projectTaskOpening } from '../../stores/projectDataStore';
 import { listenForHomeChat, useHomeChatStore } from '../../stores/homeChatStore';
+import { onResync } from '../../services/serverResync';
 import { useAppStore } from '../../stores/appStore';
 import { chatTrashed, confirmChatTrash, startHomeChat } from './homeChatActions';
 import { UNTITLED_CHAT, taskChatAgent, titleFromMessage, type ChatHookType } from '../../chat/preferences';
@@ -84,7 +85,8 @@ export function initChat(): void {
   followSessionStatus();
   listenForWantedChats();
   listenForHomeChat();
-  void applyChatSettings();
+  void applyChatSettings().catch(() => {});
+  onResync(applyChatSettings);
 }
 
 export async function applyChatSettings(): Promise<void> {

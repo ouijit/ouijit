@@ -34,6 +34,7 @@ import { hydrateNotificationSettings } from './utils/notifications';
 import { installCardSync } from './components/terminal/cardState';
 import { listenForReattach } from './components/terminal/reattach';
 import { installVisitTracker } from './services/visitTracker';
+import { onResync } from './services/serverResync';
 import { installCliPanelListener } from './services/cliPanelListener';
 import { installCliTagListener } from './services/cliTagListener';
 import { installCliTerminalListener } from './services/cliTerminalListener';
@@ -249,7 +250,8 @@ export function App() {
     const began = Date.now();
     const restoring: Record<string, number> = {};
     const timed = <T,>(part: string, work: Promise<T>) => work.finally(() => (restoring[part] = Date.now() - began));
-    void timed('projects', window.api.getProjects()).then(async (projects) => {
+    const restore = async () => {
+      const projects = await timed('projects', window.api.getProjects());
       useAppStore.getState().setProjects(projects);
 
       await Promise.all([
@@ -281,7 +283,16 @@ export function App() {
       // Only now: before the cards are back, what this window shows would overwrite what ouid kept.
       installCardSync();
       logLaunch(times, restoring);
-    });
+    };
+    const attempt = (): Promise<void> =>
+      restore().catch((error: unknown) => {
+        appLog.warn('could not restore; trying again once ouid is back', { error: String(error) });
+        const off = onResync(() => {
+          off();
+          return attempt();
+        });
+      });
+    void attempt();
   }, []);
 
   const finalizeAddedProject = useCallback(async (addedPath: string) => {

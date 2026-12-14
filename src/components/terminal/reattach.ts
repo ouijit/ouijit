@@ -4,6 +4,7 @@ import { reconnectOrphanedSessions } from './terminalActions';
 import { reconnectChatSessions } from '../chat/chatActions';
 import { useAppStore } from '../../stores/appStore';
 import { listenForMachines } from '../../stores/machineStore';
+import { onResync } from '../../services/serverResync';
 
 /**
  * Cards follow ouid across its restarts: a terminal it started again redraws
@@ -14,12 +15,13 @@ export function listenForReattach(): () => void {
   const offRestarted = window.api.pty.onRestarted((ptyId) => {
     void terminalInstances.get(ptyId)?.resync();
   });
-  const offReconnected = window.api.onOuidReconnected(() => {
+  const offReconnected = onResync(async () => {
     for (const term of terminalInstances.values()) {
       if (term.surface !== 'chat') void term.resync();
     }
-    for (const id of Object.keys(useChatStore.getState().sessions)) void catchUpChat(id);
-    void reconnectOrphanedSessions().then(() => reconnectChatSessions());
+    await Promise.all(Object.keys(useChatStore.getState().sessions).map(catchUpChat));
+    await reconnectOrphanedSessions();
+    await reconnectChatSessions();
   });
   const offMachines = listenForMachines(async () => {
     useAppStore.getState().setProjects(await window.api.refreshProjects());
