@@ -239,7 +239,7 @@ export interface IpcInvokeContract {
     return: { success: boolean; error?: string };
   };
   'task:save-attachment': {
-    args: [data: Uint8Array, ext: string];
+    args: [data: Uint8Array, name: string];
     return: { success: boolean; path?: string; error?: string };
   };
 

@@ -1,10 +1,10 @@
 import { installAskNodes } from '../../chat/askNodes';
 import * as fs from 'node:fs';
-import * as path from 'node:path';
 import { typedHandle, typedPush } from '../helpers';
 import { chatHost } from '../../chat/host';
 import { probeAgent } from '../../chat/drivers';
 import { readImageDataUrl } from '../../markdownImages';
+import { isStoredAttachment } from '../../attachments';
 import {
   homeChatDir,
   homeChatState,
@@ -62,9 +62,10 @@ export function registerChatHandlers(): void {
     return ok;
   });
   typedHandle('chat:interrupt', (id) => chatHost.interrupt(id));
-  typedHandle('chat:attachment-preview', (file) => (path.isAbsolute(file) ? readImageDataUrl(file) : null));
+  // A path outside the store was handed to the app, and opening it here would ask macOS on ouid's behalf.
+  typedHandle('chat:attachment-preview', (file) => (isStoredAttachment(file) ? readImageDataUrl(file) : null));
   typedHandle('chat:attachment-size', async (file) => {
-    if (!path.isAbsolute(file)) return null;
+    if (!isStoredAttachment(file)) return null;
     const stat = await fs.promises.stat(file).catch(() => null);
     return stat?.isFile() ? stat.size : null;
   });

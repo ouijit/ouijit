@@ -10,6 +10,8 @@
  * prompt text — no parallel attachment list, no `--image` flag plumbing.
  */
 
+export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+
 export type DescriptionSegment = { type: 'text'; value: string } | { type: 'image'; path: string };
 
 /** Markdown image syntax with an empty alt text. Path runs until the next `)`. */

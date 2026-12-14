@@ -230,6 +230,7 @@ const mockApi = {
     // A test that spawns into the path this returns should mock it itself.
     checkWorktree: vi.fn().mockResolvedValue({ status: 'present', worktreePath: '/stub/worktree' }),
     recover: vi.fn().mockResolvedValue({ success: true }),
+    saveAttachment: vi.fn().mockResolvedValue({ success: false, error: 'not stubbed' }),
   },
   hooks: {
     get: vi.fn().mockResolvedValue({}),

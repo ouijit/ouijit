@@ -96,7 +96,7 @@ describe('a trashed task', () => {
   test('keeps its branch, description, chats, uncommitted changes and diff folds, and comes back whole', async () => {
     const worktree = await startedTask(1, 'feature', 3);
     const tip = git('rev-parse feature');
-    const attachment = (await saveAttachment(new Uint8Array([1, 2, 3]), 'png')).path!;
+    const attachment = (await saveAttachment(new Uint8Array([1, 2, 3]), 'shot.png')).path!;
     const description = `${'Plan. '.repeat(60)}![](${attachment})`;
     await setTaskDescription(repoDir, 1, description);
     chatWithMessages('pty-chat-1', 1, ['Start on the parser', 'Now the tests']);
@@ -159,7 +159,7 @@ describe('a trashed task', () => {
     await startedTask(1, 'unmerged', 2);
     await startedTask(2, 'merged', 0);
     await createTask(repoDir, 3, 'Never started');
-    const attachment = (await saveAttachment(new Uint8Array([4, 5, 6]), 'png')).path!;
+    const attachment = (await saveAttachment(new Uint8Array([4, 5, 6]), 'shot.png')).path!;
     await setTaskDescription(repoDir, 3, `![](${attachment})`);
     chatWithMessages('pty-chat-2', 2, ['hello']);
     for (const n of [1, 2, 3]) expect((await trashTask(repoDir, n)).success).toBe(true);
