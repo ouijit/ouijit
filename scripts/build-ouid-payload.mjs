@@ -26,6 +26,7 @@ const NODE_SHA256 = {
 
 export const SERVER_APP = 'Ouijit.app';
 export const SERVER_EXECUTABLE = 'Ouijit';
+export const SERVER_HOLDER = 'ouijit-holder';
 
 function cacheRoot() {
   const base =
@@ -109,6 +110,14 @@ function machOFiles(dir) {
 
 export const SERVER_ENTITLEMENTS = path.join(repo, 'entitlements.ouid.plist');
 
+function bundleIdOf(app) {
+  return JSON.parse(
+    execFileSync('plutil', ['-convert', 'json', '-o', '-', path.join(app, 'Contents', 'Info.plist')], {
+      encoding: 'utf8',
+    }),
+  ).CFBundleIdentifier;
+}
+
 /**
  * Signs everything in the payload that macOS checks, inside out, with the
  * hardened runtime. The native modules and Node share a team, so Node needs no
@@ -121,7 +130,15 @@ export function signPayload(dest, identity) {
     });
   for (const file of machOFiles(dest)) sign(file);
   const app = path.join(dest, SERVER_APP);
-  if (fs.existsSync(app)) sign(app, ['--entitlements', SERVER_ENTITLEMENTS]);
+  if (!fs.existsSync(app)) return;
+  // The holder answers for its terminals' programs itself: signed as the bundle, macOS takes it for Ouijit.app.
+  sign(path.join(app, 'Contents', 'MacOS', SERVER_HOLDER), [
+    '--identifier',
+    bundleIdOf(app),
+    '--entitlements',
+    SERVER_ENTITLEMENTS,
+  ]);
+  sign(app, ['--entitlements', SERVER_ENTITLEMENTS]);
 }
 
 export async function buildOuidPayload(dest, options = {}) {
@@ -182,9 +199,30 @@ export async function buildOuidPayload(dest, options = {}) {
     const executable = path.join(contents, 'MacOS', SERVER_EXECUTABLE);
     fs.copyFileSync(await fetchNode(platform, arch), executable);
     fs.chmodSync(executable, 0o755);
+    fs.copyFileSync(holder, path.join(contents, 'MacOS', SERVER_HOLDER));
     if (options.sign) signPayload(dest, options.sign);
     // An unsigned arm64 binary does not run, and Node's own signature does not cover the bundle around it.
-    else execFileSync('codesign', ['--force', '--sign', '-', path.join(dest, SERVER_APP)]);
+    else {
+      const bundleId = options.bundleId ?? 'com.ouijit.ouid';
+      execFileSync('codesign', [
+        '--force',
+        '--sign',
+        '-',
+        '--entitlements',
+        SERVER_ENTITLEMENTS,
+        '--identifier',
+        bundleId,
+        path.join(contents, 'MacOS', SERVER_HOLDER),
+      ]);
+      execFileSync('codesign', [
+        '--force',
+        '--sign',
+        '-',
+        '--entitlements',
+        SERVER_ENTITLEMENTS,
+        path.join(dest, SERVER_APP),
+      ]);
+    }
   } else {
     fs.mkdirSync(path.join(dest, 'node', 'bin'), { recursive: true });
     fs.copyFileSync(await fetchNode(platform, arch), path.join(dest, 'node', 'bin', 'node'));

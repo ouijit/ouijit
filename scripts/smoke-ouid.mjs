@@ -324,9 +324,19 @@ function checkIdentity(installed, client, ptyId) {
       .trim()
       .split('\n')[0],
   );
+  // The holder answers for its terminal itself, and has to be taken for this same bundle.
   const answering = [holder, shell].map((pid) => responsibleFor(pid));
-  if (answering.some((pid) => pid !== client.hello.pid))
-    fail(`its terminal answers to ${answering.join(', ')}, not ouid (${client.hello.pid})`);
+  if (answering.some((pid) => pid !== holder))
+    fail(`its terminal answers to ${answering.join(', ')}, not its holder (${holder})`);
+  const holderPath = execFileSync('ps', ['-o', 'comm=', '-p', String(holder)], { encoding: 'utf8' }).trim();
+  if (path.dirname(holderPath) !== path.dirname(fs.realpathSync(executable)))
+    fail(`its holder runs from ${holderPath}`);
+  const identity = (file) => {
+    const out = spawnSync('codesign', ['-dv', file], { encoding: 'utf8' }).stderr;
+    return [/^Identifier=(.*)$/m.exec(out)?.[1], /^TeamIdentifier=(.*)$/m.exec(out)?.[1]].join(' ');
+  };
+  if (identity(holderPath) !== identity(executable))
+    fail(`its holder is signed as ${identity(holderPath)}, not ${identity(executable)}`);
 }
 
 async function main() {

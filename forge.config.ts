@@ -10,7 +10,7 @@ import { PublisherGitHub } from '@electron-forge/publisher-github';
 import path from 'path';
 import fs from 'fs';
 import { resolveSigningIdentity, notarizeAllowingUnstapled, notarizeDMGs } from './forge.dmg';
-import { buildOuidPayload, SERVER_APP, SERVER_ENTITLEMENTS } from './scripts/build-ouid-payload.mjs';
+import { buildOuidPayload, SERVER_APP, SERVER_ENTITLEMENTS, SERVER_HOLDER } from './scripts/build-ouid-payload.mjs';
 
 const dmgSigningIdentity = resolveSigningIdentity();
 
@@ -18,6 +18,8 @@ const dmgSigningIdentity = resolveSigningIdentity();
 const testHome = process.env.OUIJIT_TEST_BUILD_HOME;
 const appName = testHome ? 'ouijit-test' : 'ouijit';
 const appBundleId = testHome ? 'com.electron.ouijit.test' : 'com.electron.ouijit';
+// The holder in Ouijit.app is signed with this identifier too, so macOS takes it for the same app.
+const ouidBundleId = testHome ? 'com.ouijit.ouid.test' : 'com.ouijit.ouid';
 
 // Copy a directory tree. Does NOT preserve unix permissions (fs.copyFileSync doesn't),
 // so anything that needs +x must be chmod'd explicitly after copying.
@@ -50,9 +52,10 @@ const config: ForgeConfig = {
     osxSign: process.env.SKIP_SIGN
       ? undefined
       : {
-          optionsForFile: (file: string) => ({
-            entitlements: file.includes(`/${SERVER_APP}`) ? SERVER_ENTITLEMENTS : './entitlements.mac.plist',
-          }),
+          optionsForFile: (file: string) =>
+            file.endsWith(`/${SERVER_APP}/Contents/MacOS/${SERVER_HOLDER}`)
+              ? { entitlements: SERVER_ENTITLEMENTS, additionalArguments: ['--identifier', ouidBundleId] }
+              : { entitlements: file.includes(`/${SERVER_APP}`) ? SERVER_ENTITLEMENTS : './entitlements.mac.plist' },
         },
     // ── Native module packaging ──────────────────────────────────────────
     //
@@ -94,7 +97,7 @@ const config: ForgeConfig = {
           platform,
           arch,
           version: JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version,
-          bundleId: testHome ? 'com.ouijit.ouid.test' : 'com.ouijit.ouid',
+          bundleId: ouidBundleId,
           staging: staging ?? undefined,
         });
         if (testHome) {

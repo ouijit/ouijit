@@ -1,7 +1,9 @@
 import { spawn } from 'node:child_process';
+import * as fs from 'node:fs';
 import { EventEmitter } from 'node:events';
 import * as net from 'node:net';
 import { constants as osConstants } from 'node:os';
+import * as path from 'node:path';
 import { resolveBundledBinary } from '../paths';
 
 /** The holder's side of `src/ouid/holder.c`, which documents the frames. */
@@ -43,7 +45,10 @@ export interface HolderSpawn {
   env: Record<string, string>;
 }
 
+/** The one in Ouijit.app beside ouid's own executable is signed as ouid, so its terminals share ouid's privacy grants. */
 export function holderBinary(): string {
+  const inServerApp = path.join(path.dirname(process.execPath), 'ouijit-holder');
+  if (process.platform === 'darwin' && fs.existsSync(inServerApp)) return inServerApp;
   return resolveBundledBinary('ouijit-holder');
 }
 
