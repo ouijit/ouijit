@@ -49,6 +49,8 @@ import { installKeepAwake } from './power';
 import { flushCards } from './cards';
 import { setOuidVersion } from '../ipc/handlers/ouid';
 import { holdApiUntil } from '../hookServer';
+import { guardDirectories } from '../agents';
+import { isProtected } from '../protectedPaths';
 
 export interface OuidOptions {
   userData: string;
@@ -130,6 +132,7 @@ export async function runOuid(options: OuidOptions): Promise<void> {
   const steps: Record<string, number> = {};
   const step = (name: string) => (steps[name] = Date.now() - began);
 
+  guardDirectories(isProtected);
   const envLoaded = loadUserEnv().then(() => step('env'));
   const db = initDatabase(getDbPath());
   step('database');

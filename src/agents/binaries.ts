@@ -3,9 +3,15 @@ import { accessSync, constants, realpathSync } from 'node:fs';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import type { AgentClient } from './driver';
-import { isProtected, protectedLast } from '../protectedPaths';
 
 const execFileAsync = promisify(execFile);
+
+let guarded: (dir: string) => boolean = () => false;
+
+/** Directories the host's OS asks the user about before they are read: looked in last, and never by a probe. */
+export function guardDirectories(isGuarded: (dir: string) => boolean): void {
+  guarded = isGuarded;
+}
 
 function realpath(file: string): string {
   try {
@@ -19,7 +25,7 @@ function realpath(file: string): string {
  * The agent's own binary, skipping the client's wrapper of the same name. A
  * chat driver takes status from the agent's protocol, so the wrapper's status
  * hooks would only report it twice. A `quiet` lookup, for a probe the user did
- * not ask for, does not look in directories macOS guards.
+ * not ask for, does not look in guarded directories.
  */
 export function resolveAgentBinary(
   name: string,
@@ -27,8 +33,9 @@ export function resolveAgentBinary(
   { quiet = false, envPath = process.env.PATH ?? '' } = {},
 ): string | null {
   const wrapperDir = client.wrapperBinDir && realpath(client.wrapperBinDir());
-  for (const dir of protectedLast(envPath).split(path.delimiter)) {
-    if (!dir || (quiet && isProtected(dir)) || realpath(dir) === wrapperDir) continue;
+  const dirs = envPath.split(path.delimiter);
+  for (const dir of [...dirs.filter((dir) => !guarded(dir)), ...dirs.filter(guarded)]) {
+    if (!dir || (quiet && guarded(dir)) || realpath(dir) === wrapperDir) continue;
     const candidate = path.join(dir, name);
     try {
       accessSync(candidate, constants.X_OK);

@@ -13,8 +13,6 @@ import { initUpdater, cleanupUpdater, checkForUpdatesNow } from './updater';
 import { waitForChatsBeforeRestart } from './restartWait';
 import { hasFullDiskAccess } from './fullDiskAccess';
 import { askForServerFullDiskAccess } from './fullDiskAccessSheet';
-
-const FULL_DISK_ACCESS_DISMISSED_KEY = 'ouid:fullDiskAccessDismissed';
 import { QUIT_SHEET_KEY, startSessionMenus, totals } from './sessionMenus';
 import { THEME_PREFERENCE_KEY, WINDOW_BACKGROUND_KEY, isWindowBackgroundColor } from './theme/themes';
 import {
@@ -49,6 +47,7 @@ import { GENERATION, type Hello } from './ouid/wire';
 import { answerLinearRelay, handOverLinearKeys } from './linear/keyHandoff';
 import type { RelayRequest } from './ouid/linearRelay';
 
+const FULL_DISK_ACCESS_DISMISSED_KEY = 'ouid:fullDiskAccessDismissed';
 const execFileAsync = promisify(execFile);
 
 const OUID_ANSWER_MS = 30_000;

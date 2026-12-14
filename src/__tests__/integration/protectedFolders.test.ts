@@ -10,9 +10,8 @@ import { getProjectList } from '../../projectList';
 import { listFolder } from '../../folders';
 import { listTrash, purgeTrash } from '../../trash';
 import { trashTask } from '../../taskTrash';
-import { resolveAgentBinary } from '../../agents/binaries';
-import { protectedLast, setProtectedRootsForTesting } from '../../protectedPaths';
-import type { AgentClient } from '../../agents/driver';
+import { guardDirectories, resolveAgentBinary, type AgentClient } from '../../agents';
+import { isProtected, protectedLast, setProtectedRootsForTesting } from '../../protectedPaths';
 
 const DAY = 24 * 60 * 60 * 1000;
 const realHome = process.env.HOME;
@@ -41,6 +40,7 @@ function guard(...roots: string[]): void {
 
 beforeEach(async () => {
   _resetCacheForTesting();
+  guardDirectories(isProtected);
   home = await fsp.realpath(await fsp.mkdtemp(path.join(os.tmpdir(), 'ouijit-protected-')));
   process.env.HOME = home;
   icloud = path.join(home, 'Library', 'Mobile Documents');
