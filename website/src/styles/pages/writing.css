@@ -76,7 +76,7 @@
   flex-wrap: wrap;
   gap: 4px 12px;
   font-size: 13px;
-  color: var(--ct-faint);
+  color: var(--ct-gray);
 }
 
 .wr-card:hover h2 {
@@ -258,14 +258,14 @@
     margin: 4px calc(-1 * var(--wr-margin)) 16px 0;
     font-size: 13px;
     line-height: 1.5;
-    color: var(--ct-faint);
+    color: var(--ct-gray);
     transition: color 150ms ease;
   }
 
   .wr-body sup:hover + .sidenote,
   .wr-body sup:has(a:focus-visible) + .sidenote,
   .wr-body .sidenote:hover {
-    color: var(--ct-gray);
+    color: var(--ct-ink);
   }
 
   .wr-body sup:has(+ .sidenote:hover) a[data-footnote-ref] {

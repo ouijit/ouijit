@@ -14,6 +14,7 @@ export function ChatWindowMock() {
     <div
       className="relative overflow-hidden pointer-events-none select-none"
       aria-hidden="true"
+      inert
       style={{ height: 'clamp(420px, 60vw, 640px)' }}
     >
       <div className="absolute" style={{ left: 'clamp(20px, 4vw, 48px)', top: 'clamp(20px, 4vw, 48px)' }}>

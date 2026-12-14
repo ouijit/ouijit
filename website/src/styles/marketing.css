@@ -231,7 +231,7 @@ img {
   background: var(--color-background-tertiary);
 }
 .td-toggle button[aria-pressed='true'] {
-  background: var(--color-accent);
+  background: color-mix(in oklab, var(--color-accent), #000 12%);
   color: var(--color-accent-ink);
 }
 .td-toggle button + button {

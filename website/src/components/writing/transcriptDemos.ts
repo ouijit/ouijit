@@ -367,6 +367,8 @@ const queue: Demo = {
   async play(run, stage, mode) {
     const first = new Reveal(el(stage, 'td-reply'), SMOOTH);
     const firstPlay = Promise.all([write(run, first, FIRST, 5, [80, 200], [180, 320]), first.play(run)]);
+    // A cancel can reject it before anything awaits it; the awaits below still see the rejection.
+    firstPlay.catch(() => {});
     const foldSlot = el(stage, 'td-slot');
     const secondEl = el(stage, 'td-reply');
     const second = new Reveal(secondEl, SMOOTH);

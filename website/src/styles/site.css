@@ -52,7 +52,12 @@
 html {
   background: var(--ct-surface) var(--ct-grain) 0 0 / 160px;
   color-scheme: light dark;
-  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 body.ct-body {
@@ -381,7 +386,7 @@ body.ct-body {
 }
 
 .ct-pill--ink {
-  background-color: var(--color-accent);
+  background-color: color-mix(in oklab, var(--color-accent), #000 12%);
   color: var(--color-accent-ink);
 }
 
@@ -830,7 +835,7 @@ body.ct-body {
 
 .ct-code .dim,
 .ct-prose pre .dim {
-  color: var(--ct-faint);
+  color: var(--ct-gray);
 }
 
 .ct-prose table {
