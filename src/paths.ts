@@ -157,14 +157,25 @@ export function getOuidDir(): string {
  * in a directory named for it.
  */
 export function getOuidSocketDir(): string {
-  const beside = path.join(getOuidDir(), 'run');
-  if (Buffer.byteLength(beside) <= 76) return privateDir(beside);
-  const hash = createHash('sha256').update(getUserDataPath()).digest('hex').slice(0, 12);
-  return privateDir(path.join(privateDir(`/tmp/ouijit-${os.userInfo().uid}`), hash));
+  const dir = socketDirFor(getUserDataPath());
+  privateDir(path.dirname(dir));
+  return privateDir(dir);
+}
+
+function socketDirFor(userData: string): string {
+  const beside = path.join(userData, 'ouid', 'run');
+  if (Buffer.byteLength(beside) <= 76) return beside;
+  const hash = createHash('sha256').update(userData).digest('hex').slice(0, 12);
+  return path.join(`/tmp/ouijit-${os.userInfo().uid}`, hash);
 }
 
 export function getOuidSocketPath(): string {
   return path.join(getOuidSocketDir(), 'ouid.sock');
+}
+
+/** The socket an ouid serving `userData` listens on, without creating anything. */
+export function ouidSocketPathFor(userData: string): string {
+  return path.join(socketDirFor(userData), 'ouid.sock');
 }
 
 /**

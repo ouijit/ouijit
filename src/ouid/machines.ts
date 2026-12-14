@@ -21,6 +21,7 @@ import { getOuidDir } from '../paths';
 import { getLogger } from '../logger';
 import type { TaskStatusChange } from '../taskEvents';
 import { connect, GENERATION, type Connection } from './wire';
+import { compareVersions, installDecision, stampsFor } from './installs';
 import { sendRelayed, type RelayRequest } from './linearRelay';
 import { AGENT_LABEL, OUID_UNIT } from './hostSetup';
 import { koffiFor, localTarget, nodeFor, nonoFor, parseTarget, targetName, type Target } from './runtimes';
@@ -465,39 +466,6 @@ function remoteNodeOf(facts: Facts): string | null {
   return facts.node && major >= NODE_MAJOR ? facts.node : null;
 }
 
-/**
- * Order of two builds: by semver, a prerelease before its release, then by
- * the build stamp after `+`.
- */
-export function compareVersions(a: string, b: string): number {
-  const parse = (version: string) => {
-    const [main = '', stamp = ''] = version.split('+');
-    const dash = main.indexOf('-');
-    const core = (dash < 0 ? main : main.slice(0, dash)).split('.').map((part) => Number(part) || 0);
-    return { core, pre: dash < 0 ? '' : main.slice(dash + 1), stamp: Number(stamp) || 0 };
-  };
-  const x = parse(a);
-  const y = parse(b);
-  for (let i = 0; i < 3; i++) {
-    const diff = (x.core[i] ?? 0) - (y.core[i] ?? 0);
-    if (diff) return Math.sign(diff);
-  }
-  if (x.pre !== y.pre) {
-    if (!x.pre) return 1;
-    if (!y.pre) return -1;
-    const xs = x.pre.split('.');
-    const ys = y.pre.split('.');
-    for (let i = 0; i < Math.max(xs.length, ys.length); i++) {
-      if (xs[i] === undefined) return -1;
-      if (ys[i] === undefined) return 1;
-      const [xn, yn] = [Number(xs[i]), Number(ys[i])];
-      const diff = !isNaN(xn) && !isNaN(yn) ? xn - yn : xs[i].localeCompare(ys[i]);
-      if (diff) return Math.sign(diff);
-    }
-  }
-  return Math.sign(x.stamp - y.stamp);
-}
-
 /** A holder built for the target: this system's own, or one built for another and kept under `remote/`. */
 function holderFor(from: Payload, target: Target): string | null {
   const own = path.join(from.bin, 'ouijit-holder');
@@ -569,15 +537,8 @@ function installs(facts: Facts): string {
 async function install(machine: Machine, facts: Facts, target: Target, force = false): Promise<void> {
   if (!payload) throw new Error('No ouid build to install');
   const remoteNode = remoteNodeOf(facts);
-  // Which Node it runs on is part of what is installed: one that changes there means installing again.
-  const runtime = remoteNode ?? 'shipped';
-  if (
-    !force &&
-    facts.version === payload.version &&
-    facts.runtime === runtime &&
-    facts.generation === String(GENERATION)
-  )
-    return;
+  const stamps = stampsFor(payload.version, remoteNode ?? 'shipped');
+  if (!force && installDecision(facts, stamps) === 'current') return;
   machine.status = 'installing';
   if (machine.adding) machine.adding = { step: 'installing' };
   announce();
@@ -609,9 +570,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 exec ${node} "$here/ouid.cjs" "$@"
 LAUNCH
 chmod 755 ouid
-printf %s ${shellQuote(payload.version)} > version
-printf %s ${shellQuote(runtime)} > runtime
-printf %s ${GENERATION} > generation
+${Object.entries(stamps)
+  .map(([name, value]) => `printf %s ${shellQuote(value)} > ${name}`)
+  .join('\n')}
 rm -rf "$t.old"; [ ! -d "$t" ] || mv "$t" "$t.old"; mv "$t.next" "$t"; rm -rf "$t.old"`),
       tar.stdout!,
       machine,
@@ -1370,7 +1331,7 @@ async function reinstall(machine: Machine, force: boolean): Promise<void> {
   const facts = await probe(machine.host, machine);
   const target = parseTarget(facts.system ?? '', facts.libc ?? '');
   if (!target) throw new Error(`${machine.host} is not a system Ouijit runs on`);
-  if (facts.version && payload && compareVersions(facts.version, payload.version) > 0)
+  if (payload && installDecision(facts, stampsFor(payload.version, '')) === 'newer')
     throw new Error(`${machine.host} has a newer Ouijit than this computer`);
   await install(machine, facts, target, force);
   // The same release reads its new sandbox without restarting; its refused chats start once it has one.

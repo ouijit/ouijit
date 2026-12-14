@@ -1,25 +1,27 @@
 #!/usr/bin/env node
 // Usage: node scripts/smoke-ouid.mjs [build] [--seconds=N] [--update=<zip>]
-//   build: a .dmg, or a .app. Defaults to `npm run package` output for this Mac.
+//   build: a .dmg, a .app, or a payload directory (scripts/build-ouid-payload.mjs).
+//   Defaults to `npm run package` output for this Mac.
 //
-// Runs the packaged ouid as launchd would run the bundle's launch agent, from
-// the background helper with the plist's own arguments and nothing on stdout
-// or stderr, under a throwaway user-data directory and HOME. It opens no
-// window. Passes when ouid stays up, answers its socket, runs a terminal, and
-// neither it nor the Chromium helpers it starts print a FATAL.
+// Installs the build's ouid as the app does, into a throwaway user-data
+// directory, and starts it as the app does: a launchd job of its own,
+// bootstrapped from a plist beside the install, with nothing on stdout or
+// stderr and a throwaway HOME. It opens no window. Passes when ouid stays up,
+// answers its socket, runs a terminal, and prints no FATAL.
 //
 // With --update, the build is a copy, and once that passes, the zip is fetched
 // from scripts/update-serve.mjs's feed and installed over the copy the way
-// Check for Updates… installs one: ouid stopped as unregistering its launch
-// agent stops it, Squirrel's own ShipIt swapping the bundle (told not to
-// relaunch the app), then ouid started again from the new bundle, which has to
-// take back the terminal the old one left running.
+// Check for Updates… installs one, by Squirrel's own ShipIt (told not to
+// relaunch the app), with ouid still running. Then the new bundle's ouid is
+// installed as the app installs it on launch; a newer one has the running ouid
+// restart onto it, which has to take back the terminal the old one left running.
 
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { build as esbuild } from 'esbuild';
 
 const STAY_UP_MS = 1000 * Number(process.argv.find((arg) => arg.startsWith('--seconds='))?.slice(10) ?? 35);
 const ANSWER_TIMEOUT_MS = 30_000;
@@ -32,7 +34,7 @@ const userData = path.join(root, 'd');
 const home = path.join(root, 'home');
 const mount = path.join(root, 'mount');
 let mounted = false;
-let ouid = null;
+let job = null;
 let feedServer = null;
 let step = 'locate the build';
 
@@ -53,6 +55,7 @@ function locateApp(build) {
     return path.resolve(dir, app);
   }
   if (build.endsWith('.app')) return path.resolve(build);
+  if (fs.existsSync(path.join(build, 'ouid.cjs'))) return path.resolve(build);
   if (build.endsWith('.dmg')) {
     fs.mkdirSync(mount);
     execFileSync('hdiutil', ['attach', '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', mount, build]);
@@ -64,17 +67,34 @@ function locateApp(build) {
   fail(`not a .dmg or .app: ${build}`);
 }
 
-/** The bundle's launch agent: its program, relative to the bundle as launchd takes BundleProgram, and arguments. */
-function launchAgent(app) {
-  const agents = path.join(app, 'Contents', 'Library', 'LaunchAgents');
-  const plist = fs.readdirSync(agents).find((name) => name.endsWith('.plist'));
-  if (!plist) fail(`no launch agent in ${agents}`);
-  const job = JSON.parse(
-    execFileSync('plutil', ['-convert', 'json', '-o', '-', path.join(agents, plist)], { encoding: 'utf8' }),
-  );
-  const program = path.join(app, job.BundleProgram);
-  if (!fs.existsSync(program)) fail(`${job.BundleProgram} is not in the bundle`);
-  return { program, args: job.ProgramArguments.slice(1) };
+/** The payload an app ships its ouid in, or the build itself when it is one. */
+function payloadOf(build) {
+  return build.endsWith('.app') ? path.join(build, 'Contents', 'Resources', 'ouid') : build;
+}
+
+function versionOf(payload) {
+  const info = path.join(payload, 'Ouijit Server.app', 'Contents', 'Info.plist');
+  return JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', info], { encoding: 'utf8' }))
+    .CFBundleVersion;
+}
+
+/** The app's own install and launchd code, bundled from this checkout for a script to call. */
+async function appCode() {
+  const outfile = path.join(root, 'app-code.mjs');
+  await esbuild({
+    stdin: {
+      contents: `export { ensureLocalInstall, localJob } from './src/ouid/localInstall';
+export { bootstrapJob, bootoutJob } from './src/ouid/launch';`,
+      resolveDir: path.resolve(import.meta.dirname, '..'),
+      loader: 'ts',
+    },
+    outfile,
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    logLevel: 'warning',
+  });
+  return import(outfile);
 }
 
 function socketPath() {
@@ -132,8 +152,6 @@ async function until(what, check, timeoutMs) {
   for (;;) {
     const value = await check().catch(() => undefined);
     if (value) return value;
-    if (ouid.exitCode !== null || ouid.signalCode !== null)
-      fail(`ouid exited (${ouid.exitCode ?? ouid.signalCode}) waiting for ${what}`);
     if (Date.now() > deadline) fail(`timed out waiting for ${what}`);
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
@@ -156,29 +174,43 @@ function leftovers() {
   }
 }
 
-async function startOuid(app) {
-  const { program, args } = launchAgent(app);
-  console.log(`smoke-ouid: ${program} ${args.join(' ')}`);
-  say('start ouid from the background helper');
-  ouid = spawn(program, [...args, `--user-data=${userData}`, '--use-mock-keychain'], {
-    cwd: path.join(app, 'Contents', 'Frameworks'),
-    env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: home, USER: os.userInfo().username, TMPDIR: os.tmpdir() },
-    stdio: 'ignore',
-  });
+/** Install the build's ouid as the app does on launch, and start it as a launchd job if it is not running. */
+async function installAndStart(code, build) {
+  const payload = payloadOf(build);
+  say('install ouid');
+  const installed = await code.ensureLocalInstall({ userData, payloadDir: payload, version: versionOf(payload) });
+  console.log(`smoke-ouid: ${installed.version} in ${installed.root}${installed.upgraded ? ', upgraded' : ''}`);
+  console.log(`smoke-ouid: ${installed.program.join(' ')}`);
+  if (!job) {
+    say('start ouid as a launchd job');
+    job = code.localJob(userData);
+    await code.bootstrapJob(
+      job.label,
+      {
+        program: installed.program[0],
+        args: installed.program.slice(1),
+        logPath: path.join(userData, 'ouid', 'ouid.out.log'),
+        env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: home, USER: os.userInfo().username, TMPDIR: os.tmpdir() },
+      },
+      job.dir,
+    );
+  }
+  return installed;
+}
+
+async function answering(installed) {
   say('connect to its socket');
   const client = await until('an answer on its socket', () => connect(), ANSWER_TIMEOUT_MS);
   console.log(`smoke-ouid: ouid ${client.hello.version}, pid ${client.hello.pid}`);
-  if (client.hello.pid !== ouid.pid)
-    fail(`the ouid answering is pid ${client.hello.pid}, not the one started (${ouid.pid})`);
+  if (client.hello.version !== installed.version)
+    fail(`ouid ${client.hello.version} answers, not the ${installed.version} installed`);
   return client;
 }
 
-async function stopOuid(client) {
-  const exited = new Promise((resolve) => ouid.once('exit', resolve));
+async function stopOuid(code, client) {
   client.close();
-  ouid.kill('SIGTERM');
-  await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 10_000))]);
-  if (ouid.exitCode === null && ouid.signalCode === null) fail('ouid did not exit');
+  await code.bootoutJob(job.label);
+  job = null;
 }
 
 function printed(client, ptyId, text) {
@@ -256,6 +288,7 @@ async function main() {
   fs.mkdirSync(home, { recursive: true });
   const project = path.join(root, 'project');
   fs.mkdirSync(project);
+  const code = await appCode();
   let app = build;
   if (updateZip) {
     app = path.join(root, 'installed', path.basename(build));
@@ -263,7 +296,8 @@ async function main() {
   }
 
   const startedAt = Date.now();
-  const client = await startOuid(app);
+  const installed = await installAndStart(code, app);
+  let client = await answering(installed);
 
   say('run a terminal');
   const spawned = await client.invoke('pty:spawn', [{ cwd: project, projectPath: project, cols: 80, rows: 24 }]);
@@ -271,10 +305,18 @@ async function main() {
   client.send('pty:write', [spawned.ptyId, `echo ouid-smoke-$((6*7))\r`]);
   await until('the terminal to print', printed(client, spawned.ptyId, TERMINAL_OUTPUT), 15_000);
 
+  say('reconnect and take the terminal back');
+  client.close();
+  client = await answering(installed);
+  const again = await client.invoke('pty:reconnect', [spawned.ptyId]);
+  if (!again?.success) fail(`pty:reconnect: ${JSON.stringify(again)}`);
+  client.send('pty:write', [spawned.ptyId, 'echo reconnected-$((6*7))\r']);
+  await until('the terminal to print after reconnecting', printed(client, spawned.ptyId, 'reconnected-42'), 15_000);
+
   say(`stay up for ${STAY_UP_MS / 1000}s`);
   await until('the time to pass', async () => Date.now() - startedAt >= STAY_UP_MS, STAY_UP_MS + 5000);
   const status = await client.invoke('ouid:status', []);
-  if (status.pid !== ouid.pid) fail('ouid was replaced while running');
+  if (status.pid !== client.hello.pid) fail('ouid was replaced while running');
 
   say('find no FATAL in its output');
   const found = fatals();
@@ -283,10 +325,18 @@ async function main() {
   let last = client;
   if (updateZip) {
     const update = await fetchUpdate();
-    say('stop ouid, as unregistering its launch agent does');
-    await stopOuid(client);
     shipIt(app, update);
-    last = await startOuid(app);
+    const upgraded = await installAndStart(code, app);
+    if (upgraded.upgraded) {
+      say('wait for ouid to restart onto the update');
+      await until(
+        'the old ouid to go',
+        async () => !(await connect().then((next) => (next.close(), next.hello.pid === client.hello.pid))),
+        ANSWER_TIMEOUT_MS,
+      );
+      client.close();
+      last = await answering(upgraded);
+    }
     say('take back the terminal the old ouid left running');
     const back = await last.invoke('pty:reconnect', [spawned.ptyId]);
     if (!back?.success) fail(`pty:reconnect: ${JSON.stringify(back)}`);
@@ -296,10 +346,10 @@ async function main() {
     if (found.length) fail(`${found.length} FATAL lines:\n${found.slice(0, 5).join('\n')}`);
   }
 
-  say('end the terminal and stop ouid, as unregistering its launch agent does');
+  say('end the terminal and stop ouid, as booting out its job does');
   last.send('pty:kill', [spawned.ptyId]);
   await new Promise((resolve) => setTimeout(resolve, 1000));
-  await stopOuid(last);
+  await stopOuid(code, last);
   await new Promise((resolve) => setTimeout(resolve, 1000));
   const left = leftovers();
   if (left) fail(`processes left running:\n${left}`);
@@ -319,7 +369,7 @@ try {
   if (fs.existsSync(ouidLog))
     console.error(`--- ouid.log (tail)\n${fs.readFileSync(ouidLog, 'utf8').split('\n').slice(-20).join('\n')}`);
 } finally {
-  if (ouid && ouid.exitCode === null && ouid.signalCode === null) ouid.kill('SIGKILL');
+  if (job) spawnSync('/bin/launchctl', ['bootout', `gui/${os.userInfo().uid}/${job.label}`]);
   feedServer?.kill('SIGTERM');
   const left = leftovers();
   if (left) {
