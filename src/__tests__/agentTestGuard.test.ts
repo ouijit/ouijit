@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { spawnAgentProcess } from '../agents/process';
+import { spawnAgentProcess } from '../agents';
 
 const saved = process.env.OUIJIT_E2E;
 afterEach(() => {
