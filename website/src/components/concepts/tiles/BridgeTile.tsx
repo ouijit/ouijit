@@ -323,7 +323,7 @@ function LoopChat({ loop }: { loop: Loop }) {
   return (
     <div ref={root} className={`ct-loop-chat${beat === TICKS - 1 ? ' is-clearing' : ''}`}>
       <ChatView
-        surface="page"
+        surface="card"
         nodes={nodes}
         following={following}
         followingOpen

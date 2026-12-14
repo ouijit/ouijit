@@ -1065,8 +1065,20 @@
   flex-direction: column;
   width: 600px;
   height: 500px;
+  position: relative;
   transform-origin: 0 0;
   scale: var(--lz, 0.9);
+}
+
+/* Messages scroll out under a short fade at the panel's top instead of being cut off. */
+.ct-loop-chat::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 10;
+  height: 28px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, var(--color-terminal-bg), transparent);
 }
 
 @media (max-width: 600px) {
