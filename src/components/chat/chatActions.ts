@@ -48,26 +48,38 @@ function cardStatus(status: ChatSessionStatus): 'thinking' | 'ready' | 'error' |
   }
 }
 
-/** A card reads as working until its turn and the work it left in the background have both ended. */
-function forwardSession(id: string, event: SequencedChatEvent): void {
-  const { patch } = event.event.type === 'session' ? event.event : { patch: null };
+function forwardLabel(id: string, event: SequencedChatEvent): void {
+  const label = event.event.type === 'session' ? event.event.patch.label : undefined;
   const instance = terminalInstances.get(id);
-  if (patch?.label && instance?.surface === 'chat' && instance.label !== patch.label) {
-    instance.label = patch.label;
-    useTerminalStore.getState().updateDisplay(id, { label: patch.label });
+  if (label && instance?.surface === 'chat' && instance.label !== label) {
+    instance.label = label;
+    useTerminalStore.getState().updateDisplay(id, { label });
   }
-  if (!patch || (!patch.status && !patch.background)) return;
-  const info = useChatStore.getState().sessions[id]?.info;
-  if (!info) return;
-  const status = stillWorking(info) ? 'thinking' : cardStatus(info.status);
-  // Waiting on an approval is never quiet: it may be the user it waits on.
-  if (status && instance?.surface === 'chat')
-    instance.setAgentStatus(status, info.quiet === true && info.status === 'idle');
+}
+
+/**
+ * A card reads as working until its turn and the work it left in the background
+ * have both ended. It follows the store rather than the events, because a
+ * snapshot sets the store too: a card opened on a chat already mid-turn, as a
+ * machine's are when it connects, never gets an event saying so.
+ */
+function followSessionStatus(): void {
+  useChatStore.subscribe((state, prev) => {
+    for (const [id, { info }] of Object.entries(state.sessions)) {
+      if (info === prev.sessions[id]?.info) continue;
+      const instance = terminalInstances.get(id);
+      const status = stillWorking(info) ? 'thinking' : cardStatus(info.status);
+      // Waiting on an approval is never quiet: it may be the user it waits on.
+      if (status && instance?.surface === 'chat')
+        instance.setAgentStatus(status, info.quiet === true && info.status === 'idle');
+    }
+  });
 }
 
 /** Start feeding chat events to the store and the cards. Call once at startup. */
 export function initChat(): void {
-  listenForChatEvents(forwardSession);
+  listenForChatEvents(forwardLabel);
+  followSessionStatus();
   listenForWantedChats();
   listenForHomeChat();
   void applyChatSettings();
