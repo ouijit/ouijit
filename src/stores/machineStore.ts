@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { MachineInfo } from '../types';
+import { onResync } from '../services/serverResync';
 
 interface MachineState {
   machines: MachineInfo[];
@@ -57,6 +58,12 @@ export function listenForMachines(onConnected: () => void): () => void {
     useMachineStore.getState().setMachines(machines);
     if (machines.some((machine) => machine.status === 'connected' && !before.has(machine.host))) onConnected();
   };
-  void window.api.machines.list().then(apply);
-  return window.api.machines.onChanged(apply);
+  const list = async () => apply(await window.api.machines.list());
+  void list().catch(() => {});
+  const offResync = onResync(list);
+  const offChanged = window.api.machines.onChanged(apply);
+  return () => {
+    offResync();
+    offChanged();
+  };
 }

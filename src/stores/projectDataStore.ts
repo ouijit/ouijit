@@ -25,6 +25,7 @@ import { useProjectStore } from './projectStore';
 import { loadCardChats } from './chatStore';
 import { useWorktreeSettingsStore } from './worktreeSettingsStore';
 import { taskOpeningKey, parseTaskOpening, type TaskOpening } from '../chat/preferences';
+import { onResync } from '../services/serverResync';
 
 export interface ProjectConfig {
   sandboxStatuses: SandboxProviderStatus[];
@@ -63,6 +64,7 @@ function latestOnly() {
       versions.set(projectPath, version);
       return () => versions.get(projectPath) === version;
     },
+    requested: () => [...versions.keys()],
   };
 }
 
@@ -137,6 +139,16 @@ function setScripts(projectPath: string, scripts: Script[]): void {
 function setConfig(projectPath: string, config: ProjectConfig): void {
   useProjectDataStore.setState((s) => ({ configByProject: { ...s.configByProject, [projectPath]: config } }));
 }
+
+onResync(() =>
+  Promise.all([
+    ...configLoads.requested().map(loadProjectConfig),
+    ...scriptLoads.requested().map(loadScripts),
+    ...Object.keys(useWorktreeSettingsStore.getState().settingsByProject).map((path) =>
+      useWorktreeSettingsStore.getState().loadFor(path),
+    ),
+  ]),
+);
 
 function patchConfig(projectPath: string, patch: (config: ProjectConfig) => Partial<ProjectConfig>): void {
   const config = useProjectDataStore.getState().configByProject[projectPath];

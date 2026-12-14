@@ -2,11 +2,12 @@ import { describe, test, expect, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ManagedTasks } from '../../components/chat/ManagedTasks';
 import { useAppStore } from '../../stores/appStore';
-import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useChatStore } from '../../stores/chatStore';
 import { NO_CAPABILITIES, type ChatSessionInfo } from '../../chat/model';
 import { DEFAULT_DISPLAY_STATE, useTerminalStore, type TerminalDisplayState } from '../../stores/terminalStore';
-import type { TaskWithWorkspace } from '../../types';
+import { listenForHomeChat, useHomeChatStore } from '../../stores/homeChatStore';
+import { listenForResync } from '../../services/serverResync';
+import type { Project, TaskWithWorkspace } from '../../types';
 
 // xterm cannot construct under jsdom; nothing here opens a terminal.
 vi.mock('../../components/terminal/terminalReact', () => ({
@@ -191,5 +192,57 @@ describe('what a chat follows, above its composer', () => {
     expect(ring()!.compareDocumentPosition(within(row()).getByTestId('group-mark'))).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
+  });
+
+  test('come back once ouid does, with what it follows now, though its tasks failed to load while ouid was away', async () => {
+    const projects = [
+      { path: APP, name: 'App' },
+      { path: SITE, name: 'Site' },
+    ] as Project[];
+    const tasks: Record<string, TaskWithWorkspace[]> = {
+      [APP]: [task(12, 'Fix session timeout', 'in_progress')],
+      [SITE]: [task(3, 'Pricing page', 'in_review')],
+    };
+    let up = false;
+    const away = () => Promise.reject(new Error('lost ouid'));
+    vi.mocked(window.api.task.getAll).mockImplementation((path) => (up ? Promise.resolve(tasks[path] ?? []) : away()));
+    vi.mocked(window.api.getProjects).mockImplementation(() => (up ? Promise.resolve(projects) : away()));
+    vi.mocked(window.api.homeChat.list).mockImplementation(() =>
+      up
+        ? Promise.resolve({
+            currentId: CHAT,
+            chats: [],
+            following: {
+              [CHAT]: [
+                { projectPath: APP, taskNumber: 12 },
+                { projectPath: SITE, taskNumber: 3 },
+              ],
+            },
+          })
+        : away(),
+    );
+    listenForHomeChat();
+    listenForResync();
+    const reconnected = vi.mocked(window.api.onOuidReconnected).mock.lastCall![0];
+
+    // The launch's listing failed, and so did the strip's own try at the project's tasks.
+    act(() => useAppStore.setState({ taskCacheByProject: {} }));
+    await act(() => useAppStore.getState().loadHomeRecents());
+    follow([APP, 12]);
+    render(<ManagedTasks conversation={CHAT} />);
+    await waitFor(() => expect(window.api.task.getAll).toHaveBeenCalledWith(APP));
+    expect(screen.queryByLabelText('Following')).toBeNull();
+
+    // Back: the task it followed all along, and the one followed while the window was not listening.
+    up = true;
+    await act(async () => reconnected());
+    fireEvent.click(await screen.findByRole('button', { name: /^2 tasks/ }));
+    expect(
+      [...screen.getByLabelText('Following').querySelectorAll('[data-sidebar-row]')].map((row) => row.textContent),
+    ).toEqual(['Fix session timeoutApp', 'Pricing pageSite']);
+
+    vi.mocked(window.api.task.getAll).mockResolvedValue([]);
+    vi.mocked(window.api.getProjects).mockResolvedValue([]);
+    vi.mocked(window.api.homeChat.list).mockResolvedValue({ currentId: '', chats: [], following: {} });
   });
 });

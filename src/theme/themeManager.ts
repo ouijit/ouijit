@@ -30,6 +30,7 @@ import {
   selectedCustomTheme,
 } from './themes';
 import { withPresets, selectionOrphanedByDelete } from './presets';
+import { onResync } from '../services/serverResync';
 
 const themeLog = log.scope('theme');
 
@@ -205,6 +206,8 @@ export async function initTheme(): Promise<void> {
 export async function reloadTheme(): Promise<void> {
   if (await loadPersistedTheme()) applyTheme();
 }
+
+onResync(reloadTheme);
 
 /**
  * Temporarily render a theme without persisting anything (dropdown hover

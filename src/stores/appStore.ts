@@ -3,6 +3,7 @@ import type { CloneJob, Project, TaskWithWorkspace } from '../types';
 import type { HealthStatus } from '../healthCheck';
 import { machineHostOf } from './machineStore';
 import { stackFrom, stackMembers, stackOf, unitsOf, useTerminalStore } from './terminalStore';
+import { onResync } from '../services/serverResync';
 
 export interface HomeRecentTask extends TaskWithWorkspace {
   project: Project;
@@ -316,18 +317,19 @@ export const useAppStore = create<AppStore>()((set, get) => ({
     set({ viewByProject: { ...get().viewByProject, ...Object.fromEntries(views.map((v) => [v.projectPath, v])) } }),
 
   loadHomeRecents: async () => {
-    const tasksOf = (path: string) => window.api.task.getAll(path).catch(() => [] as TaskWithWorkspace[]);
+    // A failed load leaves no entry rather than an empty one, which would read as a project with no tasks.
+    const tasksOf = (path: string) => window.api.task.getAll(path).catch((): null => null);
     const projects = get().projects;
     // A machine's projects wait on its ssh connection, so they come in as it answers rather than hold up the rest.
     for (const project of projects.filter((p) => machineHostOf(p.path))) {
-      void tasksOf(project.path).then((tasks) => get().updateProjectTaskCache(project.path, tasks));
+      void tasksOf(project.path).then((tasks) => tasks && get().updateProjectTaskCache(project.path, tasks));
     }
     const local = projects.filter((p) => !machineHostOf(p.path));
     const results = await Promise.all(
       local.map(async (project) => ({ path: project.path, tasks: await tasksOf(project.path) })),
     );
     const cache: Record<string, TaskWithWorkspace[]> = { ...get().taskCacheByProject };
-    for (const { path, tasks } of results) cache[path] = tasks;
+    for (const { path, tasks } of results) if (tasks) cache[path] = tasks;
     set({ taskCacheByProject: cache, homeRecents: deriveHomeRecents(get().projects, cache) });
   },
 
@@ -348,4 +350,9 @@ useTerminalStore.subscribe((terminals) => {
   if (next) app.showTerminal(next);
   else if (app.activeProjectPath) app.openPage(app.activeProjectPath, 'board');
   else app.select({ kind: 'none' });
+});
+
+onResync(async () => {
+  useAppStore.getState().setProjects(await window.api.getProjects());
+  await useAppStore.getState().loadHomeRecents();
 });
