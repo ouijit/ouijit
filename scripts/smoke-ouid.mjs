@@ -343,10 +343,14 @@ async function main() {
     await until(
       'the old ouid to go',
       async () =>
-        !(await connect().then(
-          (next) => (next.close(), true),
-          () => false,
-        )),
+        // A socket that accepts and never says hello, as one going away can, counts as answering.
+        !(await Promise.race([
+          connect().then(
+            (next) => (next.close(), true),
+            () => false,
+          ),
+          new Promise((resolve) => setTimeout(() => resolve(true), 2000)),
+        ])),
       ANSWER_TIMEOUT_MS,
     );
     last.close();
