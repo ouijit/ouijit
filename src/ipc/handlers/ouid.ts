@@ -1,3 +1,4 @@
+import { hasFullDiskAccess } from '../../fullDiskAccess';
 import { typedHandle, typedOn } from '../helpers';
 import { getApiPort } from '../../apiPort';
 import { forwardedCaller, runApi } from '../../api/router';
@@ -36,6 +37,7 @@ export function setOuidVersion(value: string): void {
 
 export function registerOuidHandlers(): void {
   typedHandle('ouid:status', () => ({ version, pid: process.pid, apiPort: getApiPort(), draining: isDraining() }));
+  typedHandle('ouid:full-disk-access', () => hasFullDiskAccess());
   // Answers at once; ouid goes once no chat has a turn running.
   typedHandle('ouid:restart', () => {
     void restartOuid();

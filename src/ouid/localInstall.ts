@@ -23,7 +23,16 @@ import { connectSocket } from './wire';
 
 const execFileAsync = promisify(execFile);
 
-const SERVER_EXECUTABLE = path.join('Ouijit.app', 'Contents', 'MacOS', 'Ouijit');
+const SERVER_APP = 'Ouijit.app';
+const SERVER_EXECUTABLE = path.join(SERVER_APP, 'Contents', 'MacOS', 'Ouijit');
+const LSREGISTER =
+  '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
+
+/** LaunchServices does not look in hidden folders, and without it a privacy prompt names the bare executable. */
+function registerWithLaunchServices(app: string): void {
+  if (!fs.existsSync(path.join(app, 'Contents', 'Info.plist'))) return;
+  execFile(LSREGISTER, ['-f', app], () => undefined);
+}
 const RUNTIME = 'shipped';
 const STAGING = '.staging-';
 
@@ -138,6 +147,7 @@ export async function ensureLocalInstall(options: {
   fs.renameSync(staging, path.join(dir, name));
   fs.symlinkSync(name, link);
   fs.renameSync(link, current);
+  if (process.platform === 'darwin') registerWithLaunchServices(path.join(dir, name, SERVER_APP));
 
   await prune(dir);
   return installed(dir, true);

@@ -560,6 +560,7 @@ export interface IpcInvokeContract {
 
   // ── ouid ─────────────────────────────────────────────────────────────
   'ouid:status': { args: []; return: { version: string; pid: number; apiPort: number; draining: boolean } };
+  'ouid:full-disk-access': { args: []; return: boolean };
   /** Restart once no chat has a turn running; terminals carry on in their holders. */
   'ouid:restart': { args: []; return: void };
   /** Resolves once no chat has a turn running, then ouid exits without being started again. */
