@@ -51,7 +51,12 @@ const COLUMNS: { status: TaskStatus; label: string; pucks: Puck[] }[] = [
     label: 'In Review',
     pucks: [
       { n: 10, name: 'Refresh the README screenshots', activity: 'All 9 scenes retaken', status: 'ready' },
-      { n: 13, name: 'Fix the double spawn when a task is started twice', activity: 'Ready for review', status: 'ready' },
+      {
+        n: 13,
+        name: 'Fix the double spawn when a task is started twice',
+        activity: 'Ready for review',
+        status: 'ready',
+      },
       { n: 9, name: 'Pin Node to 22', activity: 'Ready for review', status: 'ready' },
       { n: 8, name: 'Move the shell prompt to Starship', activity: 'Ready for review', status: 'ready' },
     ],
@@ -80,38 +85,21 @@ function card(p: Puck, status: TaskStatus, activity = p.activity, dot = p.status
 export function PuckBoard({ columns = [1, 2] }: { columns?: number[] }) {
   return (
     <div className="ct-puck-board">
-      {columns.map((i) => COLUMNS[i]).map((col) => (
-        <KanbanColumnView key={col.status} status={col.status} label={col.label} count={col.pucks.length}>
-          {col.pucks.map((p) => (
-            <div key={p.n} className={`glass-bevel relative border border-bezel ct-puck${p.accent ? ' ct-puck--accent' : ''}${p.then ? ' ct-puck--turn' : ''}`}>
-              {card(p, col.status)}
-              {p.then && <div className="ct-puck-then">{card(p, col.status, p.then.activity, p.then.status)}</div>}
-            </div>
-          ))}
-        </KanbanColumnView>
-      ))}
-    </div>
-  );
-}
-
-/** The same board flat, as the app draws it: one panel, cards as rows. */
-export function BoardPanel({ columns = [1, 2] }: { columns?: number[] }) {
-  return (
-    <div
-      className="glass-bevel relative flex rounded-[14px] overflow-hidden border border-bezel-panel"
-      style={{ background: 'var(--color-terminal-bg)', boxShadow: 'var(--shadow-panel)', height: '100%' }}
-    >
-      {columns.map((i) => {
-        const col = COLUMNS[i];
-        return (
+      {columns
+        .map((i) => COLUMNS[i])
+        .map((col) => (
           <KanbanColumnView key={col.status} status={col.status} label={col.label} count={col.pucks.length}>
             {col.pucks.map((p) => (
-              <div key={p.n}>{card(p, col.status)}</div>
+              <div
+                key={p.n}
+                className={`glass-bevel relative border border-bezel ct-puck${p.accent ? ' ct-puck--accent' : ''}${p.then ? ' ct-puck--turn' : ''}`}
+              >
+                {card(p, col.status)}
+                {p.then && <div className="ct-puck-then">{card(p, col.status, p.then.activity, p.then.status)}</div>}
+              </div>
             ))}
           </KanbanColumnView>
-        );
-      })}
+        ))}
     </div>
   );
 }
-

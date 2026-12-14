@@ -63,12 +63,7 @@ export function renderChatMarkdown(md: string): string {
       continue;
     }
     const paragraph: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() &&
-      !LIST_ITEM.test(lines[i]) &&
-      !/^(```|~~~~|#{1,4}\s)/.test(lines[i])
-    ) {
+    while (i < lines.length && lines[i].trim() && !LIST_ITEM.test(lines[i]) && !/^(```|~~~~|#{1,4}\s)/.test(lines[i])) {
       paragraph.push(lines[i++]);
     }
     /* A paragraph of nothing but images is a set, as the app's renderer makes it. */

@@ -1,6 +1,4 @@
 ---
-import Nav from '../components/site/Nav.astro';
-import Footer from '../components/site/Footer.astro';
 import SiteBar from '../components/site/SiteBar.astro';
 import SiteFoot from '../components/site/SiteFoot.astro';
 import Closing from '../components/site/Closing.astro';
@@ -21,8 +19,6 @@ interface Props {
   socialTitle?: string;
   image?: string;
   published?: Date;
-  /** 'tiles' is the new design; 'legacy' is the dark design index.astro still uses. */
-  skin?: 'legacy' | 'tiles';
   /** End the page with the download row. */
   closing?: boolean;
   /** The homepage: the bar stays hidden until the hero has scrolled past, and its logo returns to the top. */
@@ -37,7 +33,6 @@ const {
   socialTitle = title,
   image = '/assets/og-image.png',
   published,
-  skin = 'legacy',
   closing = false,
   home = false,
 } = Astro.props;
@@ -76,28 +71,12 @@ const ogImage = new URL(image, Astro.site ?? 'https://ouijit.com').toString();
   <link rel="apple-touch-icon" href="/assets/ouijit-app-icon.png" />
   <link rel="preload" href={iosevkaExtended} as="font" type="font/woff2" crossorigin />
   <link rel="preload" href={iosevkaTermExtended} as="font" type="font/woff2" crossorigin />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    rel="stylesheet"
-    href="https://fonts.googleapis.com/css2?family=Montagu+Slab:opsz,wght@16..144,400;16..144,500;16..144,600;16..144,700&display=swap"
-    media="print"
-    onload="this.media='all'"
-  />
-  {skin === 'tiles' && <ThemeHead />}
+  <ThemeHead />
 </head>
-{skin === 'tiles' ? (
-  <body class="ct-body" id={home ? 'top' : undefined}>
-    {home ? <SiteBar reveal home="#top" /> : <SiteBar />}
-    <slot />
-    {closing && <div class="ct-grid"><Closing /></div>}
-    <SiteFoot />
-  </body>
-) : (
-  <body class="marketing">
-    <Nav />
-    <slot />
-    <Footer />
-  </body>
-)}
+<body class="ct-body" id={home ? 'top' : undefined}>
+  {home ? <SiteBar reveal home="#top" /> : <SiteBar />}
+  <slot />
+  {closing && <div class="ct-grid"><Closing /></div>}
+  <SiteFoot />
+</body>
 </html>

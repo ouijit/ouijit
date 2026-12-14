@@ -16,7 +16,7 @@ const also = [
 const withCode = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/`([^`]+)`/g, '<code>$1</code>');
 ---
-<Site title="What's new in 1.12 · Ouijit" noindex skin="tiles">
+<Site title="What's new in 1.12 · Ouijit" noindex>
   <script is:inline>
     if (new URLSearchParams(location.search).get('in') === 'hero' || window.self !== window.top) {
       document.documentElement.dataset.framed = '';

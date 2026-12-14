@@ -20,7 +20,7 @@ const more = (await listPosts()).filter((p) => p.id !== post.id).slice(0, 2);
   socialTitle={post.data.title}
   image={`/assets/og/${post.id}.png`}
   published={post.data.date}
-  skin="tiles">
+ >
   <main class="ct-page wr-post">
     <header class="wr-head">
       <h1 class="ct-h1">{post.data.title}</h1>

@@ -49,13 +49,8 @@
   --lens: 1700px;
   --po: 40% 0%;
   --win-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 1px 0 var(--slab-side),
-    0 2px 0 var(--slab-side),
-    0 3px 0 var(--slab-side),
-    0 4px 0 var(--slab-side),
-    0 6px 4px var(--contact),
-    0 30px 50px var(--cast),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 0 var(--slab-side), 0 2px 0 var(--slab-side),
+    0 3px 0 var(--slab-side), 0 4px 0 var(--slab-side), 0 6px 4px var(--contact), 0 30px 50px var(--cast),
     0 80px 120px var(--cast-far);
 }
 
@@ -65,12 +60,14 @@
    light. It follows the state once a sweep has reached the edge. */
 :root[data-theme='light'] .ct-hv {
   background-image:
-    var(--edge-light),
-    linear-gradient(rgba(15, 15, 17, 0.1), rgba(15, 15, 17, 0.1)),
+    var(--edge-light), linear-gradient(rgba(15, 15, 17, 0.1), rgba(15, 15, 17, 0.1)),
     linear-gradient(160deg, var(--edge-wash));
   background-origin: border-box;
   background-repeat: no-repeat;
-  background-size: 100% 100%, 100% 100%, 100% var(--edge-h);
+  background-size:
+    100% 100%,
+    100% 100%,
+    100% var(--edge-h);
 }
 
 .ct-hv[data-edge='e'] {
@@ -140,7 +137,8 @@
   left: var(--x);
   top: var(--y);
   transform-origin: var(--ax) var(--ay);
-  transform: translate(calc(-1 * var(--ax)), calc(-1 * var(--ay))) rotateX(var(--rx)) rotateY(var(--ry)) rotateZ(var(--rz));
+  transform: translate(calc(-1 * var(--ax)), calc(-1 * var(--ay))) rotateX(var(--rx)) rotateY(var(--ry))
+    rotateZ(var(--rz));
 }
 
 /* Sized by zoom, not scale(), so text is laid out and rastered at the size it
@@ -183,13 +181,29 @@
 }
 
 .ct-hv-sweep {
-  -webkit-mask-image: radial-gradient(circle at var(--sx, 50%) var(--sy, 50%), #000 calc(var(--edge) - var(--soft)), transparent var(--edge));
-  mask-image: radial-gradient(circle at var(--sx, 50%) var(--sy, 50%), #000 calc(var(--edge) - var(--soft)), transparent var(--edge));
+  -webkit-mask-image: radial-gradient(
+    circle at var(--sx, 50%) var(--sy, 50%),
+    #000 calc(var(--edge) - var(--soft)),
+    transparent var(--edge)
+  );
+  mask-image: radial-gradient(
+    circle at var(--sx, 50%) var(--sy, 50%),
+    #000 calc(var(--edge) - var(--soft)),
+    transparent var(--edge)
+  );
 }
 
 .ct-hv-light:not(.ct-hv-light--m) {
-  -webkit-mask-image: radial-gradient(circle at var(--sx, 50%) var(--sy, 50%), transparent calc(var(--edge) - var(--soft)), #000 var(--edge));
-  mask-image: radial-gradient(circle at var(--sx, 50%) var(--sy, 50%), transparent calc(var(--edge) - var(--soft)), #000 var(--edge));
+  -webkit-mask-image: radial-gradient(
+    circle at var(--sx, 50%) var(--sy, 50%),
+    transparent calc(var(--edge) - var(--soft)),
+    #000 var(--edge)
+  );
+  mask-image: radial-gradient(
+    circle at var(--sx, 50%) var(--sy, 50%),
+    transparent calc(var(--edge) - var(--soft)),
+    #000 var(--edge)
+  );
 }
 
 /* Over E's field, so it carries what the section shows under a field: the
@@ -202,8 +216,7 @@
 
 :root[data-theme='light'] .ct-hv-sweep--wash {
   background-image:
-    var(--light-m),
-    linear-gradient(rgba(15, 15, 17, 0.1), rgba(15, 15, 17, 0.1)),
+    var(--light-m), linear-gradient(rgba(15, 15, 17, 0.1), rgba(15, 15, 17, 0.1)),
     linear-gradient(160deg, var(--wash-m));
 }
 
@@ -228,14 +241,28 @@
   --wash-m: oklch(80% 0.13 295), oklch(78% 0.12 250), oklch(83% 0.11 190);
   --light-e:
     linear-gradient(180deg, rgba(28, 12, 40, 0.28) 0%, transparent 34%),
-    radial-gradient(120% 95% at 20% 90%, rgba(255, 244, 230, 0.12) 0%, transparent 45%, rgba(30, 10, 28, 0.16) 85%, rgba(30, 10, 28, 0.3) 100%);
+    radial-gradient(
+      120% 95% at 20% 90%,
+      rgba(255, 244, 230, 0.12) 0%,
+      transparent 45%,
+      rgba(30, 10, 28, 0.16) 85%,
+      rgba(30, 10, 28, 0.3) 100%
+    );
   --light-m:
     linear-gradient(180deg, rgba(14, 16, 48, 0.28) 0%, transparent 34%),
-    radial-gradient(120% 95% at 20% 90%, rgba(235, 244, 255, 0.12) 0%, transparent 45%, rgba(12, 16, 44, 0.16) 85%, rgba(12, 16, 44, 0.3) 100%);
+    radial-gradient(
+      120% 95% at 20% 90%,
+      rgba(235, 244, 255, 0.12) 0%,
+      transparent 45%,
+      rgba(12, 16, 44, 0.16) 85%,
+      rgba(12, 16, 44, 0.3) 100%
+    );
 }
 
 :root[data-theme='dark'] .ct-hv {
-  --wash: oklch(40% 0.09 295), oklch(39% 0.09 330), oklch(38% 0.1 15), oklch(39% 0.1 45), oklch(42% 0.09 80), oklch(43% 0.09 130);
+  --wash:
+    oklch(40% 0.09 295), oklch(39% 0.09 330), oklch(38% 0.1 15), oklch(39% 0.1 45), oklch(42% 0.09 80),
+    oklch(43% 0.09 130);
   --wash-m: oklch(40% 0.09 295), oklch(39% 0.09 250), oklch(42% 0.08 190);
 }
 

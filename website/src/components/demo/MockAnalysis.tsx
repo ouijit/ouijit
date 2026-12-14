@@ -142,7 +142,20 @@ const OWNERS = [
 ];
 
 const PROJECT_MONTHLY = [58, 47, 62, 51, 74, 66, 71, 83, 69, 88, 79, 92];
-const MONTH_LABELS = ['Sep 2025', 'Oct', 'Nov', 'Dec', 'Jan 2026', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug 2026'];
+const MONTH_LABELS = [
+  'Sep 2025',
+  'Oct',
+  'Nov',
+  'Dec',
+  'Jan 2026',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug 2026',
+];
 /** The tail the app reads as "recent" — TREND_RECENT_MONTHS of twelve. */
 const RECENT_CUT = 9;
 
@@ -262,8 +275,7 @@ export function HotspotTip({ path, signal: given }: { path?: string; signal?: Si
 
         {signal.partner && (
           <span className="text-[11px] leading-snug text-text-secondary">
-            Usually changes with <span className="font-mono text-[10px]">{signal.partner.path}</span> — not in this
-            diff
+            Usually changes with <span className="font-mono text-[10px]">{signal.partner.path}</span> — not in this diff
           </span>
         )}
 
@@ -578,7 +590,11 @@ function OwnershipBar({ authors }: { authors: Array<{ name: string; share: numbe
     <div>
       <div className="flex gap-[2px] h-1.5" aria-hidden>
         {authors.map((author, i) => (
-          <span key={author.name} className={`rounded-full ${OWNER_SEGMENT[i]}`} style={{ width: `${author.share * 100}%` }} />
+          <span
+            key={author.name}
+            className={`rounded-full ${OWNER_SEGMENT[i]}`}
+            style={{ width: `${author.share * 100}%` }}
+          />
         ))}
         {rest > 0.02 && <span className="rounded-full bg-ink/12" style={{ width: `${rest * 100}%` }} />}
       </div>

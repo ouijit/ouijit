@@ -184,10 +184,6 @@ body.ct-body {
   gap: var(--ct-gap);
   padding: var(--ct-gap);
 }
-
-.ct-span-3 {
-  grid-column: span 3;
-}
 .ct-span-4 {
   grid-column: span 4;
 }
@@ -528,11 +524,6 @@ body.ct-body {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 32px;
   max-width: 640px;
-}
-
-.ct-points--stack {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 18px;
 }
 
 .ct-points svg {
@@ -977,7 +968,6 @@ body.ct-body {
   :root {
     --ct-pad: 44px;
   }
-  .ct-span-3,
   .ct-span-4,
   .ct-span-5,
   .ct-span-6,

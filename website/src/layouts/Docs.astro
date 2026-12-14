@@ -19,7 +19,7 @@ const askPrompt = `Read ${markdownUrl} so you can answer questions about it.`;
 const claudeUrl = `https://claude.ai/new?q=${encodeURIComponent(askPrompt)}`;
 const chatgptUrl = `https://chatgpt.com/?q=${encodeURIComponent(askPrompt)}`;
 ---
-<Site title={title} description={page.description} markdownUrl={markdownUrl} skin="tiles">
+<Site title={title} description={page.description} markdownUrl={markdownUrl}>
   <div class="ct-page ct-docs">
     <aside class="ct-docs-side">
       {DOC_GROUPS.map((group) => (

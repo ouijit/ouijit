@@ -155,7 +155,12 @@
   width: 14px;
   height: 4px;
   border-radius: 2px;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--mote) 55%, transparent) 55%, var(--mote) 85%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--mote) 55%, transparent) 55%,
+    var(--mote) 85%
+  );
   filter: drop-shadow(0 0 3px color-mix(in srgb, var(--mote) 70%, transparent));
   opacity: 0;
   pointer-events: none;

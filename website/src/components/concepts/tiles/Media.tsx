@@ -1,8 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { TerminalCardView } from '../../../ouijit-ui/components/terminal/TerminalCardView';
-import { TerminalHeaderView, TerminalHeaderName } from '../../../ouijit-ui/components/terminal/TerminalHeaderView';
 import { ChatView } from '../../../ouijit-ui/components/chat/ChatView';
-import { BranchLabel } from '../../demo/stackParts';
 import type { ChatFixtureNode, FollowedFixture } from '../../../ouijit-ui/components/chat/types';
 import {
   HERO,
@@ -142,29 +139,5 @@ export function FollowScene() {
       <div className="ct-follow-fade" />
       <div className="ct-follow-title text-text-primary">{CHAT_TITLE}</div>
     </Panel>
-  );
-}
-
-/* ─── Sandbox: a task's agent, held to its worktree ──────────────── */
-
-export function SandboxScene() {
-  return (
-    <div style={{ width: 760, height: 620 }}>
-      <TerminalCardView isActive>
-        <TerminalHeaderView
-          status="thinking"
-          sandboxed
-          isActive
-          nameContent={<TerminalHeaderName label={nameOf(FLAKY)} />}
-          branchContent={<BranchLabel branch="fix-the-flaky-worktree-cleanup-test-14" />}
-        />
-        <div className="relative flex-1 min-h-0 flex flex-col">
-          <ChatView
-            nodes={HERO.tasks[FLAKY].nodes}
-            composer={{ usage: { used: 38_000, window: 200_000 }, busy: true }}
-          />
-        </div>
-      </TerminalCardView>
-    </div>
   );
 }

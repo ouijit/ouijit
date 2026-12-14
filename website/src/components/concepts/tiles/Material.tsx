@@ -18,7 +18,15 @@ interface SlabProps {
  * side stacked under it a pixel at a time, and the shadow it throws. The
  * plate's camera, not this, decides how much of the side the eye sees.
  */
-export function Slab({ depth = 8, side = [0, 1], radius = 18, cast = [0, 36, 60], className = '', style, children }: SlabProps) {
+export function Slab({
+  depth = 8,
+  side = [0, 1],
+  radius = 18,
+  cast = [0, 36, 60],
+  className = '',
+  style,
+  children,
+}: SlabProps) {
   const [sx, sy] = side;
   const edges = Array.from({ length: depth }, (_, i) => {
     const d = i + 1;

@@ -23,13 +23,8 @@
   text-wrap: balance;
 }
 
-.ct-hero-sub,
 .ct-hero-copy .ct-fine {
   max-width: none;
-}
-
-.ct-hero-sub {
-  margin-top: 20px;
 }
 
 .ct-platforms {
@@ -1043,126 +1038,6 @@
   background: var(--color-accent);
 }
 
-/* ─── CLI ─────────────────────────────────────────────────────────── */
-
-.ct-cli-tile {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  column-gap: 64px;
-  padding: 120px var(--ct-pad);
-  --ct-cli-dot: rgba(0, 0, 0, 0.08);
-  background-image: radial-gradient(var(--ct-cli-dot) 1px, transparent 1px);
-  background-size: 22px 22px;
-  background-position: 11px 11px;
-}
-
-:root[data-theme='dark'] .ct-cli-tile {
-  --ct-cli-dot: rgba(255, 255, 255, 0.07);
-}
-
-.ct-cli-head {
-  grid-column: 1;
-  margin-bottom: 40px;
-}
-
-.ct-cli {
-  display: contents;
-}
-
-.ct-cli-list {
-  grid-column: 1;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.ct-cli-list button {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 11px 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 15px;
-  text-align: left;
-  color: var(--ct-gray);
-  cursor: pointer;
-  transition: color 150ms ease;
-}
-
-.ct-cli-list button:hover,
-.ct-cli-list li.is-open button {
-  color: var(--ct-ink);
-}
-
-.ct-cli-list svg {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  transition: transform 200ms ease;
-}
-
-.ct-cli-list li.is-open svg {
-  transform: rotate(90deg);
-}
-
-.ct-cli-code {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 260ms ease;
-}
-
-.ct-cli-list li.is-open .ct-cli-code {
-  grid-template-rows: 1fr;
-}
-
-.ct-cli-code code {
-  display: block;
-  overflow: hidden;
-  min-height: 0;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--ct-ink);
-  background: var(--ct-quiet);
-  border: 1px solid transparent;
-  border-radius: 10px;
-  padding: 0 14px;
-  margin: 0 0 0 26px;
-  transition:
-    padding 260ms ease,
-    margin 260ms ease;
-}
-
-.ct-cli-list li:not(.is-open) .ct-cli-code code {
-  visibility: hidden;
-}
-
-.ct-cli-list li.is-open .ct-cli-code code {
-  border-color: var(--ct-quiet);
-  padding: 10px 14px;
-  margin: 2px 0 10px 26px;
-}
-
-.ct-cli-bin {
-  color: var(--color-accent);
-}
-
-.ct-cli-term {
-  grid-column: 2;
-  grid-row: 1 / span 4;
-  position: relative;
-  min-height: 460px;
-  margin: 0 calc(-1 * var(--ct-pad)) -120px 0;
-}
-
-.ct-cli-foot {
-  grid-column: 1;
-  margin-top: 36px;
-}
-
 .ct-cli-links {
   grid-column: 1;
   margin-top: 22px;
@@ -1238,20 +1113,6 @@
   min-width: 0;
 }
 
-/* The diff is cut narrow here, so its card gives up the margins it has in a full panel. */
-.ct-phrase-diff .diff-card {
-  margin-inline: 10px;
-}
-
-.ct-phrase-diff .diff-card .pr-12 {
-  padding-right: 10px;
-}
-
-/* The mock diff colors its code for the dark theme; in light it takes the light palette it carries. */
-:root:not([data-theme='dark']) .ct-phrase-diff .syn-tok {
-  color: var(--tl) !important;
-}
-
 /* Each row arrives left to right, once: the ask, the command, then the app. */
 @media (prefers-reduced-motion: no-preference) {
   .ct-phrases .ct-phrase:not(.ct-phrase--head) > * {
@@ -1282,49 +1143,6 @@
   .ct-phrase--head {
     display: none;
   }
-}
-
-/* ─── Works with: harnesses and trackers ─────────────────────────── */
-
-.ct-logos {
-  min-height: 380px;
-}
-
-.ct-logo-list {
-  list-style: none;
-  margin: 0;
-  padding: 24px 0 0;
-  display: flex;
-  justify-content: center;
-  gap: 10px;
-}
-
-.ct-logo-list li {
-  width: 128px;
-}
-
-.ct-logo-list a {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-  padding: 26px 8px 20px;
-  border-radius: 12px;
-  font-size: 13.5px;
-  color: var(--ct-gray);
-  transition:
-    background 150ms ease,
-    color 150ms ease;
-}
-
-.ct-logo-list a:hover {
-  background: var(--ct-quiet);
-  color: var(--ct-ink);
-}
-
-.ct-logo-list img {
-  width: 44px;
-  height: 44px;
 }
 
 /* ─── Narrow ──────────────────────────────────────────────────────── */
