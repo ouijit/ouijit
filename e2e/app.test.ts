@@ -592,7 +592,7 @@ test('about: the app menu item opens the in-app dialog', async ({ appPage, elect
 
   const version = await electronApp.evaluate(({ app, Menu }) => {
     const items = Menu.getApplicationMenu()?.items.flatMap((item) => item.submenu?.items ?? []) ?? [];
-    items.find((item) => item.label === `About ${app.name}`)?.click();
+    items.find((item) => item.label === 'About Ouijit')?.click();
     return app.getVersion();
   });
 
@@ -620,7 +620,7 @@ test('about: opens a window when the last one was closed', async ({ appPage, ele
   const reopened = electronApp.waitForEvent('window');
   await electronApp.evaluate(({ app, Menu }) => {
     const items = Menu.getApplicationMenu()?.items.flatMap((item) => item.submenu?.items ?? []) ?? [];
-    items.find((item) => item.label === `About ${app.name}`)?.click();
+    items.find((item) => item.label === 'About Ouijit')?.click();
   });
 
   const page = await reopened;
