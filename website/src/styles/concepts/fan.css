@@ -2,9 +2,14 @@
 
 .ct-fan {
   display: grid;
-  /* The field starts on the page's own column line, the one the hero
-     screen above starts on (six of twelve), and runs to the card's edge. */
+  /* The dots start on the page's own column line, the one the hero screen
+     above starts on (six of twelve), and run to the card's edge. The lane of
+     logos hangs out to the left of that line. */
   --fan-copy: calc((100% + 2 * var(--ct-pad) + var(--ct-gap)) * 6 / 12 - var(--ct-pad));
+  /* The pitch fills the span right of the line, so the field grows with the
+     card; set here because the copy's clearance is measured in it too. */
+  --fan-span: calc(100cqw - ((100cqw + 2 * var(--ct-pad) + var(--ct-gap)) * 6 / 12 - var(--ct-pad)));
+  --fan-pitch: min(76px, (var(--fan-span) - 10px) / 18.95);
   grid-template-columns: var(--fan-copy) minmax(0, 1fr);
   align-items: center;
   gap: 56px 0;
@@ -15,7 +20,8 @@
 
 .ct-fan-copy {
   max-width: 660px;
-  padding-right: 56px;
+  /* Clear of the logos, which hang left of the column line. */
+  padding-right: calc(2.5 * var(--fan-pitch) + 32px);
   display: flex;
   flex-direction: column;
   gap: 40px;
@@ -25,13 +31,12 @@
   --lane: 2;
   position: relative;
   padding-left: calc(var(--lane) * var(--pitch));
-  /* The pitch fills that span, so the field grows with the card; the dots
-     and logos step up with it on wide screens (--big). */
-  --fan-span: calc(100cqw - ((100cqw + 2 * var(--ct-pad) + var(--ct-gap)) * 6 / 12 - var(--ct-pad)));
-  --pitch: min(76px, (var(--fan-span) - 10px) / 20.85);
+  /* The dots and logos step up on wide screens (--big). */
+  --pitch: var(--fan-pitch);
   --big: 1;
   justify-self: start;
-  margin-left: calc(10px - 0.6 * var(--pitch));
+  /* The first column's glyph, 12px across before scaling, sits with its left edge on the line. */
+  margin-left: calc(7.5px * var(--big) - 2.5 * var(--pitch));
   pointer-events: none;
 }
 
