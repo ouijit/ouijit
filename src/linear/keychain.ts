@@ -8,8 +8,8 @@ export interface Keychain {
 
 /** The keychain is locked, or reading the item would mean asking the user. */
 export class KeychainUnavailable extends Error {
-  constructor(status: number) {
-    super(`The keychain cannot be used without asking (OSStatus ${status})`);
+  constructor(reason: string) {
+    super(`The keychain cannot be used without asking (${reason})`);
     this.name = 'KeychainUnavailable';
   }
 }
@@ -108,7 +108,7 @@ function bind(): (service: string) => Keychain {
 
   function check(status: number): void {
     if (status === 0) return;
-    if (UNAVAILABLE.has(status)) throw new KeychainUnavailable(status);
+    if (UNAVAILABLE.has(status)) throw new KeychainUnavailable(`OSStatus ${status}`);
     throw new Error(`Keychain call failed (OSStatus ${status})`);
   }
 

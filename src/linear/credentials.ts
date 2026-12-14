@@ -4,7 +4,10 @@
  * One key for the app rather than one per project: a personal API key belongs
  * to one Linear workspace, and a second project in that workspace needs the
  * same key. Under Electron it is encrypted with `safeStorage` and kept in
- * `global_settings`; under plain Node on a Mac it is a Keychain item.
+ * `global_settings`; under plain Node it is a Keychain item on a Mac and a
+ * Secret Service password on Linux. A local ouid with neither leaves the row
+ * an Electron ouid wrote, which only the app can decrypt, and sends Linear's
+ * requests through the app.
  *
  * ouid only. Nothing here is reachable from the renderer, the REST router or a
  * sandbox guest — they are told who the key belongs to, never what it is.
@@ -118,6 +121,16 @@ export function keychainStore(keychain: Keychain, userData: string): CredentialS
   };
 }
 
+/** Where the app keeps the key: the row stays, clearing it is all ouid can do. */
+export const keptByAppStore: CredentialStore = {
+  available: () => false,
+  read: async () => null,
+  async write(key, apiKey) {
+    if (apiKey) throw new Error(NO_KEYCHAIN);
+    deleteGlobalSetting(key);
+  },
+};
+
 let store = safeStorageStore;
 
 export function storeCredentialsIn(next: CredentialStore): void {
@@ -152,11 +165,19 @@ export async function readCredential(projectPath?: string): Promise<StoredCreden
 
 /**
  * Keys an Electron ouid left encrypted in `global_settings`, which a store
- * other than `safeStorage` cannot read. The app still can, and hands each back
- * through `adoptLegacyCredential`.
+ * other than `safeStorage` cannot read. The app still can: it hands each back
+ * through `adoptLegacyCredential`, or, where ouid has nowhere to keep one,
+ * sends Linear's requests with it.
  */
 export async function legacyCredentials(): Promise<Array<{ key: string; ciphertext: string }>> {
-  if (store === safeStorageStore || !store.available()) return [];
+  return store === safeStorageStore ? [] : legacyRows();
+}
+
+export function hasLegacyCredentials(): boolean {
+  return legacyRows().length > 0;
+}
+
+function legacyRows(): Array<{ key: string; ciphertext: string }> {
   return globalSettingsStartingWith(LINEAR_CREDENTIAL_KEY)
     .filter(({ key, value }) => isCredentialKey(key) && value)
     .map(({ key, value }) => ({ key, ciphertext: value }));
@@ -168,7 +189,7 @@ export async function legacyCredentials(): Promise<Array<{ key: string; cipherte
  * the one in the row.
  */
 export async function adoptLegacyCredential(key: string, apiKey: string): Promise<{ adopted: boolean }> {
-  if (!isCredentialKey(key) || store === safeStorageStore) return { adopted: false };
+  if (!isCredentialKey(key) || store === safeStorageStore || !store.available()) return { adopted: false };
   try {
     if (!(await store.read(key))) await store.write(key, apiKey.trim());
   } catch (error) {

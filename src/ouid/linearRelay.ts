@@ -48,7 +48,15 @@ export function answerRelay(id: number, answer: RelayAnswer): void {
 /** The near side: send it with this machine's key for the project, named as this machine names it. */
 export async function sendRelayed(project: string | undefined, body: string): Promise<RelayAnswer> {
   const credential = await readCredential(project);
-  if (!credential || credential.storage === 'relayed') {
+  return sendWithKey(credential && credential.storage !== 'relayed' ? credential.apiKey : null, body);
+}
+
+export async function sendWithKey(
+  apiKey: string | null,
+  body: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<RelayAnswer> {
+  if (!apiKey) {
     const message = `No Linear API key on ${os.hostname()}. Add one in App Settings.`;
     return {
       status: 401,
@@ -57,9 +65,9 @@ export async function sendRelayed(project: string | undefined, body: string): Pr
     };
   }
   try {
-    const response = await fetch(LINEAR_API_URL, {
+    const response = await fetchImpl(LINEAR_API_URL, {
       method: 'POST',
-      headers: { Authorization: credential.apiKey, 'Content-Type': 'application/json' },
+      headers: { Authorization: apiKey, 'Content-Type': 'application/json' },
       body,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });

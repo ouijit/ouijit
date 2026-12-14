@@ -41,7 +41,8 @@ import {
 import { ensureLocalInstall, uninstallLocal, type LocalInstall } from './ouid/localInstall';
 import { compareVersions } from './ouid/installs';
 import { GENERATION, type Hello } from './ouid/wire';
-import { handOverLinearKeys } from './linear/keyHandoff';
+import { answerLinearRelay, handOverLinearKeys } from './linear/keyHandoff';
+import type { RelayRequest } from './ouid/linearRelay';
 
 const execFileAsync = promisify(execFile);
 
@@ -721,6 +722,14 @@ function startApp(): void {
     client.onPush((channel, args) => {
       if (channel === 'capture:shoot') {
         void captureShot(args[0] as CaptureShotRequest);
+        return;
+      }
+      if (channel === 'linear:relay') {
+        void answerLinearRelay(
+          (relayChannel, relayArgs) => invoke(relayChannel, ...relayArgs),
+          safeStorage,
+          args[0] as RelayRequest,
+        ).catch((error: unknown) => appLog.warn('could not answer a Linear request', { error: String(error) }));
         return;
       }
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);
