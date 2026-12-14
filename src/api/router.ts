@@ -112,6 +112,7 @@ import {
 } from '../sessions';
 import { chatHost, ChatSessionNotFound } from '../chat/host';
 import { continuationPrompt } from '../chat/continuation';
+import { findTask } from '../chat/lookup';
 import { CHAT_AGENT_IDS, isChatAgentId, transcriptText, pendingRequests, type ChatAnswer } from '../chat/model';
 import {
   callerIsHomeChat,
@@ -122,17 +123,7 @@ import {
 } from '../chat/homeChat';
 import { purgeTask, restoreTask, trashTask } from '../taskTrash';
 import { listTrash } from '../trash';
-import {
-  answered,
-  carryOnHint,
-  chatSubject,
-  findTask,
-  follow,
-  following,
-  quietMove,
-  taskSubject,
-  unfollow,
-} from '../chat/wake';
+import { answered, carryOnHint, chatSubject, follow, following, quietMove, taskSubject, unfollow } from '../chat/wake';
 import { addExistingProject, createAndRegisterProject } from '../services/projectRegistration';
 import { tellAsker } from '../chat/decisions';
 import { answerFor, holdCardAsk, holdOpen } from '../cardAsks';
@@ -150,6 +141,7 @@ import type {
   CliTerminalResponse,
   CliCaller,
   CliMove,
+  ForwardedCall,
   MachineInfo,
   SandboxCliAccess,
   SandboxProviderId,
@@ -468,6 +460,8 @@ async function cliMove(r: Pick<ParsedRequest, 'auth' | 'body'>, project: string,
 
 /** Where a session the caller opens runs: as asked, unless the caller is sandboxed. */
 async function openedSandbox(r: ParsedRequest, projectPath: string): Promise<{ sandbox?: SandboxPlacement }> {
+  // What a sandboxed caller opens runs in its sandbox, which is on the machine it called from.
+  if (r.auth.sandboxed && r.auth.forwarded) throw new HttpError(403, 'Forbidden');
   const caller = callerSandbox(r.auth);
   const asked = parseSandbox(r.body.sandbox, 'sandbox');
   if (!caller && !asked) return {};
@@ -537,9 +531,9 @@ function chatsOnTask(projectPath: string, taskNumber: number): string[] {
  */
 function refuseOutsideOwnSandbox(r: ParsedRequest, id: string): void {
   const caller = callerSandbox(r.auth);
-  const info = caller && chatHost.snapshot(id)?.info;
-  if (!caller || !info) return;
-  if (sameSandbox(info.sandbox, caller)) return;
+  const info = (caller || (r.auth.sandboxed && r.auth.forwarded)) && chatHost.snapshot(id)?.info;
+  if (!info) return;
+  if (caller && sameSandbox(info.sandbox, caller)) return;
   const instead =
     info.taskId != null
       ? ` To work on its task, open a chat of your own: ouijit chat open --task ${info.taskId} --project ${info.projectPath}`
@@ -2358,6 +2352,8 @@ interface SandboxCaller extends AuthContext {
   access: SandboxCliAccess;
   /** Whether the token is a sandbox's, which its scope stops saying at "Whole board". */
   sandboxed: boolean;
+  /** Called on another machine's behalf, which decided what the caller may do; a sandbox it has is there, not here. */
+  forwarded?: boolean;
 }
 
 /**
@@ -2516,8 +2512,14 @@ export interface ApiCall {
   body: Record<string, unknown>;
 }
 
-/** The host's own authority, for a call another machine's ouid forwards here. */
-export const HOST_CALLER: SandboxCaller = { ptyId: '', scope: 'host', access: 'all', sandboxed: false };
+/**
+ * Who a call another machine's ouid forwards runs as: the host, narrowed to
+ * what a sandbox may do where the caller was sandboxed there.
+ */
+export function forwardedCaller(call: ForwardedCall): SandboxCaller {
+  const scope = call.fromSandbox?.scope ?? 'host';
+  return { ptyId: '', scope, access: 'all', sandboxed: !!call.fromSandbox, forwarded: true };
+}
 
 /**
  * One API call by a caller already known. `reply` is called once, before the
@@ -2537,34 +2539,39 @@ export async function runApi(
     return;
   }
 
-  // What Chat follows is kept where Chat runs, whichever machine the task or chat is on.
-  const machine = matched.route.pattern[0] !== 'following' && machineNamed([...segments, ...call.query.values(), body]);
-  if (machine) {
-    if (caller.scope !== 'host') reply(403, { error: 'Forbidden' });
-    else {
-      const taskNumber = segments[0] === 'tasks' ? Number(segments[1]) : NaN;
-      const unquiet =
-        callerIsHomeChat(caller.ptyId) && Number.isInteger(taskNumber)
-          ? quietMove(call.query.get('project') ?? '', taskNumber)
-          : null;
-      try {
-        const answer = await forwardApi(machine, { ...call, query: [...call.query] });
-        if (answer.status === 200) await followWhatItSetGoing(call, caller, (answer.data as { data?: unknown }).data);
-        reply(answer.status, answer.data);
-      } finally {
-        unquiet?.();
-      }
-    }
-    return;
-  }
-
+  // Decided here, where the caller's sandbox and access are known, for a call another machine answers too.
   if (
+    !caller.forwarded &&
     caller.scope !== 'host' &&
     !sandboxAllows(method, matched.route.sandbox, caller, matched.params, call.query, body)
   ) {
     reply(403, { error: 'Forbidden' });
     return;
   }
+
+  const machine = !KEPT_HERE.has(matched.route.pattern[0]) && machineNamed([...segments, ...call.query.values(), body]);
+  if (machine) {
+    const taskNumber = segments[0] === 'tasks' ? Number(segments[1]) : NaN;
+    const unquiet =
+      callerIsHomeChat(caller.ptyId) && Number.isInteger(taskNumber)
+        ? quietMove(call.query.get('project') ?? '', taskNumber)
+        : null;
+    // A chat messaged there is followed before the message goes: its agent can answer before the call returns.
+    if (!caller.sandboxed) await followWhatItSetGoing(call, caller, null);
+    try {
+      const answer = await forwardApi(machine, {
+        ...call,
+        query: [...call.query],
+        ...(caller.sandboxed && { fromSandbox: { scope: caller.scope } }),
+      });
+      if (answer.status === 200) await followWhatItSetGoing(call, caller, (answer.data as { data?: unknown }).data);
+      reply(answer.status, answer.data);
+    } finally {
+      unquiet?.();
+    }
+    return;
+  }
+
   // A status PATCH to in_progress/in_review/done fires a renderer-side hook,
   // which needs the *old* status to disambiguate start vs continue and to skip
   // a no-op (status unchanged — e.g. re-running set-status on a task already in
@@ -2752,6 +2759,12 @@ async function followWhatItSetGoing(call: ApiCall, caller: SandboxCaller, result
   const subject = id ? await chatSubject(id).catch(() => null) : null;
   if (subject) follow(caller.ptyId, subject);
 }
+
+/**
+ * About the caller rather than what it names: what Chat follows, and what it
+ * asks the user to run, stay on the machine the caller is on.
+ */
+const KEPT_HERE = new Set(['following', 'ask']);
 
 /** Listings a call from here answers for every machine, as the window shows them. */
 const LISTED_ACROSS_MACHINES = new Set(['GET terminals', 'GET chats', 'GET projects']);

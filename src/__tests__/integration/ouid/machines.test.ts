@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { output, pids, shutDown, signalAll, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
 import type { CloneJob, MachineInfo } from '../../../types';
 import type { ChatSnapshot } from '../../../chat/model';
+import type { HomeChatState } from '../../../chat/preferences';
 
 // ssh, stood in for by a script that runs the command here, as another user
 // would: under a home of its own, so the remote ouid installs and keeps its
@@ -95,6 +96,7 @@ case "$host" in
     home="$FAKE_LOCKED_HOME" ;;
 esac
 unset LINEAR_API_KEY SSH_AUTH_SOCK OUIJIT_E2E_CHAT
+[ "$host" = standin ] && [ -n "$FAKE_REMOTE_CHAT" ] && export OUIJIT_E2E_CHAT="$FAKE_REMOTE_CHAT"
 [ -n "$forward" ] && export SSH_AUTH_SOCK="$FAKE_AGENT"
 cd "$home" && HOME="$home" exec /bin/sh -c "$1"
 `,
@@ -106,6 +108,7 @@ fs.writeFileSync(
   'Host standin\n  HostName localhost\nHost bare\n  User builder\nHost *\n  Port 2200\n  ServerAliveInterval 30\n',
 );
 const agent = net.createServer((socket) => socket.end());
+const cassettes = path.resolve(__dirname, '../chat/cassettes');
 
 // Linear, stood in for by a server that says who a key belongs to.
 const keysSeen: string[] = [];
@@ -135,8 +138,9 @@ beforeAll(async () => {
     FAKE_AGENT: agentSocket,
     LINEAR_API_KEY: 'lin_api_kept_here',
     OUIJIT_LINEAR_API_URL: `http://127.0.0.1:${(linear.address() as AddressInfo).port}`,
-    // Chat here replays a recorded agent.
-    OUIJIT_E2E_CHAT: path.resolve(__dirname, '../../../../e2e/cassettes/chat-switching'),
+    // Chat here replays a recorded agent that only starts, and standin's chats one that asks to write a file.
+    OUIJIT_E2E_CHAT: path.join(cassettes, 'claude-owned'),
+    FAKE_REMOTE_CHAT: path.join(cassettes, 'claude'),
   });
 }, 60_000);
 
@@ -159,6 +163,70 @@ async function until<T>(read: () => Promise<T>, ok: (value: T) => boolean, what:
     if (Date.now() > deadline) throw new Error(`${what}: ${JSON.stringify(value)}`);
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
+}
+
+function ouijit(token: string, ...args: string[]): string {
+  return execFileSync(process.execPath, [path.resolve(__dirname, '../../../../dist-cli/ouijit.js'), ...args], {
+    env: { ...process.env, OUIJIT_API_URL: chatApiUrl, OUIJIT_API_TOKEN: token },
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+let chatApiUrl = '';
+let standinChat: Promise<ChatWithStandin> | null = null;
+
+interface ChatWithStandin {
+  there: string;
+  chatId: string;
+  cli: (token: string, ...args: string[]) => unknown;
+  /** As Chat, on the host. */
+  chat: (...args: string[]) => Promise<unknown>;
+  told: (needle: string) => Promise<unknown>;
+  /** Stopped, so the next thing it is told starts it again: a replayed turn never finishes. */
+  freshChat: () => Promise<void>;
+}
+
+/** standin connected with a project on it, and Chat running here on the host. */
+function chatWithStandin(): Promise<ChatWithStandin> {
+  standinChat ??= (async () => {
+    const { connection } = local;
+    await connection.invoke('machines:set-enabled', ['standin', true]);
+    await connection.invoke('machines:connect', ['standin']);
+    if ((await machine('standin')()).status === 'needs_install')
+      await connection.invoke('machines:install', ['standin']);
+    await until(machine('standin'), (m) => m.status === 'connected', 'never connected');
+    const repo = path.join(remoteHome, 'followed');
+    fs.mkdirSync(repo);
+    execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: repo });
+    const there = `ssh://standin${repo}`;
+    expect(await connection.invoke('add-project', [there])).toMatchObject({ success: true });
+
+    await connection.invoke('settings:set-global', ['chat:enabled', '1']);
+    await connection.invoke('settings:set-global', ['homeChat:sandbox', 'none']);
+    const chatId = ((await connection.invoke('homeChat:start', [])) as ChatSnapshot).info.id;
+    const transcript = () => connection.invoke('chat:snapshot', [chatId]) as Promise<ChatSnapshot>;
+    await until(transcript, (snapshot) => snapshot.info.status === 'idle', 'Chat never started');
+    chatApiUrl = ((await connection.invoke('e2e:api', [])) as { url: string }).url;
+    const cli = (token: string, ...args: string[]) => JSON.parse(ouijit(token, ...args)) as unknown;
+    return {
+      there,
+      chatId,
+      cli,
+      // Issued for each call: Chat's own token goes when it stops, and comes back new when it starts.
+      chat: async (...args: string[]) =>
+        cli((await connection.invoke('e2e:token-for', [chatId, true])) as string, ...args),
+      told: (needle: string) =>
+        until(
+          transcript,
+          (snapshot) =>
+            snapshot.nodes.some((node) => node.kind === 'user_message' && node.wake && node.text.includes(needle)),
+          `Chat was never told ${needle}`,
+        ),
+      freshChat: () => connection.invoke('chat:stop', [chatId]) as Promise<void>,
+    };
+  })();
+  return standinChat;
 }
 
 function machine(host: string): () => Promise<MachineInfo> {
@@ -562,63 +630,108 @@ describe('another machine', () => {
   }, 120_000);
 
   test('Chat follows a task on the machine as it does one here, and hears what happens to it there', async () => {
-    const { connection } = local;
-    await connection.invoke('machines:set-enabled', ['standin', true]);
-    await connection.invoke('machines:connect', ['standin']);
-    await until(machine('standin'), (m) => m.status === 'connected', 'never connected');
-    const repo = path.join(remoteHome, 'followed');
-    fs.mkdirSync(repo);
-    execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: repo });
-    const there = `ssh://standin${repo}`;
-    expect(await connection.invoke('add-project', [there])).toMatchObject({ success: true });
+    const { there, cli, chat, told, freshChat } = await chatWithStandin();
+    const api = (await local.connection.invoke('e2e:api', [])) as { url: string; token: string };
 
-    await connection.invoke('settings:set-global', ['chat:enabled', '1']);
-    await connection.invoke('settings:set-global', ['homeChat:sandbox', 'none']);
-    const chatId = ((await connection.invoke('homeChat:start', [])) as ChatSnapshot).info.id;
-    const transcript = () => connection.invoke('chat:snapshot', [chatId]) as Promise<ChatSnapshot>;
-    await until(transcript, (snapshot) => snapshot.info.status === 'idle', 'Chat never started');
-    const api = (await connection.invoke('e2e:api', [])) as { url: string; token: string };
-    const asChat = (await connection.invoke('e2e:token-for', [chatId, true])) as string;
-    const cli = (token: string, ...args: string[]) =>
-      JSON.parse(
-        execFileSync(process.execPath, [path.resolve(__dirname, '../../../../dist-cli/ouijit.js'), ...args], {
-          env: { ...process.env, OUIJIT_API_URL: api.url, OUIJIT_API_TOKEN: token },
-          encoding: 'utf8',
-        }),
-      ) as unknown;
-    const chat = (...args: string[]) => cli(asChat, ...args);
-
-    const started = chat('task', 'create-and-start', 'Followed there', '--project', there, '--skip-hook') as {
+    const started = (await chat('task', 'create-and-start', 'Followed there', '--project', there, '--skip-hook')) as {
       task: { taskNumber: number };
     };
     const number = String(started.task.taskNumber);
     const followed = { task: started.task.taskNumber, project: there, name: 'Followed there', status: 'in_progress' };
-    expect(chat('chat', 'following')).toEqual([followed]);
+    expect(await chat('chat', 'following')).toEqual([followed]);
 
-    chat('chat', 'unfollow', number, '--project', there);
-    expect(chat('chat', 'following')).toEqual([]);
-    chat('chat', 'follow', number, '--project', there);
-    expect(chat('chat', 'following')).toEqual([followed]);
+    await chat('chat', 'unfollow', number, '--project', there);
+    expect(await chat('chat', 'following')).toEqual([]);
+    await chat('chat', 'follow', number, '--project', there);
+    expect(await chat('chat', 'following')).toEqual([followed]);
 
     // Moved there by someone else, Chat is told; a hook failing there, which that machine reports, too.
     cli(api.token, 'task', 'set-status', number, 'in_review', '--project', there);
-    const told = (needle: string) =>
-      until(
-        transcript,
-        (snapshot) =>
-          snapshot.nodes.some((node) => node.kind === 'user_message' && node.wake && node.text.includes(needle)),
-        `Chat was never told ${needle}`,
-      );
     await told(`Followed there (T-${number} in followed) moved from In progress to In review.`);
-    // The replayed turn does not finish here; a Chat not running is started again to take what it is sent.
-    await connection.invoke('chat:stop', [chatId]);
-    await connection.invoke('homeChat:wake', [
+    await freshChat();
+    await local.connection.invoke('homeChat:wake', [
       'hookFailed',
       'The review hook on Followed there failed',
       'The review hook failed',
       { projectPath: there, taskNumber: started.task.taskNumber },
     ]);
     await told('The review hook on Followed there failed');
+    await chat('chat', 'unfollow', number, '--project', there);
+  }, 120_000);
+
+  test('Chat follows a chat on the machine, and hears of its approvals, its turns and its being cut off by a restart there', async () => {
+    const { connection } = local;
+    const { there, chatId, chat, told, freshChat } = await chatWithStandin();
+    const worker = (
+      (await connection.invoke('chat:start', [
+        { agent: 'claude', projectPath: there, cwd: there, taskId: null, mode: 'default', label: 'Worker there' },
+      ])) as ChatSnapshot
+    ).info.id;
+    const status = async () =>
+      ((await connection.invoke('chat:snapshot', [worker])) as ChatSnapshot | null)?.info.status;
+    await until(status, (s) => s === 'idle', 'the chat there never started');
+
+    await chat('chat', 'follow', worker);
+    expect(await chat('chat', 'following')).toEqual([{ chat: worker, label: 'Worker there', status: 'idle' }]);
+    const sidebar = async () => ((await connection.invoke('homeChat:list', [])) as HomeChatState).following[chatId];
+    expect(await sidebar()).toEqual([{ chat: worker, projectPath: there, label: 'Worker there' }]);
+    await chat('chat', 'unfollow', worker);
+    expect(await chat('chat', 'following')).toEqual([]);
+
+    // Messaged by Chat, it is followed again; it waits on approval, and a restart there cuts the turn off.
+    await freshChat();
+    await chat('chat', 'send', worker, 'Create a file named hello.txt containing the single word hi.');
+    expect(await sidebar()).toEqual([{ chat: worker, projectPath: there, label: 'Worker there' }]);
+    await told(`Worker there, chat ${worker}, is waiting on an approval`);
+    await freshChat();
+    await stopRemote(remoteHome);
+    await until(machine('standin'), (m) => m.status === 'connected', 'never came back');
+    await told(`Worker there, chat ${worker}, was cut off mid-turn when Ouijit restarted.`);
+
+    // Taken up again, it asks once more, and once allowed it finishes its turn.
+    await until(status, (s) => s === 'idle', 'the chat there never came back');
+    await chat('chat', 'send', worker, 'Create a file named hello.txt containing the single word hi.');
+    const pending = await until(
+      async () => connection.invoke('chat:snapshot', [worker]) as Promise<ChatSnapshot>,
+      (snapshot) => snapshot.nodes.some((node) => node.kind === 'request' && node.status === 'pending'),
+      'never asked again',
+    );
+    const request = pending.nodes.find((node) => node.kind === 'request' && node.status === 'pending')!;
+    await freshChat();
+    await connection.invoke('chat:answer', [worker, request.id, { kind: 'option', optionId: 'allow' }]);
+    await told(`Worker there, chat ${worker}, finished its turn.`);
+  }, 180_000);
+
+  test("a sandboxed Chat works on the machine's projects at its CLI access, and asks for the rest", async () => {
+    const { there, chatId } = await chatWithStandin();
+    const { connection } = local;
+    // A token's access is read from its chat while it runs.
+    await connection.invoke('homeChat:start', []);
+    const homeDir = ((await connection.invoke('chat:snapshot', [chatId])) as ChatSnapshot).info.projectPath;
+    const atAccess = async (level: string) => {
+      await connection.invoke('settings:set-global', [`sandboxCliAccess:${homeDir}`, level]);
+      const token = (await connection.invoke('e2e:token-for', [chatId])) as string;
+      return (...args: string[]) => ouijit(token, ...args);
+    };
+
+    const board = await atAccess('all');
+    const started = JSON.parse(
+      board('task', 'create-and-start', 'Started from a sandbox', '--project', there, '--skip-hook'),
+    ) as { task: { taskNumber: number } };
+    const number = String(started.task.taskNumber);
+    board('task', 'set-status', number, 'in_review', '--project', there, '--skip-hook');
+    expect(() => board('chat', 'open', '--project', there)).toThrow(
+      /Forbidden: .*ouijit ask run .* -- ouijit chat open --project/,
+    );
+
+    const view = await atAccess('read');
+    expect(JSON.parse(view('task', 'get', number, '--project', there))).toMatchObject({ status: 'in_review' });
+    view('chat', 'follow', number, '--project', there);
+    expect(JSON.parse(view('chat', 'following'))).toContainEqual(expect.objectContaining({ task: Number(number) }));
+    expect(() => view('task', 'set-status', number, 'done', '--project', there)).toThrow(
+      /Forbidden: .*ouijit ask run .* -- ouijit task set-status/,
+    );
+    expect(JSON.parse(view('task', 'get', number, '--project', there))).toMatchObject({ status: 'in_review' });
   }, 120_000);
 
   test('creates, clones and opens projects on a machine, spaces in their paths and all, the clone reaching GitHub with what that machine has', async () => {

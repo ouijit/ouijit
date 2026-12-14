@@ -29,7 +29,8 @@ import Docs from '../../layouts/Docs.astro';
     another repository. Elsewhere the CLI walks up from your current directory to the nearest git root, following
     a worktree back to its main repository. Override either with <code>--project &lt;path&gt;</code>. A project
     on another machine has the path <code>ssh://&lt;host&gt;/&lt;path&gt;</code>, as <code>session list</code>
-    shows it.
+    shows it. A sandboxed terminal works on it at its CLI access, as on a local project; a hook it fires there
+    waits for you, and the terminals and chats there are outside its sandbox, so it neither opens nor steers them.
   </p>
 
   <h2>Tasks</h2>

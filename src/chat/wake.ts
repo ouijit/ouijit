@@ -1,8 +1,9 @@
 import * as path from 'node:path';
 import { getLogger } from '../logger';
-import { getChatRepo, getGlobalSetting, getTaskByNumber, setGlobalSetting, type TaskMetadata } from '../db';
+import { getChatRepo, getGlobalSetting, getTaskByNumber, setGlobalSetting } from '../db';
 import { typedPush } from '../ipc/helpers';
-import { getFromMachine, machineNews } from '../ouid/machines';
+import { machineNews } from '../ouid/machines';
+import { findChat, findTask } from './lookup';
 import { taskEvents, type TaskStatusChange } from '../taskEvents';
 import { getSessionTaskContext } from '../sessions';
 import { chatHost } from './host';
@@ -27,18 +28,6 @@ const COLUMNS: Record<string, string> = {
   in_review: 'In review',
   done: 'Done',
 };
-
-/** A task here or on another machine; throws when its machine cannot be reached. */
-export async function findTask(projectPath: string, taskNumber: number): Promise<TaskMetadata | null> {
-  const remote = await getFromMachine([projectPath], ['tasks', String(taskNumber)], [['project', projectPath]]);
-  return remote === undefined ? getTaskByNumber(projectPath, taskNumber) : (remote as TaskMetadata | null);
-}
-
-/** A chat here or on another machine; throws when its machine cannot be reached. */
-async function findChat(id: string): Promise<ChatSessionInfo | null> {
-  const remote = (await getFromMachine([id], ['chats', id])) as { info: ChatSessionInfo } | null | undefined;
-  return remote === undefined ? (chatHost.snapshot(id)?.info ?? null) : (remote?.info ?? null);
-}
 
 /** What following a chat follows, wherever it runs: its task's key if it has a task. Null for no such chat. */
 export async function chatSubject(id: string): Promise<string | null> {
@@ -285,6 +274,15 @@ export async function following(conversation: string): Promise<Followed[]> {
   return out;
 }
 
+/** Kept for a machine that connects after it happened, as one does to an ouid that has just started and recovered. */
+const keptNews: FollowerNews[] = [];
+const MAX_KEPT_NEWS = 100;
+let newsSeq = 0;
+
+export function newsSince(seq: number): FollowerNews[] {
+  return keptNews.filter((news) => news.seq > seq);
+}
+
 /**
  * Tell the chat following `subject` what happened, here or on any machine
  * this one is connected to, when the wake settings ask for that kind.
@@ -296,7 +294,12 @@ export async function wakeFollower(
   subject: string | null,
   { check }: { check?: Check } = {},
 ): Promise<void> {
-  if (subject) typedPush('chat:news', { kind, text, note, subject } satisfies FollowerNews);
+  if (subject) {
+    const news: FollowerNews = { kind, text, note, subject, seq: ++newsSeq };
+    keptNews.push(news);
+    if (keptNews.length > MAX_KEPT_NEWS) keptNews.shift();
+    typedPush('chat:news', news);
+  }
   await tellFollower(kind, text, note, subject, { check });
 }
 

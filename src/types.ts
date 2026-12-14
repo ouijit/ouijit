@@ -334,6 +334,8 @@ export interface ForwardedCall {
   segments: string[];
   query: [string, string][];
   body: Record<string, unknown>;
+  /** A sandboxed caller's, already allowed at its access by the machine it came from: what scope it had there. */
+  fromSandbox?: { scope: 'host' | 'sandbox' };
 }
 
 /** Linear's response to a request another machine's ouid relayed here. */

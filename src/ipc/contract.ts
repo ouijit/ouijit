@@ -488,6 +488,7 @@ export interface IpcInvokeContract {
   /** On the machine `projectPath` is on; `fresh` skips the answer kept from the last minute. */
   'chat:probe': { args: [agent: ChatAgentId, projectPath?: string, fresh?: boolean]; return: DriverProbe };
   'chat:start': { args: [options: ChatStartOptions]; return: ChatSnapshot };
+  'chat:news-since': { args: [seq: number]; return: import('../chat/preferences').FollowerNews[] };
   'chat:snapshot': { args: [id: string]; return: ChatSnapshot | null };
   /** Sessions running in the main process, for a reloaded window to put their cards back. */
   'chat:list-live': { args: []; return: ChatSessionInfo[] };

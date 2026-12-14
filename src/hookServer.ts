@@ -615,7 +615,7 @@ Forbidden, and the error names the ouijit ask that would run it outside the sand
 - Task statuses: todo → in_progress → in_review → done (set any directly).
 - "start" creates a git worktree branch — the task gets its own isolated directory.
 - The project is this terminal's own, wherever the shell has cd'd. Override with --project <path>.
-- A project on another machine (Settings → Machines) has the path ssh://<host>/<path>; --project takes it, and that machine's session ids work as local ones do. Its Linear goes through this computer's key.
+- A project on another machine (Settings → Machines) has the path ssh://<host>/<path>; --project takes it, and that machine's session ids work as local ones do. Its Linear goes through this computer's key. A sandbox works on it at its CLI access, as on a local project, but the sandbox stays on this computer: a hook it fires there waits for the user, and the terminals and chats there are outside it, so it neither opens nor steers them.
 - Errors return JSON to stderr: {"error": "message"} with non-zero exit code.
 - Always prefer ouijit over editing task files directly.
 - Terminals and chats outlive the app. After a reboot or crash a terminal starts again in its sandbox, running the command its program last reported through OSC 7577 (signed with $OSC7577_TOKEN), else the task's continue hook, else a shell.

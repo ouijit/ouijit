@@ -7,6 +7,7 @@ import { getLogger } from '../logger';
 import { homeChatDir } from './homeChatDir';
 import { trashItem } from '../platform';
 import { chatHost } from './host';
+import { findChat } from './lookup';
 import { HOME_CHAT_INSTRUCTIONS } from './homeChatInstructions';
 import {
   CHAT_SETTING_KEYS,
@@ -114,7 +115,7 @@ export async function homeChatState(): Promise<HomeChatState> {
   chats.sort((a, b) => b.activeAt - a.activeAt);
   const following: Record<string, FollowedRef[]> = {};
   for (const { chatId, subject } of getChatRepo().allFollowing()) {
-    const info = taskOfKey(subject) ? null : chatHost.snapshot(subject)?.info;
+    const info = taskOfKey(subject) ? null : await findChat(subject).catch(() => null);
     const ref =
       taskOfKey(subject) ?? (info && { chat: subject, projectPath: info.projectPath, label: info.label ?? '' });
     if (ref) (following[chatId] ??= []).push(ref);

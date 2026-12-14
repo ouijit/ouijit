@@ -215,6 +215,8 @@ export interface FollowerNews {
   text: string;
   note: WakeNote;
   subject: string;
+  /** Counts up within one ouid's run, so news a machine fetches on connecting is not told twice. */
+  seq: number;
 }
 
 export const WAKE_EVENT_LABELS: Record<WakeEvent, string> = {

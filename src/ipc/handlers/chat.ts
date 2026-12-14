@@ -26,6 +26,7 @@ import {
   describeSession,
   follow,
   installHomeChatWakes,
+  newsSince,
   onChatWanted,
   sessionName,
   sessionSubject,
@@ -79,6 +80,7 @@ export function registerChatHandlers(): void {
   typedHandle('chat:fork', (id) => chatHost.fork(id));
   typedHandle('chat:stop', (id) => chatHost.stop(id));
   typedHandle('chat:unfollow', (subject) => unfollow(subject));
+  typedHandle('chat:news-since', (seq) => newsSince(seq));
   typedHandle('chat:trash', (id) => chatHost.trashProjectChat(id));
   typedHandle('chat:restore', (id) => chatHost.restoreProjectChat(id));
   installHomeChatWakes();

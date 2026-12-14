@@ -1,6 +1,6 @@
 import { typedHandle, typedOn } from '../helpers';
 import { getApiPort } from '../../apiPort';
-import { HOST_CALLER, runApi } from '../../api/router';
+import { forwardedCaller, runApi } from '../../api/router';
 import { answerRelay } from '../../ouid/linearRelay';
 import { issueCommandToken, issueToken } from '../../apiAuth';
 import { onPtyExit } from '../../ptyManager';
@@ -51,7 +51,7 @@ export function registerOuidHandlers(): void {
     (call) =>
       new Promise((resolve) => {
         const { query, ...rest } = call;
-        void runApi({ ...rest, query: new URLSearchParams(query) }, HOST_CALLER, (status, data) =>
+        void runApi({ ...rest, query: new URLSearchParams(query) }, forwardedCaller(call), (status, data) =>
           resolve({ status, data }),
         );
       }),

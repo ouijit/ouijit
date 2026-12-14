@@ -666,6 +666,8 @@ interface Machine {
   home?: string;
   system?: string;
   sandbox?: string;
+  /** The news heard from the ouid running there now, by its run's `seq`. */
+  news?: { from: string; seen: Set<number> };
 }
 
 const machines = new Map<string, Machine>();
@@ -884,6 +886,8 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
     announce();
     void dial(machine);
   });
+  const run = `${hello.id}:${hello.pid}`;
+  if (machine.news?.from !== run) machine.news = { from: run, seen: new Set() };
   connection.onPush((channel, args) => {
     if (channel === 'linear:relay') return void relayLinear(machine, args[0] as RelayRequest);
     if (MACHINE_OWN.has(channel)) return;
@@ -891,7 +895,7 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
     // that made it, as a local one is, for a Chat that made it to stay quiet and one that started it to follow it after.
     if (channel === 'task:status')
       return void machineNews.emit('status', toLocal(machine, args[0]) as TaskStatusChange);
-    if (channel === 'chat:news') return void machineNews.emit('news', toLocal(machine, args[0]) as FollowerNews);
+    if (channel === 'chat:news') return hearNews(machine, args[0] as FollowerNews);
     const id = /^pty:(?:data|exit):(.+)$/.exec(channel)?.[1] ?? (channel === 'chat:event' ? args[0] : undefined);
     if (typeof id === 'string') machine.ids.add(id);
     if (channel.startsWith('pty:data:')) return pushRaw(channel, args);
@@ -903,6 +907,9 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
     learnIds(machine, await connection.invoke(channel, []));
   }
   await rememberProjects(machine, toLocal(machine, await connection.invoke('get-projects', [])));
+  if (hello.invoke.includes('chat:news-since')) {
+    for (const news of (await connection.invoke('chat:news-since', [0])) as FollowerNews[]) hearNews(machine, news);
+  }
   if (hello.invoke.includes('ouid:start-at-boot')) {
     await connection
       .invoke('ouid:start-at-boot', [configFor(machine.host).startAtBoot])
@@ -927,6 +934,21 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
   announce();
   if (hello.invoke.includes('chat:probe')) void probeAgents(machine);
 }
+
+/** Told once, whether it came pushed or was fetched on connecting. */
+function hearNews(machine: Machine, news: FollowerNews): void {
+  const seen = machine.news?.seen;
+  if (!seen || seen.has(news.seq)) return;
+  seen.add(news.seq);
+  for (const seq of seen) {
+    if (seen.size <= MAX_SEEN_NEWS) break;
+    seen.delete(seq);
+  }
+  machineNews.emit('news', toLocal(machine, news) as FollowerNews);
+}
+
+/** Over what the other ouid keeps, so nothing it still hands over on a reconnect is told again. */
+const MAX_SEEN_NEWS = 500;
 
 const PROBED_AGENTS: ChatAgentId[] = ['claude', 'codex', 'pi', 'opencode'];
 
@@ -1455,6 +1477,7 @@ export async function getFromMachine(
 ): Promise<unknown> {
   const machine = machineNamed(values);
   if (!machine) return undefined;
+  if (!machine.connection) throw new Error(`${machine.host} is not connected`);
   const answer = await forwardApi(machine, { method: 'GET', segments, query, body: {} });
   if (answer.status === 404) return null;
   if (answer.status !== 200)
