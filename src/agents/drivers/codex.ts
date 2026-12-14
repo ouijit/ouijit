@@ -1,6 +1,14 @@
 import { JsonRpcPeer, RpcError } from '../jsonRpc';
 import { CodexMcp } from './codexMcp';
-import { binaryVersion, compareVersions, resolveAgentBinary, runStatus, shellWord } from '../binaries';
+import {
+  binaryVersion,
+  compareVersions,
+  probeAgentBinary,
+  resolveAgentBinary,
+  UNSEEN,
+  runStatus,
+  shellWord,
+} from '../binaries';
 import { exited, stderrTail, terminate } from '../process';
 import type { AgentClient, AgentDriver, DriverContext, DriverSession, DriverSink, UserInput } from '../driver';
 import type {
@@ -647,9 +655,10 @@ export function codexDriver(client: AgentClient): AgentDriver {
     },
 
     async probe() {
-      const binary = resolveAgentBinary('codex', client, { quiet: true });
+      const binary = probeAgentBinary('codex', client);
       if (!binary)
         return { installed: false, problem: 'Codex is not installed. Install it from github.com/openai/codex.' };
+      if (binary === UNSEEN) return { installed: true };
       const version = await binaryVersion(binary);
       if (version && compareVersions(version, CODEX_MIN_VERSION) < 0) {
         return {

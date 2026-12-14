@@ -1,4 +1,5 @@
-import { getAllProjects, getGlobalSetting } from '../db';
+import * as fs from 'node:fs';
+import { getAllProjects, getGlobalSetting, setGlobalSetting } from '../db';
 import { getWorktreesRoot } from '../paths';
 import { CHAT_SETTING_KEYS, parseChatSettings } from './preferences';
 import { issueToken, revokeToken } from '../apiAuth';
@@ -21,7 +22,7 @@ import { endTurn } from './promptDelivery';
 import { sandboxUnavailableReason } from '../sandbox/nono/binary';
 import type { SandboxSpec } from '../sandbox/types';
 import { withConversationCommands } from './conversationCommands';
-import { isProtected } from '../protectedPaths';
+import { protectedRootOf } from '../protectedPaths';
 
 const CHAT_SURFACE = `You are talking with the user in Ouijit Chat, which renders your replies as Markdown. To show the user an image, such as a screenshot or a diagram you made, put it in your reply as a Markdown image with an absolute path: ![what it shows](/absolute/path/to/image.png). An image you only read with a tool is seen by you, not by the user.`;
 
@@ -215,13 +216,34 @@ function relaunch(session: HostedSession, context: LaunchContext): Promise<void>
   return session.starting;
 }
 
+const REACHED_ROOTS_KEY = 'chat:reachedProtectedRoots';
+
 /**
  * Chat reads every project and every task's worktree to answer about them; it changes them only through tasks.
- * It resumes when ouid starts and each grant is checked on disk, so a project macOS guards is left out.
+ * nono looks at each grant, and macOS asks before ouid looks inside a folder it guards, so a project there is
+ * granted unasked only once a launch the user asked for has been let into that folder.
  */
-async function chatReadPaths(): Promise<string[]> {
-  const projects = await getAllProjects();
-  return [...projects.map((project) => project.path).filter((dir) => !isProtected(dir)), getWorktreesRoot()];
+export async function chatReadPaths(background: boolean): Promise<string[]> {
+  const reached = new Set<string>(JSON.parse((await getGlobalSetting(REACHED_ROOTS_KEY)) ?? '[]'));
+  const before = reached.size;
+  const granted: string[] = [];
+  for (const { path: dir } of await getAllProjects()) {
+    const root = protectedRootOf(dir);
+    if (!root || reached.has(root)) granted.push(dir);
+    else if (!background && (await readable(dir))) {
+      granted.push(dir);
+      reached.add(root);
+    }
+  }
+  if (reached.size > before) await setGlobalSetting(REACHED_ROOTS_KEY, JSON.stringify([...reached]));
+  return [...granted, getWorktreesRoot()];
+}
+
+function readable(dir: string): Promise<boolean> {
+  return fs.promises.access(dir, fs.constants.R_OK).then(
+    () => true,
+    () => false,
+  );
 }
 
 export async function spawnAgent(
@@ -248,7 +270,7 @@ export async function spawnAgent(
       cwd: spawn.cwd ?? session.row.cwd,
       taskId: session.row.task_id ?? undefined,
       worktreePath: session.row.worktree_path ?? undefined,
-      ...(session.info.role === 'home' && { readPaths: await chatReadPaths() }),
+      ...(session.info.role === 'home' && { readPaths: await chatReadPaths(session.background) }),
     },
   );
   chatLog.info('spawning agent', { id: session.info.id, file: launch.file, sandbox });

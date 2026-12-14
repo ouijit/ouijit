@@ -9,6 +9,7 @@ import {
   extractAttachmentPaths,
   deleteOrphanedAttachments,
   isStoredAttachment,
+  appAttachmentReads,
 } from '../attachments';
 
 describe('attachments', () => {
@@ -42,6 +43,28 @@ describe('attachments', () => {
       error: 'Attachment is empty',
     });
     expect((await saveAttachment(new Uint8Array(25 * 1024 * 1024 + 1), 'a.png')).error).toContain('limit');
+  });
+
+  test('the app shows an attachment from outside the store itself, and asks ouid for a stored one', async () => {
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const stored = (await saveAttachment(bytes, 'stored.png')).path!;
+    const elsewhere = path.join(tmpDir, 'Desktop', 'shot.png');
+    fs.mkdirSync(path.dirname(elsewhere));
+    fs.writeFileSync(elsewhere, bytes);
+    const askedOuid: string[] = [];
+    const reads = appAttachmentReads({
+      preview: async (file) => (askedOuid.push(file), 'from ouid'),
+      size: async (file) => (askedOuid.push(file), 1),
+    });
+
+    expect(await reads.preview(elsewhere)).toBe(`data:image/png;base64,${Buffer.from(bytes).toString('base64')}`);
+    expect(await reads.size(elsewhere)).toBe(bytes.byteLength);
+    expect(await reads.size(path.join(tmpDir, 'gone.png'))).toBeNull();
+    expect(askedOuid).toEqual([]);
+
+    expect(await reads.preview(stored)).toBe('from ouid');
+    expect(await reads.size(stored)).toBe(1);
+    expect(askedOuid).toEqual([stored, stored]);
   });
 });
 

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { binaryVersion, compareVersions, resolveAgentBinary } from '../binaries';
+import { binaryVersion, compareVersions, probeAgentBinary, resolveAgentBinary, UNSEEN } from '../binaries';
 import { PiMcp } from './piMcp';
 import { exited, onLines, stderrTail, terminate, type AgentProcess } from '../process';
 import { getPiApprovalExtensionPath, piGatePrefix } from '../piApprovals';
@@ -671,8 +671,9 @@ export function piDriver(client: AgentClient): AgentDriver {
     },
 
     async probe() {
-      const binary = resolveAgentBinary('pi', client, { quiet: true });
+      const binary = probeAgentBinary('pi', client);
       if (!binary) return { installed: false, problem: 'Pi is not installed. Install it from pi.dev.' };
+      if (binary === UNSEEN) return { installed: true };
       const version = await binaryVersion(binary);
       if (version && compareVersions(version, PI_MIN_VERSION) < 0) {
         return {

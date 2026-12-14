@@ -140,7 +140,7 @@ async function choose(id: string): Promise<void> {
   await setGlobalSetting(HOME_CHAT_SETTING_KEYS.current, id);
 }
 
-async function startConversation(id: string, eager: boolean | undefined): Promise<ChatSnapshot> {
+async function startConversation(id: string, eager: boolean | undefined, background = false): Promise<ChatSnapshot> {
   const dir = conversationDir(id);
   const [settings] = await Promise.all([loadHomeChatSettings(), fs.mkdir(dir, { recursive: true })]);
   const snapshot = await chatHost.start({
@@ -155,6 +155,7 @@ async function startConversation(id: string, eager: boolean | undefined): Promis
     role: 'home',
     reconfigure: true,
     eager,
+    background,
   });
   void announce();
   return snapshot;
@@ -183,7 +184,7 @@ export async function switchHomeChat(id: string): Promise<ChatSnapshot> {
 export async function resumeHomeChat(id: string): Promise<void> {
   if (!isHomeChat(id) || chatHost.isLive(id)) return;
   if ((await getGlobalSetting(CHAT_SETTING_KEYS.enabled)) !== '1') return;
-  await startConversation(id, true);
+  await startConversation(id, true, true);
 }
 
 /** Its agent again on the conversation on screen, after it stopped or failed. */

@@ -74,6 +74,7 @@ export class HostedSession {
   referenceEnv: Record<string, string> = {};
   instructions = '';
   launchMode: string | undefined;
+  background = false;
 
   constructor(
     readonly row: Pick<ChatSessionRow, 'id' | 'project_path' | 'task_id' | 'cwd' | 'worktree_path' | 'agent'> & {
