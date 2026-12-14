@@ -54,36 +54,49 @@ function liveFile(): string {
   return path.join(getOuidDir(), 'live-chats.json');
 }
 
-/**
- * The chats running now, kept on disk as they start and stop, so ouid starting
- * again after a restart or a crash resumes the ones that were.
- */
-export function rememberLiveChats(): void {
-  fs.writeFileSync(liveFile(), JSON.stringify(liveIds()), { mode: 0o600 });
+export interface LiveChat {
+  id: string;
+  /** In a turn, or waiting on an approval in one; unknown for a list an older ouid wrote. */
+  midTurn?: boolean;
 }
 
-function liveIds(): string[] {
+/**
+ * The chats running now, and whether each is mid-turn, kept on disk as that
+ * changes, so ouid starting again after a restart or a crash resumes the ones
+ * that were. Read here rather than from the stored session, whose status
+ * shutting down overwrites.
+ */
+export function rememberLiveChats(): void {
+  fs.writeFileSync(liveFile(), JSON.stringify(liveChats()), { mode: 0o600 });
+}
+
+function liveChats(): LiveChat[] {
   return chatHost
     .list()
     .filter((info) => info.status !== 'exited')
-    .map((info) => info.id);
+    .map((info) => ({ id: info.id, midTurn: holdsRestart(info) }));
 }
 
 export function trackLiveChats(): void {
-  let known = JSON.stringify(liveIds());
+  let known = JSON.stringify(liveChats());
   chatHost.subscribe((_id, { event }) => {
     if (event.type !== 'session' || !event.patch.status) return;
-    const now = JSON.stringify(liveIds());
+    const now = JSON.stringify(liveChats());
     if (now === known) return;
     known = now;
     rememberLiveChats();
   });
 }
 
-export function liveChatsAtLastStop(): string[] {
+export function liveChatsAtLastStop(): LiveChat[] {
   try {
-    const ids = JSON.parse(fs.readFileSync(liveFile(), 'utf8')) as unknown;
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+    const chats = JSON.parse(fs.readFileSync(liveFile(), 'utf8')) as unknown;
+    if (!Array.isArray(chats)) return [];
+    return chats.flatMap((chat: unknown): LiveChat[] => {
+      if (typeof chat === 'string') return [{ id: chat }];
+      const { id, midTurn } = (chat ?? {}) as Partial<LiveChat>;
+      return typeof id === 'string' ? [{ id, ...(typeof midTurn === 'boolean' && { midTurn }) }] : [];
+    });
   } catch {
     return [];
   }

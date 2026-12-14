@@ -8,6 +8,7 @@ import { onChatWanted, sessionSubject } from '../../../chat/wake';
 import { _resetCacheForTesting, getChatRepo } from '../../../db';
 import { rememberLiveChats } from '../../../ouid/drain';
 import { recover, stopRecovering } from '../../../ouid/recovery';
+import type { HostedSession } from '../../../chat/hostedSession';
 import type { ChatNode } from '../../../chat/model';
 
 const originalPath = process.env.PATH;
@@ -31,21 +32,41 @@ afterAll(async () => {
   process.env.PATH = originalPath;
 });
 
-describe('a chat cut off by a crash', () => {
-  test('comes back on its conversation with the cut-off turn marked interrupted, and its follower is told', async () => {
+/** A step ouid had stored for a chat when it went down, still open. */
+function storedOpen(id: string, open: ChatNode): void {
+  getChatRepo().save(getChatRepo().get(id)!, [{ nodeId: open.id, position: 99, body: JSON.stringify(open) }], []);
+}
+
+describe('chats ouid was running when it stopped', () => {
+  test('come back on their conversations; one cut off mid-turn has its open step marked interrupted and its follower told, one whose turn had ended is not reported', async () => {
     const start = (id: string) => chatHost.start({ id, agent: 'claude', projectPath: cwd, cwd, eager: true });
-    await start('pty-follower');
-    await start('pty-worker');
+    for (const id of ['pty-follower', 'pty-worker', 'pty-done-follower', 'pty-done']) await start(id);
     getChatRepo().follow(sessionSubject('pty-worker'), 'pty-follower');
-    // Only the worker's agent was running when ouid went down.
+    getChatRepo().follow(sessionSubject('pty-done'), 'pty-done-follower');
+    // Only the two followed chats' agents were running when ouid went down, the worker mid-turn.
     await chatHost.stop('pty-follower');
+    await chatHost.stop('pty-done-follower');
+    (chatHost as unknown as { sessions: Map<string, HostedSession> }).sessions
+      .get('pty-worker')!
+      .emit({ type: 'session', patch: { status: 'running' } });
     rememberLiveChats();
     await chatHost.stopAll();
 
-    // ouid went down mid-turn: the worker's conversation was saved with work still running.
-    const row = getChatRepo().get('pty-worker')!;
-    const running = { id: 'cut-off', kind: 'subagent', createdAt: 0, title: 'Reading the repo', status: 'running' };
-    getChatRepo().save(row, [{ nodeId: running.id, position: 99, body: JSON.stringify(running) }], []);
+    // The worker went down mid-turn; the other's turn had ended, with a tool call its agent never closed.
+    storedOpen('pty-worker', {
+      id: 'cut-off',
+      kind: 'subagent',
+      createdAt: 0,
+      title: 'Reading the repo',
+      status: 'running',
+    } as ChatNode);
+    storedOpen('pty-done', {
+      id: 'never-closed',
+      kind: 'tool_call',
+      createdAt: 0,
+      name: 'Bash',
+      status: 'running',
+    } as unknown as ChatNode);
 
     const wanted: string[] = [];
     const stop = onChatWanted((id) => wanted.push(id));
@@ -53,9 +74,11 @@ describe('a chat cut off by a crash', () => {
     stop();
 
     expect(chatHost.isLive('pty-worker')).toBe(true);
+    expect(chatHost.isLive('pty-done')).toBe(true);
     expect(chatHost.isLive('pty-follower')).toBe(false);
     const node = chatHost.snapshot('pty-worker')!.nodes.find((n: ChatNode) => n.id === 'cut-off');
     expect(node).toMatchObject({ status: 'interrupted' });
     expect(wanted).toContain('pty-follower');
+    expect(wanted).not.toContain('pty-done-follower');
   });
 });

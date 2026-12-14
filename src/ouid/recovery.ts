@@ -240,14 +240,15 @@ export async function restartTerminal(record: TerminalRecord): Promise<boolean> 
  * turn is not carried on.
  */
 async function resumeChats(): Promise<void> {
-  for (const id of liveChatsAtLastStop()) {
+  for (const { id, midTurn } of liveChatsAtLastStop()) {
     const row = storedRow(id);
     if (!row || row.trashed_at || !isChatAgentId(row.agent) || chatHost.isLive(id)) continue;
     if (row.task_id != null) {
       const task = await getTaskByNumber(row.project_path, row.task_id);
       if (!task || task.status === 'done') continue;
     }
-    const cutOff = settled(storedNodes(id)).length > 0;
+    // A step its agent never closed outlives the turn it was in, so the open steps are only for a list an older ouid wrote.
+    const cutOff = midTurn ?? settled(storedNodes(id)).length > 0;
     try {
       if (isHomeChat(id)) await resumeHomeChat(id);
       else
