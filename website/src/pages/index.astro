@@ -56,6 +56,9 @@ const softwareSchema = {
   ],
   sameAs: [REPO],
 };
+
+/* The showpiece section (copy and scene) is hidden for now. */
+const SHOW_SHOWPIECE = false;
 ---
 <Site
  
@@ -88,8 +91,8 @@ const softwareSchema = {
 
     <Hero />
 
-    <!-- Plan: the showpiece -->
-    <Showpiece copy="Agents that know their task, environment, and the broader context of your work deliver better results." tail="Ouijit makes that happen." />
+    <!-- Plan: the showpiece. Hidden for now; set SHOW_SHOWPIECE to bring it back. -->
+    {SHOW_SHOWPIECE && <Showpiece copy="Agents that know their task, environment, and the broader context of your work deliver better results." tail="Ouijit makes that happen." />}
 
     <!-- Plan and build -->
     <Fan />
