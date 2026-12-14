@@ -106,6 +106,8 @@ const TICKS = 7;
 /* A part driven home: fast, a hair past, and back. */
 const THUNK = 'cubic-bezier(0.3, 1.12, 0.45, 1)';
 /* A part eased into place, for what moves between strokes. */
+/** Finished cycles the chat keeps above the current one. */
+const HISTORY = 2;
 const GLIDE = 'cubic-bezier(0.4, 0, 0.2, 1)';
 const FIRST_ISSUE = 412;
 const FIRST_TASK = 17;
@@ -155,29 +157,29 @@ function commandsOf(cycle: number) {
 }
 
 /** What a cycle has added to the chat by `beat`. */
-function turnNodes(loop: Loop): ChatFixtureNode[] {
-  const { cycle, beat } = loop;
+function turnNodes(cycle: number, beat: number): ChatFixtureNode[] {
   const batch = batchOf(cycle);
   const runs = commandsOf(cycle);
   const said = (id: string, text: string): ChatFixtureNode => ({ kind: 'said', id: `${cycle}-${id}`, text });
   const nodes: ChatFixtureNode[] = [];
-  if (beat === 0) nodes.push({ kind: 'working', id: `${cycle}-look`, phrase: 'Checking GitHub issues', ms: 2_000 });
-  if (beat >= 1) {
-    const starts = batch.flatMap((b, n) => [
-      ...(reached(loop, 1, n) ? [command(`ouijit task create-and-start "#${b.issue} ${b.title}" --run-hook`)] : []),
-      ...(reached(loop, 2, n) ? [command(`ouijit chat send T-${b.task} "${ORDER}"`)] : []),
-    ]);
-    nodes.push({ kind: 'work', id: `${cycle}-start`, ms: 9_000, steps: [command(runs[0]), ...starts] });
-  }
+  /* One fold from the first stroke, so its count climbs in place and nothing is swapped out. */
+  const starts = batch.flatMap((b) => [
+    ...(beat >= 1 ? [command(`ouijit task create-and-start "#${b.issue} ${b.title}" --run-hook`)] : []),
+    ...(beat >= 2 ? [command(`ouijit chat send T-${b.task} "${ORDER}"`)] : []),
+  ]);
+  nodes.push({
+    kind: 'work',
+    id: `${cycle}-start`,
+    ms: 3_000 * (Math.min(beat, 2) + 1),
+    steps: [command(runs[0]), ...starts],
+  });
   if (beat >= 2)
     nodes.push(said('started', `Started ${BATCH} tasks, one for each of ${span(batch.map((b) => b.issue))}.`));
   if (beat >= 3)
     nodes.push({
       kind: 'wake',
       id: `${cycle}-woke`,
-      notes: batch
-        .filter((_, n) => reached(loop, 3, n))
-        .map((b) => ({ kind: 'event', text: `${b.title} finished its turn` })),
+      notes: batch.map((b) => ({ kind: 'event', text: `${b.title} finished its turn` })),
     });
   if (beat >= 4)
     nodes.push(
@@ -213,77 +215,113 @@ function useLoop(seen: boolean, el: RefObject<HTMLElement | null>): Loop {
 
 function LoopChat({ loop }: { loop: Loop }) {
   const { cycle, beat } = loop;
-  /* The stroke is the machine: parts are driven home and the chat takes the hit. What happens inside a stroke,
-     task by task, eases into place and makes no noise. */
-  const stroke = loop.sub === 0;
-  const ms = stroke ? 300 : 560;
-  const ease = stroke ? THUNK : GLIDE;
-  const root = useGrowIn(loop, ms, ease);
-  const struck = useRef(false);
-  const listHeight = useRef(0);
+  /* Layout only moves on the stroke: messages are driven in, the followed list opens or shuts, and the chat takes
+     the hit. Inside a stroke nothing changes size; each task only changes state, on its own sub-beat. */
+  const stroke = cycle * TICKS + beat;
+  const root = useGrowIn(stroke, 300, THUNK);
+  /* While a stroke's parts are moving, the transcript is held to its bottom on every frame. The chat pins itself
+     too, but a frame late, and it lets go when the list opens faster than its own threshold. */
   useLayoutEffect(() => {
-    const list = root.current?.querySelector<HTMLElement>('[aria-label="Following"]');
-    const before = listHeight.current;
-    const now = list?.offsetHeight ?? 0;
-    listHeight.current = now;
+    const scroller = root.current?.querySelector<HTMLElement>('.chat-scrollable');
+    if (!scroller) return;
+    const until = performance.now() + STROKE;
+    let frame = 0;
+    const hold = () => {
+      scroller.scrollTop = scroller.scrollHeight;
+      if (performance.now() < until) frame = requestAnimationFrame(hold);
+    };
+    hold();
+    return () => cancelAnimationFrame(frame);
+  }, [stroke, root]);
+  const struck = useRef(false);
+  useLayoutEffect(() => {
     if (!struck.current) return void (struck.current = true);
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    /* The followed list opens and closes around its tasks instead of jumping. */
-    if (list && before && before !== now)
+    const list = root.current?.querySelector<HTMLElement>('[aria-label="Following"]');
+    const shut = { height: '0px', paddingBlock: '0px', marginBottom: '0px', opacity: 0, overflow: 'hidden' };
+    if (list && beat === 1) {
+      /* The list opens around the tasks that just started. */
+      const style = getComputedStyle(list);
       list.animate(
         [
-          { height: `${before}px`, overflow: 'hidden' },
-          { height: `${now}px`, overflow: 'hidden' },
+          shut,
+          {
+            height: `${list.offsetHeight}px`,
+            paddingBlock: style.paddingTop,
+            marginBottom: style.marginBottom,
+            opacity: 1,
+            overflow: 'hidden',
+          },
         ],
-        { duration: ms, easing: ease },
+        { duration: 300, easing: THUNK },
       );
-    if (!stroke) return;
+    }
+    if (list && beat === TICKS - 1) {
+      /* The tasks are done: once they have gone quiet the list closes, and is empty by the next stroke. */
+      const style = getComputedStyle(list);
+      list.animate(
+        [
+          {
+            height: `${list.offsetHeight}px`,
+            paddingBlock: style.paddingTop,
+            marginBottom: style.marginBottom,
+            opacity: 1,
+            overflow: 'hidden',
+          },
+          shut,
+        ],
+        { duration: 380, delay: STROKE * 0.52, easing: GLIDE, fill: 'forwards' },
+      );
+    }
     root.current?.animate(
       [{ transform: 'translateY(0)' }, { transform: 'translateY(2px)', offset: 0.28 }, { transform: 'translateY(0)' }],
       { duration: 220, easing: 'cubic-bezier(0.2, 0, 0.2, 1)' },
     );
-  }, [loop, root, stroke, ms, ease]);
+  }, [stroke, beat, root]);
   useLayoutEffect(() => {
     const el = root.current;
     const frame = el?.parentElement;
     if (!el || !frame) return;
-    const fit = () =>
-      el.style.setProperty('--lz', String(Math.min(1.1, frame.clientWidth / parseFloat(getComputedStyle(el).width))));
+    /* Scaled with a transform, not zoom: zoom skews the scroll metrics the chat pins itself to the bottom by. */
+    const fit = () => {
+      const style = getComputedStyle(el);
+      const z = Math.min(1.1, frame.clientWidth / parseFloat(style.width));
+      el.style.setProperty('--lz', String(z));
+      frame.style.height = `${parseFloat(style.height) * z}px`;
+    };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(frame);
     return () => ro.disconnect();
   }, [root]);
 
-  /* The chat keeps the last cycle and this one; the ask itself leads the first. */
+  /* The chat keeps enough finished cycles that what it drops is always scrolled out of sight; the ask leads until then. */
+  const kept = Math.min(cycle, HISTORY);
   const nodes: ChatFixtureNode[] = [
-    ...(cycle === 0
-      ? [{ kind: 'user', id: 'ask', text: ASK } as ChatFixtureNode]
-      : turnNodes({ cycle: cycle - 1, beat: TICKS - 1, sub: BATCH - 1 })),
-    ...turnNodes(loop),
+    ...(cycle <= HISTORY ? [{ kind: 'user', id: 'ask', text: ASK } as ChatFixtureNode] : []),
+    ...Array.from({ length: kept }, (_, n) => turnNodes(cycle - kept + n, TICKS - 1)).flat(),
+    ...turnNodes(cycle, beat),
   ];
-  /* Nothing followed until the tasks start, and nothing again once they are done; each task moves on its own sub-beat. */
-  const following: FollowedFixture[] = batchOf(cycle).flatMap((b, n): FollowedFixture[] => {
-    /* The last task leaves with the next cycle's first stroke, so the list never closes on a sub-beat. */
-    if (!reached(loop, 1, n) || (n < BATCH - 1 && reached(loop, 6, n))) return [];
-    const inReview = reached(loop, 3, n);
-    return [
-      {
-        kind: 'task',
-        key: `loop-${b.task}`,
-        name: b.title,
-        project: PROJECT.name,
-        status: inReview ? 'in_review' : 'in_progress',
-        state: inReview ? (reached(loop, 5, n) ? 'ready' : 'unread') : 'thinking',
-        ...(reached(loop, 2, n) && !inReview
-          ? { background: 1 + ((n + loop.sub + cycle) % 3), backgroundTurn: true }
-          : {}),
-        usage: { used: (inReview ? 118_000 : reached(loop, 2, n) ? 96_000 : 24_000) + n * 9_000, window: 200_000 },
-      },
-    ];
-  });
+  /* Followed from the stroke that starts the tasks to the one that finishes them. Each task changes state on its own sub-beat. */
+  const following: FollowedFixture[] =
+    beat < 1
+      ? []
+      : batchOf(cycle).map((b, n) => {
+          const inReview = reached(loop, 3, n);
+          const working = reached(loop, 2, n) && !inReview;
+          return {
+            kind: 'task',
+            key: `loop-${b.task}`,
+            name: b.title,
+            project: PROJECT.name,
+            status: reached(loop, 6, n) ? 'done' : inReview ? 'in_review' : 'in_progress',
+            state: inReview ? (reached(loop, 5, n) ? 'ready' : 'unread') : 'thinking',
+            ...(working ? { background: 1 + ((n + loop.sub + cycle) % 3), backgroundTurn: true } : {}),
+            usage: { used: (inReview ? 118_000 : working ? 96_000 : 24_000) + n * 9_000, window: 200_000 },
+          };
+        });
   return (
-    <div ref={root} className="ct-loop-chat" style={{ '--in-ms': `${ms}ms`, '--in-ease': ease } as CSSProperties}>
+    <div ref={root} className={`ct-loop-chat${beat === TICKS - 1 ? ' is-clearing' : ''}`}>
       <ChatView
         surface="page"
         nodes={nodes}

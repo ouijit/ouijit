@@ -1120,9 +1120,21 @@
       height 260ms var(--thunk),
       opacity 120ms linear;
   }
-  /* A task that takes a slot comes in from above: driven on a stroke, eased between strokes. */
+  /* The tasks arrive as a cascade inside the list the stroke opened, and go quiet the same way when they are done. */
   .ct-loop-chat [aria-label='Following'] > :not(button) {
-    animation: ct-thunk-in var(--in-ms, 300ms) var(--in-ease, ease) both;
+    animation: ct-row-in 420ms cubic-bezier(0.4, 0, 0.2, 1) backwards;
+    transition: opacity 300ms ease;
+  }
+  .ct-loop-chat [aria-label='Following'] > :nth-child(3) {
+    animation-delay: 120ms;
+    transition-delay: 110ms;
+  }
+  .ct-loop-chat [aria-label='Following'] > :nth-child(4) {
+    animation-delay: 240ms;
+    transition-delay: 220ms;
+  }
+  .ct-loop-chat.is-clearing [aria-label='Following'] > :not(button) {
+    opacity: 0.35;
   }
 }
 
@@ -1135,17 +1147,14 @@
   }
 }
 
-@keyframes ct-thunk-in {
+@keyframes ct-row-in {
   from {
     opacity: 0;
-    transform: translateY(-9px);
-  }
-  35% {
-    opacity: 1;
+    transform: translateY(-6px);
   }
 }
 
-/* The chat the order was given to, drawn 600px wide and zoomed to the column. */
+/* The chat the order was given to, drawn 600px wide and scaled to the column. */
 .ct-loop-frame {
   overflow: hidden;
   border-radius: inherit;
@@ -1156,7 +1165,8 @@
   flex-direction: column;
   width: 600px;
   height: 500px;
-  zoom: var(--lz, 0.9);
+  transform-origin: 0 0;
+  scale: var(--lz, 0.9);
 }
 
 @media (max-width: 600px) {
