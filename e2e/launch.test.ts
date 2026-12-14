@@ -7,7 +7,7 @@
  * connect, while the window comes up.
  */
 import { test, expect, type Page } from '@playwright/test';
-import { execSync } from 'node:child_process';
+import { execSync, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -193,7 +193,7 @@ test('launch: the app is shown as soon as ouid answers, its terminals, chats and
     await app.close().catch(() => undefined);
     await endOuid(userData);
     // The machine's ouid outlives the app's, as it would on a real machine.
-    execSync(`pkill -f -- '${remoteHome}/.ouijit/ouid/ouid.cjs' || true`);
+    spawnSync('pkill', ['-f', '--', `${remoteHome}/.ouijit/ouid/ouid.cjs`]);
     for (const repo of repos) repo.cleanup();
     fs.rmSync(root, { recursive: true, force: true });
   }
