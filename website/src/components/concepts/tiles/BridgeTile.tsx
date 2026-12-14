@@ -90,8 +90,11 @@ const ISSUES = [
   'Agent asks cover the wrong terminal card',
 ];
 const SLOTS = 4;
-const BEATS = [900, 1200, 1300, 1700, 1500, 2300];
-const TICKS = BEATS.length;
+/* Machinery: six strokes to a cycle, all the same length, and every part moves on the stroke. */
+const STROKE = 1000;
+const TICKS = 6;
+/* A part driven home: fast, a hair past, and back. */
+const THUNK = 'cubic-bezier(0.3, 1.45, 0.45, 1)';
 const FIRST_ISSUE = 412;
 const FIRST_TASK = 17;
 const FIRST_PR = 431;
@@ -162,7 +165,7 @@ function useLoop(seen: boolean, el: RefObject<HTMLElement | null>): Loop {
   }, [el]);
   useEffect(() => {
     if (!seen || !onScreen) return;
-    const t = window.setTimeout(() => setLoop(step), BEATS[loop.beat]);
+    const t = window.setTimeout(() => setLoop(step), STROKE);
     return () => clearTimeout(t);
   }, [seen, onScreen, loop]);
   return loop;
@@ -170,7 +173,17 @@ function useLoop(seen: boolean, el: RefObject<HTMLElement | null>): Loop {
 
 function LoopChat({ loop }: { loop: Loop }) {
   const { cycle, beat } = loop;
-  const root = useGrowIn(loop);
+  const root = useGrowIn(loop, 300, THUNK);
+  /* The whole chat takes each stroke: a short drop and back, like a press landing. */
+  const struck = useRef(false);
+  useLayoutEffect(() => {
+    if (!struck.current) return void (struck.current = true);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    root.current?.animate(
+      [{ transform: 'translateY(0)' }, { transform: 'translateY(3px)', offset: 0.28 }, { transform: 'translateY(0)' }],
+      { duration: 240, easing: 'cubic-bezier(0.2, 0, 0.2, 1)' },
+    );
+  }, [loop, root]);
   useLayoutEffect(() => {
     const el = root.current;
     const frame = el?.parentElement;
@@ -222,10 +235,20 @@ function LoopChat({ loop }: { loop: Loop }) {
 function LoopPhrase({ seen, i }: { seen: boolean; i: number }) {
   const row = useRef<HTMLDivElement>(null);
   const loop = useLoop(seen, row);
+  /* A marker rides the commands: one line a stroke, then back to the top like a carriage. */
+  const runs = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = runs.current;
+    const line = el?.querySelectorAll<HTMLElement>('code')[Math.max(0, loop.beat - 1)];
+    if (!el || !line) return;
+    el.style.setProperty('--my', `${line.offsetTop}px`);
+    el.style.setProperty('--mh', `${line.offsetHeight}px`);
+  }, [loop]);
   return (
     <div ref={row} className="ct-phrase" style={{ '--i': i } as CSSProperties}>
       <p className="ct-phrase-say">{ASK}</p>
-      <div className="ct-phrase-runs ct-phrase-runs--live">
+      <div ref={runs} className={`ct-phrase-runs ct-phrase-runs--live${loop.beat === 0 ? ' is-home' : ''}`}>
+        <i className="ct-run-marker" aria-hidden="true" />
         {commandsOf(loop.cycle).map((line, k) => (
           <code key={k} className={k === loop.beat - 1 ? 'is-on' : undefined}>
             {line}

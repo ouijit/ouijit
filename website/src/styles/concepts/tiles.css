@@ -1086,17 +1086,65 @@
   min-width: 0;
 }
 
-/* The standing order: the command being run is lit, the rest wait their turn. */
+/* The standing order runs like machinery: every part moves on the stroke,
+   driven home a hair past its mark and back. The command being run is lit,
+   and a marker rides down the lines and returns to the top like a carriage. */
+.ct-phrase-runs--live {
+  position: relative;
+  --thunk: cubic-bezier(0.3, 1.45, 0.45, 1);
+}
+
 .ct-phrase-runs--live code {
   opacity: 0.4;
-  transition: opacity 260ms ease;
+  transition: opacity 90ms linear;
 }
 .ct-phrase-runs--live code.is-on {
   opacity: 1;
 }
 
+.ct-run-marker {
+  position: absolute;
+  left: -14px;
+  top: 0;
+  width: 3px;
+  height: var(--mh, 20px);
+  border-radius: 1px;
+  background: var(--ct-ink);
+  transform: translateY(var(--my, 0));
+}
+
+.ct-phrase-runs--live.is-home .ct-run-marker {
+  opacity: 0.3;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ct-run-marker {
+    transition:
+      transform 260ms var(--thunk),
+      height 260ms var(--thunk),
+      opacity 120ms linear;
+  }
+  /* A task that takes a slot is driven into it from above. */
+  .ct-loop-chat [aria-label='Following'] > :not(button) {
+    animation: ct-thunk-in 300ms var(--thunk, cubic-bezier(0.3, 1.45, 0.45, 1)) both;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ct-phrase-runs--live code {
+    opacity: 1;
+  }
+  .ct-run-marker {
+    display: none;
+  }
+}
+
+@keyframes ct-thunk-in {
+  from {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+  35% {
     opacity: 1;
   }
 }

@@ -61,7 +61,7 @@ const DONE_AT: Record<number, number> = { [SPAWN]: 1, [README]: 2, [FLAKY]: 4 };
  * message opens from no height, so the chat's own pinning scrolls everything
  * above it up smoothly, frame by frame. Returns the ref for the chat's box.
  */
-export function useGrowIn(step: unknown) {
+export function useGrowIn(step: unknown, duration = 850, easing = EASE) {
   const root = useRef<HTMLDivElement>(null);
   const seen = useRef<WeakSet<Element> | null>(null);
   useLayoutEffect(() => {
@@ -81,10 +81,10 @@ export function useGrowIn(step: unknown) {
           { opacity: 0, offset: 0.4 },
           { height: `${heights[i]}px`, marginTop: '0px', opacity: 1, overflow: 'hidden' },
         ],
-        { duration: 850, easing: EASE },
+        { duration, easing },
       ),
     );
-  }, [step]);
+  }, [step, duration, easing]);
   return root;
 }
 
