@@ -580,7 +580,7 @@ export interface IpcInvokeContract {
   /** A host or `user@host:port`, connected, installed and started; saved only once its ouid answers. */
   'machines:add': { args: [target: string, name?: string]; return: import('../types').MachineInfo[] };
   'machines:cancel-add': { args: [host: string]; return: import('../types').MachineInfo[] };
-  'machines:remove': { args: [host: string]; return: import('../types').MachineInfo[] };
+  'machines:remove': { args: [host: string, forget?: boolean]; return: import('../types').MachineRemoval };
   'machines:ssh-hosts': { args: []; return: import('../types').SshHost[] };
   /** Leave the ouid there running as it is, rather than restart it onto what was installed. */
   'machines:cancel-update': { args: [host: string]; return: import('../types').MachineInfo[] };

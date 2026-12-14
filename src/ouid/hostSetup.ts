@@ -44,7 +44,7 @@ export async function linger(): Promise<{ keeps: boolean; command?: string }> {
 }
 
 export const OUID_UNIT = 'ouijit-ouid.service';
-const AGENT_LABEL = 'com.ouijit.ouid.remote';
+export const AGENT_LABEL = 'com.ouijit.ouid.remote';
 
 function launcher(): string {
   return path.join(os.homedir(), '.ouijit', 'ouid', 'ouid');

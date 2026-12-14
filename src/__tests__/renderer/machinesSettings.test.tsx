@@ -227,10 +227,15 @@ describe('Settings › Machines', () => {
       }),
     );
 
-    sheet = openSheet(machine('devbox'));
+    vi.mocked(window.api.machines.remove).mockResolvedValueOnce({ removed: false, uninstalled: false, machines: [] });
+    sheet = openSheet(machine('devbox', { status: 'unreachable' }));
     fireEvent.click(within(sheet).getByRole('button', { name: 'Remove devbox…' }));
     expect(await screen.findByText('Agents and terminals on devbox stop.')).toBeTruthy();
     fireEvent.click(screen.getByTestId('dialog-confirm'));
-    await waitFor(() => expect(window.api.machines.remove).toHaveBeenCalledWith('devbox'));
+    expect(await screen.findByText("Can't reach devbox")).toBeTruthy();
+    expect(window.api.machines.remove).toHaveBeenCalledWith('devbox');
+    fireEvent.click(screen.getByTestId('dialog-confirm'));
+    await waitFor(() => expect(window.api.machines.remove).toHaveBeenLastCalledWith('devbox', true));
+    await waitFor(() => expect(window.api.refreshProjects).toHaveBeenCalled());
   });
 });

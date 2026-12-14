@@ -122,7 +122,7 @@ const mockApi = {
     setOption: vi.fn().mockResolvedValue([]),
     onChanged: vi.fn().mockReturnValue(() => {}),
     cancelAdd: vi.fn().mockResolvedValue([]),
-    remove: vi.fn().mockResolvedValue([]),
+    remove: vi.fn().mockResolvedValue({ removed: true, uninstalled: true, machines: [] }),
     sshHosts: vi.fn().mockResolvedValue([]),
     cancelUpdate: vi.fn().mockResolvedValue([]),
     retrySandbox: vi.fn().mockResolvedValue([]),

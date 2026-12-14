@@ -387,21 +387,30 @@ function UpdateButton({
 
 async function confirmRemove(machine: MachineInfo, close: () => void): Promise<void> {
   const { host, name } = machine;
-  const connected = machine.status === 'connected';
   const confirmed = await useUIStore.getState().requestConfirm({
     title: `Remove ${name}?`,
-    lines: connected
-      ? [
-          `Agents and terminals on ${name} stop.`,
-          `Ouijit and its tasks and chats there, all in ~/.ouijit, are deleted. Your repositories aren't touched.`,
-        ]
-      : [`${name} isn't connected, so what Ouijit installed there stays. Its projects leave this list.`],
+    lines: [
+      `Agents and terminals on ${name} stop.`,
+      `Ouijit and its tasks and chats there, all in ~/.ouijit, are deleted. Your repositories aren't touched.`,
+    ],
     confirmLabel: 'Remove',
   });
   if (!confirmed) return;
   close();
   await attempt(async () => {
-    await window.api.machines.remove(host);
+    const { removed } = await window.api.machines.remove(host);
+    if (!removed) {
+      const forget = await useUIStore.getState().requestConfirm({
+        title: `Can't reach ${name}`,
+        lines: [
+          `Nothing on ${name} was uninstalled.`,
+          `Forget it here anyway? What Ouijit installed there, in ~/.ouijit, stays.`,
+        ],
+        confirmLabel: 'Forget',
+      });
+      if (!forget) return;
+      await window.api.machines.remove(host, true);
+    }
     useAppStore.getState().setProjects(await window.api.refreshProjects());
   });
 }

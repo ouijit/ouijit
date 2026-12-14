@@ -17,13 +17,15 @@ import type { HomeChatState } from '../../../chat/preferences';
 // `locked` refuses a key until a login has made the shared connection; it is
 // reached as a typed target, `me@locked:2222`. A forwarded agent arrives as
 // SSH_AUTH_SOCK, as with ssh -A. `devbox` has no gh signed in and reaches
-// GitHub through the stand-in below.
+// GitHub through the stand-in below. A host listed in `down` refuses every
+// connection.
 const root = tmpDir('ouijit-machines-');
 const remoteHome = path.join(root, 'remote-home');
 const bareHome = path.join(root, 'bare-home');
 const lockedHome = path.join(root, 'locked-home');
 const devHome = path.join(root, 'dev-home');
 const fakeSsh = path.join(root, 'ssh');
+const sshDown = path.join(root, 'down');
 const sshLog = path.join(root, 'ssh.log');
 const agentSocket = path.join(root, 'agent.sock');
 for (const home of [remoteHome, bareHome, lockedHome, devHome]) fs.mkdirSync(home);
@@ -85,6 +87,7 @@ while [ $# -gt 1 ]; do
 done
 host="$1"
 shift
+if grep -qx "$host" "$FAKE_SSH_DOWN" 2>/dev/null; then echo "ssh: connect to host $host port 2222: Connection refused" >&2; exit 255; fi
 home="$FAKE_REMOTE_HOME"
 PATH="${managerBin}:$PATH"
 case "$host" in
@@ -135,6 +138,7 @@ beforeAll(async () => {
     FAKE_LOCKED_HOME: lockedHome,
     FAKE_DEV_HOME: devHome,
     FAKE_SSH_LOG: sshLog,
+    FAKE_SSH_DOWN: sshDown,
     FAKE_AGENT: agentSocket,
     LINEAR_API_KEY: 'lin_api_kept_here',
     OUIJIT_LINEAR_API_URL: `http://127.0.0.1:${(linear.address() as AddressInfo).port}`,
@@ -532,7 +536,9 @@ describe('another machine', () => {
     expect(added).toMatchObject({ name: 'lab', added: true });
     expect(added.adding).toBeUndefined();
 
-    await connection.invoke('machines:remove', [host]);
+    // Turned off, it is connected to again to be uninstalled.
+    await connection.invoke('machines:set-enabled', [host, false]);
+    expect(await connection.invoke('machines:remove', [host])).toMatchObject({ removed: true, uninstalled: true });
     expect(await listed()).not.toContain(host);
     expect(fs.existsSync(path.join(lockedHome, '.ouijit'))).toBe(false);
   }, 90_000);
@@ -613,20 +619,22 @@ describe('another machine', () => {
     );
     expect(cli('set', 'desk', '--enabled', 'off')).toMatchObject({ enabled: false });
     expect(cli('set', 'desk', '--enabled', 'on')).toMatchObject({ enabled: true });
-    // As in Settings, what was installed is deleted only from a machine connected when it is removed.
-    await until(
-      async () => cli('reconnect', 'desk'),
-      (m) => m.status === 'connected',
-      'never came back',
-    );
     expect(() => ouijit('reconnect', 'nowhere')).toThrow(/No machine named nowhere/);
 
     const sandboxed = (await local.connection.invoke('e2e:token-for', ['pty-none'])) as string;
     expect(() => ouijit('remove', 'desk', { OUIJIT_API_TOKEN: sandboxed })).toThrow(/Forbidden/);
 
-    expect(cli('remove', 'desk')).toMatchObject({ success: true, removed: host });
+    fs.writeFileSync(sshDown, 'cli@locked\n');
+    cli('set', 'desk', '--enabled', 'off');
+    expect(() => ouijit('remove', 'desk')).toThrow(
+      /Couldn't reach desk, so nothing on it was uninstalled\. To forget it here anyway: ouijit machine remove desk --forget/,
+    );
+    expect(listed()).toMatchObject({ name: 'desk', added: true });
+
+    expect(cli('remove', 'desk', '--forget')).toMatchObject({ success: true, removed: host, uninstalled: false });
     expect(listed()).toBeUndefined();
-    expect(fs.existsSync(path.join(lockedHome, '.ouijit'))).toBe(false);
+    expect(fs.existsSync(path.join(lockedHome, '.ouijit'))).toBe(true);
+    fs.rmSync(sshDown);
   }, 120_000);
 
   test('Chat follows a task on the machine as it does one here, and hears what happens to it there', async () => {

@@ -477,7 +477,9 @@ ouijit machine add <host> [--name <name>]     # a Host or user@host[:port]; wait
 ouijit machine install <name>                 # agree to install Ouijit there, or update an older one; the user's call,
                                               # so show them adding.consent and ask before running it
 ouijit machine cancel <name>                  # stop adding it, keeping nothing; or keep it on its release, not updating
-ouijit machine remove <name>                  # ends its sessions and deletes what Ouijit installed there
+ouijit machine remove <name> [--forget]       # connects, ends its sessions and deletes what Ouijit installed there
+                                              # → {removed, uninstalled}; one that can't be reached is kept, unless
+                                              # --forget, which forgets it here and leaves what is installed there
 ouijit machine reconnect <name>               # dial it now
 ouijit machine trust <name>                   # status rebuilt: trust the Ouijit now answering there
 ouijit machine retry-sandbox <name>           # verify and install a sandbox there again

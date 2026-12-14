@@ -169,8 +169,9 @@ ouijit machine set GPU --enabled on --start-at-boot on --forward-agent off
 ouijit machine remove GPU</code></pre>
   <p>
     <code>machine add</code> connects and stops at what installing would copy there; nothing is installed until
-    <code>machine install</code>, the same consent the Settings page asks for. <code>machine remove</code> ends
-    the machine's sessions and deletes what Ouijit installed there. Every change is host terminals only: a sandboxed
+    <code>machine install</code>, the same consent the Settings page asks for. <code>machine remove</code> connects,
+    ends the machine's sessions and deletes what Ouijit installed there. A machine that can't be reached is kept;
+    <code>--forget</code> forgets it here anyway, leaving what was installed there. Every change is host terminals only: a sandboxed
     session gets 403 whatever its Ouijit CLI access.
   </p>
 

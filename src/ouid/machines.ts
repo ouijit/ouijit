@@ -22,6 +22,7 @@ import { getLogger } from '../logger';
 import type { TaskStatusChange } from '../taskEvents';
 import { connect, GENERATION, type Connection } from './wire';
 import { sendRelayed, type RelayRequest } from './linearRelay';
+import { AGENT_LABEL, OUID_UNIT } from './hostSetup';
 import { koffiFor, localTarget, nodeFor, nonoFor, parseTarget, targetName, type Target } from './runtimes';
 import type { ServeOptions } from './server';
 import type { ChatAgentId } from '../agents/model';
@@ -31,6 +32,7 @@ import type {
   ForwardedCall,
   MachineAdding,
   MachineInfo,
+  MachineRemoval,
   MachineOption,
   MachineStatus,
   SshHost,
@@ -1278,12 +1280,32 @@ export function cancelAddMachine(host: string): MachineInfo[] {
 }
 
 /**
- * Forget the machine. If it is connected, its sessions end and what Ouijit
- * put there, all of it under ~/.ouijit, is deleted.
+ * Connect, end the machine's sessions and delete what Ouijit put there, all of
+ * it under ~/.ouijit, then forget it. One that can't be reached is left as it
+ * is, unless `forget` says to forget it here anyway.
  */
-export async function removeMachine(host: string): Promise<MachineInfo[]> {
-  const machine = machines.get(host);
-  const connection = machine?.connection;
+export async function removeMachine(host: string, forget = false): Promise<MachineRemoval> {
+  const config = configFor(host);
+  const known = machines.get(host);
+  if (!config.added && !config.enabled) {
+    if (known) drop(known);
+    announce();
+    return { removed: true, uninstalled: false, machines: machineList() };
+  }
+  const machine = known ?? newMachine(host);
+  if (!known) machines.set(host, machine);
+  if (!machine.connection) await dialNow(machine);
+  const connection = machine.connection;
+  const reachable =
+    !!connection ||
+    (await sshRun(host, 'true').then(
+      () => true,
+      () => false,
+    ));
+  if (!reachable && !forget) {
+    if (!known) drop(machine);
+    return { removed: false, uninstalled: false, machines: machineList() };
+  }
   if (connection) {
     if (connection.hello.invoke.includes('ouid:start-at-boot')) {
       await connection.invoke('ouid:start-at-boot', [false]).catch(() => undefined);
@@ -1293,20 +1315,34 @@ export async function removeMachine(host: string): Promise<MachineInfo[]> {
     }
     await connection.invoke('ouid:stop-for-update', []).catch(() => undefined);
   }
-  if (machine) drop(machine);
-  if (connection) {
-    await sshRun(
+  drop(machine);
+  const uninstalled =
+    reachable &&
+    (await sshRun(
       host,
       // A bracketed first letter keeps pgrep and pkill from matching this script's own shell, whose command line holds the pattern.
+      // An ouid this one couldn't talk to, as one too old to dial, still has its boot entry and is ended here.
       posix(`for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "$HOME/${REMOTE_DIR}/[o]uid.cjs" >/dev/null 2>&1 || break; sleep 0.5; done
+pkill -f "$HOME/${REMOTE_DIR}/[o]uid.cjs" 2>/dev/null
 pkill -f "$HOME/${REMOTE_DIR}/bin/[o]uijit-holder" 2>/dev/null
+if [ -f "$HOME/.config/systemd/user/${OUID_UNIT}" ]; then
+  systemctl --user disable ${OUID_UNIT} >/dev/null 2>&1
+  rm -f "$HOME/.config/systemd/user/${OUID_UNIT}"
+  systemctl --user daemon-reload >/dev/null 2>&1
+fi
+rm -f "$HOME/Library/LaunchAgents/${AGENT_LABEL}.plist"
 rm -rf "$HOME/.ouijit"`),
-    ).catch((error: unknown) => machineLog.warn('could not delete what was installed', { host, error: String(error) }));
-  }
+    ).then(
+      () => true,
+      (error: unknown) => {
+        machineLog.warn('could not delete what was installed', { host, error: String(error) });
+        return false;
+      },
+    ));
   delete configs[host];
   await setGlobalSetting(MACHINES_KEY, JSON.stringify(configs));
   announce();
-  return machineList();
+  return { removed: true, uninstalled, machines: machineList() };
 }
 
 export async function connectMachine(host: string): Promise<MachineInfo[]> {

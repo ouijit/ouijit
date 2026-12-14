@@ -1881,8 +1881,15 @@ const routes: Route[] = [
     async (r) => {
       hostOnly(r);
       const host = machineHost(r.segments[1]);
-      await removeMachine(host);
-      return { success: true, removed: host };
+      const forget = r.query.get('forget') === '1';
+      const { removed, uninstalled } = await removeMachine(host, forget);
+      if (!removed) {
+        throw new HttpError(
+          409,
+          `Couldn't reach ${r.segments[1]}, so nothing on it was uninstalled. To forget it here anyway: ouijit machine remove ${r.segments[1]} --forget`,
+        );
+      }
+      return { success: true, removed: host, uninstalled };
     },
     true,
   ),

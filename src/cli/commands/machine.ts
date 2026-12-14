@@ -78,9 +78,12 @@ Examples:
 
   machine
     .command('remove')
-    .description('Forget a machine, ending its sessions and deleting what Ouijit installed there')
+    .description('Connect, end its sessions and delete what Ouijit installed there, then forget the machine')
     .argument('<name>', 'its name or host')
-    .action(async (name: string) => printJson(await del(route(name))));
+    .option('--forget', "if it can't be reached, forget it here anyway, leaving what was installed there")
+    .action(async (name: string, opts: { forget?: boolean }) =>
+      printJson(await del(route(name) + (opts.forget ? '?forget=1' : ''))),
+    );
 
   machine
     .command('reconnect')

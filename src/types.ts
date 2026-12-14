@@ -227,6 +227,14 @@ export type MachineStatus =
   | 'unreachable'
   | 'unsupported';
 
+/** `removed` false: the machine couldn't be reached, and nothing changed. */
+export interface MachineRemoval {
+  removed: boolean;
+  /** What Ouijit installed there was deleted, as it is unless the machine was forgotten unreached. */
+  uninstalled: boolean;
+  machines: MachineInfo[];
+}
+
 export interface MachineInfo {
   /** An ~/.ssh/config Host, or a target typed in as `user@host:port`. */
   host: string;
@@ -793,7 +801,7 @@ export interface ElectronAPI {
     /** Connects, installs and starts it; saved only once its ouid answers. Progress comes as `adding`. */
     add(target: string, name?: string): Promise<MachineInfo[]>;
     cancelAdd(host: string): Promise<MachineInfo[]>;
-    remove(host: string): Promise<MachineInfo[]>;
+    remove(host: string, forget?: boolean): Promise<MachineRemoval>;
     sshHosts(): Promise<SshHost[]>;
     cancelUpdate(host: string): Promise<MachineInfo[]>;
     retrySandbox(host: string): Promise<MachineInfo[]>;
