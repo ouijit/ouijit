@@ -1,5 +1,6 @@
 ---
 import Docs from '../../layouts/Docs.astro';
+import { Screenshot } from '../../components/site/Screenshot';
 ---
 <Docs slug="terminals">
   <h1>Terminals</h1>
@@ -8,8 +9,9 @@ import Docs from '../../layouts/Docs.astro';
   <h2>Sidebar</h2>
   <p>
     Under <strong>Projects</strong>, each project lists its tasks in board order. A task with several terminals
-    shows each one under it. A task in progress or in review with no terminal open is listed too, marked with a
-    moon until you open one. Shells that belong to no task come after the tasks. An agent that finished while
+    or chats shows each one under it. A task in progress or in review with nothing open is listed too, dimmed
+    until you open it. A <strong>To do</strong> row counts the tasks not yet started and starts the one you pick.
+    Shells and chats that belong to no task come after the tasks. An agent that finished while
     you were looking elsewhere gets a blue dot until you open it, here and everywhere else it is listed.
   </p>
   <p>
@@ -20,7 +22,8 @@ import Docs from '../../layouts/Docs.astro';
   </p>
   <p>
     A project's row has buttons for its board and a new task. Its <strong>…</strong> menu, also on right-click,
-    opens a new terminal, on your computer or in one of the project's sandboxes. The same menu opens the
+    opens a new terminal or, with <a href="/docs/chat/">Chat</a> on, a new chat, on your computer or in one of
+    the project's sandboxes. The same menu opens the
     project's pull requests, issues, analysis and settings. Right-click a task for the same menu the board gives it. Switch to
     <strong>Tags</strong> to list terminals under their tags instead, with untagged ones under
     <strong>No tag</strong>. Hide the sidebar with the button at its top. Hover the left edge to bring it
@@ -62,17 +65,13 @@ import Docs from '../../layouts/Docs.astro';
   <p>Manage tags from the shell or an agent with <a href="/docs/cli/"><code>ouijit tag</code></a>.</p>
 
   <h2 id="resume">Resume a session</h2>
-  <img
-    class="docs-screenshot"
-    src="/assets/screenshots/resume.png"
-    alt="Resume banner listing the previous session's terminals"
-    loading="lazy"
-  />
+  <Screenshot name="resume" alt="Resume banner listing the previous session's terminals" className="docs-screenshot" />
   <p>With nothing open, the window offers to resume your last session and lists recent tasks.</p>
   <p>
     Quitting saves your open terminals: their project, task, worktree, sandbox, order, tags, and panels, with
-    split sizes and the diff panel. On the next launch, <strong>Resume last session</strong> reopens each one in
-    its worktree with its panels. <strong>Dismiss</strong> clears it. Terminals whose project or task is gone, or
+    split sizes and the diff panel. On the next launch, <strong>Reopen</strong> brings each one back in its
+    worktree with its panels, and a task's chat comes back as its conversation, under the same agent. A chat on
+    a project comes back on its own, without the banner. <strong>Dismiss</strong> clears it. Terminals whose project or task is gone, or
     whose task is Done, are skipped.
   </p>
   <p>

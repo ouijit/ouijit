@@ -67,9 +67,9 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
     says otherwise:
   </p>
   <ul>
-    <li><strong>One terminal.</strong> Right-click a task and use <strong>Resume in</strong>. It lists every place, with the default checked. Plain <strong>Resume</strong> uses the default. When there is only one other place, the item names it, as in <strong>Resume in Sandbox</strong>.</li>
+    <li><strong>One terminal or chat.</strong> Right-click a task. <strong>Open</strong> uses the default. The places other than the default come after it, named in the item when there is only one, as in <strong>Open in Sandbox</strong> or <strong>Open on Host</strong>.</li>
     <li><strong>One run of a hook.</strong> The dialog that appears when you move a task starts on the hook's setting and can change it for that run.</li>
-    <li><strong>One Run or script.</strong> <strong>Run in</strong> at the top of a terminal's <strong>+</strong> menu.</li>
+    <li><strong>One Run or script.</strong> The <strong>in Host</strong> or <strong>in Sandbox</strong> switch beside the scripts in a <a href="/docs/panels/">new tab</a>.</li>
     <li><strong>A hook, every time.</strong> Each of start, continue, review, and done has its own setting, which starts on Default. Set it when a hook must always run somewhere else, such as a done hook that pushes with credentials only the host has.</li>
     <li><strong>Part of a command.</strong> <code>ouijit sandbox -- &lt;command&gt;</code> runs just that command in the sandbox, from a host terminal. See <a href="#command">below</a>.</li>
   </ul>

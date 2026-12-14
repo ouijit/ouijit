@@ -1,6 +1,7 @@
 ---
 import Docs from '../../layouts/Docs.astro';
 import ChatSandboxAccess from '../../components/home/ChatSandboxAccess.astro';
+import { Screenshot } from '../../components/site/Screenshot';
 ---
 <Docs slug="chat">
   <h1>Chat</h1>
@@ -10,17 +11,15 @@ import ChatSandboxAccess from '../../components/home/ChatSandboxAccess.astro';
     <strong>Settings &rarr; Chat</strong>.
   </p>
 
-  <img
-    class="docs-screenshot"
-    src="/assets/screenshots/chat.png"
-    alt="A task open as a chat, its work folded into one line above the agent's reply"
-    loading="lazy"
-  />
+  <Screenshot name="chat" alt="A task open as a chat, its work folded into one line above the agent's reply" className="docs-screenshot" />
 
   <h2>The main chat</h2>
   <p>
-    It lives under <strong>Chats</strong> in the sidebar and reaches every project. It can create, start and move
-    tasks, and read what their agents are doing. It follows the tasks it starts, and a message arrives when one
+    It lives under <strong>Chats</strong> in the sidebar and reaches every project. Describe the work, or point it
+    at a GitHub or Linear issue, and it can split it into tasks across your projects, start them, move them and
+    read what their agents are doing. A larger piece of work in one project it can hand to a
+    <a href="#project-chat">chat on that project</a>, which plans and runs that project's tasks while the main
+    chat follows it. It follows the tasks it starts, and a message arrives when one
     changes column, finishes a turn, waits on an approval, or a hook fails. Choose which under
     <strong>Settings &rarr; Chat</strong>. When something has to run on your computer, it asks, and you press Run or Decline.
     Start a new conversation from the sidebar. Each keeps its own folder for notes and files.
@@ -37,7 +36,7 @@ import ChatSandboxAccess from '../../components/home/ChatSandboxAccess.astro';
     are in its menu, and <strong>Earlier chats</strong> reopens one.
   </p>
 
-  <h2>A chat on a project</h2>
+  <h2 id="project-chat">A chat on a project</h2>
   <p>
     The chat button beside the terminal button, or <strong>New chat</strong> in a project's menu, opens a chat in
     the project's own checkout, with no task. Ask it how something works without naming the project first.
@@ -52,7 +51,8 @@ import ChatSandboxAccess from '../../components/home/ChatSandboxAccess.astro';
   <h2>Following</h2>
   <p>
     A chat that starts a task, or messages one, hears when it finishes a turn, waits on an approval, changes column or
-    has a hook fail, until the task is done or you message it yourself.
+    has a hook fail, until the task is done or you message it yourself. What a chat follows is listed above its
+    composer. Right-click one there to unfollow it.
     <code>ouijit chat follow &lt;task&gt;</code>, <code>ouijit chat unfollow</code> and
     <code>ouijit chat following</code> change which tasks a chat hears about.
   </p>

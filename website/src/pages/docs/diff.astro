@@ -1,5 +1,6 @@
 ---
 import Docs from '../../layouts/Docs.astro';
+import { Screenshot } from '../../components/site/Screenshot';
 ---
 <Docs slug="diff">
   <h1>Diff review</h1>
@@ -8,12 +9,7 @@ import Docs from '../../layouts/Docs.astro';
     the agent's prompt. Review the work without leaving the terminal it happened in.
   </p>
 
-  <img
-    class="docs-screenshot"
-    src="/assets/screenshots/diff.png"
-    alt="Worktree diff beside the agent terminal, with a note being written on a changed line"
-    loading="lazy"
-  />
+  <Screenshot name="diff" alt="Worktree diff beside the agent terminal, with a note being written on a changed line" className="docs-screenshot" />
 
   <h2>Open the diff</h2>
   <p>
@@ -38,12 +34,7 @@ import Docs from '../../layouts/Docs.astro';
 
   <h2>Read it through a lens</h2>
 
-  <img
-    class="docs-screenshot"
-    src="/assets/screenshots/lens.png"
-    alt="A worktree diff regrouped into named parts, with one file appearing in two of them"
-    loading="lazy"
-  />
+  <Screenshot name="lens" alt="A worktree diff regrouped into named parts, with one file appearing in two of them" className="docs-screenshot" />
 
   <p>
     A lens is a named instruction you keep with the project, such as "lead with what could break in
@@ -60,7 +51,20 @@ import Docs from '../../layouts/Docs.astro';
     A lens goes out of date when the change under it moves. The picker says so and offers to run it again. On a
     worktree diff the older grouping stays on screen until you do, and anything it no longer accounts for moves
     to that trailing group. Add and edit lenses under <strong>Lenses</strong> in project settings, or from
-    the picker itself. Writing one needs Claude Code, Codex or pi installed. With more than one installed, you choose which runs.
+    the picker itself. Writing one needs Claude Code, Codex or Pi installed. With more than one installed, you choose which runs.
+  </p>
+
+  <h2 id="hotspots">Hotspots</h2>
+  <p>
+    Turn on <strong>Analysis</strong> under <strong>Project Settings &rarr; General &rarr; Experimental</strong>
+    and Ouijit reads the last 12 months of the repository's history. A file that changes often and nests deeply
+    is a hotspot. In the worktree diff and a pull request's Code pane, a chip beside such a file shows its
+    commits, who made most of them, and where it could be split or flattened. The chip also names files that
+    usually change with this one but are missing from the diff. A pull request's Summary lists both.
+  </p>
+  <p>
+    <strong>Analysis</strong> in a project's menu shows the whole repository: its hotspots, its modules, the
+    files and directories that change together, and who has written most of each.
   </p>
 
   <h2>Leave notes for the agent</h2>
