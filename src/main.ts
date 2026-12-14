@@ -97,14 +97,26 @@ function ouidOwner(): number | undefined {
   return undefined;
 }
 
-/** launchd starts a job with none of the app's environment, so a test's stand-in agents have to be handed on. */
-function e2eJobEnv(): Record<string, string> {
-  const keys = ['PATH', 'HOME', 'USER', 'TMPDIR', 'ZDOTDIR'];
+const E2E_JOB_ENV = [
+  'PATH',
+  'HOME',
+  'USER',
+  'TMPDIR',
+  'ZDOTDIR',
+  'OUIJIT_E2E',
+  'OUIJIT_E2E_CHAT',
+  'OUIJIT_E2E_STUB_AGENTS',
+];
+
+/**
+ * launchd starts a job with none of the app's environment, so a test run's
+ * stand-in agents have to be handed on. Only for a run on its own user data,
+ * whose ouid has its own job and socket.
+ */
+function e2eJobEnv(): Record<string, string> | undefined {
+  if (process.env.OUIJIT_E2E !== '1' || !process.env.OUIJIT_TEST_USER_DATA) return undefined;
   return Object.fromEntries(
-    Object.entries(process.env).filter(
-      (entry): entry is [string, string] =>
-        entry[1] !== undefined && (keys.includes(entry[0]) || entry[0].startsWith('OUIJIT_E2E')),
-    ),
+    E2E_JOB_ENV.flatMap((key) => (process.env[key] === undefined ? [] : [[key, process.env[key]!]])),
   );
 }
 
@@ -242,7 +254,7 @@ function startApp(): void {
 
   async function jobSpec(): Promise<LaunchSpec> {
     const [program, ...rest] = (await install()).program;
-    return { program, args: [...rest, ...args], logPath, ...(process.env.OUIJIT_E2E === '1' && { env: e2eJobEnv() }) };
+    return { program, args: [...rest, ...args], logPath, env: e2eJobEnv() };
   }
 
   /**

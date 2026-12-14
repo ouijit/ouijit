@@ -1,5 +1,8 @@
 import { spawn as spawnChild } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { PassThrough, type Readable, type Writable } from 'node:stream';
 
 /**
@@ -37,6 +40,28 @@ export interface AgentSpawn {
 const ended = new WeakSet<AgentProcess>();
 const hasEnded = (proc: AgentProcess) => proc.exitCode !== null || ended.has(proc);
 
+/**
+ * A test run's agents are stand-ins it writes under a temporary folder. One
+ * that would start anything else, such as the user's own Claude Code because a
+ * setting was lost on the way, fails instead.
+ */
+function refuseRealAgentInTests(file: string, args: string[]): void {
+  if (process.env.OUIJIT_E2E !== '1' || process.env.OUIJIT_E2E_CHAT_RECORD === '1') return;
+  const dash = args.indexOf('--');
+  const command = dash === -1 ? file : (args[dash + 1] ?? file);
+  const real = (p: string) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  const allowed = [os.tmpdir(), '/tmp', process.env.OUIJIT_E2E_RUN_DIR].flatMap((dir) => (dir ? [real(dir)] : []));
+  const resolved = real(command);
+  if (!allowed.some((dir) => resolved.startsWith(dir + path.sep)))
+    throw new Error(`A test run would start the agent at ${resolved}; its stand-in is missing`);
+}
+
 /** A plain host spawn, after the caller has sandboxed the launch. */
 export function spawnAgentProcess(
   file: string,
@@ -44,6 +69,7 @@ export function spawnAgentProcess(
   cwd: string,
   env: Record<string, string>,
 ): AgentProcess {
+  refuseRealAgentInTests(file, args);
   const child = spawnChild(file, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
   // A write after the agent has exited fails with EPIPE, and unheard it crashes the process. The exit
   // itself is what the drivers act on, and they hear it from 'exit'.
