@@ -48,9 +48,29 @@ function inheritable(): number[] {
     });
 }
 
+/**
+ * Switches every ouid runs with. Chromium sandboxes its GPU and network
+ * helpers to the main bundle of the process that starts them, and ouid's is
+ * the background helper's, nested inside the app; a sandboxed helper then
+ * cannot see `ouijit Helper.app` beside it, Electron's lookup for it fails, and
+ * Chromium aborts ouid after three such failures. ouid loads no web content,
+ * which is all that sandbox exists to contain. On Linux Chromium aborts at
+ * launch without it unless chrome-sandbox is setuid root.
+ */
+export const OUID_SWITCHES = ['--ouid', '--no-sandbox'];
+
+const OUTPUT_CAP_BYTES = 2_000_000;
+
+/** Moves an output log aside once it passes its cap, keeping one previous file. Call before it is opened. */
+export function capOutput(file: string): void {
+  const size = fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+  if (size > OUTPUT_CAP_BYTES) fs.renameSync(file, `${file}.1`);
+}
+
 const O_CLOEXEC = 0o2000000;
 
 export function spawnDetached(spec: LaunchSpec): number | undefined {
+  capOutput(spec.logPath);
   const log = fs.openSync(spec.logPath, 'a', 0o600);
   const passed = inheritable();
   const nothing = passed.length ? fs.openSync('/dev/null', 'r') : -1;
@@ -154,6 +174,7 @@ export async function bootstrapJob(label: string, spec: LaunchSpec, dir: string)
     { mode: 0o600 },
   );
   await bootoutJob(label);
+  capOutput(spec.logPath);
   await execFileAsync('/bin/launchctl', ['bootstrap', domain(), plist]);
   await kickstartJob(label);
 }

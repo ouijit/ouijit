@@ -404,6 +404,8 @@ contextBridge.exposeInMainWorld('api', {
   onShowAbout: listenShowAbout,
   onOpenSettings: (callback: () => void) => typedListen('open-settings', callback),
   onOuidReconnected: (callback: () => void) => typedListen('ouid:reconnected', callback),
+  onOuidFailed: (callback: (failure: import('./types').OuidFailure | null) => void) =>
+    typedListen('ouid:failed', callback),
   machines: {
     list: () => typedInvoke('machines:list'),
     setEnabled: (host: string, enabled: boolean) => typedInvoke('machines:set-enabled', host, enabled),

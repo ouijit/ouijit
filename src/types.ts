@@ -237,6 +237,12 @@ export interface LaunchTimes {
   connectedAt: number;
 }
 
+/** ouid keeps stopping soon after each start, or has not answered for a while; its output log says why. */
+export interface OuidFailure {
+  reason: 'crashing' | 'unanswered';
+  logPath: string;
+}
+
 export interface MachineRemoval {
   removed: boolean;
   /** What Ouijit installed there was deleted, as it is unless the machine was forgotten unreached. */
@@ -806,6 +812,7 @@ export interface ElectronAPI {
   onOpenSettings(callback: () => void): () => void;
   /** The app found ouid again after losing it. */
   onOuidReconnected(callback: () => void): () => void;
+  onOuidFailed(callback: (failure: OuidFailure | null) => void): () => void;
   machines: {
     list(): Promise<MachineInfo[]>;
     setEnabled(host: string, enabled: boolean): Promise<MachineInfo[]>;

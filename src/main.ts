@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, Menu, dialog, nativeTheme, shell } from 'e
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
+import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import started from 'electron-squirrel-startup';
@@ -24,22 +25,26 @@ import type { IpcInvokeContract } from './ipc/contract';
 import type { CaptureShotRequest } from './capture/types';
 import type { HealthStatus } from './healthCheck';
 import type { NonoProfile } from './sandbox/types';
-import type { LaunchTimes } from './types';
+import type { LaunchTimes, OuidFailure } from './types';
 import { OuidClient } from './ouid/client';
 import {
   bootstrapJob,
   jobProgram,
   kickstartJob,
   OUID_LABEL,
+  OUID_SWITCHES,
   ouidHelperProgram,
   spawnDetached,
   type LaunchSpec,
 } from './ouid/launch';
 import { exitBecause, parseOuidArgs, runBridge, runOuid } from './ouid/main';
+import { crashLooping, keepOutput, ouidOutputPath, readStarts, recordStart } from './ouid/output';
 import { payloadBeside } from './ouid/machines';
 import type { Hello } from './ouid/wire';
 
 const execFileAsync = promisify(execFile);
+
+const OUID_ANSWER_MS = 30_000;
 
 if (process.argv.includes('--ouid')) startOuid();
 else if (process.argv.includes('--remove-background-item')) removeBackgroundItem();
@@ -66,6 +71,10 @@ function startOuid(): void {
   app.disableHardwareAcceleration();
   const args = parseOuidArgs(process.argv);
   const userData = args.userData || app.getPath('userData');
+  if (!args.bridge) {
+    keepOutput(path.join(userData, 'ouid'));
+    recordStart(path.join(userData, 'ouid'));
+  }
   // Chromium keeps its own profile in userData, which the app's window holds open.
   app.setPath('userData', path.join(userData, 'ouid', 'electron'));
   const options = {
@@ -105,6 +114,15 @@ function buildVersion(): string {
   }
 }
 
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The launch agent this bundle carries, named for its label. */
 function bundledLabel(): string {
   const agents = path.join(path.dirname(app.getAppPath()), '..', 'Library', 'LaunchAgents');
@@ -131,10 +149,7 @@ function ouidCommand(userData: string, extra: { cliPath?: string; worktreesRoot?
       : app.getAppPath();
   const args = [
     ...(app.isPackaged ? [] : [entry]),
-    '--ouid',
-    // Chromium on Linux aborts at launch, before any of ouid runs, unless chrome-sandbox is setuid root.
-    // ouid renders nothing, so its renderer sandbox guards nothing.
-    ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
+    ...OUID_SWITCHES,
     `--user-data=${userData}`,
     ...(extra.cliPath ? [`--cli=${extra.cliPath}`] : []),
     ...(extra.worktreesRoot ? [`--worktrees=${extra.worktreesRoot}`] : []),
@@ -649,6 +664,30 @@ function startApp(): void {
     });
   }
 
+  /**
+   * Tells the window when ouid keeps dying soon after it starts, or has not
+   * answered for a while, rather than leave it on the loader. Pushed again
+   * each tick while it lasts, since a window still loading misses a push.
+   */
+  function watchOuid(): void {
+    let failure: OuidFailure | null = null;
+    let unansweredSince: number | null = Date.now();
+    setInterval(() => {
+      const now = Date.now();
+      unansweredSince = client.hello ? null : (unansweredSince ?? now);
+      const logPath = ouidOutputPath(getOuidDir()).replace(os.homedir(), '~');
+      const next: OuidFailure | null = crashLooping(readStarts(getOuidDir()), now)
+        ? { reason: 'crashing', logPath }
+        : unansweredSince !== null && now - unansweredSince >= OUID_ANSWER_MS
+          ? { reason: 'unanswered', logPath }
+          : null;
+      if (next?.reason !== failure?.reason)
+        appLog[next ? 'error' : 'info']('ouid failure', { was: failure, now: next });
+      if ((next || failure) && mainWindow && !mainWindow.isDestroyed()) appPush(mainWindow, 'ouid:failed', next);
+      failure = next;
+    }, 2000).unref();
+  }
+
   let ouidReady: Promise<LaunchTimes> = new Promise(() => undefined);
   async function waitForOuid(appReadyAt: number): Promise<LaunchTimes> {
     for (;;) {
@@ -690,6 +729,7 @@ function startApp(): void {
       if (!first && mainWindow) appPush(mainWindow, 'ouid:reconnected');
     });
     registerAppHandlers();
+    watchOuid();
     // A CLI task start reaches the renderer as a push, dropped if nothing is
     // listening yet, so e2e drivers get the API only once the renderer is.
     const rendererListening = new Promise<void>((resolve) => ipcMain.once('renderer:listening', () => resolve()));
@@ -768,10 +808,25 @@ function startApp(): void {
       }
     } else {
       // ouid runs from this bundle, which the install replaces: it waits for chat turns to end and
-      // exits for good first, and the new app starts the new one.
-      void initUpdater(mainWindow, settings, () => {
+      // exits for good first, and the new app starts the new one. Its launch agent is unregistered
+      // too, so launchd cannot start it from a bundle half swapped, and the new app registers the
+      // new bundle's afresh, as SMAppService asks after the program or its plist changes.
+      void initUpdater(mainWindow, settings, async () => {
         quitDecided = true;
-        return invoke('ouid:stop-for-update').then(() => client.close());
+        const pid = client.hello?.pid;
+        await invoke('ouid:stop-for-update');
+        client.close();
+        if (app.isPackaged && process.platform === 'darwin') {
+          app.setLoginItemSettings({
+            type: 'agentService',
+            serviceName: `${bundledLabel()}.plist`,
+            openAtLogin: false,
+          });
+        }
+        // Unregistering does not wait for the job to go, and Squirrel swaps the bundle once the app alone has.
+        for (let waited = 0; pid && waited < 10_000 && processAlive(pid); waited += 100) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
       });
     }
 

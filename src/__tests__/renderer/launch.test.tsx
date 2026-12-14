@@ -32,14 +32,26 @@ describe('launch', () => {
     act(() => vi.advanceTimersByTime(150));
     expect(screen.getByRole('status', { name: 'Starting Ouijit' }).querySelectorAll('.launch-dots b')).toHaveLength(5);
     // Mounted again for the next phase, it is there at once rather than waiting again.
-    render(<Launching />);
+    const again = render(<Launching />);
     expect(screen.getAllByRole('status')).toHaveLength(2);
+    again.unmount();
     vi.useRealTimers();
+
+    // An ouid that keeps dying turns the loader into what failed and where its log is, until main says it recovered.
+    const failed = vi.mocked(window.api.onOuidFailed).mock.calls.at(-1)![0];
+    act(() => failed({ reason: 'crashing', logPath: '~/Library/Application Support/ouijit/ouid/ouid.out.log' }));
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe(
+      "Ouijit's background service keeps stoppingIts log is at ~/Library/Application Support/ouijit/ouid/ouid.out.log",
+    );
+    act(() => failed(null));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status', { name: 'Starting Ouijit' })).toBeTruthy();
 
     answer({ processStartAt: 1000, appReadyAt: 1200, ouidStartAt: 1250, connectedAt: 2400 });
     await connected;
     expect(await screen.findByText('the app')).toBeTruthy();
-    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.queryByRole('status')).toBeNull();
     expect(useLaunchStore.getState()).toMatchObject({
       phase: 'restoring',
       times: { processStartAt: 1000, appReadyAt: 1200, ouidStartAt: 1250, connectedAt: 2400 },

@@ -659,6 +659,8 @@ export interface IpcPushContract {
   'pty:restarted': { args: [ptyId: string] };
   /** The app lost ouid and found it again: every card reattaches to its terminal or chat. */
   'ouid:reconnected': { args: [] };
+  /** From the app: ouid is failing, or no longer is. */
+  'ouid:failed': { args: [failure: import('../types').OuidFailure | null] };
   'machines:changed': { args: [machines: import('../types').MachineInfo[]] };
   'power:changed': { args: [status: import('../types').KeepAwakeStatus] };
   /** From the app, Dock or menu bar menu: ask, in the window, before stopping everything. */

@@ -11,7 +11,7 @@ import path from 'path';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import { resolveSigningIdentity, notarizeAllowingUnstapled, notarizeDMGs } from './forge.dmg';
-import { OUID_LABEL, ouidHelperProgram, ouidPlist, plistDocument } from './src/ouid/launch';
+import { OUID_LABEL, OUID_SWITCHES, ouidHelperProgram, ouidPlist, plistDocument } from './src/ouid/launch';
 import { buildHolder } from './scripts/build-holder.mjs';
 
 const dmgSigningIdentity = resolveSigningIdentity();
@@ -182,7 +182,7 @@ const config: ForgeConfig = {
             ouidPlist({
               Label: ouidLabel,
               BundleProgram: program,
-              ProgramArguments: [program, '--ouid', ...(testHome ? [`--user-data=${testHome}/data`] : [])],
+              ProgramArguments: [program, ...OUID_SWITCHES, ...(testHome ? [`--user-data=${testHome}/data`] : [])],
               AssociatedBundleIdentifiers: [appBundleId],
               RunAtLoad: true,
               ...(testHome && { EnvironmentVariables: { HOME: testHome } }),

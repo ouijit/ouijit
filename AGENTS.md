@@ -100,6 +100,10 @@ Where a test goes, per `vitest.config.ts`:
 - `npm run smoke:packaged` — a packaged build, launched with a fresh `HOME`
   and driven through its bundled CLI; the release workflow runs it on each
   platform's build.
+- `npm run smoke:ouid` — macOS: ouid alone, run headless from the packaged
+  build's background helper as its launch agent would run it, for 35 s; the
+  release workflow runs it on each Mac build. Run it on any build before it
+  is handed over: nothing else runs ouid from that helper.
 - `npm run smoke:chat` — the packaged build in `out/` (after `npm run package`),
   driven over Chromium's debugging port since its fuses shut Playwright's
   Electron launcher out. It runs a real Chat turn, so it needs Claude Code

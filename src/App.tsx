@@ -43,6 +43,7 @@ import { useUIStore, hydrateUIPreferences } from './stores/uiStore';
 import log from 'electron-log/renderer';
 import logomarkUrl from './assets/ouijit-logomark.svg?url';
 import { launched, useLaunchStore, type LaunchState } from './stores/launchStore';
+import type { OuidFailure } from './types';
 
 const appLog = log.scope('app');
 
@@ -105,7 +106,9 @@ export function Launching() {
     const timer = setTimeout(() => setShown(true), LOADER_AFTER_MS - performance.now());
     return () => clearTimeout(timer);
   }, [shown]);
+  const failure = useLaunchStore((s) => s.failure);
   const into = performance.now() % DOT_CYCLE_MS;
+  if (failure) return <OuidFailed failure={failure} />;
   return (
     <div className="h-screen flex items-center justify-center [-webkit-app-region:drag]">
       {shown && (
@@ -118,6 +121,24 @@ export function Launching() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function OuidFailed({ failure }: { failure: OuidFailure }) {
+  return (
+    <div className="h-screen flex items-center justify-center [-webkit-app-region:drag]">
+      <div
+        role="alert"
+        className="flex flex-col gap-1 max-w-md px-6 text-center select-text [-webkit-app-region:no-drag]"
+      >
+        <p className="text-sm text-text-primary">
+          {failure.reason === 'crashing'
+            ? "Ouijit's background service keeps stopping"
+            : "Ouijit's background service isn't answering"}
+        </p>
+        <p className="text-xs text-error break-all">Its log is at {failure.logPath}</p>
+      </div>
     </div>
   );
 }
