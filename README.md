@@ -19,26 +19,31 @@ Free and open source under AGPL-3.0. No account, no sign-in, no telemetry. Every
 [Website](https://ouijit.com/) · [Docs](https://ouijit.com/docs/) · [FAQ](https://ouijit.com/faq/) · [All releases](https://github.com/ouijit/ouijit/releases)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/screenshots/kanban-dark.png">
-  <img src="website/public/assets/screenshots/kanban-light.png" alt="Kanban board with agent terminals attached to task cards" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/screenshots/home-chat-dark.png">
+  <img src="website/public/assets/screenshots/home-chat-light.png" alt="The main chat splitting work into three tasks and following them, with the plan it wrote open beside it" width="100%">
+</picture>
+
+## Chat
+
+Describe the work in the main chat and it splits it into tasks across your projects, starts them, and follows each one: it hears when one finishes a turn, waits on an approval, changes column or has a hook fail. Tasks open as chats too, with Claude Code, Codex, Pi, OpenCode or any ACP agent, and a project can have a chat of its own. The main chat runs on the host, in the sandbox, or under a launcher of your own.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/screenshots/task-ask-dark.png">
+  <img src="website/public/assets/screenshots/task-ask-light.png" alt="A task open as a chat, asking to run a command on your computer, beside a browser tab showing the app it is building" width="100%">
 </picture>
 
 ## Tasks and worktrees
 
 Tasks live on a kanban board. Dragging a card between To Do, In Progress, In Review, and Done fires the matching lifecycle hook. Starting a task creates an isolated git worktree: a copy-on-write clone with `node_modules` and other gitignored files intact, or a clean checkout if you prefer. Chain tasks off a parent branch, act on several cards at once, set a per-task merge target, and attach images or files to a task's prompt.
 
-## Chat
-
-Describe the work in the main chat and it splits it into tasks across your projects, starts them, and follows each one: it hears when one finishes a turn, waits on an approval, changes column or has a hook fail. Tasks open as chats too, with Claude Code, Codex, Pi, OpenCode or any ACP agent, and a project can have a chat of its own. The main chat runs on the host, in the sandbox, or under a launcher of your own.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/screenshots/kanban-dark.png">
+  <img src="website/public/assets/screenshots/kanban-light.png" alt="Kanban board with agent terminals attached to task cards" width="100%">
+</picture>
 
 ## Terminals and panels
 
 Terminals sit in a stack. Panels attach as tabs: a runner for the dev server or any script, a shell, a browser, and markdown files with Mermaid diagrams, so a plan opens beside the agent working from it. Shells outside any task sit in the sidebar beside the tasks. Tag terminals and the Tags view groups them.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/screenshots/markdown-dark.png">
-  <img src="website/public/assets/screenshots/markdown-light.png" alt="Agent terminal beside a rendered markdown plan" width="100%">
-</picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/screenshots/preview-dark.png">
