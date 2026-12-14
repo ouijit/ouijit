@@ -93,7 +93,7 @@ const ISSUES = [
 /** Issues to a cycle, each its own task. */
 const BATCH = 3;
 /* Machinery: seven strokes to a cycle, one per command, all the same length, and every part moves on the stroke. */
-const STROKE = 820;
+const STROKE = 1000;
 /* How a stroke splits between its sub-beats. Each row sums to one, so the stroke keeps time while the tasks inside it land a little unevenly, differently each stroke. */
 const SPLITS = [
   [0.24, 0.31, 0.45],
