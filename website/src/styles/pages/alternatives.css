@@ -1,3 +1,7 @@
+.alt-page {
+  --ct-measure: 960px;
+}
+
 .alt-shot {
   display: block;
   width: 100%;

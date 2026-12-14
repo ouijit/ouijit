@@ -1,3 +1,7 @@
+.cl-page {
+  --ct-measure: 968px;
+}
+
 .cl-release {
   max-width: 968px;
   padding: 40px 0 44px;

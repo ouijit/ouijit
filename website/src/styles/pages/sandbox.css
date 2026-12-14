@@ -1,3 +1,7 @@
+.sb-page {
+  --ct-measure: 1240px;
+}
+
 .sb-page > * {
   max-width: 1240px;
 }

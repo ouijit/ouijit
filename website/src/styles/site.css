@@ -681,9 +681,9 @@ body.ct-body {
 
 /* ─── Pages ───────────────────────────────────────────────────────── */
 
-/* A page's own column, its left edge on the line the homepage's copy sits on. */
 .ct-page {
-  padding: 140px calc(var(--ct-gap) + var(--ct-pad)) 112px;
+  --ct-measure: 760px;
+  padding: 140px max(calc(var(--ct-gap) + var(--ct-pad)), calc((100% - var(--ct-measure)) / 2)) 112px;
 }
 
 .ct-page-head {
@@ -875,6 +875,7 @@ body.ct-body {
 /* ─── Docs ────────────────────────────────────────────────────────── */
 
 .ct-docs {
+  --ct-measure: 968px;
   display: grid;
   grid-template-columns: 196px minmax(0, 700px);
   column-gap: 72px;
@@ -886,6 +887,8 @@ body.ct-body {
   top: 96px;
   max-height: calc(100vh - 120px);
   overflow-y: auto;
+  margin: -4px -4px -4px -13px;
+  padding: 4px 4px 4px 13px;
   font-size: 13.5px;
 }
 
@@ -1015,11 +1018,12 @@ body.ct-body {
   .ct-docs-side {
     position: static;
     max-height: none;
+    overflow: visible;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
     gap: 22px 18px;
-    margin-bottom: 40px;
-    padding-bottom: 28px;
+    margin: 0 0 40px;
+    padding: 0 0 28px;
     border-bottom: 1px solid var(--ct-rule);
   }
   .ct-docs-side > div + div {

@@ -34,6 +34,10 @@
 
 /* ─── Cards: a cover, then the post's title and line flush under it ─ */
 
+.wr-index {
+  --ct-measure: 1280px;
+}
+
 .wr-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -87,6 +91,7 @@
 .wr-post {
   --wr-text: 680px;
   --wr-margin: 260px;
+  --ct-measure: calc(var(--wr-text) + var(--wr-margin));
 }
 
 .wr-head {
