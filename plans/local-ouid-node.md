@@ -6,7 +6,7 @@ Local ouid becomes what a remote machine runs: `dist-ouid/ouid.cjs` on Node, ins
 
 - The app ships `Contents/Resources/ouid/`, which holds:
   - the remote payload: ouid.cjs, CLI, better-sqlite3, koffi, holder, nono;
-  - `Ouijit.app`, a background-only wrapper (`com.ouijit.ouid`, named "Ouijit"). Its executable is Node, fetched at build time, pinned by sha256, and re-signed with Ouijit's Developer ID.
+  - `Ouijit Server.app`, a background-only wrapper (`com.ouijit.ouid`, named "Ouijit Server"). Its executable is Node, fetched at build time, pinned by sha256, and re-signed with Ouijit's Developer ID.
 - It installs to `<userData>/ouid/install/<version>/`, using a staged directory and an atomic swap.
   - It writes `version`, `runtime` and `generation` stamps, as on remote machines.
   - Old versions are kept while their ouid or holders still run.

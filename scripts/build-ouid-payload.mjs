@@ -1,7 +1,7 @@
 /**
  * The directory a local ouid installs from, and a remote one is made from:
  * ouid.cjs, the CLI, the native modules, holder and nono, and on macOS
- * `Ouijit.app`, a background-only bundle whose executable is Node.
+ * `Ouijit Server.app`, a background-only bundle whose executable is Node.
  *
  * Usage: node scripts/build-ouid-payload.mjs <dest> [--arch=arm64|x64] [--sign=<identity>]
  */
@@ -24,8 +24,8 @@ const NODE_SHA256 = {
   'linux-x64': 'b294a556e639d64338823920e5866c21c02741742d2e1529ee1a225c1ec9252a',
 };
 
-export const SERVER_APP = 'Ouijit.app';
-export const SERVER_EXECUTABLE = 'Ouijit';
+export const SERVER_APP = 'Ouijit Server.app';
+export const SERVER_EXECUTABLE = 'Ouijit Server';
 export const SERVER_HOLDER = 'ouijit-holder';
 
 function cacheRoot() {
@@ -69,8 +69,8 @@ function serverInfo({ bundleId, version }) {
   const entries = {
     CFBundleIdentifier: bundleId,
     CFBundleExecutable: SERVER_EXECUTABLE,
-    CFBundleName: 'Ouijit',
-    CFBundleDisplayName: 'Ouijit',
+    CFBundleName: 'Ouijit Server',
+    CFBundleDisplayName: 'Ouijit Server',
     CFBundlePackageType: 'APPL',
     CFBundleIconFile: 'icon',
     CFBundleVersion: version,
@@ -132,7 +132,7 @@ export function signPayload(dest, identity) {
   for (const file of machOFiles(dest)) sign(file);
   const app = path.join(dest, SERVER_APP);
   if (!fs.existsSync(app)) return;
-  // The holder answers for its terminals' programs itself: signed as the bundle, macOS takes it for Ouijit.app.
+  // The holder answers for its terminals' programs itself: signed as the bundle, macOS takes it for Ouijit Server.app.
   sign(path.join(app, 'Contents', 'MacOS', SERVER_HOLDER), [
     '--identifier',
     bundleIdOf(app),

@@ -45,7 +45,7 @@ export interface HolderSpawn {
   env: Record<string, string>;
 }
 
-/** The one in Ouijit.app beside ouid's own executable is signed as ouid, so its terminals share ouid's privacy grants. */
+/** The one in Ouijit Server.app beside ouid's own executable is signed as ouid, so its terminals share ouid's privacy grants. */
 export function holderBinary(): string {
   const inServerApp = path.join(path.dirname(process.execPath), 'ouijit-holder');
   if (process.platform === 'darwin' && fs.existsSync(inServerApp)) return inServerApp;

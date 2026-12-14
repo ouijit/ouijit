@@ -18,7 +18,7 @@ const dmgSigningIdentity = resolveSigningIdentity();
 const testHome = process.env.OUIJIT_TEST_BUILD_HOME;
 const appName = testHome ? 'ouijit-test' : 'ouijit';
 const appBundleId = testHome ? 'com.electron.ouijit.test' : 'com.electron.ouijit';
-// The holder in Ouijit.app is signed with this identifier too, so macOS takes it for the same app.
+// The holder in Ouijit Server.app is signed with this identifier too, so macOS takes it for the same app.
 const ouidBundleId = testHome ? 'com.ouijit.ouid.test' : 'com.ouijit.ouid';
 
 // Copy a directory tree. Does NOT preserve unix permissions (fs.copyFileSync doesn't),

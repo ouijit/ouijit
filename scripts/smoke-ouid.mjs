@@ -78,7 +78,7 @@ function payloadOf(build) {
 }
 
 function versionOf(payload) {
-  const info = path.join(payload, 'Ouijit.app', 'Contents', 'Info.plist');
+  const info = path.join(payload, 'Ouijit Server.app', 'Contents', 'Info.plist');
   return JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', info], { encoding: 'utf8' }))
     .CFBundleVersion;
 }
@@ -317,14 +317,14 @@ function plistOf(file) {
   return JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', file], { encoding: 'utf8' }));
 }
 
-/** Prompts name the bundle's file and executable, not CFBundleName: every one of them has to read Ouijit. */
+/** Prompts name the bundle's file and executable, not CFBundleName: every one of them has to read Ouijit Server. */
 function checkIdentity(installed, client, ptyId) {
-  say('check that its privacy prompts name Ouijit');
+  say('check that its privacy prompts name Ouijit Server');
   const executable = installed.program[0];
   const bundle = path.dirname(path.dirname(path.dirname(executable)));
   const info = plistOf(path.join(bundle, 'Contents', 'Info.plist'));
   const names = [path.basename(bundle, '.app'), path.basename(executable), info.CFBundleName, info.CFBundleDisplayName];
-  if (names.some((name) => name !== 'Ouijit')) fail(`it would be named ${names.join(', ')}`);
+  if (names.some((name) => name !== 'Ouijit Server')) fail(`it would be named ${names.join(', ')}`);
   // Its terminals' programs answer to it, so it carries what lets them ask for the microphone and camera.
   const usage = ['NSMicrophoneUsageDescription', 'NSCameraUsageDescription'].filter((key) => !info[key]);
   if (usage.length) fail(`its Info.plist has no ${usage.join(', ')}`);

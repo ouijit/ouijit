@@ -25,7 +25,7 @@ function payload(dir: string): string {
   link(path.join(repo, 'node_modules', 'koffi'), 'node_modules/koffi');
   const koffiNative = `@koromix/koffi-${process.platform}-${process.arch}`;
   link(path.join(repo, 'node_modules', koffiNative), `node_modules/${koffiNative}`);
-  const runtime = process.platform === 'darwin' ? 'Ouijit.app/Contents/MacOS/Ouijit' : 'node/bin/node';
+  const runtime = process.platform === 'darwin' ? 'Ouijit Server.app/Contents/MacOS/Ouijit Server' : 'node/bin/node';
   link(process.execPath, runtime);
   return dir;
 }

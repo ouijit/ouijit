@@ -353,7 +353,7 @@ int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t *attrs, int disclaim
  * macOS holds the process that started a program responsible for it, by pid.
  * The holder takes that on itself by starting over in its own place, so its
  * terminals keep a privacy subject when the ouid that started them exits. Run
- * from Ouijit.app and signed as it, it is named Ouijit and shares its grants.
+ * from Ouijit.app and signed as it, it is named Ouijit Server and shares its grants.
  */
 static void disclaim(char **argv) {
   if (getenv("OUIJIT_HOLDER_DISCLAIMED")) {

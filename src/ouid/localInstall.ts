@@ -24,8 +24,8 @@ import { registerWithLaunchServices } from '../macAppBundle';
 
 const execFileAsync = promisify(execFile);
 
-const SERVER_APP = 'Ouijit.app';
-const SERVER_EXECUTABLE = path.join(SERVER_APP, 'Contents', 'MacOS', 'Ouijit');
+const SERVER_APP = 'Ouijit Server.app';
+const SERVER_EXECUTABLE = path.join(SERVER_APP, 'Contents', 'MacOS', 'Ouijit Server');
 const RUNTIME = 'shipped';
 const STAGING = '.staging-';
 
