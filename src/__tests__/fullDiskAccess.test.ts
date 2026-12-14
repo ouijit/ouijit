@@ -1,10 +1,8 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { MessageBoxOptions, MessageBoxReturnValue } from 'electron';
 import { afterEach, describe, expect, test } from 'vitest';
-import { hasFullDiskAccess } from '../fullDiskAccess';
-import { askForServerFullDiskAccess, FULL_DISK_ACCESS_PANE } from '../fullDiskAccessSheet';
+import { hasFullDiskAccess, privacySettingsUrl } from '../fullDiskAccess';
 
 const homes: string[] = [];
 afterEach(() => {
@@ -30,39 +28,9 @@ describe.skipIf(process.platform !== 'darwin' || process.getuid?.() === 0)('Full
   });
 });
 
-describe('asking for the background server’s Full Disk Access', () => {
-  test('asks once, only when the app has it and the server lacks it, opens the pane and shows the server, and stays quiet once dismissed', async () => {
-    const shown: MessageBoxOptions[] = [];
-    const opened: string[] = [];
-    const revealed: string[] = [];
-    let dismissed = false;
-    let answer: MessageBoxReturnValue = { response: 0, checkboxChecked: false };
-    const ask = (appHasIt: boolean, serverHasIt: boolean) =>
-      askForServerFullDiskAccess({
-        appHasIt,
-        serverHasIt: async () => serverHasIt,
-        serverApp: '/install/current/Ouijit.app',
-        dismissed,
-        dismiss: async () => void (dismissed = true),
-        show: async (options) => (shown.push(options), answer),
-        openPane: async (url) => void opened.push(url),
-        reveal: (file) => void revealed.push(file),
-      });
-
-    await ask(false, false);
-    await ask(true, true);
-    expect(shown).toHaveLength(0);
-
-    await ask(true, false);
-    expect(shown).toHaveLength(1);
-    expect(shown[0].buttons).toEqual(['Open Full Disk Access', 'Not Now']);
-    expect(opened).toEqual([FULL_DISK_ACCESS_PANE]);
-    expect(revealed).toEqual(['/install/current/Ouijit.app']);
-
-    answer = { response: 1, checkboxChecked: true };
-    await ask(true, false);
-    expect(opened).toHaveLength(1);
-    await ask(true, false);
-    expect(shown).toHaveLength(2);
-  });
+test('Privacy Settings opens on Full Disk Access, or on Privacy & Security where macOS no longer takes the anchor', () => {
+  expect(privacySettingsUrl('15.4')).toBe('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles');
+  expect(privacySettingsUrl('27.2.1')).toContain('Privacy_AllFiles');
+  expect(privacySettingsUrl('27.3')).toBe('x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension');
+  expect(privacySettingsUrl('28.0')).toBe('x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension');
 });

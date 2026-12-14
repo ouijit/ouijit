@@ -720,6 +720,11 @@ export interface ElectronAPI {
   openProject(path: string): Promise<{ success: boolean; error?: string }>;
   /** Reveal a directory in the OS file manager (Finder, Explorer, ...) */
   openInFinder(path: string): Promise<{ success: boolean; error?: string }>;
+  /** macOS: whether the app and its background server have Full Disk Access, and the pane that grants it. */
+  fileAccess: {
+    status(): Promise<{ app: boolean; server: boolean }>;
+    openSettings(): Promise<void>;
+  };
   /** Open a file at a specific line in the user's editor (auto-detects, falls back to hook) */
   openFileInEditor(
     projectPath: string,

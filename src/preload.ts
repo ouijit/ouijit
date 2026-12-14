@@ -135,6 +135,10 @@ contextBridge.exposeInMainWorld('api', {
   getProjects: () => typedInvoke('get-projects'),
   openProject: (path: string) => typedInvoke('open-project', path),
   openInFinder: (path: string) => typedInvoke('open-in-finder', path),
+  fileAccess: {
+    status: () => typedInvoke('file-access:status'),
+    openSettings: () => typedInvoke('file-access:open-settings'),
+  },
   openFileInEditor: (projectPath: string, workspaceRoot: string, filePath: string, line?: number) =>
     typedInvoke('open-file-in-editor', projectPath, workspaceRoot, filePath, line),
   openExternal: (url: string) => typedInvoke('open-external', url),

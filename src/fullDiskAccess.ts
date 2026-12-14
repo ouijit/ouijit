@@ -30,3 +30,14 @@ export function hasFullDiskAccess(home = os.homedir()): boolean {
   }
   return !refused;
 }
+
+/**
+ * Privacy & Security › Full Disk Access. From macOS 27.3 that anchor is
+ * ignored, so the pane it would land on is opened by name instead.
+ */
+export function privacySettingsUrl(macosVersion: string): string {
+  const [major = 0, minor = 0] = macosVersion.split('.').map(Number);
+  return major > 27 || (major === 27 && minor >= 3)
+    ? 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension'
+    : 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles';
+}

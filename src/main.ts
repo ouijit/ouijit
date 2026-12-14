@@ -11,8 +11,7 @@ import { setLogger, type Logger } from './logger';
 import { getOuidDir, getOuidSocketPath, setUserDataPath } from './paths';
 import { initUpdater, cleanupUpdater, checkForUpdatesNow } from './updater';
 import { waitForChatsBeforeRestart } from './restartWait';
-import { hasFullDiskAccess } from './fullDiskAccess';
-import { askForServerFullDiskAccess } from './fullDiskAccessSheet';
+import { hasFullDiskAccess, privacySettingsUrl } from './fullDiskAccess';
 import { QUIT_SHEET_KEY, startSessionMenus, totals } from './sessionMenus';
 import { THEME_PREFERENCE_KEY, WINDOW_BACKGROUND_KEY, isWindowBackgroundColor } from './theme/themes';
 import {
@@ -47,7 +46,6 @@ import { GENERATION, type Hello } from './ouid/wire';
 import { answerLinearRelay, handOverLinearKeys } from './linear/keyHandoff';
 import type { RelayRequest } from './ouid/linearRelay';
 
-const FULL_DISK_ACCESS_DISMISSED_KEY = 'ouid:fullDiskAccessDismissed';
 const execFileAsync = promisify(execFile);
 
 const OUID_ANSWER_MS = 30_000;
@@ -225,21 +223,6 @@ function startApp(): void {
       },
     );
     return installing;
-  }
-
-  async function offerServerFullDiskAccess(window: BrowserWindow): Promise<void> {
-    const [program] = (await install()).program;
-    await askForServerFullDiskAccess({
-      appHasIt: hasFullDiskAccess(),
-      serverHasIt: () => invoke('ouid:full-disk-access'),
-      serverApp: path.resolve(program, '..', '..', '..'),
-      dismissed: (await settings.get(FULL_DISK_ACCESS_DISMISSED_KEY)) === '1',
-      dismiss: async () => void (await settings.set(FULL_DISK_ACCESS_DISMISSED_KEY, '1')),
-      show: (options) =>
-        window.isDestroyed() ? dialog.showMessageBox(options) : dialog.showMessageBox(window, options),
-      openPane: (url) => shell.openExternal(url),
-      reveal: (file) => shell.showItemInFolder(file),
-    }).catch((error: unknown) => appLog.warn('could not offer Full Disk Access', { error: String(error) }));
   }
 
   async function jobSpec(): Promise<LaunchSpec> {
@@ -612,6 +595,11 @@ function startApp(): void {
       if (mainWindow) zoomWindow(mainWindow, direction);
     });
     appHandle('app:ouid-ready', () => ouidReady);
+    appHandle('file-access:status', async () => ({
+      app: hasFullDiskAccess(),
+      server: await invoke('ouid:full-disk-access').catch(() => false),
+    }));
+    appHandle('file-access:open-settings', () => shell.openExternal(privacySettingsUrl(process.getSystemVersion())));
     // Finder (or the desktop's file manager) is the handler for a directory.
     // openPath answers with an error string, a deleted worktree being the usual one.
     const reveal = async (target: string) => {
@@ -842,7 +830,6 @@ function startApp(): void {
         setTimeout(() => void writeInfo(), 400);
       }
     } else {
-      if (app.isPackaged && process.platform === 'darwin' && !throwaway) void offerServerFullDiskAccess(mainWindow);
       void initUpdater(mainWindow, settings, async () => {
         const go = await waitForChatsBeforeRestart({
           list: () => invoke('chat:list-live'),

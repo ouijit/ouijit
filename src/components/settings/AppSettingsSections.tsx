@@ -65,6 +65,59 @@ export function KeepAwakeLine({ status }: { status: KeepAwakeStatus }) {
   );
 }
 
+/** macOS says nothing when Full Disk Access changes, so the row asks again while it is on screen. */
+const FILE_ACCESS_POLL_MS = 2000;
+
+export function FileAccessRow() {
+  const [access, setAccess] = useState<{ app: boolean; server: boolean } | null>(null);
+  useEffect(() => {
+    let current = true;
+    const check = () => void window.api.fileAccess.status().then((value) => current && setAccess(value));
+    check();
+    const poll = setInterval(check, FILE_ACCESS_POLL_MS);
+    window.addEventListener('focus', check);
+    return () => {
+      current = false;
+      clearInterval(poll);
+      window.removeEventListener('focus', check);
+    };
+  }, []);
+
+  return (
+    <div className="flex items-start gap-4 px-4 py-3 hover:bg-ink/[0.02]">
+      <div className="flex-1 min-w-0">
+        <div className="text-sm text-text-primary">File access</div>
+        <div className="text-xs text-text-tertiary mt-0.5">
+          macOS asks before agents and terminals open folders like Desktop and Documents. Full Disk Access stops it
+          asking.
+        </div>
+        {access && (
+          <div className="mt-2.5 grid gap-y-0.5 rounded-lg bg-ink/[0.04] px-2.5 py-2 text-[12.5px] text-text-primary">
+            {access.server ? 'Full Disk Access is on' : 'macOS asks for each folder'}
+            {access.server ? (
+              <span className="text-text-tertiary">Agents and terminals can open any folder without macOS asking.</span>
+            ) : (
+              access.app && (
+                <span className="text-text-tertiary">
+                  Ouijit had Full Disk Access before this update. Its background server is listed separately and
+                  doesn&apos;t have it yet.
+                </span>
+              )
+            )}
+          </div>
+        )}
+      </div>
+      <button
+        type="button"
+        className="btn-secondary shrink-0 mt-0.5"
+        onClick={() => void window.api.fileAccess.openSettings()}
+      >
+        Open Privacy Settings…
+      </button>
+    </div>
+  );
+}
+
 function useKeepAwakeStatus(): KeepAwakeStatus | null {
   const [status, setStatus] = useState<KeepAwakeStatus | null>(null);
   useEffect(() => {
@@ -249,6 +302,7 @@ export function AppGeneralSettings() {
             onChange={toggleStartAtLogin}
           />
         )}
+        {IS_MAC && <FileAccessRow />}
       </div>
       {moveDialog && (
         <MoveProjectsDialog
