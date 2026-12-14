@@ -16,6 +16,8 @@ export interface ChatStartOptions {
   resume?: { agentSessionId: string; fork: boolean };
   /** Return once the session exists, while the agent is still launching; the launch arrives as events. */
   eager?: boolean;
+  /** Started with no request from the user, so it is not let into a folder macOS guards that ouid has not been. */
+  background?: boolean;
   /** Appended to the CLI reference the agent is given. */
   instructions?: string;
   /** Fixed when the session is first created; a start that names another role for a stored one fails. */

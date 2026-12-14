@@ -1,4 +1,12 @@
-import { binaryVersion, compareVersions, resolveAgentBinary, runStatus, shellWord } from '../../binaries';
+import {
+  binaryVersion,
+  compareVersions,
+  probeAgentBinary,
+  resolveAgentBinary,
+  UNSEEN,
+  runStatus,
+  shellWord,
+} from '../../binaries';
 import type { AgentClient, AgentDriver } from '../../driver';
 import { ClaudeSession } from './session';
 
@@ -33,9 +41,10 @@ export function claudeDriver(client: AgentClient): AgentDriver {
     },
 
     async probe() {
-      const binary = resolveAgentBinary('claude', client, { quiet: true });
+      const binary = probeAgentBinary('claude', client);
       if (!binary)
         return { installed: false, problem: 'Claude Code is not installed. Install it from claude.com/claude-code.' };
+      if (binary === UNSEEN) return { installed: true };
       const version = await binaryVersion(binary);
       if (version && compareVersions(version, CLAUDE_MIN_VERSION) < 0) {
         return {

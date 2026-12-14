@@ -24,18 +24,49 @@ function realpath(file: string): string {
 /**
  * The agent's own binary, skipping the client's wrapper of the same name. A
  * chat driver takes status from the agent's protocol, so the wrapper's status
- * hooks would only report it twice. A `quiet` lookup, for a probe the user did
- * not ask for, does not look in guarded directories.
+ * hooks would only report it twice.
  */
 export function resolveAgentBinary(
   name: string,
   client: AgentClient,
-  { quiet = false, envPath = process.env.PATH ?? '' } = {},
+  { envPath = process.env.PATH ?? '' } = {},
 ): string | null {
-  const wrapperDir = client.wrapperBinDir && realpath(client.wrapperBinDir());
   const dirs = envPath.split(path.delimiter);
-  for (const dir of [...dirs.filter((dir) => !guarded(dir)), ...dirs.filter(guarded)]) {
-    if (!dir || (quiet && guarded(dir)) || realpath(dir) === wrapperDir) continue;
+  const found = findIn([...dirs.filter((dir) => !guarded(dir)), ...dirs.filter(guarded)], name, client);
+  if (found && guarded(path.dirname(found))) launchedFromGuarded.set(name, found);
+  return found;
+}
+
+const launchedFromGuarded = new Map<string, string>();
+
+export const UNSEEN = Symbol('unseen');
+
+/**
+ * The binary for a probe the user did not ask for, which looks in no guarded
+ * directory: one a launch already found there is taken as it is, and
+ * `UNSEEN` is an agent that can only be in one, left for the launch to find.
+ */
+export function probeAgentBinary(
+  name: string,
+  client: AgentClient,
+  { envPath = process.env.PATH ?? '' } = {},
+): string | typeof UNSEEN | null {
+  const dirs = envPath.split(path.delimiter).filter(Boolean);
+  const found = findIn(
+    dirs.filter((dir) => !guarded(dir)),
+    name,
+    client,
+  );
+  if (found) return found;
+  const launched = launchedFromGuarded.get(name);
+  if (launched && dirs.includes(path.dirname(launched))) return launched;
+  return dirs.some(guarded) ? UNSEEN : null;
+}
+
+function findIn(dirs: string[], name: string, client: AgentClient): string | null {
+  const wrapperDir = client.wrapperBinDir && realpath(client.wrapperBinDir());
+  for (const dir of dirs) {
+    if (!dir || realpath(dir) === wrapperDir) continue;
     const candidate = path.join(dir, name);
     try {
       accessSync(candidate, constants.X_OK);

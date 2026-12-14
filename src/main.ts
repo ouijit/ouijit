@@ -24,6 +24,7 @@ import {
 import { buildAppMenu } from './appMenu';
 import { zoomWindow } from './windowZoom';
 import { appHandle, appPush, type AppSettings } from './ipc/appIpc';
+import { appAttachmentReads } from './attachments';
 import type { IpcInvokeContract } from './ipc/contract';
 import type { CaptureShotRequest } from './capture/types';
 import type { HealthStatus } from './healthCheck';
@@ -168,6 +169,8 @@ const APP_CHANNELS = new Set<keyof IpcInvokeContract>([
   'sandbox:choose-nono-profile',
   'sandbox:open-nono-profile',
   'chat:mcp',
+  'chat:attachment-preview',
+  'chat:attachment-size',
   'settings:set-global',
 ]);
 
@@ -677,6 +680,12 @@ function startApp(): void {
       if (page && /^https?:\/\//i.test(page)) await shell.openExternal(page);
       return page;
     });
+    const attachments = appAttachmentReads({
+      preview: (file) => invoke('chat:attachment-preview', file),
+      size: (file) => invoke('chat:attachment-size', file),
+    });
+    appHandle('chat:attachment-preview', attachments.preview);
+    appHandle('chat:attachment-size', attachments.size);
     appHandle('settings:set-global', async (key, value) => {
       const result = await invoke('settings:set-global', key, value);
       // The renderer mirrors the resolved theme background here (see

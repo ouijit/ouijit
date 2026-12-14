@@ -4,6 +4,7 @@ import { getUserDataPath } from './paths';
 import { generateId } from './utils/ids';
 import { decodeAttachmentPath, MAX_ATTACHMENT_BYTES } from './utils/descriptionAttachments';
 import { getLogger } from './logger';
+import { readImageDataUrl } from './markdownImages';
 
 const attachmentsLog = getLogger().scope('attachments');
 
@@ -56,6 +57,27 @@ export async function deleteOrphanedAttachments(orphans: readonly string[]): Pro
 
 export function isStoredAttachment(file: string): boolean {
   return path.dirname(path.resolve(file)) === getAttachmentsDir();
+}
+
+export async function attachmentSize(file: string): Promise<number | null> {
+  const stat = await fs.promises.stat(file).catch(() => null);
+  return stat?.isFile() ? stat.size : null;
+}
+
+export interface AttachmentReads {
+  preview(file: string): Promise<string | null>;
+  size(file: string): Promise<number | null>;
+}
+
+/**
+ * The window's process reads a file the user attached from elsewhere, which
+ * ouid may not be let into; ouid reads its own store.
+ */
+export function appAttachmentReads(ouid: AttachmentReads): AttachmentReads {
+  return {
+    preview: (file) => (isStoredAttachment(file) ? ouid.preview(file) : readImageDataUrl(file)),
+    size: (file) => (isStoredAttachment(file) ? ouid.size(file) : attachmentSize(file)),
+  };
 }
 
 export async function saveAttachment(data: Uint8Array, name: string): Promise<SaveAttachmentResult> {
