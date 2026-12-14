@@ -17,7 +17,7 @@ const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'lo
     </header>
 
     {releases.map((release) => (
-      <article class="cl-release" id={release.tag}>
+      <article class="ct-docs cl-release" id={release.tag}>
         <header class="cl-release-head">
           <h2><a href={`#${release.tag}`}>{release.tag}</a></h2>
           <time datetime={release.publishedAt.toISOString()}>{dateFormat.format(release.publishedAt)}</time>

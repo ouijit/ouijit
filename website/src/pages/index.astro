@@ -13,6 +13,7 @@ import { DMG, LINUX_ZIP, inner } from '../components/site/downloads';
 import Hero from '../components/concepts/tiles/Hero.astro';
 import Fan from '../components/concepts/tiles/Fan.astro';
 import BridgeTile from '../components/concepts/tiles/BridgeTile';
+import { darkScopeCss } from '../components/concepts/tiles/darkScope';
 import '../styles/concepts/tiles.css';
 import '../styles/concepts/hero.css';
 import '../styles/concepts/fan.css';
@@ -64,6 +65,7 @@ const softwareSchema = {
   socialTitle="Ouijit makes you hyperproductive with agents"
 >
   <script type="application/ld+json" set:html={JSON.stringify(softwareSchema)} />
+  <style set:html={darkScopeCss(":root[data-theme='dark'] .ct-dark")}></style>
 
   <main class="ct-grid">
     <!-- Hero -->

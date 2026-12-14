@@ -2,7 +2,14 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { ChatTurns } from '../../../ouijit-ui/components/chat/ChatTurns';
 import { ManagedTasks } from '../../../ouijit-ui/components/chat/ManagedTasks';
 import type { ChatFixtureNode, FollowedFixture } from '../../../ouijit-ui/components/chat/types';
-import { MockTabbedPanel, PlanBody, PreviewBody, ShellBody, type PanelTabFixture } from '../../demo/MockPanels';
+import {
+  FloatingPanel,
+  MockTabbedPanel,
+  PlanBody,
+  PreviewBody,
+  ShellBody,
+  type PanelTabFixture,
+} from '../../demo/MockPanels';
 import { CHAT_TITLE, PLAN, PREVIEW, PROJECT, HERO_NUMBERS, FLAKY, nameOf } from '../../demo/heroStories';
 
 /**
@@ -20,12 +27,9 @@ interface Phrase {
 /** A piece of the app's window: its surface, bevel and shadow, cut to the part that answers. */
 function Piece({ children, height, className = '' }: { children: ReactNode; height?: number; className?: string }) {
   return (
-    <div
-      className="glass-bevel relative rounded-[14px] border border-bezel-panel overflow-hidden"
-      style={{ background: 'var(--color-terminal-bg)', boxShadow: 'var(--shadow-panel)', height }}
-    >
+    <FloatingPanel style={{ height }}>
       <div className={`relative ${height ? 'h-full' : ''} ${className}`}>{children}</div>
-    </div>
+    </FloatingPanel>
   );
 }
 
@@ -143,7 +147,7 @@ const PHRASES: Phrase[] = [
           <ManagedTasks items={SETTLED} open />
         </Piece>
         <Piece height={236}>
-          <MockTabbedPanel tabs={[PLAN_TAB, PAGE_TAB, TEST_TAB]} active="plan" />
+          <MockTabbedPanel tabs={[PLAN_TAB, { ...PAGE_TAB, body: null }, TEST_TAB]} active="plan" />
         </Piece>
       </div>
     ),

@@ -7,9 +7,7 @@
   overflow: hidden;
   border-radius: var(--ct-radius);
   background: #0f0f11;
-  box-shadow:
-    0 1.4px 2.8px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
-    4.2px 8.4px 22.4px -4.2px rgb(var(--ct-shade) / calc(0.2 * var(--ct-sa)));
+  box-shadow: var(--ct-lift);
 }
 
 .wr-cover-field {
@@ -129,9 +127,7 @@
   width: 100%;
   height: auto;
   border-radius: var(--ct-radius);
-  box-shadow:
-    0 1.4px 2.8px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
-    4.2px 8.4px 22.4px -4.2px rgb(var(--ct-shade) / calc(0.2 * var(--ct-sa)));
+  box-shadow: var(--ct-lift);
 }
 
 .wr-body figcaption {
@@ -204,7 +200,7 @@
 .wr-body .footnotes {
   margin-top: 56px;
   padding-top: 20px;
-  border-top: 1px solid rgb(var(--ct-shade) / calc(0.12 * var(--ct-sa)));
+  border-top: 1px solid var(--ct-rule);
   font-size: 13.5px;
 }
 
@@ -218,16 +214,10 @@
   margin: 48px 0;
 }
 
-.wr-body figure.td figcaption {
-  margin-top: 14px;
-}
-
 .wr-body .td-frame {
   border-color: var(--color-bezel);
   border-radius: var(--ct-radius);
-  box-shadow:
-    0 1.4px 2.8px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
-    4.2px 8.4px 22.4px -4.2px rgb(var(--ct-shade) / calc(0.2 * var(--ct-sa)));
+  box-shadow: var(--ct-lift);
 }
 
 .wr-body .td-reply,
@@ -246,7 +236,7 @@
 .wr-more {
   margin-top: 112px;
   padding-top: 40px;
-  border-top: 1px solid rgb(var(--ct-shade) / calc(0.12 * var(--ct-sa)));
+  border-top: 1px solid var(--ct-rule);
 }
 
 .wr-more .ct-h2 {

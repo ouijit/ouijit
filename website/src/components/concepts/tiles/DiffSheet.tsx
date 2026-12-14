@@ -37,7 +37,7 @@ const HOT: Signal = {
   ],
 };
 
-function SheetLine({ line, tokens }: { line: DiffLine; tokens?: SheetToken[] }) {
+function SheetLine({ line, tokens }: { line: DiffLine; tokens: SheetToken[] }) {
   const kind = line.type === 'addition' ? 'add' : line.type === 'deletion' ? 'del' : 'ctx';
   return (
     <div className={`ct-line ct-line--${kind}`}>
@@ -45,19 +45,17 @@ function SheetLine({ line, tokens }: { line: DiffLine; tokens?: SheetToken[] }) 
       <span className="ct-line-no">{line.newNo ?? ''}</span>
       <span className="ct-line-sign">{kind === 'add' ? '+' : kind === 'del' ? '−' : ''}</span>
       <span className="ct-line-text">
-        {tokens
-          ? tokens.map((t, i) => (
-              <span key={i} className="ct-tok" style={{ '--tl': t.l, '--td': t.d } as CSSProperties}>
-                {t.c}
-              </span>
-            ))
-          : line.content}
+        {tokens.map((t, i) => (
+          <span key={i} className="ct-tok" style={{ '--tl': t.l, '--td': t.d } as CSSProperties}>
+            {t.c}
+          </span>
+        ))}
       </span>
     </div>
   );
 }
 
-function SheetFile({ file, tokens }: { file: DiffFile; tokens?: SheetToken[][][] }) {
+function SheetFile({ file, tokens }: { file: DiffFile; tokens: SheetToken[][][] }) {
   const cut = file.path.lastIndexOf('/');
   return (
     <div className="ct-sheet-file">
@@ -80,7 +78,7 @@ function SheetFile({ file, tokens }: { file: DiffFile; tokens?: SheetToken[][][]
         <div key={i}>
           <div className="ct-hunk">{hunk.header}</div>
           {hunk.lines.map((line, j) => (
-            <SheetLine key={j} line={line} tokens={tokens?.[i]?.[j]} />
+            <SheetLine key={j} line={line} tokens={tokens[i][j]} />
           ))}
         </div>
       ))}
@@ -109,11 +107,11 @@ const PARTS: { title: string; summary: string; files: number[] }[] = [
  * Three things are lifted off it: what the analysis says about the hotspot
  * file, a note left on a line, and the bar that sends the notes to the agent.
  */
-export function DiffSheet({ tokens }: { tokens?: SheetTokens }) {
+export function DiffSheet({ tokens }: { tokens: SheetTokens }) {
   const files = sheetFiles();
   return (
     <div className="ct-review-sheet">
-      <Slab depth={3} side={[0.4, 1]} radius={14} cast={[22, 30, 46]} className="ct-sheet">
+      <Slab depth={3} radius={14} cast={[22, 30, 46]} className="ct-sheet">
         <div className="ct-lens-bar">
           <Icon name="aperture" />
           <span className="text-ink/80">{LENS_NAME}</span>
@@ -128,25 +126,25 @@ export function DiffSheet({ tokens }: { tokens?: SheetTokens }) {
             </div>
             <p className="ct-part-sum">{part.summary}</p>
             {part.files.map((n) => (
-              <SheetFile key={n} file={files[n]} tokens={tokens?.[n]} />
+              <SheetFile key={n} file={files[n]} tokens={tokens[n]} />
             ))}
           </div>
         ))}
       </Slab>
       <div className="ct-pinned ct-pinned--hot">
-        <Slab depth={2} side={[0.4, 1]} radius={10} cast={[26, 38, 40]} className="ct-hot">
+        <Slab depth={2} radius={10} cast={[26, 38, 40]} className="ct-hot">
           <HotspotTip signal={HOT} />
         </Slab>
       </div>
       <div className="ct-pinned ct-pinned--note">
-        <Slab depth={2} side={[0.4, 1]} radius={14} cast={[30, 44, 40]} className="ct-note">
+        <Slab depth={2} radius={14} cast={[30, 44, 40]} className="ct-note">
           <span className="block text-[11px] text-accent mb-0.5">Your note · line 403</span>
           Log which start won, so the next race shows up in the logs.
         </Slab>
       </div>
       <div className="ct-pinned ct-pinned--send">
         <span className="ct-send-tip">Send to the agent</span>
-        <Slab depth={2} side={[0.4, 1]} radius={11} cast={[26, 38, 36]} className="ct-send">
+        <Slab depth={2} radius={11} cast={[26, 38, 36]} className="ct-send">
           <span className="ct-send-count">
             <i />2 notes
           </span>

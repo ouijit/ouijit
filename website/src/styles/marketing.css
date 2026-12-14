@@ -102,7 +102,7 @@ img {
    page foreground, so strokes and labels follow the theme. */
 .sandbox-diagram {
   position: relative;
-  color: #f5f5f7;
+  color: var(--ct-ink);
 }
 
 /* Shadows and badges reach past the drawing's bounds into the desk padding. */

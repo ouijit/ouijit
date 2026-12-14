@@ -35,6 +35,8 @@ import { DeskWash } from '../../demo/DeskWash';
 
     if (new URLSearchParams(location.search).get('hero') === 'm') set('m', false);
 
+    new IntersectionObserver(([e]) => hero.classList.toggle('is-live', e.isIntersecting)).observe(hero);
+
     hero.addEventListener('click', (e) => {
       const r = hero.getBoundingClientRect();
       const at = hero.dataset.state === hero.dataset.edge;

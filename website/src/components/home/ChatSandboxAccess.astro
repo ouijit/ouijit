@@ -126,7 +126,7 @@ const inner = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)?.[1] ?? ''
     align-items: center;
     gap: 10px;
     padding: 9px 0;
-    border-top: 1px solid rgb(var(--ct-shade) / calc(0.12 * var(--ct-sa)));
+    border-top: 1px solid var(--ct-rule);
   }
   .csa-icon {
     display: flex;

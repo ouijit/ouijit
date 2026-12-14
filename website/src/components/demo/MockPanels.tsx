@@ -50,6 +50,26 @@ export interface PanelFixtures {
 
 /* ─── Shared chrome ───────────────────────────────────────────────── */
 
+/** The app's floating panel: bevelled glass on terminal-bg. */
+export function FloatingPanel({
+  children,
+  className = '',
+  style,
+}: {
+  children: ReactNode;
+  className?: string;
+  style?: CSSProperties;
+}) {
+  return (
+    <div
+      className={`glass-bevel relative rounded-[14px] border border-bezel-panel overflow-hidden ${className}`}
+      style={{ background: 'var(--color-terminal-bg)', boxShadow: 'var(--shadow-panel)', ...style }}
+    >
+      {children}
+    </div>
+  );
+}
+
 // Panels are flush panes: they fill the card body edge to edge and let the
 // card's own rounding clip their corners, exactly like the app's panel slot.
 const PANEL_CHROME = 'flex flex-col absolute inset-0 overflow-hidden bg-terminal-bg';
@@ -391,16 +411,6 @@ const GITHUB_DARK = {
   keyword: '#ff7b72',
 } as const;
 
-/* The same token classes in github-light, for a page that has a light theme. */
-const GITHUB_LIGHT: Record<keyof typeof GITHUB_DARK, string> = {
-  comment: '#6e7781',
-  string: '#0a3069',
-  constant: '#0550ae',
-  tag: '#116329',
-  func: '#8250df',
-  keyword: '#cf222e',
-};
-
 const TOKEN_RE = new RegExp(
   [
     /(?<comment>\/\/.*$)/.source,
@@ -424,11 +434,7 @@ function highlightTsx(content: string): ReactNode {
       keyof typeof GITHUB_DARK | undefined;
     parts.push(
       kind ? (
-        <span
-          key={index}
-          className="syn-tok"
-          style={{ color: GITHUB_DARK[kind], '--tl': GITHUB_LIGHT[kind] } as CSSProperties}
-        >
+        <span key={index} style={{ color: GITHUB_DARK[kind] }}>
           {match[0]}
         </span>
       ) : (

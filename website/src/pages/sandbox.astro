@@ -75,7 +75,7 @@ const faqSchema = {
 
     <section class="sb-rows">
       <div class="sb-row">
-        <div class="ct-copy ct-copy--lg sb-lead">
+        <div class="ct-copy ct-copy--lg ct-lead sb-lead">
           <h3>Choose what runs where.</h3>
           <p>
             A default per project, with an override for any one lifecycle hook, script or terminal. Sandbox the
@@ -88,7 +88,7 @@ const faqSchema = {
       </div>
 
       <div class="sb-row">
-        <div class="ct-copy ct-copy--lg sb-lead">
+        <div class="ct-copy ct-copy--lg ct-lead sb-lead">
           <h3>The agent still drives Ouijit.</h3>
           <p>
             The ouijit command works inside, on a token scoped to the project. When the agent needs the host,
@@ -102,17 +102,17 @@ const faqSchema = {
       </div>
 
       <div class="sb-row">
-        <div class="ct-copy ct-copy--lg sb-lead">
+        <div class="ct-copy ct-copy--lg ct-lead sb-lead">
           <h3>Bring your own launcher.</h3>
           <p>
             A Custom launcher runs every sandboxed command through a script your team maintains. The script
             owns the boundary. Ouijit passes it the worktree, git directories and ports as hints.
           </p>
         </div>
-        <pre class="glass-bevel relative border border-bezel ct-recess sb-code"><code><span class="sb-dim">$</span> ~/.local/bin/team-sandbox -- zsh
-<span class="sb-dim">OUIJIT_SANDBOX_WORKTREE</span>=~/Ouijit/worktrees/horizon/T-119
-<span class="sb-dim">OUIJIT_SANDBOX_GIT_DIR</span>=~/Code/horizon/.git
-<span class="sb-dim">OUIJIT_SANDBOX_HOOK_PORT</span>=52341</code></pre>
+        <pre class="glass-bevel relative border border-bezel ct-recess ct-code sb-code"><code><span class="dim">$</span> ~/.local/bin/team-sandbox -- zsh
+<span class="dim">OUIJIT_SANDBOX_WORKTREE</span>=~/Ouijit/worktrees/horizon/T-119
+<span class="dim">OUIJIT_SANDBOX_GIT_DIR</span>=~/Code/horizon/.git
+<span class="dim">OUIJIT_SANDBOX_HOOK_PORT</span>=52341</code></pre>
       </div>
     </section>
 
@@ -122,12 +122,12 @@ const faqSchema = {
         Set the project's default to Sandbox in Project settings, and every task terminal, hook and script runs
         inside it. Or sandbox one command from any terminal:
       </p>
-      <pre class="glass-bevel relative border border-bezel ct-recess sb-code"><code>ouijit sandbox -- claude --dangerously-skip-permissions</code></pre>
+      <pre class="glass-bevel relative border border-bezel ct-recess ct-code sb-code"><code>ouijit sandbox -- claude --dangerously-skip-permissions</code></pre>
     </section>
 
     <section class="sb-section">
       <h2 class="ct-h2">How it works</h2>
-      <div class="ct-points sb-points">
+      <div class="ct-points ct-points--3 sb-points">
         {points.map(([title, body]) => (
           <p><strong>{title}</strong><Fragment set:html={body} /></p>
         ))}
@@ -139,7 +139,7 @@ const faqSchema = {
       <div class="sb-faq">
         {faqs.map(([q, a]) => (
           <div class="sb-qa">
-            <h3>{q}</h3>
+            <h3 class="ct-h3">{q}</h3>
             <p class="ct-copy">{a}</p>
           </div>
         ))}

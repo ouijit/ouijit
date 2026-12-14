@@ -43,7 +43,7 @@ const faqSchema = {
 
     <section class="ap-section">
       <h2 class="ct-h2">What Ouijit adds</h2>
-      <div class="ct-points ap-points">
+      <div class="ct-points ct-points--3">
         {points.map(([title, body]) => (
           <p><strong>{title}</strong>{body}</p>
         ))}
@@ -54,12 +54,12 @@ const faqSchema = {
       <h2 class="ct-h2">Hooks</h2>
       <div class="ap-step">
         <p class="ct-copy">What the project runs when a task changes status. Set them in project settings, or ask the agent to.</p>
-        <pre class="glass-bevel relative border border-bezel ct-recess ap-code"><code set:html={hooks} /></pre>
+        <pre class="glass-bevel relative border border-bezel ct-recess ct-code ap-code"><code set:html={hooks} /></pre>
       </div>
       {sandboxed && (
         <div class="ap-step">
           <p class="ct-copy">The start hook with its permission checks off, for a project that runs inside the <a href="/sandbox/">sandbox</a>.</p>
-          <pre class="glass-bevel relative border border-bezel ct-recess ap-code"><code>{sandboxed}</code></pre>
+          <pre class="glass-bevel relative border border-bezel ct-recess ct-code ap-code"><code>{sandboxed}</code></pre>
         </div>
       )}
     </section>
@@ -69,7 +69,7 @@ const faqSchema = {
       <div class="ap-faqs">
         {faqs.map(([q, a]) => (
           <div class="ap-faq">
-            <h3>{q}</h3>
+            <h3 class="ct-h3">{q}</h3>
             <p class="ct-copy">{a}</p>
           </div>
         ))}

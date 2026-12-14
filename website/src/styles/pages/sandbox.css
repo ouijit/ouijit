@@ -25,12 +25,6 @@
   margin-top: 20px;
 }
 
-/* marketing.css paints the diagram for the old dark desk; here it takes the
-   page's ink. */
-.sb-page .sandbox-diagram {
-  color: var(--ct-ink);
-}
-
 .sb-boundary {
   position: absolute;
   border-radius: 16px;
@@ -42,30 +36,16 @@
 
 .sb-code {
   margin: 0;
-  overflow: hidden;
-  border-radius: var(--ct-radius);
-  background: var(--ct-surface);
-}
-
-:root[data-theme='dark'] .sb-code {
-  background: oklch(25% 0.004 270);
 }
 
 .sb-code code {
   position: relative;
   z-index: 1;
-  display: block;
   padding: 22px 24px;
-  font-family: var(--font-mono);
+  overflow: visible;
   font-size: 13px;
-  line-height: 1.65;
-  color: var(--ct-ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.sb-dim {
-  color: var(--ct-faint);
 }
 
 /* ─── Screen-and-copy rows ────────────────────────────────────────── */
@@ -88,18 +68,6 @@
   order: 2;
 }
 
-.sb-lead h3,
-.sb-lead p {
-  display: inline;
-  margin: 0;
-  font: inherit;
-}
-
-.sb-lead h3 {
-  font-weight: 500;
-  color: var(--ct-ink);
-}
-
 /* ─── Sections ────────────────────────────────────────────────────── */
 
 .sb-section {
@@ -118,24 +86,8 @@
   margin-bottom: 28px;
 }
 
-.ct-points.sb-points {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  max-width: none;
-}
-
 .ct-points.sb-points p {
   font-size: 15px;
-}
-
-.sb-points strong {
-  margin-bottom: 4px;
-}
-
-.sb-points a {
-  color: var(--ct-ink);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--ct-ink) 30%, transparent);
-  text-underline-offset: 3px;
 }
 
 .sb-faq {
@@ -143,15 +95,6 @@
   flex-direction: column;
   gap: 32px;
   max-width: 700px;
-}
-
-.sb-qa h3 {
-  margin: 0 0 6px;
-  font-size: 17px;
-  font-weight: 500;
-  line-height: 1.3;
-  letter-spacing: -0.015em;
-  color: var(--ct-ink);
 }
 
 .sb-section .ct-actions {

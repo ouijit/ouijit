@@ -15,16 +15,6 @@ interface Puck {
 
 const COLUMNS: { status: TaskStatus; label: string; pucks: Puck[] }[] = [
   {
-    status: 'todo',
-    label: 'To Do',
-    pucks: [
-      { n: 16, name: 'Bump Electron to 46', activity: 'Queued', status: 'ready' },
-      { n: 17, name: 'Add a trash retention setting', activity: 'Queued', status: 'ready' },
-      { n: 18, name: 'Zoom In does nothing on Linux', activity: 'From issue #412', status: 'ready' },
-      { n: 19, name: 'Copy a chat as Markdown', activity: 'Queued', status: 'ready' },
-    ],
-  },
-  {
     status: 'in_progress',
     label: 'In Progress',
     pucks: [
@@ -82,24 +72,22 @@ function card(p: Puck, status: TaskStatus, activity = p.activity, dot = p.status
  * The board as a plane of pucks for the macro shot. Rendered on the server, so
  * the copies the depth of field stacks are the same markup frame for frame.
  */
-export function PuckBoard({ columns = [1, 2] }: { columns?: number[] }) {
+export function PuckBoard() {
   return (
     <div className="ct-puck-board">
-      {columns
-        .map((i) => COLUMNS[i])
-        .map((col) => (
-          <KanbanColumnView key={col.status} status={col.status} label={col.label} count={col.pucks.length}>
-            {col.pucks.map((p) => (
-              <div
-                key={p.n}
-                className={`glass-bevel relative border border-bezel ct-puck${p.accent ? ' ct-puck--accent' : ''}${p.then ? ' ct-puck--turn' : ''}`}
-              >
-                {card(p, col.status)}
-                {p.then && <div className="ct-puck-then">{card(p, col.status, p.then.activity, p.then.status)}</div>}
-              </div>
-            ))}
-          </KanbanColumnView>
-        ))}
+      {COLUMNS.map((col) => (
+        <KanbanColumnView key={col.status} status={col.status} label={col.label} count={col.pucks.length}>
+          {col.pucks.map((p) => (
+            <div
+              key={p.n}
+              className={`glass-bevel relative border border-bezel ct-puck${p.accent ? ' ct-puck--accent' : ''}${p.then ? ' ct-puck--turn' : ''}`}
+            >
+              {card(p, col.status)}
+              {p.then && <div className="ct-puck-then">{card(p, col.status, p.then.activity, p.then.status)}</div>}
+            </div>
+          ))}
+        </KanbanColumnView>
+      ))}
     </div>
   );
 }

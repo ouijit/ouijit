@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChatView } from '../../../ouijit-ui/components/chat/ChatView';
 import type { ChatFixtureNode, FollowedFixture } from '../../../ouijit-ui/components/chat/types';
 import {
@@ -14,18 +14,7 @@ import {
   PROJECT,
   nameOf,
 } from '../../demo/heroStories';
-
-/** The app's floating panel: bevelled glass on terminal-bg. */
-function Panel({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return (
-    <div
-      className={`glass-bevel relative flex flex-col rounded-[14px] border border-bezel-panel overflow-hidden ${className}`}
-      style={{ background: 'var(--color-terminal-bg)', boxShadow: 'var(--shadow-panel)' }}
-    >
-      {children}
-    </div>
-  );
-}
+import { FloatingPanel } from '../../demo/MockPanels';
 
 /* ─── Follow: Chat with the work it is following ─────────────────── */
 
@@ -123,7 +112,7 @@ export function FollowScene() {
   });
 
   return (
-    <Panel className="ct-follow-panel">
+    <FloatingPanel className="flex flex-col ct-follow-panel">
       {/* A real box, so it is its own layer under the card's bevel: the chat's top fade is z-10 and would cover the lit rim. */}
       <div ref={root} className="flex-1 min-h-0 flex flex-col">
         <ChatView
@@ -138,6 +127,6 @@ export function FollowScene() {
           After the chat in the DOM and on the bevel's own layer or below, so the lit rim stays on top. */}
       <div className="ct-follow-fade" />
       <div className="ct-follow-title text-text-primary">{CHAT_TITLE}</div>
-    </Panel>
+    </FloatingPanel>
   );
 }

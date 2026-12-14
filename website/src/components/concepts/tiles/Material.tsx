@@ -1,15 +1,14 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 interface SlabProps {
   /** Thickness in px, drawn as the slab's side. */
-  depth?: number;
+  depth: number;
   /** Which way the side shows, in the slab's own plane: [x, y] per px of depth. */
   side?: [number, number];
-  radius?: number | string;
+  radius: number | string;
   /** The shadow cast on the backdrop: [x, y, blur] in px. */
-  cast?: [number, number, number];
-  className?: string;
-  style?: CSSProperties;
+  cast: [number, number, number];
+  className: string;
   children?: ReactNode;
 }
 
@@ -18,15 +17,7 @@ interface SlabProps {
  * side stacked under it a pixel at a time, and the shadow it throws. The
  * plate's camera, not this, decides how much of the side the eye sees.
  */
-export function Slab({
-  depth = 8,
-  side = [0, 1],
-  radius = 18,
-  cast = [0, 36, 60],
-  className = '',
-  style,
-  children,
-}: SlabProps) {
+export function Slab({ depth, side = [0.4, 1], radius, cast, className, children }: SlabProps) {
   const [sx, sy] = side;
   const edges = Array.from({ length: depth }, (_, i) => {
     const d = i + 1;
@@ -39,7 +30,7 @@ export function Slab({
   return (
     <div
       className={`ct-slab ${className}`}
-      style={{ borderRadius: radius, boxShadow: [...edges, contact, thrown, far].join(', '), ...style }}
+      style={{ borderRadius: radius, boxShadow: [...edges, contact, thrown, far].join(', ') }}
     >
       {children}
       <span className="ct-sheen" style={{ borderRadius: radius }} aria-hidden="true" />

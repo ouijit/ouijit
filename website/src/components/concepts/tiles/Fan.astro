@@ -2,6 +2,7 @@
 import linearSvg from '../../../../public/assets/trackers/linear.svg?raw';
 import githubSvg from '../../../../public/assets/trackers/github.svg?raw';
 import { StatusDot } from '../../../ouijit-ui/components/terminal/StatusDot';
+import { inner } from '../../site/downloads';
 
 /* The agents a task can run, below the sources in the same column, all
    six evenly spaced. k scales each mark's artwork, which sits small in its
@@ -56,10 +57,10 @@ const stays = (cols: number) => [
 
 /* Where tasks come from: icons in a lane left of the field, at these rows. */
 const SOURCES = [
-  { key: 'linear', y: 0.65, svg: linearSvg, view: '0 0 24 24' },
-  { key: 'github', y: 2.39, svg: githubSvg, view: '0 0 24 24' },
+  { key: 'linear', y: 0.65, svg: linearSvg },
+  { key: 'github', y: 2.39, svg: githubSvg },
 ];
-const innerSvg = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)![1].replace(/<title>[\s\S]*?<\/title>|<style>[\s\S]*?<\/style>/g, '');
+const innerSvg = (raw: string) => inner(raw).replace(/<title>[\s\S]*?<\/title>|<style>[\s\S]*?<\/style>/g, '');
 
 const cells = [];
 for (let r = 0; r < ROWS; r++) {
@@ -93,7 +94,7 @@ for (let r = 0; r < ROWS; r++) {
   </div>
   <div class="ct-fan-stage" aria-hidden="true">
     {SOURCES.map((src) => (
-      <svg class="ct-fan-source" data-source={src.key} style={`--y: ${src.y}`} viewBox={src.view} fill="currentColor" set:html={innerSvg(src.svg)} />
+      <svg class="ct-fan-source" data-source={src.key} style={`--y: ${src.y}`} viewBox="0 0 24 24" fill="currentColor" set:html={innerSvg(src.svg)} />
     ))}
     {AGENTS.map((a) => (
       <span class="ct-fan-agent" data-agent={a.name} style={`--y: ${a.y}; --k: ${a.k}; --logo: url(${a.logo})`}></span>
@@ -126,7 +127,6 @@ for (let r = 0; r < ROWS; r++) {
   const CALM_GAP = [4000, 2500];
   const BUSY_FLYING = 3;
   const CALM_FLYING = 1;
-  const FIRST_KICK = 0;
   /* How far ahead of a dot's arrival its streak is planned, in ms. */
   const LEAD = [1500, 2100];
   const HOP = 260;
@@ -156,8 +156,7 @@ for (let r = 0; r < ROWS; r++) {
   const KICK_THINK = [3, 3];
   const ORBIT = 0.9;
 
-  function restart(dot: HTMLElement, random: () => number): number {
-    const at = parseFloat(dot.style.getPropertyValue('--at'));
+  function restart(dot: HTMLElement, at: number, random: () => number): number {
     const setup = KICK_SETUP[0] + random() * KICK_SETUP[1];
     const think = KICK_THINK[0] + random() * KICK_THINK[1];
     dot.style.setProperty('--setup', `${setup.toFixed(2)}s`);
@@ -217,6 +216,7 @@ for (let r = 0; r < ROWS; r++) {
     const sources = [...tile.querySelectorAll('[data-source]')];
     const agents = [...tile.querySelectorAll('[data-agent]')];
     const dots = [...tile.querySelectorAll<HTMLElement>('.ct-fan-dot')];
+    const arrivals = new Map(dots.map((d) => [d, parseFloat(d.style.getPropertyValue('--at'))]));
     const random = seeded(0x0f1a);
     const still = matchMedia('(prefers-reduced-motion: reduce)');
     let timer = 0;
@@ -235,11 +235,15 @@ for (let r = 0; r < ROWS; r++) {
     };
 
     const kick = () => {
-      const { gap, busy } = pace(performance.now() - playingSince);
       const elapsed = performance.now() - playingSince;
-      const due = (d: HTMLElement) => parseFloat(d.style.getPropertyValue('--at')) * 1000 - elapsed;
+      const { gap, busy } = pace(elapsed);
+      const due = (d: HTMLElement) => arrivals.get(d)! * 1000 - elapsed;
       /* Filling: dots about to arrive. Full: settled ones. */
-      const arriving = dots.filter((d) => !busyDots.has(d) && d.offsetParent !== null && due(d) >= LEAD[0] && due(d) <= LEAD[1]);
+      const arriving = dots.filter((d) => {
+        if (busyDots.has(d)) return false;
+        const t = due(d);
+        return t >= LEAD[0] && t <= LEAD[1] && d.offsetParent !== null;
+      });
       const pool = arriving.length
         ? arriving
         : busy
@@ -260,7 +264,7 @@ for (let r = 0; r < ROWS; r++) {
               flying--;
               /* A fresh task runs its own sequence; a settled one starts over. */
               if (fresh) return;
-              window.setTimeout(() => busyDots.delete(dot), restart(dot, random));
+              window.setTimeout(() => busyDots.delete(dot), restart(dot, arrivals.get(dot)!, random));
             }),
           );
         if (fresh) {
@@ -281,7 +285,7 @@ for (let r = 0; r < ROWS; r++) {
     const update = () => {
       const on = tile.classList.contains('is-live') && playingSince && !document.hidden && !still.matches;
       if (!on) clearTimeout(timer);
-      else schedule(Math.max(BUSY_GAP[0], FIRST_KICK - (performance.now() - playingSince)));
+      else schedule(BUSY_GAP[0]);
     };
 
     new IntersectionObserver(

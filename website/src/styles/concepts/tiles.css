@@ -4,15 +4,9 @@
 
 .ct-hero-copy {
   height: clamp(640px, calc(100vh - 2 * var(--ct-gap)), 980px);
-}
-
-.ct-hero-copy {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-}
-
-.ct-hero-copy {
   container-type: inline-size;
 }
 
@@ -76,10 +70,7 @@
   user-select: none;
 }
 
-/* One camera for both copies: they differ only in blur and mask. Each copy
-   is kept as one compositor layer: left to the page's own tiling, a blurred
-   or masked copy can be redrawn a strip at a time when it scrolls back into
-   view, and a strip that has not caught up shows as a band. */
+/* One camera for both copies: they differ only in blur and mask. */
 .ct-dof {
   position: absolute;
   inset: 0;
@@ -211,6 +202,9 @@
     0 6px 0 #0c0c0d,
     0 8px 6px rgba(0, 0, 0, 0.6),
     0 22px 34px rgba(0, 0, 0, 0.55);
+  /* Finished dots go to the frame's grays, leaving the app's own colors to
+     work in progress and the card waiting on you. */
+  --color-status-ready: #8e8e94;
 }
 
 .ct-puck > *,
@@ -259,12 +253,6 @@
 .ct-puck .kanban-card > .flex-col > div > span:first-child {
   opacity: 0 !important;
   width: 4px;
-}
-
-/* Finished dots go to the frame's grays, leaving the app's own colors to
-   work in progress and the card waiting on you. */
-.ct-puck {
-  --color-status-ready: #8e8e94;
 }
 
 .ct-puck--accent {
@@ -455,29 +443,13 @@
 
 /* ─── Follow / Review media ───────────────────────────────────────── */
 
-/* The whole chat sits inside the tile on the hero's iris wash (its M light):
-   the same violet, blue and cyan, with the same indigo shading. */
 .ct-follow {
   padding: 0;
   min-height: 880px;
-  --follow-wash: oklch(80% 0.13 295), oklch(78% 0.12 250), oklch(83% 0.11 190);
-  --follow-light:
-    linear-gradient(180deg, rgba(14, 16, 48, 0.28) 0%, transparent 34%),
-    radial-gradient(
-      120% 95% at 20% 90%,
-      rgba(235, 244, 255, 0.12) 0%,
-      transparent 45%,
-      rgba(12, 16, 44, 0.16) 85%,
-      rgba(12, 16, 44, 0.3) 100%
-    );
-}
-
-:root[data-theme='dark'] .ct-follow {
-  --follow-wash: oklch(40% 0.09 295), oklch(39% 0.09 250), oklch(42% 0.08 190);
 }
 
 .ct-recess.ct-wall.ct-follow {
-  background-image: var(--follow-light), linear-gradient(160deg, var(--follow-wash));
+  background-image: var(--ct-iris-light), linear-gradient(160deg, var(--ct-iris));
   background-size: auto;
 }
 
@@ -764,8 +736,7 @@
   color: color-mix(in srgb, var(--color-ink) 55%, transparent);
 }
 
-.ct-lens-bar svg,
-.ct-part-head svg {
+.ct-lens-bar svg {
   width: 15px;
   height: 15px;
   flex-shrink: 0;
@@ -775,6 +746,7 @@
 .ct-part-head svg {
   width: 11px;
   height: 11px;
+  flex-shrink: 0;
   opacity: 0.6;
 }
 
@@ -1039,26 +1011,14 @@
 }
 
 .ct-cli-links {
-  grid-column: 1;
-  margin-top: 22px;
+  margin-top: 28px;
 }
 
 /* ─── Agents know Ouijit: a phrasebook ───────────────────────────── */
 
-/* Every row is one thing you can ask for: what you say, what the agent runs,
-   and the piece of the app that answers. All of it is on screen at once. */
-/* A raised card like the text tiles, with the card's own padding on every side. */
-.ct-bridge-tile {
-  padding: var(--ct-pad);
-}
-
 .ct-bridge-lede {
   margin: 0 0 44px;
   max-width: 34em;
-}
-
-.ct-bridge-tile .ct-cli-links {
-  margin-top: 28px;
 }
 
 .ct-phrase {
@@ -1146,15 +1106,6 @@
 }
 
 /* ─── Narrow ──────────────────────────────────────────────────────── */
-
-@media (max-width: 1100px) {
-  /* A screen beside its copy needs room: below this the pair stacks, so the
-     Follow window and the Review plate always get the full width. */
-  .ct-follow,
-  .ct-review-plate {
-    grid-column: span 12;
-  }
-}
 
 @media (max-width: 760px) {
   .ct-hero-copy {

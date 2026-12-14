@@ -1,18 +1,9 @@
 @media (max-width: 760px) {
-  .sandbox-vars thead,
-  .sandbox-vars tbody,
-  .sandbox-vars tr,
-  .sandbox-vars th,
-  .sandbox-vars td {
+  .sandbox-vars :is(thead, th) {
     display: block;
   }
 
-  .sandbox-vars tr {
-    padding: 12px 0;
-    border-bottom: 1px solid rgb(var(--ct-shade) / calc(0.12 * var(--ct-sa)));
-  }
-
-  .ct-prose .sandbox-vars :is(th, td) {
+  .ct-prose .sandbox-vars th {
     padding: 0;
     border: 0;
   }

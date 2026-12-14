@@ -14,6 +14,22 @@
   --ct-gray: #69645d;
   --ct-faint: #a39d94;
   --ct-quiet: rgb(var(--ct-shade) / 0.07);
+  --ct-rule: rgb(var(--ct-shade) / calc(0.12 * var(--ct-sa)));
+  --ct-raised: var(--ct-surface);
+  --ct-lift:
+    0 1.4px 2.8px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
+    4.2px 8.4px 22.4px -4.2px rgb(var(--ct-shade) / calc(0.2 * var(--ct-sa)));
+  --ct-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 1.4 -0.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --ct-iris: oklch(80% 0.13 295), oklch(78% 0.12 250), oklch(83% 0.11 190);
+  --ct-iris-light:
+    linear-gradient(180deg, rgba(14, 16, 48, 0.28) 0%, transparent 34%),
+    radial-gradient(
+      120% 95% at 20% 90%,
+      rgba(235, 244, 255, 0.12) 0%,
+      transparent 45%,
+      rgba(12, 16, 44, 0.16) 85%,
+      rgba(12, 16, 44, 0.3) 100%
+    );
   --ct-gap: 18px;
   --ct-radius: 14px;
   --ct-pad: 64px;
@@ -29,10 +45,11 @@
   --ct-gray: #9c9ba0;
   --ct-faint: #6a6a6f;
   --ct-quiet: rgba(255, 255, 255, 0.07);
+  --ct-raised: oklch(25% 0.004 270);
+  --ct-iris: oklch(40% 0.09 295), oklch(39% 0.09 250), oklch(42% 0.08 190);
 }
 
-/* Only on a page in this skin: the legacy pages load this file too. */
-html:where(:has(> body.ct-body)) {
+html {
   background: var(--ct-surface) var(--ct-grain) 0 0 / 160px;
   color-scheme: light dark;
   scroll-behavior: smooth;
@@ -57,7 +74,9 @@ body.ct-body {
   -webkit-font-smoothing: antialiased;
 }
 
-.ct-body a {
+/* As specific as the app's own `.app-markdown a`, which it has to beat, and
+   no more, so a pill's color still wins. */
+:where(.ct-body) a:not(.ct-pill) {
   color: inherit;
   text-decoration: none;
 }
@@ -252,14 +271,11 @@ body.ct-body {
   opacity: 0.55;
 }
 
-:root {
-  --ct-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 1.4 -0.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
 /* ─── Type ────────────────────────────────────────────────────────── */
 
 .ct-h1,
-.ct-h2 {
+.ct-h2,
+.ct-prose h1 {
   margin: 0;
   font-family: inherit;
   font-size: 32px;
@@ -273,6 +289,15 @@ body.ct-body {
 .ct-h2 span {
   display: block;
   color: var(--ct-gray);
+}
+
+.ct-h3 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--ct-ink);
 }
 
 .ct-copy {
@@ -289,13 +314,17 @@ body.ct-body {
   color: var(--ct-ink);
 }
 
-.ct-copy--lg {
+.ct-copy--lg,
+.ct-prose .lead {
   font-size: 19px;
   line-height: 1.42;
   letter-spacing: -0.018em;
 }
 
-.ct-copy a {
+.ct-copy a,
+.ct-fine a,
+.ct-prose a,
+.ct-points a {
   color: var(--ct-ink);
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--ct-ink) 30%, transparent);
@@ -324,12 +353,12 @@ body.ct-body {
   height: 42px;
   padding: 0 19px;
   border-radius: var(--ct-radius);
-  background-color: var(--ct-surface);
+  background-color: var(--ct-raised);
   font-size: 16px;
   font-weight: 500;
   letter-spacing: -0.015em;
   white-space: nowrap;
-  color: var(--ct-ink) !important;
+  color: var(--ct-ink);
   box-shadow:
     0 1px 2px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
     3px 6px 16px -3px rgb(var(--ct-shade) / calc(0.22 * var(--ct-sa))),
@@ -337,10 +366,6 @@ body.ct-body {
   transition:
     box-shadow 120ms ease,
     transform 120ms ease;
-}
-
-:root[data-theme='dark'] .ct-pill:not(.ct-pill--ink) {
-  background-color: oklch(25% 0.004 270);
 }
 
 .ct-pill:active {
@@ -357,7 +382,7 @@ body.ct-body {
 
 .ct-pill--ink {
   background-color: var(--color-accent);
-  color: var(--color-accent-ink) !important;
+  color: var(--color-accent-ink);
 }
 
 .ct-pill--ink:active {
@@ -366,8 +391,6 @@ body.ct-body {
     0 0 1px rgb(var(--ct-shade) / 0.2);
 }
 
-/* The light bevel's white rim and faint black border are for neutral cards;
-   on the accent they read as a white ring inside a muddy line. */
 /* Its lip and the shade under it in its own blue: the neutral bevel's
    faint blacks vanish on a saturated face. */
 :root[data-theme='light'] .ct-pill--ink {
@@ -402,9 +425,7 @@ body.ct-body {
 
 .ct-recess,
 .ct-badge-shadow {
-  box-shadow:
-    0 1.4px 2.8px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
-    4.2px 8.4px 22.4px -4.2px rgb(var(--ct-shade) / calc(0.2 * var(--ct-sa)));
+  box-shadow: var(--ct-lift);
 }
 
 /* The icon as a card of its own shape. The PNG's squircle fills 623 of its
@@ -502,13 +523,6 @@ body.ct-body {
   max-width: 24em;
 }
 
-.ct-fine a {
-  color: var(--ct-ink);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--ct-ink) 30%, transparent);
-  text-underline-offset: 3px;
-}
-
 /* ─── Text tiles ──────────────────────────────────────────────────── */
 
 .ct-text {
@@ -542,6 +556,27 @@ body.ct-body {
 
 .ct-points strong {
   display: block;
+  font-weight: 500;
+  color: var(--ct-ink);
+}
+
+.ct-points--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: none;
+}
+
+.ct-points--3 strong {
+  margin-bottom: 4px;
+}
+
+.ct-lead > * {
+  display: inline;
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.ct-lead > :first-child {
   font-weight: 500;
   color: var(--ct-ink);
 }
@@ -657,11 +692,6 @@ body.ct-body {
 
 .ct-prose h1 {
   margin: 0 0 18px;
-  font-size: 32px;
-  font-weight: 500;
-  line-height: 1.1;
-  letter-spacing: -0.028em;
-  color: var(--ct-ink);
 }
 
 .ct-prose h2 {
@@ -701,9 +731,6 @@ body.ct-body {
 
 .ct-prose .lead {
   margin-bottom: 40px;
-  font-size: 19px;
-  line-height: 1.42;
-  letter-spacing: -0.018em;
 }
 
 .ct-prose ul,
@@ -730,13 +757,6 @@ body.ct-body {
 .ct-prose strong {
   font-weight: 500;
   color: var(--ct-ink);
-}
-
-.ct-prose a {
-  color: var(--ct-ink);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--ct-ink) 30%, transparent);
-  text-underline-offset: 3px;
 }
 
 .ct-prose a:hover {
@@ -772,33 +792,31 @@ body.ct-body {
 }
 
 /* Code is a screen: a lifted card, like the product shots. */
+.ct-code,
 .ct-prose pre {
   position: relative;
   margin: 0 0 22px;
   border: 1px solid var(--color-bezel);
   border-radius: var(--ct-radius);
-  background: var(--ct-surface);
+  background: var(--ct-raised);
   overflow: hidden;
-  box-shadow:
-    0 1.4px 2.8px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
-    4.2px 8.4px 22.4px -4.2px rgb(var(--ct-shade) / calc(0.2 * var(--ct-sa)));
+  box-shadow: var(--ct-lift);
 }
 
-:root[data-theme='dark'] .ct-prose pre {
-  background: oklch(25% 0.004 270);
-}
-
+.ct-code code,
 .ct-prose pre code {
   display: block;
   padding: 18px 20px;
   overflow-x: auto;
   background: none;
   border-radius: 0;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 1.65;
   color: var(--ct-ink);
 }
 
+.ct-code .dim,
 .ct-prose pre .dim {
   color: var(--ct-faint);
 }
@@ -813,7 +831,7 @@ body.ct-body {
 .ct-prose th,
 .ct-prose td {
   padding: 9px 14px 9px 0;
-  border-bottom: 1px solid rgb(var(--ct-shade) / calc(0.12 * var(--ct-sa)));
+  border-bottom: 1px solid var(--ct-rule);
   text-align: left;
   vertical-align: top;
 }
@@ -920,15 +938,11 @@ body.ct-body {
   min-width: 190px;
   padding: 6px;
   border-radius: var(--ct-radius);
-  background: var(--ct-surface);
+  background: var(--ct-raised);
   font-size: 14px;
   box-shadow:
     0 1px 2px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
     3px 6px 16px -3px rgb(var(--ct-shade) / calc(0.22 * var(--ct-sa)));
-}
-
-:root[data-theme='dark'] .ct-docs-menu {
-  background: oklch(25% 0.004 270);
 }
 
 .ct-docs-menu[hidden] {
@@ -953,7 +967,7 @@ body.ct-body {
   max-width: 700px;
   margin-top: 72px;
   padding-top: 22px;
-  border-top: 1px solid rgb(var(--ct-shade) / calc(0.12 * var(--ct-sa)));
+  border-top: 1px solid var(--ct-rule);
   font-size: 14px;
   color: var(--ct-gray);
 }
@@ -970,13 +984,11 @@ body.ct-body {
   }
   .ct-span-4,
   .ct-span-5,
-  .ct-span-6,
   .ct-span-7,
   .ct-span-8 {
-    grid-column: span 6;
+    grid-column: span 12;
   }
   .ct-text {
-    grid-column: span 12;
     min-height: 0;
     padding-block: 72px;
   }
@@ -998,7 +1010,7 @@ body.ct-body {
     gap: 22px 18px;
     margin-bottom: 40px;
     padding-bottom: 28px;
-    border-bottom: 1px solid rgb(var(--ct-shade) / calc(0.12 * var(--ct-sa)));
+    border-bottom: 1px solid var(--ct-rule);
   }
   .ct-docs-side > div + div {
     margin-top: 0;
@@ -1010,7 +1022,7 @@ body.ct-body {
     --ct-pad: 26px;
   }
   .ct-grid > * {
-    grid-column: span 12 !important;
+    grid-column: span 12;
   }
   .ct-bar {
     padding: 0 18px;
@@ -1018,7 +1030,8 @@ body.ct-body {
   .ct-bar nav a:not(.ct-bar-download) {
     display: none;
   }
-  .ct-copy--lg {
+  .ct-copy--lg,
+  .ct-prose .lead {
     font-size: 17px;
   }
   .ct-text {
@@ -1046,12 +1059,20 @@ body.ct-body {
   .ct-page {
     padding-top: 104px;
   }
-  .ct-prose .lead {
-    font-size: 17px;
-  }
   /* A table is the one block that cannot reflow; it scrolls itself. */
   .ct-prose table {
     display: block;
     overflow-x: auto;
+  }
+  table.ct-stack :is(tbody, tr, td) {
+    display: block;
+  }
+  table.ct-stack tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--ct-rule);
+  }
+  .ct-prose table.ct-stack td {
+    padding: 0;
+    border: 0;
   }
 }
