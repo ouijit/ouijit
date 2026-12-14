@@ -10,12 +10,16 @@ import {
 import { ChatTurns } from '../../../ouijit-ui/components/chat/ChatTurns';
 import type { ChatFixtureNode } from '../../../ouijit-ui/components/chat/types';
 import { KanbanBadgeView } from '../../../ouijit-ui/components/kanban/KanbanBadgeView';
-import { KanbanCardView } from '../../../ouijit-ui/components/kanban/KanbanCardView';
-import { KanbanColumnView } from '../../../ouijit-ui/components/kanban/KanbanColumnView';
-import { DEFAULT_DISPLAY_STATE } from '../../../ouijit-ui/terminalDisplay';
-import type { TaskStatus, TaskWithWorkspace } from '../../../ouijit-ui/types';
-import { FloatingPanel, MockTabbedPanel, PlanBody, PreviewBody, type PanelTabFixture } from '../../demo/MockPanels';
-import { CHAT_TITLE, PLAN, PREVIEW, HERO_NUMBERS, nameOf } from '../../demo/heroStories';
+import { TerminalHeaderView, TerminalHeaderName } from '../../../ouijit-ui/components/terminal/TerminalHeaderView';
+import {
+  FloatingPanel,
+  MockTabbedPanel,
+  PlanBody,
+  PreviewBody,
+  ShellBody,
+  type PanelTabFixture,
+} from '../../demo/MockPanels';
+import { CHAT_TITLE, PLAN, PREVIEW, RELEASE, nameOf } from '../../demo/heroStories';
 
 /**
  * An agent in Ouijit knows the app. Three asks, each reaching further than the
@@ -70,207 +74,191 @@ const PAGE_TAB: PanelTabFixture = {
 };
 /* ─── The standing order: a loop that never finishes ──────────────── */
 
-/* The board the order keeps moving. Each turn takes the two tasks that have
-   finished: their tests run, the one that fails is sent back, the one that
-   passes moves to review, and the next task starts. The task sent back is
-   first in line next turn, fixed. Five commands, top to bottom, then round
-   again; the backlog refills, so it never ends. */
-const BACKLOG = [
-  'Keep folded hunks folded between visits',
-  'Render images in markdown panels',
-  'Pass codex subcommands through the wrapper',
-  'Support OSC 8 links in terminals',
-  'Fix NaN mouse reports from Ouijit links',
-  'Bump the bundled nono',
+/* Each turn is one finished task, on its own card: a panel opens and runs the
+   tests, they fail and the output goes back to the task's agent, the tests run
+   again and pass, the page opens in a browser tab, and the task moves to
+   review. Five commands, top to bottom, then the next task; the list comes
+   round again, so it never ends. */
+interface LoopTask {
+  name: string;
+  done: string;
+  url: string;
+  frame: string;
+  title: string;
+  fails: number;
+  file: string;
+}
+const LOOP_TASKS: LoopTask[] = [
+  {
+    name: nameOf(RELEASE),
+    done: 'The 1.12 page is written, with every release note linked.',
+    url: 'localhost:4321/1.12',
+    frame: PREVIEW.frame,
+    title: PREVIEW.title,
+    fails: 2,
+    file: 'src/content/links.test.ts',
+  },
+  {
+    name: 'Add 1.12 to the changelog',
+    done: 'The 1.12 entry is in, above 1.11.4.',
+    url: 'localhost:4321/changelog',
+    frame: '/changelog/',
+    title: 'Changelog',
+    fails: 1,
+    file: 'src/pages/changelog.test.ts',
+  },
+  {
+    name: 'Document the chat hooks',
+    done: 'The hooks page now covers chat hooks, with an example of each.',
+    url: 'localhost:4321/docs/hooks',
+    frame: '/docs/hooks/',
+    title: 'Hooks',
+    fails: 3,
+    file: 'src/content/docs.test.ts',
+  },
 ];
-const EARLIER: Record<number, string> = { 11: 'Bump nono to 0.83', 12: 'Cut cold start time' };
-const FIRST_NEW = Math.max(...HERO_NUMBERS) + 1;
-const taskName = (n: number) => EARLIER[n] ?? (n < FIRST_NEW ? nameOf(n) : BACKLOG[(n - FIRST_NEW) % BACKLOG.length]);
-const WORK = ['Editing the service', 'Reading the failing test', 'Writing the test', 'Running the linter'];
-const FAILS = [2, 3, 2, 4];
+const FIRST_LOOP = RELEASE;
 
-type Note = { text: string; status: 'thinking' | 'ready' };
 interface Loop {
-  todo: number[];
-  doing: number[];
-  review: number[];
-  /** How many tasks the loop has moved to review, on top of the two there at the start. */
-  moved: number;
+  /** Tasks done so far; the one on the card is FIRST_LOOP + turn. */
+  turn: number;
   /** 0 rests; 1 to 5 is the command being run. */
   phase: number;
-  turn: number;
-  /** This turn's two tasks: the one that passes and the one that fails. */
-  pass: number;
-  fail: number;
-  next: number;
-  notes: Record<number, Note>;
 }
-const LOOP_START: Loop = {
-  todo: [16, 17, 18, 19],
-  doing: [13, 14, 15],
-  review: [12, 11],
-  moved: 0,
-  phase: 0,
-  turn: 0,
-  pass: 13,
-  fail: 14,
-  next: 20,
-  notes: {},
-};
-const HOLD = [1500, 1050, 1050, 1400, 1400, 1400];
-const TESTING: Note = { text: 'Running npm test', status: 'thinking' };
+const HOLD = [1500, 3000, 2600, 2800, 2800, 1900];
+const step = (l: Loop): Loop => (l.phase === 5 ? { turn: l.turn + 1, phase: 0 } : { ...l, phase: l.phase + 1 });
 
-function step(l: Loop): Loop {
-  const note = (n: number, v: Note) => ({ ...l.notes, [n]: v });
-  const k = FAILS[l.turn % FAILS.length];
-  switch (l.phase) {
-    case 0:
-      return { ...l, phase: 1, notes: note(l.pass, TESTING) };
-    case 1:
-      return { ...l, phase: 2, notes: note(l.fail, TESTING) };
-    case 2:
-      return { ...l, phase: 3, notes: note(l.fail, { text: `${k} tests fail · sent back`, status: 'ready' }) };
-    case 3:
-      return {
-        ...l,
-        phase: 4,
-        doing: l.doing.filter((n) => n !== l.pass),
-        review: [l.pass, ...l.review].slice(0, 4),
-        moved: l.moved + 1,
-        notes: note(l.pass, { text: '412 tests pass', status: 'ready' }),
-      };
-    case 4:
-      return {
-        ...l,
-        phase: 5,
-        todo: [...l.todo.slice(1), l.next],
-        doing: [...l.doing, l.todo[0]],
-        next: l.next + 1,
-        notes: note(l.todo[0], { text: 'Setting up its worktree', status: 'thinking' }),
-      };
-    default: {
-      const started = l.doing[l.doing.length - 1];
-      const notes = { ...l.notes, [l.fail]: { text: `Fixing ${k} failing tests`, status: 'thinking' as const } };
-      delete notes[started];
-      return { ...l, phase: 0, turn: l.turn + 1, pass: l.doing[0], fail: l.doing[1], notes };
-    }
-  }
-}
-
-/** Runs the loop while the row is on screen; under reduced motion it stays on its first frame. */
+/** Runs the loop while the row is on screen; under reduced motion it holds on the open page. */
 function useLoop(seen: boolean, el: RefObject<HTMLElement | null>): Loop {
-  const [loop, setLoop] = useState(LOOP_START);
+  const [loop, setLoop] = useState<Loop>({ turn: 0, phase: 0 });
   const [onScreen, setOnScreen] = useState(false);
   useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setLoop({ turn: 0, phase: 4 });
     if (!el.current) return;
     const io = new IntersectionObserver(([e]) => setOnScreen(e.isIntersecting));
     io.observe(el.current);
     return () => io.disconnect();
   }, [el]);
   useEffect(() => {
-    if (!seen || !onScreen || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!seen || !onScreen) return;
     const t = window.setTimeout(() => setLoop(step), HOLD[loop.phase]);
     return () => clearTimeout(t);
   }, [seen, onScreen, loop]);
   return loop;
 }
 
-const EASE = 'cubic-bezier(0.3, 0.7, 0.2, 1)';
+/** A test run as the script panel prints it: each line arrives in turn, the verdict last. */
+function TestRun({ task, pass }: { task: LoopTask; pass: boolean }) {
+  const lines: [string, string?][] = [
+    ['$ npm test'],
+    [''],
+    [' ✓ src/pages/routes.test.ts (14)'],
+    pass ? [` ✓ ${task.file} (9)`] : [` ❯ ${task.file} (9 | ${task.fails} failed)`, 'text-diff-removed'],
+    [''],
+    pass
+      ? ['      Tests  23 passed (23)', 'text-diff-added']
+      : [`      Tests  ${task.fails} failed | ${23 - task.fails} passed (23)`, 'text-diff-removed'],
+    ['   Duration  6.41s'],
+  ];
+  return (
+    <ShellBody>
+      {lines.map(([text, tone], n) => (
+        <div key={n} className={`ct-run-line ${tone ?? ''}`} style={{ '--n': n } as CSSProperties}>
+          {text || '\u00a0'}
+        </div>
+      ))}
+    </ShellBody>
+  );
+}
 
-/**
- * The board, drawn at one size and zoomed to fit its column. A card that
- * changes column glides there from where it was, and the cards it leaves
- * close up behind it.
- */
-function LoopBoard({ loop }: { loop: Loop }) {
-  const board = useRef<HTMLDivElement>(null);
-  const zoom = useRef(1);
-  const was = useRef(new Map<string, DOMRect>());
-
+function LoopCard({ loop }: { loop: Loop }) {
+  const card = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const el = board.current;
+    const el = card.current;
     const frame = el?.parentElement;
     if (!el || !frame) return;
-    const fit = () => {
-      zoom.current = Math.min(1.25, frame.clientWidth / parseFloat(getComputedStyle(el).width));
-      el.style.setProperty('--lz', String(zoom.current));
-    };
+    const fit = () =>
+      el.style.setProperty('--lz', String(Math.min(1.2, frame.clientWidth / parseFloat(getComputedStyle(el).width))));
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(frame);
     return () => ro.disconnect();
   }, []);
 
-  useLayoutEffect(() => {
-    const el = board.current;
-    if (!el) return;
-    const before = was.current;
-    const now = new Map<string, DOMRect>();
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    for (const card of el.querySelectorAll<HTMLElement>('[data-task-number]')) {
-      const key = card.dataset.taskNumber!;
-      const rect = card.getBoundingClientRect();
-      now.set(key, rect);
-      const old = before.get(key);
-      if (still || before.size === 0 || rect.width === 0) continue;
-      if (!old || old.width === 0) {
-        card.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, easing: 'ease' });
-        continue;
-      }
-      const dx = (old.left - rect.left) / zoom.current;
-      const dy = (old.top - rect.top) / zoom.current;
-      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
-      const crossing = Math.abs(dx) > 20;
-      card.animate(
-        [
-          { transform: `translate(${dx}px, ${dy}px)`, zIndex: crossing ? 5 : 1 },
-          { transform: 'none', zIndex: crossing ? 5 : 1 },
-        ],
-        { duration: crossing ? 720 : 520, easing: EASE },
-      );
-    }
-    was.current = now;
-  }, [loop.todo, loop.doing, loop.review]);
+  const { phase } = loop;
+  const n = FIRST_LOOP + loop.turn;
+  const task = LOOP_TASKS[loop.turn % LOOP_TASKS.length];
+  const tests = `${task.fails} ${task.fails === 1 ? 'test fails' : 'tests fail'}`;
+  const nodes: ChatFixtureNode[] = [{ kind: 'said', id: 'done', text: task.done }];
+  if (phase >= 2)
+    nodes.push({
+      kind: 'user',
+      id: 'back',
+      text: `${tests}. Output attached.`,
+      from: { name: 'Chat', detail: CHAT_TITLE, chat: true },
+    });
+  if (phase === 2)
+    nodes.push({ kind: 'working', id: 'fixing', phrase: `Fixing ${task.file.split('/').pop()}`, ms: 9_000 });
+  if (phase >= 3) nodes.push({ kind: 'said', id: 'fixed', text: 'Fixed. Ready for another run.' });
 
-  const subject = [0, loop.pass, loop.fail, loop.fail, loop.pass, loop.doing[loop.doing.length - 1]][loop.phase];
-  const card = (n: number, status: TaskStatus) => {
-    const note =
-      loop.notes[n] ?? (status === 'in_progress' ? { text: WORK[n % WORK.length], status: 'thinking' as const } : null);
-    const reviewed = status === 'in_review' ? { text: '412 tests pass', status: 'ready' as const } : null;
-    const line = status === 'todo' ? null : (reviewed ?? note);
-    const task: TaskWithWorkspace = {
-      taskNumber: n,
-      name: taskName(n),
-      status,
-      branch: `t-${n}`,
-      createdAt: '2026-12-08T09:00:00Z',
-    };
-    return (
-      <KanbanCardView
-        key={n}
-        task={task}
-        isSelected={loop.phase > 0 && n === subject}
-        showBadge
-        badge={<KanbanBadgeView taskNumber={n} />}
-        connectedDisplays={
-          line
-            ? [{ ...DEFAULT_DISPLAY_STATE, ptyId: `loop-${n}`, projectPath: '', label: line.text, status: line.status }]
-            : []
-        }
-      />
-    );
-  };
+  const tabs: PanelTabFixture[] = [
+    {
+      key: 'test',
+      icon: 'terminal',
+      title: 'test',
+      body: phase >= 3 ? <TestRun key="pass" task={task} pass /> : <TestRun key="fail" task={task} pass={false} />,
+    },
+  ];
+  if (phase >= 4)
+    tabs.push({
+      key: 'page',
+      icon: 'globe-simple',
+      favicon: PREVIEW.favicon,
+      title: task.title,
+      body: (
+        <PreviewBody
+          fixture={{
+            url: task.url,
+            title: task.title,
+            page: (
+              <iframe
+                title={task.title}
+                src={task.frame}
+                tabIndex={-1}
+                className="absolute top-0 left-0 border-0 origin-top-left"
+                style={{ width: '200%', height: '200%', transform: 'scale(0.5)' }}
+              />
+            ),
+          }}
+        />
+      ),
+    });
+
   return (
-    <div ref={board} className="ct-loop-board">
-      <KanbanColumnView status="todo" label="To Do" count={loop.todo.length + 5}>
-        {loop.todo.map((n) => card(n, 'todo'))}
-      </KanbanColumnView>
-      <KanbanColumnView status="in_progress" label="In Progress" count={loop.doing.length}>
-        {loop.doing.map((n) => card(n, 'in_progress'))}
-      </KanbanColumnView>
-      <KanbanColumnView status="in_review" label="In Review" count={loop.moved + 2}>
-        {loop.review.map((n) => card(n, 'in_review'))}
-      </KanbanColumnView>
+    <div ref={card} className={`ct-loop-card${phase >= 1 ? ' is-open' : ''}`}>
+      {/* Keyed by task, so the next one arrives as a new card. */}
+      <div key={n} className="ct-loop-turn">
+        <TerminalHeaderView
+          status={phase === 2 ? 'thinking' : 'ready'}
+          isActive
+          nameContent={<TerminalHeaderName label={task.name} />}
+        />
+        <div className="relative flex-1 flex flex-row min-h-0 overflow-hidden">
+          <div className="ct-loop-chat">
+            <ChatTurns nodes={nodes} />
+            <div className={`ct-loop-moved${phase === 5 ? ' is-on' : ''}`}>
+              <KanbanBadgeView taskNumber={n} />
+              Moved to In Review
+            </div>
+          </div>
+          <div className="ct-loop-panel">
+            <div className="pane-seam relative w-px shrink-0" />
+            <div className="ct-loop-panel-body">
+              <MockTabbedPanel tabs={tabs} active={phase >= 4 ? 'page' : 'test'} />
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -278,24 +266,24 @@ function LoopBoard({ loop }: { loop: Loop }) {
 function LoopPhrase({ seen, i }: { seen: boolean; i: number }) {
   const row = useRef<HTMLDivElement>(null);
   const loop = useLoop(seen, row);
-  /* The task the last command starts: the head of the backlog until it has moved. */
-  const starting = loop.phase === 5 ? loop.doing[loop.doing.length - 1] : loop.todo[0];
+  const n = FIRST_LOOP + loop.turn;
+  const task = LOOP_TASKS[loop.turn % LOOP_TASKS.length];
   const runs = [
-    `ouijit script run test --task ${loop.pass}`,
-    `ouijit script run test --task ${loop.fail}`,
-    `ouijit chat send T-${loop.fail} "${FAILS[loop.turn % FAILS.length]} tests fail. Output attached."`,
-    `ouijit task set-status ${loop.pass} in_review --run-hook`,
-    `ouijit task start ${starting} --run-hook`,
+    `ouijit panel open script test T-${n}`,
+    `ouijit chat send T-${n} "${task.fails} ${task.fails === 1 ? 'test fails' : 'tests fail'}. Output attached."`,
+    `ouijit panel open script test T-${n}`,
+    `ouijit panel open browser ${task.url} T-${n}`,
+    `ouijit task set-status ${n} in_review --run-hook`,
   ];
   return (
     <div ref={row} className="ct-phrase" style={{ '--i': i } as CSSProperties}>
       <p className="ct-phrase-say">
-        Work through the backlog. When tasks finish, run their tests: send failures back, move the rest to review and
-        start the next one.
+        As each task finishes, run its tests until they pass, sending failures back. Then open its page and move it to
+        review.
       </p>
       <div className="ct-phrase-runs ct-phrase-runs--live">
-        {runs.map((line, n) => (
-          <code key={n} className={n === loop.phase - 1 ? 'is-on' : undefined}>
+        {runs.map((line, k) => (
+          <code key={k} className={k === loop.phase - 1 ? 'is-on' : undefined}>
             {line}
           </code>
         ))}
@@ -303,7 +291,7 @@ function LoopPhrase({ seen, i }: { seen: boolean; i: number }) {
       <div className="ct-phrase-does" inert>
         <FloatingPanel>
           <div className="ct-loop-frame">
-            <LoopBoard loop={loop} />
+            <LoopCard loop={loop} />
           </div>
         </FloatingPanel>
       </div>
