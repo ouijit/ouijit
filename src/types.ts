@@ -1398,7 +1398,7 @@ export interface FailedCloneJob extends CloneJobBase {
   error: string;
   /** git's stderr, for a failure the message alone does not explain. */
   output?: string;
-  /** gh is not signed in where it ran, and GitHub accepted no SSH key from there. */
+  /** On another machine: gh is not signed in there, and GitHub accepted no SSH key from it. */
   noAccess?: boolean;
 }
 

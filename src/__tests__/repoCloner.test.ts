@@ -33,7 +33,7 @@ afterEach(async () => {
 });
 
 /**
- * A signed-in `gh` on PATH that clones from a local repo rather than the network, so the
+ * A `gh` on PATH that clones from a local repo rather than the network, so the
  * real argument construction, streaming and cleanup are what get exercised.
  */
 async function fakeGh(behaviour: { source?: string; stall?: boolean } = {}): Promise<void> {
@@ -53,7 +53,6 @@ async function fakeGh(behaviour: { source?: string; stall?: boolean } = {}): Pro
     [
       '#!/bin/sh',
       'if [ "$1" = "--version" ]; then echo "gh version 2.60.0 (2025-01-01)"; exit 0; fi',
-      'if [ "$1" = "auth" ] && [ "$2" = "status" ]; then exit 0; fi',
       'if [ "$1" = "repo" ] && [ "$2" = "clone" ]; then',
       ...clone,
       'fi',

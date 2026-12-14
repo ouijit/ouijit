@@ -93,9 +93,7 @@ function CloneProgressBar({ job }: { job: CloneJob }) {
 function noAccessMessage(job: FailedCloneJob, machines: MachineInfo[]): string {
   const slug = repoSlug(job.identity);
   const host = machineHostOf(job.projectPath);
-  if (!host) {
-    return `No access to ${slug}: gh is not signed in, and GitHub accepted none of your SSH keys. Run \`gh auth login\` in a terminal, then try again.`;
-  }
+  if (!host) return job.error;
   const machine = machines.find((known) => known.host === host);
   const name = machine?.name ?? host;
   const fix = machine?.forwardAgent

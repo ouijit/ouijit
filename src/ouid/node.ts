@@ -14,9 +14,11 @@ import { payloadBeside } from './machines';
 import { relayedFetch, relayReady } from './linearRelay';
 import { relayLinearThrough } from '../linear/client';
 import { watchSandboxMarker } from '../sandbox/nono/binary';
+import { cloneAsAnotherMachine } from '../repoCloner';
 
 const here = __dirname;
 relayLinearThrough({ fetch: relayedFetch, ready: relayReady });
+cloneAsAnotherMachine();
 const args = parseOuidArgs(process.argv);
 const options = {
   ...args,

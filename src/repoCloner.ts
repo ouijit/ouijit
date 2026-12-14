@@ -1,8 +1,11 @@
 /**
- * `gh repo clone` when gh is signed in — it carries gh's credentials, so a
- * private repo works without the app touching a token. Otherwise git, over
- * SSH first, with the machine's keys or a forwarded agent, then over HTTPS,
- * which still reaches a public repo with no credentials at all.
+ * `gh repo clone` when the CLI is there — it carries gh's credentials, so a
+ * private repo works without the app touching a token — and plain `git clone`
+ * over HTTPS otherwise.
+ *
+ * On another machine, where gh is often there but signed out and the user's
+ * key arrives as a forwarded agent, gh is used only when signed in; otherwise
+ * git goes over SSH first, then HTTPS, which still reaches a public repo.
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -97,9 +100,9 @@ export async function resolveCloneTarget(options: CloneProjectOptions): Promise<
  * hang forever instead of failing. These turn both prompts into an error.
  */
 function cloneEnv(identity: RepoIdentity): NodeJS.ProcessEnv {
-  // On a machine reached over SSH, ouid outlives the login that started it, so
-  // its own SSH_AUTH_SOCK is stale; a forwarded agent is at the session link.
-  const forwarded = sessionAgentSocket();
+  // ouid there outlives the login that started it, so its own SSH_AUTH_SOCK
+  // is stale; a forwarded agent is at the session link.
+  const forwarded = onAnotherMachine ? sessionAgentSocket() : null;
   const agent = forwarded && existsSync(forwarded) ? forwarded : process.env.SSH_AUTH_SOCK;
   return {
     ...ghEnv(identity),
@@ -109,19 +112,36 @@ function cloneEnv(identity: RepoIdentity): NodeJS.ProcessEnv {
   };
 }
 
+let onAnotherMachine = false;
+
+/** Set by the ouid built to run on another machine. */
+export function cloneAsAnotherMachine(): void {
+  onAnotherMachine = true;
+}
+
 type CloneCommand = readonly [command: string, args: string[]];
 
-async function cloneCommands(target: CloneTarget): Promise<{ signedIn: boolean; commands: CloneCommand[] }> {
+async function cloneCommands(target: CloneTarget): Promise<{ viaGh: boolean; commands: CloneCommand[] }> {
   const { identity, stagingPath } = target;
   const { gh } = await currentHealth();
+  if (!onAnotherMachine) {
+    return {
+      viaGh: gh,
+      commands: [
+        gh
+          ? ['gh', ['repo', 'clone', repoSlug(identity), stagingPath, '--', '--progress']]
+          : ['git', ['clone', '--progress', cloneUrl(identity), stagingPath]],
+      ],
+    };
+  }
   if (gh && (await probeGhAuth())) {
     return {
-      signedIn: true,
+      viaGh: true,
       commands: [['gh', ['repo', 'clone', repoSlug(identity), stagingPath, '--', '--progress']]],
     };
   }
   return {
-    signedIn: false,
+    viaGh: false,
     commands: [
       ['git', ['clone', '--progress', sshCloneUrl(identity), stagingPath]],
       ['git', ['clone', '--progress', cloneUrl(identity), stagingPath]],
@@ -182,7 +202,7 @@ export function runClone(target: CloneTarget, onProgress: (progress: CloneProgre
     await fs.mkdir(path.dirname(target.stagingPath), { recursive: true });
     if (canceled) return { status: 'canceled' };
 
-    const { signedIn, commands } = await cloneCommands(target);
+    const { viaGh, commands } = await cloneCommands(target);
 
     const attempt = ([command, args]: CloneCommand) =>
       new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
@@ -245,7 +265,7 @@ export function runClone(target: CloneTarget, onProgress: (progress: CloneProgre
       await abandon();
     }
     if (failure !== null) {
-      if (!signedIn && (REFUSED.test(failure) || NOT_FOUND.test(failure))) {
+      if (onAnotherMachine && !viaGh && (REFUSED.test(failure) || NOT_FOUND.test(failure))) {
         return {
           status: 'failed',
           error: `No access to ${repoSlug(target.identity)}: gh is not signed in, and GitHub accepted no SSH key.`,
