@@ -10,6 +10,7 @@ import log from './log';
 import { setLogger, type Logger } from './logger';
 import { getOuidDir, getOuidSocketPath, setUserDataPath } from './paths';
 import { initUpdater, cleanupUpdater, checkForUpdatesNow } from './updater';
+import { waitForChatsBeforeRestart } from './restartWait';
 import { QUIT_SHEET_KEY, startSessionMenus, totals } from './sessionMenus';
 import { THEME_PREFERENCE_KEY, WINDOW_BACKGROUND_KEY, isWindowBackgroundColor } from './theme/themes';
 import {
@@ -824,7 +825,16 @@ function startApp(): void {
       }
     } else {
       void initUpdater(mainWindow, settings, async () => {
-        quitDecided = true;
+        const go = await waitForChatsBeforeRestart({
+          list: () => invoke('chat:list-live'),
+          interrupt: (id) => invoke('chat:interrupt', id),
+          show: (options) =>
+            mainWindow && !mainWindow.isDestroyed()
+              ? dialog.showMessageBox(mainWindow, options)
+              : dialog.showMessageBox(options),
+        });
+        if (go) quitDecided = true;
+        return go;
       });
     }
 

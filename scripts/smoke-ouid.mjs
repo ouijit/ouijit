@@ -23,6 +23,7 @@ import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { build as esbuild } from 'esbuild';
+import koffi from 'koffi';
 
 const STAY_UP_MS = 1000 * Number(process.argv.find((arg) => arg.startsWith('--seconds='))?.slice(10) ?? 35);
 const ANSWER_TIMEOUT_MS = 30_000;
@@ -76,7 +77,7 @@ function payloadOf(build) {
 }
 
 function versionOf(payload) {
-  const info = path.join(payload, 'Ouijit Server.app', 'Contents', 'Info.plist');
+  const info = path.join(payload, 'Ouijit.app', 'Contents', 'Info.plist');
   return JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', info], { encoding: 'utf8' }))
     .CFBundleVersion;
 }
@@ -287,6 +288,47 @@ function shipIt(target, update) {
   execFileSync('codesign', ['--verify', '--deep', '--strict', target]);
 }
 
+/** The process macOS names in a privacy prompt for `pid`, and keeps its grants under. */
+const responsibleFor = koffi
+  .load('/usr/lib/libSystem.B.dylib')
+  .func('int responsibility_get_pid_responsible_for_pid(int pid)');
+
+function plistOf(file) {
+  return JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', file], { encoding: 'utf8' }));
+}
+
+/** Prompts name the bundle's file and executable, not CFBundleName: every one of them has to read Ouijit. */
+function checkIdentity(installed, client, ptyId) {
+  say('check that its privacy prompts name Ouijit');
+  const executable = installed.program[0];
+  const bundle = path.dirname(path.dirname(path.dirname(executable)));
+  const info = plistOf(path.join(bundle, 'Contents', 'Info.plist'));
+  const names = [path.basename(bundle, '.app'), path.basename(executable), info.CFBundleName, info.CFBundleDisplayName];
+  if (names.some((name) => name !== 'Ouijit')) fail(`it would be named ${names.join(', ')}`);
+  // Its terminals' programs answer to it, so it carries what lets them ask for the microphone and camera.
+  const usage = ['NSMicrophoneUsageDescription', 'NSCameraUsageDescription'].filter((key) => !info[key]);
+  if (usage.length) fail(`its Info.plist has no ${usage.join(', ')}`);
+  const entitlements = execFileSync('codesign', ['-d', '--entitlements', '-', '--xml', bundle], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  const missing = ['com.apple.security.device.audio-input', 'com.apple.security.device.camera'].filter(
+    (key) => !entitlements.includes(key),
+  );
+  if (missing.length) fail(`it is signed without ${missing.join(', ')}`);
+  const holder = Number(
+    execFileSync('pgrep', ['-f', `ouijit-holder.*--${ptyId.split('-').at(-1)}\.sock`], { encoding: 'utf8' }).trim(),
+  );
+  const shell = Number(
+    execFileSync('pgrep', ['-P', String(holder)], { encoding: 'utf8' })
+      .trim()
+      .split('\n')[0],
+  );
+  const answering = [holder, shell].map((pid) => responsibleFor(pid));
+  if (answering.some((pid) => pid !== client.hello.pid))
+    fail(`its terminal answers to ${answering.join(', ')}, not ouid (${client.hello.pid})`);
+}
+
 async function main() {
   const build = locateApp(process.argv.slice(2).find((arg) => !arg.startsWith('--')));
   fs.mkdirSync(userData, { recursive: true });
@@ -311,6 +353,7 @@ async function main() {
   if (!spawned?.success) fail(`pty:spawn: ${JSON.stringify(spawned)}`);
   client.send('pty:write', [spawned.ptyId, `echo ouid-smoke-$((6*7))\r`]);
   await until('the terminal to print', printed(client, spawned.ptyId, TERMINAL_OUTPUT), 15_000);
+  checkIdentity(installed, client, spawned.ptyId);
 
   say('reconnect and take the terminal back');
   client.close();

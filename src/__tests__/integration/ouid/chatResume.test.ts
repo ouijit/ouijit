@@ -49,7 +49,7 @@ describe('a chat cut off by a crash', () => {
 
     const wanted: string[] = [];
     const stop = onChatWanted((id) => wanted.push(id));
-    await recover();
+    await recover(Promise.resolve()).all;
     stop();
 
     expect(chatHost.isLive('pty-worker')).toBe(true);

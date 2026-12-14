@@ -107,7 +107,7 @@ function isLoopbackFeed(value: string): boolean {
   }
 }
 
-function promptRestart(version: string | null, beforeInstall: () => Promise<void>): void {
+function promptRestart(version: string | null, beforeInstall: () => Promise<boolean>): void {
   dialog
     .showMessageBox({
       type: 'info',
@@ -122,7 +122,10 @@ function promptRestart(version: string | null, beforeInstall: () => Promise<void
           : 'Restart to finish updating.',
     })
     .then(({ response }) => {
-      if (response === 0) return beforeInstall().then(() => autoUpdater.quitAndInstall());
+      if (response === 0)
+        return beforeInstall().then((go) => {
+          if (go) autoUpdater.quitAndInstall();
+        });
     })
     .catch((error: unknown) => {
       updaterLog.warn('restart prompt failed', {
@@ -185,7 +188,7 @@ export async function checkForUpdatesNow(window: BrowserWindow | null): Promise<
   if (response === 0) await shell.openExternal(latest.url);
 }
 
-function initMacUpdater(beforeInstall: () => Promise<void>): void {
+function initMacUpdater(beforeInstall: () => Promise<boolean>): void {
   macUpdaterReady = true;
 
   autoUpdater.on('error', (error) => {
@@ -284,11 +287,11 @@ export function _resetForTesting(): void {
   cleanupUpdater();
 }
 
-/** `beforeInstall` runs once the user agrees to restart, and the update installs when it resolves. */
+/** `beforeInstall` runs once the user agrees to restart, and the update installs if it resolves true. */
 export async function initUpdater(
   mainWindow: BrowserWindow,
   settings: AppSettings,
-  beforeInstall: () => Promise<void>,
+  beforeInstall: () => Promise<boolean>,
 ): Promise<void> {
   if (process.env.OUIJIT_DISABLE_UPDATES === '1') {
     updaterLog.info('updates disabled by env var');

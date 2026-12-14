@@ -23,7 +23,7 @@ import { connectSocket } from './wire';
 
 const execFileAsync = promisify(execFile);
 
-const SERVER_EXECUTABLE = path.join('Ouijit Server.app', 'Contents', 'MacOS', 'Ouijit Server');
+const SERVER_EXECUTABLE = path.join('Ouijit.app', 'Contents', 'MacOS', 'Ouijit');
 const RUNTIME = 'shipped';
 const STAGING = '.staging-';
 

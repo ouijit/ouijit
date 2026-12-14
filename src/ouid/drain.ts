@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { chatHost } from '../chat/host';
-import { stillWorking } from '../chat/model';
+import { holdsRestart } from '../chat/model';
 import { getOuidDir } from '../paths';
 import { getLogger } from '../logger';
 
@@ -13,11 +13,10 @@ export function isDraining(): boolean {
   return draining;
 }
 
-/** A turn in progress, or one waiting on an approval, holds a restart: its agent would end with it. */
 function busy(): string[] {
   return chatHost
     .list()
-    .filter((info) => stillWorking(info) || info.status === 'awaiting')
+    .filter(holdsRestart)
     .map((info) => info.id);
 }
 

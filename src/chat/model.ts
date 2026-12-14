@@ -342,3 +342,8 @@ export function parseSlashCommand(text: string, commands: ChatCommand[], agent: 
 export function stillWorking(info: Pick<ChatSessionInfo, 'status' | 'background'>): boolean {
   return info.status === 'running' || (info.background?.length ?? 0) > 0;
 }
+
+/** A turn in progress, or one waiting on an approval, holds a restart: its agent would end with it. */
+export function holdsRestart(info: Pick<ChatSessionInfo, 'status' | 'background'>): boolean {
+  return stillWorking(info) || info.status === 'awaiting';
+}

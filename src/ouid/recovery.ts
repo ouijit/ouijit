@@ -57,16 +57,24 @@ export function stopRecovering(): void {
   stopping = true;
 }
 
-export async function recover(): Promise<void> {
+/**
+ * Terminals whose holders still run come back without waiting on the login
+ * shell's environment; one that has to start again, and every chat, wait for it.
+ */
+export function recover(envLoaded: Promise<unknown>): { terminals: Promise<void>; all: Promise<void> } {
   trackLiveChats();
   trackResumeReports();
-  for (const record of await reattachPtys()) await restartTerminal(record);
-  onPtyLost((record) =>
-    setTimeout(() => {
-      if (!stopping) void restartTerminal(record);
-    }, LOST_DELAY_MS),
-  );
-  await resumeChats();
+  const terminals = (async () => {
+    const lost = await reattachPtys();
+    if (lost.length) await envLoaded;
+    for (const record of lost) await restartTerminal(record);
+    onPtyLost((record) =>
+      setTimeout(() => {
+        if (!stopping) void restartTerminal(record);
+      }, LOST_DELAY_MS),
+    );
+  })();
+  return { terminals, all: Promise.all([terminals, envLoaded]).then(() => resumeChats()) };
 }
 
 // ── OSC 7577 reports ───────────────────────────────────────────────────

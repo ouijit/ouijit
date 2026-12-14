@@ -103,7 +103,7 @@ Where a test goes, per `vitest.config.ts`:
 - `npm run smoke:ouid` — macOS: ouid alone, installed from the packaged
   build into a throwaway userData and run headless as the launchd job the app
   starts, for 35 s. Run it on any build before it is handed over: nothing else
-  runs that build's `Ouijit Server.app`. It keeps a Linear key in the login
+  runs that build's `Ouijit.app`. It keeps a Linear key in the login
   Keychain and removes it; `--skip-keychain` leaves that out.
   `npm run smoke:update` (after `npm run make`) goes on to install the zip
   over a copy of the app through the local update feed and Squirrel's own

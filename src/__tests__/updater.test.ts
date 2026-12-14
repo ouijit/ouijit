@@ -187,8 +187,8 @@ describe('macOS update checks', () => {
 
   const hourPasses = () => vi.advanceTimersByTimeAsync(60 * 60 * 1000);
 
-  let ouidStopped: () => void = () => undefined;
-  const beforeInstall = () => new Promise<void>((resolve) => (ouidStopped = resolve));
+  let chatsDecided: (go: boolean) => void = () => undefined;
+  const beforeInstall = () => new Promise<boolean>((resolve) => (chatsDecided = resolve));
 
   const launch = async () => {
     await initUpdater(mockWindow, settings, beforeInstall);
@@ -268,15 +268,21 @@ describe('macOS update checks', () => {
     expect(mockCheckForUpdates).toHaveBeenCalledTimes(1);
   });
 
-  it('installs the staged update when the user picks Restart, once ouid has stopped', async () => {
+  it('installs the staged update when the user picks Restart, once its chats are done, and not if the wait is cancelled', async () => {
     mockShowMessageBox.mockResolvedValue({ response: 0 });
     mockFetch.mockResolvedValue(latestRelease('v1.1.0'));
     await launch();
 
     downloadCompletes('v1.1.0');
     await vi.advanceTimersByTimeAsync(0);
+    chatsDecided(false);
+    await vi.advanceTimersByTimeAsync(0);
     expect(mockQuitAndInstall).not.toHaveBeenCalled();
-    ouidStopped();
+
+    downloadCompletes('v1.1.0');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mockQuitAndInstall).not.toHaveBeenCalled();
+    chatsDecided(true);
     await vi.waitFor(() => expect(mockQuitAndInstall).toHaveBeenCalled());
   });
 
@@ -307,7 +313,7 @@ describe('macOS update checks', () => {
         }),
       ),
     );
-    ouidStopped();
+    chatsDecided(true);
     await vi.waitFor(() => expect(mockQuitAndInstall).toHaveBeenCalled());
 
     // The hourly check goes back to the releases' feed.

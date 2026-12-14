@@ -1,7 +1,7 @@
 /**
  * The directory a local ouid installs from, and a remote one is made from:
  * ouid.cjs, the CLI, the native modules, holder and nono, and on macOS
- * `Ouijit Server.app`, a background-only bundle whose executable is Node.
+ * `Ouijit.app`, a background-only bundle whose executable is Node.
  *
  * Usage: node scripts/build-ouid-payload.mjs <dest> [--arch=arm64|x64] [--sign=<identity>]
  */
@@ -24,8 +24,8 @@ const NODE_SHA256 = {
   'linux-x64': 'b294a556e639d64338823920e5866c21c02741742d2e1529ee1a225c1ec9252a',
 };
 
-export const SERVER_APP = 'Ouijit Server.app';
-export const SERVER_EXECUTABLE = 'Ouijit Server';
+export const SERVER_APP = 'Ouijit.app';
+export const SERVER_EXECUTABLE = 'Ouijit';
 
 function cacheRoot() {
   const base =

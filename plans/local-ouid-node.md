@@ -6,7 +6,7 @@ Local ouid becomes what a remote machine runs: `dist-ouid/ouid.cjs` on Node, ins
 
 - The app ships `Contents/Resources/ouid/`, which holds:
   - the remote payload: ouid.cjs, CLI, better-sqlite3, koffi, holder, nono;
-  - `Ouijit Server.app`, a background-only wrapper (`com.ouijit.ouid`, named "Ouijit"). Its executable is Node, fetched at build time, pinned by sha256, and re-signed with Ouijit's Developer ID.
+  - `Ouijit.app`, a background-only wrapper (`com.ouijit.ouid`, named "Ouijit"). Its executable is Node, fetched at build time, pinned by sha256, and re-signed with Ouijit's Developer ID.
 - It installs to `<userData>/ouid/install/<version>/`, using a staged directory and an atomic swap.
   - It writes `version`, `runtime` and `generation` stamps, as on remote machines.
   - Old versions are kept while their ouid or holders still run.
@@ -68,7 +68,8 @@ Nothing here blocks one:
 macOS shows these only to a person, so they're confirmed after install, not in CI:
 
 - **Background Items.** After the first launch, look for a "Background Items Added" notification. None is expected, because the job is bootstrapped on demand from a private plist. If one appears, note the name it shows. If start at login is switched on, it should list as "Ouijit" in System Settings → General → Login Items & Extensions.
-- **Privacy prompts.** In a Ouijit terminal, run `ls ~/Desktop`, then `ls ~/Documents`. The prompt should name "Ouijit", not "node" or "ouijit Background Helper". Allow it once, then restart ouid (quit Ouijit, then run `launchctl kickstart -k gui/$(id -u)/<label>`) and confirm it doesn't ask again.
+- **Privacy prompts.** Run `ls ~/Desktop` in a Ouijit terminal, then attach a file from the Desktop in a chat. Both should prompt once, as "Ouijit", not "ouijit-holder" or "Ouijit Server". Allow it, update to the next build, and repeat: neither should ask again. A grant made to the app before this build does not carry over: macOS keeps grants per app, and the server is a separate app.
+- **Microphone and camera.** In a terminal, run something that records, such as `ffmpeg -f avfoundation -list_devices true -i ""` and then a short capture. It should prompt once, as "Ouijit", and work after you allow it.
 - **Keychain.** Connecting Linear, or the first launch after the key handoff, should show no keychain password dialog. Install the next update, then use Linear again: there should still be no dialog.
 - **Key handoff, once.** On the first launch after updating, macOS may ask once whether Ouijit may use "ouijit Safe Storage". The old background helper created that item and the app now reads it to hand the Linear key over. Allow it. A second prompt, or one on any later launch, is a bug.
 - **Gatekeeper.** No "damaged" or "cannot be opened" alert at any point during install or update.

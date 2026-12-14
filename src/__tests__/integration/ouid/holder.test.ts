@@ -81,7 +81,7 @@ test('a terminal whose socket is deleted ends once no ouid is attached, since no
 });
 
 describe.skipIf(process.platform !== 'darwin')('the terminal holder on macOS', () => {
-  test('answers for its program itself, rather than the app that started it, and leaves its environment alone', async () => {
+  test('leaves its program answering to whoever started it, so privacy prompts name the app that runs the terminal', async () => {
     const socketPath = path.join(root, 'h.sock');
     const { link, welcome, tail } = await spawnHolder({
       socketPath,
@@ -89,16 +89,17 @@ describe.skipIf(process.platform !== 'darwin')('the terminal holder on macOS', (
       rows: 24,
       cwd: root,
       file: '/bin/sh',
-      args: ['-c', 'echo "marker=[$OUIJIT_HOLDER_DISCLAIMED]"; sleep 30'],
+      args: ['-c', 'echo started; sleep 30'],
       env: { PATH: '/usr/bin:/bin' },
     });
     let output = tail.toString('utf8');
     link.on('output', (chunk) => (output += chunk.toString('utf8')));
     link.start();
     try {
-      await expect.poll(() => output).toContain('marker=[]');
+      await expect.poll(() => output).toContain('started');
       const holder = Number(execFileSync('pgrep', ['-f', socketPath], { encoding: 'utf8' }).trim());
-      expect(responsibleFor([holder, welcome.pid])).toEqual([holder, holder]);
+      const [starter] = responsibleFor([process.pid]);
+      expect(responsibleFor([holder, welcome.pid])).toEqual([starter, starter]);
     } finally {
       link.release();
     }

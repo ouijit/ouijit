@@ -64,11 +64,22 @@ export interface OuidOptions {
 
 /**
  * What a window asks for to show itself, answered before the user's shell
- * environment is read and what ouid ran before is resumed. Every other call
- * waits for both: it may start a process, look for a binary on PATH, or list
+ * environment is read and what ouid ran before is resumed. Every other call,
+ * but the terminal ones below, waits for both: it may start a process, look for a binary on PATH, or list
  * the terminals and chats recovery brings back.
  */
 const ANSWERED_WHILE_STARTING = new Set(['get-projects', 'task:get-all', 'settings:get-global']);
+
+/** What a window asks for to bring its terminals back, answered once they are, before chats resume. */
+const ANSWERED_ONCE_TERMINALS_ARE_BACK = new Set([
+  'pty:get-active-sessions',
+  'pty:reconnect',
+  'pty:resize',
+  'pty:write',
+  'pty:kill',
+  'pty:set-label',
+  'card:states',
+]);
 
 /** Exit status that asks whoever runs ouid to start it again: launchd's KeepAlive, or the app. */
 export const RESTART_EXIT = 75;
@@ -146,19 +157,23 @@ export async function runOuid(options: OuidOptions): Promise<void> {
 
   setOuidVersion(options.version);
   const routes = machineRoutes();
-  const recovered = envLoaded.then(() => recover());
+  const recovery = recover(envLoaded);
+  const recovered = recovery.all;
   holdApiUntil(recovered);
   const serve: ServeOptions = {
     version: options.version,
     draining: isDraining,
     ...routes,
     route: async (channel, args) => {
-      if (!ANSWERED_WHILE_STARTING.has(channel)) await recovered;
+      if (ANSWERED_ONCE_TERMINALS_ARE_BACK.has(channel)) await recovery.terminals;
+      else if (!ANSWERED_WHILE_STARTING.has(channel)) await recovered;
       return routes.route!(channel, args);
     },
   };
   const server = await listen(socketPath, serve);
   step('listening');
+  await recovery.terminals;
+  step('terminals');
   await recovered;
   step('recovered');
   log.info('started', { ms: steps });
