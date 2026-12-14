@@ -60,8 +60,10 @@ const server = http.createServer((request, response) => {
     return;
   }
   if (url.pathname === `/${path.basename(zip)}`) {
-    response.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': fs.statSync(zip).size });
-    fs.createReadStream(zip).pipe(response);
+    // One read, so the length said and the bytes sent come from the same build.
+    const body = fs.readFileSync(zip);
+    response.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': body.length });
+    response.end(body);
     return;
   }
   response.writeHead(404).end();
