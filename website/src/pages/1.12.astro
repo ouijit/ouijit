@@ -37,13 +37,13 @@ const withCode = (text: string) =>
     });
   </script>
 
-  <main class="ct-grid r112">
-    <header class="glass-bevel relative border border-bezel ct-tile ct-span-12 r112-head">
+  <main class="ct-grid">
+    <header class="ct-tile ct-span-12 r112-head">
       <h1 class="ct-h1">What's new in 1.12</h1>
       <p class="ct-copy ct-copy--lg">Since 1.11.4</p>
     </header>
 
-    <section class="glass-bevel relative border border-bezel ct-tile ct-span-5 ct-text" id="chat">
+    <section class="ct-tile ct-span-5 ct-text" id="chat">
       <div class="ct-copy ct-copy--lg ct-lead">
         <h2>Run every task from one chat.</h2>
         {chat.map((t) => <p>{t}</p>)}
@@ -53,14 +53,14 @@ const withCode = (text: string) =>
       <ChatWindowMock client:visible />
     </section>
 
-    <section class="glass-bevel relative border border-bezel ct-tile ct-span-12 r112-also" id="also">
+    <section class="ct-tile ct-span-12 r112-also" id="also">
       <h2 class="ct-h2">Also in 1.12</h2>
       <ul>
         {also.map((t) => <li class="ct-copy" set:html={withCode(t)} />)}
       </ul>
     </section>
 
-    <footer class="glass-bevel relative border border-bezel ct-tile ct-span-12 r112-note">
+    <footer class="ct-tile ct-span-12 r112-note">
       <p class="ct-fine" data-v="page">1.12 isn’t out yet. This page is unlisted until it ships.</p>
       <div class="ct-actions">
         <a class="glass-bevel relative border border-bezel ct-pill ct-pill--sm" href="/changelog/" target="_top">Changelog</a>

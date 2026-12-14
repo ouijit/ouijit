@@ -34,8 +34,8 @@ const faqSchema = {
 <Site title={`${name} · Ouijit`} description={description}>
   <script type="application/ld+json" set:html={JSON.stringify(faqSchema)} />
 
-  <main class="ct-page ap-page">
-    <header class="ct-page-head ap-head">
+  <main class="ct-page">
+    <header class="ct-page-head">
       <img class="ap-logo" src={logo} alt="" width="56" height="56" />
       <h1 class="ct-h1">{headline}</h1>
       <p class="ct-copy ct-copy--lg">{sub}</p>
@@ -54,21 +54,21 @@ const faqSchema = {
       <h2 class="ct-h2">Hooks</h2>
       <div class="ap-step">
         <p class="ct-copy">What the project runs when a task changes status. Set them in project settings, or ask the agent to.</p>
-        <pre class="glass-bevel relative border border-bezel ct-recess ct-code ap-code"><code set:html={hooks} /></pre>
+        <pre class="glass-bevel ct-code ap-code"><code set:html={hooks} /></pre>
       </div>
       {sandboxed && (
         <div class="ap-step">
           <p class="ct-copy">The start hook with its permission checks off, for a project that runs inside the <a href="/sandbox/">sandbox</a>.</p>
-          <pre class="glass-bevel relative border border-bezel ct-recess ct-code ap-code"><code>{sandboxed}</code></pre>
+          <pre class="glass-bevel ct-code ap-code"><code>{sandboxed}</code></pre>
         </div>
       )}
     </section>
 
     <section class="ap-section">
       <h2 class="ct-h2">Questions</h2>
-      <div class="ap-faqs">
+      <div class="ct-faqs">
         {faqs.map(([q, a]) => (
-          <div class="ap-faq">
+          <div>
             <h3 class="ct-h3">{q}</h3>
             <p class="ct-copy">{a}</p>
           </div>

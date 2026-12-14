@@ -52,11 +52,6 @@ html[data-framed] .r112-head {
   padding-bottom: 24px;
 }
 
-.r112-note .ct-fine,
-.r112-note .ct-actions {
-  margin: 0;
-}
-
 @media (max-width: 820px) {
   .r112-also ul {
     grid-template-columns: minmax(0, 1fr);

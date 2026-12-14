@@ -23,13 +23,7 @@
 }
 
 .ap-code {
-  margin: 18px 0 0;
-}
-
-.ap-faqs {
-  display: grid;
-  gap: 32px;
-  max-width: 700px;
+  margin-top: 18px;
 }
 
 .ap-more {

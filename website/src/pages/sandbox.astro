@@ -109,7 +109,7 @@ const faqSchema = {
             owns the boundary. Ouijit passes it the worktree, git directories and ports as hints.
           </p>
         </div>
-        <pre class="glass-bevel relative border border-bezel ct-recess ct-code sb-code"><code><span class="dim">$</span> ~/.local/bin/team-sandbox -- zsh
+        <pre class="glass-bevel ct-code sb-code"><code><span class="dim">$</span> ~/.local/bin/team-sandbox -- zsh
 <span class="dim">OUIJIT_SANDBOX_WORKTREE</span>=~/Ouijit/worktrees/horizon/T-119
 <span class="dim">OUIJIT_SANDBOX_GIT_DIR</span>=~/Code/horizon/.git
 <span class="dim">OUIJIT_SANDBOX_HOOK_PORT</span>=52341</code></pre>
@@ -122,7 +122,7 @@ const faqSchema = {
         Set the project's default to Sandbox in Project settings, and every task terminal, hook and script runs
         inside it. Or sandbox one command from any terminal:
       </p>
-      <pre class="glass-bevel relative border border-bezel ct-recess ct-code sb-code"><code>ouijit sandbox -- claude --dangerously-skip-permissions</code></pre>
+      <pre class="glass-bevel ct-code sb-code"><code>ouijit sandbox -- claude --dangerously-skip-permissions</code></pre>
     </section>
 
     <section class="sb-section">
@@ -136,9 +136,9 @@ const faqSchema = {
 
     <section class="sb-section">
       <h2 class="ct-h2">Questions</h2>
-      <div class="sb-faq">
+      <div class="ct-faqs">
         {faqs.map(([q, a]) => (
-          <div class="sb-qa">
+          <div>
             <h3 class="ct-h3">{q}</h3>
             <p class="ct-copy">{a}</p>
           </div>

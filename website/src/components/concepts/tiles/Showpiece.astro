@@ -13,8 +13,8 @@ const { copy, tail } = Astro.props;
    animations run in step in both copies. */
 const LAYERS = ['soft', 'sharp'] as const;
 ---
-<section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-tile--dark ct-dark ct-macro ct-span-12" data-macro>
-  <div class="ct-macro-stage" aria-hidden="true">
+<section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-dark ct-macro ct-span-12" data-macro>
+  <div class="ct-macro-stage" aria-hidden="true" inert>
     {LAYERS.map((layer) => (
       <div class:list={['ct-dof', `ct-dof--${layer}`]}>
         <div class="ct-plane">

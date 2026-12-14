@@ -62,12 +62,7 @@
 }
 
 .wr-card p {
-  margin: 0 0 12px;
-  max-width: 36em;
-  font-size: 15px;
-  line-height: 1.5;
-  color: var(--ct-gray);
-  text-wrap: pretty;
+  margin-bottom: 12px;
 }
 
 .wr-meta,
@@ -161,7 +156,6 @@
   padding: 0 10px;
   gap: 6px;
   font-size: 12px;
-  cursor: pointer;
   opacity: 0;
   transition:
     opacity 120ms ease-out,

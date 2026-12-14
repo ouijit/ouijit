@@ -249,8 +249,7 @@ export function MockAnalysis({ showAdvice }: { showAdvice?: boolean } = {}) {
  * panel gives a file, on the file itself. Tooltip chrome included, since the
  * demo has no hover to open it with.
  */
-export function HotspotTip({ path, signal: given }: { path?: string; signal?: Signal }) {
-  const signal = given ?? HOTSPOTS.find((s) => s.path === path) ?? HOTSPOTS[0];
+export function HotspotTip({ signal }: { signal: Signal }) {
   /* The seam advice is the partner line below, so the lever repeating it goes.
      The app drops it by handing the chip no partner. */
   const levers = signal.levers.filter((lever) => lever.icon !== 'git-fork');

@@ -34,10 +34,6 @@
     inset -1px -1px 0 var(--ct-hi);
 }
 
-.sb-code {
-  margin: 0;
-}
-
 .sb-code code {
   position: relative;
   z-index: 1;
@@ -90,13 +86,6 @@
   font-size: 15px;
 }
 
-.sb-faq {
-  display: flex;
-  flex-direction: column;
-  gap: 32px;
-  max-width: 700px;
-}
-
 .sb-section .ct-actions {
   margin-top: 48px;
 }
@@ -110,9 +99,6 @@
   }
   .sb-row:nth-child(even) > .sb-lead {
     order: 0;
-  }
-  .sb-lead {
-    max-width: 36em;
   }
   .ct-points.sb-points {
     grid-template-columns: minmax(0, 1fr);

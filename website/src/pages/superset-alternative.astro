@@ -1,6 +1,5 @@
 ---
-import Site from '../layouts/Site.astro';
-import '../styles/pages/alternatives.css';
+import AlternativePage from '../components/home/AlternativePage.astro';
 
 const rows: [string, string][] = [
   ['Workspace', 'Task. Starting it creates the worktree and opens a chat in it, or a terminal if the project is set to.'],
@@ -24,78 +23,63 @@ const rows: [string, string][] = [
   ['Remote Access, cloud workspaces, Automations, Pages, the iPhone and iPad app', 'Not yet. Ouijit runs on your machine today; hosted workspaces and a phone app are on the roadmap.'],
 ];
 ---
-<Site
-  title="Superset alternative · Ouijit"
+<AlternativePage
+  name="Superset"
   description="Moving from Superset, now Paradev, to Ouijit: how workspaces, setup and teardown scripts, the Changes pane and the browser pane map onto tasks, hooks, diff review and panels."
- 
-  closing>
-  <main class="ct-page">
-    <header class="ct-page-head">
-      <h1 class="ct-h1">Coming from Superset</h1>
-      <p class="ct-copy ct-copy--lg">
-        Superset is now Paradev. If you used it, you already know how Ouijit works. Each task gets a git worktree
-        and an agent, in a chat or as its CLI in a terminal. Here's how the pieces line up.
-      </p>
-    </header>
-    <img
-      class="alt-shot"
-      src="/assets/screenshots/preview.png"
-      alt="An agent working in a task's terminal, with a browser tab showing the app it is building beside it"
-      loading="lazy"
-    />
-    <div class="ct-prose alt-body">
-      <h2>Why Ouijit</h2>
-      <p>
-        The sandbox. Worktrees keep agents out of each other's files but not off your machine. In Ouijit a task can
-        run in a <a href="/docs/sandbox/">sandbox</a>, so an agent with permission checks off is held to its
-        worktree, while the dev server beside it stays on the host.
-      </p>
-      <p>
-        Every agent gets the <a href="/docs/cli/"><code>ouijit</code> command</a>. Ask it to split a feature into
-        tasks and it starts them, each with its own agent. It can read the other agents' terminals, open its plan
-        beside itself, link you to the line it changed, and stage review comments for you to send.
-      </p>
-      <p>
-        Tasks live on a board, and moving a card runs the matching hook. Ouijit is free, open source, and runs on
-        macOS and Linux, with no account and no telemetry.
-      </p>
+  lead="Superset is now Paradev. If you used it, you already know how Ouijit works. Each task gets a git worktree and an agent, in a chat or as its CLI in a terminal. Here's how the pieces line up."
+  shot="/assets/screenshots/preview.png"
+  shotAlt="An agent working in a task's terminal, with a browser tab showing the app it is building beside it"
+>
+    <h2>Why Ouijit</h2>
+    <p>
+      The sandbox. Worktrees keep agents out of each other's files but not off your machine. In Ouijit a task can
+      run in a <a href="/docs/sandbox/">sandbox</a>, so an agent with permission checks off is held to its
+      worktree, while the dev server beside it stays on the host.
+    </p>
+    <p>
+      Every agent gets the <a href="/docs/cli/"><code>ouijit</code> command</a>. Ask it to split a feature into
+      tasks and it starts them, each with its own agent. It can read the other agents' terminals, open its plan
+      beside itself, link you to the line it changed, and stage review comments for you to send.
+    </p>
+    <p>
+      Tasks live on a board, and moving a card runs the matching hook. Ouijit is free, open source, and runs on
+      macOS and Linux, with no account and no telemetry.
+    </p>
 
-      <h2>What maps to what</h2>
-  <p>
-        A hook runs when a task changes status. The start hook runs in the new worktree, and the done hook runs
-        when the task is marked done. Tasks open as chats, where a hook runs a script and then sends the agent a
-        message; the start hook's message is the task's prompt. They live under
-        <strong>Project Settings → Tasks → Chat hooks</strong>. A project that opens tasks in a terminal uses
-        <strong>Terminal hooks</strong> instead, where each hook is a command.
-      </p>
-      <table class="alt-map ct-stack">
-        <thead>
-          <tr><th>Superset</th><th>Ouijit</th></tr>
-        </thead>
-        <tbody>
-          {rows.map(([a, b]) => (
-            <tr><td>{a}</td><td>{b}</td></tr>
-          ))}
-        </tbody>
-      </table>
+    <h2>What maps to what</h2>
+<p>
+      A hook runs when a task changes status. The start hook runs in the new worktree, and the done hook runs
+      when the task is marked done. Tasks open as chats, where a hook runs a script and then sends the agent a
+      message; the start hook's message is the task's prompt. They live under
+      <strong>Project Settings → Tasks → Chat hooks</strong>. A project that opens tasks in a terminal uses
+      <strong>Terminal hooks</strong> instead, where each hook is a command.
+    </p>
+    <table class="alt-map ct-stack">
+      <thead>
+        <tr><th>Superset</th><th>Ouijit</th></tr>
+      </thead>
+      <tbody>
+        {rows.map(([a, b]) => (
+          <tr><td>{a}</td><td>{b}</td></tr>
+        ))}
+      </tbody>
+    </table>
 
-      <h2>What you give up</h2>
-      <ul>
-        <li>Cloud workspaces, Automations, Pages, Remote Access and the iPhone and iPad app, for now. Ouijit runs on your machine today; hosted workspaces and a phone app are on the roadmap.</li>
-        <li>Editing in the diff, and committing from it. Ouijit's diff is for reading and for notes to the agent.</li>
-        <li>Design mode and terminal splits.</li>
-        <li>Twenty-one named agents. Any CLI runs in an Ouijit terminal, but only Claude Code, Codex, Pi and OpenCode get live status and the <code>ouijit</code> command.</li>
-      </ul>
+    <h2>What you give up</h2>
+    <ul>
+      <li>Cloud workspaces, Automations, Pages, Remote Access and the iPhone and iPad app, for now. Ouijit runs on your machine today; hosted workspaces and a phone app are on the roadmap.</li>
+      <li>Editing in the diff, and committing from it. Ouijit's diff is for reading and for notes to the agent.</li>
+      <li>Design mode and terminal splits.</li>
+      <li>Twenty-one named agents. Any CLI runs in an Ouijit terminal, but only Claude Code, Codex, Pi and OpenCode get live status and the <code>ouijit</code> command.</li>
+    </ul>
 
-      <h2>Move a project over</h2>
-      <ol>
-        <li><a href="/docs/">Install Ouijit</a> and open the repository as a project.</li>
-        <li>Under <strong>Project Settings → Tasks</strong>, pick your agent under <strong>Chat agent</strong>. Then, under <strong>Chat hooks</strong>, put your <code>setup</code> script in the start hook, for example <code>./.paradev/setup.sh</code>, and your <code>teardown</code> script in the done hook. The start hook already sends the task's prompt to the agent.</li>
-        <li>Add your <code>run</code> script under <strong>Project Settings → Scripts</strong>.</li>
-        <li>If you ran agents with their permission checks off, set the start hook to run in the sandbox, from its row under Chat hooks. The task's chat then runs in the sandbox too.</li>
-        <li>For pull requests in the app, enable them under <strong>Project Settings → Experimental</strong> and run <code>gh auth login</code>.</li>
-        <li>Press <code>⌘N</code> for a task, give it a prompt and start it. The start hook runs in its new worktree.</li>
-      </ol>
-    </div>
-  </main>
-</Site>
+    <h2>Move a project over</h2>
+    <ol>
+      <li><a href="/docs/">Install Ouijit</a> and open the repository as a project.</li>
+      <li>Under <strong>Project Settings → Tasks</strong>, pick your agent under <strong>Chat agent</strong>. Then, under <strong>Chat hooks</strong>, put your <code>setup</code> script in the start hook, for example <code>./.paradev/setup.sh</code>, and your <code>teardown</code> script in the done hook. The start hook already sends the task's prompt to the agent.</li>
+      <li>Add your <code>run</code> script under <strong>Project Settings → Scripts</strong>.</li>
+      <li>If you ran agents with their permission checks off, set the start hook to run in the sandbox, from its row under Chat hooks. The task's chat then runs in the sandbox too.</li>
+      <li>For pull requests in the app, enable them under <strong>Project Settings → Experimental</strong> and run <code>gh auth login</code>.</li>
+      <li>Press <code>⌘N</code> for a task, give it a prompt and start it. The start hook runs in its new worktree.</li>
+    </ol>
+</AlternativePage>

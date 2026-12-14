@@ -2,7 +2,7 @@ import { ChatView } from '../../ouijit-ui/components/chat/ChatView';
 import { AppWindow } from '../demo/AppWindow';
 import { heroFollowing, heroSidebarProjects } from '../demo/heroScene';
 import { CHAT_TITLE, HERO, PLAN } from '../demo/heroStories';
-import { MockTabbedPanel, PlanBody } from '../demo/MockPanels';
+import { FloatingPanel, MockTabbedPanel, PlanBody } from '../demo/MockPanels';
 import { MockSidebar } from '../demo/MockSidebar';
 
 const HOME = 'home';
@@ -50,10 +50,7 @@ export function ChatWindowMock() {
               />
             </div>
             <div className="w-3 shrink-0" />
-            <div
-              className="relative flex flex-col min-h-0 min-w-0 overflow-hidden grow-0 shrink basis-[64%] glass-bevel rounded-[14px] border border-bezel-panel"
-              style={{ background: 'var(--color-terminal-bg)', boxShadow: 'var(--shadow-panel)' }}
-            >
+            <FloatingPanel className="flex flex-col min-h-0 min-w-0 grow-0 shrink basis-[64%]">
               <div className="relative flex-1 min-h-0">
                 <MockTabbedPanel
                   tabs={[{ key: 'plan', icon: 'file-text', title: PLAN.filename, body: <PlanBody fixture={PLAN} /> }]}
@@ -61,7 +58,7 @@ export function ChatWindowMock() {
                   onSelect={noop}
                 />
               </div>
-            </div>
+            </FloatingPanel>
           </div>
         </AppWindow>
       </div>

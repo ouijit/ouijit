@@ -1,6 +1,7 @@
 ---
 import Docs from '../../layouts/Docs.astro';
 import '../../styles/pages/docs-index.css';
+import { DMG, DMG_INTEL, LINUX_DEB, LINUX_ZIP } from '../../components/site/downloads';
 ---
 <Docs slug="getting-started">
   <h1>Getting started</h1>
@@ -24,17 +25,17 @@ import '../../styles/pages/docs-index.css';
     </div>
     <div class="docs-index-tabpanel" role="tabpanel" id="install-macos" aria-labelledby="install-tab-macos" data-label="macOS">
       <ul>
-        <li><a href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-arm64.dmg">Apple Silicon</a></li>
-        <li><a href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-x64.dmg">Intel</a></li>
+        <li><a href={DMG}>Apple Silicon</a></li>
+        <li><a href={DMG_INTEL}>Intel</a></li>
       </ul>
       <p>Open the DMG and drag <strong>Ouijit.app</strong> into Applications.</p>
     </div>
     <div class="docs-index-tabpanel" role="tabpanel" id="install-linux" aria-labelledby="install-tab-linux" data-label="Linux" hidden>
       <p>On Debian or Ubuntu, install the package:</p>
-      <pre class="glass-bevel"><code>curl -LO https://github.com/ouijit/ouijit/releases/latest/download/ouijit-linux-x64.deb
+      <pre class="glass-bevel"><code>curl -LO {LINUX_DEB}
 sudo apt install ./ouijit-linux-x64.deb</code></pre>
       <p>Anywhere else, unzip the app into a folder and run it from there:</p>
-      <pre class="glass-bevel"><code>curl -LO https://github.com/ouijit/ouijit/releases/latest/download/ouijit-linux-x64.zip
+      <pre class="glass-bevel"><code>curl -LO {LINUX_ZIP}
 unzip ouijit-linux-x64.zip -d ~/.local/share
 ~/.local/share/ouijit-linux-x64/ouijit</code></pre>
     </div>

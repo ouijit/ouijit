@@ -42,12 +42,6 @@ export interface PreviewFixture {
   href?: string;
 }
 
-export interface PanelFixtures {
-  plan?: PlanFixture;
-  diff?: DiffFixture;
-  preview?: PreviewFixture;
-}
-
 /* ─── Shared chrome ───────────────────────────────────────────────── */
 
 /** The app's floating panel: bevelled glass on terminal-bg. */
@@ -55,13 +49,16 @@ export function FloatingPanel({
   children,
   className = '',
   style,
+  hidden,
 }: {
   children: ReactNode;
   className?: string;
   style?: CSSProperties;
+  hidden?: boolean;
 }) {
   return (
     <div
+      hidden={hidden}
       className={`glass-bevel relative rounded-[14px] border border-bezel-panel overflow-hidden ${className}`}
       style={{ background: 'var(--color-terminal-bg)', boxShadow: 'var(--shadow-panel)', ...style }}
     >

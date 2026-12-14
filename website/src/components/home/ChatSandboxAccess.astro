@@ -10,6 +10,7 @@ import key from '@phosphor-icons/core/assets/regular/key.svg?raw';
 import browser from '@phosphor-icons/core/assets/regular/browser.svg?raw';
 import files from '@phosphor-icons/core/assets/regular/files.svg?raw';
 import globe from '@phosphor-icons/core/assets/regular/globe-simple.svg?raw';
+import { inner } from '../site/downloads';
 import pencil from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
 import eye from '@phosphor-icons/core/assets/regular/eye.svg?raw';
 import prohibit from '@phosphor-icons/core/assets/regular/prohibit.svg?raw';
@@ -59,7 +60,6 @@ const COLUMNS: { key: string; icon: string; title: string; tone: string; tiles: 
   },
 ];
 
-const inner = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)?.[1] ?? '';
 ---
 <div class="csa">
   <div class="csa-columns">

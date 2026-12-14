@@ -3,6 +3,7 @@ import linearSvg from '../../../../public/assets/trackers/linear.svg?raw';
 import githubSvg from '../../../../public/assets/trackers/github.svg?raw';
 import { StatusDot } from '../../../ouijit-ui/components/terminal/StatusDot';
 import { inner } from '../../site/downloads';
+import { SETUP, timing } from './fanTiming';
 
 /* The agents a task can run, below the sources in the same column, all
    six evenly spaced. k scales each mark's artwork, which sits small in its
@@ -24,12 +25,10 @@ const COLS = 19;
 const LAYOUTS = [19, 16, 9] as const;
 
 const OUT_AT = 0.8;
-const SETUP = 0.36;
 const THINK = 0.8;
 const THINK_SPREAD = 0.9;
 const LINGER = 1.6;
 const LINGER_SPREAD = 3.2;
-const ORBIT = 0.9;
 
 /* A fixed scatter, so timings vary without the page changing per build. */
 const jitter = (r: number, c: number) => ((Math.sin(r * 12.9898 + c * 78.233) * 43758.5453) % 1 + 1) % 1;
@@ -78,21 +77,18 @@ for (let r = 0; r < ROWS; r++) {
       style: [
         `grid-area: ${r + 1} / ${c + 1}`,
         `--at: ${at.toFixed(2)}s`,
-        `--think-at: ${(at + SETUP).toFixed(2)}s`,
-        `--think: ${think.toFixed(2)}s`,
-        `--done-at: ${(at + SETUP + think).toFixed(2)}s`,
-        `--orbits: ${Math.ceil(think / ORBIT) + 1}`,
+        ...timing(at, SETUP, think).map(([k, v]) => `${k}: ${v}`),
       ].join('; '),
     });
   }
 }
 
 ---
-<section class="glass-bevel relative border border-bezel ct-tile ct-span-12 ct-fan" data-fan>
+<section class="ct-tile ct-span-12 ct-fan" data-fan aria-labelledby="plan">
   <div class="ct-fan-copy">
-    <p class="ct-copy ct-copy--lg"><strong>Plan and build at scale.</strong> Describe what you want done or source it from GitHub and Linear. Ouijit breaks it into tasks across all your projects and helps you manage the work from plan to release.</p>
+    <p class="ct-copy ct-copy--lg"><strong id="plan">Plan and build at scale.</strong> Describe what you want done or source it from GitHub and Linear. Ouijit breaks it into tasks across all your projects and helps you manage the work from plan to release.</p>
   </div>
-  <div class="ct-fan-stage" aria-hidden="true">
+  <div class="ct-fan-stage" aria-hidden="true" style={`--setup: ${SETUP}s`}>
     {SOURCES.map((src) => (
       <svg class="ct-fan-source" data-source={src.key} style={`--y: ${src.y}`} viewBox="0 0 24 24" fill="currentColor" set:html={innerSvg(src.svg)} />
     ))}
@@ -116,6 +112,8 @@ for (let r = 0; r < ROWS; r++) {
 </section>
 
 <script>
+  import { timing } from './fanTiming';
+
   /* Sources start tasks: a streak runs from a source to an agent, then on to
      a dot. While the fan fills, each streak is timed to land as its dot first
      appears, so it reads as what started that task. Once the field is full, an
@@ -154,17 +152,13 @@ for (let r = 0; r < ROWS; r++) {
      so the CSS sequence plays again with these timings. */
   const KICK_SETUP = [0.9, 0.3];
   const KICK_THINK = [3, 3];
-  const ORBIT = 0.9;
 
   function restart(dot: HTMLElement, at: number, random: () => number): number {
     const setup = KICK_SETUP[0] + random() * KICK_SETUP[1];
     const think = KICK_THINK[0] + random() * KICK_THINK[1];
     dot.style.setProperty('--setup', `${setup.toFixed(2)}s`);
     dot.style.setProperty('--spins', `${Math.ceil(setup / 0.8)}`);
-    dot.style.setProperty('--think-at', `${(at + setup).toFixed(2)}s`);
-    dot.style.setProperty('--think', `${think.toFixed(2)}s`);
-    dot.style.setProperty('--done-at', `${(at + setup + think).toFixed(2)}s`);
-    dot.style.setProperty('--orbits', `${Math.ceil(think / ORBIT) + 1}`);
+    for (const [k, v] of timing(at, setup, think)) dot.style.setProperty(k, v);
     /* Finished animations that don't fill (the ring's spin, the spinner's
        orbits) are no longer in getAnimations(), so they would sit still on a
        second run. Drop every animation and let the CSS make them afresh. */

@@ -33,6 +33,9 @@
   --ct-gap: 18px;
   --ct-radius: 14px;
   --ct-pad: 64px;
+  --ct-key:
+    0 1px 2px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
+    3px 6px 16px -3px rgb(var(--ct-shade) / calc(0.22 * var(--ct-sa)));
 }
 
 :root[data-theme='dark'] {
@@ -231,30 +234,23 @@ body.ct-body {
   overflow: hidden;
   isolation: isolate;
   border-radius: var(--ct-radius);
-  background: var(--ct-surface);
+  border: 1px solid transparent;
+  background: transparent;
   padding: var(--ct-pad);
   min-width: 0;
 }
 
-/* Copy sits flush on the surface; only product screens (ct-recess) are cards. */
-.ct-tile:not(.ct-recess) {
-  background: transparent;
-  border-color: transparent;
+:where(.ct-tile) > * {
+  position: relative;
+  z-index: 0;
 }
 
-.ct-tile:not(.ct-recess)::before {
-  content: none;
-}
-
+/* Copy sits flush on the surface; only product screens are cards. site.css is
+   unlayered, so it beats the border-bezel utility and sets the color itself. */
 .ct-recess {
   border-radius: var(--ct-radius);
-}
-
-.ct-tile--dark {
-  color: #f2f2f4;
-  --ct-ink: #f2f2f4;
-  --ct-gray: #85858c;
-  --ct-quiet: rgba(255, 255, 255, 0.08);
+  background: var(--ct-surface);
+  border-color: var(--color-bezel);
 }
 
 .ct-recess.ct-wall {
@@ -295,13 +291,17 @@ body.ct-body {
   color: var(--ct-gray);
 }
 
-.ct-h3 {
-  margin: 0 0 6px;
+.ct-h3,
+.ct-prose h3 {
   font-size: 17px;
   font-weight: 500;
   line-height: 1.3;
   letter-spacing: -0.015em;
   color: var(--ct-ink);
+}
+
+.ct-h3 {
+  margin: 0 0 6px;
 }
 
 .ct-copy {
@@ -347,7 +347,6 @@ body.ct-body {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin-top: 30px;
 }
 
 .ct-pill {
@@ -363,9 +362,9 @@ body.ct-body {
   letter-spacing: -0.015em;
   white-space: nowrap;
   color: var(--ct-ink);
+  cursor: pointer;
   box-shadow:
-    0 1px 2px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
-    3px 6px 16px -3px rgb(var(--ct-shade) / calc(0.22 * var(--ct-sa))),
+    var(--ct-key),
     -2px -3px 10px -2px var(--ct-hi);
   transition:
     box-shadow 120ms ease,
@@ -468,7 +467,7 @@ body.ct-body {
   display: block;
   width: 96px;
   height: 96px;
-  margin: 0 0 36px;
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: 22.5%;
@@ -520,7 +519,7 @@ body.ct-body {
 }
 
 .ct-fine {
-  margin: 22px 0 0;
+  margin: 0;
   font-size: 13px;
   line-height: 1.45;
   color: var(--ct-gray);
@@ -573,6 +572,12 @@ body.ct-body {
   margin-bottom: 4px;
 }
 
+.ct-faqs {
+  display: grid;
+  gap: 32px;
+  max-width: 700px;
+}
+
 .ct-lead > * {
   display: inline;
   margin: 0;
@@ -601,8 +606,6 @@ body.ct-body {
 
 .ct-closing > :first-child {
   grid-area: 1 / 1 / 3 / 2;
-  /* The badge keeps a margin under it for the hero's stack; none here. */
-  margin: 0;
 }
 
 .ct-closing .ct-h1 {
@@ -618,7 +621,6 @@ body.ct-body {
 
 .ct-closing .ct-actions {
   grid-area: 1 / 3 / 3 / 4;
-  margin-top: 0;
   justify-content: flex-end;
 }
 
@@ -722,11 +724,6 @@ body.ct-body {
 
 .ct-prose h3 {
   margin: 36px 0 10px;
-  font-size: 17px;
-  font-weight: 500;
-  line-height: 1.3;
-  letter-spacing: -0.015em;
-  color: var(--ct-ink);
   scroll-margin-top: 90px;
 }
 
@@ -811,12 +808,15 @@ body.ct-body {
 .ct-code,
 .ct-prose pre {
   position: relative;
-  margin: 0 0 22px;
   border: 1px solid var(--color-bezel);
   border-radius: var(--ct-radius);
   background: var(--ct-raised);
   overflow: hidden;
   box-shadow: var(--ct-lift);
+}
+
+.ct-prose pre {
+  margin: 0 0 22px;
 }
 
 .ct-code code,
@@ -935,11 +935,7 @@ body.ct-body {
   margin-bottom: 8px;
 }
 
-.ct-docs-actions .ct-pill {
-  cursor: pointer;
-}
-
-.ct-docs-actions .ct-pill svg {
+.ct-pill--sm svg {
   width: 13px;
   height: 13px;
 }
@@ -956,9 +952,7 @@ body.ct-body {
   border-radius: var(--ct-radius);
   background: var(--ct-raised);
   font-size: 14px;
-  box-shadow:
-    0 1px 2px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
-    3px 6px 16px -3px rgb(var(--ct-shade) / calc(0.22 * var(--ct-sa)));
+  box-shadow: var(--ct-key);
 }
 
 .ct-docs-menu[hidden] {

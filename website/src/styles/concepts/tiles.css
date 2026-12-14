@@ -17,7 +17,16 @@
   text-wrap: balance;
 }
 
+.ct-hero-copy .ct-badge {
+  margin-bottom: 36px;
+}
+
+.ct-hero-copy .ct-actions {
+  margin-top: 30px;
+}
+
 .ct-hero-copy .ct-fine {
+  margin-top: 22px;
   max-width: none;
 }
 
@@ -43,6 +52,10 @@
   height: clamp(620px, 62vw, 920px);
   padding: 0;
   background: #121214;
+  color: #f2f2f4;
+  --ct-ink: #f2f2f4;
+  --ct-gray: #85858c;
+  --ct-quiet: rgba(255, 255, 255, 0.08);
 }
 
 .ct-macro-copy {
@@ -71,23 +84,31 @@
 }
 
 /* One camera for both copies: they differ only in blur and mask. */
-.ct-dof {
+.ct-dof,
+.ct-plate-dof {
   position: absolute;
   inset: 0;
   will-change: transform;
   backface-visibility: hidden;
+}
+
+.ct-dof--sharp,
+.ct-plate-dof--sharp {
+  -webkit-mask-image: var(--m);
+  mask-image: var(--m);
+}
+
+.ct-dof {
   perspective: 1100px;
   perspective-origin: 30% 20%;
 }
 
 .ct-dof--soft {
-  filter: blur(var(--ct-dof-blur, 5.5px));
+  filter: blur(5.5px);
 }
 
 .ct-dof--sharp {
   --m: linear-gradient(172deg, transparent 29%, #000 48%, #000 67%, transparent 96%);
-  -webkit-mask-image: var(--m);
-  mask-image: var(--m);
 }
 
 /* Moving parts re-rasterize both copies and the blur every frame, so they
@@ -617,10 +638,6 @@
 }
 
 .ct-plate-dof {
-  position: absolute;
-  inset: 0;
-  will-change: transform;
-  backface-visibility: hidden;
   perspective: calc(var(--lens) * var(--vs));
   perspective-origin: var(--cx) var(--cy);
 }
@@ -637,8 +654,6 @@
     #000 calc(var(--fat) + var(--fw)),
     transparent calc(var(--fat) + var(--fw) * 3)
   );
-  -webkit-mask-image: var(--m);
-  mask-image: var(--m);
 }
 
 .ct-plate-dof:not(.ct-plate-dof--pins) *:not(.status-dot-grid > span),
@@ -857,7 +872,6 @@
 .ct-pinned {
   position: absolute;
   --k: 1;
-  --tilt: 0deg;
   transform: translate(
       calc(var(--px, 0) * var(--k) * 9px),
       calc(var(--py, 0) * var(--k) * 7px - var(--sy, 0) * var(--k) * 44px)
@@ -882,8 +896,8 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .ct-plate-dof--pins .ct-pinned {
-    animation: ct-pin-float var(--float, 7s) ease-in-out infinite alternate;
-    animation-delay: var(--float-at, 0s);
+    animation: ct-pin-float var(--float) ease-in-out infinite alternate;
+    animation-delay: var(--float-at);
   }
 }
 
@@ -917,7 +931,6 @@
   left: 84px;
   width: 360px;
   --tilt: -3.5deg;
-  --k: 1;
   --float: 6.2s;
   --float-at: -4s;
 }
@@ -971,7 +984,7 @@
 }
 
 .ct-send-seg--on {
-  color: var(--color-accent-ink, #fff);
+  color: var(--color-accent-ink);
   background: var(--color-accent);
 }
 

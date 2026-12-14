@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatView } from '../../../ouijit-ui/components/chat/ChatView';
 import type { ChatFixtureNode, FollowedFixture } from '../../../ouijit-ui/components/chat/types';
 import {
@@ -29,8 +29,7 @@ const woke = (id: string, n: number): ChatFixtureNode => ({
   id,
   notes: [{ kind: 'event', text: `${nameOf(n)} finished its turn` }],
 });
-const SHOTS = ['/assets/screenshots/kanban.png', '/assets/screenshots/chat.png', '/assets/screenshots/diff.png'];
-const STORY: ChatFixtureNode[][] = [
+const story = (shots: string[]): ChatFixtureNode[][] => [
   [ASK_PROMPT, STARTED_ALL, STARTED_SAID],
   [woke('k1', SPAWN), HERO.homeNodes[3]],
   [
@@ -38,7 +37,7 @@ const STORY: ChatFixtureNode[][] = [
     {
       kind: 'said',
       id: 'r4i',
-      text: `**Refresh the README screenshots** is in review. All 9 scenes are retaken; here are the board, a chat and a diff.\n\n![The board](${SHOTS[0]}) ![A chat](${SHOTS[1]}) ![A diff](${SHOTS[2]})`,
+      text: `**Refresh the README screenshots** is in review. All 9 scenes are retaken; here are the board, a chat and a diff.\n\n![The board](${shots[0]}) ![A chat](${shots[1]}) ![A diff](${shots[2]})`,
     },
   ],
   [
@@ -56,15 +55,17 @@ const BACKGROUND: Record<number, number> = { [SPAWN]: 2, [FLAKY]: 3, [RELEASE]: 
 const EASE = 'cubic-bezier(0.45, 0, 0.25, 1)';
 const DONE_AT: Record<number, number> = { [SPAWN]: 1, [README]: 2, [FLAKY]: 4 };
 
-export function FollowScene() {
+/** `shots` are the board, a chat and a diff, as thumbnail URLs. */
+export function FollowScene({ shots }: { shots: string[] }) {
   const [beat, setBeat] = useState(0);
+  const beats = useMemo(() => story(shots), [shots]);
   /* Fetch and decode the story's images before the beat that shows them. */
   useEffect(() => {
-    for (const src of SHOTS)
+    for (const src of shots)
       void Object.assign(new Image(), { src })
         .decode?.()
         .catch(() => {});
-  }, []);
+  }, [shots]);
   useEffect(() => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setBeat(BEATS.length);
     if (beat >= BEATS.length) return;
@@ -119,7 +120,7 @@ export function FollowScene() {
       <div ref={root} className="flex-1 min-h-0 flex flex-col">
         <ChatView
           surface="page"
-          nodes={STORY.slice(0, beat + 1).flat()}
+          nodes={beats.slice(0, beat + 1).flat()}
           following={following}
           followingOpen
           composer={{ usage: { used: 24_000, window: 200_000 } }}

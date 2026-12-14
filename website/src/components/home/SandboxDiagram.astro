@@ -6,13 +6,13 @@ import key from '@phosphor-icons/core/assets/regular/key.svg?raw';
 import gitBranch from '@phosphor-icons/core/assets/regular/git-branch.svg?raw';
 import appWindow from '@phosphor-icons/core/assets/regular/app-window.svg?raw';
 import rocketLaunch from '@phosphor-icons/core/assets/regular/rocket-launch.svg?raw';
+import { inner } from '../site/downloads';
 
 /**
  * The boundary the sandbox draws: the agent and its worktree inside, the rest
  * of the machine outside, and the one line back to Ouijit that still crosses.
  * Icons are Phosphor's, the set the app draws with.
  */
-const inner = (raw: string) => /<svg[^>]*>([\s\S]*)<\/svg>/.exec(raw)?.[1] ?? '';
 
 const BLUE = 'var(--color-ansi-blue)';
 const RED = 'var(--color-ansi-red)';

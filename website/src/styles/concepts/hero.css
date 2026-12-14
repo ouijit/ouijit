@@ -40,11 +40,8 @@
   --vs: 1;
   --x: 8%;
   --y: 12%;
-  --ax: 0%;
-  --ay: 0%;
   --z: 0.92;
   --rx: 26deg;
-  --ry: 0deg;
   --rz: -4deg;
   --lens: 1700px;
   --po: 40% 0%;
@@ -149,9 +146,8 @@
   width: max-content;
   left: var(--x);
   top: var(--y);
-  transform-origin: var(--ax) var(--ay);
-  transform: translate(calc(-1 * var(--ax)), calc(-1 * var(--ay))) rotateX(var(--rx)) rotateY(var(--ry))
-    rotateZ(var(--rz));
+  transform-origin: 0 0;
+  transform: rotateX(var(--rx)) rotateZ(var(--rz));
 }
 
 /* Sized by zoom, not scale(), so text is laid out and rastered at the size it

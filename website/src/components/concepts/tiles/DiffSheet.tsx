@@ -1,8 +1,7 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { HERO, SPAWN } from '../../demo/heroStories';
 import { HotspotTip, type Signal } from '../../demo/MockAnalysis';
 import { Icon } from '../../../ouijit-ui/components/terminal/Icon';
-import { Slab } from './Material';
 
 type DiffFile = NonNullable<(typeof HERO.tasks)[number]['diff']>['files'][number];
 type DiffLine = DiffFile['hunks'][number]['lines'][number];
@@ -11,6 +10,41 @@ type DiffLine = DiffFile['hunks'][number]['lines'][number];
 export type SheetToken = { c: string; l?: string; d?: string };
 /** Tokens per file, per hunk, per line, in the order the sheet draws them. */
 export type SheetTokens = SheetToken[][][][];
+
+interface SlabProps {
+  /** Thickness in px, drawn as the slab's side. */
+  depth: number;
+  radius: number;
+  /** The shadow cast on the backdrop: [x, y, blur] in px. */
+  cast: [number, number, number];
+  className: string;
+  children?: ReactNode;
+}
+
+/**
+ * A thick object: a lit face, a rim on the edges facing the key light, its
+ * side stacked under it a pixel at a time, and the shadow it throws. The
+ * plate's camera, not this, decides how much of the side the eye sees.
+ */
+function Slab({ depth, radius, cast, className, children }: SlabProps) {
+  const edges = Array.from({ length: depth }, (_, i) => {
+    const d = i + 1;
+    const shade = Math.round(58 - (d / depth) * 26);
+    return `${(0.4 * d).toFixed(2)}px ${d.toFixed(2)}px 0 color-mix(in oklab, var(--ct-slab-side) calc(${shade}% + var(--ct-side-lift)), black)`;
+  });
+  const contact = `${(0.4 * depth).toFixed(1)}px ${(depth + 2).toFixed(1)}px ${Math.max(4, depth * 0.6)}px var(--ct-contact)`;
+  const thrown = `${cast[0]}px ${cast[1]}px ${cast[2]}px var(--ct-cast)`;
+  const far = `${cast[0] * 2.2}px ${cast[1] * 2.2}px ${cast[2] * 2.4}px var(--ct-cast-far)`;
+  return (
+    <div
+      className={`ct-slab ${className}`}
+      style={{ borderRadius: radius, boxShadow: [...edges, contact, thrown, far].join(', ') }}
+    >
+      {children}
+      <span className="ct-sheen" style={{ borderRadius: radius }} aria-hidden="true" />
+    </div>
+  );
+}
 
 export const sheetFiles = () => HERO.tasks[SPAWN].diff!.files;
 

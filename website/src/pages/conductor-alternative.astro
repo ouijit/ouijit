@@ -1,6 +1,5 @@
 ---
-import Site from '../layouts/Site.astro';
-import '../styles/pages/alternatives.css';
+import AlternativePage from '../components/home/AlternativePage.astro';
 
 const rows: [string, string][] = [
   ['Project', 'Project'],
@@ -23,79 +22,63 @@ const rows: [string, string][] = [
   ['Conductor Cloud', 'Not yet. Ouijit runs on your machine today; hosted workspaces are on the roadmap.'],
 ];
 ---
-<Site
-  title="Conductor alternative · Ouijit"
+<AlternativePage
+  name="Conductor"
   description="Moving from Conductor to Ouijit: how workspaces, setup scripts, actions and base branches map onto tasks, hooks, scripts and Branch from."
- 
-  closing>
-  <main class="ct-page">
-    <header class="ct-page-head">
-      <h1 class="ct-h1">Coming from Conductor</h1>
-      <p class="ct-copy ct-copy--lg">
-        Conductor is joining Meta and winding down. Conductor Cloud shuts down on November 20, 2026, and the Mac
-        app stops getting updates in early 2027. If you used it, you already know how Ouijit works. Each task gets
-        a git worktree and an agent. Here's how the pieces line up.
-      </p>
-    </header>
-    <img
-      class="alt-shot"
-      src="/assets/screenshots/diff.png"
-      alt="An agent working in a task's terminal, with the diff of its changes and a note for it beside"
-      loading="lazy"
-    />
-    <div class="ct-prose alt-body">
-      <h2>Why Ouijit</h2>
-      <p>
-        The agent runs in the task's worktree, as a chat or as its own CLI in a terminal. Open a task in a terminal
-        and Claude Code, Codex, Pi and OpenCode work exactly as they do anywhere else.
-      </p>
-      <p>
-        Every agent gets the <a href="/docs/cli/"><code>ouijit</code> command</a>. Ask it to split a feature into
-        tasks and it starts them, each with its own agent. It can read the other agents' terminals, open its plan
-        beside itself, link you to the line it changed, and stage review comments for you to send.
-      </p>
-      <p>
-        A task can run in a <a href="/docs/sandbox/">sandbox</a>, so an agent with permission checks off is held to
-        its worktree. Ouijit is free, open source, and runs on macOS and Linux.
-      </p>
+  lead="Conductor is joining Meta and winding down. Conductor Cloud shuts down on November 20, 2026, and the Mac app stops getting updates in early 2027. If you used it, you already know how Ouijit works. Each task gets a git worktree and an agent. Here's how the pieces line up."
+  shot="/assets/screenshots/diff.png"
+  shotAlt="An agent working in a task's terminal, with the diff of its changes and a note for it beside"
+>
+    <h2>Why Ouijit</h2>
+    <p>
+      The agent runs in the task's worktree, as a chat or as its own CLI in a terminal. Open a task in a terminal
+      and Claude Code, Codex, Pi and OpenCode work exactly as they do anywhere else.
+    </p>
+    <p>
+      Every agent gets the <a href="/docs/cli/"><code>ouijit</code> command</a>. Ask it to split a feature into
+      tasks and it starts them, each with its own agent. It can read the other agents' terminals, open its plan
+      beside itself, link you to the line it changed, and stage review comments for you to send.
+    </p>
+    <p>
+      A task can run in a <a href="/docs/sandbox/">sandbox</a>, so an agent with permission checks off is held to
+      its worktree. Ouijit is free, open source, and runs on macOS and Linux.
+    </p>
 
 
-      <h2>What maps to what</h2>
-  <p>
-        A hook runs when a task changes status. The start hook runs in the new worktree, and the done hook runs
-        when the task is marked done. Tasks open as chats, where a hook runs a script and then sends the agent a
-        message; the start hook's message is the task's prompt. They live under
-        <strong>Project Settings → Tasks → Chat hooks</strong>. A project that opens tasks in a terminal uses
-        <strong>Terminal hooks</strong> instead, where each hook is a command.
-      </p>
-      <table class="alt-map ct-stack">
-        <thead>
-          <tr><th>Conductor</th><th>Ouijit</th></tr>
-        </thead>
-        <tbody>
-          {rows.map(([a, b]) => (
-            <tr><td>{a}</td><td>{b}</td></tr>
-          ))}
-        </tbody>
-      </table>
+    <h2>What maps to what</h2>
+<p>
+      A hook runs when a task changes status. The start hook runs in the new worktree, and the done hook runs
+      when the task is marked done. Tasks open as chats, where a hook runs a script and then sends the agent a
+      message; the start hook's message is the task's prompt. They live under
+      <strong>Project Settings → Tasks → Chat hooks</strong>. A project that opens tasks in a terminal uses
+      <strong>Terminal hooks</strong> instead, where each hook is a command.
+    </p>
+    <table class="alt-map ct-stack">
+      <thead>
+        <tr><th>Conductor</th><th>Ouijit</th></tr>
+      </thead>
+      <tbody>
+        {rows.map(([a, b]) => (
+          <tr><td>{a}</td><td>{b}</td></tr>
+        ))}
+      </tbody>
+    </table>
 
-      <h2>What you give up</h2>
-      <ul>
-        <li>Conductor Cloud, shared workspaces and the iOS app, for now. Ouijit runs on your machine today; hosted workspaces and a phone app are on the roadmap.</li>
-        <li>Cursor models. Claude Code, Codex, Pi and OpenCode get live status and the <code>ouijit</code> command; any other CLI still runs in an Ouijit terminal.</li>
-        <li>Checks, Todos and Checkpoints. Review is the diff, the notes you leave on it, and the pull request.</li>
-        <li>Ports per workspace. Pick ports in your scripts.</li>
-        <li>Settings committed to the repository. Ouijit keeps a project's hooks and scripts itself.</li>
-      </ul>
+    <h2>What you give up</h2>
+    <ul>
+      <li>Conductor Cloud, shared workspaces and the iOS app, for now. Ouijit runs on your machine today; hosted workspaces and a phone app are on the roadmap.</li>
+      <li>Cursor models. Claude Code, Codex, Pi and OpenCode get live status and the <code>ouijit</code> command; any other CLI still runs in an Ouijit terminal.</li>
+      <li>Checks, Todos and Checkpoints. Review is the diff, the notes you leave on it, and the pull request.</li>
+      <li>Ports per workspace. Pick ports in your scripts.</li>
+      <li>Settings committed to the repository. Ouijit keeps a project's hooks and scripts itself.</li>
+    </ul>
 
-      <h2>Move a project over</h2>
-      <ol>
-        <li><a href="/docs/">Install Ouijit</a> and open the repository as a project.</li>
-        <li>Under <strong>Project Settings → Tasks</strong>, pick your agent under <strong>Chat agent</strong>, then put your setup script in the start hook under <strong>Chat hooks</strong>, for example <code>npm install</code>. The hook already sends the task's prompt to the agent.</li>
-        <li>Add each action under <strong>Project Settings → Scripts</strong>.</li>
-        <li>Under <strong>Project Settings → Worktree</strong>, set <strong>Branch from</strong> if your workspaces branched from something other than the checked-out branch, and leave the mode on Quick start if you relied on Files to copy.</li>
-        <li>Press <code>⌘N</code> for a task, give it a prompt and start it. The start hook runs in its new worktree.</li>
-      </ol>
-    </div>
-  </main>
-</Site>
+    <h2>Move a project over</h2>
+    <ol>
+      <li><a href="/docs/">Install Ouijit</a> and open the repository as a project.</li>
+      <li>Under <strong>Project Settings → Tasks</strong>, pick your agent under <strong>Chat agent</strong>, then put your setup script in the start hook under <strong>Chat hooks</strong>, for example <code>npm install</code>. The hook already sends the task's prompt to the agent.</li>
+      <li>Add each action under <strong>Project Settings → Scripts</strong>.</li>
+      <li>Under <strong>Project Settings → Worktree</strong>, set <strong>Branch from</strong> if your workspaces branched from something other than the checked-out branch, and leave the mode on Quick start if you relied on Files to copy.</li>
+      <li>Press <code>⌘N</code> for a task, give it a prompt and start it. The start hook runs in its new worktree.</li>
+    </ol>
+</AlternativePage>

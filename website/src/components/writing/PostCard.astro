@@ -10,7 +10,7 @@ const { post } = Astro.props;
 <a class="wr-card" href={`/writing/${post.id}/`}>
   <Cover cover={post.data.cover} />
   <h2>{post.data.title}</h2>
-  <p>{post.data.description}</p>
+  <p class="ct-copy">{post.data.description}</p>
   <div class="wr-meta">
     <span>{AUTHOR.name}</span>
     <time datetime={post.data.date.toISOString()}>{postDate.format(post.data.date)}</time>

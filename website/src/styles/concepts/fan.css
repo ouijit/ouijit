@@ -40,7 +40,6 @@
   grid-template-columns: repeat(19, var(--pitch));
   grid-template-rows: repeat(10, var(--pitch));
   justify-content: start;
-  pointer-events: none;
   user-select: none;
 }
 
@@ -64,7 +63,7 @@
 }
 
 .ct-fan.is-playing .ct-fan-setup {
-  animation: ct-fan-hold var(--setup, 0.36s) linear var(--at) forwards;
+  animation: ct-fan-hold var(--setup) linear var(--at) forwards;
 }
 
 .ct-fan.is-playing .ct-fan-setup > span {
@@ -137,12 +136,16 @@
 
 /* ─── Sources ─── */
 
-.ct-fan-source {
+.ct-fan-source,
+.ct-fan-agent {
   position: absolute;
   left: calc(0.6 * var(--pitch) - 10px);
   top: calc(var(--y) * var(--pitch) - 10px);
   width: 20px;
   height: 20px;
+}
+
+.ct-fan-source {
   color: var(--ct-gray);
   scale: var(--big);
 }
@@ -259,7 +262,6 @@
   }
   .ct-fan-stage {
     --pitch: min(40px, 100cqw / 19);
-    justify-self: start;
     margin-left: 0;
   }
   .ct-fan-field {
@@ -297,13 +299,8 @@
    flat tone the source icons are. Codex and OpenCode use single-shape copies
    of their marks, without the app-icon tile behind them. */
 .ct-fan-agent {
-  position: absolute;
-  left: calc(0.6 * var(--pitch) - 10px);
-  top: calc(var(--y) * var(--pitch) - 10px);
-  width: 20px;
-  height: 20px;
   background-color: var(--ct-gray);
-  scale: calc(var(--k, 1) * var(--big));
+  scale: calc(var(--k) * var(--big));
   -webkit-mask: var(--logo) center / contain no-repeat;
   mask: var(--logo) center / contain no-repeat;
 }
