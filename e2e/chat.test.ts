@@ -12,7 +12,7 @@ import { test as base, expect, type ElectronApplication, type Page } from '@play
 import { execFile } from 'node:child_process';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
-import { createTestRepo, endOuid, launchApp } from './fixtures';
+import { createTestRepo, endOuid, launchApp, ouidPid } from './fixtures';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 
@@ -21,6 +21,7 @@ const recording = process.env.RECORD_E2E_CHAT === '1';
 const TIMEOUT = recording ? 300_000 : 60_000;
 
 type Fixtures = {
+  userData: string;
   electronApp: ElectronApplication;
   appPage: Page;
   testRepo: { repoPath: string; cleanup: () => void };
@@ -32,17 +33,16 @@ const test = base.extend<Fixtures>({
     await use(repo);
     repo.cleanup();
   },
-  electronApp: async ({}, use, info) => {
+  userData: async ({}, use) => {
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-userdata-'));
-    const name = `chat-${info.title.split(':')[0].trim().replace(/\W+/g, '-').toLowerCase()}`;
-    const app = await launchApp(userData, {
-      OUIJIT_E2E_CHAT: path.join(__dirname, 'cassettes', name),
-      ...(recording && { OUIJIT_E2E_CHAT_RECORD: '1' }),
-    });
-    await use(app);
-    await app.close().catch(() => {});
+    await use(userData);
     await endOuid(userData);
     fs.rmSync(userData, { recursive: true, force: true });
+  },
+  electronApp: async ({ userData }, use, info) => {
+    const app = await launchApp(userData, cassetteEnv(info.title));
+    await use(app);
+    await app.close().catch(() => {});
   },
   appPage: async ({ electronApp }, use) => {
     const page = await electronApp.firstWindow();
@@ -53,6 +53,15 @@ const test = base.extend<Fixtures>({
     await use(page);
   },
 });
+
+/** The recorded conversation a test replays, named by the part of its title before the colon. */
+function cassetteEnv(title: string): Record<string, string> {
+  const name = `chat-${title.split(':')[0].trim().replace(/\W+/g, '-').toLowerCase()}`;
+  return {
+    OUIJIT_E2E_CHAT: path.join(__dirname, 'cassettes', name),
+    ...(recording && { OUIJIT_E2E_CHAT_RECORD: '1' }),
+  };
+}
 
 const currentChat = (page: Page) => page.evaluate(async () => (await window.api.homeChat.list()).currentId);
 
@@ -219,6 +228,43 @@ test('turn: one line while Chat works, then what it says in order, its work fold
   expect(sizes).not.toBeNull();
   expect(sizes![0]).toBe(sizes![1]);
   await expect(appPage.locator('[aria-label="Working"]')).toHaveCount(0);
+});
+
+test('turn: quitting the app mid-turn leaves ouid and the turn running, and the relaunched app finds both', async ({
+  electronApp,
+  appPage,
+  testRepo,
+  userData,
+}, info) => {
+  test.setTimeout(TIMEOUT * 2);
+  const id = await turnChatOn(appPage, testRepo.repoPath);
+  const ouid = await ouidPid(userData);
+  await send(
+    appPage,
+    'Write two paragraphs about sandboxes for coding agents as a message. Then run `ouijit project list`. Then, under a "## Review" heading, write three paragraphs about reviewing an agent\'s work.',
+  );
+  await expect
+    .poll(() => appPage.evaluate(async (cid) => (await window.api.chat.snapshot(cid))?.info.status, id))
+    .not.toBe('idle');
+  await electronApp.close();
+
+  const relaunched = await launchApp(userData, cassetteEnv(info.title));
+  try {
+    const page = await relaunched.firstWindow();
+    await page.waitForLoadState('domcontentloaded');
+    expect(await ouidPid(userData)).toBe(ouid);
+    await chatIdle(page, id);
+    const nodes = await page.evaluate(async (cid) => (await window.api.chat.snapshot(cid))?.nodes ?? [], id);
+    const said = nodes
+      .filter((n) => n.kind === 'assistant_message')
+      .map((n) => ('text' in n ? n.text : ''))
+      .join('\n');
+    expect(said).toContain('Review');
+    expect(JSON.stringify(nodes)).not.toMatch(/interrupted/i);
+    expect(await ouidPid(userData)).toBe(ouid);
+  } finally {
+    await relaunched.close().catch(() => {});
+  }
 });
 
 test('decision: an ask made while Chat is still writing shows as a card, and Chat hears how you decided', async ({

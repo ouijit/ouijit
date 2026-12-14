@@ -655,6 +655,7 @@ export interface IpcPushContract {
   'power:changed': { args: [status: import('../types').KeepAwakeStatus] };
   /** From the app, Dock or menu bar menu: ask, in the window, before stopping everything. */
   'sessions:confirm-stop-all': { args: [] };
+  'app:show': { args: [] };
   /** From the menu bar menu: bring a terminal or chat to the front. */
   'sessions:focus': { args: [sessionId: string, projectPath: string] };
   /** Settings… in the app menu. */

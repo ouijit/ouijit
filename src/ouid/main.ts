@@ -140,12 +140,14 @@ export async function runOuid(options: OuidOptions): Promise<void> {
   }
 
   let stopping = false;
-  const stop = async (code: number) => {
+  process.on('exit', (code) => log.info('exited', { code, reason: exitReason }));
+  const stop = async (code: number, reason: string) => {
     if (stopping) return;
     stopping = true;
+    exitReason = reason;
     stopRecovering();
     stopMachines();
-    log.info('stopping', { code });
+    log.info('stopping', { code, reason });
     server.close();
     fs.rmSync(socketPath, { force: true });
     cancelAllClones();
@@ -163,9 +165,9 @@ export async function runOuid(options: OuidOptions): Promise<void> {
   onStop(async (how) => {
     if (how === 'shutdown') endAllPtys();
     // launchd starts ouid again only after a failed exit.
-    if (how !== 'restart') return stop(0);
+    if (how !== 'restart') return stop(0, `asked to ${how}`);
     if (!(await drainChats())) return;
-    await stop(RESTART_EXIT);
+    await stop(RESTART_EXIT, 'asked to restart');
   });
   if (options.exitWith) {
     const parent = options.exitWith;
@@ -173,19 +175,35 @@ export async function runOuid(options: OuidOptions): Promise<void> {
       try {
         process.kill(parent, 0);
       } catch {
-        log.info('the app that started this ouid is gone; ending its sessions');
         endAllPtys();
-        void stop(0);
+        void stop(0, `the process it lives with, ${parent}, is gone`);
       }
     }, 500).unref();
   }
-  const signalled = () => {
+  stopOuid = (reason) => {
     if (options.exitWith) endAllPtys();
-    void stop(0);
+    void stop(0, reason);
   };
-  process.on('SIGTERM', signalled);
-  process.on('SIGINT', signalled);
-  process.on('SIGHUP', signalled);
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
+    process.on(signal, () => stopOuid(`received ${signal}`));
+  }
+}
+
+let exitReason = 'unknown: nothing in ouid asked to exit';
+
+/** Why ouid is about to exit by a path that does not pass through its own stop, for the log. */
+export function exitBecause(reason: string): void {
+  exitReason = reason;
+}
+
+let stopOuid: (reason: string) => void = (reason) => {
+  process.stderr.write(`ouid exiting before it started: ${reason}\n`);
+  process.exit(0);
+};
+
+/** Stop as a signal stops it, terminals left running, for a reason the log records. */
+export function stopOuidFor(reason: string): void {
+  stopOuid(reason);
 }
 
 function stateFile(): string {

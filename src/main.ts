@@ -27,6 +27,7 @@ import type { NonoProfile } from './sandbox/types';
 import { OuidClient } from './ouid/client';
 import { bootstrapJob, kickstartJob, OUID_LABEL, spawnDetached, type LaunchSpec } from './ouid/launch';
 import { parseOuidArgs, runBridge, runOuid } from './ouid/main';
+import { standInForTheApp } from './ouid/standIn';
 import { payloadBeside } from './ouid/machines';
 import type { Hello } from './ouid/wire';
 
@@ -72,12 +73,12 @@ function startOuid(): void {
     return;
   }
   void app.whenReady().then(() =>
-    runOuid({ ...options, version: buildVersion(), payload: payloadBeside(ouidBundleDir(), buildVersion()) }).catch(
-      (error: unknown) => {
+    runOuid({ ...options, version: buildVersion(), payload: payloadBeside(ouidBundleDir(), buildVersion()) })
+      .then(standInForTheApp)
+      .catch((error: unknown) => {
         process.stderr.write(`ouid failed to start: ${error instanceof Error ? error.stack : String(error)}\n`);
         process.exit(1);
-      },
-    ),
+      }),
   );
 }
 
@@ -622,6 +623,10 @@ function startApp(): void {
     client.onPush((channel, args) => {
       if (channel === 'capture:shoot') {
         void captureShot(args[0] as CaptureShotRequest);
+        return;
+      }
+      if (channel === 'app:show') {
+        void showWindow();
         return;
       }
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);

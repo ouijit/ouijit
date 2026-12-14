@@ -36,6 +36,12 @@ describe('ouid', () => {
 
     // Stopped and started again, as an update or a crash does: the shell is the same one, and still listening.
     expect(await ouid.stop()).toBe(0);
+    // Every exit says why, in the log a user sends with a bug report.
+    const exits = fs
+      .readFileSync(path.join(userData, 'ouid', 'ouid.log'), 'utf8')
+      .split('\n')
+      .filter((line) => line.includes('"msg":"exited"'));
+    expect(exits.at(-1)).toContain('"reason":"received SIGTERM"');
     ouid = await startOuid(userData);
     connection = ouid.connection;
     const sessions = (await connection.invoke('pty:get-active-sessions', [])) as { ptyId: string }[];

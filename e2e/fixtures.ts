@@ -153,6 +153,23 @@ export async function endOuid(userDataDir: string): Promise<void> {
   }
 }
 
+/** The pid of the ouid serving this userData, as it says itself. */
+export async function ouidPid(userDataDir: string): Promise<number> {
+  setUserDataPath(fs.realpathSync(userDataDir));
+  const socket = getOuidSocketPath();
+  setUserDataPath(userDataDir);
+  for (const candidate of new Set([socket, getOuidSocketPath()])) {
+    try {
+      const connection = await connectSocket(candidate, { timeoutMs: 2000 });
+      connection.close();
+      return connection.hello.pid;
+    } catch {
+      // none running under this one
+    }
+  }
+  throw new Error(`No ouid answers for ${userDataDir}`);
+}
+
 export const test = base.extend<OuijitFixtures>({
   testRepo: async ({}, use) => {
     const repo = createTestRepo();
