@@ -1,6 +1,6 @@
 import { describe, test, expect, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
-import { Launch } from '../../App';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { Launch, Launching } from '../../App';
 import { connectToOuid, launched, useLaunchStore } from '../../stores/launchStore';
 import { useAppStore } from '../../stores/appStore';
 import type { LaunchTimes, Project, TaskWithWorkspace } from '../../types';
@@ -16,6 +16,7 @@ const task = (name: string) =>
 
 describe('launch', () => {
   test('the window renders before ouid answers and asks nothing of it until then, and a machine never holds up the rest', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'performance'] });
     let answer!: (times: LaunchTimes) => void;
     vi.mocked(window.api.whenOuidReady).mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const connected = connectToOuid();
@@ -26,10 +27,19 @@ describe('launch', () => {
     );
     expect(useLaunchStore.getState().phase).toBe('connecting');
     expect(screen.queryByText('the app')).toBeNull();
+    // A launch that is quick never shows the loader; one still going at 150 ms does.
+    expect(screen.queryByRole('status')).toBeNull();
+    act(() => vi.advanceTimersByTime(150));
+    expect(screen.getByRole('status', { name: 'Starting Ouijit' }).querySelectorAll('.launch-dots b')).toHaveLength(5);
+    // Mounted again for the next phase, it is there at once rather than waiting again.
+    render(<Launching />);
+    expect(screen.getAllByRole('status')).toHaveLength(2);
+    vi.useRealTimers();
 
     answer({ processStartAt: 1000, appReadyAt: 1200, ouidStartAt: 1250, connectedAt: 2400 });
     await connected;
     expect(await screen.findByText('the app')).toBeTruthy();
+    expect(screen.getAllByRole('status')).toHaveLength(1);
     expect(useLaunchStore.getState()).toMatchObject({
       phase: 'restoring',
       times: { processStartAt: 1000, appReadyAt: 1200, ouidStartAt: 1250, connectedAt: 2400 },

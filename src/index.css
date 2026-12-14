@@ -764,6 +764,54 @@ textarea,
   @apply text-sm font-medium text-ink/90 mt-3 mb-1;
 }
 
+.launch-loader {
+  @apply flex flex-col items-center;
+  gap: 18px;
+}
+
+.launch-mark {
+  width: 40px;
+  height: 40px;
+  transform: translateX(-2px);
+  background: var(--color-text-primary);
+  mask-position: center;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+}
+
+.launch-dots {
+  @apply flex items-center;
+  gap: 7px;
+  height: 8px;
+}
+
+.launch-dots b {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--color-text-primary);
+  opacity: 0.2;
+  animation: launch-dot 1.3s ease-in-out infinite;
+}
+
+@keyframes launch-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.2;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launch-dots b {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
 /* What Chat says arrives softly rather than landing all at once. */
 .chat-said-in {
   animation: chat-swap-in 180ms ease-out;

@@ -41,6 +41,7 @@ import { listenForDecisions } from './services/decisions';
 import { installHookStatusListener } from './services/hookStatusListener';
 import { useUIStore, hydrateUIPreferences } from './stores/uiStore';
 import log from 'electron-log/renderer';
+import logomarkUrl from './assets/ouijit-logomark.svg?url';
 import { launched, useLaunchStore, type LaunchState } from './stores/launchStore';
 
 const appLog = log.scope('app');
@@ -86,9 +87,39 @@ class ViewErrorBoundary extends Component<{ children: ReactNode }, { error: Erro
   }
 }
 
-/** What the window shows while launching, whatever the phase; it asks nothing of ouid. */
+// Quoted: Vite inlines a small asset as a data: URL, which unquoted breaks url().
+const LOGOMARK_MASK = `url(${JSON.stringify(logomarkUrl)})`;
+const LOADER_AFTER_MS = 150;
+const DOT_CYCLE_MS = 1300;
+const DOT_STAGGER_MS = 180;
+
+/**
+ * What the window shows while launching, whatever the phase; it asks nothing of
+ * ouid. It is mounted afresh as the phase changes, so its delay and its dots'
+ * phase go by the window's clock rather than by the mount.
+ */
 export function Launching() {
-  return <div className="h-screen [-webkit-app-region:drag]" />;
+  const [shown, setShown] = useState(() => performance.now() >= LOADER_AFTER_MS);
+  useEffect(() => {
+    if (shown) return;
+    const timer = setTimeout(() => setShown(true), LOADER_AFTER_MS - performance.now());
+    return () => clearTimeout(timer);
+  }, [shown]);
+  const into = performance.now() % DOT_CYCLE_MS;
+  return (
+    <div className="h-screen flex items-center justify-center [-webkit-app-region:drag]">
+      {shown && (
+        <div role="status" aria-label="Starting Ouijit" className="launch-loader">
+          <div className="launch-mark" style={{ maskImage: LOGOMARK_MASK, WebkitMaskImage: LOGOMARK_MASK }} />
+          <div className="launch-dots">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <b key={i} style={{ animationDelay: `${i * DOT_STAGGER_MS - into}ms` }} />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** The window until ouid answers: nothing in `children` may ask anything of it before then. */
