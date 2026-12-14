@@ -13,7 +13,7 @@ afterEach(() => {
 test('a test run starts only stand-in agents under a temporary folder, directly or through a sandbox', async () => {
   process.env.OUIJIT_E2E = '1';
   expect(() => spawnAgentProcess('/bin/echo', [], os.tmpdir(), {})).toThrow(/stand-in is missing/);
-  expect(() => spawnAgentProcess('/usr/bin/env', ['--', '/bin/echo'], os.tmpdir(), {})).toThrow(/bin\/echo/);
+  expect(() => spawnAgentProcess('/usr/bin/env', ['--', '/bin/echo'], os.tmpdir(), {})).toThrow(/stand-in is missing/);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-stand-in-'));
   const stub = path.join(dir, 'claude');
