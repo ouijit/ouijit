@@ -241,10 +241,12 @@ function machine(host: string): () => Promise<MachineInfo> {
 /** End the ouid running in a stand-in home, as a reboot there would. */
 async function stopRemote(home: string): Promise<void> {
   const pattern = `${home}/.ouijit/ouid/ouid.cjs`;
+  const running = pids(pattern).split('\n').filter(Boolean);
   signalAll(pattern, 'TERM');
+  // The machine's connection may start the next one before this looks, so it waits for these to go.
   await until(
-    async () => pids(pattern),
-    (pids) => pids === '',
+    async () => pids(pattern).split('\n'),
+    (now) => !running.some((pid) => now.includes(pid)),
     'the remote ouid never stopped',
   );
 }
