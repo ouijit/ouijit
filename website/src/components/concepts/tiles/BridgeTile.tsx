@@ -108,8 +108,9 @@ const THUNK = 'cubic-bezier(0.3, 1.12, 0.45, 1)';
 const FIRST_ISSUE = 412;
 const FIRST_TASK = 17;
 const FIRST_PR = 431;
+/* Typed the way a standing order gets typed: fast, lowercase, typos left in. */
 const ASK =
-  'Work my GitHub issues: a task each, simplified and reviewed until clean, then a draft PR. Merge the ones I approve.';
+  'go through my github issues and start a task for each one. have them simplify and review untill its clean then open draft prs. ill ok them and you merge';
 const ORDER = 'Implement it. Then /simplify and /code-review until both come back clean.';
 const command = (title: string): ChatStep => ({ tool: 'command', title });
 
