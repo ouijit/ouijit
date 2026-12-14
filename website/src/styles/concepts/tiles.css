@@ -462,106 +462,6 @@
   mix-blend-mode: soft-light;
 }
 
-/* ─── Follow / Review media ───────────────────────────────────────── */
-
-.ct-follow {
-  padding: 0;
-  min-height: 880px;
-}
-
-.ct-recess.ct-wall.ct-follow {
-  background-image: var(--ct-iris-light), linear-gradient(160deg, var(--ct-iris));
-  background-size: auto;
-}
-
-/* The whole window, in frame and all in focus, turned only slightly so it
-   sits on the wash rather than being pasted flat onto it. */
-.ct-follow-frame {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  border-radius: inherit;
-  pointer-events: none;
-  perspective: 2600px;
-  perspective-origin: 50% 45%;
-  --fz: 1;
-}
-
-.ct-follow-panel {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 660px;
-  height: 760px;
-  transform: translate(-50%, -50%) rotateX(4deg) rotateY(-6deg) rotateZ(1.2deg) scale(var(--fz));
-  box-shadow:
-    0 2px 4px rgba(0, 0, 0, 0.12),
-    -10px 22px 44px -10px rgba(10, 14, 50, 0.36),
-    -28px 64px 100px -30px rgba(10, 14, 50, 0.5) !important;
-}
-
-/* Images Chat shows inline, as the app's set of thumbnails in a row under
-   the message. The site's screenshots carry a baked shadow margin, so each is
-   clipped to its window and pulled in by the same amounts: at 140px tall the
-   window is 196 by 122. */
-.ct-follow-panel .chat-markdown .chat-images {
-  display: flex;
-  gap: 6px;
-  margin: 10px 0 2px;
-}
-
-.ct-follow-panel .chat-markdown .chat-images > img {
-  display: block;
-  flex: none;
-  /* Both sizes fixed, so the row holds its space before the files arrive. */
-  width: 213.7px;
-  height: 140px;
-  max-width: none;
-  border: none;
-  margin: -6px -8.8px -11.6px -8.8px;
-  clip-path: inset(6px 8.8px 11.6px 8.8px round 7px);
-}
-
-/* Dark windows on the dark chat need a little lift to read as separate. */
-:root[data-theme='dark'] .ct-follow-panel .chat-markdown .chat-images > img {
-  filter: brightness(1.35) contrast(0.96);
-}
-
-.ct-follow-title {
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: 0;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  padding: 0 20px;
-  font-size: 14px;
-  font-weight: 600;
-  pointer-events: none;
-}
-
-.ct-follow-fade {
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: 0;
-  height: 84px;
-  /* A backdrop filter isn't clipped by the panel's rounded overflow, so the
-     fade carries the panel's top corners itself. */
-  border-radius: 13px 13px 0 0;
-  pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    var(--color-background) 0%,
-    color-mix(in srgb, var(--color-background) 82%, transparent) 38%,
-    color-mix(in srgb, var(--color-background) 40%, transparent) 68%,
-    transparent 100%
-  );
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 45%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 45%, transparent 100%);
-}
-
 /* ─── Review: the diff as a sheet, shot from overhead ─────────────── */
 
 .ct-review-plate {
@@ -1226,10 +1126,6 @@
     top: 36%;
     left: -46%;
     transform: rotateX(54deg) rotateZ(-31deg) scale(1.45);
-  }
-  .ct-follow {
-    min-height: 0;
-    aspect-ratio: 730 / 830;
   }
   /* Pulled back on a phone, so the note and the hotspot card both stay in frame. */
   .ct-review-plate {

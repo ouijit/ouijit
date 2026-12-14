@@ -19,7 +19,7 @@ import {
   type PanelTabFixture,
 } from '../../demo/MockPanels';
 import { CHAT_TITLE, PLAN, PREVIEW, PROJECT } from '../../demo/heroStories';
-import { useGrowIn } from './Media';
+import { useGrowIn } from './useGrowIn';
 
 /**
  * An agent in Ouijit knows the app. Three asks, each reaching further than the

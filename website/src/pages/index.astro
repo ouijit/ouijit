@@ -5,7 +5,6 @@ import linuxLogo from '@phosphor-icons/core/assets/regular/linux-logo.svg?raw';
 import arrowDown from '@phosphor-icons/core/assets/bold/arrow-down-bold.svg?raw';
 import githubLogo from '@phosphor-icons/core/assets/regular/github-logo.svg?raw';
 import Showpiece from '../components/concepts/tiles/Showpiece.astro';
-import { FollowScene } from '../components/concepts/tiles/Media';
 import ReviewPlate from '../components/concepts/tiles/ReviewPlate.astro';
 import Badge from '../components/site/Badge.astro';
 import Closing from '../components/site/Closing.astro';
@@ -14,17 +13,9 @@ import Hero from '../components/concepts/tiles/Hero.astro';
 import Fan from '../components/concepts/tiles/Fan.astro';
 import BridgeTile from '../components/concepts/tiles/BridgeTile';
 import { darkScopeCss } from '../components/concepts/tiles/darkScope';
-import { getImage } from 'astro:assets';
-import kanban from '../../public/assets/screenshots/kanban.png';
-import chat from '../../public/assets/screenshots/chat.png';
-import diff from '../../public/assets/screenshots/diff.png';
 import '../styles/concepts/tiles.css';
 import '../styles/concepts/hero.css';
 import '../styles/concepts/fan.css';
-
-const shots = await Promise.all(
-  [kanban, chat, diff].map(async (src) => (await getImage({ src, width: 480, format: 'webp' })).src),
-);
 
 const softwareSchema = {
   '@context': 'https://schema.org',
@@ -65,9 +56,6 @@ const softwareSchema = {
   ],
   sameAs: [REPO],
 };
-
-/* The Follow section (copy and scene) is hidden for now. */
-const SHOW_FOLLOW = false;
 ---
 <Site
  
@@ -106,20 +94,6 @@ const SHOW_FOLLOW = false;
     <!-- Plan and build -->
     <Fan />
 
-    <!-- Follow: hidden for now. Set SHOW_FOLLOW to bring it back. -->
-    {
-      SHOW_FOLLOW && (
-        <>
-          <section class="ct-tile ct-span-5 ct-text" aria-labelledby="delegate">
-            <p class="ct-copy ct-copy--lg"><strong id="delegate">Delegate and stop micromanaging.</strong> Orchestrate dozens of agents from a single conversation. Each one reports back when it finishes or needs you, so you review the work in one place.</p>
-          </section>
-          <section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-span-7 ct-wall ct-follow" aria-hidden="true" inert>
-            <div class="ct-follow-frame"><FollowScene client:visible shots={shots} /></div>
-          </section>
-        </>
-      )
-    }
-
     <!-- Review -->
     <ReviewPlate />
     <section class="ct-tile ct-span-4 ct-text" aria-labelledby="review">
@@ -137,17 +111,4 @@ const SHOW_FOLLOW = false;
 
     <Closing />
   </main>
-
-  <script>
-    /* The Follow window is drawn at one size; scale it down to fit whatever frame it is given. */
-    const fitFollow = (el: HTMLElement) => {
-      const { width, height } = el.getBoundingClientRect();
-      el.style.setProperty('--fz', Math.min(1, width / 730, height / 830).toFixed(3));
-    };
-    const followRo = new ResizeObserver((entries) => entries.forEach((e) => fitFollow(e.target as HTMLElement)));
-    document.querySelectorAll<HTMLElement>('.ct-follow-frame').forEach((f) => {
-      fitFollow(f);
-      followRo.observe(f);
-    });
-  </script>
 </Site>
