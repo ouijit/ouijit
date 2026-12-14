@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { getLogger } from './logger';
+import { protectedLast } from './protectedPaths';
 
 const execFileAsync = promisify(execFile);
 const envLog = getLogger().scope('userEnv');
@@ -126,7 +127,7 @@ function apply(shell: Record<string, string>, loginPath: string | undefined): vo
   // a directory only .zshrc adds, such as a version manager's shims, can shadow the real tool for a
   // process that runs outside that setup, as a sandbox's credential helper does. What the launch was
   // given stays reachable after both.
-  process.env.PATH = joinPath(loginPath, shell.PATH, launchEnv.PATH, bundled.join(path.delimiter));
+  process.env.PATH = protectedLast(joinPath(loginPath, shell.PATH, launchEnv.PATH, bundled.join(path.delimiter)));
 }
 
 /**

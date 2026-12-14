@@ -21,6 +21,7 @@ import { endTurn } from './promptDelivery';
 import { sandboxUnavailableReason } from '../sandbox/nono/binary';
 import type { SandboxSpec } from '../sandbox/types';
 import { withConversationCommands } from './conversationCommands';
+import { isProtected } from '../protectedPaths';
 
 const CHAT_SURFACE = `You are talking with the user in Ouijit Chat, which renders your replies as Markdown. To show the user an image, such as a screenshot or a diagram you made, put it in your reply as a Markdown image with an absolute path: ![what it shows](/absolute/path/to/image.png). An image you only read with a tool is seen by you, not by the user.`;
 
@@ -214,10 +215,13 @@ function relaunch(session: HostedSession, context: LaunchContext): Promise<void>
   return session.starting;
 }
 
-/** Chat reads every project and every task's worktree to answer about them; it changes them only through tasks. */
+/**
+ * Chat reads every project and every task's worktree to answer about them; it changes them only through tasks.
+ * It resumes when ouid starts and each grant is checked on disk, so a project macOS guards is left out.
+ */
 async function chatReadPaths(): Promise<string[]> {
   const projects = await getAllProjects();
-  return [...projects.map((project) => project.path), getWorktreesRoot()];
+  return [...projects.map((project) => project.path).filter((dir) => !isProtected(dir)), getWorktreesRoot()];
 }
 
 export async function spawnAgent(

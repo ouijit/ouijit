@@ -3,6 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { getGlobalSetting, setGlobalSetting } from './db';
 import { getProjectList } from './projectList';
+import { protectedRootOf } from './protectedPaths';
 import type { FolderListing } from './types';
 
 const RECENT_KEY = 'folders:recent';
@@ -61,17 +62,22 @@ export async function rememberFolder(dir: string): Promise<void> {
 
 export async function listFolder(input: string): Promise<FolderListing> {
   const dir = resolveFolder(input);
+  const browsing = protectedRootOf(dir);
+  const reachable = (folder: string) => {
+    const root = protectedRootOf(folder);
+    return !root || root === browsing;
+  };
   const entries = fs
     .readdirSync(dir, { withFileTypes: true })
     .filter((entry) => !entry.name.startsWith('.'))
     .map((entry) => ({ name: entry.name, path: path.join(dir, entry.name) }))
     .filter((entry) => isFolder(entry.path))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
-    .map((entry) => ({ ...entry, branch: branchOf(entry.path) }));
+    .map((entry) => ({ ...entry, branch: reachable(entry.path) ? branchOf(entry.path) : undefined }));
   const projects = (await getProjectList()).map((project) => project.path);
   const recent = [...new Set([...(await recentFolders()), ...projects])]
-    .map((folder) => ({ path: folder, branch: branchOf(folder) }))
-    .filter((folder) => folder.branch !== undefined)
+    .map((folder) => (reachable(folder) ? { path: folder, branch: branchOf(folder) } : { path: folder }))
+    .filter((folder) => !reachable(folder.path) || folder.branch !== undefined)
     .slice(0, RECENT_SHOWN);
   return { path: dir, home: os.homedir(), entries, recent };
 }

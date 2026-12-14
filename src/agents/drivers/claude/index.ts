@@ -33,7 +33,7 @@ export function claudeDriver(client: AgentClient): AgentDriver {
     },
 
     async probe() {
-      const binary = resolveAgentBinary('claude', client);
+      const binary = resolveAgentBinary('claude', client, { quiet: true });
       if (!binary)
         return { installed: false, problem: 'Claude Code is not installed. Install it from claude.com/claude-code.' };
       const version = await binaryVersion(binary);
