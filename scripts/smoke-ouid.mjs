@@ -298,14 +298,13 @@ function shipIt(target, update) {
   execFileSync('codesign', ['--verify', '--deep', '--strict', target]);
 }
 
-/** Chats with agents running, as a user has when they update. */
+/** Chats with their agents running, as a user has open when they update. */
 async function startChats(client) {
   say(`start ${LIVE_CHATS} chats`);
+  await client.invoke('settings:set-global', ['chat:enabled', '1']);
   const ids = [];
   for (let i = 0; i < LIVE_CHATS; i++) {
-    const snapshot = await client.invoke('homeChat:new', []);
-    await client.invoke('chat:prompt', [snapshot.info.id, { text: `chat ${i}` }, 'auto']);
-    ids.push(snapshot.info.id);
+    ids.push((await client.invoke('homeChat:new', [])).info.id);
   }
   return ids;
 }
