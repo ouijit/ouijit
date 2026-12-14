@@ -196,7 +196,7 @@ static void signal_group(int sig) {
  * another holder's takes its path, no ouid can ever attach again, so the
  * terminal ends rather than running unseen forever.
  */
-static int unreachable(void) {
+static int socket_gone(void) {
   struct stat st;
   if (stat(socket_path, &st) < 0) return errno == ENOENT || errno == ENOTDIR;
   return st.st_dev != socket_dev || st.st_ino != socket_ino;
@@ -465,7 +465,7 @@ int main(int argc, char **argv) {
     if (client < 0) {
       if (now >= next_socket_check) {
         next_socket_check = now + SOCKET_CHECK_MS;
-        if (unreachable()) {
+        if (socket_gone()) {
           /* A path another holder took is not this one's to unlink. */
           socket_path = NULL;
           release_and_exit();
