@@ -93,23 +93,44 @@ function plistValue(value: unknown, indent: string): string {
  * abandoned rather than killed when it stops.
  */
 export function ouidPlist(job: Record<string, unknown>): string {
+  return plistDocument({
+    KeepAlive: { SuccessfulExit: false },
+    AbandonProcessGroup: true,
+    ProcessType: 'Interactive',
+    ThrottleInterval: 2,
+    ...job,
+  });
+}
+
+export function plistDocument(value: Record<string, unknown>): string {
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
     '<plist version="1.0">',
-    plistValue(
-      {
-        KeepAlive: { SuccessfulExit: false },
-        AbandonProcessGroup: true,
-        ProcessType: 'Interactive',
-        ThrottleInterval: 2,
-        ...job,
-      },
-      '',
-    ),
+    plistValue(value, ''),
     '</plist>',
     '',
   ].join('\n');
+}
+
+/**
+ * Where a packaged Mac app keeps ouid's own bundle, relative to the app's.
+ * Electron finds the app it belongs to by the " Helper" its name ends in, and
+ * a bundle of its own keeps macOS from taking ouid for the app.
+ */
+export function ouidHelperProgram(appName: string): string {
+  const name = `${appName} Background Helper`;
+  return `Contents/Frameworks/${name}.app/Contents/MacOS/${name}`;
+}
+
+/** The program launchd runs for a job, as it has it now, which an update can leave behind the bundle's plist. */
+export async function jobProgram(label: string): Promise<string | undefined> {
+  try {
+    const { stdout } = await execFileAsync('/bin/launchctl', ['print', `${domain()}/${label}`]);
+    return /^\s*program = (.+)$/m.exec(stdout)?.[1]?.trim();
+  } catch {
+    return undefined;
+  }
 }
 
 function domain(): string {

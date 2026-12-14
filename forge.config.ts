@@ -11,7 +11,7 @@ import path from 'path';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import { resolveSigningIdentity, notarizeAllowingUnstapled, notarizeDMGs } from './forge.dmg';
-import { OUID_LABEL, ouidPlist } from './src/ouid/launch';
+import { OUID_LABEL, ouidHelperProgram, ouidPlist, plistDocument } from './src/ouid/launch';
 import { buildHolder } from './scripts/build-holder.mjs';
 
 const dmgSigningIdentity = resolveSigningIdentity();
@@ -136,11 +136,47 @@ const config: ForgeConfig = {
           fs.copyFileSync(path.join(__dirname, 'dist-ouid', file), path.join(buildPath, 'ouid', file));
         }
 
-        // 3c. ouid's launch agent, registered through SMAppService from the bundle.
+        // 3c. ouid's own background-only bundle, and its launch agent, registered through SMAppService.
         if (platform === 'darwin') {
-          const agents = path.join(buildPath, '..', '..', 'Library', 'LaunchAgents');
+          const contents = path.join(buildPath, '..', '..');
+          const program = ouidHelperProgram(appName);
+          const helperBinary = path.join(contents, '..', program);
+          fs.mkdirSync(path.dirname(helperBinary), { recursive: true });
+          fs.copyFileSync(path.join(contents, 'MacOS', 'Electron'), helperBinary);
+          fs.chmodSync(helperBinary, 0o755);
+          // Its Electron Framework is the app's, three folders up rather than one; the shorter path fits in place.
+          execFileSync('install_name_tool', [
+            '-rpath',
+            '@executable_path/../Frameworks',
+            '@executable_path/../../..',
+            helperBinary,
+          ]);
+          const version = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version;
+          const electronInfo = fs.readFileSync(path.join(contents, 'Info.plist'), 'utf8');
+          const minimumSystem = /<key>LSMinimumSystemVersion<\/key>\s*<string>([^<]+)<\/string>/.exec(
+            electronInfo,
+          )?.[1];
+          fs.writeFileSync(
+            path.join(path.dirname(path.dirname(helperBinary)), 'Info.plist'),
+            plistDocument({
+              CFBundleIdentifier: `${appBundleId}.ouid`,
+              CFBundleExecutable: path.basename(helperBinary),
+              CFBundleName: appName,
+              CFBundleDisplayName: 'Ouijit',
+              CFBundlePackageType: 'APPL',
+              CFBundleVersion: version,
+              CFBundleShortVersionString: version,
+              LSBackgroundOnly: true,
+              ...(minimumSystem && { LSMinimumSystemVersion: minimumSystem }),
+              NSMicrophoneUsageDescription: 'Allows programs run in Ouijit terminals to use the microphone.',
+              NSCameraUsageDescription: 'Allows programs run in Ouijit terminals to use the camera.',
+            }),
+          );
+          // An arm64 binary changed after it was signed does not run; signing the app signs this again for real.
+          execFileSync('codesign', ['--force', '--sign', '-', path.resolve(helperBinary, '..', '..', '..')]);
+
+          const agents = path.join(contents, 'Library', 'LaunchAgents');
           fs.mkdirSync(agents, { recursive: true });
-          const program = `Contents/MacOS/${appName}`;
           fs.writeFileSync(
             path.join(agents, `${ouidLabel}.plist`),
             ouidPlist({

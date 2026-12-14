@@ -25,9 +25,16 @@ import type { CaptureShotRequest } from './capture/types';
 import type { HealthStatus } from './healthCheck';
 import type { NonoProfile } from './sandbox/types';
 import { OuidClient } from './ouid/client';
-import { bootstrapJob, kickstartJob, OUID_LABEL, spawnDetached, type LaunchSpec } from './ouid/launch';
-import { parseOuidArgs, runBridge, runOuid } from './ouid/main';
-import { standInForTheApp } from './ouid/standIn';
+import {
+  bootstrapJob,
+  jobProgram,
+  kickstartJob,
+  OUID_LABEL,
+  ouidHelperProgram,
+  spawnDetached,
+  type LaunchSpec,
+} from './ouid/launch';
+import { exitBecause, parseOuidArgs, runBridge, runOuid } from './ouid/main';
 import { payloadBeside } from './ouid/machines';
 import type { Hello } from './ouid/wire';
 
@@ -74,7 +81,7 @@ function startOuid(): void {
   }
   void app.whenReady().then(() =>
     runOuid({ ...options, version: buildVersion(), payload: payloadBeside(ouidBundleDir(), buildVersion()) })
-      .then(standInForTheApp)
+      .then(() => app.on('before-quit', () => exitBecause('macOS asked it to quit')))
       .catch((error: unknown) => {
         process.stderr.write(`ouid failed to start: ${error instanceof Error ? error.stack : String(error)}\n`);
         process.exit(1);
@@ -133,7 +140,14 @@ function ouidCommand(userData: string, extra: { cliPath?: string; worktreesRoot?
     ...(extra.resourcesRoot ? [`--resources=${extra.resourcesRoot}`] : []),
     ...(ouidOwner() ? [`--exit-with=${ouidOwner()}`] : []),
   ];
-  return { program: process.execPath, args };
+  return { program: ouidProgram(), args };
+}
+
+/** A packaged Mac app runs ouid from its own bundle inside the app's; elsewhere it is the app's binary. */
+function ouidProgram(): string {
+  if (!app.isPackaged || process.platform !== 'darwin') return process.execPath;
+  const bundle = path.resolve(process.execPath, '..', '..', '..');
+  return path.join(bundle, ouidHelperProgram(path.basename(process.execPath)));
 }
 
 function spawnOuid(
@@ -235,10 +249,16 @@ function startApp(): void {
     if (app.isPackaged) {
       const label = bundledLabel();
       const service = { type: 'agentService' as const, serviceName: `${label}.plist` };
-      // launchd keeps the bundle path it resolved when the item was registered, so a bundle since
-      // moved is never started; registering again resolves it afresh.
+      // launchd keeps the program it resolved when the item was registered, so a bundle since moved,
+      // or one whose plist an update changed, is never started from it; registering again resolves it afresh.
       if (kicked) app.setLoginItemSettings({ ...service, openAtLogin: false });
       if (app.getLoginItemSettings(service).status !== 'enabled') {
+        app.setLoginItemSettings({ ...service, openAtLogin: true });
+      }
+      const registered = await jobProgram(label);
+      if (registered && registered !== ouidProgram()) {
+        appLog.info('re-registering ouid', { was: registered, now: ouidProgram() });
+        app.setLoginItemSettings({ ...service, openAtLogin: false });
         app.setLoginItemSettings({ ...service, openAtLogin: true });
       }
       const status = app.getLoginItemSettings(service).status;
@@ -623,10 +643,6 @@ function startApp(): void {
     client.onPush((channel, args) => {
       if (channel === 'capture:shoot') {
         void captureShot(args[0] as CaptureShotRequest);
-        return;
-      }
-      if (channel === 'app:show') {
-        void showWindow();
         return;
       }
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);
