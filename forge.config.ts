@@ -10,7 +10,6 @@ import { PublisherGitHub } from '@electron-forge/publisher-github';
 import path from 'path';
 import fs from 'fs';
 import { resolveSigningIdentity, notarizeAllowingUnstapled, notarizeDMGs } from './forge.dmg';
-import { buildHolder } from './scripts/build-holder.mjs';
 import { buildOuidPayload, SERVER_APP, SERVER_ENTITLEMENTS } from './scripts/build-ouid-payload.mjs';
 
 const dmgSigningIdentity = resolveSigningIdentity();
@@ -73,9 +72,7 @@ const config: ForgeConfig = {
         const modulesToCopy = ['koffi', `@koromix/koffi-${platform}-${arch}`, 'better-sqlite3'];
         for (const mod of modulesToCopy) {
           const stagedSrc = staging ? path.join(staging, 'node_modules', mod) : null;
-          const src = stagedSrc && fs.existsSync(stagedSrc)
-            ? stagedSrc
-            : path.join(__dirname, 'node_modules', mod);
+          const src = stagedSrc && fs.existsSync(stagedSrc) ? stagedSrc : path.join(__dirname, 'node_modules', mod);
           const dest = path.join(nodeModulesDest, mod);
           console.log(`Copying ${mod} from ${src}`);
           copyRecursive(src, dest);
@@ -92,34 +89,7 @@ const config: ForgeConfig = {
           if (prebuild.startsWith('win32-')) fs.rmSync(path.join(sqliteDest, 'prebuilds', prebuild));
         }
 
-        // 3. Copy nono binary (vendored by download-nono.sh / build-linux.sh).
-        // The existsSync guard keeps a build working if the download step was
-        // skipped — the backend then resolves nono from PATH.
-        const stagedNono = staging ? path.join(staging, 'bin', 'nono') : null;
-        const nonoSrc = stagedNono && fs.existsSync(stagedNono)
-          ? stagedNono
-          : path.join(__dirname, 'resources', 'bin', 'nono');
-        if (fs.existsSync(nonoSrc)) {
-          const binDest = path.join(buildPath, '..', 'bin');
-          fs.mkdirSync(binDest, { recursive: true });
-          fs.copyFileSync(nonoSrc, path.join(binDest, 'nono'));
-          fs.chmodSync(path.join(binDest, 'nono'), 0o755);
-          console.log(`Copied nono from ${nonoSrc}`);
-        }
-
-        // 3b. The terminal holder: staged for a cross build, else compiled for the target.
-        {
-          const binDest = path.join(buildPath, '..', 'bin');
-          fs.mkdirSync(binDest, { recursive: true });
-          const holderDest = path.join(binDest, 'ouijit-holder');
-          const stagedHolder = staging ? path.join(staging, 'bin', 'ouijit-holder') : null;
-          if (stagedHolder && fs.existsSync(stagedHolder)) fs.copyFileSync(stagedHolder, holderDest);
-          else if (platform === process.platform) buildHolder(holderDest, { force: true });
-          else throw new Error(`No ouijit-holder staged for ${platform}-${arch}`);
-          fs.chmodSync(holderDest, 0o755);
-        }
-
-        // 3c. What ouid installs from on this computer, and is made from for another.
+        // 3. What ouid installs from on this computer, and is made from for another.
         await buildOuidPayload(path.join(buildPath, '..', 'ouid'), {
           platform,
           arch,
@@ -131,22 +101,6 @@ const config: ForgeConfig = {
           const manifest = path.join(buildPath, 'package.json');
           const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
           fs.writeFileSync(manifest, JSON.stringify({ ...pkg, name: appName, productName: appName }, null, 2));
-        }
-
-        // 4. Copy vendored nono agent packs and their lockfile
-        // (platform-independent JSON the union profile inherits) so the
-        // first sandboxed launch needs no network. Same staged-else-resources
-        // resolution as the binaries.
-        // Uses fs.cpSync, not copyRecursive, to preserve the pack hook
-        // scripts' exec bits.
-        const stagedNonoShare = staging ? path.join(staging, 'share', 'nono') : null;
-        const nonoShareSrc = stagedNonoShare && fs.existsSync(stagedNonoShare)
-          ? stagedNonoShare
-          : path.join(__dirname, 'resources', 'share', 'nono');
-        if (fs.existsSync(nonoShareSrc)) {
-          const nonoShareDest = path.join(buildPath, '..', 'share', 'nono');
-          fs.cpSync(nonoShareSrc, nonoShareDest, { recursive: true });
-          console.log(`Copied nono agent packs from ${nonoShareSrc}`);
         }
 
         // 5. Copy app icon for Linux
@@ -192,7 +146,7 @@ const config: ForgeConfig = {
               : ext === '.deb'
                 ? `ouijit-linux-${result.arch}`
                 : // Match patterns like "ouijit-1.0.6-darwin-arm64" or "ouijit-darwin-arm64-1.0.6"
-                base.replace(/-\d+\.\d+\.\d+/, '');
+                  base.replace(/-\d+\.\d+\.\d+/, '');
           if (stripped === base) return artifact;
           const newPath = path.join(dir, stripped + ext);
           fs.renameSync(artifact, newPath);
@@ -245,9 +199,7 @@ const config: ForgeConfig = {
           window: {
             size: { width: 720, height: 460 },
           },
-          ...(dmgSigningIdentity
-            ? { 'code-sign': { 'signing-identity': dmgSigningIdentity } }
-            : {}),
+          ...(dmgSigningIdentity ? { 'code-sign': { 'signing-identity': dmgSigningIdentity } } : {}),
         },
         contents: (opts) => [
           { x: 180, y: 235, type: 'file', path: opts.appPath },
