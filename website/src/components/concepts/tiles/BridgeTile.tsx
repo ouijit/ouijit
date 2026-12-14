@@ -8,13 +8,8 @@ import {
   type RefObject,
 } from 'react';
 import { ChatTurns } from '../../../ouijit-ui/components/chat/ChatTurns';
-import type { ChatFixtureNode } from '../../../ouijit-ui/components/chat/types';
-import { KanbanBadgeView } from '../../../ouijit-ui/components/kanban/KanbanBadgeView';
-import { KanbanPrBadgeView } from '../../../ouijit-ui/components/kanban/KanbanPrBadgeView';
-import { Icon } from '../../../ouijit-ui/components/terminal/Icon';
-import { KanbanCardView } from '../../../ouijit-ui/components/kanban/KanbanCardView';
-import { DEFAULT_DISPLAY_STATE } from '../../../ouijit-ui/terminalDisplay';
-import type { TaskWithWorkspace } from '../../../ouijit-ui/types';
+import { ChatView } from '../../../ouijit-ui/components/chat/ChatView';
+import type { ChatFixtureNode, ChatStep, FollowedFixture } from '../../../ouijit-ui/components/chat/types';
 import {
   FloatingPanel,
   MockTabbedPanel,
@@ -23,7 +18,8 @@ import {
   ShellBody,
   type PanelTabFixture,
 } from '../../demo/MockPanels';
-import { CHAT_TITLE, PLAN, PREVIEW } from '../../demo/heroStories';
+import { CHAT_TITLE, PLAN, PREVIEW, PROJECT } from '../../demo/heroStories';
+import { useGrowIn } from './Media';
 
 /**
  * An agent in Ouijit knows the app. Three asks, each reaching further than the
@@ -78,12 +74,12 @@ const PAGE_TAB: PanelTabFixture = {
 };
 /* ─── The standing order: a loop that never finishes ──────────────── */
 
-/* Six tasks at once, each a GitHub issue at a different point of the same
-   road: implemented, then simplified and reviewed until both passes come back
-   clean, then moved to review with a draft pull request. Every cycle the five
-   commands run top to bottom: the next issue is picked off the queue and
-   started, and the task furthest along is finished. Issues keep arriving, so
-   it never ends. */
+/* The order plays out where it would in the app: in the chat it was given to.
+   The tasks it follows sit above the composer, each with the passes it has
+   running in the background. Every cycle the five commands run top to bottom:
+   the next GitHub issue becomes a task, and the task furthest along comes
+   back clean, moves to review and gets its draft pull request. Issues keep
+   arriving, so it never ends. */
 const ISSUES = [
   'Mouse reports are NaN after opening an Ouijit link',
   'Folded hunks reopen when I come back to a diff',
@@ -92,21 +88,20 @@ const ISSUES = [
   'OSC 8 links are not clickable in terminals',
   'Panels should open split with the terminal',
   'Agent asks cover the wrong terminal card',
-  'Links use the shell’s repo, not the terminal’s project',
-  'Settings are hard to navigate',
 ];
-const SLOTS = 6;
-/** Which slot each cycle refills, so finished tasks don't march across the grid in a row. */
-const SLOT_ORDER = [0, 4, 2, 3, 1, 5];
-const BEATS = [500, 850, 900, 900, 900, 1050];
+const SLOTS = 4;
+const BEATS = [900, 1200, 1300, 1700, 1500, 2300];
 const TICKS = BEATS.length;
 const FIRST_ISSUE = 412;
 const FIRST_TASK = 17;
 const FIRST_PR = 431;
-/* Cards are counted from the first one on the grid, which started five cycles before the loop did. */
+/* Tasks are counted from the first one followed, which started three cycles before the loop did. */
 const issueOf = (k: number) => ISSUES[(((k + SLOTS) % ISSUES.length) + ISSUES.length) % ISSUES.length];
 const numberOf = (k: number, first: number) => first + k + SLOTS - 1;
+const ASK =
+  'Take each GitHub issue assigned to me and start a task that implements it, then simplifies and reviews its own work until nothing is left. Move it to review and open a draft PR.';
 const ORDER = 'Implement it. Then /simplify and /code-review until both come back clean.';
+const command = (title: string): ChatStep => ({ tool: 'command', title });
 
 interface Loop {
   cycle: number;
@@ -114,23 +109,44 @@ interface Loop {
 }
 const step = (l: Loop): Loop => (l.beat === TICKS - 1 ? { cycle: l.cycle + 1, beat: 0 } : { ...l, beat: l.beat + 1 });
 
-/** Where the task that started in cycle `k` has got to. */
-function progress(k: number, slot: number, { cycle, beat }: Loop) {
-  const since = (cycle - k) * TICKS + beat - 2;
-  const stage = Math.min(5, Math.floor((since + (slot % 3)) / TICKS));
-  const inReview = since >= 5 * TICKS + 2;
-  const fixes = 3 + (((k % 3) + 3) % 3);
-  const line = inReview
-    ? 'In Review'
-    : [
-        'Reading the issue',
-        `Implementing · ${2 + (((k % 2) + 2) % 2)} files changed`,
-        `/simplify · ${fixes} fixes`,
-        '/code-review · 2 issues fixed',
-        '/simplify · 1 fix',
-        '/code-review · clean',
-      ][stage];
-  return { stage, inReview, pr: since >= 5 * TICKS + 3, line };
+/** The five commands of a cycle: they start issue `cycle` and finish the task three cycles older. */
+function commandsOf(cycle: number) {
+  return [
+    'gh issue list --assignee @me',
+    `ouijit task create-and-start "#${numberOf(cycle, FIRST_ISSUE)} ${issueOf(cycle)}" --run-hook`,
+    `ouijit chat send T-${numberOf(cycle, FIRST_TASK)} "${ORDER}"`,
+    `ouijit task set-status ${numberOf(cycle - 3, FIRST_TASK)} in_review --run-hook`,
+    'gh pr create --draft --fill',
+  ];
+}
+
+/** What a cycle has added to the chat by `beat`. */
+function turnNodes(cycle: number, beat: number): ChatFixtureNode[] {
+  const runs = commandsOf(cycle);
+  const done = cycle - 3;
+  const nodes: ChatFixtureNode[] = [];
+  if (beat === 1) nodes.push({ kind: 'working', id: `${cycle}-look`, phrase: 'Checking GitHub issues', ms: 2_000 });
+  if (beat >= 2)
+    nodes.push({ kind: 'work', id: `${cycle}-start`, ms: 6_000, steps: runs.slice(0, beat >= 3 ? 3 : 2).map(command) });
+  if (beat >= 3)
+    nodes.push({
+      kind: 'said',
+      id: `${cycle}-started`,
+      text: `Started **${issueOf(cycle)}** from #${numberOf(cycle, FIRST_ISSUE)}.`,
+    });
+  if (beat >= 4)
+    nodes.push({
+      kind: 'wake',
+      id: `${cycle}-woke`,
+      notes: [{ kind: 'event', text: `${issueOf(done)} finished its turn` }],
+    });
+  if (beat >= 5)
+    nodes.push({
+      kind: 'said',
+      id: `${cycle}-done`,
+      text: `**${issueOf(done)}** came back clean after ${3 + (((done % 3) + 3) % 3)} passes. It’s in review, with draft PR #${numberOf(done, FIRST_PR)}.`,
+    });
+  return nodes;
 }
 
 /** Runs the loop while the row is on screen; under reduced motion it holds on its first cycle's last beat. */
@@ -152,114 +168,53 @@ function useLoop(seen: boolean, el: RefObject<HTMLElement | null>): Loop {
   return loop;
 }
 
-function LoopStage({ loop }: { loop: Loop }) {
-  const stage = useRef<HTMLDivElement>(null);
+function LoopChat({ loop }: { loop: Loop }) {
+  const { cycle, beat } = loop;
+  const root = useGrowIn(loop);
   useLayoutEffect(() => {
-    const el = stage.current;
+    const el = root.current;
     const frame = el?.parentElement;
     if (!el || !frame) return;
     const fit = () =>
-      el.style.setProperty('--lz', String(Math.min(1.2, frame.clientWidth / parseFloat(getComputedStyle(el).width))));
+      el.style.setProperty('--lz', String(Math.min(1.1, frame.clientWidth / parseFloat(getComputedStyle(el).width))));
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(frame);
     return () => ro.disconnect();
-  }, []);
+  }, [root]);
 
-  const { cycle, beat } = loop;
-  /* The issue the cycle picks up is in the queue until the second command starts its task. */
-  const head = beat >= 2 ? cycle + 1 : cycle;
-  const newest = beat >= 5 ? cycle - 5 : cycle - 6;
+  /* The chat keeps the last cycle and this one; the ask itself leads the first. */
+  const nodes: ChatFixtureNode[] = [
+    ...(cycle === 0 ? [{ kind: 'user', id: 'ask', text: ASK } as ChatFixtureNode] : turnNodes(cycle - 1, TICKS - 1)),
+    ...turnNodes(cycle, beat),
+  ];
+  const following: FollowedFixture[] = Array.from({ length: SLOTS }, (_, p) => {
+    /* The latest cycle that refilled this slot. */
+    let k = cycle - ((((cycle - p) % SLOTS) + SLOTS) % SLOTS);
+    if (k === cycle && beat < 2) k -= SLOTS;
+    const since = (cycle - k) * TICKS + beat - 2;
+    const inReview = since >= 3 * TICKS + 2;
+    const background = since < 3 ? 0 : 1 + ((Math.floor(since / 3) + p) % 3);
+    return {
+      kind: 'task',
+      key: `loop-${k}`,
+      name: issueOf(k),
+      project: PROJECT.name,
+      status: inReview ? 'in_review' : 'in_progress',
+      state: inReview ? 'unread' : 'thinking',
+      ...(!inReview && background ? { background, backgroundTurn: true } : {}),
+      usage: { used: Math.min(150_000, 18_000 + Math.max(0, since) * 6_500), window: 200_000 },
+    };
+  });
   return (
-    <div ref={stage} className="ct-loop-stage">
-      <div className="ct-loop-rail">
-        <span className="ct-loop-rail-label">
-          <Icon name="github-logo" className="w-3.5 h-3.5" />
-          Assigned to you
-        </span>
-        <div className="ct-loop-run">
-          {[0, 1, 2, 3].map((n) => {
-            const k = head + n;
-            return (
-              <span
-                key={k}
-                className={`ct-loop-chip${k === cycle && beat === 1 ? ' is-on' : ''}`}
-                style={{ '--at': n } as CSSProperties}
-              >
-                <Icon name="circle-dashed" className="w-3.5 h-3.5 shrink-0 text-vcs-added" />
-                <span className="font-mono opacity-60">#{numberOf(k, FIRST_ISSUE)}</span>
-                <span className="truncate">{issueOf(k)}</span>
-              </span>
-            );
-          })}
-        </div>
-      </div>
-      <div className="ct-loop-grid">
-        {SLOT_ORDER.map((slot, p) => {
-          /* The latest cycle that refilled this slot. */
-          let k = cycle - ((((cycle - p) % SLOTS) + SLOTS) % SLOTS);
-          if (k === cycle && beat < 2) k -= SLOTS;
-          const at = progress(k, slot, loop);
-          const task: TaskWithWorkspace = {
-            taskNumber: numberOf(k, FIRST_TASK),
-            name: issueOf(k),
-            status: at.inReview ? 'in_review' : 'in_progress',
-            branch: '',
-            createdAt: '2026-12-08T09:00:00Z',
-          };
-          return (
-            <div
-              key={k}
-              className={`ct-loop-task${at.inReview ? ' is-done' : ''}`}
-              style={{ gridArea: `s${slot}`, '--stage': at.stage } as CSSProperties}
-            >
-              <KanbanCardView
-                task={task}
-                showBadge
-                badge={<KanbanBadgeView taskNumber={task.taskNumber} />}
-                prBadge={
-                  at.pr ? (
-                    <span className="ct-pop">
-                      <KanbanPrBadgeView prNumber={numberOf(k, FIRST_PR)} />
-                    </span>
-                  ) : undefined
-                }
-                connectedDisplays={[
-                  {
-                    ...DEFAULT_DISPLAY_STATE,
-                    ptyId: `loop-${k}`,
-                    projectPath: '',
-                    label: at.line,
-                    status: at.inReview ? 'ready' : 'thinking',
-                  },
-                ]}
-              />
-              <span className="ct-loop-track" aria-hidden="true">
-                {[0, 1, 2, 3, 4, 5].map((n) => (
-                  <i key={n} className={at.inReview || n < at.stage ? 'is-past' : n === at.stage ? 'is-now' : ''} />
-                ))}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-      <div className="ct-loop-rail ct-loop-rail--out">
-        <span className="ct-loop-rail-label">
-          <Icon name="git-pull-request" className="w-3.5 h-3.5" />
-          Draft PRs
-          <span className="tabular-nums text-text-primary">{numberOf(newest, 9)}</span>
-        </span>
-        <div className="ct-loop-run">
-          {[0, 1, 2, 3, 4, 5, 6].map((n) => {
-            const k = newest - n;
-            return (
-              <span key={k} className="ct-loop-pr" style={{ '--at': n } as CSSProperties}>
-                <KanbanPrBadgeView prNumber={numberOf(k, FIRST_PR)} />
-              </span>
-            );
-          })}
-        </div>
-      </div>
+    <div ref={root} className="ct-loop-chat">
+      <ChatView
+        surface="page"
+        nodes={nodes}
+        following={following}
+        followingOpen
+        composer={{ usage: { used: 31_000, window: 200_000 }, busy: beat >= 1 && beat <= 3 }}
+      />
     </div>
   );
 }
@@ -267,24 +222,12 @@ function LoopStage({ loop }: { loop: Loop }) {
 function LoopPhrase({ seen, i }: { seen: boolean; i: number }) {
   const row = useRef<HTMLDivElement>(null);
   const loop = useLoop(seen, row);
-  const { cycle, beat } = loop;
-  /* The commands name the issue being started and the task being finished this cycle. */
-  const runs = [
-    'gh issue list --assignee @me',
-    `ouijit task create-and-start "#${numberOf(cycle, FIRST_ISSUE)} ${issueOf(cycle)}" --run-hook`,
-    `ouijit chat send T-${numberOf(cycle, FIRST_TASK)} "${ORDER}"`,
-    `ouijit task set-status ${numberOf(cycle - 5, FIRST_TASK)} in_review --run-hook`,
-    'gh pr create --draft --fill',
-  ];
   return (
     <div ref={row} className="ct-phrase" style={{ '--i': i } as CSSProperties}>
-      <p className="ct-phrase-say">
-        Take each GitHub issue assigned to me and start a task that implements it, then simplifies and reviews its own
-        work until nothing is left. Move it to review and open a draft PR.
-      </p>
+      <p className="ct-phrase-say">{ASK}</p>
       <div className="ct-phrase-runs ct-phrase-runs--live">
-        {runs.map((line, k) => (
-          <code key={k} className={k === beat - 1 ? 'is-on' : undefined}>
+        {commandsOf(loop.cycle).map((line, k) => (
+          <code key={k} className={k === loop.beat - 1 ? 'is-on' : undefined}>
             {line}
           </code>
         ))}
@@ -292,7 +235,7 @@ function LoopPhrase({ seen, i }: { seen: boolean; i: number }) {
       <div className="ct-phrase-does" inert>
         <FloatingPanel>
           <div className="ct-loop-frame">
-            <LoopStage loop={loop} />
+            <LoopChat loop={loop} />
           </div>
         </FloatingPanel>
       </div>

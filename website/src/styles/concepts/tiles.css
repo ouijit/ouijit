@@ -1101,203 +1101,24 @@
   }
 }
 
-/* The loop's stage, drawn 780px wide and zoomed to the column: issues queue
-   along the top, six tasks work in the middle, draft pull requests collect
-   along the bottom. */
+/* The chat the order was given to, drawn 600px wide and zoomed to the column. */
 .ct-loop-frame {
   overflow: hidden;
   border-radius: inherit;
 }
 
-.ct-loop-stage {
-  width: 780px;
-  zoom: var(--lz, 0.7);
-  background: color-mix(in srgb, var(--color-ink) 3%, transparent);
-}
-
-.ct-loop-rail {
+.ct-loop-chat {
   display: flex;
-  align-items: center;
-  gap: 14px;
-  height: 46px;
-  padding-left: 16px;
-  font-size: 12.5px;
-  color: var(--color-text-tertiary);
-  overflow: hidden;
+  flex-direction: column;
+  width: 600px;
+  height: 500px;
+  zoom: var(--lz, 0.9);
 }
 
-.ct-loop-rail-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.ct-loop-run {
-  position: relative;
-  flex: 1 1 0;
-  align-self: stretch;
-  min-width: 0;
-}
-
-/* Queue and shelf items sit by index, so one leaving slides the rest along. */
-.ct-loop-chip,
-.ct-loop-pr {
-  position: absolute;
-  top: 50%;
-  left: 0;
-  translate: calc(var(--at) * var(--pitch)) -50%;
-}
-
-.ct-loop-chip {
-  --pitch: 236px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 226px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  color: var(--color-text-secondary);
-  background: color-mix(in srgb, var(--color-ink) 5%, transparent);
-}
-
-.ct-loop-chip.is-on {
-  color: var(--color-text-primary);
-  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 55%, transparent);
-}
-
-.ct-loop-pr {
-  --pitch: 68px;
-}
-
-.ct-loop-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-areas: 's0 s1 s2' 's3 s4 s5';
-  gap: 10px;
-  padding: 2px 12px;
-}
-
-.ct-loop-task {
-  position: relative;
-  height: 122px;
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--color-terminal-bg);
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--color-ink) 8%, transparent),
-    0 4px 14px -6px rgba(0, 0, 0, 0.25);
-}
-
-.ct-loop-task.is-done {
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--color-vcs-added) 60%, transparent),
-    0 0 22px -4px color-mix(in srgb, var(--color-vcs-added) 45%, transparent);
-}
-
-.ct-loop-task .kanban-card {
-  height: 100%;
-  border-bottom: 0 !important;
-  background: none !important;
-}
-
-.ct-loop-task .kanban-card-name {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  font-size: 14px;
-  line-height: 1.3;
-}
-
-/* The road each task is on: read, implement, then the passes. */
-.ct-loop-track {
-  position: absolute;
-  inset: auto 0 0;
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 2px;
-  height: 3px;
-}
-
-.ct-loop-track i {
-  background: color-mix(in srgb, var(--color-ink) 9%, transparent);
-}
-
-.ct-loop-track .is-past {
-  background: var(--color-accent);
-}
-
-.ct-loop-track .is-now {
-  background: color-mix(in srgb, var(--color-accent) 55%, transparent);
-}
-
-.ct-loop-task.is-done .ct-loop-track i {
-  background: var(--color-vcs-added);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .ct-loop-chip,
-  .ct-loop-pr {
-    transition:
-      translate 520ms cubic-bezier(0.3, 0.7, 0.2, 1),
-      background-color 200ms ease,
-      box-shadow 200ms ease;
-    animation: ct-loop-fade 420ms ease both;
-  }
-  .ct-loop-task {
-    animation: ct-loop-drop 560ms cubic-bezier(0.2, 0.9, 0.25, 1.15) both;
-    transition: box-shadow 320ms ease;
-  }
-  .ct-loop-track i {
-    transition: background-color 320ms ease;
-  }
-  .ct-loop-track .is-now {
-    animation: ct-loop-pulse 900ms ease-in-out infinite alternate;
-  }
-  .ct-pop {
-    display: inline-flex;
-    animation: ct-loop-pop 420ms cubic-bezier(0.2, 0.9, 0.25, 1.4) both;
-  }
-}
-
-@keyframes ct-loop-fade {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes ct-loop-drop {
-  from {
-    opacity: 0;
-    transform: translateY(-26px) scale(0.94);
-  }
-}
-
-@keyframes ct-loop-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.5);
-  }
-}
-
-@keyframes ct-loop-pulse {
-  to {
-    opacity: 0.35;
-  }
-}
-
-/* On a phone the grid is two across, so the cards stay readable. */
 @media (max-width: 600px) {
-  .ct-loop-stage {
-    width: 520px;
-  }
-  .ct-loop-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-areas: 's0 s1' 's2 s3' 's4 s5';
+  .ct-loop-chat {
+    width: 480px;
+    height: 520px;
   }
 }
 

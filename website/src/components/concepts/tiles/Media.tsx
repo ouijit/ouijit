@@ -56,26 +56,12 @@ const EASE = 'cubic-bezier(0.45, 0, 0.25, 1)';
 const DONE_AT: Record<number, number> = { [SPAWN]: 1, [README]: 2, [FLAKY]: 4 };
 
 /** `shots` are the board, a chat and a diff, as thumbnail URLs. */
-export function FollowScene({ shots }: { shots: string[] }) {
-  const [beat, setBeat] = useState(0);
-  const beats = useMemo(() => story(shots), [shots]);
-  /* Fetch and decode the story's images before the beat that shows them. */
-  useEffect(() => {
-    for (const src of shots)
-      void Object.assign(new Image(), { src })
-        .decode?.()
-        .catch(() => {});
-  }, [shots]);
-  useEffect(() => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setBeat(BEATS.length);
-    if (beat >= BEATS.length) return;
-    const t = window.setTimeout(() => setBeat(beat + 1), BEATS[beat]);
-    return () => clearTimeout(t);
-  }, [beat]);
-
-  /* What a beat adds grows into place instead of appearing: a new message
-     opens from no height, so the chat's own pinning scrolls everything above
-     it up smoothly, frame by frame. */
+/**
+ * What a step adds to a chat grows into place instead of appearing: a new
+ * message opens from no height, so the chat's own pinning scrolls everything
+ * above it up smoothly, frame by frame. Returns the ref for the chat's box.
+ */
+export function useGrowIn(step: unknown) {
   const root = useRef<HTMLDivElement>(null);
   const seen = useRef<WeakSet<Element> | null>(null);
   useLayoutEffect(() => {
@@ -98,7 +84,28 @@ export function FollowScene({ shots }: { shots: string[] }) {
         { duration: 850, easing: EASE },
       ),
     );
+  }, [step]);
+  return root;
+}
+
+export function FollowScene({ shots }: { shots: string[] }) {
+  const [beat, setBeat] = useState(0);
+  const beats = useMemo(() => story(shots), [shots]);
+  /* Fetch and decode the story's images before the beat that shows them. */
+  useEffect(() => {
+    for (const src of shots)
+      void Object.assign(new Image(), { src })
+        .decode?.()
+        .catch(() => {});
+  }, [shots]);
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setBeat(BEATS.length);
+    if (beat >= BEATS.length) return;
+    const t = window.setTimeout(() => setBeat(beat + 1), BEATS[beat]);
+    return () => clearTimeout(t);
   }, [beat]);
+
+  const root = useGrowIn(beat);
 
   const following: FollowedFixture[] = FOLLOWED.map((n) => {
     const done = DONE_AT[n] !== undefined && beat >= DONE_AT[n];
