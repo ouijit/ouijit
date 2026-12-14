@@ -1,0 +1,41 @@
+.ap-page {
+  --ct-measure: 960px;
+}
+
+.ap-logo {
+  display: block;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 32px;
+}
+
+.ap-section {
+  max-width: 960px;
+  margin-top: 104px;
+}
+
+.ap-section > .ct-h2 {
+  margin-bottom: 32px;
+}
+
+.ap-step {
+  max-width: 700px;
+}
+
+.ap-step + .ap-step {
+  margin-top: 44px;
+}
+
+.ap-code {
+  margin-top: 18px;
+}
+
+.ap-more {
+  margin-top: 48px;
+}
+
+@media (max-width: 760px) {
+  .ap-section {
+    margin-top: 80px;
+  }
+}

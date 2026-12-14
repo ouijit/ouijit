@@ -16,83 +16,31 @@
 
 /*
  * The app's index.css sets html/body to overflow: hidden because the Electron
- * window doesn't scroll. The marketing site needs to scroll, so override.
+ * window doesn't scroll. The site needs to scroll, so override.
  */
 html {
   overflow: visible;
 }
 
-body.marketing {
-  overflow: auto;
-}
-
 /*
  * The app's index.css also zeroes out ::-webkit-scrollbar globally so the
- * Electron window has no scrollbar chrome. Restore native scrollbars on the
- * marketing site so long pages remain navigable. !important is required
- * because the app's compiled `@apply w-0 h-0` rule has equal specificity
- * (both are `::-webkit-scrollbar`) and may load after this file.
+ * Electron window has no scrollbar chrome. Restore the page's scrollbar so long
+ * pages remain navigable. !important is required because the app's compiled
+ * `@apply w-0 h-0` rule has equal specificity and may load after this file.
  */
-html::-webkit-scrollbar,
-body.marketing::-webkit-scrollbar,
-body.marketing ::-webkit-scrollbar {
+html::-webkit-scrollbar {
   width: 10px !important;
   height: 10px !important;
 }
-html::-webkit-scrollbar-track,
-body.marketing::-webkit-scrollbar-track,
-body.marketing ::-webkit-scrollbar-track {
+html::-webkit-scrollbar-track {
   background: transparent;
 }
-html::-webkit-scrollbar-thumb,
-body.marketing::-webkit-scrollbar-thumb,
-body.marketing ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.18);
+html::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ct-ink) 18%, transparent);
   background-clip: padding-box;
   border-radius: 5px;
   border: 2px solid transparent;
 }
-html::-webkit-scrollbar-thumb:hover,
-body.marketing::-webkit-scrollbar-thumb:hover,
-body.marketing ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
-
-/* ------- Marketing-only branding ------- */
-
-:root {
-  --marketing-bg: #0a0a0c;
-  --marketing-surface: #16161a;
-  --marketing-accent: var(--color-accent);
-  --marketing-blue-deep: #001b65;
-  --marketing-fade: rgba(255, 255, 255, 0.75);
-  --marketing-fade-2: rgba(255, 255, 255, 0.5);
-  --marketing-border: rgba(255, 255, 255, 0.12);
-}
-
-body.marketing {
-  background: var(--marketing-bg);
-  color: #f5f5f7;
-  font-family:
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    'SF Pro Display',
-    'SF Pro Text',
-    'Helvetica Neue',
-    Arial,
-    sans-serif;
-  line-height: 1.6;
-  min-height: 100vh;
-}
-
-body.marketing h1,
-body.marketing h2,
-body.marketing h3,
-body.marketing h4 {
-  font-family: 'Iosevka Extended', 'SF Mono', Monaco, Menlo, monospace;
-  color: #f5f5f7;
-  letter-spacing: -0.04em;
-  line-height: 1.05;
-  font-weight: 400;
+html::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--ct-ink) 30%, transparent);
 }

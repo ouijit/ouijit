@@ -1,28 +1,32 @@
 ---
 import Site from '../layouts/Site.astro';
-import Cta from '../components/home/Cta.astro';
 import { fetchReleases } from '../releases';
+import '../styles/pages/changelog.css';
 
 const releases = await fetchReleases();
 const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 ---
 <Site
   title="Changelog · Ouijit"
-  description="What changed in each Ouijit release.">
-  <main class="compare-content changelog">
-    <h1>Changelog</h1>
+  description="What changed in each Ouijit release."
+ 
+  closing>
+  <main class="ct-page cl-page">
+    <header class="ct-page-head">
+      <h1 class="ct-h1">Changelog</h1>
+    </header>
 
     {releases.map((release) => (
-      <article class="release" id={release.tag}>
-        <header>
+      <article class="ct-docs cl-release" id={release.tag}>
+        <header class="cl-release-head">
           <h2><a href={`#${release.tag}`}>{release.tag}</a></h2>
           <time datetime={release.publishedAt.toISOString()}>{dateFormat.format(release.publishedAt)}</time>
-          <a class="release-github" href={release.url} target="_blank" rel="noopener">GitHub</a>
+          <a class="cl-release-github" href={release.url} target="_blank" rel="noopener">GitHub</a>
         </header>
-        <Fragment set:html={release.html} />
+        <div class="ct-prose cl-notes">
+          <Fragment set:html={release.html} />
+        </div>
       </article>
     ))}
-
   </main>
-  <Cta />
 </Site>

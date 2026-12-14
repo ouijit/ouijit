@@ -1,6 +1,5 @@
 ---
-import Site from '../layouts/Site.astro';
-import Cta from '../components/home/Cta.astro';
+import AlternativePage from '../components/home/AlternativePage.astro';
 
 const rows: [string, string][] = [
   ['Workspace', 'Task. Starting it creates the worktree and opens a chat in it, or a terminal if the project is set to.'],
@@ -24,22 +23,13 @@ const rows: [string, string][] = [
   ['Remote Access, cloud workspaces, Automations, Pages, the iPhone and iPad app', 'Not yet. Ouijit runs on your machine today; hosted workspaces and a phone app are on the roadmap.'],
 ];
 ---
-<Site
-  title="Superset alternative · Ouijit"
-  description="Moving from Superset, now Paradev, to Ouijit: how workspaces, setup and teardown scripts, the Changes pane and the browser pane map onto tasks, hooks, diff review and panels.">
-  <main class="compare-content">
-    <h1>Coming from Superset</h1>
-    <p class="lead">
-      Superset is now Paradev. If you used it, you already know how Ouijit works. Each task gets a git worktree
-      and an agent, in a chat or as its CLI in a terminal. Here's how the pieces line up.
-    </p>
-    <img
-      class="compare-screenshot"
-      src="/assets/screenshots/preview.png"
-      alt="An agent working in a task's terminal, with a browser tab showing the app it is building beside it"
-      loading="lazy"
-    />
-
+<AlternativePage
+  name="Superset"
+  description="Moving from Superset, now Paradev, to Ouijit: how workspaces, setup and teardown scripts, the Changes pane and the browser pane map onto tasks, hooks, diff review and panels."
+  lead="Superset is now Paradev. If you used it, you already know how Ouijit works. Each task gets a git worktree and an agent, in a chat or as its CLI in a terminal. Here's how the pieces line up."
+  shot="preview"
+  shotAlt="An agent working in a task's terminal, with a browser tab showing the app it is building beside it"
+>
     <h2>Why Ouijit</h2>
     <p>
       The sandbox. Worktrees keep agents out of each other's files but not off your machine. In Ouijit a task can
@@ -64,7 +54,7 @@ const rows: [string, string][] = [
       <strong>Project Settings → Tasks → Chat hooks</strong>. A project that opens tasks in a terminal uses
       <strong>Terminal hooks</strong> instead, where each hook is a command.
     </p>
-    <table>
+    <table class="alt-map ct-stack">
       <thead>
         <tr><th>Superset</th><th>Ouijit</th></tr>
       </thead>
@@ -92,6 +82,4 @@ const rows: [string, string][] = [
       <li>For pull requests in the app, enable them under <strong>Project Settings → Experimental</strong> and run <code>gh auth login</code>.</li>
       <li>Press <code>⌘N</code> for a task, give it a prompt and start it. The start hook runs in its new worktree.</li>
     </ol>
-  </main>
-  <Cta />
-</Site>
+</AlternativePage>

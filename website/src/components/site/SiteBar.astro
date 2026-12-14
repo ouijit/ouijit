@@ -1,0 +1,35 @@
+---
+import arrowDown from '@phosphor-icons/core/assets/bold/arrow-down-bold.svg?raw';
+import { DMG, REPO, inner } from './downloads';
+
+interface Props {
+  /** The homepage: hidden until the page has scrolled past most of the first screen, and the logo returns to the top. */
+  home?: boolean;
+}
+
+const { home = false } = Astro.props;
+---
+<header class:list={['ct-bar', { 'is-shown': !home }]} data-bar={home ? '' : undefined}>
+  <div class="ct-bar-glass" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <a class="ct-bar-logo" href={home ? '#top' : '/'} aria-label="Ouijit">
+    <picture>
+      <source srcset="/assets/ouijit-logo-dark-open.svg" media="(prefers-color-scheme: light)" />
+      <img src="/assets/ouijit-logo-open.svg" alt="" width="114" height="24" />
+    </picture>
+  </a>
+  <nav aria-label="Primary">
+    <a href="/docs/">Docs</a>
+    <a href="/changelog/">Changelog</a>
+    <a href={REPO}>GitHub</a>
+    <a class="ct-bar-download" href={DMG}><svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download</a>
+  </nav>
+</header>
+
+{home && (
+  <script>
+    const bar = document.querySelector<HTMLElement>('[data-bar]');
+    const onScroll = () => bar?.classList.toggle('is-shown', window.scrollY > window.innerHeight * 0.7);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+  </script>
+)}

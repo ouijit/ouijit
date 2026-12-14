@@ -4,6 +4,7 @@
 // post's frontmatter, so most covers need no new code.
 import { COVER_H, COVER_W, WASH_STOPS, coverMarks } from './coverGeometry';
 import type { CoverSpec } from '../../writing';
+import '../../styles/pages/writing.css';
 
 interface Props {
   cover: CoverSpec;
@@ -23,10 +24,10 @@ function gradientPoints(angle: number) {
   return { x1: `${100 - x2}%`, y1: `${100 - y2}%`, x2: `${x2}%`, y2: `${y2}%` };
 }
 const shapeGradient = cover.shape ? gradientPoints(cover.shape.angle) : null;
-const style = `--cover-wash: var(--wash-${cover.field.wash}); --cover-angle: ${cover.field.angle}deg`;
+const style = `--cover-wash: ${WASH_STOPS[cover.field.wash].join(', ')}; --cover-angle: ${cover.field.angle}deg`;
 ---
-<div class:list={['writing-cover', className]} style={style} aria-hidden="true" data-cover={JSON.stringify(cover)} data-ink={ink}>
-  <div class="writing-cover-field"></div>
+<div class:list={['wr-cover', className]} style={style} aria-hidden="true" data-cover={JSON.stringify(cover)} data-ink={ink}>
+  <div class="wr-cover-field"></div>
   <svg viewBox={`0 0 ${COVER_W} ${COVER_H}`} fill="none">
     <defs>
       {cover.shape && shapeGradient && (
@@ -45,7 +46,7 @@ const style = `--cover-wash: var(--wash-${cover.field.wash}); --cover-angle: ${c
       </filter>
     </defs>
     {cover.shape?.layer !== 'over' && (
-      <g class="writing-cover-shape">
+      <g class="wr-cover-shape">
         {cover.shape?.kind === 'circle' && (
           <circle cx={cover.shape.cx} cy={cover.shape.cy} r={cover.shape.r} fill={`url(#shape-${uid})`} filter={`url(#shape-glass-${uid})`} />
         )}
@@ -65,7 +66,7 @@ const style = `--cover-wash: var(--wash-${cover.field.wash}); --cover-angle: ${c
         )}
       </g>
     )}
-    <g class="writing-cover-marks" filter={`url(#glass-${uid})`}>
+    <g class="wr-cover-marks" filter={`url(#glass-${uid})`}>
       {marks.lines.map((l) => (
         <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={l.strong ? strong : weak} stroke-width={l.w ?? 2} stroke-dasharray={l.dash} />
       ))}
@@ -77,7 +78,7 @@ const style = `--cover-wash: var(--wash-${cover.field.wash}); --cover-angle: ${c
       ))}
     </g>
     {cover.shape?.layer === 'over' && (
-      <g class="writing-cover-shape">
+      <g class="wr-cover-shape">
         {cover.shape?.kind === 'circle' && (
           <circle cx={cover.shape.cx} cy={cover.shape.cy} r={cover.shape.r} fill={`url(#shape-${uid})`} filter={`url(#shape-glass-${uid})`} />
         )}
@@ -98,7 +99,7 @@ const style = `--cover-wash: var(--wash-${cover.field.wash}); --cover-angle: ${c
       </g>
     )}
   </svg>
-  <div class="writing-cover-grain"></div>
+  <div class="wr-cover-grain"></div>
 </div>
 
 <script>
@@ -107,14 +108,14 @@ const style = `--cover-wash: var(--wash-${cover.field.wash}); --cover-angle: ${c
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const hovers = matchMedia('(hover: hover)').matches;
 
-  for (const el of document.querySelectorAll<HTMLElement>('.writing-cover[data-cover]')) {
+  for (const el of document.querySelectorAll<HTMLElement>('.wr-cover[data-cover]')) {
     if (reduced || !hovers) continue;
     const spec = JSON.parse(el.dataset.cover ?? '{}');
     const light = el.dataset.ink === 'light';
     const strong = light ? 'rgba(255,255,255,0.6)' : 'rgba(15,15,17,0.72)';
     const weak = light ? 'rgba(255,255,255,0.24)' : 'rgba(15,15,17,0.34)';
-    const marksEl = el.querySelector<SVGGElement>('.writing-cover-marks');
-    const shapeEl = el.querySelector<SVGGElement>('.writing-cover-shape');
+    const marksEl = el.querySelector<SVGGElement>('.wr-cover-marks');
+    const shapeEl = el.querySelector<SVGGElement>('.wr-cover-shape');
     const baseAngle = spec.field.angle as number;
     if (!marksEl) continue;
 

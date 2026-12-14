@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Icon } from '../../ouijit-ui/components/terminal/Icon';
 import { HookRowView } from '../../ouijit-ui/components/scripts/HookRowView';
 import { ScriptRowView } from '../../ouijit-ui/components/scripts/ScriptRowView';
+import { FloatingPanel } from './MockPanels';
 import { MockScale } from './MockScale';
 
 /**
@@ -11,17 +12,14 @@ import { MockScale } from './MockScale';
 
 function Panel({ ledge, children }: { ledge?: string; children: ReactNode }) {
   return (
-    <div
-      className="glass-bevel relative flex flex-col rounded-[14px] border border-bezel-panel overflow-hidden w-full"
-      style={{ background: 'var(--color-terminal-bg)', boxShadow: 'var(--shadow-panel)' }}
-    >
+    <FloatingPanel className="flex flex-col w-full">
       {ledge && (
         <div className="pane-ledge relative z-[5] shrink-0 h-9 flex items-center px-4 text-[13px] text-ink/70">
           {ledge}
         </div>
       )}
       <div className="flex flex-col divide-y divide-ink/[0.06]">{children}</div>
-    </div>
+    </FloatingPanel>
   );
 }
 

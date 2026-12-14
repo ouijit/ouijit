@@ -1,6 +1,5 @@
 ---
-import Site from '../layouts/Site.astro';
-import Cta from '../components/home/Cta.astro';
+import AlternativePage from '../components/home/AlternativePage.astro';
 
 const rows: [string, string][] = [
   ['Project', 'Project, from a repository on disk or cloned from GitHub'],
@@ -16,22 +15,13 @@ const rows: [string, string][] = [
   ['Pointing Claude Code at Bedrock', 'The same. The agent is its own CLI, with its own settings.'],
 ];
 ---
-<Site
-  title="Crystal alternative · Ouijit"
-  description="Moving from Crystal to Ouijit after its deprecation: how sessions, run scripts, the diff viewer and the rebase buttons map onto tasks, scripts, diff review and hooks.">
-  <main class="compare-content">
-    <h1>Coming from Crystal</h1>
-    <p class="lead">
-      Crystal was deprecated in February 2026 and its successor is an editor. If what you wanted was Claude Code
-      and Codex in parallel worktrees, Ouijit does that, and is maintained. Here's how the pieces line up.
-    </p>
-    <img
-      class="compare-screenshot"
-      src="/assets/screenshots/diff.png"
-      alt="An agent working in a task's terminal, with the diff of its changes and a note for it beside"
-      loading="lazy"
-    />
-
+<AlternativePage
+  name="Crystal"
+  description="Moving from Crystal to Ouijit after its deprecation: how sessions, run scripts, the diff viewer and the rebase buttons map onto tasks, scripts, diff review and hooks."
+  lead="Crystal was deprecated in February 2026 and its successor is an editor. If what you wanted was Claude Code and Codex in parallel worktrees, Ouijit does that, and is maintained. Here's how the pieces line up."
+  shot="diff"
+  shotAlt="An agent working in a task's terminal, with the diff of its changes and a note for it beside"
+>
     <h2>Why Ouijit</h2>
     <p>
       The agent runs in the task's worktree, as a chat or as its own CLI in a terminal. Open a task in a terminal
@@ -55,7 +45,7 @@ const rows: [string, string][] = [
       <strong>Project Settings → Tasks → Chat hooks</strong>. A project that opens tasks in a terminal uses
       <strong>Terminal hooks</strong> instead, where each hook is a command.
     </p>
-    <table>
+    <table class="alt-map ct-stack">
       <thead>
         <tr><th>Crystal</th><th>Ouijit</th></tr>
       </thead>
@@ -83,6 +73,4 @@ const rows: [string, string][] = [
       <li>Under <strong>Project Settings → Worktree</strong>, set <strong>Branch from</strong> if your sessions branched from something other than the checked-out branch.</li>
       <li>Press <code>⌘N</code> for a task, give it a prompt and start it. The start hook runs in its new worktree.</li>
     </ol>
-  </main>
-  <Cta />
-</Site>
+</AlternativePage>

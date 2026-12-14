@@ -1,0 +1,49 @@
+---
+import { PuckBoard } from './PuckBoard';
+
+interface Props {
+  copy: string;
+  /** A quieter second sentence, set in gray after the lead. */
+  tail?: string;
+}
+const { copy, tail } = Astro.props;
+
+/* The same plane twice: blurred whole, and sharp in the focal band. It is
+   server HTML so the copies match; nothing in it may hydrate, and its CSS
+   animations run in step in both copies. */
+const LAYERS = ['soft', 'sharp'] as const;
+---
+<section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-dark ct-macro ct-span-12" data-macro>
+  <div class="ct-macro-stage" aria-hidden="true" inert>
+    {LAYERS.map((layer) => (
+      <div class:list={['ct-dof', `ct-dof--${layer}`]}>
+        <div class="ct-plane">
+          <div class="ct-plane-surface">
+            <div class="ct-plane-lights"><span></span><span></span><span></span></div>
+            <PuckBoard />
+          </div>
+        </div>
+      </div>
+    ))}
+    <div class="ct-macro-light"></div>
+    <div class="ct-grain"></div>
+  </div>
+  <p class="ct-macro-copy ct-copy">{copy}{tail && <span> {tail}</span>}</p>
+</section>
+
+<script>
+  const SETTLE_MS = 180;
+  document.querySelectorAll<HTMLElement>('[data-macro]').forEach((tile) => {
+    new IntersectionObserver(([e]) => tile.classList.toggle('is-live', e.isIntersecting)).observe(tile);
+    let settle = 0;
+    window.addEventListener(
+      'scroll',
+      () => {
+        tile.classList.add('is-scrolling');
+        clearTimeout(settle);
+        settle = window.setTimeout(() => tile.classList.remove('is-scrolling'), SETTLE_MS);
+      },
+      { passive: true },
+    );
+  });
+</script>

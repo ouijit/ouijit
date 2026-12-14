@@ -9,7 +9,7 @@
  * Env:
  *   OUIJIT_CAPTURE_KEEP=1  leave the temp dir + app running for inspection
  *   OUIJIT_CAPTURE_SKIP_SCREENCAPTURE=1  dry-run navigate-only
- *   OUIJIT_CAPTURE_SCENES=chat,diff  capture only these scenes, and no theme composite
+ *   OUIJIT_CAPTURE_SCENES=chat,diff  capture only these scenes, in both themes, and no theme composite
  *   OUIJIT_CAPTURE_OUT_DIR=/tmp/shots  write there instead of the website's screenshots
  *
  * Usage: npm run capture
@@ -211,12 +211,8 @@ const PREVIEW_PAGE = `<!doctype html>
 `;
 
 // The invoices page as the three invoice tasks leave it: the export button and
-// a checkbox column, two rows picked. The task-ask scene opens it beside a chat,
-// and the site's mock of that scene frames the same file.
-const INVOICES_PAGE = fs.readFileSync(
-  path.join(REPO_ROOT, 'website', 'src', 'components', 'demo', 'invoicesPage.html'),
-  'utf8',
-);
+// a checkbox column, two rows picked. The task-ask scene opens it beside a chat.
+const INVOICES_PAGE = fs.readFileSync(path.join(__dirname, 'invoicesPage.html'), 'utf8');
 
 /** Narrower than CLAUDE_RULE: the lens scene gives this terminal a third of
  *  the split, 38 columns. */
@@ -763,26 +759,27 @@ function buildIssuesSeed() {
   };
 }
 
-// Every scene pins its theme — an unpinned scene follows the capturing
-// machine's OS appearance and the output would flip between runs.
+// Each scene is captured once per theme, as `<file>-light.png` and
+// `<file>-dark.png`: the site and README pick one by color scheme, and
+// scripts/docs-check.mjs reads these names from this file.
+const SCENE_THEMES = ['light', 'dark'];
+
 const SCENES = [
-  { scene: 'kanban', file: 'kanban.png', needsProject: true, seeds: buildTerminalSeeds(), theme: 'dark' },
-  { scene: 'markdown', file: 'markdown.png', needsProject: true, theme: 'dark', settleMs: 1600 },
+  { scene: 'kanban', file: 'kanban', needsProject: true, seeds: buildTerminalSeeds() },
+  { scene: 'markdown', file: 'markdown', needsProject: true, settleMs: 1600 },
   {
     scene: 'preview',
-    file: 'preview.png',
+    file: 'preview',
     needsProject: true,
     previewPtyId: 'capture-pty-1a',
-    theme: 'dark',
     settleMs: 2500,
   },
-  { scene: 'palette', file: 'palette.png', needsProject: true, theme: 'dark' },
+  { scene: 'palette', file: 'palette', needsProject: true },
   {
     scene: 'diff',
-    file: 'diff.png',
+    file: 'diff',
     needsProject: true,
     diffPtyId: 'capture-pty-1a',
-    theme: 'dark',
     diffNote: {
       path: 'src/onboarding/Stepper.tsx',
       lineText: 'saveProgress(step + 1);',
@@ -795,10 +792,9 @@ const SCENES = [
   // purpose, so the trailing part a lens claimed nothing of is in the shot.
   {
     scene: 'lens',
-    file: 'lens.png',
+    file: 'lens',
     needsProject: true,
     diffPtyId: 'capture-pty-2',
-    theme: 'dark',
     diffLens: {
       name: 'Lead with what could break',
       instruction: 'Lead with what could break in production, then the code that only shapes what it looks like.',
@@ -824,33 +820,30 @@ const SCENES = [
     },
     settleMs: 2500,
   },
-  { scene: 'issues', file: 'issues.png', needsProject: true, theme: 'dark', issues: buildIssuesSeed() },
-  { scene: 'settings', file: 'settings.png', needsProject: true, theme: 'dark' },
+  { scene: 'issues', file: 'issues', needsProject: true, issues: buildIssuesSeed() },
+  { scene: 'settings', file: 'settings', needsProject: true },
   {
     scene: 'chat',
-    file: 'chat.png',
+    file: 'chat',
     needsProject: true,
     seeds: buildTerminalSeeds(),
-    theme: 'dark',
     chatSeeds: [buildChatSeed()],
     settleMs: 1600,
   },
   {
     scene: 'home-chat',
-    file: 'home-chat.png',
+    file: 'home-chat',
     needsProject: true,
     seeds: buildTerminalSeeds(),
-    theme: 'dark',
     homeChat: buildHomeChatSeed(),
     chatSeeds: [csvExportChat(), rowSelectionChat(), webhookRouterChat({ asking: false })],
     settleMs: 2500,
   },
   {
     scene: 'task-ask',
-    file: 'task-ask.png',
+    file: 'task-ask',
     needsProject: true,
     seeds: buildTerminalSeeds(),
-    theme: 'dark',
     homeChat: buildHomeChatSeed(),
     chatSeeds: [webhookRouterChat({ asking: true }), csvExportChat(), rowSelectionChat()],
     ask: MIGRATE_ASK,
@@ -861,10 +854,9 @@ const SCENES = [
   // an example, the full seed list reads as clutter.
   {
     scene: 'resume',
-    file: 'resume.png',
+    file: 'resume',
     needsProject: true,
     seeds: buildTerminalSeeds().slice(0, 3),
-    theme: 'dark',
     settleMs: 2500,
   },
 ];
@@ -998,15 +990,20 @@ async function main() {
 
     let mode = process.env.OUIJIT_CAPTURE_MODE_HINT ?? 'native';
     const capture = async (payload, outPath, settleMs) => {
+      let res;
       try {
-        const res = await postSnapshot(apiPort, payload, outPath, { mode, settleMs });
+        res = await postSnapshot(apiPort, payload, outPath, { mode, settleMs });
         console.log(`   wrote ${path.relative(REPO_ROOT, outPath)} (${res.data.bytes} bytes, mode=${res.data.mode})`);
       } catch (err) {
         if (mode !== 'native') throw err;
         console.warn(`   native capture failed (${err.message.split('\n')[0]}); falling back to content mode`);
         mode = 'content';
-        const res = await postSnapshot(apiPort, payload, outPath, { mode, settleMs });
+        res = await postSnapshot(apiPort, payload, outPath, { mode, settleMs });
         console.log(`   wrote ${path.relative(REPO_ROOT, outPath)} (${res.data.bytes} bytes, mode=${res.data.mode})`);
+      }
+      // macOS draws an inactive window with grey controls and a smaller shadow.
+      if (res.data.active === false) {
+        throw new Error(`${path.basename(outPath)} was taken with the window inactive; keep it in front and rerun`);
       }
     };
 
@@ -1016,7 +1013,6 @@ async function main() {
       const payload = { scene: scene.scene };
       if (scene.needsProject) payload.projectPath = projectPath;
       if (scene.seeds) payload.terminalSeeds = scene.seeds;
-      if (scene.theme) payload.theme = scene.theme;
       if (scene.diffPtyId) payload.diffPtyId = scene.diffPtyId;
       if (scene.diffLens) payload.diffLens = scene.diffLens;
       if (scene.diffNote) payload.diffNote = scene.diffNote;
@@ -1030,8 +1026,11 @@ async function main() {
       }
       if (scene.previewPath) payload.previewUrl = previewUrl + scene.previewPath;
 
-      console.log(`→ ${scene.file}`);
-      await capture(payload, path.join(OUT_DIR, scene.file), scene.settleMs);
+      for (const theme of SCENE_THEMES) {
+        const file = `${scene.file}-${theme}.png`;
+        console.log(`→ ${file}`);
+        await capture({ ...payload, theme }, path.join(OUT_DIR, file), scene.settleMs);
+      }
     }
 
     if (only && !only.includes('themes')) {

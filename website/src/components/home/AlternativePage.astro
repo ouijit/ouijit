@@ -1,0 +1,29 @@
+---
+import Site from '../../layouts/Site.astro';
+import '../../styles/pages/alternatives.css';
+import { Screenshot } from '../site/Screenshot';
+
+interface Props {
+  /** The tool the reader is coming from. */
+  name: string;
+  description: string;
+  lead: string;
+  /** A capture scene, e.g. "kanban". */
+  shot: string;
+  shotAlt: string;
+}
+
+const { name, description, lead, shot, shotAlt } = Astro.props;
+---
+<Site title={`${name} alternative · Ouijit`} description={description} closing>
+  <main class="ct-page alt-page">
+    <header class="ct-page-head">
+      <h1 class="ct-h1">Coming from {name}</h1>
+      <p class="ct-copy ct-copy--lg">{lead}</p>
+    </header>
+    <Screenshot name={shot} alt={shotAlt} className="alt-shot" fetchPriority="high" />
+    <div class="ct-prose alt-body">
+      <slot />
+    </div>
+  </main>
+</Site>

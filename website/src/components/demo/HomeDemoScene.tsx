@@ -3,7 +3,7 @@ import { TerminalCardView } from '../../ouijit-ui/components/terminal/TerminalCa
 import { TerminalHeaderView, TerminalHeaderName } from '../../ouijit-ui/components/terminal/TerminalHeaderView';
 import { ChatView } from '../../ouijit-ui/components/chat/ChatView';
 import { MockSidebar } from './MockSidebar';
-import { MockDiffPanel, MockTabbedPanel, PlanBody, PreviewBody } from './MockPanels';
+import { FloatingPanel, MockDiffPanel, MockTabbedPanel, PlanBody, PreviewBody } from './MockPanels';
 import { AppWindow, PAGE_TOP, TaskTitlebar, WINDOW_HEIGHT, WINDOW_WIDTH } from './AppWindow';
 import { PTY_PREFIX, heroFollowing, heroSidebarProjects, isRunning, ptyOf } from './heroScene';
 import { CHAT_TITLE, HERO, PLAN, PREVIEW, PROJECT, SIDE_TASKS, nameOf } from './heroStories';
@@ -114,11 +114,7 @@ export default function HomeDemoScene() {
           />
         </div>
         {!compact && <div className="w-3 shrink-0" />}
-        <div
-          hidden={compact}
-          className="relative flex flex-col min-h-0 min-w-0 overflow-hidden grow-0 shrink basis-[64%] glass-bevel rounded-[14px] border border-bezel-panel"
-          style={{ background: 'var(--color-terminal-bg)', boxShadow: 'var(--shadow-panel)' }}
-        >
+        <FloatingPanel hidden={compact} className="flex flex-col min-h-0 min-w-0 grow-0 shrink basis-[64%]">
           <div className="relative flex-1 min-h-0">
             <MockTabbedPanel
               tabs={[
@@ -155,7 +151,7 @@ export default function HomeDemoScene() {
               onSelect={setTab}
             />
           </div>
-        </div>
+        </FloatingPanel>
       </div>
     </AppWindow>
   );

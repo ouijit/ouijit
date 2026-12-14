@@ -58,7 +58,7 @@ try {
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${base}/writing/${slug}/`, { waitUntil: 'networkidle' });
-  const hero = page.locator('.writing-hero');
+  const hero = page.locator('.wr-hero');
   await hero.screenshot({ path: `${out}/${slug}-hero.png` });
   const box = await hero.boundingBox();
   if (box) {
@@ -70,7 +70,7 @@ try {
     await page.mouse.move(0, 0);
   }
   await page.goto(`${base}/writing/`, { waitUntil: 'networkidle' });
-  await page.locator(`.writing-card[href="/writing/${slug}/"]`).screenshot({ path: `${out}/${slug}-card.png` });
+  await page.locator(`.wr-card[href="/writing/${slug}/"]`).screenshot({ path: `${out}/${slug}-card.png` });
   written.push(`${out}/${slug}-hero.png`, `${out}/${slug}-card.png`);
   console.log(written.join('\n'));
 } finally {

@@ -7,14 +7,12 @@ interface Props {
 }
 const { post } = Astro.props;
 ---
-<a class="writing-card glass-bevel" href={`/writing/${post.id}/`}>
+<a class="wr-card" href={`/writing/${post.id}/`}>
   <Cover cover={post.data.cover} />
-  <div class="writing-card-body">
-    <h2>{post.data.title}</h2>
-    <p>{post.data.description}</p>
-    <div class="writing-meta">
+  <h2>{post.data.title}</h2>
+  <p class="ct-copy">{post.data.description}</p>
+  <div class="wr-meta">
     <span>{AUTHOR.name}</span>
     <time datetime={post.data.date.toISOString()}>{postDate.format(post.data.date)}</time>
-    </div>
   </div>
 </a>
