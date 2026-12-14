@@ -105,11 +105,20 @@ const ASK =
 const ORDER = 'Implement it. Then /simplify and /code-review until both come back clean.';
 const command = (title: string): ChatStep => ({ tool: 'command', title });
 
+/* Each stroke has a sub-beat per task, so the three move one after another and not as one. */
 interface Loop {
   cycle: number;
   beat: number;
+  sub: number;
 }
-const step = (l: Loop): Loop => (l.beat === TICKS - 1 ? { cycle: l.cycle + 1, beat: 0 } : { ...l, beat: l.beat + 1 });
+const step = (l: Loop): Loop =>
+  l.sub < BATCH - 1
+    ? { ...l, sub: l.sub + 1 }
+    : l.beat === TICKS - 1
+      ? { cycle: l.cycle + 1, beat: 0, sub: 0 }
+      : { ...l, beat: l.beat + 1, sub: 0 };
+/** Whether task `n` of the batch has made the move that `beat` brings. */
+const reached = (l: Loop, beat: number, n: number) => l.beat > beat || (l.beat === beat && l.sub >= n);
 
 /** A cycle's batch: its issues, with the task and pull request each one gets. */
 function batchOf(cycle: number) {
@@ -136,16 +145,17 @@ function commandsOf(cycle: number) {
 }
 
 /** What a cycle has added to the chat by `beat`. */
-function turnNodes(cycle: number, beat: number): ChatFixtureNode[] {
+function turnNodes(loop: Loop): ChatFixtureNode[] {
+  const { cycle, beat } = loop;
   const batch = batchOf(cycle);
   const runs = commandsOf(cycle);
   const said = (id: string, text: string): ChatFixtureNode => ({ kind: 'said', id: `${cycle}-${id}`, text });
   const nodes: ChatFixtureNode[] = [];
   if (beat === 0) nodes.push({ kind: 'working', id: `${cycle}-look`, phrase: 'Checking GitHub issues', ms: 2_000 });
   if (beat >= 1) {
-    const starts = batch.flatMap((b) => [
-      command(`ouijit task create-and-start "#${b.issue} ${b.title}" --run-hook`),
-      ...(beat >= 2 ? [command(`ouijit chat send T-${b.task} "${ORDER}"`)] : []),
+    const starts = batch.flatMap((b, n) => [
+      ...(reached(loop, 1, n) ? [command(`ouijit task create-and-start "#${b.issue} ${b.title}" --run-hook`)] : []),
+      ...(reached(loop, 2, n) ? [command(`ouijit chat send T-${b.task} "${ORDER}"`)] : []),
     ]);
     nodes.push({ kind: 'work', id: `${cycle}-start`, ms: 9_000, steps: [command(runs[0]), ...starts] });
   }
@@ -155,7 +165,9 @@ function turnNodes(cycle: number, beat: number): ChatFixtureNode[] {
     nodes.push({
       kind: 'wake',
       id: `${cycle}-woke`,
-      notes: batch.map((b) => ({ kind: 'event', text: `${b.title} finished its turn` })),
+      notes: batch
+        .filter((_, n) => reached(loop, 3, n))
+        .map((b) => ({ kind: 'event', text: `${b.title} finished its turn` })),
     });
   if (beat >= 4)
     nodes.push(
@@ -171,10 +183,10 @@ function turnNodes(cycle: number, beat: number): ChatFixtureNode[] {
 
 /** Runs the loop while the row is on screen; under reduced motion it holds on its first cycle's last beat. */
 function useLoop(seen: boolean, el: RefObject<HTMLElement | null>): Loop {
-  const [loop, setLoop] = useState<Loop>({ cycle: 0, beat: 0 });
+  const [loop, setLoop] = useState<Loop>({ cycle: 0, beat: 0, sub: 0 });
   const [onScreen, setOnScreen] = useState(false);
   useEffect(() => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setLoop({ cycle: 0, beat: TICKS - 1 });
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setLoop({ cycle: 0, beat: 4, sub: BATCH - 1 });
     if (!el.current) return;
     const io = new IntersectionObserver(([e]) => setOnScreen(e.isIntersecting));
     io.observe(el.current);
@@ -182,7 +194,7 @@ function useLoop(seen: boolean, el: RefObject<HTMLElement | null>): Loop {
   }, [el]);
   useEffect(() => {
     if (!seen || !onScreen) return;
-    const t = window.setTimeout(() => setLoop(step), STROKE);
+    const t = window.setTimeout(() => setLoop(step), STROKE / BATCH);
     return () => clearTimeout(t);
   }, [seen, onScreen, loop]);
   return loop;
@@ -196,9 +208,16 @@ function LoopChat({ loop }: { loop: Loop }) {
   useLayoutEffect(() => {
     if (!struck.current) return void (struck.current = true);
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    /* The stroke lands hard; a sub-beat that moves a task lands lighter; the rest are silent. */
+    const depth = loop.sub === 0 ? 3 : [1, 3, 6].includes(loop.beat) ? 1.5 : 0;
+    if (!depth) return;
     root.current?.animate(
-      [{ transform: 'translateY(0)' }, { transform: 'translateY(3px)', offset: 0.28 }, { transform: 'translateY(0)' }],
-      { duration: 240, easing: 'cubic-bezier(0.2, 0, 0.2, 1)' },
+      [
+        { transform: 'translateY(0)' },
+        { transform: `translateY(${depth}px)`, offset: 0.28 },
+        { transform: 'translateY(0)' },
+      ],
+      { duration: 220, easing: 'cubic-bezier(0.2, 0, 0.2, 1)' },
     );
   }, [loop, root]);
   useLayoutEffect(() => {
@@ -215,26 +234,30 @@ function LoopChat({ loop }: { loop: Loop }) {
 
   /* The chat keeps the last cycle and this one; the ask itself leads the first. */
   const nodes: ChatFixtureNode[] = [
-    ...(cycle === 0 ? [{ kind: 'user', id: 'ask', text: ASK } as ChatFixtureNode] : turnNodes(cycle - 1, TICKS - 1)),
-    ...turnNodes(cycle, beat),
+    ...(cycle === 0
+      ? [{ kind: 'user', id: 'ask', text: ASK } as ChatFixtureNode]
+      : turnNodes({ cycle: cycle - 1, beat: TICKS - 1, sub: BATCH - 1 })),
+    ...turnNodes(loop),
   ];
-  /* Nothing followed until the tasks start, and nothing again once they are done. */
-  const following: FollowedFixture[] =
-    beat < 1 || beat > 5
-      ? []
-      : batchOf(cycle).map((b, n) => {
-          const inReview = beat >= 3;
-          return {
-            kind: 'task',
-            key: `loop-${b.task}`,
-            name: b.title,
-            project: PROJECT.name,
-            status: inReview ? 'in_review' : 'in_progress',
-            state: inReview ? (beat >= 5 ? 'ready' : 'unread') : 'thinking',
-            ...(beat === 2 ? { background: 2 + ((n + cycle) % 2), backgroundTurn: true } : {}),
-            usage: { used: [24_000, 96_000, 118_000, 118_000, 118_000][beat - 1] + n * 9_000, window: 200_000 },
-          };
-        });
+  /* Nothing followed until the tasks start, and nothing again once they are done; each task moves on its own sub-beat. */
+  const following: FollowedFixture[] = batchOf(cycle).flatMap((b, n): FollowedFixture[] => {
+    if (!reached(loop, 1, n) || reached(loop, 6, n)) return [];
+    const inReview = reached(loop, 3, n);
+    return [
+      {
+        kind: 'task',
+        key: `loop-${b.task}`,
+        name: b.title,
+        project: PROJECT.name,
+        status: inReview ? 'in_review' : 'in_progress',
+        state: inReview ? (reached(loop, 5, n) ? 'ready' : 'unread') : 'thinking',
+        ...(reached(loop, 2, n) && !inReview
+          ? { background: 1 + ((n + loop.sub + cycle) % 3), backgroundTurn: true }
+          : {}),
+        usage: { used: (inReview ? 118_000 : reached(loop, 2, n) ? 96_000 : 24_000) + n * 9_000, window: 200_000 },
+      },
+    ];
+  });
   return (
     <div ref={root} className="ct-loop-chat">
       <ChatView
