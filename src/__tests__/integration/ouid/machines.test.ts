@@ -437,4 +437,96 @@ describe('another machine', () => {
     expect(await listed()).not.toContain(host);
     expect(fs.existsSync(path.join(lockedHome, '.ouijit'))).toBe(false);
   }, 90_000);
+  test('the CLI does what Settings → Machines does, installing only when told to, and only from a host terminal', async () => {
+    const api = (await local.connection.invoke('e2e:api', [])) as { url: string; token: string };
+    const ouijit = (...args: (string | Record<string, string>)[]) =>
+      execFileSync(
+        process.execPath,
+        [
+          path.resolve(__dirname, '../../../../dist-cli/ouijit.js'),
+          'machine',
+          ...args.filter((arg) => typeof arg === 'string'),
+        ],
+        {
+          env: {
+            ...process.env,
+            OUIJIT_API_URL: api.url,
+            OUIJIT_API_TOKEN: api.token,
+            ...args.find((a) => typeof a !== 'string'),
+          },
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      );
+    const cli = (...args: string[]) => JSON.parse(ouijit(...args)) as MachineInfo & MachineInfo[];
+    const host = 'cli@locked:2222';
+    const listed = () => cli('list').find((m) => m.host === host);
+
+    expect(cli('hosts')).toContainEqual({ host: 'bare', target: 'builder@bare:2200' });
+
+    expect(cli('add', host, '--name', 'desk')).toMatchObject({
+      name: 'desk',
+      added: false,
+      adding: { error: { login: true } },
+    });
+    cli('cancel', 'desk');
+    expect(listed()).toBeUndefined();
+
+    cli('add', host, '--name', 'desk');
+    const { command, cwd } = cli('login', 'desk') as unknown as { command: string; cwd: string };
+    execSync(command, { cwd, env: { ...process.env, FAKE_SSH_LOG: sshLog } });
+    const waiting = await until(
+      async () => listed(),
+      (m) => !!m?.adding?.consent,
+      'never asked to install',
+    );
+    expect(waiting.adding!.consent!.map((row) => row.where)).toContain('~/.ouijit/ouid/ouid');
+    expect(fs.existsSync(path.join(lockedHome, '.ouijit'))).toBe(false);
+
+    cli('install', 'desk');
+    const added = await until(
+      async () => listed(),
+      (m) => m?.status === 'connected',
+      'never connected',
+    );
+    expect(added).toMatchObject({ name: 'desk', added: true, startAtBoot: false, forwardAgent: false });
+    const probed = await until(
+      async () => listed(),
+      (m) => !!m?.agents,
+      'its agents were never checked',
+    );
+    expect(probed.agents).toEqual(expect.arrayContaining([expect.objectContaining({ agent: 'claude' })]));
+
+    expect(cli('set', 'desk', '--start-at-boot', 'on', '--forward-agent', 'on')).toMatchObject({
+      startAtBoot: true,
+      forwardAgent: true,
+    });
+    expect(() => ouijit('set', 'desk', '--start-at-boot', 'maybe')).toThrow(/Must be on or off/);
+    await until(
+      async () => cli('reconnect', 'desk'),
+      (m) => m.status === 'connected',
+      'never reconnected',
+    );
+    await until(
+      async () => cli('trust', 'desk'),
+      (m) => m.status === 'connected',
+      'not trusted again',
+    );
+    expect(cli('set', 'desk', '--enabled', 'off')).toMatchObject({ enabled: false });
+    expect(cli('set', 'desk', '--enabled', 'on')).toMatchObject({ enabled: true });
+    // As in Settings, what was installed is deleted only from a machine connected when it is removed.
+    await until(
+      async () => cli('reconnect', 'desk'),
+      (m) => m.status === 'connected',
+      'never came back',
+    );
+    expect(() => ouijit('reconnect', 'nowhere')).toThrow(/No machine named nowhere/);
+
+    const sandboxed = (await local.connection.invoke('e2e:token-for', ['pty-none'])) as string;
+    expect(() => ouijit('remove', 'desk', { OUIJIT_API_TOKEN: sandboxed })).toThrow(/Forbidden/);
+
+    expect(cli('remove', 'desk')).toMatchObject({ success: true, removed: host });
+    expect(listed()).toBeUndefined();
+    expect(fs.existsSync(path.join(lockedHome, '.ouijit'))).toBe(false);
+  }, 120_000);
 });

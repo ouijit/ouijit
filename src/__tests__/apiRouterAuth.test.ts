@@ -163,6 +163,11 @@ describe('REST API auth', () => {
     ['GET', '/api/projects'],
     ['GET', '/api/sandbox-settings'],
     ['PUT', '/api/sandbox-settings'],
+    ['GET', '/api/machines'],
+    ['POST', '/api/machines'],
+    ['POST', '/api/machines/gpu/install'],
+    ['PATCH', '/api/machines/gpu'],
+    ['DELETE', '/api/machines/gpu'],
   ])('sandbox scope cannot hit %s %s', async (method, route) => {
     const token = issueToken('pty-sbx', 'sandbox');
     const res = await request(method, `${route}?project=${PROJECT}`, token, { name: 'x', type: 'run', command: 'x' });

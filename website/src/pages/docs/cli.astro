@@ -150,6 +150,29 @@ ouijit settings chat set --sandbox custom --launcher /usr/local/bin/my-sandbox</
     only: a sandboxed session gets 403 whatever its Ouijit CLI access.
   </p>
 
+  <h2 id="machines">Machines</h2>
+  <p>
+    What Settings → Machines does, for other computers Ouijit runs on over SSH. A machine goes by the name it shows
+    under, or its host.
+  </p>
+  <pre class="glass-bevel"><code>ouijit machine list                     # state, agents found and signed in, the command that keeps it running
+ouijit machine hosts                    # the Hosts in ~/.ssh/config
+ouijit machine add gpu-server --name GPU
+ouijit machine install GPU              # agree to install, or update an older release
+ouijit machine cancel GPU
+ouijit machine reconnect GPU
+ouijit machine trust GPU
+ouijit machine retry-sandbox GPU
+ouijit machine login GPU
+ouijit machine set GPU --enabled on --start-at-boot on --forward-agent off
+ouijit machine remove GPU</code></pre>
+  <p>
+    <code>machine add</code> connects and stops at what installing would copy there; nothing is installed until
+    <code>machine install</code>, the same consent the Settings page asks for. <code>machine remove</code> ends
+    the machine's sessions and deletes what Ouijit installed there. Every change is host terminals only: a sandboxed
+    session gets 403 whatever its Ouijit CLI access.
+  </p>
+
   <h2>Sessions</h2>
   <p>
     A terminal or a chat on a card is a session. See every one with its task, read what's on its screen or in its

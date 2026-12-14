@@ -148,6 +148,7 @@ import type {
   CliTerminalResponse,
   CliCaller,
   CliMove,
+  MachineInfo,
   SandboxCliAccess,
   SandboxProviderId,
 } from '../types';
@@ -168,7 +169,25 @@ import {
 import { resolveSandbox } from '../sandbox/resolve';
 import { sandboxCliAccessFor } from '../sandbox/cliAccess';
 import { isCaptureMode } from '../capture/captureMode';
-import { forwardApi, listAcrossMachines, machineNamed } from '../ouid/machines';
+import {
+  addMachine,
+  cancelAddMachine,
+  cancelMachineUpdate,
+  connectMachine,
+  forwardApi,
+  installMachine,
+  listAcrossMachines,
+  machineList,
+  machineLoginCommand,
+  machineNamed,
+  machineSshHosts,
+  parseMachineTarget,
+  removeMachine,
+  retryMachineSandbox,
+  setMachineEnabled,
+  setMachineOption,
+  trustMachine,
+} from '../ouid/machines';
 import { handleCaptureNavigate, handleCaptureSnapshot } from '../capture/captureRoutes';
 
 const apiLog = getLogger().scope('api');
@@ -759,6 +778,35 @@ function matchRoute(
 function route(method: string, pattern: string, handler: RouteHandler, mutating = false, sandbox?: SandboxRule): Route {
   return { method, pattern: pattern.split('/').filter(Boolean), handler, mutating, sandbox };
 }
+
+// ── Machine helpers ──────────────────────────────────────────────────
+
+/** A machine by the name it shows under, or its host. */
+function machineHost(name: string | undefined): string {
+  const machines = machineList();
+  const found = machines.find((m) => m.name === name) ?? machines.find((m) => m.host === name);
+  if (!found) throw new HttpError(404, `No machine named ${name ?? ''}`);
+  return found.host;
+}
+
+function machineAfter(host: string, machines: MachineInfo[]): MachineInfo | { host: string; removed: true } {
+  return machines.find((m) => m.host === host) ?? { host, removed: true };
+}
+
+async function cancelMachine(host: string): Promise<MachineInfo[]> {
+  const machine = machineList().find((m) => m.host === host);
+  if (machine?.adding) return cancelAddMachine(host);
+  if (machine?.updatingTo) return cancelMachineUpdate(host);
+  throw new HttpError(409, `${machine?.name ?? host} is neither being added nor updating`);
+}
+
+const MACHINE_ACTIONS: Record<string, ((host: string) => Promise<MachineInfo[]>) | undefined> = {
+  install: installMachine,
+  reconnect: connectMachine,
+  trust: trustMachine,
+  'retry-sandbox': retryMachineSandbox,
+  cancel: cancelMachine,
+};
 
 // ── Pull request helpers ─────────────────────────────────────────────
 
@@ -1768,6 +1816,79 @@ const routes: Route[] = [
         await reconfigureHomeChats();
       }
       return describeChatSettings();
+    },
+    true,
+  ),
+
+  // ── Machines (Settings → Machines) ───────────────────────────────
+  route('GET', 'machines', () => machineList()),
+  route('GET', 'machines/ssh-hosts', () => machineSshHosts()),
+
+  route(
+    'POST',
+    'machines',
+    async (r) => {
+      hostOnly(r);
+      const { target, name } = r.body;
+      if (typeof target !== 'string' || !target.trim()) throw new HttpError(400, 'Missing target');
+      if (name !== undefined && typeof name !== 'string') throw new HttpError(400, 'name must be a string');
+      const host = parseMachineTarget(target);
+      if (!host) throw new HttpError(400, 'Give a host, like gpu-server or user@host:2222');
+      const added = await addMachine(target, name).catch((error: unknown) => {
+        throw new HttpError(400, error instanceof Error ? error.message : String(error));
+      });
+      return machineAfter(host, added);
+    },
+    true,
+  ),
+
+  route(
+    'POST',
+    'machines/:name/:action',
+    async (r) => {
+      hostOnly(r);
+      const host = machineHost(r.segments[1]);
+      const act = MACHINE_ACTIONS[r.segments[2]];
+      if (!act) throw new HttpError(404, `No machine action ${r.segments[2]}`);
+      return machineAfter(host, await act(host));
+    },
+    true,
+  ),
+
+  route('GET', 'machines/:name/login-command', (r) => {
+    hostOnly(r);
+    return machineLoginCommand(machineHost(r.segments[1]));
+  }),
+
+  route(
+    'PATCH',
+    'machines/:name',
+    async (r) => {
+      hostOnly(r);
+      const host = machineHost(r.segments[1]);
+      const { enabled, startAtBoot, forwardAgent } = r.body;
+      for (const [key, value] of Object.entries({ enabled, startAtBoot, forwardAgent })) {
+        if (value !== undefined && typeof value !== 'boolean') throw new HttpError(400, `${key} must be a boolean`);
+      }
+      if (enabled === undefined && startAtBoot === undefined && forwardAgent === undefined) {
+        throw new HttpError(400, 'Nothing to set: give at least one option');
+      }
+      if (enabled !== undefined) await setMachineEnabled(host, enabled as boolean);
+      if (startAtBoot !== undefined) await setMachineOption(host, 'startAtBoot', startAtBoot as boolean);
+      if (forwardAgent !== undefined) await setMachineOption(host, 'forwardAgent', forwardAgent as boolean);
+      return machineAfter(host, machineList());
+    },
+    true,
+  ),
+
+  route(
+    'DELETE',
+    'machines/:name',
+    async (r) => {
+      hostOnly(r);
+      const host = machineHost(r.segments[1]);
+      await removeMachine(host);
+      return { success: true, removed: host };
     },
     true,
   ),

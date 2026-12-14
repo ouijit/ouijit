@@ -464,6 +464,26 @@ ouijit settings chat set [--enable|--disable] [--agent <agent>] [--task-agent <a
 A project's lens is a grouping any of its diffs can be read by; ouijit pr lens
 writes the lens shown for one pull request.
 
+## Machine Commands (Settings → Machines: other computers Ouijit runs on over SSH)
+A <name> is the name a machine shows under, or its host. Changes are host terminals only.
+
+ouijit machine list                           # → [{host, name, status, detail, agents, linger, adding, update, ...}]
+                                              # agents: [{agent, version, installed, loggedIn}] found there
+                                              # linger: on Linux, the command that keeps its Ouijit running past logout
+ouijit machine hosts                          # → the Hosts in ~/.ssh/config, which add takes by name
+ouijit machine add <host> [--name <name>]     # a Host or user@host[:port]; waits until it can go on → the machine
+                                              # nothing is installed or saved yet: adding.consent lists what installing
+                                              # would copy there, and adding.error says why it cannot go on
+ouijit machine install <name>                 # agree to install Ouijit there, or update an older one; the user's call,
+                                              # so show them adding.consent and ask before running it
+ouijit machine cancel <name>                  # stop adding it, keeping nothing; or keep it on its release, not updating
+ouijit machine remove <name>                  # ends its sessions and deletes what Ouijit installed there
+ouijit machine reconnect <name>               # dial it now
+ouijit machine trust <name>                   # status rebuilt: trust the Ouijit now answering there
+ouijit machine retry-sandbox <name>           # verify and install a sandbox there again
+ouijit machine login <name>                   # status needs_login → {command, cwd}: the ssh that signs in, to run in a terminal
+ouijit machine set <name> [--enabled on|off] [--start-at-boot on|off] [--forward-agent on|off]
+
 ## Script Commands (ad-hoc project scripts)
 ouijit script list                            # → [{id, name, command, sortOrder}]
 ouijit script set --name "<name>" --command "<cmd>"
@@ -583,9 +603,9 @@ A sandboxed terminal reaches Ouijit in its own project, at that project's CLI ac
   session read, tags and panels reach every sandboxed session on its task. A hook that
   runs on the host waits for the user even with --run-hook, and --hook-command
   and --sandbox are refused.
-- Whole board: what a host terminal can, except changing hooks, scripts, and
-  task opening, worktree and sandbox settings. Tasks, terminals and chats it starts, and the hooks they
-  run, run in its own sandbox whatever --sandbox or the project says, and it
+- Whole board: what a host terminal can, except changing hooks, scripts,
+  machines, and task opening, worktree and sandbox settings. Tasks,
+  terminals and chats it starts, and the hooks they run, run in its own sandbox whatever --sandbox or the project says, and it
   messages, answers and interrupts only the agents in its sandbox.
 It edits and discards only the drafts a sandbox wrote. Anything else is
 Forbidden, and the error names the ouijit ask that would run it outside the sandbox.
