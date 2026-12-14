@@ -8,20 +8,17 @@ import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { PublisherGitHub } from '@electron-forge/publisher-github';
 import path from 'path';
-import { execFileSync } from 'child_process';
 import fs from 'fs';
 import { resolveSigningIdentity, notarizeAllowingUnstapled, notarizeDMGs } from './forge.dmg';
-import { OUID_LABEL, OUID_SWITCHES, ouidHelperProgram, ouidPlist, plistDocument } from './src/ouid/launch';
 import { buildHolder } from './scripts/build-holder.mjs';
+import { buildOuidPayload, SERVER_APP, SERVER_ENTITLEMENTS } from './scripts/build-ouid-payload.mjs';
 
 const dmgSigningIdentity = resolveSigningIdentity();
 
-// A build with its own bundle id, name and launch agent label, keeping its data
-// under this path, to test the background item beside an installed Ouijit.
+// A build with its own bundle ids and name, to test beside an installed Ouijit.
 const testHome = process.env.OUIJIT_TEST_BUILD_HOME;
 const appName = testHome ? 'ouijit-test' : 'ouijit';
 const appBundleId = testHome ? 'com.electron.ouijit.test' : 'com.electron.ouijit';
-const ouidLabel = testHome ? `${OUID_LABEL}.test` : OUID_LABEL;
 
 // Copy a directory tree. Does NOT preserve unix permissions (fs.copyFileSync doesn't),
 // so anything that needs +x must be chmod'd explicitly after copying.
@@ -54,8 +51,8 @@ const config: ForgeConfig = {
     osxSign: process.env.SKIP_SIGN
       ? undefined
       : {
-          optionsForFile: () => ({
-            entitlements: './entitlements.mac.plist',
+          optionsForFile: (file: string) => ({
+            entitlements: file.includes(`/${SERVER_APP}/`) ? SERVER_ENTITLEMENTS : './entitlements.mac.plist',
           }),
         },
     // ── Native module packaging ──────────────────────────────────────────
@@ -68,7 +65,7 @@ const config: ForgeConfig = {
     // For cross-builds (e.g. Linux from macOS), set OUIJIT_CROSS_STAGING
     // to a directory with pre-built binaries for the target platform.
     afterCopy: [
-      ({ buildPath, platform, arch }) => {
+      async ({ buildPath, platform, arch }) => {
         const staging = process.env.OUIJIT_CROSS_STAGING;
         const nodeModulesDest = path.join(buildPath, 'node_modules');
 
@@ -111,8 +108,6 @@ const config: ForgeConfig = {
         }
 
         // 3b. The terminal holder: staged for a cross build, else compiled for the target.
-        // OUIJIT_REMOTE_HOLDERS holds ones built for other systems, as
-        // <os>-<arch>/ouijit-holder, for machines reached over SSH.
         {
           const binDest = path.join(buildPath, '..', 'bin');
           fs.mkdirSync(binDest, { recursive: true });
@@ -122,73 +117,16 @@ const config: ForgeConfig = {
           else if (platform === process.platform) buildHolder(holderDest, { force: true });
           else throw new Error(`No ouijit-holder staged for ${platform}-${arch}`);
           fs.chmodSync(holderDest, 0o755);
-          const remoteHolders = process.env.OUIJIT_REMOTE_HOLDERS;
-          if (remoteHolders) fs.cpSync(remoteHolders, path.join(binDest, 'remote'), { recursive: true });
         }
 
-        // 3b'. ouid for plain Node, what another machine runs.
-        execFileSync(process.execPath, [path.join(__dirname, 'scripts', 'build-ouid.mjs')], {
-          cwd: __dirname,
-          stdio: 'inherit',
+        // 3c. What ouid installs from on this computer, and is made from for another.
+        await buildOuidPayload(path.join(buildPath, '..', 'ouid'), {
+          platform,
+          arch,
+          version: JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version,
+          bundleId: testHome ? 'com.ouijit.ouid.test' : 'com.ouijit.ouid',
+          staging: staging ?? undefined,
         });
-        fs.mkdirSync(path.join(buildPath, 'ouid'), { recursive: true });
-        for (const file of ['ouid.cjs', 'holder.c']) {
-          fs.copyFileSync(path.join(__dirname, 'dist-ouid', file), path.join(buildPath, 'ouid', file));
-        }
-
-        // 3c. ouid's own background-only bundle, and its launch agent, registered through SMAppService.
-        if (platform === 'darwin') {
-          const contents = path.join(buildPath, '..', '..');
-          const program = ouidHelperProgram(appName);
-          const helperBinary = path.join(contents, '..', program);
-          fs.mkdirSync(path.dirname(helperBinary), { recursive: true });
-          fs.copyFileSync(path.join(contents, 'MacOS', 'Electron'), helperBinary);
-          fs.chmodSync(helperBinary, 0o755);
-          // Its Electron Framework is the app's, three folders up rather than one; the shorter path fits in place.
-          execFileSync('install_name_tool', [
-            '-rpath',
-            '@executable_path/../Frameworks',
-            '@executable_path/../../..',
-            helperBinary,
-          ]);
-          const version = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version;
-          const electronInfo = fs.readFileSync(path.join(contents, 'Info.plist'), 'utf8');
-          const minimumSystem = /<key>LSMinimumSystemVersion<\/key>\s*<string>([^<]+)<\/string>/.exec(
-            electronInfo,
-          )?.[1];
-          fs.writeFileSync(
-            path.join(path.dirname(path.dirname(helperBinary)), 'Info.plist'),
-            plistDocument({
-              CFBundleIdentifier: `${appBundleId}.ouid`,
-              CFBundleExecutable: path.basename(helperBinary),
-              CFBundleName: appName,
-              CFBundleDisplayName: 'Ouijit',
-              CFBundlePackageType: 'APPL',
-              CFBundleVersion: version,
-              CFBundleShortVersionString: version,
-              LSBackgroundOnly: true,
-              ...(minimumSystem && { LSMinimumSystemVersion: minimumSystem }),
-              NSMicrophoneUsageDescription: 'Allows programs run in Ouijit terminals to use the microphone.',
-              NSCameraUsageDescription: 'Allows programs run in Ouijit terminals to use the camera.',
-            }),
-          );
-          // An arm64 binary changed after it was signed does not run; signing the app signs this again for real.
-          execFileSync('codesign', ['--force', '--sign', '-', path.resolve(helperBinary, '..', '..', '..')]);
-
-          const agents = path.join(contents, 'Library', 'LaunchAgents');
-          fs.mkdirSync(agents, { recursive: true });
-          fs.writeFileSync(
-            path.join(agents, `${ouidLabel}.plist`),
-            ouidPlist({
-              Label: ouidLabel,
-              BundleProgram: program,
-              ProgramArguments: [program, ...OUID_SWITCHES, ...(testHome ? [`--user-data=${testHome}/data`] : [])],
-              AssociatedBundleIdentifiers: [appBundleId],
-              RunAtLoad: true,
-              ...(testHome && { EnvironmentVariables: { HOME: testHome } }),
-            }),
-          );
-        }
         if (testHome) {
           const manifest = path.join(buildPath, 'package.json');
           const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));

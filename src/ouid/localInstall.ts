@@ -105,10 +105,10 @@ async function usersOf(dir: string): Promise<number[]> {
 }
 
 async function prune(dir: string): Promise<void> {
-  const current = fs.realpathSync(path.join(dir, 'current'));
+  const current = fs.readlinkSync(path.join(dir, 'current'));
   for (const name of fs.readdirSync(dir)) {
     const version = path.join(dir, name);
-    if (name === 'current' || version === current) continue;
+    if (name === 'current' || name === current) continue;
     if (name.startsWith(STAGING) || !(await usersOf(version)).length)
       fs.rmSync(version, { recursive: true, force: true });
   }
@@ -145,19 +145,19 @@ export async function ensureLocalInstall(options: {
 }): Promise<LocalInstall> {
   const dir = installDir(options.userData);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  for (const name of fs.readdirSync(dir).filter((name) => name.startsWith(STAGING))) {
-    fs.rmSync(path.join(dir, name), { recursive: true, force: true });
-  }
   const stamps = stampsFor(options.version, RUNTIME);
   const current = path.join(dir, 'current');
-  if (installDecision(readStamps(current), stamps) !== 'install') return installed(dir, options.userData, false);
+  if (installDecision(readStamps(current), stamps) !== 'install') {
+    await prune(dir);
+    return installed(dir, options.userData, false);
+  }
 
   const staging = path.join(dir, `${STAGING}${randomBytes(4).toString('hex')}`);
+  const link = `${staging}.link`;
   fs.cpSync(options.payloadDir, staging, { recursive: true, dereference: true, filter: wanted(options.payloadDir) });
   for (const [name, value] of Object.entries(stamps)) fs.writeFileSync(path.join(staging, name), value);
   const name = freeName(dir, options.version.replace(/[^\w.+-]/g, '_'));
   fs.renameSync(staging, path.join(dir, name));
-  const link = path.join(dir, `${STAGING}link`);
   fs.symlinkSync(name, link);
   fs.renameSync(link, current);
 
