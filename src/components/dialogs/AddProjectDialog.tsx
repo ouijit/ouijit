@@ -93,7 +93,7 @@ export function AddProjectDialog({
       {step === 'choose' && (
         <>
           <LocationRow>{location}</LocationRow>
-          <ProjectSourceList onChoose={choose} only={host ? ['add-existing'] : undefined} />
+          <ProjectSourceList onChoose={choose} />
         </>
       )}
       {step === 'browse' && host && (
@@ -108,12 +108,14 @@ export function AddProjectDialog({
       )}
       {step === 'create' && (
         <NewProjectForm
+          host={host}
           onCancel={() => dismiss(null)}
           onCreated={(projectPath) => dismiss({ kind: 'created', projectPath })}
         />
       )}
       {step === 'clone' && (
         <CloneFromGithubForm
+          host={host}
           onCancel={() => dismiss(null)}
           onStarted={(projectPath) => dismiss({ kind: 'cloning', projectPath })}
         />

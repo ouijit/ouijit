@@ -48,6 +48,7 @@ const MERGED = new Set([
   'chat:list-live',
   'card:states',
   'decisions:list',
+  'clone:list',
 ]);
 
 /** What another machine's tasks and chats do, for a Chat here that follows them. */

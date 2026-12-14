@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { CloneJob, Project, TaskWithWorkspace } from '../types';
 import type { HealthStatus } from '../healthCheck';
+import { machineHostOf } from './machineStore';
 import { stackFrom, stackMembers, stackOf, unitsOf, useTerminalStore } from './terminalStore';
 
 export interface HomeRecentTask extends TaskWithWorkspace {
@@ -84,7 +85,8 @@ interface AppStoreState {
 
 interface AppStoreActions {
   setProjects: (projects: Project[]) => void;
-  setCloneJobs: (jobs: CloneJob[]) => void;
+  /** With `from`, a path on one machine, only that machine's clones are replaced. */
+  setCloneJobs: (jobs: CloneJob[], from?: string) => void;
   setFullscreen: (fullscreen: boolean) => void;
   setWhatsNew: (info: { version: string; notes: string } | null) => void;
   setAboutVersion: (version: string | null) => void;
@@ -230,7 +232,13 @@ export const useAppStore = create<AppStore>()((set, get) => ({
     const activeProjectData = projectAt({ projects, cloneJobs: get().cloneJobs }, get().activeProjectPath);
     set({ projects, activeProjectData, activeProjectPath: activeProjectData?.path ?? null });
   },
-  setCloneJobs: (cloneJobs) => set({ cloneJobs }),
+  setCloneJobs: (cloneJobs, from) =>
+    set((s) => ({
+      cloneJobs:
+        from === undefined
+          ? cloneJobs
+          : [...s.cloneJobs.filter((job) => machineHostOf(job.projectPath) !== machineHostOf(from)), ...cloneJobs],
+    })),
 
   setFullscreen: (fullscreen) => set({ fullscreen }),
 

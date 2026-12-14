@@ -1,14 +1,17 @@
 /**
- * `gh repo clone` when the CLI is there — it carries gh's credentials, so a
- * private repo works without the app touching a token — and plain `git clone`
- * over HTTPS otherwise.
+ * `gh repo clone` when gh is signed in — it carries gh's credentials, so a
+ * private repo works without the app touching a token. Otherwise git, over
+ * SSH first, with the machine's keys or a forwarded agent, then over HTTPS,
+ * which still reaches a public repo with no credentials at all.
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { ghEnv } from './github/client';
-import { cloneUrl } from './github/repoUrl';
+import { ghEnv, probeGhAuth } from './github/client';
+import { cloneUrl, sshCloneUrl } from './github/repoUrl';
+import { sessionAgentSocket } from './sshAgent';
 import { repoSlug, type RepoIdentity } from './github/types';
 import { currentHealth } from './healthCheck';
 import { resolveNewProjectPath, type NewProjectPathFailure } from './projectCreator';
@@ -60,7 +63,8 @@ export interface CloneTarget {
   stagingPath: string;
 }
 
-export type CloneOutcome = { status: 'landed' } | { status: 'canceled' } | { status: 'failed'; error: string };
+export type CloneOutcome =
+  { status: 'landed' } | { status: 'canceled' } | { status: 'failed'; error: string; noAccess?: boolean };
 
 export type ResolvedCloneTarget = { ok: true; target: CloneTarget } | { ok: false; error: string };
 
@@ -93,21 +97,49 @@ export async function resolveCloneTarget(options: CloneProjectOptions): Promise<
  * hang forever instead of failing. These turn both prompts into an error.
  */
 function cloneEnv(identity: RepoIdentity): NodeJS.ProcessEnv {
+  // On a machine reached over SSH, ouid outlives the login that started it, so
+  // its own SSH_AUTH_SOCK is stale; a forwarded agent is at the session link.
+  const forwarded = sessionAgentSocket();
+  const agent = forwarded && existsSync(forwarded) ? forwarded : process.env.SSH_AUTH_SOCK;
   return {
     ...ghEnv(identity),
+    ...(agent && { SSH_AUTH_SOCK: agent }),
     GIT_TERMINAL_PROMPT: '0',
     GIT_SSH_COMMAND: 'ssh -o BatchMode=yes',
   };
 }
 
+type CloneCommand = readonly [command: string, args: string[]];
+
+async function cloneCommands(target: CloneTarget): Promise<{ signedIn: boolean; commands: CloneCommand[] }> {
+  const { identity, stagingPath } = target;
+  const { gh } = await currentHealth();
+  if (gh && (await probeGhAuth())) {
+    return {
+      signedIn: true,
+      commands: [['gh', ['repo', 'clone', repoSlug(identity), stagingPath, '--', '--progress']]],
+    };
+  }
+  return {
+    signedIn: false,
+    commands: [
+      ['git', ['clone', '--progress', sshCloneUrl(identity), stagingPath]],
+      ['git', ['clone', '--progress', cloneUrl(identity), stagingPath]],
+    ],
+  };
+}
+
+const REFUSED = /authentication|permission denied|could not read Username|HTTP 401|HTTP 403/i;
+const NOT_FOUND = /not found|could not resolve to a|could not read from remote|HTTP 404/i;
+
 function cloneErrorMessage(stderr: string, identity: RepoIdentity): string {
   const slug = repoSlug(identity);
   // Auth first: an SSH rejection prints "Permission denied" and "Could not
   // read from remote repository" together, and only the first names the cause.
-  if (/authentication|permission denied|could not read Username|HTTP 401|HTTP 403/i.test(stderr)) {
+  if (REFUSED.test(stderr)) {
     return `GitHub refused access to ${slug}. Run \`gh auth login\` in a terminal.`;
   }
-  if (/not found|could not resolve to a|could not read from remote|HTTP 404/i.test(stderr)) {
+  if (NOT_FOUND.test(stderr)) {
     return `${slug} was not found. Check the name, or run \`gh auth login\` if it is private.`;
   }
   if (/could not resolve host|network is unreachable|connection refused|ETIMEDOUT/i.test(stderr)) {
@@ -150,61 +182,77 @@ export function runClone(target: CloneTarget, onProgress: (progress: CloneProgre
     await fs.mkdir(path.dirname(target.stagingPath), { recursive: true });
     if (canceled) return { status: 'canceled' };
 
-    const { gh } = await currentHealth();
-    const [command, args] = gh
-      ? (['gh', ['repo', 'clone', repoSlug(target.identity), target.stagingPath, '--', '--progress']] as const)
-      : (['git', ['clone', '--progress', cloneUrl(target.identity), target.stagingPath]] as const);
+    const { signedIn, commands } = await cloneCommands(target);
 
-    const code = await new Promise<number | null>((resolve, reject) => {
-      // `cancel` has nothing to signal until there is a process, and the health
-      // probe above can take seconds — without this, a cancel landing in that
-      // window would let the whole repo download before it took effect.
-      if (canceled) {
-        resolve(null);
-        return;
-      }
-      child = spawn(command, [...args], { env: cloneEnv(target.identity), detached: true });
-      let carry = '';
-      child.stderr?.setEncoding('utf8');
-      child.stderr?.on('data', (chunk: string) => {
-        tail = (tail + chunk).slice(-STDERR_TAIL);
-        carry += chunk;
-        const lines = carry.split(/\r\n|[\r\n]/);
-        carry = lines.pop() ?? '';
-        for (const line of lines) {
-          const progress = parseCloneProgress(line);
-          if (progress) onProgress(progress);
+    const attempt = ([command, args]: CloneCommand) =>
+      new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
+        // `cancel` has nothing to signal until there is a process, and the
+        // probes above can take seconds — without this, a cancel landing in that
+        // window would let the whole repo download before it took effect.
+        if (canceled) {
+          resolve({ code: null, stderr: '' });
+          return;
         }
+        child = spawn(command, args, { env: cloneEnv(target.identity), detached: true });
+        let stderr = '';
+        let carry = '';
+        child.stderr?.setEncoding('utf8');
+        child.stderr?.on('data', (chunk: string) => {
+          tail = (tail + chunk).slice(-STDERR_TAIL);
+          stderr = (stderr + chunk).slice(-STDERR_TAIL);
+          carry += chunk;
+          const lines = carry.split(/\r\n|[\r\n]/);
+          carry = lines.pop() ?? '';
+          for (const line of lines) {
+            const progress = parseCloneProgress(line);
+            if (progress) onProgress(progress);
+          }
+        });
+
+        // `close` waits for every process holding the inherited stdio to exit,
+        // and git's transport helper outlives the process we spawned — after a
+        // cancel it can hold the pipe open for as long as the download would
+        // have taken. `exit` is the event that always arrives; the grace period
+        // is only there so the last of stderr lands before a failure is read.
+        let settled = false;
+        let grace: NodeJS.Timeout | undefined;
+        const finish = (code: number | null) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(grace);
+          resolve({ code, stderr });
+        };
+        child.on('error', reject);
+        child.on('close', finish);
+        child.on('exit', (code) => {
+          grace = setTimeout(() => finish(code), EXIT_GRACE_MS);
+        });
       });
 
-      // `close` waits for every process holding the inherited stdio to exit,
-      // and git's transport helper outlives the process we spawned — after a
-      // cancel it can hold the pipe open for as long as the download would
-      // have taken. `exit` is the event that always arrives; the grace period
-      // is only there so the last of stderr lands before a failure is read.
-      let settled = false;
-      let grace: NodeJS.Timeout | undefined;
-      const finish = (value: number | null) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(grace);
-        resolve(value);
-      };
-      child.on('error', reject);
-      child.on('close', finish);
-      child.on('exit', (value) => {
-        grace = setTimeout(() => finish(value), EXIT_GRACE_MS);
-      });
-    });
-
-    if (canceled) {
+    let failure: string | null = null;
+    for (const command of commands) {
+      const { code, stderr } = await attempt(command);
+      if (canceled) {
+        await abandon();
+        return { status: 'canceled' };
+      }
+      if (code === 0) {
+        failure = null;
+        break;
+      }
+      failure = stderr;
+      cloneLog.warn('clone failed', { slug: repoSlug(target.identity), code, stderr: stderr.slice(-500) });
       await abandon();
-      return { status: 'canceled' };
     }
-    if (code !== 0) {
-      cloneLog.warn('clone failed', { slug: repoSlug(target.identity), code, stderr: tail.slice(-500) });
-      await abandon();
-      return { status: 'failed', error: cloneErrorMessage(tail, target.identity) };
+    if (failure !== null) {
+      if (!signedIn && (REFUSED.test(failure) || NOT_FOUND.test(failure))) {
+        return {
+          status: 'failed',
+          error: `No access to ${repoSlug(target.identity)}: gh is not signed in, and GitHub accepted no SSH key.`,
+          noAccess: true,
+        };
+      }
+      return { status: 'failed', error: cloneErrorMessage(failure, target.identity) };
     }
 
     await fs.rename(target.stagingPath, target.projectPath);

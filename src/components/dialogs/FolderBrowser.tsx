@@ -74,10 +74,12 @@ function FolderRow({
  */
 export function FolderBrowser({
   host,
+  action = 'Open',
   onCancel,
   onOpen,
 }: {
   host: string;
+  action?: string;
   onCancel: () => void;
   onOpen: (path: string) => void;
 }) {
@@ -245,7 +247,7 @@ export function FolderBrowser({
           Cancel
         </button>
         <button type="button" className="btn-primary" disabled={!opening} onClick={() => opening && onOpen(opening)}>
-          Open {opening ? basename(plain(opening)) : ''}
+          {action} {opening ? basename(plain(opening)) : ''}
         </button>
       </div>
     </>

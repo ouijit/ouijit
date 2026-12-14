@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { output, pids, shutDown, signalAll, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
-import type { MachineInfo } from '../../../types';
+import type { CloneJob, MachineInfo } from '../../../types';
 import type { ChatSnapshot } from '../../../chat/model';
 
 // ssh, stood in for by a script that runs the command here, as another user
@@ -15,15 +15,41 @@ import type { ChatSnapshot } from '../../../chat/model';
 // state there. `bare` is a machine with no Node, whose user cannot linger.
 // `locked` refuses a key until a login has made the shared connection; it is
 // reached as a typed target, `me@locked:2222`. A forwarded agent arrives as
-// SSH_AUTH_SOCK, as with ssh -A.
+// SSH_AUTH_SOCK, as with ssh -A. `devbox` has no gh signed in and reaches
+// GitHub through the stand-in below.
 const root = tmpDir('ouijit-machines-');
 const remoteHome = path.join(root, 'remote-home');
 const bareHome = path.join(root, 'bare-home');
 const lockedHome = path.join(root, 'locked-home');
+const devHome = path.join(root, 'dev-home');
 const fakeSsh = path.join(root, 'ssh');
 const sshLog = path.join(root, 'ssh.log');
 const agentSocket = path.join(root, 'agent.sock');
-for (const home of [remoteHome, bareHome, lockedHome]) fs.mkdirSync(home);
+for (const home of [remoteHome, bareHome, lockedHome, devHome]) fs.mkdirSync(home);
+// GitHub, stood in for over SSH by a script that serves the repos under
+// `github/` to a connection with an agent, and refuses one without, as GitHub
+// does with no key it knows. Over HTTPS, as for anyone signed out, the private
+// repos are not there.
+const githubRepos = path.join(root, 'github');
+const githubBin = path.join(root, 'github-bin');
+fs.mkdirSync(githubBin);
+fs.mkdirSync(path.join(root, 'github-anonymous'));
+fs.writeFileSync(
+  path.join(githubBin, 'ssh'),
+  `#!/bin/sh
+for last; do :; done
+[ -S "$SSH_AUTH_SOCK" ] || { echo "git@github.com: Permission denied (publickey)." >&2; exit 255; }
+eval "set -- $last"
+exec git upload-pack "${githubRepos}/$2"
+`,
+  { mode: 0o755 },
+);
+// Ahead of the system's ssh in the login PATH that ouid there takes up.
+fs.writeFileSync(path.join(devHome, '.profile'), `PATH="${githubBin}:$PATH"; export PATH\n`);
+fs.writeFileSync(
+  path.join(devHome, '.gitconfig'),
+  `[url "${path.join(root, 'github-anonymous')}/"]\n\tinsteadOf = https://github.com/\n`,
+);
 // Each machine's systemd user manager: none to run a unit, and one that notes what it is asked to enable.
 const managerBin = path.join(root, 'manager-bin');
 const managerLog = path.join(root, 'systemctl.log');
@@ -62,6 +88,7 @@ home="$FAKE_REMOTE_HOME"
 PATH="${managerBin}:$PATH"
 case "$host" in
   bare) home="$FAKE_BARE_HOME"; PATH="$FAKE_BARE_HOME/bin:${managerBin}:/usr/bin:/bin" ;;
+  devbox) home="$FAKE_DEV_HOME"; export SHELL=/bin/sh; unset GH_TOKEN GITHUB_TOKEN XDG_CONFIG_HOME ;;
   *locked)
     if [ -n "$master" ]; then : > "$control"; exit 0; fi
     [ -e "$control" ] || { echo "$host: Permission denied (publickey)." >&2; exit 255; }
@@ -103,6 +130,7 @@ beforeAll(async () => {
     FAKE_REMOTE_HOME: remoteHome,
     FAKE_BARE_HOME: bareHome,
     FAKE_LOCKED_HOME: lockedHome,
+    FAKE_DEV_HOME: devHome,
     FAKE_SSH_LOG: sshLog,
     FAKE_AGENT: agentSocket,
     LINEAR_API_KEY: 'lin_api_kept_here',
@@ -113,7 +141,7 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
-  for (const host of ['standin', 'bare', 'me@locked:2222']) {
+  for (const host of ['standin', 'bare', 'me@locked:2222', 'devbox']) {
     await local?.connection.invoke('machines:set-enabled', [host, false]).catch(() => undefined);
   }
   if (local) await shutDown(local);
@@ -591,5 +619,73 @@ describe('another machine', () => {
       { projectPath: there, taskNumber: started.task.taskNumber },
     ]);
     await told('The review hook on Followed there failed');
+  }, 120_000);
+
+  test('creates and clones projects on a machine, the clone reaching GitHub with what that machine has', async () => {
+    const { connection } = local;
+    const devbox = machine('devbox');
+    await connection.invoke('machines:set-enabled', ['devbox', true]);
+    await connection.invoke('machines:install', ['devbox']);
+    await until(devbox, (m) => m.status === 'connected', 'never connected');
+    const projects = async () =>
+      ((await connection.invoke('get-projects', [])) as { path: string }[]).map((p) => p.path);
+
+    // Its own projects folder, named as this computer names paths there.
+    const folder = (await connection.invoke('projects:get-default-folder', ['ssh://devbox/~'])) as string;
+    expect(folder).toBe(`ssh://devbox${devHome}/Ouijit/projects`);
+    expect(await connection.invoke('projects:get-default-folder', [])).toBe(path.join(root, 'Ouijit', 'projects'));
+
+    expect(await connection.invoke('create-project', [{ name: 'fresh', parentDir: folder }])).toEqual({
+      success: true,
+      projectPath: `${folder}/fresh`,
+    });
+    expect(fs.existsSync(path.join(devHome, 'Ouijit', 'projects', 'fresh', '.git'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'Ouijit'))).toBe(false);
+    expect(await projects()).toContain(`${folder}/fresh`);
+
+    const source = path.join(root, 'widget-source');
+    fs.mkdirSync(source);
+    fs.writeFileSync(path.join(source, 'README.md'), '# widget\n');
+    execSync('git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -q -m init', { cwd: source });
+    execFileSync('git', ['clone', '-q', '--bare', source, path.join(githubRepos, 'acme', 'widget.git')]);
+
+    // Each machine pushes its own clones, under its home, so one never wipes out another's.
+    const pushed: unknown[][] = [];
+    connection.onPush((channel, args) => {
+      if (channel === 'clone:changed') pushed.push(args);
+    });
+    const jobs = async () => (await connection.invoke('clone:list', [])) as CloneJob[];
+    const widget = { host: 'github.com', owner: 'acme', repo: 'widget' };
+    const projectPath = `${folder}/widget`;
+    expect(await connection.invoke('clone:start', [{ repo: widget, parentDir: folder }])).toEqual({
+      success: true,
+      projectPath,
+    });
+    const refused = await until(jobs, (list) => list.some((job) => job.status === 'failed'), 'the clone never failed');
+    expect(refused).toEqual([expect.objectContaining({ projectPath, status: 'failed', noAccess: true })]);
+    expect(pushed.at(-1)).toEqual([refused, `ssh://devbox${devHome}`]);
+    expect(fs.readdirSync(path.join(devHome, 'Ouijit', 'projects'))).toEqual(['fresh']);
+
+    // With the agent forwarded, the same clone goes through over SSH.
+    await connection.invoke('machines:set-option', ['devbox', 'forwardAgent', true]);
+    await until(
+      async () => fs.readFileSync(sshLog, 'utf8'),
+      (log) => log.includes(' -A -T devbox'),
+      'never dialed with the agent',
+    );
+    await until(devbox, (m) => m.status === 'connected', 'never came back with the agent');
+    await until(
+      async () => fs.existsSync(path.join(devHome, '.ouijit', 'data', 'ouid', 'agent.sock')),
+      (published) => published,
+      'the agent was never published',
+    );
+    expect(await connection.invoke('clone:retry', [projectPath])).toEqual({ success: true, projectPath });
+    await until(jobs, (list) => list.length === 0, 'the clone never landed');
+    expect(await projects()).toContain(projectPath);
+    const landed = path.join(devHome, 'Ouijit', 'projects', 'widget');
+    expect(fs.readFileSync(path.join(landed, 'README.md'), 'utf8')).toBe('# widget\n');
+    expect(execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: landed, encoding: 'utf8' }).trim()).toBe(
+      'git@github.com:acme/widget.git',
+    );
   }, 120_000);
 });

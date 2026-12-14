@@ -311,7 +311,7 @@ export function useIPCListeners() {
     // Clone progress arrives as pushes; the list is fetched once so a reload
     // mid-clone still shows what is in flight.
     void window.api.listClones().then((jobs) => useAppStore.getState().setCloneJobs(jobs));
-    cleanups.push(window.api.onClonesChanged((jobs) => useAppStore.getState().setCloneJobs(jobs)));
+    cleanups.push(window.api.onClonesChanged((jobs, home) => useAppStore.getState().setCloneJobs(jobs, home)));
     cleanups.push(
       window.api.onCloneLanded(async () => {
         useAppStore.getState().setProjects(await window.api.refreshProjects());

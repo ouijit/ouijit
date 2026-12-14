@@ -143,7 +143,8 @@ export interface IpcInvokeContract {
   'clone:cancel': { args: [projectPath: string]; return: void };
   'clone:retry': { args: [projectPath: string]; return: StartCloneResult };
   'show-folder-picker': { args: [options?: FolderPickerOptions]; return: { canceled: boolean; filePaths: string[] } };
-  'projects:get-default-folder': { args: []; return: string };
+  /** `on`, a path on another machine such as its `ssh://host/~`, routes the call there; this machine ignores it. */
+  'projects:get-default-folder': { args: [on?: string]; return: string };
   'projects:prepare-folder-change': { args: [newFolder: string]; return: ProjectsFolderChangePlan };
   'projects:apply-folder-change': {
     args: [newFolder: string, action: ProjectsFolderChangeAction];
@@ -680,7 +681,8 @@ export interface IpcPushContract {
   'shell-unsupported': { args: [info: { shell: string }] };
   'sandbox-launch-failed': { args: [info: SandboxLaunchFailedPayload] };
   'terminal-sandbox': { args: [info: TerminalSandboxPayload] };
-  'clone:changed': { args: [jobs: CloneJob[]] };
+  /** Every clone on the machine whose `home` it is; other machines' clones are pushed by them. */
+  'clone:changed': { args: [jobs: CloneJob[], home: string] };
   'clone:landed': { args: [projectPath: string] };
   'whats-new': { args: [info: { version: string; notes: string }] };
   'show-about': { args: [info: { version: string }] };

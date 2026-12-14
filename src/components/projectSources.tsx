@@ -67,12 +67,9 @@ function ProjectSourceChoice({ source, onClick }: { source: ProjectSource; onCli
 
 export function ProjectSourceList({
   title,
-  only,
   onChoose,
 }: {
   title?: string;
-  /** The sources offered, when not all of them can work where the project is going. */
-  only?: ProjectSourceKind[];
   onChoose: (kind: ProjectSourceKind) => void;
 }) {
   return (
@@ -86,7 +83,7 @@ export function ProjectSourceList({
         </div>
       )}
       <div className={`${title ? 'border-t border-separator ' : ''}divide-y divide-separator`}>
-        {PROJECT_SOURCES.filter((source) => !only || only.includes(source.kind)).map((source) => (
+        {PROJECT_SOURCES.map((source) => (
           <ProjectSourceChoice key={source.kind} source={source} onClick={() => onChoose(source.kind)} />
         ))}
       </div>

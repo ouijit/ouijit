@@ -33,7 +33,7 @@ export function registerProjectHandlers(): void {
 
   typedHandle('create-project', (options) => createAndRegisterProject(options));
   setCloneListeners({
-    onChanged: (jobs) => typedPush('clone:changed', jobs),
+    onChanged: (jobs) => typedPush('clone:changed', jobs, os.homedir()),
     onLanded: (projectPath) => typedPush('clone:landed', projectPath),
   });
   typedHandle('clone:start', (options) => startClone(options));

@@ -741,7 +741,8 @@ export interface ElectronAPI {
   /** Stop a clone and drop what it had written, or clear one that failed */
   cancelClone(projectPath: string): Promise<void>;
   retryClone(projectPath: string): Promise<StartCloneResult>;
-  onClonesChanged(callback: (jobs: CloneJob[]) => void): () => void;
+  /** `home` is the home of the machine whose clones `jobs` are, named as paths on it are. */
+  onClonesChanged(callback: (jobs: CloneJob[], home: string) => void): () => void;
   onCloneLanded(callback: (projectPath: string) => void): () => void;
   rendererListening(): void;
   /** Repos the signed-in `gh` user can clone */
@@ -749,8 +750,8 @@ export interface ElectronAPI {
   /** Whether a named repo exists */
   resolveGithubRepo(identity: RepoIdentity): Promise<ResolvedRepo>;
   showFolderPicker(options?: FolderPickerOptions): Promise<{ canceled: boolean; filePaths: string[] }>;
-  /** Get the folder new projects are created in (setting or built-in default) */
-  getDefaultProjectsFolder(): Promise<string>;
+  /** Get the folder new projects are created in (setting or built-in default), on the machine `on` names */
+  getDefaultProjectsFolder(on?: string): Promise<string>;
   /** Ask to change the projects folder; returns whether affected projects need a user decision */
   prepareProjectsFolderChange(newFolder: string): Promise<ProjectsFolderChangePlan>;
   /** Apply a projects folder change with the user's chosen action for affected projects */
@@ -1397,6 +1398,8 @@ export interface FailedCloneJob extends CloneJobBase {
   error: string;
   /** git's stderr, for a failure the message alone does not explain. */
   output?: string;
+  /** gh is not signed in where it ran, and GitHub accepted no SSH key from there. */
+  noAccess?: boolean;
 }
 
 export type CloneJob = (CloneJobBase & { status: 'cloning' }) | FailedCloneJob;
