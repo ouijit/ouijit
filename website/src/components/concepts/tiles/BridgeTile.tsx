@@ -105,6 +105,8 @@ const SPLITS = [
 const TICKS = 7;
 /* A part driven home: fast, a hair past, and back. */
 const THUNK = 'cubic-bezier(0.3, 1.12, 0.45, 1)';
+/* A part eased into place, for what moves between strokes. */
+const GLIDE = 'cubic-bezier(0.4, 0, 0.2, 1)';
 const FIRST_ISSUE = 412;
 const FIRST_TASK = 17;
 const FIRST_PR = 431;
@@ -211,24 +213,36 @@ function useLoop(seen: boolean, el: RefObject<HTMLElement | null>): Loop {
 
 function LoopChat({ loop }: { loop: Loop }) {
   const { cycle, beat } = loop;
-  const root = useGrowIn(loop, 300, THUNK);
-  /* The whole chat takes each stroke: a short drop and back, like a press landing. */
+  /* The stroke is the machine: parts are driven home and the chat takes the hit. What happens inside a stroke,
+     task by task, eases into place and makes no noise. */
+  const stroke = loop.sub === 0;
+  const ms = stroke ? 300 : 560;
+  const ease = stroke ? THUNK : GLIDE;
+  const root = useGrowIn(loop, ms, ease);
   const struck = useRef(false);
+  const listHeight = useRef(0);
   useLayoutEffect(() => {
+    const list = root.current?.querySelector<HTMLElement>('[aria-label="Following"]');
+    const before = listHeight.current;
+    const now = list?.offsetHeight ?? 0;
+    listHeight.current = now;
     if (!struck.current) return void (struck.current = true);
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    /* The stroke lands hard; a sub-beat that moves a task lands lighter; the rest are silent. */
-    const depth = loop.sub === 0 ? 2 : [1, 3, 6].includes(loop.beat) ? 1 : 0;
-    if (!depth) return;
+    /* The followed list opens and closes around its tasks instead of jumping. */
+    if (list && before && before !== now)
+      list.animate(
+        [
+          { height: `${before}px`, overflow: 'hidden' },
+          { height: `${now}px`, overflow: 'hidden' },
+        ],
+        { duration: ms, easing: ease },
+      );
+    if (!stroke) return;
     root.current?.animate(
-      [
-        { transform: 'translateY(0)' },
-        { transform: `translateY(${depth}px)`, offset: 0.28 },
-        { transform: 'translateY(0)' },
-      ],
+      [{ transform: 'translateY(0)' }, { transform: 'translateY(2px)', offset: 0.28 }, { transform: 'translateY(0)' }],
       { duration: 220, easing: 'cubic-bezier(0.2, 0, 0.2, 1)' },
     );
-  }, [loop, root]);
+  }, [loop, root, stroke, ms, ease]);
   useLayoutEffect(() => {
     const el = root.current;
     const frame = el?.parentElement;
@@ -250,7 +264,8 @@ function LoopChat({ loop }: { loop: Loop }) {
   ];
   /* Nothing followed until the tasks start, and nothing again once they are done; each task moves on its own sub-beat. */
   const following: FollowedFixture[] = batchOf(cycle).flatMap((b, n): FollowedFixture[] => {
-    if (!reached(loop, 1, n) || reached(loop, 6, n)) return [];
+    /* The last task leaves with the next cycle's first stroke, so the list never closes on a sub-beat. */
+    if (!reached(loop, 1, n) || (n < BATCH - 1 && reached(loop, 6, n))) return [];
     const inReview = reached(loop, 3, n);
     return [
       {
@@ -268,7 +283,7 @@ function LoopChat({ loop }: { loop: Loop }) {
     ];
   });
   return (
-    <div ref={root} className="ct-loop-chat">
+    <div ref={root} className="ct-loop-chat" style={{ '--in-ms': `${ms}ms`, '--in-ease': ease } as CSSProperties}>
       <ChatView
         surface="page"
         nodes={nodes}
