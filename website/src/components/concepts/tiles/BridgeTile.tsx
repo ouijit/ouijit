@@ -109,7 +109,7 @@ const FIRST_ISSUE = 412;
 const FIRST_TASK = 17;
 const FIRST_PR = 431;
 const ASK =
-  'Take each GitHub issue assigned to me and start a task that implements it, then simplifies and reviews its own work until nothing is left. Move it to review and open a draft PR. Once a PR is approved, merge it and move its task to done.';
+  'Work my GitHub issues: a task each, simplified and reviewed until clean, then a draft PR. Merge the ones I approve.';
 const ORDER = 'Implement it. Then /simplify and /code-review until both come back clean.';
 const command = (title: string): ChatStep => ({ tool: 'command', title });
 
