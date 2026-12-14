@@ -104,3 +104,22 @@ Where a test goes, per `vitest.config.ts`:
   driven over Chromium's debugging port since its fuses shut Playwright's
   Electron launcher out. It runs a real Chat turn, so it needs Claude Code
   signed in, and is run by hand before a release rather than in CI.
+
+## Pull requests
+
+A pull request that changes the UI shows it in its description, with
+screenshots or a recording from the real app.
+
+That media goes on the `pr-assets` branch, one folder per pull request, and
+never on the PR branch or `main`: a squash merge carries whatever the branch
+holds into `main`. `pr-assets` is never merged.
+
+```sh
+scripts/pr-assets.sh <pr-number> shot.png flow.webm
+```
+
+It commits the files to `pr-assets` under `<pr-number>/` without touching the
+worktree, pushes, and prints a link to each by that commit's SHA:
+`https://github.com/ouijit/ouijit/blob/<sha>/<pr-number>/<file>?raw=true`.
+Link by SHA, never by branch name, so later commits to `pr-assets` cannot break
+it. From a sandbox, the push needs `ouijit ask run --wait -- scripts/pr-assets.sh …`.

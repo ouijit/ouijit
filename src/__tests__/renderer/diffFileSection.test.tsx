@@ -177,13 +177,12 @@ describe('DiffFileSection', () => {
         diff={diff}
         collapsed={false}
         onCollapsedChange={onCollapsedChange}
-        collapseLabel="Viewed"
       />,
     );
 
     expect(rows(container)).toHaveLength(3);
     fireEvent.click(screen.getByLabelText('Viewed'));
-    expect(onCollapsedChange).toHaveBeenCalledWith('src/app.ts', true);
+    expect(onCollapsedChange).toHaveBeenCalledWith('src/app.ts', true, 'src/app.ts');
 
     rerender(
       <DiffFileSection
@@ -194,7 +193,6 @@ describe('DiffFileSection', () => {
         diff={diff}
         collapsed
         onCollapsedChange={onCollapsedChange}
-        collapseLabel="Viewed"
       />,
     );
 
