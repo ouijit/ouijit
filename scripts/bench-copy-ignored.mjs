@@ -20,10 +20,10 @@ function shellEscape(str) {
 }
 
 async function fetchIgnored() {
-  const { stdout } = await execAsync(
-    'git ls-files --others --ignored --exclude-standard --directory',
-    { cwd: projectPath, maxBuffer: 10 * 1024 * 1024 },
-  );
+  const { stdout } = await execAsync('git ls-files --others --ignored --exclude-standard --directory', {
+    cwd: projectPath,
+    maxBuffer: 10 * 1024 * 1024,
+  });
   return stdout.split('\n').filter(Boolean);
 }
 
@@ -96,6 +96,6 @@ for (let i = 0; i < ITERS; i++) {
 }
 
 const avg = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
-console.log('unbounded ms (avg / each):', avg(unbounded).toFixed(0), unbounded.map(x => x.toFixed(0)).join(' '));
-console.log('bounded   ms (avg / each):', avg(bounded).toFixed(0), bounded.map(x => x.toFixed(0)).join(' '));
-console.log('change:', ((avg(unbounded) - avg(bounded)) / avg(unbounded) * 100).toFixed(1) + '%');
+console.log('unbounded ms (avg / each):', avg(unbounded).toFixed(0), unbounded.map((x) => x.toFixed(0)).join(' '));
+console.log('bounded   ms (avg / each):', avg(bounded).toFixed(0), bounded.map((x) => x.toFixed(0)).join(' '));
+console.log('change:', (((avg(unbounded) - avg(bounded)) / avg(unbounded)) * 100).toFixed(1) + '%');

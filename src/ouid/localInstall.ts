@@ -20,19 +20,12 @@ import { ouidSocketPathFor } from '../paths';
 import { installDecision, stampsFor, type Stamps } from './installs';
 import { bootoutJob, localLabel } from './launch';
 import { connectSocket } from './wire';
+import { registerWithLaunchServices } from '../macAppBundle';
 
 const execFileAsync = promisify(execFile);
 
 const SERVER_APP = 'Ouijit.app';
 const SERVER_EXECUTABLE = path.join(SERVER_APP, 'Contents', 'MacOS', 'Ouijit');
-const LSREGISTER =
-  '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
-
-/** LaunchServices does not look in hidden folders, and without it a privacy prompt names the bare executable. */
-function registerWithLaunchServices(app: string): void {
-  if (!fs.existsSync(path.join(app, 'Contents', 'Info.plist'))) return;
-  execFile(LSREGISTER, ['-f', app], () => undefined);
-}
 const RUNTIME = 'shipped';
 const STAGING = '.staging-';
 

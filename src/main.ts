@@ -41,6 +41,7 @@ import {
   startJob,
   type LaunchSpec,
 } from './ouid/launch';
+import { capitalizeAppBundle, registerWithLaunchServices } from './macAppBundle';
 import { ensureLocalInstall, uninstallLocal, type LocalInstall } from './ouid/localInstall';
 import { compareVersions } from './ouid/installs';
 import { GENERATION, type Hello } from './ouid/wire';
@@ -203,6 +204,13 @@ function startApp(): void {
   process.stderr?.on?.('error', () => {});
 
   const { userData, worktreesRoot } = resolveUserData();
+  if (process.platform === 'darwin' && app.isPackaged) {
+    const renamed = capitalizeAppBundle(process.execPath);
+    if (renamed) {
+      registerWithLaunchServices(renamed);
+      appLog.info('renamed the app to Ouijit.app', { path: renamed });
+    }
+  }
   setUserDataPath(userData);
 
   const cliPath = app.isPackaged

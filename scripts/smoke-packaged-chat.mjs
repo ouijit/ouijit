@@ -24,10 +24,10 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 
 function packagedBinary() {
   const out = path.join(root, 'out');
-  const build = fs.existsSync(out) && fs.readdirSync(out).find((name) => name.startsWith('ouijit-'));
+  const build = fs.existsSync(out) && fs.readdirSync(out).find((name) => name.toLowerCase().startsWith('ouijit-'));
   if (!build) throw new Error('No packaged build in out/. Run `npm run package` first.');
   const dir = path.join(out, build);
-  const mac = path.join(dir, 'ouijit.app', 'Contents', 'MacOS', 'ouijit');
+  const mac = path.join(dir, 'Ouijit.app', 'Contents', 'MacOS', 'Ouijit');
   return fs.existsSync(mac) ? mac : path.join(dir, 'ouijit');
 }
 

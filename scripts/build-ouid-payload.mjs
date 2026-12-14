@@ -72,6 +72,7 @@ function serverInfo({ bundleId, version }) {
     CFBundleName: 'Ouijit',
     CFBundleDisplayName: 'Ouijit',
     CFBundlePackageType: 'APPL',
+    CFBundleIconFile: 'icon',
     CFBundleVersion: version,
     CFBundleShortVersionString: version.split('+')[0],
     LSBackgroundOnly: true,
@@ -200,6 +201,11 @@ export async function buildOuidPayload(dest, options = {}) {
     fs.copyFileSync(await fetchNode(platform, arch), executable);
     fs.chmodSync(executable, 0o755);
     fs.copyFileSync(holder, path.join(contents, 'MacOS', SERVER_HOLDER));
+    fs.mkdirSync(path.join(contents, 'Resources'), { recursive: true });
+    fs.copyFileSync(
+      path.join(repo, 'src', 'assets', 'icons', 'icon.icns'),
+      path.join(contents, 'Resources', 'icon.icns'),
+    );
     if (options.sign) signPayload(dest, options.sign);
     // An unsigned arm64 binary does not run, and Node's own signature does not cover the bundle around it.
     else {

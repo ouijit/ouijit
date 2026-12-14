@@ -77,8 +77,12 @@ for (const wrapper of wrappers) {
   // Wrapper names are binary names (claude, codex, pi, opencode); the README
   // lists product names, so match case-insensitively on the link text.
   const pattern = { claude: /claude code/i, codex: /codex/i, pi: /\bpi\b/i, opencode: /opencode/i }[wrapper];
-  if (!pattern) fail(`New wrapper ${wrapper.toUpperCase()}_WRAPPER in hookServer.ts — add it to this check and to the README harness list.`);
-  else if (!pattern.test(harnessSection)) fail(`README "Agents" is missing ${wrapper} (the app installs a ${wrapper} wrapper).`);
+  if (!pattern)
+    fail(
+      `New wrapper ${wrapper.toUpperCase()}_WRAPPER in hookServer.ts — add it to this check and to the README harness list.`,
+    );
+  else if (!pattern.test(harnessSection))
+    fail(`README "Agents" is missing ${wrapper} (the app installs a ${wrapper} wrapper).`);
 }
 
 // 4. Every `ouijit` command in README and docs-page code fences exists in the

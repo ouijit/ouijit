@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, shell, type BaseWindow, type MenuItemConstructorOptions } from 'electron';
+import { BrowserWindow, Menu, shell, type BaseWindow, type MenuItemConstructorOptions } from 'electron';
 import { folderName } from './utils/folderName';
 import { DOCS_URL, ISSUES_URL } from './constants/links';
 import { zoomFocused } from './windowZoom';
@@ -65,7 +65,7 @@ function zoomItems(): MenuItemConstructorOptions[] {
  */
 export function buildAppMenu(options: AppMenuOptions): Menu {
   const isMac = process.platform === 'darwin';
-  const aboutItem: MenuItemConstructorOptions = { label: `About ${app.name}`, click: options.onShowAbout };
+  const aboutItem: MenuItemConstructorOptions = { label: 'About Ouijit', click: options.onShowAbout };
   const stopAllItem: MenuItemConstructorOptions = {
     label: 'Stop All Sessions…',
     enabled: options.sessionsRunning,
@@ -76,7 +76,7 @@ export function buildAppMenu(options: AppMenuOptions): Menu {
     ...(isMac
       ? [
           {
-            label: app.name,
+            label: 'Ouijit',
             submenu: [
               aboutItem,
               { type: 'separator' },
@@ -87,11 +87,11 @@ export function buildAppMenu(options: AppMenuOptions): Menu {
               { type: 'separator' },
               { role: 'services' },
               { type: 'separator' },
-              { role: 'hide' },
+              { role: 'hide', label: 'Hide Ouijit' },
               { role: 'hideOthers' },
               { role: 'unhide' },
               { type: 'separator' },
-              { role: 'quit' },
+              { role: 'quit', label: 'Quit Ouijit' },
             ],
           } as MenuItemConstructorOptions,
         ]

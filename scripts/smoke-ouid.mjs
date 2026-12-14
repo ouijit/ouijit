@@ -24,6 +24,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { build as esbuild } from 'esbuild';
 import koffi from 'koffi';
+import { capitalizeAppBundle } from '../src/macAppBundle.ts';
 
 const STAY_UP_MS = 1000 * Number(process.argv.find((arg) => arg.startsWith('--seconds='))?.slice(10) ?? 35);
 const ANSWER_TIMEOUT_MS = 30_000;
@@ -53,7 +54,7 @@ function fail(message) {
 
 function locateApp(build) {
   if (!build) {
-    const dir = path.join('out', `ouijit-darwin-${process.arch}`);
+    const dir = path.join('out', `Ouijit-darwin-${process.arch}`);
     const app = fs.existsSync(dir) && fs.readdirSync(dir).find((name) => name.endsWith('.app'));
     if (!app) fail(`no build given and none in ${dir}; run npm run package`);
     return path.resolve(dir, app);
@@ -288,6 +289,25 @@ function shipIt(target, update) {
   execFileSync('codesign', ['--verify', '--deep', '--strict', target]);
 }
 
+/**
+ * An update lands under the old bundle's lowercase name; the app renames it at
+ * launch with this same code, and after that every name macOS shows is Ouijit.
+ */
+function checkAppName(installed) {
+  say('rename the updated app to Ouijit.app, as it does when it starts');
+  if (!fs.readdirSync(path.dirname(installed)).includes('ouijit.app')) fail('ShipIt did not keep the old name');
+  const renamed = capitalizeAppBundle(path.join(installed, 'Contents', 'MacOS', 'Ouijit'));
+  if (!renamed || !fs.readdirSync(path.dirname(installed)).includes('Ouijit.app')) fail('it was not renamed');
+  execFileSync('codesign', ['--verify', '--deep', '--strict', renamed]);
+  const info = plistOf(path.join(renamed, 'Contents', 'Info.plist'));
+  const shown = [info.CFBundleName, info.CFBundleDisplayName ?? info.CFBundleName];
+  if (shown.some((name) => name !== 'Ouijit')) fail(`it shows as ${shown.join(', ')}`);
+  if (info.CFBundleIdentifier !== 'com.electron.ouijit') fail(`its bundle id is ${info.CFBundleIdentifier}`);
+  if (info.CFBundleExecutable !== 'Ouijit') fail(`its executable is ${info.CFBundleExecutable}`);
+  if (capitalizeAppBundle(path.join(renamed, 'Contents', 'MacOS', 'Ouijit'))) fail('it renamed Ouijit.app again');
+  return renamed;
+}
+
 /** The process macOS names in a privacy prompt for `pid`, and keeps its grants under. */
 const responsibleFor = koffi
   .load('/usr/lib/libSystem.B.dylib')
@@ -308,6 +328,8 @@ function checkIdentity(installed, client, ptyId) {
   // Its terminals' programs answer to it, so it carries what lets them ask for the microphone and camera.
   const usage = ['NSMicrophoneUsageDescription', 'NSCameraUsageDescription'].filter((key) => !info[key]);
   if (usage.length) fail(`its Info.plist has no ${usage.join(', ')}`);
+  if (!fs.existsSync(path.join(bundle, 'Contents', 'Resources', `${info.CFBundleIconFile}.icns`)))
+    fail(`it has no icon, so privacy lists show a blank one`);
   const entitlements = execFileSync('codesign', ['-d', '--entitlements', '-', '--xml', bundle], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
@@ -350,7 +372,8 @@ async function main() {
   const code = await appCode();
   let app = build;
   if (updateZip) {
-    app = path.join(root, 'installed', path.basename(build));
+    // Installed as builds before Ouijit.app were named, which an update keeps.
+    app = path.join(root, 'installed', 'ouijit.app');
     execFileSync('ditto', [build, app]);
   }
 
@@ -390,6 +413,7 @@ async function main() {
   if (updateZip) {
     const update = await fetchUpdate();
     shipIt(app, update);
+    app = checkAppName(app);
     say('stop ouid once its chats finish, as the app does for a newer one');
     // ouid may exit before it answers.
     await last.invoke('ouid:stop-for-update', []).catch(() => undefined);

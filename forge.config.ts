@@ -39,7 +39,9 @@ const copyRecursive = (src: string, dest: string) => {
 
 const config: ForgeConfig = {
   packagerConfig: {
-    name: appName,
+    // The bundle and what macOS shows. The runtime name stays the package's, since userData and Electron's
+    // safeStorage Keychain item are named after it.
+    name: process.platform === 'darwin' && !testHome ? 'Ouijit' : appName,
     appBundleId,
     // Disabled ASAR because native modules don't load reliably from archives.
     // Node's native module loader expects .node files on the real filesystem.
@@ -144,7 +146,7 @@ const config: ForgeConfig = {
           // arch-distinct, version-less name matching the ZIP convention.
           // maker-deb stamps the version between underscores (ouijit_1.0.6_amd64), out of the pattern's reach.
           const stripped =
-            ext === '.dmg'
+            ext === '.dmg' || (ext === '.zip' && result.platform === 'darwin')
               ? `ouijit-darwin-${result.arch}`
               : ext === '.deb'
                 ? `ouijit-linux-${result.arch}`
