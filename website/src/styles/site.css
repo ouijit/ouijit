@@ -872,6 +872,15 @@ body.ct-body {
   margin: 8px 0 28px;
 }
 
+.shot {
+  height: auto;
+}
+
+:root[data-theme='light'] .shot--dark,
+:root:not([data-theme='light']) .shot--light {
+  display: none;
+}
+
 /* ─── Docs ────────────────────────────────────────────────────────── */
 
 .ct-docs {

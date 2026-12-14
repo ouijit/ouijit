@@ -30,6 +30,11 @@ function buildTurndown() {
     filter: (node) => node.nodeType === 1 && /\bct-docs-actions\b/.test(node.getAttribute?.('class') ?? ''),
     replacement: () => '',
   });
+  // A Screenshot renders a light and a dark copy; one image is enough here.
+  turndown.addRule('drop-light-screenshot', {
+    filter: (node) => node.nodeName === 'IMG' && /\bshot--light\b/.test(node.getAttribute('class') ?? ''),
+    replacement: () => '',
+  });
   // A tab's panels are hidden but for one; Markdown has room for all of them, each under its tab's name.
   turndown.addRule('drop-tablist', {
     filter: (node) => node.getAttribute?.('role') === 'tablist',
