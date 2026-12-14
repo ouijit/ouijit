@@ -48,7 +48,7 @@ describe("the user's environment", () => {
     vi.resetModules();
     const { loadUserEnv, refreshUserEnv } = await import('../userEnv');
     const { hostEnv } = await import('../sessionEnv');
-    loadUserEnv();
+    await loadUserEnv();
 
     expect(process.env.GRAFANA_TOKEN).toBe('secret-1');
     expect(process.env.NVM_DIR).toBe(path.join(home, '.nvm'));

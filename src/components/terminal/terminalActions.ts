@@ -800,7 +800,15 @@ export function killExistingCommandInstances(
 
 // ── Reconnect all orphaned sessions for a project ────────────────────
 
-export async function reconnectOrphanedSessions(projectPath?: string): Promise<void> {
+/** Which sessions a reconnect takes up: one project's, those whose project passes a test, or every one. */
+export type ReconnectScope = string | ((projectPath: string) => boolean) | undefined;
+
+export function inScope(scope: ReconnectScope, projectPath: string): boolean {
+  if (scope === undefined) return true;
+  return typeof scope === 'string' ? scope === projectPath : scope(projectPath);
+}
+
+export async function reconnectOrphanedSessions(scope?: ReconnectScope): Promise<void> {
   let sessions: ActiveSession[];
   try {
     sessions = await window.api.pty.getActiveSessions();
@@ -808,9 +816,9 @@ export async function reconnectOrphanedSessions(projectPath?: string): Promise<v
     return;
   }
 
-  // `projectPath` only narrows which sessions are considered; the per-terminal
+  // `scope` only narrows which sessions are considered; the per-terminal
   // restore below is identical either way.
-  const relevant = projectPath ? sessions.filter((s) => s.projectPath === projectPath) : sessions;
+  const relevant = sessions.filter((s) => inScope(scope, s.projectPath));
   if (relevant.length === 0) return;
 
   const cards = await window.api.cards.states();

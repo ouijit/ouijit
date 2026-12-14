@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -42,6 +42,7 @@ const launchEnv: Record<string, string | undefined> = { ...process.env };
 let imported = new Set<string>();
 let readAt = 0;
 let refreshing: Promise<void> | null = null;
+let loading: Promise<void> | null = null;
 
 /** launchd starts ouid with no SHELL, so the account's own is read from the user database. */
 function loginShell(): string {
@@ -140,16 +141,6 @@ export function sandboxedEnv(): Record<string, string | undefined> {
 
 const LOGIN_OPTIONS = { encoding: 'utf8' as const, timeout: TIMEOUT_MS, env: { ...launchEnv, ...QUIET } };
 
-function readLoginPathSync(): string | undefined {
-  const [shell, args] = loginPathCommand();
-  try {
-    return parseLoginPath(execFileSync(shell, args, { ...LOGIN_OPTIONS, stdio: ['ignore', 'pipe', 'ignore'] }));
-  } catch (error) {
-    envLog.warn('login PATH not read', { shell, error: String(error) });
-    return undefined;
-  }
-}
-
 async function readLoginPath(): Promise<string | undefined> {
   const [shell, args] = loginPathCommand();
   try {
@@ -165,33 +156,40 @@ function keepsLaunchEnv(): boolean {
   return process.platform === 'win32' || process.env.OUIJIT_E2E_STUB_AGENTS === '1';
 }
 
-/** At startup, before anything looks for a binary: blocking, as everything after it depends on it. */
-export function loadUserEnv(): void {
-  if (keepsLaunchEnv()) return;
+/**
+ * At startup. Anything that starts a process or looks for a binary waits for
+ * it, through `hostEnv` or ouid holding its calls back; reading it takes as
+ * long as the user's interactive shell takes to start, a second or more.
+ */
+export function loadUserEnv(): Promise<void> {
+  if (keepsLaunchEnv()) return Promise.resolve();
   const [shell, args] = shellCommand();
   readAt = Date.now();
-  try {
-    const stdout = execFileSync(shell, args, {
-      encoding: 'utf8',
-      timeout: TIMEOUT_MS,
-      stdio: ['ignore', 'pipe', 'ignore'],
-      env: { ...launchEnv, ...QUIET },
-      maxBuffer: 16 * 1024 * 1024,
-    });
-    const env = parseEnv(stdout);
-    if (env) apply(env, readLoginPathSync());
-    else envLog.warn('shell printed no environment', { shell });
-  } catch (error) {
-    envLog.warn('shell environment not read', { shell, error: String(error) });
-  }
+  loading = (async () => {
+    try {
+      const { stdout } = await execFileAsync(shell, args, {
+        encoding: 'utf8',
+        timeout: TIMEOUT_MS,
+        env: { ...launchEnv, ...QUIET },
+        maxBuffer: 16 * 1024 * 1024,
+      });
+      const env = parseEnv(stdout);
+      if (env) apply(env, await readLoginPath());
+      else envLog.warn('shell printed no environment', { shell });
+    } catch (error) {
+      envLog.warn('shell environment not read', { shell, error: String(error) });
+    }
+  })();
+  return loading;
 }
 
 /**
  * Read again if a startup file changed since the last read, so an agent
  * started after the user exports a key has it without relaunching Ouijit.
  */
-export function refreshUserEnv(): Promise<void> {
-  if (keepsLaunchEnv() || lastChanged() <= readAt) return Promise.resolve();
+export async function refreshUserEnv(): Promise<void> {
+  await loading;
+  if (keepsLaunchEnv() || lastChanged() <= readAt) return;
   refreshing ??= (async () => {
     const [shell, args] = shellCommand();
     readAt = Date.now();

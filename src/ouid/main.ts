@@ -48,6 +48,7 @@ import { machineRoutes, setMachinePayload, stopMachines, syncMachines, type Payl
 import { installKeepAwake } from './power';
 import { flushCards } from './cards';
 import { setOuidVersion } from '../ipc/handlers/ouid';
+import { holdApiUntil } from '../hookServer';
 
 export interface OuidOptions {
   userData: string;
@@ -60,6 +61,14 @@ export interface OuidOptions {
   /** A capture run's app or a test runner: ouid ends everything it runs once that process is gone, or when signalled. */
   exitWith?: number;
 }
+
+/**
+ * What a window asks for to show itself, answered before the user's shell
+ * environment is read and what ouid ran before is resumed. Every other call
+ * waits for both: it may start a process, look for a binary on PATH, or list
+ * the terminals and chats recovery brings back.
+ */
+const ANSWERED_WHILE_STARTING = new Set(['get-projects', 'task:get-all', 'settings:get-global']);
 
 /** Exit status that asks whoever runs ouid to start it again: launchd's KeepAlive, or the app. */
 export const RESTART_EXIT = 75;
@@ -106,10 +115,15 @@ export async function runOuid(options: OuidOptions): Promise<void> {
   }
   fs.rmSync(socketPath, { force: true });
   log.info('starting', { version: options.version, pid: process.pid, userData: options.userData });
+  const began = Date.now();
+  const steps: Record<string, number> = {};
+  const step = (name: string) => (steps[name] = Date.now() - began);
 
-  loadUserEnv();
+  const envLoaded = loadUserEnv().then(() => step('env'));
   const db = initDatabase(getDbPath());
+  step('database');
   if (!isCaptureMode()) await importAll(db, new ProjectRepo(db), new TaskRepo(db), new HookRepo(db));
+  step('import');
   if (isCaptureMode()) {
     const token = getCaptureToken();
     if (token) registerStaticToken(token, 'capture-driver', 'host');
@@ -126,13 +140,28 @@ export async function runOuid(options: OuidOptions): Promise<void> {
   }
 
   await registerIpcHandlers(previousApiPort());
+  step('handlers');
   rememberApiPort(getApiPort());
   void purgeTrash({ all: false }).catch((error: unknown) => log.warn('trash purge failed', { error: String(error) }));
 
   setOuidVersion(options.version);
-  const serve: ServeOptions = { version: options.version, draining: isDraining, ...machineRoutes() };
+  const routes = machineRoutes();
+  const recovered = envLoaded.then(() => recover());
+  holdApiUntil(recovered);
+  const serve: ServeOptions = {
+    version: options.version,
+    draining: isDraining,
+    ...routes,
+    route: async (channel, args) => {
+      if (!ANSWERED_WHILE_STARTING.has(channel)) await recovered;
+      return routes.route!(channel, args);
+    },
+  };
   const server = await listen(socketPath, serve);
-  await recover();
+  step('listening');
+  await recovered;
+  step('recovered');
+  log.info('started', { ms: steps });
   installKeepAwake();
   if (options.payload) {
     setMachinePayload(options.payload);

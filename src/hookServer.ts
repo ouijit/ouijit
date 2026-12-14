@@ -49,6 +49,13 @@ const actionHandlers: Record<string, ActionHandler> = {
 
 // ── Server lifecycle ─────────────────────────────────────────────────
 
+let apiReady: Promise<unknown> = Promise.resolve();
+
+/** Holds CLI requests until ouid has started, as its own calls are held. */
+export function holdApiUntil(ready: Promise<unknown>): void {
+  apiReady = ready;
+}
+
 /** Call once at app init; resolves once the server is listening. */
 export function startHookServer(port = 0): Promise<void> {
   if (server) return Promise.resolve();
@@ -57,7 +64,7 @@ export function startHookServer(port = 0): Promise<void> {
     const s = http.createServer((req, res) => {
       // REST API for CLI
       if (req.url?.startsWith('/api/')) {
-        handleApiRequest(req, res);
+        void apiReady.then(() => handleApiRequest(req, res));
         return;
       }
 

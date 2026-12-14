@@ -27,9 +27,10 @@ export function ouidId(): string {
   if (id) return id;
   const file = path.join(getOuidDir(), 'identity.json');
   const machine = machineId();
+  // An id the hardware's own could not be read to check is kept: ioreg can fail on a busy machine.
   try {
     const kept = JSON.parse(fs.readFileSync(file, 'utf8')) as { id?: string; machine?: string };
-    if (kept.id && kept.machine === machine) return (id = kept.id);
+    if (kept.id && (kept.machine === machine || !machine)) return (id = kept.id);
   } catch {
     // none yet
   }

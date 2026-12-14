@@ -4,6 +4,8 @@ import { connectSocket, type Connection, type Hello } from './wire';
 const clientLog = getLogger().scope('ouid:client');
 
 const RETRY_MS = 250;
+/** Soon after starting ouid, the socket is looked for often: the launch waits on it. */
+const STARTING_RETRY_MS = 25;
 /** How long a call waits for ouid to come back, as it does across an update's restart. */
 const CALL_WAIT_MS = 30_000;
 const START_AFTER_MS = 3000;
@@ -96,7 +98,8 @@ export class OuidClient {
               clientLog.error('could not start ouid', { error: String(error) }),
             );
           }
-          await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+          const starting = Date.now() - this.lastStart < 10_000;
+          await new Promise((resolve) => setTimeout(resolve, starting ? STARTING_RETRY_MS : RETRY_MS));
         }
       }
     } finally {

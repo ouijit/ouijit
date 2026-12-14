@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { buildHolder } from '../scripts/build-holder.mjs';
+import { buildOuid } from '../scripts/build-ouid.mjs';
 
 const external = [
   'electron',
@@ -28,6 +29,8 @@ const outputs = [
   `${outRoot}/renderer/main_window/index.html`,
   'dist-cli/ouijit.js',
   `${outRoot}/build/cli/ouijit.js`,
+  // What the app installs on a machine it adds.
+  'dist-ouid/ouid.cjs',
 ];
 
 const inputs = [
@@ -44,6 +47,7 @@ const inputs = [
   'patches',
   'e2e/build.mjs',
   'scripts/build-cli.mjs',
+  'scripts/build-ouid.mjs',
 ];
 
 function listFiles(entry) {
@@ -153,4 +157,5 @@ fs.mkdirSync(`${outRoot}/build/cli`, { recursive: true });
 fs.copyFileSync('dist-cli/ouijit.js', `${outRoot}/build/cli/ouijit.js`);
 
 fs.writeFileSync(hashFile, `${inputHash}\n`);
+await buildOuid('dist-ouid/ouid.cjs');
 console.log('\nE2E build complete.');

@@ -6,6 +6,8 @@ import {
   applyInitialUiState,
   addProjectTerminal,
   closeProjectTerminal,
+  inScope,
+  type ReconnectScope,
 } from '../terminal/terminalActions';
 import { terminalInstances } from '../terminal/terminalRegistry';
 import type { RegisteredTerminal } from '../terminal/terminalTypes';
@@ -130,6 +132,8 @@ export interface AddChatCardOptions {
   initialUiState?: CardLayout;
   /** Show a stored chat's transcript, and start its agent only once the card is on screen. */
   dormant?: boolean;
+  /** Already running in ouid: shown as it is now, its agent's start not waited for. */
+  live?: boolean;
 }
 
 const dormant = new Map<string, () => Promise<boolean>>();
@@ -293,6 +297,11 @@ export async function addChatCard(projectPath: string, options: AddChatCardOptio
     return true;
   }
   term.setAgentStatus('ready');
+  if (options.live && stored) {
+    useChatStore.getState().adopt(stored);
+    void start(false);
+    return true;
+  }
   if (!(await start(false))) return false;
   await runOnCard(term, options.setup, options.firstPrompt);
   return true;
@@ -461,12 +470,12 @@ export async function restoreProjectChat(projectPath: string, id: string): Promi
 }
 
 /** Put the cards of chat sessions still running in the main process back, after a window reload. */
-export async function reconnectChatSessions(projectPath?: string): Promise<void> {
+export async function reconnectChatSessions(scope?: ReconnectScope): Promise<void> {
   const [live, cards] = await Promise.all([window.api.chat.listLive(), window.api.cards.states()]);
   const liveIds = new Set(live.map((info) => info.id));
   for (const info of live) {
     if (info.role === 'home') continue;
-    if (projectPath && info.projectPath !== projectPath) continue;
+    if (!inScope(scope, info.projectPath)) continue;
     if (terminalInstances.has(info.id)) continue;
     const ok = await addChatCard(info.projectPath, {
       id: info.id,
@@ -477,6 +486,7 @@ export async function reconnectChatSessions(projectPath?: string): Promise<void>
       ...(info.label && { label: info.label }),
       ...(cards[info.id]?.ui && { initialUiState: cards[info.id].ui }),
       background: true,
+      live: true,
     });
     if (!ok) chatLog.warn('could not reconnect chat card', { id: info.id });
   }
@@ -484,7 +494,7 @@ export async function reconnectChatSessions(projectPath?: string): Promise<void>
   for (const [id, card] of Object.entries(cards)) {
     if (!card.chat || liveIds.has(id) || terminalInstances.has(id)) continue;
     const info = (await window.api.chat.snapshot(id))?.info;
-    if (!info || (projectPath && info.projectPath !== projectPath)) continue;
+    if (!info || !inScope(scope, info.projectPath)) continue;
     await addChatCard(info.projectPath, {
       id,
       agent: info.agent,

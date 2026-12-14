@@ -4,6 +4,7 @@ import { usePaletteShortcut } from './hooks/usePaletteShortcut';
 import { useTerminalShortcuts } from './components/terminal/terminalShortcuts';
 import { useHistoryShortcuts } from './components/HistoryArrows';
 import { useAppStore, restoredSelection, selectIsCloning } from './stores/appStore';
+import { machineHostOf } from './stores/machineStore';
 import { useProjectStore } from './stores/projectStore';
 import { useExperimentalStore } from './stores/experimentalStore';
 import { TitleBar } from './components/TitleBarReact';
@@ -149,8 +150,8 @@ export function Launch({ children }: { children: ReactNode }) {
   return connecting ? <Launching /> : children;
 }
 
-/** Each step's ms since the app process started. */
-function logLaunch(times: LaunchState['times']): void {
+/** Each step's ms since the app process started, and each part of restoring's ms since restoring began. */
+function logLaunch(times: LaunchState['times'], restoring: Record<string, number>): void {
   const since = (at: number | null | undefined) =>
     at == null || !times.processStartAt ? null : at - times.processStartAt;
   appLog.info('launched', {
@@ -159,6 +160,7 @@ function logLaunch(times: LaunchState['times']): void {
     rendererStart: since(times.rendererStartAt),
     ouidConnected: since(times.connectedAt),
     restored: since(times.restoredAt),
+    restoring,
   });
 }
 
@@ -237,22 +239,41 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    window.api.getProjects().then(async (projects) => {
+    const began = Date.now();
+    const restoring: Record<string, number> = {};
+    const timed = <T,>(part: string, work: Promise<T>) => work.finally(() => (restoring[part] = Date.now() - began));
+    void timed('projects', window.api.getProjects()).then(async (projects) => {
       useAppStore.getState().setProjects(projects);
 
-      // The sidebar lists every project's tasks and terminals from the first paint.
       await Promise.all([
-        useAppStore.getState().loadHomeRecents(),
-        hydrateUIPreferences(),
-        reconnectOrphanedSessions().then(() => reconnectChatSessions()),
+        timed('tasks', useAppStore.getState().loadHomeRecents()),
+        timed('preferences', hydrateUIPreferences()),
       ]);
+      const lastView = await window.api.globalSettings.get('lastActiveView');
+      const showLastView = () => {
+        const restored = restoredSelection(lastView, projects);
+        if (restored && useAppStore.getState().selection === shown) useAppStore.getState().select(restored);
+      };
+      const shown = useAppStore.getState().selection;
+      showLastView();
+      setInitialized(true);
+      const times = launched();
+
+      // Terminals and chats come back onto a window already up, this computer's first, then each machine's over
+      // its connection; until the last view's own card is back, the window stays where it opened.
+      const here = (path: string) => !machineHostOf(path);
+      await timed('terminals', reconnectOrphanedSessions(here));
+      await timed('chats', reconnectChatSessions(here));
+      showLastView();
+      const there = (path: string) => !here(path);
+      await timed(
+        'machines',
+        reconnectOrphanedSessions(there).then(() => reconnectChatSessions(there)),
+      );
+      showLastView();
       // Only now: before the cards are back, what this window shows would overwrite what ouid kept.
       installCardSync();
-      const restored = restoredSelection(await window.api.globalSettings.get('lastActiveView'), projects);
-      if (restored) useAppStore.getState().select(restored);
-
-      setInitialized(true);
-      logLaunch(launched());
+      logLaunch(times, restoring);
     });
   }, []);
 

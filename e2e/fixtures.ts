@@ -170,6 +170,43 @@ export async function ouidPid(userDataDir: string): Promise<number> {
   throw new Error(`No ouid answers for ${userDataDir}`);
 }
 
+/** The ouijit CLI as the e2e driver, whose token belongs to no terminal, against the app under `userDataDir`. */
+export function cliFor(userDataDir: string): Cli {
+  const cliPath = path.resolve(__dirname, '..', 'dist-cli', 'ouijit.js');
+  let credentials: Promise<ApiCredentials> | undefined;
+
+  return async (args, { project } = {}) => {
+    const api = await (credentials ??= apiCredentials(userDataDir));
+    // The runner may itself be inside an Ouijit terminal, whose session would
+    // otherwise answer the markdown and preview commands.
+    const { OUIJIT_SESSION_ID: _, ...env } = process.env;
+    // The driver's token belongs to no terminal, so a command that needs a
+    // project has to name one.
+    const projectFlag = project ? '--project "$OUIJIT_E2E_PROJECT" ' : '';
+    try {
+      const { stdout } = await execFileAsync(
+        '/bin/sh',
+        ['-c', `"$OUIJIT_E2E_NODE" "$OUIJIT_E2E_CLI" ${projectFlag}${args}`],
+        {
+          cwd: os.tmpdir(),
+          env: {
+            ...env,
+            OUIJIT_API_URL: api.url,
+            OUIJIT_API_TOKEN: api.token,
+            OUIJIT_E2E_NODE: process.execPath,
+            OUIJIT_E2E_CLI: cliPath,
+            OUIJIT_E2E_PROJECT: project ?? '',
+          },
+        },
+      );
+      return JSON.parse(stdout);
+    } catch (err) {
+      const stderr = (err as { stderr?: string }).stderr?.trim();
+      throw new Error(`ouijit ${args}: ${stderr || (err as Error).message}`);
+    }
+  };
+}
+
 export const test = base.extend<OuijitFixtures>({
   testRepo: async ({}, use) => {
     const repo = createTestRepo();
@@ -197,39 +234,7 @@ export const test = base.extend<OuijitFixtures>({
   },
 
   cli: async ({ electronApp: _app, userDataDir }, use) => {
-    const cliPath = path.resolve(__dirname, '..', 'dist-cli', 'ouijit.js');
-    let credentials: Promise<ApiCredentials> | undefined;
-
-    await use(async (args, { project } = {}) => {
-      const api = await (credentials ??= apiCredentials(userDataDir));
-      // The runner may itself be inside an Ouijit terminal, whose session would
-      // otherwise answer the markdown and preview commands.
-      const { OUIJIT_SESSION_ID: _, ...env } = process.env;
-      // The driver's token belongs to no terminal, so a command that needs a
-      // project has to name one.
-      const projectFlag = project ? '--project "$OUIJIT_E2E_PROJECT" ' : '';
-      try {
-        const { stdout } = await execFileAsync(
-          '/bin/sh',
-          ['-c', `"$OUIJIT_E2E_NODE" "$OUIJIT_E2E_CLI" ${projectFlag}${args}`],
-          {
-            cwd: os.tmpdir(),
-            env: {
-              ...env,
-              OUIJIT_API_URL: api.url,
-              OUIJIT_API_TOKEN: api.token,
-              OUIJIT_E2E_NODE: process.execPath,
-              OUIJIT_E2E_CLI: cliPath,
-              OUIJIT_E2E_PROJECT: project ?? '',
-            },
-          },
-        );
-        return JSON.parse(stdout);
-      } catch (err) {
-        const stderr = (err as { stderr?: string }).stderr?.trim();
-        throw new Error(`ouijit ${args}: ${stderr || (err as Error).message}`);
-      }
-    });
+    await use(cliFor(userDataDir));
   },
 
   appPage: async ({ electronApp }, use) => {
