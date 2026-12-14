@@ -133,12 +133,19 @@ function OuidFailed({ failure }: { failure: OuidFailure }) {
         role="alert"
         className="flex flex-col gap-1 max-w-md px-6 text-center select-text [-webkit-app-region:no-drag]"
       >
-        <p className="text-sm text-text-primary">
-          {failure.reason === 'crashing'
-            ? "Ouijit's background service keeps stopping"
-            : "Ouijit's background service isn't answering"}
-        </p>
-        <p className="text-xs text-error break-all">Its log is at {failure.logPath}</p>
+        {failure.reason === 'newer' ? (
+          <>
+            <p className="text-sm text-text-primary">
+              Ouijit's background service is newer than this app ({failure.version.split('+')[0]})
+            </p>
+            <p className="text-xs text-text-secondary">Update Ouijit to use it.</p>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-text-primary">Ouijit's background service isn't answering</p>
+            <p className="text-xs text-error break-all">Its log is at {failure.logPath}</p>
+          </>
+        )}
       </div>
     </div>
   );

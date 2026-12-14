@@ -28,76 +28,40 @@ import type { NonoProfile } from './sandbox/types';
 import type { LaunchTimes, OuidFailure } from './types';
 import { OuidClient } from './ouid/client';
 import {
-  bootstrapJob,
-  jobProgram,
-  kickstartJob,
+  bootoutJob,
+  localLabel,
+  loginAgentPath,
+  jobPlist,
   OUID_LABEL,
-  OUID_SWITCHES,
-  ouidHelperProgram,
+  ouidOutputPath,
   spawnDetached,
-  stopOuidForInstall,
+  startJob,
   type LaunchSpec,
 } from './ouid/launch';
-import { exitBecause, parseOuidArgs, runBridge, runOuid } from './ouid/main';
-import { crashLooping, keepOutput, ouidOutputPath, readStarts, recordStart } from './ouid/output';
-import { payloadBeside } from './ouid/machines';
-import type { Hello } from './ouid/wire';
+import { ensureLocalInstall, uninstallLocal, type LocalInstall } from './ouid/localInstall';
+import { compareVersions } from './ouid/machines';
+import { GENERATION, type Hello } from './ouid/wire';
 
 const execFileAsync = promisify(execFile);
 
 const OUID_ANSWER_MS = 30_000;
+const START_AT_LOGIN_KEY = 'ouid:startAtLogin';
 
-if (process.argv.includes('--ouid')) startOuid();
-else if (process.argv.includes('--remove-background-item')) removeBackgroundItem();
+if (process.argv.includes('--remove-background-item')) removeBackgroundItem();
 else startApp();
 
-/** Unregisters this bundle's launch agent, as uninstalling needs, which stops ouid. */
+/** Stops this app's ouid and deletes what it installed, as uninstalling needs. */
 function removeBackgroundItem(): void {
-  void app.whenReady().then(() => {
-    if (app.isPackaged && process.platform === 'darwin')
-      app.setLoginItemSettings({ type: 'agentService', serviceName: `${bundledLabel()}.plist`, openAtLogin: false });
+  const { userData } = resolveUserData();
+  void app.whenReady().then(async () => {
+    const label = localLabel(userData);
+    if (process.platform === 'darwin') {
+      await bootoutJob(label);
+      fs.rmSync(loginAgentPath(label), { force: true });
+    }
+    await uninstallLocal(userData);
     app.quit();
   });
-}
-
-// ── ouid, headless in the app's own binary ──────────────────────────────
-
-/**
- * The app's binary, run by launchd or the app with `--ouid`. It never opens a
- * window: Electron is here for the native modules it was built with, the
- * keychain (safeStorage) and a process macOS lists as Ouijit.
- */
-function startOuid(): void {
-  if (process.platform === 'darwin') app.setActivationPolicy('accessory');
-  app.disableHardwareAcceleration();
-  const args = parseOuidArgs(process.argv);
-  const userData = args.userData || app.getPath('userData');
-  if (!args.bridge) {
-    keepOutput(path.join(userData, 'ouid'));
-    recordStart(path.join(userData, 'ouid'));
-  }
-  // Chromium keeps its own profile in userData, which the app's window holds open.
-  app.setPath('userData', path.join(userData, 'ouid', 'electron'));
-  const options = {
-    ...args,
-    userData,
-    cliPath: args.cliPath ?? path.join(app.getAppPath(), 'cli', 'ouijit.js'),
-  };
-  if (args.bridge) {
-    void runBridge(options, () => spawnOuid(userData, options)).catch((error: unknown) => {
-      process.stderr.write(`${String(error)}\n`);
-      process.exit(1);
-    });
-    return;
-  }
-  void app.whenReady().then(() =>
-    runOuid({ ...options, version: buildVersion(), payload: payloadBeside(ouidBundleDir(), buildVersion()) })
-      .then(() => app.on('before-quit', () => exitBecause('macOS asked it to quit')))
-      .catch((error: unknown) => {
-        process.stderr.write(`ouid failed to start: ${error instanceof Error ? error.stack : String(error)}\n`);
-        process.exit(1);
-      }),
-  );
 }
 
 /** Where this build keeps ouid for plain Node: in the app, or in the checkout once built. */
@@ -115,17 +79,11 @@ function buildVersion(): string {
   }
 }
 
-/** The launch agent this bundle carries, named for its label. */
-function bundledLabel(): string {
-  const agents = path.join(path.dirname(app.getAppPath()), '..', 'Library', 'LaunchAgents');
-  const plist = fs.existsSync(agents) ? fs.readdirSync(agents).find((name) => name.endsWith('.plist')) : undefined;
-  return plist ? plist.slice(0, -'.plist'.length) : OUID_LABEL;
-}
-
 /**
- * The process a throwaway ouid lives and dies with: a capture run's app, or
- * the end-to-end runner, which relaunches the app within one test and needs
- * its terminals to survive that.
+ * A capture run's app, or the end-to-end runner, which relaunches the app
+ * within one test and needs its terminals to survive that. Such an ouid runs
+ * from the checkout as a child, lives and dies with that process, and is never
+ * installed.
  */
 function ouidOwner(): number | undefined {
   if (isCaptureMode()) return process.pid;
@@ -133,37 +91,32 @@ function ouidOwner(): number | undefined {
   return undefined;
 }
 
-/** The binary and arguments that run ouid, for launchd or a detached spawn. */
-function ouidCommand(userData: string, extra: { cliPath?: string; worktreesRoot?: string; resourcesRoot?: string }) {
-  const entry =
-    !app.isPackaged && process.argv[1] && fs.existsSync(process.argv[1]) && fs.statSync(process.argv[1]).isFile()
-      ? process.argv[1]
-      : app.getAppPath();
-  const args = [
-    ...(app.isPackaged ? [] : [entry]),
-    ...OUID_SWITCHES,
+function ouidArgs(userData: string, extra: { cliPath?: string; worktreesRoot?: string; resourcesRoot?: string }) {
+  return [
+    '--local',
     `--user-data=${userData}`,
     ...(extra.cliPath ? [`--cli=${extra.cliPath}`] : []),
     ...(extra.worktreesRoot ? [`--worktrees=${extra.worktreesRoot}`] : []),
     ...(extra.resourcesRoot ? [`--resources=${extra.resourcesRoot}`] : []),
     ...(ouidOwner() ? [`--exit-with=${ouidOwner()}`] : []),
   ];
-  return { program: ouidProgram(), args };
 }
 
-/** A packaged Mac app runs ouid from its own bundle inside the app's; elsewhere it is the app's binary. */
-function ouidProgram(): string {
-  if (!app.isPackaged || process.platform !== 'darwin') return process.execPath;
-  const bundle = path.resolve(process.execPath, '..', '..', '..');
-  return path.join(bundle, ouidHelperProgram(path.basename(process.execPath)));
-}
-
-function spawnOuid(
-  userData: string,
-  extra: { cliPath?: string; worktreesRoot?: string; resourcesRoot?: string },
-): void {
-  const { program, args } = ouidCommand(userData, extra);
-  spawnDetached({ program, args, logPath: path.join(getOuidDir(), 'ouid.out.log') });
+/**
+ * Earlier builds ran ouid from the app bundle under these labels, which
+ * launchd would otherwise keep trying to start from a bundle that no longer
+ * has it.
+ */
+async function retireBundledOuid(userData: string): Promise<void> {
+  if (app.isPackaged) {
+    try {
+      app.setLoginItemSettings({ type: 'agentService', serviceName: `${OUID_LABEL}.plist`, openAtLogin: false });
+    } catch {
+      // never registered
+    }
+  }
+  await bootoutJob(OUID_LABEL);
+  await bootoutJob(`${OUID_LABEL}.dev.${createHash('sha256').update(userData).digest('hex').slice(0, 8)}`);
 }
 
 // ── The app ───────────────────────────────────────────────────────────
@@ -212,6 +165,26 @@ const APP_CHANNELS = new Set<keyof IpcInvokeContract>([
   'settings:set-global',
 ]);
 
+function resolveUserData(): { userData: string; worktreesRoot?: string } {
+  if (process.env.OUIJIT_TEST_USER_DATA) {
+    app.setPath('userData', process.env.OUIJIT_TEST_USER_DATA);
+    // git reports worktree paths with symlinks resolved (macOS tmpdirs sit
+    // under /var -> /private/var), and listWorktrees matches them by prefix.
+    fs.mkdirSync(process.env.OUIJIT_TEST_USER_DATA, { recursive: true });
+    return {
+      userData: app.getPath('userData'),
+      worktreesRoot: path.join(fs.realpathSync(process.env.OUIJIT_TEST_USER_DATA), 'worktrees'),
+    };
+  }
+  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+    // Isolate dev state per worktree so multiple dev instances can run in parallel
+    // without stomping on each other (and without touching production).
+    const repoHash = createHash('sha256').update(app.getAppPath()).digest('hex').slice(0, 8);
+    app.setPath('userData', `${app.getPath('userData')}-dev-${repoHash}`);
+  }
+  return { userData: app.getPath('userData') };
+}
+
 function startApp(): void {
   const appLog = log.scope('app');
 
@@ -222,70 +195,100 @@ function startApp(): void {
   process.stdout?.on?.('error', () => {});
   process.stderr?.on?.('error', () => {});
 
-  let worktreesRoot: string | undefined;
-  // Allow E2E tests to isolate userData and task worktrees per instance
-  if (process.env.OUIJIT_TEST_USER_DATA) {
-    app.setPath('userData', process.env.OUIJIT_TEST_USER_DATA);
-    // git reports worktree paths with symlinks resolved (macOS tmpdirs sit
-    // under /var -> /private/var), and listWorktrees matches them by prefix.
-    fs.mkdirSync(process.env.OUIJIT_TEST_USER_DATA, { recursive: true });
-    worktreesRoot = path.join(fs.realpathSync(process.env.OUIJIT_TEST_USER_DATA), 'worktrees');
-  } else if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-    // Isolate dev state per worktree so multiple dev instances can run in parallel
-    // without stomping on each other (and without touching production).
-    const repoHash = createHash('sha256').update(app.getAppPath()).digest('hex').slice(0, 8);
-    app.setPath('userData', `${app.getPath('userData')}-dev-${repoHash}`);
-  }
-  const userData = app.getPath('userData');
+  const { userData, worktreesRoot } = resolveUserData();
   setUserDataPath(userData);
 
-  const cliPath = MAIN_WINDOW_VITE_DEV_SERVER_URL
-    ? path.join(app.getAppPath(), 'dist-cli', 'ouijit.js')
-    : path.join(app.getAppPath(), 'cli', 'ouijit.js');
+  const cliPath = app.isPackaged
+    ? undefined
+    : MAIN_WINDOW_VITE_DEV_SERVER_URL
+      ? path.join(app.getAppPath(), 'dist-cli', 'ouijit.js')
+      : path.join(app.getAppPath(), 'cli', 'ouijit.js');
   const root = app.isPackaged ? undefined : repoRoot(app.getAppPath());
   const resourcesRoot = root && path.join(root, 'resources');
-  const ouidExtra = { cliPath, worktreesRoot, resourcesRoot };
+  const args = ouidArgs(userData, { cliPath, worktreesRoot, resourcesRoot });
+  const throwaway = ouidOwner() !== undefined;
+  const label = localLabel(userData);
+  const logPath = ouidOutputPath(getOuidDir());
 
-  /**
-   * Starts ouid. Packaged on macOS it is the bundle's launch agent, registered
-   * through SMAppService; in dev a launchd job under a label of this checkout's
-   * own; for tests, and where launchd is not, a detached child.
-   */
-  let kicked = false;
-  async function startOuidService(): Promise<void> {
-    const detached = process.env.OUIJIT_E2E === '1' || isCaptureMode() || process.platform !== 'darwin';
-    if (detached) return spawnOuid(userData, ouidExtra);
-    if (app.isPackaged) {
-      const label = bundledLabel();
-      const service = { type: 'agentService' as const, serviceName: `${label}.plist` };
-      // launchd keeps the program it resolved when the item was registered, so a bundle since moved,
-      // or one whose plist an update changed, is never started from it; registering again resolves it afresh.
-      if (kicked) app.setLoginItemSettings({ ...service, openAtLogin: false });
-      if (app.getLoginItemSettings(service).status !== 'enabled') {
-        app.setLoginItemSettings({ ...service, openAtLogin: true });
-      }
-      const registered = await jobProgram(label);
-      if (registered && registered !== ouidProgram()) {
-        appLog.info('re-registering ouid', { was: registered, now: ouidProgram() });
-        app.setLoginItemSettings({ ...service, openAtLogin: false });
-        app.setLoginItemSettings({ ...service, openAtLogin: true });
-      }
-      const status = app.getLoginItemSettings(service).status;
-      if (status === 'enabled') {
-        await kickstartJob(label).catch(() => undefined);
-        kicked = true;
-        return;
-      }
-      appLog.warn('background item not enabled; running ouid as a child', { status });
-      return spawnOuid(userData, ouidExtra);
-    }
-    const { program, args } = ouidCommand(userData, ouidExtra);
-    const label = `${OUID_LABEL}.dev.${createHash('sha256').update(userData).digest('hex').slice(0, 8)}`;
-    const spec: LaunchSpec = { program, args, logPath: path.join(getOuidDir(), 'ouid.out.log') };
-    await bootstrapJob(label, spec, path.join(getOuidDir(), 'launchd'));
+  let installing: Promise<LocalInstall> | null = null;
+  function install(): Promise<LocalInstall> {
+    installing ??= ensureLocalInstall({ userData, payloadDir: ouidBundleDir(), version: buildVersion() }).catch(
+      (error: unknown) => {
+        installing = null;
+        throw error;
+      },
+    );
+    return installing;
   }
 
-  const client = new OuidClient(getOuidSocketPath(), startOuidService);
+  async function jobSpec(): Promise<LaunchSpec> {
+    const [program, ...rest] = (await install()).program;
+    return { program, args: [...rest, ...args], logPath };
+  }
+
+  /**
+   * Starts ouid: on a Mac as a launchd job, from the plist in ouid's directory
+   * or, with start at login on, the one in `~/Library/LaunchAgents`;
+   * elsewhere, and for a throwaway one, as a detached child.
+   */
+  let retired = false;
+  async function startOuidService(): Promise<void> {
+    if (throwaway) {
+      const node = process.env.OUIJIT_OUID_NODE ?? process.env.npm_node_execpath ?? 'node';
+      spawnDetached({ program: node, args: [path.join(ouidBundleDir(), 'ouid.cjs'), ...args], logPath });
+      return;
+    }
+    const spec = await jobSpec();
+    if (process.platform !== 'darwin') {
+      spawnDetached(spec);
+      return;
+    }
+    if (!retired) {
+      await retireBundledOuid(userData);
+      retired = true;
+    }
+    const atLogin = fs.existsSync(loginAgentPath(label));
+    const plist = atLogin ? loginAgentPath(label) : path.join(getOuidDir(), 'launchd', `${label}.plist`);
+    await startJob(label, spec, plist, atLogin);
+  }
+
+  async function applyStartAtLogin(on: boolean): Promise<void> {
+    if (throwaway || process.platform !== 'darwin') return;
+    const plist = loginAgentPath(label);
+    if (!on) return fs.rmSync(plist, { force: true });
+    const contents = jobPlist(label, await jobSpec(), true);
+    fs.mkdirSync(path.dirname(plist), { recursive: true });
+    if (!fs.existsSync(plist) || fs.readFileSync(plist, 'utf8') !== contents) fs.writeFileSync(plist, contents);
+  }
+
+  /**
+   * An ouid older than this app is replaced once its chats' turns end: it
+   * exits for good, and starting it again bootstraps this build's install,
+   * which launchd would not run if it restarted the job it has. A newer one is
+   * left alone and the window says so: this build may not read what it wrote.
+   */
+  const askedToStop = new Set<number>();
+  function accepts(hello: Hello): boolean {
+    if (throwaway) return true;
+    const order = compareVersions(hello.version, buildVersion());
+    if (order > 0 || hello.generation > GENERATION) {
+      appLog.warn('ouid is newer than the app; leaving it be', { ouid: hello.version, app: buildVersion() });
+      return false;
+    }
+    if ((order < 0 || hello.generation < GENERATION) && !hello.draining && !askedToStop.has(hello.pid)) {
+      askedToStop.add(hello.pid);
+      appLog.info('ouid is older than the app; replacing it once its chats finish', {
+        ouid: hello.version,
+        app: buildVersion(),
+      });
+      void install()
+        .then(() => client.invoke('ouid:stop-for-update', []))
+        .catch((error: unknown) => appLog.warn('could not replace ouid', { error: String(error) }));
+    }
+    return true;
+  }
+
+  const client = new OuidClient(getOuidSocketPath(), startOuidService, accepts);
   const invoke = <C extends keyof IpcInvokeContract>(channel: C, ...args: IpcInvokeContract[C]['args']) =>
     client.invoke(channel, args) as Promise<IpcInvokeContract[C]['return']>;
   const settings: AppSettings = {
@@ -652,14 +655,15 @@ function startApp(): void {
       if (result.success && key === WINDOW_BACKGROUND_KEY && isWindowBackgroundColor(value)) {
         for (const window of BrowserWindow.getAllWindows()) window.setBackgroundColor(value);
       }
+      if (result.success && key === START_AT_LOGIN_KEY) await applyStartAtLogin(value === '1');
       return result;
     });
   }
 
   /**
-   * Tells the window when ouid keeps dying soon after it starts, or has not
-   * answered for a while, rather than leave it on the loader. Pushed again
-   * each tick while it lasts, since a window still loading misses a push.
+   * Tells the window when ouid is newer than the app, or has not answered for
+   * a while, rather than leave it on the loader. Pushed again each tick while
+   * it lasts, since a window still loading misses a push.
    */
   function watchOuid(): void {
     let failure: OuidFailure | null = null;
@@ -667,11 +671,10 @@ function startApp(): void {
     setInterval(() => {
       const now = Date.now();
       unansweredSince = client.hello ? null : (unansweredSince ?? now);
-      const logPath = ouidOutputPath(getOuidDir()).replace(os.homedir(), '~');
-      const next: OuidFailure | null = crashLooping(readStarts(getOuidDir()), now)
-        ? { reason: 'crashing', logPath }
+      const next: OuidFailure | null = client.refused
+        ? { reason: 'newer', version: client.refused.version }
         : unansweredSince !== null && now - unansweredSince >= OUID_ANSWER_MS
-          ? { reason: 'unanswered', logPath }
+          ? { reason: 'unanswered', logPath: logPath.replace(os.homedir(), '~') }
           : null;
       if (next?.reason !== failure?.reason)
         appLog[next ? 'error' : 'info']('ouid failure', { was: failure, now: next });
@@ -687,6 +690,7 @@ function startApp(): void {
         await client.ready();
         break;
       } catch (error) {
+        if (client.refused) await new Promise(() => undefined);
         appLog.warn('still waiting for ouid', { error: String(error) });
       }
     }
@@ -713,11 +717,11 @@ function startApp(): void {
     });
     client.onConnect((hello, first) => {
       bindOuidChannels(hello);
-      // An app newer than the ouid it found asks it to restart into this build, once no chat is mid-turn.
-      if (hello.version !== buildVersion() && !hello.draining) {
-        appLog.info('ouid is another build; asking it to restart', { ouid: hello.version, app: buildVersion() });
-        void client.invoke('ouid:restart', []).catch(() => undefined);
-      }
+      if (first)
+        void settings
+          .get(START_AT_LOGIN_KEY)
+          .then((value) => applyStartAtLogin(value === '1'))
+          .catch((error: unknown) => appLog.warn('could not set start at login', { error: String(error) }));
       if (!first && mainWindow) appPush(mainWindow, 'ouid:reconnected');
     });
     registerAppHandlers();
@@ -799,21 +803,8 @@ function startApp(): void {
         setTimeout(() => void writeInfo(), 400);
       }
     } else {
-      void initUpdater(mainWindow, settings, () => {
+      void initUpdater(mainWindow, settings, async () => {
         quitDecided = true;
-        return stopOuidForInstall({
-          pid: client.hello?.pid,
-          stop: () => invoke('ouid:stop-for-update').then(() => client.close()),
-          unregister: () => {
-            if (app.isPackaged && process.platform === 'darwin') {
-              app.setLoginItemSettings({
-                type: 'agentService',
-                serviceName: `${bundledLabel()}.plist`,
-                openAtLogin: false,
-              });
-            }
-          },
-        });
       });
     }
 

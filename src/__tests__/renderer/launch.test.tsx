@@ -37,12 +37,16 @@ describe('launch', () => {
     again.unmount();
     vi.useRealTimers();
 
-    // An ouid that keeps dying turns the loader into what failed and where its log is, until main says it recovered.
+    // An ouid that does not answer turns the loader into what failed and where its log is, until main says it recovered.
     const failed = vi.mocked(window.api.onOuidFailed).mock.calls.at(-1)![0];
-    act(() => failed({ reason: 'crashing', logPath: '~/Library/Application Support/ouijit/ouid/ouid.out.log' }));
+    act(() => failed({ reason: 'unanswered', logPath: '~/Library/Application Support/ouijit/ouid/ouid.out.log' }));
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.getByRole('alert').textContent).toBe(
-      "Ouijit's background service keeps stoppingIts log is at ~/Library/Application Support/ouijit/ouid/ouid.out.log",
+      "Ouijit's background service isn't answeringIts log is at ~/Library/Application Support/ouijit/ouid/ouid.out.log",
+    );
+    act(() => failed({ reason: 'newer', version: '1.13.0+1765000000000' }));
+    expect(screen.getByRole('alert').textContent).toBe(
+      "Ouijit's background service is newer than this app (1.13.0)Update Ouijit to use it.",
     );
     act(() => failed(null));
     expect(screen.queryByRole('alert')).toBeNull();
