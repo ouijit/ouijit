@@ -84,6 +84,7 @@ export function AppGeneralSettings() {
   const [readyAudio, setReadyAudio] = useState(true);
   const [keepAwake, setKeepAwake] = useState(false);
   const [menuBar, setMenuBar] = useState(true);
+  const [startAtLogin, setStartAtLogin] = useState(false);
   const awakeStatus = useKeepAwakeStatus();
   const [projectsFolder, setProjectsFolder] = useState<string | null>(null);
   const [moveDialog, setMoveDialog] = useState<{
@@ -99,12 +100,14 @@ export function AppGeneralSettings() {
         window.api.getDefaultProjectsFolder(),
         window.api.globalSettings.get('power:keepAwake'),
         window.api.globalSettings.get('menuBar:show'),
+        window.api.globalSettings.get('ouid:startAtLogin'),
       ]),
-    ([disableUpdates, disableReadyAudio, folder, awake, showMenuBar]) => {
+    ([disableUpdates, disableReadyAudio, folder, awake, showMenuBar, atLogin]) => {
       setAutoUpdate(disableUpdates !== '1');
       setReadyAudio(disableReadyAudio !== '1');
       setKeepAwake(awake === '1');
       setMenuBar(showMenuBar !== '0');
+      setStartAtLogin(atLogin === '1');
       setProjectsFolder(folder);
     },
   );
@@ -133,6 +136,12 @@ export function AppGeneralSettings() {
     const next = !menuBar;
     setMenuBar(next);
     await window.api.globalSettings.set('menuBar:show', next ? '1' : '0');
+  };
+
+  const toggleStartAtLogin = async () => {
+    const next = !startAtLogin;
+    setStartAtLogin(next);
+    await window.api.globalSettings.set('ouid:startAtLogin', next ? '1' : '0');
   };
 
   const handleChangeProjectsFolder = async () => {
@@ -230,6 +239,14 @@ export function AppGeneralSettings() {
             description="Lists what runs on each machine, and stops it all from there."
             checked={menuBar}
             onChange={toggleMenuBar}
+          />
+        )}
+        {IS_MAC && (
+          <ToggleRow
+            label="Start at login"
+            description="Starts Ouijit's background service when you log in, so chats come back after a restart."
+            checked={startAtLogin}
+            onChange={toggleStartAtLogin}
           />
         )}
       </div>

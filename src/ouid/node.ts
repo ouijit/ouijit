@@ -1,6 +1,7 @@
 /**
- * ouid under plain Node, as `ouid.cjs`: how it runs on another machine. Its
- * native modules, holder and CLI sit beside the bundle.
+ * ouid under plain Node, as `ouid.cjs`: how it runs everywhere, on this
+ * computer with `--local`. Its native modules, holder and CLI sit beside the
+ * bundle.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -19,8 +20,10 @@ import { watchSandboxMarker } from '../sandbox/nono/binary';
 import { cloneAsAnotherMachine } from '../repoCloner';
 
 const here = __dirname;
-relayLinearThrough({ fetch: relayedFetch, ready: relayReady });
-cloneAsAnotherMachine();
+if (!process.argv.includes('--local')) {
+  relayLinearThrough({ fetch: relayedFetch, ready: relayReady });
+  cloneAsAnotherMachine();
+}
 const args = parseOuidArgs(process.argv);
 const options = {
   ...args,
