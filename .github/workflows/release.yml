@@ -151,10 +151,10 @@ jobs:
         timeout-minutes: 10
         run: node scripts/smoke-packaged.mjs "out/make/dmg/${{ matrix.arch }}/ouijit-darwin-${{ matrix.arch }}.dmg"
 
-      - name: Smoke test ouid from the macOS build's background helper
+      - name: Smoke test ouid from the macOS build's background helper, and an update installed over it
         if: matrix.platform == 'darwin'
-        timeout-minutes: 5
-        run: node scripts/smoke-ouid.mjs "out/make/dmg/${{ matrix.arch }}/ouijit-darwin-${{ matrix.arch }}.dmg"
+        timeout-minutes: 8
+        run: node scripts/smoke-ouid.mjs "out/make/dmg/${{ matrix.arch }}/ouijit-darwin-${{ matrix.arch }}.dmg" --update=out/make/zip/darwin/${{ matrix.arch }}/ouijit-darwin-${{ matrix.arch }}.zip
 
       - name: Smoke test the Linux build
         if: matrix.platform == 'linux'

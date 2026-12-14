@@ -1,4 +1,6 @@
 import { app, autoUpdater, BrowserWindow, dialog, net, shell, type MessageBoxOptions } from 'electron';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { getLogger } from './logger';
 import { appPush, type AppSettings } from './ipc/appIpc';
 import { semverGt } from './utils/semver';
@@ -7,6 +9,8 @@ const updaterLog = getLogger().scope('updater');
 
 const REPO = 'ouijit/ouijit';
 const CHECK_INTERVAL = 60 * 60 * 1000;
+
+const execFileAsync = promisify(execFile);
 
 let updateIntervalId: ReturnType<typeof setInterval> | null = null;
 
@@ -50,7 +54,57 @@ async function checkForMacUpdate(): Promise<void> {
 
   requestedVersion = latest.version;
   updaterLog.info('asking Squirrel for an update', { version: latest.version });
+  askSquirrel(releasesFeed());
+}
+
+function releasesFeed(): string {
+  return `https://update.electronjs.org/${REPO}/${process.platform}-${process.arch}/${app.getVersion()}`;
+}
+
+/** The feed the download in progress came from, named in the restart prompt when it is not the releases'. */
+let askedFeed: string | null = null;
+
+function askSquirrel(feed: string): void {
+  askedFeed = feed;
+  autoUpdater.setFeedURL({
+    url: feed,
+    headers: { 'User-Agent': `${app.getName()}/${app.getVersion()} (${process.platform}: ${process.arch})` },
+  });
   autoUpdater.checkForUpdates();
+}
+
+/**
+ * A feed on this computer to install a test build from, set with
+ * `launchctl setenv OUIJIT_UPDATE_FEED <url>` and read at each check, so a
+ * running app takes it without a restart. Only a loopback address is taken:
+ * whatever serves it already runs as this user, Squirrel installs only an app
+ * signed to the running one's designated requirement, and nothing installs
+ * before the user picks Restart in a prompt that names the feed.
+ */
+export async function localFeed(): Promise<string | null> {
+  let value = process.env.OUIJIT_UPDATE_FEED;
+  if (value === undefined && process.platform === 'darwin') {
+    value = await execFileAsync('/bin/launchctl', ['getenv', 'OUIJIT_UPDATE_FEED']).then(
+      ({ stdout }) => stdout.trim(),
+      () => '',
+    );
+  }
+  if (!value) return null;
+  if (isLoopbackFeed(value)) return value;
+  updaterLog.warn('ignoring an update feed that is not on this computer', { feed: value });
+  return null;
+}
+
+function isLoopbackFeed(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+    );
+  } catch {
+    return false;
+  }
 }
 
 function promptRestart(version: string | null, beforeInstall: () => Promise<void>): void {
@@ -62,7 +116,10 @@ function promptRestart(version: string | null, beforeInstall: () => Promise<void
       cancelId: 1,
       title: 'Update Ready',
       message: version ? `Ouijit ${version} is ready to install` : 'A new version is ready to install',
-      detail: 'Restart to finish updating.',
+      detail:
+        askedFeed && askedFeed !== releasesFeed()
+          ? `From ${askedFeed}. Restart to finish updating.`
+          : 'Restart to finish updating.',
     })
     .then(({ response }) => {
       if (response === 0) return beforeInstall().then(() => autoUpdater.quitAndInstall());
@@ -80,6 +137,17 @@ let macUpdaterReady = false;
 export async function checkForUpdatesNow(window: BrowserWindow | null): Promise<void> {
   const show = (options: MessageBoxOptions) =>
     window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
+  const feed = macUpdaterReady ? await localFeed() : null;
+  if (feed) {
+    updaterLog.info('asking Squirrel for an update from a local feed', { feed });
+    askSquirrel(feed);
+    await show({
+      type: 'info',
+      message: 'Checking for a test build',
+      detail: `From ${feed}. You'll be asked to restart if there is one.`,
+    });
+    return;
+  }
   const latest = await fetchLatestRelease();
   const current = app.getVersion();
   if (!latest) {
@@ -97,7 +165,7 @@ export async function checkForUpdatesNow(window: BrowserWindow | null): Promise<
   if (macUpdaterReady) {
     if (latest.version !== requestedVersion) {
       requestedVersion = latest.version;
-      autoUpdater.checkForUpdates();
+      askSquirrel(releasesFeed());
     }
     await show({
       type: 'info',
@@ -119,12 +187,6 @@ export async function checkForUpdatesNow(window: BrowserWindow | null): Promise<
 
 function initMacUpdater(beforeInstall: () => Promise<void>): void {
   macUpdaterReady = true;
-  const feedURL = `https://update.electronjs.org/${REPO}/${process.platform}-${process.arch}/${app.getVersion()}`;
-
-  autoUpdater.setFeedURL({
-    url: feedURL,
-    headers: { 'User-Agent': `${app.getName()}/${app.getVersion()} (${process.platform}: ${process.arch})` },
-  });
 
   autoUpdater.on('error', (error) => {
     updaterLog.warn('updater error', { error: error.message });
@@ -144,7 +206,7 @@ function initMacUpdater(beforeInstall: () => Promise<void>): void {
   const check = () => checkForMacUpdate();
   check();
   updateIntervalId = setInterval(check, CHECK_INTERVAL);
-  updaterLog.info('macOS auto-updater initialized', { feedURL });
+  updaterLog.info('macOS auto-updater initialized');
 }
 
 let lastNotifiedVersion: string | null = null;
@@ -217,6 +279,7 @@ export function cleanupUpdater(): void {
 export function _resetForTesting(): void {
   lastNotifiedVersion = null;
   requestedVersion = null;
+  askedFeed = null;
   macUpdaterReady = false;
   cleanupUpdater();
 }

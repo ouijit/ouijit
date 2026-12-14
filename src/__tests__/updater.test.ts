@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { checkForLinuxUpdate, initUpdater, cleanupUpdater, _resetForTesting } from '../updater';
+import { autoUpdater } from 'electron';
+import { checkForLinuxUpdate, checkForUpdatesNow, initUpdater, cleanupUpdater, _resetForTesting } from '../updater';
 import { semverGt } from '../utils/semver';
 import type { AppSettings } from '../ipc/appIpc';
 
@@ -8,7 +9,7 @@ const mockFetch = vi.fn();
 const mockTypedPush = vi.fn();
 const mockCheckForUpdates = vi.fn();
 const mockQuitAndInstall = vi.fn();
-const mockShowMessageBox = vi.fn(() => Promise.resolve({ response: 1 }));
+const mockShowMessageBox = vi.fn((..._args: unknown[]) => Promise.resolve({ response: 1 }));
 const updaterHandlers = new Map<string, (...args: unknown[]) => void>();
 let isPackaged = false;
 
@@ -28,7 +29,7 @@ vi.mock('electron', () => ({
     quitAndInstall: () => mockQuitAndInstall(),
   },
   dialog: {
-    showMessageBox: () => mockShowMessageBox(),
+    showMessageBox: (...args: unknown[]) => mockShowMessageBox(...args),
   },
   net: {
     fetch: (...args: unknown[]) => mockFetch(...args),
@@ -207,6 +208,7 @@ describe('macOS update checks', () => {
     _resetForTesting();
     vi.useFakeTimers();
     delete process.env.OUIJIT_DISABLE_UPDATES;
+    process.env.OUIJIT_UPDATE_FEED = '';
     isPackaged = true;
     setPlatform('darwin');
     mockGetVersion.mockReturnValue('1.0.0');
@@ -218,6 +220,7 @@ describe('macOS update checks', () => {
     vi.useRealTimers();
     isPackaged = false;
     setPlatform(realPlatform);
+    delete process.env.OUIJIT_UPDATE_FEED;
   });
 
   it('asks for a given release only once, however long it stays the latest', async () => {
@@ -275,5 +278,41 @@ describe('macOS update checks', () => {
     expect(mockQuitAndInstall).not.toHaveBeenCalled();
     ouidStopped();
     await vi.waitFor(() => expect(mockQuitAndInstall).toHaveBeenCalled());
+  });
+
+  it('Check for Updates takes a test build from a feed on this computer, past the release gate, and names it before installing', async () => {
+    mockFetch.mockResolvedValue(latestRelease('v1.0.0'));
+    await launch();
+    mockCheckForUpdates.mockClear();
+    vi.mocked(autoUpdater.setFeedURL).mockClear();
+    const feedsAsked = () => vi.mocked(autoUpdater.setFeedURL).mock.calls.map(([options]) => options.url);
+
+    process.env.OUIJIT_UPDATE_FEED = 'http://192.168.1.20:47613/feed';
+    await checkForUpdatesNow(null);
+    expect(mockCheckForUpdates).not.toHaveBeenCalled();
+    expect(mockShowMessageBox).toHaveBeenLastCalledWith(expect.objectContaining({ message: "You're up to date" }));
+
+    process.env.OUIJIT_UPDATE_FEED = 'http://127.0.0.1:47613/feed';
+    await checkForUpdatesNow(null);
+    expect(mockCheckForUpdates).toHaveBeenCalledTimes(1);
+    expect(feedsAsked()).toEqual(['http://127.0.0.1:47613/feed']);
+
+    mockShowMessageBox.mockResolvedValue({ response: 0 });
+    downloadCompletes('1.0.0 test build 20261214T0500');
+    await vi.waitFor(() =>
+      expect(mockShowMessageBox).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          message: 'Ouijit 1.0.0 test build 20261214T0500 is ready to install',
+          detail: 'From http://127.0.0.1:47613/feed. Restart to finish updating.',
+        }),
+      ),
+    );
+    ouidStopped();
+    await vi.waitFor(() => expect(mockQuitAndInstall).toHaveBeenCalled());
+
+    // The hourly check goes back to the releases' feed.
+    mockFetch.mockResolvedValue(latestRelease('v1.1.0'));
+    await hourPasses();
+    expect(feedsAsked().at(-1)).toBe('https://update.electronjs.org/ouijit/ouijit/darwin-' + process.arch + '/1.0.0');
   });
 });

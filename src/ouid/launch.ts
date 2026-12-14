@@ -196,3 +196,35 @@ export async function jobLoaded(label: string): Promise<boolean> {
     return false;
   }
 }
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Gets ouid out of the bundle an update is about to replace. It waits for chat
+ * turns to end and exits for good, then its launch agent is unregistered, so
+ * launchd cannot start it again from a bundle half swapped, and the new app
+ * registers the new bundle's afresh, as SMAppService asks after the program or
+ * its plist changes. Unregistering does not wait for the job to go, and
+ * Squirrel swaps the bundle once the app alone has exited, so this waits for
+ * ouid itself.
+ */
+export async function stopOuidForInstall(steps: {
+  pid: number | undefined;
+  stop: () => Promise<void>;
+  unregister: () => void;
+  timeoutMs?: number;
+}): Promise<void> {
+  await steps.stop();
+  steps.unregister();
+  const deadline = Date.now() + (steps.timeoutMs ?? 10_000);
+  while (steps.pid && alive(steps.pid) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}

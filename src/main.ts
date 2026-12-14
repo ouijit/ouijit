@@ -35,6 +35,7 @@ import {
   OUID_SWITCHES,
   ouidHelperProgram,
   spawnDetached,
+  stopOuidForInstall,
   type LaunchSpec,
 } from './ouid/launch';
 import { exitBecause, parseOuidArgs, runBridge, runOuid } from './ouid/main';
@@ -111,15 +112,6 @@ function buildVersion(): string {
     return `${app.getVersion()}+${Math.round(fs.statSync(__filename).mtimeMs)}`;
   } catch {
     return app.getVersion();
-  }
-}
-
-function processAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
   }
 }
 
@@ -807,26 +799,21 @@ function startApp(): void {
         setTimeout(() => void writeInfo(), 400);
       }
     } else {
-      // ouid runs from this bundle, which the install replaces: it waits for chat turns to end and
-      // exits for good first, and the new app starts the new one. Its launch agent is unregistered
-      // too, so launchd cannot start it from a bundle half swapped, and the new app registers the
-      // new bundle's afresh, as SMAppService asks after the program or its plist changes.
-      void initUpdater(mainWindow, settings, async () => {
+      void initUpdater(mainWindow, settings, () => {
         quitDecided = true;
-        const pid = client.hello?.pid;
-        await invoke('ouid:stop-for-update');
-        client.close();
-        if (app.isPackaged && process.platform === 'darwin') {
-          app.setLoginItemSettings({
-            type: 'agentService',
-            serviceName: `${bundledLabel()}.plist`,
-            openAtLogin: false,
-          });
-        }
-        // Unregistering does not wait for the job to go, and Squirrel swaps the bundle once the app alone has.
-        for (let waited = 0; pid && waited < 10_000 && processAlive(pid); waited += 100) {
-          await new Promise((resolve) => setTimeout(resolve, 100));
-        }
+        return stopOuidForInstall({
+          pid: client.hello?.pid,
+          stop: () => invoke('ouid:stop-for-update').then(() => client.close()),
+          unregister: () => {
+            if (app.isPackaged && process.platform === 'darwin') {
+              app.setLoginItemSettings({
+                type: 'agentService',
+                serviceName: `${bundledLabel()}.plist`,
+                openAtLogin: false,
+              });
+            }
+          },
+        });
       });
     }
 
