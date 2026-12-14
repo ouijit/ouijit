@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Writes the site's default link-preview image, website/public/assets/og-image.png:
-// the homepage's own hero in the light theme, 1200×630, without its buttons.
+// the homepage hero's screen in the light theme, 1200×630, under the logo.
 // The image is committed, so the site build never needs a browser; rerun this
 // whenever the hero changes.
 //
@@ -40,11 +40,26 @@ try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, colorScheme: 'light' });
   await page.addInitScript(() => localStorage.setItem('theme', 'light'));
   await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+  // Link previews are shown small, and each service prints the page's title
+  // itself, so the image is the hero's screen alone, filling the frame and
+  // drawn larger, under the logo. The bottom-left stays clear: X lays the
+  // title over that corner.
   await page.addStyleTag({
     content: `
-      .ct-hero-copy .ct-actions, .ct-hero-copy .ct-fine, .ct-hero-copy .ct-platforms { display: none !important; }
-      .ct-hero-copy { height: 630px !important; }
+      .ct-hero-copy { display: none !important; }
+      .ct-hv {
+        position: fixed !important; inset: 0 !important; z-index: 9999;
+        width: 1200px !important; height: 630px !important;
+        border: 0 !important; border-radius: 0 !important;
+        --z: ${process.env.OG_Z || 1.4}; --x: ${process.env.OG_X || '35%'}; --y: ${process.env.OG_Y || '20%'};
+      }
+      .og-logo { position: absolute; left: 72px; top: 64px; width: 280px; }
       *, *::before, *::after { animation-play-state: paused !important; caret-color: transparent !important; }`,
+  });
+  await page.evaluate(() => {
+    const logo = Object.assign(new Image(), { src: '/assets/ouijit-logo.svg', className: 'og-logo' });
+    document.querySelector('.ct-hv').append(logo);
+    return logo.decode();
   });
   await page.mouse.move(0, 0);
   await page.waitForTimeout(1500);
