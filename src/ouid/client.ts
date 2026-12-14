@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { getLogger } from '../logger';
-import { connectSocket, type Connection, type Hello } from './wire';
+import { ConnectionLost, connectSocket, type Connection, type Hello } from './wire';
 
 const clientLog = getLogger().scope('ouid:client');
 
@@ -9,6 +10,9 @@ const STARTING_RETRY_MS = 25;
 /** How long a call waits for ouid to come back, as it does across an update's restart. */
 const CALL_WAIT_MS = 30_000;
 const START_AFTER_MS = 3000;
+const MAX_QUEUED_SENDS = 1000;
+/** Calls to the ouid running now: one that lost its connection may have stopped it, and must not stop the next. */
+const THIS_OUID_ONLY = new Set(['ouid:stop-for-update', 'ouid:restart', 'ouid:shutdown', 'ouid:cancel-restart']);
 
 /**
  * The app's line to ouid. It starts ouid when there is none, follows it across
@@ -17,6 +21,7 @@ const START_AFTER_MS = 3000;
 export class OuidClient {
   private connection: Connection | null = null;
   private waiting: { done: (connection: Connection) => void; fail: (error: Error) => void }[] = [];
+  private queuedSends: { channel: string; args: unknown[]; at: number }[] = [];
   private readonly pushListeners = new Set<(channel: string, args: unknown[]) => void>();
   private readonly connectListeners = new Set<(hello: Hello, first: boolean) => void>();
   private connecting = false;
@@ -32,6 +37,7 @@ export class OuidClient {
     private readonly socketPath: string,
     private readonly start: () => Promise<void>,
     private readonly accepts: (hello: Hello) => boolean = () => true,
+    private readonly callWaitMs = CALL_WAIT_MS,
   ) {}
 
   get hello(): Hello | null {
@@ -48,7 +54,7 @@ export class OuidClient {
     this.connectListeners.add(listener);
   }
 
-  async ready(): Promise<Connection> {
+  async ready(deadline = Date.now() + this.callWaitMs): Promise<Connection> {
     if (this.connection) return this.connection;
     if (this.refused) throw this.refusal();
     void this.reconnect();
@@ -56,7 +62,7 @@ export class OuidClient {
       const timer = setTimeout(() => {
         this.waiting = this.waiting.filter((w) => w !== waiter);
         reject(new Error('Ouijit’s background service is not answering'));
-      }, CALL_WAIT_MS);
+      }, deadline - Date.now());
       const waiter = {
         done: (connection: Connection) => {
           clearTimeout(timer);
@@ -75,14 +81,27 @@ export class OuidClient {
     return new Error(`Ouijit’s background service is another version (${this.refused?.version})`);
   }
 
+  /** Retried on the next connection if this one drops, until ouid has been gone for the call's wait. */
   async invoke(channel: string, args: unknown[]): Promise<unknown> {
-    const connection = await this.ready();
-    return connection.invoke(channel, args);
+    const rid = randomUUID();
+    const deadline = Date.now() + this.callWaitMs;
+    for (;;) {
+      const connection = await this.ready(deadline);
+      try {
+        return await connection.invoke(channel, args, rid);
+      } catch (error) {
+        if (!(error instanceof ConnectionLost) || THIS_OUID_ONLY.has(channel)) throw error;
+        clientLog.info('lost ouid during a call; retrying it', { channel });
+      }
+    }
   }
 
   send(channel: string, args: unknown[]): void {
-    if (this.connection) this.connection.send(channel, args);
-    else void this.ready().then((connection) => connection.send(channel, args));
+    if (this.connection) return this.connection.send(channel, args);
+    if (this.refused) return;
+    if (this.queuedSends.length >= MAX_QUEUED_SENDS) this.queuedSends.shift();
+    this.queuedSends.push({ channel, args, at: Date.now() });
+    void this.reconnect();
   }
 
   close(): void {
@@ -142,6 +161,10 @@ export class OuidClient {
       void this.reconnect();
     });
     for (const listener of this.connectListeners) listener(connection.hello, first);
+    const fresh = Date.now() - this.callWaitMs;
+    for (const { channel, args, at } of this.queuedSends.splice(0)) {
+      if (at > fresh) connection.send(channel, args);
+    }
     for (const { done } of this.waiting.splice(0)) done(connection);
   }
 }
