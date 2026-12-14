@@ -74,6 +74,10 @@ const withCode = (text: string) =>
       addEventListener('DOMContentLoaded', () =>
         document.querySelectorAll('a[href]:not([href^="#"])').forEach((a) => (a.target = '_top')),
       );
+      // Chrome keeps animating an off-screen frame. With an implicit root, a frame's observer measures against the top-level viewport.
+      new IntersectionObserver(([e]) => document.documentElement.toggleAttribute('data-offscreen', !e.isIntersecting)).observe(
+        document.documentElement,
+      );
     }
   </script>
 </Site>

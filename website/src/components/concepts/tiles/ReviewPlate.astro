@@ -63,12 +63,14 @@ const LAYERS = ['soft', 'sharp', 'pins'] as const;
   /* The pinned things lean a little toward the pointer, eased, and settle back when it leaves. */
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
     document.querySelectorAll<HTMLElement>('[data-plate]').forEach((plate) => {
+      const pins = [...plate.querySelectorAll<HTMLElement>('.ct-plate-dof--pins .ct-pinned')];
+      const put = (k: string, v: string) => pins.forEach((p) => p.style.setProperty(k, v));
       let tx = 0, ty = 0, x = 0, y = 0, raf = 0;
       const step = () => {
         x += (tx - x) * 0.08;
         y += (ty - y) * 0.08;
-        plate.style.setProperty('--px', x.toFixed(4));
-        plate.style.setProperty('--py', y.toFixed(4));
+        put('--px', x.toFixed(4));
+        put('--py', y.toFixed(4));
         raf = Math.abs(tx - x) + Math.abs(ty - y) > 0.002 ? requestAnimationFrame(step) : 0;
       };
       const aim = (nx: number, ny: number) => {
@@ -86,7 +88,7 @@ const LAYERS = ['soft', 'sharp', 'pins'] as const;
       let sTarget = 0, sNow = 0, sRaf = 0;
       const sStep = () => {
         sNow += (sTarget - sNow) * 0.12;
-        plate.style.setProperty('--sy', sNow.toFixed(4));
+        put('--sy', sNow.toFixed(4));
         sRaf = Math.abs(sTarget - sNow) > 0.001 ? requestAnimationFrame(sStep) : 0;
       };
       const onScroll = () => {

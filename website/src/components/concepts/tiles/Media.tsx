@@ -83,18 +83,20 @@ export function FollowScene() {
     const before = seen.current;
     seen.current = new WeakSet(all);
     if (!before || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    for (const el of all) {
-      if (before.has(el) || !el.parentElement || !before.has(el.parentElement)) continue;
-      const height = (el as HTMLElement).offsetHeight;
+    const fresh = all.filter(
+      (el) => !before.has(el) && el.parentElement && before.has(el.parentElement),
+    ) as HTMLElement[];
+    const heights = fresh.map((el) => el.offsetHeight);
+    fresh.forEach((el, i) =>
       el.animate(
         [
           { height: '0px', marginTop: '-12px', opacity: 0, overflow: 'hidden' },
           { opacity: 0, offset: 0.4 },
-          { height: `${height}px`, marginTop: '0px', opacity: 1, overflow: 'hidden' },
+          { height: `${heights[i]}px`, marginTop: '0px', opacity: 1, overflow: 'hidden' },
         ],
         { duration: 850, easing: EASE },
-      );
-    }
+      ),
+    );
   }, [beat]);
 
   const following: FollowedFixture[] = FOLLOWED.map((n) => {

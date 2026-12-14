@@ -5,7 +5,6 @@ import Closing from '../components/site/Closing.astro';
 import ThemeHead from '../components/site/ThemeHead.astro';
 import { listPosts } from '../writing';
 import iosevkaExtended from '../../../src/assets/fonts/iosevka-extended-regular.woff2?url';
-import iosevkaTermExtended from '../../../src/assets/fonts/iosevka-term-extended-regular.woff2?url';
 import '../styles/global.css';
 import '../styles/marketing.css';
 import '../styles/site.css';
@@ -70,13 +69,12 @@ const ogImage = new URL(image, Astro.site ?? 'https://ouijit.com').toString();
   <link rel="icon" type="image/png" href="/assets/favicon.png" />
   <link rel="apple-touch-icon" href="/assets/ouijit-app-icon.png" />
   <link rel="preload" href={iosevkaExtended} as="font" type="font/woff2" crossorigin />
-  <link rel="preload" href={iosevkaTermExtended} as="font" type="font/woff2" crossorigin />
   <ThemeHead />
 </head>
 <body class="ct-body" id={home ? 'top' : undefined}>
-  {home ? <SiteBar reveal home="#top" /> : <SiteBar />}
+  <SiteBar home={home} />
   <slot />
-  {closing && <div class="ct-grid"><Closing /></div>}
+  {closing && <aside class="ct-grid" aria-label="Download Ouijit"><Closing /></aside>}
   <SiteFoot />
 </body>
 </html>

@@ -177,9 +177,8 @@ body.ct-body {
   width: auto;
 }
 
-:root[data-theme='dark'] .ct-bar-logo--light,
-:root:not([data-theme='dark']) .ct-bar-logo--dark {
-  display: none;
+.ct-bar-logo picture {
+  display: contents;
 }
 
 .ct-bar nav {
