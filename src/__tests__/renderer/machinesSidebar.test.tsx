@@ -146,6 +146,17 @@ describe('machines in the sidebar', () => {
     }
   });
 
+  test('a project on a machine not connected keeps its name and avatar, its terminals under it', () => {
+    useAppStore.setState({ projects: [LOCAL, BOX] });
+    setMachines([machine('box', { name: 'devbox', status: 'idle' })]);
+    seed('api-shell', { projectPath: BOX.path, label: 'zsh' });
+    renderSidebar();
+    expect(document.querySelectorAll(`[data-group="${BOX.path}"]`)).toHaveLength(1);
+    expect(group(BOX.path).textContent).toContain('Api');
+    expect(group(BOX.path).textContent).toContain('devbox');
+    expect(group(BOX.path).textContent).not.toContain('ssh://');
+  });
+
   test('Add machine… opens Settings to add one', () => {
     renderSidebar();
     fireEvent.click(within(document.body).getByRole('button', { name: 'Add machine…' }));

@@ -175,6 +175,11 @@ export async function runOuid(options: OuidOptions): Promise<void> {
       return routes.route!(channel, args);
     },
   };
+  // A client's first project list includes a machine's projects only once the machine is registered.
+  if (options.payload) {
+    setMachinePayload(options.payload);
+    await syncMachines();
+  }
   const server = await listen(socketPath, serve);
   step('listening');
   await recovery.terminals;
@@ -183,10 +188,6 @@ export async function runOuid(options: OuidOptions): Promise<void> {
   step('recovered');
   log.info('started', { ms: steps });
   installKeepAwake();
-  if (options.payload) {
-    setMachinePayload(options.payload);
-    void syncMachines();
-  }
 
   process.on('exit', (code) => log.info('exited', { code, reason: exitReason }));
   const stop = async (code: number, reason: string) => {

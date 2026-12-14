@@ -130,7 +130,11 @@ let local: OuidProcess;
 beforeAll(async () => {
   await new Promise<void>((resolve) => linear.listen(0, '127.0.0.1', resolve));
   await new Promise<void>((resolve) => agent.listen(agentSocket, resolve));
-  local = await startOuid(path.join(root, 'local'), {
+  local = await startOuid(path.join(root, 'local'), localEnv());
+}, 60_000);
+
+function localEnv(): Record<string, string> {
+  return {
     HOME: root,
     OUIJIT_SSH: fakeSsh,
     FAKE_REMOTE_HOME: remoteHome,
@@ -145,8 +149,8 @@ beforeAll(async () => {
     // Chat here replays a recorded agent that only starts, and standin's chats one that asks to write a file.
     OUIJIT_E2E_CHAT: path.join(cassettes, 'claude-owned'),
     FAKE_REMOTE_CHAT: path.join(cassettes, 'claude'),
-  });
-}, 60_000);
+  };
+}
 
 afterAll(async () => {
   for (const host of ['standin', 'bare', 'me@locked:2222', 'devbox']) {
@@ -271,15 +275,10 @@ describe('another machine', () => {
     const standin = machine('standin');
     const installed = path.join(remoteHome, '.ouijit', 'ouid');
 
-    // Turned on, it waits to be needed; dialed, it says what installing would do, and does not.
+    // Turned on, it is dialed, and says what installing would do, and does not.
     await connection.invoke('machines:set-enabled', ['standin', true]);
-    expect(await standin()).toMatchObject({ enabled: true, status: 'idle' });
-    expect(fs.existsSync(sshLog)).toBe(false);
-    await connection.invoke('machines:connect', ['standin']);
-    expect(await standin()).toMatchObject({
-      status: 'needs_install',
-      installs: expect.stringContaining('~/.ouijit/ouid'),
-    });
+    await until(standin, (m) => m.status === 'needs_install', 'standin was never dialed');
+    expect(await standin()).toMatchObject({ enabled: true, installs: expect.stringContaining('~/.ouijit/ouid') });
     expect(fs.existsSync(installed)).toBe(false);
     await connection.invoke('machines:install', ['standin']);
     expect(await standin()).toMatchObject({ status: 'connected', version: 'dev' });
@@ -373,11 +372,9 @@ describe('another machine', () => {
     await offline('standin', remoteHome, () =>
       fs.rmSync(path.join(remoteHome, '.ouijit', 'data', 'ouid', 'identity.json')),
     );
-    // Not dialed for its projects: they are the ones it last listed.
+    // Until it is trusted, its projects are the ones it last listed.
+    const rebuilt = await until(standin, (m) => m.status === 'rebuilt', 'standin was never dialed');
     expect(await connection.invoke('get-projects', [])).toEqual(projectsBefore);
-    expect(await standin()).toMatchObject({ status: 'idle' });
-    await connection.invoke('machines:connect', ['standin']);
-    const rebuilt = await standin();
     expect(rebuilt).toMatchObject({ status: 'rebuilt', identity: { was: expect.stringMatching(/^\w{4}·\w{4}$/) } });
     expect(rebuilt.identity!.now).not.toBe(rebuilt.identity!.was);
     await connection.invoke('machines:trust', ['standin']);
@@ -836,4 +833,19 @@ describe('another machine', () => {
       connection.send('pty:kill', [spawned.ptyId]);
     }
   }, 120_000);
+
+  // Last: it replaces the ouid every test above talks to.
+  test('a server that starts dials the machines turned on, and lists their projects by name from its first answer', async () => {
+    const { there } = await chatWithStandin();
+    const named = ((await local.connection.invoke('get-projects', [])) as { path: string; name: string }[]).find(
+      (project) => project.path === there,
+    );
+    expect(named?.name).toBeTruthy();
+    await shutDown(local);
+    local = await startOuid(path.join(root, 'local'), localEnv());
+    expect(await local.connection.invoke('get-projects', [])).toContainEqual(
+      expect.objectContaining({ path: there, name: named!.name }),
+    );
+    await until(machine('standin'), (m) => m.status === 'connected', 'standin was never dialed');
+  }, 60_000);
 });

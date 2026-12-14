@@ -1154,10 +1154,7 @@ export function machineList(): MachineInfo[] {
   });
 }
 
-/**
- * Track the machines the settings turn on, and let go of the rest. None is
- * dialed here: a machine is dialed when something first asks it for anything.
- */
+/** Track the machines the settings turn on, dialing each, and let go of the rest. */
 export async function syncMachines(): Promise<void> {
   await loadConfigs();
   for (const machine of [...machines.values()]) {
@@ -1165,7 +1162,9 @@ export async function syncMachines(): Promise<void> {
   }
   for (const [host, config] of Object.entries(configs)) {
     if (!config.enabled || machines.has(host)) continue;
-    machines.set(host, newMachine(host));
+    const machine = newMachine(host);
+    machines.set(host, machine);
+    void dial(machine);
   }
   watchForWake();
   announce();
