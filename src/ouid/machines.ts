@@ -11,6 +11,7 @@
 
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -18,11 +19,13 @@ import { invoke, pushRaw, send } from '../ipc/helpers';
 import { getGlobalSetting, setGlobalSetting } from '../db';
 import { getOuidDir } from '../paths';
 import { getLogger } from '../logger';
+import type { TaskStatusChange } from '../taskEvents';
 import { connect, GENERATION, type Connection } from './wire';
 import { sendRelayed, type RelayRequest } from './linearRelay';
 import { koffiFor, localTarget, nodeFor, nonoFor, parseTarget, targetName, type Target } from './runtimes';
 import type { ServeOptions } from './server';
 import type { ChatAgentId } from '../agents/model';
+import type { FollowerNews } from '../chat/preferences';
 import type {
   ForwardedAnswer,
   ForwardedCall,
@@ -46,6 +49,9 @@ const MERGED = new Set([
   'card:states',
   'decisions:list',
 ]);
+
+/** What another machine's tasks and chats do, for a Chat here that follows them. */
+export const machineNews = new EventEmitter<{ news: [FollowerNews]; status: [TaskStatusChange] }>();
 
 /** Pushes about the machine itself, which a window shows only for the machine it runs on. */
 const MACHINE_OWN = new Set(['machines:changed', 'homeChat:changed', 'capture:shoot', 'power:changed']);
@@ -880,6 +886,11 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
   connection.onPush((channel, args) => {
     if (channel === 'linear:relay') return void relayLinear(machine, args[0] as RelayRequest);
     if (MACHINE_OWN.has(channel)) return;
+    // A move comes as it is, not as news described there: it has to be heard before the answer to the call
+    // that made it, as a local one is, for a Chat that made it to stay quiet and one that started it to follow it after.
+    if (channel === 'task:status')
+      return void machineNews.emit('status', toLocal(machine, args[0]) as TaskStatusChange);
+    if (channel === 'chat:news') return void machineNews.emit('news', toLocal(machine, args[0]) as FollowerNews);
     const id = /^pty:(?:data|exit):(.+)$/.exec(channel)?.[1] ?? (channel === 'chat:event' ? args[0] : undefined);
     if (typeof id === 'string') machine.ids.add(id);
     if (channel.startsWith('pty:data:')) return pushRaw(channel, args);
@@ -1429,6 +1440,25 @@ export async function forwardApi(machine: Machine, call: ForwardedCall): Promise
   const answer = (await remoteCall(machine, 'ouid:api', [call])) as ForwardedAnswer;
   learnIds(machine, (answer.data as { data?: unknown } | null)?.data);
   return answer;
+}
+
+/**
+ * What the machine one of `values` names answers to a GET of `segments`:
+ * undefined when none names another machine, null when it has no such thing.
+ * Throws when the machine cannot answer.
+ */
+export async function getFromMachine(
+  values: unknown[],
+  segments: string[],
+  query: [string, string][] = [],
+): Promise<unknown> {
+  const machine = machineNamed(values);
+  if (!machine) return undefined;
+  const answer = await forwardApi(machine, { method: 'GET', segments, query, body: {} });
+  if (answer.status === 404) return null;
+  if (answer.status !== 200)
+    throw new Error((answer.data as { error?: string } | null)?.error ?? `${machine.host} did not answer`);
+  return (answer.data as { data?: unknown } | null)?.data ?? null;
 }
 
 /** What each connected machine lists for the same call. */

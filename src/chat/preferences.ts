@@ -1,4 +1,4 @@
-import { isChatAgentId, type ChatAgentId } from './model';
+import { isChatAgentId, type ChatAgentId, type WakeNote } from './model';
 import { isSandboxProviderId, type SandboxProviderId } from '../sandbox/types';
 import { DEFAULT_HOME_CHAT_INSTRUCTIONS } from './homeChatInstructions';
 
@@ -208,6 +208,14 @@ export function taskOfKey(key: string): TaskRef | null {
 
 export const WAKE_EVENTS = ['turnEnded', 'asked', 'taskMoved', 'hookFailed'] as const;
 export type WakeEvent = (typeof WAKE_EVENTS)[number];
+
+/** What a follower is told about `subject`, sent to every machine that might be following it there. */
+export interface FollowerNews {
+  kind: WakeEvent | null;
+  text: string;
+  note: WakeNote;
+  subject: string;
+}
 
 export const WAKE_EVENT_LABELS: Record<WakeEvent, string> = {
   turnEnded: 'Wake when a worker finishes a turn',

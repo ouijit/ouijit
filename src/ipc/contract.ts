@@ -562,7 +562,8 @@ export interface IpcInvokeContract {
   /** Resolves once no chat has a turn running, then ouid exits without being started again. */
   'ouid:stop-for-update': { args: []; return: void };
   'e2e:api': { args: []; return: { url: string; token: string } };
-  'e2e:token-for': { args: [ptyId: string]; return: string };
+  /** A sandboxed command's token in that terminal, or with `host`, the token a host chat or terminal is given. */
+  'e2e:token-for': { args: [ptyId: string, host?: boolean]; return: string };
   'ouid:shutdown': { args: []; return: void };
   /** Where this machine's paths live, so another machine's ouid can tell them in what it relays. */
   'ouid:roots': { args: []; return: string[] };
@@ -642,6 +643,10 @@ export interface IpcSendContract {
  */
 export interface IpcPushContract {
   'chat:event': { args: [sessionId: string, event: SequencedChatEvent] };
+  /** Something a chat that follows the subject hears about, on whichever machine that chat runs. */
+  'chat:news': { args: [news: import('../chat/preferences').FollowerNews] };
+  /** A task changed column, for a machine whose Chat may follow it. */
+  'task:status': { args: [change: import('../taskEvents').TaskStatusChange] };
   /** A card's chat not running has a message waiting for it. */
   'chat:wanted': { args: [sessionId: string] };
   /** Chat's conversations or the current one changed. */

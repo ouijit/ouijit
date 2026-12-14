@@ -48,6 +48,7 @@ import {
   type ChatHook,
   type ChatHookType,
   type TaskOpening,
+  type TaskRef,
   type WakeEvent,
 } from '../chat/preferences';
 import {
@@ -124,10 +125,11 @@ import { listTrash } from '../trash';
 import {
   answered,
   carryOnHint,
+  chatSubject,
+  findTask,
   follow,
   following,
   quietMove,
-  sessionSubject,
   taskSubject,
   unfollow,
 } from '../chat/wake';
@@ -1671,7 +1673,6 @@ const routes: Route[] = [
         chat: { id: opening, ...(agent !== undefined && { agent }), ...(prompt && { prompt }) },
       });
       if (!ptyId) throw new HttpError(404, 'The chat did not open');
-      follow(r.auth.ptyId, sessionSubject(ptyId));
       const session = listSessions().find((s) => s.ptyId === ptyId);
       return session ? describeSession(session) : { sessionId: ptyId };
     },
@@ -1727,7 +1728,6 @@ const routes: Route[] = [
           { text, from, quiet: from !== undefined && chatHost.isLive(from) },
           delivery,
         );
-        follow(r.auth.ptyId, sessionSubject(r.segments[1]));
         return { id };
       } catch (error) {
         if (error instanceof ChatSessionNotFound) throw new HttpError(404, error.message);
@@ -1901,7 +1901,7 @@ const routes: Route[] = [
     async (r) => {
       const project = requireProject(r.query);
       const taskNumber = requireInt(r.segments[2], 'Task number');
-      if (!(await getTaskByNumber(project, taskNumber))) throw new HttpError(404, `Task ${taskNumber} not found`);
+      if (!(await findTask(project, taskNumber))) throw new HttpError(404, `Task ${taskNumber} not found`);
       follow(chatCaller(r), taskSubject({ projectPath: project, taskNumber }));
       return { success: true };
     },
@@ -1924,9 +1924,10 @@ const routes: Route[] = [
   route(
     'PUT',
     'following/chats/:id',
-    (r) => {
-      if (!chatHost.snapshot(r.segments[2])) throw new HttpError(404, `No chat ${r.segments[2]}`);
-      follow(chatCaller(r), sessionSubject(r.segments[2]));
+    async (r) => {
+      const subject = await chatSubject(r.segments[2]);
+      if (!subject) throw new HttpError(404, `No chat ${r.segments[2]}`);
+      follow(chatCaller(r), subject);
       return { success: true };
     },
     true,
@@ -1935,9 +1936,9 @@ const routes: Route[] = [
   route(
     'DELETE',
     'following/chats/:id',
-    (r) => {
+    async (r) => {
       chatCaller(r);
-      unfollow(sessionSubject(r.segments[2]));
+      unfollow((await chatSubject(r.segments[2]).catch(() => null)) ?? r.segments[2]);
       return { success: true };
     },
     true,
@@ -2536,12 +2537,23 @@ export async function runApi(
     return;
   }
 
-  const machine = machineNamed([...segments, ...call.query.values(), body]);
+  // What Chat follows is kept where Chat runs, whichever machine the task or chat is on.
+  const machine = matched.route.pattern[0] !== 'following' && machineNamed([...segments, ...call.query.values(), body]);
   if (machine) {
     if (caller.scope !== 'host') reply(403, { error: 'Forbidden' });
     else {
-      const answer = await forwardApi(machine, { ...call, query: [...call.query] });
-      reply(answer.status, answer.data);
+      const taskNumber = segments[0] === 'tasks' ? Number(segments[1]) : NaN;
+      const unquiet =
+        callerIsHomeChat(caller.ptyId) && Number.isInteger(taskNumber)
+          ? quietMove(call.query.get('project') ?? '', taskNumber)
+          : null;
+      try {
+        const answer = await forwardApi(machine, { ...call, query: [...call.query] });
+        if (answer.status === 200) await followWhatItSetGoing(call, caller, (answer.data as { data?: unknown }).data);
+        reply(answer.status, answer.data);
+      } finally {
+        unquiet?.();
+      }
     }
     return;
   }
@@ -2581,15 +2593,11 @@ export async function runApi(
     if (caller.scope === 'host' && LISTED_ACROSS_MACHINES.has(`${method} ${apiPath}`)) {
       result = [...(result as unknown[]), ...(await listAcrossMachines({ ...call, query: [...call.query] }))];
     }
+    // One a chat starts, its chats start in that chat's mode.
+    const started = startedTask(call, result);
+    if (started && caller.ptyId && chatHost.isLive(caller.ptyId)) chatHost.openedBy(taskSubject(started), caller.ptyId);
+    await followWhatItSetGoing(call, caller, result);
     reply(200, { data: result });
-
-    // A task a session starts, it follows; one a chat starts, its chats start in that chat's mode.
-    const started = (result as { success?: boolean; task?: { taskNumber?: number } } | null) ?? null;
-    if (isTaskStartRoute(method, segments) && started?.success && typeof started.task?.taskNumber === 'number') {
-      const task = { projectPath: call.query.get('project') ?? '', taskNumber: started.task.taskNumber };
-      if (caller.ptyId && chatHost.isLive(caller.ptyId)) chatHost.openedBy(taskSubject(task), caller.ptyId);
-      follow(caller.ptyId, taskSubject(task));
-    }
 
     // Notify renderer after mutating operations
     if (matched.route.mutating) {
@@ -2723,6 +2731,26 @@ export async function runApi(
       reply(500, { error: err instanceof Error ? err.message : 'Internal server error' });
     }
   }
+}
+
+function startedTask(call: ApiCall, result: unknown): TaskRef | null {
+  const started = result as { success?: boolean; task?: { taskNumber?: number } } | null;
+  if (!isTaskStartRoute(call.method, call.segments) || !started?.success) return null;
+  if (typeof started.task?.taskNumber !== 'number') return null;
+  return { projectPath: call.query.get('project') ?? '', taskNumber: started.task.taskNumber };
+}
+
+/** A task a caller starts, or a chat it opens or messages, it follows, on whichever machine that is. */
+async function followWhatItSetGoing(call: ApiCall, caller: SandboxCaller, result: unknown): Promise<void> {
+  const { method, segments } = call;
+  const task = startedTask(call, result);
+  if (task) return follow(caller.ptyId, taskSubject(task));
+  if (method !== 'POST' || segments[0] !== 'chats') return;
+  const opened = segments.length === 1 && (result as { sessionId?: string } | null)?.sessionId;
+  const messaged = segments.length === 3 && segments[2] === 'messages' && segments[1];
+  const id = opened || messaged;
+  const subject = id ? await chatSubject(id).catch(() => null) : null;
+  if (subject) follow(caller.ptyId, subject);
 }
 
 /** Listings a call from here answers for every machine, as the window shows them. */

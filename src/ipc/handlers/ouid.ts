@@ -81,7 +81,7 @@ export function registerOuidHandlers(): void {
       url: `http://127.0.0.1:${getApiPort()}`,
       token: issueToken('e2e-driver', 'host'),
     }));
-    typedHandle('e2e:token-for', (ptyId) => issueCommandToken(ptyId));
+    typedHandle('e2e:token-for', (ptyId, host) => (host ? issueToken(ptyId, 'host') : issueCommandToken(ptyId)));
     typedHandle('ouid:shutdown', () => {
       void shutdownOuid();
     });

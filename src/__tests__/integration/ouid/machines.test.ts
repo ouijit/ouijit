@@ -8,6 +8,7 @@ import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { output, pids, shutDown, signalAll, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
 import type { MachineInfo } from '../../../types';
+import type { ChatSnapshot } from '../../../chat/model';
 
 // ssh, stood in for by a script that runs the command here, as another user
 // would: under a home of its own, so the remote ouid installs and keeps its
@@ -66,7 +67,7 @@ case "$host" in
     [ -e "$control" ] || { echo "$host: Permission denied (publickey)." >&2; exit 255; }
     home="$FAKE_LOCKED_HOME" ;;
 esac
-unset LINEAR_API_KEY SSH_AUTH_SOCK
+unset LINEAR_API_KEY SSH_AUTH_SOCK OUIJIT_E2E_CHAT
 [ -n "$forward" ] && export SSH_AUTH_SOCK="$FAKE_AGENT"
 cd "$home" && HOME="$home" exec /bin/sh -c "$1"
 `,
@@ -106,6 +107,8 @@ beforeAll(async () => {
     FAKE_AGENT: agentSocket,
     LINEAR_API_KEY: 'lin_api_kept_here',
     OUIJIT_LINEAR_API_URL: `http://127.0.0.1:${(linear.address() as AddressInfo).port}`,
+    // Chat here replays a recorded agent.
+    OUIJIT_E2E_CHAT: path.resolve(__dirname, '../../../../e2e/cassettes/chat-switching'),
   });
 }, 60_000);
 
@@ -528,5 +531,65 @@ describe('another machine', () => {
     expect(cli('remove', 'desk')).toMatchObject({ success: true, removed: host });
     expect(listed()).toBeUndefined();
     expect(fs.existsSync(path.join(lockedHome, '.ouijit'))).toBe(false);
+  }, 120_000);
+
+  test('Chat follows a task on the machine as it does one here, and hears what happens to it there', async () => {
+    const { connection } = local;
+    await connection.invoke('machines:set-enabled', ['standin', true]);
+    await connection.invoke('machines:connect', ['standin']);
+    await until(machine('standin'), (m) => m.status === 'connected', 'never connected');
+    const repo = path.join(remoteHome, 'followed');
+    fs.mkdirSync(repo);
+    execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: repo });
+    const there = `ssh://standin${repo}`;
+    expect(await connection.invoke('add-project', [there])).toMatchObject({ success: true });
+
+    await connection.invoke('settings:set-global', ['chat:enabled', '1']);
+    await connection.invoke('settings:set-global', ['homeChat:sandbox', 'none']);
+    const chatId = ((await connection.invoke('homeChat:start', [])) as ChatSnapshot).info.id;
+    const transcript = () => connection.invoke('chat:snapshot', [chatId]) as Promise<ChatSnapshot>;
+    await until(transcript, (snapshot) => snapshot.info.status === 'idle', 'Chat never started');
+    const api = (await connection.invoke('e2e:api', [])) as { url: string; token: string };
+    const asChat = (await connection.invoke('e2e:token-for', [chatId, true])) as string;
+    const cli = (token: string, ...args: string[]) =>
+      JSON.parse(
+        execFileSync(process.execPath, [path.resolve(__dirname, '../../../../dist-cli/ouijit.js'), ...args], {
+          env: { ...process.env, OUIJIT_API_URL: api.url, OUIJIT_API_TOKEN: token },
+          encoding: 'utf8',
+        }),
+      ) as unknown;
+    const chat = (...args: string[]) => cli(asChat, ...args);
+
+    const started = chat('task', 'create-and-start', 'Followed there', '--project', there, '--skip-hook') as {
+      task: { taskNumber: number };
+    };
+    const number = String(started.task.taskNumber);
+    const followed = { task: started.task.taskNumber, project: there, name: 'Followed there', status: 'in_progress' };
+    expect(chat('chat', 'following')).toEqual([followed]);
+
+    chat('chat', 'unfollow', number, '--project', there);
+    expect(chat('chat', 'following')).toEqual([]);
+    chat('chat', 'follow', number, '--project', there);
+    expect(chat('chat', 'following')).toEqual([followed]);
+
+    // Moved there by someone else, Chat is told; a hook failing there, which that machine reports, too.
+    cli(api.token, 'task', 'set-status', number, 'in_review', '--project', there);
+    const told = (needle: string) =>
+      until(
+        transcript,
+        (snapshot) =>
+          snapshot.nodes.some((node) => node.kind === 'user_message' && node.wake && node.text.includes(needle)),
+        `Chat was never told ${needle}`,
+      );
+    await told(`Followed there (T-${number} in followed) moved from In progress to In review.`);
+    // The replayed turn does not finish here; a Chat not running is started again to take what it is sent.
+    await connection.invoke('chat:stop', [chatId]);
+    await connection.invoke('homeChat:wake', [
+      'hookFailed',
+      'The review hook on Followed there failed',
+      'The review hook failed',
+      { projectPath: there, taskNumber: started.task.taskNumber },
+    ]);
+    await told('The review hook on Followed there failed');
   }, 120_000);
 });
