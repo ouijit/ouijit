@@ -6,20 +6,19 @@
  *   <userData>/ouid/install/<version>/   one complete install each, stamped
  *   <userData>/ouid/install/current      the one launchd starts
  *
- * launchd runs ouid through `current`, so an ouid asked to restart after an
- * upgrade comes back as the new version under the same job. One still running
- * an older version, and its holders, keep that version's directory until they
- * have all gone.
+ * launchd runs ouid through `current`, so the same job starts whichever
+ * version was installed last. One still running an older version, and its
+ * holders, keep that version's directory until they have all gone.
  */
 
 import { execFile } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { ouidSocketPathFor } from '../paths';
 import { installDecision, stampsFor, type Stamps } from './installs';
-import { bootoutJob, OUID_LABEL } from './launch';
+import { bootoutJob, localLabel } from './launch';
 import { connectSocket } from './wire';
 
 const execFileAsync = promisify(execFile);
@@ -42,12 +41,6 @@ function installDir(userData: string): string {
   return path.join(userData, 'ouid', 'install');
 }
 
-/** The job's label and where its plist lives, both keyed by userData so two copies of the app never share one. */
-export function localJob(userData: string): { label: string; dir: string } {
-  const hash = createHash('sha256').update(userData).digest('hex').slice(0, 8);
-  return { label: `${OUID_LABEL}.${hash}`, dir: path.join(userData, 'ouid', 'launchd') };
-}
-
 function runtimeOf(dir: string): string {
   return path.join(dir, process.platform === 'darwin' ? SERVER_EXECUTABLE : path.join('node', 'bin', 'node'));
 }
@@ -63,26 +56,16 @@ function readStamps(dir: string): Stamps {
   return { version: read('version'), runtime: read('runtime'), generation: read('generation') };
 }
 
-function installed(dir: string, userData: string, upgraded: boolean): LocalInstall {
+function installed(dir: string, upgraded: boolean): LocalInstall {
   const current = path.join(dir, 'current');
   const stamps = readStamps(current);
   return {
     root: fs.realpathSync(current),
-    program: [runtimeOf(current), path.join(current, 'ouid.cjs'), `--user-data=${userData}`],
+    program: [runtimeOf(current), path.join(current, 'ouid.cjs')],
     version: stamps.version ?? '',
     generation: Number(stamps.generation),
     upgraded,
   };
-}
-
-/** What a local install needs from the payload: not other systems' holders and SQLite builds, nor the holder's source. */
-function wanted(payloadDir: string): (file: string) => boolean {
-  const remote = path.join(payloadDir, 'bin', 'remote');
-  const prebuilds = path.join(payloadDir, 'node_modules', 'better-sqlite3', 'prebuilds');
-  return (file) =>
-    file !== remote &&
-    file !== path.join(payloadDir, 'holder.c') &&
-    !(path.dirname(file) === prebuilds && !path.basename(file).startsWith(`${process.platform}-`));
 }
 
 /** Pids of processes with a file under `dir` open or mapped: an ouid run from it, or a holder. */
@@ -114,16 +97,10 @@ async function prune(dir: string): Promise<void> {
   }
 }
 
-/** Ask the ouid serving `userData`, if one does, to restart once its chats' turns end. */
-async function restartRunning(userData: string): Promise<void> {
-  const connection = await connectSocket(ouidSocketPathFor(userData), { timeoutMs: 2000 }).catch(() => null);
-  if (!connection) return;
-  // It answers only once its chats have finished, and then exits.
-  await Promise.race([
-    connection.invoke('ouid:restart', []).catch(() => undefined),
-    new Promise((resolve) => setTimeout(resolve, 500)),
-  ]);
-  connection.close();
+function copyResolved(from: string, to: string): void {
+  if (!fs.statSync(from).isDirectory()) return fs.copyFileSync(from, to);
+  fs.mkdirSync(to, { recursive: true });
+  for (const name of fs.readdirSync(from)) copyResolved(path.join(from, name), path.join(to, name));
 }
 
 function freeName(dir: string, version: string): string {
@@ -136,7 +113,8 @@ function freeName(dir: string, version: string): string {
 /**
  * Install `payloadDir` unless what is installed is this version already, or
  * newer, which is left in place for the caller to find out about from its
- * hello. An upgrade restarts a running ouid onto it once its chats finish.
+ * hello. An ouid already running goes on running what it started from until
+ * it is stopped; started again, it runs this.
  */
 export async function ensureLocalInstall(options: {
   userData: string;
@@ -149,27 +127,27 @@ export async function ensureLocalInstall(options: {
   const current = path.join(dir, 'current');
   if (installDecision(readStamps(current), stamps) !== 'install') {
     await prune(dir);
-    return installed(dir, options.userData, false);
+    return installed(dir, false);
   }
 
   const staging = path.join(dir, `${STAGING}${randomBytes(4).toString('hex')}`);
   const link = `${staging}.link`;
-  fs.cpSync(options.payloadDir, staging, { recursive: true, dereference: true, filter: wanted(options.payloadDir) });
+  // All of it, other systems' holders and SQLite builds too: this ouid installs other machines from it.
+  copyResolved(options.payloadDir, staging);
   for (const [name, value] of Object.entries(stamps)) fs.writeFileSync(path.join(staging, name), value);
   const name = freeName(dir, options.version.replace(/[^\w.+-]/g, '_'));
   fs.renameSync(staging, path.join(dir, name));
   fs.symlinkSync(name, link);
   fs.renameSync(link, current);
 
-  await restartRunning(options.userData);
   await prune(dir);
-  return installed(dir, options.userData, true);
+  return installed(dir, true);
 }
 
 /** Stop ouid and its job, end its holders, and remove the install and the job's plist. */
 export async function uninstallLocal(userData: string): Promise<void> {
-  const job = localJob(userData);
-  if (process.platform === 'darwin') await bootoutJob(job.label);
+  const label = localLabel(userData);
+  if (process.platform === 'darwin') await bootoutJob(label);
   const socket = ouidSocketPathFor(userData);
   const connection = await connectSocket(socket, { timeoutMs: 2000 }).catch(() => null);
   if (connection) {
@@ -189,5 +167,5 @@ export async function uninstallLocal(userData: string): Promise<void> {
     }
   }
   fs.rmSync(dir, { recursive: true, force: true });
-  fs.rmSync(path.join(job.dir, `${job.label}.plist`), { force: true });
+  fs.rmSync(path.join(userData, 'ouid', 'launchd', `${label}.plist`), { force: true });
 }

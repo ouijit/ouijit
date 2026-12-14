@@ -1,6 +1,7 @@
 /**
- * ouid under plain Node, as `ouid.cjs`: how it runs on another machine. Its
- * native modules, holder and CLI sit beside the bundle.
+ * ouid under plain Node, as `ouid.cjs`: how it runs everywhere, on this
+ * computer with `--local`. Its native modules, holder and CLI sit beside the
+ * bundle.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -13,12 +14,16 @@ import { OUID_UNIT, startsAtBoot } from './hostSetup';
 import { payloadBeside } from './machines';
 import { relayedFetch, relayReady } from './linearRelay';
 import { relayLinearThrough } from '../linear/client';
+import { keychainStore, storeCredentialsIn } from '../linear/credentials';
+import { macKeychain } from '../linear/keychain';
 import { watchSandboxMarker } from '../sandbox/nono/binary';
 import { cloneAsAnotherMachine } from '../repoCloner';
 
 const here = __dirname;
-relayLinearThrough({ fetch: relayedFetch, ready: relayReady });
-cloneAsAnotherMachine();
+if (!process.argv.includes('--local')) {
+  relayLinearThrough({ fetch: relayedFetch, ready: relayReady });
+  cloneAsAnotherMachine();
+}
 const args = parseOuidArgs(process.argv);
 const options = {
   ...args,
@@ -30,6 +35,9 @@ const options = {
     args.resourcesRoot ??
     [here, path.join(here, '..', 'resources')].find((dir) => fs.existsSync(path.join(dir, 'bin', 'ouijit-holder'))),
 };
+
+const keychain = macKeychain('Ouijit');
+if (keychain) storeCredentialsIn(keychainStore(keychain, options.userData));
 
 function version(): string {
   try {

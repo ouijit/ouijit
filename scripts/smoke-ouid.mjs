@@ -7,14 +7,15 @@
 // directory, and starts it as the app does: a launchd job of its own,
 // bootstrapped from a plist beside the install, with nothing on stdout or
 // stderr and a throwaway HOME. It opens no window. Passes when ouid stays up,
-// answers its socket, runs a terminal, and prints no FATAL.
+// answers its socket, runs a terminal, keeps a Linear key in the login Keychain
+// without asking (removed again at the end), and prints no FATAL.
 //
 // With --update, the build is a copy, and once that passes, the zip is fetched
 // from scripts/update-serve.mjs's feed and installed over the copy the way
 // Check for Updates… installs one, by Squirrel's own ShipIt (told not to
-// relaunch the app), with ouid still running. Then the new bundle's ouid is
-// installed as the app installs it on launch; a newer one has the running ouid
-// restart onto it, which has to take back the terminal the old one left running.
+// relaunch the app), with ouid still running. Then ouid is stopped and the new
+// bundle's installed and started, as the app does on launch; it has to read the
+// Linear key back and take back the terminal the old one left running.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -26,6 +27,7 @@ import { build as esbuild } from 'esbuild';
 const STAY_UP_MS = 1000 * Number(process.argv.find((arg) => arg.startsWith('--seconds='))?.slice(10) ?? 35);
 const ANSWER_TIMEOUT_MS = 30_000;
 const TERMINAL_OUTPUT = 'ouid-smoke-42';
+const LINEAR_KEY = 'linear:credential';
 const updateZip = process.argv.find((arg) => arg.startsWith('--update='))?.slice(9);
 
 // A socket path has to fit in sun_path, so the user-data directory stays short.
@@ -83,8 +85,8 @@ async function appCode() {
   const outfile = path.join(root, 'app-code.mjs');
   await esbuild({
     stdin: {
-      contents: `export { ensureLocalInstall, localJob } from './src/ouid/localInstall';
-export { bootstrapJob, bootoutJob } from './src/ouid/launch';`,
+      contents: `export { ensureLocalInstall } from './src/ouid/localInstall';
+export { bootoutJob, localLabel, startJob } from './src/ouid/launch';`,
       resolveDir: path.resolve(import.meta.dirname, '..'),
       loader: 'ts',
     },
@@ -174,27 +176,25 @@ function leftovers() {
   }
 }
 
-/** Install the build's ouid as the app does on launch, and start it as a launchd job if it is not running. */
+/** Install the build's ouid and start it, as the app does on launch. */
 async function installAndStart(code, build) {
   const payload = payloadOf(build);
   say('install ouid');
   const installed = await code.ensureLocalInstall({ userData, payloadDir: payload, version: versionOf(payload) });
   console.log(`smoke-ouid: ${installed.version} in ${installed.root}${installed.upgraded ? ', upgraded' : ''}`);
   console.log(`smoke-ouid: ${installed.program.join(' ')}`);
-  if (!job) {
-    say('start ouid as a launchd job');
-    job = code.localJob(userData);
-    await code.bootstrapJob(
-      job.label,
-      {
-        program: installed.program[0],
-        args: installed.program.slice(1),
-        logPath: path.join(userData, 'ouid', 'ouid.out.log'),
-        env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: home, USER: os.userInfo().username, TMPDIR: os.tmpdir() },
-      },
-      job.dir,
-    );
-  }
+  say('start ouid as a launchd job');
+  job = code.localLabel(userData);
+  await code.startJob(
+    job,
+    {
+      program: installed.program[0],
+      args: [...installed.program.slice(1), '--local', `--user-data=${userData}`],
+      logPath: path.join(userData, 'ouid', 'ouid.out.log'),
+      env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: home, USER: os.userInfo().username, TMPDIR: os.tmpdir() },
+    },
+    path.join(userData, 'ouid', 'launchd', `${job}.plist`),
+  );
   return installed;
 }
 
@@ -209,7 +209,7 @@ async function answering(installed) {
 
 async function stopOuid(code, client) {
   client.close();
-  await code.bootoutJob(job.label);
+  await code.bootoutJob(job);
   job = null;
 }
 
@@ -313,6 +313,10 @@ async function main() {
   client.send('pty:write', [spawned.ptyId, 'echo reconnected-$((6*7))\r']);
   await until('the terminal to print after reconnecting', printed(client, spawned.ptyId, 'reconnected-42'), 15_000);
 
+  say('keep a Linear key in the Keychain and read it back');
+  if (!(await client.invoke('linear:adopt-key', [LINEAR_KEY, 'ouid-smoke-secret'])).adopted)
+    fail('ouid could not keep a key in the Keychain without asking');
+
   say(`stay up for ${STAY_UP_MS / 1000}s`);
   await until('the time to pass', async () => Date.now() - startedAt >= STAY_UP_MS, STAY_UP_MS + 5000);
   const status = await client.invoke('ouid:status', []);
@@ -326,17 +330,22 @@ async function main() {
   if (updateZip) {
     const update = await fetchUpdate();
     shipIt(app, update);
-    const upgraded = await installAndStart(code, app);
-    if (upgraded.upgraded) {
-      say('wait for ouid to restart onto the update');
-      await until(
-        'the old ouid to go',
-        async () => !(await connect().then((next) => (next.close(), next.hello.pid === client.hello.pid))),
-        ANSWER_TIMEOUT_MS,
-      );
-      client.close();
-      last = await answering(upgraded);
-    }
+    say('stop ouid once its chats finish, as the app does for a newer one');
+    await last.invoke('ouid:stop-for-update', []);
+    await until(
+      'the old ouid to go',
+      async () =>
+        !(await connect().then(
+          (next) => (next.close(), true),
+          () => false,
+        )),
+      ANSWER_TIMEOUT_MS,
+    );
+    last.close();
+    last = await answering(await installAndStart(code, app));
+    say('read the Linear key back after the update');
+    if (!(await last.invoke('linear:adopt-key', [LINEAR_KEY, 'smoke-unused'])).adopted)
+      fail('the key kept before the update could not be read');
     say('take back the terminal the old ouid left running');
     const back = await last.invoke('pty:reconnect', [spawned.ptyId]);
     if (!back?.success) fail(`pty:reconnect: ${JSON.stringify(back)}`);
@@ -345,6 +354,10 @@ async function main() {
     const found = fatals();
     if (found.length) fail(`${found.length} FATAL lines:\n${found.slice(0, 5).join('\n')}`);
   }
+
+  say('forget the Linear key');
+  const forgot = await last.invoke('linear:set-credential', ['']);
+  if (!forgot?.success) fail(`linear:set-credential: ${JSON.stringify(forgot)}`);
 
   say('end the terminal and stop ouid, as booting out its job does');
   last.send('pty:kill', [spawned.ptyId]);
@@ -369,7 +382,7 @@ try {
   if (fs.existsSync(ouidLog))
     console.error(`--- ouid.log (tail)\n${fs.readFileSync(ouidLog, 'utf8').split('\n').slice(-20).join('\n')}`);
 } finally {
-  if (job) spawnSync('/bin/launchctl', ['bootout', `gui/${os.userInfo().uid}/${job.label}`]);
+  if (job) spawnSync('/bin/launchctl', ['bootout', `gui/${os.userInfo().uid}/${job}`]);
   feedServer?.kill('SIGTERM');
   const left = leftovers();
   if (left) {

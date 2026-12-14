@@ -220,11 +220,6 @@ export async function runOuid(options: OuidOptions): Promise<void> {
 
 let exitReason = 'unknown: nothing in ouid asked to exit';
 
-/** Why ouid is about to exit by a path that does not pass through its own stop, for the log. */
-export function exitBecause(reason: string): void {
-  exitReason = reason;
-}
-
 let stopOuid: (reason: string) => void = (reason) => {
   process.stderr.write(`ouid exiting before it started: ${reason}\n`);
   process.exit(0);

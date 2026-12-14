@@ -3,7 +3,6 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ensureLocalInstall, uninstallLocal } from '../../../ouid/localInstall';
-import { RESTART_EXIT } from '../../../ouid/main';
 import { connectSocket, type Connection } from '../../../ouid/wire';
 import { ouidSocketPathFor } from '../../../paths';
 import { buildOnce, output, tmpDir } from './ouidProcess';
@@ -26,15 +25,14 @@ function payload(dir: string): string {
   link(path.join(repo, 'node_modules', 'koffi'), 'node_modules/koffi');
   const koffiNative = `@koromix/koffi-${process.platform}-${process.arch}`;
   link(path.join(repo, 'node_modules', koffiNative), `node_modules/${koffiNative}`);
-  const runtime =
-    process.platform === 'darwin' ? 'Ouijit Server.app/Contents/MacOS/Ouijit Server' : 'node/bin/node';
+  const runtime = process.platform === 'darwin' ? 'Ouijit Server.app/Contents/MacOS/Ouijit Server' : 'node/bin/node';
   link(process.execPath, runtime);
   return dir;
 }
 
 /** Run what launchd would, and connect to it. */
 async function launch(program: string[], userData: string) {
-  const child = spawn(program[0], program.slice(1), {
+  const child = spawn(program[0], [...program.slice(1), '--local', `--user-data=${userData}`], {
     env: { ...process.env, OUIJIT_E2E: '1' },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
@@ -63,9 +61,12 @@ describe('local ouid install', () => {
     const installs = path.join(userData, 'ouid', 'install');
 
     const first = await ensureLocalInstall({ userData, payloadDir: shipped, version: '1.0.0' });
-    expect(first).toMatchObject({ version: '1.0.0', upgraded: true, root: fs.realpathSync(path.join(installs, '1.0.0')) });
+    expect(first).toMatchObject({
+      version: '1.0.0',
+      upgraded: true,
+      root: fs.realpathSync(path.join(installs, '1.0.0')),
+    });
     expect(fs.lstatSync(path.join(first.root, 'bin', 'ouijit-holder')).isSymbolicLink()).toBe(false);
-    expect(fs.existsSync(path.join(first.root, 'holder.c'))).toBe(false);
     expect(await ensureLocalInstall({ userData, payloadDir: shipped, version: '1.0.0' })).toMatchObject({
       upgraded: false,
     });
@@ -74,14 +75,19 @@ describe('local ouid install', () => {
     expect(old.connection.hello.version).toBe('1.0.0');
     const project = path.join(root, 'project');
     fs.mkdirSync(project);
-    const spawned = (await old.connection.invoke('pty:spawn', [{ cwd: project, projectPath: project, cols: 80, rows: 24 }])) as {
+    const spawned = (await old.connection.invoke('pty:spawn', [
+      { cwd: project, projectPath: project, cols: 80, rows: 24 },
+    ])) as {
       ptyId: string;
     };
 
     const second = await ensureLocalInstall({ userData, payloadDir: shipped, version: '1.1.0' });
     expect(second).toMatchObject({ version: '1.1.0', upgraded: true, program: first.program });
-    expect(await old.exited).toBe(RESTART_EXIT);
+    expect(old.connection.hello.pid).toBe(old.child.pid);
+    await old.connection.invoke('ouid:stop-for-update', []);
+    expect(await old.exited).toBe(0);
     // Its holder still runs from the old version.
+    expect((await ensureLocalInstall({ userData, payloadDir: shipped, version: '1.1.0' })).upgraded).toBe(false);
     expect(fs.existsSync(path.join(installs, '1.0.0'))).toBe(true);
 
     const next = await launch(second.program, userData);
@@ -109,7 +115,6 @@ describe('local ouid install', () => {
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
     expect(fs.readdirSync(installs).sort()).toEqual(['1.1.0', 'current']);
-    expect(next.connection.hello.pid).toBe(next.child.pid);
 
     await uninstallLocal(userData);
     expect(await next.exited).toBe(0);

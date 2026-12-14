@@ -237,11 +237,8 @@ export interface LaunchTimes {
   connectedAt: number;
 }
 
-/** ouid keeps stopping soon after each start, or has not answered for a while; its output log says why. */
-export interface OuidFailure {
-  reason: 'crashing' | 'unanswered';
-  logPath: string;
-}
+/** ouid has not answered for a while, its output log saying why, or it is a newer Ouijit than the app. */
+export type OuidFailure = { reason: 'unanswered'; logPath: string } | { reason: 'newer'; version: string };
 
 export interface MachineRemoval {
   removed: boolean;
