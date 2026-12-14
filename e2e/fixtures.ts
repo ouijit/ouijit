@@ -116,6 +116,7 @@ export function launchApp(userDataDir: string, env: Record<string, string> = {})
       ...agentEnv,
       OUIJIT_TEST_USER_DATA: userDataDir,
       OUIJIT_E2E: '1',
+      OUIJIT_E2E_OWNER: String(process.pid),
       OUIJIT_E2E_STUB_AGENTS: '1',
       ...env,
     },

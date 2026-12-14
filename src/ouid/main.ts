@@ -57,7 +57,7 @@ export interface OuidOptions {
   resourcesRoot?: string;
   /** What to install on another machine; without one, this ouid reaches none. */
   payload?: Payload;
-  /** A capture run's app: ouid ends everything it runs once that process is gone. */
+  /** A capture run's app or a test runner: ouid ends everything it runs once that process is gone, or when signalled. */
   exitWith?: number;
 }
 
@@ -179,9 +179,13 @@ export async function runOuid(options: OuidOptions): Promise<void> {
       }
     }, 500).unref();
   }
-  process.on('SIGTERM', () => void stop(0));
-  process.on('SIGINT', () => void stop(0));
-  process.on('SIGHUP', () => void stop(0));
+  const signalled = () => {
+    if (options.exitWith) endAllPtys();
+    void stop(0);
+  };
+  process.on('SIGTERM', signalled);
+  process.on('SIGINT', signalled);
+  process.on('SIGHUP', signalled);
 }
 
 function stateFile(): string {

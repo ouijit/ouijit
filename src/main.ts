@@ -103,6 +103,17 @@ function bundledLabel(): string {
   return plist ? plist.slice(0, -'.plist'.length) : OUID_LABEL;
 }
 
+/**
+ * The process a throwaway ouid lives and dies with: a capture run's app, or
+ * the end-to-end runner, which relaunches the app within one test and needs
+ * its terminals to survive that.
+ */
+function ouidOwner(): number | undefined {
+  if (isCaptureMode()) return process.pid;
+  if (process.env.OUIJIT_E2E === '1' && process.env.OUIJIT_E2E_OWNER) return Number(process.env.OUIJIT_E2E_OWNER);
+  return undefined;
+}
+
 /** The binary and arguments that run ouid, for launchd or a detached spawn. */
 function ouidCommand(userData: string, extra: { cliPath?: string; worktreesRoot?: string; resourcesRoot?: string }) {
   const entry =
@@ -119,7 +130,7 @@ function ouidCommand(userData: string, extra: { cliPath?: string; worktreesRoot?
     ...(extra.cliPath ? [`--cli=${extra.cliPath}`] : []),
     ...(extra.worktreesRoot ? [`--worktrees=${extra.worktreesRoot}`] : []),
     ...(extra.resourcesRoot ? [`--resources=${extra.resourcesRoot}`] : []),
-    ...(isCaptureMode() ? [`--exit-with=${process.pid}`] : []),
+    ...(ouidOwner() ? [`--exit-with=${ouidOwner()}`] : []),
   ];
   return { program: process.execPath, args };
 }

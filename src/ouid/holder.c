@@ -54,6 +54,7 @@
 #define EXIT_DRAIN_MS 200
 /* An exited terminal nobody comes back for is given up on after this long. */
 #define ORPHAN_MS (24LL * 60 * 60 * 1000)
+#define SOCKET_CHECK_MS 1000
 
 enum { HELLO = 1, INPUT = 3, RESIZE = 4, SIGNAL_ = 5, RELEASE = 6 };
 enum { WELCOME = 101, TAIL = 102, OUTPUT = 103, EXITED = 106 };
@@ -69,6 +70,8 @@ static int exited, exit_code = -1, exit_signal;
 static long long exited_at, released_at;
 static int master_done, paused;
 static const char *socket_path;
+static dev_t socket_dev;
+static ino_t socket_ino;
 
 static char *outq;
 static size_t outq_len, outq_cap;
@@ -186,6 +189,17 @@ static void signal_group(int sig) {
   if (killpg(child, sig) < 0) kill(child, sig);
   pid_t fg = master >= 0 ? tcgetpgrp(master) : -1;
   if (fg > 0 && fg != child) killpg(fg, sig);
+}
+
+/*
+ * The socket is the only way back to this terminal: once it is deleted, or
+ * another holder's takes its path, no ouid can ever attach again, so the
+ * terminal ends rather than running unseen forever.
+ */
+static int unreachable(void) {
+  struct stat st;
+  if (stat(socket_path, &st) < 0) return errno == ENOENT || errno == ENOTDIR;
+  return st.st_dev != socket_dev || st.st_ino != socket_ino;
 }
 
 static void release_and_exit(void) {
@@ -394,6 +408,11 @@ int main(int argc, char **argv) {
     perror("listen");
     return 1;
   }
+  struct stat bound;
+  if (stat(socket_path, &bound) == 0) {
+    socket_dev = bound.st_dev;
+    socket_ino = bound.st_ino;
+  }
 
   struct winsize ws = {(unsigned short)rows, (unsigned short)cols, 0, 0};
   child = forkpty(&master, NULL, NULL, &ws);
@@ -416,6 +435,7 @@ int main(int argc, char **argv) {
   fcntl(master, F_SETFD, FD_CLOEXEC);
   fcntl(master, F_SETFL, fcntl(master, F_GETFL) | O_NONBLOCK);
 
+  long long next_socket_check = 0;
   for (;;) {
     struct pollfd fds[4];
     int n = 0, i_listener, i_client = -1, i_master = -1, i_sig;
@@ -442,6 +462,17 @@ int main(int argc, char **argv) {
       timeout = 1000;
     }
     if (released_at && !exited) release_and_exit();
+    if (client < 0) {
+      if (now >= next_socket_check) {
+        next_socket_check = now + SOCKET_CHECK_MS;
+        if (unreachable()) {
+          /* A path another holder took is not this one's to unlink. */
+          socket_path = NULL;
+          release_and_exit();
+        }
+      }
+      if (timeout < 0 || timeout > SOCKET_CHECK_MS) timeout = SOCKET_CHECK_MS;
+    }
 
     if (poll(fds, (nfds_t)n, timeout) < 0 && errno != EINTR) break;
 
