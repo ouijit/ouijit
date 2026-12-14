@@ -74,12 +74,13 @@ const PAGE_TAB: PanelTabFixture = {
 };
 /* ─── The standing order: a loop that never finishes ──────────────── */
 
-/* The order plays out where it would in the app: in the chat it was given to.
-   The tasks it follows sit above the composer, each with the passes it has
-   running in the background. Every cycle the five commands run top to bottom:
-   the next GitHub issue becomes a task, and the task furthest along comes
-   back clean, moves to review and gets its draft pull request. Issues keep
-   arriving, so it never ends. */
+/* The order plays out where it would in the app: in the chat it was given to,
+   with the tasks it follows above the composer. A cycle starts with nothing
+   followed and ends there: the issues assigned to you become tasks, each is
+   implemented and then simplified and reviewed until both passes come back
+   clean, they move to review with draft pull requests, and once those are
+   approved they are merged and the tasks are done. Seven commands, top to
+   bottom, then the next batch of issues; they keep arriving, so it never ends. */
 const ISSUES = [
   'Mouse reports are NaN after opening an Ouijit link',
   'Folded hunks reopen when I come back to a diff',
@@ -89,20 +90,18 @@ const ISSUES = [
   'Panels should open split with the terminal',
   'Agent asks cover the wrong terminal card',
 ];
-const SLOTS = 4;
-/* Machinery: five strokes to a cycle, one per command, all the same length, and every part moves on the stroke. */
+/** Issues to a cycle, each its own task. */
+const BATCH = 3;
+/* Machinery: seven strokes to a cycle, one per command, all the same length, and every part moves on the stroke. */
 const STROKE = 1000;
-const TICKS = 5;
+const TICKS = 7;
 /* A part driven home: fast, a hair past, and back. */
 const THUNK = 'cubic-bezier(0.3, 1.45, 0.45, 1)';
 const FIRST_ISSUE = 412;
 const FIRST_TASK = 17;
 const FIRST_PR = 431;
-/* Tasks are counted from the first one followed, which started three cycles before the loop did. */
-const issueOf = (k: number) => ISSUES[(((k + SLOTS) % ISSUES.length) + ISSUES.length) % ISSUES.length];
-const numberOf = (k: number, first: number) => first + k + SLOTS - 1;
 const ASK =
-  'Take each GitHub issue assigned to me and start a task that implements it, then simplifies and reviews its own work until nothing is left. Move it to review and open a draft PR.';
+  'Take each GitHub issue assigned to me and start a task that implements it, then simplifies and reviews its own work until nothing is left. Move it to review and open a draft PR. Once a PR is approved, merge it and move its task to done.';
 const ORDER = 'Implement it. Then /simplify and /code-review until both come back clean.';
 const command = (title: string): ChatStep => ({ tool: 'command', title });
 
@@ -112,43 +111,61 @@ interface Loop {
 }
 const step = (l: Loop): Loop => (l.beat === TICKS - 1 ? { cycle: l.cycle + 1, beat: 0 } : { ...l, beat: l.beat + 1 });
 
-/** The five commands of a cycle: they start issue `cycle` and finish the task three cycles older. */
+/** A cycle's batch: its issues, with the task and pull request each one gets. */
+function batchOf(cycle: number) {
+  return Array.from({ length: BATCH }, (_, n) => {
+    const k = cycle * BATCH + n;
+    return { title: ISSUES[k % ISSUES.length], issue: FIRST_ISSUE + k, task: FIRST_TASK + k, pr: FIRST_PR + k };
+  });
+}
+const span = (numbers: number[]) => `#${numbers[0]}–#${numbers[numbers.length - 1]}`;
+
+/** The seven commands of a cycle. */
 function commandsOf(cycle: number) {
+  const batch = batchOf(cycle);
+  const tasks = batch.map((b) => b.task).join(' ');
   return [
     'gh issue list --assignee @me',
-    `ouijit task create-and-start "#${numberOf(cycle, FIRST_ISSUE)} ${issueOf(cycle)}" --run-hook`,
-    `ouijit chat send T-${numberOf(cycle, FIRST_TASK)} "${ORDER}"`,
-    `ouijit task set-status ${numberOf(cycle - 3, FIRST_TASK)} in_review --run-hook`,
+    `ouijit task create-and-start "#${batch[0].issue} ${batch[0].title}" --run-hook`,
+    `ouijit chat send T-${batch[0].task} "${ORDER}"`,
+    `ouijit task bulk-set-status in_review ${tasks} --run-hook`,
     'gh pr create --draft --fill',
+    `gh pr merge ${batch[0].pr} --squash`,
+    `ouijit task bulk-set-status done ${tasks} --run-hook`,
   ];
 }
 
 /** What a cycle has added to the chat by `beat`. */
 function turnNodes(cycle: number, beat: number): ChatFixtureNode[] {
+  const batch = batchOf(cycle);
   const runs = commandsOf(cycle);
-  const done = cycle - 3;
+  const said = (id: string, text: string): ChatFixtureNode => ({ kind: 'said', id: `${cycle}-${id}`, text });
   const nodes: ChatFixtureNode[] = [];
   if (beat === 0) nodes.push({ kind: 'working', id: `${cycle}-look`, phrase: 'Checking GitHub issues', ms: 2_000 });
-  if (beat >= 1)
-    nodes.push({ kind: 'work', id: `${cycle}-start`, ms: 6_000, steps: runs.slice(0, beat >= 2 ? 3 : 2).map(command) });
+  if (beat >= 1) {
+    const starts = batch.flatMap((b) => [
+      command(`ouijit task create-and-start "#${b.issue} ${b.title}" --run-hook`),
+      ...(beat >= 2 ? [command(`ouijit chat send T-${b.task} "${ORDER}"`)] : []),
+    ]);
+    nodes.push({ kind: 'work', id: `${cycle}-start`, ms: 9_000, steps: [command(runs[0]), ...starts] });
+  }
   if (beat >= 2)
-    nodes.push({
-      kind: 'said',
-      id: `${cycle}-started`,
-      text: `Started **${issueOf(cycle)}** from #${numberOf(cycle, FIRST_ISSUE)}.`,
-    });
+    nodes.push(said('started', `Started ${BATCH} tasks, one for each of ${span(batch.map((b) => b.issue))}.`));
   if (beat >= 3)
     nodes.push({
       kind: 'wake',
       id: `${cycle}-woke`,
-      notes: [{ kind: 'event', text: `${issueOf(done)} finished its turn` }],
+      notes: batch.map((b) => ({ kind: 'event', text: `${b.title} finished its turn` })),
     });
   if (beat >= 4)
-    nodes.push({
-      kind: 'said',
-      id: `${cycle}-done`,
-      text: `**${issueOf(done)}** came back clean after ${3 + (((done % 3) + 3) % 3)} passes. It’s in review, with draft PR #${numberOf(done, FIRST_PR)}.`,
-    });
+    nodes.push(
+      said(
+        'review',
+        `All ${BATCH} came back clean. They’re in review, with draft PRs ${span(batch.map((b) => b.pr))}.`,
+      ),
+    );
+  if (beat >= 5) nodes.push(said('merged', `You approved ${span(batch.map((b) => b.pr))}. Merged all ${BATCH}.`));
+  if (beat >= 6) nodes.push(said('done', `Moved the ${BATCH} tasks to done.`));
   return nodes;
 }
 
@@ -201,24 +218,23 @@ function LoopChat({ loop }: { loop: Loop }) {
     ...(cycle === 0 ? [{ kind: 'user', id: 'ask', text: ASK } as ChatFixtureNode] : turnNodes(cycle - 1, TICKS - 1)),
     ...turnNodes(cycle, beat),
   ];
-  const following: FollowedFixture[] = Array.from({ length: SLOTS }, (_, p) => {
-    /* The latest cycle that refilled this slot. */
-    let k = cycle - ((((cycle - p) % SLOTS) + SLOTS) % SLOTS);
-    if (k === cycle && beat < 1) k -= SLOTS;
-    const since = (cycle - k) * TICKS + beat - 1;
-    const inReview = since >= 3 * TICKS + 2;
-    const background = since < 3 ? 0 : 1 + ((Math.floor(since / 3) + p) % 3);
-    return {
-      kind: 'task',
-      key: `loop-${k}`,
-      name: issueOf(k),
-      project: PROJECT.name,
-      status: inReview ? 'in_review' : 'in_progress',
-      state: inReview ? 'unread' : 'thinking',
-      ...(!inReview && background ? { background, backgroundTurn: true } : {}),
-      usage: { used: Math.min(150_000, 18_000 + Math.max(0, since) * 6_500), window: 200_000 },
-    };
-  });
+  /* Nothing followed until the tasks start, and nothing again once they are done. */
+  const following: FollowedFixture[] =
+    beat < 1 || beat > 5
+      ? []
+      : batchOf(cycle).map((b, n) => {
+          const inReview = beat >= 3;
+          return {
+            kind: 'task',
+            key: `loop-${b.task}`,
+            name: b.title,
+            project: PROJECT.name,
+            status: inReview ? 'in_review' : 'in_progress',
+            state: inReview ? (beat >= 5 ? 'ready' : 'unread') : 'thinking',
+            ...(beat === 2 ? { background: 2 + ((n + cycle) % 2), backgroundTurn: true } : {}),
+            usage: { used: [24_000, 96_000, 118_000, 118_000, 118_000][beat - 1] + n * 9_000, window: 200_000 },
+          };
+        });
   return (
     <div ref={root} className="ct-loop-chat">
       <ChatView
@@ -226,7 +242,7 @@ function LoopChat({ loop }: { loop: Loop }) {
         nodes={nodes}
         following={following}
         followingOpen
-        composer={{ usage: { used: 31_000, window: 200_000 }, busy: beat <= 2 }}
+        composer={{ usage: { used: 31_000, window: 200_000 }, busy: beat !== 2 }}
       />
     </div>
   );
