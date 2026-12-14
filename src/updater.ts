@@ -81,6 +81,13 @@ function askSquirrel(feed: string): void {
  * signed to the running one's designated requirement, and nothing installs
  * before the user picks Restart in a prompt that names the feed.
  */
+let installing = false;
+
+/** Whether this quit is Squirrel's, which replaces the bundle the app runs from. */
+export function installingUpdate(): boolean {
+  return installing;
+}
+
 export async function localFeed(): Promise<string | null> {
   let value = process.env.OUIJIT_UPDATE_FEED;
   if (value === undefined && process.platform === 'darwin') {
@@ -124,7 +131,9 @@ function promptRestart(version: string | null, beforeInstall: () => Promise<bool
     .then(({ response }) => {
       if (response === 0)
         return beforeInstall().then((go) => {
-          if (go) autoUpdater.quitAndInstall();
+          if (!go) return;
+          installing = true;
+          autoUpdater.quitAndInstall();
         });
     })
     .catch((error: unknown) => {

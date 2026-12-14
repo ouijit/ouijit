@@ -24,12 +24,14 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { build as esbuild } from 'esbuild';
 import koffi from 'koffi';
-import { capitalizeAppBundle } from '../src/macAppBundle.ts';
 
 const STAY_UP_MS = 1000 * Number(process.argv.find((arg) => arg.startsWith('--seconds='))?.slice(10) ?? 35);
 const ANSWER_TIMEOUT_MS = 30_000;
 const TERMINAL_OUTPUT = 'ouid-smoke-42';
 const LINEAR_KEY = 'linear:credential';
+const CHAT_CASSETTE = path.join(import.meta.dirname, '..', 'e2e', 'cassettes', 'chat-switching');
+const LIVE_CHATS = 3;
+const APP_UP_MS = 10_000;
 const keychain = !process.argv.includes('--skip-keychain');
 const updateZip = process.argv.find((arg) => arg.startsWith('--update='))?.slice(9);
 
@@ -198,7 +200,14 @@ async function installAndStart(code, build) {
       program: installed.program[0],
       args: [...installed.program.slice(1), '--local', `--user-data=${userData}`],
       logPath: path.join(userData, 'ouid', 'ouid.out.log'),
-      env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: home, USER: os.userInfo().username, TMPDIR: os.tmpdir() },
+      env: {
+        PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+        HOME: home,
+        USER: os.userInfo().username,
+        TMPDIR: os.tmpdir(),
+        // Chats whose agents replay a recording, live across the update.
+        ...(updateZip && { OUIJIT_E2E: '1', OUIJIT_E2E_STUB_AGENTS: '1', OUIJIT_E2E_CHAT: CHAT_CASSETTE }),
+      },
     },
     path.join(userData, 'ouid', 'launchd', `${job}.plist`),
   );
@@ -289,22 +298,92 @@ function shipIt(target, update) {
   execFileSync('codesign', ['--verify', '--deep', '--strict', target]);
 }
 
+/** Chats with agents running, as a user has when they update. */
+async function startChats(client) {
+  say(`start ${LIVE_CHATS} chats`);
+  const ids = [];
+  for (let i = 0; i < LIVE_CHATS; i++) {
+    const snapshot = await client.invoke('homeChat:new', []);
+    await client.invoke('chat:prompt', [snapshot.info.id, { text: `chat ${i}` }, 'auto']);
+    ids.push(snapshot.info.id);
+  }
+  return ids;
+}
+
+async function checkChatsResumed(client, chats) {
+  say('find every chat resumed by the new ouid');
+  await until(
+    'the chats to come back',
+    async () => {
+      const live = (await client.invoke('chat:list-live', [])).map((info) => info.id);
+      return chats.every((id) => live.includes(id));
+    },
+    ANSWER_TIMEOUT_MS,
+  );
+}
+
+function appLogErrors() {
+  const file = path.join(home, 'Library', 'Logs', 'ouijit', 'ouijit.log');
+  if (!fs.existsSync(file)) return [];
+  return fs
+    .readFileSync(file, 'utf8')
+    .split('\n')
+    .filter((line) => line.includes('"level":"error"'));
+}
+
 /**
- * An update lands under the old bundle's lowercase name; the app renames it at
- * launch with this same code, and after that every name macOS shows is Ouijit.
+ * Launches the updated app from where ShipIt put it, under the old lowercase
+ * name, window hidden, against the ouid that just took over with its chats:
+ * it has to stay up without an error, and on quitting rename itself
+ * Ouijit.app, keeping its bundle id and signature.
  */
-function checkAppName(installed) {
-  say('rename the updated app to Ouijit.app, as it does when it starts');
+async function runUpdatedApp(installed, client, chats) {
+  say('launch the updated app');
   if (!fs.readdirSync(path.dirname(installed)).includes('ouijit.app')) fail('ShipIt did not keep the old name');
-  const renamed = capitalizeAppBundle(path.join(installed, 'Contents', 'MacOS', 'Ouijit'));
-  if (!renamed || !fs.readdirSync(path.dirname(installed)).includes('Ouijit.app')) fail('it was not renamed');
+  const executable = path.join(
+    installed,
+    'Contents',
+    'MacOS',
+    plistOf(path.join(installed, 'Contents', 'Info.plist')).CFBundleExecutable,
+  );
+  const app = spawn(executable, [], {
+    env: {
+      PATH: process.env.PATH,
+      HOME: home,
+      USER: os.userInfo().username,
+      TMPDIR: os.tmpdir(),
+      OUIJIT_E2E: '1',
+      OUIJIT_TEST_USER_DATA: userData,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  app.stdout.on('data', (chunk) => (output += chunk));
+  app.stderr.on('data', (chunk) => (output += chunk));
+  const exited = new Promise((resolve) => app.once('exit', (code, signal) => resolve({ code, signal })));
+  const early = await Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve(null), APP_UP_MS))]);
+  if (early) fail(`it exited at launch (${early.code ?? early.signal}):\n${output.slice(-2000)}`);
+  if (!fs.existsSync(path.join(userData, 'e2e-api.json'))) fail('its window never came up');
+  const live = (await client.invoke('chat:list-live', [])).map((info) => info.id);
+  if (!chats.every((id) => live.includes(id))) fail('a chat went away once the app connected');
+  const errors = appLogErrors();
+  if (errors.length) fail(`it logged errors:\n${errors.slice(0, 5).join('\n')}`);
+
+  say('quit the app; it renames itself Ouijit.app');
+  app.kill('SIGTERM');
+  const { code, signal } = await Promise.race([
+    exited,
+    new Promise((resolve) => setTimeout(() => resolve({ code: 'timeout' }), 20_000)),
+  ]);
+  if (code !== 0) fail(`it quit with ${code ?? signal}:\n${output.slice(-2000)}`);
+  const parent = path.dirname(installed);
+  if (!fs.readdirSync(parent).includes('Ouijit.app')) fail(`it was not renamed: ${fs.readdirSync(parent).join(', ')}`);
+  const renamed = path.join(parent, 'Ouijit.app');
   execFileSync('codesign', ['--verify', '--deep', '--strict', renamed]);
   const info = plistOf(path.join(renamed, 'Contents', 'Info.plist'));
-  const shown = [info.CFBundleName, info.CFBundleDisplayName ?? info.CFBundleName];
+  const shown = [info.CFBundleName, info.CFBundleDisplayName ?? info.CFBundleName, info.CFBundleExecutable];
   if (shown.some((name) => name !== 'Ouijit')) fail(`it shows as ${shown.join(', ')}`);
   if (info.CFBundleIdentifier !== 'com.electron.ouijit') fail(`its bundle id is ${info.CFBundleIdentifier}`);
-  if (info.CFBundleExecutable !== 'Ouijit') fail(`its executable is ${info.CFBundleExecutable}`);
-  if (capitalizeAppBundle(path.join(renamed, 'Contents', 'MacOS', 'Ouijit'))) fail('it renamed Ouijit.app again');
   return renamed;
 }
 
@@ -396,6 +475,8 @@ async function main() {
   client.send('pty:write', [spawned.ptyId, 'echo reconnected-$((6*7))\r']);
   await until('the terminal to print after reconnecting', printed(client, spawned.ptyId, 'reconnected-42'), 15_000);
 
+  const chats = updateZip ? await startChats(client) : [];
+
   say('keep a Linear key in the Keychain and read it back');
   if (keychain && !(await client.invoke('linear:adopt-key', [LINEAR_KEY, 'ouid-smoke-secret'])).adopted)
     fail('ouid could not keep a key in the Keychain without asking');
@@ -413,7 +494,6 @@ async function main() {
   if (updateZip) {
     const update = await fetchUpdate();
     shipIt(app, update);
-    app = checkAppName(app);
     say('stop ouid once its chats finish, as the app does for a newer one');
     // ouid may exit before it answers.
     await last.invoke('ouid:stop-for-update', []).catch(() => undefined);
@@ -442,6 +522,8 @@ async function main() {
     await until('the terminal to print after the update', printed(last, spawned.ptyId, 'after-update-42'), 15_000);
     const found = fatals();
     if (found.length) fail(`${found.length} FATAL lines:\n${found.slice(0, 5).join('\n')}`);
+    await checkChatsResumed(last, chats);
+    app = await runUpdatedApp(app, last, chats);
   }
 
   say('forget the Linear key');

@@ -9,7 +9,7 @@ import started from 'electron-squirrel-startup';
 import log from './log';
 import { setLogger, type Logger } from './logger';
 import { getOuidDir, getOuidSocketPath, setUserDataPath } from './paths';
-import { initUpdater, cleanupUpdater, checkForUpdatesNow } from './updater';
+import { initUpdater, cleanupUpdater, checkForUpdatesNow, installingUpdate } from './updater';
 import { waitForChatsBeforeRestart } from './restartWait';
 import { hasFullDiskAccess, privacySettingsUrl } from './fullDiskAccess';
 import { QUIT_SHEET_KEY, startSessionMenus, totals } from './sessionMenus';
@@ -204,13 +204,6 @@ function startApp(): void {
   process.stderr?.on?.('error', () => {});
 
   const { userData, worktreesRoot } = resolveUserData();
-  if (process.platform === 'darwin' && app.isPackaged) {
-    const renamed = capitalizeAppBundle(process.execPath);
-    if (renamed) {
-      registerWithLaunchServices(renamed);
-      appLog.info('renamed the app to Ouijit.app', { path: renamed });
-    }
-  }
   setUserDataPath(userData);
 
   const cliPath = app.isPackaged
@@ -881,6 +874,14 @@ function startApp(): void {
 
   app.on('will-quit', () => {
     appLog.info('app quitting');
+    // Renaming the bundle while the app starts crashes it; ShipIt puts an update back under the old name.
+    if (process.platform === 'darwin' && app.isPackaged && !installingUpdate()) {
+      const renamed = capitalizeAppBundle(process.execPath);
+      if (renamed) {
+        registerWithLaunchServices(renamed);
+        appLog.info('renamed the app to Ouijit.app', { path: renamed });
+      }
+    }
     cleanupUpdater();
     client.close();
   });
