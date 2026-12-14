@@ -1113,10 +1113,6 @@
   transform: translateY(var(--my, 0));
 }
 
-.ct-phrase-runs--live.is-home .ct-run-marker {
-  opacity: 0.3;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .ct-run-marker {
     transition:

@@ -90,9 +90,9 @@ const ISSUES = [
   'Agent asks cover the wrong terminal card',
 ];
 const SLOTS = 4;
-/* Machinery: six strokes to a cycle, all the same length, and every part moves on the stroke. */
+/* Machinery: five strokes to a cycle, one per command, all the same length, and every part moves on the stroke. */
 const STROKE = 1000;
-const TICKS = 6;
+const TICKS = 5;
 /* A part driven home: fast, a hair past, and back. */
 const THUNK = 'cubic-bezier(0.3, 1.45, 0.45, 1)';
 const FIRST_ISSUE = 412;
@@ -128,22 +128,22 @@ function turnNodes(cycle: number, beat: number): ChatFixtureNode[] {
   const runs = commandsOf(cycle);
   const done = cycle - 3;
   const nodes: ChatFixtureNode[] = [];
-  if (beat === 1) nodes.push({ kind: 'working', id: `${cycle}-look`, phrase: 'Checking GitHub issues', ms: 2_000 });
+  if (beat === 0) nodes.push({ kind: 'working', id: `${cycle}-look`, phrase: 'Checking GitHub issues', ms: 2_000 });
+  if (beat >= 1)
+    nodes.push({ kind: 'work', id: `${cycle}-start`, ms: 6_000, steps: runs.slice(0, beat >= 2 ? 3 : 2).map(command) });
   if (beat >= 2)
-    nodes.push({ kind: 'work', id: `${cycle}-start`, ms: 6_000, steps: runs.slice(0, beat >= 3 ? 3 : 2).map(command) });
-  if (beat >= 3)
     nodes.push({
       kind: 'said',
       id: `${cycle}-started`,
       text: `Started **${issueOf(cycle)}** from #${numberOf(cycle, FIRST_ISSUE)}.`,
     });
-  if (beat >= 4)
+  if (beat >= 3)
     nodes.push({
       kind: 'wake',
       id: `${cycle}-woke`,
       notes: [{ kind: 'event', text: `${issueOf(done)} finished its turn` }],
     });
-  if (beat >= 5)
+  if (beat >= 4)
     nodes.push({
       kind: 'said',
       id: `${cycle}-done`,
@@ -204,8 +204,8 @@ function LoopChat({ loop }: { loop: Loop }) {
   const following: FollowedFixture[] = Array.from({ length: SLOTS }, (_, p) => {
     /* The latest cycle that refilled this slot. */
     let k = cycle - ((((cycle - p) % SLOTS) + SLOTS) % SLOTS);
-    if (k === cycle && beat < 2) k -= SLOTS;
-    const since = (cycle - k) * TICKS + beat - 2;
+    if (k === cycle && beat < 1) k -= SLOTS;
+    const since = (cycle - k) * TICKS + beat - 1;
     const inReview = since >= 3 * TICKS + 2;
     const background = since < 3 ? 0 : 1 + ((Math.floor(since / 3) + p) % 3);
     return {
@@ -226,7 +226,7 @@ function LoopChat({ loop }: { loop: Loop }) {
         nodes={nodes}
         following={following}
         followingOpen
-        composer={{ usage: { used: 31_000, window: 200_000 }, busy: beat >= 1 && beat <= 3 }}
+        composer={{ usage: { used: 31_000, window: 200_000 }, busy: beat <= 2 }}
       />
     </div>
   );
@@ -239,7 +239,7 @@ function LoopPhrase({ seen, i }: { seen: boolean; i: number }) {
   const runs = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = runs.current;
-    const line = el?.querySelectorAll<HTMLElement>('code')[Math.max(0, loop.beat - 1)];
+    const line = el?.querySelectorAll<HTMLElement>('code')[loop.beat];
     if (!el || !line) return;
     el.style.setProperty('--my', `${line.offsetTop}px`);
     el.style.setProperty('--mh', `${line.offsetHeight}px`);
@@ -247,10 +247,10 @@ function LoopPhrase({ seen, i }: { seen: boolean; i: number }) {
   return (
     <div ref={row} className="ct-phrase" style={{ '--i': i } as CSSProperties}>
       <p className="ct-phrase-say">{ASK}</p>
-      <div ref={runs} className={`ct-phrase-runs ct-phrase-runs--live${loop.beat === 0 ? ' is-home' : ''}`}>
+      <div ref={runs} className="ct-phrase-runs ct-phrase-runs--live">
         <i className="ct-run-marker" aria-hidden="true" />
         {commandsOf(loop.cycle).map((line, k) => (
-          <code key={k} className={k === loop.beat - 1 ? 'is-on' : undefined}>
+          <code key={k} className={k === loop.beat ? 'is-on' : undefined}>
             {line}
           </code>
         ))}
