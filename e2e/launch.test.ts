@@ -192,8 +192,8 @@ test('launch: the app is shown as soon as ouid answers, its terminals, chats and
   } finally {
     await app.close().catch(() => undefined);
     await endOuid(userData);
-    // The machine's ouid outlives the app's, as it would on a real machine.
-    spawnSync('pkill', ['-f', '--', `${remoteHome}/.ouijit/ouid/ouid.cjs`]);
+    // The machine's ouid and its terminals' holders outlive the app's, as they would on a real machine.
+    spawnSync('pkill', ['-f', '--', remoteHome]);
     for (const repo of repos) repo.cleanup();
     fs.rmSync(root, { recursive: true, force: true });
   }

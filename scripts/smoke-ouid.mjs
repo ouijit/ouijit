@@ -115,6 +115,10 @@ function connect() {
     let hello = null;
     socket.setEncoding('utf8');
     socket.once('error', reject);
+    socket.on('close', () => {
+      for (const { failed } of pending.values()) failed(new Error('ouid closed the connection'));
+      pending.clear();
+    });
     socket.on('data', (chunk) => {
       const lines = (partial + chunk).split('\n');
       partial = lines.pop();
@@ -334,7 +338,8 @@ async function main() {
     const update = await fetchUpdate();
     shipIt(app, update);
     say('stop ouid once its chats finish, as the app does for a newer one');
-    await last.invoke('ouid:stop-for-update', []);
+    // ouid may exit before it answers.
+    await last.invoke('ouid:stop-for-update', []).catch(() => undefined);
     await until(
       'the old ouid to go',
       async () =>
