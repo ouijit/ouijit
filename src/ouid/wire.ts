@@ -5,8 +5,11 @@ import type { Duplex } from 'node:stream';
 /**
  * ouid's socket protocol: one JSON message per line, both ways.
  *
- *   client: {"id":1,"call":"<channel>","args":[...]}  → server: {"id":1,"ok":<value>} | {"id":1,"error":"..."}
+ *   client: {"id":1,"call":"<channel>","args":[...],"rid":"<uuid>"}  → server: {"id":1,"ok":<value>} | {"id":1,"error":"..."}
  *   client: {"send":"<channel>","args":[...]}          (no reply)
+ *
+ * `rid`, optional, names one call across the connections a client retries it
+ * on; an ouid answers a repeat with the first run's result rather than run it again.
  *   server: {"push":"<channel>","args":[...]}
  *   server, first: {"hello":Hello}
  *
@@ -35,7 +38,7 @@ export interface Hello {
 }
 
 export type Message =
-  | { id: number; call: string; args: unknown[] }
+  | { id: number; call: string; args: unknown[]; rid?: string }
   | { send: string; args: unknown[] }
   | { id: number; ok: unknown }
   | { id: number; error: string }
@@ -87,9 +90,15 @@ export class LineReader extends EventEmitter<{ message: [Message] }> {
   }
 }
 
+export class ConnectionLost extends Error {
+  constructor() {
+    super('Lost the connection to ouid');
+  }
+}
+
 export interface Connection {
   hello: Hello;
-  invoke(channel: string, args: unknown[]): Promise<unknown>;
+  invoke(channel: string, args: unknown[], rid?: string): Promise<unknown>;
   send(channel: string, args: unknown[]): void;
   onPush(listener: (channel: string, args: unknown[]) => void): () => void;
   onClose(listener: () => void): void;
@@ -118,7 +127,7 @@ export function connect(
       if (closed) return;
       closed = true;
       clearTimeout(timer);
-      for (const { reject } of pending.values()) reject(new Error('Lost the connection to ouid'));
+      for (const { reject } of pending.values()) reject(new ConnectionLost());
       pending.clear();
       for (const listener of closeListeners) listener();
       (input as Duplex).destroy?.();
@@ -136,12 +145,12 @@ export function connect(
         clearTimeout(timer);
         resolve({
           hello: message.hello,
-          invoke(channel, args) {
-            if (closed) return Promise.reject(new Error('Lost the connection to ouid'));
+          invoke(channel, args, rid) {
+            if (closed) return Promise.reject(new ConnectionLost());
             const id = nextId++;
             return new Promise((resolve, reject) => {
               pending.set(id, { resolve, reject });
-              output.write(encode({ id, call: channel, args }));
+              output.write(encode(rid ? { id, call: channel, args, rid } : { id, call: channel, args }));
             });
           },
           send(channel, args) {

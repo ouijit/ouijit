@@ -163,9 +163,11 @@ export async function runOuid(options: OuidOptions): Promise<void> {
   const recovery = recover(envLoaded);
   const recovered = recovery.all;
   holdApiUntil(recovered);
+  let stopping = false;
   const serve: ServeOptions = {
     version: options.version,
     draining: isDraining,
+    closing: () => stopping,
     ...routes,
     route: async (channel, args) => {
       if (ANSWERED_ONCE_TERMINALS_ARE_BACK.has(channel)) await recovery.terminals;
@@ -186,7 +188,6 @@ export async function runOuid(options: OuidOptions): Promise<void> {
     void syncMachines();
   }
 
-  let stopping = false;
   process.on('exit', (code) => log.info('exited', { code, reason: exitReason }));
   const stop = async (code: number, reason: string) => {
     if (stopping) return;
