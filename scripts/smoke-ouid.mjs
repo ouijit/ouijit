@@ -336,7 +336,7 @@ function appLogErrors() {
  * it has to stay up without an error, and on quitting rename itself
  * Ouijit.app, keeping its bundle id and signature.
  */
-async function runUpdatedApp(installed, client, chats) {
+async function runUpdatedApp(installed, chats) {
   say('launch the updated app');
   if (!fs.readdirSync(path.dirname(installed)).includes('ouijit.app')) fail('ShipIt did not keep the old name');
   const executable = path.join(
@@ -352,6 +352,8 @@ async function runUpdatedApp(installed, client, chats) {
       USER: os.userInfo().username,
       TMPDIR: os.tmpdir(),
       OUIJIT_E2E: '1',
+      OUIJIT_E2E_STUB_AGENTS: '1',
+      OUIJIT_E2E_CHAT: CHAT_CASSETTE,
       OUIJIT_TEST_USER_DATA: userData,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -363,8 +365,10 @@ async function runUpdatedApp(installed, client, chats) {
   const early = await Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve(null), APP_UP_MS))]);
   if (early) fail(`it exited at launch (${early.code ?? early.signal}):\n${output.slice(-2000)}`);
   if (!fs.existsSync(path.join(userData, 'e2e-api.json'))) fail('its window never came up');
-  const live = (await client.invoke('chat:list-live', [])).map((info) => info.id);
-  if (!chats.every((id) => live.includes(id))) fail('a chat went away once the app connected');
+  // The app starts ouid again as its own job, which resumes the chats.
+  const client = await until('an answer on its socket', () => connect(), ANSWER_TIMEOUT_MS);
+  await checkChatsResumed(client, chats);
+  client.close();
   const errors = appLogErrors();
   if (errors.length) fail(`it logged errors:\n${errors.slice(0, 5).join('\n')}`);
 
@@ -522,7 +526,9 @@ async function main() {
     const found = fatals();
     if (found.length) fail(`${found.length} FATAL lines:\n${found.slice(0, 5).join('\n')}`);
     await checkChatsResumed(last, chats);
-    app = await runUpdatedApp(app, last, chats);
+    app = await runUpdatedApp(app, chats);
+    last.close();
+    last = await until('an answer on its socket', () => connect(), ANSWER_TIMEOUT_MS);
   }
 
   say('forget the Linear key');

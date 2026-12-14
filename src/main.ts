@@ -97,6 +97,17 @@ function ouidOwner(): number | undefined {
   return undefined;
 }
 
+/** launchd starts a job with none of the app's environment, so a test's stand-in agents have to be handed on. */
+function e2eJobEnv(): Record<string, string> {
+  const keys = ['PATH', 'HOME', 'USER', 'TMPDIR', 'ZDOTDIR'];
+  return Object.fromEntries(
+    Object.entries(process.env).filter(
+      (entry): entry is [string, string] =>
+        entry[1] !== undefined && (keys.includes(entry[0]) || entry[0].startsWith('OUIJIT_E2E')),
+    ),
+  );
+}
+
 function ouidArgs(userData: string, extra: { cliPath?: string; worktreesRoot?: string; resourcesRoot?: string }) {
   return [
     '--local',
@@ -231,7 +242,7 @@ function startApp(): void {
 
   async function jobSpec(): Promise<LaunchSpec> {
     const [program, ...rest] = (await install()).program;
-    return { program, args: [...rest, ...args], logPath };
+    return { program, args: [...rest, ...args], logPath, ...(process.env.OUIJIT_E2E === '1' && { env: e2eJobEnv() }) };
   }
 
   /**
