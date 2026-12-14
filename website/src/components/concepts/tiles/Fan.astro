@@ -116,15 +116,15 @@ for (let r = 0; r < ROWS; r++) {
 
   /* Sources start tasks: a streak runs from a source to an agent, then on to
      a dot. While the fan fills, each streak is timed to land as its dot first
-     appears, so it reads as what started that task. Once the field is full, an
-     occasional streak sends a settled task back to work. Busy while the fan fills, calm once
-     it has settled. */
+     appears, so it reads as what started that task. Once most of the field has
+     settled, streaks keep coming and each sends a settled task back to work. */
   const BUSY_UNTIL = 5200;
   const CALM_FROM = 9000;
   const BUSY_GAP = [260, 220];
-  const CALM_GAP = [4000, 2500];
-  const BUSY_FLYING = 3;
-  const CALM_FLYING = 1;
+  const CALM_GAP = [200, 220];
+  const MAX_FLYING = 5;
+  /* Settled tasks are sent back to work once this share of the field is settled. */
+  const MAJORITY = 0.5;
   /* How far ahead of a dot's arrival its streak is planned, in ms. */
   const LEAD = [1500, 2100];
   const HOP = 260;
@@ -147,18 +147,18 @@ for (let r = 0; r < ROWS; r++) {
     return { x: r.left + r.width / 2 - origin.left, y: r.top + r.height / 2 - origin.top };
   }
 
-  /* A kicked task takes its time: a longer setup and a long think, its own
-     each kick, then its animations restart from the moment it first arrived
-     so the CSS sequence plays again with these timings. */
-  const KICK_SETUP = [0.9, 0.3];
+  /* A kicked task goes straight back to thinking, for a long think of its
+     own each kick: its animations restart at the moment setup would have
+     ended, so the CSS sequence plays again from there with these timings. */
+  const ARRIVE = 0.3;
   const KICK_THINK = [3, 3];
 
   function restart(dot: HTMLElement, at: number, random: () => number): number {
-    const setup = KICK_SETUP[0] + random() * KICK_SETUP[1];
     const think = KICK_THINK[0] + random() * KICK_THINK[1];
-    dot.style.setProperty('--setup', `${setup.toFixed(2)}s`);
-    dot.style.setProperty('--spins', `${Math.ceil(setup / 0.8)}`);
-    for (const [k, v] of timing(at, setup, think)) dot.style.setProperty(k, v);
+    const from = at + ARRIVE;
+    dot.style.setProperty('--setup', '0s');
+    dot.style.setProperty('--spins', '0');
+    for (const [k, v] of timing(from, 0, think)) dot.style.setProperty(k, v);
     /* Finished animations that don't fill (the ring's spin, the spinner's
        orbits) are no longer in getAnimations(), so they would sit still on a
        second run. Drop every animation and let the CSS make them afresh. */
@@ -167,8 +167,8 @@ for (let r = 0; r < ROWS; r++) {
     dot.classList.remove('is-reset');
     getComputedStyle(dot).opacity;
     const now = document.timeline.currentTime as number;
-    for (const a of dot.getAnimations({ subtree: true })) a.startTime = now - at * 1000;
-    return (setup + think + 0.4) * 1000;
+    for (const a of dot.getAnimations({ subtree: true })) a.startTime = now - from * 1000;
+    return (think + 0.4) * 1000;
   }
 
   function fly(stage: HTMLElement, from: Element, dot: HTMLElement, landed: () => void) {
@@ -220,30 +220,32 @@ for (let r = 0; r < ROWS; r++) {
     /* Targeted or still working through a kick: not picked again until settled. */
     const busyDots = new Set<HTMLElement>();
 
-    /* From quick succession while the field fills to the calm cadence, eased between. */
+    /* From quick succession while the field fills to the steady cadence, eased between. */
     const pace = (elapsed: number) => {
       const k = Math.min(1, Math.max(0, (elapsed - BUSY_UNTIL) / (CALM_FROM - BUSY_UNTIL)));
       const ease = k * k * (3 - 2 * k);
       const lerp = (i: number) => BUSY_GAP[i] + (CALM_GAP[i] - BUSY_GAP[i]) * ease;
-      return { gap: lerp(0) + random() * lerp(1), busy: k < 0.5 };
+      return lerp(0) + random() * lerp(1);
     };
 
     const kick = () => {
       const elapsed = performance.now() - playingSince;
-      const { gap, busy } = pace(elapsed);
+      const gap = pace(elapsed);
       const due = (d: HTMLElement) => arrivals.get(d)! * 1000 - elapsed;
-      /* Filling: dots about to arrive. Full: settled ones. */
+      /* Filling: dots about to arrive. Mostly settled: settled ones too. */
       const arriving = dots.filter((d) => {
         if (busyDots.has(d)) return false;
         const t = due(d);
         return t >= LEAD[0] && t <= LEAD[1] && d.offsetParent !== null;
       });
-      const pool = arriving.length
-        ? arriving
-        : busy
-          ? []
-          : dots.filter((d) => !busyDots.has(d) && !/ct-fan-stay/.test(d.className) && settled(d));
-      if (pool.length && flying < (busy ? BUSY_FLYING : CALM_FLYING)) {
+      const inView = dots.filter((d) => d.offsetParent !== null);
+      const done = inView.filter(settled);
+      const idle =
+        done.length >= inView.length * MAJORITY
+          ? done.filter((d) => !busyDots.has(d) && !/ct-fan-stay/.test(d.className))
+          : [];
+      const pool = arriving.length && (!idle.length || random() < 0.5) ? arriving : idle;
+      if (pool.length && flying < MAX_FLYING) {
         let s = Math.floor(random() * sources.length);
         if (s === last) s = (s + 1 + Math.floor(random() * (sources.length - 1))) % sources.length;
         last = s;
