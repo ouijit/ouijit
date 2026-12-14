@@ -89,22 +89,17 @@ function SheetFile({ file, tokens }: { file: DiffFile; tokens?: SheetToken[][][]
 }
 
 /** The lens the sheet is read through, and the parts it made of the change. */
-const LENS_NAME = 'Decision first';
+const LENS_NAME = 'Riskiest first';
 const PARTS: { title: string; summary: string; files: number[] }[] = [
   {
-    title: 'The decision',
-    summary: 'A start that finds the task already has a terminal stops there, so two starts open one.',
+    title: 'Read closely',
+    summary: 'The guard that stops a second start. It sits in a hotspot: 47 commits this year, nested six deep.',
     files: [0],
   },
   {
-    title: 'The test that reproduces it',
-    summary: 'Starts a task from the CLI while the board is starting it, and expects a single terminal.',
+    title: 'Safe to skim',
+    summary: 'A new test that reproduces the race. It adds one case and changes no existing ones.',
     files: [1],
-  },
-  {
-    title: 'Mechanical churn',
-    summary: 'Log lines and test setup the fix dragged along.',
-    files: [0, 1],
   },
 ];
 
