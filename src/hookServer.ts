@@ -493,7 +493,8 @@ sends them.
 A task made from a pull request carries its number:
 ouijit task current | jq .githubPrNumber
 
-ouijit pr list                                # → open PRs, grouped review/yours/others
+ouijit pr list                                # → open PRs, grouped review/yours/others, with total and truncated
+ouijit pr list --state merged --limit 200     # --state open|closed|merged|all (closed includes merged); --limit up to 1000, default 50
 ouijit pr view <number>                       # → one PR with threads, timeline, checks
 ouijit pr link <number> --task <n>            # link a PR to a task
 
@@ -532,7 +533,12 @@ A task linked to an issue carries it:
 ouijit task current | jq .githubIssueNumber      # GitHub
 ouijit task current | jq .linearIssueIdentifier  # Linear
 
+ouijit issue list [--state open|closed|all] [--limit <n>]  # → {total, truncated, issues}: GitHub issues, newest activity first; default 30
+ouijit issue view <number>                    # → one GitHub issue with its comments
 ouijit issue link <issue> --task <n>          # a GitHub issue number, or a Linear identifier like ENG-214
+
+A list that stopped short says so: truncated is true, and stderr says how many of
+the total it holds. Raise --limit to get the rest.
 
 ## Linear Issues
 ouijit linear list                            # → this project's issues, in the panel's groups

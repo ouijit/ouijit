@@ -74,6 +74,8 @@ import { beginTask, setTaskStatusWithHooks, getTasksWithWorkspaces, getTaskWithW
 import {
   getAvailability as getGithubAvailability,
   getInbox as getGithubInbox,
+  getIssue as getGithubIssue,
+  listIssues as listGithubIssues,
   getPullRequest as getGithubPullRequest,
   linkTaskToPr as linkGithubTaskToPr,
   linkTaskToIssue as linkGithubTaskToIssue,
@@ -84,6 +86,7 @@ import {
   setPullRequestLens,
   clearPullRequestLens,
 } from '../github/service';
+import { ISSUE_STATES, PR_LIST_LIMIT, PR_STATES } from '../github/api';
 import {
   getIssues as getLinearIssues,
   getIssue as getLinearIssue,
@@ -781,6 +784,34 @@ function route(
 
 function prNumber(r: ParsedRequest): number {
   return requireInt(r.segments[1], 'Pull request number');
+}
+
+async function requireGithub(project: string): Promise<string> {
+  const availability = await getGithubAvailability(project);
+  if (!availability.available) {
+    throw new HttpError(400, availability.message ?? 'GitHub is not enabled for this project');
+  }
+  return project;
+}
+
+const MAX_LIST_LIMIT = 1000;
+const ISSUE_LIST_DEFAULT = 30;
+
+function listLimit(r: ParsedRequest, fallback: number): number {
+  const raw = r.query.get('limit');
+  if (raw == null) return fallback;
+  const limit = Number(raw);
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIST_LIMIT)
+    throw new HttpError(400, `--limit must be between 1 and ${MAX_LIST_LIMIT}`);
+  return limit;
+}
+
+function listState(r: ParsedRequest, states: Record<string, readonly string[]>): readonly string[] {
+  const state = r.query.get('state') ?? 'open';
+  if (!Object.hasOwn(states, state)) {
+    throw new HttpError(400, `--state must be one of ${Object.keys(states).join(', ')}`);
+  }
+  return states[state];
 }
 
 /** A Linear issue id or identifier — `ENG-123` reads either way. */
@@ -2008,12 +2039,13 @@ const routes: Route[] = [
     'GET',
     'pulls',
     async (r) => {
-      const project = requireProject(r.query);
-      const availability = await getGithubAvailability(project);
-      if (!availability.available) {
-        throw new HttpError(400, availability.message ?? 'GitHub is not enabled for this project');
-      }
-      return getGithubInbox(project);
+      const project = await requireGithub(requireProject(r.query));
+      const inbox = await getGithubInbox(project, undefined, {
+        states: listState(r, PR_STATES),
+        limit: listLimit(r, PR_LIST_LIMIT),
+      });
+      const shown = inbox.needsReview.length + inbox.mine.length + inbox.others.length;
+      return { ...inbox, truncated: shown < inbox.total };
     },
     false,
     READ,
@@ -2035,6 +2067,30 @@ const routes: Route[] = [
     },
     true,
     OWN_TASK,
+  ),
+
+  route(
+    'GET',
+    'issues',
+    async (r) => {
+      const { issues, total } = await listGithubIssues(
+        await requireGithub(requireProject(r.query)),
+        listState(r, ISSUE_STATES),
+        listLimit(r, ISSUE_LIST_DEFAULT),
+      );
+      return { total, truncated: issues.length < total, issues };
+    },
+    false,
+    READ,
+  ),
+
+  route(
+    'GET',
+    'issues/:issue',
+    async (r) =>
+      getGithubIssue(await requireGithub(requireProject(r.query)), requireInt(r.segments[1], 'Issue number')),
+    false,
+    READ,
   ),
 
   route(

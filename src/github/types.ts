@@ -266,8 +266,10 @@ export interface PullRequestInbox {
   needsReview: PullRequestSummary[];
   mine: PullRequestSummary[];
   others: PullRequestSummary[];
-  /** The cursor for the next page of open pull requests, or null when this is all of them. */
+  /** The cursor for the next page, or null when this is all of them. */
   next: string | null;
+  /** Every pull request in the listed states, fetched or not. */
+  total: number;
 }
 
 /** A locally-stored review comment that has not been submitted to GitHub yet. */
