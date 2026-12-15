@@ -13,6 +13,8 @@ const START_AFTER_MS = 3000;
 const MAX_QUEUED_SENDS = 1000;
 /** Calls to the ouid running now: one that lost its connection may have stopped it, and must not stop the next. */
 const THIS_OUID_ONLY = new Set(['ouid:stop-for-update', 'ouid:restart', 'ouid:shutdown', 'ouid:cancel-restart']);
+/** Asks ouid to exit for good: launchd does not start it again, so the next is started as soon as it goes. */
+const EXITS_FOR_GOOD = 'ouid:stop-for-update';
 
 /**
  * The app's line to ouid. It starts ouid when there is none, follows it across
@@ -28,6 +30,8 @@ export class OuidClient {
   private closed = false;
   private connectedOnce = false;
   private lastStart = 0;
+  private readonly leaving = new Set<number>();
+  private lost: Hello | null = null;
   /** When this app first had to start ouid, or null while it has found one running. */
   firstStartAt: number | null = null;
   /** An ouid `accepts` turned away; the client neither talks to it nor starts another while it is there. */
@@ -87,6 +91,7 @@ export class OuidClient {
     const deadline = Date.now() + this.callWaitMs;
     for (;;) {
       const connection = await this.ready(deadline);
+      if (channel === EXITS_FOR_GOOD) this.leaving.add(connection.hello.pid);
       try {
         return await connection.invoke(channel, args, rid);
       } catch (error) {
@@ -127,9 +132,13 @@ export class OuidClient {
           this.adopt(connection);
           return;
         } catch {
-          // Before the first connection none is coming back, so it starts at once; after one, launchd may be restarting it.
+          // One asked to exit for good is not coming back, so its successor starts at once, however recently the
+          // last one did. Before the first connection none is coming back either; after any other, launchd may be
+          // restarting it.
+          const left = !!this.lost && this.leaving.has(this.lost.pid);
           const startAfter = this.connectedOnce ? START_AFTER_MS : 0;
-          if (Date.now() - since >= startAfter && Date.now() - this.lastStart > 10_000) {
+          if (left || (Date.now() - since >= startAfter && Date.now() - this.lastStart > 10_000)) {
+            this.lost = null;
             this.lastStart = Date.now();
             this.firstStartAt ??= this.lastStart;
             clientLog.info('starting ouid');
@@ -157,6 +166,7 @@ export class OuidClient {
     connection.onClose(() => {
       if (this.connection !== connection) return;
       this.connection = null;
+      this.lost = connection.hello;
       clientLog.info('lost ouid; reconnecting');
       void this.reconnect();
     });

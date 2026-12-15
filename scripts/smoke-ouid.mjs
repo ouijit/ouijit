@@ -35,6 +35,8 @@ const LINEAR_KEY = 'linear:credential';
 const CHAT_CASSETTE = path.join(import.meta.dirname, '..', 'e2e', 'cassettes', 'chat-switching');
 const LIVE_CHATS = 3;
 const APP_UP_MS = 10_000;
+/** From the updated app losing the older ouid it replaces to answering on the new one: starting ouid takes about half. */
+const SWAP_BUDGET_MS = 2500;
 const keychain = !process.argv.includes('--skip-keychain');
 const updateZip = process.argv.find((arg) => arg.startsWith('--update='))?.slice(9);
 
@@ -324,13 +326,33 @@ async function checkChatsResumed(client, chats) {
   );
 }
 
-function appLogErrors() {
+function appLog() {
   const file = path.join(home, 'Library', 'Logs', 'ouijit', 'ouijit.log');
-  if (!fs.existsSync(file)) return [];
-  return fs
-    .readFileSync(file, 'utf8')
-    .split('\n')
-    .filter((line) => line.includes('"level":"error"'));
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n') : [];
+}
+
+function appLogErrors() {
+  return appLog().filter((line) => line.includes('"level":"error"'));
+}
+
+/** It replaced the ouid running older than itself, and was talking to the new one within the budget. */
+function checkUpdateLaunch() {
+  say(`find it replaced the older ouid within ${SWAP_BUDGET_MS / 1000}s`);
+  const lines = appLog().flatMap((line) => {
+    try {
+      return [JSON.parse(line)];
+    } catch {
+      return [];
+    }
+  });
+  const asked = lines.findIndex((line) => line.msg?.startsWith('ouid is older than the app'));
+  if (asked < 0) fail('it never replaced the older ouid');
+  const lost = lines.findIndex((line, i) => i > asked && line.msg === 'lost ouid; reconnecting');
+  const back = lines.findIndex((line, i) => i > lost && line.msg === 'connected to ouid');
+  if (lost < 0 || back < 0) fail('it never connected to the ouid it started');
+  const swap = Date.parse(lines[back].ts) - Date.parse(lines[lost].ts);
+  console.log(`smoke-ouid: talking to the new ouid ${swap} ms after the old one went`);
+  if (swap > SWAP_BUDGET_MS) fail(`the swap took ${swap} ms, over ${SWAP_BUDGET_MS}`);
 }
 
 /**
@@ -372,6 +394,7 @@ async function runUpdatedApp(installed, chats, pin) {
   client.close();
   const errors = appLogErrors();
   if (errors.length) fail(`it logged errors:\n${errors.slice(0, 5).join('\n')}`);
+  checkUpdateLaunch();
 
   say('quit the app, which leaves its bundle as it is');
   app.kill('SIGTERM');

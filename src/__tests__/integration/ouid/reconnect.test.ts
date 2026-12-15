@@ -31,7 +31,11 @@ describe('the app’s calls to ouid', () => {
     const userData = path.join(root, 'data');
     running.push(await startOuid(userData));
     const latest = () => running.at(-1)!;
-    const client = new OuidClient(getOuidSocketPath(), async () => void running.push(await startOuid(userData)));
+    let startedAt = 0;
+    const client = new OuidClient(getOuidSocketPath(), async () => {
+      startedAt = Date.now();
+      running.push(await startOuid(userData));
+    });
     clients.push(client);
     const status = () => client.invoke('ouid:status', []) as Promise<{ pid: number }>;
     const first = latest();
@@ -49,7 +53,9 @@ describe('the app’s calls to ouid', () => {
     expect(second.map((s) => s.pid)).toEqual(Array(5).fill(latest().child.pid));
     expect(await client.invoke('card:states', [])).toEqual({ 'pty-kept': { focusedAt: 3 } });
 
+    // Asked to exit for good, the next one is started as soon as it goes: nothing else would start it.
     const old = latest();
+    const goneAt = old.exited.then(() => Date.now());
     const during: Promise<{ pid: number }>[] = [];
     const stopping = client.invoke('ouid:stop-for-update', []);
     while (old.child.exitCode === null) {
@@ -62,6 +68,7 @@ describe('the app’s calls to ouid', () => {
     expect(latest()).not.toBe(old);
     expect(answers.at(-1)!.pid).toBe(latest().child.pid);
     expect(answers.every((a) => a.pid === old.child.pid || a.pid === latest().child.pid)).toBe(true);
+    expect(startedAt - (await goneAt)).toBeLessThan(500);
   }, 60_000);
 
   test('run once across a dropped connection, wait out a slow reader, drop a stalled one, and give up at the deadline', async () => {
