@@ -61,7 +61,7 @@ import type {
   LinearTeam,
 } from './types';
 import type { TaskFromGithubResult } from '../github/types';
-import type { SearchResults } from '../issues/types';
+import { searchResults, type SearchResults } from '../issues/types';
 
 const linearLog = getLogger().scope('linear:service');
 
@@ -278,7 +278,7 @@ export async function searchIssues(
   limit?: number,
 ): Promise<SearchResults<LinearIssueSummary>> {
   const project = await scoped(projectPath);
-  if (!project) return { items: [], total: 0, truncated: false };
+  if (!project) return searchResults([], 0, false);
   return searchIssuesApi(project.apiKey, project.scope, term, limit);
 }
 

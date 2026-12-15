@@ -498,6 +498,12 @@ export async function fetchInbox(identity: RepoIdentity, after?: string): Promis
   };
 }
 
+/** A filtered search is answered by the search alone, so a number cannot bring back a row the filters exclude. */
+function exactNumber({ text, state, author, assignee, label }: GithubSearch): number | null {
+  const filtered = (state && state !== 'all') || author || assignee || label;
+  return filtered ? null : typedNumber(text ?? '');
+}
+
 /** `#412` and `412` both name a number; anything else is text to search for. */
 function typedNumber(query: string): number | null {
   const match = /^#?(\d+)$/.exec(query.trim());
@@ -520,7 +526,7 @@ export async function searchPullRequests(
   search: GithubSearch,
   limit = SEARCH_DEFAULT_LIMIT,
 ): Promise<SearchResults<PullRequestSummary>> {
-  const number = typedNumber(search.text ?? '');
+  const number = exactNumber(search);
   const mergeQueue = await hasMergeQueue(identity);
   const [found, byNumber] = await Promise.all([
     ghGraphql<{ viewer: { login: string }; search: RawSearch<Partial<RawSummary>> }>(
@@ -556,7 +562,7 @@ export async function searchIssues(
   search: GithubSearch,
   limit = SEARCH_DEFAULT_LIMIT,
 ): Promise<SearchResults<GithubIssueRow>> {
-  const number = typedNumber(search.text ?? '');
+  const number = exactNumber(search);
   const [found, byNumber] = await Promise.all([
     ghGraphql<{ search: RawSearch<Partial<RawIssue>> }>(
       ISSUE_SEARCH_QUERY,
@@ -604,11 +610,7 @@ function searchQuery(identity: RepoIdentity, kind: 'pr' | 'issue', search: Githu
     .join(' ');
 }
 
-interface RawSearch<T> {
-  issueCount: number;
-  pageInfo: { hasNextPage: boolean };
-  nodes: Array<T | null> | null;
-}
+type RawSearch<T> = Pick<RawPage<T>, 'nodes'> & { issueCount: number; pageInfo: { hasNextPage: boolean } };
 
 function pageOf<T>(search: RawSearch<unknown>, items: T[]): SearchResults<T> {
   return searchResults(items, search.issueCount, search.pageInfo.hasNextPage);
