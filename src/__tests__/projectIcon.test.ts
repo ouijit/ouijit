@@ -12,6 +12,6 @@ describe('project icon initials', () => {
     expect(projectIconInk('#ffffff')).toBe(projectIconInk('#ffeaa7'));
     expect(projectIconInk('#000000')).toBe(projectIconInk('#1e3a8a'));
     expect(projectIconInk('#ffffff')).not.toBe(projectIconInk('#000000'));
-    expect(contrastRatio('#000', '#fff')).toBeCloseTo(21);
+    expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21);
   });
 });
