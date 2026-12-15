@@ -807,7 +807,7 @@ function githubSearch(
   filters: Array<'author' | 'assignee' | 'base' | 'head'>,
 ): GithubSearch {
   const text = r.query.get('q') ?? undefined;
-  if (text && /\b(repo|org|user|owner)\s*:|\bOR\b/i.test(text)) {
+  if (text && (/\b(repo|org|user|owner)\s*:/i.test(text) || /\bOR\b/.test(text))) {
     throw new HttpError(400, "Search stays in this project's repository: leave out OR and repo:, org: and user:");
   }
   const search: GithubSearch = { text };
@@ -820,7 +820,7 @@ function githubSearch(
   for (const key of filters) {
     const value = r.query.get(key);
     if (value == null) continue;
-    if (!/^@?[\w.\-/[\]]+$/.test(value)) {
+    if (!FILTER_PATTERNS[key].test(value)) {
       throw new HttpError(400, `--${key} ${JSON.stringify(value)} is not a ${FILTER_NOUNS[key]}`);
     }
     search[key] = value;
@@ -831,6 +831,10 @@ function githubSearch(
   if (labels.length) search.labels = labels;
   return search;
 }
+
+const LOGIN = /^@?[\w.\-/[\]]+$/;
+const BRANCH = /^[^\s"()]+$/;
+const FILTER_PATTERNS = { author: LOGIN, assignee: LOGIN, base: BRANCH, head: BRANCH };
 
 const FILTER_NOUNS = {
   author: 'GitHub login or @me',
