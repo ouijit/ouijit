@@ -619,10 +619,11 @@ interface SearchData<R> {
 }
 
 /**
- * The search's hits up to `limit`, a page at a time. Search text can reach
- * past `repo:` with OR, so a hit counts only if it is in the project's
- * repository, by the name GitHub gives it now: a remote can still carry the
- * name from before a rename.
+ * The search's hits up to `limit`, a page at a time. Search text that reaches
+ * past `repo:` would carry the user's other repositories back in its hits and
+ * its count, so a hit outside the project's repository fails the whole search.
+ * That repository is named as GitHub names it now: a remote can still carry
+ * the name from before a rename.
  */
 async function collectSearch<R extends { number: number }>(
   identity: RepoIdentity,
@@ -635,11 +636,16 @@ async function collectSearch<R extends { number: number }>(
   return collectPages(limit, async (first, after) => {
     const { repository, search: page } = await fetch({ ...variables, first, ...(after && { after }) });
     if (!repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
+    // A hit of the other kind comes back as an empty object.
+    const nodes = (page.nodes ?? []).filter((n): n is R & Located => n?.number != null);
+    if (nodes.some((n) => n.repository?.nameWithOwner !== repository.nameWithOwner)) {
+      throw new GithubError(
+        'unknown',
+        `This search reached outside ${repository.nameWithOwner}. Leave out OR and repo:, org: and user:.`,
+      );
+    }
     return {
-      // A hit of the other kind comes back as an empty object.
-      nodes: (page.nodes ?? []).filter(
-        (n): n is R & Located => n?.number != null && n.repository?.nameWithOwner === repository.nameWithOwner,
-      ),
+      nodes,
       total: page.issueCount,
       next: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null,
     };

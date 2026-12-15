@@ -807,8 +807,8 @@ function githubSearch(
   filters: Array<'author' | 'assignee' | 'base' | 'head'>,
 ): GithubSearch {
   const text = r.query.get('q') ?? undefined;
-  if (text && /\b(repo|org|user|owner)\s*:/i.test(text)) {
-    throw new HttpError(400, "Search stays in this project's repository: leave out repo:, org: and user:");
+  if (text && /\b(repo|org|user|owner)\s*:|\bOR\b/i.test(text)) {
+    throw new HttpError(400, "Search stays in this project's repository: leave out OR and repo:, org: and user:");
   }
   const search: GithubSearch = { text };
   const state = r.query.get('state');

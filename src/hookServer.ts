@@ -487,6 +487,7 @@ They take gh's flags: -s/--state, -A/--author, -a/--assignee, -l/--label
 (repeatable), -S/--search and -L/--limit (30 by default, up to 1000). Each list and search
 returns {total, truncated, <items>}, most recently updated first; truncated: true
 means more matched than came back, and a line on stderr says how to get the rest.
+Searches stay in the project's repository, so OR, repo:, org: and user: are refused.
 
 ## Pull Requests
 A task made from a pull request carries its number:

@@ -189,19 +189,20 @@ describe('finding pull requests and issues from a sandbox', () => {
       expect.objectContaining({ number: 365, state: 'merged', taskNumber: 1, draftCount: 0 }),
     ]);
 
-    // GitHub's search takes OR, which reaches past repo:. Rather than record what that finds in the user's
-    // other repositories, the open list's recorded answer stands in with one hit moved to another repository.
+    await expect(ouijit('pr', 'search', 'fix OR is:private')).rejects.toThrow(/leave out OR/);
+    // Should search text get past that, a hit from another repository fails the search rather than show its
+    // count. The open list's recorded answer stands in, with one hit moved, rather than recording the user's
+    // other repositories.
     const recorded = cassette.exchanges.find((e) => e.variables.search === openQuery)!;
     const escaped = structuredClone(recorded);
-    escaped.variables = { ...recorded.variables, search: openQuery.replace(' sort:', ' OR is:private sort:') };
-    const [moved] = (escaped.response as { search: { nodes: Array<{ number: number; repository: object }> } }).search
-      .nodes;
+    escaped.variables = { ...recorded.variables, search: openQuery.replace(' sort:', ' escaped sort:') };
+    const [moved] = (escaped.response as { search: { nodes: Array<{ repository: object }> } }).search.nodes;
     moved.repository = { nameWithOwner: 'acme/secret' };
     cassette.exchanges.unshift(escaped);
-    const widened = await ouijit('pr', 'search', 'OR is:private', '--state', 'open');
+    await expect(ouijit('pr', 'search', 'escaped', '--state', 'open')).rejects.toThrow(
+      /reached outside ouijit\/ouijit/,
+    );
     cassette.exchanges.shift();
-    expect(widened.json.pullRequests.map((pr: { number: number }) => pr.number)).not.toContain(moved.number);
-    expect(widened.json.pullRequests).toHaveLength(open.json.pullRequests.length - 1);
 
     await expect(ouijit('pr', 'search', 'repo:acme/secret')).rejects.toThrow(/stays in this project's repository/);
     await expect(ouijit('pr', 'list', '--author', 'sbysb is:closed')).rejects.toThrow(/is not a GitHub login/);
