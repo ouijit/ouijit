@@ -47,7 +47,7 @@ query($owner: String!, $repo: String!, $first: Int!, $after: String, $reviewQuer
       pageInfo { hasNextPage endCursor }
     }
   }
-  reviewRequested: search(query: $reviewQuery, type: ISSUE, first: 50) @include(if: $firstPage) {
+  reviewRequested: search(query: $reviewQuery, type: ISSUE, first: 100) @include(if: $firstPage) {
     nodes { ... on PullRequest { number } }
   }
 }`;
