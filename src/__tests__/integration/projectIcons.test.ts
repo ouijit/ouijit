@@ -157,7 +157,7 @@ describe("a project's image", () => {
     expect(await served(replaced.iconUrl)).toBeNull();
   });
 
-  test('refuses what is not a PNG or JPEG it can read, or is over 10 MB, and keeps the image it had', async () => {
+  test('refuses what is not a PNG or JPEG it can read, or is over 10 MB or 50 megapixels, and keeps the image it had', async () => {
     const logo = png(64, 64, 'logo');
     expect(await ipc<ProjectIconResult>('project:set-icon', alpha, new Uint8Array(logo))).toEqual({ success: true });
     const before = (await projects())[alpha].iconUrl;
@@ -171,6 +171,14 @@ describe("a project's image", () => {
       problem: 'size',
       error: 'The image is over 10 MB',
     });
+    const jpegHeader = new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0x27, 0x10, 0x17, 0x70]);
+    for (const bytes of [new Uint8Array(png(8000, 8000)), jpegHeader]) {
+      expect(await ipc('project:set-icon', alpha, bytes)).toEqual({
+        success: false,
+        problem: 'pixels',
+        error: 'The image is over 50 megapixels',
+      });
+    }
     expect((await projects())[alpha].iconUrl).toBe(before);
 
     const text = path.join(tmpDir, 'notes.txt');

@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { useAppStore } from '../../stores/appStore';
-import { MAX_PROJECT_ICON_BYTES, MAX_PROJECT_ICON_MB, projectIconColor, stringToColor } from '../../utils/projectIcon';
+import {
+  MAX_PROJECT_ICON_BYTES,
+  MAX_PROJECT_ICON_MB,
+  MAX_PROJECT_ICON_MEGAPIXELS,
+  projectIconColor,
+  stringToColor,
+} from '../../utils/projectIcon';
 import type { ProjectIconProblem, ProjectIconResult } from '../../types';
 import { ProjectAvatar } from '../ProjectAvatar';
 
 const PROBLEM_HINTS: Record<ProjectIconProblem, string> = {
   format: 'That file can’t be used. Choose a PNG or JPEG.',
   size: `That image is over ${MAX_PROJECT_ICON_MB} MB.`,
+  pixels: `That image is over ${MAX_PROJECT_ICON_MEGAPIXELS} megapixels.`,
   project: 'This project is no longer in Ouijit.',
 };
 
@@ -94,9 +101,7 @@ export function ProjectIconSection({ projectPath }: { projectPath: string }) {
         onDragOver={(e) => e.preventDefault()}
         onDragLeave={(e) => {
           // Also fires when the pointer moves onto a child of the row.
-          const row = e.currentTarget.getBoundingClientRect();
-          const inside = e.clientX > row.left && e.clientX < row.right && e.clientY > row.top && e.clientY < row.bottom;
-          if (!inside) setDragging(false);
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
         }}
         onDrop={onDrop}
       >

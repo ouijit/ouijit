@@ -7,7 +7,12 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { del, get, post, put, projectQuery } from '../api';
 import { printError, printJson } from '../output';
-import { MAX_PROJECT_ICON_BYTES, MAX_PROJECT_ICON_MB, PROJECT_ICON_TOO_LARGE } from '../../utils/projectIcon';
+import {
+  MAX_PROJECT_ICON_BYTES,
+  MAX_PROJECT_ICON_MB,
+  MAX_PROJECT_ICON_MEGAPIXELS,
+  PROJECT_ICON_TOO_LARGE,
+} from '../../utils/projectIcon';
 
 export function registerProjectCommands(parent: Command, requireProject: () => Promise<string>) {
   const project = parent.command('project').description('Manage projects');
@@ -40,7 +45,9 @@ export function registerProjectCommands(parent: Command, requireProject: () => P
 
   icon
     .command('set')
-    .description(`Use a PNG or JPEG, up to ${MAX_PROJECT_ICON_MB} MB, as the project icon, cropped to a square`)
+    .description(
+      `Use a PNG or JPEG, up to ${MAX_PROJECT_ICON_MB} MB and ${MAX_PROJECT_ICON_MEGAPIXELS} megapixels, as the project icon, cropped to a square`,
+    )
     .argument('<file>', 'the image file')
     .action(async (file: string) => {
       if ((await fs.stat(file)).size > MAX_PROJECT_ICON_BYTES) printError(PROJECT_ICON_TOO_LARGE);

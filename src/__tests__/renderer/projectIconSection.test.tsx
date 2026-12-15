@@ -91,6 +91,14 @@ describe('a project icon', () => {
 
     fireEvent.dragEnter(row);
     expect(screen.getByText('Drop to use it as the icon.')).toBeTruthy();
+    // jsdom has no DragEvent; a MouseEvent carries relatedTarget the same way.
+    const leave = (to: Element | null) =>
+      fireEvent(row, new MouseEvent('dragleave', { bubbles: true, relatedTarget: to }));
+    leave(screen.getByText('Image'));
+    expect(screen.getByText('Drop to use it as the icon.')).toBeTruthy();
+    leave(null);
+    expect(screen.queryByText('Drop to use it as the icon.')).toBeNull();
+    fireEvent.dragEnter(row);
     fireEvent.drop(row, { dataTransfer: { files: [file(PNG, 'logo.png', 'image/png')] } });
     await waitFor(() => expect(useAppStore.getState().projects[0].iconUrl).toBe(ICON_URL));
 

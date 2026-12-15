@@ -7,7 +7,12 @@ import { getDatabase } from './db/database';
 import { ProjectRepo } from './db/repos/projectRepo';
 import { getUserDataPath } from './paths';
 import type { ProjectIconResult } from './types';
-import { MAX_PROJECT_ICON_BYTES, PROJECT_ICON_TOO_LARGE } from './utils/projectIcon';
+import {
+  MAX_PROJECT_ICON_BYTES,
+  MAX_PROJECT_ICON_PIXELS,
+  PROJECT_ICON_TOO_LARGE,
+  PROJECT_ICON_TOO_MANY_PIXELS,
+} from './utils/projectIcon';
 
 const SCHEME = 'ouijit-icon';
 const ICON_SIDE = 256;
@@ -28,27 +33,47 @@ function isPngOrJpeg(bytes: Uint8Array): boolean {
   return startsWith(png) || startsWith(jpeg);
 }
 
+/** The JPEG's segments before its image data, as the offset of each marker; stops at the first malformed one. */
+function jpegSegments(bytes: Uint8Array): number[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const segments: number[] = [];
+  for (let at = 2; at + 4 <= bytes.length && bytes[at] === 0xff && bytes[at + 1] !== 0xda;) {
+    segments.push(at);
+    at += 2 + view.getUint16(at + 2);
+  }
+  return segments;
+}
+
 function jpegOrientation(bytes: Uint8Array): number {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const exif = [0x45, 0x78, 0x69, 0x66, 0, 0];
+  const app1 = jpegSegments(bytes).find(
+    (at) => bytes[at + 1] === 0xe1 && exif.every((byte, i) => bytes[at + 4 + i] === byte),
+  );
+  if (app1 === undefined) return 1;
   try {
-    for (let at = 2; bytes[at] === 0xff && bytes[at + 1] !== 0xda; at += 2 + view.getUint16(at + 2)) {
-      if (bytes[at + 1] !== 0xe1 || !exif.every((byte, i) => bytes[at + 4 + i] === byte)) continue;
-      const tiff = at + 10;
-      const little = view.getUint16(tiff) === 0x4949;
-      const ifd = tiff + view.getUint32(tiff + 4, little);
-      for (let i = 0; i < view.getUint16(ifd, little); i++) {
-        const entry = ifd + 2 + i * 12;
-        if (view.getUint16(entry, little) !== 0x0112) continue;
-        const orientation = view.getUint16(entry + 8, little);
-        return orientation >= 1 && orientation <= 8 ? orientation : 1;
-      }
-      break;
+    const tiff = app1 + 10;
+    const little = view.getUint16(tiff) === 0x4949;
+    const ifd = tiff + view.getUint32(tiff + 4, little);
+    for (let i = 0; i < view.getUint16(ifd, little); i++) {
+      const entry = ifd + 2 + i * 12;
+      if (view.getUint16(entry, little) !== 0x0112) continue;
+      const orientation = view.getUint16(entry + 8, little);
+      return orientation >= 1 && orientation <= 8 ? orientation : 1;
     }
   } catch {
     return 1;
   }
   return 1;
+}
+
+/** Width times height as the file's header declares them, read before decoding anything. */
+function declaredPixels(bytes: Uint8Array): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes[0] === 0x89) return bytes.length >= 24 ? view.getUint32(16) * view.getUint32(20) : 0;
+  const isFrame = (marker: number) => marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker);
+  const frame = jpegSegments(bytes).find((at) => isFrame(bytes[at + 1]) && at + 9 <= bytes.length);
+  return frame === undefined ? 0 : view.getUint16(frame + 5) * view.getUint16(frame + 7);
 }
 
 /** Where pixel (x, y) of the upright square comes from in the stored one, by EXIF orientation. */
@@ -119,6 +144,9 @@ export async function setProjectIcon(projectPath: string, source: Uint8Array): P
     return { success: false, problem: 'size', error: PROJECT_ICON_TOO_LARGE };
   }
   if (!isPngOrJpeg(source)) return NOT_AN_IMAGE;
+  if (declaredPixels(source) > MAX_PROJECT_ICON_PIXELS) {
+    return { success: false, problem: 'pixels', error: PROJECT_ICON_TOO_MANY_PIXELS };
+  }
   return oneAtATime(() => replaceIcon(projectPath, source));
 }
 

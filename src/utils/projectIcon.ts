@@ -1,6 +1,10 @@
 export const MAX_PROJECT_ICON_MB = 10;
 export const MAX_PROJECT_ICON_BYTES = MAX_PROJECT_ICON_MB * 1024 * 1024;
 export const PROJECT_ICON_TOO_LARGE = `The image is over ${MAX_PROJECT_ICON_MB} MB`;
+// Decoding happens on the main process; this keeps one image's pixels to about 200 MB.
+export const MAX_PROJECT_ICON_MEGAPIXELS = 50;
+export const MAX_PROJECT_ICON_PIXELS = MAX_PROJECT_ICON_MEGAPIXELS * 1_000_000;
+export const PROJECT_ICON_TOO_MANY_PIXELS = `The image is over ${MAX_PROJECT_ICON_MEGAPIXELS} megapixels`;
 
 /** Palette used both for generated colors and the manual color picker. */
 export const PROJECT_ICON_COLORS = [

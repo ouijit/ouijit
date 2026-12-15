@@ -569,7 +569,7 @@ export interface WorktreeAPI {
   getMainBranch(projectPath: string): Promise<string>;
 }
 
-export type ProjectIconProblem = 'format' | 'size' | 'project';
+export type ProjectIconProblem = 'format' | 'size' | 'pixels' | 'project';
 
 export type ProjectIconResult = { success: true } | { success: false; problem: ProjectIconProblem; error: string };
 
