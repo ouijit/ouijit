@@ -205,9 +205,10 @@ describe('finding pull requests and issues from a sandbox', () => {
     expect(closed.json.truncated).toBe(true);
     expect(closed.stderr).toContain('showing 2 of');
 
-    const mine = await ouijit('issue', 'list', '--assignee', '@me', '--label', 'good first issue', '-S', 'crash');
+    const mine = await ouijit('issue', 'list', '-a', '@me', '-l', 'good first issue', '-l', 'bug', '-S', 'crash');
     expect(asked.at(-1)).toMatchObject({
-      search: 'repo:ouijit/ouijit is:issue is:open assignee:@me label:"good first issue" crash sort:updated-desc',
+      search:
+        'repo:ouijit/ouijit is:issue is:open assignee:@me label:"good first issue" label:"bug" crash sort:updated-desc',
     });
     expect(mine.json).toMatchObject({ truncated: false });
 

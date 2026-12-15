@@ -804,7 +804,7 @@ function searchLimit(r: ParsedRequest): number | undefined {
 function githubSearch(
   r: ParsedRequest,
   states: Array<NonNullable<GithubSearch['state']>>,
-  filters: Array<'author' | 'assignee' | 'label' | 'base' | 'head'>,
+  filters: Array<'author' | 'assignee' | 'base' | 'head'>,
 ): GithubSearch {
   const text = r.query.get('q') ?? undefined;
   if (text && /\b(repo|org|user|owner)\s*:/i.test(text)) {
@@ -820,17 +820,21 @@ function githubSearch(
   for (const key of filters) {
     const value = r.query.get(key);
     if (value == null) continue;
-    const valid = key === 'label' ? !value.includes('"') : /^@?[\w.\-/[\]]+$/.test(value);
-    if (!valid) throw new HttpError(400, `--${key} ${JSON.stringify(value)} is not a ${FILTER_NOUNS[key]}`);
+    if (!/^@?[\w.\-/[\]]+$/.test(value)) {
+      throw new HttpError(400, `--${key} ${JSON.stringify(value)} is not a ${FILTER_NOUNS[key]}`);
+    }
     search[key] = value;
   }
+  const labels = r.query.getAll('label');
+  const quoted = labels.find((label) => label.includes('"'));
+  if (quoted) throw new HttpError(400, `--label ${JSON.stringify(quoted)} cannot contain a double quote`);
+  if (labels.length) search.labels = labels;
   return search;
 }
 
 const FILTER_NOUNS = {
   author: 'GitHub login or @me',
   assignee: 'GitHub login or @me',
-  label: 'label name without double quotes',
   base: 'branch name',
   head: 'branch name',
 };
@@ -2064,11 +2068,7 @@ const routes: Route[] = [
     'GET',
     'pulls',
     async (r) => {
-      const search = githubSearch(
-        r,
-        ['open', 'closed', 'merged', 'all'],
-        ['author', 'assignee', 'label', 'base', 'head'],
-      );
+      const search = githubSearch(r, ['open', 'closed', 'merged', 'all'], ['author', 'assignee', 'base', 'head']);
       const { items, total, truncated } = await findPullRequests(requireProject(r.query), search, searchLimit(r));
       return { total, truncated, pullRequests: items };
     },
@@ -2098,7 +2098,7 @@ const routes: Route[] = [
     'GET',
     'issues',
     async (r) => {
-      const search = githubSearch(r, ['open', 'closed', 'all'], ['author', 'assignee', 'label']);
+      const search = githubSearch(r, ['open', 'closed', 'all'], ['author', 'assignee']);
       const { items, total, truncated } = await searchGithubIssues(requireProject(r.query), search, searchLimit(r));
       return { total, truncated, issues: items };
     },

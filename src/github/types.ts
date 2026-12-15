@@ -225,7 +225,8 @@ export interface GithubSearch {
   state?: 'open' | 'closed' | 'merged' | 'all';
   author?: string;
   assignee?: string;
-  label?: string;
+  /** Every one must match. */
+  labels?: string[];
   base?: string;
   head?: string;
 }

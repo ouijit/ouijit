@@ -611,7 +611,7 @@
     }
   },
   {
-    "query": "090ee48a02e5e821",
+    "query": "630901923f918fd2",
     "variables": {
       "search": "repo:ouijit/ouijit is:pr is:open sort:updated-desc",
       "first": 30
@@ -629,9 +629,6 @@
         },
         "nodes": [
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 376,
             "title": "Stop website deploys failing on releases and on a missed artifact",
             "state": "OPEN",
@@ -669,9 +666,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 367,
             "title": "Run sessions in ouid, a background server, so they outlive the app",
             "state": "OPEN",
@@ -709,9 +703,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 372,
             "title": "Install and update Ouijit on Linux with one line, built for older glibc",
             "state": "OPEN",
@@ -749,9 +740,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 366,
             "title": "Allow native dependencies' install scripts under npm 12",
             "state": "OPEN",
@@ -789,9 +777,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 363,
             "title": "Bump vulnerable dependencies flagged by Dependabot and npm audit",
             "state": "OPEN",
@@ -829,9 +814,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 351,
             "title": "Homebrew tap for one-command install",
             "state": "OPEN",
@@ -869,9 +851,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 337,
             "title": "Add automations",
             "state": "OPEN",
@@ -913,7 +892,7 @@
     }
   },
   {
-    "query": "090ee48a02e5e821",
+    "query": "630901923f918fd2",
     "variables": {
       "search": "repo:ouijit/ouijit is:pr is:merged author:sbysb sort:updated-desc",
       "first": 3
@@ -931,9 +910,6 @@
         },
         "nodes": [
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 365,
             "title": "Give a zsh startup command the terminal under powerlevel10k's instant prompt",
             "state": "MERGED",
@@ -971,9 +947,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 297,
             "title": "Add a custom sandbox backend that runs a project-supplied launcher",
             "state": "MERGED",
@@ -1011,9 +984,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 64,
             "title": "Fix npm version failing when tag matches package.json",
             "state": "MERGED",
@@ -1053,7 +1023,7 @@
     }
   },
   {
-    "query": "090ee48a02e5e821",
+    "query": "630901923f918fd2",
     "variables": {
       "search": "repo:ouijit/ouijit is:pr sort:updated-desc",
       "first": 50
@@ -1071,9 +1041,6 @@
         },
         "nodes": [
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 376,
             "title": "Stop website deploys failing on releases and on a missed artifact",
             "state": "OPEN",
@@ -1111,9 +1078,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 374,
             "title": "Let a project's icon be an image you set",
             "state": "MERGED",
@@ -1151,9 +1115,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 375,
             "title": "Merge through a base branch's merge queue",
             "state": "MERGED",
@@ -1191,9 +1152,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 373,
             "title": "Readable letters on project icons",
             "state": "MERGED",
@@ -1231,9 +1189,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 367,
             "title": "Run sessions in ouid, a background server, so they outlive the app",
             "state": "OPEN",
@@ -1271,9 +1226,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 371,
             "title": "Website: move the whole site onto the tiles design",
             "state": "MERGED",
@@ -1311,9 +1263,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 372,
             "title": "Install and update Ouijit on Linux with one line, built for older glibc",
             "state": "OPEN",
@@ -1351,9 +1300,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 370,
             "title": "Move PR media out of main onto a pr-assets branch",
             "state": "MERGED",
@@ -1391,9 +1337,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 364,
             "title": "Keep what's folded in a worktree's diff",
             "state": "MERGED",
@@ -1431,9 +1374,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 369,
             "title": "Add chat orchestration",
             "state": "MERGED",
@@ -1471,9 +1411,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 365,
             "title": "Give a zsh startup command the terminal under powerlevel10k's instant prompt",
             "state": "MERGED",
@@ -1511,9 +1448,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 366,
             "title": "Allow native dependencies' install scripts under npm 12",
             "state": "OPEN",
@@ -1551,9 +1485,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 360,
             "title": "Move deleted tasks and Chat conversations to a trash",
             "state": "MERGED",
@@ -1591,9 +1522,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 363,
             "title": "Bump vulnerable dependencies flagged by Dependabot and npm audit",
             "state": "OPEN",
@@ -1631,9 +1559,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 362,
             "title": "Hand e2e drivers the API only once the renderer is listening",
             "state": "MERGED",
@@ -1671,9 +1596,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 361,
             "title": "Pass codex subcommands through the wrapper untouched",
             "state": "MERGED",
@@ -1711,9 +1633,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 355,
             "title": "Smoke test the packaged app before publishing a release",
             "state": "MERGED",
@@ -1751,9 +1670,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 358,
             "title": "Add a stub agent and an end-to-end task test",
             "state": "MERGED",
@@ -1791,9 +1707,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 357,
             "title": "Run e2e in the background and skip unchanged e2e builds",
             "state": "MERGED",
@@ -1831,9 +1744,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 359,
             "title": "Keep e2e and capture worktrees out of the real ~/Ouijit/worktrees",
             "state": "MERGED",
@@ -1871,9 +1781,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 353,
             "title": "Run integration and e2e tests in CI",
             "state": "MERGED",
@@ -1911,9 +1818,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 354,
             "title": "Keep tests away from real agent CLIs and real config",
             "state": "MERGED",
@@ -1951,9 +1855,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 356,
             "title": "Write the app log as one JSON line per entry",
             "state": "MERGED",
@@ -1991,9 +1892,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 352,
             "title": "Fix and apply import cycle linting",
             "state": "MERGED",
@@ -2031,9 +1929,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 351,
             "title": "Homebrew tap for one-command install",
             "state": "OPEN",
@@ -2071,9 +1966,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 350,
             "title": "Update bundled nono to 0.82.0",
             "state": "MERGED",
@@ -2111,9 +2003,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 349,
             "title": "List several waiting asks down the side of their terminal's dialog",
             "state": "MERGED",
@@ -2151,9 +2040,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 348,
             "title": "Open panels split with the terminal by default",
             "state": "MERGED",
@@ -2191,9 +2077,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 347,
             "title": "Show agent asks over their own card instead of a title bar queue",
             "state": "MERGED",
@@ -2231,9 +2114,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 346,
             "title": "Don't open file:// links from another machine as local files",
             "state": "MERGED",
@@ -2271,9 +2151,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 345,
             "title": "Simplify the hook dialog in the waiting queue",
             "state": "MERGED",
@@ -2311,9 +2188,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 344,
             "title": "Open OSC 8 hyperlinks clicked in a terminal",
             "state": "MERGED",
@@ -2351,9 +2225,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 343,
             "title": "Default the CLI's project to the calling terminal's project",
             "state": "MERGED",
@@ -2391,9 +2262,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 342,
             "title": "Name ouijit links after the terminal's project, not the shell's repo",
             "state": "MERGED",
@@ -2431,9 +2299,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 340,
             "title": "Drop NaN mouse reports when a link swaps the terminal out mid-click",
             "state": "MERGED",
@@ -2471,9 +2336,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 339,
             "title": "Website: publish the agent chat post, with link previews and a new favicon",
             "state": "MERGED",
@@ -2511,9 +2373,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 338,
             "title": "Website: add a Writing section with two draft posts",
             "state": "MERGED",
@@ -2551,9 +2410,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 336,
             "title": "Chore: update dependency majors",
             "state": "MERGED",
@@ -2591,9 +2447,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 337,
             "title": "Add automations",
             "state": "OPEN",
@@ -2631,9 +2484,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 335,
             "title": "Plan scheduled tasks",
             "state": "CLOSED",
@@ -2671,9 +2521,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 334,
             "title": "Render local images in markdown panels",
             "state": "MERGED",
@@ -2711,9 +2558,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 333,
             "title": "Website: paint the root canvas so overscroll matches the page",
             "state": "MERGED",
@@ -2751,9 +2595,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 332,
             "title": "Drop 'alone' from the About page",
             "state": "MERGED",
@@ -2791,9 +2632,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 331,
             "title": "Fix the README's hook count and CLI example, and say what the agent wrappers do",
             "state": "MERGED",
@@ -2831,9 +2669,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 323,
             "title": "Redesign the app around one terminal model and a project sidebar",
             "state": "MERGED",
@@ -2871,9 +2706,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 328,
             "title": "Keep tags on terminals, not tasks",
             "state": "MERGED",
@@ -2911,9 +2743,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 329,
             "title": "Sidebar navigation in place of home and project views",
             "state": "MERGED",
@@ -2951,9 +2780,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 327,
             "title": "Stamp when a terminal's status changed and when it was last viewed",
             "state": "MERGED",
@@ -2991,9 +2817,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 324,
             "title": "Keep the capture build apart from the e2e build",
             "state": "MERGED",
@@ -3031,9 +2854,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 325,
             "title": "Add an e2e helper for running CLI commands",
             "state": "MERGED",
@@ -3075,7 +2895,7 @@
     }
   },
   {
-    "query": "090ee48a02e5e821",
+    "query": "630901923f918fd2",
     "variables": {
       "search": "repo:ouijit/ouijit is:pr sort:updated-desc",
       "first": 10,
@@ -3094,9 +2914,6 @@
         },
         "nodes": [
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 326,
             "title": "Keep one better-sqlite3 build per runtime",
             "state": "MERGED",
@@ -3134,9 +2951,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 322,
             "title": "Give the home tag toggle a real tooltip",
             "state": "MERGED",
@@ -3174,9 +2988,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 319,
             "title": "Drop Linear's setup steps from the API key row",
             "state": "MERGED",
@@ -3214,9 +3025,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 318,
             "title": "Keep a release going when stapling or DMG detach flakes",
             "state": "MERGED",
@@ -3254,9 +3062,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 317,
             "title": "Open a task terminal on the host when Terminal is chosen",
             "state": "MERGED",
@@ -3294,9 +3099,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 316,
             "title": "Show the onboarding intro only on an empty board",
             "state": "MERGED",
@@ -3334,9 +3136,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 315,
             "title": "Keep the diff button full size beside a long terminal title",
             "state": "MERGED",
@@ -3374,9 +3173,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 314,
             "title": "Let hooks and runners choose their own sandbox",
             "state": "MERGED",
@@ -3414,9 +3210,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 312,
             "title": "Resume a hook command suspended with Ctrl-Z",
             "state": "MERGED",
@@ -3454,9 +3247,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 311,
             "title": "Load the opencode status plugin on OpenCode 2",
             "state": "MERGED",
@@ -3474,6 +3264,65 @@
             "author": {
               "login": "pbjer",
               "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "query": "630901923f918fd2",
+    "variables": {
+      "search": "repo:ouijit/ouijit is:pr 365 sort:updated-desc",
+      "first": 1
+    },
+    "response": {
+      "viewer": {
+        "login": "pbjer",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+      },
+      "search": {
+        "issueCount": 1,
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "Y3Vyc29yOjE="
+        },
+        "nodes": [
+          {
+            "number": 365,
+            "title": "Give a zsh startup command the terminal under powerlevel10k's instant prompt",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/365",
+            "createdAt": "2026-12-05T22:03:54Z",
+            "updatedAt": "2026-12-05T22:51:27Z",
+            "additions": 41,
+            "deletions": 2,
+            "changedFiles": 2,
+            "reviewDecision": null,
+            "headRefName": "fix-shell-invocation-4",
+            "baseRefName": "chat-605",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "sbysb",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/89168270?u=ba2a7889329953b7ffdbc3c86173591004e9b554&v=4"
             },
             "comments": {
               "totalCount": 0
@@ -3547,69 +3396,7 @@
     }
   },
   {
-    "query": "090ee48a02e5e821",
-    "variables": {
-      "search": "repo:ouijit/ouijit is:pr 365 sort:updated-desc",
-      "first": 1
-    },
-    "response": {
-      "viewer": {
-        "login": "pbjer",
-        "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
-      },
-      "search": {
-        "issueCount": 1,
-        "pageInfo": {
-          "hasNextPage": false,
-          "endCursor": "Y3Vyc29yOjE="
-        },
-        "nodes": [
-          {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
-            "number": 365,
-            "title": "Give a zsh startup command the terminal under powerlevel10k's instant prompt",
-            "state": "MERGED",
-            "isDraft": false,
-            "url": "https://github.com/ouijit/ouijit/pull/365",
-            "createdAt": "2026-12-05T22:03:54Z",
-            "updatedAt": "2026-12-05T22:51:27Z",
-            "additions": 41,
-            "deletions": 2,
-            "changedFiles": 2,
-            "reviewDecision": null,
-            "headRefName": "fix-shell-invocation-4",
-            "baseRefName": "chat-605",
-            "isInMergeQueue": false,
-            "author": {
-              "login": "sbysb",
-              "avatarUrl": "https://avatars.githubusercontent.com/u/89168270?u=ba2a7889329953b7ffdbc3c86173591004e9b554&v=4"
-            },
-            "comments": {
-              "totalCount": 0
-            },
-            "labels": {
-              "nodes": []
-            },
-            "commits": {
-              "nodes": [
-                {
-                  "commit": {
-                    "statusCheckRollup": {
-                      "state": "SUCCESS"
-                    }
-                  }
-                }
-              ]
-            }
-          }
-        ]
-      }
-    }
-  },
-  {
-    "query": "232addeeb5c4ac2e",
+    "query": "18c62a64e6c6cae3",
     "variables": {
       "search": "repo:ouijit/ouijit is:issue sandbox sort:updated-desc",
       "first": 30
@@ -3623,9 +3410,6 @@
         },
         "nodes": [
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 233,
             "title": "nono.sh support",
             "state": "CLOSED",
@@ -3639,9 +3423,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 305,
             "title": "MacOS Microphone Permissions for Terminals",
             "state": "CLOSED",
@@ -3655,9 +3436,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 298,
             "title": "Support custom sandbox options",
             "state": "CLOSED",
@@ -3675,7 +3453,7 @@
     }
   },
   {
-    "query": "232addeeb5c4ac2e",
+    "query": "18c62a64e6c6cae3",
     "variables": {
       "search": "repo:ouijit/ouijit is:issue is:closed sort:updated-desc",
       "first": 2
@@ -3689,9 +3467,6 @@
         },
         "nodes": [
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 368,
             "title": "Github 'Merge' button doesn't support Merge Queues",
             "state": "CLOSED",
@@ -3705,9 +3480,6 @@
             }
           },
           {
-            "repository": {
-              "nameWithOwner": "ouijit/ouijit"
-            },
             "number": 341,
             "title": "Ouijit urls are not project aware",
             "state": "CLOSED",
@@ -3725,9 +3497,9 @@
     }
   },
   {
-    "query": "232addeeb5c4ac2e",
+    "query": "18c62a64e6c6cae3",
     "variables": {
-      "search": "repo:ouijit/ouijit is:issue is:open assignee:@me label:\"good first issue\" crash sort:updated-desc",
+      "search": "repo:ouijit/ouijit is:issue is:open assignee:@me label:\"good first issue\" label:\"bug\" crash sort:updated-desc",
       "first": 30
     },
     "response": {

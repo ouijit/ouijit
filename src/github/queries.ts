@@ -210,7 +210,7 @@ query($search: String!, $first: Int!, $after: String) {
   search(query: $search, type: ISSUE, first: $first, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
-    nodes { ... on PullRequest { repository { nameWithOwner } ${prSummaryFields(mergeQueue)} } }
+    nodes { ... on PullRequest { ${prSummaryFields(mergeQueue)} } }
   }
 }`;
 
@@ -230,7 +230,7 @@ query($search: String!, $first: Int!, $after: String) {
   search(query: $search, type: ISSUE, first: $first, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
-    nodes { ... on Issue { repository { nameWithOwner } ${LIST_ISSUE_FIELDS} } }
+    nodes { ... on Issue { ${LIST_ISSUE_FIELDS} } }
   }
 }`;
 

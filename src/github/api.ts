@@ -581,8 +581,8 @@ export async function searchIssues(
 }
 
 /** A filtered search is answered by the search alone, so a number cannot bring back a row the filters exclude. */
-function exactNumber({ text, state, author, assignee, label, base, head }: GithubSearch): number | null {
-  const filtered = (state && state !== 'all') || author || assignee || label || base || head;
+function exactNumber({ text, state, author, assignee, labels, base, head }: GithubSearch): number | null {
+  const filtered = (state && state !== 'all') || author || assignee || labels?.length || base || head;
   return filtered ? null : typedNumber(text ?? '');
 }
 
@@ -601,7 +601,7 @@ function searchQuery(identity: RepoIdentity, kind: 'pr' | 'issue', search: Githu
     STATE_QUALIFIERS[search.state ?? 'all'],
     search.author && `author:${search.author}`,
     search.assignee && `assignee:${search.assignee}`,
-    search.label && `label:"${search.label}"`,
+    ...(search.labels ?? []).map((label) => `label:"${label}"`),
     search.base && `base:${search.base}`,
     search.head && `head:${search.head}`,
     search.text?.trim(),
@@ -611,16 +611,12 @@ function searchQuery(identity: RepoIdentity, kind: 'pr' | 'issue', search: Githu
     .join(' ');
 }
 
-type RawSearch<T> = Pick<RawPage<T & { repository?: { nameWithOwner: string } }>, 'nodes'> & {
+type RawSearch<T> = Pick<RawPage<T>, 'nodes'> & {
   issueCount: number;
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
 };
 
-/**
- * The search's hits up to `limit`, a page at a time. A hit from another
- * repository is dropped: search text can name one, and a sandboxed caller
- * reaches this with the user's token.
- */
+/** The search's hits up to `limit`, a page at a time. */
 async function collectSearch<R extends { number: number }>(
   identity: RepoIdentity,
   kind: 'pr' | 'issue',
@@ -629,14 +625,11 @@ async function collectSearch<R extends { number: number }>(
   fetch: (variables: Record<string, string | number>) => Promise<RawSearch<Partial<R>>>,
 ): Promise<SearchPage<R>> {
   const query = searchQuery(identity, kind, search);
-  const slug = repoSlug(identity).toLowerCase();
   return collectPages(limit, async (first, after) => {
     const page = await fetch({ search: query, first, ...(after && { after }) });
     return {
       // A hit of the other kind comes back as an empty object.
-      nodes: (page.nodes ?? []).filter(
-        (n): n is R => n?.number != null && n.repository?.nameWithOwner.toLowerCase() === slug,
-      ),
+      nodes: (page.nodes ?? []).filter((n): n is R => n?.number != null),
       total: page.issueCount,
       next: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null,
     };

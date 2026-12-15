@@ -483,8 +483,8 @@ for a tracker. The ouijit commands below are for what only Ouijit knows (the
 task's linked pull request or issue, drafts, lenses) and are the fallback when
 that tool is missing or fails, as they read through Ouijit's own connection.
 
-They take gh's flags: -s/--state, -A/--author, -a/--assignee, -l/--label,
--S/--search and -L/--limit (30 by default, up to 1000). Each list and search
+They take gh's flags: -s/--state, -A/--author, -a/--assignee, -l/--label
+(repeatable), -S/--search and -L/--limit (30 by default, up to 1000). Each list and search
 returns {total, truncated, <items>}, most recently updated first; truncated: true
 means more matched than came back, and a line on stderr says how to get the rest.
 

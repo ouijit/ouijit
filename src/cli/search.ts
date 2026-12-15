@@ -7,7 +7,7 @@ export interface SearchOptions {
   state?: string;
   author?: string;
   assignee?: string;
-  label?: string;
+  label?: string[];
   base?: string;
   head?: string;
   search?: string;
@@ -28,13 +28,17 @@ export function githubFilters(command: Command, kind: 'pr' | 'issue', state: str
     .option('-s, --state <state>', `filter by state: ${states}`, state)
     .option('-A, --author <login>', 'filter by author, or @me')
     .option('-a, --assignee <login>', 'filter by assignee, or @me')
-    .option('-l, --label <name>', 'filter by label');
+    .option('-l, --label <name>', 'filter by label; repeat for several, all of which must match', collect, []);
   if (kind === 'pr') {
     command
       .option('-B, --base <branch>', 'filter by base branch')
       .option('-H, --head <branch>', 'filter by head branch');
   }
   return limitOption(command);
+}
+
+function collect(value: string, previous: string[]): string[] {
+  return [...previous, value];
 }
 
 /** On stderr, which an agent sees even when it pipes the JSON through jq. */
@@ -52,7 +56,7 @@ export async function printSearch(
   const { search, ...filters } = options;
   const params = new URLSearchParams({ project });
   for (const [key, value] of Object.entries({ ...filters, q: search })) {
-    if (value != null) params.set(key, value);
+    for (const one of [value ?? []].flat()) params.append(key, one);
   }
   const result = await get<{ total: number; truncated: boolean } & Record<string, unknown>>(`/api/${route}?${params}`);
   printJson(result);
