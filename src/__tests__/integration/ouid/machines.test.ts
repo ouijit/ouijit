@@ -834,6 +834,57 @@ describe('another machine', () => {
     }
   }, 120_000);
 
+  test('a call goes to another machine only for what is there: a list is split, and text, Chat and a path here stay here', async () => {
+    const { connection } = local;
+    const { there, chat } = await chatWithStandin();
+    const here = path.join(root, 'here');
+    fs.mkdirSync(here);
+    execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: here });
+    expect(await connection.invoke('add-project', [here])).toMatchObject({ success: true });
+
+    // A list naming projects on both machines is each one's to keep.
+    const listed = async () =>
+      ((await connection.invoke('get-projects', [])) as { path: string }[]).map((project) => project.path);
+    const before = (await listed()).filter((p) => !p.startsWith('ssh://'));
+    const reordered = [here, ...before.filter((p) => p !== here)];
+    expect(await connection.invoke('reorder-projects', [[there, ...reordered]])).toEqual({ success: true });
+    expect((await listed()).filter((p) => !p.startsWith('ssh://'))).toEqual(reordered);
+
+    // What is written or typed here can quote a path there.
+    const created = (await connection.invoke('task:create', [here, 'Look there', `${there} needs a look`])) as {
+      task?: { taskNumber: number };
+    };
+    expect(created.task?.taskNumber).toBeTruthy();
+    expect(await connection.invoke('task:get-all', [here])).toContainEqual(
+      expect.objectContaining({ name: 'Look there' }),
+    );
+    const spawned = (await connection.invoke('pty:spawn', [{ cwd: here, projectPath: here, cols: 80, rows: 24 }])) as {
+      ptyId: string;
+    };
+    const typed = output(connection, spawned.ptyId);
+    connection.send('pty:write', [spawned.ptyId, `${there}/typed-here\r`]);
+    await typed.waitFor('typed-here');
+    connection.send('pty:kill', [spawned.ptyId]);
+
+    // A project's own setting is kept where its project is, where that machine's ouid reads it.
+    await connection.invoke('settings:set-global', [
+      `worktree:${there}`,
+      JSON.stringify({ mode: 'clean-checkout', base: null }),
+    ]);
+    expect(await chat('settings', 'worktree', 'get', '--project', there)).toMatchObject({ mode: 'clean-checkout' });
+
+    // Chat, and what it follows, are this machine's.
+    const followed = (await chat('task', 'create', 'Watched there', '--project', there)) as {
+      task: { taskNumber: number };
+    };
+    await chat('chat', 'follow', String(followed.task.taskNumber), '--project', there);
+    expect(await chat('chat', 'following')).toContainEqual(
+      expect.objectContaining({ project: there, name: 'Watched there' }),
+    );
+    await connection.invoke('chat:unfollow', [`${there}#${followed.task.taskNumber}`]);
+    expect(await chat('chat', 'following')).not.toContainEqual(expect.objectContaining({ name: 'Watched there' }));
+  }, 120_000);
+
   // Last: it replaces the ouid every test above talks to.
   test('a server that starts dials the machines turned on, and lists their projects by name from its first answer', async () => {
     const { there } = await chatWithStandin();

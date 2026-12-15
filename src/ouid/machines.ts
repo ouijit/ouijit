@@ -129,11 +129,14 @@ function mapStrings(value: unknown, fn: (text: string) => string): unknown {
   return value;
 }
 
+/** What a person wrote, which may quote another machine's path without being about it. */
+const WRITTEN = new Set(['text', 'body', 'prompt', 'name', 'description', 'title', 'note', 'message', 'query']);
+
 function anyString(value: unknown, test: (text: string) => boolean): boolean {
   if (typeof value === 'string') return test(value);
   if (Array.isArray(value)) return value.some((item) => anyString(item, test));
   if (value && typeof value === 'object' && !(value instanceof Uint8Array)) {
-    return Object.values(value).some((item) => anyString(item, test));
+    return Object.entries(value).some(([key, item]) => !WRITTEN.has(key) && anyString(item, test));
   }
   return false;
 }
@@ -1417,9 +1420,16 @@ function remoteRequest(args: unknown[]): { machine: Machine; args: unknown[] } |
   return machine ? { machine, args: [Number(match[2]), ...rest] } : null;
 }
 
+/**
+ * The machine a call is about. A first argument that is a path or an id
+ * decides, a path here keeping the call here; the strings after an id are
+ * what is said to it, typed into a terminal or written as a value.
+ */
 function owner(args: unknown[]): Machine | null {
-  const [first] = args;
-  return (typeof first === 'string' ? machineOf(first) : null) ?? machineNamed(args);
+  const [first, ...rest] = args;
+  if (typeof first !== 'string') return machineNamed(args);
+  if (first.startsWith('/')) return null;
+  return machineOf(first) ?? machineNamed([first]) ?? machineNamed(rest.filter((arg) => typeof arg !== 'string'));
 }
 
 function machineOf(id: string): Machine | null {
@@ -1525,11 +1535,27 @@ function merge(local: unknown, remote: unknown): unknown {
 /** A machine not connected still shows its projects, as last listed, without being dialed for them. */
 const PROJECT_LISTS = new Set(['get-projects', 'refresh-projects']);
 
-/** Kept here whatever project they name: a key stays on the machine it was given to. */
-const KEPT_HERE = new Set(['linear:set-credential']);
+/**
+ * Kept here whatever project they name: a key stays on the machine it was
+ * given to, and Chat and what it follows are this machine's.
+ */
+const KEPT_HERE = new Set(['linear:set-credential', 'chat:unfollow']);
+const keptHere = (channel: string) => KEPT_HERE.has(channel) || channel.startsWith('homeChat:');
+
+/** Settings are this machine's, except one kept for a project, under a key ending in its path: the machine it is on reads it. */
+const SETTINGS = new Set(['settings:get-global', 'settings:set-global']);
+
+function keyedTo(key: string): Machine | null {
+  for (const machine of machines.values()) if (key.includes(`:${SCHEME}${machine.host}/`)) return machine;
+  return null;
+}
 
 export async function routeCall(channel: string, args: unknown[]): Promise<unknown> {
-  if (KEPT_HERE.has(channel)) return invoke(channel, args);
+  if (keptHere(channel)) return invoke(channel, args);
+  if (SETTINGS.has(channel)) {
+    const machine = keyedTo(args[0] as string);
+    return machine ? remoteCall(machine, channel, args) : invoke(channel, args);
+  }
   if (channel === 'reorder-projects') return reorderEach(args[0] as string[]);
   const request = remoteRequest(args);
   if (request) return remoteCall(request.machine, channel, request.args);
