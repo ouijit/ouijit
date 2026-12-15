@@ -9,7 +9,7 @@
 
 import type { Command } from 'commander';
 import { get, post, put, del } from '../api';
-import { printJson, readBody } from '../output';
+import { listQuery, printJson, printList, readBody } from '../output';
 
 export function registerPrCommands(parent: Command, requireProject: () => Promise<string>) {
   const pr = parent
@@ -25,10 +25,14 @@ Examples:
     );
 
   pr.command('list')
-    .description('List open pull requests, grouped into review / yours / others')
-    .action(async () => {
-      const project = await requireProject();
-      printJson(await get(`/api/pulls?project=${encodeURIComponent(project)}`));
+    .description('List pull requests, grouped into review / yours / others')
+    .option('--state <state>', 'open, closed (merged included), merged, or all', 'open')
+    .option('--limit <n>', 'how many to fetch, up to 1000', '50')
+    .action(async (options: { state: string; limit: string }) => {
+      const inbox = await get<{ total: number; truncated: boolean; needsReview: []; mine: []; others: [] }>(
+        `/api/pulls?${listQuery(await requireProject(), options)}`,
+      );
+      printList(inbox, inbox.needsReview.length + inbox.mine.length + inbox.others.length);
     });
 
   pr.command('view')

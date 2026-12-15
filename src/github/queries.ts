@@ -1,7 +1,7 @@
 /**
- * GraphQL documents. Every one takes its arguments as declared variables:
- * nothing is interpolated, so a branch or repo name containing a quote cannot
- * break the document.
+ * GraphQL documents. Every one takes its arguments as declared variables, so a
+ * branch or repo name containing a quote cannot break the document. Only state
+ * enums, from fixed lists, are written in: `gh api` cannot send a list variable.
  */
 
 /**
@@ -37,11 +37,12 @@ const prSummaryFields = (mergeQueue: boolean) => `
  * plain list because a review request can land on a team: `reviewRequests` on
  * the PR names the team without saying whether the viewer is in it.
  */
-export const pullRequestListQuery = (mergeQueue: boolean) => `
+export const pullRequestListQuery = (mergeQueue: boolean, states: readonly string[] = ['OPEN']) => `
 query($owner: String!, $repo: String!, $first: Int!, $after: String, $reviewQuery: String!) {
   viewer { login avatarUrl }
   repository(owner: $owner, name: $repo) {
-    pullRequests(first: $first, after: $after, states: [OPEN], orderBy: { field: UPDATED_AT, direction: DESC }) {
+    pullRequests(first: $first, after: $after, states: [${states}], orderBy: { field: UPDATED_AT, direction: DESC }) {
+      totalCount
       nodes { ${prSummaryFields(mergeQueue)} }
       pageInfo { hasNextPage endCursor }
     }
@@ -227,6 +228,18 @@ export const ISSUE_SEARCH_QUERY = `
 query($search: String!, $first: Int!) {
   search(query: $search, type: ISSUE, first: $first) {
     nodes { ... on Issue { ${LIST_ISSUE_FIELDS} } }
+  }
+}`;
+
+/** A repository's issues in the given states, most recently updated first. */
+export const issueListByStateQuery = (states: readonly string[]) => `
+query($owner: String!, $repo: String!, $first: Int!, $after: String) {
+  repository(owner: $owner, name: $repo) {
+    issues(first: $first, after: $after, states: [${states}], orderBy: { field: UPDATED_AT, direction: DESC }) {
+      totalCount
+      nodes { ${LIST_ISSUE_FIELDS} }
+      pageInfo { hasNextPage endCursor }
+    }
   }
 }`;
 

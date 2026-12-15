@@ -52,6 +52,7 @@ import {
   fetchPullRequestFreshness,
   fetchPullRequestFiles,
   fetchIssues,
+  fetchIssuesByState,
   fetchIssue,
   fetchUserRepos,
   fetchRepo,
@@ -250,10 +251,14 @@ async function identityIfAvailable(projectPath: string): Promise<RepoIdentity | 
 // ── Reads ────────────────────────────────────────────────────────────
 
 /** With `after`, the page of open pull requests following that cursor. */
-export async function getInbox(projectPath: string, after?: string): Promise<InboxResult> {
+export async function getInbox(
+  projectPath: string,
+  after?: string,
+  list?: Parameters<typeof fetchInbox>[2],
+): Promise<InboxResult> {
   const identity = await requireIdentity(projectPath);
   const [inbox, draftCounts, tasks] = await Promise.all([
-    fetchInbox(identity, after),
+    fetchInbox(identity, after, list),
     getReviewDraftCounts(projectPath),
     getProjectTasks(projectPath),
   ]);
@@ -344,6 +349,10 @@ export async function getIssues(
 ): Promise<GithubIssueList> {
   const identity = await requireIdentity(projectPath);
   return fetchIssues(identity, page);
+}
+
+export async function listIssues(projectPath: string, states: readonly string[], limit: number) {
+  return fetchIssuesByState(await requireIdentity(projectPath), states, limit);
 }
 
 export async function searchPullRequests(projectPath: string, query: string): Promise<PullRequestSummary[]> {

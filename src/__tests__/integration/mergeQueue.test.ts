@@ -173,7 +173,9 @@ ghGraphql.mockImplementation(async (query, variables = {}) => {
   if (query === pullRequestListQuery(gh.serverHasMergeQueues)) {
     return {
       viewer: { login: 'me' },
-      repository: { pullRequests: { nodes: [summary()], pageInfo: { hasNextPage: false, endCursor: null } } },
+      repository: {
+        pullRequests: { totalCount: 1, nodes: [summary()], pageInfo: { hasNextPage: false, endCursor: null } },
+      },
       reviewRequested: { nodes: [] },
     } as never;
   }

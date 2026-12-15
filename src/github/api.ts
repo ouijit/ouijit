@@ -12,6 +12,7 @@ import { repoSlug } from './types';
 import type { TimelineItem } from '../issues/types';
 import {
   pullRequestListQuery,
+  issueListByStateQuery,
   pullRequestDetailQuery,
   pullRequestFreshnessQuery,
   ISSUE_LIST_QUERY,
@@ -55,7 +56,7 @@ import type {
   PullRequestState,
 } from './types';
 
-const PR_LIST_LIMIT = 50;
+export const PR_LIST_LIMIT = 50;
 const ISSUE_LIST_LIMIT = 50;
 const SEARCH_LIMIT = 30;
 
@@ -447,29 +448,36 @@ function mergeQueueStatus(raw: {
 // ── Reads ────────────────────────────────────────────────────────────
 
 /**
- * Open PRs for a repo, split into the three inbox buckets. Split main-side, so
+ * A repo's PRs in `states` (open by default), split into the three inbox buckets. Split main-side, so
  * the panel and the command palette read the same buckets. With `after`, the
  * page following that cursor, bucketed the same way.
  */
-export async function fetchInbox(identity: RepoIdentity, after?: string): Promise<PullRequestInbox> {
+export async function fetchInbox(
+  identity: RepoIdentity,
+  after?: string,
+  { states = PR_STATES.open, limit = PR_LIST_LIMIT }: { states?: readonly string[]; limit?: number } = {},
+): Promise<PullRequestInbox> {
   const mergeQueue = await hasMergeQueue(identity);
-  const data = await ghGraphql<{
+  let data!: {
     viewer: { login: string; avatarUrl?: string };
-    repository: { pullRequests: RawPage<RawSummary> } | null;
+    repository: { pullRequests: CountedPage<RawSummary> } | null;
     reviewRequested: { nodes: Array<{ number?: number } | null> | null };
-  }>(
-    pullRequestListQuery(mergeQueue),
-    {
-      owner: identity.owner,
-      repo: identity.repo,
-      first: PR_LIST_LIMIT,
-      ...(after && { after }),
-      reviewQuery: `repo:${repoSlug(identity)} is:pr is:open review-requested:@me`,
-    },
-    { identity },
-  );
-
-  if (!data.repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
+  };
+  const pulls = await collectPages(limit, PR_LIST_LIMIT, after, async (first, cursor) => {
+    data = await ghGraphql(
+      pullRequestListQuery(mergeQueue, states),
+      {
+        owner: identity.owner,
+        repo: identity.repo,
+        first,
+        ...(cursor && { after: cursor }),
+        reviewQuery: `repo:${repoSlug(identity)} is:pr is:open review-requested:@me`,
+      },
+      { identity },
+    );
+    if (!data.repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
+    return data.repository.pullRequests;
+  });
 
   const viewer = data.viewer.login;
   const requested = new Set<number>();
@@ -477,9 +485,7 @@ export async function fetchInbox(identity: RepoIdentity, after?: string): Promis
     if (node?.number != null) requested.add(node.number);
   }
 
-  const all = (data.repository.pullRequests.nodes ?? [])
-    .filter((n): n is RawSummary => n != null)
-    .map((n) => mapSummary(n, viewer, requested));
+  const all = pulls.nodes.map((n) => mapSummary(n, viewer, requested));
 
   // A PR you authored that also lists you as a reviewer belongs under "yours" —
   // otherwise self-requested reviews show up in both buckets.
@@ -494,9 +500,58 @@ export async function fetchInbox(identity: RepoIdentity, after?: string): Promis
     needsReview,
     mine,
     others,
-    next: nextCursor(data.repository.pullRequests),
+    next: pulls.next,
+    total: pulls.total,
   };
 }
+
+/** A repository's issues in `states`, up to `limit`, a page at a time. */
+export async function fetchIssuesByState(
+  identity: RepoIdentity,
+  states: readonly string[],
+  limit: number,
+): Promise<{ issues: GithubIssueRow[]; total: number; next: string | null }> {
+  const found = await collectPages(limit, 100, undefined, async (first, after) => {
+    const data = await ghGraphql<{ repository: { issues: CountedPage<RawIssue> } | null }>(
+      issueListByStateQuery(states),
+      { owner: identity.owner, repo: identity.repo, first, ...(after && { after }) },
+      { identity },
+    );
+    if (!data.repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
+    return data.repository.issues;
+  });
+  return { issues: found.nodes.map(mapIssueRow), total: found.total, next: found.next };
+}
+
+type CountedPage<T> = RawPage<T> & { totalCount: number };
+
+/** Follows a connection's cursor until it has `limit` nodes or runs out. */
+async function collectPages<T>(
+  limit: number,
+  pageSize: number,
+  after: string | undefined,
+  page: (first: number, after: string | undefined) => Promise<CountedPage<T>>,
+): Promise<{ nodes: T[]; total: number; next: string | null }> {
+  const nodes: T[] = [];
+  let next: string | null = after ?? null;
+  let total = 0;
+  do {
+    const current = await page(Math.min(limit - nodes.length, pageSize), next ?? undefined);
+    nodes.push(...(current.nodes ?? []).filter((n): n is T => n != null));
+    total = current.totalCount;
+    next = nextCursor(current);
+  } while (next && nodes.length < limit);
+  return { nodes, total, next };
+}
+
+/** GitHub's states for each `--state`; closed takes in merged, as `gh pr list --state closed` does. */
+export const PR_STATES = {
+  open: ['OPEN'],
+  closed: ['CLOSED', 'MERGED'],
+  merged: ['MERGED'],
+  all: ['OPEN', 'CLOSED', 'MERGED'],
+} as const;
+export const ISSUE_STATES = { open: ['OPEN'], closed: ['CLOSED'], all: ['OPEN', 'CLOSED'] } as const;
 
 /** `#412` and `412` both name a number; anything else is text to search for. */
 function typedNumber(query: string): number | null {

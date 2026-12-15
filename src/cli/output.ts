@@ -23,6 +23,18 @@ export function forbiddenMessage(reason: string, argv: string[]): string {
   return `Forbidden: ${why}. To ask the user to run it outside the sandbox: ouijit ask run -m "<why>" -- ${shellJoin(['ouijit', ...argv])}`;
 }
 
+export function listQuery(project: string, options: { state: string; limit: string }): URLSearchParams {
+  return new URLSearchParams({ project, state: options.state, limit: options.limit });
+}
+
+/** Prints a list read, and says on stderr when it stopped short of `total`. */
+export function printList(data: { total: number; truncated: boolean }, shown: number): void {
+  printJson(data);
+  if (data.truncated) {
+    process.stderr.write(`Showing ${shown} of ${data.total}; raise --limit (up to 1000) for more.\n`);
+  }
+}
+
 export function printError(msg: string): never {
   process.stderr.write(JSON.stringify({ error: msg }) + '\n');
   process.exit(1);

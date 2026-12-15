@@ -280,6 +280,7 @@ ouijit script delete &lt;id&gt;</code></pre>
     the user sends the review from the app.
   </p>
   <pre class="glass-bevel"><code>ouijit pr list                                # open PRs, grouped review/yours/others
+ouijit pr list --state merged --limit 200     # open, closed, merged or all; up to 1000
 ouijit pr view 42                             # one PR with threads, timeline, checks
 ouijit pr link 42 --task 5                    # link a PR to a task
 ouijit pr draft list 42
@@ -303,8 +304,13 @@ ouijit pr lens clear 42</code></pre>
   </p>
 
   <h2>Issues</h2>
-  <p>Link an issue to a task: a GitHub issue by its number, or a Linear issue by its identifier.</p>
-  <pre class="glass-bevel"><code>ouijit issue link 17 --task 5                 # a GitHub issue
+  <p>
+    Read GitHub issues, and link an issue to a task: a GitHub issue by its number, or a Linear issue by its
+    identifier. A list that stops short of the total says so, and <code>--limit</code> gets the rest.
+  </p>
+  <pre class="glass-bevel"><code>ouijit issue list                             # open issues; --state closed|all, --limit up to 1000
+ouijit issue view 17                          # one issue with its comments
+ouijit issue link 17 --task 5                 # a GitHub issue
 ouijit issue link ENG-214 --task 5            # a Linear issue</code></pre>
 
   <h2>Linear issues</h2>

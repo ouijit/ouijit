@@ -1,9 +1,30 @@
 import type { Command } from 'commander';
-import { post } from '../api';
-import { printJson } from '../output';
+import { get, post } from '../api';
+import { listQuery, printJson, printList } from '../output';
 
 export function registerIssueCommands(parent: Command, requireProject: () => Promise<string>) {
-  const issue = parent.command('issue').description('Link issues to tasks');
+  const issue = parent.command('issue').description('Read GitHub issues and link issues to tasks');
+
+  issue
+    .command('list')
+    .description("List the repository's GitHub issues, most recently updated first")
+    .option('--state <state>', 'open, closed, or all', 'open')
+    .option('--limit <n>', 'how many to fetch, up to 1000', '30')
+    .action(async (options: { state: string; limit: string }) => {
+      const list = await get<{ total: number; truncated: boolean; issues: [] }>(
+        `/api/issues?${listQuery(await requireProject(), options)}`,
+      );
+      printList(list, list.issues.length);
+    });
+
+  issue
+    .command('view')
+    .description('Show one GitHub issue with its comments')
+    .argument('<number>', 'issue number')
+    .action(async (number: string) => {
+      const project = await requireProject();
+      printJson(await get(`/api/issues/${encodeURIComponent(number)}?project=${encodeURIComponent(project)}`));
+    });
 
   issue
     .command('link')
