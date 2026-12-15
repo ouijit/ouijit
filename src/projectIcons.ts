@@ -60,14 +60,27 @@ function jpegSegments(bytes: Uint8Array): number[] {
 }
 
 function jpegOrientation(bytes: Uint8Array): number {
-  const view = viewOf(bytes);
   const exif = [0x45, 0x78, 0x69, 0x66, 0, 0];
   const app1 = jpegSegments(bytes).find(
     (at) => bytes[at + 1] === 0xe1 && exif.every((byte, i) => bytes[at + 4 + i] === byte),
   );
-  if (app1 === undefined) return 1;
+  return app1 === undefined ? 1 : exifOrientation(bytes, app1 + 10);
+}
+
+// Chromium reads a PNG's eXIf only from before its image data.
+function pngOrientation(bytes: Uint8Array): number {
+  const view = viewOf(bytes);
+  for (let at = 8; at + 8 <= bytes.length; at += 12 + view.getUint32(at)) {
+    const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+    if (type === 'eXIf') return exifOrientation(bytes, at + 8);
+    if (type === 'IDAT') break;
+  }
+  return 1;
+}
+
+function exifOrientation(bytes: Uint8Array, tiff: number): number {
+  const view = viewOf(bytes);
   try {
-    const tiff = app1 + 10;
     const little = view.getUint16(tiff) === 0x4949;
     const ifd = tiff + view.getUint32(tiff + 4, little);
     for (let i = 0; i < view.getUint16(ifd, little); i++) {
@@ -102,8 +115,8 @@ const STORED_PIXEL: Record<number, (x: number, y: number, last: number) => [numb
   8: (x, y, last) => [last - y, x],
 };
 
-// nativeImage decodes a JPEG without applying its EXIF orientation, which
-// Chromium applies everywhere else the user sees the photo.
+// nativeImage decodes an image without applying its EXIF orientation, which
+// Chromium applies everywhere else the user sees it.
 function upright(square: NativeImage, orientation: number): NativeImage {
   const stored = STORED_PIXEL[orientation];
   if (!stored) return square;
@@ -128,7 +141,7 @@ function squarePng(source: Uint8Array, format: ImageFormat): Buffer | null {
   const square = image
     .crop({ x: Math.floor((width - side) / 2), y: Math.floor((height - side) / 2), width: side, height: side })
     .resize({ width: ICON_SIDE, height: ICON_SIDE, quality: 'best' });
-  return upright(square, format === 'jpeg' ? jpegOrientation(source) : 1).toPNG();
+  return upright(square, format === 'jpeg' ? jpegOrientation(source) : pngOrientation(source)).toPNG();
 }
 
 export function projectIconUrl(file: string): string {
