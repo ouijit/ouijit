@@ -410,6 +410,8 @@ export interface CliHookControl {
   surface?: 'terminal' | 'chat';
   /** The chat's agent, instead of the one the project's tasks open with. */
   agent?: ChatAgentId;
+  /** The chat's model, chosen before its first message. */
+  model?: string;
 }
 
 /** A CLI move as the window runs it: absent `sandbox` runs the hook where it or the project says. */
@@ -817,6 +819,7 @@ export interface ElectronAPI {
   onOuidFailed(callback: (failure: OuidFailure | null) => void): () => void;
   machines: {
     list(): Promise<MachineInfo[]>;
+    refreshAgents(): Promise<void>;
     setEnabled(host: string, enabled: boolean): Promise<MachineInfo[]>;
     /** Connects, installs and starts it; saved only once its ouid answers. Progress comes as `adding`. */
     add(target: string, name?: string): Promise<MachineInfo[]>;
@@ -1309,7 +1312,7 @@ export interface CliTerminalOp {
   /** open. Absent opens where the project's own would. */
   sandbox?: SandboxPlacement;
   /** open: a new chat, on the task as its menu's New chat opens or on the project as the sidebar's does, rather than a terminal. */
-  chat?: { id?: PtyId; agent?: ChatAgentId; prompt?: string };
+  chat?: { id?: PtyId; agent?: ChatAgentId; prompt?: string; model?: string };
 }
 
 /** Renderer's reply for a {@link CliTerminalOp}. */

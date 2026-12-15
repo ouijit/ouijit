@@ -260,6 +260,7 @@ ouijit task get <number>                      # → the task, with sessions: its
 ouijit task current                           # → the task this session is on, with its sessions
 ouijit task create "<name>"                   # → {success, task: {taskNumber, ...}}
 ouijit task create "<name>" --prompt "<text>" # set description at creation
+                                              # every prompt, description, body, message or instruction takes - to read stdin
 ouijit task start <number>                    # creates git worktree, sets in_progress; default: the start hook waits for the user
 ouijit task start <number> --branch <name>    # use a custom branch name for the worktree
 ouijit task start <number> --run-hook         # run the configured start hook immediately, no dialog
@@ -280,8 +281,9 @@ ouijit task bulk-set-status <status> <n1> <n2>...           # set status on many
 ouijit task start <number> --run-hook --sandbox custom      # start, create-and-start, set-status and bulk-set-status all take --sandbox host|nono|custom, overriding the hook's own sandbox for that run
 ouijit task start <number> --surface chat                   # start and create-and-start take --surface terminal|chat, overriding the chat setting for that task
 ouijit task start <number> --agent codex --run-hook        # start and create-and-start take --agent claude|codex|pi|opencode|acp: a chat with that agent, sent the chat start hook's message
+ouijit task start <number> --model sonnet --run-hook       # start, create-and-start and chat open take --model <id>: chosen before the first message; an id the agent lacks fails, listing those it has
 ouijit task set-name <number> <new name>
-ouijit task set-description <number> <text>
+ouijit task set-description <number> <text>   # or - to read it from stdin
 ouijit task set-merge-target <number> <branch>
 ouijit task trash <number>                    # to the trash → {branch, branchKept, unmergedCommits, uncommittedFiles, restore}
                                               # branch, description and chats kept; uncommitted changes saved as a commit;
@@ -375,7 +377,7 @@ ouijit tag clear [session-id]                 # remove all of them
 ouijit chat list                              # → running chats [{id, agent, status, taskId, ...}]
 ouijit chat open --task <n> [--prompt "<first message>"]  # a new chat on a started task, behind what's on screen → {sessionId, ...}
 ouijit chat open [--prompt "<first message>"] # without --task, a chat on the project, in its sidebar as New chat opens one
-                                              # --prompt - reads it from stdin; --agent claude|codex|pi|opencode|acp
+                                              # --prompt - reads it from stdin; --model <id>; --agent claude|codex|pi|opencode|acp
                                               # and --sandbox host|nono|custom, omitted, as the task menu's New chat
                                               # --from <chat-id>, with --task, starts it on that chat's conversation so far
 ouijit chat read [session-id]                 # → {info, nodes, seq, text, unread, pending} — defaults to this card

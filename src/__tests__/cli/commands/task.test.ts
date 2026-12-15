@@ -1,4 +1,5 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { Readable } from 'node:stream';
 import { Command } from 'commander';
 import { registerTaskCommands } from '../../../cli/commands/task';
 
@@ -104,6 +105,64 @@ describe('task commands', () => {
       prompt: 'Do stuff',
     });
     expect(result.success).toBe(true);
+  });
+
+  test('a prompt or description given as - is read from stdin, on create, create-and-start and set-description', async () => {
+    const stdin = Object.getOwnPropertyDescriptor(process, 'stdin')!;
+    const feed = (text: string) =>
+      Object.defineProperty(process, 'stdin', { value: Readable.from([text]), configurable: true });
+    vi.mocked(post).mockResolvedValue({ success: true, task: { taskNumber: 4 } });
+    vi.mocked(patch).mockResolvedValue({ success: true });
+    try {
+      const query = `?project=${encodeURIComponent(PROJECT)}`;
+      feed('# Brief\n\nEvery line of it.\n');
+      let output = captureOutput();
+      await createProgram().parseAsync(['task', 'create', 'Billing', '--prompt', '-'], { from: 'user' });
+      output.getJson();
+      expect(post).toHaveBeenLastCalledWith(`/api/tasks${query}`, {
+        name: 'Billing',
+        prompt: '# Brief\n\nEvery line of it.',
+      });
+
+      feed('Started from a brief');
+      output = captureOutput();
+      await createProgram().parseAsync(['task', 'create-and-start', 'Billing', '--prompt', '-', '--run-hook'], {
+        from: 'user',
+      });
+      output.getJson();
+      expect(post).toHaveBeenLastCalledWith(
+        `/api/tasks/start${query}`,
+        expect.objectContaining({ prompt: 'Started from a brief' }),
+      );
+
+      feed('A new description');
+      output = captureOutput();
+      await createProgram().parseAsync(['task', 'set-description', '4', '-'], { from: 'user' });
+      output.getJson();
+      expect(patch).toHaveBeenLastCalledWith(`/api/tasks/4/description${query}`, { description: 'A new description' });
+    } finally {
+      Object.defineProperty(process, 'stdin', stdin);
+    }
+  });
+
+  test('--model opens the task as a chat on that model, and a start its agent refuses fails with why', async () => {
+    vi.mocked(post).mockResolvedValue({ success: true });
+    const chat = {
+      info: { status: 'error', statusDetail: 'No model called gpt-0 for Claude Code. Choose one of: opus, sonnet' },
+    };
+    vi.mocked(get).mockImplementation(async (url: string) =>
+      url.startsWith('/api/chats/') ? chat : { sessions: [{ sessionId: 'pty-chat', kind: 'chat' }] },
+    );
+    await expect(
+      createProgram().parseAsync(['task', 'start', '3', '--model', 'gpt-0', '--run-hook'], { from: 'user' }),
+    ).rejects.toThrow(
+      'No model called gpt-0 for Claude Code. Choose one of: opus, sonnet. Task 3 is started; its chat did not start.',
+    );
+    expect(post).toHaveBeenCalledWith(
+      `/api/tasks/3/start?project=${encodeURIComponent(PROJECT)}`,
+      expect.objectContaining({ model: 'gpt-0', hookMode: 'run' }),
+    );
+    expect(get).toHaveBeenCalledWith('/api/chats/pty-chat');
   });
 
   describe('start hook flags', () => {

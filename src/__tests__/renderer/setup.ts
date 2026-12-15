@@ -115,6 +115,7 @@ const mockApi = {
   },
   machines: {
     list: vi.fn().mockResolvedValue([]),
+    refreshAgents: vi.fn().mockResolvedValue(undefined),
     setEnabled: vi.fn().mockResolvedValue([]),
     add: vi.fn().mockResolvedValue([]),
     install: vi.fn().mockResolvedValue([]),
@@ -199,6 +200,7 @@ const mockApi = {
     validateBranchName: vi.fn().mockResolvedValue({ valid: true }),
     generateBranchName: vi.fn().mockResolvedValue('feat/test'),
     list: vi.fn().mockResolvedValue([]),
+    refreshAgents: vi.fn().mockResolvedValue(undefined),
     getDiff: vi.fn().mockResolvedValue(null),
     getFileDiff: vi.fn().mockResolvedValue(null),
     merge: vi.fn().mockResolvedValue({ success: true }),
@@ -266,6 +268,7 @@ const mockApi = {
   },
   decisions: {
     list: vi.fn().mockResolvedValue([]),
+    refreshAgents: vi.fn().mockResolvedValue(undefined),
     decide: vi.fn().mockResolvedValue(true),
     onChange: vi.fn().mockReturnValue(() => {}),
   },
@@ -318,6 +321,7 @@ const mockApi = {
   },
   lens: {
     list: vi.fn().mockResolvedValue([]),
+    refreshAgents: vi.fn().mockResolvedValue(undefined),
     save: vi.fn().mockResolvedValue({ id: '', name: '', instruction: '' }),
     delete: vi.fn().mockResolvedValue({ success: true }),
     agent: vi.fn().mockResolvedValue(null),
@@ -327,12 +331,14 @@ const mockApi = {
   },
   diffNotes: {
     list: vi.fn().mockResolvedValue([]),
+    refreshAgents: vi.fn().mockResolvedValue(undefined),
     save: vi.fn().mockResolvedValue(undefined),
     discard: vi.fn().mockResolvedValue({ success: true }),
     clear: vi.fn().mockResolvedValue({ success: true }),
   },
   diffFolds: {
     list: vi.fn().mockResolvedValue([]),
+    refreshAgents: vi.fn().mockResolvedValue(undefined),
     set: vi.fn().mockResolvedValue([]),
   },
   github: {

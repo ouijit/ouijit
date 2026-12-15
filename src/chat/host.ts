@@ -232,6 +232,7 @@ export class ChatHost {
     session.seq = stored?.seq ?? 0;
     session.instructions = options.instructions ?? '';
     session.launchMode = options.mode ?? this.openersMode(options);
+    session.launchModel = options.model;
     session.background = !!options.background;
     for (const node of settled(session.nodes)) session.emit({ type: 'node', node });
     this.sessions.set(id, session);

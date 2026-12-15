@@ -76,6 +76,7 @@ onPush((channel, [arg]) => {
           cwd: repo,
           taskId: op.taskNumber ?? null,
           eager: true,
+          ...(op.chat?.model && { model: op.chat.model }),
         })
       : Promise.resolve();
   const reply: CliTerminalResponse = { ok: true, ptyId };
@@ -340,5 +341,15 @@ describe('ouijit chat open', () => {
     await expect(ouijit('chat', 'interrupt', projectChat)).rejects.toThrow(
       'This chat has ended, and what it asked or was running with it. Message it again and it picks up where it left off.',
     );
+  });
+
+  test('refuses a model its agent lacks, naming those it has, before the chat is sent anything', async () => {
+    vi.stubEnv('OUIJIT_API_TOKEN', issueToken(chat, 'host'));
+    await expect(ouijit('chat', 'open', '--model', 'gpt-0', '--prompt', 'plan it')).rejects.toThrow(
+      /^No model called gpt-0 for Claude Code\. Choose one of: .*\bsonnet\b/,
+    );
+    const refused = opened.at(-1)!.chat!;
+    expect(refused).toMatchObject({ model: 'gpt-0', prompt: 'plan it' });
+    expect(chatHost.snapshot(refused.id!)!.nodes.filter((node) => node.kind === 'user_message')).toEqual([]);
   });
 });

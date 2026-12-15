@@ -274,17 +274,26 @@ function parseHookControl(body: Record<string, unknown>): CliHookControl {
   if (agent !== undefined && !isChatAgentId(agent)) {
     throw new HttpError(400, `Invalid agent: ${String(agent)}. Must be one of: ${CHAT_AGENT_IDS.join(', ')}`);
   }
-  const surface = body.surface ?? (agent !== undefined ? 'chat' : undefined);
+  const model = parseModel(body.model);
+  const surface = body.surface ?? (agent !== undefined || model !== undefined ? 'chat' : undefined);
   if (surface !== undefined && surface !== 'terminal' && surface !== 'chat') {
     throw new HttpError(400, `Invalid surface: ${String(surface)}. Must be terminal or chat`);
   }
   if (agent !== undefined && surface !== 'chat') throw new HttpError(400, 'An agent opens the task as a chat');
+  if (model !== undefined && surface !== 'chat') throw new HttpError(400, 'A model opens the task as a chat');
   return {
     ...parseHookMode(body),
     ...(hookSandbox && { hookSandbox }),
     ...(surface && { surface }),
     ...(agent !== undefined && { agent }),
+    ...(model !== undefined && { model }),
   } as CliHookControl;
+}
+
+function parseModel(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, 'model must be a model id or name');
+  return value.trim();
 }
 
 /** The API says `host` where a placement is stored as `none`. */
@@ -1654,6 +1663,7 @@ const routes: Route[] = [
       if (agent !== undefined && !isChatAgentId(agent)) {
         throw new HttpError(400, `Invalid agent: ${String(agent)}. Must be one of ${CHAT_AGENT_IDS.join(', ')}`);
       }
+      const model = parseModel(r.body.model);
       const asked = typeof r.body.prompt === 'string' && r.body.prompt.trim() ? r.body.prompt : undefined;
       let taskNumber: number | undefined;
       let prompt = asked;
@@ -1680,7 +1690,12 @@ const routes: Route[] = [
         projectPath,
         ...(taskNumber !== undefined && { taskNumber }),
         ...(await openedSandbox(r, projectPath)),
-        chat: { id: opening, ...(agent !== undefined && { agent }), ...(prompt && { prompt }) },
+        chat: {
+          id: opening,
+          ...(agent !== undefined && { agent }),
+          ...(prompt && { prompt }),
+          ...(model && { model }),
+        },
       });
       if (!ptyId) throw new HttpError(404, 'The chat did not open');
       const session = listSessions().find((s) => s.ptyId === ptyId);

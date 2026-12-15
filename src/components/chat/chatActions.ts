@@ -129,6 +129,8 @@ export interface AddChatCardOptions {
   setup?: SetupCommand;
   /** Sent as the first message. */
   firstPrompt?: string;
+  /** Chosen before the first message goes; one the agent does not have fails its start. */
+  model?: string;
   /** Pick up the task's most recent chat rather than starting a new one. */
   resumeLatest?: boolean;
   initialUiState?: CardLayout;
@@ -282,6 +284,7 @@ export async function addChatCard(projectPath: string, options: AddChatCardOptio
         sandbox,
         label,
         eager,
+        ...(options.model && { model: options.model }),
       });
     } catch (error) {
       chatLog.error('chat failed to start', { error: String(error) });
@@ -334,6 +337,7 @@ export async function runOnTaskChat(
   if (chat && open?.surface === 'chat') {
     const status = useChatStore.getState().sessions[chat.id]?.info.status;
     if (!status || status === 'exited' || status === 'error') await startCardChat(chat.id);
+    if (card.model) await window.api.chat.setModel(chat.id, card.model);
     await runOnCard(open, hook.setup, hook.message);
     return chat.id;
   }

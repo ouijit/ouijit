@@ -412,6 +412,7 @@ contextBridge.exposeInMainWorld('api', {
     typedListen('ouid:failed', callback),
   machines: {
     list: () => typedInvoke('machines:list'),
+    refreshAgents: () => typedInvoke('machines:refresh-agents'),
     setEnabled: (host: string, enabled: boolean) => typedInvoke('machines:set-enabled', host, enabled),
     add: (target: string, name?: string) => typedInvoke('machines:add', target, name),
     cancelAdd: (host: string) => typedInvoke('machines:cancel-add', host),

@@ -59,6 +59,7 @@ async function open(op: CliTerminalOp): Promise<CliTerminalResponse> {
       label: (op.chat.id && (await window.api.chat.snapshot(op.chat.id))?.info.label) || UNTITLED_CHAT,
       background: true,
       ...(op.chat.prompt && { firstPrompt: op.chat.prompt }),
+      ...(op.chat.model && { model: op.chat.model }),
     });
   } else {
     opened = await addProjectTerminal(projectPath, undefined, {

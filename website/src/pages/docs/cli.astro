@@ -40,6 +40,7 @@ ouijit task get 5                             # single task
 ouijit task current                           # task owning this terminal
 ouijit task create "Fix login bug"
 ouijit task create "Refactor auth" --prompt "Extract middleware"
+ouijit task create "Billing" --prompt - < brief.md   # - reads stdin, for any prompt, description or body
 ouijit task start 5                           # creates worktree, sets in_progress
 ouijit task start 5 --branch custom-name
 ouijit task start 5 --run-hook                # run the configured start hook, no dialog
@@ -47,6 +48,7 @@ ouijit task start 5 --skip-hook               # spawn the terminal, run no hook
 ouijit task start 5 --hook-command "claude"   # one-off command instead of the configured hook
 ouijit task start 5 --run-hook --sandbox custom # run it in a sandbox other than the hook's own
 ouijit task start 5 --surface chat            # open it as a chat, whatever the chat setting says
+ouijit task start 5 --run-hook --model sonnet # its chat on this model; an id the agent lacks fails, listing those it has
 ouijit task create-and-start "Add 2FA"        # create + start in one step
 ouijit task create-and-start "Add 2FA" --prompt "..." --branch custom --skip-hook
 ouijit task set-status 5 in_review            # the review hook waits for you by default
@@ -265,6 +267,7 @@ ouijit chat open --task 12 --prompt "add tests for the timeout"   # a new chat o
 ouijit chat open --task 12 --from pty_abc123   # a new chat that carries on another chat's conversation
 ouijit chat open --prompt "plan the billing migration and run it as tasks"   # a chat on the project, no task
 ouijit chat open --task 12 --agent codex --sandbox nono   # its agent and where it runs, instead of the defaults
+ouijit chat open --task 12 --model opus --prompt -   # its model, chosen before the first message, read from stdin
 ouijit chat read                              # this card's chat: status, transcript, pending approvals
 ouijit chat read pty_abc123 --after 42        # only what happened since sequence 42
 ouijit chat read pty_abc123 --after 42 --wait 25   # wait for the next event

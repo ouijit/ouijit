@@ -596,6 +596,69 @@ describe.each(['codex', 'pi', 'opencode'] as const)('%s compacted', (agent) => {
   );
 });
 
+describe('a chat started on a model', () => {
+  test.skipIf(recording || !fs.existsSync(cassettePath('codex')) || !fs.existsSync(cassettePath('home-chat-claude')))(
+    'takes that model before its first message, and fails to start on one its agent lacks, naming those it has',
+    async () => {
+      const cwd = repo();
+      // The recording answered model/list after the first turn began; codex answers it at once, before any turn.
+      const [codex, ...later] = loadCassettes('codex');
+      const answer = (id: number) =>
+        codex.entries.findIndex((entry) => entry.dir === 'out' && JSON.parse(entry.line).id === id);
+      const entries = [...codex.entries];
+      const [models] = entries.splice(answer(3), 1);
+      entries.splice(answer(2) + 1, 0, models);
+      const replay = replayingSpawn([{ ...codex, entries }, ...later]);
+      const written: string[] = [];
+      const host = new ChatHost({
+        spawnProcess: (...args) => {
+          const agent = replay(...args);
+          const write = agent.stdin.write.bind(agent.stdin) as (chunk: unknown, ...rest: unknown[]) => boolean;
+          agent.stdin.write = ((chunk: unknown, ...rest: unknown[]) => {
+            written.push(String(chunk));
+            return write(chunk, ...rest);
+          }) as typeof agent.stdin.write;
+          return agent;
+        },
+      });
+      const stop = approveEverything(host);
+      const id = 'pty-model-codex';
+      const started = await host.start({
+        id,
+        agent: 'codex',
+        projectPath: cwd,
+        cwd,
+        taskId: null,
+        model: 'GPT-5.6-Luna',
+      });
+      expect(started.info).toMatchObject({ status: 'idle', model: 'gpt-5.6-luna' });
+      await host.prompt(id, { text: PROMPT });
+      await until(host, id, (s) => s.nodes.some((n) => n.kind === 'assistant_message'), timeout);
+      const turn = written.map((line) => JSON.parse(line)).find((line) => line.method === 'turn/start');
+      expect(turn.params.model).toBe('gpt-5.6-luna');
+      stop();
+      await host.stopAll();
+
+      // A recording whose agent answered initialize before any message, as a live one does.
+      const claude = new ChatHost({ spawnProcess: replayingSpawn(loadCassettes('home-chat-claude')) });
+      const refused = await claude.start({
+        id: 'pty-model-claude',
+        agent: 'claude',
+        projectPath: cwd,
+        cwd,
+        taskId: null,
+        model: 'gpt-5.6-luna',
+      });
+      expect(refused.info.status).toBe('error');
+      expect(refused.info.statusDetail).toMatch(
+        /^No model called gpt-5.6-luna for Claude Code\. Choose one of: .*\bsonnet\b/,
+      );
+      await claude.stopAll();
+    },
+    timeout,
+  );
+});
+
 describe("a project's chats", () => {
   // Replays the first turn of the plain claude cassette, which a recording here would overwrite.
   test.skipIf(recording || !fs.existsSync(cassettePath('claude')))(

@@ -14,6 +14,7 @@ import {
   connectMachine,
   installMachine,
   machineList,
+  refreshMachineAgents,
   machineLoginCommand,
   machineSshHosts,
   removeMachine,
@@ -63,6 +64,7 @@ export function registerOuidHandlers(): void {
   typedHandle('linear:legacy-keys', () => legacyCredentials());
   typedHandle('linear:adopt-key', (key, apiKey) => adoptLegacyCredential(key, apiKey));
   typedHandle('machines:list', () => machineList());
+  typedHandle('machines:refresh-agents', () => refreshMachineAgents());
   typedHandle('machines:set-enabled', setMachineEnabled);
   typedHandle('machines:add', addMachine);
   typedHandle('machines:install', installMachine);

@@ -24,12 +24,13 @@ type CliStart = CliMove & {
   branch: string;
 };
 
-function hookOptions({ hookMode, hookCommand, sandbox, surface, agent }: CliMove) {
+function hookOptions({ hookMode, hookCommand, sandbox, surface, agent, model }: CliMove) {
   return {
     hookControl: hookMode ? { mode: hookMode, command: hookCommand } : undefined,
     sandbox,
     surface,
     agent,
+    model,
   };
 }
 

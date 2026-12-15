@@ -338,6 +338,7 @@ export function MachinesSettingsSection() {
 
   useEffect(() => {
     void window.api.machines.list().then(setMachines);
+    void window.api.machines.refreshAgents();
     return window.api.machines.onChanged(setMachines);
   }, []);
 

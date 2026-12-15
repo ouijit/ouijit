@@ -918,12 +918,17 @@ const MAX_SEEN_NEWS = 500;
 
 const PROBED_AGENTS: ChatAgentId[] = ['claude', 'codex', 'pi', 'opencode'];
 
+/** An agent signed in to or out of there after connecting is only seen by asking again. */
+export async function refreshMachineAgents(): Promise<void> {
+  await Promise.all([...machines.values()].filter((machine) => machine.connection).map(probeAgents));
+}
+
 async function probeAgents(machine: Machine): Promise<void> {
   const connection = machine.connection;
   if (!connection) return;
   machine.agents = await Promise.all(
     PROBED_AGENTS.map(async (agent) => {
-      const found = (await connection.invoke('chat:probe', [agent]).catch(() => null)) as {
+      const found = (await connection.invoke('chat:probe', [agent, undefined, true]).catch(() => null)) as {
         installed?: boolean;
         version?: string;
         loggedIn?: boolean;
@@ -1060,6 +1065,7 @@ function watchLogin(host: string): void {
     clearInterval(watch);
     loginWatches.delete(host);
     if (up && machine && !machine.connection) void dialNow(machine).then(() => settleAdding(machine));
+    else if (up && machine) void probeAgents(machine);
   }, 1000);
   watch.unref?.();
   loginWatches.set(host, watch);

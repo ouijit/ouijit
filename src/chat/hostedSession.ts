@@ -74,6 +74,7 @@ export class HostedSession {
   referenceEnv: Record<string, string> = {};
   instructions = '';
   launchMode: string | undefined;
+  launchModel: string | undefined;
   background = false;
 
   constructor(

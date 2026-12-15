@@ -108,6 +108,10 @@ export async function launch(
       await session.driver.setMode(chosenMode);
     }
     if (chosenMode) session.emit({ type: 'session', patch: { mode: chosenMode, pendingMode: null } });
+    if (session.launchModel) {
+      await chooseModel(session, driver.label, session.launchModel);
+      session.launchModel = undefined;
+    }
     session.emit({
       type: 'session',
       patch: {
@@ -137,6 +141,30 @@ export async function launch(
       session.retryLaunch = () => launch(session, resume, context);
       watchForSandbox(session, resume, context);
     }
+  }
+}
+
+/** Agents list their models once started, a moment after the launch returns. */
+const MODELS_WAIT_MS = 30_000;
+
+async function chooseModel(session: HostedSession, label: string, wanted: string): Promise<void> {
+  const driver = session.driver!;
+  try {
+    if (!driver.setModel) throw new Error(`${label} cannot choose a model here`);
+    const until = Date.now() + MODELS_WAIT_MS;
+    while (session.info.models.length === 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+    const models = session.info.models;
+    if (models.length === 0) throw new Error(`${label} did not say which models it has`);
+    const asked = wanted.toLowerCase();
+    const found = models.find((m) => m.id.toLowerCase() === asked || m.label.toLowerCase() === asked);
+    if (!found) {
+      throw new Error(`No model called ${wanted} for ${label}. Choose one of: ${models.map((m) => m.id).join(', ')}`);
+    }
+    await driver.setModel(found.id);
+    session.emit({ type: 'session', patch: { model: found.id } });
+  } catch (error) {
+    await driver.close();
+    throw error;
   }
 }
 

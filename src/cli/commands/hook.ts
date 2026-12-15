@@ -69,7 +69,7 @@ Examples:
     .argument('<type>', `hook type (${VALID_HOOK_TYPES.join('|')})`)
     .option('--name <name>', 'hook name')
     .option('--command <cmd>', 'hook command')
-    .option('--description <desc>', 'hook description')
+    .option('--description <desc>', 'hook description, or - to read it from stdin')
     .option('--restart-if-running', 'run hook only: restart the command if it is already running in the task')
     .option(
       SANDBOX_FLAG,
@@ -136,7 +136,7 @@ Examples:
         const result = await put(`/api/hooks/${t}${projectQuery(project)}`, {
           name: opts.name,
           command: opts.command,
-          ...(opts.description && { description: opts.description }),
+          ...(opts.description && { description: await readBody(opts.description) }),
           ...(opts.restartIfRunning && { restartIfRunning: true }),
           ...(sandbox && { sandbox }),
         });

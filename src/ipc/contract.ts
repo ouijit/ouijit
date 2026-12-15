@@ -613,6 +613,8 @@ export interface IpcInvokeContract {
   /** Trust the ouid that now answers there in place of the one trusted before. */
   'machines:trust': { args: [host: string]; return: import('../types').MachineInfo[] };
   'machines:connect': { args: [host: string]; return: import('../types').MachineInfo[] };
+  /** Asks each connected machine again which agents it has and whether they are signed in. */
+  'machines:refresh-agents': { args: []; return: void };
   /** The ssh command that logs in once for every connection to it, run in a terminal here. */
   'machines:login-command': { args: [host: string]; return: { command: string; cwd: string } };
   'machines:set-option': {

@@ -47,8 +47,21 @@ exec git upload-pack "${githubRepos}/$2"
 `,
   { mode: 0o755 },
 );
+// A Claude Code there that is signed in once \`.signed-in\` is in its home.
+const devBin = path.join(devHome, 'bin');
+fs.mkdirSync(devBin, { recursive: true });
+fs.writeFileSync(
+  path.join(devBin, 'claude'),
+  `#!/bin/sh
+case "$1" in
+  --version) echo "2.1.400 (Claude Code)" ;;
+  auth) if [ -e "$HOME/.signed-in" ]; then echo '{"loggedIn":true}'; else echo '{"loggedIn":false}'; exit 1; fi ;;
+esac
+`,
+  { mode: 0o755 },
+);
 // Ahead of the system's ssh in the login PATH that ouid there takes up.
-fs.writeFileSync(path.join(devHome, '.profile'), `PATH="${githubBin}:$PATH"; export PATH\n`);
+fs.writeFileSync(path.join(devHome, '.profile'), `PATH="${githubBin}:${devBin}:$PATH"; export PATH\n`);
 fs.writeFileSync(
   path.join(devHome, '.gitconfig'),
   `[url "${path.join(root, 'github-anonymous')}/"]\n\tinsteadOf = https://github.com/\n`,
@@ -752,6 +765,12 @@ describe('another machine', () => {
     await connection.invoke('machines:set-enabled', ['devbox', true]);
     await connection.invoke('machines:install', ['devbox']);
     await until(devbox, (m) => m.status === 'connected', 'never connected');
+    const claude = async () => (await devbox()).agents?.find((a) => a.agent === 'claude');
+    await until(claude, (found) => found?.loggedIn === false, 'Claude was never found signed out');
+    // Signed in there after connecting, it is seen as soon as Settings asks again.
+    fs.writeFileSync(path.join(devHome, '.signed-in'), '');
+    await connection.invoke('machines:refresh-agents', []);
+    expect(await claude()).toMatchObject({ installed: true, version: '2.1.400', loggedIn: true });
     const projects = async () =>
       ((await connection.invoke('get-projects', [])) as { path: string }[]).map((p) => p.path);
 

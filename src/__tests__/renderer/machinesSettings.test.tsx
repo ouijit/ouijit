@@ -72,6 +72,8 @@ describe('Settings › Machines', () => {
       'Connected · Ouijit 45.2.3 · 1 project · unsandboxed · agents stop at logout',
     );
     expect(row('devbox').querySelector('.rounded-full')).toBeNull();
+    // Opening Settings asks each machine again whether its agents are signed in.
+    expect(window.api.machines.refreshAgents).toHaveBeenCalled();
     fireEvent.click(row('devbox'));
     expect(useMachineStore.getState().sheet).toBe('devbox');
 

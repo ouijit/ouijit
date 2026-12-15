@@ -24,6 +24,8 @@ export interface ChatStartOptions {
   role?: ChatRole;
   /** The mode the agent starts in on every launch, over one picked in the chat. */
   mode?: string;
+  /** The model, by id or name, chosen before anything is sent; one the agent does not have fails the start. */
+  model?: string;
   /**
    * Apply `agent` and `sandbox` over a stored session's. The agent
    * starts a conversation of its own; Ouijit's transcript carries on.
