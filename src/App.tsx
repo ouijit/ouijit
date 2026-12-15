@@ -12,7 +12,7 @@ import { Sidebar } from './components/SidebarReact';
 import { MainView } from './components/MainView';
 import { ToastContainer } from './components/ui/ToastContainer';
 import { AddProjectDialog, type AddProjectResult, type AddProjectStep } from './components/dialogs/AddProjectDialog';
-import { ADD_PROJECT_EVENT, type ProjectSourceKind } from './components/projectSources';
+import { ADD_PROJECT_EVENT, type AddProjectRequest } from './components/projectSources';
 import { InitGitRepoDialog } from './components/dialogs/InitGitRepoDialog';
 import { WhatsNewDialog } from './components/dialogs/WhatsNewDialog';
 import { HelpDialog } from './components/dialogs/HelpDialog';
@@ -182,7 +182,7 @@ export function App() {
   const whatsNew = useAppStore((s) => s.whatsNew);
   const aboutVersion = useAppStore((s) => s.aboutVersion);
   const helpDialogOpen = useAppStore((s) => s.helpDialogOpen);
-  const [addProjectStep, setAddProjectStep] = useState<AddProjectStep | null>(null);
+  const [addProject, setAddProject] = useState<{ step: AddProjectStep; host: string | null } | null>(null);
   const cloning = useAppStore(selectIsCloning);
   const [gitInitPath, setGitInitPath] = useState<string | null>(null);
   const [initialized, setInitialized] = useState(false);
@@ -340,29 +340,29 @@ export function App() {
     [gitInitPath, finalizeAddedProject],
   );
 
-  const handleAddProject = useCallback(() => setAddProjectStep('choose'), []);
+  const handleAddProject = useCallback(() => setAddProject({ step: 'choose', host: null }), []);
 
   const handleCloneSelect = useCallback((projectPath: string) => {
     useAppStore.getState().openPage(projectPath, 'board');
   }, []);
 
   const chooseProjectSource = useCallback(
-    (kind: ProjectSourceKind) => {
-      if (kind === 'add-existing') void handleAddExisting();
-      else setAddProjectStep(kind);
+    ({ kind, host }: AddProjectRequest) => {
+      if (kind === 'add-existing' && !host) void handleAddExisting();
+      else setAddProject({ step: kind === 'add-existing' ? 'browse' : kind, host });
     },
     [handleAddExisting],
   );
 
   useEffect(() => {
-    const onAddProject = (e: Event) => chooseProjectSource((e as CustomEvent<ProjectSourceKind>).detail);
+    const onAddProject = (e: Event) => chooseProjectSource((e as CustomEvent<AddProjectRequest>).detail);
     document.addEventListener(ADD_PROJECT_EVENT, onAddProject);
     return () => document.removeEventListener(ADD_PROJECT_EVENT, onAddProject);
   }, [chooseProjectSource]);
 
   const handleAddProjectClose = useCallback(
     async (result: AddProjectResult | null) => {
-      setAddProjectStep(null);
+      setAddProject(null);
       if (!result) return;
       if (result.kind === 'add-existing') await handleAddExisting();
       else if (result.kind === 'add-path') await addFolder(result.projectPath);
@@ -389,7 +389,9 @@ export function App() {
           sidebar, so placed first it would swallow the sidebar's buttons. */}
       <Sidebar onAddProject={handleAddProject} onCloneSelect={handleCloneSelect} />
       <ToastContainer />
-      {addProjectStep && <AddProjectDialog initialStep={addProjectStep} onClose={handleAddProjectClose} />}
+      {addProject && (
+        <AddProjectDialog initialStep={addProject.step} initialHost={addProject.host} onClose={handleAddProjectClose} />
+      )}
       {gitInitPath && <InitGitRepoDialog folderPath={gitInitPath} onClose={handleGitInitClose} />}
       {whatsNew && (
         <WhatsNewDialog

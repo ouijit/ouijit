@@ -176,6 +176,7 @@ import {
   machineNamed,
   machineSshHosts,
   parseMachineTarget,
+  remotePath,
   removeMachine,
   retryMachineSandbox,
   setMachineEnabled,
@@ -783,6 +784,21 @@ function machineHost(name: string | undefined): string {
   const found = machines.find((m) => m.name === name) ?? machines.find((m) => m.host === name);
   if (!found) throw new HttpError(404, `No machine named ${name ?? ''}`);
   return found.host;
+}
+
+/** A project made by a machine's own ouid, in its projects folder. */
+async function createProjectOn(host: string, name: string, caller: SandboxCaller): Promise<unknown> {
+  const machine = machineNamed([remotePath(host, '/')])!;
+  const answer = await forwardApi(machine, {
+    method: 'POST',
+    segments: ['projects'],
+    query: [],
+    body: { name },
+    ...(caller.sandboxed && { fromSandbox: { scope: caller.scope } }),
+  });
+  const data = answer.data as { data?: unknown; error?: string } | null;
+  if (answer.status !== 200) throw new HttpError(answer.status, data?.error ?? `${host} did not answer`);
+  return data?.data;
 }
 
 function machineAfter(host: string, machines: MachineInfo[]): MachineInfo | { host: string; removed: true } {
@@ -1973,6 +1989,7 @@ const routes: Route[] = [
     (r) => {
       const name = typeof r.body.name === 'string' ? r.body.name.trim() : '';
       if (!name) throw new HttpError(400, 'Missing name in body');
+      if (typeof r.body.machine === 'string') return createProjectOn(machineHost(r.body.machine), name, r.auth);
       return createAndRegisterProject({ name });
     },
     true,

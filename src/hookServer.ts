@@ -586,7 +586,9 @@ shell the user opened for this terminal's ask.
 ## Project Commands
 ouijit project list                           # → all registered projects
 ouijit project create <name>                  # a new folder in your projects folder, with a git repo, added
+ouijit project create <name> --machine <name> # the same in that machine's projects folder; the machine must be installed
 ouijit project add <path>                     # add an existing git repo as a project
+ouijit project add ssh://<host>/<path>        # one on a machine, by its host from machine list
 
 ## Theme Commands (global appearance, not project-scoped)
 ouijit theme list                             # → {preference, presets: [...], customThemes: [...]}

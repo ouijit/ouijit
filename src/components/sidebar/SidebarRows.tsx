@@ -716,16 +716,16 @@ function TodoMenuRow({ projectPath, todos }: { projectPath: string; todos: TaskW
   );
 }
 
-function NewTaskRow({ projectPath }: { projectPath: string }) {
+export function AddRow({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button
       type="button"
       className={`${ROW} ${ROW_IDLE} text-text-tertiary hover:text-text-secondary`}
       style={fadeStyle(useContext(FadedRows))}
-      onClick={() => openTaskSheet(projectPath)}
+      onClick={onClick}
     >
       <Icon name="plus" className="w-3.5 h-3.5" />
-      <span className="truncate">New task</span>
+      <span className="truncate">{label}</span>
     </button>
   );
 }
@@ -822,7 +822,7 @@ export function GroupRows({
     return (
       <>
         {todoRow}
-        <NewTaskRow projectPath={idleIn} />
+        <AddRow label="New task" onClick={() => openTaskSheet(idleIn)} />
       </>
     );
   }

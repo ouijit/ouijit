@@ -204,7 +204,7 @@ function NothingSelected() {
       {noProjects ? (
         <div className="absolute inset-0 flex items-center justify-center overflow-hidden p-6">
           <div className="w-full max-w-[36rem]">
-            <ProjectSourceList title="Start a project" onChoose={openAddProject} />
+            <ProjectSourceList title="Start a project" onChoose={(kind) => openAddProject(kind)} />
           </div>
         </div>
       ) : noRecents ? (

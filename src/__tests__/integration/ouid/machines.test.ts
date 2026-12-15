@@ -727,12 +727,17 @@ describe('another machine', () => {
     ) as { task: { taskNumber: number } };
     const number = String(started.task.taskNumber);
     board('task', 'set-status', number, 'in_review', '--project', there, '--skip-hook');
+    expect(JSON.parse(board('project', 'create', 'Sandboxed', '--machine', 'standin'))).toMatchObject({
+      success: true,
+      projectPath: `ssh://standin${remoteHome}/Ouijit/projects/Sandboxed`,
+    });
     expect(() => board('chat', 'open', '--project', there)).toThrow(
       /Forbidden: .*ouijit ask run .* -- ouijit chat open --project/,
     );
 
     const view = await atAccess('read');
     expect(JSON.parse(view('task', 'get', number, '--project', there))).toMatchObject({ status: 'in_review' });
+    expect(() => view('project', 'create', 'Viewed', '--machine', 'standin')).toThrow(/Forbidden/);
     view('chat', 'follow', number, '--project', there);
     expect(JSON.parse(view('chat', 'following'))).toContainEqual(expect.objectContaining({ task: Number(number) }));
     expect(() => view('task', 'set-status', number, 'done', '--project', there)).toThrow(
@@ -770,6 +775,22 @@ describe('another machine', () => {
     const opened = `ssh://devbox${legacy}`;
     expect(await connection.invoke('add-project', [opened])).toMatchObject({ success: true });
     expect(await projects()).toContain(opened);
+
+    // The CLI does both by the machine's name or a path there; the project is made by the server on the machine.
+    const api = (await connection.invoke('e2e:api', [])) as { url: string; token: string };
+    chatApiUrl = api.url;
+    const cli = (...args: string[]) => JSON.parse(ouijit(api.token, ...args)) as unknown;
+    expect(cli('project', 'create', 'From The CLI', '--machine', 'devbox')).toEqual({
+      success: true,
+      projectPath: `${folder}/From The CLI`,
+    });
+    expect(fs.existsSync(path.join(devHome, 'Ouijit', 'projects', 'From The CLI', '.git'))).toBe(true);
+    expect(() => cli('project', 'create', 'Nowhere', '--machine', 'nowhere')).toThrow(/No machine named nowhere/);
+    const existing = path.join(devHome, 'existing');
+    fs.mkdirSync(existing);
+    execSync('git init -q', { cwd: existing });
+    expect(cli('project', 'add', `ssh://devbox${existing}`)).toMatchObject({ success: true });
+    expect(await projects()).toEqual(expect.arrayContaining([`${folder}/From The CLI`, `ssh://devbox${existing}`]));
 
     const source = path.join(root, 'widget-source');
     fs.mkdirSync(source);

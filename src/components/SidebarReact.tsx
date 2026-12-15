@@ -49,6 +49,7 @@ import { groupByTag, groupByTask } from './sidebar/sidebarTree';
 import { sidebarShownNow, useSidebarShown } from './sidebar/sidebarShown';
 import { useHomeChatStore } from '../stores/homeChatStore';
 import { machineHostOf, useMachineStore } from '../stores/machineStore';
+import { openAddProject } from './projectSources';
 import { MachineHeader, useMachineCollapsed } from './sidebar/MachineHeader';
 import { openAppSettings } from './settings/SettingsView';
 import { machineNameOf, otherMachines, useUnavailable } from './machines/machineState';
@@ -57,6 +58,7 @@ import { useWaitingCount } from './waiting/WaitingArea';
 import {
   FadedRows,
   GroupDots,
+  AddRow,
   GroupRows,
   ROW_IDLE,
   ROW_SELECTED,
@@ -575,7 +577,12 @@ function ProjectsTree({ onCloneSelect }: { onCloneSelect: (projectPath: string) 
       )}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         {sections.map(({ host, paths, cloning, unregistered: loose }) => (
-          <MachineSection key={host ?? ''} host={host} headed={withHeaders}>
+          <MachineSection
+            key={host ?? ''}
+            host={host}
+            headed={withHeaders}
+            empty={paths.length + cloning.length + loose.length === 0}
+          >
             <SortableContext items={paths} strategy={verticalListSortingStrategy}>
               {paths.map((path) => {
                 const project = projectMap.get(path);
@@ -596,9 +603,20 @@ function ProjectsTree({ onCloneSelect }: { onCloneSelect: (projectPath: string) 
   );
 }
 
-function MachineSection({ host, headed, children }: { host: string | null; headed: boolean; children: ReactNode }) {
+function MachineSection({
+  host,
+  headed,
+  empty,
+  children,
+}: {
+  host: string | null;
+  headed: boolean;
+  empty: boolean;
+  children: ReactNode;
+}) {
   const machine = useMachineStore((s) => (host ? s.machines.find((m) => m.host === host) : undefined));
   const [collapsed] = useMachineCollapsed(host);
+  const offerNew = headed && !collapsed && empty && host && machine?.status === 'connected';
   return (
     <div
       className={`flex flex-col gap-1.5 ${headed ? 'mt-2.5 first:mt-0' : ''}`}
@@ -606,6 +624,7 @@ function MachineSection({ host, headed, children }: { host: string | null; heade
     >
       {headed && <MachineHeader host={host} machine={machine} />}
       {!(headed && collapsed) && children}
+      {offerNew && <AddRow label="New project" onClick={() => openAddProject('create', host)} />}
     </div>
   );
 }

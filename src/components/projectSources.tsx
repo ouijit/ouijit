@@ -5,8 +5,14 @@ export type ProjectSourceKind = 'add-existing' | 'create' | 'clone';
 /** How a surface with no route to `App` asks for the add-project flow. */
 export const ADD_PROJECT_EVENT = 'add-project';
 
-export function openAddProject(kind: ProjectSourceKind): void {
-  document.dispatchEvent(new CustomEvent<ProjectSourceKind>(ADD_PROJECT_EVENT, { detail: kind }));
+export interface AddProjectRequest {
+  kind: ProjectSourceKind;
+  /** The machine it goes on; this computer when null. */
+  host: string | null;
+}
+
+export function openAddProject(kind: ProjectSourceKind, host: string | null = null): void {
+  document.dispatchEvent(new CustomEvent<AddProjectRequest>(ADD_PROJECT_EVENT, { detail: { kind, host } }));
 }
 
 interface ProjectSource {

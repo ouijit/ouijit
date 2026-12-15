@@ -30,13 +30,15 @@ const TITLES: Record<AddProjectStep, string> = {
 
 export function AddProjectDialog({
   initialStep = 'choose',
+  initialHost = null,
   onClose,
 }: {
   initialStep?: AddProjectStep;
+  initialHost?: string | null;
   onClose: (result: AddProjectResult | null) => void;
 }) {
   const [step, setStep] = useState<AddProjectStep>(initialStep);
-  const [host, setHost] = useState<string | null>(null);
+  const [host, setHost] = useState<string | null>(initialHost);
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {

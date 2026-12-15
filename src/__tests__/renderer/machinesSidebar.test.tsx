@@ -1,6 +1,8 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
-import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Sidebar } from '../../components/SidebarReact';
+import { AddProjectDialog } from '../../components/dialogs/AddProjectDialog';
+import { ADD_PROJECT_EVENT, type AddProjectRequest } from '../../components/projectSources';
 import { useAppStore } from '../../stores/appStore';
 import { useUIStore } from '../../stores/uiStore';
 import { useMachineStore } from '../../stores/machineStore';
@@ -155,6 +157,28 @@ describe('machines in the sidebar', () => {
     expect(group(BOX.path).textContent).toContain('Api');
     expect(group(BOX.path).textContent).toContain('devbox');
     expect(group(BOX.path).textContent).not.toContain('ssh://');
+  });
+
+  test('a machine with no projects offers a new one there, while it is connected', async () => {
+    useAppStore.setState({ projects: [LOCAL, BOX] });
+    setMachines([machine('box'), machine('lab', { home: 'ssh://lab/home/me' })]);
+    const asked: AddProjectRequest[] = [];
+    const listen = (e: Event) => asked.push((e as CustomEvent<AddProjectRequest>).detail);
+    document.addEventListener(ADD_PROJECT_EVENT, listen);
+    renderSidebar();
+    expect(within(sectionOf('box')).queryByRole('button', { name: 'New project' })).toBeNull();
+    fireEvent.click(within(sectionOf('lab')).getByRole('button', { name: 'New project' }));
+    document.removeEventListener(ADD_PROJECT_EVENT, listen);
+    expect(asked).toEqual([{ kind: 'create', host: 'lab' }]);
+
+    vi.mocked(window.api.getDefaultProjectsFolder).mockImplementation(async (on) =>
+      on === 'ssh://lab/~' ? 'ssh://lab/home/me/Ouijit/projects' : '/Users/test/Ouijit',
+    );
+    render(<AddProjectDialog initialStep="create" initialHost="lab" onClose={() => {}} />);
+    await screen.findByText('lab:~/Ouijit/projects');
+
+    setMachines([machine('box'), machine('lab', { status: 'unreachable' })]);
+    expect(within(sectionOf('lab')).queryByRole('button', { name: 'New project' })).toBeNull();
   });
 
   test('Add machine… opens Settings to add one', () => {
