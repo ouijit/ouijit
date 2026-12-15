@@ -8,8 +8,8 @@
  */
 
 import type { Command } from 'commander';
-import { get, post, put, del } from '../api';
-import { listQuery, printJson, printList, readBody } from '../output';
+import { get, post, put, del, listQuery } from '../api';
+import { printJson, printList, readBody } from '../output';
 
 export function registerPrCommands(parent: Command, requireProject: () => Promise<string>) {
   const pr = parent
@@ -26,11 +26,11 @@ Examples:
 
   pr.command('list')
     .description('List pull requests, grouped into review / yours / others')
-    .option('--state <state>', 'open, closed (merged included), merged, or all', 'open')
-    .option('--limit <n>', 'how many to fetch, up to 1000', '50')
-    .action(async (options: { state: string; limit: string }) => {
+    .option('--state <state>', 'open (default), closed (merged included), merged, or all')
+    .option('--limit <n>', 'how many to fetch, up to 1000; default 50')
+    .action(async (options: { state?: string; limit?: string }) => {
       const inbox = await get<{ total: number; truncated: boolean; needsReview: []; mine: []; others: [] }>(
-        `/api/pulls?${listQuery(await requireProject(), options)}`,
+        `/api/pulls${listQuery(await requireProject(), options)}`,
       );
       printList(inbox, inbox.needsReview.length + inbox.mine.length + inbox.others.length);
     });

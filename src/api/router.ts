@@ -786,15 +786,8 @@ function prNumber(r: ParsedRequest): number {
   return requireInt(r.segments[1], 'Pull request number');
 }
 
-async function requireGithub(project: string): Promise<string> {
-  const availability = await getGithubAvailability(project);
-  if (!availability.available) {
-    throw new HttpError(400, availability.message ?? 'GitHub is not enabled for this project');
-  }
-  return project;
-}
-
 const MAX_LIST_LIMIT = 1000;
+const ISSUE_LIST_DEFAULT = 30;
 
 function listLimit(r: ParsedRequest, fallback: number): number {
   const raw = r.query.get('limit');
@@ -804,12 +797,12 @@ function listLimit(r: ParsedRequest, fallback: number): number {
   return limit;
 }
 
-function listState<S extends { open: readonly string[] }>(r: ParsedRequest, states: S): S[keyof S] {
+function listState(r: ParsedRequest, states: Record<string, readonly string[]>): readonly string[] {
   const state = r.query.get('state') ?? 'open';
   if (!Object.hasOwn(states, state)) {
     throw new HttpError(400, `--state must be one of ${Object.keys(states).join(', ')}`);
   }
-  return states[state as keyof S];
+  return states[state];
 }
 
 /** A Linear issue id or identifier — `ENG-123` reads either way. */
@@ -2037,7 +2030,11 @@ const routes: Route[] = [
     'GET',
     'pulls',
     async (r) => {
-      const project = await requireGithub(requireProject(r.query));
+      const project = requireProject(r.query);
+      const availability = await getGithubAvailability(project);
+      if (!availability.available) {
+        throw new HttpError(400, availability.message ?? 'GitHub is not enabled for this project');
+      }
       const inbox = await getGithubInbox(project, undefined, {
         states: listState(r, PR_STATES),
         limit: listLimit(r, PR_LIST_LIMIT),
@@ -2070,8 +2067,11 @@ const routes: Route[] = [
     'GET',
     'issues',
     async (r) => {
-      const project = await requireGithub(requireProject(r.query));
-      const { issues, total, next } = await listGithubIssues(project, listState(r, ISSUE_STATES), listLimit(r, 30));
+      const { issues, total, next } = await listGithubIssues(
+        requireProject(r.query),
+        listState(r, ISSUE_STATES),
+        listLimit(r, ISSUE_LIST_DEFAULT),
+      );
       return { total, truncated: next != null, issues };
     },
     false,

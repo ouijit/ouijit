@@ -89,6 +89,15 @@ export function projectQuery(project: string): string {
   return '?project=' + encodeURIComponent(project);
 }
 
+export function listQuery(project: string, options: { state?: string; limit?: string }): string {
+  return (
+    projectQuery(project) +
+    Object.entries(options)
+      .map(([key, value]) => `&${key}=${encodeURIComponent(value)}`)
+      .join('')
+  );
+}
+
 export function get<T>(path: string): Promise<T> {
   return request<T>('GET', path);
 }

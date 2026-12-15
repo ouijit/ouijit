@@ -458,13 +458,18 @@ export async function fetchInbox(
   { states = PR_STATES.open, limit = PR_LIST_LIMIT }: { states?: readonly string[]; limit?: number } = {},
 ): Promise<PullRequestInbox> {
   const mergeQueue = await hasMergeQueue(identity);
-  let data!: {
-    viewer: { login: string; avatarUrl?: string };
-    repository: { pullRequests: CountedPage<RawSummary> } | null;
-    reviewRequested: { nodes: Array<{ number?: number } | null> | null };
-  };
+  let head:
+    | {
+        viewer: { login: string; avatarUrl?: string };
+        reviewRequested: { nodes: Array<{ number?: number } | null> | null };
+      }
+    | undefined;
   const pulls = await collectPages(limit, PR_LIST_LIMIT, after, async (first, cursor) => {
-    data = await ghGraphql(
+    const data = await ghGraphql<
+      NonNullable<typeof head> & {
+        repository: { pullRequests: CountedPage<RawSummary> } | null;
+      }
+    >(
       pullRequestListQuery(mergeQueue, states),
       {
         owner: identity.owner,
@@ -472,16 +477,19 @@ export async function fetchInbox(
         first,
         ...(cursor && { after: cursor }),
         reviewQuery: `repo:${repoSlug(identity)} is:pr is:open review-requested:@me`,
+        firstPage: !head,
       },
       { identity },
     );
+    head ??= data;
     if (!data.repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
     return data.repository.pullRequests;
   });
 
-  const viewer = data.viewer.login;
+  const { viewer: viewerNode, reviewRequested } = head!;
+  const viewer = viewerNode.login;
   const requested = new Set<number>();
-  for (const node of data.reviewRequested.nodes ?? []) {
+  for (const node of reviewRequested.nodes ?? []) {
     if (node?.number != null) requested.add(node.number);
   }
 
@@ -496,7 +504,7 @@ export async function fetchInbox(
 
   return {
     viewer,
-    viewerAvatarUrl: data.viewer.avatarUrl,
+    viewerAvatarUrl: viewerNode.avatarUrl,
     needsReview,
     mine,
     others,
@@ -505,7 +513,6 @@ export async function fetchInbox(
   };
 }
 
-/** A repository's issues in `states`, up to `limit`, a page at a time. */
 export async function fetchIssuesByState(
   identity: RepoIdentity,
   states: readonly string[],

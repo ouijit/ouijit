@@ -1,6 +1,6 @@
 import type { Command } from 'commander';
-import { get, post } from '../api';
-import { listQuery, printJson, printList } from '../output';
+import { get, post, listQuery, projectQuery } from '../api';
+import { printJson, printList } from '../output';
 
 export function registerIssueCommands(parent: Command, requireProject: () => Promise<string>) {
   const issue = parent.command('issue').description('Read GitHub issues and link issues to tasks');
@@ -8,11 +8,11 @@ export function registerIssueCommands(parent: Command, requireProject: () => Pro
   issue
     .command('list')
     .description("List the repository's GitHub issues, most recently updated first")
-    .option('--state <state>', 'open, closed, or all', 'open')
-    .option('--limit <n>', 'how many to fetch, up to 1000', '30')
-    .action(async (options: { state: string; limit: string }) => {
+    .option('--state <state>', 'open (default), closed, or all')
+    .option('--limit <n>', 'how many to fetch, up to 1000; default 30')
+    .action(async (options: { state?: string; limit?: string }) => {
       const list = await get<{ total: number; truncated: boolean; issues: [] }>(
-        `/api/issues?${listQuery(await requireProject(), options)}`,
+        `/api/issues${listQuery(await requireProject(), options)}`,
       );
       printList(list, list.issues.length);
     });
@@ -23,7 +23,7 @@ export function registerIssueCommands(parent: Command, requireProject: () => Pro
     .argument('<number>', 'issue number')
     .action(async (number: string) => {
       const project = await requireProject();
-      printJson(await get(`/api/issues/${encodeURIComponent(number)}?project=${encodeURIComponent(project)}`));
+      printJson(await get(`/api/issues/${encodeURIComponent(number)}${projectQuery(project)}`));
     });
 
   issue

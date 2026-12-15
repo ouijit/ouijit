@@ -89,7 +89,7 @@ ghGraphql.mockImplementation(async (query, variables = {}) => {
   if (query.includes('pullRequests(')) {
     const connection = page(pulls, query, variables);
     return {
-      viewer: { login: 'me' },
+      ...(variables.firstPage && { viewer: { login: 'me' }, reviewRequested: { nodes: [] } }),
       repository: {
         pullRequests: {
           ...connection,
@@ -113,7 +113,6 @@ ghGraphql.mockImplementation(async (query, variables = {}) => {
           })),
         },
       },
-      reviewRequested: { nodes: [] },
     } as never;
   }
   if (query.includes('issues(')) {

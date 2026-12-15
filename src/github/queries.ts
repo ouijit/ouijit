@@ -38,8 +38,8 @@ const prSummaryFields = (mergeQueue: boolean) => `
  * the PR names the team without saying whether the viewer is in it.
  */
 export const pullRequestListQuery = (mergeQueue: boolean, states: readonly string[] = ['OPEN']) => `
-query($owner: String!, $repo: String!, $first: Int!, $after: String, $reviewQuery: String!) {
-  viewer { login avatarUrl }
+query($owner: String!, $repo: String!, $first: Int!, $after: String, $reviewQuery: String!, $firstPage: Boolean!) {
+  viewer @include(if: $firstPage) { login avatarUrl }
   repository(owner: $owner, name: $repo) {
     pullRequests(first: $first, after: $after, states: [${states}], orderBy: { field: UPDATED_AT, direction: DESC }) {
       totalCount
@@ -47,7 +47,7 @@ query($owner: String!, $repo: String!, $first: Int!, $after: String, $reviewQuer
       pageInfo { hasNextPage endCursor }
     }
   }
-  reviewRequested: search(query: $reviewQuery, type: ISSUE, first: 50) {
+  reviewRequested: search(query: $reviewQuery, type: ISSUE, first: 50) @include(if: $firstPage) {
     nodes { ... on PullRequest { number } }
   }
 }`;
@@ -231,7 +231,6 @@ query($search: String!, $first: Int!) {
   }
 }`;
 
-/** A repository's issues in the given states, most recently updated first. */
 export const issueListByStateQuery = (states: readonly string[]) => `
 query($owner: String!, $repo: String!, $first: Int!, $after: String) {
   repository(owner: $owner, name: $repo) {
