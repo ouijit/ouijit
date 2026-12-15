@@ -207,6 +207,7 @@ describe('finding pull requests and issues from a sandbox', () => {
     await expect(ouijit('pr', 'search', 'repo:acme/secret')).rejects.toThrow(/stays in this project's repository/);
     await expect(ouijit('pr', 'list', '--author', 'sbysb is:closed')).rejects.toThrow(/is not a GitHub login/);
     await expect(ouijit('pr', 'list', '-H', 'a" OR "b')).rejects.toThrow(/is not a branch name/);
+    await expect(ouijit('pr', 'list', '-l', 'x\\', '-l', ' OR repo:acme/secret')).rejects.toThrow(/cannot contain/);
     await expect(ouijit('pr', 'list', '--state', 'draft')).rejects.toThrow(/--state must be one of/);
     await expect(ouijit('pr', 'list', '--limit', '1001')).rejects.toThrow(/between 1 and 1000/);
   });

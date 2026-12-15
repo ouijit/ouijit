@@ -826,14 +826,14 @@ function githubSearch(
     search[key] = value;
   }
   const labels = r.query.getAll('label');
-  const quoted = labels.find((label) => label.includes('"'));
-  if (quoted) throw new HttpError(400, `--label ${JSON.stringify(quoted)} cannot contain a double quote`);
+  const quoted = labels.find((label) => /["\\]/.test(label));
+  if (quoted) throw new HttpError(400, `--label ${JSON.stringify(quoted)} cannot contain " or \\`);
   if (labels.length) search.labels = labels;
   return search;
 }
 
 const LOGIN = /^@?[\w.\-/[\]]+$/;
-const BRANCH = /^[^\s"()]+$/;
+const BRANCH = /^[^\s"()\\]+$/;
 const FILTER_PATTERNS = { author: LOGIN, assignee: LOGIN, base: BRANCH, head: BRANCH };
 
 const FILTER_NOUNS = {
