@@ -250,7 +250,7 @@ async function identityIfAvailable(projectPath: string): Promise<RepoIdentity | 
 
 // ── Reads ────────────────────────────────────────────────────────────
 
-/** With `after`, the page of open pull requests following that cursor. */
+/** With `after`, the pull requests following that cursor. */
 export async function getInbox(
   projectPath: string,
   after?: string,

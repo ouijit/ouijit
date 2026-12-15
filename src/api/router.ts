@@ -786,14 +786,23 @@ function prNumber(r: ParsedRequest): number {
   return requireInt(r.segments[1], 'Pull request number');
 }
 
+async function requireGithub(project: string): Promise<string> {
+  const availability = await getGithubAvailability(project);
+  if (!availability.available) {
+    throw new HttpError(400, availability.message ?? 'GitHub is not enabled for this project');
+  }
+  return project;
+}
+
 const MAX_LIST_LIMIT = 1000;
 const ISSUE_LIST_DEFAULT = 30;
 
 function listLimit(r: ParsedRequest, fallback: number): number {
   const raw = r.query.get('limit');
   if (raw == null) return fallback;
-  const limit = requireInt(raw, '--limit');
-  if (limit < 1 || limit > MAX_LIST_LIMIT) throw new HttpError(400, `--limit must be between 1 and ${MAX_LIST_LIMIT}`);
+  const limit = Number(raw);
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIST_LIMIT)
+    throw new HttpError(400, `--limit must be between 1 and ${MAX_LIST_LIMIT}`);
   return limit;
 }
 
@@ -2030,11 +2039,7 @@ const routes: Route[] = [
     'GET',
     'pulls',
     async (r) => {
-      const project = requireProject(r.query);
-      const availability = await getGithubAvailability(project);
-      if (!availability.available) {
-        throw new HttpError(400, availability.message ?? 'GitHub is not enabled for this project');
-      }
+      const project = await requireGithub(requireProject(r.query));
       const inbox = await getGithubInbox(project, undefined, {
         states: listState(r, PR_STATES),
         limit: listLimit(r, PR_LIST_LIMIT),
@@ -2068,7 +2073,7 @@ const routes: Route[] = [
     'issues',
     async (r) => {
       const { issues, total, next } = await listGithubIssues(
-        requireProject(r.query),
+        await requireGithub(requireProject(r.query)),
         listState(r, ISSUE_STATES),
         listLimit(r, ISSUE_LIST_DEFAULT),
       );
@@ -2081,7 +2086,8 @@ const routes: Route[] = [
   route(
     'GET',
     'issues/:issue',
-    (r) => getGithubIssue(requireProject(r.query), requireInt(r.segments[1], 'Issue number')),
+    async (r) =>
+      getGithubIssue(await requireGithub(requireProject(r.query)), requireInt(r.segments[1], 'Issue number')),
     false,
     READ,
   ),

@@ -47,7 +47,19 @@ const PR_STATES = ['OPEN', 'CLOSED', 'MERGED'] as const;
 const pulls = Array.from({ length: 120 }, (_, i) => ({ number: i + 1, state: PR_STATES[i % 3] }));
 const issues = Array.from({ length: 45 }, (_, i) => ({ number: i + 1, state: i % 3 === 0 ? 'CLOSED' : 'OPEN' }));
 
-function page<T extends { state: string }>(rows: T[], query: string, variables: Record<string, unknown>) {
+/** A row updated while the next page is in flight, which moves it to the front of the order. */
+let updatedMidRead: number | null = null;
+
+function page<T extends { number: number; state: string }>(
+  rows: T[],
+  query: string,
+  variables: Record<string, unknown>,
+) {
+  const touched = rows.findIndex((r) => r.number === updatedMidRead);
+  if (variables.after && touched >= 0) {
+    rows.unshift(...rows.splice(touched, 1));
+    updatedMidRead = null;
+  }
   const states = /states: \[([A-Z,]+)\]/.exec(query)![1].split(',');
   const first = Number(variables.first);
   if (first > 100) throw new Error('first must be at most 100');
@@ -195,9 +207,12 @@ describe('reading pull requests and issues from a sandbox at View access', () =>
     expect((closed.json as Inbox).others).toHaveLength(50);
     expect(closed.stderr).toBe('Showing 50 of 80; raise --limit (up to 1000) for more.\n');
 
+    updatedMidRead = 10;
     const all = (await ouijit('pr', 'list', '--state', 'all', '--limit', '1000')).json as Inbox;
     expect(all).toMatchObject({ total: 120, truncated: false });
     expect(new Set(all.others.map((p) => p.number)).size).toBe(120);
+    expect(all.others).toHaveLength(120);
+    pulls.sort((a, b) => a.number - b.number);
 
     const merged = (await ouijit('pr', 'list', '--state', 'merged', '--limit', '5')).json as Inbox;
     expect(merged.others.map((p) => p.number)).toEqual([3, 6, 9, 12, 15]);
@@ -206,6 +221,7 @@ describe('reading pull requests and issues from a sandbox at View access', () =>
       /--state must be one of open, closed, merged, all/,
     );
     await expect(ouijit('pr', 'list', '--limit', '0')).rejects.toThrow(/--limit must be between 1 and 1000/);
+    await expect(ouijit('pr', 'list', '--limit', '5abc')).rejects.toThrow(/--limit must be between 1 and 1000/);
   });
 
   test('issue list pages by state up to --limit, and issue view reads one', async () => {
@@ -223,5 +239,9 @@ describe('reading pull requests and issues from a sandbox at View access', () =>
 
     expect((await ouijit('issue', 'view', '2')).json).toMatchObject({ number: 2, title: 'Issue 2', body: 'It broke.' });
     await expect(ouijit('issue', 'view', '999')).rejects.toThrow(/Issue #999 not found/);
+
+    await setGlobalSetting(experimentalStorageKey(repoDir), JSON.stringify({ github: false }));
+    await expect(ouijit('issue', 'list')).rejects.toThrow(/GitHub/);
+    await expect(ouijit('issue', 'view', '2')).rejects.toThrow(/GitHub/);
   });
 });

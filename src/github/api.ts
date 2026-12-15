@@ -532,23 +532,26 @@ export async function fetchIssuesByState(
 
 type CountedPage<T> = RawPage<T> & { totalCount: number };
 
-/** Follows a connection's cursor until it has `limit` nodes or runs out. */
-async function collectPages<T>(
+/**
+ * The connections are ordered by last update, so a row updated between two
+ * page reads moves to the front and comes round again on a later page.
+ */
+async function collectPages<T extends { number: number }>(
   limit: number,
   pageSize: number,
   after: string | undefined,
   page: (first: number, after: string | undefined) => Promise<CountedPage<T>>,
 ): Promise<{ nodes: T[]; total: number; next: string | null }> {
-  const nodes: T[] = [];
+  const nodes = new Map<number, T>();
   let next: string | null = after ?? null;
   let total = 0;
   do {
-    const current = await page(Math.min(limit - nodes.length, pageSize), next ?? undefined);
-    nodes.push(...(current.nodes ?? []).filter((n): n is T => n != null));
+    const current = await page(Math.min(limit - nodes.size, pageSize), next ?? undefined);
+    for (const node of current.nodes ?? []) if (node) nodes.set(node.number, node);
     total = current.totalCount;
     next = nextCursor(current);
-  } while (next && nodes.length < limit);
-  return { nodes, total, next };
+  } while (next && nodes.size < limit);
+  return { nodes: [...nodes.values()], total, next };
 }
 
 /** GitHub's states for each `--state`; closed takes in merged, as `gh pr list --state closed` does. */

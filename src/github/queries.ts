@@ -1,7 +1,7 @@
 /**
  * GraphQL documents. Every one takes its arguments as declared variables, so a
  * branch or repo name containing a quote cannot break the document. Only state
- * enums, from fixed lists, are written in: `gh api` cannot send a list variable.
+ * enums, from fixed lists, are written in, as `ghGraphql` sends only scalar variables.
  */
 
 /**
@@ -33,8 +33,8 @@ const prSummaryFields = (mergeQueue: boolean) => `
 `;
 
 /**
- * The inbox, in one round trip. The `reviewRequested` search runs alongside the
- * plain list because a review request can land on a team: `reviewRequests` on
+ * The inbox, a page at a time. The `reviewRequested` search runs alongside the
+ * first page of the plain list because a review request can land on a team: `reviewRequests` on
  * the PR names the team without saying whether the viewer is in it.
  */
 export const pullRequestListQuery = (mergeQueue: boolean, states: readonly string[] = ['OPEN']) => `
