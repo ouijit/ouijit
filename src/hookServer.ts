@@ -488,6 +488,8 @@ They take gh's flags: -s/--state, -A/--author, -a/--assignee, -l/--label
 returns {total, truncated, <items>}, most recently updated first; truncated: true
 means more matched than came back, and a line on stderr says how to get the rest.
 Searches stay in the project's repository, so OR, repo:, org: and user: are refused.
+Lists and searches read GitHub's search index, which can trail a new pull request
+or issue by a minute; view reads one by number directly.
 
 ## Pull Requests
 A task made from a pull request carries its number:
