@@ -206,7 +206,7 @@ describe("a project's image", () => {
     await setGlobalSetting(sandboxCliAccessSettingKey(alpha), 'read');
     vi.stubEnv('OUIJIT_API_TOKEN', issueToken('pty-sbx', 'sandbox'));
     const logo = path.join(tmpDir, 'logo.png');
-    await fs.writeFile(logo, png(64, 64));
+    await fs.writeFile(logo, png(64, 64, 'x'.repeat(100_000)));
     await expect(ouijit('--project', alpha, 'project', 'icon', 'set', logo)).rejects.toThrow('Forbidden');
     await expect(ouijit('--project', alpha, 'project', 'icon', 'clear')).rejects.toThrow('Forbidden');
   });
