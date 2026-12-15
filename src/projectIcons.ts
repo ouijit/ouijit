@@ -30,16 +30,22 @@ function iconsDir(): string {
   return path.join(getUserDataPath(), 'project-icons');
 }
 
-function isPngOrJpeg(bytes: Uint8Array): boolean {
-  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  const jpeg = [0xff, 0xd8, 0xff];
+type ImageFormat = 'png' | 'jpeg';
+
+function formatOf(bytes: Uint8Array): ImageFormat | null {
   const startsWith = (magic: number[]) => magic.every((byte, i) => bytes[i] === byte);
-  return startsWith(png) || startsWith(jpeg);
+  if (startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'png';
+  if (startsWith([0xff, 0xd8, 0xff])) return 'jpeg';
+  return null;
+}
+
+function viewOf(bytes: Uint8Array): DataView {
+  return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
 /** The JPEG's segments before its image data, as the offset of each marker; stops at the first malformed one. */
 function jpegSegments(bytes: Uint8Array): number[] {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const view = viewOf(bytes);
   const segments: number[] = [];
   for (let at = 2; at + 4 <= bytes.length && bytes[at] === 0xff && bytes[at + 1] !== 0xda;) {
     // JPEG allows any number of 0xFF fill bytes before a marker.
@@ -54,7 +60,7 @@ function jpegSegments(bytes: Uint8Array): number[] {
 }
 
 function jpegOrientation(bytes: Uint8Array): number {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const view = viewOf(bytes);
   const exif = [0x45, 0x78, 0x69, 0x66, 0, 0];
   const app1 = jpegSegments(bytes).find(
     (at) => bytes[at + 1] === 0xe1 && exif.every((byte, i) => bytes[at + 4 + i] === byte),
@@ -77,9 +83,9 @@ function jpegOrientation(bytes: Uint8Array): number {
 }
 
 /** Width times height as the file's header declares them, read before decoding anything. */
-function declaredPixels(bytes: Uint8Array): number | null {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (bytes[0] === 0x89) return bytes.length >= 24 ? view.getUint32(16) * view.getUint32(20) || null : null;
+function declaredPixels(bytes: Uint8Array, format: ImageFormat): number | null {
+  const view = viewOf(bytes);
+  if (format === 'png') return bytes.length >= 24 ? view.getUint32(16) * view.getUint32(20) || null : null;
   const isFrame = (marker: number) => marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker);
   const frame = jpegSegments(bytes).find((at) => isFrame(bytes[at + 1]) && at + 9 <= bytes.length);
   return frame === undefined ? null : view.getUint16(frame + 5) * view.getUint16(frame + 7) || null;
@@ -114,7 +120,7 @@ function upright(square: NativeImage, orientation: number): NativeImage {
   return nativeImage.createFromBitmap(turned, { width: side, height: side });
 }
 
-function squarePng(source: Uint8Array): Buffer | null {
+function squarePng(source: Uint8Array, format: ImageFormat): Buffer | null {
   const image = nativeImage.createFromBuffer(Buffer.from(source.buffer, source.byteOffset, source.byteLength));
   if (image.isEmpty()) return null;
   const { width, height } = image.getSize();
@@ -122,7 +128,7 @@ function squarePng(source: Uint8Array): Buffer | null {
   const square = image
     .crop({ x: Math.floor((width - side) / 2), y: Math.floor((height - side) / 2), width: side, height: side })
     .resize({ width: ICON_SIDE, height: ICON_SIDE, quality: 'best' });
-  return upright(square, source[0] === 0xff ? jpegOrientation(source) : 1).toPNG();
+  return upright(square, format === 'jpeg' ? jpegOrientation(source) : 1).toPNG();
 }
 
 export function projectIconUrl(file: string): string {
@@ -153,45 +159,44 @@ function oneAtATime<T>(change: () => Promise<T>): Promise<T> {
   return run;
 }
 
-export async function setProjectIcon(projectPath: string, source: Uint8Array): Promise<ProjectIconResult> {
-  if (source.byteLength > MAX_PROJECT_ICON_BYTES) {
-    return { success: false, problem: 'size', error: PROJECT_ICON_TOO_LARGE };
-  }
-  const pixels = isPngOrJpeg(source) ? declaredPixels(source) : null;
-  if (pixels === null) return NOT_AN_IMAGE;
-  if (pixels > MAX_PROJECT_ICON_PIXELS) {
-    return { success: false, problem: 'pixels', error: PROJECT_ICON_TOO_MANY_PIXELS };
-  }
-  return oneAtATime(() => replaceIcon(projectPath, source));
-}
-
-async function replaceIcon(projectPath: string, source: Uint8Array): Promise<ProjectIconResult> {
-  const repo = new ProjectRepo(getDatabase());
-  const project = repo.getByPath(projectPath);
-  if (!project) return noProject(projectPath);
-
-  const png = squarePng(source);
-  if (!png) return NOT_AN_IMAGE;
+async function writeIcon(png: Buffer): Promise<string> {
   const file = `${createHash('sha256').update(png).digest('hex')}.png`;
   await fs.mkdir(iconsDir(), { recursive: true });
   const iconPath = path.join(iconsDir(), file);
   // The file may already be another project's icon, so it is never left half written.
   await fs.writeFile(`${iconPath}.tmp`, png);
   await fs.rename(`${iconPath}.tmp`, iconPath);
-  repo.setIconImage(projectPath, file);
-  await deleteIfUnused(repo, project.icon_image);
-  return { success: true };
+  return file;
 }
 
-export function clearProjectIcon(projectPath: string): Promise<ProjectIconResult> {
+function pointIconAt(projectPath: string, icon: () => Promise<string | null>): Promise<ProjectIconResult> {
   return oneAtATime(async () => {
     const repo = new ProjectRepo(getDatabase());
     const project = repo.getByPath(projectPath);
     if (!project) return noProject(projectPath);
-    repo.setIconImage(projectPath, null);
+    repo.setIconImage(projectPath, await icon());
     await deleteIfUnused(repo, project.icon_image);
     return { success: true };
   });
+}
+
+export async function setProjectIcon(projectPath: string, source: Uint8Array): Promise<ProjectIconResult> {
+  if (source.byteLength > MAX_PROJECT_ICON_BYTES) {
+    return { success: false, problem: 'size', error: PROJECT_ICON_TOO_LARGE };
+  }
+  const format = formatOf(source);
+  const pixels = format && declaredPixels(source, format);
+  if (!format || pixels === null) return NOT_AN_IMAGE;
+  if (pixels > MAX_PROJECT_ICON_PIXELS) {
+    return { success: false, problem: 'pixels', error: PROJECT_ICON_TOO_MANY_PIXELS };
+  }
+  const png = squarePng(source, format);
+  if (!png) return NOT_AN_IMAGE;
+  return pointIconAt(projectPath, () => writeIcon(png));
+}
+
+export function clearProjectIcon(projectPath: string): Promise<ProjectIconResult> {
+  return pointIconAt(projectPath, async () => null);
 }
 
 /** Has to run before the app is ready. */
