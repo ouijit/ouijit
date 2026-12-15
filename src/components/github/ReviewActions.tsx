@@ -195,7 +195,7 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
 
       {isOpen &&
         (inQueue ? (
-          <ActionMenu label={queueLabel} accent disabled={leaving}>
+          <ActionMenu key="queue" label={queueLabel} accent disabled={leaving}>
             {(close) => (
               <>
                 <MenuNote>{queueSummary(queue, detail.baseRefName)}</MenuNote>
@@ -217,6 +217,7 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
           </ActionMenu>
         ) : (
           <ActionMenu
+            key="merge"
             label={mergeLabel}
             accent
             disabled={merging || detail.merge.hardBlock != null}
