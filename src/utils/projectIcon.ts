@@ -1,4 +1,6 @@
-export const MAX_PROJECT_ICON_BYTES = 10 * 1024 * 1024;
+export const MAX_PROJECT_ICON_MB = 10;
+export const MAX_PROJECT_ICON_BYTES = MAX_PROJECT_ICON_MB * 1024 * 1024;
+export const PROJECT_ICON_TOO_LARGE = `The image is over ${MAX_PROJECT_ICON_MB} MB`;
 
 /** Palette used both for generated colors and the manual color picker. */
 export const PROJECT_ICON_COLORS = [
