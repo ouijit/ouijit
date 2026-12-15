@@ -103,6 +103,46 @@ function stubAgentEnv(): { PATH: string; ZDOTDIR: string } {
   return { PATH: `${bin}:${process.env.PATH}`, ZDOTDIR: zdotdir };
 }
 
+/**
+ * ssh, stood in for by a script that runs the command here under a home of its
+ * own, every line each way held back for a while, and connecting slowly while
+ * `slow` exists.
+ */
+export function standinSsh(root: string): string {
+  const relay = path.join(root, 'relay.cjs');
+  fs.writeFileSync(
+    relay,
+    `const { spawn } = require('node:child_process');
+const delay = Number(process.env.FAKE_SSH_LATENCY_MS);
+const child = spawn(process.argv[2], process.argv.slice(3), { stdio: ['pipe', 'pipe', 'inherit'] });
+const later = (write) => (chunk) => setTimeout(() => write(chunk), delay);
+process.stdin.on('data', later((chunk) => child.stdin.write(chunk)));
+process.stdin.on('end', () => setTimeout(() => child.stdin.end(), delay));
+child.stdout.on('data', later((chunk) => process.stdout.write(chunk)));
+child.on('exit', (code) => setTimeout(() => process.exit(code ?? 1), delay + 10));
+`,
+  );
+  const ssh = path.join(root, 'ssh');
+  fs.writeFileSync(
+    ssh,
+    `#!/bin/sh
+while [ $# -gt 1 ]; do
+  case "$1" in
+    -S|-o|-p|-O) shift 2 ;;
+    -A|-T) shift ;;
+    *) break ;;
+  esac
+done
+shift
+[ -e "$FAKE_SSH_SLOW" ] && sleep 3
+unset OUIJIT_E2E_CHAT SSH_AUTH_SOCK
+cd "$FAKE_REMOTE_HOME" && HOME="$FAKE_REMOTE_HOME" exec "$FAKE_NODE" '${relay}' /bin/sh -c "$1"
+`,
+    { mode: 0o755 },
+  );
+  return ssh;
+}
+
 let agentEnv: { PATH: string; ZDOTDIR: string } | undefined;
 
 export function launchApp(userDataDir: string, env: Record<string, string> = {}): Promise<ElectronApplication> {

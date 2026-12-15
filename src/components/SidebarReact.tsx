@@ -535,6 +535,8 @@ function ProjectsTree({ onCloneSelect }: { onCloneSelect: (projectPath: string) 
     (event: DragEndEvent) => {
       const { active, over } = event;
       if (!over || active.id === over.id) return;
+      // Each machine keeps the order of its own projects only.
+      if (machineHostOf(active.id as string) !== machineHostOf(over.id as string)) return;
       const next = arrayMove(
         orderedPaths,
         orderedPaths.indexOf(active.id as string),

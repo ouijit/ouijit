@@ -1499,6 +1499,23 @@ export async function listAcrossMachines(call: ForwardedCall): Promise<unknown[]
   return lists.flat();
 }
 
+/** The sidebar's order, split so each machine keeps its own projects' order; one not connected keeps the last it had. */
+async function reorderEach(paths: string[]): Promise<{ success: boolean }> {
+  const done = [
+    (await invoke('reorder-projects', [paths.filter((path) => !path.startsWith(SCHEME))])) as { success: boolean },
+  ];
+  for (const machine of machines.values()) {
+    const theirs = paths.filter((path) => path.startsWith(`${SCHEME}${machine.host}/`));
+    if (!theirs.length || !machine.connection) continue;
+    done.push(
+      await (remoteCall(machine, 'reorder-projects', [theirs]) as Promise<{ success: boolean }>).catch(() => ({
+        success: false,
+      })),
+    );
+  }
+  return { success: done.every((answer) => answer.success) };
+}
+
 function merge(local: unknown, remote: unknown): unknown {
   if (Array.isArray(local) && Array.isArray(remote)) return [...local, ...remote];
   if (local && remote && typeof local === 'object' && typeof remote === 'object') return { ...local, ...remote };
@@ -1513,6 +1530,7 @@ const KEPT_HERE = new Set(['linear:set-credential']);
 
 export async function routeCall(channel: string, args: unknown[]): Promise<unknown> {
   if (KEPT_HERE.has(channel)) return invoke(channel, args);
+  if (channel === 'reorder-projects') return reorderEach(args[0] as string[]);
   const request = remoteRequest(args);
   if (request) return remoteCall(request.machine, channel, request.args);
   const machine = owner(args);
