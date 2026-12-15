@@ -6,6 +6,7 @@ import { nativeImage, net, protocol, type NativeImage } from 'electron';
 import { getDatabase } from './db/database';
 import { ProjectRepo } from './db/repos/projectRepo';
 import { getLogger } from './logger';
+import { describeError } from './utils/describeError';
 import { getUserDataPath } from './paths';
 import type { ProjectIconResult } from './types';
 import {
@@ -137,7 +138,7 @@ async function deleteIfUnused(repo: ProjectRepo, file: string | null): Promise<v
   await fs.rm(path.join(iconsDir(), file), { force: true }).catch((error) =>
     iconLog.warn('old project icon not deleted', {
       file,
-      error: error instanceof Error ? error.message : String(error),
+      error: describeError(error),
     }),
   );
 }
