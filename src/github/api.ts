@@ -534,7 +534,8 @@ type CountedPage<T> = RawPage<T> & { totalCount: number };
 
 /**
  * The connections are ordered by last update, so a row updated between two
- * page reads moves to the front and comes round again on a later page.
+ * page reads jumps ahead of the cursor: it is missed, and the row it displaced
+ * is read twice. Callers judge completeness by `total`, not by `next`.
  */
 async function collectPages<T extends { number: number }>(
   limit: number,

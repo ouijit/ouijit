@@ -212,6 +212,12 @@ describe('reading pull requests and issues from a sandbox at View access', () =>
     expect(all).toMatchObject({ total: 120, truncated: false });
     expect(new Set(all.others.map((p) => p.number)).size).toBe(120);
     expect(all.others).toHaveLength(120);
+
+    updatedMidRead = 110;
+    const raced = await ouijit('pr', 'list', '--state', 'all', '--limit', '1000');
+    expect(raced.json).toMatchObject({ total: 120, truncated: true });
+    expect((raced.json as Inbox).others).toHaveLength(119);
+    expect(raced.stderr).toBe('Showing 119 of 120; raise --limit (up to 1000) for more.\n');
     pulls.sort((a, b) => a.number - b.number);
 
     const merged = (await ouijit('pr', 'list', '--state', 'merged', '--limit', '5')).json as Inbox;

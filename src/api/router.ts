@@ -2044,7 +2044,8 @@ const routes: Route[] = [
         states: listState(r, PR_STATES),
         limit: listLimit(r, PR_LIST_LIMIT),
       });
-      return { ...inbox, truncated: inbox.next != null };
+      const shown = inbox.needsReview.length + inbox.mine.length + inbox.others.length;
+      return { ...inbox, truncated: shown < inbox.total };
     },
     false,
     READ,
@@ -2072,12 +2073,12 @@ const routes: Route[] = [
     'GET',
     'issues',
     async (r) => {
-      const { issues, total, next } = await listGithubIssues(
+      const { issues, total } = await listGithubIssues(
         await requireGithub(requireProject(r.query)),
         listState(r, ISSUE_STATES),
         listLimit(r, ISSUE_LIST_DEFAULT),
       );
-      return { total, truncated: next != null, issues };
+      return { total, truncated: issues.length < total, issues };
     },
     false,
     READ,
