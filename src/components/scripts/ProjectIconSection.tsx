@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { useAppStore } from '../../stores/appStore';
 import { projectIconColor, stringToColor } from '../../utils/projectIcon';
-import type { ProjectIconResult } from '../../types';
+import type { ProjectIconProblem, ProjectIconResult } from '../../types';
 import { ProjectAvatar } from '../ProjectAvatar';
 
-type Problem = Extract<ProjectIconResult, { success: false }>['problem'];
-
-const PROBLEM_HINTS: Record<Problem, string> = {
+const PROBLEM_HINTS: Record<ProjectIconProblem, string> = {
   format: 'That file can’t be used. Choose a PNG or JPEG.',
   size: 'That image is over 10 MB.',
   project: 'This project is no longer in Ouijit.',
@@ -24,7 +22,7 @@ export function ProjectIconSection({ projectPath }: { projectPath: string }) {
   // the DB write is debounced so we don't rescan projects on every tick.
   const [color, setColor] = useState(resolvedColor);
   const [dragging, setDragging] = useState(false);
-  const [problem, setProblem] = useState<Problem | null>(null);
+  const [problem, setProblem] = useState<ProjectIconProblem | null>(null);
   const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -59,7 +57,7 @@ export function ProjectIconSection({ projectPath }: { projectPath: string }) {
   const applyIcon = async (change: Promise<ProjectIconResult>) => {
     const result = await change;
     setProblem(result.success ? null : result.problem);
-    await refreshProjects();
+    if (result.success || result.problem === 'project') await refreshProjects();
   };
 
   const takeFile = async (file: File | undefined) => {

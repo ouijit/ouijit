@@ -10,19 +10,12 @@ import type { ProjectIconResult } from './types';
 
 const SCHEME = 'ouijit-icon';
 const ICON_SIDE = 256;
-export const MAX_ICON_SOURCE_BYTES = 10 * 1024 * 1024;
+const MAX_ICON_SOURCE_BYTES = 10 * 1024 * 1024;
+/** The source sent as base64 in a JSON body. */
+export const MAX_ICON_REQUEST_BYTES = Math.ceil((MAX_ICON_SOURCE_BYTES * 4) / 3) + 1024;
 const ICON_FILE = /^[0-9a-f]{64}\.png$/;
 
-export type ProjectIconProblem = Extract<ProjectIconResult, { success: false }>['problem'];
-
-export class ProjectIconError extends Error {
-  constructor(
-    readonly problem: ProjectIconProblem,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+const NOT_AN_IMAGE: ProjectIconResult = { success: false, problem: 'format', error: 'Not a PNG or JPEG image' };
 
 function iconsDir(): string {
   return path.join(getUserDataPath(), 'project-icons');
@@ -35,9 +28,9 @@ function isPngOrJpeg(bytes: Uint8Array): boolean {
   return startsWith(png) || startsWith(jpeg);
 }
 
-function squarePng(source: Buffer): Buffer {
-  const image = nativeImage.createFromBuffer(source);
-  if (image.isEmpty()) throw new ProjectIconError('format', 'Not a PNG or JPEG image');
+function squarePng(source: Uint8Array): Buffer | null {
+  const image = nativeImage.createFromBuffer(Buffer.from(source.buffer, source.byteOffset, source.byteLength));
+  if (image.isEmpty()) return null;
   const { width, height } = image.getSize();
   const side = Math.min(width, height);
   return image
@@ -50,37 +43,41 @@ export function projectIconUrl(file: string): string {
   return `${SCHEME}://project/${file}`;
 }
 
-async function deleteIfUnused(repo: ProjectRepo, file: string | null | undefined): Promise<void> {
+function noProject(projectPath: string): ProjectIconResult {
+  return { success: false, problem: 'project', error: `No project at ${projectPath}` };
+}
+
+async function deleteIfUnused(repo: ProjectRepo, file: string | null): Promise<void> {
   if (!file || repo.isIconImageUsed(file)) return;
   await fs.rm(path.join(iconsDir(), file), { force: true });
 }
 
-export async function setProjectIcon(projectPath: string, source: Uint8Array): Promise<void> {
-  if (source.byteLength > MAX_ICON_SOURCE_BYTES) throw new ProjectIconError('size', 'The image is over 10 MB');
-  if (!isPngOrJpeg(source)) throw new ProjectIconError('format', 'Not a PNG or JPEG image');
+export async function setProjectIcon(projectPath: string, source: Uint8Array): Promise<ProjectIconResult> {
+  if (source.byteLength > MAX_ICON_SOURCE_BYTES) {
+    return { success: false, problem: 'size', error: 'The image is over 10 MB' };
+  }
+  if (!isPngOrJpeg(source)) return NOT_AN_IMAGE;
   const repo = new ProjectRepo(getDatabase());
   const project = repo.getByPath(projectPath);
-  if (!project) throw new ProjectIconError('project', `No project at ${projectPath}`);
+  if (!project) return noProject(projectPath);
 
-  const png = squarePng(Buffer.from(source));
+  const png = squarePng(source);
+  if (!png) return NOT_AN_IMAGE;
   const file = `${createHash('sha256').update(png).digest('hex')}.png`;
   await fs.mkdir(iconsDir(), { recursive: true });
   await fs.writeFile(path.join(iconsDir(), file), png);
   repo.setIconImage(projectPath, file);
   await deleteIfUnused(repo, project.icon_image);
+  return { success: true };
 }
 
-export async function clearProjectIcon(projectPath: string): Promise<void> {
+export async function clearProjectIcon(projectPath: string): Promise<ProjectIconResult> {
   const repo = new ProjectRepo(getDatabase());
   const project = repo.getByPath(projectPath);
-  if (!project) throw new ProjectIconError('project', `No project at ${projectPath}`);
+  if (!project) return noProject(projectPath);
   repo.setIconImage(projectPath, null);
   await deleteIfUnused(repo, project.icon_image);
-}
-
-/** Deletes the icon a removed project left behind. Call after its row is gone. */
-export async function deleteOrphanedProjectIcon(file: string | null | undefined): Promise<void> {
-  await deleteIfUnused(new ProjectRepo(getDatabase()), file);
+  return { success: true };
 }
 
 /** Has to run before the app is ready. */

@@ -3,10 +3,7 @@ import { shell, BrowserWindow, dialog } from 'electron';
 import { typedHandle, typedPush } from '../helpers';
 import { getProjectList } from '../../projectList';
 import { removeProject, reorderProjects, setProjectIconColor } from '../../db';
-import { getDatabase } from '../../db/database';
-import { ProjectRepo } from '../../db/repos/projectRepo';
-import { ProjectIconError, clearProjectIcon, deleteOrphanedProjectIcon, setProjectIcon } from '../../projectIcons';
-import type { ProjectIconResult } from '../../types';
+import { clearProjectIcon, setProjectIcon } from '../../projectIcons';
 import { invalidateAnalysis } from '../../analysis/service';
 import { initGitRepo } from '../../projectCreator';
 import { getDefaultProjectsDir, prepareProjectsFolderChange, applyProjectsFolderChange } from '../../projectsFolder';
@@ -41,19 +38,8 @@ async function revealPath(targetPath: string): Promise<{ success: boolean; error
 
 async function removeProjectWithCleanup(folderPath: string): Promise<void> {
   invalidateAnalysis(folderPath);
-  const icon = new ProjectRepo(getDatabase()).getByPath(folderPath)?.icon_image;
+  await clearProjectIcon(folderPath);
   await removeProject(folderPath);
-  await deleteOrphanedProjectIcon(icon);
-}
-
-async function iconResult(change: Promise<void>): Promise<ProjectIconResult> {
-  try {
-    await change;
-    return { success: true };
-  } catch (error) {
-    if (error instanceof ProjectIconError) return { success: false, problem: error.problem, error: error.message };
-    throw error;
-  }
 }
 
 export function registerProjectHandlers(mainWindow: BrowserWindow): void {
@@ -127,6 +113,6 @@ export function registerProjectHandlers(mainWindow: BrowserWindow): void {
   });
   typedHandle('reorder-projects', (paths) => reorderProjects(paths));
   typedHandle('settings:set-project-icon-color', (projectPath, color) => setProjectIconColor(projectPath, color));
-  typedHandle('project:set-icon', (projectPath, image) => iconResult(setProjectIcon(projectPath, image)));
-  typedHandle('project:clear-icon', (projectPath) => iconResult(clearProjectIcon(projectPath)));
+  typedHandle('project:set-icon', (projectPath, image) => setProjectIcon(projectPath, image));
+  typedHandle('project:clear-icon', (projectPath) => clearProjectIcon(projectPath));
 }

@@ -133,7 +133,7 @@ import {
   unfollow,
 } from '../chat/wake';
 import { addExistingProject, createAndRegisterProject } from '../services/projectRegistration';
-import { MAX_ICON_SOURCE_BYTES, ProjectIconError, clearProjectIcon, setProjectIcon } from '../projectIcons';
+import { MAX_ICON_REQUEST_BYTES, clearProjectIcon, setProjectIcon } from '../projectIcons';
 import { tellAsker } from '../chat/decisions';
 import { answerFor, holdCardAsk, holdOpen } from '../cardAsks';
 import { askRecord } from '../decisions';
@@ -152,6 +152,7 @@ import type {
   CliMove,
   SandboxCliAccess,
   SandboxProviderId,
+  ProjectIconResult,
 } from '../types';
 import { SHELL_LABEL } from '../types';
 import {
@@ -208,13 +209,10 @@ function json(res: ServerResponse, status: number, data: unknown): void {
   res.end(body);
 }
 
-async function projectIconChange(change: Promise<void>): Promise<void> {
-  try {
-    await change;
-  } catch (error) {
-    if (error instanceof ProjectIconError) throw new HttpError(error.problem === 'project' ? 404 : 400, error.message);
-    throw error;
-  }
+async function projectIconChange(change: Promise<ProjectIconResult>): Promise<ProjectIconResult> {
+  const result = await change;
+  if (!result.success) throw new HttpError(result.problem === 'project' ? 404 : 400, result.error);
+  return result;
 }
 
 function requireProject(query: URLSearchParams): string {
@@ -768,8 +766,15 @@ function matchRoute(
 
 // ── Routes ───────────────────────────────────────────────────────────
 
-function route(method: string, pattern: string, handler: RouteHandler, mutating = false, sandbox?: SandboxRule): Route {
-  return { method, pattern: pattern.split('/').filter(Boolean), handler, mutating, sandbox };
+function route(
+  method: string,
+  pattern: string,
+  handler: RouteHandler,
+  mutating = false,
+  sandbox?: SandboxRule,
+  maxBody?: number,
+): Route {
+  return { method, pattern: pattern.split('/').filter(Boolean), handler, mutating, sandbox, maxBody };
 }
 
 // ── Pull request helpers ─────────────────────────────────────────────
@@ -1883,28 +1888,18 @@ const routes: Route[] = [
   ),
 
   route('GET', 'projects/current', (r) => ({ projectPath: callerContext(r).projectPath }), false, READ),
-  {
-    ...route(
-      'PUT',
-      'projects/icon',
-      async (r) => {
-        if (typeof r.body.image !== 'string') throw new HttpError(400, 'Missing image in body');
-        await projectIconChange(setProjectIcon(requireProject(r.query), Buffer.from(r.body.image, 'base64')));
-        return { success: true };
-      },
-      true,
-    ),
-    maxBody: Math.ceil((MAX_ICON_SOURCE_BYTES * 4) / 3) + 1024,
-  },
   route(
-    'DELETE',
+    'PUT',
     'projects/icon',
-    async (r) => {
-      await projectIconChange(clearProjectIcon(requireProject(r.query)));
-      return { success: true };
+    (r) => {
+      if (typeof r.body.image !== 'string') throw new HttpError(400, 'Missing image in body');
+      return projectIconChange(setProjectIcon(requireProject(r.query), Buffer.from(r.body.image, 'base64')));
     },
     true,
+    undefined,
+    MAX_ICON_REQUEST_BYTES,
   ),
+  route('DELETE', 'projects/icon', (r) => projectIconChange(clearProjectIcon(requireProject(r.query))), true),
 
   // ── Scripts ──────────────────────────────────────────────────────
   route('GET', 'scripts', (r) => {

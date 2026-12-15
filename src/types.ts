@@ -569,8 +569,9 @@ export interface WorktreeAPI {
   getMainBranch(projectPath: string): Promise<string>;
 }
 
-export type ProjectIconResult =
-  { success: true } | { success: false; problem: 'format' | 'size' | 'project'; error: string };
+export type ProjectIconProblem = 'format' | 'size' | 'project';
+
+export type ProjectIconResult = { success: true } | { success: false; problem: ProjectIconProblem; error: string };
 
 export interface Project {
   name: string;
