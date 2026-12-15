@@ -80,7 +80,7 @@ export function ProjectIconSection({ projectPath }: { projectPath: string }) {
       setProblem('size');
       return;
     }
-    await applyIcon(window.api.setProjectIcon(projectPath, new Uint8Array(await file.arrayBuffer())));
+    await applyIcon(file.arrayBuffer().then((bytes) => window.api.setProjectIcon(projectPath, new Uint8Array(bytes))));
   };
 
   const onDrop = (event: DragEvent) => {

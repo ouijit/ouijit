@@ -38,7 +38,12 @@ async function revealPath(targetPath: string): Promise<{ success: boolean; error
 
 async function removeProjectWithCleanup(folderPath: string): Promise<void> {
   invalidateAnalysis(folderPath);
-  await clearProjectIcon(folderPath);
+  await clearProjectIcon(folderPath).catch((error) =>
+    ipcLog.warn('project icon cleanup failed', {
+      folderPath,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  );
   await removeProject(folderPath);
 }
 

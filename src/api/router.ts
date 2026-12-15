@@ -2410,10 +2410,13 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
     return;
   }
 
+  const caller = await withCliAccess(auth);
+  // The sandbox check below needs the body, so a caller no rule admits must not get a route's larger limit.
+  const mayCall = caller.scope === 'host' || matched.route.sandbox !== undefined;
   let body: Record<string, unknown> = {};
   if (method !== 'GET' && method !== 'DELETE') {
     try {
-      const raw = await readBody(req, matched.route.maxBody);
+      const raw = await readBody(req, mayCall ? matched.route.maxBody : undefined);
       body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
     } catch {
       json(res, 400, { error: 'Invalid JSON body' });
@@ -2421,7 +2424,6 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
     }
   }
 
-  const caller = await withCliAccess(auth);
   if (
     caller.scope !== 'host' &&
     !sandboxAllows(method, matched.route.sandbox, caller, matched.params, url.searchParams, body)
