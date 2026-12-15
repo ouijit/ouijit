@@ -10,11 +10,14 @@ import {
 import type { ProjectIconProblem, ProjectIconResult } from '../../types';
 import { ProjectAvatar } from '../ProjectAvatar';
 
-const PROBLEM_HINTS: Record<ProjectIconProblem, string> = {
+type Problem = ProjectIconProblem | 'failed';
+
+const PROBLEM_HINTS: Record<Problem, string> = {
   format: 'That file can’t be used. Choose a PNG or JPEG.',
   size: `That image is over ${MAX_PROJECT_ICON_MB} MB.`,
   pixels: `That image is over ${MAX_PROJECT_ICON_MEGAPIXELS} megapixels.`,
   project: 'This project is no longer in Ouijit.',
+  failed: 'That didn’t work. Try again.',
 };
 
 async function refreshProjects(): Promise<void> {
@@ -29,7 +32,7 @@ export function ProjectIconSection({ projectPath }: { projectPath: string }) {
   // the DB write is debounced so we don't rescan projects on every tick.
   const [color, setColor] = useState(resolvedColor);
   const [dragging, setDragging] = useState(false);
-  const [problem, setProblem] = useState<ProjectIconProblem | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
   const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -62,7 +65,11 @@ export function ProjectIconSection({ projectPath }: { projectPath: string }) {
   };
 
   const applyIcon = async (change: Promise<ProjectIconResult>) => {
-    const result = await change;
+    const result = await change.catch(() => null);
+    if (!result) {
+      setProblem('failed');
+      return;
+    }
     setProblem(result.success ? null : result.problem);
     if (result.success || result.problem === 'project') await refreshProjects();
   };
