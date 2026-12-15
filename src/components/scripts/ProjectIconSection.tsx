@@ -92,7 +92,12 @@ export function ProjectIconSection({ projectPath }: { projectPath: string }) {
           setDragging(true);
         }}
         onDragOver={(e) => e.preventDefault()}
-        onDragLeave={() => setDragging(false)}
+        onDragLeave={(e) => {
+          // Also fires when the pointer moves onto a child of the row.
+          const row = e.currentTarget.getBoundingClientRect();
+          const inside = e.clientX > row.left && e.clientX < row.right && e.clientY > row.top && e.clientY < row.bottom;
+          if (!inside) setDragging(false);
+        }}
         onDrop={onDrop}
       >
         {dragging ? (

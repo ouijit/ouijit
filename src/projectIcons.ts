@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { nativeImage, net, protocol } from 'electron';
+import { nativeImage, net, protocol, type NativeImage } from 'electron';
 import { getDatabase } from './db/database';
 import { ProjectRepo } from './db/repos/projectRepo';
 import { getUserDataPath } from './paths';
@@ -28,15 +28,67 @@ function isPngOrJpeg(bytes: Uint8Array): boolean {
   return startsWith(png) || startsWith(jpeg);
 }
 
+function jpegOrientation(bytes: Uint8Array): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const exif = [0x45, 0x78, 0x69, 0x66, 0, 0];
+  try {
+    for (let at = 2; bytes[at] === 0xff && bytes[at + 1] !== 0xda; at += 2 + view.getUint16(at + 2)) {
+      if (bytes[at + 1] !== 0xe1 || !exif.every((byte, i) => bytes[at + 4 + i] === byte)) continue;
+      const tiff = at + 10;
+      const little = view.getUint16(tiff) === 0x4949;
+      const ifd = tiff + view.getUint32(tiff + 4, little);
+      for (let i = 0; i < view.getUint16(ifd, little); i++) {
+        const entry = ifd + 2 + i * 12;
+        if (view.getUint16(entry, little) !== 0x0112) continue;
+        const orientation = view.getUint16(entry + 8, little);
+        return orientation >= 1 && orientation <= 8 ? orientation : 1;
+      }
+      break;
+    }
+  } catch {
+    return 1;
+  }
+  return 1;
+}
+
+/** Where pixel (x, y) of the upright square comes from in the stored one, by EXIF orientation. */
+const STORED_PIXEL: Record<number, (x: number, y: number, last: number) => [number, number]> = {
+  2: (x, y, last) => [last - x, y],
+  3: (x, y, last) => [last - x, last - y],
+  4: (x, y, last) => [x, last - y],
+  5: (x, y) => [y, x],
+  6: (x, y, last) => [y, last - x],
+  7: (x, y, last) => [last - y, last - x],
+  8: (x, y, last) => [last - y, x],
+};
+
+// nativeImage decodes a JPEG without applying its EXIF orientation, which
+// Chromium applies everywhere else the user sees the photo.
+function upright(square: NativeImage, orientation: number): NativeImage {
+  const stored = STORED_PIXEL[orientation];
+  if (!stored) return square;
+  const side = square.getSize().width;
+  const pixels = square.toBitmap();
+  const turned = Buffer.alloc(pixels.length);
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const [sx, sy] = stored(x, y, side - 1);
+      const from = (sy * side + sx) * 4;
+      pixels.copy(turned, (y * side + x) * 4, from, from + 4);
+    }
+  }
+  return nativeImage.createFromBitmap(turned, { width: side, height: side });
+}
+
 function squarePng(source: Uint8Array): Buffer | null {
   const image = nativeImage.createFromBuffer(Buffer.from(source.buffer, source.byteOffset, source.byteLength));
   if (image.isEmpty()) return null;
   const { width, height } = image.getSize();
   const side = Math.min(width, height);
-  return image
+  const square = image
     .crop({ x: Math.floor((width - side) / 2), y: Math.floor((height - side) / 2), width: side, height: side })
-    .resize({ width: ICON_SIDE, height: ICON_SIDE, quality: 'best' })
-    .toPNG();
+    .resize({ width: ICON_SIDE, height: ICON_SIDE, quality: 'best' });
+  return upright(square, source[0] === 0xff ? jpegOrientation(source) : 1).toPNG();
 }
 
 export function projectIconUrl(file: string): string {
@@ -52,11 +104,25 @@ async function deleteIfUnused(repo: ProjectRepo, file: string | null): Promise<v
   await fs.rm(path.join(iconsDir(), file), { force: true });
 }
 
+let iconChanges: Promise<unknown> = Promise.resolve();
+
+// Projects given the same picture share its file, so a change that deletes it
+// must not run while another is about to point a project at it.
+function oneAtATime<T>(change: () => Promise<T>): Promise<T> {
+  const run = iconChanges.then(change);
+  iconChanges = run.catch(() => undefined);
+  return run;
+}
+
 export async function setProjectIcon(projectPath: string, source: Uint8Array): Promise<ProjectIconResult> {
   if (source.byteLength > MAX_PROJECT_ICON_BYTES) {
     return { success: false, problem: 'size', error: PROJECT_ICON_TOO_LARGE };
   }
   if (!isPngOrJpeg(source)) return NOT_AN_IMAGE;
+  return oneAtATime(() => replaceIcon(projectPath, source));
+}
+
+async function replaceIcon(projectPath: string, source: Uint8Array): Promise<ProjectIconResult> {
   const repo = new ProjectRepo(getDatabase());
   const project = repo.getByPath(projectPath);
   if (!project) return noProject(projectPath);
@@ -71,13 +137,15 @@ export async function setProjectIcon(projectPath: string, source: Uint8Array): P
   return { success: true };
 }
 
-export async function clearProjectIcon(projectPath: string): Promise<ProjectIconResult> {
-  const repo = new ProjectRepo(getDatabase());
-  const project = repo.getByPath(projectPath);
-  if (!project) return noProject(projectPath);
-  repo.setIconImage(projectPath, null);
-  await deleteIfUnused(repo, project.icon_image);
-  return { success: true };
+export function clearProjectIcon(projectPath: string): Promise<ProjectIconResult> {
+  return oneAtATime(async () => {
+    const repo = new ProjectRepo(getDatabase());
+    const project = repo.getByPath(projectPath);
+    if (!project) return noProject(projectPath);
+    repo.setIconImage(projectPath, null);
+    await deleteIfUnused(repo, project.icon_image);
+    return { success: true };
+  });
 }
 
 /** Has to run before the app is ready. */
