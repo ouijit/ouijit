@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 
 import { PullRequestsPanel } from '../../components/github/PullRequestsPanel';
 import { activateTask } from '../../components/navigation';
@@ -783,6 +783,31 @@ describe('PullRequestsPanel', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    test('an open queue menu closes when the queue moves, rather than turning into a merge menu', async () => {
+      const queued = detail({
+        number: 7,
+        inMergeQueue: true,
+        merge: queueMerge({ stage: 'queued', entryState: 'AWAITING_CHECKS' }),
+      });
+      vi.mocked(window.api.github.inbox).mockResolvedValue(inbox({ others: [pr({ number: 7, title: 'In line' })] }));
+      vi.mocked(window.api.github.pullRequest).mockResolvedValue(queued);
+
+      render(<PullRequestsPanel projectPath={PROJECT} />);
+      fireEvent.click(await screen.findByText('In line'));
+      fireEvent.click(await screen.findByText('Queued', { selector: 'button' }));
+      expect(screen.getByText('Remove from queue')).toBeTruthy();
+
+      act(() => {
+        useGithubStore.setState({
+          detail: { ...queued, inMergeQueue: false, merge: queueMerge({ stage: 'idle', entryState: null }) },
+        });
+      });
+
+      expect(await screen.findByText('Merge')).toBeTruthy();
+      expect(screen.queryByText('Remove from queue')).toBeNull();
+      expect(screen.queryByText('Add to merge queue')).toBeNull();
     });
 
     test('an admin can skip the queue, choosing a method but not branch deletion', async () => {
