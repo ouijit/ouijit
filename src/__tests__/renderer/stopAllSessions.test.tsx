@@ -72,8 +72,9 @@ test("one machine's Stop Sessions names it and stops only there; Cancel stops no
 });
 
 test('keep-awake says whether it is holding this machine awake, and where agents run on regardless', () => {
-  const { rerender } = render(<KeepAwakeLine status={{ on: true, here: 2, elsewhere: ['devbox'] }} />);
-  expect(screen.getByText('Keeping this computer awake: 2 agents working')).toBeTruthy();
+  const { container, rerender } = render(<KeepAwakeLine status={{ on: true, here: 2, elsewhere: ['devbox'] }} />);
+  expect(container.textContent).toBe('Keeping this computer awake: 2 agents working');
+  expect(container.querySelector('.rounded-full')).toBeNull();
   expect(screen.queryByText(/keep running while/)).toBeNull();
 
   rerender(<KeepAwakeLine status={{ on: true, here: 0, elsewhere: ['devbox', 'gpu-server'] }} />);

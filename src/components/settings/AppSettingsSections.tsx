@@ -49,15 +49,12 @@ function joinNames(names: string[]): string {
 export function KeepAwakeLine({ status }: { status: KeepAwakeStatus }) {
   const holding = status.here > 0;
   return (
-    <div className="mt-2.5 grid grid-cols-[8px_1fr] items-center gap-x-[9px] gap-y-0.5 rounded-lg bg-ink/[0.04] px-2.5 py-2 text-[12.5px] text-text-primary">
-      <span
-        className={`block h-2 w-2 rounded-full ${holding ? 'bg-status-ready' : 'border-[1.5px] border-text-tertiary'}`}
-      />
+    <div className="mt-2.5 flex flex-col gap-0.5 rounded-lg bg-ink/[0.04] px-2.5 py-2 text-[12.5px] text-text-primary">
       {holding
         ? `Keeping ${THIS_MACHINE} awake: ${status.here} ${status.here === 1 ? 'agent' : 'agents'} working`
         : `Not needed right now: no agents are working on ${THIS_MACHINE}.`}
       {!holding && status.elsewhere.length > 0 && (
-        <span className="col-start-2 text-text-tertiary">
+        <span className="text-text-tertiary">
           Agents on {joinNames(status.elsewhere)} keep running while {THIS_MACHINE} sleeps.
         </span>
       )}

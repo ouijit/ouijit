@@ -10,7 +10,6 @@ import { useProjectStore } from '../../stores/projectStore';
 import { useUIStore } from '../../stores/uiStore';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
 import { stillWorking, type ChatSessionInfo } from '../../chat/model';
-import { MachineDot } from './MachineDot';
 import { ago, machineState, plural, when } from './machineStatus';
 import type { MachineInfo, MachineOption, MachineSessions } from '../../types';
 
@@ -458,7 +457,7 @@ function Sheet({ machine, onClose }: { machine: MachineInfo; onClose: () => void
   const setOption = (option: MachineOption) =>
     void attempt(() => window.api.machines.setOption(host, option, !machine[option]));
 
-  const { dot, text } = machineState(machine, 'sheet');
+  const text = machineState(machine, 'sheet');
   const attention = attentionOf(machine, updateAsked);
 
   return (
@@ -482,7 +481,6 @@ function Sheet({ machine, onClose }: { machine: MachineInfo; onClose: () => void
           </button>
         </div>
         <div className="flex items-center gap-2 text-[13px] text-text-secondary mt-3.5 mb-4">
-          <MachineDot dot={dot} className="w-[7px] h-[7px]" />
           {text}
           {machine.status === 'connected' && machine.update && !machine.updatingTo && (
             <span className="text-text-tertiary">· {releaseOf(machine.update.to)} is available</span>

@@ -58,12 +58,20 @@ describe('Settings › Machines', () => {
       push = callback;
       return () => {};
     });
-    vi.mocked(window.api.machines.list).mockResolvedValue([machine('devbox', { target: 'dev@10.0.4.12' })]);
+    vi.mocked(window.api.machines.list).mockResolvedValue([
+      machine('devbox', { target: 'dev@10.0.4.12' }),
+      machine('lab', { noSandbox: 'nono could not be verified', linger: 'sudo loginctl enable-linger me' }),
+    ]);
     vi.mocked(window.api.machines.loginCommand).mockResolvedValue({ command: 'ssh -S x gpu exit', cwd: '/Users/me' });
     render(<MachinesSettingsSection />);
     await screen.findByText('Ouijit asks before installing anything there.', { exact: false });
 
-    expect(row('devbox').textContent).toContain('Connected · Ouijit 45.2.3 · 1 project');
+    // State is said in words, with no dot beside it.
+    expect(row('devbox').textContent).toBe('devboxdev@10.0.4.12Connected · Ouijit 45.2.3 · 1 project');
+    expect(row('lab').textContent).toContain(
+      'Connected · Ouijit 45.2.3 · 1 project · unsandboxed · agents stop at logout',
+    );
+    expect(row('devbox').querySelector('.rounded-full')).toBeNull();
     fireEvent.click(row('devbox'));
     expect(useMachineStore.getState().sheet).toBe('devbox');
 

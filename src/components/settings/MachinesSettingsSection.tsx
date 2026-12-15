@@ -4,7 +4,6 @@ import { useMachineStore } from '../../stores/machineStore';
 import { Icon } from '../terminal/Icon';
 import { openMachineLogin } from '../machines/machineActions';
 import { machineState } from '../machines/machineStatus';
-import { MachineDot as Dot } from '../machines/MachineDot';
 import type { MachineAdding, MachineInfo, SshHost } from '../../types';
 
 const PANEL =
@@ -39,7 +38,7 @@ function Name({ machine }: { machine: MachineInfo }) {
 }
 
 function MachineRow({ machine }: { machine: MachineInfo }) {
-  const { dot, text } = machineState(machine, 'row');
+  const text = machineState(machine, 'row');
   return (
     <button
       type="button"
@@ -51,10 +50,7 @@ function MachineRow({ machine }: { machine: MachineInfo }) {
       <Tile />
       <div className="flex-1 min-w-0">
         <Name machine={machine} />
-        <div className="flex items-center gap-1.5 mt-0.5 text-xs text-text-tertiary min-w-0">
-          <Dot dot={dot} />
-          <span className="truncate">{text}</span>
-        </div>
+        <div className="mt-0.5 text-xs text-text-tertiary truncate">{text}</div>
       </div>
       <Icon name="caret-right" className="w-3 h-3 text-text-tertiary" />
     </button>
@@ -77,7 +73,7 @@ function Steps({ step }: { step: MachineAdding['step'] }) {
         {STEPS.map((s, i) =>
           i < at ? (
             <span key={s.step} className="flex items-center gap-1.5 text-text-secondary">
-              <Icon name="check" className="w-3 h-3 text-status-ready" />
+              <Icon name="check" className="w-3 h-3" />
               {s.label}
             </span>
           ) : i === at ? (
@@ -86,8 +82,7 @@ function Steps({ step }: { step: MachineAdding['step'] }) {
               {s.doing}
             </span>
           ) : (
-            <span key={s.step} className="flex items-center gap-1.5 text-text-tertiary">
-              <span className="w-2 h-2 rounded-full border-[1.5px] border-text-tertiary" />
+            <span key={s.step} className="text-text-tertiary">
               {s.label}
             </span>
           ),
@@ -106,10 +101,7 @@ function Steps({ step }: { step: MachineAdding['step'] }) {
 function Consent({ machine, consent }: { machine: MachineInfo; consent: NonNullable<MachineAdding['consent']> }) {
   return (
     <>
-      <div className="flex items-center gap-1.5 mt-0.5 text-xs text-text-tertiary">
-        <Dot dot="ok" />
-        Reached {machine.name}. Ouijit isn't installed there yet.
-      </div>
+      <div className="mt-0.5 text-xs text-text-tertiary">Reached {machine.name}. Ouijit isn't installed there yet.</div>
       <div className="text-[13.5px] text-text-primary mt-3.5">Install copies these to {machine.name}:</div>
       <div className="mt-3 rounded-[10px] bg-black/25 border border-separator divide-y divide-separator">
         {consent.map((row) => (
