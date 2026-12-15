@@ -16,7 +16,7 @@ import {
   type RestorableEntry,
 } from './terminal/sessionRestore';
 import { Icon } from './terminal/Icon';
-import { ProjectAvatar } from './ProjectAvatar';
+import { ProjectTile } from './ProjectTile';
 import type { LastSessionSnapshot, Project, TaskStatus } from '../types';
 import { currentHomeChatTitle, useHomeChatStore } from '../stores/homeChatStore';
 
@@ -196,7 +196,7 @@ function ProjectGroup({
   return (
     <div className={isFirst ? '' : 'border-t border-separator'}>
       <div className="flex items-center gap-2 px-5 pt-2.5 pb-1">
-        <ProjectThumb project={group.project} />
+        <ProjectTile project={group.project} />
         <span className="text-[11px] uppercase tracking-wider text-text-tertiary truncate">{group.project.name}</span>
       </div>
       <ul className="flex flex-col">
@@ -231,15 +231,5 @@ function EntryRow({ entry }: { entry: RestorableEntry }) {
         </span>
       )}
     </div>
-  );
-}
-
-function ProjectThumb({ project }: { project: Project }) {
-  return (
-    <ProjectAvatar
-      project={project}
-      className="w-4 h-4 rounded-[3px] text-[7px]"
-      shadow="0 1px 1px rgba(0, 0, 0, 0.2)"
-    />
   );
 }

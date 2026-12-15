@@ -167,17 +167,15 @@ describe("a project's image", () => {
     expect(await ipc<ProjectIconResult>('project:set-icon', alpha, new Uint8Array(logo))).toEqual({ success: true });
     const before = (await projects())[alpha].iconUrl;
 
-    const refusals: Array<[Uint8Array, ProjectIconResult]> = [
-      [new TextEncoder().encode('<svg/>'), { success: false, problem: 'format', error: 'Not a PNG or JPEG image' }],
-      [
-        new Uint8Array([0xff, 0xd8, 0xff, 0, 0]),
-        { success: false, problem: 'format', error: 'Not a PNG or JPEG image' },
-      ],
-      [new Uint8Array(10 * 1024 * 1024 + 1), { success: false, problem: 'size', error: 'The image is over 10 MB' }],
-    ];
-    for (const [bytes, result] of refusals) {
-      expect(await ipc('project:set-icon', alpha, bytes)).toEqual(result);
+    const notAnImage = { success: false, problem: 'format', error: 'Not a PNG or JPEG image' };
+    for (const bytes of [new TextEncoder().encode('<svg/>'), new Uint8Array([0xff, 0xd8, 0xff, 0, 0])]) {
+      expect(await ipc('project:set-icon', alpha, bytes)).toEqual(notAnImage);
     }
+    expect(await ipc('project:set-icon', alpha, new Uint8Array(10 * 1024 * 1024 + 1))).toEqual({
+      success: false,
+      problem: 'size',
+      error: 'The image is over 10 MB',
+    });
     expect((await projects())[alpha].iconUrl).toBe(before);
 
     const text = path.join(tmpDir, 'notes.txt');
