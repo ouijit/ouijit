@@ -60,7 +60,8 @@ import type {
   LinearScope,
   LinearTeam,
 } from './types';
-import type { SearchResults, TaskFromGithubResult } from '../github/types';
+import type { TaskFromGithubResult } from '../github/types';
+import type { SearchResults } from '../issues/types';
 
 const linearLog = getLogger().scope('linear:service');
 

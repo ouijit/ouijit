@@ -8,9 +8,9 @@
  */
 
 import type { Command } from 'commander';
-import { get, post, del } from '../api';
+import { get, post, del, projectQuery } from '../api';
 import { printJson, readBody } from '../output';
-import { limitOption, printSearch } from '../search';
+import { limitOption, noteCapped, printSearch } from '../search';
 
 export function registerLinearCommands(parent: Command, requireProject: () => Promise<string>) {
   const linear = parent
@@ -31,15 +31,14 @@ Examples:
     .action(async () => {
       const project = await requireProject();
       const groups = await get<{ next?: Record<string, string | null> } | null>(
-        `/api/linear/issues?project=${encodeURIComponent(project)}`,
+        `/api/linear/issues${projectQuery(project)}`,
       );
       printJson(groups);
-      const capped = Object.keys(groups?.next ?? {}).filter((group) => groups?.next?.[group]);
-      if (capped.length) {
-        process.stderr.write(
-          `ouijit: ${capped.join(', ')} hold more issues than shown. Use ouijit linear search to find one.\n`,
-        );
-      }
+      const capped = Object.entries(groups?.next ?? {})
+        .filter(([, cursor]) => cursor)
+        .map(([group]) => group);
+      if (capped.length)
+        noteCapped(`${capped.join(', ')} hold more issues than shown. Use ouijit linear search to find one.`);
     });
 
   limitOption(

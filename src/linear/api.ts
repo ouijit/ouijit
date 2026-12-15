@@ -30,12 +30,10 @@ import type {
   LinearUser,
   LinearWorkflowState,
 } from './types';
-import type { TimelineItem } from '../issues/types';
-import type { SearchResults } from '../github/types';
+import { SEARCH_DEFAULT_LIMIT, searchResults, type SearchResults, type TimelineItem } from '../issues/types';
 
 /** The same 50 the GitHub lists take. */
 export const GROUP_LIMIT = 50;
-const SEARCH_LIMIT = 30;
 
 // ── Raw shapes, as the documents select them ─────────────────────────
 
@@ -199,7 +197,7 @@ export async function searchIssues(
   apiKey: string,
   scope: LinearScope,
   term: string,
-  limit = SEARCH_LIMIT,
+  limit = SEARCH_DEFAULT_LIMIT,
 ): Promise<SearchResults<LinearIssueSummary>> {
   const request = createLinearRequest(apiKey);
   const data = await request<{
@@ -209,12 +207,8 @@ export async function searchIssues(
     scope: scopeFilter(scope),
     first: limit,
   });
-  const items = list(data.searchIssues).map(mapIssue);
-  return {
-    items,
-    total: Math.max(data.searchIssues.totalCount, items.length),
-    truncated: data.searchIssues.pageInfo.hasNextPage,
-  };
+  const found = data.searchIssues;
+  return searchResults(list(found).map(mapIssue), found.totalCount, found.pageInfo.hasNextPage);
 }
 
 function inScope(teams: LinearTeam[], scope: LinearScope): LinearTeam[] {

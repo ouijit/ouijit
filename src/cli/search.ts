@@ -1,8 +1,7 @@
 import type { Command } from 'commander';
 import { get } from './api';
 import { printJson } from './output';
-
-export const SEARCH_MAX = 100;
+import { SEARCH_DEFAULT_LIMIT, SEARCH_MAX_LIMIT } from '../issues/types';
 
 export interface SearchOptions {
   state?: string;
@@ -13,13 +12,18 @@ export interface SearchOptions {
 }
 
 export function limitOption(command: Command): Command {
-  return command.option('--limit <n>', `how many to return, at most ${SEARCH_MAX} (default 30)`);
+  return command.option(
+    '--limit <n>',
+    `how many to return, at most ${SEARCH_MAX_LIMIT} (default ${SEARCH_DEFAULT_LIMIT})`,
+  );
 }
 
-/**
- * Runs a search route and prints what it found. A capped result also says so
- * on stderr, which an agent sees even when it pipes the JSON through jq.
- */
+/** On stderr, which an agent sees even when it pipes the JSON through jq. */
+export function noteCapped(message: string): void {
+  process.stderr.write(`ouijit: ${message}\n`);
+}
+
+/** Runs a search route and prints what it found, saying so when it was capped. */
 export async function printSearch(
   route: string,
   project: string,
@@ -34,8 +38,8 @@ export async function printSearch(
   printJson(result);
   if (result.truncated) {
     const shown = (result[items] as unknown[]).length;
-    process.stderr.write(
-      `ouijit: showing ${shown} of ${result.total} matches. Narrow the search, or raise --limit (at most ${SEARCH_MAX}).\n`,
+    noteCapped(
+      `showing ${shown} of ${result.total} matches. Narrow the search, or raise --limit (at most ${SEARCH_MAX_LIMIT}).`,
     );
   }
 }

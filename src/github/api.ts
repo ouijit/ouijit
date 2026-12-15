@@ -9,7 +9,7 @@
 import { ghRest, ghRestVoid, ghGraphql, runGh, GithubError } from './client';
 import { MAX_DIFF_FILES } from '../diffSource';
 import { repoSlug } from './types';
-import type { TimelineItem } from '../issues/types';
+import { SEARCH_DEFAULT_LIMIT, searchResults, type SearchResults, type TimelineItem } from '../issues/types';
 import {
   pullRequestListQuery,
   pullRequestDetailQuery,
@@ -48,7 +48,7 @@ import type {
   GithubIssueList,
   GithubIssueListGroup,
   GithubIssueRow,
-  SearchResults,
+  GithubSearch,
   IssueDetail,
   CommentKind,
   ReviewEvent,
@@ -58,7 +58,6 @@ import type {
 
 const PR_LIST_LIMIT = 50;
 const ISSUE_LIST_LIMIT = 50;
-const SEARCH_LIMIT = 30;
 
 interface RawPage<T> {
   nodes: Array<T | null> | null;
@@ -229,7 +228,7 @@ function mapReviewDecision(raw: string | null): ReviewDecision {
   return null;
 }
 
-function mapSummary(raw: RawSummary, viewer: string, reviewRequested: Set<number>): PullRequestSummary {
+function mapSummary(raw: RawSummary, viewer: string, reviewRequested: Set<number> | null): PullRequestSummary {
   const author = actorLogin(raw.author);
   return {
     number: raw.number,
@@ -251,7 +250,7 @@ function mapSummary(raw: RawSummary, viewer: string, reviewRequested: Set<number
     checksState: mapChecksState(raw),
     labels: mapLabels(raw.labels),
     isMine: author === viewer,
-    reviewRequested: reviewRequested.has(raw.number),
+    ...(reviewRequested && { reviewRequested: reviewRequested.has(raw.number) }),
     inMergeQueue: raw.isInMergeQueue ?? false,
   };
 }
@@ -518,15 +517,15 @@ async function orNotFound<T>(lookup: Promise<T>): Promise<T | null> {
 /** Pull requests in any state matching `query`, the one it names by number first. */
 export async function searchPullRequests(
   identity: RepoIdentity,
-  query: string,
-  limit = SEARCH_LIMIT,
+  search: GithubSearch,
+  limit = SEARCH_DEFAULT_LIMIT,
 ): Promise<SearchResults<PullRequestSummary>> {
-  const number = typedNumber(query);
+  const number = typedNumber(search.text ?? '');
   const mergeQueue = await hasMergeQueue(identity);
   const [found, byNumber] = await Promise.all([
     ghGraphql<{ viewer: { login: string }; search: RawSearch<Partial<RawSummary>> }>(
       pullRequestSearchQuery(mergeQueue),
-      { search: `repo:${repoSlug(identity)} is:pr ${query.trim()} sort:updated-desc`, first: limit },
+      { search: searchQuery(identity, 'pr', search), first: limit },
       { identity },
     ),
     number == null
@@ -543,10 +542,10 @@ export async function searchPullRequests(
   // A search hit that is not a pull request comes back as an empty object.
   const hits = (found.search.nodes ?? []).filter((n): n is RawSummary => n?.number != null);
   const exact = byNumber?.repository?.pullRequest;
-  return searchResults(
+  return pageOf(
     found.search,
     [...(exact ? [exact] : []), ...hits.filter((n) => n.number !== exact?.number)].map((n) =>
-      mapSummary(n, viewer, new Set()),
+      mapSummary(n, viewer, null),
     ),
   );
 }
@@ -554,14 +553,14 @@ export async function searchPullRequests(
 /** Issues in any state matching `query`, the one it names by number first. */
 export async function searchIssues(
   identity: RepoIdentity,
-  query: string,
-  limit = SEARCH_LIMIT,
+  search: GithubSearch,
+  limit = SEARCH_DEFAULT_LIMIT,
 ): Promise<SearchResults<GithubIssueRow>> {
-  const number = typedNumber(query);
+  const number = typedNumber(search.text ?? '');
   const [found, byNumber] = await Promise.all([
     ghGraphql<{ search: RawSearch<Partial<RawIssue>> }>(
       ISSUE_SEARCH_QUERY,
-      { search: `repo:${repoSlug(identity)} is:issue ${query.trim()} sort:updated-desc`, first: limit },
+      { search: searchQuery(identity, 'issue', search), first: limit },
       { identity },
     ),
     number == null
@@ -576,10 +575,33 @@ export async function searchIssues(
   ]);
   const hits = (found.search.nodes ?? []).filter((n): n is RawIssue => n?.number != null);
   const exact = byNumber?.repository?.issue;
-  return searchResults(
+  return pageOf(
     found.search,
     [...(exact ? [exact] : []), ...hits.filter((n) => n.number !== exact?.number)].map(mapIssueRow),
   );
+}
+
+const STATE_QUALIFIERS: Record<NonNullable<GithubSearch['state']>, string> = {
+  open: 'is:open',
+  closed: 'is:closed',
+  merged: 'is:merged',
+  all: '',
+};
+
+/** Logins and labels are spliced in as they come: the caller refuses one that could end its qualifier. */
+function searchQuery(identity: RepoIdentity, kind: 'pr' | 'issue', search: GithubSearch): string {
+  return [
+    `repo:${repoSlug(identity)}`,
+    `is:${kind}`,
+    STATE_QUALIFIERS[search.state ?? 'all'],
+    search.author && `author:${search.author}`,
+    search.assignee && `assignee:${search.assignee}`,
+    search.label && `label:"${search.label}"`,
+    search.text?.trim(),
+    'sort:updated-desc',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 interface RawSearch<T> {
@@ -588,8 +610,8 @@ interface RawSearch<T> {
   nodes: Array<T | null> | null;
 }
 
-function searchResults<T>(search: RawSearch<unknown>, items: T[]): SearchResults<T> {
-  return { items, total: Math.max(search.issueCount, items.length), truncated: search.pageInfo.hasNextPage };
+function pageOf<T>(search: RawSearch<unknown>, items: T[]): SearchResults<T> {
+  return searchResults(items, search.issueCount, search.pageInfo.hasNextPage);
 }
 
 /**

@@ -72,7 +72,6 @@ import { LENS_AGENTS } from '../lens/lensAgents';
 import { getNonoProfile, setNonoProfile } from '../sandbox/nono/config';
 import { beginTask, setTaskStatusWithHooks, getTasksWithWorkspaces, getTaskWithWorkspace } from '../taskLifecycle';
 import {
-  getAvailability as getGithubAvailability,
   getPullRequest as getGithubPullRequest,
   getIssue as getGithubIssue,
   searchPullRequests as searchGithubPullRequests,
@@ -96,6 +95,8 @@ import {
   linkTaskToIssue as linkTaskToLinearIssue,
   resolveIssueId as resolveLinearIssueId,
 } from '../linear/service';
+import { SEARCH_MAX_LIMIT } from '../issues/types';
+import type { GithubSearch } from '../github/types';
 import { getProjectList } from '../projectList';
 import { generateId } from '../utils/ids';
 import { shellJoin } from '../utils/shellQuote';
@@ -786,49 +787,40 @@ function prNumber(r: ParsedRequest): number {
   return requireInt(r.segments[1], 'Pull request number');
 }
 
-async function requireGithub(project: string): Promise<string> {
-  const availability = await getGithubAvailability(project);
-  if (!availability.available) {
-    throw new HttpError(400, availability.message ?? 'GitHub is not enabled for this project');
-  }
-  return project;
-}
-
-const SEARCH_MAX = 100;
-
 function searchLimit(r: ParsedRequest): number | undefined {
   const raw = r.query.get('limit');
   if (raw == null) return undefined;
   const limit = requireInt(raw, 'limit');
-  if (limit < 1 || limit > SEARCH_MAX) throw new HttpError(400, `limit must be between 1 and ${SEARCH_MAX}`);
+  if (limit < 1 || limit > SEARCH_MAX_LIMIT)
+    throw new HttpError(400, `limit must be between 1 and ${SEARCH_MAX_LIMIT}`);
   return limit;
 }
 
-const PR_STATES: Record<string, string> = { open: 'is:open', closed: 'is:closed', merged: 'is:merged', all: '' };
-const ISSUE_STATES: Record<string, string> = { open: 'is:open', closed: 'is:closed', all: '' };
-
-/**
- * GitHub search text for a request's filters and its `q`. A login or label is
- * spliced into the query, so one that could close its qualifier is refused
- * rather than read as more search terms.
- */
-function githubSearch(r: ParsedRequest, states: Record<string, string>, people: Array<'author' | 'assignee'>): string {
-  const state = r.query.get('state') ?? 'all';
-  if (!(state in states)) throw new HttpError(400, `state must be one of ${Object.keys(states).join(', ')}`);
-  const terms = [states[state]];
+/** A login or label that could end its search qualifier is refused rather than read as more search terms. */
+function githubSearch(
+  r: ParsedRequest,
+  states: Array<NonNullable<GithubSearch['state']>>,
+  people: Array<'author' | 'assignee'>,
+): GithubSearch {
+  const search: GithubSearch = { text: r.query.get('q') ?? undefined };
+  const state = r.query.get('state');
+  if (state != null) {
+    const known = states.find((s) => s === state);
+    if (!known) throw new HttpError(400, `state must be one of ${states.join(', ')}`);
+    search.state = known;
+  }
   for (const key of people) {
     const login = r.query.get(key);
     if (login == null) continue;
     if (!/^@?[\w.\-/[\]]+$/.test(login)) throw new HttpError(400, `${key} must be a GitHub login or @me`);
-    terms.push(`${key}:${login}`);
+    search[key] = login;
   }
   const label = r.query.get('label');
   if (label != null) {
     if (label.includes('"')) throw new HttpError(400, 'label cannot contain a double quote');
-    terms.push(`label:"${label}"`);
+    search.label = label;
   }
-  terms.push(r.query.get('q') ?? '');
-  return terms.filter(Boolean).join(' ');
+  return search;
 }
 
 /** A Linear issue id or identifier — `ENG-123` reads either way. */
@@ -2056,15 +2048,13 @@ const routes: Route[] = [
     'GET',
     'pulls',
     async (r) => {
-      const project = await requireGithub(requireProject(r.query));
+      const search = githubSearch(r, ['open', 'closed', 'merged', 'all'], ['author']);
       const { items, total, truncated } = await searchGithubPullRequests(
-        project,
-        githubSearch(r, PR_STATES, ['author']),
+        requireProject(r.query),
+        search,
         searchLimit(r),
       );
-      // Search cannot say whose review a pull request waits on, so it would read false on every row.
-      const pullRequests = items.map(({ reviewRequested: _unknown, ...pr }) => pr);
-      return { total, truncated, pullRequests };
+      return { total, truncated, pullRequests: items };
     },
     false,
     READ,
@@ -2092,12 +2082,8 @@ const routes: Route[] = [
     'GET',
     'issues',
     async (r) => {
-      const project = await requireGithub(requireProject(r.query));
-      const { items, total, truncated } = await searchGithubIssues(
-        project,
-        githubSearch(r, ISSUE_STATES, ['author', 'assignee']),
-        searchLimit(r),
-      );
+      const search = githubSearch(r, ['open', 'closed', 'all'], ['author', 'assignee']);
+      const { items, total, truncated } = await searchGithubIssues(requireProject(r.query), search, searchLimit(r));
       return { total, truncated, issues: items };
     },
     false,
@@ -2107,8 +2093,7 @@ const routes: Route[] = [
   route(
     'GET',
     'issues/:issue',
-    async (r) =>
-      getGithubIssue(await requireGithub(requireProject(r.query)), requireInt(r.segments[1], 'Issue number')),
+    (r) => getGithubIssue(requireProject(r.query), requireInt(r.segments[1], 'Issue number')),
     false,
     READ,
   ),

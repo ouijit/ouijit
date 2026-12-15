@@ -24,23 +24,25 @@ Examples:
   ouijit pr link 42 --task 7`,
     );
 
-  limitOption(
-    pr
-      .command('list')
-      .description('List pull requests, most recently updated first')
-      .option('--state <state>', 'open, closed (merged included), merged, or all', 'open')
-      .option('--author <login>', 'a GitHub login, or @me'),
-  ).action(async (options: SearchOptions) => {
-    await printSearch('pulls', await requireProject(), options, 'pullRequests');
-  });
+  const filters = (command: Command, state: string) =>
+    limitOption(
+      command
+        .option('--state <state>', 'open, closed (merged included), merged, or all', state)
+        .option('--author <login>', 'a GitHub login, or @me'),
+    );
 
-  limitOption(
+  filters(pr.command('list').description('List pull requests, most recently updated first'), 'open').action(
+    async (options: SearchOptions) => {
+      await printSearch('pulls', await requireProject(), options, 'pullRequests');
+    },
+  );
+
+  filters(
     pr
       .command('search')
       .description('Search pull requests in every state, with GitHub search syntax')
-      .argument('<query>', 'words, a number, or qualifiers like label:bug, review-requested:@me, merged:>2026-12-01')
-      .option('--state <state>', 'open, closed (merged included), merged, or all', 'all')
-      .option('--author <login>', 'a GitHub login, or @me'),
+      .argument('<query>', 'words, a number, or qualifiers like label:bug, review-requested:@me, merged:>2026-12-01'),
+    'all',
   ).action(async (query: string, options: SearchOptions) => {
     await printSearch('pulls', await requireProject(), { ...options, q: query }, 'pullRequests');
   });

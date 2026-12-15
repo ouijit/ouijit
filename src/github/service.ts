@@ -78,7 +78,7 @@ import type {
   GithubIssueList,
   GithubIssueListGroup,
   GithubIssueRow,
-  SearchResults,
+  GithubSearch,
   PullRequestSummary,
   IssueDetail,
   CommentKind,
@@ -97,6 +97,7 @@ import type {
   ResolvedRepo,
 } from './types';
 import type { FileDiff, ChangedFile } from '../types';
+import type { SearchResults } from '../issues/types';
 import { locateInHunks } from '../snippetAnchor';
 import { linesOnSide } from '../diffAnchor';
 
@@ -349,18 +350,18 @@ export async function getIssues(
 
 export async function searchPullRequests(
   projectPath: string,
-  query: string,
+  search: GithubSearch,
   limit?: number,
 ): Promise<SearchResults<PullRequestSummary>> {
-  return searchPullRequestsApi(await requireIdentity(projectPath), query, limit);
+  return searchPullRequestsApi(await requireIdentity(projectPath), search, limit);
 }
 
 export async function searchIssues(
   projectPath: string,
-  query: string,
+  search: GithubSearch,
   limit?: number,
 ): Promise<SearchResults<GithubIssueRow>> {
-  return searchIssuesApi(await requireIdentity(projectPath), query, limit);
+  return searchIssuesApi(await requireIdentity(projectPath), search, limit);
 }
 
 /** One issue and its thread, fetched by number rather than found in the list. */

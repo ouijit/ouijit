@@ -43,7 +43,7 @@ export function registerGithubHandlers(): void {
   typedHandle('github:inbox', (projectPath, after) => getInbox(projectPath, after));
   typedHandle(
     'github:search-pull-requests',
-    async (projectPath, query) => (await searchPullRequests(projectPath, query)).items,
+    async (projectPath, query) => (await searchPullRequests(projectPath, { text: query })).items,
   );
   typedHandle('github:pull-request', (projectPath, number) => getPullRequest(projectPath, number));
   typedHandle('github:pull-request-freshness', (projectPath, number) => getPullRequestFreshness(projectPath, number));
@@ -61,7 +61,10 @@ export function registerGithubHandlers(): void {
   typedHandle('github:user-repos', () => listUserRepos());
   typedHandle('github:resolve-repo', (ref) => resolveRepo(ref));
   typedHandle('github:issues', (projectPath, page) => getIssues(projectPath, page));
-  typedHandle('github:search-issues', async (projectPath, query) => (await searchIssues(projectPath, query)).items);
+  typedHandle(
+    'github:search-issues',
+    async (projectPath, query) => (await searchIssues(projectPath, { text: query })).items,
+  );
   typedHandle('github:issue', (projectPath, number) => getIssue(projectPath, number));
 
   typedHandle('github:link-task-issue', (projectPath, taskNumber, issueNumber) =>

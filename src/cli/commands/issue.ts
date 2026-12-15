@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { get, post } from '../api';
+import { get, post, projectQuery } from '../api';
 import { printJson } from '../output';
 import { limitOption, printSearch, type SearchOptions } from '../search';
 
@@ -48,7 +48,7 @@ Examples:
     .argument('<number>', 'issue number')
     .action(async (number: string) => {
       const project = await requireProject();
-      printJson(await get(`/api/issues/${encodeURIComponent(number)}?project=${encodeURIComponent(project)}`));
+      printJson(await get(`/api/issues/${encodeURIComponent(number)}${projectQuery(project)}`));
     });
 
   issue

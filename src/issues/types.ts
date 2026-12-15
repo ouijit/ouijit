@@ -64,3 +64,17 @@ export interface IssueGroup {
    */
   more: IssuePage[];
 }
+
+export const SEARCH_DEFAULT_LIMIT = 30;
+export const SEARCH_MAX_LIMIT = 100;
+
+/** The first page of a search: `total` counts every match, `truncated` says there were more than came back. */
+export interface SearchResults<T> {
+  items: T[];
+  total: number;
+  truncated: boolean;
+}
+
+export function searchResults<T>(items: T[], total: number, hasNextPage: boolean): SearchResults<T> {
+  return { items, total: Math.max(total, items.length), truncated: hasNextPage };
+}

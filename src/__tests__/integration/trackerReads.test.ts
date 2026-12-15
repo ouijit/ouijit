@@ -160,7 +160,6 @@ describe('finding pull requests and issues from a sandbox', () => {
     expect(open.json.pullRequests.length).toBeGreaterThan(0);
     expect(open.json.pullRequests.every((pr: { state: string }) => pr.state === 'open')).toBe(true);
     expect(open.json).toMatchObject({ truncated: false, total: open.json.pullRequests.length });
-    // Search can't tell whose review a pull request waits on, so the field is left out rather than false.
     expect(open.json.pullRequests[0]).not.toHaveProperty('reviewRequested');
     expect(open.stderr).toBe('');
 
@@ -177,7 +176,7 @@ describe('finding pull requests and issues from a sandbox', () => {
 
     await expect(ouijit('pr', 'list', '--author', 'sbysb is:closed')).rejects.toThrow(/GitHub login/);
     await expect(ouijit('pr', 'list', '--state', 'draft')).rejects.toThrow(/state must be one of/);
-    await expect(ouijit('pr', 'list', '--limit', '101')).rejects.toThrow(/at most|between 1 and 100/);
+    await expect(ouijit('pr', 'list', '--limit', '101')).rejects.toThrow(/between 1 and 100/);
   });
 
   test('GitHub issues are listed, searched across every state, and read one at a time', async () => {
@@ -191,11 +190,11 @@ describe('finding pull requests and issues from a sandbox', () => {
     expect(closed.json.truncated).toBe(true);
     expect(closed.stderr).toContain('showing 2 of');
 
-    const unassigned = await ouijit('issue', 'list', '--assignee', '@me', '--label', 'good first issue');
+    const mine = await ouijit('issue', 'list', '--assignee', '@me', '--label', 'good first issue');
     expect(asked.at(-1)).toMatchObject({
       search: 'repo:ouijit/ouijit is:issue is:open assignee:@me label:"good first issue" sort:updated-desc',
     });
-    expect(unassigned.json).toMatchObject({ truncated: false });
+    expect(mine.json).toMatchObject({ truncated: false });
 
     const { number } = found.json.issues.find((issue: { state: string }) => issue.state === 'closed');
     const issue = await ouijit('issue', 'view', String(number));

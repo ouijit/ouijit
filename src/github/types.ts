@@ -89,8 +89,11 @@ export interface PullRequestSummary {
   labels: PullRequestLabel[];
   /** Authored by the authenticated user. */
   isMine: boolean;
-  /** The authenticated user (or one of their teams) is a requested reviewer. */
-  reviewRequested: boolean;
+  /**
+   * The authenticated user (or one of their teams) is a requested reviewer.
+   * Absent on a search result, which cannot say.
+   */
+  reviewRequested?: boolean;
   inMergeQueue: boolean;
 }
 
@@ -216,11 +219,13 @@ export interface PullRequestDetail extends PullRequestSummary {
   viewerAvatarUrl?: string;
 }
 
-/** The first page of a search: `total` counts every match, `truncated` says there were more than came back. */
-export interface SearchResults<T> {
-  items: T[];
-  total: number;
-  truncated: boolean;
+/** A search's filters; `text` is GitHub search syntax and may carry qualifiers of its own. */
+export interface GithubSearch {
+  text?: string;
+  state?: 'open' | 'closed' | 'merged' | 'all';
+  author?: string;
+  assignee?: string;
+  label?: string;
 }
 
 export interface GithubIssueRow {
