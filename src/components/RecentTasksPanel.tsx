@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react';
 import { useAppStore, type HomeRecentTask } from '../stores/appStore';
 import { openTasks } from './navigation';
-import { projectIconColor, getInitials } from '../utils/projectIcon';
+import { projectIconColor, projectIconInk, getInitials } from '../utils/projectIcon';
 import { formatRelativeTime } from '../utils/formatDate';
 import type { Project } from '../types';
 
@@ -235,9 +235,10 @@ function ProjectThumb({ project }: { project: Project }) {
   return (
     <div className="w-7 h-7 shrink-0 overflow-hidden rounded-md">
       <div
-        className="w-full h-full flex items-center justify-center text-xs font-bold text-white"
+        className="w-full h-full flex items-center justify-center text-xs font-bold"
         style={{
           backgroundColor: projectIconColor(project),
+          color: projectIconInk(projectIconColor(project)),
           textShadow: '0 1px 2px rgba(0, 0, 0, 0.2)',
         }}
       >
