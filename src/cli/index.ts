@@ -56,7 +56,7 @@ registerSessionCommands(program, project);
 registerTerminalCommands(program, project);
 registerTagCommands(program);
 registerChatCommands(program, project);
-registerProjectCommands(program);
+registerProjectCommands(program, project);
 registerScriptCommands(program, project);
 registerSandboxCommands(program);
 registerPrCommands(program, project);

@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react';
 import { useAppStore, type HomeRecentTask } from '../stores/appStore';
 import { openTasks } from './navigation';
-import { projectIconColor, projectIconInk, getInitials } from '../utils/projectIcon';
+import { ProjectAvatar } from './ProjectAvatar';
 import { formatRelativeTime } from '../utils/formatDate';
 import type { Project } from '../types';
 
@@ -232,18 +232,5 @@ function Checkbox({ checked, onChange, onPointerEnter, onPointerLeave }: Checkbo
 }
 
 function ProjectThumb({ project }: { project: Project }) {
-  return (
-    <div className="w-7 h-7 shrink-0 overflow-hidden rounded-md">
-      <div
-        className="w-full h-full flex items-center justify-center text-xs font-bold"
-        style={{
-          backgroundColor: projectIconColor(project),
-          color: projectIconInk(projectIconColor(project)),
-          textShadow: '0 1px 2px rgba(0, 0, 0, 0.2)',
-        }}
-      >
-        {getInitials(project.name)}
-      </div>
-    </div>
-  );
+  return <ProjectAvatar project={project} className="w-7 h-7 rounded-md text-xs" />;
 }

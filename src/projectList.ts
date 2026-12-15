@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import type { Project } from './types';
 import { getDatabase } from './db/database';
 import { ProjectRepo } from './db/repos/projectRepo';
+import { projectIconUrl } from './projectIcons';
 
 export type { Project };
 
@@ -35,6 +36,7 @@ export async function getProjectList(): Promise<Project[]> {
         name: path.basename(row.path),
         path: row.path,
         iconColor: row.icon_color ?? undefined,
+        iconUrl: row.icon_image ? projectIconUrl(row.icon_image) : undefined,
       });
     }
   }

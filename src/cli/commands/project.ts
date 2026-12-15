@@ -3,11 +3,18 @@
  */
 
 import type { Command } from 'commander';
+import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { get, post } from '../api';
-import { printJson } from '../output';
+import { del, get, post, put, projectQuery } from '../api';
+import { printError, printJson } from '../output';
+import {
+  MAX_PROJECT_ICON_BYTES,
+  MAX_PROJECT_ICON_MB,
+  MAX_PROJECT_ICON_MEGAPIXELS,
+  PROJECT_ICON_TOO_LARGE,
+} from '../../utils/projectIcon';
 
-export function registerProjectCommands(parent: Command) {
+export function registerProjectCommands(parent: Command, requireProject: () => Promise<string>) {
   const project = parent.command('project').description('Manage projects');
 
   project
@@ -32,5 +39,26 @@ export function registerProjectCommands(parent: Command) {
     .argument('<path>', 'the project folder')
     .action(async (folder: string) => {
       printJson(await post('/api/projects/add', { path: path.resolve(folder) }));
+    });
+
+  const icon = project.command('icon').description("Set or clear the project's image");
+
+  icon
+    .command('set')
+    .description(
+      `Use a PNG or JPEG, up to ${MAX_PROJECT_ICON_MB} MB and ${MAX_PROJECT_ICON_MEGAPIXELS} megapixels, as the project icon, cropped to a square`,
+    )
+    .argument('<file>', 'the image file')
+    .action(async (file: string) => {
+      if ((await fs.stat(file)).size > MAX_PROJECT_ICON_BYTES) printError(PROJECT_ICON_TOO_LARGE);
+      const image = (await fs.readFile(file)).toString('base64');
+      printJson(await put(`/api/projects/icon${projectQuery(await requireProject())}`, { image }));
+    });
+
+  icon
+    .command('clear')
+    .description("Go back to the project's initials on its color")
+    .action(async () => {
+      printJson(await del(`/api/projects/icon${projectQuery(await requireProject())}`));
     });
 }

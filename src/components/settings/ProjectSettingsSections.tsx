@@ -7,7 +7,7 @@ import { SandboxSection } from '../scripts/SandboxSection';
 import { ExperimentalFeaturesSection } from '../scripts/ExperimentalFeaturesSection';
 import { LinearScopeSection } from '../linear/LinearScopeSection';
 import { WorktreeSection } from '../scripts/WorktreeSection';
-import { IconColorSection } from '../scripts/IconColorSection';
+import { ProjectIconSection } from '../scripts/ProjectIconSection';
 import { LensList } from '../scripts/LensList';
 import { LensAgentRow } from '../scripts/LensAgentRow';
 import { MenuItem, MenuPopover } from '../ui/Menu';
@@ -56,7 +56,7 @@ export function ProjectGeneralSettings({ projectPath }: { projectPath: string })
   return (
     <>
       <Part title="Appearance" description="How this project looks in the sidebar.">
-        <IconColorSection projectPath={projectPath} />
+        <ProjectIconSection projectPath={projectPath} />
       </Part>
       <Part title="Editor" description="Command to open task worktrees in your editor.">
         <HookList projectPath={projectPath} hooks={EDITOR_HOOK} />
