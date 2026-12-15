@@ -146,6 +146,10 @@ describe('CLI_REFERENCE', () => {
     // Sandboxed agents read the same reference, so it has to say what it cannot run.
     expect(CLI_REFERENCE).toContain('host terminals only');
   });
+
+  test('sends agents to gh to read, and to drafts to comment', () => {
+    expect(CLI_REFERENCE).toContain("Read with those tools; don't comment or review with them.");
+  });
 });
 
 describe('startHookServer', () => {
