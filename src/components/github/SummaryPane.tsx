@@ -122,6 +122,8 @@ export function SummaryPane({
 function readyLabel(detail: PullRequestDetail): string {
   if (detail.state === 'merged') return 'Merged';
   if (detail.state === 'closed') return 'Closed';
+  if (detail.merge.queue?.stage === 'queued') return 'In the merge queue';
+  if (detail.merge.queue?.stage === 'waiting') return 'Joins the merge queue when checks pass';
   if (detail.isDraft) return 'Draft';
   if (detail.reviewDecision === 'APPROVED') return 'Approved';
   if (detail.reviewDecision === 'CHANGES_REQUESTED') return 'Changes requested';

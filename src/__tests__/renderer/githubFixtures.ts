@@ -23,6 +23,7 @@ export function pr(over: Partial<PullRequestSummary> & { number: number }): Pull
     labels: [],
     isMine: false,
     reviewRequested: false,
+    inMergeQueue: false,
     ...over,
   };
 }
@@ -45,7 +46,14 @@ export function detail(over: Partial<PullRequestDetail> = {}): PullRequestDetail
     threads: [],
     timeline: [],
     checks: [],
-    merge: { mergeable: 'MERGEABLE', stateStatus: 'CLEAN', blockers: [], hardBlock: null, canBypass: false },
+    merge: {
+      mergeable: 'MERGEABLE',
+      stateStatus: 'CLEAN',
+      blockers: [],
+      hardBlock: null,
+      canBypass: false,
+      queue: null,
+    },
     ...over,
   };
 }

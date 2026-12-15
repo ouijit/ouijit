@@ -165,6 +165,10 @@ describe('merging', () => {
     reviewDecision: 'APPROVED' as const,
     checksState: 'success' as const,
     viewerCanMergeAsAdmin: false,
+    isMergeQueueEnabled: false,
+    isInMergeQueue: false,
+    mergeQueueEntryState: null,
+    autoMergeRequested: false,
   };
 
   test('a clean, approved, green PR has nothing standing in the way', () => {
@@ -174,6 +178,7 @@ describe('merging', () => {
       blockers: [],
       hardBlock: null,
       canBypass: false,
+      queue: null,
     });
   });
 
@@ -221,11 +226,35 @@ describe('merging', () => {
     expect(deriveMergeStatus({ ...admin, isDraft: true }).canBypass).toBe(false);
     expect(deriveMergeStatus(admin).canBypass).toBe(false);
     expect(deriveMergeStatus({ ...clean, mergeStateStatus: 'BLOCKED' }).canBypass).toBe(false);
+
+    // A queue is itself something to skip, but not once the pull request is in it.
+    const queued = { ...admin, isMergeQueueEnabled: true };
+    expect(deriveMergeStatus(queued).canBypass).toBe(true);
+    expect(deriveMergeStatus({ ...queued, autoMergeRequested: true }).canBypass).toBe(true);
+    expect(deriveMergeStatus({ ...queued, isInMergeQueue: true }).canBypass).toBe(false);
+    expect(deriveMergeStatus({ ...queued, mergeable: 'CONFLICTING' }).canBypass).toBe(false);
   });
 
-  test('gh is told to bypass only when asked to', () => {
+  test("a merge queue is read from GitHub's own fields", () => {
+    const queue = { ...clean, isMergeQueueEnabled: true };
+    expect(deriveMergeStatus(queue).queue).toEqual({ stage: 'idle', entryState: null });
+    expect(deriveMergeStatus({ ...queue, autoMergeRequested: true }).queue).toEqual({
+      stage: 'waiting',
+      entryState: null,
+    });
+    expect(deriveMergeStatus({ ...queue, isInMergeQueue: true, mergeQueueEntryState: 'MERGEABLE' }).queue).toEqual({
+      stage: 'queued',
+      entryState: 'MERGEABLE',
+    });
+    // Auto-merge without a queue is GitHub's plain auto-merge, which this does not model.
+    expect(deriveMergeStatus({ ...clean, autoMergeRequested: true }).queue).toBeNull();
+  });
+
+  test('gh is given a method, branch deletion and a bypass only for a direct merge', () => {
     const identity = { host: 'github.com', owner: 'o', repo: 'r' };
-    expect(mergeArgs(identity, 7, { method: 'squash', deleteBranch: true, bypass: false })).toEqual([
+    // The same call whether checks have passed or not: gh queues it or enables auto-merge.
+    expect(mergeArgs(identity, 7, { via: 'queue' })).toEqual(['pr', 'merge', '7', '--repo', 'o/r']);
+    expect(mergeArgs(identity, 7, { via: 'direct', method: 'squash', deleteBranch: true, bypass: false })).toEqual([
       'pr',
       'merge',
       '7',
@@ -234,7 +263,7 @@ describe('merging', () => {
       '--squash',
       '--delete-branch',
     ]);
-    expect(mergeArgs(identity, 7, { method: 'merge', deleteBranch: false, bypass: true })).toEqual([
+    expect(mergeArgs(identity, 7, { via: 'direct', method: 'merge', deleteBranch: false, bypass: true })).toEqual([
       'pr',
       'merge',
       '7',

@@ -31,6 +31,8 @@ interface PullRequestDetailViewProps {
 
 type Pane = 'summary' | 'timeline' | 'code';
 
+const QUEUE_POLL_MS = 30_000;
+
 const PANES: Array<{ id: Pane; label: string }> = [
   { id: 'summary', label: 'Summary' },
   { id: 'timeline', label: 'Timeline' },
@@ -75,7 +77,7 @@ export function PullRequestDetailView({
   }, []);
 
   /**
-   * Nothing polls GitHub, so hovering refresh is how to find out whether there
+   * Outside a merge queue nothing polls GitHub, so hovering refresh is how to find out whether there
    * is anything to pull without paying for the whole detail fetch. Re-asked on
    * every hover: a cached answer would be exactly the stale claim this avoids.
    */
@@ -105,6 +107,31 @@ export function PullRequestDetailView({
         asking.current = false;
       });
   }, [projectPath, detail.number, detail.headSha, detail.updatedAt, detailLoading]);
+
+  // A merge queue merges or ejects on its own schedule, so a pull request
+  // waiting on one is watched until it moves.
+  const queueStage = detail.state === 'open' ? detail.merge.queue?.stage : undefined;
+  const queueEntryState = detail.merge.queue?.entryState ?? null;
+  useEffect(() => {
+    if (queueStage !== 'queued' && queueStage !== 'waiting') return;
+    const timer = setInterval(() => {
+      void window.api.github
+        .pullRequestFreshness(projectPath, detail.number)
+        .then((remote) => {
+          if (
+            remote.state === 'OPEN' &&
+            remote.queueEntryState === queueEntryState &&
+            remote.updatedAt === detail.updatedAt
+          ) {
+            return;
+          }
+          const store = useGithubStore.getState();
+          void store.reloadDetail(projectPath).then(() => store.loadInbox(projectPath));
+        })
+        .catch(() => undefined);
+    }, QUEUE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [projectPath, detail.number, detail.updatedAt, queueStage, queueEntryState]);
 
   // Clear it on a new pull request: the previous answer says nothing about it.
   useEffect(() => setRefreshTip(undefined), [detail.number, detail.headSha, detail.updatedAt]);

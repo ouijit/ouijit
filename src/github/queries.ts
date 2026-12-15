@@ -19,6 +19,7 @@ const PR_SUMMARY_FIELDS = `
   reviewDecision
   headRefName
   baseRefName
+  isInMergeQueue
   author { login avatarUrl }
   comments { totalCount }
   labels(first: 10) { nodes { name color } }
@@ -61,6 +62,9 @@ query($owner: String!, $repo: String!, $number: Int!) {
       mergeStateStatus
       viewerCanUpdate
       viewerCanMergeAsAdmin
+      isMergeQueueEnabled
+      mergeQueueEntry { state }
+      autoMergeRequest { enabledAt }
       reviewThreads(first: 100) {
         nodes {
           id
@@ -89,7 +93,16 @@ query($owner: String!, $repo: String!, $number: Int!) {
       }
       timelineItems(
         last: 60
-        itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, READY_FOR_REVIEW_EVENT]
+        itemTypes: [
+          ISSUE_COMMENT
+          PULL_REQUEST_REVIEW
+          MERGED_EVENT
+          CLOSED_EVENT
+          REOPENED_EVENT
+          READY_FOR_REVIEW_EVENT
+          ADDED_TO_MERGE_QUEUE_EVENT
+          REMOVED_FROM_MERGE_QUEUE_EVENT
+        ]
       ) {
         nodes {
           __typename
@@ -99,6 +112,8 @@ query($owner: String!, $repo: String!, $number: Int!) {
           ... on ClosedEvent { id createdAt actor { login avatarUrl } }
           ... on ReopenedEvent { id createdAt actor { login avatarUrl } }
           ... on ReadyForReviewEvent { id createdAt actor { login avatarUrl } }
+          ... on AddedToMergeQueueEvent { id createdAt actor { login avatarUrl } }
+          ... on RemovedFromMergeQueueEvent { id createdAt reason actor { login avatarUrl } }
         }
       }
       commits(last: 1) {
@@ -252,7 +267,7 @@ mutation($threadId: ID!) {
 }`;
 
 /**
- * Whether what is on screen is still current, in four fields, asked on hover.
+ * Whether what is on screen is still current, in a handful of fields.
  * `updatedAt` moves for a comment or review as well as a push, so the pair says
  * both whether anything is new and whether it is code.
  */
@@ -264,6 +279,19 @@ query($owner: String!, $repo: String!, $number: Int!) {
       updatedAt
       state
       isDraft
+      mergeQueueEntry { state }
     }
   }
+}`;
+
+export const MERGE_QUEUE_PLACE_QUERY = `
+query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) { id isInMergeQueue autoMergeRequest { enabledAt } }
+  }
+}`;
+
+export const DEQUEUE_PULL_REQUEST_MUTATION = `
+mutation($id: ID!) {
+  dequeuePullRequest(input: { id: $id }) { clientMutationId }
 }`;

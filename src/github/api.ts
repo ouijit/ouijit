@@ -22,6 +22,8 @@ import {
   ISSUE_BY_NUMBER_QUERY,
   RESOLVE_THREAD_MUTATION,
   UNRESOLVE_THREAD_MUTATION,
+  MERGE_QUEUE_PLACE_QUERY,
+  DEQUEUE_PULL_REQUEST_MUTATION,
 } from './queries';
 import { DEFAULT_GH_HOST } from './repoUrl';
 import type {
@@ -39,6 +41,7 @@ import type {
   ChecksState,
   ReviewDecision,
   MergeStatus,
+  MergeQueueStatus,
   GithubIssue,
   GithubIssueList,
   GithubIssueListGroup,
@@ -91,6 +94,7 @@ interface RawSummary {
   reviewDecision: string | null;
   headRefName: string;
   baseRefName: string;
+  isInMergeQueue: boolean;
   author: RawActor | null;
   comments: { totalCount: number } | null;
   labels: RawLabelConnection | null;
@@ -131,6 +135,7 @@ interface RawTimelineNode {
   url?: string;
   author?: RawActor | null;
   actor?: RawActor | null;
+  reason?: string | null;
 }
 
 interface RawCheckContext {
@@ -167,6 +172,9 @@ interface RawDetail extends RawSummary {
   mergeStateStatus: string;
   viewerCanUpdate: boolean;
   viewerCanMergeAsAdmin: boolean;
+  isMergeQueueEnabled: boolean;
+  mergeQueueEntry: { state: string } | null;
+  autoMergeRequest: { enabledAt: string | null } | null;
   reviewThreads: { nodes: Array<RawThread | null> | null } | null;
   timelineItems: { nodes: Array<RawTimelineNode | null> | null } | null;
 }
@@ -240,6 +248,7 @@ function mapSummary(raw: RawSummary, viewer: string, reviewRequested: Set<number
     labels: mapLabels(raw.labels),
     isMine: author === viewer,
     reviewRequested: reviewRequested.has(raw.number),
+    inMergeQueue: raw.isInMergeQueue,
   };
 }
 
@@ -338,6 +347,17 @@ function mapTimelineItem(raw: RawTimelineNode): TimelineItem | null {
       return { ...base, kind: 'event', body: '', eventType: 'reopened' };
     case 'ReadyForReviewEvent':
       return { ...base, kind: 'event', body: '', eventType: 'ready for review' };
+    case 'AddedToMergeQueueEvent':
+      return { ...base, kind: 'event', body: '', eventType: 'added this to the merge queue' };
+    case 'RemovedFromMergeQueueEvent':
+      return {
+        ...base,
+        kind: 'event',
+        body: '',
+        eventType: raw.reason
+          ? `removed this from the merge queue: ${raw.reason}`
+          : 'removed this from the merge queue',
+      };
     default:
       return null;
   }
@@ -376,6 +396,10 @@ export function deriveMergeStatus(raw: {
   reviewDecision: ReviewDecision;
   checksState: ChecksState;
   viewerCanMergeAsAdmin: boolean;
+  isMergeQueueEnabled: boolean;
+  isInMergeQueue: boolean;
+  mergeQueueEntryState: string | null;
+  autoMergeRequested: boolean;
 }): MergeStatus {
   const blockers: string[] = [];
   if (raw.isDraft) blockers.push('Pull request is a draft');
@@ -393,13 +417,28 @@ export function deriveMergeStatus(raw: {
     : raw.mergeable === 'CONFLICTING'
       ? 'Resolve the conflicts first'
       : null;
+  const queue = raw.isMergeQueueEnabled ? mergeQueueStatus(raw) : null;
   return {
     mergeable: raw.mergeable === 'MERGEABLE' || raw.mergeable === 'CONFLICTING' ? raw.mergeable : 'UNKNOWN',
     stateStatus: raw.mergeStateStatus,
     blockers,
     hardBlock,
-    canBypass: raw.viewerCanMergeAsAdmin && hardBlock == null && blockers.length > 0,
+    canBypass:
+      raw.viewerCanMergeAsAdmin &&
+      hardBlock == null &&
+      // gh refuses to act on a queued pull request at all, --admin included.
+      (queue ? queue.stage !== 'queued' : blockers.length > 0),
+    queue,
   };
+}
+
+function mergeQueueStatus(raw: {
+  isInMergeQueue: boolean;
+  mergeQueueEntryState: string | null;
+  autoMergeRequested: boolean;
+}): MergeQueueStatus {
+  if (raw.isInMergeQueue) return { stage: 'queued', entryState: raw.mergeQueueEntryState };
+  return { stage: raw.autoMergeRequested ? 'waiting' : 'idle', entryState: null };
 }
 
 // ── Reads ────────────────────────────────────────────────────────────
@@ -524,20 +563,32 @@ export async function searchIssues(identity: RepoIdentity, query: string): Promi
 }
 
 /**
- * Whether the pull request on screen is still current. Runs on hover, so it
- * asks for four fields rather than reusing `fetchPullRequest`, whose detail
- * query pulls a hundred threads, a timeline and a check rollup.
+ * Whether the pull request on screen is still current: a handful of fields
+ * rather than `fetchPullRequest`, whose detail query pulls a hundred threads, a
+ * timeline and a check rollup.
  */
 export async function fetchPullRequestFreshness(identity: RepoIdentity, number: number): Promise<PullRequestFreshness> {
   const data = await ghGraphql<{
     repository: {
-      pullRequest: { headRefOid: string; updatedAt: string; state: string; isDraft: boolean } | null;
+      pullRequest: {
+        headRefOid: string;
+        updatedAt: string;
+        state: string;
+        isDraft: boolean;
+        mergeQueueEntry: { state: string } | null;
+      } | null;
     } | null;
   }>(PULL_REQUEST_FRESHNESS_QUERY, { owner: identity.owner, repo: identity.repo, number }, { identity });
 
   const pr = data.repository?.pullRequest;
   if (!pr) throw new GithubError('not-found', `Pull request #${number} not found`);
-  return { headSha: pr.headRefOid, updatedAt: pr.updatedAt, state: pr.state, isDraft: pr.isDraft };
+  return {
+    headSha: pr.headRefOid,
+    updatedAt: pr.updatedAt,
+    state: pr.state,
+    isDraft: pr.isDraft,
+    queueEntryState: pr.mergeQueueEntry?.state ?? null,
+  };
 }
 
 export async function fetchPullRequest(identity: RepoIdentity, number: number): Promise<PullRequestDetail> {
@@ -582,6 +633,10 @@ export async function fetchPullRequest(identity: RepoIdentity, number: number): 
       reviewDecision: summary.reviewDecision,
       checksState: summary.checksState,
       viewerCanMergeAsAdmin: pr.viewerCanMergeAsAdmin,
+      isMergeQueueEnabled: pr.isMergeQueueEnabled,
+      isInMergeQueue: pr.isInMergeQueue,
+      mergeQueueEntryState: pr.mergeQueueEntry?.state ?? null,
+      autoMergeRequested: pr.autoMergeRequest != null,
     }),
     threads: (pr.reviewThreads?.nodes ?? []).filter((t): t is RawThread => t != null).map(mapThread),
     timeline: (pr.timelineItems?.nodes ?? [])
@@ -879,12 +934,45 @@ export async function mergePullRequest(
   await runGh(mergeArgs(identity, number, options), { identity, cwd: options.cwd });
 }
 
+/**
+ * With no method, gh hands a pull request on a merge-queue branch to the queue:
+ * straight in if required checks have passed, by enabling auto-merge if not. It
+ * refuses `--delete-branch` on such a branch, `--admin` or not.
+ */
 export function mergeArgs(identity: RepoIdentity, number: number, options: MergeOptions): string[] {
-  const args = ['pr', 'merge', String(number), '--repo', repoSlug(identity), `--${options.method}`];
+  const args = ['pr', 'merge', String(number), '--repo', repoSlug(identity)];
+  if (options.via === 'queue') return args;
+  args.push(`--${options.method}`);
   if (options.deleteBranch) args.push('--delete-branch');
-  // gh's name for the bypass GitHub offers admins on a protected branch.
+  // gh's name for the bypass GitHub offers admins, past protection and a queue.
   if (options.bypass) args.push('--admin');
   return args;
+}
+
+/**
+ * Take a pull request out of its merge queue, or, before it has joined, turn
+ * off the auto-merge that would add it. Read fresh rather than from the panel,
+ * which may predate the queue picking it up. gh has no command for leaving the
+ * queue — `--disable-auto` does nothing once the pull request is in it.
+ */
+export async function leaveMergeQueue(identity: RepoIdentity, number: number, cwd?: string): Promise<void> {
+  const data = await ghGraphql<{
+    repository: {
+      pullRequest: {
+        id: string;
+        isInMergeQueue: boolean;
+        autoMergeRequest: { enabledAt: string | null } | null;
+      } | null;
+    } | null;
+  }>(MERGE_QUEUE_PLACE_QUERY, { owner: identity.owner, repo: identity.repo, number }, { identity });
+
+  const pr = data.repository?.pullRequest;
+  if (!pr) throw new GithubError('not-found', `Pull request #${number} not found`);
+  if (pr.isInMergeQueue) {
+    await ghGraphql(DEQUEUE_PULL_REQUEST_MUTATION, { id: pr.id }, { identity });
+  } else if (pr.autoMergeRequest) {
+    await runGh(['pr', 'merge', String(number), '--repo', repoSlug(identity), '--disable-auto'], { identity, cwd });
+  }
 }
 
 /** No pagination: one page of the most recently pushed is what an import is looking for. */
