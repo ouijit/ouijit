@@ -25,8 +25,9 @@ jobs:
   # A release runs on its tag, and the github-pages environment only takes
   # deployments from main. So a release starts this workflow again on main,
   # which also keeps an edit to an old release from deploying that tag's site.
+  # A beta changes nothing on the site, so it deploys nothing.
   redeploy-from-main:
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' && !github.event.release.prerelease
     runs-on: ubuntu-latest
     permissions:
       actions: write
