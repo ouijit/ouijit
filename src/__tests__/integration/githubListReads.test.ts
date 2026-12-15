@@ -205,7 +205,7 @@ describe('reading pull requests and issues from a sandbox at View access', () =>
     const closed = await ouijit('pr', 'list', '--state', 'closed');
     expect(closed.json).toMatchObject({ total: 80, truncated: true });
     expect((closed.json as Inbox).others).toHaveLength(50);
-    expect(closed.stderr).toBe('Showing 50 of 80; raise --limit (up to 1000) for more.\n');
+    expect(closed.stderr).toBe('Showing 50 of 80; raise --limit (up to 1000), or re-run, for the rest.\n');
 
     updatedMidRead = 10;
     const all = (await ouijit('pr', 'list', '--state', 'all', '--limit', '1000')).json as Inbox;
@@ -217,7 +217,7 @@ describe('reading pull requests and issues from a sandbox at View access', () =>
     const raced = await ouijit('pr', 'list', '--state', 'all', '--limit', '1000');
     expect(raced.json).toMatchObject({ total: 120, truncated: true });
     expect((raced.json as Inbox).others).toHaveLength(119);
-    expect(raced.stderr).toBe('Showing 119 of 120; raise --limit (up to 1000) for more.\n');
+    expect(raced.stderr).toBe('Showing 119 of 120; raise --limit (up to 1000), or re-run, for the rest.\n');
     pulls.sort((a, b) => a.number - b.number);
 
     const merged = (await ouijit('pr', 'list', '--state', 'merged', '--limit', '5')).json as Inbox;
@@ -238,7 +238,7 @@ describe('reading pull requests and issues from a sandbox at View access', () =>
     const all = await ouijit('issue', 'list', '--state', 'all', '--limit', '40');
     expect(all.json).toMatchObject({ total: 45, truncated: true });
     expect((all.json as IssueList).issues).toHaveLength(40);
-    expect(all.stderr).toBe('Showing 40 of 45; raise --limit (up to 1000) for more.\n');
+    expect(all.stderr).toBe('Showing 40 of 45; raise --limit (up to 1000), or re-run, for the rest.\n');
 
     const closed = (await ouijit('issue', 'list', '--state', 'closed')).json as IssueList;
     expect(closed.issues.map((i) => i.number)).toEqual(issues.filter((i) => i.state === 'CLOSED').map((i) => i.number));

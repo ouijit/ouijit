@@ -26,7 +26,7 @@ export function forbiddenMessage(reason: string, argv: string[]): string {
 export function printList(data: { total: number; truncated: boolean }, shown: number): void {
   printJson(data);
   if (data.truncated) {
-    const more = shown < 1000 ? 'raise --limit (up to 1000) for more' : '1000 is the most --limit fetches';
+    const more = shown < 1000 ? 'raise --limit (up to 1000), or re-run, for the rest' : '1000 is the most --limit fetches';
     process.stderr.write(`Showing ${shown} of ${data.total}; ${more}.\n`);
   }
 }
