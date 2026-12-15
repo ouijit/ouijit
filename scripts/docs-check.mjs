@@ -6,8 +6,9 @@
  *
  *   1. Every local image the README and the docs pages reference exists on
  *      disk.
- *   2. Every screenshot they reference is a scene `npm run capture` produces,
- *      so a stale image is one command away from fresh.
+ *   2. Every screenshot the README and the site show is a scene `npm run
+ *      capture` produces, in both a light and a dark variant, so a stale image
+ *      is one command away from fresh.
  *   3. The harness list under "Agents" matches the wrapper binaries the app
  *      installs (src/hookServer.ts).
  *   4. Every `ouijit` invocation in README, docs-page code fences and the
@@ -50,20 +51,85 @@ for (const [ref, source] of imageRefs) {
   if (!fs.existsSync(path.join(REPO_ROOT, ref))) fail(`${source} references missing file: ${ref}`);
 }
 
-// 2. Referenced screenshots are ones the capture driver can regenerate.
+// 2. Screenshots are ones the capture driver regenerates, in a light and a
+//    dark variant (`<scene>-light.png`, `<scene>-dark.png`), except the theme
+//    composite, which is one image of every theme.
 const captureSource = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'capture', 'run.mjs'), 'utf8');
-const capturedFiles = new Set([...captureSource.matchAll(/file: '([^']+)'/g)].map((m) => m[1]));
 const SCREENSHOT_DIR = 'website/public/assets/screenshots/';
+const THEMES = ['light', 'dark'];
+const sceneThemes = captureSource.match(/const SCENE_THEMES = \[([^\]]*)\]/)?.[1] ?? '';
+for (const theme of THEMES) {
+  if (!sceneThemes.includes(`'${theme}'`)) {
+    fail(`scripts/capture/run.mjs does not capture every scene in ${theme} (SCENE_THEMES) — each needs both variants.`);
+  }
+}
+const files = [...captureSource.matchAll(/file: '([^']+)'/g)].map((m) => m[1]);
+const scenes = new Set(files.filter((f) => !f.endsWith('.png')));
+const singles = new Set(files.filter((f) => f.endsWith('.png')));
+const variantPath = (scene, theme) => `${SCREENSHOT_DIR}${scene}-${theme}.png`;
+const requireVariants = (scene, source) => {
+  if (!scenes.has(scene)) {
+    fail(
+      `${source} shows screenshot "${scene}", but scripts/capture/run.mjs has no scene producing it — ` +
+        `add a scene or drop the image, so every screenshot stays regenerable via \`npm run capture\`.`,
+    );
+    return;
+  }
+  for (const theme of THEMES) {
+    if (!fs.existsSync(path.join(REPO_ROOT, variantPath(scene, theme)))) {
+      fail(
+        `${source} shows screenshot "${scene}", but ${variantPath(scene, theme)} is missing — run \`npm run capture\`.`,
+      );
+    }
+  }
+};
 
 for (const [ref, source] of imageRefs) {
   if (!ref.startsWith(SCREENSHOT_DIR)) continue;
   const file = ref.slice(SCREENSHOT_DIR.length);
-  if (!capturedFiles.has(file)) {
-    fail(
-      `${source} references ${ref}, but scripts/capture/run.mjs has no scene producing ${file} — ` +
-        `add a scene or drop the image, so every screenshot stays regenerable via \`npm run capture\`.`,
-    );
+  if (singles.has(file)) continue;
+  const variant = file.match(/^(.+)-(light|dark)\.png$/);
+  if (!variant) {
+    fail(`${source} references ${ref}; use the scene's -light and -dark variants instead.`);
+    continue;
   }
+  const [, scene, theme] = variant;
+  requireVariants(scene, source);
+  const other = variantPath(scene, theme === 'light' ? 'dark' : 'light');
+  if (source === 'README' && !imageRefs.some(([r, s]) => r === other && s === source)) {
+    fail(`README shows ${ref} without ${other} — use a <picture> with both.`);
+  }
+}
+
+// The site draws screenshots through components/site/Screenshot.tsx, which
+// takes a scene name and renders both variants.
+const SITE_SRC = path.join(REPO_ROOT, 'website', 'src');
+const siteFiles = fs
+  .readdirSync(SITE_SRC, { recursive: true })
+  .filter((f) => /\.(astro|tsx?)$/.test(f))
+  .map((f) => ({ name: `website/src/${f}`, text: fs.readFileSync(path.join(SITE_SRC, f), 'utf8') }));
+for (const { name, text } of siteFiles) {
+  for (const m of text.matchAll(/<(?:Screenshot\s+name|AlternativePage[\s\S]*?\bshot)="([^"]+)"/g))
+    requireVariants(m[1], name);
+  for (const m of text.matchAll(/\/assets\/screenshots\/([^"'`\s)]+)/g)) {
+    const file = m[1];
+    if (singles.has(file) || file.startsWith('${')) continue;
+    // A URL outside the page, such as structured data, can only name one variant.
+    const absolute = text.slice(Math.max(0, m.index - 30), m.index).includes('https://');
+    const variant = file.match(/^(.+)-(light|dark)\.png$/);
+    if (absolute && variant) requireVariants(variant[1], name);
+    else
+      fail(
+        `${name} links /assets/screenshots/${file} directly; draw it with <Screenshot name="…"> so it follows the theme.`,
+      );
+  }
+}
+
+for (const file of fs.readdirSync(path.join(REPO_ROOT, SCREENSHOT_DIR))) {
+  const variant = file.match(/^(.+)-(light|dark)\.png$/);
+  if (!variant) continue;
+  const other = variantPath(variant[1], variant[2] === 'light' ? 'dark' : 'light');
+  if (!fs.existsSync(path.join(REPO_ROOT, other))) fail(`${SCREENSHOT_DIR}${file} has no ${other} — capture both.`);
 }
 
 // 3. Harness list matches the wrappers the app installs.

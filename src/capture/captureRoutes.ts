@@ -67,7 +67,7 @@ export async function handleCaptureNavigate(ctx: CaptureHandlerContext): Promise
  */
 export async function handleCaptureSnapshot(
   ctx: CaptureHandlerContext,
-): Promise<{ ok: true; outPath: string; bytes: number; mode: 'native' | 'content' }> {
+): Promise<{ ok: true; outPath: string; bytes: number; mode: 'native' | 'content'; active?: boolean }> {
   if (!isCaptureMode()) throw new Error('Capture mode disabled');
   const body = ctx.body as {
     payload?: CaptureNavigatePayload;
@@ -87,5 +87,5 @@ export async function handleCaptureSnapshot(
   await new Promise((r) => setTimeout(r, body.settleMs ?? 800));
   const shot = await captureShot({ outPath: body.outPath, mode: body.mode ?? 'native' });
   if (!shot.ok) throw new Error(shot.error);
-  return { ok: true, outPath: body.outPath, bytes: shot.bytes, mode: shot.mode };
+  return { ok: true, outPath: body.outPath, bytes: shot.bytes, mode: shot.mode, active: shot.active };
 }

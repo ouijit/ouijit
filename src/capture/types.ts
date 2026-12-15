@@ -127,4 +127,5 @@ export interface CaptureShotRequest {
   mode: 'native' | 'content';
 }
 
-export type CaptureShot = { ok: true; bytes: number; mode: 'native' | 'content' } | { ok: false; error: string };
+export type CaptureShot =
+  { ok: true; bytes: number; mode: 'native' | 'content'; active?: boolean } | { ok: false; error: string };

@@ -1,0 +1,267 @@
+/* ─── Hero: the app's own window seen from above, lying on a site wash:
+   a slab with its side stacked under it, a contact shadow, then the shadow
+   it throws. A click turns the light from the prism wash to the iris one
+   and back, spreading from where it landed. ───────────────────────────── */
+
+@property --sweep {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --slab-side {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --contact {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --cast {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --cast-far {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+.ct-hv {
+  padding: 0;
+  height: clamp(640px, calc(100vh - 2 * var(--ct-gap)), 980px);
+  background-color: #0f0f11;
+  --vs: 1;
+  --x: 8%;
+  --y: 12%;
+  --z: 0.92;
+  --rx: 26deg;
+  --rz: -4deg;
+  --lens: 1700px;
+  --po: 40% 0%;
+  --win-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 0 var(--slab-side), 0 2px 0 var(--slab-side),
+    0 3px 0 var(--slab-side), 0 4px 0 var(--slab-side), 0 6px 4px var(--contact), 0 30px 50px var(--cast),
+    0 80px 120px var(--cast-far);
+  /* E · the prism wash, its shadows and light in plum so they read as shade
+     on the sweep rather than grey film over it. Its sweep runs twice the
+     tile's height, so only the violet-to-pink half shows. */
+  --light-e:
+    linear-gradient(180deg, rgba(28, 12, 40, 0.28) 0%, transparent 34%),
+    radial-gradient(
+      120% 95% at 20% 90%,
+      rgba(255, 244, 230, 0.12) 0%,
+      transparent 45%,
+      rgba(30, 10, 28, 0.16) 85%,
+      rgba(30, 10, 28, 0.3) 100%
+    );
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  --sweep: 0;
+  transition-property: --sweep, --slab-side, --contact, --cast, --cast-far;
+  transition-duration: 820ms;
+  transition-timing-function: cubic-bezier(0.45, 0, 0.2, 1);
+}
+
+/* The border is translucent and the wash and light are children clipped at
+   the padding edge, so in light the section paints the same layers itself
+   for the border to sit on: 90% wash over the tile's near-black, then the
+   light. It follows the state once a sweep has reached the edge. */
+:root[data-theme='light'] .ct-hv {
+  background-image:
+    var(--edge-light), linear-gradient(rgba(15, 15, 17, 0.1), rgba(15, 15, 17, 0.1)),
+    linear-gradient(160deg, var(--edge-wash));
+  background-origin: border-box;
+  background-repeat: no-repeat;
+  background-size:
+    100% 100%,
+    100% 100%,
+    100% var(--edge-h);
+}
+
+.ct-hv[data-edge='e'] {
+  --edge-light: var(--light-e);
+  --edge-wash: var(--wash);
+  --edge-h: 200%;
+}
+
+.ct-hv[data-edge='m'] {
+  --edge-light: var(--ct-iris-light);
+  --edge-wash: var(--ct-iris);
+  --edge-h: 100%;
+}
+
+.ct-hv[data-state='m'] {
+  --sweep: 1;
+}
+
+.ct-hv.is-instant {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-hv {
+    transition: none;
+  }
+}
+
+.ct-hv * {
+  pointer-events: none;
+}
+
+/* The window holds still but for its thinking spinners. The embedded page's
+   own animations are beyond these rules; it pauses them while off screen. */
+.ct-hv *:not(.status-dot-grid > span),
+.ct-hv *::before,
+.ct-hv *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+.ct-hv:not(.is-live) * {
+  animation-play-state: paused !important;
+}
+
+.ct-hv-cam,
+.ct-hv-light,
+.ct-hv-sweep {
+  position: absolute;
+  inset: 0;
+}
+
+.ct-hv-cam {
+  perspective: calc(var(--lens) * var(--vs));
+  perspective-origin: var(--po);
+  overflow: hidden;
+}
+
+.ct-hv-obj {
+  position: absolute;
+  width: max-content;
+  left: var(--x);
+  top: var(--y);
+  transform-origin: 0 0;
+  transform: rotateX(var(--rx)) rotateZ(var(--rz));
+}
+
+/* Sized by zoom, not scale(), so text is laid out and rastered at the size it
+   shows. The transparent margin keeps the window's edge inside the turned
+   layer, where it is filtered, rather than on the layer's own jagged edge. */
+.ct-hv-window {
+  zoom: calc(var(--z) * var(--vs));
+  padding: 4px;
+}
+
+.ct-hv .app-window-frame {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ct-hv .app-window-clip {
+  justify-content: flex-start;
+  overflow: visible;
+}
+
+.ct-hv .app-window {
+  box-shadow: var(--win-shadow);
+}
+
+.ct-hv-light {
+  background: var(--light-e);
+}
+
+.ct-hv-light--m {
+  background: var(--ct-iris-light);
+}
+
+/* The iris side: a disc from the click point with a soft rim, grown until
+   it covers the farthest corner. E's light is cut by the same disc. */
+.ct-hv-sweep,
+.ct-hv-light:not(.ct-hv-light--m) {
+  --soft: calc(var(--reach, 1600px) * 0.45);
+  --edge: calc(var(--sweep) * (var(--reach, 1600px) + var(--soft)));
+}
+
+.ct-hv-sweep {
+  -webkit-mask-image: radial-gradient(
+    circle at var(--sx, 50%) var(--sy, 50%),
+    #000 calc(var(--edge) - var(--soft)),
+    transparent var(--edge)
+  );
+  mask-image: radial-gradient(
+    circle at var(--sx, 50%) var(--sy, 50%),
+    #000 calc(var(--edge) - var(--soft)),
+    transparent var(--edge)
+  );
+}
+
+.ct-hv-light:not(.ct-hv-light--m) {
+  -webkit-mask-image: radial-gradient(
+    circle at var(--sx, 50%) var(--sy, 50%),
+    transparent calc(var(--edge) - var(--soft)),
+    #000 var(--edge)
+  );
+  mask-image: radial-gradient(
+    circle at var(--sx, 50%) var(--sy, 50%),
+    transparent calc(var(--edge) - var(--soft)),
+    #000 var(--edge)
+  );
+}
+
+/* Over E's field, so it carries what the section shows under a field: the
+   tile's near-black, and in light the layers painted for the border. */
+.ct-hv-sweep--wash {
+  z-index: -1;
+  background-color: #0f0f11;
+  --wash: var(--ct-iris);
+}
+
+:root[data-theme='light'] .ct-hv-sweep--wash {
+  background-image:
+    var(--ct-iris-light), linear-gradient(rgba(15, 15, 17, 0.1), rgba(15, 15, 17, 0.1)),
+    linear-gradient(160deg, var(--ct-iris));
+}
+
+@media (max-width: 1100px) {
+  .ct-hv {
+    --vs: 0.78;
+  }
+}
+
+@media (max-width: 760px) {
+  .ct-hv {
+    height: 440px;
+    --vs: 0.5;
+  }
+}
+
+:root[data-theme='dark'] .ct-hv {
+  --wash:
+    oklch(40% 0.09 295), oklch(39% 0.09 330), oklch(38% 0.1 15), oklch(39% 0.1 45), oklch(42% 0.09 80),
+    oklch(43% 0.09 130);
+}
+
+.ct-hv > .desk-wash-field {
+  bottom: -100%;
+}
+
+.ct-hv[data-state='e'] {
+  --slab-side: rgba(20, 8, 18, 0.45);
+  --contact: rgba(30, 8, 24, 0.4);
+  --cast: rgba(50, 12, 40, 0.28);
+  --cast-far: rgba(50, 12, 40, 0.18);
+}
+
+.ct-hv[data-state='m'] {
+  --slab-side: rgba(10, 14, 40, 0.45);
+  --contact: rgba(10, 16, 48, 0.4);
+  --cast: rgba(14, 24, 70, 0.28);
+  --cast-far: rgba(14, 24, 70, 0.18);
+}

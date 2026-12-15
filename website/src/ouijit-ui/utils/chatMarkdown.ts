@@ -13,6 +13,7 @@ function inline(text: string): string {
     return `\u0000${codes.length - 1}\u0000`;
   });
   out = out
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, '<img src="$2" alt="$1">')
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2">$1</a>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
@@ -62,13 +63,13 @@ export function renderChatMarkdown(md: string): string {
       continue;
     }
     const paragraph: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() &&
-      !LIST_ITEM.test(lines[i]) &&
-      !/^(```|~~~~|#{1,4}\s)/.test(lines[i])
-    ) {
+    while (i < lines.length && lines[i].trim() && !LIST_ITEM.test(lines[i]) && !/^(```|~~~~|#{1,4}\s)/.test(lines[i])) {
       paragraph.push(lines[i++]);
+    }
+    /* A paragraph of nothing but images is a set, as the app's renderer makes it. */
+    if (paragraph.every((text) => /^\s*(!\[[^\]]*\]\([^)\s]+\)\s*)+$/.test(text))) {
+      html.push(`<div class="chat-images">${paragraph.map(inline).join('')}</div>`);
+      continue;
     }
     html.push(`<p>${paragraph.map(inline).join('<br>')}</p>`);
   }

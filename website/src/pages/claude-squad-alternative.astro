@@ -1,6 +1,5 @@
 ---
-import Site from '../layouts/Site.astro';
-import Cta from '../components/home/Cta.astro';
+import AlternativePage from '../components/home/AlternativePage.astro';
 
 const rows: [string, string][] = [
   ['Session', 'Task. Starting it creates the worktree and opens a terminal in it.'],
@@ -19,22 +18,13 @@ const rows: [string, string][] = [
   ['tmux and gh', 'Nothing. gh only for the pull request surface.'],
 ];
 ---
-<Site
-  title="Claude Squad alternative · Ouijit"
-  description="Moving from Claude Squad to Ouijit: how sessions, profiles, auto-yes and the preview and diff tabs map onto tasks, hooks, the sandbox and diff review.">
-  <main class="compare-content">
-    <h1>Coming from Claude Squad</h1>
-    <p class="lead">
-      If you used Claude Squad, you already know how Ouijit works. Each task gets a git worktree and an agent, and
-      the agent can still be a CLI in a terminal. Here's how the pieces line up.
-    </p>
-    <img
-      class="compare-screenshot"
-      src="/assets/screenshots/kanban.png"
-      alt="A project's board with tasks in To Do, In Progress, In Review and Done, and their terminals in the sidebar"
-      loading="lazy"
-    />
-
+<AlternativePage
+  name="Claude Squad"
+  description="Moving from Claude Squad to Ouijit: how sessions, profiles, auto-yes and the preview and diff tabs map onto tasks, hooks, the sandbox and diff review."
+  lead="If you used Claude Squad, you already know how Ouijit works. Each task gets a git worktree and an agent, and the agent can still be a CLI in a terminal. Here's how the pieces line up."
+  shot="kanban"
+  shotAlt="A project's board with tasks in To Do, In Progress, In Review and Done, and their terminals in the sidebar"
+>
     <h2>Why Ouijit</h2>
     <p>
       The agents run as their own CLIs in real terminals, in their worktrees, with no tmux in between. Each card
@@ -51,13 +41,13 @@ const rows: [string, string][] = [
     </p>
 
     <h2>What maps to what</h2>
-<p>
+    <p>
       A hook is a command the project runs when a task changes status. The start hook runs in the new worktree
       with the task's prompt in <code>$OUIJIT_TASK_DESCRIPTION</code>, and the done hook runs when the task is
       marked done. With tasks opening in a terminal, both live under
       <strong>Project Settings → Tasks → Terminal hooks</strong>.
     </p>
-    <table>
+    <table class="alt-map ct-stack">
       <thead>
         <tr><th>Claude Squad</th><th>Ouijit</th></tr>
       </thead>
@@ -86,6 +76,4 @@ const rows: [string, string][] = [
       <li>For pull requests in the app, enable them under <strong>Project Settings → Experimental</strong> and run <code>gh auth login</code>.</li>
       <li>Press <code>⌘N</code> for a task, give it a prompt and start it. The start hook runs in its new worktree.</li>
     </ol>
-  </main>
-  <Cta />
-</Site>
+</AlternativePage>

@@ -18,7 +18,8 @@ export const DOC_PAGES: DocPage[] = [
     slug: 'cli',
     label: 'CLI',
     href: '/docs/cli/',
-    description: 'The ouijit command: tasks, hooks, scripts, tags, pull request drafts, themes, and panels.',
+    description:
+      'The ouijit command: tasks, sessions, chats, hooks, scripts, panels, pull request drafts, settings, and themes.',
     group: 'Agents',
   },
   {
@@ -74,21 +75,21 @@ export const DOC_PAGES: DocPage[] = [
     slug: 'panels',
     label: 'Panels',
     href: '/docs/panels/',
-    description: 'Runner, browser, and markdown panels attached to a terminal as tabs.',
+    description: 'Runner, shell, browser, and markdown panels attached to a terminal or chat as tabs.',
     group: 'Using the app',
   },
   {
     slug: 'palette',
     label: 'Command palette',
     href: '/docs/palette/',
-    description: 'Jump to terminals, projects, tasks, and pull requests with one shortcut.',
+    description: 'Jump to chats, terminals, projects, tasks, pull requests, and issues with one shortcut.',
     group: 'Using the app',
   },
   {
     slug: 'diff',
     label: 'Diff review',
     href: '/docs/diff/',
-    description: "Review a worktree's changes with a base picker, word-level highlighting, and notes for the agent.",
+    description: "Review a worktree's changes with a base picker, lenses, hotspots, and notes for the agent.",
     group: 'Using the app',
   },
   {

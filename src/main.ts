@@ -601,10 +601,17 @@ function startApp(): void {
     if (!window || window.isDestroyed()) return answer({ ok: false, error: 'No window' });
     try {
       if (request.mode === 'native' && process.platform === 'darwin') {
+        // An inactive window draws grey traffic lights and a smaller shadow, so a
+        // shot taken after something else took focus would differ in look and size.
+        app.focus({ steal: true });
+        window.moveTop();
+        window.focus();
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        const active = window.isFocused();
         const match = /^window:(\d+):/.exec(window.getMediaSourceId());
         if (!match) throw new Error(`Unexpected mediaSourceId shape: ${window.getMediaSourceId()}`);
         await execFileAsync('/usr/sbin/screencapture', ['-x', '-t', 'png', '-l', match[1], request.outPath]);
-        return answer({ ok: true, bytes: fs.statSync(request.outPath).size, mode: 'native' });
+        return answer({ ok: true, bytes: fs.statSync(request.outPath).size, mode: 'native', active });
       }
       const png = (await window.webContents.capturePage()).toPNG();
       fs.mkdirSync(path.dirname(request.outPath), { recursive: true });

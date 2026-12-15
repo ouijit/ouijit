@@ -1,0 +1,51 @@
+---
+import { listPosts } from '../../writing';
+import { REPO } from './downloads';
+
+const hasWriting = (await listPosts()).length > 0;
+
+const groups: { title: string; links: [string, string][] }[] = [
+  {
+    title: 'Ouijit',
+    links: [
+      ['Docs', '/docs/'],
+      ['Sandbox', '/sandbox/'],
+      ['Changelog', '/changelog/'],
+      ...(hasWriting ? ([['Writing', '/writing/']] as [string, string][]) : []),
+      ['FAQ', '/faq/'],
+      ['About', '/about/'],
+      ['GitHub', REPO],
+    ],
+  },
+  {
+    title: 'Coming from',
+    links: [
+      ['Conductor', '/conductor-alternative/'],
+      ['Vibe Kanban', '/vibe-kanban-alternative/'],
+      ['Claude Squad', '/claude-squad-alternative/'],
+      ['Crystal', '/crystal-alternative/'],
+      ['Superset', '/superset-alternative/'],
+    ],
+  },
+  {
+    title: 'Works with',
+    links: [
+      ['Claude Code', '/for/claude-code/'],
+      ['Codex', '/for/codex/'],
+      ['Pi', '/for/pi/'],
+      ['OpenCode', '/for/opencode/'],
+    ],
+  },
+];
+---
+<footer class="ct-foot">
+  <span>© Ouijit</span>
+  <nav aria-label="Footer">
+    {groups.map((g) => (
+      <div>
+        <span class="ct-foot-head">{g.title}</span>
+        {g.links.map(([label, href]) => <a href={href}>{label}</a>)}
+      </div>
+    ))}
+  </nav>
+</footer>

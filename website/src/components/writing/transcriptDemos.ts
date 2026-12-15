@@ -15,9 +15,7 @@ class Run {
   live = true;
   readonly started = performance.now();
   sleep(ms: number): Promise<void> {
-    return new Promise((resolve, reject) =>
-      setTimeout(() => (this.live ? resolve() : reject(new Cancelled())), ms),
-    );
+    return new Promise((resolve, reject) => setTimeout(() => (this.live ? resolve() : reject(new Cancelled())), ms));
   }
   until(at: number): Promise<void> {
     return this.sleep(Math.max(0, at - this.elapsed()));
@@ -161,7 +159,7 @@ function fold(stage: HTMLElement, summary: string, open: boolean) {
   };
   set(open);
   const toggle = () => {
-    set(body.hidden);
+    set(Boolean(body.hidden));
     revealFold(wrap);
   };
   head.addEventListener('click', toggle);
@@ -228,7 +226,8 @@ const kinds: Demo = {
           continue;
         }
         open = null;
-        if (e.kind === 'thought') write(run, new Reveal(el(stage, 'td-thought'), null), e.text, e.at, [30, 160]).catch(() => {});
+        if (e.kind === 'thought')
+          write(run, new Reveal(el(stage, 'td-thought'), null), e.text, e.at, [30, 160]).catch(() => {});
         else write(run, new Reveal(el(stage, 'td-reply'), null), e.text, e.at, [30, 160]).catch(() => {});
       }
       await run.until(7600);
@@ -262,7 +261,8 @@ const kinds: Demo = {
     await run.until(7600);
     status.row.remove();
     const work = fold(stage, 'Ran 4 commands, thought twice · 8s', false);
-    for (const e of TURN) work.add(e.kind === 'command' ? '$ ' + e.text : e.text, e.kind === 'command' ? 'td-command' : 'td-thought');
+    for (const e of TURN)
+      work.add(e.kind === 'command' ? '$ ' + e.text : e.text, e.kind === 'command' ? 'td-command' : 'td-thought');
     const reply = new Reveal(el(stage, 'td-reply'), SMOOTH);
     await Promise.all([write(run, reply, TURN_REPLY, 7, [60, 380]), reply.play(run)]);
   },
@@ -367,6 +367,8 @@ const queue: Demo = {
   async play(run, stage, mode) {
     const first = new Reveal(el(stage, 'td-reply'), SMOOTH);
     const firstPlay = Promise.all([write(run, first, FIRST, 5, [80, 200], [180, 320]), first.play(run)]);
+    // A cancel can reject it before anything awaits it; the awaits below still see the rejection.
+    firstPlay.catch(() => {});
     const foldSlot = el(stage, 'td-slot');
     const secondEl = el(stage, 'td-reply');
     const second = new Reveal(secondEl, SMOOTH);
@@ -463,7 +465,8 @@ const whole: Demo = {
     status.row.remove();
     const work = fold(stage, 'Ran 5 commands, thought twice · 8s', false);
     for (const e of WHOLE_TURN) {
-      if (e.kind !== 'message') work.add(e.kind === 'command' ? '$ ' + e.text : e.text, e.kind === 'command' ? 'td-command' : 'td-thought');
+      if (e.kind !== 'message')
+        work.add(e.kind === 'command' ? '$ ' + e.text : e.text, e.kind === 'command' ? 'td-command' : 'td-thought');
     }
     const reply = new Reveal(el(stage, 'td-reply'), SMOOTH);
     await Promise.all([write(run, reply, WHOLE_REPLY, seed, [60, 420], [12, 80]), reply.play(run)]);

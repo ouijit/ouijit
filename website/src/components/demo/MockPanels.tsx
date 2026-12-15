@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from '../../ouijit-ui/components/terminal/Icon';
 
 /* ─── Plan ────────────────────────────────────────────────────────── */
@@ -42,134 +42,30 @@ export interface PreviewFixture {
   href?: string;
 }
 
-export interface PanelFixtures {
-  plan?: PlanFixture;
-  diff?: DiffFixture;
-  preview?: PreviewFixture;
-}
-
-/* ─── Per-terminal fixtures ───────────────────────────────────────── */
-
-const ONBOARDING_PLAN_BODY: ReactNode = (
-  <>
-    <h1>Rework onboarding flow</h1>
-    <p>
-      Split the onboarding into a three-step stepper so that users can leave and resume without losing progress, and so
-      we can drop the legacy <code>WelcomeIntro</code> wall of text.
-    </p>
-    <h2>Steps</h2>
-    <ul>
-      <li>
-        <input type="checkbox" checked readOnly /> Sketch the new stepper shell in{' '}
-        <code>src/onboarding/Stepper.tsx</code>
-      </li>
-      <li>
-        <input type="checkbox" checked readOnly /> Persist progress per-account via the{' '}
-        <code>useOnboardingProgress</code> hook
-      </li>
-      <li>
-        <input type="checkbox" readOnly /> Move <code>WelcomeIntro</code> copy into a single intro step and retire the
-        old screen
-      </li>
-      <li>
-        <input type="checkbox" readOnly /> Wire the &ldquo;back&rdquo; affordance on every step except the first
-      </li>
-      <li>
-        <input type="checkbox" readOnly /> Update the integration test in <code>onboarding.test.tsx</code>
-      </li>
-    </ul>
-    <h2>Notes</h2>
-    <p>
-      Saved progress lives on the user record, not in <code>localStorage</code>, so signing in on a fresh device picks
-      up where the previous one left off. The hook reads/writes via the existing <code>account.preferences</code>{' '}
-      column.
-    </p>
-    <blockquote>
-      <p>
-        Don&rsquo;t reuse the legal-consent dialog from billing here. The product team wants the onboarding to feel like
-        its own surface, not a pop-up.
-      </p>
-    </blockquote>
-  </>
-);
-
-const ONBOARDING_DIFF: DiffFixture = {
-  files: [
-    {
-      path: 'src/onboarding/Stepper.tsx',
-      status: 'M',
-      additions: 92,
-      deletions: 14,
-      hunks: [
-        {
-          header: '@@ -1,8 +1,12 @@ Stepper container',
-          lines: [
-            { type: 'context', content: "import { useEffect, useState } from 'react';", oldNo: 1, newNo: 1 },
-            { type: 'context', content: "import { Step } from './Step';", oldNo: 2, newNo: 2 },
-            {
-              type: 'addition',
-              content: "import { useOnboardingProgress } from './useOnboardingProgress';",
-              newNo: 3,
-            },
-            { type: 'context', content: '', oldNo: 3, newNo: 4 },
-            { type: 'deletion', content: 'export function Stepper() {', oldNo: 4 },
-            { type: 'addition', content: 'export function Stepper({ accountId }: { accountId: string }) {', newNo: 5 },
-            { type: 'deletion', content: '  const [step, setStep] = useState(0);', oldNo: 5 },
-            { type: 'addition', content: '  const { step, setStep } = useOnboardingProgress(accountId);', newNo: 6 },
-            { type: 'context', content: '  const total = 3;', oldNo: 6, newNo: 7 },
-            { type: 'context', content: '', oldNo: 7, newNo: 8 },
-            { type: 'context', content: '  return (', oldNo: 8, newNo: 9 },
-          ],
-        },
-      ],
-    },
-    {
-      path: 'src/onboarding/useOnboardingProgress.ts',
-      status: 'A',
-      additions: 38,
-      deletions: 0,
-      hunks: [
-        {
-          header: '@@ -0,0 +1,38 @@',
-          lines: [
-            { type: 'addition', content: "import { useEffect, useState } from 'react';", newNo: 1 },
-            { type: 'addition', content: "import { api } from '../api';", newNo: 2 },
-            { type: 'addition', content: '', newNo: 3 },
-            { type: 'addition', content: 'export function useOnboardingProgress(accountId: string) {', newNo: 4 },
-            { type: 'addition', content: '  const [step, setStepState] = useState(0);', newNo: 5 },
-            { type: 'addition', content: '', newNo: 6 },
-            { type: 'addition', content: '  useEffect(() => {', newNo: 7 },
-            { type: 'addition', content: '    api.preferences.get(accountId).then((p) => {', newNo: 8 },
-            { type: 'addition', content: '      setStepState(p.onboardingStep ?? 0);', newNo: 9 },
-            { type: 'addition', content: '    });', newNo: 10 },
-            { type: 'addition', content: '  }, [accountId]);', newNo: 11 },
-          ],
-        },
-      ],
-    },
-    {
-      path: 'src/onboarding/WelcomeIntro.tsx',
-      status: 'D',
-      additions: 0,
-      deletions: 64,
-      hunks: [],
-    },
-  ],
-};
-
-const ONBOARDING_PREVIEW: PreviewFixture = {
-  url: 'http://localhost:5173/onboarding',
-  page: <OnboardingPreviewPage />,
-};
-
-/** The panels open beside the Review section's onboarding task. */
-export const ONBOARDING_PANELS: PanelFixtures = {
-  plan: { filename: 'plan.md', body: ONBOARDING_PLAN_BODY },
-  diff: ONBOARDING_DIFF,
-  preview: ONBOARDING_PREVIEW,
-};
-
 /* ─── Shared chrome ───────────────────────────────────────────────── */
+
+/** The app's floating panel: bevelled glass on terminal-bg. */
+export function FloatingPanel({
+  children,
+  className = '',
+  style,
+  hidden,
+}: {
+  children: ReactNode;
+  className?: string;
+  style?: CSSProperties;
+  hidden?: boolean;
+}) {
+  return (
+    <div
+      hidden={hidden}
+      className={`glass-bevel relative rounded-[14px] border border-bezel-panel overflow-hidden ${className}`}
+      style={{ background: 'var(--color-terminal-bg)', boxShadow: 'var(--shadow-panel)', ...style }}
+    >
+      {children}
+    </div>
+  );
+}
 
 // Panels are flush panes: they fill the card body edge to edge and let the
 // card's own rounding clip their corners, exactly like the app's panel slot.
@@ -359,45 +255,6 @@ export function PreviewBody({ fixture }: { fixture: PreviewFixture }) {
       </div>
       <div className="flex-1 relative overflow-hidden bg-[var(--color-terminal-bg)]">{fixture.page}</div>
     </>
-  );
-}
-
-/* ─── Preview panel ───────────────────────────────────────────────── */
-
-function OnboardingPreviewPage() {
-  return (
-    <div className="w-full h-full flex flex-col bg-[#fafafa] text-[#0a0a0c] font-sans overflow-hidden">
-      <div className="px-6 py-3 border-b border-black/10 flex items-center gap-3">
-        <div className="w-6 h-6 rounded-md bg-gradient-to-br from-accent to-[#9af0c0]" />
-        <span className="text-[12px] font-medium">Constellation</span>
-        <div className="ml-auto text-[11px] text-black/40">Step 2 of 3</div>
-      </div>
-      <div className="flex-1 flex flex-col items-center px-8 pt-6 pb-3 overflow-hidden min-h-0">
-        <div className="text-[15px] font-semibold mb-1">Pick a workspace name</div>
-        <div className="text-[11px] text-black/55 mb-4">You can change this later in settings.</div>
-        <div className="w-full max-w-[320px] flex flex-col gap-3">
-          <div>
-            <div className="text-[10px] uppercase tracking-wide text-black/45 mb-1">Workspace name</div>
-            <div className="px-2.5 py-1.5 rounded border border-accent/60 bg-white text-[12px] ring-[3px] ring-accent/15">
-              Northwind
-            </div>
-          </div>
-          <div>
-            <div className="text-[10px] uppercase tracking-wide text-black/45 mb-1">Subdomain</div>
-            <div className="flex items-center px-2.5 py-1.5 rounded border border-black/15 bg-white text-[12px] gap-1">
-              <span className="text-black/85">northwind</span>
-              <span className="text-black/40">.constellation.app</span>
-            </div>
-          </div>
-          <div className="flex items-center justify-between mt-2">
-            <button className="px-3 py-1.5 rounded text-[11px] text-black/60 bg-transparent border border-black/15">
-              Back
-            </button>
-            <button className="px-3 py-1.5 rounded text-[11px] text-accent-ink bg-accent border-none">Continue</button>
-          </div>
-        </div>
-      </div>
-    </div>
   );
 }
 

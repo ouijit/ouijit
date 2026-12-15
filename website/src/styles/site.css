@@ -1,0 +1,1101 @@
+/* The site's surface, bar, footer, type, copy, pills and lifted card. Pages
+   using the Site layout's tiles skin build on these; the concept homepage
+   adds its own sections in concepts/tiles.css. */
+
+:root {
+  --ct-surface: oklch(95% 0.011 78);
+  --ct-hi: rgba(255, 255, 255, 0.75);
+  /* Shadow color as channels from the surface's own hue, so each shadow
+     sets only its alpha; --ct-sa scales them for the darker material. */
+  --ct-shade: 92 70 44;
+  --ct-sa: 1;
+  --ct-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.38 0 0 0 0 0.3 0 0 0 0.08 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --ct-ink: #1b1915;
+  --ct-gray: #69645d;
+  --ct-faint: #a39d94;
+  --ct-quiet: rgb(var(--ct-shade) / 0.07);
+  --ct-rule: rgb(var(--ct-shade) / calc(0.12 * var(--ct-sa)));
+  --ct-raised: var(--ct-surface);
+  --ct-lift:
+    0 1.4px 2.8px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
+    4.2px 8.4px 22.4px -4.2px rgb(var(--ct-shade) / calc(0.2 * var(--ct-sa)));
+  --ct-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 1.4 -0.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --ct-iris: oklch(80% 0.13 295), oklch(78% 0.12 250), oklch(83% 0.11 190);
+  --ct-iris-light:
+    linear-gradient(180deg, rgba(14, 16, 48, 0.28) 0%, transparent 34%),
+    radial-gradient(
+      120% 95% at 20% 90%,
+      rgba(235, 244, 255, 0.12) 0%,
+      transparent 45%,
+      rgba(12, 16, 44, 0.16) 85%,
+      rgba(12, 16, 44, 0.3) 100%
+    );
+  --ct-gap: 18px;
+  --ct-radius: 14px;
+  --ct-pad: 64px;
+  --ct-key:
+    0 1px 2px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa))),
+    3px 6px 16px -3px rgb(var(--ct-shade) / calc(0.22 * var(--ct-sa)));
+}
+
+:root[data-theme='dark'] {
+  --ct-surface: oklch(21% 0.004 270);
+  --ct-hi: rgba(255, 255, 255, 0.06);
+  --ct-shade: 6 6 8;
+  --ct-sa: 2.6;
+  --ct-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.04 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --ct-ink: #efeeec;
+  --ct-gray: #9c9ba0;
+  --ct-faint: #6a6a6f;
+  --ct-quiet: rgba(255, 255, 255, 0.07);
+  --ct-raised: oklch(25% 0.004 270);
+  --ct-iris: oklch(40% 0.09 295), oklch(39% 0.09 250), oklch(42% 0.08 190);
+}
+
+html {
+  background: var(--ct-surface) var(--ct-grain) 0 0 / 160px;
+  color-scheme: light dark;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+body.ct-body {
+  margin: 0;
+  overflow: auto;
+  background: var(--ct-surface) var(--ct-grain) 0 0 / 160px;
+  color: var(--ct-ink);
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'SF Pro Text',
+    'Helvetica Neue',
+    Arial,
+    sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  letter-spacing: -0.011em;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* As specific as the app's own `.app-markdown a`, which it has to beat, and
+   no more, so a pill's color still wins. */
+:where(.ct-body) a:not(.ct-pill) {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ─── Bar ─────────────────────────────────────────────────────────── */
+
+.ct-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 50;
+  height: 54px;
+  padding: 0 70px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 260ms ease,
+    visibility 0s 260ms;
+}
+
+.ct-bar.is-shown {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 260ms ease;
+}
+
+/* Glass that thickens toward the top: four backdrop blurs of rising strength,
+   each masked to its own band, under a thin wash of the page's surface. What
+   scrolls beneath stays visible and dissolves, so there is no edge. */
+.ct-bar-glass {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 124px;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.ct-bar-glass i {
+  position: absolute;
+  inset: 0;
+  -webkit-backdrop-filter: blur(var(--b)) saturate(1.35);
+  backdrop-filter: blur(var(--b)) saturate(1.35);
+  -webkit-mask-image: linear-gradient(#000 var(--from), transparent var(--to));
+  mask-image: linear-gradient(#000 var(--from), transparent var(--to));
+}
+
+.ct-bar-glass i:nth-child(1) {
+  --b: 1px;
+  --from: 55%;
+  --to: 100%;
+}
+.ct-bar-glass i:nth-child(2) {
+  --b: 3px;
+  --from: 40%;
+  --to: 84%;
+}
+.ct-bar-glass i:nth-child(3) {
+  --b: 8px;
+  --from: 26%;
+  --to: 66%;
+}
+.ct-bar-glass i:nth-child(4) {
+  --b: 20px;
+  --from: 12%;
+  --to: 48%;
+}
+
+.ct-bar-glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    color-mix(in oklab, var(--ct-surface) 62%, transparent) 0,
+    color-mix(in oklab, var(--ct-surface) 38%, transparent) 40%,
+    transparent 100%
+  );
+}
+
+.ct-bar a {
+  pointer-events: auto;
+}
+
+.ct-bar-logo {
+  display: flex;
+  align-items: center;
+}
+
+.ct-bar-logo img {
+  height: 24px;
+  width: auto;
+}
+
+.ct-bar-logo picture {
+  display: contents;
+}
+
+.ct-bar nav {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  font-size: 14px;
+}
+
+.ct-bar-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ct-bar-download svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ─── Grid ────────────────────────────────────────────────────────── */
+
+.ct-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--ct-gap);
+  padding: var(--ct-gap);
+}
+.ct-span-4 {
+  grid-column: span 4;
+}
+.ct-span-5 {
+  grid-column: span 5;
+}
+.ct-span-6 {
+  grid-column: span 6;
+}
+.ct-span-7 {
+  grid-column: span 7;
+}
+.ct-span-8 {
+  grid-column: span 8;
+}
+.ct-span-12 {
+  grid-column: span 12;
+}
+
+.ct-tile {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: var(--ct-radius);
+  border: 1px solid transparent;
+  background: transparent;
+  padding: var(--ct-pad);
+  min-width: 0;
+}
+
+:where(.ct-tile) > * {
+  position: relative;
+  z-index: 0;
+}
+
+/* Copy sits flush on the surface; only product screens are cards. site.css is
+   unlayered, so it beats the border-bezel utility and sets the color itself. */
+.ct-recess {
+  border-radius: var(--ct-radius);
+  background: var(--ct-surface);
+  border-color: var(--color-bezel);
+}
+
+.ct-recess.ct-wall {
+  background-color: var(--ct-surface);
+  background-image: var(--ct-grain);
+  background-size: 160px;
+}
+
+.ct-wall::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background-image: var(--ct-noise);
+  background-size: 160px;
+  mix-blend-mode: soft-light;
+  opacity: 0.55;
+}
+
+/* ─── Type ────────────────────────────────────────────────────────── */
+
+.ct-h1,
+.ct-h2,
+.ct-prose h1 {
+  margin: 0;
+  font-family: inherit;
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.028em;
+  color: var(--ct-ink);
+}
+
+.ct-h1 span,
+.ct-h2 span {
+  display: block;
+  color: var(--ct-gray);
+}
+
+.ct-h3,
+.ct-prose h3 {
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--ct-ink);
+}
+
+.ct-h3 {
+  margin: 0 0 6px;
+}
+
+.ct-copy {
+  margin: 0;
+  max-width: 36em;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ct-gray);
+  text-wrap: pretty;
+}
+
+.ct-copy strong {
+  font-weight: 500;
+  color: var(--ct-ink);
+}
+
+.ct-copy--lg,
+.ct-prose .lead {
+  font-size: 19px;
+  line-height: 1.42;
+  letter-spacing: -0.018em;
+}
+
+.ct-copy a,
+.ct-fine a,
+.ct-prose a,
+.ct-points a {
+  color: var(--ct-ink);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ct-ink) 30%, transparent);
+  text-underline-offset: 3px;
+}
+
+.ct-copy code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  color: var(--ct-ink);
+}
+
+/* ─── Pills ───────────────────────────────────────────────────────── */
+
+.ct-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ct-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 42px;
+  padding: 0 19px;
+  border-radius: var(--ct-radius);
+  background-color: var(--ct-raised);
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  color: var(--ct-ink);
+  cursor: pointer;
+  box-shadow:
+    var(--ct-key),
+    -2px -3px 10px -2px var(--ct-hi);
+  transition:
+    box-shadow 120ms ease,
+    transform 120ms ease;
+}
+
+.ct-pill:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 1px 2px 5px rgb(var(--ct-shade) / calc(0.2 * var(--ct-sa))),
+    0 0 1px rgb(var(--ct-shade) / calc(0.1 * var(--ct-sa)));
+}
+
+.ct-pill svg {
+  width: 16px;
+  height: 16px;
+}
+
+.ct-pill--ink {
+  background-color: color-mix(in oklab, var(--color-accent), #000 12%);
+  color: var(--color-accent-ink);
+}
+
+.ct-pill--ink:active {
+  box-shadow:
+    inset 1px 2px 5px rgba(0, 0, 0, 0.28),
+    0 0 1px rgb(var(--ct-shade) / 0.2);
+}
+
+/* Its lip and the shade under it in its own blue: the neutral bevel's
+   faint blacks vanish on a saturated face. */
+:root[data-theme='light'] .ct-pill--ink {
+  border-color: color-mix(in oklab, var(--color-accent), #000 10%);
+  box-shadow:
+    0 1px 2px rgba(0, 40, 120, 0.22),
+    3px 6px 16px -3px rgba(0, 50, 150, 0.42),
+    -2px -3px 10px -2px var(--ct-hi);
+}
+
+/* Same rim as the neutral key, lit all the way round and softest at the
+   bottom: no dark lip, so the depth is the offset shadow alone, as on Docs. */
+:root[data-theme='light'] .ct-pill--ink::before {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 1px 0 0 rgba(255, 255, 255, 0.16),
+    inset -1px 0 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+}
+
+:root[data-theme='light'] .ct-pill--ink:active {
+  box-shadow:
+    inset 1px 2px 5px rgba(0, 30, 90, 0.35),
+    0 0 1px rgba(0, 50, 140, 0.2);
+}
+
+.ct-pill--sm {
+  height: 30px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+.ct-recess,
+.ct-badge-shadow {
+  box-shadow: var(--ct-lift);
+}
+
+/* The icon as a card of its own shape. The PNG's squircle fills 623 of its
+   775px, inset 76px, and its corner meets a 22.5% radius, so the box crops
+   to the squircle and the bezel lands on the icon's own edge. */
+.ct-app-icon {
+  display: block;
+  width: 96px;
+  height: 96px;
+  border-radius: 22.5%;
+  background: url('/assets/ouijit-app-icon.png') center / calc(100% * 775 / 623) border-box;
+}
+
+:root[data-theme='light'] .ct-app-icon {
+  background:
+    radial-gradient(90% 80% at 22% 14%, rgba(255, 255, 255, 0.06), transparent 65%),
+    linear-gradient(rgba(232, 232, 255, 0.04), rgba(232, 232, 255, 0.04)),
+    url('/assets/ouijit-app-icon.png') center / calc(100% * 775 / 623) border-box;
+}
+
+:root[data-theme='light'] .ct-app-icon::before {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 1px 0 0 rgba(255, 255, 255, 0.06),
+    inset -1px 0 0 rgba(255, 255, 255, 0.06);
+}
+
+/* ─── The badge: the icon lying on the surface, on a spring ─────────── */
+
+.ct-badge {
+  --rx: 0;
+  --ry: 0;
+  --sink: 0;
+  --glare: 0;
+  position: relative;
+  display: block;
+  width: 96px;
+  height: 96px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 22.5%;
+  background: none;
+  cursor: pointer;
+  perspective: 420px;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.ct-badge:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 4px;
+}
+
+.ct-badge-shadow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  transform: translate(calc(var(--ry) * -0.35px), calc(var(--rx) * 0.35px)) scale(calc(1 - var(--sink)));
+  opacity: calc(1 - var(--sink) * 8);
+}
+
+/* At rest the badge carries no transform, so its bevel renders flat and
+   crisp rather than as a 3D layer. */
+.ct-badge.is-moving .ct-app-icon {
+  transform: rotateX(calc(var(--rx) * 1deg)) rotateY(calc(var(--ry) * 1deg)) scale(calc(1 - var(--sink)));
+}
+
+.ct-app-icon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    120% 120% at calc(50% - var(--ry) * 6%) calc(50% + var(--rx) * 6%),
+    rgba(255, 255, 255, 0.22),
+    transparent 60%
+  );
+  opacity: var(--glare);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-badge:active .ct-app-icon {
+    transform: scale(0.97);
+  }
+}
+
+.ct-fine {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ct-gray);
+  max-width: 24em;
+}
+
+/* ─── Text tiles ──────────────────────────────────────────────────── */
+
+.ct-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 48px;
+  min-height: 560px;
+}
+
+.ct-points {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
+  max-width: 640px;
+}
+
+.ct-points svg {
+  width: 26px;
+  height: 26px;
+  color: var(--ct-gray);
+  margin-bottom: 12px;
+}
+
+.ct-points p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ct-gray);
+}
+
+.ct-points strong {
+  display: block;
+  font-weight: 500;
+  color: var(--ct-ink);
+}
+
+.ct-points--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: none;
+}
+
+.ct-points--3 strong {
+  margin-bottom: 4px;
+}
+
+.ct-faqs {
+  display: grid;
+  gap: 32px;
+  max-width: 700px;
+}
+
+.ct-lead > * {
+  display: inline;
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.ct-lead > :first-child {
+  font-weight: 500;
+  color: var(--ct-ink);
+}
+
+/* ─── Closing ─────────────────────────────────────────────────────── */
+
+/* The close is one band across the width: the mark and the line on the left
+   with the fine print under it, the downloads on the right. */
+.ct-closing {
+  min-height: 280px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  column-gap: 28px;
+  align-content: center;
+  align-items: center;
+}
+
+.ct-closing > :first-child {
+  grid-area: 1 / 1 / 3 / 2;
+}
+
+.ct-closing .ct-h1 {
+  grid-area: 1 / 2;
+  align-self: end;
+}
+
+.ct-closing .ct-fine {
+  grid-area: 2 / 2;
+  align-self: start;
+  margin-top: 10px;
+}
+
+.ct-closing .ct-actions {
+  grid-area: 1 / 3 / 3 / 4;
+  justify-content: flex-end;
+}
+
+@media (max-width: 900px) {
+  .ct-closing {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 0;
+  }
+  .ct-closing > :first-child {
+    margin: 0 0 36px;
+  }
+  .ct-closing .ct-h1 {
+    align-self: flex-start;
+  }
+  .ct-closing .ct-fine {
+    order: 3;
+    margin-top: 22px;
+  }
+  .ct-closing .ct-actions {
+    margin-top: 30px;
+    justify-content: flex-start;
+  }
+}
+
+/* ─── Footer ──────────────────────────────────────────────────────── */
+
+.ct-foot {
+  display: flex;
+  justify-content: space-between;
+  padding: 26px calc(var(--ct-gap) + 58px) 40px;
+  font-size: 13px;
+  color: var(--ct-gray);
+}
+
+.ct-foot nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px 56px;
+}
+
+.ct-foot nav > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ct-foot-head {
+  font-weight: 500;
+  color: var(--ct-ink);
+}
+
+.ct-foot a:hover {
+  color: var(--ct-ink);
+}
+
+/* ─── Pages ───────────────────────────────────────────────────────── */
+
+.ct-page {
+  --ct-measure: 760px;
+  padding: 140px max(calc(var(--ct-gap) + var(--ct-pad)), calc((100% - var(--ct-measure)) / 2)) 112px;
+}
+
+.ct-page-head {
+  max-width: 760px;
+  margin-bottom: 56px;
+}
+
+.ct-page-head .ct-copy {
+  margin-top: 18px;
+}
+
+/* ─── Prose: docs, articles, release notes ───────────────────────── */
+
+.ct-prose {
+  max-width: 700px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--ct-gray);
+}
+
+.ct-prose > :first-child {
+  margin-top: 0;
+}
+
+.ct-prose h1 {
+  margin: 0 0 18px;
+}
+
+.ct-prose h2 {
+  margin: 56px 0 14px;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.022em;
+  color: var(--ct-ink);
+  scroll-margin-top: 90px;
+}
+
+.ct-prose h3 {
+  margin: 36px 0 10px;
+  scroll-margin-top: 90px;
+}
+
+.ct-prose h4 {
+  margin: 28px 0 8px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ct-ink);
+}
+
+.ct-prose p,
+.ct-prose ul,
+.ct-prose ol,
+.ct-prose blockquote {
+  margin: 0 0 16px;
+  text-wrap: pretty;
+}
+
+.ct-prose .lead {
+  margin-bottom: 40px;
+}
+
+.ct-prose ul,
+.ct-prose ol {
+  padding-left: 22px;
+}
+
+.ct-prose ul {
+  list-style: disc;
+}
+
+.ct-prose ol {
+  list-style: decimal;
+}
+
+.ct-prose li {
+  margin-bottom: 6px;
+}
+
+.ct-prose li::marker {
+  color: var(--ct-faint);
+}
+
+.ct-prose strong {
+  font-weight: 500;
+  color: var(--ct-ink);
+}
+
+.ct-prose a:hover {
+  text-decoration-color: var(--ct-ink);
+}
+
+.ct-prose blockquote {
+  padding-left: 18px;
+  border-left: 2px solid var(--ct-quiet);
+}
+
+.ct-prose hr {
+  margin: 48px 0;
+  border: 0;
+  border-top: 1px solid rgb(var(--ct-shade) / calc(0.14 * var(--ct-sa)));
+}
+
+.ct-prose code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--ct-quiet);
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  color: var(--ct-ink);
+}
+
+/* Chrome breaks after a hyphen, splitting flags like --run-hook; phones
+   keep the break so long paths can't push the page sideways. */
+@media (min-width: 761px) {
+  .ct-prose :not(pre) > code {
+    white-space: nowrap;
+  }
+}
+
+/* Code is a screen: a lifted card, like the product shots. */
+.ct-code,
+.ct-prose pre {
+  position: relative;
+  border: 1px solid var(--color-bezel);
+  border-radius: var(--ct-radius);
+  background: var(--ct-raised);
+  overflow: hidden;
+  box-shadow: var(--ct-lift);
+}
+
+.ct-prose pre {
+  margin: 0 0 22px;
+}
+
+.ct-code code,
+.ct-prose pre code {
+  display: block;
+  padding: 18px 20px;
+  overflow-x: auto;
+  background: none;
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ct-ink);
+}
+
+.ct-code .dim,
+.ct-prose pre .dim {
+  color: var(--ct-gray);
+}
+
+.ct-prose table {
+  width: 100%;
+  margin: 0 0 22px;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.ct-prose th,
+.ct-prose td {
+  padding: 9px 14px 9px 0;
+  border-bottom: 1px solid var(--ct-rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.ct-prose td code {
+  white-space: nowrap;
+}
+
+.ct-prose th {
+  font-weight: 500;
+  color: var(--ct-ink);
+}
+
+.ct-prose img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* The captures carry the window's own shadow in a transparent margin. */
+.ct-prose img.docs-screenshot {
+  width: 100%;
+  margin: 8px 0 28px;
+}
+
+.shot {
+  height: auto;
+}
+
+:root[data-theme='light'] .shot--dark,
+:root:not([data-theme='light']) .shot--light {
+  display: none;
+}
+
+/* ─── Docs ────────────────────────────────────────────────────────── */
+
+.ct-docs {
+  --ct-measure: 968px;
+  display: grid;
+  grid-template-columns: 196px minmax(0, 700px);
+  column-gap: 72px;
+  align-items: start;
+}
+
+.ct-docs-side {
+  position: sticky;
+  top: 96px;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  margin: -4px -4px -4px -13px;
+  padding: 4px 4px 4px 13px;
+  font-size: 13.5px;
+}
+
+.ct-docs-side h4 {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ct-ink);
+}
+
+.ct-docs-side h4:first-child {
+  margin-top: 0;
+}
+
+.ct-docs-side > div + div {
+  margin-top: 24px;
+}
+
+.ct-docs-side ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ct-docs-side a {
+  display: block;
+  margin-left: -9px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  color: var(--ct-gray);
+}
+
+.ct-docs-side a:hover,
+.ct-docs-side a[aria-current] {
+  color: var(--ct-ink);
+}
+
+.ct-docs-side a[aria-current] {
+  background: var(--ct-quiet);
+}
+
+.ct-docs-actions {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.ct-pill--sm svg {
+  width: 13px;
+  height: 13px;
+}
+
+.ct-docs-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 6px;
+  border-radius: var(--ct-radius);
+  background: var(--ct-raised);
+  font-size: 14px;
+  box-shadow: var(--ct-key);
+}
+
+.ct-docs-menu[hidden] {
+  display: none;
+}
+
+.ct-docs-menu a {
+  padding: 7px 10px;
+  border-radius: 8px;
+  color: var(--ct-gray);
+}
+
+.ct-docs-menu a:hover {
+  background: var(--ct-quiet);
+  color: var(--ct-ink);
+}
+
+.ct-docs-pagenav {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  max-width: 700px;
+  margin-top: 72px;
+  padding-top: 22px;
+  border-top: 1px solid var(--ct-rule);
+  font-size: 14px;
+  color: var(--ct-gray);
+}
+
+.ct-docs-pagenav a:hover {
+  color: var(--ct-ink);
+}
+
+/* ─── Narrow ──────────────────────────────────────────────────────── */
+
+@media (max-width: 1100px) {
+  :root {
+    --ct-pad: 44px;
+  }
+  .ct-span-4,
+  .ct-span-5,
+  .ct-span-7,
+  .ct-span-8 {
+    grid-column: span 12;
+  }
+  .ct-text {
+    min-height: 0;
+    padding-block: 72px;
+  }
+  .ct-docs {
+    column-gap: 48px;
+    grid-template-columns: 172px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 820px) {
+  .ct-docs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ct-docs-side {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 22px 18px;
+    margin: 0 0 40px;
+    padding: 0 0 28px;
+    border-bottom: 1px solid var(--ct-rule);
+  }
+  .ct-docs-side > div + div {
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  :root {
+    --ct-pad: 26px;
+  }
+  .ct-grid > * {
+    grid-column: span 12;
+  }
+  .ct-bar {
+    padding: 0 18px;
+  }
+  .ct-bar nav a:not(.ct-bar-download) {
+    display: none;
+  }
+  .ct-copy--lg,
+  .ct-prose .lead {
+    font-size: 17px;
+  }
+  .ct-text {
+    min-height: 0;
+    padding: var(--ct-pad);
+  }
+  .ct-points {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ct-closing .ct-actions {
+    width: 100%;
+  }
+  .ct-closing .ct-actions .ct-pill {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+  .ct-closing .ct-actions .ct-pill:first-child {
+    flex-basis: 100%;
+  }
+  .ct-foot {
+    flex-direction: column;
+    gap: 14px;
+    padding: 24px 32px 40px;
+  }
+  .ct-page {
+    padding-top: 104px;
+  }
+  /* A table is the one block that cannot reflow; it scrolls itself. */
+  .ct-prose table {
+    display: block;
+    overflow-x: auto;
+  }
+  table.ct-stack :is(tbody, tr, td) {
+    display: block;
+  }
+  table.ct-stack tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--ct-rule);
+  }
+  .ct-prose table.ct-stack td {
+    padding: 0;
+    border: 0;
+  }
+}

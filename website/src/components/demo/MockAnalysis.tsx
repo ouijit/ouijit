@@ -8,7 +8,7 @@ import { Icon } from '../../ouijit-ui/components/terminal/Icon';
  * side by side.
  */
 
-interface Signal {
+export interface Signal {
   path: string;
   commits: number;
   monthly: number[];
@@ -142,7 +142,20 @@ const OWNERS = [
 ];
 
 const PROJECT_MONTHLY = [58, 47, 62, 51, 74, 66, 71, 83, 69, 88, 79, 92];
-const MONTH_LABELS = ['Sep 2025', 'Oct', 'Nov', 'Dec', 'Jan 2026', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug 2026'];
+const MONTH_LABELS = [
+  'Sep 2025',
+  'Oct',
+  'Nov',
+  'Dec',
+  'Jan 2026',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug 2026',
+];
 /** The tail the app reads as "recent" — TREND_RECENT_MONTHS of twelve. */
 const RECENT_CUT = 9;
 
@@ -236,8 +249,7 @@ export function MockAnalysis({ showAdvice }: { showAdvice?: boolean } = {}) {
  * panel gives a file, on the file itself. Tooltip chrome included, since the
  * demo has no hover to open it with.
  */
-export function HotspotTip({ path }: { path: string }) {
-  const signal = HOTSPOTS.find((s) => s.path === path) ?? HOTSPOTS[0];
+export function HotspotTip({ signal }: { signal: Signal }) {
   /* The seam advice is the partner line below, so the lever repeating it goes.
      The app drops it by handing the chip no partner. */
   const levers = signal.levers.filter((lever) => lever.icon !== 'git-fork');
@@ -262,8 +274,7 @@ export function HotspotTip({ path }: { path: string }) {
 
         {signal.partner && (
           <span className="text-[11px] leading-snug text-text-secondary">
-            Usually changes with <span className="font-mono text-[10px]">{signal.partner.path}</span> — not in this
-            diff
+            Usually changes with <span className="font-mono text-[10px]">{signal.partner.path}</span> — not in this diff
           </span>
         )}
 
@@ -578,7 +589,11 @@ function OwnershipBar({ authors }: { authors: Array<{ name: string; share: numbe
     <div>
       <div className="flex gap-[2px] h-1.5" aria-hidden>
         {authors.map((author, i) => (
-          <span key={author.name} className={`rounded-full ${OWNER_SEGMENT[i]}`} style={{ width: `${author.share * 100}%` }} />
+          <span
+            key={author.name}
+            className={`rounded-full ${OWNER_SEGMENT[i]}`}
+            style={{ width: `${author.share * 100}%` }}
+          />
         ))}
         {rest > 0.02 && <span className="rounded-full bg-ink/12" style={{ width: `${rest * 100}%` }} />}
       </div>

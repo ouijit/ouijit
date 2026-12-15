@@ -6,8 +6,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import Cover from '../../../components/writing/Cover.astro';
 import { coverSchema } from '../../../content.config';
 import type { CoverSpec } from '../../../writing';
+import ThemeHead from '../../../components/site/ThemeHead.astro';
 import '../../../styles/global.css';
-import '../../../styles/marketing.css';
+import '../../../styles/site.css';
 
 export function getStaticPaths() {
   return existsSync(new URL('../../../../.cover-sketches.json', import.meta.url)) ? [{ params: { rest: undefined } }] : [];
@@ -25,21 +26,22 @@ const sketches = raw.map((s) => ({ label: s.label, cover: coverSchema.parse(s.co
     <meta charset="utf-8" />
     <meta name="robots" content="noindex" />
     <title>Cover sketches</title>
-    <style>
-      body { margin: 0; padding: 40px; background: #0a0a0c; color: #888; font: 400 15px system-ui; }
-      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); gap: 32px 24px; }
-      h2 { font: 400 0.95rem ui-monospace, monospace; margin: 0 0 10px; }
-      .pair { display: flex; gap: 16px; align-items: flex-start; }
-      .pair > :first-child { flex: 1; }
-      .pair > :last-child { width: 180px; flex: none; }
+    <ThemeHead />
+    <style is:global>
+      .sk { padding: 48px var(--ct-pad); }
+      .sk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(560px, 100%), 1fr)); gap: 48px var(--ct-gap); }
+      .sk h2 { margin: 0 0 14px; font: 400 13px var(--font-mono); color: var(--ct-gray); }
+      .sk-pair { display: flex; gap: 16px; align-items: flex-start; }
+      .sk-pair > :first-child { flex: 1; }
+      .sk-pair > :last-child { width: 180px; flex: none; }
     </style>
   </head>
-  <body class="marketing">
-    <div class="grid">
+  <body class="ct-body sk">
+    <div class="sk-grid">
       {sketches.map((s, i) => (
         <div>
           <h2>{i + 1} · {s.label}</h2>
-          <div class="pair"><Cover cover={s.cover} /><Cover cover={s.cover} /></div>
+          <div class="sk-pair"><Cover cover={s.cover} /><Cover cover={s.cover} /></div>
         </div>
       ))}
     </div>

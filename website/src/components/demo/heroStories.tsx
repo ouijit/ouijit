@@ -8,6 +8,7 @@ import {
   type PlanFixture,
 } from './MockPanels';
 import type { DemoProject } from './MockSidebar';
+import { Screenshot } from '../site/Screenshot';
 
 type DiffFixture = Parameters<typeof MockDiffPanel>[0]['fixture'];
 type DiffLine = DiffFixture['files'][number]['hunks'][number]['lines'][number];
@@ -429,8 +430,8 @@ export const HERO: {
                         parallel. Each task gets its own git worktree and a chat or terminal.
                       </p>
                       <p>
-                        <img
-                          src="/assets/screenshots/kanban.png"
+                        <Screenshot
+                          name="kanban"
                           alt="Kanban board with agent chats attached to task cards"
                           style={{ borderRadius: 8 }}
                         />

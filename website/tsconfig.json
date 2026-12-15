@@ -1,7 +1,6 @@
 {
   "extends": "astro/tsconfigs/strict",
   "compilerOptions": {
-    "baseUrl": ".",
     "paths": {
       "@app/*": ["../src/*"],
       "react": ["./node_modules/@types/react"],

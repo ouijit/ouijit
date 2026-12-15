@@ -1,5 +1,6 @@
 ---
 import Docs from '../../layouts/Docs.astro';
+import { Screenshot } from '../../components/site/Screenshot';
 ---
 <Docs slug="hooks">
   <h1>Hooks</h1>
@@ -8,16 +9,12 @@ import Docs from '../../layouts/Docs.astro';
     <code>review</code>, and <code>done</code>. Configure them per project.
   </p>
 
-  <img
-    class="docs-screenshot"
-    src="/assets/screenshots/settings.png"
-    alt="Project settings with hooks and scripts"
-    loading="lazy"
-  />
+  <Screenshot name="settings" alt="Project settings with hooks and scripts" className="docs-screenshot" />
 
   <h2>Lifecycle hooks</h2>
   <p>
-    Configure these from the kanban column headers or Project Settings. They run for tasks that open in a
+    Configure these from the board's column headers or under <strong>Project Settings &rarr; Tasks &rarr;
+    Terminal hooks</strong>. They run for tasks that open in a
     terminal. When Chat is on, as it is for new installs, tasks open as chats and run the project's
     <a href="/docs/chat/">chat hooks</a> instead.
   </p>
@@ -52,22 +49,5 @@ OUIJIT_HOOK_TYPE=start</code></pre>
   <p>
     These come on top of the variables every Ouijit terminal gets. See
     <a href="/docs/cli/#environment-variables">CLI &rarr; Environment variables</a>.
-  </p>
-
-  <h2>Run command</h2>
-  <p>
-    The run command is the project's dev server or whatever you run alongside a task, such as <code>npm run
-    dev</code>. It is configured alongside the hooks but runs on demand, from the Run button, <code>⌘P</code>,
-    or a runner <a href="/docs/panels/">panel</a>.
-  </p>
-
-  <h2>Editor</h2>
-  <p>
-    The editor command opens a task's worktree in your editor, from <strong>Open in &rarr; Editor</strong> on a
-    task or terminal. It is configured like a hook (type <code>editor</code>, e.g. <code>code</code> or
-    <code>hx</code>) but runs on demand rather than on a status change. The command runs inside a task
-    terminal, so terminal editors like Helix and Vim get a real TTY, while GUI editors detach and leave a shell
-    behind. File links in <a href="/docs/panels/">markdown panels</a> use the same editor to open files at a
-    specific line.
   </p>
 </Docs>

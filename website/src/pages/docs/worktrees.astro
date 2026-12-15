@@ -1,5 +1,6 @@
 ---
 import Docs from '../../layouts/Docs.astro';
+import { Screenshot } from '../../components/site/Screenshot';
 ---
 <Docs slug="worktrees">
   <h1>Tasks and worktrees</h1>
@@ -19,12 +20,7 @@ import Docs from '../../layouts/Docs.astro';
     T-43/                # Worktree for task 43</code></pre>
 
   <h2 id="board">The board</h2>
-  <img
-    class="docs-screenshot"
-    src="/assets/screenshots/kanban.png"
-    alt="A project's board, with tasks in To Do, In Progress, In Review and Done"
-    loading="lazy"
-  />
+  <Screenshot name="kanban" alt="A project's board, with tasks in To Do, In Progress, In Review and Done" className="docs-screenshot" />
   <p>
     Each project has a board with a column per status. Drag a card to another column to change its status.
     Open the board from the project's row in the sidebar, or press <code>⌘T</code>.
@@ -35,9 +31,15 @@ import Docs from '../../layouts/Docs.astro';
     (<code>T-1</code>, <code>T-2</code>), and the number names the task's branch and worktree.
   </p>
   <p>
-    Right-click a card, or the task in the sidebar, to start or resume it, open it in your editor, go to its
-    pull request or issue, move it to another column or the trash, branch a new task from it, or rename it.
-    Shells that don't belong to a task get a strip of their own on the board.
+    Right-click a card, or the task in the sidebar, to start or open it, open it in your editor or file
+    manager, go to its pull request or issue, move it to another column or the trash, branch a new task from it,
+    or rename it. Shells that don't belong to a task get a strip of their own on the board.
+  </p>
+  <p id="editor">
+    <strong>Open with &rarr; Editor</strong> runs the editor command set under <strong>Project Settings &rarr;
+    General &rarr; Editor</strong>, such as <code>code</code> or <code>hx</code>, in a new terminal in the task's
+    worktree. Terminal editors like Helix and Vim get a real TTY there. File links in
+    <a href="/docs/panels/">markdown panels</a> open in the same editor at the right line.
   </p>
 
   <h2 id="task-lifecycle">Task lifecycle</h2>
@@ -63,7 +65,7 @@ import Docs from '../../layouts/Docs.astro';
       </tr>
       <tr>
         <td><strong>Continue</strong></td>
-        <td>In Review or Done &rarr; In Progress, or Resume on a task already In Progress</td>
+        <td>In Review or Done &rarr; In Progress, or Open on a task already In Progress</td>
         <td>Opens a new terminal in the existing worktree, or reopens the task's chat, then runs the <code>continue</code> hook.</td>
       </tr>
       <tr>
@@ -74,12 +76,12 @@ import Docs from '../../layouts/Docs.astro';
       <tr>
         <td><strong>Done</strong></td>
         <td>&rarr; Done</td>
-        <td>Runs the <code>done</code> hook.</td>
+        <td>Runs the <code>done</code> hook and closes the task's terminals and chats.</td>
       </tr>
       <tr>
         <td><strong>Trash</strong></td>
         <td>Task removed</td>
-        <td>Moves the worktree to the trash, deletes the branch.</td>
+        <td>Saves the worktree's uncommitted changes, sends the worktree to the system Trash and keeps the branch. Restore it within 30 days from <strong>Settings &rarr; Trash</strong> or with <code>ouijit task restore</code>.</td>
       </tr>
     </tbody>
   </table>
@@ -87,7 +89,7 @@ import Docs from '../../layouts/Docs.astro';
   <h2 id="branch-from">Branch from</h2>
   <p>
     A new task branches from whatever the project has checked out. To start every task from the same place,
-    pick a branch under <strong>Project Settings &rarr; Worktree &rarr; Branch from</strong>. A remote branch
+    pick a branch under <strong>Project Settings &rarr; Tasks &rarr; Worktrees &rarr; Branch from</strong>. A remote branch
     such as <code>origin/main</code> is fetched first, so tasks start from what was last pushed. If the fetch
     takes longer than five seconds, the last fetched copy is used. The task's branch does not track the remote
     one.
@@ -110,7 +112,7 @@ import Docs from '../../layouts/Docs.astro';
   </ul>
 
   <h2>Choose a creation mode</h2>
-  <p>Each project picks how new worktrees are populated, under <strong>Project Settings &rarr; Worktree</strong>.</p>
+  <p>Each project picks how new worktrees are populated, under <strong>Project Settings &rarr; Tasks &rarr; Worktrees</strong>.</p>
   <table>
     <thead>
       <tr><th>Mode</th><th>What lands in the worktree</th><th>When to pick it</th></tr>
