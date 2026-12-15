@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { nativeImage, net, protocol, type NativeImage } from 'electron';
 import { getDatabase } from './db/database';
 import { ProjectRepo } from './db/repos/projectRepo';
+import { getLogger } from './logger';
 import { getUserDataPath } from './paths';
 import type { ProjectIconResult } from './types';
 import {
@@ -13,6 +14,8 @@ import {
   PROJECT_ICON_TOO_LARGE,
   PROJECT_ICON_TOO_MANY_PIXELS,
 } from './utils/projectIcon';
+
+const iconLog = getLogger().scope('projectIcons');
 
 const SCHEME = 'ouijit-icon';
 const ICON_SIDE = 256;
@@ -131,7 +134,12 @@ function noProject(projectPath: string): ProjectIconResult {
 
 async function deleteIfUnused(repo: ProjectRepo, file: string | null): Promise<void> {
   if (!file || repo.isIconImageUsed(file)) return;
-  await fs.rm(path.join(iconsDir(), file), { force: true });
+  await fs.rm(path.join(iconsDir(), file), { force: true }).catch((error) =>
+    iconLog.warn('old project icon not deleted', {
+      file,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  );
 }
 
 let iconChanges: Promise<unknown> = Promise.resolve();
