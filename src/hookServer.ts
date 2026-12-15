@@ -476,6 +476,19 @@ ouijit script delete <id>
 ouijit script run <id-or-name>                # executes and streams output
 ouijit script run <id-or-name> --task <number> # run in task's worktree dir
 
+## Finding Issues and Pull Requests
+To read issues and pull requests, use the service's own tool first, wherever this
+terminal runs: \`gh\` for GitHub, Linear's CLI or MCP server for Linear, and any
+other CLI or MCP server you have for a tracker. The ouijit reads below cover what
+only Ouijit knows, such as the task's linked pull request or issue, and are the
+fallback when that tool is missing or fails, as they go through Ouijit's own
+connection. They cover less: ouijit pr list holds up to 50 open pull requests,
+ouijit linear list the Linear panel's groups, and neither searches.
+
+Read with those tools; don't comment or review with them. Review comments and
+Linear comments go through ouijit pr draft and ouijit linear draft, and the user
+sends them.
+
 ## Pull Requests
 A task made from a pull request carries its number:
 ouijit task current | jq .githubPrNumber
