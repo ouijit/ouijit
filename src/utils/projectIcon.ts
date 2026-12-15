@@ -42,6 +42,29 @@ export function projectIconColor(project: { name: string; iconColor?: string }):
   return project.iconColor ?? stringToColor(project.name);
 }
 
+// Not the theme's text tokens: those flip with the theme, and the icon's background doesn't.
+const DARK_INK = '#1a1a1a';
+const LIGHT_INK = '#fafafa';
+
+function relativeLuminance(hex: string): number {
+  const digits = hex.replace('#', '');
+  const full = digits.length === 3 ? [...digits].map((d) => d + d).join('') : digits;
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = parseInt(full.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+export function contrastRatio(a: string, b: string): number {
+  const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+export function projectIconInk(background: string): string {
+  return contrastRatio(background, DARK_INK) >= contrastRatio(background, LIGHT_INK) ? DARK_INK : LIGHT_INK;
+}
+
 /**
  * Get initials from project name (up to 2 characters)
  */

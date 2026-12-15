@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '../../stores/appStore';
-import { projectIconColor, getInitials, stringToColor } from '../../utils/projectIcon';
+import { projectIconColor, projectIconInk, getInitials, stringToColor } from '../../utils/projectIcon';
 
 interface IconColorSectionProps {
   projectPath: string;
@@ -53,8 +53,8 @@ export function IconColorSection({ projectPath }: IconColorSectionProps) {
       >
         <div className="w-12 h-12 shrink-0 rounded-md overflow-hidden">
           <div
-            className="w-full h-full flex items-center justify-center text-base font-bold text-white"
-            style={{ backgroundColor: color, textShadow: '0 1px 2px rgba(0, 0, 0, 0.2)' }}
+            className="w-full h-full flex items-center justify-center text-base font-bold"
+            style={{ backgroundColor: color, color: projectIconInk(color), textShadow: '0 1px 2px rgba(0, 0, 0, 0.2)' }}
           >
             {getInitials(project.name)}
           </div>
