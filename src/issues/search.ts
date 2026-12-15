@@ -27,16 +27,21 @@ export interface SearchPage<N> {
   next: string | null;
 }
 
-/** Pages through a search until it has `limit` nodes or there are no more. */
+/**
+ * Pages through a search until it has `limit` nodes or there are no more. A
+ * cursor is an offset into a list that moves as rows are updated, so a row
+ * can come round twice; it is kept once.
+ */
 export async function collectPages<N>(
   limit: number,
+  key: (node: N) => string | number,
   page: (first: number, after: string | undefined) => Promise<SearchPage<N>>,
 ): Promise<SearchPage<N>> {
-  let current = await page(Math.min(limit, PAGE_SIZE), undefined);
-  const nodes = [...current.nodes];
-  while (current.next && nodes.length < limit) {
-    current = await page(Math.min(limit - nodes.length, PAGE_SIZE), current.next);
-    nodes.push(...current.nodes);
-  }
-  return { nodes, total: current.total, next: current.next };
+  const nodes = new Map<string | number, N>();
+  let current: SearchPage<N> | null = null;
+  do {
+    current = await page(Math.min(limit - nodes.size, PAGE_SIZE), current?.next ?? undefined);
+    for (const node of current.nodes) if (!nodes.has(key(node))) nodes.set(key(node), node);
+  } while (current.next && nodes.size < limit);
+  return { nodes: [...nodes.values()].slice(0, limit), total: current.total, next: current.next };
 }

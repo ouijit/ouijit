@@ -201,16 +201,26 @@ export async function searchIssues(
   limit = SEARCH_DEFAULT_LIMIT,
 ): Promise<SearchResults<LinearIssueSummary>> {
   const request = createLinearRequest(apiKey);
-  const found = await collectPages(limit, async (first, after) => {
-    const data = await request<{ searchIssues: Nodes<RawIssue> & { totalCount: number } }>(ISSUE_SEARCH_QUERY, {
-      term,
-      scope: scopeFilter(scope),
-      first,
-      ...(after && { after }),
-    });
-    return { nodes: list(data.searchIssues), total: data.searchIssues.totalCount, next: nextCursor(data.searchIssues) };
-  });
-  return searchResults(found.nodes.map(mapIssue), found.total, found.next != null);
+  const found = await collectPages<RawIssue>(
+    limit,
+    (issue) => issue.id,
+    async (first, after) => {
+      const data = await request<{ searchIssues: Nodes<RawIssue> & { totalCount: number } }>(ISSUE_SEARCH_QUERY, {
+        term,
+        scope: scopeFilter(scope),
+        first,
+        ...(after && { after }),
+      });
+      return {
+        nodes: list(data.searchIssues),
+        total: data.searchIssues.totalCount,
+        next: nextCursor(data.searchIssues),
+      };
+    },
+  );
+  // Linear's totalCount isn't known to honour the scope filter, so it stands only while pages remain.
+  const items = found.nodes.map(mapIssue);
+  return searchResults(items, found.next ? found.total : items.length, found.next != null);
 }
 
 function inScope(teams: LinearTeam[], scope: LinearScope): LinearTeam[] {

@@ -633,23 +633,27 @@ async function collectSearch<R extends { number: number }>(
   fetch: (variables: Record<string, string | number>) => Promise<SearchData<R>>,
 ): Promise<SearchPage<R>> {
   const variables = { owner: identity.owner, repo: identity.repo, search: searchQuery(identity, kind, search) };
-  return collectPages(limit, async (first, after) => {
-    const { repository, search: page } = await fetch({ ...variables, first, ...(after && { after }) });
-    if (!repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
-    // A hit of the other kind comes back as an empty object.
-    const nodes = (page.nodes ?? []).filter((n): n is R & Located => n?.number != null);
-    if (nodes.some((n) => n.repository?.nameWithOwner !== repository.nameWithOwner)) {
-      throw new GithubError(
-        'unknown',
-        `This search reached outside ${repository.nameWithOwner}. Leave out OR and repo:, org: and user:.`,
-      );
-    }
-    return {
-      nodes,
-      total: page.issueCount,
-      next: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null,
-    };
-  });
+  return collectPages(
+    limit,
+    (n) => n.number,
+    async (first, after) => {
+      const { repository, search: page } = await fetch({ ...variables, first, ...(after && { after }) });
+      if (!repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
+      // A hit of the other kind comes back as an empty object.
+      const nodes = (page.nodes ?? []).filter((n): n is R & Located => n?.number != null);
+      if (nodes.some((n) => n.repository?.nameWithOwner !== repository.nameWithOwner)) {
+        throw new GithubError(
+          'unknown',
+          `This search reached outside ${repository.nameWithOwner}. Leave out OR and repo:, org: and user:.`,
+        );
+      }
+      return {
+        nodes,
+        total: page.issueCount,
+        next: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null,
+      };
+    },
+  );
 }
 
 function firstPage<R extends { number: number }, T>(
