@@ -1,8 +1,3 @@
-/**
- * A project's image, set from Project Settings or `ouijit project icon`,
- * through the real router, IPC handlers, database and icon folder.
- */
-
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';

@@ -64,6 +64,12 @@ describe('a project icon', () => {
     expect(await screen.findByText('That file can’t be used. Choose a PNG or JPEG.')).toBeTruthy();
     expect(useAppStore.getState().projects[0].iconUrl).toBeUndefined();
 
+    fireEvent.change(imageInput(), {
+      target: { files: [file(new Uint8Array(10 * 1024 * 1024 + 1), 'huge.png', 'image/png')] },
+    });
+    expect(await screen.findByText('That image is over 10 MB.')).toBeTruthy();
+    expect(window.api.setProjectIcon).toHaveBeenCalledTimes(1);
+
     fireEvent.change(imageInput(), { target: { files: [file(PNG, 'logo.png', 'image/png')] } });
     await waitFor(() => expect(useAppStore.getState().projects[0].iconUrl).toBe(ICON_URL));
     expect(window.api.setProjectIcon).toHaveBeenLastCalledWith(PATH, PNG);

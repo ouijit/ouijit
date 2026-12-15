@@ -7,12 +7,12 @@ import { getDatabase } from './db/database';
 import { ProjectRepo } from './db/repos/projectRepo';
 import { getUserDataPath } from './paths';
 import type { ProjectIconResult } from './types';
+import { MAX_PROJECT_ICON_BYTES } from './utils/projectIcon';
 
 const SCHEME = 'ouijit-icon';
 const ICON_SIDE = 256;
-const MAX_ICON_SOURCE_BYTES = 10 * 1024 * 1024;
 /** The source sent as base64 in a JSON body. */
-export const MAX_ICON_REQUEST_BYTES = Math.ceil((MAX_ICON_SOURCE_BYTES * 4) / 3) + 1024;
+export const MAX_ICON_REQUEST_BYTES = Math.ceil((MAX_PROJECT_ICON_BYTES * 4) / 3) + 1024;
 const ICON_FILE = /^[0-9a-f]{64}\.png$/;
 
 const NOT_AN_IMAGE: ProjectIconResult = { success: false, problem: 'format', error: 'Not a PNG or JPEG image' };
@@ -53,7 +53,7 @@ async function deleteIfUnused(repo: ProjectRepo, file: string | null): Promise<v
 }
 
 export async function setProjectIcon(projectPath: string, source: Uint8Array): Promise<ProjectIconResult> {
-  if (source.byteLength > MAX_ICON_SOURCE_BYTES) {
+  if (source.byteLength > MAX_PROJECT_ICON_BYTES) {
     return { success: false, problem: 'size', error: 'The image is over 10 MB' };
   }
   if (!isPngOrJpeg(source)) return NOT_AN_IMAGE;

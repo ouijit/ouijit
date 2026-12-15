@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { useAppStore } from '../../stores/appStore';
-import { projectIconColor, stringToColor } from '../../utils/projectIcon';
+import { MAX_PROJECT_ICON_BYTES, projectIconColor, stringToColor } from '../../utils/projectIcon';
 import type { ProjectIconProblem, ProjectIconResult } from '../../types';
 import { ProjectAvatar } from '../ProjectAvatar';
 
@@ -61,7 +61,12 @@ export function ProjectIconSection({ projectPath }: { projectPath: string }) {
   };
 
   const takeFile = async (file: File | undefined) => {
-    if (file) await applyIcon(window.api.setProjectIcon(projectPath, new Uint8Array(await file.arrayBuffer())));
+    if (!file) return;
+    if (file.size > MAX_PROJECT_ICON_BYTES) {
+      setProblem('size');
+      return;
+    }
+    await applyIcon(window.api.setProjectIcon(projectPath, new Uint8Array(await file.arrayBuffer())));
   };
 
   const onDrop = (event: DragEvent) => {

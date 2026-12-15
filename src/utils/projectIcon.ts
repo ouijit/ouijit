@@ -1,3 +1,5 @@
+export const MAX_PROJECT_ICON_BYTES = 10 * 1024 * 1024;
+
 /** Palette used both for generated colors and the manual color picker. */
 export const PROJECT_ICON_COLORS = [
   '#FF6B6B',

@@ -6,7 +6,8 @@ import type { Command } from 'commander';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { del, get, post, put, projectQuery } from '../api';
-import { printJson } from '../output';
+import { printError, printJson } from '../output';
+import { MAX_PROJECT_ICON_BYTES } from '../../utils/projectIcon';
 
 export function registerProjectCommands(parent: Command, requireProject: () => Promise<string>) {
   const project = parent.command('project').description('Manage projects');
@@ -42,6 +43,7 @@ export function registerProjectCommands(parent: Command, requireProject: () => P
     .description('Use a PNG or JPEG, up to 10 MB, as the project icon, cropped to a square')
     .argument('<file>', 'the image file')
     .action(async (file: string) => {
+      if ((await fs.stat(file)).size > MAX_PROJECT_ICON_BYTES) printError('The image is over 10 MB');
       const image = (await fs.readFile(file)).toString('base64');
       printJson(await put(`/api/projects/icon${projectQuery(await requireProject())}`, { image }));
     });
