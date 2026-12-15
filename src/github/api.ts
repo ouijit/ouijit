@@ -532,13 +532,13 @@ export async function searchPullRequests(
   let viewer = '';
   const [found, byNumber] = await Promise.all([
     collectSearch<RawSummary>(identity, 'pr', search, limit, async (variables) => {
-      const data = await ghGraphql<{ viewer: { login: string }; search: RawSearch<Partial<RawSummary>> }>(
+      const data = await ghGraphql<SearchData<RawSummary> & { viewer: { login: string } }>(
         pullRequestSearchQuery(mergeQueue),
         variables,
         { identity },
       );
       viewer = data.viewer.login;
-      return data.search;
+      return data;
     }),
     number == null
       ? null
@@ -562,10 +562,7 @@ export async function searchIssues(
   const number = exactNumber(search);
   const [found, byNumber] = await Promise.all([
     collectSearch<RawIssue>(identity, 'issue', search, limit, async (variables) => {
-      const data = await ghGraphql<{ search: RawSearch<Partial<RawIssue>> }>(ISSUE_SEARCH_QUERY, variables, {
-        identity,
-      });
-      return data.search;
+      return ghGraphql<SearchData<RawIssue>>(ISSUE_SEARCH_QUERY, variables, { identity });
     }),
     number == null
       ? null
@@ -611,25 +608,38 @@ function searchQuery(identity: RepoIdentity, kind: 'pr' | 'issue', search: Githu
     .join(' ');
 }
 
-type RawSearch<T> = Pick<RawPage<T>, 'nodes'> & {
-  issueCount: number;
-  pageInfo: { hasNextPage: boolean; endCursor: string | null };
-};
+type Located = { repository?: { nameWithOwner: string } };
 
-/** The search's hits up to `limit`, a page at a time. */
+interface SearchData<R> {
+  repository: { nameWithOwner: string } | null;
+  search: Pick<RawPage<Partial<R> & Located>, 'nodes'> & {
+    issueCount: number;
+    pageInfo: { hasNextPage: boolean; endCursor: string | null };
+  };
+}
+
+/**
+ * The search's hits up to `limit`, a page at a time. Search text can reach
+ * past `repo:` with OR, so a hit counts only if it is in the project's
+ * repository, by the name GitHub gives it now: a remote can still carry the
+ * name from before a rename.
+ */
 async function collectSearch<R extends { number: number }>(
   identity: RepoIdentity,
   kind: 'pr' | 'issue',
   search: GithubSearch,
   limit: number,
-  fetch: (variables: Record<string, string | number>) => Promise<RawSearch<Partial<R>>>,
+  fetch: (variables: Record<string, string | number>) => Promise<SearchData<R>>,
 ): Promise<SearchPage<R>> {
-  const query = searchQuery(identity, kind, search);
+  const variables = { owner: identity.owner, repo: identity.repo, search: searchQuery(identity, kind, search) };
   return collectPages(limit, async (first, after) => {
-    const page = await fetch({ search: query, first, ...(after && { after }) });
+    const { repository, search: page } = await fetch({ ...variables, first, ...(after && { after }) });
+    if (!repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
     return {
       // A hit of the other kind comes back as an empty object.
-      nodes: (page.nodes ?? []).filter((n): n is R => n?.number != null),
+      nodes: (page.nodes ?? []).filter(
+        (n): n is R & Located => n?.number != null && n.repository?.nameWithOwner === repository.nameWithOwner,
+      ),
       total: page.issueCount,
       next: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null,
     };

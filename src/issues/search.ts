@@ -16,8 +16,9 @@ export interface SearchResults<T> {
   truncated: boolean;
 }
 
-export function searchResults<T>(items: T[], total: number, truncated: boolean): SearchResults<T> {
-  return { items, total: Math.max(total, items.length), truncated };
+/** GitHub stops offering a next page at its cap, so a count past what came back also means more. */
+export function searchResults<T>(items: T[], total: number, hasMore: boolean): SearchResults<T> {
+  return { items, total: Math.max(total, items.length), truncated: hasMore || total > items.length };
 }
 
 export interface SearchPage<N> {
