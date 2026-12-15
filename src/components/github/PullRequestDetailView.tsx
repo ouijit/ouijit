@@ -77,9 +77,10 @@ export function PullRequestDetailView({
   }, []);
 
   /**
-   * Outside a merge queue nothing polls GitHub, so hovering refresh is how to find out whether there
-   * is anything to pull without paying for the whole detail fetch. Re-asked on
-   * every hover: a cached answer would be exactly the stale claim this avoids.
+   * Outside a merge queue nothing polls GitHub, so hovering refresh is how to
+   * find out whether there is anything to pull without paying for the whole
+   * detail fetch. Re-asked on every hover: a cached answer would be exactly the
+   * stale claim this avoids.
    */
   const [refreshTip, setRefreshTip] = useState<string | undefined>(undefined);
   const asking = useRef(false);
@@ -115,6 +116,7 @@ export function PullRequestDetailView({
   useEffect(() => {
     if (queueStage !== 'queued' && queueStage !== 'waiting') return;
     const timer = setInterval(() => {
+      if (document.hidden || useGithubStore.getState().detailLoading) return;
       void window.api.github
         .pullRequestFreshness(projectPath, detail.number)
         .then((remote) => {
@@ -126,7 +128,7 @@ export function PullRequestDetailView({
             return;
           }
           const store = useGithubStore.getState();
-          void store.reloadDetail(projectPath).then(() => store.loadInbox(projectPath));
+          void Promise.all([store.reloadDetail(projectPath), store.loadInbox(projectPath)]);
         })
         .catch(() => undefined);
     }, QUEUE_POLL_MS);

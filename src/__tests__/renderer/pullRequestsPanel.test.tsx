@@ -9,7 +9,7 @@ import { useGithubStore } from '../../stores/githubStore';
 import { usePanelStore } from '../../stores/panelStore';
 import { useProjectStore } from '../../stores/projectStore';
 import type { MergeQueueStatus, MergeStatus } from '../../github/types';
-import { pr, inbox, detail, issue, issueDetail, issueList, task } from './githubFixtures';
+import { pr, inbox, detail, merge, issue, issueDetail, issueList, task } from './githubFixtures';
 import { seedProject } from './seedProject';
 
 vi.mock('electron-log/renderer', () => ({
@@ -671,13 +671,7 @@ describe('PullRequestsPanel', () => {
     vi.mocked(window.api.github.pullRequest).mockResolvedValue(
       detail({
         number: 7,
-        merge: {
-          mergeable: 'MERGEABLE',
-          stateStatus: 'BLOCKED',
-          blockers: ['Blocked by a branch protection rule'],
-          hardBlock: null,
-          canBypass: true,
-        },
+        merge: merge({ stateStatus: 'BLOCKED', blockers: ['Blocked by a branch protection rule'], canBypass: true }),
       }),
     );
 
@@ -700,15 +694,8 @@ describe('PullRequestsPanel', () => {
   });
 
   describe('on a base branch with a merge queue', () => {
-    const queueMerge = (queue: MergeQueueStatus, over: Partial<MergeStatus> = {}): MergeStatus => ({
-      mergeable: 'MERGEABLE',
-      stateStatus: 'BLOCKED',
-      blockers: [],
-      hardBlock: null,
-      canBypass: false,
-      queue,
-      ...over,
-    });
+    const queueMerge = (queue: MergeQueueStatus, over: Partial<MergeStatus> = {}): MergeStatus =>
+      merge({ stateStatus: 'BLOCKED', queue, ...over });
 
     test('queues rather than merges, then shows it waiting and can cancel it', async () => {
       vi.mocked(window.api.github.inbox).mockResolvedValue(inbox({ others: [pr({ number: 7, title: 'Queue me' })] }));
@@ -724,7 +711,6 @@ describe('PullRequestsPanel', () => {
       fireEvent.click(await screen.findByText('Queue me'));
       fireEvent.click(await screen.findByText('Merge'));
 
-      // The queue picks the method and gh refuses branch deletion, so neither is offered.
       expect(screen.getByText('main merges through a merge queue, which picks the merge method')).toBeTruthy();
       expect(screen.queryByText('Squash and merge')).toBeNull();
       expect(screen.queryByText('Delete branch after merge')).toBeNull();
@@ -771,7 +757,6 @@ describe('PullRequestsPanel', () => {
         fireEvent.click(screen.getByText('Remove from queue'));
         await waitFor(() => expect(window.api.github.leaveMergeQueue).toHaveBeenCalledWith(PROJECT, 7));
 
-        // Unchanged on GitHub: nothing to fetch.
         const fetches = vi.mocked(window.api.github.pullRequest).mock.calls.length;
         vi.mocked(window.api.github.pullRequestFreshness).mockResolvedValue({
           headSha: 'bbb',
@@ -784,7 +769,6 @@ describe('PullRequestsPanel', () => {
         expect(window.api.github.pullRequestFreshness).toHaveBeenCalled();
         expect(vi.mocked(window.api.github.pullRequest).mock.calls.length).toBe(fetches);
 
-        // The queue merged it.
         vi.mocked(window.api.github.pullRequestFreshness).mockResolvedValue({
           headSha: 'bbb',
           updatedAt: '2026-07-03T00:00:00.000Z',

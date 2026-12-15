@@ -894,7 +894,6 @@ export interface GithubAPI {
     options: { title?: string; body?: string; base?: string; draft?: boolean },
   ): Promise<GithubActionResult & { url?: string; prNumber?: number }>;
   mergePr(projectPath: string, prNumber: number, options: MergeOptions): Promise<GithubActionResult>;
-  /** Out of the merge queue, or, before it joins, auto-merge turned off. */
   leaveMergeQueue(projectPath: string, prNumber: number): Promise<GithubActionResult>;
   taskFromIssue(projectPath: string, issueNumber: number): Promise<GithubActionResult & { taskNumber?: number }>;
   taskFromPr(projectPath: string, prNumber: number): Promise<PromoteToTaskResult>;

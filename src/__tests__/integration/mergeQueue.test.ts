@@ -6,6 +6,12 @@ import { execFileSync } from 'node:child_process';
 import { setGlobalSetting, _resetCacheForTesting } from '../../db';
 import { experimentalStorageKey } from '../../experimentalFlags';
 import { GithubError } from '../../github/client';
+import {
+  DEQUEUE_PULL_REQUEST_MUTATION,
+  DISABLE_AUTO_MERGE_MUTATION,
+  MERGE_QUEUE_PLACE_QUERY,
+  PULL_REQUEST_DETAIL_QUERY,
+} from '../../github/queries';
 import { prHeadRef, prBaseRef } from '../../github/prDiff';
 import { getPullRequest, leavePrMergeQueue, mergePr } from '../../github/service';
 
@@ -25,12 +31,7 @@ vi.mock('../../github/client', async (importOriginal) => ({
   probeGhAuth: async () => true,
 }));
 
-/**
- * One pull request on GitHub, and gh in front of it. `pr merge` follows gh
- * 2.97's merge.go: on a merge-queue branch it refuses `--delete-branch`, then
- * without `--admin` enables auto-merge, which GitHub turns into a queue entry
- * once required checks have passed; `--disable-auto` is a no-op once queued.
- */
+/** One pull request on GitHub, and gh in front of it, as gh 2.97's merge.go behaves. */
 interface FakePr {
   queueEnabled: boolean;
   checksPassed: boolean;
@@ -46,10 +47,6 @@ let gh: FakePr;
 function fakeGh(args: string[]): string {
   const [cmd, sub, number] = args;
   if (cmd !== 'pr' || sub !== 'merge' || number !== '7') throw new Error(`unexpected gh ${args.join(' ')}`);
-  if (args.includes('--disable-auto')) {
-    if (!gh.inQueue) gh.autoMerge = false;
-    return '';
-  }
   if (gh.inQueue) return '';
   if (gh.queueEnabled && args.includes('--delete-branch')) {
     throw new GithubError('unknown', 'X Cannot use `-d` or `--delete-branch` when merge queue enabled');
@@ -134,14 +131,19 @@ function detailResponse() {
 }
 
 ghGraphql.mockImplementation(async (query, variables = {}) => {
-  if (query.includes('dequeuePullRequest')) {
+  if (query === DEQUEUE_PULL_REQUEST_MUTATION) {
     expect(variables.id).toBe('PR_node7');
     gh.inQueue = false;
     gh.events.push(event('RemovedFromMergeQueueEvent', { reason: 'manually removed' }));
     return {} as never;
   }
-  if (query.includes('reviewThreads')) return detailResponse() as never;
-  if (query.includes('autoMergeRequest')) {
+  if (query === DISABLE_AUTO_MERGE_MUTATION) {
+    expect(variables.id).toBe('PR_node7');
+    if (!gh.inQueue) gh.autoMerge = false;
+    return {} as never;
+  }
+  if (query === PULL_REQUEST_DETAIL_QUERY) return detailResponse() as never;
+  if (query === MERGE_QUEUE_PLACE_QUERY) {
     return {
       repository: {
         pullRequest: {
@@ -213,8 +215,6 @@ describe('a pull request whose base has a merge queue', () => {
     expect(queued.state).toBe('open');
     expect(queued.inMergeQueue).toBe(true);
     expect(queued.merge.queue).toEqual({ stage: 'queued', entryState: 'AWAITING_CHECKS' });
-    // gh no-ops on a queued pull request, so a bypass would claim a merge that never happened.
-    expect(queued.merge.canBypass).toBe(false);
 
     expect(await leavePrMergeQueue(repoDir, 7)).toEqual({ success: true });
     const removed = await getPullRequest(repoDir, 7);
@@ -234,13 +234,11 @@ describe('a pull request whose base has a merge queue', () => {
     expect((await getPullRequest(repoDir, 7)).merge.queue).toEqual({ stage: 'waiting', entryState: null });
 
     expect(await leavePrMergeQueue(repoDir, 7)).toEqual({ success: true });
-    expect(ghMergeCalls().at(-1)).toEqual(['pr', 'merge', '7', '--repo', 'acme/app', '--disable-auto']);
     expect((await getPullRequest(repoDir, 7)).merge.queue).toEqual({ stage: 'idle', entryState: null });
   });
 
   test('an admin can merge past the queue, with a method and without deleting the branch', async () => {
     gh.viewerIsAdmin = true;
-    expect((await getPullRequest(repoDir, 7)).merge.canBypass).toBe(true);
 
     const options = { via: 'direct', method: 'squash', deleteBranch: false, bypass: true } as const;
     expect(await mergePr(repoDir, 7, options)).toEqual({ success: true });

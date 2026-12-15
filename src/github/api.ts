@@ -24,6 +24,7 @@ import {
   UNRESOLVE_THREAD_MUTATION,
   MERGE_QUEUE_PLACE_QUERY,
   DEQUEUE_PULL_REQUEST_MUTATION,
+  DISABLE_AUTO_MERGE_MUTATION,
 } from './queries';
 import { DEFAULT_GH_HOST } from './repoUrl';
 import type {
@@ -952,10 +953,10 @@ export function mergeArgs(identity: RepoIdentity, number: number, options: Merge
 /**
  * Take a pull request out of its merge queue, or, before it has joined, turn
  * off the auto-merge that would add it. Read fresh rather than from the panel,
- * which may predate the queue picking it up. gh has no command for leaving the
- * queue — `--disable-auto` does nothing once the pull request is in it.
+ * which may predate the queue picking it up: disabling auto-merge does nothing
+ * once the pull request is in the queue.
  */
-export async function leaveMergeQueue(identity: RepoIdentity, number: number, cwd?: string): Promise<void> {
+export async function leaveMergeQueue(identity: RepoIdentity, number: number): Promise<void> {
   const data = await ghGraphql<{
     repository: {
       pullRequest: {
@@ -971,7 +972,7 @@ export async function leaveMergeQueue(identity: RepoIdentity, number: number, cw
   if (pr.isInMergeQueue) {
     await ghGraphql(DEQUEUE_PULL_REQUEST_MUTATION, { id: pr.id }, { identity });
   } else if (pr.autoMergeRequest) {
-    await runGh(['pr', 'merge', String(number), '--repo', repoSlug(identity), '--disable-auto'], { identity, cwd });
+    await ghGraphql(DISABLE_AUTO_MERGE_MUTATION, { id: pr.id }, { identity });
   }
 }
 

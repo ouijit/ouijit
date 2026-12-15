@@ -1,5 +1,5 @@
 import type { GithubIssue, IssueDetail, PullRequestDetail, PullRequestSummary, TaskWithWorkspace } from '../../types';
-import type { GithubIssueList, InboxResult, PullRequestFile } from '../../github/types';
+import type { GithubIssueList, InboxResult, MergeStatus, PullRequestFile } from '../../github/types';
 
 /** What the GitHub panel is handed, filled in enough to render. */
 
@@ -46,14 +46,19 @@ export function detail(over: Partial<PullRequestDetail> = {}): PullRequestDetail
     threads: [],
     timeline: [],
     checks: [],
-    merge: {
-      mergeable: 'MERGEABLE',
-      stateStatus: 'CLEAN',
-      blockers: [],
-      hardBlock: null,
-      canBypass: false,
-      queue: null,
-    },
+    merge: merge(),
+    ...over,
+  };
+}
+
+export function merge(over: Partial<MergeStatus> = {}): MergeStatus {
+  return {
+    mergeable: 'MERGEABLE',
+    stateStatus: 'CLEAN',
+    blockers: [],
+    hardBlock: null,
+    canBypass: false,
+    queue: null,
     ...over,
   };
 }

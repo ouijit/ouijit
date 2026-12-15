@@ -295,3 +295,8 @@ export const DEQUEUE_PULL_REQUEST_MUTATION = `
 mutation($id: ID!) {
   dequeuePullRequest(input: { id: $id }) { clientMutationId }
 }`;
+
+export const DISABLE_AUTO_MERGE_MUTATION = `
+mutation($id: ID!) {
+  disablePullRequestAutoMerge(input: { pullRequestId: $id }) { clientMutationId }
+}`;

@@ -894,7 +894,7 @@ export async function leavePrMergeQueue(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const identity = await requireIdentity(projectPath);
-    await leaveMergeQueue(identity, prNumber, projectPath);
+    await leaveMergeQueue(identity, prNumber);
     return { success: true };
   } catch (error) {
     return { success: false, error: describeError(error) };

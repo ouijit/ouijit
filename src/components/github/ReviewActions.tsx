@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type {
   MergeMethod,
   MergeOptions,
+  MergeQueueStage,
   MergeQueueStatus,
   PullRequestDetail,
   ReviewDraft,
@@ -53,7 +54,16 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
   const bypass = detail.merge.canBypass && bypassRequested;
   const queue = detail.merge.queue;
   const viaQueue = queue != null && !bypass;
+  const inQueue = queue != null && queue.stage !== 'idle';
+  const offerDeleteBranch = queue == null;
   const checksUnfinished = detail.checksState === 'pending' || detail.checksState === 'failure';
+  const queueLabel = leaving ? 'Removing…' : queue?.stage === 'queued' ? 'Queued' : 'Waiting for checks';
+  const mergeLabel = merging ? (viaQueue ? 'Queuing…' : 'Merging…') : 'Merge';
+  const submitLabel = viaQueue
+    ? checksUnfinished
+      ? 'Queue when checks pass'
+      : 'Add to merge queue'
+    : METHODS.find((m) => m.value === method)?.label;
 
   // Checked with the same function main uses, so the block is shown here
   // instead of arriving as a 422 after the send.
@@ -90,11 +100,9 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
   };
 
   const merge = async () => {
-    // gh refuses to delete the branch of a pull request whose base has a
-    // queue, even when merging past it.
     const options: MergeOptions = viaQueue
       ? { via: 'queue' }
-      : { via: 'direct', method, deleteBranch: queue == null && deleteBranch, bypass };
+      : { via: 'direct', method, deleteBranch: offerDeleteBranch && deleteBranch, bypass };
     setMerging(true);
     try {
       const result = await window.api.github.mergePr(projectPath, detail.number, options);
@@ -102,9 +110,13 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
         useProjectStore.getState().addToast(result.error ?? 'Merge failed', 'error');
         return;
       }
-      await useGithubStore.getState().reloadDetail(projectPath);
-      useProjectStore.getState().addToast(mergedToast(options, detail.number), 'success');
-      await useGithubStore.getState().loadInbox(projectPath);
+      const store = useGithubStore.getState();
+      const inbox = store.loadInbox(projectPath);
+      await store.reloadDetail(projectPath);
+      const reloaded = useGithubStore.getState().detail;
+      const stage = reloaded?.number === detail.number ? reloaded.merge.queue?.stage : undefined;
+      useProjectStore.getState().addToast(mergedToast(options, detail.number, stage), 'success');
+      await inbox;
     } finally {
       setMerging(false);
     }
@@ -119,8 +131,8 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
         return;
       }
       useProjectStore.getState().addToast(`Took #${detail.number} out of the merge queue`, 'success');
-      await useGithubStore.getState().reloadDetail(projectPath);
-      await useGithubStore.getState().loadInbox(projectPath);
+      const store = useGithubStore.getState();
+      await Promise.all([store.reloadDetail(projectPath), store.loadInbox(projectPath)]);
     } finally {
       setLeaving(false);
     }
@@ -181,72 +193,62 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
         )}
       </ActionMenu>
 
-      {isOpen && queue != null && queue.stage !== 'idle' && (
-        <ActionMenu
-          label={leaving ? 'Removing…' : queue.stage === 'queued' ? 'Queued' : 'Waiting for checks'}
-          accent
-          disabled={leaving}
-        >
-          {(close) => (
-            <>
-              <p className="px-2.5 py-1.5 max-w-72 text-[13px] text-text-tertiary">
-                {queueSummary(queue, detail.baseRefName)}
-              </p>
-              <MenuDivider />
-              <MenuField>
-                <button
-                  type="button"
-                  className="btn-secondary btn-compact w-full"
-                  onClick={() => {
-                    close();
-                    void leaveQueue();
-                  }}
-                >
-                  {queue.stage === 'queued' ? 'Remove from queue' : 'Cancel auto-merge'}
-                </button>
-              </MenuField>
-            </>
-          )}
-        </ActionMenu>
-      )}
-
-      {isOpen && (queue == null || queue.stage === 'idle') && (
-        <ActionMenu
-          label={merging ? (viaQueue ? 'Queuing…' : 'Merging…') : 'Merge'}
-          accent
-          disabled={merging || detail.merge.hardBlock != null}
-          title={detail.merge.hardBlock ?? undefined}
-        >
-          {(close) => (
-            <>
-              {/* Advisory blockers still let the button through: branch
+      {isOpen &&
+        (inQueue ? (
+          <ActionMenu label={queueLabel} accent disabled={leaving}>
+            {(close) => (
+              <>
+                <MenuNote>{queueSummary(queue, detail.baseRefName)}</MenuNote>
+                <MenuDivider />
+                <MenuField>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-compact w-full"
+                    onClick={() => {
+                      close();
+                      void leaveQueue();
+                    }}
+                  >
+                    {queue.stage === 'queued' ? 'Remove from queue' : 'Cancel auto-merge'}
+                  </button>
+                </MenuField>
+              </>
+            )}
+          </ActionMenu>
+        ) : (
+          <ActionMenu
+            label={mergeLabel}
+            accent
+            disabled={merging || detail.merge.hardBlock != null}
+            title={detail.merge.hardBlock ?? undefined}
+          >
+            {(close) => (
+              <>
+                {/* Advisory blockers still let the button through: branch
                   protection we cannot see may permit or forbid the merge. */}
-              {blockers.length > 0 && (
-                <ul className="px-2.5 py-1.5 flex flex-col gap-1">
-                  {blockers.map((blocker) => (
-                    <li key={blocker} className="flex items-start gap-1.5 text-[13px] text-text-tertiary">
-                      <Icon name="warning" className="w-3.5 h-3.5 shrink-0 mt-0.5 text-vcs-modified" />
-                      {blocker}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {viaQueue && (
-                <p className="px-2.5 py-1.5 max-w-72 text-[13px] text-text-tertiary">
-                  {detail.baseRefName} merges through a merge queue, which picks the merge method
-                </p>
-              )}
-              {detail.merge.canBypass && (
-                <MenuItem
-                  label={queue ? 'Merge now, skipping the queue' : 'Merge without meeting requirements'}
-                  selected={bypassRequested}
-                  onClick={() => setBypassRequested(!bypassRequested)}
-                />
-              )}
-              {(blockers.length > 0 || viaQueue || detail.merge.canBypass) && <MenuDivider />}
-              {!viaQueue && (
-                <>
-                  {METHODS.map((m) => (
+                {blockers.length > 0 && (
+                  <ul className="px-2.5 py-1.5 flex flex-col gap-1">
+                    {blockers.map((blocker) => (
+                      <li key={blocker} className="flex items-start gap-1.5 text-[13px] text-text-tertiary">
+                        <Icon name="warning" className="w-3.5 h-3.5 shrink-0 mt-0.5 text-vcs-modified" />
+                        {blocker}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {viaQueue && (
+                  <MenuNote>{detail.baseRefName} merges through a merge queue, which picks the merge method</MenuNote>
+                )}
+                {detail.merge.canBypass && (
+                  <MenuItem
+                    label={queue ? 'Merge now, skipping the queue' : 'Merge without meeting requirements'}
+                    selected={bypassRequested}
+                    onClick={() => setBypassRequested(!bypassRequested)}
+                  />
+                )}
+                {(blockers.length > 0 || viaQueue || detail.merge.canBypass) && <MenuDivider />}
+                {!viaQueue &&
+                  METHODS.map((m) => (
                     <MenuItem
                       key={m.value}
                       label={m.label}
@@ -254,49 +256,46 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
                       onClick={() => setMethod(m.value)}
                     />
                   ))}
-                  <MenuDivider />
-                  {queue == null && (
-                    <>
-                      <MenuItem
-                        label="Delete branch after merge"
-                        selected={deleteBranch}
-                        onClick={() => setDeleteBranch(!deleteBranch)}
-                      />
-                      <MenuDivider />
-                    </>
-                  )}
-                </>
-              )}
-              <MenuField>
-                <button
-                  type="button"
-                  className="btn-primary btn-compact w-full"
-                  onClick={() => {
-                    close();
-                    void merge();
-                  }}
-                >
-                  {viaQueue
-                    ? checksUnfinished
-                      ? 'Queue when checks pass'
-                      : 'Add to merge queue'
-                    : METHODS.find((m) => m.value === method)?.label}
-                </button>
-              </MenuField>
-            </>
-          )}
-        </ActionMenu>
-      )}
+                {!viaQueue && <MenuDivider />}
+                {offerDeleteBranch && (
+                  <>
+                    <MenuItem
+                      label="Delete branch after merge"
+                      selected={deleteBranch}
+                      onClick={() => setDeleteBranch(!deleteBranch)}
+                    />
+                    <MenuDivider />
+                  </>
+                )}
+                <MenuField>
+                  <button
+                    type="button"
+                    className="btn-primary btn-compact w-full"
+                    onClick={() => {
+                      close();
+                      void merge();
+                    }}
+                  >
+                    {submitLabel}
+                  </button>
+                </MenuField>
+              </>
+            )}
+          </ActionMenu>
+        ))}
     </SegmentedGroup>
   );
 }
 
-/** Read after the reload, so it says what GitHub did rather than what was asked. */
-function mergedToast(options: MergeOptions, number: number): string {
+/** `stage` is read after the reload, so the toast says what GitHub did rather than what was asked. */
+function mergedToast(options: MergeOptions, number: number, stage: MergeQueueStage | undefined): string {
   if (options.via === 'direct') return `Merged #${number}`;
-  const stage = useGithubStore.getState().detail?.merge.queue?.stage;
   if (stage === 'waiting') return `#${number} joins the merge queue when checks pass`;
   return `Added #${number} to the merge queue`;
+}
+
+function MenuNote({ children }: { children: ReactNode }) {
+  return <p className="px-2.5 py-1.5 max-w-72 text-[13px] text-text-tertiary">{children}</p>;
 }
 
 function queueSummary(queue: MergeQueueStatus, base: string): string {
