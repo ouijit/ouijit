@@ -1,10 +1,6 @@
 /**
- * CLI Linear commands — read this project's issues, read one, link one to a
- * task, and stage a comment for a person to send.
- *
- * A small set, for the same reason `pr` is: what an agent cannot work out on
- * its own is which Ouijit task an issue belongs to, and where to put a comment
- * so a person sees it before Linear does.
+ * CLI Linear commands — list and search this project's issues, read one,
+ * link one to a task, and stage a comment for a person to send.
  *
  * There is no `linear state`. Moving an issue is a person pressing a control on
  * an issue they are looking at; the same command in a task terminal is an agent
@@ -14,6 +10,7 @@
 import type { Command } from 'commander';
 import { get, post, del } from '../api';
 import { printJson, readBody } from '../output';
+import { limitOption, printSearch } from '../search';
 
 export function registerLinearCommands(parent: Command, requireProject: () => Promise<string>) {
   const linear = parent
@@ -24,6 +21,7 @@ export function registerLinearCommands(parent: Command, requireProject: () => Pr
       `
 Examples:
   ouijit linear list
+  ouijit linear search "onboarding email"
   ouijit linear view ENG-214`,
     );
 
@@ -32,8 +30,26 @@ Examples:
     .description("This project's Linear issues, in the groups the panel shows")
     .action(async () => {
       const project = await requireProject();
-      printJson(await get(`/api/linear/issues?project=${encodeURIComponent(project)}`));
+      const groups = await get<{ next?: Record<string, string | null> } | null>(
+        `/api/linear/issues?project=${encodeURIComponent(project)}`,
+      );
+      printJson(groups);
+      const capped = Object.keys(groups?.next ?? {}).filter((group) => groups?.next?.[group]);
+      if (capped.length) {
+        process.stderr.write(
+          `ouijit: ${capped.join(', ')} hold more issues than shown. Use ouijit linear search to find one.\n`,
+        );
+      }
     });
+
+  limitOption(
+    linear
+      .command('search')
+      .description("Search this project's Linear issues in every state, by title, description, and identifier")
+      .argument('<term>', 'what to search for'),
+  ).action(async (term: string, options: { limit?: string }) => {
+    await printSearch('linear/search', await requireProject(), { ...options, q: term }, 'issues');
+  });
 
   linear
     .command('view')

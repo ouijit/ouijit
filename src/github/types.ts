@@ -216,6 +216,13 @@ export interface PullRequestDetail extends PullRequestSummary {
   viewerAvatarUrl?: string;
 }
 
+/** The first page of a search: `total` counts every match, `truncated` says there were more than came back. */
+export interface SearchResults<T> {
+  items: T[];
+  total: number;
+  truncated: boolean;
+}
+
 export interface GithubIssueRow {
   number: number;
   title: string;

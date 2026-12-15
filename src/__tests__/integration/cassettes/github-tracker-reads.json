@@ -1,0 +1,1354 @@
+[
+  {
+    "query": "e26ab02437648194",
+    "variables": {},
+    "response": {
+      "pullRequest": {
+        "fields": [
+          {
+            "name": "activeLockReason"
+          },
+          {
+            "name": "additions"
+          },
+          {
+            "name": "agentMerge"
+          },
+          {
+            "name": "assignedActors"
+          },
+          {
+            "name": "assignees"
+          },
+          {
+            "name": "author"
+          },
+          {
+            "name": "authorAssociation"
+          },
+          {
+            "name": "autoMergeRequest"
+          },
+          {
+            "name": "baseRef"
+          },
+          {
+            "name": "baseRefName"
+          },
+          {
+            "name": "baseRefOid"
+          },
+          {
+            "name": "baseRepository"
+          },
+          {
+            "name": "body"
+          },
+          {
+            "name": "bodyHTML"
+          },
+          {
+            "name": "bodyText"
+          },
+          {
+            "name": "canBeRebased"
+          },
+          {
+            "name": "changedFiles"
+          },
+          {
+            "name": "checksResourcePath"
+          },
+          {
+            "name": "checksUrl"
+          },
+          {
+            "name": "closed"
+          },
+          {
+            "name": "closedAt"
+          },
+          {
+            "name": "closingIssuesReferences"
+          },
+          {
+            "name": "comments"
+          },
+          {
+            "name": "commits"
+          },
+          {
+            "name": "createdAt"
+          },
+          {
+            "name": "createdViaEmail"
+          },
+          {
+            "name": "deletions"
+          },
+          {
+            "name": "editor"
+          },
+          {
+            "name": "files"
+          },
+          {
+            "name": "fullDatabaseId"
+          },
+          {
+            "name": "headRef"
+          },
+          {
+            "name": "headRefName"
+          },
+          {
+            "name": "headRefOid"
+          },
+          {
+            "name": "headRepository"
+          },
+          {
+            "name": "headRepositoryOwner"
+          },
+          {
+            "name": "hovercard"
+          },
+          {
+            "name": "id"
+          },
+          {
+            "name": "includesCreatedEdit"
+          },
+          {
+            "name": "isArchived"
+          },
+          {
+            "name": "isCrossRepository"
+          },
+          {
+            "name": "isDraft"
+          },
+          {
+            "name": "isInMergeQueue"
+          },
+          {
+            "name": "isMergeQueueEnabled"
+          },
+          {
+            "name": "isReadByViewer"
+          },
+          {
+            "name": "labels"
+          },
+          {
+            "name": "lastEditedAt"
+          },
+          {
+            "name": "latestOpinionatedReviews"
+          },
+          {
+            "name": "latestReviews"
+          },
+          {
+            "name": "locked"
+          },
+          {
+            "name": "maintainerCanModify"
+          },
+          {
+            "name": "mergeCommit"
+          },
+          {
+            "name": "mergeQueue"
+          },
+          {
+            "name": "mergeQueueEntry"
+          },
+          {
+            "name": "mergeStateStatus"
+          },
+          {
+            "name": "mergeable"
+          },
+          {
+            "name": "merged"
+          },
+          {
+            "name": "mergedAt"
+          },
+          {
+            "name": "mergedBy"
+          },
+          {
+            "name": "milestone"
+          },
+          {
+            "name": "number"
+          },
+          {
+            "name": "participants"
+          },
+          {
+            "name": "permalink"
+          },
+          {
+            "name": "planningStatus"
+          },
+          {
+            "name": "potentialMergeCommit"
+          },
+          {
+            "name": "projectItems"
+          },
+          {
+            "name": "projectV2"
+          },
+          {
+            "name": "projectsV2"
+          },
+          {
+            "name": "publishedAt"
+          },
+          {
+            "name": "reactionGroups"
+          },
+          {
+            "name": "reactions"
+          },
+          {
+            "name": "repository"
+          },
+          {
+            "name": "resourcePath"
+          },
+          {
+            "name": "revertResourcePath"
+          },
+          {
+            "name": "revertUrl"
+          },
+          {
+            "name": "reviewDecision"
+          },
+          {
+            "name": "reviewRequests"
+          },
+          {
+            "name": "reviewThreads"
+          },
+          {
+            "name": "reviews"
+          },
+          {
+            "name": "stack"
+          },
+          {
+            "name": "stackEntry"
+          },
+          {
+            "name": "state"
+          },
+          {
+            "name": "statusCheckRollup"
+          },
+          {
+            "name": "suggestedActors"
+          },
+          {
+            "name": "suggestedReviewerActors"
+          },
+          {
+            "name": "suggestedReviewers"
+          },
+          {
+            "name": "timelineItems"
+          },
+          {
+            "name": "title"
+          },
+          {
+            "name": "titleHTML"
+          },
+          {
+            "name": "totalCommentsCount"
+          },
+          {
+            "name": "updatedAt"
+          },
+          {
+            "name": "url"
+          },
+          {
+            "name": "userContentEdits"
+          },
+          {
+            "name": "viewerCanApplySuggestion"
+          },
+          {
+            "name": "viewerCanAssign"
+          },
+          {
+            "name": "viewerCanClose"
+          },
+          {
+            "name": "viewerCanDeleteHeadRef"
+          },
+          {
+            "name": "viewerCanDisableAgentMerge"
+          },
+          {
+            "name": "viewerCanDisableAutoMerge"
+          },
+          {
+            "name": "viewerCanEditFiles"
+          },
+          {
+            "name": "viewerCanEnableAgentMerge"
+          },
+          {
+            "name": "viewerCanEnableAutoMerge"
+          },
+          {
+            "name": "viewerCanLabel"
+          },
+          {
+            "name": "viewerCanMergeAsAdmin"
+          },
+          {
+            "name": "viewerCanReact"
+          },
+          {
+            "name": "viewerCanReopen"
+          },
+          {
+            "name": "viewerCanSeeAgentMerge"
+          },
+          {
+            "name": "viewerCanSetPlanningStatus"
+          },
+          {
+            "name": "viewerCanSubscribe"
+          },
+          {
+            "name": "viewerCanUpdate"
+          },
+          {
+            "name": "viewerCanUpdateBranch"
+          },
+          {
+            "name": "viewerCannotUpdateReasons"
+          },
+          {
+            "name": "viewerDidAuthor"
+          },
+          {
+            "name": "viewerLatestReview"
+          },
+          {
+            "name": "viewerLatestReviewRequest"
+          },
+          {
+            "name": "viewerMergeBodyText"
+          },
+          {
+            "name": "viewerMergeHeadlineText"
+          },
+          {
+            "name": "viewerSubscription"
+          }
+        ]
+      },
+      "timelineItem": {
+        "enumValues": [
+          {
+            "name": "PULL_REQUEST_COMMIT"
+          },
+          {
+            "name": "PULL_REQUEST_COMMIT_COMMENT_THREAD"
+          },
+          {
+            "name": "PULL_REQUEST_REVIEW"
+          },
+          {
+            "name": "PULL_REQUEST_REVIEW_THREAD"
+          },
+          {
+            "name": "PULL_REQUEST_REVISION_MARKER"
+          },
+          {
+            "name": "ADDED_TO_MERGE_QUEUE_EVENT"
+          },
+          {
+            "name": "ADDED_TO_STACK_EVENT"
+          },
+          {
+            "name": "ARCHIVED_EVENT"
+          },
+          {
+            "name": "AUTOMATIC_BASE_CHANGE_FAILED_EVENT"
+          },
+          {
+            "name": "AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT"
+          },
+          {
+            "name": "AUTO_MERGE_DISABLED_EVENT"
+          },
+          {
+            "name": "AUTO_MERGE_ENABLED_EVENT"
+          },
+          {
+            "name": "AUTO_REBASE_ENABLED_EVENT"
+          },
+          {
+            "name": "AUTO_SQUASH_ENABLED_EVENT"
+          },
+          {
+            "name": "BASE_REF_CHANGED_EVENT"
+          },
+          {
+            "name": "BASE_REF_FORCE_PUSHED_EVENT"
+          },
+          {
+            "name": "BASE_REF_DELETED_EVENT"
+          },
+          {
+            "name": "CONVERT_TO_DRAFT_EVENT"
+          },
+          {
+            "name": "DEPLOYED_EVENT"
+          },
+          {
+            "name": "DEPLOYMENT_ENVIRONMENT_CHANGED_EVENT"
+          },
+          {
+            "name": "HEAD_REF_DELETED_EVENT"
+          },
+          {
+            "name": "HEAD_REF_FORCE_PUSHED_EVENT"
+          },
+          {
+            "name": "HEAD_REF_RESTORED_EVENT"
+          },
+          {
+            "name": "MERGED_EVENT"
+          },
+          {
+            "name": "READY_FOR_REVIEW_EVENT"
+          },
+          {
+            "name": "REMOVED_FROM_MERGE_QUEUE_EVENT"
+          },
+          {
+            "name": "REMOVED_FROM_STACK_EVENT"
+          },
+          {
+            "name": "REVIEW_DISMISSED_EVENT"
+          },
+          {
+            "name": "REVIEW_REQUESTED_EVENT"
+          },
+          {
+            "name": "REVIEW_REQUEST_REMOVED_EVENT"
+          },
+          {
+            "name": "UNARCHIVED_EVENT"
+          },
+          {
+            "name": "ISSUE_COMMENT"
+          },
+          {
+            "name": "CROSS_REFERENCED_EVENT"
+          },
+          {
+            "name": "ADDED_TO_PROJECT_EVENT"
+          },
+          {
+            "name": "ADDED_TO_PROJECT_V2_EVENT"
+          },
+          {
+            "name": "ASSIGNED_EVENT"
+          },
+          {
+            "name": "CLOSED_EVENT"
+          },
+          {
+            "name": "COMMENT_DELETED_EVENT"
+          },
+          {
+            "name": "CONNECTED_EVENT"
+          },
+          {
+            "name": "CONVERTED_FROM_DRAFT_EVENT"
+          },
+          {
+            "name": "CONVERTED_NOTE_TO_ISSUE_EVENT"
+          },
+          {
+            "name": "CONVERTED_TO_DISCUSSION_EVENT"
+          },
+          {
+            "name": "DEMILESTONED_EVENT"
+          },
+          {
+            "name": "DISCONNECTED_EVENT"
+          },
+          {
+            "name": "LABELED_EVENT"
+          },
+          {
+            "name": "LOCKED_EVENT"
+          },
+          {
+            "name": "MARKED_AS_DUPLICATE_EVENT"
+          },
+          {
+            "name": "MENTIONED_EVENT"
+          },
+          {
+            "name": "MILESTONED_EVENT"
+          },
+          {
+            "name": "MOVED_COLUMNS_IN_PROJECT_EVENT"
+          },
+          {
+            "name": "PINNED_EVENT"
+          },
+          {
+            "name": "PROJECT_V2_ITEM_STATUS_CHANGED_EVENT"
+          },
+          {
+            "name": "REFERENCED_EVENT"
+          },
+          {
+            "name": "REMOVED_FROM_PROJECT_EVENT"
+          },
+          {
+            "name": "REMOVED_FROM_PROJECT_V2_EVENT"
+          },
+          {
+            "name": "RENAMED_TITLE_EVENT"
+          },
+          {
+            "name": "REOPENED_EVENT"
+          },
+          {
+            "name": "SUBSCRIBED_EVENT"
+          },
+          {
+            "name": "TRANSFERRED_EVENT"
+          },
+          {
+            "name": "UNASSIGNED_EVENT"
+          },
+          {
+            "name": "UNLABELED_EVENT"
+          },
+          {
+            "name": "UNLOCKED_EVENT"
+          },
+          {
+            "name": "USER_BLOCKED_EVENT"
+          },
+          {
+            "name": "UNMARKED_AS_DUPLICATE_EVENT"
+          },
+          {
+            "name": "UNPINNED_EVENT"
+          },
+          {
+            "name": "UNSUBSCRIBED_EVENT"
+          },
+          {
+            "name": "ISSUE_COMMENT_PINNED_EVENT"
+          },
+          {
+            "name": "ISSUE_COMMENT_UNPINNED_EVENT"
+          },
+          {
+            "name": "ISSUE_TYPE_ADDED_EVENT"
+          },
+          {
+            "name": "ISSUE_TYPE_REMOVED_EVENT"
+          },
+          {
+            "name": "ISSUE_TYPE_CHANGED_EVENT"
+          },
+          {
+            "name": "ISSUE_FIELD_ADDED_EVENT"
+          },
+          {
+            "name": "ISSUE_FIELD_REMOVED_EVENT"
+          },
+          {
+            "name": "ISSUE_FIELD_CHANGED_EVENT"
+          },
+          {
+            "name": "SUB_ISSUE_ADDED_EVENT"
+          },
+          {
+            "name": "SUB_ISSUE_REMOVED_EVENT"
+          },
+          {
+            "name": "PARENT_ISSUE_ADDED_EVENT"
+          },
+          {
+            "name": "PARENT_ISSUE_REMOVED_EVENT"
+          },
+          {
+            "name": "BLOCKED_BY_ADDED_EVENT"
+          },
+          {
+            "name": "BLOCKING_ADDED_EVENT"
+          },
+          {
+            "name": "BLOCKED_BY_REMOVED_EVENT"
+          },
+          {
+            "name": "BLOCKING_REMOVED_EVENT"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "query": "62f948fac832816c",
+    "variables": {
+      "search": "repo:ouijit/ouijit is:pr is:open sort:updated-desc",
+      "first": 30
+    },
+    "response": {
+      "viewer": {
+        "login": "pbjer",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+      },
+      "search": {
+        "issueCount": 7,
+        "pageInfo": {
+          "hasNextPage": false
+        },
+        "nodes": [
+          {
+            "number": 376,
+            "title": "Stop website deploys failing on releases and on a missed artifact",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/376",
+            "createdAt": "2026-12-15T16:25:04Z",
+            "updatedAt": "2026-12-15T16:25:04Z",
+            "additions": 32,
+            "deletions": 3,
+            "changedFiles": 1,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fix-website-deploy-failures",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "FAILURE"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 367,
+            "title": "Run sessions in ouid, a background server, so they outlive the app",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/367",
+            "createdAt": "2026-12-09T04:40:55Z",
+            "updatedAt": "2026-12-15T04:08:05Z",
+            "additions": 20664,
+            "deletions": 3763,
+            "changedFiles": 309,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "ouid-background-server-for-persistent-sessions-660",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 372,
+            "title": "Install and update Ouijit on Linux with one line, built for older glibc",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/372",
+            "createdAt": "2026-12-14T04:45:23Z",
+            "updatedAt": "2026-12-14T04:45:23Z",
+            "additions": 1112,
+            "deletions": 32,
+            "changedFiles": 19,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "linux-install-update",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "sbysb",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/89168270?u=ba2a7889329953b7ffdbc3c86173591004e9b554&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "FAILURE"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 366,
+            "title": "Allow native dependencies' install scripts under npm 12",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/366",
+            "createdAt": "2026-12-05T22:45:03Z",
+            "updatedAt": "2026-12-05T22:47:23Z",
+            "additions": 9,
+            "deletions": 0,
+            "changedFiles": 1,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "allow-install-scripts",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "sbysb",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/89168270?u=ba2a7889329953b7ffdbc3c86173591004e9b554&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 363,
+            "title": "Bump vulnerable dependencies flagged by Dependabot and npm audit",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/363",
+            "createdAt": "2026-12-04T02:10:55Z",
+            "updatedAt": "2026-12-04T02:21:14Z",
+            "additions": 393,
+            "deletions": 798,
+            "changedFiles": 4,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fix-dependabot-alerts-tar-minimatch-glob-astro-656",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 351,
+            "title": "Homebrew tap for one-command install",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/351",
+            "createdAt": "2026-11-26T07:03:21Z",
+            "updatedAt": "2026-11-26T07:03:21Z",
+            "additions": 126,
+            "deletions": 0,
+            "changedFiles": 4,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "homebrew-cask-for-one-command-install-637",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 337,
+            "title": "Add automations",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/337",
+            "createdAt": "2026-11-10T15:17:55Z",
+            "updatedAt": "2026-11-10T15:17:55Z",
+            "additions": 2705,
+            "deletions": 16,
+            "changedFiles": 38,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "scheduled-tasks-609",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "query": "62f948fac832816c",
+    "variables": {
+      "search": "repo:ouijit/ouijit is:pr is:merged author:sbysb sort:updated-desc",
+      "first": 3
+    },
+    "response": {
+      "viewer": {
+        "login": "pbjer",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+      },
+      "search": {
+        "issueCount": 7,
+        "pageInfo": {
+          "hasNextPage": true
+        },
+        "nodes": [
+          {
+            "number": 365,
+            "title": "Give a zsh startup command the terminal under powerlevel10k's instant prompt",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/365",
+            "createdAt": "2026-12-05T22:03:54Z",
+            "updatedAt": "2026-12-05T22:51:27Z",
+            "additions": 41,
+            "deletions": 2,
+            "changedFiles": 2,
+            "reviewDecision": null,
+            "headRefName": "fix-shell-invocation-4",
+            "baseRefName": "chat-605",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "sbysb",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/89168270?u=ba2a7889329953b7ffdbc3c86173591004e9b554&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 297,
+            "title": "Add a custom sandbox backend that runs a project-supplied launcher",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/297",
+            "createdAt": "2026-09-02T06:11:55Z",
+            "updatedAt": "2026-09-03T13:24:41Z",
+            "additions": 1142,
+            "deletions": 112,
+            "changedFiles": 47,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "sandbox-hook-2",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "sbysb",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/89168270?u=ba2a7889329953b7ffdbc3c86173591004e9b554&v=4"
+            },
+            "comments": {
+              "totalCount": 1
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 64,
+            "title": "Fix npm version failing when tag matches package.json",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/64",
+            "createdAt": "2026-02-25T06:09:22Z",
+            "updatedAt": "2026-02-25T06:09:28Z",
+            "additions": 3,
+            "deletions": 2,
+            "changedFiles": 1,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fix-ci-tests",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "sbysb",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/89168270?u=ba2a7889329953b7ffdbc3c86173591004e9b554&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": null
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "query": "62f948fac832816c",
+    "variables": {
+      "search": "repo:ouijit/ouijit is:pr 365 sort:updated-desc",
+      "first": 30
+    },
+    "response": {
+      "viewer": {
+        "login": "pbjer",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+      },
+      "search": {
+        "issueCount": 1,
+        "pageInfo": {
+          "hasNextPage": false
+        },
+        "nodes": [
+          {
+            "number": 365,
+            "title": "Give a zsh startup command the terminal under powerlevel10k's instant prompt",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/365",
+            "createdAt": "2026-12-05T22:03:54Z",
+            "updatedAt": "2026-12-05T22:51:27Z",
+            "additions": 41,
+            "deletions": 2,
+            "changedFiles": 2,
+            "reviewDecision": null,
+            "headRefName": "fix-shell-invocation-4",
+            "baseRefName": "chat-605",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "sbysb",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/89168270?u=ba2a7889329953b7ffdbc3c86173591004e9b554&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "query": "9854eafae6e4a936",
+    "variables": {
+      "owner": "ouijit",
+      "repo": "ouijit",
+      "number": 365
+    },
+    "response": {
+      "repository": {
+        "pullRequest": {
+          "number": 365,
+          "title": "Give a zsh startup command the terminal under powerlevel10k's instant prompt",
+          "state": "MERGED",
+          "isDraft": false,
+          "url": "https://github.com/ouijit/ouijit/pull/365",
+          "createdAt": "2026-12-05T22:03:54Z",
+          "updatedAt": "2026-12-05T22:51:27Z",
+          "additions": 41,
+          "deletions": 2,
+          "changedFiles": 2,
+          "reviewDecision": null,
+          "headRefName": "fix-shell-invocation-4",
+          "baseRefName": "chat-605",
+          "isInMergeQueue": false,
+          "author": {
+            "login": "sbysb",
+            "avatarUrl": "https://avatars.githubusercontent.com/u/89168270?u=ba2a7889329953b7ffdbc3c86173591004e9b554&v=4"
+          },
+          "comments": {
+            "totalCount": 0
+          },
+          "labels": {
+            "nodes": []
+          },
+          "commits": {
+            "nodes": [
+              {
+                "commit": {
+                  "statusCheckRollup": {
+                    "state": "SUCCESS"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "query": "f621542a59adef5a",
+    "variables": {
+      "search": "repo:ouijit/ouijit is:issue sandbox sort:updated-desc",
+      "first": 30
+    },
+    "response": {
+      "search": {
+        "issueCount": 3,
+        "pageInfo": {
+          "hasNextPage": false
+        },
+        "nodes": [
+          {
+            "number": 233,
+            "title": "nono.sh support",
+            "state": "CLOSED",
+            "stateReason": "COMPLETED",
+            "url": "https://github.com/ouijit/ouijit/issues/233",
+            "createdAt": "2026-06-23T19:30:01Z",
+            "updatedAt": "2026-11-11T15:50:20Z",
+            "author": {
+              "login": "mogul",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/47762?u=9f8adc53fdc9e745937cea099141b047ee24314c&v=4"
+            }
+          },
+          {
+            "number": 305,
+            "title": "MacOS Microphone Permissions for Terminals",
+            "state": "CLOSED",
+            "stateReason": "COMPLETED",
+            "url": "https://github.com/ouijit/ouijit/issues/305",
+            "createdAt": "2026-10-02T19:31:38Z",
+            "updatedAt": "2026-10-16T13:51:22Z",
+            "author": {
+              "login": "ar-mccabe",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/18373802?u=e32c91de0ef9c7af4ceeef00ddd08a457f1f08b6&v=4"
+            }
+          },
+          {
+            "number": 298,
+            "title": "Support custom sandbox options",
+            "state": "CLOSED",
+            "stateReason": "COMPLETED",
+            "url": "https://github.com/ouijit/ouijit/issues/298",
+            "createdAt": "2026-09-02T06:15:21Z",
+            "updatedAt": "2026-09-03T14:02:20Z",
+            "author": {
+              "login": "sbysb",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/89168270?u=ba2a7889329953b7ffdbc3c86173591004e9b554&v=4"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "query": "f621542a59adef5a",
+    "variables": {
+      "search": "repo:ouijit/ouijit is:issue is:closed sort:updated-desc",
+      "first": 2
+    },
+    "response": {
+      "search": {
+        "issueCount": 29,
+        "pageInfo": {
+          "hasNextPage": true
+        },
+        "nodes": [
+          {
+            "number": 368,
+            "title": "Github 'Merge' button doesn't support Merge Queues",
+            "state": "CLOSED",
+            "stateReason": "COMPLETED",
+            "url": "https://github.com/ouijit/ouijit/issues/368",
+            "createdAt": "2026-12-11T05:33:06Z",
+            "updatedAt": "2026-12-15T15:17:52Z",
+            "author": {
+              "login": "sbysb",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/89168270?u=ba2a7889329953b7ffdbc3c86173591004e9b554&v=4"
+            }
+          },
+          {
+            "number": 341,
+            "title": "Ouijit urls are not project aware",
+            "state": "CLOSED",
+            "stateReason": "COMPLETED",
+            "url": "https://github.com/ouijit/ouijit/issues/341",
+            "createdAt": "2026-11-18T08:09:26Z",
+            "updatedAt": "2026-11-21T16:31:43Z",
+            "author": {
+              "login": "sbysb",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/89168270?u=ba2a7889329953b7ffdbc3c86173591004e9b554&v=4"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "query": "f621542a59adef5a",
+    "variables": {
+      "search": "repo:ouijit/ouijit is:issue is:open assignee:@me label:\"good first issue\" sort:updated-desc",
+      "first": 30
+    },
+    "response": {
+      "search": {
+        "issueCount": 0,
+        "pageInfo": {
+          "hasNextPage": false
+        },
+        "nodes": []
+      }
+    }
+  },
+  {
+    "query": "d78a1066fe7b053b",
+    "variables": {
+      "owner": "ouijit",
+      "repo": "ouijit",
+      "number": 233
+    },
+    "response": {
+      "viewer": {
+        "login": "pbjer",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+      },
+      "repository": {
+        "issue": {
+          "number": 233,
+          "title": "nono.sh support",
+          "state": "CLOSED",
+          "stateReason": "COMPLETED",
+          "url": "https://github.com/ouijit/ouijit/issues/233",
+          "createdAt": "2026-06-23T19:30:01Z",
+          "updatedAt": "2026-11-11T15:50:20Z",
+          "author": {
+            "login": "mogul",
+            "avatarUrl": "https://avatars.githubusercontent.com/u/47762?u=9f8adc53fdc9e745937cea099141b047ee24314c&v=4"
+          },
+          "body": "I would like to see nono.sh as an alternative option to Lima for sandboxing.",
+          "comments": {
+            "totalCount": 4
+          },
+          "labels": {
+            "nodes": [
+              {
+                "name": "enhancement",
+                "color": "a2eeef"
+              }
+            ]
+          },
+          "assignees": {
+            "nodes": []
+          },
+          "timelineItems": {
+            "nodes": [
+              {
+                "__typename": "IssueComment",
+                "id": "IC_kwDORHXop88AAAABHTqK7Q",
+                "databaseId": 4785343213,
+                "body": "Thanks for the request - I am not familiar with nono but it looks interesting! I have been considering making sandboxing pluggable, I'll look into both this week.",
+                "createdAt": "2026-06-24T02:24:56Z",
+                "url": "https://github.com/ouijit/ouijit/issues/233#issuecomment-4785343213",
+                "viewerCanDelete": true,
+                "author": {
+                  "login": "pbjer",
+                  "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+                }
+              },
+              {
+                "__typename": "IssueComment",
+                "id": "IC_kwDORHXop88AAAABIGqLsw",
+                "databaseId": 4838820787,
+                "body": "Quick follow up - initial experimentation with nono seems promising and like a good target for validating the API for pluggable sandboxes. Proof of concept is still WIP on my end, but is my main focus right now.",
+                "createdAt": "2026-06-30T00:38:00Z",
+                "url": "https://github.com/ouijit/ouijit/issues/233#issuecomment-4838820787",
+                "viewerCanDelete": true,
+                "author": {
+                  "login": "pbjer",
+                  "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+                }
+              },
+              {
+                "__typename": "IssueComment",
+                "id": "IC_kwDORHXop88AAAABJmrvGw",
+                "databaseId": 4939509531,
+                "body": "I've added nono as an experimental sandbox provider in 1.3.3 - it can be enabled via `project settings > experimental features`. I will likely wait for the 1.0 release to determine the future of the integration, but welcome any issues you encounter with it in the meantime.",
+                "createdAt": "2026-07-10T21:01:39Z",
+                "url": "https://github.com/ouijit/ouijit/issues/233#issuecomment-4939509531",
+                "viewerCanDelete": true,
+                "author": {
+                  "login": "pbjer",
+                  "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+                }
+              },
+              {
+                "__typename": "IssueComment",
+                "id": "IC_kwDORHXop88AAAABlVY3bg",
+                "databaseId": 6800422766,
+                "body": "Nono isnt 1.0 yet but the api has been stable for awhile and ive brought this out of the experimental features - check out 1.11.0 :)",
+                "createdAt": "2026-11-11T15:50:20Z",
+                "url": "https://github.com/ouijit/ouijit/issues/233#issuecomment-6800422766",
+                "viewerCanDelete": true,
+                "author": {
+                  "login": "pbjer",
+                  "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+                }
+              },
+              {
+                "__typename": "ClosedEvent",
+                "id": "CE_lADORHXop88AAAABGd3Wh88AAAAIVs249w",
+                "createdAt": "2026-11-11T15:50:20Z",
+                "actor": {
+                  "login": "pbjer",
+                  "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+]

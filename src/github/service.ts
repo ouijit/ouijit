@@ -78,6 +78,7 @@ import type {
   GithubIssueList,
   GithubIssueListGroup,
   GithubIssueRow,
+  SearchResults,
   PullRequestSummary,
   IssueDetail,
   CommentKind,
@@ -346,12 +347,20 @@ export async function getIssues(
   return fetchIssues(identity, page);
 }
 
-export async function searchPullRequests(projectPath: string, query: string): Promise<PullRequestSummary[]> {
-  return searchPullRequestsApi(await requireIdentity(projectPath), query);
+export async function searchPullRequests(
+  projectPath: string,
+  query: string,
+  limit?: number,
+): Promise<SearchResults<PullRequestSummary>> {
+  return searchPullRequestsApi(await requireIdentity(projectPath), query, limit);
 }
 
-export async function searchIssues(projectPath: string, query: string): Promise<GithubIssueRow[]> {
-  return searchIssuesApi(await requireIdentity(projectPath), query);
+export async function searchIssues(
+  projectPath: string,
+  query: string,
+  limit?: number,
+): Promise<SearchResults<GithubIssueRow>> {
+  return searchIssuesApi(await requireIdentity(projectPath), query, limit);
 }
 
 /** One issue and its thread, fetched by number rather than found in the list. */

@@ -60,7 +60,7 @@ import type {
   LinearScope,
   LinearTeam,
 } from './types';
-import type { TaskFromGithubResult } from '../github/types';
+import type { SearchResults, TaskFromGithubResult } from '../github/types';
 
 const linearLog = getLogger().scope('linear:service');
 
@@ -271,10 +271,14 @@ export async function getIssueGroupPage(
   return fetchIssueGroupPage(project.apiKey, project.scope, group, after);
 }
 
-export async function searchIssues(projectPath: string, term: string): Promise<LinearIssueSummary[]> {
+export async function searchIssues(
+  projectPath: string,
+  term: string,
+  limit?: number,
+): Promise<SearchResults<LinearIssueSummary>> {
   const project = await scoped(projectPath);
-  if (!project) return [];
-  return searchIssuesApi(project.apiKey, project.scope, term);
+  if (!project) return { items: [], total: 0, truncated: false };
+  return searchIssuesApi(project.apiKey, project.scope, term, limit);
 }
 
 export async function getIssue(projectPath: string, id: string): Promise<LinearIssueDetail> {

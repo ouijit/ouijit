@@ -31,6 +31,7 @@ import type {
   LinearWorkflowState,
 } from './types';
 import type { TimelineItem } from '../issues/types';
+import type { SearchResults } from '../github/types';
 
 /** The same 50 the GitHub lists take. */
 export const GROUP_LIMIT = 50;
@@ -194,14 +195,26 @@ export async function fetchIssueGroupPage(
   return { issues: list(data.issues).map(mapIssue), next: nextCursor(data.issues) };
 }
 
-export async function searchIssues(apiKey: string, scope: LinearScope, term: string): Promise<LinearIssueSummary[]> {
+export async function searchIssues(
+  apiKey: string,
+  scope: LinearScope,
+  term: string,
+  limit = SEARCH_LIMIT,
+): Promise<SearchResults<LinearIssueSummary>> {
   const request = createLinearRequest(apiKey);
-  const data = await request<{ searchIssues: Nodes<RawIssue> }>(ISSUE_SEARCH_QUERY, {
+  const data = await request<{
+    searchIssues: Nodes<RawIssue> & { totalCount: number; pageInfo: { hasNextPage: boolean } };
+  }>(ISSUE_SEARCH_QUERY, {
     term,
     scope: scopeFilter(scope),
-    first: SEARCH_LIMIT,
+    first: limit,
   });
-  return list(data.searchIssues).map(mapIssue);
+  const items = list(data.searchIssues).map(mapIssue);
+  return {
+    items,
+    total: Math.max(data.searchIssues.totalCount, items.length),
+    truncated: data.searchIssues.pageInfo.hasNextPage,
+  };
 }
 
 function inScope(teams: LinearTeam[], scope: LinearScope): LinearTeam[] {

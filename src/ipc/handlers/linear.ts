@@ -30,7 +30,7 @@ export function registerLinearHandlers(): void {
 
   typedHandle('linear:issues', (projectPath) => getIssues(projectPath));
   typedHandle('linear:issue-page', (projectPath, group, after) => getIssueGroupPage(projectPath, group, after));
-  typedHandle('linear:search', (projectPath, term) => searchIssues(projectPath, term));
+  typedHandle('linear:search', async (projectPath, term) => (await searchIssues(projectPath, term)).items);
   typedHandle('linear:issue', (projectPath, id) => getIssue(projectPath, id));
 
   typedHandle('linear:comment', (projectPath, issueId, body) => comment(projectPath, issueId, body));

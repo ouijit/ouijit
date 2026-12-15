@@ -63,7 +63,7 @@ export function scopeOptionsResponse(over: { triageEnabled?: boolean } = {}) {
  * ENG-2 is deliberately in two groups at once — assigned and started, and in
  * the active cycle — which is what the exclusion rule is for.
  */
-export function issuesResponse() {
+export function issuesResponse(over: { startedNext?: string } = {}) {
   const started = issue({
     identifier: 'ENG-2',
     state: STARTED,
@@ -75,7 +75,10 @@ export function issuesResponse() {
     data: {
       viewer: USER,
       triage: { nodes: [] },
-      started: { nodes: [started] },
+      started: {
+        nodes: [started],
+        ...(over.startedNext && { pageInfo: { hasNextPage: true, endCursor: over.startedNext } }),
+      },
       assigned: { nodes: [] },
       cycle: { nodes: [started, issue({ identifier: 'ENG-3', cycle: { id: 'cycle-9', number: 9, name: null } })] },
     },
@@ -107,8 +110,12 @@ export function groupPageResponse() {
   };
 }
 
-export function searchResponse() {
-  return { data: { searchIssues: { nodes: [issue({ identifier: 'ENG-5' })] } } };
+export function searchResponse({ totalCount = 1, hasNextPage = false } = {}) {
+  return {
+    data: {
+      searchIssues: { totalCount, pageInfo: { hasNextPage }, nodes: [issue({ identifier: 'ENG-5' })] },
+    },
+  };
 }
 
 export function issueRefResponse(over: { identifier?: string; description?: string } = {}) {

@@ -476,12 +476,29 @@ ouijit script delete <id>
 ouijit script run <id-or-name>                # executes and streams output
 ouijit script run <id-or-name> --task <number> # run in task's worktree dir
 
+## Finding Issues and Pull Requests
+On the host, \`gh\` is signed in as the user: use it for anything beyond the
+task's own pull request or issue (gh issue list --search, gh pr list --state all,
+gh search, gh api). In a sandbox, \`gh\` cannot reach the user's credentials: use
+the ouijit commands below, which read through Ouijit. Linear is reachable only
+through ouijit linear, on the host too.
+
+Each list and search returns one page, most recently updated first, as
+{total, truncated, <items>}. truncated: true means more matched than came back,
+and a line on stderr says so: narrow the search or raise --limit (at most 100).
+
 ## Pull Requests
 A task made from a pull request carries its number:
 ouijit task current | jq .githubPrNumber
 
-ouijit pr list                                # → open PRs, grouped review/yours/others
-ouijit pr view <number>                       # → one PR with threads, timeline, checks
+ouijit pr list [--state open|closed|merged|all] [--author <login|@me>] [--limit <n>]
+                                              # → {total, truncated, pullRequests: [{number, title, state, author,
+                                              #    headRefName, isDraft, reviewDecision, checksState, updatedAt, url, ...}]}
+                                              # open and 30 by default; closed includes merged
+ouijit pr search "<query>" [--state ...] [--author ...] [--limit <n>]
+                                              # GitHub search syntax, every state by default:
+                                              # ouijit pr search "review-requested:@me" --state open
+ouijit pr view <number>                       # → one PR in any state, with its body, threads, timeline, checks
 ouijit pr link <number> --task <n>            # link a PR to a task
 
 ### Review comments (staged locally, sent by the user)
@@ -519,10 +536,19 @@ A task linked to an issue carries it:
 ouijit task current | jq .githubIssueNumber      # GitHub
 ouijit task current | jq .linearIssueIdentifier  # Linear
 
+ouijit issue list [--state open|closed|all] [--author <login|@me>] [--assignee <login|@me>] [--label <name>] [--limit <n>]
+                                              # → {total, truncated, issues: [{number, title, state, stateReason,
+                                              #    author, updatedAt, url}]}; open and 30 by default
+ouijit issue search "<query>" [same flags]    # GitHub search syntax, every state by default
+ouijit issue view <number>                    # → one GitHub issue with its body, labels, assignees, comments
 ouijit issue link <issue> --task <n>          # a GitHub issue number, or a Linear identifier like ENG-214
 
 ## Linear Issues
-ouijit linear list                            # → this project's issues, in the panel's groups
+ouijit linear list                            # → the Linear panel's groups: triage, started and backlog assigned to
+                                              # you, and the current cycle; unfinished issues only, 50 a group, and a
+                                              # non-null next.<group> means that group has more
+ouijit linear search "<term>" [--limit <n>]   # → {total, truncated, issues}: titles, descriptions and identifiers,
+                                              # finished issues included; 30 by default
 ouijit linear view <identifier>               # → one issue with its comments and states
 
 ### Comments (staged locally, sent by the user)
@@ -581,8 +607,8 @@ ouijit theme delete <id>                      # remove a custom theme
 ## From a sandbox
 A sandboxed terminal reaches Ouijit in its own project, at that project's CLI access level:
 - View, the default (Whole board for Chat): its own task (task current, task get), diff notes,
-  link, ask, pr list and view, pr and linear drafts, pr lenses, linear list
-  and view. On this session: session read, tags, diff open and close,
+  link, ask, pr, issue and linear list, search and view, pr and linear
+  drafts, pr lenses. On this session: session read, tags, diff open and close,
   panel list, read, focus, hide and close, markdown panels for files in
   its worktree, and script, shell and browser panels as above. A chat also follows, unfollows and lists what it
   follows, for tasks and chats in its own project.

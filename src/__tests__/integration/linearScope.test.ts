@@ -185,7 +185,7 @@ describe('scoping a project to Linear', () => {
     expect(pageAsk.query).not.toContain('isActive');
 
     const found = await searchIssues(repoDir, 'onboarding');
-    expect(found.map((i) => i.identifier)).toEqual(['ENG-5']);
+    expect(found.items.map((i) => i.identifier)).toEqual(['ENG-5']);
     const searchAsk = asked.find((a) => a.query.includes('searchIssues'))!;
     expect(searchAsk.variables).toMatchObject({ term: 'onboarding', scope: { team: { id: { eq: 'team-eng' } } } });
   });

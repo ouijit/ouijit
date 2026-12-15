@@ -208,6 +208,8 @@ export const pullRequestSearchQuery = (mergeQueue: boolean) => `
 query($search: String!, $first: Int!) {
   viewer { login avatarUrl }
   search(query: $search, type: ISSUE, first: $first) {
+    issueCount
+    pageInfo { hasNextPage }
     nodes { ... on PullRequest { ${prSummaryFields(mergeQueue)} } }
   }
 }`;
@@ -226,6 +228,8 @@ query($owner: String!, $repo: String!, $number: Int!) {
 export const ISSUE_SEARCH_QUERY = `
 query($search: String!, $first: Int!) {
   search(query: $search, type: ISSUE, first: $first) {
+    issueCount
+    pageInfo { hasNextPage }
     nodes { ... on Issue { ${LIST_ISSUE_FIELDS} } }
   }
 }`;

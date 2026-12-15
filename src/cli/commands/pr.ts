@@ -1,35 +1,49 @@
 /**
- * CLI pull request commands — read the inbox, read one PR, and link one to a
- * task, via the REST API.
- *
- * These are deliberately a small set. `gh` is already the tool for acting on
- * GitHub from a terminal; what it can't do is tell you which of your Ouijit
- * tasks a pull request belongs to, so that is what lives here.
+ * CLI pull request commands — find pull requests, read one, and link one to a
+ * task, via the REST API. Reads go through the app's own `gh`, so they work
+ * from a sandbox that cannot reach the user's GitHub credentials.
  */
 
 import type { Command } from 'commander';
 import { get, post, put, del } from '../api';
 import { printJson, readBody } from '../output';
+import { limitOption, printSearch, type SearchOptions } from '../search';
 
 export function registerPrCommands(parent: Command, requireProject: () => Promise<string>) {
   const pr = parent
     .command('pr')
-    .description('Inspect pull requests and link them to tasks')
+    .description('Find pull requests and link them to tasks')
     .addHelpText(
       'after',
       `
 Examples:
   ouijit pr list
+  ouijit pr list --state merged --author sbysb
+  ouijit pr search "sandbox in:title"
   ouijit pr view 42
   ouijit pr link 42 --task 7`,
     );
 
-  pr.command('list')
-    .description('List open pull requests, grouped into review / yours / others')
-    .action(async () => {
-      const project = await requireProject();
-      printJson(await get(`/api/pulls?project=${encodeURIComponent(project)}`));
-    });
+  limitOption(
+    pr
+      .command('list')
+      .description('List pull requests, most recently updated first')
+      .option('--state <state>', 'open, closed (merged included), merged, or all', 'open')
+      .option('--author <login>', 'a GitHub login, or @me'),
+  ).action(async (options: SearchOptions) => {
+    await printSearch('pulls', await requireProject(), options, 'pullRequests');
+  });
+
+  limitOption(
+    pr
+      .command('search')
+      .description('Search pull requests in every state, with GitHub search syntax')
+      .argument('<query>', 'words, a number, or qualifiers like label:bug, review-requested:@me, merged:>2026-12-01')
+      .option('--state <state>', 'open, closed (merged included), merged, or all', 'all')
+      .option('--author <login>', 'a GitHub login, or @me'),
+  ).action(async (query: string, options: SearchOptions) => {
+    await printSearch('pulls', await requireProject(), { ...options, q: query }, 'pullRequests');
+  });
 
   pr.command('view')
     .description('Show one pull request with its threads, timeline, and checks')

@@ -48,6 +48,7 @@ import type {
   GithubIssueList,
   GithubIssueListGroup,
   GithubIssueRow,
+  SearchResults,
   IssueDetail,
   CommentKind,
   ReviewEvent,
@@ -515,13 +516,17 @@ async function orNotFound<T>(lookup: Promise<T>): Promise<T | null> {
 }
 
 /** Pull requests in any state matching `query`, the one it names by number first. */
-export async function searchPullRequests(identity: RepoIdentity, query: string): Promise<PullRequestSummary[]> {
+export async function searchPullRequests(
+  identity: RepoIdentity,
+  query: string,
+  limit = SEARCH_LIMIT,
+): Promise<SearchResults<PullRequestSummary>> {
   const number = typedNumber(query);
   const mergeQueue = await hasMergeQueue(identity);
   const [found, byNumber] = await Promise.all([
-    ghGraphql<{ viewer: { login: string }; search: { nodes: Array<Partial<RawSummary> | null> | null } }>(
+    ghGraphql<{ viewer: { login: string }; search: RawSearch<Partial<RawSummary>> }>(
       pullRequestSearchQuery(mergeQueue),
-      { search: `repo:${repoSlug(identity)} is:pr ${query.trim()} sort:updated-desc`, first: SEARCH_LIMIT },
+      { search: `repo:${repoSlug(identity)} is:pr ${query.trim()} sort:updated-desc`, first: limit },
       { identity },
     ),
     number == null
@@ -538,18 +543,25 @@ export async function searchPullRequests(identity: RepoIdentity, query: string):
   // A search hit that is not a pull request comes back as an empty object.
   const hits = (found.search.nodes ?? []).filter((n): n is RawSummary => n?.number != null);
   const exact = byNumber?.repository?.pullRequest;
-  return [...(exact ? [exact] : []), ...hits.filter((n) => n.number !== exact?.number)].map((n) =>
-    mapSummary(n, viewer, new Set()),
+  return searchResults(
+    found.search,
+    [...(exact ? [exact] : []), ...hits.filter((n) => n.number !== exact?.number)].map((n) =>
+      mapSummary(n, viewer, new Set()),
+    ),
   );
 }
 
 /** Issues in any state matching `query`, the one it names by number first. */
-export async function searchIssues(identity: RepoIdentity, query: string): Promise<GithubIssueRow[]> {
+export async function searchIssues(
+  identity: RepoIdentity,
+  query: string,
+  limit = SEARCH_LIMIT,
+): Promise<SearchResults<GithubIssueRow>> {
   const number = typedNumber(query);
   const [found, byNumber] = await Promise.all([
-    ghGraphql<{ search: { nodes: Array<Partial<RawIssue> | null> | null } }>(
+    ghGraphql<{ search: RawSearch<Partial<RawIssue>> }>(
       ISSUE_SEARCH_QUERY,
-      { search: `repo:${repoSlug(identity)} is:issue ${query.trim()} sort:updated-desc`, first: SEARCH_LIMIT },
+      { search: `repo:${repoSlug(identity)} is:issue ${query.trim()} sort:updated-desc`, first: limit },
       { identity },
     ),
     number == null
@@ -564,7 +576,20 @@ export async function searchIssues(identity: RepoIdentity, query: string): Promi
   ]);
   const hits = (found.search.nodes ?? []).filter((n): n is RawIssue => n?.number != null);
   const exact = byNumber?.repository?.issue;
-  return [...(exact ? [exact] : []), ...hits.filter((n) => n.number !== exact?.number)].map(mapIssueRow);
+  return searchResults(
+    found.search,
+    [...(exact ? [exact] : []), ...hits.filter((n) => n.number !== exact?.number)].map(mapIssueRow),
+  );
+}
+
+interface RawSearch<T> {
+  issueCount: number;
+  pageInfo: { hasNextPage: boolean };
+  nodes: Array<T | null> | null;
+}
+
+function searchResults<T>(search: RawSearch<unknown>, items: T[]): SearchResults<T> {
+  return { items, total: Math.max(search.issueCount, items.length), truncated: search.pageInfo.hasNextPage };
 }
 
 /**

@@ -276,10 +276,12 @@ ouijit script delete &lt;id&gt;</code></pre>
 
   <h2>Pull requests</h2>
   <p>
-    Inspect <a href="/docs/pull-requests/">pull requests</a> and stage review drafts. Drafts stay local until
-    the user sends the review from the app.
+    Find <a href="/docs/pull-requests/">pull requests</a> and stage review drafts. Drafts stay local until the
+    user sends the review from the app.
   </p>
-  <pre class="glass-bevel"><code>ouijit pr list                                # open PRs, grouped review/yours/others
+  <pre class="glass-bevel"><code>ouijit pr list                                # open PRs, most recently updated first
+ouijit pr list --state merged --author @me    # open, closed, merged or all
+ouijit pr search "sandbox in:title"           # GitHub search syntax, every state
 ouijit pr view 42                             # one PR with threads, timeline, checks
 ouijit pr link 42 --task 5                    # link a PR to a task
 ouijit pr draft list 42
@@ -290,6 +292,11 @@ ouijit pr draft discard 42 &lt;draft-id&gt;
 ouijit pr lens get 42                         # the lens shown in the Code pane
 ouijit pr lens set 42 --body -                # grouping as JSON on stdin
 ouijit pr lens clear 42</code></pre>
+  <p>
+    Lists and searches return one page, 30 by default and at most 100 with <code>--limit</code>. Each result
+    carries <code>total</code> and <code>truncated</code>, and a capped one also says so on stderr. These reads
+    go through Ouijit, so they work from a sandbox that can't reach your <code>gh</code> credentials.
+  </p>
   <p>
     <code>--body -</code> reads the body from stdin, the safe path for multi-line text. <code>--origin</code>
     names the author shown beside the draft. <code>--side</code> defaults to <code>RIGHT</code>, the new file.
@@ -303,17 +310,25 @@ ouijit pr lens clear 42</code></pre>
   </p>
 
   <h2>Issues</h2>
-  <p>Link an issue to a task: a GitHub issue by its number, or a Linear issue by its identifier.</p>
-  <pre class="glass-bevel"><code>ouijit issue link 17 --task 5                 # a GitHub issue
+  <p>
+    Find the project's GitHub issues, and link an issue to a task: a GitHub issue by its number, or a Linear
+    issue by its identifier.
+  </p>
+  <pre class="glass-bevel"><code>ouijit issue list --assignee @me              # open issues; --state, --author, --label
+ouijit issue search "crash on launch"         # GitHub search syntax, every state
+ouijit issue view 17                          # one issue with its body and comments
+ouijit issue link 17 --task 5                 # a GitHub issue
 ouijit issue link ENG-214 --task 5            # a Linear issue</code></pre>
 
   <h2>Linear issues</h2>
   <p>
-    Read the <a href="/docs/pull-requests/">Linear issues</a> this project is scoped to and stage a comment.
+    Read and search the <a href="/docs/pull-requests/">Linear issues</a> this project is scoped to and stage a
+    comment.
     Comments stay local until the user sends them from the app. Nothing here moves an issue. That is a control
     on the issue itself.
   </p>
   <pre class="glass-bevel"><code>ouijit linear list                            # this project's issues, in the panel's groups
+ouijit linear search "onboarding email"       # finished issues included
 ouijit linear view ENG-214                    # one issue with its comments and states
 ouijit linear draft list ENG-214
 ouijit linear draft add ENG-214 --body "the retry loop drops the last error" --origin claude
