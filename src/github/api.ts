@@ -560,7 +560,7 @@ export async function searchPullRequests(
           ),
         ),
   ]);
-  return firstPage(found, byNumber?.repository?.pullRequest, limit, (n) => mapSummary(n, viewer, null));
+  return withExactFirst(found, byNumber?.repository?.pullRequest, limit, (n) => mapSummary(n, viewer, null));
 }
 
 /** Issues matching `search`, the one it names by number first. */
@@ -584,7 +584,7 @@ export async function searchIssues(
           ),
         ),
   ]);
-  return firstPage(found, byNumber?.repository?.issue, limit, mapIssueRow);
+  return withExactFirst(found, byNumber?.repository?.issue, limit, mapIssueRow);
 }
 
 /** A filtered search is answered by the search alone, so a number cannot bring back a row the filters exclude. */
@@ -668,7 +668,7 @@ async function collectSearch<R extends { number: number }>(
   );
 }
 
-function firstPage<R extends { number: number }, T>(
+function withExactFirst<R extends { number: number }, T>(
   found: SearchPage<R>,
   exact: R | null | undefined,
   limit: number,

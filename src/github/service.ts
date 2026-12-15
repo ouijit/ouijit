@@ -129,8 +129,7 @@ export async function getAvailability(projectPath: string, recheck = false): Pro
     return {
       available: false,
       reason: 'flag-off',
-      message:
-        "GitHub isn't turned on for this project in Ouijit. Turn it on in Project Settings, under Experimental, or use gh.",
+      message: "GitHub isn't turned on for this project. Turn it on in Project Settings, under Experimental.",
     };
   }
 
