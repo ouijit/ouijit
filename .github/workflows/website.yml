@@ -10,33 +10,14 @@ on:
       # a chance to forget), rebuild on any src/ change. Deploys are cheap.
       - 'src/**'
       - '.github/workflows/website.yml'
-  release:
-    types: [published, edited]
+  # A stable release starts this too, from website-release.yml.
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  # A release runs on its tag, and the github-pages environment only takes
-  # deployments from main. So a release starts this workflow again on main,
-  # which also keeps an edit to an old release from deploying that tag's site.
-  # A beta changes nothing on the site, so it deploys nothing.
-  redeploy-from-main:
-    if: github.event_name == 'release' && !github.event.release.prerelease
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-    steps:
-      - name: Start a deploy on main
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh workflow run website.yml --repo "$GITHUB_REPOSITORY" --ref main
-
   deploy:
-    if: github.event_name != 'release'
-    # On the job, not the workflow: a release run deploys nothing itself, so
-    # it must not cancel a deploy that is under way.
     concurrency:
       group: pages
       cancel-in-progress: true
@@ -49,7 +30,11 @@ jobs:
       url: ${{ steps.retry.outputs.page_url || steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
+      # Always main as it is now, not the commit that started the run, so the
+      # run that finishes last can't put an older site up.
       - uses: actions/checkout@v4
+        with:
+          ref: main
 
       - uses: actions/setup-node@v4
         with:
