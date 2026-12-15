@@ -17,10 +17,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: pages
-  cancel-in-progress: true
-
 jobs:
   # A release runs on its tag, and the github-pages environment only takes
   # deployments from main. So a release starts this workflow again on main,
@@ -39,6 +35,11 @@ jobs:
 
   deploy:
     if: github.event_name != 'release'
+    # On the job, not the workflow: a release run deploys nothing itself, so
+    # it must not cancel a deploy that is under way.
+    concurrency:
+      group: pages
+      cancel-in-progress: true
     permissions:
       contents: read
       pages: write
