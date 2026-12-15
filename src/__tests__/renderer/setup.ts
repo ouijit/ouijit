@@ -307,9 +307,13 @@ const mockApi = {
     }),
     searchPullRequests: vi.fn().mockResolvedValue([]),
     pullRequest: vi.fn().mockResolvedValue(null),
-    pullRequestFreshness: vi
-      .fn()
-      .mockResolvedValue({ headSha: 'bbb', updatedAt: '2026-07-02T00:00:00.000Z', state: 'open', isDraft: false }),
+    pullRequestFreshness: vi.fn().mockResolvedValue({
+      headSha: 'bbb',
+      updatedAt: '2026-07-02T00:00:00.000Z',
+      state: 'OPEN',
+      isDraft: false,
+      queueEntryState: null,
+    }),
     pullRequestFiles: vi.fn().mockResolvedValue({ files: [], fromGit: false }),
     pullRequestFileDiff: vi.fn().mockResolvedValue(null),
     pullRequestFileVersions: vi.fn().mockResolvedValue({ before: null, after: null }),
@@ -333,6 +337,7 @@ const mockApi = {
     resolveThread: vi.fn().mockResolvedValue({ success: true }),
     createPr: vi.fn().mockResolvedValue({ success: true }),
     mergePr: vi.fn().mockResolvedValue({ success: true }),
+    leaveMergeQueue: vi.fn().mockResolvedValue({ success: true }),
     taskFromIssue: vi.fn().mockResolvedValue({ success: true }),
     taskFromPr: vi.fn().mockResolvedValue({ success: true }),
     onDraftsChanged: vi.fn().mockReturnValue(() => {}),

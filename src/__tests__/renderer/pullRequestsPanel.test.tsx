@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 
 import { PullRequestsPanel } from '../../components/github/PullRequestsPanel';
 import { activateTask } from '../../components/navigation';
@@ -8,7 +8,8 @@ import { lensOnFile } from '../lensFixtures';
 import { useGithubStore } from '../../stores/githubStore';
 import { usePanelStore } from '../../stores/panelStore';
 import { useProjectStore } from '../../stores/projectStore';
-import { pr, inbox, detail, issue, issueDetail, issueList, task } from './githubFixtures';
+import type { MergeQueueStatus, MergeStatus } from '../../github/types';
+import { pr, inbox, detail, merge, issue, issueDetail, issueList, task } from './githubFixtures';
 import { seedProject } from './seedProject';
 
 vi.mock('electron-log/renderer', () => ({
@@ -670,13 +671,7 @@ describe('PullRequestsPanel', () => {
     vi.mocked(window.api.github.pullRequest).mockResolvedValue(
       detail({
         number: 7,
-        merge: {
-          mergeable: 'MERGEABLE',
-          stateStatus: 'BLOCKED',
-          blockers: ['Blocked by a branch protection rule'],
-          hardBlock: null,
-          canBypass: true,
-        },
+        merge: merge({ stateStatus: 'BLOCKED', blockers: ['Blocked by a branch protection rule'], canBypass: true }),
       }),
     );
 
@@ -690,9 +685,154 @@ describe('PullRequestsPanel', () => {
 
     await waitFor(() => {
       expect(window.api.github.mergePr).toHaveBeenCalledWith(PROJECT, 7, {
+        via: 'direct',
         method: 'squash',
         deleteBranch: true,
         bypass: true,
+      });
+    });
+  });
+
+  describe('on a base branch with a merge queue', () => {
+    const queueMerge = (queue: MergeQueueStatus, over: Partial<MergeStatus> = {}): MergeStatus =>
+      merge({ stateStatus: 'BLOCKED', queue, ...over });
+
+    test('queues rather than merges, then shows it waiting and can cancel it', async () => {
+      vi.mocked(window.api.github.inbox).mockResolvedValue(inbox({ others: [pr({ number: 7, title: 'Queue me' })] }));
+      vi.mocked(window.api.github.pullRequest).mockResolvedValue(
+        detail({
+          number: 7,
+          checksState: 'pending',
+          merge: queueMerge({ stage: 'idle', entryState: null }, { blockers: ['Checks are still running'] }),
+        }),
+      );
+
+      render(<PullRequestsPanel projectPath={PROJECT} />);
+      fireEvent.click(await screen.findByText('Queue me'));
+      fireEvent.click(await screen.findByText('Merge'));
+
+      expect(screen.getByText('main merges through a merge queue, which picks the merge method')).toBeTruthy();
+      expect(screen.queryByText('Squash and merge')).toBeNull();
+      expect(screen.queryByText('Delete branch after merge')).toBeNull();
+
+      vi.mocked(window.api.github.pullRequest).mockResolvedValue(
+        detail({ number: 7, checksState: 'pending', merge: queueMerge({ stage: 'waiting', entryState: null }) }),
+      );
+      fireEvent.click(screen.getByText('Queue when checks pass'));
+
+      await waitFor(() => {
+        expect(useProjectStore.getState().toasts.map((t) => t.message)).toEqual([
+          '#7 joins the merge queue when checks pass',
+        ]);
+      });
+      expect(window.api.github.mergePr).toHaveBeenCalledWith(PROJECT, 7, { via: 'queue' });
+      expect(screen.getByText('Joins the merge queue when checks pass')).toBeTruthy();
+
+      fireEvent.click(await screen.findByText('Waiting for checks'));
+      fireEvent.click(screen.getByText('Cancel auto-merge'));
+      await waitFor(() => expect(window.api.github.leaveMergeQueue).toHaveBeenCalledWith(PROJECT, 7));
+    });
+
+    test('a queued pull request says so, follows the queue, and can be taken out', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      try {
+        vi.mocked(window.api.github.inbox).mockResolvedValue(
+          inbox({ others: [pr({ number: 7, title: 'In line', inMergeQueue: true })] }),
+        );
+        vi.mocked(window.api.github.pullRequest).mockResolvedValue(
+          detail({
+            number: 7,
+            inMergeQueue: true,
+            merge: queueMerge({ stage: 'queued', entryState: 'AWAITING_CHECKS' }),
+          }),
+        );
+
+        render(<PullRequestsPanel projectPath={PROJECT} />);
+        fireEvent.click(await screen.findByText('In line'));
+
+        expect(await screen.findByText('In the merge queue')).toBeTruthy();
+        fireEvent.click(screen.getByText('Queued', { selector: 'button' }));
+        expect(screen.getByText('In the merge queue for main, which is running its checks')).toBeTruthy();
+        expect(screen.queryByText('Merge')).toBeNull();
+        fireEvent.click(screen.getByText('Remove from queue'));
+        await waitFor(() => expect(window.api.github.leaveMergeQueue).toHaveBeenCalledWith(PROJECT, 7));
+
+        const fetches = vi.mocked(window.api.github.pullRequest).mock.calls.length;
+        vi.mocked(window.api.github.pullRequestFreshness).mockResolvedValue({
+          headSha: 'bbb',
+          updatedAt: '2026-07-02T00:00:00.000Z',
+          state: 'OPEN',
+          isDraft: false,
+          queueEntryState: 'AWAITING_CHECKS',
+        });
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(window.api.github.pullRequestFreshness).toHaveBeenCalled();
+        expect(vi.mocked(window.api.github.pullRequest).mock.calls.length).toBe(fetches);
+
+        vi.mocked(window.api.github.pullRequestFreshness).mockResolvedValue({
+          headSha: 'bbb',
+          updatedAt: '2026-07-03T00:00:00.000Z',
+          state: 'MERGED',
+          isDraft: false,
+          queueEntryState: null,
+        });
+        vi.mocked(window.api.github.pullRequest).mockResolvedValue(detail({ number: 7, state: 'merged' }));
+        await vi.advanceTimersByTimeAsync(30_000);
+        await waitFor(() => expect(screen.queryByText('Queued', { selector: 'button' })).toBeNull());
+        expect(screen.getAllByText('Merged').length).toBeGreaterThan(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test('an open queue menu closes when the queue moves, rather than turning into a merge menu', async () => {
+      const queued = detail({
+        number: 7,
+        inMergeQueue: true,
+        merge: queueMerge({ stage: 'queued', entryState: 'AWAITING_CHECKS' }),
+      });
+      vi.mocked(window.api.github.inbox).mockResolvedValue(inbox({ others: [pr({ number: 7, title: 'In line' })] }));
+      vi.mocked(window.api.github.pullRequest).mockResolvedValue(queued);
+
+      render(<PullRequestsPanel projectPath={PROJECT} />);
+      fireEvent.click(await screen.findByText('In line'));
+      fireEvent.click(await screen.findByText('Queued', { selector: 'button' }));
+      expect(screen.getByText('Remove from queue')).toBeTruthy();
+
+      act(() => {
+        useGithubStore.setState({
+          detail: { ...queued, inMergeQueue: false, merge: queueMerge({ stage: 'idle', entryState: null }) },
+        });
+      });
+
+      expect(await screen.findByText('Merge')).toBeTruthy();
+      expect(screen.queryByText('Remove from queue')).toBeNull();
+      expect(screen.queryByText('Add to merge queue')).toBeNull();
+    });
+
+    test('an admin can skip the queue, choosing a method but not branch deletion', async () => {
+      vi.mocked(window.api.github.inbox).mockResolvedValue(inbox({ others: [pr({ number: 7, title: 'Urgent' })] }));
+      vi.mocked(window.api.github.pullRequest).mockResolvedValue(
+        detail({ number: 7, merge: queueMerge({ stage: 'idle', entryState: null }, { canBypass: true }) }),
+      );
+
+      render(<PullRequestsPanel projectPath={PROJECT} />);
+      fireEvent.click(await screen.findByText('Urgent'));
+      fireEvent.click(await screen.findByText('Merge'));
+      expect(screen.getByText('Add to merge queue')).toBeTruthy();
+
+      fireEvent.click(screen.getByText('Merge now, skipping the queue'));
+      expect(screen.queryByText('Add to merge queue')).toBeNull();
+      expect(screen.queryByText('Delete branch after merge')).toBeNull();
+      fireEvent.click(screen.getAllByText('Squash and merge').at(-1)!);
+
+      await waitFor(() => {
+        expect(window.api.github.mergePr).toHaveBeenCalledWith(PROJECT, 7, {
+          via: 'direct',
+          method: 'squash',
+          deleteBranch: false,
+          bypass: true,
+        });
       });
     });
   });

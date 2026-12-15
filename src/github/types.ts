@@ -91,6 +91,7 @@ export interface PullRequestSummary {
   isMine: boolean;
   /** The authenticated user (or one of their teams) is a requested reviewer. */
   reviewRequested: boolean;
+  inMergeQueue: boolean;
 }
 
 export interface PullRequestLabel {
@@ -117,6 +118,8 @@ export interface PullRequestFreshness {
   updatedAt: string;
   state: string;
   isDraft: boolean;
+  /** Null when not in a merge queue. */
+  queueEntryState: string | null;
 }
 
 export interface ReviewComment {
@@ -174,9 +177,25 @@ export interface MergeStatus {
   hardBlock: string | null;
   /**
    * Whether to offer a bypass: GitHub says this viewer may force a merge, and
-   * there is a blocker for it to clear.
+   * there is a blocker for it to clear, or a merge queue for it to skip.
    */
   canBypass: boolean;
+  /** Null where the base branch has no merge queue. */
+  queue: MergeQueueStatus | null;
+}
+
+/**
+ * - `idle`: not in the queue; merging adds it.
+ * - `waiting`: auto-merge is on, and GitHub adds it to the queue once the
+ *   required checks pass.
+ * - `queued`: in the queue, which merges it or removes it.
+ */
+export type MergeQueueStage = 'idle' | 'waiting' | 'queued';
+
+export interface MergeQueueStatus {
+  stage: MergeQueueStage;
+  /** GitHub's MergeQueueEntryState while queued: QUEUED, AWAITING_CHECKS, MERGEABLE, UNMERGEABLE, LOCKED. */
+  entryState: string | null;
 }
 
 export interface PullRequestDetail extends PullRequestSummary {
@@ -287,12 +306,16 @@ export type ReviewEvent = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT';
 
 export type MergeMethod = 'merge' | 'squash' | 'rebase';
 
-export interface MergeOptions {
-  method: MergeMethod;
-  deleteBranch: boolean;
-  /** Merge past branch protection instead of satisfying it. */
-  bypass: boolean;
-}
+export type MergeOptions =
+  /** Hand it to the base branch's merge queue, which sets the method itself. */
+  | { via: 'queue' }
+  | {
+      via: 'direct';
+      method: MergeMethod;
+      deleteBranch: boolean;
+      /** Merge past branch protection, and past a merge queue, instead of satisfying them. */
+      bypass: boolean;
+    };
 
 /**
  * What `github:drafts-changed` carries. The only push in the GitHub surface,
