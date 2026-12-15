@@ -11,13 +11,13 @@ import { MAX_DIFF_FILES } from '../diffSource';
 import { repoSlug } from './types';
 import type { TimelineItem } from '../issues/types';
 import {
-  PULL_REQUEST_LIST_QUERY,
-  PULL_REQUEST_DETAIL_QUERY,
-  PULL_REQUEST_FRESHNESS_QUERY,
+  pullRequestListQuery,
+  pullRequestDetailQuery,
+  pullRequestFreshnessQuery,
   ISSUE_LIST_QUERY,
   ISSUE_DETAIL_QUERY,
-  PULL_REQUEST_SEARCH_QUERY,
-  PULL_REQUEST_BY_NUMBER_QUERY,
+  pullRequestSearchQuery,
+  pullRequestByNumberQuery,
   ISSUE_SEARCH_QUERY,
   ISSUE_BY_NUMBER_QUERY,
   RESOLVE_THREAD_MUTATION,
@@ -27,6 +27,7 @@ import {
   DISABLE_AUTO_MERGE_MUTATION,
 } from './queries';
 import { DEFAULT_GH_HOST } from './repoUrl';
+import { hasMergeQueue } from './capabilities';
 import type {
   RepoIdentity,
   GithubRepoSummary,
@@ -95,7 +96,8 @@ interface RawSummary {
   reviewDecision: string | null;
   headRefName: string;
   baseRefName: string;
-  isInMergeQueue: boolean;
+  /** Absent, like every merge-queue field, where the server has no merge queues. */
+  isInMergeQueue?: boolean;
   author: RawActor | null;
   comments: { totalCount: number } | null;
   labels: RawLabelConnection | null;
@@ -173,9 +175,9 @@ interface RawDetail extends RawSummary {
   mergeStateStatus: string;
   viewerCanUpdate: boolean;
   viewerCanMergeAsAdmin: boolean;
-  isMergeQueueEnabled: boolean;
-  mergeQueueEntry: { state: string } | null;
-  autoMergeRequest: { enabledAt: string | null } | null;
+  isMergeQueueEnabled?: boolean;
+  mergeQueueEntry?: { state: string } | null;
+  autoMergeRequest?: { enabledAt: string | null } | null;
   reviewThreads: { nodes: Array<RawThread | null> | null } | null;
   timelineItems: { nodes: Array<RawTimelineNode | null> | null } | null;
 }
@@ -249,7 +251,7 @@ function mapSummary(raw: RawSummary, viewer: string, reviewRequested: Set<number
     labels: mapLabels(raw.labels),
     isMine: author === viewer,
     reviewRequested: reviewRequested.has(raw.number),
-    inMergeQueue: raw.isInMergeQueue,
+    inMergeQueue: raw.isInMergeQueue ?? false,
   };
 }
 
@@ -450,12 +452,13 @@ function mergeQueueStatus(raw: {
  * page following that cursor, bucketed the same way.
  */
 export async function fetchInbox(identity: RepoIdentity, after?: string): Promise<PullRequestInbox> {
+  const mergeQueue = await hasMergeQueue(identity);
   const data = await ghGraphql<{
     viewer: { login: string; avatarUrl?: string };
     repository: { pullRequests: RawPage<RawSummary> } | null;
     reviewRequested: { nodes: Array<{ number?: number } | null> | null };
   }>(
-    PULL_REQUEST_LIST_QUERY,
+    pullRequestListQuery(mergeQueue),
     {
       owner: identity.owner,
       repo: identity.repo,
@@ -514,9 +517,10 @@ async function orNotFound<T>(lookup: Promise<T>): Promise<T | null> {
 /** Pull requests in any state matching `query`, the one it names by number first. */
 export async function searchPullRequests(identity: RepoIdentity, query: string): Promise<PullRequestSummary[]> {
   const number = typedNumber(query);
+  const mergeQueue = await hasMergeQueue(identity);
   const [found, byNumber] = await Promise.all([
     ghGraphql<{ viewer: { login: string }; search: { nodes: Array<Partial<RawSummary> | null> | null } }>(
-      PULL_REQUEST_SEARCH_QUERY,
+      pullRequestSearchQuery(mergeQueue),
       { search: `repo:${repoSlug(identity)} is:pr ${query.trim()} sort:updated-desc`, first: SEARCH_LIMIT },
       { identity },
     ),
@@ -524,7 +528,7 @@ export async function searchPullRequests(identity: RepoIdentity, query: string):
       ? null
       : orNotFound(
           ghGraphql<{ repository: { pullRequest: RawSummary | null } | null }>(
-            PULL_REQUEST_BY_NUMBER_QUERY,
+            pullRequestByNumberQuery(mergeQueue),
             { owner: identity.owner, repo: identity.repo, number },
             { identity },
           ),
@@ -576,10 +580,14 @@ export async function fetchPullRequestFreshness(identity: RepoIdentity, number: 
         updatedAt: string;
         state: string;
         isDraft: boolean;
-        mergeQueueEntry: { state: string } | null;
+        mergeQueueEntry?: { state: string } | null;
       } | null;
     } | null;
-  }>(PULL_REQUEST_FRESHNESS_QUERY, { owner: identity.owner, repo: identity.repo, number }, { identity });
+  }>(
+    pullRequestFreshnessQuery(await hasMergeQueue(identity)),
+    { owner: identity.owner, repo: identity.repo, number },
+    { identity },
+  );
 
   const pr = data.repository?.pullRequest;
   if (!pr) throw new GithubError('not-found', `Pull request #${number} not found`);
@@ -611,7 +619,11 @@ export async function fetchPullRequest(identity: RepoIdentity, number: number): 
           })
         | null;
     } | null;
-  }>(PULL_REQUEST_DETAIL_QUERY, { owner: identity.owner, repo: identity.repo, number }, { identity });
+  }>(
+    pullRequestDetailQuery(await hasMergeQueue(identity)),
+    { owner: identity.owner, repo: identity.repo, number },
+    { identity },
+  );
 
   const pr = data.repository?.pullRequest;
   if (!pr) throw new GithubError('not-found', `Pull request #${number} not found`);
@@ -634,8 +646,8 @@ export async function fetchPullRequest(identity: RepoIdentity, number: number): 
       reviewDecision: summary.reviewDecision,
       checksState: summary.checksState,
       viewerCanMergeAsAdmin: pr.viewerCanMergeAsAdmin,
-      isMergeQueueEnabled: pr.isMergeQueueEnabled,
-      isInMergeQueue: pr.isInMergeQueue,
+      isMergeQueueEnabled: pr.isMergeQueueEnabled ?? false,
+      isInMergeQueue: pr.isInMergeQueue ?? false,
       mergeQueueEntryState: pr.mergeQueueEntry?.state ?? null,
       autoMergeRequested: pr.autoMergeRequest != null,
     }),

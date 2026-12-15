@@ -10,10 +10,13 @@ import {
   DEQUEUE_PULL_REQUEST_MUTATION,
   DISABLE_AUTO_MERGE_MUTATION,
   MERGE_QUEUE_PLACE_QUERY,
-  PULL_REQUEST_DETAIL_QUERY,
+  MERGE_QUEUE_SCHEMA_QUERY,
+  pullRequestDetailQuery,
+  pullRequestFreshnessQuery,
+  pullRequestListQuery,
 } from '../../github/queries';
 import { prHeadRef, prBaseRef } from '../../github/prDiff';
-import { getPullRequest, leavePrMergeQueue, mergePr } from '../../github/service';
+import { getInbox, getPullRequest, getPullRequestFreshness, leavePrMergeQueue, mergePr } from '../../github/service';
 
 const { ghGraphql, runGh } = vi.hoisted(() => ({
   ghGraphql: vi.fn<typeof import('../../github/client').ghGraphql>(),
@@ -31,8 +34,14 @@ vi.mock('../../github/client', async (importOriginal) => ({
   probeGhAuth: async () => true,
 }));
 
-/** One pull request on GitHub, and gh in front of it, as gh 2.97's merge.go behaves. */
+/**
+ * One pull request on a GitHub server, and gh in front of it, as gh 2.97's
+ * merge.go behaves. A server without merge queues is GHES before 3.12: its
+ * schema lacks the queue fields and timeline events, and GraphQL rejects a
+ * document that names one.
+ */
 interface FakePr {
+  serverHasMergeQueues: boolean;
   queueEnabled: boolean;
   checksPassed: boolean;
   viewerIsAdmin: boolean;
@@ -79,28 +88,53 @@ function event(typename: string, extra: Record<string, unknown> = {}): Record<st
   };
 }
 
+const QUEUE_ONLY = ['isMergeQueueEnabled', 'isInMergeQueue', 'mergeQueueEntry'];
+
+function schemaResponse() {
+  const fields = ['number', 'title', 'autoMergeRequest', ...(gh.serverHasMergeQueues ? QUEUE_ONLY : [])];
+  const events = ['ISSUE_COMMENT', 'MERGED_EVENT'];
+  if (gh.serverHasMergeQueues) events.push('ADDED_TO_MERGE_QUEUE_EVENT', 'REMOVED_FROM_MERGE_QUEUE_EVENT');
+  return {
+    pullRequest: { fields: fields.map((name) => ({ name })) },
+    timelineItem: { enumValues: events.map((name) => ({ name })) },
+  };
+}
+
+/** Only what the server has: no merge-queue fields where it has none. */
+function served<T extends Record<string, unknown>>(pr: T): T {
+  if (gh.serverHasMergeQueues) return pr;
+  return Object.fromEntries(Object.entries(pr).filter(([key]) => !QUEUE_ONLY.includes(key))) as T;
+}
+
+function summary() {
+  return served({
+    number: 7,
+    title: 'Queue me',
+    state: gh.state,
+    isDraft: false,
+    url: 'https://github.com/acme/app/pull/7',
+    createdAt: '2026-12-01T00:00:00Z',
+    updatedAt: '2026-12-01T00:00:00Z',
+    additions: 1,
+    deletions: 0,
+    changedFiles: 1,
+    reviewDecision: 'APPROVED',
+    headRefName: 'feature',
+    baseRefName: 'main',
+    isInMergeQueue: gh.inQueue,
+    author: { login: 'me' },
+    comments: { totalCount: 0 },
+    labels: { nodes: [] },
+    commits: { nodes: [{ commit: { statusCheckRollup: { state: gh.checksPassed ? 'SUCCESS' : 'PENDING' } } }] },
+  });
+}
+
 function detailResponse() {
   return {
     viewer: { login: 'me' },
     repository: {
-      pullRequest: {
-        number: 7,
-        title: 'Queue me',
-        state: gh.state,
-        isDraft: false,
-        url: 'https://github.com/acme/app/pull/7',
-        createdAt: '2026-12-01T00:00:00Z',
-        updatedAt: '2026-12-01T00:00:00Z',
-        additions: 1,
-        deletions: 0,
-        changedFiles: 1,
-        reviewDecision: 'APPROVED',
-        headRefName: 'feature',
-        baseRefName: 'main',
-        isInMergeQueue: gh.inQueue,
-        author: { login: 'me' },
-        comments: { totalCount: 0 },
-        labels: { nodes: [] },
+      pullRequest: served({
+        ...summary(),
         body: '',
         headRefOid: 'head',
         baseRefOid: 'base',
@@ -125,12 +159,37 @@ function detailResponse() {
             },
           ],
         },
-      },
+      }),
     },
   };
 }
 
 ghGraphql.mockImplementation(async (query, variables = {}) => {
+  const unknown = /isMergeQueueEnabled|isInMergeQueue|mergeQueueEntry|_MERGE_QUEUE_EVENT|MergeQueueEvent/.exec(query);
+  if (!gh.serverHasMergeQueues && unknown) {
+    throw new GithubError('unknown', `Field '${unknown[0]}' doesn't exist on type 'PullRequest'`);
+  }
+  if (query === MERGE_QUEUE_SCHEMA_QUERY) return schemaResponse() as never;
+  if (query === pullRequestListQuery(gh.serverHasMergeQueues)) {
+    return {
+      viewer: { login: 'me' },
+      repository: { pullRequests: { nodes: [summary()], pageInfo: { hasNextPage: false, endCursor: null } } },
+      reviewRequested: { nodes: [] },
+    } as never;
+  }
+  if (query === pullRequestFreshnessQuery(gh.serverHasMergeQueues)) {
+    return {
+      repository: {
+        pullRequest: served({
+          headRefOid: 'head',
+          updatedAt: '2026-12-01T00:00:00Z',
+          state: gh.state,
+          isDraft: false,
+          mergeQueueEntry: gh.inQueue ? { state: 'AWAITING_CHECKS' } : null,
+        }),
+      },
+    } as never;
+  }
   if (query === DEQUEUE_PULL_REQUEST_MUTATION) {
     expect(variables.id).toBe('PR_node7');
     gh.inQueue = false;
@@ -142,7 +201,7 @@ ghGraphql.mockImplementation(async (query, variables = {}) => {
     if (!gh.inQueue) gh.autoMerge = false;
     return {} as never;
   }
-  if (query === PULL_REQUEST_DETAIL_QUERY) return detailResponse() as never;
+  if (query === pullRequestDetailQuery(gh.serverHasMergeQueues)) return detailResponse() as never;
   if (query === MERGE_QUEUE_PLACE_QUERY) {
     return {
       repository: {
@@ -173,7 +232,7 @@ function ghMergeCalls(): string[][] {
   return runGh.mock.calls.map(([args]) => args);
 }
 
-beforeEach(async () => {
+async function addRepo(remote: string): Promise<void> {
   tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ouijit-merge-queue-'));
   repoDir = path.join(tmpDir, 'project');
   await fs.mkdir(repoDir, { recursive: true });
@@ -181,13 +240,17 @@ beforeEach(async () => {
   git('config', 'user.email', 'test@test.com');
   git('config', 'user.name', 'Test');
   git('commit', '--allow-empty', '-m', 'base');
-  git('remote', 'add', 'origin', 'git@github.com:acme/app.git');
+  git('remote', 'add', 'origin', remote);
   git('update-ref', prHeadRef(7), 'HEAD');
   git('update-ref', prBaseRef(7), 'HEAD');
   _resetCacheForTesting();
   await setGlobalSetting(experimentalStorageKey(repoDir), JSON.stringify({ github: true }));
+}
 
+beforeEach(async () => {
+  await addRepo('git@github.com:acme/app.git');
   gh = {
+    serverHasMergeQueues: true,
     queueEnabled: true,
     checksPassed: true,
     viewerIsAdmin: false,
@@ -258,4 +321,29 @@ test('without a merge queue, merging is as it was', async () => {
   expect(await mergePr(repoDir, 7, options)).toEqual({ success: true });
   expect(ghMergeCalls()).toEqual([['pr', 'merge', '7', '--repo', 'acme/app', '--rebase', '--delete-branch']]);
   expect(refsExist()).toBe(false);
+});
+
+test('a server without merge queues loads and merges pull requests as before', async () => {
+  // A different host, since what a server supports is remembered per host.
+  await fs.rm(tmpDir, { recursive: true, force: true });
+  await addRepo('git@ghe.acme.test:acme/app.git');
+  gh.serverHasMergeQueues = false;
+  gh.queueEnabled = false;
+  ghGraphql.mockClear();
+
+  const detail = await getPullRequest(repoDir, 7);
+  expect(detail.title).toBe('Queue me');
+  expect(detail.merge.queue).toBeNull();
+  expect(detail.inMergeQueue).toBe(false);
+  const inbox = await getInbox(repoDir);
+  expect([...inbox.mine, ...inbox.others].map((pr) => [pr.number, pr.inMergeQueue])).toEqual([[7, false]]);
+  expect((await getPullRequestFreshness(repoDir, 7)).queueEntryState).toBeNull();
+
+  const options = { via: 'direct', method: 'squash', deleteBranch: true, bypass: false } as const;
+  expect(await mergePr(repoDir, 7, options)).toEqual({ success: true });
+  expect(ghMergeCalls()).toEqual([['pr', 'merge', '7', '--repo', 'acme/app', '--squash', '--delete-branch']]);
+  expect(refsExist()).toBe(false);
+
+  const schemaAsks = ghGraphql.mock.calls.filter(([query]) => query === MERGE_QUEUE_SCHEMA_QUERY);
+  expect(schemaAsks).toHaveLength(1);
 });
