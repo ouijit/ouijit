@@ -1,0 +1,25 @@
+name: Deploy Website on Release
+
+# A release runs on its tag, and the github-pages environment only takes
+# deployments from main. So a stable release starts the deploy on main, which
+# also keeps an edit to an old release from deploying that tag's site. This
+# lives in its own workflow so a release run never joins the deploy's
+# concurrency group and can't cancel a deploy under way.
+on:
+  release:
+    types: [published, edited]
+
+permissions: {}
+
+jobs:
+  redeploy-from-main:
+    # A beta changes nothing on the site, so it deploys nothing.
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Start a deploy on main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run website.yml --repo "$GITHUB_REPOSITORY" --ref main

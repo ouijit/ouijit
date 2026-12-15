@@ -10,27 +10,31 @@ on:
       # a chance to forget), rebuild on any src/ change. Deploys are cheap.
       - 'src/**'
       - '.github/workflows/website.yml'
-  release:
-    types: [published, edited]
+  # A stable release starts this too, from website-release.yml.
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
 
 jobs:
   deploy:
+    concurrency:
+      group: pages
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.retry.outputs.page_url || steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
+      # Always main as it is now, not the commit that started the run, so the
+      # run that finishes last can't put an older site up.
       - uses: actions/checkout@v4
+        with:
+          ref: main
 
       - uses: actions/setup-node@v4
         with:
@@ -54,5 +58,17 @@ jobs:
         with:
           path: website/dist
 
+      # Pages sometimes can't see the artifact in the second after it uploads
+      # ("No artifacts named github-pages were found"). Try once more before
+      # calling the deploy failed.
       - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - name: Wait before retrying the deploy
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+
+      - id: retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
