@@ -820,8 +820,8 @@ function githubSearch(
   for (const key of filters) {
     const value = r.query.get(key);
     if (value == null) continue;
-    if (!FILTER_PATTERNS[key].test(value)) {
-      throw new HttpError(400, `--${key} ${JSON.stringify(value)} is not a ${FILTER_NOUNS[key]}`);
+    if (!FILTERS[key].pattern.test(value)) {
+      throw new HttpError(400, `--${key} ${JSON.stringify(value)} is not a ${FILTERS[key].noun}`);
     }
     search[key] = value;
   }
@@ -832,18 +832,10 @@ function githubSearch(
   return search;
 }
 
-const LOGIN = /^@?[\w.\-/[\]]+$/;
-const BRANCH = /^[^\s"()\\]+$/;
-const FILTER_PATTERNS = { author: LOGIN, assignee: LOGIN, base: BRANCH, head: BRANCH };
+const LOGIN = { pattern: /^@?[\w.\-/[\]]+$/, noun: 'GitHub login or @me' };
+const BRANCH = { pattern: /^[^\s"()\\]+$/, noun: 'branch name' };
+const FILTERS = { author: LOGIN, assignee: LOGIN, base: BRANCH, head: BRANCH };
 
-const FILTER_NOUNS = {
-  author: 'GitHub login or @me',
-  assignee: 'GitHub login or @me',
-  base: 'branch name',
-  head: 'branch name',
-};
-
-/** What a Linear read answers when the project has a key but no team or label chosen. */
 const NO_LINEAR_SCOPE =
   "This project isn't linked to a Linear team or label yet. Choose one in its Issues panel, or use Linear's own CLI or MCP server.";
 

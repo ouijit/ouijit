@@ -1,13 +1,8 @@
-/**
- * Searching a tracker, as the CLI and the palette ask it: one result of up to
- * `limit` rows, fetched a page at a time. Runtime leaf.
- */
+/** Searching a tracker: one result of up to `limit` rows, fetched a page at a time. Runtime leaf. */
 
 export const SEARCH_DEFAULT_LIMIT = 30;
 /** GitHub's search returns at most the first thousand matches of a query. */
 export const SEARCH_MAX_LIMIT = 1000;
-/** A hundred pull requests with their check rollups is past what GitHub answers before it times out. */
-const PAGE_SIZE = 50;
 
 /** `total` counts every match, or is null where the tracker can't say; `truncated` says there were more than came back. */
 export interface SearchResults<T> {
@@ -37,11 +32,12 @@ export async function collectPages<N>(
   limit: number,
   key: (node: N) => string | number,
   page: (first: number, after: string | undefined) => Promise<SearchPage<N>>,
+  pageSize = 100,
 ): Promise<SearchPage<N>> {
   const nodes = new Map<string | number, N>();
   let current: SearchPage<N> | null = null;
   do {
-    current = await page(Math.min(limit - nodes.size, PAGE_SIZE), current?.next ?? undefined);
+    current = await page(Math.min(limit - nodes.size, pageSize), current?.next ?? undefined);
     for (const node of current.nodes) if (!nodes.has(key(node))) nodes.set(key(node), node);
   } while (current.next && nodes.size < limit);
   return { nodes: [...nodes.values()].slice(0, limit), total: current.total, next: current.next };

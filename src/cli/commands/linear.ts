@@ -8,7 +8,7 @@
  */
 
 import type { Command } from 'commander';
-import { get, post, del, projectQuery } from '../api';
+import { get, post, del } from '../api';
 import { printJson, readBody } from '../output';
 import { limitOption, noteCapped, printSearch } from '../search';
 
@@ -31,7 +31,7 @@ Examples:
     .action(async () => {
       const project = await requireProject();
       const groups = await get<{ next?: Record<string, string | null> } | null>(
-        `/api/linear/issues${projectQuery(project)}`,
+        `/api/linear/issues?project=${encodeURIComponent(project)}`,
       );
       printJson(groups);
       const capped = Object.entries(groups?.next ?? {})

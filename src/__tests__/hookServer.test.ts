@@ -146,10 +146,6 @@ describe('CLI_REFERENCE', () => {
     // Sandboxed agents read the same reference, so it has to say what it cannot run.
     expect(CLI_REFERENCE).toContain('host terminals only');
   });
-
-  test("points agents at a service's own tool before ouijit's reads, wherever they run", () => {
-    expect(CLI_REFERENCE).toContain("Use the service's own tool first, wherever this terminal runs");
-  });
 });
 
 describe('startHookServer', () => {

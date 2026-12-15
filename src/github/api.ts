@@ -521,6 +521,9 @@ async function orNotFound<T>(lookup: Promise<T>): Promise<T | null> {
   }
 }
 
+/** A hundred pull requests with their check rollups is past what GitHub answers before it times out. */
+const PR_PAGE_SIZE = 50;
+
 /** Pull requests matching `search`, the one it names by number first. */
 export async function searchPullRequests(
   identity: RepoIdentity,
@@ -531,15 +534,22 @@ export async function searchPullRequests(
   const mergeQueue = await hasMergeQueue(identity);
   let viewer = '';
   const [found, byNumber] = await Promise.all([
-    collectSearch<RawSummary>(identity, 'pr', search, limit, async (variables) => {
-      const data = await ghGraphql<SearchData<RawSummary> & { viewer: { login: string } }>(
-        pullRequestSearchQuery(mergeQueue),
-        variables,
-        { identity },
-      );
-      viewer = data.viewer.login;
-      return data;
-    }),
+    collectSearch<RawSummary>(
+      identity,
+      'pr',
+      search,
+      limit,
+      async (variables) => {
+        const data = await ghGraphql<SearchData<RawSummary> & { viewer: { login: string } }>(
+          pullRequestSearchQuery(mergeQueue),
+          variables,
+          { identity },
+        );
+        viewer = data.viewer.login;
+        return data;
+      },
+      PR_PAGE_SIZE,
+    ),
     number == null
       ? null
       : orNotFound(
@@ -561,9 +571,9 @@ export async function searchIssues(
 ): Promise<SearchResults<GithubIssueRow>> {
   const number = exactNumber(search);
   const [found, byNumber] = await Promise.all([
-    collectSearch<RawIssue>(identity, 'issue', search, limit, async (variables) => {
-      return ghGraphql<SearchData<RawIssue>>(ISSUE_SEARCH_QUERY, variables, { identity });
-    }),
+    collectSearch<RawIssue>(identity, 'issue', search, limit, (variables) =>
+      ghGraphql<SearchData<RawIssue>>(ISSUE_SEARCH_QUERY, variables, { identity }),
+    ),
     number == null
       ? null
       : orNotFound(
@@ -631,6 +641,7 @@ async function collectSearch<R extends { number: number }>(
   search: GithubSearch,
   limit: number,
   fetch: (variables: Record<string, string | number>) => Promise<SearchData<R>>,
+  pageSize?: number,
 ): Promise<SearchPage<R>> {
   const variables = { owner: identity.owner, repo: identity.repo, search: searchQuery(identity, kind, search) };
   return collectPages(
@@ -653,6 +664,7 @@ async function collectSearch<R extends { number: number }>(
         next: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null,
       };
     },
+    pageSize,
   );
 }
 

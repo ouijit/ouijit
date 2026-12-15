@@ -126,7 +126,12 @@ function isGhAuthenticated(recheck: boolean): Promise<boolean> {
 
 export async function getAvailability(projectPath: string, recheck = false): Promise<GithubAvailability> {
   if (!(await isGithubEnabled(projectPath))) {
-    return { available: false, reason: 'flag-off' };
+    return {
+      available: false,
+      reason: 'flag-off',
+      message:
+        "GitHub isn't turned on for this project in Ouijit. Turn it on in Project Settings, under Experimental, or use gh.",
+    };
   }
 
   // A recheck re-probes everything that is otherwise cached for the life of the
@@ -238,10 +243,7 @@ async function requireIdentity(projectPath: string): Promise<RepoIdentity> {
   if (!availability.available || !availability.identity) {
     throw new GithubError(
       availability.reason === 'gh-unauthenticated' ? 'unauthorized' : 'unknown',
-      availability.message ??
-        (availability.reason === 'flag-off'
-          ? "GitHub isn't turned on for this project in Ouijit. Turn it on in Project Settings, under Experimental, or use gh."
-          : 'GitHub is not available for this project'),
+      availability.message ?? 'GitHub is not available for this project',
     );
   }
   return availability.identity;
