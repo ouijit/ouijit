@@ -279,6 +279,11 @@ ouijit script delete &lt;id&gt;</code></pre>
     Inspect <a href="/docs/pull-requests/">pull requests</a> and stage review drafts. Drafts stay local until
     the user sends the review from the app.
   </p>
+  <p>
+    Agents use the service's own tool first, wherever they run: <code>gh</code> for GitHub, Linear's CLI or MCP
+    server for Linear. The <code>ouijit pr</code> and <code>ouijit linear</code> reads cover what only Ouijit
+    knows, such as the task's linked pull request, and are the fallback when that tool is missing or fails.
+  </p>
   <pre class="glass-bevel"><code>ouijit pr list                                # open PRs, grouped review/yours/others
 ouijit pr view 42                             # one PR with threads, timeline, checks
 ouijit pr link 42 --task 5                    # link a PR to a task

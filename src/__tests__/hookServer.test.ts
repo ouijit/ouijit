@@ -146,10 +146,6 @@ describe('CLI_REFERENCE', () => {
     // Sandboxed agents read the same reference, so it has to say what it cannot run.
     expect(CLI_REFERENCE).toContain('host terminals only');
   });
-
-  test('documents the ouijit CLI and no other tool', () => {
-    expect(CLI_REFERENCE).not.toMatch(/\bgh\b/);
-  });
 });
 
 describe('startHookServer', () => {
