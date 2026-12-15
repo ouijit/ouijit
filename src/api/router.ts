@@ -74,7 +74,7 @@ import { beginTask, setTaskStatusWithHooks, getTasksWithWorkspaces, getTaskWithW
 import {
   getPullRequest as getGithubPullRequest,
   getIssue as getGithubIssue,
-  searchPullRequests as searchGithubPullRequests,
+  findPullRequests,
   searchIssues as searchGithubIssues,
   linkTaskToPr as linkGithubTaskToPr,
   linkTaskToIssue as linkGithubTaskToIssue,
@@ -95,7 +95,7 @@ import {
   linkTaskToIssue as linkTaskToLinearIssue,
   resolveIssueId as resolveLinearIssueId,
 } from '../linear/service';
-import { SEARCH_MAX_LIMIT } from '../issues/types';
+import { SEARCH_MAX_LIMIT } from '../issues/search';
 import type { GithubSearch } from '../github/types';
 import { getProjectList } from '../projectList';
 import { generateId } from '../utils/ids';
@@ -796,32 +796,48 @@ function searchLimit(r: ParsedRequest): number | undefined {
   return limit;
 }
 
-/** A login or label that could end its search qualifier is refused rather than read as more search terms. */
+/**
+ * A login, label or branch that could end its search qualifier is refused
+ * rather than read as more search terms, and search text cannot leave the
+ * project's repository.
+ */
 function githubSearch(
   r: ParsedRequest,
   states: Array<NonNullable<GithubSearch['state']>>,
-  people: Array<'author' | 'assignee'>,
+  filters: Array<'author' | 'assignee' | 'label' | 'base' | 'head'>,
 ): GithubSearch {
-  const search: GithubSearch = { text: r.query.get('q') ?? undefined };
+  const text = r.query.get('q') ?? undefined;
+  if (text && /\b(repo|org|user|owner)\s*:/i.test(text)) {
+    throw new HttpError(400, "Search stays in this project's repository: leave out repo:, org: and user:");
+  }
+  const search: GithubSearch = { text };
   const state = r.query.get('state');
   if (state != null) {
     const known = states.find((s) => s === state);
-    if (!known) throw new HttpError(400, `state must be one of ${states.join(', ')}`);
+    if (!known) throw new HttpError(400, `--state must be one of ${states.join(', ')}`);
     search.state = known;
   }
-  for (const key of people) {
-    const login = r.query.get(key);
-    if (login == null) continue;
-    if (!/^@?[\w.\-/[\]]+$/.test(login)) throw new HttpError(400, `${key} must be a GitHub login or @me`);
-    search[key] = login;
-  }
-  const label = r.query.get('label');
-  if (label != null) {
-    if (label.includes('"')) throw new HttpError(400, 'label cannot contain a double quote');
-    search.label = label;
+  for (const key of filters) {
+    const value = r.query.get(key);
+    if (value == null) continue;
+    const valid = key === 'label' ? !value.includes('"') : /^@?[\w.\-/[\]]+$/.test(value);
+    if (!valid) throw new HttpError(400, `--${key} ${JSON.stringify(value)} is not a ${FILTER_NOUNS[key]}`);
+    search[key] = value;
   }
   return search;
 }
+
+const FILTER_NOUNS = {
+  author: 'GitHub login or @me',
+  assignee: 'GitHub login or @me',
+  label: 'label name without double quotes',
+  base: 'branch name',
+  head: 'branch name',
+};
+
+/** What a Linear read answers when the project has a key but no team or label chosen. */
+const NO_LINEAR_SCOPE =
+  "This project isn't linked to a Linear team or label yet. Choose one in its Issues panel, or use Linear's own CLI or MCP server.";
 
 /** A Linear issue id or identifier — `ENG-123` reads either way. */
 function issueId(r: ParsedRequest): string {
@@ -2048,12 +2064,12 @@ const routes: Route[] = [
     'GET',
     'pulls',
     async (r) => {
-      const search = githubSearch(r, ['open', 'closed', 'merged', 'all'], ['author']);
-      const { items, total, truncated } = await searchGithubPullRequests(
-        requireProject(r.query),
-        search,
-        searchLimit(r),
+      const search = githubSearch(
+        r,
+        ['open', 'closed', 'merged', 'all'],
+        ['author', 'assignee', 'label', 'base', 'head'],
       );
+      const { items, total, truncated } = await findPullRequests(requireProject(r.query), search, searchLimit(r));
       return { total, truncated, pullRequests: items };
     },
     false,
@@ -2082,7 +2098,7 @@ const routes: Route[] = [
     'GET',
     'issues',
     async (r) => {
-      const search = githubSearch(r, ['open', 'closed', 'all'], ['author', 'assignee']);
+      const search = githubSearch(r, ['open', 'closed', 'all'], ['author', 'assignee', 'label']);
       const { items, total, truncated } = await searchGithubIssues(requireProject(r.query), search, searchLimit(r));
       return { total, truncated, issues: items };
     },
@@ -2195,7 +2211,17 @@ const routes: Route[] = [
   // Reads are sandbox-reachable and the key never crosses: the main process
   // holds it, and what comes back is issues. Writes to Linear itself are not
   // here at all — an agent stages a comment and a person sends it.
-  route('GET', 'linear/issues', (r) => getLinearIssues(requireProject(r.query)), false, READ),
+  route(
+    'GET',
+    'linear/issues',
+    async (r) => {
+      const groups = await getLinearIssues(requireProject(r.query));
+      if (!groups) throw new HttpError(400, NO_LINEAR_SCOPE);
+      return groups;
+    },
+    false,
+    READ,
+  ),
 
   route('GET', 'linear/issues/:id', (r) => getLinearIssue(requireProject(r.query), issueId(r)), false, READ),
 
@@ -2204,9 +2230,10 @@ const routes: Route[] = [
     'linear/search',
     async (r) => {
       const term = r.query.get('q')?.trim();
-      if (!term) throw new HttpError(400, 'Missing ?q= search term');
-      const { items, total, truncated } = await searchLinearIssues(requireProject(r.query), term, searchLimit(r));
-      return { total, truncated, issues: items };
+      if (!term) throw new HttpError(400, 'Give a search term: ouijit linear search "<term>"');
+      const found = await searchLinearIssues(requireProject(r.query), term, searchLimit(r));
+      if (!found) throw new HttpError(400, NO_LINEAR_SCOPE);
+      return { total: found.total, truncated: found.truncated, issues: found.items };
     },
     false,
     READ,

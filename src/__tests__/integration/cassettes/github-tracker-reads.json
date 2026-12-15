@@ -611,7 +611,7 @@
     }
   },
   {
-    "query": "62f948fac832816c",
+    "query": "090ee48a02e5e821",
     "variables": {
       "search": "repo:ouijit/ouijit is:pr is:open sort:updated-desc",
       "first": 30
@@ -624,20 +624,24 @@
       "search": {
         "issueCount": 7,
         "pageInfo": {
-          "hasNextPage": false
+          "hasNextPage": false,
+          "endCursor": "Y3Vyc29yOjc="
         },
         "nodes": [
           {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
             "number": 376,
             "title": "Stop website deploys failing on releases and on a missed artifact",
             "state": "OPEN",
             "isDraft": false,
             "url": "https://github.com/ouijit/ouijit/pull/376",
             "createdAt": "2026-12-15T16:25:04Z",
-            "updatedAt": "2026-12-15T16:25:04Z",
-            "additions": 32,
-            "deletions": 3,
-            "changedFiles": 1,
+            "updatedAt": "2026-12-15T16:39:44Z",
+            "additions": 50,
+            "deletions": 9,
+            "changedFiles": 2,
             "reviewDecision": "REVIEW_REQUIRED",
             "headRefName": "fix-website-deploy-failures",
             "baseRefName": "main",
@@ -657,7 +661,7 @@
                 {
                   "commit": {
                     "statusCheckRollup": {
-                      "state": "FAILURE"
+                      "state": "SUCCESS"
                     }
                   }
                 }
@@ -665,6 +669,9 @@
             }
           },
           {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
             "number": 367,
             "title": "Run sessions in ouid, a background server, so they outlive the app",
             "state": "OPEN",
@@ -702,6 +709,9 @@
             }
           },
           {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
             "number": 372,
             "title": "Install and update Ouijit on Linux with one line, built for older glibc",
             "state": "OPEN",
@@ -739,6 +749,9 @@
             }
           },
           {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
             "number": 366,
             "title": "Allow native dependencies' install scripts under npm 12",
             "state": "OPEN",
@@ -776,6 +789,9 @@
             }
           },
           {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
             "number": 363,
             "title": "Bump vulnerable dependencies flagged by Dependabot and npm audit",
             "state": "OPEN",
@@ -813,6 +829,9 @@
             }
           },
           {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
             "number": 351,
             "title": "Homebrew tap for one-command install",
             "state": "OPEN",
@@ -850,6 +869,9 @@
             }
           },
           {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
             "number": 337,
             "title": "Add automations",
             "state": "OPEN",
@@ -891,7 +913,7 @@
     }
   },
   {
-    "query": "62f948fac832816c",
+    "query": "090ee48a02e5e821",
     "variables": {
       "search": "repo:ouijit/ouijit is:pr is:merged author:sbysb sort:updated-desc",
       "first": 3
@@ -904,10 +926,14 @@
       "search": {
         "issueCount": 7,
         "pageInfo": {
-          "hasNextPage": true
+          "hasNextPage": true,
+          "endCursor": "Y3Vyc29yOjM="
         },
         "nodes": [
           {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
             "number": 365,
             "title": "Give a zsh startup command the terminal under powerlevel10k's instant prompt",
             "state": "MERGED",
@@ -945,6 +971,9 @@
             }
           },
           {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
             "number": 297,
             "title": "Add a custom sandbox backend that runs a project-supplied launcher",
             "state": "MERGED",
@@ -982,6 +1011,9 @@
             }
           },
           {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
             "number": 64,
             "title": "Fix npm version failing when tag matches package.json",
             "state": "MERGED",
@@ -1021,10 +1053,10 @@
     }
   },
   {
-    "query": "62f948fac832816c",
+    "query": "090ee48a02e5e821",
     "variables": {
-      "search": "repo:ouijit/ouijit is:pr 365 sort:updated-desc",
-      "first": 30
+      "search": "repo:ouijit/ouijit is:pr sort:updated-desc",
+      "first": 50
     },
     "response": {
       "viewer": {
@@ -1032,12 +1064,416 @@
         "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
       },
       "search": {
-        "issueCount": 1,
+        "issueCount": 346,
         "pageInfo": {
-          "hasNextPage": false
+          "hasNextPage": true,
+          "endCursor": "Y3Vyc29yOjUw"
         },
         "nodes": [
           {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 376,
+            "title": "Stop website deploys failing on releases and on a missed artifact",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/376",
+            "createdAt": "2026-12-15T16:25:04Z",
+            "updatedAt": "2026-12-15T16:39:44Z",
+            "additions": 50,
+            "deletions": 9,
+            "changedFiles": 2,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fix-website-deploy-failures",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 374,
+            "title": "Let a project's icon be an image you set",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/374",
+            "createdAt": "2026-12-15T04:54:23Z",
+            "updatedAt": "2026-12-15T15:20:09Z",
+            "additions": 942,
+            "deletions": 226,
+            "changedFiles": 33,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "custom-project-icons-set-your-own-image-669",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 375,
+            "title": "Merge through a base branch's merge queue",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/375",
+            "createdAt": "2026-12-15T05:17:22Z",
+            "updatedAt": "2026-12-15T15:17:53Z",
+            "additions": 1029,
+            "deletions": 125,
+            "changedFiles": 20,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "merge-button-support-repositories-with-a-merge-queue-368-671",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 373,
+            "title": "Readable letters on project icons",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/373",
+            "createdAt": "2026-12-15T04:33:32Z",
+            "updatedAt": "2026-12-15T04:43:07Z",
+            "additions": 68,
+            "deletions": 16,
+            "changedFiles": 8,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "project-avatars-letter-color-that-contrasts-with-the-background-670",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 367,
+            "title": "Run sessions in ouid, a background server, so they outlive the app",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/367",
+            "createdAt": "2026-12-09T04:40:55Z",
+            "updatedAt": "2026-12-15T04:08:05Z",
+            "additions": 20664,
+            "deletions": 3763,
+            "changedFiles": 309,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "ouid-background-server-for-persistent-sessions-660",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 371,
+            "title": "Website: move the whole site onto the tiles design",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/371",
+            "createdAt": "2026-12-14T02:34:10Z",
+            "updatedAt": "2026-12-14T23:28:12Z",
+            "additions": 6322,
+            "deletions": 7686,
+            "changedFiles": 151,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "website-concept-tile-layout-661",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 372,
+            "title": "Install and update Ouijit on Linux with one line, built for older glibc",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/372",
+            "createdAt": "2026-12-14T04:45:23Z",
+            "updatedAt": "2026-12-14T04:45:23Z",
+            "additions": 1112,
+            "deletions": 32,
+            "changedFiles": 19,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "linux-install-update",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "sbysb",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/89168270?u=ba2a7889329953b7ffdbc3c86173591004e9b554&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "FAILURE"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 370,
+            "title": "Move PR media out of main onto a pr-assets branch",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/370",
+            "createdAt": "2026-12-13T03:01:18Z",
+            "updatedAt": "2026-12-13T03:08:54Z",
+            "additions": 56,
+            "deletions": 0,
+            "changedFiles": 16,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "remove-pr-assets-from-main-668",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 364,
+            "title": "Keep what's folded in a worktree's diff",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/364",
+            "createdAt": "2026-12-04T19:59:16Z",
+            "updatedAt": "2026-12-13T02:13:40Z",
+            "additions": 626,
+            "deletions": 81,
+            "changedFiles": 28,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fix-diff-viewed-marks-657",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 369,
+            "title": "Add chat orchestration",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/369",
+            "createdAt": "2026-12-12T19:47:43Z",
+            "updatedAt": "2026-12-13T00:03:20Z",
+            "additions": 72778,
+            "deletions": 8326,
+            "changedFiles": 641,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "chat-605",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
             "number": 365,
             "title": "Give a zsh startup command the terminal under powerlevel10k's instant prompt",
             "state": "MERGED",
@@ -1055,6 +1491,1989 @@
             "author": {
               "login": "sbysb",
               "avatarUrl": "https://avatars.githubusercontent.com/u/89168270?u=ba2a7889329953b7ffdbc3c86173591004e9b554&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 366,
+            "title": "Allow native dependencies' install scripts under npm 12",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/366",
+            "createdAt": "2026-12-05T22:45:03Z",
+            "updatedAt": "2026-12-05T22:47:23Z",
+            "additions": 9,
+            "deletions": 0,
+            "changedFiles": 1,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "allow-install-scripts",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "sbysb",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/89168270?u=ba2a7889329953b7ffdbc3c86173591004e9b554&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 360,
+            "title": "Move deleted tasks and Chat conversations to a trash",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/360",
+            "createdAt": "2026-12-02T00:45:03Z",
+            "updatedAt": "2026-12-04T02:53:30Z",
+            "additions": 1572,
+            "deletions": 363,
+            "changedFiles": 57,
+            "reviewDecision": null,
+            "headRefName": "trash-everywhere-confirm-soft-delete-restore-and-undo-for-tasks-and-chats-636",
+            "baseRefName": "chat-605",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "FAILURE"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 363,
+            "title": "Bump vulnerable dependencies flagged by Dependabot and npm audit",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/363",
+            "createdAt": "2026-12-04T02:10:55Z",
+            "updatedAt": "2026-12-04T02:21:14Z",
+            "additions": 393,
+            "deletions": 798,
+            "changedFiles": 4,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fix-dependabot-alerts-tar-minimatch-glob-astro-656",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 362,
+            "title": "Hand e2e drivers the API only once the renderer is listening",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/362",
+            "createdAt": "2026-12-03T16:19:25Z",
+            "updatedAt": "2026-12-03T16:22:35Z",
+            "additions": 18,
+            "deletions": 6,
+            "changedFiles": 6,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fix-smoke-test-655",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 361,
+            "title": "Pass codex subcommands through the wrapper untouched",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/361",
+            "createdAt": "2026-12-03T15:29:10Z",
+            "updatedAt": "2026-12-03T15:38:41Z",
+            "additions": 44,
+            "deletions": 0,
+            "changedFiles": 2,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fix-custom-sandbox-codex-bug-654",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 355,
+            "title": "Smoke test the packaged app before publishing a release",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/355",
+            "createdAt": "2026-11-27T00:45:30Z",
+            "updatedAt": "2026-11-27T02:13:52Z",
+            "additions": 314,
+            "deletions": 19,
+            "changedFiles": 5,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "smoke-test-the-packaged-app-in-releases-646",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 358,
+            "title": "Add a stub agent and an end-to-end task test",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/358",
+            "createdAt": "2026-11-27T01:04:37Z",
+            "updatedAt": "2026-11-27T01:55:20Z",
+            "additions": 191,
+            "deletions": 4,
+            "changedFiles": 5,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "stub-agent-and-an-end-to-end-task-test-647",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 357,
+            "title": "Run e2e in the background and skip unchanged e2e builds",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/357",
+            "createdAt": "2026-11-27T00:53:29Z",
+            "updatedAt": "2026-11-27T01:48:52Z",
+            "additions": 103,
+            "deletions": 3,
+            "changedFiles": 4,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "background-e2e-launch-and-cached-e2e-build-643",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 359,
+            "title": "Keep e2e and capture worktrees out of the real ~/Ouijit/worktrees",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/359",
+            "createdAt": "2026-11-27T01:19:47Z",
+            "updatedAt": "2026-11-27T01:47:45Z",
+            "additions": 63,
+            "deletions": 4,
+            "changedFiles": 6,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "keep-e2e-and-test-worktrees-out-of-the-real-ouijitworktrees-649",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 353,
+            "title": "Run integration and e2e tests in CI",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/353",
+            "createdAt": "2026-11-27T00:34:48Z",
+            "updatedAt": "2026-11-27T01:34:56Z",
+            "additions": 35,
+            "deletions": 7,
+            "changedFiles": 3,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "run-integration-and-e2e-tests-in-ci-644",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 354,
+            "title": "Keep tests away from real agent CLIs and real config",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/354",
+            "createdAt": "2026-11-27T00:37:46Z",
+            "updatedAt": "2026-11-27T01:34:15Z",
+            "additions": 63,
+            "deletions": 10,
+            "changedFiles": 4,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "block-real-agent-clis-in-tests-645",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 356,
+            "title": "Write the app log as one JSON line per entry",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/356",
+            "createdAt": "2026-11-27T00:52:13Z",
+            "updatedAt": "2026-11-27T01:33:58Z",
+            "additions": 52,
+            "deletions": 104,
+            "changedFiles": 4,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fix-garbled-characters-in-the-app-log-file-648",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 352,
+            "title": "Fix and apply import cycle linting",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/352",
+            "createdAt": "2026-11-26T20:18:22Z",
+            "updatedAt": "2026-11-26T23:37:44Z",
+            "additions": 881,
+            "deletions": 378,
+            "changedFiles": 56,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "lint-eliminate-circular-dependencies-and-enforce-it-in-ci-642",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 351,
+            "title": "Homebrew tap for one-command install",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/351",
+            "createdAt": "2026-11-26T07:03:21Z",
+            "updatedAt": "2026-11-26T07:03:21Z",
+            "additions": 126,
+            "deletions": 0,
+            "changedFiles": 4,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "homebrew-cask-for-one-command-install-637",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 350,
+            "title": "Update bundled nono to 0.82.0",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/350",
+            "createdAt": "2026-11-22T22:16:00Z",
+            "updatedAt": "2026-11-22T22:54:57Z",
+            "additions": 2,
+            "deletions": 2,
+            "changedFiles": 2,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "update-bundled-nono-to-0820-628",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 349,
+            "title": "List several waiting asks down the side of their terminal's dialog",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/349",
+            "createdAt": "2026-11-21T15:47:47Z",
+            "updatedAt": "2026-11-21T16:02:24Z",
+            "additions": 129,
+            "deletions": 23,
+            "changedFiles": 2,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "per-terminal-waiting-list",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 348,
+            "title": "Open panels split with the terminal by default",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/348",
+            "createdAt": "2026-11-21T00:13:13Z",
+            "updatedAt": "2026-11-21T00:17:11Z",
+            "additions": 3,
+            "deletions": 3,
+            "changedFiles": 3,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "panels-should-initially-open-as-split-625",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 347,
+            "title": "Show agent asks over their own card instead of a title bar queue",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/347",
+            "createdAt": "2026-11-20T21:30:25Z",
+            "updatedAt": "2026-11-20T22:25:36Z",
+            "additions": 428,
+            "deletions": 440,
+            "changedFiles": 18,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fix-asks-624",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 346,
+            "title": "Don't open file:// links from another machine as local files",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/346",
+            "createdAt": "2026-11-20T01:55:46Z",
+            "updatedAt": "2026-11-20T02:14:10Z",
+            "additions": 19,
+            "deletions": 1,
+            "changedFiles": 7,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fix-ouijit-links-in-remotessh-shell-623",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 345,
+            "title": "Simplify the hook dialog in the waiting queue",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/345",
+            "createdAt": "2026-11-20T00:11:52Z",
+            "updatedAt": "2026-11-20T00:17:47Z",
+            "additions": 59,
+            "deletions": 26,
+            "changedFiles": 2,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "simplify-the-hook-dialog-in-the-waiting-queue-620",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 344,
+            "title": "Open OSC 8 hyperlinks clicked in a terminal",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/344",
+            "createdAt": "2026-11-19T23:49:27Z",
+            "updatedAt": "2026-11-20T00:05:57Z",
+            "additions": 83,
+            "deletions": 7,
+            "changedFiles": 3,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "handle-osc-8-hyperlinks-in-the-terminal-621",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 343,
+            "title": "Default the CLI's project to the calling terminal's project",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/343",
+            "createdAt": "2026-11-19T23:49:15Z",
+            "updatedAt": "2026-11-20T00:05:30Z",
+            "additions": 140,
+            "deletions": 171,
+            "changedFiles": 24,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "default-the-clis-project-to-the-calling-terminals-project-not-the-shells-repo-622",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 342,
+            "title": "Name ouijit links after the terminal's project, not the shell's repo",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/342",
+            "createdAt": "2026-11-19T01:42:34Z",
+            "updatedAt": "2026-11-19T05:43:53Z",
+            "additions": 119,
+            "deletions": 85,
+            "changedFiles": 5,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fix-ouijit-link-using-the-shells-repo-instead-of-the-terminals-project-341-619",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 340,
+            "title": "Drop NaN mouse reports when a link swaps the terminal out mid-click",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/340",
+            "createdAt": "2026-11-15T17:32:27Z",
+            "updatedAt": "2026-11-15T17:36:00Z",
+            "additions": 28,
+            "deletions": 2,
+            "changedFiles": 3,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fix-unknown-bug-618",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 339,
+            "title": "Website: publish the agent chat post, with link previews and a new favicon",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/339",
+            "createdAt": "2026-11-14T01:04:23Z",
+            "updatedAt": "2026-11-14T01:11:57Z",
+            "additions": 474,
+            "deletions": 51,
+            "changedFiles": 13,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "publish-agent-chat-post",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 338,
+            "title": "Website: add a Writing section with two draft posts",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/338",
+            "createdAt": "2026-11-11T23:13:08Z",
+            "updatedAt": "2026-11-14T01:04:03Z",
+            "additions": 2822,
+            "deletions": 19,
+            "changedFiles": 31,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "add-first-essaypostarticlewhatever-607",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 336,
+            "title": "Chore: update dependency majors",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/336",
+            "createdAt": "2026-11-10T05:10:03Z",
+            "updatedAt": "2026-11-11T16:02:51Z",
+            "additions": 6294,
+            "deletions": 9395,
+            "changedFiles": 46,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "update-dependencies-610",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 337,
+            "title": "Add automations",
+            "state": "OPEN",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/337",
+            "createdAt": "2026-11-10T15:17:55Z",
+            "updatedAt": "2026-11-10T15:17:55Z",
+            "additions": 2705,
+            "deletions": 16,
+            "changedFiles": 38,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "scheduled-tasks-609",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 335,
+            "title": "Plan scheduled tasks",
+            "state": "CLOSED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/335",
+            "createdAt": "2026-11-10T02:57:21Z",
+            "updatedAt": "2026-11-10T03:44:22Z",
+            "additions": 80,
+            "deletions": 0,
+            "changedFiles": 1,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "scheduled-tasks-609",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 334,
+            "title": "Render local images in markdown panels",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/334",
+            "createdAt": "2026-11-10T01:46:23Z",
+            "updatedAt": "2026-11-10T02:06:18Z",
+            "additions": 183,
+            "deletions": 32,
+            "changedFiles": 13,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "render-images-in-markdown-608",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 333,
+            "title": "Website: paint the root canvas so overscroll matches the page",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/333",
+            "createdAt": "2026-11-08T23:10:14Z",
+            "updatedAt": "2026-11-08T23:17:29Z",
+            "additions": 3,
+            "deletions": 0,
+            "changedFiles": 1,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "website-overscroll-bg",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 332,
+            "title": "Drop 'alone' from the About page",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/332",
+            "createdAt": "2026-11-08T22:51:13Z",
+            "updatedAt": "2026-11-08T22:53:05Z",
+            "additions": 2,
+            "deletions": 2,
+            "changedFiles": 1,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "about-drop-alone",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 331,
+            "title": "Fix the README's hook count and CLI example, and say what the agent wrappers do",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/331",
+            "createdAt": "2026-11-08T21:37:44Z",
+            "updatedAt": "2026-11-08T22:51:26Z",
+            "additions": 50,
+            "deletions": 52,
+            "changedFiles": 2,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "readme-after-1-11",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 323,
+            "title": "Redesign the app around one terminal model and a project sidebar",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/323",
+            "createdAt": "2026-10-18T18:20:14Z",
+            "updatedAt": "2026-11-08T20:53:48Z",
+            "additions": 17170,
+            "deletions": 8390,
+            "changedFiles": 370,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "one-terminal-model-for-home-and-project-views-597",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 328,
+            "title": "Keep tags on terminals, not tasks",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/328",
+            "createdAt": "2026-10-19T05:27:26Z",
+            "updatedAt": "2026-10-20T00:07:59Z",
+            "additions": 423,
+            "deletions": 655,
+            "changedFiles": 31,
+            "reviewDecision": null,
+            "headRefName": "terminal-tags-604",
+            "baseRefName": "one-terminal-model-for-home-and-project-views-597",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 329,
+            "title": "Sidebar navigation in place of home and project views",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/329",
+            "createdAt": "2026-10-19T05:51:11Z",
+            "updatedAt": "2026-10-20T00:07:59Z",
+            "additions": 3834,
+            "deletions": 3762,
+            "changedFiles": 120,
+            "reviewDecision": null,
+            "headRefName": "sidebar-navigation-603",
+            "baseRefName": "one-terminal-model-for-home-and-project-views-597",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 327,
+            "title": "Stamp when a terminal's status changed and when it was last viewed",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/327",
+            "createdAt": "2026-10-18T19:59:59Z",
+            "updatedAt": "2026-10-18T21:47:29Z",
+            "additions": 295,
+            "deletions": 134,
+            "changedFiles": 33,
+            "reviewDecision": null,
+            "headRefName": "terminal-status-timestamps-and-unread-598",
+            "baseRefName": "one-terminal-model-for-home-and-project-views-597",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 324,
+            "title": "Keep the capture build apart from the e2e build",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/324",
+            "createdAt": "2026-10-18T19:50:55Z",
+            "updatedAt": "2026-10-18T20:28:47Z",
+            "additions": 10,
+            "deletions": 4,
+            "changedFiles": 4,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "keep-the-capture-build-apart-from-the-e2e-build-601",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 325,
+            "title": "Add an e2e helper for running CLI commands",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/325",
+            "createdAt": "2026-10-18T19:52:05Z",
+            "updatedAt": "2026-10-18T20:24:51Z",
+            "additions": 75,
+            "deletions": 10,
+            "changedFiles": 4,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "e2e-helper-for-running-cli-commands-602",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "query": "090ee48a02e5e821",
+    "variables": {
+      "search": "repo:ouijit/ouijit is:pr sort:updated-desc",
+      "first": 10,
+      "after": "Y3Vyc29yOjUw"
+    },
+    "response": {
+      "viewer": {
+        "login": "pbjer",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+      },
+      "search": {
+        "issueCount": 346,
+        "pageInfo": {
+          "hasNextPage": true,
+          "endCursor": "Y3Vyc29yOjYw"
+        },
+        "nodes": [
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 326,
+            "title": "Keep one better-sqlite3 build per runtime",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/326",
+            "createdAt": "2026-10-18T19:55:50Z",
+            "updatedAt": "2026-10-18T20:21:19Z",
+            "additions": 103,
+            "deletions": 18,
+            "changedFiles": 7,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "keep-one-better-sqlite3-build-per-runtime-600",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 322,
+            "title": "Give the home tag toggle a real tooltip",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/322",
+            "createdAt": "2026-10-18T17:14:46Z",
+            "updatedAt": "2026-10-18T18:36:06Z",
+            "additions": 206,
+            "deletions": 137,
+            "changedFiles": 7,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "give-the-home-tag-toggle-a-real-tooltip-596",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 319,
+            "title": "Drop Linear's setup steps from the API key row",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/319",
+            "createdAt": "2026-10-15T23:38:21Z",
+            "updatedAt": "2026-10-15T23:42:06Z",
+            "additions": 4,
+            "deletions": 9,
+            "changedFiles": 3,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fix-linear-config-copy-594",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 318,
+            "title": "Keep a release going when stapling or DMG detach flakes",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/318",
+            "createdAt": "2026-10-15T17:38:26Z",
+            "updatedAt": "2026-10-15T17:56:27Z",
+            "additions": 465,
+            "deletions": 159,
+            "changedFiles": 8,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "release-staple-resilience",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 317,
+            "title": "Open a task terminal on the host when Terminal is chosen",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/317",
+            "createdAt": "2026-10-15T02:32:03Z",
+            "updatedAt": "2026-10-15T03:44:00Z",
+            "additions": 39,
+            "deletions": 11,
+            "changedFiles": 6,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "honor-explicit-environment-selection-591",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 316,
+            "title": "Show the onboarding intro only on an empty board",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/316",
+            "createdAt": "2026-10-11T22:40:30Z",
+            "updatedAt": "2026-10-15T03:43:47Z",
+            "additions": 28,
+            "deletions": 3,
+            "changedFiles": 2,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fix/onboarding-intro-empty-board",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 315,
+            "title": "Keep the diff button full size beside a long terminal title",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/315",
+            "createdAt": "2026-10-11T18:45:07Z",
+            "updatedAt": "2026-10-11T18:47:11Z",
+            "additions": 7,
+            "deletions": 5,
+            "changedFiles": 3,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fix-squeezed-uncommitted-changes-badge-on-canvas-cards-with-long-titles-590",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 314,
+            "title": "Let hooks and runners choose their own sandbox",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/314",
+            "createdAt": "2026-10-10T18:26:49Z",
+            "updatedAt": "2026-10-11T18:14:02Z",
+            "additions": 1651,
+            "deletions": 1004,
+            "changedFiles": 87,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "improve-sandbox-ergonomics-584",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 312,
+            "title": "Resume a hook command suspended with Ctrl-Z",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/312",
+            "createdAt": "2026-10-10T15:37:52Z",
+            "updatedAt": "2026-10-10T16:23:14Z",
+            "additions": 278,
+            "deletions": 239,
+            "changedFiles": 5,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fixterminals-resume-a-hook-command-suspended-with-ctrl-z-583",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 311,
+            "title": "Load the opencode status plugin on OpenCode 2",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/311",
+            "createdAt": "2026-10-10T15:33:38Z",
+            "updatedAt": "2026-10-10T16:22:51Z",
+            "additions": 304,
+            "deletions": 247,
+            "changedFiles": 3,
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefName": "fixopencode-load-the-status-plugin-on-opencode-v2-582",
+            "baseRefName": "main",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "pbjer",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
             },
             "comments": {
               "totalCount": 0
@@ -1128,7 +3547,69 @@
     }
   },
   {
-    "query": "f621542a59adef5a",
+    "query": "090ee48a02e5e821",
+    "variables": {
+      "search": "repo:ouijit/ouijit is:pr 365 sort:updated-desc",
+      "first": 1
+    },
+    "response": {
+      "viewer": {
+        "login": "pbjer",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/13384284?u=99e4487839058a279f7a507bca7cb444235b0d33&v=4"
+      },
+      "search": {
+        "issueCount": 1,
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "Y3Vyc29yOjE="
+        },
+        "nodes": [
+          {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
+            "number": 365,
+            "title": "Give a zsh startup command the terminal under powerlevel10k's instant prompt",
+            "state": "MERGED",
+            "isDraft": false,
+            "url": "https://github.com/ouijit/ouijit/pull/365",
+            "createdAt": "2026-12-05T22:03:54Z",
+            "updatedAt": "2026-12-05T22:51:27Z",
+            "additions": 41,
+            "deletions": 2,
+            "changedFiles": 2,
+            "reviewDecision": null,
+            "headRefName": "fix-shell-invocation-4",
+            "baseRefName": "chat-605",
+            "isInMergeQueue": false,
+            "author": {
+              "login": "sbysb",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/89168270?u=ba2a7889329953b7ffdbc3c86173591004e9b554&v=4"
+            },
+            "comments": {
+              "totalCount": 0
+            },
+            "labels": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "query": "232addeeb5c4ac2e",
     "variables": {
       "search": "repo:ouijit/ouijit is:issue sandbox sort:updated-desc",
       "first": 30
@@ -1137,10 +3618,14 @@
       "search": {
         "issueCount": 3,
         "pageInfo": {
-          "hasNextPage": false
+          "hasNextPage": false,
+          "endCursor": "Y3Vyc29yOjM="
         },
         "nodes": [
           {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
             "number": 233,
             "title": "nono.sh support",
             "state": "CLOSED",
@@ -1154,6 +3639,9 @@
             }
           },
           {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
             "number": 305,
             "title": "MacOS Microphone Permissions for Terminals",
             "state": "CLOSED",
@@ -1167,6 +3655,9 @@
             }
           },
           {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
             "number": 298,
             "title": "Support custom sandbox options",
             "state": "CLOSED",
@@ -1184,7 +3675,7 @@
     }
   },
   {
-    "query": "f621542a59adef5a",
+    "query": "232addeeb5c4ac2e",
     "variables": {
       "search": "repo:ouijit/ouijit is:issue is:closed sort:updated-desc",
       "first": 2
@@ -1193,10 +3684,14 @@
       "search": {
         "issueCount": 29,
         "pageInfo": {
-          "hasNextPage": true
+          "hasNextPage": true,
+          "endCursor": "Y3Vyc29yOjI="
         },
         "nodes": [
           {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
             "number": 368,
             "title": "Github 'Merge' button doesn't support Merge Queues",
             "state": "CLOSED",
@@ -1210,6 +3705,9 @@
             }
           },
           {
+            "repository": {
+              "nameWithOwner": "ouijit/ouijit"
+            },
             "number": 341,
             "title": "Ouijit urls are not project aware",
             "state": "CLOSED",
@@ -1227,16 +3725,17 @@
     }
   },
   {
-    "query": "f621542a59adef5a",
+    "query": "232addeeb5c4ac2e",
     "variables": {
-      "search": "repo:ouijit/ouijit is:issue is:open assignee:@me label:\"good first issue\" sort:updated-desc",
+      "search": "repo:ouijit/ouijit is:issue is:open assignee:@me label:\"good first issue\" crash sort:updated-desc",
       "first": 30
     },
     "response": {
       "search": {
         "issueCount": 0,
         "pageInfo": {
-          "hasNextPage": false
+          "hasNextPage": false,
+          "endCursor": null
         },
         "nodes": []
       }

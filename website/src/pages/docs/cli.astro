@@ -280,7 +280,7 @@ ouijit script delete &lt;id&gt;</code></pre>
     user sends the review from the app.
   </p>
   <pre class="glass-bevel"><code>ouijit pr list                                # open PRs, most recently updated first
-ouijit pr list --state merged --author @me    # open, closed, merged or all
+ouijit pr list --state merged --author @me    # gh's filters: state, author, assignee, label, base, head
 ouijit pr search "sandbox in:title"           # GitHub search syntax, every state
 ouijit pr view 42                             # one PR with threads, timeline, checks
 ouijit pr link 42 --task 5                    # link a PR to a task
@@ -293,9 +293,11 @@ ouijit pr lens get 42                         # the lens shown in the Code pane
 ouijit pr lens set 42 --body -                # grouping as JSON on stdin
 ouijit pr lens clear 42</code></pre>
   <p>
-    Lists and searches return one page, 30 by default and at most 100 with <code>--limit</code>. Each result
-    carries <code>total</code> and <code>truncated</code>, and a capped one also says so on stderr. These reads
-    go through Ouijit, so they work from a sandbox that can't reach your <code>gh</code> credentials.
+    Agents use <code>gh</code> for GitHub wherever it works. These reads are for what only Ouijit knows, such as
+    which task a pull request belongs to, and for when <code>gh</code> is missing or signed out: they go through
+    Ouijit's own connection. They take <code>gh</code>'s flags and return 30 results unless
+    <code>--limit</code> asks for more, up to 1000. Each result carries <code>total</code> and
+    <code>truncated</code>, and a capped one also says on stderr how to get the rest.
   </p>
   <p>
     <code>--body -</code> reads the body from stdin, the safe path for multi-line text. <code>--origin</code>
@@ -314,7 +316,7 @@ ouijit pr lens clear 42</code></pre>
     Find the project's GitHub issues, and link an issue to a task: a GitHub issue by its number, or a Linear
     issue by its identifier.
   </p>
-  <pre class="glass-bevel"><code>ouijit issue list --assignee @me              # open issues; --state, --author, --label
+  <pre class="glass-bevel"><code>ouijit issue list --assignee @me              # open issues; --state, --author, --label, --search
 ouijit issue search "crash on launch"         # GitHub search syntax, every state
 ouijit issue view 17                          # one issue with its body and comments
 ouijit issue link 17 --task 5                 # a GitHub issue

@@ -61,7 +61,7 @@ import type {
   LinearTeam,
 } from './types';
 import type { TaskFromGithubResult } from '../github/types';
-import { searchResults, type SearchResults } from '../issues/types';
+import type { SearchResults } from '../issues/search';
 
 const linearLog = getLogger().scope('linear:service');
 
@@ -123,7 +123,10 @@ export async function setCredential(
 /** The key itself, for the calls that need it. Never returned to a caller. */
 async function requireKey(projectPath: string): Promise<string> {
   if (!(await isLinearEnabled(projectPath))) {
-    throw new LinearError('no-credential', "Linear isn't enabled for this project.");
+    throw new LinearError(
+      'no-credential',
+      "Linear isn't turned on for this project. Turn it on in Project Settings, under Experimental.",
+    );
   }
   const credential = await readCredential(projectPath);
   if (!credential) throw new LinearError('no-credential', 'No API key. Add one in App Settings.');
@@ -272,13 +275,14 @@ export async function getIssueGroupPage(
   return fetchIssueGroupPage(project.apiKey, project.scope, group, after);
 }
 
+/** Null when the project has no scope, as `getIssues` is. */
 export async function searchIssues(
   projectPath: string,
   term: string,
   limit?: number,
-): Promise<SearchResults<LinearIssueSummary>> {
+): Promise<SearchResults<LinearIssueSummary> | null> {
   const project = await scoped(projectPath);
-  if (!project) return searchResults([], 0, false);
+  if (!project) return null;
   return searchIssuesApi(project.apiKey, project.scope, term, limit);
 }
 

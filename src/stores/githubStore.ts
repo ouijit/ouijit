@@ -329,7 +329,6 @@ export const useGithubStore = create<GithubStore>()((set, get) => ({
           others: [...current.others, ...fresh(page.others)],
           next: page.next,
           draftCounts: { ...current.draftCounts, ...page.draftCounts },
-          linkedTasks: { ...current.linkedTasks, ...page.linkedTasks },
         },
       });
     } finally {

@@ -26,7 +26,7 @@ import { requireProject } from '../../cli/detect';
 import { startHookServer, stopHookServer } from '../../hookServer';
 import { getApiPort } from '../../apiPort';
 import { issueToken, revokeAllTokens } from '../../apiAuth';
-import { setGlobalSetting, _resetCacheForTesting } from '../../db';
+import { createTask, setGlobalSetting, _resetCacheForTesting } from '../../db';
 import { experimentalStorageKey } from '../../experimentalFlags';
 import { invalidateRepoIdentity } from '../../github/repoIdentity';
 import { invalidateCredentialCache } from '../../linear/credentials';
@@ -154,7 +154,9 @@ afterEach(async () => {
 });
 
 describe('finding pull requests and issues from a sandbox', () => {
-  test('pull requests in any state, by author, with a capped list saying it is capped', async () => {
+  test("pull requests by gh's filters, paged past the first page, cut to the limit and said so when capped", async () => {
+    await createTask(repoDir, 1, 'Shell startup', { githubPrNumber: 365 });
+
     const open = await ouijit('pr', 'list');
     expect(asked.at(-1)).toMatchObject({ search: 'repo:ouijit/ouijit is:pr is:open sort:updated-desc', first: 30 });
     expect(open.json.pullRequests.length).toBeGreaterThan(0);
@@ -163,20 +165,33 @@ describe('finding pull requests and issues from a sandbox', () => {
     expect(open.json.pullRequests[0]).not.toHaveProperty('reviewRequested');
     expect(open.stderr).toBe('');
 
-    const merged = await ouijit('pr', 'list', '--state', 'merged', '--author', 'sbysb', '--limit', '3');
+    const merged = await ouijit('pr', 'list', '-s', 'merged', '-A', 'sbysb', '-L', '3');
     expect(merged.json.pullRequests).toHaveLength(3);
     expect(merged.json.pullRequests.every((pr: { state: string; author: string }) => pr.state === 'merged')).toBe(true);
     expect(merged.json.pullRequests.every((pr: { author: string }) => pr.author === 'sbysb')).toBe(true);
     expect(merged.json.truncated).toBe(true);
     expect(merged.json.total).toBeGreaterThan(3);
-    expect(merged.stderr).toContain(`showing 3 of ${merged.json.total} matches`);
+    expect(merged.stderr).toContain(`showing 3 of ${merged.json.total} matches. Raise --limit`);
 
-    const byNumber = await ouijit('pr', 'search', '365');
-    expect(byNumber.json.pullRequests[0]).toMatchObject({ number: 365, state: 'merged' });
+    asked.length = 0;
+    const many = await ouijit('pr', 'list', '--state', 'all', '--limit', '60');
+    expect(asked.map(({ first, after }) => ({ first, paged: after != null }))).toEqual([
+      { first: 50, paged: false },
+      { first: 10, paged: true },
+    ]);
+    expect(many.json.pullRequests).toHaveLength(60);
+    expect(new Set(many.json.pullRequests.map((pr: { number: number }) => pr.number)).size).toBe(60);
+    expect(many.json.truncated).toBe(true);
 
-    await expect(ouijit('pr', 'list', '--author', 'sbysb is:closed')).rejects.toThrow(/GitHub login/);
-    await expect(ouijit('pr', 'list', '--state', 'draft')).rejects.toThrow(/state must be one of/);
-    await expect(ouijit('pr', 'list', '--limit', '101')).rejects.toThrow(/between 1 and 100/);
+    const linked = await ouijit('pr', 'search', '365', '--limit', '1');
+    expect(linked.json.pullRequests).toEqual([
+      expect.objectContaining({ number: 365, state: 'merged', taskNumber: 1, draftCount: 0 }),
+    ]);
+
+    await expect(ouijit('pr', 'search', 'repo:acme/secret')).rejects.toThrow(/stays in this project's repository/);
+    await expect(ouijit('pr', 'list', '--author', 'sbysb is:closed')).rejects.toThrow(/is not a GitHub login/);
+    await expect(ouijit('pr', 'list', '--state', 'draft')).rejects.toThrow(/--state must be one of/);
+    await expect(ouijit('pr', 'list', '--limit', '1001')).rejects.toThrow(/between 1 and 1000/);
   });
 
   test('GitHub issues are listed, searched across every state, and read one at a time', async () => {
@@ -184,15 +199,15 @@ describe('finding pull requests and issues from a sandbox', () => {
     expect(asked.at(-1)).toMatchObject({ search: 'repo:ouijit/ouijit is:issue sandbox sort:updated-desc' });
     expect(found.json.issues.some((issue: { state: string }) => issue.state === 'closed')).toBe(true);
 
-    const closed = await ouijit('issue', 'list', '--state', 'closed', '--limit', '2');
+    const closed = await ouijit('issue', 'list', '-s', 'closed', '-L', '2');
     expect(closed.json.issues).toHaveLength(2);
     expect(closed.json.issues.every((issue: { state: string }) => issue.state === 'closed')).toBe(true);
     expect(closed.json.truncated).toBe(true);
     expect(closed.stderr).toContain('showing 2 of');
 
-    const mine = await ouijit('issue', 'list', '--assignee', '@me', '--label', 'good first issue');
+    const mine = await ouijit('issue', 'list', '--assignee', '@me', '--label', 'good first issue', '-S', 'crash');
     expect(asked.at(-1)).toMatchObject({
-      search: 'repo:ouijit/ouijit is:issue is:open assignee:@me label:"good first issue" sort:updated-desc',
+      search: 'repo:ouijit/ouijit is:issue is:open assignee:@me label:"good first issue" crash sort:updated-desc',
     });
     expect(mine.json).toMatchObject({ truncated: false });
 
@@ -203,12 +218,12 @@ describe('finding pull requests and issues from a sandbox', () => {
     expect(Array.isArray(issue.json.timeline)).toBe(true);
   });
 
-  test('Linear search reaches past the panel, and a capped search or list says so', async () => {
+  test('Linear search reaches past the panel, says when it is capped, and says what to do before a scope is set', async () => {
     const replies: Array<{ match: string; body: unknown }> = [
       { match: 'organization', body: viewerResponse() },
       { match: 'issueLabels', body: scopeOptionsResponse() },
       { match: 'triage: issues', body: issuesResponse({ startedNext: 'cursor-2' }) },
-      { match: 'searchIssues', body: searchResponse({ totalCount: 12, hasNextPage: true }) },
+      { match: 'searchIssues', body: searchResponse({ totalCount: 12, next: 'cursor-9' }) },
     ];
     const linearAsked: Array<Record<string, unknown>> = [];
     vi.stubGlobal(
@@ -222,10 +237,12 @@ describe('finding pull requests and issues from a sandbox', () => {
       }),
     );
     await setCredential('lin_api_test');
-    await setScope(repoDir, { kind: 'team', teamId: 'team-eng', name: 'Engineering' });
+    await expect(ouijit('linear', 'search', 'onboarding')).rejects.toThrow(/Choose one in its Issues panel/);
+    await expect(ouijit('linear', 'list')).rejects.toThrow(/Choose one in its Issues panel/);
 
-    const found = await ouijit('linear', 'search', 'onboarding', '--limit', '5');
-    expect(linearAsked.at(-1)).toMatchObject({ term: 'onboarding', first: 5 });
+    await setScope(repoDir, { kind: 'team', teamId: 'team-eng', name: 'Engineering' });
+    const found = await ouijit('linear', 'search', 'onboarding', '-L', '1');
+    expect(linearAsked.at(-1)).toMatchObject({ term: 'onboarding', first: 1 });
     expect(found.json).toMatchObject({ total: 12, truncated: true });
     expect(found.json.issues.map((i: { identifier: string }) => i.identifier)).toEqual(['ENG-5']);
     expect(found.stderr).toContain('showing 1 of 12 matches');

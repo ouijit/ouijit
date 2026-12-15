@@ -170,8 +170,8 @@ describe('scoping a project to Linear', () => {
     const { fetchImpl, asked } = replay([
       { match: 'organization', body: viewerResponse() },
       { match: 'issueLabels', body: scopeOptionsResponse() },
-      { match: 'after: $after', body: groupPageResponse() },
       { match: 'searchIssues', body: searchResponse() },
+      { match: 'after: $after', body: groupPageResponse() },
     ]);
     vi.stubGlobal('fetch', fetchImpl);
     await setScope(repoDir, { kind: 'team', teamId: 'team-eng', name: 'Engineering' });
@@ -179,13 +179,13 @@ describe('scoping a project to Linear', () => {
     const page = await getIssueGroupPage(repoDir, 'incomplete', 'cursor-1');
     expect(page.issues.map((i) => i.identifier)).toEqual(['ENG-4']);
     expect(page.next).toBe('cursor-2');
-    const pageAsk = asked.find((a) => a.query.includes('after: $after'))!;
+    const pageAsk = asked.find((a) => a.query.includes('after: $after') && !a.query.includes('searchIssues'))!;
     expect(pageAsk.variables).toMatchObject({ after: 'cursor-1', scope: { team: { id: { eq: 'team-eng' } } } });
     // The fallback for Current cycle is the scope's unfinished issues, not the active cycle's.
     expect(pageAsk.query).not.toContain('isActive');
 
     const found = await searchIssues(repoDir, 'onboarding');
-    expect(found.items.map((i) => i.identifier)).toEqual(['ENG-5']);
+    expect(found!.items.map((i) => i.identifier)).toEqual(['ENG-5']);
     const searchAsk = asked.find((a) => a.query.includes('searchIssues'))!;
     expect(searchAsk.variables).toMatchObject({ term: 'onboarding', scope: { team: { id: { eq: 'team-eng' } } } });
   });

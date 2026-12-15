@@ -105,10 +105,10 @@ query($scope: IssueFilter!, $first: Int!, $after: String) {
 
 /** Linear's own search, over titles, descriptions and identifiers, under the project's scope. */
 export const ISSUE_SEARCH_QUERY = `
-query($term: String!, $scope: IssueFilter!, $first: Int!) {
-  searchIssues(term: $term, filter: $scope, first: $first) {
+query($term: String!, $scope: IssueFilter!, $first: Int!, $after: String) {
+  searchIssues(term: $term, filter: $scope, first: $first, after: $after) {
     totalCount
-    pageInfo { hasNextPage }
+    pageInfo { hasNextPage endCursor }
     nodes { ${ISSUE_FIELDS} }
   }
 }`;

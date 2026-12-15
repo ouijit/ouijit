@@ -34,7 +34,7 @@ export function changed(path: string, over: Partial<PullRequestFile> = {}): Pull
 }
 
 export function inbox(over: Partial<InboxResult> = {}): InboxResult {
-  return { viewer: 'me', needsReview: [], mine: [], others: [], next: null, draftCounts: {}, linkedTasks: {}, ...over };
+  return { viewer: 'me', needsReview: [], mine: [], others: [], next: null, draftCounts: {}, ...over };
 }
 
 export function detail(over: Partial<PullRequestDetail> = {}): PullRequestDetail {

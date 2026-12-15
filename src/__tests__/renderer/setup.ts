@@ -305,7 +305,6 @@ const mockApi = {
       others: [],
       next: null,
       draftCounts: {},
-      linkedTasks: {},
     }),
     searchPullRequests: vi.fn().mockResolvedValue([]),
     pullRequest: vi.fn().mockResolvedValue(null),

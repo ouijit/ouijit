@@ -147,9 +147,8 @@ describe('CLI_REFERENCE', () => {
     expect(CLI_REFERENCE).toContain('host terminals only');
   });
 
-  test('sends a host to gh and a sandbox to ouijit for finding issues and pull requests', () => {
-    expect(CLI_REFERENCE).toContain('On the host, `gh` is signed in as the user');
-    expect(CLI_REFERENCE).toContain("In a sandbox, `gh` cannot reach the user's credentials");
+  test("points agents at a service's own tool before ouijit's reads, wherever they run", () => {
+    expect(CLI_REFERENCE).toContain("Use the service's own tool first, wherever this terminal runs");
   });
 });
 

@@ -47,7 +47,7 @@ Examples:
       .description("Search this project's Linear issues in every state, by title, description, and identifier")
       .argument('<term>', 'what to search for'),
   ).action(async (term: string, options: { limit?: string }) => {
-    await printSearch('linear/search', await requireProject(), { ...options, q: term }, 'issues');
+    await printSearch('linear/search', await requireProject(), { ...options, search: term }, 'issues');
   });
 
   linear

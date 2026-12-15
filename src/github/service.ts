@@ -97,7 +97,7 @@ import type {
   ResolvedRepo,
 } from './types';
 import type { FileDiff, ChangedFile } from '../types';
-import type { SearchResults } from '../issues/types';
+import type { SearchResults } from '../issues/search';
 import { locateInHunks } from '../snippetAnchor';
 import { linesOnSide } from '../diffAnchor';
 
@@ -238,7 +238,10 @@ async function requireIdentity(projectPath: string): Promise<RepoIdentity> {
   if (!availability.available || !availability.identity) {
     throw new GithubError(
       availability.reason === 'gh-unauthenticated' ? 'unauthorized' : 'unknown',
-      availability.message ?? 'GitHub is not available for this project',
+      availability.message ??
+        (availability.reason === 'flag-off'
+          ? "GitHub isn't turned on for this project in Ouijit. Turn it on in Project Settings, under Experimental, or use gh."
+          : 'GitHub is not available for this project'),
     );
   }
   return availability.identity;
@@ -254,18 +257,8 @@ async function identityIfAvailable(projectPath: string): Promise<RepoIdentity | 
 /** With `after`, the page of open pull requests following that cursor. */
 export async function getInbox(projectPath: string, after?: string): Promise<InboxResult> {
   const identity = await requireIdentity(projectPath);
-  const [inbox, draftCounts, tasks] = await Promise.all([
-    fetchInbox(identity, after),
-    getReviewDraftCounts(projectPath),
-    getProjectTasks(projectPath),
-  ]);
-
-  const linkedTasks: Record<number, number> = {};
-  for (const task of tasks) {
-    if (task.githubPrNumber != null) linkedTasks[task.githubPrNumber] = task.taskNumber;
-  }
-
-  return { ...inbox, draftCounts, linkedTasks };
+  const [inbox, draftCounts] = await Promise.all([fetchInbox(identity, after), getReviewDraftCounts(projectPath)]);
+  return { ...inbox, draftCounts };
 }
 
 export async function getPullRequest(projectPath: string, number: number): Promise<PullRequestDetail> {
@@ -354,6 +347,28 @@ export async function searchPullRequests(
   limit?: number,
 ): Promise<SearchResults<PullRequestSummary>> {
   return searchPullRequestsApi(await requireIdentity(projectPath), search, limit);
+}
+
+/** Search rows with what only Ouijit knows of each: the task it is linked to, and its unsent review comments. */
+export async function findPullRequests(
+  projectPath: string,
+  search: GithubSearch,
+  limit?: number,
+): Promise<SearchResults<PullRequestSummary & { taskNumber: number | null; draftCount: number }>> {
+  const [found, draftCounts, tasks] = await Promise.all([
+    searchPullRequests(projectPath, search, limit),
+    getReviewDraftCounts(projectPath),
+    getProjectTasks(projectPath),
+  ]);
+  const taskOf = new Map(tasks.map((task) => [task.githubPrNumber, task.taskNumber]));
+  return {
+    ...found,
+    items: found.items.map((pr) => ({
+      ...pr,
+      taskNumber: taskOf.get(pr.number) ?? null,
+      draftCount: draftCounts[pr.number] ?? 0,
+    })),
+  };
 }
 
 export async function searchIssues(

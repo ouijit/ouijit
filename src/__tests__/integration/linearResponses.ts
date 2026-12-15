@@ -110,10 +110,14 @@ export function groupPageResponse() {
   };
 }
 
-export function searchResponse({ totalCount = 1, hasNextPage = false } = {}) {
+export function searchResponse({ totalCount = 1, next = null as string | null } = {}) {
   return {
     data: {
-      searchIssues: { totalCount, pageInfo: { hasNextPage }, nodes: [issue({ identifier: 'ENG-5' })] },
+      searchIssues: {
+        totalCount,
+        pageInfo: { hasNextPage: next != null, endCursor: next },
+        nodes: [issue({ identifier: 'ENG-5' })],
+      },
     },
   };
 }

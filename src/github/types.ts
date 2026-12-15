@@ -226,6 +226,8 @@ export interface GithubSearch {
   author?: string;
   assignee?: string;
   label?: string;
+  base?: string;
+  head?: string;
 }
 
 export interface GithubIssueRow {
@@ -344,11 +346,6 @@ export interface GithubDraftsChangedPayload {
 export interface InboxResult extends PullRequestInbox {
   /** Draft counts per PR so the list can badge unsubmitted work. */
   draftCounts: Record<number, number>;
-  /**
-   * PR number → task number, for the REST and CLI callers, which have no task
-   * store to join against. The panel derives its own from live task state.
-   */
-  linkedTasks: Record<number, number>;
 }
 
 export interface PullRequestFilesResult {

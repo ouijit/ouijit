@@ -1,13 +1,13 @@
 /**
  * CLI pull request commands — find pull requests, read one, and link one to a
- * task, via the REST API. Reads go through the app's own `gh`, so they work
- * from a sandbox that cannot reach the user's GitHub credentials.
+ * task, via the REST API. Reads go through the app's own `gh`, for an agent
+ * whose own is missing or signed out.
  */
 
 import type { Command } from 'commander';
 import { get, post, put, del } from '../api';
 import { printJson, readBody } from '../output';
-import { limitOption, printSearch, type SearchOptions } from '../search';
+import { githubFilters, printSearch, type SearchOptions } from '../search';
 
 export function registerPrCommands(parent: Command, requireProject: () => Promise<string>) {
   const pr = parent
@@ -18,33 +18,27 @@ export function registerPrCommands(parent: Command, requireProject: () => Promis
       `
 Examples:
   ouijit pr list
-  ouijit pr list --state merged --author sbysb
+  ouijit pr list --state merged --author @me --limit 100
   ouijit pr search "sandbox in:title"
   ouijit pr view 42
   ouijit pr link 42 --task 7`,
     );
 
-  const filters = (command: Command, state: string) =>
-    limitOption(
-      command
-        .option('--state <state>', 'open, closed (merged included), merged, or all', state)
-        .option('--author <login>', 'a GitHub login, or @me'),
-    );
-
-  filters(pr.command('list').description('List pull requests, most recently updated first'), 'open').action(
-    async (options: SearchOptions) => {
+  githubFilters(pr.command('list').description('List pull requests, most recently updated first'), 'pr', 'open')
+    .option('-S, --search <query>', 'search pull requests with GitHub search syntax')
+    .action(async (options: SearchOptions) => {
       await printSearch('pulls', await requireProject(), options, 'pullRequests');
-    },
-  );
+    });
 
-  filters(
+  githubFilters(
     pr
       .command('search')
       .description('Search pull requests in every state, with GitHub search syntax')
-      .argument('<query>', 'words, a number, or qualifiers like label:bug, review-requested:@me, merged:>2026-12-01'),
+      .argument('<query>', 'words, a number, or qualifiers like review-requested:@me, merged:>2026-12-01'),
+    'pr',
     'all',
   ).action(async (query: string, options: SearchOptions) => {
-    await printSearch('pulls', await requireProject(), { ...options, q: query }, 'pullRequests');
+    await printSearch('pulls', await requireProject(), { ...options, search: query }, 'pullRequests');
   });
 
   pr.command('view')

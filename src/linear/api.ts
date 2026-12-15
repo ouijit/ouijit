@@ -30,7 +30,8 @@ import type {
   LinearUser,
   LinearWorkflowState,
 } from './types';
-import { SEARCH_DEFAULT_LIMIT, searchResults, type SearchResults, type TimelineItem } from '../issues/types';
+import type { TimelineItem } from '../issues/types';
+import { SEARCH_DEFAULT_LIMIT, collectPages, searchResults, type SearchResults } from '../issues/search';
 
 /** The same 50 the GitHub lists take. */
 export const GROUP_LIMIT = 50;
@@ -200,15 +201,16 @@ export async function searchIssues(
   limit = SEARCH_DEFAULT_LIMIT,
 ): Promise<SearchResults<LinearIssueSummary>> {
   const request = createLinearRequest(apiKey);
-  const data = await request<{
-    searchIssues: Nodes<RawIssue> & { totalCount: number; pageInfo: { hasNextPage: boolean } };
-  }>(ISSUE_SEARCH_QUERY, {
-    term,
-    scope: scopeFilter(scope),
-    first: limit,
+  const found = await collectPages(limit, async (first, after) => {
+    const data = await request<{ searchIssues: Nodes<RawIssue> & { totalCount: number } }>(ISSUE_SEARCH_QUERY, {
+      term,
+      scope: scopeFilter(scope),
+      first,
+      ...(after && { after }),
+    });
+    return { nodes: list(data.searchIssues), total: data.searchIssues.totalCount, next: nextCursor(data.searchIssues) };
   });
-  const found = data.searchIssues;
-  return searchResults(list(found).map(mapIssue), found.totalCount, found.pageInfo.hasNextPage);
+  return searchResults(found.nodes.map(mapIssue), found.total, found.next != null);
 }
 
 function inScope(teams: LinearTeam[], scope: LinearScope): LinearTeam[] {

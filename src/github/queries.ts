@@ -205,12 +205,12 @@ query(
  * itself as `query=`, and refuses a variable of the same name.
  */
 export const pullRequestSearchQuery = (mergeQueue: boolean) => `
-query($search: String!, $first: Int!) {
+query($search: String!, $first: Int!, $after: String) {
   viewer { login avatarUrl }
-  search(query: $search, type: ISSUE, first: $first) {
+  search(query: $search, type: ISSUE, first: $first, after: $after) {
     issueCount
-    pageInfo { hasNextPage }
-    nodes { ... on PullRequest { ${prSummaryFields(mergeQueue)} } }
+    pageInfo { hasNextPage endCursor }
+    nodes { ... on PullRequest { repository { nameWithOwner } ${prSummaryFields(mergeQueue)} } }
   }
 }`;
 
@@ -226,11 +226,11 @@ query($owner: String!, $repo: String!, $number: Int!) {
 }`;
 
 export const ISSUE_SEARCH_QUERY = `
-query($search: String!, $first: Int!) {
-  search(query: $search, type: ISSUE, first: $first) {
+query($search: String!, $first: Int!, $after: String) {
+  search(query: $search, type: ISSUE, first: $first, after: $after) {
     issueCount
-    pageInfo { hasNextPage }
-    nodes { ... on Issue { ${LIST_ISSUE_FIELDS} } }
+    pageInfo { hasNextPage endCursor }
+    nodes { ... on Issue { repository { nameWithOwner } ${LIST_ISSUE_FIELDS} } }
   }
 }`;
 

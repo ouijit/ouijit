@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import { get, post, projectQuery } from '../api';
 import { printJson } from '../output';
-import { limitOption, printSearch, type SearchOptions } from '../search';
+import { githubFilters, printSearch, type SearchOptions } from '../search';
 
 export function registerIssueCommands(parent: Command, requireProject: () => Promise<string>) {
   const issue = parent
@@ -17,29 +17,21 @@ Examples:
   ouijit issue link 214 --task 7`,
     );
 
-  const filters = (command: Command, state: string) =>
-    limitOption(
-      command
-        .option('--state <state>', 'open, closed, or all', state)
-        .option('--author <login>', 'a GitHub login, or @me')
-        .option('--assignee <login>', 'a GitHub login, or @me')
-        .option('--label <name>', 'a label the issue carries'),
-    );
-
-  filters(issue.command('list').description('List GitHub issues, most recently updated first'), 'open').action(
-    async (options: SearchOptions) => {
+  githubFilters(issue.command('list').description('List GitHub issues, most recently updated first'), 'issue', 'open')
+    .option('-S, --search <query>', 'search issues with GitHub search syntax')
+    .action(async (options: SearchOptions) => {
       await printSearch('issues', await requireProject(), options, 'issues');
-    },
-  );
+    });
 
-  filters(
+  githubFilters(
     issue
       .command('search')
       .description('Search GitHub issues in every state, with GitHub search syntax')
       .argument('<query>', 'words, a number, or qualifiers like in:title, no:assignee, closed:>2026-12-01'),
+    'issue',
     'all',
   ).action(async (query: string, options: SearchOptions) => {
-    await printSearch('issues', await requireProject(), { ...options, q: query }, 'issues');
+    await printSearch('issues', await requireProject(), { ...options, search: query }, 'issues');
   });
 
   issue

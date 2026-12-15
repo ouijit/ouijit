@@ -477,27 +477,27 @@ ouijit script run <id-or-name>                # executes and streams output
 ouijit script run <id-or-name> --task <number> # run in task's worktree dir
 
 ## Finding Issues and Pull Requests
-On the host, \`gh\` is signed in as the user: use it for anything beyond the
-task's own pull request or issue (gh issue list --search, gh pr list --state all,
-gh search, gh api). In a sandbox, \`gh\` cannot reach the user's credentials: use
-the ouijit commands below, which read through Ouijit. Linear is reachable only
-through ouijit linear, on the host too.
+Use the service's own tool first, wherever this terminal runs: \`gh\` for GitHub,
+Linear's CLI or MCP server for Linear, and any other CLI or MCP server you have
+for a tracker. The ouijit commands below are for what only Ouijit knows (the
+task's linked pull request or issue, drafts, lenses) and are the fallback when
+that tool is missing or fails, as they read through Ouijit's own connection.
 
-Each list and search returns one page, most recently updated first, as
-{total, truncated, <items>}. truncated: true means more matched than came back,
-and a line on stderr says so: narrow the search or raise --limit (at most 100).
+They take gh's flags: -s/--state, -A/--author, -a/--assignee, -l/--label,
+-S/--search and -L/--limit (30 by default, up to 1000). Each list and search
+returns {total, truncated, <items>}, most recently updated first; truncated: true
+means more matched than came back, and a line on stderr says how to get the rest.
 
 ## Pull Requests
 A task made from a pull request carries its number:
 ouijit task current | jq .githubPrNumber
 
-ouijit pr list [--state open|closed|merged|all] [--author <login|@me>] [--limit <n>]
-                                              # → {total, truncated, pullRequests: [{number, title, state, author,
-                                              #    headRefName, isDraft, reviewDecision, checksState, updatedAt, url, ...}]}
-                                              # open and 30 by default; closed includes merged
-ouijit pr search "<query>" [--state ...] [--author ...] [--limit <n>]
-                                              # GitHub search syntax, every state by default:
-                                              # ouijit pr search "review-requested:@me" --state open
+ouijit pr list [-s open|closed|merged|all] [-A <login|@me>] [-a <login|@me>] [-l <label>] [-B <base>] [-H <head>]
+               [-S "<query>"] [-L <n>]       # → {total, truncated, pullRequests: [{number, title, state, author,
+                                              #    headRefName, isDraft, reviewDecision, checksState, taskNumber,
+                                              #    draftCount, updatedAt, url, ...}]}; open by default, closed includes merged
+ouijit pr search "<query>" [same flags]       # GitHub search syntax, every state by default:
+                                              # ouijit pr search "review-requested:@me" -s open
 ouijit pr view <number>                       # → one PR in any state, with its body, threads, timeline, checks
 ouijit pr link <number> --task <n>            # link a PR to a task
 
@@ -536,9 +536,9 @@ A task linked to an issue carries it:
 ouijit task current | jq .githubIssueNumber      # GitHub
 ouijit task current | jq .linearIssueIdentifier  # Linear
 
-ouijit issue list [--state open|closed|all] [--author <login|@me>] [--assignee <login|@me>] [--label <name>] [--limit <n>]
+ouijit issue list [-s open|closed|all] [-A <login|@me>] [-a <login|@me>] [-l <label>] [-S "<query>"] [-L <n>]
                                               # → {total, truncated, issues: [{number, title, state, stateReason,
-                                              #    author, updatedAt, url}]}; open and 30 by default
+                                              #    author, updatedAt, url}]}; open by default
 ouijit issue search "<query>" [same flags]    # GitHub search syntax, every state by default
 ouijit issue view <number>                    # → one GitHub issue with its body, labels, assignees, comments
 ouijit issue link <issue> --task <n>          # a GitHub issue number, or a Linear identifier like ENG-214
@@ -547,8 +547,8 @@ ouijit issue link <issue> --task <n>          # a GitHub issue number, or a Line
 ouijit linear list                            # → the Linear panel's groups: triage, started and backlog assigned to
                                               # you, and the current cycle; unfinished issues only, 50 a group, and a
                                               # non-null next.<group> means that group has more
-ouijit linear search "<term>" [--limit <n>]   # → {total, truncated, issues}: titles, descriptions and identifiers,
-                                              # finished issues included; 30 by default
+ouijit linear search "<term>" [-L <n>]        # → {total, truncated, issues}: titles, descriptions and identifiers,
+                                              # finished issues included
 ouijit linear view <identifier>               # → one issue with its comments and states
 
 ### Comments (staged locally, sent by the user)
