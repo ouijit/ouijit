@@ -549,7 +549,7 @@ ouijit linear list                            # → the Linear panel's groups: t
                                               # you, and the current cycle; unfinished issues only, 50 a group, and a
                                               # non-null next.<group> means that group has more
 ouijit linear search "<term>" [-L <n>]        # → {total, truncated, issues}: titles, descriptions and identifiers,
-                                              # finished issues included
+                                              # finished issues included; total is null while more remain
 ouijit linear view <identifier>               # → one issue with its comments and states
 
 ### Comments (staged locally, sent by the user)

@@ -205,7 +205,7 @@ export async function searchIssues(
     limit,
     (issue) => issue.id,
     async (first, after) => {
-      const data = await request<{ searchIssues: Nodes<RawIssue> & { totalCount: number } }>(ISSUE_SEARCH_QUERY, {
+      const data = await request<{ searchIssues: Nodes<RawIssue> }>(ISSUE_SEARCH_QUERY, {
         term,
         scope: scopeFilter(scope),
         first,
@@ -213,14 +213,13 @@ export async function searchIssues(
       });
       return {
         nodes: list(data.searchIssues),
-        total: data.searchIssues.totalCount,
+        // Linear counts matches before the scope filter, so its totalCount would count other teams' issues.
+        total: null,
         next: nextCursor(data.searchIssues),
       };
     },
   );
-  // Linear's totalCount isn't known to honour the scope filter, so it stands only while pages remain.
-  const items = found.nodes.map(mapIssue);
-  return searchResults(items, found.next ? found.total : items.length, found.next != null);
+  return searchResults(found.nodes.map(mapIssue), null, found.next != null);
 }
 
 function inScope(teams: LinearTeam[], scope: LinearScope): LinearTeam[] {

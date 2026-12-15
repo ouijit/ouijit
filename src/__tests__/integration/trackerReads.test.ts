@@ -242,7 +242,7 @@ describe('finding pull requests and issues from a sandbox', () => {
       { match: 'organization', body: viewerResponse() },
       { match: 'issueLabels', body: scopeOptionsResponse() },
       { match: 'triage: issues', body: issuesResponse({ startedNext: 'cursor-2' }) },
-      { match: 'searchIssues', body: searchResponse({ totalCount: 12, next: 'cursor-9' }) },
+      { match: 'searchIssues', body: searchResponse({ next: 'cursor-9' }) },
     ];
     const linearAsked: Array<Record<string, unknown>> = [];
     vi.stubGlobal(
@@ -262,9 +262,9 @@ describe('finding pull requests and issues from a sandbox', () => {
     await setScope(repoDir, { kind: 'team', teamId: 'team-eng', name: 'Engineering' });
     const found = await ouijit('linear', 'search', 'onboarding', '-L', '1');
     expect(linearAsked.at(-1)).toMatchObject({ term: 'onboarding', first: 1 });
-    expect(found.json).toMatchObject({ total: 12, truncated: true });
+    expect(found.json).toMatchObject({ total: null, truncated: true });
     expect(found.json.issues.map((i: { identifier: string }) => i.identifier)).toEqual(['ENG-5']);
-    expect(found.stderr).toContain('showing 1 of 12 matches');
+    expect(found.stderr).toContain('showing 1; more matched');
 
     const groups = await ouijit('linear', 'list');
     expect(groups.stderr).toContain('started hold more issues than shown');

@@ -58,14 +58,18 @@ export async function printSearch(
   for (const [key, value] of Object.entries({ ...filters, q: search })) {
     for (const one of [value ?? []].flat()) params.append(key, one);
   }
-  const result = await get<{ total: number; truncated: boolean } & Record<string, unknown>>(`/api/${route}?${params}`);
+  const result = await get<{ total: number | null; truncated: boolean } & Record<string, unknown>>(
+    `/api/${route}?${params}`,
+  );
   printJson(result);
   if (result.truncated) {
     const shown = (result[items] as unknown[]).length;
+    const showing =
+      result.total == null ? `showing ${shown}; more matched` : `showing ${shown} of ${result.total} matches`;
     noteCapped(
       shown < SEARCH_MAX_LIMIT
-        ? `showing ${shown} of ${result.total} matches. Raise --limit (up to ${SEARCH_MAX_LIMIT}) to fetch more, or narrow the search.`
-        : `showing the first ${shown} of ${result.total} matches, as many as search returns. Narrow the search to reach the rest.`,
+        ? `${showing}. Raise --limit (up to ${SEARCH_MAX_LIMIT}) to fetch more, or narrow the search.`
+        : `${showing}, as many as search returns. Narrow the search to reach the rest.`,
     );
   }
 }

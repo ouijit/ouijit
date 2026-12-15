@@ -107,7 +107,6 @@ query($scope: IssueFilter!, $first: Int!, $after: String) {
 export const ISSUE_SEARCH_QUERY = `
 query($term: String!, $scope: IssueFilter!, $first: Int!, $after: String) {
   searchIssues(term: $term, filter: $scope, first: $first, after: $after) {
-    totalCount
     pageInfo { hasNextPage endCursor }
     nodes { ${ISSUE_FIELDS} }
   }

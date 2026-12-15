@@ -9,21 +9,22 @@ export const SEARCH_MAX_LIMIT = 1000;
 /** A hundred pull requests with their check rollups is past what GitHub answers before it times out. */
 const PAGE_SIZE = 50;
 
-/** `total` counts every match; `truncated` says there were more than came back. */
+/** `total` counts every match, or is null where the tracker can't say; `truncated` says there were more than came back. */
 export interface SearchResults<T> {
   items: T[];
-  total: number;
+  total: number | null;
   truncated: boolean;
 }
 
 /** GitHub stops offering a next page at its cap, so a count past what came back also means more. */
-export function searchResults<T>(items: T[], total: number, hasMore: boolean): SearchResults<T> {
+export function searchResults<T>(items: T[], total: number | null, hasMore: boolean): SearchResults<T> {
+  if (total == null) return { items, total: hasMore ? null : items.length, truncated: hasMore };
   return { items, total: Math.max(total, items.length), truncated: hasMore || total > items.length };
 }
 
 export interface SearchPage<N> {
   nodes: N[];
-  total: number;
+  total: number | null;
   next: string | null;
 }
 
