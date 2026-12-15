@@ -131,6 +131,8 @@ contextBridge.exposeInMainWorld('api', {
   reorderProjects: (paths: string[]) => typedInvoke('reorder-projects', paths),
   setProjectIconColor: (projectPath: string, color: string | null) =>
     typedInvoke('settings:set-project-icon-color', projectPath, color),
+  setProjectIcon: (projectPath: string, image: Uint8Array) => typedInvoke('project:set-icon', projectPath, image),
+  clearProjectIcon: (projectPath: string) => typedInvoke('project:clear-icon', projectPath),
 
   getGitStatus: (projectPath: string) => typedInvoke('get-git-status', projectPath),
   getGitFileStatus: (gitPath: string, diffBase?: string, defaults?: DiffDefaults) =>

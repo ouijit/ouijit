@@ -80,7 +80,7 @@ async function ouijit(...args: string[]): Promise<unknown> {
   registerPrCommands(program, project);
   registerAskCommands(program);
   registerLinkCommands(program, project);
-  registerProjectCommands(program);
+  registerProjectCommands(program, project);
   try {
     await program.parseAsync(args, { from: 'user' });
   } finally {

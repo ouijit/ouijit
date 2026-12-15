@@ -563,6 +563,9 @@ shell the user opened for this terminal's ask.
 ouijit project list                           # → all registered projects
 ouijit project create <name>                  # a new folder in your projects folder, with a git repo, added
 ouijit project add <path>                     # add an existing git repo as a project
+ouijit project icon set <file>                # the project's image: a PNG or JPEG up to 10 MB, center-cropped to a square;
+                                              # Ouijit keeps its own copy, so the file can move or go
+ouijit project icon clear                     # back to its initials on its color, which is kept
 
 ## Theme Commands (global appearance, not project-scoped)
 ouijit theme list                             # → {preference, presets: [...], customThemes: [...]}

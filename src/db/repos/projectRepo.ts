@@ -14,6 +14,7 @@ export interface ProjectRow {
   name: string;
   added_at: string;
   icon_color: string | null;
+  icon_image: string | null;
   sort_order: number;
 }
 
@@ -67,6 +68,14 @@ export class ProjectRepo {
   /** Set a custom icon color, or pass null to fall back to the generated color. */
   setIconColor(path: string, color: string | null): void {
     this.db.prepare('UPDATE projects SET icon_color = ? WHERE path = ?').run(color, path);
+  }
+
+  setIconImage(path: string, file: string | null): void {
+    this.db.prepare('UPDATE projects SET icon_image = ? WHERE path = ?').run(file, path);
+  }
+
+  isIconImageUsed(file: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM projects WHERE icon_image = ?').get(file);
   }
 
   reorder(paths: string[]): void {

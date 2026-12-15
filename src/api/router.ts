@@ -133,6 +133,7 @@ import {
   unfollow,
 } from '../chat/wake';
 import { addExistingProject, createAndRegisterProject } from '../services/projectRegistration';
+import { MAX_ICON_SOURCE_BYTES, ProjectIconError, clearProjectIcon, setProjectIcon } from '../projectIcons';
 import { tellAsker } from '../chat/decisions';
 import { answerFor, holdCardAsk, holdOpen } from '../cardAsks';
 import { askRecord } from '../decisions';
@@ -186,12 +187,12 @@ interface ParsedRequest {
   window: BrowserWindow;
 }
 
-function readBody(req: IncomingMessage): Promise<string> {
+function readBody(req: IncomingMessage, maxBody = MAX_BODY): Promise<string> {
   return new Promise((resolve, reject) => {
     let raw = '';
     req.on('data', (chunk: Buffer) => {
       raw += chunk.toString();
-      if (raw.length > MAX_BODY) {
+      if (raw.length > maxBody) {
         req.destroy();
         reject(new Error('Body too large'));
       }
@@ -205,6 +206,15 @@ function json(res: ServerResponse, status: number, data: unknown): void {
   const body = JSON.stringify(data);
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(body);
+}
+
+async function projectIconChange(change: Promise<void>): Promise<void> {
+  try {
+    await change;
+  } catch (error) {
+    if (error instanceof ProjectIconError) throw new HttpError(error.problem === 'project' ? 404 : 400, error.message);
+    throw error;
+  }
 }
 
 function requireProject(query: URLSearchParams): string {
@@ -708,6 +718,7 @@ interface Route {
   handler: RouteHandler;
   mutating: boolean;
   sandbox?: SandboxRule;
+  maxBody?: number;
 }
 
 /**
@@ -1872,6 +1883,28 @@ const routes: Route[] = [
   ),
 
   route('GET', 'projects/current', (r) => ({ projectPath: callerContext(r).projectPath }), false, READ),
+  {
+    ...route(
+      'PUT',
+      'projects/icon',
+      async (r) => {
+        if (typeof r.body.image !== 'string') throw new HttpError(400, 'Missing image in body');
+        await projectIconChange(setProjectIcon(requireProject(r.query), Buffer.from(r.body.image, 'base64')));
+        return { success: true };
+      },
+      true,
+    ),
+    maxBody: Math.ceil((MAX_ICON_SOURCE_BYTES * 4) / 3) + 1024,
+  },
+  route(
+    'DELETE',
+    'projects/icon',
+    async (r) => {
+      await projectIconChange(clearProjectIcon(requireProject(r.query)));
+      return { success: true };
+    },
+    true,
+  ),
 
   // ── Scripts ──────────────────────────────────────────────────────
   route('GET', 'scripts', (r) => {
@@ -2385,7 +2418,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
   let body: Record<string, unknown> = {};
   if (method !== 'GET' && method !== 'DELETE') {
     try {
-      const raw = await readBody(req);
+      const raw = await readBody(req, matched.route.maxBody);
       body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
     } catch {
       json(res, 400, { error: 'Invalid JSON body' });

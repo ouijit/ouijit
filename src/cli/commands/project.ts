@@ -3,11 +3,12 @@
  */
 
 import type { Command } from 'commander';
+import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { get, post } from '../api';
+import { del, get, post, put, projectQuery } from '../api';
 import { printJson } from '../output';
 
-export function registerProjectCommands(parent: Command) {
+export function registerProjectCommands(parent: Command, requireProject: () => Promise<string>) {
   const project = parent.command('project').description('Manage projects');
 
   project
@@ -32,5 +33,23 @@ export function registerProjectCommands(parent: Command) {
     .argument('<path>', 'the project folder')
     .action(async (folder: string) => {
       printJson(await post('/api/projects/add', { path: path.resolve(folder) }));
+    });
+
+  const icon = project.command('icon').description("Set or clear the project's image");
+
+  icon
+    .command('set')
+    .description('Use a PNG or JPEG, up to 10 MB, as the project icon, cropped to a square')
+    .argument('<file>', 'the image file')
+    .action(async (file: string) => {
+      const image = (await fs.readFile(file)).toString('base64');
+      printJson(await put(`/api/projects/icon${projectQuery(await requireProject())}`, { image }));
+    });
+
+  icon
+    .command('clear')
+    .description("Go back to the project's initials on its color")
+    .action(async () => {
+      printJson(await del(`/api/projects/icon${projectQuery(await requireProject())}`));
     });
 }
