@@ -15,7 +15,10 @@
 // Check for Updates… installs one, by Squirrel's own ShipIt (told not to
 // relaunch the app), with ouid still running. Then ouid is stopped and the new
 // bundle's installed and started, as the app does on launch; it has to read the
-// Linear key back and take back the terminal the old one left running.
+// Linear key back and take back the terminal the old one left running. The
+// updated app is launched and quit, and the bundle has to keep its name, with
+// a bookmark made before the update, as the Dock keeps for a pinned app,
+// still finding it.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -333,12 +336,10 @@ function appLogErrors() {
 /**
  * Launches the updated app from where ShipIt put it, under the old lowercase
  * name, window hidden, against the ouid that just took over with its chats:
- * it has to stay up without an error, and on quitting rename itself
- * Ouijit.app, keeping its bundle id and signature.
+ * it has to stay up without an error, and quit leaving the bundle where it is.
  */
-async function runUpdatedApp(installed, chats) {
+async function runUpdatedApp(installed, chats, pin) {
   say('launch the updated app');
-  if (!fs.readdirSync(path.dirname(installed)).includes('ouijit.app')) fail('ShipIt did not keep the old name');
   const executable = path.join(
     installed,
     'Contents',
@@ -372,22 +373,57 @@ async function runUpdatedApp(installed, chats) {
   const errors = appLogErrors();
   if (errors.length) fail(`it logged errors:\n${errors.slice(0, 5).join('\n')}`);
 
-  say('quit the app; it renames itself Ouijit.app');
+  say('quit the app, which leaves its bundle as it is');
   app.kill('SIGTERM');
   const { code, signal } = await Promise.race([
     exited,
     new Promise((resolve) => setTimeout(() => resolve({ code: 'timeout' }), 20_000)),
   ]);
   if (code !== 0) fail(`it quit with ${code ?? signal}:\n${output.slice(-2000)}`);
-  const parent = path.dirname(installed);
-  if (!fs.readdirSync(parent).includes('Ouijit.app')) fail(`it was not renamed: ${fs.readdirSync(parent).join(', ')}`);
-  const renamed = path.join(parent, 'Ouijit.app');
-  execFileSync('codesign', ['--verify', '--deep', '--strict', renamed]);
-  const info = plistOf(path.join(renamed, 'Contents', 'Info.plist'));
+  const left = fs.readdirSync(path.dirname(installed));
+  if (left.join() !== 'ouijit.app') fail(`the bundle was moved: ${left.join(', ')}`);
+  const pinned = resolveBookmark(pin);
+  if (pinned !== installed) fail(`a Dock pin made before the update finds ${pinned ?? 'nothing'}`);
+  execFileSync('codesign', ['--verify', '--deep', '--strict', installed]);
+  const info = plistOf(path.join(installed, 'Contents', 'Info.plist'));
   const shown = [info.CFBundleName, info.CFBundleDisplayName ?? info.CFBundleName, info.CFBundleExecutable];
   if (shown.some((name) => name !== 'Ouijit')) fail(`it shows as ${shown.join(', ')}`);
   if (info.CFBundleIdentifier !== 'com.electron.ouijit') fail(`its bundle id is ${info.CFBundleIdentifier}`);
-  return renamed;
+}
+
+const coreFoundation = koffi.load('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation');
+const urlFromPath = coreFoundation.func(
+  'void *CFURLCreateFromFileSystemRepresentation(void *alloc, const uint8_t *buffer, long length, bool isDirectory)',
+);
+const createBookmark = coreFoundation.func(
+  'void *CFURLCreateBookmarkData(void *alloc, void *url, unsigned long options, void *keys, void *relativeTo, void *error)',
+);
+const resolveBookmarkData = coreFoundation.func(
+  'void *CFURLCreateByResolvingBookmarkData(void *alloc, void *bookmark, unsigned long options, void *relativeTo, void *keys, void *stale, void *error)',
+);
+const pathFromUrl = coreFoundation.func(
+  'bool CFURLGetFileSystemRepresentation(void *url, bool resolveAgainstBase, uint8_t *buffer, long length)',
+);
+const release = coreFoundation.func('void CFRelease(void *ref)');
+const WITHOUT_UI_OR_MOUNTING = (1 << 8) | (1 << 9);
+
+/** A bookmark to `file`, the kind the Dock keeps for a pinned app. */
+function bookmarkOf(file) {
+  const bytes = Buffer.from(file);
+  const url = urlFromPath(null, bytes, bytes.length, true);
+  const bookmark = createBookmark(null, url, 0, null, null, null);
+  release(url);
+  if (!bookmark) fail(`no bookmark for ${file}`);
+  return bookmark;
+}
+
+function resolveBookmark(bookmark) {
+  const url = resolveBookmarkData(null, bookmark, WITHOUT_UI_OR_MOUNTING, null, null, null, null);
+  if (!url) return null;
+  const buffer = Buffer.alloc(4096);
+  const ok = pathFromUrl(url, true, buffer, buffer.length);
+  release(url);
+  return ok ? buffer.toString('utf8', 0, buffer.indexOf(0)) : null;
 }
 
 /** The process macOS names in a privacy prompt for `pid`, and keeps its grants under. */
@@ -496,6 +532,7 @@ async function main() {
   let last = client;
   if (updateZip) {
     const update = await fetchUpdate();
+    const pin = bookmarkOf(app);
     shipIt(app, update);
     say('stop ouid once its chats finish, as the app does for a newer one');
     // ouid may exit before it answers.
@@ -526,7 +563,7 @@ async function main() {
     const found = fatals();
     if (found.length) fail(`${found.length} FATAL lines:\n${found.slice(0, 5).join('\n')}`);
     await checkChatsResumed(last, chats);
-    app = await runUpdatedApp(app, chats);
+    await runUpdatedApp(app, chats, pin);
     last.close();
     last = await until('an answer on its socket', () => connect(), ANSWER_TIMEOUT_MS);
   }
