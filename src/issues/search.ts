@@ -36,9 +36,12 @@ export async function collectPages<N>(
 ): Promise<SearchPage<N>> {
   const nodes = new Map<string | number, N>();
   let current: SearchPage<N> | null = null;
+  let added: number;
   do {
     current = await page(Math.min(limit - nodes.size, pageSize), current?.next ?? undefined);
+    const before = nodes.size;
     for (const node of current.nodes) if (!nodes.has(key(node))) nodes.set(key(node), node);
-  } while (current.next && nodes.size < limit);
+    added = nodes.size - before;
+  } while (current.next && nodes.size < limit && added > 0);
   return { nodes: [...nodes.values()].slice(0, limit), total: current.total, next: current.next };
 }

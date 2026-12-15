@@ -650,8 +650,14 @@ async function collectSearch<R extends { number: number }>(
     async (first, after) => {
       const { repository, search: page } = await fetch({ ...variables, first, ...(after && { after }) });
       if (!repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
-      // A hit of the other kind comes back as an empty object.
-      const nodes = (page.nodes ?? []).filter((n): n is R & Located => n?.number != null);
+      const nodes = (page.nodes ?? []).filter((n): n is Partial<R> & Located => n != null);
+      // A hit of the other kind comes back as an empty object, with no repository to check.
+      if (nodes.some((n) => n.number == null)) {
+        throw new GithubError(
+          'unknown',
+          `This search matched more than ${kind === 'pr' ? 'pull requests' : 'issues'}. Leave out is: and type:.`,
+        );
+      }
       if (nodes.some((n) => n.repository?.nameWithOwner !== repository.nameWithOwner)) {
         throw new GithubError(
           'unknown',
@@ -659,7 +665,8 @@ async function collectSearch<R extends { number: number }>(
         );
       }
       return {
-        nodes,
+        // Every hit has its number now: the check above refused any that didn't.
+        nodes: nodes as R[],
         total: page.issueCount,
         next: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null,
       };
