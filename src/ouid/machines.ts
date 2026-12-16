@@ -435,10 +435,17 @@ function shellQuote(text: string): string {
   return /^[A-Za-z0-9_./=@:,+-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
 }
 
-const PROBE = `
+/**
+ * What a login shell prints as it starts, as fish does from config.fish even
+ * for a command, may not end its line; a newline of ours first keeps our own
+ * first line whole.
+ */
+const OWN_LINE = 'echo';
+
+const PROBE = `${OWN_LINE}
 d="$HOME/${REMOTE_DIR}"
 echo "system=$(uname -s) $(uname -m)"
-if ldd --version 2>&1 | grep -qi musl; then echo libc=musl; else echo libc=glibc; fi
+if ldd --version 2>&1 | grep -qi musl; then echo libc=musl; else echo libc=glibc; echo "glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | sed 's/^glibc //')"; fi
 echo "version=$(cat "$d/version" 2>/dev/null)"
 echo "runtime=$(cat "$d/runtime" 2>/dev/null)"
 echo "generation=$(cat "$d/generation" 2>/dev/null)"
@@ -453,6 +460,9 @@ const UNBUILDABLE = 3;
 
 /** better-sqlite3's floor; a machine with less, or none, is given Node with ouid. */
 const NODE_MAJOR = 22;
+
+/** The oldest glibc better-sqlite3's prebuilt Linux binaries load on. */
+const GLIBC_FLOOR = '2.34';
 
 type Facts = Record<string, string>;
 
@@ -478,18 +488,20 @@ function remoteNodeOf(facts: Facts): string | null {
   return facts.node && major >= NODE_MAJOR ? facts.node : null;
 }
 
-/** A holder built for the target: this system's own, or one built for another and kept under `remote/`. */
+/**
+ * A holder built for the target. The one under `remote/` comes first: it is
+ * static, so it runs on any libc, where this system's own needs a glibc as
+ * new as the one it was built against.
+ */
 function holderFor(from: Payload, target: Target): string | null {
+  const built = path.join(from.bin, 'remote', `${target.os}-${target.arch}`, 'ouijit-holder');
+  if (fs.existsSync(built)) return built;
   const own = path.join(from.bin, 'ouijit-holder');
   const local = localTarget();
-  if (target.os === local.os && !target.musl) {
-    const archs = process.platform === 'darwin' ? execFileSync('lipo', ['-archs', own], { encoding: 'utf8' }) : '';
-    const wanted = target.arch === 'x64' ? 'x86_64' : 'arm64';
-    if (target.arch === local.arch || archs.split(/\s+/).includes(wanted)) return own;
-  }
-  // Built static, so one serves glibc and musl alike.
-  const built = path.join(from.bin, 'remote', `${target.os}-${target.arch}`, 'ouijit-holder');
-  return fs.existsSync(built) ? built : null;
+  if (target.os !== local.os || target.musl) return null;
+  const archs = process.platform === 'darwin' ? execFileSync('lipo', ['-archs', own], { encoding: 'utf8' }) : '';
+  const wanted = target.arch === 'x64' ? 'x86_64' : 'arm64';
+  return target.arch === local.arch || archs.split(/\s+/).includes(wanted) ? own : null;
 }
 
 function nonoVersion(binary: string): string | null {
@@ -765,9 +777,22 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
     machine.detail = `${facts.system || 'An unknown system'} is not one Ouijit runs on`;
     return announce();
   }
+  if (facts.glibc && compareVersions(facts.glibc, GLIBC_FLOOR) < 0) {
+    machine.status = 'unsupported';
+    machine.detail = `It has glibc ${facts.glibc}; Ouijit needs ${GLIBC_FLOOR} or newer`;
+    return announce();
+  }
   machine.noSandbox = facts.noSandbox || undefined;
   const ours = payload?.version;
-  if (!facts.version) {
+  // Being added, one that cannot be talked to until it is updated is offered as an install would be.
+  const olderProtocol =
+    !!machine.adding &&
+    !!ours &&
+    !!facts.version &&
+    !!facts.generation &&
+    facts.generation !== String(GENERATION) &&
+    compareVersions(facts.version, ours) < 0;
+  if (!facts.version || (olderProtocol && !consent)) {
     if (!consent) {
       machine.status = 'needs_install';
       machine.installs = installs(facts);
@@ -786,7 +811,7 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
 
   const child = ssh(
     machine.host,
-    posix(`exec "$HOME/${REMOTE_DIR}/ouid" --bridge`),
+    posix(`${OWN_LINE}; exec "$HOME/${REMOTE_DIR}/ouid" --bridge`),
     configFor(machine.host).forwardAgent,
   );
   machine.child = child;
@@ -974,7 +999,8 @@ function needsLogin(stderr: string): boolean {
 /** What ssh wanted that it could not ask for, in its own terms. */
 function loginWhy(stderr: string): string {
   if (/passphrase/i.test(stderr)) return 'ssh asked for your key passphrase';
-  if (/host key|identification/i.test(stderr)) return 'its host key is new or has changed';
+  if (/identification has changed/i.test(stderr)) return 'its host key has changed';
+  if (/host key/i.test(stderr)) return "its host key isn't known yet";
   if (/password|keyboard-interactive/i.test(stderr) && !/publickey/i.test(stderr)) return 'ssh asked for a password';
   return "ssh couldn't log in with your keys";
 }
@@ -984,7 +1010,9 @@ function addError(host: string, stderr: string, detail: string): NonNullable<Mac
   if (needsLogin(stderr)) {
     return {
       reason: `Needs login: ${loginWhy(stderr)}.`,
-      hint: 'Log in once in Terminal, then try again. Nothing was saved.',
+      hint: /identification has changed/i.test(stderr)
+        ? 'If it was rebuilt, remove its old key as ssh says in Terminal, then try again. Nothing was saved.'
+        : 'Log in once in Terminal, then try again. Nothing was saved.',
       login: true,
     };
   }
