@@ -14,6 +14,7 @@ import { ChatHost } from '../../../chat/host';
 import { CLI_REFERENCE } from '../../../hookServer';
 import { getCliReferencePath } from '../../../cliReferencePath';
 import { getDriver } from '../../../chat/drivers';
+import type { spawnAgentProcess } from '../../../agents';
 import { listTrash, purgeChat } from '../../../trash';
 import { _resetCacheForTesting, getChatRepo, setGlobalSetting } from '../../../db';
 import { taskKey } from '../../../chat/preferences';
@@ -111,6 +112,19 @@ async function hostFor(
   }
   const spawn = replayingSpawn(loadCassettes(agent));
   return { host: new ChatHost({ spawnProcess: spawn }), spawn };
+}
+
+/** Keeps what the driver writes to each agent it spawns, as written. */
+function keepingWrites(spawn: typeof spawnAgentProcess, written: string[]): typeof spawnAgentProcess {
+  return (...args) => {
+    const agent = spawn(...args);
+    const write = agent.stdin.write.bind(agent.stdin) as (chunk: unknown, ...rest: unknown[]) => boolean;
+    agent.stdin.write = ((chunk: unknown, ...rest: unknown[]) => {
+      written.push(String(chunk));
+      return write(chunk, ...rest);
+    }) as typeof agent.stdin.write;
+    return agent;
+  };
 }
 
 function kinds(nodes: ChatNode[]): string[] {
@@ -608,18 +622,9 @@ describe('a chat started on a model', () => {
       const entries = [...codex.entries];
       const [models] = entries.splice(answer(3), 1);
       entries.splice(answer(2) + 1, 0, models);
-      const replay = replayingSpawn([{ ...codex, entries }, ...later]);
       const written: string[] = [];
       const host = new ChatHost({
-        spawnProcess: (...args) => {
-          const agent = replay(...args);
-          const write = agent.stdin.write.bind(agent.stdin) as (chunk: unknown, ...rest: unknown[]) => boolean;
-          agent.stdin.write = ((chunk: unknown, ...rest: unknown[]) => {
-            written.push(String(chunk));
-            return write(chunk, ...rest);
-          }) as typeof agent.stdin.write;
-          return agent;
-        },
+        spawnProcess: keepingWrites(replayingSpawn([{ ...codex, entries }, ...later]), written),
       });
       const stop = approveEverything(host);
       const id = 'pty-model-codex';
@@ -654,6 +659,40 @@ describe('a chat started on a model', () => {
         /^No model called gpt-5.6-luna for Claude Code\. Choose one of: .*\bsonnet\b/,
       );
       await claude.stopAll();
+    },
+    timeout,
+  );
+
+  const name = 'claude-model';
+  test.skipIf(!(recording || fs.existsSync(cassettePath(name))))(
+    'Claude Code runs its first turn on that model',
+    async () => {
+      const cwd = repo();
+      const probe = recording ? await getDriver('claude').probe() : null;
+      const written: string[] = [];
+      const host = new ChatHost({
+        spawnProcess: keepingWrites(
+          recording ? recordingSpawn(name, 'claude', probe?.version) : replayingSpawn(loadCassettes(name)),
+          written,
+        ),
+      });
+      const id = 'pty-haiku-claude';
+      const started = await host.start({ id, agent: 'claude', projectPath: cwd, cwd, taskId: null, model: 'haiku' });
+      expect(started.info).toMatchObject({ status: 'idle', model: 'haiku' });
+      await host.prompt(id, { text: 'Without using any tools, reply with exactly: done' });
+      const done = await until(
+        host,
+        id,
+        (s) => s.info.status === 'idle' && s.nodes.some((n) => n.kind === 'assistant_message'),
+        timeout,
+      );
+      const lines = written.flatMap((chunk) => chunk.split('\n').filter(Boolean)).map((line) => JSON.parse(line));
+      const switched = lines.findIndex((line) => line.request?.subtype === 'set_model');
+      expect(lines[switched].request.model).toBe('haiku');
+      expect(switched).toBeLessThan(lines.findIndex((line) => line.type === 'user'));
+      // Read back from Claude's own report of the model the turn ran on.
+      expect(done.info.model).toBe('haiku');
+      await host.stop(id);
     },
     timeout,
   );
