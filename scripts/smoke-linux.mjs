@@ -352,7 +352,8 @@ async function main() {
     .split('\n')
     .filter((line) => line.includes('"msg":"exited"'))
     .at(-1);
-  if (!exited?.includes('is gone')) fail(`ouid's last exit was ${exited}`);
+  if (!exited?.includes('no longer runs a server')) fail(`ouid's last exit was ${exited}`);
+  if (fs.existsSync(path.join(userData, 'ouid', 'install'))) fail('it left its install behind');
   console.log('smoke-linux: passed');
 }
 

@@ -151,7 +151,7 @@ const config: ForgeConfig = {
               : ext === '.deb'
                 ? `ouijit-linux-${result.arch}`
                 : // Match patterns like "ouijit-1.0.6-darwin-arm64" or "ouijit-darwin-arm64-1.0.6"
-                  base.replace(/-\d+\.\d+\.\d+/, '');
+                  base.replace(/-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+$)?/, '');
           if (stripped === base) return artifact;
           const newPath = path.join(dir, stripped + ext);
           fs.renameSync(artifact, newPath);
