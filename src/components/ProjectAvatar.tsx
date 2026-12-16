@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useState } from 'react';
 import { getInitials, projectIconColor, projectIconInk } from '../utils/projectIcon';
 
 export interface AvatarProject {
@@ -21,17 +21,13 @@ export function ProjectAvatar({
   const iconUrl = project.iconUrl;
   if (iconUrl && iconUrl !== unreadableUrl) {
     return (
-      <span aria-hidden="true" className={`relative shrink-0 overflow-hidden ${className}`}>
+      <span aria-hidden="true" className={`shrink-0 overflow-hidden ${className}`}>
         <img
           src={iconUrl}
           alt=""
           draggable={false}
           onError={() => setUnreadableUrl(iconUrl)}
           className="w-full h-full object-cover"
-        />
-        <span
-          className="absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-ink/10"
-          style={{ cornerShape: 'inherit' } as CSSProperties}
         />
       </span>
     );
