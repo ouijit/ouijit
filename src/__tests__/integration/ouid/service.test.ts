@@ -74,4 +74,17 @@ describe('ouid', () => {
     const kept = (await ouid.connection.invoke('pty:get-active-sessions', [])) as { ptyId: string }[];
     expect(kept.map((s) => s.ptyId)).toEqual([spawned.ptyId]);
   }, 60_000);
+
+  test('one ouid serves a user data however many start at once, and a terminal for a machine it does not know is refused', async () => {
+    const shared = path.join(root, 'shared');
+    const started = await Promise.all([startOuid(shared), startOuid(shared), startOuid(shared)]);
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    expect(started.filter((o) => o.child.exitCode === null)).toHaveLength(1);
+    const serving = started.find((o) => o.child.exitCode === null)!;
+    expect(
+      await serving.connection.invoke('pty:spawn', [{ cwd: 'ssh://nowhere/home/me', cols: 80, rows: 24 }]),
+    ).toMatchObject({ success: false, error: expect.stringContaining('Not connected') });
+    await shutDown(serving);
+    for (const o of started) o.connection.close();
+  }, 60_000);
 });

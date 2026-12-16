@@ -203,6 +203,9 @@ export async function spawnPty(
   sandbox?: SandboxSpec | null,
   extras: SpawnExtras = {},
 ): Promise<PtySpawnResult> {
+  // Routed here only when no connected machine owns it.
+  if (options.cwd.startsWith('ssh://'))
+    return { success: false, error: `Not connected to the machine ${options.cwd} is on` };
   const wrapper = getSandboxProvider(sandbox?.provider);
   const ptyId = options.ptyId ?? generateId('pty');
   const scope: ApiScope = wrapper ? 'sandbox' : 'host';

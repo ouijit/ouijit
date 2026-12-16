@@ -120,13 +120,66 @@ export async function ouidRunning(socketPath = getOuidSocketPath()): Promise<boo
   }
 }
 
+const STARTING_MS = 30_000;
+const CLAIM_WAIT_MS = 10_000;
+
+/**
+ * Two apps reconnecting at once can each find no ouid answering and start
+ * one; both would take the socket and recover the same terminals. The one that
+ * writes the pid file serves; another waits for it to answer, or to go, as one
+ * stopping for an update does. A live holder that has not answered within
+ * `STARTING_MS` is stale: its pid has been reused.
+ */
+async function claimServing(socketPath: string): Promise<boolean> {
+  const file = path.join(getOuidDir(), 'serving.pid');
+  const deadline = Date.now() + CLAIM_WAIT_MS;
+  for (;;) {
+    try {
+      fs.writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 });
+      process.on('exit', () => {
+        if (readPid(file) === process.pid) fs.rmSync(file, { force: true });
+      });
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    const holder = readPid(file);
+    const young = Date.now() - (fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) < STARTING_MS;
+    if (holder && holder !== process.pid && isAlive(holder)) {
+      if (await ouidRunning(socketPath)) return false;
+      if (young && Date.now() > deadline) return false;
+      if (!young) fs.rmSync(file, { force: true });
+    } else {
+      fs.rmSync(file, { force: true });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+function readPid(file: string): number | null {
+  try {
+    return Number(fs.readFileSync(file, 'utf8')) || null;
+  } catch {
+    return null;
+  }
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function runOuid(options: OuidOptions): Promise<void> {
   configure(options);
   const socketPath = getOuidSocketPath();
   setLogger(createFileLogger(path.join(getOuidDir(), 'ouid.log')));
   const log = (await import('../logger')).getLogger().scope('ouid');
 
-  if (await ouidRunning(socketPath)) {
+  if ((await ouidRunning(socketPath)) || !(await claimServing(socketPath))) {
     log.info('another ouid is already serving; leaving it be', { socketPath });
     return;
   }
