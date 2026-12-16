@@ -4,7 +4,7 @@ import { UNTITLED_CHAT } from '../chat/preferences';
 import { useProjectStore } from '../stores/projectStore';
 import { useUIStore } from '../stores/uiStore';
 import { LIST_TITLES, usePanelStore } from '../stores/panelStore';
-import { projectIconColor, getInitials } from '../utils/projectIcon';
+import { ProjectAvatar } from './ProjectAvatar';
 import { Icon } from './terminal/Icon';
 import { openProjectChat, openShell } from './navigation';
 import { useProjectFlags } from '../stores/experimentalStore';
@@ -167,12 +167,7 @@ export function TitleBar() {
         )}
         {project && !onChat && !onSettings && (
           <div className="flex items-center gap-3 ml-1.5 min-w-0">
-            <div
-              className={`w-8 h-8 shrink-0 overflow-hidden rounded-md flex items-center justify-center text-xs font-bold text-white ${away ? 'opacity-55' : ''}`}
-              style={{ backgroundColor: projectIconColor(project), textShadow: '0 1px 2px rgba(0, 0, 0, 0.2)' }}
-            >
-              {getInitials(project.name)}
-            </div>
+            <ProjectAvatar project={project} className={`w-8 h-8 rounded-md text-xs${away ? ' opacity-55' : ''}`} />
             <div className="flex flex-col gap-[2px] min-w-0">
               <span className="text-[15px] font-semibold text-text-primary leading-none tracking-tight truncate">
                 {project.name}

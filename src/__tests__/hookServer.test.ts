@@ -144,8 +144,8 @@ describe('CLI_REFERENCE', () => {
     expect(CLI_REFERENCE).toContain('host terminals only');
   });
 
-  test('documents the ouijit CLI and no other tool', () => {
-    expect(CLI_REFERENCE).not.toMatch(/\bgh\b/);
+  test('sends agents to gh to read, and to drafts to comment', () => {
+    expect(CLI_REFERENCE).toContain("Read with those tools; don't comment or review with them.");
   });
 });
 

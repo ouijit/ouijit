@@ -11,7 +11,7 @@ export interface StateBadge {
   tone: string;
 }
 
-export function stateBadge(pr: Pick<PullRequestSummary, 'state' | 'isDraft'>): StateBadge {
+export function stateBadge(pr: Pick<PullRequestSummary, 'state' | 'isDraft' | 'inMergeQueue'>): StateBadge {
   if (pr.state === 'merged') {
     return {
       label: 'Merged',
@@ -26,6 +26,14 @@ export function stateBadge(pr: Pick<PullRequestSummary, 'state' | 'isDraft'>): S
       icon: 'x-circle',
       className: 'bg-vcs-deleted/15 text-vcs-deleted',
       tone: 'text-vcs-deleted',
+    };
+  }
+  if (pr.inMergeQueue) {
+    return {
+      label: 'Queued',
+      icon: 'git-merge',
+      className: 'bg-vcs-modified/15 text-vcs-modified',
+      tone: 'text-vcs-modified',
     };
   }
   if (pr.isDraft) {

@@ -192,3 +192,7 @@ export function privateDir(dir: string): string {
   if ((stat.mode & 0o777) !== 0o700) fsSync.chmodSync(dir, 0o700);
   return dir;
 }
+
+export function projectIconsDir(): string {
+  return path.join(getUserDataPath(), 'project-icons');
+}

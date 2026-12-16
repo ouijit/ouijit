@@ -36,6 +36,7 @@ import type {
   MachineRemoval,
   MachineOption,
   MachineStatus,
+  ProjectIconResult,
   SshHost,
 } from '../types';
 
@@ -58,6 +59,13 @@ const MERGED = new Set([
 export const machineNews = new EventEmitter<{ news: [FollowerNews]; status: [TaskStatusChange] }>();
 
 /** Pushes about the machine itself, which a window shows only for the machine it runs on. */
+/** Its image would be kept on the machine, where this app's icon scheme cannot read it. */
+export const MACHINE_PROJECT_ICON = {
+  success: false,
+  problem: 'machine',
+  error: 'A project on a machine shows its initials on its color',
+} as const satisfies ProjectIconResult;
+
 const MACHINE_OWN = new Set(['machines:changed', 'homeChat:changed', 'capture:shoot', 'power:changed']);
 
 /** Where this build keeps what another machine's ouid is made from. */
@@ -1558,6 +1566,7 @@ function keyedTo(key: string): Machine | null {
 
 export async function routeCall(channel: string, args: unknown[]): Promise<unknown> {
   if (keptHere(channel)) return invoke(channel, args);
+  if (channel === 'project:set-icon' && owner(args)) return MACHINE_PROJECT_ICON;
   if (SETTINGS.has(channel)) {
     const machine = keyedTo(args[0] as string);
     return machine ? remoteCall(machine, channel, args) : invoke(channel, args);

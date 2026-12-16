@@ -8,6 +8,7 @@
 import type { TaskPurgeResult, TaskRestoreResult, TaskTrashResult, TaskTrashRisk, TrashContents } from '../trashTypes';
 import type {
   Project,
+  ProjectIconResult,
   EditorOpenResult,
   PtySpawnOptions,
   PtySpawnResult,
@@ -160,6 +161,8 @@ export interface IpcInvokeContract {
   };
   'remove-project': { args: [folderPath: string]; return: { success: boolean } };
   'reorder-projects': { args: [paths: string[]]; return: { success: boolean } };
+  'project:set-icon': { args: [projectPath: string, image: Uint8Array]; return: ProjectIconResult };
+  'project:clear-icon': { args: [projectPath: string]; return: ProjectIconResult };
   'settings:set-project-icon-color': {
     args: [projectPath: string, color: string | null];
     return: { success: boolean };
@@ -481,6 +484,10 @@ export interface IpcInvokeContract {
     args: [projectPath: string, prNumber: number, options: MergeOptions];
     return: { success: boolean; error?: string };
   };
+  'github:leave-merge-queue': {
+    args: [projectPath: string, prNumber: number];
+    return: { success: boolean; error?: string };
+  };
   'github:task-from-issue': {
     args: [projectPath: string, issueNumber: number];
     return: { success: boolean; error?: string; taskNumber?: number };
@@ -577,6 +584,8 @@ export interface IpcInvokeContract {
   'linear:legacy-keys': { args: []; return: Array<{ key: string; ciphertext: string }> };
   /** For the app: one of those keys, decrypted, for ouid to keep; its row goes once it is kept. */
   'linear:adopt-key': { args: [key: string, apiKey: string]; return: { adopted: boolean } };
+  /** For the app: a project image squared for ouid, or null when it could not be decoded. */
+  'project-icon:squared': { args: [id: number, png: Uint8Array | null]; return: void };
   'linear:relay-answer': {
     args: [id: number, answer: import('../types').RelayAnswer];
     return: void;

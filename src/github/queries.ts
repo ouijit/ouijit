@@ -1,11 +1,17 @@
 /**
- * GraphQL documents. Every one takes its arguments as declared variables:
- * nothing is interpolated, so a branch or repo name containing a quote cannot
- * break the document.
+ * GraphQL documents. Every one takes its arguments as declared variables, so a
+ * branch or repo name containing a quote cannot break the document. Only state
+ * enums, from fixed lists, are written in, as `ghGraphql` sends only scalar variables.
+ */
+
+/**
+ * A server without merge queues (GHES before 3.12) rejects any document that
+ * names their fields or timeline events, so the documents that would are built
+ * per server. See `hasMergeQueue`.
  */
 
 /** Fields every PR row in the inbox needs. */
-const PR_SUMMARY_FIELDS = `
+const prSummaryFields = (mergeQueue: boolean) => `
   number
   title
   state
@@ -19,6 +25,7 @@ const PR_SUMMARY_FIELDS = `
   reviewDecision
   headRefName
   baseRefName
+  ${mergeQueue ? 'isInMergeQueue' : ''}
   author { login avatarUrl }
   comments { totalCount }
   labels(first: 10) { nodes { name color } }
@@ -26,20 +33,21 @@ const PR_SUMMARY_FIELDS = `
 `;
 
 /**
- * The inbox, in one round trip. The `reviewRequested` search runs alongside the
- * plain list because a review request can land on a team: `reviewRequests` on
+ * The inbox, a page at a time. The `reviewRequested` search runs alongside the
+ * first page of the plain list because a review request can land on a team: `reviewRequests` on
  * the PR names the team without saying whether the viewer is in it.
  */
-export const PULL_REQUEST_LIST_QUERY = `
-query($owner: String!, $repo: String!, $first: Int!, $after: String, $reviewQuery: String!) {
-  viewer { login avatarUrl }
+export const pullRequestListQuery = (mergeQueue: boolean, states: readonly string[] = ['OPEN']) => `
+query($owner: String!, $repo: String!, $first: Int!, $after: String, $reviewQuery: String!, $firstPage: Boolean!) {
+  viewer @include(if: $firstPage) { login avatarUrl }
   repository(owner: $owner, name: $repo) {
-    pullRequests(first: $first, after: $after, states: [OPEN], orderBy: { field: UPDATED_AT, direction: DESC }) {
-      nodes { ${PR_SUMMARY_FIELDS} }
+    pullRequests(first: $first, after: $after, states: [${states}], orderBy: { field: UPDATED_AT, direction: DESC }) {
+      totalCount
+      nodes { ${prSummaryFields(mergeQueue)} }
       pageInfo { hasNextPage endCursor }
     }
   }
-  reviewRequested: search(query: $reviewQuery, type: ISSUE, first: 50) {
+  reviewRequested: search(query: $reviewQuery, type: ISSUE, first: 100) @include(if: $firstPage) {
     nodes { ... on PullRequest { number } }
   }
 }`;
@@ -48,12 +56,12 @@ query($owner: String!, $repo: String!, $first: Int!, $after: String, $reviewQuer
  * Everything the PR detail view renders, in one document: each `gh` call is a
  * fork, and the rate limit is shared with every other tool using the token.
  */
-export const PULL_REQUEST_DETAIL_QUERY = `
+export const pullRequestDetailQuery = (mergeQueue: boolean) => `
 query($owner: String!, $repo: String!, $number: Int!) {
   viewer { login avatarUrl }
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
-      ${PR_SUMMARY_FIELDS}
+      ${prSummaryFields(mergeQueue)}
       body
       headRefOid
       baseRefOid
@@ -61,6 +69,7 @@ query($owner: String!, $repo: String!, $number: Int!) {
       mergeStateStatus
       viewerCanUpdate
       viewerCanMergeAsAdmin
+      ${mergeQueue ? 'isMergeQueueEnabled mergeQueueEntry { state } autoMergeRequest { enabledAt }' : ''}
       reviewThreads(first: 100) {
         nodes {
           id
@@ -89,7 +98,15 @@ query($owner: String!, $repo: String!, $number: Int!) {
       }
       timelineItems(
         last: 60
-        itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, READY_FOR_REVIEW_EVENT]
+        itemTypes: [
+          ISSUE_COMMENT
+          PULL_REQUEST_REVIEW
+          MERGED_EVENT
+          CLOSED_EVENT
+          REOPENED_EVENT
+          READY_FOR_REVIEW_EVENT
+          ${mergeQueue ? 'ADDED_TO_MERGE_QUEUE_EVENT REMOVED_FROM_MERGE_QUEUE_EVENT' : ''}
+        ]
       ) {
         nodes {
           __typename
@@ -99,6 +116,12 @@ query($owner: String!, $repo: String!, $number: Int!) {
           ... on ClosedEvent { id createdAt actor { login avatarUrl } }
           ... on ReopenedEvent { id createdAt actor { login avatarUrl } }
           ... on ReadyForReviewEvent { id createdAt actor { login avatarUrl } }
+          ${
+            mergeQueue
+              ? `... on AddedToMergeQueueEvent { id createdAt actor { login avatarUrl } }
+          ... on RemovedFromMergeQueueEvent { id createdAt reason actor { login avatarUrl } }`
+              : ''
+          }
         }
       }
       commits(last: 1) {
@@ -182,11 +205,11 @@ query(
  * search. The variable is not `$query`: `gh api graphql` takes the document
  * itself as `query=`, and refuses a variable of the same name.
  */
-export const PULL_REQUEST_SEARCH_QUERY = `
+export const pullRequestSearchQuery = (mergeQueue: boolean) => `
 query($search: String!, $first: Int!) {
   viewer { login avatarUrl }
   search(query: $search, type: ISSUE, first: $first) {
-    nodes { ... on PullRequest { ${PR_SUMMARY_FIELDS} } }
+    nodes { ... on PullRequest { ${prSummaryFields(mergeQueue)} } }
   }
 }`;
 
@@ -194,10 +217,10 @@ query($search: String!, $first: Int!) {
  * A number typed into the search box, looked up as one. Search matches text,
  * so `412` would otherwise find the issues that mention 412 rather than #412.
  */
-export const PULL_REQUEST_BY_NUMBER_QUERY = `
+export const pullRequestByNumberQuery = (mergeQueue: boolean) => `
 query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
-    pullRequest(number: $number) { ${PR_SUMMARY_FIELDS} }
+    pullRequest(number: $number) { ${prSummaryFields(mergeQueue)} }
   }
 }`;
 
@@ -205,6 +228,17 @@ export const ISSUE_SEARCH_QUERY = `
 query($search: String!, $first: Int!) {
   search(query: $search, type: ISSUE, first: $first) {
     nodes { ... on Issue { ${LIST_ISSUE_FIELDS} } }
+  }
+}`;
+
+export const issueListByStateQuery = (states: readonly string[]) => `
+query($owner: String!, $repo: String!, $first: Int!, $after: String) {
+  repository(owner: $owner, name: $repo) {
+    issues(first: $first, after: $after, states: [${states}], orderBy: { field: UPDATED_AT, direction: DESC }) {
+      totalCount
+      nodes { ${LIST_ISSUE_FIELDS} }
+      pageInfo { hasNextPage endCursor }
+    }
   }
 }`;
 
@@ -252,11 +286,11 @@ mutation($threadId: ID!) {
 }`;
 
 /**
- * Whether what is on screen is still current, in four fields, asked on hover.
+ * Whether what is on screen is still current, in a handful of fields.
  * `updatedAt` moves for a comment or review as well as a push, so the pair says
  * both whether anything is new and whether it is code.
  */
-export const PULL_REQUEST_FRESHNESS_QUERY = `
+export const pullRequestFreshnessQuery = (mergeQueue: boolean) => `
 query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
@@ -264,6 +298,31 @@ query($owner: String!, $repo: String!, $number: Int!) {
       updatedAt
       state
       isDraft
+      ${mergeQueue ? 'mergeQueueEntry { state }' : ''}
     }
   }
+}`;
+
+export const MERGE_QUEUE_PLACE_QUERY = `
+query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) { id isInMergeQueue autoMergeRequest { enabledAt } }
+  }
+}`;
+
+export const DEQUEUE_PULL_REQUEST_MUTATION = `
+mutation($id: ID!) {
+  dequeuePullRequest(input: { id: $id }) { clientMutationId }
+}`;
+
+export const DISABLE_AUTO_MERGE_MUTATION = `
+mutation($id: ID!) {
+  disablePullRequestAutoMerge(input: { pullRequestId: $id }) { clientMutationId }
+}`;
+
+/** Whether this server has merge queues: the fields above, and their timeline events. */
+export const MERGE_QUEUE_SCHEMA_QUERY = `
+query {
+  pullRequest: __type(name: "PullRequest") { fields { name } }
+  timelineItem: __type(name: "PullRequestTimelineItemsItemType") { enumValues { name } }
 }`;

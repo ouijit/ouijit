@@ -164,6 +164,8 @@ contextBridge.exposeInMainWorld('api', {
   reorderProjects: (paths: string[]) => typedInvoke('reorder-projects', paths),
   setProjectIconColor: (projectPath: string, color: string | null) =>
     typedInvoke('settings:set-project-icon-color', projectPath, color),
+  setProjectIcon: (projectPath: string, image: Uint8Array) => typedInvoke('project:set-icon', projectPath, image),
+  clearProjectIcon: (projectPath: string) => typedInvoke('project:clear-icon', projectPath),
 
   getGitStatus: (projectPath: string) => typedInvoke('get-git-status', projectPath),
   getGitFileStatus: (gitPath: string, diffBase?: string, defaults?: DiffDefaults) =>
@@ -583,6 +585,8 @@ contextBridge.exposeInMainWorld('api', {
     ) => typedInvoke('github:create-pr', projectPath, taskNumber, options),
     mergePr: (projectPath: string, prNumber: number, options: MergeOptions) =>
       typedInvoke('github:merge-pr', projectPath, prNumber, options),
+    leaveMergeQueue: (projectPath: string, prNumber: number) =>
+      typedInvoke('github:leave-merge-queue', projectPath, prNumber),
     taskFromIssue: (projectPath: string, issueNumber: number) =>
       typedInvoke('github:task-from-issue', projectPath, issueNumber),
     taskFromPr: (projectPath: string, prNumber: number) => typedInvoke('github:task-from-pr', projectPath, prNumber),

@@ -686,11 +686,16 @@ export interface WorktreeAPI {
   getMainBranch(projectPath: string): Promise<string>;
 }
 
+export type ProjectIconProblem = 'format' | 'size' | 'pixels' | 'project' | 'machine';
+
+export type ProjectIconResult = { success: true } | { success: false; problem: ProjectIconProblem; error: string };
+
 export interface Project {
   name: string;
   path: string;
   /** Custom icon color override; when unset the color is generated from the name. */
   iconColor?: string;
+  iconUrl?: string;
 }
 
 /**
@@ -795,6 +800,8 @@ export interface ElectronAPI {
   reorderProjects(paths: string[]): Promise<{ success: boolean }>;
   /** Set a custom icon color for a project, or null to revert to the generated color */
   setProjectIconColor(projectPath: string, color: string | null): Promise<{ success: boolean }>;
+  setProjectIcon(projectPath: string, image: Uint8Array): Promise<ProjectIconResult>;
+  clearProjectIcon(projectPath: string): Promise<ProjectIconResult>;
   onFullscreenChange(callback: (isFullscreen: boolean) => void): () => void;
   onNavigate(callback: (direction: 'back' | 'forward') => void): () => void;
   /** Zoom pressed, with the window's zoom level for a browser tab's Actual Size. */
@@ -1058,6 +1065,7 @@ export interface GithubAPI {
     options: { title?: string; body?: string; base?: string; draft?: boolean },
   ): Promise<GithubActionResult & { url?: string; prNumber?: number }>;
   mergePr(projectPath: string, prNumber: number, options: MergeOptions): Promise<GithubActionResult>;
+  leaveMergeQueue(projectPath: string, prNumber: number): Promise<GithubActionResult>;
   taskFromIssue(projectPath: string, issueNumber: number): Promise<GithubActionResult & { taskNumber?: number }>;
   taskFromPr(projectPath: string, prNumber: number): Promise<PromoteToTaskResult>;
 

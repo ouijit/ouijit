@@ -502,11 +502,25 @@ ouijit script delete <id>
 ouijit script run <id-or-name>                # executes and streams output
 ouijit script run <id-or-name> --task <number> # run in task's worktree dir
 
+## Finding Issues and Pull Requests
+To read issues and pull requests, use the service's own tool first, wherever this
+terminal runs: \`gh\` for GitHub, Linear's CLI or MCP server for Linear, and any
+other CLI or MCP server you have for a tracker. The ouijit reads below cover what
+only Ouijit knows, such as the task's linked pull request or issue, and are the
+fallback when that tool is missing or fails, as they go through Ouijit's own
+connection. They cover less: ouijit pr list holds up to 50 open pull requests,
+ouijit linear list the Linear panel's groups, and neither searches.
+
+Read with those tools; don't comment or review with them. Review comments and
+Linear comments go through ouijit pr draft and ouijit linear draft, and the user
+sends them.
+
 ## Pull Requests
 A task made from a pull request carries its number:
 ouijit task current | jq .githubPrNumber
 
-ouijit pr list                                # → open PRs, grouped review/yours/others
+ouijit pr list                                # → open PRs, grouped review/yours/others, with total and truncated
+ouijit pr list --state merged --limit 200     # --state open|closed|merged|all (closed includes merged); --limit up to 1000, default 50
 ouijit pr view <number>                       # → one PR with threads, timeline, checks
 ouijit pr link <number> --task <n>            # link a PR to a task
 
@@ -545,7 +559,12 @@ A task linked to an issue carries it:
 ouijit task current | jq .githubIssueNumber      # GitHub
 ouijit task current | jq .linearIssueIdentifier  # Linear
 
+ouijit issue list [--state open|closed|all] [--limit <n>]  # → {total, truncated, issues}: GitHub issues, newest activity first; default 30
+ouijit issue view <number>                    # → one GitHub issue with its comments
 ouijit issue link <issue> --task <n>          # a GitHub issue number, or a Linear identifier like ENG-214
+
+A list that stopped short says so: truncated is true, and stderr says how many of
+the total it holds. Raise --limit to get the rest.
 
 ## Linear Issues
 ouijit linear list                            # → this project's issues, in the panel's groups
@@ -591,6 +610,9 @@ ouijit project create <name>                  # a new folder in your projects fo
 ouijit project create <name> --machine <name> # the same in that machine's projects folder; the machine must be installed
 ouijit project add <path>                     # add an existing git repo as a project
 ouijit project add ssh://<host>/<path>        # one on a machine, by its host from machine list
+ouijit project icon set <file>                # the project's image: a PNG or JPEG up to 10 MB and 50 megapixels, center-cropped to a square;
+                                              # Ouijit keeps its own copy, so the file can move or go
+ouijit project icon clear                     # back to its initials on its color, which is kept
 
 ## Theme Commands (global appearance, not project-scoped)
 ouijit theme list                             # → {preference, presets: [...], customThemes: [...]}

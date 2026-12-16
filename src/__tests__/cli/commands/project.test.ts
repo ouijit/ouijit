@@ -27,7 +27,7 @@ function captureOutput() {
 function createProgram() {
   const program = new Command();
   program.exitOverride();
-  registerProjectCommands(program);
+  registerProjectCommands(program, async () => '/projects/app');
   return program;
 }
 

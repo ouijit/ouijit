@@ -52,6 +52,7 @@ import {
   fetchPullRequestFreshness,
   fetchPullRequestFiles,
   fetchIssues,
+  fetchIssuesByState,
   fetchIssue,
   fetchUserRepos,
   fetchRepo,
@@ -64,6 +65,7 @@ import {
   setThreadResolved,
   createPullRequest,
   mergePullRequest,
+  leaveMergeQueue,
   type DraftReviewComment,
 } from './api';
 import { getPrFileDiff, getPrFileVersions, getPrDiffFiles, createPrHeadBranch, prunePrRefs } from './prDiff';
@@ -248,11 +250,15 @@ async function identityIfAvailable(projectPath: string): Promise<RepoIdentity | 
 
 // ── Reads ────────────────────────────────────────────────────────────
 
-/** With `after`, the page of open pull requests following that cursor. */
-export async function getInbox(projectPath: string, after?: string): Promise<InboxResult> {
+/** With `after`, the pull requests following that cursor. */
+export async function getInbox(
+  projectPath: string,
+  after?: string,
+  list?: Parameters<typeof fetchInbox>[2],
+): Promise<InboxResult> {
   const identity = await requireIdentity(projectPath);
   const [inbox, draftCounts, tasks] = await Promise.all([
-    fetchInbox(identity, after),
+    fetchInbox(identity, after, list),
     getReviewDraftCounts(projectPath),
     getProjectTasks(projectPath),
   ]);
@@ -343,6 +349,10 @@ export async function getIssues(
 ): Promise<GithubIssueList> {
   const identity = await requireIdentity(projectPath);
   return fetchIssues(identity, page);
+}
+
+export async function listIssues(projectPath: string, states: readonly string[], limit: number) {
+  return fetchIssuesByState(await requireIdentity(projectPath), states, limit);
 }
 
 export async function searchPullRequests(projectPath: string, query: string): Promise<PullRequestSummary[]> {
@@ -878,8 +888,22 @@ export async function mergePr(
   try {
     const identity = await requireIdentity(projectPath);
     await mergePullRequest(identity, prNumber, { ...options, cwd: projectPath });
-    // The refs were only ever there to render the diff; the PR is now history.
-    await prunePrRefs(projectPath, prNumber);
+    // The refs were only ever there to render the diff; a merged PR is history.
+    // A queued one is still open, and the queue may yet hand it back.
+    if (options.via === 'direct') await prunePrRefs(projectPath, prNumber);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: describeError(error) };
+  }
+}
+
+export async function leavePrMergeQueue(
+  projectPath: string,
+  prNumber: number,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const identity = await requireIdentity(projectPath);
+    await leaveMergeQueue(identity, prNumber);
     return { success: true };
   } catch (error) {
     return { success: false, error: describeError(error) };

@@ -309,7 +309,14 @@ ouijit script delete &lt;id&gt;</code></pre>
     Inspect <a href="/docs/pull-requests/">pull requests</a> and stage review drafts. Drafts stay local until
     the user sends the review from the app.
   </p>
+  <p>
+    To read, agents use the service's own tool first, wherever they run: <code>gh</code> for GitHub, Linear's
+    CLI or MCP server for Linear. The <code>ouijit pr</code> and <code>ouijit linear</code> reads cover what only
+    Ouijit knows, such as the task's linked pull request, and are the fallback when that tool is missing or
+    fails. Comments still go through the drafts below.
+  </p>
   <pre class="glass-bevel"><code>ouijit pr list                                # open PRs, grouped review/yours/others
+ouijit pr list --state merged --limit 200     # open, closed, merged or all; up to 1000
 ouijit pr view 42                             # one PR with threads, timeline, checks
 ouijit pr link 42 --task 5                    # link a PR to a task
 ouijit pr draft list 42
@@ -333,8 +340,13 @@ ouijit pr lens clear 42</code></pre>
   </p>
 
   <h2>Issues</h2>
-  <p>Link an issue to a task: a GitHub issue by its number, or a Linear issue by its identifier.</p>
-  <pre class="glass-bevel"><code>ouijit issue link 17 --task 5                 # a GitHub issue
+  <p>
+    Read GitHub issues, and link an issue to a task: a GitHub issue by its number, or a Linear issue by its
+    identifier. A list that stops short of the total says so, and <code>--limit</code> gets the rest.
+  </p>
+  <pre class="glass-bevel"><code>ouijit issue list                             # open issues; --state closed|all, --limit up to 1000
+ouijit issue view 17                          # one issue with its comments
+ouijit issue link 17 --task 5                 # a GitHub issue
 ouijit issue link ENG-214 --task 5            # a Linear issue</code></pre>
 
   <h2>Linear issues</h2>
@@ -393,7 +405,9 @@ ouijit theme delete my-theme`}</code></pre>
 ouijit project create my-tool                 # a new folder in your projects folder, with a git repo
 ouijit project create my-tool --machine devbox # the same on a machine you've added and installed
 ouijit project add ~/code/existing-repo       # a repo you already have
-ouijit project add ssh://devbox/home/me/api   # one on a machine, by its host</code></pre>
+ouijit project add ssh://devbox/home/me/api   # one on a machine, by its host
+ouijit project icon set logo.png              # the project's image: a PNG or JPEG, up to 10 MB and 50 megapixels, cropped to a square
+ouijit project icon clear                     # back to its initials on its color</code></pre>
 
   <h2 id="environment-variables">Environment variables</h2>
   <p>Ouijit sets these on every terminal it spawns:</p>

@@ -46,6 +46,8 @@ import { compareVersions } from './ouid/installs';
 import { GENERATION, type Hello } from './ouid/wire';
 import { answerLinearRelay, handOverLinearKeys } from './linear/keyHandoff';
 import type { RelayRequest } from './ouid/linearRelay';
+import { registerProjectIconScheme, serveProjectIcons, squareProjectIcon } from './projectIconImage';
+import type { SquareRequest } from './ouid/iconRelay';
 
 const execFileAsync = promisify(execFile);
 
@@ -227,6 +229,7 @@ function startApp(): void {
 
   const { userData, worktreesRoot } = resolveUserData();
   setUserDataPath(userData);
+  registerProjectIconScheme();
 
   const cliPath = app.isPackaged
     ? undefined
@@ -763,11 +766,17 @@ function startApp(): void {
     const appReadyAt = Date.now();
     log.initialize(); // Inject preload for renderer IPC bridge
     setLogger(createElectronLogAdapter(log));
+    serveProjectIcons();
     appLog.info('app ready', { version: app.getVersion(), userData });
 
     client.onPush((channel, args) => {
       if (channel === 'capture:shoot') {
         void captureShot(args[0] as CaptureShotRequest);
+        return;
+      }
+      if (channel === 'project-icon:square') {
+        const request = args[0] as SquareRequest;
+        void invoke('project-icon:squared', request.id, squareProjectIcon(request.image, request.orientation));
         return;
       }
       if (channel === 'linear:relay') {

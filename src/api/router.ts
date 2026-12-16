@@ -74,6 +74,8 @@ import { beginTask, setTaskStatusWithHooks, getTasksWithWorkspaces, getTaskWithW
 import {
   getAvailability as getGithubAvailability,
   getInbox as getGithubInbox,
+  getIssue as getGithubIssue,
+  listIssues as listGithubIssues,
   getPullRequest as getGithubPullRequest,
   linkTaskToPr as linkGithubTaskToPr,
   linkTaskToIssue as linkGithubTaskToIssue,
@@ -84,6 +86,7 @@ import {
   setPullRequestLens,
   clearPullRequestLens,
 } from '../github/service';
+import { ISSUE_STATES, PR_LIST_LIMIT, PR_STATES } from '../github/api';
 import {
   getIssues as getLinearIssues,
   getIssue as getLinearIssue,
@@ -125,6 +128,7 @@ import { purgeTask, restoreTask, trashTask } from '../taskTrash';
 import { listTrash } from '../trash';
 import { answered, carryOnHint, chatSubject, follow, following, quietMove, taskSubject, unfollow } from '../chat/wake';
 import { addExistingProject, createAndRegisterProject } from '../services/projectRegistration';
+import { MAX_ICON_REQUEST_BYTES, clearProjectIcon, setProjectIcon } from '../projectIcons';
 import { tellAsker } from '../chat/decisions';
 import { answerFor, holdCardAsk, holdOpen } from '../cardAsks';
 import { askRecord } from '../decisions';
@@ -145,6 +149,7 @@ import type {
   MachineInfo,
   SandboxCliAccess,
   SandboxProviderId,
+  ProjectIconResult,
 } from '../types';
 import { SHELL_LABEL } from '../types';
 import {
@@ -174,6 +179,7 @@ import {
   machineList,
   machineLoginCommand,
   machineNamed,
+  MACHINE_PROJECT_ICON,
   machineSshHosts,
   parseMachineTarget,
   remotePath,
@@ -199,12 +205,12 @@ interface ParsedRequest {
   auth: SandboxCaller;
 }
 
-function readBody(req: IncomingMessage): Promise<string> {
+function readBody(req: IncomingMessage, maxBody = MAX_BODY): Promise<string> {
   return new Promise((resolve, reject) => {
     let raw = '';
     req.on('data', (chunk: Buffer) => {
       raw += chunk.toString();
-      if (raw.length > MAX_BODY) {
+      if (raw.length > maxBody) {
         req.destroy();
         reject(new Error('Body too large'));
       }
@@ -218,6 +224,12 @@ function json(res: ServerResponse, status: number, data: unknown): void {
   const body = JSON.stringify(data);
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(body);
+}
+
+async function projectIconChange(change: Promise<ProjectIconResult>): Promise<ProjectIconResult> {
+  const result = await change;
+  if (!result.success) throw new HttpError(result.problem === 'project' ? 404 : 400, result.error);
+  return result;
 }
 
 function requireProject(query: URLSearchParams): string {
@@ -732,6 +744,7 @@ interface Route {
   handler: RouteHandler;
   mutating: boolean;
   sandbox?: SandboxRule;
+  maxBody?: number;
 }
 
 /**
@@ -781,8 +794,15 @@ function matchRoute(
 
 // ── Routes ───────────────────────────────────────────────────────────
 
-function route(method: string, pattern: string, handler: RouteHandler, mutating = false, sandbox?: SandboxRule): Route {
-  return { method, pattern: pattern.split('/').filter(Boolean), handler, mutating, sandbox };
+function route(
+  method: string,
+  pattern: string,
+  handler: RouteHandler,
+  mutating = false,
+  sandbox?: SandboxRule,
+  maxBody?: number,
+): Route {
+  return { method, pattern: pattern.split('/').filter(Boolean), handler, mutating, sandbox, maxBody };
 }
 
 // ── Machine helpers ──────────────────────────────────────────────────
@@ -833,6 +853,34 @@ const MACHINE_ACTIONS: Record<string, ((host: string) => Promise<MachineInfo[]>)
 
 function prNumber(r: ParsedRequest): number {
   return requireInt(r.segments[1], 'Pull request number');
+}
+
+async function requireGithub(project: string): Promise<string> {
+  const availability = await getGithubAvailability(project);
+  if (!availability.available) {
+    throw new HttpError(400, availability.message ?? 'GitHub is not enabled for this project');
+  }
+  return project;
+}
+
+const MAX_LIST_LIMIT = 1000;
+const ISSUE_LIST_DEFAULT = 30;
+
+function listLimit(r: ParsedRequest, fallback: number): number {
+  const raw = r.query.get('limit');
+  if (raw == null) return fallback;
+  const limit = Number(raw);
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIST_LIMIT)
+    throw new HttpError(400, `--limit must be between 1 and ${MAX_LIST_LIMIT}`);
+  return limit;
+}
+
+function listState(r: ParsedRequest, states: Record<string, readonly string[]>): readonly string[] {
+  const state = r.query.get('state') ?? 'open';
+  if (!Object.hasOwn(states, state)) {
+    throw new HttpError(400, `--state must be one of ${Object.keys(states).join(', ')}`);
+  }
+  return states[state];
 }
 
 /** A Linear issue id or identifier — `ENG-123` reads either way. */
@@ -2022,6 +2070,18 @@ const routes: Route[] = [
   ),
 
   route('GET', 'projects/current', (r) => ({ projectPath: callerContext(r).projectPath }), false, READ),
+  route(
+    'PUT',
+    'projects/icon',
+    (r) => {
+      if (typeof r.body.image !== 'string') throw new HttpError(400, 'Missing image in body');
+      return projectIconChange(setProjectIcon(requireProject(r.query), Buffer.from(r.body.image, 'base64')));
+    },
+    true,
+    undefined,
+    MAX_ICON_REQUEST_BYTES,
+  ),
+  route('DELETE', 'projects/icon', (r) => projectIconChange(clearProjectIcon(requireProject(r.query))), true),
 
   // ── Scripts ──────────────────────────────────────────────────────
   route('GET', 'scripts', (r) => {
@@ -2130,12 +2190,13 @@ const routes: Route[] = [
     'GET',
     'pulls',
     async (r) => {
-      const project = requireProject(r.query);
-      const availability = await getGithubAvailability(project);
-      if (!availability.available) {
-        throw new HttpError(400, availability.message ?? 'GitHub is not enabled for this project');
-      }
-      return getGithubInbox(project);
+      const project = await requireGithub(requireProject(r.query));
+      const inbox = await getGithubInbox(project, undefined, {
+        states: listState(r, PR_STATES),
+        limit: listLimit(r, PR_LIST_LIMIT),
+      });
+      const shown = inbox.needsReview.length + inbox.mine.length + inbox.others.length;
+      return { ...inbox, truncated: shown < inbox.total };
     },
     false,
     READ,
@@ -2157,6 +2218,30 @@ const routes: Route[] = [
     },
     true,
     OWN_TASK,
+  ),
+
+  route(
+    'GET',
+    'issues',
+    async (r) => {
+      const { issues, total } = await listGithubIssues(
+        await requireGithub(requireProject(r.query)),
+        listState(r, ISSUE_STATES),
+        listLimit(r, ISSUE_LIST_DEFAULT),
+      );
+      return { total, truncated: issues.length < total, issues };
+    },
+    false,
+    READ,
+  ),
+
+  route(
+    'GET',
+    'issues/:issue',
+    async (r) =>
+      getGithubIssue(await requireGithub(requireProject(r.query)), requireInt(r.segments[1], 'Issue number')),
+    false,
+    READ,
   ),
 
   route(
@@ -2528,10 +2613,19 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse): Promise<v
     return;
   }
 
+  const matched = matchRoute(routes, method, segments);
+  if (!matched) {
+    json(res, 404, { error: `No route for ${method} /api/${apiPath}` });
+    return;
+  }
+
+  const caller = await withCliAccess(auth);
+  // sandboxAllows refuses a non-host caller on a route with no rule, so that caller's body, however large, is never read.
+  const mayCall = caller.scope === 'host' || matched.route.sandbox !== undefined;
   let body: Record<string, unknown> = {};
-  if (method !== 'GET' && method !== 'DELETE') {
+  if (mayCall && method !== 'GET' && method !== 'DELETE') {
     try {
-      const raw = await readBody(req);
+      const raw = await readBody(req, matched.route.maxBody);
       body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
     } catch {
       json(res, 400, { error: 'Invalid JSON body' });
@@ -2539,9 +2633,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse): Promise<v
     }
   }
 
-  await runApi({ method, segments, query: url.searchParams, body }, await withCliAccess(auth), (status, data) =>
-    json(res, status, data),
-  );
+  await runApi({ method, segments, query: url.searchParams, body }, caller, (status, data) => json(res, status, data));
 }
 
 export interface ApiCall {
@@ -2589,6 +2681,10 @@ export async function runApi(
   }
 
   const machine = !KEPT_HERE.has(matched.route.pattern[0]) && machineNamed([...segments, ...call.query.values(), body]);
+  if (machine && method === 'PUT' && segments.join('/') === 'projects/icon') {
+    reply(400, { error: MACHINE_PROJECT_ICON.error });
+    return;
+  }
   if (machine) {
     const taskNumber = segments[0] === 'tasks' ? Number(segments[1]) : NaN;
     const unquiet =

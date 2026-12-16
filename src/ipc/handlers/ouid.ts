@@ -1,4 +1,5 @@
 import { hasFullDiskAccess } from '../../fullDiskAccess';
+import { answerSquare } from '../../ouid/iconRelay';
 import { typedHandle, typedOn } from '../helpers';
 import { getApiPort } from '../../apiPort';
 import { forwardedCaller, runApi } from '../../api/router';
@@ -61,6 +62,7 @@ export function registerOuidHandlers(): void {
       }),
   );
   typedHandle('linear:relay-answer', (id, answer) => answerRelay(id, answer));
+  typedHandle('project-icon:squared', (id, png) => answerSquare(id, png));
   typedHandle('linear:legacy-keys', () => legacyCredentials());
   typedHandle('linear:adopt-key', (key, apiKey) => adoptLegacyCredential(key, apiKey));
   typedHandle('machines:list', () => machineList());

@@ -121,6 +121,16 @@ import Docs from '../../layouts/Docs.astro';
     admin bypass, a separate <strong>Merge without meeting requirements</strong> entry runs <code>gh pr merge
     --admin</code>.
   </p>
+  <p>
+    Where the base branch has a merge queue, the menu offers <strong>Add to merge queue</strong> instead, and
+    the queue picks the merge method. While required checks are still running it reads <strong>Queue when checks
+    pass</strong>, which turns on auto-merge so the pull request joins the queue once they pass. A queued pull
+    request shows <strong>Queued</strong>, with <strong>Remove from queue</strong> to take it out, and the panel
+    follows it until the queue merges or removes it. With admin bypass, <strong>Merge now, skipping the
+    queue</strong> merges it directly. A queued base has no delete-branch toggle, because gh refuses to delete
+    the branch of a pull request headed for a queue. On GitHub Enterprise Server, merge queues need 3.12 or
+    newer; on an older server the menu stays as described above.
+  </p>
 
   <h2>Connect pull requests and tasks</h2>
   <p>

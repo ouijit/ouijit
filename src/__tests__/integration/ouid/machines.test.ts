@@ -811,6 +811,15 @@ describe('another machine', () => {
     expect(cli('project', 'add', `ssh://devbox${existing}`)).toMatchObject({ success: true });
     expect(await projects()).toEqual(expect.arrayContaining([`${folder}/From The CLI`, `ssh://devbox${existing}`]));
 
+    // Its image would live on the machine, out of this app's reach, so it keeps its initials.
+    const logo = path.join(root, 'logo.png');
+    fs.writeFileSync(logo, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    const onMachine = `ssh://devbox${existing}`;
+    expect(() => cli('--project', onMachine, 'project', 'icon', 'set', logo)).toThrow(/project on a machine/);
+    expect(await connection.invoke('project:set-icon', [onMachine, new Uint8Array(8)])).toMatchObject({
+      problem: 'machine',
+    });
+
     const source = path.join(root, 'widget-source');
     fs.mkdirSync(source);
     fs.writeFileSync(path.join(source, 'README.md'), '# widget\n');
