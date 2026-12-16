@@ -53,9 +53,10 @@ test('the sidebar navigates: a board from its project row, a terminal from the b
   electronApp,
   testRepo,
   userDataDir,
+  scratch,
 }) => {
   test.setTimeout(120_000);
-  const other = createTestRepo('other-project');
+  const other = createTestRepo('other-project', scratch);
   let relaunched: ElectronApplication | undefined;
   try {
     await appPage.evaluate(
@@ -129,7 +130,6 @@ test('the sidebar navigates: a board from its project row, a terminal from the b
     await expect.poll(() => projectOrder(page, projects), { timeout: 30_000 }).toEqual(beforeQuit);
   } finally {
     await relaunched?.close().catch(() => {});
-    other.cleanup();
   }
 });
 

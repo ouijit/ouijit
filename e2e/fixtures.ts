@@ -2,7 +2,7 @@ import { test as base, expect, _electron, type ElectronApplication, type Locator
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { execFile, execSync } from 'node:child_process';
+import { execFile, execSync, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { connectSocket } from '../src/ouid/wire';
 import { getOuidSocketPath, setUserDataPath } from '../src/paths';
@@ -13,8 +13,11 @@ const execFileAsync = promisify(execFile);
  * Creates a temporary git repo for testing.
  * Returns the path and a cleanup function.
  */
-export function createTestRepo(name = 'test-project'): { repoPath: string; cleanup: () => void } {
-  const tmpDir = fs.mkdtempSync(path.join(process.env.OUIJIT_E2E_RUN_DIR ?? os.tmpdir(), 'ouijit-e2e-'));
+export function createTestRepo(
+  name = 'test-project',
+  parent = process.env.OUIJIT_E2E_RUN_DIR ?? os.tmpdir(),
+): { repoPath: string; cleanup: () => void } {
+  const tmpDir = fs.mkdtempSync(path.join(parent, 'ouijit-e2e-'));
   const repoPath = path.join(tmpDir, name);
   fs.mkdirSync(repoPath, { recursive: true });
 
@@ -88,6 +91,7 @@ type OuijitFixtures = {
   appPage: Page;
   testRepo: { repoPath: string; cleanup: () => void };
   userDataDir: string;
+  scratch: string;
 };
 
 /** A `claude` shim that runs the stub agent, and an empty ZDOTDIR, so terminals never reach a real agent. */
@@ -136,11 +140,28 @@ done
 shift
 [ -e "$FAKE_SSH_SLOW" ] && sleep 3
 unset OUIJIT_E2E_CHAT SSH_AUTH_SOCK
-cd "$FAKE_REMOTE_HOME" && HOME="$FAKE_REMOTE_HOME" exec "$FAKE_NODE" '${relay}' /bin/sh -c "$1"
+cd "$FAKE_REMOTE_HOME" && HOME="$FAKE_REMOTE_HOME" exec "$FAKE_NODE" '${relay}' /bin/sh -c "$1" '${ssh}'
 `,
     { mode: 0o755 },
   );
   return ssh;
+}
+
+/**
+ * End everything `standinSsh(root)` runs, and wait for it to go: a connection
+ * still being made starts an ouid there, and an ouid that is stopping still
+ * writes its state. Each has `root` in its command line: the ssh script, the
+ * relay, the shell it runs a command in, and the ouid and holders there.
+ */
+export async function endStandin(root: string): Promise<void> {
+  const running = () => spawnSync('pgrep', ['-f', '--', root]).status === 0;
+  for (const signal of ['-TERM', '-KILL']) {
+    spawnSync('pkill', [signal, '-f', '--', root]);
+    const deadline = Date.now() + 10_000;
+    while (running() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    if (!running()) return;
+  }
+  throw new Error(`Processes from ${root} would not end`);
 }
 
 let agentEnv: { PATH: string; ZDOTDIR: string } | undefined;
@@ -249,17 +270,22 @@ export function cliFor(userDataDir: string): Cli {
 }
 
 export const test = base.extend<OuijitFixtures>({
-  testRepo: async ({}, use) => {
-    const repo = createTestRepo();
-    await use(repo);
-    repo.cleanup();
+  /** A test's repos and user data, removed only once its app and ouid are gone: until then they work in it. */
+  scratch: async ({}, use) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-'));
+    await use(dir);
+    fs.rmSync(dir, { recursive: true, force: true });
   },
 
-  userDataDir: async ({}, use) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-userdata-'));
+  testRepo: async ({ scratch }, use) => {
+    await use(createTestRepo('test-project', scratch));
+  },
+
+  userDataDir: async ({ scratch }, use) => {
+    const dir = path.join(scratch, 'user-data');
+    fs.mkdirSync(dir);
     await use(dir);
     await endOuid(dir);
-    fs.rmSync(dir, { recursive: true, force: true });
   },
 
   electronApp: async ({ userDataDir }, use) => {

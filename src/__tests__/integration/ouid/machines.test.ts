@@ -190,8 +190,8 @@ afterAll(async () => {
   if (local) await shutDown(local);
   linear.close();
   agent.close();
-  // The remote ouid outlives the bridge, as it would on a real machine.
-  signalAll(`${root}/.*/.ouijit/ouid/ouid.cjs`, 'TERM');
+  // The remote ouids outlive the bridge, as they would on a real machine, and write their state as they stop.
+  await Promise.all([remoteHome, bareHome, lockedHome, devHome].map(stopRemote));
 });
 
 async function until<T>(read: () => Promise<T>, ok: (value: T) => boolean, what: string): Promise<T> {

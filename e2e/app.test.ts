@@ -424,90 +424,85 @@ test('open in editor: starts a never-started task, asks for an editor, and runs 
 test('command palette: opens over a focused terminal and jumps to a session in another project', async ({
   appPage,
   testRepo,
+  scratch,
 }) => {
   // Two shells, a renderer reload and a PTY reconnect — well past the default.
   test.setTimeout(60_000);
 
-  const otherRepo = createTestRepo('other-project');
-  try {
-    await appPage.evaluate(
-      async (paths: string[]) => {
-        for (const p of paths) await window.api.addProject(p);
-        const projects = await window.api.refreshProjects();
-        (window as any).__appStore.getState().setProjects(projects);
-      },
-      [testRepo.repoPath, otherRepo.repoPath],
-    );
+  const otherRepo = createTestRepo('other-project', scratch);
+  await appPage.evaluate(
+    async (paths: string[]) => {
+      for (const p of paths) await window.api.addProject(p);
+      const projects = await window.api.refreshProjects();
+      (window as any).__appStore.getState().setProjects(projects);
+    },
+    [testRepo.repoPath, otherRepo.repoPath],
+  );
 
-    // A terminal in each project.
-    await openBoard(appPage, testRepo.repoPath);
-    await appPage.keyboard.press(`${modifier}+i`);
-    await expect(appPage.locator('.project-card')).toHaveCount(1, { timeout: 15_000 });
+  // A terminal in each project.
+  await openBoard(appPage, testRepo.repoPath);
+  await appPage.keyboard.press(`${modifier}+i`);
+  await expect(appPage.locator('.project-card')).toHaveCount(1, { timeout: 15_000 });
 
-    await openBoard(appPage, otherRepo.repoPath);
-    await appPage.keyboard.press(`${modifier}+i`);
-    await expect(appPage.locator('.project-card')).toHaveCount(1, { timeout: 15_000 });
+  await openBoard(appPage, otherRepo.repoPath);
+  await appPage.keyboard.press(`${modifier}+i`);
+  await expect(appPage.locator('.project-card')).toHaveCount(1, { timeout: 15_000 });
 
-    // Reload, so the jump lands on a PTY this renderer reattached rather than spawned.
-    await appPage.reload();
-    await appPage.waitForLoadState('domcontentloaded');
-    await expect(appPage.locator('.project-card--active')).toHaveCount(1, { timeout: 30_000 });
-    const shellText = () =>
-      appPage.evaluate(() => document.querySelector('.terminal-xterm-container .xterm-rows')?.textContent ?? '');
-    // The reattached PTY replays its prompt; keys typed before that are dropped.
-    await expect.poll(shellText, { timeout: 30_000 }).toMatch(/\S/);
+  // Reload, so the jump lands on a PTY this renderer reattached rather than spawned.
+  await appPage.reload();
+  await appPage.waitForLoadState('domcontentloaded');
+  await expect(appPage.locator('.project-card--active')).toHaveCount(1, { timeout: 30_000 });
+  const shellText = () =>
+    appPage.evaluate(() => document.querySelector('.terminal-xterm-container .xterm-rows')?.textContent ?? '');
+  // The reattached PTY replays its prompt; keys typed before that are dropped.
+  await expect.poll(shellText, { timeout: 30_000 }).toMatch(/\S/);
 
-    // Put the keystroke in the hardest place for it to survive: a focused xterm.
-    await appPage.locator('.terminal-xterm-container').first().click();
-    await appPage.keyboard.type('PALETTE_MARKER');
-    await expect.poll(shellText, { timeout: 10_000 }).toContain('PALETTE_MARKER');
+  // Put the keystroke in the hardest place for it to survive: a focused xterm.
+  await appPage.locator('.terminal-xterm-container').first().click();
+  await appPage.keyboard.type('PALETTE_MARKER');
+  await expect.poll(shellText, { timeout: 10_000 }).toContain('PALETTE_MARKER');
 
-    await appPage.keyboard.press(`${modifier}+k`);
-    const palette = appPage.locator('[data-testid="command-palette"]');
-    await expect(palette).toBeVisible({ timeout: 5_000 });
+  await appPage.keyboard.press(`${modifier}+k`);
+  const palette = appPage.locator('[data-testid="command-palette"]');
+  await expect(palette).toBeVisible({ timeout: 5_000 });
 
-    // The shell must not have received the `k` as input.
-    expect(await shellText(), 'the `k` leaked into the terminal instead of opening the palette').not.toContain(
-      'PALETTE_MARKERk',
-    );
+  // The shell must not have received the `k` as input.
+  expect(await shellText(), 'the `k` leaked into the terminal instead of opening the palette').not.toContain(
+    'PALETTE_MARKERk',
+  );
 
-    // Typing right after the open transition must survive it.
-    const input = appPage.getByLabel('Search terminals, projects and tasks');
-    await expect(input).toBeFocused({ timeout: 5_000 });
-    await appPage.keyboard.type('test-project');
-    await expect(input).toHaveValue('test-project');
+  // Typing right after the open transition must survive it.
+  const input = appPage.getByLabel('Search terminals, projects and tasks');
+  await expect(input).toBeFocused({ timeout: 5_000 });
+  await appPage.keyboard.type('test-project');
+  await expect(input).toHaveValue('test-project');
 
-    // The project's board was just visited, so it can lead; the jump is to its shell.
-    const shellRow = appPage.locator('[data-testid="palette-row"]', { hasText: 'Shell' });
-    await expect(shellRow).toContainText('test-project', { timeout: 5_000 });
-    await shellRow.click();
+  // The project's board was just visited, so it can lead; the jump is to its shell.
+  const shellRow = appPage.locator('[data-testid="palette-row"]', { hasText: 'Shell' });
+  await expect(shellRow).toContainText('test-project', { timeout: 5_000 });
+  await shellRow.click();
 
-    await expect
-      .poll(() => appPage.evaluate(() => (window as any).__appStore.getState().activeProjectPath), { timeout: 20_000 })
-      .toBe(testRepo.repoPath);
-    await expect(palette).toHaveCount(0, { timeout: 5_000 });
-    // Jumping to a terminal shows it, not the board.
-    await expect(appPage.locator('.kanban-board')).toHaveCount(0);
-    await expect(appPage.locator('.project-card--active')).toHaveCount(1, { timeout: 20_000 });
+  await expect
+    .poll(() => appPage.evaluate(() => (window as any).__appStore.getState().activeProjectPath), { timeout: 20_000 })
+    .toBe(testRepo.repoPath);
+  await expect(palette).toHaveCount(0, { timeout: 5_000 });
+  // Jumping to a terminal shows it, not the board.
+  await expect(appPage.locator('.kanban-board')).toHaveCount(0);
+  await expect(appPage.locator('.project-card--active')).toHaveCount(1, { timeout: 20_000 });
 
-    // Focus has to land in the terminal, or the jump isn't finished.
-    await expect
-      .poll(() => appPage.evaluate(() => !!document.activeElement?.closest('.terminal-xterm-container')), {
-        timeout: 10_000,
-      })
-      .toBe(true);
+  // Focus has to land in the terminal, or the jump isn't finished.
+  await expect
+    .poll(() => appPage.evaluate(() => !!document.activeElement?.closest('.terminal-xterm-container')), {
+      timeout: 10_000,
+    })
+    .toBe(true);
 
-    // Escape closes without navigating.
-    await appPage.keyboard.press(`${modifier}+k`);
-    await expect(palette).toBeVisible({ timeout: 5_000 });
-    await appPage.keyboard.press('Escape');
-    await expect(palette).toHaveCount(0, { timeout: 5_000 });
-    expect(await appPage.evaluate(() => (window as any).__appStore.getState().activeProjectPath)).toBe(
-      testRepo.repoPath,
-    );
-  } finally {
-    otherRepo.cleanup();
-  }
+  // Escape closes without navigating.
+  await appPage.keyboard.press(`${modifier}+k`);
+  await expect(palette).toBeVisible({ timeout: 5_000 });
+  await appPage.keyboard.press('Escape');
+  await expect(palette).toHaveCount(0, { timeout: 5_000 });
+  expect(await appPage.evaluate(() => (window as any).__appStore.getState().activeProjectPath)).toBe(testRepo.repoPath);
 });
 
 test('whats new: modal appears and dismisses', async ({ appPage }) => {
