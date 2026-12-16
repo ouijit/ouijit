@@ -141,4 +141,15 @@ describe('going back to a release from before ouid', () => {
     expect(fs.existsSync(plist)).toBe(false);
     expect(fs.existsSync(path.join(userData, 'ouijit.db'))).toBe(true);
   });
+
+  test('a server started by an app macOS runs from a copy that goes when it quits stays', async () => {
+    const translocated = path.join(root, 'AppTranslocation', 'A1B2', 'd', 'Ouijit.app', 'Contents', 'Resources');
+    ouid = await startOuid(path.join(root, 'translocated'), { OUIJIT_RETIRE_IDLE_MS: '300' }, [
+      `--app-resources=${translocated}`,
+    ]);
+    ouid.connection.close();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(ouid.child.exitCode).toBeNull();
+    await ouid.stop();
+  });
 });

@@ -39,6 +39,8 @@ import {
   ouidOutputPath,
   spawnDetached,
   startJob,
+  startUnit,
+  unitName,
   type LaunchSpec,
 } from './ouid/launch';
 import { ensureLocalInstall, uninstallLocal, type LocalInstall } from './ouid/localInstall';
@@ -263,8 +265,9 @@ function startApp(): void {
 
   /**
    * Starts ouid: on a Mac as a launchd job, from the plist in ouid's directory
-   * or, with start at login on, the one in `~/Library/LaunchAgents`;
-   * elsewhere, and for a throwaway one, as a detached child.
+   * or, with start at login on, the one in `~/Library/LaunchAgents`; on Linux
+   * as a systemd user unit; without a user manager, and for a throwaway one,
+   * as a detached child.
    */
   let retired = false;
   async function startOuidService(): Promise<void> {
@@ -275,7 +278,7 @@ function startApp(): void {
     }
     const spec = await jobSpec();
     if (process.platform !== 'darwin') {
-      spawnDetached(spec);
+      if (process.platform !== 'linux' || !(await startUnit(unitName(userData, spec), spec))) spawnDetached(spec);
       return;
     }
     if (!retired) {

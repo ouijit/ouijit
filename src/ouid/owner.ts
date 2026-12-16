@@ -13,8 +13,17 @@ import { installDir } from './localInstall';
  */
 let ownerResources: string | undefined;
 
+/**
+ * A quarantined app macOS runs from a randomised copy (App Translocation), or
+ * one opened from a mounted disk image, has a path that goes away when it
+ * quits while the app itself is still there.
+ */
+function vanishesOnQuit(resources: string): boolean {
+  return resources.includes('/AppTranslocation/') || resources.startsWith('/Volumes/');
+}
+
 export function setOwner(resources: string | undefined): void {
-  if (resources) ownerResources = resources;
+  if (resources && !vanishesOnQuit(resources)) ownerResources = resources;
 }
 
 function ownerGone(): boolean {

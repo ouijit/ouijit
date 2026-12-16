@@ -4,8 +4,9 @@
  * On macOS a child keeps its parent app's coalition whatever setsid does, and
  * macOS can end the whole coalition when the app quits; only launchd starts a
  * process in a coalition of its own. So ouid runs as a launchd job,
- * bootstrapped from a plist under a label keyed by its userData. Elsewhere,
- * and for tests, it is a detached child.
+ * bootstrapped from a plist under a label keyed by its userData. On Linux it
+ * is a unit of the user's systemd manager where there is one. Elsewhere, and
+ * for tests, it is a detached child.
  */
 
 import { execFile, spawn } from 'node:child_process';
@@ -176,6 +177,62 @@ export async function kickstartJob(label: string): Promise<void> {
 
 export async function bootoutJob(label: string): Promise<void> {
   await execFileAsync('/bin/launchctl', ['bootout', `${domain()}/${label}`]).catch(() => undefined);
+}
+
+/**
+ * One per user data and command line, so starting it again while it runs is a no-op, as a kickstart is. Not one
+ * per user data alone: a stopped unit whose holders still run keeps its definition, and its name, until they end.
+ */
+export function unitName(userData: string, spec: LaunchSpec): string {
+  const command = createHash('sha256')
+    .update(JSON.stringify([spec.program, ...spec.args]))
+    .digest('hex')
+    .slice(0, 8);
+  return `ouijit-ouid-${localLabel(userData).split('.').at(-1)}-${command}.service`;
+}
+
+/**
+ * Starts ouid as a unit of the user's systemd manager, as launchd runs it on a Mac: outside the scope Chromium
+ * puts the app in, which systemd-oomd kills as a whole, and started again after a failed exit. KillMode=process:
+ * its holders stay when it stops. False where there is no user manager to run it.
+ */
+export async function startUnit(name: string, spec: LaunchSpec): Promise<boolean> {
+  capOutput(spec.logPath);
+  const env = Object.entries(spec.env ?? process.env).flatMap(([key, value]) =>
+    value === undefined ? [] : [`--setenv=${key}=${value}`],
+  );
+  const run = [
+    '--user',
+    '--quiet',
+    '--collect',
+    `--unit=${name}`,
+    '-p',
+    'KillMode=process',
+    '-p',
+    'Restart=on-failure',
+    '-p',
+    'RestartSec=2',
+    '-p',
+    `StandardOutput=append:${spec.logPath}`,
+    '-p',
+    `StandardError=append:${spec.logPath}`,
+    ...env,
+    '--',
+    spec.program,
+    ...spec.args,
+  ];
+  try {
+    await execFileAsync('systemd-run', run, { timeout: 10_000 });
+    return true;
+  } catch {
+    // A unit of this name already loaded: running, or stopped with holders left in it.
+  }
+  try {
+    await execFileAsync('systemctl', ['--user', 'start', name], { timeout: 10_000 });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function jobLoaded(label: string): Promise<boolean> {

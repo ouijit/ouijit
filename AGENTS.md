@@ -109,6 +109,13 @@ Where a test goes, per `vitest.config.ts`:
   over a copy of the app through the local update feed and Squirrel's own
   ShipIt, installs its ouid, and checks the new ouid takes back the old one's
   terminal; the release workflow runs that on each Mac build.
+- `npm run smoke:upgrade` (after `npm run make`) — macOS: the published v1.12.0,
+  given data in a throwaway home, updated to this build by its own ShipIt, then
+  put back; the data has to survive both ways and the server has to remove
+  itself once the stable app is back.
+- `npm run smoke:linux -- <zip|deb> --update=<newer>` — Linux, under
+  `xvfb-run`: the server runs as a systemd user unit, survives the app quitting
+  and an update, and is gone once the app is uninstalled.
 - `npm run update:serve` — serves `out/make`'s zip as an update feed on this
   computer, and prints the `launchctl setenv` that points an installed build's
   Check for Updates… at it.

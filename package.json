@@ -15,6 +15,7 @@
     "make:linux": "./scripts/build-linux.sh",
     "smoke:packaged": "node scripts/smoke-packaged.mjs",
     "smoke:ouid": "node scripts/smoke-ouid.mjs",
+    "smoke:linux": "node scripts/smoke-linux.mjs",
     "smoke:update": "node scripts/smoke-ouid.mjs --update=out/make/zip/darwin/arm64/ouijit-darwin-arm64.zip",
     "update:serve": "node scripts/update-serve.mjs",
     "publish": "npm run build:cli && electron-forge release",
