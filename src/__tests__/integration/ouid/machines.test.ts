@@ -18,17 +18,27 @@ import type { HomeChatState } from '../../../chat/preferences';
 // reached as a typed target, `me@locked:2222`. A forwarded agent arrives as
 // SSH_AUTH_SOCK, as with ssh -A. `devbox` has no gh signed in and reaches
 // GitHub through the stand-in below. A host listed in `down` refuses every
-// connection.
+// connection. `rekeyed` answers with a host key other than the one known for
+// it, and `oldlibc` has glibc 2.31. devbox's login shell sets the terminal's
+// title as it starts, as config.fish may, leaving a line unended before any
+// command's output.
 const root = tmpDir('ouijit-machines-');
 const remoteHome = path.join(root, 'remote-home');
 const bareHome = path.join(root, 'bare-home');
 const lockedHome = path.join(root, 'locked-home');
 const devHome = path.join(root, 'dev-home');
+const oldlibcHome = path.join(root, 'oldlibc-home');
 const fakeSsh = path.join(root, 'ssh');
 const sshDown = path.join(root, 'down');
 const sshLog = path.join(root, 'ssh.log');
 const agentSocket = path.join(root, 'agent.sock');
-for (const home of [remoteHome, bareHome, lockedHome, devHome]) fs.mkdirSync(home);
+for (const home of [remoteHome, bareHome, lockedHome, devHome, oldlibcHome]) fs.mkdirSync(home);
+fs.mkdirSync(path.join(oldlibcHome, 'bin'));
+fs.writeFileSync(
+  path.join(oldlibcHome, 'bin', 'getconf'),
+  '#!/bin/sh\n[ "$1" = GNU_LIBC_VERSION ] && echo "glibc 2.31"\n',
+  { mode: 0o755 },
+);
 // GitHub, stood in for over SSH by a script that serves the repos under
 // `github/` to a connection with an agent, and refuses one without, as GitHub
 // does with no key it knows. Over HTTPS, as for anyone signed out, the private
@@ -105,7 +115,15 @@ home="$FAKE_REMOTE_HOME"
 PATH="${managerBin}:$PATH"
 case "$host" in
   bare) home="$FAKE_BARE_HOME"; PATH="$FAKE_BARE_HOME/bin:${managerBin}:/usr/bin:/bin" ;;
-  devbox) home="$FAKE_DEV_HOME"; export SHELL=/bin/sh; unset GH_TOKEN GITHUB_TOKEN XDG_CONFIG_HOME ;;
+  devbox) home="$FAKE_DEV_HOME"; export SHELL=/bin/sh; unset GH_TOKEN GITHUB_TOKEN XDG_CONFIG_HOME; printf '\\033]0;devbox\\007' ;;
+  oldlibc) home="${oldlibcHome}"; PATH="${oldlibcHome}/bin:$PATH" ;;
+  rekeyed)
+    echo "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@" >&2
+    echo "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @" >&2
+    echo "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@" >&2
+    echo "Host key for rekeyed has changed and you have requested strict checking." >&2
+    echo "Host key verification failed." >&2
+    exit 255 ;;
   *locked)
     if [ -n "$master" ]; then : > "$control"; exit 0; fi
     [ -e "$control" ] || { echo "$host: Permission denied (publickey)." >&2; exit 255; }
@@ -511,7 +529,7 @@ describe('another machine', () => {
     connection.send('pty:kill', [sandboxed.ptyId!]);
   }, 120_000);
 
-  test('a machine is saved only once its ouid answers: a login it needs is said so, cancelling keeps nothing, and removing it deletes what was installed', async () => {
+  test('a machine is saved only once its ouid answers: a login it needs or a system it cannot run on is said so, cancelling keeps nothing, and removing it deletes what was installed', async () => {
     const { connection } = local;
     await expect(connection.invoke('machines:add', ['-oProxyCommand=touch x'])).rejects.toThrow(/Enter a host/);
     const host = 'me@locked:2222';
@@ -553,6 +571,20 @@ describe('another machine', () => {
     expect(await connection.invoke('machines:remove', [host])).toMatchObject({ removed: true, uninstalled: true });
     expect(await listed()).not.toContain(host);
     expect(fs.existsSync(path.join(lockedHome, '.ouijit'))).toBe(false);
+
+    // A host key that has changed, and a glibc older than what would be copied runs on, are refused before anything is.
+    await connection.invoke('machines:add', ['rekeyed']);
+    expect((await until(machine('rekeyed'), (m) => !!m?.adding?.error, 'rekeyed never failed')).adding).toMatchObject({
+      error: { reason: 'Needs login: its host key has changed.', login: true },
+    });
+    await connection.invoke('machines:cancel-add', ['rekeyed']);
+    await connection.invoke('machines:add', ['oldlibc']);
+    expect((await until(machine('oldlibc'), (m) => !!m?.adding?.error, 'oldlibc never failed')).adding).toMatchObject({
+      error: { reason: 'It has glibc 2.31; Ouijit needs 2.34 or newer', login: false },
+    });
+    await connection.invoke('machines:cancel-add', ['oldlibc']);
+    expect(fs.readdirSync(oldlibcHome)).toEqual(['bin']);
+    expect(await listed()).not.toContain('oldlibc');
   }, 90_000);
   test('the CLI does what Settings → Machines does, installing only when told to, and only from a host terminal', async () => {
     const api = (await local.connection.invoke('e2e:api', [])) as { url: string; token: string };
