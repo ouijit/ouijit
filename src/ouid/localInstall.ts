@@ -38,7 +38,7 @@ export interface LocalInstall {
   upgraded: boolean;
 }
 
-function installDir(userData: string): string {
+export function installDir(userData: string): string {
   return path.join(userData, 'ouid', 'install');
 }
 

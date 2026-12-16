@@ -107,6 +107,7 @@ const E2E_JOB_ENV = [
   'OUIJIT_E2E',
   'OUIJIT_E2E_CHAT',
   'OUIJIT_E2E_STUB_AGENTS',
+  'OUIJIT_RETIRE_IDLE_MS',
 ];
 
 /**
@@ -129,6 +130,7 @@ function ouidArgs(userData: string, extra: { cliPath?: string; worktreesRoot?: s
     ...(extra.worktreesRoot ? [`--worktrees=${extra.worktreesRoot}`] : []),
     ...(extra.resourcesRoot ? [`--resources=${extra.resourcesRoot}`] : []),
     ...(ouidOwner() ? [`--exit-with=${ouidOwner()}`] : []),
+    ...(app.isPackaged && !ouidOwner() ? [`--app-resources=${process.resourcesPath}`] : []),
   ];
 }
 
@@ -791,6 +793,8 @@ function startApp(): void {
     });
     client.onConnect((hello, first) => {
       bindOuidChannels(hello);
+      if (app.isPackaged && hello.invoke.includes('ouid:owner'))
+        void invoke('ouid:owner', process.resourcesPath).catch(() => undefined);
       if (first)
         void settings
           .get(START_AT_LOGIN_KEY)

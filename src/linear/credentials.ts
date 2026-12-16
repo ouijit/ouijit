@@ -170,7 +170,10 @@ export async function readCredential(projectPath?: string): Promise<StoredCreden
  * sends Linear's requests with it.
  */
 export async function legacyCredentials(): Promise<Array<{ key: string; ciphertext: string }>> {
-  return store === safeStorageStore ? [] : legacyRows();
+  if (store === safeStorageStore) return [];
+  const rows = legacyRows();
+  const handed = await Promise.all(rows.map(({ key }) => getGlobalSetting(handedOverKey(key))));
+  return rows.filter(({ ciphertext }, i) => handed[i] !== fingerprint(ciphertext));
 }
 
 export function hasLegacyCredentials(): boolean {
@@ -184,20 +187,35 @@ function legacyRows(): Array<{ key: string; ciphertext: string }> {
 }
 
 /**
- * Keeps a key the app decrypted from `legacyCredentials`, and drops the row
- * once the store reads it back. A key already kept wins: it was pasted after
- * the one in the row.
+ * The row stays once its key is handed over, for an app from before ouid to
+ * read after going back; this records which version of it was handed over.
+ */
+function handedOverKey(key: string): string {
+  return `linear:handed-over:${key}`;
+}
+
+function fingerprint(ciphertext: string): string {
+  return createHash('sha256').update(ciphertext).digest('hex');
+}
+
+/**
+ * Keeps a key the app decrypted from `legacyCredentials`. A key already kept
+ * wins over a row seen for the first time, being pasted after it; a row that
+ * changed since it was last handed over was pasted into that older app later.
  */
 export async function adoptLegacyCredential(key: string, apiKey: string): Promise<{ adopted: boolean }> {
   if (!isCredentialKey(key) || store === safeStorageStore || !store.available()) return { adopted: false };
+  const row = await getGlobalSetting(key);
+  const handed = await getGlobalSetting(handedOverKey(key));
+  const changedSince = !!row && !!handed && handed !== fingerprint(row);
   try {
-    if (!(await store.read(key))) await store.write(key, apiKey.trim());
+    if (changedSince || !(await store.read(key))) await store.write(key, apiKey.trim());
   } catch (error) {
     credentialLog.warn('could not keep the Linear key handed over', { key, error: (error as Error).message });
     return { adopted: false };
   }
   if (!(await store.read(key))) return { adopted: false };
-  deleteGlobalSetting(key);
+  if (row) await setGlobalSetting(handedOverKey(key), fingerprint(row));
   invalidateCredentialCache();
   return { adopted: true };
 }
@@ -221,8 +239,14 @@ export async function writeCredential(
   apiKey: string,
   projectPath?: string,
 ): Promise<{ success: boolean; error?: string }> {
+  const key = linearCredentialKey(projectPath);
   try {
-    await store.write(linearCredentialKey(projectPath), apiKey.trim());
+    await store.write(key, apiKey.trim());
+    // Cleared here, it is cleared for an older app too, and never handed over again.
+    if (!apiKey.trim() && store !== safeStorageStore) {
+      deleteGlobalSetting(key);
+      deleteGlobalSetting(handedOverKey(key));
+    }
     return { success: true };
   } catch (error) {
     return { success: false, error: (error as Error).message };

@@ -7,6 +7,7 @@
  * plain Node from the `ouid.cjs` bundle, as on a remote machine.
  */
 
+import { removeServer, setOwner, watchOwner } from './owner';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as path from 'node:path';
@@ -62,6 +63,8 @@ export interface OuidOptions {
   payload?: Payload;
   /** A capture run's app or a test runner: ouid ends everything it runs once that process is gone, or when signalled. */
   exitWith?: number;
+  /** The app's resources, where a server it can run sits under `ouid`. */
+  appResources?: string;
 }
 
 /**
@@ -94,6 +97,7 @@ export function parseOuidArgs(argv: string[]): Omit<OuidOptions, 'version'> & { 
     worktreesRoot: value('worktrees'),
     resourcesRoot: value('resources'),
     exitWith: value('exit-with') ? Number(value('exit-with')) : undefined,
+    appResources: value('app-resources'),
     bridge: argv.includes('--bridge'),
   };
 }
@@ -229,6 +233,18 @@ export async function runOuid(options: OuidOptions): Promise<void> {
       }
     }, 500).unref();
   }
+  setOwner(options.appResources);
+  watchOwner(
+    server,
+    (reason) => {
+      endAllPtys();
+      removeServer(options.userData);
+      void stop(0, reason);
+    },
+    process.env.OUIJIT_E2E === '1' && process.env.OUIJIT_RETIRE_IDLE_MS
+      ? Number(process.env.OUIJIT_RETIRE_IDLE_MS)
+      : undefined,
+  );
   stopOuid = (reason) => {
     if (options.exitWith) endAllPtys();
     void stop(0, reason);

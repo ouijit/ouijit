@@ -12,7 +12,8 @@ import { storedNodes, storedRow } from '../chat/sessionStore';
 import { isChatAgentId } from '../chat/model';
 import { describeSession, sessionSubject, wakeFollower } from '../chat/wake';
 import { isHomeChat, resumeHomeChat } from '../chat/homeChat';
-import { getHook, getProjectSettings, getTaskByNumber } from '../db';
+import { deleteGlobalSetting, getGlobalSetting, getHook, getProjectSettings, getTaskByNumber } from '../db';
+import { generateId } from '../utils/ids';
 import { pushRaw } from '../ipc/helpers';
 import { getLogger } from '../logger';
 import {
@@ -66,8 +67,9 @@ export function recover(envLoaded: Promise<unknown>): { terminals: Promise<void>
   trackResumeReports();
   const terminals = (async () => {
     const lost = await reattachPtys();
-    if (lost.length) await envLoaded;
-    for (const record of lost) await restartTerminal(record);
+    const stable = await stableAppTerminals();
+    if (lost.length || stable.length) await envLoaded;
+    for (const record of [...lost, ...stable]) await restartTerminal(record);
     onPtyLost((record) =>
       setTimeout(() => {
         if (!stopping) void restartTerminal(record);
@@ -75,6 +77,54 @@ export function recover(envLoaded: Promise<unknown>): { terminals: Promise<void>
     );
   })();
   return { terminals, all: Promise.all([terminals, envLoaded]).then(() => resumeChats()) };
+}
+
+/** Where an app from before ouid kept the terminals it had open when it quit. */
+const STABLE_SNAPSHOT_KEY = 'lastSession:snapshot';
+
+interface StableSnapshotTerminal {
+  projectPath: string;
+  taskNumber: number | null;
+  worktreePath: string | null;
+  sandboxProvider?: unknown;
+  surface?: 'chat';
+  label: string | null;
+}
+
+/**
+ * The terminals an app from before ouid had open when it quit, as it does to
+ * update to this one: it could not keep them running, so they start again as
+ * ones a reboot ended do, once. A sandboxed one is left for its task to open,
+ * as that app had no record of the sandbox it resolved to.
+ */
+async function stableAppTerminals(): Promise<TerminalRecord[]> {
+  const stored = await getGlobalSetting(STABLE_SNAPSHOT_KEY);
+  if (!stored) return [];
+  deleteGlobalSetting(STABLE_SNAPSHOT_KEY);
+  let terminals: StableSnapshotTerminal[];
+  try {
+    terminals = (JSON.parse(stored) as { terminals?: StableSnapshotTerminal[] }).terminals ?? [];
+  } catch {
+    return [];
+  }
+  return terminals
+    .filter((t) => t.surface !== 'chat' && (!t.sandboxProvider || t.sandboxProvider === 'none'))
+    .map(
+      (t) =>
+        ({
+          ptyId: generateId('pty'),
+          options: {
+            cwd: t.worktreePath ?? t.projectPath,
+            projectPath: t.projectPath,
+            ...(t.taskNumber != null && { taskId: t.taskNumber }),
+            ...(t.worktreePath && { worktreePath: t.worktreePath }),
+            ...(t.label && { label: t.label }),
+            cols: 80,
+            rows: 24,
+          },
+          sandbox: null,
+        }) as TerminalRecord,
+    );
 }
 
 // ── OSC 7577 reports ───────────────────────────────────────────────────

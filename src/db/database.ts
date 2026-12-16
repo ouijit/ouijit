@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import Database from 'better-sqlite3';
 import { up as migration001 } from './migrations/001-initial';
 import { up as migration002 } from './migrations/002-add-review-hook';
@@ -63,7 +65,7 @@ export function initDatabase(dbPath: string): Database.Database {
   db = new Database(dbPath);
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
-  runMigrations(db);
+  runMigrations(db, dbPath);
 
   return db;
 }
@@ -77,7 +79,19 @@ export function getDatabase(): Database.Database {
   return db;
 }
 
-function runMigrations(db: Database.Database): void {
+/**
+ * A copy of the database as it was before any migration this build adds, kept
+ * for going back to the release it came from: `backups/ouijit-v<version>.db`.
+ */
+function backUpBeforeMigrating(db: Database.Database, dbPath: string, applied: Set<number>): void {
+  if (!applied.size || dbPath === ':memory:' || migrations.every((m) => applied.has(m.version))) return;
+  const dest = path.join(path.dirname(dbPath), 'backups', `ouijit-v${Math.max(...applied)}.db`);
+  if (fs.existsSync(dest)) return;
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  db.prepare('VACUUM INTO ?').run(dest);
+}
+
+function runMigrations(db: Database.Database, dbPath: string): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       version INTEGER PRIMARY KEY,
@@ -91,6 +105,7 @@ function runMigrations(db: Database.Database): void {
       .all()
       .map((row) => row.version),
   );
+  backUpBeforeMigrating(db, dbPath, applied);
 
   for (const migration of migrations) {
     if (applied.has(migration.version)) continue;
@@ -117,6 +132,6 @@ export function _initTestDatabase(): Database.Database {
   db = new Database(':memory:');
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
-  runMigrations(db);
+  runMigrations(db, ':memory:');
   return db;
 }

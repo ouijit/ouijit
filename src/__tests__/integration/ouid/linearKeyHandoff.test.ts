@@ -55,7 +55,7 @@ afterAll(async () => {
 });
 
 describe.skipIf(process.platform !== 'darwin')('the Linear key an Electron ouid left behind', () => {
-  test('moves into the Keychain once ouid can keep it, and only then leaves the database', async () => {
+  test('moves into the Keychain once ouid can keep it, leaving the row for the app before ouid to go back to', async () => {
     ouid = await startOuid(userData);
     const db = new Database(path.join(userData, 'ouijit.db'));
     const insert = db.prepare('INSERT INTO global_settings (key, value) VALUES (?, ?)');
@@ -94,6 +94,28 @@ describe.skipIf(process.platform !== 'darwin')('the Linear key an Electron ouid 
     expect(await ouid.connection.invoke('linear:adopt-key', ['projects:list', 'lin_api_x'])).toEqual({
       adopted: false,
     });
+
+    // Back in the app before ouid, a new key is pasted; it comes over on the next launch after.
+    const stable = new Database(path.join(userData, 'ouijit.db'));
+    expect(stable.prepare('SELECT value FROM global_settings WHERE key = ?').pluck().get('linear:credential')).toBe(
+      encrypted('lin_api_app'),
+    );
+    stable
+      .prepare('UPDATE global_settings SET value = ? WHERE key = ?')
+      .run(encrypted('lin_api_newer'), 'linear:credential');
+    stable.close();
+    expect(await handOver(ouid.connection)).toBe(1);
+    expect(await readCredential()).toMatchObject({ apiKey: 'lin_api_newer' });
+
+    // Cleared here, it is cleared for both.
+    await ouid.connection.invoke('linear:set-credential', ['']);
+    expect(await readCredential()).toBeNull();
+    expect(await handOver(ouid.connection)).toBe(0);
+    const after = new Database(path.join(userData, 'ouijit.db'));
+    expect(
+      after.prepare('SELECT value FROM global_settings WHERE key = ?').pluck().get('linear:credential'),
+    ).toBeUndefined();
+    after.close();
   });
 });
 
@@ -170,7 +192,7 @@ describe('the Linear key an Electron ouid left behind, on Linux', () => {
     expect(await legacyCredentials()).toEqual([
       { key: 'linear:credential:/elsewhere', ciphertext: Buffer.from('from another keychain').toString('base64') },
     ]);
-    expect(await getGlobalSetting('linear:credential')).toBeUndefined();
+    expect(await getGlobalSetting('linear:credential')).toBe(encrypted('lin_api_app'));
     expect(await readCredential()).toEqual({ apiKey: 'lin_api_app', storage: 'keychain', source: 'app' });
     expect(await readCredential(project)).toMatchObject({ apiKey: 'lin_api_project', source: 'project' });
   });
