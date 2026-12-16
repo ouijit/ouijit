@@ -39,6 +39,8 @@ import {
   ouidOutputPath,
   spawnDetached,
   startJob,
+  startUnit,
+  unitName,
   type LaunchSpec,
 } from './ouid/launch';
 import { ensureLocalInstall, uninstallLocal, type LocalInstall } from './ouid/localInstall';
@@ -107,6 +109,7 @@ const E2E_JOB_ENV = [
   'OUIJIT_E2E',
   'OUIJIT_E2E_CHAT',
   'OUIJIT_E2E_STUB_AGENTS',
+  'OUIJIT_E2E_APP_GONE_MS',
 ];
 
 /**
@@ -129,6 +132,8 @@ function ouidArgs(userData: string, extra: { cliPath?: string; worktreesRoot?: s
     ...(extra.worktreesRoot ? [`--worktrees=${extra.worktreesRoot}`] : []),
     ...(extra.resourcesRoot ? [`--resources=${extra.resourcesRoot}`] : []),
     ...(ouidOwner() ? [`--exit-with=${ouidOwner()}`] : []),
+    // Not on a Mac: App Translocation runs a quarantined app from a path that goes away when it quits.
+    ...(app.isPackaged && process.platform !== 'darwin' ? [`--app=${process.execPath}`] : []),
   ];
 }
 
@@ -261,8 +266,9 @@ function startApp(): void {
 
   /**
    * Starts ouid: on a Mac as a launchd job, from the plist in ouid's directory
-   * or, with start at login on, the one in `~/Library/LaunchAgents`;
-   * elsewhere, and for a throwaway one, as a detached child.
+   * or, with start at login on, the one in `~/Library/LaunchAgents`; on Linux
+   * as a systemd user unit; without a user manager, and for a throwaway one,
+   * as a detached child.
    */
   let retired = false;
   async function startOuidService(): Promise<void> {
@@ -273,7 +279,7 @@ function startApp(): void {
     }
     const spec = await jobSpec();
     if (process.platform !== 'darwin') {
-      spawnDetached(spec);
+      if (process.platform !== 'linux' || !(await startUnit(unitName(userData, spec), spec))) spawnDetached(spec);
       return;
     }
     if (!retired) {

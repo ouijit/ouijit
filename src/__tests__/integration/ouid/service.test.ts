@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { output, shutDown, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
+import { output, pids, shutDown, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
 
 const root = tmpDir('ouijit-ouid-service-');
 const userData = path.join(root, 'data');
@@ -74,4 +74,30 @@ describe('ouid', () => {
     const kept = (await ouid.connection.invoke('pty:get-active-sessions', [])) as { ptyId: string }[];
     expect(kept.map((s) => s.ptyId)).toEqual([spawned.ptyId]);
   }, 60_000);
+
+  test('ends its terminals and exits once its app is deleted and no window is connected', async () => {
+    const app = path.join(root, 'app', 'ouijit');
+    fs.mkdirSync(path.dirname(app));
+    fs.writeFileSync(app, '');
+    const orphan = await startOuid(path.join(root, 'orphaned'), { OUIJIT_E2E_APP_GONE_MS: '300' }, [`--app=${app}`]);
+    const spawned = (await orphan.connection.invoke('pty:spawn', [
+      { cwd: root, projectPath: root, cols: 80, rows: 24 },
+    ])) as { ptyId: string };
+    const printed = output(orphan.connection, spawned.ptyId);
+    orphan.connection.send('pty:write', [spawned.ptyId, 'echo shell-$$\r']);
+    await printed.waitFor('shell-');
+    const shell = /shell-(\d+)/.exec(printed.text())![1];
+
+    // Deleted while a window is still connected, as when a newer build is unpacked over it: it stays.
+    fs.rmSync(path.dirname(app), { recursive: true });
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(orphan.child.exitCode).toBe(null);
+
+    orphan.connection.close();
+    expect(await orphan.exited).toBe(0);
+    expect(pids(`ouijit-holder.*${spawned.ptyId.split('-').at(-1)}`)).toBe('');
+    expect(() => process.kill(Number(shell), 0)).toThrow();
+    const log = fs.readFileSync(path.join(root, 'orphaned', 'ouid', 'ouid.log'), 'utf8');
+    expect(log).toContain(`its app, ${app}, is gone`);
+  }, 30_000);
 });

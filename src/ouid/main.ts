@@ -62,6 +62,8 @@ export interface OuidOptions {
   payload?: Payload;
   /** A capture run's app or a test runner: ouid ends everything it runs once that process is gone, or when signalled. */
   exitWith?: number;
+  /** The app that started it: once that is deleted and no client has connected for a while, ouid ends everything. */
+  app?: string;
 }
 
 /**
@@ -83,6 +85,14 @@ const ANSWERED_ONCE_TERMINALS_ARE_BACK = new Set([
   'card:states',
 ]);
 
+const APP_CHECK_MS = 10_000;
+
+/** Long enough to unpack a new build over a deleted one and open it. */
+function appGoneMs(): number {
+  const forTest = Number(process.env.OUIJIT_E2E === '1' && process.env.OUIJIT_E2E_APP_GONE_MS);
+  return forTest || 120_000;
+}
+
 /** Exit status that asks whoever runs ouid to start it again: launchd's KeepAlive, or the app. */
 export const RESTART_EXIT = 75;
 
@@ -94,6 +104,7 @@ export function parseOuidArgs(argv: string[]): Omit<OuidOptions, 'version'> & { 
     worktreesRoot: value('worktrees'),
     resourcesRoot: value('resources'),
     exitWith: value('exit-with') ? Number(value('exit-with')) : undefined,
+    app: value('app'),
     bridge: argv.includes('--bridge'),
   };
 }
@@ -228,6 +239,22 @@ export async function runOuid(options: OuidOptions): Promise<void> {
         void stop(0, `the process it lives with, ${parent}, is gone`);
       }
     }, 500).unref();
+  }
+  if (options.app) {
+    const app = options.app;
+    let goneSince: number | null = null;
+    setInterval(
+      () => {
+        server.getConnections((error, count) => {
+          if (error || count > 0 || fs.existsSync(app)) return void (goneSince = null);
+          goneSince ??= Date.now();
+          if (Date.now() - goneSince < appGoneMs()) return;
+          endAllPtys();
+          void stop(0, `its app, ${app}, is gone`);
+        });
+      },
+      Math.min(APP_CHECK_MS, appGoneMs()),
+    ).unref();
   }
   stopOuid = (reason) => {
     if (options.exitWith) endAllPtys();
