@@ -25,19 +25,24 @@ type Fixtures = {
   electronApp: ElectronApplication;
   appPage: Page;
   testRepo: { repoPath: string; cleanup: () => void };
+  scratch: string;
 };
 
 const test = base.extend<Fixtures>({
-  testRepo: async ({}, use) => {
-    const repo = createTestRepo();
-    await use(repo);
-    repo.cleanup();
+  /** A test's repo and user data, removed only once its app and ouid are gone: until then they work in it. */
+  scratch: async ({}, use) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-'));
+    await use(dir);
+    fs.rmSync(dir, { recursive: true, force: true });
   },
-  userData: async ({}, use) => {
-    const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-userdata-'));
+  testRepo: async ({ scratch }, use) => {
+    await use(createTestRepo('test-project', scratch));
+  },
+  userData: async ({ scratch }, use) => {
+    const userData = path.join(scratch, 'user-data');
+    fs.mkdirSync(userData);
     await use(userData);
     await endOuid(userData);
-    fs.rmSync(userData, { recursive: true, force: true });
   },
   electronApp: async ({ userData }, use, info) => {
     const app = await launchApp(userData, cassetteEnv(info.title));

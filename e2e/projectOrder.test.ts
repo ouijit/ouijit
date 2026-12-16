@@ -1,10 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 import Database from 'better-sqlite3';
-import { execSync, spawnSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { createTestRepo, endOuid, launchApp, standinSsh } from './fixtures';
+import { createTestRepo, endOuid, endStandin, launchApp, standinSsh } from './fixtures';
 
 const shownOrder = (page: Page, paths: string[]) =>
   page.evaluate(
@@ -91,7 +91,8 @@ test('project order: a drag in the sidebar holds across a server restart and a r
   } finally {
     await app.close().catch(() => undefined);
     await endOuid(userData);
-    spawnSync('pkill', ['-f', '--', remoteHome]);
+    // The machine's ouid and its terminals' holders outlive the app's, as they would on a real machine.
+    await endStandin(remoteHome);
     for (const repo of repos) repo.cleanup();
     fs.rmSync(root, { recursive: true, force: true });
   }
