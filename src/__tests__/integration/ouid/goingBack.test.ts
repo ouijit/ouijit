@@ -94,7 +94,7 @@ describe('going back to a release from before ouid', () => {
         .filter((s) => s.projectPath === project || s.projectPath === desktop)
         .map((s) => s.label);
     // Only macOS asks before a folder is read.
-    const back = process.platform === 'darwin' ? ['Server'] : ['Server', 'On the Desktop'];
+    const back = process.platform === 'darwin' ? ['Server'] : ['On the Desktop', 'Server'];
     ouid = await startOuid(userData);
     expect((await labels()).sort()).toEqual(back);
     await ouid.stop();
