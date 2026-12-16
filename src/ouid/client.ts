@@ -63,10 +63,16 @@ export class OuidClient {
     if (this.refused) throw this.refusal();
     void this.reconnect();
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      // A timer runs on a millisecond clock of its own, so it can fire up to a millisecond before Date.now() says.
+      const giveUp = () => {
+        if (Date.now() < deadline) {
+          timer = setTimeout(giveUp, deadline - Date.now());
+          return;
+        }
         this.waiting = this.waiting.filter((w) => w !== waiter);
         reject(new Error('Ouijit’s background service is not answering'));
-      }, deadline - Date.now());
+      };
+      let timer = setTimeout(giveUp, deadline - Date.now());
       const waiter = {
         done: (connection: Connection) => {
           clearTimeout(timer);
