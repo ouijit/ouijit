@@ -153,7 +153,7 @@ test('launch: the app is shown as soon as ouid answers, its terminals, chats and
     await app.close().catch(() => undefined);
     await endOuid(userData);
     // The machine's ouid and its terminals' holders outlive the app's, as they would on a real machine.
-    await endStandin(root);
+    await endStandin(remoteHome);
     for (const repo of repos) repo.cleanup();
     fs.rmSync(root, { recursive: true, force: true });
   }
