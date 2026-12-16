@@ -42,7 +42,7 @@ import {
   type LaunchSpec,
 } from './ouid/launch';
 import { ensureLocalInstall, uninstallLocal, type LocalInstall } from './ouid/localInstall';
-import { compareVersions } from './ouid/installs';
+import { compareVersions } from './utils/semver';
 import { GENERATION, type Hello } from './ouid/wire';
 import { answerLinearRelay, handOverLinearKeys } from './linear/keyHandoff';
 import type { RelayRequest } from './ouid/linearRelay';

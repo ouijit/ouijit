@@ -29,7 +29,7 @@ describe('update:serve', () => {
       expect(feed).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/feed$/);
 
       const update = (await (await fetch(feed)).json()) as { url: string; name: string };
-      expect(update.name).toMatch(/^\d+\.\d+\.\d+ test build \d{8}T\d{6}$/);
+      expect(update.name).toMatch(/^\d+\.\d+\.\d+(-[\w.]+)? test build \d{8}T\d{6}$/);
       expect(await (await fetch(update.url)).text()).toBe('first build');
 
       fs.writeFileSync(zip, 'second build');

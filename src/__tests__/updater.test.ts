@@ -45,123 +45,136 @@ const settings: AppSettings = {
   set: async (key, value) => stored.set(key, value),
 };
 
+type GitHubRelease = {
+  tag_name: string;
+  html_url: string;
+  draft: boolean;
+  prerelease: boolean;
+  assets: { name: string; browser_download_url: string }[];
+};
+
+/** Releases as the release workflow uploads them, newest first as GitHub lists them. */
+let releases: GitHubRelease[] = [];
+
+function publish(tag: string, { prerelease = false, draft = false } = {}): void {
+  const assets = ['darwin-arm64.zip', 'darwin-arm64.dmg', 'darwin-x64.zip', 'darwin-x64.dmg', 'linux-x64.zip'].map(
+    (suffix) => ({
+      name: `ouijit-${suffix}`,
+      browser_download_url: `https://github.com/ouijit/ouijit/releases/download/${tag}/ouijit-${suffix}`,
+    }),
+  );
+  releases.unshift({
+    tag_name: tag,
+    html_url: `https://github.com/ouijit/ouijit/releases/tag/${tag}`,
+    draft,
+    prerelease,
+    assets,
+  });
+}
+
+/** GitHub's REST API as an unauthenticated client sees it: drafts are hidden, the list is paged. */
+async function github(url: string) {
+  const { pathname, searchParams } = new URL(url);
+  const respond = (status: number, body: unknown) => ({ ok: status === 200, status, json: async () => body });
+  const visible = releases.filter((release) => !release.draft);
+  if (pathname === '/repos/ouijit/ouijit/releases') {
+    return respond(200, visible.slice(0, Number(searchParams.get('per_page') ?? 30)));
+  }
+  const tag = /^\/repos\/ouijit\/ouijit\/releases\/tags\/(.+)$/.exec(pathname)?.[1];
+  const release = tag && visible.find((candidate) => candidate.tag_name === tag);
+  return release ? respond(200, release) : respond(404, { message: 'Not Found' });
+}
+
+/**
+ * Squirrel.Mac's side of the feed: a GET for JSON, where a 200 names a zip to
+ * download and a 204 means there is nothing newer.
+ */
+const downloads: string[] = [];
+function squirrelChecks() {
+  const { url } = vi.mocked(autoUpdater.setFeedURL).mock.calls.at(-1)![0];
+  void fetch(url, { headers: { Accept: 'application/json' } })
+    .then(async (response) => {
+      if (response.status === 200) downloads.push(((await response.json()) as { url: string }).url);
+    })
+    .catch(() => undefined);
+}
+
+const zipOf = (tag: string) =>
+  `https://github.com/ouijit/ouijit/releases/download/${tag}/ouijit-darwin-${process.arch}.zip`;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  releases = [];
+  downloads.length = 0;
+  mockFetch.mockImplementation(github);
+  mockCheckForUpdates.mockImplementation(squirrelChecks);
+});
+
 describe('semverGt', () => {
-  it('returns true when a > b (patch)', () => {
+  it('orders versions by number, a prerelease before its release, and betas by their number', () => {
     expect(semverGt('1.0.1', '1.0.0')).toBe(true);
-  });
-
-  it('returns true when a > b (minor)', () => {
     expect(semverGt('1.1.0', '1.0.9')).toBe(true);
-  });
-
-  it('returns true when a > b (major)', () => {
     expect(semverGt('2.0.0', '1.9.9')).toBe(true);
-  });
-
-  it('returns false when equal', () => {
-    expect(semverGt('1.0.0', '1.0.0')).toBe(false);
-  });
-
-  it('returns false when a < b', () => {
-    expect(semverGt('1.0.0', '1.0.1')).toBe(false);
-  });
-
-  it('handles double-digit segments correctly', () => {
     expect(semverGt('1.0.10', '1.0.9')).toBe(true);
+    expect(semverGt('1.0.0', '1.0.0')).toBe(false);
     expect(semverGt('1.0.2', '1.0.10')).toBe(false);
+
+    expect(semverGt('1.13.0-beta.1', '1.12.0')).toBe(true);
+    expect(semverGt('1.13.0', '1.13.0-beta.9')).toBe(true);
+    expect(semverGt('1.13.0-beta.10', '1.13.0-beta.9')).toBe(true);
+    expect(semverGt('1.12.1', '1.13.0-beta.1')).toBe(false);
+    expect(semverGt('1.12.0', '1.12.0-beta.34')).toBe(true);
   });
 });
 
 describe('checkForLinuxUpdate', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     _resetForTesting();
-    mockGetVersion.mockReturnValue('1.0.0');
+    mockGetVersion.mockReturnValue('1.12.0');
   });
 
-  it('pushes update-available when newer version exists', async () => {
-    mockFetch.mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ tag_name: 'v1.1.0', html_url: 'https://github.com/ouijit/ouijit/releases/v1.1.0' }),
-    });
-
+  it('tells a release build about a newer release once, and never about a beta', async () => {
+    publish('v1.12.0');
+    publish('v1.13.0-beta.1', { prerelease: true });
+    publish('v1.13.0-beta.2');
     await checkForLinuxUpdate(mockWindow);
-
-    expect(mockTypedPush).toHaveBeenCalledWith('update-available', {
-      version: '1.1.0',
-      url: 'https://github.com/ouijit/ouijit/releases/v1.1.0',
-    });
-  });
-
-  it('strips v prefix from tag_name', async () => {
-    mockFetch.mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ tag_name: 'v2.0.0', html_url: 'https://example.com' }),
-    });
-
-    await checkForLinuxUpdate(mockWindow);
-
-    expect(mockTypedPush).toHaveBeenCalledWith('update-available', {
-      version: '2.0.0',
-      url: 'https://example.com',
-    });
-  });
-
-  it('does not push when current version matches latest', async () => {
-    mockFetch.mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ tag_name: 'v1.0.0', html_url: 'https://example.com' }),
-    });
-
-    await checkForLinuxUpdate(mockWindow);
-
     expect(mockTypedPush).not.toHaveBeenCalled();
-  });
 
-  it('does not push when current version is newer', async () => {
-    mockGetVersion.mockReturnValue('2.0.0');
-    mockFetch.mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ tag_name: 'v1.0.0', html_url: 'https://example.com' }),
-    });
-
-    await checkForLinuxUpdate(mockWindow);
-
-    expect(mockTypedPush).not.toHaveBeenCalled();
-  });
-
-  it('suppresses duplicate notifications for same version', async () => {
-    mockFetch.mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ tag_name: 'v1.1.0', html_url: 'https://example.com' }),
-    });
-
+    publish('v1.12.1');
     await checkForLinuxUpdate(mockWindow);
     await checkForLinuxUpdate(mockWindow);
-
     expect(mockTypedPush).toHaveBeenCalledTimes(1);
+    expect(mockTypedPush).toHaveBeenCalledWith('update-available', {
+      version: '1.12.1',
+      url: 'https://github.com/ouijit/ouijit/releases/tag/v1.12.1',
+    });
   });
 
-  it('handles non-ok response without throwing', async () => {
-    mockFetch.mockResolvedValue({ ok: false, status: 403 });
-
+  it('tells a beta build about the newest beta, and the release that follows it', async () => {
+    mockGetVersion.mockReturnValue('1.13.0-beta.1');
+    publish('v1.13.0-beta.1', { prerelease: true });
+    publish('v1.12.1');
     await checkForLinuxUpdate(mockWindow);
-
     expect(mockTypedPush).not.toHaveBeenCalled();
+
+    publish('v1.13.0-beta.2', { prerelease: true });
+    await checkForLinuxUpdate(mockWindow);
+    publish('v1.13.0');
+    await checkForLinuxUpdate(mockWindow);
+    expect(mockTypedPush.mock.calls.map(([, payload]) => payload.version)).toEqual(['1.13.0-beta.2', '1.13.0']);
   });
 
-  it('handles network errors without throwing', async () => {
-    mockFetch.mockRejectedValue(new Error('network failure'));
-
+  it('carries on through an API error or a network failure', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 403 });
     await checkForLinuxUpdate(mockWindow);
-
+    mockFetch.mockRejectedValueOnce(new Error('network failure'));
+    await checkForLinuxUpdate(mockWindow);
     expect(mockTypedPush).not.toHaveBeenCalled();
   });
 });
 
 describe('initUpdater opt-out gates', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     _resetForTesting();
     isPackaged = false;
     delete process.env.OUIJIT_DISABLE_UPDATES;
@@ -180,11 +193,6 @@ describe('initUpdater opt-out gates', () => {
 });
 
 describe('macOS update checks', () => {
-  const latestRelease = (tag: string) => ({
-    ok: true,
-    json: () => Promise.resolve({ tag_name: tag, html_url: 'https://example.com' }),
-  });
-
   const hourPasses = () => vi.advanceTimersByTimeAsync(60 * 60 * 1000);
 
   let chatsDecided: (go: boolean) => void = () => undefined;
@@ -198,15 +206,16 @@ describe('macOS update checks', () => {
   const downloadCompletes = (releaseName?: string) =>
     updaterHandlers.get('update-downloaded')?.(undefined, undefined, releaseName);
 
+  const lastPrompt = () => mockShowMessageBox.mock.lastCall?.[0] as { message: string; detail: string };
+
   const realPlatform = process.platform;
   const setPlatform = (platform: string) =>
     Object.defineProperty(process, 'platform', { value: platform, configurable: true });
 
   beforeEach(() => {
-    vi.clearAllMocks();
     updaterHandlers.clear();
     _resetForTesting();
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     delete process.env.OUIJIT_DISABLE_UPDATES;
     process.env.OUIJIT_UPDATE_FEED = '';
     isPackaged = true;
@@ -223,46 +232,83 @@ describe('macOS update checks', () => {
     delete process.env.OUIJIT_UPDATE_FEED;
   });
 
-  it('asks for a given release only once, however long it stays the latest', async () => {
-    mockFetch.mockResolvedValue(latestRelease('v1.1.0'));
-
+  it('a release build never takes a beta, marked a pre-release or not', async () => {
+    mockGetVersion.mockReturnValue('1.12.0');
+    publish('v1.12.0');
+    publish('v1.12.0-beta.34', { prerelease: true });
+    publish('v1.13.0-beta.1', { prerelease: true });
     await launch();
-    await hourPasses();
-    await hourPasses();
+    await checkForUpdatesNow(null);
+    expect(mockCheckForUpdates).not.toHaveBeenCalled();
+    expect(lastPrompt().message).toBe("You're up to date");
 
-    expect(mockCheckForUpdates).toHaveBeenCalledTimes(1);
+    publish('v1.13.0-beta.2');
+    await hourPasses();
+    await checkForUpdatesNow(null);
+    expect(mockCheckForUpdates).not.toHaveBeenCalled();
+    expect(lastPrompt().message).toBe("You're up to date");
+
+    publish('v1.12.1');
+    await hourPasses();
+    await vi.waitFor(() => expect(downloads).toEqual([zipOf('v1.12.1')]));
   });
 
-  it('does not ask again while the restart prompt sits deferred', async () => {
-    mockFetch.mockResolvedValue(latestRelease('v1.1.0'));
+  it('a beta build takes the newest beta, then the release after it, and never an older release', async () => {
+    mockGetVersion.mockReturnValue('1.13.0-beta.1');
+    publish('v1.12.0');
+    publish('v1.13.0-beta.1', { prerelease: true });
+    publish('v1.12.1');
     await launch();
+    expect(mockCheckForUpdates).not.toHaveBeenCalled();
 
-    downloadCompletes('v1.1.0');
+    publish('v1.13.0-beta.2', { prerelease: true });
+    await hourPasses();
+    await vi.waitFor(() => expect(downloads).toEqual([zipOf('v1.13.0-beta.2')]));
+
+    mockShowMessageBox.mockResolvedValue({ response: 0 });
+    downloadCompletes('1.13.0-beta.2');
+    await vi.waitFor(() =>
+      expect(lastPrompt()).toMatchObject({
+        message: 'Ouijit 1.13.0-beta.2 is ready to install',
+        detail: 'Restart to finish updating.',
+      }),
+    );
+
+    publish('v1.13.0-beta.10', { prerelease: true });
+    publish('v1.14.0-beta.1', { prerelease: true, draft: true });
+    await hourPasses();
+    await vi.waitFor(() => expect(downloads).toHaveLength(2));
+    publish('v1.13.0');
+    await hourPasses();
+    await vi.waitFor(() =>
+      expect(downloads).toEqual([zipOf('v1.13.0-beta.2'), zipOf('v1.13.0-beta.10'), zipOf('v1.13.0')]),
+    );
+  });
+
+  it('asks for a given release only once, however long it stays the latest, and not while its restart prompt waits', async () => {
+    publish('v1.1.0');
+
+    await launch();
+    downloadCompletes('1.1.0');
     await hourPasses();
     await hourPasses();
 
     expect(mockCheckForUpdates).toHaveBeenCalledTimes(1);
     expect(mockShowMessageBox).toHaveBeenCalledTimes(1);
     expect(mockQuitAndInstall).not.toHaveBeenCalled();
-  });
 
-  it('asks again once a newer release ships', async () => {
-    mockFetch.mockResolvedValue(latestRelease('v1.1.0'));
-    await launch();
-
-    mockFetch.mockResolvedValue(latestRelease('v1.2.0'));
+    publish('v1.2.0');
     await hourPasses();
-
     expect(mockCheckForUpdates).toHaveBeenCalledTimes(2);
   });
 
   it('skips the download when the release lookup fails, and recovers next hour', async () => {
-    mockFetch.mockRejectedValue(new Error('network failure'));
+    publish('v1.1.0');
+    mockFetch.mockRejectedValueOnce(new Error('network failure'));
     await launch();
 
     expect(mockCheckForUpdates).not.toHaveBeenCalled();
 
-    mockFetch.mockResolvedValue(latestRelease('v1.1.0'));
     await hourPasses();
 
     expect(mockCheckForUpdates).toHaveBeenCalledTimes(1);
@@ -270,16 +316,16 @@ describe('macOS update checks', () => {
 
   it('installs the staged update when the user picks Restart, once its chats are done, and not if the wait is cancelled', async () => {
     mockShowMessageBox.mockResolvedValue({ response: 0 });
-    mockFetch.mockResolvedValue(latestRelease('v1.1.0'));
+    publish('v1.1.0');
     await launch();
 
-    downloadCompletes('v1.1.0');
+    downloadCompletes('1.1.0');
     await vi.advanceTimersByTimeAsync(0);
     chatsDecided(false);
     await vi.advanceTimersByTimeAsync(0);
     expect(mockQuitAndInstall).not.toHaveBeenCalled();
 
-    downloadCompletes('v1.1.0');
+    downloadCompletes('1.1.0');
     await vi.advanceTimersByTimeAsync(0);
     expect(mockQuitAndInstall).not.toHaveBeenCalled();
     chatsDecided(true);
@@ -287,38 +333,34 @@ describe('macOS update checks', () => {
   });
 
   it('Check for Updates takes a test build from a feed on this computer, past the release gate, and names it before installing', async () => {
-    mockFetch.mockResolvedValue(latestRelease('v1.0.0'));
+    publish('v1.0.0');
     await launch();
-    mockCheckForUpdates.mockClear();
-    vi.mocked(autoUpdater.setFeedURL).mockClear();
     const feedsAsked = () => vi.mocked(autoUpdater.setFeedURL).mock.calls.map(([options]) => options.url);
 
-    process.env.OUIJIT_UPDATE_FEED = 'http://192.168.1.20:47613/feed';
+    process.env.OUIJIT_UPDATE_FEED = 'http://192.168.1.20:9/feed';
     await checkForUpdatesNow(null);
     expect(mockCheckForUpdates).not.toHaveBeenCalled();
-    expect(mockShowMessageBox).toHaveBeenLastCalledWith(expect.objectContaining({ message: "You're up to date" }));
+    expect(lastPrompt().message).toBe("You're up to date");
 
-    process.env.OUIJIT_UPDATE_FEED = 'http://127.0.0.1:47613/feed';
+    process.env.OUIJIT_UPDATE_FEED = 'http://127.0.0.1:9/feed';
     await checkForUpdatesNow(null);
     expect(mockCheckForUpdates).toHaveBeenCalledTimes(1);
-    expect(feedsAsked()).toEqual(['http://127.0.0.1:47613/feed']);
+    expect(feedsAsked()).toEqual(['http://127.0.0.1:9/feed']);
 
     mockShowMessageBox.mockResolvedValue({ response: 0 });
     downloadCompletes('1.0.0 test build 20261214T0500');
     await vi.waitFor(() =>
-      expect(mockShowMessageBox).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          message: 'Ouijit 1.0.0 test build 20261214T0500 is ready to install',
-          detail: 'From http://127.0.0.1:47613/feed. Restart to finish updating.',
-        }),
-      ),
+      expect(lastPrompt()).toMatchObject({
+        message: 'Ouijit 1.0.0 test build 20261214T0500 is ready to install',
+        detail: 'From http://127.0.0.1:9/feed. Restart to finish updating.',
+      }),
     );
     chatsDecided(true);
     await vi.waitFor(() => expect(mockQuitAndInstall).toHaveBeenCalled());
 
-    // The hourly check goes back to the releases' feed.
-    mockFetch.mockResolvedValue(latestRelease('v1.1.0'));
+    // The hourly check goes back to the releases.
+    publish('v1.1.0');
     await hourPasses();
-    expect(feedsAsked().at(-1)).toBe('https://update.electronjs.org/ouijit/ouijit/darwin-' + process.arch + '/1.0.0');
+    await vi.waitFor(() => expect(downloads).toEqual([zipOf('v1.1.0')]));
   });
 });
