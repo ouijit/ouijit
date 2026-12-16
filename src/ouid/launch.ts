@@ -192,9 +192,9 @@ export function unitName(userData: string, spec: LaunchSpec): string {
 }
 
 /**
- * Starts ouid as a unit of the user's systemd manager, as launchd runs it on a Mac: outside the app's own scope,
- * which Chromium puts it in and which ends with it, and started again after a failed exit. KillMode=process: its
- * holders stay when it stops. False where there is no user manager to run it.
+ * Starts ouid as a unit of the user's systemd manager, as launchd runs it on a Mac: outside the scope Chromium
+ * puts the app in, which systemd-oomd kills as a whole, and started again after a failed exit. KillMode=process:
+ * its holders stay when it stops. False where there is no user manager to run it.
  */
 export async function startUnit(name: string, spec: LaunchSpec): Promise<boolean> {
   capOutput(spec.logPath);
