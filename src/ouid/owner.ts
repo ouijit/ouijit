@@ -34,21 +34,18 @@ const IDLE_MS = 10 * 60_000;
 
 /** Retires once its app is gone and no client has been connected for `idleMs`. */
 export function watchOwner(server: net.Server, retire: (reason: string) => void, idleMs = IDLE_MS): void {
-  let connected = 0;
   let lastSeen = Date.now();
   server.on('connection', (socket) => {
-    connected++;
     lastSeen = Date.now();
-    socket.once('close', () => {
-      connected--;
-      lastSeen = Date.now();
-    });
+    socket.once('close', () => (lastSeen = Date.now()));
   });
   setInterval(
-    () => {
-      if (connected || !ownerGone() || Date.now() - lastSeen < idleMs) return;
-      retire(`its app at ${ownerResources} no longer runs a server`);
-    },
+    () =>
+      server.getConnections((error, connected) => {
+        if (error || connected) return void (lastSeen = Date.now());
+        if (!ownerGone() || Date.now() - lastSeen < idleMs) return;
+        retire(`its app at ${ownerResources} no longer runs a server`);
+      }),
     Math.min(idleMs, 60_000),
   ).unref();
 }
