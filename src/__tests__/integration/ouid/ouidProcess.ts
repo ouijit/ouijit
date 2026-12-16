@@ -32,10 +32,14 @@ export interface OuidProcess {
 }
 
 /** An ouid of its own under a fresh user-data directory, and a client connected to it. */
-export async function startOuid(userData: string, env: Record<string, string> = {}): Promise<OuidProcess> {
+export async function startOuid(
+  userData: string,
+  env: Record<string, string> = {},
+  args: string[] = [bundle],
+): Promise<OuidProcess> {
   await buildOnce();
   fs.mkdirSync(userData, { recursive: true });
-  const child = spawn(process.execPath, [bundle, `--user-data=${userData}`], {
+  const child = spawn(process.execPath, [...args, `--user-data=${userData}`], {
     env: { ...process.env, OUIJIT_E2E: '1', ...env },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
