@@ -140,7 +140,7 @@ done
 shift
 [ -e "$FAKE_SSH_SLOW" ] && sleep 3
 unset OUIJIT_E2E_CHAT SSH_AUTH_SOCK
-cd "$FAKE_REMOTE_HOME" && HOME="$FAKE_REMOTE_HOME" exec "$FAKE_NODE" '${relay}' /bin/sh -c "$1"
+cd "$FAKE_REMOTE_HOME" && HOME="$FAKE_REMOTE_HOME" exec "$FAKE_NODE" '${relay}' /bin/sh -c "$1" '${ssh}'
 `,
     { mode: 0o755 },
   );
@@ -148,18 +148,20 @@ cd "$FAKE_REMOTE_HOME" && HOME="$FAKE_REMOTE_HOME" exec "$FAKE_NODE" '${relay}' 
 }
 
 /**
- * End what runs from a stand-in machine's home, its ouid and holders, and wait
- * for them to go: an ouid that is stopping still writes its state there.
+ * End everything `standinSsh(root)` runs, and wait for it to go: a connection
+ * still being made starts an ouid there, and an ouid that is stopping still
+ * writes its state. Each has `root` in its command line: the ssh script, the
+ * relay, the shell it runs a command in, and the ouid and holders there.
  */
-export async function endStandin(home: string): Promise<void> {
-  const running = () => spawnSync('pgrep', ['-f', '--', home]).status === 0;
+export async function endStandin(root: string): Promise<void> {
+  const running = () => spawnSync('pgrep', ['-f', '--', root]).status === 0;
   for (const signal of ['-TERM', '-KILL']) {
-    spawnSync('pkill', [signal, '-f', '--', home]);
+    spawnSync('pkill', [signal, '-f', '--', root]);
     const deadline = Date.now() + 10_000;
     while (running() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
     if (!running()) return;
   }
-  throw new Error(`Processes from ${home} would not end`);
+  throw new Error(`Processes from ${root} would not end`);
 }
 
 let agentEnv: { PATH: string; ZDOTDIR: string } | undefined;

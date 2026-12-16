@@ -92,7 +92,7 @@ test('project order: a drag in the sidebar holds across a server restart and a r
     await app.close().catch(() => undefined);
     await endOuid(userData);
     // The machine's ouid and its terminals' holders outlive the app's, as they would on a real machine.
-    await endStandin(remoteHome);
+    await endStandin(root);
     for (const repo of repos) repo.cleanup();
     fs.rmSync(root, { recursive: true, force: true });
   }
