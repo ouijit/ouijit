@@ -1,9 +1,11 @@
 import { app, autoUpdater, BrowserWindow, dialog, net, shell, type MessageBoxOptions } from 'electron';
 import { execFile } from 'node:child_process';
+import * as http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { promisify } from 'node:util';
 import { getLogger } from './logger';
 import { appPush, type AppSettings } from './ipc/appIpc';
-import { semverGt } from './utils/semver';
+import { compareVersions, isPrerelease, semverGt } from './utils/semver';
 
 const updaterLog = getLogger().scope('updater');
 
@@ -14,11 +16,32 @@ const execFileAsync = promisify(execFile);
 
 let updateIntervalId: ReturnType<typeof setInterval> | null = null;
 
-type Release = { version: string; url: string };
+type Release = { version: string; url: string; zip: string | null };
 
-async function fetchLatestRelease(): Promise<Release | null> {
+type GitHubRelease = {
+  tag_name: string;
+  html_url: string;
+  draft: boolean;
+  prerelease: boolean;
+  assets: { name: string; browser_download_url: string }[];
+};
+
+/**
+ * A build whose version has a prerelease part (1.13.0-beta.2) takes betas and
+ * the releases after them; any other build takes only releases. A release
+ * counts as a beta if GitHub marks it a pre-release or its tag says so, so a
+ * beta published without the mark still never reaches a release build.
+ */
+function takes(release: GitHubRelease): boolean {
+  if (release.draft) return false;
+  if (isPrerelease(app.getVersion())) return true;
+  return !release.prerelease && !isPrerelease(release.tag_name);
+}
+
+/** The releases this build takes, newest first, or null if GitHub could not be read. */
+async function fetchReleases(): Promise<Release[] | null> {
   try {
-    const response = await net.fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+    const response = await net.fetch(`https://api.github.com/repos/${REPO}/releases?per_page=30`, {
       headers: { Accept: 'application/vnd.github.v3+json' },
     });
 
@@ -27,8 +50,16 @@ async function fetchLatestRelease(): Promise<Release | null> {
       return null;
     }
 
-    const release = (await response.json()) as { tag_name: string; html_url: string };
-    return { version: release.tag_name.replace(/^v/, ''), url: release.html_url };
+    return ((await response.json()) as GitHubRelease[])
+      .filter(takes)
+      .map((release) => ({
+        version: release.tag_name.replace(/^v/, ''),
+        url: release.html_url,
+        zip:
+          release.assets.find((asset) => asset.name === `ouijit-${process.platform}-${process.arch}.zip`)
+            ?.browser_download_url ?? null,
+      }))
+      .sort((a, b) => compareVersions(b.version, a.version));
   } catch (error) {
     updaterLog.warn('release lookup failed', {
       error: error instanceof Error ? error.message : String(error),
@@ -41,31 +72,55 @@ async function fetchLatestRelease(): Promise<Release | null> {
  * Squirrel.Mac re-downloads the whole ~100MB zip on every checkForUpdates and
  * keeps no record of what it already fetched, so an unguarded hourly check
  * re-fetches the same update for as long as the app stays open. Reading
- * GitHub's latest release costs a few KB, so it gates the expensive call: only
+ * GitHub's releases costs a few KB, so it gates the expensive call: only
  * ask Squirrel for a version not asked for before. The cost is that a failed
  * download waits for the next launch.
  */
 let requestedVersion: string | null = null;
 
 async function checkForMacUpdate(): Promise<void> {
-  const latest = await fetchLatestRelease();
-  if (!latest) return;
+  const latest = (await fetchReleases())?.[0];
+  if (!latest?.zip || !semverGt(latest.version, app.getVersion())) return;
   if (requestedVersion && !semverGt(latest.version, requestedVersion)) return;
 
   requestedVersion = latest.version;
   updaterLog.info('asking Squirrel for an update', { version: latest.version });
-  askSquirrel(releasesFeed());
+  askSquirrel(await releaseFeed(latest));
 }
 
-function releasesFeed(): string {
-  return `https://update.electronjs.org/${REPO}/${process.platform}-${process.arch}/${app.getVersion()}`;
+/**
+ * The feed Squirrel reads a release from, served by this process in
+ * update.electronjs.org's shape. That service skips every pre-release, so a
+ * beta could not update through it, and serves any release not marked one, so
+ * which release a build takes is decided here, in `takes`, instead.
+ */
+let offered: Release | null = null;
+let feedServer: Promise<http.Server> | null = null;
+
+async function releaseFeed(release: Release): Promise<string> {
+  offered = release;
+  feedServer ??= new Promise((resolve, reject) => {
+    const server = http.createServer((request, response) => {
+      if (request.url !== '/feed' || !offered?.zip) {
+        response.writeHead(204).end();
+        return;
+      }
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ url: offered.zip, name: offered.version, notes: '' }));
+    });
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+  const { port } = (await feedServer).address() as AddressInfo;
+  return `http://127.0.0.1:${port}/feed`;
 }
 
-/** The feed the download in progress came from, named in the restart prompt when it is not the releases'. */
-let askedFeed: string | null = null;
+/** A test feed the download in progress came from, named in the restart prompt. */
+let askedTestFeed: string | null = null;
 
-function askSquirrel(feed: string): void {
-  askedFeed = feed;
+function askSquirrel(feed: string, test = false): void {
+  askedTestFeed = test ? feed : null;
   autoUpdater.setFeedURL({
     url: feed,
     headers: { 'User-Agent': `${app.getName()}/${app.getVersion()} (${process.platform}: ${process.arch})` },
@@ -116,10 +171,7 @@ function promptRestart(version: string | null, beforeInstall: () => Promise<bool
       cancelId: 1,
       title: 'Update Ready',
       message: version ? `Ouijit ${version} is ready to install` : 'A new version is ready to install',
-      detail:
-        askedFeed && askedFeed !== releasesFeed()
-          ? `From ${askedFeed}. Restart to finish updating.`
-          : 'Restart to finish updating.',
+      detail: askedTestFeed ? `From ${askedTestFeed}. Restart to finish updating.` : 'Restart to finish updating.',
     })
     .then(({ response }) => {
       if (response === 0)
@@ -144,7 +196,7 @@ export async function checkForUpdatesNow(window: BrowserWindow | null): Promise<
   const feed = macUpdaterReady ? await localFeed() : null;
   if (feed) {
     updaterLog.info('asking Squirrel for an update from a local feed', { feed });
-    askSquirrel(feed);
+    askSquirrel(feed, true);
     await show({
       type: 'info',
       message: 'Checking for a test build',
@@ -152,9 +204,10 @@ export async function checkForUpdatesNow(window: BrowserWindow | null): Promise<
     });
     return;
   }
-  const latest = await fetchLatestRelease();
+  const releases = await fetchReleases();
+  const latest = releases?.[0];
   const current = app.getVersion();
-  if (!latest) {
+  if (!releases) {
     await show({
       type: 'warning',
       message: "Couldn't check for updates",
@@ -162,14 +215,14 @@ export async function checkForUpdatesNow(window: BrowserWindow | null): Promise<
     });
     return;
   }
-  if (!semverGt(latest.version, current)) {
+  if (!latest || !semverGt(latest.version, current)) {
     await show({ type: 'info', message: "You're up to date", detail: `Ouijit ${current} is the latest version.` });
     return;
   }
-  if (macUpdaterReady) {
+  if (macUpdaterReady && latest.zip) {
     if (latest.version !== requestedVersion) {
       requestedVersion = latest.version;
-      askSquirrel(releasesFeed());
+      askSquirrel(await releaseFeed(latest));
     }
     await show({
       type: 'info',
@@ -216,7 +269,7 @@ function initMacUpdater(beforeInstall: () => Promise<boolean>): void {
 let lastNotifiedVersion: string | null = null;
 
 export async function checkForLinuxUpdate(mainWindow: BrowserWindow): Promise<void> {
-  const release = await fetchLatestRelease();
+  const release = (await fetchReleases())?.[0];
   if (!release) return;
 
   const currentVersion = app.getVersion();
@@ -278,12 +331,18 @@ export function cleanupUpdater(): void {
     clearInterval(updateIntervalId);
     updateIntervalId = null;
   }
+  feedServer?.then(
+    (server) => server.close(),
+    () => undefined,
+  );
+  feedServer = null;
+  offered = null;
 }
 
 export function _resetForTesting(): void {
   lastNotifiedVersion = null;
   requestedVersion = null;
-  askedFeed = null;
+  askedTestFeed = null;
   macUpdaterReady = false;
   cleanupUpdater();
 }

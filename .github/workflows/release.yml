@@ -28,15 +28,22 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
+        # A tag with a prerelease part (v1.13.0-beta.1) is a beta: marked a
+        # pre-release from the start, update.electronjs.org and GitHub's latest
+        # release skip it, which is all that keeps v1.12.0 and earlier off it.
         run: |
+          channel=()
+          if [[ "$TAG" == *-* ]]; then channel=(--prerelease); fi
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Draft for $TAG already exists, reusing."
+            if [[ ${#channel[@]} -gt 0 ]]; then gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" "${channel[@]}"; fi
           else
             gh release create "$TAG" \
               --repo "$GITHUB_REPOSITORY" \
               --title "$TAG" \
               --draft \
-              --generate-notes
+              --generate-notes \
+              "${channel[@]}"
           fi
 
   # The terminal holder for Linux machines reached over SSH, static so one
