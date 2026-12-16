@@ -14,6 +14,7 @@ import { describeSession, sessionSubject, wakeFollower } from '../chat/wake';
 import { isHomeChat, resumeHomeChat } from '../chat/homeChat';
 import { deleteGlobalSetting, getGlobalSetting, getHook, getProjectSettings, getTaskByNumber } from '../db';
 import { generateId } from '../utils/ids';
+import { isProtected } from '../protectedPaths';
 import { pushRaw } from '../ipc/helpers';
 import { getLogger } from '../logger';
 import {
@@ -95,7 +96,8 @@ interface StableSnapshotTerminal {
  * The terminals an app from before ouid had open when it quit, as it does to
  * update to this one: it could not keep them running, so they start again as
  * ones a reboot ended do, once. A sandboxed one is left for its task to open,
- * as that app had no record of the sandbox it resolved to.
+ * as that app had no record of the sandbox it resolved to; so is one in a
+ * folder macOS asks about, which this server has no grant for yet.
  */
 async function stableAppTerminals(): Promise<TerminalRecord[]> {
   const stored = await getGlobalSetting(STABLE_SNAPSHOT_KEY);
@@ -109,6 +111,7 @@ async function stableAppTerminals(): Promise<TerminalRecord[]> {
   }
   return terminals
     .filter((t) => t.surface !== 'chat' && (!t.sandboxProvider || t.sandboxProvider === 'none'))
+    .filter((t) => !isProtected(t.worktreePath ?? t.projectPath))
     .map(
       (t) =>
         ({

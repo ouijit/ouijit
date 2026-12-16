@@ -67,8 +67,11 @@ describe('going back to a release from before ouid', () => {
     const userData = path.join(root, 'snapshot');
     const project = path.join(root, 'snapshot-project');
     fs.mkdirSync(project, { recursive: true });
+    const desktop = path.join(process.env.HOME!, 'Desktop', 'project');
+    fs.mkdirSync(desktop, { recursive: true });
     ouid = await startOuid(userData);
     await ouid.connection.invoke('add-project', [project]);
+    await ouid.connection.invoke('add-project', [desktop]);
     await shutDown(ouid);
     const terminal = { projectPath: project, taskNumber: null, worktreePath: null, label: 'Server' };
     const db = new Database(path.join(userData, 'ouijit.db'));
@@ -79,6 +82,8 @@ describe('going back to a release from before ouid', () => {
           terminal,
           { ...terminal, label: 'Sandboxed', sandboxProvider: 'nono' },
           { ...terminal, label: 'A chat', surface: 'chat' },
+          // The server has no grant there yet, so it does not ask unprompted.
+          { ...terminal, label: 'On the Desktop', projectPath: desktop, worktreePath: desktop },
         ],
       }),
     );
@@ -86,13 +91,15 @@ describe('going back to a release from before ouid', () => {
 
     const labels = async () =>
       ((await ouid!.connection.invoke('pty:get-active-sessions', [])) as { label: string; projectPath: string }[])
-        .filter((s) => s.projectPath === project)
+        .filter((s) => s.projectPath === project || s.projectPath === desktop)
         .map((s) => s.label);
+    // Only macOS asks before a folder is read.
+    const back = process.platform === 'darwin' ? ['Server'] : ['Server', 'On the Desktop'];
     ouid = await startOuid(userData);
-    expect(await labels()).toEqual(['Server']);
+    expect((await labels()).sort()).toEqual(back);
     await ouid.stop();
     ouid = await startOuid(userData);
-    expect(await labels()).toEqual(['Server']);
+    expect((await labels()).sort()).toEqual(back);
     await shutDown(ouid);
   });
 
