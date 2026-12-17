@@ -85,6 +85,19 @@ describe('a project icon', () => {
     expect((colorRow() as HTMLInputElement).value).toBe('#123456');
   });
 
+  test('draws an image edge to edge in its badge, with nothing laid over it', () => {
+    const { container } = render(<ProjectTile project={{ name: 'My App', iconUrl: ICON_URL }} />);
+    const badge = container.firstElementChild as HTMLElement;
+    const img = badge.querySelector('img')!;
+
+    expect(badge.classList).toContain('w-4');
+    expect(badge.classList).toContain('h-4');
+    expect(badge.classList).toContain('overflow-hidden');
+    expect([...badge.children]).toEqual([img]);
+    expect([...img.classList]).toEqual(expect.arrayContaining(['w-full', 'h-full', 'object-cover']));
+    expect(badge.querySelector('[class*="ring"]')).toBeNull();
+  });
+
   test('takes a dropped file, and its color still persists and goes back to Automatic', async () => {
     render(<ProjectIconSection projectPath={PATH} />);
     const row = screen.getByText('Image').closest('div')!.parentElement!;
