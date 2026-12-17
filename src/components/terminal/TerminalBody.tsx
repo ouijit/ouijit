@@ -290,14 +290,7 @@ function ActivePanel({
 }) {
   switch (panel.kind) {
     case 'runner':
-      return (
-        <RunnerPanel
-          ptyId={ptyId}
-          panelId={panel.id}
-          onRestart={() => ops.restartRunner(panel.id)}
-          onKill={() => ops.killRunner(panel.id)}
-        />
-      );
+      return <RunnerPanel ptyId={ptyId} panelId={panel.id} onRestart={() => ops.restartRunner(panel.id)} />;
     case 'browser':
       return null;
     case 'plan':
