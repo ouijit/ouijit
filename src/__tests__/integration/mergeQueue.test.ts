@@ -55,6 +55,7 @@ interface FakePr {
   checksPassed: boolean;
   viewerIsAdmin: boolean;
   viewerCanClose: boolean;
+  commentsFail: boolean;
   state: 'OPEN' | 'MERGED' | 'CLOSED';
   autoMerge: boolean;
   inQueue: boolean;
@@ -241,6 +242,7 @@ ghRest.mockImplementation(async (path, options = {}) => {
   if (path !== 'repos/acme/app/issues/7/comments' || options.method !== 'POST') {
     throw new Error(`unexpected gh api ${options.method ?? 'GET'} ${path}`);
   }
+  if (gh.commentsFail) throw new GithubError('unknown', 'HTTP 403: Unable to create comment because issue is locked');
   const { body } = options.body as { body: string };
   gh.comments.push(body);
   return { id: gh.comments.length, body } as never;
@@ -284,6 +286,7 @@ beforeEach(async () => {
     checksPassed: true,
     viewerIsAdmin: false,
     viewerCanClose: true,
+    commentsFail: false,
     state: 'OPEN',
     autoMerge: false,
     inQueue: false,
@@ -388,14 +391,20 @@ test('closing a pull request leaves its queue, drops its diff refs, and comments
   expect(refsExist()).toBe(true);
 
   gh.viewerCanClose = true;
-  runGh.mockClear();
-  expect(await closePr(repoDir, 7, 'Superseded by #9')).toEqual({ success: true });
-  expect(ghCalls()).toEqual([['pr', 'close', '7', '--repo', 'acme/app']]);
-  expect(gh.comments).toEqual(['Superseded by #9']);
+  gh.commentsFail = true;
+  const commentRefused = await closePr(repoDir, 7, 'Superseded by #9');
+  expect(commentRefused.success).toBe(false);
+  expect(commentRefused.error).toMatch(/^Closed #7, but the comment did not post/);
   expect(refsExist()).toBe(false);
   const detail = await getPullRequest(repoDir, 7);
   expect(detail.state).toBe('closed');
   expect(detail.merge.queue).toEqual({ stage: 'idle', entryState: null });
+
+  gh.commentsFail = false;
+  runGh.mockClear();
+  expect(await closePr(repoDir, 7, 'Superseded by #9')).toEqual({ success: true });
+  expect(ghCalls()).toEqual([['pr', 'close', '7', '--repo', 'acme/app']]);
+  expect(gh.comments).toEqual(['Superseded by #9']);
 
   expect(await closePr(repoDir, 7, '  ')).toEqual({ success: true });
   expect(gh.comments).toEqual(['Superseded by #9']);

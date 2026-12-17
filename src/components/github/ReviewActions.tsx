@@ -336,14 +336,13 @@ async function runPrAction(
   setBusy(true);
   try {
     const result = await call();
-    if (!result.success) {
-      useProjectStore.getState().addToast(result.error ?? failure, 'error');
-      return false;
-    }
-    useProjectStore.getState().addToast(success, 'success');
+    useProjectStore
+      .getState()
+      .addToast(result.success ? success : (result.error ?? failure), result.success ? 'success' : 'error');
+    // A failure can follow a step that took effect, such as a close whose comment did not post.
     const store = useGithubStore.getState();
     await Promise.all([store.reloadDetail(projectPath), store.loadInbox(projectPath)]);
-    return true;
+    return result.success;
   } finally {
     setBusy(false);
   }

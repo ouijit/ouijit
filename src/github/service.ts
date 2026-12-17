@@ -898,18 +898,29 @@ export async function mergePr(
   }
 }
 
+/**
+ * Not `gh pr close --comment`, which comments first: a close refused for lack of
+ * permission leaves the comment posted, and a retry posts it again.
+ */
 export async function closePr(
   projectPath: string,
   prNumber: number,
   comment: string,
 ): Promise<{ success: boolean; error?: string }> {
+  let identity: RepoIdentity;
   try {
-    const identity = await requireIdentity(projectPath);
-    await closePullRequest(identity, prNumber, comment);
-    await prunePrRefs(projectPath, prNumber);
-    return { success: true };
+    identity = await requireIdentity(projectPath);
+    await closePullRequest(identity, prNumber);
   } catch (error) {
     return { success: false, error: describeError(error) };
+  }
+  await prunePrRefs(projectPath, prNumber);
+  if (!comment.trim()) return { success: true };
+  try {
+    await addIssueComment(identity, prNumber, comment);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: `Closed #${prNumber}, but the comment did not post: ${describeError(error)}` };
   }
 }
 
