@@ -9,6 +9,7 @@ import type {
   ReviewEvent,
 } from '../../github/types';
 import { reviewSubmitProblem } from '../../github/reviewRules';
+import type { GithubActionResult } from '../../types';
 import { describeLines } from '../../diffAnchor';
 import { useGithubStore } from '../../stores/githubStore';
 import { useProjectStore } from '../../stores/projectStore';
@@ -124,37 +125,24 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
     }
   };
 
-  const leaveQueue = async () => {
-    setLeaving(true);
-    try {
-      const result = await window.api.github.leaveMergeQueue(projectPath, detail.number);
-      if (!result.success) {
-        useProjectStore.getState().addToast(result.error ?? 'Could not leave the merge queue', 'error');
-        return;
-      }
-      useProjectStore.getState().addToast(`Took #${detail.number} out of the merge queue`, 'success');
-      const store = useGithubStore.getState();
-      await Promise.all([store.reloadDetail(projectPath), store.loadInbox(projectPath)]);
-    } finally {
-      setLeaving(false);
-    }
-  };
+  const leaveQueue = () =>
+    runPrAction(
+      projectPath,
+      setLeaving,
+      () => window.api.github.leaveMergeQueue(projectPath, detail.number),
+      'Could not leave the merge queue',
+      `Took #${detail.number} out of the merge queue`,
+    );
 
   const closePr = async () => {
-    setClosing(true);
-    try {
-      const result = await window.api.github.closePr(projectPath, detail.number, closeComment);
-      if (!result.success) {
-        useProjectStore.getState().addToast(result.error ?? 'Could not close the pull request', 'error');
-        return;
-      }
-      useProjectStore.getState().addToast(`Closed #${detail.number}`, 'success');
-      setCloseComment('');
-      const store = useGithubStore.getState();
-      await Promise.all([store.reloadDetail(projectPath), store.loadInbox(projectPath)]);
-    } finally {
-      setClosing(false);
-    }
+    const closed = await runPrAction(
+      projectPath,
+      setClosing,
+      () => window.api.github.closePr(projectPath, detail.number, closeComment),
+      'Could not close the pull request',
+      `Closed #${detail.number}`,
+    );
+    if (closed) setCloseComment('');
   };
 
   return (
@@ -336,6 +324,29 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
         ))}
     </SegmentedGroup>
   );
+}
+
+async function runPrAction(
+  projectPath: string,
+  setBusy: (busy: boolean) => void,
+  call: () => Promise<GithubActionResult>,
+  failure: string,
+  success: string,
+): Promise<boolean> {
+  setBusy(true);
+  try {
+    const result = await call();
+    if (!result.success) {
+      useProjectStore.getState().addToast(result.error ?? failure, 'error');
+      return false;
+    }
+    useProjectStore.getState().addToast(success, 'success');
+    const store = useGithubStore.getState();
+    await Promise.all([store.reloadDetail(projectPath), store.loadInbox(projectPath)]);
+    return true;
+  } finally {
+    setBusy(false);
+  }
 }
 
 /** `stage` is read after the reload, so the toast says what GitHub did rather than what was asked. */
