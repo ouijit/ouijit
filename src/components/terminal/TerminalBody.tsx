@@ -295,7 +295,6 @@ function ActivePanel({
           ptyId={ptyId}
           panelId={panel.id}
           onRestart={() => ops.restartRunner(panel.id)}
-          onKill={() => ops.killRunner(panel.id)}
         />
       );
     case 'browser':
