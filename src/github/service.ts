@@ -65,6 +65,7 @@ import {
   setThreadResolved,
   createPullRequest,
   mergePullRequest,
+  closePullRequest,
   leaveMergeQueue,
   type DraftReviewComment,
 } from './api';
@@ -891,6 +892,21 @@ export async function mergePr(
     // The refs were only ever there to render the diff; a merged PR is history.
     // A queued one is still open, and the queue may yet hand it back.
     if (options.via === 'direct') await prunePrRefs(projectPath, prNumber);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: describeError(error) };
+  }
+}
+
+export async function closePr(
+  projectPath: string,
+  prNumber: number,
+  comment: string,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const identity = await requireIdentity(projectPath);
+    await closePullRequest(identity, prNumber, comment);
+    await prunePrRefs(projectPath, prNumber);
     return { success: true };
   } catch (error) {
     return { success: false, error: describeError(error) };

@@ -510,6 +510,8 @@ contextBridge.exposeInMainWorld('api', {
     ) => typedInvoke('github:create-pr', projectPath, taskNumber, options),
     mergePr: (projectPath: string, prNumber: number, options: MergeOptions) =>
       typedInvoke('github:merge-pr', projectPath, prNumber, options),
+    closePr: (projectPath: string, prNumber: number, comment: string) =>
+      typedInvoke('github:close-pr', projectPath, prNumber, comment),
     leaveMergeQueue: (projectPath: string, prNumber: number) =>
       typedInvoke('github:leave-merge-queue', projectPath, prNumber),
     taskFromIssue: (projectPath: string, issueNumber: number) =>

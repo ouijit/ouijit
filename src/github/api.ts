@@ -1013,6 +1013,12 @@ export async function mergePullRequest(
   await runGh(mergeArgs(identity, number, options), { identity, cwd: options.cwd });
 }
 
+export async function closePullRequest(identity: RepoIdentity, number: number, comment: string): Promise<void> {
+  const args = ['pr', 'close', String(number), '--repo', repoSlug(identity)];
+  if (comment.trim()) args.push('--comment', comment);
+  await runGh(args, { identity });
+}
+
 /**
  * With no method, gh hands a pull request on a merge-queue branch to the queue:
  * straight in if required checks have passed, by enabling auto-merge if not. It

@@ -693,6 +693,26 @@ describe('PullRequestsPanel', () => {
     });
   });
 
+  test('closing a pull request sends its comment, then shows it closed with nothing left to do', async () => {
+    vi.mocked(window.api.github.inbox).mockResolvedValue(inbox({ others: [pr({ number: 7, title: 'Not needed' })] }));
+    vi.mocked(window.api.github.pullRequest).mockResolvedValue(detail({ number: 7 }));
+
+    render(<PullRequestsPanel projectPath={PROJECT} />);
+    fireEvent.click(await screen.findByText('Not needed'));
+    fireEvent.click(await screen.findByText('Close', { selector: 'button' }));
+    fireEvent.change(screen.getByPlaceholderText('Comment'), { target: { value: 'Superseded by #9' } });
+
+    vi.mocked(window.api.github.pullRequest).mockResolvedValue(detail({ number: 7, state: 'closed' }));
+    fireEvent.click(screen.getByText('Close pull request'));
+
+    await waitFor(() => {
+      expect(useProjectStore.getState().toasts.map((t) => t.message)).toEqual(['Closed #7']);
+    });
+    expect(window.api.github.closePr).toHaveBeenCalledWith(PROJECT, 7, 'Superseded by #9');
+    await waitFor(() => expect(screen.queryByText('Close', { selector: 'button' })).toBeNull());
+    expect(screen.queryByText('Merge')).toBeNull();
+  });
+
   describe('on a base branch with a merge queue', () => {
     const queueMerge = (queue: MergeQueueStatus, over: Partial<MergeStatus> = {}): MergeStatus =>
       merge({ stateStatus: 'BLOCKED', queue, ...over });

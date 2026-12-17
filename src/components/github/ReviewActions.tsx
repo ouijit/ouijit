@@ -46,6 +46,8 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
   const [bypassRequested, setBypassRequested] = useState(false);
   const [merging, setMerging] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [closeComment, setCloseComment] = useState('');
+  const [closing, setClosing] = useState(false);
 
   const isOpen = detail.state === 'open';
   const blockers = isOpen ? detail.merge.blockers : [];
@@ -138,6 +140,23 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
     }
   };
 
+  const closePr = async () => {
+    setClosing(true);
+    try {
+      const result = await window.api.github.closePr(projectPath, detail.number, closeComment);
+      if (!result.success) {
+        useProjectStore.getState().addToast(result.error ?? 'Could not close the pull request', 'error');
+        return;
+      }
+      useProjectStore.getState().addToast(`Closed #${detail.number}`, 'success');
+      setCloseComment('');
+      const store = useGithubStore.getState();
+      await Promise.all([store.reloadDetail(projectPath), store.loadInbox(projectPath)]);
+    } finally {
+      setClosing(false);
+    }
+  };
+
   return (
     <SegmentedGroup>
       {drafts.length > 0 && <DraftsPopover drafts={drafts} onJump={onJumpToDraft} onDiscard={discardDraft} />}
@@ -192,6 +211,37 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
           </>
         )}
       </ActionMenu>
+
+      {isOpen && (
+        <ActionMenu key="close" label={closing ? 'Closing…' : 'Close'} disabled={closing}>
+          {(close) => (
+            <>
+              <MenuField>
+                <textarea
+                  rows={3}
+                  value={closeComment}
+                  onChange={(e) => setCloseComment(e.target.value)}
+                  placeholder="Comment"
+                  className="field resize-y"
+                />
+              </MenuField>
+              <MenuDivider />
+              <MenuField>
+                <button
+                  type="button"
+                  className="btn-secondary btn-compact w-full"
+                  onClick={() => {
+                    close();
+                    void closePr();
+                  }}
+                >
+                  Close pull request
+                </button>
+              </MenuField>
+            </>
+          )}
+        </ActionMenu>
+      )}
 
       {isOpen &&
         (inQueue ? (
