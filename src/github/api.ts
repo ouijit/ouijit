@@ -1018,11 +1018,8 @@ export async function mergePullRequest(
  * permission leaves the comment posted, and a retry posts it again.
  */
 export async function closePullRequest(identity: RepoIdentity, number: number, comment: string): Promise<void> {
-  const repo = repoSlug(identity);
-  await runGh(['pr', 'close', String(number), '--repo', repo], { identity });
-  if (comment.trim()) {
-    await runGh(['pr', 'comment', String(number), '--repo', repo, '--body-file', '-'], { identity, input: comment });
-  }
+  await runGh(['pr', 'close', String(number), '--repo', repoSlug(identity)], { identity });
+  if (comment.trim()) await addIssueComment(identity, number, comment);
 }
 
 /**
