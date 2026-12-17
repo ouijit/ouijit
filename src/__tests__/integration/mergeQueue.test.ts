@@ -52,18 +52,25 @@ interface FakePr {
   queueEnabled: boolean;
   checksPassed: boolean;
   viewerIsAdmin: boolean;
+  viewerCanClose: boolean;
   state: 'OPEN' | 'MERGED' | 'CLOSED';
   autoMerge: boolean;
   inQueue: boolean;
   events: Array<Record<string, unknown>>;
+  comments: string[];
 }
 
 let gh: FakePr;
 
-function fakeGh(args: string[]): string {
+function fakeGh(args: string[], input?: string): string {
   const [cmd, sub, number] = args;
   if (cmd !== 'pr' || number !== '7') throw new Error(`unexpected gh ${args.join(' ')}`);
+  if (sub === 'comment') {
+    gh.comments.push(input ?? '');
+    return '';
+  }
   if (sub === 'close') {
+    if (!gh.viewerCanClose) throw new GithubError('unknown', 'GraphQL: Resource not accessible by integration');
     gh.state = 'CLOSED';
     gh.inQueue = false;
     gh.autoMerge = false;
@@ -231,7 +238,7 @@ ghGraphql.mockImplementation(async (query, variables = {}) => {
   }
   throw new Error(`unexpected query ${query}`);
 });
-runGh.mockImplementation(async (args) => fakeGh(args));
+runGh.mockImplementation(async (args, options) => fakeGh(args, options?.input));
 
 let tmpDir: string;
 let repoDir: string;
@@ -270,10 +277,12 @@ beforeEach(async () => {
     queueEnabled: true,
     checksPassed: true,
     viewerIsAdmin: false,
+    viewerCanClose: true,
     state: 'OPEN',
     autoMerge: false,
     inQueue: false,
     events: [],
+    comments: [],
   };
   runGh.mockClear();
 });
@@ -364,14 +373,28 @@ test('a server without merge queues loads and merges pull requests as before', a
   expect(schemaAsks).toHaveLength(1);
 });
 
-test('closing a pull request leaves its queue and drops the refs its diff was read from', async () => {
+test('closing a pull request leaves its queue, drops its diff refs, and comments only once it is closed', async () => {
   expect(await mergePr(repoDir, 7, { via: 'queue' })).toEqual({ success: true });
-  runGh.mockClear();
 
+  gh.viewerCanClose = false;
+  expect((await closePr(repoDir, 7, 'Superseded by #9')).success).toBe(false);
+  expect(gh.comments).toEqual([]);
+  expect(refsExist()).toBe(true);
+
+  gh.viewerCanClose = true;
+  runGh.mockClear();
   expect(await closePr(repoDir, 7, 'Superseded by #9')).toEqual({ success: true });
-  expect(ghCalls()).toEqual([['pr', 'close', '7', '--repo', 'acme/app', '--comment', 'Superseded by #9']]);
+  expect(ghCalls()).toEqual([
+    ['pr', 'close', '7', '--repo', 'acme/app'],
+    ['pr', 'comment', '7', '--repo', 'acme/app', '--body-file', '-'],
+  ]);
+  expect(gh.comments).toEqual(['Superseded by #9']);
   expect(refsExist()).toBe(false);
   const detail = await getPullRequest(repoDir, 7);
   expect(detail.state).toBe('closed');
   expect(detail.merge.queue).toEqual({ stage: 'idle', entryState: null });
+
+  runGh.mockClear();
+  expect(await closePr(repoDir, 7, '  ')).toEqual({ success: true });
+  expect(ghCalls()).toEqual([['pr', 'close', '7', '--repo', 'acme/app']]);
 });
