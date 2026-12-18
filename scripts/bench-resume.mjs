@@ -58,8 +58,14 @@ function cleanup() {
   if (opts.profile) console.log(`\nkept ${outDir}`);
   else fs.rmSync(root, { recursive: true, force: true });
 }
+let running = null;
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => {
+  process.on(signal, async () => {
+    const app = running;
+    if (app) {
+      await Promise.race([app.close(), new Promise((resolve) => setTimeout(resolve, 5000))]).catch(() => {});
+      app.process()?.kill('SIGKILL');
+    }
     cleanup();
     process.exit(130);
   });
@@ -129,9 +135,14 @@ delete env.OUIJIT_SESSION_ID;
 delete env.OUIJIT_API_URL;
 delete env.OUIJIT_API_TOKEN;
 
-function launch() {
+async function launch() {
   fs.rmSync(path.join(userData, 'e2e-api.json'), { force: true });
-  return _electron.launch({ args: [mainEntry, '--no-sandbox'], env, timeout: 60_000 });
+  const app = await _electron.launch({ args: [mainEntry, '--no-sandbox'], env, timeout: 60_000 });
+  running = app;
+  app.on('close', () => {
+    if (running === app) running = null;
+  });
+  return app;
 }
 
 async function launched(app) {
