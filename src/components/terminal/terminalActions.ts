@@ -841,7 +841,7 @@ export async function reconnectOrphanedSessions(scope?: ReconnectScope): Promise
       const tasks = await tasksOf(claimedSessions);
       const terms = await Promise.all(
         claimedSessions.map(async (session) => {
-          let term: OuijitTerminal | null = null;
+          let term: OuijitTerminal | null;
           try {
             const task = session.taskId != null ? tasks.get(session.projectPath)?.get(session.taskId) : undefined;
             const hookStatus = await window.api.agentHooks.getStatus(session.ptyId);
@@ -850,14 +850,17 @@ export async function reconnectOrphanedSessions(scope?: ReconnectScope): Promise
               mergeTarget: task?.mergeTarget,
               initialStatus: hookStatus?.status === 'thinking' ? 'thinking' : 'ready',
             });
-            const ui = cards[session.ptyId]?.ui;
-            if (term && ui) await applyInitialUiState(term, ui);
-            return term;
           } catch (error) {
             actionsLog.warn('could not reconnect terminal', { ptyId: session.ptyId, error: String(error) });
-            term?.dispose();
             return null;
           }
+          const ui = cards[session.ptyId]?.ui;
+          if (term && ui) {
+            await applyInitialUiState(term, ui).catch((error: unknown) =>
+              actionsLog.warn('could not put back card layout', { ptyId: session.ptyId, error: String(error) }),
+            );
+          }
+          return term;
         }),
       );
       const reattached = new Map(terms.flatMap((term) => (term ? [[term.ptyId, term] as const] : [])));
