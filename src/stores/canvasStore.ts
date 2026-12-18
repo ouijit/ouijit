@@ -40,6 +40,7 @@ interface CanvasStoreActions {
     position?: { x: number; y: number },
     extraData?: Partial<TerminalNodeData>,
   ) => void;
+  addNodes: (projectPath: string, ptyIds: string[]) => void;
   removeNode: (projectPath: string, ptyId: string) => void;
   setViewport: (projectPath: string, viewport: Viewport) => void;
   setEdges: (projectPath: string, edges: Edge[]) => void;
@@ -110,6 +111,22 @@ function cascadeIfOccupied(existing: TerminalNode[], x: number, y: number): { x:
   return pos;
 }
 
+function newNode(
+  projectPath: string,
+  ptyId: string,
+  position: { x: number; y: number },
+  extraData?: Partial<TerminalNodeData>,
+): TerminalNode {
+  return {
+    id: ptyId,
+    type: 'terminal',
+    position,
+    data: { ptyId, projectPath, ...extraData },
+    dragHandle: '.terminal-drag-handle',
+    style: { width: DEFAULT_NODE_WIDTH, height: DEFAULT_NODE_HEIGHT },
+  };
+}
+
 // ── Store ────────────────────────────────────────────────────────────
 
 export const useCanvasStore = create<CanvasStore>()((set, get) => ({
@@ -169,14 +186,7 @@ export const useCanvasStore = create<CanvasStore>()((set, get) => ({
 
     const pos = computeNewNodePosition(project.nodes, project.viewport, position);
 
-    const node: TerminalNode = {
-      id: ptyId,
-      type: 'terminal',
-      position: pos,
-      data: { ptyId, projectPath, ...extraData },
-      dragHandle: '.terminal-drag-handle',
-      style: { width: DEFAULT_NODE_WIDTH, height: DEFAULT_NODE_HEIGHT },
-    };
+    const node = newNode(projectPath, ptyId, pos, extraData);
 
     set({
       canvasByProject: {
@@ -187,6 +197,19 @@ export const useCanvasStore = create<CanvasStore>()((set, get) => ({
         },
       },
     });
+  },
+
+  addNodes: (projectPath, ptyIds) => {
+    const state = get();
+    const project = state.canvasByProject[projectPath] ?? emptyProjectState();
+    const ids = new Set(project.nodes.map((n) => n.id));
+    const nodes = [...project.nodes];
+    for (const ptyId of ptyIds) {
+      if (ids.has(ptyId)) continue;
+      ids.add(ptyId);
+      nodes.push(newNode(projectPath, ptyId, computeNewNodePosition(nodes, project.viewport)));
+    }
+    set({ canvasByProject: { ...state.canvasByProject, [projectPath]: { ...project, nodes } } });
   },
 
   removeNode: (projectPath, ptyId) => {

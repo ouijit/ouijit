@@ -7,9 +7,11 @@ import {
   addProjectTerminal,
   closeProjectTerminal,
   inScope,
+  tasksOf,
   type ReconnectScope,
 } from '../terminal/terminalActions';
-import { terminalInstances } from '../terminal/terminalRegistry';
+import { byRecency } from '../terminal/cardState';
+import { restoreTerminalsOnce, terminalInstances } from '../terminal/terminalRegistry';
 import type { RegisteredTerminal } from '../terminal/terminalTypes';
 import { useChatStore, listenForChatEvents, loadCardChats } from '../../stores/chatStore';
 import { useTerminalStore } from '../../stores/terminalStore';
@@ -134,6 +136,8 @@ export interface AddChatCardOptions {
   /** Pick up the task's most recent chat rather than starting a new one. */
   resumeLatest?: boolean;
   initialUiState?: CardLayout;
+  /** The task `taskId` names, already read. */
+  task?: TaskWithWorkspace | null;
   /** Show a stored chat's transcript, and start its agent only once the card is on screen. */
   dormant?: boolean;
   /** Already running in ouid: shown as it is now, its agent's start not waited for. */
@@ -224,7 +228,8 @@ export async function addChatCard(projectPath: string, options: AddChatCardOptio
   if (options.dormant && !stored) return false;
   const opening = await projectTaskOpening(projectPath);
   let task: TaskWithWorkspace | null = null;
-  if (options.taskId != null) task = await window.api.task.getByNumber(projectPath, options.taskId);
+  if (options.task !== undefined) task = options.task;
+  else if (options.taskId != null) task = await window.api.task.getByNumber(projectPath, options.taskId);
 
   let id = options.id;
   let agent = options.agent ?? taskChatAgent(opening, await loadChatSettings());
@@ -268,7 +273,6 @@ export async function addChatCard(projectPath: string, options: AddChatCardOptio
     options.replaceLoadingId,
   );
   term.bindChat(id);
-  void term.refreshGitStatus();
   if (options.initialUiState) await applyInitialUiState(term, options.initialUiState);
 
   const start = async (eager: boolean): Promise<boolean> => {
@@ -479,37 +483,52 @@ export async function restoreProjectChat(projectPath: string, id: string): Promi
 export async function reconnectChatSessions(scope?: ReconnectScope): Promise<void> {
   const [live, cards] = await Promise.all([window.api.chat.listLive(), window.api.cards.states()]);
   const liveIds = new Set(live.map((info) => info.id));
-  for (const info of live) {
-    if (info.role === 'home') continue;
-    if (!inScope(scope, info.projectPath)) continue;
-    if (terminalInstances.has(info.id)) continue;
-    const ok = await addChatCard(info.projectPath, {
-      id: info.id,
-      agent: info.agent,
-      taskId: info.taskId ?? undefined,
-      worktree: info.worktreePath ? { path: info.worktreePath, branch: '' } : undefined,
-      sandbox: info.sandbox ?? undefined,
-      ...(info.label && { label: info.label }),
-      ...(cards[info.id]?.ui && { initialUiState: cards[info.id].ui }),
-      background: true,
-      live: true,
-    });
-    if (!ok) chatLog.warn('could not reconnect chat card', { id: info.id });
-  }
   // A card whose agent is not running: its transcript, the agent started once it is shown.
-  for (const [id, card] of Object.entries(cards)) {
-    if (!card.chat || liveIds.has(id) || terminalInstances.has(id)) continue;
-    const info = (await window.api.chat.snapshot(id))?.info;
-    if (!info || !inScope(scope, info.projectPath)) continue;
-    await addChatCard(info.projectPath, {
-      id,
-      agent: info.agent,
-      taskId: info.taskId ?? undefined,
-      worktree: info.worktreePath ? { path: info.worktreePath, branch: '' } : undefined,
-      sandbox: info.sandbox ?? undefined,
-      ...(card.ui && { initialUiState: card.ui }),
-      background: true,
-      dormant: true,
-    });
-  }
+  const stopped = await Promise.all(
+    Object.entries(cards)
+      .filter(([id, card]) => card.chat && !liveIds.has(id) && !terminalInstances.has(id))
+      .map(async ([id]) => (await window.api.chat.snapshot(id).catch(() => null))?.info),
+  );
+  const reconnecting = [
+    ...live.filter((info) => info.role !== 'home').map((info) => ({ info, live: true })),
+    ...stopped.flatMap((info) => (info ? [{ info, live: false }] : [])),
+  ].filter(({ info }) => inScope(scope, info.projectPath) && !terminalInstances.has(info.id));
+  if (reconnecting.length === 0) return;
+
+  await restoreTerminalsOnce(
+    reconnecting.map(({ info }) => info.id),
+    async (claimed) => {
+      const ids = new Set(claimed);
+      const claimedChats = reconnecting.filter(({ info }) => ids.has(info.id));
+      const tasks = await tasksOf(claimedChats.map(({ info }) => info));
+      await Promise.all(
+        claimedChats.map(async ({ info, live }) => {
+          const ui = cards[info.id]?.ui;
+          try {
+            const ok = await addChatCard(info.projectPath, {
+              id: info.id,
+              agent: info.agent,
+              taskId: info.taskId ?? undefined,
+              task: info.taskId != null ? (tasks.get(info.projectPath)?.get(info.taskId) ?? null) : undefined,
+              worktree: info.worktreePath ? { path: info.worktreePath, branch: '' } : undefined,
+              sandbox: info.sandbox ?? undefined,
+              ...(live && info.label && { label: info.label }),
+              ...(ui && { initialUiState: ui }),
+              background: true,
+              ...(live ? { live: true } : { dormant: true }),
+            });
+            if (!ok && live) chatLog.warn('could not reconnect chat card', { id: info.id });
+          } catch (error) {
+            chatLog.warn('could not reconnect chat card', { id: info.id, error: String(error) });
+          }
+        }),
+      );
+    },
+  );
+  useTerminalStore.getState().restoreOrder(
+    byRecency(
+      cards,
+      reconnecting.map(({ info }) => info.id),
+    ),
+  );
 }

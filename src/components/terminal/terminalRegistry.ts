@@ -17,22 +17,36 @@ const POLL_MS = 50;
  * the race awaits the winner rather than skipping ahead, so the terminal list
  * is final by the time it returns.
  */
-export async function restoreTerminalOnce(ptyId: string, restore: () => Promise<unknown>): Promise<void> {
-  if (terminalInstances.has(ptyId)) return;
+export function restoreTerminalOnce(ptyId: string, restore: () => Promise<unknown>): Promise<void> {
+  return restoreTerminalsOnce([ptyId], restore);
+}
 
-  const inFlight = restoresInFlight.get(ptyId);
-  if (inFlight) {
-    // The winner reports its own failure; the loser only needs it to be over.
-    await inFlight.catch(() => {});
+/** `restoreTerminalOnce` for many at once: `restore` is given the ones no other caller has taken. */
+export async function restoreTerminalsOnce(
+  ptyIds: string[],
+  restore: (claimed: string[]) => Promise<unknown>,
+): Promise<void> {
+  const claimed: string[] = [];
+  const others = new Set<Promise<unknown>>();
+  for (const ptyId of ptyIds) {
+    if (terminalInstances.has(ptyId)) continue;
+    const inFlight = restoresInFlight.get(ptyId);
+    if (inFlight) others.add(inFlight);
+    else claimed.push(ptyId);
+  }
+  // The winner reports its own failure; the loser only needs it to be over.
+  const theirs = Promise.all([...others].map((other) => other.catch(() => {})));
+  if (claimed.length === 0) {
+    await theirs;
     return;
   }
 
-  const pending = restore();
-  restoresInFlight.set(ptyId, pending);
+  const pending = restore(claimed);
+  for (const ptyId of claimed) restoresInFlight.set(ptyId, pending);
   try {
-    await pending;
+    await Promise.all([pending, theirs]);
   } finally {
-    restoresInFlight.delete(ptyId);
+    for (const ptyId of claimed) restoresInFlight.delete(ptyId);
   }
 }
 
