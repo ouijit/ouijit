@@ -216,7 +216,12 @@ describe('macOS update checks', () => {
   const hourPasses = () => vi.advanceTimersByTimeAsync(60 * 60 * 1000);
 
   let chatsDecided: (go: boolean) => void = () => undefined;
-  const beforeInstall = () => new Promise<boolean>((resolve) => (chatsDecided = resolve));
+  let chatsFailed: (error: Error) => void = () => undefined;
+  const beforeInstall = () =>
+    new Promise<boolean>((resolve, reject) => {
+      chatsDecided = resolve;
+      chatsFailed = reject;
+    });
 
   const launch = async () => {
     await initUpdater(mockWindow, settings, beforeInstall);
@@ -453,6 +458,84 @@ describe('macOS update checks', () => {
       await check;
     });
     expect(await stalled).toEqual(["Couldn't check for updates"]);
+    expect(mockCheckForUpdates).toHaveBeenCalledTimes(2);
+  });
+  it('Check for Updates joining a download already under way waits for it, with the toast, and shows one prompt', async () => {
+    publish('v1.1.0');
+    await launch();
+    await vi.waitFor(() => expect(downloads).toEqual([zipOf('v1.1.0')]));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+
+    const dialogs = dialogsDuring(async () => {
+      const check = checkForUpdatesNow(null);
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(mockShowMessageBox).not.toHaveBeenCalled();
+      expect(mockTypedPush).toHaveBeenCalledWith('update-downloading');
+      downloadCompletes('1.1.0');
+      await check;
+    });
+    expect(await dialogs).toEqual(['Ouijit 1.1.0 is ready to install']);
+    expect(mockCheckForUpdates).toHaveBeenCalledTimes(1);
+  });
+
+  it('an install that fails after Restart says so once, and the next check downloads afresh', async () => {
+    publish('v1.1.0');
+    await launch();
+    await vi.waitFor(() => expect(downloads).toHaveLength(1));
+    mockShowMessageBox.mockResolvedValue({ response: 0 });
+    downloadCompletes('1.1.0');
+    await vi.waitFor(() => expect(mockShowMessageBox).toHaveBeenCalledTimes(1));
+    chatsDecided(true);
+    await vi.waitFor(() => expect(mockQuitAndInstall).toHaveBeenCalled());
+
+    updaterHandlers.get('error')?.(new Error('Could not read update request'));
+    await vi.waitFor(() => expect(lastPrompt().message).toBe("Couldn't install the update"));
+    expect(mockShowMessageBox).toHaveBeenCalledTimes(2);
+
+    mockShowMessageBox.mockResolvedValue({ response: 1 });
+    const dialogs = await dialogsDuring(async () => {
+      const check = checkForUpdatesNow(null);
+      await vi.waitFor(() => expect(downloads).toHaveLength(2));
+      downloadCompletes('1.1.0');
+      await check;
+    });
+    expect(dialogs).toEqual(['Ouijit 1.1.0 is ready to install']);
+    expect(mockCheckForUpdates).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failure while waiting on chats before a restart is logged, and nothing installs', async () => {
+    publish('v1.1.0');
+    await launch();
+    await vi.waitFor(() => expect(downloads).toHaveLength(1));
+    mockShowMessageBox.mockResolvedValue({ response: 0 });
+    downloadCompletes('1.1.0');
+    await vi.waitFor(() => expect(mockShowMessageBox).toHaveBeenCalledTimes(1));
+    const warn = vi.spyOn(console, 'warn');
+    chatsFailed(new Error('ouid went away'));
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('waiting for chats before restart failed')),
+    );
+    expect(mockQuitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it('with a feed set, Check for Updates asks it again after Later, and the prompt names the build it has now', async () => {
+    await launch();
+    const feed = await testFeed();
+    process.env.OUIJIT_UPDATE_FEED = feed.url;
+
+    const first = checkForUpdatesNow(null);
+    await vi.waitFor(() => expect(downloads).toHaveLength(1));
+    downloadCompletes('1.0.0 test build 1');
+    await first;
+    expect(lastPrompt().message).toBe('Ouijit 1.0.0 test build 1 is ready to install');
+
+    const dialogs = await dialogsDuring(async () => {
+      const second = checkForUpdatesNow(null);
+      await vi.waitFor(() => expect(downloads).toHaveLength(2));
+      downloadCompletes('1.0.0 test build 2');
+      await second;
+    });
+    expect(dialogs).toEqual(['Ouijit 1.0.0 test build 2 is ready to install']);
     expect(mockCheckForUpdates).toHaveBeenCalledTimes(2);
   });
 });

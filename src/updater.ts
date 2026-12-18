@@ -127,6 +127,8 @@ type Outcome = { kind: 'downloaded'; version: string | null } | { kind: 'none' }
 /** Squirrel's check in progress: one at a time, since its events do not say which check they answer. */
 let inFlight: Promise<Outcome> | null = null;
 let settle: ((outcome: Outcome) => void) | null = null;
+/** Squirrel has found an update for the check in progress and is downloading it. */
+let downloading = false;
 
 function askSquirrel(feed: string, test = false): Promise<Outcome> {
   if (inFlight) return inFlight;
@@ -144,6 +146,7 @@ function settleSquirrel(outcome: Outcome): void {
   const done = settle;
   inFlight = null;
   settle = null;
+  downloading = false;
   done?.(outcome);
 }
 
@@ -195,6 +198,29 @@ let beforeInstall: () => Promise<boolean> = async () => true;
 
 /** What Squirrel has downloaded and holds for the next restart. */
 let downloaded: { version: string | null } | null = null;
+/** Restart was chosen and Squirrel is installing: an error now is the install failing. */
+let installing = false;
+
+function install(): void {
+  installing = true;
+  try {
+    autoUpdater.quitAndInstall();
+  } catch (error) {
+    installFailed(error instanceof Error ? error : new Error(String(error)));
+  }
+}
+
+function installFailed(error: Error): void {
+  updaterLog.warn('update could not be installed', { error: error.message });
+  installing = false;
+  downloaded = null;
+  requestedVersion = null;
+  void showAlone({
+    type: 'warning',
+    message: "Couldn't install the update",
+    detail: 'Check for updates again to download it afresh.',
+  }).catch(() => undefined);
+}
 
 async function promptRestart(version: string | null, show: Show = showAlone): Promise<void> {
   try {
@@ -207,7 +233,14 @@ async function promptRestart(version: string | null, show: Show = showAlone): Pr
       message: version ? `Ouijit ${version} is ready to install` : 'A new version is ready to install',
       detail: askedTestFeed ? `From ${askedTestFeed}. Restart to finish updating.` : 'Restart to finish updating.',
     });
-    if (response === 0) void beforeInstall().then((go) => go && autoUpdater.quitAndInstall());
+    if (response === 0)
+      void beforeInstall().then(
+        (go) => go && install(),
+        (error: unknown) =>
+          updaterLog.warn('waiting for chats before restart failed', {
+            error: error instanceof Error ? error.message : String(error),
+          }),
+      );
   } catch (error) {
     updaterLog.warn('restart prompt failed', { error: error instanceof Error ? error.message : String(error) });
   }
@@ -242,7 +275,12 @@ function answer(ask: () => Promise<Outcome>, window: BrowserWindow | null): Prom
       },
       extend: () => arm(DOWNLOAD_MS),
     };
-    void ask().then((result) => {
+    const outcome = ask();
+    if (downloading) {
+      arm(DOWNLOAD_MS);
+      waiting.toast();
+    }
+    void outcome.then((result) => {
       clearTimeout(timer);
       waiting = null;
       resolve(result);
@@ -274,10 +312,9 @@ async function checkOnce(window: BrowserWindow | null): Promise<void> {
   const couldNotCheck = () =>
     show({ type: 'warning', message: "Couldn't check for updates", detail: 'Check your connection and try again.' });
 
-  if (downloaded) return promptRestart(downloaded.version, show);
-
   let outcome: Outcome;
   const feed = macUpdaterReady ? await localFeed() : null;
+  if (!feed && downloaded) return promptRestart(downloaded.version, show);
   if (feed) {
     updaterLog.info('asking Squirrel for an update from a local feed', { feed });
     outcome = await answer(() => askSquirrel(feed, true), window);
@@ -313,10 +350,12 @@ function listenToSquirrel(): void {
   macUpdaterReady = true;
   autoUpdater.on('error', (error) => {
     updaterLog.warn('updater error', { error: error.message });
+    if (installing) return installFailed(error);
     settleSquirrel({ kind: 'error' });
   });
   autoUpdater.on('update-available', () => {
     updaterLog.info('update available, downloading');
+    downloading = true;
     waiting?.extend();
     waiting?.toast();
   });
@@ -444,6 +483,8 @@ export function _resetForTesting(): void {
   inFlight = null;
   settle = null;
   downloaded = null;
+  downloading = false;
+  installing = false;
   waiting = null;
   checkRunning = null;
   answerDialogs = null;
