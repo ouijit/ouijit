@@ -9,7 +9,6 @@ import type {
   ReviewEvent,
 } from '../../github/types';
 import { reviewSubmitProblem } from '../../github/reviewRules';
-import type { GithubActionResult } from '../../types';
 import { describeLines } from '../../diffAnchor';
 import { useGithubStore } from '../../stores/githubStore';
 import { useProjectStore } from '../../stores/projectStore';
@@ -47,8 +46,6 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
   const [bypassRequested, setBypassRequested] = useState(false);
   const [merging, setMerging] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const [closeComment, setCloseComment] = useState('');
-  const [closing, setClosing] = useState(false);
 
   const isOpen = detail.state === 'open';
   const blockers = isOpen ? detail.merge.blockers : [];
@@ -125,24 +122,20 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
     }
   };
 
-  const leaveQueue = () =>
-    runPrAction(
-      projectPath,
-      setLeaving,
-      () => window.api.github.leaveMergeQueue(projectPath, detail.number),
-      'Could not leave the merge queue',
-      `Took #${detail.number} out of the merge queue`,
-    );
-
-  const closePr = async () => {
-    const closed = await runPrAction(
-      projectPath,
-      setClosing,
-      () => window.api.github.closePr(projectPath, detail.number, closeComment),
-      'Could not close the pull request',
-      `Closed #${detail.number}`,
-    );
-    if (closed) setCloseComment('');
+  const leaveQueue = async () => {
+    setLeaving(true);
+    try {
+      const result = await window.api.github.leaveMergeQueue(projectPath, detail.number);
+      if (!result.success) {
+        useProjectStore.getState().addToast(result.error ?? 'Could not leave the merge queue', 'error');
+        return;
+      }
+      useProjectStore.getState().addToast(`Took #${detail.number} out of the merge queue`, 'success');
+      const store = useGithubStore.getState();
+      await Promise.all([store.reloadDetail(projectPath), store.loadInbox(projectPath)]);
+    } finally {
+      setLeaving(false);
+    }
   };
 
   return (
@@ -199,37 +192,6 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
           </>
         )}
       </ActionMenu>
-
-      {isOpen && (
-        <ActionMenu key="close" label={closing ? 'Closing…' : 'Close'} disabled={closing}>
-          {(close) => (
-            <>
-              <MenuField>
-                <textarea
-                  rows={3}
-                  value={closeComment}
-                  onChange={(e) => setCloseComment(e.target.value)}
-                  placeholder="Comment"
-                  className="field resize-y"
-                />
-              </MenuField>
-              <MenuDivider />
-              <MenuField>
-                <button
-                  type="button"
-                  className="btn-secondary btn-compact w-full"
-                  onClick={() => {
-                    close();
-                    void closePr();
-                  }}
-                >
-                  Close pull request
-                </button>
-              </MenuField>
-            </>
-          )}
-        </ActionMenu>
-      )}
 
       {isOpen &&
         (inQueue ? (
@@ -324,27 +286,6 @@ export function ReviewActions({ projectPath, detail, onJumpToDraft }: ReviewActi
         ))}
     </SegmentedGroup>
   );
-}
-
-async function runPrAction(
-  projectPath: string,
-  setBusy: (busy: boolean) => void,
-  call: () => Promise<GithubActionResult>,
-  failure: string,
-  success: string,
-): Promise<boolean> {
-  setBusy(true);
-  try {
-    const result = await call();
-    if (result.success) useProjectStore.getState().addToast(success, 'success');
-    else useProjectStore.getState().addToast(result.error ?? failure, 'error');
-    // A failure can follow a step that took effect, such as a close whose comment did not post.
-    const store = useGithubStore.getState();
-    await Promise.all([store.reloadDetail(projectPath), store.loadInbox(projectPath)]);
-    return result.success;
-  } finally {
-    setBusy(false);
-  }
 }
 
 /** `stage` is read after the reload, so the toast says what GitHub did rather than what was asked. */
