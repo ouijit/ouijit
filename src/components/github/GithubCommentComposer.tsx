@@ -2,20 +2,18 @@ import { useGithubStore } from '../../stores/githubStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { CommentComposer } from '../issues/CommentComposer';
 
-interface GithubCommentComposerProps {
-  projectPath: string;
-  number: number;
-  /** Which thread the comment lands on, and therefore what to reload after. */
-  subject: 'pr' | 'issue';
-  /** Offers closing the pull request from the box. */
-  closable?: boolean;
-}
+/** `subject` is which thread the comment lands on, and therefore what to reload after. */
+type GithubCommentComposerProps = { projectPath: string; number: number } & (
+  { subject: 'issue' } | { subject: 'pr'; closable?: boolean }
+);
 
 /**
  * One endpoint serves pull requests and issues alike — GitHub keeps pull
  * request conversation on the issue thread — so only the reload differs.
  */
-export function GithubCommentComposer({ projectPath, number, subject, closable }: GithubCommentComposerProps) {
+export function GithubCommentComposer(props: GithubCommentComposerProps) {
+  const { projectPath, number, subject } = props;
+  const closable = props.subject === 'pr' && props.closable === true;
   // From the open item, which is always loaded here; the inbox may not be, so
   // the box shows a placeholder until the list arrives.
   const viewer = useGithubStore((s) => s.detail?.viewer ?? s.issue?.viewer ?? s.inbox?.viewer);
@@ -49,8 +47,7 @@ export function GithubCommentComposer({ projectPath, number, subject, closable }
       viewer={viewer}
       viewerAvatarUrl={viewerAvatarUrl}
       onPost={post}
-      onClose={closable ? close : undefined}
-      closeLabel="Close pull request"
+      close={closable ? { label: 'Close pull request', run: close } : undefined}
     />
   );
 }

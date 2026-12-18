@@ -11,9 +11,7 @@ interface CommentComposerProps {
    */
   onPost: (body: string) => Promise<boolean>;
   /** Closes the item, with the box's text as its closing comment. True clears the box, as for a post. */
-  onClose?: (comment: string) => Promise<boolean>;
-  /** The close button's label while the box is empty. */
-  closeLabel?: string;
+  close?: { label: string; run: (comment: string) => Promise<boolean> };
 }
 
 /**
@@ -21,7 +19,7 @@ interface CommentComposerProps {
  * keeps pull request conversation on the issue thread, Linear has its own
  * mutation, and only they know what to reload afterwards.
  */
-export function CommentComposer({ viewer, viewerAvatarUrl, onPost, onClose, closeLabel }: CommentComposerProps) {
+export function CommentComposer({ viewer, viewerAvatarUrl, onPost, close }: CommentComposerProps) {
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState<'posting' | 'closing' | null>(null);
   const hasText = body.trim() !== '';
@@ -59,16 +57,16 @@ export function CommentComposer({ viewer, viewerAvatarUrl, onPost, onClose, clos
           placeholder="Leave a comment"
           className="field resize-y"
         />
-        {(hasText || onClose) && (
+        {(hasText || close) && (
           <div className="flex gap-2">
-            {onClose && (
+            {close && (
               <button
                 type="button"
                 className="btn-secondary btn-compact"
                 disabled={busy != null}
-                onClick={() => void run('closing', onClose)}
+                onClick={() => void run('closing', close.run)}
               >
-                {busy === 'closing' ? 'Closing…' : hasText ? 'Close with comment' : closeLabel}
+                {busy === 'closing' ? 'Closing…' : hasText ? 'Close with comment' : close.label}
               </button>
             )}
             {hasText && (
