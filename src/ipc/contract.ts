@@ -702,6 +702,7 @@ export interface IpcPushContract {
   'plan:content-changed': { args: [planPath: string, content: string] };
   health: { args: [status: HealthStatus] };
   'update-available': { args: [info: { version: string; url: string }] };
+  'update-downloading': { args: [] };
   'shell-unsupported': { args: [info: { shell: string }] };
   'sandbox-launch-failed': { args: [info: SandboxLaunchFailedPayload] };
   'terminal-sandbox': { args: [info: TerminalSandboxPayload] };

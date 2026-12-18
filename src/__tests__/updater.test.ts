@@ -1,3 +1,5 @@
+import * as http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { autoUpdater } from 'electron';
 import { checkForLinuxUpdate, checkForUpdatesNow, initUpdater, cleanupUpdater, _resetForTesting } from '../updater';
@@ -88,16 +90,20 @@ async function github(url: string) {
 
 /**
  * Squirrel.Mac's side of the feed: a GET for JSON, where a 200 names a zip to
- * download and a 204 means there is nothing newer.
+ * download and a 204 means there is nothing newer, answered with the events
+ * Electron's autoUpdater emits. The download finishing is left to each test.
  */
 const downloads: string[] = [];
 function squirrelChecks() {
   const { url } = vi.mocked(autoUpdater.setFeedURL).mock.calls.at(-1)![0];
-  void fetch(url, { headers: { Accept: 'application/json' } })
-    .then(async (response) => {
-      if (response.status === 200) downloads.push(((await response.json()) as { url: string }).url);
-    })
-    .catch(() => undefined);
+  void fetch(url, { headers: { Accept: 'application/json' } }).then(
+    async (response) => {
+      if (response.status !== 200) return updaterHandlers.get('update-not-available')?.();
+      downloads.push(((await response.json()) as { url: string }).url);
+      updaterHandlers.get('update-available')?.();
+    },
+    (error: Error) => updaterHandlers.get('error')?.(error),
+  );
 }
 
 const zipOf = (tag: string) =>
@@ -348,41 +354,105 @@ describe('macOS update checks', () => {
     await vi.waitFor(() => expect(mockQuitAndInstall).toHaveBeenCalled());
   });
 
-  it('with a feed on this computer set, every check reads only it, past the release gate, and names it before installing', async () => {
-    publish('v1.0.0');
-    await launch();
-    const feedsAsked = () => vi.mocked(autoUpdater.setFeedURL).mock.calls.map(([options]) => options.url);
+  /** A test feed as scripts/update-serve.mjs serves one, or with nothing to offer. */
+  async function testFeed() {
+    const feed = { offers: true };
+    const server = http.createServer((request, response) => {
+      if (!feed.offers) return void response.writeHead(204).end();
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ url: 'http://127.0.0.1/ouijit-darwin-arm64.zip', name: '1.0.0 test build 1' }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    servers.push(server);
+    return Object.assign(feed, { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/feed` });
+  }
+  const servers: http.Server[] = [];
+  afterEach(() => servers.splice(0).forEach((server) => server.close()));
 
+  const dialogsDuring = async (check: () => Promise<unknown>) => {
+    const before = mockShowMessageBox.mock.calls.length;
+    await check();
+    return mockShowMessageBox.mock.calls.slice(before).map(([options]) => (options as { message: string }).message);
+  };
+
+  it('Check for Updates from a feed on this computer shows one dialog for what came of it, and looks up no release', async () => {
+    await launch();
+    const feed = await testFeed();
     process.env.OUIJIT_UPDATE_FEED = 'http://192.168.1.20:9/feed';
-    await checkForUpdatesNow(null);
+    expect(await dialogsDuring(() => checkForUpdatesNow(null))).toEqual(["You're up to date"]);
     expect(mockCheckForUpdates).not.toHaveBeenCalled();
-    expect(lastPrompt().message).toBe("You're up to date");
+
+    const lookups = mockFetch.mock.calls.length;
+    process.env.OUIJIT_UPDATE_FEED = feed.url;
+
+    feed.offers = false;
+    expect(await dialogsDuring(() => checkForUpdatesNow(null))).toEqual(["You're up to date"]);
 
     process.env.OUIJIT_UPDATE_FEED = 'http://127.0.0.1:9/feed';
-    await checkForUpdatesNow(null);
-    expect(mockCheckForUpdates).toHaveBeenCalledTimes(1);
-    expect(feedsAsked()).toEqual(['http://127.0.0.1:9/feed']);
+    expect(await dialogsDuring(() => checkForUpdatesNow(null))).toEqual(["Couldn't check for updates"]);
 
+    process.env.OUIJIT_UPDATE_FEED = feed.url;
+    feed.offers = true;
     mockShowMessageBox.mockResolvedValue({ response: 0 });
-    downloadCompletes('1.0.0 test build 20261214T0500');
-    await vi.waitFor(() =>
-      expect(lastPrompt()).toMatchObject({
-        message: 'Ouijit 1.0.0 test build 20261214T0500 is ready to install',
-        detail: 'From http://127.0.0.1:9/feed. Restart to finish updating.',
-      }),
-    );
+    const asked = mockCheckForUpdates.mock.calls.length;
+    const dialogs = dialogsDuring(async () => {
+      const first = checkForUpdatesNow(null);
+      const second = checkForUpdatesNow(null);
+      await vi.waitFor(() => expect(downloads).toHaveLength(1));
+      downloadCompletes('1.0.0 test build 1');
+      await Promise.all([first, second]);
+    });
+    expect(await dialogs).toEqual(['Ouijit 1.0.0 test build 1 is ready to install']);
+    expect(lastPrompt().detail).toBe(`From ${feed.url}. Restart to finish updating.`);
+    expect(mockCheckForUpdates).toHaveBeenCalledTimes(asked + 1);
     chatsDecided(true);
     await vi.waitFor(() => expect(mockQuitAndInstall).toHaveBeenCalled());
 
-    const lookups = mockFetch.mock.calls.length;
     publish('v1.1.0');
     await hourPasses();
-    await checkForUpdatesNow(null);
     expect(mockFetch).toHaveBeenCalledTimes(lookups);
-    expect(feedsAsked()).toEqual(['http://127.0.0.1:9/feed', 'http://127.0.0.1:9/feed']);
+  });
 
-    process.env.OUIJIT_UPDATE_FEED = '';
-    await hourPasses();
-    await vi.waitFor(() => expect(downloads).toEqual([zipOf('v1.1.0')]));
+  it('Check for Updates on a release shows the download as a toast and one restart prompt, which a second check shows again', async () => {
+    await launch();
+    publish('v1.1.0');
+
+    const dialogs = await dialogsDuring(async () => {
+      const check = checkForUpdatesNow(null);
+      await vi.waitFor(() => expect(downloads).toEqual([zipOf('v1.1.0')]));
+      expect(mockTypedPush).toHaveBeenCalledWith('update-downloading');
+      downloadCompletes('1.1.0');
+      await check;
+    });
+    expect(dialogs).toEqual(['Ouijit 1.1.0 is ready to install']);
+
+    expect(await dialogsDuring(() => checkForUpdatesNow(null))).toEqual(['Ouijit 1.1.0 is ready to install']);
+    expect(mockCheckForUpdates).toHaveBeenCalledTimes(1);
+    expect(mockQuitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it('Check for Updates ends in one dialog when Squirrel goes quiet, before or during the download', async () => {
+    await launch();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    process.env.OUIJIT_UPDATE_FEED = 'http://127.0.0.1:9/feed';
+    mockCheckForUpdates.mockImplementation(() => undefined);
+
+    const silent = dialogsDuring(async () => {
+      const check = checkForUpdatesNow(null);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await check;
+    });
+    expect(await silent).toEqual(["Couldn't check for updates"]);
+
+    mockCheckForUpdates.mockImplementation(() => updaterHandlers.get('update-available')?.());
+    const stalled = dialogsDuring(async () => {
+      const check = checkForUpdatesNow(null);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(mockShowMessageBox.mock.calls.length).toBe(1);
+      await vi.advanceTimersByTimeAsync(15 * 60_000);
+      await check;
+    });
+    expect(await stalled).toEqual(["Couldn't check for updates"]);
+    expect(mockCheckForUpdates).toHaveBeenCalledTimes(2);
   });
 });

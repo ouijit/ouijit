@@ -182,6 +182,8 @@ export function useIPCListeners() {
       }),
     );
 
+    cleanups.push(window.api.onUpdateDownloading(() => useProjectStore.getState().addToast('Downloading the update')));
+
     cleanups.push(
       window.api.onSandboxLaunchFailed(({ provider, exitCode, error }) => {
         const reason = error ? `: ${error}` : ` (exit ${exitCode}). See the terminal output.`;

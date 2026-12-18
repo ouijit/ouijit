@@ -20,6 +20,8 @@ const applications = path.join(ROOT, 'Applications');
 const installed = path.join(applications, 'Ouijit.app');
 const userData = path.join(ROOT, 'user-data');
 const shipItLog = path.join(os.homedir(), 'Library', 'Caches', `${BUNDLE_ID}.ShipIt`, 'ShipIt_stderr.log');
+const appLog = path.join(os.homedir(), 'Library', 'Logs', 'ouijit-test', 'ouijit.log');
+const logSize = () => (fs.existsSync(appLog) ? fs.statSync(appLog).size : 0);
 const UPDATE_MS = 180_000;
 
 const say = (line) => console.log(`check-update-install: ${line}`);
@@ -50,8 +52,8 @@ function running() {
   return out
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => line.includes(ROOT))
-    .map((line) => ({ pid: Number(line.split(' ')[0]), command: line.slice(line.indexOf(' ') + 1) }));
+    .map((line) => ({ pid: Number(line.split(' ')[0]), command: line.slice(line.indexOf(' ') + 1) }))
+    .filter(({ command }) => command.startsWith(`${ROOT}/`) || command.startsWith(`${ROOT.replace('/private', '')}/`));
 }
 
 function appProcess() {
@@ -118,32 +120,39 @@ async function update(zip) {
   fs.rmSync(shipItLog, { force: true });
   fs.writeFileSync(path.join(userData, 'e2e-update-feed'), await serve(zip));
   const before = fs.statSync(path.join(installed, 'Contents', 'Info.plist')).ino;
+  const logFrom = logSize();
   const old = launch();
   const quit = new Promise((resolve) => old.once('exit', resolve));
   await Promise.race([quit, new Promise((resolve) => setTimeout(resolve, UPDATE_MS))]);
   if (old.exitCode === null && old.signalCode === null) fail('the app never quit to install the update');
 
-  const relaunched = await until(
-    'the updated app to relaunch from its path',
-    () =>
-      fs.existsSync(path.join(installed, 'Contents', 'Info.plist')) &&
-      fs.statSync(path.join(installed, 'Contents', 'Info.plist')).ino !== before &&
-      appProcess(),
-    UPDATE_MS,
-  );
-  const now = infoOf(installed);
+  const replaced = () =>
+    fs.existsSync(path.join(installed, 'Contents', 'Info.plist')) &&
+    fs.statSync(path.join(installed, 'Contents', 'Info.plist')).ino !== before;
+  const end = Date.now() + UPDATE_MS;
+  while (!(replaced() && appProcess()) && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 250));
+  const relaunched = replaced() && appProcess();
   const beside = fs.readdirSync(applications);
   const log = fs.existsSync(shipItLog) ? fs.readFileSync(shipItLog, 'utf8') : '';
+  const now = fs.existsSync(installed) ? infoOf(installed) : null;
+  const appLines = fs.existsSync(appLog) ? fs.readFileSync(appLog).subarray(logFrom).toString('utf8') : '';
+  const prompts = appLines.split('\n').filter((line) => line.includes('test update dialog'));
+  const throughCheck = appLines.includes('test update through Check for Updates');
   const problems = [
-    beside.join() !== 'Ouijit.app' && `Applications holds ${beside.join(', ')}`,
-    now.CFBundleShortVersionString !== to.CFBundleShortVersionString &&
+    beside.join() !== 'Ouijit.app' && `Applications holds ${beside.join(', ') || 'nothing'}`,
+    !relaunched && `the app did not relaunch from ${installed}`,
+    now &&
+      now.CFBundleShortVersionString !== to.CFBundleShortVersionString &&
       `the bundle is ${now.CFBundleShortVersionString}, not ${to.CFBundleShortVersionString}`,
+    throughCheck &&
+      (prompts.length !== 1 || !prompts[0].includes('is ready to install')) &&
+      `Check for Updates showed ${prompts.length} dialogs:\n${prompts.join('\n')}`,
     /posix_spawn:|Could not launch/.test(log) &&
       `ShipIt could not relaunch:\n${log
         .split('\n')
         .filter((line) => /posix_spawn:|Could not launch/.test(line))
         .join('\n')}`,
-    !/Moving bundle from .* to file:\/\/\/private\/tmp\/ouijit-update-check\/Applications\/Ouijit\.app\/?\n/.test(
+    !/Moving bundle from .* to file:\/\/\/(private\/)?tmp\/ouijit-update-check\/Applications\/Ouijit\.app\/?\n/.test(
       log,
     ) &&
       `ShipIt did not move the update to Ouijit.app:\n${log
@@ -158,6 +167,12 @@ async function update(zip) {
   say(
     `ok: ${installed} is ${now.CFBundleShortVersionString}, relaunched as pid ${relaunched.pid}, nothing beside it, ShipIt launched it`,
   );
+  say(
+    throughCheck
+      ? `Check for Updates showed one dialog: ${prompts[0].slice(prompts[0].indexOf('test update dialog'))}`
+      : 'the running build installs without Check for Updates, so its dialogs were not counted',
+  );
+  for (const line of log.split('\n').filter((line) => /Moving bundle|launch/i.test(line))) say(`ShipIt: ${line}`);
 }
 
 function cleanup() {

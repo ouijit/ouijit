@@ -88,7 +88,7 @@ async function checkForMacUpdate(): Promise<void> {
 
   requestedVersion = latest.version;
   updaterLog.info('asking Squirrel for an update', { version: latest.version });
-  askSquirrel(await releaseFeed(latest));
+  void askSquirrel(await releaseFeed(latest));
 }
 
 /**
@@ -122,13 +122,29 @@ async function releaseFeed(release: Release): Promise<string> {
 /** A test feed the download in progress came from, named in the restart prompt. */
 let askedTestFeed: string | null = null;
 
-function askSquirrel(feed: string, test = false): void {
+type Outcome = { kind: 'downloaded'; version: string | null } | { kind: 'none' } | { kind: 'error' };
+
+/** Squirrel's check in progress: one at a time, since its events do not say which check they answer. */
+let inFlight: Promise<Outcome> | null = null;
+let settle: ((outcome: Outcome) => void) | null = null;
+
+function askSquirrel(feed: string, test = false): Promise<Outcome> {
+  if (inFlight) return inFlight;
   askedTestFeed = test ? feed : null;
+  inFlight = new Promise((resolve) => (settle = resolve));
   autoUpdater.setFeedURL({
     url: feed,
     headers: { 'User-Agent': `${app.getName()}/${app.getVersion()} (${process.platform}: ${process.arch})` },
   });
   autoUpdater.checkForUpdates();
+  return inFlight;
+}
+
+function settleSquirrel(outcome: Outcome): void {
+  const done = settle;
+  inFlight = null;
+  settle = null;
+  done?.(outcome);
 }
 
 /**
@@ -169,9 +185,20 @@ function isLoopbackFeed(value: string): boolean {
   }
 }
 
-function promptRestart(version: string | null, beforeInstall: () => Promise<boolean>): void {
-  dialog
-    .showMessageBox({
+type Show = (options: MessageBoxOptions) => Promise<{ response: number }>;
+
+/** Stands in for the dialogs under scripts/check-update-install.mjs, which has no one to answer them. */
+let answerDialogs: Show | null = null;
+const showAlone: Show = (options) => (answerDialogs ?? dialog.showMessageBox)(options);
+
+let beforeInstall: () => Promise<boolean> = async () => true;
+
+/** What Squirrel has downloaded and holds for the next restart. */
+let downloaded: { version: string | null } | null = null;
+
+async function promptRestart(version: string | null, show: Show = showAlone): Promise<void> {
+  try {
+    const { response } = await show({
       type: 'info',
       buttons: ['Restart', 'Later'],
       defaultId: 0,
@@ -179,98 +206,161 @@ function promptRestart(version: string | null, beforeInstall: () => Promise<bool
       title: 'Update Ready',
       message: version ? `Ouijit ${version} is ready to install` : 'A new version is ready to install',
       detail: askedTestFeed ? `From ${askedTestFeed}. Restart to finish updating.` : 'Restart to finish updating.',
-    })
-    .then(({ response }) => {
-      if (response === 0)
-        return beforeInstall().then((go) => {
-          if (!go) return;
-          autoUpdater.quitAndInstall();
-        });
-    })
-    .catch((error: unknown) => {
-      updaterLog.warn('restart prompt failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
     });
+    if (response === 0) void beforeInstall().then((go) => go && autoUpdater.quitAndInstall());
+  } catch (error) {
+    updaterLog.warn('restart prompt failed', { error: error instanceof Error ? error.message : String(error) });
+  }
 }
 
 let macUpdaterReady = false;
+let mainWindowForToasts: BrowserWindow | null = null;
 
-/** Check for Updates…: say what was found, and download it where Squirrel can. */
-export async function checkForUpdatesNow(window: BrowserWindow | null): Promise<void> {
-  const show = (options: MessageBoxOptions) =>
-    window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
+/** How long Check for Updates waits for Squirrel to answer, then for the download it started. */
+const ANSWER_MS = 60_000;
+const DOWNLOAD_MS = 15 * 60_000;
+
+/** Check for Updates… waiting on Squirrel: its toast, and the deadline a download moves out. */
+let waiting: { toast: () => void; extend: () => void } | null = null;
+
+/** Squirrel's answer to the check `ask` starts or joins, or an error if it goes quiet. */
+function answer(ask: () => Promise<Outcome>, window: BrowserWindow | null): Promise<Outcome> {
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout>;
+    const arm = (ms: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        updaterLog.warn('Squirrel did not answer in time');
+        settleSquirrel({ kind: 'error' });
+      }, ms);
+    };
+    arm(ANSWER_MS);
+    waiting = {
+      toast: () => {
+        const target = window ?? mainWindowForToasts;
+        if (target && !target.isDestroyed()) appPush(target, 'update-downloading');
+      },
+      extend: () => arm(DOWNLOAD_MS),
+    };
+    void ask().then((result) => {
+      clearTimeout(timer);
+      waiting = null;
+      resolve(result);
+    });
+  });
+}
+
+let checkRunning: Promise<void> | null = null;
+
+/**
+ * Check for Updates…: one dialog, for what came of it. A download in progress
+ * shows as a toast; a second click while one runs joins it.
+ */
+export function checkForUpdatesNow(window: BrowserWindow | null): Promise<void> {
+  checkRunning ??= checkOnce(window).finally(() => (checkRunning = null));
+  return checkRunning;
+}
+
+async function checkOnce(window: BrowserWindow | null): Promise<void> {
+  const show: Show = (options) =>
+    answerDialogs
+      ? answerDialogs(options)
+      : window && !window.isDestroyed()
+        ? dialog.showMessageBox(window, options)
+        : dialog.showMessageBox(options);
+  const current = app.getVersion();
+  const upToDate = () =>
+    show({ type: 'info', message: "You're up to date", detail: `Ouijit ${current} is the latest version.` });
+  const couldNotCheck = () =>
+    show({ type: 'warning', message: "Couldn't check for updates", detail: 'Check your connection and try again.' });
+
+  if (downloaded) return promptRestart(downloaded.version, show);
+
+  let outcome: Outcome;
   const feed = macUpdaterReady ? await localFeed() : null;
   if (feed) {
     updaterLog.info('asking Squirrel for an update from a local feed', { feed });
-    askSquirrel(feed, true);
-    await show({
-      type: 'info',
-      message: 'Checking for a test build',
-      detail: `From ${feed}. You'll be asked to restart if there is one.`,
-    });
-    return;
-  }
-  const releases = await fetchReleases();
-  const latest = releases?.[0];
-  const current = app.getVersion();
-  if (!releases) {
-    await show({
-      type: 'warning',
-      message: "Couldn't check for updates",
-      detail: 'Check your connection and try again.',
-    });
-    return;
-  }
-  if (!latest || !semverGt(latest.version, current)) {
-    await show({ type: 'info', message: "You're up to date", detail: `Ouijit ${current} is the latest version.` });
-    return;
-  }
-  if (macUpdaterReady && latest.zip) {
-    if (latest.version !== requestedVersion) {
-      requestedVersion = latest.version;
-      askSquirrel(await releaseFeed(latest));
+    outcome = await answer(() => askSquirrel(feed, true), window);
+  } else {
+    const releases = await fetchReleases();
+    const latest = releases?.[0];
+    if (!releases) return void (await couldNotCheck());
+    if (!latest || !semverGt(latest.version, current)) return void (await upToDate());
+    if (!macUpdaterReady || !latest.zip) {
+      const { response } = await show({
+        type: 'info',
+        message: `Ouijit ${latest.version} is available`,
+        detail: `You have ${current}.`,
+        buttons: ['Download', 'Later'],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (response === 0) await shell.openExternal(latest.url);
+      return;
     }
-    await show({
-      type: 'info',
-      message: `Ouijit ${latest.version} is downloading`,
-      detail: "You'll be asked to restart when it's ready.",
-    });
-    return;
+    requestedVersion = latest.version;
+    const feedUrl = await releaseFeed(latest);
+    outcome = await answer(() => askSquirrel(feedUrl), window);
   }
-  const { response } = await show({
-    type: 'info',
-    message: `Ouijit ${latest.version} is available`,
-    detail: `You have ${current}.`,
-    buttons: ['Download', 'Later'],
-    defaultId: 0,
-    cancelId: 1,
-  });
-  if (response === 0) await shell.openExternal(latest.url);
+
+  if (outcome.kind === 'downloaded') return promptRestart(outcome.version, show);
+  if (outcome.kind === 'none') return void (await upToDate());
+  await couldNotCheck();
 }
 
-function initMacUpdater(beforeInstall: () => Promise<boolean>): void {
+function listenToSquirrel(): void {
+  if (macUpdaterReady) return;
   macUpdaterReady = true;
-
   autoUpdater.on('error', (error) => {
     updaterLog.warn('updater error', { error: error.message });
+    settleSquirrel({ kind: 'error' });
   });
   autoUpdater.on('update-available', () => {
     updaterLog.info('update available, downloading');
+    waiting?.extend();
+    waiting?.toast();
   });
   autoUpdater.on('update-not-available', () => {
     updaterLog.info('no update available');
+    settleSquirrel({ kind: 'none' });
   });
   autoUpdater.on('update-downloaded', (_event, _releaseNotes, releaseName) => {
     const version = releaseName ? releaseName.replace(/^v/, '') : null;
     updaterLog.info('update downloaded', { version });
-    promptRestart(version, beforeInstall);
+    downloaded = { version };
+    const checkWaits = waiting !== null;
+    settleSquirrel({ kind: 'downloaded', version });
+    if (!checkWaits) void promptRestart(version);
   });
+}
+
+function initMacUpdater(mainWindow: BrowserWindow, install: () => Promise<boolean>): void {
+  beforeInstall = install;
+  mainWindowForToasts = mainWindow;
+  listenToSquirrel();
 
   const check = () => checkForMacUpdate();
   check();
   updateIntervalId = setInterval(check, CHECK_INTERVAL);
   updaterLog.info('macOS auto-updater initialized');
+}
+
+/**
+ * For scripts/check-update-install.mjs: Check for Updates… from the feed it
+ * leaves in userData, once, with each dialog logged and answered Restart.
+ */
+export function installTestUpdate(userData: string): void {
+  const file = path.join(userData, 'e2e-update-feed');
+  if (process.platform !== 'darwin' || !fs.existsSync(file)) return;
+  process.env.OUIJIT_UPDATE_FEED = fs.readFileSync(file, 'utf8').trim();
+  fs.rmSync(file);
+  answerDialogs = async (options) => {
+    updaterLog.info('test update dialog', { message: options.message, buttons: options.buttons ?? [] });
+    return { response: 0 };
+  };
+  listenToSquirrel();
+  updaterLog.info('test update through Check for Updates');
+  void checkForUpdatesNow(null);
 }
 
 let lastNotifiedVersion: string | null = null;
@@ -351,25 +441,15 @@ export function _resetForTesting(): void {
   requestedVersion = null;
   askedTestFeed = null;
   macUpdaterReady = false;
+  inFlight = null;
+  settle = null;
+  downloaded = null;
+  waiting = null;
+  checkRunning = null;
+  answerDialogs = null;
+  beforeInstall = async () => true;
+  mainWindowForToasts = null;
   cleanupUpdater();
-}
-
-/**
- * For scripts/check-update-install.mjs: installs from the feed it leaves in
- * userData as Restart installs, with no prompt, once, whether or not updates
- * are turned off.
- */
-export function installTestUpdate(userData: string): void {
-  const file = path.join(userData, 'e2e-update-feed');
-  if (process.platform !== 'darwin' || !fs.existsSync(file)) return;
-  const feed = fs.readFileSync(file, 'utf8').trim();
-  fs.rmSync(file);
-  autoUpdater.on('error', (error) => updaterLog.warn('test update failed', { error: error.message }));
-  autoUpdater.once('update-downloaded', () => {
-    updaterLog.info('test update downloaded, installing');
-    autoUpdater.quitAndInstall();
-  });
-  askSquirrel(feed, true);
 }
 
 /** `beforeInstall` runs once the user agrees to restart, and the update installs if it resolves true. */
@@ -394,7 +474,7 @@ export async function initUpdater(
   }
 
   if (process.platform === 'darwin') {
-    initMacUpdater(beforeInstall);
+    initMacUpdater(mainWindow, beforeInstall);
   } else if (process.platform === 'linux') {
     initLinuxUpdater(mainWindow);
   }

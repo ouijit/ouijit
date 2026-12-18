@@ -812,6 +812,8 @@ export interface ElectronAPI {
   whenOuidReady(): Promise<LaunchTimes>;
   /** Listen for app update availability (Linux only) */
   onUpdateAvailable(callback: (info: { version: string; url: string }) => void): () => void;
+  /** Listen for a download Check for Updates… started (macOS) */
+  onUpdateDownloading(callback: () => void): () => void;
   /** Listen for a spawned shell that has no integration provider (fish/zsh/bash are integrated) */
   onShellUnsupported(callback: (info: { shell: string }) => void): () => void;
   /** Listen for a sandbox launcher that exited non-zero before starting the shell */
