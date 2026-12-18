@@ -841,10 +841,11 @@ export async function reconnectOrphanedSessions(scope?: ReconnectScope): Promise
       const tasks = await tasksOf(claimedSessions);
       const terms = await Promise.all(
         claimedSessions.map(async (session) => {
+          let term: OuijitTerminal | null = null;
           try {
             const task = session.taskId != null ? tasks.get(session.projectPath)?.get(session.taskId) : undefined;
             const hookStatus = await window.api.agentHooks.getStatus(session.ptyId);
-            const term = await reattachTerminal(session, {
+            term = await reattachTerminal(session, {
               worktreeBranch: task?.branch,
               mergeTarget: task?.mergeTarget,
               initialStatus: hookStatus?.status === 'thinking' ? 'thinking' : 'ready',
@@ -854,6 +855,7 @@ export async function reconnectOrphanedSessions(scope?: ReconnectScope): Promise
             return term;
           } catch (error) {
             actionsLog.warn('could not reconnect terminal', { ptyId: session.ptyId, error: String(error) });
+            term?.dispose();
             return null;
           }
         }),

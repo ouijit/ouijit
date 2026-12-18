@@ -29,10 +29,9 @@ export async function restoreTerminalsOnce(
   const claimed: string[] = [];
   const others = new Set<Promise<unknown>>();
   for (const ptyId of ptyIds) {
-    if (terminalInstances.has(ptyId)) continue;
     const inFlight = restoresInFlight.get(ptyId);
     if (inFlight) others.add(inFlight);
-    else claimed.push(ptyId);
+    else if (!terminalInstances.has(ptyId)) claimed.push(ptyId);
   }
   // The winner reports its own failure; the loser only needs it to be over.
   const theirs = Promise.all([...others].map((other) => other.catch(() => {})));
