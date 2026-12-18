@@ -524,6 +524,7 @@ export interface IpcInvokeContract {
   'chat:stop': { args: [id: string]; return: void };
   /** Stop whoever follows a task, by its `taskKey`, or a chat, by its id, hearing about it. */
   'chat:unfollow': { args: [subject: string]; return: void };
+  'chat:set-follow-quiet': { args: [subject: string, quiet: boolean]; return: void };
   /** A project's own chat, not a task's: those go with their task. */
   'chat:trash': { args: [id: string]; return: void };
   'chat:restore': { args: [id: string]; return: void };

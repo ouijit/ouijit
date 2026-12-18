@@ -30,6 +30,7 @@ import {
   onChatWanted,
   sessionName,
   sessionSubject,
+  setQuiet,
   taskSubject,
   unfollow,
   wakeFollower,
@@ -82,6 +83,7 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
   typedHandle('chat:fork', (id) => chatHost.fork(id));
   typedHandle('chat:stop', (id) => chatHost.stop(id));
   typedHandle('chat:unfollow', (subject) => unfollow(subject));
+  typedHandle('chat:set-follow-quiet', (subject, quiet) => setQuiet(subject, quiet));
   typedHandle('chat:trash', (id) => chatHost.trashProjectChat(id));
   typedHandle('chat:restore', (id) => chatHost.restoreProjectChat(id));
   installHomeChatWakes();
@@ -118,8 +120,10 @@ async function userTookOver(id: string, text: string): Promise<void> {
   if (!info) return;
   const [who, name] = await Promise.all([describeSession(info), sessionName(info)]);
   follow(null, sessionSubject(id), {
-    text: `the user told ${who} "${text}" and has taken it over. You won't hear from it again unless you message it.`,
-    note: { kind: 'decision', text: `You told ${name}: ${clip(text)}` },
+    told: {
+      text: `the user told ${who} "${text}" and has taken it over. You won't hear from it again unless you message it.`,
+      note: { kind: 'decision', text: `You told ${name}: ${clip(text)}` },
+    },
   });
 }
 

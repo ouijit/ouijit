@@ -131,6 +131,7 @@ const mockApi = {
     fork: vi.fn(),
     stop: vi.fn().mockResolvedValue(undefined),
     unfollow: vi.fn().mockResolvedValue(undefined),
+    setFollowQuiet: vi.fn().mockResolvedValue(undefined),
     trash: vi.fn().mockResolvedValue(undefined),
     restore: vi.fn().mockResolvedValue(undefined),
     discard: vi.fn().mockResolvedValue(undefined),

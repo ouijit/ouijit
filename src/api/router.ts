@@ -1833,7 +1833,7 @@ const routes: Route[] = [
       const project = requireProject(r.query);
       const taskNumber = requireInt(r.segments[2], 'Task number');
       if (!(await getTaskByNumber(project, taskNumber))) throw new HttpError(404, `Task ${taskNumber} not found`);
-      follow(chatCaller(r), taskSubject({ projectPath: project, taskNumber }));
+      follow(chatCaller(r), taskSubject({ projectPath: project, taskNumber }), { quiet: r.body.quiet === true });
       return { success: true };
     },
     true,
@@ -1857,7 +1857,7 @@ const routes: Route[] = [
     'following/chats/:id',
     (r) => {
       if (!chatHost.snapshot(r.segments[2])) throw new HttpError(404, `No chat ${r.segments[2]}`);
-      follow(chatCaller(r), sessionSubject(r.segments[2]));
+      follow(chatCaller(r), sessionSubject(r.segments[2]), { quiet: r.body.quiet === true });
       return { success: true };
     },
     true,

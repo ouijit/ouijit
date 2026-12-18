@@ -113,11 +113,11 @@ export async function homeChatState(): Promise<HomeChatState> {
   // Most recently active first, so a conversation still going does not sink as new ones start.
   chats.sort((a, b) => b.activeAt - a.activeAt);
   const following: Record<string, FollowedRef[]> = {};
-  for (const { chatId, subject } of getChatRepo().allFollowing()) {
+  for (const { chatId, subject, quiet } of getChatRepo().allFollowing()) {
     const info = taskOfKey(subject) ? null : chatHost.snapshot(subject)?.info;
     const ref =
       taskOfKey(subject) ?? (info && { chat: subject, projectPath: info.projectPath, label: info.label ?? '' });
-    if (ref) (following[chatId] ??= []).push(ref);
+    if (ref) (following[chatId] ??= []).push(quiet ? { ...ref, quiet } : ref);
   }
   // A conversation is listed once it has been asked something; until then it is only where the plus leads.
   return { currentId, chats: chats.filter((chat) => chat.title !== UNTITLED_CHAT), following };

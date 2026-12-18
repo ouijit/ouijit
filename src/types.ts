@@ -447,6 +447,8 @@ export interface ChatAPI {
   fork(id: string): Promise<ChatSnapshot>;
   stop(id: string): Promise<void>;
   unfollow(subject: string): Promise<void>;
+  /** Quiet: kept in the bar, but not woken when its turns end, unless the turn read this chat's message. */
+  setFollowQuiet(subject: string, quiet: boolean): Promise<void>;
   trash(id: string): Promise<void>;
   restore(id: string): Promise<void>;
   onEvent(callback: (sessionId: string, event: SequencedChatEvent) => void): () => void;

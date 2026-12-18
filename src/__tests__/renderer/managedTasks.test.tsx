@@ -135,6 +135,46 @@ describe('what a chat follows, above its composer', () => {
     await waitFor(() => expect(window.api.chat.unfollow).toHaveBeenCalledWith(`${APP}#12`));
   });
 
+  test("mute a task's turns from its row menu, which keeps it in the bar marked, and unmute it the same way", async () => {
+    seed('fix', { taskId: 12, status: 'ready' });
+    act(() =>
+      useHomeChatStore.setState({
+        following: {
+          [CHAT]: [
+            { projectPath: APP, taskNumber: 12 },
+            { projectPath: APP, taskNumber: 16 },
+          ],
+        },
+      }),
+    );
+    render(<ManagedTasks conversation={CHAT} />);
+    fireEvent.click(screen.getByRole('button', { name: /^2 tasks/ }));
+    const rows = () => [...screen.getByLabelText('Following').querySelectorAll<HTMLElement>('[data-sidebar-row]')];
+    expect(screen.queryByLabelText('Turns muted')).toBeNull();
+
+    fireEvent.contextMenu(rows()[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Mute turns' }));
+    await waitFor(() => expect(window.api.chat.setFollowQuiet).toHaveBeenCalledWith(`${APP}#12`, true));
+
+    act(() =>
+      useHomeChatStore.setState({
+        following: {
+          [CHAT]: [
+            { projectPath: APP, taskNumber: 12, quiet: true },
+            { projectPath: APP, taskNumber: 16 },
+          ],
+        },
+      }),
+    );
+    expect(rows().map((row) => row.textContent)).toEqual(['Fix session timeoutApp', 'Write the docsApp']);
+    expect(within(rows()[0]).getByLabelText('Turns muted')).toBeTruthy();
+    expect(within(rows()[1]).queryByLabelText('Turns muted')).toBeNull();
+
+    fireEvent.contextMenu(rows()[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Unmute turns' }));
+    await waitFor(() => expect(window.api.chat.setFollowQuiet).toHaveBeenCalledWith(`${APP}#12`, false));
+  });
+
   test('say what is still running in the background, tell a running turn from background work alone, and how full the context is', () => {
     seed('fix', { taskId: 12, status: 'thinking' });
     follow([APP, 12]);

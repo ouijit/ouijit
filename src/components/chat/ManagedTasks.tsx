@@ -73,7 +73,13 @@ function useUsage(managed: Managed) {
   return useChatStore((s) => ids.map((id) => s.sessions[id]?.info.usage).find((usage) => usage?.contextTokens));
 }
 
-function ManagedRow({ managed, state }: { managed: Managed; state: GroupState | null }) {
+const Muted = () => (
+  <span role="img" aria-label="Turns muted" className="flex shrink-0">
+    <Icon name="bell-simple-slash" className="w-3 h-3 text-text-tertiary" />
+  </span>
+);
+
+function ManagedRow({ managed, state, quiet }: { managed: Managed; state: GroupState | null; quiet: boolean }) {
   const { projectPath, task } = managed;
   const projectName = useProjectName(projectPath);
   const background = useBackground(managed);
@@ -108,6 +114,7 @@ function ManagedRow({ managed, state }: { managed: Managed; state: GroupState | 
       }
       end={
         <>
+          {quiet && <Muted />}
           {!!usage?.contextWindow && <ContextUsage usage={usage} size={14} />}
           {backgroundOnly ? (
             <span
@@ -129,7 +136,7 @@ function ManagedRow({ managed, state }: { managed: Managed; state: GroupState | 
 
 type FollowedChat = Extract<FollowedRef, { chat: string }>;
 
-type Followed = { key: string; managed: Managed } | { key: string; chat: FollowedChat };
+type Followed = ({ key: string; managed: Managed } | { key: string; chat: FollowedChat }) & { quiet: boolean };
 
 /** A chat's state as its sidebar row shows it; null while its card is closed. */
 function chatState(s: ReturnType<typeof useTerminalStore.getState>, id: string, asking: string[]): GroupState | null {
@@ -145,7 +152,7 @@ async function openChat({ chat: id, projectPath }: FollowedChat): Promise<void> 
   if (summary) await reopenProjectChat(projectPath, summary);
 }
 
-function ChatRow({ chat, state }: { chat: FollowedChat; state: GroupState | null }) {
+function ChatRow({ chat, state, quiet }: { chat: FollowedChat; state: GroupState | null; quiet: boolean }) {
   const projectName = useProjectName(chat.projectPath);
   const shown = useTerminalStore((s) => s.displayStates[chat.chat]?.label);
   const label = shown || chat.label || UNTITLED_CHAT;
@@ -158,14 +165,19 @@ function ChatRow({ chat, state }: { chat: FollowedChat; state: GroupState | null
       faint={!state}
       unread={state === 'unread'}
       detail={projectName}
-      end={state && <GroupMark state={state} />}
+      end={
+        <>
+          {quiet && <Muted />}
+          {state && <GroupMark state={state} />}
+        </>
+      }
       onClick={() => void openChat(chat)}
     />
   );
 }
 
 /** A row's menu, from a right-click or, as macOS has no key that fires contextmenu, Shift+F10 and the menu key. */
-function Unfollowable({ subject, children }: { subject: string; children: ReactNode }) {
+function Unfollowable({ subject, quiet, children }: { subject: string; quiet: boolean; children: ReactNode }) {
   const [menu, setMenu] = useState<{ x: number; y: number; keyboard: boolean } | null>(null);
   const openMenu = (e: MouseEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -185,7 +197,14 @@ function Unfollowable({ subject, children }: { subject: string; children: ReactN
           x={menu.x}
           y={menu.y}
           autoFocus={menu.keyboard}
-          items={[{ label: 'Unfollow', icon: 'minus-circle', onClick: () => void window.api.chat.unfollow(subject) }]}
+          items={[
+            {
+              label: quiet ? 'Unmute turns' : 'Mute turns',
+              icon: quiet ? 'bell-simple' : 'bell-simple-slash',
+              onClick: () => void window.api.chat.setFollowQuiet(subject, !quiet),
+            },
+            { label: 'Unfollow', icon: 'minus-circle', onClick: () => void window.api.chat.unfollow(subject) },
+          ]}
           onClose={() => setMenu(null)}
         />
       )}
@@ -202,7 +221,7 @@ function countLabel(items: Followed[]): string {
 
 /**
  * The tasks and chats a chat follows, as the sidebar shows them: each one's
- * state, a click away from its card, and unfollowed from its menu. A task
+ * state, a click away from its card, and muted or unfollowed from its menu. A task
  * leaves once it is done or no longer followed. More than one folds behind a
  * count whose one mark is what most needs the user.
  */
@@ -221,10 +240,11 @@ export function ManagedTasks({ conversation }: { conversation: string }) {
   const items = useMemo(
     () =>
       refs.flatMap((ref, i): Followed[] => {
-        if ('chat' in ref) return [{ key: ref.chat, chat: ref }];
+        const quiet = ref.quiet === true;
+        if ('chat' in ref) return [{ key: ref.chat, chat: ref, quiet }];
         const task = found[i];
         return task && task.status !== 'done'
-          ? [{ key: taskKey(ref.projectPath, task.taskNumber), managed: { projectPath: ref.projectPath, task } }]
+          ? [{ key: taskKey(ref.projectPath, task.taskNumber), managed: { projectPath: ref.projectPath, task }, quiet }]
           : [];
       }),
     [refs, found],
@@ -250,11 +270,11 @@ export function ManagedTasks({ conversation }: { conversation: string }) {
 
   if (items.length === 0) return null;
   const rows = items.map((item, i) => (
-    <Unfollowable key={item.key} subject={item.key}>
+    <Unfollowable key={item.key} subject={item.key} quiet={item.quiet}>
       {'managed' in item ? (
-        <ManagedRow managed={item.managed} state={states[i]} />
+        <ManagedRow managed={item.managed} state={states[i]} quiet={item.quiet} />
       ) : (
-        <ChatRow chat={item.chat} state={states[i]} />
+        <ChatRow chat={item.chat} state={states[i]} quiet={item.quiet} />
       )}
     </Unfollowable>
   ));

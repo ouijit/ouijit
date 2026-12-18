@@ -194,8 +194,8 @@ export interface HomeChatState {
   following: Record<string, FollowedRef[]>;
 }
 
-/** A task followed, or a chat with no task, which is followed as itself. */
-export type FollowedRef = TaskRef | { chat: string; projectPath: string; label: string };
+/** A task followed, or a chat with no task, which is followed as itself. Quiet: not woken by its turns ending. */
+export type FollowedRef = (TaskRef | { chat: string; projectPath: string; label: string }) & { quiet?: true };
 
 export const taskKey = (projectPath: string, taskNumber: number) => `${projectPath}#${taskNumber}`;
 

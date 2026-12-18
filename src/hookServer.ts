@@ -387,8 +387,9 @@ ouijit chat send <session-id> --interrupt "<text>"  # stop the turn, ending what
 ouijit chat send <session-id> -               # text on stdin, for anything multi-line
 ouijit chat interrupt <session-id>            # stop the running turn
 ouijit chat follow <task-or-chat>             # Chats only: hear what happens to it; a task number takes --project
+ouijit chat follow <task-or-chat> --quiet     # Chats only: keep it followed, but hear its turns end only when they read your message
 ouijit chat unfollow <task-or-chat>           # Chats only: stop hearing about it
-ouijit chat following                         # Chats only: → [{task, project, name, status} | {chat, label, status}]
+ouijit chat following                         # Chats only: → [{task, project, name, status, quiet?} | {chat, label, status, quiet?}]
 ouijit chat restore <chat-id>                 # one of Chat's conversations back from the trash, an id from trash list
 
 A chat is a session like any terminal, so session, tag and panel commands
@@ -400,7 +401,14 @@ or messages, until the task is done or someone else does one of those. Ouijit
 then messages it, in messages starting "Ouijit:", when that work finishes a
 turn, waits on an approval, changes column or has a hook fail, and once if
 someone takes it over. So rather than wait on it, end your turn; what arrives
-while you work comes together once you are free.
+while you work comes together once you are free. Messaging the chat that
+follows you reports back to it, and does not make you follow it.
+
+Work that ends turns with nothing to tell, as an agent checking on a pull
+request every few minutes does, is better followed --quiet than unfollowed:
+it stays followed and in view, and of its turns you hear only those that
+read a message of yours. Messaging it leaves it quiet; follow it again
+without --quiet to hear every turn.
 
 A message steers: the agent reads it at its next step, usually within seconds,
 and carries on. Interrupt only when what it is doing should stop, as when the

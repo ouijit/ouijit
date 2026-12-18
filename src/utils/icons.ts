@@ -12,6 +12,8 @@ import alignLeft from '@phosphor-icons/core/assets/regular/align-left.svg?raw';
 import alignRight from '@phosphor-icons/core/assets/regular/align-right.svg?raw';
 import alignTop from '@phosphor-icons/core/assets/regular/align-top.svg?raw';
 import archive from '@phosphor-icons/core/assets/regular/archive.svg?raw';
+import bellSimple from '@phosphor-icons/core/assets/regular/bell-simple.svg?raw';
+import bellSimpleSlash from '@phosphor-icons/core/assets/regular/bell-simple-slash.svg?raw';
 import arrowCounterClockwise from '@phosphor-icons/core/assets/regular/arrow-counter-clockwise.svg?raw';
 import arrowDown from '@phosphor-icons/core/assets/regular/arrow-down.svg?raw';
 import arrowLeft from '@phosphor-icons/core/assets/regular/arrow-left.svg?raw';
@@ -127,6 +129,8 @@ export const iconMap: Record<string, string> = {
   'align-right': alignRight,
   'align-top': alignTop,
   archive: archive,
+  'bell-simple': bellSimple,
+  'bell-simple-slash': bellSimpleSlash,
   'arrow-counter-clockwise': arrowCounterClockwise,
   'arrow-down': arrowDown,
   'arrow-left': arrowLeft,

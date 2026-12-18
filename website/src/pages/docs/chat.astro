@@ -52,7 +52,8 @@ import { Screenshot } from '../../components/site/Screenshot';
   <p>
     A chat that starts a task, or messages one, hears when it finishes a turn, waits on an approval, changes column or
     has a hook fail, until the task is done or you message it yourself. What a chat follows is listed above its
-    composer. Right-click one there to unfollow it.
+    composer. Right-click one there to mute its turns or unfollow it. A muted one stays listed, and still wakes the chat
+    for approvals, column moves, hook failures and answers to the chat's own messages.
     <code>ouijit chat follow &lt;task&gt;</code>, <code>ouijit chat unfollow</code> and
     <code>ouijit chat following</code> change which tasks a chat hears about.
   </p>

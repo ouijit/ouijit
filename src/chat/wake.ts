@@ -148,18 +148,28 @@ export function sessionSubject(id: string): string {
  * starting or messaging it. That is a chat, which hears what happens to it,
  * or the user or a terminal, which nobody tells. Whoever it passes from is
  * told once. It ends when the task is done, or the chat following it is
- * deleted.
+ * deleted. `quiet` sets whether its turns ending go untold; left out, it
+ * stays as it was.
  */
-export function follow(by: string | null, subject: string, told?: { text: string; note: WakeNote }): void {
+export function follow(
+  by: string | null,
+  subject: string,
+  { told, quiet }: { told?: { text: string; note: WakeNote }; quiet?: boolean } = {},
+): void {
   // Called after the work it records has been done, which a failure here must not undo.
   try {
     const to = by && chatHost.roleOf(by) !== null ? by : null;
     // Working on its own task, or messaging itself, is not setting anyone work.
     if (by && (subject === by || subject === sessionSubject(by))) return;
+    if (by && reportsTo(by, subject)) return;
     const before = getChatRepo().follower(subject);
-    if (before === to) return;
+    if (before === to) {
+      if (to && quiet !== undefined) setQuiet(subject, quiet);
+      return;
+    }
     if (to) getChatRepo().follow(subject, to);
     else getChatRepo().unfollow(subject);
+    if (to && quiet) getChatRepo().setQuiet(subject, true);
     void announce();
     if (!before) return;
     void (told ? Promise.resolve(told) : takenOver(subject, to))
@@ -168,6 +178,16 @@ export function follow(by: string | null, subject: string, told?: { text: string
   } catch (error) {
     wakeLog.warn('not followed', { subject, error: String(error) });
   }
+}
+
+/**
+ * A worker messaging the chat that follows it is reporting back. Following
+ * that chat in turn would wake each of them at the end of every turn of the
+ * other's, for as long as either runs.
+ */
+function reportsTo(by: string, subject: string): boolean {
+  const follower = getChatRepo().follower(sessionSubject(by));
+  return follower !== null && sessionSubject(follower) === subject;
 }
 
 async function takenOver(subject: string, by: string | null): Promise<{ text: string; note: WakeNote }> {
@@ -235,22 +255,30 @@ export function unfollow(subject: string): void {
   void announce();
 }
 
-export type Followed =
-  { task: number; project: string; name: string; status: string } | { chat: string; label: string; status: string };
+export function setQuiet(subject: string, quiet: boolean): void {
+  getChatRepo().setQuiet(subject, quiet);
+  void announce();
+}
+
+export type Followed = (
+  { task: number; project: string; name: string; status: string } | { chat: string; label: string; status: string }
+) & { quiet?: true };
 
 /** What a conversation follows. A task since deleted is dropped from it. */
 export async function following(conversation: string): Promise<Followed[]> {
   const out: Followed[] = [];
-  for (const subject of getChatRepo().following(conversation)) {
+  for (const { subject, quiet } of getChatRepo().following(conversation)) {
+    const flag = quiet ? { quiet } : {};
     const ref = taskOfKey(subject);
     if (ref) {
       const task = await getTaskByNumber(ref.projectPath, ref.taskNumber);
-      if (task) out.push({ task: ref.taskNumber, project: ref.projectPath, name: task.name, status: task.status });
-      else unfollow(subject);
+      if (task) {
+        out.push({ task: ref.taskNumber, project: ref.projectPath, name: task.name, status: task.status, ...flag });
+      } else unfollow(subject);
       continue;
     }
     const info = chatHost.snapshot(subject)?.info;
-    if (info) out.push({ chat: subject, label: info.label ?? subject, status: info.status });
+    if (info) out.push({ chat: subject, label: info.label ?? subject, status: info.status, ...flag });
     else unfollow(subject);
   }
   return out;
@@ -342,6 +370,33 @@ async function restoreMailbox(): Promise<void> {
   }
 }
 
+/**
+ * The messages each session has been sent since its last turn ended, by who
+ * sent them. A turn ends having answered those it read; one still unread is
+ * answered by a turn to come.
+ */
+const sentInto = new Map<string, Map<string, string>>();
+
+function answeredSenders(sessionId: string): Set<string> {
+  const sent = sentInto.get(sessionId);
+  if (!sent) return new Set();
+  const unread = new Set(chatHost.unread(sessionId).map((message) => message.id));
+  const senders = new Set<string>();
+  for (const [id, from] of sent) {
+    if (unread.has(id)) continue;
+    senders.add(from);
+    sent.delete(id);
+  }
+  if (sent.size === 0) sentInto.delete(sessionId);
+  return senders;
+}
+
+/** A quiet follower hears a turn end only when the turn read a message of its own. */
+function turnEndWanted(subject: string, answered: Set<string>): boolean {
+  const to = getChatRepo().follower(subject);
+  return to !== null && (!getChatRepo().isQuiet(subject) || answered.has(to));
+}
+
 /** Follow every other chat and every task for what Chat should hear about. Once per process. */
 export function installHomeChatWakes(): void {
   void restoreMailbox();
@@ -349,6 +404,10 @@ export function installHomeChatWakes(): void {
   chatHost.subscribe((sessionId, { event }) => {
     const info = chatHost.snapshot(sessionId)?.info;
     if (!info) return;
+    if (event.type === 'node' && event.node.kind === 'user_message' && event.node.from) {
+      if (!sentInto.has(sessionId)) sentInto.set(sessionId, new Map());
+      sentInto.get(sessionId)!.set(event.node.id, event.node.from);
+    }
     if (event.type === 'session' && event.patch.status === 'idle') void mailbox.deliver(sessionId);
     if (event.type === 'session' && event.patch.status) {
       const before = lastStatus.get(sessionId);
@@ -367,7 +426,12 @@ export function installHomeChatWakes(): void {
           wakeLog.warn('unread senders not told', { sessionId, error: String(error) }),
         );
       }
-      if (busy(before) && event.patch.status === 'idle') {
+      if (ended(event.patch.status)) sentInto.delete(sessionId);
+      if (
+        busy(before) &&
+        event.patch.status === 'idle' &&
+        turnEndWanted(sessionSubject(sessionId), answeredSenders(sessionId))
+      ) {
         void Promise.all([describeSession(info), sessionName(info)]).then(([who, name]) =>
           wakeFollower(
             'turnEnded',

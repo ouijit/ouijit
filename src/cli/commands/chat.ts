@@ -34,6 +34,7 @@ Examples:
   echo "a longer message" | ouijit chat send pty_abc123 -
   ouijit chat interrupt pty_abc123
   ouijit chat follow 12 --project ~/code/app
+  ouijit chat follow 12 --quiet --project ~/code/app
   ouijit chat unfollow 12 --project ~/code/app
   ouijit chat following`,
     );
@@ -148,8 +149,9 @@ Examples:
     .command('follow')
     .description('Chats only: hear what happens to a task, or a chat with no task, until it is done or unfollowed')
     .argument('<task-or-chat>', 'a task number, or a chat session id')
-    .action(async (taskOrChat: string) => {
-      printJson(await put(await target(taskOrChat), {}));
+    .option('--quiet', "keep it followed, but don't hear its turns end unless the turn read your message")
+    .action(async (taskOrChat: string, opts: { quiet?: boolean }) => {
+      printJson(await put(await target(taskOrChat), { quiet: opts.quiet === true }));
     });
 
   chat

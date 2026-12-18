@@ -101,13 +101,24 @@ export class ChatRepo {
       .run(projectPath, taskId);
   }
 
+  /** A follow passing to another chat starts loud: being quiet was the last follower's choice. */
   follow(subject: string, chatId: string): void {
     this.db
       .prepare(
         `INSERT INTO chat_subscriptions (subject, chat_id) VALUES (?, ?)
-         ON CONFLICT(subject) DO UPDATE SET chat_id = excluded.chat_id`,
+         ON CONFLICT(subject) DO UPDATE SET chat_id = excluded.chat_id, quiet = 0`,
       )
       .run(subject, chatId);
+  }
+
+  setQuiet(subject: string, quiet: boolean): void {
+    this.db.prepare('UPDATE chat_subscriptions SET quiet = ? WHERE subject = ?').run(quiet ? 1 : 0, subject);
+  }
+
+  isQuiet(subject: string): boolean {
+    const row = this.db.prepare('SELECT quiet FROM chat_subscriptions WHERE subject = ?').get(subject) as
+      { quiet: number } | undefined;
+    return row?.quiet === 1;
   }
 
   unfollow(subject: string): void {
@@ -127,20 +138,24 @@ export class ChatRepo {
   }
 
   /** Every chat's following, in the order each began. */
-  allFollowing(): { chatId: string; subject: string }[] {
-    return this.db
-      .prepare('SELECT chat_id AS chatId, subject FROM chat_subscriptions WHERE subject != chat_id ORDER BY rowid')
-      .all() as { chatId: string; subject: string }[];
-  }
-
-  following(chatId: string): string[] {
+  allFollowing(): { chatId: string; subject: string; quiet: boolean }[] {
     return (
       this.db
-        .prepare('SELECT subject FROM chat_subscriptions WHERE chat_id = ? AND subject != chat_id ORDER BY rowid')
-        .all(chatId) as {
-        subject: string;
-      }[]
-    ).map((row) => row.subject);
+        .prepare(
+          'SELECT chat_id AS chatId, subject, quiet FROM chat_subscriptions WHERE subject != chat_id ORDER BY rowid',
+        )
+        .all() as { chatId: string; subject: string; quiet: number }[]
+    ).map((row) => ({ ...row, quiet: row.quiet === 1 }));
+  }
+
+  following(chatId: string): { subject: string; quiet: boolean }[] {
+    return (
+      this.db
+        .prepare(
+          'SELECT subject, quiet FROM chat_subscriptions WHERE chat_id = ? AND subject != chat_id ORDER BY rowid',
+        )
+        .all(chatId) as { subject: string; quiet: number }[]
+    ).map((row) => ({ subject: row.subject, quiet: row.quiet === 1 }));
   }
 
   /** When its last turn began: the latest message sent to it, typed or a wake. Null with none. */
