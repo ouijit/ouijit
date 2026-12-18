@@ -27,15 +27,15 @@ type GitHubRelease = {
 };
 
 /**
- * A build whose version has a prerelease part (1.13.0-beta.2) takes betas and
- * the releases after them; any other build takes only releases. A release
- * counts as a beta if GitHub marks it a pre-release or its tag says so, so a
- * beta published without the mark still never reaches a release build.
+ * A build stays on its channel: one whose version has a prerelease part
+ * (1.14.0-beta.2) takes only betas, and any other only releases. Leaving a
+ * beta for a release is a download by hand. A release counts as a beta if
+ * GitHub marks it a pre-release or its tag says so, so a beta published
+ * without the mark still never reaches a release build.
  */
 function takes(release: GitHubRelease): boolean {
   if (release.draft) return false;
-  if (isPrerelease(app.getVersion())) return true;
-  return !release.prerelease && !isPrerelease(release.tag_name);
+  return isPrerelease(app.getVersion()) === (release.prerelease || isPrerelease(release.tag_name));
 }
 
 /** The releases this build takes, newest first, or null if GitHub could not be read. */
@@ -79,6 +79,7 @@ async function fetchReleases(): Promise<Release[] | null> {
 let requestedVersion: string | null = null;
 
 async function checkForMacUpdate(): Promise<void> {
+  if (await localFeed()) return;
   const latest = (await fetchReleases())?.[0];
   if (!latest?.zip || !semverGt(latest.version, app.getVersion())) return;
   if (requestedVersion && !semverGt(latest.version, requestedVersion)) return;
@@ -135,6 +136,10 @@ function askSquirrel(feed: string, test = false): void {
  * whatever serves it already runs as this user, Squirrel installs only an app
  * signed to the running one's designated requirement, and nothing installs
  * before the user picks Restart in a prompt that names the feed.
+ *
+ * While one is set, releases are not looked up at all and the hourly check
+ * asks nothing: the feed offers its build whatever is installed, so only
+ * Check for Updates… reads it.
  */
 export async function localFeed(): Promise<string | null> {
   let value = process.env.OUIJIT_UPDATE_FEED;

@@ -24,6 +24,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run docs:check
+      - run: node scripts/check-beta-version.mjs
       # Integration tests commit into real repos, and the runner has no git
       # identity of its own.
       - run: |

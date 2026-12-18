@@ -28,9 +28,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
-        # A tag with a prerelease part (v1.13.0-beta.1) is a beta: marked a
-        # pre-release from the start, update.electronjs.org and GitHub's latest
-        # release skip it, which is all that keeps v1.12.0 and earlier off it.
+        # A tag with a prerelease part (v1.14.0-beta.1) is a beta, marked a
+        # pre-release from the start. A build stays on its channel: betas take
+        # only betas, releases only releases, and leaving a beta is a download
+        # by hand. update.electronjs.org and GitHub's latest release skip a
+        # pre-release, which is all that keeps v1.12.0 and earlier off it.
+        # The checks gate refuses a beta whose base is not above the latest
+        # release (scripts/check-beta-version.mjs).
         run: |
           channel=()
           if [[ "$TAG" == *-* ]]; then channel=(--prerelease); fi

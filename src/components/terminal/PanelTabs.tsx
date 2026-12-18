@@ -8,6 +8,7 @@ import { LabelTip, PanelTip, PanelTipGroup, TabTip } from './PanelTips';
 import { panelIcon, panelLabel, type RunnerStatus, type TerminalPanel } from './panelTypes';
 import { SANDBOX_LABELS, placementProvider } from '../../types';
 import { useTerminalPanels } from './useTerminalPanels';
+import { terminalInstances } from './terminalRegistry';
 import { NewTabField } from './NewTabPanel';
 import { SoftBlur } from '../ui/SoftBlur';
 import { MenuDivider, MenuItem, MenuPopover } from '../ui/Menu';
@@ -161,12 +162,22 @@ function AddButton({ ptyId, label }: { ptyId: string; label: string }) {
   );
 }
 
-function BarButton({ icon, label, onClick }: { icon: string; label: string; onClick: () => void }) {
+function BarButton({
+  icon,
+  label,
+  onClick,
+  danger,
+}: {
+  icon: string;
+  label: string;
+  onClick: () => void;
+  danger?: boolean;
+}) {
   return (
     <PanelTip tip={<LabelTip text={label} />} placement="bottom-end">
       <button
         type="button"
-        className={PANEL_HEADER_BUTTON}
+        className={danger ? `${PANEL_HEADER_BUTTON} hover:!bg-error/20 hover:!text-ansi-red` : PANEL_HEADER_BUTTON}
         aria-label={label}
         onClick={(e) => {
           e.stopPropagation();
@@ -293,6 +304,7 @@ export function PanelBar({ ptyId }: { ptyId: string }) {
   const shown = inRow(panels, room, activePanelId);
   const hidden = panels.filter((p) => !shown.has(p.id));
   const finished = panels.filter((p) => groupOf(p) === 'Finished');
+  const activePanel = panels.find((p) => p.id === activePanelId);
   return (
     <PanelTipGroup>
       <div className="h-10 flex items-center gap-0.5 px-2 shrink-0">
@@ -337,6 +349,7 @@ export function PanelBar({ ptyId }: { ptyId: string }) {
           )}
           <AddButton ptyId={ptyId} label="New tab" />
         </div>
+        {activePanel?.kind === 'runner' && <RunnerButtons ptyId={ptyId} panel={activePanel} />}
         <BarButton
           icon={panelFullWidth ? 'square-split-horizontal' : 'arrows-out-line-horizontal'}
           label={panelFullWidth ? 'Split view' : 'Full width'}
@@ -345,6 +358,20 @@ export function PanelBar({ ptyId }: { ptyId: string }) {
         <BarButton icon="minus" label="Hide" onClick={ops.minimizePanel} />
       </div>
     </PanelTipGroup>
+  );
+}
+
+function RunnerButtons({ ptyId, panel }: { ptyId: string; panel: TerminalPanel & { kind: 'runner' } }) {
+  const ops = useTerminalPanels(ptyId);
+  const alive = !!terminalInstances.get(ptyId)?.runnerChildren.get(panel.id);
+  return (
+    <>
+      {!panel.shell && (
+        <BarButton icon="arrow-counter-clockwise" label="Restart" onClick={() => ops.restartRunner(panel.id)} />
+      )}
+      {alive && <BarButton icon="prohibit" label="Kill" danger onClick={() => ops.killRunner(panel.id)} />}
+      <div className="w-px h-4 mx-1 bg-ink/10 shrink-0" />
+    </>
   );
 }
 

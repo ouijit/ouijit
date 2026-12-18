@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { autoUpdater } from 'electron';
 import { checkForLinuxUpdate, checkForUpdatesNow, initUpdater, cleanupUpdater, _resetForTesting } from '../updater';
 import { semverGt } from '../utils/semver';
+import { betaVersionProblem } from '../../scripts/check-beta-version.mjs';
 import type { AppSettings } from '../ipc/appIpc';
 
 const mockGetVersion = vi.fn(() => '1.0.0');
@@ -127,6 +128,18 @@ describe('semverGt', () => {
   });
 });
 
+describe('beta numbering', () => {
+  it("a beta's base has to be above the latest release, which a release itself does not", () => {
+    const tags = ['v1.12.0', 'v1.13.0-beta.4', 'v1.13.0', 'v1.12.1'];
+    expect(betaVersionProblem('1.13.0-beta.0', tags)).toMatch(/not above the latest release v1\.13\.0/);
+    expect(betaVersionProblem('1.12.5-beta.1', tags)).toMatch(/v1\.13\.0/);
+    expect(betaVersionProblem('1.13.1-beta.0', tags)).toBeNull();
+    expect(betaVersionProblem('1.14.0-beta.0', tags)).toBeNull();
+    expect(betaVersionProblem('1.13.0', tags)).toBeNull();
+    expect(betaVersionProblem('1.0.0-beta.0', [])).toBeNull();
+  });
+});
+
 describe('checkForLinuxUpdate', () => {
   beforeEach(() => {
     _resetForTesting();
@@ -150,7 +163,7 @@ describe('checkForLinuxUpdate', () => {
     });
   });
 
-  it('tells a beta build about the newest beta, and the release that follows it', async () => {
+  it('tells a beta build about newer betas, and never about a release', async () => {
     mockGetVersion.mockReturnValue('1.13.0-beta.1');
     publish('v1.13.0-beta.1', { prerelease: true });
     publish('v1.12.1');
@@ -160,8 +173,9 @@ describe('checkForLinuxUpdate', () => {
     publish('v1.13.0-beta.2', { prerelease: true });
     await checkForLinuxUpdate(mockWindow);
     publish('v1.13.0');
+    publish('v2.0.0');
     await checkForLinuxUpdate(mockWindow);
-    expect(mockTypedPush.mock.calls.map(([, payload]) => payload.version)).toEqual(['1.13.0-beta.2', '1.13.0']);
+    expect(mockTypedPush.mock.calls.map(([, payload]) => payload.version)).toEqual(['1.13.0-beta.2']);
   });
 
   it('carries on through an API error or a network failure', async () => {
@@ -253,12 +267,18 @@ describe('macOS update checks', () => {
     await vi.waitFor(() => expect(downloads).toEqual([zipOf('v1.12.1')]));
   });
 
-  it('a beta build takes the newest beta, then the release after it, and never an older release', async () => {
-    mockGetVersion.mockReturnValue('1.13.0-beta.1');
+  it('a beta build takes only newer betas, and never a release, even the one of its own number', async () => {
+    mockGetVersion.mockReturnValue('1.13.0-beta.0');
     publish('v1.12.0');
-    publish('v1.13.0-beta.1', { prerelease: true });
-    publish('v1.12.1');
+    publish('v1.13.0-beta.0', { prerelease: true });
+    publish('v1.13.0');
     await launch();
+    await checkForUpdatesNow(null);
+    expect(lastPrompt().message).toBe("You're up to date");
+    publish('v1.14.0');
+    await hourPasses();
+    await checkForUpdatesNow(null);
+    expect(lastPrompt().message).toBe("You're up to date");
     expect(mockCheckForUpdates).not.toHaveBeenCalled();
 
     publish('v1.13.0-beta.2', { prerelease: true });
@@ -275,14 +295,10 @@ describe('macOS update checks', () => {
     );
 
     publish('v1.13.0-beta.10', { prerelease: true });
-    publish('v1.14.0-beta.1', { prerelease: true, draft: true });
+    publish('v1.15.0-beta.1', { prerelease: true, draft: true });
+    publish('v1.15.0');
     await hourPasses();
-    await vi.waitFor(() => expect(downloads).toHaveLength(2));
-    publish('v1.13.0');
-    await hourPasses();
-    await vi.waitFor(() =>
-      expect(downloads).toEqual([zipOf('v1.13.0-beta.2'), zipOf('v1.13.0-beta.10'), zipOf('v1.13.0')]),
-    );
+    await vi.waitFor(() => expect(downloads).toEqual([zipOf('v1.13.0-beta.2'), zipOf('v1.13.0-beta.10')]));
   });
 
   it('asks for a given release only once, however long it stays the latest, and not while its restart prompt waits', async () => {
@@ -332,7 +348,7 @@ describe('macOS update checks', () => {
     await vi.waitFor(() => expect(mockQuitAndInstall).toHaveBeenCalled());
   });
 
-  it('Check for Updates takes a test build from a feed on this computer, past the release gate, and names it before installing', async () => {
+  it('with a feed on this computer set, every check reads only it, past the release gate, and names it before installing', async () => {
     publish('v1.0.0');
     await launch();
     const feedsAsked = () => vi.mocked(autoUpdater.setFeedURL).mock.calls.map(([options]) => options.url);
@@ -358,8 +374,14 @@ describe('macOS update checks', () => {
     chatsDecided(true);
     await vi.waitFor(() => expect(mockQuitAndInstall).toHaveBeenCalled());
 
-    // The hourly check goes back to the releases.
+    const lookups = mockFetch.mock.calls.length;
     publish('v1.1.0');
+    await hourPasses();
+    await checkForUpdatesNow(null);
+    expect(mockFetch).toHaveBeenCalledTimes(lookups);
+    expect(feedsAsked()).toEqual(['http://127.0.0.1:9/feed', 'http://127.0.0.1:9/feed']);
+
+    process.env.OUIJIT_UPDATE_FEED = '';
     await hourPasses();
     await vi.waitFor(() => expect(downloads).toEqual([zipOf('v1.1.0')]));
   });
