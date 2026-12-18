@@ -161,12 +161,10 @@ export function registerTerminals(terms: OuijitTerminal[], background?: boolean)
       () => useAppStore.getState().projects.find((p) => p.path === term.projectPath)?.name ?? 'Ouijit',
     );
   }
-  useTerminalStore
-    .getState()
-    .addTerminals(
-      terms.map((term) => ({ projectPath: term.projectPath, ptyId: term.ptyId, initial: term.displayState() })),
-      { background },
-    );
+  useTerminalStore.getState().addTerminals(
+    terms.map((term) => ({ projectPath: term.projectPath, ptyId: term.ptyId, initial: term.displayState() })),
+    { background },
+  );
   const byProject = new Map<string, string[]>();
   for (const term of terms) byProject.set(term.projectPath, [...(byProject.get(term.projectPath) ?? []), term.ptyId]);
   for (const [projectPath, ptyIds] of byProject) {
