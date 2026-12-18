@@ -9,7 +9,7 @@ import started from 'electron-squirrel-startup';
 import log from './log';
 import { setLogger, type Logger } from './logger';
 import { getOuidDir, getOuidSocketPath, setUserDataPath } from './paths';
-import { initUpdater, cleanupUpdater, checkForUpdatesNow } from './updater';
+import { initUpdater, cleanupUpdater, checkForUpdatesNow, installTestUpdate } from './updater';
 import { waitForChatsBeforeRestart } from './restartWait';
 import { hasFullDiskAccess, privacySettingsUrl } from './fullDiskAccess';
 import { QUIT_SHEET_KEY, startSessionMenus, totals } from './sessionMenus';
@@ -898,6 +898,7 @@ function startApp(): void {
         return go;
       });
     }
+    if (process.env.OUIJIT_E2E === '1') installTestUpdate(userData);
 
     // Health probe (git / agent CLI / sandbox detection) — push to renderer once it's ready
     if (!isCaptureMode() && mainWindow) {

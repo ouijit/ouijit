@@ -1,6 +1,8 @@
 import { app, autoUpdater, BrowserWindow, dialog, net, shell, type MessageBoxOptions } from 'electron';
 import { execFile } from 'node:child_process';
+import * as fs from 'node:fs';
 import * as http from 'node:http';
+import * as path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { promisify } from 'node:util';
 import { getLogger } from './logger';
@@ -350,6 +352,24 @@ export function _resetForTesting(): void {
   askedTestFeed = null;
   macUpdaterReady = false;
   cleanupUpdater();
+}
+
+/**
+ * For scripts/check-update-install.mjs: installs from the feed it leaves in
+ * userData as Restart installs, with no prompt, once, whether or not updates
+ * are turned off.
+ */
+export function installTestUpdate(userData: string): void {
+  const file = path.join(userData, 'e2e-update-feed');
+  if (process.platform !== 'darwin' || !fs.existsSync(file)) return;
+  const feed = fs.readFileSync(file, 'utf8').trim();
+  fs.rmSync(file);
+  autoUpdater.on('error', (error) => updaterLog.warn('test update failed', { error: error.message }));
+  autoUpdater.once('update-downloaded', () => {
+    updaterLog.info('test update downloaded, installing');
+    autoUpdater.quitAndInstall();
+  });
+  askSquirrel(feed, true);
 }
 
 /** `beforeInstall` runs once the user agrees to restart, and the update installs if it resolves true. */

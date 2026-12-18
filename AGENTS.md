@@ -113,6 +113,10 @@ Where a test goes, per `vitest.config.ts`:
   given data in a throwaway home, updated to this build by its own ShipIt, then
   put back; the data has to survive both ways and the server has to remove
   itself once the stable app is back.
+- `npm run check:update-install -- <installed> <update.zip>...` — macOS: builds
+  made with `OUIJIT_UPDATE_CHECK=1 npm run make` (their own bundle id), each
+  installed over the last by the running app's own Squirrel and ShipIt, as
+  Restart does; the bundle has to keep its path and the app relaunch from it.
 - `npm run smoke:linux -- <zip|deb> --update=<newer>` — Linux, under
   `xvfb-run`: the server runs as a systemd user unit, survives the app quitting
   and an update, and is gone once the app is uninstalled.

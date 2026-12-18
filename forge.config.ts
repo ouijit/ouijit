@@ -16,7 +16,11 @@ const dmgSigningIdentity = resolveSigningIdentity();
 const MAC_EXECUTABLE = 'ouijit-app';
 
 // A build with its own bundle ids and name, to test beside an installed Ouijit.
-const testHome = process.env.OUIJIT_TEST_BUILD_HOME;
+// OUIJIT_UPDATE_CHECK=1 makes one for scripts/check-update-install.mjs: its own ids, the shipped bundle and
+// executable names, and opened by LaunchServices (as Squirrel relaunches it) headless on that check's data.
+const updateCheck = process.env.OUIJIT_UPDATE_CHECK === '1';
+const testHome = process.env.OUIJIT_TEST_BUILD_HOME || updateCheck;
+const UPDATE_CHECK_ROOT = '/private/tmp/ouijit-update-check';
 const appName = testHome ? 'ouijit-test' : 'ouijit';
 const appBundleId = testHome ? 'com.electron.ouijit.test' : 'com.electron.ouijit';
 // The holder in Ouijit Server.app is signed with this identifier too, so macOS takes it for the same app.
@@ -42,7 +46,7 @@ const config: ForgeConfig = {
   packagerConfig: {
     // The bundle and what macOS shows. The runtime name stays the package's, since userData and Electron's
     // safeStorage Keychain item are named after it.
-    name: process.platform === 'darwin' && !testHome ? 'Ouijit' : appName,
+    name: process.platform === 'darwin' && (!testHome || updateCheck) ? 'Ouijit' : appName,
     // Squirrel.Mac installs an update under the update's bundle name whenever the installed app's executable
     // is named as its bundle is, which moves the app out from under its Dock pin. Named unlike any bundle, an
     // installed Ouijit.app or ouijit.app keeps its name.
@@ -55,6 +59,15 @@ const config: ForgeConfig = {
     extendInfo: {
       NSMicrophoneUsageDescription: 'Allows programs run in Ouijit terminals to use the microphone.',
       NSCameraUsageDescription: 'Allows programs run in Ouijit terminals to use the camera.',
+      ...(updateCheck && {
+        LSUIElement: true,
+        LSEnvironment: {
+          OUIJIT_E2E: '1',
+          OUIJIT_E2E_STUB_AGENTS: '1',
+          OUIJIT_DISABLE_UPDATES: '1',
+          OUIJIT_TEST_USER_DATA: `${UPDATE_CHECK_ROOT}/user-data`,
+        },
+      }),
     },
     osxSign: process.env.SKIP_SIGN
       ? undefined
