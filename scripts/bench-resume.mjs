@@ -305,15 +305,11 @@ async function measure(ptyIds) {
   const tReconnected = performance.now();
 
   // Usable: the terminal on screen shows its changes, and a request made now is answered.
-  const shown = await page.evaluate(() => {
-    const selection = window.__appStore.getState().selection;
-    return selection.kind === 'terminal'
-      ? window.__terminalStore.getState().order.find((id) => {
-          const d = window.__terminalStore.getState().displayStates[id];
-          return d && d.projectPath === selection.projectPath;
-        })
-      : null;
-  });
+  // The window reopens on the first task's terminal, the last view at quit.
+  const shown = await page.evaluate(
+    (id) => (window.__appStore.getState().selection.kind === 'terminal' ? id : null),
+    ptyIds[0],
+  );
   const probeMs = await page.evaluate(async (repo) => {
     const start = performance.now();
     await window.api.task.getAll(repo);
