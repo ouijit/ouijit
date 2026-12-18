@@ -92,11 +92,8 @@ interface TerminalStoreActions {
   rekeyTerminal: (oldPtyId: string, newPtyId: string) => void;
   /** Bring a terminal to the front. False if it is not registered. */
   activate: (ptyId: string) => boolean;
-  /**
-   * Put these terminals back in this order, in the places they already hold;
-   * and, given `listed`, each project's list too.
-   */
-  restoreOrder: (ptyIds: string[], listed?: string[]) => void;
+  /** Put these terminals back in this order, in the places they already hold. */
+  restoreOrder: (ptyIds: string[]) => void;
   clearProject: (projectPath: string) => void;
   setViewedStack: (stack: string | null) => void;
   setWindowFocused: (focused: boolean) => void;
@@ -237,21 +234,7 @@ export const useTerminalStore = create<TerminalStore>()((set, get) => ({
     return true;
   },
 
-  restoreOrder: (ptyIds, listed) => {
-    const { order, terminalsByProject, displayStates } = get();
-    if (!listed) return set({ order: inPlaces(order, ptyIds) });
-    const byProject = new Map<string, string[]>();
-    for (const id of listed) {
-      const path = displayStates[id]?.projectPath;
-      if (!path) continue;
-      const ids = byProject.get(path);
-      if (ids) ids.push(id);
-      else byProject.set(path, [id]);
-    }
-    const lists = { ...terminalsByProject };
-    for (const [path, ids] of byProject) lists[path] = inPlaces(lists[path] ?? [], ids);
-    set({ order: inPlaces(order, ptyIds), terminalsByProject: lists });
-  },
+  restoreOrder: (ptyIds) => set({ order: inPlaces(get().order, ptyIds) }),
 
   clearProject: (projectPath) => {
     const state = get();

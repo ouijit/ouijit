@@ -153,7 +153,7 @@ export function registerTerminal(
   if (!background) requestAnimationFrame(() => term.focus());
 }
 
-/** Many terminals already bound, in one store update and one canvas update per project, in the order given. */
+/** Terminals already bound, in one store update, in the order given. */
 export function registerTerminals(terms: OuijitTerminal[], background?: boolean): void {
   for (const term of terms) {
     terminalInstances.set(term.ptyId, term);
