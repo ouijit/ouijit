@@ -147,7 +147,14 @@ async function reconnect(n: number) {
     const projectPath = i % 2 ? OTHER : PROJECT;
     tasks[projectPath].push(task(i + 1));
     cards[`pty-${i}`] = { focusedAt: n - i } as CardState;
-    return { ptyId: `pty-${i}`, projectPath, command: '', label: `Task ${i + 1}`, taskId: i + 1, worktreePath: `/wt/${i}` };
+    return {
+      ptyId: `pty-${i}`,
+      projectPath,
+      command: '',
+      label: `Task ${i + 1}`,
+      taskId: i + 1,
+      worktreePath: `/wt/${i}`,
+    };
   });
   const broken = { ptyId: 'pty-broken', projectPath: PROJECT, command: '', label: 'Broken', taskId: 1 };
   vi.mocked(window.api.pty.getActiveSessions).mockResolvedValue([...sessions, broken]);
@@ -210,5 +217,4 @@ describe('reconnecting to the sessions ouid kept', () => {
     }
     expect(large.reconnectCommits).toBeLessThanOrEqual(small.reconnectCommits);
   });
-
 });
