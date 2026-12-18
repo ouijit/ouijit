@@ -343,8 +343,6 @@ export async function addProjectTerminal(
       );
     }
 
-    term.refreshGitStatus();
-
     if (options?.taskId != null) {
       void detectPullRequestForTask(projectPath, options.taskId);
     }
@@ -362,6 +360,129 @@ export async function addProjectTerminal(
     term.dispose();
     return false;
   }
+}
+
+// ── Restore a session's terminals ────────────────────────────────────
+
+export interface RestoredTerminal {
+  ptyId: string;
+  projectPath: string;
+  task: TaskWithWorkspace | null;
+  taskId: number | null;
+  worktree?: WorktreeInfo;
+  sandbox?: SandboxPlacement;
+  label?: string;
+  ui?: SnapshotTerminalUi;
+}
+
+/**
+ * Put every restored terminal's card up at once, in front of the order in the
+ * order given, before any of their shells exist. Each is then started by
+ * `startRestoredTerminal`, as a plain shell: a start or continue hook would
+ * begin a new agent session.
+ */
+export function openRestoredTerminals(specs: RestoredTerminal[]): (OuijitTerminal | null)[] {
+  const opened = specs.map((spec) => {
+    try {
+      return openRestoredTerminal(spec);
+    } catch (error) {
+      actionsLog.warn('failed to restore terminal', {
+        projectPath: spec.projectPath,
+        taskId: spec.taskId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
+  });
+  const terms = opened.filter((term) => term !== null);
+
+  useTerminalStore.getState().addTerminals(
+    terms.map((term) => ({
+      projectPath: term.projectPath,
+      ptyId: term.ptyId,
+      initial: {
+        label: term.label,
+        sandboxProvider: placementProvider(term.sandbox),
+        taskId: term.taskId,
+        worktreeBranch: term.worktreeBranch ?? null,
+        tags: term.tags,
+        panels: term.panels.map((p) => ({ ...p })),
+        activePanelId: term.activePanelId,
+        panelFullWidth: term.panelFullWidth,
+        diffPanelOpen: term.diffPanelOpen,
+      },
+    })),
+  );
+
+  const byProject = new Map<string, string[]>();
+  for (const term of terms) {
+    const ids = byProject.get(term.projectPath);
+    if (ids) ids.push(term.ptyId);
+    else byProject.set(term.projectPath, [term.ptyId]);
+  }
+  for (const [projectPath, ptyIds] of byProject) {
+    useCanvasStore.getState().addNodes(projectPath, ptyIds);
+    persistCanvas(projectPath);
+  }
+  return opened;
+}
+
+function openRestoredTerminal(spec: RestoredTerminal): OuijitTerminal {
+  const term = new OuijitTerminal({
+    ptyId: spec.ptyId,
+    projectPath: spec.projectPath,
+    label: spec.label ?? resolveTerminalLabel(spec.task?.name, spec.worktree?.branch, undefined),
+    sandbox: placementProvider(spec.sandbox) ? spec.sandbox : undefined,
+    taskId: spec.taskId,
+    taskPrompt: spec.task?.prompt,
+    worktreePath: spec.worktree?.path,
+    worktreeBranch: spec.worktree?.branch,
+    mergeTarget: spec.task?.mergeTarget,
+  });
+  term.openTerminal();
+  if (spec.ui) void applyInitialUiState(term, spec.ui);
+  terminalInstances.set(spec.ptyId, term);
+  term.setProjectNameGetter(
+    () => useAppStore.getState().projects.find((p) => p.path === term.projectPath)?.name ?? 'Ouijit',
+  );
+  return term;
+}
+
+/** Start the shell behind a card `openRestoredTerminals` put up; a card whose shell will not start closes. */
+export async function startRestoredTerminal(term: OuijitTerminal, spec: RestoredTerminal): Promise<boolean> {
+  const closed = () => terminalInstances.get(term.ptyId) !== term;
+  if (closed()) return false;
+  const worktree = spec.worktree;
+  const ptyId = await term
+    .spawnPty({
+      cwd: worktree?.path ?? term.projectPath,
+      projectPath: term.projectPath,
+      cols: term.xterm.cols || 80,
+      rows: term.xterm.rows || 24,
+      label: term.label,
+      taskId: term.taskId ?? undefined,
+      worktreePath: worktree?.path,
+      env: worktree
+        ? buildWorktreeStartEnv({
+            hookType: 'continue',
+            projectPath: term.projectPath,
+            worktreeInfo: worktree,
+            label: term.label,
+            task: spec.task,
+          })
+        : undefined,
+      sandbox: term.sandbox,
+      ptyId: term.ptyId,
+    })
+    .catch((error: unknown) => {
+      actionsLog.error('terminal spawn failed', { error: error instanceof Error ? error.message : String(error) });
+      return null;
+    });
+  // A card closed while its shell was starting killed a PTY that did not exist yet.
+  if (ptyId && closed()) window.api.pty.kill(ptyId);
+  if (ptyId) return true;
+  setTimeout(() => closeProjectTerminal(term.ptyId), 10_000);
+  return false;
 }
 
 // ── Rename a terminal ────────────────────────────────────────────────
@@ -449,8 +570,6 @@ export async function reconnectTerminal(
     },
     /* background */ true,
   );
-
-  term.refreshGitStatus();
 
   return term;
 }

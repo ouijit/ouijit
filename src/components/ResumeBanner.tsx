@@ -212,7 +212,7 @@ function ProjectGroup({
 
 function EntryRow({ entry }: { entry: RestorableEntry }) {
   const isTask = entry.taskNumber != null;
-  const title = isTask ? entry.taskName || 'Untitled' : entry.label || 'Shell';
+  const title = isTask ? entry.task?.name || 'Untitled' : entry.label || 'Shell';
   return (
     <div className="flex items-center gap-2 px-5 py-1.5 min-w-0">
       {isTask ? (
@@ -225,9 +225,9 @@ function EntryRow({ entry }: { entry: RestorableEntry }) {
         </span>
       )}
       <span className="text-[12px] text-text-secondary truncate flex-1">{title}</span>
-      {isTask && entry.taskStatus && (
+      {isTask && entry.task && (
         <span className="text-[10px] text-text-tertiary shrink-0 uppercase tracking-wider">
-          {STATUS_LABEL[entry.taskStatus]}
+          {STATUS_LABEL[entry.task.status]}
         </span>
       )}
     </div>

@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAppStore } from '../stores/appStore';
+import { useDisplayFields } from '../stores/terminalSelectors';
 import { useTerminalStore } from '../stores/terminalStore';
 import { useGithubStore } from '../stores/githubStore';
 import { useLinearStore } from '../stores/linearStore';
@@ -101,12 +102,24 @@ export function CommandPalette() {
   return <PaletteBody key={session} visible={visible} />;
 }
 
+const PALETTE_FIELDS = [
+  'isLoading',
+  'label',
+  'taskId',
+  'tags',
+  'worktreeBranch',
+  'exited',
+  'status',
+  'sandboxProvider',
+] as const;
+
 function PaletteBody({ visible }: { visible: boolean }) {
   const projects = useAppStore((s) => s.projects);
   const activeProjectPath = useAppStore((s) => s.activeProjectPath);
   const taskCacheByProject = useAppStore((s) => s.taskCacheByProject);
   const terminalsByProject = useTerminalStore((s) => s.terminalsByProject);
-  const displayStates = useTerminalStore((s) => s.displayStates);
+  const opened = useMemo(() => Object.values(terminalsByProject).flat(), [terminalsByProject]);
+  const displayStates = useDisplayFields(opened, PALETTE_FIELDS);
   const githubEnabled = useExperimentalStore((s) =>
     activeProjectPath ? (s.flagsByProject[activeProjectPath]?.github ?? false) : false,
   );

@@ -9,22 +9,26 @@ import log from 'electron-log/renderer';
 import { restoredSelection, useAppStore, type Selection } from '../../stores/appStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useTerminalStore } from '../../stores/terminalStore';
-import { addProjectTerminal } from './terminalActions';
+import { openRestoredTerminals, startRestoredTerminal, type RestoredTerminal } from './terminalActions';
+import type { OuijitTerminal } from './terminalReact';
 import { addChatCard } from '../chat/chatActions';
 import { terminalInstances } from './terminalRegistry';
 import { suspendSnapshotSaves, resumeSnapshotSaves, snapshotRecency, rememberSnapshotViews } from './sessionSnapshot';
-import type { LastSessionSnapshot, Project, SnapshotTerminal, TaskStatus } from '../../types';
+import { detectPullRequestsForProject } from '../../services/githubTaskActions';
+import { generateId } from '../../utils/ids';
+import type { LastSessionSnapshot, Project, SnapshotTerminal, TaskWithWorkspace } from '../../types';
 
 const restoreLog = log.scope('sessionRestore');
+
+/** Each start does sandbox and git setup in main; unbounded, a large session's would queue ahead of the user's own requests. */
+const SPAWN_CONCURRENCY = 6;
 
 export interface RestorableEntry {
   project: Project;
   taskNumber: number | null;
-  taskName: string | null;
-  taskStatus: TaskStatus | null;
+  task: TaskWithWorkspace | null;
   label: string | null;
   ordinalInProject: number;
-  /** Original snapshot row — carried so restoreSession can spawn without re-fetching tasks. */
   source: SnapshotTerminal;
 }
 
@@ -43,32 +47,32 @@ interface RestoreCounts {
 export async function listRestorable(snapshot: LastSessionSnapshot): Promise<RestorableEntry[]> {
   const projects = useAppStore.getState().projects;
   const projectByPath = new Map(projects.map((p) => [p.path, p]));
+  const kept = snapshot.terminals.filter((t) => projectByPath.has(t.projectPath) && !isProjectChat(t));
 
-  const out: RestorableEntry[] = [];
-  for (const t of snapshot.terminals) {
-    const project = projectByPath.get(t.projectPath);
-    if (!project || isProjectChat(t)) continue;
+  const withTasks = [...new Set(kept.filter((t) => t.taskNumber != null).map((t) => t.projectPath))];
+  const tasksByProject = new Map(
+    await Promise.all(
+      withTasks.map(
+        async (path) =>
+          [path, new Map((await window.api.task.getAll(path)).map((task) => [task.taskNumber, task]))] as const,
+      ),
+    ),
+  );
 
-    let taskName: string | null = null;
-    let taskStatus: TaskStatus | null = null;
-    if (t.taskNumber != null) {
-      const task = await window.api.task.getByNumber(t.projectPath, t.taskNumber);
-      if (!task || task.status === 'done') continue;
-      taskName = task.name ?? null;
-      taskStatus = task.status;
-    }
-
-    out.push({
-      project,
-      taskNumber: t.taskNumber,
-      taskName,
-      taskStatus,
-      label: t.label,
-      ordinalInProject: t.ordinalInProject,
-      source: t,
-    });
-  }
-  return out;
+  return kept.flatMap((t): RestorableEntry[] => {
+    const task = t.taskNumber == null ? null : (tasksByProject.get(t.projectPath)?.get(t.taskNumber) ?? null);
+    if (t.taskNumber != null && (!task || task.status === 'done')) return [];
+    return [
+      {
+        project: projectByPath.get(t.projectPath)!,
+        taskNumber: t.taskNumber,
+        task,
+        label: t.label,
+        ordinalInProject: t.ordinalInProject,
+        source: t,
+      },
+    ];
+  });
 }
 
 /** A chat on a project with no task, which comes back at launch on its own rather than from the resume banner. */
@@ -122,7 +126,14 @@ export async function returnToLastAppView(): Promise<void> {
   if (view) useAppStore.getState().select(view);
 }
 
-export async function restoreSession(snapshot: LastSessionSnapshot, entries: RestorableEntry[]): Promise<void> {
+/**
+ * Put the session's cards and views back. Resolves once they are up, with
+ * `shellsStarted` for the shells behind them, which start after.
+ */
+export async function restoreSession(
+  snapshot: LastSessionSnapshot,
+  entries: RestorableEntry[],
+): Promise<{ shellsStarted: Promise<void> }> {
   const projects = useAppStore.getState().projects;
   const appView = await lastAppView();
   const projectByPath = new Map(projects.map((p) => [p.path, p]));
@@ -131,67 +142,30 @@ export async function restoreSession(snapshot: LastSessionSnapshot, entries: Res
   // store update that would otherwise schedule a save and re-populate the
   // snapshot key the caller is about to clear.
   suspendSnapshotSaves();
+  let shells: { spec: RestoredTerminal; term: OuijitTerminal | null }[];
   try {
-    // Each restored terminal enters at the front, so restoring from the back
-    // of the order leaves it as it was.
     const rank = new Map(snapshotRecency(snapshot).map((t, i) => [t, i]));
-    const backToFront = [...entries].sort((a, b) => (rank.get(b.source) ?? 0) - (rank.get(a.source) ?? 0));
+    const frontToBack = [...entries].sort((a, b) => (rank.get(a.source) ?? 0) - (rank.get(b.source) ?? 0));
     const renamed = new Map<string, string>();
 
-    for (const entry of backToFront) {
-      const projectPath = entry.project.path;
-      const source = entry.source;
-      try {
-        const restoredProvider = source.sandboxProvider;
-        // A chat comes back as its conversation, resumed under the same id.
-        if (source.surface === 'chat' && source.ptyId) {
-          const resumed = await addChatCard(projectPath, {
-            id: source.ptyId,
-            agent: source.chatAgent,
-            worktree: source.worktreePath
-              ? { path: source.worktreePath, branch: source.worktreeBranch ?? '' }
-              : undefined,
-            taskId: source.taskNumber ?? undefined,
-            sandbox: restoredProvider,
-            label: source.label ?? undefined,
-            initialUiState: source.ui,
-          });
-          // A chat keeps its id, so its views map onto itself.
-          if (resumed) renamed.set(source.ptyId, source.ptyId);
-          continue;
-        }
-        const spawned = await addProjectTerminal(projectPath, undefined, {
-          existingWorktree: source.worktreePath
-            ? {
-                path: source.worktreePath,
-                branch: source.worktreeBranch ?? '',
-                createdAt: '',
-              }
-            : undefined,
-          taskId: source.taskNumber ?? undefined,
-          sandbox: restoredProvider,
-          // Carry through a user rename so a restored card keeps its name
-          // instead of snapping back to the task name.
-          label: source.label ?? undefined,
-          // Don't fire start/continue hooks on resume — that'd kick off a new
-          // claude session. Restored terminals come back as plain shells.
-          skipAutoHook: true,
-          initialUiState: source.ui,
-        });
-        const [restored] = useTerminalStore.getState().order;
-        if (spawned && source.ptyId && restored) renamed.set(source.ptyId, restored);
-      } catch (err) {
-        restoreLog.warn('failed to restore terminal', {
-          projectPath,
-          taskNumber: source.taskNumber,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-    }
-
+    const isChat = (e: RestorableEntry) => e.source.surface === 'chat' && !!e.source.ptyId;
+    const chats = frontToBack.filter(isChat);
+    const specs = frontToBack.filter((e) => !isChat(e)).map(restoredTerminal);
+    const terms = openRestoredTerminals(specs.map((s) => s.spec));
+    shells = specs.map(({ spec }, i) => ({ spec, term: terms[i] }));
+    specs.forEach(({ from, spec }, i) => {
+      if (from && terms[i]) renamed.set(from, spec.ptyId);
+    });
+    await Promise.all(chats.map((entry) => restoreTaskChat(entry, renamed)));
     for (const t of snapshot.terminals) {
       if (isProjectChat(t) && terminalInstances.has(t.ptyId)) renamed.set(t.ptyId, t.ptyId);
     }
+
+    const restoredId = (t: SnapshotTerminal) => (t.ptyId ? (renamed.get(t.ptyId) ?? []) : []);
+    useTerminalStore.getState().restoreOrder(
+      frontToBack.flatMap((e) => restoredId(e.source)),
+      [...snapshot.terminals].sort((a, b) => a.ordinalInProject - b.ordinalInProject).flatMap(restoredId),
+    );
     rememberSnapshotViews(snapshot, renamed);
     const active = snapshot.activeProjectPath;
     if (appView) {
@@ -205,4 +179,71 @@ export async function restoreSession(snapshot: LastSessionSnapshot, entries: Res
   } finally {
     resumeSnapshotSaves();
   }
+
+  for (const path of new Set(entries.filter((e) => e.taskNumber != null).map((e) => e.project.path))) {
+    void detectPullRequestsForProject(path);
+  }
+  const shellsStarted = inParallel(
+    shells.flatMap(({ spec, term }) => (term ? [() => startRestoredTerminal(term, spec)] : [])),
+    SPAWN_CONCURRENCY,
+  ).then(() => {});
+  return { shellsStarted };
+}
+
+function restoredTerminal({ project, task, source }: RestorableEntry): { from: string | null; spec: RestoredTerminal } {
+  return {
+    from: source.ptyId ?? null,
+    spec: {
+      ptyId: generateId('pty'),
+      projectPath: project.path,
+      task,
+      taskId: source.taskNumber,
+      worktree: source.worktreePath
+        ? { path: source.worktreePath, branch: source.worktreeBranch ?? '', createdAt: '' }
+        : undefined,
+      sandbox: source.sandboxProvider,
+      label: source.label ?? undefined,
+      ui: source.ui,
+    },
+  };
+}
+
+/** A task's chat comes back as its conversation under the same id, its agent started once it is looked at. */
+async function restoreTaskChat({ project, task, source }: RestorableEntry, renamed: Map<string, string>) {
+  const id = source.ptyId!;
+  const card = {
+    id,
+    agent: source.chatAgent,
+    worktree: source.worktreePath ? { path: source.worktreePath, branch: source.worktreeBranch ?? '' } : undefined,
+    taskId: source.taskNumber ?? undefined,
+    task,
+    sandbox: source.sandboxProvider,
+    label: source.label ?? undefined,
+    initialUiState: source.ui,
+  };
+  try {
+    // A conversation never stored has nothing to show dormant, so it starts.
+    const resumed =
+      (await addChatCard(project.path, { ...card, dormant: true })) || (await addChatCard(project.path, card));
+    if (resumed) renamed.set(id, id);
+  } catch (err) {
+    restoreLog.warn('failed to restore chat', {
+      projectPath: project.path,
+      taskNumber: source.taskNumber,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+async function inParallel<T>(jobs: (() => Promise<T>)[], limit: number): Promise<T[]> {
+  const results: T[] = new Array(jobs.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const i = next++;
+      results[i] = await jobs[i]();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, jobs.length) }, worker));
+  return results;
 }

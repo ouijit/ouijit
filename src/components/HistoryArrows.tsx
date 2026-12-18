@@ -24,16 +24,24 @@ const ARROWS = {
 /** Back and Forward, always there, greyed while there is nowhere to go, each naming where it goes. */
 export function HistoryArrows() {
   const history = useNavigationHistory();
-  // Whether a place is still there reads these, so a terminal closing greys an arrow or moves it on.
-  useTerminalStore((s) => s.displayStates);
-  useHomeChatStore((s) => s.chats);
-  useAppStore((s) => s.projects);
+  // Where each arrow goes reads these stores, so a terminal closing greys an arrow or moves it on.
+  const destinations = () =>
+    (['back', 'forward'] as const)
+      .map((direction) => {
+        const place = nextPlace(direction, history);
+        return place ? placeName(place) : '';
+      })
+      .join('\n');
+  useTerminalStore(destinations);
+  useHomeChatStore(destinations);
+  const [back, forward] = useAppStore(destinations).split('\n');
+  const to = { back, forward };
   return (
     <div className="flex items-center shrink-0">
       {(['back', 'forward'] as const).map((direction) => {
         const { verb, icon, key } = ARROWS[direction];
-        const place = nextPlace(direction, history);
-        const label = place ? `${verb} to ${placeName(place)}` : verb;
+        const place = to[direction];
+        const label = place ? `${verb} to ${place}` : verb;
         return (
           <Tooltip
             key={direction}

@@ -116,6 +116,7 @@ export interface AddChatCardOptions {
   /** Pick up the task's most recent chat rather than starting a new one. */
   resumeLatest?: boolean;
   initialUiState?: SnapshotTerminalUi;
+  task?: TaskWithWorkspace | null;
   /** Show a stored chat's transcript, and start its agent only once the card is on screen. */
   dormant?: boolean;
 }
@@ -177,7 +178,8 @@ export async function addChatCard(projectPath: string, options: AddChatCardOptio
   if (options.dormant && !stored) return false;
   const opening = await projectTaskOpening(projectPath);
   let task: TaskWithWorkspace | null = null;
-  if (options.taskId != null) task = await window.api.task.getByNumber(projectPath, options.taskId);
+  if (options.task !== undefined) task = options.task;
+  else if (options.taskId != null) task = await window.api.task.getByNumber(projectPath, options.taskId);
 
   let id = options.id;
   let agent = options.agent ?? taskChatAgent(opening, await loadChatSettings());
@@ -221,7 +223,6 @@ export async function addChatCard(projectPath: string, options: AddChatCardOptio
     options.replaceLoadingId,
   );
   term.bindChat(id);
-  void term.refreshGitStatus();
   if (options.initialUiState) await applyInitialUiState(term, options.initialUiState);
 
   const start = async (eager: boolean): Promise<boolean> => {

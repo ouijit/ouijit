@@ -20,6 +20,7 @@ import {
   type TerminalNode as TerminalNodeType,
 } from '../../stores/canvasStore';
 import { useTerminalStore } from '../../stores/terminalStore';
+import { useDisplayFields } from '../../stores/terminalSelectors';
 import { setStackPositions } from '../terminal/stackPositions';
 import { TerminalNode } from './TerminalNode';
 import { terminalInstances } from '../terminal/terminalRegistry';
@@ -85,6 +86,9 @@ interface TerminalCanvasProps {
   projectPath: string;
 }
 
+const NO_TERMINALS: string[] = [];
+const TASK_ID = ['taskId'] as const;
+
 function TerminalCanvasInner({ projectPath }: TerminalCanvasProps) {
   const project = useCanvasStore((s) => s.canvasByProject[projectPath]);
   const nodes = project?.nodes ?? EMPTY_NODES;
@@ -92,8 +96,8 @@ function TerminalCanvasInner({ projectPath }: TerminalCanvasProps) {
   const viewport = project?.viewport;
   const gridSnap = project?.gridSnap ?? false;
 
-  const displayStates = useTerminalStore((s) => s.displayStates);
   const projectTerminals = useTerminalStore((s) => s.terminalsByProject[projectPath]);
+  const displayStates = useDisplayFields(projectTerminals ?? NO_TERMINALS, TASK_ID);
   useEffect(() => {
     setStackPositions(projectTerminals ?? []);
     return () => setStackPositions([]);

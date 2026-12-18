@@ -92,7 +92,13 @@ export interface PaletteInput {
   projects: Project[];
   activeProjectPath: string | null;
   terminalsByProject: Record<string, string[]>;
-  displayStates: Record<string, TerminalDisplayState>;
+  displayStates: Record<
+    string,
+    Pick<
+      TerminalDisplayState,
+      'isLoading' | 'label' | 'taskId' | 'tags' | 'worktreeBranch' | 'exited' | 'status' | 'sandboxProvider'
+    >
+  >;
   sessions: ActiveSession[];
   taskCacheByProject: Record<string, TaskWithWorkspace[]>;
   /**

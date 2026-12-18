@@ -76,6 +76,8 @@ interface TerminalStoreActions {
     initial: Partial<TerminalDisplayState>,
     options?: { background?: boolean },
   ) => void;
+  /** Enters them all at the front of the order, in the order given. */
+  addTerminals: (terminals: { projectPath: string; ptyId: string; initial: Partial<TerminalDisplayState> }[]) => void;
   removeTerminal: (ptyId: string) => void;
   updateDisplay: (ptyId: string, patch: Partial<TerminalDisplayState>) => void;
   /**
@@ -87,8 +89,11 @@ interface TerminalStoreActions {
   rekeyTerminal: (oldPtyId: string, newPtyId: string) => void;
   /** Bring a terminal to the front. False if it is not registered. */
   activate: (ptyId: string) => boolean;
-  /** Put these terminals back in this order, in the places they already hold. */
-  restoreOrder: (ptyIds: string[]) => void;
+  /**
+   * Put these terminals back in this order, in the places they already hold;
+   * and, given `listed`, each project's list too.
+   */
+  restoreOrder: (ptyIds: string[], listed?: string[]) => void;
   clearProject: (projectPath: string) => void;
   setViewedStack: (stack: string | null) => void;
   setWindowFocused: (focused: boolean) => void;
@@ -105,6 +110,15 @@ function insertBackground(
   const front = order.findIndex((id) => displayStates[id]?.projectPath === projectPath);
   const at = front >= 0 ? front + 1 : Math.min(1, order.length);
   return [...order.slice(0, at), ptyId, ...order.slice(at)];
+}
+
+/** `list` with the members of `ids` it holds put into the order `ids` gives them. */
+function inPlaces(list: string[], ids: string[]): string[] {
+  const present = new Set(list);
+  const wanted = [...new Set(ids.filter((id) => present.has(id)))];
+  const wantedSet = new Set(wanted);
+  let next = 0;
+  return list.map((id) => (wantedSet.has(id) ? wanted[next++] : id));
 }
 
 export const useTerminalStore = create<TerminalStore>()((set, get) => ({
@@ -136,6 +150,35 @@ export const useTerminalStore = create<TerminalStore>()((set, get) => ({
         [projectPath]: [...projectTerminals.filter((id) => id !== ptyId), ptyId],
       },
       order: options?.background ? insertBackground(rest, state.displayStates, projectPath, ptyId) : [ptyId, ...rest],
+    });
+  },
+
+  addTerminals: (terminals) => {
+    const state = get();
+    const now = Date.now();
+    const adding = new Set(terminals.map((t) => t.ptyId));
+    const displayStates = { ...state.displayStates };
+    const terminalsByProject = { ...state.terminalsByProject };
+    const listed = new Set<string>();
+    for (const { projectPath, ptyId, initial } of terminals) {
+      displayStates[ptyId] = {
+        ...DEFAULT_DISPLAY_STATE,
+        ptyId,
+        projectPath,
+        statusSince: now,
+        lastViewedAt: now,
+        ...initial,
+      };
+      if (!listed.has(projectPath)) {
+        listed.add(projectPath);
+        terminalsByProject[projectPath] = (terminalsByProject[projectPath] ?? []).filter((id) => !adding.has(id));
+      }
+      terminalsByProject[projectPath].push(ptyId);
+    }
+    set({
+      displayStates,
+      terminalsByProject,
+      order: [...adding, ...state.order.filter((id) => !adding.has(id))],
     });
   },
 
@@ -193,12 +236,20 @@ export const useTerminalStore = create<TerminalStore>()((set, get) => ({
     return true;
   },
 
-  restoreOrder: (ptyIds) => {
-    const order = get().order;
-    const wanted = ptyIds.filter((id, i) => order.includes(id) && ptyIds.indexOf(id) === i);
-    const wantedSet = new Set(wanted);
-    let next = 0;
-    set({ order: order.map((id) => (wantedSet.has(id) ? wanted[next++] : id)) });
+  restoreOrder: (ptyIds, listed) => {
+    const { order, terminalsByProject, displayStates } = get();
+    if (!listed) return set({ order: inPlaces(order, ptyIds) });
+    const byProject = new Map<string, string[]>();
+    for (const id of listed) {
+      const path = displayStates[id]?.projectPath;
+      if (!path) continue;
+      const ids = byProject.get(path);
+      if (ids) ids.push(id);
+      else byProject.set(path, [id]);
+    }
+    const lists = { ...terminalsByProject };
+    for (const [path, ids] of byProject) lists[path] = inPlaces(lists[path] ?? [], ids);
+    set({ order: inPlaces(order, ptyIds), terminalsByProject: lists });
   },
 
   clearProject: (projectPath) => {

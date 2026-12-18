@@ -1,33 +1,88 @@
-import { describe, test, expect, beforeEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { Profiler } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ResumeBanner } from '../../components/ResumeBanner';
-import { SNAPSHOT_KEY } from '../../types';
-
-import { restoreSession, returnToLastAppView } from '../../components/terminal/sessionRestore';
+import { Sidebar } from '../../components/SidebarReact';
+import { MainView } from '../../components/MainView';
+import { listRestorable, restoreSession, returnToLastAppView } from '../../components/terminal/sessionRestore';
+import { terminalInstances } from '../../components/terminal/terminalRegistry';
+import { gatherSnapshot } from '../../components/terminal/sessionSnapshot';
+import { NO_CAPABILITIES, type ChatSnapshot } from '../../chat/model';
 import { useHomeChatStore } from '../../stores/homeChatStore';
-import { addProjectTerminal } from '../../components/terminal/terminalActions';
 import { useAppStore } from '../../stores/appStore';
-import { stackFrom, useTerminalStore } from '../../stores/terminalStore';
-import type { LastSessionSnapshot, Project, SnapshotTerminal } from '../../types';
-import type { RestorableEntry } from '../../components/terminal/sessionRestore';
+import { useCanvasStore } from '../../stores/canvasStore';
+import { stackFrom, stackMembers, useTerminalStore } from '../../stores/terminalStore';
+import { SNAPSHOT_KEY } from '../../types';
+import type { LastSessionSnapshot, Project, SnapshotTerminal, TaskWithWorkspace } from '../../types';
 
-vi.mock('electron-log/renderer', () => ({
-  default: { scope: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) },
-}));
-
-// restoreSession only needs addProjectTerminal as a spy and the snapshot-save
-// suspend/resume hooks as no-ops — both pull xterm in for real otherwise.
-vi.mock('../../components/terminal/terminalActions', () => ({
-  addProjectTerminal: vi.fn().mockResolvedValue(true),
-}));
-vi.mock('../../components/terminal/sessionSnapshot', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../components/terminal/sessionSnapshot')>()),
-  suspendSnapshotSaves: vi.fn(),
-  resumeSnapshotSaves: vi.fn(),
-}));
+// xterm cannot construct under jsdom. The stand-in starts its shell through the API stub, so spawns are counted there.
+vi.mock('../../components/terminal/terminalReact', async (importActual) => {
+  const actual = await importActual<typeof import('../../components/terminal/terminalReact')>();
+  const { terminalInstances } = await vi.importActual<typeof import('../../components/terminal/terminalRegistry')>(
+    '../../components/terminal/terminalRegistry',
+  );
+  class FakeTerminal {
+    ptyId: string;
+    projectPath: string;
+    label: string;
+    taskId: number | null;
+    surface = 'terminal';
+    xterm = { cols: 80, rows: 24, focus() {} };
+    panels = [];
+    activePanelId = null;
+    panelFullWidth = true;
+    panelSplitRatio = 0.5;
+    diffPanelOpen = false;
+    gitFileStatus = null;
+    runnerChildren = new Map();
+    askRuns = new Map();
+    isRunner = false;
+    tags: string[] = [];
+    constructor(opts: Record<string, unknown>) {
+      Object.assign(this, opts);
+      this.ptyId = opts.ptyId as string;
+      this.projectPath = opts.projectPath as string;
+      this.label = opts.label as string;
+      this.taskId = (opts.taskId as number | null) ?? null;
+    }
+    async spawnPty(options: { ptyId: string }) {
+      const result = await window.api.pty.spawn(options as never);
+      return result.success ? options.ptyId : null;
+    }
+    openTerminal() {}
+    getViewportElement = () => document.createElement('div');
+    getActivePanel = () => null;
+    focus() {}
+    fit() {}
+    reattach() {}
+    detach() {}
+    refreshGitStatus() {}
+    bindChat(id: string) {
+      this.ptyId = id;
+      terminalInstances.set(id, this);
+    }
+    setAgentStatus() {}
+    setProjectNameGetter() {}
+    setTags(tags: string[]) {
+      this.tags = tags;
+    }
+    syncPanels() {}
+    pushDisplayState(patch: Record<string, unknown>) {
+      useTerminalStore.getState().updateDisplay(this.ptyId, patch);
+    }
+    dispose() {
+      terminalInstances.delete(this.ptyId);
+    }
+  }
+  return { ...actual, OuijitTerminal: FakeTerminal };
+});
 
 const PROJECT = '/project';
-const project: Project = { path: PROJECT, name: 'Project' } as Project;
+const OTHER = '/other';
+const projects = [
+  { path: PROJECT, name: 'Project' },
+  { path: OTHER, name: 'Other' },
+] as Project[];
 
 function snapTerminal(over: Partial<SnapshotTerminal>): SnapshotTerminal {
   return {
@@ -36,128 +91,236 @@ function snapTerminal(over: Partial<SnapshotTerminal>): SnapshotTerminal {
     taskNumber: null,
     worktreePath: null,
     worktreeBranch: null,
-    sandboxed: false,
     label: null,
     ordinalInProject: 0,
     isActiveInProject: false,
-    ui: { planPath: null, browser: null, runner: null },
+    ui: { panels: [] },
     ...over,
   };
 }
 
-function entry(over: Partial<RestorableEntry> & { source: SnapshotTerminal }): RestorableEntry {
+function task(taskNumber: number, over: Partial<TaskWithWorkspace> = {}): TaskWithWorkspace {
   return {
-    project,
-    taskNumber: over.source.taskNumber,
-    taskName: null,
-    taskStatus: null,
-    label: over.source.label,
-    ordinalInProject: over.source.ordinalInProject,
+    taskNumber,
+    name: `Task ${taskNumber}`,
+    status: 'in_progress',
+    createdAt: '2026-12-01T00:00:00Z',
     ...over,
-  };
+  } as TaskWithWorkspace;
 }
+
+function serveTasks(byProject: Record<string, TaskWithWorkspace[]>) {
+  vi.mocked(window.api.task.getAll).mockImplementation(async (path) => byProject[path] ?? []);
+}
+
+function countApiCalls(): Map<string, number> {
+  const counts = new Map<string, number>();
+  const walk = (node: Record<string, unknown>, prefix: string) => {
+    for (const [key, value] of Object.entries(node)) {
+      const name = prefix ? `${prefix}.${key}` : key;
+      if (vi.isMockFunction(value)) {
+        const real = value.getMockImplementation();
+        value.mockImplementation((...args: unknown[]) => {
+          counts.set(name, (counts.get(name) ?? 0) + 1);
+          return real?.(...args);
+        });
+      } else if (value && typeof value === 'object') walk(value as Record<string, unknown>, name);
+    }
+  };
+  walk(window.api as unknown as Record<string, unknown>, '');
+  return counts;
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  terminalInstances.clear();
   useTerminalStore.setState(useTerminalStore.getInitialState(), true);
-  useAppStore.setState({ projects: [project, { path: '/other', name: 'Other' }], viewByProject: {} });
+  useCanvasStore.setState(useCanvasStore.getInitialState(), true);
+  useAppStore.setState({ projects, viewByProject: {} });
   useAppStore.getState().select({ kind: 'none' });
+  useHomeChatStore.setState({ enabled: false });
+  vi.mocked(window.api.pty.spawn).mockImplementation(async (options) => ({ success: true, ptyId: options.ptyId }));
 });
 
-describe('restoreSession', () => {
-  test('spawns from the back of the recency order, so the front terminal ends up in front, with its label', async () => {
-    const a = snapTerminal({ ptyId: 'a', label: 'Build', ordinalInProject: 0, recencyRank: 1 });
-    const b = snapTerminal({
+describe('restoring a session', () => {
+  test('brings back what is left in its order and its listing, under new ids its views follow, as plain shells, then Chat if it was on screen', async () => {
+    serveTasks({ [PROJECT]: [task(7), task(8, { status: 'done' })] });
+    const shell = snapTerminal({ ptyId: 'a', label: 'Build', ordinalInProject: 2, recencyRank: 1 });
+    const renamedTask = snapTerminal({
       ptyId: 'b',
       label: 'My Renamed Tab',
       taskNumber: 7,
-      ordinalInProject: 1,
-      isActiveInProject: true,
+      worktreePath: '/wt/7',
+      worktreeBranch: 't-7',
+      ordinalInProject: 0,
       recencyRank: 0,
     });
-    const c = snapTerminal({ ptyId: 'c', label: 'Other', projectPath: '/other', recencyRank: 2 });
-    const snapshot: LastSessionSnapshot = {
-      version: 1,
-      capturedAt: new Date().toISOString(),
-      activeProjectPath: null,
-      terminals: [a, b, c],
-    };
-
-    await restoreSession(snapshot, [entry({ source: a }), entry({ source: b }), entry({ source: c })]);
-
-    const calls = vi.mocked(addProjectTerminal).mock.calls;
-    expect(calls.map((call) => call[2]?.label)).toEqual(['Other', 'Build', 'My Renamed Tab']);
-    expect(calls[2][2]).toMatchObject({ taskId: 7, skipAutoHook: true });
-    expect(calls.every((call) => !call[2]?.background)).toBe(true);
-  });
-
-  test('a terminal that was never renamed restores without a label override', async () => {
-    const a = snapTerminal({ ptyId: 'a', label: null, taskNumber: 3, ordinalInProject: 0, isActiveInProject: true });
-    const snapshot: LastSessionSnapshot = {
-      version: 1,
-      capturedAt: new Date().toISOString(),
-      activeProjectPath: null,
-      terminals: [a],
-    };
-
-    await restoreSession(snapshot, [entry({ source: a })]);
-
-    expect(vi.mocked(addProjectTerminal).mock.calls[0][2]).toMatchObject({ label: undefined, taskId: 3 });
-  });
-
-  test('each project goes back to its board or stack, with the terminals in it under the ids they came back with, and Chat if it was on screen', async () => {
-    vi.mocked(addProjectTerminal).mockImplementation(async (projectPath, _run, options) => {
-      useTerminalStore
-        .getState()
-        .addTerminal(projectPath, `new-${options?.label}`, { taskId: options?.taskId ?? null });
-      return true;
+    const taskChat = snapTerminal({
+      ptyId: 'chat-7',
+      label: 'Plan',
+      taskNumber: 7,
+      surface: 'chat',
+      chatAgent: 'claude',
+      ordinalInProject: 1,
+      recencyRank: 3,
     });
-    const shell = snapTerminal({ ptyId: 'a', label: 'Build', recencyRank: 1 });
-    const task = snapTerminal({ ptyId: 'b', label: 'Ship', taskNumber: 7, recencyRank: 0 });
-    const closed = snapTerminal({ ptyId: 'c', label: 'Gone', projectPath: '/other', recencyRank: 2 });
+    const stored = {
+      info: { id: 'chat-7', role: 'card', label: 'Plan', agent: 'claude', projectPath: PROJECT, taskId: 7 },
+      nodes: [],
+      seq: 0,
+    } as unknown as ChatSnapshot;
+    stored.info.capabilities = NO_CAPABILITIES;
+    vi.mocked(window.api.chat.snapshot).mockImplementation(async (id) => (id === 'chat-7' ? stored : null));
+    const other = snapTerminal({ ptyId: 'c', projectPath: OTHER, recencyRank: 2 });
+    const done = snapTerminal({ ptyId: 'd', taskNumber: 8, recencyRank: 4 });
+    const missing = snapTerminal({ ptyId: 'e', taskNumber: 9, recencyRank: 5 });
+    const gone = snapTerminal({ ptyId: 'f', projectPath: '/gone', recencyRank: 6 });
     const snapshot: LastSessionSnapshot = {
       version: 1,
       capturedAt: new Date().toISOString(),
       activeProjectPath: PROJECT,
-      terminals: [shell, task, closed],
+      terminals: [shell, renamedTask, taskChat, other, done, missing, gone],
       views: {
         [PROJECT]: { stack: stackFrom(['shell:a', `task:7:${PROJECT}`]) },
-        '/other': { page: 'board' },
-        '/gone': { stack: 'shell:c' },
+        [OTHER]: { page: 'board' },
+        '/gone': { stack: 'shell:f' },
       },
     };
 
-    await restoreSession(snapshot, [entry({ source: shell }), entry({ source: task })]);
+    const entries = await listRestorable(snapshot);
+    expect(entries.map((e) => e.source.ptyId)).toEqual(['a', 'b', 'chat-7', 'c']);
+    expect(entries[1].task?.name).toBe('Task 7');
+    await (
+      await restoreSession(snapshot, entries)
+    ).shellsStarted;
 
+    const { order, displayStates, terminalsByProject } = useTerminalStore.getState();
+    const labels = (ids: string[]) => ids.map((id) => displayStates[id].label);
+    expect(labels(order)).toEqual(['My Renamed Tab', 'Build', 'Shell', 'Plan']);
+    expect(labels(terminalsByProject[PROJECT])).toEqual(['My Renamed Tab', 'Plan', 'Build']);
+    expect(
+      gatherSnapshot()
+        .terminals.filter((t) => t.projectPath === PROJECT)
+        .map((t) => [t.label, t.ordinalInProject]),
+    ).toEqual([
+      ['My Renamed Tab', 0],
+      ['Build', 2],
+      ['Plan', 1],
+    ]);
+    expect(order.some((id) => ['a', 'b', 'c'].includes(id))).toBe(false);
+    expect(displayStates[order[0]].taskId).toBe(7);
+    expect(window.api.chat.start).not.toHaveBeenCalled();
+    const spawns = vi.mocked(window.api.pty.spawn).mock.calls.map(([options]) => options);
+    const taskSpawn = spawns.find((s) => s.taskId === 7);
+    expect(taskSpawn).toMatchObject({ cwd: '/wt/7', worktreePath: '/wt/7' });
+    expect(taskSpawn?.command).toBeUndefined();
     expect(useAppStore.getState().selection).toEqual({
       kind: 'terminal',
       projectPath: PROJECT,
-      stack: stackFrom(['shell:new-Build', `task:7:${PROJECT}`]),
+      stack: stackFrom([`shell:${order[1]}`, `task:7:${PROJECT}`]),
     });
-    expect(useAppStore.getState().projectView('/other')).toEqual({
-      kind: 'page',
-      projectPath: '/other',
-      page: 'board',
-    });
+    expect(useAppStore.getState().projectView(OTHER)).toEqual({ kind: 'page', projectPath: OTHER, page: 'board' });
     expect(useAppStore.getState().projectView('/gone')).toBeNull();
 
-    // Quit on Chat, it comes back to Chat, with the projects' views still put back behind it; with Chat off, it can't.
+    // Quit on Chat, it comes back to Chat, with the projects' views put back behind it; dismissing goes back to it too.
     vi.mocked(window.api.globalSettings.get).mockImplementation(async (key: string) =>
       key === 'lastActiveView' ? JSON.stringify({ type: 'chat' }) : undefined,
     );
     useHomeChatStore.getState().setEnabled(true);
     useAppStore.getState().select({ kind: 'none' });
-    await restoreSession(snapshot, [entry({ source: shell }), entry({ source: task })]);
+    await restoreSession(snapshot, entries);
     expect(useAppStore.getState().selection).toEqual({ kind: 'chat' });
     expect(useAppStore.getState().projectView(PROJECT)).toMatchObject({ kind: 'terminal' });
-    useHomeChatStore.getState().setEnabled(false);
-    await restoreSession(snapshot, [entry({ source: shell }), entry({ source: task })]);
-    expect(useAppStore.getState().selection).toMatchObject({ kind: 'terminal', projectPath: PROJECT });
-    // Dismissing the banner goes back to it too.
-    useHomeChatStore.getState().setEnabled(true);
     useAppStore.getState().select({ kind: 'none' });
     await returnToLastAppView();
     expect(useAppStore.getState().selection).toEqual({ kind: 'chat' });
+  });
+
+  describe('at any size', () => {
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const actEnvironment = scope.IS_REACT_ACT_ENVIRONMENT;
+    // React's own scheduler, so each store update renders when it would in the app rather than all at once at the end of an act().
+    beforeEach(() => void (scope.IS_REACT_ACT_ENVIRONMENT = false));
+    afterEach(() => void (scope.IS_REACT_ACT_ENVIRONMENT = actEnvironment));
+
+    async function restoreTasks(n: number) {
+      terminalInstances.clear();
+      useTerminalStore.setState(useTerminalStore.getInitialState(), true);
+      useAppStore.setState({ viewByProject: {} });
+      useAppStore.getState().select({ kind: 'none' });
+      const tasks: Record<string, TaskWithWorkspace[]> = { [PROJECT]: [], [OTHER]: [] };
+      const terminals = Array.from({ length: n }, (_, i) => {
+        const projectPath = i % 2 ? OTHER : PROJECT;
+        tasks[projectPath].push(task(i + 1));
+        return snapTerminal({
+          ptyId: `old-${i}`,
+          projectPath,
+          taskNumber: i + 1,
+          worktreePath: `/wt/${i}`,
+          recencyRank: i,
+        });
+      });
+      serveTasks(tasks);
+      const snapshot: LastSessionSnapshot = {
+        version: 1,
+        capturedAt: new Date().toISOString(),
+        activeProjectPath: PROJECT,
+        terminals,
+      };
+
+      let commits = 0;
+      const view = render(
+        <Profiler id="app" onRender={() => commits++}>
+          <Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />
+          <MainView />
+        </Profiler>,
+      );
+      await settle();
+      const api = countApiCalls();
+      const before = commits;
+      await (
+        await restoreSession(snapshot, await listRestorable(snapshot))
+      ).shellsStarted;
+      await settle();
+      const restoreCommits = commits - before;
+
+      const state = useTerminalStore.getState();
+      const selection = useAppStore.getState().selection;
+      const shown = new Set(selection.kind === 'terminal' ? stackMembers(state, selection.stack) : []);
+
+      // Git status is drawn only on a card, so a terminal off screen getting its status renders nothing.
+      const settled = commits;
+      for (const id of state.order.filter((id) => !shown.has(id))) {
+        useTerminalStore.getState().updateDisplay(id, { gitFileStatus: { files: [] } as never });
+      }
+      await settle();
+      const unseenCommits = commits - settled;
+      const onScreen = shown.size;
+      view.unmount();
+      return { api: new Map(api), restoreCommits, unseenCommits, onScreen, restored: state.order.length };
+    }
+
+    test('one task lookup and PR sweep per project, a shell per terminal, git status only for what is on screen, and renders that do not grow with it', async () => {
+      const small = await restoreTasks(10);
+      const large = await restoreTasks(50);
+
+      for (const [run, n] of [
+        [small, 10],
+        [large, 50],
+      ] as const) {
+        expect(run.restored).toBe(n);
+        expect(run.api.get('task.getAll')).toBe(small.api.get('task.getAll'));
+        expect(run.api.get('task.getByNumber')).toBeUndefined();
+        expect(run.api.get('github.detectProjectPrs')).toBe(2);
+        expect(run.api.get('github.detectTaskPr')).toBeUndefined();
+        expect(run.api.get('pty.spawn')).toBe(n);
+        expect(run.api.get('getGitFileStatus') ?? 0).toBeLessThanOrEqual(run.onScreen);
+        expect(run.unseenCommits).toBe(0);
+      }
+      expect(large.restoreCommits).toBeLessThanOrEqual(small.restoreCommits);
+    });
   });
 });
 
@@ -191,6 +354,6 @@ describe('the resume banner', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
     await waitFor(() => expect(useAppStore.getState().selection).toEqual({ kind: 'chat' }));
-    expect(addProjectTerminal).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(window.api.pty.spawn).toHaveBeenCalledTimes(1));
   });
 });
