@@ -409,10 +409,8 @@ async function runUpdatedApp(installed, chats, pin) {
   if (pinned !== installed) fail(`a Dock pin made before the update finds ${pinned ?? 'nothing'}`);
   execFileSync('codesign', ['--verify', '--deep', '--strict', installed]);
   const info = plistOf(path.join(installed, 'Contents', 'Info.plist'));
-  const shown = [info.CFBundleName, info.CFBundleDisplayName ?? info.CFBundleName];
+  const shown = [info.CFBundleName, info.CFBundleDisplayName ?? info.CFBundleName, info.CFBundleExecutable];
   if (shown.some((name) => name !== 'Ouijit')) fail(`it shows as ${shown.join(', ')}`);
-  if (['ouijit', 'Ouijit'].includes(info.CFBundleExecutable))
-    fail(`its executable is named ${info.CFBundleExecutable}, so Squirrel would rename the bundle at the next update`);
   if (info.CFBundleIdentifier !== 'com.electron.ouijit') fail(`its bundle id is ${info.CFBundleIdentifier}`);
 }
 

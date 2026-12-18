@@ -13,7 +13,6 @@ import { resolveSigningIdentity, notarizeAllowingUnstapled, notarizeDMGs } from 
 import { buildOuidPayload, SERVER_APP, SERVER_ENTITLEMENTS, SERVER_HOLDER } from './scripts/build-ouid-payload.mjs';
 
 const dmgSigningIdentity = resolveSigningIdentity();
-const MAC_EXECUTABLE = 'ouijit-app';
 
 // A build with its own bundle ids and name, to test beside an installed Ouijit.
 // OUIJIT_UPDATE_CHECK=1 makes one for scripts/check-update-install.mjs: its own ids, the shipped bundle and
@@ -47,10 +46,9 @@ const config: ForgeConfig = {
     // The bundle and what macOS shows. The runtime name stays the package's, since userData and Electron's
     // safeStorage Keychain item are named after it.
     name: process.platform === 'darwin' && (!testHome || updateCheck) ? 'Ouijit' : appName,
-    // Squirrel.Mac installs an update under the update's bundle name whenever the installed app's executable
-    // is named as its bundle is, which moves the app out from under its Dock pin. Named unlike any bundle, an
-    // installed Ouijit.app or ouijit.app keeps its name.
-    executableName: process.platform === 'darwin' ? MAC_EXECUTABLE : undefined,
+    // The executable takes this name too, and on macOS it has to stay the bundle's. Where the running app's
+    // executable is named as its bundle, Squirrel.Mac's ShipIt installs an update at <update's executable>.app
+    // and relaunches through the ShipIt at the old path, which is then gone; the same name keeps the path.
     appBundleId,
     // Disabled ASAR because native modules don't load reliably from archives.
     // Node's native module loader expects .node files on the real filesystem.
