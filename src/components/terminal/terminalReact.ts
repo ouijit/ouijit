@@ -608,7 +608,11 @@ export class OuijitTerminal implements RegisteredTerminal {
   }
 
   private becomeReady(): void {
-    if (!this.setStatus('ready')) return;
+    if (this.setStatus('ready')) this.announceReady();
+  }
+
+  /** The sound and notification for a turn that just ended. */
+  announceReady(): void {
     const project = this.getProjectName?.() ?? 'Ouijit';
     const remote = machineHostOf(this.projectPath)
       ? `${machineNameOf(this.projectPath, useMachineStore.getState().machines)} / ${project} / ${this.label}`

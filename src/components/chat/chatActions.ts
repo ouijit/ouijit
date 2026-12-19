@@ -55,13 +55,34 @@ function cardStatus(status: ChatSessionStatus): 'thinking' | 'ready' | 'error' |
   }
 }
 
-function forwardLabel(id: string, event: SequencedChatEvent): void {
-  const label = event.event.type === 'session' ? event.event.patch.label : undefined;
+function cardStatusOf(info: ChatSessionInfo): 'thinking' | 'ready' | 'error' | null {
+  return stillWorking(info) ? 'thinking' : cardStatus(info.status);
+}
+
+/** The last event each chat sounded for, so the same turn end delivered twice sounds once. */
+const sounded = new Map<string, number>();
+
+/**
+ * Only a live event sounds: a snapshot, a resync's replay or a reconnect sets
+ * the card's status through the store, quietly, since what it reports already
+ * happened.
+ */
+function forwardEvent(id: string, event: SequencedChatEvent, before: ChatSessionInfo | undefined): void {
   const instance = terminalInstances.get(id);
-  if (label && instance?.surface === 'chat' && instance.label !== label) {
+  if (instance?.surface !== 'chat' || event.event.type !== 'session') return;
+  const { label } = event.event.patch;
+  if (label && instance.label !== label) {
     instance.label = label;
     useTerminalStore.getState().updateDisplay(id, { label });
   }
+  const after = useChatStore.getState().sessions[id]?.info;
+  if (!before || !after || after === before) return;
+  // Waiting on an approval is never quiet: it may be the user it waits on.
+  const quiet = after.quiet === true && after.status === 'idle';
+  if (quiet || cardStatusOf(after) !== 'ready' || cardStatusOf(before) === 'ready') return;
+  if (sounded.get(id) === event.seq) return;
+  sounded.set(id, event.seq);
+  instance.announceReady();
 }
 
 /**
@@ -75,17 +96,15 @@ function followSessionStatus(): void {
     for (const [id, { info }] of Object.entries(state.sessions)) {
       if (info === prev.sessions[id]?.info) continue;
       const instance = terminalInstances.get(id);
-      const status = stillWorking(info) ? 'thinking' : cardStatus(info.status);
-      // Waiting on an approval is never quiet: it may be the user it waits on.
-      if (status && instance?.surface === 'chat')
-        instance.setAgentStatus(status, info.quiet === true && info.status === 'idle');
+      const status = cardStatusOf(info);
+      if (status && instance?.surface === 'chat') instance.setAgentStatus(status, true);
     }
   });
 }
 
 /** Start feeding chat events to the store and the cards. Call once at startup. */
 export function initChat(): void {
-  listenForChatEvents(forwardLabel);
+  listenForChatEvents(forwardEvent);
   followSessionStatus();
   listenForWantedChats();
   listenForHomeChat();
@@ -530,7 +549,7 @@ export async function reconnectChatSessions(scope?: ReconnectScope): Promise<voi
         /* background */ true,
       );
       for (const { term, live } of ordered) {
-        if (live) term.setAgentStatus('ready');
+        if (live) term.setAgentStatus('ready', true);
         else dormant.set(term.ptyId, () => startOnCard(term).catch(chatFailedToStart));
       }
       useChatStore.getState().know(ordered.map(({ info }) => info));

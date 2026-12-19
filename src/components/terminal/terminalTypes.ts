@@ -74,6 +74,7 @@ export interface RegisteredTerminal {
   getViewportElement(): HTMLDivElement;
   focus(): void;
   setAgentStatus(status: 'thinking' | 'ready' | 'error', quiet?: boolean): void;
+  announceReady(): void;
   pushDisplayState(patch: Record<string, unknown>): void;
   fit(): void;
   syncPtySize(): void;

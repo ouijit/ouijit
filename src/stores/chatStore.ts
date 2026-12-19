@@ -181,11 +181,14 @@ export function readTranscript(id: string): Promise<void> {
 let listening = false;
 
 /** Feed every chat event from the main process into the store. Once per window. */
-export function listenForChatEvents(onEvent?: (id: string, event: SequencedChatEvent) => void): void {
+export function listenForChatEvents(
+  onEvent?: (id: string, event: SequencedChatEvent, before: ChatSessionInfo | undefined) => void,
+): void {
   if (listening) return;
   listening = true;
   window.api.chat.onEvent((id, event) => {
+    const before = useChatStore.getState().sessions[id]?.info;
     useChatStore.getState().apply(id, event);
-    onEvent?.(id, event);
+    onEvent?.(id, event, before);
   });
 }
