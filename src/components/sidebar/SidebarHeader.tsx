@@ -61,7 +61,7 @@ export function SidebarHeader({
     <div
       ref={nodeRef}
       data-open={open || undefined}
-      className="flex flex-col data-[open]:mt-3 data-[open]:first:mt-0 [[data-open]+&]:mt-3"
+      className="flex flex-col data-[open]:mb-3 data-[open]:last:mb-0"
       style={style}
     >
       <div
