@@ -352,4 +352,39 @@ describe('ouijit chat open', () => {
     expect(refused).toMatchObject({ model: 'gpt-0', prompt: 'plan it' });
     expect(chatHost.snapshot(refused.id!)!.nodes.filter((node) => node.kind === 'user_message')).toEqual([]);
   });
+
+  test('on a task whose chat has nothing sent to it yet, sends it the prompt rather than opening a second, until that chat is under way or another agent is asked for', async () => {
+    vi.stubEnv('OUIJIT_API_TOKEN', issueToken(chat, 'host'));
+    await createTask(repo, 4, 'Watchers', {
+      status: 'in_progress',
+      branch: 'T-4',
+      worktreePath: path.join(repo, 'wt4'),
+    });
+    const empty = 'pty-started-empty';
+    await chatHost.start({ id: empty, agent: 'claude', projectPath: repo, cwd: repo, taskId: 4, eager: true });
+    const asked = (id: string) =>
+      chatHost.snapshot(id)!.nodes.flatMap((node) => (node.kind === 'user_message' ? [node.text] : []));
+
+    const before = opened.length;
+    expect(await ouijit('chat', 'open', '--task', '4')).toMatchObject({ sessionId: empty });
+    expect(await ouijit('chat', 'open', '--task', '4', '--prompt', 'mock the watchers')).toMatchObject({
+      sessionId: empty,
+    });
+    expect(opened).toHaveLength(before);
+    expect(asked(empty)).toEqual(['mock the watchers']);
+    expect(await ouijit('chat', 'following')).toContainEqual(expect.objectContaining({ task: 4 }));
+
+    // Under way, it is a chat of its own, and a new one is what was asked for.
+    await ouijit('chat', 'open', '--task', '4', '--prompt', 'a second look');
+    expect(opened).toHaveLength(before + 1);
+    expect(opened.at(-1)).toMatchObject({ taskNumber: 4, chat: { prompt: 'a second look' } });
+
+    const other = 'pty-other-empty';
+    await chatHost.start({ id: other, agent: 'claude', projectPath: repo, cwd: repo, taskId: 4, eager: true });
+    await ouijit('chat', 'open', '--task', '4', '--agent', 'codex', '--prompt', 'with codex');
+    expect(opened).toHaveLength(before + 2);
+    expect(asked(other)).toEqual([]);
+    await chatHost.stop(empty);
+    await chatHost.stop(other);
+  });
 });

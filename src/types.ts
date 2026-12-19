@@ -542,6 +542,7 @@ export interface ChatAPI {
   listCards(): Promise<CardSession[]>;
   since(id: string, seq: number): Promise<SequencedChatEvent[] | null>;
   latestForTask(projectPath: string, taskId: number): Promise<ChatSnapshot | null>;
+  emptyForTask(projectPath: string, taskId: number): Promise<ChatSessionInfo | null>;
   cardChats(projectPath: string): Promise<CardChatSummary[]>;
   prompt(
     id: string,

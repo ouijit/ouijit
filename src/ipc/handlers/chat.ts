@@ -53,6 +53,7 @@ export function registerChatHandlers(): void {
   );
   typedHandle('chat:since', (id, seq) => chatHost.since(id, seq));
   typedHandle('chat:latest-for-task', (projectPath, taskId) => chatHost.latestForTask(projectPath, taskId));
+  typedHandle('chat:empty-for-task', (projectPath, taskId) => chatHost.emptyTaskChat(projectPath, taskId));
   typedHandle('chat:card-chats', (projectPath) => chatHost.cardChats(projectPath));
   typedHandle('chat:prompt', async (id, input, delivery) => {
     const info = chatHost.snapshot(id)?.info;

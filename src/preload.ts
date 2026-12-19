@@ -214,6 +214,7 @@ contextBridge.exposeInMainWorld('api', {
     listCards: () => typedInvoke('chat:list-cards'),
     since: (id: string, seq: number) => typedInvoke('chat:since', id, seq),
     latestForTask: (projectPath: string, taskId: number) => typedInvoke('chat:latest-for-task', projectPath, taskId),
+    emptyForTask: (projectPath: string, taskId: number) => typedInvoke('chat:empty-for-task', projectPath, taskId),
     cardChats: (projectPath: string) => typedInvoke('chat:card-chats', projectPath),
     prompt: (
       id: string,

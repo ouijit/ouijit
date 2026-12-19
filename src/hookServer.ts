@@ -264,7 +264,7 @@ ouijit task create "<name>" --prompt "<text>" # set description at creation
 ouijit task start <number>                    # creates git worktree, sets in_progress; default: the start hook waits for the user
 ouijit task start <number> --branch <name>    # use a custom branch name for the worktree
 ouijit task start <number> --run-hook         # run the configured start hook immediately, no dialog
-ouijit task start <number> --skip-hook        # spawn the terminal but run no hook
+ouijit task start <number> --skip-hook        # spawn the terminal but run no hook; a chat task opens no chat until one is sent something
 ouijit task start <number> --hook-command "<cmd>"  # spawn the terminal running a one-off command instead of the configured hook
 ouijit task create-and-start "<name>"         # create + start in one step (accepts --prompt, --branch, and the same --run-hook / --skip-hook / --hook-command flags)
 ouijit task set-status <number> <status>      # status: todo | in_progress | in_review | done
@@ -375,7 +375,8 @@ ouijit tag clear [session-id]                 # remove all of them
 
 ## Chat Commands (a task card can run its agent as a chat instead of a terminal)
 ouijit chat list                              # → running chats [{id, agent, status, taskId, ...}]
-ouijit chat open --task <n> [--prompt "<first message>"]  # a new chat on a started task, behind what's on screen → {sessionId, ...}
+ouijit chat open --task <n> [--prompt "<first message>"]  # a chat on a started task, behind what's on screen → {sessionId, ...}
+                                              # the task's chat with nothing sent to it yet takes the prompt instead of a new one
 ouijit chat open [--prompt "<first message>"] # without --task, a chat on the project, in its sidebar as New chat opens one
                                               # --prompt - reads it from stdin; --model <id>; --agent claude|codex|pi|opencode|acp
                                               # and --sandbox host|nono|custom, omitted, as the task menu's New chat

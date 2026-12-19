@@ -512,6 +512,7 @@ export interface IpcInvokeContract {
   'chat:list-cards': { args: []; return: import('../chat/model').CardSession[] };
   'chat:since': { args: [id: string, seq: number]; return: SequencedChatEvent[] | null };
   'chat:latest-for-task': { args: [projectPath: string, taskId: number]; return: ChatSnapshot | null };
+  'chat:empty-for-task': { args: [projectPath: string, taskId: number]; return: ChatSessionInfo | null };
   'chat:card-chats': { args: [projectPath: string]; return: CardChatSummary[] };
   'chat:prompt': {
     args: [

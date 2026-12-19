@@ -504,6 +504,18 @@ async function openedSandbox(r: ParsedRequest, projectPath: string): Promise<{ s
   return { sandbox: (await resolveSandbox({ projectPath, placement: asked, caller })) ?? 'none' };
 }
 
+/** The task's chat with nothing sent to it yet, when one opened as asked would be just like it. */
+function emptyChatToReuse(r: ParsedRequest, projectPath: string, taskNumber: number): string | null {
+  const empty = chatHost.emptyTaskChat(projectPath, taskNumber);
+  if (!empty || empty.status === 'exited' || empty.status === 'error') return null;
+  if (r.auth.sandboxed && r.auth.forwarded) return null;
+  if (r.body.agent !== undefined && r.body.agent !== empty.agent) return null;
+  if (r.body.sandbox !== undefined) return null;
+  const caller = callerSandbox(r.auth);
+  if (caller && !sameSandbox(empty.sandbox, caller)) return null;
+  return empty.id;
+}
+
 /**
  * A chat whose agent has stopped picks up where it left off, as the same chat
  * on the same conversation, before it is sent anything: in its card where that
@@ -1744,6 +1756,21 @@ const routes: Route[] = [
         prompt = seeded.prompt;
       } else if (r.body.from !== undefined) {
         throw new HttpError(400, '--from carries on a chat of a task, so it needs --task');
+      }
+      const reused =
+        taskNumber !== undefined && r.body.from === undefined && emptyChatToReuse(r, projectPath, taskNumber);
+      if (reused) {
+        if (model) await chatHost.setModel(reused, model);
+        if (prompt) {
+          const sender = r.auth.ptyId && callerTerminal(r.auth.ptyId);
+          await chatHost.prompt(reused, {
+            text: prompt,
+            from: sender || undefined,
+            quiet: !!sender && chatHost.isLive(sender),
+          });
+        }
+        const session = listSessions().find((s) => s.ptyId === reused);
+        return session ? describeSession(session) : { sessionId: reused };
       }
       const opening = generateId('pty');
       if (r.auth.ptyId && chatHost.isLive(r.auth.ptyId)) chatHost.openedBy(opening, r.auth.ptyId);

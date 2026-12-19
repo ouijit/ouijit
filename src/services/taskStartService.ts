@@ -71,6 +71,11 @@ export interface BeginTransitionOptions {
   agent?: ChatAgentId;
   /** Its chat's model, chosen before its first message. */
   model?: string;
+  /**
+   * False where nothing waits to type into it: a chat task with no hook message, agent or model to start
+   * with then opens no chat, so the chat a caller opens next on the task is its only one.
+   */
+  emptyChat?: boolean;
 }
 
 /**
@@ -346,6 +351,8 @@ async function runTransition(projectPath: string, opts: BeginTransitionOptions, 
     if (transitioningToInProgress) {
       if (interactiveHookOffered && !hookResult) {
         taskStartLog.info('start hook cancelled — moving to in_progress without a terminal', { taskNumber });
+      } else if (opts.emptyChat === false && taskSurface === 'chat' && !hookResult && !agent && !model) {
+        taskStartLog.info('nothing to send its chat — moving to in_progress without opening one', { taskNumber });
       } else {
         await spawnTerminalForInProgress(
           projectPath,

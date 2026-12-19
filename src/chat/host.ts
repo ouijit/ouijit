@@ -180,6 +180,20 @@ export class ChatHost {
       });
   }
 
+  /** A running chat on the task with nothing sent to it yet. */
+  emptyTaskChat(projectPath: string, taskId: number): ChatSessionInfo | null {
+    return (
+      this.list().find(
+        (info) =>
+          info.role === 'card' &&
+          info.projectPath === projectPath &&
+          info.taskId === taskId &&
+          this.firstAsked(info.id) === null &&
+          this.unread(info.id).length === 0,
+      ) ?? null
+    );
+  }
+
   /** The most recent stored session of a task. */
   latestForTask(projectPath: string, taskId: number): ChatSnapshot | null {
     const [row] = getChatRepo().listForTask(projectPath, taskId);

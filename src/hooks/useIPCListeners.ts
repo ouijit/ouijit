@@ -111,6 +111,7 @@ async function spawnTerminalForCliStart(projectPath: string, start: CliStart): P
       task,
       ...hookOptions(control),
       background,
+      emptyChat: false,
     }),
   );
 }
@@ -130,7 +131,14 @@ async function runCliTransition(
     task,
     { ...transition, hookType: hookTypeForTransition(origStatus, newStatus) },
     (background, control) =>
-      beginTransition(projectPath, { origStatus, newStatus, task, ...hookOptions(control), background }),
+      beginTransition(projectPath, {
+        origStatus,
+        newStatus,
+        task,
+        ...hookOptions(control),
+        background,
+        emptyChat: false,
+      }),
   );
 }
 

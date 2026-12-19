@@ -232,9 +232,25 @@ export async function resumableChat(
   sandbox: SandboxPlacement | undefined,
 ): Promise<{ id: string; agent: ChatAgentId } | null> {
   const latest = await window.api.chat.latestForTask(projectPath, taskId);
+  return latest && runsIn(latest.info, projectPath, sandbox) ? { id: latest.info.id, agent: latest.info.agent } : null;
+}
+
+/** The task's running chat with nothing sent to it yet, where a new one would run. */
+export async function emptyTaskChat(
+  projectPath: string,
+  taskId: number,
+  sandbox: SandboxPlacement | undefined,
+): Promise<{ id: string; agent: ChatAgentId } | null> {
+  const empty = await window.api.chat.emptyForTask(projectPath, taskId);
+  return empty && runsIn(empty, projectPath, sandbox) ? { id: empty.id, agent: empty.agent } : null;
+}
+
+function runsIn(info: ChatSessionInfo, projectPath: string, sandbox: SandboxPlacement | undefined): boolean {
   const provider = placementProvider(sandbox);
-  const asked = typeof sandbox === 'object' ? sandbox : provider && { provider, settings: projectPath };
-  return latest && sameSandbox(latest.info.sandbox, asked) ? { id: latest.info.id, agent: latest.info.agent } : null;
+  return sameSandbox(
+    info.sandbox,
+    typeof sandbox === 'object' ? sandbox : provider && { provider, settings: projectPath },
+  );
 }
 
 /** Open a chat card. Resolves false when the agent could not be started at all. */

@@ -30,7 +30,7 @@ import { useExperimentalStore } from '../../stores/experimentalStore';
 import { machineHostOf, useMachineStore } from '../../stores/machineStore';
 import { machineNameOf, useUnavailable } from '../machines/machineState';
 import { useHomeChatStore } from '../../stores/homeChatStore';
-import { UNTITLED_CHAT } from '../../chat/preferences';
+import { UNTITLED_CHAT, titleFromMessage } from '../../chat/preferences';
 import { deleteHomeChat, openHomeChat } from '../chat/homeChatActions';
 import { useWaitingPlaces } from '../waiting/placement';
 import { LoneBubble, Tile } from './ChatBubble';
@@ -694,10 +694,10 @@ const TaskRows = memo(function TaskRows({
         <>
           {sessions &&
             group.ptyIds.map((ptyId) => (
-              <TerminalRow
+              <NestedSessionRow
                 key={ptyId}
                 ptyId={ptyId}
-                title={(d) => d.lastOscTitle || d.label}
+                taskTitle={taskTitle}
                 pad={sessionPad}
                 failedMark={false}
                 selected={onScreen.includes(ptyId)}
@@ -1094,6 +1094,26 @@ export function PinnedProjectChatRow({
         />
       )}
     </div>
+  );
+}
+
+/** One of a task's several sessions: a chat still named for its task goes by the first thing asked in it. */
+function NestedSessionRow({ taskTitle, ...props }: Omit<TerminalRowProps, 'title'> & { taskTitle: string }) {
+  const asked = useChatStore((s) => {
+    const first = s.sessions[props.ptyId]?.nodes?.find((node) => node.kind === 'user_message' && !node.wake);
+    return first?.kind === 'user_message' ? first.text : null;
+  });
+  return (
+    <TerminalRow
+      {...props}
+      title={(d) =>
+        d.surface === 'chat' && (!d.label || d.label === taskTitle)
+          ? asked
+            ? titleFromMessage(asked)
+            : UNTITLED_CHAT
+          : d.lastOscTitle || d.label
+      }
+    />
   );
 }
 

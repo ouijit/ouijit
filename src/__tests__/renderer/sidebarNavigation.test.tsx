@@ -18,6 +18,7 @@ import {
 } from '../../stores/terminalStore';
 import { useWaitingStore } from '../../stores/waitingStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
+import { useChatStore } from '../../stores/chatStore';
 import { loadChatSettings } from '../../services/chatSettings';
 import { NO_CAPABILITIES } from '../../chat/model';
 import type {
@@ -146,6 +147,24 @@ const row = (scope: HTMLElement, title: string) =>
 /** Unread and waiting rows say so in weight alone. */
 const bold = (scope: HTMLElement, title: string) =>
   within(row(scope, title)).getByText(title, { selector: 'span' }).style.fontWeight === '600';
+const chatInfo = (id: string) => ({
+  id,
+  role: 'card' as const,
+  label: 'Ship it',
+  agent: 'claude' as const,
+  agentSessionId: null,
+  projectPath: ALPHA.path,
+  cwd: '/wt/8',
+  worktreePath: '/wt/8',
+  sandbox: null,
+  taskId: null as number | null,
+  status: 'idle' as const,
+  capabilities: NO_CAPABILITIES,
+  models: [],
+  efforts: [],
+  modes: [],
+  commands: [],
+});
 const pinnedRowNow = (id: string) =>
   within(sidebar()).getByRole('group', { name: 'Pinned chats' }).querySelector<HTMLElement>(`[data-chat="${id}"]`)!;
 const pickView = async (name: string) => {
@@ -1115,6 +1134,41 @@ describe('the sidebar tree', () => {
     expect(within(section('Tags')).getByText(/No tags yet/)).toBeTruthy();
     expect(useUIStore.getState().sidebarView).toBe('tags');
     expect(window.api.globalSettings.set).toHaveBeenCalledWith('ui:sidebar-group', 'tags');
+  });
+
+  test("a task's several chats are named by what was first asked in each, not the task's name over again", async () => {
+    const first = await spawn(ALPHA.path, 8);
+    const second = await spawn(ALPHA.path, 8);
+    const third = await spawn(ALPHA.path, 8);
+    act(() => {
+      for (const id of [first, second, third]) {
+        useTerminalStore.getState().updateDisplay(id, { surface: 'chat', label: 'Ship it' });
+      }
+      useTerminalStore.getState().updateDisplay(third, { label: 'Release notes' });
+      const asked = (id: string, text: string) =>
+        useChatStore.getState().adopt({
+          info: { ...chatInfo(id), taskId: 8 },
+          nodes: [
+            {
+              id: `${id}-u`,
+              kind: 'user_message',
+              parentId: null,
+              createdAt: 0,
+              text,
+              attachments: [],
+              delivery: 'prompt',
+            },
+          ],
+          seq: 1,
+        });
+      asked(first, 'Fix the flaky upload test\nand then the docs');
+    });
+    render(<App />);
+    const projects = section('Projects');
+    expect(row(projects, 'Fix the flaky upload test')).toBeTruthy();
+    expect(row(projects, 'New chat')).toBeTruthy();
+    expect(row(projects, 'Release notes')).toBeTruthy();
+    expect(within(projects).getAllByText('Ship it', { selector: 'span' })).toHaveLength(1);
   });
 
   test('a chat with nothing sent to it is listed in no view until its first message names it', async () => {
