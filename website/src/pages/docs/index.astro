@@ -1,7 +1,7 @@
 ---
 import Docs from '../../layouts/Docs.astro';
 import '../../styles/pages/docs-index.css';
-import { DMG, DMG_INTEL, LINUX_DEB, LINUX_ZIP } from '../../components/site/downloads';
+import { DMG, DMG_INTEL, LINUX_DEB } from '../../components/site/downloads';
 ---
 <Docs slug="getting-started">
   <h1>Getting started</h1>
@@ -31,13 +31,23 @@ import { DMG, DMG_INTEL, LINUX_DEB, LINUX_ZIP } from '../../components/site/down
       <p>Open the DMG and drag <strong>Ouijit.app</strong> into Applications.</p>
     </div>
     <div class="docs-index-tabpanel" role="tabpanel" id="install-linux" aria-labelledby="install-tab-linux" data-label="Linux" hidden>
-      <p>On Debian or Ubuntu, install the package:</p>
+      <p>Install it for your user, on any distro and without <code>sudo</code>:</p>
+      <pre class="glass-bevel"><code>curl -fsSL https://ouijit.com/install.sh | sh</code></pre>
+      <p>
+        That puts Ouijit in your app menu and <code>ouijit</code> in <code>~/.local/bin</code>. Run it again to move
+        to the latest release.
+      </p>
+      <p>To install a particular version, set it in the command:</p>
+      <pre class="glass-bevel"><code>curl -fsSL https://ouijit.com/install.sh | OUIJIT_VERSION=X.Y.Z sh</code></pre>
+      <p>
+        This works for releases after 1.13.0. Ouijit still updates itself to the latest release unless you
+        <a href="#updates">turn updates off</a>.
+      </p>
+      <p>To remove it:</p>
+      <pre class="glass-bevel"><code>curl -fsSL https://ouijit.com/install.sh | sh -s -- --uninstall</code></pre>
+      <p>On Debian or Ubuntu you can install the package instead:</p>
       <pre class="glass-bevel"><code>curl -LO {LINUX_DEB}
 sudo apt install ./ouijit-linux-x64.deb</code></pre>
-      <p>Anywhere else, unzip the app into a folder and run it from there:</p>
-      <pre class="glass-bevel"><code>curl -LO {LINUX_ZIP}
-unzip ouijit-linux-x64.zip -d ~/.local/share
-~/.local/share/ouijit-linux-x64/ouijit</code></pre>
     </div>
   </div>
   <p>Open Ouijit and add a project. Its board walks you through a practice task.</p>
@@ -60,11 +70,12 @@ unzip ouijit-linux-x64.zip -d ~/.local/share
     map their ideas onto Ouijit's.
   </p>
 
-  <h2>Updates</h2>
+  <h2 id="updates">Updates</h2>
   <p>
     Ouijit checks for updates when it opens and every hour after. On macOS it downloads the update and offers to
-    restart. On Linux it links to the release. You can turn this off under
-    <strong>App Settings &rarr; General</strong>.
+    restart. On Linux, an install from the install script does the same, and any other links to the release.
+    You can turn this off under <strong>App Settings &rarr; General</strong>, and run the install script again
+    whenever you want the latest.
   </p>
 
   <h2>Missing tools</h2>

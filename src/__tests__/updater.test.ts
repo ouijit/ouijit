@@ -14,6 +14,7 @@ let isPackaged = false;
 vi.mock('electron', () => ({
   app: {
     getPath: () => '/tmp/test',
+    getAppPath: () => '/tmp/test/ouijit-linux-x64/resources/app',
     getName: () => 'ouijit',
     get isPackaged() {
       return isPackaged;

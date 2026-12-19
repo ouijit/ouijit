@@ -12,7 +12,7 @@ Download the latest release:
 
 - [macOS (Apple Silicon)](https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-arm64.dmg)
 - [macOS (Intel)](https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-x64.dmg)
-- [Linux (x64)](https://github.com/ouijit/ouijit/releases/latest/download/ouijit-linux-x64.zip)
+- Linux (x64): `curl -fsSL https://ouijit.com/install.sh | sh`, or the [.deb](https://github.com/ouijit/ouijit/releases/latest/download/ouijit-linux-x64.deb)
 
 Free and open source under AGPL-3.0. No account, no sign-in, no telemetry. Everything is stored locally in SQLite.
 
