@@ -84,7 +84,7 @@ export const DIM = 'color-mix(in srgb, var(--color-text-primary) 62%, transparen
 const FAINT = 'var(--color-text-tertiary)';
 
 /** Ticks often enough for "4m" to stay true. */
-function useNow(): number {
+export function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -585,11 +585,8 @@ const TaskRows = memo(function TaskRows({
   const at = group.key;
   const { projectPath, task } = group;
   const ownStack = stackOf({ ptyId: '', projectPath, taskId: group.taskId });
-  const projectName = useProjectName(projectPath);
-  const away = useUnavailable(projectPath);
   const fields = useDisplayFields(group.ptyIds, TASK_ROW_FIELDS);
   const displays = group.ptyIds.map((id) => fields[id]);
-  const wanting = useWanting(group.ptyIds);
   const sandboxProviders = useProjectConfig(projectPath)?.availableSandboxProviders ?? NO_BACKENDS;
   const github = useExperimentalStore((s) => s.flagsByProject[projectPath]?.github ?? false);
   const linear = useExperimentalStore((s) => s.flagsByProject[projectPath]?.linear ?? false);
@@ -602,7 +599,6 @@ const TaskRows = memo(function TaskRows({
   const lead = tiled ? <Tile projectPath={projectPath} chat={false} /> : undefined;
   const pad = tiled ? undefined : UNDER_HEADER;
   const sessionPad = tiled ? UNDER_HEADER : SESSION_UNDER_HEADER;
-  const where = whereFrom(projectName, projectPath);
 
   const menuItems = (ptyId: string | null, x: number, y: number): ContextMenuEntry[] => {
     const terminals = group.ptyIds.flatMap((id) => {
@@ -668,62 +664,34 @@ const TaskRows = memo(function TaskRows({
     };
 
   const single = group.ptyIds.length === 1;
-  const front = displays[0];
-  const thinking = displays.find((display) => display?.status === 'thinking');
-  const failed = failedMark && displays.some((display) => display?.status === 'error');
 
   return (
     <>
-      {!front && task ? (
-        <SidebarRow
-          lead={lead}
-          pad={pad}
+      {(task || displays[0]) && (
+        <ItemRow
+          projectPath={projectPath}
+          ptyIds={group.ptyIds}
           title={taskTitle}
-          tooltip={rowTooltip(taskTitle, where, 'No terminal open')}
-          bright={false}
-          faint
-          selected={false}
-          offline={away}
-          onClick={pick(at, () => void openTaskTerminal(projectPath, task, undefined, { stack: ownStack }))}
-          onContextMenu={rowMenu(at, openMenu(null))}
-          rename={commitAndClose(taskRename)}
-        />
-      ) : single ? (
-        <TerminalRow
-          ptyId={group.ptyIds[0]}
-          title={() => taskTitle}
           lead={lead}
           pad={pad}
           failedMark={failedMark}
-          selected={onScreen.includes(group.ptyIds[0])}
+          onScreen={onScreen}
           now={now}
-          onClick={pick(at, () => void focusTerminal(group.ptyIds[0], { stack: ownStack }))}
-          onContextMenu={rowMenu(at, openMenu(group.ptyIds[0]))}
-          rename={commitAndClose(taskRename ?? terminalRename(group.ptyIds[0]))}
+          onClick={pick(at, () => {
+            if (group.ptyIds.length === 0) {
+              if (task) void openTaskTerminal(projectPath, task, undefined, { stack: ownStack });
+              return;
+            }
+            const { order } = useTerminalStore.getState();
+            const latest = order.find((id) => group.ptyIds.includes(id)) ?? group.ptyIds[0];
+            void focusTerminal(latest, { stack: ownStack });
+          })}
+          onContextMenu={rowMenu(at, openMenu(single ? group.ptyIds[0] : null))}
+          rename={commitAndClose(single ? (taskRename ?? terminalRename(group.ptyIds[0])) : taskRename)}
         />
-      ) : (
+      )}
+      {!single && (
         <>
-          {front && (
-            <TaskHead
-              lead={lead}
-              pad={pad}
-              title={taskTitle}
-              tooltip={rowTooltip(taskTitle, where, statusPhrase(thinking ?? front, now))}
-              wanting={wanting}
-              selected={group.ptyIds.every((id) => onScreen.includes(id))}
-              offline={away}
-              trailing={
-                failed ? <FailedMark /> : thinking && <ThinkingMark sandboxProvider={thinking.sandboxProvider} />
-              }
-              onClick={pick(at, () => {
-                const { order } = useTerminalStore.getState();
-                const latest = order.find((id) => group.ptyIds.includes(id)) ?? group.ptyIds[0];
-                void focusTerminal(latest, { stack: ownStack });
-              })}
-              onContextMenu={rowMenu(at, openMenu(null))}
-              rename={commitAndClose(taskRename)}
-            />
-          )}
           {sessions &&
             group.ptyIds.map((ptyId) => (
               <TerminalRow
@@ -775,6 +743,98 @@ function TaskHead({
       unread={!!wanting}
       spoken={spokenFor(false, wanting)}
       selected={selected}
+    />
+  );
+}
+
+/**
+ * The one row standing for a task or chat and its sessions: faint with none
+ * open, the session itself with one, and with several a head marked by
+ * whichever is thinking. Wherever such an item is listed, so the rules stay one.
+ */
+export function ItemRow({
+  projectPath,
+  ptyIds,
+  title,
+  chat = false,
+  lead,
+  pad,
+  failedMark = false,
+  onScreen,
+  now,
+  onClick,
+  onContextMenu,
+  rename,
+}: {
+  projectPath: string;
+  ptyIds: string[];
+  title: string;
+  chat?: boolean;
+  lead?: ReactNode;
+  pad?: string;
+  failedMark?: boolean;
+  onScreen: string[];
+  now: number;
+  onClick: (e: React.MouseEvent) => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
+  rename?: Rename;
+}) {
+  const projectName = useProjectName(projectPath);
+  const away = useUnavailable(projectPath);
+  const fields = useDisplayFields(ptyIds, TASK_ROW_FIELDS);
+  const wanting = useWanting(ptyIds);
+  const displays = ptyIds.map((id) => fields[id]);
+  const front = displays[0];
+  const where = whereFrom(projectName, projectPath);
+  if (!front) {
+    return (
+      <SidebarRow
+        lead={lead}
+        pad={pad}
+        title={title}
+        tooltip={rowTooltip(title, where, 'No terminal open')}
+        bright={false}
+        faint
+        selected={false}
+        offline={away}
+        onClick={onClick}
+        onContextMenu={onContextMenu}
+        rename={rename}
+      />
+    );
+  }
+  if (ptyIds.length === 1) {
+    return (
+      <TerminalRow
+        ptyId={ptyIds[0]}
+        title={() => title}
+        lead={lead}
+        pad={pad}
+        chat={chat}
+        failedMark={failedMark}
+        selected={onScreen.includes(ptyIds[0])}
+        now={now}
+        onClick={onClick}
+        onContextMenu={onContextMenu}
+        rename={rename}
+      />
+    );
+  }
+  const thinking = displays.find((display) => display?.status === 'thinking');
+  const failed = failedMark && displays.some((display) => display?.status === 'error');
+  return (
+    <TaskHead
+      lead={lead}
+      pad={pad}
+      title={title}
+      tooltip={rowTooltip(title, where, statusPhrase(thinking ?? front, now))}
+      wanting={wanting}
+      selected={ptyIds.every((id) => onScreen.includes(id))}
+      offline={away}
+      trailing={failed ? <FailedMark /> : thinking && <ThinkingMark sandboxProvider={thinking.sandboxProvider} />}
+      onClick={onClick}
+      onContextMenu={onContextMenu}
+      rename={rename}
     />
   );
 }
@@ -1236,24 +1296,6 @@ function onScreenHere(ptyIds: string[]): string[] {
 /** A failed session the user has not looked at since. */
 export function failedUnseen(display: TerminalDisplayState, viewed: string | undefined): boolean {
   return display.status === 'error' && display.statusSince > display.lastViewedAt && display.ptyId !== viewed;
-}
-
-/** A group's state, for a line that stands for several: what most needs the user, then what is still going. */
-export type GroupState = 'unread' | 'thinking' | 'ready';
-
-export function mostUrgent(states: GroupState[]): GroupState | null {
-  if (states.includes('unread')) return 'unread';
-  if (states.includes('thinking')) return 'thinking';
-  return states.includes('ready') ? 'ready' : null;
-}
-
-export function GroupMark({ state }: { state: GroupState | null }) {
-  if (!state) return null;
-  return (
-    <span className="w-3.5 flex items-center justify-center shrink-0" data-testid="group-mark" data-state={state}>
-      <StatusGlyph status={state === 'thinking' ? 'thinking' : 'ready'} unread={state === 'unread'} />
-    </span>
-  );
 }
 
 /** For a group folded away: the thinking glyph while anything in it is working. */

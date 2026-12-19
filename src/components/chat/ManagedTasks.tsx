@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Icon } from '../terminal/Icon';
-import { useAsking, wantsYou } from '../terminal/wantsYou';
-import { GroupMark, SidebarRow, mostUrgent, useProjectName, type GroupState } from '../sidebar/SidebarRows';
-import { StageIcon } from '../sidebar/StageIcon';
+import { DIM, GroupThinking, ItemRow, ROW, ROW_IDLE, useNow } from '../sidebar/SidebarRows';
 import { Tile } from '../sidebar/ChatBubble';
 import { focusTerminal, openTaskTerminal, reopenProjectChat } from '../navigation';
 import { ContextMenu } from '../ui/ContextMenu';
@@ -11,13 +9,12 @@ import { useAppStore } from '../../stores/appStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { loadCardChats, useChatStore } from '../../stores/chatStore';
-import { BackgroundDots } from './ChatBackground';
-import { ContextUsage } from './ContextUsage';
 import { loadTasks } from '../../stores/projectDataStore';
 import { UNTITLED_CHAT, taskKey, type FollowedRef } from '../../chat/preferences';
 import type { TaskWithWorkspace } from '../../types';
 
 const NONE: FollowedRef[] = [];
+const NO_IDS: string[] = [];
 
 interface Managed {
   projectPath: string;
@@ -31,103 +28,24 @@ function taskSessions(s: ReturnType<typeof useTerminalStore.getState>, { project
   );
 }
 
-/** A task's state as its sidebar row shows it: what most needs the user across its sessions; null with none open. */
-function taskState(
-  s: ReturnType<typeof useTerminalStore.getState>,
-  managed: Managed,
-  asking: string[],
-): GroupState | null {
-  const ids = taskSessions(s, managed);
-  if (ids.length === 0) return null;
-  return mostUrgent(
-    ids.map((id): GroupState =>
-      wantsYou(s, id, asking) ? 'unread' : s.displayStates[id]?.status === 'thinking' ? 'thinking' : 'ready',
-    ),
-  );
-}
-
-/**
- * Work its chats left running after their turns, and whether a turn is still
- * going in any of its sessions. Only then is the row's mark the thinking one;
- * background work alone moves where the mark is instead.
- */
-function useBackground(managed: Managed): { count: number; turn: boolean } {
-  const ids = useTerminalStore(useShallow((s) => taskSessions(s, managed)));
-  const thinking = useTerminalStore(useShallow((s) => ids.map((id) => s.displayStates[id]?.status === 'thinking')));
-  return useChatStore(
-    useShallow((s) => {
-      let count = 0;
-      let turn = false;
-      ids.forEach((id, i) => {
-        const info = s.sessions[id]?.info;
-        count += info?.background?.length ?? 0;
-        if (info ? info.status === 'running' : thinking[i]) turn = true;
-      });
-      return { count, turn };
-    }),
-  );
-}
-
-/** How full the context is in the task's most recently used chat that has reported it. */
-function useUsage(managed: Managed) {
-  const ids = useTerminalStore(useShallow((s) => taskSessions(s, managed)));
-  return useChatStore((s) => ids.map((id) => s.sessions[id]?.info.usage).find((usage) => usage?.contextTokens));
-}
-
-function ManagedRow({ managed, state }: { managed: Managed; state: GroupState | null }) {
+function ManagedRow({ managed, now, onMenu }: { managed: Managed; now: number; onMenu: (e: MouseEvent) => void }) {
   const { projectPath, task } = managed;
-  const projectName = useProjectName(projectPath);
-  const background = useBackground(managed);
-  const usage = useUsage(managed);
-  const backgroundOnly = background.count > 0 && !background.turn && state === 'thinking';
+  const ptyIds = useTerminalStore(useShallow((s) => taskSessions(s, managed)));
   const open = () => {
     const [front] = taskSessions(useTerminalStore.getState(), managed);
     if (front) void focusTerminal(front, { projectPath });
     else void openTaskTerminal(projectPath, task);
   };
   return (
-    <SidebarRow
-      lead={
-        <span className="w-4 flex items-center justify-center shrink-0">
-          <StageIcon status={task.status} />
-        </span>
-      }
+    <ItemRow
+      projectPath={projectPath}
+      ptyIds={ptyIds}
       title={task.name || `T-${task.taskNumber}`}
-      tooltip={`${task.name} · ${projectName}`}
-      bright={false}
-      faint={!state}
-      unread={state === 'unread'}
-      detail={
-        background.count > 0 ? (
-          <span className="flex items-center gap-1">
-            {background.turn && (
-              <span className="flex scale-75 -mr-0.5">
-                <BackgroundDots />
-              </span>
-            )}
-            {background.count} in background · {projectName}
-          </span>
-        ) : (
-          projectName
-        )
-      }
-      end={
-        <>
-          {!!usage?.contextWindow && <ContextUsage usage={usage} size={14} />}
-          {backgroundOnly ? (
-            <span
-              className="w-3.5 flex items-center justify-center shrink-0"
-              data-testid="group-mark"
-              data-state="background"
-            >
-              <BackgroundDots />
-            </span>
-          ) : (
-            state && <GroupMark state={state} />
-          )}
-        </>
-      }
+      lead={<Tile projectPath={projectPath} chat={false} />}
+      onScreen={NO_IDS}
+      now={now}
       onClick={open}
+      onContextMenu={onMenu}
     />
   );
 }
@@ -136,13 +54,6 @@ type FollowedChat = Extract<FollowedRef, { chat: string }>;
 
 type Followed = { key: string; managed: Managed } | { key: string; chat: FollowedChat };
 
-/** A chat's state as its sidebar row shows it; null while its card is closed. */
-function chatState(s: ReturnType<typeof useTerminalStore.getState>, id: string, asking: string[]): GroupState | null {
-  const display = s.displayStates[id];
-  if (!display) return null;
-  return wantsYou(s, id, asking) ? 'unread' : display.status === 'thinking' ? 'thinking' : 'ready';
-}
-
 async function openChat({ chat: id, projectPath }: FollowedChat): Promise<void> {
   if (useTerminalStore.getState().displayStates[id]) return void focusTerminal(id, { projectPath });
   if (!useChatStore.getState().cardChats[projectPath]) await loadCardChats(projectPath);
@@ -150,29 +61,35 @@ async function openChat({ chat: id, projectPath }: FollowedChat): Promise<void> 
   if (summary) await reopenProjectChat(projectPath, summary);
 }
 
-function ChatRow({ chat, state }: { chat: FollowedChat; state: GroupState | null }) {
-  const projectName = useProjectName(chat.projectPath);
+function ChatRow({ chat, now, onMenu }: { chat: FollowedChat; now: number; onMenu: (e: MouseEvent) => void }) {
+  const open = useTerminalStore((s) => !!s.displayStates[chat.chat]);
   const shown = useTerminalStore((s) => s.displayStates[chat.chat]?.label);
   const label = shown || chat.label || UNTITLED_CHAT;
   return (
-    <SidebarRow
-      lead={<Tile projectPath={chat.projectPath} chat />}
+    <ItemRow
+      projectPath={chat.projectPath}
+      ptyIds={open ? [chat.chat] : NO_IDS}
       title={label}
-      tooltip={`${label} · ${projectName}`}
-      bright={false}
-      faint={!state}
-      unread={state === 'unread'}
-      detail={projectName}
-      end={state && <GroupMark state={state} />}
+      chat
+      lead={<Tile projectPath={chat.projectPath} chat />}
+      onScreen={NO_IDS}
+      now={now}
       onClick={() => void openChat(chat)}
+      onContextMenu={onMenu}
     />
   );
 }
 
 /** A row's menu, from a right-click or, as macOS has no key that fires contextmenu, Shift+F10 and the menu key. */
-function Unfollowable({ subject, children }: { subject: string; children: ReactNode }) {
+function Unfollowable({
+  subject,
+  children,
+}: {
+  subject: string;
+  children: (openMenu: (e: MouseEvent) => void) => ReactNode;
+}) {
   const [menu, setMenu] = useState<{ x: number; y: number; keyboard: boolean } | null>(null);
-  const openMenu = (e: MouseEvent<HTMLDivElement>) => {
+  const openMenu = (e: MouseEvent) => {
     e.preventDefault();
     setMenu({ x: e.clientX, y: e.clientY, keyboard: false });
   };
@@ -183,8 +100,8 @@ function Unfollowable({ subject, children }: { subject: string; children: ReactN
     setMenu({ x: box.left + 10, y: box.bottom, keyboard: true });
   };
   return (
-    <div onContextMenu={openMenu} onKeyDown={openMenuFromKey}>
-      {children}
+    <div onKeyDown={openMenuFromKey}>
+      {children(openMenu)}
       {menu && (
         <ContextMenu
           x={menu.x}
@@ -248,23 +165,25 @@ export function ManagedTasks({ conversation }: { conversation: string }) {
   useEffect(() => {
     for (const path of unloaded) void loadTasks(path);
   }, [unloaded]);
-  const asking = useAsking();
-  const states = useTerminalStore(
+  const ptyIds = useTerminalStore(
     useShallow((s) =>
-      items.map((item) =>
-        'managed' in item ? taskState(s, item.managed, asking) : chatState(s, item.chat.chat, asking),
+      items.flatMap((item) =>
+        'managed' in item ? taskSessions(s, item.managed) : s.displayStates[item.chat.chat] ? [item.chat.chat] : [],
       ),
     ),
   );
+  const now = useNow();
 
   if (items.length === 0) return null;
-  const rows = items.map((item, i) => (
+  const rows = items.map((item) => (
     <Unfollowable key={item.key} subject={item.key}>
-      {'managed' in item ? (
-        <ManagedRow managed={item.managed} state={states[i]} />
-      ) : (
-        <ChatRow chat={item.chat} state={states[i]} />
-      )}
+      {(onMenu) =>
+        'managed' in item ? (
+          <ManagedRow managed={item.managed} now={now} onMenu={onMenu} />
+        ) : (
+          <ChatRow chat={item.chat} now={now} onMenu={onMenu} />
+        )
+      }
     </Unfollowable>
   ));
   if (items.length === 1) {
@@ -279,18 +198,18 @@ export function ManagedTasks({ conversation }: { conversation: string }) {
       <button
         type="button"
         aria-expanded={open}
-        className="w-full h-7 flex items-center gap-2 pl-2 pr-2.5 rounded-[7px] text-[13px] text-left hover:bg-ink/5 transition-colors duration-100"
-        style={{ color: 'color-mix(in srgb, var(--color-text-primary) 62%, transparent)' }}
+        className={`${ROW} ${ROW_IDLE}`}
+        style={{ color: DIM }}
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="w-3.5 flex items-center justify-center shrink-0">
+        <span className="w-4 flex items-center justify-center shrink-0">
           <Icon
             name="caret-down"
             className={`w-3 h-3 text-text-tertiary transition-transform duration-150 ${open ? '' : '-rotate-90'}`}
           />
         </span>
         <span className="flex-1 min-w-0 truncate">{countLabel(items)}</span>
-        {!open && <GroupMark state={mostUrgent(states.flatMap((state) => state ?? []))} />}
+        {!open && <GroupThinking ptyIds={ptyIds} />}
       </button>
       {open && rows}
     </div>

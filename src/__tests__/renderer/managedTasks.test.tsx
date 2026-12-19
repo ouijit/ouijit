@@ -53,7 +53,7 @@ beforeEach(() => {
 });
 
 describe('what a chat follows, above its composer', () => {
-  test('fold to one line marked by what most needs you, open to the sidebar rows, and leave once done', () => {
+  test('fold to one line marked by what is thinking, open to the sidebar rows, and leave once done', () => {
     seed('fix', { taskId: 12, status: 'thinking' });
     seed('docs', { taskId: 16, status: 'ready' });
     seed('pricing', { projectPath: SITE, taskId: 3, status: 'ready' });
@@ -61,35 +61,21 @@ describe('what a chat follows, above its composer', () => {
     follow([APP, 12], [APP, 14], [APP, 16], [SITE, 3]);
     render(<ManagedTasks conversation={CHAT} />);
     const bar = () => screen.getByLabelText('Following');
-    const marks = () =>
-      within(bar())
-        .queryAllByTestId('group-mark')
-        .map((mark) => mark.dataset.state);
+    const thinking = (scope: HTMLElement) => !!within(scope).queryByRole('img', { name: 'Thinking' });
 
-    // Folded: a count and one mark, the done task already gone from it.
+    // Folded: a count and the thinking glyph, the done task already gone from it.
     expect(screen.getByRole('button', { name: /^3 tasks/ })).toBeTruthy();
-    expect(marks()).toEqual(['thinking']);
+    expect(thinking(bar())).toBe(true);
     expect(screen.queryByText('Fix session timeout')).toBeNull();
 
-    // Opened: each task as its sidebar row shows it, and the header mark gives way to theirs.
+    // Opened: each task as the sidebar's Tasks view shows it, led by its project's avatar, with no project name beside it.
     fireEvent.click(screen.getByRole('button', { name: /^3 tasks/ }));
-    const rows = [...bar().querySelectorAll('[data-sidebar-row]')];
-    expect(rows.map((row) => row.textContent)).toEqual([
-      'Fix session timeoutApp',
-      'Write the docsApp',
-      'Pricing pageSite',
-    ]);
-    expect(
-      rows.map((row) =>
-        within(row as HTMLElement)
-          .getByRole('img')
-          .getAttribute('aria-label'),
-      ),
-    ).toEqual(['In Progress', 'In Progress', 'In Review']);
-    expect(marks()).toEqual(['thinking', 'ready', 'thinking']);
+    const rows = [...bar().querySelectorAll<HTMLElement>('[data-sidebar-row]')];
+    expect(rows.map((row) => row.textContent)).toEqual(['AFix session timeout', 'AWrite the docs', 'SPricing page']);
+    expect(rows.map(thinking)).toEqual([true, false, true]);
 
     // A row opens the task's card.
-    fireEvent.click(within(rows[1] as HTMLElement).getByText('Write the docs'));
+    fireEvent.click(within(rows[1]).getByText('Write the docs'));
     expect(useAppStore.getState().selection).toMatchObject({ kind: 'terminal', projectPath: APP });
     expect(useTerminalStore.getState().order[0]).toBe('docs');
 
@@ -119,8 +105,8 @@ describe('what a chat follows, above its composer', () => {
     fireEvent.click(screen.getByRole('button', { name: /^2 tasks and chats/ }));
     const rows = () => [...screen.getByLabelText('Following').querySelectorAll<HTMLElement>('[data-sidebar-row]')];
     // The chat goes by the name its card shows, led by its project's avatar under the bubble, as the sidebar does.
-    expect(rows().map((row) => row.textContent)).toEqual(['Fix session timeoutApp', 'SPlan the launchSite']);
-    expect(within(rows()[1]).getByTestId('group-mark').dataset.state).toBe('thinking');
+    expect(rows().map((row) => row.textContent)).toEqual(['AFix session timeout', 'SPlan the launch, chat']);
+    expect(within(rows()[1]).getByRole('img', { name: 'Thinking' })).toBeTruthy();
 
     fireEvent.click(within(rows()[1]).getByText('Plan the launch'));
     expect(useAppStore.getState().selection).toMatchObject({ kind: 'terminal', projectPath: SITE });
@@ -136,62 +122,44 @@ describe('what a chat follows, above its composer', () => {
     await waitFor(() => expect(window.api.chat.unfollow).toHaveBeenCalledWith(`${APP}#12`));
   });
 
-  test('say what is still running in the background, tell a running turn from background work alone, and how full the context is', () => {
-    seed('fix', { taskId: 12, status: 'thinking' });
+  test('mark only thinking and set what wants you in bold, as the sidebar does, whatever else the chat reports', () => {
+    seed('fix', { taskId: 12, status: 'thinking', statusSince: 2, lastViewedAt: 1 });
     follow([APP, 12]);
-    const info = (patch: Partial<ChatSessionInfo>) =>
-      act(() =>
-        useChatStore.getState().adopt({
-          info: {
-            id: 'fix',
-            agent: 'claude',
-            agentSessionId: null,
-            projectPath: APP,
-            cwd: APP,
-            worktreePath: null,
-            sandbox: null,
-            taskId: 12,
-            status: 'running',
-            capabilities: NO_CAPABILITIES,
-            models: [],
-            efforts: [],
-            modes: [],
-            commands: [],
-            ...patch,
-          } as ChatSessionInfo,
-          nodes: [],
-          seq: 0,
-        }),
-      );
-    const shell = (id: string) => ({ id, kind: 'shell' as const, description: id, startedAt: 1 });
+    act(() =>
+      useChatStore.getState().adopt({
+        info: {
+          id: 'fix',
+          agent: 'claude',
+          agentSessionId: null,
+          projectPath: APP,
+          cwd: APP,
+          worktreePath: null,
+          sandbox: null,
+          taskId: 12,
+          status: 'idle',
+          capabilities: NO_CAPABILITIES,
+          models: [],
+          efforts: [],
+          modes: [],
+          commands: [],
+          background: [{ id: 'a', kind: 'shell', description: 'a', startedAt: 1 }],
+          usage: { contextTokens: 126_000, contextWindow: 200_000 },
+        } as ChatSessionInfo,
+        nodes: [],
+        seq: 0,
+      }),
+    );
     render(<ManagedTasks conversation={CHAT} />);
     const row = () => screen.getByLabelText('Following').querySelector<HTMLElement>('[data-sidebar-row]')!;
-    const mark = () => within(row()).getByTestId('group-mark').dataset.state;
+    const title = () => within(row()).getByText('Fix session timeout', { selector: 'span' });
 
-    // The turn running: the thinking mark, and the work it has already left running.
-    info({ status: 'running', background: [shell('a'), shell('b')] });
-    expect(row().textContent).toContain('2 in background · App');
-    expect(mark()).toBe('thinking');
+    expect(within(row()).getByRole('img', { name: 'Thinking' })).toBeTruthy();
+    expect(title().style.fontWeight).toBe('');
 
-    // The turn over and the work still going: the mark is the background moving, not the turn.
-    info({ status: 'idle', background: [shell('a'), shell('b')] });
-    expect(row().textContent).toContain('2 in background · App');
-    expect(mark()).toBe('background');
-
-    // All of it over, and not yet looked at: back to the project alone, and unread.
-    info({ status: 'idle', background: [] });
-    act(() => useTerminalStore.getState().updateDisplay('fix', { status: 'ready' }));
-    expect(row().textContent).not.toContain('in background');
-    expect(mark()).toBe('unread');
-
-    // No context reported yet, no ring; once it is, the ring sits before the mark.
-    const ring = () => within(row()).queryByRole('img', { name: /of context used/ });
-    expect(ring()).toBeNull();
-    info({ status: 'idle', usage: { contextTokens: 126_000, contextWindow: 200_000 } });
-    expect(ring()?.getAttribute('aria-label')).toBe('63% of context used');
-    expect(ring()!.compareDocumentPosition(within(row()).getByTestId('group-mark'))).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
+    act(() => useTerminalStore.getState().updateDisplay('fix', { status: 'ready', statusSince: 3 }));
+    expect(within(row()).queryByRole('img')).toBeNull();
+    expect(title().style.fontWeight).toBe('600');
+    expect(row().textContent).toBe('AFix session timeout, unread');
   });
 
   test('come back once ouid does, with what it follows now, though its tasks failed to load while ouid was away', async () => {
@@ -239,7 +207,7 @@ describe('what a chat follows, above its composer', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^2 tasks/ }));
     expect(
       [...screen.getByLabelText('Following').querySelectorAll('[data-sidebar-row]')].map((row) => row.textContent),
-    ).toEqual(['Fix session timeoutApp', 'Pricing pageSite']);
+    ).toEqual(['AFix session timeout', 'SPricing page']);
 
     vi.mocked(window.api.task.getAll).mockResolvedValue([]);
     vi.mocked(window.api.getProjects).mockResolvedValue([]);
