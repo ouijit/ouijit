@@ -34,6 +34,7 @@ import {
   type UserMessageNode,
   type WakeNote,
   type CardChatSummary,
+  type CardSession,
 } from './model';
 import { chatLog, settled, HostedSession, type ChatListener } from './hostedSession';
 import { launch, runUnsandboxed, spawnAgent, stopLaunchWatch } from './sessionLaunch';
@@ -89,6 +90,16 @@ export class ChatHost {
 
   list(): ChatSessionInfo[] {
     return [...this.sessions.values()].map((session) => session.info);
+  }
+
+  /** Every running chat but Chat's, and these cards' stored ones, without their transcripts. */
+  cardSessions(cardIds: string[]): CardSession[] {
+    const live = this.list().filter((info) => info.role !== 'home');
+    const stopped = cardIds.flatMap((id) => {
+      const row = this.sessions.has(id) ? undefined : storedRow(id);
+      return row ? [storedInfo(row)] : [];
+    });
+    return [...live.map((info) => ({ info, live: true })), ...stopped.map((info) => ({ info, live: false }))];
   }
 
   context(id: string): { projectPath: string; taskId: number | null; cwd: string } | null {

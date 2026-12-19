@@ -2,7 +2,7 @@ import { openAgentLogin } from '../machines/machineActions';
 import { machineHostOf } from '../../stores/machineStore';
 import { useUnavailable } from '../machines/machineState';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useChatStore } from '../../stores/chatStore';
+import { readTranscript, useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { terminalInstances } from '../terminal/terminalRegistry';
 import { type NodeContext } from './ChatNodes';
@@ -24,15 +24,14 @@ const NO_NODES: ChatNode[] = [];
 /** A few screens of a conversation, whether its turns are long or short: what is drawn of it at once, and added as the reader scrolls up. */
 const PAGE = { nodes: 250, turns: 30 };
 
+/** The session once its transcript is in. */
 function useSession(cardId: string) {
   const session = useChatStore((s) => s.sessions[cardId]);
+  const read = !!session?.nodes;
   useEffect(() => {
-    if (session) return;
-    void window.api.chat.snapshot(cardId).then((snapshot) => {
-      if (snapshot && !useChatStore.getState().sessions[cardId]) useChatStore.getState().adopt(snapshot);
-    });
-  }, [cardId, session]);
-  return session;
+    if (!read) void readTranscript(cardId);
+  }, [cardId, read]);
+  return read ? session : undefined;
 }
 
 function StatusLine({ info, cardId, quiet }: { info: ChatSessionInfo; cardId: string; quiet: boolean }) {

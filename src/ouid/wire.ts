@@ -135,10 +135,13 @@ export function connect(
     };
     input.on('end', finish);
     input.on('close', finish);
-    input.on('error', (error: Error) => {
+    const failed = (error: Error) => {
       if (!closed) reject(error);
       finish();
-    });
+    };
+    input.on('error', failed);
+    // An SSH session's stdin fails on its own, with EPIPE once ssh has gone; a stream error nobody hears ends the process.
+    if (output !== input) output.on('error', failed);
 
     reader.on('message', (message) => {
       if ('hello' in message) {

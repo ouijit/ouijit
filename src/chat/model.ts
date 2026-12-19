@@ -143,6 +143,12 @@ export interface CardChatSummary {
   updatedAt: string;
 }
 
+/** A card's chat as a window reopens it: running in ouid, or stored with its agent stopped. */
+export interface CardSession {
+  info: ChatSessionInfo;
+  live: boolean;
+}
+
 export interface ChatSessionInfo extends AgentSessionInfo {
   id: string;
   /** Set by the host when the session is created, from its stored row; never by a client. */

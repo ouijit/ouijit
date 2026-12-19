@@ -211,6 +211,7 @@ contextBridge.exposeInMainWorld('api', {
     start: (options: ChatStartOptions) => typedInvoke('chat:start', options),
     snapshot: (id: string) => typedInvoke('chat:snapshot', id),
     listLive: () => typedInvoke('chat:list-live'),
+    listCards: () => typedInvoke('chat:list-cards'),
     since: (id: string, seq: number) => typedInvoke('chat:since', id, seq),
     latestForTask: (projectPath: string, taskId: number) => typedInvoke('chat:latest-for-task', projectPath, taskId),
     cardChats: (projectPath: string) => typedInvoke('chat:card-chats', projectPath),

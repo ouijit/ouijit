@@ -153,6 +153,7 @@ const mockApi = {
     start: vi.fn(),
     snapshot: vi.fn().mockResolvedValue(null),
     listLive: vi.fn().mockResolvedValue([]),
+    listCards: vi.fn().mockResolvedValue([]),
     since: vi.fn().mockResolvedValue(null),
     latestForTask: vi.fn().mockResolvedValue(null),
     cardChats: vi.fn().mockResolvedValue([]),
