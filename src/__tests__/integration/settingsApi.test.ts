@@ -13,7 +13,7 @@ import { execSync } from 'node:child_process';
 import { startHookServer, stopHookServer } from '../../hookServer';
 import { getApiPort } from '../../apiPort';
 import { issueToken } from '../../apiAuth';
-import { _resetCacheForTesting, setGlobalSetting } from '../../db';
+import { _resetCacheForTesting, getChatRepo, setGlobalSetting } from '../../db';
 import { sandboxCliAccessSettingKey } from '../../sandbox/types';
 import { taskOpeningKey } from '../../chat/preferences';
 import { onPush } from '../../ipc/helpers';
@@ -314,6 +314,7 @@ describe('where work runs', () => {
       launcher: null,
       wake: { turnEnded: true, asked: true, taskMoved: false, hookFailed: true },
       taskAgent: 'claude',
+      pinned: [],
     });
     expect(sent.some(([channel]) => channel === 'cli:chat-settings-changed')).toBe(true);
 
@@ -327,7 +328,43 @@ describe('where work runs', () => {
     expect((await request('GET', chat, host())).data.launcher).toBe('/usr/local/bin/my-sandbox');
     expect((await request('PUT', chat, host(), { launcher: '' })).data.launcher).toBeNull();
 
-    for (const bad of [{ enabled: 'yes' }, { agent: 'gpt' }, { sandbox: 'vm' }, { wake: { sleeping: true } }]) {
+    // Its pins, in the order given, and only its own conversations.
+    const at = new Date().toISOString();
+    for (const id of ['home-a', 'home-b']) {
+      getChatRepo().save(
+        {
+          id,
+          project_path: '/chat',
+          task_id: null,
+          cwd: '/chat',
+          worktree_path: null,
+          agent: 'claude',
+          agent_session_id: null,
+          sandbox: null,
+          role: 'home',
+          info: '{}',
+          seq: 0,
+          created_at: at,
+          updated_at: at,
+        },
+        [],
+        [],
+      );
+    }
+    expect((await request('PUT', chat, host(), { pinned: ['home-b', 'home-a'] })).data.pinned).toEqual([
+      'home-b',
+      'home-a',
+    ]);
+    expect((await request('GET', chat, host())).data.pinned).toEqual(['home-b', 'home-a']);
+
+    for (const bad of [
+      { enabled: 'yes' },
+      { agent: 'gpt' },
+      { sandbox: 'vm' },
+      { wake: { sleeping: true } },
+      { pinned: 'home-a' },
+      { pinned: ['home-a', 'home-nobody'] },
+    ]) {
       expect((await request('PUT', chat, host(), bad)).status).toBe(400);
     }
 

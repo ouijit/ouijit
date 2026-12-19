@@ -47,10 +47,15 @@ function seed(ptyId: string, over: Partial<TerminalDisplayState>) {
 }
 
 const header = (host: string) => document.querySelector<HTMLElement>(`[data-machine="${host}"]`)!;
-const sectionOf = (host: string) => document.querySelector<HTMLElement>(`[data-machine-section="${host}"]`)!;
-const group = (path: string) => document.querySelector<HTMLElement>(`[data-group="${path}"]`)!;
+/** A machine's header and everything listed under it. */
+const machineGroup = (host: string) => header(host).parentElement!;
+const projectHeader = (path: string) => document.querySelector<HTMLElement>(`[data-project-path="${path}"]`)!;
 const setMachines = (machines: MachineInfo[]) => act(() => useMachineStore.getState().setMachines(machines));
 const renderSidebar = () => render(<Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />);
+const pickView = async (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name: 'View' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name }));
+};
 
 beforeEach(() => {
   useTerminalStore.setState(useTerminalStore.getInitialState(), true);
@@ -63,44 +68,61 @@ beforeEach(() => {
 });
 
 describe('machines in the sidebar', () => {
-  test('one other machine labels its projects; two group every project under its machine', () => {
+  test('Projects labels a remote project with its machine and never splits by machine; Machines lists each with its projects', async () => {
     useAppStore.setState({ projects: [LOCAL, BOX] });
     setMachines([machine('box', { name: 'devbox' })]);
     renderSidebar();
     expect(document.querySelector('[data-machine]')).toBeNull();
-    expect(group(BOX.path).textContent).toContain('devbox');
-    expect(group(LOCAL.path).textContent).not.toContain('devbox');
-    expect(within(group(BOX.path)).queryByRole('img', { name: 'Out of reach' })).toBeNull();
-    expect(within(group(BOX.path)).getByRole('button', { name: 'New task in Api' })).toHaveProperty('disabled', false);
+    expect(projectHeader(BOX.path).textContent).toContain('devbox');
+    expect(projectHeader(LOCAL.path).textContent).not.toContain('devbox');
+    expect(within(projectHeader(BOX.path)).queryByRole('img', { name: 'Out of reach' })).toBeNull();
+    expect(within(projectHeader(BOX.path)).getByRole('button', { name: 'New task in Api' })).toHaveProperty(
+      'disabled',
+      false,
+    );
 
-    // Out of reach, the label keeps its place with one glyph; hovering swaps both for the row's actions.
+    // Out of reach, the label keeps its place with one mark; only New task is disabled.
     setMachines([machine('box', { name: 'devbox', status: 'unreachable' })]);
-    const label = within(group(BOX.path)).getByRole('img', { name: 'Out of reach' }).parentElement!;
+    const label = within(projectHeader(BOX.path)).getByRole('img', { name: 'Out of reach' }).parentElement!;
     expect(label.textContent).toBe('devbox');
-    expect(label.className).toContain('group-hover/header:hidden');
-    expect(label.className).toContain('group-focus-within/header:hidden');
-    expect(group(BOX.path).parentElement!.dataset.offline).toBe('true');
-    expect(within(group(BOX.path)).getByRole('button', { name: 'Board' })).toHaveProperty('disabled', false);
-    expect(within(group(BOX.path)).getByRole('button', { name: 'New task in Api' })).toHaveProperty('disabled', true);
-    expect(within(group(BOX.path)).getByRole('button', { name: 'More for Api' })).toHaveProperty('disabled', false);
+    expect(projectHeader(BOX.path).dataset.offline).toBe('true');
+    expect(within(projectHeader(BOX.path)).getByRole('button', { name: 'Board' })).toHaveProperty('disabled', false);
+    expect(within(projectHeader(BOX.path)).getByRole('button', { name: 'New task in Api' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    expect(within(projectHeader(BOX.path)).getByRole('button', { name: 'More for Api' })).toHaveProperty(
+      'disabled',
+      false,
+    );
 
+    // Two other machines still leave Projects one list.
     act(() => useAppStore.setState({ projects: [LOCAL, BOX, LAB] }));
     setMachines([machine('lab', { name: 'gpu-server' }), machine('box', { name: 'devbox' })]);
-    // This computer first, then the rest as Settings lists them; the label gives way to the heading.
+    expect(document.querySelector('[data-machine]')).toBeNull();
+    expect(projectHeader(LAB.path).textContent).toContain('gpu-server');
+
+    // Machines: this computer first, then the rest as Settings lists them, each holding its projects.
+    await pickView('Machines');
     expect([...document.querySelectorAll<HTMLElement>('[data-machine]')].map((h) => h.textContent)).toEqual([
       'This computer',
       'gpu-server',
       'devbox',
     ]);
-    expect(within(sectionOf('box')).getByText('Api')).toBeTruthy();
-    expect(group(BOX.path).textContent).not.toContain('devbox');
+    expect(within(machineGroup('box')).getByText('Api')).toBeTruthy();
+    expect(within(machineGroup('local')).getByText('Alpha')).toBeTruthy();
 
     // A heading folds its machine's projects away.
     fireEvent.click(within(header('box')).getByRole('button', { name: 'devbox' }));
-    expect(within(sectionOf('box')).queryByText('Api')).toBeNull();
+    expect(within(machineGroup('box')).queryByText('Api')).toBeNull();
+
+    // The view's + adds a machine in Settings.
+    fireEvent.click(screen.getByRole('button', { name: 'Add machine' }));
+    expect(useAppStore.getState().selection.kind).toBe('app-settings');
+    expect(useMachineStore.getState().addRequested).toBe(1);
   });
 
-  test('a heading is only its name while healthy, whatever the machine sheet has to say', async () => {
+  test("a heading is only its name while healthy, the machine sheet's words in its tooltip, and its menu stops sessions there", async () => {
     setMachines([
       machine('box'),
       machine('lab', {
@@ -109,40 +131,42 @@ describe('machines in the sidebar', () => {
         noSandbox: 'nono could not be verified',
       }),
     ]);
+    useUIStore.setState({ sidebarView: 'machines' });
     renderSidebar();
     for (const host of ['local', 'box', 'lab']) {
       expect(header(host).dataset.unavailable).toBeUndefined();
-      expect(within(header(host)).getAllByRole('button')).toHaveLength(1);
       expect(within(header(host)).queryByRole('img')).toBeNull();
     }
     expect(header('lab').textContent).toBe('lab');
-    expect(document.querySelector('[data-machine-section] [class*="accent"]')).toBeNull();
+    expect(header('lab').title).toContain('agents stop at logout');
 
     fireEvent.contextMenu(header('box'));
     fireEvent.click(await within(document.body).findByText('Stop Sessions Here'));
     await waitFor(() => expect(useStopAllStore.getState().target).toBe('box'));
   });
 
-  test('a machine that drops says nothing for 30 seconds, then dims its projects under one glyph until it is back', () => {
+  test('a machine that drops says nothing for 30 seconds, then dims its projects under one mark until it is back', () => {
     vi.useFakeTimers();
     try {
       setMachines([machine('box'), machine('lab', { status: 'needs_login', lastSeen: Date.now() })]);
+      useUIStore.setState({ sidebarView: 'machines' });
       renderSidebar();
-      const glyph = () => within(header('lab')).queryByRole('img', { name: 'Out of reach' });
-      expect(glyph()).toBeNull();
-      expect(group(LAB.path).parentElement!.dataset.offline).toBeUndefined();
+      const mark = () => within(header('lab')).queryByRole('img', { name: 'Out of reach' });
+      const dim = (name: string) => document.querySelector<HTMLElement>(`[data-quiet="${name}"]`)!.style.opacity;
+      expect(mark()).toBeNull();
+      expect(dim('Web')).toBe('');
 
       act(() => vi.advanceTimersByTime(29_000));
-      expect(glyph()).toBeNull();
+      expect(mark()).toBeNull();
       act(() => vi.advanceTimersByTime(1_000));
-      expect(glyph()).toBeTruthy();
+      expect(mark()).toBeTruthy();
       expect(header('lab').dataset.unavailable).toBe('true');
-      expect(group(LAB.path).parentElement!.dataset.offline).toBe('true');
-      expect(group(BOX.path).parentElement!.dataset.offline).toBeUndefined();
+      expect(dim('Web')).toBe('0.45');
+      expect(dim('Api')).toBe('');
 
       setMachines([machine('box'), machine('lab', { lastSeen: Date.now() })]);
-      expect(glyph()).toBeNull();
-      expect(group(LAB.path).parentElement!.dataset.offline).toBeUndefined();
+      expect(mark()).toBeNull();
+      expect(dim('Web')).toBe('');
     } finally {
       vi.useRealTimers();
     }
@@ -154,9 +178,9 @@ describe('machines in the sidebar', () => {
     seed('api-shell', { projectPath: BOX.path, label: 'zsh' });
     renderSidebar();
     expect(document.querySelectorAll(`[data-group="${BOX.path}"]`)).toHaveLength(1);
-    expect(group(BOX.path).textContent).toContain('Api');
-    expect(group(BOX.path).textContent).toContain('devbox');
-    expect(group(BOX.path).textContent).not.toContain('ssh://');
+    expect(projectHeader(BOX.path).textContent).toContain('Api');
+    expect(projectHeader(BOX.path).textContent).toContain('devbox');
+    expect(projectHeader(BOX.path).textContent).not.toContain('ssh://');
   });
 
   test('a machine with no projects offers a new one there, while it is connected', async () => {
@@ -165,9 +189,10 @@ describe('machines in the sidebar', () => {
     const asked: AddProjectRequest[] = [];
     const listen = (e: Event) => asked.push((e as CustomEvent<AddProjectRequest>).detail);
     document.addEventListener(ADD_PROJECT_EVENT, listen);
+    useUIStore.setState({ sidebarView: 'machines' });
     renderSidebar();
-    expect(within(sectionOf('box')).queryByRole('button', { name: 'New project' })).toBeNull();
-    fireEvent.click(within(sectionOf('lab')).getByRole('button', { name: 'New project' }));
+    expect(within(machineGroup('box')).queryByRole('button', { name: 'New project' })).toBeNull();
+    fireEvent.click(within(machineGroup('lab')).getByRole('button', { name: 'New project' }));
     document.removeEventListener(ADD_PROJECT_EVENT, listen);
     expect(asked).toEqual([{ kind: 'create', host: 'lab' }]);
 
@@ -178,44 +203,32 @@ describe('machines in the sidebar', () => {
     await screen.findByText('lab:~/Ouijit/projects');
 
     setMachines([machine('box'), machine('lab', { status: 'unreachable' })]);
-    expect(within(sectionOf('lab')).queryByRole('button', { name: 'New project' })).toBeNull();
+    expect(within(machineGroup('lab')).queryByRole('button', { name: 'New project' })).toBeNull();
   });
 
-  test('Add machine… opens Settings to add one', () => {
-    renderSidebar();
-    fireEvent.click(within(document.body).getByRole('button', { name: 'Add machine…' }));
-    expect(useAppStore.getState().selection.kind).toBe('app-settings');
-    expect(useMachineStore.getState().addRequested).toBe(1);
-  });
-
-  test('rows listed away from their project name the machine, dim while it is not connected, and show a chat waiting on it', () => {
+  test('rows listed away from their project name it and its machine in their tooltip, and dim while it is out of reach', async () => {
     setMachines([machine('box', { name: 'devbox' }), machine('lab', { status: 'unreachable' })]);
     seed('api-chat', { projectPath: BOX.path, label: 'Refactor auth', surface: 'chat', tags: ['work'] });
     seed('web-shell', { projectPath: LAB.path, label: 'zsh', tags: ['work'] });
     seed('here', { projectPath: LOCAL.path, label: 'Local shell', tags: ['work'] });
-    useUIStore.setState({ sidebarGroupMode: 'tag' });
+    useUIStore.setState({ sidebarView: 'tags' });
     renderSidebar();
 
     const row = (ptyId: string) => document.querySelector<HTMLElement>(`[data-sidebar-row][data-pty-id="${ptyId}"]`)!;
-    expect(row('api-chat').textContent).toContain('Api · devbox');
-    expect(row('web-shell').textContent).toContain('Web · lab');
-    expect(row('here').textContent).not.toContain('·');
+    const tooltip = async (ptyId: string) => {
+      const title = row(ptyId).querySelector('button')!;
+      fireEvent.mouseEnter(title);
+      const text = (await screen.findByRole('tooltip')).textContent;
+      fireEvent.mouseLeave(title);
+      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+      return text;
+    };
+    expect(await tooltip('api-chat')).toContain('Api · devbox');
+    expect(await tooltip('web-shell')).toContain('Web · lab');
+    expect(await tooltip('here')).toMatch(/^Local shellAlpha · /);
+    expect(row('api-chat').textContent).toContain(', chat');
 
     expect(row('api-chat').dataset.offline).toBeUndefined();
     expect(row('web-shell').dataset.offline).toBe('true');
-
-    expect(within(row('api-chat')).queryByRole('img', { name: 'Needs a login' })).toBeNull();
-    act(() =>
-      useChatStore.setState({
-        sessions: { 'api-chat': { info: { status: 'error', agentLogin: 'claude auth login' } } } as never,
-      }),
-    );
-    expect(within(row('api-chat')).getByRole('img', { name: 'Needs a login' })).toBeTruthy();
-    act(() =>
-      useChatStore.setState({
-        sessions: { 'api-chat': { info: { status: 'error', sandboxRefused: { reason: 'no nono' } } } } as never,
-      }),
-    );
-    expect(within(row('api-chat')).getByRole('img', { name: 'No sandbox' })).toBeTruthy();
   });
 });

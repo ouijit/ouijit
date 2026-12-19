@@ -10,13 +10,16 @@ import {
   installHomeChat,
   newHomeChat,
   onHomeChatChange,
+  pinHomeChat,
   renameHomeChat,
   restoreHomeChat,
   reconfigureHomeChats,
   restartHomeChat,
+  setPinnedHomeChats,
   startHomeChat,
   switchHomeChat,
   trashHomeChat,
+  unpinHomeChat,
 } from '../../chat/homeChat';
 import { listTrash, purgeChat, purgeTrash } from '../../trash';
 import { purgeTask } from '../../taskTrash';
@@ -98,6 +101,9 @@ export function registerChatHandlers(): void {
     return trashHomeChat(id);
   });
   typedHandle('homeChat:restore', (id) => restoreHomeChat(id));
+  typedHandle('homeChat:pin', (id) => pinHomeChat(id));
+  typedHandle('homeChat:unpin', (id) => unpinHomeChat(id));
+  typedHandle('homeChat:setPinned', (ids) => setPinnedHomeChats(ids));
   typedHandle('trash:list', () => listTrash());
   typedHandle('trash:purge-task', (projectPath, taskNumber) =>
     purgeTask(projectPath, taskNumber, { deleteBranch: true }),

@@ -151,7 +151,7 @@ export function TitleBar() {
             </Tooltip>
           </div>
         )}
-        {sidebarAway && <HistoryArrows />}
+        <HistoryArrows />
         {onChat && (
           <div className="flex items-center ml-1.5 min-w-0">
             <span className="text-[15px] font-semibold text-text-primary leading-none tracking-tight truncate">
@@ -291,8 +291,28 @@ export function TitleBar() {
             </button>
           </Tooltip>
         )}
+        <SearchButton />
       </div>
     </header>
+  );
+}
+
+function SearchButton() {
+  const paletteOpen = useUIStore((s) => s.paletteOpen);
+  return (
+    <Tooltip text="Search" placement="bottom-end">
+      <button
+        type="button"
+        aria-label="Toggle search"
+        aria-expanded={paletteOpen}
+        className={`w-9 h-9 flex items-center justify-center rounded-[10px] transition-colors duration-150 hover:bg-background-secondary hover:text-text-primary [-webkit-app-region:no-drag] [&>svg]:w-5 [&>svg]:h-5 ${
+          paletteOpen ? 'bg-background-secondary text-text-primary' : 'text-text-secondary'
+        }`}
+        onClick={() => useUIStore.getState().togglePalette()}
+      >
+        <Icon name="magnifying-glass" />
+      </button>
+    </Tooltip>
   );
 }
 

@@ -564,6 +564,9 @@ export interface IpcInvokeContract {
   /** To the trash; the state after, with the open conversation moved on if it was the one. */
   'homeChat:delete': { args: [id: string]; return: HomeChatState };
   'homeChat:restore': { args: [id: string]; return: HomeChatState };
+  'homeChat:pin': { args: [id: string]; return: HomeChatState };
+  'homeChat:unpin': { args: [id: string]; return: HomeChatState };
+  'homeChat:setPinned': { args: [ids: string[]]; return: HomeChatState };
 
   'trash:list': { args: []; return: TrashContents };
   /** Its branch goes too, unmerged commits and all. */

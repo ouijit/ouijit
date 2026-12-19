@@ -255,6 +255,9 @@ contextBridge.exposeInMainWorld('api', {
     rename: (id: string, title: string) => typedInvoke('homeChat:rename', id, title),
     delete: (id: string) => typedInvoke('homeChat:delete', id),
     restore: (id: string) => typedInvoke('homeChat:restore', id),
+    pin: (id: string) => typedInvoke('homeChat:pin', id),
+    unpin: (id: string) => typedInvoke('homeChat:unpin', id),
+    setPinned: (ids: string[]) => typedInvoke('homeChat:setPinned', ids),
     onChanged: (callback: (state: HomeChatState) => void) => typedListen('homeChat:changed', callback),
   },
 

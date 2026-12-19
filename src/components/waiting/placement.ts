@@ -49,6 +49,12 @@ export function useWaitingAt(id: string): Waiting[] {
   return useWaitingStore(useShallow((s) => s.items.filter((item) => places(item).includes(id))));
 }
 
+/** Every card and chat something waits at. */
+export function useWaitingPlaces(): string[] {
+  const places = usePlaces();
+  return useWaitingStore(useShallow((s) => [...new Set(s.items.flatMap(places))]));
+}
+
 /** What is shown nowhere on screen, so it is a toast until answered or closed. */
 export function useToasted(): Waiting[] {
   const places = usePlaces();

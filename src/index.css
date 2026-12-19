@@ -709,6 +709,33 @@ textarea,
   animation-delay: calc(var(--status-orbit-duration) * -0.25);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .status-dot-grid > span {
+    animation: none;
+  }
+
+  .status-dot-grid > span:first-child {
+    opacity: 0.15;
+  }
+}
+
+/* Chat's speech bubble, lit from above. */
+:root {
+  --b3-border: #2f2c29;
+  --b3-top: #8f8a84;
+  --b3-bot: #5a5651;
+  --b3-sheen: 0.14;
+  --b3-drop: 0.55;
+}
+
+[data-theme='light'] {
+  --b3-border: #b3aea8;
+  --b3-top: #ffffff;
+  --b3-bot: #e4e2df;
+  --b3-sheen: 0.6;
+  --b3-drop: 0.22;
+}
+
 /* ===================================
    xterm overrides — third-party DOM we don't control
    =================================== */

@@ -590,6 +590,10 @@ export interface HomeChatAPI {
   /** To the trash. */
   delete(id: string): Promise<HomeChatState>;
   restore(id: string): Promise<HomeChatState>;
+  /** Appended to the pins. */
+  pin(id: string): Promise<HomeChatState>;
+  unpin(id: string): Promise<HomeChatState>;
+  setPinned(ids: string[]): Promise<HomeChatState>;
   onChanged(callback: (state: HomeChatState) => void): () => void;
 }
 

@@ -120,9 +120,12 @@ import { CHAT_AGENT_IDS, isChatAgentId, transcriptText, pendingRequests, type Ch
 import {
   callerIsHomeChat,
   homeChatDir,
+  isHomeChat,
   loadHomeChatSettings,
+  pinnedHomeChatIds,
   reconfigureHomeChats,
   restoreHomeChat,
+  setPinnedHomeChats,
 } from '../chat/homeChat';
 import { purgeTask, restoreTask, trashTask } from '../taskTrash';
 import { listTrash } from '../trash';
@@ -412,7 +415,18 @@ async function describeChatSettings() {
   const { enabled, taskAgent } = await loadChatSettings();
   const launcher = (await getCustomSandboxConfig(homeChatDir())).command ?? null;
   const settings = await loadHomeChatSettings();
-  return { enabled, ...settings, sandbox: outwardSandbox(settings.sandbox), launcher, taskAgent };
+  const pinned = await pinnedHomeChatIds();
+  return { enabled, ...settings, sandbox: outwardSandbox(settings.sandbox), launcher, taskAgent, pinned };
+}
+
+function parsePinned(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.some((id) => typeof id !== 'string')) {
+    throw new HttpError(400, 'pinned must be an array of chat ids');
+  }
+  const unknown = value.find((id: string) => !isHomeChat(id));
+  if (unknown) throw new HttpError(400, `Not one of Chat's conversations: ${unknown}`);
+  return value;
 }
 
 async function loadTaskOpening(project: string): Promise<TaskOpening> {
@@ -1859,6 +1873,7 @@ const routes: Route[] = [
         throw new HttpError(400, 'instructions must be a string');
       }
       const wakes = parseWakes(wake);
+      const pinned = parsePinned(r.body.pinned);
 
       const before = await loadHomeChatSettings();
       const launcherBefore = (await getCustomSandboxConfig(homeChatDir())).command ?? '';
@@ -1879,6 +1894,7 @@ const routes: Route[] = [
       if (sandbox !== undefined) await setGlobalSetting(HOME_CHAT_SETTING_KEYS.sandbox, next.sandbox);
       if (instructions !== undefined) await setGlobalSetting(HOME_CHAT_SETTING_KEYS.instructions, next.instructions);
       if (wakes) await setGlobalSetting(HOME_CHAT_SETTING_KEYS.wake, JSON.stringify(next.wake));
+      if (pinned !== undefined) await setPinnedHomeChats(pinned);
       if (
         enabled !== false &&
         (next.agent !== before.agent ||

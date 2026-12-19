@@ -144,11 +144,13 @@ ouijit settings sandbox set --launcher "$HOME/.local/bin/ouijit-sandbox --strict
 ouijit settings chat get
 ouijit settings chat set --enable --agent claude --task-agent pi --wake taskMoved=off
 echo "Keep replies short." | ouijit settings chat set --instructions -
-ouijit settings chat set --sandbox custom --launcher /usr/local/bin/my-sandbox</code></pre>
+ouijit settings chat set --sandbox custom --launcher /usr/local/bin/my-sandbox
+ouijit settings chat set --pin home-5b1d2c7e --unpin home-91c04a2f</code></pre>
   <p>
     A project's lenses are the groupings any of its diffs can be read by; <code>pr lens</code> writes the one lens
     shown for a pull request. <code>--task-agent</code> is the agent task chats run where a project does not pick
-    its own. Changing the main chat's agent, where it runs or its instructions restarts it on the
+    its own. <code>--pin</code> puts a main chat conversation at the end of the sidebar's pinned chats, and
+    <code>--unpin</code> takes one off; <code>settings chat get</code> lists them in order as <code>pinned</code>. Changing the main chat's agent, where it runs or its instructions restarts it on the
     same conversation. <code>settings sandbox</code> and <code>settings chat set --sandbox</code> and <code>--launcher</code> are host terminals
     only: a sandboxed session gets 403 whatever its Ouijit CLI access.
   </p>

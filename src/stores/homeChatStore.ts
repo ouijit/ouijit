@@ -26,6 +26,7 @@ function onScreen(id: string, currentId: string): boolean {
 export const useHomeChatStore = create<HomeChatStore>()((set) => ({
   currentId: '',
   chats: [],
+  pinnedIds: [],
   following: {},
   enabled: false,
   taskAgent: 'claude',

@@ -126,6 +126,9 @@ import caretUpDown from '@phosphor-icons/core/assets/regular/caret-up-down.svg?r
 import arrowElbowDownRight from '@phosphor-icons/core/assets/regular/arrow-elbow-down-right.svg?raw';
 import wifiSlash from '@phosphor-icons/core/assets/regular/wifi-slash.svg?raw';
 import cloudSlash from '@phosphor-icons/core/assets/regular/cloud-slash.svg?raw';
+import folderSimple from '@phosphor-icons/core/assets/regular/folder-simple.svg?raw';
+import tray from '@phosphor-icons/core/assets/regular/tray.svg?raw';
+import notePencil from '@phosphor-icons/core/assets/regular/note-pencil.svg?raw';
 
 const iconsLog = log.scope('icons');
 
@@ -249,6 +252,9 @@ export const iconMap: Record<string, string> = {
   desktop: desktop,
   'wifi-slash': wifiSlash,
   'cloud-slash': cloudSlash,
+  'folder-simple': folderSimple,
+  tray: tray,
+  'note-pencil': notePencil,
 };
 
 /**

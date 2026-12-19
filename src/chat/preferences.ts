@@ -147,6 +147,8 @@ export const HOME_CHAT_SETTING_KEYS = {
   instructions: 'homeChat:userInstructions',
   wake: 'homeChat:wake',
   current: 'homeChat:current',
+  /** A JSON array of conversation ids, in pin order. */
+  pinned: 'homeChat:pinned',
 } as const;
 
 /** The panels open beside one of Chat's conversations, as the window last left them. */
@@ -190,6 +192,7 @@ export interface TaskRef {
 export interface HomeChatState {
   currentId: string;
   chats: HomeChatSummary[];
+  pinnedIds: string[];
   /** What each chat follows, by its id: any chat, not only Chat's conversations. */
   following: Record<string, FollowedRef[]>;
 }

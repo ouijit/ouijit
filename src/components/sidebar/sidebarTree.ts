@@ -22,23 +22,23 @@ export interface Grouped {
 /** Columns whose tasks stay listed when none of their terminals are open. */
 const ACTIVE_STAGES: TaskStatus[] = ['in_progress', 'in_review'];
 
-/**
- * The tasks these terminals belong to, in board order: by column, then by
- * their place in it. `projectOrder` puts tasks from several projects in the
- * sidebar's order first. `idleIn` adds that project's in-progress and
- * in-review tasks that have no terminal open, with no terminals under them.
- */
 /** The terminals in the order a group's rows list them: tasks in board order, then shells. */
 export function listedOrder(grouped: Grouped): string[] {
   return [...grouped.tasks.flatMap((group) => group.ptyIds), ...grouped.shells];
 }
 
+/**
+ * The tasks these terminals belong to, in board order: by column, then by
+ * their place in it. `projectOrder` puts tasks from several projects in the
+ * sidebar's order first. `idleIn` adds those projects' in-progress and
+ * in-review tasks that have no terminal open, with no terminals under them.
+ */
 export function groupByTask(
   ptyIds: string[],
   displays: Record<string, Pick<TerminalDisplayState, 'projectPath' | 'taskId'>>,
   tasksByProject: Record<string, TaskWithWorkspace[]>,
   projectOrder: string[] = [],
-  idleIn?: string,
+  idleIn?: string | string[],
 ): Grouped {
   const groups = new Map<string, TaskGroup>();
   const shells: string[] = [];
@@ -62,11 +62,11 @@ export function groupByTask(
       });
   }
 
-  if (idleIn) {
-    for (const task of tasksByProject[idleIn] ?? []) {
-      const key = `${idleIn}#${task.taskNumber}`;
+  for (const path of idleIn === undefined ? [] : [idleIn].flat()) {
+    for (const task of tasksByProject[path] ?? []) {
+      const key = `${path}#${task.taskNumber}`;
       if (!ACTIVE_STAGES.includes(task.status) || groups.has(key)) continue;
-      groups.set(key, { key, projectPath: idleIn, taskId: task.taskNumber, task, ptyIds: [] });
+      groups.set(key, { key, projectPath: path, taskId: task.taskNumber, task, ptyIds: [] });
     }
   }
 
@@ -138,4 +138,58 @@ export function formatSince(ms: number): string {
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
+}
+
+/** One line of a list, or the line a task's several sessions hang from. */
+export type RowEntry =
+  { kind: 'task'; group: TaskGroup } | { kind: 'shell'; ptyId: string } | { kind: 'home'; id: string };
+
+type Placed = Pick<TerminalDisplayState, 'projectPath' | 'surface'>;
+
+/**
+ * Rows a project at a time, in the order `grouped` ranks them: each project's
+ * chats, then its tasks in board order, then its other terminals.
+ */
+export function byProject(grouped: Grouped, displays: Record<string, Placed>): RowEntry[] {
+  const paths: string[] = [];
+  const seen = (path: string) => paths.includes(path) || paths.push(path);
+  for (const group of grouped.tasks) seen(group.projectPath);
+  for (const id of grouped.shells) seen(displays[id].projectPath);
+  const isChat = (id: string) => displays[id].surface === 'chat';
+  return paths.flatMap((path) => {
+    const shells = grouped.shells.filter((id) => displays[id].projectPath === path);
+    return [
+      ...shells.filter(isChat).map((ptyId): RowEntry => ({ kind: 'shell', ptyId })),
+      ...grouped.tasks
+        .filter((group) => group.projectPath === path)
+        .map((group): RowEntry => ({ kind: 'task', group })),
+      ...shells.filter((id) => !isChat(id)).map((ptyId): RowEntry => ({ kind: 'shell', ptyId })),
+    ];
+  });
+}
+
+/** Most recent first, by when each last changed state; a task by its latest session, or when it was made. */
+export function byRecency(
+  entries: RowEntry[],
+  displays: Record<string, Pick<TerminalDisplayState, 'statusSince'>>,
+  homeActiveAt: (id: string) => number,
+): RowEntry[] {
+  const at = (entry: RowEntry): number => {
+    if (entry.kind === 'home') return homeActiveAt(entry.id);
+    if (entry.kind === 'shell') return displays[entry.ptyId]?.statusSince ?? 0;
+    if (entry.group.ptyIds.length === 0) return Date.parse(entry.group.task?.createdAt ?? '') || 0;
+    return Math.max(...entry.group.ptyIds.map((id) => displays[id]?.statusSince ?? 0));
+  };
+  return entries
+    .map((entry) => ({ entry, at: at(entry) }))
+    .sort((a, b) => b.at - a.at)
+    .map(({ entry }) => entry);
+}
+
+/** The tasks and shells among `entries`, for naming a selection as stack units. */
+export function groupedOf(entries: RowEntry[]): Grouped {
+  return {
+    tasks: entries.flatMap((entry) => (entry.kind === 'task' ? [entry.group] : [])),
+    shells: entries.flatMap((entry) => (entry.kind === 'shell' ? [entry.ptyId] : [])),
+  };
 }

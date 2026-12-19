@@ -461,10 +461,12 @@ ouijit settings sandbox set [--default host|nono|custom] [--profile <file>] [--c
                                               # launcher: what the Custom sandbox runs as <cmd> -- <shell>, a path
                                               # or a name on PATH outside the repo; --launcher "" clears it
                                               # cli-access: view, own-task or board, as in Settings
-ouijit settings chat get                      # → {enabled, agent, sandbox, launcher, instructions, wake, taskAgent}, app-wide
+ouijit settings chat get                      # → {enabled, agent, sandbox, launcher, instructions, wake, taskAgent, pinned}, app-wide
 ouijit settings chat set [--enable|--disable] [--agent <agent>] [--task-agent <agent>] [--sandbox host|nono|custom]
                          [--launcher "<cmd>"] [--instructions "<text>"] [--wake <event>=on|off]...
+                         [--pin <chat-id>] [--unpin <chat-id>]
                                               # --task-agent: what task chats run where a project does not choose;
+                                              # --pin adds a main chat conversation to the end of the sidebar's pins;
                                               # a new agent, place, launcher or instructions restarts the main chat;
                                               # --sandbox and --launcher are host terminals only, --launcher "" clears
                                               # it; --instructions - reads stdin; events: turnEnded, asked, taskMoved,
