@@ -112,7 +112,12 @@ export function SummaryPane({
       <Section label="Comments" count={comments.length} defaultOpen>
         <div className="flex flex-col gap-5">
           <TimelineEntries items={comments} empty="No comments yet" />
-          <GithubCommentComposer projectPath={projectPath} number={detail.number} subject="pr" />
+          <GithubCommentComposer
+            projectPath={projectPath}
+            number={detail.number}
+            subject="pr"
+            closable={detail.state === 'open'}
+          />
         </div>
       </Section>
     </div>

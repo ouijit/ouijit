@@ -339,6 +339,7 @@ const mockApi = {
     resolveThread: vi.fn().mockResolvedValue({ success: true }),
     createPr: vi.fn().mockResolvedValue({ success: true }),
     mergePr: vi.fn().mockResolvedValue({ success: true }),
+    closePr: vi.fn().mockResolvedValue({ success: true }),
     leaveMergeQueue: vi.fn().mockResolvedValue({ success: true }),
     taskFromIssue: vi.fn().mockResolvedValue({ success: true }),
     taskFromPr: vi.fn().mockResolvedValue({ success: true }),
