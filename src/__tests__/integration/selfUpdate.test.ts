@@ -236,6 +236,19 @@ describe('updating a managed Linux install', () => {
     },
   );
 
+  it.runIf(process.platform === 'linux')('an install script cut off mid-download does nothing', () => {
+    const script = fs.readFileSync(path.join(__dirname, '../../../website/public/install.sh'), 'utf8').trimEnd();
+    installVersion('1.0.0');
+    for (const length of [script.length - 1, Math.floor(script.length / 2), script.indexOf('sh_quote()')]) {
+      const cut = spawnSync('sh', ['-s', '--', '--uninstall'], {
+        input: script.slice(0, length),
+        env: { PATH: process.env.PATH, HOME: tmp, XDG_DATA_HOME: path.join(tmp, 'share') },
+      });
+      expect(cut.status).not.toBe(0);
+      expect(fs.readdirSync(path.join(root, 'versions'))).toEqual(['1.0.0']);
+    }
+  });
+
   it('installs nothing when the download fails its checksum or the release has no Linux build', async () => {
     installVersion('1.0.0');
     pointCurrentAt('1.0.0');

@@ -6,6 +6,10 @@
 # Run it again to move to the latest release. Install a particular one, later
 # than 1.13.0, with OUIJIT_VERSION=X.Y.Z; the app still updates itself from there
 # unless updates are turned off. Remove Ouijit with `sh -s -- --uninstall`.
+
+# sh runs a piped script as it arrives. Inside braces nothing runs until the
+# closing one does, so a dropped download installs nothing.
+{
 set -eu
 
 releases=${OUIJIT_RELEASES_URL:-https://github.com/ouijit/ouijit/releases}
@@ -204,3 +208,4 @@ if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)"
   say "To let Ouijit use it, allow it once (it covers future updates too):"
   say "  printf 'abi <abi/4.0>,\\ninclude <tunables/global>\\nprofile ouijit \"$profile_path\" flags=(unconfined) {\\n  userns,\\n}\\n' | sudo tee $apparmor_profile >/dev/null && sudo apparmor_parser -r $apparmor_profile"
 fi
+}
