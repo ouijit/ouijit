@@ -41,6 +41,7 @@
     "db:seed": "node scripts/dev-db.mjs seed",
     "db:clone-prod": "node scripts/dev-db.mjs clone-prod",
     "capture": "node scripts/capture/run.mjs",
+    "bench:resume": "node e2e/build.mjs && node scripts/bench-resume.mjs",
     "og": "node scripts/og-image.mjs",
     "website": "npm --prefix website run dev",
     "website:build": "npm --prefix website run build"

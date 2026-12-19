@@ -1,5 +1,7 @@
 import {
   createContext,
+  memo,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -35,6 +37,7 @@ import { useAsking, useWantsYou, wantsYou } from '../terminal/wantsYou';
 import { Tooltip } from '../ui/Tooltip';
 import { FadeLine } from '../ui/FadeLine';
 import { StageGlyph, StageIcon, TodoStackGlyph } from './StageIcon';
+import { useDisplayFields, useStableIds } from '../../stores/terminalSelectors';
 import { formatSince, groupByTask, listedOrder, unitsFor, type TaskGroup } from './sidebarTree';
 import { isModKey } from '../../utils/modKey';
 import { selectionEntries, TagPrompt } from './SelectionMenu';
@@ -103,7 +106,7 @@ export function useProjectName(projectPath: string): string {
   return useAppStore((s) => projectNameOf(s.projects, projectPath));
 }
 
-function statusPhrase(display: TerminalDisplayState, now: number): string {
+function statusPhrase(display: Pick<TerminalDisplayState, 'status' | 'statusSince'>, now: number): string {
   const since = formatSince(now - display.statusSince);
   const duration = since === 'now' ? 'a moment' : since;
   return `${display.status === 'thinking' ? 'Working' : 'Ready'} for ${duration}`;
@@ -340,7 +343,28 @@ export function SidebarRow({
   );
 }
 
-function StatusSlot({ display }: { display: TerminalDisplayState }) {
+type RowDisplay = Pick<
+  TerminalDisplayState,
+  'ptyId' | 'projectPath' | 'label' | 'lastOscTitle' | 'status' | 'statusSince' | 'surface' | 'sandboxProvider'
+>;
+
+/** What a row draws from its terminal, so a push of anything else leaves the row alone. */
+function rowDisplay(d: TerminalDisplayState | undefined): RowDisplay | undefined {
+  return (
+    d && {
+      ptyId: d.ptyId,
+      projectPath: d.projectPath,
+      label: d.label,
+      lastOscTitle: d.lastOscTitle,
+      status: d.status,
+      statusSince: d.statusSince,
+      surface: d.surface,
+      sandboxProvider: d.sandboxProvider,
+    }
+  );
+}
+
+function StatusSlot({ display }: { display: RowDisplay }) {
   const unread = useWantsYou(display.ptyId);
   const blocked = useChatStore((s) => chatBlocked(s.sessions[display.ptyId]?.info));
   const unsandboxed = useChatStore((s) => !!s.sessions[display.ptyId]?.info.unsandboxed);
@@ -365,10 +389,10 @@ function StatusSlot({ display }: { display: TerminalDisplayState }) {
 
 interface TerminalRowProps {
   ptyId: string;
-  title: (display: TerminalDisplayState) => string;
+  title: (display: RowDisplay) => string;
   icon: ReactNode;
   mono?: boolean;
-  detail?: string | null | ((display: TerminalDisplayState) => string | null);
+  detail?: string | null | ((display: RowDisplay) => string | null);
   shown: string | undefined;
   selected: boolean;
   now: number;
@@ -392,7 +416,7 @@ function TerminalRow({
   rename,
   offline,
 }: TerminalRowProps) {
-  const display = useTerminalStore((s) => s.displayStates[ptyId]);
+  const display = useTerminalStore(useShallow((s) => rowDisplay(s.displayStates[ptyId])));
   const unread = useWantsYou(ptyId);
   const projectName = useProjectName(display?.projectPath ?? '');
   if (!display) return null;
@@ -433,31 +457,42 @@ function renameTask(projectPath: string, taskNumber: number, name: string): void
 }
 
 /**
- * A row's place in its group, `at`, and what a plain click on it does. `pick`
+ * A row's key in its group, `at`, and what a plain click on it does. `pick`
  * wraps that click so a modifier adds the row to the stack on screen instead.
  */
-type Pick = (at: number, alone: () => void) => (e: React.MouseEvent) => void;
+type PickRow = (at: string, alone: () => void) => (e: React.MouseEvent) => void;
 /** Likewise for right-click: a row of a stack of several gets the menu for all of it. */
-type RowMenu = (at: number, own: (e: React.MouseEvent) => void) => (e: React.MouseEvent) => void;
+type RowMenu = (at: string, own: (e: React.MouseEvent) => void) => (e: React.MouseEvent) => void;
 
 interface PlacedRowProps {
   /** Under a tag a row names its project, and a task is picked terminal by terminal. */
   underTag: boolean;
+  /** Only when it is one of this row's terminals. */
   shown: string | undefined;
+  /** This row's terminals that are on screen. */
   onScreen: string[];
   now: number;
-  at: number;
-  pick: Pick;
+  pick: PickRow;
   rowMenu: RowMenu;
 }
 
 /** A task's rows, with the menu the board card and the terminal header give it. */
-function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: PlacedRowProps & { group: TaskGroup }) {
+const TaskRows = memo(function TaskRows({
+  group,
+  underTag,
+  shown,
+  onScreen,
+  now,
+  pick,
+  rowMenu,
+}: PlacedRowProps & { group: TaskGroup }) {
+  const at = group.key;
   const { projectPath, task } = group;
   const ownStack = stackOf({ ptyId: '', projectPath, taskId: group.taskId });
   const projectName = useProjectName(projectPath);
   const away = useUnavailable(projectPath);
-  const displays = useTerminalStore(useShallow((s) => group.ptyIds.map((id) => s.displayStates[id])));
+  const fields = useDisplayFields(group.ptyIds, TASK_ROW_FIELDS);
+  const displays = group.ptyIds.map((id) => fields[id]);
   const asking = useAsking();
   const anyUnread = useTerminalStore((s) => group.ptyIds.some((id) => wantsYou(s, id, asking)));
   const sandboxProviders = useProjectConfig(projectPath)?.availableSandboxProviders ?? NO_BACKENDS;
@@ -478,7 +513,10 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
           projectPath,
           task,
           sandboxProviders,
-          terminals: displays.filter((d): d is TerminalDisplayState => d !== undefined && !d.isLoading),
+          terminals: group.ptyIds.flatMap((id) => {
+            const display = useTerminalStore.getState().displayStates[id];
+            return display && !display.isLoading ? [display] : [];
+          }),
           trackers: { github, linear },
           openTerminal: (provider) => void openTaskTerminal(projectPath, task, provider),
           openSession: (surface, place) => void openTaskSession(projectPath, task, surface, place),
@@ -577,7 +615,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
               rename={commitAndClose(taskRename)}
             />
           )}
-          {group.ptyIds.map((ptyId, i) => (
+          {group.ptyIds.map((ptyId) => (
             <TerminalRow
               key={ptyId}
               ptyId={ptyId}
@@ -588,8 +626,11 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
               shown={shown}
               selected={onScreen.includes(ptyId)}
               now={now}
-              onClick={pick(at + 1 + i, () => void focusTerminal(ptyId, { stack: stackFrom([terminalUnit(ptyId)]) }))}
-              onContextMenu={rowMenu(at + 1 + i, openMenu(ptyId))}
+              onClick={pick(
+                terminalUnit(ptyId),
+                () => void focusTerminal(ptyId, { stack: stackFrom([terminalUnit(ptyId)]) }),
+              )}
+              onContextMenu={rowMenu(terminalUnit(ptyId), openMenu(ptyId))}
               rename={commitAndClose(terminalRename(ptyId))}
             />
           ))}
@@ -608,7 +649,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
       )}
     </>
   );
-}
+}, sameRowProps);
 
 /** A project's to-dos with no terminal open, in board order; one that has a terminal is listed as a task. */
 function waitingTodos(projectTasks: TaskWithWorkspace[], listed: TaskGroup[]): TaskWithWorkspace[] {
@@ -730,7 +771,16 @@ export function AddRow({ label, onClick }: { label: string; onClick: () => void 
   );
 }
 
-function ShellRow({ ptyId, underTag, shown, onScreen, now, at, pick, rowMenu }: PlacedRowProps & { ptyId: string }) {
+const ShellRow = memo(function ShellRow({
+  ptyId,
+  underTag,
+  shown,
+  onScreen,
+  now,
+  pick,
+  rowMenu,
+}: PlacedRowProps & { ptyId: string }) {
+  const at = terminalUnit(ptyId);
   const [menu, openMenu, closeMenu] = useRowMenu();
   const [renaming, setRenaming] = useState(false);
   const [tagging, setTagging] = useState<{ x: number; y: number } | null>(null);
@@ -786,7 +836,29 @@ function ShellRow({ ptyId, underTag, shown, onScreen, now, at, pick, rowMenu }: 
       {tagging && <TagPrompt {...tagging} ptyIds={[ptyId]} onClose={() => setTagging(null)} />}
     </>
   );
+}, sameRowProps);
+
+/** Props equal when each is the same value, or an array or object holding the same values. */
+function sameRowProps<P extends object>(a: P, b: P): boolean {
+  const keys = Object.keys(a) as (keyof P)[];
+  return keys.length === Object.keys(b).length && keys.every((key) => sameShallow(a[key], b[key], 1));
 }
+
+function sameShallow(a: unknown, b: unknown, depth: number): boolean {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
+  if (depth === 0 || !a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) =>
+      sameShallow((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], depth - 1),
+    )
+  );
+}
+
+const GROUPING = ['projectPath', 'taskId'] as const;
+const TASK_ROW_FIELDS = ['label', 'status', 'statusSince'] as const;
 
 /** A group's tasks in board order, then its shells. */
 export function GroupRows({
@@ -801,22 +873,98 @@ export function GroupRows({
   /** The project whose in-progress and in-review tasks stay listed with no terminal open. */
   idleIn?: string;
 }) {
-  const displays = useTerminalStore((s) => s.displayStates);
+  const ids = useStableIds(ptyIds);
+  const displays = useDisplayFields(ids, GROUPING);
   const tasksByProject = useAppStore((s) => s.taskCacheByProject);
   const shown = useShownPtyId();
   const onScreen = useOnScreen();
   const now = useNow();
-  const anchor = useRef<number | null>(null);
+  const anchor = useRef<string | null>(null);
   const [selectionMenu, setSelectionMenu] = useState<{ x: number; y: number; ptyIds: string[] } | null>(null);
   const [tagging, setTagging] = useState<{ x: number; y: number; ptyIds: string[] } | null>(null);
   const grouped = useMemo(
-    () => groupByTask(ptyIds, displays, tasksByProject, projectOrder, idleIn),
-    [ptyIds, displays, tasksByProject, projectOrder, idleIn],
+    () => groupByTask(ids, displays, tasksByProject, projectOrder, idleIn),
+    [ids, displays, tasksByProject, projectOrder, idleIn],
   );
   const { tasks, shells } = grouped;
 
   const todos = idleIn ? waitingTodos(tasksByProject[idleIn] ?? [], tasks) : [];
   const todoRow = idleIn && todos.length > 0 && <TodoMenuRow projectPath={idleIn} todos={todos} />;
+
+  // Every row in the order drawn, each with the terminals clicking it picks.
+  const rows = useMemo(() => {
+    const out: { key: string; ptyIds: string[]; idle?: TaskGroup }[] = [];
+    for (const group of tasks) {
+      if (group.ptyIds.length === 0) out.push({ key: group.key, ptyIds: [], idle: group });
+      else out.push({ key: group.key, ptyIds: group.ptyIds });
+      if (group.ptyIds.length > 1) out.push(...group.ptyIds.map((id) => ({ key: terminalUnit(id), ptyIds: [id] })));
+    }
+    out.push(...shells.map((id) => ({ key: terminalUnit(id), ptyIds: [id] })));
+    return out;
+  }, [tasks, shells]);
+
+  // Rows are memoized, so these stay the same functions and read the group as it is at the click.
+  const latest = useRef({ ids, rows, grouped, underTag, projectOrder, idleIn });
+  latest.current = { ids, rows, grouped, underTag, projectOrder, idleIn };
+
+  const pick: PickRow = useCallback(
+    (key, alone) => (e) => {
+      const { ids, rows, grouped, underTag, projectOrder, idleIn } = latest.current;
+      const at = rows.findIndex((row) => row.key === key);
+      const toggling = isModKey(e);
+      const ranging = e.shiftKey && anchor.current !== null;
+      const members = onScreenHere(ids);
+      if ((!toggling && !ranging) || members.length === 0 || at < 0) {
+        anchor.current = key;
+        alone();
+        return;
+      }
+      const row = rows[at];
+      const next = new Set(members);
+      let picked = [row];
+      if (ranging) {
+        const from = Math.max(
+          0,
+          rows.findIndex((r) => r.key === anchor.current),
+        );
+        const [lo, hi] = [from, at].sort((a, b) => a - b);
+        picked = rows.slice(lo, hi + 1);
+        for (const id of picked.flatMap((r) => r.ptyIds)) next.add(id);
+      } else {
+        anchor.current = key;
+        const leaving = row.ptyIds.length > 0 && row.ptyIds.every((id) => next.has(id));
+        for (const id of row.ptyIds) {
+          if (leaving) next.delete(id);
+          else next.add(id);
+        }
+      }
+      // Picking a task with nothing open resumes it, as clicking it alone does.
+      const waking = picked.flatMap((r) => (r.idle?.task ? [{ ...r.idle, task: r.idle.task }] : []));
+      const units = unitsFor(next, grouped, !underTag);
+      for (const idle of waking) units.push(stackOf({ ptyId: '', projectPath: idle.projectPath, taskId: idle.taskId }));
+      if (units.length === 0) return;
+      const stack = stackFrom(units);
+      void Promise.all(waking.map((idle) => openTaskTerminal(idle.projectPath, idle.task, undefined, { stack }))).then(
+        () => showInListOrder(stack, projectOrder, idleIn),
+      );
+    },
+    [],
+  );
+
+  const rowMenu: RowMenu = useCallback(
+    (key, own) => (e) => {
+      const { ids, rows } = latest.current;
+      const members = onScreenHere(ids);
+      const { selection } = useAppStore.getState();
+      const front = useTerminalStore.getState().displayStates[members[0]];
+      const many = front !== undefined && selection.kind === 'terminal' && stackOf(front) !== selection.stack;
+      const row = rows.find((r) => r.key === key);
+      if (!many || !row?.ptyIds.some((id) => members.includes(id))) return own(e);
+      e.preventDefault();
+      setSelectionMenu({ x: e.clientX, y: e.clientY, ptyIds: members });
+    },
+    [],
+  );
 
   if (idleIn && tasks.length === 0 && shells.length === 0) {
     return (
@@ -827,72 +975,28 @@ export function GroupRows({
     );
   }
 
-  // Every row in the order drawn, each with the terminals clicking it picks.
-  const rows: { ptyIds: string[]; idle?: TaskGroup }[] = [];
-  const starts = tasks.map((group) => {
-    const start = rows.length;
-    if (group.ptyIds.length === 0) rows.push({ ptyIds: [], idle: group });
-    else rows.push({ ptyIds: group.ptyIds });
-    if (group.ptyIds.length > 1) rows.push(...group.ptyIds.map((id) => ({ ptyIds: [id] })));
-    return start;
-  });
-  const shellStart = rows.length;
-  rows.push(...shells.map((id) => ({ ptyIds: [id] })));
-
-  const pick: Pick = (at, alone) => (e) => {
-    const toggling = isModKey(e);
-    const ranging = e.shiftKey && anchor.current !== null;
-    const members = onScreenHere(ptyIds);
-    if ((!toggling && !ranging) || members.length === 0) {
-      anchor.current = at;
-      alone();
-      return;
-    }
-    const row = rows[at];
-    const next = new Set(members);
-    let picked = [row];
-    if (ranging) {
-      const [from, to] = [anchor.current!, at].sort((a, b) => a - b);
-      picked = rows.slice(from, to + 1);
-      for (const id of picked.flatMap((r) => r.ptyIds)) next.add(id);
-    } else {
-      anchor.current = at;
-      const leaving = row.ptyIds.length > 0 && row.ptyIds.every((id) => next.has(id));
-      for (const id of row.ptyIds) {
-        if (leaving) next.delete(id);
-        else next.add(id);
-      }
-    }
-    // Picking a task with nothing open resumes it, as clicking it alone does.
-    const waking = picked.flatMap((r) => (r.idle?.task ? [{ ...r.idle, task: r.idle.task }] : []));
-    const units = unitsFor(next, grouped, !underTag);
-    for (const idle of waking) units.push(stackOf({ ptyId: '', projectPath: idle.projectPath, taskId: idle.taskId }));
-    if (units.length === 0) return;
-    const stack = stackFrom(units);
-    void Promise.all(waking.map((idle) => openTaskTerminal(idle.projectPath, idle.task, undefined, { stack }))).then(
-      () => showInListOrder(stack, projectOrder, idleIn),
-    );
-  };
-
-  const rowMenu: RowMenu = (at, own) => (e) => {
-    const members = onScreenHere(ptyIds);
-    const { selection } = useAppStore.getState();
-    const front = useTerminalStore.getState().displayStates[members[0]];
-    const many = front !== undefined && selection.kind === 'terminal' && stackOf(front) !== selection.stack;
-    if (!many || !rows[at].ptyIds.some((id) => members.includes(id))) return own(e);
-    e.preventDefault();
-    setSelectionMenu({ x: e.clientX, y: e.clientY, ptyIds: members });
-  };
-
-  const placed = { underTag, shown, onScreen, now, pick, rowMenu };
+  const placed = { underTag, now, pick, rowMenu };
+  const visible = (members: string[]) => onScreen.filter((id) => members.includes(id));
   return (
     <>
       {todoRow}
-      {tasks.map((group, i) => (
-        <TaskRows key={group.key} group={group} at={starts[i]} {...placed} />
+      {tasks.map((group) => (
+        <TaskRows
+          key={group.key}
+          group={group}
+          shown={shown && group.ptyIds.includes(shown) ? shown : undefined}
+          onScreen={visible(group.ptyIds)}
+          {...placed}
+        />
       ))}
-      {shells.map((ptyId, i) => (
-        <ShellRow key={ptyId} ptyId={ptyId} at={shellStart + i} {...placed} />
+      {shells.map((ptyId) => (
+        <ShellRow
+          key={ptyId}
+          ptyId={ptyId}
+          shown={shown === ptyId ? shown : undefined}
+          onScreen={visible([ptyId])}
+          {...placed}
+        />
       ))}
       {selectionMenu && (
         <ContextMenu

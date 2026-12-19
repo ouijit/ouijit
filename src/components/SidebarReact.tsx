@@ -1,3 +1,4 @@
+import { useDisplayFields } from '../stores/terminalSelectors';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } from '@dnd-kit/sortable';
@@ -961,9 +962,11 @@ function PathGroup({ path }: { path: string }) {
   );
 }
 
+const TAGS = ['tags'] as const;
+
 function TagsTree() {
   const opened = useTerminalStore(useShallow((s) => Object.values(s.terminalsByProject).flat()));
-  const displays = useTerminalStore((s) => s.displayStates);
+  const displays = useDisplayFields(opened, TAGS);
   const projectOrder = useAppStore(useShallow((s) => s.projects.map((p) => p.path)));
   const groups = useMemo(() => groupByTag(opened, displays), [opened, displays]);
   const tagged = groups.some((group) => group.tag !== null);

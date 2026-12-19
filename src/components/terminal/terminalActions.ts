@@ -23,7 +23,7 @@ import { isHomeChat } from '../../stores/homeChatStore';
 import { useCanvasStore, persistCanvas } from '../../stores/canvasStore';
 import { useAppStore } from '../../stores/appStore';
 import { OuijitTerminal, resolveTerminalLabel } from './terminalReact';
-import { terminalInstances, restoreTerminalOnce } from './terminalRegistry';
+import { terminalInstances, restoreTerminalOnce, restoreTerminalsOnce } from './terminalRegistry';
 import type { RegisteredTerminal } from './terminalTypes';
 import type { TerminalPanel } from './panelTypes';
 import { generateId } from '../../utils/ids';
@@ -151,6 +151,26 @@ export function registerTerminal(
   persistCanvas(projectPath);
 
   if (!background) requestAnimationFrame(() => term.focus());
+}
+
+/** Terminals already bound, in one store update, in the order given. */
+export function registerTerminals(terms: OuijitTerminal[], background?: boolean): void {
+  for (const term of terms) {
+    terminalInstances.set(term.ptyId, term);
+    term.setProjectNameGetter(
+      () => useAppStore.getState().projects.find((p) => p.path === term.projectPath)?.name ?? 'Ouijit',
+    );
+  }
+  useTerminalStore.getState().addTerminals(
+    terms.map((term) => ({ projectPath: term.projectPath, ptyId: term.ptyId, initial: term.displayState() })),
+    { background },
+  );
+  const byProject = new Map<string, string[]>();
+  for (const term of terms) byProject.set(term.projectPath, [...(byProject.get(term.projectPath) ?? []), term.ptyId]);
+  for (const [projectPath, ptyIds] of byProject) {
+    useCanvasStore.getState().addNodes(projectPath, ptyIds);
+    persistCanvas(projectPath);
+  }
 }
 
 // ── Worktree hook environment ────────────────────────────────────────
@@ -306,8 +326,6 @@ export async function addProjectTerminal(
       );
     }
 
-    term.refreshGitStatus();
-
     if (options?.taskId != null) {
       void detectPullRequestForTask(projectPath, options.taskId);
     }
@@ -362,16 +380,16 @@ export function closeProjectTerminal(ptyId: string): void {
 
 // ── Reconnect to an orphaned PTY ─────────────────────────────────────
 
-export async function reconnectTerminal(
+/** The terminal for a PTY ouid still runs, bound to it but not yet registered: see `registerTerminals`. */
+async function reattachTerminal(
   session: ActiveSession,
-  opts: { worktreeBranch?: string; mergeTarget?: string; initialStatus?: TerminalStatus; label?: string } = {},
+  opts: { worktreeBranch?: string; mergeTarget?: string; initialStatus?: TerminalStatus },
 ): Promise<OuijitTerminal | null> {
-  const label = opts.label ?? session.label;
   const term = new OuijitTerminal({
     ptyId: session.ptyId,
     projectPath: session.projectPath,
     command: session.command,
-    label,
+    label: session.label,
     sandbox: session.sandbox,
     taskId: session.taskId ?? null,
     worktreePath: session.worktreePath,
@@ -394,25 +412,6 @@ export async function reconnectTerminal(
   term.suppressResizeDuring(500);
 
   term.bind(session.ptyId);
-
-  // Register in store as a background terminal — focus is restored explicitly
-  // by reconnectOrphanedSessions once every PTY for the project is back, so the
-  // last-reconnected one doesn't steal it.
-  registerTerminal(
-    term,
-    session.projectPath,
-    {
-      label,
-      sandboxProvider: session.sandbox?.provider,
-      taskId: session.taskId ?? null,
-      worktreeBranch: opts.worktreeBranch ?? null,
-      status: opts.initialStatus ?? 'ready',
-    },
-    /* background */ true,
-  );
-
-  term.refreshGitStatus();
-
   return term;
 }
 
@@ -834,24 +833,43 @@ export async function reconnectOrphanedSessions(scope?: ReconnectScope): Promise
 
   // Reconnect main terminals first, so runner parents exist before runners
   // reattach.
-  for (const session of mainSessions) {
-    await restoreTerminalOnce(session.ptyId, async () => {
-      let worktreeBranch: string | undefined;
-      let mergeTarget: string | undefined;
-      if (session.taskId != null) {
-        const task = await window.api.task.getByNumber(session.projectPath, session.taskId);
-        worktreeBranch = task?.branch;
-        mergeTarget = task?.mergeTarget;
-      }
-
-      const hookStatus = await window.api.agentHooks.getStatus(session.ptyId);
-      const initialStatus: TerminalStatus = hookStatus?.status === 'thinking' ? 'thinking' : 'ready';
-
-      const term = await reconnectTerminal(session, { worktreeBranch, mergeTarget, initialStatus });
-      const ui = cards[session.ptyId]?.ui;
-      if (term && ui) await applyInitialUiState(term, ui);
-    });
-  }
+  await restoreTerminalsOnce(
+    mainSessions.map((s) => s.ptyId),
+    async (claimed) => {
+      const ids = new Set(claimed);
+      const claimedSessions = mainSessions.filter((s) => ids.has(s.ptyId));
+      const tasks = await tasksOf(claimedSessions);
+      const terms = await Promise.all(
+        claimedSessions.map(async (session) => {
+          let term: OuijitTerminal | null;
+          try {
+            const task = session.taskId != null ? tasks.get(session.projectPath)?.get(session.taskId) : undefined;
+            const hookStatus = await window.api.agentHooks.getStatus(session.ptyId);
+            term = await reattachTerminal(session, {
+              worktreeBranch: task?.branch,
+              mergeTarget: task?.mergeTarget,
+              initialStatus: hookStatus?.status === 'thinking' ? 'thinking' : 'ready',
+            });
+          } catch (error) {
+            actionsLog.warn('could not reconnect terminal', { ptyId: session.ptyId, error: String(error) });
+            return null;
+          }
+          const ui = cards[session.ptyId]?.ui;
+          if (term && ui) {
+            await applyInitialUiState(term, ui).catch((error: unknown) =>
+              actionsLog.warn('could not put back card layout', { ptyId: session.ptyId, error: String(error) }),
+            );
+          }
+          return term;
+        }),
+      );
+      const reattached = new Map(terms.flatMap((term) => (term ? [[term.ptyId, term] as const] : [])));
+      registerTerminals(
+        byRecency(cards, [...reattached.keys()]).map((id) => reattached.get(id)!),
+        /* background */ true,
+      );
+    },
+  );
 
   useTerminalStore.getState().restoreOrder(byRecency(cards, [...reattaching]));
 
@@ -859,6 +877,24 @@ export async function reconnectOrphanedSessions(scope?: ReconnectScope): Promise
   for (const session of runnerSessions) {
     await restoreTerminalOnce(session.ptyId, () => reconnectRunnerToParent(session));
   }
+}
+
+/** The tasks of the projects these sessions are in, by project and number, read once per project. */
+export async function tasksOf(
+  sessions: { projectPath: string; taskId?: number | null }[],
+): Promise<Map<string, Map<number, TaskWithWorkspace>>> {
+  const projects = [...new Set(sessions.filter((s) => s.taskId != null).map((s) => s.projectPath))];
+  return new Map(
+    await Promise.all(
+      projects.map(
+        async (projectPath) =>
+          [
+            projectPath,
+            new Map((await window.api.task.getAll(projectPath).catch(() => [])).map((t) => [t.taskNumber, t])),
+          ] as const,
+      ),
+    ),
+  );
 }
 
 /**

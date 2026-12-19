@@ -239,7 +239,18 @@ function symbolicName(projectPath: string, ref: string): Promise<string> {
  * merging into `main`), else the merge target, else nothing for the main
  * branch to fill in.
  */
-export async function defaultDiffBase(projectPath: string, mergeTarget?: string): Promise<string | undefined> {
+export function defaultDiffBase(projectPath: string, mergeTarget?: string): Promise<string | undefined> {
+  const key = `${projectPath}\0${mergeTarget ?? ''}`;
+  const inFlight = defaultDiffBasesInFlight.get(key);
+  if (inFlight) return inFlight;
+  const lookup = readDefaultDiffBase(projectPath, mergeTarget).finally(() => defaultDiffBasesInFlight.delete(key));
+  defaultDiffBasesInFlight.set(key, lookup);
+  return lookup;
+}
+
+const defaultDiffBasesInFlight = new Map<string, Promise<string | undefined>>();
+
+async function readDefaultDiffBase(projectPath: string, mergeTarget?: string): Promise<string | undefined> {
   const { base } = await readWorktreeSettings(projectPath);
   if (base && (!mergeTarget || (await branchNamedBy(projectPath, base)) === mergeTarget)) return base;
   return mergeTarget;

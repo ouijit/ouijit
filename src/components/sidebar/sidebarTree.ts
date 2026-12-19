@@ -35,7 +35,7 @@ export function listedOrder(grouped: Grouped): string[] {
 
 export function groupByTask(
   ptyIds: string[],
-  displays: Record<string, TerminalDisplayState>,
+  displays: Record<string, Pick<TerminalDisplayState, 'projectPath' | 'taskId'>>,
   tasksByProject: Record<string, TaskWithWorkspace[]>,
   projectOrder: string[] = [],
   idleIn?: string,
@@ -115,7 +115,7 @@ export interface TagGroup {
 }
 
 /** Every tag in use, alphabetically, then the untagged. A terminal is under each of its tags. */
-export function groupByTag(ptyIds: string[], displays: Record<string, TerminalDisplayState>): TagGroup[] {
+export function groupByTag(ptyIds: string[], displays: Record<string, Pick<TerminalDisplayState, 'tags'>>): TagGroup[] {
   const tagged = new Map<string, TagGroup>();
   const untagged: string[] = [];
   for (const ptyId of ptyIds) {

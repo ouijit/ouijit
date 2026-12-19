@@ -27,7 +27,7 @@ import type { TaskSurface } from '../../chat/preferences';
 import { placementProvider } from '../../types';
 import { notifyReady, readyBody } from '../../utils/notifications';
 import { generateId } from '../../utils/ids';
-import { useTerminalStore, type TerminalStatus } from '../../stores/terminalStore';
+import { useTerminalStore, type TerminalDisplayState, type TerminalStatus } from '../../stores/terminalStore';
 import { diffBaseSettingKey } from '../../diffSource';
 import { parseOsc133ExitCodes } from './osc133';
 import type { TerminalPanel, RunnerPanel, BrowserPanel } from './panelTypes';
@@ -326,7 +326,11 @@ export function shouldSkipPeriodicRefresh(): boolean {
   return Date.now() - lastDataDrivenRefresh < 10000;
 }
 
+/** Terminals whose status has been asked for. One never shown is left alone until a card asks. */
+const gitStatusWanted = new WeakSet<RegisteredTerminal>();
+
 function scheduleTerminalGitStatusRefresh(term: OuijitTerminal): void {
+  if (!gitStatusWanted.has(term)) return;
   const key = term.ptyId;
   const existing = pendingTerminalGitRefreshes.get(key);
   if (existing) clearTimeout(existing);
@@ -371,15 +375,17 @@ async function restoreDiffBase(term: OuijitTerminal): Promise<void> {
   const stored = await window.api.globalSettings.get(diffBaseKey(term));
   if (!stored || term.diffBase) return;
   term.diffBase = stored;
-  await refreshTerminalGitStatus(term);
+  if (gitStatusWanted.has(term)) await refreshTerminalGitStatus(term);
 }
 
 function applyGitStatus(term: RegisteredTerminal, fileStatus: GitFileStatus | null): void {
+  gitStatusWanted.add(term);
   term.gitFileStatus = fileStatus;
   term.pushDisplayState({ gitFileStatus: fileStatus });
 }
 
 export async function refreshTerminalGitStatus(term: RegisteredTerminal): Promise<void> {
+  gitStatusWanted.add(term);
   applyGitStatus(term, await window.api.getGitFileStatus(...statusArgs(term)));
 }
 
@@ -570,6 +576,24 @@ export class OuijitTerminal implements RegisteredTerminal {
   }
 
   // ── Display state push ─────────────────────────────────────────────
+
+  /** What its card shows, for registering it after it has been bound: until then, a push has nowhere to land. */
+  displayState(): Partial<TerminalDisplayState> {
+    return {
+      label: this.label,
+      status: this.status,
+      lastOscTitle: this.lastOscTitle,
+      sandboxProvider: this.sandboxProvider,
+      taskId: this.taskId,
+      worktreeBranch: this.worktreeBranch ?? null,
+      surface: this.surface,
+      tags: this.tags,
+      panels: this.panels.map((p) => ({ ...p })),
+      activePanelId: this.activePanelId,
+      panelFullWidth: this.panelFullWidth,
+      diffPanelOpen: this.diffPanelOpen,
+    };
+  }
 
   pushDisplayState(patch: Record<string, unknown>): void {
     if (!this.ptyId) return;

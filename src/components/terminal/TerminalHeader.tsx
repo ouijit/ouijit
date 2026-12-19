@@ -5,6 +5,7 @@ import { getProjectConfig, loadTasks, useProjectConfig, useProjectTask } from '.
 import { tasksOpenAsChat } from '../../services/chatSettings';
 import { useShallow } from 'zustand/react/shallow';
 import { terminalInstances } from './terminalRegistry';
+import { refreshTerminalGitStatus } from './terminalReact';
 import { addProjectTerminal, renameTerminal } from './terminalActions';
 import { completeTask } from '../../services/taskCompletion';
 import { Icon } from './Icon';
@@ -65,6 +66,11 @@ export const TerminalHeader = memo(function TerminalHeader({
       }),
     );
   const chatCapabilities = useChatStore((s) => s.sessions[ptyId]?.info.capabilities);
+
+  useEffect(() => {
+    const instance = terminalInstances.get(ptyId);
+    if (instance && instance.gitFileStatus === null) void refreshTerminalGitStatus(instance);
+  }, [ptyId]);
 
   const unread = useWantsYou(ptyId);
 
