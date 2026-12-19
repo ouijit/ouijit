@@ -96,7 +96,8 @@ async function expectInSync(page: Page, followed: string): Promise<void> {
       { timeout: 30_000 },
     )
     .toEqual({ chats: true, following: true, missing: [] });
-  expect((await sides(page)).server.sessions.length).toBeGreaterThanOrEqual(3);
+  const both = await sides(page);
+  expect(both.server.sessions.length, JSON.stringify(both)).toBeGreaterThanOrEqual(3);
   await page.evaluate(() => (window as unknown as E2EWindow).__appStore.getState().select({ kind: 'chat' }));
   await expect(page.getByLabel('Following')).toContainText(followed, { timeout: 30_000 });
   expect(await errorToasts(page)).toEqual([]);
@@ -216,6 +217,8 @@ test('reconnect: after ouid is killed, replaced for an update, or dropped mid-la
   } finally {
     await app.close().catch(() => undefined);
     await endOuid(userData);
+    const log = path.join(userData, 'ouid', 'ouid.log');
+    if (fs.existsSync(log)) await test.info().attach('ouid.log', { path: log });
     repo.cleanup();
     fs.rmSync(root, { recursive: true, force: true });
   }
