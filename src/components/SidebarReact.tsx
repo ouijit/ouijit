@@ -148,19 +148,26 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
         </div>
       </aside>
 
-      {open && (
-        <div className="fixed top-0 bottom-0 z-[10002] flex" style={{ left: 'calc(var(--sidebar-width) - 1px)' }}>
-          <ResizeHandle
-            width={width}
-            onWidth={useUIStore.getState().setSidebarWidth}
-            min={SIDEBAR_MIN_WIDTH}
-            max={SIDEBAR_MAX_WIDTH}
-            defaultWidth={SIDEBAR_DEFAULT_WIDTH}
-            label="Resize sidebar"
-            onResizing={resizing}
-          />
-        </div>
-      )}
+      <div
+        className="fixed top-0 bottom-0 z-[10002] flex"
+        inert={!open}
+        style={{
+          left: open ? 'calc(var(--sidebar-width) - 1px)' : -1,
+          // Hidden only once the slide back has ended, so the seam rides it in both directions.
+          visibility: open ? 'visible' : 'hidden',
+          transition: `left 200ms ease-out, visibility 0s linear ${open ? '0ms' : '200ms'}`,
+        }}
+      >
+        <ResizeHandle
+          width={width}
+          onWidth={useUIStore.getState().setSidebarWidth}
+          min={SIDEBAR_MIN_WIDTH}
+          max={SIDEBAR_MAX_WIDTH}
+          defaultWidth={SIDEBAR_DEFAULT_WIDTH}
+          label="Resize sidebar"
+          onResizing={resizing}
+        />
+      </div>
     </div>
   );
 }
