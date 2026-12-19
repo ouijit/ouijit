@@ -50,36 +50,17 @@ export function projectIconColor(project: { name: string; iconColor?: string }):
   return project.iconColor ?? stringToColor(project.name);
 }
 
-// Not the theme's text tokens: those flip with the theme, and the icon's background doesn't.
-const DARK_INK = '#1a1a1a';
-const LIGHT_INK = '#fafafa';
-
-function relativeLuminance(hex: string): number {
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-export function contrastRatio(a: string, b: string): number {
-  const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-export function projectIconInk(background: string): string {
-  return contrastRatio(background, DARK_INK) >= contrastRatio(background, LIGHT_INK) ? DARK_INK : LIGHT_INK;
-}
-
-/**
- * Get initials from project name (up to 2 characters)
- */
-export function getInitials(name: string): string {
-  const words = name.replace(/[-_]/g, ' ').split(/\s+/).filter(Boolean);
-
-  if (words.length >= 2) {
-    return (words[0][0] + words[1][0]).toUpperCase();
-  }
-
-  return name.slice(0, 2).toUpperCase();
+/** A color's OKLCH hue in degrees and its chroma. */
+export function oklchHueChroma(hex: string): { hue: number; chroma: number } {
+  const linear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = [1, 3, 5].map((i) => linear(parseInt(hex.slice(i, i + 2), 16) / 255));
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const greenRed = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const blueYellow = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return {
+    hue: ((Math.atan2(blueYellow, greenRed) * 180) / Math.PI + 360) % 360,
+    chroma: Math.hypot(greenRed, blueYellow),
+  };
 }
