@@ -9,7 +9,13 @@ import { addProjectTerminal } from '../../components/terminal/terminalActions';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
 import { useAppStore } from '../../stores/appStore';
 import { hydrateUIPreferences, useUIStore } from '../../stores/uiStore';
-import { DEFAULT_DISPLAY_STATE, useTerminalStore, type TerminalDisplayState } from '../../stores/terminalStore';
+import {
+  DEFAULT_DISPLAY_STATE,
+  stackFrom,
+  terminalUnit,
+  useTerminalStore,
+  type TerminalDisplayState,
+} from '../../stores/terminalStore';
 import { useWaitingStore } from '../../stores/waitingStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import { loadChatSettings } from '../../services/chatSettings';
@@ -373,6 +379,44 @@ describe('stacking several from the sidebar', () => {
     await waitFor(() => expect(front()).not.toBe(hostShell));
     expect(display(front()!)).toMatchObject({ taskId: null, projectPath: BRAVO.path, sandboxProvider: 'custom' });
     vi.mocked(window.api.sandbox.status).mockResolvedValue([]);
+  });
+
+  test('a stack across projects names no one project, and counts its chats and terminals as what they are', async () => {
+    const planchette = await spawn(ALPHA.path);
+    const spectre = await spawn(BRAVO.path);
+    const shell = await spawn(BRAVO.path);
+    act(() => {
+      useTerminalStore.getState().updateDisplay(planchette, { surface: 'chat', label: 'Planchette' });
+      useTerminalStore.getState().updateDisplay(spectre, { surface: 'chat', label: 'Spectre' });
+      useTerminalStore.getState().updateDisplay(shell, { label: 'Build' });
+    });
+    useAppStore.setState({ projects: [{ ...ALPHA, iconUrl: 'alpha.png' }, BRAVO] });
+    render(<App />);
+    await pickView('Chats');
+    const banner = () => screen.getByRole('banner');
+    fireEvent.click(row(section('Chats'), 'Planchette'));
+    await waitFor(() => expect(cards()).toEqual([planchette]));
+    expect(banner().textContent).toContain('Alpha');
+    expect(banner().textContent).toContain(ALPHA.path);
+
+    fireEvent.click(row(section('Chats'), 'Spectre'), { metaKey: true, ctrlKey: true });
+    await waitFor(() => expect(cards()).toEqual([planchette, spectre].sort()));
+    expect(banner().textContent).toContain('2 projects');
+    expect(banner().textContent).toContain('2 chats');
+    expect(banner().textContent).not.toMatch(/Alpha|Bravo|\/code\//);
+    expect(banner().querySelectorAll('img')).toHaveLength(1);
+    expect(within(banner()).getByText('B')).toBeTruthy();
+
+    await pickView('Tasks');
+    act(() =>
+      useAppStore.getState().select({
+        kind: 'terminal',
+        stack: stackFrom([planchette, spectre, shell].map(terminalUnit)),
+        projectPath: ALPHA.path,
+      }),
+    );
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    expect(banner().textContent).toContain('2 chats, 1 terminal');
   });
 
   test('⌘- and shift-clicking rows in one group stacks them, and a whole project or tag stacks at once', async () => {
@@ -795,7 +839,7 @@ describe('a chat on a project', () => {
     act(() => useTerminalStore.getState().updateDisplay(chat, { status: 'ready' }));
     // Stacked with a terminal, the menu names both as what they are; alone, it is a session's own, and closes it.
     fireEvent.contextMenu(chatRow());
-    expect(await screen.findByText('Close 2 sessions')).toBeTruthy();
+    expect(await screen.findByText('Close 1 chat, 1 terminal')).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 0));
     fireEvent.mouseDown(document.body);
     await waitFor(() => expect(document.querySelector('.context-menu')).toBeNull());

@@ -10,6 +10,7 @@ import { moveToEntry } from '../kanban/taskMenu';
 import { trashTasks } from '../kanban/trashTasks';
 import { STATUS_LABELS } from '../kanban/statusLabels';
 import type { TaskStatus } from '../../types';
+import { sessionCount } from '../sessionCount';
 
 function updateTags(ptyIds: string[], update: (tags: string[]) => string[]): void {
   for (const id of ptyIds) {
@@ -46,9 +47,7 @@ async function eachTask(
 function closeLabel(ptyIds: string[]): string {
   if (ptyIds.length === 1) return 'Close';
   const { displayStates } = useTerminalStore.getState();
-  const chats = ptyIds.filter((id) => displayStates[id]?.surface === 'chat').length;
-  const noun = chats === ptyIds.length ? 'chats' : chats === 0 ? 'terminals' : 'sessions';
-  return `Close ${ptyIds.length} ${noun}`;
+  return `Close ${sessionCount(ptyIds.map((id) => displayStates[id]?.surface))}`;
 }
 
 /** What right-clicking a session's row offers, or a row of a stack of several: the same, once, for everything in it. */
