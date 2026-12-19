@@ -192,8 +192,37 @@ function printLogs() {
   console.error(appOutput.split('\n').slice(-200).join('\n') || '(nothing)');
 }
 
+/** ouid outlives the app by design, so the job the app started for this run is stopped here. */
+function stopOuid() {
+  const run = (cmd, args) => {
+    try {
+      return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+      return '';
+    }
+  };
+  if (process.platform === 'darwin') {
+    const plists = path.join(dirs.userData, 'ouid', 'launchd');
+    for (const file of fs.existsSync(plists) ? fs.readdirSync(plists) : []) {
+      if (file.endsWith('.plist')) run('/bin/launchctl', ['bootout', `gui/${os.userInfo().uid}/${file.slice(0, -6)}`]);
+    }
+  } else if (process.platform === 'linux') {
+    const units = run('systemctl', ['--user', 'list-units', '--all', '--plain', '--no-legend', 'ouijit-ouid-*'])
+      .split('\n')
+      .map((line) => line.trim().split(/\s+/)[0])
+      .filter(
+        (unit) => unit && run('systemctl', ['--user', 'show', '-p', 'ExecStart', '--value', unit]).includes(root),
+      );
+    for (const unit of units) {
+      run('systemctl', ['--user', 'kill', '--signal=SIGKILL', unit]);
+      run('systemctl', ['--user', 'stop', unit]);
+    }
+  }
+}
+
 function cleanup() {
   if (app && !hasExited()) app.kill('SIGKILL');
+  stopOuid();
   if (mounted) {
     try {
       execFileSync('hdiutil', ['detach', dirs.mount, '-force'], { stdio: 'ignore' });
