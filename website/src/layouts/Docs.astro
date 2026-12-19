@@ -20,42 +20,40 @@ const claudeUrl = `https://claude.ai/new?q=${encodeURIComponent(askPrompt)}`;
 const chatgptUrl = `https://chatgpt.com/?q=${encodeURIComponent(askPrompt)}`;
 ---
 <Site title={title} description={page.description} markdownUrl={markdownUrl}>
-  <div class="docs-layout">
-    <aside class="docs-sidebar">
+  <div class="ct-page ct-docs">
+    <aside class="ct-docs-side">
       {DOC_GROUPS.map((group) => (
-        <>
+        <div>
           <h4>{group.name}</h4>
           <ul>
             {group.pages.map((p) => (
               <li>
-                <a href={p.href} class={p.slug === slug ? 'active' : undefined}>{p.label}</a>
+                <a href={p.href} aria-current={p.slug === slug ? 'page' : undefined}>{p.label}</a>
               </li>
             ))}
           </ul>
-        </>
+        </div>
       ))}
     </aside>
-    <main class="docs-content">
-      <div class="docs-actions">
-        <button class="docs-actions-copy" data-md-url={`/docs/${slug}.md`} type="button">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+    <main class="ct-docs-main">
+      <div class="ct-docs-actions">
+        <button class="glass-bevel relative border border-bezel ct-pill ct-pill--sm" data-md-url={`/docs/${slug}.md`} type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
           <span>Copy page</span>
         </button>
-        <div class="docs-actions-more">
-          <button class="docs-actions-caret" type="button" aria-label="Page actions" aria-expanded="false">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-          </button>
-          <div class="docs-actions-menu" hidden>
-            <a href={`/docs/${slug}.md`}>View as Markdown</a>
-            <a href={claudeUrl} target="_blank" rel="noopener">Open in Claude</a>
-            <a href={chatgptUrl} target="_blank" rel="noopener">Open in ChatGPT</a>
-          </div>
+        <button class="glass-bevel relative border border-bezel ct-pill ct-pill--sm" type="button" data-docs-caret aria-label="Page actions" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="ct-docs-menu" hidden data-docs-menu>
+          <a href={`/docs/${slug}.md`}>View as Markdown</a>
+          <a href={claudeUrl} target="_blank" rel="noopener">Open in Claude</a>
+          <a href={chatgptUrl} target="_blank" rel="noopener">Open in ChatGPT</a>
         </div>
       </div>
-      <section>
+      <section class="ct-prose">
         <slot />
       </section>
-      <nav class="docs-pagenav">
+      <nav class="ct-docs-pagenav">
         {prev ? <a href={prev.href}>&larr; {prev.label}</a> : <span />}
         {next ? <a href={next.href}>{next.label} &rarr;</a> : <span />}
       </nav>
@@ -64,7 +62,7 @@ const chatgptUrl = `https://chatgpt.com/?q=${encodeURIComponent(askPrompt)}`;
 </Site>
 
 <script>
-  const copyButton = document.querySelector<HTMLButtonElement>('.docs-actions-copy');
+  const copyButton = document.querySelector<HTMLButtonElement>('[data-md-url]');
   copyButton?.addEventListener('click', async () => {
     const label = copyButton.querySelector('span');
     if (!label) return;
@@ -81,8 +79,8 @@ const chatgptUrl = `https://chatgpt.com/?q=${encodeURIComponent(askPrompt)}`;
     }, 1500);
   });
 
-  const caret = document.querySelector<HTMLButtonElement>('.docs-actions-caret');
-  const menu = document.querySelector<HTMLElement>('.docs-actions-menu');
+  const caret = document.querySelector<HTMLButtonElement>('[data-docs-caret]');
+  const menu = document.querySelector<HTMLElement>('[data-docs-menu]');
   if (caret && menu) {
     const close = () => {
       menu.hidden = true;

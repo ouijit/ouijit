@@ -1,0 +1,18 @@
+@media (max-width: 760px) {
+  .sandbox-vars :is(thead, th) {
+    display: block;
+  }
+
+  .ct-prose .sandbox-vars th {
+    padding: 0;
+    border: 0;
+  }
+
+  .ct-prose .sandbox-vars :is(th, td) + :is(th, td) {
+    margin-top: 4px;
+  }
+
+  .ct-prose .sandbox-vars td:first-child {
+    overflow-wrap: normal;
+  }
+}

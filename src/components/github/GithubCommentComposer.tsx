@@ -2,18 +2,18 @@ import { useGithubStore } from '../../stores/githubStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { CommentComposer } from '../issues/CommentComposer';
 
-interface GithubCommentComposerProps {
-  projectPath: string;
-  number: number;
-  /** Which thread the comment lands on, and therefore what to reload after. */
-  subject: 'pr' | 'issue';
-}
+/** `subject` is which thread the comment lands on, and therefore what to reload after. */
+type GithubCommentComposerProps = { projectPath: string; number: number } & (
+  { subject: 'issue' } | { subject: 'pr'; closable?: boolean }
+);
 
 /**
  * One endpoint serves pull requests and issues alike — GitHub keeps pull
  * request conversation on the issue thread — so only the reload differs.
  */
-export function GithubCommentComposer({ projectPath, number, subject }: GithubCommentComposerProps) {
+export function GithubCommentComposer(props: GithubCommentComposerProps) {
+  const { projectPath, number, subject } = props;
+  const closable = props.subject === 'pr' && props.closable === true;
   // From the open item, which is always loaded here; the inbox may not be, so
   // the box shows a placeholder until the list arrives.
   const viewer = useGithubStore((s) => s.detail?.viewer ?? s.issue?.viewer ?? s.inbox?.viewer);
@@ -32,5 +32,22 @@ export function GithubCommentComposer({ projectPath, number, subject }: GithubCo
     return true;
   };
 
-  return <CommentComposer viewer={viewer} viewerAvatarUrl={viewerAvatarUrl} onPost={post} />;
+  const close = async (comment: string) => {
+    const result = await window.api.github.closePr(projectPath, number, comment);
+    if (result.success) useProjectStore.getState().addToast(`Closed #${number}`, 'success');
+    else useProjectStore.getState().addToast(result.error ?? 'Could not close the pull request', 'error');
+    // Reloaded on failure too: the close may have gone through with only its comment refused.
+    const store = useGithubStore.getState();
+    await Promise.all([store.reloadDetail(projectPath), store.loadInbox(projectPath)]);
+    return result.success;
+  };
+
+  return (
+    <CommentComposer
+      viewer={viewer}
+      viewerAvatarUrl={viewerAvatarUrl}
+      onPost={post}
+      close={closable ? { label: 'Close pull request', run: close } : undefined}
+    />
+  );
 }

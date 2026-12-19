@@ -15,7 +15,3 @@ export function useSidebarShown(): boolean {
   const hasProjects = useAppStore(anyProjects);
   return resolve(choice, hasProjects);
 }
-
-export function sidebarShownNow(): boolean {
-  return resolve(useUIStore.getState().sidebarShown, anyProjects(useAppStore.getState()));
-}

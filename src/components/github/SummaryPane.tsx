@@ -112,7 +112,12 @@ export function SummaryPane({
       <Section label="Comments" count={comments.length} defaultOpen>
         <div className="flex flex-col gap-5">
           <TimelineEntries items={comments} empty="No comments yet" />
-          <GithubCommentComposer projectPath={projectPath} number={detail.number} subject="pr" />
+          <GithubCommentComposer
+            projectPath={projectPath}
+            number={detail.number}
+            subject="pr"
+            closable={detail.state === 'open'}
+          />
         </div>
       </Section>
     </div>
@@ -122,6 +127,8 @@ export function SummaryPane({
 function readyLabel(detail: PullRequestDetail): string {
   if (detail.state === 'merged') return 'Merged';
   if (detail.state === 'closed') return 'Closed';
+  if (detail.merge.queue?.stage === 'queued') return 'In the merge queue';
+  if (detail.merge.queue?.stage === 'waiting') return 'Joins the merge queue when checks pass';
   if (detail.isDraft) return 'Draft';
   if (detail.reviewDecision === 'APPROVED') return 'Approved';
   if (detail.reviewDecision === 'CHANGES_REQUESTED') return 'Changes requested';

@@ -3,6 +3,7 @@ import { shell, BrowserWindow, dialog } from 'electron';
 import { typedHandle, typedPush } from '../helpers';
 import { getProjectList } from '../../projectList';
 import { removeProject, reorderProjects, setProjectIconColor } from '../../db';
+import { clearProjectIcon, setProjectIcon } from '../../projectIcons';
 import { invalidateAnalysis } from '../../analysis/service';
 import { initGitRepo } from '../../projectCreator';
 import { getDefaultProjectsDir, prepareProjectsFolderChange, applyProjectsFolderChange } from '../../projectsFolder';
@@ -37,6 +38,7 @@ async function revealPath(targetPath: string): Promise<{ success: boolean; error
 
 async function removeProjectWithCleanup(folderPath: string): Promise<void> {
   invalidateAnalysis(folderPath);
+  await clearProjectIcon(folderPath);
   await removeProject(folderPath);
 }
 
@@ -111,4 +113,6 @@ export function registerProjectHandlers(mainWindow: BrowserWindow): void {
   });
   typedHandle('reorder-projects', (paths) => reorderProjects(paths));
   typedHandle('settings:set-project-icon-color', (projectPath, color) => setProjectIconColor(projectPath, color));
+  typedHandle('project:set-icon', (projectPath, image) => setProjectIcon(projectPath, image));
+  typedHandle('project:clear-icon', (projectPath) => clearProjectIcon(projectPath));
 }

@@ -166,7 +166,8 @@ ouijit session close pty_abc123</code></pre>
   </p>
   <pre class="glass-bevel"><code>ouijit terminal open --task 5                 # a shell in a started task's worktree
 ouijit terminal open --task 5 --resume        # running the continue hook
-ouijit terminal open                          # a shell in the project</code></pre>
+ouijit terminal open                          # a shell in the project
+ouijit terminal open --task 5 --sandbox nono  # in a place other than the project default</code></pre>
 
   <h2>Diff notes</h2>
   <p>
@@ -228,17 +229,20 @@ ouijit tag clear                              # removes all of them</code></pre>
 
   <h2 id="chats">Chats</h2>
   <p>
-    A task can run its agent as a chat instead of a terminal. These open a chat on a task, read a chat and send it
+    A task can run its agent as a chat instead of a terminal. These open a chat on a task or a project, read a chat and send it
     messages; a chat is a session, so the session, tag and panel commands work on it too. Opening, sending, answering and
     interrupting are host only, and a chat cannot answer its own approvals.
   </p>
   <pre class="glass-bevel"><code>ouijit chat list                              # running chats
 ouijit chat open --task 12 --prompt "add tests for the timeout"   # a new chat on a started task
 ouijit chat open --task 12 --from pty_abc123   # a new chat that carries on another chat's conversation
+ouijit chat open --prompt "plan the billing migration and run it as tasks"   # a chat on the project, no task
+ouijit chat open --task 12 --agent codex --sandbox nono   # its agent and where it runs, instead of the defaults
 ouijit chat read                              # this card's chat: status, transcript, pending approvals
 ouijit chat read pty_abc123 --after 42        # only what happened since sequence 42
 ouijit chat read pty_abc123 --after 42 --wait 25   # wait for the next event
 ouijit chat answer pty_abc123 claude-approval-toolu_1 --option allow
+ouijit chat answer pty_abc123 codex-input-7 --answer q1=yes   # or --cancel
 ouijit chat send pty_abc123 "also update the docs"
 ouijit chat send pty_abc123 --interrupt "stop, the tests are already fixed"
 ouijit chat interrupt pty_abc123</code></pre>
@@ -247,6 +251,7 @@ ouijit chat interrupt pty_abc123</code></pre>
     it follows it, until it is done or someone else does one of those, you included.
   </p>
   <pre class="glass-bevel"><code>ouijit chat follow 12 --project ~/code/app     # chats only
+ouijit chat follow pty_abc123                 # a chat with no task, by its id
 ouijit chat unfollow 12 --project ~/code/app
 ouijit chat following                         # what this conversation follows
 ouijit chat restore home-1f2e                 # a Chat conversation back from the trash</code></pre>
@@ -274,7 +279,14 @@ ouijit script delete &lt;id&gt;</code></pre>
     Inspect <a href="/docs/pull-requests/">pull requests</a> and stage review drafts. Drafts stay local until
     the user sends the review from the app.
   </p>
+  <p>
+    To read, agents use the service's own tool first, wherever they run: <code>gh</code> for GitHub, Linear's
+    CLI or MCP server for Linear. The <code>ouijit pr</code> and <code>ouijit linear</code> reads cover what only
+    Ouijit knows, such as the task's linked pull request, and are the fallback when that tool is missing or
+    fails. Comments still go through the drafts below.
+  </p>
   <pre class="glass-bevel"><code>ouijit pr list                                # open PRs, grouped review/yours/others
+ouijit pr list --state merged --limit 200     # open, closed, merged or all; up to 1000
 ouijit pr view 42                             # one PR with threads, timeline, checks
 ouijit pr link 42 --task 5                    # link a PR to a task
 ouijit pr draft list 42
@@ -298,8 +310,13 @@ ouijit pr lens clear 42</code></pre>
   </p>
 
   <h2>Issues</h2>
-  <p>Link an issue to a task: a GitHub issue by its number, or a Linear issue by its identifier.</p>
-  <pre class="glass-bevel"><code>ouijit issue link 17 --task 5                 # a GitHub issue
+  <p>
+    Read GitHub issues, and link an issue to a task: a GitHub issue by its number, or a Linear issue by its
+    identifier. A list that stops short of the total says so, and <code>--limit</code> gets the rest.
+  </p>
+  <pre class="glass-bevel"><code>ouijit issue list                             # open issues; --state closed|all, --limit up to 1000
+ouijit issue view 17                          # one issue with its comments
+ouijit issue link 17 --task 5                 # a GitHub issue
 ouijit issue link ENG-214 --task 5            # a Linear issue</code></pre>
 
   <h2>Linear issues</h2>
@@ -356,7 +373,9 @@ ouijit theme delete my-theme`}</code></pre>
   <h2>Projects</h2>
   <pre class="glass-bevel"><code>ouijit project list                           # every project registered with the app
 ouijit project create my-tool                 # a new folder in your projects folder, with a git repo
-ouijit project add ~/code/existing-repo       # a repo you already have</code></pre>
+ouijit project add ~/code/existing-repo       # a repo you already have
+ouijit project icon set logo.png              # the project's image: a PNG or JPEG, up to 10 MB and 50 megapixels, cropped to a square
+ouijit project icon clear                     # back to its initials on its color</code></pre>
 
   <h2 id="update">Updating</h2>
   <p>

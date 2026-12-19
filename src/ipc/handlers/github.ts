@@ -27,6 +27,8 @@ import {
   resolveThread,
   createPullRequestForTask,
   mergePr,
+  closePr,
+  leavePrMergeQueue,
   getPullRequestLens,
   writeLensWithAgent,
   createTaskFromIssue,
@@ -92,6 +94,8 @@ export function registerGithubHandlers(): void {
     setFileViewed(projectPath, prNumber, headSha, path, viewed),
   );
   typedHandle('github:merge-pr', (projectPath, prNumber, options) => mergePr(projectPath, prNumber, options));
+  typedHandle('github:close-pr', (projectPath, prNumber, comment) => closePr(projectPath, prNumber, comment));
+  typedHandle('github:leave-merge-queue', (projectPath, prNumber) => leavePrMergeQueue(projectPath, prNumber));
   typedHandle('github:task-from-issue', (projectPath, issueNumber) => createTaskFromIssue(projectPath, issueNumber));
   typedHandle('github:task-from-pr', (projectPath, prNumber) => prepareTaskFromPullRequest(projectPath, prNumber));
 }

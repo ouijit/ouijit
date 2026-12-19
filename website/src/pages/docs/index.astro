@@ -1,5 +1,7 @@
 ---
 import Docs from '../../layouts/Docs.astro';
+import '../../styles/pages/docs-index.css';
+import { DMG, DMG_INTEL, LINUX_DEB } from '../../components/site/downloads';
 ---
 <Docs slug="getting-started">
   <h1>Getting started</h1>
@@ -16,19 +18,19 @@ import Docs from '../../layouts/Docs.astro';
   </ul>
 
   <h2>Install</h2>
-  <div class="docs-tabs">
-    <div class="docs-tablist" role="tablist" aria-label="Platform">
-      <button type="button" role="tab" id="install-tab-macos" aria-controls="install-macos" aria-selected="true">macOS</button>
-      <button type="button" role="tab" id="install-tab-linux" aria-controls="install-linux" aria-selected="false" tabindex="-1">Linux</button>
+  <div class="docs-index-tabs">
+    <div class="docs-index-tablist" role="tablist" aria-label="Platform">
+      <button type="button" class="ct-pill ct-pill--sm glass-bevel relative border border-bezel" role="tab" id="install-tab-macos" aria-controls="install-macos" aria-selected="true">macOS</button>
+      <button type="button" class="ct-pill ct-pill--sm glass-bevel relative border border-bezel" role="tab" id="install-tab-linux" aria-controls="install-linux" aria-selected="false" tabindex="-1">Linux</button>
     </div>
-    <div class="docs-tabpanel" role="tabpanel" id="install-macos" aria-labelledby="install-tab-macos" data-label="macOS">
+    <div class="docs-index-tabpanel" role="tabpanel" id="install-macos" aria-labelledby="install-tab-macos" data-label="macOS">
       <ul>
-        <li><a href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-arm64.dmg">Apple Silicon</a></li>
-        <li><a href="https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-x64.dmg">Intel</a></li>
+        <li><a href={DMG}>Apple Silicon</a></li>
+        <li><a href={DMG_INTEL}>Intel</a></li>
       </ul>
       <p>Open the DMG and drag <strong>Ouijit.app</strong> into Applications.</p>
     </div>
-    <div class="docs-tabpanel" role="tabpanel" id="install-linux" aria-labelledby="install-tab-linux" data-label="Linux" hidden>
+    <div class="docs-index-tabpanel" role="tabpanel" id="install-linux" aria-labelledby="install-tab-linux" data-label="Linux" hidden>
       <p>Install it for your user, on any distro and without <code>sudo</code>:</p>
       <pre class="glass-bevel"><code>curl -fsSL https://ouijit.com/install.sh | sh</code></pre>
       <p>
@@ -39,7 +41,7 @@ import Docs from '../../layouts/Docs.astro';
       <p>To remove it:</p>
       <pre class="glass-bevel"><code>curl -fsSL https://ouijit.com/install.sh | sh -s -- --uninstall</code></pre>
       <p>On Debian or Ubuntu you can install the package instead:</p>
-      <pre class="glass-bevel"><code>curl -LO https://github.com/ouijit/ouijit/releases/latest/download/ouijit-linux-x64.deb
+      <pre class="glass-bevel"><code>curl -LO {LINUX_DEB}
 sudo apt install ./ouijit-linux-x64.deb</code></pre>
     </div>
   </div>
@@ -69,7 +71,7 @@ sudo apt install ./ouijit-linux-x64.deb</code></pre>
     restart. On Linux, an install from the install script does the same, and <code>ouijit update</code> updates
     it from a shell (see <a href="/docs/cli/#update">CLI</a>). Any other Linux install links to the release. You
     can turn this off under
-    <strong>App Settings &rarr; Updates</strong>.
+    <strong>App Settings &rarr; General</strong>.
   </p>
 
   <h2>Missing tools</h2>
@@ -78,10 +80,17 @@ sudo apt install ./ouijit-linux-x64.deb</code></pre>
     <code>nono</code>) and which ones it found. A feature that needs a missing tool says so where you use it.
   </p>
 
+  <h2>Project icon</h2>
+  <p>
+    A project shows its initials on a color until you give it an image. Choose or drop a PNG or JPEG, up to 10 MB and 50 megapixels, under
+    <strong>Project Settings &rarr; General &rarr; Appearance</strong>. Ouijit keeps its own square copy, so moving or
+    deleting the original changes nothing. Remove it to get the initials back on the same color.
+  </p>
+
   <h2>Projects folder</h2>
   <p>
     Projects you create or clone go in <code>~/Ouijit/projects</code>. Change it under
-    <strong>App Settings &rarr; Projects</strong>.
+    <strong>App Settings &rarr; General</strong>.
   </p>
 
   <h2>Build from source</h2>
@@ -104,7 +113,7 @@ npm start</code></pre>
 </Docs>
 
 <script>
-  for (const tabs of document.querySelectorAll<HTMLElement>('.docs-tabs')) {
+  for (const tabs of document.querySelectorAll<HTMLElement>('.docs-index-tabs')) {
     const buttons = [...tabs.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
     const select = (chosen: HTMLButtonElement) => {
       for (const button of buttons) {

@@ -1,0 +1,300 @@
+---
+import linearSvg from '../../../../public/assets/trackers/linear.svg?raw';
+import githubSvg from '../../../../public/assets/trackers/github.svg?raw';
+import { StatusDot } from '../../../ouijit-ui/components/terminal/StatusDot';
+import { inner } from '../../site/downloads';
+import { SETUP, timing } from './fanTiming';
+
+/* The agents a task can run, below the sources in the same column, all
+   six evenly spaced. k scales each mark's artwork, which sits small in its
+   box, up to the optical size of the source icons. A task
+   passes through one on its way to the field. */
+const AGENTS = [
+  { name: 'Claude Code', y: 4.13, k: 1.05, logo: '/assets/agents/claude-code.svg' },
+  { name: 'Codex', y: 5.87, k: 1.3, logo: '/assets/agents/codex-mono.svg' },
+  { name: 'Pi', y: 7.61, k: 1.6, logo: '/assets/agents/pi.svg' },
+  { name: 'OpenCode', y: 9.35, k: 1.25, logo: '/assets/agents/opencode-mono.svg' },
+];
+
+/* One request becomes a column of tasks, then every task spreads out into
+   parallel work: rows start at scattered moments and each has a ragged
+   leading edge moving right. Each dot runs the app's own indicators in turn, setting up,
+   thinking, then unread, all on CSS delays computed here. */
+const ROWS = 10;
+const COLS = 19;
+const LAYOUTS = [19, 16, 9] as const;
+
+const OUT_AT = 0.8;
+const THINK = 0.8;
+const THINK_SPREAD = 0.9;
+const LINGER = 1.6;
+const LINGER_SPREAD = 3.2;
+
+/* A fixed scatter, so timings vary without the page changing per build. */
+const jitter = (r: number, c: number) => ((Math.sin(r * 12.9898 + c * 78.233) * 43758.5453) % 1 + 1) % 1;
+
+/* Every row runs strictly left to right, but no two rows alike: each has its
+   own start somewhere in ROW_SPREAD and its own pace between STEP_FAST and
+   STEP_SLOW per task. */
+const ROW_SPREAD = 1.6;
+const STEP_FAST = 0.035;
+const STEP_SLOW = 0.1;
+const rowStart = (r: number) => jitter(r + 71, 5) * ROW_SPREAD;
+const rowStep = (r: number) => STEP_FAST + jitter(r + 19, 37) * (STEP_SLOW - STEP_FAST);
+function appear(r: number, c: number): number {
+  if (c === 0) return rowStart(r) * 0.45;
+  return OUT_AT + rowStart(r) + (c - 1) * rowStep(r);
+}
+
+/* The few cells near each layout's far edge that are still working when the rest settle. */
+const stays = (cols: number) => [
+  [ROWS - 1, cols - 1],
+  [ROWS - 1, cols - 3],
+  [ROWS - 2, cols - 2],
+  [ROWS - 4, cols - 1],
+];
+
+/* Where tasks come from: icons in a lane left of the field, at these rows. */
+const SOURCES = [
+  { key: 'linear', y: 0.65, svg: linearSvg },
+  { key: 'github', y: 2.39, svg: githubSvg },
+];
+const innerSvg = (raw: string) => inner(raw).replace(/<title>[\s\S]*?<\/title>|<style>[\s\S]*?<\/style>/g, '');
+
+const cells = [];
+for (let r = 0; r < ROWS; r++) {
+  for (let c = 0; c < COLS; c++) {
+    const at = appear(r, c);
+    /* About one in five takes a good deal longer, so purple lingers in the settled blue. */
+    const slow = jitter(r + 31, c + 17);
+    const think = THINK + jitter(r, c) * THINK_SPREAD + (slow < 0.2 ? LINGER + (slow / 0.2) * LINGER_SPREAD : 0);
+    const stay = LAYOUTS.filter((n) => c < n && stays(n).some(([sr, sc]) => sr === r && sc === c));
+    const narrowest = LAYOUTS.filter((n) => c < n).at(-1)!;
+    cells.push({
+      r,
+      c,
+      cls: [`ct-fan-in-${narrowest}`, ...stay.map((n) => `ct-fan-stay-${n}`)],
+      style: [
+        `grid-area: ${r + 1} / ${c + 1}`,
+        `--at: ${at.toFixed(2)}s`,
+        ...timing(at, SETUP, think).map(([k, v]) => `${k}: ${v}`),
+      ].join('; '),
+    });
+  }
+}
+
+---
+<section class="ct-tile ct-span-12 ct-fan" data-fan aria-labelledby="plan">
+  <div class="ct-fan-copy">
+    <p class="ct-copy ct-copy--lg"><strong id="plan">Plan and build at scale.</strong> Describe what you want done or source it from GitHub and Linear. Ouijit breaks it into tasks across all your projects and helps you manage the work from plan to release.</p>
+  </div>
+  <div class="ct-fan-stage" aria-hidden="true" style={`--setup: ${SETUP}s`}>
+    {SOURCES.map((src) => (
+      <svg class="ct-fan-source" data-source={src.key} style={`--y: ${src.y}`} viewBox="0 0 24 24" fill="currentColor" set:html={innerSvg(src.svg)} />
+    ))}
+    {AGENTS.map((a) => (
+      <span class="ct-fan-agent" data-agent={a.name} style={`--y: ${a.y}; --k: ${a.k}; --logo: url(${a.logo})`}></span>
+    ))}
+  <div class="ct-fan-field">
+    {cells.map((cell) => (
+      <span class:list={['ct-fan-dot', ...cell.cls]} style={cell.style}>
+        <span class="ct-fan-setup">
+          <span
+            class="w-2 h-2 rounded-full bg-transparent border-[1.5px] border-ink/30 border-t-ink/80 shrink-0"
+          ></span>
+        </span>
+        <span class="ct-fan-think"><StatusDot status="thinking" /></span>
+        <span class="ct-fan-done"><StatusDot status="ready" unread /></span>
+      </span>
+    ))}
+  </div>
+  </div>
+</section>
+
+<script>
+  import { timing } from './fanTiming';
+
+  /* Sources start tasks: a streak runs from a source to an agent, then on to
+     a dot. While the fan fills, each streak is timed to land as its dot first
+     appears, so it reads as what started that task. Once most of the field has
+     settled, streaks keep coming and each sends a settled task back to work. */
+  const BUSY_UNTIL = 5200;
+  const CALM_FROM = 9000;
+  const BUSY_GAP = [260, 220];
+  const CALM_GAP = [200, 220];
+  const MAX_FLYING = 5;
+  /* Settled tasks are sent back to work once this share of the field is settled. */
+  const MAJORITY = 0.5;
+  /* How far ahead of a dot's arrival its streak is planned, in ms. */
+  const LEAD = [1500, 2100];
+  const HOP = 260;
+  const flight = (dist: number) => (dist < 140 ? HOP : 500 + Math.min(1, dist / 900) * 400);
+
+  function seeded(seed: number) {
+    return () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const shown = (dot: HTMLElement) => dot.offsetParent !== null && getComputedStyle(dot).opacity === '1';
+  const settled = (dot: HTMLElement) => shown(dot) && getComputedStyle(dot.lastElementChild as HTMLElement).opacity === '1';
+
+  function centre(el: Element, origin: DOMRect) {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2 - origin.left, y: r.top + r.height / 2 - origin.top };
+  }
+
+  /* A kicked task goes straight back to thinking, for a long think of its
+     own each kick: its animations restart at the moment setup would have
+     ended, so the CSS sequence plays again from there with these timings. */
+  const ARRIVE = 0.3;
+  const KICK_THINK = [3, 3];
+
+  function restart(dot: HTMLElement, at: number, random: () => number): number {
+    const think = KICK_THINK[0] + random() * KICK_THINK[1];
+    const from = at + ARRIVE;
+    dot.style.setProperty('--setup', '0s');
+    dot.style.setProperty('--spins', '0');
+    for (const [k, v] of timing(from, 0, think)) dot.style.setProperty(k, v);
+    /* Finished animations that don't fill (the ring's spin, the spinner's
+       orbits) are no longer in getAnimations(), so they would sit still on a
+       second run. Drop every animation and let the CSS make them afresh. */
+    dot.classList.add('is-reset');
+    getComputedStyle(dot).opacity;
+    dot.classList.remove('is-reset');
+    getComputedStyle(dot).opacity;
+    const now = document.timeline.currentTime as number;
+    for (const a of dot.getAnimations({ subtree: true })) a.startTime = now - from * 1000;
+    return (think + 0.4) * 1000;
+  }
+
+  function fly(stage: HTMLElement, from: Element, dot: HTMLElement, landed: () => void) {
+    const origin = stage.getBoundingClientRect();
+    const a = centre(from, origin);
+    const b = centre(dot, origin);
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dist = Math.hypot(dx, dy);
+    const bend = 0.18 * (dy > 0 ? -1 : 1);
+    const cx = a.x + dx / 2 - dy * bend;
+    const cy = a.y + dy / 2 + dx * bend;
+    const point = (t: number) => ({
+      x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * cx + t * t * b.x,
+      y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * cy + t * t * b.y,
+    });
+    const frames = Array.from({ length: 17 }, (_, i) => {
+      const t = i / 16;
+      const p = point(t);
+      const q = point(Math.min(1, t + 0.01));
+      const r = point(Math.max(0, t - 0.01));
+      return {
+        transform: `translate(${p.x}px, ${p.y}px) rotate(${Math.atan2(q.y - r.y, q.x - r.x)}rad)`,
+        opacity: t < 0.08 ? t / 0.08 : t > 0.92 ? (1 - t) / 0.08 : 1,
+      };
+    });
+    const mote = document.createElement('span');
+    mote.className = 'ct-fan-mote';
+    stage.append(mote);
+    from.animate([{ opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }], { duration: 360, easing: 'ease-out' });
+    mote.animate(frames, { duration: flight(dist), easing: 'cubic-bezier(0.45, 0, 0.35, 1)' }).onfinish = () => {
+      mote.remove();
+      landed();
+    };
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-fan]').forEach((tile) => {
+    const stage = tile.querySelector<HTMLElement>('.ct-fan-stage')!;
+    const sources = [...tile.querySelectorAll('[data-source]')];
+    const agents = [...tile.querySelectorAll('[data-agent]')];
+    const dots = [...tile.querySelectorAll<HTMLElement>('.ct-fan-dot')];
+    const arrivals = new Map(dots.map((d) => [d, parseFloat(d.style.getPropertyValue('--at'))]));
+    const random = seeded(0x0f1a);
+    const still = matchMedia('(prefers-reduced-motion: reduce)');
+    let timer = 0;
+    let playingSince = 0;
+    let flying = 0;
+    let last = -1;
+    /* Targeted or still working through a kick: not picked again until settled. */
+    const busyDots = new Set<HTMLElement>();
+
+    /* From quick succession while the field fills to the steady cadence, eased between. */
+    const pace = (elapsed: number) => {
+      const k = Math.min(1, Math.max(0, (elapsed - BUSY_UNTIL) / (CALM_FROM - BUSY_UNTIL)));
+      const ease = k * k * (3 - 2 * k);
+      const lerp = (i: number) => BUSY_GAP[i] + (CALM_GAP[i] - BUSY_GAP[i]) * ease;
+      return lerp(0) + random() * lerp(1);
+    };
+
+    const kick = () => {
+      const elapsed = performance.now() - playingSince;
+      const gap = pace(elapsed);
+      const due = (d: HTMLElement) => arrivals.get(d)! * 1000 - elapsed;
+      /* Filling: dots about to arrive. Mostly settled: settled ones too. */
+      const arriving = dots.filter((d) => {
+        if (busyDots.has(d)) return false;
+        const t = due(d);
+        return t >= LEAD[0] && t <= LEAD[1] && d.offsetParent !== null;
+      });
+      const inView = dots.filter((d) => d.offsetParent !== null);
+      const done = inView.filter(settled);
+      const idle =
+        done.length >= inView.length * MAJORITY
+          ? done.filter((d) => !busyDots.has(d) && !/ct-fan-stay/.test(d.className))
+          : [];
+      const pool = arriving.length && (!idle.length || random() < 0.5) ? arriving : idle;
+      if (pool.length && flying < MAX_FLYING) {
+        let s = Math.floor(random() * sources.length);
+        if (s === last) s = (s + 1 + Math.floor(random() * (sources.length - 1))) % sources.length;
+        last = s;
+        const dot = pool[Math.floor(random() * pool.length)];
+        busyDots.add(dot);
+        flying++;
+        const agent = agents[Math.floor(random() * agents.length)];
+        const fresh = pool === arriving;
+        const launch = () =>
+          fly(stage, sources[s], agent, () =>
+            fly(stage, agent, dot, () => {
+              flying--;
+              /* A fresh task runs its own sequence; a settled one starts over. */
+              if (fresh) return;
+              window.setTimeout(() => busyDots.delete(dot), restart(dot, arrivals.get(dot)!, random));
+            }),
+          );
+        if (fresh) {
+          const origin = stage.getBoundingClientRect();
+          const o = centre(sources[s], origin);
+          const a = centre(agent, origin);
+          const b = centre(dot, origin);
+          const hops = flight(Math.hypot(a.x - o.x, a.y - o.y)) + flight(Math.hypot(b.x - a.x, b.y - a.y));
+          window.setTimeout(launch, Math.max(0, due(dot) - hops));
+        } else launch();
+      }
+      schedule(gap);
+    };
+    const schedule = (ms: number) => {
+      clearTimeout(timer);
+      timer = window.setTimeout(kick, ms);
+    };
+    const update = () => {
+      const on = tile.classList.contains('is-live') && playingSince && !document.hidden && !still.matches;
+      if (!on) clearTimeout(timer);
+      else schedule(BUSY_GAP[0]);
+    };
+
+    new IntersectionObserver(
+      ([e]) => {
+        tile.classList.toggle('is-live', e.isIntersecting);
+        if (e.intersectionRatio >= 0.2 && !playingSince) {
+          tile.classList.add('is-playing');
+          playingSince = performance.now();
+        }
+        update();
+      },
+      { threshold: [0, 0.2] },
+    ).observe(tile);
+    document.addEventListener('visibilitychange', update);
+  });
+</script>

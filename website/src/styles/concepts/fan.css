@@ -1,0 +1,311 @@
+/* ─── Plan and build: the fan of status dots ──────────────────────── */
+
+.ct-fan {
+  display: grid;
+  /* The dots start on the page's own column line, the one the hero screen
+     above starts on (six of twelve), and run to the card's edge. The lane of
+     logos hangs out to the left of that line. */
+  --fan-copy: calc((100% + 2 * var(--ct-pad) + var(--ct-gap)) * 6 / 12 - var(--ct-pad));
+  /* The pitch fills the span right of the line, so the field grows with the
+     card; set here because the copy's clearance is measured in it too. */
+  --fan-span: calc(100cqw - ((100cqw + 2 * var(--ct-pad) + var(--ct-gap)) * 6 / 12 - var(--ct-pad)));
+  --fan-pitch: min(76px, (var(--fan-span) - 10px) / 18.95);
+  grid-template-columns: var(--fan-copy) minmax(0, 1fr);
+  align-items: center;
+  gap: 56px 0;
+  min-height: 640px;
+  /* The field's pitch is sized from the card, so the dots never reach its edge. */
+  container-type: inline-size;
+}
+
+.ct-fan-copy {
+  max-width: 660px;
+  /* Clear of the logos, which hang left of the column line. */
+  padding-right: calc(2.5 * var(--fan-pitch) + 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+.ct-fan-stage {
+  --lane: 2;
+  position: relative;
+  padding-left: calc(var(--lane) * var(--pitch));
+  /* The dots and logos step up on wide screens (--big). */
+  --pitch: var(--fan-pitch);
+  --big: 1;
+  justify-self: start;
+  /* The first column's glyph, 12px across before scaling, sits with its left edge on the line. */
+  margin-left: calc(7.5px * var(--big) - 2.5 * var(--pitch));
+  pointer-events: none;
+}
+
+.ct-fan-field {
+  display: grid;
+  grid-template-columns: repeat(19, var(--pitch));
+  grid-template-rows: repeat(10, var(--pitch));
+  justify-content: start;
+  user-select: none;
+}
+
+/* The app's indicators at their own sizes, enlarged together. */
+.ct-fan-dot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  scale: calc(1.25 * var(--big));
+  opacity: 0;
+}
+
+.ct-fan-dot > span {
+  grid-area: 1 / 1;
+  display: flex;
+  opacity: 0;
+}
+
+.ct-fan.is-playing .ct-fan-dot {
+  animation: ct-fan-arrive 0.3s cubic-bezier(0.2, 0.7, 0.3, 1.2) var(--at) both;
+}
+
+.ct-fan.is-playing .ct-fan-setup {
+  animation: ct-fan-hold var(--setup) linear var(--at) forwards;
+}
+
+.ct-fan.is-playing .ct-fan-setup > span {
+  animation: loading-dot-spin 0.8s linear var(--at) var(--spins, 1);
+}
+
+.ct-fan.is-playing .ct-fan-think {
+  animation: ct-fan-hold var(--think) linear var(--think-at) forwards;
+}
+
+.ct-fan.is-playing .ct-fan-done {
+  animation: ct-fan-settle 0.35s ease-out var(--done-at) forwards;
+}
+
+.ct-fan:not(.is-playing) .status-dot-grid > span {
+  animation-name: none;
+}
+
+/* The app's orbit, started at the dot's own turn to think: its cells keep the
+   app's quarter-turn offsets from that moment. */
+.ct-fan .status-dot-grid > span {
+  animation-delay: var(--think-at);
+  animation-iteration-count: var(--orbits);
+}
+
+.ct-fan .status-dot-grid > span:nth-child(2) {
+  animation-delay: calc(var(--think-at) - var(--status-orbit-duration) * 0.75);
+}
+
+.ct-fan .status-dot-grid > span:nth-child(4) {
+  animation-delay: calc(var(--think-at) - var(--status-orbit-duration) * 0.5);
+}
+
+.ct-fan .status-dot-grid > span:nth-child(3) {
+  animation-delay: calc(var(--think-at) - var(--status-orbit-duration) * 0.25);
+}
+
+@keyframes ct-fan-arrive {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+  to {
+    opacity: 1;
+    scale: 1.25;
+  }
+}
+
+/* Shown for the length of the animation, gone before and after it. */
+@keyframes ct-fan-hold {
+  0%,
+  99.9% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes ct-fan-settle {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ─── Sources ─── */
+
+.ct-fan-source,
+.ct-fan-agent {
+  position: absolute;
+  left: calc(0.6 * var(--pitch) - 10px);
+  top: calc(var(--y) * var(--pitch) - 10px);
+  width: 20px;
+  height: 20px;
+}
+
+.ct-fan-source {
+  color: var(--ct-gray);
+  scale: var(--big);
+}
+
+.ct-fan-mote {
+  --mote: var(--ct-ink);
+  position: absolute;
+  left: -12px;
+  top: -2px;
+  width: 14px;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--mote) 55%, transparent) 55%,
+    var(--mote) 85%
+  );
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--mote) 70%, transparent));
+  opacity: 0;
+  pointer-events: none;
+}
+
+:root[data-theme='dark'] .ct-fan-mote {
+  --mote: #fff;
+}
+
+/* The few still working once the rest settle: thinking from their turn on.
+   Each layout has its own, at its own far edge. */
+@media (min-width: 1101px) {
+  .ct-fan.is-playing .ct-fan-stay-19 .ct-fan-think {
+    animation: ct-fan-on 0.01s linear var(--think-at) forwards;
+  }
+  .ct-fan.is-playing .ct-fan-stay-19 .ct-fan-done {
+    animation: none;
+  }
+  .ct-fan .ct-fan-stay-19 .status-dot-grid > span {
+    animation-iteration-count: infinite;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1100px) {
+  .ct-fan.is-playing .ct-fan-stay-16 .ct-fan-think {
+    animation: ct-fan-on 0.01s linear var(--think-at) forwards;
+  }
+  .ct-fan.is-playing .ct-fan-stay-16 .ct-fan-done {
+    animation: none;
+  }
+  .ct-fan .ct-fan-stay-16 .status-dot-grid > span {
+    animation-iteration-count: infinite;
+  }
+}
+
+@media (max-width: 760px) {
+  .ct-fan.is-playing .ct-fan-stay-9 .ct-fan-think {
+    animation: ct-fan-on 0.01s linear var(--think-at) forwards;
+  }
+  .ct-fan.is-playing .ct-fan-stay-9 .ct-fan-done {
+    animation: none;
+  }
+  .ct-fan .ct-fan-stay-9 .status-dot-grid > span {
+    animation-iteration-count: infinite;
+  }
+}
+
+@keyframes ct-fan-on {
+  to {
+    opacity: 1;
+  }
+}
+
+/* Held only while off screen: it keeps playing through a scroll, so it starts
+   the moment it comes into view. */
+.ct-fan:not(.is-live) * {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-fan .ct-fan-dot {
+    opacity: 1;
+    animation: none !important;
+  }
+  .ct-fan .ct-fan-dot > span,
+  .ct-fan .ct-fan-setup > span {
+    animation: none !important;
+  }
+  .ct-fan .ct-fan-done {
+    opacity: 1;
+  }
+  .ct-fan .status-dot-grid > span {
+    animation: none !important;
+  }
+}
+
+@media (min-width: 1800px) {
+  .ct-fan-stage {
+    --big: 1.25;
+  }
+}
+
+@media (min-width: 2300px) {
+  .ct-fan-stage {
+    --big: 1.5;
+  }
+}
+
+@media (max-width: 1100px) {
+  .ct-fan {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 56px;
+  }
+  .ct-fan-copy {
+    padding-right: 0;
+  }
+  .ct-fan-stage {
+    --pitch: min(40px, 100cqw / 19);
+    margin-left: 0;
+  }
+  .ct-fan-field {
+    grid-template-columns: repeat(16, var(--pitch));
+  }
+  .ct-fan-in-19 {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .ct-fan {
+    padding: var(--ct-pad);
+  }
+  .ct-fan-stage {
+    --pitch: min(36px, (100cqw - 8px) / 12);
+  }
+  .ct-fan-field {
+    grid-template-columns: repeat(9, var(--pitch));
+  }
+  .ct-fan-in-16 {
+    display: none;
+  }
+}
+
+/* One frame with nothing running, so a kicked dot's whole sequence is rebuilt. */
+.ct-fan .ct-fan-dot.is-reset,
+.ct-fan .ct-fan-dot.is-reset * {
+  animation: none !important;
+}
+
+/* ─── Agents ─── */
+
+/* Each logo is used as a mask over the page's gray, so all four are the one
+   flat tone the source icons are. Codex and OpenCode use single-shape copies
+   of their marks, without the app-icon tile behind them. */
+.ct-fan-agent {
+  background-color: var(--ct-gray);
+  scale: calc(var(--k) * var(--big));
+  -webkit-mask: var(--logo) center / contain no-repeat;
+  mask: var(--logo) center / contain no-repeat;
+}

@@ -1,0 +1,127 @@
+.sb-page {
+  --ct-measure: 1240px;
+}
+
+.sb-page > * {
+  max-width: 1240px;
+}
+
+/* ─── Screens ─────────────────────────────────────────────────────── */
+
+.ct-tile.sb-screen {
+  padding: 56px;
+}
+
+.sb-screen > * {
+  position: relative;
+  z-index: 1;
+}
+
+.ct-tile.sb-screen--diagram {
+  padding: 64px 72px;
+}
+
+.sb-figure {
+  margin: 0;
+}
+
+.sb-figure figcaption {
+  margin-top: 20px;
+}
+
+.sb-boundary {
+  position: absolute;
+  border-radius: 16px;
+  background: var(--ct-quiet);
+  box-shadow:
+    inset 1px 2px 6px rgb(var(--ct-shade) / calc(0.14 * var(--ct-sa))),
+    inset -1px -1px 0 var(--ct-hi);
+}
+
+.sb-code code {
+  position: relative;
+  z-index: 1;
+  padding: 22px 24px;
+  overflow: visible;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ─── Screen-and-copy rows ────────────────────────────────────────── */
+
+.sb-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 96px;
+  margin-top: 140px;
+}
+
+.sb-row {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 72px;
+  align-items: center;
+}
+
+.sb-row:nth-child(even) > .sb-lead {
+  order: 2;
+}
+
+/* ─── Sections ────────────────────────────────────────────────────── */
+
+.sb-section {
+  margin-top: 140px;
+}
+
+.sb-section > .ct-h2 {
+  margin-bottom: 28px;
+}
+
+.sb-step {
+  max-width: 760px;
+}
+
+.sb-step .ct-copy {
+  margin-bottom: 28px;
+}
+
+.ct-points.sb-points p {
+  font-size: 15px;
+}
+
+.sb-section .ct-actions {
+  margin-top: 48px;
+}
+
+/* ─── Narrow ──────────────────────────────────────────────────────── */
+
+@media (max-width: 1100px) {
+  .sb-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+  .sb-row:nth-child(even) > .sb-lead {
+    order: 0;
+  }
+  .ct-points.sb-points {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 640px;
+  }
+  .ct-tile.sb-screen--diagram {
+    padding: 48px;
+  }
+}
+
+@media (max-width: 760px) {
+  .sb-rows {
+    margin-top: 96px;
+    gap: 72px;
+  }
+  .sb-section {
+    margin-top: 96px;
+  }
+  .ct-tile.sb-screen {
+    padding: 22px;
+  }
+}

@@ -1,0 +1,117 @@
+---
+/* The app icon as a badge lying on the surface: it tips toward the pointer
+   and teeters when pressed. The shadow is its own layer so it stays on the
+   surface while the badge turns. */
+---
+<button type="button" class="ct-badge" aria-label="Ouijit app icon" data-badge>
+  <span class="ct-badge-shadow" aria-hidden="true"></span>
+  <span class="glass-bevel relative border border-bezel ct-app-icon" aria-hidden="true"></span>
+</button>
+
+<script>
+  /* Two angles on a damped spring: ω ≈ 21 rad/s (a rock every ~0.3s) at
+     damping ratio 0.2, so a release overshoots two or three times and is
+     within a few percent of level by ~0.9s. */
+  const K = 440;
+  const C = 8.4;
+  const HOVER = 6;
+  const PRESS = 10;
+  const PEAK = 12;
+  const KICK = 90;
+  const KEY_KICK = 280;
+
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  document.querySelectorAll<HTMLElement>('[data-badge]').forEach((badge) => {
+    const s = { x: 0, y: 0, vx: 0, vy: 0, sink: 0, vs: 0, tx: 0, ty: 0, ts: 0 };
+    let raf = 0;
+    let last = 0;
+
+    const aim = (e: PointerEvent, mag: number) => {
+      const r = badge.getBoundingClientRect();
+      let nx = ((e.clientX - r.left) / r.width) * 2 - 1;
+      let ny = ((e.clientY - r.top) / r.height) * 2 - 1;
+      const len = Math.hypot(nx, ny);
+      if (len > 1) (nx /= len), (ny /= len);
+      return { x: -ny * mag, y: nx * mag, nx, ny };
+    };
+
+    const paint = () => {
+      const tilt = Math.hypot(s.x, s.y);
+      badge.style.setProperty('--rx', s.x.toFixed(3));
+      badge.style.setProperty('--ry', s.y.toFixed(3));
+      badge.style.setProperty('--sink', s.sink.toFixed(4));
+      badge.style.setProperty('--glare', (tilt / PEAK).toFixed(3));
+      badge.classList.toggle('is-moving', tilt > 0.02 || s.sink > 0.001);
+    };
+
+    const step = (t: number) => {
+      const dt = Math.min(0.032, (t - last) / 1000 || 0.016);
+      last = t;
+      s.vx += (-K * (s.x - s.tx) - C * s.vx) * dt;
+      s.vy += (-K * (s.y - s.ty) - C * s.vy) * dt;
+      s.vs += (-K * (s.sink - s.ts) - 2 * Math.sqrt(K) * s.vs) * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.sink += s.vs * dt;
+      const tilt = Math.hypot(s.x, s.y);
+      if (tilt > PEAK) (s.x *= PEAK / tilt), (s.y *= PEAK / tilt);
+      paint();
+      const resting =
+        Math.abs(s.x - s.tx) + Math.abs(s.y - s.ty) + Math.abs(s.sink - s.ts) < 0.01 &&
+        Math.abs(s.vx) + Math.abs(s.vy) + Math.abs(s.vs) < 0.05;
+      if (resting) {
+        Object.assign(s, { x: s.tx, y: s.ty, sink: s.ts, vx: 0, vy: 0, vs: 0 });
+        paint();
+        raf = 0;
+      } else raf = requestAnimationFrame(step);
+    };
+
+    const run = () => {
+      if (raf || still.matches) return;
+      last = performance.now();
+      raf = requestAnimationFrame(step);
+    };
+
+    const press = (x: number, y: number, kick = KICK) => {
+      const len = Math.hypot(x, y) || 1;
+      s.vx += (x / len) * kick;
+      s.vy += (y / len) * kick;
+      s.vs += 0.6;
+      run();
+    };
+
+    badge.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse' || badge.hasPointerCapture(e.pointerId)) return;
+      const a = aim(e, HOVER);
+      (s.tx = a.x), (s.ty = a.y);
+      run();
+    });
+    badge.addEventListener('pointerleave', () => {
+      (s.tx = 0), (s.ty = 0), (s.ts = 0);
+      run();
+    });
+    badge.addEventListener('pointerdown', (e) => {
+      badge.setPointerCapture(e.pointerId);
+      const a = aim(e, PRESS);
+      (s.tx = a.x), (s.ty = a.y), (s.ts = 0.04);
+      press(a.x, a.y);
+    });
+    const release = (e: PointerEvent) => {
+      if (!badge.hasPointerCapture(e.pointerId)) return;
+      badge.releasePointerCapture(e.pointerId);
+      const hover = e.pointerType === 'mouse' ? aim(e, HOVER) : { x: 0, y: 0 };
+      (s.tx = hover.x), (s.ty = hover.y), (s.ts = 0);
+      run();
+    };
+    badge.addEventListener('pointerup', release);
+    badge.addEventListener('pointercancel', release);
+    badge.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      if (e.repeat) return;
+      const angle = Math.random() * Math.PI * 2;
+      press(Math.cos(angle), Math.sin(angle), KEY_KICK);
+    });
+  });
+</script>

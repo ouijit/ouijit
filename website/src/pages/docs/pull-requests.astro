@@ -11,7 +11,7 @@ import Docs from '../../layouts/Docs.astro';
 
   <h2>Turn it on</h2>
   <p>
-    Enable <strong>GitHub</strong> under <strong>Project Settings &rarr; Experimental</strong>. It needs the
+    Enable <strong>GitHub</strong> under <strong>Project Settings &rarr; General &rarr; Experimental</strong>. It needs the
     <a href="https://cli.github.com" target="_blank" rel="noopener">GitHub CLI</a> 2.48.0 or newer on
     <code>PATH</code>, signed in via <code>gh auth login</code>, and an <code>origin</code> remote on GitHub.
     Ouijit never stores a GitHub token; every GitHub call goes through <code>gh</code> on the host, and
@@ -30,9 +30,9 @@ import Docs from '../../layouts/Docs.astro';
 
   <h2>Add Linear</h2>
   <p>
-    Enable <strong>Linear</strong> beside GitHub under <strong>Project Settings &rarr; Experimental</strong>,
+    Enable <strong>Linear</strong> beside GitHub under <strong>Project Settings &rarr; General &rarr; Experimental</strong>,
     then paste a personal API key into
-    <strong>App Settings &rarr; Linear</strong>. Make one in Linear under
+    <strong>App Settings &rarr; Integrations</strong>. Make one in Linear under
     <strong>Settings &rarr; API</strong>. <strong>Read</strong> and <strong>Create comments</strong> is enough
     to read issues and comment. <strong>Write</strong> also enables the control that moves an issue.
     Limiting the key to one team is fine, and narrows what Ouijit can see.
@@ -120,6 +120,16 @@ import Docs from '../../layouts/Docs.astro';
     <strong>Rebase</strong>, plus a delete-branch toggle. Unmet requirements are listed. When GitHub grants you
     admin bypass, a separate <strong>Merge without meeting requirements</strong> entry runs <code>gh pr merge
     --admin</code>.
+  </p>
+  <p>
+    Where the base branch has a merge queue, the menu offers <strong>Add to merge queue</strong> instead, and
+    the queue picks the merge method. While required checks are still running it reads <strong>Queue when checks
+    pass</strong>, which turns on auto-merge so the pull request joins the queue once they pass. A queued pull
+    request shows <strong>Queued</strong>, with <strong>Remove from queue</strong> to take it out, and the panel
+    follows it until the queue merges or removes it. With admin bypass, <strong>Merge now, skipping the
+    queue</strong> merges it directly. A queued base has no delete-branch toggle, because gh refuses to delete
+    the branch of a pull request headed for a queue. On GitHub Enterprise Server, merge queues need 3.12 or
+    newer; on an older server the menu stays as described above.
   </p>
 
   <h2>Connect pull requests and tasks</h2>

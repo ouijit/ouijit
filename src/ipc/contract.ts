@@ -8,6 +8,7 @@
 import type { TaskPurgeResult, TaskRestoreResult, TaskTrashResult, TaskTrashRisk, TrashContents } from '../trashTypes';
 import type {
   Project,
+  ProjectIconResult,
   EditorOpenResult,
   PtySpawnOptions,
   PtySpawnResult,
@@ -159,6 +160,8 @@ export interface IpcInvokeContract {
   };
   'remove-project': { args: [folderPath: string]; return: { success: boolean } };
   'reorder-projects': { args: [paths: string[]]; return: { success: boolean } };
+  'project:set-icon': { args: [projectPath: string, image: Uint8Array]; return: ProjectIconResult };
+  'project:clear-icon': { args: [projectPath: string]; return: ProjectIconResult };
   'settings:set-project-icon-color': {
     args: [projectPath: string, color: string | null];
     return: { success: boolean };
@@ -473,6 +476,14 @@ export interface IpcInvokeContract {
   };
   'github:merge-pr': {
     args: [projectPath: string, prNumber: number, options: MergeOptions];
+    return: { success: boolean; error?: string };
+  };
+  'github:close-pr': {
+    args: [projectPath: string, prNumber: number, comment: string];
+    return: { success: boolean; error?: string };
+  };
+  'github:leave-merge-queue': {
+    args: [projectPath: string, prNumber: number];
     return: { success: boolean; error?: string };
   };
   'github:task-from-issue': {

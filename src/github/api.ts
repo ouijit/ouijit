@@ -11,19 +11,24 @@ import { MAX_DIFF_FILES } from '../diffSource';
 import { repoSlug } from './types';
 import type { TimelineItem } from '../issues/types';
 import {
-  PULL_REQUEST_LIST_QUERY,
-  PULL_REQUEST_DETAIL_QUERY,
-  PULL_REQUEST_FRESHNESS_QUERY,
+  pullRequestListQuery,
+  issueListByStateQuery,
+  pullRequestDetailQuery,
+  pullRequestFreshnessQuery,
   ISSUE_LIST_QUERY,
   ISSUE_DETAIL_QUERY,
-  PULL_REQUEST_SEARCH_QUERY,
-  PULL_REQUEST_BY_NUMBER_QUERY,
+  pullRequestSearchQuery,
+  pullRequestByNumberQuery,
   ISSUE_SEARCH_QUERY,
   ISSUE_BY_NUMBER_QUERY,
   RESOLVE_THREAD_MUTATION,
   UNRESOLVE_THREAD_MUTATION,
+  MERGE_QUEUE_PLACE_QUERY,
+  DEQUEUE_PULL_REQUEST_MUTATION,
+  DISABLE_AUTO_MERGE_MUTATION,
 } from './queries';
 import { DEFAULT_GH_HOST } from './repoUrl';
+import { hasMergeQueue } from './capabilities';
 import type {
   RepoIdentity,
   GithubRepoSummary,
@@ -39,6 +44,7 @@ import type {
   ChecksState,
   ReviewDecision,
   MergeStatus,
+  MergeQueueStatus,
   GithubIssue,
   GithubIssueList,
   GithubIssueListGroup,
@@ -50,7 +56,7 @@ import type {
   PullRequestState,
 } from './types';
 
-const PR_LIST_LIMIT = 50;
+export const PR_LIST_LIMIT = 50;
 const ISSUE_LIST_LIMIT = 50;
 const SEARCH_LIMIT = 30;
 
@@ -91,6 +97,8 @@ interface RawSummary {
   reviewDecision: string | null;
   headRefName: string;
   baseRefName: string;
+  /** Absent, like every merge-queue field, where the server has no merge queues. */
+  isInMergeQueue?: boolean;
   author: RawActor | null;
   comments: { totalCount: number } | null;
   labels: RawLabelConnection | null;
@@ -131,6 +139,7 @@ interface RawTimelineNode {
   url?: string;
   author?: RawActor | null;
   actor?: RawActor | null;
+  reason?: string | null;
 }
 
 interface RawCheckContext {
@@ -167,6 +176,9 @@ interface RawDetail extends RawSummary {
   mergeStateStatus: string;
   viewerCanUpdate: boolean;
   viewerCanMergeAsAdmin: boolean;
+  isMergeQueueEnabled?: boolean;
+  mergeQueueEntry?: { state: string } | null;
+  autoMergeRequest?: { enabledAt: string | null } | null;
   reviewThreads: { nodes: Array<RawThread | null> | null } | null;
   timelineItems: { nodes: Array<RawTimelineNode | null> | null } | null;
 }
@@ -240,6 +252,7 @@ function mapSummary(raw: RawSummary, viewer: string, reviewRequested: Set<number
     labels: mapLabels(raw.labels),
     isMine: author === viewer,
     reviewRequested: reviewRequested.has(raw.number),
+    inMergeQueue: raw.isInMergeQueue ?? false,
   };
 }
 
@@ -338,6 +351,17 @@ function mapTimelineItem(raw: RawTimelineNode): TimelineItem | null {
       return { ...base, kind: 'event', body: '', eventType: 'reopened' };
     case 'ReadyForReviewEvent':
       return { ...base, kind: 'event', body: '', eventType: 'ready for review' };
+    case 'AddedToMergeQueueEvent':
+      return { ...base, kind: 'event', body: '', eventType: 'added this to the merge queue' };
+    case 'RemovedFromMergeQueueEvent':
+      return {
+        ...base,
+        kind: 'event',
+        body: '',
+        eventType: raw.reason
+          ? `removed this from the merge queue: ${raw.reason}`
+          : 'removed this from the merge queue',
+      };
     default:
       return null;
   }
@@ -376,6 +400,10 @@ export function deriveMergeStatus(raw: {
   reviewDecision: ReviewDecision;
   checksState: ChecksState;
   viewerCanMergeAsAdmin: boolean;
+  isMergeQueueEnabled: boolean;
+  isInMergeQueue: boolean;
+  mergeQueueEntryState: string | null;
+  autoMergeRequested: boolean;
 }): MergeStatus {
   const blockers: string[] = [];
   if (raw.isDraft) blockers.push('Pull request is a draft');
@@ -393,50 +421,79 @@ export function deriveMergeStatus(raw: {
     : raw.mergeable === 'CONFLICTING'
       ? 'Resolve the conflicts first'
       : null;
+  const queue = raw.isMergeQueueEnabled ? mergeQueueStatus(raw) : null;
   return {
     mergeable: raw.mergeable === 'MERGEABLE' || raw.mergeable === 'CONFLICTING' ? raw.mergeable : 'UNKNOWN',
     stateStatus: raw.mergeStateStatus,
     blockers,
     hardBlock,
-    canBypass: raw.viewerCanMergeAsAdmin && hardBlock == null && blockers.length > 0,
+    canBypass:
+      raw.viewerCanMergeAsAdmin &&
+      hardBlock == null &&
+      // gh refuses to act on a queued pull request at all, --admin included.
+      (queue ? queue.stage !== 'queued' : blockers.length > 0),
+    queue,
   };
+}
+
+function mergeQueueStatus(raw: {
+  isInMergeQueue: boolean;
+  mergeQueueEntryState: string | null;
+  autoMergeRequested: boolean;
+}): MergeQueueStatus {
+  if (raw.isInMergeQueue) return { stage: 'queued', entryState: raw.mergeQueueEntryState };
+  return { stage: raw.autoMergeRequested ? 'waiting' : 'idle', entryState: null };
 }
 
 // ── Reads ────────────────────────────────────────────────────────────
 
 /**
- * Open PRs for a repo, split into the three inbox buckets. Split main-side, so
+ * A repo's PRs in `states` (open by default), split into the three inbox buckets. Split main-side, so
  * the panel and the command palette read the same buckets. With `after`, the
  * page following that cursor, bucketed the same way.
  */
-export async function fetchInbox(identity: RepoIdentity, after?: string): Promise<PullRequestInbox> {
-  const data = await ghGraphql<{
-    viewer: { login: string; avatarUrl?: string };
-    repository: { pullRequests: RawPage<RawSummary> } | null;
-    reviewRequested: { nodes: Array<{ number?: number } | null> | null };
-  }>(
-    PULL_REQUEST_LIST_QUERY,
-    {
-      owner: identity.owner,
-      repo: identity.repo,
-      first: PR_LIST_LIMIT,
-      ...(after && { after }),
-      reviewQuery: `repo:${repoSlug(identity)} is:pr is:open review-requested:@me`,
-    },
-    { identity },
-  );
+export async function fetchInbox(
+  identity: RepoIdentity,
+  after?: string,
+  { states = PR_STATES.open, limit = PR_LIST_LIMIT }: { states?: readonly string[]; limit?: number } = {},
+): Promise<PullRequestInbox> {
+  const mergeQueue = await hasMergeQueue(identity);
+  let head:
+    | {
+        viewer: { login: string; avatarUrl?: string };
+        reviewRequested: { nodes: Array<{ number?: number } | null> | null };
+      }
+    | undefined;
+  const pulls = await collectPages(limit, PR_LIST_LIMIT, after, async (first, cursor) => {
+    const data = await ghGraphql<
+      NonNullable<typeof head> & {
+        repository: { pullRequests: CountedPage<RawSummary> } | null;
+      }
+    >(
+      pullRequestListQuery(mergeQueue, states),
+      {
+        owner: identity.owner,
+        repo: identity.repo,
+        first,
+        ...(cursor && { after: cursor }),
+        reviewQuery: `repo:${repoSlug(identity)} is:pr is:open review-requested:@me`,
+        firstPage: !head,
+      },
+      { identity },
+    );
+    head ??= data;
+    if (!data.repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
+    return data.repository.pullRequests;
+  });
 
-  if (!data.repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
-
-  const viewer = data.viewer.login;
+  const { viewer: viewerNode, reviewRequested } = head!;
+  const viewer = viewerNode.login;
   const requested = new Set<number>();
-  for (const node of data.reviewRequested.nodes ?? []) {
+  for (const node of reviewRequested.nodes ?? []) {
     if (node?.number != null) requested.add(node.number);
   }
 
-  const all = (data.repository.pullRequests.nodes ?? [])
-    .filter((n): n is RawSummary => n != null)
-    .map((n) => mapSummary(n, viewer, requested));
+  const all = pulls.nodes.map((n) => mapSummary(n, viewer, requested));
 
   // A PR you authored that also lists you as a reviewer belongs under "yours" —
   // otherwise self-requested reviews show up in both buckets.
@@ -447,13 +504,65 @@ export async function fetchInbox(identity: RepoIdentity, after?: string): Promis
 
   return {
     viewer,
-    viewerAvatarUrl: data.viewer.avatarUrl,
+    viewerAvatarUrl: viewerNode.avatarUrl,
     needsReview,
     mine,
     others,
-    next: nextCursor(data.repository.pullRequests),
+    next: pulls.next,
+    total: pulls.total,
   };
 }
+
+export async function fetchIssuesByState(
+  identity: RepoIdentity,
+  states: readonly string[],
+  limit: number,
+): Promise<{ issues: GithubIssueRow[]; total: number; next: string | null }> {
+  const found = await collectPages(limit, 100, undefined, async (first, after) => {
+    const data = await ghGraphql<{ repository: { issues: CountedPage<RawIssue> } | null }>(
+      issueListByStateQuery(states),
+      { owner: identity.owner, repo: identity.repo, first, ...(after && { after }) },
+      { identity },
+    );
+    if (!data.repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
+    return data.repository.issues;
+  });
+  return { issues: found.nodes.map(mapIssueRow), total: found.total, next: found.next };
+}
+
+type CountedPage<T> = RawPage<T> & { totalCount: number };
+
+/**
+ * The connections are ordered by last update, so a row updated between two
+ * page reads jumps ahead of the cursor: it is missed, and the row it displaced
+ * is read twice. Callers judge completeness by `total`, not by `next`.
+ */
+async function collectPages<T extends { number: number }>(
+  limit: number,
+  pageSize: number,
+  after: string | undefined,
+  page: (first: number, after: string | undefined) => Promise<CountedPage<T>>,
+): Promise<{ nodes: T[]; total: number; next: string | null }> {
+  const nodes = new Map<number, T>();
+  let next: string | null = after ?? null;
+  let total = 0;
+  do {
+    const current = await page(Math.min(limit - nodes.size, pageSize), next ?? undefined);
+    for (const node of current.nodes ?? []) if (node) nodes.set(node.number, node);
+    total = current.totalCount;
+    next = nextCursor(current);
+  } while (next && nodes.size < limit);
+  return { nodes: [...nodes.values()], total, next };
+}
+
+/** GitHub's states for each `--state`; closed takes in merged, as `gh pr list --state closed` does. */
+export const PR_STATES = {
+  open: ['OPEN'],
+  closed: ['CLOSED', 'MERGED'],
+  merged: ['MERGED'],
+  all: ['OPEN', 'CLOSED', 'MERGED'],
+} as const;
+export const ISSUE_STATES = { open: ['OPEN'], closed: ['CLOSED'], all: ['OPEN', 'CLOSED'] } as const;
 
 /** `#412` and `412` both name a number; anything else is text to search for. */
 function typedNumber(query: string): number | null {
@@ -474,9 +583,10 @@ async function orNotFound<T>(lookup: Promise<T>): Promise<T | null> {
 /** Pull requests in any state matching `query`, the one it names by number first. */
 export async function searchPullRequests(identity: RepoIdentity, query: string): Promise<PullRequestSummary[]> {
   const number = typedNumber(query);
+  const mergeQueue = await hasMergeQueue(identity);
   const [found, byNumber] = await Promise.all([
     ghGraphql<{ viewer: { login: string }; search: { nodes: Array<Partial<RawSummary> | null> | null } }>(
-      PULL_REQUEST_SEARCH_QUERY,
+      pullRequestSearchQuery(mergeQueue),
       { search: `repo:${repoSlug(identity)} is:pr ${query.trim()} sort:updated-desc`, first: SEARCH_LIMIT },
       { identity },
     ),
@@ -484,7 +594,7 @@ export async function searchPullRequests(identity: RepoIdentity, query: string):
       ? null
       : orNotFound(
           ghGraphql<{ repository: { pullRequest: RawSummary | null } | null }>(
-            PULL_REQUEST_BY_NUMBER_QUERY,
+            pullRequestByNumberQuery(mergeQueue),
             { owner: identity.owner, repo: identity.repo, number },
             { identity },
           ),
@@ -524,20 +634,36 @@ export async function searchIssues(identity: RepoIdentity, query: string): Promi
 }
 
 /**
- * Whether the pull request on screen is still current. Runs on hover, so it
- * asks for four fields rather than reusing `fetchPullRequest`, whose detail
- * query pulls a hundred threads, a timeline and a check rollup.
+ * Whether the pull request on screen is still current: a handful of fields
+ * rather than `fetchPullRequest`, whose detail query pulls a hundred threads, a
+ * timeline and a check rollup.
  */
 export async function fetchPullRequestFreshness(identity: RepoIdentity, number: number): Promise<PullRequestFreshness> {
   const data = await ghGraphql<{
     repository: {
-      pullRequest: { headRefOid: string; updatedAt: string; state: string; isDraft: boolean } | null;
+      pullRequest: {
+        headRefOid: string;
+        updatedAt: string;
+        state: string;
+        isDraft: boolean;
+        mergeQueueEntry?: { state: string } | null;
+      } | null;
     } | null;
-  }>(PULL_REQUEST_FRESHNESS_QUERY, { owner: identity.owner, repo: identity.repo, number }, { identity });
+  }>(
+    pullRequestFreshnessQuery(await hasMergeQueue(identity)),
+    { owner: identity.owner, repo: identity.repo, number },
+    { identity },
+  );
 
   const pr = data.repository?.pullRequest;
   if (!pr) throw new GithubError('not-found', `Pull request #${number} not found`);
-  return { headSha: pr.headRefOid, updatedAt: pr.updatedAt, state: pr.state, isDraft: pr.isDraft };
+  return {
+    headSha: pr.headRefOid,
+    updatedAt: pr.updatedAt,
+    state: pr.state,
+    isDraft: pr.isDraft,
+    queueEntryState: pr.mergeQueueEntry?.state ?? null,
+  };
 }
 
 export async function fetchPullRequest(identity: RepoIdentity, number: number): Promise<PullRequestDetail> {
@@ -559,7 +685,11 @@ export async function fetchPullRequest(identity: RepoIdentity, number: number): 
           })
         | null;
     } | null;
-  }>(PULL_REQUEST_DETAIL_QUERY, { owner: identity.owner, repo: identity.repo, number }, { identity });
+  }>(
+    pullRequestDetailQuery(await hasMergeQueue(identity)),
+    { owner: identity.owner, repo: identity.repo, number },
+    { identity },
+  );
 
   const pr = data.repository?.pullRequest;
   if (!pr) throw new GithubError('not-found', `Pull request #${number} not found`);
@@ -582,6 +712,10 @@ export async function fetchPullRequest(identity: RepoIdentity, number: number): 
       reviewDecision: summary.reviewDecision,
       checksState: summary.checksState,
       viewerCanMergeAsAdmin: pr.viewerCanMergeAsAdmin,
+      isMergeQueueEnabled: pr.isMergeQueueEnabled ?? false,
+      isInMergeQueue: pr.isInMergeQueue ?? false,
+      mergeQueueEntryState: pr.mergeQueueEntry?.state ?? null,
+      autoMergeRequested: pr.autoMergeRequest != null,
     }),
     threads: (pr.reviewThreads?.nodes ?? []).filter((t): t is RawThread => t != null).map(mapThread),
     timeline: (pr.timelineItems?.nodes ?? [])
@@ -879,12 +1013,49 @@ export async function mergePullRequest(
   await runGh(mergeArgs(identity, number, options), { identity, cwd: options.cwd });
 }
 
+export async function closePullRequest(identity: RepoIdentity, number: number): Promise<void> {
+  await runGh(['pr', 'close', String(number), '--repo', repoSlug(identity)], { identity });
+}
+
+/**
+ * With no method, gh hands a pull request on a merge-queue branch to the queue:
+ * straight in if required checks have passed, by enabling auto-merge if not. It
+ * refuses `--delete-branch` on such a branch, `--admin` or not.
+ */
 export function mergeArgs(identity: RepoIdentity, number: number, options: MergeOptions): string[] {
-  const args = ['pr', 'merge', String(number), '--repo', repoSlug(identity), `--${options.method}`];
+  const args = ['pr', 'merge', String(number), '--repo', repoSlug(identity)];
+  if (options.via === 'queue') return args;
+  args.push(`--${options.method}`);
   if (options.deleteBranch) args.push('--delete-branch');
-  // gh's name for the bypass GitHub offers admins on a protected branch.
+  // gh's name for the bypass GitHub offers admins, past protection and a queue.
   if (options.bypass) args.push('--admin');
   return args;
+}
+
+/**
+ * Take a pull request out of its merge queue, or, before it has joined, turn
+ * off the auto-merge that would add it. Read fresh rather than from the panel,
+ * which may predate the queue picking it up: disabling auto-merge does nothing
+ * once the pull request is in the queue.
+ */
+export async function leaveMergeQueue(identity: RepoIdentity, number: number): Promise<void> {
+  const data = await ghGraphql<{
+    repository: {
+      pullRequest: {
+        id: string;
+        isInMergeQueue: boolean;
+        autoMergeRequest: { enabledAt: string | null } | null;
+      } | null;
+    } | null;
+  }>(MERGE_QUEUE_PLACE_QUERY, { owner: identity.owner, repo: identity.repo, number }, { identity });
+
+  const pr = data.repository?.pullRequest;
+  if (!pr) throw new GithubError('not-found', `Pull request #${number} not found`);
+  if (pr.isInMergeQueue) {
+    await ghGraphql(DEQUEUE_PULL_REQUEST_MUTATION, { id: pr.id }, { identity });
+  } else if (pr.autoMergeRequest) {
+    await ghGraphql(DISABLE_AUTO_MERGE_MUTATION, { id: pr.id }, { identity });
+  }
 }
 
 /** No pagination: one page of the most recently pushed is what an import is looking for. */

@@ -23,6 +23,7 @@ import { up as migration021 } from './migrations/021-trash';
 import { up as migration022 } from './migrations/022-drop-chat-task-owners';
 import { up as migration023 } from './migrations/023-task-surface';
 import { up as migration024 } from './migrations/024-diff-folds';
+import { up as migration025 } from './migrations/025-project-icon-image';
 
 const migrations = [
   { version: 1, up: migration001 },
@@ -49,6 +50,7 @@ const migrations = [
   { version: 22, up: migration022 },
   { version: 23, up: migration023 },
   { version: 24, up: migration024 },
+  { version: 25, up: migration025 },
 ];
 
 let db: Database.Database | null = null;

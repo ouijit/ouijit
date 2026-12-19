@@ -37,6 +37,7 @@ import { useRecordedAgents } from './chat/e2eAgent';
 import { buildAppMenu } from './appMenu';
 import { loadUserEnv } from './userEnv';
 import { enableChatOnFirstLaunch } from './onboarding';
+import { registerProjectIconScheme, serveProjectIcons } from './projectIcons';
 
 function createElectronLogAdapter(electronLog: typeof log): Logger {
   return {
@@ -289,10 +290,13 @@ const createWindow = (): BrowserWindow => {
   return window;
 };
 
+registerProjectIconScheme();
+
 app.on('ready', async () => {
   log.initialize(); // Inject preload for renderer IPC bridge
   setLogger(createElectronLogAdapter(log));
   setTrashItem((p) => shell.trashItem(p));
+  serveProjectIcons();
   appLog.info('app ready', { version: app.getVersion(), userData: app.getPath('userData') });
 
   // Initialize SQLite. In capture mode we skip the legacy-JSON import so

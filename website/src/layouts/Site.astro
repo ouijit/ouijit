@@ -1,11 +1,13 @@
 ---
-import Nav from '../components/site/Nav.astro';
-import Footer from '../components/site/Footer.astro';
+import SiteBar from '../components/site/SiteBar.astro';
+import SiteFoot from '../components/site/SiteFoot.astro';
+import Closing from '../components/site/Closing.astro';
+import ThemeHead from '../components/site/ThemeHead.astro';
 import { listPosts } from '../writing';
 import iosevkaExtended from '../../../src/assets/fonts/iosevka-extended-regular.woff2?url';
-import iosevkaTermExtended from '../../../src/assets/fonts/iosevka-term-extended-regular.woff2?url';
 import '../styles/global.css';
 import '../styles/marketing.css';
+import '../styles/site.css';
 
 interface Props {
   title?: string;
@@ -16,6 +18,10 @@ interface Props {
   socialTitle?: string;
   image?: string;
   published?: Date;
+  /** End the page with the download row. */
+  closing?: boolean;
+  /** The homepage: the bar stays hidden until the hero has scrolled past, and its logo returns to the top. */
+  home?: boolean;
 }
 
 const {
@@ -26,6 +32,8 @@ const {
   socialTitle = title,
   image = '/assets/og-image.png',
   published,
+  closing = false,
+  home = false,
 } = Astro.props;
 const hasWriting = (await listPosts()).length > 0;
 
@@ -61,19 +69,12 @@ const ogImage = new URL(image, Astro.site ?? 'https://ouijit.com').toString();
   <link rel="icon" type="image/png" href="/assets/favicon.png" />
   <link rel="apple-touch-icon" href="/assets/ouijit-app-icon.png" />
   <link rel="preload" href={iosevkaExtended} as="font" type="font/woff2" crossorigin />
-  <link rel="preload" href={iosevkaTermExtended} as="font" type="font/woff2" crossorigin />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    rel="stylesheet"
-    href="https://fonts.googleapis.com/css2?family=Montagu+Slab:opsz,wght@16..144,400;16..144,500;16..144,600;16..144,700&display=swap"
-    media="print"
-    onload="this.media='all'"
-  />
+  <ThemeHead />
 </head>
-<body class="marketing">
-  <Nav />
+<body class="ct-body" id={home ? 'top' : undefined}>
+  <SiteBar home={home} />
   <slot />
-  <Footer />
+  {closing && <aside class="ct-grid" aria-label="Download Ouijit"><Closing /></aside>}
+  <SiteFoot />
 </body>
 </html>

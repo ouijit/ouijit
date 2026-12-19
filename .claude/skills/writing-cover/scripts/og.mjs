@@ -49,9 +49,9 @@ try {
     // The cover is 16:9 and a preview is 1.91:1, so it is drawn 1200 wide and
     // the overflow is split between top and bottom.
     const box = await page.evaluate(() => {
-      const hero = document.querySelector('.writing-hero');
+      const hero = document.querySelector('.wr-hero');
       hero.style.width = hero.style.maxWidth = '1200px';
-      hero.querySelector('.writing-cover').style.borderRadius = '0';
+      hero.querySelector('.wr-cover').style.borderRadius = '0';
       const r = hero.getBoundingClientRect();
       return { x: r.x, y: r.y + window.scrollY, width: r.width, height: r.height };
     });

@@ -23,6 +23,15 @@ export function forbiddenMessage(reason: string, argv: string[]): string {
   return `Forbidden: ${why}. To ask the user to run it outside the sandbox: ouijit ask run -m "<why>" -- ${shellJoin(['ouijit', ...argv])}`;
 }
 
+export function printList(data: { total: number; truncated: boolean }, shown: number): void {
+  printJson(data);
+  if (data.truncated) {
+    const more =
+      shown < 1000 ? 'raise --limit (up to 1000), or re-run, for the rest' : '1000 is the most --limit fetches';
+    process.stderr.write(`Showing ${shown} of ${data.total}; ${more}.\n`);
+  }
+}
+
 export function printError(msg: string): never {
   process.stderr.write(JSON.stringify({ error: msg }) + '\n');
   process.exit(1);

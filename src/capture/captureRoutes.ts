@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { BrowserWindow } from 'electron';
+import { app, type BrowserWindow } from 'electron';
 import { typedPush } from '../ipc/helpers';
 import { saveLens } from '../lens/config';
 import { postDiffLens } from '../lens/worktreeSubject';
@@ -74,7 +74,7 @@ export async function handleCaptureNavigate(ctx: CaptureHandlerContext): Promise
  */
 export async function handleCaptureSnapshot(
   ctx: CaptureHandlerContext,
-): Promise<{ ok: true; outPath: string; bytes: number; mode: 'native' | 'content' }> {
+): Promise<{ ok: true; outPath: string; bytes: number; mode: 'native' | 'content'; active?: boolean }> {
   if (!isCaptureMode()) throw new Error('Capture mode disabled');
   const body = ctx.body as {
     payload?: CaptureNavigatePayload;
@@ -99,6 +99,13 @@ export async function handleCaptureSnapshot(
   fs.mkdirSync(path.dirname(body.outPath), { recursive: true });
 
   if (mode === 'native' && process.platform === 'darwin') {
+    // An inactive window draws grey traffic lights and a smaller shadow, so a
+    // shot taken after something else took focus would differ in look and size.
+    app.focus({ steal: true });
+    ctx.window.moveTop();
+    ctx.window.focus();
+    await new Promise((r) => setTimeout(r, 600));
+    const active = ctx.window.isFocused();
     // Re-resolve the CGWindowID at capture time in case it rotated.
     const mediaSourceId = ctx.window.getMediaSourceId();
     const match = /^window:(\d+):/.exec(mediaSourceId);
@@ -107,7 +114,7 @@ export async function handleCaptureSnapshot(
     try {
       await execFileAsync('/usr/sbin/screencapture', ['-x', '-t', 'png', '-l', cgWindowId, body.outPath]);
       const bytes = fs.statSync(body.outPath).size;
-      return { ok: true, outPath: body.outPath, bytes, mode: 'native' };
+      return { ok: true, outPath: body.outPath, bytes, mode: 'native', active };
     } catch (err) {
       throw new Error(
         `screencapture failed (cgWindowId=${cgWindowId}): ${err instanceof Error ? err.message : String(err)}\n` +

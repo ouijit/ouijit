@@ -46,7 +46,7 @@ import { ContextMenu, type ContextMenuEntry, type ContextMenuItem } from './ui/C
 import { PAGE_TITLES } from './TitleBarReact';
 import { LIST_TITLES, usePanelStore, type PanelList } from '../stores/panelStore';
 import { groupByTag, groupByTask } from './sidebar/sidebarTree';
-import { sidebarShownNow, useSidebarShown } from './sidebar/sidebarShown';
+import { useSidebarShown } from './sidebar/sidebarShown';
 import { useHomeChatStore } from '../stores/homeChatStore';
 import { deleteHomeChat, newHomeChat, openHomeChat } from './chat/homeChatActions';
 import { useWaitingCount } from './waiting/WaitingArea';
@@ -86,13 +86,10 @@ interface SidebarProps {
 
 export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
   const shown = useSidebarShown();
-  const revealed = useUIStore((s) => s.sidebarRevealed);
   const width = useUIStore((s) => s.sidebarWidth);
   const chatEnabled = useHomeChatStore((s) => s.enabled);
   const settingsOpen = useAppStore((s) => isSettings(s.selection));
-  const open = (shown || revealed) && !settingsOpen;
-  const showTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const open = shown && !settingsOpen;
 
   useRevealShown();
 
@@ -107,32 +104,18 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
   // Everything that follows the sidebar's edge eases after it; while dragged it should track the pointer.
   const resizing = (on: boolean) => document.documentElement.classList.toggle('sidebar-resizing', on);
 
-  const clearTimers = () => {
-    if (showTimer.current) clearTimeout(showTimer.current);
-    if (hideTimer.current) clearTimeout(hideTimer.current);
-    showTimer.current = null;
-    hideTimer.current = null;
-  };
-  useEffect(() => clearTimers, []);
-
-  const hideRevealed = () => {
-    if (sidebarShownNow()) return;
-    hideTimer.current = setTimeout(() => useUIStore.getState().setSidebarRevealed(false), 300);
-  };
-
   return (
     // Hidden rather than gone, so what it had open and where it was scrolled are there when settings close.
     <div className="contents" hidden={settingsOpen}>
       {!open && (
-        <div
-          className="fixed top-0 bottom-0 left-0 z-[10000]"
-          style={{ width: 24 }}
-          onMouseEnter={(e) => {
-            if (e.buttons !== 0) return;
-            showTimer.current = setTimeout(() => useUIStore.getState().setSidebarRevealed(true), 120);
-          }}
-          onMouseLeave={clearTimers}
-        />
+        <button
+          type="button"
+          aria-label="Open sidebar"
+          className="group fixed top-0 bottom-0 left-0 z-[10000] w-2.5 cursor-pointer focus:outline-none [-webkit-app-region:no-drag]"
+          onClick={() => useUIStore.getState().setSidebarShown(true)}
+        >
+          <span className="absolute inset-y-0 left-0 w-0.5 bg-accent/60 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100" />
+        </button>
       )}
 
       <aside
@@ -146,8 +129,6 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
             background: 'var(--sidebar-bg)',
           } as React.CSSProperties
         }
-        onMouseEnter={clearTimers}
-        onMouseLeave={hideRevealed}
       >
         <div className="h-full flex flex-col" style={{ width: 'var(--sidebar-width)' }}>
           {/* Electron sizes drag regions by layout, not by what is clipped, so a
@@ -189,12 +170,7 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
       </aside>
 
       {open && (
-        <div
-          className="fixed top-0 bottom-0 z-[10002] flex"
-          style={{ left: 'calc(var(--sidebar-width) - 1px)' }}
-          onMouseEnter={clearTimers}
-          onMouseLeave={hideRevealed}
-        >
+        <div className="fixed top-0 bottom-0 z-[10002] flex" style={{ left: 'calc(var(--sidebar-width) - 1px)' }}>
           <ResizeHandle
             width={width}
             onWidth={useUIStore.getState().setSidebarWidth}
