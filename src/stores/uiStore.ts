@@ -32,8 +32,6 @@ export type ConfirmRequest = ConfirmInput & Pending<boolean>;
 interface UIStoreState {
   /** The user's choice, persisted in global settings; null until they make one. Read it through `useSidebarShown`. */
   sidebarShown: boolean | null;
-  /** Hovered into view while it is not shown. */
-  sidebarRevealed: boolean;
   /** Persisted in global settings. */
   sidebarWidth: number;
   /** Persisted in global settings. */
@@ -58,7 +56,6 @@ interface UIStoreState {
 
 interface UIStoreActions {
   setSidebarShown: (shown: boolean) => void;
-  setSidebarRevealed: (revealed: boolean) => void;
   setSidebarWidth: (width: number) => void;
   setSidebarGroupMode: (mode: SidebarGroupMode) => void;
   toggleGroupCollapsed: (key: string) => void;
@@ -97,7 +94,6 @@ function clampFileListWidth(width: number): number {
 
 export const useUIStore = create<UIStore>()((set, get) => ({
   sidebarShown: null,
-  sidebarRevealed: false,
   sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
   sidebarGroupMode: 'project',
   collapsedGroups: {},
@@ -110,12 +106,8 @@ export const useUIStore = create<UIStore>()((set, get) => ({
   diffFileListWidth: DIFF_FILE_LIST_DEFAULT_WIDTH,
 
   setSidebarShown: (shown) => {
-    set({ sidebarShown: shown, sidebarRevealed: false });
+    set({ sidebarShown: shown });
     void window.api.globalSettings.set('ui:sidebar-shown', shown ? '1' : '0');
-  },
-
-  setSidebarRevealed: (revealed) => {
-    if (get().sidebarRevealed !== revealed) set({ sidebarRevealed: revealed });
   },
 
   setSidebarWidth: (width) => {

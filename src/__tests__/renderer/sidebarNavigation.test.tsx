@@ -815,6 +815,24 @@ describe('a chat on a project', () => {
   });
 });
 
+describe('a hidden sidebar', () => {
+  test("hovering the window's left edge leaves it hidden, and the line there opens it when clicked", async () => {
+    useUIStore.setState({ sidebarShown: false });
+    render(<App />);
+    expect(sidebar().style.width).toBe('0px');
+
+    const edge = screen.getByRole('button', { name: 'Open sidebar' });
+    fireEvent.mouseEnter(edge);
+    fireEvent.mouseOver(edge);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(sidebar().style.width).toBe('0px');
+
+    fireEvent.click(edge);
+    expect(sidebar().style.width).toBe('var(--sidebar-width)');
+    expect(screen.queryByRole('button', { name: 'Open sidebar' })).toBeNull();
+  });
+});
+
 describe('the sidebar tree', () => {
   function seed(ptyId: string, over: Partial<TerminalDisplayState>): void {
     useTerminalStore.getState().addTerminal(over.projectPath ?? ALPHA.path, ptyId, {
