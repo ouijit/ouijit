@@ -35,11 +35,14 @@ import { DMG, DMG_INTEL, LINUX_DEB } from '../../components/site/downloads';
       <pre class="glass-bevel"><code>curl -fsSL https://ouijit.com/install.sh | sh</code></pre>
       <p>
         That puts Ouijit in your app menu and <code>ouijit</code> in <code>~/.local/bin</code>. Run it again to move
-        to the latest release. To install a particular one, set its version. Releases up to 1.13.0 have no
-        archive for it to install, and Ouijit still updates itself from the version you pick unless you
-        <a href="#updates">turn updates off</a>:
+        to the latest release.
       </p>
+      <p>To install a particular version, set it in the command:</p>
       <pre class="glass-bevel"><code>curl -fsSL https://ouijit.com/install.sh | OUIJIT_VERSION=X.Y.Z sh</code></pre>
+      <p>
+        This works for releases after 1.13.0. Ouijit still updates itself to the latest release unless you
+        <a href="#updates">turn updates off</a>.
+      </p>
       <p>To remove it:</p>
       <pre class="glass-bevel"><code>curl -fsSL https://ouijit.com/install.sh | sh -s -- --uninstall</code></pre>
       <p>On Debian or Ubuntu you can install the package instead:</p>
