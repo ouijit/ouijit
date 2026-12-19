@@ -35,6 +35,30 @@ uninstall() {
   fi
 }
 
+# Interrupted installs and updates leave staging directories named for their process.
+remove_abandoned_staging() {
+  for staged in "$root"/.update-* "$root"/versions/.install-*; do
+    [ -d "$staged" ] || continue
+    pid=${staged##*/.}
+    pid=${pid#*-}
+    pid=${pid%%-*}
+    case $pid in '' | *[!0-9]*) continue ;; esac
+    [ -d "/proc/$pid" ] || rm -rf "$staged"
+  done
+}
+
+# Keeps what prune in src/selfUpdate.ts keeps: the new version, the one it
+# replaced, and any a running app still loads files from.
+prune() {
+  versions=$(cd "$root/versions" && pwd -P)
+  in_use=$(for exe in /proc/[0-9]*/exe; do readlink "$exe" 2>/dev/null || :; done)
+  for dir in "$versions"/*; do
+    case ${dir##*/} in "$version" | "$previous") continue ;; esac
+    case $in_use in *"$dir/"*) continue ;; esac
+    rm -rf "$dir"
+  done
+}
+
 sh_quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
 if [ "${1:-}" = "--uninstall" ]; then
@@ -65,6 +89,9 @@ fi
 asset=ouijit-linux-$arch.tar.gz
 base=$releases/download/v$version
 dest=$root/versions/$version
+previous=$(readlink "$root/current" 2>/dev/null || :)
+previous=${previous##*/}
+remove_abandoned_staging
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -84,7 +111,7 @@ else
   [ "$actual" = "$expected" ] || fail "$asset does not match its published checksum; nothing was installed"
 
   mkdir -p "$root/versions"
-  staging=$(mktemp -d "$root/versions/.install-XXXXXX")
+  staging=$(mktemp -d "$root/versions/.install-$$-XXXXXX")
   trap 'rm -rf "$tmp" "$staging"' EXIT
   tar -xzf "$tmp/$asset" -C "$staging"
   unpacked=$staging/ouijit-linux-$arch
@@ -95,6 +122,7 @@ fi
 
 ln -sfn "versions/$version" "$root/current.tmp-$$"
 mv -T "$root/current.tmp-$$" "$root/current"
+if [ "$previous" != "$version" ]; then prune; fi
 
 app=$root/current
 mkdir -p "$bin_dir"

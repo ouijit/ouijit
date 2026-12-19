@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { promisify } from 'node:util';
 import {
   applyUpdate,
   findInstall,
@@ -79,6 +80,7 @@ function publish(version: string, { tamper = false } = {}): void {
   fs.mkdirSync(path.dirname(path.join(app, CLI_IN_APP)), { recursive: true });
   fs.writeFileSync(path.join(app, CLI_IN_APP), `// cli ${version}\n`);
   fs.writeFileSync(path.join(app, 'ouijit'), `#!/bin/sh\necho ${version}\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(app, 'resources', 'app', 'icon.png'), '');
   const tarball = path.join(stage, linuxAsset(ARCH));
   execFileSync('tar', ['-czf', tarball, '-C', stage, `ouijit-linux-${ARCH}`]);
 
@@ -116,6 +118,14 @@ beforeEach(async () => {
     if (url === '/api/releases/latest') {
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ tag_name: `v${release.latest}`, html_url: `https://example.test/v${release.latest}` }));
+      return;
+    }
+    if (url === '/latest') {
+      res.writeHead(302, { Location: `/tag/v${release.latest}` }).end();
+      return;
+    }
+    if (url.startsWith('/tag/')) {
+      res.end();
       return;
     }
     const file = release.files.get(url.replace(/^\/download\//, ''));
@@ -174,6 +184,46 @@ describe('updating a managed Linux install', () => {
         '1.2.0',
       ]);
       expect(leftoverStaging()).toEqual([]);
+    },
+  );
+
+  it.runIf(process.platform === 'linux' && ARCH === 'x64')(
+    'running the install script again keeps and clears what an update would',
+    async () => {
+      for (const version of ['0.8.0', '0.9.0', '1.0.0', '1.1.0']) installVersion(version);
+      pointCurrentAt('1.1.0');
+      const openApp = path.join(root, 'versions', '0.8.0', 'ouijit');
+      fs.copyFileSync(process.execPath, openApp);
+      sleeper = spawn(openApp, ['-e', 'setTimeout(() => {}, 30_000)']);
+      const exited = spawnSync(process.execPath, ['-e', '']).pid;
+      fs.mkdirSync(path.join(root, `.update-${exited}-abc123`));
+      fs.mkdirSync(path.join(root, 'versions', `.install-${exited}-abc123`));
+      fs.mkdirSync(path.join(root, 'versions', `.install-${process.pid}-abc123`));
+
+      const runInstallScript = () =>
+        promisify(execFile)('sh', [path.join(__dirname, '../../../website/public/install.sh')], {
+          env: {
+            PATH: process.env.PATH,
+            HOME: tmp,
+            XDG_DATA_HOME: path.join(tmp, 'share'),
+            OUIJIT_RELEASES_URL: source.api.replace(/\/api$/, ''),
+          },
+        });
+      const kept = [`.install-${process.pid}-abc123`, '0.8.0', '1.1.0', '1.2.0'];
+
+      publish('1.2.0');
+      await runInstallScript();
+      expect(installedVersion(root)).toBe('1.2.0');
+      expect(fs.readdirSync(path.join(root, 'versions')).sort()).toEqual(kept);
+      expect(leftoverStaging()).toEqual([]);
+
+      await runInstallScript();
+      expect(fs.readdirSync(path.join(root, 'versions')).sort()).toEqual(kept);
+
+      publish('1.3.0', { tamper: true });
+      await expect(runInstallScript()).rejects.toThrow(/does not match its published checksum/);
+      expect(installedVersion(root)).toBe('1.2.0');
+      expect(fs.readdirSync(path.join(root, 'versions')).sort()).toEqual(kept);
     },
   );
 
