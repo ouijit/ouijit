@@ -1,10 +1,11 @@
+import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { OuidClient } from '../ouid/client';
-import { encode, GENERATION, LineReader, type Hello } from '../ouid/wire';
+import { connect, encode, GENERATION, LineReader, type Hello } from '../ouid/wire';
 
 const servers: net.Server[] = [];
 afterEach(() => {
@@ -49,5 +50,28 @@ describe('the app’s client of ouid', () => {
     expect(newer.refused?.version).toBe('2.0.0');
     await expect(newer.invoke('echo', ['hi'])).rejects.toThrow('another version (2.0.0)');
     expect(starts).toBe(0);
+  });
+
+  test('a call over a process that stopped reading fails, rather than taking the caller down', async () => {
+    const hello = encode({
+      hello: {
+        generation: GENERATION,
+        id: 'id',
+        version: '1.0.0',
+        pid: 1,
+        host: 'there',
+        invoke: [],
+        send: [],
+        draining: false,
+      },
+    });
+    const script = `require('node:fs').closeSync(0); process.stdout.write(${JSON.stringify(hello)}); setInterval(() => {}, 1000);`;
+    const child = spawn(process.execPath, ['-e', script], { stdio: ['pipe', 'pipe', 'ignore'] });
+    try {
+      const connection = await connect(child.stdout, child.stdin);
+      await expect(connection.invoke('echo', ['x'.repeat(1 << 20)])).rejects.toThrow();
+    } finally {
+      child.kill();
+    }
   });
 });
