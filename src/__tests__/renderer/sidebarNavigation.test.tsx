@@ -146,6 +146,8 @@ const row = (scope: HTMLElement, title: string) =>
 /** Unread and waiting rows say so in weight alone. */
 const bold = (scope: HTMLElement, title: string) =>
   within(row(scope, title)).getByText(title, { selector: 'span' }).style.fontWeight === '600';
+const pinnedRowNow = (id: string) =>
+  within(sidebar()).getByRole('group', { name: 'Pinned chats' }).querySelector<HTMLElement>(`[data-chat="${id}"]`)!;
 const pickView = async (name: string) => {
   fireEvent.click(within(sidebar()).getByRole('button', { name: 'View' }));
   fireEvent.click(await screen.findByRole('menuitem', { name }));
@@ -866,6 +868,70 @@ describe('a chat on a project', () => {
     act(() => useHomeChatStore.getState().setEnabled(false));
     vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
     vi.mocked(window.api.sandbox.status).mockResolvedValue([]);
+  });
+  test('pinned, it moves up into the band in pin order under its project avatar, and unpinned goes back first under its project', async () => {
+    const card = await spawn(BRAVO.path);
+    act(() => useTerminalStore.getState().updateDisplay(card, { surface: 'chat', label: 'Spectre' }));
+    const before = useHomeChatStore.getState();
+    const pins = (pinnedIds: string[]) => {
+      act(() => useHomeChatStore.setState({ pinnedIds }));
+      return { currentId: 'pricing', chats: useHomeChatStore.getState().chats, pinnedIds, following: {} };
+    };
+    vi.mocked(window.api.homeChat.pin).mockImplementation(async (id) =>
+      pins([...useHomeChatStore.getState().pinnedIds, id]),
+    );
+    vi.mocked(window.api.homeChat.unpin).mockImplementation(async (id) =>
+      pins(useHomeChatStore.getState().pinnedIds.filter((pin) => pin !== id)),
+    );
+    act(() =>
+      useHomeChatStore.setState({
+        enabled: true,
+        currentId: 'pricing',
+        chats: [{ id: 'pricing', title: 'Pricing questions', createdAt: '', activeAt: 1, working: false }],
+        pinnedIds: ['pricing'],
+      }),
+    );
+    render(<App />);
+    const band = () => within(sidebar()).getByRole('group', { name: 'Pinned chats' });
+    const inBand = () => [...band().querySelectorAll('[data-pinned]')].map((el) => el.textContent ?? '');
+    const bravoRows = () =>
+      within(section('Projects'))
+        .queryAllByRole('button')
+        .map((b) => b.textContent ?? '')
+        .filter((text) => text.includes('Spectre') || text.includes('Pricing page'));
+    expect(bravoRows()[0]).toContain('Spectre');
+
+    const menuOf = async (el: HTMLElement) => {
+      fireEvent.contextMenu(el);
+      return waitFor(() => document.querySelector<HTMLElement>('.context-menu')!);
+    };
+    fireEvent.click(within(await menuOf(row(section('Projects'), 'Spectre'))).getByText('Pin to top'));
+    await waitFor(() => expect(window.api.homeChat.pin).toHaveBeenCalledWith(card));
+    await waitFor(() => expect(inBand()).toHaveLength(2));
+    expect(inBand()[0]).toContain('Pricing questions');
+    expect(inBand()[1]).toContain('Spectre');
+    const pinnedRow = band().querySelector<HTMLElement>(`[data-chat="${card}"]`)!;
+    expect(within(pinnedRow).getByText('B')).toBeTruthy();
+    expect(within(section('Projects')).queryByText('Spectre')).toBeNull();
+    await pickView('Chats');
+    expect(within(section('Chats')).queryByText('Spectre')).toBeNull();
+
+    // With Chat off there is no band, and the chat is back in its place.
+    act(() => useHomeChatStore.setState({ enabled: false }));
+    expect(within(sidebar()).queryByRole('group', { name: 'Pinned chats' })).toBeNull();
+    await pickView('Projects');
+    expect(bravoRows()[0]).toContain('Spectre');
+    act(() => useHomeChatStore.setState({ enabled: true }));
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.mouseDown(document.body);
+    const menu = await menuOf(within(pinnedRowNow(card)).getByText('Spectre', { selector: 'span' }));
+    fireEvent.click(within(menu).getByText('Unpin'));
+    await waitFor(() => expect(window.api.homeChat.unpin).toHaveBeenCalledWith(card));
+    await waitFor(() => expect(inBand()).toEqual([expect.stringContaining('Pricing questions')]));
+    expect(bravoRows()[0]).toContain('Spectre');
+    expect(bravoRows()[1]).toContain('Pricing page');
+    act(() => useHomeChatStore.setState(before, true));
   });
 });
 

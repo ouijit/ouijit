@@ -21,7 +21,7 @@ import { unavailable } from './machines/machineState';
 import { newHomeChat } from './chat/homeChatActions';
 import { openTaskSheet } from '../utils/openTaskComposer';
 import { ROW_BUTTON, ROW_IDLE, rowButtonState, useOnScreen, useShownPtyId } from './sidebar/SidebarRows';
-import { PinnedChats } from './sidebar/PinnedChats';
+import { PinnedChats, useShownPins } from './sidebar/PinnedChats';
 import { VIEW_LABELS, ViewPicker } from './sidebar/ViewPicker';
 import { ChatsView, InboxView, MachinesView, ProjectsView, TagsView, TasksView } from './sidebar/SidebarViews';
 
@@ -80,11 +80,10 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
   const shown = useSidebarShown();
   const width = useUIStore((s) => s.sidebarWidth);
   const chatEnabled = useHomeChatStore((s) => s.enabled);
-  const pinnedIds = useHomeChatStore((s) => s.pinnedIds);
+  const pins = useShownPins();
   const settingsOpen = useAppStore((s) => isSettings(s.selection));
   const fullscreen = useAppStore((s) => s.fullscreen);
   const open = shown && !settingsOpen;
-  const pins = chatEnabled ? pinnedIds : [];
 
   useRevealShown();
   useProjectFlagsLoaded();

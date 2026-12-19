@@ -120,8 +120,8 @@ import { CHAT_AGENT_IDS, isChatAgentId, transcriptText, pendingRequests, type Ch
 import {
   callerIsHomeChat,
   homeChatDir,
-  isHomeChat,
   loadHomeChatSettings,
+  isPinnable,
   pinnedHomeChatIds,
   reconfigureHomeChats,
   restoreHomeChat,
@@ -424,8 +424,8 @@ function parsePinned(value: unknown): string[] | undefined {
   if (!Array.isArray(value) || value.some((id) => typeof id !== 'string')) {
     throw new HttpError(400, 'pinned must be an array of chat ids');
   }
-  const unknown = value.find((id: string) => !isHomeChat(id));
-  if (unknown) throw new HttpError(400, `Not one of Chat's conversations: ${unknown}`);
+  const unknown = value.find((id: string) => !isPinnable(id));
+  if (unknown) throw new HttpError(400, `Not a chat that can be pinned: ${unknown}`);
   return value;
 }
 

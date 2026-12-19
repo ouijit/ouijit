@@ -466,7 +466,7 @@ ouijit settings chat set [--enable|--disable] [--agent <agent>] [--task-agent <a
                          [--launcher "<cmd>"] [--instructions "<text>"] [--wake <event>=on|off]...
                          [--pin <chat-id>] [--unpin <chat-id>]
                                               # --task-agent: what task chats run where a project does not choose;
-                                              # --pin adds a main chat conversation to the end of the sidebar's pins;
+                                              # --pin adds a main chat or a project chat to the end of the sidebar's pins;
                                               # a new agent, place, launcher or instructions restarts the main chat;
                                               # --sandbox and --launcher are host terminals only, --launcher "" clears
                                               # it; --instructions - reads stdin; events: turnEnded, asked, taskMoved,

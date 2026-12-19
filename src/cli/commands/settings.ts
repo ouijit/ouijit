@@ -226,8 +226,8 @@ Examples:
       (pair: string, pairs: string[]) => [...pairs, pair],
       [] as string[],
     )
-    .option('--pin <chat-id>', 'pin a main chat conversation, after the ones pinned already')
-    .option('--unpin <chat-id>', 'unpin a main chat conversation')
+    .option('--pin <chat-id>', 'pin a main chat conversation or a project chat, after the ones pinned already')
+    .option('--unpin <chat-id>', 'unpin a chat')
     .action(
       async (opts: {
         enable?: boolean;

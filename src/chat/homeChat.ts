@@ -6,7 +6,7 @@ import { deleteGlobalSetting, getChatRepo, getGlobalSetting, setGlobalSetting } 
 import { getLogger } from '../logger';
 import { homeChatDir } from './homeChatDir';
 import { trashItem } from '../platform';
-import { chatHost } from './host';
+import { chatHost, isProjectChat } from './host';
 import { findChat } from './lookup';
 import { HOME_CHAT_INSTRUCTIONS } from './homeChatInstructions';
 import {
@@ -32,6 +32,12 @@ const chatLog = getLogger().scope('chat:home');
 /** One of Chat's conversations, by the role its session was created with, and not in the trash. */
 export function isHomeChat(id: string): boolean {
   return chatHost.roleOf(id) === 'home' && !getChatRepo().get(id)?.trashed_at;
+}
+
+export function isPinnable(id: string): boolean {
+  if (isHomeChat(id)) return true;
+  const row = getChatRepo().get(id);
+  return isProjectChat(row) && !row.trashed_at;
 }
 
 function isTrashedHomeChat(id: string): boolean {
@@ -141,7 +147,7 @@ async function storedPins(): Promise<string[] | null> {
 }
 
 export async function pinnedHomeChatIds(): Promise<string[]> {
-  return ((await storedPins()) ?? []).filter(isHomeChat);
+  return ((await storedPins()) ?? []).filter(isPinnable);
 }
 
 async function writePins(ids: string[]): Promise<void> {
@@ -149,7 +155,7 @@ async function writePins(ids: string[]): Promise<void> {
 }
 
 export async function pinHomeChat(id: string): Promise<HomeChatState> {
-  if (!isHomeChat(id)) throw new Error(`Not one of Chat's conversations: ${id}`);
+  if (!isPinnable(id)) throw new Error(`Not a chat that can be pinned: ${id}`);
   const pins = await pinnedHomeChatIds();
   if (!pins.includes(id)) await writePins([...pins, id]);
   await announce();
@@ -162,9 +168,9 @@ export async function unpinHomeChat(id: string): Promise<HomeChatState> {
   return homeChatState();
 }
 
-/** Ids that are not Chat's conversations are left out. */
+/** Ids that cannot be pinned are left out. */
 export async function setPinnedHomeChats(ids: string[]): Promise<HomeChatState> {
-  await writePins([...new Set(ids)].filter(isHomeChat));
+  await writePins([...new Set(ids)].filter(isPinnable));
   await announce();
   return homeChatState();
 }

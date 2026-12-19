@@ -1,18 +1,36 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { useShallow } from 'zustand/react/shallow';
 import { useHomeChatStore } from '../../stores/homeChatStore';
+import { useTerminalStore } from '../../stores/terminalStore';
 import { useAppStore } from '../../stores/appStore';
 import { useWaitingPlaces } from '../waiting/placement';
-import { HomeChatRow } from './SidebarRows';
+import { HomeChatRow, PinnedProjectChatRow } from './SidebarRows';
 
 /** Pins shown before the list scrolls inside the band. */
 const PINS_SHOWN = 5;
 const ROW_HEIGHT = 28;
 const FADE = 20;
 
-/** Chat's pinned conversations, in pin order, at the top of the sidebar. */
+/** The pins the band shows: none with Chat off, and a project chat only while it is open. */
+export function useShownPins(): string[] {
+  const enabled = useHomeChatStore((s) => s.enabled);
+  const pinned = useHomeChatStore((s) => s.pinnedIds);
+  const chats = useHomeChatStore((s) => s.chats);
+  const projectChats = useTerminalStore(
+    useShallow((s) =>
+      pinned.filter((id) => s.displayStates[id]?.surface === 'chat' && s.displayStates[id].taskId == null),
+    ),
+  );
+  return useMemo(
+    () => (enabled ? pinned.filter((id) => projectChats.includes(id) || chats.some((chat) => chat.id === id)) : []),
+    [enabled, pinned, chats, projectChats],
+  );
+}
+
+/** Pinned chats, Chat's and projects', in pin order, at the top of the sidebar. */
 export function PinnedChats({ ids }: { ids: string[] }) {
   const list = useRef<HTMLDivElement>(null);
   const [order, setOrder] = useState(ids);
@@ -105,9 +123,15 @@ export function PinnedChats({ ids }: { ids: string[] }) {
 
 function PinnedRow({ id }: { id: string }) {
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const projectChat = !useHomeChatStore((s) => s.chats.some((chat) => chat.id === id));
+  const style = isDragging ? { opacity: 0.5 } : undefined;
   return (
     <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }}>
-      <HomeChatRow id={id} pinned rowProps={listeners} style={isDragging ? { opacity: 0.5 } : undefined} />
+      {projectChat ? (
+        <PinnedProjectChatRow ptyId={id} rowProps={listeners} style={style} />
+      ) : (
+        <HomeChatRow id={id} pinned rowProps={listeners} style={style} />
+      )}
     </div>
   );
 }

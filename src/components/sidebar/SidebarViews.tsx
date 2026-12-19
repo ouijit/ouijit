@@ -47,6 +47,7 @@ import { useAsking, wantsYou } from '../terminal/wantsYou';
 import { useWaitingPlaces } from '../waiting/placement';
 import { useDisplayFields } from '../../stores/terminalSelectors';
 import { SidebarHeader } from './SidebarHeader';
+import { useShownPins } from './PinnedChats';
 import { addTag } from './SelectionMenu';
 import {
   AddRow,
@@ -71,9 +72,10 @@ import {
 const FIELDS = ['projectPath', 'taskId', 'surface', 'statusSince', 'tags'] as const;
 type Fields = Record<string, Pick<TerminalDisplayState, (typeof FIELDS)[number]>>;
 
-/** Every open terminal and chat with something in it, in the order each was opened within its project. */
+/** Every open terminal and chat with something in it and not pinned to the band, in the order each was opened within its project. */
 function useOpened(): string[] {
-  return useTerminalStore(
+  const pins = useShownPins();
+  const opened = useTerminalStore(
     useShallow((s) =>
       Object.values(s.terminalsByProject)
         .flat()
@@ -83,6 +85,7 @@ function useOpened(): string[] {
         }),
     ),
   );
+  return useMemo(() => opened.filter((id) => !pins.includes(id)), [opened, pins]);
 }
 
 /** Chat's conversations listed in a view: the pinned ones are in the band, and an empty one is not listed. */
@@ -173,9 +176,11 @@ export function ProjectsView({ onCloneSelect }: { onCloneSelect: (projectPath: s
   );
 }
 
-/** In the order they were opened: the sidebar holds still while you move between terminals. */
+/** In the order they were opened: the sidebar holds still while you move between terminals. Pinned chats are in the band. */
 function useTerminalsAt(projectPath: string): string[] {
-  return useTerminalStore(useShallow((s) => s.terminalsByProject[projectPath] ?? []));
+  const pins = useShownPins();
+  const ids = useTerminalStore(useShallow((s) => s.terminalsByProject[projectPath] ?? []));
+  return useMemo(() => ids.filter((id) => !pins.includes(id)), [ids, pins]);
 }
 
 const PAGE_ICONS: Record<ProjectPage, string> = {

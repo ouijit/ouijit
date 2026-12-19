@@ -973,6 +973,7 @@ const ShellRow = memo(function ShellRow({
   const chat = useTerminalStore((s) => s.displayStates[ptyId]?.surface === 'chat');
   const projectPath = useTerminalStore((s) => s.displayStates[ptyId]?.projectPath ?? '');
   const lead = tiled ? <Tile projectPath={projectPath} chat={chat} /> : chat ? <LoneBubble /> : undefined;
+  const pinnable = usePinnable(ptyId);
   return (
     <>
       <TerminalRow
@@ -1007,6 +1008,7 @@ const ShellRow = memo(function ShellRow({
           x={menu.x}
           y={menu.y}
           items={[
+            ...(pinnable ? pinEntries(ptyId, false) : []),
             { label: 'Rename', icon: 'pencil-simple', onClick: () => setRenaming(true) },
             ...selectionEntries([ptyId], () => setTagging({ x: menu.x, y: menu.y })),
             ...(chat
@@ -1020,6 +1022,80 @@ const ShellRow = memo(function ShellRow({
     </>
   );
 }, sameRowProps);
+
+function pinEntries(id: string, pinned: boolean): ContextMenuEntry[] {
+  return [
+    pinned
+      ? { label: 'Unpin', icon: 'x', onClick: () => void window.api.homeChat.unpin(id) }
+      : { label: 'Pin to top', icon: 'arrow-up', onClick: () => void window.api.homeChat.pin(id) },
+    { separator: true },
+  ];
+}
+
+/** Pins are kept by this computer's server, so a project chat on another machine has none. */
+function usePinnable(ptyId: string): boolean {
+  const enabled = useHomeChatStore((s) => s.enabled);
+  return useTerminalStore((s) => {
+    const display = s.displayStates[ptyId];
+    return enabled && display?.surface === 'chat' && display.taskId == null && !machineHostOf(display.projectPath);
+  });
+}
+
+/** A project chat pinned to the band: led by its project's avatar under the bubble, as in the icon-led views. */
+export function PinnedProjectChatRow({
+  ptyId,
+  rowProps,
+  style,
+}: {
+  ptyId: string;
+  rowProps?: Record<string, unknown>;
+  style?: CSSProperties;
+}) {
+  const projectPath = useTerminalStore((s) => s.displayStates[ptyId]?.projectPath ?? '');
+  const selected = useOnScreen().includes(ptyId);
+  const now = useNow();
+  const [menu, openMenu, closeMenu] = useRowMenu();
+  const [renaming, setRenaming] = useState(false);
+  return (
+    <div {...rowProps} style={style} data-chat={ptyId} data-pinned>
+      <TerminalRow
+        ptyId={ptyId}
+        title={(d) => d.label || UNTITLED_CHAT}
+        lead={<Tile projectPath={projectPath} chat />}
+        chat
+        failedMark={false}
+        selected={selected}
+        now={now}
+        onClick={() => void focusTerminal(ptyId, { stack: stackOf({ ptyId, projectPath: '', taskId: null }) })}
+        onContextMenu={openMenu(ptyId)}
+        rename={
+          renaming
+            ? {
+                initial: useTerminalStore.getState().displayStates[ptyId]?.label ?? '',
+                onCommit: (label) => {
+                  renameTerminal(ptyId, label);
+                  setRenaming(false);
+                },
+                onCancel: () => setRenaming(false),
+              }
+            : undefined
+        }
+      />
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          items={[
+            ...pinEntries(ptyId, true),
+            { label: 'Rename', icon: 'pencil-simple', onClick: () => setRenaming(true) },
+            { label: 'Delete', icon: 'trash', danger: true, onClick: () => void trashProjectChat(ptyId) },
+          ]}
+          onClose={closeMenu}
+        />
+      )}
+    </div>
+  );
+}
 
 /** One of Chat's conversations: the bubble, its title, and its own menu. */
 export function HomeChatRow({
@@ -1047,10 +1123,7 @@ export function HomeChatRow({
   }, [shown, unread, id]);
   const bold = unread || waiting;
   const items: ContextMenuEntry[] = [
-    pinned
-      ? { label: 'Unpin', icon: 'x', onClick: () => void window.api.homeChat.unpin(id) }
-      : { label: 'Pin to top', icon: 'arrow-up', onClick: () => void window.api.homeChat.pin(id) },
-    { separator: true },
+    ...pinEntries(id, pinned),
     { label: 'Rename', icon: 'pencil-simple', onClick: () => setRenaming(true) },
     { label: 'Delete', icon: 'trash', danger: true, onClick: () => void deleteHomeChat(id) },
   ];
