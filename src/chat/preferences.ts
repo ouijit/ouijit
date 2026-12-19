@@ -159,6 +159,11 @@ export function homeChatPanelsKey(id: string): string {
 /** A chat with no task, until its first message names it. */
 export const UNTITLED_CHAT = 'New chat';
 
+/** A chat is named from its first message, so one still untitled has nothing in it yet. */
+export function isUntitledChat(label: string | undefined): boolean {
+  return !label || label === UNTITLED_CHAT;
+}
+
 /** A conversation's title, until renamed: the start of what it was asked first. */
 export function titleFromMessage(text: string): string {
   const line = text

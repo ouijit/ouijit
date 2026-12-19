@@ -37,6 +37,7 @@ import { PAGE_TITLES } from '../TitleBarReact';
 import { LIST_TITLES, usePanelStore, type PanelList } from '../../stores/panelStore';
 import { byProject, byRecency, groupByTag, groupByTask, type RowEntry } from './sidebarTree';
 import { useHomeChatStore } from '../../stores/homeChatStore';
+import { isUntitledChat, type HomeChatSummary } from '../../chat/preferences';
 import { machineHostOf, useMachineStore } from '../../stores/machineStore';
 import { openAddProject } from '../projectSources';
 import { LOCAL_NAME, machineNameOf, otherMachines, useHostUnavailable, useUnavailable } from '../machines/machineState';
@@ -70,9 +71,29 @@ import {
 const FIELDS = ['projectPath', 'taskId', 'surface', 'statusSince', 'tags'] as const;
 type Fields = Record<string, Pick<TerminalDisplayState, (typeof FIELDS)[number]>>;
 
-/** Every open terminal and chat, in the order each was opened within its project. */
+/** Every open terminal and chat with something in it, in the order each was opened within its project. */
 function useOpened(): string[] {
-  return useTerminalStore(useShallow((s) => Object.values(s.terminalsByProject).flat()));
+  return useTerminalStore(
+    useShallow((s) =>
+      Object.values(s.terminalsByProject)
+        .flat()
+        .filter((id) => {
+          const display = s.displayStates[id];
+          return !(display?.surface === 'chat' && display.taskId == null && isUntitledChat(display.label));
+        }),
+    ),
+  );
+}
+
+/** Chat's conversations listed in a view: the pinned ones are in the band, and an empty one is not listed. */
+function useListedHomeChats(): HomeChatSummary[] {
+  const enabled = useHomeChatStore((s) => s.enabled);
+  const chats = useHomeChatStore((s) => s.chats);
+  const pinned = useHomeChatStore((s) => s.pinnedIds);
+  return useMemo(
+    () => (enabled ? chats.filter((chat) => !pinned.includes(chat.id) && !isUntitledChat(chat.title)) : []),
+    [enabled, chats, pinned],
+  );
 }
 
 function useProjectOrder(): string[] {
@@ -626,19 +647,15 @@ export function TasksView() {
 export function ChatsView() {
   const opened = useOpened();
   const displays = useDisplayFields(opened, FIELDS);
-  const enabled = useHomeChatStore((s) => s.enabled);
-  const chats = useHomeChatStore((s) => s.chats);
-  const pinned = useHomeChatStore((s) => s.pinnedIds);
+  const chats = useListedHomeChats();
   const activeAt = useHomeActiveAt();
   const entries = useMemo(() => {
-    const home = enabled
-      ? chats.filter((chat) => !pinned.includes(chat.id)).map((chat): RowEntry => ({ kind: 'home', id: chat.id }))
-      : [];
+    const home = chats.map((chat): RowEntry => ({ kind: 'home', id: chat.id }));
     const projectChats = opened
       .filter((id) => displays[id]?.surface === 'chat' && displays[id]?.taskId == null)
       .map((ptyId): RowEntry => ({ kind: 'shell', ptyId }));
     return byRecency([...home, ...projectChats], displays, activeAt);
-  }, [enabled, chats, pinned, opened, displays, activeAt]);
+  }, [chats, opened, displays, activeAt]);
   if (entries.length === 0) return <Note>No chats yet.</Note>;
   return (
     <div className="flex flex-col">
@@ -668,9 +685,7 @@ export function InboxView() {
       });
     }),
   );
-  const enabled = useHomeChatStore((s) => s.enabled);
-  const chats = useHomeChatStore((s) => s.chats);
-  const pinned = useHomeChatStore((s) => s.pinnedIds);
+  const chats = useListedHomeChats();
   const unread = useHomeChatStore((s) => s.unread);
   const currentId = useHomeChatStore((s) => s.currentId);
   const onChat = useAppStore((s) => s.selection.kind === 'chat');
@@ -684,9 +699,7 @@ export function InboxView() {
     const all: RowEntry[] = [
       ...grouped.tasks.map((group): RowEntry => ({ kind: 'task', group })),
       ...grouped.shells.map((ptyId): RowEntry => ({ kind: 'shell', ptyId })),
-      ...(enabled
-        ? chats.filter((chat) => !pinned.includes(chat.id)).map((chat): RowEntry => ({ kind: 'home', id: chat.id }))
-        : []),
+      ...chats.map((chat): RowEntry => ({ kind: 'home', id: chat.id })),
     ];
     const wants = (entry: RowEntry): boolean => {
       if (entry.kind === 'home') return !!unread[entry.id] || waiting.includes(entry.id);
@@ -701,7 +714,7 @@ export function InboxView() {
     };
     const listed = all.filter((entry) => wants(entry) || (kept.current.has(entryKey(entry)) && shown(entry)));
     return byRecency(listed, displays, activeAt);
-  }, [opened, displays, tasks, enabled, chats, pinned, unread, waiting, wanted, onChat, currentId, onScreen, activeAt]);
+  }, [opened, displays, tasks, chats, unread, waiting, wanted, onChat, currentId, onScreen, activeAt]);
 
   useEffect(() => {
     kept.current = new Set(entries.map(entryKey));

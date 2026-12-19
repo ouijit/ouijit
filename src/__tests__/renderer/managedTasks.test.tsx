@@ -89,14 +89,16 @@ describe('what a chat follows, above its composer', () => {
     expect(screen.queryByLabelText('Following')).toBeNull();
   });
 
-  test('show a project chat it follows beside its tasks, open it, and unfollow either from the row menu', async () => {
+  test('show a project chat it follows beside its tasks once it has a first message, open it, and unfollow either from the row menu', async () => {
     seed('planner', { projectPath: SITE, label: 'Plan the launch', surface: 'chat', status: 'thinking' });
+    seed('blank', { projectPath: SITE, label: 'New chat', surface: 'chat', status: 'ready' });
     act(() =>
       useHomeChatStore.setState({
         following: {
           [CHAT]: [
             { projectPath: APP, taskNumber: 12 },
             { chat: 'planner', projectPath: SITE, label: 'Untitled' },
+            { chat: 'blank', projectPath: SITE, label: 'New chat' },
           ],
         },
       }),
@@ -104,8 +106,12 @@ describe('what a chat follows, above its composer', () => {
     render(<ManagedTasks conversation={CHAT} />);
     fireEvent.click(screen.getByRole('button', { name: /^2 tasks and chats/ }));
     const rows = () => [...screen.getByLabelText('Following').querySelectorAll<HTMLElement>('[data-sidebar-row]')];
-    // The chat goes by the name its card shows, led by its project's avatar under the bubble, as the sidebar does.
+    // The chat goes by the name its card shows, led by its project's avatar under the bubble, as the sidebar does;
+    // one opened with nothing sent to it yet is not listed until its first message names it.
     expect(rows().map((row) => row.textContent)).toEqual(['AFix session timeout', 'SPlan the launch, chat']);
+    act(() => useTerminalStore.getState().updateDisplay('blank', { label: 'Sketch the pricing page' }));
+    expect(rows().map((row) => row.textContent)).toContain('SSketch the pricing page, chat');
+    act(() => useTerminalStore.getState().updateDisplay('blank', { label: 'New chat' }));
     expect(within(rows()[1]).getByRole('img', { name: 'Thinking' })).toBeTruthy();
 
     fireEvent.click(within(rows()[1]).getByText('Plan the launch'));

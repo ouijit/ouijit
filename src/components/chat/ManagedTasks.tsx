@@ -10,7 +10,7 @@ import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { loadCardChats, useChatStore } from '../../stores/chatStore';
 import { loadTasks } from '../../stores/projectDataStore';
-import { UNTITLED_CHAT, taskKey, type FollowedRef } from '../../chat/preferences';
+import { UNTITLED_CHAT, isUntitledChat, taskKey, type FollowedRef } from '../../chat/preferences';
 import type { TaskWithWorkspace } from '../../types';
 
 const NONE: FollowedRef[] = [];
@@ -144,16 +144,19 @@ export function ManagedTasks({ conversation }: { conversation: string }) {
       ),
     ),
   );
+  const labels = useTerminalStore(
+    useShallow((s) => refs.map((ref) => ('chat' in ref ? (s.displayStates[ref.chat]?.label ?? '') : ''))),
+  );
   const items = useMemo(
     () =>
       refs.flatMap((ref, i): Followed[] => {
-        if ('chat' in ref) return [{ key: ref.chat, chat: ref }];
+        if ('chat' in ref) return isUntitledChat(labels[i] || ref.label) ? [] : [{ key: ref.chat, chat: ref }];
         const task = found[i];
         return task && task.status !== 'done'
           ? [{ key: taskKey(ref.projectPath, task.taskNumber), managed: { projectPath: ref.projectPath, task } }]
           : [];
       }),
-    [refs, found],
+    [refs, found, labels],
   );
   const unloaded = useAppStore(
     useShallow((s) =>

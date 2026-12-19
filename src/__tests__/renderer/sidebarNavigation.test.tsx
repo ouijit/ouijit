@@ -1051,6 +1051,42 @@ describe('the sidebar tree', () => {
     expect(window.api.globalSettings.set).toHaveBeenCalledWith('ui:sidebar-group', 'tags');
   });
 
+  test('a chat with nothing sent to it is listed in no view until its first message names it', async () => {
+    const card = await spawn(BRAVO.path);
+    act(() => useTerminalStore.getState().updateDisplay(card, { surface: 'chat', label: '' }));
+    const chat = (id: string, title: string) => ({ id, title, createdAt: '', activeAt: 1, working: false });
+    const before = useHomeChatStore.getState();
+    act(() =>
+      useHomeChatStore.setState({
+        enabled: true,
+        currentId: 'blank',
+        chats: [chat('blank', 'New chat'), chat('pricing', 'Pricing questions')],
+        pinnedIds: [],
+        unread: { blank: true, pricing: true },
+      }),
+    );
+    render(<App />);
+    const listed = (name: string) =>
+      within(section(name))
+        .queryAllByRole('button')
+        .map((b) => b.textContent ?? '');
+    await pickView('Chats');
+    expect(listed('Chats').join()).toContain('Pricing questions');
+    expect(listed('Chats').join()).not.toContain('New chat');
+    await pickView('Inbox');
+    expect(listed('Inbox').join()).toContain('Pricing questions');
+    expect(listed('Inbox').join()).not.toContain('New chat');
+
+    act(() => {
+      useTerminalStore.getState().updateDisplay(card, { label: 'Spectre' });
+      useHomeChatStore.setState({ chats: [chat('blank', 'Rename the CLI'), chat('pricing', 'Pricing questions')] });
+    });
+    await pickView('Chats');
+    expect(listed('Chats').join()).toContain('Spectre');
+    expect(listed('Chats').join()).toContain('Rename the CLI');
+    act(() => useHomeChatStore.setState(before, true));
+  });
+
   test('Inbox lists what wants you and what failed unseen, marking only the failure, and keeps the row on screen until you move on', async () => {
     seed('tidy', { taskId: 11, label: 'Tidy up' });
     seed('docs', { taskId: 9, label: 'Write docs' });
