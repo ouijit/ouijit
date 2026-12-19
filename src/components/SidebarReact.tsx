@@ -12,6 +12,7 @@ import {
 import { ResizeHandle } from './common/ResizeHandle';
 import { Icon } from './terminal/Icon';
 import { TooltipButton } from './ui/TooltipButton';
+import { Tooltip } from './ui/Tooltip';
 import { useSidebarShown } from './sidebar/sidebarShown';
 import { useHomeChatStore } from '../stores/homeChatStore';
 import { machineHostOf, useMachineStore } from '../stores/machineStore';
@@ -56,6 +57,23 @@ function useProjectFlagsLoaded(): void {
 interface SidebarProps {
   onAddProject: () => void;
   onCloneSelect: (projectPath: string) => void;
+}
+
+function SearchButton() {
+  const paletteOpen = useUIStore((s) => s.paletteOpen);
+  return (
+    <Tooltip text="Search" placement="bottom">
+      <button
+        type="button"
+        aria-label="Toggle search"
+        aria-expanded={paletteOpen}
+        className={`${HEADER_BUTTON} ${paletteOpen ? 'bg-background-secondary text-text-primary' : ''}`}
+        onClick={() => useUIStore.getState().togglePalette()}
+      >
+        <Icon name="magnifying-glass" />
+      </button>
+    </Tooltip>
+  );
 }
 
 export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
@@ -124,6 +142,7 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
               </TooltipButton>
             </span>
             <span className="flex-1" />
+            <SearchButton />
             {chatEnabled && (
               <TooltipButton text="New chat" className={HEADER_BUTTON} onClick={() => void newHomeChat()}>
                 <Icon name="note-pencil" />
