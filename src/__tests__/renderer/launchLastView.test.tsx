@@ -132,3 +132,11 @@ test('a launch lands on the card the last session ended on, showing no home scre
   board.giveBack();
   board.view.unmount();
 });
+
+test('a launch whose restore fails stops waiting on the last view and shows home', async () => {
+  vi.mocked(window.api.chat.listCards).mockRejectedValueOnce(new Error("No handler registered for 'chat:list-cards'"));
+  const failed = await launchOnto({ type: 'terminal', ptyId: 'pty-chat', stack: 'shell:pty-chat' }, []);
+  failed.giveBack();
+  expect(await screen.findByText(HOME)).toBeTruthy();
+  failed.view.unmount();
+});

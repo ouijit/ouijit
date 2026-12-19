@@ -289,6 +289,7 @@ export function App() {
     const attempt = (): Promise<void> =>
       restore().catch((error: unknown) => {
         appLog.warn('could not restore; trying again once ouid is back', { error: String(error) });
+        useAppStore.setState({ awaitingLastView: false });
         const off = onResync(() => {
           off();
           return attempt();
