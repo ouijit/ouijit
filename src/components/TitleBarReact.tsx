@@ -93,7 +93,6 @@ export function TitleBar() {
   const cloning = useAppStore(selectIsCloning);
   const fullscreen = useAppStore((s) => s.fullscreen);
   const sidebarShown = useSidebarShown();
-  const sidebarRevealed = useUIStore((s) => s.sidebarRevealed);
   const terminalLayout = useProjectStore((s) => s.terminalLayout);
   const flags = useProjectFlags(project && !cloning ? project.path : null);
   const away = useUnavailable(project?.path);
@@ -120,7 +119,7 @@ export function TitleBar() {
   const chatEnabled = useHomeChatStore((s) => s.enabled);
   // With the sidebar out of the way the traffic lights sit over the title bar.
   // Settings takes the whole window, sidebar and all.
-  const sidebarAway = onSettings || (!sidebarShown && !sidebarRevealed);
+  const sidebarAway = onSettings || !sidebarShown;
   const leftPad = sidebarAway && isMac && !fullscreen ? 88 : 16;
 
   return (
@@ -167,7 +166,9 @@ export function TitleBar() {
         )}
         {project && !onChat && !onSettings && (
           <div className="flex items-center gap-3 ml-1.5 min-w-0">
-            <ProjectAvatar project={project} className={`w-8 h-8 rounded-md text-xs${away ? ' opacity-55' : ''}`} />
+            <span className={away ? 'opacity-55' : undefined}>
+              <ProjectAvatar project={project} size={32} />
+            </span>
             <div className="flex flex-col gap-[2px] min-w-0">
               <span className="text-[15px] font-semibold text-text-primary leading-none tracking-tight truncate">
                 {project.name}

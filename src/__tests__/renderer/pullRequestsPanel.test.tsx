@@ -693,6 +693,29 @@ describe('PullRequestsPanel', () => {
     });
   });
 
+  test('a pull request closes from its comment box, with what is typed as the closing comment', async () => {
+    vi.mocked(window.api.github.inbox).mockResolvedValue(inbox({ others: [pr({ number: 7, title: 'Not needed' })] }));
+    vi.mocked(window.api.github.pullRequest).mockResolvedValue(detail({ number: 7 }));
+
+    render(<PullRequestsPanel projectPath={PROJECT} />);
+    fireEvent.click(await screen.findByText('Not needed'));
+    expect(await screen.findByText('Close pull request')).toBeTruthy();
+    expect(screen.queryByText('Close', { selector: 'button' })).toBeNull();
+
+    fireEvent.change(screen.getByPlaceholderText('Leave a comment'), { target: { value: 'Superseded by #9' } });
+    vi.mocked(window.api.github.pullRequest).mockResolvedValue(detail({ number: 7, state: 'closed' }));
+    fireEvent.click(screen.getByText('Close with comment'));
+
+    await waitFor(() => {
+      expect(useProjectStore.getState().toasts.map((t) => t.message)).toEqual(['Closed #7']);
+    });
+    expect(window.api.github.closePr).toHaveBeenCalledWith(PROJECT, 7, 'Superseded by #9');
+    expect(window.api.github.comment).not.toHaveBeenCalled();
+    expect((screen.getByPlaceholderText('Leave a comment') as HTMLTextAreaElement).value).toBe('');
+    expect(screen.queryByText('Close pull request')).toBeNull();
+    expect(screen.queryByText('Merge')).toBeNull();
+  });
+
   describe('on a base branch with a merge queue', () => {
     const queueMerge = (queue: MergeQueueStatus, over: Partial<MergeStatus> = {}): MergeStatus =>
       merge({ stateStatus: 'BLOCKED', queue, ...over });

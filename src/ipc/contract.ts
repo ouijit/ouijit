@@ -484,6 +484,10 @@ export interface IpcInvokeContract {
     args: [projectPath: string, prNumber: number, options: MergeOptions];
     return: { success: boolean; error?: string };
   };
+  'github:close-pr': {
+    args: [projectPath: string, prNumber: number, comment: string];
+    return: { success: boolean; error?: string };
+  };
   'github:leave-merge-queue': {
     args: [projectPath: string, prNumber: number];
     return: { success: boolean; error?: string };

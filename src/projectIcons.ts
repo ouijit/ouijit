@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { getDatabase } from './db/database';
 import { ProjectRepo } from './db/repos/projectRepo';
 import { getLogger } from './logger';
@@ -99,6 +100,81 @@ function declaredPixels(bytes: Uint8Array, format: ImageFormat): number | null {
 
 export function projectIconUrl(file: string): string {
   return `${PROJECT_ICON_SCHEME}://project/${file}`;
+}
+
+const transparentIcons = new Map<string, boolean>();
+
+/**
+ * Whether the stored icon is a shape on transparency rather than a full square, judged by its
+ * edge pixels. A file is named by its content's hash, so the answer is kept for good.
+ */
+export async function iconIsTransparent(file: string): Promise<boolean> {
+  const known = transparentIcons.get(file);
+  if (known !== undefined) return known;
+  const bytes = await fs.readFile(path.join(projectIconsDir(), file)).catch(() => null);
+  const image = bytes && decodePng(bytes);
+  if (!image) return false;
+  const { width, height, alpha } = image;
+  const seeThrough = (x: number, y: number) => alpha(x, y) < 250;
+  let transparent = false;
+  for (let x = 0; x < width && !transparent; x++) transparent = seeThrough(x, 0) || seeThrough(x, height - 1);
+  for (let y = 0; y < height && !transparent; y++) transparent = seeThrough(0, y) || seeThrough(width - 1, y);
+  transparentIcons.set(file, transparent);
+  return transparent;
+}
+
+/**
+ * The alpha of each pixel of an 8-bit, non-interlaced RGB or RGBA PNG, as the app's squaring
+ * writes them; null for any other kind. ouid has no image decoder of its own.
+ */
+function decodePng(
+  bytes: Uint8Array,
+): { width: number; height: number; alpha: (x: number, y: number) => number } | null {
+  if (formatOf(bytes) !== 'png') return null;
+  const view = viewOf(bytes);
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  const [depth, colorType, , , interlace] = bytes.subarray(24, 29);
+  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : 0;
+  if (depth !== 8 || !channels || interlace !== 0) return null;
+  const idat: Uint8Array[] = [];
+  for (let at = 8; at + 8 <= bytes.length;) {
+    const length = view.getUint32(at);
+    const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+    if (type === 'IDAT') idat.push(bytes.subarray(at + 8, at + 8 + length));
+    if (type === 'IEND') break;
+    at += 12 + length;
+  }
+  let raw: Buffer;
+  try {
+    raw = inflateSync(Buffer.concat(idat));
+  } catch {
+    return null;
+  }
+  const stride = width * channels;
+  if (raw.length < height * (stride + 1)) return null;
+  const pixels = new Uint8Array(height * stride);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let i = 0; i < stride; i++) {
+      const a = i >= channels ? pixels[y * stride + i - channels] : 0;
+      const b = y > 0 ? pixels[(y - 1) * stride + i] : 0;
+      const c = y > 0 && i >= channels ? pixels[(y - 1) * stride + i - channels] : 0;
+      const predicted =
+        filter === 1 ? a : filter === 2 ? b : filter === 3 ? (a + b) >> 1 : filter === 4 ? paeth(a, b, c) : 0;
+      pixels[y * stride + i] = (line[i] + predicted) & 0xff;
+    }
+  }
+  return { width, height, alpha: (x, y) => (channels === 4 ? pixels[(y * width + x) * 4 + 3] : 255) };
+}
+
+function paeth(a: number, b: number, c: number): number {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
 }
 
 function noProject(projectPath: string): ProjectIconResult {

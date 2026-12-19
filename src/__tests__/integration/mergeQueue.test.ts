@@ -16,10 +16,18 @@ import {
   pullRequestListQuery,
 } from '../../github/queries';
 import { prHeadRef, prBaseRef } from '../../github/prDiff';
-import { getInbox, getPullRequest, getPullRequestFreshness, leavePrMergeQueue, mergePr } from '../../github/service';
+import {
+  closePr,
+  getInbox,
+  getPullRequest,
+  getPullRequestFreshness,
+  leavePrMergeQueue,
+  mergePr,
+} from '../../github/service';
 
-const { ghGraphql, runGh } = vi.hoisted(() => ({
+const { ghGraphql, ghRest, runGh } = vi.hoisted(() => ({
   ghGraphql: vi.fn<typeof import('../../github/client').ghGraphql>(),
+  ghRest: vi.fn<typeof import('../../github/client').ghRest>(),
   runGh: vi.fn<typeof import('../../github/client').runGh>(),
 }));
 
@@ -30,6 +38,7 @@ vi.mock('../../healthCheck', () => ({
 vi.mock('../../github/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../github/client')>()),
   ghGraphql,
+  ghRest,
   runGh,
   probeGhAuth: async () => true,
 }));
@@ -45,17 +54,28 @@ interface FakePr {
   queueEnabled: boolean;
   checksPassed: boolean;
   viewerIsAdmin: boolean;
-  state: 'OPEN' | 'MERGED';
+  viewerCanClose: boolean;
+  commentsFail: boolean;
+  state: 'OPEN' | 'MERGED' | 'CLOSED';
   autoMerge: boolean;
   inQueue: boolean;
   events: Array<Record<string, unknown>>;
+  comments: string[];
 }
 
 let gh: FakePr;
 
 function fakeGh(args: string[]): string {
   const [cmd, sub, number] = args;
-  if (cmd !== 'pr' || sub !== 'merge' || number !== '7') throw new Error(`unexpected gh ${args.join(' ')}`);
+  if (cmd !== 'pr' || number !== '7') throw new Error(`unexpected gh ${args.join(' ')}`);
+  if (sub === 'close') {
+    if (!gh.viewerCanClose) throw new GithubError('unknown', 'GraphQL: Resource not accessible by integration');
+    gh.state = 'CLOSED';
+    gh.inQueue = false;
+    gh.autoMerge = false;
+    return '';
+  }
+  if (sub !== 'merge') throw new Error(`unexpected gh ${args.join(' ')}`);
   if (gh.inQueue) return '';
   if (gh.queueEnabled && args.includes('--delete-branch')) {
     throw new GithubError('unknown', 'X Cannot use `-d` or `--delete-branch` when merge queue enabled');
@@ -218,6 +238,15 @@ ghGraphql.mockImplementation(async (query, variables = {}) => {
   throw new Error(`unexpected query ${query}`);
 });
 runGh.mockImplementation(async (args) => fakeGh(args));
+ghRest.mockImplementation(async (path, options = {}) => {
+  if (path !== 'repos/acme/app/issues/7/comments' || options.method !== 'POST') {
+    throw new Error(`unexpected gh api ${options.method ?? 'GET'} ${path}`);
+  }
+  if (gh.commentsFail) throw new GithubError('unknown', 'HTTP 403: Unable to create comment because issue is locked');
+  const { body } = options.body as { body: string };
+  gh.comments.push(body);
+  return { id: gh.comments.length, body } as never;
+});
 
 let tmpDir: string;
 let repoDir: string;
@@ -230,7 +259,7 @@ function refsExist(): boolean {
   return git('for-each-ref', prHeadRef(7), prBaseRef(7)) !== '';
 }
 
-function ghMergeCalls(): string[][] {
+function ghCalls(): string[][] {
   return runGh.mock.calls.map(([args]) => args);
 }
 
@@ -256,10 +285,13 @@ beforeEach(async () => {
     queueEnabled: true,
     checksPassed: true,
     viewerIsAdmin: false,
+    viewerCanClose: true,
+    commentsFail: false,
     state: 'OPEN',
     autoMerge: false,
     inQueue: false,
     events: [],
+    comments: [],
   };
   runGh.mockClear();
 });
@@ -273,7 +305,7 @@ describe('a pull request whose base has a merge queue', () => {
     expect((await getPullRequest(repoDir, 7)).merge.queue).toEqual({ stage: 'idle', entryState: null });
 
     expect(await mergePr(repoDir, 7, { via: 'queue' })).toEqual({ success: true });
-    expect(ghMergeCalls()).toEqual([['pr', 'merge', '7', '--repo', 'acme/app']]);
+    expect(ghCalls()).toEqual([['pr', 'merge', '7', '--repo', 'acme/app']]);
     expect(refsExist()).toBe(true);
 
     const queued = await getPullRequest(repoDir, 7);
@@ -294,7 +326,7 @@ describe('a pull request whose base has a merge queue', () => {
     gh.checksPassed = false;
 
     expect(await mergePr(repoDir, 7, { via: 'queue' })).toEqual({ success: true });
-    expect(ghMergeCalls()).toEqual([['pr', 'merge', '7', '--repo', 'acme/app']]);
+    expect(ghCalls()).toEqual([['pr', 'merge', '7', '--repo', 'acme/app']]);
     expect(refsExist()).toBe(true);
     expect((await getPullRequest(repoDir, 7)).merge.queue).toEqual({ stage: 'waiting', entryState: null });
 
@@ -307,7 +339,7 @@ describe('a pull request whose base has a merge queue', () => {
 
     const options = { via: 'direct', method: 'squash', deleteBranch: false, bypass: true } as const;
     expect(await mergePr(repoDir, 7, options)).toEqual({ success: true });
-    expect(ghMergeCalls()).toEqual([['pr', 'merge', '7', '--repo', 'acme/app', '--squash', '--admin']]);
+    expect(ghCalls()).toEqual([['pr', 'merge', '7', '--repo', 'acme/app', '--squash', '--admin']]);
     expect(refsExist()).toBe(false);
     expect((await getPullRequest(repoDir, 7)).state).toBe('merged');
   });
@@ -321,7 +353,7 @@ test('without a merge queue, merging is as it was', async () => {
 
   const options = { via: 'direct', method: 'rebase', deleteBranch: true, bypass: false } as const;
   expect(await mergePr(repoDir, 7, options)).toEqual({ success: true });
-  expect(ghMergeCalls()).toEqual([['pr', 'merge', '7', '--repo', 'acme/app', '--rebase', '--delete-branch']]);
+  expect(ghCalls()).toEqual([['pr', 'merge', '7', '--repo', 'acme/app', '--rebase', '--delete-branch']]);
   expect(refsExist()).toBe(false);
 });
 
@@ -343,9 +375,37 @@ test('a server without merge queues loads and merges pull requests as before', a
 
   const options = { via: 'direct', method: 'squash', deleteBranch: true, bypass: false } as const;
   expect(await mergePr(repoDir, 7, options)).toEqual({ success: true });
-  expect(ghMergeCalls()).toEqual([['pr', 'merge', '7', '--repo', 'acme/app', '--squash', '--delete-branch']]);
+  expect(ghCalls()).toEqual([['pr', 'merge', '7', '--repo', 'acme/app', '--squash', '--delete-branch']]);
   expect(refsExist()).toBe(false);
 
   const schemaAsks = ghGraphql.mock.calls.filter(([query]) => query === MERGE_QUEUE_SCHEMA_QUERY);
   expect(schemaAsks).toHaveLength(1);
+});
+
+test('closing a pull request leaves its queue, drops its diff refs, and comments only once it is closed', async () => {
+  expect(await mergePr(repoDir, 7, { via: 'queue' })).toEqual({ success: true });
+
+  gh.viewerCanClose = false;
+  expect((await closePr(repoDir, 7, 'Superseded by #9')).success).toBe(false);
+  expect(gh.comments).toEqual([]);
+  expect(refsExist()).toBe(true);
+
+  gh.viewerCanClose = true;
+  gh.commentsFail = true;
+  const commentRefused = await closePr(repoDir, 7, 'Superseded by #9');
+  expect(commentRefused.success).toBe(false);
+  expect(commentRefused.error).toMatch(/^Closed #7, but the comment did not post/);
+  expect(refsExist()).toBe(false);
+  const detail = await getPullRequest(repoDir, 7);
+  expect(detail.state).toBe('closed');
+  expect(detail.merge.queue).toEqual({ stage: 'idle', entryState: null });
+
+  gh.commentsFail = false;
+  runGh.mockClear();
+  expect(await closePr(repoDir, 7, 'Superseded by #9')).toEqual({ success: true });
+  expect(ghCalls()).toEqual([['pr', 'close', '7', '--repo', 'acme/app']]);
+  expect(gh.comments).toEqual(['Superseded by #9']);
+
+  expect(await closePr(repoDir, 7, '  ')).toEqual({ success: true });
+  expect(gh.comments).toEqual(['Superseded by #9']);
 });

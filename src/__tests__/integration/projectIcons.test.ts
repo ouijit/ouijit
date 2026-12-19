@@ -2,6 +2,7 @@ import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as os from 'node:os';
+import { crc32, deflateSync } from 'node:zlib';
 import { Command } from 'commander';
 import { registerProjectCommands } from '../../cli/commands/project';
 import { requireProject } from '../../cli/detect';
@@ -19,21 +20,39 @@ import type { Project, ProjectIconResult } from '../../types';
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-/** A PNG's signature and header: enough for a decoder to read its size. */
-function png(width: number, height: number, tag = ''): Buffer {
-  const header = Buffer.alloc(24);
-  Buffer.from(PNG_SIGNATURE).copy(header);
-  header.writeUInt32BE(13, 8);
-  header.write('IHDR', 12, 'latin1');
-  header.writeUInt32BE(width, 16);
-  header.writeUInt32BE(height, 20);
-  return Buffer.concat([header, Buffer.from(tag)]);
+function chunk(type: string, data: Buffer): Buffer {
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([length, body, crc]);
 }
+
+/** An RGBA PNG carrying `tag` as text; a tag containing "cutout" makes every pixel clear. */
+function png(width: number, height: number, tag = ''): Buffer {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 6, 0, 0, 0], 8);
+  const alpha = tag.includes('cutout') ? 0 : 255;
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 4, alpha)]);
+  return Buffer.concat([
+    Buffer.from(PNG_SIGNATURE),
+    chunk('IHDR', header),
+    chunk('tEXt', Buffer.from(`tag\0${tag}`, 'latin1')),
+    chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+const tagOf = (bytes: Buffer) => /tag\0([^\0]*?)[\s\S]{8}IDAT/.exec(bytes.toString('latin1'))?.[1] ?? '';
 
 const pngSize = (bytes: Buffer) => ({ width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) });
 
 // No Chromium decoder outside Electron. This one keeps nativeImage's contract:
-// an empty image for bytes it cannot decode, and crop/resize returning new images.
+// an empty image for bytes it cannot decode, and crop/resize returning new images
+// that keep the source's pixels.
 vi.mock('electron', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('electron').catch(() => ({}));
   type Fake = { width: number; height: number; tag: string };
@@ -58,7 +77,7 @@ vi.mock('electron', async () => {
     nativeImage: {
       createFromBuffer: (bytes: Buffer) => {
         const isPng = bytes.length >= 24 && PNG_SIGNATURE.every((b, i) => bytes[i] === b);
-        return image(isPng ? { ...pngSize(bytes), tag: bytes.subarray(24).toString() } : null);
+        return image(isPng ? { ...pngSize(bytes), tag: tagOf(bytes) } : null);
       },
     },
   };
@@ -142,14 +161,16 @@ describe("a project's image", () => {
     expect(icon && pngSize(icon)).toEqual({ width: 256, height: 256 });
     expect(icon?.toString()).toContain('wide@50,0');
     expect(set.iconColor).toBe('#123456');
+    expect(set.iconTransparent).toBe(false);
     expect((await projects())[beta].iconUrl).toBeUndefined();
 
     const tall = path.join(tmpDir, 'tall.png');
-    await fs.writeFile(tall, png(100, 400, 'tall'));
+    await fs.writeFile(tall, png(100, 400, 'cutout'));
     await ouijit('--project', alpha, 'project', 'icon', 'set', tall);
     const replaced = (await projects())[alpha];
     expect(replaced.iconUrl).not.toBe(set.iconUrl);
-    expect((await served(replaced.iconUrl))?.toString()).toContain('tall@0,150');
+    expect((await served(replaced.iconUrl))?.toString()).toContain('cutout@0,150');
+    expect(replaced.iconTransparent).toBe(true);
     expect(await served(set.iconUrl)).toBeNull();
 
     expect(await ouijit('--project', alpha, 'project', 'icon', 'clear')).toEqual({ success: true });
