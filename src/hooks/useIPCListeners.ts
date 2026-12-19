@@ -1,4 +1,5 @@
 import { listenForFullscreen } from '../components/fullscreen';
+import { listenForUpdateStatus } from '../components/updateStatus';
 import { useEffect } from 'react';
 import { useAppStore } from '../stores/appStore';
 import { SANDBOX_LABELS, type CliMove, type HookType, type TaskStatus, type TaskWithWorkspace } from '../types';
@@ -179,7 +180,7 @@ export function useIPCListeners() {
       }),
     );
 
-    cleanups.push(window.api.onUpdateDownloading(() => useProjectStore.getState().addToast('Downloading the update')));
+    cleanups.push(listenForUpdateStatus());
 
     cleanups.push(
       window.api.onSandboxLaunchFailed(({ provider, exitCode, error }) => {

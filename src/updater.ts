@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { promisify } from 'node:util';
 import { getLogger } from './logger';
 import { appPush, type AppSettings } from './ipc/appIpc';
+import type { UpdateStatus } from './types';
 import { compareVersions, isPrerelease, semverGt } from './utils/semver';
 
 const updaterLog = getLogger().scope('updater');
@@ -194,7 +195,22 @@ type Show = (options: MessageBoxOptions) => Promise<{ response: number }>;
 let answerDialogs: Show | null = null;
 const showAlone: Show = (options) => (answerDialogs ?? dialog.showMessageBox)(options);
 
-let beforeInstall: () => Promise<boolean> = async () => true;
+/** What a restart for an update has to know about chats in the middle of a turn, and to tell the app before it quits. */
+export interface RestartHooks {
+  busyChats(): Promise<{ id: string; label: string }[]>;
+  interrupt(id: string): Promise<void>;
+  restarting(): void;
+}
+
+const NO_HOOKS: RestartHooks = { busyChats: async () => [], interrupt: async () => {}, restarting: () => {} };
+let hooks: RestartHooks = NO_HOOKS;
+
+let mainWindowForToasts: BrowserWindow | null = null;
+
+function report(status: UpdateStatus, window: BrowserWindow | null = null): void {
+  const target = window ?? mainWindowForToasts;
+  if (target && !target.isDestroyed()) appPush(target, 'update-status', status);
+}
 
 /** What Squirrel has downloaded and holds for the next restart. */
 let downloaded: { version: string | null } | null = null;
@@ -215,39 +231,100 @@ function installFailed(error: Error): void {
   installing = false;
   downloaded = null;
   requestedVersion = null;
-  void showAlone({
-    type: 'warning',
-    message: "Couldn't install the update",
-    detail: 'Check for updates again to download it afresh.',
-  }).catch(() => undefined);
+  report({ kind: 'install-failed' });
 }
 
+/** A restart waiting on chats to finish their turns, which Later or the toast's Cancel stops. */
+let restartWait: AbortController | null = null;
+const POLL_MS = 1000;
+
+export function cancelRestartWait(): void {
+  restartWait?.abort();
+  restartWait = null;
+  report({ kind: 'done' });
+}
+
+async function restartNow(busy: { id: string }[]): Promise<void> {
+  await Promise.all(busy.map((chat) => hooks.interrupt(chat.id).catch(() => undefined)));
+  hooks.restarting();
+  install();
+}
+
+async function restartWhenDone(count: number): Promise<void> {
+  restartWait?.abort();
+  const wait = new AbortController();
+  restartWait = wait;
+  let shown = count;
+  report({ kind: 'restart-waiting', chats: shown });
+  try {
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+      if (wait.signal.aborted) return;
+      const busy = await hooks.busyChats();
+      if (wait.signal.aborted) return;
+      if (busy.length === 0) break;
+      if (busy.length !== shown) report({ kind: 'restart-waiting', chats: (shown = busy.length) });
+    }
+  } catch (error) {
+    updaterLog.warn('waiting for chats before restart failed', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    if (restartWait === wait) cancelRestartWait();
+    return;
+  }
+  restartWait = null;
+  report({ kind: 'done' });
+  hooks.restarting();
+  install();
+}
+
+/**
+ * The one decision an update asks for. With chats mid-turn it says so, and
+ * offers to wait for them, which then shows as a toast rather than another dialog.
+ */
 async function promptRestart(version: string | null, show: Show = showAlone): Promise<void> {
   try {
+    const busy = await hooks.busyChats().catch(() => []);
+    const from = askedTestFeed ? `From ${askedTestFeed}. ` : '';
+    const message = version ? `Ouijit ${version} is ready to install` : 'A new version is ready to install';
+    if (busy.length === 0) {
+      const { response } = await show({
+        type: 'info',
+        buttons: ['Restart', 'Later'],
+        defaultId: 0,
+        cancelId: 1,
+        title: 'Update Ready',
+        message,
+        detail: `${from}Restart to finish updating.`,
+      });
+      if (response === 0) {
+        restartWait?.abort();
+        await restartNow([]);
+      } else if (restartWait) cancelRestartWait();
+      return;
+    }
+    const working =
+      busy.length === 1 ? `“${busy[0].label}” is still working.` : `${busy.length} chats are still working.`;
     const { response } = await show({
       type: 'info',
-      buttons: ['Restart', 'Later'],
+      buttons: ['Restart When Done', 'Restart Now', 'Later'],
       defaultId: 0,
-      cancelId: 1,
+      cancelId: 2,
       title: 'Update Ready',
-      message: version ? `Ouijit ${version} is ready to install` : 'A new version is ready to install',
-      detail: askedTestFeed ? `From ${askedTestFeed}. Restart to finish updating.` : 'Restart to finish updating.',
+      message,
+      detail: `${from}${working}`,
     });
-    if (response === 0)
-      void beforeInstall().then(
-        (go) => go && install(),
-        (error: unknown) =>
-          updaterLog.warn('waiting for chats before restart failed', {
-            error: error instanceof Error ? error.message : String(error),
-          }),
-      );
+    if (response === 0) void restartWhenDone(busy.length);
+    else if (response === 1) {
+      restartWait?.abort();
+      await restartNow(busy);
+    } else if (restartWait) cancelRestartWait();
   } catch (error) {
     updaterLog.warn('restart prompt failed', { error: error instanceof Error ? error.message : String(error) });
   }
 }
 
 let macUpdaterReady = false;
-let mainWindowForToasts: BrowserWindow | null = null;
 
 /** How long Check for Updates waits for Squirrel to answer, then for the download it started. */
 const ANSWER_MS = 60_000;
@@ -257,7 +334,7 @@ const DOWNLOAD_MS = 15 * 60_000;
 let waiting: { toast: () => void; extend: () => void } | null = null;
 
 /** Squirrel's answer to the check `ask` starts or joins, or an error if it goes quiet. */
-function answer(ask: () => Promise<Outcome>, window: BrowserWindow | null): Promise<Outcome> {
+function answer(ask: () => Promise<Outcome>, window: BrowserWindow | null, version: string | null): Promise<Outcome> {
   return new Promise((resolve) => {
     let timer: ReturnType<typeof setTimeout>;
     const arm = (ms: number) => {
@@ -269,10 +346,7 @@ function answer(ask: () => Promise<Outcome>, window: BrowserWindow | null): Prom
     };
     arm(ANSWER_MS);
     waiting = {
-      toast: () => {
-        const target = window ?? mainWindowForToasts;
-        if (target && !target.isDestroyed()) appPush(target, 'update-downloading');
-      },
+      toast: () => report({ kind: 'downloading', version }, window),
       extend: () => arm(DOWNLOAD_MS),
     };
     const outcome = ask();
@@ -291,8 +365,9 @@ function answer(ask: () => Promise<Outcome>, window: BrowserWindow | null): Prom
 let checkRunning: Promise<void> | null = null;
 
 /**
- * Check for Updates…: one dialog, for what came of it. A download in progress
- * shows as a toast; a second click while one runs joins it.
+ * Check for Updates…: a toast says at once what it is doing and what came of
+ * it, and only an update ready to install asks anything. A second click while
+ * one runs joins it.
  */
 export function checkForUpdatesNow(window: BrowserWindow | null): Promise<void> {
   checkRunning ??= checkOnce(window).finally(() => (checkRunning = null));
@@ -307,23 +382,23 @@ async function checkOnce(window: BrowserWindow | null): Promise<void> {
         ? dialog.showMessageBox(window, options)
         : dialog.showMessageBox(options);
   const current = app.getVersion();
-  const upToDate = () =>
-    show({ type: 'info', message: "You're up to date", detail: `Ouijit ${current} is the latest version.` });
-  const couldNotCheck = () =>
-    show({ type: 'warning', message: "Couldn't check for updates", detail: 'Check your connection and try again.' });
+  const upToDate = () => report({ kind: 'up-to-date' }, window);
+  const couldNotCheck = () => report({ kind: 'failed' }, window);
 
   let outcome: Outcome;
   const feed = macUpdaterReady ? await localFeed() : null;
   if (!feed && downloaded) return promptRestart(downloaded.version, show);
+  report({ kind: 'checking' }, window);
   if (feed) {
     updaterLog.info('asking Squirrel for an update from a local feed', { feed });
-    outcome = await answer(() => askSquirrel(feed, true), window);
+    outcome = await answer(() => askSquirrel(feed, true), window, await feedVersion(feed));
   } else {
     const releases = await fetchReleases();
     const latest = releases?.[0];
-    if (!releases) return void (await couldNotCheck());
-    if (!latest || !semverGt(latest.version, current)) return void (await upToDate());
+    if (!releases) return couldNotCheck();
+    if (!latest || !semverGt(latest.version, current)) return upToDate();
     if (!macUpdaterReady || !latest.zip) {
+      report({ kind: 'done' }, window);
       const { response } = await show({
         type: 'info',
         message: `Ouijit ${latest.version} is available`,
@@ -337,12 +412,25 @@ async function checkOnce(window: BrowserWindow | null): Promise<void> {
     }
     requestedVersion = latest.version;
     const feedUrl = await releaseFeed(latest);
-    outcome = await answer(() => askSquirrel(feedUrl), window);
+    outcome = await answer(() => askSquirrel(feedUrl), window, latest.version);
   }
 
-  if (outcome.kind === 'downloaded') return promptRestart(outcome.version, show);
-  if (outcome.kind === 'none') return void (await upToDate());
-  await couldNotCheck();
+  if (outcome.kind === 'none') return upToDate();
+  if (outcome.kind !== 'downloaded') return couldNotCheck();
+  report({ kind: 'done' }, window);
+  return promptRestart(outcome.version, show);
+}
+
+/** The version a test feed offers, from the name it gives its build ("1.14.0-beta.9 test build …"). */
+async function feedVersion(feed: string): Promise<string | null> {
+  try {
+    const response = await net.fetch(feed, { headers: { Accept: 'application/json' } });
+    if (response.status !== 200) return null;
+    const { name } = (await response.json()) as { name?: string };
+    return name?.split(/\s/)[0] || null;
+  } catch {
+    return null;
+  }
 }
 
 function listenToSquirrel(): void {
@@ -373,8 +461,8 @@ function listenToSquirrel(): void {
   });
 }
 
-function initMacUpdater(mainWindow: BrowserWindow, install: () => Promise<boolean>): void {
-  beforeInstall = install;
+function initMacUpdater(mainWindow: BrowserWindow, restart: RestartHooks): void {
+  hooks = restart;
   mainWindowForToasts = mainWindow;
   listenToSquirrel();
 
@@ -488,16 +576,17 @@ export function _resetForTesting(): void {
   waiting = null;
   checkRunning = null;
   answerDialogs = null;
-  beforeInstall = async () => true;
+  hooks = NO_HOOKS;
+  restartWait?.abort();
+  restartWait = null;
   mainWindowForToasts = null;
   cleanupUpdater();
 }
 
-/** `beforeInstall` runs once the user agrees to restart, and the update installs if it resolves true. */
 export async function initUpdater(
   mainWindow: BrowserWindow,
   settings: AppSettings,
-  beforeInstall: () => Promise<boolean>,
+  restart: RestartHooks,
 ): Promise<void> {
   if (process.env.OUIJIT_DISABLE_UPDATES === '1') {
     updaterLog.info('updates disabled by env var');
@@ -515,7 +604,7 @@ export async function initUpdater(
   }
 
   if (process.platform === 'darwin') {
-    initMacUpdater(mainWindow, beforeInstall);
+    initMacUpdater(mainWindow, restart);
   } else if (process.platform === 'linux') {
     initLinuxUpdater(mainWindow);
   }

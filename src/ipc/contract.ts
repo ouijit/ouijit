@@ -309,6 +309,7 @@ export interface IpcInvokeContract {
   'health:check': { args: []; return: HealthStatus };
   'window:zoom': { args: [direction: import('../types').ZoomDirection]; return: void };
   'window:is-fullscreen': { args: []; return: boolean };
+  'update:cancel-restart': { args: []; return: void };
   'app:ouid-ready': { args: []; return: import('../types').LaunchTimes };
   'file-access:status': { args: []; return: { app: boolean; server: boolean } };
   'file-access:open-settings': { args: []; return: void };
@@ -712,7 +713,7 @@ export interface IpcPushContract {
   'plan:content-changed': { args: [planPath: string, content: string] };
   health: { args: [status: HealthStatus] };
   'update-available': { args: [info: { version: string; url: string }] };
-  'update-downloading': { args: [] };
+  'update-status': { args: [status: import('../types').UpdateStatus] };
   'shell-unsupported': { args: [info: { shell: string }] };
   'sandbox-launch-failed': { args: [info: SandboxLaunchFailedPayload] };
   'terminal-sandbox': { args: [info: TerminalSandboxPayload] };

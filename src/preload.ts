@@ -403,7 +403,9 @@ contextBridge.exposeInMainWorld('api', {
 
   onUpdateAvailable: (callback: (info: { version: string; url: string }) => void) =>
     typedListen('update-available', callback),
-  onUpdateDownloading: (callback: () => void) => typedListen('update-downloading', callback),
+  onUpdateStatus: (callback: (status: import('./types').UpdateStatus) => void) =>
+    typedListen('update-status', callback),
+  cancelUpdateRestart: () => typedInvoke('update:cancel-restart'),
 
   onShellUnsupported: (callback: (info: { shell: string }) => void) => typedListen('shell-unsupported', callback),
 

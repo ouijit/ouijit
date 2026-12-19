@@ -820,8 +820,10 @@ export interface ElectronAPI {
   whenOuidReady(): Promise<LaunchTimes>;
   /** Listen for app update availability (Linux only) */
   onUpdateAvailable(callback: (info: { version: string; url: string }) => void): () => void;
-  /** Listen for a download Check for Updates… started (macOS) */
-  onUpdateDownloading(callback: () => void): () => void;
+  /** Listen for what a check for updates is doing, and a restart waiting on chats (macOS) */
+  onUpdateStatus(callback: (status: UpdateStatus) => void): () => void;
+  /** Stop a restart waiting on chats to finish. */
+  cancelUpdateRestart(): Promise<void>;
   /** Listen for a spawned shell that has no integration provider (fish/zsh/bash are integrated) */
   onShellUnsupported(callback: (info: { shell: string }) => void): () => void;
   /** Listen for a sandbox launcher that exited non-zero before starting the shell */
@@ -1517,3 +1519,12 @@ declare global {
 
 /** Zoom In, Zoom Out or Actual Size, from the View menu or its keys. */
 export type ZoomDirection = 'in' | 'out' | 'reset';
+
+export type UpdateStatus =
+  | { kind: 'checking' }
+  | { kind: 'downloading'; version: string | null }
+  | { kind: 'up-to-date' }
+  | { kind: 'failed' }
+  | { kind: 'install-failed' }
+  | { kind: 'restart-waiting'; chats: number }
+  | { kind: 'done' };

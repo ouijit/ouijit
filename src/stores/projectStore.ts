@@ -66,7 +66,7 @@ interface ProjectStoreActions {
           actionLabel?: string;
           onAction?: () => void;
         },
-  ) => void;
+  ) => string;
   removeToast: (id: string) => void;
   setHighlightedChainTask: (taskNumber: number | null) => void;
   setDetachHoverParent: (taskNumber: number | null) => void;
@@ -158,6 +158,7 @@ export const useProjectStore = create<ProjectStore>()((set, get) => ({
     if (!opts.persistent) {
       setTimeout(() => get().removeToast(id), opts.durationMs ?? 4000);
     }
+    return id;
   },
 
   removeToast: (id) => {

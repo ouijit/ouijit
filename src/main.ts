@@ -9,8 +9,8 @@ import started from 'electron-squirrel-startup';
 import log from './log';
 import { setLogger, type Logger } from './logger';
 import { getOuidDir, getOuidSocketPath, setUserDataPath } from './paths';
-import { initUpdater, cleanupUpdater, checkForUpdatesNow, installTestUpdate } from './updater';
-import { waitForChatsBeforeRestart } from './restartWait';
+import { initUpdater, cleanupUpdater, checkForUpdatesNow, installTestUpdate, cancelRestartWait } from './updater';
+import { chatsHoldingRestart } from './restartWait';
 import { hasFullDiskAccess, privacySettingsUrl } from './fullDiskAccess';
 import { QUIT_SHEET_KEY, startSessionMenus, totals } from './sessionMenus';
 import { THEME_PREFERENCE_KEY, WINDOW_BACKGROUND_KEY, isWindowBackgroundColor } from './theme/themes';
@@ -189,6 +189,7 @@ function repoRoot(from: string): string | undefined {
 const APP_CHANNELS = new Set<keyof IpcInvokeContract>([
   'window:zoom',
   'window:is-fullscreen',
+  'update:cancel-restart',
   'app:ouid-ready',
   'open-project',
   'open-in-finder',
@@ -642,6 +643,7 @@ function startApp(): void {
       if (mainWindow) zoomWindow(mainWindow, direction);
     });
     appHandle('window:is-fullscreen', () => mainWindow?.isFullScreen() ?? false);
+    appHandle('update:cancel-restart', () => cancelRestartWait());
     appHandle('app:ouid-ready', () => ouidReady);
     appHandle('file-access:status', async () => ({
       app: hasFullDiskAccess(),
@@ -892,17 +894,10 @@ function startApp(): void {
         setTimeout(() => void writeInfo(), 400);
       }
     } else {
-      void initUpdater(mainWindow, settings, async () => {
-        const go = await waitForChatsBeforeRestart({
-          list: () => invoke('chat:list-live'),
-          interrupt: (id) => invoke('chat:interrupt', id),
-          show: (options) =>
-            mainWindow && !mainWindow.isDestroyed()
-              ? dialog.showMessageBox(mainWindow, options)
-              : dialog.showMessageBox(options),
-        });
-        if (go) quitDecided = true;
-        return go;
+      void initUpdater(mainWindow, settings, {
+        busyChats: async () => chatsHoldingRestart(await invoke('chat:list-live')),
+        interrupt: (id) => invoke('chat:interrupt', id),
+        restarting: () => (quitDecided = true),
       });
     }
     if (process.env.OUIJIT_E2E === '1') installTestUpdate(userData);

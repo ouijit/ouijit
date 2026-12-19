@@ -2,7 +2,15 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { autoUpdater } from 'electron';
-import { checkForLinuxUpdate, checkForUpdatesNow, initUpdater, cleanupUpdater, _resetForTesting } from '../updater';
+import {
+  checkForLinuxUpdate,
+  checkForUpdatesNow,
+  initUpdater,
+  cleanupUpdater,
+  cancelRestartWait,
+  _resetForTesting,
+  type RestartHooks,
+} from '../updater';
 import { semverGt } from '../utils/semver';
 import { betaVersionProblem } from '../../scripts/check-beta-version.mjs';
 import type { AppSettings } from '../ipc/appIpc';
@@ -193,6 +201,8 @@ describe('checkForLinuxUpdate', () => {
   });
 });
 
+const NO_CHATS: RestartHooks = { busyChats: async () => [], interrupt: async () => {}, restarting: () => {} };
+
 describe('initUpdater opt-out gates', () => {
   beforeEach(() => {
     _resetForTesting();
@@ -202,12 +212,12 @@ describe('initUpdater opt-out gates', () => {
 
   it('returns early when OUIJIT_DISABLE_UPDATES=1', async () => {
     process.env.OUIJIT_DISABLE_UPDATES = '1';
-    await initUpdater(mockWindow, settings, async () => undefined);
+    await initUpdater(mockWindow, settings, NO_CHATS);
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it('returns early in dev mode (not packaged)', async () => {
-    await initUpdater(mockWindow, settings, async () => undefined);
+    await initUpdater(mockWindow, settings, NO_CHATS);
     expect(mockFetch).not.toHaveBeenCalled();
   });
 });
@@ -215,23 +225,32 @@ describe('initUpdater opt-out gates', () => {
 describe('macOS update checks', () => {
   const hourPasses = () => vi.advanceTimersByTimeAsync(60 * 60 * 1000);
 
-  let chatsDecided: (go: boolean) => void = () => undefined;
-  let chatsFailed: (error: Error) => void = () => undefined;
-  const beforeInstall = () =>
-    new Promise<boolean>((resolve, reject) => {
-      chatsDecided = resolve;
-      chatsFailed = reject;
-    });
+  let busy: { id: string; label: string }[] = [];
+  let busyFails = false;
+  const interrupted: string[] = [];
+  let restarting = 0;
+  const hooks: RestartHooks = {
+    busyChats: async () => {
+      if (busyFails) throw new Error('ouid went away');
+      return busy;
+    },
+    interrupt: async (id) => void interrupted.push(id),
+    restarting: () => void restarting++,
+  };
 
   const launch = async () => {
-    await initUpdater(mockWindow, settings, beforeInstall);
+    await initUpdater(mockWindow, settings, hooks);
     await vi.advanceTimersByTimeAsync(0);
   };
 
   const downloadCompletes = (releaseName?: string) =>
     updaterHandlers.get('update-downloaded')?.(undefined, undefined, releaseName);
 
-  const lastPrompt = () => mockShowMessageBox.mock.lastCall?.[0] as { message: string; detail: string };
+  const lastPrompt = () =>
+    mockShowMessageBox.mock.lastCall?.[0] as { message: string; detail: string; buttons: string[] };
+  /** What the window was told, as the toast it shows: everything short of a decision. */
+  const statuses = () => mockTypedPush.mock.calls.filter(([channel]) => channel === 'update-status').map(([, s]) => s);
+  const lastStatus = () => statuses().at(-1);
 
   const realPlatform = process.platform;
   const setPlatform = (platform: string) =>
@@ -247,6 +266,10 @@ describe('macOS update checks', () => {
     setPlatform('darwin');
     mockGetVersion.mockReturnValue('1.0.0');
     mockShowMessageBox.mockResolvedValue({ response: 1 });
+    busy = [];
+    busyFails = false;
+    interrupted.length = 0;
+    restarting = 0;
   });
 
   afterEach(() => {
@@ -265,13 +288,13 @@ describe('macOS update checks', () => {
     await launch();
     await checkForUpdatesNow(null);
     expect(mockCheckForUpdates).not.toHaveBeenCalled();
-    expect(lastPrompt().message).toBe("You're up to date");
+    expect(lastStatus()).toEqual({ kind: 'up-to-date' });
 
     publish('v1.13.0-beta.2');
     await hourPasses();
     await checkForUpdatesNow(null);
     expect(mockCheckForUpdates).not.toHaveBeenCalled();
-    expect(lastPrompt().message).toBe("You're up to date");
+    expect(lastStatus()).toEqual({ kind: 'up-to-date' });
 
     publish('v1.12.1');
     await hourPasses();
@@ -285,18 +308,17 @@ describe('macOS update checks', () => {
     publish('v1.13.0');
     await launch();
     await checkForUpdatesNow(null);
-    expect(lastPrompt().message).toBe("You're up to date");
+    expect(lastStatus()).toEqual({ kind: 'up-to-date' });
     publish('v1.14.0');
     await hourPasses();
     await checkForUpdatesNow(null);
-    expect(lastPrompt().message).toBe("You're up to date");
+    expect(lastStatus()).toEqual({ kind: 'up-to-date' });
     expect(mockCheckForUpdates).not.toHaveBeenCalled();
 
     publish('v1.13.0-beta.2', { prerelease: true });
     await hourPasses();
     await vi.waitFor(() => expect(downloads).toEqual([zipOf('v1.13.0-beta.2')]));
 
-    mockShowMessageBox.mockResolvedValue({ response: 0 });
     downloadCompletes('1.13.0-beta.2');
     await vi.waitFor(() =>
       expect(lastPrompt()).toMatchObject({
@@ -341,22 +363,56 @@ describe('macOS update checks', () => {
     expect(mockCheckForUpdates).toHaveBeenCalledTimes(1);
   });
 
-  it('installs the staged update when the user picks Restart, once its chats are done, and not if the wait is cancelled', async () => {
+  it('with chats mid-turn the one restart prompt says so: waiting shows as a toast that can be cancelled, Restart Now stops them, and nothing asks twice', async () => {
+    publish('v1.1.0');
+    await launch();
+    await vi.waitFor(() => expect(downloads).toHaveLength(1));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    busy = [{ id: 'a', label: 'Stream audio' }];
+    mockShowMessageBox.mockResolvedValue({ response: 0 });
+
+    downloadCompletes('1.1.0');
+    await vi.waitFor(() => expect(lastStatus()).toEqual({ kind: 'restart-waiting', chats: 1 }));
+    expect(lastPrompt()).toMatchObject({
+      message: 'Ouijit 1.1.0 is ready to install',
+      detail: '“Stream audio” is still working.',
+      buttons: ['Restart When Done', 'Restart Now', 'Later'],
+    });
+    busy = [...busy, { id: 'b', label: 'Docs' }];
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(lastStatus()).toEqual({ kind: 'restart-waiting', chats: 2 });
+    cancelRestartWait();
+    expect(lastStatus()).toEqual({ kind: 'done' });
+    busy = [];
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(mockQuitAndInstall).not.toHaveBeenCalled();
+
+    busy = [{ id: 'a', label: 'Stream audio' }];
+    downloadCompletes('1.1.0');
+    await vi.waitFor(() => expect(lastStatus()).toEqual({ kind: 'restart-waiting', chats: 1 }));
+    busy = [];
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(mockQuitAndInstall).toHaveBeenCalledTimes(1);
+    expect(restarting).toBe(1);
+    expect(interrupted).toEqual([]);
+    expect(mockShowMessageBox).toHaveBeenCalledTimes(2);
+
+    busy = [{ id: 'a', label: 'Stream audio' }];
+    mockShowMessageBox.mockResolvedValue({ response: 1 });
+    downloadCompletes('1.1.0');
+    await vi.waitFor(() => expect(mockQuitAndInstall).toHaveBeenCalledTimes(2));
+    expect(interrupted).toEqual(['a']);
+    expect(mockShowMessageBox).toHaveBeenCalledTimes(3);
+  });
+
+  it('with no chat working, Restart installs at once', async () => {
     mockShowMessageBox.mockResolvedValue({ response: 0 });
     publish('v1.1.0');
     await launch();
-
     downloadCompletes('1.1.0');
-    await vi.advanceTimersByTimeAsync(0);
-    chatsDecided(false);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(mockQuitAndInstall).not.toHaveBeenCalled();
-
-    downloadCompletes('1.1.0');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(mockQuitAndInstall).not.toHaveBeenCalled();
-    chatsDecided(true);
     await vi.waitFor(() => expect(mockQuitAndInstall).toHaveBeenCalled());
+    expect(lastPrompt().buttons).toEqual(['Restart', 'Later']);
+    expect(restarting).toBe(1);
   });
 
   /** A test feed as scripts/update-serve.mjs serves one, or with nothing to offer. */
@@ -380,21 +436,26 @@ describe('macOS update checks', () => {
     return mockShowMessageBox.mock.calls.slice(before).map(([options]) => (options as { message: string }).message);
   };
 
-  it('Check for Updates from a feed on this computer shows one dialog for what came of it, and looks up no release', async () => {
+  it('Check for Updates from a feed on this computer says at once what it is doing, asks only to restart, and looks up no release', async () => {
     await launch();
     const feed = await testFeed();
     process.env.OUIJIT_UPDATE_FEED = 'http://192.168.1.20:9/feed';
-    expect(await dialogsDuring(() => checkForUpdatesNow(null))).toEqual(["You're up to date"]);
+    expect(await dialogsDuring(() => checkForUpdatesNow(null))).toEqual([]);
+    expect(lastStatus()).toEqual({ kind: 'up-to-date' });
     expect(mockCheckForUpdates).not.toHaveBeenCalled();
 
-    const lookups = mockFetch.mock.calls.length;
+    const releaseLookups = () =>
+      mockFetch.mock.calls.filter(([url]) => String(url).startsWith('https://api.github.com')).length;
+    const lookups = releaseLookups();
     process.env.OUIJIT_UPDATE_FEED = feed.url;
 
     feed.offers = false;
-    expect(await dialogsDuring(() => checkForUpdatesNow(null))).toEqual(["You're up to date"]);
+    expect(await dialogsDuring(() => checkForUpdatesNow(null))).toEqual([]);
+    expect(lastStatus()).toEqual({ kind: 'up-to-date' });
 
     process.env.OUIJIT_UPDATE_FEED = 'http://127.0.0.1:9/feed';
-    expect(await dialogsDuring(() => checkForUpdatesNow(null))).toEqual(["Couldn't check for updates"]);
+    expect(await dialogsDuring(() => checkForUpdatesNow(null))).toEqual([]);
+    expect(lastStatus()).toEqual({ kind: 'failed' });
 
     process.env.OUIJIT_UPDATE_FEED = feed.url;
     feed.offers = true;
@@ -410,33 +471,34 @@ describe('macOS update checks', () => {
     expect(await dialogs).toEqual(['Ouijit 1.0.0 test build 1 is ready to install']);
     expect(lastPrompt().detail).toBe(`From ${feed.url}. Restart to finish updating.`);
     expect(mockCheckForUpdates).toHaveBeenCalledTimes(asked + 1);
-    chatsDecided(true);
     await vi.waitFor(() => expect(mockQuitAndInstall).toHaveBeenCalled());
 
     publish('v1.1.0');
     await hourPasses();
-    expect(mockFetch).toHaveBeenCalledTimes(lookups);
+    expect(releaseLookups()).toBe(lookups);
   });
 
-  it('Check for Updates on a release shows the download as a toast and one restart prompt, which a second check shows again', async () => {
+  it('Check for Updates on a release says it is checking, then downloading which version, and only the restart is a dialog, which a second check shows again', async () => {
     await launch();
     publish('v1.1.0');
 
     const dialogs = await dialogsDuring(async () => {
       const check = checkForUpdatesNow(null);
       await vi.waitFor(() => expect(downloads).toEqual([zipOf('v1.1.0')]));
-      expect(mockTypedPush).toHaveBeenCalledWith('update-downloading');
+      expect(statuses()).toEqual([{ kind: 'checking' }, { kind: 'downloading', version: '1.1.0' }]);
+      expect(mockShowMessageBox).not.toHaveBeenCalled();
       downloadCompletes('1.1.0');
       await check;
     });
     expect(dialogs).toEqual(['Ouijit 1.1.0 is ready to install']);
+    expect(lastStatus()).toEqual({ kind: 'done' });
 
     expect(await dialogsDuring(() => checkForUpdatesNow(null))).toEqual(['Ouijit 1.1.0 is ready to install']);
     expect(mockCheckForUpdates).toHaveBeenCalledTimes(1);
     expect(mockQuitAndInstall).not.toHaveBeenCalled();
   });
 
-  it('Check for Updates ends in one dialog when Squirrel goes quiet, before or during the download', async () => {
+  it('Check for Updates says it could not check when Squirrel goes quiet, before or during the download, with no dialog', async () => {
     await launch();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     process.env.OUIJIT_UPDATE_FEED = 'http://127.0.0.1:9/feed';
@@ -447,19 +509,22 @@ describe('macOS update checks', () => {
       await vi.advanceTimersByTimeAsync(60_000);
       await check;
     });
-    expect(await silent).toEqual(["Couldn't check for updates"]);
+    expect(await silent).toEqual([]);
+    expect(lastStatus()).toEqual({ kind: 'failed' });
 
     mockCheckForUpdates.mockImplementation(() => updaterHandlers.get('update-available')?.());
     const stalled = dialogsDuring(async () => {
       const check = checkForUpdatesNow(null);
       await vi.advanceTimersByTimeAsync(60_000);
-      expect(mockShowMessageBox.mock.calls.length).toBe(1);
+      expect(lastStatus()).toMatchObject({ kind: 'downloading' });
       await vi.advanceTimersByTimeAsync(15 * 60_000);
       await check;
     });
-    expect(await stalled).toEqual(["Couldn't check for updates"]);
+    expect(await stalled).toEqual([]);
+    expect(lastStatus()).toEqual({ kind: 'failed' });
     expect(mockCheckForUpdates).toHaveBeenCalledTimes(2);
   });
+
   it('Check for Updates joining a download already under way waits for it, with the toast, and shows one prompt', async () => {
     publish('v1.1.0');
     await launch();
@@ -470,7 +535,7 @@ describe('macOS update checks', () => {
       const check = checkForUpdatesNow(null);
       await vi.advanceTimersByTimeAsync(5 * 60_000);
       expect(mockShowMessageBox).not.toHaveBeenCalled();
-      expect(mockTypedPush).toHaveBeenCalledWith('update-downloading');
+      expect(lastStatus()).toEqual({ kind: 'downloading', version: '1.1.0' });
       downloadCompletes('1.1.0');
       await check;
     });
@@ -478,19 +543,17 @@ describe('macOS update checks', () => {
     expect(mockCheckForUpdates).toHaveBeenCalledTimes(1);
   });
 
-  it('an install that fails after Restart says so once, and the next check downloads afresh', async () => {
+  it('an install that fails after Restart says so once, quietly, and the next check downloads afresh', async () => {
     publish('v1.1.0');
     await launch();
     await vi.waitFor(() => expect(downloads).toHaveLength(1));
     mockShowMessageBox.mockResolvedValue({ response: 0 });
     downloadCompletes('1.1.0');
-    await vi.waitFor(() => expect(mockShowMessageBox).toHaveBeenCalledTimes(1));
-    chatsDecided(true);
     await vi.waitFor(() => expect(mockQuitAndInstall).toHaveBeenCalled());
 
     updaterHandlers.get('error')?.(new Error('Could not read update request'));
-    await vi.waitFor(() => expect(lastPrompt().message).toBe("Couldn't install the update"));
-    expect(mockShowMessageBox).toHaveBeenCalledTimes(2);
+    expect(lastStatus()).toEqual({ kind: 'install-failed' });
+    expect(mockShowMessageBox).toHaveBeenCalledTimes(1);
 
     mockShowMessageBox.mockResolvedValue({ response: 1 });
     const dialogs = await dialogsDuring(async () => {
@@ -507,14 +570,16 @@ describe('macOS update checks', () => {
     publish('v1.1.0');
     await launch();
     await vi.waitFor(() => expect(downloads).toHaveLength(1));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    busy = [{ id: 'a', label: 'Stream audio' }];
     mockShowMessageBox.mockResolvedValue({ response: 0 });
     downloadCompletes('1.1.0');
-    await vi.waitFor(() => expect(mockShowMessageBox).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(lastStatus()).toEqual({ kind: 'restart-waiting', chats: 1 }));
     const warn = vi.spyOn(console, 'warn');
-    chatsFailed(new Error('ouid went away'));
-    await vi.waitFor(() =>
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('waiting for chats before restart failed')),
-    );
+    busyFails = true;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('waiting for chats before restart failed'));
+    expect(lastStatus()).toEqual({ kind: 'done' });
     expect(mockQuitAndInstall).not.toHaveBeenCalled();
   });
 
