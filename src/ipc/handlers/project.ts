@@ -11,6 +11,7 @@ import { cancelClone, listCloneJobs, retryClone, setCloneListeners, startClone }
 import { seedOnboardingTaskIfFirstProject } from '../../onboarding';
 import { openFileInEditor } from '../../editorLauncher';
 import { getActiveSessions } from '../../ptyManager';
+import { endProjectSessions } from '../../ouid/sessions';
 
 /** Projects with running terminal sessions; they refuse to be moved on disk. */
 function activeProjectPaths(): Set<string> {
@@ -21,6 +22,7 @@ async function removeProjectWithCleanup(folderPath: string): Promise<void> {
   invalidateAnalysis(folderPath);
   await clearProjectIcon(folderPath);
   await removeProject(folderPath);
+  await endProjectSessions((projectPath) => projectPath === folderPath);
 }
 
 export function registerProjectHandlers(): void {

@@ -765,6 +765,10 @@ export async function getAllProjects(): Promise<{ path: string; name: string; ad
   return pr.getAll().map((row) => ({ path: row.path, name: row.name, addedAt: row.added_at }));
 }
 
+export function isProjectRegistered(folderPath: string): boolean {
+  return !!repos().projectRepo.getByPath(folderPath);
+}
+
 export async function addProject(folderPath: string): Promise<void> {
   const name = path.basename(folderPath);
   const { projectRepo: pr } = repos();

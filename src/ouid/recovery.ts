@@ -12,7 +12,7 @@ import { storedNodes, storedRow } from '../chat/sessionStore';
 import { isChatAgentId } from '../chat/model';
 import { describeSession, sessionSubject, wakeFollower } from '../chat/wake';
 import { isHomeChat, resumeHomeChat } from '../chat/homeChat';
-import { deleteGlobalSetting, getGlobalSetting, getHook, getProjectSettings, getTaskByNumber } from '../db';
+import { deleteGlobalSetting, getGlobalSetting, getHook, getTaskByNumber } from '../db';
 import { generateId } from '../utils/ids';
 import { isProtected } from '../protectedPaths';
 import { pushRaw } from '../ipc/helpers';
@@ -31,6 +31,7 @@ import { hostEnv } from '../sessionEnv';
 import { getWrapperBinDir } from '../paths';
 import { taskHookVars } from '../utils/hookEnvVars';
 import { liveChatsAtLastStop, trackLiveChats } from './drain';
+import { endProjectSessions, projectGone } from './sessions';
 import {
   applyReport,
   chooseRecord,
@@ -68,6 +69,7 @@ export function recover(envLoaded: Promise<unknown>): { terminals: Promise<void>
   trackResumeReports();
   const terminals = (async () => {
     const lost = await reattachPtys();
+    await endProjectSessions(projectGone);
     const stable = await stableAppTerminals();
     if (lost.length || stable.length) await envLoaded;
     for (const record of [...lost, ...stable]) await restartTerminal(record);
@@ -254,8 +256,7 @@ export async function restartTerminal(record: TerminalRecord): Promise<boolean> 
   if (options.isRunner || options.askId) return (await forget(record, 'a runner'), false);
   const projectPath = options.projectPath || options.cwd;
   if (!isDir(projectPath) || !isDir(options.cwd)) return (await forget(record, 'its folder is gone'), false);
-  if (!(await getProjectSettings(projectPath).catch(() => null)))
-    return (await forget(record, 'its project is gone'), false);
+  if (projectGone(projectPath)) return (await forget(record, 'its project is gone'), false);
   if (options.taskId != null) {
     const task = await getTaskByNumber(projectPath, options.taskId);
     if (!task || task.status === 'done') return (await forget(record, 'its task is done'), false);
@@ -296,6 +297,7 @@ async function resumeChats(): Promise<void> {
   for (const { id, midTurn } of liveChatsAtLastStop()) {
     const row = storedRow(id);
     if (!row || row.trashed_at || !isChatAgentId(row.agent) || chatHost.isLive(id)) continue;
+    if (!isHomeChat(id) && projectGone(row.project_path)) continue;
     if (row.task_id != null) {
       const task = await getTaskByNumber(row.project_path, row.task_id);
       if (!task || task.status === 'done') continue;

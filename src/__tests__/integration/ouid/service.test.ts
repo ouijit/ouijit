@@ -1,3 +1,5 @@
+import Database from 'better-sqlite3';
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
@@ -25,6 +27,8 @@ describe('ouid', () => {
   test('keeps terminals, card layouts and chats across its own restarts and updates', async () => {
     ouid = await startOuid(userData, withClaude);
     let { connection } = ouid;
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    expect(await connection.invoke('add-project', [root])).toMatchObject({ success: true });
     const spawned = (await connection.invoke('pty:spawn', [{ cwd: root, projectPath: root, cols: 80, rows: 24 }])) as {
       ptyId: string;
     };
@@ -73,6 +77,16 @@ describe('ouid', () => {
     ouid = await startOuid(userData, withClaude);
     const kept = (await ouid.connection.invoke('pty:get-active-sessions', [])) as { ptyId: string }[];
     expect(kept.map((s) => s.ptyId)).toEqual([spawned.ptyId]);
+
+    // Its project removed while they ran on, by an ouid that left them running: they end when ouid starts.
+    await ouid.connection.invoke('ouid:stop-for-update', []);
+    expect(await ouid.exited).toBe(0);
+    const db = new Database(path.join(userData, 'ouijit.db'));
+    db.prepare('DELETE FROM projects WHERE path = ?').run(root);
+    db.close();
+    ouid = await startOuid(userData, withClaude);
+    expect(await ouid.connection.invoke('pty:get-active-sessions', [])).toEqual([]);
+    expect(await ouid.connection.invoke('chat:list-live', [])).toEqual([]);
   }, 60_000);
 
   test('one ouid serves a user data however many start at once, and a terminal for a machine it does not know is refused', async () => {

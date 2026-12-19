@@ -5,9 +5,18 @@ import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { startHookServer, stopHookServer } from '../../../hookServer';
 import { chatHost } from '../../../chat/host';
-import { _resetCacheForTesting } from '../../../db';
+import { _resetCacheForTesting, addProject } from '../../../db';
+import { invoke } from '../../../ipc/helpers';
+import { registerProjectHandlers } from '../../../ipc/handlers/project';
 import { recordHookStatus } from '../../../hookStatus';
-import { endAllPtys, getActiveSessionCount, reconnectPty, spawnPty, writeToPty } from '../../../ptyManager';
+import {
+  endAllPtys,
+  getActiveSessionCount,
+  isPtyActive,
+  reconnectPty,
+  spawnPty,
+  writeToPty,
+} from '../../../ptyManager';
 import { localSessions, stopLocalSessions } from '../../../ouid/sessions';
 import { loadCassettes, replayingSpawn } from '../chat/cassette';
 
@@ -23,6 +32,7 @@ beforeAll(async () => {
   process.env.PATH = `${bin}:${originalPath}`;
   process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'claude');
   chatHost._setOptionsForTesting({ spawnProcess: replayingSpawn(loadCassettes('claude-background')) });
+  registerProjectHandlers();
   await startHookServer();
 });
 
@@ -96,4 +106,27 @@ test('Stop All counts what runs here, then ends every terminal with what it star
   expect(getActiveSessionCount()).toBe(0);
   expect(chatHost.isLive('chat-stop-all')).toBe(false);
   expect(localSessions()).toMatchObject({ agents: 0, terminals: 0, working: 0, sessions: [] });
+}, 40_000);
+
+test('removing a project ends its terminals and chats, and leaves other projects running', async () => {
+  const [removed, kept] = ['removed', 'kept'].map((name) => {
+    const dir = path.join(tmp, name);
+    fs.mkdirSync(dir);
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    return dir;
+  });
+  for (const dir of [removed, kept]) await addProject(dir);
+  const terminals = await Promise.all([removed, kept].map((dir) => spawnPty({ cwd: dir, projectPath: dir })));
+  for (const [id, dir] of [
+    ['chat-removed', removed],
+    ['chat-kept', kept],
+  ])
+    await chatHost.start({ id, agent: 'claude', projectPath: dir, cwd: dir, taskId: 2 });
+
+  await invoke('remove-project', [removed]);
+
+  expect(terminals.map(({ ptyId }) => isPtyActive(ptyId!))).toEqual([false, true]);
+  expect([chatHost.isLive('chat-removed'), chatHost.isLive('chat-kept')]).toEqual([false, true]);
+  expect(localSessions().sessions.map((session) => session.projectPath)).toEqual([kept, kept]);
+  await stopLocalSessions();
 }, 40_000);

@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
@@ -69,9 +70,10 @@ describe('going back to a release from before ouid', () => {
     fs.mkdirSync(project, { recursive: true });
     const desktop = path.join(process.env.HOME!, 'Desktop', 'project');
     fs.mkdirSync(desktop, { recursive: true });
+    for (const dir of [project, desktop]) execFileSync('git', ['init', '-q'], { cwd: dir });
     ouid = await startOuid(userData);
-    await ouid.connection.invoke('add-project', [project]);
-    await ouid.connection.invoke('add-project', [desktop]);
+    for (const dir of [project, desktop])
+      expect(await ouid.connection.invoke('add-project', [dir])).toMatchObject({ success: true });
     await shutDown(ouid);
     const terminal = { projectPath: project, taskNumber: null, worktreePath: null, label: 'Server' };
     const db = new Database(path.join(userData, 'ouijit.db'));

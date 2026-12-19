@@ -5,6 +5,8 @@ import { chatHost } from '../chat/host';
 import { stillWorking } from '../chat/model';
 import { getHookStatus } from '../hookStatus';
 import { getLogger } from '../logger';
+import { isProjectRegistered } from '../db';
+import { homeChatDir } from '../chat/homeChatDir';
 import { getActiveSessions, getPtyPid, isPtyActive, killPty } from '../ptyManager';
 import { connectedMachines, remotePath } from './machines';
 import type { MachineSessions } from '../types';
@@ -55,6 +57,28 @@ export function localSessions(): MachineSessions {
     result.sessions.push({ ...item, working });
   }
   return result;
+}
+
+/** Whether a session in `projectPath` belongs to no project now. Chat's folder is never registered as one. */
+export function projectGone(projectPath: string): boolean {
+  const chat = homeChatDir();
+  if (projectPath === chat || projectPath.startsWith(`${chat}/`)) return false;
+  return !isProjectRegistered(projectPath);
+}
+
+/** End the terminals and chats on this machine whose project `matches`. */
+export async function endProjectSessions(matches: (projectPath: string) => boolean): Promise<void> {
+  const ptys = getActiveSessions().filter((session) => matches(session.projectPath));
+  const chats = cardChats().filter((info) => matches(info.projectPath));
+  if (!ptys.length && !chats.length) return;
+  sessionsLog.info('ending sessions of a removed project', { terminals: ptys.length, chats: chats.length });
+  for (const { ptyId } of ptys) killPty(ptyId);
+  await Promise.all(chats.map(({ id }) => endChat(id)));
+}
+
+async function endChat(id: string): Promise<void> {
+  await Promise.race([chatHost.stop(id), sleep(CHAT_CLOSE_MS)]);
+  if (chatHost.isLive(id)) chatHost.kill(id);
 }
 
 /** Every machine's sessions: this one's, then each connected machine's, as its own ouid counts them. */
@@ -138,12 +162,7 @@ export async function stopLocalSessions(): Promise<{ left: number }> {
   sessionsLog.info('stopping every session', { terminals: ptys.length, chats: cardChats().length });
 
   for (const ptyId of ptys) killPty(ptyId);
-  await Promise.all(
-    cardChats().map(async ({ id }) => {
-      await Promise.race([chatHost.stop(id), sleep(CHAT_CLOSE_MS)]);
-      if (chatHost.isLive(id)) chatHost.kill(id);
-    }),
-  );
+  await Promise.all(cardChats().map(({ id }) => endChat(id)));
 
   signal(tree.filter(alive), 'SIGTERM');
   for (let waited = 0; waited < TERM_GRACE_MS && tree.some(alive); waited += 200) await sleep(200);

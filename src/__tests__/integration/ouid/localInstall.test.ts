@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -75,6 +75,8 @@ describe('local ouid install', () => {
     expect(old.connection.hello.version).toBe('1.0.0');
     const project = path.join(root, 'project');
     fs.mkdirSync(project);
+    execFileSync('git', ['init', '-q'], { cwd: project });
+    expect(await old.connection.invoke('add-project', [project])).toMatchObject({ success: true });
     const spawned = (await old.connection.invoke('pty:spawn', [
       { cwd: project, projectPath: project, cols: 80, rows: 24 },
     ])) as {
