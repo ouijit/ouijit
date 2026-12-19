@@ -16,7 +16,7 @@ import {
   type RestorableEntry,
 } from './terminal/sessionRestore';
 import { Icon } from './terminal/Icon';
-import { ProjectTile } from './ProjectTile';
+import { ProjectAvatar } from './ProjectAvatar';
 import type { LastSessionSnapshot, Project, TaskStatus } from '../types';
 import { currentHomeChatTitle, useHomeChatStore } from '../stores/homeChatStore';
 
@@ -196,7 +196,7 @@ function ProjectGroup({
   return (
     <div className={isFirst ? '' : 'border-t border-separator'}>
       <div className="flex items-center gap-2 px-5 pt-2.5 pb-1">
-        <ProjectTile project={group.project} />
+        <ProjectAvatar project={group.project} />
         <span className="text-[11px] uppercase tracking-wider text-text-tertiary truncate">{group.project.name}</span>
       </div>
       <ul className="flex flex-col">

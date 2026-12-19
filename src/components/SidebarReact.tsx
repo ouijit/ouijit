@@ -3,7 +3,7 @@ import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type D
 import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useShallow } from 'zustand/react/shallow';
-import { ProjectTile } from './ProjectTile';
+import { ProjectAvatar } from './ProjectAvatar';
 import type { CloneJob, Project } from '../types';
 import { SANDBOX_LABELS } from '../types';
 import { loadProjectConfig, useProjectDataStore } from '../stores/projectDataStore';
@@ -697,7 +697,7 @@ function ProjectGroup({ project }: { project: Project }) {
         projectPath={project.path}
         onOpen={() => void openProject(project.path)}
         onOpenAll={() => showProject(project.path, ptyIds)}
-        icon={<ProjectTile project={project} />}
+        icon={<ProjectAvatar project={project} />}
         selected={openPage !== null}
         rowProps={listeners}
         onContextMenu={(e) => {
@@ -793,7 +793,7 @@ function CloneRow({ projectPath, onSelect }: { projectPath: string; onSelect: ()
       onClick={onSelect}
     >
       <span className="opacity-50">
-        <ProjectTile project={{ name: job.name }} />
+        <ProjectAvatar project={{ name: job.name }} />
       </span>
       <FadeLine className="flex-1 font-medium text-text-secondary">{job.name}</FadeLine>
       <span

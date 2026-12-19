@@ -32,7 +32,8 @@ function png(width: number, height: number, tag = ''): Buffer {
 const pngSize = (bytes: Buffer) => ({ width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) });
 
 // No Chromium decoder outside Electron. This one keeps nativeImage's contract:
-// an empty image for bytes it cannot decode, and crop/resize returning new images.
+// an empty image for bytes it cannot decode, crop/resize returning new images, and
+// four bytes a pixel from toBitmap. A tag containing "cutout" makes every pixel clear.
 vi.mock('electron', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('electron').catch(() => ({}));
   type Fake = { width: number; height: number; tag: string };
@@ -47,6 +48,8 @@ vi.mock('electron', async () => {
       ),
     resize: (s: { width: number; height: number }) => image(fake && { ...fake, width: s.width, height: s.height }),
     toPNG: () => (fake ? png(fake.width, fake.height, fake.tag) : Buffer.alloc(0)),
+    toBitmap: () =>
+      fake ? Buffer.alloc(fake.width * fake.height * 4, fake.tag.includes('cutout') ? 0 : 255) : Buffer.alloc(0),
   });
   return {
     ...actual,
@@ -140,14 +143,16 @@ describe("a project's image", () => {
     expect(icon && pngSize(icon)).toEqual({ width: 256, height: 256 });
     expect(icon?.toString()).toContain('wide@50,0');
     expect(set.iconColor).toBe('#123456');
+    expect(set.iconTransparent).toBe(false);
     expect((await projects())[beta].iconUrl).toBeUndefined();
 
     const tall = path.join(tmpDir, 'tall.png');
-    await fs.writeFile(tall, png(100, 400, 'tall'));
+    await fs.writeFile(tall, png(100, 400, 'cutout'));
     await ouijit('--project', alpha, 'project', 'icon', 'set', tall);
     const replaced = (await projects())[alpha];
     expect(replaced.iconUrl).not.toBe(set.iconUrl);
-    expect((await served(replaced.iconUrl))?.toString()).toContain('tall@0,150');
+    expect((await served(replaced.iconUrl))?.toString()).toContain('cutout@0,150');
+    expect(replaced.iconTransparent).toBe(true);
     expect(await served(set.iconUrl)).toBeNull();
 
     expect(await ouijit('--project', alpha, 'project', 'icon', 'clear')).toEqual({ success: true });

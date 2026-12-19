@@ -359,14 +359,6 @@ textarea,
   animation: onboarding-badge-check 280ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* `corner-shape` gives continuous curvature, which is why the radius is larger
-   than a circular-arc corner would need at this size. Chromium < 139 has no
-   `corner-shape` and falls back to a plain rounded rect. */
-.project-tile {
-  border-radius: 12px;
-  corner-shape: squircle;
-}
-
 /* ===================================
    Glass bevel — outer-edge bezel effect
    =================================== */

@@ -148,6 +148,28 @@ export function projectIconUrl(file: string): string {
   return `${SCHEME}://project/${file}`;
 }
 
+const transparentIcons = new Map<string, boolean>();
+
+/**
+ * Whether the stored icon is a shape on transparency rather than a full square, judged by its
+ * edge pixels. A file is named by its content's hash, so the answer is kept for good.
+ */
+export async function iconIsTransparent(file: string): Promise<boolean> {
+  const known = transparentIcons.get(file);
+  if (known !== undefined) return known;
+  const bytes = await fs.readFile(path.join(iconsDir(), file)).catch(() => null);
+  const image = bytes && nativeImage.createFromBuffer(bytes);
+  if (!image || image.isEmpty()) return false;
+  const { width, height } = image.getSize();
+  const pixels = image.toBitmap();
+  const seeThrough = (x: number, y: number) => pixels[(y * width + x) * 4 + 3] < 250;
+  let transparent = false;
+  for (let x = 0; x < width && !transparent; x++) transparent = seeThrough(x, 0) || seeThrough(x, height - 1);
+  for (let y = 0; y < height && !transparent; y++) transparent = seeThrough(0, y) || seeThrough(width - 1, y);
+  transparentIcons.set(file, transparent);
+  return transparent;
+}
+
 function noProject(projectPath: string): ProjectIconResult {
   return { success: false, problem: 'project', error: `No project at ${projectPath}` };
 }

@@ -140,7 +140,7 @@ function Leading({ item }: { item: PaletteItem }) {
   }
 
   if (item.kind === 'project' && item.project) {
-    return <ProjectAvatar project={item.project} className="project-tile w-4 h-4 text-[8px]" />;
+    return <ProjectAvatar project={item.project} />;
   }
 
   return (

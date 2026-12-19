@@ -94,7 +94,7 @@ export function ProjectIconSection({ projectPath }: { projectPath: string }) {
     : dragging
       ? 'Drop to use it as the icon.'
       : hasImage
-        ? 'Shown in place of the initials.'
+        ? 'Shown in place of the initial.'
         : 'A PNG or JPEG, cropped to a square.';
 
   return (
@@ -115,7 +115,7 @@ export function ProjectIconSection({ projectPath }: { projectPath: string }) {
         {dragging ? (
           <div className="w-12 h-12 shrink-0 rounded-md border border-dashed border-accent/70 bg-accent/[0.06]" />
         ) : (
-          <ProjectAvatar project={{ ...project, iconColor: color }} className="w-12 h-12 rounded-md text-base" />
+          <ProjectAvatar project={{ ...project, iconColor: color }} size={48} />
         )}
         <div className="flex-1 min-w-0">
           <div className="text-sm text-text-primary">Image</div>
@@ -154,7 +154,7 @@ export function ProjectIconSection({ projectPath }: { projectPath: string }) {
         >
           <div className="flex-1 min-w-0">
             <div className="text-sm text-text-primary">Color</div>
-            <div className="text-xs text-text-tertiary mt-0.5">Behind the initials.</div>
+            <div className="text-xs text-text-tertiary mt-0.5">Behind the initial.</div>
           </div>
           <div className="flex items-center gap-3 shrink-0">
             {isCustomColor && (

@@ -159,7 +159,7 @@ export function TitleBar() {
         )}
         {project && !onChat && !onSettings && (
           <div className="flex items-center gap-3 ml-1.5 min-w-0">
-            <ProjectAvatar project={project} className="w-8 h-8 rounded-md text-xs" />
+            <ProjectAvatar project={project} size={32} />
             <div className="flex flex-col gap-[2px] min-w-0">
               <span className="text-[15px] font-semibold text-text-primary leading-none tracking-tight truncate">
                 {project.name}

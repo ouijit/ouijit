@@ -579,6 +579,7 @@ export interface Project {
   /** Custom icon color override; when unset the color is generated from the name. */
   iconColor?: string;
   iconUrl?: string;
+  iconTransparent?: boolean;
 }
 
 /**
