@@ -91,13 +91,12 @@ async function expectInSync(page: Page, followed: string): Promise<void> {
           chats: same(window.chats, server.chats) || { server: server.chats, window: window.chats },
           following: same(window.following, server.following) || { server: server.following, window: window.following },
           missing: server.sessions.filter((id) => !window.sessions.includes(id)),
+          serverSessions: server.sessions.length >= 3 || server.sessions,
         };
       },
       { timeout: 30_000 },
     )
-    .toEqual({ chats: true, following: true, missing: [] });
-  const both = await sides(page);
-  expect(both.server.sessions.length, JSON.stringify(both)).toBeGreaterThanOrEqual(3);
+    .toEqual({ chats: true, following: true, missing: [], serverSessions: true });
   await page.evaluate(() => (window as unknown as E2EWindow).__appStore.getState().select({ kind: 'chat' }));
   await expect(page.getByLabel('Following')).toContainText(followed, { timeout: 30_000 });
   expect(await errorToasts(page)).toEqual([]);
