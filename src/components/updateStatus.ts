@@ -1,12 +1,17 @@
 import { useProjectStore } from '../stores/projectStore';
 import type { UpdateStatus } from '../types';
 
+const cancel = { actionLabel: 'Cancel', onAction: () => void window.api.cancelUpdate() };
+
 function toastFor(status: UpdateStatus): Parameters<ReturnType<typeof useProjectStore.getState>['addToast']> | null {
   switch (status.kind) {
     case 'checking':
       return ['Checking for updates…', { persistent: true }];
     case 'downloading':
-      return [status.version ? `Downloading ${status.version}…` : 'Downloading the update…', { persistent: true }];
+      return [
+        status.version ? `Downloading ${status.version}…` : 'Downloading the update…',
+        { persistent: true, ...cancel },
+      ];
     case 'up-to-date':
       return ["You're up to date"];
     case 'failed':
@@ -16,7 +21,7 @@ function toastFor(status: UpdateStatus): Parameters<ReturnType<typeof useProject
     case 'restart-waiting':
       return [
         status.chats === 1 ? 'Restarting when the chat finishes' : `Restarting when ${status.chats} chats finish`,
-        { persistent: true, actionLabel: 'Cancel', onAction: () => void window.api.cancelUpdateRestart() },
+        { persistent: true, ...cancel },
       ];
     case 'done':
       return null;

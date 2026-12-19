@@ -157,7 +157,7 @@ function settleSquirrel(outcome: Outcome): void {
  * running app takes it without a restart. Only a loopback address is taken:
  * whatever serves it already runs as this user, Squirrel installs only an app
  * signed to the running one's designated requirement, and nothing installs
- * before the user picks Restart in a prompt that names the feed.
+ * before the user picks Update in a prompt that names the feed.
  *
  * While one is set, releases are not looked up at all and the hourly check
  * asks nothing: the feed offers its build whatever is installed, so only
@@ -238,7 +238,8 @@ function installFailed(error: Error): void {
 let restartWait: AbortController | null = null;
 const POLL_MS = 1000;
 
-export function cancelRestartWait(): void {
+export function cancelUpdate(): void {
+  pendingInstall = null;
   restartWait?.abort();
   restartWait = null;
   report({ kind: 'done' });
@@ -269,7 +270,7 @@ async function restartWhenDone(count: number): Promise<void> {
     updaterLog.warn('waiting for chats before restart failed', {
       error: error instanceof Error ? error.message : String(error),
     });
-    if (restartWait === wait) cancelRestartWait();
+    if (restartWait === wait) cancelUpdate();
     return;
   }
   restartWait = null;
@@ -300,7 +301,7 @@ async function promptRestart(version: string | null, show: Show = showAlone): Pr
       if (response === 0) {
         restartWait?.abort();
         await restartNow([]);
-      } else if (restartWait) cancelRestartWait();
+      } else if (restartWait) cancelUpdate();
       return;
     }
     const working =
@@ -318,7 +319,7 @@ async function promptRestart(version: string | null, show: Show = showAlone): Pr
     else if (response === 1) {
       restartWait?.abort();
       await restartNow(busy);
-    } else if (restartWait) cancelRestartWait();
+    } else if (restartWait) cancelUpdate();
   } catch (error) {
     updaterLog.warn('restart prompt failed', { error: error instanceof Error ? error.message : String(error) });
   }
@@ -346,7 +347,7 @@ function answer(ask: () => Promise<Outcome>, window: BrowserWindow | null, versi
     };
     arm(ANSWER_MS);
     waiting = {
-      toast: () => report({ kind: 'downloading', version }, window),
+      toast: () => pendingInstall && report({ kind: 'downloading', version }, window),
       extend: () => arm(DOWNLOAD_MS),
     };
     const outcome = ask();
@@ -365,13 +366,56 @@ function answer(ask: () => Promise<Outcome>, window: BrowserWindow | null, versi
 let checkRunning: Promise<void> | null = null;
 
 /**
- * Check for Updates…: a toast says at once what it is doing and what came of
- * it, and only an update ready to install asks anything. A second click while
- * one runs joins it.
+ * Check for Updates…: an update found is offered at once, and everything after
+ * the answer is a toast. A second click while one runs joins it.
  */
 export function checkForUpdatesNow(window: BrowserWindow | null): Promise<void> {
   checkRunning ??= checkOnce(window).finally(() => (checkRunning = null));
   return checkRunning;
+}
+
+type Install = 'when-done' | 'now';
+let pendingInstall: Install | null = null;
+
+async function offerUpdate(version: string | null, show: Show, feed: string | null): Promise<Install | null> {
+  const busy = await hooks.busyChats().catch(() => []);
+  const lines = [`You have ${app.getVersion()}.${feed ? ` From ${feed}.` : ''}`];
+  if (busy.length === 1) lines.push(`“${busy[0].label}” is still working. Ouijit can update once it finishes.`);
+  else if (busy.length > 1) lines.push(`${busy.length} chats are still working. Ouijit can update once they finish.`);
+  const buttons = busy.length ? ['Update When Done', 'Update Now', 'Later'] : ['Update', 'Later'];
+  const { response } = await show({
+    message: version ? `Ouijit ${version} is available` : 'A new version of Ouijit is available',
+    detail: lines.join('\n\n'),
+    buttons,
+    defaultId: 0,
+    cancelId: buttons.length - 1,
+  });
+  if (response === 0) return 'when-done';
+  if (busy.length && response === 1) return 'now';
+  return null;
+}
+
+async function installAs(choice: Install): Promise<void> {
+  const busy = await hooks.busyChats().catch(() => []);
+  restartWait?.abort();
+  if (busy.length && choice === 'when-done') return void restartWhenDone(busy.length);
+  report({ kind: 'done' });
+  await restartNow(busy);
+}
+
+type FeedOffer = { kind: 'offer'; version: string | null } | { kind: 'none' } | { kind: 'error' };
+
+/** What a test feed offers, by the name it gives its build ("1.14.0-beta.9 test build …"). */
+async function feedOffer(feed: string): Promise<FeedOffer> {
+  try {
+    const response = await net.fetch(feed, { headers: { Accept: 'application/json' } });
+    if (response.status === 204) return { kind: 'none' };
+    if (response.status !== 200) return { kind: 'error' };
+    const { name } = (await response.json().catch(() => ({}))) as { name?: string };
+    return { kind: 'offer', version: name?.split(/\s/)[0] || null };
+  } catch {
+    return { kind: 'error' };
+  }
 }
 
 async function checkOnce(window: BrowserWindow | null): Promise<void> {
@@ -385,13 +429,22 @@ async function checkOnce(window: BrowserWindow | null): Promise<void> {
   const upToDate = () => report({ kind: 'up-to-date' }, window);
   const couldNotCheck = () => report({ kind: 'failed' }, window);
 
-  let outcome: Outcome;
   const feed = macUpdaterReady ? await localFeed() : null;
-  if (!feed && downloaded) return promptRestart(downloaded.version, show);
+  if (!feed && downloaded) {
+    const choice = await offerUpdate(downloaded.version, show, null);
+    if (choice) await installAs(choice);
+    return;
+  }
+
   report({ kind: 'checking' }, window);
+  let version: string | null;
+  let ask: () => Promise<Outcome>;
   if (feed) {
-    updaterLog.info('asking Squirrel for an update from a local feed', { feed });
-    outcome = await answer(() => askSquirrel(feed, true), window, await feedVersion(feed));
+    const offer = await feedOffer(feed);
+    if (offer.kind === 'none') return upToDate();
+    if (offer.kind === 'error') return couldNotCheck();
+    version = offer.version;
+    ask = () => askSquirrel(feed, true);
   } else {
     const releases = await fetchReleases();
     const latest = releases?.[0];
@@ -400,7 +453,6 @@ async function checkOnce(window: BrowserWindow | null): Promise<void> {
     if (!macUpdaterReady || !latest.zip) {
       report({ kind: 'done' }, window);
       const { response } = await show({
-        type: 'info',
         message: `Ouijit ${latest.version} is available`,
         detail: `You have ${current}.`,
         buttons: ['Download', 'Later'],
@@ -410,27 +462,25 @@ async function checkOnce(window: BrowserWindow | null): Promise<void> {
       if (response === 0) await shell.openExternal(latest.url);
       return;
     }
-    requestedVersion = latest.version;
-    const feedUrl = await releaseFeed(latest);
-    outcome = await answer(() => askSquirrel(feedUrl), window, latest.version);
+    version = latest.version;
+    ask = async () => {
+      requestedVersion = latest.version;
+      return askSquirrel(await releaseFeed(latest));
+    };
   }
 
+  report({ kind: 'done' }, window);
+  const choice = await offerUpdate(version, show, feed);
+  if (!choice) return;
+  pendingInstall = choice;
+  updaterLog.info('downloading an update the user asked for', { version, feed });
+  const outcome = await answer(ask, window, version);
+  const chosen = pendingInstall;
+  pendingInstall = null;
   if (outcome.kind === 'none') return upToDate();
   if (outcome.kind !== 'downloaded') return couldNotCheck();
-  report({ kind: 'done' }, window);
-  return promptRestart(outcome.version, show);
-}
-
-/** The version a test feed offers, from the name it gives its build ("1.14.0-beta.9 test build …"). */
-async function feedVersion(feed: string): Promise<string | null> {
-  try {
-    const response = await net.fetch(feed, { headers: { Accept: 'application/json' } });
-    if (response.status !== 200) return null;
-    const { name } = (await response.json()) as { name?: string };
-    return name?.split(/\s/)[0] || null;
-  } catch {
-    return null;
-  }
+  if (chosen) await installAs(chosen);
+  else report({ kind: 'done' }, window);
 }
 
 function listenToSquirrel(): void {
@@ -575,6 +625,7 @@ export function _resetForTesting(): void {
   installing = false;
   waiting = null;
   checkRunning = null;
+  pendingInstall = null;
   answerDialogs = null;
   hooks = NO_HOOKS;
   restartWait?.abort();

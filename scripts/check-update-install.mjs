@@ -145,7 +145,7 @@ async function update(zip) {
       now.CFBundleShortVersionString !== to.CFBundleShortVersionString &&
       `the bundle is ${now.CFBundleShortVersionString}, not ${to.CFBundleShortVersionString}`,
     throughCheck &&
-      (prompts.length !== 1 || !prompts[0].includes('is ready to install')) &&
+      (prompts.length !== 1 || !prompts[0].includes('is available')) &&
       `Check for Updates showed ${prompts.length} dialogs:\n${prompts.join('\n')}`,
     /posix_spawn:|Could not launch/.test(log) &&
       `ShipIt could not relaunch:\n${log

@@ -9,7 +9,7 @@ import started from 'electron-squirrel-startup';
 import log from './log';
 import { setLogger, type Logger } from './logger';
 import { getOuidDir, getOuidSocketPath, setUserDataPath } from './paths';
-import { initUpdater, cleanupUpdater, checkForUpdatesNow, installTestUpdate, cancelRestartWait } from './updater';
+import { initUpdater, cleanupUpdater, checkForUpdatesNow, installTestUpdate, cancelUpdate } from './updater';
 import { chatsHoldingRestart } from './restartWait';
 import { hasFullDiskAccess, privacySettingsUrl } from './fullDiskAccess';
 import { QUIT_SHEET_KEY, startSessionMenus, totals } from './sessionMenus';
@@ -189,7 +189,7 @@ function repoRoot(from: string): string | undefined {
 const APP_CHANNELS = new Set<keyof IpcInvokeContract>([
   'window:zoom',
   'window:is-fullscreen',
-  'update:cancel-restart',
+  'update:cancel',
   'app:ouid-ready',
   'open-project',
   'open-in-finder',
@@ -643,7 +643,7 @@ function startApp(): void {
       if (mainWindow) zoomWindow(mainWindow, direction);
     });
     appHandle('window:is-fullscreen', () => mainWindow?.isFullScreen() ?? false);
-    appHandle('update:cancel-restart', () => cancelRestartWait());
+    appHandle('update:cancel', () => cancelUpdate());
     appHandle('app:ouid-ready', () => ouidReady);
     appHandle('file-access:status', async () => ({
       app: hasFullDiskAccess(),

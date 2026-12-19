@@ -823,7 +823,7 @@ export interface ElectronAPI {
   /** Listen for what a check for updates is doing, and a restart waiting on chats (macOS) */
   onUpdateStatus(callback: (status: UpdateStatus) => void): () => void;
   /** Stop a restart waiting on chats to finish. */
-  cancelUpdateRestart(): Promise<void>;
+  cancelUpdate(): Promise<void>;
   /** Listen for a spawned shell that has no integration provider (fish/zsh/bash are integrated) */
   onShellUnsupported(callback: (info: { shell: string }) => void): () => void;
   /** Listen for a sandbox launcher that exited non-zero before starting the shell */
