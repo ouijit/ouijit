@@ -53,6 +53,8 @@ const config: ForgeConfig = {
     // Disabled ASAR because native modules don't load reliably from archives.
     // Node's native module loader expects .node files on the real filesystem.
     asar: false,
+    // The Vite plugin's own filter keeps every path starting with `/.vite`, which takes `.vite-e2e` along.
+    ignore: (file: string) => !!file && file !== '/.vite' && !file.startsWith('/.vite/'),
     icon: './src/assets/icons/icon',
     extendInfo: {
       NSMicrophoneUsageDescription: 'Allows programs run in Ouijit terminals to use the microphone.',
