@@ -1,9 +1,12 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Profiler } from 'react';
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { Sidebar } from '../../components/SidebarReact';
 import { MainView } from '../../components/MainView';
 import { reconnectOrphanedSessions } from '../../components/terminal/terminalActions';
+import { reconnectChatSessions } from '../../components/chat/chatActions';
+import { useChatStore } from '../../stores/chatStore';
+import { NO_CAPABILITIES, type CardSession, type ChatSnapshot } from '../../chat/model';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
 import { useAppStore } from '../../stores/appStore';
 import { useCanvasStore } from '../../stores/canvasStore';
@@ -24,7 +27,8 @@ vi.mock('../../components/terminal/terminalReact', async (importActual) => {
     worktreePath?: string;
     worktreeBranch?: string;
     status: string;
-    surface = 'terminal';
+    surface: string;
+    chatAgent?: string;
     xterm = { cols: 80, rows: 24, focus() {} };
     panels = [];
     activePanelId = null;
@@ -44,6 +48,16 @@ vi.mock('../../components/terminal/terminalReact', async (importActual) => {
       this.worktreePath = opts.worktreePath as string | undefined;
       this.worktreeBranch = opts.worktreeBranch as string | undefined;
       this.status = (opts.initialStatus as string) ?? 'ready';
+      this.surface = (opts.surface as string) ?? 'terminal';
+      this.chatAgent = opts.chatAgent as string | undefined;
+      if (this.ptyId === 'chat-broken') throw new Error('cannot draw it');
+    }
+    bindChat(id: string) {
+      this.ptyId = id;
+      terminalInstances.set(id, this);
+    }
+    setAgentStatus(status: string) {
+      this.status = status;
     }
     openTerminal() {}
     replayBuffer() {}
@@ -214,6 +228,87 @@ describe('reconnecting to the sessions ouid kept', () => {
       expect(run.api.get('pty.reconnect')).toBe(n + 1);
       expect(run.api.get('getGitFileStatus') ?? 0).toBeLessThanOrEqual(run.onScreen);
       expect(run.unseenCommits).toBe(0);
+    }
+    expect(large.reconnectCommits).toBeLessThanOrEqual(small.reconnectCommits);
+  });
+
+  test('chats: two calls whatever their number, no agent started or waited on, only the shown transcript read, last focused first, one that fails left out, and renders that do not grow with it', async () => {
+    const reconnectChats = async (n: number) => {
+      terminalInstances.clear();
+      useTerminalStore.setState(useTerminalStore.getInitialState(), true);
+      useChatStore.setState({ sessions: {}, cardChats: {} });
+      useAppStore.getState().select({ kind: 'none' });
+      const cards: Record<string, CardState> = {};
+      const chats: CardSession[] = [...Array.from({ length: n }, (_, i) => `chat-${i}`), 'chat-broken'].map((id, i) => {
+        cards[id] = { chat: true, focusedAt: n - i } as CardState;
+        return {
+          live: i % 2 === 0,
+          info: {
+            id,
+            role: 'card',
+            label: `Chat ${i}`,
+            agent: 'claude',
+            agentSessionId: null,
+            projectPath: i % 2 ? OTHER : PROJECT,
+            cwd: PROJECT,
+            worktreePath: null,
+            sandbox: null,
+            taskId: null,
+            status: i % 2 === 0 ? 'idle' : 'exited',
+            capabilities: NO_CAPABILITIES,
+            models: [],
+            efforts: [],
+            modes: [],
+            commands: [],
+          },
+        };
+      });
+      vi.mocked(window.api.chat.listCards).mockResolvedValue(chats);
+      vi.mocked(window.api.cards.states).mockResolvedValue(cards);
+      // An agent that never comes up.
+      vi.mocked(window.api.chat.start).mockReturnValue(new Promise(() => {}));
+      vi.mocked(window.api.chat.snapshot).mockImplementation(async (id) => {
+        const info = chats.find((chat) => chat.info.id === id)!.info;
+        const said = { id: 'said', parentId: null, createdAt: 1, kind: 'assistant_message', status: 'completed' };
+        return { info, nodes: [{ ...said, text: `Said in ${id}` }], seq: 1 } as ChatSnapshot;
+      });
+
+      let commits = 0;
+      const view = render(
+        <Profiler id="app" onRender={() => commits++}>
+          <Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />
+          <MainView />
+        </Profiler>,
+      );
+      await settle();
+      const api = countApiCalls();
+      const before = commits;
+      await reconnectChatSessions();
+      await settle();
+      const reconnectCommits = commits - before;
+      const reconnectedInOrder = useTerminalStore.getState().order;
+      const readBeforeShown = api.get('chat.snapshot') ?? 0;
+
+      const front = useTerminalStore.getState().displayStates[reconnectedInOrder[0]];
+      useAppStore.getState().select({ kind: 'terminal', stack: stackOf(front), projectPath: front.projectPath });
+      await screen.findByText('Said in chat-0');
+      const read = vi.mocked(window.api.chat.snapshot).mock.calls.map(([id]) => id);
+      view.unmount();
+      return { api: new Map(api), reconnectCommits, reconnectedInOrder, readBeforeShown, read };
+    };
+
+    const small = await reconnectChats(10);
+    const large = await reconnectChats(50);
+    for (const [run, n] of [
+      [small, 10],
+      [large, 50],
+    ] as const) {
+      expect(run.reconnectedInOrder).toEqual(Array.from({ length: n }, (_, i) => `chat-${i}`));
+      expect(run.api.get('chat.listCards')).toBe(1);
+      expect(run.api.get('cards.states')).toBe(1);
+      expect(run.api.get('chat.start')).toBeUndefined();
+      expect(run.readBeforeShown).toBe(0);
+      expect(new Set(run.read)).toEqual(new Set(['chat-0']));
     }
     expect(large.reconnectCommits).toBeLessThanOrEqual(small.reconnectCommits);
   });

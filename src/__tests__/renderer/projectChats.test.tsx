@@ -31,6 +31,7 @@ vi.mock('../../components/terminal/terminalReact', async () => {
     label: string;
     taskId: number | null;
     surface: string;
+    chatAgent: string | null;
     panels = [];
     activePanelId = null;
     panelFullWidth = true;
@@ -45,6 +46,11 @@ vi.mock('../../components/terminal/terminalReact', async () => {
       this.label = opts.label as string;
       this.taskId = (opts.taskId as number | null) ?? null;
       this.surface = (opts.surface as string) ?? 'terminal';
+      this.chatAgent = (opts.chatAgent as string) ?? null;
+    }
+    displayState() {
+      const { label, taskId, surface, tags, panels, activePanelId, panelFullWidth, diffPanelOpen } = this;
+      return { label, taskId, surface, tags, panels, activePanelId, panelFullWidth, diffPanelOpen };
     }
     getViewportElement = () => document.createElement('div');
     getActivePanel = () => null;
@@ -123,6 +129,9 @@ function fakeHost() {
   const snapshot = (): ChatSnapshot => ({ ...stored, info: { ...info, status: state.live ? 'idle' : 'exited' } });
   vi.mocked(window.api.chat.snapshot).mockImplementation(async (id) =>
     id === ID && !state.trashed ? snapshot() : null,
+  );
+  vi.mocked(window.api.chat.listCards).mockImplementation(async () =>
+    state.trashed ? [] : [{ info: snapshot().info, live: state.live }],
   );
   vi.mocked(window.api.chat.start).mockImplementation(async (options: ChatStartOptions) => {
     if (options.id !== ID) throw new Error('unknown session');

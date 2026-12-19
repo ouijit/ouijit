@@ -502,6 +502,8 @@ export interface IpcInvokeContract {
   'chat:snapshot': { args: [id: string]; return: ChatSnapshot | null };
   /** Sessions running in the main process, for a reloaded window to put their cards back. */
   'chat:list-live': { args: []; return: ChatSessionInfo[] };
+  /** Every running chat but Chat's, and the stored ones of chat cards; no transcripts. */
+  'chat:list-cards': { args: []; return: import('../chat/model').CardSession[] };
   'chat:since': { args: [id: string, seq: number]; return: SequencedChatEvent[] | null };
   'chat:latest-for-task': { args: [projectPath: string, taskId: number]; return: ChatSnapshot | null };
   'chat:card-chats': { args: [projectPath: string]; return: CardChatSummary[] };

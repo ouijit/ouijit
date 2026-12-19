@@ -29,7 +29,9 @@ import { koffiFor, localTarget, nodeFor, nonoFor, parseTarget, targetName, type 
 import type { ServeOptions } from './server';
 import type { ChatAgentId } from '../agents/model';
 import type { FollowerNews } from '../chat/preferences';
+import type { CardSession, ChatSessionInfo, ChatSnapshot } from '../chat/model';
 import type {
+  CardState,
   ForwardedAnswer,
   ForwardedCall,
   MachineAdding,
@@ -51,6 +53,7 @@ const MERGED = new Set([
   'refresh-projects',
   'pty:get-active-sessions',
   'chat:list-live',
+  'chat:list-cards',
   'card:states',
   'decisions:list',
   'clone:list',
@@ -1569,6 +1572,22 @@ async function reorderEach(paths: string[]): Promise<{ success: boolean }> {
   return { success: done.every((answer) => answer.success) };
 }
 
+/** `chat:list-cards` from an ouid that predates it, put together from the calls it has. */
+async function cardSessionsOfOlder(machine: Machine): Promise<CardSession[]> {
+  const live = (await remoteCall(machine, 'chat:list-live', [])) as ChatSessionInfo[];
+  const cards = (await remoteCall(machine, 'card:states', [])) as Record<string, CardState>;
+  const running = new Set(live.map((info) => info.id));
+  const stopped = await Promise.all(
+    Object.entries(cards)
+      .filter(([id, card]) => card.chat && !running.has(id))
+      .map(([id]) => (remoteCall(machine, 'chat:snapshot', [id]) as Promise<ChatSnapshot | null>).catch(() => null)),
+  );
+  return [
+    ...live.filter((info) => info.role !== 'home').map((info) => ({ info, live: true })),
+    ...stopped.flatMap((snapshot) => (snapshot ? [{ info: snapshot.info, live: false }] : [])),
+  ];
+}
+
 function merge(local: unknown, remote: unknown): unknown {
   if (Array.isArray(local) && Array.isArray(remote)) return [...local, ...remote];
   if (local && remote && typeof local === 'object' && typeof remote === 'object') return { ...local, ...remote };
@@ -1614,7 +1633,9 @@ export async function routeCall(channel: string, args: unknown[]): Promise<unkno
       continue;
     }
     try {
-      const answer = await remoteCall(remote, channel, args);
+      const answer = await (channel === 'chat:list-cards' && !remote.connection.hello.invoke.includes(channel)
+        ? cardSessionsOfOlder(remote)
+        : remoteCall(remote, channel, args));
       if (PROJECT_LISTS.has(channel)) await rememberProjects(remote, answer);
       merged = merge(merged, answer);
     } catch (error) {
