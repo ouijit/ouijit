@@ -142,11 +142,9 @@ describe('updating a managed Linux install', () => {
       pointCurrentAt('1.1.0');
       fs.mkdirSync(path.join(root, 'versions', '.install-abc123'));
       // An app still open on 0.8.0: its executable lives in that version's directory.
-      fs.copyFileSync(
-        execFileSync('sh', ['-c', 'command -v sleep']).toString().trim(),
-        path.join(root, 'versions', '0.8.0', 'ouijit'),
-      );
-      sleeper = spawn(path.join(root, 'versions', '0.8.0', 'ouijit'), ['30']);
+      const openApp = path.join(root, 'versions', '0.8.0', 'ouijit');
+      fs.copyFileSync(process.execPath, openApp);
+      sleeper = spawn(openApp, ['-e', 'setTimeout(() => {}, 30_000)']);
       await new Promise((resolve) => setTimeout(resolve, 100));
 
       publish('1.2.0');

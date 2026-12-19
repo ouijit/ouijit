@@ -20,7 +20,7 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { semverGt } from './utils/semver';
 
-export const INSTALL_SCRIPT = 'curl -fsSL https://ouijit.dev/install.sh | sh';
+export const INSTALL_SCRIPT = 'curl -fsSL https://ouijit.com/install.sh | sh';
 export const RELEASES_PAGE = 'https://github.com/ouijit/ouijit/releases/latest';
 
 export interface ReleaseSource {
