@@ -103,15 +103,21 @@ async function github(url: string, init?: RequestInit) {
  * Electron's autoUpdater emits. The download finishing is left to each test.
  */
 const downloads: string[] = [];
+/** A check a test leaves unanswered must not land in the next one. */
+let currentTest = 0;
 function squirrelChecks() {
   const { url } = vi.mocked(autoUpdater.setFeedURL).mock.calls.at(-1)![0];
+  const test = currentTest;
   void fetch(url, { headers: { Accept: 'application/json' } }).then(
     async (response) => {
+      if (test !== currentTest) return;
       if (response.status !== 200) return updaterHandlers.get('update-not-available')?.();
-      downloads.push(((await response.json()) as { url: string }).url);
+      const { url: zip } = (await response.json()) as { url: string };
+      if (test !== currentTest) return;
+      downloads.push(zip);
       updaterHandlers.get('update-available')?.();
     },
-    (error: Error) => updaterHandlers.get('error')?.(error),
+    (error: Error) => test === currentTest && updaterHandlers.get('error')?.(error),
   );
 }
 
@@ -119,6 +125,7 @@ const zipOf = (tag: string) =>
   `https://github.com/ouijit/ouijit/releases/download/${tag}/ouijit-darwin-${process.arch}.zip`;
 
 beforeEach(() => {
+  currentTest++;
   vi.clearAllMocks();
   releases = [];
   downloads.length = 0;
