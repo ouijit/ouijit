@@ -1,0 +1,99 @@
+@import '../../../src/tailwind.css';
+@source '.';
+
+html,
+body {
+  overflow: auto;
+}
+
+body {
+  background: #e9e9ec;
+  min-height: 100vh;
+}
+
+.mock-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  align-items: center;
+  padding: 7px 14px;
+  background: #f3f3f3;
+  border-bottom: 1px solid #d4d4d4;
+  color: #222;
+  font: 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.mock-toolbar fieldset {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.mock-toolbar legend {
+  float: left;
+  margin-right: 4px;
+  color: #666;
+}
+
+.mock-toolbar label {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.mock-stage {
+  display: flex;
+  justify-content: center;
+  padding: 28px 28px 48px;
+}
+
+.app-window {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-background);
+  border: 1px solid var(--color-bezel-panel);
+  border-radius: 18px;
+  box-shadow: 0 30px 90px -30px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  color: var(--color-text-primary);
+}
+
+.app-window-lights {
+  position: absolute;
+  top: 27px;
+  left: 16px;
+  z-index: 400;
+  display: flex;
+  gap: 9px;
+}
+
+.app-window-lights span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+
+
+/* 3D bubble material: lit from above. Dark mode gets a lighter, warmer surface so it doesn't sink. */
+:root {
+  --b3-border: #2f2c29;
+  --b3-top: #8f8a84;
+  --b3-bot: #5a5651;
+  --b3-sheen: 0.14;
+  --b3-drop: 0.55;
+}
+[data-theme='light'] {
+  --b3-border: #b3aea8;
+  --b3-top: #ffffff;
+  --b3-bot: #e4e2df;
+  --b3-sheen: 0.6;
+  --b3-drop: 0.22;
+}
