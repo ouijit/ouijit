@@ -3,7 +3,6 @@ import { Icon } from '../../../src/components/terminal/Icon';
 import { StatusGlyph } from '../../../src/components/terminal/StatusDot';
 import { StageGlyph, TodoStackGlyph } from '../../../src/components/sidebar/StageIcon';
 import { ProjectTile } from '../../../src/components/ProjectTile';
-import { ProjectAvatar } from '../../../src/components/ProjectAvatar';
 import { FadeLine } from '../../../src/components/ui/FadeLine';
 import { MenuDivider, MenuItem, MenuPopover } from '../../../src/components/ui/Menu';
 import { SettingsTrigger } from '../../../src/components/ui/SettingsTrigger';
@@ -12,7 +11,9 @@ import {
   MACHINES,
   PROJECTS,
   SHOWN,
+  followerOf,
   isRemote,
+  itemById,
   needsYou,
   termsOf,
   type HomeChat,
@@ -21,8 +22,14 @@ import {
   type Term,
 } from './data';
 
-export type Variant = 'today' | 'A' | 'B' | 'C';
-export type View = 'project' | 'machine' | 'tag' | 'inbox' | 'tasks';
+/**
+ * Where Chat's conversations go. 1: open ones above the view. 2: a Chats view
+ * nests what each follows. 3: one Chat row, and a mark on the tasks it follows.
+ * 4: each open conversation above the view, with the tasks it follows under it
+ * and out of their projects.
+ */
+export type Variant = 'today' | '1' | '2' | '3' | '4';
+export type View = 'project' | 'machine' | 'tag' | 'chats' | 'inbox' | 'tasks';
 
 // Copied from src/components/sidebar/SidebarRows.tsx and SidebarReact.tsx.
 const ROW =
@@ -35,13 +42,11 @@ const ARROW =
   'w-8 h-9 flex items-center justify-center rounded-[10px] transition-colors duration-150 [&>svg]:w-[18px] [&>svg]:h-[18px] text-text-secondary hover:bg-background-secondary hover:text-text-primary';
 const HEADER_BUTTON =
   'w-9 h-9 flex items-center justify-center rounded-[10px] text-text-secondary transition-colors duration-150 hover:bg-background-secondary hover:text-text-primary [&>svg]:w-5 [&>svg]:h-5';
-const ROW_BUTTON =
-  'w-6 h-6 flex items-center justify-center rounded-md transition-colors duration-100 text-text-secondary hover:text-text-primary hover:bg-ink/10';
-
 const VIEW_LABELS: Record<View, string> = {
   project: 'Projects',
   machine: 'Machines',
   tag: 'Tags',
+  chats: 'Chats',
   inbox: 'Inbox',
   tasks: 'Tasks',
 };
@@ -113,6 +118,11 @@ function urgent(terms: Term[]): Term | undefined {
   );
 }
 
+function FollowMark({ item, ctx }: { item: Item; ctx: Ctx }) {
+  if (ctx.variant !== '3' || ctx.view === 'inbox' || !followerOf(item.id)) return null;
+  return <Icon name="chat-circle" className="w-3 h-3 text-text-tertiary" />;
+}
+
 function ItemRows({ item, ctx, detail }: { item: Item; ctx: Ctx; detail?: string }) {
   const tasksOnly = ctx.view === 'tasks' || ctx.view === 'inbox';
   if (item.kind === 'loose') {
@@ -143,14 +153,26 @@ function ItemRows({ item, ctx, detail }: { item: Item; ctx: Ctx; detail?: string
         unread={anyUnread}
         selected={shown}
         detail={detail}
-        trailing={<Status term={t} ctx={ctx} />}
+        trailing={
+          <>
+            <FollowMark item={item} ctx={ctx} />
+            <Status term={t} ctx={ctx} />
+          </>
+        }
       />
     );
   }
   const anyUnread = item.terms.some((t) => t.unread);
   return (
     <>
-      <Row icon={icon} title={item.title} bright={anyUnread} unread={anyUnread} detail={detail} />
+      <Row
+        icon={icon}
+        title={item.title}
+        bright={anyUnread}
+        unread={anyUnread}
+        detail={detail}
+        trailing={<FollowMark item={item} ctx={ctx} />}
+      />
       {item.terms.map((t) => (
         <Row
           key={t.id}
@@ -247,7 +269,7 @@ function TodayHeader({
 
 /**
  * Redesigned header: the tile sits in the rows' glyph column and the caret
- * shows on hover at the far end. A is a row like its children; B is a label.
+ * shows on hover at the far end.
  */
 function Header({
   name,
@@ -256,7 +278,7 @@ function Header({
   open,
   onToggle,
   dots,
-  ctx,
+  always,
 }: {
   name: string;
   icon?: ReactNode;
@@ -264,25 +286,25 @@ function Header({
   open: boolean;
   onToggle: () => void;
   dots?: Term;
-  ctx: Ctx;
+  /** A state of the header's own, shown open or folded: a conversation's. */
+  always?: Term;
 }) {
-  const label = ctx.variant === 'B';
   return (
     <div
-      className={`group/header h-7 flex items-center gap-2 pl-2 pr-1 rounded-[7px] cursor-default select-none ${label ? '' : ROW_IDLE}`}
+      className={`group/header h-7 flex items-center gap-2 pl-2 pr-1 rounded-[7px] cursor-default select-none ${ROW_IDLE}`}
       onClick={onToggle}
     >
       {icon && <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0">{icon}</span>}
       <FadeLine
-        className={`flex-1 ${label ? 'text-[12px] font-semibold text-text-secondary' : 'text-[13px] font-medium text-text-primary'}`}
+        className="flex-1 text-[13px] font-medium text-text-primary"
       >
         {name}
       </FadeLine>
       {right && <span className="shrink-0 text-[11.5px] text-text-tertiary group-hover/header:hidden">{right}</span>}
-      {!open && dots && (
+      {(always ?? (!open && dots)) && (
         <span className="group-hover/header:hidden flex">
           <Slot>
-            <StatusGlyph status={dots.status} unread={dots.unread} />
+            <StatusGlyph status={(always ?? dots)!.status} unread={(always ?? dots)!.unread} />
           </Slot>
         </span>
       )}
@@ -293,22 +315,12 @@ function Header({
   );
 }
 
-function tileOf(project: Project, ctx: Ctx) {
-  if (ctx.variant === 'B') {
-    return (
-      <ProjectAvatar
-        project={project}
-        className="w-3.5 h-3.5 rounded-[3px] text-[6.5px]"
-        shadow="0 1px 1px rgba(0, 0, 0, 0.2)"
-      />
-    );
-  }
-  return <ProjectTile project={project} />;
-}
 
 function ProjectGroup({ project, ctx, showMachine = true }: { project: Project; ctx: Ctx; showMachine?: boolean }) {
   const today = ctx.variant === 'today';
-  const items = ctx.view === 'tasks' ? project.items.filter((i) => i.kind === 'task') : project.items;
+  const items = project.items.filter(
+    (i) => (ctx.view !== 'tasks' || i.kind === 'task') && !(ctx.variant === '4' && followerOf(i.id)),
+  );
   const [open, setOpen] = useState(today || items.length > 0);
   if (ctx.view === 'tasks' && items.length === 0 && project.todo === 0) return null;
   const toggle = () => setOpen(!open);
@@ -346,12 +358,11 @@ function ProjectGroup({ project, ctx, showMachine = true }: { project: Project; 
     <div className="flex flex-col">
       <Header
         name={project.name}
-        icon={tileOf(project, ctx)}
+        icon={<ProjectTile project={project} />}
         right={showMachine && isRemote(project) ? project.machine : undefined}
         open={open}
         onToggle={toggle}
         dots={dots}
-        ctx={ctx}
       />
       {open && (
         <>
@@ -365,16 +376,19 @@ function ProjectGroup({ project, ctx, showMachine = true }: { project: Project; 
   );
 }
 
+function chatTerm(chat: HomeChat): Term | null {
+  if (chat.unread) return { id: chat.id, label: chat.title, status: 'ready', unread: true };
+  if (chat.working) return { id: chat.id, label: chat.title, status: 'thinking' };
+  return null;
+}
+
 function ChatRows({ chat, ctx, detail }: { chat: HomeChat; ctx: Ctx; detail?: string }) {
-  const term: Term | null = chat.unread
-    ? { id: chat.id, label: chat.title, status: 'ready', unread: true }
-    : chat.working
-      ? { id: chat.id, label: chat.title, status: 'thinking' }
-      : null;
+  const term = chatTerm(chat);
   return (
     <Row
       icon={ctx.view === 'inbox' ? <Icon name="chat-circle" className="w-3.5 h-3.5 text-text-tertiary" /> : undefined}
       title={chat.title}
+      bright={chat.unread}
       unread={chat.unread}
       detail={detail}
       trailing={<Slot>{term && <StatusGlyph status={term.status} unread={term.unread} />}</Slot>}
@@ -382,21 +396,85 @@ function ChatRows({ chat, ctx, detail }: { chat: HomeChat; ctx: Ctx; detail?: st
   );
 }
 
-function ChatGroup({ ctx }: { ctx: Ctx }) {
+function TodayChats({ ctx }: { ctx: Ctx }) {
   const [open, setOpen] = useState(true);
-  const rows = open && HOME_CHATS.map((chat) => <ChatRows key={chat.id} chat={chat} ctx={ctx} />);
-  if (ctx.variant === 'today') {
-    return (
-      <div className="flex flex-col mb-2">
-        <TodayHeader name="Chats" open={open} onToggle={() => setOpen(!open)} />
-        {rows}
-      </div>
-    );
-  }
+  return (
+    <div className="flex flex-col mb-2">
+      <TodayHeader name="Chats" open={open} onToggle={() => setOpen(!open)} />
+      {open && HOME_CHATS.map((chat) => <ChatRows key={chat.id} chat={chat} ctx={ctx} />)}
+    </div>
+  );
+}
+
+const OPEN_CHATS = HOME_CHATS.filter((chat) => chat.open);
+
+/** 1: the open conversations, above and outside the view. */
+function OpenChats({ ctx }: { ctx: Ctx }) {
+  const [open, setOpen] = useState(true);
   return (
     <div className="flex flex-col">
-      <Header name="Chats" open={open} onToggle={() => setOpen(!open)} ctx={ctx} />
-      {rows}
+      <Header name="Chats" open={open} onToggle={() => setOpen(!open)} />
+      {open && OPEN_CHATS.map((chat) => <ChatRows key={chat.id} chat={chat} ctx={ctx} />)}
+    </div>
+  );
+}
+
+/** 3: Chat as one place; its conversations are switched inside it. */
+function ChatRow() {
+  const term = urgent(OPEN_CHATS.flatMap((chat) => chatTerm(chat) ?? []));
+  return (
+    <Row
+      icon={<Icon name="chat-circle" className="w-3.5 h-3.5 text-text-secondary" />}
+      title="Chat"
+      bright
+      trailing={<Slot>{term && <StatusGlyph status={term.status} unread={term.unread} />}</Slot>}
+    />
+  );
+}
+
+/** A conversation as a group: the tasks it follows under it. */
+function FollowingGroup({ chat, ctx }: { chat: HomeChat; ctx: Ctx }) {
+  const [open, setOpen] = useState(true);
+  const followed = chat.follows.flatMap((id) => itemById(id) ?? []);
+  const items = ctx.view === 'tasks' ? followed.filter(({ item }) => item.kind === 'task') : followed;
+  return (
+    <div className="flex flex-col">
+      <Header
+        name={chat.title}
+        icon={<Icon name="chat-circle" className="w-3.5 h-3.5 text-text-secondary" />}
+        open={open}
+        onToggle={() => setOpen(!open)}
+        dots={chatTerm(chat) ?? urgentOf(items.map((x) => x.item))}
+        always={chatTerm(chat) ?? undefined}
+      />
+      {open && (
+        <>
+          {items.map(({ project, item }) => (
+            <ItemRows key={item.id} item={item} ctx={ctx} detail={project.name} />
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** 2: the Chats view. */
+function ByChat({ ctx }: { ctx: Ctx }) {
+  const followed = new Set(HOME_CHATS.flatMap((chat) => chat.follows));
+  const others = PROJECTS.flatMap((project) =>
+    project.items.filter((item) => !followed.has(item.id)).map((item) => ({ project, item })),
+  );
+  const [open, setOpen] = useState(true);
+  return (
+    <div className="flex flex-col gap-3">
+      {OPEN_CHATS.map((chat) => (
+        <FollowingGroup key={chat.id} chat={chat} ctx={ctx} />
+      ))}
+      <div className="flex flex-col">
+        <Header name="Other" open={open} onToggle={() => setOpen(!open)} />
+        {open &&
+          others.map(({ project, item }) => <ItemRows key={item.id} item={item} ctx={ctx} detail={project.name} />)}
+      </div>
     </div>
   );
 }
@@ -432,15 +510,7 @@ function TodayTabs({ view, setView }: { view: View; setView: (v: View) => void }
 }
 
 /** The project settings dropdown: SettingsTrigger opening MenuPopover's MenuItems. */
-function ViewPicker({
-  view,
-  setView,
-  placement,
-}: {
-  view: View;
-  setView: (v: View) => void;
-  placement: 'bottom-start' | 'top-start';
-}) {
+function ViewPicker({ view, setView, byChat }: { view: View; setView: (v: View) => void; byChat: boolean }) {
   const [open, setOpen] = useState(false);
   const item = (v: View) => (
     <MenuItem
@@ -457,7 +527,7 @@ function ViewPicker({
     <MenuPopover
       open={open}
       onOpenChange={setOpen}
-      placement={placement}
+      placement="bottom-start"
       className="w-48 max-h-[22rem]"
       trigger={(ref) => (
         <SettingsTrigger
@@ -469,7 +539,7 @@ function ViewPicker({
         />
       )}
     >
-      {(['project', 'machine', 'tag'] as const).map(item)}
+      {(byChat ? (['project', 'machine', 'tag', 'chats'] as const) : (['project', 'machine', 'tag'] as const)).map(item)}
       <MenuDivider />
       {(['inbox', 'tasks'] as const).map(item)}
     </MenuPopover>
@@ -522,7 +592,7 @@ function TagGroup({ name, tag, ctx, children }: { name: string; tag: boolean; ct
       {ctx.variant === 'today' ? (
         <TodayHeader name={name} icon={icon} open={open} onToggle={() => setOpen(!open)} />
       ) : (
-        <Header name={name} icon={icon} open={open} onToggle={() => setOpen(!open)} ctx={ctx} />
+        <Header name={name} icon={icon} open={open} onToggle={() => setOpen(!open)} />
       )}
       {open && children}
     </div>
@@ -533,6 +603,7 @@ function Tree({ ctx }: { ctx: Ctx }) {
   const gap = ctx.variant === 'today' ? 'gap-1.5' : 'gap-3';
   if (ctx.view === 'inbox') return <Inbox ctx={ctx} />;
   if (ctx.view === 'tag') return <Tags ctx={ctx} />;
+  if (ctx.view === 'chats') return <ByChat ctx={ctx} />;
   if (ctx.view === 'machine') {
     return (
       <div className="flex flex-col gap-4">
@@ -572,9 +643,26 @@ function FooterButton({ icon, label }: { icon: string; label: string }) {
 
 export function Sidebar({ variant, view, setView }: { variant: Variant; view: View; setView: (v: View) => void }) {
   const today = variant === 'today';
-  const shownView: View = today ? (view === 'tag' ? 'tag' : 'project') : view;
+  const shownView: View = today
+    ? view === 'tag'
+      ? 'tag'
+      : 'project'
+    : view === 'chats' && variant !== '2'
+      ? 'project'
+      : view;
   const ctx: Ctx = { variant, view: shownView };
-  const chats = shownView !== 'inbox' && shownView !== 'tasks';
+  const above =
+    variant === '1' ? (
+      <OpenChats ctx={{ variant, view: 'project' }} />
+    ) : variant === '3' ? (
+      <ChatRow />
+    ) : variant === '4' ? (
+      <div className="flex flex-col gap-3">
+        {OPEN_CHATS.map((chat) => (
+          <FollowingGroup key={chat.id} chat={chat} ctx={{ variant, view: 'project' }} />
+        ))}
+      </div>
+    ) : null;
   return (
     <aside
       className="h-full shrink-0 flex flex-col"
@@ -604,42 +692,29 @@ export function Sidebar({ variant, view, setView }: { variant: Variant; view: Vi
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2.5 pt-1 pb-4 flex flex-col [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {(variant === 'A' || variant === 'B') && (
-          <div className="flex pl-1 pb-3">
-            <ViewPicker view={view} setView={setView} placement="bottom-start" />
-          </div>
-        )}
         {today ? (
           <>
-            <ChatGroup ctx={ctx} />
+            <TodayChats ctx={ctx} />
             <TodayTabs view={view} setView={setView} />
             <Tree ctx={ctx} />
           </>
         ) : (
-          <div key={shownView} className="flex flex-col gap-3">
-            {chats && <ChatGroup ctx={ctx} />}
-            <Tree ctx={ctx} />
-          </div>
+          <>
+            {above && <div className="pb-4">{above}</div>}
+            <div className="flex pl-1 pb-3">
+              <ViewPicker view={shownView} setView={setView} byChat={variant === '2'} />
+            </div>
+            <div key={shownView} className="flex flex-col gap-3">
+              <Tree ctx={ctx} />
+            </div>
+          </>
         )}
       </div>
 
-      {variant === 'C' ? (
-        <div className="shrink-0 px-2.5 pt-2 pb-3 pane-seam-top flex items-center">
-          <ViewPicker view={view} setView={setView} placement="top-start" />
-          <span className="flex-1" />
-          <button type="button" aria-label="Add project" className={ROW_BUTTON}>
-            <Icon name="plus" className="w-3.5 h-3.5" />
-          </button>
-          <button type="button" aria-label="Settings" className={ROW_BUTTON}>
-            <Icon name="gear" className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      ) : (
-        <div className="shrink-0 px-2.5 pt-2 pb-3 pane-seam-top">
-          <FooterButton icon="plus" label="Add project" />
-          <FooterButton icon="gear" label="Settings" />
-        </div>
-      )}
+      <div className="shrink-0 px-2.5 pt-2 pb-3 pane-seam-top">
+        <FooterButton icon="plus" label="Add project" />
+        <FooterButton icon="gear" label="Settings" />
+      </div>
     </aside>
   );
 }

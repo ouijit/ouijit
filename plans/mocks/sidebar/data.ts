@@ -30,15 +30,19 @@ export interface HomeChat {
   title: string;
   working?: boolean;
   unread?: boolean;
+  /** Listed in the sidebar today; a closed one is reached from Chat's earlier-chats menu. */
+  open: boolean;
+  /** Tasks this conversation follows (chat_subscriptions): their finishes and asks wake it. */
+  follows: string[];
   ago: number;
 }
 
 export const SHOWN = 't660-claude';
 
 export const HOME_CHATS: HomeChat[] = [
-  { id: 'planchette', title: 'Planchette', working: true, ago: 0 },
-  { id: 'spectre', title: 'Spectre', unread: true, ago: 14 },
-  { id: 'notes', title: 'Release notes for 1.13', ago: 1400 },
+  { id: 'planchette', title: 'Planchette', working: true, open: true, follows: ['t660', 't681', 'm12'], ago: 0 },
+  { id: 'spectre', title: 'Spectre', unread: true, open: true, follows: ['t649', 'o7'], ago: 14 },
+  { id: 'notes', title: 'Release notes for 1.13', open: false, follows: [], ago: 1400 },
 ];
 
 const term = (id: string, label: string, status: Status, extra: Partial<Term> = {}): Term => ({
@@ -180,4 +184,16 @@ export function termsOf(item: Item): Term[] {
 
 export function needsYou(item: Item): boolean {
   return termsOf(item).some((t) => t.unread || t.status === 'error');
+}
+
+export function followerOf(itemId: string): HomeChat | undefined {
+  return HOME_CHATS.find((chat) => chat.follows.includes(itemId));
+}
+
+export function itemById(id: string): { project: Project; item: Item } | undefined {
+  for (const project of PROJECTS) {
+    const item = project.items.find((i) => i.id === id);
+    if (item) return { project, item };
+  }
+  return undefined;
 }

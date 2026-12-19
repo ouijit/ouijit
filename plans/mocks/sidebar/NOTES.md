@@ -13,6 +13,11 @@ What makes today's sidebar painful:
 
 All variants share the subtractions: dots only for working, failed and wants-you; tile in the rows' glyph column with the caret on hover at the far end; projects with nothing open fold to their header; To do last, its count as plain text; sub-terminals indented without `└`; groups 12px apart; a remote project shows its machine as a quiet suffix. The view switch is the project settings dropdown (`SettingsTrigger` + `MenuPopover` + `MenuItem`): Projects, Machines, Tags, then Inbox, Tasks.
 
-- **A** — dropdown at the top of the list; project headers stay rows.
-- **B** — as A, but project headers recede to section labels (12px semibold, secondary, 14px tile).
-- **C** — as A, but the dropdown moves into the footer, with Add project and Settings as icons beside it.
+Chat's conversations (Planchette, Spectre) are not peers of tasks: they start and follow them (`chat_subscriptions`, one follower per task), and a followed task's finish or ask wakes its conversation. Four placements, all on the same tree:
+
+- **1 Above the view** — the open conversations sit above the dropdown, untouched by it; closed ones stay in Chat's earlier-chats menu.
+- **2 Chats view** — the dropdown gains Chats: each open conversation with the tasks it follows under it, the rest under Other. Projects shows no conversations.
+- **3 Inside the work** — one Chat row opens Chat, where conversations are switched; a task a conversation follows carries a small chat mark.
+- **4 Over its work** — each open conversation sits above the dropdown with the tasks it follows under it, and those tasks leave their projects, so the tree below is only what you drive yourself.
+
+Inbox is the same everywhere: a conversation whose turn finished unseen, or that waits on you, is listed like any task.

@@ -9,15 +9,17 @@ type Theme = 'dark' | 'light';
 
 const VARIANTS: { id: Variant; label: string }[] = [
   { id: 'today', label: 'Today' },
-  { id: 'A', label: 'A' },
-  { id: 'B', label: 'B' },
-  { id: 'C', label: 'C' },
+  { id: '1', label: '1 Above the view' },
+  { id: '2', label: '2 Chats view' },
+  { id: '3', label: '3 Inside the work' },
+  { id: '4', label: '4 Over its work' },
 ];
 const VIEWS: { id: View; label: string }[] = [
   { id: 'project', label: 'By project' },
   { id: 'inbox', label: 'Inbox' },
   { id: 'machine', label: 'By machine' },
   { id: 'tag', label: 'By tag' },
+  { id: 'chats', label: 'By chat (2)' },
   { id: 'tasks', label: 'Tasks only' },
 ];
 
@@ -102,7 +104,7 @@ function App() {
     <>
       <div className="mock-toolbar">
         <strong style={{ color: '#888', fontWeight: 500 }}>Mock</strong>
-        <Radios name="v" legend="Variant" options={VARIANTS} value={state.v} onChange={(v) => set({ v })} />
+        <Radios name="v" legend="Chats" options={VARIANTS} value={state.v} onChange={(v) => set({ v })} />
         <Radios name="view" legend="View" options={VIEWS} value={state.view} onChange={(view) => set({ view })} />
         <Radios
           name="theme"
