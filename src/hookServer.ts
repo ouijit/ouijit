@@ -586,10 +586,6 @@ ouijit project icon set <file>                # the project's image: a PNG or JP
                                               # Ouijit keeps its own copy, so the file can move or go
 ouijit project icon clear                     # back to its initials on its color, which is kept
 
-## Updating Ouijit (Linux, installed by the install script)
-ouijit update                                 # install the latest release; the open app keeps its version until restarted
-ouijit update --check                         # → {current, latest, available}, installing nothing
-
 ## Theme Commands (global appearance, not project-scoped)
 ouijit theme list                             # → {preference, presets: [...], customThemes: [...]}
 ouijit theme use <theme>                      # system | light | dark | a preset/custom id (e.g. dracula)

@@ -108,7 +108,7 @@ let lastNotifiedVersion: string | null = null;
 
 export async function checkForLinuxUpdate(mainWindow: BrowserWindow): Promise<void> {
   const install = findInstall(app.getAppPath());
-  if (install.managed) return updateManagedInstall(install);
+  if (install) return updateManagedInstall(install);
 
   const release = await fetchLatestRelease();
   if (!release) return;
@@ -143,8 +143,8 @@ export function cancelRelaunch(): void {
 
 /**
  * Installs the latest release beside the running one and offers to relaunch
- * into it. `ouijit update` may already have installed it, in which case
- * there is only the relaunch to offer.
+ * into it. The install script may already have installed it, in which
+ * case there is only the relaunch to offer.
  */
 async function updateManagedInstall(install: ManagedInstall): Promise<void> {
   const running = app.getVersion();
@@ -156,7 +156,7 @@ async function updateManagedInstall(install: ManagedInstall): Promise<void> {
     requestedVersion = release.version;
     try {
       updaterLog.info('installing update', { current: running, latest: release.version });
-      await applyUpdate(install, release.version, { source: releaseSource });
+      await applyUpdate(install, release.version, releaseSource);
       ready = release.version;
     } catch (error) {
       requestedVersion = null;

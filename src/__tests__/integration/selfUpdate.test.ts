@@ -6,10 +6,8 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { build } from 'esbuild';
 import {
   applyUpdate,
-  checkForUpdate,
   findInstall,
   installedVersion,
   linuxAsset,
@@ -96,9 +94,9 @@ function publish(version: string, { tamper = false } = {}): void {
   );
 }
 
-function managed(selfVersion: string): ManagedInstall {
-  const install = findInstall(path.join(root, 'versions', selfVersion, CLI_IN_APP), { root, platform: 'linux' });
-  if (!install.managed) throw new Error(install.reason);
+function managed(version: string): ManagedInstall {
+  const install = findInstall(path.join(root, 'versions', version, 'resources', 'app'));
+  if (!install) throw new Error(`${version} is not a managed install`);
   return install;
 }
 
@@ -110,7 +108,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   electron.willQuit.clear();
   electron.holdQuit = false;
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-selfupdate-'));
+  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-selfupdate-')));
   root = path.join(tmp, 'share', 'ouijit');
   release = { latest: '0.0.0', files: new Map() };
   server = http.createServer((req, res) => {
@@ -138,7 +136,6 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  vi.unstubAllEnvs();
   sleeper?.kill();
   sleeper = null;
   if (server.listening) await new Promise((resolve) => server.close(resolve));
@@ -160,20 +157,10 @@ describe('updating a managed Linux install', () => {
 
       publish('1.2.0');
       const install = managed('1.1.0');
-      expect(install).toMatchObject({ root, current: '1.1.0', running: '1.1.0' });
+      expect(install).toEqual({ root, running: '1.1.0' });
 
-      expect(await checkForUpdate(install, source)).toMatchObject({
-        current: '1.1.0',
-        latest: '1.2.0',
-        available: true,
-      });
+      await applyUpdate(install, '1.2.0', source, ARCH);
 
-      const progress: string[] = [];
-      const applied = await applyUpdate(install, '1.2.0', { source, arch: ARCH, onProgress: (m) => progress.push(m) });
-
-      expect(applied).toEqual({ from: '1.1.0', to: '1.2.0', pruned: expect.arrayContaining(['0.9.0', '1.0.0']) });
-      expect(applied.pruned).toHaveLength(2);
-      expect(progress.some((m) => m.includes('Checksum verified'))).toBe(true);
       expect(fs.readlinkSync(path.join(root, 'current'))).toBe(path.join('versions', '1.2.0'));
       expect(
         execFileSync(path.join(root, 'current', 'ouijit'))
@@ -187,8 +174,6 @@ describe('updating a managed Linux install', () => {
         '1.2.0',
       ]);
       expect(leftoverStaging()).toEqual([]);
-
-      expect(await checkForUpdate(install, source)).toMatchObject({ current: '1.2.0', available: false });
     },
   );
 
@@ -198,55 +183,29 @@ describe('updating a managed Linux install', () => {
     const install = managed('1.0.0');
 
     publish('1.1.0', { tamper: true });
-    await expect(applyUpdate(install, '1.1.0', { source, arch: ARCH })).rejects.toThrow(/failed its checksum/);
+    await expect(applyUpdate(install, '1.1.0', source, ARCH)).rejects.toThrow(/failed its checksum/);
 
     publish('1.2.0');
-    await expect(applyUpdate(install, '1.2.0', { source, arch: 'riscv64' })).rejects.toThrow(/no Linux riscv64 build/);
+    await expect(applyUpdate(install, '1.2.0', source, 'riscv64')).rejects.toThrow(/no Linux riscv64 build/);
 
     expect(installedVersion(root)).toBe('1.0.0');
     expect(fs.readdirSync(path.join(root, 'versions'))).toEqual(['1.0.0']);
     expect(leftoverStaging()).toEqual([]);
   });
 
-  it('refuses installs it does not manage and says what to do instead', () => {
-    const elsewhere = path.join(tmp, 'Downloads', 'ouijit-linux-x64', CLI_IN_APP);
-    const reasonFor = (self: string, platform: NodeJS.Platform = 'linux') => {
-      const install = findInstall(self, { root, platform });
-      return install.managed ? null : install.reason;
-    };
+  it('leaves alone an app the install script did not install', () => {
+    expect(findInstall('/usr/lib/ouijit/resources/app')).toBeNull();
+    expect(findInstall(path.join(tmp, 'Downloads', 'ouijit-linux-x64', 'resources', 'app'))).toBeNull();
 
-    expect(reasonFor(elsewhere)).toMatch(/not installed by the install script.*install\.sh/);
-    expect(reasonFor('/usr/lib/ouijit/resources/app/cli/ouijit.js')).toMatch(/sudo apt install/);
-    expect(reasonFor(elsewhere, 'darwin')).toMatch(/macOS, Ouijit updates itself/);
-
-    installVersion('1.0.0');
-    expect(reasonFor(path.join(root, 'versions', '1.0.0', CLI_IN_APP))).toMatch(/current is missing/);
-  });
-
-  it('ouijit update refuses an unmanaged install without the app running', async () => {
-    const cli = path.join(tmp, 'Downloads', 'ouijit-linux-x64', CLI_IN_APP);
-    await build({
-      entryPoints: [path.join(__dirname, '..', '..', 'cli', 'index.ts')],
-      outfile: cli,
-      bundle: true,
-      platform: 'node',
-      format: 'cjs',
-      logLevel: 'silent',
-    });
-    const env = { ...process.env, XDG_DATA_HOME: path.join(tmp, 'share') };
-    delete env.OUIJIT_API_URL;
-    delete env.OUIJIT_API_TOKEN;
-
-    const result = spawnSync(process.execPath, [cli, 'update', '--check'], { env, encoding: 'utf8' });
-
-    expect(result.status).toBe(1);
-    expect(JSON.parse(result.stderr).error).toMatch(/not installed by the install script/);
+    const app = path.join(installVersion('1.0.0'), 'resources', 'app');
+    expect(findInstall(app)).toBeNull();
+    pointCurrentAt('1.0.0');
+    expect(findInstall(app)).toEqual({ root, running: '1.0.0' });
   });
 
   it.runIf(process.platform === 'linux')(
-    'the app installs an update to its own install and relaunches into it, or only relaunches once ouijit update has',
+    'the app installs an update to its own install and relaunches into it, or only relaunches once something else has',
     async () => {
-      vi.stubEnv('XDG_DATA_HOME', path.join(tmp, 'share'));
       installVersion('1.1.0');
       pointCurrentAt('1.1.0');
       electron.appPath = path.join(root, 'versions', '1.1.0', 'resources', 'app');
@@ -279,7 +238,6 @@ describe('updating a managed Linux install', () => {
   it.runIf(process.platform === 'linux')(
     'an app left open retries a failed update, moves on to newer releases, and stays closed after a cancelled restart',
     async () => {
-      vi.stubEnv('XDG_DATA_HOME', path.join(tmp, 'share'));
       installVersion('1.1.0');
       pointCurrentAt('1.1.0');
       electron.appPath = path.join(root, 'versions', '1.1.0', 'resources', 'app');

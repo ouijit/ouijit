@@ -177,7 +177,7 @@ jobs:
           rm -rf ~/private_keys
 
   # The platform jobs upload in parallel, so the sums are taken once all are in.
-  # The Linux install script and `ouijit update` refuse a download not listed here.
+  # The Linux install script and the app's updater refuse a download not listed here.
   checksums:
     if: github.event_name == 'push'
     needs: publish

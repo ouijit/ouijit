@@ -187,7 +187,7 @@ if (!fs.existsSync(cliPath)) {
     ...docsPages.map((page) => [page.name, fencesOf(page.text)]),
     ['CLI_REFERENCE', [cliReference]],
   ]) {
-    const invocations = [...fences.join('\n').matchAll(/^ouijit[ \t]+(\S+)(?:[ \t]+([^\s#]\S*))?/gm)];
+    const invocations = [...fences.join('\n').matchAll(/^ouijit\s+(\S+)(?:\s+(\S+))?/gm)];
     for (const [, group, sub] of invocations) {
       if (!isCommand([], group)) {
         fail(`${source} example uses unknown command: ouijit ${group}`);

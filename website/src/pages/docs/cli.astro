@@ -377,18 +377,6 @@ ouijit project add ~/code/existing-repo       # a repo you already have
 ouijit project icon set logo.png              # the project's image: a PNG or JPEG, up to 10 MB and 50 megapixels, cropped to a square
 ouijit project icon clear                     # back to its initials on its color</code></pre>
 
-  <h2 id="update">Updating</h2>
-  <p>
-    On Linux, an install from the install script updates from the command line, with or without the app open.
-    The open app keeps running its own version until you restart it, and the version before is kept for rollback.
-  </p>
-  <pre class="glass-bevel"><code>ouijit update                                 # download, verify and switch to the latest release
-ouijit update --check                         # only report whether there is one</code></pre>
-  <p>
-    It refuses an install it did not make. Update a <code>.deb</code> by installing the latest one with
-    <code>apt</code>, and macOS from the app.
-  </p>
-
   <h2 id="environment-variables">Environment variables</h2>
   <p>Ouijit sets these on every terminal it spawns:</p>
   <table>

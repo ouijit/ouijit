@@ -28,7 +28,6 @@ import { registerPanelCommands } from './commands/panel';
 import { registerLinkCommands } from './commands/link';
 import { registerAskCommands } from './commands/ask';
 import { registerTrashCommands } from './commands/trash';
-import { registerUpdateCommand } from './commands/update';
 
 // The Linux launcher runs this with the app's own Electron as node; a command
 // it spawns that inherited the variable would start as node too.
@@ -73,7 +72,6 @@ registerLinkCommands(program, project);
 registerAskCommands(program);
 registerThemeCommands(program);
 registerSettingsCommands(program, project);
-registerUpdateCommand(program);
 
 // Command actions are async; parse() would let an API rejection surface as an
 // uncaught error with a raw stack trace. parseAsync + a single catch turns any

@@ -182,7 +182,7 @@ const config: ForgeConfig = {
         await notarizeDMGs(result.artifacts);
       }
 
-      // What the Linux install script and `ouijit update` download: tar is on
+      // What the Linux install script and the app's updater download: tar is on
       // every distro, where unzip is missing from minimal Fedora and Arch.
       // Attached to one result only: the publisher uploads every result's
       // artifacts, and GitHub rejects a second asset of the same name.
