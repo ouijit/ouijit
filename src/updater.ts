@@ -3,6 +3,7 @@ import { app, autoUpdater, BrowserWindow, dialog, net } from 'electron';
 import { getLogger } from './logger';
 import { typedPush } from './ipc/helpers';
 import { getGlobalSetting, setGlobalSetting } from './db';
+import { describeError } from './utils/describeError';
 import { semverGt } from './utils/semver';
 import {
   applyUpdate,
@@ -10,7 +11,7 @@ import {
   findInstall,
   GITHUB_RELEASES,
   installedVersion,
-  type Install,
+  type ManagedInstall,
   type Release,
   type ReleaseSource,
 } from './selfUpdate';
@@ -28,13 +29,9 @@ async function fetchLatestRelease(): Promise<Release | null> {
   try {
     return await fetchSelfUpdateRelease(releaseSource);
   } catch (error) {
-    updaterLog.warn('release lookup failed', { error: describe(error) });
+    updaterLog.warn('release lookup failed', { error: describeError(error) });
     return null;
   }
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -73,7 +70,7 @@ function promptRestart(version: string | null, restart: () => void): void {
     })
     .catch((error: unknown) => {
       updaterLog.warn('restart prompt failed', {
-        error: error instanceof Error ? error.message : String(error),
+        error: describeError(error),
       });
     });
 }
@@ -130,7 +127,7 @@ export async function checkForLinuxUpdate(mainWindow: BrowserWindow): Promise<vo
  * into it. `ouijit update` may already have installed one, in which case
  * there is only the relaunch to offer.
  */
-async function updateManagedInstall(install: Extract<Install, { managed: true }>): Promise<void> {
+async function updateManagedInstall(install: ManagedInstall): Promise<void> {
   const running = app.getVersion();
   let ready = installedVersion(install.root);
 
@@ -143,7 +140,7 @@ async function updateManagedInstall(install: Extract<Install, { managed: true }>
       await applyUpdate(install, release.version, { source: releaseSource });
       ready = release.version;
     } catch (error) {
-      updaterLog.warn('update failed', { version: release.version, error: describe(error) });
+      updaterLog.warn('update failed', { version: release.version, error: describeError(error) });
       return;
     }
   }
@@ -180,7 +177,7 @@ export async function checkWhatsNew(mainWindow: BrowserWindow): Promise<void> {
     // Only show when the version actually increased (not a downgrade)
     if (!semverGt(currentVersion, lastSeen)) return;
 
-    const response = await net.fetch(`https://api.github.com/repos/${REPO}/releases/tags/v${currentVersion}`, {
+    const response = await net.fetch(`${GITHUB_RELEASES.api}/releases/tags/v${currentVersion}`, {
       headers: { Accept: 'application/vnd.github.v3+json' },
     });
 
@@ -197,7 +194,7 @@ export async function checkWhatsNew(mainWindow: BrowserWindow): Promise<void> {
     updaterLog.info('showing whats new', { version: currentVersion });
   } catch (error) {
     updaterLog.warn('whats new check failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: describeError(error),
     });
   }
 }

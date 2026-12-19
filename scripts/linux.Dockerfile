@@ -3,8 +3,7 @@
 # whatever the CI runner ships.
 #
 # 2.34 (RHEL 9) is the floor because of the prebuilt binaries shipped as-is:
-# nono and better-sqlite3's linux-x64 prebuild both need GLIBC_2.34. Electron
-# 45 itself needs only 2.25. The check-glibc.sh step in release.yml checks against it.
+# nono and better-sqlite3's linux-x64 prebuild both need GLIBC_2.34.
 
 FROM almalinux:9 AS base
 RUN dnf install -y --setopt=install_weak_deps=False git tar xz gzip unzip zip findutils \

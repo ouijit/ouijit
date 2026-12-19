@@ -184,16 +184,17 @@ const config: ForgeConfig = {
 
       // What the Linux install script and `ouijit update` download: tar is on
       // every distro, where unzip is missing from minimal Fedora and Arch.
-      for (const result of makeResults) {
-        if (result.platform !== 'linux' || result.artifacts.some((a) => a.endsWith('.tar.gz'))) continue;
-        const name = `ouijit-linux-${result.arch}`;
+      // Attached to one result only: the publisher uploads every result's
+      // artifacts, and GitHub rejects a second asset of the same name.
+      const linux = makeResults.find((result) => result.platform === 'linux');
+      if (linux) {
+        const name = `ouijit-linux-${linux.arch}`;
         const outDir = path.resolve(__dirname, 'out');
-        if (!fs.existsSync(path.join(outDir, name, 'ouijit'))) throw new Error(`No packaged ${name} to archive`);
-        const tarball = path.join(outDir, 'make', 'tarball', 'linux', result.arch, `${name}.tar.gz`);
+        const tarball = path.join(outDir, 'make', 'tarball', 'linux', linux.arch, `${name}.tar.gz`);
         fs.mkdirSync(path.dirname(tarball), { recursive: true });
         execFileSync('tar', ['-czf', tarball, '--owner=0', '--group=0', '-C', outDir, name]);
         console.log(`Archived ${name}.tar.gz`);
-        result.artifacts.push(tarball);
+        linux.artifacts.push(tarball);
       }
 
       return makeResults;

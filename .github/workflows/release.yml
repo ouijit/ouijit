@@ -72,8 +72,6 @@ jobs:
         if: matrix.platform != 'linux'
         run: npm ci
 
-      # Native modules compile here, so they link against the container's glibc
-      # rather than the runner's. See scripts/linux.Dockerfile.
       - name: Install dependencies in the oldest-glibc container
         if: matrix.platform == 'linux'
         run: scripts/linux-container.sh build npm ci

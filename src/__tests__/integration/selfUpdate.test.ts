@@ -13,7 +13,7 @@ import {
   findInstall,
   installedVersion,
   linuxAsset,
-  type Install,
+  type ManagedInstall,
   type ReleaseSource,
 } from '../../selfUpdate';
 import { checkForLinuxUpdate, _resetForTesting } from '../../updater';
@@ -89,14 +89,14 @@ function publish(version: string, { tamper = false } = {}): void {
   );
 }
 
-function managed(selfVersion: string): Extract<Install, { managed: true }> {
+function managed(selfVersion: string): ManagedInstall {
   const install = findInstall(path.join(root, 'versions', selfVersion, CLI_IN_APP), { root, platform: 'linux' });
   if (!install.managed) throw new Error(install.reason);
   return install;
 }
 
 function leftoverStaging(): string[] {
-  return fs.readdirSync(root).filter((entry) => entry.startsWith('.update-') || entry.startsWith('current.tmp'));
+  return fs.readdirSync(root).filter((entry) => entry.startsWith('.update-'));
 }
 
 beforeEach(async () => {
