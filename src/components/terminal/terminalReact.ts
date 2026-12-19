@@ -30,7 +30,7 @@ import { generateId } from '../../utils/ids';
 import { useTerminalStore, type TerminalDisplayState, type TerminalStatus } from '../../stores/terminalStore';
 import { diffBaseSettingKey } from '../../diffSource';
 import { parseOsc133ExitCodes } from './osc133';
-import type { TerminalPanel, RunnerPanel, BrowserPanel } from './panelTypes';
+import { keptPanels, type TerminalPanel, type RunnerPanel, type BrowserPanel } from './panelTypes';
 import { terminalInstances } from './terminalRegistry';
 import { onResync } from '../../services/serverResync';
 import type { AskRunChild, RegisteredTerminal, RunnerPanelScript } from './terminalTypes';
@@ -863,6 +863,7 @@ export class OuijitTerminal implements RegisteredTerminal {
   /** Push the panel list + layout to the store. A fresh array + cloned panel
    *  objects are required for the store's shallow compare to detect changes. */
   syncPanels(): void {
+    this.panels = keptPanels(this.panels, this.activePanelId);
     this.pushDisplayState({
       panels: this.panels.map((p) => ({ ...p })),
       activePanelId: this.activePanelId,
