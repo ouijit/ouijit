@@ -164,7 +164,6 @@ function persistSelection(selection: Selection): void {
   void window.api.globalSettings.set('lastActiveView', JSON.stringify(view));
 }
 
-/** The view `persistSelection` saved, if what it shows is still there. */
 /** Whether the saved view is a card, which comes back only once its terminal or chat does. */
 export function namesCard(saved: string | undefined): boolean {
   try {
@@ -174,6 +173,7 @@ export function namesCard(saved: string | undefined): boolean {
   }
 }
 
+/** The view `persistSelection` saved, if what it shows is still there. */
 export function restoredSelection(saved: string | undefined, projects: Project[]): Selection | null {
   let view: { type?: string; ptyId?: string; stack?: string; path?: string; page?: string };
   try {
