@@ -189,6 +189,8 @@ function Selected({
 function NothingSelected() {
   const projects = useAppStore((s) => s.projects);
   const homeRecents = useAppStore((s) => s.homeRecents);
+  const awaitingLastView = useAppStore((s) => s.awaitingLastView);
+  if (awaitingLastView) return null;
   const noProjects = projects.length === 0;
   const noRecents = !noProjects && homeRecents !== null && homeRecents.length === 0;
   const isMac = navigator.platform.toLowerCase().includes('mac');

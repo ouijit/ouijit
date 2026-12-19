@@ -3,7 +3,7 @@ import { useIPCListeners } from './hooks/useIPCListeners';
 import { usePaletteShortcut } from './hooks/usePaletteShortcut';
 import { useTerminalShortcuts } from './components/terminal/terminalShortcuts';
 import { useHistoryShortcuts } from './components/HistoryArrows';
-import { useAppStore, restoredSelection, selectIsCloning } from './stores/appStore';
+import { useAppStore, namesCard, restoredSelection, selectIsCloning } from './stores/appStore';
 import { machineHostOf } from './stores/machineStore';
 import { useProjectStore } from './stores/projectStore';
 import { useExperimentalStore } from './stores/experimentalStore';
@@ -259,11 +259,12 @@ export function App() {
         timed('preferences', hydrateUIPreferences()),
       ]);
       const lastView = await window.api.globalSettings.get('lastActiveView');
+      const shown = useAppStore.getState().selection;
       const showLastView = () => {
         const restored = restoredSelection(lastView, projects);
         if (restored && useAppStore.getState().selection === shown) useAppStore.getState().select(restored);
+        useAppStore.setState({ awaitingLastView: !restored && namesCard(lastView) });
       };
-      const shown = useAppStore.getState().selection;
       showLastView();
       setInitialized(true);
       const times = launched();
@@ -280,6 +281,7 @@ export function App() {
         reconnectOrphanedSessions(there).then(() => reconnectChatSessions(there)),
       );
       showLastView();
+      useAppStore.setState({ awaitingLastView: false });
       // Only now: before the cards are back, what this window shows would overwrite what ouid kept.
       installCardSync();
       logLaunch(times, restoring);

@@ -82,6 +82,8 @@ interface AppStoreState {
   viewByProject: Record<string, ProjectView>;
   /** What was on screen when settings opened, for leaving them. */
   beforeSettings: Selection | null;
+  /** Launch is still bringing back the card the last session ended on, so nothing stands in for it. */
+  awaitingLastView: boolean;
 }
 
 interface AppStoreActions {
@@ -163,6 +165,15 @@ function persistSelection(selection: Selection): void {
 }
 
 /** The view `persistSelection` saved, if what it shows is still there. */
+/** Whether the saved view is a card, which comes back only once its terminal or chat does. */
+export function namesCard(saved: string | undefined): boolean {
+  try {
+    return JSON.parse(saved ?? '').type === 'terminal';
+  } catch {
+    return false;
+  }
+}
+
 export function restoredSelection(saved: string | undefined, projects: Project[]): Selection | null {
   let view: { type?: string; ptyId?: string; stack?: string; path?: string; page?: string };
   try {
@@ -211,6 +222,7 @@ export function selectCloneJob(projectPath: string) {
 
 export const useAppStore = create<AppStore>()((set, get) => ({
   selection: { kind: 'none' },
+  awaitingLastView: false,
   activeProjectPath: null,
   activeProjectData: null,
   fullscreen: false,
