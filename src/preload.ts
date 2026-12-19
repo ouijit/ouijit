@@ -338,6 +338,7 @@ contextBridge.exposeInMainWorld('api', {
   onZoom: (callback: (direction: import('./types').ZoomDirection, windowLevel: number) => void) =>
     typedListen('zoom', callback),
   zoomWindow: (direction: import('./types').ZoomDirection) => typedInvoke('window:zoom', direction),
+  isFullscreen: () => typedInvoke('window:is-fullscreen'),
   whenOuidReady: () => ouidReady,
 
   agentHooks: {

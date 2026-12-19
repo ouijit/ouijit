@@ -1,3 +1,4 @@
+import { listenForFullscreen } from '../components/fullscreen';
 import { useEffect } from 'react';
 import { useAppStore } from '../stores/appStore';
 import { SANDBOX_LABELS, type CliMove, type HookType, type TaskStatus, type TaskWithWorkspace } from '../types';
@@ -164,11 +165,7 @@ export function useIPCListeners() {
   useEffect(() => {
     const cleanups: Array<() => void> = [];
 
-    cleanups.push(
-      window.api.onFullscreenChange((isFullscreen) => {
-        useAppStore.getState().setFullscreen(isFullscreen);
-      }),
-    );
+    cleanups.push(listenForFullscreen());
 
     // App update available (Linux — macOS uses native Squirrel dialog)
     cleanups.push(

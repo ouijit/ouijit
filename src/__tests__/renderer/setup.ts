@@ -89,6 +89,7 @@ const mockApi = {
   setProjectIcon: vi.fn().mockResolvedValue({ success: true }),
   clearProjectIcon: vi.fn().mockResolvedValue({ success: true }),
   onFullscreenChange: vi.fn().mockReturnValue(() => {}),
+  isFullscreen: vi.fn().mockResolvedValue(false),
   onNavigate: vi.fn().mockReturnValue(() => {}),
   onZoom: vi.fn().mockReturnValue(() => {}),
   zoomWindow: vi.fn().mockResolvedValue(undefined),

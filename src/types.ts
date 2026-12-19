@@ -810,6 +810,7 @@ export interface ElectronAPI {
   setProjectIcon(projectPath: string, image: Uint8Array): Promise<ProjectIconResult>;
   clearProjectIcon(projectPath: string): Promise<ProjectIconResult>;
   onFullscreenChange(callback: (isFullscreen: boolean) => void): () => void;
+  isFullscreen(): Promise<boolean>;
   onNavigate(callback: (direction: 'back' | 'forward') => void): () => void;
   /** Zoom pressed, with the window's zoom level for a browser tab's Actual Size. */
   onZoom(callback: (direction: ZoomDirection, windowLevel: number) => void): () => void;

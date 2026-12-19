@@ -82,6 +82,7 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
   const chatEnabled = useHomeChatStore((s) => s.enabled);
   const pinnedIds = useHomeChatStore((s) => s.pinnedIds);
   const settingsOpen = useAppStore((s) => isSettings(s.selection));
+  const fullscreen = useAppStore((s) => s.fullscreen);
   const open = shown && !settingsOpen;
   const pins = chatEnabled ? pinnedIds : [];
 
@@ -132,7 +133,7 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
             className={`${isMac ? 'h-[72px]' : 'h-[52px]'} shrink-0 flex items-center gap-0.5 px-2.5 ${open ? '[-webkit-app-region:drag]' : ''}`}
           >
             {/* Where the title bar's Show sidebar sits while the sidebar is hidden, so the toggle never moves. */}
-            <span className={`flex ${isMac ? 'ml-[78px]' : ''}`}>
+            <span className={`flex ${isMac && !fullscreen ? 'ml-[78px]' : ''}`}>
               <TooltipButton
                 text={shown ? 'Hide sidebar' : 'Keep sidebar open'}
                 className={HEADER_BUTTON}

@@ -188,6 +188,7 @@ function repoRoot(from: string): string | undefined {
  */
 const APP_CHANNELS = new Set<keyof IpcInvokeContract>([
   'window:zoom',
+  'window:is-fullscreen',
   'app:ouid-ready',
   'open-project',
   'open-in-finder',
@@ -640,6 +641,7 @@ function startApp(): void {
     appHandle('window:zoom', (direction) => {
       if (mainWindow) zoomWindow(mainWindow, direction);
     });
+    appHandle('window:is-fullscreen', () => mainWindow?.isFullScreen() ?? false);
     appHandle('app:ouid-ready', () => ouidReady);
     appHandle('file-access:status', async () => ({
       app: hasFullDiskAccess(),
