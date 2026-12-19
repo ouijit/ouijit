@@ -3,8 +3,9 @@
 #
 #   curl -fsSL https://ouijit.com/install.sh | sh
 #
-# Run it again to move to the latest release. Pin one with
-# OUIJIT_VERSION=1.12.0, and remove Ouijit with `sh -s -- --uninstall`.
+# Run it again to move to the latest release. Install a particular one, later
+# than 1.13.0, with OUIJIT_VERSION=X.Y.Z; the app still updates itself from there
+# unless updates are turned off. Remove Ouijit with `sh -s -- --uninstall`.
 set -eu
 
 releases=${OUIJIT_RELEASES_URL:-https://github.com/ouijit/ouijit/releases}
@@ -67,7 +68,7 @@ dest=$root/versions/$version
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' HUP INT TERM
 
 if [ -x "$dest/ouijit" ] && [ -f "$dest/resources/app/cli/ouijit.js" ]; then
   say "Ouijit $version is already installed."
@@ -120,6 +121,8 @@ sandbox() {
   helper="\$app/chrome-sandbox"
   [ -u "\$helper" ] && [ "\$(stat -c %u "\$helper")" = 0 ] && return 0
   [ -f $apparmor_profile ] && return 0
+  # unshare can have an AppArmor profile of its own that allows it what Ouijit is denied.
+  [ "\$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] && return 1
   command -v unshare >/dev/null 2>&1 || return 0
   unshare -Ur true >/dev/null 2>&1
 }
@@ -127,6 +130,12 @@ if sandbox; then set --; else set -- --no-sandbox; fi
 nohup "\$app/ouijit" "\$@" >/dev/null 2>&1 &
 EOF
 chmod 755 "$launcher.tmp-$$"
+if [ -e "$launcher" ] || [ -L "$launcher" ]; then
+  if ! grep -qxF "$launcher_mark" "$launcher" 2>/dev/null; then
+    mv "$launcher" "$launcher.bak"
+    say "Kept the ouijit already at $launcher as $launcher.bak."
+  fi
+fi
 mv "$launcher.tmp-$$" "$launcher"
 
 mkdir -p "$(dirname "$icon_file")" "$(dirname "$desktop_file")"

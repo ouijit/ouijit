@@ -16,16 +16,21 @@ import {
   type ManagedInstall,
   type ReleaseSource,
 } from '../../selfUpdate';
-import { checkForLinuxUpdate, _resetForTesting } from '../../updater';
+import { cancelRelaunch, checkForLinuxUpdate, _resetForTesting } from '../../updater';
 
 // Electron is the boundary: its fetch goes to the local release server in
-// GitHub's place, and the restart dialog answers Restart.
+// GitHub's place, the restart dialog answers Restart, and quitting goes through
+// will-quit unless `holdQuit` stands in for an unanswered quit prompt.
 const electron = vi.hoisted(() => ({
   appPath: '',
   version: '',
   rewrite: (url: string) => url,
   relaunch: vi.fn(),
-  quit: vi.fn(),
+  willQuit: new Set<() => void>(),
+  holdQuit: false,
+  quit: vi.fn(() => {
+    if (!electron.holdQuit) for (const listener of electron.willQuit) listener();
+  }),
   showMessageBox: vi.fn(() => Promise.resolve({ response: 0 })),
 }));
 
@@ -37,6 +42,8 @@ vi.mock('electron', () => ({
     isReady: () => false,
     relaunch: electron.relaunch,
     quit: electron.quit,
+    once: (_event: string, listener: () => void) => electron.willQuit.add(listener),
+    removeListener: (_event: string, listener: () => void) => electron.willQuit.delete(listener),
   },
   autoUpdater: { on: vi.fn(), setFeedURL: vi.fn(), checkForUpdates: vi.fn(), quitAndInstall: vi.fn() },
   dialog: { showMessageBox: electron.showMessageBox },
@@ -100,6 +107,9 @@ function leftoverStaging(): string[] {
 }
 
 beforeEach(async () => {
+  vi.clearAllMocks();
+  electron.willQuit.clear();
+  electron.holdQuit = false;
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-selfupdate-'));
   root = path.join(tmp, 'share', 'ouijit');
   release = { latest: '0.0.0', files: new Map() };
@@ -128,6 +138,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   sleeper?.kill();
   sleeper = null;
   if (server.listening) await new Promise((resolve) => server.close(resolve));
@@ -262,7 +273,42 @@ describe('updating a managed Linux install', () => {
 
       await vi.waitFor(() => expect(electron.relaunch).toHaveBeenCalled());
       expect(electron.showMessageBox).toHaveBeenCalledTimes(2);
-      vi.unstubAllEnvs();
+    },
+  );
+
+  it.runIf(process.platform === 'linux')(
+    'an app left open retries a failed update, moves on to newer releases, and stays closed after a cancelled restart',
+    async () => {
+      vi.stubEnv('XDG_DATA_HOME', path.join(tmp, 'share'));
+      installVersion('1.1.0');
+      pointCurrentAt('1.1.0');
+      electron.appPath = path.join(root, 'versions', '1.1.0', 'resources', 'app');
+      electron.version = '1.1.0';
+      electron.holdQuit = true;
+      _resetForTesting();
+      const window = { isDestroyed: () => false } as never;
+
+      const exited = spawnSync(process.execPath, ['-e', '']).pid;
+      fs.mkdirSync(path.join(root, `.update-${exited}-abc123`));
+
+      publish('1.2.0', { tamper: true });
+      await checkForLinuxUpdate(window);
+      expect(installedVersion(root)).toBe('1.1.0');
+      expect(leftoverStaging()).toEqual([]);
+
+      publish('1.2.0');
+      await checkForLinuxUpdate(window);
+      expect(installedVersion(root)).toBe('1.2.0');
+
+      publish('1.3.0');
+      await checkForLinuxUpdate(window);
+      expect(installedVersion(root)).toBe('1.3.0');
+      await vi.waitFor(() => expect(electron.quit).toHaveBeenCalledTimes(2));
+
+      cancelRelaunch();
+      electron.holdQuit = false;
+      electron.quit();
+      expect(electron.relaunch).not.toHaveBeenCalled();
     },
   );
 });

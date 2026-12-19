@@ -35,9 +35,11 @@ import { DMG, DMG_INTEL, LINUX_DEB } from '../../components/site/downloads';
       <pre class="glass-bevel"><code>curl -fsSL https://ouijit.com/install.sh | sh</code></pre>
       <p>
         That puts Ouijit in your app menu and <code>ouijit</code> in <code>~/.local/bin</code>. Run it again to move
-        to the latest release. To install a particular one, set its version:
+        to the latest release. To install a particular one, set its version. Releases up to 1.13.0 have no
+        archive for it to install, and Ouijit still updates itself from the version you pick unless you
+        <a href="#updates">turn updates off</a>:
       </p>
-      <pre class="glass-bevel"><code>curl -fsSL https://ouijit.com/install.sh | OUIJIT_VERSION=1.12.0 sh</code></pre>
+      <pre class="glass-bevel"><code>curl -fsSL https://ouijit.com/install.sh | OUIJIT_VERSION=X.Y.Z sh</code></pre>
       <p>To remove it:</p>
       <pre class="glass-bevel"><code>curl -fsSL https://ouijit.com/install.sh | sh -s -- --uninstall</code></pre>
       <p>On Debian or Ubuntu you can install the package instead:</p>
@@ -65,7 +67,7 @@ sudo apt install ./ouijit-linux-x64.deb</code></pre>
     map their ideas onto Ouijit's.
   </p>
 
-  <h2>Updates</h2>
+  <h2 id="updates">Updates</h2>
   <p>
     Ouijit checks for updates when it opens and every hour after. On macOS it downloads the update and offers to
     restart. On Linux, an install from the install script does the same, and <code>ouijit update</code> updates

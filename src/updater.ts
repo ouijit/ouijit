@@ -122,36 +122,52 @@ export async function checkForLinuxUpdate(mainWindow: BrowserWindow): Promise<vo
   }
 }
 
+let pendingRelaunch: (() => void) | null = null;
+
+/**
+ * Relaunches once the app really quits. `app.relaunch` cannot be taken back, so
+ * calling it before the quit prompt is answered would reopen the app after some
+ * later quit; main calls `cancelRelaunch` when that prompt is cancelled.
+ */
+function quitAndRelaunch(execPath: string): void {
+  cancelRelaunch();
+  pendingRelaunch = () => app.relaunch({ execPath, args: process.argv.slice(1) });
+  app.once('will-quit', pendingRelaunch);
+  app.quit();
+}
+
+export function cancelRelaunch(): void {
+  if (pendingRelaunch) app.removeListener('will-quit', pendingRelaunch);
+  pendingRelaunch = null;
+}
+
 /**
  * Installs the latest release beside the running one and offers to relaunch
- * into it. `ouijit update` may already have installed one, in which case
+ * into it. `ouijit update` may already have installed it, in which case
  * there is only the relaunch to offer.
  */
 async function updateManagedInstall(install: ManagedInstall): Promise<void> {
   const running = app.getVersion();
-  let ready = installedVersion(install.root);
+  const installed = installedVersion(install.root);
+  let ready = installed && semverGt(installed, running) ? installed : null;
 
-  if (!ready || !semverGt(ready, running)) {
-    const release = await fetchLatestRelease();
-    if (!release || !semverGt(release.version, running) || release.version === requestedVersion) return;
+  const release = await fetchLatestRelease();
+  if (release && semverGt(release.version, ready ?? running) && release.version !== requestedVersion) {
     requestedVersion = release.version;
     try {
       updaterLog.info('installing update', { current: running, latest: release.version });
       await applyUpdate(install, release.version, { source: releaseSource });
       ready = release.version;
     } catch (error) {
+      requestedVersion = null;
       updaterLog.warn('update failed', { version: release.version, error: describeError(error) });
-      return;
     }
   }
 
-  if (ready === lastNotifiedVersion) return;
+  if (!ready || ready === lastNotifiedVersion) return;
   lastNotifiedVersion = ready;
   const exe = path.join(install.root, 'current', path.basename(process.execPath));
-  promptRestart(ready, () => {
-    app.relaunch({ execPath: exe, args: process.argv.slice(1) });
-    app.quit();
-  });
+  promptRestart(ready, () => quitAndRelaunch(exe));
 }
 
 function initLinuxUpdater(mainWindow: BrowserWindow): void {

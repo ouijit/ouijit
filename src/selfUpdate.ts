@@ -232,6 +232,24 @@ async function prune(root: string, keep: string[]): Promise<string[]> {
   return pruned;
 }
 
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Quitting the app or killing the CLI mid-update skips `applyUpdate`'s own cleanup. */
+async function removeAbandonedStaging(root: string): Promise<void> {
+  for (const entry of fs.readdirSync(root)) {
+    const pid = /^\.update-(\d+)-/.exec(entry)?.[1];
+    if (!pid || isRunning(Number(pid))) continue;
+    await fs.promises.rm(path.join(root, entry), { recursive: true, force: true });
+  }
+}
+
 interface Applied {
   from: string;
   to: string;
@@ -252,8 +270,9 @@ export async function applyUpdate(
   const asset = linuxAsset(arch);
   const dest = path.join(root, 'versions', version);
 
+  await removeAbandonedStaging(root);
   // In the install root, so the final rename stays on one filesystem.
-  const staging = fs.mkdtempSync(path.join(root, '.update-'));
+  const staging = fs.mkdtempSync(path.join(root, `.update-${process.pid}-`));
   try {
     // A version directory only ever appears whole, by rename, so one already
     // there was installed by a concurrent update or an interrupted one.
@@ -270,7 +289,12 @@ export async function applyUpdate(
       if (!fs.existsSync(path.join(app, 'ouijit'))) {
         throw new Error(`${asset} does not hold ouijit-linux-${arch}/ouijit, so nothing was installed`);
       }
-      fs.renameSync(app, dest);
+      try {
+        fs.renameSync(app, dest);
+      } catch (error) {
+        // A concurrent update can install the same version during the download.
+        if (!fs.existsSync(dest)) throw error;
+      }
     }
 
     const link = path.join(staging, 'current');
