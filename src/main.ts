@@ -46,6 +46,7 @@ import {
 import { ensureLocalInstall, uninstallLocal, type LocalInstall } from './ouid/localInstall';
 import { compareVersions } from './utils/semver';
 import { GENERATION, type Hello } from './ouid/wire';
+import { standInsFor } from './ouid/olderOuid';
 import { answerLinearRelay, handOverLinearKeys } from './linear/keyHandoff';
 import type { RelayRequest } from './ouid/linearRelay';
 import { registerProjectIconScheme, serveProjectIcons, squareProjectIcon } from './projectIconImage';
@@ -594,6 +595,10 @@ function startApp(): void {
     for (const channel of hello.invoke) {
       if (APP_CHANNELS.has(channel as keyof IpcInvokeContract)) continue;
       ipcMain.handle(channel, (_event, ...args: unknown[]) => client.invoke(channel, args));
+      bound.invoke.add(channel);
+    }
+    for (const [channel, answer] of Object.entries(standInsFor(hello, (call, args) => client.invoke(call, args)))) {
+      ipcMain.handle(channel, answer);
       bound.invoke.add(channel);
     }
     for (const channel of hello.send) {
