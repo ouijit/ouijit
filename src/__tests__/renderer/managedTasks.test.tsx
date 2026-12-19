@@ -118,8 +118,8 @@ describe('what a chat follows, above its composer', () => {
     render(<ManagedTasks conversation={CHAT} />);
     fireEvent.click(screen.getByRole('button', { name: /^2 tasks and chats/ }));
     const rows = () => [...screen.getByLabelText('Following').querySelectorAll<HTMLElement>('[data-sidebar-row]')];
-    // The chat goes by the name its card shows, as the sidebar does.
-    expect(rows().map((row) => row.textContent)).toEqual(['Fix session timeoutApp', 'Plan the launchSite']);
+    // The chat goes by the name its card shows, led by its project's avatar under the bubble, as the sidebar does.
+    expect(rows().map((row) => row.textContent)).toEqual(['Fix session timeoutApp', 'SPlan the launchSite']);
     expect(within(rows()[1]).getByTestId('group-mark').dataset.state).toBe('thinking');
 
     fireEvent.click(within(rows()[1]).getByText('Plan the launch'));

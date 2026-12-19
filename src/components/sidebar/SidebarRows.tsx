@@ -33,8 +33,7 @@ import { useHomeChatStore } from '../../stores/homeChatStore';
 import { UNTITLED_CHAT } from '../../chat/preferences';
 import { deleteHomeChat, openHomeChat } from '../chat/homeChatActions';
 import { useWaitingPlaces } from '../waiting/placement';
-import { ProjectAvatar } from '../ProjectAvatar';
-import { ChatTile, LoneBubble } from './ChatBubble';
+import { LoneBubble, Tile } from './ChatBubble';
 
 import { Icon } from '../terminal/Icon';
 import { StatusGlyph } from '../terminal/StatusDot';
@@ -416,22 +415,6 @@ function FailedMark() {
       <Icon name="warning-circle" className="w-3 h-3" />
     </span>
   );
-}
-
-/** A row's leading avatar, with the bubble over it for a chat; a terminal outside any project leads with its icon. */
-function Tile({ projectPath, chat }: { projectPath: string; chat: boolean }) {
-  const project = useAppStore((s) => s.projects.find((p) => p.path === projectPath));
-  if (!project) {
-    if (chat) return <LoneBubble />;
-    return (
-      <span className="w-4 flex items-center justify-center shrink-0 text-text-tertiary">
-        <Icon name="terminal-window" className="w-3.5 h-3.5" />
-      </span>
-    );
-  }
-  const avatar = <ProjectAvatar project={project} />;
-  if (chat) return <ChatTile avatar={avatar} />;
-  return <span className="w-4 h-4 flex items-center justify-center shrink-0">{avatar}</span>;
 }
 
 /** What a row draws from its terminal, so a push of anything else leaves the row alone. */

@@ -1,4 +1,7 @@
 import { useId, type CSSProperties, type ReactNode } from 'react';
+import { useAppStore } from '../../stores/appStore';
+import { Icon } from '../terminal/Icon';
+import { ProjectAvatar } from '../ProjectAvatar';
 
 const BUBBLE_PATH = 'M5.4 0.5a4.1 4.1 0 1 1-2 7.7L0.6 9.4l0.9-2.6A4.1 4.1 0 0 1 5.4 0.5z';
 
@@ -71,4 +74,20 @@ export function ChatTile({ avatar }: { avatar: ReactNode }) {
       <BubbleSvg className="absolute" style={{ left: OVER.x, top: OVER.y, width: OVER.size, height: OVER.size }} />
     </span>
   );
+}
+
+/** A row's leading avatar, with the bubble over it for a chat; a terminal outside any project leads with its icon. */
+export function Tile({ projectPath, chat }: { projectPath: string; chat: boolean }) {
+  const project = useAppStore((s) => s.projects.find((p) => p.path === projectPath));
+  if (!project) {
+    if (chat) return <LoneBubble />;
+    return (
+      <span className="w-4 flex items-center justify-center shrink-0 text-text-tertiary">
+        <Icon name="terminal-window" className="w-3.5 h-3.5" />
+      </span>
+    );
+  }
+  const avatar = <ProjectAvatar project={project} />;
+  if (chat) return <ChatTile avatar={avatar} />;
+  return <span className="w-4 h-4 flex items-center justify-center shrink-0">{avatar}</span>;
 }

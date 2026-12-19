@@ -4,6 +4,7 @@ import { Icon } from '../terminal/Icon';
 import { useAsking, wantsYou } from '../terminal/wantsYou';
 import { GroupMark, SidebarRow, mostUrgent, useProjectName, type GroupState } from '../sidebar/SidebarRows';
 import { StageIcon } from '../sidebar/StageIcon';
+import { Tile } from '../sidebar/ChatBubble';
 import { focusTerminal, openTaskTerminal, reopenProjectChat } from '../navigation';
 import { ContextMenu } from '../ui/ContextMenu';
 import { useAppStore } from '../../stores/appStore';
@@ -86,7 +87,11 @@ function ManagedRow({ managed, state }: { managed: Managed; state: GroupState | 
   };
   return (
     <SidebarRow
-      icon={<StageIcon status={task.status} />}
+      lead={
+        <span className="w-4 flex items-center justify-center shrink-0">
+          <StageIcon status={task.status} />
+        </span>
+      }
       title={task.name || `T-${task.taskNumber}`}
       tooltip={`${task.name} · ${projectName}`}
       bright={false}
@@ -151,7 +156,7 @@ function ChatRow({ chat, state }: { chat: FollowedChat; state: GroupState | null
   const label = shown || chat.label || UNTITLED_CHAT;
   return (
     <SidebarRow
-      icon={<Icon name="chat-circle" className="w-3.5 h-3.5 text-text-tertiary" />}
+      lead={<Tile projectPath={chat.projectPath} chat />}
       title={label}
       tooltip={`${label} · ${projectName}`}
       bright={false}
@@ -192,6 +197,10 @@ function Unfollowable({ subject, children }: { subject: string; children: ReactN
     </div>
   );
 }
+
+/** The composer's material, a step quieter: a dimmer surface, and its bevel without the inner glow. */
+const TRAY =
+  'relative glass-bevel mx-4 mb-1.5 p-1 rounded-[11px] border border-bezel [background:color-mix(in_srgb,var(--color-terminal-surface)_55%,var(--color-background))] [--bevel-cast:0_0_transparent]';
 
 function countLabel(items: Followed[]): string {
   const tasks = items.filter((item) => 'managed' in item).length;
@@ -260,13 +269,13 @@ export function ManagedTasks({ conversation }: { conversation: string }) {
   ));
   if (items.length === 1) {
     return (
-      <div aria-label="Following" className="mx-4 mb-1.5 p-1 rounded-[11px] bg-ink/[0.04]">
+      <div aria-label="Following" className={TRAY}>
         {rows}
       </div>
     );
   }
   return (
-    <div aria-label="Following" className="mx-4 mb-1.5 p-1 rounded-[11px] bg-ink/[0.04]">
+    <div aria-label="Following" className={TRAY}>
       <button
         type="button"
         aria-expanded={open}

@@ -16,6 +16,7 @@ import { ProjectAvatar } from '../ProjectAvatar';
 import type { FieldMatch } from '../../utils/paletteScore';
 import type { MatchRange } from '../../utils/fuzzyMatch';
 import { Icon } from '../terminal/Icon';
+import { LoneBubble } from '../sidebar/ChatBubble';
 import { sandboxSuffix } from '../terminal/StatusDot';
 import { TerminalDot } from '../terminal/wantsYou';
 import { type PaletteItem } from './paletteItems';
@@ -149,9 +150,11 @@ function Leading({ item }: { item: PaletteItem }) {
     return <ProjectAvatar project={item.project} />;
   }
 
+  if (item.kind === 'chat') return <LoneBubble />;
+
   return (
     <span className="text-ink/40 [&>svg]:w-3.5 [&>svg]:h-3.5">
-      <Icon name={item.kind === 'task' ? 'kanban' : item.kind === 'chat' ? 'chat-circle' : 'terminal'} />
+      <Icon name={item.kind === 'task' ? 'kanban' : 'terminal'} />
     </span>
   );
 }

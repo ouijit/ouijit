@@ -3,6 +3,7 @@ import { formatSpan, useNow } from './elapsed';
 import { memo, useState, type ReactNode } from 'react';
 import { FadeLine } from '../ui/FadeLine';
 import { Icon } from '../terminal/Icon';
+import { LoneBubble, Tile } from '../sidebar/ChatBubble';
 import { Markdown } from '../issues/Markdown';
 import { ChatMarkdown } from './ChatMarkdown';
 import { terminalInstances } from '../terminal/terminalRegistry';
@@ -535,6 +536,7 @@ function SenderName({ from }: { from: string }) {
   const home = useIsHomeChat(from);
   const title = useHomeChatStore((s) => s.chats.find((chat) => chat.id === from)?.title);
   const label = useTerminalStore((s) => s.displayStates[from]?.label);
+  const projectPath = useTerminalStore((s) => s.displayStates[from]?.projectPath);
   const chat = useChatStore((s) => from in s.sessions);
   const name = home ? 'Chat' : (label ?? 'Another session');
   const detail = home ? title : undefined;
@@ -544,10 +546,13 @@ function SenderName({ from }: { from: string }) {
       onClick={() => void (home ? openHomeChat(from) : focusTerminal(from))}
       className="mb-1 flex items-center gap-1.5 min-w-0 max-w-full text-[12px] text-text-secondary hover:text-text-primary transition-colors duration-100"
     >
-      <Icon
-        name={home || chat ? 'chat-circle' : 'terminal-window'}
-        className="w-3.5 h-3.5 shrink-0 text-text-tertiary"
-      />
+      {home ? (
+        <LoneBubble />
+      ) : chat ? (
+        <Tile projectPath={projectPath ?? ''} chat />
+      ) : (
+        <Icon name="terminal-window" className="w-3.5 h-3.5 shrink-0 text-text-tertiary" />
+      )}
       <span className="shrink-0">{name}</span>
       {detail && <span className="truncate text-text-tertiary">· {detail}</span>}
     </button>
