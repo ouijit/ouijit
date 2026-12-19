@@ -174,7 +174,7 @@ export function SettingsView({ projectPath }: { projectPath: string | null }) {
 
   return (
     <div
-      className="flex h-full min-h-0 transition-[margin-left] duration-200 ease-out"
+      className="flex h-full min-h-0 [transition:margin-left_var(--sidebar-slide)]"
       style={{ marginLeft: 'var(--sidebar-offset, 0px)' }}
     >
       <nav aria-label="Settings" className="w-[220px] shrink-0 px-3 pt-4 pb-6 overflow-y-auto">

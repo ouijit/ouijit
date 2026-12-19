@@ -719,19 +719,25 @@ textarea,
   }
 }
 
-/* Chat's speech bubble, lit from above. */
+/* Everything that moves with the sidebar's edge, so it all lands together. */
 :root {
-  --b3-border: #2f2c29;
-  --b3-top: #8f8a84;
-  --b3-bot: #5a5651;
+  --sidebar-slide-duration: 160ms;
+  --sidebar-slide: var(--sidebar-slide-duration) cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Chat's speech bubble, lit from above, mixed from the theme's own colors. */
+:root {
+  --b3-border: color-mix(in srgb, var(--color-surface) 96%, var(--color-text-tertiary));
+  --b3-top: color-mix(in srgb, var(--color-text-secondary) 85%, var(--color-surface));
+  --b3-bot: color-mix(in srgb, var(--color-text-tertiary) 78%, var(--color-surface));
   --b3-sheen: 0.14;
   --b3-drop: 0.55;
 }
 
 [data-theme='light'] {
-  --b3-border: #b3aea8;
-  --b3-top: #ffffff;
-  --b3-bot: #e4e2df;
+  --b3-border: color-mix(in srgb, var(--color-text-tertiary) 58%, var(--color-background));
+  --b3-top: color-mix(in srgb, var(--color-surface) 60%, white);
+  --b3-bot: color-mix(in srgb, var(--color-background) 97%, var(--color-text-tertiary));
   --b3-sheen: 0.6;
   --b3-drop: 0.22;
 }

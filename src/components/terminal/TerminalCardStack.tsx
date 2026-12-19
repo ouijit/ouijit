@@ -19,7 +19,7 @@ export function TerminalCardStack({ stack }: { stack: string }) {
       style={{
         top: `calc(var(--content-top) + ${backCards.length * 24}px)`,
         left: 'calc(var(--sidebar-offset, 0px) + 16px)',
-        transition: 'left 0.2s ease-out, right 0.25s ease, top 0.2s ease',
+        transition: 'left var(--sidebar-slide), right var(--sidebar-slide), top var(--sidebar-slide)',
       }}
     >
       {/* Rendered in a fixed order and stacked by z-index: a node React moves

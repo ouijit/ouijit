@@ -102,7 +102,7 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
           {
             '--sidebar-bg': 'color-mix(in srgb, var(--color-surface) 22%, var(--color-background))',
             width: open ? 'var(--sidebar-width)' : 0,
-            transition: 'width 200ms ease-out',
+            transition: 'width var(--sidebar-slide)',
             background: 'var(--sidebar-bg)',
           } as React.CSSProperties
         }
@@ -155,7 +155,7 @@ export function Sidebar({ onAddProject, onCloneSelect }: SidebarProps) {
           left: open ? 'calc(var(--sidebar-width) - 1px)' : -1,
           // Hidden only once the slide back has ended, so the seam rides it in both directions.
           visibility: open ? 'visible' : 'hidden',
-          transition: `left 200ms ease-out, visibility 0s linear ${open ? '0ms' : '200ms'}`,
+          transition: `left var(--sidebar-slide), visibility 0s linear ${open ? '0ms' : 'var(--sidebar-slide-duration)'}`,
         }}
       >
         <ResizeHandle

@@ -591,7 +591,7 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
           opacity: away ? 0.5 : 1,
           left: 'calc(var(--sidebar-offset, 0px) + 16px)',
           right: showTrash ? 144 : 16,
-          transition: 'left 0.2s ease-out, right 0.2s ease-out',
+          transition: 'left var(--sidebar-slide), right var(--sidebar-slide)',
           background: 'var(--color-terminal-bg)',
           boxShadow: 'var(--shadow-panel)',
         }}

@@ -200,7 +200,7 @@ function NothingSelected() {
       className="fixed top-[var(--content-top)] right-4 bottom-4 z-[100] overflow-visible"
       style={{
         left: 'calc(var(--sidebar-offset, 0px) + 16px)',
-        transition: 'left 0.2s ease-out, right 0.25s ease, top 0.2s ease',
+        transition: 'left var(--sidebar-slide), right var(--sidebar-slide), top var(--sidebar-slide)',
       }}
     >
       {noProjects ? (
