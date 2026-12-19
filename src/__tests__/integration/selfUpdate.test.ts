@@ -217,6 +217,15 @@ describe('updating a managed Linux install', () => {
       expect(fs.readdirSync(path.join(root, 'versions')).sort()).toEqual(kept);
       expect(leftoverStaging()).toEqual([]);
 
+      const launcher = path.join(tmp, '.local', 'bin', 'ouijit');
+      const cli = path.join(tmp, 'cli.js');
+      fs.writeFileSync(cli, 'console.log(JSON.stringify(process.argv.slice(2)))');
+      const inOuijit = { ...process.env, OUIJIT_CLI_PATH: cli };
+      expect(execFileSync(launcher, ['task', 'a b'], { env: inOuijit }).toString()).toBe('["task","a b"]\n');
+      const outside = spawnSync(launcher, ['task'], { env: { PATH: process.env.PATH }, encoding: 'utf8' });
+      expect(outside.status).toBe(1);
+      expect(outside.stderr).toMatch(/run from an Ouijit terminal/);
+
       await runInstallScript();
       expect(fs.readdirSync(path.join(root, 'versions')).sort()).toEqual(kept);
 

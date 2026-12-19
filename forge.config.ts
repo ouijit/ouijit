@@ -5,7 +5,7 @@ import { MakerDeb } from '@electron-forge/maker-deb';
 import { MakerDMG } from '@electron-forge/maker-dmg';
 import { VitePlugin } from '@electron-forge/plugin-vite';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
-import { FuseV1Options, FuseVersion, flipFuses } from '@electron/fuses';
+import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { PublisherGitHub } from '@electron-forge/publisher-github';
 import path from 'path';
 import fs from 'fs';
@@ -200,16 +200,6 @@ const config: ForgeConfig = {
       return makeResults;
     },
     postPackage: async (_config, options) => {
-      // The ~/.local/bin/ouijit launcher runs the bundled CLI with this binary
-      // as node. Only on Linux: on macOS ELECTRON_RUN_AS_NODE would run any
-      // script with the app's signature and the camera and microphone it was granted.
-      if (options.platform === 'linux') {
-        await flipFuses(path.join(options.outputPaths[0], 'ouijit'), {
-          version: FuseVersion.V1,
-          [FuseV1Options.RunAsNode]: true,
-        });
-      }
-
       // Only notarize macOS builds when not skipping
       if (options.platform !== 'darwin' || process.env.SKIP_NOTARIZE) {
         return;

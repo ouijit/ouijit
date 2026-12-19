@@ -129,19 +129,23 @@ mkdir -p "$bin_dir"
 cat >"$launcher.tmp-$$" <<EOF
 #!/bin/sh
 $launcher_mark
-# With no arguments it opens the app, with any it runs the ouijit CLI.
+# Opens the app. A login shell inside Ouijit can put this ahead of Ouijit's own
+# ouijit command, so there, or given arguments, it does what that one does.
 app=$(sh_quote "$app")
+
+if [ -n "\${OUIJIT_CLI_PATH:-}" ] && [ -f "\$OUIJIT_CLI_PATH" ]; then
+  exec node "\$OUIJIT_CLI_PATH" "\$@"
+fi
+if [ \$# -gt 0 ]; then
+  echo "ouijit: CLI not available (run from an Ouijit terminal)" >&2
+  exit 1
+fi
 
 if [ ! -x "\$app/ouijit" ]; then
   echo "ouijit: nothing installed at \$app; reinstall with: curl -fsSL https://ouijit.com/install.sh | sh" >&2
   exit 1
 fi
 
-if [ \$# -gt 0 ]; then
-  ELECTRON_RUN_AS_NODE=1 exec "\$app/ouijit" "\$app/resources/app/cli/ouijit.js" "\$@"
-fi
-
-unset ELECTRON_RUN_AS_NODE
 # Chromium sandboxes its renderers in a user namespace, or with chrome-sandbox
 # when that is setuid root. Where neither is allowed (Ubuntu's AppArmor
 # restriction without a profile for Ouijit, or a container) it refuses to start.
