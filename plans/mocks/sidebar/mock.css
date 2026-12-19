@@ -81,9 +81,3 @@ body {
   border-radius: 50%;
 }
 
-.sb-sticky {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--sidebar-bg);
-}
