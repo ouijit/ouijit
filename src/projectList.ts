@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import type { Project } from './types';
 import { getDatabase } from './db/database';
 import { ProjectRepo } from './db/repos/projectRepo';
+import { isProtected } from './protectedPaths';
 import { projectIconUrl } from './projectIcons';
 
 export type { Project };
@@ -31,7 +32,7 @@ export async function getProjectList(): Promise<Project[]> {
 
   const projects: Project[] = [];
   for (const row of rows) {
-    if (await exists(row.path)) {
+    if (isProtected(row.path) || (await exists(row.path))) {
       projects.push({
         name: path.basename(row.path),
         path: row.path,

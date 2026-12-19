@@ -15,8 +15,12 @@ import { McpChip } from './McpServers';
 import { growToFit, useFitOnResize } from '../../hooks/useAutoResize';
 import { useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
+import { machineHostOf, useMachineStore, useReachable } from '../../stores/machineStore';
+import { machineNameOf, useUnavailable } from '../machines/machineState';
 import { openAgentTerminal, sendChat } from './chatActions';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
+import { useBlockedPlaceholder } from './ChatBlocked';
+import { ComposerAgentPicker } from './ComposerAgentPicker';
 import { commandMenu, type MenuItem } from '../../chat/commandMenu';
 import {
   parseSlashCommand,
@@ -27,6 +31,7 @@ import {
   type UserMessageNode,
 } from '../../chat/model';
 import { fileIcon, isImage, previewOf } from './MessageAttachments';
+import { resolveAttachmentPath } from '../../utils/taskAttachments';
 import type { ChatDelivery } from '../../chat/startOptions';
 
 const MIME_BY_EXTENSION: Record<string, string> = {
@@ -39,8 +44,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   pdf: 'application/pdf',
 };
 
-function attachmentFor(path: string): ChatAttachment {
-  const name = path.split('/').pop() ?? path;
+function attachmentFor(path: string, name: string): ChatAttachment {
   const extension = name.split('.').pop()?.toLowerCase() ?? '';
   return { path, name, mimeType: MIME_BY_EXTENSION[extension] ?? 'text/plain' };
 }
@@ -366,8 +370,13 @@ export function ChatComposer({
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const busy = info.status === 'running' || info.status === 'awaiting';
-  // A message sent while the agent starts waits for it in the host, so only a stopped agent refuses one.
-  const ready = info.status !== 'error' && info.status !== 'exited';
+  // A message sent while the agent starts, or waits on a login or a sandbox, waits for it in the host.
+  const blockedPlaceholder = useBlockedPlaceholder(info);
+  const ready = (info.status !== 'error' && info.status !== 'exited') || blockedPlaceholder !== null;
+  const online = useReachable(info.projectPath);
+  const away = useUnavailable(info.projectPath);
+  const remote = machineHostOf(info.projectPath) !== null;
+  const machineName = useMachineStore((s) => machineNameOf(info.projectPath, s.machines));
   const caps = info.capabilities;
 
   useEffect(() => {
@@ -402,7 +411,7 @@ export function ChatComposer({
 
   const send = async (override?: string) => {
     const text = (override ?? draft).trim();
-    if ((!text && attachments.length === 0) || !ready) return;
+    if ((!text && attachments.length === 0) || !ready || !online) return;
     const command = parseSlashCommand(text, info.commands, info.agent);
     if (command?.kind === 'terminal') {
       setTerminalCommand(command.name);
@@ -489,26 +498,25 @@ export function ChatComposer({
     }
   };
 
-  const addPaths = (paths: string[]) => setAttachments((current) => [...current, ...paths.map(attachmentFor)]);
-
-  const onPaste = async (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    const images = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith('image/'));
-    if (images.length === 0) return;
-    event.preventDefault();
-    for (const image of images) {
-      const extension = image.type.split('/')[1] ?? 'png';
-      const saved = await window.api.task.saveAttachment(new Uint8Array(await image.arrayBuffer()), extension);
-      if (saved.success && saved.path) addPaths([saved.path]);
+  const attach = async (files: File[]) => {
+    for (const file of files) {
+      const path = await resolveAttachmentPath(file);
+      if (path) setAttachments((current) => [...current, attachmentFor(path, file.name || path.split('/').pop()!)]);
     }
   };
 
-  const onDrop = (event: DragEvent<HTMLDivElement>) => {
-    const paths = Array.from(event.dataTransfer.files)
-      .map((file) => window.api.getPathForFile(file))
-      .filter((path): path is string => !!path);
-    if (paths.length === 0) return;
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const images = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith('image/'));
+    if (images.length === 0) return;
     event.preventDefault();
-    addPaths(paths);
+    void attach(images);
+  };
+
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length === 0) return;
+    event.preventDefault();
+    void attach(files);
   };
 
   return (
@@ -633,8 +641,12 @@ export function ChatComposer({
         ref={textarea}
         rows={1}
         value={draft}
-        disabled={!ready}
-        placeholder={ready ? 'Send a message' : ''}
+        disabled={!ready || away}
+        placeholder={
+          away
+            ? `You can send messages when ${machineName} is back.`
+            : (blockedPlaceholder ?? (ready ? 'Send a message' : ''))
+        }
         aria-label="Message"
         className="block w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm text-text-primary placeholder:text-text-tertiary outline-none min-h-14 max-h-60 overflow-y-auto"
         onChange={(event) => {
@@ -660,13 +672,13 @@ export function ChatComposer({
           multiple
           hidden
           onChange={(event) => {
-            const paths = Array.from(event.target.files ?? [])
-              .map((file) => window.api.getPathForFile(file))
-              .filter((path): path is string => !!path);
-            addPaths(paths);
+            void attach(Array.from(event.target.files ?? []));
             event.target.value = '';
           }}
         />
+        {info.role === 'card' && remote && !info.agentSessionId && !busy && (
+          <ComposerAgentPicker cardId={cardId} info={info} />
+        )}
         <SettingsPicker settings={settingsFor(cardId, info)} />
         {info.sandbox && <SandboxNote info={info} sandbox={info.sandbox.provider} />}
         <McpChip cardId={cardId} info={info} />
@@ -686,7 +698,7 @@ export function ChatComposer({
         <button
           type="button"
           aria-label="Send"
-          disabled={!ready || (!draft.trim() && attachments.length === 0)}
+          disabled={!ready || !online || (!draft.trim() && attachments.length === 0)}
           className="p-1.5 rounded-full bg-accent text-accent-ink disabled:opacity-30 transition-opacity duration-100"
           onClick={() => void send()}
         >

@@ -3,8 +3,6 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { Command } from 'commander';
-import type { BrowserWindow } from 'electron';
-import { ipcMain } from 'electron';
 import { registerProjectCommands } from '../../cli/commands/project';
 import { requireProject } from '../../cli/detect';
 import { startHookServer, stopHookServer } from '../../hookServer';
@@ -14,6 +12,9 @@ import { addProject, setGlobalSetting, setProjectIconColor, _resetCacheForTestin
 import { sandboxCliAccessSettingKey } from '../../sandbox/types';
 import { registerProjectHandlers } from '../../ipc/handlers/project';
 import { getUserDataPath } from '../../paths';
+import { invoke, onPush } from '../../ipc/helpers';
+import { answerSquare, type SquareRequest } from '../../ouid/iconRelay';
+import { squareProjectIcon } from '../../projectIconImage';
 import type { Project, ProjectIconResult } from '../../types';
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -50,7 +51,6 @@ vi.mock('electron', async () => {
   });
   return {
     ...actual,
-    ipcMain: { handle: vi.fn() },
     shell: {},
     dialog: {},
     BrowserWindow: { getAllWindows: () => [] },
@@ -65,10 +65,9 @@ vi.mock('electron', async () => {
 });
 
 let tmpDir: string;
+let stopApp: () => void;
 let alpha: string;
 let beta: string;
-
-const fakeWindow = { isDestroyed: () => false, webContents: { send: () => {} } } as unknown as BrowserWindow;
 
 async function ouijit(...args: string[]): Promise<unknown> {
   const chunks: string[] = [];
@@ -88,9 +87,7 @@ async function ouijit(...args: string[]): Promise<unknown> {
 }
 
 function ipc<T>(channel: string, ...args: unknown[]): Promise<T> {
-  const call = vi.mocked(ipcMain.handle).mock.calls.find(([name]) => name === channel);
-  if (!call) throw new Error(`No handler for ${channel}`);
-  return Promise.resolve((call[1] as (...a: unknown[]) => T)({}, ...args));
+  return invoke(channel, args) as Promise<T>;
 }
 
 async function projects(): Promise<Record<string, Project>> {
@@ -107,7 +104,6 @@ async function served(url: string | undefined): Promise<Buffer | null> {
 beforeEach(async () => {
   _resetCacheForTesting();
   revokeAllTokens();
-  vi.mocked(ipcMain.handle).mockClear();
   tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ouijit-project-icons-'));
   alpha = path.join(tmpDir, 'alpha');
   beta = path.join(tmpDir, 'beta');
@@ -115,13 +111,19 @@ beforeEach(async () => {
     await fs.mkdir(dir);
     await addProject(dir);
   }
-  registerProjectHandlers(fakeWindow);
-  await startHookServer(fakeWindow);
+  stopApp = onPush((channel, args) => {
+    if (channel !== 'project-icon:square') return;
+    const request = args[0] as SquareRequest;
+    answerSquare(request.id, squareProjectIcon(request.image, request.orientation));
+  });
+  registerProjectHandlers();
+  await startHookServer();
   vi.stubEnv('OUIJIT_API_URL', `http://127.0.0.1:${getApiPort()}`);
   vi.stubEnv('OUIJIT_API_TOKEN', issueToken('pty-host', 'host'));
 });
 
 afterEach(async () => {
+  stopApp();
   vi.unstubAllEnvs();
   await stopHookServer();
   await fs.rm(tmpDir, { recursive: true, force: true });

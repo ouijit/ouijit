@@ -7,6 +7,7 @@ import { getLogger } from '../logger';
 import { homeChatDir } from './homeChatDir';
 import { trashItem } from '../platform';
 import { chatHost } from './host';
+import { findChat } from './lookup';
 import { HOME_CHAT_INSTRUCTIONS } from './homeChatInstructions';
 import {
   CHAT_SETTING_KEYS,
@@ -114,7 +115,7 @@ export async function homeChatState(): Promise<HomeChatState> {
   chats.sort((a, b) => b.activeAt - a.activeAt);
   const following: Record<string, FollowedRef[]> = {};
   for (const { chatId, subject } of getChatRepo().allFollowing()) {
-    const info = taskOfKey(subject) ? null : chatHost.snapshot(subject)?.info;
+    const info = taskOfKey(subject) ? null : await findChat(subject).catch(() => null);
     const ref =
       taskOfKey(subject) ?? (info && { chat: subject, projectPath: info.projectPath, label: info.label ?? '' });
     if (ref) (following[chatId] ??= []).push(ref);
@@ -139,7 +140,7 @@ async function choose(id: string): Promise<void> {
   await setGlobalSetting(HOME_CHAT_SETTING_KEYS.current, id);
 }
 
-async function startConversation(id: string, eager: boolean | undefined): Promise<ChatSnapshot> {
+async function startConversation(id: string, eager: boolean | undefined, background = false): Promise<ChatSnapshot> {
   const dir = conversationDir(id);
   const [settings] = await Promise.all([loadHomeChatSettings(), fs.mkdir(dir, { recursive: true })]);
   const snapshot = await chatHost.start({
@@ -154,6 +155,7 @@ async function startConversation(id: string, eager: boolean | undefined): Promis
     role: 'home',
     reconfigure: true,
     eager,
+    background,
   });
   void announce();
   return snapshot;
@@ -182,7 +184,7 @@ export async function switchHomeChat(id: string): Promise<ChatSnapshot> {
 export async function resumeHomeChat(id: string): Promise<void> {
   if (!isHomeChat(id) || chatHost.isLive(id)) return;
   if ((await getGlobalSetting(CHAT_SETTING_KEYS.enabled)) !== '1') return;
-  await startConversation(id, true);
+  await startConversation(id, true, true);
 }
 
 /** Its agent again on the conversation on screen, after it stopped or failed. */

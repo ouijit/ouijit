@@ -59,6 +59,10 @@ export class HostedSession {
    */
   readonly unread = new Map<string, boolean>();
   relaunchPending = false;
+  /** While the agent waits on a login or a sandbox, what checks for it to come. */
+  launchWatch: ReturnType<typeof setInterval> | null = null;
+  /** Launch again as it was last launched; set while it waits for want of a sandbox. */
+  retryLaunch: (() => Promise<void>) | null = null;
   private readonly recent: SequencedChatEvent[] = [];
   private dirty = new Set<string>();
   private removed = new Set<string>();
@@ -70,6 +74,8 @@ export class HostedSession {
   referenceEnv: Record<string, string> = {};
   instructions = '';
   launchMode: string | undefined;
+  launchModel: string | undefined;
+  background = false;
 
   constructor(
     readonly row: Pick<ChatSessionRow, 'id' | 'project_path' | 'task_id' | 'cwd' | 'worktree_path' | 'agent'> & {

@@ -9,7 +9,9 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import * as fsSync from 'node:fs';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
+import { withoutProtected } from './protectedPaths';
 
 const execFileAsync = promisify(execFile);
 
@@ -28,6 +30,11 @@ const _bundledBinaryCache = new Map<string, string>();
 export function setDevResourcesRoot(p: string): void {
   _devResourcesRoot = p;
   _bundledBinaryCache.clear();
+}
+
+/** Look for a bundled binary again, as one was installed after it was first looked for. */
+export function forgetBundledBinary(name: string): void {
+  _bundledBinaryCache.delete(name);
 }
 
 /** Candidate absolute paths for a bundled resource, packaged root first. */
@@ -83,7 +90,7 @@ export function resolveBundledResourceDir(...segments: string[]): string | null 
 export async function isBundledBinaryInstalled(name: string): Promise<boolean> {
   if (resolveBundledBinary(name) !== name) return true;
   try {
-    await execFileAsync('which', [name]);
+    await execFileAsync('which', [name], { env: { ...process.env, PATH: withoutProtected(process.env.PATH ?? '') } });
     return true;
   } catch {
     return false;
@@ -138,4 +145,54 @@ export function setCliPath(p: string): void {
 export function getCliPath(): string {
   if (_cliPath) return _cliPath;
   return '';
+}
+
+/** ouid's own state: terminal records, saved screens and resume records. Private to the user. */
+export function getOuidDir(): string {
+  return privateDir(path.join(getUserDataPath(), 'ouid'));
+}
+
+/**
+ * Where ouid's and the holders' sockets live. A socket path has to fit in
+ * `sun_path`, 104 bytes on macOS, so a deep userData moves them under /tmp,
+ * in a directory named for it.
+ */
+export function getOuidSocketDir(): string {
+  const dir = socketDirFor(getUserDataPath());
+  privateDir(path.dirname(dir));
+  return privateDir(dir);
+}
+
+function socketDirFor(userData: string): string {
+  const beside = path.join(userData, 'ouid', 'run');
+  if (Buffer.byteLength(beside) <= 76) return beside;
+  const hash = createHash('sha256').update(userData).digest('hex').slice(0, 12);
+  return path.join(`/tmp/ouijit-${os.userInfo().uid}`, hash);
+}
+
+export function getOuidSocketPath(): string {
+  return path.join(getOuidSocketDir(), 'ouid.sock');
+}
+
+/** The socket an ouid serving `userData` listens on, without creating anything. */
+export function ouidSocketPathFor(userData: string): string {
+  return path.join(socketDirFor(userData), 'ouid.sock');
+}
+
+/**
+ * A directory only this user can enter. One that exists is tightened, and one
+ * that is a symlink or another user's is refused: the sockets and resume
+ * records in it are trusted for being there.
+ */
+export function privateDir(dir: string): string {
+  fsSync.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const stat = fsSync.lstatSync(dir);
+  if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`${dir} is not a directory`);
+  if (stat.uid !== os.userInfo().uid) throw new Error(`${dir} belongs to another user`);
+  if ((stat.mode & 0o777) !== 0o700) fsSync.chmodSync(dir, 0o700);
+  return dir;
+}
+
+export function projectIconsDir(): string {
+  return path.join(getUserDataPath(), 'project-icons');
 }

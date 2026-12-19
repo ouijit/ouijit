@@ -29,7 +29,7 @@ const INFO = {
   commands: [],
 } as ChatSessionInfo;
 
-test('a chat card stays working until its turn and its background work have both ended, ends quietly a turn another chat set going, and takes the name its chat is given', () => {
+test('a chat card opened mid-turn reads working, stays working until its turn and its background work have both ended, ends quietly a turn another chat set going, and takes the name its chat is given', () => {
   let deliver: (id: string, event: SequencedChatEvent) => void = () => {};
   vi.mocked(window.api.chat.onEvent).mockImplementation((listener) => {
     deliver = listener;
@@ -37,9 +37,12 @@ test('a chat card stays working until its turn and its background work have both
   });
   const setAgentStatus = vi.fn();
   const card = { surface: 'chat', label: 'New chat', setAgentStatus };
-  terminalInstances.set(ID, card as unknown as OuijitTerminal);
-  useChatStore.getState().adopt({ info: INFO, nodes: [], seq: 0 });
   initChat();
+  terminalInstances.set(ID, card as unknown as OuijitTerminal);
+
+  // A machine's chats get their cards when it connects, from a snapshot taken mid-turn and no event.
+  useChatStore.getState().adopt({ info: INFO, nodes: [], seq: 0 });
+  expect(setAgentStatus).toHaveBeenLastCalledWith('thinking', false);
   let seq = 0;
   const patch = (patch: Partial<ChatSessionInfo>) => deliver(ID, { seq: ++seq, event: { type: 'session', patch } });
   const shell = { id: 'b1', kind: 'shell' as const, description: 'npm run dev', startedAt: 1 };
@@ -62,4 +65,10 @@ test('a chat card stays working until its turn and its background work have both
 
   patch({ label: 'Fix the login redirect' });
   expect(card.label).toBe('Fix the login redirect');
+
+  // A resync that finds the turn already over, after ouid was out of reach, ends it too.
+  patch({ status: 'running' });
+  expect(setAgentStatus).toHaveBeenLastCalledWith('thinking', false);
+  useChatStore.getState().adopt({ info: { ...INFO, status: 'idle' }, nodes: [], seq: seq + 5 });
+  expect(setAgentStatus).toHaveBeenLastCalledWith('ready', false);
 });

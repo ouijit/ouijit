@@ -63,5 +63,5 @@ export function registerTaskHandlers(): void {
     setTaskParent(projectPath, taskNumber, parentTaskNumber, mergeTarget),
   );
 
-  typedHandle('task:save-attachment', (data, ext) => saveAttachment(data, ext));
+  typedHandle('task:save-attachment', (data, name) => saveAttachment(data, name));
 }

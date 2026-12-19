@@ -7,7 +7,7 @@ import { FontPickerRow } from '../FontPickerRow';
 import { ThemeSettingsSection } from '../ThemeSettingsSection';
 import { ToggleRow } from '../ui/SettingsRows';
 import { MoveProjectsDialog } from '../dialogs/MoveProjectsDialog';
-import type { AffectedProject, ProjectsFolderChangeAction } from '../../types';
+import type { AffectedProject, KeepAwakeStatus, ProjectsFolderChangeAction } from '../../types';
 import log from 'electron-log/renderer';
 
 const settingsLog = log.scope('globalSettings');
@@ -38,9 +38,104 @@ function useStored<T>(read: () => Promise<T>, apply: (value: T) => void): void {
   }, []);
 }
 
+const IS_MAC = navigator.platform.toLowerCase().includes('mac');
+const THIS_MACHINE = IS_MAC ? 'this Mac' : 'this computer';
+
+function joinNames(names: string[]): string {
+  return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** What keep-awake is doing now: holding this machine awake, or why it need not. */
+export function KeepAwakeLine({ status }: { status: KeepAwakeStatus }) {
+  const holding = status.here > 0;
+  return (
+    <div className="mt-2.5 flex flex-col gap-0.5 rounded-lg bg-ink/[0.04] px-2.5 py-2 text-[12.5px] text-text-primary">
+      {holding
+        ? `Keeping ${THIS_MACHINE} awake: ${status.here} ${status.here === 1 ? 'agent' : 'agents'} working`
+        : `Not needed right now: no agents are working on ${THIS_MACHINE}.`}
+      {!holding && status.elsewhere.length > 0 && (
+        <span className="text-text-tertiary">
+          Agents on {joinNames(status.elsewhere)} keep running while {THIS_MACHINE} sleeps.
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** macOS says nothing when Full Disk Access changes, so the row asks again while it is on screen. */
+const FILE_ACCESS_POLL_MS = 2000;
+
+export function FileAccessRow() {
+  const [access, setAccess] = useState<{ app: boolean; server: boolean } | null>(null);
+  useEffect(() => {
+    let current = true;
+    const check = () => void window.api.fileAccess.status().then((value) => current && setAccess(value));
+    check();
+    const poll = setInterval(check, FILE_ACCESS_POLL_MS);
+    window.addEventListener('focus', check);
+    return () => {
+      current = false;
+      clearInterval(poll);
+      window.removeEventListener('focus', check);
+    };
+  }, []);
+
+  return (
+    <div className="flex items-start gap-4 px-4 py-3 hover:bg-ink/[0.02]">
+      <div className="flex-1 min-w-0">
+        <div className="text-sm text-text-primary">File access</div>
+        <div className="text-xs text-text-tertiary mt-0.5">
+          macOS asks before agents and terminals open folders like Desktop and Documents. Full Disk Access stops it
+          asking.
+        </div>
+        {access && (
+          <div className="mt-2.5 grid gap-y-0.5 rounded-lg bg-ink/[0.04] px-2.5 py-2 text-[12.5px] text-text-primary">
+            {access.server ? 'Full Disk Access is on' : 'macOS asks for each folder'}
+            {access.server ? (
+              <span className="text-text-tertiary">Agents and terminals can open any folder without macOS asking.</span>
+            ) : (
+              access.app && (
+                <span className="text-text-tertiary">
+                  Ouijit had Full Disk Access before this update. Its background server is listed separately and
+                  doesn&apos;t have it yet.
+                </span>
+              )
+            )}
+          </div>
+        )}
+      </div>
+      <button
+        type="button"
+        className="btn-secondary shrink-0 mt-0.5"
+        onClick={() => void window.api.fileAccess.openSettings()}
+      >
+        Open Privacy Settings…
+      </button>
+    </div>
+  );
+}
+
+function useKeepAwakeStatus(): KeepAwakeStatus | null {
+  const [status, setStatus] = useState<KeepAwakeStatus | null>(null);
+  useEffect(() => {
+    let current = true;
+    void window.api.power.status().then((value) => current && setStatus(value));
+    const unsubscribe = window.api.power.onChanged(setStatus);
+    return () => {
+      current = false;
+      unsubscribe();
+    };
+  }, []);
+  return status;
+}
+
 export function AppGeneralSettings() {
   const [autoUpdate, setAutoUpdate] = useState(true);
   const [readyAudio, setReadyAudio] = useState(true);
+  const [keepAwake, setKeepAwake] = useState(false);
+  const [menuBar, setMenuBar] = useState(true);
+  const [startAtLogin, setStartAtLogin] = useState(false);
+  const awakeStatus = useKeepAwakeStatus();
   const [projectsFolder, setProjectsFolder] = useState<string | null>(null);
   const [moveDialog, setMoveDialog] = useState<{
     newFolder: string;
@@ -53,10 +148,16 @@ export function AppGeneralSettings() {
         window.api.globalSettings.get('disableUpdates'),
         window.api.globalSettings.get('disableReadyAudio'),
         window.api.getDefaultProjectsFolder(),
+        window.api.globalSettings.get('power:keepAwake'),
+        window.api.globalSettings.get('menuBar:show'),
+        window.api.globalSettings.get('ouid:startAtLogin'),
       ]),
-    ([disableUpdates, disableReadyAudio, folder]) => {
+    ([disableUpdates, disableReadyAudio, folder, awake, showMenuBar, atLogin]) => {
       setAutoUpdate(disableUpdates !== '1');
       setReadyAudio(disableReadyAudio !== '1');
+      setKeepAwake(awake === '1');
+      setMenuBar(showMenuBar !== '0');
+      setStartAtLogin(atLogin === '1');
       setProjectsFolder(folder);
     },
   );
@@ -73,6 +174,24 @@ export function AppGeneralSettings() {
     // Update the notifications cache immediately so the change applies without a reload.
     setReadyAudioDisabled(!next);
     await window.api.globalSettings.set('disableReadyAudio', next ? '0' : '1');
+  };
+
+  const toggleKeepAwake = async () => {
+    const next = !keepAwake;
+    setKeepAwake(next);
+    await window.api.globalSettings.set('power:keepAwake', next ? '1' : '0');
+  };
+
+  const toggleMenuBar = async () => {
+    const next = !menuBar;
+    setMenuBar(next);
+    await window.api.globalSettings.set('menuBar:show', next ? '1' : '0');
+  };
+
+  const toggleStartAtLogin = async () => {
+    const next = !startAtLogin;
+    setStartAtLogin(next);
+    await window.api.globalSettings.set('ouid:startAtLogin', next ? '1' : '0');
   };
 
   const handleChangeProjectsFolder = async () => {
@@ -152,6 +271,35 @@ export function AppGeneralSettings() {
           checked={readyAudio}
           onChange={toggleReadyAudio}
         />
+        <ToggleRow
+          label="Keep awake while agents work"
+          description={
+            IS_MAC
+              ? 'Stops this Mac from sleeping on its own while an agent here is working. Closing the lid still puts your Mac to sleep.'
+              : 'Stops this computer from sleeping on its own while an agent here is working. Closing the lid still puts your computer to sleep.'
+          }
+          checked={keepAwake}
+          onChange={toggleKeepAwake}
+        >
+          {keepAwake && awakeStatus && <KeepAwakeLine status={awakeStatus} />}
+        </ToggleRow>
+        {IS_MAC && (
+          <ToggleRow
+            label="Show in menu bar while agents work"
+            description="Lists what runs on each machine, and stops it all from there."
+            checked={menuBar}
+            onChange={toggleMenuBar}
+          />
+        )}
+        {IS_MAC && (
+          <ToggleRow
+            label="Start at login"
+            description="Starts Ouijit's background service when you log in, so chats come back after a restart."
+            checked={startAtLogin}
+            onChange={toggleStartAtLogin}
+          />
+        )}
+        {IS_MAC && <FileAccessRow />}
       </div>
       {moveDialog && (
         <MoveProjectsDialog

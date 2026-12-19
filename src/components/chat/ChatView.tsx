@@ -1,5 +1,8 @@
+import { openAgentLogin } from '../machines/machineActions';
+import { machineHostOf } from '../../stores/machineStore';
+import { useUnavailable } from '../machines/machineState';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useChatStore } from '../../stores/chatStore';
+import { readTranscript, useChatStore } from '../../stores/chatStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { terminalInstances } from '../terminal/terminalRegistry';
 import { type NodeContext } from './ChatNodes';
@@ -10,6 +13,7 @@ import { sendHeldPrompt, startCardChat, wakeDormantChat } from './chatActions';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
 import { restartHomeChat } from './homeChatActions';
 import { useStickToBottom } from './useStickToBottom';
+import { ChatBlockedCard, chatBlocked } from './ChatBlocked';
 import { JumpToLatest } from './JumpToLatest';
 import { ManagedTasks } from './ManagedTasks';
 import { WaitingArea } from '../waiting/WaitingArea';
@@ -20,15 +24,14 @@ const NO_NODES: ChatNode[] = [];
 /** A few screens of a conversation, whether its turns are long or short: what is drawn of it at once, and added as the reader scrolls up. */
 const PAGE = { nodes: 250, turns: 30 };
 
+/** The session once its transcript is in. */
 function useSession(cardId: string) {
   const session = useChatStore((s) => s.sessions[cardId]);
+  const read = !!session?.nodes;
   useEffect(() => {
-    if (session) return;
-    void window.api.chat.snapshot(cardId).then((snapshot) => {
-      if (snapshot && !useChatStore.getState().sessions[cardId]) useChatStore.getState().adopt(snapshot);
-    });
-  }, [cardId, session]);
-  return session;
+    if (!read) void readTranscript(cardId);
+  }, [cardId, read]);
+  return read ? session : undefined;
 }
 
 function StatusLine({ info, cardId, quiet }: { info: ChatSessionInfo; cardId: string; quiet: boolean }) {
@@ -50,6 +53,7 @@ function StatusLine({ info, cardId, quiet }: { info: ChatSessionInfo; cardId: st
       </div>
     );
   }
+  if (chatBlocked(info)) return <ChatBlockedCard info={info} />;
   switch (info.status) {
     case 'starting':
       // On the Chat page the composer is already there to type into; the agent takes what is sent once up.
@@ -70,8 +74,30 @@ function StatusLine({ info, cardId, quiet }: { info: ChatSessionInfo; cardId: st
         </div>
       );
     default:
-      return null;
+      if (!info.agentLogin) return null;
+      return (
+        <div className="flex items-center gap-3 text-[13px] text-text-secondary">
+          <span className="flex-1">
+            {CHAT_AGENT_LABELS[info.agent]} is not logged in
+            {machineHostOf(info.projectPath) ? ` on ${machineHostOf(info.projectPath)}` : ''}.
+          </span>
+          <AgentLoginButton info={info} />
+        </div>
+      );
   }
+}
+
+function AgentLoginButton({ info }: { info: ChatSessionInfo }) {
+  const host = machineHostOf(info.projectPath);
+  return (
+    <button
+      type="button"
+      className="btn-secondary btn-compact shrink-0"
+      onClick={() => void openAgentLogin(info.projectPath, CHAT_AGENT_LABELS[info.agent], info.agentLogin!)}
+    >
+      {host ? `Log in on ${host}` : 'Log in'}
+    </button>
+  );
 }
 
 async function restart(info: ChatSessionInfo): Promise<void> {
@@ -147,6 +173,7 @@ export function ChatView({ cardId, surface = 'card' }: { cardId: string; surface
   );
 
   const info = session?.info;
+  const stale = useUnavailable(info?.projectPath);
   const editing = useChatStore((s) => s.editing[cardId]);
   const bar = useBackgroundBar(cardId, info?.background ?? NO_TASKS, nodes ?? NO_NODES);
   const context: NodeContext = useMemo(
@@ -179,8 +206,11 @@ export function ChatView({ cardId, surface = 'card' }: { cardId: string; surface
         onScroll={onScroll}
         className="chat-scrollable flex-1 min-h-0 overflow-y-auto overflow-x-hidden [overflow-anchor:none]"
       >
-        <div ref={content} className="mx-auto max-w-[52rem] min-w-0 px-6 pt-14 pb-12 flex flex-col gap-3">
-          {surface === 'card' && top.length === 0 && info.status !== 'starting' && (
+        <div
+          ref={content}
+          className={`mx-auto max-w-[52rem] min-w-0 px-6 pt-14 pb-12 flex flex-col gap-3 ${stale ? 'opacity-55' : ''}`}
+        >
+          {surface === 'card' && top.length === 0 && !['starting', 'error', 'exited'].includes(info.status) && (
             <div className="text-sm text-text-tertiary">{CHAT_AGENT_LABELS[info.agent]} is ready.</div>
           )}
           <ChatTurns

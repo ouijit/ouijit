@@ -65,6 +65,8 @@ export interface UserMessageNode extends AgentUserMessageNode {
   from?: string;
   /** Set going by another chat, which reports what comes of the turn it starts, so the turn ends without a sound. */
   quiet?: boolean;
+  /** Sent while the agent could not start, and sent to it once it does. */
+  held?: boolean;
 }
 
 /** `decision` is something the user did; `event` is something that happened. */
@@ -139,6 +141,12 @@ export interface CardChatSummary {
   /** What the user first asked, which is what tells one chat from another. */
   firstMessage: string;
   updatedAt: string;
+}
+
+/** A card's chat as a window reopens it: running in ouid, or stored with its agent stopped. */
+export interface CardSession {
+  info: ChatSessionInfo;
+  live: boolean;
 }
 
 export interface ChatSessionInfo extends AgentSessionInfo {
@@ -339,4 +347,9 @@ export function parseSlashCommand(text: string, commands: ChatCommand[], agent: 
  */
 export function stillWorking(info: Pick<ChatSessionInfo, 'status' | 'background'>): boolean {
   return info.status === 'running' || (info.background?.length ?? 0) > 0;
+}
+
+/** A turn in progress, or one waiting on an approval, holds a restart: its agent would end with it. */
+export function holdsRestart(info: Pick<ChatSessionInfo, 'status' | 'background'>): boolean {
+  return stillWorking(info) || info.status === 'awaiting';
 }

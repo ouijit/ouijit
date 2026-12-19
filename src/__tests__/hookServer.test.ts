@@ -6,7 +6,6 @@ import * as os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import * as ts from 'typescript';
-import type { BrowserWindow } from 'electron';
 
 import {
   startHookServer,
@@ -25,6 +24,7 @@ import {
 import { getApiPort } from '../apiPort';
 import { getCliReferencePath } from '../cliReferencePath';
 import { issueToken, revokeAllTokens } from '../apiAuth';
+import { onPush } from '../ipc/helpers';
 
 const hasZsh = (() => {
   try {
@@ -66,12 +66,7 @@ interface HookSettings {
 }
 
 const mockSend = vi.fn();
-function createMockWindow(destroyed = false) {
-  return {
-    isDestroyed: () => destroyed,
-    webContents: { send: mockSend },
-  } as unknown as BrowserWindow;
-}
+let stopListening = () => {};
 
 /**
  * Auth-aware POST helper. Infers the ptyId from the body and issues a
@@ -109,10 +104,12 @@ let tmpHome: string;
 
 beforeEach(() => {
   mockSend.mockClear();
+  stopListening = onPush((channel, args) => mockSend(channel, ...args));
   tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'hookserver-test-'));
 });
 
 afterEach(async () => {
+  stopListening();
   await stopHookServer();
   revokeAllTokens();
   fs.rmSync(tmpHome, { recursive: true, force: true });
@@ -154,24 +151,21 @@ describe('CLI_REFERENCE', () => {
 
 describe('startHookServer', () => {
   test('resolves with port > 0 once listening', async () => {
-    const win = createMockWindow();
-    await startHookServer(win);
+    await startHookServer();
     expect(getApiPort()).toBeGreaterThan(0);
   });
 
   test('calling twice is a no-op', async () => {
-    const win = createMockWindow();
-    await startHookServer(win);
+    await startHookServer();
     const port1 = getApiPort();
-    await startHookServer(win);
+    await startHookServer();
     expect(getApiPort()).toBe(port1);
   });
 });
 
 describe('stopHookServer', () => {
   test('stops listening and resets state', async () => {
-    const win = createMockWindow();
-    await startHookServer(win);
+    await startHookServer();
     const port = getApiPort();
     await stopHookServer();
 
@@ -190,7 +184,7 @@ describe('HTTP server', () => {
   let port: number;
 
   beforeEach(async () => {
-    await startHookServer(createMockWindow());
+    await startHookServer();
     port = getApiPort();
   });
 
@@ -278,7 +272,7 @@ describe('status action', () => {
   let port: number;
 
   beforeEach(async () => {
-    await startHookServer(createMockWindow());
+    await startHookServer();
     port = getApiPort();
   });
 
@@ -306,15 +300,6 @@ describe('status action', () => {
     await post(port, { action: 'status', ptyId: 123, status: 'thinking' });
     expect(mockSend).not.toHaveBeenCalled();
   });
-
-  test('does not send when window is destroyed', async () => {
-    await stopHookServer();
-    await startHookServer(createMockWindow(true));
-    port = getApiPort();
-
-    await post(port, { action: 'status', ptyId: 'pty-123', status: 'thinking' });
-    expect(mockSend).not.toHaveBeenCalled();
-  });
 });
 
 // ── Plan detection (removed) ─────────────────────────────────────────
@@ -332,7 +317,7 @@ describe('plan detection', () => {
     fs.mkdirSync(path.join(tmpHome, '.claude', 'plans'), { recursive: true });
     fs.writeFileSync(path.join(tmpHome, '.claude', 'plans', 'a-plan.md'), '# Plan\n');
 
-    await startHookServer(createMockWindow());
+    await startHookServer();
     installWrapper();
 
     expect(fs.existsSync(path.join(binDir, 'ouijit-plan-hook'))).toBe(false);
@@ -899,7 +884,7 @@ describe('ouijit-hook script → hook server integration', () => {
 
   beforeEach(async () => {
     _testHomedir = tmpHome;
-    await startHookServer(createMockWindow());
+    await startHookServer();
     port = getApiPort();
 
     // Install wrapper to get the helper script on disk
@@ -994,7 +979,7 @@ describe('wrapper → ouijit-hook → hook server (end-to-end)', () => {
 
   beforeEach(async () => {
     _testHomedir = tmpHome;
-    await startHookServer(createMockWindow());
+    await startHookServer();
     port = getApiPort();
     installWrapper();
     binDir = path.join(tmpHome, '.config', 'Ouijit', 'bin');

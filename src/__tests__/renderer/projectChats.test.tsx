@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Sidebar } from '../../components/SidebarReact';
 import { MainView } from '../../components/MainView';
 import { ConfirmPrompts } from '../../components/dialogs/ConfirmDialog';
-import { listRestorable, restoreProjectChats } from '../../components/terminal/sessionRestore';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
 import { useAppStore } from '../../stores/appStore';
 import { useChatStore } from '../../stores/chatStore';
@@ -11,7 +10,7 @@ import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { useUIStore } from '../../stores/uiStore';
-import { listenForWantedChats } from '../../components/chat/chatActions';
+import { listenForWantedChats, reconnectChatSessions } from '../../components/chat/chatActions';
 import {
   NO_CAPABILITIES,
   type CardChatSummary,
@@ -20,7 +19,6 @@ import {
   type ChatSnapshot,
 } from '../../chat/model';
 import type { ChatStartOptions } from '../../chat/startOptions';
-import type { LastSessionSnapshot, SnapshotTerminal } from '../../types';
 
 // xterm cannot construct under jsdom. The stand-in keeps what the cards and the sidebar read.
 vi.mock('../../components/terminal/terminalReact', async () => {
@@ -33,6 +31,7 @@ vi.mock('../../components/terminal/terminalReact', async () => {
     label: string;
     taskId: number | null;
     surface: string;
+    chatAgent: string | null;
     panels = [];
     activePanelId = null;
     panelFullWidth = true;
@@ -47,6 +46,11 @@ vi.mock('../../components/terminal/terminalReact', async () => {
       this.label = opts.label as string;
       this.taskId = (opts.taskId as number | null) ?? null;
       this.surface = (opts.surface as string) ?? 'terminal';
+      this.chatAgent = (opts.chatAgent as string) ?? null;
+    }
+    displayState() {
+      const { label, taskId, surface, tags, panels, activePanelId, panelFullWidth, diffPanelOpen } = this;
+      return { label, taskId, surface, tags, panels, activePanelId, panelFullWidth, diffPanelOpen };
     }
     getViewportElement = () => document.createElement('div');
     getActivePanel = () => null;
@@ -126,6 +130,9 @@ function fakeHost() {
   vi.mocked(window.api.chat.snapshot).mockImplementation(async (id) =>
     id === ID && !state.trashed ? snapshot() : null,
   );
+  vi.mocked(window.api.chat.listCards).mockImplementation(async () =>
+    state.trashed ? [] : [{ info: snapshot().info, live: state.live }],
+  );
   vi.mocked(window.api.chat.start).mockImplementation(async (options: ChatStartOptions) => {
     if (options.id !== ID) throw new Error('unknown session');
     state.live = true;
@@ -147,13 +154,9 @@ function fakeHost() {
   return state;
 }
 
-function snapshotAtQuit(): LastSessionSnapshot {
-  const base = { worktreePath: null, worktreeBranch: null, isActiveInProject: false, ui: { panels: [] } };
-  const terminals = [
-    { ...base, ptyId: ID, projectPath: ALPHA.path, taskNumber: null, surface: 'chat', chatAgent: 'codex' },
-    { ...base, ptyId: 'pty-old-shell', projectPath: ALPHA.path, taskNumber: null, label: 'Shell' },
-  ].map((t, i) => ({ label: null, ordinalInProject: i, recencyRank: i, ...t }) as SnapshotTerminal);
-  return { version: 1, capturedAt: '', activeProjectPath: ALPHA.path, terminals, views: {} };
+/** ouid keeps the card open while the chat's agent is stopped, as after a restart. */
+function cardOpenAtLaunch(): void {
+  vi.mocked(window.api.cards.states).mockResolvedValue({ [ID]: { chat: true, focusedAt: 1, ui: { panels: [] } } });
 }
 
 const chatRow = () => document.querySelector<HTMLElement>(`[data-sidebar-row][data-pty-id="${ID}"]`);
@@ -175,10 +178,9 @@ describe("a project's chats", () => {
   test('come back at launch without their agent, which starts once one is opened; closed, one is among Earlier chats', async () => {
     const host = fakeHost();
 
-    // Relaunch: the chat comes back on its own, and only the shell is left to the resume banner.
-    const snapshot = snapshotAtQuit();
-    await act(() => restoreProjectChats(snapshot));
-    expect((await listRestorable(snapshot)).map((e) => e.source.ptyId)).toEqual(['pty-old-shell']);
+    // Relaunch: the card comes back with its transcript, its agent not started.
+    cardOpenAtLaunch();
+    await act(() => reconnectChatSessions());
     render(
       <>
         <Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />
@@ -224,7 +226,8 @@ describe("a project's chats", () => {
 
   test('Delete asks first, moves it to the trash, and Undo puts it back among Earlier chats', async () => {
     const host = fakeHost();
-    await act(() => restoreProjectChats(snapshotAtQuit()));
+    cardOpenAtLaunch();
+    await act(() => reconnectChatSessions());
     render(
       <>
         <Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />

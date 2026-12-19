@@ -1,6 +1,14 @@
 import { JsonRpcPeer, RpcError } from '../jsonRpc';
 import { CodexMcp } from './codexMcp';
-import { binaryVersion, compareVersions, resolveAgentBinary } from '../binaries';
+import {
+  binaryVersion,
+  compareVersions,
+  probeAgentBinary,
+  resolveAgentBinary,
+  UNSEEN,
+  runStatus,
+  shellWord,
+} from '../binaries';
 import { exited, stderrTail, terminate } from '../process';
 import type { AgentClient, AgentDriver, DriverContext, DriverSession, DriverSink, UserInput } from '../driver';
 import type {
@@ -647,9 +655,10 @@ export function codexDriver(client: AgentClient): AgentDriver {
     },
 
     async probe() {
-      const binary = resolveAgentBinary('codex', client);
+      const binary = probeAgentBinary('codex', client);
       if (!binary)
         return { installed: false, problem: 'Codex is not installed. Install it from github.com/openai/codex.' };
+      if (binary === UNSEEN) return { installed: true };
       const version = await binaryVersion(binary);
       if (version && compareVersions(version, CODEX_MIN_VERSION) < 0) {
         return {
@@ -658,7 +667,15 @@ export function codexDriver(client: AgentClient): AgentDriver {
           problem: `Chat needs Codex ${CODEX_MIN_VERSION} or newer; ${version} is installed.`,
         };
       }
-      return { installed: true, version };
+      // `codex login status` exits 0 only when signed in; a key in the environment needs no login.
+      const status =
+        process.env.OPENAI_API_KEY || process.env.CODEX_API_KEY ? null : await runStatus(binary, ['login', 'status']);
+      return {
+        installed: true,
+        version,
+        ...(status && { loggedIn: status.ok }),
+        login: `${shellWord(binary)} login --device-auth`,
+      };
     },
 
     async start(context) {

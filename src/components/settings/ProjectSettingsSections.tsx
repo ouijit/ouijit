@@ -116,6 +116,7 @@ function TaskOpeningPanel({ projectPath }: { projectPath: string }) {
         agent={opening.agent}
         appDefault={taskAgent}
         ariaLabel="Choose the task chat agent"
+        projectPath={projectPath}
         onChange={(agent) => update({ agent })}
       />
     </div>

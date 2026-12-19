@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import * as pty from 'node-pty';
+import { spawnHolder } from '../../ouid/holderLink';
 import { installShellIntegration, resolveShellIntegration } from '../../shellIntegration';
 
 function findOnPath(name: string): string | null {
@@ -57,9 +57,14 @@ beforeAll(() => {
   );
 });
 
-function spawnShell(shell: string, command: string, userHome = home) {
+let spawned = 0;
+
+async function spawnShell(shell: string, command: string, userHome = home) {
   const launch = resolveShellIntegration(shell).launch({ shell, integrationDir, command });
-  const term = pty.spawn(launch.file, launch.args, {
+  const { link } = await spawnHolder({
+    socketPath: path.join(root, `h${spawned++}.sock`),
+    file: launch.file,
+    args: launch.args,
     cols: 120,
     rows: 30,
     cwd: root,
@@ -72,9 +77,11 @@ function spawnShell(shell: string, command: string, userHome = home) {
       ...launch.env,
     },
   });
+  const term = { write: (data: string) => link.input(data), kill: () => link.release() };
 
   let output = '';
-  term.onData((data) => {
+  link.on('output', (chunk) => {
+    const data = chunk.toString('utf8');
     output += data;
     // fish 4 waits on its terminal queries before reading input.
     if (data.includes('\x1b]11;?')) term.write('\x1b]11;rgb:0000/0000/0000\x1b\\');
@@ -96,6 +103,7 @@ function spawnShell(shell: string, command: string, userHome = home) {
     throw new Error(`timed out waiting for ${pattern} in:\n${JSON.stringify(output.slice(mark))}`);
   };
 
+  link.start();
   return { term, waitFor };
 }
 
@@ -106,7 +114,7 @@ describe('startup command', () => {
     it.skipIf(!installed)(
       `runs as a job of the interactive ${path.basename(shell)}, so fg resumes it after Ctrl-Z`,
       async () => {
-        const exiting = spawnShell(shell, 'ls; exit 3');
+        const exiting = await spawnShell(shell, 'ls; exit 3');
         try {
           await exiting.waitFor(/WRAPPED/);
           expect((await exiting.waitFor(exitCode))[1]).toBe('3');
@@ -116,7 +124,7 @@ describe('startup command', () => {
           exiting.term.kill();
         }
 
-        const interrupted = spawnShell(shell, `${process.execPath} ${probe}`);
+        const interrupted = await spawnShell(shell, `${process.execPath} ${probe}`);
         try {
           await interrupted.waitFor(/started/);
           interrupted.term.write('\x03');
@@ -125,7 +133,7 @@ describe('startup command', () => {
           interrupted.term.kill();
         }
 
-        const { term, waitFor } = spawnShell(shell, `${process.execPath} ${probe}`);
+        const { term, waitFor } = await spawnShell(shell, `${process.execPath} ${probe}`);
         try {
           await waitFor(/started/);
           term.write('\x1a');
@@ -139,7 +147,8 @@ describe('startup command', () => {
           }
 
           term.write('fg\r');
-          await new Promise((resolve) => setTimeout(resolve, 500));
+          // Each shell names the job it resumes; typing before that reaches the shell, not the job.
+          await waitFor(/probe\.js|continued/);
           term.write('resumed\r');
           await waitFor(/got resumed/);
           term.write('\x04');
@@ -182,7 +191,7 @@ describe('startup command under powerlevel10k', () => {
         ].join('\n'),
       );
 
-      const { term, waitFor } = spawnShell('/bin/zsh', `${process.execPath} ${probe}`, p10kHome);
+      const { term, waitFor } = await spawnShell('/bin/zsh', `${process.execPath} ${probe}`, p10kHome);
       try {
         await waitFor(/started/);
         term.write('typed\r');

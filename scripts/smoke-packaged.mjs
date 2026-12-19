@@ -66,7 +66,10 @@ async function until(what, probe, timeoutMs = STEP_TIMEOUT_MS) {
 
 function defaultBuild() {
   const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  return path.resolve('out', `${pkg.productName}-${process.platform}-${process.arch}`);
+  const name = `${pkg.productName}-${process.platform}-${process.arch}`;
+  // macOS builds are named Ouijit, the rest after the package.
+  const found = fs.existsSync('out') && fs.readdirSync('out').find((entry) => entry.toLowerCase() === name);
+  return path.resolve('out', found || name);
 }
 
 /** Opens whatever was passed down to a directory that holds the app. */

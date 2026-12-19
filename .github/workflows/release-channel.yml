@@ -1,0 +1,24 @@
+name: Release channel
+
+# v1.12.0 and earlier take any published release not marked a pre-release, so a
+# beta published without the mark would reach every stable user within the hour.
+on:
+  release:
+    types: [published, edited]
+
+permissions:
+  contents: write
+
+jobs:
+  betas-stay-pre-releases:
+    if: contains(github.event.release.tag_name, '-') && !github.event.release.prerelease && !github.event.release.draft
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mark the beta a pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease
+          echo "::error::$TAG was published as a release; it is marked a pre-release again so stable builds skip it."
+          exit 1

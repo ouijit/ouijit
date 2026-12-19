@@ -10,8 +10,20 @@ import { PublisherGitHub } from '@electron-forge/publisher-github';
 import path from 'path';
 import fs from 'fs';
 import { resolveSigningIdentity, notarizeAllowingUnstapled, notarizeDMGs } from './forge.dmg';
+import { buildOuidPayload, SERVER_APP, SERVER_ENTITLEMENTS, SERVER_HOLDER } from './scripts/build-ouid-payload.mjs';
 
 const dmgSigningIdentity = resolveSigningIdentity();
+
+// A build with its own bundle ids and name, to test beside an installed Ouijit.
+// OUIJIT_UPDATE_CHECK=1 makes one for scripts/check-update-install.mjs: its own ids, the shipped bundle and
+// executable names, and opened by LaunchServices (as Squirrel relaunches it) headless on that check's data.
+const updateCheck = process.env.OUIJIT_UPDATE_CHECK === '1';
+const testHome = process.env.OUIJIT_TEST_BUILD_HOME || updateCheck;
+const UPDATE_CHECK_ROOT = '/private/tmp/ouijit-update-check';
+const appName = testHome ? 'ouijit-test' : 'ouijit';
+const appBundleId = testHome ? 'com.electron.ouijit.test' : 'com.electron.ouijit';
+// The holder in Ouijit Server.app is signed with this identifier too, so macOS takes it for the same app.
+const ouidBundleId = testHome ? 'com.ouijit.ouid.test' : 'com.ouijit.ouid';
 
 // Copy a directory tree. Does NOT preserve unix permissions (fs.copyFileSync doesn't),
 // so anything that needs +x must be chmod'd explicitly after copying.
@@ -31,20 +43,37 @@ const copyRecursive = (src: string, dest: string) => {
 
 const config: ForgeConfig = {
   packagerConfig: {
-    // Disabled ASAR because native modules (node-pty) don't load reliably from archives.
+    // The bundle and what macOS shows. The runtime name stays the package's, since userData and Electron's
+    // safeStorage Keychain item are named after it.
+    name: process.platform === 'darwin' && (!testHome || updateCheck) ? 'Ouijit' : appName,
+    // The executable takes this name too, and on macOS it has to stay the bundle's. Where the running app's
+    // executable is named as its bundle, Squirrel.Mac's ShipIt installs an update at <update's executable>.app
+    // and relaunches through the ShipIt at the old path, which is then gone; the same name keeps the path.
+    appBundleId,
+    // Disabled ASAR because native modules don't load reliably from archives.
     // Node's native module loader expects .node files on the real filesystem.
     asar: false,
     icon: './src/assets/icons/icon',
     extendInfo: {
       NSMicrophoneUsageDescription: 'Allows programs run in Ouijit terminals to use the microphone.',
       NSCameraUsageDescription: 'Allows programs run in Ouijit terminals to use the camera.',
+      ...(updateCheck && {
+        LSUIElement: true,
+        LSEnvironment: {
+          OUIJIT_E2E: '1',
+          OUIJIT_E2E_STUB_AGENTS: '1',
+          OUIJIT_DISABLE_UPDATES: '1',
+          OUIJIT_TEST_USER_DATA: `${UPDATE_CHECK_ROOT}/user-data`,
+        },
+      }),
     },
     osxSign: process.env.SKIP_SIGN
       ? undefined
       : {
-          optionsForFile: () => ({
-            entitlements: './entitlements.mac.plist',
-          }),
+          optionsForFile: (file: string) =>
+            file.endsWith(`/${SERVER_APP}/Contents/MacOS/${SERVER_HOLDER}`)
+              ? { entitlements: SERVER_ENTITLEMENTS, additionalArguments: ['--identifier', ouidBundleId] }
+              : { entitlements: file.includes(`/${SERVER_APP}`) ? SERVER_ENTITLEMENTS : './entitlements.mac.plist' },
         },
     // ── Native module packaging ──────────────────────────────────────────
     //
@@ -56,72 +85,43 @@ const config: ForgeConfig = {
     // For cross-builds (e.g. Linux from macOS), set OUIJIT_CROSS_STAGING
     // to a directory with pre-built binaries for the target platform.
     afterCopy: [
-      ({ buildPath, platform, arch }) => {
+      async ({ buildPath, platform, arch }) => {
         const staging = process.env.OUIJIT_CROSS_STAGING;
         const nodeModulesDest = path.join(buildPath, 'node_modules');
 
         // 1. Copy all native modules
-        const modulesToCopy = ['node-pty', 'koffi', `@koromix/koffi-${platform}-${arch}`, 'better-sqlite3'];
+        const modulesToCopy = ['koffi', `@koromix/koffi-${platform}-${arch}`, 'better-sqlite3'];
         for (const mod of modulesToCopy) {
           const stagedSrc = staging ? path.join(staging, 'node_modules', mod) : null;
-          const src = stagedSrc && fs.existsSync(stagedSrc)
-            ? stagedSrc
-            : path.join(__dirname, 'node_modules', mod);
+          const src = stagedSrc && fs.existsSync(stagedSrc) ? stagedSrc : path.join(__dirname, 'node_modules', mod);
           const dest = path.join(nodeModulesDest, mod);
           console.log(`Copying ${mod} from ${src}`);
           copyRecursive(src, dest);
         }
 
-        // better-sqlite3 loads only prebuilds/<platform>-<arch>.node; the rest
-        // is SQLite sources and every other platform's binary.
+        // better-sqlite3 loads only prebuilds/<platform>-<arch>.node here; the
+        // Mac and Linux ones go to machines reached over SSH, and the rest is
+        // SQLite's sources and Windows.
         const sqliteDest = path.join(nodeModulesDest, 'better-sqlite3');
         for (const dir of ['deps', 'src', 'build', 'node_modules']) {
           fs.rmSync(path.join(sqliteDest, dir), { recursive: true, force: true });
         }
         for (const prebuild of fs.readdirSync(path.join(sqliteDest, 'prebuilds'))) {
-          if (prebuild !== `${platform}-${arch}.node`) fs.rmSync(path.join(sqliteDest, 'prebuilds', prebuild));
+          if (prebuild.startsWith('win32-')) fs.rmSync(path.join(sqliteDest, 'prebuilds', prebuild));
         }
 
-        // 2. Fix node-pty spawn-helper permissions (npm strips execute bits from tarballs)
-        const spawnHelpers = [
-          path.join(nodeModulesDest, 'node-pty', 'prebuilds', 'darwin-arm64', 'spawn-helper'),
-          path.join(nodeModulesDest, 'node-pty', 'prebuilds', 'darwin-x64', 'spawn-helper'),
-        ];
-        for (const helper of spawnHelpers) {
-          if (fs.existsSync(helper)) {
-            fs.chmodSync(helper, 0o755);
-          }
-        }
-
-        // 3. Copy nono binary (vendored by download-nono.sh / build-linux.sh).
-        // The existsSync guard keeps a build working if the download step was
-        // skipped — the backend then resolves nono from PATH.
-        const stagedNono = staging ? path.join(staging, 'bin', 'nono') : null;
-        const nonoSrc = stagedNono && fs.existsSync(stagedNono)
-          ? stagedNono
-          : path.join(__dirname, 'resources', 'bin', 'nono');
-        if (fs.existsSync(nonoSrc)) {
-          const binDest = path.join(buildPath, '..', 'bin');
-          fs.mkdirSync(binDest, { recursive: true });
-          fs.copyFileSync(nonoSrc, path.join(binDest, 'nono'));
-          fs.chmodSync(path.join(binDest, 'nono'), 0o755);
-          console.log(`Copied nono from ${nonoSrc}`);
-        }
-
-        // 4. Copy vendored nono agent packs and their lockfile
-        // (platform-independent JSON the union profile inherits) so the
-        // first sandboxed launch needs no network. Same staged-else-resources
-        // resolution as the binaries.
-        // Uses fs.cpSync, not copyRecursive, to preserve the pack hook
-        // scripts' exec bits.
-        const stagedNonoShare = staging ? path.join(staging, 'share', 'nono') : null;
-        const nonoShareSrc = stagedNonoShare && fs.existsSync(stagedNonoShare)
-          ? stagedNonoShare
-          : path.join(__dirname, 'resources', 'share', 'nono');
-        if (fs.existsSync(nonoShareSrc)) {
-          const nonoShareDest = path.join(buildPath, '..', 'share', 'nono');
-          fs.cpSync(nonoShareSrc, nonoShareDest, { recursive: true });
-          console.log(`Copied nono agent packs from ${nonoShareSrc}`);
+        // 3. What ouid installs from on this computer, and is made from for another.
+        await buildOuidPayload(path.join(buildPath, '..', 'ouid'), {
+          platform,
+          arch,
+          version: JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version,
+          bundleId: ouidBundleId,
+          staging: staging ?? undefined,
+        });
+        if (testHome) {
+          const manifest = path.join(buildPath, 'package.json');
+          const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+          fs.writeFileSync(manifest, JSON.stringify({ ...pkg, name: appName, productName: appName }, null, 2));
         }
 
         // 5. Copy app icon for Linux
@@ -162,12 +162,12 @@ const config: ForgeConfig = {
           // arch-distinct, version-less name matching the ZIP convention.
           // maker-deb stamps the version between underscores (ouijit_1.0.6_amd64), out of the pattern's reach.
           const stripped =
-            ext === '.dmg'
+            ext === '.dmg' || (ext === '.zip' && result.platform === 'darwin')
               ? `ouijit-darwin-${result.arch}`
               : ext === '.deb'
                 ? `ouijit-linux-${result.arch}`
                 : // Match patterns like "ouijit-1.0.6-darwin-arm64" or "ouijit-darwin-arm64-1.0.6"
-                base.replace(/-\d+\.\d+\.\d+/, '');
+                  base.replace(/-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+$)?/, '');
           if (stripped === base) return artifact;
           const newPath = path.join(dir, stripped + ext);
           fs.renameSync(artifact, newPath);
@@ -220,9 +220,7 @@ const config: ForgeConfig = {
           window: {
             size: { width: 720, height: 460 },
           },
-          ...(dmgSigningIdentity
-            ? { 'code-sign': { 'signing-identity': dmgSigningIdentity } }
-            : {}),
+          ...(dmgSigningIdentity ? { 'code-sign': { 'signing-identity': dmgSigningIdentity } } : {}),
         },
         contents: (opts) => [
           { x: 180, y: 235, type: 'file', path: opts.appPath },

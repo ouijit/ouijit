@@ -12,6 +12,7 @@ import { ensureHooksGuardProfile, ensureUnionProfile } from './profile';
 import { sandboxCacheEnv } from './cacheEnv';
 import { buildNonoLaunch } from './argv';
 import { sandboxCacheDir } from '../cacheDir';
+import { isProtected } from '../../protectedPaths';
 
 const nonoLog = getLogger().scope('nono');
 
@@ -95,8 +96,9 @@ export const nonoProvider: SandboxProvider = {
       nonoBinPath: getVendoredNonoPath() ?? undefined,
       profile: profile.path,
       ...(guard && { extends: [guard] }),
-      // nono refuses a grant for a path that does not exist.
-      readPaths: ctx.readPaths?.filter((dir) => existsSync(dir)),
+      // nono skips a grant for a missing path but stops on one it may not look at. A guarded one is left to it
+      // unlooked-at: the caller grants one only in a folder ouid has been let into.
+      readPaths: ctx.readPaths?.filter((dir) => isProtected(dir) || existsSync(dir)),
     });
   },
 };

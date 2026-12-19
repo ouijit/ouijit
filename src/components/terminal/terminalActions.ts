@@ -10,7 +10,7 @@ import type {
   WorktreeInfo,
   ActiveSession,
   RunnerScript,
-  SnapshotTerminalUi,
+  CardLayout,
   TaskWithWorkspace,
   SandboxPlacement,
   SandboxSpec,
@@ -23,13 +23,13 @@ import { isHomeChat } from '../../stores/homeChatStore';
 import { useCanvasStore, persistCanvas } from '../../stores/canvasStore';
 import { useAppStore } from '../../stores/appStore';
 import { OuijitTerminal, resolveTerminalLabel } from './terminalReact';
-import { terminalInstances, restoreTerminalOnce } from './terminalRegistry';
+import { terminalInstances, restoreTerminalOnce, restoreTerminalsOnce } from './terminalRegistry';
 import type { RegisteredTerminal } from './terminalTypes';
 import type { TerminalPanel } from './panelTypes';
 import { generateId } from '../../utils/ids';
 import { parseOsc133ExitCodes } from './osc133';
 import { buildEditorCommand } from './editorCommand';
-import { readSnapshot, snapshotRecency } from './sessionSnapshot';
+import { byRecency } from './cardState';
 import { descriptionToHookPrompt } from '../../utils/descriptionAttachments';
 import { taskHookVars } from '../../utils/hookEnvVars';
 import { detectPullRequestForTask } from '../../services/githubTaskActions';
@@ -54,10 +54,10 @@ export interface AddProjectTerminalOptions {
   skipAutoHook?: boolean;
   background?: boolean;
   /** Overrides the auto-derived card label (e.g. a user-renamed terminal being
-   *  restored from a session snapshot). */
+   *  put back from ouid). */
   label?: string;
   /** Apply persisted UI state (plan, browser, runner panel) after spawn — for session restore. */
-  initialUiState?: SnapshotTerminalUi;
+  initialUiState?: CardLayout;
   /** If set, the new terminal takes this loading slot's place in the stack
    *  instead of entering it anew, so the loading card becomes the terminal. */
   replaceLoadingId?: string;
@@ -68,83 +68,46 @@ export interface AddProjectTerminalOptions {
   autoCloseOnSuccess?: boolean;
 }
 
-// ── Apply persisted UI state from a session snapshot ────────────────
+// ── Put back a card's layout ────────────────────────────────────────
 
-/**
- * Re-apply per-terminal UI state captured in a session snapshot. Shared by
- * the cross-launch restore path (fresh shells) and the renderer-reload
- * reconnect path (live PTYs), so the two stay in lockstep.
- */
-export async function applyInitialUiState(term: OuijitTerminal, ui: SnapshotTerminalUi): Promise<void> {
+export async function applyInitialUiState(term: OuijitTerminal, ui: CardLayout): Promise<void> {
   // Runner panels are restored idle (never auto-respawned): a benign `npm run
   // dev` is fine to re-run, but a destructive `Reset DB` should not fire on
-  // Resume. The script is preloaded so one click re-launches it.
+  // reattach. The script is preloaded so one click re-launches it.
   const panels: TerminalPanel[] = [];
   let activeId: string | null = null;
 
-  if (ui.panels) {
-    // New shape: a list of panels.
-    for (const sp of ui.panels) {
-      const id = generateId('panel');
-      switch (sp.kind) {
-        case 'runner':
-          panels.push({
-            id,
-            kind: 'runner',
-            scriptName: sp.scriptName ?? null,
-            scriptCommand: sp.scriptCommand ?? null,
-            command: sp.scriptCommand ?? null,
-            // Legacy snapshots (pre-source) default to 'script'; harmless since
-            // a restored runner is idle until the user re-runs it.
-            source: sp.source ?? 'script',
-            restartIfRunning: sp.restartIfRunning ?? false,
-            ...(placementProvider(sp.sandboxProvider) && { sandbox: sp.sandboxProvider }),
-            ...(sp.env && { env: sp.env }),
-            ...(sp.private && { private: true }),
-            ...(sp.shell && { shell: true }),
-            status: 'idle',
-          });
-          break;
-        case 'browser':
-          if (sp.url) panels.push({ id, kind: 'browser', url: sp.url });
-          break;
-        case 'plan':
-          if (sp.planPath) panels.push({ id, kind: 'plan', planPath: sp.planPath });
-          break;
-      }
+  for (const sp of ui.panels ?? []) {
+    const id = generateId('panel');
+    switch (sp.kind) {
+      case 'runner':
+        panels.push({
+          id,
+          kind: 'runner',
+          scriptName: sp.scriptName ?? null,
+          scriptCommand: sp.scriptCommand ?? null,
+          command: sp.scriptCommand ?? null,
+          source: sp.source ?? 'script',
+          restartIfRunning: sp.restartIfRunning ?? false,
+          ...(placementProvider(sp.sandboxProvider) && { sandbox: sp.sandboxProvider }),
+          ...(sp.env && { env: sp.env }),
+          ...(sp.private && { private: true }),
+          ...(sp.shell && { shell: true }),
+          status: 'idle',
+        });
+        break;
+      case 'browser':
+        if (sp.url) panels.push({ id, kind: 'browser', url: sp.url });
+        break;
+      case 'plan':
+        if (sp.planPath) panels.push({ id, kind: 'plan', planPath: sp.planPath });
+        break;
     }
-    const ai = ui.activePanelIndex;
-    activeId = ai != null && ai >= 0 && ai < panels.length ? panels[ai].id : null;
-    if (ui.panelFullWidth != null) term.panelFullWidth = ui.panelFullWidth;
-    if (ui.panelSplitRatio != null) term.panelSplitRatio = ui.panelSplitRatio;
-  } else {
-    // Legacy singleton shape — at most one panel was open (mutually exclusive).
-    if (ui.planPath) {
-      const id = generateId('panel');
-      panels.push({ id, kind: 'plan', planPath: ui.planPath });
-      if (ui.planPanelOpen ?? true) activeId = id;
-    }
-    if (ui.browser?.url) {
-      const id = generateId('panel');
-      panels.push({ id, kind: 'browser', url: ui.browser.url });
-      if (ui.browser.panelOpen) activeId = id;
-    }
-    if (ui.runner) {
-      const id = generateId('panel');
-      panels.push({
-        id,
-        kind: 'runner',
-        scriptName: ui.runner.scriptName ?? null,
-        scriptCommand: ui.runner.scriptCommand,
-        command: ui.runner.scriptCommand,
-        source: 'script',
-        restartIfRunning: false,
-        status: 'idle',
-      });
-    }
-    term.panelFullWidth = ui.browser?.fullWidth ?? ui.runner?.fullWidth ?? true;
-    if (ui.browser?.splitRatio != null) term.panelSplitRatio = ui.browser.splitRatio;
   }
+  const ai = ui.activePanelIndex;
+  activeId = ai != null && ai >= 0 && ai < panels.length ? panels[ai].id : null;
+  if (ui.panelFullWidth != null) term.panelFullWidth = ui.panelFullWidth;
+  if (ui.panelSplitRatio != null) term.panelSplitRatio = ui.panelSplitRatio;
 
   term.setTags(ui.tags ?? []);
 
@@ -188,6 +151,26 @@ export function registerTerminal(
   persistCanvas(projectPath);
 
   if (!background) requestAnimationFrame(() => term.focus());
+}
+
+/** Terminals already bound, in one store update, in the order given. */
+export function registerTerminals(terms: OuijitTerminal[], background?: boolean): void {
+  for (const term of terms) {
+    terminalInstances.set(term.ptyId, term);
+    term.setProjectNameGetter(
+      () => useAppStore.getState().projects.find((p) => p.path === term.projectPath)?.name ?? 'Ouijit',
+    );
+  }
+  useTerminalStore.getState().addTerminals(
+    terms.map((term) => ({ projectPath: term.projectPath, ptyId: term.ptyId, initial: term.displayState() })),
+    { background },
+  );
+  const byProject = new Map<string, string[]>();
+  for (const term of terms) byProject.set(term.projectPath, [...(byProject.get(term.projectPath) ?? []), term.ptyId]);
+  for (const [projectPath, ptyIds] of byProject) {
+    useCanvasStore.getState().addNodes(projectPath, ptyIds);
+    persistCanvas(projectPath);
+  }
 }
 
 // ── Worktree hook environment ────────────────────────────────────────
@@ -343,8 +326,6 @@ export async function addProjectTerminal(
       );
     }
 
-    term.refreshGitStatus();
-
     if (options?.taskId != null) {
       void detectPullRequestForTask(projectPath, options.taskId);
     }
@@ -367,11 +348,9 @@ export async function addProjectTerminal(
 // ── Rename a terminal ────────────────────────────────────────────────
 
 /**
- * Apply a user rename. Writes through to (1) the display state the card reads
- * from, (2) the OuijitTerminal instance — which `gatherSnapshot` persists, so
- * the rename survives a cross-launch restore — and (3) the main-process PTY
- * record, so a renderer-reload reconnect comes back with the renamed label
- * rather than the original. Empty/whitespace names are ignored.
+ * Apply a user rename to the card, the terminal instance, and ouid's record of
+ * the terminal, which is where a reattach reads the label from. Empty or
+ * whitespace names are ignored.
  */
 export function renameTerminal(ptyId: string, label: string): void {
   const trimmed = label.trim();
@@ -401,16 +380,16 @@ export function closeProjectTerminal(ptyId: string): void {
 
 // ── Reconnect to an orphaned PTY ─────────────────────────────────────
 
-export async function reconnectTerminal(
+/** The terminal for a PTY ouid still runs, bound to it but not yet registered: see `registerTerminals`. */
+async function reattachTerminal(
   session: ActiveSession,
-  opts: { worktreeBranch?: string; mergeTarget?: string; initialStatus?: TerminalStatus; label?: string } = {},
+  opts: { worktreeBranch?: string; mergeTarget?: string; initialStatus?: TerminalStatus },
 ): Promise<OuijitTerminal | null> {
-  const label = opts.label ?? session.label;
   const term = new OuijitTerminal({
     ptyId: session.ptyId,
     projectPath: session.projectPath,
     command: session.command,
-    label,
+    label: session.label,
     sandbox: session.sandbox,
     taskId: session.taskId ?? null,
     worktreePath: session.worktreePath,
@@ -433,25 +412,6 @@ export async function reconnectTerminal(
   term.suppressResizeDuring(500);
 
   term.bind(session.ptyId);
-
-  // Register in store as a background terminal — focus is restored explicitly
-  // by reconnectOrphanedSessions once every PTY for the project is back, so the
-  // last-reconnected one doesn't steal it.
-  registerTerminal(
-    term,
-    session.projectPath,
-    {
-      label,
-      sandboxProvider: session.sandbox?.provider,
-      taskId: session.taskId ?? null,
-      worktreeBranch: opts.worktreeBranch ?? null,
-      status: opts.initialStatus ?? 'ready',
-    },
-    /* background */ true,
-  );
-
-  term.refreshGitStatus();
-
   return term;
 }
 
@@ -839,7 +799,15 @@ export function killExistingCommandInstances(
 
 // ── Reconnect all orphaned sessions for a project ────────────────────
 
-export async function reconnectOrphanedSessions(projectPath?: string): Promise<void> {
+/** Which sessions a reconnect takes up: one project's, those whose project passes a test, or every one. */
+export type ReconnectScope = string | ((projectPath: string) => boolean) | undefined;
+
+export function inScope(scope: ReconnectScope, projectPath: string): boolean {
+  if (scope === undefined) return true;
+  return typeof scope === 'string' ? scope === projectPath : scope(projectPath);
+}
+
+export async function reconnectOrphanedSessions(scope?: ReconnectScope): Promise<void> {
   let sessions: ActiveSession[];
   try {
     sessions = await window.api.pty.getActiveSessions();
@@ -847,20 +815,12 @@ export async function reconnectOrphanedSessions(projectPath?: string): Promise<v
     return;
   }
 
-  // `projectPath` only narrows which sessions are considered; the per-terminal
+  // `scope` only narrows which sessions are considered; the per-terminal
   // restore below is identical either way.
-  const relevant = projectPath ? sessions.filter((s) => s.projectPath === projectPath) : sessions;
+  const relevant = sessions.filter((s) => inScope(scope, s.projectPath));
   if (relevant.length === 0) return;
 
-  // The session snapshot from the same launch (PTYs survive a renderer reload)
-  // carries per-terminal UI state and the stack order. Match its rows to live
-  // sessions by ptyId.
-  const snapshot = await readSnapshot();
-  const snapByPtyId = new Map(
-    (snapshot?.terminals ?? [])
-      .filter((t) => t.ptyId && (!projectPath || t.projectPath === projectPath))
-      .map((t) => [t.ptyId as string, t] as const),
-  );
+  const cards = await window.api.cards.states();
 
   const mainSessions = relevant.filter((s) => !s.isRunner);
   const runnerSessions = relevant.filter((s) => s.isRunner && !s.askId);
@@ -873,38 +833,68 @@ export async function reconnectOrphanedSessions(projectPath?: string): Promise<v
 
   // Reconnect main terminals first, so runner parents exist before runners
   // reattach.
-  for (const session of mainSessions) {
-    await restoreTerminalOnce(session.ptyId, async () => {
-      let worktreeBranch: string | undefined;
-      let mergeTarget: string | undefined;
-      if (session.taskId != null) {
-        const task = await window.api.task.getByNumber(session.projectPath, session.taskId);
-        worktreeBranch = task?.branch;
-        mergeTarget = task?.mergeTarget;
-      }
+  await restoreTerminalsOnce(
+    mainSessions.map((s) => s.ptyId),
+    async (claimed) => {
+      const ids = new Set(claimed);
+      const claimedSessions = mainSessions.filter((s) => ids.has(s.ptyId));
+      const tasks = await tasksOf(claimedSessions);
+      const terms = await Promise.all(
+        claimedSessions.map(async (session) => {
+          let term: OuijitTerminal | null;
+          try {
+            const task = session.taskId != null ? tasks.get(session.projectPath)?.get(session.taskId) : undefined;
+            const hookStatus = await window.api.agentHooks.getStatus(session.ptyId);
+            term = await reattachTerminal(session, {
+              worktreeBranch: task?.branch,
+              mergeTarget: task?.mergeTarget,
+              initialStatus: hookStatus?.status === 'thinking' ? 'thinking' : 'ready',
+            });
+          } catch (error) {
+            actionsLog.warn('could not reconnect terminal', { ptyId: session.ptyId, error: String(error) });
+            return null;
+          }
+          const ui = cards[session.ptyId]?.ui;
+          if (term && ui) {
+            await applyInitialUiState(term, ui).catch((error: unknown) =>
+              actionsLog.warn('could not put back card layout', { ptyId: session.ptyId, error: String(error) }),
+            );
+          }
+          return term;
+        }),
+      );
+      const reattached = new Map(terms.flatMap((term) => (term ? [[term.ptyId, term] as const] : [])));
+      registerTerminals(
+        byRecency(cards, [...reattached.keys()]).map((id) => reattached.get(id)!),
+        /* background */ true,
+      );
+    },
+  );
 
-      const hookStatus = await window.api.agentHooks.getStatus(session.ptyId);
-      const initialStatus: TerminalStatus = hookStatus?.status === 'thinking' ? 'thinking' : 'ready';
-
-      const snapEntry = snapByPtyId.get(session.ptyId);
-      const term = await reconnectTerminal(session, {
-        worktreeBranch,
-        mergeTarget,
-        initialStatus,
-        label: snapEntry?.label ?? undefined,
-      });
-      if (term && snapEntry) await applyInitialUiState(term, snapEntry.ui);
-    });
-  }
-
-  const snapshotOrder = (snapshot ? snapshotRecency(snapshot) : []).flatMap((t) => (t.ptyId ? [t.ptyId] : []));
-  const unsnapshotted = mainSessions.map((s) => s.ptyId).filter((id) => !snapByPtyId.has(id));
-  useTerminalStore.getState().restoreOrder([...snapshotOrder, ...unsnapshotted].filter((id) => reattaching.has(id)));
+  useTerminalStore.getState().restoreOrder(byRecency(cards, [...reattaching]));
 
   // Reconnect runners to their parent terminals
   for (const session of runnerSessions) {
     await restoreTerminalOnce(session.ptyId, () => reconnectRunnerToParent(session));
   }
+}
+
+/** The tasks of the projects these sessions are in, by project and number, read once per project. */
+export async function tasksOf(
+  sessions: { projectPath: string; taskId?: number | null }[],
+): Promise<Map<string, Map<number, TaskWithWorkspace>>> {
+  const projects = [...new Set(sessions.filter((s) => s.taskId != null).map((s) => s.projectPath))];
+  return new Map(
+    await Promise.all(
+      projects.map(
+        async (projectPath) =>
+          [
+            projectPath,
+            new Map((await window.api.task.getAll(projectPath).catch(() => [])).map((t) => [t.taskNumber, t])),
+          ] as const,
+      ),
+    ),
+  );
 }
 
 /**
@@ -924,7 +914,7 @@ export async function reconnectRunnerToParent(session: ActiveSession): Promise<b
   }
 
   // Attach to a runner panel that has no live child yet (preferring a command
-  // match from the restored snapshot); otherwise create one in the background.
+  // match from its saved layout); otherwise create one in the background.
   let panelId =
     parentTerminal.panels.find(
       (p) =>

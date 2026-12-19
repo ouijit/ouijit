@@ -1,34 +1,27 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { nativeImage, net, protocol, type NativeImage } from 'electron';
 import { getDatabase } from './db/database';
 import { ProjectRepo } from './db/repos/projectRepo';
 import { getLogger } from './logger';
 import { describeError } from './utils/describeError';
-import { getUserDataPath } from './paths';
+import { projectIconsDir } from './paths';
+import { squareInApp } from './ouid/iconRelay';
 import type { ProjectIconResult } from './types';
 import {
   MAX_PROJECT_ICON_BYTES,
   MAX_PROJECT_ICON_PIXELS,
   PROJECT_ICON_TOO_LARGE,
+  PROJECT_ICON_SCHEME,
   PROJECT_ICON_TOO_MANY_PIXELS,
 } from './utils/projectIcon';
 
 const iconLog = getLogger().scope('projectIcons');
 
-const SCHEME = 'ouijit-icon';
-const ICON_SIDE = 256;
 /** The source sent as base64 in a JSON body. */
 export const MAX_ICON_REQUEST_BYTES = Math.ceil((MAX_PROJECT_ICON_BYTES * 4) / 3) + 1024;
-const ICON_FILE = /^[0-9a-f]{64}\.png$/;
 
 const NOT_AN_IMAGE: ProjectIconResult = { success: false, problem: 'format', error: 'Not a PNG or JPEG image' };
-
-function iconsDir(): string {
-  return path.join(getUserDataPath(), 'project-icons');
-}
 
 type ImageFormat = 'png' | 'jpeg';
 
@@ -104,48 +97,8 @@ function declaredPixels(bytes: Uint8Array, format: ImageFormat): number | null {
   return frame === undefined ? null : view.getUint16(frame + 5) * view.getUint16(frame + 7) || null;
 }
 
-/** Where pixel (x, y) of the upright square comes from in the stored one, by EXIF orientation. */
-const STORED_PIXEL: Record<number, (x: number, y: number, last: number) => [number, number]> = {
-  2: (x, y, last) => [last - x, y],
-  3: (x, y, last) => [last - x, last - y],
-  4: (x, y, last) => [x, last - y],
-  5: (x, y) => [y, x],
-  6: (x, y, last) => [y, last - x],
-  7: (x, y, last) => [last - y, last - x],
-  8: (x, y, last) => [last - y, x],
-};
-
-// nativeImage decodes an image without applying its EXIF orientation, which
-// Chromium applies everywhere else the user sees it.
-function upright(square: NativeImage, orientation: number): NativeImage {
-  const stored = STORED_PIXEL[orientation];
-  if (!stored) return square;
-  const side = square.getSize().width;
-  const pixels = square.toBitmap();
-  const turned = Buffer.alloc(pixels.length);
-  for (let y = 0; y < side; y++) {
-    for (let x = 0; x < side; x++) {
-      const [sx, sy] = stored(x, y, side - 1);
-      const from = (sy * side + sx) * 4;
-      pixels.copy(turned, (y * side + x) * 4, from, from + 4);
-    }
-  }
-  return nativeImage.createFromBitmap(turned, { width: side, height: side });
-}
-
-function squarePng(source: Uint8Array, format: ImageFormat): Buffer | null {
-  const image = nativeImage.createFromBuffer(Buffer.from(source.buffer, source.byteOffset, source.byteLength));
-  if (image.isEmpty()) return null;
-  const { width, height } = image.getSize();
-  const side = Math.min(width, height);
-  const square = image
-    .crop({ x: Math.floor((width - side) / 2), y: Math.floor((height - side) / 2), width: side, height: side })
-    .resize({ width: ICON_SIDE, height: ICON_SIDE, quality: 'best' });
-  return upright(square, format === 'jpeg' ? jpegOrientation(source) : pngOrientation(source)).toPNG();
-}
-
 export function projectIconUrl(file: string): string {
-  return `${SCHEME}://project/${file}`;
+  return `${PROJECT_ICON_SCHEME}://project/${file}`;
 }
 
 function noProject(projectPath: string): ProjectIconResult {
@@ -154,7 +107,7 @@ function noProject(projectPath: string): ProjectIconResult {
 
 async function deleteIfUnused(repo: ProjectRepo, file: string | null): Promise<void> {
   if (!file || repo.isIconImageUsed(file)) return;
-  await fs.rm(path.join(iconsDir(), file), { force: true }).catch((error) =>
+  await fs.rm(path.join(projectIconsDir(), file), { force: true }).catch((error) =>
     iconLog.warn('old project icon not deleted', {
       file,
       error: describeError(error),
@@ -172,10 +125,10 @@ function oneAtATime<T>(change: () => Promise<T>): Promise<T> {
   return run;
 }
 
-async function writeIcon(png: Buffer): Promise<string> {
+async function writeIcon(png: Uint8Array): Promise<string> {
   const file = `${createHash('sha256').update(png).digest('hex')}.png`;
-  await fs.mkdir(iconsDir(), { recursive: true });
-  const iconPath = path.join(iconsDir(), file);
+  await fs.mkdir(projectIconsDir(), { recursive: true });
+  const iconPath = path.join(projectIconsDir(), file);
   // The file may already be another project's icon, so it is never left half written.
   await fs.writeFile(`${iconPath}.tmp`, png);
   await fs.rename(`${iconPath}.tmp`, iconPath);
@@ -203,24 +156,11 @@ export async function setProjectIcon(projectPath: string, source: Uint8Array): P
   if (pixels > MAX_PROJECT_ICON_PIXELS) {
     return { success: false, problem: 'pixels', error: PROJECT_ICON_TOO_MANY_PIXELS };
   }
-  const png = squarePng(source, format);
+  const png = await squareInApp(source, format === 'jpeg' ? jpegOrientation(source) : pngOrientation(source));
   if (!png) return NOT_AN_IMAGE;
   return pointIconAt(projectPath, () => writeIcon(png));
 }
 
 export function clearProjectIcon(projectPath: string): Promise<ProjectIconResult> {
   return pointIconAt(projectPath, async () => null);
-}
-
-/** Has to run before the app is ready. */
-export function registerProjectIconScheme(): void {
-  protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true } }]);
-}
-
-export function serveProjectIcons(): void {
-  protocol.handle(SCHEME, (request) => {
-    const file = path.posix.basename(new URL(request.url).pathname);
-    if (!ICON_FILE.test(file)) return new Response(null, { status: 404 });
-    return net.fetch(pathToFileURL(path.join(iconsDir(), file)).toString());
-  });
 }

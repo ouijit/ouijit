@@ -2,14 +2,19 @@ import log from 'electron-log/renderer';
 import { OuijitTerminal, resolveTerminalLabel } from '../terminal/terminalReact';
 import {
   registerTerminal,
+  registerTerminals,
   spawnRunner,
   applyInitialUiState,
   addProjectTerminal,
   closeProjectTerminal,
+  inScope,
+  tasksOf,
+  type ReconnectScope,
 } from '../terminal/terminalActions';
-import { terminalInstances } from '../terminal/terminalRegistry';
+import { byRecency } from '../terminal/cardState';
+import { restoreTerminalsOnce, terminalInstances } from '../terminal/terminalRegistry';
 import type { RegisteredTerminal } from '../terminal/terminalTypes';
-import { useChatStore, listenForChatEvents, loadCardChats } from '../../stores/chatStore';
+import { useChatStore, listenForChatEvents, loadCardChats, readTranscript } from '../../stores/chatStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { generateId } from '../../utils/ids';
@@ -17,6 +22,7 @@ import { placementProvider, sameSandbox } from '../../sandbox/types';
 import { loadChatSettings } from '../../services/chatSettings';
 import { projectTaskOpening } from '../../stores/projectDataStore';
 import { listenForHomeChat, useHomeChatStore } from '../../stores/homeChatStore';
+import { onResync } from '../../services/serverResync';
 import { useAppStore } from '../../stores/appStore';
 import { chatTrashed, confirmChatTrash, startHomeChat } from './homeChatActions';
 import { UNTITLED_CHAT, taskChatAgent, titleFromMessage, type ChatHookType } from '../../chat/preferences';
@@ -24,11 +30,12 @@ import { AGENT_TERMINAL_COMMANDS, stillWorking } from '../../chat/model';
 import type {
   ChatAgentId,
   ChatAttachment,
+  ChatSessionInfo,
   ChatSessionStatus,
   SequencedChatEvent,
   UserMessageNode,
 } from '../../chat/model';
-import type { SandboxPlacement, SnapshotTerminalUi, TaskWithWorkspace } from '../../types';
+import type { SandboxPlacement, TaskWithWorkspace } from '../../types';
 import type { ChatDelivery } from '../../chat/startOptions';
 
 const chatLog = log.scope('chatActions');
@@ -48,29 +55,42 @@ function cardStatus(status: ChatSessionStatus): 'thinking' | 'ready' | 'error' |
   }
 }
 
-/** A card reads as working until its turn and the work it left in the background have both ended. */
-function forwardSession(id: string, event: SequencedChatEvent): void {
-  const { patch } = event.event.type === 'session' ? event.event : { patch: null };
+function forwardLabel(id: string, event: SequencedChatEvent): void {
+  const label = event.event.type === 'session' ? event.event.patch.label : undefined;
   const instance = terminalInstances.get(id);
-  if (patch?.label && instance?.surface === 'chat' && instance.label !== patch.label) {
-    instance.label = patch.label;
-    useTerminalStore.getState().updateDisplay(id, { label: patch.label });
+  if (label && instance?.surface === 'chat' && instance.label !== label) {
+    instance.label = label;
+    useTerminalStore.getState().updateDisplay(id, { label });
   }
-  if (!patch || (!patch.status && !patch.background)) return;
-  const info = useChatStore.getState().sessions[id]?.info;
-  if (!info) return;
-  const status = stillWorking(info) ? 'thinking' : cardStatus(info.status);
-  // Waiting on an approval is never quiet: it may be the user it waits on.
-  if (status && instance?.surface === 'chat')
-    instance.setAgentStatus(status, info.quiet === true && info.status === 'idle');
+}
+
+/**
+ * A card reads as working until its turn and the work it left in the background
+ * have both ended. It follows the store rather than the events, because a
+ * snapshot sets the store too: a card opened on a chat already mid-turn, as a
+ * machine's are when it connects, never gets an event saying so.
+ */
+function followSessionStatus(): void {
+  useChatStore.subscribe((state, prev) => {
+    for (const [id, { info }] of Object.entries(state.sessions)) {
+      if (info === prev.sessions[id]?.info) continue;
+      const instance = terminalInstances.get(id);
+      const status = stillWorking(info) ? 'thinking' : cardStatus(info.status);
+      // Waiting on an approval is never quiet: it may be the user it waits on.
+      if (status && instance?.surface === 'chat')
+        instance.setAgentStatus(status, info.quiet === true && info.status === 'idle');
+    }
+  });
 }
 
 /** Start feeding chat events to the store and the cards. Call once at startup. */
 export function initChat(): void {
-  listenForChatEvents(forwardSession);
+  listenForChatEvents(forwardLabel);
+  followSessionStatus();
   listenForWantedChats();
   listenForHomeChat();
-  void applyChatSettings();
+  void applyChatSettings().catch(() => {});
+  onResync(applyChatSettings);
 }
 
 export async function applyChatSettings(): Promise<void> {
@@ -113,14 +133,13 @@ export interface AddChatCardOptions {
   setup?: SetupCommand;
   /** Sent as the first message. */
   firstPrompt?: string;
+  /** Chosen before the first message goes; one the agent does not have fails its start. */
+  model?: string;
   /** Pick up the task's most recent chat rather than starting a new one. */
   resumeLatest?: boolean;
-  initialUiState?: SnapshotTerminalUi;
-  /** Show a stored chat's transcript, and start its agent only once the card is on screen. */
-  dormant?: boolean;
 }
 
-const dormant = new Map<string, () => Promise<boolean>>();
+const dormant = new Map<string, () => Promise<unknown>>();
 
 /** A chat on a card in the sidebar, its agent not yet started, is started when something it follows has news for it. */
 export function listenForWantedChats(): () => void {
@@ -132,8 +151,7 @@ export async function wakeDormantChat(id: string): Promise<void> {
   if (!start) return;
   dormant.delete(id);
   if (!terminalInstances.has(id)) return;
-  const session = useChatStore.getState().sessions[id];
-  if (session) useChatStore.getState().adopt({ ...session, info: { ...session.info, status: 'starting' } });
+  useChatStore.getState().patchInfo(id, { status: 'starting' });
   await start();
 }
 
@@ -141,9 +159,12 @@ export async function wakeDormantChat(id: string): Promise<void> {
 export async function startCardChat(id: string): Promise<void> {
   if (dormant.has(id)) return wakeDormantChat(id);
   const term = terminalInstances.get(id);
-  if (!term) return;
+  if (term) await startOnCard(term);
+}
+
+async function startOnCard(term: RegisteredTerminal): Promise<void> {
   const snapshot = await window.api.chat.start({
-    id,
+    id: term.ptyId,
     agent: term.chatAgent ?? 'claude',
     projectPath: term.projectPath,
     cwd: term.worktreePath ?? term.projectPath,
@@ -153,6 +174,33 @@ export async function startCardChat(id: string): Promise<void> {
     eager: true,
   });
   useChatStore.getState().adopt(snapshot);
+}
+
+/**
+ * A chat whose agent has not taken a turn yet, on another agent instead. What
+ * was sent meanwhile goes to the new one once it starts.
+ */
+export async function switchChatAgent(id: string, agent: ChatAgentId): Promise<void> {
+  const term = terminalInstances.get(id);
+  if (!term) return;
+  try {
+    await window.api.chat.stop(id);
+    term.chatAgent = agent;
+    const snapshot = await window.api.chat.start({
+      id,
+      agent,
+      projectPath: term.projectPath,
+      cwd: term.worktreePath ?? term.projectPath,
+      taskId: term.taskId,
+      worktreePath: term.worktreePath,
+      sandbox: term.sandbox,
+      eager: true,
+      reconfigure: true,
+    });
+    useChatStore.getState().adopt(snapshot);
+  } catch (error) {
+    useProjectStore.getState().addToast(String(error instanceof Error ? error.message : error), 'error');
+  }
 }
 
 /**
@@ -170,11 +218,10 @@ export async function resumableChat(
   return latest && sameSandbox(latest.info.sandbox, asked) ? { id: latest.info.id, agent: latest.info.agent } : null;
 }
 
-/** Open a chat card. Resolves false when the agent could not be started at all, or a dormant chat has nothing stored. */
+/** Open a chat card. Resolves false when the agent could not be started at all. */
 export async function addChatCard(projectPath: string, options: AddChatCardOptions = {}): Promise<boolean> {
   if (options.id) dormant.delete(options.id);
   const stored = options.id ? await window.api.chat.snapshot(options.id) : null;
-  if (options.dormant && !stored) return false;
   const opening = await projectTaskOpening(projectPath);
   let task: TaskWithWorkspace | null = null;
   if (options.taskId != null) task = await window.api.task.getByNumber(projectPath, options.taskId);
@@ -194,18 +241,13 @@ export async function addChatCard(projectPath: string, options: AddChatCardOptio
 
   const label =
     options.label ?? stored?.info.label ?? resolveTerminalLabel(task?.name, options.worktree?.branch, undefined);
-  const term = new OuijitTerminal({
-    ptyId: id,
-    projectPath,
+  const term = chatTerminal(id, projectPath, {
     label,
     sandbox,
     taskId: options.taskId ?? null,
-    taskPrompt: task?.prompt,
-    worktreePath: options.worktree?.path,
-    worktreeBranch: options.worktree?.branch,
-    mergeTarget: task?.mergeTarget,
-    surface: 'chat',
-    chatAgent: agent,
+    task,
+    worktree: options.worktree,
+    agent,
   });
   registerTerminal(
     term,
@@ -221,42 +263,62 @@ export async function addChatCard(projectPath: string, options: AddChatCardOptio
     options.replaceLoadingId,
   );
   term.bindChat(id);
-  void term.refreshGitStatus();
-  if (options.initialUiState) await applyInitialUiState(term, options.initialUiState);
 
-  const start = async (eager: boolean): Promise<boolean> => {
-    let started: Awaited<ReturnType<typeof window.api.chat.start>>;
-    try {
-      started = await window.api.chat.start({
-        id,
-        agent,
-        projectPath,
-        cwd: options.worktree?.path ?? projectPath,
-        taskId: options.taskId ?? null,
-        worktreePath: options.worktree?.path,
-        sandbox,
-        label,
-        eager,
-      });
-    } catch (error) {
-      chatLog.error('chat failed to start', { error: String(error) });
-      useProjectStore.getState().addToast(`Chat failed to start: ${String(error)}`, 'error');
-      return false;
-    }
-    useChatStore.getState().adopt(started);
-    term.sandbox = started.info.sandbox ?? undefined;
-    void loadCardChats(projectPath);
-    return true;
-  };
-  if (options.dormant && stored) {
-    useChatStore.getState().adopt(stored);
-    dormant.set(id, () => start(true));
-    return true;
-  }
   term.setAgentStatus('ready');
-  if (!(await start(false))) return false;
+  let started: Awaited<ReturnType<typeof window.api.chat.start>>;
+  try {
+    started = await window.api.chat.start({
+      id,
+      agent,
+      projectPath,
+      cwd: options.worktree?.path ?? projectPath,
+      taskId: options.taskId ?? null,
+      worktreePath: options.worktree?.path,
+      sandbox,
+      label,
+      ...(options.model && { model: options.model }),
+    });
+  } catch (error) {
+    chatFailedToStart(error);
+    return false;
+  }
+  useChatStore.getState().adopt(started);
+  term.sandbox = started.info.sandbox ?? undefined;
+  void loadCardChats(projectPath);
   await runOnCard(term, options.setup, options.firstPrompt);
   return true;
+}
+
+function chatFailedToStart(error: unknown): void {
+  chatLog.error('chat failed to start', { error: String(error) });
+  useProjectStore.getState().addToast(`Chat failed to start: ${String(error)}`, 'error');
+}
+
+function chatTerminal(
+  id: string,
+  projectPath: string,
+  card: {
+    label: string;
+    sandbox: SandboxPlacement | undefined;
+    taskId: number | null;
+    task: TaskWithWorkspace | null;
+    worktree: { path: string; branch: string } | undefined;
+    agent: ChatAgentId;
+  },
+): OuijitTerminal {
+  return new OuijitTerminal({
+    ptyId: id,
+    projectPath,
+    label: card.label,
+    sandbox: card.sandbox,
+    taskId: card.taskId,
+    taskPrompt: card.task?.prompt,
+    worktreePath: card.worktree?.path,
+    worktreeBranch: card.worktree?.branch,
+    mergeTarget: card.task?.mergeTarget,
+    surface: 'chat',
+    chatAgent: card.agent,
+  });
 }
 
 async function runOnCard(term: RegisteredTerminal, setup: SetupCommand | undefined, prompt: string | undefined) {
@@ -277,13 +339,14 @@ async function runOnCard(term: RegisteredTerminal, setup: SetupCommand | undefin
 export async function runOnTaskChat(
   projectPath: string,
   chat: { id: string; agent: ChatAgentId } | null,
-  card: Omit<AddChatCardOptions, 'id' | 'setup' | 'firstPrompt' | 'resumeLatest' | 'dormant'>,
+  card: Omit<AddChatCardOptions, 'id' | 'setup' | 'firstPrompt' | 'resumeLatest'>,
   hook: { setup?: SetupCommand; message?: string },
 ): Promise<string | null> {
   const open = chat && terminalInstances.get(chat.id);
   if (chat && open?.surface === 'chat') {
     const status = useChatStore.getState().sessions[chat.id]?.info.status;
     if (!status || status === 'exited' || status === 'error') await startCardChat(chat.id);
+    if (card.model) await window.api.chat.setModel(chat.id, card.model);
     await runOnCard(open, hook.setup, hook.message);
     return chat.id;
   }
@@ -394,9 +457,10 @@ export async function trashProjectChat(id: string): Promise<void> {
   const term = terminalInstances.get(id);
   if (!term) return;
   const { projectPath } = term;
+  await readTranscript(id);
   const asked = useChatStore
     .getState()
-    .sessions[id]?.nodes.find((node): node is UserMessageNode => node.kind === 'user_message' && !node.wake);
+    .sessions[id]?.nodes?.find((node): node is UserMessageNode => node.kind === 'user_message' && !node.wake);
   if (asked) {
     const title = term.label && term.label !== UNTITLED_CHAT ? term.label : titleFromMessage(asked.text);
     if (!(await confirmChatTrash(title))) return;
@@ -421,22 +485,62 @@ export async function restoreProjectChat(projectPath: string, id: string): Promi
   await loadCardChats(projectPath);
 }
 
-/** Put the cards of chat sessions still running in the main process back, after a window reload. */
-export async function reconnectChatSessions(projectPath?: string): Promise<void> {
-  const live = await window.api.chat.listLive();
-  for (const info of live) {
-    if (info.role === 'home') continue;
-    if (projectPath && info.projectPath !== projectPath) continue;
-    if (terminalInstances.has(info.id)) continue;
-    const ok = await addChatCard(info.projectPath, {
-      id: info.id,
-      agent: info.agent,
-      taskId: info.taskId ?? undefined,
-      worktree: info.worktreePath ? { path: info.worktreePath, branch: '' } : undefined,
-      sandbox: info.sandbox ?? undefined,
-      ...(info.label && { label: info.label }),
-      background: true,
-    });
-    if (!ok) chatLog.warn('could not reconnect chat card', { id: info.id });
-  }
+/**
+ * Put back the cards of chats ouid has: running ones, and stored ones whose
+ * card stayed open, their agents left for when they are shown. Each card's
+ * transcript is read once it is on screen.
+ */
+export async function reconnectChatSessions(scope?: ReconnectScope): Promise<void> {
+  const [chats, cards] = await Promise.all([window.api.chat.listCards(), window.api.cards.states()]);
+  const reconnecting = chats.filter(({ info }) => inScope(scope, info.projectPath) && !terminalInstances.has(info.id));
+  if (reconnecting.length === 0) return;
+
+  await restoreTerminalsOnce(
+    reconnecting.map(({ info }) => info.id),
+    async (claimed) => {
+      const ids = new Set(claimed);
+      const claimedChats = reconnecting.filter(({ info }) => ids.has(info.id));
+      const tasks = await tasksOf(claimedChats.map(({ info }) => info));
+      const reconnected = new Map<string, { term: OuijitTerminal; info: ChatSessionInfo; live: boolean }>();
+      await Promise.all(
+        claimedChats.map(async ({ info, live }) => {
+          try {
+            const task = info.taskId != null ? (tasks.get(info.projectPath)?.get(info.taskId) ?? null) : null;
+            const sandbox = placementProvider(info.sandbox ?? undefined) ? (info.sandbox ?? undefined) : undefined;
+            const term = chatTerminal(info.id, info.projectPath, {
+              label: info.label ?? resolveTerminalLabel(task?.name, '', undefined),
+              sandbox,
+              taskId: info.taskId,
+              task,
+              worktree: info.worktreePath ? { path: info.worktreePath, branch: '' } : undefined,
+              agent: info.agent,
+            });
+            const ui = cards[info.id]?.ui;
+            if (ui) await applyInitialUiState(term, ui);
+            reconnected.set(info.id, { term, info, live });
+          } catch (error) {
+            chatLog.warn('could not reconnect chat card', { id: info.id, error: String(error) });
+          }
+        }),
+      );
+      const ordered = byRecency(cards, [...reconnected.keys()]).map((id) => reconnected.get(id)!);
+      for (const { term } of ordered) term.bindChat(term.ptyId);
+      registerTerminals(
+        ordered.map(({ term }) => term),
+        /* background */ true,
+      );
+      for (const { term, live } of ordered) {
+        if (live) term.setAgentStatus('ready');
+        else dormant.set(term.ptyId, () => startOnCard(term).catch(chatFailedToStart));
+      }
+      useChatStore.getState().know(ordered.map(({ info }) => info));
+      for (const projectPath of new Set(ordered.map(({ info }) => info.projectPath))) void loadCardChats(projectPath);
+    },
+  );
+  useTerminalStore.getState().restoreOrder(
+    byRecency(
+      cards,
+      reconnecting.map(({ info }) => info.id),
+    ),
+  );
 }

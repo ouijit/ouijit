@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import { PanelBar } from '../../components/terminal/PanelTabs';
 import { RUNNER_SUCCESS_MS, runnerPanelHandlers } from '../../components/terminal/terminalActions';
-import { uiFor } from '../../components/terminal/sessionSnapshot';
+import { uiFor } from '../../components/terminal/cardState';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
 import { DEFAULT_DISPLAY_STATE, useTerminalStore } from '../../stores/terminalStore';
 import type { RunnerPanel, TerminalPanel } from '../../components/terminal/panelTypes';

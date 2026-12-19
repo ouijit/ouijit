@@ -1,4 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../../stores/appStore';
 import { stackFrom, stackMembers, stackOf, terminalUnit, useTerminalStore } from '../../stores/terminalStore';
@@ -14,8 +25,11 @@ import { useChatStore } from '../../stores/chatStore';
 import { taskEntries } from '../kanban/taskMenu';
 import { renameTerminal } from '../terminal/terminalActions';
 import { trashProjectChat } from '../chat/chatActions';
+import { BlockedGlyph, chatBlocked } from '../chat/ChatBlocked';
 import { loadTasks, useProjectConfig } from '../../stores/projectDataStore';
 import { useExperimentalStore } from '../../stores/experimentalStore';
+import { machineHostOf, useMachineStore } from '../../stores/machineStore';
+import { machineNameOf, useUnavailable } from '../machines/machineState';
 
 import { Icon } from '../terminal/Icon';
 import { StatusGlyph } from '../terminal/StatusDot';
@@ -23,6 +37,7 @@ import { useAsking, useWantsYou, wantsYou } from '../terminal/wantsYou';
 import { Tooltip } from '../ui/Tooltip';
 import { FadeLine } from '../ui/FadeLine';
 import { StageGlyph, StageIcon, TodoStackGlyph } from './StageIcon';
+import { useDisplayFields, useStableIds } from '../../stores/terminalSelectors';
 import { formatSince, groupByTask, listedOrder, unitsFor, type TaskGroup } from './sidebarTree';
 import { isModKey } from '../../utils/modKey';
 import { selectionEntries, TagPrompt } from './SelectionMenu';
@@ -34,6 +49,19 @@ export const ROW =
   'w-full h-7 flex items-center gap-2 pl-2 pr-2.5 rounded-[7px] text-[13px] text-left whitespace-nowrap transition-colors duration-100';
 export const ROW_IDLE = 'hover:bg-ink/5';
 export const ROW_SELECTED = 'bg-accent/15';
+const ROW_SELECTED_FADED = 'bg-ink/10';
+
+/** Rows of a project on a machine out of reach. */
+export const FadedRows = createContext(false);
+
+export function rowSelected(selected: boolean, faded: boolean): string {
+  if (!selected) return ROW_IDLE;
+  return faded ? ROW_SELECTED_FADED : ROW_SELECTED;
+}
+
+export function fadeStyle(faded: boolean, selected = false): CSSProperties | undefined {
+  return faded ? { opacity: selected ? 0.7 : 0.45 } : undefined;
+}
 const DIM = 'color-mix(in srgb, var(--color-text-primary) 62%, transparent)';
 /** A task with no terminal open: there, but nothing is happening in it. */
 const FAINT = 'var(--color-text-tertiary)';
@@ -68,11 +96,17 @@ function projectNameOf(projects: Project[], projectPath: string): string {
   return projects.find((p) => p.path === projectPath)?.name ?? homeRelative(projectPath);
 }
 
+function whereFrom(projectName: string, projectPath: string): string {
+  return machineHostOf(projectPath)
+    ? `${projectName} · ${machineNameOf(projectPath, useMachineStore.getState().machines)}`
+    : projectName;
+}
+
 export function useProjectName(projectPath: string): string {
   return useAppStore((s) => projectNameOf(s.projects, projectPath));
 }
 
-function statusPhrase(display: TerminalDisplayState, now: number): string {
+function statusPhrase(display: Pick<TerminalDisplayState, 'status' | 'statusSince'>, now: number): string {
   const since = formatSince(now - display.statusSince);
   const duration = since === 'now' ? 'a moment' : since;
   return `${display.status === 'thinking' ? 'Working' : 'Ready'} for ${duration}`;
@@ -128,6 +162,7 @@ interface RowProps {
   /** Swaps the title for a field, prefilled, until committed or cancelled. */
   rename?: Rename;
   ptyId?: string;
+  offline?: boolean;
 }
 
 export interface Rename {
@@ -234,15 +269,19 @@ export function SidebarRow({
   onContextMenu,
   rename,
   ptyId,
+  offline = false,
 }: RowProps) {
   const ref = useRevealed(selected);
   const [menuOpen, setMenuOpen] = useState(false);
+  const faded = useContext(FadedRows) || offline;
   // The click is taken here rather than on the button so the icon, which has a
   // tooltip of its own, opens the row too; the button's click bubbles to it.
   return (
     <div
-      className={`group/row relative ${ROW} ${selected ? ROW_SELECTED : ROW_IDLE} cursor-default select-none`}
+      className={`group/row relative ${ROW} ${rowSelected(selected, faded)} cursor-default select-none`}
+      style={fadeStyle(faded, selected)}
       data-sidebar-row
+      data-offline={offline || undefined}
       data-selected={selected || undefined}
       data-pty-id={ptyId}
       onClick={onClick}
@@ -304,29 +343,63 @@ export function SidebarRow({
   );
 }
 
-function StatusSlot({ display }: { display: TerminalDisplayState }) {
+type RowDisplay = Pick<
+  TerminalDisplayState,
+  'ptyId' | 'projectPath' | 'label' | 'lastOscTitle' | 'status' | 'statusSince' | 'surface' | 'sandboxProvider'
+>;
+
+/** What a row draws from its terminal, so a push of anything else leaves the row alone. */
+function rowDisplay(d: TerminalDisplayState | undefined): RowDisplay | undefined {
+  return (
+    d && {
+      ptyId: d.ptyId,
+      projectPath: d.projectPath,
+      label: d.label,
+      lastOscTitle: d.lastOscTitle,
+      status: d.status,
+      statusSince: d.statusSince,
+      surface: d.surface,
+      sandboxProvider: d.sandboxProvider,
+    }
+  );
+}
+
+function StatusSlot({ display }: { display: RowDisplay }) {
   const unread = useWantsYou(display.ptyId);
+  const blocked = useChatStore((s) => chatBlocked(s.sessions[display.ptyId]?.info));
+  const unsandboxed = useChatStore((s) => !!s.sessions[display.ptyId]?.info.unsandboxed);
   // A chat is not a process to keep an eye on: like Chat's own rows, it shows only working, finished or failed.
   const quiet = display.surface === 'chat' && display.status !== 'thinking' && display.status !== 'error' && !unread;
   return (
     <span className="w-3.5 flex items-center justify-center shrink-0">
-      {!quiet && <StatusGlyph status={display.status} sandboxProvider={display.sandboxProvider} unread={unread} />}
+      {blocked ? (
+        <BlockedGlyph blocked={blocked} />
+      ) : (
+        !quiet && (
+          <StatusGlyph
+            status={display.status}
+            sandboxProvider={unsandboxed ? undefined : display.sandboxProvider}
+            unread={unread}
+          />
+        )
+      )}
     </span>
   );
 }
 
 interface TerminalRowProps {
   ptyId: string;
-  title: (display: TerminalDisplayState) => string;
+  title: (display: RowDisplay) => string;
   icon: ReactNode;
   mono?: boolean;
-  detail?: string | null | ((display: TerminalDisplayState) => string | null);
+  detail?: string | null | ((display: RowDisplay) => string | null);
   shown: string | undefined;
   selected: boolean;
   now: number;
   onClick: (e: React.MouseEvent) => void;
   onContextMenu?: (e: React.MouseEvent) => void;
   rename?: Rename;
+  offline?: boolean;
 }
 
 function TerminalRow({
@@ -341,8 +414,9 @@ function TerminalRow({
   onClick,
   onContextMenu,
   rename,
+  offline,
 }: TerminalRowProps) {
-  const display = useTerminalStore((s) => s.displayStates[ptyId]);
+  const display = useTerminalStore(useShallow((s) => rowDisplay(s.displayStates[ptyId])));
   const unread = useWantsYou(ptyId);
   const projectName = useProjectName(display?.projectPath ?? '');
   if (!display) return null;
@@ -362,6 +436,7 @@ function TerminalRow({
       onClick={onClick}
       onContextMenu={onContextMenu}
       rename={rename}
+      offline={offline}
     />
   );
 }
@@ -382,30 +457,42 @@ function renameTask(projectPath: string, taskNumber: number, name: string): void
 }
 
 /**
- * A row's place in its group, `at`, and what a plain click on it does. `pick`
+ * A row's key in its group, `at`, and what a plain click on it does. `pick`
  * wraps that click so a modifier adds the row to the stack on screen instead.
  */
-type Pick = (at: number, alone: () => void) => (e: React.MouseEvent) => void;
+type PickRow = (at: string, alone: () => void) => (e: React.MouseEvent) => void;
 /** Likewise for right-click: a row of a stack of several gets the menu for all of it. */
-type RowMenu = (at: number, own: (e: React.MouseEvent) => void) => (e: React.MouseEvent) => void;
+type RowMenu = (at: string, own: (e: React.MouseEvent) => void) => (e: React.MouseEvent) => void;
 
 interface PlacedRowProps {
   /** Under a tag a row names its project, and a task is picked terminal by terminal. */
   underTag: boolean;
+  /** Only when it is one of this row's terminals. */
   shown: string | undefined;
+  /** This row's terminals that are on screen. */
   onScreen: string[];
   now: number;
-  at: number;
-  pick: Pick;
+  pick: PickRow;
   rowMenu: RowMenu;
 }
 
 /** A task's rows, with the menu the board card and the terminal header give it. */
-function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: PlacedRowProps & { group: TaskGroup }) {
+const TaskRows = memo(function TaskRows({
+  group,
+  underTag,
+  shown,
+  onScreen,
+  now,
+  pick,
+  rowMenu,
+}: PlacedRowProps & { group: TaskGroup }) {
+  const at = group.key;
   const { projectPath, task } = group;
   const ownStack = stackOf({ ptyId: '', projectPath, taskId: group.taskId });
   const projectName = useProjectName(projectPath);
-  const displays = useTerminalStore(useShallow((s) => group.ptyIds.map((id) => s.displayStates[id])));
+  const away = useUnavailable(projectPath);
+  const fields = useDisplayFields(group.ptyIds, TASK_ROW_FIELDS);
+  const displays = group.ptyIds.map((id) => fields[id]);
   const asking = useAsking();
   const anyUnread = useTerminalStore((s) => group.ptyIds.some((id) => wantsYou(s, id, asking)));
   const sandboxProviders = useProjectConfig(projectPath)?.availableSandboxProviders ?? NO_BACKENDS;
@@ -417,7 +504,8 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
 
   const taskTitle = task?.name || displays[0]?.label || 'Untitled';
   const icon = task ? <StageIcon status={task.status} /> : <Icon name="terminal-window" className="w-3.5 h-3.5" />;
-  const detail = underTag ? projectName : null;
+  const detail = underTag ? whereFrom(projectName, projectPath) : null;
+  const offline = underTag && away;
 
   const menuItems = (ptyId: string | null): ContextMenuEntry[] => {
     const items: ContextMenuEntry[] = task
@@ -425,7 +513,10 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
           projectPath,
           task,
           sandboxProviders,
-          terminals: displays.filter((d): d is TerminalDisplayState => d !== undefined && !d.isLoading),
+          terminals: group.ptyIds.flatMap((id) => {
+            const display = useTerminalStore.getState().displayStates[id];
+            return display && !display.isLoading ? [display] : [];
+          }),
           trackers: { github, linear },
           openTerminal: (provider) => void openTaskTerminal(projectPath, task, provider),
           openSession: (surface, place) => void openTaskSession(projectPath, task, surface, place),
@@ -484,6 +575,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
           tooltip={rowTooltip(taskTitle, projectName, 'No terminal open')}
           bright={false}
           faint
+          offline={offline}
           onClick={pick(at, () => void openTaskTerminal(projectPath, task, undefined, { stack: ownStack }))}
           onContextMenu={rowMenu(at, openMenu(null))}
           rename={commitAndClose(taskRename)}
@@ -494,6 +586,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
           title={() => taskTitle}
           icon={icon}
           detail={detail}
+          offline={offline}
           shown={shown}
           selected={onScreen.includes(group.ptyIds[0])}
           now={now}
@@ -512,6 +605,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
               unread={anyUnread}
               selected={group.ptyIds.every((id) => onScreen.includes(id))}
               detail={detail}
+              offline={offline}
               onClick={pick(at, () => {
                 const { order } = useTerminalStore.getState();
                 const latest = order.find((id) => group.ptyIds.includes(id)) ?? group.ptyIds[0];
@@ -521,18 +615,22 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
               rename={commitAndClose(taskRename)}
             />
           )}
-          {group.ptyIds.map((ptyId, i) => (
+          {group.ptyIds.map((ptyId) => (
             <TerminalRow
               key={ptyId}
               ptyId={ptyId}
               title={(d) => d.lastOscTitle || d.label}
               mono
               icon={<span className="font-mono text-xs opacity-45">└</span>}
+              offline={offline}
               shown={shown}
               selected={onScreen.includes(ptyId)}
               now={now}
-              onClick={pick(at + 1 + i, () => void focusTerminal(ptyId, { stack: stackFrom([terminalUnit(ptyId)]) }))}
-              onContextMenu={rowMenu(at + 1 + i, openMenu(ptyId))}
+              onClick={pick(
+                terminalUnit(ptyId),
+                () => void focusTerminal(ptyId, { stack: stackFrom([terminalUnit(ptyId)]) }),
+              )}
+              onContextMenu={rowMenu(terminalUnit(ptyId), openMenu(ptyId))}
               rename={commitAndClose(terminalRename(ptyId))}
             />
           ))}
@@ -551,7 +649,7 @@ function TaskRows({ group, underTag, shown, onScreen, now, at, pick, rowMenu }: 
       )}
     </>
   );
-}
+}, sameRowProps);
 
 /** A project's to-dos with no terminal open, in board order; one that has a terminal is listed as a task. */
 function waitingTodos(projectTasks: TaskWithWorkspace[], listed: TaskGroup[]): TaskWithWorkspace[] {
@@ -566,6 +664,7 @@ const FILTER_FROM = 8;
 
 /** One row for a project's waiting to-dos, opening a menu that starts the one picked. */
 function TodoMenuRow({ projectPath, todos }: { projectPath: string; todos: TaskWithWorkspace[] }) {
+  const faded = useContext(FadedRows);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
@@ -627,6 +726,7 @@ function TodoMenuRow({ projectPath, todos }: { projectPath: string; todos: TaskW
           aria-haspopup="menu"
           aria-expanded={open}
           className={`${ROW} ${open ? 'bg-ink/[0.06]' : ROW_IDLE} cursor-default select-none`}
+          style={fadeStyle(faded)}
           onClick={() => (open ? close() : setOpen(true))}
           onKeyDown={(e) => open && walkRows(e)}
         >
@@ -657,31 +757,47 @@ function TodoMenuRow({ projectPath, todos }: { projectPath: string; todos: TaskW
   );
 }
 
-function NewTaskRow({ projectPath }: { projectPath: string }) {
+export function AddRow({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button
       type="button"
       className={`${ROW} ${ROW_IDLE} text-text-tertiary hover:text-text-secondary`}
-      onClick={() => openTaskSheet(projectPath)}
+      style={fadeStyle(useContext(FadedRows))}
+      onClick={onClick}
     >
       <Icon name="plus" className="w-3.5 h-3.5" />
-      <span className="truncate">New task</span>
+      <span className="truncate">{label}</span>
     </button>
   );
 }
 
-function ShellRow({ ptyId, underTag, shown, onScreen, now, at, pick, rowMenu }: PlacedRowProps & { ptyId: string }) {
+const ShellRow = memo(function ShellRow({
+  ptyId,
+  underTag,
+  shown,
+  onScreen,
+  now,
+  pick,
+  rowMenu,
+}: PlacedRowProps & { ptyId: string }) {
+  const at = terminalUnit(ptyId);
   const [menu, openMenu, closeMenu] = useRowMenu();
   const [renaming, setRenaming] = useState(false);
   const [tagging, setTagging] = useState<{ x: number; y: number } | null>(null);
   const chat = useTerminalStore((s) => s.displayStates[ptyId]?.surface === 'chat');
+  const away = useUnavailable(useTerminalStore((s) => s.displayStates[ptyId]?.projectPath));
   return (
     <>
       <TerminalRow
         ptyId={ptyId}
         title={(d) => d.label || 'Shell'}
         icon={<Icon name={chat ? 'chat-circle' : 'terminal-window'} className="w-3.5 h-3.5 text-text-tertiary" />}
-        detail={underTag ? (d) => projectNameOf(useAppStore.getState().projects, d.projectPath) : undefined}
+        detail={
+          underTag
+            ? (d) => whereFrom(projectNameOf(useAppStore.getState().projects, d.projectPath), d.projectPath)
+            : undefined
+        }
+        offline={underTag && away}
         shown={shown}
         selected={onScreen.includes(ptyId)}
         now={now}
@@ -720,7 +836,29 @@ function ShellRow({ ptyId, underTag, shown, onScreen, now, at, pick, rowMenu }: 
       {tagging && <TagPrompt {...tagging} ptyIds={[ptyId]} onClose={() => setTagging(null)} />}
     </>
   );
+}, sameRowProps);
+
+/** Props equal when each is the same value, or an array or object holding the same values. */
+function sameRowProps<P extends object>(a: P, b: P): boolean {
+  const keys = Object.keys(a) as (keyof P)[];
+  return keys.length === Object.keys(b).length && keys.every((key) => sameShallow(a[key], b[key], 1));
 }
+
+function sameShallow(a: unknown, b: unknown, depth: number): boolean {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
+  if (depth === 0 || !a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) =>
+      sameShallow((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], depth - 1),
+    )
+  );
+}
+
+const GROUPING = ['projectPath', 'taskId'] as const;
+const TASK_ROW_FIELDS = ['label', 'status', 'statusSince'] as const;
 
 /** A group's tasks in board order, then its shells. */
 export function GroupRows({
@@ -735,98 +873,130 @@ export function GroupRows({
   /** The project whose in-progress and in-review tasks stay listed with no terminal open. */
   idleIn?: string;
 }) {
-  const displays = useTerminalStore((s) => s.displayStates);
+  const ids = useStableIds(ptyIds);
+  const displays = useDisplayFields(ids, GROUPING);
   const tasksByProject = useAppStore((s) => s.taskCacheByProject);
   const shown = useShownPtyId();
   const onScreen = useOnScreen();
   const now = useNow();
-  const anchor = useRef<number | null>(null);
+  const anchor = useRef<string | null>(null);
   const [selectionMenu, setSelectionMenu] = useState<{ x: number; y: number; ptyIds: string[] } | null>(null);
   const [tagging, setTagging] = useState<{ x: number; y: number; ptyIds: string[] } | null>(null);
   const grouped = useMemo(
-    () => groupByTask(ptyIds, displays, tasksByProject, projectOrder, idleIn),
-    [ptyIds, displays, tasksByProject, projectOrder, idleIn],
+    () => groupByTask(ids, displays, tasksByProject, projectOrder, idleIn),
+    [ids, displays, tasksByProject, projectOrder, idleIn],
   );
   const { tasks, shells } = grouped;
 
   const todos = idleIn ? waitingTodos(tasksByProject[idleIn] ?? [], tasks) : [];
   const todoRow = idleIn && todos.length > 0 && <TodoMenuRow projectPath={idleIn} todos={todos} />;
 
+  // Every row in the order drawn, each with the terminals clicking it picks.
+  const rows = useMemo(() => {
+    const out: { key: string; ptyIds: string[]; idle?: TaskGroup }[] = [];
+    for (const group of tasks) {
+      if (group.ptyIds.length === 0) out.push({ key: group.key, ptyIds: [], idle: group });
+      else out.push({ key: group.key, ptyIds: group.ptyIds });
+      if (group.ptyIds.length > 1) out.push(...group.ptyIds.map((id) => ({ key: terminalUnit(id), ptyIds: [id] })));
+    }
+    out.push(...shells.map((id) => ({ key: terminalUnit(id), ptyIds: [id] })));
+    return out;
+  }, [tasks, shells]);
+
+  // Rows are memoized, so these stay the same functions and read the group as it is at the click.
+  const latest = useRef({ ids, rows, grouped, underTag, projectOrder, idleIn });
+  latest.current = { ids, rows, grouped, underTag, projectOrder, idleIn };
+
+  const pick: PickRow = useCallback(
+    (key, alone) => (e) => {
+      const { ids, rows, grouped, underTag, projectOrder, idleIn } = latest.current;
+      const at = rows.findIndex((row) => row.key === key);
+      const toggling = isModKey(e);
+      const ranging = e.shiftKey && anchor.current !== null;
+      const members = onScreenHere(ids);
+      if ((!toggling && !ranging) || members.length === 0 || at < 0) {
+        anchor.current = key;
+        alone();
+        return;
+      }
+      const row = rows[at];
+      const next = new Set(members);
+      let picked = [row];
+      if (ranging) {
+        const from = Math.max(
+          0,
+          rows.findIndex((r) => r.key === anchor.current),
+        );
+        const [lo, hi] = [from, at].sort((a, b) => a - b);
+        picked = rows.slice(lo, hi + 1);
+        for (const id of picked.flatMap((r) => r.ptyIds)) next.add(id);
+      } else {
+        anchor.current = key;
+        const leaving = row.ptyIds.length > 0 && row.ptyIds.every((id) => next.has(id));
+        for (const id of row.ptyIds) {
+          if (leaving) next.delete(id);
+          else next.add(id);
+        }
+      }
+      // Picking a task with nothing open resumes it, as clicking it alone does.
+      const waking = picked.flatMap((r) => (r.idle?.task ? [{ ...r.idle, task: r.idle.task }] : []));
+      const units = unitsFor(next, grouped, !underTag);
+      for (const idle of waking) units.push(stackOf({ ptyId: '', projectPath: idle.projectPath, taskId: idle.taskId }));
+      if (units.length === 0) return;
+      const stack = stackFrom(units);
+      void Promise.all(waking.map((idle) => openTaskTerminal(idle.projectPath, idle.task, undefined, { stack }))).then(
+        () => showInListOrder(stack, projectOrder, idleIn),
+      );
+    },
+    [],
+  );
+
+  const rowMenu: RowMenu = useCallback(
+    (key, own) => (e) => {
+      const { ids, rows } = latest.current;
+      const members = onScreenHere(ids);
+      const { selection } = useAppStore.getState();
+      const front = useTerminalStore.getState().displayStates[members[0]];
+      const many = front !== undefined && selection.kind === 'terminal' && stackOf(front) !== selection.stack;
+      const row = rows.find((r) => r.key === key);
+      if (!many || !row?.ptyIds.some((id) => members.includes(id))) return own(e);
+      e.preventDefault();
+      setSelectionMenu({ x: e.clientX, y: e.clientY, ptyIds: members });
+    },
+    [],
+  );
+
   if (idleIn && tasks.length === 0 && shells.length === 0) {
     return (
       <>
         {todoRow}
-        <NewTaskRow projectPath={idleIn} />
+        <AddRow label="New task" onClick={() => openTaskSheet(idleIn)} />
       </>
     );
   }
 
-  // Every row in the order drawn, each with the terminals clicking it picks.
-  const rows: { ptyIds: string[]; idle?: TaskGroup }[] = [];
-  const starts = tasks.map((group) => {
-    const start = rows.length;
-    if (group.ptyIds.length === 0) rows.push({ ptyIds: [], idle: group });
-    else rows.push({ ptyIds: group.ptyIds });
-    if (group.ptyIds.length > 1) rows.push(...group.ptyIds.map((id) => ({ ptyIds: [id] })));
-    return start;
-  });
-  const shellStart = rows.length;
-  rows.push(...shells.map((id) => ({ ptyIds: [id] })));
-
-  const pick: Pick = (at, alone) => (e) => {
-    const toggling = isModKey(e);
-    const ranging = e.shiftKey && anchor.current !== null;
-    const members = onScreenHere(ptyIds);
-    if ((!toggling && !ranging) || members.length === 0) {
-      anchor.current = at;
-      alone();
-      return;
-    }
-    const row = rows[at];
-    const next = new Set(members);
-    let picked = [row];
-    if (ranging) {
-      const [from, to] = [anchor.current!, at].sort((a, b) => a - b);
-      picked = rows.slice(from, to + 1);
-      for (const id of picked.flatMap((r) => r.ptyIds)) next.add(id);
-    } else {
-      anchor.current = at;
-      const leaving = row.ptyIds.length > 0 && row.ptyIds.every((id) => next.has(id));
-      for (const id of row.ptyIds) {
-        if (leaving) next.delete(id);
-        else next.add(id);
-      }
-    }
-    // Picking a task with nothing open resumes it, as clicking it alone does.
-    const waking = picked.flatMap((r) => (r.idle?.task ? [{ ...r.idle, task: r.idle.task }] : []));
-    const units = unitsFor(next, grouped, !underTag);
-    for (const idle of waking) units.push(stackOf({ ptyId: '', projectPath: idle.projectPath, taskId: idle.taskId }));
-    if (units.length === 0) return;
-    const stack = stackFrom(units);
-    void Promise.all(waking.map((idle) => openTaskTerminal(idle.projectPath, idle.task, undefined, { stack }))).then(
-      () => showInListOrder(stack, projectOrder, idleIn),
-    );
-  };
-
-  const rowMenu: RowMenu = (at, own) => (e) => {
-    const members = onScreenHere(ptyIds);
-    const { selection } = useAppStore.getState();
-    const front = useTerminalStore.getState().displayStates[members[0]];
-    const many = front !== undefined && selection.kind === 'terminal' && stackOf(front) !== selection.stack;
-    if (!many || !rows[at].ptyIds.some((id) => members.includes(id))) return own(e);
-    e.preventDefault();
-    setSelectionMenu({ x: e.clientX, y: e.clientY, ptyIds: members });
-  };
-
-  const placed = { underTag, shown, onScreen, now, pick, rowMenu };
+  const placed = { underTag, now, pick, rowMenu };
+  const visible = (members: string[]) => onScreen.filter((id) => members.includes(id));
   return (
     <>
       {todoRow}
-      {tasks.map((group, i) => (
-        <TaskRows key={group.key} group={group} at={starts[i]} {...placed} />
+      {tasks.map((group) => (
+        <TaskRows
+          key={group.key}
+          group={group}
+          shown={shown && group.ptyIds.includes(shown) ? shown : undefined}
+          onScreen={visible(group.ptyIds)}
+          {...placed}
+        />
       ))}
-      {shells.map((ptyId, i) => (
-        <ShellRow key={ptyId} ptyId={ptyId} at={shellStart + i} {...placed} />
+      {shells.map((ptyId) => (
+        <ShellRow
+          key={ptyId}
+          ptyId={ptyId}
+          shown={shown === ptyId ? shown : undefined}
+          onScreen={visible([ptyId])}
+          {...placed}
+        />
       ))}
       {selectionMenu && (
         <ContextMenu

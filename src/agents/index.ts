@@ -1,4 +1,5 @@
 export { createDrivers } from './drivers';
+export { guardDirectories, probeAgentBinary, resolveAgentBinary, UNSEEN } from './binaries';
 export { piSessionFile } from './drivers/pi';
 export type {
   AgentClient,

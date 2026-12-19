@@ -1,4 +1,6 @@
 import { useEffect, useCallback, useState, useMemo, useRef, forwardRef } from 'react';
+import { MachineBar, useMachineBarShown } from '../machines/MachineBar';
+import { useUnavailable } from '../machines/machineState';
 import {
   DndContext,
   DragOverlay,
@@ -557,6 +559,8 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
   );
 
   const handleHookDialogClose = useCallback(() => setHookDialog(null), []);
+  const barShown = useMachineBarShown(projectPath);
+  const away = useUnavailable(projectPath);
 
   return (
     <DndContext
@@ -572,9 +576,19 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
         multiDragRef.current = null;
       }}
     >
+      {barShown && (
+        <div
+          className="fixed top-[var(--content-top)] z-[140]"
+          style={{ left: 'calc(var(--sidebar-offset, 0px) + 16px)', right: showTrash ? 144 : 16 }}
+        >
+          <MachineBar path={projectPath} />
+        </div>
+      )}
       <div
-        className="kanban-board glass-bevel fixed top-[var(--content-top)] bottom-4 z-[140] flex flex-col opacity-100 rounded-[14px] overflow-hidden border border-bezel-panel"
+        className={`kanban-board glass-bevel fixed bottom-4 z-[140] flex flex-col rounded-[14px] overflow-hidden border border-bezel-panel ${barShown ? 'top-[calc(var(--content-top)+44px)]' : 'top-[var(--content-top)]'}`}
+        data-away={away || undefined}
         style={{
+          opacity: away ? 0.5 : 1,
           left: 'calc(var(--sidebar-offset, 0px) + 16px)',
           right: showTrash ? 144 : 16,
           transition: 'left 0.2s ease-out, right 0.2s ease-out',

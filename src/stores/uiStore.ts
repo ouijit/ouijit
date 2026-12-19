@@ -25,6 +25,8 @@ export interface ConfirmInput {
   title: string;
   lines: string[];
   confirmLabel: string;
+  /** Return takes Cancel rather than the confirm, for a choice that should not be made by reflex. */
+  cancelByDefault?: boolean;
 }
 
 export type ConfirmRequest = ConfirmInput & Pending<boolean>;

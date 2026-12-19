@@ -1,7 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { BrowserWindow, dialog } from 'electron';
-import { typedHandle } from '../helpers';
+import { typedHandle, typedPush } from '../helpers';
 import { getLogger } from '../../logger';
 import { resolveWithinBase, isSymlinkEscapeError } from '../../utils/pathSafety';
 import { readMarkdownImage } from '../../markdownImages';
@@ -16,7 +15,7 @@ function isMarkdownFile(filePath: string): boolean {
 
 const watchers = new Map<string, () => void>();
 
-export function registerPlanHandlers(mainWindow: BrowserWindow): void {
+export function registerPlanHandlers(): void {
   typedHandle('plan:read', async (planPath) => {
     const resolved = path.resolve(planPath);
     if (!isMarkdownFile(resolved)) return null;
@@ -41,11 +40,7 @@ export function registerPlanHandlers(mainWindow: BrowserWindow): void {
     try {
       const stop = watchFileContents(
         resolved,
-        (content) => {
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('plan:content-changed', planPath, content);
-          }
-        },
+        (content) => typedPush('plan:content-changed', planPath, content),
         (err) =>
           planLog.warn('failed to read plan file on change', {
             planPath: resolved,
@@ -97,21 +92,6 @@ export function registerPlanHandlers(mainWindow: BrowserWindow): void {
   });
 
   typedHandle('plan:list-files', (dir) => listMarkdownFiles(dir));
-
-  typedHandle('plan:pick-file', async (defaultPath) => {
-    const targetWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
-    const result = await dialog.showOpenDialog(targetWindow, {
-      properties: ['openFile', 'showHiddenFiles'],
-      filters: [{ name: 'Markdown', extensions: ['md'] }],
-      defaultPath: defaultPath ?? undefined,
-      title: 'Select Markdown File',
-      buttonLabel: 'Open',
-    });
-    return {
-      canceled: result.canceled,
-      filePath: result.filePaths[0] ?? null,
-    };
-  });
 }
 
 export function cleanupPlanWatchers(): void {

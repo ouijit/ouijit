@@ -323,10 +323,13 @@ describe('chat view', () => {
     expect(window.api.chat.interrupt).toHaveBeenCalledWith(ID);
 
     // An attached image shows as itself, in the composer; another file is its name.
-    vi.mocked(window.api.getPathForFile).mockImplementation((file) => `/tmp/${file.name}`);
+    vi.mocked(window.api.task.saveAttachment).mockImplementation(async (_data, name) => ({
+      success: true,
+      path: `/data/attachments/att-${name}`,
+    }));
     vi.mocked(window.api.chat.attachmentPreview).mockResolvedValue('data:image/png;base64,AAAA');
     fireEvent.drop(composer, {
-      dataTransfer: { files: [new File([''], 'shot.png'), new File([''], 'notes.txt')] },
+      dataTransfer: { files: [new File(['png'], 'shot.png'), new File(['txt'], 'notes.txt')] },
     });
     expect((await screen.findByRole('img', { name: 'shot.png' })).getAttribute('src')).toBe(
       'data:image/png;base64,AAAA',
@@ -334,6 +337,7 @@ describe('chat view', () => {
     expect(screen.getByText('notes.txt')).toBeTruthy();
     expect(screen.queryByRole('img', { name: 'notes.txt' })).toBeNull();
     expect(window.api.chat.attachmentPreview).toHaveBeenCalledTimes(1);
+    expect(window.api.chat.attachmentPreview).toHaveBeenCalledWith('/data/attachments/att-shot.png');
     for (const name of ['shot.png', 'notes.txt'])
       fireEvent.click(screen.getByRole('button', { name: `Remove ${name}` }));
 

@@ -23,7 +23,8 @@ export async function loadCardChats(projectPath: string): Promise<void> {
 
 interface ChatSessionState {
   info: ChatSessionInfo;
-  nodes: ChatNode[];
+  /** Null until the transcript is read; until then only the session's info follows its events. */
+  nodes: ChatNode[] | null;
   seq: number;
 }
 
@@ -40,6 +41,9 @@ interface ChatStore {
   /** A message sent earlier, being edited in the composer, and the draft it set aside. */
   editing: Record<string, { messageId: string; setAside: string }>;
   adopt: (snapshot: ChatSnapshot) => void;
+  /** Sessions known by their info alone, in one update; one already known is left as it is. */
+  know: (infos: ChatSessionInfo[]) => void;
+  patchInfo: (id: string, patch: Partial<ChatSessionInfo>) => void;
   apply: (id: string, event: SequencedChatEvent) => void;
   forget: (id: string) => void;
   setSetup: (id: string, setup: SetupState | null) => void;
@@ -65,9 +69,27 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
       },
     })),
 
+  know: (infos) =>
+    set((s) => {
+      const sessions = { ...s.sessions };
+      for (const info of infos) sessions[info.id] ??= { info, nodes: null, seq: 0 };
+      return { sessions };
+    }),
+
+  patchInfo: (id, patch) =>
+    set((s) => {
+      const current = s.sessions[id];
+      return current ? { sessions: { ...s.sessions, [id]: { ...current, info: { ...current.info, ...patch } } } } : {};
+    }),
+
   apply: (id, { seq, event }) => {
     const current = get().sessions[id];
-    if (!current || seq <= current.seq) return;
+    if (!current) return;
+    if (!current.nodes) {
+      if (event.type === 'session') get().patchInfo(id, event.patch);
+      return;
+    }
+    if (seq <= current.seq) return;
     if (seq !== current.seq + 1) {
       void resync(id, current.seq);
       return;
@@ -129,6 +151,31 @@ async function resync(id: string, after: number): Promise<void> {
   } finally {
     resyncing.delete(id);
   }
+}
+
+/** Fetch whatever a chat missed while ouid was out of reach. */
+export function catchUpChat(id: string): Promise<void> {
+  const current = useChatStore.getState().sessions[id];
+  return current?.nodes ? resync(id, current.seq) : Promise.resolve();
+}
+
+const reading = new Map<string, Promise<void>>();
+
+/** A chat's transcript, read once something needs it. */
+export function readTranscript(id: string): Promise<void> {
+  if (useChatStore.getState().sessions[id]?.nodes) return Promise.resolve();
+  let read = reading.get(id);
+  if (!read) {
+    read = window.api.chat
+      .snapshot(id)
+      .then((snapshot) => {
+        if (snapshot && !useChatStore.getState().sessions[id]?.nodes) useChatStore.getState().adopt(snapshot);
+      })
+      .catch((error: unknown) => chatLog.warn('could not read a transcript', { id, error: String(error) }))
+      .finally(() => reading.delete(id));
+    reading.set(id, read);
+  }
+  return read;
 }
 
 let listening = false;

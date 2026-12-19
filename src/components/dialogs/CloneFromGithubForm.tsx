@@ -8,6 +8,8 @@ import { DIALOG_INPUT_CLASS } from './dialogStyles';
 import type { GithubRepoSummary, RepoIdentity, ResolvedRepo } from '../../types';
 
 interface CloneFromGithubFormProps {
+  /** The machine to clone on; this computer when null. */
+  host: string | null;
   onCancel: () => void;
   /** `projectPath` is where the clone will land, not where it already is. */
   onStarted: (projectPath: string) => void;
@@ -31,9 +33,9 @@ function scoreRepo(repo: RepoChoice, needle: string): number | null {
   );
 }
 
-export function CloneFromGithubForm({ onCancel, onStarted }: CloneFromGithubFormProps) {
+export function CloneFromGithubForm({ host, onCancel, onStarted }: CloneFromGithubFormProps) {
   const [query, setQuery] = useState('');
-  const { location, loadError, chooseLocation } = useProjectLocation();
+  const { location, loadError, chooseLocation, browser } = useProjectLocation(host);
   const [repos, setRepos] = useState<GithubRepoSummary[]>([]);
   const [listNote, setListNote] = useState<string | null>(null);
   const [listLoading, setListLoading] = useState(true);
@@ -188,6 +190,8 @@ export function CloneFromGithubForm({ onCancel, onStarted }: CloneFromGithubForm
     },
     [matches.length, target, canClone, handleClone],
   );
+
+  if (browser) return browser;
 
   return (
     <>

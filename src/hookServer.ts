@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { createHash } from 'node:crypto';
-import { BrowserWindow } from 'electron';
+import { typedPush } from './ipc/helpers';
 import { isPtyActive } from './ptyManager';
 import { getShellIntegrationDir, installShellIntegration } from './shellIntegration';
 import { getLogger } from './logger';
@@ -26,7 +26,6 @@ import { SANDBOX_BACKEND_IDS, SANDBOX_CLI_ACCESS, type SandboxCliAccess } from '
 const hookServerLog = getLogger().scope('hookServer');
 
 let server: http.Server | null = null;
-let mainWindow: BrowserWindow | null = null;
 
 // ── Action handlers ──────────────────────────────────────────────────
 
@@ -44,25 +43,28 @@ const actionHandlers: Record<string, ActionHandler> = {
 
     recordHookStatus(ptyId, status as HookStatus);
 
-    // Forward to renderer for real-time UI updates
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('agent-hook-status', ptyId, status);
-    }
+    typedPush('agent-hook-status', ptyId, status as HookStatus);
   },
 };
 
 // ── Server lifecycle ─────────────────────────────────────────────────
 
+let apiReady: Promise<unknown> = Promise.resolve();
+
+/** Holds CLI requests until ouid has started, as its own calls are held. */
+export function holdApiUntil(ready: Promise<unknown>): void {
+  apiReady = ready;
+}
+
 /** Call once at app init; resolves once the server is listening. */
-export function startHookServer(window: BrowserWindow): Promise<void> {
+export function startHookServer(port = 0): Promise<void> {
   if (server) return Promise.resolve();
-  mainWindow = window;
 
   return new Promise((resolve, reject) => {
     const s = http.createServer((req, res) => {
       // REST API for CLI
       if (req.url?.startsWith('/api/')) {
-        handleApiRequest(req, res, window);
+        void apiReady.then(() => handleApiRequest(req, res));
         return;
       }
 
@@ -136,7 +138,7 @@ export function startHookServer(window: BrowserWindow): Promise<void> {
     });
 
     s.once('error', reject);
-    s.listen(0, '127.0.0.1', () => {
+    s.listen(port, '127.0.0.1', () => {
       const addr = s.address();
       if (addr && typeof addr === 'object') {
         setApiPort(addr.port);
@@ -258,6 +260,7 @@ ouijit task get <number>                      # → the task, with sessions: its
 ouijit task current                           # → the task this session is on, with its sessions
 ouijit task create "<name>"                   # → {success, task: {taskNumber, ...}}
 ouijit task create "<name>" --prompt "<text>" # set description at creation
+                                              # every prompt, description, body, message or instruction takes - to read stdin
 ouijit task start <number>                    # creates git worktree, sets in_progress; default: the start hook waits for the user
 ouijit task start <number> --branch <name>    # use a custom branch name for the worktree
 ouijit task start <number> --run-hook         # run the configured start hook immediately, no dialog
@@ -278,8 +281,9 @@ ouijit task bulk-set-status <status> <n1> <n2>...           # set status on many
 ouijit task start <number> --run-hook --sandbox custom      # start, create-and-start, set-status and bulk-set-status all take --sandbox host|nono|custom, overriding the hook's own sandbox for that run
 ouijit task start <number> --surface chat                   # start and create-and-start take --surface terminal|chat, overriding the chat setting for that task
 ouijit task start <number> --agent codex --run-hook        # start and create-and-start take --agent claude|codex|pi|opencode|acp: a chat with that agent, sent the chat start hook's message
+ouijit task start <number> --model sonnet --run-hook       # start, create-and-start and chat open take --model <id>: chosen before the first message; an id the agent lacks fails, listing those it has
 ouijit task set-name <number> <new name>
-ouijit task set-description <number> <text>
+ouijit task set-description <number> <text>   # or - to read it from stdin
 ouijit task set-merge-target <number> <branch>
 ouijit task trash <number>                    # to the trash → {branch, branchKept, unmergedCommits, uncommittedFiles, restore}
                                               # branch, description and chats kept; uncommitted changes saved as a commit;
@@ -292,7 +296,7 @@ ouijit trash list                             # → {tasks, chats}: this project
 A terminal or a chat is a session. The user may call one "the terminal", "the
 chat", or name its task; session list shows every one with the task it belongs to.
 
-ouijit session list                           # → [{sessionId, kind, label, projectPath, taskNumber, worktreePath, sandbox, agentStatus, background?}] across every project
+ouijit session list                           # → [{sessionId, kind, label, projectPath, taskNumber, worktreePath, sandbox, agentStatus, background?}] across every project and machine
                                               # kind: terminal | chat — a chat reads as its transcript, and paste fills its composer
                                               # agentStatus: thinking | ready, or null where no agent has reported
                                               # a chat with work still running in the background is thinking, with background: how many
@@ -373,7 +377,7 @@ ouijit tag clear [session-id]                 # remove all of them
 ouijit chat list                              # → running chats [{id, agent, status, taskId, ...}]
 ouijit chat open --task <n> [--prompt "<first message>"]  # a new chat on a started task, behind what's on screen → {sessionId, ...}
 ouijit chat open [--prompt "<first message>"] # without --task, a chat on the project, in its sidebar as New chat opens one
-                                              # --prompt - reads it from stdin; --agent claude|codex|pi|opencode|acp
+                                              # --prompt - reads it from stdin; --model <id>; --agent claude|codex|pi|opencode|acp
                                               # and --sandbox host|nono|custom, omitted, as the task menu's New chat
                                               # --from <chat-id>, with --task, starts it on that chat's conversation so far
 ouijit chat read [session-id]                 # → {info, nodes, seq, text, unread, pending} — defaults to this card
@@ -468,6 +472,28 @@ ouijit settings chat set [--enable|--disable] [--agent <agent>] [--task-agent <a
 
 A project's lens is a grouping any of its diffs can be read by; ouijit pr lens
 writes the lens shown for one pull request.
+
+## Machine Commands (Settings → Machines: other computers Ouijit runs on over SSH)
+A <name> is the name a machine shows under, or its host. Changes are host terminals only.
+
+ouijit machine list                           # → [{host, name, status, detail, agents, linger, adding, update, ...}]
+                                              # agents: [{agent, version, installed, loggedIn}] found there
+                                              # linger: on Linux, the command that keeps its Ouijit running past logout
+ouijit machine hosts                          # → the Hosts in ~/.ssh/config, which add takes by name
+ouijit machine add <host> [--name <name>]     # a Host or user@host[:port]; waits until it can go on → the machine
+                                              # nothing is installed or saved yet: adding.consent lists what installing
+                                              # would copy there, and adding.error says why it cannot go on
+ouijit machine install <name>                 # agree to install Ouijit there, or update an older one; the user's call,
+                                              # so show them adding.consent and ask before running it
+ouijit machine cancel <name>                  # stop adding it, keeping nothing; or keep it on its release, not updating
+ouijit machine remove <name> [--forget]       # connects, ends its sessions and deletes what Ouijit installed there
+                                              # → {removed, uninstalled}; one that can't be reached is kept, unless
+                                              # --forget, which forgets it here and leaves what is installed there
+ouijit machine reconnect <name>               # dial it now
+ouijit machine trust <name>                   # status rebuilt: trust the Ouijit now answering there
+ouijit machine retry-sandbox <name>           # verify and install a sandbox there again
+ouijit machine login <name>                   # status needs_login → {command, cwd}: the ssh that signs in, to run in a terminal
+ouijit machine set <name> [--enabled on|off] [--start-at-boot on|off] [--forward-agent on|off]
 
 ## Script Commands (ad-hoc project scripts)
 ouijit script list                            # → [{id, name, command, sortOrder}]
@@ -581,7 +607,9 @@ shell the user opened for this terminal's ask.
 ## Project Commands
 ouijit project list                           # → all registered projects
 ouijit project create <name>                  # a new folder in your projects folder, with a git repo, added
+ouijit project create <name> --machine <name> # the same in that machine's projects folder; the machine must be installed
 ouijit project add <path>                     # add an existing git repo as a project
+ouijit project add ssh://<host>/<path>        # one on a machine, by its host from machine list
 ouijit project icon set <file>                # the project's image: a PNG or JPEG up to 10 MB and 50 megapixels, center-cropped to a square;
                                               # Ouijit keeps its own copy, so the file can move or go
 ouijit project icon clear                     # back to its initials on its color, which is kept
@@ -610,9 +638,9 @@ A sandboxed terminal reaches Ouijit in its own project, at that project's CLI ac
   session read, tags and panels reach every sandboxed session on its task. A hook that
   runs on the host waits for the user even with --run-hook, and --hook-command
   and --sandbox are refused.
-- Whole board: what a host terminal can, except changing hooks, scripts, and
-  task opening, worktree and sandbox settings. Tasks, terminals and chats it starts, and the hooks they
-  run, run in its own sandbox whatever --sandbox or the project says, and it
+- Whole board: what a host terminal can, except changing hooks, scripts,
+  machines, and task opening, worktree and sandbox settings. Tasks,
+  terminals and chats it starts, and the hooks they run, run in its own sandbox whatever --sandbox or the project says, and it
   messages, answers and interrupts only the agents in its sandbox.
 It edits and discards only the drafts a sandbox wrote. Anything else is
 Forbidden, and the error names the ouijit ask that would run it outside the sandbox.
@@ -622,8 +650,10 @@ Forbidden, and the error names the ouijit ask that would run it outside the sand
 - Task statuses: todo → in_progress → in_review → done (set any directly).
 - "start" creates a git worktree branch — the task gets its own isolated directory.
 - The project is this terminal's own, wherever the shell has cd'd. Override with --project <path>.
+- A project on another machine (Settings → Machines) has the path ssh://<host>/<path>; --project takes it, and that machine's session ids work as local ones do. Its Linear goes through this computer's key. A sandbox works on it at its CLI access, as on a local project, but the sandbox stays on this computer: a hook it fires there waits for the user, and the terminals and chats there are outside it, so it neither opens nor steers them.
 - Errors return JSON to stderr: {"error": "message"} with non-zero exit code.
 - Always prefer ouijit over editing task files directly.
+- Terminals and chats outlive the app. After a reboot or crash a terminal starts again in its sandbox, running the command its program last reported through OSC 7577 (signed with $OSC7577_TOKEN), else the task's continue hook, else a shell.
 
 ## Common Workflows
 # Update the task owning this terminal:
@@ -1230,7 +1260,7 @@ export function installWrapper(): void {
         '  echo "ouijit: CLI not available (run from an Ouijit terminal)" >&2',
         '  exit 1',
         'fi',
-        'exec node "$OUIJIT_CLI_PATH" "$@"',
+        'exec "${OUIJIT_CLI_NODE:-node}" "$OUIJIT_CLI_PATH" "$@"',
         '',
       ].join('\n'),
       { mode: 0o755 },

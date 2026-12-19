@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { useAppStore } from '../../stores/appStore';
+import { useMachineStore } from '../../stores/machineStore';
 import { loadScripts } from '../../stores/projectDataStore';
 import { useExperimentalStore } from '../../stores/experimentalStore';
 import { useWorktreeSettingsStore } from '../../stores/worktreeSettingsStore';
@@ -12,6 +13,7 @@ import { AppAppearanceSettings, AppGeneralSettings } from './AppSettingsSections
 import { ChatSettingsSection } from '../chat/ChatSettingsSection';
 import { LinearSettingsSection } from '../LinearSettingsSection';
 import { TrashSettingsSection } from './TrashSettingsSection';
+import { MachinesSettingsSection } from './MachinesSettingsSection';
 import {
   ProjectGeneralSettings,
   ProjectLensesSettings,
@@ -27,6 +29,7 @@ const APP_SECTIONS = {
   Appearance: { icon: 'palette', render: () => <AppAppearanceSettings /> },
   Chat: { icon: 'chat-circle', render: () => <ChatSettingsSection /> },
   Integrations: { icon: 'plugs-connected', render: () => <LinearSettingsSection /> },
+  Machines: { icon: 'hard-drives', render: () => <MachinesSettingsSection /> },
   Trash: { icon: 'trash', render: () => <TrashSettingsSection /> },
 } satisfies Record<string, { icon: string; render: () => ReactNode }>;
 
@@ -47,6 +50,17 @@ const useSections = create<{ app: AppSection; project: ProjectSection }>()(() =>
   app: 'General',
   project: 'General',
 }));
+
+export function openAppSettings(section: AppSection): void {
+  useSections.setState({ app: section });
+  useAppStore.getState().select({ kind: 'app-settings' });
+}
+
+/** Settings › Machines, with its Host field focused for a new machine. */
+export function openAddMachine(): void {
+  openAppSettings('Machines');
+  useMachineStore.getState().requestAdd();
+}
 
 /** The project the Project sections are about while App is shown: the last one looked at. */
 function useNavProject(scopePath: string | null): string | null {

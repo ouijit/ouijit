@@ -228,6 +228,12 @@ export interface ChatSessionInfo {
   status: ChatSessionStatus;
   /** Why the session is in `error` or `exited`, in the agent's words where it gave any. */
   statusDetail?: string;
+  /** The agent's own login, set when it stopped for want of one, to run where the agent is. */
+  agentLogin?: string;
+  /** Set when it would not start because it runs in the sandbox and this machine has none. */
+  sandboxRefused?: { reason: string; platform: string };
+  /** Runs without the sandbox it was given, because this machine has none and the user chose to, for this chat. */
+  unsandboxed?: boolean;
   agentVersion?: string;
   capabilities: ChatCapabilities;
   model?: string;

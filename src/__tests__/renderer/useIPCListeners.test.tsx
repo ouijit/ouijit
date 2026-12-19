@@ -120,6 +120,7 @@ function installListenerStubs(): ListenerStubs {
   };
   const api = window.api as unknown as Record<string, unknown>;
   api['onUpdateAvailable'] = vi.fn(() => () => {});
+  api['onUpdateDownloading'] = vi.fn(() => () => {});
   api['onShellUnsupported'] = vi.fn(() => () => {});
   api['onSandboxLaunchFailed'] = vi.fn((cb: LaunchFailedCb) => {
     stubs.launchFailedCb = cb;

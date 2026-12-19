@@ -5,6 +5,7 @@ import { isNonoInstalled } from './sandbox/nono/binary';
 import { getWrapperBinDir } from './paths';
 import { probeGh } from './github/client';
 import { getLogger } from './logger';
+import { isProtected, withoutProtected } from './protectedPaths';
 
 const execFileAsync = promisify(execFile);
 
@@ -52,15 +53,14 @@ export function withoutWrapperDir(pathValue: string, wrapperDir: string): string
     .join(path.delimiter);
 }
 
-/** Whether the real binary — not our wrapper for it — is on PATH. */
+/** Whether the real binary — not our wrapper for it — is on PATH, or could be in a directory macOS guards. */
 async function detectAgent(binary: string): Promise<boolean> {
+  const pathValue = withoutWrapperDir(process.env.PATH ?? '', getWrapperBinDir());
   try {
-    await execFileAsync('which', [binary], {
-      env: { ...process.env, PATH: withoutWrapperDir(process.env.PATH ?? '', getWrapperBinDir()) },
-    });
+    await execFileAsync('which', [binary], { env: { ...process.env, PATH: withoutProtected(pathValue) } });
     return true;
   } catch {
-    return false;
+    return pathValue.split(path.delimiter).some(isProtected);
   }
 }
 

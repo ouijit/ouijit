@@ -9,7 +9,7 @@ export default defineConfig({
   },
   build: {
     rolldownOptions: {
-      external: ['node-pty', 'koffi', 'better-sqlite3'],
+      external: ['koffi', 'better-sqlite3'],
     },
   },
 });

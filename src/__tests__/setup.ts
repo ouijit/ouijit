@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 
-import { setUserDataPath } from '../paths';
+import { setDevResourcesRoot, setUserDataPath } from '../paths';
 import { _resetCacheForTesting } from '../db';
 
 // Provide navigator for modules that reference it at import time (e.g. hotkeys.ts)
@@ -49,6 +49,8 @@ vi.mock('electron-log/renderer', electronLogFactory);
 
 // Sync paths.ts with the mocked Electron userData path
 setUserDataPath(testDataDir);
+// The terminal holder `npm install` builds into the repo's resources.
+setDevResourcesRoot(path.resolve(__dirname, '../../resources'));
 
 beforeEach(() => {
   _resetCacheForTesting();

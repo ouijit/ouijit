@@ -1,7 +1,7 @@
 /**
  * What `ouijit settings` reaches: a project's task opening, worktrees, lenses
  * and sandbox, and Chat's own settings, through the real router, database and
- * a real git repository, with the window the app is told through.
+ * a real git repository, with what the app is told.
  */
 
 import { describe, test, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
@@ -10,13 +10,13 @@ import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execSync } from 'node:child_process';
-import type { BrowserWindow } from 'electron';
 import { startHookServer, stopHookServer } from '../../hookServer';
 import { getApiPort } from '../../apiPort';
 import { issueToken } from '../../apiAuth';
 import { _resetCacheForTesting, setGlobalSetting } from '../../db';
 import { sandboxCliAccessSettingKey } from '../../sandbox/types';
 import { taskOpeningKey } from '../../chat/preferences';
+import { onPush } from '../../ipc/helpers';
 
 const project = vi.hoisted(() => ({ path: '' }));
 
@@ -29,10 +29,7 @@ vi.mock('../../ptyManager', () => ({
 }));
 
 const sent: Array<[string, unknown[]]> = [];
-const window = {
-  isDestroyed: () => false,
-  webContents: { send: (channel: string, ...args: unknown[]) => sent.push([channel, args]) },
-};
+onPush((channel, args) => sent.push([channel, args]));
 
 let tmpDir: string;
 const host = () => issueToken('pty-host', 'host');
@@ -82,7 +79,7 @@ beforeAll(async () => {
   git('init -q -b main');
   git('-c user.email=t@t -c user.name=T commit -q --allow-empty -m init');
   git('branch release');
-  await startHookServer(window as unknown as BrowserWindow);
+  await startHookServer();
 });
 
 afterAll(async () => {

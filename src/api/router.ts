@@ -6,7 +6,6 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { BrowserWindow } from 'electron';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { createTodoTask, createTaskWorktree, branchNamedBy } from '../worktree';
@@ -49,6 +48,7 @@ import {
   type ChatHook,
   type ChatHookType,
   type TaskOpening,
+  type TaskRef,
   type WakeEvent,
 } from '../chat/preferences';
 import {
@@ -115,6 +115,7 @@ import {
 } from '../sessions';
 import { chatHost, ChatSessionNotFound } from '../chat/host';
 import { continuationPrompt } from '../chat/continuation';
+import { findTask } from '../chat/lookup';
 import { CHAT_AGENT_IDS, isChatAgentId, transcriptText, pendingRequests, type ChatAnswer } from '../chat/model';
 import {
   callerIsHomeChat,
@@ -125,16 +126,7 @@ import {
 } from '../chat/homeChat';
 import { purgeTask, restoreTask, trashTask } from '../taskTrash';
 import { listTrash } from '../trash';
-import {
-  answered,
-  carryOnHint,
-  follow,
-  following,
-  quietMove,
-  sessionSubject,
-  taskSubject,
-  unfollow,
-} from '../chat/wake';
+import { answered, carryOnHint, chatSubject, follow, following, quietMove, taskSubject, unfollow } from '../chat/wake';
 import { addExistingProject, createAndRegisterProject } from '../services/projectRegistration';
 import { MAX_ICON_REQUEST_BYTES, clearProjectIcon, setProjectIcon } from '../projectIcons';
 import { tellAsker } from '../chat/decisions';
@@ -153,6 +145,8 @@ import type {
   CliTerminalResponse,
   CliCaller,
   CliMove,
+  ForwardedCall,
+  MachineInfo,
   SandboxCliAccess,
   SandboxProviderId,
   ProjectIconResult,
@@ -174,6 +168,27 @@ import {
 import { resolveSandbox } from '../sandbox/resolve';
 import { sandboxCliAccessFor } from '../sandbox/cliAccess';
 import { isCaptureMode } from '../capture/captureMode';
+import {
+  addMachine,
+  cancelAddMachine,
+  cancelMachineUpdate,
+  connectMachine,
+  forwardApi,
+  installMachine,
+  listAcrossMachines,
+  machineList,
+  machineLoginCommand,
+  machineNamed,
+  MACHINE_PROJECT_ICON,
+  machineSshHosts,
+  parseMachineTarget,
+  remotePath,
+  removeMachine,
+  retryMachineSandbox,
+  setMachineEnabled,
+  setMachineOption,
+  trustMachine,
+} from '../ouid/machines';
 import { handleCaptureNavigate, handleCaptureSnapshot } from '../capture/captureRoutes';
 
 const apiLog = getLogger().scope('api');
@@ -188,7 +203,6 @@ interface ParsedRequest {
   query: URLSearchParams;
   body: Record<string, unknown>;
   auth: SandboxCaller;
-  window: BrowserWindow;
 }
 
 function readBody(req: IncomingMessage, maxBody = MAX_BODY): Promise<string> {
@@ -272,17 +286,26 @@ function parseHookControl(body: Record<string, unknown>): CliHookControl {
   if (agent !== undefined && !isChatAgentId(agent)) {
     throw new HttpError(400, `Invalid agent: ${String(agent)}. Must be one of: ${CHAT_AGENT_IDS.join(', ')}`);
   }
-  const surface = body.surface ?? (agent !== undefined ? 'chat' : undefined);
+  const model = parseModel(body.model);
+  const surface = body.surface ?? (agent !== undefined || model !== undefined ? 'chat' : undefined);
   if (surface !== undefined && surface !== 'terminal' && surface !== 'chat') {
     throw new HttpError(400, `Invalid surface: ${String(surface)}. Must be terminal or chat`);
   }
   if (agent !== undefined && surface !== 'chat') throw new HttpError(400, 'An agent opens the task as a chat');
+  if (model !== undefined && surface !== 'chat') throw new HttpError(400, 'A model opens the task as a chat');
   return {
     ...parseHookMode(body),
     ...(hookSandbox && { hookSandbox }),
     ...(surface && { surface }),
     ...(agent !== undefined && { agent }),
+    ...(model !== undefined && { model }),
   } as CliHookControl;
+}
+
+function parseModel(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, 'model must be a model id or name');
+  return value.trim();
 }
 
 /** The API says `host` where a placement is stored as `none`. */
@@ -459,6 +482,8 @@ async function cliMove(r: Pick<ParsedRequest, 'auth' | 'body'>, project: string,
 
 /** Where a session the caller opens runs: as asked, unless the caller is sandboxed. */
 async function openedSandbox(r: ParsedRequest, projectPath: string): Promise<{ sandbox?: SandboxPlacement }> {
+  // What a sandboxed caller opens runs in its sandbox, which is on the machine it called from.
+  if (r.auth.sandboxed && r.auth.forwarded) throw new HttpError(403, 'Forbidden');
   const caller = callerSandbox(r.auth);
   const asked = parseSandbox(r.body.sandbox, 'sandbox');
   if (!caller && !asked) return {};
@@ -528,9 +553,9 @@ function chatsOnTask(projectPath: string, taskNumber: number): string[] {
  */
 function refuseOutsideOwnSandbox(r: ParsedRequest, id: string): void {
   const caller = callerSandbox(r.auth);
-  const info = caller && chatHost.snapshot(id)?.info;
-  if (!caller || !info) return;
-  if (sameSandbox(info.sandbox, caller)) return;
+  const info = (caller || (r.auth.sandboxed && r.auth.forwarded)) && chatHost.snapshot(id)?.info;
+  if (!info) return;
+  if (caller && sameSandbox(info.sandbox, caller)) return;
   const instead =
     info.taskId != null
       ? ` To work on its task, open a chat of your own: ouijit chat open --task ${info.taskId} --project ${info.projectPath}`
@@ -779,6 +804,50 @@ function route(
 ): Route {
   return { method, pattern: pattern.split('/').filter(Boolean), handler, mutating, sandbox, maxBody };
 }
+
+// ── Machine helpers ──────────────────────────────────────────────────
+
+/** A machine by the name it shows under, or its host. */
+function machineHost(name: string | undefined): string {
+  const machines = machineList();
+  const found = machines.find((m) => m.name === name) ?? machines.find((m) => m.host === name);
+  if (!found) throw new HttpError(404, `No machine named ${name ?? ''}`);
+  return found.host;
+}
+
+/** A project made by a machine's own ouid, in its projects folder. */
+async function createProjectOn(host: string, name: string, caller: SandboxCaller): Promise<unknown> {
+  const machine = machineNamed([remotePath(host, '/')])!;
+  const answer = await forwardApi(machine, {
+    method: 'POST',
+    segments: ['projects'],
+    query: [],
+    body: { name },
+    ...(caller.sandboxed && { fromSandbox: { scope: caller.scope } }),
+  });
+  const data = answer.data as { data?: unknown; error?: string } | null;
+  if (answer.status !== 200) throw new HttpError(answer.status, data?.error ?? `${host} did not answer`);
+  return data?.data;
+}
+
+function machineAfter(host: string, machines: MachineInfo[]): MachineInfo | { host: string; removed: true } {
+  return machines.find((m) => m.host === host) ?? { host, removed: true };
+}
+
+async function cancelMachine(host: string): Promise<MachineInfo[]> {
+  const machine = machineList().find((m) => m.host === host);
+  if (machine?.adding) return cancelAddMachine(host);
+  if (machine?.updatingTo) return cancelMachineUpdate(host);
+  throw new HttpError(409, `${machine?.name ?? host} is neither being added nor updating`);
+}
+
+const MACHINE_ACTIONS: Record<string, ((host: string) => Promise<MachineInfo[]>) | undefined> = {
+  install: installMachine,
+  reconnect: connectMachine,
+  trust: trustMachine,
+  'retry-sandbox': retryMachineSandbox,
+  cancel: cancelMachine,
+};
 
 // ── Pull request helpers ─────────────────────────────────────────────
 
@@ -1422,20 +1491,16 @@ const routes: Route[] = [
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw new HttpError(400, 'cwd must be an absolute path');
     if (backend !== undefined && !isSandboxBackendId(backend))
       throw new HttpError(400, `Invalid backend: ${String(backend)}`);
-    return wrapCommand(
-      r.window,
-      r.auth.ptyId,
-      isSandboxBackendId(backend) ? backend : 'nono',
-      argv as string[],
-      cwd,
-    ).catch((error: unknown) => {
-      throw new HttpError(409, error instanceof Error ? error.message : String(error));
-    });
+    return wrapCommand(r.auth.ptyId, isSandboxBackendId(backend) ? backend : 'nono', argv as string[], cwd).catch(
+      (error: unknown) => {
+        throw new HttpError(409, error instanceof Error ? error.message : String(error));
+      },
+    );
   }),
 
   route('POST', 'sandbox/release', (r) => {
     if (typeof r.body.token !== 'string') throw new HttpError(400, 'Missing token');
-    releaseCommand(r.window, r.auth.ptyId, r.body.token);
+    releaseCommand(r.auth.ptyId, r.body.token);
     return { success: true };
   }),
 
@@ -1646,6 +1711,7 @@ const routes: Route[] = [
       if (agent !== undefined && !isChatAgentId(agent)) {
         throw new HttpError(400, `Invalid agent: ${String(agent)}. Must be one of ${CHAT_AGENT_IDS.join(', ')}`);
       }
+      const model = parseModel(r.body.model);
       const asked = typeof r.body.prompt === 'string' && r.body.prompt.trim() ? r.body.prompt : undefined;
       let taskNumber: number | undefined;
       let prompt = asked;
@@ -1672,10 +1738,14 @@ const routes: Route[] = [
         projectPath,
         ...(taskNumber !== undefined && { taskNumber }),
         ...(await openedSandbox(r, projectPath)),
-        chat: { id: opening, ...(agent !== undefined && { agent }), ...(prompt && { prompt }) },
+        chat: {
+          id: opening,
+          ...(agent !== undefined && { agent }),
+          ...(prompt && { prompt }),
+          ...(model && { model }),
+        },
       });
       if (!ptyId) throw new HttpError(404, 'The chat did not open');
-      follow(r.auth.ptyId, sessionSubject(ptyId));
       const session = listSessions().find((s) => s.ptyId === ptyId);
       return session ? describeSession(session) : { sessionId: ptyId };
     },
@@ -1731,7 +1801,6 @@ const routes: Route[] = [
           { text, from, quiet: from !== undefined && chatHost.isLive(from) },
           delivery,
         );
-        follow(r.auth.ptyId, sessionSubject(r.segments[1]));
         return { id };
       } catch (error) {
         if (error instanceof ChatSessionNotFound) throw new HttpError(404, error.message);
@@ -1824,6 +1893,86 @@ const routes: Route[] = [
     true,
   ),
 
+  // ── Machines (Settings → Machines) ───────────────────────────────
+  route('GET', 'machines', () => machineList()),
+  route('GET', 'machines/ssh-hosts', () => machineSshHosts()),
+
+  route(
+    'POST',
+    'machines',
+    async (r) => {
+      hostOnly(r);
+      const { target, name } = r.body;
+      if (typeof target !== 'string' || !target.trim()) throw new HttpError(400, 'Missing target');
+      if (name !== undefined && typeof name !== 'string') throw new HttpError(400, 'name must be a string');
+      const host = parseMachineTarget(target);
+      if (!host) throw new HttpError(400, 'Give a host, like gpu-server or user@host:2222');
+      const added = await addMachine(target, name).catch((error: unknown) => {
+        throw new HttpError(400, error instanceof Error ? error.message : String(error));
+      });
+      return machineAfter(host, added);
+    },
+    true,
+  ),
+
+  route(
+    'POST',
+    'machines/:name/:action',
+    async (r) => {
+      hostOnly(r);
+      const host = machineHost(r.segments[1]);
+      const act = MACHINE_ACTIONS[r.segments[2]];
+      if (!act) throw new HttpError(404, `No machine action ${r.segments[2]}`);
+      return machineAfter(host, await act(host));
+    },
+    true,
+  ),
+
+  route('GET', 'machines/:name/login-command', (r) => {
+    hostOnly(r);
+    return machineLoginCommand(machineHost(r.segments[1]));
+  }),
+
+  route(
+    'PATCH',
+    'machines/:name',
+    async (r) => {
+      hostOnly(r);
+      const host = machineHost(r.segments[1]);
+      const { enabled, startAtBoot, forwardAgent } = r.body;
+      for (const [key, value] of Object.entries({ enabled, startAtBoot, forwardAgent })) {
+        if (value !== undefined && typeof value !== 'boolean') throw new HttpError(400, `${key} must be a boolean`);
+      }
+      if (enabled === undefined && startAtBoot === undefined && forwardAgent === undefined) {
+        throw new HttpError(400, 'Nothing to set: give at least one option');
+      }
+      if (enabled !== undefined) await setMachineEnabled(host, enabled as boolean);
+      if (startAtBoot !== undefined) await setMachineOption(host, 'startAtBoot', startAtBoot as boolean);
+      if (forwardAgent !== undefined) await setMachineOption(host, 'forwardAgent', forwardAgent as boolean);
+      return machineAfter(host, machineList());
+    },
+    true,
+  ),
+
+  route(
+    'DELETE',
+    'machines/:name',
+    async (r) => {
+      hostOnly(r);
+      const host = machineHost(r.segments[1]);
+      const forget = r.query.get('forget') === '1';
+      const { removed, uninstalled } = await removeMachine(host, forget);
+      if (!removed) {
+        throw new HttpError(
+          409,
+          `Couldn't reach ${r.segments[1]}, so nothing on it was uninstalled. To forget it here anyway: ouijit machine remove ${r.segments[1]} --forget`,
+        );
+      }
+      return { success: true, removed: host, uninstalled };
+    },
+    true,
+  ),
+
   // ── What Chat follows ────────────────────────────────────────────
   route('GET', 'following', (r) => following(chatCaller(r)), false, CHAT_LISTENS),
   route(
@@ -1832,7 +1981,7 @@ const routes: Route[] = [
     async (r) => {
       const project = requireProject(r.query);
       const taskNumber = requireInt(r.segments[2], 'Task number');
-      if (!(await getTaskByNumber(project, taskNumber))) throw new HttpError(404, `Task ${taskNumber} not found`);
+      if (!(await findTask(project, taskNumber))) throw new HttpError(404, `Task ${taskNumber} not found`);
       follow(chatCaller(r), taskSubject({ projectPath: project, taskNumber }));
       return { success: true };
     },
@@ -1855,9 +2004,10 @@ const routes: Route[] = [
   route(
     'PUT',
     'following/chats/:id',
-    (r) => {
-      if (!chatHost.snapshot(r.segments[2])) throw new HttpError(404, `No chat ${r.segments[2]}`);
-      follow(chatCaller(r), sessionSubject(r.segments[2]));
+    async (r) => {
+      const subject = await chatSubject(r.segments[2]);
+      if (!subject) throw new HttpError(404, `No chat ${r.segments[2]}`);
+      follow(chatCaller(r), subject);
       return { success: true };
     },
     true,
@@ -1866,9 +2016,9 @@ const routes: Route[] = [
   route(
     'DELETE',
     'following/chats/:id',
-    (r) => {
+    async (r) => {
       chatCaller(r);
-      unfollow(sessionSubject(r.segments[2]));
+      unfollow((await chatSubject(r.segments[2]).catch(() => null)) ?? r.segments[2]);
       return { success: true };
     },
     true,
@@ -1902,6 +2052,7 @@ const routes: Route[] = [
     (r) => {
       const name = typeof r.body.name === 'string' ? r.body.name.trim() : '';
       if (!name) throw new HttpError(400, 'Missing name in body');
+      if (typeof r.body.machine === 'string') return createProjectOn(machineHost(r.body.machine), name, r.auth);
       return createAndRegisterProject({ name });
     },
     true,
@@ -2325,6 +2476,8 @@ interface SandboxCaller extends AuthContext {
   access: SandboxCliAccess;
   /** Whether the token is a sandbox's, which its scope stops saying at "Whole board". */
   sandboxed: boolean;
+  /** Called on another machine's behalf, which decided what the caller may do; a sandbox it has is there, not here. */
+  forwarded?: boolean;
 }
 
 /**
@@ -2408,14 +2561,14 @@ function ownsTask(caller: SandboxCaller, project: string | null, taskNumber: unk
 
 // ── Main handler ─────────────────────────────────────────────────────
 
-export function handleApiRequest(req: IncomingMessage, res: ServerResponse, window: BrowserWindow): void {
-  handleAsync(req, res, window).catch((err) => {
+export function handleApiRequest(req: IncomingMessage, res: ServerResponse): void {
+  handleAsync(req, res).catch((err) => {
     apiLog.error('unhandled error', { error: err instanceof Error ? err.message : String(err) });
     if (!res.headersSent) json(res, 500, { error: 'Internal server error' });
   });
 }
 
-async function handleAsync(req: IncomingMessage, res: ServerResponse, window: BrowserWindow): Promise<void> {
+async function handleAsync(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
   const method = req.method ?? 'GET';
 
@@ -2446,9 +2599,9 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
     try {
       let result: unknown;
       if (segments[1] === 'navigate') {
-        result = await handleCaptureNavigate({ window, body });
+        result = await handleCaptureNavigate({ body });
       } else if (segments[1] === 'snapshot') {
-        result = await handleCaptureSnapshot({ window, body });
+        result = await handleCaptureSnapshot({ body });
       } else {
         json(res, 404, { error: `No capture route /api/capture/${segments[1] ?? ''}` });
         return;
@@ -2480,13 +2633,80 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
     }
   }
 
-  if (
-    caller.scope !== 'host' &&
-    !sandboxAllows(method, matched.route.sandbox, caller, matched.params, url.searchParams, body)
-  ) {
-    json(res, 403, { error: 'Forbidden' });
+  await runApi({ method, segments, query: url.searchParams, body }, caller, (status, data) => json(res, status, data));
+}
+
+export interface ApiCall {
+  method: string;
+  segments: string[];
+  query: URLSearchParams;
+  body: Record<string, unknown>;
+}
+
+/**
+ * Who a call another machine's ouid forwards runs as: the host, narrowed to
+ * what a sandbox may do where the caller was sandboxed there.
+ */
+export function forwardedCaller(call: ForwardedCall): SandboxCaller {
+  const scope = call.fromSandbox?.scope ?? 'host';
+  return { ptyId: '', scope, access: 'all', sandboxed: !!call.fromSandbox, forwarded: true };
+}
+
+/**
+ * One API call by a caller already known. `reply` is called once, before the
+ * pushes that follow a change. A call naming another machine's session or
+ * project goes to that machine, and a listing takes in theirs.
+ */
+export async function runApi(
+  call: ApiCall,
+  caller: SandboxCaller,
+  reply: (status: number, data: unknown) => void,
+): Promise<void> {
+  const { method, segments, body } = call;
+  const apiPath = segments.join('/');
+  const matched = matchRoute(routes, method, segments);
+  if (!matched) {
+    reply(404, { error: `No route for ${method} /api/${apiPath}` });
     return;
   }
+
+  // Decided here, where the caller's sandbox and access are known, for a call another machine answers too.
+  if (
+    !caller.forwarded &&
+    caller.scope !== 'host' &&
+    !sandboxAllows(method, matched.route.sandbox, caller, matched.params, call.query, body)
+  ) {
+    reply(403, { error: 'Forbidden' });
+    return;
+  }
+
+  const machine = !KEPT_HERE.has(matched.route.pattern[0]) && machineNamed([...segments, ...call.query.values(), body]);
+  if (machine && method === 'PUT' && segments.join('/') === 'projects/icon') {
+    reply(400, { error: MACHINE_PROJECT_ICON.error });
+    return;
+  }
+  if (machine) {
+    const taskNumber = segments[0] === 'tasks' ? Number(segments[1]) : NaN;
+    const unquiet =
+      callerIsHomeChat(caller.ptyId) && Number.isInteger(taskNumber)
+        ? quietMove(call.query.get('project') ?? '', taskNumber)
+        : null;
+    // A chat messaged there is followed before the message goes: its agent can answer before the call returns.
+    if (!caller.sandboxed) await followWhatItSetGoing(call, caller, null);
+    try {
+      const answer = await forwardApi(machine, {
+        ...call,
+        query: [...call.query],
+        ...(caller.sandboxed && { fromSandbox: { scope: caller.scope } }),
+      });
+      if (answer.status === 200) await followWhatItSetGoing(call, caller, (answer.data as { data?: unknown }).data);
+      reply(answer.status, answer.data);
+    } finally {
+      unquiet?.();
+    }
+    return;
+  }
+
   // A status PATCH to in_progress/in_review/done fires a renderer-side hook,
   // which needs the *old* status to disambiguate start vs continue and to skip
   // a no-op (status unchanged — e.g. re-running set-status on a task already in
@@ -2499,34 +2719,32 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
   ) {
     const num = parseInt(segments[1] ?? '', 10);
     if (!Number.isNaN(num)) {
-      const existing = await getTaskByNumber(url.searchParams.get('project') ?? '', num);
+      const existing = await getTaskByNumber(call.query.get('project') ?? '', num);
       prevStatus = existing?.status;
     }
   }
 
   try {
-    const result = await matched.route.handler({
+    let result = await matched.route.handler({
       method,
       segments,
-      query: url.searchParams,
+      query: call.query,
       body,
       auth: caller,
-      window,
     });
-    json(res, 200, { data: result });
-
-    // A task a session starts, it follows; one a chat starts, its chats start in that chat's mode.
-    const started = (result as { success?: boolean; task?: { taskNumber?: number } } | null) ?? null;
-    if (isTaskStartRoute(method, segments) && started?.success && typeof started.task?.taskNumber === 'number') {
-      const task = { projectPath: url.searchParams.get('project') ?? '', taskNumber: started.task.taskNumber };
-      if (caller.ptyId && chatHost.isLive(caller.ptyId)) chatHost.openedBy(taskSubject(task), caller.ptyId);
-      follow(caller.ptyId, taskSubject(task));
+    if (caller.scope === 'host' && LISTED_ACROSS_MACHINES.has(`${method} ${apiPath}`)) {
+      result = [...(result as unknown[]), ...(await listAcrossMachines({ ...call, query: [...call.query] }))];
     }
+    // One a chat starts, its chats start in that chat's mode.
+    const started = startedTask(call, result);
+    if (started && caller.ptyId && chatHost.isLive(caller.ptyId)) chatHost.openedBy(taskSubject(started), caller.ptyId);
+    await followWhatItSetGoing(call, caller, result);
+    reply(200, { data: result });
 
     // Notify renderer after mutating operations
-    if (matched.route.mutating && window && !window.isDestroyed()) {
-      const project = url.searchParams.get('project') ?? '';
-      typedPush(window, 'cli-change', {
+    if (matched.route.mutating) {
+      const project = call.query.get('project') ?? '';
+      typedPush('cli-change', {
         project,
         action: `${method} /api/${apiPath}`,
         resource: segments[0] ?? '',
@@ -2536,14 +2754,13 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
       // Theme mutations: the renderer theme manager holds module state, so
       // tell it to re-read global settings and re-apply.
       if (segments[0] === 'themes') {
-        typedPush(window, 'cli:theme-changed');
+        typedPush('cli:theme-changed');
       }
 
       // Chat is turned on and off in the renderer, as it is from Settings.
-      if (segments[0] === 'chat-settings') typedPush(window, 'cli:chat-settings-changed');
+      if (segments[0] === 'chat-settings') typedPush('cli:chat-settings-changed');
 
-      if (segments[0] === 'project-lenses' || segments[0] === 'lens-agent')
-        typedPush(window, 'lens:list-changed', project);
+      if (segments[0] === 'project-lenses' || segments[0] === 'lens-agent') typedPush('lens:list-changed', project);
 
       // A draft written here belongs to a pull request the renderer may have
       // open, and it happened in another process, so there is nothing for the
@@ -2551,7 +2768,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
       // names the one pull request that moved, and its handler does a single
       // local read. It must never grow into "something changed, refetch".
       if (segments[0] === 'pulls' && segments[2] === 'drafts') {
-        typedPush(window, 'github:drafts-changed', {
+        typedPush('github:drafts-changed', {
           projectPath: project,
           prNumber: parseInt(segments[1], 10),
         });
@@ -2563,7 +2780,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
       // by.
       if (segments[0] === 'linear' && segments[3] === 'drafts') {
         const issueId = (result as { issueId?: string } | null)?.issueId;
-        if (issueId) typedPush(window, 'linear:drafts-changed', { projectPath: project, issueId });
+        if (issueId) typedPush('linear:drafts-changed', { projectPath: project, issueId });
       }
 
       // Task-start routes also need a terminal + hook in the renderer.
@@ -2574,7 +2791,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
         const task = startResult.task;
         if (task && startResult.worktreePath && task.branch) {
           const fromChat = callerIsHomeChat(caller.ptyId);
-          typedPush(window, 'cli:task-started', {
+          typedPush('cli:task-started', {
             project,
             taskNumber: task.taskNumber,
             worktreePath: startResult.worktreePath,
@@ -2602,7 +2819,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
         if (!Number.isNaN(taskNumber)) {
           const task = await getTaskWithWorkspace(project, taskNumber);
           if (task) {
-            typedPush(window, 'cli:task-completed', {
+            typedPush('cli:task-completed', {
               project,
               taskNumber,
               task,
@@ -2629,7 +2846,7 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
         if (!Number.isNaN(taskNumber)) {
           const task = await getTaskWithWorkspace(project, taskNumber);
           if (task) {
-            typedPush(window, 'cli:task-transitioned', {
+            typedPush('cli:task-transitioned', {
               project,
               taskNumber,
               origStatus: prevStatus as 'todo' | 'in_progress' | 'in_review' | 'done',
@@ -2647,13 +2864,42 @@ async function handleAsync(req: IncomingMessage, res: ServerResponse, window: Br
     }
   } catch (err) {
     if (err instanceof HttpError) {
-      json(res, err.status, { error: err.message });
+      reply(err.status, { error: err.message });
     } else {
       apiLog.error('handler error', {
         route: `${method} /api/${apiPath}`,
         error: err instanceof Error ? err.message : String(err),
       });
-      json(res, 500, { error: err instanceof Error ? err.message : 'Internal server error' });
+      reply(500, { error: err instanceof Error ? err.message : 'Internal server error' });
     }
   }
 }
+
+function startedTask(call: ApiCall, result: unknown): TaskRef | null {
+  const started = result as { success?: boolean; task?: { taskNumber?: number } } | null;
+  if (!isTaskStartRoute(call.method, call.segments) || !started?.success) return null;
+  if (typeof started.task?.taskNumber !== 'number') return null;
+  return { projectPath: call.query.get('project') ?? '', taskNumber: started.task.taskNumber };
+}
+
+/** A task a caller starts, or a chat it opens or messages, it follows, on whichever machine that is. */
+async function followWhatItSetGoing(call: ApiCall, caller: SandboxCaller, result: unknown): Promise<void> {
+  const { method, segments } = call;
+  const task = startedTask(call, result);
+  if (task) return follow(caller.ptyId, taskSubject(task));
+  if (method !== 'POST' || segments[0] !== 'chats') return;
+  const opened = segments.length === 1 && (result as { sessionId?: string } | null)?.sessionId;
+  const messaged = segments.length === 3 && segments[2] === 'messages' && segments[1];
+  const id = opened || messaged;
+  const subject = id ? await chatSubject(id).catch(() => null) : null;
+  if (subject) follow(caller.ptyId, subject);
+}
+
+/**
+ * About the caller rather than what it names: what Chat follows, and what it
+ * asks the user to run, stay on the machine the caller is on.
+ */
+const KEPT_HERE = new Set(['following', 'ask']);
+
+/** Listings a call from here answers for every machine, as the window shows them. */
+const LISTED_ACROSS_MACHINES = new Set(['GET terminals', 'GET chats', 'GET projects']);

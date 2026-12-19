@@ -76,6 +76,11 @@ interface TerminalStoreActions {
     initial: Partial<TerminalDisplayState>,
     options?: { background?: boolean },
   ) => void;
+  /** Enters them all together, in the order given: at the front, or behind the front card in the `background`. */
+  addTerminals: (
+    terminals: { projectPath: string; ptyId: string; initial: Partial<TerminalDisplayState> }[],
+    options?: { background?: boolean },
+  ) => void;
   removeTerminal: (ptyId: string) => void;
   updateDisplay: (ptyId: string, patch: Partial<TerminalDisplayState>) => void;
   /**
@@ -105,6 +110,15 @@ function insertBackground(
   const front = order.findIndex((id) => displayStates[id]?.projectPath === projectPath);
   const at = front >= 0 ? front + 1 : Math.min(1, order.length);
   return [...order.slice(0, at), ptyId, ...order.slice(at)];
+}
+
+/** `list` with the members of `ids` it holds put into the order `ids` gives them. */
+function inPlaces(list: string[], ids: string[]): string[] {
+  const present = new Set(list);
+  const wanted = [...new Set(ids.filter((id) => present.has(id)))];
+  const wantedSet = new Set(wanted);
+  let next = 0;
+  return list.map((id) => (wantedSet.has(id) ? wanted[next++] : id));
 }
 
 export const useTerminalStore = create<TerminalStore>()((set, get) => ({
@@ -137,6 +151,33 @@ export const useTerminalStore = create<TerminalStore>()((set, get) => ({
       },
       order: options?.background ? insertBackground(rest, state.displayStates, projectPath, ptyId) : [ptyId, ...rest],
     });
+  },
+
+  addTerminals: (terminals, options) => {
+    const state = get();
+    const now = Date.now();
+    const adding = new Set(terminals.map((t) => t.ptyId));
+    const displayStates = { ...state.displayStates };
+    const terminalsByProject = { ...state.terminalsByProject };
+    const listed = new Set<string>();
+    for (const { projectPath, ptyId, initial } of terminals) {
+      displayStates[ptyId] = {
+        ...DEFAULT_DISPLAY_STATE,
+        ptyId,
+        projectPath,
+        statusSince: now,
+        lastViewedAt: now,
+        ...initial,
+      };
+      if (!listed.has(projectPath)) {
+        listed.add(projectPath);
+        terminalsByProject[projectPath] = (terminalsByProject[projectPath] ?? []).filter((id) => !adding.has(id));
+      }
+      terminalsByProject[projectPath].push(ptyId);
+    }
+    const rest = state.order.filter((id) => !adding.has(id));
+    const at = options?.background ? Math.min(1, rest.length) : 0;
+    set({ displayStates, terminalsByProject, order: [...rest.slice(0, at), ...adding, ...rest.slice(at)] });
   },
 
   removeTerminal: (ptyId) => {
@@ -193,13 +234,7 @@ export const useTerminalStore = create<TerminalStore>()((set, get) => ({
     return true;
   },
 
-  restoreOrder: (ptyIds) => {
-    const order = get().order;
-    const wanted = ptyIds.filter((id, i) => order.includes(id) && ptyIds.indexOf(id) === i);
-    const wantedSet = new Set(wanted);
-    let next = 0;
-    set({ order: order.map((id) => (wantedSet.has(id) ? wanted[next++] : id)) });
-  },
+  restoreOrder: (ptyIds) => set({ order: inPlaces(get().order, ptyIds) }),
 
   clearProject: (projectPath) => {
     const state = get();

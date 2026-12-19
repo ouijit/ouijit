@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { Icon } from './terminal/Icon';
 import { repoSlug } from '../github/types';
 import { useAppStore, selectActiveClone } from '../stores/appStore';
-import type { CloneJob, FailedCloneJob } from '../types';
+import { machineHostOf, useMachineStore } from '../stores/machineStore';
+import type { CloneJob, FailedCloneJob, MachineInfo } from '../types';
 
 /**
  * Where a clone is watched. Stands in for the whole project view, so none of
@@ -88,11 +89,25 @@ function CloneProgressBar({ job }: { job: CloneJob }) {
   );
 }
 
+/** What to do when the machine the clone ran on cannot reach the repo, said for that machine. */
+function noAccessMessage(job: FailedCloneJob, machines: MachineInfo[]): string {
+  const slug = repoSlug(job.identity);
+  const host = machineHostOf(job.projectPath);
+  if (!host) return job.error;
+  const machine = machines.find((known) => known.host === host);
+  const name = machine?.name ?? host;
+  const fix = machine?.forwardAgent
+    ? 'or add your GitHub key to the SSH agent on this computer'
+    : 'or turn on Forward SSH agent for it in Settings › Machines';
+  return `${name} has no access to ${slug}: gh is not signed in there, and GitHub accepted none of its SSH keys. Run \`gh auth login\` on ${name}, ${fix}, then try again.`;
+}
+
 function CloneFailure({ job }: { job: FailedCloneJob }) {
   const [showOutput, setShowOutput] = useState(false);
+  const machines = useMachineStore((state) => state.machines);
   return (
     <>
-      <p className="text-xs text-error">{job.error}</p>
+      <p className="text-xs text-error">{job.noAccess ? noAccessMessage(job, machines) : job.error}</p>
       {job.output && (
         <div className="flex flex-col gap-2 items-start">
           <button className="btn-secondary" onClick={() => setShowOutput((open) => !open)}>

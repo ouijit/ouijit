@@ -3,17 +3,22 @@
  *
  * One key for the app rather than one per project: a personal API key belongs
  * to one Linear workspace, and a second project in that workspace needs the
- * same key. Encrypted with `safeStorage` and kept in `global_settings`.
+ * same key. Under Electron it is encrypted with `safeStorage` and kept in
+ * `global_settings`; under plain Node it is a Keychain item on a Mac and a
+ * Secret Service password on Linux. A local ouid with neither leaves the row
+ * an Electron ouid wrote, which only the app can decrypt, and sends Linear's
+ * requests through the app.
  *
- * Main process only. Nothing here is reachable from the renderer, the REST
- * router or a sandbox guest — they are told who the key belongs to, never what
- * it is.
+ * ouid only. Nothing here is reachable from the renderer, the REST router or a
+ * sandbox guest — they are told who the key belongs to, never what it is.
  */
 
+import { createHash } from 'node:crypto';
 import { safeStorage } from 'electron';
-import { getGlobalSetting, setGlobalSetting } from '../db';
+import { deleteGlobalSetting, getGlobalSetting, globalSettingsStartingWith, setGlobalSetting } from '../db';
 import { getLogger } from '../logger';
-import { createLinearRequest, LinearError } from './client';
+import { createLinearRequest, LinearError, linearRelayReady, RELAYED } from './client';
+import { KeychainUnavailable, type Keychain } from './keychain';
 import { VIEWER_QUERY } from './queries';
 import type { LinearCredentialSource, LinearCredentialStorage, LinearViewer } from './types';
 
@@ -34,6 +39,10 @@ export function linearCredentialKey(projectPath?: string): string {
   return projectPath ? `${LINEAR_CREDENTIAL_KEY}:${projectPath}` : LINEAR_CREDENTIAL_KEY;
 }
 
+function isCredentialKey(key: string): boolean {
+  return key === LINEAR_CREDENTIAL_KEY || key.startsWith(`${LINEAR_CREDENTIAL_KEY}:`);
+}
+
 /** Read instead of storing one, where there is no keychain to store it in. */
 export const LINEAR_ENV_VAR = 'LINEAR_API_KEY';
 
@@ -44,9 +53,93 @@ export interface StoredCredential {
   source: LinearCredentialSource;
 }
 
+/** Somewhere a key is kept, by its `linearCredentialKey`. `null` from `read` is "none kept here". */
+export interface CredentialStore {
+  available(): boolean;
+  read(key: string): Promise<string | null>;
+  /** An empty `apiKey` clears it. Throws where there is nowhere to keep it. */
+  write(key: string, apiKey: string): Promise<void>;
+}
+
+const NO_KEYCHAIN = `No keychain available to encrypt the key. Set ${LINEAR_ENV_VAR} in your environment instead.`;
+
+/**
+ * Refuses where `safeStorage` has no keychain: writing it in the clear would
+ * put a workspace-wide credential in a plain SQLite row.
+ */
+const safeStorageStore: CredentialStore = {
+  available: () => safeStorage.isEncryptionAvailable(),
+  async read(key) {
+    const stored = await getGlobalSetting(key);
+    if (!stored || !safeStorage.isEncryptionAvailable()) return null;
+    try {
+      return safeStorage.decryptString(Buffer.from(stored, 'base64'));
+    } catch (error) {
+      // A key encrypted under a keychain this machine no longer has is not a
+      // key; saying so beats every later call failing as "unauthorized".
+      credentialLog.warn('stored Linear key could not be decrypted', { key, error: (error as Error).name });
+      return null;
+    }
+  },
+  async write(key, apiKey) {
+    if (!apiKey) {
+      await setGlobalSetting(key, '');
+      return;
+    }
+    if (!safeStorage.isEncryptionAvailable()) throw new Error(NO_KEYCHAIN);
+    await setGlobalSetting(key, safeStorage.encryptString(apiKey).toString('base64'));
+  },
+};
+
+/**
+ * Items under one service, with an account per user-data directory, as dev
+ * builds get launchd labels of their own: a dev checkout pasting a key must not
+ * replace the installed app's.
+ */
+export function keychainStore(keychain: Keychain, userData: string): CredentialStore {
+  const account = (key: string) => `${key}@${createHash('sha256').update(userData).digest('hex').slice(0, 8)}`;
+  return {
+    available: () => true,
+    async read(key) {
+      try {
+        return keychain.read(account(key));
+      } catch (error) {
+        if (!(error instanceof KeychainUnavailable)) throw error;
+        credentialLog.warn('Keychain unavailable; reading Linear key elsewhere', { key });
+        return null;
+      }
+    },
+    async write(key, apiKey) {
+      try {
+        if (apiKey) keychain.write(account(key), apiKey);
+        else keychain.remove(account(key));
+      } catch (error) {
+        if (error instanceof KeychainUnavailable) throw new Error('The keychain is locked. Unlock it and try again.');
+        throw error;
+      }
+    },
+  };
+}
+
+/** Where the app keeps the key: the row stays, clearing it is all ouid can do. */
+export const keptByAppStore: CredentialStore = {
+  available: () => false,
+  read: async () => null,
+  async write(key, apiKey) {
+    if (apiKey) throw new Error(NO_KEYCHAIN);
+    deleteGlobalSetting(key);
+  },
+};
+
+let store = safeStorageStore;
+
+export function storeCredentialsIn(next: CredentialStore): void {
+  store = next;
+}
+
 /** Whether the OS has somewhere to keep a secret. Linux with no keyring has not. */
 export function canStoreCredential(): boolean {
-  return safeStorage.isEncryptionAvailable();
+  return store.available();
 }
 
 /**
@@ -58,28 +151,73 @@ export function canStoreCredential(): boolean {
  */
 export async function readCredential(projectPath?: string): Promise<StoredCredential | null> {
   if (projectPath) {
-    const own = await decrypt(linearCredentialKey(projectPath));
+    const own = await store.read(linearCredentialKey(projectPath));
     if (own) return { apiKey: own, storage: 'keychain', source: 'project' };
   }
 
-  const shared = await decrypt(LINEAR_CREDENTIAL_KEY);
+  const shared = await store.read(LINEAR_CREDENTIAL_KEY);
   if (shared) return { apiKey: shared, storage: 'keychain', source: 'app' };
 
   const fromEnv = process.env[LINEAR_ENV_VAR]?.trim();
-  return fromEnv ? { apiKey: fromEnv, storage: 'environment', source: 'app' } : null;
+  if (fromEnv) return { apiKey: fromEnv, storage: 'environment', source: 'app' };
+  return linearRelayReady() ? { apiKey: `${RELAYED}${projectPath ?? ''}`, storage: 'relayed', source: 'app' } : null;
 }
 
-async function decrypt(key: string): Promise<string | null> {
-  const stored = await getGlobalSetting(key);
-  if (!stored || !canStoreCredential()) return null;
+/**
+ * Keys an Electron ouid left encrypted in `global_settings`, which a store
+ * other than `safeStorage` cannot read. The app still can: it hands each back
+ * through `adoptLegacyCredential`, or, where ouid has nowhere to keep one,
+ * sends Linear's requests with it.
+ */
+export async function legacyCredentials(): Promise<Array<{ key: string; ciphertext: string }>> {
+  if (store === safeStorageStore) return [];
+  const rows = legacyRows();
+  const handed = await Promise.all(rows.map(({ key }) => getGlobalSetting(handedOverKey(key))));
+  return rows.filter(({ ciphertext }, i) => handed[i] !== fingerprint(ciphertext));
+}
+
+export function hasLegacyCredentials(): boolean {
+  return legacyRows().length > 0;
+}
+
+function legacyRows(): Array<{ key: string; ciphertext: string }> {
+  return globalSettingsStartingWith(LINEAR_CREDENTIAL_KEY)
+    .filter(({ key, value }) => isCredentialKey(key) && value)
+    .map(({ key, value }) => ({ key, ciphertext: value }));
+}
+
+/**
+ * The row stays once its key is handed over, for an app from before ouid to
+ * read after going back; this records which version of it was handed over.
+ */
+function handedOverKey(key: string): string {
+  return `linear:handed-over:${key}`;
+}
+
+function fingerprint(ciphertext: string): string {
+  return createHash('sha256').update(ciphertext).digest('hex');
+}
+
+/**
+ * Keeps a key the app decrypted from `legacyCredentials`. A key already kept
+ * wins over a row seen for the first time, being pasted after it; a row that
+ * changed since it was last handed over was pasted into that older app later.
+ */
+export async function adoptLegacyCredential(key: string, apiKey: string): Promise<{ adopted: boolean }> {
+  if (!isCredentialKey(key) || store === safeStorageStore || !store.available()) return { adopted: false };
+  const row = await getGlobalSetting(key);
+  const handed = await getGlobalSetting(handedOverKey(key));
+  const changedSince = !!row && !!handed && handed !== fingerprint(row);
   try {
-    return safeStorage.decryptString(Buffer.from(stored, 'base64'));
+    if (changedSince || !(await store.read(key))) await store.write(key, apiKey.trim());
   } catch (error) {
-    // A key encrypted under a keychain this machine no longer has is not a
-    // key; saying so beats every later call failing as "unauthorized".
-    credentialLog.warn('stored Linear key could not be decrypted', { key, error: (error as Error).name });
-    return null;
+    credentialLog.warn('could not keep the Linear key handed over', { key, error: (error as Error).message });
+    return { adopted: false };
   }
+  if (!(await store.read(key))) return { adopted: false };
+  if (row) await setGlobalSetting(handedOverKey(key), fingerprint(row));
+  invalidateCredentialCache();
+  return { adopted: true };
 }
 
 /**
@@ -92,36 +230,27 @@ export function maskCredential(apiKey: string): string {
   return apiKey.length > 12 ? `${apiKey.slice(0, 8)}••••${tail}` : `••••${tail}`;
 }
 
-/** Whether this project keeps a key of its own, without reading it. */
 export async function hasOwnCredential(projectPath: string): Promise<boolean> {
-  return Boolean(await getGlobalSetting(linearCredentialKey(projectPath)));
+  return Boolean(await store.read(linearCredentialKey(projectPath)));
 }
 
-/**
- * Store a key, or clear it with an empty string.
- *
- * Refused where `safeStorage` has no keychain: writing it in the clear would
- * put a workspace-wide credential in a plain SQLite row. The caller is told to
- * set `LINEAR_API_KEY` instead.
- */
+/** Store a key, or clear it with an empty string. */
 export async function writeCredential(
   apiKey: string,
   projectPath?: string,
 ): Promise<{ success: boolean; error?: string }> {
   const key = linearCredentialKey(projectPath);
-  const trimmed = apiKey.trim();
-  if (!trimmed) {
-    await setGlobalSetting(key, '');
+  try {
+    await store.write(key, apiKey.trim());
+    // Cleared here, it is cleared for an older app too, and never handed over again.
+    if (!apiKey.trim() && store !== safeStorageStore) {
+      deleteGlobalSetting(key);
+      deleteGlobalSetting(handedOverKey(key));
+    }
     return { success: true };
+  } catch (error) {
+    return { success: false, error: (error as Error).message };
   }
-  if (!canStoreCredential()) {
-    return {
-      success: false,
-      error: `No keychain available to encrypt the key. Set ${LINEAR_ENV_VAR} in your environment instead.`,
-    };
-  }
-  await setGlobalSetting(key, safeStorage.encryptString(trimmed).toString('base64'));
-  return { success: true };
 }
 
 /**

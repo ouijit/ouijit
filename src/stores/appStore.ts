@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import type { CloneJob, Project, TaskWithWorkspace } from '../types';
 import type { HealthStatus } from '../healthCheck';
+import { machineHostOf } from './machineStore';
 import { stackFrom, stackMembers, stackOf, unitsOf, useTerminalStore } from './terminalStore';
+import { onResync } from '../services/serverResync';
 
 export interface HomeRecentTask extends TaskWithWorkspace {
   project: Project;
@@ -80,11 +82,14 @@ interface AppStoreState {
   viewByProject: Record<string, ProjectView>;
   /** What was on screen when settings opened, for leaving them. */
   beforeSettings: Selection | null;
+  /** Launch is still bringing back the card the last session ended on, so nothing stands in for it. */
+  awaitingLastView: boolean;
 }
 
 interface AppStoreActions {
   setProjects: (projects: Project[]) => void;
-  setCloneJobs: (jobs: CloneJob[]) => void;
+  /** With `from`, a path on one machine, only that machine's clones are replaced. */
+  setCloneJobs: (jobs: CloneJob[], from?: string) => void;
   setFullscreen: (fullscreen: boolean) => void;
   setWhatsNew: (info: { version: string; notes: string } | null) => void;
   setAboutVersion: (version: string | null) => void;
@@ -159,6 +164,15 @@ function persistSelection(selection: Selection): void {
   void window.api.globalSettings.set('lastActiveView', JSON.stringify(view));
 }
 
+/** Whether the saved view is a card, which comes back only once its terminal or chat does. */
+export function namesCard(saved: string | undefined): boolean {
+  try {
+    return JSON.parse(saved ?? '').type === 'terminal';
+  } catch {
+    return false;
+  }
+}
+
 /** The view `persistSelection` saved, if what it shows is still there. */
 export function restoredSelection(saved: string | undefined, projects: Project[]): Selection | null {
   let view: { type?: string; ptyId?: string; stack?: string; path?: string; page?: string };
@@ -208,6 +222,7 @@ export function selectCloneJob(projectPath: string) {
 
 export const useAppStore = create<AppStore>()((set, get) => ({
   selection: { kind: 'none' },
+  awaitingLastView: false,
   activeProjectPath: null,
   activeProjectData: null,
   fullscreen: false,
@@ -230,7 +245,13 @@ export const useAppStore = create<AppStore>()((set, get) => ({
     const activeProjectData = projectAt({ projects, cloneJobs: get().cloneJobs }, get().activeProjectPath);
     set({ projects, activeProjectData, activeProjectPath: activeProjectData?.path ?? null });
   },
-  setCloneJobs: (cloneJobs) => set({ cloneJobs }),
+  setCloneJobs: (cloneJobs, from) =>
+    set((s) => ({
+      cloneJobs:
+        from === undefined
+          ? cloneJobs
+          : [...s.cloneJobs.filter((job) => machineHostOf(job.projectPath) !== machineHostOf(from)), ...cloneJobs],
+    })),
 
   setFullscreen: (fullscreen) => set({ fullscreen }),
 
@@ -308,17 +329,19 @@ export const useAppStore = create<AppStore>()((set, get) => ({
     set({ viewByProject: { ...get().viewByProject, ...Object.fromEntries(views.map((v) => [v.projectPath, v])) } }),
 
   loadHomeRecents: async () => {
+    // A failed load leaves no entry rather than an empty one, which would read as a project with no tasks.
+    const tasksOf = (path: string) => window.api.task.getAll(path).catch((): null => null);
     const projects = get().projects;
+    // A machine's projects wait on its ssh connection, so they come in as it answers rather than hold up the rest.
+    for (const project of projects.filter((p) => machineHostOf(p.path))) {
+      void tasksOf(project.path).then((tasks) => tasks && get().updateProjectTaskCache(project.path, tasks));
+    }
+    const local = projects.filter((p) => !machineHostOf(p.path));
     const results = await Promise.all(
-      projects.map((project) =>
-        window.api.task
-          .getAll(project.path)
-          .then((tasks) => ({ path: project.path, tasks }))
-          .catch(() => ({ path: project.path, tasks: [] as TaskWithWorkspace[] })),
-      ),
+      local.map(async (project) => ({ path: project.path, tasks: await tasksOf(project.path) })),
     );
     const cache: Record<string, TaskWithWorkspace[]> = { ...get().taskCacheByProject };
-    for (const { path, tasks } of results) cache[path] = tasks;
+    for (const { path, tasks } of results) if (tasks) cache[path] = tasks;
     set({ taskCacheByProject: cache, homeRecents: deriveHomeRecents(get().projects, cache) });
   },
 
@@ -339,4 +362,9 @@ useTerminalStore.subscribe((terminals) => {
   if (next) app.showTerminal(next);
   else if (app.activeProjectPath) app.openPage(app.activeProjectPath, 'board');
   else app.select({ kind: 'none' });
+});
+
+onResync(async () => {
+  useAppStore.getState().setProjects(await window.api.getProjects());
+  await useAppStore.getState().loadHomeRecents();
 });
