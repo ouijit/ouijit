@@ -35,7 +35,7 @@ export function listenForAutomations(): void {
 export const isStopped = (a: Pick<AutomationSummary, 'state'>) => a.state === 'paused' || a.state === 'failed';
 export const isFailing = (a: Pick<AutomationSummary, 'state'>) => a.state === 'degraded' || a.state === 'failed';
 export const waitsOnYou = (a: AutomationSummary) => a.waitingOn !== null;
-export const inInbox = (a: AutomationSummary) => waitsOnYou(a) || a.failingUnseen;
+export const inInbox = (a: AutomationSummary) => a.needsYou;
 
 export function keepSecret(folder: string, secret: string | undefined): void {
   if (secret) useAutomationStore.setState((s) => ({ secrets: { ...s.secrets, [folder]: secret } }));

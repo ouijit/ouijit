@@ -202,10 +202,11 @@ A run waiting on your answer makes the name bold in any state, as an unread row,
 - **Automations view:** last in the view dropdown, icon `lightning`. Standalone ones first, then each
   project's under its header, which already names a remote machine at its end. The view's + is "New
   automation".
-- **Inbox:** only when a run waits on you or it fails. A run waiting on your answer lists it until it's
-  answered. Entering
-  Degraded or Failed lists it once; it leaves when viewed and comes back on the next change of state, not
-  on every failed run. Listed with its project's avatar, as tasks are.
+- **Inbox:** only when a run waits on you or it fails, and always as things stand, never waiting to be
+  opened. A run waiting on your answer lists it until the wait ends: answered, the run over, or the
+  automation paused or deleted (which ends that run as Interrupted). Entering Degraded or Failed lists it
+  once; it leaves when viewed or as soon as it's Active again (a run that succeeds, or Resume), and comes
+  back on the next change of state, not on every failed run. `needsYou` in `list` and `get` is this. Listed with its project's avatar, as tasks are.
 - **Chat:** follows the automations it creates, and is told (as for tasks it follows) when a run
   waits on an answer or the automation fails, so you can ask it to fix them.
 - Nothing else notifies. Done runs are only in the history; a run that wants you to see something sends

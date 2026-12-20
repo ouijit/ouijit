@@ -241,6 +241,7 @@ export function setStoredState(id: string, state: AutomationDefinition['state'])
 
 export async function deleteAutomation(id: string): Promise<{ deleted: string }> {
   requireDefinition(id);
+  await live.stop(id, 'Deleted');
   const repo = getAutomationRepo();
   const chats = getChatRepo();
   for (const run of repo.runs(id, Number.MAX_SAFE_INTEGER, true)) if (run.session_id) chats.delete(run.session_id);
@@ -270,6 +271,7 @@ export function restoreNotes(id: string, runId: string): { notes: string } {
 interface Live {
   running: (id: string) => boolean;
   waiting: (id: string) => string | null;
+  stop: (id: string, summary: string) => Promise<void>;
   restarting: (id: string) => boolean;
   kept: (id: string) => TriggerView['kept'];
   address: (id: string, listen: UrlListen) => string;
@@ -280,6 +282,7 @@ export const ENDPOINT_PORT = 7591;
 const live: Live = {
   running: () => false,
   waiting: () => null,
+  stop: async () => undefined,
   restarting: () => false,
   kept: () => ({ since: null, restarts: 0 }),
   address: (id) => `http://127.0.0.1:${ENDPOINT_PORT}/automations/${id}`,
@@ -308,6 +311,9 @@ export function summarize(def: AutomationDefinition, now = Date.now()): Automati
   const state = stateOf(def, row.failures);
   const last = repo.runs(def.id, 1)[0];
   const waitingOn = live.waiting(def.id);
+  const failing = def.state === 'failed' || row.failures > 0;
+  const failingUnseen =
+    failing && row.failing_since !== null && (row.failing_seen === null || row.failing_seen < row.failing_since);
   return {
     id: def.id,
     name: def.name,
@@ -317,10 +323,8 @@ export function summarize(def: AutomationDefinition, now = Date.now()): Automati
     next: nextScheduled(def, state, now),
     last: last?.started_at ?? null,
     waitingOn,
-    failingUnseen:
-      (state === 'degraded' || state === 'failed') &&
-      row.failing_since !== null &&
-      (row.failing_seen === null || row.failing_seen < row.failing_since),
+    failingUnseen,
+    needsYou: waitingOn !== null || failingUnseen,
   };
 }
 

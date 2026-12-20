@@ -4,7 +4,7 @@ import { getAutomationRepo } from '../db';
 import type { AutomationDefinition, AutomationSandbox, Trigger } from './definition';
 import { PayloadTooLarge, callKey, deliver } from './intake';
 import { keptLog } from './keepRunning';
-import { resumePending, transcriptOf } from './runner';
+import { resumePending, stopRun, transcriptOf, waitingRun } from './runner';
 import {
   AutomationError,
   createAutomation,
@@ -65,6 +65,7 @@ export async function confirm(id: string, body: Body) {
 export async function pause(id: string) {
   const def = requireDefinition(id);
   if (def.state === 'draft') throw new AutomationError(400, `${id} is a draft: create it first`);
+  if (waitingRun(id)) await stopRun(id, 'Paused while waiting on you');
   return viewOf(setStoredState(id, 'paused'));
 }
 

@@ -94,7 +94,7 @@ function checkLimits(): void {
 export function startRunner(): void {
   if (started) return;
   started = true;
-  provideLive({ running: isRunning, waiting: waitingRun });
+  provideLive({ running: isRunning, waiting: waitingRun, stop: stopRun });
   startAwakeClock();
   onBeat(checkLimits);
   onSettled(() => resumePending(listDefinitions().map((def) => def.id)));
@@ -319,10 +319,10 @@ export function transcriptOf(id: string, runId: string) {
   return { ...runView(row), text: row.session_id ? transcriptText(nodes) : null };
 }
 
-/** Ends the run going for an automation, if any, as a failure the user caused. */
-export async function stopRun(id: string): Promise<void> {
+/** Ends the run going for an automation, if any: the user's doing, not the automation failing. */
+export async function stopRun(id: string, summary = 'Stopped'): Promise<void> {
   const run = live.get(id);
-  if (run) await finish(run, { outcome: 'failed', summary: 'Stopped' });
+  if (run) await finish(run, { outcome: 'interrupted', summary });
 }
 
 /** Runs cut off by ouid stopping, whatever stopped it: interrupted, not the automation's failure. */

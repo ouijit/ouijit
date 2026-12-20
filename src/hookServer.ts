@@ -521,7 +521,7 @@ ouijit automation create "<name>" --instructions -   # instructions on stdin →
   [--machine <name>] [--start-in <folder>] [--sandbox host|nono|custom] [--agent claude|codex|pi|opencode|acp]
   [--cap <n>] [--time-limit <minutes>] [--paused]
 ouijit automation create "<name>" --trial ...         # a draft and one trial run; nothing is active until the user creates it
-ouijit automation list [--standalone] [--machine <name>]   # → [{id, name, project, folder, state, next, last, waitingOn, failingUnseen}]
+ouijit automation list [--standalone] [--machine <name>]   # → [{id, name, project, folder, state, next, last, needsYou, waitingOn, failingUnseen}]
                                               # state: active | running | paused | degraded | failed
 ouijit automation get <id>                    # → its definition, state, triggers in words, notes
 ouijit automation edit <id> [--name] [same flags as create]   # any trigger flag replaces all its triggers; --standalone leaves its project
@@ -542,7 +542,8 @@ another tool). Write that into the instructions when you create one. A run ends 
 line of its last message, or Failed on a crash, a timeout or an error. Its time limit counts only awake
 time. No run starts while the machine sleeps or in a dark wake; one its agent fails after sleep, or
 one cut off by ouid stopping, ends Interrupted and doesn't count as a failure. A run whose agent asks for approval waits on the user, as
-any chat does, and its time limit stops meanwhile. Draft with --trial
+any chat does, and its time limit stops meanwhile. needsYou is true while a run waits on an answer,
+or once it turns Degraded or Failed until it's looked at or Active again; nothing else. Draft with --trial
 when asked for an automation: a chat shows the draft as a card the user creates or edits it from. Never
 create an active one unasked.
 

@@ -23,7 +23,16 @@ import { tick } from '../../../automations/scheduler';
 import type { AgentProcess } from '../../../agents';
 import { automationDir, listDefinitions, readNotes, writeNotes } from '../../../automations/folder';
 import { endInterrupted, pruneTranscripts, resumePending, startRunner, stopRun } from '../../../automations/runner';
-import { createAutomation, runsOf, setStoredState, summarize, requireDefinition } from '../../../automations/service';
+import {
+  createAutomation,
+  deleteAutomation,
+  runsOf,
+  seeAutomation,
+  setStoredState,
+  summarize,
+  requireDefinition,
+} from '../../../automations/service';
+import { pause, resume } from '../../../automations/api';
 import { cassettePath, loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from '../chat/cassette';
 
 const AGENTS = ['claude', 'codex', 'pi', 'opencode'] as const;
@@ -86,7 +95,7 @@ async function until<T>(read: () => T, done: (value: T) => boolean): Promise<T> 
   }
 }
 
-async function useCassette(agent: ChatAgentId, name: string): Promise<void> {
+async function playCassette(agent: ChatAgentId, name: string): Promise<void> {
   const probe = recording ? await getDriver(agent).probe() : null;
   chatHost._setOptionsForTesting({
     spawnProcess: recording ? recordingSpawn(name, agent, probe?.version) : replayingSpawn(loadCassettes(name)),
@@ -101,7 +110,7 @@ describe.each(AGENTS)('a run on %s', (agent) => {
   test.skipIf(!recording && !fs.existsSync(cassettePath(name)))(
     'is a fresh session told what woke it, ends with its turn, and folds what came meanwhile into the next run',
     async () => {
-      await useCassette(agent, name);
+      await playCassette(agent, name);
       const def = await createAutomation({
         name: `Inbox on ${agent}`,
         agent,
@@ -111,12 +120,15 @@ describe.each(AGENTS)('a run on %s', (agent) => {
           'This is a test of the run itself. Do not run any commands or tools: reply with only the word ok, then end your turn.',
       });
       writeNotes(def.id, 'Filed nothing yet.');
+      // Failing from before, unseen: in Inbox until a run succeeds, not only until it's looked at.
+      getAutomationRepo().setState(def.id, { failures: 1, failing_since: Date.now(), reason: 'gh isn’t logged in' });
+      expect(summarize(requireDefinition(def.id))).toMatchObject({ state: 'degraded', needsYou: true });
 
       expect(deliver(def, { source: 'cli', key: 'a.pdf', words: 'CLI', payload: '~/Inbox/a.pdf' }).status).toBe(
         'accepted',
       );
       const running = await until(latest(def.id), (run) => run?.outcome === 'running' && !!run.sessionId);
-      expect(summarize(requireDefinition(def.id)).state).toBe('running');
+      expect(summarize(requireDefinition(def.id))).toMatchObject({ state: 'running', needsYou: true });
       // A delivery while it runs waits for the next run, rather than starting a second.
       expect(deliver(def, { source: 'cli', key: 'b.pdf', words: 'CLI' }).status).toBe('accepted');
       expect(
@@ -127,6 +139,7 @@ describe.each(AGENTS)('a run on %s', (agent) => {
 
       const done = await until(runById(def.id, running.id), (run) => run.outcome !== 'running');
       expect(done).toMatchObject({ outcome: 'done', summary: 'ok', woke: 'CLI', wokeKey: 'a.pdf', more: 0 });
+      expect(summarize(requireDefinition(def.id)).needsYou).toBe(false);
 
       // A fresh session of its own, in its folder, told what woke it with the payload as data.
       const session = chatHost.snapshot(running.sessionId!)!;
@@ -158,7 +171,7 @@ describe('a run whose agent asks', () => {
         fs.mkdirSync(path.dirname(settings), { recursive: true });
         fs.writeFileSync(settings, JSON.stringify({ permissions: { defaultMode: 'default' } }));
       }
-      await useCassette('claude', name);
+      await playCassette('claude', name);
       const def = await createAutomation({
         name: 'Disk check',
         agent: 'claude',
@@ -184,6 +197,7 @@ describe('a run whose agent asks', () => {
       expect(summarize(requireDefinition(def.id))).toMatchObject({
         state: 'running',
         waitingOn: waiting.id,
+        needsYou: true,
       });
 
       const request = asked as RequestNode | null;
@@ -193,7 +207,44 @@ describe('a run whose agent asks', () => {
       unsubscribe();
       fs.rmSync(settings, { force: true });
       expect(done).toMatchObject({ outcome: 'done', summary: 'checked', waiting: false });
-      expect(summarize(requireDefinition(def.id))).toMatchObject({ waitingOn: null });
+      expect(summarize(requireDefinition(def.id))).toMatchObject({ waitingOn: null, needsYou: false });
+    },
+    timeout * 2,
+  );
+
+  test.skipIf(recording || !fs.existsSync(cassettePath(name)))(
+    'leaves Inbox when paused or deleted while it waits, its run ended without counting as a failure',
+    async () => {
+      const waitOn = async (label: string) => {
+        await playCassette('claude', name);
+        const def = await createAutomation({
+          name: label,
+          agent: 'claude',
+          sandbox: 'none',
+          triggers: [{ kind: 'endpoint' }],
+          instructions:
+            'Create a file named disk.txt containing the word ok, using your file editing tool. Then reply with only the word checked.',
+        });
+        deliver(def, { source: 'cli', key: 'now', words: 'CLI' });
+        const run = await until(latest(def.id), (r) => !!r?.waiting);
+        expect(summarize(requireDefinition(def.id)).needsYou).toBe(true);
+        return { def, run };
+      };
+
+      const paused = await waitOn('Paused check');
+      await pause(paused.def.id);
+      expect(runsOf(paused.def.id)[0]).toMatchObject({
+        id: paused.run.id,
+        outcome: 'interrupted',
+        summary: 'Paused while waiting on you',
+      });
+      expect(summarize(requireDefinition(paused.def.id))).toMatchObject({ state: 'paused', needsYou: false });
+      expect(getAutomationRepo().state(paused.def.id).failures).toBe(0);
+
+      const deleted = await waitOn('Deleted check');
+      await deleteAutomation(deleted.def.id);
+      expect(listDefinitions().map((d) => d.id)).not.toContain(deleted.def.id);
+      expect(chatHost.isLive(deleted.run.sessionId!)).toBe(false);
     },
     timeout * 2,
   );
@@ -299,7 +350,9 @@ describe('a run that fails', () => {
       const first = await fail('one');
       expect(first.outcome).toBe('failed');
       expect(first.summary).toBeTruthy();
-      expect(summarize(requireDefinition(def.id))).toMatchObject({ state: 'degraded', failingUnseen: true });
+      expect(summarize(requireDefinition(def.id))).toMatchObject({ state: 'degraded', needsYou: true });
+      seeAutomation(def.id);
+      expect(summarize(requireDefinition(def.id))).toMatchObject({ state: 'degraded', needsYou: false });
 
       // A trial is thrown away: its notes are put back, and it counts for nothing.
       writeNotes(def.id, 'kept');
@@ -315,9 +368,12 @@ describe('a run that fails', () => {
       expect(summarize(requireDefinition(def.id)).state).toBe('degraded');
       await fail('three');
       expect(requireDefinition(def.id).state).toBe('failed');
-      expect(summarize(requireDefinition(def.id))).toMatchObject({ state: 'failed', next: null, failingUnseen: true });
+      expect(summarize(requireDefinition(def.id))).toMatchObject({ state: 'failed', next: null, needsYou: true });
       // Paused, its triggers start nothing, though they are still logged.
       expect(deliver(requireDefinition(def.id), { source: 'cli', key: 'four', words: 'CLI' }).status).toBe('paused');
+      // Resumed, it's Active again and out of Inbox, looked at or not.
+      await resume(def.id);
+      expect(summarize(requireDefinition(def.id))).toMatchObject({ needsYou: false });
     } finally {
       process.env.PATH = originalPath;
     }

@@ -35,6 +35,7 @@ function automation(id: string, over: Partial<AutomationView> = {}): AutomationV
     last: null,
     waitingOn: null,
     failingUnseen: false,
+    needsYou: false,
     triggers: [{ kind: 'schedule', every: 300, words: 'Every 5 minutes' }],
     agent: 'claude',
     sandbox: 'default',
@@ -108,6 +109,7 @@ describe('automations in the app', () => {
       project: ALPHA.path,
       folder: `${ALPHA.path}/.ouijit/automations/review`,
       waitingOn: 'run-x',
+      needsYou: true,
     });
     fakeAutomations([brief, ci, review]);
     listenForAutomations();

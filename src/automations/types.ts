@@ -36,6 +36,8 @@ export interface AutomationSummary {
   waitingOn: string | null;
   /** It entered Degraded or Failed and has not been looked at since. */
   failingUnseen: boolean;
+  /** In Inbox: a run waits on an answer, or it turned Degraded or Failed and hasn't been looked at. */
+  needsYou: boolean;
 }
 
 export interface AutomationView extends AutomationSummary {
