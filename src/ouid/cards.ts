@@ -1,5 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { chatHost } from '../chat/host';
+import type { CardSession } from '../chat/model';
+import { getTaskByNumber } from '../db';
 import { getOuidDir } from '../paths';
 import type { CardState } from '../types';
 
@@ -46,4 +49,19 @@ export function forgetCard(id: string): void {
   if (!(id in load())) return;
   delete load()[id];
   save();
+}
+
+/** Every live chat, and each stopped one with a card whose task is still open; a card left on a finished task is forgotten. */
+export async function cardChats(): Promise<CardSession[]> {
+  const ids = Object.entries(load()).flatMap(([id, card]) => (card.chat ? [id] : []));
+  const sessions = chatHost.cardSessions(ids);
+  const kept = await Promise.all(
+    sessions.map(async ({ info, live }) => {
+      if (live || info.taskId == null) return true;
+      const task = await getTaskByNumber(info.projectPath, info.taskId);
+      return !!task && task.status !== 'done';
+    }),
+  );
+  sessions.forEach(({ info }, index) => kept[index] || forgetCard(info.id));
+  return sessions.filter((_, index) => kept[index]);
 }

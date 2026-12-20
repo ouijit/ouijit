@@ -37,7 +37,7 @@ import {
   wakeFollower,
 } from '../../chat/wake';
 import { dropDecisionsFrom } from '../../decisions';
-import { cardStates } from '../../ouid/cards';
+import { cardChats } from '../../ouid/cards';
 
 export function registerChatHandlers(): void {
   chatHost.subscribe((sessionId, event) => typedPush('chat:event', sessionId, event));
@@ -48,9 +48,7 @@ export function registerChatHandlers(): void {
   typedHandle('chat:start', ({ role: _role, ...options }) => chatHost.start(options));
   typedHandle('chat:snapshot', (id) => chatHost.snapshot(id));
   typedHandle('chat:list-live', () => chatHost.list());
-  typedHandle('chat:list-cards', () =>
-    chatHost.cardSessions(Object.entries(cardStates()).flatMap(([id, card]) => (card.chat ? [id] : []))),
-  );
+  typedHandle('chat:list-cards', () => cardChats());
   typedHandle('chat:since', (id, seq) => chatHost.since(id, seq));
   typedHandle('chat:latest-for-task', (projectPath, taskId) => chatHost.latestForTask(projectPath, taskId));
   typedHandle('chat:empty-for-task', (projectPath, taskId) => chatHost.emptyTaskChat(projectPath, taskId));
