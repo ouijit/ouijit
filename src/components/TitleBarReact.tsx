@@ -98,7 +98,7 @@ function ProjectPile({ paths }: { paths: string[] }) {
       {projects.slice(0, 3).map((p, i) => (
         <span
           key={p.path}
-          className={`flex rounded-[7px] ring-2 ring-background ${i > 0 ? '-ml-2.5' : ''}`}
+          className={`flex rounded-[7px] bg-surface ring-2 ring-background ${i > 0 ? '-ml-2.5' : ''}`}
           style={{ zIndex: 3 - i }}
         >
           <ProjectAvatar project={p} size={24} />

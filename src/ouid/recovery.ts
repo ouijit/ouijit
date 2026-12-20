@@ -15,6 +15,8 @@ import { isHomeChat, resumeHomeChat } from '../chat/homeChat';
 import { deleteGlobalSetting, getGlobalSetting, getHook, getTaskByNumber } from '../db';
 import { generateId } from '../utils/ids';
 import { isProtected } from '../protectedPaths';
+import { resolveSandbox } from '../sandbox/resolve';
+import type { SandboxPlacement } from '../sandbox/types';
 import { pushRaw } from '../ipc/helpers';
 import { getLogger } from '../logger';
 import {
@@ -30,7 +32,7 @@ import {
 import { hostEnv } from '../sessionEnv';
 import { getWrapperBinDir } from '../paths';
 import { taskHookVars } from '../utils/hookEnvVars';
-import { liveChatsAtLastStop, trackLiveChats } from './drain';
+import { liveChatsAtLastStop, trackLiveChats, type LiveChat } from './drain';
 import { endProjectSessions, projectGone } from './sessions';
 import {
   applyReport,
@@ -65,71 +67,80 @@ export function stopRecovering(): void {
  * shell's environment; one that has to start again, and every chat, wait for it.
  */
 export function recover(envLoaded: Promise<unknown>): { terminals: Promise<void>; all: Promise<void> } {
+  const atLastStop = liveChatsAtLastStop();
   trackLiveChats();
   trackResumeReports();
+  const stable = stableAppSessions();
   const terminals = (async () => {
     const lost = await reattachPtys();
     await endProjectSessions(projectGone);
-    const stable = await stableAppTerminals();
-    if (lost.length || stable.length) await envLoaded;
-    for (const record of [...lost, ...stable]) await restartTerminal(record);
+    const { terminals: fromStable } = await stable;
+    if (lost.length || fromStable.length) await envLoaded;
+    for (const record of [...lost, ...fromStable]) await restartTerminal(record);
     onPtyLost((record) =>
       setTimeout(() => {
         if (!stopping) void restartTerminal(record);
       }, LOST_DELAY_MS),
     );
   })();
-  return { terminals, all: Promise.all([terminals, envLoaded]).then(() => resumeChats()) };
+  return {
+    terminals,
+    all: Promise.all([terminals, envLoaded, stable]).then(([, , { chats }]) => resumeChats([...atLastStop, ...chats])),
+  };
 }
 
 /** Where an app from before ouid kept the terminals it had open when it quit. */
 const STABLE_SNAPSHOT_KEY = 'lastSession:snapshot';
 
 interface StableSnapshotTerminal {
+  ptyId?: string;
   projectPath: string;
   taskNumber: number | null;
   worktreePath: string | null;
-  sandboxProvider?: unknown;
+  sandboxProvider?: SandboxPlacement;
   surface?: 'chat';
   label: string | null;
 }
 
 /**
- * The terminals an app from before ouid had open when it quit, as it does to
- * update to this one: it could not keep them running, so they start again as
- * ones a reboot ended do, once. A sandboxed one is left for its task to open,
- * as that app had no record of the sandbox it resolved to; so is one in a
- * folder macOS asks about, which this server has no grant for yet.
+ * The terminals and chats an app from before ouid had open when it quit, as it
+ * does to update to this one: it could not keep them running, so they start
+ * again as ones a reboot ended do, once, terminals in the sandbox they ran in
+ * and chats on their conversations. One in a folder macOS asks about is left
+ * for its task to open, as this server has no grant for it yet.
  */
-async function stableAppTerminals(): Promise<TerminalRecord[]> {
+async function stableAppSessions(): Promise<{ terminals: TerminalRecord[]; chats: LiveChat[] }> {
   const stored = await getGlobalSetting(STABLE_SNAPSHOT_KEY);
-  if (!stored) return [];
+  if (!stored) return { terminals: [], chats: [] };
   deleteGlobalSetting(STABLE_SNAPSHOT_KEY);
-  let terminals: StableSnapshotTerminal[];
+  let open: StableSnapshotTerminal[];
   try {
-    terminals = (JSON.parse(stored) as { terminals?: StableSnapshotTerminal[] }).terminals ?? [];
+    open = (JSON.parse(stored) as { terminals?: StableSnapshotTerminal[] }).terminals ?? [];
   } catch {
-    return [];
+    return { terminals: [], chats: [] };
   }
-  return terminals
-    .filter((t) => t.surface !== 'chat' && (!t.sandboxProvider || t.sandboxProvider === 'none'))
-    .filter((t) => !isProtected(t.worktreePath ?? t.projectPath))
-    .map(
-      (t) =>
-        ({
-          ptyId: generateId('pty'),
-          options: {
-            cwd: t.worktreePath ?? t.projectPath,
-            projectPath: t.projectPath,
-            ...(t.taskNumber != null && { taskId: t.taskNumber }),
-            ...(t.worktreePath && { worktreePath: t.worktreePath }),
-            ...(t.label && { label: t.label }),
-            cols: 80,
-            rows: 24,
-          },
-          sandbox: null,
-        }) as TerminalRecord,
-    );
+  const chats = open.flatMap((t) => (t.surface === 'chat' && t.ptyId ? [{ id: t.ptyId, midTurn: false }] : []));
+  const terminals = await Promise.all(
+    open
+      .filter((t) => t.surface !== 'chat' && !isProtected(t.worktreePath ?? t.projectPath))
+      .map(
+        async (t): Promise<TerminalRecord> =>
+          ({
+            ptyId: generateId('pty'),
+            options: {
+              cwd: t.worktreePath ?? t.projectPath,
+              projectPath: t.projectPath,
+              ...(t.taskNumber != null && { taskId: t.taskNumber }),
+              ...(t.worktreePath && { worktreePath: t.worktreePath }),
+              ...(t.label && { label: t.label }),
+              cols: 80,
+              rows: 24,
+            },
+            sandbox: await resolveSandbox({ projectPath: t.projectPath, placement: t.sandboxProvider ?? 'none' }),
+          }) as TerminalRecord,
+      ),
+  );
+  return { terminals, chats };
 }
 
 // ── OSC 7577 reports ───────────────────────────────────────────────────
@@ -293,8 +304,8 @@ export async function restartTerminal(record: TerminalRecord): Promise<boolean> 
  * cut off is marked interrupted, and whoever follows the chat is told; the
  * turn is not carried on.
  */
-async function resumeChats(): Promise<void> {
-  for (const { id, midTurn } of liveChatsAtLastStop()) {
+async function resumeChats(chats: LiveChat[]): Promise<void> {
+  for (const { id, midTurn } of chats) {
     const row = storedRow(id);
     if (!row || row.trashed_at || !isChatAgentId(row.agent) || chatHost.isLive(id)) continue;
     if (!isHomeChat(id) && projectGone(row.project_path)) continue;

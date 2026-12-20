@@ -64,16 +64,24 @@ describe('going back to a release from before ouid', () => {
     expect(fs.statSync(backup).mtimeMs).toBe(taken);
   });
 
-  test('the terminals the app from before ouid had open start again once, as after a reboot', async () => {
+  test('the terminals and chats the app from before ouid had open start again once, as after a reboot, sandboxed ones in their sandbox', async () => {
     const userData = path.join(root, 'snapshot');
     const project = path.join(root, 'snapshot-project');
     fs.mkdirSync(project, { recursive: true });
     const desktop = path.join(process.env.HOME!, 'Desktop', 'project');
     fs.mkdirSync(desktop, { recursive: true });
     for (const dir of [project, desktop]) execFileSync('git', ['init', '-q'], { cwd: dir });
+    const launcher = path.join(root, 'launcher.sh');
+    fs.writeFileSync(launcher, '#!/bin/sh\n[ "$1" = -- ] && shift\nexec "$@"\n', { mode: 0o755 });
     ouid = await startOuid(userData);
     for (const dir of [project, desktop])
       expect(await ouid.connection.invoke('add-project', [dir])).toMatchObject({ success: true });
+    expect(await ouid.connection.invoke('sandbox:set-custom-config', [project, { command: launcher }])).toMatchObject({
+      success: true,
+    });
+    await ouid.connection.invoke('chat:start', [
+      { id: 'pty-chat-from-before', agent: 'claude', projectPath: project, cwd: project, taskId: null },
+    ]);
     await shutDown(ouid);
     const terminal = { projectPath: project, taskNumber: null, worktreePath: null, label: 'Server' };
     const db = new Database(path.join(userData, 'ouijit.db'));
@@ -82,8 +90,8 @@ describe('going back to a release from before ouid', () => {
         version: 1,
         terminals: [
           terminal,
-          { ...terminal, label: 'Sandboxed', sandboxProvider: 'nono' },
-          { ...terminal, label: 'A chat', surface: 'chat' },
+          { ...terminal, label: 'Sandboxed', sandboxProvider: 'custom' },
+          { ...terminal, label: 'A chat', surface: 'chat', ptyId: 'pty-chat-from-before' },
           // The server has no grant there yet, so it does not ask unprompted.
           { ...terminal, label: 'On the Desktop', projectPath: desktop, worktreePath: desktop },
         ],
@@ -91,19 +99,33 @@ describe('going back to a release from before ouid', () => {
     );
     db.close();
 
-    const labels = async () =>
-      ((await ouid!.connection.invoke('pty:get-active-sessions', [])) as { label: string; projectPath: string }[])
+    const terminals = async () =>
+      (
+        (await ouid!.connection.invoke('pty:get-active-sessions', [])) as {
+          label: string;
+          projectPath: string;
+          sandbox: { provider: string } | null;
+        }[]
+      )
         .filter((s) => s.projectPath === project || s.projectPath === desktop)
-        .map((s) => s.label);
+        .map((s) => `${s.label} on ${s.sandbox?.provider ?? 'host'}`)
+        .sort();
+    const chats = async () =>
+      ((await ouid!.connection.invoke('chat:list-live', [])) as { id: string }[]).map((c) => c.id);
     // Only macOS asks before a folder is read.
-    const back = process.platform === 'darwin' ? ['Server'] : ['On the Desktop', 'Server'];
+    const back = [
+      ...(process.platform === 'darwin' ? [] : ['On the Desktop on host']),
+      'Sandboxed on custom',
+      'Server on host',
+    ];
     ouid = await startOuid(userData);
-    expect((await labels()).sort()).toEqual(back);
+    await expect.poll(terminals).toEqual(back);
+    await expect.poll(chats).toContain('pty-chat-from-before');
     await ouid.stop();
     ouid = await startOuid(userData);
-    expect((await labels()).sort()).toEqual(back);
+    await expect.poll(terminals).toEqual(back);
     await shutDown(ouid);
-  });
+  }, 60_000);
 
   test('a server whose app is gone ends its terminals and removes itself once nothing has connected for a while', async () => {
     const userData = path.join(root, 'retiring');
