@@ -257,6 +257,7 @@ export function restoreNotes(id: string, runId: string): { notes: string } {
 /** What the parts that run automations know, given to this module once they start. */
 interface Live {
   running: (id: string) => boolean;
+  waiting: (id: string) => string | null;
   restarting: (id: string) => boolean;
   kept: (id: string) => TriggerView['kept'];
   address: (id: string, listen: UrlListen) => string;
@@ -266,6 +267,7 @@ export const ENDPOINT_PORT = 7591;
 
 const live: Live = {
   running: () => false,
+  waiting: () => null,
   restarting: () => false,
   kept: () => ({ since: null, restarts: 0 }),
   address: (id) => `http://127.0.0.1:${ENDPOINT_PORT}/automations/${id}`,
@@ -293,6 +295,7 @@ export function summarize(def: AutomationDefinition, now = Date.now()): Automati
   const row = repo.state(def.id);
   const state = stateOf(def, row.failures);
   const last = repo.runs(def.id, 1)[0];
+  const waitingOn = live.waiting(def.id);
   return {
     id: def.id,
     name: def.name,
@@ -301,7 +304,8 @@ export function summarize(def: AutomationDefinition, now = Date.now()): Automati
     state,
     next: nextScheduled(def, state, now),
     last: last?.started_at ?? null,
-    needsYou: repo.unopenedNeeds(def.id),
+    needsYou: waitingOn !== null || repo.unopenedNeeds(def.id),
+    waitingOn,
     failingUnseen:
       (state === 'degraded' || state === 'failed') &&
       row.failing_since !== null &&
@@ -371,6 +375,7 @@ export function runView(run: AutomationRunRow): RunView {
     wokeKey: first && !first.key.startsWith(`${first.source}:`) ? first.key : null,
     more: Math.max(0, deliveries.length - 1),
     opened: run.opened_at !== null,
+    waiting: live.waiting(run.automation_id) === run.id,
   };
 }
 

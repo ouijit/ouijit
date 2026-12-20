@@ -1,10 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { issueToken, revokeToken } from '../apiAuth';
+import { automationKey } from '../chat/preferences';
+import { wakeFollower } from '../chat/wake';
 import { getAutomationRepo } from '../db';
 import { getLogger } from '../logger';
 import { hostEnv, ouijitSessionEnv, sandboxLaunch } from '../sessionEnv';
 import type { AutomationDefinition } from './definition';
-import { listDefinitions } from './folder';
+import { listDefinitions, readDefinition } from './folder';
 import { AutomationError, requireDefinition, sandboxSpec, setStoredState, startIn } from './service';
 
 const log = getLogger().scope('automations');
@@ -138,6 +140,13 @@ function exited(entry: Kept, code: number | null, signal: NodeJS.Signals | null)
     stop(entry);
     getAutomationRepo().setState(entry.id, { failing_since: now, reason: entry.detail });
     setStoredState(entry.id, 'failed');
+    const name = readDefinition(entry.id)?.name ?? entry.id;
+    void wakeFollower(
+      null,
+      `The automation ${name} (${entry.id}) is Failed: ${entry.detail}`,
+      { kind: 'event', text: `${name} is Failed` },
+      automationKey(entry.id),
+    ).catch(() => undefined);
     return;
   }
   if (ran >= SETTLED_MS) entry.backoff = FIRST_BACKOFF_MS;

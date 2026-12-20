@@ -42,6 +42,7 @@ import {
   CHAT_HOOK_TYPES,
   isChatHookType,
   taskOpeningKey,
+  automationKey,
   parseTaskOpening,
   parseChatSettings,
   taskChatAgent,
@@ -2168,7 +2169,17 @@ const routes: Route[] = [
     false,
     READ,
   ),
-  route('POST', 'automations', (r) => automationCall(() => automationApi.create(hostOwned(r))), true),
+  route(
+    'POST',
+    'automations',
+    (r) =>
+      automationCall(async () => {
+        const created = await automationApi.create(hostOwned(r));
+        if (r.auth.ptyId && chatHost.isLive(r.auth.ptyId)) follow(r.auth.ptyId, automationKey(created.id));
+        return created;
+      }),
+    true,
+  ),
   route(
     'POST',
     'automations/report',
@@ -2178,7 +2189,18 @@ const routes: Route[] = [
   ),
   route('GET', 'automations/:id', (r) => automationCall(() => viewOf(requireDefinition(r.segments[1]))), false, READ),
   route('PATCH', 'automations/:id', (r) => automationCall(() => automationApi.edit(r.segments[1], hostOwned(r))), true),
-  route('DELETE', 'automations/:id', (r) => automationCall(() => (hostOnly(r), deleteAutomation(r.segments[1]))), true),
+  route(
+    'DELETE',
+    'automations/:id',
+    (r) =>
+      automationCall(async () => {
+        hostOnly(r);
+        const deleted = await deleteAutomation(r.segments[1]);
+        unfollow(automationKey(r.segments[1]));
+        return deleted;
+      }),
+    true,
+  ),
   route(
     'POST',
     'automations/:id/create',

@@ -10,7 +10,9 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { chatHost } from '../../../chat/host';
 import { getDriver } from '../../../chat/drivers';
-import type { ChatAgentId, UserMessageNode } from '../../../chat/model';
+import type { ChatAgentId, RequestNode, UserMessageNode } from '../../../chat/model';
+import { automationKey } from '../../../chat/preferences';
+import { following, sessionSubject } from '../../../chat/wake';
 import { CLI_REFERENCE, getPiExtensionPath, PI_EXTENSION } from '../../../hookServer';
 import { getCliReferencePath } from '../../../cliReferencePath';
 import { _resetCacheForTesting, getAutomationRepo, getChatRepo } from '../../../db';
@@ -165,6 +167,59 @@ describe.each(AGENTS)('a run on %s', (agent) => {
       expect(() => finishByReport('chat-not-a-run', { kind: 'nothing' })).toThrow('Only a run');
     },
     timeout * 3,
+  );
+});
+
+describe('a run whose agent asks', () => {
+  const name = 'automation-approval-claude';
+  test.skipIf(!recording && !fs.existsSync(cassettePath(name)))(
+    'waits on the user as any chat does, shown as waiting on them, and carries on once answered',
+    async () => {
+      // A user whose Claude asks before edits, rather than its auto mode deciding.
+      const settings = path.join(os.homedir(), '.claude', 'settings.json');
+      if (recording) {
+        fs.mkdirSync(path.dirname(settings), { recursive: true });
+        fs.writeFileSync(settings, JSON.stringify({ permissions: { defaultMode: 'default' } }));
+      }
+      await useCassette('claude', name);
+      const def = await createAutomation({
+        name: 'Disk check',
+        agent: 'claude',
+        sandbox: 'none',
+        triggers: [{ kind: 'endpoint' }],
+        instructions:
+          'Create a file named disk.txt containing the word ok, using your file editing tool. Then reply with only the word checked.',
+      });
+      let asked: RequestNode | null = null;
+      const unsubscribe = chatHost.subscribe((_sessionId, { event }) => {
+        if (event.type === 'node' && event.node.kind === 'request' && event.node.status === 'pending') {
+          asked = event.node;
+        }
+      });
+      // Chat, following the automation, hears its run's ask as it would any chat's it follows.
+      getChatRepo().follow(automationKey(def.id), 'chat-following');
+      deliver(def, { source: 'cli', key: 'now', words: 'CLI' });
+      const waiting = await until(latest(def.id), (run) => !!run?.waiting);
+      expect(sessionSubject(waiting.sessionId!)).toBe(automationKey(def.id));
+      expect(await following('chat-following')).toEqual([
+        { automation: def.id, name: 'Disk check', status: 'running' },
+      ]);
+      expect(summarize(requireDefinition(def.id))).toMatchObject({
+        state: 'running',
+        needsYou: true,
+        waitingOn: waiting.id,
+      });
+
+      const request = asked as RequestNode | null;
+      const allow = request!.options.find((option) => option.kind === 'allow_once') ?? request!.options[0];
+      chatHost.answer(waiting.sessionId!, request!.id, { kind: 'option', optionId: allow.id });
+      const done = await until(runById(def.id, waiting.id), (run) => run.outcome !== 'running');
+      unsubscribe();
+      fs.rmSync(settings, { force: true });
+      expect(done).toMatchObject({ outcome: 'done', summary: 'checked', waiting: false });
+      expect(summarize(requireDefinition(def.id))).toMatchObject({ needsYou: false, waitingOn: null });
+    },
+    timeout * 2,
   );
 });
 

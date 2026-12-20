@@ -32,8 +32,10 @@ export interface AutomationSummary {
   next: number | null;
   /** When its last run started. */
   last: number | null;
-  /** A run whose outcome needs the user has not been opened. */
+  /** A run waits on the user's answer, or one whose outcome needs the user has not been opened. */
   needsYou: boolean;
+  /** The run whose agent waits on the user, as any chat's waits on an approval. */
+  waitingOn: string | null;
   /** It entered Degraded or Failed and has not been looked at since. */
   failingUnseen: boolean;
 }
@@ -76,6 +78,8 @@ export interface RunView {
   /** Further deliveries folded into it. */
   more: number;
   opened: boolean;
+  /** Its agent waits on the user; the time limit does not run meanwhile. */
+  waiting: boolean;
 }
 
 export interface DeliveryView {

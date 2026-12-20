@@ -123,7 +123,12 @@ kept command has run ("Running since Dec 17").
 - **Where it starts.** A project's automation starts in the project's folder (no worktree). A standalone
   one starts in its own folder (`~/Ouijit/automations/<name>/`) unless you pick another, such as the
   machine's home.
-- **Time limit** 15 minutes by default (editable). Past it the run is stopped and counts as failed.
+- **Time limit** 15 minutes by default (editable). Past it the run is stopped and counts as failed. Time
+  spent waiting on you (below) doesn't count.
+- **Waiting on you.** A run whose agent asks for an approval or a question waits for you as any chat
+  waiting on an approval does: the automation lists in Inbox as needing an answer, its row is bold, its
+  page says the run is waiting on you, and you answer in the run's transcript. The run then carries on.
+  Runs get no permission mode of their own; the agent asks or doesn't by the user's own settings.
 - **Outcome.** The run ends by reporting one, with `ouijit automation report` (section 7):
 
 | Outcome | Shown as | Goes to |
@@ -152,7 +157,8 @@ kept command has run ("Running since Dec 17").
 | Degraded | The last run failed, or a kept command keeps restarting; it still runs | The time, then Inbox's failed mark | Dim |
 | Failed | Paused by Ouijit after 3 failed runs in a row, or a kept command crashing 5 times in 10 minutes | Inbox's failed mark | Faint |
 
-A run that needs you makes the name bold in any state, as an unread row, until it's opened.
+A run that needs you makes the name bold in any state, as an unread row, until it's opened; so does a
+run waiting on your answer, until it's answered.
 
 - **The mark** is one static icon, the Automations view's `lightning`, in the column a chat's bubble
   takes; the same for every trigger and every state (faint with the name when stopped). State is told
@@ -193,11 +199,12 @@ A run that needs you makes the name bold in any state, as an unread row, until i
 - **Automations view:** last in the view dropdown, icon `lightning`. Standalone ones first, then each
   project's under its header, which already names a remote machine at its end. The view's + is "New
   automation".
-- **Inbox:** only when something needs you or it fails. A run that needs you lists it until opened. Entering
+- **Inbox:** only when something needs you or it fails. A run that needs you lists it until opened, and a
+  run waiting on your answer until it's answered. Entering
   Degraded or Failed lists it once; it leaves when viewed and comes back on the next change of state, not
   on every failed run. Listed with its project's avatar, as tasks are.
-- **Chat:** follows the automations it creates, and is told (as for tasks it follows) when a run needs you
-  or the automation fails, so you can ask it to fix them.
+- **Chat:** follows the automations it creates, and is told (as for tasks it follows) when a run needs you,
+  waits on an answer, or the automation fails, so you can ask it to fix them.
 - Nothing else notifies. Reported and nothing-to-report runs are only in the history.
 
 ## 7. Creating one
@@ -251,6 +258,8 @@ the host or in a sandbox by the same default as everything else: the project's s
 (`ouijit settings sandbox --default`), or for a standalone one the default Chat and new terminals use;
 `--sandbox` overrides it per automation. It creates to-dos, stages drafts, messages chats and reports
 through the ouijit CLI, under the CLI access any session there has. A kept command runs the same way.
+Ouijit sets no permission mode for a run: where the agent asks for approval, the run waits on you as a
+chat would (section 3).
 
 What's new is the endpoint's URL:
 

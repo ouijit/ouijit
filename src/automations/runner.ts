@@ -1,6 +1,8 @@
 import * as fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { chatHost } from '../chat/host';
+import { automationKey } from '../chat/preferences';
+import { wakeFollower } from '../chat/wake';
 import { transcriptText, type ChatNode } from '../chat/model';
 import type { ChatSessionInfo } from '../agents/model';
 import { getAutomationRepo, getChatRepo } from '../db';
@@ -34,7 +36,12 @@ interface LiveRun {
   sessionId: string;
   trial: boolean;
   reported: Report | null;
-  timer: NodeJS.Timeout;
+  /** The time limit's clock, stopped while the agent waits on the user. */
+  timer: NodeJS.Timeout | null;
+  timeLimit: number;
+  left: number;
+  since: number;
+  waiting: boolean;
   finishing: boolean;
   /** A turn has started, so the next idle means it ended. */
   turned: boolean;
@@ -66,11 +73,30 @@ export function isRunning(id: string): boolean {
   return live.has(id) || starting.has(id);
 }
 
+/** The run whose agent waits on the user, as any chat's waits on an approval. */
+export function waitingRun(id: string): string | null {
+  const run = live.get(id);
+  return run?.waiting ? run.runId : null;
+}
+
+function startClock(run: LiveRun): void {
+  run.since = Date.now();
+  run.timer = setTimeout(() => void timeOut(run), run.left);
+  run.timer.unref?.();
+}
+
+function stopClock(run: LiveRun): void {
+  if (!run.timer) return;
+  clearTimeout(run.timer);
+  run.timer = null;
+  run.left = Math.max(0, run.left - (Date.now() - run.since));
+}
+
 /** Starts listening for deliveries and the runs' sessions; once, in ouid. */
 export function startRunner(): void {
   if (started) return;
   started = true;
-  provideLive({ running: isRunning });
+  provideLive({ running: isRunning, waiting: waitingRun });
   onAccepted((id) => void next(id));
   chatHost.subscribe((sessionId, { event }) => {
     const run = bySession.get(sessionId);
@@ -81,8 +107,15 @@ export function startRunner(): void {
 
 function watch(run: LiveRun, patch: Partial<ChatSessionInfo>): void {
   const status = patch.status;
-  if (status === 'running' || status === 'awaiting') run.turned = true;
-  else if (status === 'idle' && run.turned)
+  if (status === 'running' || status === 'awaiting') {
+    run.turned = true;
+    const waiting = status === 'awaiting';
+    if (waiting === run.waiting) return;
+    run.waiting = waiting;
+    if (waiting) stopClock(run);
+    else startClock(run);
+    announce();
+  } else if (status === 'idle' && run.turned)
     void finish(run, run.reported ? fromReport(run.reported) : endedOutcome(run));
   else if (status === 'exited' || status === 'error') {
     void finish(run, { outcome: 'failed', summary: patch.statusDetail || 'The agent stopped before it finished' });
@@ -158,9 +191,13 @@ async function startRun(def: AutomationDefinition, deliveries: AutomationDeliver
     reported: null,
     finishing: false,
     turned: false,
-    timer: setTimeout(() => void timeOut(run, def.timeLimit), def.timeLimit * 60_000),
+    timer: null,
+    timeLimit: def.timeLimit,
+    left: def.timeLimit * 60_000,
+    since: Date.now(),
+    waiting: false,
   };
-  run.timer.unref?.();
+  startClock(run);
   live.set(def.id, run);
   bySession.set(sessionId, run);
   announce();
@@ -191,10 +228,10 @@ async function startRun(def: AutomationDefinition, deliveries: AutomationDeliver
   }
 }
 
-async function timeOut(run: LiveRun, minutes: number): Promise<void> {
+async function timeOut(run: LiveRun): Promise<void> {
   if (run.finishing) return;
   await chatHost.interrupt(run.sessionId).catch(() => undefined);
-  await finish(run, { outcome: 'failed', summary: `Stopped after ${minutes} minutes` });
+  await finish(run, { outcome: 'failed', summary: `Stopped after ${run.timeLimit} minutes` });
 }
 
 function fromReport(report: Report): Ending {
@@ -222,7 +259,7 @@ interface Ending {
 async function finish(run: LiveRun, ending: Ending): Promise<void> {
   if (run.finishing) return;
   run.finishing = true;
-  clearTimeout(run.timer);
+  stopClock(run);
   await chatHost.stop(run.sessionId).catch(() => undefined);
   const repo = getAutomationRepo();
   const notes = readNotes(run.automationId);
@@ -238,17 +275,19 @@ async function finish(run: LiveRun, ending: Ending): Promise<void> {
   });
   live.delete(run.automationId);
   bySession.delete(run.sessionId);
-  if (!run.trial) countFailures(run.automationId, ending.outcome === 'failed', ending.summary);
+  const failing = run.trial ? null : countFailures(run.automationId, ending.outcome === 'failed', ending.summary);
   announce();
+  void tellFollower(run, ending, failing);
   void next(run.automationId);
 }
 
-function countFailures(id: string, failed: boolean, reason?: string): void {
+/** The state a run's failure puts its automation in, when that is new. */
+function countFailures(id: string, failed: boolean, reason?: string): 'Degraded' | 'Failed' | null {
   const repo = getAutomationRepo();
   const state = repo.state(id);
   if (!failed) {
     if (state.failures) repo.setState(id, { failures: 0, failing_since: null, failing_seen: null, reason: null });
-    return;
+    return null;
   }
   const failures = state.failures + 1;
   const def = readDefinition(id);
@@ -260,6 +299,21 @@ function countFailures(id: string, failed: boolean, reason?: string): void {
     ...((failures === 1 || pausing) && { failing_since: Date.now() }),
   });
   if (pausing) setStoredState(id, 'failed');
+  return pausing ? 'Failed' : failures === 1 ? 'Degraded' : null;
+}
+
+/** Chat, where it follows the automation, hears of a run that needs the user or puts it in a failing state. */
+async function tellFollower(run: LiveRun, ending: Ending, failing: 'Degraded' | 'Failed' | null): Promise<void> {
+  if (ending.outcome !== 'needs' && !failing) return;
+  const name = readDefinition(run.automationId)?.name ?? run.automationId;
+  const who = `The automation ${name} (${run.automationId})`;
+  const [text, note] =
+    ending.outcome === 'needs'
+      ? [`${who} has a run that needs you: ${ending.summary}`, `${name} needs you`]
+      : [`${who} is ${failing} after a failed run: ${ending.summary}`, `${name} is ${failing}`];
+  await wakeFollower(null, text, { kind: 'event', text: note }, automationKey(run.automationId)).catch(
+    (error: unknown) => log.warn('follower not told', { id: run.automationId, error: String(error) }),
+  );
 }
 
 /** `ouijit automation report`, from inside a run: the outcome it ends with. */

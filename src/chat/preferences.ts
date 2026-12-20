@@ -207,6 +207,12 @@ export type FollowedRef = TaskRef | { chat: string; projectPath: string; label: 
 
 export const taskKey = (projectPath: string, taskNumber: number) => `${projectPath}#${taskNumber}`;
 
+export const automationKey = (id: string) => `automation:${id}`;
+
+export function automationOfKey(key: string): string | null {
+  return key.startsWith('automation:') ? key.slice('automation:'.length) : null;
+}
+
 /** The task a `taskKey` names; null for anything else followed, such as a chat with no task. */
 export function taskOfKey(key: string): TaskRef | null {
   const at = key.lastIndexOf('#');
