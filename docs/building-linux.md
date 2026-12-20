@@ -2,7 +2,8 @@
 
 Production Linux builds are produced by the
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) workflow
-when a version tag is pushed.
+when a version tag is pushed. They build in a container to [support older
+distros](#glibc-floor).
 
 This document covers building a Linux x64 binary locally from macOS, for
 testing.
@@ -17,6 +18,23 @@ QEMU emulation.
 If you have a native Linux x64 machine available, [building there
 directly](#alternative-build-on-native-linux) is faster and avoids QEMU
 emulation flakiness.
+
+## glibc floor
+
+A native module needs at least the glibc it was linked against, so a build on a
+recent distro won't start on an older one. Release builds therefore run in an
+AlmaLinux 9 container ([`scripts/linux.Dockerfile`](../scripts/linux.Dockerfile))
+and support glibc 2.34 and up: RHEL 9, Ubuntu 22.04, Debian 12 and newer.
+
+2.34 is the lowest useful target, because the bundled nono binary and the
+better-sqlite3 prebuild already need it.
+
+The release fails if any bundled ELF binary needs more than that. To run the
+same check on a local build:
+
+```bash
+scripts/check-glibc.sh 2.34 out/ouijit-linux-x64
+```
 
 ## Prerequisites
 
@@ -98,10 +116,17 @@ If emulation is too slow or unstable, build directly on a Linux x64 machine:
 
 ```bash
 # On Linux x64:
-git clone <repo>
+git clone https://github.com/ouijit/ouijit
 cd ouijit
 npm install
 npm run make -- --targets=@electron-forge/maker-zip
-# Output: out/make/zip/linux/x64/ouijit-linux-x64-1.0.0.zip
+# Output: out/make/zip/linux/x64/
 ```
 
+That build needs your machine's glibc or newer. To build one that runs on older
+distros, as the release does, use Docker:
+
+```bash
+scripts/linux-container.sh build npm ci
+scripts/linux-container.sh build npm run make -- --arch=x64
+```

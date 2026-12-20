@@ -1,8 +1,20 @@
+import path from 'node:path';
 import { app, autoUpdater, BrowserWindow, dialog, net } from 'electron';
 import { getLogger } from './logger';
 import { typedPush } from './ipc/helpers';
 import { getGlobalSetting, setGlobalSetting } from './db';
+import { describeError } from './utils/describeError';
 import { semverGt } from './utils/semver';
+import {
+  applyUpdate,
+  fetchLatestRelease as fetchSelfUpdateRelease,
+  findInstall,
+  GITHUB_RELEASES,
+  installedVersion,
+  type ManagedInstall,
+  type Release,
+  type ReleaseSource,
+} from './selfUpdate';
 
 const updaterLog = getLogger().scope('updater');
 
@@ -11,25 +23,13 @@ const CHECK_INTERVAL = 60 * 60 * 1000;
 
 let updateIntervalId: ReturnType<typeof setInterval> | null = null;
 
-type Release = { version: string; url: string };
+const releaseSource: ReleaseSource = { ...GITHUB_RELEASES, fetch: (input, init) => net.fetch(String(input), init) };
 
 async function fetchLatestRelease(): Promise<Release | null> {
   try {
-    const response = await net.fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
-      headers: { Accept: 'application/vnd.github.v3+json' },
-    });
-
-    if (!response.ok) {
-      updaterLog.warn('GitHub API error', { status: response.status });
-      return null;
-    }
-
-    const release = (await response.json()) as { tag_name: string; html_url: string };
-    return { version: release.tag_name.replace(/^v/, ''), url: release.html_url };
+    return await fetchSelfUpdateRelease(releaseSource);
   } catch (error) {
-    updaterLog.warn('release lookup failed', {
-      error: error instanceof Error ? error.message : String(error),
-    });
+    updaterLog.warn('release lookup failed', { error: describeError(error) });
     return null;
   }
 }
@@ -54,7 +54,7 @@ async function checkForMacUpdate(): Promise<void> {
   autoUpdater.checkForUpdates();
 }
 
-function promptRestart(version: string | null): void {
+function promptRestart(version: string | null, restart: () => void): void {
   dialog
     .showMessageBox({
       type: 'info',
@@ -66,11 +66,11 @@ function promptRestart(version: string | null): void {
       detail: 'Restart to finish updating.',
     })
     .then(({ response }) => {
-      if (response === 0) autoUpdater.quitAndInstall();
+      if (response === 0) restart();
     })
     .catch((error: unknown) => {
       updaterLog.warn('restart prompt failed', {
-        error: error instanceof Error ? error.message : String(error),
+        error: describeError(error),
       });
     });
 }
@@ -95,7 +95,7 @@ function initMacUpdater(): void {
   autoUpdater.on('update-downloaded', (_event, _releaseNotes, releaseName) => {
     const version = releaseName ? releaseName.replace(/^v/, '') : null;
     updaterLog.info('update downloaded', { version });
-    promptRestart(version);
+    promptRestart(version, () => autoUpdater.quitAndInstall());
   });
 
   const check = () => checkForMacUpdate();
@@ -107,6 +107,9 @@ function initMacUpdater(): void {
 let lastNotifiedVersion: string | null = null;
 
 export async function checkForLinuxUpdate(mainWindow: BrowserWindow): Promise<void> {
+  const install = findInstall(app.getAppPath());
+  if (install) return updateManagedInstall(install);
+
   const release = await fetchLatestRelease();
   if (!release) return;
 
@@ -117,6 +120,54 @@ export async function checkForLinuxUpdate(mainWindow: BrowserWindow): Promise<vo
     typedPush(mainWindow, 'update-available', { version: release.version, url: release.url });
     updaterLog.info('update available', { current: currentVersion, latest: release.version });
   }
+}
+
+let pendingRelaunch: (() => void) | null = null;
+
+/**
+ * Relaunches once the app really quits. `app.relaunch` cannot be taken back, so
+ * calling it before the quit prompt is answered would reopen the app after some
+ * later quit; main calls `cancelRelaunch` when that prompt is cancelled.
+ */
+function quitAndRelaunch(execPath: string): void {
+  cancelRelaunch();
+  pendingRelaunch = () => app.relaunch({ execPath, args: process.argv.slice(1) });
+  app.once('will-quit', pendingRelaunch);
+  app.quit();
+}
+
+export function cancelRelaunch(): void {
+  if (pendingRelaunch) app.removeListener('will-quit', pendingRelaunch);
+  pendingRelaunch = null;
+}
+
+/**
+ * Installs the latest release beside the running one and offers to relaunch
+ * into it. The install script may already have installed it, in which
+ * case there is only the relaunch to offer.
+ */
+async function updateManagedInstall(install: ManagedInstall): Promise<void> {
+  const running = app.getVersion();
+  const installed = installedVersion(install.root);
+  let ready = installed && semverGt(installed, running) ? installed : null;
+
+  const release = await fetchLatestRelease();
+  if (release && semverGt(release.version, ready ?? running) && release.version !== requestedVersion) {
+    requestedVersion = release.version;
+    try {
+      updaterLog.info('installing update', { current: running, latest: release.version });
+      await applyUpdate(install, release.version, releaseSource);
+      ready = release.version;
+    } catch (error) {
+      requestedVersion = null;
+      updaterLog.warn('update failed', { version: release.version, error: describeError(error) });
+    }
+  }
+
+  if (!ready || ready === lastNotifiedVersion) return;
+  lastNotifiedVersion = ready;
+  const exe = path.join(install.root, 'current', path.basename(process.execPath));
+  promptRestart(ready, () => quitAndRelaunch(exe));
 }
 
 function initLinuxUpdater(mainWindow: BrowserWindow): void {
@@ -142,7 +193,7 @@ export async function checkWhatsNew(mainWindow: BrowserWindow): Promise<void> {
     // Only show when the version actually increased (not a downgrade)
     if (!semverGt(currentVersion, lastSeen)) return;
 
-    const response = await net.fetch(`https://api.github.com/repos/${REPO}/releases/tags/v${currentVersion}`, {
+    const response = await net.fetch(`${GITHUB_RELEASES.api}/releases/tags/v${currentVersion}`, {
       headers: { Accept: 'application/vnd.github.v3+json' },
     });
 
@@ -159,7 +210,7 @@ export async function checkWhatsNew(mainWindow: BrowserWindow): Promise<void> {
     updaterLog.info('showing whats new', { version: currentVersion });
   } catch (error) {
     updaterLog.warn('whats new check failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: describeError(error),
     });
   }
 }

@@ -69,7 +69,12 @@ jobs:
           cache: npm
 
       - name: Install dependencies
+        if: matrix.platform != 'linux'
         run: npm ci
+
+      - name: Install dependencies in the oldest-glibc container
+        if: matrix.platform == 'linux'
+        run: scripts/linux-container.sh build npm ci
 
       # Set package.json version from the git tag (after npm ci to avoid lockfile mismatch)
       - name: Set version from tag
@@ -110,6 +115,7 @@ jobs:
 
       # -- Build, smoke test & publish ---------------------------------------
       - name: Build
+        if: matrix.platform != 'linux'
         env:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
@@ -117,6 +123,15 @@ jobs:
           SKIP_SIGN: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
           SKIP_NOTARIZE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
         run: npm run make -- --arch="$BUILD_ARCH"
+
+      - name: Build in the oldest-glibc container
+        if: matrix.platform == 'linux'
+        run: scripts/linux-container.sh build npm run make -- --arch="${{ matrix.arch }}"
+
+      # The .deb, zip and tarball all pack this one directory.
+      - name: Check no Linux binary needs a newer glibc than the target
+        if: matrix.platform == 'linux'
+        run: scripts/check-glibc.sh 2.34 out/ouijit-linux-${{ matrix.arch }}
 
       # Has to stay ahead of Publish, so a build that does not run is never uploaded.
       - name: Smoke test the macOS build
@@ -128,6 +143,11 @@ jobs:
         if: matrix.platform == 'linux'
         timeout-minutes: 10
         run: xvfb-run -a node scripts/smoke-packaged.mjs out/make/zip/linux/${{ matrix.arch }}/ouijit-linux-${{ matrix.arch }}*.zip
+
+      - name: Smoke test the Linux build on the oldest supported glibc
+        if: matrix.platform == 'linux'
+        timeout-minutes: 15
+        run: scripts/linux-container.sh smoke xvfb-run -a node scripts/smoke-packaged.mjs out/make/zip/linux/${{ matrix.arch }}/ouijit-linux-${{ matrix.arch }}*.zip
 
       - name: Publish
         if: github.event_name == 'push'
@@ -155,3 +175,24 @@ jobs:
           security delete-keychain $RUNNER_TEMP/app-signing.keychain-db 2>/dev/null || true
           rm -f $RUNNER_TEMP/build_certificate.p12
           rm -rf ~/private_keys
+
+  # The platform jobs upload in parallel, so the sums are taken once all are in.
+  # The Linux install script and the app's updater refuse a download not listed here.
+  checksums:
+    if: github.event_name == 'push'
+    needs: publish
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish SHA256SUMS
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir "$RUNNER_TEMP/assets" && cd "$RUNNER_TEMP/assets"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY"
+          rm -f SHA256SUMS
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          cat "$RUNNER_TEMP/SHA256SUMS"
+          gh release upload "$TAG" "$RUNNER_TEMP/SHA256SUMS" --repo "$GITHUB_REPOSITORY" --clobber

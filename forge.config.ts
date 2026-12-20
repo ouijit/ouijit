@@ -9,6 +9,7 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { PublisherGitHub } from '@electron-forge/publisher-github';
 import path from 'path';
 import fs from 'fs';
+import { execFileSync } from 'child_process';
 import { resolveSigningIdentity, notarizeAllowingUnstapled, notarizeDMGs } from './forge.dmg';
 
 const dmgSigningIdentity = resolveSigningIdentity();
@@ -179,6 +180,21 @@ const config: ForgeConfig = {
       for (const result of makeResults) {
         if (result.platform !== 'darwin') continue;
         await notarizeDMGs(result.artifacts);
+      }
+
+      // What the Linux install script and the app's updater download: tar is on
+      // every distro, where unzip is missing from minimal Fedora and Arch.
+      // Attached to one result only: the publisher uploads every result's
+      // artifacts, and GitHub rejects a second asset of the same name.
+      const linux = makeResults.find((result) => result.platform === 'linux');
+      if (linux) {
+        const name = `ouijit-linux-${linux.arch}`;
+        const outDir = path.resolve(__dirname, 'out');
+        const tarball = path.join(outDir, 'make', 'tarball', 'linux', linux.arch, `${name}.tar.gz`);
+        fs.mkdirSync(path.dirname(tarball), { recursive: true });
+        execFileSync('tar', ['-czf', tarball, '--owner=0', '--group=0', '-C', outDir, name]);
+        console.log(`Archived ${name}.tar.gz`);
+        linux.artifacts.push(tarball);
       }
 
       return makeResults;

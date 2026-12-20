@@ -19,7 +19,7 @@ import { ProjectRepo } from './db/repos/projectRepo';
 import { TaskRepo } from './db/repos/taskRepo';
 import { HookRepo } from './db/repos/hookRepo';
 import { importAll } from './services/dataImportService';
-import { initUpdater, cleanupUpdater } from './updater';
+import { initUpdater, cancelRelaunch, cleanupUpdater } from './updater';
 import { checkHealth } from './healthCheck';
 import { setGlobalSetting } from './db';
 import { GlobalSettingsRepo } from './db/repos/globalSettingsRepo';
@@ -455,6 +455,8 @@ app.on('before-quit', (e) => {
     if (response === 0) {
       quitConfirmed = true;
       app.quit();
+    } else {
+      cancelRelaunch();
     }
   });
 });
