@@ -4,6 +4,7 @@ import { chatHost } from '../chat/host';
 import { holdsRestart } from '../chat/model';
 import { getOuidDir } from '../paths';
 import { getLogger } from '../logger';
+import { DOWN_GRACE_MS } from '../ptyManager';
 
 const drainLog = getLogger().scope('ouid:drain');
 
@@ -70,21 +71,32 @@ export function rememberLiveChats(): void {
   fs.writeFileSync(liveFile(), JSON.stringify(liveChats()), { mode: 0o600 });
 }
 
+/** When each chat whose agent ended on its own did, as a machine going down ends agents and ouid in no set order. */
+const endedAt = new Map<string, number>();
+
 function liveChats(): LiveChat[] {
+  const now = Date.now();
   return chatHost
     .list()
-    .filter((info) => info.status !== 'exited')
+    .filter((info) => info.status !== 'exited' || now - (endedAt.get(info.id) ?? -Infinity) < DOWN_GRACE_MS)
     .map((info) => ({ id: info.id, midTurn: holdsRestart(info) }));
 }
 
 export function trackLiveChats(): void {
   let known = JSON.stringify(liveChats());
-  chatHost.subscribe((_id, { event }) => {
-    if (event.type !== 'session' || !event.patch.status) return;
+  const update = () => {
     const now = JSON.stringify(liveChats());
     if (now === known) return;
     known = now;
     rememberLiveChats();
+  };
+  chatHost.subscribe((id, { event }) => {
+    if (event.type !== 'session' || !event.patch.status) return;
+    if (event.patch.status === 'exited') {
+      endedAt.set(id, Date.now());
+      setTimeout(update, DOWN_GRACE_MS).unref();
+    } else endedAt.delete(id);
+    update();
   });
 }
 

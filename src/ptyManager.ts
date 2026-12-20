@@ -92,6 +92,14 @@ const SCREEN_SAVE_DELAY = 2000;
 const OSC_133_PREFIX = '\x1b]133;';
 const LAUNCH_FAILURE_LOG_BYTES = 2048;
 
+/**
+ * A logout or shutdown signals every process at once, so a program can end
+ * just before ouid hears it is going down. Whatever ended on its own this
+ * recently is kept to start again, rather than taken as ended by the user.
+ */
+export const DOWN_GRACE_MS = 10_000;
+const ending = new Map<PtyId, { timer: ReturnType<typeof setTimeout>; forget: () => void }>();
+
 type OutputListener = (ptyId: PtyId, data: string) => void;
 const outputListeners = new Set<OutputListener>();
 type ExitListener = (ptyId: PtyId, record: TerminalRecord, status: number) => void;
@@ -398,19 +406,19 @@ function ended(managed: ManagedPty, status: number, exitCode: number): void {
     });
     typedPush('sandbox-launch-failed', { ptyId, provider, exitCode });
   }
-  forget(managed);
-  for (const listener of exitListeners) listener(ptyId, managed.record, status);
-}
-
-function forget(managed: ManagedPty): void {
-  const { ptyId } = managed.record;
   activePtys.delete(ptyId);
   if (managed.screenTimer) clearTimeout(managed.screenTimer);
   managed.link.release();
-  forgetTerminal(ptyId);
   clearHookStatus(ptyId);
   revokeToken(ptyId);
   void dropDecisionsFrom(ptyId);
+  const forget = () => {
+    clearTimeout(ending.get(ptyId)?.timer);
+    ending.delete(ptyId);
+    forgetTerminal(ptyId);
+    for (const listener of exitListeners) listener(ptyId, managed.record, status);
+  };
+  ending.set(ptyId, { timer: setTimeout(forget, DOWN_GRACE_MS).unref(), forget });
 }
 
 /**
@@ -445,6 +453,8 @@ export async function reattachPtys(): Promise<TerminalRecord[]> {
 
 /** ouid is going away and coming back: let go of every holder, leaving its program running. */
 export function detachAllPtys(): void {
+  for (const { timer } of ending.values()) clearTimeout(timer);
+  ending.clear();
   for (const managed of activePtys.values()) {
     if (managed.screenTimer) clearTimeout(managed.screenTimer);
     saveScreen(managed.record.ptyId, managed.outputChunks.join(''));
@@ -456,6 +466,7 @@ export function detachAllPtys(): void {
 
 /** End every terminal at once, holders included. */
 export function endAllPtys(): void {
+  for (const { forget } of [...ending.values()]) forget();
   for (const managed of activePtys.values()) {
     managed.link.removeAllListeners();
     managed.link.signal('SIGKILL');

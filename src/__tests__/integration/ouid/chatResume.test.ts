@@ -98,3 +98,16 @@ describe('chats ouid was running when it stopped', () => {
     expect(wanted).not.toContain('pty-done-follower');
   });
 });
+
+test('a chat whose agent the system ended a moment before ouid stopped comes back too', async () => {
+  await chatHost.start({ id: 'pty-ended-first', agent: 'claude', projectPath: cwd, cwd, eager: true });
+  // A logout or shutdown signals every process at once, so an agent can end before ouid hears it is going.
+  (chatHost as unknown as { sessions: Map<string, HostedSession> }).sessions
+    .get('pty-ended-first')!
+    .emit({ type: 'session', patch: { status: 'exited', statusDetail: 'Claude ended the session' } });
+  rememberLiveChats();
+  chatHost.killAll();
+
+  await recover(Promise.resolve()).all;
+  expect(chatHost.isLive('pty-ended-first')).toBe(true);
+});
