@@ -8,7 +8,8 @@ import { getAutomationRepo, getChatRepo } from '../db';
 import type { AutomationDeliveryRow } from '../db/repos/automationRepo';
 import { getLogger } from '../logger';
 import type { AutomationDefinition } from './definition';
-import { automationDir, notesPath, readDefinition, readNotes, writeNotes } from './folder';
+import { awakeNow, onBeat, onSettled, settled, sleepCount, startAwakeClock } from './awake';
+import { automationDir, listDefinitions, notesPath, readDefinition, readNotes, writeNotes } from './folder';
 import { onAccepted } from './intake';
 import {
   AutomationError,
@@ -32,11 +33,12 @@ interface LiveRun {
   automationId: string;
   sessionId: string;
   trial: boolean;
-  /** The time limit's clock, stopped while the agent waits on the user. */
-  timer: NodeJS.Timeout | null;
   timeLimit: number;
+  /** Awake time left on the limit, as of `since`; `since` is null while the agent waits on the user. */
   left: number;
-  since: number;
+  since: number | null;
+  /** Sleeps seen before it started, so a failure that sleep caused doesn't count. */
+  sleeps: number;
   waiting: boolean;
   finishing: boolean;
   /** A turn has started, so the next idle means it ended. */
@@ -73,16 +75,19 @@ export function waitingRun(id: string): string | null {
 }
 
 function startClock(run: LiveRun): void {
-  run.since = Date.now();
-  run.timer = setTimeout(() => void timeOut(run), run.left);
-  run.timer.unref?.();
+  run.since = awakeNow();
 }
 
 function stopClock(run: LiveRun): void {
-  if (!run.timer) return;
-  clearTimeout(run.timer);
-  run.timer = null;
-  run.left = Math.max(0, run.left - (Date.now() - run.since));
+  if (run.since === null) return;
+  run.left = Math.max(0, run.left - (awakeNow() - run.since));
+  run.since = null;
+}
+
+function checkLimits(): void {
+  for (const run of live.values()) {
+    if (run.since !== null && awakeNow() - run.since >= run.left) void timeOut(run);
+  }
 }
 
 /** Starts listening for deliveries and the runs' sessions; once, in ouid. */
@@ -90,6 +95,9 @@ export function startRunner(): void {
   if (started) return;
   started = true;
   provideLive({ running: isRunning, waiting: waitingRun });
+  startAwakeClock();
+  onBeat(checkLimits);
+  onSettled(() => resumePending(listDefinitions().map((def) => def.id)));
   onAccepted((id) => void next(id));
   chatHost.subscribe((sessionId, { event }) => {
     const run = bySession.get(sessionId);
@@ -108,9 +116,10 @@ function watch(run: LiveRun, patch: Partial<ChatSessionInfo>): void {
     if (waiting) stopClock(run);
     else startClock(run);
     announce();
-  } else if (status === 'idle' && run.turned) void finish(run, endedOutcome(run));
+  } else if (status === 'idle' && run.turned) void finish(run, excused(run, endedOutcome(run)));
   else if (status === 'exited' || status === 'error') {
-    void finish(run, { outcome: 'failed', summary: patch.statusDetail || 'The agent stopped before it finished' });
+    const summary = patch.statusDetail || 'The agent stopped before it finished';
+    void finish(run, excused(run, { outcome: 'failed', summary }));
   }
 }
 
@@ -120,9 +129,11 @@ async function next(id: string): Promise<void> {
   const def = readDefinition(id);
   if (!def) return;
   // Paused, what was already waiting waits for it to be resumed; only Run now and a trial go ahead.
+  // Asleep or in a dark wake, everything else waits for the machine to settle; Run now means someone is there.
+  const awake = settled();
   const pending = getAutomationRepo()
     .pending(id)
-    .filter((d) => def.state === 'active' || d.source === 'manual');
+    .filter((d) => d.source === 'manual' || (def.state === 'active' && awake));
   if (!pending.length) return;
   starting.add(id);
   try {
@@ -179,10 +190,10 @@ async function startRun(def: AutomationDefinition, deliveries: AutomationDeliver
     trial,
     finishing: false,
     turned: false,
-    timer: null,
     timeLimit: def.timeLimit,
     left: def.timeLimit * 60_000,
-    since: Date.now(),
+    since: null,
+    sleeps: sleepCount(),
     waiting: false,
   };
   startClock(run);
@@ -211,7 +222,8 @@ async function startRun(def: AutomationDefinition, deliveries: AutomationDeliver
     await chatHost.prompt(sessionId, { text: preamble(def, deliveries) });
   } catch (error) {
     log.warn('run did not start', { id: def.id, error: String(error) });
-    await finish(run, { outcome: 'failed', summary: error instanceof Error ? error.message : String(error) });
+    const summary = error instanceof Error ? error.message : String(error);
+    await finish(run, excused(run, { outcome: 'failed', summary }));
   }
 }
 
@@ -229,6 +241,12 @@ function endedOutcome(run: LiveRun): Ending {
   if (last?.kind === 'notice') return { outcome: 'failed', summary: last.text.slice(0, 200) };
   const line = last?.kind === 'assistant_message' ? last.text.trim().split('\n')[0] : '';
   return { outcome: 'done', summary: line.replace(/^#+\s*/, '').slice(0, 200) || 'Done' };
+}
+
+/** A run that failed after the machine slept through part of it was cut off, not broken. */
+function excused(run: LiveRun, ending: Ending): Ending {
+  if (ending.outcome !== 'failed' || sleepCount() === run.sleeps) return ending;
+  return { outcome: 'interrupted', summary: `Interrupted by sleep: ${ending.summary}` };
 }
 
 interface Ending {
@@ -254,7 +272,8 @@ async function finish(run: LiveRun, ending: Ending): Promise<void> {
   });
   live.delete(run.automationId);
   bySession.delete(run.sessionId);
-  const failing = run.trial ? null : countFailures(run.automationId, ending.outcome === 'failed', ending.summary);
+  const counts = !run.trial && ending.outcome !== 'interrupted';
+  const failing = counts ? countFailures(run.automationId, ending.outcome === 'failed', ending.summary) : null;
   announce();
   void tellFollower(run, ending, failing);
   void next(run.automationId);

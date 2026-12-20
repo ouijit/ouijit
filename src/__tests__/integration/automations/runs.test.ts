@@ -18,6 +18,9 @@ import { getCliReferencePath } from '../../../cliReferencePath';
 import { _resetCacheForTesting, getAutomationRepo, getChatRepo } from '../../../db';
 import { setAutomationsRoot } from '../../../paths';
 import { deliver } from '../../../automations/intake';
+import { _setClockForTesting, SETTLE_MS } from '../../../automations/awake';
+import { tick } from '../../../automations/scheduler';
+import type { AgentProcess } from '../../../agents';
 import { automationDir, listDefinitions, readNotes, writeNotes } from '../../../automations/folder';
 import { failInterrupted, pruneTranscripts, resumePending, startRunner, stopRun } from '../../../automations/runner';
 import { createAutomation, runsOf, setStoredState, summarize, requireDefinition } from '../../../automations/service';
@@ -194,6 +197,87 @@ describe('a run whose agent asks', () => {
     },
     timeout * 2,
   );
+});
+
+describe('a run the machine sleeps through', () => {
+  test('starts nothing in a dark wake, keeps its time limit to awake time, and is interrupted rather than failed when its agent dies in sleep', async () => {
+    let now = Date.now();
+    const clock = _setClockForTesting(() => now);
+    const awake = (ms: number) => {
+      for (let passed = 0; passed < ms; passed += 5_000) {
+        now += 5_000;
+        clock.beat();
+      }
+    };
+    const sleep = (ms: number) => {
+      now += ms;
+      clock.beat();
+    };
+    // Stops mid-turn, as an agent does when the lid closes under it.
+    const recorded = loadCassette('automation-run-claude');
+    const stalled = { ...recorded, entries: recorded.entries.slice(0, 13) };
+    const spawn = replayingSpawn([stalled, stalled]);
+    const agents: AgentProcess[] = [];
+    chatHost._setOptionsForTesting({
+      spawnProcess: (...args) => {
+        const proc = spawn(...args);
+        agents.push(proc);
+        return proc;
+      },
+    });
+    const def = await createAutomation({
+      name: 'Meza PR sentinel',
+      agent: 'claude',
+      sandbox: 'none',
+      triggers: [{ kind: 'schedule', every: 15 }],
+      instructions: 'Watch the pull requests.',
+      timeLimit: 25,
+    });
+    tick(now);
+
+    // The lid closes; macOS wakes for a few seconds every quarter hour, and a slot comes due in each.
+    for (let wake = 0; wake < 4; wake++) {
+      sleep(16 * 60_000);
+      tick(now);
+      awake(10_000);
+      tick(now);
+    }
+    expect(runsOf(def.id)).toEqual([]);
+    expect(getAutomationRepo().pending(def.id)).toHaveLength(1);
+
+    // Opened, it settles and runs once for everything it missed.
+    awake(SETTLE_MS);
+    const first = await until(latest(def.id), (run) => run?.outcome === 'running' && !!run.sessionId);
+    await until(
+      () => chatHost.snapshot(first.sessionId!)?.info.status,
+      (status) => status === 'running',
+    );
+
+    // Three hours asleep, dark wakes and all, use seconds of its 25 minutes.
+    for (let wake = 0; wake < 12; wake++) {
+      sleep(15 * 60_000);
+      awake(15_000);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(runsOf(def.id)[0]).toMatchObject({ id: first.id, outcome: 'running' });
+
+    // Its agent died while the machine slept: cut off, not broken.
+    agents[0].kill('SIGKILL');
+    const cut = await until(runById(def.id, first.id), (run) => run.outcome !== 'running');
+    expect(cut.outcome).toBe('interrupted');
+    expect(cut.summary).toMatch(/^Interrupted by sleep/);
+    expect(summarize(requireDefinition(def.id))).toMatchObject({ state: 'active', failingUnseen: false });
+    expect(getAutomationRepo().state(def.id).failures).toBe(0);
+
+    // Twenty-five awake minutes are still a failure.
+    awake(SETTLE_MS);
+    deliver(requireDefinition(def.id), { source: 'cli', key: 'now', words: 'CLI' });
+    const second = await until(latest(def.id), (run) => run?.id !== first.id && !!run?.sessionId);
+    awake(25 * 60_000);
+    const stopped = await until(runById(def.id, second.id), (run) => run.outcome !== 'running');
+    expect(stopped).toMatchObject({ outcome: 'failed', summary: 'Stopped after 25 minutes' });
+    expect(summarize(requireDefinition(def.id)).state).toBe('degraded');
+  }, 30_000);
 });
 
 describe('a run that fails', () => {

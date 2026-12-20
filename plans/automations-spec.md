@@ -126,18 +126,23 @@ kept command has run ("Running since Dec 17").
 - **Where it starts.** A project's automation starts in the project's folder (no worktree). A standalone
   one starts in its own folder (`~/Ouijit/automations/<name>/`) unless you pick another, such as the
   machine's home.
-- **Time limit** 15 minutes by default (editable). Past it the run is stopped and counts as failed. Time
-  spent waiting on you (below) doesn't count.
+- **Time limit** 15 minutes by default (editable). Past it the run is stopped and counts as failed. Only
+  awake time counts: not time spent waiting on you (below), and not time the machine sleeps.
+- **Not while asleep.** No run starts while the machine sleeps or in a dark wake (the few seconds macOS
+  wakes a closed laptop for maintenance); what came due waits until it has been awake 90 seconds, then
+  runs once, as a missed schedule does. Run now goes ahead. A run whose agent fails after the machine slept
+  through part of it ends Interrupted, which never counts toward Degraded or Failed.
 - **Waiting on you.** A run whose agent asks for an approval or a question waits for you as any chat
   waiting on an approval does: the automation lists in Inbox as needing an answer, its row is bold, its
   page says the run is waiting on you, and you answer in the run's transcript. The run then carries on.
   Runs get no permission mode of their own; the agent asks or doesn't by the user's own settings.
-- **How it ends.** Done or Failed; while it waits on an approval it is Waiting on you (above).
+- **How it ends.** Done or Failed, or Interrupted by sleep (above); while it waits on an approval it is Waiting on you (above).
 
 | Ends as | Shown as | Goes to |
 | --- | --- | --- |
 | Done | The first line of its final message | History only |
 | Failed | "gh isn’t logged in" with the failed mark | History; Inbox on entering Degraded or Failed |
+| Interrupted | "Interrupted by sleep: …", tertiary | History only |
 
   Failed is only a crash, a timeout or an error, including one that kept it from starting. There is no
   report command: what a run found reaches you the way its instructions say.

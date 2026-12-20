@@ -21,6 +21,7 @@ const TONE: Record<RunOutcome, string> = {
   done: 'text-text-secondary',
   failed: 'text-text-secondary',
   running: 'text-text-secondary',
+  interrupted: 'text-text-tertiary',
 };
 
 const DELIVERED: Record<DeliveryStatus, string> = {

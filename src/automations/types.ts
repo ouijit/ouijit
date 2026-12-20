@@ -2,7 +2,7 @@ import type { ChatAgentId } from '../agents/model';
 import type { SandboxProviderId } from '../sandbox/types';
 import type { AutomationSandbox, Trigger } from './definition';
 
-export type RunOutcome = 'running' | 'done' | 'failed';
+export type RunOutcome = 'running' | 'done' | 'failed' | 'interrupted';
 export type DeliverySource = 'schedule' | 'event' | 'cli' | 'url' | 'manual';
 export type DeliveryStatus = 'accepted' | 'duplicate' | 'capped' | 'refused' | 'paused' | 'skipped';
 

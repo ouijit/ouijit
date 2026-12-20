@@ -169,7 +169,7 @@ export class AutomationRepo {
     return this.db
       .prepare(
         `SELECT id, session_id FROM automation_runs WHERE session_id IS NOT NULL AND ended_at IS NOT NULL
-           AND ((outcome = 'done' AND ended_at < ?) OR ended_at < ?)`,
+           AND ((outcome IN ('done', 'interrupted') AND ended_at < ?) OR ended_at < ?)`,
       )
       .all(doneBefore, before) as { id: string; session_id: string }[];
   }
