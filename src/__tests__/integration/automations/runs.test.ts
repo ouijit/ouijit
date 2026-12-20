@@ -26,6 +26,7 @@ import { endInterrupted, pruneTranscripts, resumePending, startRunner, stopRun }
 import {
   createAutomation,
   deleteAutomation,
+  editAutomation,
   runsOf,
   seeAutomation,
   setStoredState,
@@ -331,6 +332,84 @@ describe('a run the machine sleeps through', () => {
   }, 30_000);
 });
 
+describe('a run with a command', () => {
+  test('alone runs with no agent: Done on exit 0 with its last line, Failed on a non-zero exit or the time limit, its output kept', async () => {
+    let now = Date.now();
+    const clock = _setClockForTesting(() => now);
+    const def = await createAutomation({
+      name: 'Disk space',
+      sandbox: 'none',
+      triggers: [{ kind: 'endpoint' }],
+      command: 'echo "woke by $OUIJIT_WOKE"; echo "payload $OUIJIT_PAYLOAD"; echo "42% used, 9G free"',
+    });
+    const ended = (key: string) => until(latest(def.id), (run) => run?.wokeKey === key && run.outcome !== 'running');
+
+    deliver(def, { source: 'cli', key: 'one', words: 'CLI', payload: '{"disk":"/"}' });
+    expect(await ended('one')).toMatchObject({
+      outcome: 'done',
+      summary: '42% used, 9G free',
+      sessionId: null,
+      exitCode: 0,
+      output: 'woke by CLI\npayload {"disk":"/"}\n42% used, 9G free\n',
+    });
+
+    await editAutomation(def.id, { command: 'echo "/ is 93% full" >&2; exit 3' });
+    deliver(requireDefinition(def.id), { source: 'cli', key: 'two', words: 'CLI' });
+    expect(await ended('two')).toMatchObject({ outcome: 'failed', summary: 'Exited 3: / is 93% full', exitCode: 3 });
+    expect(summarize(requireDefinition(def.id))).toMatchObject({ state: 'degraded', needsYou: true });
+
+    // The time limit is awake time, and stops what the command started.
+    const marker = path.join(root, 'still-running');
+    await editAutomation(def.id, { command: `sleep 30; touch ${marker}`, timeLimit: 1 });
+    deliver(requireDefinition(def.id), { source: 'cli', key: 'three', words: 'CLI' });
+    await until(latest(def.id), (run) => run?.wokeKey === 'three');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    for (let passed = 0; passed <= 60_000; passed += 5_000) {
+      now += 5_000;
+      clock.beat();
+    }
+    expect(await ended('three')).toMatchObject({ outcome: 'failed', summary: 'Stopped after 1 minutes' });
+    expect(fs.existsSync(marker)).toBe(false);
+
+    await expect(editAutomation(def.id, { command: '' })).rejects.toThrow('a command, instructions, or both');
+  }, 30_000);
+
+  test.skipIf(!recording && !fs.existsSync(cassettePath('automation-run-claude')))(
+    'with instructions wakes the agent only on output, which it is given; exit 0 with no output is Done, a non-zero exit Failed',
+    async () => {
+      await playCassette('claude', 'automation-run-claude');
+      const def = await createAutomation({
+        name: 'Fix red main',
+        agent: 'claude',
+        sandbox: 'none',
+        triggers: [{ kind: 'endpoint' }],
+        command: 'true',
+        instructions:
+          'This is a test of the run itself. Do not run any commands or tools: reply with only the word ok, then end your turn.',
+      });
+      const ended = (key: string) => until(latest(def.id), (run) => run?.wokeKey === key && run.outcome !== 'running');
+
+      deliver(def, { source: 'cli', key: 'quiet', words: 'CLI' });
+      expect(await ended('quiet')).toMatchObject({ outcome: 'done', summary: 'Nothing to do', sessionId: null });
+
+      await editAutomation(def.id, { command: 'echo "gh: not logged in" >&2; exit 1' });
+      deliver(requireDefinition(def.id), { source: 'cli', key: 'broken', words: 'CLI' });
+      expect(await ended('broken')).toMatchObject({ outcome: 'failed', summary: 'Exited 1: gh: not logged in' });
+
+      await editAutomation(def.id, { command: `echo '{"databaseId":4471}'` });
+      deliver(requireDefinition(def.id), { source: 'cli', key: 'red', words: 'CLI' });
+      const woke = await ended('red');
+      expect(woke).toMatchObject({ outcome: 'done', summary: 'ok', exitCode: 0 });
+      const [first] = chatHost
+        .snapshot(woke.sessionId!)!
+        .nodes.filter((n): n is UserMessageNode => n.kind === 'user_message');
+      expect(first.text).toContain('What its command printed:\n<output>\n{"databaseId":4471}\n</output>');
+      expect(summarize(requireDefinition(def.id)).state).toBe('active');
+    },
+    timeout * 2,
+  );
+});
+
 describe('a run that fails', () => {
   test('counts toward Degraded, and the third in a row pauses it as Failed; a trial changes neither, nor keeps its notes', async () => {
     process.env.PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-no-agents-'));
@@ -427,6 +506,8 @@ describe('ouid starting again', () => {
           summary: null,
           notes_before: '',
           notes_after: null,
+          output: null,
+          exit_code: null,
         });
       };
       run('old-failed', 'failed', 91);

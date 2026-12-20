@@ -18,6 +18,14 @@ export interface Run {
   summary: string;
   /** Needs you and not yet opened: bold, as an unread row. */
   unread?: boolean;
+  /**
+   * A run with no agent: `command` ran the command alone (its line is the output's last line);
+   * `check` ran the command first and it printed nothing, so no agent woke.
+   */
+  kind?: 'command' | 'check';
+  /** What the command printed, its tail as kept; and how it exited. */
+  output?: string[];
+  exit?: number;
 }
 
 export type Trigger =
@@ -70,6 +78,8 @@ export interface Automation {
   /** The page's status line, in a sentence. */
   sentence: string;
   instructions: string;
+  /** Run first: alone it is the whole run; with instructions the agent wakes only on output. */
+  command?: string;
   notes: string;
   runs: Run[];
 }
@@ -458,7 +468,95 @@ const REVIEWS: Automation = {
 };
 
 /** In the Chat flow's first step the PR automation is still a draft, so it isn't listed yet. */
+const DISK_CMD = `df -h / | awk 'NR==2 { print $5 " used, " $4 " free" }'; [ $(df --output=pcent / | tail -1 | tr -dc 0-9) -lt 90 ]`;
+const disk = (id: string, at: string, used: number, free: string): Run => ({
+  id,
+  at,
+  woke: 'Schedule',
+  outcome: used < 90 ? 'done' : 'failed',
+  kind: 'command',
+  summary: `${used}% used, ${free} free`,
+  output: [`${used}% used, ${free} free`],
+  exit: used < 90 ? 0 : 1,
+});
+
+/** Command only: no agent, no instructions. */
+const DISK: Automation = {
+  id: 'a-disk',
+  slug: 'disk-space',
+  title: 'Disk space',
+  project: null,
+  machine: 'night-shift',
+  startIn: '~',
+  agent: 'None',
+  sandbox: 'Host',
+  triggers: [{ kind: 'schedule', every: 'hour', next: 'Next at 11:00' }],
+  state: 'degraded',
+  next: '5m',
+  last: '10:00',
+  sentence: 'The last run failed: exited 1. Next run in 5m.',
+  command: DISK_CMD,
+  instructions: '',
+  notes: '',
+  runs: [
+    disk('d1000', '10:00', 91, '9.1G'),
+    disk('d0900', '9:00', 88, '12G'),
+    disk('d0800', '8:00', 87, '13G'),
+    disk('d0700', '7:00', 87, '13G'),
+  ],
+};
+
+const CHECK_CMD = `gh run list --branch main --status failure --limit 1 --json databaseId,headSha,displayTitle --jq '.[]'`;
+const quiet = (id: string, at: string): Run => ({
+  id,
+  at,
+  woke: 'Schedule',
+  outcome: 'done',
+  kind: 'check',
+  summary: 'Nothing to do',
+  output: [],
+  exit: 0,
+});
+
+/** Both: the command checks, and the agent wakes only when it prints something. */
+const CI_CHECK: Automation = {
+  id: 'a-cicheck',
+  slug: 'fix-red-main',
+  title: 'Fix red main',
+  project: 'ouijit',
+  machine: 'This Mac',
+  startIn: '~/Ouijit/projects/ouijit',
+  agent: 'Codex',
+  sandbox: 'Sandbox',
+  triggers: [{ kind: 'schedule', every: '5 minutes', next: 'Next at 10:55' }],
+  state: 'active',
+  next: '2m',
+  last: '10:50',
+  sentence: 'Next run in 2m. Last run 10:50.',
+  command: CHECK_CMD,
+  instructions:
+    'The command printed main’s latest failed CI run. Find the commit that broke it, and make a to-do card naming the failing test and the likely cause. If there’s a card for it already, leave it.',
+  notes: 'Card T-702 made for resume.test.ts at 10:15.',
+  runs: [
+    quiet('c1050', '10:50'),
+    quiet('c1045', '10:45'),
+    quiet('c1040', '10:40'),
+    {
+      id: 'c1015',
+      at: '10:15',
+      woke: 'Schedule',
+      outcome: 'done',
+      summary: 'Made T-702: resume.test.ts fails since 9e07b1',
+      output: ['{"databaseId":4471,"displayTitle":"Resume tasks in parallel","headSha":"9e07b1c"}'],
+      exit: 0,
+    },
+    quiet('c1010', '10:10'),
+  ],
+};
+
 export const AUTOMATIONS: Automation[] = [
+  DISK,
+  CI_CHECK,
   ...(PART === 'chat' && STEP === 'draft' ? [] : [PR]),
   CI,
   BRIEF,

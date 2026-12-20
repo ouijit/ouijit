@@ -27,6 +27,7 @@ function input(body: Body): AutomationInput {
   return {
     ...(text('name') !== undefined && { name: text('name') }),
     ...(text('instructions') !== undefined && { instructions: text('instructions') }),
+    ...('command' in body && { command: (body.command as string | null) ?? null }),
     ...(Array.isArray(body.triggers) && { triggers: body.triggers as Trigger[] }),
     ...('project' in body && { project: (body.project as string | null) || null }),
     ...('startIn' in body && { startIn: (body.startIn as string | null) || null }),

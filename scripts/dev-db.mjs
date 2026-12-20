@@ -269,7 +269,10 @@ async function seed() {
       ['state', 'active'],
       ['cap', 30],
       ['time-limit', 15],
-    ].map(([key, value]) => `${key}: ${JSON.stringify(value)}`);
+      ['run', automation.command],
+    ]
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => `${key}: ${JSON.stringify(value)}`);
     writeFileSync(join(dir, 'automation.md'), `---\n${frontmatter.join('\n')}\n---\n\n${automation.instructions}\n`);
     writeFileSync(join(dir, 'notes.md'), `${automation.notes}\n`);
     for (const [index, run] of automation.runs.entries()) {
@@ -279,7 +282,7 @@ async function seed() {
       const endedAt = startedAt + run.seconds * 1000;
       const key = run.woke.key ?? `${run.woke.source}:${randomUUID()}`;
       sql.push(
-        `INSERT INTO automation_runs (id, automation_id, session_id, trial, started_at, ended_at, outcome, summary, notes_before, notes_after) VALUES ('${runId}', '${automation.id}', ${nullable(sessionId)}, 0, ${startedAt}, ${endedAt}, '${run.outcome}', '${esc(run.summary)}', NULL, NULL);`,
+        `INSERT INTO automation_runs (id, automation_id, session_id, trial, started_at, ended_at, outcome, summary, notes_before, notes_after, output, exit_code) VALUES ('${runId}', '${automation.id}', ${nullable(sessionId)}, 0, ${startedAt}, ${endedAt}, '${run.outcome}', '${esc(run.summary)}', NULL, NULL, ${run.output === undefined ? 'NULL' : `'${esc(run.output)}'`}, ${run.exitCode ?? 'NULL'});`,
         `INSERT INTO automation_deliveries (automation_id, at, source, key, words, payload, status, run_id) VALUES ('${automation.id}', ${startedAt}, '${run.woke.source}', '${esc(key)}', '${esc(run.woke.words)}', NULL, 'accepted', '${runId}');`,
       );
       if (!sessionId) continue;

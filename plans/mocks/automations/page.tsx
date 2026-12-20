@@ -48,6 +48,7 @@ function Woke({ run }: { run: Run }) {
 /** Mock durations, steady per run: failures are quick, quiet runs short, reported ones longer. */
 function took(run: Run): string {
   const n = [...run.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 997, 7);
+  if (run.kind) return `${(0.3 + (n % 12) / 10).toFixed(1)}s`;
   if (run.outcome === 'failed') return `${4 + (n % 6)}s`;
   if (run.outcome === 'nothing' || run.outcome === 'done') return `${20 + (n % 40)}s`;
   return `${1 + (n % 4)}m ${String(n % 60).padStart(2, '0')}s`;
@@ -65,7 +66,10 @@ function RunRow({ run }: { run: Run }) {
       <Woke run={run} />
       <span className="flex-1 min-w-0 flex items-center gap-1.5">
         {run.outcome === 'failed' && <Icon name="warning-circle" className="w-3.5 h-3.5 shrink-0 text-text-tertiary" />}
-        <FadeLine className={`flex-1 ${TONE[run.outcome]}`} style={run.unread ? { fontWeight: 600 } : undefined}>
+        <FadeLine
+          className={`flex-1 ${run.kind === 'check' ? 'text-text-tertiary' : TONE[run.outcome]} ${run.kind === 'command' ? 'font-mono text-[12px]' : ''}`}
+          style={run.unread ? { fontWeight: 600 } : undefined}
+        >
           {run.summary}
         </FadeLine>
       </span>
@@ -191,11 +195,20 @@ export function AutomationPage({ a }: { a: Automation }) {
           </div>
         </Part>
         {a.deliveries && <Deliveries a={a} />}
-        <Part title="Instructions">
-          <div className={PANEL}>
-            <p className="px-4 py-3 text-sm leading-relaxed text-text-primary">{a.instructions}</p>
-          </div>
-        </Part>
+        {a.command && (
+          <Part title="Command" description={a.instructions ? 'Runs first. The agent wakes only when it prints something.' : undefined}>
+            <div className={PANEL}>
+              <p className="px-4 py-3 font-mono text-[12px] leading-relaxed text-text-primary break-all">{a.command}</p>
+            </div>
+          </Part>
+        )}
+        {a.instructions && (
+          <Part title="Instructions">
+            <div className={PANEL}>
+              <p className="px-4 py-3 text-sm leading-relaxed text-text-primary">{a.instructions}</p>
+            </div>
+          </Part>
+        )}
         <Triggers a={a} />
         <Part title="Where it runs">
           <div className={PANEL}>
@@ -203,14 +216,16 @@ export function AutomationPage({ a }: { a: Automation }) {
             <Field label="Machine">{a.machine}</Field>
             {!a.project && <Field label="Starts in">{a.startIn}</Field>}
             <Field label="Runs in">{a.sandbox}</Field>
-            <Field label="Agent">{a.agent}</Field>
+            {a.instructions && <Field label="Agent">{a.agent}</Field>}
           </div>
         </Part>
-        <Part title="Notes" description="Kept between runs.">
-          <div className={PANEL}>
-            <p className="px-4 py-3 text-sm leading-relaxed text-text-secondary">{a.notes}</p>
-          </div>
-        </Part>
+        {a.instructions && (
+          <Part title="Notes" description="Kept between runs.">
+            <div className={PANEL}>
+              <p className="px-4 py-3 text-sm leading-relaxed text-text-secondary">{a.notes}</p>
+            </div>
+          </Part>
+        )}
       </div>
     </div>
   );
@@ -321,7 +336,53 @@ export function runOf(a: Automation): Run | undefined {
 }
 
 /** A run opens read-only, as a chat's transcript: what woke it, the work folded to lines, then its reply. */
+TRANSCRIPTS.c1015 = {
+  wake: 'Schedule · every 5 minutes',
+  work: [READ_NOTES, 'Ran gh run view 4471 --log-failed', 'Ran git log 9e07b1 -1 --stat', 'Ran ouijit task create', 'Rewrote its notes'],
+  reply:
+    'Made T-702: resume.test.ts fails since 9e07b1, “Resume tasks in parallel”. It expects tasks back in board order, and they now come back in the order they finish.',
+};
+
+/** What the command printed, as a terminal would: the command, its output's tail, how it exited. */
+function CommandOutput({ a, run }: { a: Automation; run: Run }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="rounded-[10px] bg-ink/[0.04] px-3 py-2 font-mono text-[12px] leading-relaxed">
+        <div className="text-text-tertiary break-all">$ {a.command}</div>
+        {run.output!.map((line, i) => (
+          <div key={i} className="text-text-primary break-all">
+            {line}
+          </div>
+        ))}
+      </div>
+      <div className="text-[12px] text-text-tertiary">
+        {run.exit === 0 ? 'Exited 0' : `Exited ${run.exit}`} in {took(run)}
+        {run.kind === 'check' && ', with no output: nothing for the agent to do'}
+        {!run.kind && ', and its output went to the agent'}
+      </div>
+    </div>
+  );
+}
+
 export function RunTranscript({ run }: { run: Run }) {
+  const a = AUTOMATIONS.find((x) => x.runs.includes(run));
+  if (a?.command && run.output) {
+    const agentSaid = !run.kind ? (TRANSCRIPTS[run.id] ?? fallback(run)) : null;
+    return (
+      <div className="h-full overflow-y-auto">
+        <div className="mx-auto max-w-[52rem] min-w-0 px-6 pt-10 pb-12 flex flex-col gap-3">
+          <div className="text-[13px] text-text-tertiary">{agentSaid?.wake ?? run.woke}</div>
+          <CommandOutput a={a} run={run} />
+          {agentSaid && (
+            <>
+              <WorkLines lines={agentSaid.work} />
+              <p className="text-sm leading-relaxed text-text-primary">{agentSaid.reply}</p>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
   const said = TRANSCRIPTS[run.id] ?? fallback(run);
   return (
     <div className="h-full overflow-y-auto">

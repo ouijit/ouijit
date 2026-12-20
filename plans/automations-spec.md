@@ -8,8 +8,9 @@ there, so they don't exist before it ships, and there's no mode that runs them i
 
 ## 1. What an automation is
 
-Standing instructions, one or more triggers, a place to run, and notes kept between runs. Each trigger
-event wakes a short, fresh run of an agent, which reads its notes, does the work and rewrites its notes.
+A command, standing instructions, or both; one or more triggers, a place to run, and notes kept between
+runs. Each trigger event wakes a short, fresh run. With instructions, an agent reads its notes, does the
+work and rewrites its notes. A command alone runs with no agent at all (section 3).
 Delivering what it produces is the instructions' job, with what already exists: a task card, a PR or
 Linear draft, a pull request, `ouijit chat send` to Chat, an outside tool. Ouijit adds no delivery of its
 own.
@@ -17,12 +18,12 @@ own.
 | Part | Decision |
 | --- | --- |
 | Name | **Automation**, plural Automations (the name Cursor, Devin, Factory, Copilot, Linear and CodeRabbit use) |
-| Instructions | Plain prose, as written to an agent |
+| What it does | A command, instructions (plain prose, as written to an agent), or both; at least one |
 | Triggers | Any number of schedules and Ouijit events, and at most one endpoint (section 2) |
 | Belongs to | A project, or nothing: it stands on its own, as a main chat does (below) |
-| Where | A machine, a folder to start in, a sandbox, an agent: claude, codex, pi or opencode |
+| Where | A machine, a folder to start in, a sandbox, and with instructions an agent: claude, codex, pi or opencode |
 | Notes | One Markdown file Ouijit owns and hands to every run (section 5) |
-| Runs | One at a time per automation; each a fresh session with its own transcript |
+| Runs | One at a time per automation; each with its own record: a command's output, an agent's transcript, or both |
 
 Ouijit owns the loop, the schedule and the notes. Today's way (a `/loop` in a chat) keeps all three inside
 one agent's context, so nothing outside it can see whether it's alive, and its notes die with the session.
@@ -38,9 +39,9 @@ standalone; "Review meza PRs" belongs to meza. Moving one into or out of a proje
 
 One folder per automation on the machine that runs it, as Factory does, beside the projects folder:
 `~/Ouijit/automations/<name>/` holding `automation.md` (frontmatter for name, project if any, machine,
-start folder, triggers, agent, sandbox, state; the body is the instructions) and `notes.md`. Runs live in
-ouid's database as
-chat sessions with a new role, `automation`, so a transcript renders as any chat does. The folder is the
+start folder, triggers, command, agent, sandbox, state; the body is the instructions) and `notes.md`. Runs
+live in ouid's database. An agent's part is a chat session with a new role, `automation`, so its transcript
+renders as any chat does; a command's output is kept with the run, its last 64 KB. The folder is the
 automation's identity: copying it to another machine copies the automation.
 
 Not in the repo: an automation belongs to the person, and often to a machine (night-shift), not to the
@@ -120,7 +121,15 @@ kept command has run ("Running since Dec 17").
 - **One at a time.** Deliveries accepted during a run wait in the pending list (section 2) and wake the
   next run together; its "woke" names the first and counts the rest ("#418 asked for your review +1"). A
   schedule tick during a run is folded in the same way, never queued twice.
-- **Fresh each time.** A new agent session per run, with a preamble Ouijit writes: what woke it (each event's details, and any payload as untrusted data), where its notes are,
+- **Command first.** With a command, each run starts by running it with `sh -c`, in the place below, in
+  the same sandbox, with any payload in `OUIJIT_PAYLOAD` and what woke it in `OUIJIT_WOKE`.
+  - Command only: Done on exit 0, its line the last line of output; Failed on a non-zero exit or the time
+    limit.
+  - Both: a non-zero exit is Failed and no agent wakes. Exit 0 with nothing on stdout is Done, "Nothing to
+    do", and no agent wakes. Exit 0 with output wakes the agent, its preamble holding the output as
+    untrusted data, and the run ends as the agent's does. The time limit covers the command and the agent
+    together.
+- **Fresh each time.** With instructions, a new agent session per run, with a preamble Ouijit writes: what woke it (each event's details, and any payload as untrusted data), where its notes are,
   that Ouijit doesn't deliver its results (it does with them what its instructions say), and that the
   notes are its memory. Then the instructions.
 - **Where it starts.** A project's automation starts in the project's folder (no worktree). A standalone
@@ -142,11 +151,12 @@ kept command has run ("Running since Dec 17").
 
 | Ends as | Shown as | Goes to |
 | --- | --- | --- |
-| Done | The first line of its final message | History only |
+| Done | The first line of the agent's final message; with no agent, the last line of the command's output, or "Nothing to do" when a check found nothing | History only |
 | Failed | "gh isn’t logged in" with the failed mark | History; Inbox on entering Degraded or Failed |
 | Interrupted | "Interrupted by sleep: …" or "Ouijit stopped during the run", tertiary | History only |
 
-  Failed is only a crash, a timeout or an error, including one that kept it from starting. There is no
+  Failed is only a crash, a timeout, an error or a command's non-zero exit, including one that kept it
+  from starting. There is no
   report command: what a run found reaches you the way its instructions say.
 - **Duration.** Each run's row shows how long it took. There's no cost or token count, as Chat has no
   limits or budget.
@@ -229,7 +239,8 @@ and Create. A project's menu has New automation too, with the project set.
 **CLI** (all JSON, as today; `--paused` creates without starting):
 
 ```
-ouijit automation create "<name>" --instructions - [--every 5m | --at "7:00" | --cron "<expr>"]...
+ouijit automation create "<name>" [--instructions -] [--run '<cmd>']   # at least one; --run "" on edit removes it
+                         [--every 5m | --at "7:00" | --cron "<expr>"]...
                          [--on <event> [--in <project>] [--to <column>] [--change <change>] [--mine]]...
                          [--endpoint [--url [--listen machine|tailnet]] [--keep-running "<cmd>"]]
                          [--project <path>]            # omitted: standalone
@@ -257,7 +268,8 @@ active automation on its own.
 
 ## 8. Permissions and sandbox
 
-A run is an ordinary agent session, as a task's or a chat's is, and has no rules of its own. It runs on
+A run is an ordinary agent session, as a task's or a chat's is, and has no rules of its own; its command
+is an ordinary command in that same place. It runs on
 the host or in a sandbox by the same default as everything else: the project's sandbox default
 (`ouijit settings sandbox --default`), or for a standalone one the default Chat and new terminals use;
 `--sandbox` overrides it per automation. It creates to-dos, stages drafts, messages chats

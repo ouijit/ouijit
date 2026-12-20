@@ -37,7 +37,9 @@ export function timeWords(a: AutomationSummary, now = Date.now()): string | null
 
 export function took(run: RunView): string {
   if (run.endedAt === null) return '';
-  const seconds = Math.max(1, Math.round((run.endedAt - run.startedAt) / 1000));
+  const ms = run.endedAt - run.startedAt;
+  if (ms < 10_000) return `${(Math.max(100, ms) / 1000).toFixed(1)}s`;
+  const seconds = Math.round(ms / 1000);
   if (seconds < 60) return `${seconds}s`;
   return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
 }

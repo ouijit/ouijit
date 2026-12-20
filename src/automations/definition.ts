@@ -60,6 +60,9 @@ export interface AutomationDefinition {
   cap: number;
   /** Minutes a run may take before it is stopped and counts as failed. */
   timeLimit: number;
+  /** Run first, with `sh -c`: alone it is the whole run; with instructions the agent wakes only on its output. */
+  command?: string;
+  /** Empty for a command alone. */
   instructions: string;
 }
 

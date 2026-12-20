@@ -26,7 +26,8 @@ function useWhere(a: AutomationView): string {
   const machines = useMachineStore((s) => s.machines);
   const place = project ? project.name : tildePath(a.startIn, machines);
   const sandbox = `${SANDBOX_LABELS[a.runsIn]}${a.sandbox === 'default' ? ' (the default)' : ''}`;
-  return `${place} on ${machineNameOf(a.folder, machines)}, with ${CHAT_AGENT_LABELS[a.agent]}, in ${sandbox}`;
+  const agent = a.instructions ? `, with ${CHAT_AGENT_LABELS[a.agent]}` : '';
+  return `${place} on ${machineNameOf(a.folder, machines)}${agent}, in ${sandbox}`;
 }
 
 export function AutomationDraftCard({ folder }: { folder: string }) {
@@ -85,9 +86,16 @@ function Draft({ view }: { view: AutomationView }) {
         </>
       }
     >
-      <Row label="Instructions">
-        <span className="whitespace-pre-wrap break-words">{view.instructions}</span>
-      </Row>
+      {view.command && (
+        <Row label="Command">
+          <span className="font-mono text-[12px] whitespace-pre-wrap break-all">{view.command}</span>
+        </Row>
+      )}
+      {view.instructions && (
+        <Row label="Instructions">
+          <span className="whitespace-pre-wrap break-words">{view.instructions}</span>
+        </Row>
+      )}
       <Row label="Triggers">{view.triggers.map((t) => t.words).join(', ') || 'Run now only'}</Row>
       <Row label="Where">{where}</Row>
       <Row label="Trial run">

@@ -12,7 +12,7 @@
  */
 const q = new URLSearchParams(location.search);
 
-export type Part = 'row' | 'view' | 'machines' | 'page' | 'inbox' | 'chat';
+export type Part = 'row' | 'view' | 'machines' | 'page' | 'inbox' | 'chat' | 'sheet';
 export type AutoState = 'active' | 'running' | 'paused' | 'degraded' | 'failed';
 
 const pick = <T extends string>(key: string, options: readonly T[], fallback: T): T => {
@@ -20,7 +20,7 @@ const pick = <T extends string>(key: string, options: readonly T[], fallback: T)
   return options.includes(v) ? v : fallback;
 };
 
-export const PART: Part = pick('part', ['row', 'view', 'machines', 'page', 'inbox', 'chat'] as const, 'row');
+export const PART: Part = pick('part', ['row', 'view', 'machines', 'page', 'inbox', 'chat', 'sheet'] as const, 'row');
 export const STATE: AutoState = pick(
   'state',
   ['active', 'running', 'paused', 'degraded', 'failed'] as const,
@@ -28,6 +28,7 @@ export const STATE: AutoState = pick(
 );
 export const STEP: 'draft' | 'created' = pick('step', ['draft', 'created'] as const, 'draft');
 export const RUN: string | null = q.get('run');
+export const SHEET: 'empty' | 'command' | 'both' = pick('sheet', ['empty', 'command', 'both'] as const, 'both');
 export type TriggerScene = 'add' | 'schedule' | 'event' | 'endpoint' | 'edit';
 export const TRIG = (['add', 'schedule', 'event', 'endpoint', 'edit'] as const).find((t) => t === q.get('t')) ?? null;
 export const AT_DELIVERIES = q.get('at') === 'deliveries';

@@ -1,5 +1,5 @@
 /**
- * CLI automation commands: standing instructions that triggers wake a run of an agent for.
+ * CLI automation commands: a command, standing instructions or both, that triggers wake a run for.
  */
 
 import * as path from 'node:path';
@@ -165,6 +165,7 @@ function rawArgs(command: Command): string[] {
 
 interface DefinitionFlags {
   instructions?: string;
+  run?: string;
   startIn?: string;
   sandbox?: string;
   agent?: string;
@@ -187,6 +188,7 @@ async function definitionBody(opts: DefinitionFlags, command: Command): Promise<
   }
   return {
     ...(opts.instructions !== undefined && { instructions: await readBody(opts.instructions) }),
+    ...(opts.run !== undefined && { command: opts.run }),
     ...(parsed.given && { triggers: parsed.triggers }),
     ...(opts.startIn !== undefined && { startIn: opts.startIn ? path.resolve(opts.startIn) : null }),
     ...(sandbox.sandbox && { sandbox: sandbox.sandbox }),
@@ -201,6 +203,7 @@ const collect = (value: string, previous: string[] = []) => [...previous, value]
 function definitionOptions(command: Command): Command {
   return command
     .option('--instructions <text>', 'what each run does, as written to an agent; - reads stdin')
+    .option('--run <command>', 'a command each run starts with; alone, no agent runs; "" removes it')
     .option('--every <interval>', 'a schedule: 5m, 2h, 1d; repeatable', collect)
     .option('--at <time>', 'a schedule: 8:00, weekdays 9:00, mon,thu 17:30; repeatable', collect)
     .option('--cron <expr>', 'a schedule as a cron expression, in this machine’s time; repeatable', collect)
@@ -228,7 +231,7 @@ function definitionOptions(command: Command): Command {
 export function registerAutomationCommands(parent: Command) {
   const automation = parent
     .command('automation')
-    .description('Automations: instructions that schedules, Ouijit events or a call wake a fresh run of an agent for')
+    .description('Automations: a command, instructions or both, that schedules, Ouijit events or a call wake a run for')
     .addHelpText(
       'after',
       `
@@ -236,6 +239,8 @@ Without --project an automation stands on its own, as a main chat does.
 
 Examples:
   ouijit automation create "Watch CI on main" --project . --every 5m --instructions - < ci.md
+  ouijit automation create "Disk space" --every 1h --run 'df -h / | tail -1'
+  ouijit automation create "Fix red main" --project . --every 5m --run 'gh run list -b main -s failure -L 1 --json databaseId --jq ".[]"' --instructions -
   ouijit automation create "Review handoff" --project . --on task-moved --in ouijit --to in_review --instructions -
   ouijit automation create "File inbox" --endpoint --keep-running 'fswatch ~/Inbox | while read f; do ouijit automation trigger file-inbox --payload "$f" --id "$f"; done' --instructions -
   ouijit automation trigger file-inbox --payload '{"path":"~/Inbox/a.pdf"}' --id a.pdf
@@ -256,7 +261,7 @@ Examples:
       .option('--paused', 'create it without starting it')
       .option('--trial', 'a draft plus its trial run: nothing is active until the user creates it'),
   ).action(async (name: string, opts: DefinitionFlags & { paused?: boolean; trial?: boolean }, command: Command) => {
-    if (!opts.instructions) return printError('Give --instructions, or - to read them from stdin');
+    if (!opts.instructions && !opts.run) return printError('Give --run, --instructions (- reads stdin), or both');
     const body = await definitionBody(opts, command);
     const project = await projectFlag();
     printJson(

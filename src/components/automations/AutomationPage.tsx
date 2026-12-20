@@ -90,8 +90,17 @@ function runSummary(run: RunView): string {
   return run.summary ?? '';
 }
 
-function RunRow({ run, folder }: { run: RunView; folder: string }) {
+/** A run no agent took part in: a command alone, its line its output's; or a check that found nothing. */
+function agentless(run: RunView, a: AutomationView): 'alone' | 'nothing' | null {
+  if (run.sessionId !== null || run.exitCode === null || run.outcome === 'running') return null;
+  if (!a.instructions) return 'alone';
+  return run.outcome === 'done' ? 'nothing' : null;
+}
+
+function RunRow({ run, a }: { run: RunView; a: AutomationView }) {
+  const folder = a.folder;
   const unread = run.waiting;
+  const kind = agentless(run, a);
   return (
     <button
       type="button"
@@ -104,7 +113,7 @@ function RunRow({ run, folder }: { run: RunView; folder: string }) {
       <span className="flex-1 min-w-0 flex items-center gap-1.5">
         {run.outcome === 'failed' && <Icon name="warning-circle" className="w-3.5 h-3.5 shrink-0 text-text-tertiary" />}
         <FadeLine
-          className={`flex-1 ${run.waiting ? 'text-text-primary' : TONE[run.outcome]}`}
+          className={`flex-1 ${run.waiting ? 'text-text-primary' : kind === 'nothing' ? 'text-text-tertiary' : TONE[run.outcome]} ${kind === 'alone' ? 'font-mono text-[12px]' : ''}`}
           style={unread ? { fontWeight: 600 } : undefined}
         >
           {runSummary(run)}
@@ -271,16 +280,32 @@ export function AutomationPage({ folder }: { folder: string }) {
           <div className={PANEL}>
             {runs.length === 0 && <p className="px-4 py-3 text-sm text-text-tertiary">No runs yet.</p>}
             {runs.map((r) => (
-              <RunRow key={r.id} run={r} folder={a.folder} />
+              <RunRow key={r.id} run={r} a={a} />
             ))}
           </div>
         </Part>
         {a.triggers.some((t) => t.kind !== 'schedule') && <Deliveries a={a} deliveries={deliveries} />}
-        <Part title="Instructions">
-          <div className={PANEL}>
-            <p className="px-4 py-3 text-sm leading-relaxed text-text-primary whitespace-pre-wrap">{a.instructions}</p>
-          </div>
-        </Part>
+        {a.command && (
+          <Part
+            title="Command"
+            description={a.instructions ? 'Runs first. The agent wakes only when it prints something.' : undefined}
+          >
+            <div className={PANEL}>
+              <p className="px-4 py-3 font-mono text-[12px] leading-relaxed text-text-primary whitespace-pre-wrap break-all">
+                {a.command}
+              </p>
+            </div>
+          </Part>
+        )}
+        {a.instructions && (
+          <Part title="Instructions">
+            <div className={PANEL}>
+              <p className="px-4 py-3 text-sm leading-relaxed text-text-primary whitespace-pre-wrap">
+                {a.instructions}
+              </p>
+            </div>
+          </Part>
+        )}
         <Part title="Triggers">
           <AutomationTriggers
             triggers={a.triggers}
@@ -300,12 +325,14 @@ export function AutomationPage({ folder }: { folder: string }) {
               {SANDBOX_LABELS[a.runsIn]}
               {a.sandbox === 'default' && <span className="text-text-tertiary"> (the default)</span>}
             </Field>
-            <Field label="Agent">{CHAT_AGENT_LABELS[a.agent]}</Field>
+            {a.instructions && <Field label="Agent">{CHAT_AGENT_LABELS[a.agent]}</Field>}
           </div>
         </Part>
-        <Part title="Notes" description="Kept between runs.">
-          <Notes a={a} />
-        </Part>
+        {a.instructions && (
+          <Part title="Notes" description="Kept between runs.">
+            <Notes a={a} />
+          </Part>
+        )}
       </div>
     </div>
   );

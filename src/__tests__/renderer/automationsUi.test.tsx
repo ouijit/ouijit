@@ -1,7 +1,8 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Sidebar } from '../../components/SidebarReact';
-import { AutomationSheetHost } from '../../components/automations/AutomationSheet';
+import { AutomationSheetHost, openAutomationSheet } from '../../components/automations/AutomationSheet';
+import { AutomationPage } from '../../components/automations/AutomationPage';
 import { ChatView } from '../../components/chat/ChatView';
 import { useAppStore } from '../../stores/appStore';
 import { useUIStore } from '../../stores/uiStore';
@@ -43,6 +44,7 @@ function automation(id: string, over: Partial<AutomationView> = {}): AutomationV
     startIn: `${HOME}/${id}`,
     cap: 1,
     timeLimit: 600,
+    command: null,
     instructions: 'Do the thing.',
     notes: '',
     reason: null,
@@ -181,6 +183,8 @@ describe('automations in the app', () => {
       wokeKey: null,
       more: 0,
       waiting: false,
+      output: null,
+      exitCode: null,
     };
     fakeAutomations([draft], { [draft.folder]: [trial] });
     listenForAutomations();
@@ -263,5 +267,96 @@ describe('automations in the app', () => {
     expect(document.querySelector('[data-automation-draft]')).toBeNull();
     fireEvent.click(created);
     expect(useAppStore.getState().selection).toEqual({ kind: 'automation', folder: draft.folder, run: null });
+  });
+
+  test('a command shows in the sheet, on the page and in its runs: alone, its output’s last line; before an agent, a check that found nothing', async () => {
+    const run = (id: string, over: Partial<RunView>): RunView => ({
+      id,
+      automationId: '',
+      sessionId: null,
+      trial: false,
+      startedAt: 0,
+      endedAt: 700,
+      outcome: 'done',
+      summary: null,
+      woke: 'Schedule',
+      wokeSource: 'schedule',
+      wokeKey: null,
+      more: 0,
+      waiting: false,
+      output: null,
+      exitCode: null,
+      ...over,
+    });
+    const disk = automation('disk', { name: 'Disk space', command: 'df -h / | tail -1', instructions: '' });
+    const red = automation('red', { name: 'Fix red main', command: 'gh run list --json databaseId' });
+    fakeAutomations([disk, red], {
+      [disk.folder]: [
+        run('d1', { summary: '42% used, 9G free', output: '42% used, 9G free\n', exitCode: 0 }),
+        run('d2', { outcome: 'failed', summary: 'Exited 3: / is 93% full', output: '/ is 93% full\n', exitCode: 3 }),
+      ],
+      [red.folder]: [
+        run('r1', { summary: 'Nothing to do', output: '', exitCode: 0 }),
+        run('r2', { sessionId: 'auto-r2', summary: 'Made T-702', output: '{"databaseId":4471}\n', exitCode: 0 }),
+      ],
+    });
+
+    const page = render(<AutomationPage folder={disk.folder} />);
+    expect(await screen.findByText('df -h / | tail -1')).toBeTruthy();
+    expect(screen.queryByText('Instructions')).toBeNull();
+    expect(screen.queryByText('Agent')).toBeNull();
+    expect(screen.queryByText('Notes')).toBeNull();
+    const line = (text: string) => screen.getByText(text).className;
+    expect(line('42% used, 9G free')).toContain('font-mono');
+    expect(line('Exited 3: / is 93% full')).toContain('font-mono');
+    expect(document.querySelector('[data-run="d1"]')!.textContent).toContain('0.7s');
+    page.unmount();
+
+    render(<AutomationPage folder={red.folder} />);
+    expect(await screen.findByText('Runs first. The agent wakes only when it prints something.')).toBeTruthy();
+    expect(screen.getByText('Instructions')).toBeTruthy();
+    expect(screen.getByText('Agent')).toBeTruthy();
+    expect(line('Nothing to do')).toContain('text-text-tertiary');
+    expect(line('Made T-702')).not.toContain('font-mono');
+
+    window.api.automations.create = vi.fn(async (body: Record<string, unknown>) => ({
+      ...automation('new'),
+      ...(body as Partial<AutomationView>),
+    }));
+    render(<AutomationSheetHost />);
+    act(() => openAutomationSheet());
+    const sheet = (await screen.findByText('New automation')).closest<HTMLElement>('[data-automation-sheet]')!;
+    const create = within(sheet).getByRole<HTMLButtonElement>('button', { name: 'Create' });
+    fireEvent.change(within(sheet).getByRole('textbox', { name: 'Name' }), { target: { value: 'Disk space' } });
+    expect(within(sheet).getByText('Needs a command, instructions, or both.')).toBeTruthy();
+    expect(create.disabled).toBe(true);
+    fireEvent.change(within(sheet).getByRole('textbox', { name: /Instructions/ }), {
+      target: { value: 'Clear the cache if it is full.' },
+    });
+    expect(within(sheet).getByText('Runs an agent.')).toBeTruthy();
+    expect(within(sheet).getByText('Agent')).toBeTruthy();
+    fireEvent.change(within(sheet).getByRole('textbox', { name: /Instructions/ }), { target: { value: '' } });
+    fireEvent.change(within(sheet).getByRole('textbox', { name: /Command/ }), { target: { value: 'df -h /' } });
+    expect(within(sheet).getByText('Runs the command.')).toBeTruthy();
+    expect(create.disabled).toBe(false);
+    expect(within(sheet).queryByText('Agent')).toBeNull();
+    fireEvent.change(within(sheet).getByRole('textbox', { name: /Instructions/ }), {
+      target: { value: 'Clear the cache if it is full.' },
+    });
+    expect(
+      within(sheet).getByText('The agent wakes only when the command prints something, and reads what it printed.'),
+    ).toBeTruthy();
+    expect(within(sheet).getByText('Agent')).toBeTruthy();
+    fireEvent.click(create);
+    await waitFor(() =>
+      expect(window.api.automations.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Disk space',
+          command: 'df -h /',
+          instructions: 'Clear the cache if it is full.',
+        }),
+        undefined,
+      ),
+    );
   });
 });

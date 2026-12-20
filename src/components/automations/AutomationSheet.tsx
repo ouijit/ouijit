@@ -39,6 +39,7 @@ const DEFAULT_AGENT = 'default';
 interface Form {
   name: string;
   instructions: string;
+  command: string;
   triggers: Trigger[];
   project: string | null;
   /** The machine a standalone one runs on, by host; '' for this one. */
@@ -54,6 +55,7 @@ function formOf(request: SheetRequest): Form {
     return {
       name: a.name,
       instructions: a.instructions,
+      command: a.command ?? '',
       triggers: a.triggers.map(storedTrigger),
       project: a.project,
       machine: machineHostOf(a.folder) ?? LOCAL,
@@ -65,6 +67,7 @@ function formOf(request: SheetRequest): Form {
   return {
     name: '',
     instructions: '',
+    command: '',
     triggers: [],
     project: request.project ?? null,
     machine: machineHostOf(request.project) ?? LOCAL,
@@ -78,6 +81,7 @@ function bodyOf(form: Form): Record<string, unknown> {
   return {
     name: form.name,
     instructions: form.instructions,
+    command: form.command,
     triggers: form.triggers,
     project: form.project,
     ...(!form.project && form.startIn.trim() && { startIn: form.startIn.trim() }),
@@ -93,6 +97,28 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
       <div className="flex-1 min-w-0 flex justify-end">{children}</div>
     </div>
   );
+}
+
+function Labelled({ text, optional, children }: { text: string; optional?: boolean; children: ReactNode }) {
+  return (
+    <label className="block space-y-1.5">
+      <span className="flex items-baseline gap-1.5 px-1 text-[13px] font-medium text-text-primary">
+        {text}
+        {optional && <span className="text-xs font-normal text-text-tertiary">Optional</span>}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+function runShape(form: Pick<Form, 'command' | 'instructions'>): string {
+  const command = !!form.command.trim();
+  const instructions = !!form.instructions.trim();
+  if (command && instructions)
+    return 'The agent wakes only when the command prints something, and reads what it printed.';
+  if (command) return 'Runs the command.';
+  if (instructions) return 'Runs an agent.';
+  return 'Needs a command, instructions, or both.';
 }
 
 function toast(error: unknown): void {
@@ -137,7 +163,8 @@ function AutomationSheet({ request }: { request: SheetRequest }) {
   const editing = request.edit && request.edit.state !== 'draft' ? request.edit : null;
   const set = (changes: Partial<Form>) => setForm((f) => ({ ...f, ...changes }));
   const at = form.project ?? (form.machine ? `ssh://${form.machine}/` : undefined);
-  const ready = form.name.trim() && form.instructions.trim();
+  const hasInstructions = !!form.instructions.trim();
+  const ready = form.name.trim() && (hasInstructions || form.command.trim());
 
   const dismiss = (discardDraft: boolean) => {
     if (discardDraft && draft && !request.edit) void window.api.automations.delete(draft.folder).catch(() => {});
@@ -193,20 +220,34 @@ function AutomationSheet({ request }: { request: SheetRequest }) {
         <h2 className="text-lg font-semibold text-text-primary">
           {editing ? `Edit ${editing.name}` : draft && request.edit ? `Edit ${draft.name}` : 'New automation'}
         </h2>
-        <div className="space-y-2">
-          <input
-            className="field w-full text-sm"
-            placeholder="Name"
-            value={form.name}
-            autoFocus={!editing}
-            onChange={(e) => set({ name: e.target.value })}
-          />
-          <textarea
-            className="field w-full min-h-28 text-sm leading-relaxed"
-            placeholder="What each run does, as you'd ask an agent"
-            value={form.instructions}
-            onChange={(e) => set({ instructions: e.target.value })}
-          />
+        <div className="space-y-3">
+          <Labelled text="Name">
+            <input
+              className="field w-full text-sm"
+              value={form.name}
+              autoFocus={!editing}
+              onChange={(e) => set({ name: e.target.value })}
+            />
+          </Labelled>
+          <Labelled text="Command" optional>
+            <textarea
+              className="field w-full min-h-[2.75rem] text-[12px] leading-relaxed font-mono"
+              placeholder="df -h /"
+              spellCheck={false}
+              rows={2}
+              value={form.command}
+              onChange={(e) => set({ command: e.target.value })}
+            />
+          </Labelled>
+          <Labelled text="Instructions" optional>
+            <textarea
+              className="field w-full min-h-28 text-sm leading-relaxed"
+              placeholder="What each run does, as you'd ask an agent"
+              value={form.instructions}
+              onChange={(e) => set({ instructions: e.target.value })}
+            />
+          </Labelled>
+          <p className="px-1 text-xs text-text-tertiary">{runShape(form)}</p>
         </div>
         <section>
           <h3 className="text-sm font-semibold text-text-primary mb-2">Triggers</h3>
@@ -267,17 +308,19 @@ function AutomationSheet({ request }: { request: SheetRequest }) {
                 onChange={(sandbox) => set({ sandbox })}
               />
             </Row>
-            <Row label="Agent">
-              <Pick
-                label="Agent"
-                value={form.agent}
-                options={[
-                  ...(editing ? [] : [{ value: DEFAULT_AGENT, label: 'The default' } as const]),
-                  ...CHAT_AGENT_IDS.map((id) => ({ value: id, label: CHAT_AGENT_LABELS[id] })),
-                ]}
-                onChange={(agent) => set({ agent })}
-              />
-            </Row>
+            {hasInstructions && (
+              <Row label="Agent">
+                <Pick
+                  label="Agent"
+                  value={form.agent}
+                  options={[
+                    ...(editing ? [] : [{ value: DEFAULT_AGENT, label: 'The default' } as const]),
+                    ...CHAT_AGENT_IDS.map((id) => ({ value: id, label: CHAT_AGENT_LABELS[id] })),
+                  ]}
+                  onChange={(agent) => set({ agent })}
+                />
+              </Row>
+            )}
           </div>
         </section>
         {draft && (

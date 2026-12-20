@@ -50,6 +50,7 @@ export interface AutomationView extends AutomationSummary {
   startIn: string;
   cap: number;
   timeLimit: number;
+  command: string | null;
   instructions: string;
   notes: string;
   /** Degraded or Failed: what the last failed run said. */
@@ -78,6 +79,9 @@ export interface RunView {
   more: number;
   /** Its agent waits on the user; the time limit does not run meanwhile. */
   waiting: boolean;
+  /** Its command's output, last 64 KB, and exit code; null where it has no command or it hasn't ended. */
+  output: string | null;
+  exitCode: number | null;
 }
 
 export interface DeliveryView {

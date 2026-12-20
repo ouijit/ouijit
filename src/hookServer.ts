@@ -507,13 +507,18 @@ ouijit script delete <id>
 ouijit script run <id-or-name>                # executes and streams output
 ouijit script run <id-or-name> --task <number> # run in task's worktree dir
 
-## Automation Commands (standing instructions that schedules, events or a call wake a run of an agent for)
-Each trigger wakes a fresh, short run: an ordinary agent session in the automation's folder or its
-project's, on the host or in the sandbox by the usual default. It reads its notes, does the work,
-rewrites its notes and ends. One run at a time; what arrives meanwhile wakes the next.
+## Automation Commands (a command, standing instructions or both, that schedules, events or a call wake a run for)
+Each trigger wakes a fresh, short run in the automation's folder or its project's, on the host or in
+the sandbox by the usual default. With instructions it is an ordinary agent session: it reads its
+notes, does the work, rewrites its notes and ends. With --run, a command (sh -c) runs first, with any
+payload in $OUIJIT_PAYLOAD and what woke it in $OUIJIT_WOKE. Alone, the command is the whole run, no
+agent: Done on exit 0, its line the last line of output; Failed otherwise. With instructions too, the
+agent wakes only if the command exits 0 having printed something, and gets that output inside
+<output> tags; exit 0 with no output is Done, "Nothing to do"; a non-zero exit is Failed. One run at a time; what arrives meanwhile wakes the next.
 Without --project an automation stands on its own, as a main chat does. Ids come from the name.
 
-ouijit automation create "<name>" --instructions -   # instructions on stdin → the automation
+ouijit automation create "<name>" [--instructions -] [--run '<cmd>']   # at least one; instructions on stdin
+                                              # edit --run "" removes the command
   [--every 5m | --at "weekdays 9:00" | --cron "<expr>"]...                  # schedules, in this machine's time
   [--on task-moved|turn-ended|asked|hook-failed|pr-changed                  # Ouijit events, each with its filters:
      [--in <project>|any] [--to <column>] [--hook <type>] [--change review-requested|reviewed|commented|checks|merged] [--mine]]...
@@ -529,7 +534,8 @@ ouijit automation run <id>                    # run now; a paused one runs once 
 ouijit automation pause <id>
 ouijit automation resume <id>                 # clears Degraded and Failed
 ouijit automation logs <id> [--run <run-id>] [--deliveries] [--kept] [--limit <n>]
-                                              # its runs; one run with its transcript; every delivery and what became of it; a kept command's output
+                                              # its runs (a command's output and exitCode in each); one run with its transcript;
+                                              # every delivery and what became of it; a kept command's output
 ouijit automation trigger <id> [--payload <json>|-] [--id <key>]   # → {status: accepted|duplicate|capped|refused|paused}
                                               # non-zero unless accepted or a duplicate; a repeated --id within 24 hours is a duplicate
 ouijit automation secret <id> --rotate        # its URL's bearer secret, shown this once

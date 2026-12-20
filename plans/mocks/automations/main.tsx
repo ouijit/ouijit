@@ -6,6 +6,8 @@ import { CHATS, MACHINES, ROWS, SELECTED } from './data';
 import { AUTO, TRIG, PART, PINNED_INBOX, STATE, STEP, THEME, go, type Part } from './mockState';
 import { ChatFlow } from './chat';
 import { RunTranscript, AutomationPage, runOf, automationById } from './page';
+import { MockSheet } from './sheet';
+import { SHEET } from './mockState';
 
 const VIEW_FOR: Record<Part, View> = {
   row: 'projects',
@@ -14,6 +16,7 @@ const VIEW_FOR: Record<Part, View> = {
   page: 'automations',
   inbox: 'inbox',
   chat: 'projects',
+  sheet: 'automations',
 };
 
 function Radios({ name, legend, value, options }: { name: string; legend: string; value: string; options: [string, string][] }) {
@@ -46,14 +49,29 @@ function Toolbar() {
           ['page', 'Automation page'],
           ['inbox', 'Inbox'],
           ['chat', 'Made in Chat'],
+          ['sheet', 'New automation sheet'],
         ]}
       />
+      {PART === 'sheet' && (
+        <Radios
+          name="sheet"
+          legend="Sheet"
+          value={SHEET}
+          options={[
+            ['both', 'Command and instructions'],
+            ['command', 'Command only'],
+            ['empty', 'Empty'],
+          ]}
+        />
+      )}
       {PART === 'page' && (
         <Radios
           name="a"
           legend="Automation"
           value={AUTO}
           options={[
+            ['a-disk', 'Disk space: command only'],
+            ['a-cicheck', 'Fix red main: command, then agent'],
             ['a-pr', 'Review meza PRs: schedule and event'],
             ['a-ci', 'Watch CI on main: every 5 minutes'],
             ['a-brief', 'Morning brief: daily at 8:00'],
@@ -198,6 +216,7 @@ function App() {
             <div className="pane-seam relative z-[1] w-px shrink-0 -ml-px" />
             <MainArea />
           </div>
+          {PART === 'sheet' && <MockSheet />}
         </div>
       </div>
     </>

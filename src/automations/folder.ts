@@ -41,6 +41,7 @@ export function formatDefinition(def: AutomationDefinition): string {
     ['state', def.state],
     ['cap', def.cap],
     ['time-limit', def.timeLimit],
+    ['run', def.command],
   ];
   const lines = fields
     .filter(([, value]) => value !== undefined)
@@ -82,6 +83,7 @@ export function parseDefinition(id: string, text: string): AutomationDefinition 
     state: (str('state') as StoredState | undefined) ?? 'active',
     cap: number('cap', DEFAULT_CAP),
     timeLimit: number('time-limit', DEFAULT_TIME_LIMIT),
+    ...(str('run') && { command: str('run') }),
     instructions: match[2].trim(),
   };
 }

@@ -57,6 +57,8 @@ export class AutomationError extends Error {
 export interface AutomationInput {
   name?: string;
   instructions?: string;
+  /** "" or null removes it. */
+  command?: string | null;
   triggers?: Trigger[];
   project?: string | null;
   startIn?: string | null;
@@ -153,8 +155,9 @@ export async function createAutomation(
 ): Promise<AutomationDefinition> {
   const name = input.name?.trim();
   if (!name) throw new AutomationError(400, 'An automation needs a name');
-  const instructions = input.instructions?.trim();
-  if (!instructions) throw new AutomationError(400, 'An automation needs instructions');
+  const instructions = input.instructions?.trim() ?? '';
+  const command = input.command?.trim() || undefined;
+  if (!instructions && !command) throw new AutomationError(400, 'An automation needs a command, instructions, or both');
   const triggers = input.triggers ?? [];
   checkTriggers(triggers);
   await checkProject(input.project);
@@ -172,6 +175,7 @@ export async function createAutomation(
     state: draft ? 'draft' : paused ? 'paused' : 'active',
     cap: positive(input.cap, DEFAULT_CAP),
     timeLimit: positive(input.timeLimit, DEFAULT_TIME_LIMIT),
+    ...(command && { command }),
     instructions,
   };
   writeDefinition(def);
@@ -198,15 +202,13 @@ export async function editAutomation(id: string, input: AutomationInput): Promis
   if (input.agent && !CHAT_AGENT_IDS.includes(input.agent))
     throw new AutomationError(400, `Not an agent: ${input.agent}`);
   if (input.name !== undefined && !input.name.trim()) throw new AutomationError(400, 'An automation needs a name');
-  if (input.instructions !== undefined && !input.instructions.trim()) {
-    throw new AutomationError(400, 'An automation needs instructions');
-  }
   const project = input.project === undefined ? def.project : input.project;
   const startFolder = project ? undefined : input.startIn === undefined ? def.startIn : (input.startIn ?? undefined);
   const next: AutomationDefinition = {
     ...def,
     ...(input.name !== undefined && { name: input.name.trim() }),
     ...(input.instructions !== undefined && { instructions: input.instructions.trim() }),
+    ...(input.command !== undefined && { command: input.command?.trim() || undefined }),
     ...(input.triggers && { triggers: input.triggers }),
     ...(input.agent && { agent: input.agent }),
     ...(input.sandbox !== undefined && { sandbox: checkSandbox(input.sandbox) }),
@@ -216,6 +218,10 @@ export async function editAutomation(id: string, input: AutomationInput): Promis
     startIn: startFolder,
   };
   if (!next.startIn) delete next.startIn;
+  if (!next.command) delete next.command;
+  if (!next.instructions && !next.command) {
+    throw new AutomationError(400, 'An automation needs a command, instructions, or both');
+  }
   writeDefinition(next);
   announce();
   return next;
@@ -355,6 +361,7 @@ export async function viewOf(def: AutomationDefinition, now = Date.now()): Promi
     startIn: startIn(def),
     cap: def.cap,
     timeLimit: def.timeLimit,
+    command: def.command ?? null,
     instructions: def.instructions,
     notes: readNotes(def.id),
     reason: summary.state === 'degraded' || summary.state === 'failed' ? (row.reason ?? last?.summary ?? null) : null,
@@ -389,6 +396,8 @@ export function runView(run: AutomationRunRow): RunView {
     wokeKey: first && !first.key.startsWith(`${first.source}:`) ? first.key : null,
     more: Math.max(0, deliveries.length - 1),
     waiting: live.waiting(run.automation_id) === run.id,
+    output: run.output,
+    exitCode: run.exit_code,
   };
 }
 

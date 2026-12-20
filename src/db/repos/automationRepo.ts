@@ -23,6 +23,9 @@ export interface AutomationRunRow {
   summary: string | null;
   notes_before: string | null;
   notes_after: string | null;
+  /** The command's output, stdout and stderr as they came, its last 64 KB; null with no command. */
+  output: string | null;
+  exit_code: number | null;
 }
 
 export interface AutomationDeliveryRow {
@@ -127,9 +130,9 @@ export class AutomationRepo {
     this.db
       .prepare(
         `INSERT INTO automation_runs (id, automation_id, session_id, trial, started_at, ended_at, outcome, summary,
-           notes_before, notes_after)
+           notes_before, notes_after, output, exit_code)
          VALUES (@id, @automation_id, @session_id, @trial, @started_at, @ended_at, @outcome, @summary,
-           @notes_before, @notes_after)`,
+           @notes_before, @notes_after, @output, @exit_code)`,
       )
       .run(row);
   }
