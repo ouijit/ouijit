@@ -1,21 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import type { ChatAgentId } from '../agents/model';
-import type { AutomationSandbox, Trigger } from './definition';
+import { getAutomationRepo } from '../db';
+import type { AutomationDefinition, AutomationSandbox, Trigger } from './definition';
 import { PayloadTooLarge, callKey, deliver } from './intake';
 import { keptLog } from './keepRunning';
-import { finishByReport, transcriptOf, type Report } from './runner';
+import { finishByReport, resumePending, transcriptOf, type Report } from './runner';
 import {
   AutomationError,
   createAutomation,
   deliveriesOf,
   editAutomation,
   requireDefinition,
+  rotateSecret,
   runsOf,
   setStoredState,
   viewOf,
   type AutomationInput,
 } from './service';
-import type { DeliverySource } from './types';
+import type { AutomationView, DeliverySource } from './types';
 
 type Body = Record<string, unknown>;
 
@@ -39,11 +41,19 @@ function input(body: Body): AutomationInput {
 export async function create(body: Body) {
   const def = await createAutomation(input(body), { paused: !!body.paused, draft: !!body.trial });
   if (body.trial) deliver(def, { source: 'manual', key: `trial:${randomUUID()}`, words: 'Trial run' });
-  return viewOf(def);
+  return withNewSecret(def);
 }
 
 export async function edit(id: string, body: Body) {
-  return viewOf(await editAutomation(id, input(body)));
+  return withNewSecret(await editAutomation(id, input(body)));
+}
+
+/** A URL turned on gets its secret, shown in this answer alone. */
+async function withNewSecret(def: AutomationDefinition): Promise<AutomationView & { secret?: string }> {
+  const view = await viewOf(def);
+  const wantsUrl = def.triggers.some((t) => t.kind === 'endpoint' && t.url);
+  if (!wantsUrl || getAutomationRepo().state(def.id).secret_hash) return view;
+  return { ...view, ...rotateSecret(def.id) };
 }
 
 export async function confirm(id: string, body: Body) {
@@ -61,7 +71,9 @@ export async function pause(id: string) {
 export async function resume(id: string) {
   const def = requireDefinition(id);
   if (def.state === 'draft') throw new AutomationError(400, `${id} is a draft: create it first`);
-  return viewOf(setStoredState(id, 'active'));
+  const resumed = setStoredState(id, 'active');
+  resumePending([id]);
+  return viewOf(resumed);
 }
 
 /** Run now: in any state but running, and a paused one stays paused. */

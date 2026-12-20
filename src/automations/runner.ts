@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { chatHost } from '../chat/host';
 import { transcriptText, type ChatNode } from '../chat/model';
 import type { ChatSessionInfo } from '../agents/model';
-import { getAutomationRepo } from '../db';
+import { getAutomationRepo, getChatRepo } from '../db';
 import type { AutomationDeliveryRow } from '../db/repos/automationRepo';
 import { getLogger } from '../logger';
 import type { AutomationDefinition } from './definition';
@@ -83,7 +83,7 @@ function watch(run: LiveRun, patch: Partial<ChatSessionInfo>): void {
   const status = patch.status;
   if (status === 'running' || status === 'awaiting') run.turned = true;
   else if (status === 'idle' && run.turned)
-    void finish(run, run.reported ? fromReport(run.reported) : doneOutcome(run));
+    void finish(run, run.reported ? fromReport(run.reported) : endedOutcome(run));
   else if (status === 'exited' || status === 'error') {
     void finish(run, { outcome: 'failed', summary: patch.statusDetail || 'The agent stopped before it finished' });
   }
@@ -93,8 +93,12 @@ function watch(run: LiveRun, patch: Partial<ChatSessionInfo>): void {
 async function next(id: string): Promise<void> {
   if (isRunning(id)) return;
   const def = readDefinition(id);
-  const pending = getAutomationRepo().pending(id);
-  if (!def || !pending.length) return;
+  if (!def) return;
+  // Paused, what was already waiting waits for it to be resumed; only Run now and a trial go ahead.
+  const pending = getAutomationRepo()
+    .pending(id)
+    .filter((d) => def.state === 'active' || d.source === 'manual');
+  if (!pending.length) return;
   starting.add(id);
   try {
     await startRun(def, pending);
@@ -198,11 +202,14 @@ function fromReport(report: Report): Ending {
   return { outcome: report.kind, summary: report.summary, ...(report.report && { report: report.report }) };
 }
 
-/** A run that ended cleanly without reporting: the first line of its last message. */
-function doneOutcome(run: LiveRun): Ending {
-  const nodes = chatHost.snapshot(run.sessionId)?.nodes ?? [];
-  const last = [...nodes].reverse().find((n) => n.kind === 'assistant_message' && n.text.trim());
-  const line = last && last.kind === 'assistant_message' ? last.text.trim().split('\n')[0] : '';
+/** A run that ended without reporting: the first line of its last message, or the error its turn ended on. */
+function endedOutcome(run: LiveRun): Ending {
+  const nodes = [...(chatHost.snapshot(run.sessionId)?.nodes ?? [])].reverse();
+  const last = nodes.find(
+    (n) => (n.kind === 'assistant_message' && n.text.trim()) || (n.kind === 'notice' && n.level === 'error'),
+  );
+  if (last?.kind === 'notice') return { outcome: 'failed', summary: last.text.slice(0, 200) };
+  const line = last?.kind === 'assistant_message' ? last.text.trim().split('\n')[0] : '';
   return { outcome: 'done', summary: line.replace(/^#+\s*/, '').slice(0, 200) || 'Done' };
 }
 
@@ -293,4 +300,16 @@ export function failInterrupted(): void {
 /** Starts whatever waited while ouid was away. */
 export function resumePending(ids: string[]): void {
   for (const id of ids) void next(id);
+}
+
+const NOTHING_KEPT_MS = 7 * 24 * 60 * 60_000;
+const KEPT_MS = 90 * 24 * 60 * 60_000;
+
+/** Transcripts go after 7 days for runs with nothing to report and 90 for the rest; their rows stay. */
+export function pruneTranscripts(now = Date.now()): void {
+  const repo = getAutomationRepo();
+  for (const run of repo.expiredSessions(now - NOTHING_KEPT_MS, now - KEPT_MS)) {
+    getChatRepo().delete(run.session_id);
+    repo.forgetSession(run.id);
+  }
 }

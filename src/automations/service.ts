@@ -215,7 +215,13 @@ export function setStoredState(id: string, state: AutomationDefinition['state'])
   const next = { ...def, state };
   writeDefinition(next);
   if (state === 'active') {
-    getAutomationRepo().setState(id, { failures: 0, failing_since: null, failing_seen: null, reason: null });
+    getAutomationRepo().setState(id, {
+      failures: 0,
+      failing_since: null,
+      failing_seen: null,
+      reason: null,
+      scheduled_through: Date.now(),
+    });
   }
   announce();
   return next;

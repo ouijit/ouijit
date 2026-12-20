@@ -1,0 +1,206 @@
+/**
+ * Automations' runs through the real runner, chat host and database, per
+ * agent, from a cassette of the agent's stdio. Re-record with
+ * `RECORD_CASSETTES=1` and the agents signed in.
+ */
+
+import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { chatHost } from '../../../chat/host';
+import { getDriver } from '../../../chat/drivers';
+import type { ChatAgentId, UserMessageNode } from '../../../chat/model';
+import { CLI_REFERENCE, getPiExtensionPath, PI_EXTENSION } from '../../../hookServer';
+import { getCliReferencePath } from '../../../cliReferencePath';
+import { _resetCacheForTesting, getAutomationRepo } from '../../../db';
+import { setAutomationsRoot } from '../../../paths';
+import { deliver } from '../../../automations/intake';
+import { automationDir, listDefinitions, readNotes, writeNotes } from '../../../automations/folder';
+import { finishByReport, startRunner, stopRun } from '../../../automations/runner';
+import {
+  createAutomation,
+  openRun,
+  runsOf,
+  setStoredState,
+  summarize,
+  requireDefinition,
+} from '../../../automations/service';
+import { cassettePath, loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from '../chat/cassette';
+
+const AGENTS = ['claude', 'codex', 'pi', 'opencode'] as const;
+const timeout = recording ? 240_000 : 20_000;
+const originalPath = process.env.PATH;
+let root: string;
+
+beforeAll(() => {
+  fs.mkdirSync(path.dirname(getCliReferencePath()), { recursive: true });
+  fs.writeFileSync(getCliReferencePath(), CLI_REFERENCE);
+  startRunner();
+  if (recording) {
+    fs.mkdirSync(path.dirname(getPiExtensionPath()), { recursive: true });
+    fs.writeFileSync(getPiExtensionPath(), PI_EXTENSION);
+    // Pi's default model is one a ChatGPT sign-in may not offer; the user's own choice is.
+    const piSettings = path.join(os.userInfo().homedir, '.pi', 'agent', 'settings.json');
+    if (fs.existsSync(piSettings)) fs.cpSync(piSettings, path.join(os.homedir(), '.pi', 'agent', 'settings.json'));
+    return;
+  }
+  const fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
+  for (const agent of AGENTS) {
+    const name = `automation-run-${agent}`;
+    if (!fs.existsSync(cassettePath(name))) continue;
+    fs.writeFileSync(path.join(fakeBin, agent), `#!/bin/sh\necho "${loadCassette(name).version ?? '99.0.0'}"\n`, {
+      mode: 0o755,
+    });
+  }
+  process.env.PATH = `${fakeBin}:${originalPath}`;
+  process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
+});
+
+afterAll(async () => {
+  await chatHost.stopAll();
+  setAutomationsRoot(null);
+  process.env.PATH = originalPath;
+  delete process.env.CLAUDE_CONFIG_DIR;
+});
+
+// A run left going would spawn into the next test's cassette.
+afterEach(async () => {
+  for (const def of listDefinitions()) {
+    setStoredState(def.id, 'paused');
+    await stopRun(def.id);
+  }
+});
+
+beforeEach(() => {
+  _resetCacheForTesting();
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-automation-runs-')));
+  setAutomationsRoot(root);
+});
+
+async function until<T>(read: () => T, done: (value: T) => boolean): Promise<T> {
+  const started = Date.now();
+  for (;;) {
+    const value = read();
+    if (done(value)) return value;
+    if (Date.now() - started > timeout) throw new Error(`timed out; last ${JSON.stringify(value)}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+async function useCassette(agent: ChatAgentId, name: string): Promise<void> {
+  const probe = recording ? await getDriver(agent).probe() : null;
+  chatHost._setOptionsForTesting({
+    spawnProcess: recording ? recordingSpawn(name, agent, probe?.version) : replayingSpawn(loadCassettes(name)),
+  });
+}
+
+const latest = (id: string) => () => runsOf(id)[0];
+const runById = (id: string, runId: string) => () => runsOf(id).find((run) => run.id === runId)!;
+
+describe.each(AGENTS)('a run on %s', (agent) => {
+  const name = `automation-run-${agent}`;
+  test.skipIf(!recording && !fs.existsSync(cassettePath(name)))(
+    'is a fresh session told what woke it, ends with its turn, and folds what came meanwhile into the next run',
+    async () => {
+      await useCassette(agent, name);
+      const def = await createAutomation({
+        name: `Inbox on ${agent}`,
+        agent,
+        sandbox: 'none',
+        triggers: [{ kind: 'endpoint' }],
+        instructions:
+          'This is a test of the run itself. Do not run any commands or tools and do not report: reply with only the word ok, then end your turn.',
+      });
+      writeNotes(def.id, 'Filed nothing yet.');
+
+      expect(deliver(def, { source: 'cli', key: 'a.pdf', words: 'CLI', payload: '~/Inbox/a.pdf' }).status).toBe(
+        'accepted',
+      );
+      const running = await until(latest(def.id), (run) => run?.outcome === 'running' && !!run.sessionId);
+      expect(summarize(requireDefinition(def.id)).state).toBe('running');
+      // The next run reports as its turn starts, as `ouijit automation report` from inside it would.
+      const unsubscribe = chatHost.subscribe((sessionId, { event }) => {
+        if (sessionId === running.sessionId || event.type !== 'session' || event.patch.status !== 'running') return;
+        if (getAutomationRepo().runBySession(sessionId)?.automation_id !== def.id) return;
+        finishByReport(sessionId, { kind: 'needs', summary: 'b.pdf is a lease; where does it go?' });
+      });
+      // A delivery while it runs waits for the next run, rather than starting a second.
+      expect(deliver(def, { source: 'cli', key: 'b.pdf', words: 'CLI' }).status).toBe('accepted');
+      expect(
+        getAutomationRepo()
+          .pending(def.id)
+          .map((d) => d.key),
+      ).toEqual(['b.pdf']);
+
+      const done = await until(runById(def.id, running.id), (run) => run.outcome !== 'running');
+      expect(done).toMatchObject({ outcome: 'done', summary: 'ok', woke: 'CLI', wokeKey: 'a.pdf', more: 0 });
+
+      // A fresh session of its own, in its folder, told what woke it with the payload as data.
+      const session = chatHost.snapshot(running.sessionId!)!;
+      expect(session.info).toMatchObject({ role: 'automation', agent, cwd: automationDir(def.id), label: def.name });
+      const [first] = session.nodes.filter((n): n is UserMessageNode => n.kind === 'user_message');
+      expect(first.text).toContain(`Ouijit: a run of the automation "${def.name}".`);
+      expect(first.text).toContain('- CLI (id a.pdf)\n<payload source="cli" id="a.pdf">\n~/Inbox/a.pdf\n</payload>');
+      expect(first.text).toContain(`Your notes: ${path.join(automationDir(def.id), 'notes.md')}`);
+      expect(first.text).toContain(def.instructions);
+      expect(chatHost.isLive(running.sessionId!)).toBe(false);
+      expect(getAutomationRepo().run(running.id)).toMatchObject({ notes_before: 'Filed nothing yet.' });
+
+      // What it reports is how it ends, and one that needs the user waits for its row to be opened.
+      const needs = await until(latest(def.id), (run) => run.id !== running.id && run.outcome !== 'running');
+      unsubscribe();
+      expect(needs).toMatchObject({ woke: 'CLI', wokeKey: 'b.pdf' });
+      expect(needs).toMatchObject({ outcome: 'needs', summary: 'b.pdf is a lease; where does it go?', opened: false });
+      expect(summarize(requireDefinition(def.id))).toMatchObject({ state: 'active', needsYou: true });
+      openRun(def.id, needs.id);
+      expect(summarize(requireDefinition(def.id)).needsYou).toBe(false);
+      expect(() => finishByReport('chat-not-a-run', { kind: 'nothing' })).toThrow('Only a run');
+    },
+    timeout * 3,
+  );
+});
+
+describe('a run that fails', () => {
+  test('counts toward Degraded, and the third in a row pauses it as Failed; a trial changes neither, nor keeps its notes', async () => {
+    process.env.PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-no-agents-'));
+    try {
+      chatHost._setOptionsForTesting({ spawnProcess: undefined });
+      const def = await createAutomation({
+        name: 'Watch CI',
+        agent: 'pi',
+        sandbox: 'none',
+        triggers: [{ kind: 'endpoint' }],
+        instructions: 'Look at CI.',
+      });
+      const fail = async (key: string) => {
+        deliver(def, { source: 'cli', key, words: 'CLI' });
+        return until(latest(def.id), (run) => run?.wokeKey === key && run.outcome !== 'running');
+      };
+      const first = await fail('one');
+      expect(first.outcome).toBe('failed');
+      expect(first.summary).toBeTruthy();
+      expect(summarize(requireDefinition(def.id))).toMatchObject({ state: 'degraded', failingUnseen: true });
+
+      // A trial is thrown away: its notes are put back, and it counts for nothing.
+      writeNotes(def.id, 'kept');
+      deliver(def, { source: 'manual', key: 'trial:1', words: 'Trial run' });
+      await until(
+        () => getAutomationRepo().runs(def.id, 1, true)[0],
+        (run) => !!run.trial && run.outcome !== 'running',
+      );
+      expect(readNotes(def.id)).toBe('kept');
+      expect(getAutomationRepo().state(def.id).failures).toBe(1);
+
+      await fail('two');
+      expect(summarize(requireDefinition(def.id)).state).toBe('degraded');
+      await fail('three');
+      expect(requireDefinition(def.id).state).toBe('failed');
+      expect(summarize(requireDefinition(def.id))).toMatchObject({ state: 'failed', next: null, failingUnseen: true });
+      // Paused, its triggers start nothing, though they are still logged.
+      expect(deliver(requireDefinition(def.id), { source: 'cli', key: 'four', words: 'CLI' }).status).toBe('paused');
+    } finally {
+      process.env.PATH = originalPath;
+    }
+  });
+});

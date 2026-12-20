@@ -129,16 +129,22 @@ export function getWorktreesRoot(): string {
 }
 
 /**
- * Where automations keep their folders. A dev or test build has its own ouid,
- * which would run the installed build's automations a second time from the
- * shared `~/Ouijit`, so it keeps them in its own data folder.
+ * Where automations keep their folders: `~/Ouijit/automations`, shared like
+ * the worktrees. A dev build, or a test given its own worktrees, has its own
+ * ouid, which would run the installed build's automations a second time, so
+ * it keeps them in its own folder.
  */
 export function getAutomationsRoot(): string {
   if (_automationsRoot) return _automationsRoot;
+  if (_worktreesRoot) return path.join(path.dirname(_worktreesRoot), 'automations');
   const userData = getUserDataPath();
-  return userData === defaultUserDataPath()
-    ? path.join(os.homedir(), 'Ouijit', 'automations')
-    : path.join(userData, 'automations');
+  if (/-dev-[0-9a-f]{8}$/.test(userData)) return path.join(userData, 'automations');
+  return path.join(os.homedir(), 'Ouijit', 'automations');
+}
+
+/** Whether these automations are the installed build's, in the folder every build would otherwise share. */
+export function automationsShared(): boolean {
+  return getAutomationsRoot() === path.join(os.homedir(), 'Ouijit', 'automations');
 }
 
 export function setAutomationsRoot(p: string | null): void {

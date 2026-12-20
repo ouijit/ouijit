@@ -140,8 +140,9 @@ function exited(entry: Kept, code: number | null, signal: NodeJS.Signals | null)
     setStoredState(entry.id, 'failed');
     return;
   }
-  entry.backoff = ran >= SETTLED_MS ? FIRST_BACKOFF_MS : Math.min(entry.backoff * 2, MAX_BACKOFF_MS);
-  const wait = ran >= SETTLED_MS ? FIRST_BACKOFF_MS : entry.backoff;
+  if (ran >= SETTLED_MS) entry.backoff = FIRST_BACKOFF_MS;
+  const wait = entry.backoff;
+  entry.backoff = Math.min(entry.backoff * 2, MAX_BACKOFF_MS);
   entry.timer = setTimeout(() => void launch(entry), wait);
   entry.timer.unref?.();
 }

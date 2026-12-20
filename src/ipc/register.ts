@@ -21,6 +21,7 @@ import { registerChatHandlers } from './handlers/chat';
 import { registerDecisionHandlers } from './handlers/decisions';
 import { registerOuidHandlers } from './handlers/ouid';
 import { registerSessionHandlers } from './handlers/sessions';
+import { cleanupAutomations, registerAutomationHandlers } from './handlers/automations';
 import { initCliPanels } from '../cliPanels';
 import { setLensAnnouncer } from '../lens/announce';
 
@@ -56,6 +57,7 @@ export async function registerIpcHandlers(apiPort = 0): Promise<void> {
   registerDecisionHandlers();
   registerOuidHandlers();
   registerSessionHandlers();
+  registerAutomationHandlers();
   initCliPanels();
   setLensAnnouncer((change) => typedPush('lens:changed', change));
 }
@@ -63,5 +65,6 @@ export async function registerIpcHandlers(apiPort = 0): Promise<void> {
 export async function cleanupIpc(): Promise<void> {
   cleanupSandboxProviders();
   cleanupPlanWatchers();
+  await cleanupAutomations();
   await stopHookServer();
 }

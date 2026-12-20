@@ -61,6 +61,7 @@ import type {
   LinearScope,
 } from './linear/types';
 import type { DiffNote, SaveDiffNoteInput } from './diffNotes';
+import type { AutomationSummary, AutomationView, DeliveryView, RunView, TriggerResult } from './automations/types';
 import type { TaskPurgeResult, TaskRestoreResult, TaskTrashResult, TaskTrashRisk, TrashContents } from './trashTypes';
 import type { MarkdownFile } from './markdownFiles';
 import type { DiffLensTarget } from './lens/worktreeSubject';
@@ -574,6 +575,35 @@ export interface ChatAPI {
   onWanted(callback: (sessionId: string) => void): () => void;
 }
 
+/** Automations, addressed by folder: an ssh:// one is on that machine. */
+export interface AutomationsAPI {
+  list(): Promise<AutomationSummary[]>;
+  get(folder: string): Promise<AutomationView>;
+  runs(folder: string, limit?: number): Promise<RunView[]>;
+  deliveries(folder: string, limit?: number): Promise<DeliveryView[]>;
+  openRun(folder: string, runId: string): Promise<RunView>;
+  seen(folder: string): Promise<void>;
+  /** With `at`, an ssh:// path on another machine, it is made there. */
+  create(body: Record<string, unknown>, at?: string): Promise<AutomationView & { secret?: string }>;
+  edit(folder: string, body: Record<string, unknown>): Promise<AutomationView & { secret?: string }>;
+  confirm(folder: string): Promise<AutomationView>;
+  pause(folder: string): Promise<AutomationView>;
+  resume(folder: string): Promise<AutomationView>;
+  run(folder: string): Promise<TriggerResult>;
+  delete(folder: string): Promise<void>;
+  rotateSecret(folder: string): Promise<{ secret: string }>;
+  setNotes(folder: string, notes: string): Promise<void>;
+  restoreNotes(folder: string, runId: string): Promise<void>;
+  hookFailed(
+    projectPath: string,
+    taskNumber: number | null,
+    hook: string,
+    label: string,
+    exitCode?: number,
+  ): Promise<void>;
+  onChanged(callback: () => void): () => void;
+}
+
 /** The app-wide chat: its conversations, each running under its settings, that steer the rest. */
 export interface HomeChatAPI {
   start(): Promise<ChatSnapshot>;
@@ -750,6 +780,7 @@ export interface ElectronAPI {
   openExternal(url: string): Promise<void>;
   pty: PtyAPI;
   chat: ChatAPI;
+  automations: AutomationsAPI;
   homeChat: HomeChatAPI;
   trash: TrashAPI;
   worktree: WorktreeAPI;

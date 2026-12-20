@@ -579,6 +579,41 @@ export interface IpcInvokeContract {
 
   'decisions:list': { args: []; return: Decision[] };
 
+  // ── Automations: each named by its folder, which an ssh:// path sends to its machine ──
+  'automations:list': { args: []; return: import('../automations/types').AutomationSummary[] };
+  'automations:get': { args: [folder: string]; return: import('../automations/types').AutomationView };
+  'automations:runs': { args: [folder: string, limit?: number]; return: import('../automations/types').RunView[] };
+  'automations:deliveries': {
+    args: [folder: string, limit?: number];
+    return: import('../automations/types').DeliveryView[];
+  };
+  /** A run's row opened: it no longer needs the user. */
+  'automations:open-run': { args: [folder: string, runId: string]; return: import('../automations/types').RunView };
+  /** Its page seen: a failing automation leaves Inbox until its state next changes. */
+  'automations:seen': { args: [folder: string]; return: void };
+  /** On this machine, or with `at`, an ssh:// path on another, the one it runs on. */
+  'automations:create': {
+    args: [body: Record<string, unknown>, at?: string];
+    return: import('../automations/types').AutomationView & { secret?: string };
+  };
+  'automations:edit': {
+    args: [folder: string, body: Record<string, unknown>];
+    return: import('../automations/types').AutomationView & { secret?: string };
+  };
+  'automations:confirm': { args: [folder: string]; return: import('../automations/types').AutomationView };
+  'automations:pause': { args: [folder: string]; return: import('../automations/types').AutomationView };
+  'automations:resume': { args: [folder: string]; return: import('../automations/types').AutomationView };
+  'automations:run': { args: [folder: string]; return: import('../automations/types').TriggerResult };
+  'automations:delete': { args: [folder: string]; return: void };
+  'automations:rotate-secret': { args: [folder: string]; return: { secret: string } };
+  'automations:set-notes': { args: [folder: string, notes: string]; return: void };
+  'automations:restore-notes': { args: [folder: string, runId: string]; return: void };
+  /** From the window running a card's hook: it failed. */
+  'automations:hook-failed': {
+    args: [projectPath: string, taskNumber: number | null, hook: string, label: string, exitCode?: number];
+    return: void;
+  };
+
   // ── ouid ─────────────────────────────────────────────────────────────
   'ouid:status': { args: []; return: { version: string; pid: number; apiPort: number; draining: boolean } };
   'ouid:full-disk-access': { args: []; return: boolean };
@@ -687,6 +722,8 @@ export interface IpcPushContract {
   /** Chat's conversations or the current one changed. */
   'homeChat:changed': { args: [state: HomeChatState] };
   'decisions:changed': { args: [decisions: Decision[]] };
+  /** Something about an automation changed, on the machine that sent it. */
+  'automations:changed': { args: [] };
   /** A terminal whose holder was lost started again under the same id; its card reattaches. */
   'pty:restarted': { args: [ptyId: string] };
   /** The app lost ouid and found it again: every card reattaches to its terminal or chat. */

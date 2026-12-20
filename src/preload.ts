@@ -243,6 +243,28 @@ contextBridge.exposeInMainWorld('api', {
     onWanted: (callback: (sessionId: string) => void) => typedListen('chat:wanted', callback),
   },
 
+  automations: {
+    list: () => typedInvoke('automations:list'),
+    get: (folder: string) => typedInvoke('automations:get', folder),
+    runs: (folder: string, limit?: number) => typedInvoke('automations:runs', folder, limit),
+    deliveries: (folder: string, limit?: number) => typedInvoke('automations:deliveries', folder, limit),
+    openRun: (folder: string, runId: string) => typedInvoke('automations:open-run', folder, runId),
+    seen: (folder: string) => typedInvoke('automations:seen', folder),
+    create: (body: Record<string, unknown>, at?: string) => typedInvoke('automations:create', body, at),
+    edit: (folder: string, body: Record<string, unknown>) => typedInvoke('automations:edit', folder, body),
+    confirm: (folder: string) => typedInvoke('automations:confirm', folder),
+    pause: (folder: string) => typedInvoke('automations:pause', folder),
+    resume: (folder: string) => typedInvoke('automations:resume', folder),
+    run: (folder: string) => typedInvoke('automations:run', folder),
+    delete: (folder: string) => typedInvoke('automations:delete', folder),
+    rotateSecret: (folder: string) => typedInvoke('automations:rotate-secret', folder),
+    setNotes: (folder: string, notes: string) => typedInvoke('automations:set-notes', folder, notes),
+    restoreNotes: (folder: string, runId: string) => typedInvoke('automations:restore-notes', folder, runId),
+    hookFailed: (projectPath: string, taskNumber: number | null, hook: string, label: string, exitCode?: number) =>
+      typedInvoke('automations:hook-failed', projectPath, taskNumber, hook, label, exitCode),
+    onChanged: (callback: () => void) => typedListen('automations:changed', callback),
+  },
+
   homeChat: {
     start: () => typedInvoke('homeChat:start'),
     restart: () => typedInvoke('homeChat:restart'),
