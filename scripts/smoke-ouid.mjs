@@ -510,6 +510,7 @@ async function main() {
   fs.symlinkSync(path.join(os.homedir(), 'Library', 'Keychains'), path.join(home, 'Library', 'Keychains'));
   const project = path.join(root, 'project');
   fs.mkdirSync(project);
+  execFileSync('git', ['init', '-q', project]);
   const code = await appCode();
   let app = build;
   if (updateZip) {
@@ -522,7 +523,9 @@ async function main() {
   const installed = await installAndStart(code, app);
   let client = await answering(installed);
 
-  say('run a terminal');
+  say('add a project and run a terminal in it');
+  const added = await client.invoke('add-project', [project]);
+  if (!added?.success) fail(`add-project: ${JSON.stringify(added)}`);
   const spawned = await client.invoke('pty:spawn', [{ cwd: project, projectPath: project, cols: 80, rows: 24 }]);
   if (!spawned?.success) fail(`pty:spawn: ${JSON.stringify(spawned)}`);
   client.send('pty:write', [spawned.ptyId, `echo ouid-smoke-$((6*7))\r`]);
