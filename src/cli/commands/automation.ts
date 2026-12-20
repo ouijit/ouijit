@@ -378,25 +378,4 @@ Examples:
         return printError('Only its hash is kept, so a secret is never shown again; --rotate makes a new one');
       printJson(await post(route(id, `/secret${query(await machineQuery(opts.machine))}`), {}));
     });
-
-  automation
-    .command('report')
-    .description('Inside a run: the one outcome it ends with')
-    .option('--nothing', 'nothing to report')
-    .option('--summary <line>', 'what it did, in one line')
-    .option('--needs-you', 'with --summary: the user has to act or answer')
-    .option('--report <file>', 'with --summary: a longer report it wrote')
-    .action(async (opts: { nothing?: boolean; summary?: string; needsYou?: boolean; report?: string }) => {
-      if (!opts.nothing === !opts.summary) return printError('Give --nothing or --summary');
-      if (opts.nothing && (opts.needsYou || opts.report))
-        return printError('--needs-you and --report go with --summary');
-      printJson(
-        await post('/api/automations/report', {
-          ...(opts.nothing && { nothing: true }),
-          ...(opts.summary && { summary: opts.summary }),
-          ...(opts.needsYou && { needsYou: true }),
-          ...(opts.report && { report: path.resolve(opts.report) }),
-        }),
-      );
-    });
 }

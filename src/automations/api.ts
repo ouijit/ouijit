@@ -4,7 +4,7 @@ import { getAutomationRepo } from '../db';
 import type { AutomationDefinition, AutomationSandbox, Trigger } from './definition';
 import { PayloadTooLarge, callKey, deliver } from './intake';
 import { keptLog } from './keepRunning';
-import { finishByReport, resumePending, transcriptOf, type Report } from './runner';
+import { resumePending, transcriptOf } from './runner';
 import {
   AutomationError,
   createAutomation,
@@ -114,15 +114,4 @@ export function logs(id: string, query: URLSearchParams) {
   if (query.has('deliveries')) return deliveriesOf(id, limit);
   if (query.has('kept')) return keptLog(id, limit);
   return runsOf(id, limit);
-}
-
-export function report(sessionId: string, body: Body) {
-  const summary = typeof body.summary === 'string' ? body.summary.trim() : '';
-  const reportFile = typeof body.report === 'string' ? body.report : undefined;
-  let outcome: Report;
-  if (body.nothing) outcome = { kind: 'nothing' };
-  else if (summary)
-    outcome = { kind: body.needsYou ? 'needs' : 'reported', summary, ...(reportFile && { report: reportFile }) };
-  else throw new AutomationError(400, 'Report --nothing, or a --summary');
-  return finishByReport(sessionId, outcome);
 }

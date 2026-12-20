@@ -255,7 +255,7 @@ async function seed() {
   const automationsDir = join(devDbDir(), 'automations');
   for (const automation of seedData.automations ?? []) {
     const dir = join(automationsDir, automation.id);
-    mkdirSync(join(dir, 'reports'), { recursive: true });
+    mkdirSync(dir, { recursive: true });
     const project = automation.inProject ? projectPath : null;
     const triggers = automation.triggers.map(({ inProject, ...trigger }) =>
       inProject ? { ...trigger, project: projectPath } : trigger,
@@ -279,7 +279,7 @@ async function seed() {
       const endedAt = startedAt + run.seconds * 1000;
       const key = run.woke.key ?? `${run.woke.source}:${randomUUID()}`;
       sql.push(
-        `INSERT INTO automation_runs (id, automation_id, session_id, trial, started_at, ended_at, outcome, summary, report_path, notes_before, notes_after, opened_at) VALUES ('${runId}', '${automation.id}', ${nullable(sessionId)}, 0, ${startedAt}, ${endedAt}, '${run.outcome}', '${esc(run.summary)}', NULL, NULL, NULL, NULL);`,
+        `INSERT INTO automation_runs (id, automation_id, session_id, trial, started_at, ended_at, outcome, summary, notes_before, notes_after) VALUES ('${runId}', '${automation.id}', ${nullable(sessionId)}, 0, ${startedAt}, ${endedAt}, '${run.outcome}', '${esc(run.summary)}', NULL, NULL);`,
         `INSERT INTO automation_deliveries (automation_id, at, source, key, words, payload, status, run_id) VALUES ('${automation.id}', ${startedAt}, '${run.woke.source}', '${esc(key)}', '${esc(run.woke.words)}', NULL, 'accepted', '${runId}');`,
       );
       if (!sessionId) continue;

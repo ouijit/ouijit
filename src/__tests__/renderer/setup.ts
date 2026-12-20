@@ -186,7 +186,6 @@ const mockApi = {
     get: vi.fn().mockResolvedValue(null),
     runs: vi.fn().mockResolvedValue([]),
     deliveries: vi.fn().mockResolvedValue([]),
-    openRun: vi.fn().mockResolvedValue(null),
     seen: vi.fn().mockResolvedValue(undefined),
     create: vi.fn().mockResolvedValue(null),
     edit: vi.fn().mockResolvedValue(null),

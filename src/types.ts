@@ -581,7 +581,6 @@ export interface AutomationsAPI {
   get(folder: string): Promise<AutomationView>;
   runs(folder: string, limit?: number): Promise<RunView[]>;
   deliveries(folder: string, limit?: number): Promise<DeliveryView[]>;
-  openRun(folder: string, runId: string): Promise<RunView>;
   seen(folder: string): Promise<void>;
   /** With `at`, an ssh:// path on another machine, it is made there. */
   create(body: Record<string, unknown>, at?: string): Promise<AutomationView & { secret?: string }>;

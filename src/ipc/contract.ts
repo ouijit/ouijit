@@ -588,7 +588,6 @@ export interface IpcInvokeContract {
     return: import('../automations/types').DeliveryView[];
   };
   /** A run's row opened: it no longer needs the user. */
-  'automations:open-run': { args: [folder: string, runId: string]; return: import('../automations/types').RunView };
   /** Its page seen: a failing automation leaves Inbox until its state next changes. */
   'automations:seen': { args: [folder: string]; return: void };
   /** On this machine, or with `at`, an ssh:// path on another, the one it runs on. */

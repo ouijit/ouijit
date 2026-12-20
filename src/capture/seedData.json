@@ -243,13 +243,13 @@
       ],
       "agent": "opencode",
       "sandbox": "default",
-      "instructions": "Look at the latest CI run on main. If it failed and the failure is new, find the commit that broke it and report the failing test and the likely cause. If it's one you've reported, say nothing.",
-      "notes": "main green since 10:20. e2e chat-follow is flaky on macOS runners; only report it if it fails twice in a row.",
+      "instructions": "Look at the latest CI run on main. If it failed and the failure is new, find the commit that broke it and make a to-do card naming the failing test and the likely cause. If you've already made one for it, leave it.",
+      "notes": "main green since 10:20. e2e chat-follow is flaky on macOS runners; only make a card if it fails twice in a row.",
       "runs": [
         {
           "minutesAgo": 3,
-          "outcome": "nothing",
-          "summary": "Nothing to report",
+          "outcome": "done",
+          "summary": "main is green: 412 tests pass",
           "seconds": 24,
           "woke": {
             "source": "schedule",
@@ -258,8 +258,8 @@
         },
         {
           "minutesAgo": 8,
-          "outcome": "nothing",
-          "summary": "Nothing to report",
+          "outcome": "done",
+          "summary": "main is green: 412 tests pass",
           "seconds": 31,
           "woke": {
             "source": "schedule",
@@ -278,7 +278,7 @@
         },
         {
           "minutesAgo": 38,
-          "outcome": "reported",
+          "outcome": "done",
           "summary": "main is red: resume.test.ts, since 9e07b1",
           "seconds": 154,
           "woke": {
@@ -330,12 +330,12 @@
       ],
       "agent": "codex",
       "sandbox": "default",
-      "instructions": "A task moved to In review. Read its diff against its description and leave me a short note: what changed, what to look at first, and anything the description asked for that the diff doesn't do.",
+      "instructions": "A task moved to In review. Read its diff against its description and leave me a short note in Chat with ouijit chat send: what changed, what to look at first, and anything the description asked for that the diff doesn't do.",
       "notes": "T-4 has no test for the empty state; said so.",
       "runs": [
         {
           "minutesAgo": 52,
-          "outcome": "needs",
+          "outcome": "done",
           "summary": "T-4: the description asks for an empty state the diff doesn't add",
           "seconds": 96,
           "woke": {
@@ -359,13 +359,13 @@
       ],
       "agent": "claude",
       "sandbox": "default",
-      "instructions": "Look over every project's board and what changed since yesterday's brief: tasks moved, pull requests opened or merged, chats left waiting. Write six lines or fewer on what needs me today, most pressing first.",
+      "instructions": "Look over every project's board and what changed since yesterday's brief: tasks moved, pull requests opened or merged, chats left waiting. Send Chat six lines or fewer on what needs me today, most pressing first.",
       "notes": "Yesterday's brief flagged T-4; still open.",
       "runs": [
         {
           "minutesAgo": 180,
-          "outcome": "reported",
-          "summary": "Brief: 4 lines, T-4 first",
+          "outcome": "done",
+          "summary": "Brief sent to Chat: 4 lines, T-4 first",
           "seconds": 118,
           "woke": {
             "source": "schedule",

@@ -9,8 +9,10 @@ there, so they don't exist before it ships, and there's no mode that runs them i
 ## 1. What an automation is
 
 Standing instructions, one or more triggers, a place to run, and notes kept between runs. Each trigger
-event wakes a short, fresh run of an agent, which reads its notes, does the work, rewrites its notes and
-reports one outcome.
+event wakes a short, fresh run of an agent, which reads its notes, does the work and rewrites its notes.
+Delivering what it produces is the instructions' job, with what already exists: a task card, a PR or
+Linear draft, a pull request, `ouijit chat send` to Chat, an outside tool. Ouijit adds no delivery of its
+own.
 
 | Part | Decision |
 | --- | --- |
@@ -36,8 +38,8 @@ standalone; "Review meza PRs" belongs to meza. Moving one into or out of a proje
 
 One folder per automation on the machine that runs it, as Factory does, beside the projects folder:
 `~/Ouijit/automations/<name>/` holding `automation.md` (frontmatter for name, project if any, machine,
-start folder, triggers, agent, sandbox, state; the body is the instructions), `notes.md`, and `reports/`.
-Visible on purpose: reports are things to open. Runs live in ouid's database as
+start folder, triggers, agent, sandbox, state; the body is the instructions) and `notes.md`. Runs live in
+ouid's database as
 chat sessions with a new role, `automation`, so a transcript renders as any chat does. The folder is the
 automation's identity: copying it to another machine copies the automation.
 
@@ -118,8 +120,9 @@ kept command has run ("Running since Dec 17").
 - **One at a time.** Deliveries accepted during a run wait in the pending list (section 2) and wake the
   next run together; its "woke" names the first and counts the rest ("#418 asked for your review +1"). A
   schedule tick during a run is folded in the same way, never queued twice.
-- **Fresh each time.** A new agent session per run, with a preamble Ouijit writes: what woke it (each event's details, and any payload as untrusted data), where its notes are, and how to
-  report. Then the instructions.
+- **Fresh each time.** A new agent session per run, with a preamble Ouijit writes: what woke it (each event's details, and any payload as untrusted data), where its notes are,
+  that Ouijit doesn't deliver its results (it does with them what its instructions say), and that the
+  notes are its memory. Then the instructions.
 - **Where it starts.** A project's automation starts in the project's folder (no worktree). A standalone
   one starts in its own folder (`~/Ouijit/automations/<name>/`) unless you pick another, such as the
   machine's home.
@@ -129,23 +132,19 @@ kept command has run ("Running since Dec 17").
   waiting on an approval does: the automation lists in Inbox as needing an answer, its row is bold, its
   page says the run is waiting on you, and you answer in the run's transcript. The run then carries on.
   Runs get no permission mode of their own; the agent asks or doesn't by the user's own settings.
-- **Outcome.** The run ends by reporting one, with `ouijit automation report` (section 7):
+- **How it ends.** Done or Failed; while it waits on an approval it is Waiting on you (above).
 
-| Outcome | Shown as | Goes to |
+| Ends as | Shown as | Goes to |
 | --- | --- | --- |
-| Nothing to report | "Nothing to report", tertiary | History only |
-| Reported | Its one-line summary | History only |
 | Done | The first line of its final message | History only |
-| Needs you | Its one-line summary, bold until opened | History, and Inbox |
 | Failed | "gh isn’t logged in" with the failed mark | History; Inbox on entering Degraded or Failed |
 
-  Done is a run that finished cleanly without calling `report`. Failed is only a crash, a timeout or an
-  error, including one that kept it from starting.
+  Failed is only a crash, a timeout or an error, including one that kept it from starting. There is no
+  report command: what a run found reaches you the way its instructions say.
 - **Duration.** Each run's row shows how long it took. There's no cost or token count, as Chat has no
   limits or budget.
 - **Transcripts** open read-only from the run's row: what woke it, the work folded to lines, its reply
-  (the mock's `?part=page&run=r1045`). Runs with nothing to report keep their transcript for 7 days; the
-  rest for 90. The row stays.
+  (the mock's `?part=page&run=r1045`). Done runs keep their transcript for 7 days; the rest for 90. The row stays.
 
 ## 4. States
 
@@ -157,8 +156,7 @@ kept command has run ("Running since Dec 17").
 | Degraded | The last run failed, or a kept command keeps restarting; it still runs | The time, then Inbox's failed mark | Dim |
 | Failed | Paused by Ouijit after 3 failed runs in a row, or a kept command crashing 5 times in 10 minutes | Inbox's failed mark | Faint |
 
-A run that needs you makes the name bold in any state, as an unread row, until it's opened; so does a
-run waiting on your answer, until it's answered.
+A run waiting on your answer makes the name bold in any state, as an unread row, until it's answered.
 
 - **The mark** is one static icon, the Automations view's `lightning`, in the column a chat's bubble
   takes; the same for every trigger and every state (faint with the name when stopped). State is told
@@ -175,7 +173,7 @@ run waiting on your answer, until it's answered.
 - The page's first line says the state in a sentence with its reason: "Paused after 3 failed runs in a
   row: gh isn’t logged in on this Mac."
 
-## 5. Notes and reports
+## 5. Notes
 
 - `notes.md` is the automation's memory: what it has seen, what it's waiting on. Every run gets its path,
   reads it first and rewrites it last. It's Ouijit's file, not the agent's, so switching agents keeps it.
@@ -183,13 +181,11 @@ run waiting on your answer, until it's answered.
   notes from before this run).
 - You can edit notes on the page (Edit). Notes can be poisoned by what a run reads (a PR body, a file in
   ~/Inbox): they're shown in full and every change is per run, so it's visible where it came from.
-- A run that writes something longer than a line puts it in `reports/<date>.md` and reports its path;
-  the transcript links it.
 
-## 6. Where results go
+## 6. Where it shows
 
 - **A project's, in the sidebar:** under its project, after the project's chats and before To do and
-  tasks, in every view that groups by project. Bold while a run needs you, as an unread row.
+  tasks, in every view that groups by project. Bold while a run waits on you, as an unread row.
 - **Standalone, in the sidebar:** where main chats are. Not in the Projects view (main chats aren't
   either); first and flat in the Automations view, as main chats lead the Chats view; under its machine in
   the Machines view, after that machine's projects, as terminals with no project are. Its menu starts with
@@ -199,20 +195,21 @@ run waiting on your answer, until it's answered.
 - **Automations view:** last in the view dropdown, icon `lightning`. Standalone ones first, then each
   project's under its header, which already names a remote machine at its end. The view's + is "New
   automation".
-- **Inbox:** only when something needs you or it fails. A run that needs you lists it until opened, and a
-  run waiting on your answer until it's answered. Entering
+- **Inbox:** only when a run waits on you or it fails. A run waiting on your answer lists it until it's
+  answered. Entering
   Degraded or Failed lists it once; it leaves when viewed and comes back on the next change of state, not
   on every failed run. Listed with its project's avatar, as tasks are.
-- **Chat:** follows the automations it creates, and is told (as for tasks it follows) when a run needs you,
-  waits on an answer, or the automation fails, so you can ask it to fix them.
-- Nothing else notifies. Reported and nothing-to-report runs are only in the history.
+- **Chat:** follows the automations it creates, and is told (as for tasks it follows) when a run
+  waits on an answer or the automation fails, so you can ask it to fix them.
+- Nothing else notifies. Done runs are only in the history; a run that wants you to see something sends
+  it where its instructions say.
 
 ## 7. Creating one
 
 **By asking Chat** ("watch meza PRs and review the ones that need me"). Chat reads what's there, writes a
 draft (in a project when the ask names one or comes from a project's chat; standalone otherwise, on the
 machine Chat runs on), runs it once as a trial, and shows a card: the name with **Edit** and **Create**, then
-instructions, triggers, where, and the trial's outcome (which opens its transcript).
+instructions, triggers, where, and the trial's result (which opens its transcript).
 Nothing is active until you press Create. Edit opens the same form the + opens.
 
 - The trial is an ordinary run; only its notes are thrown away.
@@ -244,7 +241,6 @@ ouijit automation logs <id> [--run <run-id>] [--deliveries] [--kept] [--limit <n
 ouijit automation trigger <name> [--payload <json>|-] [--id <key>]   # → {status: accepted|duplicate|capped|refused}
 ouijit automation secret <id> --rotate              # → the new secret, once
 ouijit automation delete <id>
-ouijit automation report --nothing | --summary "<line>" [--needs-you] [--report <file>]   # inside a run
 ```
 
 Chat reaches for `create --trial` to draft (the card renders the draft), `list` and `logs` to answer
@@ -256,7 +252,7 @@ active automation on its own.
 A run is an ordinary agent session, as a task's or a chat's is, and has no rules of its own. It runs on
 the host or in a sandbox by the same default as everything else: the project's sandbox default
 (`ouijit settings sandbox --default`), or for a standalone one the default Chat and new terminals use;
-`--sandbox` overrides it per automation. It creates to-dos, stages drafts, messages chats and reports
+`--sandbox` overrides it per automation. It creates to-dos, stages drafts, messages chats
 through the ouijit CLI, under the CLI access any session there has. A kept command runs the same way.
 Ouijit sets no permission mode for a run: where the agent asks for approval, the run waits on you as a
 chat would (section 3).

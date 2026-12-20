@@ -5,7 +5,7 @@ import { ContextMenu, type ContextMenuEntry } from '../ui/ContextMenu';
 import { useAppStore } from '../../stores/appStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useMachineStore } from '../../stores/machineStore';
-import { isFailing, isStopped } from '../../stores/automationStore';
+import { isFailing, isStopped, waitsOnYou } from '../../stores/automationStore';
 import { machineNameOf } from '../machines/machineState';
 import { automationPin } from '../../chat/preferences';
 import type { AutomationSummary } from '../../automations/types';
@@ -103,10 +103,10 @@ export function AutomationRow({
         lead={tiled ? <AutomationTile a={a} /> : <AutomationMark stopped={isStopped(a)} />}
         title={a.name}
         tooltip={tooltip}
-        bright={selected || a.needsYou}
+        bright={selected || waitsOnYou(a)}
         faint={isStopped(a)}
-        unread={a.needsYou}
-        spoken={a.needsYou ? ', needs you' : undefined}
+        unread={waitsOnYou(a)}
+        spoken={waitsOnYou(a) ? ', waiting on you' : undefined}
         selected={selected}
         trailing={
           (time || isFailing(a) || a.state === 'running') && (

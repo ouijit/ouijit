@@ -19,22 +19,8 @@ import { _resetCacheForTesting, getAutomationRepo, getChatRepo } from '../../../
 import { setAutomationsRoot } from '../../../paths';
 import { deliver } from '../../../automations/intake';
 import { automationDir, listDefinitions, readNotes, writeNotes } from '../../../automations/folder';
-import {
-  failInterrupted,
-  finishByReport,
-  pruneTranscripts,
-  resumePending,
-  startRunner,
-  stopRun,
-} from '../../../automations/runner';
-import {
-  createAutomation,
-  openRun,
-  runsOf,
-  setStoredState,
-  summarize,
-  requireDefinition,
-} from '../../../automations/service';
+import { failInterrupted, pruneTranscripts, resumePending, startRunner, stopRun } from '../../../automations/runner';
+import { createAutomation, runsOf, setStoredState, summarize, requireDefinition } from '../../../automations/service';
 import { cassettePath, loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from '../chat/cassette';
 
 const AGENTS = ['claude', 'codex', 'pi', 'opencode'] as const;
@@ -119,7 +105,7 @@ describe.each(AGENTS)('a run on %s', (agent) => {
         sandbox: 'none',
         triggers: [{ kind: 'endpoint' }],
         instructions:
-          'This is a test of the run itself. Do not run any commands or tools and do not report: reply with only the word ok, then end your turn.',
+          'This is a test of the run itself. Do not run any commands or tools: reply with only the word ok, then end your turn.',
       });
       writeNotes(def.id, 'Filed nothing yet.');
 
@@ -128,12 +114,6 @@ describe.each(AGENTS)('a run on %s', (agent) => {
       );
       const running = await until(latest(def.id), (run) => run?.outcome === 'running' && !!run.sessionId);
       expect(summarize(requireDefinition(def.id)).state).toBe('running');
-      // The next run reports as its turn starts, as `ouijit automation report` from inside it would.
-      const unsubscribe = chatHost.subscribe((sessionId, { event }) => {
-        if (sessionId === running.sessionId || event.type !== 'session' || event.patch.status !== 'running') return;
-        if (getAutomationRepo().runBySession(sessionId)?.automation_id !== def.id) return;
-        finishByReport(sessionId, { kind: 'needs', summary: 'b.pdf is a lease; where does it go?' });
-      });
       // A delivery while it runs waits for the next run, rather than starting a second.
       expect(deliver(def, { source: 'cli', key: 'b.pdf', words: 'CLI' }).status).toBe('accepted');
       expect(
@@ -156,15 +136,9 @@ describe.each(AGENTS)('a run on %s', (agent) => {
       expect(chatHost.isLive(running.sessionId!)).toBe(false);
       expect(getAutomationRepo().run(running.id)).toMatchObject({ notes_before: 'Filed nothing yet.' });
 
-      // What it reports is how it ends, and one that needs the user waits for its row to be opened.
-      const needs = await until(latest(def.id), (run) => run.id !== running.id && run.outcome !== 'running');
-      unsubscribe();
-      expect(needs).toMatchObject({ woke: 'CLI', wokeKey: 'b.pdf' });
-      expect(needs).toMatchObject({ outcome: 'needs', summary: 'b.pdf is a lease; where does it go?', opened: false });
-      expect(summarize(requireDefinition(def.id))).toMatchObject({ state: 'active', needsYou: true });
-      openRun(def.id, needs.id);
-      expect(summarize(requireDefinition(def.id)).needsYou).toBe(false);
-      expect(() => finishByReport('chat-not-a-run', { kind: 'nothing' })).toThrow('Only a run');
+      const next = await until(latest(def.id), (run) => run.id !== running.id && run.outcome !== 'running');
+      expect(next).toMatchObject({ outcome: 'done', summary: 'ok', woke: 'CLI', wokeKey: 'b.pdf' });
+      expect(summarize(requireDefinition(def.id))).toMatchObject({ state: 'active', waitingOn: null });
     },
     timeout * 3,
   );
@@ -206,7 +180,6 @@ describe('a run whose agent asks', () => {
       ]);
       expect(summarize(requireDefinition(def.id))).toMatchObject({
         state: 'running',
-        needsYou: true,
         waitingOn: waiting.id,
       });
 
@@ -217,7 +190,7 @@ describe('a run whose agent asks', () => {
       unsubscribe();
       fs.rmSync(settings, { force: true });
       expect(done).toMatchObject({ outcome: 'done', summary: 'checked', waiting: false });
-      expect(summarize(requireDefinition(def.id))).toMatchObject({ needsYou: false, waitingOn: null });
+      expect(summarize(requireDefinition(def.id))).toMatchObject({ waitingOn: null });
     },
     timeout * 2,
   );
@@ -282,7 +255,7 @@ describe('ouid starting again', () => {
       const repo = getAutomationRepo();
       const day = 24 * 60 * 60_000;
       const now = Date.now();
-      const run = (id: string, outcome: 'running' | 'nothing' | 'done', endedDaysAgo: number | null) => {
+      const run = (id: string, outcome: 'running' | 'done' | 'failed', endedDaysAgo: number | null) => {
         const sessionId = `auto-${id}`;
         getChatRepo().save(
           {
@@ -312,15 +285,14 @@ describe('ouid starting again', () => {
           ended_at: endedDaysAgo === null ? null : now - endedDaysAgo * day,
           outcome,
           summary: null,
-          report_path: null,
           notes_before: '',
           notes_after: null,
-          opened_at: null,
         });
       };
-      run('old-done', 'done', 91);
-      run('week-nothing', 'nothing', 8);
+      run('old-failed', 'failed', 91);
+      run('week-failed', 'failed', 8);
       run('week-done', 'done', 8);
+      run('day-done', 'done', 1);
       run('cut-off', 'running', null);
       repo.addDelivery({
         automation_id: def.id,
@@ -346,9 +318,15 @@ describe('ouid starting again', () => {
 
       pruneTranscripts(now);
       const kept = Object.fromEntries(runsOf(def.id).map((r) => [r.id, r.sessionId !== null]));
-      expect(kept).toMatchObject({ 'old-done': false, 'week-nothing': false, 'week-done': true, 'cut-off': true });
-      expect(getChatRepo().get('auto-old-done')).toBeUndefined();
-      expect(getChatRepo().get('auto-week-done')).toBeDefined();
+      expect(kept).toMatchObject({
+        'old-failed': false,
+        'week-failed': true,
+        'week-done': false,
+        'day-done': true,
+        'cut-off': true,
+      });
+      expect(getChatRepo().get('auto-week-done')).toBeUndefined();
+      expect(getChatRepo().get('auto-week-failed')).toBeDefined();
     } finally {
       process.env.PATH = originalPath;
     }

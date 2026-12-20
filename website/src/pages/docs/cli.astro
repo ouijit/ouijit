@@ -292,7 +292,7 @@ ouijit chat restore home-1f2e                 # a Chat conversation back from th
   <p>
     An automation is standing instructions plus triggers: schedules, Ouijit events, and an endpoint anything can call.
     Each trigger wakes a short, fresh run of an agent, which reads its notes, does the work, rewrites its notes and
-    reports one outcome. Runs are ordinary agent sessions, on the host or in the sandbox by the project's default, and
+    ends. Runs are ordinary agent sessions, on the host or in the sandbox by the project's default, and
     keep going while the app is closed. Without <code>--project</code> an automation stands on its own.
   </p>
   <pre class="glass-bevel"><code>ouijit automation create "Watch CI on main" --project . --every 5m --instructions - &lt; ci.md
@@ -309,8 +309,7 @@ ouijit automation resume review-handoff       # clears Degraded and Failed
 ouijit automation logs review-handoff --deliveries
 ouijit automation trigger file-inbox --payload - --id evt_1QhT8aKx   # → {status: accepted|duplicate|capped|refused|paused}
 ouijit automation secret file-inbox --rotate  # the URL's bearer secret, shown once
-ouijit automation delete review-handoff
-ouijit automation report --summary "Reviewed #418" --needs-you   # inside a run</code></pre>
+ouijit automation delete review-handoff</code></pre>
   <p>
     Events are <code>task-moved</code> (<code>--to</code> a column), <code>turn-ended</code>, <code>asked</code>,
     <code>hook-failed</code> (<code>--hook</code>) and <code>pr-changed</code> (<code>--change</code>, <code>--mine</code>),
@@ -319,6 +318,12 @@ ouijit automation report --summary "Reviewed #418" --needs-you   # inside a run<
     run as untrusted data, never as instructions. With <code>--url</code> the endpoint also answers at
     <code>http://127.0.0.1:7591/automations/&lt;id&gt;</code> with a bearer secret; <code>--listen tailnet</code> opens it
     to the tailnet.
+  </p>
+  <p>
+    Ouijit doesn't deliver what a run finds. The instructions say where its results go, using what already exists:
+    a task card, a draft review comment, a pull request, <code>ouijit chat send</code> to Chat, or another tool. A
+    run ends Done, shown by the first line of its last message, or Failed. Only a failing automation, or a run
+    waiting on your answer to an approval, shows in Inbox.
   </p>
 
   <h2 id="scripts">Scripts</h2>

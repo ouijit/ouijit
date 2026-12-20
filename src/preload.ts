@@ -248,7 +248,6 @@ contextBridge.exposeInMainWorld('api', {
     get: (folder: string) => typedInvoke('automations:get', folder),
     runs: (folder: string, limit?: number) => typedInvoke('automations:runs', folder, limit),
     deliveries: (folder: string, limit?: number) => typedInvoke('automations:deliveries', folder, limit),
-    openRun: (folder: string, runId: string) => typedInvoke('automations:open-run', folder, runId),
     seen: (folder: string) => typedInvoke('automations:seen', folder),
     create: (body: Record<string, unknown>, at?: string) => typedInvoke('automations:create', body, at),
     edit: (folder: string, body: Record<string, unknown>) => typedInvoke('automations:edit', folder, body),

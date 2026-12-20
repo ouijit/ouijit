@@ -2180,13 +2180,6 @@ const routes: Route[] = [
       }),
     true,
   ),
-  route(
-    'POST',
-    'automations/report',
-    (r) => automationCall(() => automationApi.report(r.auth.ptyId, r.body)),
-    true,
-    READ,
-  ),
   route('GET', 'automations/:id', (r) => automationCall(() => viewOf(requireDefinition(r.segments[1]))), false, READ),
   route('PATCH', 'automations/:id', (r) => automationCall(() => automationApi.edit(r.segments[1], hostOwned(r))), true),
   route(

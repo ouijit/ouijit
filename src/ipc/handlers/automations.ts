@@ -14,7 +14,6 @@ import {
   deliveriesOf,
   listAutomations,
   onAutomationsChanged,
-  openRun,
   provideLive,
   requireDefinition,
   restoreNotes,
@@ -64,7 +63,6 @@ export function registerAutomationHandlers(): void {
   typedHandle('automations:get', (folder) => viewOf(requireDefinition(idOf(folder))));
   typedHandle('automations:runs', (folder, limit) => runsOf(idOf(folder), limit));
   typedHandle('automations:deliveries', (folder, limit) => deliveriesOf(idOf(folder), limit));
-  typedHandle('automations:open-run', (folder, runId) => openRun(idOf(folder), runId));
   typedHandle('automations:seen', (folder) => {
     seeAutomation(idOf(folder));
   });

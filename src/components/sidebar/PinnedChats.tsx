@@ -7,7 +7,7 @@ import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { useAppStore } from '../../stores/appStore';
 import { useWaitingPlaces } from '../waiting/placement';
-import { useAutomationStore } from '../../stores/automationStore';
+import { useAutomationStore, waitsOnYou } from '../../stores/automationStore';
 import { automationOfPin, automationPin } from '../../chat/preferences';
 import { HomeChatRow, PinnedProjectChatRow } from './SidebarRows';
 import { AutomationRow } from './AutomationRow';
@@ -53,12 +53,12 @@ export function PinnedChats({ ids }: { ids: string[] }) {
   const current = useHomeChatStore((s) => s.currentId);
   const onChat = useAppStore((s) => s.selection.kind === 'chat');
   const capped = order.length > PINS_SHOWN;
-  const needsYou = useAutomationStore(
-    useShallow((s) => s.automations.filter((a) => a.needsYou).map((a) => automationPin(a.folder))),
+  const waitingAutomations = useAutomationStore(
+    useShallow((s) => s.automations.filter(waitsOnYou).map((a) => automationPin(a.folder))),
   );
   const bold = useCallback(
-    (id: string) => !!unread[id] || waiting.includes(id) || needsYou.includes(id),
-    [unread, waiting, needsYou],
+    (id: string) => !!unread[id] || waiting.includes(id) || waitingAutomations.includes(id),
+    [unread, waiting, waitingAutomations],
   );
 
   const measure = useCallback(() => {

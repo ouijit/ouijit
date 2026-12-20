@@ -24,10 +24,6 @@ export function notesPath(id: string): string {
   return path.join(automationDir(id), NOTES);
 }
 
-export function reportsDir(id: string): string {
-  return path.join(automationDir(id), 'reports');
-}
-
 /**
  * `automation.md`: frontmatter, then the instructions. Each frontmatter value
  * is written as JSON, which YAML reads too, so the file stays YAML that a
@@ -119,7 +115,7 @@ export function listDefinitions(): AutomationDefinition[] {
 
 export function writeDefinition(def: AutomationDefinition): void {
   const dir = automationDir(def.id);
-  fs.mkdirSync(path.join(dir, 'reports'), { recursive: true });
+  fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, DEFINITION);
   fs.writeFileSync(`${file}.tmp`, formatDefinition(def));
   fs.renameSync(`${file}.tmp`, file);

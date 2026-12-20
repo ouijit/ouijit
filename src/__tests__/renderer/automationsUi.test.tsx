@@ -33,7 +33,6 @@ function automation(id: string, over: Partial<AutomationView> = {}): AutomationV
     state: 'active',
     next: null,
     last: null,
-    needsYou: false,
     waitingOn: null,
     failingUnseen: false,
     triggers: [{ kind: 'schedule', every: 300, words: 'Every 5 minutes' }],
@@ -101,14 +100,14 @@ beforeEach(() => {
 });
 
 describe('automations in the app', () => {
-  test('each is listed where it belongs: its view, its project, its machine, Inbox when it needs you, and the band when pinned', async () => {
+  test('each is listed where it belongs: its view, its project, its machine, Inbox when a run waits on you, and the band when pinned', async () => {
     const brief = automation('brief', { name: 'Morning brief' });
     const ci = automation('ci', { name: 'Watch CI', state: 'paused' });
     const review = automation('review', {
       name: 'Review PRs',
       project: ALPHA.path,
       folder: `${ALPHA.path}/.ouijit/automations/review`,
-      needsYou: true,
+      waitingOn: 'run-x',
     });
     fakeAutomations([brief, ci, review]);
     listenForAutomations();
@@ -173,14 +172,12 @@ describe('automations in the app', () => {
       trial: true,
       startedAt: 0,
       endedAt: 1000,
-      outcome: 'reported',
+      outcome: 'done',
       summary: 'Found #418 and staged 2 draft comments on it.',
-      reportPath: null,
       woke: 'Trial run',
       wokeSource: 'manual',
       wokeKey: null,
       more: 0,
-      opened: false,
       waiting: false,
     };
     fakeAutomations([draft], { [draft.folder]: [trial] });

@@ -9,7 +9,7 @@ function toast(error: unknown): void {
   useProjectStore.getState().addToast(error instanceof Error ? error.message : String(error), 'error');
 }
 
-function RunHeader({ folder, run, project }: { folder: string; run: RunView; project: string | null }) {
+function RunHeader({ folder, run }: { folder: string; run: RunView }) {
   return (
     <div className="flex flex-col gap-1.5 pb-2">
       <div className="text-[13px] text-text-tertiary">
@@ -19,16 +19,6 @@ function RunHeader({ folder, run, project }: { folder: string; run: RunView; pro
         {run.trial && <span> · Trial run</span>}
       </div>
       <div className="flex items-center gap-3 text-xs text-text-tertiary">
-        {run.reportPath && (
-          <button
-            type="button"
-            className="flex items-center gap-1 hover:text-text-primary"
-            onClick={() => void window.api.openFileInEditor(project ?? folder, folder, run.reportPath!)}
-          >
-            <Icon name="file-text" className="w-3 h-3" />
-            Open its report
-          </button>
-        )}
         {run.outcome !== 'running' && !run.trial && (
           <button
             type="button"
@@ -53,17 +43,14 @@ function RunHeader({ folder, run, project }: { folder: string; run: RunView; pro
 export function AutomationRun({ folder, runId }: { folder: string; runId: string }) {
   const changed = useAutomationStore((s) => s.automations);
   const [run, setRun] = useState<RunView | null>(null);
-  const [project, setProject] = useState<string | null>(null);
   useEffect(() => {
-    void Promise.all([window.api.automations.runs(folder, 200), window.api.automations.get(folder)])
-      .then(([runs, view]) => {
-        setRun(runs.find((r) => r.id === runId) ?? null);
-        setProject(view.project);
-      })
+    void window.api.automations
+      .runs(folder, 200)
+      .then((runs) => setRun(runs.find((r) => r.id === runId) ?? null))
       .catch(() => setRun(null));
   }, [folder, runId, changed]);
   if (!run) return null;
-  const header = <RunHeader folder={folder} run={run} project={project} />;
+  const header = <RunHeader folder={folder} run={run} />;
   if (!run.sessionId) {
     return (
       <div className="h-full overflow-y-auto">

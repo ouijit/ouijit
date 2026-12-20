@@ -316,7 +316,6 @@ export function summarize(def: AutomationDefinition, now = Date.now()): Automati
     state,
     next: nextScheduled(def, state, now),
     last: last?.started_at ?? null,
-    needsYou: waitingOn !== null || repo.unopenedNeeds(def.id),
     waitingOn,
     failingUnseen:
       (state === 'degraded' || state === 'failed') &&
@@ -381,12 +380,10 @@ export function runView(run: AutomationRunRow): RunView {
     endedAt: run.ended_at,
     outcome: run.outcome,
     summary: run.summary,
-    reportPath: run.report_path,
     woke: first?.words ?? 'Run now',
     wokeSource: first?.source ?? null,
     wokeKey: first && !first.key.startsWith(`${first.source}:`) ? first.key : null,
     more: Math.max(0, deliveries.length - 1),
-    opened: run.opened_at !== null,
     waiting: live.waiting(run.automation_id) === run.id,
   };
 }
@@ -410,18 +407,6 @@ export function deliveriesOf(id: string, limit = 50): DeliveryView[] {
       status: d.status,
       runId: d.run_id,
     }));
-}
-
-/** A run's row opened: it no longer needs the user. */
-export function openRun(id: string, runId: string): RunView {
-  const repo = getAutomationRepo();
-  const run = repo.run(runId);
-  if (!run || run.automation_id !== id) throw new AutomationError(404, `No run ${runId}`);
-  if (run.opened_at === null) {
-    repo.updateRun(runId, { opened_at: Date.now() });
-    announce();
-  }
-  return runView(repo.run(runId)!);
 }
 
 /** The page seen: a failing automation leaves Inbox until its state next changes. */

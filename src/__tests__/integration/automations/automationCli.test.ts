@@ -158,7 +158,6 @@ describe('an automation is a folder', () => {
     // The folder is the automation: its file reads back as what was created.
     const file = fs.readFileSync(path.join(automations, 'review-meza-prs', 'automation.md'), 'utf8');
     expect(parseDefinition('review-meza-prs', file)).toMatchObject({ name: 'Review meza PRs', agent: 'codex' });
-    expect(fs.existsSync(path.join(automations, 'review-meza-prs', 'reports'))).toBe(true);
 
     await ouijit('--project', project, 'settings', 'tasks', 'set', '--agent', 'pi');
     const unnamed = await ouijit('--project', project, 'automation', 'create', 'Triage', '--instructions', 'Sort.');

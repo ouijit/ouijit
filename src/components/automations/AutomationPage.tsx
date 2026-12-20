@@ -18,10 +18,7 @@ import { clock, sentence, took } from './automationWords';
 import { openRun } from './automationActions';
 
 const TONE: Record<RunOutcome, string> = {
-  nothing: 'text-text-tertiary',
-  reported: 'text-text-primary',
   done: 'text-text-secondary',
-  needs: 'text-text-primary',
   failed: 'text-text-secondary',
   running: 'text-text-secondary',
 };
@@ -93,7 +90,7 @@ function runSummary(run: RunView): string {
 }
 
 function RunRow({ run, folder }: { run: RunView; folder: string }) {
-  const unread = (run.outcome === 'needs' && !run.opened) || run.waiting;
+  const unread = run.waiting;
   return (
     <button
       type="button"

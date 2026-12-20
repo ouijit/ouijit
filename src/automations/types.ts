@@ -2,7 +2,7 @@ import type { ChatAgentId } from '../agents/model';
 import type { SandboxProviderId } from '../sandbox/types';
 import type { AutomationSandbox, Trigger } from './definition';
 
-export type RunOutcome = 'running' | 'nothing' | 'reported' | 'done' | 'needs' | 'failed';
+export type RunOutcome = 'running' | 'done' | 'failed';
 export type DeliverySource = 'schedule' | 'event' | 'cli' | 'url' | 'manual';
 export type DeliveryStatus = 'accepted' | 'duplicate' | 'capped' | 'refused' | 'paused' | 'skipped';
 
@@ -32,8 +32,6 @@ export interface AutomationSummary {
   next: number | null;
   /** When its last run started. */
   last: number | null;
-  /** A run waits on the user's answer, or one whose outcome needs the user has not been opened. */
-  needsYou: boolean;
   /** The run whose agent waits on the user, as any chat's waits on an approval. */
   waitingOn: string | null;
   /** It entered Degraded or Failed and has not been looked at since. */
@@ -69,7 +67,6 @@ export interface RunView {
   endedAt: number | null;
   outcome: RunOutcome;
   summary: string | null;
-  reportPath: string | null;
   /** What woke it, in words: the first delivery's. */
   woke: string;
   /** The first delivery's source and key. */
@@ -77,7 +74,6 @@ export interface RunView {
   wokeKey: string | null;
   /** Further deliveries folded into it. */
   more: number;
-  opened: boolean;
   /** Its agent waits on the user; the time limit does not run meanwhile. */
   waiting: boolean;
 }

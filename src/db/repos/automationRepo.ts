@@ -21,10 +21,8 @@ export interface AutomationRunRow {
   ended_at: number | null;
   outcome: RunOutcome;
   summary: string | null;
-  report_path: string | null;
   notes_before: string | null;
   notes_after: string | null;
-  opened_at: number | null;
 }
 
 export interface AutomationDeliveryRow {
@@ -129,9 +127,9 @@ export class AutomationRepo {
     this.db
       .prepare(
         `INSERT INTO automation_runs (id, automation_id, session_id, trial, started_at, ended_at, outcome, summary,
-           report_path, notes_before, notes_after, opened_at)
+           notes_before, notes_after)
          VALUES (@id, @automation_id, @session_id, @trial, @started_at, @ended_at, @outcome, @summary,
-           @report_path, @notes_before, @notes_after, @opened_at)`,
+           @notes_before, @notes_after)`,
       )
       .run(row);
   }
@@ -162,26 +160,18 @@ export class AutomationRepo {
       .all(id, limit) as AutomationRunRow[];
   }
 
-  unopenedNeeds(id: string): boolean {
-    return !!this.db
-      .prepare(
-        `SELECT 1 FROM automation_runs WHERE automation_id = ? AND outcome = 'needs' AND opened_at IS NULL LIMIT 1`,
-      )
-      .get(id);
-  }
-
   runningRuns(): AutomationRunRow[] {
     return this.db.prepare(`SELECT * FROM automation_runs WHERE outcome = 'running'`).all() as AutomationRunRow[];
   }
 
-  /** Sessions of runs that ended before `before`, nothing to report or otherwise, whose transcripts go. */
-  expiredSessions(nothingBefore: number, restBefore: number): { id: string; session_id: string }[] {
+  /** Sessions whose transcripts go: Done runs' that ended before `doneBefore`, and any that ended before `before`. */
+  expiredSessions(doneBefore: number, before: number): { id: string; session_id: string }[] {
     return this.db
       .prepare(
         `SELECT id, session_id FROM automation_runs WHERE session_id IS NOT NULL AND ended_at IS NOT NULL
-           AND ((outcome = 'nothing' AND ended_at < ?) OR ended_at < ?)`,
+           AND ((outcome = 'done' AND ended_at < ?) OR ended_at < ?)`,
       )
-      .all(nothingBefore, restBefore) as { id: string; session_id: string }[];
+      .all(doneBefore, before) as { id: string; session_id: string }[];
   }
 
   forgetSession(runId: string): void {
