@@ -1,0 +1,25 @@
+/* Round 3 tint tones: one lightness and chroma for every project hue, per theme. */
+:root {
+  --av-ink-l: 0.78;
+  --av-ink-c: 0.1;
+  --av-fill-l: 0.7;
+  --av-fill-c: 0.13;
+  --av-deep-l: 0.33;
+  --av-deep-c: 0.06;
+  --av-hi: 0.1;
+  --av-lo: 0.28;
+  --av-sheen: 0.05;
+  --av-drop: 0.4;
+}
+[data-theme='light'] {
+  --av-ink-l: 0.5;
+  --av-ink-c: 0.13;
+  --av-fill-l: 0.62;
+  --av-fill-c: 0.14;
+  --av-deep-l: 0.91;
+  --av-deep-c: 0.04;
+  --av-hi: 0.75;
+  --av-lo: 0.07;
+  --av-sheen: 0.35;
+  --av-drop: 0.12;
+}
