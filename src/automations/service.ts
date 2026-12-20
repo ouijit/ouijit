@@ -380,8 +380,9 @@ export function runView(run: AutomationRunRow): RunView {
 }
 
 export function runsOf(id: string, limit = 50): RunView[] {
-  requireDefinition(id);
-  return getAutomationRepo().runs(id, limit).map(runView);
+  // A draft's only runs are its trials, which are what its card shows.
+  const draft = requireDefinition(id).state === 'draft';
+  return getAutomationRepo().runs(id, limit, draft).map(runView);
 }
 
 export function deliveriesOf(id: string, limit = 50): DeliveryView[] {

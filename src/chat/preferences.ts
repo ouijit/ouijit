@@ -209,6 +209,13 @@ export const taskKey = (projectPath: string, taskNumber: number) => `${projectPa
 
 export const automationKey = (id: string) => `automation:${id}`;
 
+/** A standalone automation pinned to the band, by its folder, which names its machine. */
+export const automationPin = (folder: string) => `automation:${folder}`;
+
+export function automationOfPin(pin: string): string | null {
+  return pin.startsWith('automation:/') || pin.startsWith('automation:ssh://') ? pin.slice('automation:'.length) : null;
+}
+
 export function automationOfKey(key: string): string | null {
   return key.startsWith('automation:') ? key.slice('automation:'.length) : null;
 }

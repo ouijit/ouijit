@@ -15,6 +15,8 @@ import { AnalysisPanel } from './analysis/AnalysisPanel';
 import { StandaloneComposerSheet } from './kanban/StandaloneComposerSheet';
 import { SettingsView } from './settings/SettingsView';
 import { HomeChatView } from './chat/HomeChatView';
+import { AutomationPage } from './automations/AutomationPage';
+import { AutomationRun } from './automations/AutomationRun';
 import { CloningProjectView } from './CloningProjectView';
 import { ProjectSourceList, openAddProject } from './projectSources';
 import { RecentTasksPanel } from './RecentTasksPanel';
@@ -158,6 +160,20 @@ function Selected({
   if (selection.kind === 'app-settings') return <SettingsView projectPath={null} />;
   if (selection.kind === 'chat' && chatEnabled) {
     return <HomeChatView />;
+  }
+  if (selection.kind === 'automation') {
+    return (
+      <div
+        className="h-full [transition:margin-left_var(--sidebar-slide)]"
+        style={{ marginLeft: 'var(--sidebar-offset, 0px)' }}
+      >
+        {selection.run ? (
+          <AutomationRun key={selection.run} folder={selection.folder} runId={selection.run} />
+        ) : (
+          <AutomationPage key={selection.folder} folder={selection.folder} />
+        )}
+      </div>
+    );
   }
   if (selection.kind === 'terminal') {
     return onCanvas && projectPath ? (

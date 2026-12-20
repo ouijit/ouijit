@@ -1,3 +1,4 @@
+import { useAutomationStore } from './automationStore';
 import { create } from 'zustand';
 import type { CloneJob, Project, TaskWithWorkspace } from '../types';
 import type { HealthStatus } from '../healthCheck';
@@ -18,6 +19,8 @@ export type Selection =
   | { kind: 'terminal'; stack: string; projectPath: string }
   | { kind: 'page'; projectPath: string; page: ProjectPage }
   | { kind: 'chat' }
+  /** An automation's page by its folder, or with `run` one of its runs' transcript. */
+  | { kind: 'automation'; folder: string; run: string | null }
   | { kind: 'app-settings' }
   | { kind: 'none' };
 
@@ -136,6 +139,9 @@ function deriveHomeRecents(projects: Project[], cache: Record<string, TaskWithWo
 type AppStore = AppStoreState & AppStoreActions;
 
 function selectionPath(selection: Selection): string | null {
+  if (selection.kind === 'automation') {
+    return useAutomationStore.getState().automations.find((a) => a.folder === selection.folder)?.project ?? null;
+  }
   return selection.kind === 'terminal' || selection.kind === 'page' ? selection.projectPath : null;
 }
 
@@ -160,7 +166,9 @@ function persistSelection(selection: Selection): void {
         ? { type: 'page', path: selection.projectPath, page: selection.page }
         : selection.kind === 'chat'
           ? { type: 'chat' }
-          : { type: selection.kind };
+          : selection.kind === 'automation'
+            ? { type: 'automation', folder: selection.folder }
+            : { type: selection.kind };
   void window.api.globalSettings.set('lastActiveView', JSON.stringify(view));
 }
 
@@ -175,7 +183,7 @@ export function namesCard(saved: string | undefined): boolean {
 
 /** The view `persistSelection` saved, if what it shows is still there. */
 export function restoredSelection(saved: string | undefined, projects: Project[]): Selection | null {
-  let view: { type?: string; ptyId?: string; stack?: string; path?: string; page?: string };
+  let view: { type?: string; ptyId?: string; stack?: string; path?: string; page?: string; folder?: string };
   try {
     view = JSON.parse(saved ?? '');
   } catch {
@@ -189,6 +197,7 @@ export function restoredSelection(saved: string | undefined, projects: Project[]
     return { kind: 'terminal', stack: front ? view.stack! : stackOf(display), projectPath: display.projectPath };
   }
   if (view.type === 'app-settings') return { kind: 'app-settings' };
+  if (view.type === 'automation' && view.folder) return { kind: 'automation', folder: view.folder, run: null };
   if (view.type === 'chat') return view.page === 'settings' ? { kind: 'app-settings' } : { kind: 'chat' };
   const path = view.path;
   if (!path || !projects.some((p) => p.path === path)) return null;

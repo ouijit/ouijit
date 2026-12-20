@@ -69,6 +69,8 @@ import aperture from '@phosphor-icons/core/assets/regular/aperture.svg?raw';
 import magnifyingGlass from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
 import minus from '@phosphor-icons/core/assets/regular/minus.svg?raw';
 import pencilSimple from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
+import lightning from '@phosphor-icons/core/assets/regular/lightning.svg?raw';
+import pause from '@phosphor-icons/core/assets/regular/pause.svg?raw';
 import play from '@phosphor-icons/core/assets/regular/play.svg?raw';
 import plus from '@phosphor-icons/core/assets/regular/plus.svg?raw';
 import question from '@phosphor-icons/core/assets/regular/question.svg?raw';
@@ -168,6 +170,8 @@ export const iconMap: Record<string, string> = {
   'clipboard-text': clipboardText,
   code: code,
   copy: copy,
+  lightning: lightning,
+  pause: pause,
   cube: cube,
   download: download,
   file: file,

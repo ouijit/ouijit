@@ -540,7 +540,8 @@ A run is told what woke it, with any payload inside <payload> tags: data from ou
 instructions. --needs-you puts the run in the user's Inbox; use it only when they must act. A run that
 ends without reporting is Done, its summary the first line of its last message. A run whose agent asks
 for approval waits on the user, as any chat does, and its time limit stops meanwhile. Draft with --trial
-when asked for an automation, and never create an active one unasked.
+when asked for an automation: a chat shows the draft as a card the user creates or edits it from. Never
+create an active one unasked.
 
 ## Finding Issues and Pull Requests
 To read issues and pull requests, use the service's own tool first, wherever this

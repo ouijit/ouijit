@@ -26,6 +26,8 @@ import { useTerminalStore } from '../../stores/terminalStore';
 import { useChatStore } from '../../stores/chatStore';
 import { openHomeChat } from './homeChatActions';
 import { focusTerminal } from '../navigation';
+import { draftFolder } from '../../chat/automationDraft';
+import { AutomationDraftCard } from '../automations/AutomationDraftCard';
 
 const TOOL_ICONS: Record<ToolKind, string> = {
   command: 'terminal',
@@ -661,6 +663,10 @@ export const ChatNodeView = memo(function ChatNodeView({
               ))}
           </SubagentView>
         );
+      }
+      {
+        const folder = draftFolder(node);
+        if (folder) return <AutomationDraftCard folder={folder} />;
       }
       return (
         <ToolCallView node={node} cardId={context.cardId}>

@@ -390,6 +390,9 @@ async function restorePlace(place: Place): Promise<void> {
     case 'chat':
       await openHomeChat(place.conversation);
       return;
+    case 'automation':
+      useAppStore.getState().select({ kind: 'automation', folder: place.folder, run: place.run });
+      return;
     case 'app-settings':
       useAppStore.getState().select({ kind: 'app-settings' });
       return;

@@ -48,6 +48,11 @@ import { useWaitingPlaces } from '../waiting/placement';
 import { useDisplayFields } from '../../stores/terminalSelectors';
 import { SidebarHeader } from './SidebarHeader';
 import { useShownPins } from './PinnedChats';
+import { AutomationRow } from './AutomationRow';
+import { inInbox, useAutomationStore } from '../../stores/automationStore';
+import { automationPin } from '../../chat/preferences';
+import type { AutomationSummary } from '../../automations/types';
+import { openAutomationSheet } from '../automations/AutomationSheet';
 import { addTag } from './SelectionMenu';
 import {
   AddRow,
@@ -97,6 +102,13 @@ function useListedHomeChats(): HomeChatSummary[] {
     () => (enabled ? chats.filter((chat) => !pinned.includes(chat.id) && !isUntitledChat(chat.title)) : []),
     [enabled, chats, pinned],
   );
+}
+
+/** Automations listed in a view: a pinned one is in the band. */
+function useListedAutomations(): AutomationSummary[] {
+  const pins = useShownPins();
+  const automations = useAutomationStore((s) => s.automations);
+  return useMemo(() => automations.filter((a) => !pins.includes(automationPin(a.folder))), [automations, pins]);
 }
 
 function useProjectOrder(): string[] {
@@ -210,6 +222,11 @@ function ProjectGroup({ project }: { project: Project }) {
   const machines = useMachineStore((s) => s.machines);
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: project.path });
   const away = useUnavailable(project.path);
+  const allAutomations = useListedAutomations();
+  const automations = useMemo(
+    () => allAutomations.filter((a) => a.project === project.path),
+    [allAutomations, project.path],
+  );
 
   const grouped = useMemo(
     () => groupByTask(ptyIds, displays, { [project.path]: projectTasks ?? [] }, [], project.path),
@@ -241,6 +258,7 @@ function ProjectGroup({ project }: { project: Project }) {
           ...earlierChatsEntry(closedChats(earlierChats, null), (chat) => void reopenProjectChat(project.path, chat)),
         ]
       : []),
+    { label: 'New automation', icon: 'lightning', onClick: () => openAutomationSheet({ project: project.path }) },
     ...(ptyIds.length > 0
       ? [{ label: 'All terminals', icon: 'cards-three', onClick: () => showProject(project.path, ptyIds) }]
       : []),
@@ -336,12 +354,19 @@ function ProjectGroup({ project }: { project: Project }) {
           </>
         }
       >
-        {entries.length > 0 && (
+        {(entries.length > 0 || automations.length > 0) && (
           <GroupRows
             entries={entries}
             tiled={false}
             idleIn={project.path}
-            todoRow={todos.length > 0 && <TodoMenuRow projectPath={project.path} todos={todos} />}
+            todoRow={
+              <>
+                {automations.map((a) => (
+                  <AutomationRow key={a.folder} a={a} tiled={false} />
+                ))}
+                {todos.length > 0 && <TodoMenuRow projectPath={project.path} todos={todos} />}
+              </>
+            }
           />
         )}
       </SidebarHeader>
@@ -456,6 +481,11 @@ function MachineGroup({
   );
   const displays = useDisplayFields(ptyIds, FIELDS);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const allAutomations = useListedAutomations();
+  const automations = useMemo(
+    () => allAutomations.filter((a) => a.project === null && machineHostOf(a.folder) === host),
+    [allAutomations, host],
+  );
   const own = useMemo(() => projects.filter((p) => machineHostOf(p.path) === host), [projects, host]);
   const order = useMemo(() => own.map((p) => p.path), [own]);
   const registered = useMemo(() => new Set(order), [order]);
@@ -503,6 +533,9 @@ function MachineGroup({
             cloningPaths.map((path) => (
               <CloneRow key={path} projectPath={path} onSelect={() => onCloneSelect?.(path)} />
             ))}
+          {automations.map((a) => (
+            <AutomationRow key={a.folder} a={a} tiled />
+          ))}
           {loose.length > 0 && <GroupRows entries={loose} tiled />}
           {offerNew && <AddRow label="New project" onClick={() => openAddProject('create', host)} />}
         </div>
@@ -698,6 +731,8 @@ export function InboxView() {
   const onScreen = useOnScreen();
   const activeAt = useHomeActiveAt();
   const kept = useRef<Set<string>>(new Set());
+  const allAutomations = useListedAutomations();
+  const automations = useMemo(() => allAutomations.filter(inInbox), [allAutomations]);
 
   const entries = useMemo(() => {
     const grouped = groupByTask(opened, displays, tasks);
@@ -725,10 +760,44 @@ export function InboxView() {
     kept.current = new Set(entries.map(entryKey));
   }, [entries]);
 
-  if (entries.length === 0) return <Note>Nothing needs you.</Note>;
+  if (entries.length === 0 && automations.length === 0) return <Note>Nothing needs you.</Note>;
   return (
     <div className="flex flex-col">
       <GroupRows entries={entries} tiled sessions={false} failedMarks />
+      {automations.map((a) => (
+        <AutomationRow key={a.folder} a={a} tiled />
+      ))}
+    </div>
+  );
+}
+
+export function AutomationsView() {
+  const automations = useListedAutomations();
+  const projects = useAppStore((s) => s.projects);
+  const standalone = automations.filter((a) => a.project === null);
+  const grouped = projects.flatMap((project) => {
+    const own = automations.filter((a) => a.project === project.path);
+    return own.length > 0 ? [{ project, own }] : [];
+  });
+  if (automations.length === 0) return <Note>No automations yet.</Note>;
+  return (
+    <div className="flex flex-col">
+      {standalone.map((a) => (
+        <AutomationRow key={a.folder} a={a} tiled />
+      ))}
+      {grouped.map(({ project, own }) => (
+        <SidebarHeader
+          key={project.path}
+          groupKey={`automations:${project.path}`}
+          name={project.name}
+          icon={<ProjectAvatar project={project} />}
+          onOpen={() => void openProject(project.path)}
+        >
+          {own.map((a) => (
+            <AutomationRow key={a.folder} a={a} tiled={false} />
+          ))}
+        </SidebarHeader>
+      ))}
     </div>
   );
 }
