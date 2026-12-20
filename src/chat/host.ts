@@ -261,6 +261,7 @@ export class ChatHost {
     session.background = !!options.background;
     for (const node of settled(session.nodes)) session.emit({ type: 'node', node });
     this.sessions.set(id, session);
+    if (!stored) session.flush();
 
     const resume =
       options.resume ?? (base.agentSessionId ? { agentSessionId: base.agentSessionId, fork: false } : null);

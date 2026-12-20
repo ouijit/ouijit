@@ -38,8 +38,17 @@ function storedOpen(id: string, open: ChatNode): void {
   getChatRepo().save(getChatRepo().get(id)!, [{ nodeId: open.id, position: 99, body: JSON.stringify(open) }], []);
 }
 
+/** Gone as a SIGKILL takes it: nothing more is written for it. */
+function killedOutright(id: string): void {
+  const sessions = (chatHost as unknown as { sessions: Map<string, HostedSession> }).sessions;
+  const session = sessions.get(id)!;
+  clearTimeout((session as unknown as { flushTimer: NodeJS.Timeout }).flushTimer);
+  for (const proc of session.processes) proc.kill('SIGKILL');
+  sessions.delete(id);
+}
+
 describe('chats ouid was running when it stopped', () => {
-  test('come back on their conversations, except one whose project was removed; one cut off mid-turn has its open step marked interrupted and its follower told, one whose turn had ended is not reported', async () => {
+  test('come back on their conversations, even one opened the moment before ouid was killed, except one whose project was removed; one cut off mid-turn has its open step marked interrupted and its follower told, one whose turn had ended is not reported', async () => {
     const start = (id: string, projectPath = cwd) =>
       chatHost.start({ id, agent: 'claude', projectPath, cwd, eager: true });
     for (const id of ['pty-follower', 'pty-worker', 'pty-done-follower', 'pty-done']) await start(id);
@@ -52,7 +61,9 @@ describe('chats ouid was running when it stopped', () => {
     (chatHost as unknown as { sessions: Map<string, HostedSession> }).sessions
       .get('pty-worker')!
       .emit({ type: 'session', patch: { status: 'running' } });
+    await start('pty-just-opened');
     rememberLiveChats();
+    killedOutright('pty-just-opened');
     await chatHost.stopAll();
 
     // The worker went down mid-turn; the other's turn had ended, with a tool call its agent never closed.
@@ -78,6 +89,7 @@ describe('chats ouid was running when it stopped', () => {
 
     expect(chatHost.isLive('pty-worker')).toBe(true);
     expect(chatHost.isLive('pty-done')).toBe(true);
+    expect(chatHost.isLive('pty-just-opened')).toBe(true);
     expect(chatHost.isLive('pty-follower')).toBe(false);
     expect(chatHost.isLive('pty-removed')).toBe(false);
     const node = chatHost.snapshot('pty-worker')!.nodes.find((n: ChatNode) => n.id === 'cut-off');
