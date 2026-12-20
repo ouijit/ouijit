@@ -168,6 +168,15 @@ import {
   type SandboxPlacement,
   type SandboxSpec,
 } from '../sandbox/types';
+import * as automationApi from '../automations/api';
+import {
+  AutomationError,
+  deleteAutomation,
+  listAutomations,
+  requireDefinition,
+  rotateSecret,
+  viewOf,
+} from '../automations/service';
 import { resolveSandbox } from '../sandbox/resolve';
 import { sandboxCliAccessFor } from '../sandbox/cliAccess';
 import { isCaptureMode } from '../capture/captureMode';
@@ -465,6 +474,24 @@ function parseWakes(value: unknown): Partial<Record<WakeEvent, boolean>> | undef
  */
 function hostOnly(r: Pick<ParsedRequest, 'auth'>): void {
   if (r.auth.sandboxed) throw new HttpError(403, 'Forbidden');
+}
+
+/** A body only the host may send. */
+function hostOwned(r: Pick<ParsedRequest, 'auth' | 'body'>): Record<string, unknown> {
+  hostOnly(r);
+  return r.body;
+}
+
+/** A payload of 256 KB, escaped into JSON, with room for the rest of the body. */
+const MAX_TRIGGER_BYTES = 2 * 1024 * 1024;
+
+async function automationCall<T>(fn: () => T | Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    if (error instanceof AutomationError) throw new HttpError(error.status, error.message);
+    throw error;
+  }
 }
 
 /** Why an agent asks, in a line or two: anything longer is cut. */
@@ -2126,6 +2153,84 @@ const routes: Route[] = [
   ),
   route('DELETE', 'projects/icon', (r) => projectIconChange(clearProjectIcon(requireProject(r.query))), true),
 
+  // ── Automations ──────────────────────────────────────────────────
+  // A standalone automation on another machine is named by ?machine=ssh://<host>/, which runApi forwards.
+  route(
+    'GET',
+    'automations',
+    (r) =>
+      automationCall(() =>
+        listAutomations({
+          ...(r.query.get('project') && { project: r.query.get('project')! }),
+          standalone: r.query.has('standalone'),
+        }),
+      ),
+    false,
+    READ,
+  ),
+  route('POST', 'automations', (r) => automationCall(() => automationApi.create(hostOwned(r))), true),
+  route(
+    'POST',
+    'automations/report',
+    (r) => automationCall(() => automationApi.report(r.auth.ptyId, r.body)),
+    true,
+    READ,
+  ),
+  route('GET', 'automations/:id', (r) => automationCall(() => viewOf(requireDefinition(r.segments[1]))), false, READ),
+  route('PATCH', 'automations/:id', (r) => automationCall(() => automationApi.edit(r.segments[1], hostOwned(r))), true),
+  route('DELETE', 'automations/:id', (r) => automationCall(() => (hostOnly(r), deleteAutomation(r.segments[1]))), true),
+  route(
+    'POST',
+    'automations/:id/create',
+    (r) => automationCall(() => (hostOnly(r), automationApi.confirm(r.segments[1], r.body))),
+    true,
+  ),
+  route(
+    'POST',
+    'automations/:id/pause',
+    (r) => automationCall(() => (hostOnly(r), automationApi.pause(r.segments[1]))),
+    true,
+  ),
+  route(
+    'POST',
+    'automations/:id/resume',
+    (r) => automationCall(() => (hostOnly(r), automationApi.resume(r.segments[1]))),
+    true,
+  ),
+  route(
+    'POST',
+    'automations/:id/run',
+    (r) =>
+      automationCall(
+        () => (
+          hostOnly(r),
+          automationApi.runNow(r.segments[1], typeof r.body.text === 'string' ? r.body.text : undefined)
+        ),
+      ),
+    true,
+  ),
+  route(
+    'POST',
+    'automations/:id/trigger',
+    (r) => automationCall(() => automationApi.trigger(r.segments[1], r.body, 'cli')),
+    true,
+    READ,
+    MAX_TRIGGER_BYTES,
+  ),
+  route(
+    'GET',
+    'automations/:id/logs',
+    (r) => automationCall(() => automationApi.logs(r.segments[1], r.query)),
+    false,
+    READ,
+  ),
+  route(
+    'POST',
+    'automations/:id/secret',
+    (r) => automationCall(() => (hostOnly(r), rotateSecret(r.segments[1]))),
+    true,
+  ),
+
   // ── Scripts ──────────────────────────────────────────────────────
   route('GET', 'scripts', (r) => {
     return getScripts(requireProject(r.query));
@@ -2945,4 +3050,4 @@ async function followWhatItSetGoing(call: ApiCall, caller: SandboxCaller, result
 const KEPT_HERE = new Set(['following', 'ask']);
 
 /** Listings a call from here answers for every machine, as the window shows them. */
-const LISTED_ACROSS_MACHINES = new Set(['GET terminals', 'GET chats', 'GET projects']);
+const LISTED_ACROSS_MACHINES = new Set(['GET terminals', 'GET chats', 'GET projects', 'GET automations']);

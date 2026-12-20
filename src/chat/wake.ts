@@ -164,7 +164,9 @@ export function sessionSubject(id: string): string {
 export function follow(by: string | null, subject: string, told?: { text: string; note: WakeNote }): void {
   // Called after the work it records has been done, which a failure here must not undo.
   try {
-    const to = by && chatHost.roleOf(by) !== null ? by : null;
+    const role = by ? chatHost.roleOf(by) : null;
+    // An automation's run ends with its turn, so what it sets going is followed by nobody, as a terminal's is.
+    const to = role && role !== 'automation' ? by : null;
     // Working on its own task, or messaging itself, is not setting anyone work.
     if (by && (subject === by || subject === sessionSubject(by))) return;
     const before = getChatRepo().follower(subject);

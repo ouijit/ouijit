@@ -19,6 +19,7 @@ let _userDataPath: string | null = null;
 let _worktreesRoot: string | null = null;
 let _cliPath: string | null = null;
 let _devResourcesRoot: string | null = null;
+let _automationsRoot: string | null = null;
 const _bundledBinaryCache = new Map<string, string>();
 
 /**
@@ -125,6 +126,23 @@ export function setWorktreesRoot(p: string): void {
 
 export function getWorktreesRoot(): string {
   return _worktreesRoot ?? path.join(os.homedir(), 'Ouijit', 'worktrees');
+}
+
+/**
+ * Where automations keep their folders. A dev or test build has its own ouid,
+ * which would run the installed build's automations a second time from the
+ * shared `~/Ouijit`, so it keeps them in its own data folder.
+ */
+export function getAutomationsRoot(): string {
+  if (_automationsRoot) return _automationsRoot;
+  const userData = getUserDataPath();
+  return userData === defaultUserDataPath()
+    ? path.join(os.homedir(), 'Ouijit', 'automations')
+    : path.join(userData, 'automations');
+}
+
+export function setAutomationsRoot(p: string | null): void {
+  _automationsRoot = p;
 }
 
 export function getUserDataPath(): string {

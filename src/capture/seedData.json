@@ -229,5 +229,150 @@
         }
       ]
     }
+  ],
+  "automations": [
+    {
+      "id": "watch-ci-on-main",
+      "name": "Watch CI on main",
+      "inProject": true,
+      "triggers": [
+        {
+          "kind": "schedule",
+          "every": 5
+        }
+      ],
+      "agent": "opencode",
+      "sandbox": "default",
+      "instructions": "Look at the latest CI run on main. If it failed and the failure is new, find the commit that broke it and report the failing test and the likely cause. If it's one you've reported, say nothing.",
+      "notes": "main green since 10:20. e2e chat-follow is flaky on macOS runners; only report it if it fails twice in a row.",
+      "runs": [
+        {
+          "minutesAgo": 3,
+          "outcome": "nothing",
+          "summary": "Nothing to report",
+          "seconds": 24,
+          "woke": {
+            "source": "schedule",
+            "words": "Schedule"
+          }
+        },
+        {
+          "minutesAgo": 8,
+          "outcome": "nothing",
+          "summary": "Nothing to report",
+          "seconds": 31,
+          "woke": {
+            "source": "schedule",
+            "words": "Schedule"
+          }
+        },
+        {
+          "minutesAgo": 13,
+          "outcome": "done",
+          "summary": "main is green: 412 tests pass",
+          "seconds": 40,
+          "woke": {
+            "source": "schedule",
+            "words": "Schedule"
+          }
+        },
+        {
+          "minutesAgo": 38,
+          "outcome": "reported",
+          "summary": "main is red: resume.test.ts, since 9e07b1",
+          "seconds": 154,
+          "woke": {
+            "source": "schedule",
+            "words": "Schedule"
+          },
+          "nodes": [
+            {
+              "kind": "tool_call",
+              "tool": "read",
+              "name": "Read",
+              "title": "Read notes.md",
+              "input": {},
+              "output": "",
+              "files": [],
+              "status": "completed"
+            },
+            {
+              "kind": "tool_call",
+              "tool": "command",
+              "name": "Bash",
+              "title": "gh run list --branch main --limit 3",
+              "input": {},
+              "command": "gh run list --branch main --limit 3",
+              "output": "",
+              "files": [],
+              "status": "completed"
+            },
+            {
+              "kind": "assistant_message",
+              "text": "main is red since 9e07b1, “Resume tasks in parallel”. resume.test.ts fails: it expects tasks back in board order, and they now come back in the order they finish.",
+              "status": "completed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "review-handoff",
+      "name": "Review handoff",
+      "inProject": true,
+      "triggers": [
+        {
+          "kind": "event",
+          "on": "task-moved",
+          "to": "in_review",
+          "inProject": true
+        }
+      ],
+      "agent": "codex",
+      "sandbox": "default",
+      "instructions": "A task moved to In review. Read its diff against its description and leave me a short note: what changed, what to look at first, and anything the description asked for that the diff doesn't do.",
+      "notes": "T-4 has no test for the empty state; said so.",
+      "runs": [
+        {
+          "minutesAgo": 52,
+          "outcome": "needs",
+          "summary": "T-4: the description asks for an empty state the diff doesn't add",
+          "seconds": 96,
+          "woke": {
+            "source": "event",
+            "key": "T-4:in_review",
+            "words": "T-4 moved to In review"
+          }
+        }
+      ]
+    },
+    {
+      "id": "morning-brief",
+      "name": "Morning brief",
+      "inProject": false,
+      "triggers": [
+        {
+          "kind": "schedule",
+          "at": "8:00",
+          "days": "weekdays"
+        }
+      ],
+      "agent": "claude",
+      "sandbox": "default",
+      "instructions": "Look over every project's board and what changed since yesterday's brief: tasks moved, pull requests opened or merged, chats left waiting. Write six lines or fewer on what needs me today, most pressing first.",
+      "notes": "Yesterday's brief flagged T-4; still open.",
+      "runs": [
+        {
+          "minutesAgo": 180,
+          "outcome": "reported",
+          "summary": "Brief: 4 lines, T-4 first",
+          "seconds": 118,
+          "woke": {
+            "source": "schedule",
+            "words": "Schedule"
+          }
+        }
+      ]
+    }
   ]
 }

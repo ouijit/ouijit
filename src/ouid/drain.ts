@@ -73,7 +73,7 @@ export function rememberLiveChats(): void {
 function liveChats(): LiveChat[] {
   return chatHost
     .list()
-    .filter((info) => info.status !== 'exited')
+    .filter((info) => info.status !== 'exited' && info.role !== 'automation')
     .map((info) => ({ id: info.id, midTurn: holdsRestart(info) }));
 }
 

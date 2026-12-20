@@ -104,10 +104,11 @@ function reset() {
       removed++;
     }
   }
-  const seedDir = seedProjectDir();
-  if (existsSync(seedDir)) {
-    rmSync(seedDir, { recursive: true, force: true });
-    removed++;
+  for (const seeded of [seedProjectDir(), join(dir, 'automations')]) {
+    if (existsSync(seeded)) {
+      rmSync(seeded, { recursive: true, force: true });
+      removed++;
+    }
   }
   console.log(`Target: ${dir}`);
   if (removed > 0) {
@@ -249,6 +250,70 @@ async function seed() {
     );
   }
 
+  // Automations — a folder each under the dev data folder, as getAutomationsRoot() keeps them for a dev build,
+  // with their runs, each run's delivery, and a transcript where one is given
+  const automationsDir = join(devDbDir(), 'automations');
+  for (const automation of seedData.automations ?? []) {
+    const dir = join(automationsDir, automation.id);
+    mkdirSync(join(dir, 'reports'), { recursive: true });
+    const project = automation.inProject ? projectPath : null;
+    const triggers = automation.triggers.map(({ inProject, ...trigger }) =>
+      inProject ? { ...trigger, project: projectPath } : trigger,
+    );
+    const frontmatter = [
+      ['name', automation.name],
+      ['project', project],
+      ['triggers', triggers],
+      ['agent', automation.agent],
+      ['sandbox', automation.sandbox],
+      ['state', 'active'],
+      ['cap', 30],
+      ['time-limit', 15],
+    ].map(([key, value]) => `${key}: ${JSON.stringify(value)}`);
+    writeFileSync(join(dir, 'automation.md'), `---\n${frontmatter.join('\n')}\n---\n\n${automation.instructions}\n`);
+    writeFileSync(join(dir, 'notes.md'), `${automation.notes}\n`);
+    for (const [index, run] of automation.runs.entries()) {
+      const runId = `run-seed-${automation.id}-${index + 1}`;
+      const sessionId = run.nodes ? `auto-seed-${automation.id}-${index + 1}` : null;
+      const startedAt = Date.now() - run.minutesAgo * 60_000;
+      const endedAt = startedAt + run.seconds * 1000;
+      const key = run.woke.key ?? `${run.woke.source}:${randomUUID()}`;
+      sql.push(
+        `INSERT INTO automation_runs (id, automation_id, session_id, trial, started_at, ended_at, outcome, summary, report_path, notes_before, notes_after, opened_at) VALUES ('${runId}', '${automation.id}', ${nullable(sessionId)}, 0, ${startedAt}, ${endedAt}, '${run.outcome}', '${esc(run.summary)}', NULL, NULL, NULL, NULL);`,
+        `INSERT INTO automation_deliveries (automation_id, at, source, key, words, payload, status, run_id) VALUES ('${automation.id}', ${startedAt}, '${run.woke.source}', '${esc(key)}', '${esc(run.woke.words)}', NULL, 'accepted', '${runId}');`,
+      );
+      if (!sessionId) continue;
+      const now = new Date(endedAt).toISOString();
+      const cwd = project ?? dir;
+      const info = {
+        id: sessionId,
+        role: 'automation',
+        label: automation.name,
+        agent: automation.agent,
+        agentSessionId: null,
+        projectPath: project ?? dir,
+        cwd,
+        worktreePath: null,
+        sandbox: null,
+        taskId: null,
+        status: 'exited',
+        capabilities: {},
+        models: [],
+        efforts: [],
+        modes: [],
+        commands: [],
+      };
+      const nodeInserts = run.nodes.map((node, position) => {
+        const nodeId = `seed-${automation.id}-${index}-${position}`;
+        const body = JSON.stringify({ id: nodeId, parentId: null, createdAt: startedAt, ...node });
+        return `INSERT INTO chat_nodes (session_id, node_id, position, body) VALUES ('${sessionId}', '${nodeId}', ${position}, '${esc(body)}');`;
+      });
+      sql.push(
+        `INSERT INTO chat_sessions (id, project_path, task_id, cwd, worktree_path, agent, agent_session_id, sandbox, info, seq, created_at, updated_at, role) VALUES ('${sessionId}', '${esc(project ?? dir)}', NULL, '${esc(cwd)}', NULL, '${esc(automation.agent)}', NULL, NULL, '${esc(JSON.stringify(info))}', 0, '${now}', '${now}', 'automation');\n${nodeInserts.join('\n')}`,
+      );
+    }
+  }
+
   // Plan markdown
   const plansDir = join(projectPath, 'plans');
   mkdirSync(plansDir, { recursive: true });
@@ -266,7 +331,7 @@ async function seed() {
 
   console.log(`Seeded demo project at ${projectPath}`);
   console.log(
-    `  ${seedData.tasks.length} tasks, ${seedData.hooks.length} hooks, ${seedData.scripts.length} scripts, ${(seedData.chats ?? []).length} chats`,
+    `  ${seedData.tasks.length} tasks, ${seedData.hooks.length} hooks, ${seedData.scripts.length} scripts, ${(seedData.chats ?? []).length} chats, ${(seedData.automations ?? []).length} automations`,
   );
 }
 
