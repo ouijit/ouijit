@@ -13,11 +13,18 @@ import { getDriver } from '../../../chat/drivers';
 import type { ChatAgentId, UserMessageNode } from '../../../chat/model';
 import { CLI_REFERENCE, getPiExtensionPath, PI_EXTENSION } from '../../../hookServer';
 import { getCliReferencePath } from '../../../cliReferencePath';
-import { _resetCacheForTesting, getAutomationRepo } from '../../../db';
+import { _resetCacheForTesting, getAutomationRepo, getChatRepo } from '../../../db';
 import { setAutomationsRoot } from '../../../paths';
 import { deliver } from '../../../automations/intake';
 import { automationDir, listDefinitions, readNotes, writeNotes } from '../../../automations/folder';
-import { finishByReport, startRunner, stopRun } from '../../../automations/runner';
+import {
+  failInterrupted,
+  finishByReport,
+  pruneTranscripts,
+  resumePending,
+  startRunner,
+  stopRun,
+} from '../../../automations/runner';
 import {
   createAutomation,
   openRun,
@@ -203,4 +210,92 @@ describe('a run that fails', () => {
       process.env.PATH = originalPath;
     }
   });
+});
+
+describe('ouid starting again', () => {
+  test('fails the runs it was in the middle of, starts what waited, and keeps transcripts only so long', async () => {
+    process.env.PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-no-agents-'));
+    try {
+      chatHost._setOptionsForTesting({ spawnProcess: undefined });
+      const def = await createAutomation({
+        name: 'Morning brief',
+        agent: 'codex',
+        sandbox: 'none',
+        triggers: [{ kind: 'endpoint' }],
+        instructions: 'Brief me.',
+      });
+      const repo = getAutomationRepo();
+      const day = 24 * 60 * 60_000;
+      const now = Date.now();
+      const run = (id: string, outcome: 'running' | 'nothing' | 'done', endedDaysAgo: number | null) => {
+        const sessionId = `auto-${id}`;
+        getChatRepo().save(
+          {
+            id: sessionId,
+            project_path: automationDir(def.id),
+            task_id: null,
+            cwd: automationDir(def.id),
+            worktree_path: null,
+            agent: 'codex',
+            agent_session_id: null,
+            sandbox: null,
+            role: 'automation',
+            info: '{}',
+            seq: 0,
+            created_at: new Date(now).toISOString(),
+            updated_at: new Date(now).toISOString(),
+          },
+          [],
+          [],
+        );
+        repo.addRun({
+          id,
+          automation_id: def.id,
+          session_id: sessionId,
+          trial: 0,
+          started_at: now - (endedDaysAgo ?? 0) * day - 60_000,
+          ended_at: endedDaysAgo === null ? null : now - endedDaysAgo * day,
+          outcome,
+          summary: null,
+          report_path: null,
+          notes_before: '',
+          notes_after: null,
+          opened_at: null,
+        });
+      };
+      run('old-done', 'done', 91);
+      run('week-nothing', 'nothing', 8);
+      run('week-done', 'done', 8);
+      run('cut-off', 'running', null);
+      repo.addDelivery({
+        automation_id: def.id,
+        at: now,
+        source: 'schedule',
+        key: 'schedule:missed',
+        words: 'Schedule',
+        payload: null,
+        status: 'accepted',
+        run_id: null,
+      });
+
+      failInterrupted();
+      expect(runsOf(def.id).find((r) => r.id === 'cut-off')).toMatchObject({
+        outcome: 'failed',
+        summary: 'Ouijit stopped during the run',
+      });
+      expect(repo.state(def.id).failures).toBe(1);
+
+      resumePending([def.id]);
+      const resumed = await until(latest(def.id), (r) => r?.woke === 'Schedule' && r.outcome !== 'running');
+      expect(resumed.outcome).toBe('failed');
+
+      pruneTranscripts(now);
+      const kept = Object.fromEntries(runsOf(def.id).map((r) => [r.id, r.sessionId !== null]));
+      expect(kept).toMatchObject({ 'old-done': false, 'week-nothing': false, 'week-done': true, 'cut-off': true });
+      expect(getChatRepo().get('auto-old-done')).toBeUndefined();
+      expect(getChatRepo().get('auto-week-done')).toBeDefined();
+    } finally {
+      process.env.PATH = originalPath;
+    }
+  }, 30_000);
 });
