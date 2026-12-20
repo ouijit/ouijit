@@ -2,17 +2,13 @@ import * as path from 'node:path';
 import { chatHost } from '../chat/host';
 import type { ChatSessionStatus } from '../agents/model';
 import { getAllProjects } from '../db';
-import { getInbox } from '../github/service';
-import type { PullRequestSummary } from '../github/types';
-import { getLogger } from '../logger';
+import { onPrNews, type PrNews } from '../github/prNews';
 import { machineNews } from '../ouid/machines';
 import { taskEvents, type TaskStatusChange } from '../taskEvents';
 import type { EventFilter, EventKind, PrChange } from './definition';
 import { listDefinitions } from './folder';
 import { deliver } from './intake';
 import { COLUMN_WORDS } from './words';
-
-const log = getLogger().scope('automations');
 
 export interface OuijitEvent {
   on: EventKind;
@@ -131,20 +127,6 @@ function watchChats(): void {
   });
 }
 
-// ── Pull requests ───────────────────────────────────────────────────
-
-const PR_POLL_MS = 60_000;
-
-interface Seen {
-  reviewRequested: boolean;
-  reviewDecision: PullRequestSummary['reviewDecision'];
-  commentCount: number;
-  checksState: PullRequestSummary['checksState'];
-  state: PullRequestSummary['state'];
-}
-
-const seen = new Map<string, Map<number, Seen>>();
-
 /** The projects some active automation hears pull request changes in; any project's means every one. */
 async function watchedProjects(): Promise<string[]> {
   const filters = listDefinitions()
@@ -158,74 +140,21 @@ async function watchedProjects(): Promise<string[]> {
   );
 }
 
-export function prChanges(before: Seen, now: Seen): PrChange[] {
-  const changes: PrChange[] = [];
-  if (now.reviewRequested && !before.reviewRequested) changes.push('review-requested');
-  if (now.reviewDecision !== before.reviewDecision && now.reviewDecision && now.reviewDecision !== 'REVIEW_REQUIRED') {
-    changes.push('reviewed');
-  }
-  if (now.commentCount > before.commentCount) changes.push('commented');
-  if (before.checksState === 'pending' && (now.checksState === 'success' || now.checksState === 'failure')) {
-    changes.push('checks');
-  }
-  if (now.state === 'merged' && before.state !== 'merged') changes.push('merged');
-  return changes;
+function prChanged({ projectPath, change, pr, words, id }: PrNews): void {
+  void projectName(projectPath).then((name) =>
+    raise({
+      on: 'pr-changed',
+      project: projectPath,
+      key: `${name}${id}`,
+      words,
+      change,
+      mine: pr.isMine,
+      details: { pullRequest: pr.number, title: pr.title, author: pr.author, url: pr.url, change },
+    }),
+  );
 }
 
-const CHANGE_WORDS: Record<PrChange, (pr: PullRequestSummary) => string> = {
-  'review-requested': (pr) => `#${pr.number} asked for your review`,
-  reviewed: (pr) =>
-    `#${pr.number} was reviewed: ${pr.reviewDecision === 'APPROVED' ? 'approved' : 'changes requested'}`,
-  commented: (pr) => `#${pr.number} got a comment`,
-  checks: (pr) => `#${pr.number} finished its checks: ${pr.checksState}`,
-  merged: (pr) => `#${pr.number} was merged`,
-};
-
-async function pollProject(projectPath: string): Promise<void> {
-  const inbox = await getInbox(projectPath, undefined, { states: ['OPEN', 'MERGED'], limit: 50 });
-  const prs = [...inbox.needsReview, ...inbox.mine, ...inbox.others];
-  const before = seen.get(projectPath);
-  const next = new Map<number, Seen>();
-  const name = await projectName(projectPath);
-  for (const pr of prs) {
-    const now: Seen = {
-      reviewRequested: pr.reviewRequested,
-      reviewDecision: pr.reviewDecision,
-      commentCount: pr.commentCount,
-      checksState: pr.checksState,
-      state: pr.state,
-    };
-    next.set(pr.number, now);
-    const was = before?.get(pr.number);
-    // The first poll learns where things stand; only what changes after it is news.
-    if (!before) continue;
-    const changes = was ? prChanges(was, now) : now.reviewRequested ? (['review-requested'] as PrChange[]) : [];
-    for (const change of changes) {
-      raise({
-        on: 'pr-changed',
-        project: projectPath,
-        key: `${name}#${pr.number}:${change}:${pr.updatedAt}`,
-        words: CHANGE_WORDS[change](pr),
-        change,
-        mine: pr.isMine,
-        details: { pullRequest: pr.number, title: pr.title, author: pr.author, url: pr.url, change },
-      });
-    }
-  }
-  seen.set(projectPath, next);
-}
-
-let pollTimer: NodeJS.Timeout | null = null;
-
-async function pollPullRequests(): Promise<void> {
-  const projects = await watchedProjects();
-  for (const watched of [...seen.keys()]) if (!projects.includes(watched)) seen.delete(watched);
-  for (const projectPath of projects) {
-    await pollProject(projectPath).catch((error: unknown) =>
-      log.info('pull requests not read', { projectPath, error: String(error) }),
-    );
-  }
-}
+let stopPrNews: (() => void) | null = null;
 
 let installed = false;
 
@@ -236,16 +165,10 @@ export function installAutomationEvents(): void {
   taskEvents.on('status', taskMoved);
   machineNews.on('status', taskMoved);
   watchChats();
-  const tick = () => {
-    void pollPullRequests().finally(() => {
-      pollTimer = setTimeout(tick, PR_POLL_MS);
-      pollTimer.unref?.();
-    });
-  };
-  tick();
+  stopPrNews = onPrNews(watchedProjects, prChanged);
 }
 
 export function stopAutomationEvents(): void {
-  if (pollTimer) clearTimeout(pollTimer);
-  pollTimer = null;
+  stopPrNews?.();
+  stopPrNews = null;
 }

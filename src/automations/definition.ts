@@ -1,6 +1,7 @@
 import type { ChatAgentId } from '../agents/model';
 import type { TaskStatus } from '../db/repos/taskRepo';
 import type { SandboxProviderId } from '../sandbox/types';
+import type { PrChange } from '../github/prChanges';
 
 export type Schedule = { every: number } | { at: string; days: Days } | { cron: string };
 
@@ -10,8 +11,7 @@ export type Days = 'daily' | 'weekdays' | number[];
 export const EVENT_KINDS = ['task-moved', 'turn-ended', 'asked', 'hook-failed', 'pr-changed'] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
-export const PR_CHANGES = ['review-requested', 'reviewed', 'commented', 'checks', 'merged'] as const;
-export type PrChange = (typeof PR_CHANGES)[number];
+export { PR_CHANGES, type PrChange } from '../github/prChanges';
 
 export interface EventFilter {
   on: EventKind;
