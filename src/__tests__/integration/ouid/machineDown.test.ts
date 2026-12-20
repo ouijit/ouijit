@@ -50,6 +50,7 @@ test('terminals come back after the machine goes down, even one whose shell the 
 
   ouid = await startOuid(userData);
   await expect.poll(() => labels(ouid!.connection)).toEqual(['Server', 'Tests']);
+  await shutDown(ouid);
 }, 60_000);
 
 test('chats ouid ran come back even when another starts while ouid is still reading the login shell', async () => {
