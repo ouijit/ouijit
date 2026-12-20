@@ -163,6 +163,8 @@ const mockApi = {
     answer: vi.fn().mockResolvedValue(true),
     interrupt: vi.fn().mockResolvedValue(undefined),
     attachmentPreview: vi.fn().mockResolvedValue(null),
+    keptImage: vi.fn().mockResolvedValue(null),
+    localImage: vi.fn().mockResolvedValue(null),
     attachmentSize: vi.fn().mockResolvedValue(null),
     setModel: vi.fn().mockResolvedValue(undefined),
     setEffort: vi.fn().mockResolvedValue(undefined),

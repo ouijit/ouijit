@@ -1,6 +1,7 @@
-import { Marked, type TokenizerAndRendererExtension, type TokenizerExtension, type Tokens } from 'marked';
+import { Marked, type TokenizerAndRendererExtension, type Tokens } from 'marked';
 import DOMPurify from 'dompurify';
 import { LINK_PATTERN } from '../links/ouijitLink';
+import { localImageFile, spacedLocalImage } from '../chat/localImages';
 import { currentShikiTheme } from '../theme/shikiTheme';
 import { getHighlighter } from './renderPlanMarkdown';
 
@@ -38,21 +39,6 @@ const ouijitAutolink: TokenizerAndRendererExtension = {
   renderer: (token) => `<a href="${escape(token.raw)}">${escape(token.raw)}</a>`,
 };
 
-const SPACED_LOCAL_IMAGE = /^!\[([^\]\n]*)\]\((\/[^()<>"\n]* [^()<>"\n]*?)(?: +"([^"\n]*)")? *\)/;
-
-/** CommonMark ends a link destination at its first space, so an absolute path with one in it needs its own. */
-const spacedLocalImage: TokenizerExtension = {
-  name: 'spacedLocalImage',
-  level: 'inline',
-  start: (src) => src.indexOf('!['),
-  tokenizer(src) {
-    const match = SPACED_LOCAL_IMAGE.exec(src);
-    if (!match) return undefined;
-    const [raw, text, href, title] = match;
-    return { type: 'image', raw, href, title: title ?? null, text, tokens: this.lexer.inlineTokens(text) };
-  },
-};
-
 /** DOMPurify's own list of safe schemes, and ours. */
 const ALLOWED_URI_REGEXP = /^(?:(?:(?:f|ht)tps?|mailto|tel|ouijit):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
 
@@ -73,6 +59,12 @@ function render(md: string, highlighter: Highlighter | null): string {
   if (!md.trim()) return '';
   const renderer = new marked.Renderer();
   renderer.code = ({ text, lang }: Tokens.Code) => codeBlock(text, lang?.split(/\s/)[0], highlighter);
+  const image = renderer.image.bind(renderer);
+  // A local file is read through ouid, from the chat's machine, rather than loaded by its path.
+  renderer.image = (token: Tokens.Image) =>
+    localImageFile(token.href)
+      ? `<img data-local-src="${escape(token.href)}" alt="${escape(token.text)}"${token.title ? ` title="${escape(token.title)}"` : ''}>`
+      : image(token);
   const paragraph = renderer.paragraph.bind(renderer);
   renderer.paragraph = (token: Tokens.Paragraph) =>
     onlyImages(token.tokens)

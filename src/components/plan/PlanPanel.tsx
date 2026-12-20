@@ -27,6 +27,7 @@ function applyFileExistence(container: HTMLElement, existence: Record<string, bo
 
 export function PlanPanel({ ptyId, planPath }: PlanPanelProps) {
   const [content, setContent] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
   const [renderedHtml, setRenderedHtml] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -57,6 +58,7 @@ export function PlanPanel({ ptyId, planPath }: PlanPanelProps) {
     const cleanup = window.api.plan.onContentChanged((changedPath, newContent) => {
       if (changedPath === planPath && !cancelled) {
         setContent(newContent);
+        setRevision((n) => n + 1);
       }
     });
 
@@ -97,7 +99,7 @@ export function PlanPanel({ ptyId, planPath }: PlanPanelProps) {
     return () => {
       clearTimeout(timer);
     };
-  }, [content, planPath, resolvedTheme]);
+  }, [content, revision, planPath, resolvedTheme]);
 
   // Fetch file existence when rendered HTML changes, cache results for re-application
   const fileExistenceRef = useRef<Record<string, boolean>>({});
