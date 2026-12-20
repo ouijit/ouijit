@@ -131,18 +131,20 @@ kept command has run ("Running since Dec 17").
 - **Not while asleep.** No run starts while the machine sleeps or in a dark wake (the few seconds macOS
   wakes a closed laptop for maintenance); what came due waits until it has been awake 90 seconds, then
   runs once, as a missed schedule does. Run now goes ahead. A run whose agent fails after the machine slept
-  through part of it ends Interrupted, which never counts toward Degraded or Failed.
+  through part of it ends Interrupted, as does one cut off by ouid stopping (a restart, an update, a
+  crash of ouid's own). Interrupted never counts toward Degraded or Failed: only the automation's own
+  failures do.
 - **Waiting on you.** A run whose agent asks for an approval or a question waits for you as any chat
   waiting on an approval does: the automation lists in Inbox as needing an answer, its row is bold, its
   page says the run is waiting on you, and you answer in the run's transcript. The run then carries on.
   Runs get no permission mode of their own; the agent asks or doesn't by the user's own settings.
-- **How it ends.** Done or Failed, or Interrupted by sleep (above); while it waits on an approval it is Waiting on you (above).
+- **How it ends.** Done or Failed, or Interrupted (above); while it waits on an approval it is Waiting on you (above).
 
 | Ends as | Shown as | Goes to |
 | --- | --- | --- |
 | Done | The first line of its final message | History only |
 | Failed | "gh isn’t logged in" with the failed mark | History; Inbox on entering Degraded or Failed |
-| Interrupted | "Interrupted by sleep: …", tertiary | History only |
+| Interrupted | "Interrupted by sleep: …" or "Ouijit stopped during the run", tertiary | History only |
 
   Failed is only a crash, a timeout or an error, including one that kept it from starting. There is no
   report command: what a run found reaches you the way its instructions say.

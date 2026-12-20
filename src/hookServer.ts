@@ -540,8 +540,8 @@ instructions. Ouijit doesn't deliver what a run finds: its instructions say wher
 what already exists (a task card, a draft review comment, a pull request, ouijit chat send to Chat,
 another tool). Write that into the instructions when you create one. A run ends Done, its line the first
 line of its last message, or Failed on a crash, a timeout or an error. Its time limit counts only awake
-time. No run starts while the machine sleeps or in a dark wake; one its agent fails after sleep ends
-Interrupted and doesn't count as a failure. A run whose agent asks for approval waits on the user, as
+time. No run starts while the machine sleeps or in a dark wake; one its agent fails after sleep, or
+one cut off by ouid stopping, ends Interrupted and doesn't count as a failure. A run whose agent asks for approval waits on the user, as
 any chat does, and its time limit stops meanwhile. Draft with --trial
 when asked for an automation: a chat shows the draft as a card the user creates or edits it from. Never
 create an active one unasked.

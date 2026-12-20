@@ -22,7 +22,7 @@ import { _setClockForTesting, SETTLE_MS } from '../../../automations/awake';
 import { tick } from '../../../automations/scheduler';
 import type { AgentProcess } from '../../../agents';
 import { automationDir, listDefinitions, readNotes, writeNotes } from '../../../automations/folder';
-import { failInterrupted, pruneTranscripts, resumePending, startRunner, stopRun } from '../../../automations/runner';
+import { endInterrupted, pruneTranscripts, resumePending, startRunner, stopRun } from '../../../automations/runner';
 import { createAutomation, runsOf, setStoredState, summarize, requireDefinition } from '../../../automations/service';
 import { cassettePath, loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from '../chat/cassette';
 
@@ -325,7 +325,7 @@ describe('a run that fails', () => {
 });
 
 describe('ouid starting again', () => {
-  test('fails the runs it was in the middle of, starts what waited, and keeps transcripts only so long', async () => {
+  test('ends the runs it was in the middle of as interrupted, uncounted, starts what waited, and keeps transcripts only so long', async () => {
     process.env.PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-no-agents-'));
     try {
       chatHost._setOptionsForTesting({ spawnProcess: undefined });
@@ -389,16 +389,18 @@ describe('ouid starting again', () => {
         run_id: null,
       });
 
-      failInterrupted();
+      endInterrupted();
       expect(runsOf(def.id).find((r) => r.id === 'cut-off')).toMatchObject({
-        outcome: 'failed',
+        outcome: 'interrupted',
         summary: 'Ouijit stopped during the run',
       });
-      expect(repo.state(def.id).failures).toBe(1);
+      expect(repo.state(def.id).failures).toBe(0);
+      expect(summarize(requireDefinition(def.id)).state).toBe('active');
 
       resumePending([def.id]);
       const resumed = await until(latest(def.id), (r) => r?.woke === 'Schedule' && r.outcome !== 'running');
       expect(resumed.outcome).toBe('failed');
+      expect(repo.state(def.id).failures).toBe(1);
 
       pruneTranscripts(now);
       const kept = Object.fromEntries(runsOf(def.id).map((r) => [r.id, r.sessionId !== null]));

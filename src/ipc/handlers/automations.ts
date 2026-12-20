@@ -7,7 +7,7 @@ import { installAutomationEvents, hookFailed, stopAutomationEvents } from '../..
 import { setEndpointPort, startEndpoints, stopEndpoints, syncEndpoints } from '../../automations/endpoint';
 import { listDefinitions } from '../../automations/folder';
 import { keptRestarting, keptStatus, stopAllKept, syncKept } from '../../automations/keepRunning';
-import { failInterrupted, pruneTranscripts, resumePending, startRunner } from '../../automations/runner';
+import { endInterrupted, pruneTranscripts, resumePending, startRunner } from '../../automations/runner';
 import { startScheduler, stopScheduler } from '../../automations/scheduler';
 import {
   deleteAutomation,
@@ -43,7 +43,7 @@ export function registerAutomationHandlers(): void {
   provideLive({ restarting: keptRestarting, kept: keptStatus });
   setEndpointPort(endpointPort());
   startRunner();
-  failInterrupted();
+  endInterrupted();
   startEndpoints();
   syncKept();
   startScheduler();

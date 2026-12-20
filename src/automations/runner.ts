@@ -325,16 +325,15 @@ export async function stopRun(id: string): Promise<void> {
   if (run) await finish(run, { outcome: 'failed', summary: 'Stopped' });
 }
 
-/** Runs cut off by ouid stopping: failed, as each was when ouid went. */
-export function failInterrupted(): void {
+/** Runs cut off by ouid stopping, whatever stopped it: interrupted, not the automation's failure. */
+export function endInterrupted(): void {
   for (const row of getAutomationRepo().runningRuns()) {
     if (live.has(row.automation_id)) continue;
     getAutomationRepo().updateRun(row.id, {
-      outcome: 'failed',
+      outcome: 'interrupted',
       summary: 'Ouijit stopped during the run',
       ended_at: Date.now(),
     });
-    if (!row.trial) countFailures(row.automation_id, true, 'Ouijit stopped during the run');
   }
 }
 
