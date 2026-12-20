@@ -391,9 +391,9 @@ ouijit chat send <session-id> "<text>"        # read at the agent's next step, o
 ouijit chat send <session-id> --interrupt "<text>"  # stop the turn, ending what it runs, and start the next with this
 ouijit chat send <session-id> -               # text on stdin, for anything multi-line
 ouijit chat interrupt <session-id>            # stop the running turn
-ouijit chat follow <task-or-chat>             # Chats only: hear what happens to it; a task number takes --project
-ouijit chat unfollow <task-or-chat>           # Chats only: stop hearing about it
-ouijit chat following                         # Chats only: → [{task, project, name, status} | {chat, label, status}]
+ouijit chat follow <task|chat|automation>     # Chats only: hear what happens to it; a task number takes --project
+ouijit chat unfollow <task|chat|automation>   # Chats only: stop hearing about it
+ouijit chat following                         # Chats only: → [{task, project, name, status} | {chat, label, status} | {automation, name, status}]
 ouijit chat restore <chat-id>                 # one of Chat's conversations back from the trash, an id from trash list
 
 A chat is a session like any terminal, so session, tag and panel commands

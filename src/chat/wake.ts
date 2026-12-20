@@ -46,6 +46,10 @@ export async function chatSubject(id: string): Promise<string | null> {
   return info.taskId != null ? taskKey(info.projectPath, info.taskId) : id;
 }
 
+export async function followSubject(id: string): Promise<string | null> {
+  return (await chatSubject(id)) ?? (readDefinition(id) ? automationKey(id) : null);
+}
+
 export async function taskName(projectPath: string, taskNumber: number): Promise<string> {
   const task = await findTask(projectPath, taskNumber).catch(() => null);
   return task?.name ?? `T-${taskNumber}`;

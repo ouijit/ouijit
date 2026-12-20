@@ -130,7 +130,17 @@ import {
 } from '../chat/homeChat';
 import { purgeTask, restoreTask, trashTask } from '../taskTrash';
 import { listTrash } from '../trash';
-import { answered, carryOnHint, chatSubject, follow, following, quietMove, taskSubject, unfollow } from '../chat/wake';
+import {
+  answered,
+  carryOnHint,
+  chatSubject,
+  follow,
+  followSubject,
+  following,
+  quietMove,
+  taskSubject,
+  unfollow,
+} from '../chat/wake';
 import { addExistingProject, createAndRegisterProject } from '../services/projectRegistration';
 import { MAX_ICON_REQUEST_BYTES, clearProjectIcon, setProjectIcon } from '../projectIcons';
 import { tellAsker } from '../chat/decisions';
@@ -2076,8 +2086,8 @@ const routes: Route[] = [
     'PUT',
     'following/chats/:id',
     async (r) => {
-      const subject = await chatSubject(r.segments[2]);
-      if (!subject) throw new HttpError(404, `No chat ${r.segments[2]}`);
+      const subject = await followSubject(r.segments[2]);
+      if (!subject) throw new HttpError(404, `No chat or automation ${r.segments[2]}`);
       follow(chatCaller(r), subject);
       return { success: true };
     },
@@ -2089,7 +2099,7 @@ const routes: Route[] = [
     'following/chats/:id',
     async (r) => {
       chatCaller(r);
-      unfollow((await chatSubject(r.segments[2]).catch(() => null)) ?? r.segments[2]);
+      unfollow((await followSubject(r.segments[2]).catch(() => null)) ?? r.segments[2]);
       return { success: true };
     },
     true,
