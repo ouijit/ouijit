@@ -11,6 +11,8 @@ import * as path from 'node:path';
 import { execSync } from 'node:child_process';
 import { Command } from 'commander';
 import { registerAutomationCommands } from '../../../cli/commands/automation';
+import { registerSettingsCommands } from '../../../cli/commands/settings';
+import { requireProject } from '../../../cli/detect';
 import { startHookServer, stopHookServer } from '../../../hookServer';
 import { getApiPort } from '../../../apiPort';
 import { issueToken, revokeAllTokens } from '../../../apiAuth';
@@ -46,6 +48,7 @@ async function ouijit(...args: string[]): Promise<any> {
   const program = new Command();
   program.exitOverride().option('--project <path>');
   registerAutomationCommands(program);
+  registerSettingsCommands(program, () => requireProject(program.opts<{ project?: string }>().project));
   try {
     await program.parseAsync(args, { from: 'user' });
   } catch (error) {
@@ -156,6 +159,11 @@ describe('an automation is a folder', () => {
     const file = fs.readFileSync(path.join(automations, 'review-meza-prs', 'automation.md'), 'utf8');
     expect(parseDefinition('review-meza-prs', file)).toMatchObject({ name: 'Review meza PRs', agent: 'codex' });
     expect(fs.existsSync(path.join(automations, 'review-meza-prs', 'reports'))).toBe(true);
+
+    await ouijit('--project', project, 'settings', 'tasks', 'set', '--agent', 'pi');
+    const unnamed = await ouijit('--project', project, 'automation', 'create', 'Triage', '--instructions', 'Sort.');
+    expect(unnamed).toMatchObject({ project, agent: 'pi' });
+    await ouijit('automation', 'delete', unnamed.id);
 
     await ouijit('automation', 'create', 'Morning brief', '--instructions', 'Six lines.', '--at', 'weekdays 8:00');
     expect((await ouijit('automation', 'list', '--standalone')).map((a: { id: string }) => a.id)).toEqual([

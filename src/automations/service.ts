@@ -13,8 +13,14 @@ import {
   type SandboxSpec,
 } from '../sandbox/types';
 import { homeChatDir } from '../chat/homeChatDir';
-import { HOME_CHAT_SETTING_KEYS, parseTaskOpening, taskChatAgent, taskOpeningKey } from '../chat/preferences';
-import { loadChatSettings } from '../services/chatSettings';
+import {
+  CHAT_SETTING_KEYS,
+  HOME_CHAT_SETTING_KEYS,
+  parseChatSettings,
+  parseTaskOpening,
+  taskChatAgent,
+  taskOpeningKey,
+} from '../chat/preferences';
 import {
   DEFAULT_CAP,
   DEFAULT_TIME_LIMIT,
@@ -104,8 +110,14 @@ async function checkProject(project: string | null | undefined): Promise<void> {
 
 /** The agent a new one runs: its project's task agent, or for one standing alone Chat's. */
 async function defaultAgent(project: string | null): Promise<ChatAgentId> {
-  if (project)
-    return taskChatAgent(parseTaskOpening(await getGlobalSetting(taskOpeningKey(project))), await loadChatSettings());
+  if (project) {
+    const stored = new Map<string, string | undefined>();
+    await Promise.all(
+      Object.values(CHAT_SETTING_KEYS).map(async (key) => stored.set(key, await getGlobalSetting(key))),
+    );
+    const settings = parseChatSettings((key) => stored.get(key));
+    return taskChatAgent(parseTaskOpening(await getGlobalSetting(taskOpeningKey(project))), settings);
+  }
   const agent = await getGlobalSetting(HOME_CHAT_SETTING_KEYS.agent);
   return CHAT_AGENT_IDS.includes(agent as ChatAgentId) ? (agent as ChatAgentId) : 'claude';
 }
