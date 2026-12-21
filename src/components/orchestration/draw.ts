@@ -1,6 +1,7 @@
 import { iconMap } from '../../utils/icons';
 import { readToken } from '../../theme/themeManager';
-import { along, curve, reach, trace, type Curve, type Point } from './curve';
+import { along, curve, curveLength, trace, type Curve, type Point } from './curve';
+import { radius, reach } from './reach';
 import { resolve, type GNode, type Tree } from './graph';
 import { PAD, type Layout } from './layout';
 import { PACKET_LIFE, type Packet } from '../../stores/orchestrationStore';
@@ -44,7 +45,7 @@ export interface Frame {
   unreachable: ReadonlySet<string>;
 }
 
-export const radius = (n: GNode) => (n.kind === 'sub' ? 5 : 13);
+export { radius };
 export const MARK_SCALE = 1.625;
 const PACKET_RUN = 1300;
 const CULL = 160;
@@ -193,7 +194,7 @@ function shimmer(ctx: CanvasRenderingContext2D, f: Frame, text: string, x: numbe
 const ease = (u: number) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
 
 function packetAlong(ctx: CanvasRenderingContext2D, f: Frame, q: Curve, e: number, forward: boolean): void {
-  const len = Math.max(40, reach(q));
+  const len = Math.max(40, curveLength(q));
   const half = 7 / len;
   const mid = -half + (forward ? e : 1 - e) * (1 + 2 * half);
   const u0 = Math.max(0, mid - half);
@@ -425,6 +426,8 @@ function drawTray(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, p: Point, h
   }
 }
 
+const edgeOf = (layout: Layout) => layout.inner + PAD - 10;
+
 function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]): void {
   const p = f.place.get(n.id);
   if (!p) return;
@@ -443,8 +446,8 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
   let box: Omit<Hit, 'node'> | null = null;
 
   if (n.children.length > 0 && n.kind !== 'group') {
-    const room = Math.max(60, Math.min(260, layout.gapX - 36));
     const left = p.x - r;
+    const room = Math.min(520, reach(f.tree, f.place, n, left, p.y - r - 30, p.y - r - 2, edgeOf(layout)));
     ctx.font = font(f, 600, 13);
     const name = fit(ctx, n.label, room);
     const nameW = widthOf(ctx, name);
@@ -488,7 +491,9 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
     }
     if (tray) drawTray(ctx, f, n, p, hits);
     const left = p.x + r + 12;
-    const room = tray ? tray.width - 60 : Math.min(layout.roomOf.get(n.id) ?? Infinity, layout.inner + PAD - left - 10);
+    const room = tray
+      ? tray.width - 60
+      : Math.min(560, reach(f.tree, f.place, n, left, p.y - 16, p.y + 16, edgeOf(layout)));
     const segs: ['busy' | 'all' | 'needs' | 'bad', string][] = [];
     if (n.folded) {
       const count = (fn: (g: GNode) => boolean) => n.items.filter(fn).length;

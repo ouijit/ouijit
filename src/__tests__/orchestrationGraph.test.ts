@@ -11,6 +11,7 @@ import {
 import { layout, MIN_COLUMN } from '../components/orchestration/layout';
 import { along, curve } from '../components/orchestration/curve';
 import { groupRoute } from '../components/orchestration/draw';
+import { reach } from '../components/orchestration/reach';
 import type { OrchestrationSnapshot } from '../orchestration/types';
 
 const NOW = Date.UTC(2026, 11, 20, 12);
@@ -197,5 +198,62 @@ describe('the Overview graph', () => {
     });
     const L = layout(t, 1400, 900, new Set());
     expect(L.col.get(nightly.id)).toBe(1);
+  });
+
+  test("words run until something is actually in their way, else to the panel's edge, whatever the column", () => {
+    const nodes = new Map<string, GNode>();
+    const add = (id: string, kind: GNode['kind'], parent: string | null, stackOn: string | null = null) => {
+      const n = { id, kind, parent, stackOn, children: [] } as unknown as GNode;
+      nodes.set(id, n);
+      nodes.get(parent ?? '')?.children.push(n);
+      return n;
+    };
+    const root = add('you', 'you', null);
+    const chat = add('chat', 'main', 'you');
+    const near = add('near', 'task', 'chat');
+    const low = add('low', 'task', 'chat');
+    add('blocker', 'task', 'you');
+    add('lead', 'main', 'you');
+    add('led', 'task', 'lead');
+    const alone = add('alone', 'task', 'you');
+    const besideWords = add('besideWords', 'task', 'you');
+    const besideLine = add('besideLine', 'task', 'you');
+    add('base', 'pr', 'you');
+    add('stacked', 'pr', 'you', 'base');
+    const besideStack = add('besideStack', 'task', 'you');
+    const t = { root, nodes } as Tree;
+    const place = new Map(
+      Object.entries({
+        chat: { x: 100, y: 100 },
+        near: { x: 400, y: 100 },
+        blocker: { x: 700, y: 100 },
+        low: { x: 400, y: 200 },
+        besideLine: { x: 100, y: 200 },
+        alone: { x: 100, y: 250 },
+        besideWords: { x: 100, y: 300 },
+        lead: { x: 700, y: 330 },
+        led: { x: 900, y: 330 },
+        base: { x: 850, y: 400 },
+        stacked: { x: 850, y: 500 },
+        besideStack: { x: 100, y: 450 },
+      }),
+    );
+    const EDGE = 1000;
+    const leaf = (n: GNode) => {
+      const p = place.get(n.id)!;
+      return reach(t, place, n, p.x + 25, p.y - 16, p.y + 16, EDGE);
+    };
+
+    expect(leaf(near)).toBe(700 - 21 - 425 - 6);
+    expect(leaf(alone)).toBe(EDGE - 125 - 6);
+    expect(leaf(besideWords)).toBe(700 - 21 - 125 - 6);
+    const underLine = leaf(besideLine);
+    expect(underLine).toBeGreaterThan(200);
+    expect(underLine).toBeLessThan(382 - 125);
+    const byStack = leaf(besideStack);
+    expect(byStack).toBeGreaterThan(600);
+    expect(byStack).toBeLessThan(850 - 18 - 125);
+    expect(reach(t, place, low, 425, 184, 216, EDGE)).toBe(EDGE - 425 - 6);
+    expect(reach(t, place, chat, 87, 57, 85, EDGE)).toBe(EDGE - 87 - 6);
   });
 });

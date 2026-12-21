@@ -19,7 +19,6 @@ export interface Layout {
   spots: Map<string, Point>;
   col: Map<string, number>;
   trays: Map<string, Tray>;
-  roomOf: Map<string, number>;
   maxDepth: number;
   gapX: number;
   inner: number;
@@ -123,20 +122,17 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, trayFul
   const shift = Math.max(0, (Math.max(drawn, panelHeight - 10) - drawn) / 2 - 10);
   const spots = new Map<string, Point>();
   const col = new Map<string, number>();
-  const roomOf = new Map<string, number>();
   for (const n of t.nodes.values()) {
     if (n.kind === 'you') continue;
     const c = colOf(n);
     col.set(n.id, c);
     const inGroup = t.nodes.get(n.parent ?? '')?.kind === 'group';
     spots.set(n.id, { x: PAD + x0 + (c - 1) * gapX + (inGroup ? 30 : 0), y: (spot.get(n.id) ?? TOP_Y) + shift });
-    if (c < deepest) roomOf.set(n.id, gapX - 76);
   }
   return {
     spots,
     col,
     trays,
-    roomOf,
     maxDepth: deepest,
     gapX,
     inner: W,

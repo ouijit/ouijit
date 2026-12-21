@@ -40,7 +40,7 @@ export function along(q: Curve, u: number): [number, number] {
   ];
 }
 
-export function reach(q: Curve): number {
+export function curveLength(q: Curve): number {
   return Math.hypot(q.c[6] - (q.from ?? q.c[0]), q.c[7] - q.c[1]) * 1.15;
 }
 
