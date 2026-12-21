@@ -79,6 +79,11 @@ function fakeAutomations(views: AutomationView[], runs: Record<string, RunView[]
     return view;
   });
   api.run = vi.fn(async () => ({ status: 'accepted' as const, delivery: 1 }));
+  api.seen = vi.fn(async (folder: string) => {
+    const view = byFolder.get(folder)!;
+    byFolder.set(folder, { ...view, failingUnseen: false, needsYou: view.waitingOn !== null });
+    announce();
+  });
   api.onChanged = vi.fn((callback: () => void) => {
     changed.push(callback);
     return () => {};
@@ -103,7 +108,7 @@ beforeEach(() => {
 });
 
 describe('automations in the app', () => {
-  test('each is listed where it belongs: its view, its project, its machine, Inbox when a run waits on you, and the band when pinned', async () => {
+  test('each is listed where it belongs: its view, its project, its machine, Inbox while a run waits on you or until a failing one is dismissed, and the band when pinned', async () => {
     const brief = automation('brief', { name: 'Morning brief' });
     const ci = automation('ci', { name: 'Watch CI', state: 'paused' });
     const review = automation('review', {
@@ -113,12 +118,21 @@ describe('automations in the app', () => {
       waitingOn: 'run-x',
       needsYou: true,
     });
-    fakeAutomations([brief, ci, review]);
+    const broke = automation('broke', {
+      name: 'Disk space',
+      state: 'degraded',
+      failures: 1,
+      failingUnseen: true,
+      needsYou: true,
+    });
+    // As a machine on an older build lists one whose run said it needed you.
+    const stale = automation('stale', { name: 'Old needs', needsYou: true });
+    fakeAutomations([brief, ci, review, broke, stale]);
     listenForAutomations();
     await act(async () => {
       for (const callback of changed) callback();
     });
-    await waitFor(() => expect(useAutomationStore.getState().automations).toHaveLength(3));
+    await waitFor(() => expect(useAutomationStore.getState().automations).toHaveLength(5));
 
     useUIStore.setState({ sidebarView: 'automations' });
     render(
@@ -131,6 +145,8 @@ describe('automations in the app', () => {
     expect(rows()).toEqual([
       expect.stringContaining('Morning brief'),
       expect.stringContaining('Watch CI'),
+      expect.stringContaining('Disk space'),
+      expect.stringContaining('Old needs'),
       expect.stringContaining('Review PRs'),
     ]);
 
@@ -151,8 +167,17 @@ describe('automations in the app', () => {
     expect(within(here).getByText('Morning brief')).toBeTruthy();
     expect(within(here).getByText('Watch CI')).toBeTruthy();
 
+    // Inbox: a run waiting on an answer, which only answering clears, and a failing one until it's dismissed.
     await pickView('Inbox');
-    expect(rows()).toEqual([expect.stringContaining('Review PRs')]);
+    expect(rows()).toEqual([expect.stringContaining('Review PRs'), expect.stringContaining('Disk space')]);
+    fireEvent.click(screen.getByRole('button', { name: 'More for Review PRs' }));
+    expect(await screen.findByText('Pause')).toBeTruthy();
+    expect(screen.queryByText('Dismiss')).toBeNull();
+    fireEvent.mouseDown(document.body);
+    fireEvent.click(screen.getByRole('button', { name: 'More for Disk space' }));
+    fireEvent.click(await screen.findByText('Dismiss'));
+    await waitFor(() => expect(rows()).toEqual([expect.stringContaining('Review PRs')]));
+    expect(window.api.automations.seen).toHaveBeenCalledWith(broke.folder);
 
     // Pinned, it moves to the band and out of the lists.
     act(() => useHomeChatStore.setState({ pinnedIds: [`automation:${brief.folder}`] }));
@@ -162,6 +187,8 @@ describe('automations in the app', () => {
     expect(rows()).toEqual([
       expect.stringContaining('Morning brief'),
       expect.stringContaining('Watch CI'),
+      expect.stringContaining('Disk space'),
+      expect.stringContaining('Old needs'),
       expect.stringContaining('Review PRs'),
     ]);
     expect(document.querySelectorAll('[data-automation][data-pinned]')).toHaveLength(1);

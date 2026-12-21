@@ -35,7 +35,8 @@ export function listenForAutomations(): void {
 export const isStopped = (a: Pick<AutomationSummary, 'state'>) => a.state === 'paused' || a.state === 'failed';
 export const isFailing = (a: Pick<AutomationSummary, 'state'>) => a.state === 'degraded' || a.state === 'failed';
 export const waitsOnYou = (a: AutomationSummary) => a.waitingOn !== null;
-export const inInbox = (a: AutomationSummary) => a.needsYou;
+// Not needsYou: a machine still on an older build counts a run that reported it needed you, which only that build could clear.
+export const inInbox = (a: AutomationSummary) => a.waitingOn !== null || a.failingUnseen;
 
 export function keepSecret(folder: string, secret: string | undefined): void {
   if (secret) useAutomationStore.setState((s) => ({ secrets: { ...s.secrets, [folder]: secret } }));

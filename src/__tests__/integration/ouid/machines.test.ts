@@ -993,6 +993,19 @@ describe('another machine', () => {
     expect(listedHere.folder.startsWith('ssh://standin/')).toBe(true);
     await connection.invoke('automations:seen', [listedHere.folder]);
     expect(await thereGet()).toMatchObject({ state: 'degraded', needsYou: false });
+    // Failed lists it again, and the CLI dismisses it there too.
+    for (let i = 0; i < 2; i++) {
+      const before = (await chat('automation', 'logs', watcher.id, '--machine', 'standin')) as unknown[];
+      await chat('automation', 'run', watcher.id, '--machine', 'standin');
+      await until(
+        () => chat('automation', 'logs', watcher.id, '--machine', 'standin') as Promise<{ outcome: string }[]>,
+        (runs) => runs.length > before.length && runs[0].outcome !== 'running',
+        'the run there never ended',
+      );
+    }
+    expect(await thereGet()).toMatchObject({ state: 'failed', needsYou: true });
+    expect(await chat('automation', 'dismiss', watcher.id, '--machine', 'standin')).toMatchObject({ needsYou: false });
+    expect(await thereGet()).toMatchObject({ state: 'failed', needsYou: false });
     await chat('automation', 'delete', watcher.id, '--machine', 'standin');
   }, 120_000);
 

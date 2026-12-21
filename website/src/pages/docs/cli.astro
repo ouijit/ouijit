@@ -309,6 +309,7 @@ ouijit automation edit review-handoff --time-limit 30
 ouijit automation run review-handoff          # run now
 ouijit automation pause review-handoff
 ouijit automation resume review-handoff       # clears Degraded and Failed
+ouijit automation dismiss review-handoff      # takes an unseen Degraded or Failed out of Inbox
 ouijit automation logs review-handoff --deliveries
 ouijit automation trigger file-inbox --payload - --id evt_1QhT8aKx   # → {status: accepted|duplicate|capped|refused|paused}
 ouijit automation secret file-inbox --rotate  # the URL's bearer secret, shown once
@@ -332,8 +333,9 @@ ouijit automation delete review-handoff</code></pre>
   <p>
     Ouijit doesn't deliver what a run finds. The instructions say where its results go, using what already exists:
     a task card, a draft review comment, a pull request, <code>ouijit chat send</code> to Chat, or another tool. A
-    run ends Done, shown by the first line of the agent's last message, or Failed. Only a failing automation, or a run
-    waiting on your answer to an approval, shows in Inbox. Sleep is never a failure: the time limit counts only
+    run ends Done, shown by the first line of the agent's last message, or Failed. Inbox shows an automation only while
+    a run waits on your answer to an approval, which answering clears, or once it turns Degraded or Failed, which
+    <code>dismiss</code>, opening its page or Dismiss on its row clears until it next fails. Sleep is never a failure: the time limit counts only
     awake time, no run starts while the machine sleeps or in a dark wake, and a run cut off by sleep ends
     Interrupted. So does one cut off by Ouijit restarting or updating.
   </p>

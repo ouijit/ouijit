@@ -47,7 +47,7 @@ export function took(run: RunView): string {
 const ended = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
 
 export function sentence(a: AutomationView, now = Date.now()): string {
-  if (a.waitingOn) return 'A run is waiting on your answer.';
+  if (a.waitingOn) return 'A run is waiting on your answer. Answering it clears this.';
   switch (a.state) {
     case 'running':
       return 'Running now.';

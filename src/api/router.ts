@@ -186,6 +186,7 @@ import {
   listAutomations,
   requireDefinition,
   rotateSecret,
+  seeAutomation,
   viewOf,
 } from '../automations/service';
 import { resolveSandbox } from '../sandbox/resolve';
@@ -2216,6 +2217,7 @@ const routes: Route[] = [
     (r) => automationCall(() => (hostOnly(r), automationApi.pause(r.segments[1]))),
     true,
   ),
+  route('POST', 'automations/:id/dismiss', (r) => automationCall(() => seeAutomation(r.segments[1])), true),
   route(
     'POST',
     'automations/:id/resume',

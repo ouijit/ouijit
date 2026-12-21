@@ -533,6 +533,7 @@ ouijit automation edit <id> [--name] [same flags as create]   # any trigger flag
 ouijit automation run <id>                    # run now; a paused one runs once and stays paused
 ouijit automation pause <id>
 ouijit automation resume <id>                 # clears Degraded and Failed
+ouijit automation dismiss <id>                # an unseen Degraded or Failed leaves needsYou and Inbox
 ouijit automation logs <id> [--run <run-id>] [--deliveries] [--kept] [--limit <n>]
                                               # its runs (a command's output and exitCode in each); one run with its transcript;
                                               # every delivery and what became of it; a kept command's output
@@ -548,8 +549,9 @@ another tool). Write that into the instructions when you create one. A run ends 
 line of its last message, or Failed on a crash, a timeout or an error. Its time limit counts only awake
 time. No run starts while the machine sleeps or in a dark wake; one its agent fails after sleep, or
 one cut off by ouid stopping, ends Interrupted and doesn't count as a failure. A run whose agent asks for approval waits on the user, as
-any chat does, and its time limit stops meanwhile. needsYou is true while a run waits on an answer,
-or once it turns Degraded or Failed until it's looked at or Active again; nothing else. Draft with --trial
+any chat does, and its time limit stops meanwhile. needsYou is true for two things only: a run
+waiting on an approval, until it's answered (chat answer, or in the run); and the automation turning Degraded,
+or Failed, until it's dismissed (dismiss, its page opened, or Dismiss on its row) or runs clean again. Draft with --trial
 when asked for an automation: a chat shows the draft as a card the user creates or edits it from. Never
 create an active one unasked.
 

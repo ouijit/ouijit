@@ -51,7 +51,18 @@ function menuOf(a: AutomationSummary, pinned: boolean | null): ContextMenuEntry[
               },
           { separator: true },
         ];
+  const dismiss: ContextMenuEntry[] = a.failingUnseen
+    ? [
+        {
+          label: 'Dismiss',
+          icon: 'check',
+          onClick: () => void attempt(() => window.api.automations.seen(folder)),
+        },
+        { separator: true },
+      ]
+    : [];
   return [
+    ...dismiss,
     ...pin,
     ...(a.state === 'running'
       ? []
@@ -94,7 +105,12 @@ export function AutomationRow({
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const standalone = a.project === null;
   const time = timeLine(a, now);
-  const tooltip = [a.name, standalone ? machineNameOf(a.folder, machines) : null, timeWords(a, now)]
+  const tooltip = [
+    a.name,
+    standalone ? machineNameOf(a.folder, machines) : null,
+    timeWords(a, now),
+    a.waitingOn ? 'Answer the waiting run to clear this.' : null,
+  ]
     .filter(Boolean)
     .join('\n');
   return (
