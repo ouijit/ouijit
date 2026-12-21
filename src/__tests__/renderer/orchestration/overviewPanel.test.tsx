@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { OverviewPanel } from '../../../components/orchestration/OverviewPanel';
 import { useOrchestrationStore } from '../../../stores/orchestrationStore';
 import { useAppStore } from '../../../stores/appStore';
+import type { OrchestrationSnapshot } from '../../../orchestration/types';
+import { resyncFromServer } from '../../../services/serverResync';
 import { busySnapshot, BUSY_PROJECTS } from '../../fixtures/orchestrationBusy';
 
 vi.mock('../../../components/terminal/terminalReact', () => ({
@@ -29,7 +31,7 @@ function sight(panel: string, isIntersecting: boolean) {
 }
 
 const orchestration = {
-  watch: vi.fn(async () => busySnapshot(Date.now())),
+  watch: vi.fn(async (): Promise<OrchestrationSnapshot | null> => busySnapshot(Date.now())),
   renew: vi.fn(async () => true),
   unwatch: vi.fn(async () => undefined),
   taskGit: vi.fn(async () => ({
@@ -58,7 +60,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(900);
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   useAppStore.setState({ projects: BUSY_PROJECTS });
-  useOrchestrationStore.setState({ snapshot: null, packets: [], views: {} });
+  useOrchestrationStore.setState({ snapshot: null, server: 'waiting', packets: [], views: {} });
 });
 
 afterEach(() => {
@@ -67,7 +69,7 @@ afterEach(() => {
   sightings.clear();
 });
 
-async function showing(...panels: string[]) {
+function mount(...panels: string[]) {
   render(
     <>
       {panels.map((id) => (
@@ -78,6 +80,10 @@ async function showing(...panels: string[]) {
     </>,
   );
   for (const id of panels) sight(id, true);
+}
+
+async function showing(...panels: string[]) {
+  mount(...panels);
   await waitFor(() => expect(useOrchestrationStore.getState().snapshot).not.toBeNull());
 }
 
@@ -146,14 +152,17 @@ describe('the Overview panel', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  test('the condense control shows everything, then condenses again', async () => {
-    await showing('control');
-    const control = panel('control');
-    expect(control.getByText(/\d+ folded away/)).toBeTruthy();
-    fireEvent.click(control.getByRole('button', { name: 'Show everything' }));
-    await waitFor(() => expect(control.getByText('Everything shown')).toBeTruthy());
-    expect(mark('control', 'Offer to move the app to Applications')).toBeTruthy();
-    fireEvent.click(control.getByRole('button', { name: 'Condense' }));
-    await waitFor(() => expect(control.getByRole('button', { name: 'Show everything' })).toBeTruthy());
+  test('with nothing to draw it says why, and goes live on its own once the background server can answer', async () => {
+    orchestration.watch.mockRejectedValueOnce(new Error("No handler registered for 'orchestration:watch'"));
+    mount('wait');
+    await waitFor(() => expect(panel('wait').getByText('Waiting for the background server')).toBeTruthy());
+
+    orchestration.watch.mockResolvedValueOnce(null);
+    await act(() => resyncFromServer());
+    expect(panel('wait').getByText(/background server has no Overview yet/)).toBeTruthy();
+
+    await act(() => resyncFromServer());
+    await waitFor(() => expect(mark('wait', 'Amulet')).toBeTruthy());
+    expect(panel('wait').queryByText(/background server/)).toBeNull();
   });
 });

@@ -19,7 +19,6 @@ const names = (path: string) => BUSY_PROJECTS.find((p) => p.path === path)?.name
 const view = (over: Partial<ViewState> = {}): ViewState => ({
   folds: {},
   spreads: [],
-  condensing: false,
   trayFull: [],
   ...over,
 });
@@ -87,8 +86,8 @@ describe('the Overview graph', () => {
     const rooms = [10_000, 1200, 900, 400];
     const hidden: number[] = [];
     for (const room of rooms) {
-      const t = tree(snapshot, { condensing: true }, room);
-      hidden.push(t.hiddenCount);
+      const t = tree(snapshot, {}, room);
+      hidden.push(t.total - [...t.nodes.values()].filter((n) => n.kind !== 'you' && n.kind !== 'group').length);
       const shown = [...t.nodes.values()].filter((n) => n.kind === 'task' || n.kind === 'project');
       for (const n of shown) if (n.folded && loud(n)) throw new Error(`${n.label} folded though it is loud`);
       const quietOpen = shown.some((n) => n.kind === 'task' && !n.folded && n.all.length && !n.working && !loud(n));
@@ -99,7 +98,7 @@ describe('the Overview graph', () => {
     expect(hidden).toEqual([...hidden].sort((a, b) => a - b));
     expect(hidden[0]).toBeLessThan(hidden[3]);
 
-    const chosen = tree(snapshot, { condensing: true, folds: { c2: true } }, 10_000);
+    const chosen = tree(snapshot, { folds: { c2: true } }, 10_000);
     expect(byLabel(chosen, 'Amulet').folded).toBeGreaterThan(0);
     expect(byLabel(chosen, 'Amulet').items.some((g) => g.needs)).toBe(true);
   });

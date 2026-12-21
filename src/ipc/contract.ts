@@ -582,10 +582,13 @@ export interface IpcInvokeContract {
   'decisions:list': { args: []; return: Decision[] };
 
   // ── Overview: what every chat, task and automation is doing, kept current while a lease is held ──
-  /** Takes or renews a lease and answers the whole picture; `own` keeps it to this machine's part. */
+  /**
+   * Takes or renews a lease and answers the whole picture; `own` keeps it to this machine's part. Null from an
+   * ouid that predates the Overview, which main stands in for.
+   */
   'orchestration:watch': {
     args: [lease: string, own?: boolean];
-    return: import('../orchestration/types').OrchestrationSnapshot;
+    return: import('../orchestration/types').OrchestrationSnapshot | null;
   };
   /** False when the lease had lapsed, so the caller watches again. */
   'orchestration:renew': { args: [lease: string]; return: boolean };

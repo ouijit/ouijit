@@ -587,7 +587,8 @@ export interface ChatAPI {
 
 /** Automations, addressed by folder: an ssh:// one is on that machine. */
 export interface OrchestrationAPI {
-  watch(lease: string): Promise<OrchestrationSnapshot>;
+  /** Null while the background server predates the Overview. */
+  watch(lease: string): Promise<OrchestrationSnapshot | null>;
   /** False when the lease had lapsed, so the caller watches again. */
   renew(lease: string): Promise<boolean>;
   unwatch(lease: string): Promise<void>;

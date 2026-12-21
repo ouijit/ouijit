@@ -22,13 +22,16 @@ const RENEW_EVERY = 10_000;
 export const DEFAULT_VIEW: PanelView = {
   folds: {},
   spreads: [],
-  condensing: true,
   trayFull: [],
   scroll: { x: 0, y: 0 },
 };
 
+/** Where the background server stands, for a panel with nothing to draw yet. */
+export type OverviewServer = 'waiting' | 'older' | 'live';
+
 interface OrchestrationState {
   snapshot: OrchestrationSnapshot | null;
+  server: OverviewServer;
   packets: Packet[];
   /** Each Overview panel's own folds, spreads and scroll, by panel id. Never saved. */
   views: Record<string, PanelView>;
@@ -37,6 +40,7 @@ interface OrchestrationState {
 
 export const useOrchestrationStore = create<OrchestrationState>()((set) => ({
   snapshot: null,
+  server: 'waiting',
   packets: [],
   views: {},
   setView: (panelId, change) =>
@@ -53,7 +57,9 @@ let listening = false;
 async function watch(lease: string): Promise<void> {
   try {
     const snapshot = await window.api.orchestration.watch(lease);
-    if (leases.has(lease)) useOrchestrationStore.setState({ snapshot });
+    if (!leases.has(lease)) return;
+    if (snapshot) useOrchestrationStore.setState({ snapshot, server: 'live' });
+    else useOrchestrationStore.setState({ server: 'older' });
   } catch {
     // ouid is away; its resync watches again.
   }

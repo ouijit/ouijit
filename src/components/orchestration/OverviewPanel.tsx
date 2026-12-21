@@ -139,6 +139,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
   const showing = useShowing(outer);
   const clock = useMinuteClock();
   const snapshot = useOrchestrationStore((s) => s.snapshot);
+  const server = useOrchestrationStore((s) => s.server);
   const view: PanelView = useOrchestrationStore((s) => s.views[panelId] ?? DEFAULT_VIEW);
   const setView = useOrchestrationStore((s) => s.setView);
   const projects = useAppStore((s) => s.projects);
@@ -165,13 +166,10 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     [snapshot],
   );
 
-  const { folds, spreads, condensing, trayFull } = view;
+  const { folds, spreads, trayFull } = view;
   const tree = useMemo(
-    () =>
-      snapshot && size.h
-        ? buildTree(snapshot, { folds, spreads, condensing, trayFull }, size.h * 0.75, clock, names)
-        : null,
-    [snapshot, folds, spreads, condensing, trayFull, size.h, names, clock],
+    () => (snapshot && size.h ? buildTree(snapshot, { folds, spreads, trayFull }, size.h * 0.75, clock, names) : null),
+    [snapshot, folds, spreads, trayFull, size.h, names, clock],
   );
   const lay = useMemo(
     () => (tree ? computeLayout(tree, size.w, size.h, new Set(trayFull)) : null),
@@ -456,13 +454,6 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
 
   useEffect(() => hideCard, [hideCard]);
 
-  const condense = () => {
-    hideCard();
-    setView(panelId, { condensing: !condensing, folds: {}, spreads: [], trayFull: [] });
-  };
-  const hidden = tree?.hiddenCount ?? 0;
-  const control = hidden > 0 || Object.keys(folds).length > 0 || !condensing;
-
   return (
     <div ref={outer} className="relative h-full w-full overflow-hidden" data-overview-panel={panelId}>
       <div
@@ -506,16 +497,11 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
           </div>
         </div>
       </div>
-      {control && (
-        <div className="absolute left-4 top-3 z-[1] text-[12px] text-text-tertiary">
-          {condensing ? (hidden ? `${hidden} folded away` : 'Everything shown') : 'Everything shown'}
-          <button
-            type="button"
-            onClick={condense}
-            className="ml-2 text-text-secondary hover:text-text-primary transition-colors"
-          >
-            {condensing ? 'Show everything' : 'Condense'}
-          </button>
+      {!snapshot && (
+        <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-[13px] text-text-tertiary pointer-events-none">
+          {server === 'older'
+            ? 'The background server has no Overview yet. It shows here once the server updates.'
+            : 'Waiting for the background server'}
         </div>
       )}
       {card && tree && (

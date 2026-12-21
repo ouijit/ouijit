@@ -56,13 +56,11 @@ export interface Tree {
   nodeOf: Map<string, string>;
   alias: Map<string, string>;
   total: number;
-  hiddenCount: number;
 }
 
 export interface ViewState {
   folds: Record<string, boolean>;
   spreads: string[];
-  condensing: boolean;
   trayFull: string[];
 }
 
@@ -392,7 +390,7 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
     parent.children.push(n);
   }
   const total = nodes.size - 1;
-  return { root, nodes, nodeOf, alias: new Map(), total, hiddenCount: 0 };
+  return { root, nodes, nodeOf, alias: new Map(), total };
 }
 
 function below(n: GNode): GNode[] {
@@ -530,19 +528,16 @@ export function condense(t: Tree, view: ViewState, room: number, names: (path: s
   for (const project of new Set(t.root.children.filter((k) => k.kind === 'task').map((k) => k.projectPath ?? ''))) {
     group(t, t.root, 'task', view, names, project);
   }
-  if (view.condensing) {
-    const auto = (n: GNode) => view.folds[n.id] == null;
-    const passes = [
-      () => each((n) => n.kind === 'task' && auto(n) && quiet(n) && collapse(t, n)),
-      () => each((n) => n.kind === 'project' && auto(n) && quiet(n) && collapse(t, n)),
-      () => each((n) => n.kind === 'task' && auto(n) && !loud(n) && collapse(t, n)),
-    ];
-    for (const pass of passes) {
-      if (tall(t) <= Math.max(360, room)) break;
-      pass();
-    }
+  const auto = (n: GNode) => view.folds[n.id] == null;
+  const passes = [
+    () => each((n) => n.kind === 'task' && auto(n) && quiet(n) && collapse(t, n)),
+    () => each((n) => n.kind === 'project' && auto(n) && quiet(n) && collapse(t, n)),
+    () => each((n) => n.kind === 'task' && auto(n) && !loud(n) && collapse(t, n)),
+  ];
+  for (const pass of passes) {
+    if (tall(t) <= Math.max(360, room)) break;
+    pass();
   }
-  t.hiddenCount = t.total - [...t.nodes.values()].filter((n) => n.kind !== 'you' && n.kind !== 'group').length;
   return t;
 }
 

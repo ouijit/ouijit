@@ -100,8 +100,10 @@ A panel is anything from a split as narrow as 15% of the card up to full width (
   - the condensing threshold, which is 75% of the panel's height.
 - **Narrow panels.** Below a minimum width, four columns at 160 px each (about 790 px with margins), the graph stops squeezing and scrolls
   sideways. Text fades where it runs out of room, so a narrow panel still reads.
-- **Scrolling.** The panel scrolls both ways inside its own box. The show-everything/condense control stays
-  pinned top-left over the scroll.
+- **Scrolling.** The panel scrolls both ways inside its own box.
+- **Nothing to draw yet.** Until the background server answers, the panel says it is waiting for it; an older
+  server answers that it has no Overview, and the panel says that instead. Each reconnect watches again, so the
+  panel goes live by itself once the server updates.
 - **Hover cards.**
   - They are portalled to the document and kept inside the window, not the panel. A card may overhang the
     panel's edge, because a narrow split would otherwise cut it off.
@@ -129,11 +131,10 @@ A panel is anything from a split as narrow as 15% of the card up to full width (
   panel.
 - **Per panel**, keyed by panel id:
   - folds and spreads;
-  - whether it is condensing;
   - its scroll position;
   - which trays are opened to their whole list.
 
-  None of these are saved, and Show everything clears that panel's own.
+  None of these are saved.
 
 - **Drawing:**
   - One shared `requestAnimationFrame` ticker draws every showing panel in the same frame. It runs only while
@@ -361,7 +362,7 @@ keyed by panel id.
 
 - Quiet tasks fold first, then quiet project chats, then working tasks that are not loud.
 - Nothing that needs the user or is failing is auto-folded.
-- The top-left control shows everything or condenses again.
+- Condensing is always on; folding or unfolding a node by hand overrides it for that node.
 
 ## Performance at a few hundred nodes
 
@@ -387,12 +388,12 @@ keyed by panel id.
 
 All of it is one PR into `build-automations-686`, or whatever that has merged into by then.
 
-| #   | Phase                                  | Contents                                                                                                                                                                                                                                                                                                                                                        | Estimate  |
-| --- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| 1   | Model, leases and pushes (ouid, local) | `src/orchestration/`; leases renewed or lapsing, with the grace period; patches; `orchestration:message` from `from` and each wake note's subject; contract and preload entries; integration tests.                                                                                                                                                             | ~3 days   |
-| 2   | Other machines                         | Per-machine parts merged on the Mac; remote leases; the Mac-side packet for forwarded sends; qualified automation ids; unreachable and older rows; two-ouid tests.                                                                                                                                                                                              | ~2.5 days |
-| 3   | The Overview panel                     | The panel kind, its picker entry and `ouijit panel open overview` with docs; sizing, showing and per-panel state; graph, layout, trunk connectors, canvas, marks; working state, step text, shimmer and fade-out text; packets; folding, groups, condensing and its control; hover cards with Open; renderer tests; screenshots and a recording on `pr-assets`. | ~6 days   |
-| 4   | PRs                                    | The PR cache gated by leases; PR nodes, stack brackets and PR cards; the task card's git rows via `orchestration:task-git`.                                                                                                                                                                                                                                     | ~2 days   |
+| #   | Phase                                  | Contents                                                                                                                                                                                                                                                                                                                                           | Estimate  |
+| --- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| 1   | Model, leases and pushes (ouid, local) | `src/orchestration/`; leases renewed or lapsing, with the grace period; patches; `orchestration:message` from `from` and each wake note's subject; contract and preload entries; integration tests.                                                                                                                                                | ~3 days   |
+| 2   | Other machines                         | Per-machine parts merged on the Mac; remote leases; the Mac-side packet for forwarded sends; qualified automation ids; unreachable and older rows; two-ouid tests.                                                                                                                                                                                 | ~2.5 days |
+| 3   | The Overview panel                     | The panel kind, its picker entry and `ouijit panel open overview` with docs; sizing, showing and per-panel state; graph, layout, trunk connectors, canvas, marks; working state, step text, shimmer and fade-out text; packets; folding, groups and condensing; hover cards with Open; renderer tests; screenshots and a recording on `pr-assets`. | ~6 days   |
+| 4   | PRs                                    | The PR cache gated by leases; PR nodes, stack brackets and PR cards; the task card's git rows via `orchestration:task-git`.                                                                                                                                                                                                                        | ~2 days   |
 
 **Total: about 13.5 days.**
 
