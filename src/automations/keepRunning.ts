@@ -118,7 +118,8 @@ async function launch(entry: Kept): Promise<void> {
     child.stdout?.on('data', (chunk: Buffer) => remember(entry, chunk.toString()));
     child.stderr?.on('data', (chunk: Buffer) => remember(entry, chunk.toString()));
     child.on('error', (error) => remember(entry, `! ${error.message}`));
-    child.on('exit', (code, signal) => exited(entry, code, signal));
+    // 'exit' can fire before the pipes are drained, logging the exit above the output that came before it.
+    child.on('close', (code, signal) => exited(entry, code, signal));
   } catch (error) {
     entry.detail = error instanceof Error ? error.message : String(error);
     remember(entry, `! ${entry.detail}`);
