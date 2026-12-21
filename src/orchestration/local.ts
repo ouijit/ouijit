@@ -9,6 +9,7 @@ import { getHookStatus } from '../hookStatus';
 import { getActiveSessions } from '../ptyManager';
 import { listAutomations, requireDefinition, viewOf } from '../automations/service';
 import { emptyPart } from './patch';
+import { pullRequestOf } from './taskPr';
 import type {
   OrchAutomation,
   OrchChat,
@@ -255,8 +256,10 @@ export async function buildLocalPart(
   part.tasks = await tasks();
   part.automations = await automations();
   part.prs = part.tasks.flatMap((task) => {
-    const pr = task.pr ? prsOf(task.projectPath)?.find((candidate) => candidate.number === task.pr) : undefined;
-    return pr ? [prOf(task.projectPath, pr)] : [];
+    const pr = pullRequestOf(task, prsOf(task.projectPath));
+    if (!pr) return [];
+    task.pr = pr.number;
+    return [prOf(task.projectPath, pr)];
   });
   part.follows = getChatRepo()
     .allFollowing()
@@ -264,7 +267,7 @@ export async function buildLocalPart(
   return part;
 }
 
-/** The projects whose pull requests the Overview shows: those with a task in flight that has one. */
+/** The projects whose pull requests the Overview shows: those with a task in flight that may have one. */
 export async function projectsWithPrs(): Promise<string[]> {
-  return [...new Set((await tasks()).filter((task) => task.pr).map((task) => task.projectPath))];
+  return [...new Set((await tasks()).filter((task) => task.pr || task.branch).map((task) => task.projectPath))];
 }

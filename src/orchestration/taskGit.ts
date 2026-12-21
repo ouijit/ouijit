@@ -1,6 +1,7 @@
 import { getTaskByNumber } from '../db';
 import { execGit } from '../gitCommand';
 import { pullRequestsOf } from '../github/prNews';
+import { pullRequestOf } from './taskPr';
 import type { OrchTaskGit } from './types';
 
 const read = (args: string[], dir: string) =>
@@ -13,7 +14,7 @@ const read = (args: string[], dir: string) =>
 export async function taskGit(projectPath: string, taskNumber: number): Promise<OrchTaskGit | null> {
   const task = await getTaskByNumber(projectPath, taskNumber);
   if (!task?.worktreePath || !task.branch) return null;
-  const pr = task.githubPrNumber ? pullRequestsOf(projectPath)?.find((p) => p.number === task.githubPrNumber) : null;
+  const pr = pullRequestOf({ pr: task.githubPrNumber ?? null, branch: task.branch }, pullRequestsOf(projectPath));
   const base = pr?.baseRefName ?? task.mergeTarget ?? 'main';
   const dir = task.worktreePath;
   const [status, counts, last] = await Promise.all([

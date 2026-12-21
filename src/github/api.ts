@@ -97,6 +97,7 @@ interface RawSummary {
   reviewDecision: string | null;
   headRefName: string;
   baseRefName: string;
+  isCrossRepository?: boolean;
   /** Absent, like every merge-queue field, where the server has no merge queues. */
   isInMergeQueue?: boolean;
   author: RawActor | null;
@@ -240,6 +241,7 @@ function mapSummary(raw: RawSummary, viewer: string, reviewRequested: Set<number
     authorAvatarUrl: raw.author?.avatarUrl,
     headRefName: raw.headRefName,
     baseRefName: raw.baseRefName,
+    fromFork: raw.isCrossRepository ?? false,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
     url: raw.url,

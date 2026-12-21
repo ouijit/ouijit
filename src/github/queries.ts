@@ -25,6 +25,7 @@ const prSummaryFields = (mergeQueue: boolean) => `
   reviewDecision
   headRefName
   baseRefName
+  isCrossRepository
   ${mergeQueue ? 'isInMergeQueue' : ''}
   author { login avatarUrl }
   comments { totalCount }

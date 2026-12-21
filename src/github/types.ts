@@ -77,6 +77,8 @@ export interface PullRequestSummary {
   authorAvatarUrl?: string;
   headRefName: string;
   baseRefName: string;
+  /** Its head branch lives in another repository, so a branch of the same name here is not it. */
+  fromFork: boolean;
   createdAt: string;
   updatedAt: string;
   url: string;

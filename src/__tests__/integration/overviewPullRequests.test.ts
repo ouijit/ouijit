@@ -40,9 +40,17 @@ const pull = (number: number, head: string, base: string, extra: Record<string, 
   comments: { totalCount: 0 },
   labels: { nodes: [] },
   commits: { nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE' } } }] },
+  isCrossRepository: false,
   ...extra,
 });
-const pulls = [pull(41, 'auth-base', 'main'), pull(42, 'auth-ui', 'auth-base'), pull(43, 'someone-else', 'main')];
+const pulls = [
+  pull(41, 'auth-base', 'main'),
+  pull(42, 'auth-ui', 'auth-base'),
+  pull(43, 'someone-else', 'main'),
+  pull(44, 'auth-ui', 'main'),
+  pull(45, 'opened-with-gh', 'main', { isCrossRepository: true }),
+  pull(46, 'opened-with-gh', 'auth-base'),
+];
 
 ghGraphql.mockImplementation(async (query) => {
   if (query === MERGE_QUEUE_SCHEMA_QUERY) {
@@ -75,7 +83,7 @@ beforeAll(async () => {
 afterAll(() => _resetOrchestrationForTesting());
 
 describe("the Overview's pull requests", () => {
-  test("a task's pull request is read only while watched, and the task's card reads its worktree on asking", async () => {
+  test("a task's pull request is read only while watched, found by link or else by branch, and its card reads its worktree on asking", async () => {
     const worktree = path.join(repo, '..', `${path.basename(repo)}-auth-ui`);
     execSync(`git worktree add -q -b auth-ui "${worktree}"`, { cwd: repo });
     execSync('git -c user.email=t@t -c user.name=t commit -q --allow-empty -m "Draw the login form"', {
@@ -93,18 +101,34 @@ describe("the Overview's pull requests", () => {
       parentTaskNumber: 1,
     });
     await createTask(repo, 3, 'Not started', { status: 'todo', githubPrNumber: 43 });
+    const unlinked = path.join(repo, '..', `${path.basename(repo)}-gh`);
+    execSync(`git worktree add -q -b opened-with-gh "${unlinked}"`, { cwd: repo });
+    await createTask(repo, 4, 'Opened outside', {
+      status: 'in_progress',
+      branch: 'opened-with-gh',
+      worktreePath: unlinked,
+    });
+    await createTask(repo, 5, 'No pull request yet', { status: 'in_progress', branch: 'nothing-open' });
     expect(ghGraphql).not.toHaveBeenCalled();
 
     await watch('panel');
     const deadline = Date.now() + 5_000;
     let prs: { number: number; base: string; head: string; checks: string; additions: number }[] = [];
-    while (prs.length < 2 && Date.now() < deadline) {
+    let tasks: { number: number; pr: number | null }[] = [];
+    while (prs.length < 3 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 50));
-      prs = (await watch('panel')).parts[0].prs;
+      ({ prs, tasks } = (await watch('panel')).parts[0]);
     }
     expect(prs.map((pr) => [pr.number, pr.head, pr.base, pr.checks, pr.additions]).sort()).toEqual([
       [41, 'auth-base', 'main', 'failure', 120],
       [42, 'auth-ui', 'auth-base', 'failure', 120],
+      [46, 'opened-with-gh', 'auth-base', 'failure', 120],
+    ]);
+    expect(tasks.map((task) => [task.number, task.pr]).sort()).toEqual([
+      [1, 41],
+      [2, 42],
+      [4, 46],
+      [5, null],
     ]);
 
     expect(await taskGit(repo, 2)).toEqual({
@@ -116,6 +140,7 @@ describe("the Overview's pull requests", () => {
       lastSubject: 'Draw the login form',
       lastAt: expect.any(Number),
     });
+    expect(await taskGit(repo, 4)).toMatchObject({ branch: 'opened-with-gh', base: 'auth-base' });
     expect(await taskGit(repo, 1)).toBeNull();
     unwatch('panel');
   });
