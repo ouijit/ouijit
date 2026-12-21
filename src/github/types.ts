@@ -272,6 +272,8 @@ export interface PullRequestInbox {
   next: string | null;
   /** Every pull request in the listed states, fetched or not. */
   total: number;
+  /** The repository's default branch, which no stack of pull requests runs through. */
+  trunk?: string;
 }
 
 /** A locally-stored review comment that has not been submitted to GitHub yet. */

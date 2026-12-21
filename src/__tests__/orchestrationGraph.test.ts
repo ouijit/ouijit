@@ -12,7 +12,8 @@ import { layout, MIN_COLUMN } from '../components/orchestration/layout';
 import { along, curve } from '../components/orchestration/curve';
 import { groupRoute } from '../components/orchestration/draw';
 import { reach } from '../components/orchestration/reach';
-import type { OrchestrationSnapshot } from '../orchestration/types';
+import { emptyPart } from '../orchestration/patch';
+import type { OrchPr, OrchTask, OrchestrationSnapshot } from '../orchestration/types';
 
 const NOW = Date.UTC(2026, 11, 20, 12);
 const names = (path: string) => BUSY_PROJECTS.find((p) => p.path === path)?.name ?? 'Project';
@@ -254,5 +255,67 @@ describe('the Overview graph', () => {
     expect(byStack).toBeLessThan(850 - 18 - 125);
     expect(reach(t, place, low, 425, 184, 216, EDGE)).toBe(EDGE - 425 - 6);
     expect(reach(t, place, chat, 87, 57, 85, EDGE)).toBe(EDGE - 87 - 6);
+  });
+
+  test("a task's stack hangs off it: its own pull request solid, the rest of the chain dashed off the nearest task, each drawn once", () => {
+    const project = '/mock/stacks';
+    const part = emptyPart('local', 'This Mac');
+    const task = (number: number, pr: number | null): OrchTask => ({
+      key: `${project}#${number}`,
+      projectPath: project,
+      number,
+      name: `Task ${number}`,
+      status: 'in_progress',
+      branch: null,
+      mergeTarget: null,
+      parentNumber: null,
+      pr,
+      issue: null,
+    });
+    const pr = (number: number, head: string, base: string): OrchPr => ({
+      key: `${project}#pr${number}`,
+      projectPath: project,
+      number,
+      title: `PR ${number}`,
+      state: 'open',
+      isDraft: false,
+      head,
+      base,
+      additions: 1,
+      deletions: 1,
+      files: 1,
+      checks: 'none',
+      review: null,
+      url: '',
+    });
+    part.tasks = [task(1, 11), task(2, 12), task(3, 13), task(4, 21), task(5, 31), task(6, 31)];
+    part.prs = [
+      pr(11, 'engine', 'main'),
+      pr(12, 'api', 'engine'),
+      pr(13, 'ui', 'api'),
+      pr(21, 'policy-engine', 'main'),
+      pr(22, 'policy-api', 'policy-engine'),
+      pr(23, 'policy-ui', 'policy-api'),
+      pr(31, 'shared', 'main'),
+    ];
+    const t = hierarchy({ parts: [part] }, NOW);
+    const at = (n: number) => t.nodes.get(`pr:${project}#pr${n}`) as GNode;
+    const taskNode = (n: number) => `task:${project}#${n}`;
+    const prs = [...t.nodes.values()].filter((n) => n.kind === 'pr');
+    expect(prs).toHaveLength(7);
+
+    const line = (n: number) => [at(n).parent, at(n).dashed ? 'dashed' : 'solid', at(n).also ?? [], at(n).stackOn];
+    expect([11, 12, 13].map(line)).toEqual([
+      [taskNode(1), 'solid', [], null],
+      [taskNode(2), 'solid', [], at(11).id],
+      [taskNode(3), 'solid', [], at(12).id],
+    ]);
+    expect([21, 22, 23].map(line)).toEqual([
+      [taskNode(4), 'solid', [], null],
+      [taskNode(4), 'dashed', [], at(21).id],
+      [taskNode(4), 'dashed', [], at(22).id],
+    ]);
+    expect(line(31)).toEqual([taskNode(5), 'solid', [taskNode(6)], null]);
+    expect(t.nodes.get(taskNode(6))?.children.some((c) => c.kind === 'pr')).toBe(false);
   });
 });

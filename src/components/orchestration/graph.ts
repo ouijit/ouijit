@@ -14,7 +14,8 @@ export type NodeRef =
   | { kind: 'you' }
   | { kind: 'chat'; chat: OrchChat }
   | { kind: 'task'; task: OrchTask; sessions: OrchChat[] }
-  | { kind: 'pr'; pr: OrchPr; task: OrchTask; under: string | null }
+  /** `task` is the first task that owns it, or for one no task owns, the nearest task in its stack. */
+  | { kind: 'pr'; pr: OrchPr; task: OrchTask; owned: boolean; under: string | null }
   | { kind: 'auto'; automation: OrchAutomation; runs: OrchChat[] }
   | { kind: 'sub'; sub: OrchSubagent; of: string }
   | { kind: 'group' }
@@ -35,6 +36,10 @@ export interface GNode {
   parent: string | null;
   children: GNode[];
   stackOn: string | null;
+  /** A pull request in a task's stack that no task owns: its line from that task is dashed. */
+  dashed?: boolean;
+  /** Other tasks that own this pull request too, each with a line of its own. */
+  also?: string[];
   /** How many things are folded into it; 0 when it is not folded. */
   folded: number;
   items: GNode[];
@@ -260,8 +265,7 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
       });
     }
     tasks.sort((a, b) => a.number - b.number || a.projectPath.localeCompare(b.projectPath));
-    const prByNumber = new Map(part.prs.map((pr) => [`${pr.projectPath}#${pr.number}`, pr]));
-    const prNodes: GNode[] = [];
+    const owners = new Map<string, { node: GNode; task: OrchTask }[]>();
     for (const task of tasks) {
       const list = sessions.get(task.key) ?? [];
       const lead = list.find((c) => c.status === 'needs-you') ?? list.find((c) => c.status === 'working') ?? list[0];
@@ -282,36 +286,61 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
       );
       subjects.set(n.id, [task.key]);
       for (const chat of list) subsOf(n, chat);
-      const pr = task.pr != null ? prByNumber.get(`${task.projectPath}#${task.pr}`) : undefined;
-      if (pr) {
-        const p = put(
-          node({
-            id: `pr:${pr.key}`,
-            kind: 'pr',
-            label: pr.title,
-            host,
-            projectPath: pr.projectPath,
-            failing: pr.checks === 'failure',
-            status: prWords(pr),
-            ref: { kind: 'pr', pr, task, under: null },
-          }),
-          pr.key,
-        );
-        fixed.set(p.id, n.id);
-        prNodes.push(p);
+      if (task.pr != null) {
+        const key = `${task.projectPath}#${task.pr}`;
+        owners.set(key, [...(owners.get(key) ?? []), { node: n, task }]);
       }
     }
+    const prNodes: GNode[] = [];
+    for (const pr of part.prs) {
+      const own = owners.get(`${pr.projectPath}#${pr.number}`) ?? [];
+      const p = node({
+        id: `pr:${pr.key}`,
+        kind: 'pr',
+        label: pr.title,
+        host,
+        projectPath: pr.projectPath,
+        failing: pr.checks === 'failure',
+        status: prWords(pr),
+        ref: { kind: 'pr', pr, task: own[0]?.task as OrchTask, owned: own.length > 0, under: null },
+      });
+      if (own.length) {
+        fixed.set(p.id, own[0].node.id);
+        if (own.length > 1) p.also = own.slice(1).map((o) => o.node.id);
+      }
+      prNodes.push(p);
+    }
+    const prRef = (p: GNode) => p.ref as Extract<NodeRef, { kind: 'pr' }>;
     for (const p of prNodes) {
-      const ref = p.ref as Extract<NodeRef, { kind: 'pr' }>;
+      const ref = prRef(p);
       const under =
-        prNodes.find((q) => q !== p && (q.ref as typeof ref).pr.head === ref.pr.base) ??
-        (ref.task.parentNumber != null
-          ? prNodes.find((q) => q !== p && (q.ref as typeof ref).task.number === ref.task.parentNumber)
+        prNodes.find((q) => q !== p && prRef(q).pr.head === ref.pr.base) ??
+        (ref.task?.parentNumber != null
+          ? prNodes.find((q) => q !== p && prRef(q).task?.number === ref.task.parentNumber)
           : undefined);
       if (under) {
         p.stackOn = under.id;
         ref.under = under.label;
       }
+    }
+    const neighbours = (p: GNode) => prNodes.filter((q) => q.stackOn === p.id || p.stackOn === q.id);
+    for (const p of prNodes) {
+      if (prRef(p).owned) {
+        put(p, prRef(p).pr.key);
+        continue;
+      }
+      const seen = new Set([p.id]);
+      let ring = [p];
+      let owner: GNode | undefined;
+      while (ring.length && !owner) {
+        ring = ring.flatMap(neighbours).filter((q) => !seen.has(q.id) && seen.add(q.id));
+        owner = ring.find((q) => prRef(q).owned);
+      }
+      if (!owner) continue;
+      prRef(p).task = prRef(owner).task;
+      p.dashed = true;
+      fixed.set(p.id, fixed.get(owner.id) as string);
+      put(p, prRef(p).pr.key);
     }
 
     for (const automation of part.automations) {

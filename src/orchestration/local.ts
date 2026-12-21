@@ -9,7 +9,7 @@ import { getHookStatus } from '../hookStatus';
 import { getActiveSessions } from '../ptyManager';
 import { listAutomations, requireDefinition, viewOf } from '../automations/service';
 import { emptyPart } from './patch';
-import { pullRequestOf } from './taskPr';
+import { chainOf, pullRequestOf } from '../github/prChain';
 import type {
   OrchAutomation,
   OrchChat,
@@ -244,6 +244,7 @@ export function prOf(projectPath: string, pr: PullRequestSummary): OrchPr {
 export async function buildLocalPart(
   activity: ChatActivity,
   prsOf: (projectPath: string) => PullRequestSummary[] | undefined,
+  trunkOf: (projectPath: string) => string | undefined = () => undefined,
 ): Promise<OrchestrationPart> {
   const part = emptyPart('local', os.platform() === 'darwin' ? 'This Mac' : 'This computer');
   part.chats = [
@@ -255,12 +256,18 @@ export async function buildLocalPart(
   ];
   part.tasks = await tasks();
   part.automations = await automations();
-  part.prs = part.tasks.flatMap((task) => {
-    const pr = pullRequestOf(task, prsOf(task.projectPath));
-    if (!pr) return [];
-    task.pr = pr.number;
-    return [prOf(task.projectPath, pr)];
-  });
+  const shown = new Map<string, OrchPr>();
+  for (const task of part.tasks) {
+    const prs = prsOf(task.projectPath);
+    const own = pullRequestOf(task, prs);
+    if (!own || !prs) continue;
+    task.pr = own.number;
+    for (const pr of chainOf(own, prs, trunkOf(task.projectPath))) {
+      const shape = prOf(task.projectPath, pr);
+      shown.set(shape.key, shape);
+    }
+  }
+  part.prs = [...shown.values()];
   part.follows = getChatRepo()
     .allFollowing()
     .map(({ chatId, subject }) => ({ subject, chat: chatId }));

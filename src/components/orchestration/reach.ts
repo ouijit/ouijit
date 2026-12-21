@@ -1,5 +1,5 @@
 import { along, curve, type Curve, type Point } from './curve';
-import type { GNode, Tree } from './graph';
+import { resolve, type GNode, type Tree } from './graph';
 
 export const radius = (n: GNode) => (n.kind === 'sub' ? 5 : 13);
 
@@ -38,10 +38,14 @@ export function reach(
       const a = place.get(m.stackOn);
       if (a && spans(a.y, b.y)) cross(curve({ x: b.x, y: a.y }, b, radius(m) + 5, radius(m) + 5));
     }
+    if (m === n) continue;
     const parent = m.parent ? tree.nodes.get(m.parent) : undefined;
-    if (!parent || parent.kind === 'you' || parent.kind === 'group' || m === n || parent === n) continue;
-    const a = place.get(parent.id);
-    if (a && spans(a.y, b.y)) cross(curve(a, b, radius(parent) + 5, radius(m) + 5));
+    const from = [parent, ...(m.also ?? []).map((id) => resolve(tree, id))];
+    for (const src of from) {
+      if (!src || src.kind === 'you' || src.kind === 'group' || src === n) continue;
+      const a = place.get(src.id);
+      if (a && spans(a.y, b.y)) cross(curve(a, b, radius(src) + 5, radius(m) + 5));
+    }
   }
   return Math.max(60, limit - x - 6);
 }

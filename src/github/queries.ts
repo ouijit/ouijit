@@ -42,6 +42,7 @@ export const pullRequestListQuery = (mergeQueue: boolean, states: readonly strin
 query($owner: String!, $repo: String!, $first: Int!, $after: String, $reviewQuery: String!, $firstPage: Boolean!) {
   viewer @include(if: $firstPage) { login avatarUrl }
   repository(owner: $owner, name: $repo) {
+    defaultBranchRef @include(if: $firstPage) { name }
     pullRequests(first: $first, after: $after, states: [${states}], orderBy: { field: UPDATED_AT, direction: DESC }) {
       totalCount
       nodes { ${prSummaryFields(mergeQueue)} }
@@ -226,19 +227,35 @@ query($owner: String!, $repo: String!, $number: Int!) {
 }`;
 
 /**
- * Pull requests by number and by head branch, however far down the list they sit, in one round trip: one alias
- * per number (`n0`…) and per branch (`h0`…). `issueOrPullRequest` answers an issue's number with an empty object
- * where `pullRequest` would fail the whole document.
+ * Pull requests by number, by head branch and by base branch, however far down the list they sit, in one round
+ * trip: one alias per number (`n0`…), head (`h0`…) and base (`b0`…). `issueOrPullRequest` answers an issue's number
+ * with an empty object where `pullRequest` would fail the whole document.
  */
-export const pullRequestsByNumberOrHeadQuery = (mergeQueue: boolean, numbers: number, heads: number) => {
+export const pullRequestsByNumberOrBranchQuery = (
+  mergeQueue: boolean,
+  numbers: number,
+  heads: number,
+  bases: number,
+) => {
+  const fields = prSummaryFields(mergeQueue);
   const n = Array.from({ length: numbers }, (_, i) => i);
   const h = Array.from({ length: heads }, (_, i) => i);
+  const b = Array.from({ length: bases }, (_, i) => i);
+  const declared = [
+    ...n.map((i) => `$n${i}: Int!`),
+    ...h.map((i) => `$h${i}: String!`),
+    ...b.map((i) => `$b${i}: String!`),
+  ];
+  const lookups = [
+    ...n.map((i) => `n${i}: issueOrPullRequest(number: $n${i}) { ... on PullRequest { ${fields} } }`),
+    ...h.map((i) => `h${i}: pullRequests(headRefName: $h${i}, states: [OPEN], first: 5) { nodes { ${fields} } }`),
+    ...b.map((i) => `b${i}: pullRequests(baseRefName: $b${i}, states: [OPEN], first: 10) { nodes { ${fields} } }`),
+  ];
   return `
-query($owner: String!, $repo: String!${n.map((i) => `, $n${i}: Int!`).join('')}${h.map((i) => `, $h${i}: String!`).join('')}) {
+query($owner: String!, $repo: String!${declared.map((d) => `, ${d}`).join('')}) {
   viewer { login }
   repository(owner: $owner, name: $repo) {
-    ${n.map((i) => `n${i}: issueOrPullRequest(number: $n${i}) { ... on PullRequest { ${prSummaryFields(mergeQueue)} } }`).join('\n    ')}
-    ${h.map((i) => `h${i}: pullRequests(headRefName: $h${i}, states: [OPEN], first: 5) { nodes { ${prSummaryFields(mergeQueue)} } }`).join('\n    ')}
+    ${lookups.join('\n    ')}
   }
 }`;
 };

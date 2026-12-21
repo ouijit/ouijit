@@ -227,9 +227,14 @@ summaries away after diffing them. The changes:
   - additions, deletions and files;
   - checks state and review decision;
   - head and base ref, and merge queue.
-- Stacks are derived: a PR whose `baseRefName` is another PR's `headRefName`. `parentTaskNumber` stands in where
-  one side has no PR.
-- There is one `gh` call per project per minute, capped at 50 PRs. No call is made per PR.
+- Stacks are derived: a PR whose `baseRefName` is another PR's `headRefName`, never through the default branch.
+  `parentTaskNumber` stands in where one side has no PR.
+- A task shows its whole stack. Its own PR keeps a solid line; one linked to two tasks is drawn once with a line
+  from each. A PR in the stack that no task owns hangs off the nearest task in it on a dashed line, drawing only its
+  own turn so the trunk stays solid. The task's card lists the stack, its own first.
+- The general list is one `gh` call per project per minute, capped at 50 PRs. Whatever the tasks and their stacks
+  need past that is one more query in the same poll: linked numbers, branch heads, and one step past each stack's
+  known ends. A stack lying wholly past the list fills in a step a minute.
 
 **Task git rows** (branch, into, last commit, ahead, behind, not committed):
 

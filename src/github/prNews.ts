@@ -57,12 +57,16 @@ interface Listener {
 const listeners = new Set<Listener>();
 const seen = new Map<string, Map<number, PrState>>();
 const latest = new Map<string, PullRequestSummary[]>();
+const trunks = new Map<string, string | undefined>();
 let timer: NodeJS.Timeout | null = null;
 
 async function poll(projectPath: string): Promise<PrNews[]> {
   const inbox = await getInbox(projectPath, undefined, { states: ['OPEN', 'MERGED'], limit: 50 });
   const listed = [...inbox.needsReview, ...inbox.mine, ...inbox.others];
-  const beyond = await getTaskPullRequestsBeyond(projectPath, listed).catch((error: unknown) => {
+  const listedNumbers = new Set(listed.map((pr) => pr.number));
+  const kept = (latest.get(projectPath) ?? []).filter((pr) => !listedNumbers.has(pr.number));
+  trunks.set(projectPath, inbox.trunk);
+  const beyond = await getTaskPullRequestsBeyond(projectPath, listed, kept, inbox.trunk).catch((error: unknown) => {
     log.info("tasks' older pull requests not read", { projectPath, error: String(error) });
     return [];
   });
@@ -104,6 +108,7 @@ async function pollAll(): Promise<void> {
   const projects = new Set([...wanted.values()].flat());
   for (const known of [...seen.keys()]) if (!projects.has(known)) seen.delete(known);
   for (const known of [...latest.keys()]) if (!projects.has(known)) latest.delete(known);
+  for (const known of [...trunks.keys()]) if (!projects.has(known)) trunks.delete(known);
   for (const projectPath of projects) {
     const news = await poll(projectPath).catch((error: unknown) => {
       log.info('pull requests not read', { projectPath, error: String(error) });
@@ -155,6 +160,7 @@ export function onPrNews(projects: Listener['projects'], hear: Listener['hear'],
       timer = null;
       seen.clear();
       latest.clear();
+      trunks.clear();
     }
   };
 }
@@ -162,4 +168,9 @@ export function onPrNews(projects: Listener['projects'], hear: Listener['hear'],
 /** A project's pull requests as the last poll read them, while anything listens. */
 export function pullRequestsOf(projectPath: string): PullRequestSummary[] | undefined {
   return latest.get(projectPath);
+}
+
+/** A project's default branch, as the last poll read it. */
+export function trunkOf(projectPath: string): string | undefined {
+  return trunks.get(projectPath);
 }

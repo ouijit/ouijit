@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { chatHost } from '../chat/host';
 import { onHomeChatChange } from '../chat/homeChat';
-import { onPrNews, pullRequestsOf } from '../github/prNews';
+import { onPrNews, pullRequestsOf, trunkOf } from '../github/prNews';
 import { tapPushes, typedPush } from '../ipc/helpers';
 import { getLogger } from '../logger';
 import { machineLinks, machineNews, type MachineLink } from '../ouid/machines';
@@ -137,7 +137,7 @@ class Running {
     }
     this.building = true;
     try {
-      const next = await buildLocalPart(this.activity, pullRequestsOf);
+      const next = await buildLocalPart(this.activity, pullRequestsOf, trunkOf);
       if (running !== this) return;
       const patch = diffPart(this.local, next);
       if (patch) {

@@ -1,7 +1,7 @@
 import { getTaskByNumber } from '../db';
 import { execGit } from '../gitCommand';
 import { pullRequestsOf } from '../github/prNews';
-import { pullRequestOf } from './taskPr';
+import { pullRequestOf } from '../github/prChain';
 import type { OrchTaskGit } from './types';
 
 const read = (args: string[], dir: string) =>

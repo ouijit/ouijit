@@ -19,7 +19,7 @@ import {
   ISSUE_DETAIL_QUERY,
   pullRequestSearchQuery,
   pullRequestByNumberQuery,
-  pullRequestsByNumberOrHeadQuery,
+  pullRequestsByNumberOrBranchQuery,
   ISSUE_SEARCH_QUERY,
   ISSUE_BY_NUMBER_QUERY,
   RESOLVE_THREAD_MUTATION,
@@ -467,10 +467,11 @@ export async function fetchInbox(
         reviewRequested: { nodes: Array<{ number?: number } | null> | null };
       }
     | undefined;
+  let trunk: string | undefined;
   const pulls = await collectPages(limit, PR_LIST_LIMIT, after, async (first, cursor) => {
     const data = await ghGraphql<
       NonNullable<typeof head> & {
-        repository: { pullRequests: CountedPage<RawSummary> } | null;
+        repository: { pullRequests: CountedPage<RawSummary>; defaultBranchRef?: { name: string } | null } | null;
       }
     >(
       pullRequestListQuery(mergeQueue, states),
@@ -486,6 +487,7 @@ export async function fetchInbox(
     );
     head ??= data;
     if (!data.repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
+    trunk ??= data.repository.defaultBranchRef?.name;
     return data.repository.pullRequests;
   });
 
@@ -513,6 +515,7 @@ export async function fetchInbox(
     others,
     next: pulls.next,
     total: pulls.total,
+    trunk,
   };
 }
 
@@ -612,29 +615,29 @@ export async function searchPullRequests(identity: RepoIdentity, query: string):
   );
 }
 
-/** The pull requests with these numbers, and the open ones from these head branches, in one query. */
-export async function fetchPullRequestsByNumberOrHead(
+/** The pull requests with these numbers, and the open ones from these head branches or onto these bases, in one query. */
+export async function fetchPullRequestsByNumberOrBranch(
   identity: RepoIdentity,
-  numbers: number[],
-  heads: string[],
+  { numbers, heads, bases }: { numbers: number[]; heads: string[]; bases: string[] },
 ): Promise<PullRequestSummary[]> {
-  if (!numbers.length && !heads.length) return [];
+  if (!numbers.length && !heads.length && !bases.length) return [];
   const mergeQueue = await hasMergeQueue(identity);
   const variables: Record<string, string | number> = { owner: identity.owner, repo: identity.repo };
   numbers.forEach((number, i) => (variables[`n${i}`] = number));
   heads.forEach((head, i) => (variables[`h${i}`] = head));
+  bases.forEach((base, i) => (variables[`b${i}`] = base));
+  type Listed = { nodes: Array<RawSummary | null> | null } | null;
   const data = await ghGraphql<{
     viewer: { login: string };
-    repository: Record<string, Partial<RawSummary> | { nodes: Array<RawSummary | null> | null } | null> | null;
-  }>(pullRequestsByNumberOrHeadQuery(mergeQueue, numbers.length, heads.length), variables, { identity });
+    repository: Record<string, Partial<RawSummary> | Listed> | null;
+  }>(pullRequestsByNumberOrBranchQuery(mergeQueue, numbers.length, heads.length, bases.length), variables, {
+    identity,
+  });
   if (!data.repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
   const found = new Map<number, RawSummary>();
   for (const [alias, value] of Object.entries(data.repository)) {
-    const nodes = alias.startsWith('h')
-      ? ((value as { nodes: Array<RawSummary | null> | null } | null)?.nodes ?? [])
-      : [value];
-    for (const node of nodes)
-      if (node && 'number' in node && node.number != null) found.set(node.number, node as RawSummary);
+    const nodes = alias.startsWith('n') ? [value as Partial<RawSummary> | null] : ((value as Listed)?.nodes ?? []);
+    for (const node of nodes) if (node?.number != null) found.set(node.number, node as RawSummary);
   }
   return [...found.values()].map((raw) => mapSummary(raw, data.viewer.login, new Set()));
 }

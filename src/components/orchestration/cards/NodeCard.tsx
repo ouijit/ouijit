@@ -3,8 +3,8 @@ import { BranchRow } from '../../ui/BranchRow';
 import { DiffCounts } from '../../ui/DiffCounts';
 import { FadeLine } from '../../ui/FadeLine';
 import { CHAT_AGENT_LABELS } from '../../../chat/preferences';
-import type { OrchTaskGit } from '../../../orchestration/types';
-import { agoWords, prStateWord, REVIEW_WORDS, untilWords, type GNode, type NodeRef } from '../graph';
+import type { OrchPr, OrchTask, OrchTaskGit } from '../../../orchestration/types';
+import { agoWords, prStateWord, REVIEW_WORDS, untilWords, type GNode, type NodeRef, type Tree } from '../graph';
 import { NodeMark } from '../NodeMark';
 import {
   agentWords,
@@ -41,8 +41,8 @@ function TaskCard({ node, data: r, ctx }: { node: GNode; data: Of<'task'>; ctx: 
   }, [task.projectPath, task.number]);
   const lead =
     sessions.find((c) => c.status === 'needs-you') ?? sessions.find((c) => c.status === 'working') ?? sessions[0];
-  const prNode = node.all.find((g) => g.kind === 'pr') ?? node.children.find((g) => g.kind === 'pr');
-  const pr = prNode?.ref.kind === 'pr' ? prNode.ref.pr : null;
+  const stack = stackOfTask(ctx.tree, task);
+  const pr = stack[0] ?? null;
   const branch = git?.branch || task.branch;
   return (
     <>
@@ -89,6 +89,12 @@ function TaskCard({ node, data: r, ctx }: { node: GNode; data: Of<'task'>; ctx: 
             <span className="flex-1" />
             <DiffCounts additions={pr.additions} deletions={pr.deletions} className="font-sans" />
           </div>
+          {stack.slice(1).map((other) => (
+            <Line key={other.key} icon="stack" tone={PR_TONE[other.state]}>
+              <FadeLine className="flex-1">{other.title}</FadeLine>
+              <span className="shrink-0 text-text-tertiary">{cap(prStateWord(other))}</span>
+            </Line>
+          ))}
         </div>
       )}
       <Foot ctx={ctx} words={agentWords(lead, ctx.where(node.host))} context={lead?.context} />
@@ -96,8 +102,28 @@ function TaskCard({ node, data: r, ctx }: { node: GNode; data: Of<'task'>; ctx: 
   );
 }
 
+/** The task's own pull request, then the rest of its stack, nearest first. */
+function stackOfTask(tree: Tree, task: OrchTask): OrchPr[] {
+  const prs = new Map<string, GNode>();
+  for (const n of tree.nodes.values()) {
+    for (const g of [n, ...n.all, ...n.inside]) if (g.kind === 'pr') prs.set(g.id, g);
+  }
+  const own = [...prs.values()].find(
+    (g) => g.ref.kind === 'pr' && g.ref.pr.projectPath === task.projectPath && g.ref.pr.number === task.pr,
+  );
+  if (!own) return [];
+  const order = [own];
+  for (let i = 0; i < order.length; i++) {
+    for (const g of prs.values()) {
+      if (order.includes(g)) continue;
+      if (g.stackOn === order[i].id || order[i].stackOn === g.id) order.push(g);
+    }
+  }
+  return order.flatMap((g) => (g.ref.kind === 'pr' ? [g.ref.pr] : []));
+}
+
 function PrCard({ node, data: r, ctx }: { node: GNode; data: Of<'pr'>; ctx: CardContext }) {
-  const { pr, task, under } = r;
+  const { pr, task, owned, under } = r;
   const sum = pr.additions + pr.deletions || 1;
   return (
     <>
@@ -132,7 +158,7 @@ function PrCard({ node, data: r, ctx }: { node: GNode; data: Of<'pr'>; ctx: Card
           </BranchRow>
         )}
       </div>
-      <Foot ctx={ctx} words={`From the task ${task.name}`} />
+      <Foot ctx={ctx} words={owned ? `From the task ${task.name}` : `In the stack of the task ${task.name}`} />
     </>
   );
 }

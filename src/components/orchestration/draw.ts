@@ -316,14 +316,25 @@ function drawPackets(ctx: CanvasRenderingContext2D, f: Frame): boolean {
   return live;
 }
 
-function connectors(f: Frame, sink: (q: Curve, working: boolean) => void): void {
+type Ink = 'plain' | 'working' | 'dashed';
+
+function connectors(f: Frame, sink: (q: Curve, ink: Ink) => void): void {
   for (const n of f.tree.nodes.values()) {
-    const parent = n.parent ? f.tree.nodes.get(n.parent) : undefined;
-    if (!parent || parent.kind === 'you' || parent.kind === 'group') continue;
-    const a = f.place.get(parent.id);
     const b = f.place.get(n.id);
-    if (!a || !b) continue;
-    sink(curve(a, b, radius(parent) + 5, radius(n) + 5), n.working);
+    if (!b) continue;
+    const parent = n.parent ? f.tree.nodes.get(n.parent) : undefined;
+    const a = parent && parent.kind !== 'you' && parent.kind !== 'group' ? f.place.get(parent.id) : undefined;
+    if (parent && a) {
+      const q = curve(a, b, radius(parent) + 5, radius(n) + 5);
+      // The trunk is shared with the task's solid lines, so a dashed one draws only its own turn.
+      if (n.dashed && !n.working) sink({ ...q, from: null }, 'dashed');
+      else sink(q, n.working ? 'working' : 'plain');
+    }
+    for (const id of n.also ?? []) {
+      const other = resolve(f.tree, id);
+      const o = other && other.id !== parent?.id ? f.place.get(other.id) : undefined;
+      if (other && o) sink(curve(o, b, radius(other) + 5, radius(n) + 5), 'plain');
+    }
   }
 }
 
@@ -331,14 +342,14 @@ export interface PathCache {
   key: unknown;
   plain: Path2D;
   working: Path2D;
-  stacked: Path2D;
+  dashed: Path2D;
 }
 
 function buildCache(f: Frame, key: unknown): PathCache | null {
   if (typeof Path2D === 'undefined') return null;
-  const cache = { key, plain: new Path2D(), working: new Path2D(), stacked: new Path2D() };
-  connectors(f, (q, working) => trace(working ? cache.working : cache.plain, q));
-  stacks(f, (q) => trace(cache.stacked, q));
+  const cache = { key, plain: new Path2D(), working: new Path2D(), dashed: new Path2D() };
+  connectors(f, (q, ink) => trace(cache[ink], q));
+  stacks(f, (q) => trace(cache.dashed, q));
   return cache;
 }
 
@@ -353,32 +364,26 @@ function stacks(f: Frame, sink: (q: Curve) => void): void {
 }
 
 function strokeLines(ctx: CanvasRenderingContext2D, f: Frame, cache: PathCache | null): void {
+  const stroke = (ink: Ink) => {
+    if (cache) ctx.stroke(cache[ink]);
+    else {
+      ctx.beginPath();
+      connectors(f, (q, of) => of === ink && trace(ctx, q));
+      if (ink === 'dashed') stacks(f, (q) => trace(ctx, q));
+      ctx.stroke();
+    }
+  };
   ctx.lineWidth = 1.5;
   ctx.lineCap = 'round';
   ctx.strokeStyle = f.colors.edge;
-  if (cache) ctx.stroke(cache.plain);
-  else {
-    ctx.beginPath();
-    connectors(f, (q, working) => !working && trace(ctx, q));
-    ctx.stroke();
-  }
+  stroke('plain');
   ctx.globalAlpha = 0.45;
   ctx.strokeStyle = f.colors.thinking;
-  if (cache) ctx.stroke(cache.working);
-  else {
-    ctx.beginPath();
-    connectors(f, (q, working) => working && trace(ctx, q));
-    ctx.stroke();
-  }
+  stroke('working');
   ctx.globalAlpha = 1;
   ctx.strokeStyle = f.colors.edge;
   ctx.setLineDash([3, 5]);
-  if (cache) ctx.stroke(cache.stacked);
-  else {
-    ctx.beginPath();
-    stacks(f, (q) => trace(ctx, q));
-    ctx.stroke();
-  }
+  stroke('dashed');
   ctx.setLineDash([]);
 }
 

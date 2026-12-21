@@ -46,6 +46,7 @@ const pull = (number: number, head: string, base: string, extra: Record<string, 
 const recent = Array.from({ length: 50 }, (_, i) => pull(100 + i, `busy-${i}`, 'main'));
 // Most recently updated first, as GitHub lists them: everything after the first 50 is past the general list.
 const pulls = [
+  pull(51, 'main', 'release'),
   pull(41, 'auth-base', 'main'),
   pull(42, 'auth-ui', 'auth-base'),
   pull(43, 'someone-else', 'main'),
@@ -54,6 +55,7 @@ const pulls = [
   pull(45, 'opened-with-gh', 'main', { isCrossRepository: true }),
   pull(46, 'opened-with-gh', 'auth-base'),
   pull(47, 'long-running', 'main'),
+  pull(48, 'long-running-tests', 'long-running'),
 ];
 
 ghGraphql.mockImplementation(async (query, variables) => {
@@ -65,6 +67,7 @@ ghGraphql.mockImplementation(async (query, variables) => {
     for (const [key, value] of Object.entries(variables ?? {})) {
       if (/^n\d+$/.test(key)) repository[key] = pulls.find((pr) => pr.number === value) ?? null;
       if (/^h\d+$/.test(key)) repository[key] = { nodes: pulls.filter((pr) => pr.headRefName === value).slice(0, 5) };
+      if (/^b\d+$/.test(key)) repository[key] = { nodes: pulls.filter((pr) => pr.baseRefName === value).slice(0, 10) };
     }
     return { viewer: actor, repository } as never;
   }
@@ -74,6 +77,7 @@ ghGraphql.mockImplementation(async (query, variables) => {
       viewer: actor,
       reviewRequested: { nodes: [] },
       repository: {
+        defaultBranchRef: { name: 'main' },
         pullRequests: { totalCount: pulls.length, nodes: page, pageInfo: { hasNextPage: true, endCursor: 'next' } },
       },
     } as never;
@@ -131,7 +135,7 @@ describe("the Overview's pull requests", () => {
     const deadline = Date.now() + 5_000;
     let prs: { number: number; base: string; head: string; checks: string; additions: number }[] = [];
     let tasks: { number: number; pr: number | null }[] = [];
-    while (prs.length < 4 && Date.now() < deadline) {
+    while (prs.length < 5 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 50));
       ({ prs, tasks } = (await watch('panel')).parts[0]);
     }
@@ -140,6 +144,7 @@ describe("the Overview's pull requests", () => {
       [42, 'auth-ui', 'auth-base', 'failure', 120],
       [46, 'opened-with-gh', 'auth-base', 'failure', 120],
       [47, 'long-running', 'main', 'failure', 120],
+      [48, 'long-running-tests', 'long-running', 'failure', 120],
     ]);
     expect(tasks.map((task) => [task.number, task.pr]).sort()).toEqual([
       [1, 41],
@@ -151,6 +156,8 @@ describe("the Overview's pull requests", () => {
     const [lookup] = lookups();
     expect(lookup[1]).toMatchObject({ n0: 47, h0: 'opened-with-gh', h1: 'nothing-open' });
     expect(lookup[1]).not.toHaveProperty('n1');
+    expect(Object.values(lookup[1] ?? {})).toContain('long-running');
+    expect(Object.values(lookup[1] ?? {})).not.toContain('main');
 
     expect(await taskGit(repo, 2)).toEqual({
       branch: 'auth-ui',
