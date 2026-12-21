@@ -224,6 +224,8 @@ contextBridge.exposeInMainWorld('api', {
     answer: (id: string, requestId: string, answer: ChatAnswer) => typedInvoke('chat:answer', id, requestId, answer),
     interrupt: (id: string) => typedInvoke('chat:interrupt', id),
     attachmentPreview: (path: string) => typedInvoke('chat:attachment-preview', path),
+    keptImage: (id: string, name: string) => typedInvoke('chat:kept-image', id, name),
+    localImage: (id: string, href: string) => typedInvoke('chat:local-image', id, href),
     attachmentSize: (path: string) => typedInvoke('chat:attachment-size', path),
     setModel: (id: string, model: string) => typedInvoke('chat:set-model', id, model),
     setEffort: (id: string, effort: string) => typedInvoke('chat:set-effort', id, effort),

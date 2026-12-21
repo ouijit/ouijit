@@ -635,7 +635,9 @@ export const ChatNodeView = memo(function ChatNodeView({
         />
       );
     case 'assistant_message':
-      return node.text ? <ChatMarkdown text={node.text} complete={node.status !== 'running'} /> : null;
+      return node.text ? (
+        <ChatMarkdown text={node.text} complete={node.status !== 'running'} images={node.images} />
+      ) : null;
     case 'reasoning':
       return (
         <ReasoningView

@@ -462,7 +462,7 @@ function Said({ node, paced, onDone }: { node: AssistantMessageNode; paced: bool
   }, [done, node.id, onDone]);
   return (
     <div className="chat-said-in">
-      <ChatMarkdown text={done ? text : closeOpenMarkup(text)} complete={done} />
+      <ChatMarkdown text={done ? text : closeOpenMarkup(text)} complete={done} images={node.images} />
     </div>
   );
 }

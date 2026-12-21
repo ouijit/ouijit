@@ -1,6 +1,7 @@
 import { getLogger } from '../logger';
 import { getChatRepo } from '../db';
 import type { ChatSessionRow } from '../db/repos/chatRepo';
+import { keepImages } from './keptImages';
 import { pendingWrites, persistedInfo } from './sessionStore';
 import type { SandboxSpec } from '../sandbox/types';
 import type { AgentProcess, DriverSession } from '../agents';
@@ -90,6 +91,13 @@ export class HostedSession {
   }
 
   emit(event: ChatEvent): void {
+    if (event.type === 'node' && event.node.kind === 'assistant_message' && event.node.status !== 'running') {
+      const { id, text } = event.node;
+      const before = this.nodes.find((node) => node.id === id);
+      const keptBefore = before?.kind === 'assistant_message' ? before.images : undefined;
+      const images = event.node.images ?? keptBefore ?? keepImages(text);
+      if (images) event = { ...event, node: { ...event.node, images } };
+    }
     const appended =
       event.type === 'node' && !this.unread.has(event.node.id) && !this.nodes.some((n) => n.id === event.node.id);
     applyChatEvent(this, event);

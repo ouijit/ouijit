@@ -526,6 +526,8 @@ export interface IpcInvokeContract {
   'chat:answer': { args: [id: string, requestId: string, answer: ChatAnswer]; return: boolean };
   'chat:interrupt': { args: [id: string]; return: void };
   'chat:attachment-preview': { args: [path: string]; return: string | null };
+  'chat:kept-image': { args: [sessionId: string, name: string]; return: string | null };
+  'chat:local-image': { args: [sessionId: string, href: string]; return: string | null };
   /** Bytes, or null for a file that is gone or is not a file. */
   'chat:attachment-size': { args: [path: string]; return: number | null };
   'chat:set-model': { args: [id: string, model: string]; return: void };

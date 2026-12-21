@@ -38,6 +38,7 @@ import {
 } from '../../chat/wake';
 import { dropDecisionsFrom } from '../../decisions';
 import { cardChats } from '../../ouid/cards';
+import { readKeptImage, readLocalImage } from '../../chat/keptImages';
 
 export function registerChatHandlers(): void {
   chatHost.subscribe((sessionId, event) => typedPush('chat:event', sessionId, event));
@@ -69,6 +70,8 @@ export function registerChatHandlers(): void {
   typedHandle('chat:interrupt', (id) => chatHost.interrupt(id));
   // A path outside the store was handed to the app, and opening it here would ask macOS on ouid's behalf.
   typedHandle('chat:attachment-preview', (file) => (isStoredAttachment(file) ? readImageDataUrl(file) : null));
+  typedHandle('chat:kept-image', (_id, name) => readKeptImage(name));
+  typedHandle('chat:local-image', (_id, href) => readLocalImage(href));
   typedHandle('chat:attachment-size', (file) => (isStoredAttachment(file) ? attachmentSize(file) : null));
   typedHandle('chat:set-model', (id, model) => chatHost.setModel(id, model));
   typedHandle('chat:set-effort', (id, effort) => chatHost.setEffort(id, effort));

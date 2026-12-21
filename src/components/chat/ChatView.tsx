@@ -7,6 +7,7 @@ import { useProjectStore } from '../../stores/projectStore';
 import { terminalInstances } from '../terminal/terminalRegistry';
 import { type NodeContext } from './ChatNodes';
 import { ChatTurns, turnSizes } from './ChatTurns';
+import { ChatSessionContext } from './ChatMarkdown';
 import { useBackgroundBar } from './ChatBackground';
 import { ChatComposer } from './ChatComposer';
 import { sendHeldPrompt, startCardChat, wakeDormantChat } from './chatActions';
@@ -227,16 +228,18 @@ export function ChatView({
           {surface === 'card' && top.length === 0 && !['starting', 'error', 'exited'].includes(info.status) && (
             <div className="text-sm text-text-tertiary">{CHAT_AGENT_LABELS[info.agent]} is ready.</div>
           )}
-          <ChatTurns
-            nodes={top}
-            context={context}
-            busy={info.status === 'running' || info.status === 'awaiting'}
-            stopping={info.stopping === true}
-            compacting={info.compacting}
-            retrying={info.retrying}
-            background={bar}
-            hidden={hidden}
-          />
+          <ChatSessionContext.Provider value={cardId}>
+            <ChatTurns
+              nodes={top}
+              context={context}
+              busy={info.status === 'running' || info.status === 'awaiting'}
+              stopping={info.stopping === true}
+              compacting={info.compacting}
+              retrying={info.retrying}
+              background={bar}
+              hidden={hidden}
+            />
+          </ChatSessionContext.Provider>
           {!readOnly && <StatusLine info={info} cardId={cardId} quiet={surface === 'page'} />}
         </div>
       </div>

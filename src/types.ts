@@ -554,6 +554,10 @@ export interface ChatAPI {
   interrupt(id: string): Promise<void>;
   /** An image attachment as a data URL, or null for anything else. */
   attachmentPreview(path: string): Promise<string | null>;
+  /** A copy a finished reply kept of an image it showed, by its name in the reply's `images`. */
+  keptImage(id: string, name: string): Promise<string | null>;
+  /** An image a reply shows, read from the chat's machine as the file is now. */
+  localImage(id: string, href: string): Promise<string | null>;
   /** Bytes, or null for a file that is gone. */
   attachmentSize(path: string): Promise<number | null>;
   setModel(id: string, model: string): Promise<void>;

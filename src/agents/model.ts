@@ -41,6 +41,8 @@ export interface AssistantMessageNode extends NodeBase {
   kind: 'assistant_message';
   text: string;
   status: NodeStatus;
+  /** Each local image its text shows, by href, as the name of the copy kept when it finished. */
+  images?: Record<string, string>;
 }
 
 export interface ReasoningNode extends NodeBase {
