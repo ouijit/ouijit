@@ -18,21 +18,25 @@ after ouid and Automations.
 
 ## Where it lives
 
-**A full-window page, as its own selection kind:** `{ kind: 'orchestration' }` in `appStore.selection`.
+Decided: **a new panel kind, Overview**. There is no sidebar home and no selection kind of its own.
 
-- It is not a sidebar view. The sidebar views are lists in a 260 px column, and this is a canvas that needs
-  the whole window.
-- It is not a panel on a card. It is about everything, not one card.
-- It is reached from:
-  - a fixed row in the sidebar footer, beside Settings;
-  - the command palette;
-  - a shortcut.
-- It is restored on relaunch like any other selection. That means entries in `persistSelection`,
-  `restoredSelection`, `selectionPath`, `navigationHistory`'s `Place` and `MainView`'s `Selected`.
-- It is drawn as `PanelFrame`-style content beside the sidebar, so the sidebar stays usable while it is open.
-- It works from any project and needs none selected.
+- It is a tab on a card, like a browser or markdown panel: `{ id, kind: 'overview' }` joins `TerminalPanel`
+  in `components/terminal/panelTypes.ts`, with its icon in `panelIcon`.
+- It is opened two ways:
+  - from the add-panel place, the new-tab picker (`NewTabPanel`) that lists what a tab can become;
+  - with `ouijit panel open overview [session-id]`. `CliPanelKind` and `CliPanelShownKind` grow `overview`,
+    `cliPanelListener` maps it, and CLI_REFERENCE, cli.astro and llms.txt document it.
+- It works on any card, including Chat's own panels (`homeChatPanels`), and goes full width with the card's
+  existing `panelFullWidth`.
+- It always shows the whole system. The card it sits on does not scope it.
+- Folds and spreads belong to the panel. Each Overview panel has its own, keyed by panel id. They are not saved,
+  and Show everything clears them.
+- Each mounted Overview panel counts as one watcher in ouid. Two open panels share one model.
 
-Clicking a node folds it, as designed. Opening the thing a node stands for is open question 2.
+**Opening the thing behind a node.** Its hover card has an Open action, which goes there through the
+existing `navigation.ts` helpers: `openTaskChat`/`activateTask`, `openProjectChat`, the automation page, the PR
+panel. Clicking a node still folds or unfolds it. So the card takes the pointer: it stays up while the pointer
+moves from the node onto the card, and closes when the pointer leaves both.
 
 ## Data model
 
@@ -100,9 +104,8 @@ summaries away after diffing them.
 hover card opens, through one invoke, `orchestration:task-git`, which runs git in ouid. Nothing watches
 hundreds of worktrees. The branch and merge target come straight from the task row.
 
-**Remote machines.** Each ouid can build its own model. The local ouid asks each connected machine's ouid for
-its snapshot and relays its pushes, rewriting paths with `toLocal` as `machines.ts` already does. In the first
-cut this is open question 3.
+**Remote machines.** Each ouid builds its own model, and the Mac merges them. See "Other machines" below
+for what that takes and the decision still open.
 
 ## Message packets
 
@@ -184,10 +187,10 @@ into the snapshot.
      `from`/`wokenBy` plumbing through `chatHost.prompt` and the mailbox, and contract and preload entries.
    - Integration tests.
 2. **The view.**
-   - The selection kind and its entry points.
+   - The Overview panel kind, its picker entry and `ouijit panel open overview`.
    - Graph, layout, canvas, marks, working state, step text and shimmer.
    - Packets, folding, groups (condensed and spread), condensing and its control.
-   - Hover cards for chat, task, automation, group and subagent.
+   - Hover cards for chat, task, automation, group and subagent, each with Open.
    - Screenshots and a recording on `pr-assets`.
 3. **PRs.**
    - The shared PR cache and `headRefOid`.
@@ -198,10 +201,146 @@ into the snapshot.
      go in a small `activity_spans` table, pruned after 7 days, for "Agents working today".
    - Steps go in a 30-minute in-memory ring for "Last 30 minutes".
    - User sends come from `chatHost.prompt` with no `from` and no wake.
-5. **Remote machines**, if not in the first cut (question 3).
+5. **Other machines**, if they are not in the first cut. See "Other machines".
 
 Phases 1–3 are one PR into `build-automations-686`, or onto whatever branch it has merged into by then.
 Phase 4 can be the same PR or the next one.
+
+## Other machines
+
+Prentice wants the first version fully live across machines, if that does not add bad complexity. What follows
+is from reading `src/ouid/machines.ts`, `src/chat/wake.ts`, the router's forwarding branch and the existing
+two-ouid tests.
+
+### What exists to build on
+
+- **Pushes already come through.** The Mac's ouid dials each machine's ouid over SSH. Every push from that
+  machine is passed on to the app with its paths rewritten by `toLocal`, except a few channels that are kept
+  back (`machines.ts:894-906`).
+  - A new channel is relayed automatically, but it goes straight to the app. It does not pass through the Mac's
+    own model.
+  - `task:status` and `chat:news` are kept back and fed to Mac-side listeners through `machineNews`. That is
+    the pattern for feeding a model on the Mac.
+- **Calls already route.** A call whose first argument is an `ssh://` path or a known session id goes to its
+  machine (`routeCall`, `remoteCall`).
+- **Version checks exist.** Each machine's ouid lists its handlers in its hello, and the Mac checks
+  `hello.invoke.includes(...)` before using newer ones (`chat:news-since`, `chat:list-cards` with
+  `olderOuid.ts`).
+- **Ids are mostly unique.** Session ids are UUIDs, and task keys carry the `ssh://host/` path. Automation ids
+  are the exception: they are slugs, unique only on their own machine, and `automation:<slug>` names no host.
+- **Follows a Mac chat makes are kept on the Mac.** When a Mac chat starts or messages work on a machine, the
+  follow goes in the Mac's database. News comes back as `chat:news` and `task:status`, so those lines and wakes
+  already work across machines.
+- **There is a real test harness.** `src/__tests__/integration/ouid/machines.test.ts` runs a second ouid behind
+  a stand-in `ssh`.
+
+### 1. What fully live needs, piece by piece
+
+| Piece | Size | Reuses |
+|---|---|---|
+| **Per-machine parts, merged on the Mac.** Each ouid builds the same model for its own machine. The Mac's model holds one part per host, with its own as one of them. The Mac watches each connected machine that has the model, takes a snapshot, then feeds that machine's `orchestration:*` pushes into its part. These are kept back in the relay switch, as `task:status` is. Follows recorded on the Mac join the Mac's chats to nodes on other machines. | ~150 lines | the connection and hello check, `remoteCall`, `toLocal`, the `machineNews` pattern |
+| **Changes as patches, not whole snapshots.** `toLocal` deep-copies every relayed value, and a few-hundred-node snapshot at 4/s per machine is waste. Every ouid, the Mac's included, pushes changed nodes keyed by id, with a full snapshot only on watch. | ~100 lines, and it replaces the full-snapshot push in the plan | — |
+| **Watching tied to the connection.** A machine stops counting the Mac as watching when the Mac's connection to it closes, so a crashed Mac cannot leave it working. | ~20 lines | the ouid server's client tracking |
+| **Packets.** See the next table. | ~25 lines | — |
+| **Activity history.** Each machine records its own spans in its own database. When the pane opens, the Mac asks each machine for today's spans and the last 30 minutes. | ~50 lines | `routeCall` |
+| **Host-qualified automation ids in the model.** | ~20 lines | — |
+| **Disconnect and reconnect.** Covered under hard edges. | ~40 lines | — |
+| **A machine on an older release.** Covered under hard edges. | ~20 lines | — |
+| **Tests:** two ouids through the existing harness. One test walks a chat on the remote working, its subagent, a follow on each side, a send in each direction, a disconnect and a reconnect. A second checks that an older machine shows as needing an update. | ~1 day | `machines.test.ts`, `ouidProcess.ts` |
+
+**Packets, by where each comes from:**
+
+| Packet | Where it comes from | Cost |
+|---|---|---|
+| Between two chats on the same machine | That machine's hook. Its packet is relayed. | Free |
+| Mac → machine | The Mac's `runApi` forwarding branch, which already knows the caller and the target. The remote suppresses its own packet for forwarded calls, which would have no sender. | ~25 lines |
+| Machine → Mac follower | Arrives as `chat:news`, then lands in the Mac's mailbox and `chatHost.prompt`. It is drawn by the hook already planned. | Free |
+
+**PRs and task git on a machine.**
+
+- PR summaries come from that machine's own PR cache, so they need `gh` signed in there, as the PR panel does
+  for that project today.
+- `orchestration:task-git` takes the task's `ssh://` path, so it routes to the machine without new code.
+
+**Total: about 450 lines and 3 days**, on top of the local-only plan.
+
+### 2. Hard edges, and what each costs
+
+- **Work that crosses machines.**
+  - A Mac chat following a task or chat on a machine: **works**, as above. Its line is drawn from the Mac's
+    database to the node in that machine's part. No cost.
+  - A Mac chat messaging a machine: the remote never learns the sender, because the forwarded call carries
+    none (`ForwardedCall` has only `fromSandbox`). So the packet is drawn from the Mac side, as above. That
+    costs ~25 lines.
+  - **Automations on another machine (the night-shift gap):**
+    - A Mac chat that creates one does not follow it: the follow is skipped on forwarded calls.
+    - `automation:<slug>` names no host, and `following()` drops any automation it cannot find locally.
+    - A run on night-shift cannot reach a Mac chat at all: night-shift has no connection back to the Mac.
+    - So those automations appear **unconnected**. That is true to what is real, and the design draws only real
+      follows.
+  - **Fixing the gap is separate work** in `wake.ts` and the forwarding path, and is not part of this view.
+    Roughly 2 days, and its own design question: a run on another machine reaching back to the Mac needs a
+    channel that does not exist.
+- **A machine on an older release.** It has no model to give, and the hello shows it. It is drawn as one row
+  under its name, "On an older Ouijit. Update it to see its work", which is ~20 lines. Building its model on
+  the Mac from older calls, as `olderOuid.ts` does for card lists, is possible but would mean a second copy of
+  the model fed differently. Not worth it, because the app already offers the update.
+- **Disconnect and reconnect.**
+  - On close, that machine's nodes stay where they are, with "Not reachable" as their status words, and no
+    packets.
+  - On reconnect, the Mac watches it again, and the fresh snapshot replaces its part.
+  - A restarted remote ouid loses its watchers, which the re-watch covers.
+  - The renderer needs nothing new; the Mac's ouid does it all. ~40 lines.
+- **Ids colliding across machines.**
+  - Sessions and tasks don't collide.
+  - Automation ids do. In the model they become `automation:<host>:<slug>` for other machines. The Mac's own
+    keep their plain key, so follows recorded today still match. ~20 lines.
+
+### 3. What this adds for good, and what is only relay
+
+**Relay only:** the packets, the PR and git calls, activity fetched per machine, and the older-release row.
+
+**Permanent:**
+
+- The model is a set of per-host parts merged on the Mac, not one list.
+- Changes are pushed as patches.
+- Watching is counted per connection.
+
+None of that is ugly: the Mac is simply the first part. Patches are what the plan would end up needing anyway
+past a few hundred nodes.
+
+**The ugly part is the automation key.** Follows still use `automation:<slug>`, while the model has to qualify
+it for other machines. That is a translation at the seam, and it stays until the night-shift gap is fixed
+properly. It is small, but it is the one place where the view knows more than the follow system does.
+
+### 4. The cheaper alternative: other machines from what the Mac already hears
+
+The Mac's ouid already receives every machine's `chat:event` (status, nodes and subagents), hook statuses,
+automation changes and task moves. A Mac-only model could build other machines' nodes from those, plus
+`chat:list-live`, `automations:list` and a forwarded task list.
+
+- **Cost:** ~1.5 days. No code on the remote, so older releases work too.
+- **What Prentice would not see:**
+  - **Follows made on the machine itself.** A project chat on devbox following its own tasks lives in devbox's
+    database, which nothing sends to the Mac. So those tasks would sit unconnected even though they are followed.
+    This is the main loss.
+  - Packets between two chats on that machine wherever the message carries no sender. Wakes don't, and neither
+    do opening prompts.
+  - Any activity history for that machine.
+  - Its PRs, unless the Mac makes forwarded inbox calls itself.
+- **What it adds:** a second way to feed the model, from raw events, alongside the in-process one. That
+  duplicate is worse to keep than the per-machine parts.
+
+### 5. Recommendation
+
+**Fully live in the first version, built as per-machine parts from day one.**
+
+- About 3 days on top of the local-only plan.
+- A machine on an older release is drawn as one row asking for an update.
+- Remote automations stay unconnected until the night-shift gap is fixed as its own task.
+
+The cheaper path saves about a day and a half, but it misses the follows on the machine itself and leaves a
+second way of feeding the model to remove later.
 
 ## Tests
 
