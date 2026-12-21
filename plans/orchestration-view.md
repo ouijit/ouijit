@@ -1,57 +1,183 @@
 # Live orchestration view: plan
 
-Brings the prototype into the app. The prototype is in
-`~/Library/Application Support/ouijit/chat/conversations/home-1797791542950-zx87xw8/orchestration/`
-(`now.html`, `common.js`, `server.mjs`, `busy.js`). The design is signed off. This plan covers where the view
-lives, where its data comes from, and the order it ships in. It builds on `build-automations-686` and ships
-after ouid and Automations.
+Brings the prototype into the app as the **Overview** panel.
+
+- The prototype is the source of truth for the design: `now.html`, `common.js` and `busy.js` in
+  `~/Library/Application Support/ouijit/chat/conversations/home-1797791542950-zx87xw8/orchestration/`.
+- Its activity bars and pane are out (decision 4).
+- `server.mjs` is only a stand-in for the data.
+- This builds on `build-automations-686` and ships after ouid and Automations.
+- Nothing is built until Prentice says so.
+
+## Decisions
+
+1. Overview is a new panel kind. It opens from the add-panel place and with `ouijit panel open overview`. It
+   always shows the whole system, and it has no home in the sidebar.
+2. A node's hover card has an Open action. Clicking a node folds or unfolds it.
+3. It is fully live across machines from the first version. Each machine builds its own part and the Mac merges
+   them. Automations on other machines show unconnected until the cross-machine reporting gap is fixed. That fix
+   is its own task, not this one.
+4. There is no activity pane for now. That rules out:
+   - the `activity_spans` table;
+   - the step ring;
+   - activity history per machine;
+   - the "Steps, last 6 hours" bars in hover cards.
+5. Every task in progress or in review is shown, whether or not anything is open on it. To-do and done tasks
+   are not.
+6. Plain agent terminals are nodes, with no special work. They are expected to be rare.
+7. GitHub is called once a minute per project with an open PR, and only while an Overview panel is open.
 
 ## What the prototype does, and what changes
 
-- `server.mjs` polls the CLI every 2.5 s, reads SQLite read-only, and runs `gh` and `git` itself. All of that
-  goes. ouid already knows almost all of it, and it can push changes as they happen.
-- `hierarchy()` (common.js) and `condense()`/`group()` (now.html) turn a snapshot into a tree. Both are kept
-  in spirit as pure functions, rewritten in TypeScript and tested.
-- `frame()` recomputes the whole layout on every animation frame. In the app, layout runs only when the
-  tree changes. Frames only draw.
-- Hover cards are HTML strings. They become React components built from the app's own pieces.
+- **The data.** `server.mjs` polls the CLI every 2.5 s, reads SQLite read-only, and runs `gh` and `git`
+  itself. All of that goes. ouid already knows almost all of it, and it can push changes as they happen.
+- **The tree.** `hierarchy()` (common.js) and `condense()`/`group()` (now.html) turn a snapshot into a tree.
+  Both are kept in spirit as pure functions, rewritten in TypeScript and tested.
+- **Layout.** `frame()` recomputes the whole layout on every animation frame. In the app, layout runs only
+  when the tree or the panel's size changes, and frames only draw.
+- **Hover cards.** They are HTML strings in the prototype. They become React components built from the app's
+  own pieces.
+- **Kept exactly from the prototype as it stands now:**
+  - **Connectors.** A connector runs straight out of its parent as a trunk for about 55% of the gap. It then
+    turns and fans out to each child. This is `curve()` with `q.from`. Siblings share the trunk.
+  - **Packets.** They travel the trunk first, for the trunk's share of the length, then the turn. This is
+    `along()`.
+  - **Truncation.** Text that runs out of room is never cut with an ellipsis. It keeps its letters and fades to
+    nothing over its last stretch, at most 32 px. This applies everywhere:
+    - on the canvas, where `fit()` marks the room and `fillText` draws through a gradient clip;
+    - in hover cards, with a CSS mask, `linear-gradient(to right, #000 calc(100% - 28px), transparent)`, and
+      `text-overflow: clip`.
+  - **Hover cards.** A card waits for the pointer to rest for 500 ms, or 150 ms when a card was showing within
+    the last 400 ms. It then fades in. A press cancels the wait.
 
-## Where it lives
+## Where it lives: the Overview panel
 
-Decided: **a new panel kind, Overview**. There is no sidebar home and no selection kind of its own.
+**The panel kind**
 
-- It is a tab on a card, like a browser or markdown panel: `{ id, kind: 'overview' }` joins `TerminalPanel`
-  in `components/terminal/panelTypes.ts`, with its icon in `panelIcon`.
-- It is opened two ways:
-  - from the add-panel place, the new-tab picker (`NewTabPanel`) that lists what a tab can become;
-  - with `ouijit panel open overview [session-id]`. `CliPanelKind` and `CliPanelShownKind` grow `overview`,
-    `cliPanelListener` maps it, and CLI_REFERENCE, cli.astro and llms.txt document it.
-- It works on any card, including Chat's own panels (`homeChatPanels`), and goes full width with the card's
-  existing `panelFullWidth`.
-- It always shows the whole system. The card it sits on does not scope it.
-- Folds and spreads belong to the panel. Each Overview panel has its own, keyed by panel id. They are not saved,
-  and Show everything clears them.
-- Each mounted Overview panel counts as one watcher in ouid. Two open panels share one model.
+- `{ id, kind: 'overview' }` joins `TerminalPanel` in `components/terminal/panelTypes.ts`, with its icon in
+  `panelIcon`.
+- `CardPanel.kind` grows `'overview'`, so ouid keeps it with the card's other tabs between windows and
+  relaunches, as a browser or plan tab is kept.
 
-**Opening the thing behind a node.** Its hover card has an Open action, which goes there through the
-existing `navigation.ts` helpers: `openTaskChat`/`activateTask`, `openProjectChat`, the automation page, the PR
-panel. Clicking a node still folds or unfolds it. So the card takes the pointer: it stays up while the pointer
-moves from the node onto the card, and closes when the pointer leaves both.
+**How it opens**
+
+- From the add-panel place, the new-tab picker (`NewTabPanel`).
+- With `ouijit panel open overview [session-id]`:
+  - `CliPanelKind` and `CliPanelShownKind` grow `overview`.
+  - `cliPanelListener` maps it.
+  - `panel list` reports it.
+  - CLI_REFERENCE, cli.astro and llms.txt document it.
+- Opening one where an Overview is already open brings that one forward, as with other kinds.
+- It works on any card, Chat's own panels (`homeChatPanels`) included.
+
+**What it shows.** Always the whole system. The card it sits on does not scope it.
+
+**Opening the thing behind a node.** The hover card has an Open action, which goes there through the existing
+`navigation.ts` helpers:
+
+| Node | Open goes to |
+|---|---|
+| Task | `activateTask` / `openTaskChat` |
+| Project chat | `openProjectChat` |
+| Main chat | Chat |
+| Automation | Its page |
+| PR | The PR panel |
+
+That needs the card to take the pointer:
+
+- It stays up while the pointer crosses from the node onto it, and closes once the pointer has left both.
+- The prototype's cards ignore the pointer and so do not do this.
+
+### Sizing inside a panel
+
+A panel is anything from a split as narrow as 15% of the card up to full width (`panelFullWidth`).
+
+- **Layout follows the panel.** It takes its width and height from a `ResizeObserver` on the panel, never from
+  `innerWidth` and `innerHeight`. Everything the prototype sizes against the window moves to the panel's box:
+  - the column gap, at most 300 px;
+  - the last column's room;
+  - tray widths and their columns of names;
+  - the condensing threshold, which is 75% of the panel's height.
+- **Narrow panels.** Below a minimum width, about four columns at 140 px, the graph stops squeezing and scrolls
+  sideways. Text fades where it runs out of room, so a narrow panel still reads.
+- **Scrolling.** The panel scrolls both ways inside its own box. The show-everything/condense control stays
+  pinned top-left over the scroll.
+- **Hover cards.**
+  - They are portalled to the document and kept inside the window, not the panel. A card may overhang the
+    panel's edge, because a narrow split would otherwise cut it off.
+  - They are anchored to the node: below it and its words, or above when there is no room below.
+- **Resizing.** A split drag or a full-width toggle resizes continuously. Layout is throttled to one pass per
+  animation frame while that happens, and nodes ease to their new places as they do on any change.
+
+### Where it mounts
+
+- `TerminalBody` mounts only the active panel in the slot (browsers excepted). So an Overview mounts when its tab
+  is active and the slot is open, and unmounts when another tab or the diff takes the slot.
+- A card can be mounted behind others in a stack, or in a window that is hidden. Being mounted is therefore not
+  the same as being seen. The panel counts as **showing** when all three hold:
+  - it is mounted;
+  - it intersects the viewport, checked with an `IntersectionObserver` on its element;
+  - `document.visibilityState` is `visible`.
+- Drawing, and watching (below), follow "showing", not mounting.
+
+### More than one open at once
+
+- Any number can be open: on different cards, and in Chat's panels as well as on a card.
+- **Shared:** the snapshot. One renderer `orchestrationStore` holds it and its packets. Packets reach every
+  panel.
+- **Per panel**, keyed by panel id:
+  - folds and spreads;
+  - whether it is condensing;
+  - its scroll position;
+  - which trays are opened to their whole list.
+
+  None of these are saved, and Show everything clears that panel's own.
+- **Drawing:**
+  - One shared `requestAnimationFrame` ticker draws every showing panel in the same frame. It runs only while
+    something on a showing panel moves.
+  - Layout is computed per panel, because folds and size differ. It is cached until that panel's tree or size
+    changes.
+
+### Watching, counted across panels and machines
+
+- **Leases from the renderer.**
+  - The renderer holds one lease per showing Overview panel: `orchestration:watch(leaseId)` and
+    `orchestration:unwatch(leaseId)`, with the lease id taken from the panel id.
+  - ouid counts distinct leases per client connection.
+  - When a connection closes, its leases go with it. So a crashed or reloaded window cannot leave ouid
+    watching.
+  - On `onResync` (ouid restarted), the renderer takes its leases out again.
+- **What a watched ouid does.** While any lease is held it:
+  - keeps the model current and pushes changes;
+  - polls GitHub for projects with an open PR (decision 7);
+  - holds one lease on each connected machine that has the model.
+
+  That last lease is one per machine connection, however many panels are open. It is taken when the Mac's
+  count goes from 0 to 1 and released when it goes back to 0.
+- **Remote machines count the same way.** The Mac's connection is just a client with one lease. The lease goes
+  when that connection closes, so a Mac that goes away cannot leave a machine polling GitHub.
+- **When the last lease goes**, after a 10 s grace period so a tab switch does not churn:
+  - ouid stops pushing;
+  - the GitHub poll stops, unless an automation still listens;
+  - remote leases are released.
+
+  The model's in-memory state is dropped. The next watch rebuilds it.
 
 ## Data model
 
-ouid builds and owns one model: `src/orchestration/` (ouid only). It reads what ouid already holds in
-memory and the DB, keeps a snapshot, and pushes changes.
+Each ouid builds a model of its own machine in `src/orchestration/` (ouid only). The Mac's ouid merges its own
+part with each machine's part and pushes the merge to the renderer.
 
 ```ts
-interface OrchestrationSnapshot {
-  version: number;
-  chats: OrchChat[];          // main, project, task and automation-run chats, and terminals
-  tasks: OrchTask[];          // in progress or in review, in every project; plus any task with a session open
+interface OrchestrationPart {
+  host: string;               // 'local' for the Mac
+  state: 'live' | 'unreachable' | 'older';   // 'older': that machine's Ouijit has no model to give
+  chats: OrchChat[];          // main, project, task and automation-run chats, and agent terminals
+  tasks: OrchTask[];          // every task in progress or in review, in every project on that machine
   automations: OrchAutomation[];
-  prs: OrchPr[];              // the PR of each task that has one
+  prs: OrchPr[];              // the open or recently merged PR of each shown task that has one
   follows: { subject: string; chat: string }[];
-  projects: { path; name; iconColor; iconUrl; iconTransparent; machine }[];
+  projects: { path; name; iconColor; iconUrl; iconTransparent }[];
 }
 interface OrchChat {
   id; kind: 'chat' | 'terminal'; role: 'home' | 'card' | 'automation';
@@ -64,308 +190,243 @@ interface OrchChat {
 }
 ```
 
-Where each part comes from. None of it polls the CLI.
+Where each part comes from, in each machine's ouid. None of it polls the CLI.
 
-| Piece | Source, in ouid |
+| Piece | Source |
 |---|---|
 | Chats and their status | `chatHost.list()` for the starting set. After that, `chatHost`'s own session patches (`status`, `background`). Working means `stillWorking()`. Needs you means `status === 'awaiting'`. |
-| Terminals and their status | `ptyManager.getActiveSessions()` plus `hookStatusMap`, updated by `recordHookStatus`. |
-| Step text and subagents | `chatHost` node events, subscribed in-process: the last top-level `tool_call` title, and `SubagentNode` with `status: running`. These are not stored; ouid keeps only the newest step per chat. |
-| Context | `info.usage` (the same numbers as `ContextUsage`). |
+| Agent terminals and their status | `ptyManager.getActiveSessions()` plus `hookStatusMap`, updated by `recordHookStatus`. |
+| Step text and subagents | `chatHost` node events, subscribed in-process: the last top-level `tool_call` title, and `SubagentNode` with `status: running`. Nothing is stored. |
+| Context | `info.usage`, the same numbers `ContextUsage` shows. |
 | Follows | `getChatRepo().allFollowing()`, read again whenever `follow()`/`announce()` runs. This covers automation subjects, which `homeChat:changed`'s `following` map leaves out. |
-| Tasks | The tasks DB, across every project, read again on `taskEvents` (the source of `task:status` and the `cli:task-*` pushes). |
-| Automations | The automations service (`list`, which has state, next, last, needsYou and failingUnseen), read again on `onAutomationsChanged`. Run sessions map to their automation through `automationRepo.runBySession`. |
-| PRs | A shared PR cache that grows out of `src/github/prNews.ts` (see below). |
-| Projects | The projects the app already lists, with the same icon fields `ProjectAvatar` takes. |
+| Tasks | The tasks DB: every project's tasks in progress or in review, read again on `taskEvents`, which is the source of `task:status` and the `cli:task-*` pushes. |
+| Automations | The automations service's `list` (state, next, last, needsYou, failingUnseen), read again on `onAutomationsChanged`. Run sessions map to their automation through `automationRepo.runBySession`. |
+| PRs | The PR cache, below. |
+| Projects | The projects ouid already lists, with the icon fields `ProjectAvatar` takes. |
 
-**Push.**
+**Pushes**
 
-- `orchestration:changed` carries the full snapshot with its `version`.
-- ouid coalesces changes and pushes at most four times a second, and only while a client is watching.
-- Watching is counted: the renderer calls `orchestration:watch` when the page mounts and `orchestration:unwatch`
-  when it unmounts, so ouid does no work when nobody is looking.
-- A full snapshot of a few hundred nodes is about 100 KB of JSON. Four a second is fine over the local socket.
-  If profiling says otherwise, send patches keyed by id. The first version does not.
+- Changes go out as patches: nodes added, changed or removed, keyed by id, with a version.
+- A full snapshot is sent only when a watch starts, or when a version gap shows one was missed.
+- Each ouid coalesces to at most four pushes a second.
 - Token-by-token `chat:event` appends never reach the model; it reacts only to status and node events.
 
 **PR cache.** Today `prNews` polls the inbox every 60 s, only while an automation listens, and throws the
-summaries away after diffing them.
+summaries away after diffing them. The changes:
 
 - Keep the latest summaries per project.
-- Let a watching view be a listener too, for projects where an in-flight task has a PR.
-- The summary already has everything the cards need: title, state and draft, additions, deletions and files,
-  checks state, review decision, head and base ref, and merge queue.
+- A held lease also makes it poll, for every project that has a shown task with a PR.
+- The summary already has what the cards need:
+  - title, state and draft;
+  - additions, deletions and files;
+  - checks state and review decision;
+  - head and base ref, and merge queue.
 - Add `headRefOid` to `prSummaryFields`. That is a query change, not a new call.
-- Stacks are derived: a PR whose `baseRefName` is another PR's `headRefName`. When neither is open,
-  `parentTaskNumber` stands in.
-- There is still one `gh` call per project per minute, capped at 50 PRs. No PR-per-task calls are added.
+- Stacks are derived: a PR whose `baseRefName` is another PR's `headRefName`. `parentTaskNumber` stands in where
+  one side has no PR.
+- There is one `gh` call per project per minute, capped at 50 PRs. No call is made per PR.
 
-**Task git rows** (branch, into, last commit, ahead, behind, not committed) are fetched only when a task's
-hover card opens, through one invoke, `orchestration:task-git`, which runs git in ouid. Nothing watches
-hundreds of worktrees. The branch and merge target come straight from the task row.
+**Task git rows** (branch, into, last commit, ahead, behind, not committed):
 
-**Remote machines.** Each ouid builds its own model, and the Mac merges them. See "Other machines" below
-for what that takes and the decision still open.
-
-## Message packets
-
-A packet is one event: `orchestration:message { id, from, to, at }`. It is pushed immediately, not coalesced
-into the snapshot.
-
-- **One hook point: `chatHost.prompt`.** Every message that lands in a chat goes through it.
-  - `chat send` and `chat open --prompt` on an existing chat: the input carries `from`, the sender's session.
-  - A new chat opened with a prompt has no `from` today. The router passes the opener, which it already
-    records with `chatHost.openedBy`.
-  - Wake deliveries: the mailbox delivers through `chatHost.prompt(id, { wake: true, ... })`. The subject being
-    reported on is carried from `mailbox.post` into that input as `wokenBy: subject`. The packet then runs
-    from the subject's node (a task, a chat or an automation) back to its follower.
-  - Messages the user types have no sender node and are not drawn.
-- The packet is emitted when the message lands, not when it is posted. The mailbox holds a wake until the
-  recipient is idle, so the packet arrives at the moment the recipient reads it.
-- The renderer maps `from` and `to` through its own node index (session → task, run → automation, folded →
-  whatever holds it). If the two nodes share a line, the packet travels it in either direction. Otherwise it
-  draws the fading dotted bezier. Messages to a row in a group travel the group's connector, then its rule.
-
-## Renderer
-
-- **`src/components/orchestration/`**:
-  - `OrchestrationView.tsx`: the page.
-  - `graph.ts`: snapshot to tree; follows, groups and condensing. Pure.
-  - `layout.ts`: tree to positions; columns by kind, packing, trays. Pure.
-  - `draw.ts`: canvas lines, packets, thinking marks and shimmer.
-  - `cards/`: one card per kind.
-  - `ActivityPane.tsx`.
-- **Store.** `orchestrationStore` (zustand) holds the latest snapshot plus the user's folds and spreads. Folds
-  and spreads are per window, are not persisted, and are reset by Show everything.
-- **Drawing.**
-  - A canvas draws lines, packets, the four-square thinking mark (matching `StatusGlyph`'s timing), the
-    shimmer on grey status text that fades out at its end, and trays.
-  - Marks are DOM elements over the canvas, so they are the app's own components: `ChatTile` and `LoneBubble`,
-    `ProjectAvatar`, `AutomationMark`, and the Phosphor `git-pull-request`, `stack` and `list-bullets` icons
-    through `Icon`.
-  - Colours come from tokens through `themeManager.readToken`, refreshed on `subscribeTheme`.
-- **Not React Flow.** It is in the app for the terminal canvas, but this view has fixed columns, no dragging,
-  and per-frame animation on edges. React Flow would re-render React for those, and its edge model fights the
-  group rule and connector routing.
-- **Hover cards.**
-  - Each is a React component in a portal: it waits for a 500 ms rest, then fades in, and is anchored to the
-    node.
-  - They reuse `ContextUsage`, `prFormat` (`stateBadge`, `checkOutcome`, `reviewStateLabel`) and `Icon`.
-  - Green/red counts and branch/commit rows exist only inline today. They become small shared components
-    (`DiffCounts`, `BranchRow`), with the existing call sites moved onto them where that is a straight swap.
-  - A node's name and counts are part of its hit area.
-- **Condensing** is as in the prototype:
-  - Quiet tasks fold first, then quiet project chats, then working tasks that are not loud.
-  - Nothing that needs the user or is failing is auto-folded.
-  - A top-left control shows everything or condenses again.
-
-## Performance at a few hundred nodes
-
-- Layout runs on snapshot change, fold or resize, at most four times a second. It is O(n) after the tree is
-  built.
-- The prototype recomputes layout and `find`s over node arrays every frame. That goes. It is the main cost at
-  scale.
-- **Frames:**
-  - Edges are cached as `Path2D` per layout, and text widths are cached per (font, string).
-  - A frame strokes the cached paths, then draws the animated bits: packets, thinking marks and shimmer for
-    working nodes only.
-  - `requestAnimationFrame` runs only while something moves (a working node, a packet in flight, or positions
-    easing). Otherwise the canvas is idle.
-  - It pauses when the page is not selected or the window is hidden.
-- **Culling.** Only nodes in the viewport get a DOM mark and are drawn. The page scrolls, and marks are
-  recycled from a pool keyed by node id.
-- **Volume.** Groups (six or more siblings) and condensing keep the drawn count well under the total. The
-  `?mock=busy&followed=1` case (about 130 nodes, 90 tasks under one chat) is the benchmark, and it should hold
-  60 fps on an M1.
-- **ouid.** The model updates incrementally on each event. A full rebuild happens only on watch and resync.
-  Nothing runs `json_extract` over `chat_nodes` the way the prototype does.
-
-## What ships first, and what later
-
-1. **Model and push (ouid).**
-   - `src/orchestration/`, the watch/unwatch and `orchestration:changed`/`orchestration:message` pushes, the
-     `from`/`wokenBy` plumbing through `chatHost.prompt` and the mailbox, and contract and preload entries.
-   - Integration tests.
-2. **The view.**
-   - The Overview panel kind, its picker entry and `ouijit panel open overview`.
-   - Graph, layout, canvas, marks, working state, step text and shimmer.
-   - Packets, folding, groups (condensed and spread), condensing and its control.
-   - Hover cards for chat, task, automation, group and subagent, each with Open.
-   - Screenshots and a recording on `pr-assets`.
-3. **PRs.**
-   - The shared PR cache and `headRefOid`.
-   - PR nodes beside tasks, stack brackets, PR hover cards, and the task card's git rows via
-     `orchestration:task-git`.
-4. **Activity pane.** It starts collapsed, as designed, so it can come last. It needs history nobody keeps today:
-   - ouid records working spans per session from the same status events (chats and hook terminals). The spans
-     go in a small `activity_spans` table, pruned after 7 days, for "Agents working today".
-   - Steps go in a 30-minute in-memory ring for "Last 30 minutes".
-   - User sends come from `chatHost.prompt` with no `from` and no wake.
-5. **Other machines**, if they are not in the first cut. See "Other machines".
-
-Phases 1–3 are one PR into `build-automations-686`, or onto whatever branch it has merged into by then.
-Phase 4 can be the same PR or the next one.
+- They are read only when a task's hover card opens, through `orchestration:task-git`, which runs git in ouid.
+- A task on another machine is reached by its `ssh://` path through `routeCall` with no new code.
+- Nothing watches worktrees.
+- The branch and merge target come straight from the task row.
 
 ## Other machines
 
-Prentice wants the first version fully live across machines, if that does not add bad complexity. What follows
-is from reading `src/ouid/machines.ts`, `src/chat/wake.ts`, the router's forwarding branch and the existing
-two-ouid tests.
+Decided: fully live in the first version, built as per-machine parts.
 
-### What exists to build on
+**What exists to build on**
 
-- **Pushes already come through.** The Mac's ouid dials each machine's ouid over SSH. Every push from that
-  machine is passed on to the app with its paths rewritten by `toLocal`, except a few channels that are kept
-  back (`machines.ts:894-906`).
-  - A new channel is relayed automatically, but it goes straight to the app. It does not pass through the Mac's
-    own model.
-  - `task:status` and `chat:news` are kept back and fed to Mac-side listeners through `machineNews`. That is
-    the pattern for feeding a model on the Mac.
-- **Calls already route.** A call whose first argument is an `ssh://` path or a known session id goes to its
-  machine (`routeCall`, `remoteCall`).
-- **Version checks exist.** Each machine's ouid lists its handlers in its hello, and the Mac checks
-  `hello.invoke.includes(...)` before using newer ones (`chat:news-since`, `chat:list-cards` with
-  `olderOuid.ts`).
-- **Ids are mostly unique.** Session ids are UUIDs, and task keys carry the `ssh://host/` path. Automation ids
-  are the exception: they are slugs, unique only on their own machine, and `automation:<slug>` names no host.
-- **Follows a Mac chat makes are kept on the Mac.** When a Mac chat starts or messages work on a machine, the
-  follow goes in the Mac's database. News comes back as `chat:news` and `task:status`, so those lines and wakes
-  already work across machines.
-- **There is a real test harness.** `src/__tests__/integration/ouid/machines.test.ts` runs a second ouid behind
-  a stand-in `ssh`.
+- **Pushes come through.** The Mac's ouid dials each machine's ouid over SSH and relays every push with paths
+  rewritten by `toLocal` (`machines.ts:894-906`). `task:status` and `chat:news` are kept back and fed to
+  Mac-side listeners through `machineNews`; the model's pushes are kept back the same way.
+- **Calls route.** A call naming an `ssh://` path or a known session id goes to its machine (`routeCall`).
+- **Version checks.** Each ouid lists its handlers in its hello, and the Mac checks `hello.invoke.includes(...)`.
+- **Ids.** Session ids are UUIDs, and task keys carry the `ssh://host/` path. Automation ids are slugs, unique
+  only on their own machine.
+- **Follows a Mac chat makes are recorded on the Mac**, and news comes back as `chat:news` and `task:status`.
+  So lines from a Mac chat to work on another machine already hold.
+- **A test harness exists.** `src/__tests__/integration/ouid/machines.test.ts` runs a second ouid behind a
+  stand-in `ssh`.
 
-### 1. What fully live needs, piece by piece
+| Piece | Size |
+|---|---|
+| **Per-machine parts merged on the Mac.** It holds a lease on each machine that has the model, takes its snapshot, and feeds its patches into that machine's part. Follows recorded on the Mac join Mac chats to nodes on other machines. | ~150 lines |
+| **Patches instead of whole snapshots.** `toLocal` deep-copies every relayed value. Patches are used everywhere, the Mac's own part included. | ~100 lines |
+| **Leases tied to the connection.** See "Watching". | ~20 lines |
+| **Packets from the Mac to a machine.** The forwarded call carries no sender, so the Mac's `runApi` forwarding branch emits the packet, and the remote leaves out its own for forwarded calls. | ~25 lines |
+| **Machine-qualified automation ids.** In the model, `automation:<host>:<slug>` for other machines. The Mac's own keep their plain key, so today's follows still match. | ~20 lines |
+| **Disconnect and reconnect.** The part goes `unreachable`, its nodes stay put, their status words read "Not reachable", and no packets are drawn. On reconnect the Mac takes a lease again and the fresh snapshot replaces the part. A restarted remote ouid is covered by the same re-watch. | ~40 lines |
+| **A machine on an older release.** The hello shows it has no model. It is drawn as one row under its name: "On an older Ouijit. Update it to see its work." | ~20 lines |
+| **Tests.** Two ouids through the existing harness: a remote chat working, its subagent, a follow on each side, a send each way, disconnect and reconnect. A second test covers an older machine showing as needing an update. | ~1 day |
 
-| Piece | Size | Reuses |
-|---|---|---|
-| **Per-machine parts, merged on the Mac.** Each ouid builds the same model for its own machine. The Mac's model holds one part per host, with its own as one of them. The Mac watches each connected machine that has the model, takes a snapshot, then feeds that machine's `orchestration:*` pushes into its part. These are kept back in the relay switch, as `task:status` is. Follows recorded on the Mac join the Mac's chats to nodes on other machines. | ~150 lines | the connection and hello check, `remoteCall`, `toLocal`, the `machineNews` pattern |
-| **Changes as patches, not whole snapshots.** `toLocal` deep-copies every relayed value, and a few-hundred-node snapshot at 4/s per machine is waste. Every ouid, the Mac's included, pushes changed nodes keyed by id, with a full snapshot only on watch. | ~100 lines, and it replaces the full-snapshot push in the plan | — |
-| **Watching tied to the connection.** A machine stops counting the Mac as watching when the Mac's connection to it closes, so a crashed Mac cannot leave it working. | ~20 lines | the ouid server's client tracking |
-| **Packets.** See the next table. | ~25 lines | — |
-| **Activity history.** Each machine records its own spans in its own database. When the pane opens, the Mac asks each machine for today's spans and the last 30 minutes. | ~50 lines | `routeCall` |
-| **Host-qualified automation ids in the model.** | ~20 lines | — |
-| **Disconnect and reconnect.** Covered under hard edges. | ~40 lines | — |
-| **A machine on an older release.** Covered under hard edges. | ~20 lines | — |
-| **Tests:** two ouids through the existing harness. One test walks a chat on the remote working, its subagent, a follow on each side, a send in each direction, a disconnect and a reconnect. A second checks that an older machine shows as needing an update. | ~1 day | `machines.test.ts`, `ouidProcess.ts` |
+**About 375 lines and 2.5 days.**
 
-**Packets, by where each comes from:**
+**What is permanent and what is relay**
 
-| Packet | Where it comes from | Cost |
-|---|---|---|
-| Between two chats on the same machine | That machine's hook. Its packet is relayed. | Free |
-| Mac → machine | The Mac's `runApi` forwarding branch, which already knows the caller and the target. The remote suppresses its own packet for forwarded calls, which would have no sender. | ~25 lines |
-| Machine → Mac follower | Arrives as `chat:news`, then lands in the Mac's mailbox and `chatHost.prompt`. It is drawn by the hook already planned. | Free |
+- Permanent: the per-host parts, the patches and the per-connection leases. None is ugly; the Mac is just the
+  first part.
+- The one awkward seam is the automation key. Follows still use `automation:<slug>`, so the model translates at
+  the boundary until the cross-machine reporting gap is fixed.
 
-**PRs and task git on a machine.**
+**Left unconnected, on purpose.** An automation on another machine shows with no line:
 
-- PR summaries come from that machine's own PR cache, so they need `gh` signed in there, as the PR panel does
-  for that project today.
-- `orchestration:task-git` takes the task's `ssh://` path, so it routes to the machine without new code.
+- A Mac chat that creates one does not follow it: the follow is skipped on forwarded calls.
+- `following()` drops automations it cannot find locally.
+- A run on that machine has no channel back to the Mac.
 
-**Total: about 450 lines and 3 days**, on top of the local-only plan.
+The design draws only real follows, so this is honest. The fix is its own task, roughly 2 days, and is not
+part of this one.
 
-### 2. Hard edges, and what each costs
+## Message packets
 
-- **Work that crosses machines.**
-  - A Mac chat following a task or chat on a machine: **works**, as above. Its line is drawn from the Mac's
-    database to the node in that machine's part. No cost.
-  - A Mac chat messaging a machine: the remote never learns the sender, because the forwarded call carries
-    none (`ForwardedCall` has only `fromSandbox`). So the packet is drawn from the Mac side, as above. That
-    costs ~25 lines.
-  - **Automations on another machine (the night-shift gap):**
-    - A Mac chat that creates one does not follow it: the follow is skipped on forwarded calls.
-    - `automation:<slug>` names no host, and `following()` drops any automation it cannot find locally.
-    - A run on night-shift cannot reach a Mac chat at all: night-shift has no connection back to the Mac.
-    - So those automations appear **unconnected**. That is true to what is real, and the design draws only real
-      follows.
-  - **Fixing the gap is separate work** in `wake.ts` and the forwarding path, and is not part of this view.
-    Roughly 2 days, and its own design question: a run on another machine reaching back to the Mac needs a
-    channel that does not exist.
-- **A machine on an older release.** It has no model to give, and the hello shows it. It is drawn as one row
-  under its name, "On an older Ouijit. Update it to see its work", which is ~20 lines. Building its model on
-  the Mac from older calls, as `olderOuid.ts` does for card lists, is possible but would mean a second copy of
-  the model fed differently. Not worth it, because the app already offers the update.
-- **Disconnect and reconnect.**
-  - On close, that machine's nodes stay where they are, with "Not reachable" as their status words, and no
-    packets.
-  - On reconnect, the Mac watches it again, and the fresh snapshot replaces its part.
-  - A restarted remote ouid loses its watchers, which the re-watch covers.
-  - The renderer needs nothing new; the Mac's ouid does it all. ~40 lines.
-- **Ids colliding across machines.**
-  - Sessions and tasks don't collide.
-  - Automation ids do. In the model they become `automation:<host>:<slug>` for other machines. The Mac's own
-    keep their plain key, so follows recorded today still match. ~20 lines.
+A packet is one event, `orchestration:message { id, from, to, at }`. It is pushed immediately, not coalesced.
 
-### 3. What this adds for good, and what is only relay
+**Where packets come from.** One hook point: `chatHost.prompt`, on whichever machine the message lands.
 
-**Relay only:** the packets, the PR and git calls, activity fetched per machine, and the older-release row.
+| Message | Sender |
+|---|---|
+| `chat send`, or `chat open --prompt` on an existing chat | The input carries `from`. |
+| A new chat opened with a prompt | The router passes the opener it already records with `chatHost.openedBy`. |
+| Wake deliveries | The mailbox delivers through `chatHost.prompt(id, { wake: true, ... })`. The subject being reported on goes from `mailbox.post` into that input as `wokenBy: subject`, and the packet runs from that subject's node back to its follower. |
+| Mac → another machine | Emitted on the Mac, as above. |
+| Another machine → a Mac follower | Lands in the Mac's mailbox, so it is the wake case. |
+| Messages the user types | No sender node, so not drawn. |
 
-**Permanent:**
+**When.** A packet is emitted when its message lands, not when it is posted. The mailbox holds a wake until the
+recipient is idle.
 
-- The model is a set of per-host parts merged on the Mac, not one list.
-- Changes are pushed as patches.
-- Watching is counted per connection.
+**How it is drawn.** The renderer maps `from` and `to` through each panel's node index: session to task, run to
+automation, folded to whatever holds it.
 
-None of that is ugly: the Mac is simply the first part. Patches are what the plan would end up needing anyway
-past a few hundred nodes.
+- If the two nodes share a connector, the packet travels it, trunk then turn, in either direction.
+- If they don't, it draws the fading dotted line on the same curve.
+- A message to a row in a group travels the group's connector, then down its rule, then into the row.
 
-**The ugly part is the automation key.** Follows still use `automation:<slug>`, while the model has to qualify
-it for other machines. That is a translation at the seam, and it stays until the night-shift gap is fixed
-properly. It is small, but it is the one place where the view knows more than the follow system does.
+## Renderer
 
-### 4. The cheaper alternative: other machines from what the Mac already hears
+**Files, in `src/components/orchestration/`**
 
-The Mac's ouid already receives every machine's `chat:event` (status, nodes and subagents), hook statuses,
-automation changes and task moves. A Mac-only model could build other machines' nodes from those, plus
-`chat:list-live`, `automations:list` and a forwarded task list.
+| File | What it holds |
+|---|---|
+| `OverviewPanel.tsx` | The panel: its sizing, the showing check, its lease and its per-panel state |
+| `graph.ts` | Snapshot to tree: follows, groups and condensing. Pure. |
+| `layout.ts` | Tree and panel size to positions: columns by kind, packing, trays. Pure. |
+| `curve.ts` | The trunk-and-turn connector and `along()`. Pure. |
+| `draw.ts` | Canvas lines, packets, thinking marks, shimmer, and fade-out text |
+| `cards/` | One card per kind: task, PR, automation, chat, group, subagent |
 
-- **Cost:** ~1.5 days. No code on the remote, so older releases work too.
-- **What Prentice would not see:**
-  - **Follows made on the machine itself.** A project chat on devbox following its own tasks lives in devbox's
-    database, which nothing sends to the Mac. So those tasks would sit unconnected even though they are followed.
-    This is the main loss.
-  - Packets between two chats on that machine wherever the message carries no sender. Wakes don't, and neither
-    do opening prompts.
-  - Any activity history for that machine.
-  - Its PRs, unless the Mac makes forwarded inbox calls itself.
-- **What it adds:** a second way to feed the model, from raw events, alongside the in-process one. That
-  duplicate is worse to keep than the per-machine parts.
+**Store.** `orchestrationStore` (zustand) holds the merged snapshot, packets in flight, and per-panel view state
+keyed by panel id.
 
-### 5. Recommendation
+**Drawing**
 
-**Fully live in the first version, built as per-machine parts from day one.**
+- A canvas draws:
+  - lines and packets;
+  - the four-square thinking mark, matching `StatusGlyph`'s timing;
+  - the shimmer on grey status text, fading out at its end;
+  - trays;
+  - fade-out text.
+- Marks are DOM elements over the canvas, so they are the app's own components:
+  - `ChatTile` and `LoneBubble`;
+  - `ProjectAvatar`;
+  - `AutomationMark`;
+  - the Phosphor `git-pull-request`, `stack`, `list-bullets` and `warning-circle` icons, through `Icon`.
+- Colors come from tokens through `themeManager.readToken`, refreshed on `subscribeTheme`.
+- Not React Flow. This view has fixed columns, no dragging, per-frame edge animation, and a group rule and
+  trunk routing that React Flow's edges would fight.
 
-- About 3 days on top of the local-only plan.
-- A machine on an older release is drawn as one row asking for an update.
-- Remote automations stay unconnected until the night-shift gap is fixed as its own task.
+**Hover cards**
 
-The cheaper path saves about a day and a half, but it misses the follows on the machine itself and leaves a
-second way of feeding the model to remove later.
+- React components, laid out per kind as the prototype's `cardHtml` does.
+- They reuse:
+  - `ContextUsage`;
+  - `prFormat` (`stateBadge`, `checkOutcome`, `reviewStateLabel`);
+  - `Icon`.
+- Two small shared components are added, and existing inline copies are moved onto them where that is a
+  straight swap:
+  - `DiffCounts`, the green and red counts;
+  - `BranchRow`, the branch and commit rows.
+- Truncation is a mask fade, never an ellipsis.
+- Each card has an Open action.
+- A node's name and counts are part of its hover and click area.
+
+**Condensing**, as in the prototype:
+
+- Quiet tasks fold first, then quiet project chats, then working tasks that are not loud.
+- Nothing that needs the user or is failing is auto-folded.
+- The top-left control shows everything or condenses again.
+
+## Performance at a few hundred nodes
+
+- **Layout** runs per panel on a snapshot change, a fold, or a resize. It runs at most once per animation frame
+  and is O(n) after the tree is built. The prototype relaid and searched node arrays every frame; that goes.
+- **Frames**
+  - Connectors are cached as `Path2D` per layout. Text widths are cached per font and string.
+  - A frame strokes cached paths, then draws only what moves: packets, and thinking marks and shimmer on
+    working nodes.
+  - The shared ticker runs only while something on a showing panel moves.
+- **Culling.** Only nodes inside a panel's scrolled viewport get a DOM mark and are drawn. Marks are recycled
+  from a pool keyed by node id.
+- **Volume**
+  - Groups (from six siblings) and condensing keep the drawn count well under the total.
+  - The benchmark is `?mock=busy&followed=1`: about 130 nodes, 90 tasks under one chat. It should hold 60 fps on
+    an M1, both full width and in a half split, with two Overview panels showing.
+- **ouid**
+  - The model updates incrementally per event. It rebuilds in full only when a watch starts or on resync.
+  - Nothing runs `json_extract` over `chat_nodes` as the prototype does.
+  - No work happens with no lease held.
+
+## What ships, in order
+
+All of it is one PR into `build-automations-686`, or whatever that has merged into by then.
+
+| # | Phase | Contents | Estimate |
+|---|---|---|---|
+| 1 | Model, leases and pushes (ouid, local) | `src/orchestration/`; leases per connection with the grace period; patches; `orchestration:message` with `from`/`wokenBy` through `chatHost.prompt` and the mailbox; contract and preload entries; integration tests. | ~3 days |
+| 2 | Other machines | Per-machine parts merged on the Mac; remote leases; the Mac-side packet for forwarded sends; qualified automation ids; unreachable and older rows; two-ouid tests. | ~2.5 days |
+| 3 | The Overview panel | The panel kind, its picker entry and `ouijit panel open overview` with docs; sizing, showing and per-panel state; graph, layout, trunk connectors, canvas, marks; working state, step text, shimmer and fade-out text; packets; folding, groups, condensing and its control; hover cards with Open; renderer tests; screenshots and a recording on `pr-assets`. | ~6 days |
+| 4 | PRs | The PR cache gated by leases; `headRefOid`; PR nodes, stack brackets and PR cards; the task card's git rows via `orchestration:task-git`. | ~2 days |
+
+**Total: about 13.5 days.**
 
 ## Tests
 
-- **Unit (`src/__tests__/orchestration*.test.ts`).** `graph.ts` and `layout.ts` against fixtures built from
-  `busy.js`, ported into a typed fixture. A few comprehensive tests, each walking one behaviour:
-  - A follow draws a line, and an unfollowed task sits loose, grouped per project.
-  - Six siblings make one group; spreading it keeps one connector; opening a row shows its children and
-    leaves the group alone.
-  - Condensing never folds something that needs the user or is failing, and folds quiet things first.
-  - Columns by kind, with PRs and subagents right of their owner.
-  - Stacked PRs are paired.
-  - A packet resolves through folds and groups to the node drawn.
-- **Integration (`src/__tests__/integration/orchestration.test.ts`)**, against a real DB and a real
-  `chatHost` with the agent CLI faked at its boundary, as the existing chat tests do:
-  - `chat send` between two chats emits a message from → to and moves the follow.
-  - A turn ending wakes the follower and emits the reverse packet when it is delivered.
-  - A task moving to Done drops its follow from the snapshot.
-  - An automation run's session maps to its automation.
-  - Nothing is pushed while unwatched.
-- **Renderer (`src/__tests__/renderer/orchestration/`)**:
-  - The page renders from a snapshot.
-  - Each kind's hover card shows its rows after the rest delay.
-  - Clicking a node folds it and shows its counts.
-  - The condense control toggles.
-  - Canvas drawing is not asserted, since jsdom has no canvas. The DOM marks and cards carry what is checked.
-- **Dev data.** `seedData.json` and `dev-db.mjs` get follows, an automation and in-flight tasks, so the view
-  has something to show in a fresh dev build.
-- **No e2e test.** A real-window probe checks frame rate on the busy fixture once, then is deleted.
+**Unit** (`src/__tests__/orchestration*.test.ts`). `graph.ts`, `layout.ts` and `curve.ts` against a typed
+fixture ported from `busy.js`. A few comprehensive tests, each walking one behaviour:
+
+- A follow draws a connector, and an unfollowed task sits loose, grouped per project.
+- Six siblings make one group, and spreading it keeps one connector. Opening a row shows its children and
+  leaves the group alone.
+- Condensing never folds anything that needs the user or is failing, and it folds quiet things first, against
+  the panel's height.
+- Columns go by kind, with PRs and subagents right of their owner. A narrow panel scrolls rather than squeezing
+  below the minimum.
+- Stacked PRs are paired.
+- A packet resolves through folds and groups to the node drawn, and its position runs trunk then turn.
+
+**Integration** (`src/__tests__/integration/orchestration.test.ts`): a real DB and a real `chatHost`, with the
+agent CLI faked at its boundary.
+
+- `chat send` between two chats emits a packet and moves the follow.
+- A turn ending wakes the follower and emits the reverse packet when it is delivered.
+- A task moving to Done leaves the snapshot. A task in review with nothing open is in it.
+- An automation run's session maps to its automation.
+- With no lease held, nothing is pushed and GitHub is not polled. A closed connection drops its leases.
+
+**Two machines** (`src/__tests__/integration/ouid/`): as in "Other machines".
+
+**Renderer** (`src/__tests__/renderer/orchestration/`)
+
+- The panel renders from a snapshot. Two panels keep separate folds.
+- A hidden panel gives up its lease.
+- Each kind's hover card appears after the rest delay and has Open.
+- Clicking a node folds it and shows its counts. The condense control toggles.
+- The canvas is not asserted, because jsdom has no canvas. The DOM marks and cards carry what is checked.
+
+**Dev data.** `seedData.json` and `dev-db.mjs` get follows, an automation, and tasks in progress and in review,
+so a fresh dev build has something to show.
+
+**No e2e test.** A real-window probe checks frame rate on the busy fixture once, then is deleted.
