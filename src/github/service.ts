@@ -58,6 +58,7 @@ import {
   fetchRepo,
   findPullRequestForBranch,
   fetchOpenPullRequestBranches,
+  fetchPullRequestsByNumberOrHead,
   submitReview,
   replyToReviewComment,
   addIssueComment,
@@ -270,6 +271,36 @@ export async function getInbox(
   }
 
   return { ...inbox, draftCounts, linkedTasks };
+}
+
+/**
+ * The pull requests of a project's tasks in flight that `listed` lacks: each one's linked number, or, with no link,
+ * the open ones from its branch, in one query however old they are.
+ */
+export async function getTaskPullRequestsBeyond(
+  projectPath: string,
+  listed: PullRequestSummary[],
+): Promise<PullRequestSummary[]> {
+  const known = new Set(listed.map((pr) => pr.number));
+  const ownHeads = new Set(listed.filter((pr) => pr.state === 'open' && !pr.fromFork).map((pr) => pr.headRefName));
+  const inFlight = (await getProjectTasks(projectPath)).filter(
+    (task) => task.status === 'in_progress' || task.status === 'in_review',
+  );
+  const numbers = [
+    ...new Set(
+      inFlight.flatMap((task) => (task.githubPrNumber && !known.has(task.githubPrNumber) ? [task.githubPrNumber] : [])),
+    ),
+  ];
+  const heads = [
+    ...new Set(
+      inFlight.flatMap((task) =>
+        !task.githubPrNumber && task.branch && !ownHeads.has(task.branch) ? [task.branch] : [],
+      ),
+    ),
+  ];
+  if (!numbers.length && !heads.length) return [];
+  const found = await fetchPullRequestsByNumberOrHead(await requireIdentity(projectPath), numbers, heads);
+  return found.filter((pr) => !known.has(pr.number));
 }
 
 export async function getPullRequest(projectPath: string, number: number): Promise<PullRequestDetail> {

@@ -225,6 +225,24 @@ query($owner: String!, $repo: String!, $number: Int!) {
   }
 }`;
 
+/**
+ * Pull requests by number and by head branch, however far down the list they sit, in one round trip: one alias
+ * per number (`n0`…) and per branch (`h0`…). `issueOrPullRequest` answers an issue's number with an empty object
+ * where `pullRequest` would fail the whole document.
+ */
+export const pullRequestsByNumberOrHeadQuery = (mergeQueue: boolean, numbers: number, heads: number) => {
+  const n = Array.from({ length: numbers }, (_, i) => i);
+  const h = Array.from({ length: heads }, (_, i) => i);
+  return `
+query($owner: String!, $repo: String!${n.map((i) => `, $n${i}: Int!`).join('')}${h.map((i) => `, $h${i}: String!`).join('')}) {
+  viewer { login }
+  repository(owner: $owner, name: $repo) {
+    ${n.map((i) => `n${i}: issueOrPullRequest(number: $n${i}) { ... on PullRequest { ${prSummaryFields(mergeQueue)} } }`).join('\n    ')}
+    ${h.map((i) => `h${i}: pullRequests(headRefName: $h${i}, states: [OPEN], first: 5) { nodes { ${prSummaryFields(mergeQueue)} } }`).join('\n    ')}
+  }
+}`;
+};
+
 export const ISSUE_SEARCH_QUERY = `
 query($search: String!, $first: Int!) {
   search(query: $search, type: ISSUE, first: $first) {

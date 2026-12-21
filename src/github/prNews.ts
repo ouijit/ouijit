@@ -1,5 +1,5 @@
 import { getLogger } from '../logger';
-import { getInbox } from './service';
+import { getInbox, getTaskPullRequestsBeyond } from './service';
 import type { PrChange } from './prChanges';
 import type { PullRequestSummary } from './types';
 
@@ -61,11 +61,17 @@ let timer: NodeJS.Timeout | null = null;
 
 async function poll(projectPath: string): Promise<PrNews[]> {
   const inbox = await getInbox(projectPath, undefined, { states: ['OPEN', 'MERGED'], limit: 50 });
-  latest.set(projectPath, [...inbox.needsReview, ...inbox.mine, ...inbox.others]);
+  const listed = [...inbox.needsReview, ...inbox.mine, ...inbox.others];
+  const beyond = await getTaskPullRequestsBeyond(projectPath, listed).catch((error: unknown) => {
+    log.info("tasks' older pull requests not read", { projectPath, error: String(error) });
+    return [];
+  });
+  const prs = [...listed, ...beyond];
+  latest.set(projectPath, prs);
   const before = seen.get(projectPath);
   const next = new Map<number, PrState>();
   const news: PrNews[] = [];
-  for (const pr of [...inbox.needsReview, ...inbox.mine, ...inbox.others]) {
+  for (const pr of prs) {
     const now: PrState = {
       reviewRequested: pr.reviewRequested,
       reviewDecision: pr.reviewDecision,

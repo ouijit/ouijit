@@ -19,6 +19,7 @@ import {
   ISSUE_DETAIL_QUERY,
   pullRequestSearchQuery,
   pullRequestByNumberQuery,
+  pullRequestsByNumberOrHeadQuery,
   ISSUE_SEARCH_QUERY,
   ISSUE_BY_NUMBER_QUERY,
   RESOLVE_THREAD_MUTATION,
@@ -609,6 +610,33 @@ export async function searchPullRequests(identity: RepoIdentity, query: string):
   return [...(exact ? [exact] : []), ...hits.filter((n) => n.number !== exact?.number)].map((n) =>
     mapSummary(n, viewer, new Set()),
   );
+}
+
+/** The pull requests with these numbers, and the open ones from these head branches, in one query. */
+export async function fetchPullRequestsByNumberOrHead(
+  identity: RepoIdentity,
+  numbers: number[],
+  heads: string[],
+): Promise<PullRequestSummary[]> {
+  if (!numbers.length && !heads.length) return [];
+  const mergeQueue = await hasMergeQueue(identity);
+  const variables: Record<string, string | number> = { owner: identity.owner, repo: identity.repo };
+  numbers.forEach((number, i) => (variables[`n${i}`] = number));
+  heads.forEach((head, i) => (variables[`h${i}`] = head));
+  const data = await ghGraphql<{
+    viewer: { login: string };
+    repository: Record<string, Partial<RawSummary> | { nodes: Array<RawSummary | null> | null } | null> | null;
+  }>(pullRequestsByNumberOrHeadQuery(mergeQueue, numbers.length, heads.length), variables, { identity });
+  if (!data.repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
+  const found = new Map<number, RawSummary>();
+  for (const [alias, value] of Object.entries(data.repository)) {
+    const nodes = alias.startsWith('h')
+      ? ((value as { nodes: Array<RawSummary | null> | null } | null)?.nodes ?? [])
+      : [value];
+    for (const node of nodes)
+      if (node && 'number' in node && node.number != null) found.set(node.number, node as RawSummary);
+  }
+  return [...found.values()].map((raw) => mapSummary(raw, data.viewer.login, new Set()));
 }
 
 /** Issues in any state matching `query`, the one it names by number first. */

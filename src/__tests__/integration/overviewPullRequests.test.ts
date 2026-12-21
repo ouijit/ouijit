@@ -43,30 +43,45 @@ const pull = (number: number, head: string, base: string, extra: Record<string, 
   isCrossRepository: false,
   ...extra,
 });
+const recent = Array.from({ length: 50 }, (_, i) => pull(100 + i, `busy-${i}`, 'main'));
+// Most recently updated first, as GitHub lists them: everything after the first 50 is past the general list.
 const pulls = [
   pull(41, 'auth-base', 'main'),
   pull(42, 'auth-ui', 'auth-base'),
   pull(43, 'someone-else', 'main'),
   pull(44, 'auth-ui', 'main'),
+  ...recent,
   pull(45, 'opened-with-gh', 'main', { isCrossRepository: true }),
   pull(46, 'opened-with-gh', 'auth-base'),
+  pull(47, 'long-running', 'main'),
 ];
 
-ghGraphql.mockImplementation(async (query) => {
+ghGraphql.mockImplementation(async (query, variables) => {
   if (query === MERGE_QUEUE_SCHEMA_QUERY) {
     return { pullRequest: { fields: [{ name: 'number' }] }, timelineItem: { enumValues: [] } } as never;
   }
+  if (query.includes('issueOrPullRequest') || query.includes('headRefName: $h')) {
+    const repository: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(variables ?? {})) {
+      if (/^n\d+$/.test(key)) repository[key] = pulls.find((pr) => pr.number === value) ?? null;
+      if (/^h\d+$/.test(key)) repository[key] = { nodes: pulls.filter((pr) => pr.headRefName === value).slice(0, 5) };
+    }
+    return { viewer: actor, repository } as never;
+  }
   if (query.includes('pullRequests(')) {
+    const page = pulls.slice(0, Number(variables?.first));
     return {
       viewer: actor,
       reviewRequested: { nodes: [] },
       repository: {
-        pullRequests: { totalCount: pulls.length, nodes: pulls, pageInfo: { hasNextPage: false, endCursor: null } },
+        pullRequests: { totalCount: pulls.length, nodes: page, pageInfo: { hasNextPage: true, endCursor: 'next' } },
       },
     } as never;
   }
   throw new Error(`unexpected query ${query.slice(0, 60)}`);
 });
+const lookups = () =>
+  ghGraphql.mock.calls.filter(([query]) => query.includes('issueOrPullRequest') || query.includes('headRefName: $h'));
 
 let repo: string;
 
@@ -83,7 +98,7 @@ beforeAll(async () => {
 afterAll(() => _resetOrchestrationForTesting());
 
 describe("the Overview's pull requests", () => {
-  test("a task's pull request is read only while watched, found by link or else by branch, and its card reads its worktree on asking", async () => {
+  test("a task's pull request is read only while watched, found by link or else by branch however old, and its card reads its worktree on asking", async () => {
     const worktree = path.join(repo, '..', `${path.basename(repo)}-auth-ui`);
     execSync(`git worktree add -q -b auth-ui "${worktree}"`, { cwd: repo });
     execSync('git -c user.email=t@t -c user.name=t commit -q --allow-empty -m "Draw the login form"', {
@@ -109,13 +124,14 @@ describe("the Overview's pull requests", () => {
       worktreePath: unlinked,
     });
     await createTask(repo, 5, 'No pull request yet', { status: 'in_progress', branch: 'nothing-open' });
+    await createTask(repo, 6, 'Linked long ago', { status: 'in_progress', githubPrNumber: 47, branch: 'long-running' });
     expect(ghGraphql).not.toHaveBeenCalled();
 
     await watch('panel');
     const deadline = Date.now() + 5_000;
     let prs: { number: number; base: string; head: string; checks: string; additions: number }[] = [];
     let tasks: { number: number; pr: number | null }[] = [];
-    while (prs.length < 3 && Date.now() < deadline) {
+    while (prs.length < 4 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 50));
       ({ prs, tasks } = (await watch('panel')).parts[0]);
     }
@@ -123,13 +139,18 @@ describe("the Overview's pull requests", () => {
       [41, 'auth-base', 'main', 'failure', 120],
       [42, 'auth-ui', 'auth-base', 'failure', 120],
       [46, 'opened-with-gh', 'auth-base', 'failure', 120],
+      [47, 'long-running', 'main', 'failure', 120],
     ]);
     expect(tasks.map((task) => [task.number, task.pr]).sort()).toEqual([
       [1, 41],
       [2, 42],
       [4, 46],
       [5, null],
+      [6, 47],
     ]);
+    const [lookup] = lookups();
+    expect(lookup[1]).toMatchObject({ n0: 47, h0: 'opened-with-gh', h1: 'nothing-open' });
+    expect(lookup[1]).not.toHaveProperty('n1');
 
     expect(await taskGit(repo, 2)).toEqual({
       branch: 'auth-ui',
