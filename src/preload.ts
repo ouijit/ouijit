@@ -47,6 +47,7 @@ import type {
 import type { LinearDraftsChangedPayload, LinearGroupFilter, LinearScope } from './linear/types';
 import type { LensInput } from './lens/config';
 import type { SaveDiffNoteInput } from './diffNotes';
+import type { OrchestrationMessage, OrchestrationPatch } from './orchestration/types';
 import type { DiffLensTarget } from './lens/worktreeSubject';
 import type { LensChangedPayload } from './lens/subjectKeys';
 import type { ChatAgentId, ChatAnswer, ChatAttachment, McpAction, SequencedChatEvent } from './chat/model';
@@ -243,6 +244,16 @@ contextBridge.exposeInMainWorld('api', {
     restore: (id: string) => typedInvoke('chat:restore', id),
     onEvent: (callback: (sessionId: string, event: SequencedChatEvent) => void) => typedListen('chat:event', callback),
     onWanted: (callback: (sessionId: string) => void) => typedListen('chat:wanted', callback),
+  },
+
+  orchestration: {
+    watch: (lease: string) => typedInvoke('orchestration:watch', lease),
+    renew: (lease: string) => typedInvoke('orchestration:renew', lease),
+    unwatch: (lease: string) => typedInvoke('orchestration:unwatch', lease),
+    taskGit: (projectPath: string, taskNumber: number) =>
+      typedInvoke('orchestration:task-git', projectPath, taskNumber),
+    onPatch: (callback: (patch: OrchestrationPatch) => void) => typedListen('orchestration:patch', callback),
+    onMessage: (callback: (message: OrchestrationMessage) => void) => typedListen('orchestration:message', callback),
   },
 
   automations: {

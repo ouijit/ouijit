@@ -50,14 +50,18 @@ interface Listener {
   /** The projects it hears about; asked before each poll. */
   projects: () => Promise<string[]>;
   hear: (news: PrNews) => void;
+  /** Every poll's pull requests, changed or not. */
+  read?: (projectPath: string, prs: PullRequestSummary[]) => void;
 }
 
 const listeners = new Set<Listener>();
 const seen = new Map<string, Map<number, PrState>>();
+const latest = new Map<string, PullRequestSummary[]>();
 let timer: NodeJS.Timeout | null = null;
 
 async function poll(projectPath: string): Promise<PrNews[]> {
   const inbox = await getInbox(projectPath, undefined, { states: ['OPEN', 'MERGED'], limit: 50 });
+  latest.set(projectPath, [...inbox.needsReview, ...inbox.mine, ...inbox.others]);
   const before = seen.get(projectPath);
   const next = new Map<number, PrState>();
   const news: PrNews[] = [];
@@ -93,6 +97,7 @@ async function pollAll(): Promise<void> {
   for (const listener of listeners) wanted.set(listener, await listener.projects());
   const projects = new Set([...wanted.values()].flat());
   for (const known of [...seen.keys()]) if (!projects.has(known)) seen.delete(known);
+  for (const known of [...latest.keys()]) if (!projects.has(known)) latest.delete(known);
   for (const projectPath of projects) {
     const news = await poll(projectPath).catch((error: unknown) => {
       log.info('pull requests not read', { projectPath, error: String(error) });
@@ -101,13 +106,19 @@ async function pollAll(): Promise<void> {
     for (const item of news) {
       for (const [listener, its] of wanted) if (its.includes(item.projectPath)) listener.hear(item);
     }
+    const prs = latest.get(projectPath);
+    if (prs) for (const [listener, its] of wanted) if (its.includes(projectPath)) listener.read?.(projectPath, prs);
   }
 }
+
+let polling = false;
 
 function schedule(): void {
   if (timer || !listeners.size) return;
   const tick = () => {
+    polling = true;
     void pollAll().finally(() => {
+      polling = false;
       timer = null;
       if (!listeners.size) return;
       timer = setTimeout(tick, POLL_MS);
@@ -122,9 +133,14 @@ function schedule(): void {
  * Hears what changes on the pull requests of the projects `projects` names: asked for review, reviewed,
  * commented on, checks finished, merged. Polls GitHub once a minute while anything listens.
  */
-export function onPrNews(projects: Listener['projects'], hear: Listener['hear']): () => void {
-  const listener = { projects, hear };
+export function onPrNews(projects: Listener['projects'], hear: Listener['hear'], read?: Listener['read']): () => void {
+  const listener = { projects, hear, read };
   listeners.add(listener);
+  // One that shows what the last poll read has nothing to show until a poll, so it does not wait out the minute.
+  if (read && timer && !polling) {
+    clearTimeout(timer);
+    timer = null;
+  }
   schedule();
   return () => {
     listeners.delete(listener);
@@ -132,6 +148,12 @@ export function onPrNews(projects: Listener['projects'], hear: Listener['hear'])
       clearTimeout(timer);
       timer = null;
       seen.clear();
+      latest.clear();
     }
   };
+}
+
+/** A project's pull requests as the last poll read them, while anything listens. */
+export function pullRequestsOf(projectPath: string): PullRequestSummary[] | undefined {
+  return latest.get(projectPath);
 }

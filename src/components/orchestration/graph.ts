@@ -1,0 +1,567 @@
+import type {
+  OrchAutomation,
+  OrchChat,
+  OrchPr,
+  OrchSubagent,
+  OrchTask,
+  OrchestrationPart,
+  OrchestrationSnapshot,
+} from '../../orchestration/types';
+
+export type NodeKind = 'you' | 'main' | 'project' | 'task' | 'pr' | 'auto' | 'sub' | 'group' | 'machine';
+
+export type NodeRef =
+  | { kind: 'you' }
+  | { kind: 'chat'; chat: OrchChat }
+  | { kind: 'task'; task: OrchTask; sessions: OrchChat[] }
+  | { kind: 'pr'; pr: OrchPr; task: OrchTask; under: string | null }
+  | { kind: 'auto'; automation: OrchAutomation; runs: OrchChat[] }
+  | { kind: 'sub'; sub: OrchSubagent; of: string }
+  | { kind: 'group' }
+  | { kind: 'machine'; part: OrchestrationPart };
+
+export interface GNode {
+  id: string;
+  kind: NodeKind;
+  label: string;
+  host: string;
+  projectPath: string | null;
+  /** Leads with a chat bubble rather than a bare badge or glyph. */
+  chat: boolean;
+  working: boolean;
+  needs: boolean;
+  failing: boolean;
+  status: string;
+  parent: string | null;
+  children: GNode[];
+  stackOn: string | null;
+  /** How many things are folded into it; 0 when it is not folded. */
+  folded: number;
+  items: GNode[];
+  /** What it held before folding: a group's members, or a node's own children. */
+  inside: GNode[];
+  as?: 'task' | 'sub';
+  /** A group of tasks nobody follows. */
+  loose?: boolean;
+  tray?: boolean;
+  ref: NodeRef;
+  all: GNode[];
+  was: GNode[];
+}
+
+export interface Tree {
+  root: GNode;
+  nodes: Map<string, GNode>;
+  /** Session ids and subject keys to the node drawn for them. */
+  nodeOf: Map<string, string>;
+  alias: Map<string, string>;
+  total: number;
+  hiddenCount: number;
+}
+
+export interface ViewState {
+  folds: Record<string, boolean>;
+  spreads: string[];
+  condensing: boolean;
+  trayFull: string[];
+}
+
+export const MANY = 6;
+export const ROW_H = 58;
+
+const NOT_REACHABLE = 'Not reachable';
+
+export function agoWords(at: number, now: number): string {
+  const s = Math.max(0, Math.round((now - at) / 1000));
+  if (s < 45) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)}m ago`;
+  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+  return `${Math.round(s / 86400)}d ago`;
+}
+
+export function untilWords(at: number, now: number): string {
+  const m = Math.max(0, Math.round((at - now) / 60000));
+  if (m < 1) return 'due now';
+  if (m < 90) return `in ${m}m`;
+  if (m < 2880) return `in ${Math.round(m / 60)}h`;
+  return `in ${Math.round(m / 1440)}d`;
+}
+
+function idleWords(activeAt: number | null, now: number): string {
+  if (!activeAt) return 'idle';
+  const ago = agoWords(activeAt, now);
+  return ago === 'just now' ? 'idle a moment' : `idle ${ago.replace(/ ago$/, '')}`;
+}
+
+function chatWords(chat: OrchChat, now: number): string {
+  if (chat.status === 'needs-you') return 'needs you';
+  if (chat.status === 'working') return chat.step || 'working';
+  if (chat.status === 'failed') return 'failed';
+  return idleWords(chat.activeAt, now);
+}
+
+export const CHECKS_WORDS: Record<OrchPr['checks'], string | null> = {
+  success: 'passing',
+  failure: 'failing',
+  pending: 'running',
+  none: null,
+};
+
+export const REVIEW_WORDS: Record<string, string> = {
+  APPROVED: 'approved',
+  CHANGES_REQUESTED: 'changes requested',
+  REVIEW_REQUIRED: 'needs review',
+};
+
+export function prStateWord(pr: Pick<OrchPr, 'state' | 'isDraft'>): string {
+  return pr.state === 'open' && pr.isDraft ? 'draft' : pr.state;
+}
+
+export function prSize(pr: Pick<OrchPr, 'additions' | 'deletions'>): string {
+  return `+${pr.additions.toLocaleString()} −${pr.deletions.toLocaleString()}`;
+}
+
+function prWords(pr: OrchPr): string {
+  const checks = CHECKS_WORDS[pr.checks];
+  return [prStateWord(pr), checks && `checks ${checks}`, pr.review && REVIEW_WORDS[pr.review], prSize(pr)]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+export function automationBad(a: OrchAutomation): boolean {
+  return a.state === 'failed' || a.state === 'degraded' || a.failing;
+}
+
+function node(fields: Partial<GNode> & Pick<GNode, 'id' | 'kind' | 'label' | 'host' | 'ref'>): GNode {
+  return {
+    projectPath: null,
+    chat: false,
+    working: false,
+    needs: false,
+    failing: false,
+    status: '',
+    parent: null,
+    children: [],
+    stackOn: null,
+    folded: 0,
+    items: [],
+    inside: [],
+    all: [],
+    was: [],
+    ...fields,
+  };
+}
+
+export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
+  const nodes = new Map<string, GNode>();
+  const nodeOf = new Map<string, string>();
+  const subjects = new Map<string, string[]>();
+  const root = node({ id: 'you', kind: 'you', label: 'You', host: 'local', ref: { kind: 'you' } });
+  nodes.set(root.id, root);
+  const put = (n: GNode, ...keys: string[]): GNode => {
+    nodes.set(n.id, n);
+    nodeOf.set(n.id, n.id);
+    for (const key of keys) nodeOf.set(key, n.id);
+    return n;
+  };
+  const fixed = new Map<string, string>();
+  const subsOf = (owner: GNode, chat: OrchChat) => {
+    for (const sub of chat.subagents) {
+      const s = put(
+        node({
+          id: `sub:${sub.id}`,
+          kind: 'sub',
+          label: sub.title || 'Subagent',
+          host: owner.host,
+          working: true,
+          status: 'working',
+          ref: { kind: 'sub', sub, of: owner.label },
+        }),
+        sub.id,
+      );
+      fixed.set(s.id, owner.id);
+    }
+  };
+
+  const follows = snapshot.parts.flatMap((part) => part.follows);
+  const unreachable = new Set(snapshot.parts.filter((p) => p.state === 'unreachable').map((p) => p.host));
+
+  for (const part of snapshot.parts) {
+    if (part.state === 'older') {
+      put(
+        node({
+          id: `machine:${part.host}`,
+          kind: 'machine',
+          label: part.name,
+          host: part.host,
+          status: 'On an older Ouijit. Update it to see its work',
+          ref: { kind: 'machine', part },
+        }),
+      );
+      continue;
+    }
+    const host = part.host;
+    for (const chat of part.chats.filter((c) => c.role === 'home')) {
+      const n = put(
+        node({
+          id: chat.id,
+          kind: 'main',
+          label: chat.label,
+          host,
+          chat: chat.kind === 'chat',
+          working: chat.status === 'working',
+          needs: chat.status === 'needs-you',
+          failing: chat.status === 'failed',
+          status: chatWords(chat, now),
+          ref: { kind: 'chat', chat },
+        }),
+      );
+      subjects.set(n.id, [chat.id]);
+      subsOf(n, chat);
+    }
+    for (const chat of part.chats.filter((c) => c.role === 'card' && c.taskNumber == null)) {
+      const n = put(
+        node({
+          id: chat.id,
+          kind: 'project',
+          label: chat.label,
+          host,
+          projectPath: chat.projectPath,
+          chat: chat.kind === 'chat',
+          working: chat.status === 'working',
+          needs: chat.status === 'needs-you',
+          failing: chat.status === 'failed',
+          status: chatWords(chat, now),
+          ref: { kind: 'chat', chat },
+        }),
+      );
+      subjects.set(n.id, [chat.id]);
+      subsOf(n, chat);
+    }
+
+    const sessions = new Map<string, OrchChat[]>();
+    for (const chat of part.chats.filter((c) => c.role === 'card' && c.taskNumber != null)) {
+      const key = `${chat.projectPath}#${chat.taskNumber}`;
+      sessions.set(key, [...(sessions.get(key) ?? []), chat]);
+    }
+    const tasks = [...part.tasks];
+    for (const [key, list] of sessions) {
+      if (tasks.some((t) => t.key === key)) continue;
+      const first = list[0];
+      tasks.push({
+        key,
+        projectPath: first.projectPath ?? '',
+        number: first.taskNumber ?? 0,
+        name: first.label,
+        status: 'in_progress',
+        branch: null,
+        mergeTarget: null,
+        parentNumber: null,
+        pr: null,
+        issue: null,
+      });
+    }
+    tasks.sort((a, b) => a.number - b.number || a.projectPath.localeCompare(b.projectPath));
+    const prByNumber = new Map(part.prs.map((pr) => [`${pr.projectPath}#${pr.number}`, pr]));
+    const prNodes: GNode[] = [];
+    for (const task of tasks) {
+      const list = sessions.get(task.key) ?? [];
+      const lead = list.find((c) => c.status === 'needs-you') ?? list.find((c) => c.status === 'working') ?? list[0];
+      const n = put(
+        node({
+          id: `task:${task.key}`,
+          kind: 'task',
+          label: task.name,
+          host,
+          projectPath: task.projectPath,
+          working: list.some((c) => c.status === 'working'),
+          needs: list.some((c) => c.status === 'needs-you'),
+          status: lead ? chatWords(lead, now) : 'no agent open',
+          ref: { kind: 'task', task, sessions: list },
+        }),
+        task.key,
+        ...list.map((c) => c.id),
+      );
+      subjects.set(n.id, [task.key]);
+      for (const chat of list) subsOf(n, chat);
+      const pr = task.pr != null ? prByNumber.get(`${task.projectPath}#${task.pr}`) : undefined;
+      if (pr) {
+        const p = put(
+          node({
+            id: `pr:${pr.key}`,
+            kind: 'pr',
+            label: pr.title,
+            host,
+            projectPath: pr.projectPath,
+            failing: pr.checks === 'failure',
+            status: prWords(pr),
+            ref: { kind: 'pr', pr, task, under: null },
+          }),
+          pr.key,
+        );
+        fixed.set(p.id, n.id);
+        prNodes.push(p);
+      }
+    }
+    for (const p of prNodes) {
+      const ref = p.ref as Extract<NodeRef, { kind: 'pr' }>;
+      const under =
+        prNodes.find((q) => q !== p && (q.ref as typeof ref).pr.head === ref.pr.base) ??
+        (ref.task.parentNumber != null
+          ? prNodes.find((q) => q !== p && (q.ref as typeof ref).task.number === ref.task.parentNumber)
+          : undefined);
+      if (under) {
+        p.stackOn = under.id;
+        ref.under = under.label;
+      }
+    }
+
+    for (const automation of part.automations) {
+      const runs = part.chats.filter((c) => c.role === 'automation' && c.automation === automation.key);
+      const working = automation.state === 'running' || runs.some((c) => c.status === 'working');
+      const needs = automation.needsYou || runs.some((c) => c.status === 'needs-you');
+      const failing = automationBad(automation);
+      const run = runs.find((c) => c.status === 'working');
+      const soon =
+        automation.state === 'active' && automation.next
+          ? `next ${untilWords(automation.next, now).replace(/^due now$/, 'run due now')}`
+          : '';
+      const status = working
+        ? run?.step || 'working'
+        : needs
+          ? ['needs you', soon].filter(Boolean).join(' · ')
+          : soon || (automation.state === 'active' ? 'automation' : automation.state);
+      const n = put(
+        node({
+          id: `auto:${automation.key}`,
+          kind: 'auto',
+          label: automation.name,
+          host,
+          projectPath: automation.projectPath,
+          working,
+          needs,
+          failing,
+          status,
+          ref: { kind: 'auto', automation, runs },
+        }),
+        automation.key,
+        ...runs.map((c) => c.id),
+      );
+      subjects.set(n.id, [automation.key]);
+      for (const chat of runs) subsOf(n, chat);
+    }
+  }
+
+  for (const n of nodes.values()) {
+    if (n.kind === 'you') continue;
+    if (unreachable.has(n.host)) {
+      n.working = false;
+      n.needs = false;
+      n.status = NOT_REACHABLE;
+    }
+  }
+
+  const parentOf = new Map<string, string>();
+  for (const n of nodes.values()) {
+    if (n.kind === 'you') continue;
+    const pinned = fixed.get(n.id);
+    if (pinned) {
+      parentOf.set(n.id, pinned);
+      continue;
+    }
+    const keys = subjects.get(n.id) ?? [];
+    const lead = follows.find((f) => keys.includes(f.subject) && nodeOf.has(f.chat) && nodeOf.get(f.chat) !== n.id);
+    parentOf.set(n.id, lead ? (nodeOf.get(lead.chat) as string) : root.id);
+  }
+  const reachesRoot = (id: string): boolean => {
+    const seen = new Set<string>();
+    for (let at = id; at !== root.id; at = parentOf.get(at) ?? root.id) {
+      if (seen.has(at)) return false;
+      seen.add(at);
+    }
+    return true;
+  };
+  for (const n of nodes.values()) {
+    if (n.kind === 'you') continue;
+    if (!reachesRoot(n.id)) parentOf.set(n.id, root.id);
+  }
+  for (const n of nodes.values()) {
+    if (n.kind === 'you') continue;
+    const parent = nodes.get(parentOf.get(n.id) as string) as GNode;
+    n.parent = parent.id;
+    parent.children.push(n);
+  }
+  const total = nodes.size - 1;
+  return { root, nodes, nodeOf, alias: new Map(), total, hiddenCount: 0 };
+}
+
+function below(n: GNode): GNode[] {
+  const out: GNode[] = [];
+  const walk = (k: GNode) => {
+    for (const c of k.children) {
+      out.push(c);
+      walk(c);
+    }
+  };
+  walk(n);
+  return out;
+}
+
+function hide(t: Tree, gone: GNode[], into: GNode): void {
+  for (const g of gone) {
+    t.nodes.delete(g.id);
+    t.alias.set(g.id, into.id);
+  }
+  for (const [k, v] of t.alias) if (!t.nodes.has(v) && v !== into.id) t.alias.set(k, into.id);
+}
+
+function collapse(t: Tree, n: GNode): void {
+  if (!n.children.length) return;
+  const gone = n.all;
+  hide(t, below(n), n);
+  n.inside = n.was;
+  n.children = [];
+  n.folded = gone.length;
+  n.items = gone;
+}
+
+const loud = (n: GNode) => [n, ...n.all].some((g) => g.needs || g.failing);
+const quiet = (n: GNode) =>
+  !n.working && !n.needs && !n.failing && n.all.every((g) => !g.working && !g.needs && !g.failing);
+
+export function columnOf(t: Tree, n: GNode, memo = new Map<string, number>()): number {
+  const known = memo.get(n.id);
+  if (known != null) return known;
+  let col: number;
+  if (n.kind === 'you') col = 0;
+  else if (n.kind === 'main' || n.kind === 'machine') col = 1;
+  else if (n.kind === 'auto') col = n.projectPath ? 2 : 1;
+  else if (n.kind === 'project') col = 2;
+  else if (n.kind === 'task' || (n.kind === 'group' && n.as === 'task')) col = 3;
+  else {
+    const parent = t.nodes.get(n.parent ?? '') ?? t.root;
+    col = columnOf(t, parent, memo) + (parent.kind === 'group' ? 0 : 1);
+  }
+  memo.set(n.id, col);
+  return col;
+}
+
+export function tall(t: Tree): number {
+  const memo = new Map<string, number>();
+  const count: number[] = [];
+  let trays = 0;
+  for (const n of t.nodes.values()) {
+    if (n.kind === 'you') continue;
+    const c = columnOf(t, n, memo);
+    count[c] = (count[c] ?? 0) + 1;
+    if (n.tray) trays++;
+  }
+  return 56 + Math.max(0, ...count.filter(Boolean)) * 60 + trays * 110;
+}
+
+function group(
+  t: Tree,
+  parent: GNode,
+  kind: 'task' | 'sub',
+  view: ViewState,
+  names: (path: string) => string,
+  project?: string,
+): void {
+  const loose = parent.kind === 'you';
+  const id = `group:${parent.id}:${kind}${loose ? `:${project}` : ''}`;
+  const members = parent.children.filter((k) => k.kind === kind && (!loose || k.projectPath === project));
+  if (members.length < MANY) return;
+  for (const k of members) if (view.folds[k.id] !== false) collapse(t, k);
+  const weight = (k: GNode) =>
+    k.needs || k.all.some((g) => g.needs) ? 0 : k.failing || k.all.some((g) => g.failing) ? 1 : k.working ? 2 : 3;
+  const at = parent.children.indexOf(members[0]);
+  const open = view.spreads.includes(id);
+  members.sort((a, b) => weight(a) - weight(b));
+  const g = node({
+    id,
+    kind: 'group',
+    as: kind,
+    loose,
+    label: loose ? `${names(project ?? '')} tasks` : kind === 'task' ? 'Tasks' : 'Subagents',
+    host: members[0].host,
+    projectPath: loose ? (project ?? null) : parent.projectPath,
+    status: loose ? 'not followed by a chat' : '',
+    working: members.some((k) => k.working),
+    children: open ? members : [],
+    parent: parent.id,
+    inside: members,
+    items: members.flatMap((k) => [k, ...k.all]),
+    folded: members.length,
+    tray: !open,
+    ref: { kind: 'group' },
+  });
+  t.nodes.set(id, g);
+  t.nodeOf.set(id, id);
+  if (open) for (const k of members) k.parent = id;
+  else
+    hide(
+      t,
+      members.flatMap((k) => [k, ...below(k)]),
+      g,
+    );
+  parent.children = parent.children.filter((k) => !members.includes(k));
+  parent.children.splice(Math.max(0, Math.min(at, parent.children.length)), 0, g);
+}
+
+/**
+ * Folds, groups and condenses the tree in place. What the user chose for a node always wins;
+ * past `room`, quiet things fold first, and nothing that needs the user or is failing folds on its own.
+ */
+export function condense(t: Tree, view: ViewState, room: number, names: (path: string) => string): Tree {
+  t.alias = new Map();
+  for (const n of t.nodes.values()) {
+    n.all = below(n);
+    n.was = n.children;
+  }
+  const each = (fn: (n: GNode) => void) => {
+    for (const n of [...t.nodes.values()]) if (n.kind !== 'you' && t.nodes.has(n.id)) fn(n);
+  };
+  each((n) => {
+    if (view.folds[n.id] === true) collapse(t, n);
+  });
+  each((n) => {
+    for (const kind of ['task', 'sub'] as const) group(t, n, kind, view, names);
+  });
+  for (const project of new Set(t.root.children.filter((k) => k.kind === 'task').map((k) => k.projectPath ?? ''))) {
+    group(t, t.root, 'task', view, names, project);
+  }
+  if (view.condensing) {
+    const auto = (n: GNode) => view.folds[n.id] == null;
+    const passes = [
+      () => each((n) => n.kind === 'task' && auto(n) && quiet(n) && collapse(t, n)),
+      () => each((n) => n.kind === 'project' && auto(n) && quiet(n) && collapse(t, n)),
+      () => each((n) => n.kind === 'task' && auto(n) && !loud(n) && collapse(t, n)),
+    ];
+    for (const pass of passes) {
+      if (tall(t) <= Math.max(360, room)) break;
+      pass();
+    }
+  }
+  t.hiddenCount = t.total - [...t.nodes.values()].filter((n) => n.kind !== 'you' && n.kind !== 'group').length;
+  return t;
+}
+
+export function resolve(t: Tree, id: string): GNode | undefined {
+  let at = t.nodeOf.get(id) ?? id;
+  for (let i = 0; i < 8 && !t.nodes.has(at); i++) {
+    const next = t.alias.get(at);
+    if (!next) break;
+    at = next;
+  }
+  return t.nodes.get(at);
+}
+
+export function buildTree(
+  snapshot: OrchestrationSnapshot,
+  view: ViewState,
+  room: number,
+  now: number,
+  names: (path: string) => string,
+): Tree {
+  return condense(hierarchy(snapshot, now), view, room, names);
+}

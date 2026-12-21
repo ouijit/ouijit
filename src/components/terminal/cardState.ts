@@ -31,6 +31,9 @@ export function uiFor(term: RegisteredTerminal): CardLayout {
       case 'plan':
         panels.push({ kind: 'plan', planPath: p.planPath });
         break;
+      case 'overview':
+        panels.push({ kind: 'overview' });
+        break;
       case 'newTab':
         break;
     }

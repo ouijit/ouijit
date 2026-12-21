@@ -1,0 +1,623 @@
+import { iconMap } from '../../utils/icons';
+import { readToken } from '../../theme/themeManager';
+import { along, curve, reach, trace, type Curve, type Point } from './curve';
+import { resolve, type GNode, type Tree } from './graph';
+import { PAD, type Layout } from './layout';
+import { PACKET_LIFE, type Packet } from '../../stores/orchestrationStore';
+
+export interface Colors {
+  ground: string;
+  edge: string;
+  text: string;
+  text2: string;
+  text3: string;
+  thinking: string;
+  unread: string;
+  error: string;
+  font: string;
+}
+
+export interface Hit {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  node?: GNode;
+  /** A tray's last entry, which opens its whole list. */
+  more?: string;
+  /** The node's own mark and words, as opposed to a name in a tray. */
+  own?: boolean;
+}
+
+export interface Frame {
+  ctx: CanvasRenderingContext2D;
+  tree: Tree;
+  layout: Layout;
+  place: Map<string, Point>;
+  colors: Colors;
+  /** `performance.now()`, for motion. */
+  t: number;
+  view: { x: number; y: number; w: number; h: number };
+  packets: Packet[];
+  still: boolean;
+  mouse: Point | null;
+  unreachable: ReadonlySet<string>;
+}
+
+export const radius = (n: GNode) => (n.kind === 'sub' ? 5 : 13);
+export const MARK_SCALE = 1.625;
+const PACKET_RUN = 1300;
+const CULL = 160;
+
+/** Turns any CSS color into one a canvas reports back, so its alpha can be swapped. */
+function canonical(ctx: CanvasRenderingContext2D | null, color: string, fallback: string): string {
+  if (!ctx || !color) return color || fallback;
+  ctx.fillStyle = fallback;
+  ctx.fillStyle = color;
+  return String(ctx.fillStyle);
+}
+
+export function readColors(ground: HTMLElement, ctx: CanvasRenderingContext2D | null): Colors {
+  const token = (name: string, fallback: string) => canonical(ctx, readToken(name), fallback);
+  return {
+    ground: canonical(ctx, getComputedStyle(ground).backgroundColor, '#111111'),
+    edge: token('--color-border-hover', 'rgba(255,255,255,0.15)'),
+    text: token('--color-text-primary', '#f5f5f7'),
+    text2: token('--color-text-secondary', '#98989d'),
+    text3: token('--color-text-tertiary', '#636366'),
+    thinking: token('--color-status-thinking', '#da77f2'),
+    unread: token('--color-status-unread', '#0a84ff'),
+    error: token('--color-error', '#ff453a'),
+    font: (readToken('--font-family') || 'system-ui, -apple-system, sans-serif').replace(/\s+/g, ' '),
+  };
+}
+
+function clear(color: string): string {
+  const hex = /^#([0-9a-f]{6})$/i.exec(color);
+  if (hex) {
+    const v = parseInt(hex[1], 16);
+    return `rgba(${v >> 16},${(v >> 8) & 255},${v & 255},0)`;
+  }
+  const rgb = /^rgba?\(([^,]+),([^,]+),([^,)]+)/.exec(color);
+  return rgb ? `rgba(${rgb[1]},${rgb[2]},${rgb[3]},0)` : 'transparent';
+}
+
+const widths = new Map<string, number>();
+
+function measure(ctx: CanvasRenderingContext2D, text: string): number {
+  const key = `${ctx.font}\n${text}`;
+  let w = widths.get(key);
+  if (w == null) {
+    if (widths.size > 20_000) widths.clear();
+    w = ctx.measureText(text).width;
+    widths.set(key, w);
+  }
+  return w;
+}
+
+/** Text with how much room it has; past that it fades to nothing rather than taking an ellipsis. */
+interface Fit {
+  text: string;
+  max: number | null;
+}
+
+function fit(ctx: CanvasRenderingContext2D, text: string, w: number): Fit {
+  if (w < 16) return { text: '', max: null };
+  return { text, max: measure(ctx, text) <= w ? null : w };
+}
+
+const widthOf = (ctx: CanvasRenderingContext2D, f: Fit) => Math.min(measure(ctx, f.text), f.max ?? Infinity);
+
+function fillFaded(ctx: CanvasRenderingContext2D, f: Fit, x: number, y: number): void {
+  const ink = ctx.fillStyle;
+  if (f.max == null || typeof ink !== 'string') {
+    ctx.fillText(f.text, x, y);
+    return;
+  }
+  const fade = Math.min(32, f.max * 0.5);
+  const g = ctx.createLinearGradient(x + f.max - fade, 0, x + f.max, 0);
+  g.addColorStop(0, ink);
+  g.addColorStop(1, clear(ink));
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x - 1, y - 14, f.max + 1, 28);
+  ctx.clip();
+  ctx.fillStyle = g;
+  ctx.fillText(f.text, x, y);
+  ctx.restore();
+}
+
+const glyphPaths = new Map<string, Path2D[]>();
+
+function glyphAt(ctx: CanvasRenderingContext2D, name: string, color: string, x: number, y: number, size: number): void {
+  if (typeof Path2D === 'undefined') return;
+  let paths = glyphPaths.get(name);
+  if (!paths) {
+    paths = [...(iconMap[name] ?? '').matchAll(/ d="([^"]+)"/g)].map((m) => new Path2D(m[1]));
+    glyphPaths.set(name, paths);
+  }
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 256, size / 256);
+  ctx.fillStyle = color;
+  for (const path of paths) ctx.fill(path);
+  ctx.restore();
+}
+
+/** Four squares with the unlit one travelling round, on the sidebar's 0.9 s orbit. */
+function thinking(ctx: CanvasRenderingContext2D, f: Frame, x: number, y: number): void {
+  const cell = 5;
+  const gap = 1;
+  const order = [0, 0.75, 0.25, 0.5];
+  ctx.fillStyle = f.colors.thinking;
+  for (let k = 0; k < 4; k++) {
+    const ph = f.still ? (k === 0 ? 0 : 1) : (f.t / 900 + order[k]) % 1;
+    ctx.globalAlpha = ph < 0.1 ? 0.15 : ph < 0.35 ? 0.15 + ((ph - 0.1) / 0.25) * 0.85 : 1;
+    ctx.beginPath();
+    ctx.roundRect(x + (k % 2 ? gap / 2 : -gap / 2 - cell), y + (k > 1 ? gap / 2 : -gap / 2 - cell), cell, cell, 1.5);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function shimmer(ctx: CanvasRenderingContext2D, f: Frame, text: string, x: number, y: number, max: number): void {
+  const full = measure(ctx, text);
+  const w = Math.min(full, max);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y - 10, w, 20);
+  ctx.clip();
+  ctx.textAlign = 'left';
+  let fill: string | CanvasGradient = f.colors.text2;
+  if (!f.still) {
+    const band = 90;
+    const cx = x - band + ((f.t / 2600) % 1) * (Math.max(w, 160) + 2 * band);
+    fill = ctx.createLinearGradient(cx - band, 0, cx + band, 0);
+    fill.addColorStop(0, f.colors.text2);
+    fill.addColorStop(0.5, f.colors.text);
+    fill.addColorStop(1, f.colors.text2);
+  }
+  ctx.fillStyle = fill;
+  ctx.fillText(text, x, y);
+  if (full > max) {
+    const g = ctx.createLinearGradient(x + w - 44, 0, x + w, 0);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(0,0,0,1)');
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = g;
+    ctx.fillRect(x + w - 44, y - 10, 44, 20);
+  }
+  ctx.restore();
+}
+
+const ease = (u: number) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
+
+function packetAlong(ctx: CanvasRenderingContext2D, f: Frame, q: Curve, e: number, forward: boolean): void {
+  const len = Math.max(40, reach(q));
+  const half = 7 / len;
+  const mid = -half + (forward ? e : 1 - e) * (1 + 2 * half);
+  const u0 = Math.max(0, mid - half);
+  const u1 = Math.min(1, mid + half);
+  if (u1 <= u0) return;
+  ctx.strokeStyle = f.colors.text;
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (let k = 0; k <= 6; k++) {
+    const [x, y] = along(q, u0 + ((u1 - u0) * k) / 6);
+    if (k) ctx.lineTo(x, y);
+    else ctx.moveTo(x, y);
+  }
+  ctx.stroke();
+}
+
+export function groupRoute(
+  f: Pick<Frame, 'place'>,
+  parent: GNode,
+  group: GNode,
+  row: GNode,
+): [number, number][] | null {
+  const P = f.place.get(parent.id);
+  const G = f.place.get(group.id);
+  const Rw = f.place.get(row.id);
+  if (!P || !G || !Rw) return null;
+  const q = curve(P, G, radius(parent) + 5, radius(group) + 5);
+  const pts: [number, number][] = [];
+  for (let k = 0; k <= 20; k++) pts.push(along(q, k / 20));
+  pts.push([G.x, G.y + 24], [G.x, Rw.y], [Rw.x - radius(row) - 5, Rw.y]);
+  return pts;
+}
+
+function drawPackets(ctx: CanvasRenderingContext2D, f: Frame): boolean {
+  const { tree } = f;
+  let live = false;
+  for (const d of f.packets) {
+    const age = f.t - d.t0;
+    if (age >= PACKET_LIFE || age < 0) continue;
+    const from = resolve(tree, d.from);
+    const to = resolve(tree, d.to);
+    if (!from || !to || from === to || from.kind === 'you' || to.kind === 'you') continue;
+    if (f.unreachable.has(from.host) || f.unreachable.has(to.host)) continue;
+    const a = f.place.get(from.id);
+    const b = f.place.get(to.id);
+    if (!a || !b) continue;
+    live = true;
+    const u = age / PACKET_RUN;
+    const e = ease(Math.min(1, u));
+    const rowOf = (x: GNode, y: GNode) => {
+      const g = x.parent ? tree.nodes.get(x.parent) : undefined;
+      return g && g.kind === 'group' && g.parent === y.id ? g : null;
+    };
+    const via = rowOf(to, from) ?? rowOf(from, to);
+    if (via) {
+      if (u >= 1) continue;
+      const forward = !!rowOf(to, from);
+      const pts = groupRoute(f, forward ? from : to, via, forward ? to : from);
+      if (!pts) continue;
+      const cum = [0];
+      for (let k = 1; k < pts.length; k++) {
+        cum.push(cum[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
+      }
+      const total = cum[cum.length - 1];
+      const mid = -7 + (forward ? e : 1 - e) * (total + 14);
+      if (mid > cum[20] - 4 && mid < cum[21] + 4) continue;
+      const at = (dist: number): [number, number] => {
+        const dd = Math.max(0, Math.min(total, dist));
+        let k = 1;
+        while (k < cum.length - 1 && cum[k] < dd) k++;
+        const r = (dd - cum[k - 1]) / (cum[k] - cum[k - 1] || 1);
+        return [pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * r, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * r];
+      };
+      ctx.strokeStyle = f.colors.text;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'butt';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let k = 0; k <= 6; k++) {
+        const [x, y] = at(mid - 7 + (14 * k) / 6);
+        if (k) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      }
+      ctx.stroke();
+      continue;
+    }
+    const down = to.parent === from.id;
+    const up = from.parent === to.id;
+    if (down || up) {
+      if (u >= 1) continue;
+      const child = down ? to : from;
+      const par = down ? from : to;
+      packetAlong(
+        ctx,
+        f,
+        curve(f.place.get(par.id) as Point, f.place.get(child.id) as Point, radius(par) + 5, radius(child) + 5),
+        e,
+        down,
+      );
+      continue;
+    }
+    const forward = a.x <= b.x;
+    const q = curve(forward ? a : b, forward ? b : a, radius(forward ? from : to) + 5, radius(forward ? to : from) + 5);
+    const life = age / PACKET_LIFE;
+    ctx.strokeStyle = f.colors.edge;
+    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = life < 0.05 ? life / 0.05 : 1 - (life - 0.05) / 0.95;
+    ctx.lineCap = 'round';
+    ctx.setLineDash([0.5, 5]);
+    ctx.beginPath();
+    trace(ctx, q);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    if (u < 1) packetAlong(ctx, f, q, e, forward);
+  }
+  return live;
+}
+
+function connectors(f: Frame, sink: (q: Curve, working: boolean) => void): void {
+  for (const n of f.tree.nodes.values()) {
+    const parent = n.parent ? f.tree.nodes.get(n.parent) : undefined;
+    if (!parent || parent.kind === 'you' || parent.kind === 'group') continue;
+    const a = f.place.get(parent.id);
+    const b = f.place.get(n.id);
+    if (!a || !b) continue;
+    sink(curve(a, b, radius(parent) + 5, radius(n) + 5), n.working);
+  }
+}
+
+export interface PathCache {
+  key: unknown;
+  plain: Path2D;
+  working: Path2D;
+  stacked: Path2D;
+}
+
+function buildCache(f: Frame, key: unknown): PathCache | null {
+  if (typeof Path2D === 'undefined') return null;
+  const cache = { key, plain: new Path2D(), working: new Path2D(), stacked: new Path2D() };
+  connectors(f, (q, working) => trace(working ? cache.working : cache.plain, q));
+  stacks(f, (q) => trace(cache.stacked, q));
+  return cache;
+}
+
+function stacks(f: Frame, sink: (q: Curve) => void): void {
+  for (const n of f.tree.nodes.values()) {
+    if (!n.stackOn) continue;
+    const a = f.place.get(n.stackOn);
+    const b = f.place.get(n.id);
+    if (!a || !b) continue;
+    sink(curve({ x: b.x, y: a.y }, b, radius(n) + 5, radius(n) + 5));
+  }
+}
+
+function strokeLines(ctx: CanvasRenderingContext2D, f: Frame, cache: PathCache | null): void {
+  ctx.lineWidth = 1.5;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = f.colors.edge;
+  if (cache) ctx.stroke(cache.plain);
+  else {
+    ctx.beginPath();
+    connectors(f, (q, working) => !working && trace(ctx, q));
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 0.45;
+  ctx.strokeStyle = f.colors.thinking;
+  if (cache) ctx.stroke(cache.working);
+  else {
+    ctx.beginPath();
+    connectors(f, (q, working) => working && trace(ctx, q));
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = f.colors.edge;
+  ctx.setLineDash([3, 5]);
+  if (cache) ctx.stroke(cache.stacked);
+  else {
+    ctx.beginPath();
+    stacks(f, (q) => trace(ctx, q));
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+
+const font = (f: Frame, weight: number, size: number) => `${weight} ${size}px ${f.colors.font}`;
+
+function inView(f: Frame, y: number, h = 0): boolean {
+  return y + h > f.view.y - CULL && y < f.view.y + f.view.h + CULL;
+}
+
+function drawTray(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, p: Point, hits: Hit[]): void {
+  const tray = f.layout.trays.get(n.id);
+  if (!tray) return;
+  const { colors: c } = f;
+  ctx.fillStyle = c.edge;
+  ctx.fillRect(p.x - 0.5, p.y + 24, 1, tray.height - 34);
+  const cw = (tray.width - 28) / tray.cols;
+  const over = (x: number, y: number) =>
+    !!f.mouse && f.mouse.x >= x && f.mouse.x < x + cw && f.mouse.y >= y - 11 && f.mouse.y < y + 11;
+  const cell = (i: number) => [p.x + 7 + (i % tray.cols) * cw, p.y + 34 + Math.floor(i / tray.cols) * 22];
+  ctx.font = font(f, 400, 12);
+  n.inside.slice(0, tray.shown).forEach((m, i) => {
+    const [tx, ty] = cell(i);
+    const pr = m.all.some((g) => g.kind === 'pr');
+    const needs = m.needs || m.all.some((g) => g.needs);
+    const bad = m.failing || m.all.some((g) => g.failing);
+    if (needs) glyphAt(ctx, 'warning-circle', c.unread, tx, ty - 6.5, 12);
+    else if (bad) glyphAt(ctx, pr ? 'git-pull-request' : 'warning-circle', c.error, tx, ty - 6.5, 12);
+    else if (m.working) {
+      ctx.save();
+      ctx.translate(tx + 6, ty - 0.5);
+      ctx.scale(0.72, 0.72);
+      thinking(ctx, f, 0, 0);
+      ctx.restore();
+    } else if (pr) glyphAt(ctx, 'git-pull-request', c.text3, tx, ty - 6.5, 12);
+    ctx.font = font(f, 400, 12);
+    ctx.fillStyle = over(tx, ty) || m.working ? c.text : needs ? c.unread : c.text2;
+    fillFaded(ctx, fit(ctx, m.label, cw - 34), tx + 18, ty);
+    hits.push({ x: tx, y: ty - 11, w: cw - 8, h: 22, node: m });
+  });
+  if (tray.shown < n.inside.length) {
+    const [tx, ty] = cell(tray.shown);
+    ctx.fillStyle = over(tx, ty) ? c.text : c.text3;
+    ctx.fillText(`and ${n.inside.length - tray.shown} more`, tx + 18, ty);
+    hits.push({ x: tx, y: ty - 11, w: cw - 8, h: 22, more: n.id });
+  }
+}
+
+function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]): void {
+  const p = f.place.get(n.id);
+  if (!p) return;
+  const { colors: c, layout } = f;
+  const tray = layout.trays.get(n.id);
+  const lastChild = n.kind === 'group' && n.children.length ? f.place.get(n.children[n.children.length - 1].id) : null;
+  const bottom = tray ? tray.height : lastChild ? lastChild.y - p.y : 0;
+  if (!inView(f, p.y - 50, bottom + 70)) return;
+  const r = radius(n);
+  const busy = n.working && !n.needs && n.kind !== 'group';
+  const second = n.status;
+  const hue = n.needs ? c.unread : n.failing ? c.error : c.text3;
+  if (n.kind === 'sub') thinking(ctx, f, p.x, p.y);
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  let box: Omit<Hit, 'node'> | null = null;
+
+  if (n.children.length > 0 && n.kind !== 'group') {
+    const room = Math.max(60, Math.min(260, layout.gapX - 36));
+    const left = p.x - r;
+    ctx.font = font(f, 600, 13);
+    const name = fit(ctx, n.label, room);
+    const nameW = widthOf(ctx, name);
+    ctx.font = font(f, 400, 13);
+    const limit = room - (busy ? 18 : 0);
+    const words = busy ? { text: second, max: null } : fit(ctx, second, limit);
+    const patch = (w: number, y: number) => {
+      ctx.fillStyle = c.ground;
+      ctx.beginPath();
+      ctx.roundRect(left - 5, y - 9, w + 10, 18, 5);
+      ctx.fill();
+    };
+    const ny = p.y - r - (words.text ? 27 : 11);
+    patch(nameW, ny);
+    ctx.font = font(f, 600, 13);
+    ctx.fillStyle = n.working || n.needs ? c.text : c.text2;
+    fillFaded(ctx, name, left, ny);
+    box = {
+      x: left - 5,
+      y: ny - 10,
+      w: Math.max(nameW, words.text ? Math.min(limit, 200) : 0) + 10,
+      h: p.y - r - ny + 10,
+    };
+    if (words.text) {
+      const wy = p.y - r - 10;
+      ctx.font = font(f, 400, 13);
+      const ww = Math.min(measure(ctx, words.text), limit);
+      patch(ww + (busy ? 18 : 0), wy);
+      if (busy) {
+        shimmer(ctx, f, words.text, left + 18, wy, limit);
+        thinking(ctx, f, left + 6, wy - 0.5);
+      } else {
+        ctx.fillStyle = hue;
+        fillFaded(ctx, words, left, wy);
+      }
+    }
+  } else {
+    if (lastChild) {
+      ctx.fillStyle = c.edge;
+      ctx.fillRect(p.x - 0.5, p.y + 24, 1, lastChild.y - p.y - 8);
+    }
+    if (tray) drawTray(ctx, f, n, p, hits);
+    const left = p.x + r + 12;
+    const room = tray ? tray.width - 60 : Math.min(layout.roomOf.get(n.id) ?? Infinity, layout.inner + PAD - left - 10);
+    const segs: ['busy' | 'all' | 'needs' | 'bad', string][] = [];
+    if (n.folded) {
+      const count = (fn: (g: GNode) => boolean) => n.items.filter(fn).length;
+      const busyN = count((g) => g.working && !g.needs && g.kind !== 'pr');
+      const needN = count((g) => g.needs);
+      const badN = count((g) => g.failing && !g.needs);
+      if (busyN) segs.push(['busy', String(busyN)]);
+      segs.push(['all', n.kind === 'group' ? String(n.inside.length) : `+${n.items.length}`]);
+      if (needN) segs.push(['needs', String(needN)]);
+      if (badN) segs.push(['bad', String(badN)]);
+    }
+    ctx.font = font(f, 500, 10.5);
+    const segsW = () =>
+      segs.reduce((w, [kind, tx]) => w + measure(ctx, tx) + (kind === 'all' ? 18 : 21.5), segs.length ? 10 : 0);
+    ctx.font = font(f, 600, 13);
+    const want = Math.min(measure(ctx, n.label), 130);
+    ctx.font = font(f, 500, 10.5);
+    if (room - 20 - segsW() < want) {
+      const i = segs.findIndex((x) => x[0] === 'all');
+      if (i >= 0 && segs.length > 1) segs.splice(i, 1);
+    }
+    if (room - 20 - segsW() < Math.min(want, 70)) segs.length = 0;
+    const segW = segsW();
+    ctx.font = font(f, 600, 13);
+    const name = fit(ctx, n.label, Math.min(room - 20 - segW, n.kind === 'sub' ? 320 : 400));
+    const nameW = widthOf(ctx, name);
+    if ((layout.col.get(n.id) ?? 0) < layout.maxDepth && !tray) {
+      ctx.font = font(f, 400, 13);
+      const sw = Math.min(measure(ctx, second) + 18, room);
+      ctx.fillStyle = c.ground;
+      ctx.beginPath();
+      ctx.roundRect(left - 5, p.y - 18, Math.max(nameW, sw) + 10, 37, 6);
+      ctx.fill();
+      ctx.font = font(f, 600, 13);
+    }
+    box = { x: left - 4, y: p.y - 18, w: Math.max(nameW + segW, second ? Math.min(room, 180) : 0) + 12, h: 36 };
+    const lineY = second ? p.y - 8 : p.y;
+    ctx.fillStyle = n.working || n.needs ? c.text : c.text2;
+    fillFaded(ctx, name, left, lineY);
+    if (segs.length) {
+      const y = lineY + 0.5;
+      let x = left + nameW + 10;
+      ctx.font = font(f, 500, 10.5);
+      ctx.globalAlpha = 0.8;
+      for (const [kind, tx] of segs) {
+        if (kind === 'all') {
+          const pw = measure(ctx, tx) + 10;
+          ctx.fillStyle = c.edge;
+          ctx.beginPath();
+          ctx.roundRect(x, y - 7, pw, 14, 7);
+          ctx.fill();
+          ctx.fillStyle = c.text2;
+          ctx.fillText(tx, x + 5, y + 0.5);
+          x += pw + 8;
+        } else {
+          const ink = kind === 'busy' ? c.thinking : kind === 'needs' ? c.unread : c.error;
+          if (kind === 'busy') {
+            ctx.save();
+            ctx.translate(x + 5, y);
+            ctx.scale(0.7, 0.7);
+            thinking(ctx, f, 0, 0);
+            ctx.restore();
+            ctx.globalAlpha = 0.8;
+          } else glyphAt(ctx, 'warning-circle', ink, x, y - 5.5, 11);
+          ctx.fillStyle = ink;
+          ctx.fillText(tx, x + 13.5, y + 0.5);
+          x += 13.5 + measure(ctx, tx) + 8;
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+    const lead = busy && n.kind !== 'sub' ? 18 : 0;
+    if (lead) thinking(ctx, f, left + 6, p.y + 8.5);
+    ctx.font = font(f, 400, 13);
+    if (busy) shimmer(ctx, f, second, left + lead, p.y + 9, Math.min(room - lead, 420));
+    else {
+      ctx.fillStyle = hue;
+      fillFaded(ctx, fit(ctx, second, room - lead), left + lead, p.y + 9);
+    }
+  }
+  hits.push({ x: p.x - r - 6, y: p.y - r - 6, w: 2 * r + 12, h: 2 * r + 12, node: n, own: true });
+  if (box) hits.push({ ...box, node: n, own: true });
+}
+
+export function animates(f: Pick<Frame, 'tree' | 'place' | 'view'>): boolean {
+  for (const n of f.tree.nodes.values()) {
+    if (!n.working || n.needs) continue;
+    const p = f.place.get(n.id);
+    if (p && p.y > f.view.y - CULL && p.y < f.view.y + f.view.h + CULL) return true;
+    if (n.folded && n.items.some((g) => g.working)) return true;
+  }
+  return false;
+}
+
+export function drawFrame(
+  f: Frame,
+  cache: PathCache | null,
+  cacheKey: unknown,
+  settled: boolean,
+): { hits: Hit[]; cache: PathCache | null; packets: boolean } {
+  const { ctx } = f;
+  ctx.clearRect(0, 0, f.view.w, f.view.h);
+  ctx.save();
+  ctx.translate(-f.view.x, -f.view.y);
+  const kept = settled ? (cache && cache.key === cacheKey ? cache : buildCache(f, cacheKey)) : null;
+  strokeLines(ctx, f, kept);
+  const packets = drawPackets(ctx, f);
+  const hits: Hit[] = [];
+  for (const n of f.tree.nodes.values()) if (n.kind !== 'you') drawNode(ctx, f, n, hits);
+  ctx.restore();
+  return { hits, cache: kept, packets };
+}
+
+/** A context that draws nothing and guesses text widths, for when there is no canvas to draw on. */
+export function blindContext(): CanvasRenderingContext2D {
+  const gradient = { addColorStop: () => undefined };
+  let currentFont = '13px sans-serif';
+  const target: Record<string, unknown> = {
+    measureText: (text: string) => ({
+      width: text.length * (parseFloat(/(\d+(?:\.\d+)?)px/.exec(currentFont)?.[1] ?? '13') * 0.55),
+    }),
+    createLinearGradient: () => gradient,
+  };
+  return new Proxy(target, {
+    get: (obj, key: string) => (key === 'font' ? currentFont : key in obj ? obj[key] : () => undefined),
+    set: (obj, key: string, value) => {
+      if (key === 'font') currentFont = value;
+      else obj[key] = value;
+      return true;
+    },
+  }) as unknown as CanvasRenderingContext2D;
+}

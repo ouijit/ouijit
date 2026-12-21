@@ -8,7 +8,7 @@ import { TERMINAL_READY_WAIT_MS, type CliPanelOp, type CliPanelResponse } from '
 
 type Panel = {
   id: string;
-  kind: 'plan' | 'browser' | 'runner';
+  kind: 'plan' | 'browser' | 'runner' | 'overview';
   planPath?: string;
   url?: string;
   scriptName?: string;
@@ -43,6 +43,10 @@ class FakeTerminal {
       { id: `panel-${this.nextId++}`, kind: 'browser', url: url ?? undefined },
       opts?.activate ?? true,
     );
+  }
+
+  addOverviewPanel(activate = true): string {
+    return this.append({ id: `panel-${this.nextId++}`, kind: 'overview' }, activate);
   }
 
   activatePanel(id: string): void {
@@ -127,6 +131,15 @@ describe('CLI panel listener', () => {
     const gone = await run({ ptyId: 'pty-home', action: 'close', value: 'panel-1' });
     expect(gone.ok).toBe(false);
     expect(gone.error).toContain('panel-1');
+
+    const overview = await run({ ptyId: 'pty-home', action: 'add', kind: 'overview' });
+    expect(overview.panels).toEqual([{ id: 'panel-3', kind: 'overview', label: 'Overview', active: true }]);
+    await run({ ptyId: 'pty-home', action: 'focus', value: 'panel-2' });
+    await run({ ptyId: 'pty-home', action: 'add', kind: 'overview' });
+    expect(term.panels).toHaveLength(2);
+    expect(term.activePanelId).toBe('panel-3');
+    const listed = await run({ ptyId: 'pty-home', action: 'list-all' });
+    expect(listed.panels?.map((p) => p.kind)).toEqual(['browser', 'overview']);
   });
 
   it("reads a runner's screen, status and exit code, where any other panel points, and only how a private one ended", async () => {
@@ -139,6 +152,7 @@ describe('CLI panel listener', () => {
     term.panels = [
       { id: 'panel-r', kind: 'runner', scriptName: 'Tests', status: 'error', exitCode: 1 },
       { id: 'panel-p', kind: 'plan', planPath: '/wt/plan.md' },
+      { id: 'panel-o', kind: 'overview' },
       { id: 'panel-s', kind: 'runner', scriptName: 'gh auth token', status: 'success', exitCode: 0, private: true },
     ];
     term.runnerChildren.set('panel-r', { xterm: runner });
@@ -151,6 +165,10 @@ describe('CLI panel listener', () => {
     expect(await run({ ptyId: 'pty-agent', action: 'read', value: 'panel-p' })).toEqual({
       ok: true,
       read: { kind: 'markdown', path: '/wt/plan.md' },
+    });
+    expect(await run({ ptyId: 'pty-agent', action: 'read', value: 'panel-o' })).toEqual({
+      ok: true,
+      read: { kind: 'overview' },
     });
     expect(await run({ ptyId: 'pty-agent', action: 'read', value: 'panel-s' })).toEqual({
       ok: true,

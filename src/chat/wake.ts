@@ -344,7 +344,7 @@ async function tellFollower(
   if (!to) return;
   if (release) unfollow(subject!);
   if (kind && !(await loadHomeChatSettings()).wake[kind]) return;
-  await mailbox.post(to, text, note, check);
+  await mailbox.post(to, text, { ...note, subject: subject! }, check);
 }
 
 /** Straight to one conversation, whatever the settings: the answer to something it asked. */

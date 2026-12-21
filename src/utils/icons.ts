@@ -121,6 +121,9 @@ import clockCounterClockwise from '@phosphor-icons/core/assets/regular/clock-cou
 import shieldCheck from '@phosphor-icons/core/assets/regular/shield-check.svg?raw';
 import key from '@phosphor-icons/core/assets/regular/key.svg?raw';
 import desktop from '@phosphor-icons/core/assets/regular/desktop.svg?raw';
+import stack from '@phosphor-icons/core/assets/regular/stack.svg?raw';
+import listBullets from '@phosphor-icons/core/assets/regular/list-bullets.svg?raw';
+import eye from '@phosphor-icons/core/assets/regular/eye.svg?raw';
 import laptop from '@phosphor-icons/core/assets/regular/laptop.svg?raw';
 import house from '@phosphor-icons/core/assets/regular/house.svg?raw';
 import folder from '@phosphor-icons/core/assets/regular/folder.svg?raw';
@@ -254,6 +257,9 @@ export const iconMap: Record<string, string> = {
   'shield-check': shieldCheck,
   key: key,
   desktop: desktop,
+  stack: stack,
+  'list-bullets': listBullets,
+  eye: eye,
   'wifi-slash': wifiSlash,
   'cloud-slash': cloudSlash,
   'folder-simple': folderSimple,

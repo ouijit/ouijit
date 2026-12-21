@@ -22,11 +22,11 @@ const cliPanelsLog = log.scope('cliPanels');
 
 const DEFAULT_READ_LINES = 100;
 
-const INTERNAL_KIND = { markdown: 'plan', browser: 'browser', runner: 'runner' } as const;
+const INTERNAL_KIND = { markdown: 'plan', browser: 'browser', runner: 'runner', overview: 'overview' } as const;
 
 function shownKind(panel: Exclude<TerminalPanel, { kind: 'newTab' }>): CliPanelShownKind {
   if (panel.kind === 'plan') return 'markdown';
-  if (panel.kind === 'browser') return 'browser';
+  if (panel.kind === 'browser' || panel.kind === 'overview') return panel.kind;
   return panel.shell ? 'shell' : 'script';
 }
 
@@ -34,7 +34,7 @@ function shownKind(panel: Exclude<TerminalPanel, { kind: 'newTab' }>): CliPanelS
 function panelValue(panel: TerminalPanel): string | undefined {
   if (panel.kind === 'plan') return panel.planPath;
   if (panel.kind === 'browser') return panel.url ?? undefined;
-  if (panel.kind === 'newTab') return undefined;
+  if (panel.kind === 'newTab' || panel.kind === 'overview') return undefined;
   return panel.scriptName ?? undefined;
 }
 
@@ -48,7 +48,7 @@ function findPanel(instance: RegisteredTerminal, kind: CliPanelKind, value: stri
 
 function describe(instance: RegisteredTerminal, panel: Exclude<TerminalPanel, { kind: 'newTab' }>): CliPanelInfo {
   const kind = shownKind(panel);
-  const field = { markdown: 'path', browser: 'url', script: 'script', shell: null }[kind];
+  const field = { markdown: 'path', browser: 'url', script: 'script', shell: null, overview: null }[kind];
   return {
     id: panel.id,
     kind,
@@ -71,6 +71,12 @@ async function add(
   sandbox?: SandboxSpec | 'none',
   shell?: boolean,
 ): Promise<string | null> {
+  if (kind === 'overview') {
+    const existing = panelsOfKind(instance, kind)[0];
+    if (existing) instance.activatePanel(existing.id);
+    else instance.addOverviewPanel(true);
+    return null;
+  }
   if (kind === 'runner' && shell) {
     const existing = instance.panels.find((p) => p.kind === 'runner' && p.shell);
     if (existing) instance.activatePanel(existing.id);
@@ -134,6 +140,7 @@ function read(instance: RegisteredTerminal, op: CliPanelOp): CliPanelRead | stri
   }
   if (panel.kind === 'plan') return { kind: 'markdown', path: panel.planPath };
   if (panel.kind === 'browser') return { kind: 'browser', url: panel.url ?? undefined };
+  if (panel.kind === 'overview') return { kind: 'overview' };
   const ended = { status: panel.status, exitCode: panel.exitCode ?? null };
   const kind = panel.shell ? 'shell' : 'script';
   if (panel.private) return { kind, ...ended, private: true };
@@ -172,7 +179,10 @@ async function run(instance: RegisteredTerminal, op: CliPanelOp): Promise<CliPan
   if (!kind) return { ok: false, error: 'Missing panel kind' };
   let error: string | null = null;
   if (action === 'add')
-    error = value ? await add(instance, kind, value, op.sandbox, op.shell) : 'Missing value for add';
+    error =
+      value || kind === 'overview'
+        ? await add(instance, kind, value ?? '', op.sandbox, op.shell)
+        : 'Missing value for add';
   if (error) return { ok: false, error };
   return respondWith(instance, panelsOfKind(instance, kind));
 }

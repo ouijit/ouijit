@@ -1,0 +1,201 @@
+import { describe, expect, test } from 'vitest';
+import { busySnapshot, BUSY_PROJECTS } from './fixtures/orchestrationBusy';
+import {
+  buildTree,
+  hierarchy,
+  resolve,
+  type GNode,
+  type Tree,
+  type ViewState,
+} from '../components/orchestration/graph';
+import { layout, MIN_COLUMN } from '../components/orchestration/layout';
+import { along, curve } from '../components/orchestration/curve';
+import { groupRoute } from '../components/orchestration/draw';
+import type { OrchestrationSnapshot } from '../orchestration/types';
+
+const NOW = Date.UTC(2026, 11, 20, 12);
+const names = (path: string) => BUSY_PROJECTS.find((p) => p.path === path)?.name ?? 'Project';
+const view = (over: Partial<ViewState> = {}): ViewState => ({
+  folds: {},
+  spreads: [],
+  condensing: false,
+  trayFull: [],
+  ...over,
+});
+const tree = (snapshot: OrchestrationSnapshot, over: Partial<ViewState> = {}, room = 10_000) =>
+  buildTree(snapshot, view(over), room, NOW, names);
+const byLabel = (t: Tree, label: string) => [...t.nodes.values()].find((n) => n.label === label) as GNode;
+
+describe('the Overview graph', () => {
+  test('a follow joins a node to its follower, and tasks nobody follows gather loose by project', () => {
+    const t = tree(busySnapshot(NOW, { followed: false }));
+    expect(byLabel(t, 'Desktop agent apps').parent).toBe('c2');
+    expect(byLabel(t, 'Amulet').parent).toBe('m1');
+    expect(byLabel(t, 'Nightly gate').parent).toBe('c2');
+    expect(byLabel(t, 'Inbox triage').parent).toBe('you');
+
+    const loose = t.nodes.get('group:you:task:/mock/heckasick') as GNode;
+    expect(loose).toMatchObject({
+      loose: true,
+      tray: true,
+      label: 'Heckasick tasks',
+      status: 'not followed by a chat',
+    });
+    expect(loose.inside).toHaveLength(77);
+    expect(loose.parent).toBe('you');
+
+    const L = layout(t, 1400, 900, new Set());
+    const a = L.spots.get('c2') as { x: number; y: number };
+    const b = L.spots.get(byLabel(t, 'Desktop agent apps').id) as { x: number; y: number };
+    const q = curve(a, b, 18, 18);
+    expect(q.from).toBe(a.x + 18);
+    expect(q.c[1]).toBe(a.y);
+    expect(q.c.slice(6)).toEqual([b.x - 18, b.y]);
+  });
+
+  test('six siblings make one group on one line; spreading keeps that line, and opening a row shows its own', () => {
+    const snapshot = busySnapshot(NOW);
+    const condensed = tree(snapshot);
+    const group = condensed.nodes.get('group:c1:task') as GNode;
+    expect(group).toMatchObject({ tray: true, parent: 'c1', label: 'Tasks' });
+    expect(group.inside.map((k) => k.label)).toEqual(
+      expect.arrayContaining(['Build Automations', 'Orchestration view', 'Dependabot round-up']),
+    );
+    expect(condensed.nodes.has(byLabel(hierarchy(snapshot, NOW), 'Build Automations').id)).toBe(false);
+    expect(group.inside.slice(0, 2).every((k) => k.working)).toBe(true);
+
+    const spread = tree(snapshot, { spreads: ['group:c1:task'] });
+    const open = spread.nodes.get('group:c1:task') as GNode;
+    expect(open.tray).toBe(false);
+    expect(open.children).toHaveLength(6);
+    expect(open.children.every((k) => k.parent === open.id)).toBe(true);
+    const build = byLabel(spread, 'Build Automations');
+    expect(build.folded).toBe(2);
+    expect(spread.nodes.has('pr:/mock/ouijit#pr1001')).toBe(false);
+
+    const opened = tree(snapshot, { spreads: ['group:c1:task'], folds: { [build.id]: false } });
+    const row = byLabel(opened, 'Build Automations');
+    expect(row.parent).toBe('group:c1:task');
+    expect(row.children.map((k) => k.kind).sort()).toEqual(['pr', 'sub']);
+    expect(opened.nodes.get('group:c1:task')?.children).toHaveLength(6);
+  });
+
+  test('condensing folds quiet things first, against the panel height, and never what needs you or fails', () => {
+    const snapshot = busySnapshot(NOW);
+    const loud = (n: GNode) => [n, ...n.all].some((g) => g.needs || g.failing);
+    const rooms = [10_000, 1200, 900, 400];
+    const hidden: number[] = [];
+    for (const room of rooms) {
+      const t = tree(snapshot, { condensing: true }, room);
+      hidden.push(t.hiddenCount);
+      const shown = [...t.nodes.values()].filter((n) => n.kind === 'task' || n.kind === 'project');
+      for (const n of shown) if (n.folded && loud(n)) throw new Error(`${n.label} folded though it is loud`);
+      const quietOpen = shown.some((n) => n.kind === 'task' && !n.folded && n.all.length && !n.working && !loud(n));
+      const busyFolded = shown.some((n) => n.kind === 'task' && n.folded && n.working);
+      expect(quietOpen && busyFolded).toBe(false);
+      expect(byLabel(t, 'User profile replaces the base').folded).toBe(0);
+    }
+    expect(hidden).toEqual([...hidden].sort((a, b) => a - b));
+    expect(hidden[0]).toBeLessThan(hidden[3]);
+
+    const chosen = tree(snapshot, { condensing: true, folds: { c2: true } }, 10_000);
+    expect(byLabel(chosen, 'Amulet').folded).toBeGreaterThan(0);
+    expect(byLabel(chosen, 'Amulet').items.some((g) => g.needs)).toBe(true);
+  });
+
+  test('columns go by kind with pull requests and subagents right of their owner; a narrow panel scrolls', () => {
+    const t = tree(busySnapshot(NOW));
+    const L = layout(t, 1400, 900, new Set());
+    const col = (label: string) => L.col.get(byLabel(t, label).id);
+    expect([
+      col('Overview'),
+      col('Morning brief'),
+      col('Amulet'),
+      col('Nightly gate'),
+      col('User profile replaces the base'),
+    ]).toEqual([1, 1, 2, 2, 3]);
+    const pr = byLabel(t, 'A user profile replaces the base profile');
+    expect(L.col.get(pr.id)).toBe(4);
+    expect(L.spots.get(pr.id)?.y).toBe(L.spots.get(pr.parent as string)?.y);
+    const sub = byLabel(t, 'Check nono release notes');
+    expect(sub.parent).toBe('c2');
+    expect(L.col.get(sub.id)).toBe(3);
+
+    const narrow = layout(t, 320, 600, new Set());
+    expect(narrow.width).toBeGreaterThan(320);
+    expect(narrow.gapX).toBeGreaterThanOrEqual(MIN_COLUMN);
+    expect(L.gapX).toBeGreaterThan(narrow.gapX);
+  });
+
+  test('a pull request built on another one is stacked on it', () => {
+    const t = tree(busySnapshot(NOW), {
+      spreads: ['group:c1:task'],
+      folds: { 'task:/mock/ouijit#700': false, 'task:/mock/ouijit#701': false },
+    });
+    expect(byLabel(t, 'Automations').stackOn).toBe(byLabel(t, 'Run sessions in ouid, a background server').id);
+    expect(byLabel(t, 'A user profile replaces the base profile').stackOn).toBe(
+      byLabel(t, 'Sandbox desktop agent apps').id,
+    );
+    expect([...t.nodes.values()].find((n) => n.kind === 'pr' && n.label === 'Voice rooms')?.stackOn).toBeNull();
+  });
+
+  test('a packet resolves through folds and groups to the node drawn, and runs the trunk before the turn', () => {
+    const snapshot = busySnapshot(NOW);
+    const condensed = tree(snapshot);
+    expect(resolve(condensed, 't701')?.id).toBe('group:c1:task');
+    expect(resolve(condensed, '/mock/ouijit#701')?.id).toBe('group:c1:task');
+    expect(resolve(condensed, 'automation:a5')?.id).toBe('auto:automation:a5');
+    expect(resolve(tree(snapshot, { folds: { c2: true } }), 't706')?.id).toBe('c2');
+
+    const a = { x: 100, y: 50 };
+    const b = { x: 400, y: 250 };
+    const q = curve(a, b, 18, 18);
+    const trunkEnd = q.c[0];
+    const early = along(q, 0.1);
+    expect(early[1]).toBe(a.y);
+    expect(early[0]).toBeGreaterThan(q.from as number);
+    expect(early[0]).toBeLessThan(trunkEnd);
+    const late = along(q, 0.9);
+    expect(late[0]).toBeGreaterThan(trunkEnd);
+    expect(late[1]).toBeGreaterThan(a.y);
+    expect(along(q, 1)).toEqual([b.x - 18, b.y]);
+
+    const spread = tree(snapshot, { spreads: ['group:c1:task'] });
+    const L = layout(spread, 1400, 900, new Set());
+    const group = spread.nodes.get('group:c1:task') as GNode;
+    const row = byLabel(spread, 'Orchestration view');
+    const route = groupRoute({ place: L.spots }, spread.nodes.get('c1') as GNode, group, row) as [number, number][];
+    const g = L.spots.get(group.id) as { x: number; y: number };
+    const r = L.spots.get(row.id) as { x: number; y: number };
+    expect(route[20]).toEqual([g.x - 18, g.y]);
+    expect(route.slice(-2)).toEqual([
+      [g.x, r.y],
+      [r.x - 18, r.y],
+    ]);
+  });
+
+  test('another machine joins the same columns; unreachable ones say so, and older ones ask for an update', () => {
+    const local = busySnapshot(NOW).parts[0];
+    const remote = {
+      ...busySnapshot(NOW).parts[0],
+      host: 'night-shift',
+      name: 'night-shift',
+      state: 'unreachable' as const,
+    };
+    remote.chats = remote.chats.filter((c) => c.id === 'm2').map((c) => ({ ...c, id: 'r-m2', label: 'Nightly chat' }));
+    remote.tasks = [];
+    remote.automations = [];
+    remote.prs = [];
+    remote.follows = [];
+    const older = { ...remote, host: 'attic', name: 'attic', state: 'older' as const, chats: [] };
+    const t = tree({ parts: [local, remote, older] });
+    const nightly = byLabel(t, 'Nightly chat');
+    expect(nightly).toMatchObject({ host: 'night-shift', working: false, status: 'Not reachable', parent: 'you' });
+    expect(byLabel(t, 'attic')).toMatchObject({
+      kind: 'machine',
+      status: 'On an older Ouijit. Update it to see its work',
+    });
+    const L = layout(t, 1400, 900, new Set());
+    expect(L.col.get(nightly.id)).toBe(1);
+  });
+});

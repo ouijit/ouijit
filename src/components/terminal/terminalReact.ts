@@ -968,6 +968,12 @@ export class OuijitTerminal implements RegisteredTerminal {
     return id;
   }
 
+  addOverviewPanel(activate = true, replacing?: string): string {
+    const id = generateId('panel');
+    this.appendPanel({ id, kind: 'overview' }, activate, replacing);
+    return id;
+  }
+
   addNewTabPanel(): string {
     const id = generateId('panel');
     this.appendPanel({ id, kind: 'newTab' });

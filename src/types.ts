@@ -64,6 +64,12 @@ import type { DiffNote, SaveDiffNoteInput } from './diffNotes';
 import type { AutomationSummary, AutomationView, DeliveryView, RunView, TriggerResult } from './automations/types';
 import type { TaskPurgeResult, TaskRestoreResult, TaskTrashResult, TaskTrashRisk, TrashContents } from './trashTypes';
 import type { MarkdownFile } from './markdownFiles';
+import type {
+  OrchTaskGit,
+  OrchestrationMessage,
+  OrchestrationPatch,
+  OrchestrationSnapshot,
+} from './orchestration/types';
 import type { DiffLensTarget } from './lens/worktreeSubject';
 import type { LensChangedPayload } from './lens/subjectKeys';
 import type { LensInput, LensSummary } from './lens/lensTypes';
@@ -169,7 +175,7 @@ export type {
 
 /** One of a card's tabs, as ouid keeps it between windows. */
 export interface CardPanel {
-  kind: 'runner' | 'browser' | 'plan';
+  kind: 'runner' | 'browser' | 'plan' | 'overview';
   /** runner */
   scriptName?: string | null;
   scriptCommand?: string | null;
@@ -580,6 +586,16 @@ export interface ChatAPI {
 }
 
 /** Automations, addressed by folder: an ssh:// one is on that machine. */
+export interface OrchestrationAPI {
+  watch(lease: string): Promise<OrchestrationSnapshot>;
+  /** False when the lease had lapsed, so the caller watches again. */
+  renew(lease: string): Promise<boolean>;
+  unwatch(lease: string): Promise<void>;
+  taskGit(projectPath: string, taskNumber: number): Promise<OrchTaskGit | null>;
+  onPatch(callback: (patch: OrchestrationPatch) => void): () => void;
+  onMessage(callback: (message: OrchestrationMessage) => void): () => void;
+}
+
 export interface AutomationsAPI {
   list(): Promise<AutomationSummary[]>;
   get(folder: string): Promise<AutomationView>;
@@ -784,6 +800,7 @@ export interface ElectronAPI {
   pty: PtyAPI;
   chat: ChatAPI;
   automations: AutomationsAPI;
+  orchestration: OrchestrationAPI;
   homeChat: HomeChatAPI;
   trash: TrashAPI;
   worktree: WorktreeAPI;
@@ -1237,10 +1254,10 @@ export interface PlanAPI {
  * A terminal's panel kind is `'plan'` internally; the CLI surfaces it as
  * `'markdown'` to match the UI's "Markdown File" tab.
  */
-export type CliPanelKind = 'markdown' | 'browser' | 'runner';
+export type CliPanelKind = 'markdown' | 'browser' | 'runner' | 'overview';
 
 /** What `panel list` and `panel read` call a panel: a runner is a script or a shell, as `panel open` names them. */
-export type CliPanelShownKind = 'markdown' | 'browser' | 'script' | 'shell';
+export type CliPanelShownKind = 'markdown' | 'browser' | 'script' | 'shell' | 'overview';
 
 /** A single panel as reported back to the CLI. */
 export interface CliPanelInfo {

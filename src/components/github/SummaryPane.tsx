@@ -11,6 +11,7 @@ import { RiskSection } from './RiskSection';
 import { TimelineEntries } from '../issues/TimelineEntries';
 import { checkOutcome } from './prFormat';
 import { creatingKey, usePanelStore } from '../../stores/panelStore';
+import { DiffCounts } from '../ui/DiffCounts';
 
 interface SummaryPaneProps {
   projectPath: string;
@@ -63,10 +64,7 @@ export function SummaryPane({
           <span className="font-mono text-[13px] text-text-primary">{detail.headRefName}</span>
           <Icon name="caret-right" className="w-3 h-3 text-text-tertiary" />
           <span className="font-mono text-[13px] text-text-primary">{detail.baseRefName}</span>
-          <span className="font-mono text-[13px] tabular-nums ml-1">
-            <span className="text-diff-added">+{detail.additions}</span>{' '}
-            <span className="text-diff-removed">-{detail.deletions}</span>
-          </span>
+          <DiffCounts additions={detail.additions} deletions={detail.deletions} className="text-[13px] ml-1" />
         </Fact>
 
         <TaskFact

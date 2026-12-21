@@ -75,13 +75,13 @@ Brings the prototype into the app as the **Overview** panel.
 **Opening the thing behind a node.** The hover card has an Open action, which goes there through the existing
 `navigation.ts` helpers:
 
-| Node | Open goes to |
-|---|---|
-| Task | `activateTask` / `openTaskChat` |
-| Project chat | `openProjectChat` |
-| Main chat | Chat |
-| Automation | Its page |
-| PR | The PR panel |
+| Node         | Open goes to                    |
+| ------------ | ------------------------------- |
+| Task         | `activateTask` / `openTaskChat` |
+| Project chat | `openProjectChat`               |
+| Main chat    | Chat                            |
+| Automation   | Its page                        |
+| PR           | The PR panel                    |
 
 That needs the card to take the pointer:
 
@@ -98,7 +98,7 @@ A panel is anything from a split as narrow as 15% of the card up to full width (
   - the last column's room;
   - tray widths and their columns of names;
   - the condensing threshold, which is 75% of the panel's height.
-- **Narrow panels.** Below a minimum width, about four columns at 140 px, the graph stops squeezing and scrolls
+- **Narrow panels.** Below a minimum width, four columns at 160 px each (about 790 px with margins), the graph stops squeezing and scrolls
   sideways. Text fades where it runs out of room, so a narrow panel still reads.
 - **Scrolling.** The panel scrolls both ways inside its own box. The show-everything/condense control stays
   pinned top-left over the scroll.
@@ -106,6 +106,8 @@ A panel is anything from a split as narrow as 15% of the card up to full width (
   - They are portalled to the document and kept inside the window, not the panel. A card may overhang the
     panel's edge, because a narrow split would otherwise cut it off.
   - They are anchored to the node: below it and its words, or above when there is no room below.
+- **Opening one.** `ouijit panel open overview` needs no approval, from a sandbox either: like a markdown
+  panel it only shows, and nothing in it is readable back through the CLI.
 - **Resizing.** A split drag or a full-width toggle resizes continuously. Layout is throttled to one pass per
   animation frame while that happens, and nodes ease to their new places as they do on any change.
 
@@ -132,6 +134,7 @@ A panel is anything from a split as narrow as 15% of the card up to full width (
   - which trays are opened to their whole list.
 
   None of these are saved, and Show everything clears that panel's own.
+
 - **Drawing:**
   - One shared `requestAnimationFrame` ticker draws every showing panel in the same frame. It runs only while
     something on a showing panel moves.
@@ -143,8 +146,9 @@ A panel is anything from a split as narrow as 15% of the card up to full width (
 - **Leases from the renderer.**
   - The renderer holds one lease per showing Overview panel: `orchestration:watch(leaseId)` and
     `orchestration:unwatch(leaseId)`, with the lease id taken from the panel id.
-  - ouid counts distinct leases per client connection.
-  - When a connection closes, its leases go with it. So a crashed or reloaded window cannot leave ouid
+  - ouid drops a lease not renewed within 30 s. ouid's calls carry no client identity, so expiry rather than
+    the closing connection is what ends a lease whose holder went away.
+  - So a crashed or reloaded window cannot leave ouid
     watching.
   - On `onResync` (ouid restarted), the renderer takes its leases out again.
 - **What a watched ouid does.** While any lease is held it:
@@ -154,8 +158,9 @@ A panel is anything from a split as narrow as 15% of the card up to full width (
 
   That last lease is one per machine connection, however many panels are open. It is taken when the Mac's
   count goes from 0 to 1 and released when it goes back to 0.
-- **Remote machines count the same way.** The Mac's connection is just a client with one lease. The lease goes
-  when that connection closes, so a Mac that goes away cannot leave a machine polling GitHub.
+
+- **Remote machines count the same way.** The Mac holds one lease there and renews it. A Mac that goes away
+  stops renewing, so it cannot leave a machine polling GitHub.
 - **When the last lease goes**, after a 10 s grace period so a tab switch does not churn:
   - ouid stops pushing;
   - the GitHub poll stops, unless an automation still listens;
@@ -192,17 +197,17 @@ interface OrchChat {
 
 Where each part comes from, in each machine's ouid. None of it polls the CLI.
 
-| Piece | Source |
-|---|---|
-| Chats and their status | `chatHost.list()` for the starting set. After that, `chatHost`'s own session patches (`status`, `background`). Working means `stillWorking()`. Needs you means `status === 'awaiting'`. |
-| Agent terminals and their status | `ptyManager.getActiveSessions()` plus `hookStatusMap`, updated by `recordHookStatus`. |
-| Step text and subagents | `chatHost` node events, subscribed in-process: the last top-level `tool_call` title, and `SubagentNode` with `status: running`. Nothing is stored. |
-| Context | `info.usage`, the same numbers `ContextUsage` shows. |
-| Follows | `getChatRepo().allFollowing()`, read again whenever `follow()`/`announce()` runs. This covers automation subjects, which `homeChat:changed`'s `following` map leaves out. |
-| Tasks | The tasks DB: every project's tasks in progress or in review, read again on `taskEvents`, which is the source of `task:status` and the `cli:task-*` pushes. |
-| Automations | The automations service's `list` (state, next, last, needsYou, failingUnseen), read again on `onAutomationsChanged`. Run sessions map to their automation through `automationRepo.runBySession`. |
-| PRs | The PR cache, below. |
-| Projects | The projects ouid already lists, with the icon fields `ProjectAvatar` takes. |
+| Piece                            | Source                                                                                                                                                                                           |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Chats and their status           | `chatHost.list()` for the starting set. After that, `chatHost`'s own session patches (`status`, `background`). Working means `stillWorking()`. Needs you means `status === 'awaiting'`.          |
+| Agent terminals and their status | `ptyManager.getActiveSessions()` plus `hookStatusMap`, updated by `recordHookStatus`.                                                                                                            |
+| Step text and subagents          | `chatHost` node events, subscribed in-process: the last top-level `tool_call` title, and `SubagentNode` with `status: running`. Nothing is stored.                                               |
+| Context                          | `info.usage`, the same numbers `ContextUsage` shows.                                                                                                                                             |
+| Follows                          | `getChatRepo().allFollowing()`, read again whenever `follow()`/`announce()` runs. This covers automation subjects, which `homeChat:changed`'s `following` map leaves out.                        |
+| Tasks                            | The tasks DB: every project's tasks in progress or in review, read again on `taskEvents`, which is the source of `task:status` and the `cli:task-*` pushes.                                      |
+| Automations                      | The automations service's `list` (state, next, last, needsYou, failingUnseen), read again on `onAutomationsChanged`. Run sessions map to their automation through `automationRepo.runBySession`. |
+| PRs                              | The PR cache, below.                                                                                                                                                                             |
+| Projects                         | The projects ouid already lists, with the icon fields `ProjectAvatar` takes.                                                                                                                     |
 
 **Pushes**
 
@@ -221,7 +226,6 @@ summaries away after diffing them. The changes:
   - additions, deletions and files;
   - checks state and review decision;
   - head and base ref, and merge queue.
-- Add `headRefOid` to `prSummaryFields`. That is a query change, not a new call.
 - Stacks are derived: a PR whose `baseRefName` is another PR's `headRefName`. `parentTaskNumber` stands in where
   one side has no PR.
 - There is one `gh` call per project per minute, capped at 50 PRs. No call is made per PR.
@@ -251,22 +255,22 @@ Decided: fully live in the first version, built as per-machine parts.
 - **A test harness exists.** `src/__tests__/integration/ouid/machines.test.ts` runs a second ouid behind a
   stand-in `ssh`.
 
-| Piece | Size |
-|---|---|
-| **Per-machine parts merged on the Mac.** It holds a lease on each machine that has the model, takes its snapshot, and feeds its patches into that machine's part. Follows recorded on the Mac join Mac chats to nodes on other machines. | ~150 lines |
-| **Patches instead of whole snapshots.** `toLocal` deep-copies every relayed value. Patches are used everywhere, the Mac's own part included. | ~100 lines |
-| **Leases tied to the connection.** See "Watching". | ~20 lines |
-| **Packets from the Mac to a machine.** The forwarded call carries no sender, so the Mac's `runApi` forwarding branch emits the packet, and the remote leaves out its own for forwarded calls. | ~25 lines |
-| **Machine-qualified automation ids.** In the model, `automation:<host>:<slug>` for other machines. The Mac's own keep their plain key, so today's follows still match. | ~20 lines |
-| **Disconnect and reconnect.** The part goes `unreachable`, its nodes stay put, their status words read "Not reachable", and no packets are drawn. On reconnect the Mac takes a lease again and the fresh snapshot replaces the part. A restarted remote ouid is covered by the same re-watch. | ~40 lines |
-| **A machine on an older release.** The hello shows it has no model. It is drawn as one row under its name: "On an older Ouijit. Update it to see its work." | ~20 lines |
-| **Tests.** Two ouids through the existing harness: a remote chat working, its subagent, a follow on each side, a send each way, disconnect and reconnect. A second test covers an older machine showing as needing an update. | ~1 day |
+| Piece                                                                                                                                                                                                                                                                                         | Size       |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| **Per-machine parts merged on the Mac.** It holds a lease on each machine that has the model, takes its snapshot, and feeds its patches into that machine's part. Follows recorded on the Mac join Mac chats to nodes on other machines.                                                      | ~150 lines |
+| **Patches instead of whole snapshots.** `toLocal` deep-copies every relayed value. Patches are used everywhere, the Mac's own part included.                                                                                                                                                  | ~100 lines |
+| **Leases that lapse unless renewed.** See "Watching".                                                                                                                                                                                                                                         | ~20 lines  |
+| **Packets from the Mac to a machine.** The forwarded call carries no sender, so the Mac's `runApi` forwarding branch emits the packet, and the remote leaves out its own for forwarded calls.                                                                                                 | ~25 lines  |
+| **Machine-qualified automation ids.** In the model, `automation:<host>:<slug>` for other machines. The Mac's own keep their plain key, so today's follows still match.                                                                                                                        | ~20 lines  |
+| **Disconnect and reconnect.** The part goes `unreachable`, its nodes stay put, their status words read "Not reachable", and no packets are drawn. On reconnect the Mac takes a lease again and the fresh snapshot replaces the part. A restarted remote ouid is covered by the same re-watch. | ~40 lines  |
+| **A machine on an older release.** The hello shows it has no model. It is drawn as one row under its name: "On an older Ouijit. Update it to see its work."                                                                                                                                   | ~20 lines  |
+| **Tests.** Two ouids through the existing harness: a remote chat working, its subagent, a follow on each side, a send each way, disconnect and reconnect. A second test covers an older machine showing as needing an update.                                                                 | ~1 day     |
 
 **About 375 lines and 2.5 days.**
 
 **What is permanent and what is relay**
 
-- Permanent: the per-host parts, the patches and the per-connection leases. None is ugly; the Mac is just the
+- Permanent: the per-host parts, the patches and the renewed leases. None is ugly; the Mac is just the
   first part.
 - The one awkward seam is the automation key. Follows still use `automation:<slug>`, so the model translates at
   the boundary until the cross-machine reporting gap is fixed.
@@ -286,14 +290,14 @@ A packet is one event, `orchestration:message { id, from, to, at }`. It is pushe
 
 **Where packets come from.** One hook point: `chatHost.prompt`, on whichever machine the message lands.
 
-| Message | Sender |
-|---|---|
-| `chat send`, or `chat open --prompt` on an existing chat | The input carries `from`. |
-| A new chat opened with a prompt | The router passes the opener it already records with `chatHost.openedBy`. |
-| Wake deliveries | The mailbox delivers through `chatHost.prompt(id, { wake: true, ... })`. The subject being reported on goes from `mailbox.post` into that input as `wokenBy: subject`, and the packet runs from that subject's node back to its follower. |
-| Mac → another machine | Emitted on the Mac, as above. |
-| Another machine → a Mac follower | Lands in the Mac's mailbox, so it is the wake case. |
-| Messages the user types | No sender node, so not drawn. |
+| Message                                                  | Sender                                                                                                                                                                                                                                             |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chat send`, or `chat open --prompt` on an existing chat | The input carries `from`.                                                                                                                                                                                                                          |
+| A new chat opened with a prompt                          | The router passes the opener it already records with `chatHost.openedBy`.                                                                                                                                                                          |
+| Wake deliveries                                          | The mailbox delivers through `chatHost.prompt(id, { wake: true, ... })`. Each wake note carries the subject it reports on (`WakeNote.subject`, set where the follower is told), and the packet runs from that subject's node back to its follower. |
+| Mac → another machine                                    | Emitted on the Mac, as above.                                                                                                                                                                                                                      |
+| Another machine → a Mac follower                         | Lands in the Mac's mailbox, so it is the wake case.                                                                                                                                                                                                |
+| Messages the user types                                  | No sender node, so not drawn.                                                                                                                                                                                                                      |
 
 **When.** A packet is emitted when its message lands, not when it is posted. The mailbox holds a wake until the
 recipient is idle.
@@ -309,14 +313,14 @@ automation, folded to whatever holds it.
 
 **Files, in `src/components/orchestration/`**
 
-| File | What it holds |
-|---|---|
+| File                | What it holds                                                               |
+| ------------------- | --------------------------------------------------------------------------- |
 | `OverviewPanel.tsx` | The panel: its sizing, the showing check, its lease and its per-panel state |
-| `graph.ts` | Snapshot to tree: follows, groups and condensing. Pure. |
-| `layout.ts` | Tree and panel size to positions: columns by kind, packing, trays. Pure. |
-| `curve.ts` | The trunk-and-turn connector and `along()`. Pure. |
-| `draw.ts` | Canvas lines, packets, thinking marks, shimmer, and fade-out text |
-| `cards/` | One card per kind: task, PR, automation, chat, group, subagent |
+| `graph.ts`          | Snapshot to tree: follows, groups and condensing. Pure.                     |
+| `layout.ts`         | Tree and panel size to positions: columns by kind, packing, trays. Pure.    |
+| `curve.ts`          | The trunk-and-turn connector and `along()`. Pure.                           |
+| `draw.ts`           | Canvas lines, packets, thinking marks, shimmer, and fade-out text           |
+| `cards/`            | One card per kind: task, PR, automation, chat, group, subagent              |
 
 **Store.** `orchestrationStore` (zustand) holds the merged snapshot, packets in flight, and per-panel view state
 keyed by panel id.
@@ -383,12 +387,12 @@ keyed by panel id.
 
 All of it is one PR into `build-automations-686`, or whatever that has merged into by then.
 
-| # | Phase | Contents | Estimate |
-|---|---|---|---|
-| 1 | Model, leases and pushes (ouid, local) | `src/orchestration/`; leases per connection with the grace period; patches; `orchestration:message` with `from`/`wokenBy` through `chatHost.prompt` and the mailbox; contract and preload entries; integration tests. | ~3 days |
-| 2 | Other machines | Per-machine parts merged on the Mac; remote leases; the Mac-side packet for forwarded sends; qualified automation ids; unreachable and older rows; two-ouid tests. | ~2.5 days |
-| 3 | The Overview panel | The panel kind, its picker entry and `ouijit panel open overview` with docs; sizing, showing and per-panel state; graph, layout, trunk connectors, canvas, marks; working state, step text, shimmer and fade-out text; packets; folding, groups, condensing and its control; hover cards with Open; renderer tests; screenshots and a recording on `pr-assets`. | ~6 days |
-| 4 | PRs | The PR cache gated by leases; `headRefOid`; PR nodes, stack brackets and PR cards; the task card's git rows via `orchestration:task-git`. | ~2 days |
+| #   | Phase                                  | Contents                                                                                                                                                                                                                                                                                                                                                        | Estimate  |
+| --- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| 1   | Model, leases and pushes (ouid, local) | `src/orchestration/`; leases renewed or lapsing, with the grace period; patches; `orchestration:message` from `from` and each wake note's subject; contract and preload entries; integration tests.                                                                                                                                                             | ~3 days   |
+| 2   | Other machines                         | Per-machine parts merged on the Mac; remote leases; the Mac-side packet for forwarded sends; qualified automation ids; unreachable and older rows; two-ouid tests.                                                                                                                                                                                              | ~2.5 days |
+| 3   | The Overview panel                     | The panel kind, its picker entry and `ouijit panel open overview` with docs; sizing, showing and per-panel state; graph, layout, trunk connectors, canvas, marks; working state, step text, shimmer and fade-out text; packets; folding, groups, condensing and its control; hover cards with Open; renderer tests; screenshots and a recording on `pr-assets`. | ~6 days   |
+| 4   | PRs                                    | The PR cache gated by leases; PR nodes, stack brackets and PR cards; the task card's git rows via `orchestration:task-git`.                                                                                                                                                                                                                                     | ~2 days   |
 
 **Total: about 13.5 days.**
 
@@ -414,7 +418,7 @@ agent CLI faked at its boundary.
 - A turn ending wakes the follower and emits the reverse packet when it is delivered.
 - A task moving to Done leaves the snapshot. A task in review with nothing open is in it.
 - An automation run's session maps to its automation.
-- With no lease held, nothing is pushed and GitHub is not polled. A closed connection drops its leases.
+- With no lease held, nothing is pushed and GitHub is not polled. A lease not renewed lapses.
 
 **Two machines** (`src/__tests__/integration/ouid/`): as in "Other machines".
 

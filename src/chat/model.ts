@@ -81,6 +81,8 @@ export interface WakeNote {
   request?: WakeRequest;
   /** The ask whose outcome it tells; where that ask's node is in the transcript, the node shows it instead. */
   askId?: string;
+  /** What it is news of, as followed: a task's key, an automation's, or a chat's id. */
+  subject?: string;
 }
 
 export interface WakeRequest {

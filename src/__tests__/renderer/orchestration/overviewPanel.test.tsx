@@ -1,0 +1,159 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { OverviewPanel } from '../../../components/orchestration/OverviewPanel';
+import { useOrchestrationStore } from '../../../stores/orchestrationStore';
+import { useAppStore } from '../../../stores/appStore';
+import { busySnapshot, BUSY_PROJECTS } from '../../fixtures/orchestrationBusy';
+
+vi.mock('../../../components/terminal/terminalReact', () => ({
+  OuijitTerminal: class {},
+  resolveTerminalLabel: () => '',
+  refreshTerminalsGitStatus: vi.fn(),
+  refreshTerminalGitStatus: vi.fn(),
+  hydrateTerminalFont: vi.fn(),
+}));
+
+vi.mock('../../../components/terminal/terminalActions', () => ({
+  addProjectTerminal: vi.fn(),
+  reconnectOrphanedSessions: vi.fn(),
+}));
+
+const sightings = new Map<Element, IntersectionObserverCallback>();
+const QuietObserver = window.IntersectionObserver;
+
+function sight(panel: string, isIntersecting: boolean) {
+  const el = document.querySelector(`[data-overview-panel="${panel}"]`) as Element;
+  act(() =>
+    sightings.get(el)?.([{ target: el, isIntersecting } as IntersectionObserverEntry], {} as IntersectionObserver),
+  );
+}
+
+const orchestration = {
+  watch: vi.fn(async () => busySnapshot(Date.now())),
+  renew: vi.fn(async () => true),
+  unwatch: vi.fn(async () => undefined),
+  taskGit: vi.fn(async () => ({
+    branch: 'desktop-agent-apps-706',
+    base: 'main',
+    dirty: 2,
+    ahead: 20,
+    behind: 4,
+    lastSubject: 'Fix the flaky resume test',
+    lastAt: Date.now() - 3600e3,
+  })),
+  onPatch: vi.fn(() => () => undefined),
+  onMessage: vi.fn(() => () => undefined),
+};
+
+beforeEach(() => {
+  Object.assign(window.api, { orchestration });
+  window.IntersectionObserver = class {
+    constructor(private callback: IntersectionObserverCallback) {}
+    observe(el: Element) {
+      sightings.set(el, this.callback);
+    }
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver;
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1400);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(900);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  useAppStore.setState({ projects: BUSY_PROJECTS });
+  useOrchestrationStore.setState({ snapshot: null, packets: [], views: {} });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  window.IntersectionObserver = QuietObserver;
+  sightings.clear();
+});
+
+async function showing(...panels: string[]) {
+  render(
+    <>
+      {panels.map((id) => (
+        <div key={id} style={{ height: 900 }}>
+          <OverviewPanel panelId={id} />
+        </div>
+      ))}
+    </>,
+  );
+  for (const id of panels) sight(id, true);
+  await waitFor(() => expect(useOrchestrationStore.getState().snapshot).not.toBeNull());
+}
+
+const panel = (id: string) => within(document.querySelector(`[data-overview-panel="${id}"]`) as HTMLElement);
+const mark = (id: string, name: string) => panel(id).getAllByRole('button', { name: new RegExp(`^${name},`) })[0];
+
+describe('the Overview panel', () => {
+  test('draws every chat, task and automation from the snapshot, and two panels fold separately', async () => {
+    await showing('left', 'right');
+    for (const id of ['left', 'right']) {
+      for (const name of [
+        'Overview',
+        'Amulet',
+        'Nightly gate',
+        'Desktop agent apps',
+        'A user profile replaces the base profile',
+      ])
+        expect(mark(id, name)).toBeTruthy();
+    }
+    expect(mark('left', 'Amulet').getAttribute('aria-label')).not.toMatch(/folded in/);
+
+    fireEvent.click(mark('left', 'Amulet'));
+    await waitFor(() => expect(mark('left', 'Amulet').getAttribute('aria-label')).toMatch(/folded in/));
+    expect(mark('left', 'Amulet').getAttribute('aria-label')).toMatch(/\d+ working, 1 needs you, \d+ failing/);
+    expect(panel('left').queryByRole('button', { name: /^Desktop agent apps,/ })).toBeNull();
+    expect(mark('right', 'Amulet').getAttribute('aria-label')).not.toMatch(/folded in/);
+    expect(mark('right', 'Desktop agent apps')).toBeTruthy();
+
+    fireEvent.click(mark('left', 'Amulet'));
+    await waitFor(() => expect(mark('left', 'Desktop agent apps')).toBeTruthy());
+  });
+
+  test('holds a lease only while it shows, and gives it up when it is hidden', async () => {
+    await showing('only');
+    expect(orchestration.watch).toHaveBeenCalledWith('only');
+    expect(orchestration.unwatch).not.toHaveBeenCalled();
+    sight('only', false);
+    expect(orchestration.unwatch).toHaveBeenCalledWith('only');
+    orchestration.watch.mockClear();
+    sight('only', true);
+    expect(orchestration.watch).toHaveBeenCalledWith('only');
+  });
+
+  test("each kind's card waits for the pointer to rest, then offers Open", async () => {
+    await showing('cards');
+    const kinds: [string, RegExp][] = [
+      ['Desktop agent apps', /Amulet · In progress/],
+      ['A user profile replaces the base profile', /Open pull request/],
+      ['Nightly gate', /Automation in Amulet/],
+      ['Amulet', /Project chat in Amulet/],
+      ['Overview', /Main chat/],
+      ['Check nono release notes', /Subagent of Amulet/],
+      ['Tasks', /6 tasks in Ouijit/],
+    ];
+    for (const [name, what] of kinds) {
+      fireEvent.pointerMove(mark('cards', name));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(screen.queryByRole('dialog', { name })).toBeNull();
+      const card = await screen.findByRole('dialog', { name }, { timeout: 1500 });
+      expect(card.textContent).toMatch(what);
+      expect(within(card).getByRole('button', { name: 'Open' })).toBeTruthy();
+    }
+    await waitFor(() => expect(orchestration.taskGit).toHaveBeenCalledWith('/mock/amulet', 706));
+
+    fireEvent.pointerDown(mark('cards', 'Amulet'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('the condense control shows everything, then condenses again', async () => {
+    await showing('control');
+    const control = panel('control');
+    expect(control.getByText(/\d+ folded away/)).toBeTruthy();
+    fireEvent.click(control.getByRole('button', { name: 'Show everything' }));
+    await waitFor(() => expect(control.getByText('Everything shown')).toBeTruthy());
+    expect(mark('control', 'Offer to move the app to Applications')).toBeTruthy();
+    fireEvent.click(control.getByRole('button', { name: 'Condense' }));
+    await waitFor(() => expect(control.getByRole('button', { name: 'Show everything' })).toBeTruthy());
+  });
+});

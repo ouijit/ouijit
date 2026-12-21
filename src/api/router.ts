@@ -141,6 +141,7 @@ import {
   taskSubject,
   unfollow,
 } from '../chat/wake';
+import { sentElsewhere } from '../orchestration/service';
 import { addExistingProject, createAndRegisterProject } from '../services/projectRegistration';
 import { MAX_ICON_REQUEST_BYTES, clearProjectIcon, setProjectIcon } from '../projectIcons';
 import { tellAsker } from '../chat/decisions';
@@ -995,8 +996,8 @@ function draftInput(body: Record<string, unknown>): {
 // ── Panel route helpers ──────────────────────────────────────────────
 
 function parsePanelKind(segment: string): CliPanelKind {
-  if (segment === 'markdown' || segment === 'browser' || segment === 'runner') return segment;
-  throw new HttpError(404, `Unknown panel kind '${segment}' (expected 'markdown', 'browser' or 'runner')`);
+  if (segment === 'markdown' || segment === 'browser' || segment === 'runner' || segment === 'overview') return segment;
+  throw new HttpError(404, `Unknown panel kind '${segment}' (expected 'markdown', 'browser', 'runner' or 'overview')`);
 }
 
 /**
@@ -2636,6 +2637,7 @@ const routes: Route[] = [
       const ptyId = r.segments[1];
       const kind = parsePanelKind(r.segments[2]);
       if (kind === 'runner' && r.body.shell === true) return addShell(r, ptyId);
+      if (kind === 'overview') return runPanelOp(ptyId, 'add', kind);
       const value = panelValue(kind, r.body.path, r.body.url, r.body.script);
       if (r.auth.sandboxed) return addSandboxedPanel(r, ptyId, kind, value);
       return runPanelOp(ptyId, 'add', kind, value, kind === 'runner' ? await hostRunnerSandbox(r, ptyId) : undefined);
@@ -2874,7 +2876,12 @@ export async function runApi(
         query: [...call.query],
         ...(caller.sandboxed && { fromSandbox: { scope: caller.scope } }),
       });
-      if (answer.status === 200) await followWhatItSetGoing(call, caller, (answer.data as { data?: unknown }).data);
+      if (answer.status === 200) {
+        const data = (answer.data as { data?: unknown }).data;
+        await followWhatItSetGoing(call, caller, data);
+        const reached = messagedChat(call, data);
+        if (caller.ptyId && reached) sentElsewhere(caller.ptyId, reached);
+      }
       reply(answer.status, answer.data);
     } finally {
       unquiet?.();
@@ -3068,6 +3075,15 @@ async function followWhatItSetGoing(call: ApiCall, caller: SandboxCaller, result
   const id = opened || messaged;
   const subject = id ? await chatSubject(id).catch(() => null) : null;
   if (subject) follow(caller.ptyId, subject);
+}
+
+/** The chat a call sent a message to: one messaged, or one opened with a prompt. */
+function messagedChat(call: ApiCall, result: unknown): string | null {
+  const { method, segments, body } = call;
+  if (method !== 'POST' || segments[0] !== 'chats') return null;
+  if (segments.length === 3 && segments[2] === 'messages') return segments[1];
+  const prompted = segments.length === 1 && typeof body?.prompt === 'string' && body.prompt.trim();
+  return prompted ? ((result as { sessionId?: string } | null)?.sessionId ?? null) : null;
 }
 
 /**
