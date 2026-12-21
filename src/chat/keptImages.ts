@@ -20,7 +20,10 @@ function keep(file: string): string | null {
     const data = fs.readFileSync(file);
     const name = `${createHash('sha256').update(data).digest('hex')}${path.extname(file).toLowerCase()}`;
     const target = path.join(keptDir(), name);
-    if (!fs.existsSync(target)) {
+    if (fs.existsSync(target)) {
+      const now = new Date();
+      fs.utimesSync(target, now, now);
+    } else {
       fs.mkdirSync(keptDir(), { recursive: true, mode: 0o700 });
       fs.writeFileSync(`${target}.tmp`, data, { mode: 0o600 });
       fs.renameSync(`${target}.tmp`, target);
@@ -45,6 +48,26 @@ export function keepImages(text: string): Record<string, string> | undefined {
     }),
   );
   return Object.keys(kept).length ? kept : undefined;
+}
+
+/**
+ * A live chat's replies reach the database a moment after they keep a copy, so
+ * a copy kept again within the last minute may be shown by one it cannot see yet.
+ */
+const KEPT_UNSAVED_MS = 60_000;
+
+/** Removes copies no saved reply shows any more. */
+export function discardKeptImages(names: string[]): void {
+  for (const name of names) {
+    if (!KEPT_NAME.test(name)) continue;
+    const file = path.join(keptDir(), name);
+    try {
+      if (Date.now() - fs.statSync(file).mtimeMs < KEPT_UNSAVED_MS) continue;
+      fs.rmSync(file, { force: true });
+    } catch {
+      // Already gone.
+    }
+  }
 }
 
 export function readKeptImage(name: string): Promise<string | null> {
