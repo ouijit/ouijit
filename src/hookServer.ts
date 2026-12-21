@@ -137,8 +137,14 @@ export function startHookServer(port = 0): Promise<void> {
       });
     });
 
-    s.once('error', reject);
-    s.listen(port, '127.0.0.1', () => {
+    s.once('error', (error: NodeJS.ErrnoException) => {
+      // The port it had before a restart can have been taken by anything meanwhile.
+      if (error.code !== 'EADDRINUSE' || port === 0) return reject(error);
+      s.once('error', reject);
+      s.listen(0, '127.0.0.1');
+    });
+    s.listen(port, '127.0.0.1');
+    s.once('listening', () => {
       const addr = s.address();
       if (addr && typeof addr === 'object') {
         setApiPort(addr.port);
