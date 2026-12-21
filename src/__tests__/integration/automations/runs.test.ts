@@ -411,7 +411,7 @@ describe('a run with a command', () => {
 });
 
 describe('a run that fails', () => {
-  test('counts toward Degraded, and the third in a row pauses it as Failed; a trial changes neither, nor keeps its notes', async () => {
+  test('counts toward Degraded, and the third in a row pauses it as Failed, in Inbox until dismissed; a trial changes neither, nor keeps its notes', async () => {
     process.env.PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-no-agents-'));
     try {
       chatHost._setOptionsForTesting({ spawnProcess: undefined });
@@ -422,6 +422,23 @@ describe('a run that fails', () => {
         triggers: [{ kind: 'endpoint' }],
         instructions: 'Look at CI.',
       });
+      // A run an older build ended as needing you, left behind by an update, puts nothing in Inbox.
+      getAutomationRepo().addRun({
+        id: 'left-by-beta',
+        automation_id: def.id,
+        session_id: null,
+        trial: 0,
+        started_at: Date.now() - 60_000,
+        ended_at: Date.now(),
+        outcome: 'needs' as 'done',
+        summary: 'Needs a decision',
+        notes_before: '',
+        notes_after: null,
+        output: null,
+        exit_code: null,
+      });
+      expect(summarize(requireDefinition(def.id))).toMatchObject({ state: 'active', needsYou: false });
+
       const fail = async (key: string) => {
         deliver(def, { source: 'cli', key, words: 'CLI' });
         return until(latest(def.id), (run) => run?.wokeKey === key && run.outcome !== 'running');

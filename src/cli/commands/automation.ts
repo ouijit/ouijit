@@ -307,6 +307,11 @@ Examples:
   byId('run', 'Run it now; a paused one runs once and stays paused', (id, q) => post(route(id, `/run${q}`), {}));
   byId('pause', 'Pause it: no trigger wakes it until resumed', (id, q) => post(route(id, `/pause${q}`), {}));
   byId('resume', 'Resume it, clearing Failed and Degraded', (id, q) => post(route(id, `/resume${q}`), {}));
+  byId('dismiss', 'Clear an unseen Degraded or Failed from needsYou and Inbox', async (id, q) => {
+    const summary = await post<{ waitingOn: string | null }>(route(id, `/dismiss${q}`), {});
+    if (summary.waitingOn) process.stderr.write('A run is waiting on your answer; answering it clears needsYou.\n');
+    return summary;
+  });
   byId('delete', 'Delete it, its folder going to the Trash', (id, q) => del(route(id, q)));
 
   definitionOptions(
