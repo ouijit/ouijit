@@ -98,6 +98,13 @@ A panel is anything from a split as narrow as 15% of the card up to full width (
   - the last column's room;
   - tray widths and their columns of names;
   - the condensing threshold, which is 75% of the panel's height.
+- **Columns by depth.** Something nothing follows starts in the first column; anything else sits one column right
+  of what it hangs off. An automation shares its owner's column, and a group's rows share the group's. There are as
+  many columns as the longest chain.
+- **Long lines stay clear.** A line reaching past the next column, such as a pull request's line from a second task
+  further back, turns inside the first gap and runs level along its node's row. That node sits below everything
+  already in the columns it crosses and keeps its row clear in them, its own parent included. Packets follow the
+  same path.
 - **Columns sized to their content.** A column is as wide as its widest node's words (the name, and its second
   line up to 200 px), kept between 70 and 280 px, plus 112 px for its lines to fan in (none after the last). Too
   wide for the panel, every column scales down, to no less than 150 px (120 px for the last), and past that the
@@ -326,7 +333,7 @@ automation, folded to whatever holds it.
 | ------------------- | --------------------------------------------------------------------------- |
 | `OverviewPanel.tsx` | The panel: its sizing, the showing check, its lease and its per-panel state |
 | `graph.ts`          | Snapshot to tree: follows, groups and condensing. Pure.                     |
-| `layout.ts`         | Tree and panel size to positions: columns by kind, packing, trays. Pure.    |
+| `layout.ts`         | Tree and panel size to positions: columns by depth, packing, trays. Pure.   |
 | `curve.ts`          | The trunk-and-turn connector and `along()`. Pure.                           |
 | `draw.ts`           | Canvas lines, packets, thinking marks, shimmer, and fade-out text           |
 | `cards/`            | One card per kind: task, PR, automation, chat, group, subagent              |
@@ -415,8 +422,9 @@ fixture ported from `busy.js`. A few comprehensive tests, each walking one behav
   leaves the group alone.
 - Condensing never folds anything that needs the user or is failing, and it folds quiet things first, against
   the panel's height.
-- Columns go by kind, with PRs and subagents right of their owner. A narrow panel scrolls rather than squeezing
-  below the minimum.
+- Columns go by depth: an unfollowed project chat starts the first column and moves right once a main chat
+  follows it. A narrow panel scrolls rather than squeezing below the minimum.
+- A line reaching past the next column runs level along its own row, which nothing in between takes.
 - Stacked PRs are paired.
 - A packet resolves through folds and groups to the node drawn, and its position runs trunk then turn.
 

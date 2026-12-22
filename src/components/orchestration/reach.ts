@@ -15,6 +15,7 @@ export function reach(
   y0: number,
   y1: number,
   edge: number,
+  columns: readonly number[] = [],
 ): number {
   let limit = edge;
   const hit = (v: number) => {
@@ -44,7 +45,7 @@ export function reach(
     for (const src of from) {
       if (!src || src.kind === 'you' || src.kind === 'group' || src === n) continue;
       const a = place.get(src.id);
-      if (a && spans(a.y, b.y)) cross(curve(a, b, radius(src) + 5, radius(m) + 5));
+      if (a && spans(a.y, b.y)) cross(curve(a, b, radius(src) + 5, radius(m) + 5, columns));
     }
   }
   return Math.max(60, limit - x - 6);

@@ -292,14 +292,26 @@ function drawPackets(ctx: CanvasRenderingContext2D, f: Frame): boolean {
       packetAlong(
         ctx,
         f,
-        curve(f.place.get(par.id) as Point, f.place.get(child.id) as Point, radius(par) + 5, radius(child) + 5),
+        curve(
+          f.place.get(par.id) as Point,
+          f.place.get(child.id) as Point,
+          radius(par) + 5,
+          radius(child) + 5,
+          f.layout.columns,
+        ),
         e,
         down,
       );
       continue;
     }
     const forward = a.x <= b.x;
-    const q = curve(forward ? a : b, forward ? b : a, radius(forward ? from : to) + 5, radius(forward ? to : from) + 5);
+    const q = curve(
+      forward ? a : b,
+      forward ? b : a,
+      radius(forward ? from : to) + 5,
+      radius(forward ? to : from) + 5,
+      f.layout.columns,
+    );
     const life = age / PACKET_LIFE;
     ctx.strokeStyle = f.colors.edge;
     ctx.lineWidth = 1.5;
@@ -325,7 +337,7 @@ function connectors(f: Frame, sink: (q: Curve, ink: Ink) => void): void {
     const parent = n.parent ? f.tree.nodes.get(n.parent) : undefined;
     const a = parent && parent.kind !== 'you' && parent.kind !== 'group' ? f.place.get(parent.id) : undefined;
     if (parent && a) {
-      const q = curve(a, b, radius(parent) + 5, radius(n) + 5);
+      const q = curve(a, b, radius(parent) + 5, radius(n) + 5, f.layout.columns);
       // The trunk is shared with the task's solid lines, so a dashed one draws only its own turn.
       if (n.dashed && !n.working) sink({ ...q, from: null }, 'dashed');
       else sink(q, n.working ? 'working' : 'plain');
@@ -333,7 +345,7 @@ function connectors(f: Frame, sink: (q: Curve, ink: Ink) => void): void {
     for (const id of n.also ?? []) {
       const other = resolve(f.tree, id);
       const o = other && other.id !== parent?.id ? f.place.get(other.id) : undefined;
-      if (other && o) sink(curve(o, b, radius(other) + 5, radius(n) + 5), 'plain');
+      if (other && o) sink(curve(o, b, radius(other) + 5, radius(n) + 5, f.layout.columns), 'plain');
     }
   }
 }
@@ -452,7 +464,10 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
 
   if (n.children.length > 0 && n.kind !== 'group') {
     const left = p.x - r;
-    const room = Math.min(520, reach(f.tree, f.place, n, left, p.y - r - 30, p.y - r - 2, edgeOf(layout)));
+    const room = Math.min(
+      520,
+      reach(f.tree, f.place, n, left, p.y - r - 30, p.y - r - 2, edgeOf(layout), layout.columns),
+    );
     ctx.font = font(f, 600, 13);
     const name = fit(ctx, n.label, room);
     const nameW = widthOf(ctx, name);
@@ -498,7 +513,7 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
     const left = p.x + r + 12;
     const room = tray
       ? tray.width - 60
-      : Math.min(560, reach(f.tree, f.place, n, left, p.y - 16, p.y + 16, edgeOf(layout)));
+      : Math.min(560, reach(f.tree, f.place, n, left, p.y - 16, p.y + 16, edgeOf(layout), layout.columns));
     const segs: ['busy' | 'all' | 'needs' | 'bad', string][] = [];
     if (n.folded) {
       const count = (fn: (g: GNode) => boolean) => n.items.filter(fn).length;

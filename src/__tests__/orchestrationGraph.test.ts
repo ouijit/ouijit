@@ -4,6 +4,7 @@ import {
   buildTree,
   hierarchy,
   resolve,
+  ROW_H,
   type GNode,
   type Tree,
   type ViewState,
@@ -13,7 +14,7 @@ import { along, curve } from '../components/orchestration/curve';
 import { groupRoute } from '../components/orchestration/draw';
 import { reach } from '../components/orchestration/reach';
 import { emptyPart } from '../orchestration/patch';
-import type { OrchPr, OrchTask, OrchestrationSnapshot } from '../orchestration/types';
+import type { OrchChat, OrchPr, OrchTask, OrchestrationSnapshot } from '../orchestration/types';
 
 const NOW = Date.UTC(2026, 11, 20, 12);
 const names = (path: string) => BUSY_PROJECTS.find((p) => p.path === path)?.name ?? 'Project';
@@ -105,7 +106,131 @@ describe('the Overview graph', () => {
     expect(byLabel(chosen, 'Amulet').items.some((g) => g.needs)).toBe(true);
   });
 
-  test('columns go by kind with pull requests and subagents right of their owner; a narrow panel scrolls', () => {
+  test('columns go by depth: an unfollowed project chat starts the first, and moves right once a main chat follows it', () => {
+    const project = '/mock/depth';
+    const part = emptyPart('local', 'This Mac');
+    const chat = (id: string, role: OrchChat['role'], projectPath: string | null): OrchChat => ({
+      id,
+      kind: 'chat',
+      role,
+      label: id,
+      projectPath,
+      taskNumber: null,
+      automation: null,
+      agent: 'claude',
+      mode: null,
+      sandboxed: false,
+      status: 'idle',
+      step: null,
+      subagents: [],
+      background: [],
+      context: null,
+      activeAt: null,
+    });
+    part.chats = [chat('main', 'home', null), chat('board', 'card', project)];
+    part.tasks = [1, 2].map((number) => ({
+      key: `${project}#${number}`,
+      projectPath: project,
+      number,
+      name: `Task ${number}`,
+      status: 'in_progress',
+      branch: null,
+      mergeTarget: null,
+      parentNumber: null,
+      pr: null,
+      issue: null,
+    }));
+    part.follows = [1, 2].map((n) => ({ chat: 'board', subject: `${project}#${n}` }));
+    const columns = () => {
+      const t = hierarchy({ parts: [part] }, NOW);
+      const L = layout(t, 1400, 900, new Set(), measure);
+      return ['main', 'board', `task:${project}#1`, `task:${project}#2`].map((id) => L.col.get(id));
+    };
+
+    expect(columns()).toEqual([1, 1, 2, 2]);
+    part.follows.push({ chat: 'main', subject: 'board' });
+    expect(columns()).toEqual([1, 2, 3, 3]);
+  });
+
+  test('a line reaching past the next column runs level along its own row, which nothing in between takes', () => {
+    const project = '/mock/long';
+    const part = emptyPart('local', 'This Mac');
+    const main = (id: string): OrchChat => ({
+      id,
+      kind: 'chat',
+      role: 'home',
+      label: id,
+      projectPath: null,
+      taskNumber: null,
+      automation: null,
+      agent: 'claude',
+      mode: null,
+      sandboxed: false,
+      status: 'idle',
+      step: null,
+      subagents: [],
+      background: [],
+      context: null,
+      activeAt: null,
+    });
+    const task = (number: number, pr: number | null): OrchTask => ({
+      key: `${project}#${number}`,
+      projectPath: project,
+      number,
+      name: `Task ${number}`,
+      status: 'in_progress',
+      branch: null,
+      mergeTarget: null,
+      parentNumber: null,
+      pr,
+      issue: null,
+    });
+    part.chats = [main('first'), main('later')];
+    part.tasks = [task(1, 9), task(2, null), task(3, null), task(4, 9), task(5, null)];
+    part.prs = [
+      {
+        key: `${project}#pr9`,
+        projectPath: project,
+        number: 9,
+        title: 'Shared',
+        state: 'open',
+        isDraft: false,
+        head: 'shared',
+        base: 'main',
+        additions: 1,
+        deletions: 1,
+        files: 1,
+        checks: 'none',
+        review: null,
+        url: '',
+      },
+    ];
+    // Task 4 follows nothing, so it starts the first column and its line to the pull request crosses the second.
+    part.follows = [
+      ...[1, 2, 3].map((n) => ({ chat: 'first', subject: `${project}#${n}` })),
+      { chat: 'later', subject: `${project}#5` },
+    ];
+    const t = hierarchy({ parts: [part] }, NOW);
+    const L = layout(t, 1400, 900, new Set(), measure);
+    const pr = t.nodes.get(`pr:${project}#pr9`) as GNode;
+    const loose = `task:${project}#4`;
+    expect(pr.also).toEqual([loose]);
+    expect([L.col.get(loose), L.col.get(pr.id)]).toEqual([1, 3]);
+
+    const p = L.spots.get(pr.id) as { x: number; y: number };
+    const middle = [...L.col].filter(([, c]) => c === 2).map(([id]) => L.spots.get(id) as { x: number; y: number });
+    expect(middle).toHaveLength(4);
+    for (const m of middle) expect(Math.abs(m.y - p.y)).toBeGreaterThanOrEqual(ROW_H);
+
+    const q = curve(L.spots.get(loose) as { x: number; y: number }, p, 18, 18, L.columns);
+    expect(q.to).toBe(p.x - 18);
+    for (let u = 0; u <= 1; u += 0.01) {
+      const [x, y] = along(q, u);
+      if (x >= L.columns[2] - 18) expect(y).toBeCloseTo(p.y);
+    }
+  });
+
+  test('pull requests and subagents sit right of their owner; a narrow panel scrolls', () => {
     const t = tree(busySnapshot(NOW));
     const L = layout(t, 1400, 900, new Set(), measure);
     const col = (label: string) => L.col.get(byLabel(t, label).id);

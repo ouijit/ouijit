@@ -1,4 +1,4 @@
-import { columnOf, ROW_H, type GNode, type Tree } from './graph';
+import { columnOf, resolve, ROW_H, type GNode, type Tree } from './graph';
 import type { Point } from './curve';
 
 export const PAD = 16;
@@ -25,7 +25,7 @@ export interface Layout {
   col: Map<string, number>;
   trays: Map<string, Tray>;
   maxDepth: number;
-  /** Each column's x, by column number from 1, before the panel's padding. */
+  /** Each column's x, by column number from 1. */
   columns: number[];
   /** The widest column, fan included. */
   widest: number;
@@ -94,10 +94,12 @@ export function layout(
     .map((x) => x[0]);
   const floor: number[] = [];
   const height = (n: GNode) => trays.get(n.id)?.height ?? 0;
+  const crosses = new Map<string, number[]>();
   const take = (n: GNode, y: number) => {
     spot.set(n.id, y);
     const c = colOf(n);
     floor[c] = Math.max(floor[c] ?? -Infinity, y + height(n));
+    for (const j of crosses.get(n.id) ?? []) floor[j] = Math.max(floor[j] ?? -Infinity, y);
   };
   for (const n of t.nodes.values()) {
     if (!n.tray) continue;
@@ -128,10 +130,19 @@ export function layout(
     const same = n.children.filter((k) => colOf(k) <= c);
     const mine: string[] = [];
     for (const k of right) mine.push(...placeAll(k));
-    const least = next(c) + (right.length && floor[c] != null ? 30 : 0);
+    // A line from further back than the last column runs level through the columns between, so the node sits below
+    // what they hold and keeps that row clear in them.
+    const between = new Set<number>();
+    for (const src of [n.parent, ...(n.also ?? [])].map((id) => id && resolve(t, id))) {
+      if (src && src.kind !== 'you') for (let j = colOf(src) + 1; j < c; j++) between.add(j);
+    }
+    let least = next(c) + (right.length && floor[c] != null ? 30 : 0);
+    for (const j of between) least = Math.max(least, next(j));
+    crosses.set(n.id, [...between]);
     let y = least;
-    if (right.length) {
-      const mid = right.reduce((s, k) => s + (spot.get(k.id) ?? 0), 0) / right.length;
+    const level = right.filter((k) => !crosses.get(k.id)?.includes(c));
+    if (level.length) {
+      const mid = level.reduce((s, k) => s + (spot.get(k.id) ?? 0), 0) / level.length;
       if (mid >= least) y = mid;
       else for (const id of mine) take(t.nodes.get(id) as GNode, (spot.get(id) ?? 0) + (least - mid));
     }
@@ -184,7 +195,7 @@ export function layout(
     col,
     trays,
     maxDepth: deepest,
-    columns: xs,
+    columns: xs.map((x, c) => (c ? PAD + x : 0)),
     widest: Math.max(...width),
     inner: W,
     width: W + 2 * PAD,

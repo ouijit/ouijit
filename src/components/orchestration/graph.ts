@@ -459,16 +459,11 @@ const quiet = (n: GNode) =>
 export function columnOf(t: Tree, n: GNode, memo = new Map<string, number>()): number {
   const known = memo.get(n.id);
   if (known != null) return known;
+  const parent = n.parent ? t.nodes.get(n.parent) : undefined;
   let col: number;
   if (n.kind === 'you') col = 0;
-  else if (n.kind === 'main' || n.kind === 'machine') col = 1;
-  else if (n.kind === 'auto') col = n.projectPath ? 2 : 1;
-  else if (n.kind === 'project') col = 2;
-  else if (n.kind === 'task' || (n.kind === 'group' && n.as === 'task')) col = 3;
-  else {
-    const parent = t.nodes.get(n.parent ?? '') ?? t.root;
-    col = columnOf(t, parent, memo) + (parent.kind === 'group' ? 0 : 1);
-  }
+  else if (!parent || parent.kind === 'you') col = 1;
+  else col = columnOf(t, parent, memo) + (n.kind === 'auto' || parent.kind === 'group' ? 0 : 1);
   memo.set(n.id, col);
   return col;
 }
