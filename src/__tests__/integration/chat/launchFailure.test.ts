@@ -65,6 +65,11 @@ describe('a chat whose launch fails', () => {
     const launcher = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-launcher-')), 'launch');
     fs.writeFileSync(launcher, '#!/bin/sh\necho "launch: rule mcp-proxy is not valid" >&2\nexit 1\n', { mode: 0o755 });
     await setCustomSandboxConfig(dir, { command: launcher });
+    // What it says is read after it has exited, as can happen with any launcher.
+    const late = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-chat-')));
+    const lateLauncher = path.join(path.dirname(launcher), 'late');
+    fs.writeFileSync(lateLauncher, '#!/bin/sh\n(sleep 0.2; echo "launch: said late" >&2) &\nexit 1\n', { mode: 0o755 });
+    await setCustomSandboxConfig(late, { command: lateLauncher });
     const unset = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-chat-')));
     const host = new ChatHost();
 
@@ -79,6 +84,14 @@ describe('a chat whose launch fails', () => {
         sandbox: sandbox(dir),
       });
       await host.start({
+        id: 'late',
+        agent: 'claude',
+        projectPath: late,
+        cwd: late,
+        taskId: null,
+        sandbox: sandbox(late),
+      });
+      await host.start({
         id: 'unset',
         agent: 'claude',
         projectPath: unset,
@@ -90,6 +103,8 @@ describe('a chat whose launch fails', () => {
       const refused = await settled(host, 'refused');
       expect(refused.info.status).toBe('error');
       expect(refused.info.statusDetail).toMatch(/exited with code 1\nlaunch: rule mcp-proxy is not valid$/);
+
+      expect((await settled(host, 'late')).info.statusDetail).toMatch(/exited with code 1\nlaunch: said late$/);
 
       const notSet = await settled(host, 'unset');
       expect(notSet.info.status).toBe('error');
@@ -109,6 +124,7 @@ describe('a chat whose launch fails', () => {
       });
     } finally {
       await host.stop('refused');
+      await host.stop('late');
       await host.stop('unset');
       await host.stop('logged-out');
     }

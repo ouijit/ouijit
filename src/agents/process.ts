@@ -192,11 +192,25 @@ export function deferredProcess(spawning: Promise<AgentProcess>): AgentProcess {
       proc.stdout.pipe(stdout);
       proc.stderr?.pipe(stderr);
       proc.on('error', (error) => events.emit('error', error));
+      // A child's 'exit' can come before what it wrote last has been read; the streams end once it has.
+      const read = Promise.all(
+        [proc.stdout, proc.stderr].map(
+          (stream) =>
+            stream &&
+            !stream.readableEnded &&
+            new Promise((resolve) => stream.once('end', resolve).once('close', resolve)),
+        ),
+      );
       proc.once('exit', (code, signal) => {
-        exitCode = code ?? (signal ? 1 : 0);
-        stdout.end();
-        stderr.end();
-        events.emit('exit', code, signal);
+        let timer: NodeJS.Timeout | undefined;
+        // Bounded, as a process it started can hold its streams open after it has gone.
+        void Promise.race([read, new Promise((resolve) => (timer = setTimeout(resolve, 500)))]).then(() => {
+          clearTimeout(timer);
+          exitCode = code ?? (signal ? 1 : 0);
+          if (!stdout.writableEnded) stdout.end();
+          if (!stderr.writableEnded) stderr.end();
+          events.emit('exit', code, signal);
+        });
       });
       if (queuedSignal) proc.kill(queuedSignal);
     },
