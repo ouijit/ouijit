@@ -2,7 +2,7 @@ import { iconMap } from '../../utils/icons';
 import { readToken } from '../../theme/themeManager';
 import { along, curve, curveLength, trace, type Curve, type Point } from './curve';
 import { radius, reach } from './reach';
-import { resolve, waiting, type GNode, type Tree } from './graph';
+import { resolve, waiting, wordsAbove, type GNode, type Tree } from './graph';
 import { PAD, type BigTray, type Layout, type Tray } from './layout';
 import { PACKET_LIFE, type Packet } from '../../stores/orchestrationStore';
 
@@ -622,7 +622,7 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
   ctx.textAlign = 'left';
   let box: Omit<Hit, 'node'> | null = null;
 
-  if (n.children.length > 0 && n.kind !== 'group') {
+  if (wordsAbove(n)) {
     const left = p.x - r;
     const room = Math.min(
       520,

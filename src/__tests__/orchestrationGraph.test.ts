@@ -473,6 +473,55 @@ describe('the Overview graph', () => {
     }
   });
 
+  test('a node with its words above it clears the row above, even when all it holds is in its own column', () => {
+    const project = '/mock/meza';
+    const part = emptyPart('local', 'This Mac');
+    const chat = (id: string, status: OrchChat['status']): OrchChat => ({
+      id,
+      kind: 'chat',
+      role: 'card',
+      label: id,
+      projectPath: project,
+      taskNumber: null,
+      automation: null,
+      agent: 'claude',
+      mode: null,
+      sandboxed: false,
+      status,
+      step: status === 'working' ? 'Review the open pull requests' : null,
+      subagents: [],
+      background: [],
+      context: null,
+      activeAt: NOW - 86_400_000,
+    });
+    part.chats = [chat('meza infra', 'idle'), chat('meza PRs', 'working')];
+    part.automations = [
+      {
+        key: 'automation:sentinel',
+        id: 'sentinel',
+        name: 'PR sentinel',
+        projectPath: project,
+        folder: '/automations/sentinel',
+        state: 'active',
+        next: null,
+        last: null,
+        needsYou: false,
+        failing: false,
+        triggers: [],
+        lastSummary: null,
+        agent: 'claude',
+      },
+    ];
+    part.follows = [{ chat: 'meza PRs', subject: 'automation:sentinel' }];
+    const t = hierarchy({ parts: [part] }, NOW);
+    const L = layout(t, 1400, 900, measure);
+    const infra = L.spots.get('meza infra') as { y: number };
+    const prs = L.spots.get('meza PRs') as { y: number };
+    expect([L.col.get('meza infra'), L.col.get('meza PRs'), L.col.get('auto:automation:sentinel')]).toEqual([1, 1, 1]);
+    // The upper row's second line ends about 18 px below its node; the lower one's name starts about 52 px above its own.
+    expect(prs.y - 52).toBeGreaterThan(infra.y + 18);
+  });
+
   test('a pull request built on another one is stacked on it', () => {
     const t = tree(busySnapshot(NOW), {
       spreads: ['group:c1:task'],

@@ -1,4 +1,4 @@
-import { columnOf, failing, resolve, ROW_H, waiting, type GNode, type Tree } from './graph';
+import { columnOf, failing, resolve, ROW_H, waiting, wordsAbove, type GNode, type Tree } from './graph';
 import type { Point } from './curve';
 
 export const PAD = 16;
@@ -73,8 +73,7 @@ export function columnWidths(t: Tree, colOf: (n: GNode) => number, deepest: numb
     if (n.kind === 'you') continue;
     const c = colOf(n);
     const words = Math.max(measure(n.label, 600), Math.min(200, measure(n.status, 400)));
-    const above = n.children.length > 0 && n.kind !== 'group';
-    want[c] = Math.max(want[c], n.tray ? 240 : above ? words - 13 : words + 38 + (n.folded ? 44 : 0));
+    want[c] = Math.max(want[c], n.tray ? 240 : wordsAbove(n) ? words - 13 : words + 38 + (n.folded ? 44 : 0));
   }
   const fan = (c: number) => (c < deepest ? FAN : 0);
   const width = want.map((w, c) => (c ? Math.max(WORDS.min, Math.min(w, WORDS.max)) + fan(c) : 0));
@@ -168,7 +167,7 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
     for (const src of [n.parent, ...(n.also ?? [])].map((id) => id && resolve(t, id))) {
       if (src && src.kind !== 'you') for (let j = colOf(src) + 1; j < c; j++) between.add(j);
     }
-    let least = next(c) + (right.length && floor[c] != null ? 30 : 0);
+    let least = next(c) + (wordsAbove(n) && floor[c] != null ? 30 : 0);
     for (const j of between) least = Math.max(least, next(j));
     crosses.set(n.id, [...between]);
     let y = least;

@@ -1,5 +1,5 @@
 import { along, curve, type Curve, type Point } from './curve';
-import { resolve, type GNode, type Tree } from './graph';
+import { resolve, wordsAbove, type GNode, type Tree } from './graph';
 
 export const radius = (n: GNode) => (n.kind === 'sub' ? 5 : 13);
 
@@ -33,9 +33,8 @@ export function reach(
     const b = place.get(m.id);
     if (!b || m.kind === 'you') continue;
     if (m !== n) {
-      const wordsAbove = m.children.length > 0 && m.kind !== 'group';
       const below = Math.max(14, tall.get(m.id)?.height ?? 0);
-      if (b.y - (wordsAbove ? radius(m) + 34 : 14) < y1 && b.y + below > y0) hit(b.x - radius(m) - 8);
+      if (b.y - (wordsAbove(m) ? radius(m) + 34 : 14) < y1 && b.y + below > y0) hit(b.x - radius(m) - 8);
     }
     if (m.stackOn) {
       const a = place.get(m.stackOn);

@@ -487,6 +487,9 @@ const loud = (n: GNode) => [n, ...n.all].some((g) => g.needs || g.failing);
 const quiet = (n: GNode) =>
   !n.working && !n.needs && !n.failing && n.all.every((g) => !g.working && !g.needs && !g.failing);
 
+/** Its name and status sit above it rather than to its right, clear of the lines leaving it. */
+export const wordsAbove = (n: GNode) => n.children.length > 0 && n.kind !== 'group';
+
 export function columnOf(t: Tree, n: GNode, memo = new Map<string, number>()): number {
   const known = memo.get(n.id);
   if (known != null) return known;
