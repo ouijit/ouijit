@@ -20,6 +20,7 @@ import {
   saveScript,
   deleteScript,
   getTaskByNumber,
+  setTaskRun,
   getGlobalSetting,
   getReviewDraft,
   findLinearDraft,
@@ -181,6 +182,8 @@ import {
   type SandboxSpec,
 } from '../sandbox/types';
 import * as automationApi from '../automations/api';
+import { callerOf } from '../automations/caller';
+import { apiCaller } from '../apiCaller';
 import {
   AutomationError,
   deleteAutomation,
@@ -2186,7 +2189,7 @@ const routes: Route[] = [
     'automations',
     (r) =>
       automationCall(async () => {
-        const created = await automationApi.create(hostOwned(r));
+        const created = await automationApi.create(hostOwned(r), callerOf(r.auth.ptyId));
         if (r.auth.ptyId && chatHost.isLive(r.auth.ptyId)) follow(r.auth.ptyId, automationKey(created.id));
         return created;
       }),
@@ -2232,7 +2235,11 @@ const routes: Route[] = [
       automationCall(
         () => (
           hostOnly(r),
-          automationApi.runNow(r.segments[1], typeof r.body.text === 'string' ? r.body.text : undefined)
+          automationApi.runNow(
+            r.segments[1],
+            typeof r.body.text === 'string' ? r.body.text : undefined,
+            callerOf(r.auth.ptyId),
+          )
         ),
       ),
     true,
@@ -2240,7 +2247,7 @@ const routes: Route[] = [
   route(
     'POST',
     'automations/:id/trigger',
-    (r) => automationCall(() => automationApi.trigger(r.segments[1], r.body, 'cli')),
+    (r) => automationCall(() => automationApi.trigger(r.segments[1], r.body, 'cli', undefined, callerOf(r.auth.ptyId))),
     true,
     READ,
     MAX_TRIGGER_BYTES,
@@ -2907,16 +2914,19 @@ export async function runApi(
   }
 
   try {
-    let result = await matched.route.handler({
-      method,
-      segments,
-      query: call.query,
-      body,
-      auth: caller,
-    });
+    let result = await apiCaller.run(caller.ptyId, () =>
+      matched.route.handler({
+        method,
+        segments,
+        query: call.query,
+        body,
+        auth: caller,
+      }),
+    );
     if (caller.scope === 'host' && LISTED_ACROSS_MACHINES.has(`${method} ${apiPath}`)) {
       result = [...(result as unknown[]), ...(await listAcrossMachines({ ...call, query: [...call.query] }))];
     }
+    recordRunOnTask(call, caller, result);
     // One a chat starts, its chats start in that chat's mode.
     const started = startedTask(call, result);
     if (started && caller.ptyId && chatHost.isLive(caller.ptyId)) chatHost.openedBy(taskSubject(started), caller.ptyId);
@@ -3062,6 +3072,21 @@ function startedTask(call: ApiCall, result: unknown): TaskRef | null {
   if (!isTaskStartRoute(call.method, call.segments) || !started?.success) return null;
   if (typeof started.task?.taskNumber !== 'number') return null;
   return { projectPath: call.query.get('project') ?? '', taskNumber: started.task.taskNumber };
+}
+
+/** A task an automation run's agent or command creates or starts records that run. */
+function recordRunOnTask(call: ApiCall, caller: SandboxCaller, result: unknown): void {
+  const { method, segments } = call;
+  const creating = method === 'POST' && segments[0] === 'tasks' && (segments.length === 1 || segments[1] === 'start');
+  const starting = isTaskStartRoute(method, segments);
+  if (!creating && !starting) return;
+  const done = result as { success?: boolean; task?: { taskNumber?: number } } | null;
+  if (!done?.success || typeof done.task?.taskNumber !== 'number') return;
+  const run = callerOf(caller.ptyId)?.run;
+  if (!run) return;
+  const project = call.query.get('project') ?? '';
+  if (creating) setTaskRun(project, done.task.taskNumber, 'created', run);
+  if (starting) setTaskRun(project, done.task.taskNumber, 'started', run);
 }
 
 /** A task a caller starts, or a chat it opens or messages, it follows, on whichever machine that is. */

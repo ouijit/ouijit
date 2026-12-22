@@ -39,6 +39,8 @@ vi.mock('../db', () => ({
   saveScript: vi.fn(),
   deleteScript: vi.fn(),
   getTaskByNumber: (...args: unknown[]) => getTaskByNumberMock(...args),
+  getAutomationRepo: () => ({ run: () => null, runBySession: () => null }),
+  setTaskRun: vi.fn(),
   getGlobalSetting: vi.fn(),
   setGlobalSetting: vi.fn(),
 }));

@@ -30,6 +30,7 @@ import { up as migration026 } from './migrations/026-project-icon-image';
 import { up as migration027 } from './migrations/027-automations';
 import { up as migration028 } from './migrations/028-automation-runs-done';
 import { up as migration029 } from './migrations/029-automation-run-output';
+import { up as migration030 } from './migrations/030-automation-callers';
 
 const migrations = [
   { version: 1, up: migration001 },
@@ -61,6 +62,7 @@ const migrations = [
   { version: 27, up: migration027 },
   { version: 28, up: migration028 },
   { version: 29, up: migration029 },
+  { version: 30, up: migration030 },
 ];
 
 let db: Database.Database | null = null;

@@ -82,6 +82,18 @@ export interface RunView {
   /** Its command's output, last 64 KB, and exit code; null where it has no command or it hasn't ended. */
   output: string | null;
   exitCode: number | null;
+  /** Who called for the delivery that woke it. */
+  caller: Caller | null;
+}
+
+/** Who called: absent for a schedule, the URL, a call from another machine, or the app itself. */
+export interface Caller {
+  /** The terminal or chat the call came from, or the event happened in. */
+  session: string | null;
+  /** The automation run whose agent or command made the call. */
+  run: string | null;
+  /** The automation that run, or a kept command that called, belongs to. */
+  automation: string | null;
 }
 
 export interface DeliveryView {
@@ -92,6 +104,7 @@ export interface DeliveryView {
   words: string;
   status: DeliveryStatus;
   runId: string | null;
+  caller: Caller | null;
 }
 
 export interface TriggerResult {

@@ -8,14 +8,14 @@ import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } fr
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { execSync } from 'node:child_process';
 import { chatHost } from '../../../chat/host';
 import { getDriver } from '../../../chat/drivers';
 import type { ChatAgentId, RequestNode, UserMessageNode } from '../../../chat/model';
 import { automationKey } from '../../../chat/preferences';
 import { following, sessionSubject } from '../../../chat/wake';
-import { CLI_REFERENCE, getPiExtensionPath, PI_EXTENSION } from '../../../hookServer';
+import { CLI_REFERENCE, getPiExtensionPath, PI_EXTENSION, startHookServer, stopHookServer } from '../../../hookServer';
 import { getCliReferencePath } from '../../../cliReferencePath';
-import { _resetCacheForTesting, getAutomationRepo, getChatRepo } from '../../../db';
 import { setAutomationsRoot } from '../../../paths';
 import { deliver } from '../../../automations/intake';
 import { _setClockForTesting, SETTLE_MS } from '../../../automations/awake';
@@ -26,6 +26,7 @@ import { endInterrupted, pruneTranscripts, resumePending, startRunner, stopRun }
 import {
   createAutomation,
   deleteAutomation,
+  deliveriesOf,
   editAutomation,
   runsOf,
   seeAutomation,
@@ -34,6 +35,8 @@ import {
   requireDefinition,
 } from '../../../automations/service';
 import { pause, resume } from '../../../automations/api';
+import { installAutomationEvents, stopAutomationEvents } from '../../../automations/events';
+import { _resetCacheForTesting, addProject, getAutomationRepo, getChatRepo, getTaskByNumber } from '../../../db';
 import { cassettePath, loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from '../chat/cassette';
 
 const AGENTS = ['claude', 'codex', 'pi', 'opencode'] as const;
@@ -410,6 +413,58 @@ describe('a run with a command', () => {
   );
 });
 
+describe('who called', () => {
+  beforeAll(async () => {
+    installAutomationEvents();
+    await startHookServer();
+  });
+  afterAll(async () => {
+    stopAutomationEvents();
+    await stopHookServer();
+  });
+
+  test("a run's command names its run on what it triggers, the event its task move raises, and the task it creates and starts", async () => {
+    const project = path.join(root, 'meza');
+    fs.mkdirSync(project);
+    execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: project });
+    await addProject(project);
+    const cli = `"${process.execPath}" "${path.resolve(__dirname, '../../../../dist-cli/ouijit.js')}"`;
+    const callee = await createAutomation({
+      name: 'Callee',
+      sandbox: 'none',
+      triggers: [{ kind: 'endpoint' }, { kind: 'event', on: 'task-moved', project, to: 'in_review' }],
+      command: 'true',
+    });
+    const caller = await createAutomation({
+      name: 'Caller',
+      sandbox: 'none',
+      triggers: [{ kind: 'endpoint' }],
+      command: [
+        `${cli} automation trigger callee --id from-caller`,
+        `${cli} task create "Card from a run" --project "${project}"`,
+        `${cli} task start 1 --skip-hook --project "${project}"`,
+        `${cli} task set-status 1 in_review --skip-hook --project "${project}"`,
+      ].join(' && '),
+    });
+
+    deliver(caller, { source: 'cli', key: 'go', words: 'CLI' });
+    const run = await until(latest(caller.id), (r) => r?.wokeKey === 'go' && r.outcome !== 'running');
+    expect(run).toMatchObject({ outcome: 'done', caller: null });
+    const byRun = { session: null, run: run.id, automation: caller.id };
+
+    const deliveries = () => getAutomationRepo().deliveries(callee.id, 10);
+    await until(deliveries, (all) => all.length === 2);
+    expect(deliveriesOf(callee.id).map((d) => [d.source, d.caller])).toEqual([
+      ['event', byRun],
+      ['cli', byRun],
+    ]);
+    const calleeRun = await until(latest(callee.id), (r) => r?.outcome === 'done');
+    expect(calleeRun.caller).toEqual(byRun);
+
+    expect(await getTaskByNumber(project, 1)).toMatchObject({ createdByRun: run.id, startedByRun: run.id });
+  }, 60_000);
+});
+
 describe('a run that fails', () => {
   test('counts toward Degraded, and the third in a row pauses it as Failed, in Inbox until dismissed; a trial changes neither, nor keeps its notes', async () => {
     process.env.PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-no-agents-'));
@@ -436,6 +491,9 @@ describe('a run that fails', () => {
         notes_after: null,
         output: null,
         exit_code: null,
+        caller_session: null,
+        caller_run: null,
+        caller_automation: null,
       });
       expect(summarize(requireDefinition(def.id))).toMatchObject({ state: 'active', needsYou: false });
 
@@ -525,6 +583,9 @@ describe('ouid starting again', () => {
           notes_after: null,
           output: null,
           exit_code: null,
+          caller_session: null,
+          caller_run: null,
+          caller_automation: null,
         });
       };
       run('old-failed', 'failed', 91);
@@ -541,6 +602,9 @@ describe('ouid starting again', () => {
         payload: null,
         status: 'accepted',
         run_id: null,
+        caller_session: null,
+        caller_run: null,
+        caller_automation: null,
       });
 
       endInterrupted();

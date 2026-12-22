@@ -188,6 +188,9 @@ async function startRun(def: AutomationDefinition, deliveries: AutomationDeliver
     notes_after: null,
     output: null,
     exit_code: null,
+    caller_session: deliveries[0].caller_session,
+    caller_run: deliveries[0].caller_run,
+    caller_automation: deliveries[0].caller_automation,
   });
   repo.claim(
     deliveries.map((d) => d.id),

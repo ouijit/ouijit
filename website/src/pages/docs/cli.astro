@@ -333,6 +333,12 @@ ouijit automation delete review-handoff</code></pre>
     <code>edit --run ""</code> removes the command.
   </p>
   <p>
+    Each delivery and run in <code>automation logs</code> names its <code>caller</code>: the terminal or chat a call
+    or event came from, or the automation run, or kept command, that made it. A schedule, the URL and the app name no
+    one. A task an automation run creates or starts says so in <code>createdByRun</code> and
+    <code>startedByRun</code>.
+  </p>
+  <p>
     Ouijit doesn't deliver what a run finds. The instructions say where its results go, using what already exists:
     a task card, a draft review comment, a pull request, <code>ouijit chat send</code> to Chat, or another tool. A
     run ends Done, shown by the first line of the agent's last message, or Failed. Inbox shows an automation only while

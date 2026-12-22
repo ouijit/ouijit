@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { getAutomationRepo } from '../db';
 import type { AutomationDefinition } from './definition';
-import type { DeliverySource, DeliveryStatus } from './types';
+import { callerColumns } from './caller';
+import type { Caller, DeliverySource, DeliveryStatus } from './types';
 
 export const DUPLICATE_WINDOW_MS = 24 * 60 * 60_000;
 export const PENDING_LIMIT = 100;
@@ -15,6 +16,7 @@ export interface Delivery {
   /** What woke the run, in words: "Schedule", "T-677 moved to In review". */
   words: string;
   payload?: string;
+  caller?: Caller | null;
 }
 
 export class PayloadTooLarge extends Error {
@@ -64,6 +66,7 @@ export function deliver(
     payload: delivery.payload ?? null,
     status,
     run_id: null,
+    ...callerColumns(delivery.caller),
   });
   if (status === 'accepted') wake(def.id);
   return { status, delivery: row.id };
@@ -80,6 +83,7 @@ export function logSkipped(automationId: string, delivery: Delivery, now = Date.
     payload: delivery.payload ?? null,
     status: 'skipped',
     run_id: null,
+    ...callerColumns(delivery.caller),
   });
 }
 

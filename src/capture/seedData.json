@@ -112,6 +112,12 @@
       "branch": "billing-webhook-router-128",
       "mergeTarget": "main",
       "surface": "chat"
+    },
+    {
+      "name": "Fix resume.test.ts on main",
+      "status": "todo",
+      "prompt": "resume.test.ts fails on main since 9e07b1.",
+      "createdByRun": "run-seed-fix-red-main-3"
     }
   ],
   "hooks": [
@@ -277,9 +283,9 @@
           }
         },
         {
-          "minutesAgo": 38,
+          "minutesAgo": 44,
           "outcome": "done",
-          "summary": "main is red: resume.test.ts, since 9e07b1",
+          "summary": "main is red: resume.test.ts, since 9e07b1; called Fix red main",
           "seconds": 154,
           "woke": {
             "source": "schedule",
@@ -462,8 +468,12 @@
           "summary": "Made a card: resume.test.ts fails since 9e07b1",
           "seconds": 95,
           "woke": {
-            "source": "schedule",
-            "words": "Schedule"
+            "source": "cli",
+            "words": "CLI",
+            "caller": {
+              "run": "run-seed-watch-ci-on-main-4",
+              "automation": "watch-ci-on-main"
+            }
           },
           "output": "{\"databaseId\":4471,\"displayTitle\":\"Resume tasks in parallel\",\"headSha\":\"9e07b1c\"}\n",
           "exitCode": 0

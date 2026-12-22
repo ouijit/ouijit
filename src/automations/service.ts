@@ -43,6 +43,7 @@ import {
 } from './folder';
 import { nextRun, parseCron } from './schedule';
 import { triggerWords } from './words';
+import { callerFrom } from './caller';
 import type { AutomationState, AutomationSummary, AutomationView, DeliveryView, RunView, TriggerView } from './types';
 
 export class AutomationError extends Error {
@@ -398,6 +399,7 @@ export function runView(run: AutomationRunRow): RunView {
     waiting: live.waiting(run.automation_id) === run.id,
     output: run.output,
     exitCode: run.exit_code,
+    caller: callerFrom(run),
   };
 }
 
@@ -419,6 +421,7 @@ export function deliveriesOf(id: string, limit = 50): DeliveryView[] {
       words: d.words,
       status: d.status,
       runId: d.run_id,
+      caller: callerFrom(d),
     }));
 }
 

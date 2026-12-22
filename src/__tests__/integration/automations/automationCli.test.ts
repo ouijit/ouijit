@@ -232,14 +232,23 @@ describe('the endpoint', () => {
     await expect(call('--payload', 'x'.repeat(256 * 1024 + 1))).rejects.toThrow(/at most 256 KB/);
 
     const log = await ouijit('automation', 'logs', 'file-inbox', '--deliveries');
-    expect(log.map((d: { key: string; status: string; source: string }) => [d.key, d.status, d.source])).toEqual([
-      ['d', 'paused', 'cli'],
-      ['evt_1', 'duplicate', 'cli'],
-      ['c', 'capped', 'cli'],
-      ['evt_1', 'accepted', 'cli'],
-      ['a', 'duplicate', 'cli'],
-      ['a', 'accepted', 'cli'],
+    // Each names the terminal that called.
+    expect(
+      log.map((d: { key: string; status: string; source: string; caller: { session: string } }) => [
+        d.key,
+        d.status,
+        d.source,
+        d.caller.session,
+      ]),
+    ).toEqual([
+      ['d', 'paused', 'cli', 'pty-host'],
+      ['evt_1', 'duplicate', 'cli', 'pty-sandbox'],
+      ['c', 'capped', 'cli', 'pty-host'],
+      ['evt_1', 'accepted', 'cli', 'pty-host'],
+      ['a', 'duplicate', 'cli', 'pty-host'],
+      ['a', 'accepted', 'cli', 'pty-host'],
     ]);
+    expect(log[0].caller).toEqual({ session: 'pty-host', run: null, automation: null });
 
     const { secret } = await ouijit('automation', 'secret', 'file-inbox', '--rotate');
     expect(secret).toMatch(/^ouat_/);
