@@ -1253,7 +1253,8 @@ function installExecutable(source: string, dest: string): void {
   if (!path.isAbsolute(source)) throw new Error(`No ${path.basename(dest)} in this build`);
   const from = fs.statSync(source);
   const there = fs.statSync(dest, { throwIfNoEntry: false });
-  if (there?.size === from.size && Math.trunc(there.mtimeMs) === Math.trunc(from.mtimeMs)) return;
+  // utimes goes through floating-point seconds, so the copy's time can land a millisecond off the source's.
+  if (there && there.size === from.size && Math.abs(there.mtimeMs - from.mtimeMs) < 2) return;
   const partial = `${dest}.${process.pid}.partial`;
   fs.copyFileSync(source, partial);
   fs.chmodSync(partial, 0o755);
