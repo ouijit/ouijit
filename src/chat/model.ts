@@ -65,8 +65,10 @@ export interface UserMessageNode extends AgentUserMessageNode {
   from?: string;
   /** Set going by another chat, which reports what comes of the turn it starts, so the turn ends without a sound. */
   quiet?: boolean;
-  /** Sent while the agent could not start, and sent to it once it does. */
+  /** Waiting in Ouijit's queue, behind the turn it was sent during or for the agent to start, and sent in turn. */
   held?: boolean;
+  /** Handed to the agent mid-turn and not read by it yet: sent again if the agent goes before it does. */
+  unread?: boolean;
 }
 
 /** `decision` is something the user did; `event` is something that happened. */

@@ -61,7 +61,7 @@ let spawned = 0;
 
 async function spawnShell(shell: string, command: string, userHome = home) {
   const launch = resolveShellIntegration(shell).launch({ shell, integrationDir, command });
-  const { link } = await spawnHolder({
+  const { link, tail } = await spawnHolder({
     socketPath: path.join(root, `h${spawned++}.sock`),
     file: launch.file,
     args: launch.args,
@@ -80,14 +80,17 @@ async function spawnShell(shell: string, command: string, userHome = home) {
   const term = { write: (data: string) => link.input(data), kill: () => link.release() };
 
   let output = '';
-  link.on('output', (chunk) => {
+  const read = (chunk: Buffer) => {
     const data = chunk.toString('utf8');
     output += data;
     // fish 4 waits on its terminal queries before reading input.
     if (data.includes('\x1b]11;?')) term.write('\x1b]11;rgb:0000/0000/0000\x1b\\');
     if (data.includes('\x1b[6n')) term.write('\x1b[1;1R');
     if (data.includes('\x1b[c') || data.includes('\x1b[0c')) term.write('\x1b[?62;22c');
-  });
+  };
+  // What the shell printed before this attached comes back with the attach, not as output.
+  read(tail);
+  link.on('output', read);
 
   let mark = 0;
   const waitFor = async (pattern: RegExp, timeoutMs = 10_000) => {
