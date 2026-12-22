@@ -1,7 +1,7 @@
 /**
  * Bundle ouid for plain Node (dist-ouid/ouid.cjs), the build another machine
- * runs. Electron is replaced by a shim; the native modules stay external and
- * travel beside it, with the holder's source.
+ * runs. Electron is replaced by a shim; the native modules and postject stay
+ * external and travel beside it, with the holder's source.
  */
 
 import { build } from 'esbuild';
@@ -16,7 +16,7 @@ export async function buildOuid(outfile = 'dist-ouid/ouid.cjs') {
     platform: 'node',
     format: 'cjs',
     target: 'node22',
-    external: ['better-sqlite3', 'koffi'],
+    external: ['better-sqlite3', 'koffi', 'postject'],
     mainFields: ['module', 'main'],
     alias: { electron: path.resolve(import.meta.dirname, '../src/ouid/electronShim.ts') },
     banner: { js: 'var __importMetaUrl = require("node:url").pathToFileURL(__filename).href;' },

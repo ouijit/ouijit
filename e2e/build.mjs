@@ -11,6 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { buildHolder } from '../scripts/build-holder.mjs';
 import { buildOuid } from '../scripts/build-ouid.mjs';
+import { buildCliExecutable } from '../scripts/build-ouid-payload.mjs';
 
 const external = [
   'electron',
@@ -28,7 +29,7 @@ const outputs = [
   `${outRoot}/build/preload.cjs`,
   `${outRoot}/renderer/main_window/index.html`,
   'dist-cli/ouijit.js',
-  `${outRoot}/build/cli/ouijit.js`,
+  'resources/bin/ouijit',
   // What the app installs on a machine it adds.
   'dist-ouid/ouid.cjs',
 ];
@@ -48,6 +49,7 @@ const inputs = [
   'e2e/build.mjs',
   'scripts/build-cli.mjs',
   'scripts/build-ouid.mjs',
+  'scripts/build-ouid-payload.mjs',
 ];
 
 function listFiles(entry) {
@@ -105,7 +107,7 @@ await build({
       formats: ['cjs'],
     },
     rolldownOptions: {
-      external: [...external, 'koffi'],
+      external: [...external, 'koffi', 'postject'],
     },
     minify: false,
     copyPublicDir: false,
@@ -150,11 +152,8 @@ await build({
   },
 });
 
-// A packaged app finds its CLI beside main.js, and hands that path to every
-// session it starts; without a copy there, `ouijit` fails in every terminal
-// and chat agent the e2e app opens.
-fs.mkdirSync(`${outRoot}/build/cli`, { recursive: true });
-fs.copyFileSync('dist-cli/ouijit.js', `${outRoot}/build/cli/ouijit.js`);
+// ouid installs it from here as the `ouijit` every terminal and chat agent the e2e app opens runs.
+await buildCliExecutable('resources/bin');
 
 fs.writeFileSync(hashFile, `${inputHash}\n`);
 await buildOuid('dist-ouid/ouid.cjs');

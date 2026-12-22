@@ -30,9 +30,6 @@ const args = parseOuidArgs(process.argv);
 const options = {
   ...args,
   userData: args.userData || path.join(os.homedir(), '.ouijit', 'data'),
-  cliPath:
-    args.cliPath ??
-    [path.join(here, 'cli', 'ouijit.js'), path.join(here, 'dist-cli', 'ouijit.js')].find((file) => fs.existsSync(file)),
   resourcesRoot:
     args.resourcesRoot ??
     [here, path.join(here, '..', 'resources')].find((dir) => fs.existsSync(path.join(dir, 'bin', 'ouijit-holder'))),

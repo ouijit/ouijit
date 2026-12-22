@@ -1,5 +1,6 @@
 ---
 import Docs from '../../layouts/Docs.astro';
+import { SANDBOX_CONTRACT } from '../../../../src/sandbox/contract';
 ---
 <Docs slug="cli">
   <h1>CLI</h1>
@@ -12,7 +13,8 @@ import Docs from '../../layouts/Docs.astro';
   <p>
     The <code>ouijit</code> command is auto-installed into every terminal Ouijit opens, host and sandboxed
     alike. It talks to the running app over a localhost API authenticated by a per-session token, so it only
-    works from inside an Ouijit terminal.
+    works from inside an Ouijit terminal. In a sandbox it works within that sandbox's
+    <a href="/docs/sandbox/#cli">CLI access</a>. {SANDBOX_CONTRACT}
   </p>
 
   <h2>Output format</h2>

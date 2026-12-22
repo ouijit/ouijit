@@ -12,12 +12,12 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { withoutProtected } from './protectedPaths';
+import { SANDBOX_COMMAND } from './sandbox/contract';
 
 const execFileAsync = promisify(execFile);
 
 let _userDataPath: string | null = null;
 let _worktreesRoot: string | null = null;
-let _cliPath: string | null = null;
 let _devResourcesRoot: string | null = null;
 const _bundledBinaryCache = new Map<string, string>();
 
@@ -138,13 +138,8 @@ export function getDbPath(): string {
   return path.join(getUserDataPath(), 'ouijit.db');
 }
 
-export function setCliPath(p: string): void {
-  _cliPath = p;
-}
-
-export function getCliPath(): string {
-  if (_cliPath) return _cliPath;
-  return '';
+export function getCliCommandPath(): string {
+  return SANDBOX_COMMAND.replace(/^~/, os.homedir());
 }
 
 /** ouid's own state: terminal records, saved screens and resume records. Private to the user. */
