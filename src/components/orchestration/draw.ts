@@ -161,14 +161,14 @@ function thinking(ctx: CanvasRenderingContext2D, f: Frame, x: number, y: number)
   ctx.globalAlpha = 1;
 }
 
-/** `.background-dots` for where there is no DOM to hold `BackgroundDots`: two 4 px dots taking turns over 1.2 s. */
+/** `.background-dots` for where there is no DOM to hold `BackgroundDots`: two 4 px dots, one above the other, taking turns over 1.2 s. */
 function backgroundDots(ctx: CanvasRenderingContext2D, f: Frame, x: number, y: number): void {
   ctx.fillStyle = f.colors.text2;
   for (let k = 0; k < 2; k++) {
     const u = f.still ? k * 0.5 : (f.t / 1200 + k * 0.5) % 1;
     ctx.globalAlpha = 0.6 + 0.4 * Math.cos(u * 2 * Math.PI);
     ctx.beginPath();
-    ctx.roundRect(x - 5.5 + k * 7, y - 2, 4, 4, 2);
+    ctx.roundRect(x - 2, y - 5.5 + k * 7, 4, 4, 2);
     ctx.fill();
   }
   ctx.globalAlpha = 1;

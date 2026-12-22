@@ -15,9 +15,12 @@ const OUTPUT_POLL_MS = 1000;
 
 type Ended = NoticeNode['ended'];
 
-export function BackgroundDots() {
+export function BackgroundDots({ stacked = false }: { stacked?: boolean }) {
   return (
-    <span className="background-dots w-3.5 justify-center shrink-0" aria-hidden>
+    <span
+      className={`background-dots shrink-0 ${stacked ? 'flex-col items-center' : 'w-3.5 justify-center'}`}
+      aria-hidden
+    >
       <span />
       <span />
     </span>

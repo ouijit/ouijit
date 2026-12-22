@@ -514,7 +514,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
               >
                 {n.kind === 'sub' ? (
                   <span className="flex" style={{ transform: `scale(${1 / MARK_SCALE})` }}>
-                    <BackgroundDots />
+                    <BackgroundDots stacked />
                   </span>
                 ) : (
                   <NodeMark node={n} />
