@@ -2,9 +2,12 @@ import { describe, expect, test } from 'vitest';
 import { busySnapshot, BUSY_PROJECTS } from './fixtures/orchestrationBusy';
 import {
   buildTree,
+  failing,
   hierarchy,
   resolve,
   ROW_H,
+  SPREAD_MAX,
+  waiting,
   type GNode,
   type Tree,
   type ViewState,
@@ -21,7 +24,6 @@ const names = (path: string) => BUSY_PROJECTS.find((p) => p.path === path)?.name
 const view = (over: Partial<ViewState> = {}): ViewState => ({
   folds: {},
   spreads: [],
-  trayFull: [],
   ...over,
 });
 const tree = (snapshot: OrchestrationSnapshot, over: Partial<ViewState> = {}, room = 10_000) =>
@@ -47,7 +49,7 @@ describe('the Overview graph', () => {
     expect(loose.inside).toHaveLength(77);
     expect(loose.parent).toBe('you');
 
-    const L = layout(t, 1400, 900, new Set(), measure);
+    const L = layout(t, 1400, 900, measure);
     const a = L.spots.get('c2') as { x: number; y: number };
     const b = L.spots.get(byLabel(t, 'Desktop agent apps').id) as { x: number; y: number };
     const q = curve(a, b, 18, 18);
@@ -143,7 +145,7 @@ describe('the Overview graph', () => {
     part.follows = [1, 2].map((n) => ({ chat: 'board', subject: `${project}#${n}` }));
     const columns = () => {
       const t = hierarchy({ parts: [part] }, NOW);
-      const L = layout(t, 1400, 900, new Set(), measure);
+      const L = layout(t, 1400, 900, measure);
       return ['main', 'board', `task:${project}#1`, `task:${project}#2`].map((id) => L.col.get(id));
     };
 
@@ -211,7 +213,7 @@ describe('the Overview graph', () => {
       { chat: 'later', subject: `${project}#5` },
     ];
     const t = hierarchy({ parts: [part] }, NOW);
-    const L = layout(t, 1400, 900, new Set(), measure);
+    const L = layout(t, 1400, 900, measure);
     const pr = t.nodes.get(`pr:${project}#pr9`) as GNode;
     const loose = `task:${project}#4`;
     expect(pr.also).toEqual([loose]);
@@ -232,7 +234,7 @@ describe('the Overview graph', () => {
 
   test('pull requests and subagents sit right of their owner; a narrow panel scrolls', () => {
     const t = tree(busySnapshot(NOW));
-    const L = layout(t, 1400, 900, new Set(), measure);
+    const L = layout(t, 1400, 900, measure);
     const col = (label: string) => L.col.get(byLabel(t, label).id);
     expect([
       col('Overview'),
@@ -248,7 +250,7 @@ describe('the Overview graph', () => {
     expect(sub.parent).toBe('c2');
     expect(L.col.get(sub.id)).toBe(3);
 
-    const narrow = layout(t, 320, 600, new Set(), measure);
+    const narrow = layout(t, 320, 600, measure);
     expect(narrow.width).toBeGreaterThan(320);
     for (let c = 1; c < narrow.maxDepth; c++) {
       expect(narrow.columns[c + 1] - narrow.columns[c]).toBeGreaterThanOrEqual(SQUEEZED.column);
@@ -419,7 +421,7 @@ describe('the Overview graph', () => {
     expect(along(q, 1)).toEqual([b.x - 18, b.y]);
 
     const spread = tree(snapshot, { spreads: ['group:c1:task'] });
-    const L = layout(spread, 1400, 900, new Set(), measure);
+    const L = layout(spread, 1400, 900, measure);
     const group = spread.nodes.get('group:c1:task') as GNode;
     const row = byLabel(spread, 'Orchestration view');
     const route = groupRoute({ place: L.spots }, spread.nodes.get('c1') as GNode, group, row) as [number, number][];
@@ -453,7 +455,7 @@ describe('the Overview graph', () => {
       kind: 'machine',
       status: 'On an older Ouijit. Update it to see its work',
     });
-    const L = layout(t, 1400, 900, new Set(), measure);
+    const L = layout(t, 1400, 900, measure);
     expect(L.col.get(nightly.id)).toBe(1);
   });
 
@@ -608,5 +610,80 @@ describe('the Overview graph', () => {
     const [cut, after] = column([name(60)], [name(2)])(1400);
     expect(cut).toBe(60 * 7 + 38 + FAN + 70);
     expect(after).toBe(70);
+  });
+
+  test('a group too big to list is a live feed: who wants you, then what the working ones did last, newest first', () => {
+    const snapshot = busySnapshot(NOW, { followed: false });
+    const id = 'group:you:task:/mock/heckasick';
+    const members = (tree(snapshot).nodes.get(id) as GNode).inside.map((m) => m.id);
+    const sessions = snapshot.parts[0].chats.filter((c) => members.includes(`task:${c.projectPath}#${c.taskNumber}`));
+    sessions.slice(0, 18).forEach((c, i) =>
+      Object.assign(c, {
+        status: i < 8 ? 'needs-you' : 'working',
+        step: `Step ${i}`,
+        activeAt: NOW - ((i * 7) % 10) * 1000,
+      }),
+    );
+    const t = tree(snapshot);
+    const L = layout(t, 1400, 900, measure);
+    const group = t.nodes.get(id) as GNode;
+    const tray = L.trays.get(group.id);
+    const big = tray?.big;
+    if (!tray || !big) throw new Error('expected a big tray');
+    expect(group.inside.length).toBeGreaterThan(tray.cols * 5);
+
+    const wants = group.inside.filter((m) => waiting(m) || failing(m));
+    expect(big.calls).toEqual(wants.slice(0, 6));
+    expect(big.calls.every(waiting)).toBe(true);
+    const busy = group.inside.filter((m) => m.working && !waiting(m) && !failing(m));
+    expect(busy.length).toBeGreaterThan(6);
+    const newest = [...busy].sort((a, b) => (b.activeAt as number) - (a.activeAt as number));
+    expect(big.feed).toEqual(newest.slice(0, 6));
+    const ref = big.feed[0].ref as Extract<GNode['ref'], { kind: 'task' }>;
+    const lead = ref.sessions.find((c) => c.status === 'working') as OrchChat;
+    expect(big.feed[0]).toMatchObject({ status: lead.step, activeAt: lead.activeAt });
+    expect(big).toMatchObject({
+      waiting: group.inside.filter(waiting).length,
+      failing: group.inside.filter(failing).length,
+      working: busy.length,
+    });
+    expect(tray.height).toBe(26 + 16 + 6 * 22 + 6 + 6 * 22 + 4);
+
+    const colors = { text: '#fff', text2: '#aaa', text3: '#666', unread: '#00f', error: '#f00' } as Colors;
+    const { hits } = drawFrame(
+      {
+        ctx: blindContext(),
+        tree: t,
+        layout: L,
+        place: L.spots,
+        colors,
+        t: 0,
+        now: NOW,
+        view: { x: 0, y: 0, w: L.width, h: L.height },
+        packets: [],
+        still: true,
+        mouse: null,
+        unreachable: new Set(),
+      },
+      null,
+      L,
+      false,
+    );
+    const rows = hits.filter((h) => !h.own && h.node && group.inside.includes(h.node));
+    expect(rows.map((h) => h.node)).toEqual([...big.calls, ...big.feed]);
+    expect(hits.every((h) => h.node)).toBe(true);
+
+    const small = tree(busySnapshot(NOW));
+    expect(layout(small, 1400, 900, measure).trays.get('group:c1:task')?.big).toBeNull();
+
+    const spread = tree(snapshot, { spreads: [group.id] });
+    const open = spread.nodes.get(group.id) as GNode;
+    expect(open.children).toHaveLength(SPREAD_MAX);
+    const rest = group.inside.filter((m) => !open.children.some((k) => k.id === m.id));
+    const restBusy = rest.filter((m) => m.working).length;
+    expect(open.status).toBe(
+      `not followed by a chat · showing ${SPREAD_MAX} · ${restBusy} more working · ${rest.length - restBusy} idle`,
+    );
+    expect(rest.every((m) => resolve(spread, m.id) === open)).toBe(true);
   });
 });

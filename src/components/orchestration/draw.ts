@@ -2,8 +2,8 @@ import { iconMap } from '../../utils/icons';
 import { readToken } from '../../theme/themeManager';
 import { along, curve, curveLength, trace, type Curve, type Point } from './curve';
 import { radius, reach } from './reach';
-import { resolve, type GNode, type Tree } from './graph';
-import { PAD, type Layout } from './layout';
+import { resolve, waiting, type GNode, type Tree } from './graph';
+import { PAD, type BigTray, type Layout, type Tray } from './layout';
 import { PACKET_LIFE, type Packet } from '../../stores/orchestrationStore';
 
 export interface Colors {
@@ -24,8 +24,6 @@ export interface Hit {
   w: number;
   h: number;
   node?: GNode;
-  /** A tray's last entry, which opens its whole list. */
-  more?: string;
   /** The node's own mark and words, as opposed to a name in a tray. */
   own?: boolean;
 }
@@ -38,6 +36,8 @@ export interface Frame {
   colors: Colors;
   /** `performance.now()`, for motion. */
   t: number;
+  /** `Date.now()`, against a node's `activeAt`. */
+  now: number;
   view: { x: number; y: number; w: number; h: number };
   packets: Packet[];
   still: boolean;
@@ -434,18 +434,107 @@ function inView(f: Frame, y: number, h = 0): boolean {
   return y + h > f.view.y - CULL && y < f.view.y + f.view.h + CULL;
 }
 
+const FEED_IN = 350;
+
+function drawBigTray(
+  ctx: CanvasRenderingContext2D,
+  f: Frame,
+  n: GNode,
+  tray: Tray,
+  big: BigTray,
+  p: Point,
+  hits: Hit[],
+): void {
+  const { colors: c } = f;
+  const x0 = p.x + 7;
+  const rowW = tray.width - 40;
+  const over = (y: number) =>
+    !!f.mouse && f.mouse.x >= x0 && f.mouse.x < x0 + rowW && f.mouse.y >= y - 11 && f.mouse.y < y + 11;
+
+  const parts = (
+    [
+      [big.waiting, c.unread, 1],
+      [big.failing, c.error, 1],
+      [big.working, c.thinking, 0.9],
+      [big.idle, c.text3, 0.35],
+    ] as const
+  ).filter(([count]) => count > 0);
+  const gap = 2;
+  const unit = (Math.min(tray.width - 60, 420) - gap * (parts.length - 1)) / n.inside.length;
+  let x = x0;
+  for (const [count, color, alpha] of parts) {
+    const w = Math.max(3, count * unit);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.roundRect(x, p.y + 30, w, 3, 1.5);
+    ctx.fill();
+    x += w + gap;
+  }
+  ctx.globalAlpha = 1;
+
+  let y = p.y + 52;
+  big.calls.forEach((m, i) => {
+    const ty = y + i * 22;
+    const need = waiting(m);
+    if (need) {
+      ctx.fillStyle = c.unread;
+      ctx.beginPath();
+      ctx.arc(x0 + 6, ty - 0.5, 3, 0, 2 * Math.PI);
+      ctx.fill();
+    } else glyphAt(ctx, 'x-circle', c.error, x0, ty - 6.5, 12);
+    ctx.font = font(f, 500, 12);
+    ctx.fillStyle = over(ty) ? c.text : need ? c.unread : c.error;
+    fillFaded(ctx, fit(ctx, m.label, tray.width - 70), x0 + 18, ty);
+    hits.push({ x: x0, y: ty - 11, w: rowW, h: 22, node: m });
+  });
+  if (big.calls.length) y += big.calls.length * 22 + 6;
+
+  const at = big.feed[0]?.activeAt;
+  const age = at == null || f.still ? FEED_IN : f.now - at;
+  const newest = age < 0 ? 1 : Math.min(1, age / FEED_IN);
+  big.feed.forEach((m, i) => {
+    const ty = i === 0 ? y : y + (i - 1 + newest) * 22;
+    const alpha = (i === 0 ? newest : 1) * Math.max(0.35, 1 - i * 0.13);
+    ctx.globalAlpha = alpha;
+    if (m.kind === 'sub') backgroundDots(ctx, f, x0 + 6, ty - 0.5);
+    else {
+      ctx.save();
+      ctx.translate(x0 + 6, ty - 0.5);
+      ctx.scale(0.72, 0.72);
+      thinking(ctx, f, 0, 0);
+      ctx.restore();
+    }
+    ctx.globalAlpha = alpha;
+    ctx.font = font(f, 500, 12);
+    ctx.fillStyle = c.text;
+    const name = fit(ctx, m.label, 220);
+    const nameW = widthOf(ctx, name);
+    fillFaded(ctx, name, x0 + 18, ty);
+    ctx.font = font(f, 400, 12);
+    ctx.fillStyle = over(ty) ? c.text : c.text3;
+    fillFaded(ctx, fit(ctx, m.status, tray.width - 60 - nameW - 30), x0 + 18 + nameW + 12, ty);
+    hits.push({ x: x0, y: ty - 11, w: rowW, h: 22, node: m });
+  });
+  ctx.globalAlpha = 1;
+}
+
 function drawTray(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, p: Point, hits: Hit[]): void {
   const tray = f.layout.trays.get(n.id);
   if (!tray) return;
   const { colors: c } = f;
   ctx.fillStyle = c.edge;
   ctx.fillRect(p.x - 0.5, p.y + 24, 1, tray.height - 34);
+  if (tray.big) {
+    drawBigTray(ctx, f, n, tray, tray.big, p, hits);
+    return;
+  }
   const cw = (tray.width - 28) / tray.cols;
   const over = (x: number, y: number) =>
     !!f.mouse && f.mouse.x >= x && f.mouse.x < x + cw && f.mouse.y >= y - 11 && f.mouse.y < y + 11;
   const cell = (i: number) => [p.x + 7 + (i % tray.cols) * cw, p.y + 34 + Math.floor(i / tray.cols) * 22];
   ctx.font = font(f, 400, 12);
-  n.inside.slice(0, tray.shown).forEach((m, i) => {
+  n.inside.forEach((m, i) => {
     const [tx, ty] = cell(i);
     const pr = m.all.some((g) => g.kind === 'pr');
     const needs = m.needs || m.all.some((g) => g.needs);
@@ -465,12 +554,6 @@ function drawTray(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, p: Point, h
     fillFaded(ctx, fit(ctx, m.label, cw - 34), tx + 18, ty);
     hits.push({ x: tx, y: ty - 11, w: cw - 8, h: 22, node: m });
   });
-  if (tray.shown < n.inside.length) {
-    const [tx, ty] = cell(tray.shown);
-    ctx.fillStyle = over(tx, ty) ? c.text : c.text3;
-    ctx.fillText(`and ${n.inside.length - tray.shown} more`, tx + 18, ty);
-    hits.push({ x: tx, y: ty - 11, w: cw - 8, h: 22, more: n.id });
-  }
 }
 
 const edgeOf = (layout: Layout) => layout.inner + PAD - 10;

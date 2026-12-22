@@ -22,7 +22,6 @@ const RENEW_EVERY = 10_000;
 export const DEFAULT_VIEW: PanelView = {
   folds: {},
   spreads: [],
-  trayFull: [],
   scroll: { x: 0, y: 0 },
 };
 

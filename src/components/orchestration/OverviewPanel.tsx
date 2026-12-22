@@ -187,15 +187,12 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     [snapshot],
   );
 
-  const { folds, spreads, trayFull } = view;
+  const { folds, spreads } = view;
   const tree = useMemo(
-    () => (snapshot && size.h ? buildTree(snapshot, { folds, spreads, trayFull }, size.h * 0.75, clock, names) : null),
-    [snapshot, folds, spreads, trayFull, size.h, names, clock],
+    () => (snapshot && size.h ? buildTree(snapshot, { folds, spreads }, size.h * 0.75, clock, names) : null),
+    [snapshot, folds, spreads, size.h, names, clock],
   );
-  const lay = useMemo(
-    () => (tree ? computeLayout(tree, size.w, size.h, new Set(trayFull), measureWords) : null),
-    [tree, size.w, size.h, trayFull],
-  );
+  const lay = useMemo(() => (tree ? computeLayout(tree, size.w, size.h, measureWords) : null), [tree, size.w, size.h]);
 
   const sceneRef = useRef<Scene>({
     tree: null,
@@ -274,6 +271,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
         place: s.place,
         colors: s.colors,
         t,
+        now: Date.now(),
         view: frameView,
         packets,
         still: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
@@ -423,7 +421,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
   };
 
   const foldable = (hit: Hit | null) =>
-    !!hit?.own && !!hit.node && tree?.nodes.has(hit.node.id) && (hit.node.folded > 0 || hit.node.children.length > 0);
+    !!hit?.own && !!hit.node && !!tree?.nodes.has(hit.node.id) && (hit.node.folded > 0 || hit.node.children.length > 0);
 
   const onPointerMove = (e: React.PointerEvent) => {
     const m = pointAt(e.clientX, e.clientY);
@@ -431,7 +429,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     scene.dirty = true;
     wake();
     const hit = hitAt(e.target, m);
-    setCursor(foldable(hit) || !!hit?.more);
+    setCursor(foldable(hit));
     const node = hit?.node && hasCard(hit.node) ? hit.node : null;
     rest(node?.id ?? null, node, hit);
   };
@@ -455,10 +453,6 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
   const onClick = (e: React.MouseEvent) => {
     const hit = hitAt(e.target, pointAt(e.clientX, e.clientY));
     if (!hit) return;
-    if (hit.more) {
-      setView(panelId, { trayFull: [...viewOf(panelId).trayFull, hit.more] });
-      return;
-    }
     if (!foldable(hit) || !hit.node) return;
     const n = hit.node;
     hideCard();

@@ -148,8 +148,7 @@ A panel is anything from a split as narrow as 15% of the card up to full width (
   panel.
 - **Per panel**, keyed by panel id:
   - folds and spreads;
-  - its scroll position;
-  - which trays are opened to their whole list.
+  - its scroll position.
 
   None of these are saved.
 
@@ -386,6 +385,18 @@ keyed by panel id.
 - Nothing that needs the user or is failing is auto-folded.
 - Condensing is always on; folding or unfolding a node by hand overrides it for that node.
 
+**Groups.** Six or more siblings of one kind share one group, condensed to a tray of names in columns.
+
+- A group that holds more than its tray lists in five rows (tray columns × 5) is not listed at all. It becomes a
+  live feed:
+  - one thin bar dividing the group by state: waiting, failing, working, idle;
+  - up to 6 rows for those waiting on the user or failing, counting anything folded into them;
+  - up to 6 rows of the working ones' name and latest step, newest first, the newest easing in at the top.
+- There is no "and N more" entry and no way to open the whole list. What a big group expands to beyond this is
+  undecided.
+- A spread group shows at most 12 rows. The rest stay inside the group, and its status counts them:
+  "showing 12 · 5 more working · 3 idle".
+
 ## Performance at a few hundred nodes
 
 - **Layout** runs per panel on a snapshot change, a fold, or a resize. It runs at most once per animation frame
@@ -427,6 +438,8 @@ fixture ported from `busy.js`. A few comprehensive tests, each walking one behav
 - A follow draws a connector, and an unfollowed task sits loose, grouped per project.
 - Six siblings make one group, and spreading it keeps one connector. Opening a row shows its children and
   leaves the group alone.
+- A group too big to list is a feed: those wanting the user first, then the working ones newest first, six of
+  each at most, with no entry for the rest. A spread group shows twelve rows and counts the rest in its status.
 - Condensing never folds anything that needs the user or is failing, and it folds quiet things first, against
   the panel's height.
 - Columns go by depth: an unfollowed project chat starts the first column and moves right once a main chat
