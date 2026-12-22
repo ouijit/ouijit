@@ -49,7 +49,7 @@ export interface GNode {
   items: GNode[];
   /** What it held before folding: a group's members, or a node's own children. */
   inside: GNode[];
-  as?: 'task' | 'sub';
+  as?: 'task' | 'sub' | 'project';
   /** A group of tasks nobody follows. */
   loose?: boolean;
   tray?: boolean;
@@ -526,14 +526,16 @@ function restWords(rest: GNode[]): string {
 function group(
   t: Tree,
   parent: GNode,
-  kind: 'task' | 'sub',
+  kind: 'task' | 'sub' | 'project',
   view: ViewState,
   names: (path: string) => string,
   project?: string,
 ): void {
   const loose = parent.kind === 'you';
-  const id = `group:${parent.id}:${kind}${loose ? `:${project}` : ''}`;
-  const members = parent.children.filter((k) => k.kind === kind && (!loose || k.projectPath === project));
+  const id = `group:${parent.id}:${kind}${loose && project != null ? `:${project}` : ''}`;
+  const members = parent.children.filter(
+    (k) => k.kind === kind && (!loose || kind === 'project' || k.projectPath === project),
+  );
   if (members.length < MANY) return;
   for (const k of members) if (view.folds[k.id] !== false) collapse(t, k);
   const weight = (k: GNode) => (waiting(k) ? 0 : failing(k) ? 1 : k.working ? 2 : 3);
@@ -547,7 +549,14 @@ function group(
     kind: 'group',
     as: kind,
     loose,
-    label: loose ? `${names(project ?? '')} tasks` : kind === 'task' ? 'Tasks' : 'Subagents',
+    label:
+      kind === 'project'
+        ? 'Projects'
+        : loose
+          ? `${names(project ?? '')} tasks`
+          : kind === 'task'
+            ? 'Tasks'
+            : 'Subagents',
     host: members[0].host,
     projectPath: loose ? (project ?? null) : parent.projectPath,
     status: [
@@ -594,8 +603,9 @@ export function condense(t: Tree, view: ViewState, room: number, names: (path: s
     if (view.folds[n.id] === true) collapse(t, n);
   });
   each((n) => {
-    for (const kind of ['task', 'sub'] as const) group(t, n, kind, view, names);
+    for (const kind of ['task', 'sub', 'project'] as const) group(t, n, kind, view, names);
   });
+  group(t, t.root, 'project', view, names);
   for (const project of new Set(t.root.children.filter((k) => k.kind === 'task').map((k) => k.projectPath ?? ''))) {
     group(t, t.root, 'task', view, names, project);
   }

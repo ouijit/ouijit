@@ -47,7 +47,28 @@ interface TaskOptions {
  * project chats, sixteen tasks across five projects and ninety in one, six automations. With
  * `followed`, the last project's chat follows all ninety; without, only the dozen it drives.
  */
-export function busySnapshot(now: number, { followed = true } = {}): OrchestrationSnapshot {
+export const MANY_PROJECTS = [
+  'Billing portal',
+  'Docs site',
+  'Mobile app',
+  'Design system',
+  'Data pipeline',
+  'Search service',
+  'Admin console',
+  'Marketing site',
+  'Auth service',
+  'Notifications',
+  'Importer',
+  'Analytics',
+  'Support desk',
+  'Onboarding',
+].map((name) => ({ name, path: `/mock/${name.toLowerCase().replace(/ /g, '-')}` }));
+
+/** `projects` adds a chat in each of MANY_PROJECTS, followed by the Overview main chat, or by nobody when `'loose'`. */
+export function busySnapshot(
+  now: number,
+  { followed = true, projects }: { followed?: boolean; projects?: 'followed' | 'loose' } = {},
+): OrchestrationSnapshot {
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const pick = <T>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)];
@@ -112,6 +133,19 @@ export function busySnapshot(now: number, { followed = true } = {}): Orchestrati
     if (main) follows.push({ chat: main, subject: id });
   };
   chat('c1', 'Ouijit', 'ouijit', 'm1', { step: 'Brief the review task' }, true);
+  if (projects) {
+    MANY_PROJECTS.forEach(({ name, path }, i) =>
+      chat(
+        `x${i}`,
+        name,
+        path.slice('/mock/'.length),
+        projects === 'followed' ? 'm1' : null,
+        i % 3 === 0 ? { step: STEPS[i % STEPS.length] } : {},
+        i % 3 === 0,
+        i === 4,
+      ),
+    );
+  }
   chat(
     'c2',
     'Amulet',

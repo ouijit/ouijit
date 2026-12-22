@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { busySnapshot, BUSY_PROJECTS } from './fixtures/orchestrationBusy';
+import { busySnapshot, BUSY_PROJECTS, MANY_PROJECTS } from './fixtures/orchestrationBusy';
 import {
   buildTree,
   failing,
@@ -83,6 +83,32 @@ describe('the Overview graph', () => {
     expect(row.parent).toBe('group:c1:task');
     expect(row.children.map((k) => k.kind).sort()).toEqual(['pr', 'sub']);
     expect(opened.nodes.get('group:c1:task')?.children).toHaveLength(6);
+  });
+
+  test('six or more project chats gather into Projects as tasks do: under the chat that follows them, or on their own', () => {
+    for (const [projects, parent, id] of [
+      ['followed', 'm1', 'group:m1:project'],
+      ['loose', 'you', 'group:you:project'],
+    ] as const) {
+      const snapshot = busySnapshot(NOW, { projects });
+      const t = tree(snapshot);
+      const group = t.nodes.get(id) as GNode;
+      expect(group).toMatchObject({ kind: 'group', as: 'project', label: 'Projects', parent, tray: true });
+      expect(group.loose).toBe(parent === 'you');
+      expect(group.status).toBe(parent === 'you' ? 'not followed by a chat' : '');
+      expect(group.inside.map((k) => k.label)).toEqual(expect.arrayContaining(MANY_PROJECTS.map((p) => p.name)));
+      expect(group.inside[0].label).toBe('Data pipeline');
+      for (const p of MANY_PROJECTS) expect(t.nodes.has(byLabel(hierarchy(snapshot, NOW), p.name).id)).toBe(false);
+
+      const spread = tree(snapshot, { spreads: [id] });
+      const open = spread.nodes.get(id) as GNode;
+      expect(open.children).toHaveLength(SPREAD_MAX);
+      expect(open.status).toMatch(/showing 12 · /);
+      const row = open.children.find((k) => k.inside.length || k.children.length) as GNode;
+      const opened = tree(snapshot, { spreads: [id], folds: { [row.id]: false } });
+      expect(opened.nodes.get(row.id)?.parent).toBe(id);
+      expect(opened.nodes.get(row.id)?.children.length).toBeGreaterThan(0);
+    }
   });
 
   test('condensing folds quiet things first, against the panel height, and never what needs you or fails', () => {

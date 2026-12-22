@@ -221,11 +221,11 @@ function MarkCell({ node }: { node: GNode }) {
 }
 
 function GroupCard({ node, ctx }: { node: GNode; ctx: CardContext }) {
-  const what = node.as === 'sub' ? 'subagents' : 'tasks';
-  const where = ctx.projectName(node.projectPath) ?? 'a project';
+  const what = node.as === 'sub' ? 'subagents' : node.as === 'project' ? 'project chats' : 'tasks';
+  const where = ctx.projectName(node.projectPath);
   return (
     <>
-      <Head node={node} sub={`${node.inside.length} ${what} in ${where}`} />
+      <Head node={node} sub={`${node.inside.length} ${what}${where ? ` in ${where}` : ''}`} />
       <div className="sec">
         {node.inside.slice(0, 8).map((k) => {
           const pr = [...k.children, ...k.inside, ...k.all].find((x) => x.kind === 'pr');
