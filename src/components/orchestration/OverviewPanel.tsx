@@ -23,6 +23,7 @@ import {
   type Hit,
   type PathCache,
 } from './draw';
+import { BackgroundDots } from '../chat/ChatBackground';
 import type { Point } from './curve';
 import { addDrawer, wake } from './ticker';
 import { NodeMark } from './NodeMark';
@@ -511,7 +512,13 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
                   if (p && !el.style.transform) el.style.transform = markTransform(p);
                 }}
               >
-                {n.kind === 'sub' ? <span className="w-2.5 h-2.5" /> : <NodeMark node={n} />}
+                {n.kind === 'sub' ? (
+                  <span className="flex" style={{ transform: `scale(${1 / MARK_SCALE})` }}>
+                    <BackgroundDots />
+                  </span>
+                ) : (
+                  <NodeMark node={n} />
+                )}
               </span>
             ))}
           </div>

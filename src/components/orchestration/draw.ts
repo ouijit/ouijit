@@ -161,6 +161,19 @@ function thinking(ctx: CanvasRenderingContext2D, f: Frame, x: number, y: number)
   ctx.globalAlpha = 1;
 }
 
+/** `.background-dots` for where there is no DOM to hold `BackgroundDots`: two 4 px dots taking turns over 1.2 s. */
+function backgroundDots(ctx: CanvasRenderingContext2D, f: Frame, x: number, y: number): void {
+  ctx.fillStyle = f.colors.text2;
+  for (let k = 0; k < 2; k++) {
+    const u = f.still ? k * 0.5 : (f.t / 1200 + k * 0.5) % 1;
+    ctx.globalAlpha = 0.6 + 0.4 * Math.cos(u * 2 * Math.PI);
+    ctx.beginPath();
+    ctx.roundRect(x - 5.5 + k * 7, y - 2, 4, 4, 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
 function shimmer(ctx: CanvasRenderingContext2D, f: Frame, text: string, x: number, y: number, max: number): void {
   const full = measure(ctx, text);
   const w = Math.min(full, max);
@@ -423,6 +436,7 @@ function drawTray(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, p: Point, h
     const bad = m.failing || m.all.some((g) => g.failing);
     if (needs) glyphAt(ctx, 'warning-circle', c.unread, tx, ty - 6.5, 12);
     else if (bad) glyphAt(ctx, pr ? 'git-pull-request' : 'warning-circle', c.error, tx, ty - 6.5, 12);
+    else if (m.kind === 'sub') backgroundDots(ctx, f, tx + 6, ty - 0.5);
     else if (m.working) {
       ctx.save();
       ctx.translate(tx + 6, ty - 0.5);
@@ -457,7 +471,6 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
   const busy = n.working && !n.needs && n.kind !== 'group';
   const second = n.status;
   const hue = n.needs ? c.unread : n.failing ? c.error : c.text3;
-  if (n.kind === 'sub') thinking(ctx, f, p.x, p.y);
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   let box: Omit<Hit, 'node'> | null = null;

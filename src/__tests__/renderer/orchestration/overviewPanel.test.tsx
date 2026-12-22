@@ -104,6 +104,8 @@ describe('the Overview panel', () => {
         expect(mark(id, name)).toBeTruthy();
     }
     expect(mark('left', 'Amulet').getAttribute('aria-label')).not.toMatch(/folded in/);
+    expect(mark('left', 'Check nono release notes').querySelector('.background-dots')).not.toBeNull();
+    expect(mark('left', 'Overview').querySelector('.background-dots')).toBeNull();
 
     fireEvent.click(mark('left', 'Amulet'));
     await waitFor(() => expect(mark('left', 'Amulet').getAttribute('aria-label')).toMatch(/folded in/));
