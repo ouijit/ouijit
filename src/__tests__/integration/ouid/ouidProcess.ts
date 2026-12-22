@@ -3,26 +3,11 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll } from 'vitest';
-import { buildHolder } from '../../../../scripts/build-holder.mjs';
-import { buildOuid } from '../../../../scripts/build-ouid.mjs';
-import { buildCliExecutable } from '../../../../scripts/build-ouid-payload.mjs';
 import { connectSocket, type Connection } from '../../../ouid/wire';
 import { getOuidSocketPath, setUserDataPath } from '../../../paths';
 
 const repo = path.resolve(__dirname, '../../../..');
 const bundle = path.join(repo, 'dist-ouid', 'ouid.cjs');
-
-let built: Promise<void> | null = null;
-
-/** This checkout's ouid for plain Node, and its holder, built once per run. */
-export function buildOnce(): Promise<void> {
-  built ??= (async () => {
-    buildHolder(path.join(repo, 'resources', 'bin', 'ouijit-holder'));
-    await buildOuid(bundle);
-    await buildCliExecutable(path.join(repo, 'resources', 'bin'));
-  })();
-  return built;
-}
 
 export interface OuidProcess {
   userData: string;
@@ -39,7 +24,6 @@ export async function startOuid(
   args: string[] = [],
   program = bundle,
 ): Promise<OuidProcess> {
-  await buildOnce();
   fs.mkdirSync(userData, { recursive: true });
   const child = spawn(process.execPath, [program, `--user-data=${userData}`, ...args], {
     env: { ...process.env, OUIJIT_E2E: '1', ...env },
