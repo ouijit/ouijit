@@ -35,8 +35,8 @@ const LINEAR_KEY = 'linear:credential';
 const CHAT_CASSETTE = path.join(import.meta.dirname, '..', 'e2e', 'cassettes', 'chat-switching');
 const LIVE_CHATS = 3;
 const APP_UP_MS = 10_000;
-/** From the updated app losing the older ouid it replaces to answering on the new one: starting ouid takes about half. */
-const SWAP_BUDGET_MS = 2500;
+/** Numbered lines a terminal prints, a quarter second apart, across the app replacing its ouid. */
+const TICKS = 120;
 const keychain = !process.argv.includes('--skip-keychain');
 const updateZip = process.argv.find((arg) => arg.startsWith('--update='))?.slice(9);
 
@@ -335,9 +335,9 @@ function appLogErrors() {
   return appLog().filter((line) => line.includes('"level":"error"'));
 }
 
-/** It replaced the ouid running older than itself, and was talking to the new one within the budget. */
+/** It replaced the ouid running older than itself, and connected to the one it started. */
 function checkUpdateLaunch() {
-  say(`find it replaced the older ouid within ${SWAP_BUDGET_MS / 1000}s`);
+  say('find it replaced the older ouid');
   const lines = appLog().flatMap((line) => {
     try {
       return [JSON.parse(line)];
@@ -352,7 +352,25 @@ function checkUpdateLaunch() {
   if (lost < 0 || back < 0) fail('it never connected to the ouid it started');
   const swap = Date.parse(lines[back].ts) - Date.parse(lines[lost].ts);
   console.log(`smoke-ouid: talking to the new ouid ${swap} ms after the old one went`);
-  if (swap > SWAP_BUDGET_MS) fail(`the swap took ${swap} ms, over ${SWAP_BUDGET_MS}`);
+  return { from: Date.parse(lines[lost].ts), to: Date.parse(lines[back].ts) };
+}
+
+/** Every line the terminal printed while no ouid was there to read it, once each and in order. */
+async function checkNothingLost(client, ptyId, printing, swap) {
+  if (swap.from < printing.from || swap.to > printing.to)
+    fail('the swap was not while the terminal was printing, so it shows nothing about lost output');
+  say('find every line the terminal printed across the swap');
+  const output = await until(
+    'the terminal to finish printing',
+    async () => {
+      const { bufferedOutput = '' } = await client.invoke('pty:reconnect', [ptyId]);
+      return bufferedOutput.includes('ticks-42') && bufferedOutput;
+    },
+    ANSWER_TIMEOUT_MS,
+  );
+  const ticks = [...output.matchAll(/^tick-(\d+)\r?$/gm)].map((match) => Number(match[1]));
+  const expected = Array.from({ length: TICKS }, (_, i) => i + 1);
+  if (ticks.join() !== expected.join()) fail(`the terminal's lines came back as ${ticks.join(' ')}`);
 }
 
 /**
@@ -394,7 +412,7 @@ async function runUpdatedApp(installed, chats, pin) {
   client.close();
   const errors = appLogErrors();
   if (errors.length) fail(`it logged errors:\n${errors.slice(0, 5).join('\n')}`);
-  checkUpdateLaunch();
+  const swap = checkUpdateLaunch();
 
   say('quit the app, which leaves its bundle as it is');
   app.kill('SIGTERM');
@@ -412,6 +430,7 @@ async function runUpdatedApp(installed, chats, pin) {
   const shown = [info.CFBundleName, info.CFBundleDisplayName ?? info.CFBundleName, info.CFBundleExecutable];
   if (shown.some((name) => name !== 'Ouijit')) fail(`it shows as ${shown.join(', ')}`);
   if (info.CFBundleIdentifier !== 'com.electron.ouijit') fail(`its bundle id is ${info.CFBundleIdentifier}`);
+  return swap;
 }
 
 const coreFoundation = koffi.load('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation');
@@ -584,14 +603,21 @@ async function main() {
     say('take back the terminal the old ouid left running');
     const back = await last.invoke('pty:reconnect', [spawned.ptyId]);
     if (!back?.success) fail(`pty:reconnect: ${JSON.stringify(back)}`);
+    const printing = { from: Date.now(), to: Date.now() + TICKS * 250 };
     last.send('pty:write', [spawned.ptyId, 'echo after-update-$((6*7))\r']);
     await until('the terminal to print after the update', printed(last, spawned.ptyId, 'after-update-42'), 15_000);
     const found = fatals();
     if (found.length) fail(`${found.length} FATAL lines:\n${found.slice(0, 5).join('\n')}`);
     await checkChatsResumed(last, chats);
-    await runUpdatedApp(app, chats, pin);
+    // What a swap has to keep is what a user would lose: a terminal's output while no ouid reads it.
+    last.send('pty:write', [
+      spawned.ptyId,
+      `for i in $(seq 1 ${TICKS}); do echo tick-$i; sleep 0.25; done; echo ticks-$((6*7))\r`,
+    ]);
+    const swap = await runUpdatedApp(app, chats, pin);
     last.close();
     last = await until('an answer on its socket', () => connect(), ANSWER_TIMEOUT_MS);
+    await checkNothingLost(last, spawned.ptyId, printing, swap);
   }
 
   say('forget the Linear key');
