@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { buildOnce, output, shutDown, startOuid, type OuidProcess } from './ouidProcess';
+import { output, shutDown, startOuid, type OuidProcess } from './ouidProcess';
 import type { MachineInfo } from '../../../types';
 
 // Real machines over the system ssh, set up and run by
@@ -27,7 +27,6 @@ afterAll(async () => {
 
 /** The same ouid stamped as another release, as a different build of the app runs it. */
 async function app(name: string, version: string, generation?: number): Promise<OuidProcess> {
-  await buildOnce();
   const dir = path.join(builds, name);
   fs.mkdirSync(dir, { recursive: true });
   let bundle = fs.readFileSync(path.join(repo, 'dist-ouid', 'ouid.cjs'), 'utf8');

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { ensureLocalInstall, uninstallLocal } from '../../../ouid/localInstall';
 import { connectSocket, type Connection } from '../../../ouid/wire';
 import { ouidSocketPathFor } from '../../../paths';
-import { buildOnce, output, tmpDir } from './ouidProcess';
+import { output, tmpDir } from './ouidProcess';
 
 const repo = path.resolve(__dirname, '../../../..');
 
@@ -55,7 +55,6 @@ async function launch(program: string[], userData: string) {
 
 describe('local ouid install', () => {
   it('installs, upgrades a running ouid once it drains, refuses to downgrade, recovers and uninstalls', async () => {
-    await buildOnce();
     const root = tmpDir('ouid-local-');
     const userData = path.join(root, 'data');
     const shipped = payload(path.join(root, 'payload'));
