@@ -33,6 +33,8 @@ export interface GNode {
   needs: boolean;
   failing: boolean;
   status: string;
+  /** When its chat last did anything: a task's lead chat, an automation's working run; a subagent's start. */
+  activeAt: number | null;
   parent: string | null;
   children: GNode[];
   stackOn: string | null;
@@ -66,10 +68,10 @@ export interface Tree {
 export interface ViewState {
   folds: Record<string, boolean>;
   spreads: string[];
-  trayFull: string[];
 }
 
 export const MANY = 6;
+export const SPREAD_MAX = 12;
 export const ROW_H = 58;
 
 const NOT_REACHABLE = 'Not reachable';
@@ -143,6 +145,7 @@ function node(fields: Partial<GNode> & Pick<GNode, 'id' | 'kind' | 'label' | 'ho
     needs: false,
     failing: false,
     status: '',
+    activeAt: null,
     parent: null,
     children: [],
     stackOn: null,
@@ -178,6 +181,7 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
           host: owner.host,
           working: true,
           status: 'working',
+          activeAt: sub.startedAt,
           ref: { kind: 'sub', sub, of: owner.label },
         }),
         sub.id,
@@ -216,6 +220,7 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
           needs: chat.status === 'needs-you',
           failing: chat.status === 'failed',
           status: chatWords(chat, now),
+          activeAt: chat.activeAt,
           ref: { kind: 'chat', chat },
         }),
       );
@@ -235,6 +240,7 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
           needs: chat.status === 'needs-you',
           failing: chat.status === 'failed',
           status: chatWords(chat, now),
+          activeAt: chat.activeAt,
           ref: { kind: 'chat', chat },
         }),
       );
@@ -279,6 +285,7 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
           working: list.some((c) => c.status === 'working'),
           needs: list.some((c) => c.status === 'needs-you'),
           status: lead ? chatWords(lead, now) : 'no agent open',
+          activeAt: lead?.activeAt ?? null,
           ref: { kind: 'task', task, sessions: list },
         }),
         task.key,
@@ -369,6 +376,7 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
           needs,
           failing,
           status,
+          activeAt: run?.activeAt ?? null,
           ref: { kind: 'auto', automation, runs },
         }),
         automation.key,
@@ -452,6 +460,10 @@ function collapse(t: Tree, n: GNode): void {
   n.items = gone;
 }
 
+export const waiting = (n: GNode) => n.needs || n.all.some((g) => g.needs);
+/** Counts what is folded into it, as `waiting` does, and never overlaps it. */
+export const failing = (n: GNode) => !waiting(n) && (n.failing || n.all.some((g) => g.failing));
+
 const loud = (n: GNode) => [n, ...n.all].some((g) => g.needs || g.failing);
 const quiet = (n: GNode) =>
   !n.working && !n.needs && !n.failing && n.all.every((g) => !g.working && !g.needs && !g.failing);
@@ -481,6 +493,12 @@ export function tall(t: Tree): number {
   return 56 + Math.max(0, ...count.filter(Boolean)) * 60 + trays * 110;
 }
 
+function restWords(rest: GNode[]): string {
+  const busy = rest.filter((k) => k.working).length;
+  const idle = rest.length - busy;
+  return busy && idle ? `${busy} more working · ${idle} idle` : busy ? `${busy} more working` : `${idle} more idle`;
+}
+
 function group(
   t: Tree,
   parent: GNode,
@@ -494,11 +512,12 @@ function group(
   const members = parent.children.filter((k) => k.kind === kind && (!loose || k.projectPath === project));
   if (members.length < MANY) return;
   for (const k of members) if (view.folds[k.id] !== false) collapse(t, k);
-  const weight = (k: GNode) =>
-    k.needs || k.all.some((g) => g.needs) ? 0 : k.failing || k.all.some((g) => g.failing) ? 1 : k.working ? 2 : 3;
+  const weight = (k: GNode) => (waiting(k) ? 0 : failing(k) ? 1 : k.working ? 2 : 3);
   const at = parent.children.indexOf(members[0]);
   const open = view.spreads.includes(id);
   members.sort((a, b) => weight(a) - weight(b));
+  const shown = open ? members.slice(0, SPREAD_MAX) : [];
+  const rest = open ? members.slice(SPREAD_MAX) : members;
   const g = node({
     id,
     kind: 'group',
@@ -507,9 +526,14 @@ function group(
     label: loose ? `${names(project ?? '')} tasks` : kind === 'task' ? 'Tasks' : 'Subagents',
     host: members[0].host,
     projectPath: loose ? (project ?? null) : parent.projectPath,
-    status: loose ? 'not followed by a chat' : '',
+    status: [
+      loose && 'not followed by a chat',
+      shown.length && rest.length && `showing ${SPREAD_MAX} · ${restWords(rest)}`,
+    ]
+      .filter(Boolean)
+      .join(' · '),
     working: members.some((k) => k.working),
-    children: open ? members : [],
+    children: shown,
     parent: parent.id,
     inside: members,
     items: members.flatMap((k) => [k, ...k.all]),
@@ -519,13 +543,12 @@ function group(
   });
   t.nodes.set(id, g);
   t.nodeOf.set(id, id);
-  if (open) for (const k of members) k.parent = id;
-  else
-    hide(
-      t,
-      members.flatMap((k) => [k, ...below(k)]),
-      g,
-    );
+  for (const k of shown) k.parent = id;
+  hide(
+    t,
+    rest.flatMap((k) => [k, ...below(k)]),
+    g,
+  );
   parent.children = parent.children.filter((k) => !members.includes(k));
   parent.children.splice(Math.max(0, Math.min(at, parent.children.length)), 0, g);
 }

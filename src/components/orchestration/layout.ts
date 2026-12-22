@@ -1,4 +1,4 @@
-import { columnOf, resolve, ROW_H, type GNode, type Tree } from './graph';
+import { columnOf, failing, resolve, ROW_H, waiting, type GNode, type Tree } from './graph';
 import type { Point } from './curve';
 
 export const PAD = 16;
@@ -16,8 +16,36 @@ export type Measure = (text: string, weight: 400 | 600) => number;
 export interface Tray {
   width: number;
   cols: number;
-  shown: number;
   height: number;
+  /** Set when the group holds more than its columns list in five rows. */
+  big: BigTray | null;
+}
+
+/** A group too big to list: how it divides, the few that want the user, and what the working ones last did. */
+export interface BigTray {
+  waiting: number;
+  failing: number;
+  working: number;
+  idle: number;
+  calls: GNode[];
+  /** Newest first. */
+  feed: GNode[];
+}
+
+const BIG_ROWS = 6;
+
+function bigTray(inside: GNode[]): BigTray {
+  const busy = inside.filter((m) => m.working && !waiting(m) && !failing(m));
+  const w = inside.filter(waiting).length;
+  const f = inside.filter(failing).length;
+  return {
+    waiting: w,
+    failing: f,
+    working: busy.length,
+    idle: inside.length - w - f - busy.length,
+    calls: inside.filter((m) => waiting(m) || failing(m)).slice(0, BIG_ROWS),
+    feed: [...busy].sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0)).slice(0, BIG_ROWS),
+  };
 }
 
 export interface Layout {
@@ -72,13 +100,7 @@ export function columnWidths(t: Tree, colOf: (n: GNode) => number, deepest: numb
   return { xs, width };
 }
 
-export function layout(
-  t: Tree,
-  panelWidth: number,
-  panelHeight: number,
-  trayFull: ReadonlySet<string>,
-  measure: Measure,
-): Layout {
+export function layout(t: Tree, panelWidth: number, panelHeight: number, measure: Measure): Layout {
   const memo = new Map<string, number>();
   const colOf = (n: GNode) => columnOf(t, n, memo);
   const deepest = Math.max(1, ...[...t.nodes.values()].filter((n) => n.kind !== 'you').map(colOf));
@@ -106,14 +128,11 @@ export function layout(
     const tx = xs[colOf(n)];
     const width = Math.max(220, Math.min(640, W - tx + 8));
     const cols = Math.max(1, Math.floor((width - 28) / 200));
-    const limit = trayFull.has(n.id) ? Infinity : cols * 5;
-    const shown = n.inside.length > limit ? limit - 1 : n.inside.length;
-    trays.set(n.id, {
-      width,
-      cols,
-      shown,
-      height: 26 + Math.ceil((shown + (shown < n.inside.length ? 1 : 0)) / cols) * TRAY_ROW + 4,
-    });
+    const big = n.inside.length > cols * 5 ? bigTray(n.inside) : null;
+    const rows = big
+      ? 16 + (big.calls.length + big.feed.length) * TRAY_ROW + (big.calls.length ? 6 : 0)
+      : Math.ceil(n.inside.length / cols) * TRAY_ROW;
+    trays.set(n.id, { width, cols, big, height: 26 + rows + 4 });
   }
 
   const next = (c: number) => (floor[c] == null ? TOP_Y : floor[c] + ROW_H);
