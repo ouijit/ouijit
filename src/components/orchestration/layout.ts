@@ -3,10 +3,15 @@ import type { Point } from './curve';
 
 export const PAD = 16;
 export const TOP_Y = 72;
-/** The narrowest a column gets: past this the graph scrolls sideways rather than squeezing its words away. */
-export const MIN_COLUMN = 160;
-const LAST_SHARE = 0.34;
 export const TRAY_ROW = 22;
+/** Each column but the last keeps this much past its words for its lines to fan in. */
+export const FAN = 112;
+const WORDS = { min: 70, max: 280, grown: 520 };
+/** The narrowest a column is squeezed to, its fan included; past this the graph scrolls sideways. */
+export const SQUEEZED = { column: 150, last: 120 };
+
+/** How wide `text` is drawn at 13 px in this weight. */
+export type Measure = (text: string, weight: 400 | 600) => number;
 
 export interface Tray {
   width: number;
@@ -20,17 +25,66 @@ export interface Layout {
   col: Map<string, number>;
   trays: Map<string, Tray>;
   maxDepth: number;
-  gapX: number;
+  /** Each column's x, by column number from 1, before the panel's padding. */
+  columns: number[];
+  /** The widest column, fan included. */
+  widest: number;
   inner: number;
   width: number;
   height: number;
 }
 
-export function layout(t: Tree, panelWidth: number, panelHeight: number, trayFull: ReadonlySet<string>): Layout {
+/**
+ * Columns as wide as their widest node's words, each but the last with room for its lines to fan in. Too wide for
+ * `W`, every column gives up a share; with room to spare, names that were capped get it first, then every gap a
+ * little, and the rest is margin either side.
+ */
+export function columnWidths(t: Tree, colOf: (n: GNode) => number, deepest: number, W: number, measure: Measure) {
+  const want = Array<number>(deepest + 1).fill(0);
+  for (const n of t.nodes.values()) {
+    if (n.kind === 'you') continue;
+    const c = colOf(n);
+    const words = Math.max(measure(n.label, 600), Math.min(200, measure(n.status, 400)));
+    const above = n.children.length > 0 && n.kind !== 'group';
+    want[c] = Math.max(want[c], n.tray ? 240 : above ? words - 13 : words + 38 + (n.folded ? 44 : 0));
+  }
+  const fan = (c: number) => (c < deepest ? FAN : 0);
+  const width = want.map((w, c) => (c ? Math.max(WORDS.min, Math.min(w, WORDS.max)) + fan(c) : 0));
+  const total = () => width.reduce((a, b) => a + b, 0);
+  const room = W - 70;
+  if (total() > room) {
+    const k = room / total();
+    for (let c = 1; c <= deepest; c++) width[c] = Math.max(c < deepest ? SQUEEZED.column : SQUEEZED.last, width[c] * k);
+  } else {
+    let spare = room - total();
+    const capped = want.map((w, c) => (c ? Math.max(0, Math.min(w, WORDS.grown) - WORDS.max) : 0));
+    const asked = capped.reduce((a, b) => a + b, 0);
+    if (asked > 0) {
+      const k = Math.min(1, spare / asked);
+      for (let c = 1; c <= deepest; c++) width[c] += capped[c] * k;
+      spare -= asked * k;
+    }
+    const ease = Math.min(70, spare / Math.max(1, deepest - 1));
+    for (let c = 1; c < deepest; c++) width[c] += ease;
+  }
+  const xs = [0, Math.max(40, (W - total()) / 2 + 13)];
+  for (let c = 1; c < deepest; c++) xs[c + 1] = xs[c] + width[c];
+  return { xs, width };
+}
+
+export function layout(
+  t: Tree,
+  panelWidth: number,
+  panelHeight: number,
+  trayFull: ReadonlySet<string>,
+  measure: Measure,
+): Layout {
   const memo = new Map<string, number>();
   const colOf = (n: GNode) => columnOf(t, n, memo);
   const deepest = Math.max(1, ...[...t.nodes.values()].filter((n) => n.kind !== 'you').map(colOf));
-  const W = Math.max(panelWidth - 2 * PAD, Math.ceil((40 + (deepest - 1) * MIN_COLUMN) / (1 - LAST_SHARE)));
+  const fits = Math.max(0, panelWidth - 2 * PAD);
+  const { xs, width } = columnWidths(t, colOf, deepest, fits, measure);
+  const W = Math.max(fits, Math.ceil(xs[deepest] + width[deepest] + 30));
   const spot = new Map<string, number>();
   const trays = new Map<string, Tray>();
   const rank: Partial<Record<GNode['kind'], number>> = { main: 0, machine: 0, auto: 1, project: 0, task: 0 };
@@ -45,13 +99,9 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, trayFul
     const c = colOf(n);
     floor[c] = Math.max(floor[c] ?? -Infinity, y + height(n));
   };
-  const lastRoom = Math.min(300, W * LAST_SHARE);
-  const gapX = Math.min(300, (W - 40 - lastRoom) / Math.max(1, deepest - 1));
-  const x0 = Math.max(40, (W - ((deepest - 1) * gapX + lastRoom)) / 2 + 13);
-
   for (const n of t.nodes.values()) {
     if (!n.tray) continue;
-    const tx = x0 + (colOf(n) - 1) * gapX;
+    const tx = xs[colOf(n)];
     const width = Math.max(220, Math.min(640, W - tx + 8));
     const cols = Math.max(1, Math.floor((width - 28) / 200));
     const limit = trayFull.has(n.id) ? Infinity : cols * 5;
@@ -127,14 +177,15 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, trayFul
     const c = colOf(n);
     col.set(n.id, c);
     const inGroup = t.nodes.get(n.parent ?? '')?.kind === 'group';
-    spots.set(n.id, { x: PAD + x0 + (c - 1) * gapX + (inGroup ? 30 : 0), y: (spot.get(n.id) ?? TOP_Y) + shift });
+    spots.set(n.id, { x: PAD + xs[c] + (inGroup ? 30 : 0), y: (spot.get(n.id) ?? TOP_Y) + shift });
   }
   return {
     spots,
     col,
     trays,
     maxDepth: deepest,
-    gapX,
+    columns: xs,
+    widest: Math.max(...width),
     inner: W,
     width: W + 2 * PAD,
     height: Math.max(panelHeight, drawn + shift + 20),

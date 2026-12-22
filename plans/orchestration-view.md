@@ -98,8 +98,11 @@ A panel is anything from a split as narrow as 15% of the card up to full width (
   - the last column's room;
   - tray widths and their columns of names;
   - the condensing threshold, which is 75% of the panel's height.
-- **Narrow panels.** Below a minimum width, four columns at 160 px each (about 790 px with margins), the graph stops squeezing and scrolls
-  sideways. Text fades where it runs out of room, so a narrow panel still reads.
+- **Columns sized to their content.** A column is as wide as its widest node's words (the name, and its second
+  line up to 200 px), kept between 70 and 280 px, plus 112 px for its lines to fan in (none after the last). Too
+  wide for the panel, every column scales down, to no less than 150 px (120 px for the last), and past that the
+  graph scrolls sideways. With room to spare, names capped at 280 px grow first (up to 520), then every gap gets up
+  to 70 px, and the rest is margin with the graph centered. Text fades where it runs out of room.
 - **Scrolling.** The panel scrolls both ways inside its own box.
 - **Nothing to draw yet.** Until the background server answers, the panel says it is waiting for it; an older
   server answers that it has no Overview, and the panel says that instead. Each reconnect watches again, so the

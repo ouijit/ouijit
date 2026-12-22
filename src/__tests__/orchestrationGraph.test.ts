@@ -8,7 +8,7 @@ import {
   type Tree,
   type ViewState,
 } from '../components/orchestration/graph';
-import { layout, MIN_COLUMN } from '../components/orchestration/layout';
+import { columnWidths, FAN, layout, SQUEEZED, type Measure } from '../components/orchestration/layout';
 import { along, curve } from '../components/orchestration/curve';
 import { groupRoute } from '../components/orchestration/draw';
 import { reach } from '../components/orchestration/reach';
@@ -25,6 +25,7 @@ const view = (over: Partial<ViewState> = {}): ViewState => ({
 });
 const tree = (snapshot: OrchestrationSnapshot, over: Partial<ViewState> = {}, room = 10_000) =>
   buildTree(snapshot, view(over), room, NOW, names);
+const measure: Measure = (text) => text.length * 7;
 const byLabel = (t: Tree, label: string) => [...t.nodes.values()].find((n) => n.label === label) as GNode;
 
 describe('the Overview graph', () => {
@@ -45,7 +46,7 @@ describe('the Overview graph', () => {
     expect(loose.inside).toHaveLength(77);
     expect(loose.parent).toBe('you');
 
-    const L = layout(t, 1400, 900, new Set());
+    const L = layout(t, 1400, 900, new Set(), measure);
     const a = L.spots.get('c2') as { x: number; y: number };
     const b = L.spots.get(byLabel(t, 'Desktop agent apps').id) as { x: number; y: number };
     const q = curve(a, b, 18, 18);
@@ -106,7 +107,7 @@ describe('the Overview graph', () => {
 
   test('columns go by kind with pull requests and subagents right of their owner; a narrow panel scrolls', () => {
     const t = tree(busySnapshot(NOW));
-    const L = layout(t, 1400, 900, new Set());
+    const L = layout(t, 1400, 900, new Set(), measure);
     const col = (label: string) => L.col.get(byLabel(t, label).id);
     expect([
       col('Overview'),
@@ -122,10 +123,11 @@ describe('the Overview graph', () => {
     expect(sub.parent).toBe('c2');
     expect(L.col.get(sub.id)).toBe(3);
 
-    const narrow = layout(t, 320, 600, new Set());
+    const narrow = layout(t, 320, 600, new Set(), measure);
     expect(narrow.width).toBeGreaterThan(320);
-    expect(narrow.gapX).toBeGreaterThanOrEqual(MIN_COLUMN);
-    expect(L.gapX).toBeGreaterThan(narrow.gapX);
+    for (let c = 1; c < narrow.maxDepth; c++) {
+      expect(narrow.columns[c + 1] - narrow.columns[c]).toBeGreaterThanOrEqual(SQUEEZED.column);
+    }
   });
 
   test('a pull request built on another one is stacked on it', () => {
@@ -162,7 +164,7 @@ describe('the Overview graph', () => {
     expect(along(q, 1)).toEqual([b.x - 18, b.y]);
 
     const spread = tree(snapshot, { spreads: ['group:c1:task'] });
-    const L = layout(spread, 1400, 900, new Set());
+    const L = layout(spread, 1400, 900, new Set(), measure);
     const group = spread.nodes.get('group:c1:task') as GNode;
     const row = byLabel(spread, 'Orchestration view');
     const route = groupRoute({ place: L.spots }, spread.nodes.get('c1') as GNode, group, row) as [number, number][];
@@ -196,7 +198,7 @@ describe('the Overview graph', () => {
       kind: 'machine',
       status: 'On an older Ouijit. Update it to see its work',
     });
-    const L = layout(t, 1400, 900, new Set());
+    const L = layout(t, 1400, 900, new Set(), measure);
     expect(L.col.get(nightly.id)).toBe(1);
   });
 
@@ -317,5 +319,39 @@ describe('the Overview graph', () => {
     ]);
     expect(line(31)).toEqual([taskNode(5), 'solid', [taskNode(6)], null]);
     expect(t.nodes.get(taskNode(6))?.children.some((c) => c.kind === 'pr')).toBe(false);
+  });
+
+  test('columns are as wide as their words: a short one stays narrow, too wide squeezes all, and spare room goes to cut names', () => {
+    const column = (...labels: string[][]) => {
+      const nodes = new Map<string, GNode>();
+      const colOf = new Map<GNode, number>();
+      labels.forEach((names, i) =>
+        names.forEach((label) => {
+          const id = `${i}:${label}`;
+          const n = { id, kind: 'task', label, status: '', children: [], folded: 0 } as unknown as GNode;
+          nodes.set(id, n);
+          colOf.set(n, i + 1);
+        }),
+      );
+      return (W: number) =>
+        columnWidths({ nodes } as Tree, (n) => colOf.get(n) as number, labels.length, W, measure).width.slice(1);
+    };
+    const name = (chars: number) => 'x'.repeat(chars);
+
+    const [short, wide, last] = column([name(2)], [name(35)], [name(1)])(1000);
+    expect(short).toBe(70 + FAN + 70);
+    expect(wide).toBe(280 + 3 + FAN + 70);
+    expect(last).toBe(70);
+
+    expect(column([name(60)], [name(60)], [name(60)], [name(60)])(500)).toEqual([
+      SQUEEZED.column,
+      SQUEEZED.column,
+      SQUEEZED.column,
+      SQUEEZED.last,
+    ]);
+
+    const [cut, after] = column([name(60)], [name(2)])(1400);
+    expect(cut).toBe(60 * 7 + 38 + FAN + 70);
+    expect(after).toBe(70);
   });
 });

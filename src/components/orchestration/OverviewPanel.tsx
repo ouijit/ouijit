@@ -9,7 +9,7 @@ import {
   viewOf,
   type PanelView,
 } from '../../stores/orchestrationStore';
-import { subscribeTheme } from '../../theme/themeManager';
+import { readToken, subscribeTheme } from '../../theme/themeManager';
 import type { OrchestrationSnapshot } from '../../orchestration/types';
 import { buildTree, type GNode, type Tree } from './graph';
 import { layout as computeLayout, type Layout } from './layout';
@@ -36,6 +36,26 @@ const AGAIN_WITHIN = 400;
 const PRESS_HOLD = 600;
 const LEAVE_GRACE = 250;
 const CULL = 160;
+
+let measurer: CanvasRenderingContext2D | null | undefined;
+const wordWidths = new Map<string, number>();
+
+/** Words as the canvas draws them; without a canvas (jsdom), about 7 px a character. */
+function measureWords(text: string, weight: 400 | 600): number {
+  measurer ??= document.createElement('canvas').getContext('2d');
+  if (!measurer) return text.length * 7;
+  const family = (readToken('--font-family') || 'system-ui, -apple-system, sans-serif').replace(/\s+/g, ' ');
+  const font = `${weight} 13px ${family}`;
+  const key = `${font}\n${text}`;
+  let w = wordWidths.get(key);
+  if (w == null) {
+    if (wordWidths.size > 20_000) wordWidths.clear();
+    measurer.font = font;
+    w = measurer.measureText(text).width;
+    wordWidths.set(key, w);
+  }
+  return w;
+}
 
 function useBoxSize(ref: RefObject<HTMLElement | null>): { w: number; h: number } {
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -172,7 +192,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     [snapshot, folds, spreads, trayFull, size.h, names, clock],
   );
   const lay = useMemo(
-    () => (tree ? computeLayout(tree, size.w, size.h, new Set(trayFull)) : null),
+    () => (tree ? computeLayout(tree, size.w, size.h, new Set(trayFull), measureWords) : null),
     [tree, size.w, size.h, trayFull],
   );
 
@@ -316,7 +336,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
       const p = lay.spots.get(n.id);
       const tall = lay.trays.get(n.id)?.height ?? 0;
       if (!p || p.y + tall < scroll.y - CULL || p.y > scroll.y + size.h + CULL) continue;
-      if (p.x < scroll.x - lay.gapX - CULL || p.x > scroll.x + size.w + CULL) continue;
+      if (p.x < scroll.x - lay.widest - CULL || p.x > scroll.x + size.w + CULL) continue;
       out.push(n);
     }
     return out;
