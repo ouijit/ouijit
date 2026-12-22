@@ -18,7 +18,6 @@ import {
   PI_EXTENSION,
   OPENCODE_WRAPPER,
   OPENCODE_PLUGIN,
-  NONO_SHIM,
   CLI_REFERENCE,
 } from '../hookServer';
 import { getApiPort } from '../apiPort';
@@ -37,6 +36,7 @@ const hasZsh = (() => {
 
 // Mutable homedir for install tests — must be declared before vi.mock
 let _testHomedir = '';
+let _testBundle = '';
 
 vi.mock('node:os', async (importOriginal) => {
   const actual = await importOriginal<typeof os>();
@@ -52,6 +52,9 @@ vi.mock('node:os', async (importOriginal) => {
 vi.mock('../paths', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../paths')>()),
   getWrapperBinDir: () => path.join(_testHomedir || os.homedir(), '.config', 'Ouijit', 'bin'),
+  getCliCommandPath: () => path.join(_testHomedir || os.homedir(), '.config', 'Ouijit', 'bin', 'ouijit'),
+  resolveBundledBinary: (name: string) =>
+    _testBundle && fs.existsSync(path.join(_testBundle, name)) ? path.join(_testBundle, name) : name,
 }));
 
 vi.mock('../ptyManager', () => ({
@@ -449,17 +452,35 @@ describe('installWrapper', () => {
     expect(fs.readFileSync(pluginPath, 'utf-8')).toBe(OPENCODE_PLUGIN);
   });
 
-  test('creates nono shim preferring OUIJIT_NONO_PATH with a PATH fallthrough', () => {
-    installWrapper();
+  test('copies the ouijit command and nono into bin, and replaces them by rename so a running copy stays whole', () => {
+    _testBundle = fs.mkdtempSync(path.join(os.tmpdir(), 'hookserver-bundle-'));
+    try {
+      const bin = path.join(tmpHome, '.config', 'Ouijit', 'bin');
+      fs.writeFileSync(path.join(_testBundle, 'ouijit'), '#!/bin/sh\necho one\n', { mode: 0o755 });
+      fs.writeFileSync(path.join(_testBundle, 'nono'), '#!/bin/sh\necho nono\n', { mode: 0o755 });
+      installWrapper();
 
-    const shimPath = path.join(tmpHome, '.config', 'Ouijit', 'bin', 'nono');
-    const shim = fs.readFileSync(shimPath, 'utf-8');
-    expect(shim).toContain('#!/bin/bash');
-    // Sandboxed sessions: exec the vendored binary the provider injected.
-    expect(shim).toContain('exec "$OUIJIT_NONO_PATH" "$@"');
-    // Everywhere else: resolve the real nono on PATH via the shared resolver.
-    expect(shim).toContain('REAL_BIN=');
-    expect(shim).toContain('exec "$REAL_BIN" "$@"');
+      expect(execFileSync(path.join(bin, 'ouijit'), { encoding: 'utf8' })).toBe('one\n');
+      expect(execFileSync(path.join(bin, 'nono'), { encoding: 'utf8' })).toBe('nono\n');
+      expect(fs.lstatSync(path.join(bin, 'ouijit')).isSymbolicLink()).toBe(false);
+
+      const before = fs.statSync(path.join(bin, 'ouijit')).ino;
+      installWrapper();
+      expect(fs.statSync(path.join(bin, 'ouijit')).ino).toBe(before);
+
+      fs.writeFileSync(path.join(_testBundle, 'ouijit'), '#!/bin/sh\necho two\n');
+      fs.utimesSync(path.join(_testBundle, 'ouijit'), new Date(), new Date(Date.now() + 5000));
+      fs.rmSync(path.join(_testBundle, 'nono'));
+      installWrapper();
+
+      expect(fs.statSync(path.join(bin, 'ouijit')).ino).not.toBe(before);
+      expect(execFileSync(path.join(bin, 'ouijit'), { encoding: 'utf8' })).toBe('two\n');
+      expect(fs.existsSync(path.join(bin, 'nono'))).toBe(false);
+      expect(fs.readdirSync(bin).filter((f) => f.endsWith('.partial'))).toEqual([]);
+    } finally {
+      fs.rmSync(_testBundle, { recursive: true, force: true });
+      _testBundle = '';
+    }
   });
 
   test('creates CLI reference file with command documentation', () => {
@@ -621,47 +642,6 @@ describe('the reference a sandboxed agent loads', () => {
       expect(custom).not.toContain('nono why');
     } finally {
       fs.rmSync(realDir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe('NONO_SHIM', () => {
-  test('execs the vendored binary when OUIJIT_NONO_PATH is set, else the real nono on PATH', () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nono-shim-'));
-    try {
-      const wrapperDir = path.join(tmp, 'wrapper-bin');
-      const realDir = path.join(tmp, 'real-bin');
-      fs.mkdirSync(wrapperDir);
-      fs.mkdirSync(realDir);
-      const shimPath = path.join(wrapperDir, 'nono');
-      fs.writeFileSync(shimPath, NONO_SHIM, { mode: 0o755 });
-
-      // Stand-ins for the vendored binary (as the app resources would hold it)
-      // and a user-installed nono on PATH.
-      const vendored = path.join(tmp, 'vendored-nono');
-      fs.writeFileSync(vendored, '#!/bin/bash\necho VENDORED_OK\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
-      fs.writeFileSync(path.join(realDir, 'nono'), '#!/bin/bash\necho PATH_NONO_OK\n', { mode: 0o755 });
-
-      const fakePath = [wrapperDir, realDir, '/usr/bin', '/bin'].join(':');
-
-      // Sandboxed session: the provider-injected env var wins and argv passes through.
-      const sandboxed = execFileSync('bash', [shimPath, 'why', '--path', '/x'], {
-        env: { PATH: fakePath, HOME: tmp, OUIJIT_NONO_PATH: vendored },
-        encoding: 'utf8',
-        timeout: 10_000,
-      });
-      expect(sandboxed).toContain('VENDORED_OK');
-      expect(sandboxed).toContain('why');
-
-      // Host session (no env var): falls through to the user's nono on PATH.
-      const host = execFileSync('bash', [shimPath, 'why'], {
-        env: { PATH: fakePath, HOME: tmp },
-        encoding: 'utf8',
-        timeout: 10_000,
-      });
-      expect(host).toContain('PATH_NONO_OK');
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
 });

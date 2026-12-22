@@ -1,8 +1,7 @@
 import { getApiPort } from './apiPort';
 import { refreshUserEnv, sandboxedEnv } from './userEnv';
-import { getWrapperBinDir, getUserDataPath, getCliPath } from './paths';
+import { getWrapperBinDir, getUserDataPath } from './paths';
 import { getShellIntegrationDir } from './shellIntegration';
-import { getVendoredNonoPath } from './sandbox/nono/binary';
 import { getSandboxProvider } from './sandbox/registry';
 import { sessionAgentSocket } from './sshAgent';
 import { isActiveSandbox, type SandboxBackendId, type SandboxLaunch, type SandboxSpec } from './sandbox/types';
@@ -43,15 +42,6 @@ export function ouijitSessionEnv(
     PATH: `${wrapperBinDir}:${base['PATH'] || ''}`,
     OUIJIT_USER_DATA: getUserDataPath(),
   };
-  const cliPath = getCliPath();
-  if (cliPath) env['OUIJIT_CLI_PATH'] = cliPath;
-  // Under plain Node, as on another machine, that Node may be the only one there.
-  if (!process.versions.electron) env['OUIJIT_CLI_NODE'] = process.execPath;
-  // nono's persistent-grant flow ends with `nono profile promote` run outside
-  // the sandbox, in an ordinary session, so every session needs the shim
-  // pointed at the vendored binary — not only sandboxed ones.
-  const vendoredNono = getVendoredNonoPath();
-  if (vendoredNono) env['OUIJIT_NONO_PATH'] = vendoredNono;
   const agentSocket = sessionAgentSocket();
   if (agentSocket) env['SSH_AUTH_SOCK'] = agentSocket;
   return env;

@@ -12,27 +12,14 @@ export interface NonoArgvContext {
   git: SandboxGitGrants | null;
   /** Host hook-server port to keep reachable from inside the sandbox. */
   apiPort: number;
-  /** Ouijit wrapper/CLI dir (`~/.config/Ouijit`) the agent hooks live in. */
+  /** `~/.config/Ouijit`, holding the `ouijit` command and the agent shims. */
   wrapperDir: string;
-  /**
-   * Dir holding the bundled `ouijit` CLI (`<app>/dist-cli`) the `ouijit`
-   * wrapper `exec node`s. Outside the worktree, so it needs its own grant or
-   * the CLI is unreadable and every `ouijit …` call dies. Empty when unresolved.
-   */
-  cliDir?: string;
   /**
    * Per-project package-manager cache dir (outside the worktree), granted
    * read+write so `npm install` and friends can write their caches without
    * opening the real home-dir caches. Empty when unresolved.
    */
   cacheDir?: string;
-  /**
-   * Absolute path of the vendored nono binary (under the app's resources),
-   * granted read so the sandboxed agent can exec it — the `nono` shim on PATH
-   * points here via OUIJIT_NONO_PATH, letting agents self-diagnose denials
-   * with `nono why`. Unset when nono is user-installed (already on PATH).
-   */
-  nonoBinPath?: string;
   /** The project's profile, by file path. */
   profile: string;
   /** Profiles of Ouijit's own, by name, layered under the project's for this launch. */
@@ -56,8 +43,7 @@ export interface NonoArgvContext {
  *   - the task worktree, read+write
  *   - the main `.git` read-only, with only what the task's own commits touch
  *     writable
- *   - the Ouijit wrapper dir (its agent shims are first on PATH) and the
- *     hook-server port
+ *   - what SANDBOX_CONTRACT names: the Ouijit dir and the hook-server port
  */
 export function buildNonoLaunch(nonoPath: string, launch: SandboxLaunch, ctx: NonoArgvContext): SandboxLaunch {
   const { git } = ctx;
@@ -80,13 +66,7 @@ export function buildNonoLaunch(nonoPath: string, launch: SandboxLaunch, ctx: No
 
   for (const dir of ctx.readPaths ?? []) args.push('--read', dir);
 
-  // Ouijit wrapper scripts (first on PATH) and the bundled CLI they exec.
   args.push('--read', ctx.wrapperDir);
-  if (ctx.cliDir) args.push('--read', ctx.cliDir);
-  // The vendored nono binary alone (not its dir), so `nono why` runs inside
-  // the sandbox without exposing anything else bundled next to it. Granted
-  // with --read-file: nono rejects file paths on the directory flags.
-  if (ctx.nonoBinPath) args.push('--read-file', ctx.nonoBinPath);
   // nono resolves the file to run before it applies the sandbox, then refuses
   // one the profile cannot read, such as an agent binary in a folder of its own.
   if (path.isAbsolute(launch.file)) args.push('--read-file', launch.file);

@@ -17,7 +17,9 @@ import { getShellIntegrationDir, installShellIntegration } from './shellIntegrat
 import { getLogger } from './logger';
 import { handleApiRequest } from './api/router';
 import { authenticateRequest, type AuthContext } from './apiAuth';
-import { getWrapperBinDir } from './paths';
+import { getCliCommandPath, getWrapperBinDir, resolveBundledBinary } from './paths';
+import { SANDBOX_CONTRACT } from './sandbox/contract';
+import { getVendoredNonoPath } from './sandbox/nono/binary';
 import { setApiPort } from './apiPort';
 import { recordHookStatus, type HookStatus } from './hookStatus';
 import { getCliReferencePath, type SandboxReference } from './cliReferencePath';
@@ -137,8 +139,14 @@ export function startHookServer(port = 0): Promise<void> {
       });
     });
 
-    s.once('error', reject);
-    s.listen(port, '127.0.0.1', () => {
+    s.once('error', (error: NodeJS.ErrnoException) => {
+      // The port it had before a restart can have been taken by anything meanwhile.
+      if (error.code !== 'EADDRINUSE' || port === 0) return reject(error);
+      s.once('error', reject);
+      s.listen(0, '127.0.0.1');
+    });
+    s.listen(port, '127.0.0.1');
+    s.once('listening', () => {
       const addr = s.address();
       if (addr && typeof addr === 'object') {
         setApiPort(addr.port);
@@ -680,6 +688,7 @@ ouijit theme delete <id>                      # remove a custom theme
 # ANSI palette, shadows). Saving an id that matches a preset overrides it.
 
 ## From a sandbox
+${SANDBOX_CONTRACT}
 A sandboxed terminal reaches Ouijit in its own project, at that project's CLI access level:
 - View, the default (Whole board for Chat): its own task (task current, task get), diff notes,
   link, ask, pr list and view, pr and linear drafts, pr lenses, linear list
@@ -1229,34 +1238,6 @@ export const OPENCODE_WRAPPER = [
   '',
 ].join('\n');
 
-// ── nono shim ────────────────────────────────────────────────────────
-
-/**
- * Bash shim that makes `nono` resolvable in Ouijit terminals. The vendored
- * binary lives inside the app bundle — not on PATH — so without this shim
- * agents inside the sandbox could not run `nono why` to diagnose denials, and
- * users in regular task terminals could not run `nono profile promote` to
- * apply a profile draft. The PTY manager injects OUIJIT_NONO_PATH into every
- * task terminal (the nono provider re-sets the same value and grants it read
- * for sandboxed spawns); when nono is user-installed the env var is unset and
- * the shim falls through to the real nono on PATH.
- */
-export const NONO_SHIM = [
-  '#!/bin/bash',
-  '# Ouijit nono shim — resolves the vendored nono binary in Ouijit terminals.',
-  '# OUIJIT_NONO_PATH is set by Ouijit task terminals; in a nono-sandboxed',
-  '# session it points at the same binary that supervises the session, so',
-  '# `nono why` answers with the version that actually enforced the denial.',
-  'if [ -n "$OUIJIT_NONO_PATH" ] && [ -x "$OUIJIT_NONO_PATH" ]; then',
-  '  exec "$OUIJIT_NONO_PATH" "$@"',
-  'fi',
-  '',
-  buildWrapperResolver('nono'),
-  '',
-  'exec "$REAL_BIN" "$@"',
-  '',
-].join('\n');
-
 /**
  * Install the ouijit-hook helper script and claude wrapper into
  * ~/.config/Ouijit/bin/. The wrapper injects hooks via --settings
@@ -1300,32 +1281,36 @@ export function installWrapper(): void {
     fs.mkdirSync(getOpencodePluginDir(), { recursive: true });
     fs.writeFileSync(getOpencodePluginPath(), OPENCODE_PLUGIN, { mode: 0o644 });
 
-    // Write nono shim (resolves the vendored nono binary via OUIJIT_NONO_PATH,
-    // set by every Ouijit task terminal; falls through to PATH everywhere else)
-    fs.writeFileSync(path.join(binDir, 'nono'), NONO_SHIM, { mode: 0o755 });
-
-    // Write ouijit CLI wrapper (delegates to the bundled CLI JS via env vars set by PTY manager)
-    fs.writeFileSync(
-      path.join(binDir, 'ouijit'),
-      [
-        '#!/bin/bash',
-        '# Ouijit CLI — auto-installed by the Ouijit app',
-        'if [ -z "$OUIJIT_CLI_PATH" ] || [ ! -f "$OUIJIT_CLI_PATH" ]; then',
-        '  echo "ouijit: CLI not available (run from an Ouijit terminal)" >&2',
-        '  exit 1',
-        'fi',
-        'exec "${OUIJIT_CLI_NODE:-node}" "$OUIJIT_CLI_PATH" "$@"',
-        '',
-      ].join('\n'),
-      { mode: 0o755 },
-    );
-
     // Write per-shell integration scripts (re-fix PATH after shell init,
     // emit OSC 133 exit codes). Each provider owns its own files.
     installShellIntegration(getShellIntegrationDir());
+
+    installExecutable(resolveBundledBinary('ouijit'), getCliCommandPath());
+    // So `nono why` inside a sandbox, and `nono profile promote` outside one, run the nono that sandboxes it.
+    const nono = getVendoredNonoPath();
+    if (nono) installExecutable(nono, path.join(binDir, 'nono'));
+    else fs.rmSync(path.join(binDir, 'nono'), { force: true });
   } catch (err) {
     hookServerLog.warn('failed to install wrapper', { error: err instanceof Error ? err.message : String(err) });
   }
+}
+
+/**
+ * Puts a copy of `source` at `dest` unless the same one is there. The copy is
+ * written beside `dest` and renamed over it, so a session running the old one
+ * keeps it whole and the next run gets the new one.
+ */
+function installExecutable(source: string, dest: string): void {
+  if (!path.isAbsolute(source)) throw new Error(`No ${path.basename(dest)} in this build`);
+  const from = fs.statSync(source);
+  const there = fs.statSync(dest, { throwIfNoEntry: false });
+  // utimes goes through floating-point seconds, so the copy's time can land a millisecond off the source's.
+  if (there && there.size === from.size && Math.abs(there.mtimeMs - from.mtimeMs) < 2) return;
+  const partial = `${dest}.${process.pid}.partial`;
+  fs.copyFileSync(source, partial);
+  fs.chmodSync(partial, 0o755);
+  fs.utimesSync(partial, from.atime, from.mtime);
+  fs.renameSync(partial, dest);
 }
 
 /**

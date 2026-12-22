@@ -10,7 +10,13 @@ import { PublisherGitHub } from '@electron-forge/publisher-github';
 import path from 'path';
 import fs from 'fs';
 import { resolveSigningIdentity, notarizeAllowingUnstapled, notarizeDMGs } from './forge.dmg';
-import { buildOuidPayload, SERVER_APP, SERVER_ENTITLEMENTS, SERVER_HOLDER } from './scripts/build-ouid-payload.mjs';
+import {
+  buildOuidPayload,
+  CLI_ENTITLEMENTS,
+  SERVER_APP,
+  SERVER_ENTITLEMENTS,
+  SERVER_HOLDER,
+} from './scripts/build-ouid-payload.mjs';
 
 const dmgSigningIdentity = resolveSigningIdentity();
 
@@ -75,7 +81,9 @@ const config: ForgeConfig = {
           optionsForFile: (file: string) =>
             file.endsWith(`/${SERVER_APP}/Contents/MacOS/${SERVER_HOLDER}`)
               ? { entitlements: SERVER_ENTITLEMENTS, additionalArguments: ['--identifier', ouidBundleId] }
-              : { entitlements: file.includes(`/${SERVER_APP}`) ? SERVER_ENTITLEMENTS : './entitlements.mac.plist' },
+              : file.endsWith('/ouid/bin/ouijit')
+                ? { entitlements: CLI_ENTITLEMENTS }
+                : { entitlements: file.includes(`/${SERVER_APP}`) ? SERVER_ENTITLEMENTS : './entitlements.mac.plist' },
         },
     // ── Native module packaging ──────────────────────────────────────────
     //
@@ -134,15 +142,6 @@ const config: ForgeConfig = {
             fs.copyFileSync(iconSrc, iconDest);
             console.log(`Copied icon.png for Linux`);
           }
-        }
-
-        // 6. Copy bundled CLI (single JS file, no native deps)
-        const cliSrcJs = path.join(__dirname, 'dist-cli', 'ouijit.js');
-        if (fs.existsSync(cliSrcJs)) {
-          const cliDestDir = path.join(buildPath, 'cli');
-          fs.mkdirSync(cliDestDir, { recursive: true });
-          fs.copyFileSync(cliSrcJs, path.join(cliDestDir, 'ouijit.js'));
-          console.log(`Copied CLI bundle`);
         }
       },
     ],

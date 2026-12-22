@@ -10,6 +10,8 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getOuidDir } from '../paths';
+import { makeCliExecutable } from './cliExecutable.mjs';
+import nodeRuntime from './nodeRuntime.json';
 
 export interface Target {
   os: 'darwin' | 'linux';
@@ -112,5 +114,23 @@ export async function nonoFor(target: Target, version: string): Promise<string> 
   if (fs.existsSync(binary)) return binary;
   const base = process.env.OUIJIT_NONO_RELEASES ?? 'https://github.com/nolabs-ai/nono/releases/download';
   unpack(await verified(`${base}/v${version}`, 'SHA256SUMS.txt', `nono-v${version}-${triple}.tar.gz`), dir, 0);
+  return binary;
+}
+
+/**
+ * The `ouijit` command for the target: its Node, at the version the blob was
+ * made with, with the blob in it. One is kept per target, for the blob of this
+ * build.
+ */
+export async function cliFor(target: Target, blob: string): Promise<string> {
+  const made = createHash('sha256').update(fs.readFileSync(blob)).digest('hex').slice(0, 16);
+  const prefix = `ouijit-${targetName(target)}-`;
+  const binary = path.join(cacheDir(`${prefix}${made}`), 'ouijit');
+  if (fs.existsSync(binary)) return binary;
+  const runtimes = path.dirname(cacheDir(prefix));
+  for (const older of fs.existsSync(runtimes) ? fs.readdirSync(runtimes) : []) {
+    if (older.startsWith(prefix)) fs.rmSync(path.join(runtimes, older), { recursive: true, force: true });
+  }
+  await makeCliExecutable(await nodeFor(target, nodeRuntime.version), blob, binary, target.os);
   return binary;
 }

@@ -1,10 +1,11 @@
-import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll } from 'vitest';
 import { buildHolder } from '../../../../scripts/build-holder.mjs';
 import { buildOuid } from '../../../../scripts/build-ouid.mjs';
+import { buildCliExecutable } from '../../../../scripts/build-ouid-payload.mjs';
 import { connectSocket, type Connection } from '../../../ouid/wire';
 import { getOuidSocketPath, setUserDataPath } from '../../../paths';
 
@@ -18,7 +19,7 @@ export function buildOnce(): Promise<void> {
   built ??= (async () => {
     buildHolder(path.join(repo, 'resources', 'bin', 'ouijit-holder'));
     await buildOuid(bundle);
-    execFileSync(process.execPath, [path.join(repo, 'scripts', 'build-cli.mjs')], { cwd: repo, stdio: 'ignore' });
+    await buildCliExecutable(path.join(repo, 'resources', 'bin'));
   })();
   return built;
 }

@@ -125,11 +125,10 @@ function e2eJobEnv(): Record<string, string> | undefined {
   );
 }
 
-function ouidArgs(userData: string, extra: { cliPath?: string; worktreesRoot?: string; resourcesRoot?: string }) {
+function ouidArgs(userData: string, extra: { worktreesRoot?: string; resourcesRoot?: string }) {
   return [
     '--local',
     `--user-data=${userData}`,
-    ...(extra.cliPath ? [`--cli=${extra.cliPath}`] : []),
     ...(extra.worktreesRoot ? [`--worktrees=${extra.worktreesRoot}`] : []),
     ...(extra.resourcesRoot ? [`--resources=${extra.resourcesRoot}`] : []),
     ...(ouidOwner() ? [`--exit-with=${ouidOwner()}`] : []),
@@ -238,14 +237,9 @@ function startApp(): void {
   setUserDataPath(userData);
   registerProjectIconScheme();
 
-  const cliPath = app.isPackaged
-    ? undefined
-    : MAIN_WINDOW_VITE_DEV_SERVER_URL
-      ? path.join(app.getAppPath(), 'dist-cli', 'ouijit.js')
-      : path.join(app.getAppPath(), 'cli', 'ouijit.js');
   const root = app.isPackaged ? undefined : repoRoot(app.getAppPath());
   const resourcesRoot = root && path.join(root, 'resources');
-  const args = ouidArgs(userData, { cliPath, worktreesRoot, resourcesRoot });
+  const args = ouidArgs(userData, { worktreesRoot, resourcesRoot });
   const throwaway = ouidOwner() !== undefined;
   const label = localLabel(userData);
   const logPath = ouidOutputPath(getOuidDir());

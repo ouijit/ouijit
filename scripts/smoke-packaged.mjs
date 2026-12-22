@@ -93,19 +93,15 @@ function unpack(build) {
   return build;
 }
 
-/** The app's executable and the CLI bundled inside it. */
+/** The app's executable. */
 function locateApp(dir, depth = 0) {
   if (dir.endsWith('.app')) {
     const macos = path.join(dir, 'Contents', 'MacOS');
     const [name] = fs.readdirSync(macos);
-    return {
-      executable: path.join(macos, name),
-      cli: path.join(dir, 'Contents', 'Resources', 'app', 'cli', 'ouijit.js'),
-    };
+    return path.join(macos, name);
   }
-  const cli = path.join(dir, 'resources', 'app', 'cli', 'ouijit.js');
   const executable = path.join(dir, 'ouijit');
-  if (fs.existsSync(cli) && fs.existsSync(executable)) return { executable, cli };
+  if (fs.existsSync(path.join(dir, 'resources', 'app')) && fs.existsSync(executable)) return executable;
   if (depth < 2) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
@@ -146,10 +142,12 @@ function readApiCredentials() {
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
 }
 
-function makeCli(cliPath, api) {
+/** The `ouijit` command the app installs, as every session runs it. */
+function makeCli(api) {
+  const command = path.join(dirs.home, '.config', 'Ouijit', 'bin', 'ouijit');
   return (...args) => {
     try {
-      const stdout = execFileSync(process.execPath, [cliPath, ...args], {
+      const stdout = execFileSync(command, args, {
         cwd: root,
         env: { ...cleanEnv(), OUIJIT_API_URL: api.url, OUIJIT_API_TOKEN: api.token },
         encoding: 'utf8',
@@ -234,8 +232,7 @@ function cleanup() {
 }
 
 async function smoke(build) {
-  const { executable, cli: cliPath } = locateApp(unpack(build));
-  if (!fs.existsSync(cliPath)) fail(`the build has no bundled CLI at ${cliPath}`);
+  const executable = locateApp(unpack(build));
   console.log(`smoke: app ${executable}`);
 
   step('launch the app');
@@ -243,7 +240,7 @@ async function smoke(build) {
 
   step('wait for the API');
   const api = await until('the app to write its API credentials', readApiCredentials, API_TIMEOUT_MS);
-  const cli = makeCli(cliPath, api);
+  const cli = makeCli(api);
   await until('the API to answer', () => Array.isArray(cli('project', 'list')));
 
   step('create a project and a task from a temp git repo');
