@@ -506,6 +506,8 @@ describe('the Overview graph', () => {
 
     expect(leaf(near)).toBe(700 - 21 - 425 - 6);
     expect(leaf(alone)).toBe(EDGE - 125 - 6);
+    const tray = new Map([['blocker', { height: 200 }]]);
+    expect(reach(t, place, alone, 125, 234, 266, EDGE, [], tray)).toBe(700 - 21 - 125 - 6);
     expect(leaf(besideWords)).toBe(700 - 21 - 125 - 6);
     const underLine = leaf(besideLine);
     expect(underLine).toBeGreaterThan(200);

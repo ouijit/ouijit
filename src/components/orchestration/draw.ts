@@ -578,7 +578,7 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
     const left = p.x - r;
     const room = Math.min(
       520,
-      reach(f.tree, f.place, n, left, p.y - r - 30, p.y - r - 2, edgeOf(layout), layout.columns),
+      reach(f.tree, f.place, n, left, p.y - r - 30, p.y - r - 2, edgeOf(layout), layout.columns, layout.trays),
     );
     ctx.font = font(f, 600, 13);
     const name = fit(ctx, n.label, room);
@@ -625,7 +625,10 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
     const left = p.x + r + 12;
     const room = tray
       ? tray.width - 60
-      : Math.min(560, reach(f.tree, f.place, n, left, p.y - 16, p.y + 16, edgeOf(layout), layout.columns));
+      : Math.min(
+          560,
+          reach(f.tree, f.place, n, left, p.y - 16, p.y + 16, edgeOf(layout), layout.columns, layout.trays),
+        );
     let ticks: { total: string; parts: [number, string][] } | null = null;
     if (n.folded) {
       const count = (fn: (g: GNode) => boolean) => n.items.filter(fn).length;

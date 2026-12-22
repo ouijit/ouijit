@@ -16,6 +16,7 @@ export function reach(
   y1: number,
   edge: number,
   columns: readonly number[] = [],
+  tall: ReadonlyMap<string, { height: number }> = new Map(),
 ): number {
   let limit = edge;
   const hit = (v: number) => {
@@ -33,7 +34,8 @@ export function reach(
     if (!b || m.kind === 'you') continue;
     if (m !== n) {
       const wordsAbove = m.children.length > 0 && m.kind !== 'group';
-      if (b.y - (wordsAbove ? radius(m) + 34 : 14) < y1 && b.y + 14 > y0) hit(b.x - radius(m) - 8);
+      const below = Math.max(14, tall.get(m.id)?.height ?? 0);
+      if (b.y - (wordsAbove ? radius(m) + 34 : 14) < y1 && b.y + below > y0) hit(b.x - radius(m) - 8);
     }
     if (m.stackOn) {
       const a = place.get(m.stackOn);
