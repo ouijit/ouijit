@@ -1,5 +1,7 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 
 import { customProvider } from '../sandbox/custom/provider';
 import { customSandboxConfigKey, getCustomSandboxConfig, setCustomSandboxConfig } from '../sandbox/custom/config';
@@ -82,6 +84,7 @@ describe('customProvider', () => {
     expect(env.OUIJIT_SANDBOX_CACHE_DIR).toMatch(/sandbox-cache\/[0-9a-f]{10}$/);
     expect(fs.existsSync(env.OUIJIT_SANDBOX_CACHE_DIR)).toBe(true);
     expect(env.OUIJIT_SANDBOX_WRAPPER_DIR).toBe('/Users/dev/.config/Ouijit');
+    expect(env.OUIJIT_SANDBOX_CLI_DIR).toBe(path.join(os.homedir(), '.config', 'Ouijit', 'bin'));
     expect(env.OUIJIT_SANDBOX_NO_HISTORY).toBeUndefined();
     expect(env.npm_config_cache).toBeUndefined();
   });
