@@ -259,7 +259,7 @@ describe('the Overview graph', () => {
 
   test('a folded node counts what it holds in one row of ticks after its name, waiting then failing then working then idle, then the total', () => {
     const t = tree(busySnapshot(NOW), { folds: { c2: true } });
-    const L = layout(t, 1400, 900, new Set(), measure);
+    const L = layout(t, 1400, 900, measure);
     const amulet = byLabel(t, 'Amulet');
     const colors: Colors = {
       ground: '#000',
@@ -292,6 +292,7 @@ describe('the Overview graph', () => {
         place: L.spots,
         colors,
         t: 0,
+        now: NOW,
         view: { x: 0, y: 0, w: L.width, h: L.height },
         packets: [],
         still: true,
@@ -377,7 +378,7 @@ describe('the Overview graph', () => {
       },
     ];
     const t = hierarchy({ parts: [part] }, NOW);
-    const L = layout(t, 1400, 900, new Set(), measure);
+    const L = layout(t, 1400, 900, measure);
     const y = (id: string) => (L.spots.get(id) as { y: number }).y;
     const base = y(`pr:${project}#pr11`);
     const top = y(`pr:${project}#pr12`);
