@@ -193,10 +193,25 @@ async function tasks(): Promise<OrchTask[]> {
           parentNumber: task.parentTaskNumber ?? null,
           pr: task.githubPrNumber ?? null,
           issue: task.linearIssueIdentifier ?? (task.githubIssueNumber ? `#${task.githubIssueNumber}` : null),
+          byAutomation: automationOfRun(task.startedByRun ?? task.createdByRun),
         })),
     ),
   );
   return all.flat();
+}
+
+function automationOfRun(runId: string | undefined): string | null {
+  const run = runId ? getAutomationRepo().run(runId) : null;
+  return run ? automationKey(run.automation_id) : null;
+}
+
+const CALLS_LOOKED_AT = 50;
+
+function calledBy(id: string): OrchAutomation['calledBy'] {
+  const call = getAutomationRepo()
+    .deliveries(id, CALLS_LOOKED_AT)
+    .find((d) => d.caller_automation && d.caller_automation !== id);
+  return call?.caller_automation ? { automation: automationKey(call.caller_automation), at: call.at } : null;
 }
 
 async function automations(): Promise<OrchAutomation[]> {
@@ -217,6 +232,7 @@ async function automations(): Promise<OrchAutomation[]> {
         triggers: view?.triggers.map((trigger) => trigger.words) ?? [],
         lastSummary: view?.lastSummary ?? null,
         agent: view && view.instructions.trim() ? view.agent : null,
+        calledBy: calledBy(summary.id),
       };
     }),
   );

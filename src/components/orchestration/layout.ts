@@ -136,6 +136,7 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
   }
 
   const next = (c: number) => (floor[c] == null ? TOP_Y : floor[c] + ROW_H);
+  const railTo = new Set([...t.nodes.values()].flatMap((m) => (m.loops ? [m.loops] : [])));
   const placeAll = (n: GNode): string[] => {
     if (n.tray) {
       let y = TOP_Y;
@@ -178,6 +179,14 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
       else for (const id of mine) take(t.nodes.get(id) as GNode, (spot.get(id) ?? 0) + (least - mid));
     }
     take(n, y);
+    if (railTo.has(n.id)) {
+      // Something further along calls back to this one: the lane under all it leads to is kept for that line.
+      const low = Math.max(y, ...mine.map((id) => spot.get(id) ?? y));
+      for (let j = c; j <= deepest; j++) {
+        if (j === c || mine.some((id) => colOf(t.nodes.get(id) as GNode) === j))
+          floor[j] = Math.max(floor[j] ?? -Infinity, low + 22);
+      }
+    }
     const all = [n.id, ...mine];
     for (const k of same) all.push(...placeAll(k));
     return all;

@@ -42,6 +42,8 @@ export interface GNode {
   dashed?: boolean;
   /** Other tasks that own this pull request too, each with a line of its own. */
   also?: string[];
+  /** An automation earlier in this one's own chain that it called: drawn as a return rail rather than a parent. */
+  loops?: string;
   /** How many things are folded into it; 0 when it is not folded. */
   folded: number;
   items: GNode[];
@@ -408,6 +410,23 @@ export function hierarchy(snapshot: OrchestrationSnapshot, now: number): Tree {
     const lead = follows.find((f) => keys.includes(f.subject) && nodeOf.has(f.chat) && nodeOf.get(f.chat) !== n.id);
     parentOf.set(n.id, lead ? (nodeOf.get(lead.chat) as string) : root.id);
   }
+  // What a run started hangs off its automation, and an automation off the one that called it, ahead of any follow.
+  for (const n of nodes.values()) {
+    const by = n.ref.kind === 'task' ? n.ref.task.byAutomation : null;
+    if (by && nodes.has(`auto:${by}`)) parentOf.set(n.id, `auto:${by}`);
+  }
+  const calls = [...nodes.values()]
+    .flatMap((n) => (n.ref.kind === 'auto' && n.ref.automation.calledBy ? [{ n, ...n.ref.automation.calledBy }] : []))
+    .sort((a, b) => a.at - b.at);
+  for (const { n, automation } of calls) {
+    const caller = nodes.get(`auto:${automation}`);
+    if (!caller) continue;
+    let leadsBack = false;
+    for (let at = caller.id, steps = 0; at !== root.id && steps < nodes.size; at = parentOf.get(at) ?? root.id, steps++)
+      if (at === n.id) leadsBack = true;
+    if (leadsBack) caller.loops = n.id;
+    else parentOf.set(n.id, caller.id);
+  }
   const reachesRoot = (id: string): boolean => {
     const seen = new Set<string>();
     for (let at = id; at !== root.id; at = parentOf.get(at) ?? root.id) {
@@ -475,7 +494,9 @@ export function columnOf(t: Tree, n: GNode, memo = new Map<string, number>()): n
   let col: number;
   if (n.kind === 'you') col = 0;
   else if (!parent || parent.kind === 'you') col = 1;
-  else col = columnOf(t, parent, memo) + (n.kind === 'auto' || parent.kind === 'group' ? 0 : 1);
+  else
+    col =
+      columnOf(t, parent, memo) + ((n.kind === 'auto' && parent.kind !== 'auto') || parent.kind === 'group' ? 0 : 1);
   memo.set(n.id, col);
   return col;
 }

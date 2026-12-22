@@ -17,7 +17,7 @@ import { along, curve } from '../components/orchestration/curve';
 import { blindContext, drawFrame, groupRoute, type Colors } from '../components/orchestration/draw';
 import { reach } from '../components/orchestration/reach';
 import { emptyPart } from '../orchestration/patch';
-import type { OrchChat, OrchPr, OrchTask, OrchestrationSnapshot } from '../orchestration/types';
+import type { OrchAutomation, OrchChat, OrchPr, OrchTask, OrchestrationSnapshot } from '../orchestration/types';
 
 const NOW = Date.UTC(2026, 11, 20, 12);
 const names = (path: string) => BUSY_PROJECTS.find((p) => p.path === path)?.name ?? 'Project';
@@ -386,6 +386,91 @@ describe('the Overview graph', () => {
     const sub = [...t.nodes.values()].find((n) => n.kind === 'sub') as GNode;
     expect(sub.parent).toBe(`task:${project}#2`);
     expect(y(sub.id) > Math.min(base, top) && y(sub.id) < Math.max(base, top)).toBe(false);
+  });
+
+  test('an automation hangs off the one that called it, a task off the automation that started it, and a call back up the chain is a rail with its lane kept clear', () => {
+    const part = emptyPart('local', 'This Mac');
+    const auto = (id: string, calledBy: OrchAutomation['calledBy'] = null): OrchAutomation => ({
+      key: `automation:${id}`,
+      id,
+      name: id,
+      projectPath: null,
+      folder: `/automations/${id}`,
+      state: 'active',
+      next: null,
+      last: null,
+      needsYou: false,
+      failing: false,
+      triggers: [],
+      lastSummary: null,
+      agent: 'claude',
+      calledBy,
+    });
+    part.automations = [
+      auto('sweep', { automation: 'automation:fix', at: 3 }),
+      auto('triage', { automation: 'automation:sweep', at: 1 }),
+      auto('fix', { automation: 'automation:triage', at: 2 }),
+      auto('release'),
+      auto('notes', { automation: 'automation:release', at: 4 }),
+    ];
+    part.chats = [
+      {
+        id: 'main',
+        kind: 'chat',
+        role: 'home',
+        label: 'main',
+        projectPath: null,
+        taskNumber: null,
+        automation: null,
+        agent: 'claude',
+        mode: null,
+        sandboxed: false,
+        status: 'idle',
+        step: null,
+        subagents: [],
+        background: [],
+        context: null,
+        activeAt: null,
+      },
+    ];
+    part.tasks = [
+      {
+        key: '/mock/app#1',
+        projectPath: '/mock/app',
+        number: 1,
+        name: 'Export crashes',
+        status: 'in_progress',
+        branch: null,
+        mergeTarget: null,
+        parentNumber: null,
+        pr: null,
+        issue: null,
+        byAutomation: 'automation:fix',
+      },
+    ];
+    part.follows = [{ chat: 'main', subject: '/mock/app#1' }];
+    const t = hierarchy({ parts: [part] }, NOW);
+    const id = (name: string) => `auto:automation:${name}`;
+    const parentOf = (nodeId: string) => t.nodes.get(nodeId)?.parent;
+    expect([id('sweep'), id('triage'), id('fix'), id('release'), 'task:/mock/app#1'].map(parentOf)).toEqual([
+      'you',
+      id('sweep'),
+      id('triage'),
+      'you',
+      id('fix'),
+    ]);
+    expect(t.nodes.get(id('fix'))?.loops).toBe(id('sweep'));
+    expect([...t.nodes.values()].filter((n) => n.loops)).toHaveLength(1);
+
+    const L = layout(t, 1400, 900, measure);
+    expect([id('sweep'), id('triage'), id('fix'), 'task:/mock/app#1'].map((c) => L.col.get(c))).toEqual([1, 2, 3, 4]);
+    const chain = [id('sweep'), id('triage'), id('fix'), 'task:/mock/app#1'];
+    const lane = Math.max(...chain.map((c) => (L.spots.get(c) as { y: number }).y)) + 40;
+    for (const [other, p] of L.spots) {
+      if (chain.includes(other)) continue;
+      const top = p.y - (t.nodes.get(other)?.children.length ? 47 : 18);
+      expect(top > lane + 4 || p.y + 14 < lane - 4).toBe(true);
+    }
   });
 
   test('a pull request built on another one is stacked on it', () => {

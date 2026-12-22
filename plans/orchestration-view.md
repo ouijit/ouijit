@@ -106,7 +106,13 @@ A panel is anything from a split as narrow as 15% of the card up to full width (
 - **Stacks cross nothing.** Among a node's children, a pull request built on one already placed above goes first,
   and one that something below is built on goes last; everything else keeps its order.
 - **Columns by depth.** Something nothing follows starts in the first column; anything else sits one column right
-  of what it hangs off. An automation shares its owner's column, and a group's rows share the group's. There are as
+  of what it hangs off. An automation shares the column of a chat that owns it, and a group's rows share the
+  group's; an automation another one called sits one column right of its caller.
+- **Automations as connectors.** Only what is recorded draws: an automation hangs off the automation whose run
+  called for its latest delivery naming one, ahead of any chat following it, and a task hangs off the automation
+  whose run started it, else created it. A call back to something earlier in its own chain is a return rail: out of
+  the caller's underside, level along a lane kept clear 40 px beneath everything the target leads to, and up into
+  the target with a small arrowhead, stepping into the gap beside the column when something sits under the caller. There are as
   many columns as the longest chain.
 - **Long lines stay clear.** A line reaching past the next column, such as a pull request's line from a second task
   further back, turns inside the first gap and runs level along its node's row. That node sits below everything

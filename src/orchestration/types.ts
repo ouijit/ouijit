@@ -52,6 +52,8 @@ export interface OrchTask {
   pr: number | null;
   /** A Linear identifier, or `#<n>` for a GitHub issue. */
   issue: string | null;
+  /** The automation whose run started it, else the one whose run created it. Absent from an older Ouijit. */
+  byAutomation?: string | null;
 }
 
 export interface OrchAutomation {
@@ -69,6 +71,8 @@ export interface OrchAutomation {
   triggers: string[];
   lastSummary: string | null;
   agent: ChatAgentId | null;
+  /** The automation whose run called for its latest delivery that names one, and when. Absent from an older Ouijit. */
+  calledBy?: { automation: string; at: number } | null;
 }
 
 export interface OrchPr {

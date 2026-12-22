@@ -404,6 +404,54 @@ function stacks(f: Frame, sink: (q: Curve) => void): void {
   }
 }
 
+/**
+ * A call back to something earlier in its own chain: out of the caller's underside, level along a lane the layout
+ * keeps clear 40 px beneath everything the earlier one leads to, and up into it with a small head, since this is the
+ * one line that runs right to left. Where something sits under the caller in its own column, it steps into the gap
+ * beside the column on its way down.
+ */
+function strokeRails(ctx: CanvasRenderingContext2D, f: Frame): void {
+  for (const n of f.tree.nodes.values()) {
+    const target = n.loops ? resolve(f.tree, n.loops) : undefined;
+    const a = f.place.get(n.id);
+    const b = target ? f.place.get(target.id) : undefined;
+    if (!target || !a || !b || target === n) continue;
+    let low = b.y;
+    const walk = (m: GNode) => {
+      const q = f.place.get(m.id);
+      if (q) low = Math.max(low, q.y);
+      m.children.forEach(walk);
+    };
+    walk(target);
+    const lane = low + 40;
+    const turn = 12;
+    const ya = a.y + radius(n) + 6;
+    const yb = b.y + radius(target) + 6;
+    let blocked = false;
+    for (const [id, q] of f.place)
+      if (id !== n.id && Math.abs(q.x - a.x) < 22 && q.y > a.y + 4 && q.y < lane + 4) blocked = true;
+    const dx = blocked ? a.x - 30 : a.x;
+    ctx.beginPath();
+    ctx.moveTo(a.x, ya);
+    if (blocked) ctx.bezierCurveTo(a.x, ya + 16, dx, ya + 4, dx, ya + 22);
+    ctx.lineTo(dx, lane - turn);
+    ctx.quadraticCurveTo(dx, lane, dx - turn, lane);
+    ctx.lineTo(b.x + turn, lane);
+    ctx.quadraticCurveTo(b.x, lane, b.x, lane - turn);
+    ctx.lineTo(b.x, yb);
+    ctx.strokeStyle = n.working ? f.colors.thinking : f.colors.edge;
+    ctx.globalAlpha = n.working ? 0.45 : 1;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.moveTo(b.x - 4, yb + 6);
+    ctx.lineTo(b.x, yb + 1);
+    ctx.lineTo(b.x + 4, yb + 6);
+    ctx.stroke();
+  }
+}
+
 function strokeLines(ctx: CanvasRenderingContext2D, f: Frame, cache: PathCache | null): void {
   const stroke = (ink: Ink) => {
     if (cache) ctx.stroke(cache[ink]);
@@ -724,6 +772,7 @@ export function drawFrame(
   ctx.translate(-f.view.x, -f.view.y);
   const kept = settled ? (cache && cache.key === cacheKey ? cache : buildCache(f, cacheKey)) : null;
   strokeLines(ctx, f, kept);
+  strokeRails(ctx, f);
   const packets = drawPackets(ctx, f);
   const hits: Hit[] = [];
   for (const n of f.tree.nodes.values()) if (n.kind !== 'you') drawNode(ctx, f, n, hits);
