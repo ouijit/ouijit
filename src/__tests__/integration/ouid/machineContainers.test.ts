@@ -43,7 +43,7 @@ async function app(name: string, version: string, generation?: number): Promise<
   const started = await startOuid(
     userData,
     {},
-    [`--cli=${path.join(repo, 'dist-cli', 'ouijit.js')}`, `--resources=${path.join(repo, 'resources')}`],
+    [`--resources=${path.join(repo, 'resources')}`],
     path.join(dir, 'ouid.cjs'),
   );
   apps.push(started);

@@ -152,9 +152,13 @@ async function launch(label) {
     30_000,
   );
   await page.waitForFunction(() => !!window.api, null, { timeout: 30_000 });
-  const cliFile = path.join(installed, 'Contents', 'Resources', 'app', 'cli', 'ouijit.js');
+  // Before ouid, the app carried the CLI as a script; since, every session runs the `ouijit` command it installs.
+  const script = path.join(installed, 'Contents', 'Resources', 'app', 'cli', 'ouijit.js');
+  const [command, ...first] = fs.existsSync(script)
+    ? [process.execPath, script]
+    : [path.join(home, '.config', 'Ouijit', 'bin', 'ouijit')];
   const cli = (...args) => {
-    const result = spawnSync(process.execPath, [cliFile, '--project', project, ...args], {
+    const result = spawnSync(command, [...first, '--project', project, ...args], {
       env: { ...env(), OUIJIT_API_URL: api.url, OUIJIT_API_TOKEN: api.token },
       encoding: 'utf8',
       cwd: project,

@@ -484,8 +484,8 @@ describe('another machine', () => {
       ptyId: string;
     };
     const printed = output(connection, spawned.ptyId);
-    connection.send('pty:write', [spawned.ptyId, 'echo "cli=$OUIJIT_CLI_NODE"\r']);
-    await printed.waitFor(`cli=${shipped}`);
+    connection.send('pty:write', [spawned.ptyId, 'ouijit --help >/dev/null && echo "cli=$(command -v ouijit)"\r']);
+    await printed.waitFor(`cli=${path.join(bareHome, '.config', 'Ouijit', 'bin', 'ouijit')}`);
     connection.send('pty:kill', [spawned.ptyId]);
 
     // A Mac there starts it at login with a launch agent of its own; a Linux, with a systemd user unit.

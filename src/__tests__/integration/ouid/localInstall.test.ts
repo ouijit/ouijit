@@ -17,7 +17,8 @@ function payload(dir: string): string {
   };
   link(path.join(repo, 'dist-ouid', 'ouid.cjs'), 'ouid.cjs');
   link(path.join(repo, 'dist-ouid', 'holder.c'), 'holder.c');
-  link(path.join(repo, 'dist-cli', 'ouijit.js'), 'cli/ouijit.js');
+  link(path.join(repo, 'resources', 'bin', 'ouijit'), 'bin/ouijit');
+  link(path.join(repo, 'resources', 'bin', 'ouijit.blob'), 'bin/ouijit.blob');
   link(path.join(repo, 'resources', 'bin', 'ouijit-holder'), 'bin/ouijit-holder');
   for (const part of ['package.json', 'lib', 'prebuilds']) {
     link(path.join(repo, 'node_modules', 'better-sqlite3', part), `node_modules/better-sqlite3/${part}`);

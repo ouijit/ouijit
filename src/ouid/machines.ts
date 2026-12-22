@@ -26,7 +26,7 @@ import { installDecision, stampsFor } from './installs';
 import { sendRelayed, type RelayRequest } from './linearRelay';
 import { AGENT_LABEL, OUID_UNIT } from './hostSetup';
 import { cardSessionsOfOlder } from './olderOuid';
-import { koffiFor, localTarget, nodeFor, nonoFor, parseTarget, targetName, type Target } from './runtimes';
+import { cliFor, koffiFor, localTarget, nodeFor, nonoFor, parseTarget, targetName, type Target } from './runtimes';
 import type { ServeOptions } from './server';
 import type { ChatAgentId } from '../agents/model';
 import type { FollowerNews } from '../chat/preferences';
@@ -76,10 +76,11 @@ const MACHINE_OWN = new Set(['machines:changed', 'homeChat:changed', 'capture:sh
 export interface Payload {
   version: string;
   ouid: string;
-  cli: string;
+  /** What the `ouijit` command is made from for a system this build has none for. */
+  cliBlob: string;
   /** Holding better-sqlite3, with every system's prebuilt binary, and koffi with this system's. */
   modules: string;
-  /** This system's holder and nono, and under `remote/<target>/` holders built for others. */
+  /** This system's holder, nono and `ouijit` command, and under `remote/<target>/` holders built for others. */
   bin: string;
   /** The holder's source, compiled on a machine this build has no holder for. */
   holderSource: string | null;
@@ -94,8 +95,8 @@ export function setMachinePayload(value: Payload): void {
 /**
  * The files beside a plain-Node ouid bundle, found the way it finds them
  * itself: native modules in the nearest `node_modules`, the holder in a `bin/`
- * here, in the checkout's `resources/` or beside the app, the CLI under `cli/`
- * or `dist-cli/`.
+ * here, in the checkout's `resources/` or beside the app, with the `ouijit`
+ * command.
  */
 export function payloadBeside(bundleDir: string, version: string): Payload | undefined {
   let root: string | undefined;
@@ -109,16 +110,14 @@ export function payloadBeside(bundleDir: string, version: string): Payload | und
   const bin = [bundleDir, root && path.join(root, 'resources'), root && path.dirname(root)]
     .map((dir) => dir && path.join(dir, 'bin'))
     .find((dir): dir is string => !!dir && fs.existsSync(path.join(dir, 'ouijit-holder')));
-  const cli = [bundleDir, root]
-    .flatMap((dir) => (dir ? ['cli', 'dist-cli'].map((name) => path.join(dir, name, 'ouijit.js')) : []))
-    .find((file) => fs.existsSync(file));
+  const cliBlob = bin && path.join(bin, 'ouijit.blob');
   const ouid = path.join(bundleDir, 'ouid.cjs');
-  if (!root || !bin || !cli || !fs.existsSync(ouid)) return undefined;
+  if (!root || !bin || !cliBlob || !fs.existsSync(cliBlob) || !fs.existsSync(ouid)) return undefined;
   const holderSource = path.join(bundleDir, 'holder.c');
   return {
     version,
     ouid,
-    cli,
+    cliBlob,
     modules: path.join(root, 'node_modules'),
     bin,
     holderSource: fs.existsSync(holderSource) ? holderSource : null,
@@ -534,7 +533,10 @@ async function stage(from: Payload, target: Target, shipNode: boolean, stageDir:
     fs.symlinkSync(source, path.join(stageDir, name));
   };
   link(from.ouid, 'ouid.cjs');
-  link(from.cli, 'cli/ouijit.js');
+  const cli = path.join(from.bin, 'ouijit');
+  link(targetName(target) === targetName(localTarget()) ? cli : await cliFor(target, from.cliBlob), 'bin/ouijit');
+  link(from.cliBlob, 'bin/ouijit.blob');
+  link(path.join(from.modules, 'postject'), 'node_modules/postject');
   link(path.join(from.modules, 'better-sqlite3'), 'node_modules/better-sqlite3');
   link(path.join(from.modules, 'koffi'), 'node_modules/koffi');
   const koffiNative = `@koromix/koffi-${target.os}-${target.arch}`;
@@ -591,6 +593,8 @@ if [ -f src/holder.c ]; then
   libs=; [ "$(uname -s)" = Linux ] && libs=-lutil
   cc -O2 -o bin/ouijit-holder src/holder.c $libs 2>/dev/null || { echo "It has no C compiler to build Ouijit's terminal holder with" >&2; exit ${UNBUILDABLE}; }
 fi
+# Made on a computer that could not sign it for a Mac.
+if [ "$(uname -s)" = Darwin ] && ! codesign -v bin/ouijit 2>/dev/null; then codesign --sign - --force bin/ouijit; fi
 cat > ouid <<'LAUNCH'
 #!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
@@ -724,7 +728,12 @@ function payloadSize(from: Payload): string {
   const cached = sizes.get(from.ouid);
   if (cached !== undefined) return megabytes(cached);
   const skipped = ['deps', 'src', 'build'].map((dir) => path.join(from.modules, 'better-sqlite3', dir));
-  const total = [from.ouid, from.cli, path.join(from.modules, 'better-sqlite3'), path.join(from.modules, 'koffi')]
+  const total = [
+    from.ouid,
+    path.join(from.bin, 'ouijit'),
+    path.join(from.modules, 'better-sqlite3'),
+    path.join(from.modules, 'koffi'),
+  ]
     .map((file) => bytesIn(file, (f) => skipped.includes(f)))
     .reduce((a, b) => a + b, 0);
   sizes.set(from.ouid, total);

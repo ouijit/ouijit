@@ -16,7 +16,6 @@ vi.mock('../sandbox/gitDir', () => ({
 vi.mock('../paths', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../paths')>()),
   getOuijitDir: () => '/Users/dev/.config/Ouijit',
-  getCliPath: () => '/Applications/Ouijit.app/dist-cli/ouijit.js',
 }));
 
 const ctx: SandboxSpawnContext = {
@@ -83,7 +82,6 @@ describe('customProvider', () => {
     expect(env.OUIJIT_SANDBOX_CACHE_DIR).toMatch(/sandbox-cache\/[0-9a-f]{10}$/);
     expect(fs.existsSync(env.OUIJIT_SANDBOX_CACHE_DIR)).toBe(true);
     expect(env.OUIJIT_SANDBOX_WRAPPER_DIR).toBe('/Users/dev/.config/Ouijit');
-    expect(env.OUIJIT_SANDBOX_CLI_DIR).toBe('/Applications/Ouijit.app/dist-cli');
     expect(env.OUIJIT_SANDBOX_NO_HISTORY).toBeUndefined();
     expect(env.npm_config_cache).toBeUndefined();
   });

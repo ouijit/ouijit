@@ -24,6 +24,7 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { transformSync } from 'esbuild';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readme = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
@@ -222,6 +223,23 @@ if (!fs.existsSync(cliPath)) {
   };
   requireDocumented([], commandsOf([]));
 }
+
+// 6. Wherever a sandbox's author or an agent reads about the CLI, the sandbox contract is stated, from its constant.
+const contractSource = fs.readFileSync(path.join(REPO_ROOT, 'src', 'sandbox', 'contract.ts'), 'utf8');
+const { SANDBOX_CONTRACT } = await import(
+  `data:text/javascript,${encodeURIComponent(transformSync(contractSource, { loader: 'ts', format: 'esm' }).code)}`
+);
+if (!cliReference.includes('${SANDBOX_CONTRACT}')) fail('CLI_REFERENCE does not state ${SANDBOX_CONTRACT}.');
+for (const page of ['cli', 'sandbox']) {
+  const text = fs.readFileSync(path.join(REPO_ROOT, DOCS_DIR, `${page}.astro`), 'utf8');
+  if (
+    !/import \{ SANDBOX_CONTRACT \} from '[./]+\/src\/sandbox\/contract'/.test(text) ||
+    !text.includes('{SANDBOX_CONTRACT}')
+  )
+    fail(`${DOCS_DIR}/${page}.astro does not state {SANDBOX_CONTRACT} from src/sandbox/contract.ts.`);
+}
+if (!fs.readFileSync(path.join(REPO_ROOT, 'website', 'public', 'llms.txt'), 'utf8').includes(SANDBOX_CONTRACT))
+  fail(`website/public/llms.txt does not state the sandbox contract: "${SANDBOX_CONTRACT}"`);
 
 if (failures.length > 0) {
   console.error(`Docs check failed:\n${failures.map((f) => `  - ${f}`).join('\n')}`);

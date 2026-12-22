@@ -1,9 +1,11 @@
 /**
  * The directory a local ouid installs from, and a remote one is made from:
- * ouid.cjs, the CLI, the native modules, holder and nono, and on macOS
- * `Ouijit Server.app`, a background-only bundle whose executable is Node.
+ * ouid.cjs, the `ouijit` command and its blob, the native modules, holder and
+ * nono, and on macOS `Ouijit Server.app`, a background-only bundle whose
+ * executable is Node.
  *
  * Usage: node scripts/build-ouid-payload.mjs <dest> [--arch=arm64|x64] [--sign=<identity>]
+ *        node scripts/build-ouid-payload.mjs --cli   (the `ouijit` command alone, into resources/bin)
  */
 
 import { execFileSync } from 'node:child_process';
@@ -13,10 +15,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildHolder } from './build-holder.mjs';
 import { buildOuid } from './build-ouid.mjs';
+import { makeCliBlob, makeCliExecutable } from '../src/ouid/cliExecutable.mjs';
+import nodeRuntime from '../src/ouid/nodeRuntime.json' with { type: 'json' };
 
 const repo = path.resolve(import.meta.dirname, '..');
 
-export const NODE_VERSION = '22.23.2';
+export const NODE_VERSION = nodeRuntime.version;
 const NODE_SHA256 = {
   'darwin-arm64': '61130f394c1630d211dd50aecc4353d379480f36d3ac913cd85dbba1aed585c6',
   'darwin-x64': '58e99022c2ff89395576cc7fd4d98cea24bb68081475d5f88b801ee8729fb026',
@@ -110,6 +114,32 @@ function machOFiles(dir) {
 }
 
 export const SERVER_ENTITLEMENTS = path.join(repo, 'entitlements.ouid.plist');
+export const CLI_ENTITLEMENTS = path.join(repo, 'entitlements.cli.plist');
+
+/**
+ * The `ouijit` command for `platform`-`arch` as one executable, `bin/ouijit`,
+ * and the blob it was made from, `bin/ouijit.blob`, which ouid puts into the
+ * Node of any other machine it installs on. Kept while the CLI is unchanged.
+ */
+export async function buildCliExecutable(bin, platform = process.platform, arch = process.arch) {
+  execFileSync(process.execPath, [path.join(repo, 'scripts', 'build-cli.mjs')], { cwd: repo, stdio: 'ignore' });
+  const script = path.join(repo, 'dist-cli', 'ouijit.js');
+  const executable = path.join(bin, 'ouijit');
+  const blob = path.join(bin, 'ouijit.blob');
+  const made = `${platform}-${arch} ${createHash('sha256').update(fs.readFileSync(script)).digest('hex')}`;
+  const stamp = path.join(bin, '.ouijit-made');
+  if (
+    fs.existsSync(executable) &&
+    fs.existsSync(blob) &&
+    fs.existsSync(stamp) &&
+    fs.readFileSync(stamp, 'utf8') === made
+  )
+    return;
+  fs.mkdirSync(bin, { recursive: true });
+  makeCliBlob(await fetchNode(process.platform, process.arch), script, blob);
+  await makeCliExecutable(await fetchNode(platform, arch), blob, executable, platform);
+  fs.writeFileSync(stamp, made);
+}
 
 function bundleIdOf(app) {
   return JSON.parse(
@@ -129,7 +159,8 @@ export function signPayload(dest, identity) {
     execFileSync('codesign', ['--force', '--options', 'runtime', '--timestamp', '--sign', identity, ...extra, target], {
       stdio: 'inherit',
     });
-  for (const file of machOFiles(dest)) sign(file);
+  const cli = path.join(dest, 'bin', 'ouijit');
+  for (const file of machOFiles(dest)) sign(file, file === cli ? ['--entitlements', CLI_ENTITLEMENTS] : []);
   const app = path.join(dest, SERVER_APP);
   if (!fs.existsSync(app)) return;
   // The holder answers for its terminals' programs itself: signed as the bundle, macOS takes it for Ouijit Server.app.
@@ -154,12 +185,9 @@ export async function buildOuidPayload(dest, options = {}) {
   fs.mkdirSync(dest, { recursive: true });
 
   await buildOuid(path.join(dest, 'ouid.cjs'));
-  execFileSync(process.execPath, [path.join(repo, 'scripts', 'build-cli.mjs')], { cwd: repo, stdio: 'inherit' });
-  fs.mkdirSync(path.join(dest, 'cli'));
-  fs.copyFileSync(path.join(repo, 'dist-cli', 'ouijit.js'), path.join(dest, 'cli', 'ouijit.js'));
 
   const modules = path.join(dest, 'node_modules');
-  for (const mod of ['koffi', `@koromix/koffi-${platform}-${arch}`]) {
+  for (const mod of ['koffi', `@koromix/koffi-${platform}-${arch}`, 'postject']) {
     fs.cpSync(staged('node_modules', mod) ?? path.join(repo, 'node_modules', mod), path.join(modules, mod), {
       recursive: true,
     });
@@ -174,6 +202,8 @@ export async function buildOuidPayload(dest, options = {}) {
 
   const bin = path.join(dest, 'bin');
   fs.mkdirSync(bin);
+  await buildCliExecutable(bin, platform, arch);
+  fs.rmSync(path.join(bin, '.ouijit-made'));
   const holder = path.join(bin, 'ouijit-holder');
   const stagedHolder = staged('bin', 'ouijit-holder');
   if (stagedHolder) fs.copyFileSync(stagedHolder, holder);
@@ -237,7 +267,9 @@ export async function buildOuidPayload(dest, options = {}) {
   return dest;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.url === `file://${process.argv[1]}` && process.argv.includes('--cli')) {
+  await buildCliExecutable(path.join(repo, 'resources', 'bin'));
+} else if (import.meta.url === `file://${process.argv[1]}`) {
   const dest = process.argv.slice(2).find((arg) => !arg.startsWith('--'));
   if (!dest) throw new Error('Usage: build-ouid-payload.mjs <dest> [--arch=…] [--sign=<identity>]');
   const flag = (name) => process.argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);

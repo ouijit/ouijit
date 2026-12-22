@@ -16,7 +16,6 @@ import {
   getDbPath,
   getOuidDir,
   getOuidSocketPath,
-  setCliPath,
   setDevResourcesRoot,
   setUserDataPath,
   setWorktreesRoot,
@@ -56,7 +55,6 @@ import { isProtected } from '../protectedPaths';
 export interface OuidOptions {
   userData: string;
   version: string;
-  cliPath?: string;
   worktreesRoot?: string;
   resourcesRoot?: string;
   /** What to install on another machine; without one, this ouid reaches none. */
@@ -93,7 +91,6 @@ export function parseOuidArgs(argv: string[]): Omit<OuidOptions, 'version'> & { 
   const value = (name: string) => argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
   return {
     userData: value('user-data') ?? '',
-    cliPath: value('cli'),
     worktreesRoot: value('worktrees'),
     resourcesRoot: value('resources'),
     exitWith: value('exit-with') ? Number(value('exit-with')) : undefined,
@@ -105,7 +102,6 @@ export function parseOuidArgs(argv: string[]): Omit<OuidOptions, 'version'> & { 
 function configure(options: Omit<OuidOptions, 'version'>): void {
   if (options.userData) setUserDataPath(options.userData);
   if (options.worktreesRoot) setWorktreesRoot(options.worktreesRoot);
-  if (options.cliPath) setCliPath(options.cliPath);
   if (options.resourcesRoot) setDevResourcesRoot(options.resourcesRoot);
 }
 

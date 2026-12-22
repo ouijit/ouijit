@@ -1,11 +1,11 @@
 import * as path from 'node:path';
 import { existsSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
-import { getOuijitDir, getCliPath } from '../../paths';
+import { getOuijitDir } from '../../paths';
 import { getLogger } from '../../logger';
 import type { SandboxProvider } from '../provider';
 import type { SandboxLaunch, SandboxProviderStatus, SandboxSpawnContext } from '../types';
-import { getNonoPath, getVendoredNonoPath, isNonoInstalled, checkPlatformSupport } from './binary';
+import { getNonoPath, isNonoInstalled, checkPlatformSupport } from './binary';
 import { sandboxGitGrants } from '../gitDir';
 import { getNonoProfile } from './config';
 import { ensureHooksGuardProfile, ensureUnionProfile } from './profile';
@@ -59,19 +59,12 @@ export const nonoProvider: SandboxProvider = {
     // after the user's rc runs (a plain env var loses to an rc that re-sets it).
     // The cache vars are injected the same way, so a user's rc still overrides.
     const env: Record<string, string> = { OUIJIT_SANDBOX_NO_HISTORY: '1', ...sandboxCacheEnv(cacheDir) };
-    // Point the `nono` shim (wrapper bin dir, first on PATH) at the vendored
-    // binary so agents can run `nono why` inside the sandbox. Skipped when
-    // nono resolves to PATH (user-installed) — the shim falls through to it.
-    const vendoredNono = getVendoredNonoPath();
-    if (vendoredNono) env.OUIJIT_NONO_PATH = vendoredNono;
     return { cwd: ctx.cwd, env };
   },
 
   async wrapLaunch(launch: SandboxLaunch, ctx: SandboxSpawnContext): Promise<SandboxLaunch> {
     const worktreePath = ctx.worktreePath ?? ctx.cwd;
     const [git, profile] = await Promise.all([sandboxGitGrants(ctx), getNonoProfile(ctx.settings)]);
-    const cliPath = getCliPath();
-    const cliDir = cliPath ? path.dirname(cliPath) : undefined;
     const cacheDir = sandboxCacheDir(ctx.projectPath);
     const checkout = git && !ctx.worktreePath ? path.dirname(git.gitDir) : null;
     const guard =
@@ -91,9 +84,7 @@ export const nonoProvider: SandboxProvider = {
       git,
       apiPort: ctx.apiPort,
       wrapperDir: getOuijitDir(),
-      cliDir,
       cacheDir,
-      nonoBinPath: getVendoredNonoPath() ?? undefined,
       profile: profile.path,
       ...(guard && { extends: [guard] }),
       // nono skips a grant for a missing path but stops on one it may not look at. A guarded one is left to it
