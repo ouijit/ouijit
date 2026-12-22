@@ -145,6 +145,16 @@ describe('the Overview panel', () => {
     }
   });
 
+  test("says in one line why pull requests can't be read", async () => {
+    const snapshot = busySnapshot(Date.now());
+    snapshot.parts[0].prTrouble = "Pull requests can't be read: the GitHub CLI isn't installed";
+    orchestration.watch.mockResolvedValueOnce(snapshot);
+    await showing('trouble');
+    expect(
+      await panel('trouble').findByText("Pull requests can't be read: the GitHub CLI isn't installed"),
+    ).toBeTruthy();
+  });
+
   test('holds a lease only while it shows, and gives it up when it is hidden', async () => {
     await showing('only');
     expect(orchestration.watch).toHaveBeenCalledWith('only');

@@ -1,9 +1,18 @@
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execSync } from 'node:child_process';
-import { _resetCacheForTesting, addProject, createTask, getAutomationRepo, setTaskRun } from '../../db';
+import {
+  _resetCacheForTesting,
+  addProject,
+  createTask,
+  getAutomationRepo,
+  setGlobalSetting,
+  setTaskRun,
+} from '../../db';
+import { experimentalStorageKey } from '../../experimentalFlags';
+import { refreshHealth } from '../../healthCheck';
 import { setAutomationsRoot } from '../../paths';
 import { automationKey } from '../../chat/preferences';
 import { createAutomation } from '../../automations/service';
@@ -103,5 +112,35 @@ describe("the Overview's automations", () => {
       'Created by the watch': automationKey(watcher.id),
       'By hand': null,
     });
+  });
+
+  test("says why pull requests can't be read, and nothing for a project GitHub is off for", async () => {
+    await setGlobalSetting(experimentalStorageKey(project), JSON.stringify({ github: true }));
+    await createTask(project, 4, 'Has a branch', { status: 'in_progress', branch: 'has-a-branch-4' });
+    const path = process.env.PATH;
+    process.env.PATH = fs.mkdtempSync(`${tmp}/bin-`);
+    try {
+      await refreshHealth();
+      _resetOrchestrationForTesting();
+      await watch('trouble');
+      await vi.waitFor(
+        async () => {
+          const local = (await watch('trouble')).parts.find((p) => p.host === 'local');
+          expect(local?.prTrouble).toBe("Pull requests can't be read: the GitHub CLI isn't installed");
+        },
+        { timeout: 5000, interval: 100 },
+      );
+
+      await setGlobalSetting(experimentalStorageKey(project), JSON.stringify({ github: false }));
+      _resetOrchestrationForTesting();
+      await watch('trouble');
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      const local = (await watch('trouble')).parts.find((p) => p.host === 'local');
+      expect(local?.prTrouble ?? null).toBeNull();
+    } finally {
+      unwatch('trouble');
+      process.env.PATH = path;
+      await refreshHealth();
+    }
   });
 });

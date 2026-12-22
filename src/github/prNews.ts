@@ -1,7 +1,8 @@
 import { getLogger } from '../logger';
-import { getInbox, getTaskPullRequestsBeyond } from './service';
+import { GithubError, type GithubErrorKind } from './client';
+import { getAvailability, getInbox, getTaskPullRequestsBeyond } from './service';
 import type { PrChange } from './prChanges';
-import type { PullRequestSummary } from './types';
+import type { GithubUnavailableReason, PullRequestSummary } from './types';
 
 const log = getLogger().scope('github');
 
@@ -58,9 +59,39 @@ const listeners = new Set<Listener>();
 const seen = new Map<string, Map<number, PrState>>();
 const latest = new Map<string, PullRequestSummary[]>();
 const trunks = new Map<string, string | undefined>();
+/** Why a project's pull requests could not be read, by project. */
+const troubles = new Map<string, string>();
 let timer: NodeJS.Timeout | null = null;
 
-async function poll(projectPath: string): Promise<PrNews[]> {
+const CAUSES: Partial<Record<GithubUnavailableReason | GithubErrorKind, string>> = {
+  'gh-missing': "the GitHub CLI isn't installed",
+  'gh-too-old': 'the GitHub CLI is too old',
+  'gh-unauthenticated': "the GitHub CLI isn't signed in",
+  unauthorized: "the GitHub CLI isn't signed in",
+  'rate-limited': "GitHub's rate limit is reached",
+  network: "GitHub can't be reached",
+  forbidden: "the GitHub token isn't allowed to read them",
+};
+
+class Unreadable extends Error {
+  constructor(readonly cause: string) {
+    super(cause);
+  }
+}
+
+function causeOf(error: unknown): string {
+  if (error instanceof Unreadable) return error.cause;
+  const known = error instanceof GithubError ? CAUSES[error.kind] : undefined;
+  return known ?? (error instanceof Error ? error.message : String(error)).split('\n')[0];
+}
+
+async function poll(projectPath: string): Promise<PrNews[] | null> {
+  const availability = await getAvailability(projectPath);
+  if (!availability.available) {
+    const cause = availability.reason && CAUSES[availability.reason];
+    if (cause) throw new Unreadable(cause);
+    return null;
+  }
   const inbox = await getInbox(projectPath, undefined, { states: ['OPEN', 'MERGED'], limit: 50 });
   const listed = [...inbox.needsReview, ...inbox.mine, ...inbox.others];
   const listedNumbers = new Set(listed.map((pr) => pr.number));
@@ -109,15 +140,24 @@ async function pollAll(): Promise<void> {
   for (const known of [...seen.keys()]) if (!projects.has(known)) seen.delete(known);
   for (const known of [...latest.keys()]) if (!projects.has(known)) latest.delete(known);
   for (const known of [...trunks.keys()]) if (!projects.has(known)) trunks.delete(known);
+  for (const known of [...troubles.keys()]) if (!projects.has(known)) troubles.delete(known);
   for (const projectPath of projects) {
-    const news = await poll(projectPath).catch((error: unknown) => {
-      log.info('pull requests not read', { projectPath, error: String(error) });
-      return [];
-    });
+    const had = troubles.get(projectPath);
+    const news = await poll(projectPath).then(
+      (news) => {
+        troubles.delete(projectPath);
+        return news ?? [];
+      },
+      (error: unknown) => {
+        log.info('pull requests not read', { projectPath, error: String(error) });
+        troubles.set(projectPath, causeOf(error));
+        return [];
+      },
+    );
     for (const item of news) {
       for (const [listener, its] of wanted) if (its.includes(item.projectPath)) listener.hear(item);
     }
-    const prs = latest.get(projectPath);
+    const prs = latest.get(projectPath) ?? (troubles.get(projectPath) !== had ? [] : undefined);
     if (prs) for (const [listener, its] of wanted) if (its.includes(projectPath)) listener.read?.(projectPath, prs);
   }
 }
@@ -161,6 +201,7 @@ export function onPrNews(projects: Listener['projects'], hear: Listener['hear'],
       seen.clear();
       latest.clear();
       trunks.clear();
+      troubles.clear();
     }
   };
 }
@@ -168,6 +209,12 @@ export function onPrNews(projects: Listener['projects'], hear: Listener['hear'],
 /** A project's pull requests as the last poll read them, while anything listens. */
 export function pullRequestsOf(projectPath: string): PullRequestSummary[] | undefined {
   return latest.get(projectPath);
+}
+
+/** Why pull requests could not be read on the last poll, said for the Overview; null when every project's were. */
+export function pullRequestTrouble(): string | null {
+  const cause = troubles.values().next().value;
+  return cause ? `Pull requests can't be read: ${cause}` : null;
 }
 
 /** A project's default branch, as the last poll read it. */

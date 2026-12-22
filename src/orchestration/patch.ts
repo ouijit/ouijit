@@ -43,6 +43,10 @@ export function diffPart(before: OrchestrationPart, after: OrchestrationPart): O
     patch.follows = after.follows;
     changed = true;
   }
+  if ((before.prTrouble ?? null) !== (after.prTrouble ?? null)) {
+    patch.prTrouble = after.prTrouble ?? null;
+    changed = true;
+  }
   return changed ? patch : null;
 }
 
@@ -61,6 +65,7 @@ export function applyToPart(part: OrchestrationPart | undefined, patch: Orchestr
     (next as unknown as Record<Collection, unknown[]>)[name] = [...byKey.values()];
   }
   if (patch.follows) next.follows = patch.follows;
+  if (patch.prTrouble !== undefined) next.prTrouble = patch.prTrouble;
   return next;
 }
 

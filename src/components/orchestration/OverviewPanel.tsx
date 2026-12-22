@@ -186,6 +186,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     [snapshot],
   );
 
+  const troubled = snapshot?.parts.find((part) => part.prTrouble);
   const { folds, spreads } = view;
   const tree = useMemo(
     () => (snapshot && size.h ? buildTree(snapshot, { folds, spreads }, size.h * 0.75, clock, names) : null),
@@ -510,6 +511,11 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
           </div>
         </div>
       </div>
+      {troubled && (
+        <div className="absolute left-3 right-3 bottom-2 truncate text-[12px] text-text-tertiary pointer-events-none">
+          {troubled.host === 'local' ? troubled.prTrouble : `${troubled.prTrouble} on ${troubled.name}`}
+        </div>
+      )}
       {!snapshot && (
         <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-[13px] text-text-tertiary pointer-events-none">
           {server === 'older'

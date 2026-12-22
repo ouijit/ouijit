@@ -261,6 +261,7 @@ export async function buildLocalPart(
   activity: ChatActivity,
   prsOf: (projectPath: string) => PullRequestSummary[] | undefined,
   trunkOf: (projectPath: string) => string | undefined = () => undefined,
+  prTrouble: () => string | null = () => null,
 ): Promise<OrchestrationPart> {
   const part = emptyPart('local', os.platform() === 'darwin' ? 'This Mac' : 'This computer');
   part.chats = [
@@ -284,6 +285,7 @@ export async function buildLocalPart(
     }
   }
   part.prs = [...shown.values()];
+  part.prTrouble = prTrouble();
   part.follows = getChatRepo()
     .allFollowing()
     .map(({ chatId, subject }) => ({ subject, chat: chatId }));

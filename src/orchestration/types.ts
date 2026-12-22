@@ -111,6 +111,8 @@ export interface OrchestrationPart {
   automations: OrchAutomation[];
   prs: OrchPr[];
   follows: OrchFollow[];
+  /** Why its pull requests could not be read, in words; absent when they were. */
+  prTrouble?: string | null;
 }
 
 export interface OrchestrationSnapshot {
@@ -133,6 +135,7 @@ export interface OrchestrationPatch {
   automations?: Changes<OrchAutomation>;
   prs?: Changes<OrchPr>;
   follows?: OrchFollow[];
+  prTrouble?: string | null;
 }
 
 /**
