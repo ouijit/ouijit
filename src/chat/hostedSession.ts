@@ -99,18 +99,24 @@ export class HostedSession {
       if (images) event = { ...event, node: { ...event.node, images } };
     }
     const appended =
-      event.type === 'node' && !this.unread.has(event.node.id) && !this.nodes.some((n) => n.id === event.node.id);
+      event.type === 'node' && !this.waiting(event.node.id) && !this.nodes.some((n) => n.id === event.node.id);
     applyChatEvent(this, event);
     const sequenced = { seq: ++this.seq, event };
     this.recent.push(sequenced);
     if (this.recent.length > REPLAY_WINDOW) this.recent.splice(0, this.recent.length - REPLAY_WINDOW);
     this.track(event);
     this.broadcast(this.info.id, sequenced);
-    if (appended && this.unread.size > 0) this.keepUnreadLast();
+    if (appended && (this.unread.size > 0 || this.queued.length > 0)) this.keepWaitingLast();
   }
 
-  private keepUnreadLast(): void {
-    const ids = [...this.unread.keys()];
+  /** Sent and not yet read: handed to the agent, or in Ouijit's queue behind it. */
+  private waiting(id: string): boolean {
+    return this.unread.has(id) || this.queued.some((node) => node.id === id);
+  }
+
+  /** In the order they were sent: whatever the agent writes before reading one is not a reply to it. */
+  private keepWaitingLast(): void {
+    const ids = [...this.unread.keys(), ...this.queued.map((node) => node.id)];
     const nodes = ids.flatMap((id) => this.nodes.filter((node) => node.id === id));
     this.emit({ type: 'remove', ids });
     for (const node of nodes) this.emit({ type: 'node', node });
@@ -122,9 +128,16 @@ export class HostedSession {
     if (turnEnded === undefined) return;
     this.unread.delete(id);
     const node = this.nodes.find((n): n is UserMessageNode => n.id === id && n.kind === 'user_message');
-    if (node && (turnEnded || node.delivery === 'queued')) {
-      this.emit({ type: 'node', node: { ...node, delivery: 'prompt' } });
-    }
+    if (!node) return;
+    const delivery = turnEnded || node.delivery === 'queued' ? 'prompt' : node.delivery;
+    this.emit({ type: 'node', node: { ...node, delivery, unread: undefined } });
+  }
+
+  /** One the agent will not read now, left where it was sent. */
+  forgetUnread(id: string): void {
+    this.unread.delete(id);
+    const node = this.nodes.find((n): n is UserMessageNode => n.id === id && n.kind === 'user_message');
+    if (node?.unread) this.emit({ type: 'node', node: { ...node, unread: undefined } });
   }
 
   since(seq: number): SequencedChatEvent[] | null {

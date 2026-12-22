@@ -115,7 +115,10 @@ Examples:
     .description('Send a chat a message; while it works, the agent reads it at its next step')
     .argument('<session-id>', 'chat session id')
     .argument('<text>', 'the message, or - to read it from stdin')
-    .option('--interrupt', 'stop the running turn, ending what it has running, and start the next with this message')
+    .option(
+      '--interrupt',
+      'stop the running turn, ending what it has running; this message goes next, after any sent before it',
+    )
     .action(async (id: string, text: string, options: { interrupt?: boolean }) => {
       const body = await readBody(text);
       printJson(

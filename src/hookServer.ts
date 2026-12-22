@@ -396,7 +396,7 @@ ouijit chat read <session-id> --after <seq>   # → {id, events} after a sequenc
 ouijit chat answer <session-id> <request-id> --option <id> [--message "<note>"]
 ouijit chat answer <session-id> <request-id> --answer <question-id>=<value>...  # or --cancel
 ouijit chat send <session-id> "<text>"        # read at the agent's next step, or starts a turn
-ouijit chat send <session-id> --interrupt "<text>"  # stop the turn, ending what it runs, and start the next with this
+ouijit chat send <session-id> --interrupt "<text>"  # stop the turn, ending what it runs; this goes next, after what was sent before it
 ouijit chat send <session-id> -               # text on stdin, for anything multi-line
 ouijit chat interrupt <session-id>            # stop the running turn
 ouijit chat follow <task-or-chat>             # Chats only: hear what happens to it; a task number takes --project
