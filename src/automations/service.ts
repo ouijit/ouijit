@@ -403,16 +403,16 @@ export function runView(run: AutomationRunRow): RunView {
   };
 }
 
-export function runsOf(id: string, limit = 50): RunView[] {
+export function runsOf(id: string, limit = 50, before: string | null = null): RunView[] {
   // A draft's only runs are its trials, which are what its card shows.
   const draft = requireDefinition(id).state === 'draft';
-  return getAutomationRepo().runs(id, limit, draft).map(runView);
+  return getAutomationRepo().runs(id, limit, draft, before).map(runView);
 }
 
-export function deliveriesOf(id: string, limit = 50): DeliveryView[] {
+export function deliveriesOf(id: string, limit = 50, before: number | null = null): DeliveryView[] {
   requireDefinition(id);
   return getAutomationRepo()
-    .deliveries(id, limit)
+    .deliveries(id, limit, before)
     .map((d) => ({
       id: d.id,
       at: d.at,

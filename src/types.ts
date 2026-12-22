@@ -600,8 +600,10 @@ export interface OrchestrationAPI {
 export interface AutomationsAPI {
   list(): Promise<AutomationSummary[]>;
   get(folder: string): Promise<AutomationView>;
-  runs(folder: string, limit?: number): Promise<RunView[]>;
-  deliveries(folder: string, limit?: number): Promise<DeliveryView[]>;
+  /** Newest first; `before` a run's id, for the page after it. */
+  runs(folder: string, limit?: number, before?: string): Promise<RunView[]>;
+  /** Newest first; `before` a delivery's id, for the page after it. */
+  deliveries(folder: string, limit?: number, before?: number): Promise<DeliveryView[]>;
   seen(folder: string): Promise<void>;
   /** With `at`, an ssh:// path on another machine, it is made there. */
   create(body: Record<string, unknown>, at?: string): Promise<AutomationView & { secret?: string }>;

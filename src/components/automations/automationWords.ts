@@ -13,6 +13,18 @@ export function clock(at: number, now = Date.now()): string {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
+/** A row's time: "9:45" today, "Sun 23:45" this week, "Dec 14 9:00" before. */
+export function stamp(at: number, now = Date.now()): string {
+  const date = new Date(at);
+  const time = `${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
+  if (date.toDateString() === new Date(now).toDateString()) return time;
+  const day =
+    now - at < 6 * DAY_MS
+      ? date.toLocaleDateString(undefined, { weekday: 'short' })
+      : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return `${day} ${time}`;
+}
+
 /** "4m", "2h", "3d": how far off a time is. */
 function away(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / 60_000));

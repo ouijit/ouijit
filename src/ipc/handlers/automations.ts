@@ -61,8 +61,8 @@ export function registerAutomationHandlers(): void {
 
   typedHandle('automations:list', () => listAutomations());
   typedHandle('automations:get', (folder) => viewOf(requireDefinition(idOf(folder))));
-  typedHandle('automations:runs', (folder, limit) => runsOf(idOf(folder), limit));
-  typedHandle('automations:deliveries', (folder, limit) => deliveriesOf(idOf(folder), limit));
+  typedHandle('automations:runs', (folder, limit, before) => runsOf(idOf(folder), limit, before ?? null));
+  typedHandle('automations:deliveries', (folder, limit, before) => deliveriesOf(idOf(folder), limit, before ?? null));
   typedHandle('automations:seen', (folder) => {
     seeAutomation(idOf(folder));
   });

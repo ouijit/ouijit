@@ -601,9 +601,12 @@ export interface IpcInvokeContract {
   // ── Automations: each named by its folder, which an ssh:// path sends to its machine ──
   'automations:list': { args: []; return: import('../automations/types').AutomationSummary[] };
   'automations:get': { args: [folder: string]; return: import('../automations/types').AutomationView };
-  'automations:runs': { args: [folder: string, limit?: number]; return: import('../automations/types').RunView[] };
+  'automations:runs': {
+    args: [folder: string, limit?: number, before?: string];
+    return: import('../automations/types').RunView[];
+  };
   'automations:deliveries': {
-    args: [folder: string, limit?: number];
+    args: [folder: string, limit?: number, before?: number];
     return: import('../automations/types').DeliveryView[];
   };
   /** A run's row opened: it no longer needs the user. */
