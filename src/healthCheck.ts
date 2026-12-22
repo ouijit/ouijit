@@ -6,6 +6,7 @@ import { getWrapperBinDir } from './paths';
 import { probeGh } from './github/client';
 import { getLogger } from './logger';
 import { isProtected, withoutProtected } from './protectedPaths';
+import { userEnvLoaded } from './userEnv';
 
 const execFileAsync = promisify(execFile);
 
@@ -27,6 +28,8 @@ export interface HealthStatus {
 }
 
 let cached: HealthStatus | null = null;
+/** The PATH `cached` was found on: what a later read of the shell changes, it is found again on. */
+let cachedOn: string | undefined;
 
 async function detectGit(): Promise<{ ok: boolean; version?: string }> {
   try {
@@ -65,6 +68,8 @@ async function detectAgent(binary: string): Promise<boolean> {
 }
 
 export async function checkHealth(): Promise<HealthStatus> {
+  await userEnvLoaded();
+  const on = process.env.PATH;
   const [git, claude, codex, pi, opencode, nono, gh] = await Promise.all([
     detectGit(),
     detectAgent('claude'),
@@ -86,6 +91,7 @@ export async function checkHealth(): Promise<HealthStatus> {
     ghVersionOk: gh.versionOk,
     ghVersion: gh.version,
   };
+  cachedOn = on;
   healthLog.info('health probe', {
     git: cached.git,
     claude: cached.claude,
@@ -109,5 +115,6 @@ export async function refreshHealth(): Promise<HealthStatus> {
 }
 
 export async function currentHealth(): Promise<HealthStatus> {
-  return getCachedHealth() ?? (await checkHealth());
+  await userEnvLoaded();
+  return cached && cachedOn === process.env.PATH ? cached : await checkHealth();
 }

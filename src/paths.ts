@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { withoutProtected } from './protectedPaths';
 import { SANDBOX_COMMAND } from './sandbox/contract';
+import { userEnvLoaded } from './userEnv';
 
 const execFileAsync = promisify(execFile);
 
@@ -90,6 +91,7 @@ export function resolveBundledResourceDir(...segments: string[]): string | null 
 /** Whether a binary is present, bundled or on PATH. */
 export async function isBundledBinaryInstalled(name: string): Promise<boolean> {
   if (resolveBundledBinary(name) !== name) return true;
+  await userEnvLoaded();
   try {
     await execFileAsync('which', [name], { env: { ...process.env, PATH: withoutProtected(process.env.PATH ?? '') } });
     return true;

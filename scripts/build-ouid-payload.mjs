@@ -53,7 +53,7 @@ export async function fetchNode(platform, arch) {
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
   const archive = Buffer.from(await response.arrayBuffer());
   if (createHash('sha256').update(archive).digest('hex') !== expected) throw new Error(`${url} failed its checksum`);
-  const partial = `${dir}.partial`;
+  const partial = `${dir}.${process.pid}.partial`;
   fs.rmSync(partial, { recursive: true, force: true });
   fs.mkdirSync(partial, { recursive: true });
   execFileSync(
@@ -64,8 +64,13 @@ export async function fetchNode(platform, arch) {
       maxBuffer: 512 * 1024 * 1024,
     },
   );
-  fs.rmSync(dir, { recursive: true, force: true });
-  fs.renameSync(partial, dir);
+  // Another process may have unpacked the same Node meanwhile.
+  if (fs.existsSync(binary)) {
+    fs.rmSync(partial, { recursive: true, force: true });
+  } else {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.renameSync(partial, dir);
+  }
   return binary;
 }
 

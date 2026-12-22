@@ -19,13 +19,15 @@ export function makeCliBlob(node, script, out) {
       config,
       JSON.stringify({
         main: script,
-        output: out,
+        output: path.join(dir, 'blob'),
         disableExperimentalSEAWarning: true,
         useCodeCache: false,
         useSnapshot: false,
       }),
     );
     execFileSync(node, ['--experimental-sea-config', config], { stdio: 'ignore' });
+    fs.copyFileSync(path.join(dir, 'blob'), `${out}.${process.pid}.partial`);
+    fs.renameSync(`${out}.${process.pid}.partial`, out);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -39,7 +41,7 @@ export function makeCliBlob(node, script, out) {
  */
 export async function makeCliExecutable(node, blob, out, system) {
   const { inject } = (await import('postject')).default;
-  const partial = `${out}.partial`;
+  const partial = `${out}.${process.pid}.partial`;
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.copyFileSync(node, partial);
   fs.chmodSync(partial, 0o755);
