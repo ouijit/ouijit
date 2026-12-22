@@ -76,6 +76,7 @@ describe('a schedule', () => {
       ['schedule', 'Schedule', 'skipped'],
       ['schedule', 'Schedule', 'accepted'],
     ]);
+    expect(deliveriesOf(def.id).map((d) => d.caller)).toEqual([null, null, null]);
 
     setStoredState(def.id, 'paused');
     tick(minutes(40));
@@ -105,6 +106,8 @@ describe('Ouijit events', () => {
     hookFailed({ projectPath: project, taskNumber: 9, hook: 'start', label: 'T-9', exitCode: 2 });
     await until(() => deliveriesOf(hooks.id), 1);
     expect(log(hooks.id)).toEqual([['event', 'Start hook failed on T-9', 'accepted']]);
+    // Moved outside any call, by no one this machine can name.
+    expect([...deliveriesOf(anywhere.id), ...deliveriesOf(hooks.id)].map((d) => d.caller)).toEqual([null, null, null]);
   });
 
   test('a pull request is news when it asks for review, is reviewed, gets a comment, finishes its checks or merges', () => {
@@ -183,6 +186,7 @@ describe('a URL', () => {
       ['url', 'URL', 'duplicate'],
       ['url', 'URL', 'accepted'],
     ]);
+    expect(deliveriesOf(created.id).map((d) => d.caller)).toEqual([null, null, null]);
 
     const rotated = rotateSecret(created.id);
     await expect(call(created.id, { secret: created.secret, key: 'evt_3' })).resolves.toEqual([401, undefined]);

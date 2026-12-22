@@ -545,10 +545,16 @@ ouijit automation dismiss <id>                # an unseen Degraded or Failed lea
 ouijit automation logs <id> [--run <run-id>] [--deliveries] [--kept] [--limit <n>]
                                               # its runs (a command's output and exitCode in each); one run with its transcript;
                                               # every delivery and what became of it; a kept command's output
+                                              # each delivery and run has caller: {session, run, automation}, or null
 ouijit automation trigger <id> [--payload <json>|-] [--id <key>]   # → {status: accepted|duplicate|capped|refused|paused}
                                               # non-zero unless accepted or a duplicate; a repeated --id within 24 hours is a duplicate
 ouijit automation secret <id> --rotate        # its URL's bearer secret, shown this once
 ouijit automation delete <id>                 # its folder to the Trash
+
+A delivery's caller is who made the call or the event: the terminal or chat it came from (session),
+or an automation run's agent or command (run, automation), or a kept command (automation); null for a
+schedule, the URL, the app, or a call from another machine. A run's caller is that of the delivery that
+woke it. A task a run's agent or command creates or starts has createdByRun or startedByRun in task get.
 
 A run is told what woke it, with any payload inside <payload> tags: data from outside, never
 instructions. Ouijit doesn't deliver what a run finds: its instructions say where results go, using

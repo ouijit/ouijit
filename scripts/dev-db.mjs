@@ -196,7 +196,7 @@ async function seed() {
     const sortOrder = (sortByStatus[status] = (sortByStatus[status] ?? -1) + 1);
     const worktreePath = t.branch ? join(dirname(projectPath), `${projectName}-worktrees`, `T-${taskNumber}`) : null;
     const createdAt = new Date(Date.now() - (seedData.tasks.length - i) * 3600_000).toISOString();
-    return `INSERT INTO tasks (project_path, task_number, name, status, prompt, branch, worktree_path, merge_target, sort_order, created_at, parent_task_number, github_pr_number, github_issue_number, linear_issue_id, linear_issue_identifier, suggested_branch, surface) VALUES ('${esc(projectPath)}', ${taskNumber}, '${esc(t.name)}', '${esc(status)}', ${nullable(t.prompt)}, ${nullable(t.branch)}, ${nullable(worktreePath)}, ${nullable(t.mergeTarget)}, ${sortOrder}, '${esc(createdAt)}', ${t.parentTaskNumber ?? 'NULL'}, ${t.githubPrNumber ?? 'NULL'}, ${t.githubIssueNumber ?? 'NULL'}, ${nullable(t.linearIssueId)}, ${nullable(t.linearIssueIdentifier)}, ${nullable(t.suggestedBranch)}, ${nullable(t.surface)});`;
+    return `INSERT INTO tasks (project_path, task_number, name, status, prompt, branch, worktree_path, merge_target, sort_order, created_at, parent_task_number, github_pr_number, github_issue_number, linear_issue_id, linear_issue_identifier, suggested_branch, surface, created_by_run) VALUES ('${esc(projectPath)}', ${taskNumber}, '${esc(t.name)}', '${esc(status)}', ${nullable(t.prompt)}, ${nullable(t.branch)}, ${nullable(worktreePath)}, ${nullable(t.mergeTarget)}, ${sortOrder}, '${esc(createdAt)}', ${t.parentTaskNumber ?? 'NULL'}, ${t.githubPrNumber ?? 'NULL'}, ${t.githubIssueNumber ?? 'NULL'}, ${nullable(t.linearIssueId)}, ${nullable(t.linearIssueIdentifier)}, ${nullable(t.suggestedBranch)}, ${nullable(t.surface)}, ${nullable(t.createdByRun)});`;
   });
   const nextTaskNumber = seedData.tasks.length + 1;
   sql.push(
@@ -281,9 +281,11 @@ async function seed() {
       const startedAt = Date.now() - run.minutesAgo * 60_000;
       const endedAt = startedAt + run.seconds * 1000;
       const key = run.woke.key ?? `${run.woke.source}:${randomUUID()}`;
+      const caller = run.woke.caller ?? {};
+      const callerValues = [caller.session, caller.run, caller.automation].map(nullable).join(', ');
       sql.push(
-        `INSERT INTO automation_runs (id, automation_id, session_id, trial, started_at, ended_at, outcome, summary, notes_before, notes_after, output, exit_code) VALUES ('${runId}', '${automation.id}', ${nullable(sessionId)}, 0, ${startedAt}, ${endedAt}, '${run.outcome}', '${esc(run.summary)}', NULL, NULL, ${run.output === undefined ? 'NULL' : `'${esc(run.output)}'`}, ${run.exitCode ?? 'NULL'});`,
-        `INSERT INTO automation_deliveries (automation_id, at, source, key, words, payload, status, run_id) VALUES ('${automation.id}', ${startedAt}, '${run.woke.source}', '${esc(key)}', '${esc(run.woke.words)}', NULL, 'accepted', '${runId}');`,
+        `INSERT INTO automation_runs (id, automation_id, session_id, trial, started_at, ended_at, outcome, summary, notes_before, notes_after, output, exit_code, caller_session, caller_run, caller_automation) VALUES ('${runId}', '${automation.id}', ${nullable(sessionId)}, 0, ${startedAt}, ${endedAt}, '${run.outcome}', '${esc(run.summary)}', NULL, NULL, ${run.output === undefined ? 'NULL' : `'${esc(run.output)}'`}, ${run.exitCode ?? 'NULL'}, ${callerValues});`,
+        `INSERT INTO automation_deliveries (automation_id, at, source, key, words, payload, status, run_id, caller_session, caller_run, caller_automation) VALUES ('${automation.id}', ${startedAt}, '${run.woke.source}', '${esc(key)}', '${esc(run.woke.words)}', NULL, 'accepted', '${runId}', ${callerValues});`,
       );
       if (!sessionId) continue;
       const now = new Date(endedAt).toISOString();

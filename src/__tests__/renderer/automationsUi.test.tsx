@@ -212,6 +212,7 @@ describe('automations in the app', () => {
       waiting: false,
       output: null,
       exitCode: null,
+      caller: null,
     };
     fakeAutomations([draft], { [draft.folder]: [trial] });
     listenForAutomations();
@@ -313,6 +314,7 @@ describe('automations in the app', () => {
       waiting: false,
       output: null,
       exitCode: null,
+      caller: null,
       ...over,
     });
     const disk = automation('disk', { name: 'Disk space', command: 'df -h / | tail -1', instructions: '' });

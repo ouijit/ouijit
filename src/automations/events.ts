@@ -8,6 +8,9 @@ import { taskEvents, type TaskStatusChange } from '../taskEvents';
 import type { EventFilter, EventKind, PrChange } from './definition';
 import { listDefinitions } from './folder';
 import { deliver } from './intake';
+import { callerOf } from './caller';
+import { apiCaller } from '../apiCaller';
+import type { Caller } from './types';
 import { COLUMN_WORDS } from './words';
 
 export interface OuijitEvent {
@@ -21,6 +24,7 @@ export interface OuijitEvent {
   change?: PrChange;
   mine?: boolean;
   details: Record<string, unknown>;
+  caller?: Caller | null;
 }
 
 function matches(filter: EventFilter, event: OuijitEvent): boolean {
@@ -42,6 +46,7 @@ export function raise(event: OuijitEvent): void {
       key: event.key,
       words: event.words,
       payload: JSON.stringify({ event: event.on, project: event.project, ...event.details }),
+      caller: event.caller,
     });
   }
 }
@@ -51,6 +56,8 @@ async function projectName(projectPath: string): Promise<string> {
 }
 
 function taskMoved(change: TaskStatusChange): void {
+  // Emitted while the write's own call is answered, so a move made through the API names who made it.
+  const caller = callerOf(apiCaller.getStore());
   void projectName(change.projectPath).then((name) =>
     raise({
       on: 'task-moved',
@@ -59,6 +66,7 @@ function taskMoved(change: TaskStatusChange): void {
       words: `T-${change.taskNumber} moved to ${COLUMN_WORDS[change.to]}`,
       to: change.to,
       details: { task: change.taskNumber, from: change.from, to: change.to },
+      caller,
     }),
   );
 }
@@ -110,6 +118,7 @@ function watchChats(): void {
           key: `${name}/${sessionId}:turn:${seq}`,
           words: `${who} finished a turn`,
           details: { task: info.taskId, chat: sessionId },
+          caller: callerOf(sessionId),
         }),
       );
     } else if (event.type === 'node' && event.node.kind === 'request' && event.node.status === 'pending') {
@@ -121,6 +130,7 @@ function watchChats(): void {
           key: `${name}/${sessionId}:ask:${request.id}`,
           words: `${who} asked: ${request.title}`,
           details: { task: info.taskId, chat: sessionId, request: request.id, title: request.title },
+          caller: callerOf(sessionId),
         }),
       );
     }

@@ -26,10 +26,9 @@ export async function runCommand(
 ): Promise<CommandResult> {
   const sandbox = await sandboxSpec(def);
   const base = await hostEnv(sandbox);
-  const tokenId = `run-${runId}`;
-  const token = issueToken(tokenId, sandbox ? 'sandbox' : 'host');
+  const token = issueToken(runId, sandbox ? 'sandbox' : 'host');
   try {
-    const env = { ...base, ...ouijitSessionEnv(tokenId, token, base), ...extra };
+    const env = { ...base, ...ouijitSessionEnv(runId, token, base), ...extra };
     const cwd = startIn(def);
     const { launch, cwd: where } = await sandboxLaunch(
       { file: '/bin/sh', args: ['-c', def.command!], env },
@@ -57,7 +56,7 @@ export async function runCommand(
       child.on('close', (code, signal) => resolve({ code, signal, stdout, output }));
     });
   } finally {
-    revokeToken(tokenId);
+    revokeToken(runId);
   }
 }
 

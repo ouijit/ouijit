@@ -17,7 +17,7 @@ import {
   viewOf,
   type AutomationInput,
 } from './service';
-import type { AutomationView, DeliverySource } from './types';
+import type { AutomationView, Caller, DeliverySource } from './types';
 
 type Body = Record<string, unknown>;
 
@@ -39,9 +39,9 @@ function input(body: Body): AutomationInput {
 }
 
 /** `create`, or with `trial` a draft and its trial run, which `confirm` makes an automation. */
-export async function create(body: Body) {
+export async function create(body: Body, caller?: Caller | null) {
   const def = await createAutomation(input(body), { paused: !!body.paused, draft: !!body.trial });
-  if (body.trial) deliver(def, { source: 'manual', key: `trial:${randomUUID()}`, words: 'Trial run' });
+  if (body.trial) deliver(def, { source: 'manual', key: `trial:${randomUUID()}`, words: 'Trial run', caller });
   return withNewSecret(def);
 }
 
@@ -79,14 +79,20 @@ export async function resume(id: string) {
 }
 
 /** Run now: in any state but running, and a paused one stays paused. */
-export async function runNow(id: string, text?: string) {
+export async function runNow(id: string, text?: string, caller?: Caller | null) {
   const def = requireDefinition(id);
   const view = await viewOf(def);
   if (view.state === 'running') throw new AutomationError(409, `${id} is running`);
-  return deliver(def, { source: 'manual', words: 'Run now', ...(text && { payload: text }) });
+  return deliver(def, { source: 'manual', words: 'Run now', ...(text && { payload: text }), caller });
 }
 
-export function trigger(id: string, body: Body, source: Extract<DeliverySource, 'cli' | 'url'>, header?: string) {
+export function trigger(
+  id: string,
+  body: Body,
+  source: Extract<DeliverySource, 'cli' | 'url'>,
+  header?: string,
+  caller?: Caller | null,
+) {
   const def = requireDefinition(id);
   if (def.state === 'draft') throw new AutomationError(404, `No automation ${id}`);
   const payload =
@@ -102,6 +108,7 @@ export function trigger(id: string, body: Body, source: Extract<DeliverySource, 
       ...(key && { key }),
       words: source === 'cli' ? 'CLI' : 'URL',
       ...(payload !== undefined && { payload }),
+      caller,
     });
   } catch (error) {
     if (error instanceof PayloadTooLarge) throw new AutomationError(413, error.message);

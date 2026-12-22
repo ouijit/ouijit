@@ -25,6 +25,10 @@ export interface TaskMetadata {
   suggestedBranch?: string;
   /** What the task last opened as. Its hooks are that surface's. */
   surface?: 'terminal' | 'chat';
+  /** The automation run whose agent or command created it. */
+  createdByRun?: string;
+  /** The automation run whose agent or command started it. */
+  startedByRun?: string;
 }
 
 export interface TaskWithWorkspace {

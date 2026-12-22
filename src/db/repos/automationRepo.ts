@@ -26,6 +26,9 @@ export interface AutomationRunRow {
   /** The command's output, stdout and stderr as they came, its last 64 KB; null with no command. */
   output: string | null;
   exit_code: number | null;
+  caller_session: string | null;
+  caller_run: string | null;
+  caller_automation: string | null;
 }
 
 export interface AutomationDeliveryRow {
@@ -38,6 +41,9 @@ export interface AutomationDeliveryRow {
   payload: string | null;
   status: DeliveryStatus;
   run_id: string | null;
+  caller_session: string | null;
+  caller_run: string | null;
+  caller_automation: string | null;
 }
 
 export class AutomationRepo {
@@ -74,8 +80,10 @@ export class AutomationRepo {
   addDelivery(row: Omit<AutomationDeliveryRow, 'id'>): AutomationDeliveryRow {
     const { lastInsertRowid } = this.db
       .prepare(
-        `INSERT INTO automation_deliveries (automation_id, at, source, key, words, payload, status, run_id)
-         VALUES (@automation_id, @at, @source, @key, @words, @payload, @status, @run_id)`,
+        `INSERT INTO automation_deliveries (automation_id, at, source, key, words, payload, status, run_id,
+           caller_session, caller_run, caller_automation)
+         VALUES (@automation_id, @at, @source, @key, @words, @payload, @status, @run_id,
+           @caller_session, @caller_run, @caller_automation)`,
       )
       .run(row);
     return { ...row, id: Number(lastInsertRowid) };
@@ -130,9 +138,9 @@ export class AutomationRepo {
     this.db
       .prepare(
         `INSERT INTO automation_runs (id, automation_id, session_id, trial, started_at, ended_at, outcome, summary,
-           notes_before, notes_after, output, exit_code)
+           notes_before, notes_after, output, exit_code, caller_session, caller_run, caller_automation)
          VALUES (@id, @automation_id, @session_id, @trial, @started_at, @ended_at, @outcome, @summary,
-           @notes_before, @notes_after, @output, @exit_code)`,
+           @notes_before, @notes_after, @output, @exit_code, @caller_session, @caller_run, @caller_automation)`,
       )
       .run(row);
   }
