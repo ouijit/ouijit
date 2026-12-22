@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../terminal/Icon';
 import { FadeLine } from '../ui/FadeLine';
+import { FoldBody } from '../ui/FoldBody';
+import { ShowMore } from '../issues/rows';
 import { StatusGlyph } from '../terminal/StatusDot';
 import { PANEL, Part } from '../settings/ProjectSettingsSections';
 import { useAppStore } from '../../stores/appStore';
@@ -14,7 +16,7 @@ import type { Trigger } from '../../automations/definition';
 import type { AutomationView, DeliveryStatus, DeliveryView, RunOutcome, RunView } from '../../automations/types';
 import { AutomationTriggers } from './AutomationTriggers';
 import { openAutomationSheet } from './AutomationSheet';
-import { clock, sentence, took } from './automationWords';
+import { sentence, stamp, took } from './automationWords';
 import { openRun } from './automationActions';
 
 const TONE: Record<RunOutcome, string> = {
@@ -45,27 +47,83 @@ function toast(error: unknown): void {
   useProjectStore.getState().addToast(error instanceof Error ? error.message : String(error), 'error');
 }
 
+/** About seven lines of instructions, notes or command before the rest folds away. */
+const FOLDED_PX = 160;
+const FOLD_MORE = 'px-4 pb-3';
+
+const RUNS_FIRST = 10;
+const DELIVERIES_FIRST = 5;
+const PAGE = 25;
+
+interface Paged<T> {
+  items: T[];
+  more: boolean;
+}
+
+/** A page of `limit`, asking one past it to learn whether there are more. */
+function page<T>(rows: T[], limit: number): Paged<T> {
+  return { items: rows.slice(0, limit), more: rows.length > limit };
+}
+
+/** A list read a page at a time, newest first, kept to what has been shown as it changes. */
+function usePaged<T>(first: number, read: (limit: number, after?: T) => Promise<T[]>, changed: unknown) {
+  const [paged, setPaged] = useState<Paged<T> | null>(null);
+  const [loading, setLoading] = useState(false);
+  const count = useRef(first);
+  useEffect(() => {
+    count.current = first;
+    setPaged(null);
+  }, [first, read]);
+  useEffect(() => {
+    let live = true;
+    void read(count.current + 1)
+      .then((rows) => live && setPaged(page(rows, count.current)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [read, changed]);
+  const more = async () => {
+    const last = paged?.items.at(-1);
+    if (!last) return;
+    setLoading(true);
+    try {
+      const next = page(await read(PAGE + 1, last), PAGE);
+      count.current += next.items.length;
+      setPaged((p) => p && { items: [...p.items, ...next.items], more: next.more });
+    } catch (error) {
+      toast(error);
+    } finally {
+      setLoading(false);
+    }
+  };
+  return { paged, more: { loading, onShow: () => void more() } };
+}
+
 function useAutomation(folder: string) {
   const changed = useAutomationStore((s) => s.automations);
-  const [data, setData] = useState<{ view: AutomationView; runs: RunView[]; deliveries: DeliveryView[] } | null>(null);
+  const [view, setView] = useState<AutomationView | null>(null);
   const [gone, setGone] = useState(false);
-  const load = useCallback(async () => {
-    try {
-      const [view, runs, deliveries] = await Promise.all([
-        window.api.automations.get(folder),
-        window.api.automations.runs(folder),
-        window.api.automations.deliveries(folder),
-      ]);
-      setData({ view, runs, deliveries });
-      setGone(false);
-    } catch {
-      setGone(true);
-    }
-  }, [folder]);
   useEffect(() => {
-    void load();
-  }, [load, changed]);
-  return { data, gone, load };
+    window.api.automations.get(folder).then(
+      (v) => {
+        setView(v);
+        setGone(false);
+      },
+      () => setGone(true),
+    );
+  }, [folder, changed]);
+  const readRuns = useCallback(
+    (limit: number, after?: RunView) => window.api.automations.runs(folder, limit, after?.id),
+    [folder],
+  );
+  const readDeliveries = useCallback(
+    (limit: number, after?: DeliveryView) => window.api.automations.deliveries(folder, limit, after?.id),
+    [folder],
+  );
+  const runs = usePaged(RUNS_FIRST, readRuns, changed);
+  const deliveries = usePaged(DELIVERIES_FIRST, readDeliveries, changed);
+  return { view: view?.folder === folder ? view : null, gone, runs, deliveries };
 }
 
 function Woke({ run }: { run: RunView }) {
@@ -108,7 +166,7 @@ function RunRow({ run, a }: { run: RunView; a: AutomationView }) {
       onClick={() => openRun(folder, run)}
       className="group/run w-full h-9 flex items-center gap-3 px-4 text-left text-[13px] hover:bg-ink/[0.04] transition-colors duration-100"
     >
-      <span className="w-12 shrink-0 tabular-nums text-text-secondary">{clock(run.startedAt)}</span>
+      <span className="w-[4.5rem] shrink-0 tabular-nums text-text-secondary">{stamp(run.startedAt)}</span>
       <Woke run={run} />
       <span className="flex-1 min-w-0 flex items-center gap-1.5">
         {run.outcome === 'failed' && <Icon name="warning-circle" className="w-3.5 h-3.5 shrink-0 text-text-tertiary" />}
@@ -168,12 +226,22 @@ function Actions({ a }: { a: AutomationView }) {
   );
 }
 
-function Deliveries({ a, deliveries }: { a: AutomationView; deliveries: DeliveryView[] }) {
+function Deliveries({
+  a,
+  deliveries,
+  more,
+}: {
+  a: AutomationView;
+  deliveries: Paged<DeliveryView>;
+  more: { loading: boolean; onShow: () => void };
+}) {
   return (
     <Part title="Deliveries" description={`Duplicates, and events past ${a.cap} an hour, start nothing.`}>
       <div className={PANEL}>
-        {deliveries.length === 0 && <p className="px-4 py-3 text-sm text-text-tertiary">Nothing has called it yet.</p>}
-        {deliveries.map((d) => (
+        {deliveries.items.length === 0 && (
+          <p className="px-4 py-3 text-sm text-text-tertiary">Nothing has called it yet.</p>
+        )}
+        {deliveries.items.map((d) => (
           <button
             key={d.id}
             type="button"
@@ -183,7 +251,7 @@ function Deliveries({ a, deliveries }: { a: AutomationView; deliveries: Delivery
             }
             className="group/run w-full h-9 flex items-center gap-3 px-4 text-left text-[13px] hover:bg-ink/[0.04] transition-colors duration-100"
           >
-            <span className="w-12 shrink-0 tabular-nums text-text-secondary">{clock(d.at)}</span>
+            <span className="w-[4.5rem] shrink-0 tabular-nums text-text-secondary">{stamp(d.at)}</span>
             <span className="w-[6.5rem] shrink-0 text-text-tertiary">{SOURCE_WORDS[d.source]}</span>
             <FadeLine className="flex-1 font-mono text-[11px] text-text-secondary">{d.key}</FadeLine>
             <span className={`shrink-0 ${d.status === 'accepted' ? 'text-text-secondary' : 'text-text-tertiary'}`}>
@@ -195,6 +263,7 @@ function Deliveries({ a, deliveries }: { a: AutomationView; deliveries: Delivery
             />
           </button>
         ))}
+        {deliveries.more && <ShowMore {...more} />}
       </div>
     </Part>
   );
@@ -235,31 +304,32 @@ function Notes({ a }: { a: AutomationView }) {
   }
   return (
     <div className={PANEL}>
-      <button
-        type="button"
-        className="w-full px-4 py-3 text-left text-sm leading-relaxed whitespace-pre-wrap hover:bg-ink/[0.02]"
-        onClick={() => setEditing(a.notes)}
-      >
-        {a.notes.trim() ? (
-          <span className="text-text-secondary">{a.notes}</span>
-        ) : (
-          <span className="text-text-tertiary">Nothing yet. A run writes here what the next one needs.</span>
-        )}
-      </button>
+      <FoldBody first={FOLDED_PX} moreClassName={FOLD_MORE}>
+        <button
+          type="button"
+          className="w-full px-4 py-3 text-left text-sm leading-relaxed whitespace-pre-wrap hover:bg-ink/[0.02]"
+          onClick={() => setEditing(a.notes)}
+        >
+          {a.notes.trim() ? (
+            <span className="text-text-secondary">{a.notes}</span>
+          ) : (
+            <span className="text-text-tertiary">Nothing yet. A run writes here what the next one needs.</span>
+          )}
+        </button>
+      </FoldBody>
     </div>
   );
 }
 
 export function AutomationPage({ folder }: { folder: string }) {
-  const { data, gone } = useAutomation(folder);
+  const { view: a, gone, runs, deliveries } = useAutomation(folder);
   const machines = useMachineStore((s) => s.machines);
   const projects = useAppStore((s) => s.projects);
   useEffect(() => {
     void window.api.automations.seen(folder).catch(() => {});
   }, [folder]);
   if (gone) return <div className="h-full flex items-center justify-center text-sm text-text-tertiary">It’s gone.</div>;
-  if (!data) return null;
-  const { view: a, runs, deliveries } = data;
+  if (!a || !runs.paged || !deliveries.paged) return null;
   const projectName = a.project ? (projects.find((p) => p.path === a.project)?.name ?? a.project) : null;
   const saveTriggers = async (triggers: Trigger[]) => {
     try {
@@ -278,31 +348,38 @@ export function AutomationPage({ folder }: { folder: string }) {
         </div>
         <Part title="Runs">
           <div className={PANEL}>
-            {runs.length === 0 && <p className="px-4 py-3 text-sm text-text-tertiary">No runs yet.</p>}
-            {runs.map((r) => (
+            {runs.paged.items.length === 0 && <p className="px-4 py-3 text-sm text-text-tertiary">No runs yet.</p>}
+            {runs.paged.items.map((r) => (
               <RunRow key={r.id} run={r} a={a} />
             ))}
+            {runs.paged.more && <ShowMore {...runs.more} />}
           </div>
         </Part>
-        {a.triggers.some((t) => t.kind !== 'schedule') && <Deliveries a={a} deliveries={deliveries} />}
+        {a.triggers.some((t) => t.kind !== 'schedule') && (
+          <Deliveries a={a} deliveries={deliveries.paged} more={deliveries.more} />
+        )}
         {a.command && (
           <Part
             title="Command"
             description={a.instructions ? 'Runs first. The agent wakes only when it prints something.' : undefined}
           >
             <div className={PANEL}>
-              <p className="px-4 py-3 font-mono text-[12px] leading-relaxed text-text-primary whitespace-pre-wrap break-all">
-                {a.command}
-              </p>
+              <FoldBody first={FOLDED_PX} moreClassName={FOLD_MORE}>
+                <p className="px-4 py-3 font-mono text-[12px] leading-relaxed text-text-primary whitespace-pre-wrap break-all">
+                  {a.command}
+                </p>
+              </FoldBody>
             </div>
           </Part>
         )}
         {a.instructions && (
           <Part title="Instructions">
             <div className={PANEL}>
-              <p className="px-4 py-3 text-sm leading-relaxed text-text-primary whitespace-pre-wrap">
-                {a.instructions}
-              </p>
+              <FoldBody first={FOLDED_PX} moreClassName={FOLD_MORE}>
+                <p className="px-4 py-3 text-sm leading-relaxed text-text-primary whitespace-pre-wrap">
+                  {a.instructions}
+                </p>
+              </FoldBody>
             </div>
           </Part>
         )}

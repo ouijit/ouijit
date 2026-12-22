@@ -122,10 +122,13 @@ export class AutomationRepo {
     this.db.transaction(() => deliveryIds.forEach((deliveryId) => stmt.run(runId, deliveryId)))();
   }
 
-  deliveries(id: string, limit: number): AutomationDeliveryRow[] {
+  /** Newest first; with `before`, the page after that delivery. */
+  deliveries(id: string, limit: number, before: number | null = null): AutomationDeliveryRow[] {
     return this.db
-      .prepare('SELECT * FROM automation_deliveries WHERE automation_id = ? ORDER BY id DESC LIMIT ?')
-      .all(id, limit) as AutomationDeliveryRow[];
+      .prepare(
+        'SELECT * FROM automation_deliveries WHERE automation_id = ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?',
+      )
+      .all(id, before, before, limit) as AutomationDeliveryRow[];
   }
 
   deliveriesOf(runId: string): AutomationDeliveryRow[] {
@@ -163,12 +166,15 @@ export class AutomationRepo {
     );
   }
 
-  runs(id: string, limit: number, trials = false): AutomationRunRow[] {
+  /** Newest first; with `before`, the page after that run. */
+  runs(id: string, limit: number, trials = false, before: string | null = null): AutomationRunRow[] {
     return this.db
       .prepare(
-        `SELECT * FROM automation_runs WHERE automation_id = ? ${trials ? '' : 'AND trial = 0'} ORDER BY started_at DESC, rowid DESC LIMIT ?`,
+        `SELECT * FROM automation_runs WHERE automation_id = ? ${trials ? '' : 'AND trial = 0'}
+           AND (? IS NULL OR (started_at, rowid) < (SELECT started_at, rowid FROM automation_runs WHERE id = ?))
+         ORDER BY started_at DESC, rowid DESC LIMIT ?`,
       )
-      .all(id, limit) as AutomationRunRow[];
+      .all(id, before, before, limit) as AutomationRunRow[];
   }
 
   runningRuns(): AutomationRunRow[] {

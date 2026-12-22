@@ -413,6 +413,66 @@ describe('a run with a command', () => {
   );
 });
 
+describe('a long history', () => {
+  test('reads a page at a time, newest first, each picking up after the last with none missed or repeated', async () => {
+    const def = await createAutomation(
+      { name: 'Sentinel', triggers: [{ kind: 'endpoint' }], command: 'true' },
+      { paused: true },
+    );
+    const repo = getAutomationRepo();
+    const at = Date.now() - 100 * 60_000;
+    // Runs 4 and 5 started in the same millisecond, as two deliveries taken at once can.
+    for (let i = 0; i < 12; i++) {
+      const startedAt = at + (i === 5 ? 4 : i) * 60_000;
+      repo.addRun({
+        id: `run-${i}`,
+        automation_id: def.id,
+        session_id: null,
+        trial: 0,
+        started_at: startedAt,
+        ended_at: startedAt + 1000,
+        outcome: 'done',
+        summary: `Pass ${i}`,
+        notes_before: '',
+        notes_after: null,
+        output: null,
+        exit_code: null,
+        caller_session: null,
+        caller_run: null,
+        caller_automation: null,
+      });
+      deliver(def, { source: 'cli', key: `call-${i}`, words: 'CLI' }, startedAt);
+    }
+    const pages = <T extends { id: string | number }>(read: (before?: T['id']) => T[]) => {
+      const seen: T['id'][] = [];
+      for (let before: T['id'] | undefined, got = read(); got.length; got = read(before)) {
+        seen.push(...got.map((row) => row.id));
+        before = got.at(-1)!.id;
+      }
+      return seen;
+    };
+    const runs = pages((before?: string) => runsOf(def.id, 5, before ?? null));
+    expect(runs).toEqual([
+      'run-11',
+      'run-10',
+      'run-9',
+      'run-8',
+      'run-7',
+      'run-6',
+      'run-5',
+      'run-4',
+      'run-3',
+      'run-2',
+      'run-1',
+      'run-0',
+    ]);
+    const deliveries = pages((before?: number) => deliveriesOf(def.id, 5, before ?? null));
+    expect(deliveries).toHaveLength(12);
+    expect(new Set(deliveries).size).toBe(12);
+    expect(deliveries).toEqual([...deliveries].sort((a, b) => b - a));
+  });
+});
+
 describe('who called', () => {
   beforeAll(async () => {
     installAutomationEvents();
