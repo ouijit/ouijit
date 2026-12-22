@@ -103,6 +103,8 @@ A panel is anything from a split as narrow as 15% of the card up to full width (
   past 24 each tick stands for several. The total follows the ticks.
 - **Attention marks.** Waiting on the user is a filled blue dot; failing is the red crossed circle a failed check
   shows. The words stay "needs you".
+- **Stacks cross nothing.** Among a node's children, a pull request built on one already placed above goes first,
+  and one that something below is built on goes last; everything else keeps its order.
 - **Columns by depth.** Something nothing follows starts in the first column; anything else sits one column right
   of what it hangs off. An automation shares its owner's column, and a group's rows share the group's. There are as
   many columns as the longest chain.

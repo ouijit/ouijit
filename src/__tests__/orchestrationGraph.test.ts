@@ -321,6 +321,70 @@ describe('the Overview graph', () => {
     expect(texts.some((x) => /^\+\d/.test(x.text))).toBe(false);
   });
 
+  test("a stack's bracket crosses no subagent's line: a pull request built on one above goes first among its siblings", () => {
+    const project = '/mock/bracket';
+    const part = emptyPart('local', 'This Mac');
+    const task = (number: number, pr: number): OrchTask => ({
+      key: `${project}#${number}`,
+      projectPath: project,
+      number,
+      name: `Task ${number}`,
+      status: 'in_progress',
+      branch: null,
+      mergeTarget: null,
+      parentNumber: null,
+      pr,
+      issue: null,
+    });
+    const pr = (number: number, head: string, base: string): OrchPr => ({
+      key: `${project}#pr${number}`,
+      projectPath: project,
+      number,
+      title: `PR ${number}`,
+      state: 'open',
+      isDraft: false,
+      head,
+      base,
+      additions: 1,
+      deletions: 1,
+      files: 1,
+      checks: 'none',
+      review: null,
+      url: '',
+    });
+    part.tasks = [task(1, 11), task(2, 12)];
+    part.prs = [pr(11, 'engine', 'main'), pr(12, 'api', 'engine')];
+    part.chats = [
+      {
+        id: 'worker',
+        kind: 'chat',
+        role: 'card',
+        label: 'worker',
+        projectPath: project,
+        taskNumber: 2,
+        automation: null,
+        agent: 'claude',
+        mode: null,
+        sandboxed: false,
+        status: 'working',
+        step: 'Run the gate',
+        subagents: [{ id: 'k1', title: 'Read the logs', agentType: null, startedAt: NOW }],
+        background: [],
+        context: null,
+        activeAt: NOW,
+      },
+    ];
+    const t = hierarchy({ parts: [part] }, NOW);
+    const L = layout(t, 1400, 900, new Set(), measure);
+    const y = (id: string) => (L.spots.get(id) as { y: number }).y;
+    const base = y(`pr:${project}#pr11`);
+    const top = y(`pr:${project}#pr12`);
+    expect(t.nodes.get(`pr:${project}#pr12`)?.stackOn).toBe(`pr:${project}#pr11`);
+    const sub = [...t.nodes.values()].find((n) => n.kind === 'sub') as GNode;
+    expect(sub.parent).toBe(`task:${project}#2`);
+    expect(y(sub.id) > Math.min(base, top) && y(sub.id) < Math.max(base, top)).toBe(false);
+  });
+
   test('a pull request built on another one is stacked on it', () => {
     const t = tree(busySnapshot(NOW), {
       spreads: ['group:c1:task'],

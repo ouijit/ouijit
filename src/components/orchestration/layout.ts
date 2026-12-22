@@ -128,6 +128,18 @@ export function layout(
     const c = colOf(n);
     const right = n.children.filter((k) => colOf(k) > c);
     const same = n.children.filter((k) => colOf(k) <= c);
+    // A pull request built on one already placed above goes first, and one that something below is built on goes
+    // last, so the bracket between them has nothing of this node's to cross.
+    const side = (k: GNode) =>
+      k.kind !== 'pr'
+        ? 0
+        : k.stackOn && spot.has(k.stackOn)
+          ? -1
+          : [...t.nodes.values()].some((o) => o.stackOn === k.id && !spot.has(o.id))
+            ? 1
+            : 0;
+    const sides = new Map(right.map((k) => [k, side(k)]));
+    right.sort((a, b) => (sides.get(a) as number) - (sides.get(b) as number));
     const mine: string[] = [];
     for (const k of right) mine.push(...placeAll(k));
     // A line from further back than the last column runs level through the columns between, so the node sits below
