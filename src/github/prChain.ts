@@ -36,21 +36,3 @@ export function chainOf(start: PullRequestSummary, prs: PullRequestSummary[], tr
   }
   return chain;
 }
-
-/** Where a chain may go on past `prs`: the branches nothing known is built on, and the bases no known one has as its head. */
-export function chainEnds(
-  chain: PullRequestSummary[],
-  prs: PullRequestSummary[],
-  trunk?: string,
-): { builtOn: string[]; headOf: string[] } {
-  const bases = new Set(prs.filter(stackable).map((pr) => pr.baseRefName));
-  const heads = new Set(prs.filter(stackable).map((pr) => pr.headRefName));
-  return {
-    builtOn: chain
-      .filter((pr) => stackable(pr) && pr.headRefName !== trunk && !bases.has(pr.headRefName))
-      .map((pr) => pr.headRefName),
-    headOf: chain
-      .filter((pr) => stackable(pr) && pr.baseRefName !== trunk && !heads.has(pr.baseRefName))
-      .map((pr) => pr.baseRefName),
-  };
-}
