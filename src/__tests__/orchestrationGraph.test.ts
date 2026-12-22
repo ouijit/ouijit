@@ -884,7 +884,7 @@ describe('the Overview graph', () => {
     const tray = L.trays.get(group.id);
     const big = tray?.big;
     if (!tray || !big) throw new Error('expected a big tray');
-    expect(group.inside.length).toBeGreaterThan(tray.cols * 5);
+    expect(group.inside.length).toBeGreaterThan(tray.cols * 12);
 
     const wants = group.inside.filter((m) => waiting(m) || failing(m));
     expect(big.calls).toEqual(wants.slice(0, 6));
@@ -939,5 +939,96 @@ describe('the Overview graph', () => {
       `not followed by a chat · showing ${SPREAD_MAX} · ${restBusy} more working · ${rest.length - restBusy} idle`,
     );
     expect(rest.every((m) => resolve(spread, m.id) === open)).toBe(true);
+  });
+
+  test('a quiet group still shows names: listed whole while they fit, else idle rows fill the feed under its bar', () => {
+    const project = '/mock/quiet';
+    const part = emptyPart('local', 'This Mac');
+    const idle = (taskNumber: number, ago: number): OrchChat => ({
+      id: `chat-${taskNumber}`,
+      kind: 'chat',
+      role: 'card',
+      label: `Task ${taskNumber}`,
+      projectPath: project,
+      taskNumber,
+      automation: null,
+      agent: 'claude',
+      mode: null,
+      sandboxed: false,
+      status: 'idle',
+      step: null,
+      subagents: [],
+      background: [],
+      context: null,
+      activeAt: NOW - ago,
+    });
+    const quietGroup = (count: number, withAgent: number) => {
+      part.tasks = Array.from({ length: count }, (_, i) => ({
+        key: `${project}#${i + 1}`,
+        projectPath: project,
+        number: i + 1,
+        name: `Task ${i + 1}`,
+        status: 'in_progress' as const,
+        branch: null,
+        mergeTarget: null,
+        parentNumber: null,
+        pr: null,
+        issue: null,
+      }));
+      part.chats = Array.from({ length: withAgent }, (_, i) => idle(i + 1, (withAgent - i) * 60e3));
+      return tree({ parts: [part] });
+    };
+    const id = `group:you:task:${project}`;
+
+    const eight = quietGroup(8, 5);
+    const narrow = layout(eight, 360, 700, measure).trays.get(id);
+    expect(narrow?.cols).toBe(1);
+    expect(narrow?.big).toBeNull();
+
+    const many = quietGroup(40, 5);
+    const L = layout(many, 360, 700, measure);
+    const tray = L.trays.get(id);
+    const big = tray?.big;
+    if (!tray || !big) throw new Error('expected a big tray');
+    expect(big.calls).toEqual([]);
+    expect(big.feed).toEqual([]);
+    expect(big.quiet.map((m) => m.label)).toEqual([
+      'Task 5',
+      'Task 4',
+      'Task 3',
+      'Task 2',
+      'Task 1',
+      ...big.quiet.slice(5).map((m) => m.label),
+    ]);
+    expect(big.quiet).toHaveLength(12);
+    expect(big.quiet.slice(5).every((m) => m.status === 'no agent open')).toBe(true);
+    expect(tray.height).toBe(26 + 16 + 12 * 22 + 4);
+
+    const bars: number[] = [];
+    const ctx = blindContext();
+    Object.assign(ctx, { roundRect: (_x: number, y: number) => bars.push(y) });
+    const colors = { text: '#fff', text2: '#aaa', text3: '#666', unread: '#00f', error: '#f00' } as Colors;
+    const { hits } = drawFrame(
+      {
+        ctx,
+        tree: many,
+        layout: L,
+        place: L.spots,
+        colors,
+        t: 0,
+        now: NOW,
+        view: { x: 0, y: 0, w: L.width, h: L.height },
+        packets: [],
+        still: true,
+        mouse: null,
+        unreachable: new Set(),
+      },
+      null,
+      L,
+      false,
+    );
+    const group = many.nodes.get(id) as GNode;
+    expect(hits.filter((h) => !h.own && h.node && group.inside.includes(h.node)).map((h) => h.node)).toEqual(big.quiet);
+    expect(bars).toContain((L.spots.get(id)?.y ?? 0) + 30);
   });
 });

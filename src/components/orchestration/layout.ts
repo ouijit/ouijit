@@ -17,7 +17,7 @@ export interface Tray {
   width: number;
   cols: number;
   height: number;
-  /** Set when the group holds more than its columns list in five rows. */
+  /** Set when the group holds more than its columns list in `TRAY_ROWS` rows. */
   big: BigTray | null;
 }
 
@@ -30,22 +30,32 @@ export interface BigTray {
   calls: GNode[];
   /** Newest first. */
   feed: GNode[];
+  /** Idle ones filling the rows left, most recently active first, any never active last. */
+  quiet: GNode[];
 }
 
 const BIG_ROWS = 6;
+const TRAY_ROWS = 12;
 
 function bigTray(inside: GNode[]): BigTray {
   const busy = inside.filter((m) => m.working && !waiting(m) && !failing(m));
   const w = inside.filter(waiting).length;
   const f = inside.filter(failing).length;
-  return {
+  const big: BigTray = {
     waiting: w,
     failing: f,
     working: busy.length,
     idle: inside.length - w - f - busy.length,
     calls: inside.filter((m) => waiting(m) || failing(m)).slice(0, BIG_ROWS),
     feed: [...busy].sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0)).slice(0, BIG_ROWS),
+    quiet: [],
   };
+  const left = BIG_ROWS * 2 - big.calls.length - big.feed.length;
+  big.quiet = inside
+    .filter((m) => !waiting(m) && !failing(m) && !busy.includes(m))
+    .sort((a, b) => (b.activeAt ?? -Infinity) - (a.activeAt ?? -Infinity))
+    .slice(0, left);
+  return big;
 }
 
 export interface Layout {
@@ -127,9 +137,9 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
     const tx = xs[colOf(n)];
     const width = Math.max(220, Math.min(640, W - tx + 8));
     const cols = Math.max(1, Math.floor((width - 28) / 200));
-    const big = n.inside.length > cols * 5 ? bigTray(n.inside) : null;
+    const big = n.inside.length > cols * TRAY_ROWS ? bigTray(n.inside) : null;
     const rows = big
-      ? 16 + (big.calls.length + big.feed.length) * TRAY_ROW + (big.calls.length ? 6 : 0)
+      ? 16 + (big.calls.length + big.feed.length + big.quiet.length) * TRAY_ROW + (big.calls.length ? 6 : 0)
       : Math.ceil(n.inside.length / cols) * TRAY_ROW;
     trays.set(n.id, { width, cols, big, height: 26 + rows + 4 });
   }

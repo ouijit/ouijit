@@ -510,7 +510,8 @@ function drawBigTray(
   const gap = 2;
   const unit = (Math.min(tray.width - 60, 420) - gap * (parts.length - 1)) / n.inside.length;
   let x = x0;
-  for (const [count, color, alpha] of parts) {
+  const rows = big.calls.length + big.feed.length + big.quiet.length;
+  for (const [count, color, alpha] of rows ? parts : []) {
     const w = Math.max(3, count * unit);
     ctx.globalAlpha = alpha;
     ctx.fillStyle = color;
@@ -565,6 +566,19 @@ function drawBigTray(
     hits.push({ x: x0, y: ty - 11, w: rowW, h: 22, node: m });
   });
   ctx.globalAlpha = 1;
+  y += big.feed.length * 22;
+  big.quiet.forEach((m, i) => {
+    const ty = y + i * 22;
+    if (m.all.some((g) => g.kind === 'pr')) glyphAt(ctx, 'git-pull-request', c.text3, x0, ty - 6.5, 12);
+    ctx.font = font(f, 400, 12);
+    ctx.fillStyle = over(ty) ? c.text : c.text2;
+    const name = fit(ctx, m.label, 220);
+    const nameW = widthOf(ctx, name);
+    fillFaded(ctx, name, x0 + 18, ty);
+    ctx.fillStyle = over(ty) ? c.text : c.text3;
+    fillFaded(ctx, fit(ctx, m.status, tray.width - 60 - nameW - 30), x0 + 18 + nameW + 12, ty);
+    hits.push({ x: x0, y: ty - 11, w: rowW, h: 22, node: m });
+  });
 }
 
 function drawTray(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, p: Point, hits: Hit[]): void {
