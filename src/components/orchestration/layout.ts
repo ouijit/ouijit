@@ -222,12 +222,17 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
   const shift = Math.max(0, (Math.max(drawn, panelHeight - 10) - drawn) / 2 - 10);
   const spots = new Map<string, Point>();
   const col = new Map<string, number>();
+  const indent = (n: GNode): number => {
+    const parent = t.nodes.get(n.parent ?? '');
+    if (!parent || parent.kind === 'you') return 0;
+    if (parent.kind === 'group') return 30;
+    return colOf(parent) === colOf(n) ? indent(parent) : 0;
+  };
   for (const n of t.nodes.values()) {
     if (n.kind === 'you') continue;
     const c = colOf(n);
     col.set(n.id, c);
-    const inGroup = t.nodes.get(n.parent ?? '')?.kind === 'group';
-    spots.set(n.id, { x: PAD + xs[c] + (inGroup ? 30 : 0), y: (spot.get(n.id) ?? TOP_Y) + shift });
+    spots.set(n.id, { x: PAD + xs[c] + indent(n), y: (spot.get(n.id) ?? TOP_Y) + shift });
   }
   return {
     spots,

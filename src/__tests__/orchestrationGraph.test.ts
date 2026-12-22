@@ -111,6 +111,97 @@ describe('the Overview graph', () => {
     }
   });
 
+  test("project chats at the top level gather whatever they hold and whichever projects they are in, and a row's own automation brackets down from its left", () => {
+    const part = emptyPart('local', 'This Mac');
+    const chat = (id: string, role: OrchChat['role'], projectPath: string | null, working = false): OrchChat => ({
+      id,
+      kind: 'chat',
+      role,
+      label: id,
+      projectPath,
+      taskNumber: null,
+      automation: null,
+      agent: 'claude',
+      mode: null,
+      sandboxed: false,
+      status: working ? 'working' : 'idle',
+      step: null,
+      subagents: [],
+      background: [],
+      context: null,
+      activeAt: null,
+    });
+    const task = (chatId: string, projectPath: string, number: number) => {
+      part.tasks.push({
+        key: `${projectPath}#${number}`,
+        projectPath,
+        number,
+        name: `Task ${number}`,
+        status: 'in_progress',
+        branch: null,
+        mergeTarget: null,
+        parentNumber: null,
+        pr: null,
+        issue: null,
+      });
+      part.follows.push({ chat: chatId, subject: `${projectPath}#${number}` });
+    };
+    const automation = (chatId: string, projectPath: string, id: string) => {
+      part.automations.push({
+        key: `automation:${id}`,
+        id,
+        name: id,
+        projectPath,
+        folder: `/automations/${id}`,
+        state: 'active',
+        next: NOW + 3600e3,
+        last: null,
+        needsYou: false,
+        failing: false,
+        triggers: [],
+        lastSummary: null,
+        agent: 'claude',
+      });
+      part.follows.push({ chat: chatId, subject: `automation:${id}` });
+    };
+    for (let i = 0; i < 4; i++) part.chats.push(chat(`standalone${i}`, 'home', null));
+    for (let i = 0; i < 8; i++) part.chats.push(chat(`idle${i}`, 'card', `/mock/p${i}`));
+    part.chats.push(chat('busy', 'card', '/mock/busy', true));
+    task('idle0', '/mock/p0', 1);
+    automation('idle1', '/mock/p1', 'nightly');
+    automation('idle2', '/mock/p2', 'triage');
+    task('idle2', '/mock/p2', 2);
+    for (let n = 10; n < 17; n++) task('busy', '/mock/busy', n);
+
+    const t = tree({ parts: [part] });
+    expect(t.root.children.map((k) => k.id)).toEqual([
+      'standalone0',
+      'standalone1',
+      'standalone2',
+      'standalone3',
+      'group:you:project',
+    ]);
+    const group = t.nodes.get('group:you:project') as GNode;
+    expect(group.inside.map((k) => k.id)).toEqual(['busy', ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `idle${i}`)]);
+    expect(
+      group.items
+        .filter((k) => k.kind !== 'project')
+        .map((k) => k.kind)
+        .sort(),
+    ).toEqual(expect.arrayContaining(['auto', 'auto', 'task']));
+
+    const spread = tree({ parts: [part] }, { spreads: ['group:you:project'], folds: { idle1: false } });
+    const spots = layout(spread, 900, 700, measure).spots;
+    const row = spots.get('idle1') as { x: number; y: number };
+    const own = spots.get('auto:automation:nightly') as { x: number; y: number };
+    expect(spread.nodes.get('auto:automation:nightly')?.parent).toBe('idle1');
+    expect(own.x).toBe(row.x);
+    expect(own.y).toBeGreaterThan(row.y);
+    const bracket = curve(row, own, 13, 13);
+    expect(bracket.from).toBeNull();
+    expect(Math.max(bracket.c[0], bracket.c[6])).toBeLessThan(row.x);
+  });
+
   test('condensing folds quiet things first, against the panel height, and never what needs you or fails', () => {
     const snapshot = busySnapshot(NOW);
     const loud = (n: GNode) => [n, ...n.all].some((g) => g.needs || g.failing);
