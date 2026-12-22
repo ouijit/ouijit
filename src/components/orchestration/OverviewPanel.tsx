@@ -36,7 +36,6 @@ const REST_AGAIN = 150;
 const AGAIN_WITHIN = 400;
 const PRESS_HOLD = 600;
 const LEAVE_GRACE = 250;
-const CULL = 160;
 
 let measurer: CanvasRenderingContext2D | null | undefined;
 const wordWidths = new Map<string, number>();
@@ -129,8 +128,8 @@ function describe(n: GNode): string {
   return parts.filter(Boolean).join(', ');
 }
 
-const markTransform = (p: Point) =>
-  `translate(${(p.x - 8).toFixed(2)}px, ${(p.y - 8).toFixed(2)}px) scale(${MARK_SCALE})`;
+const markTransform = (p: Point, view: Point) =>
+  `translate(${(p.x - view.x - 8).toFixed(2)}px, ${(p.y - view.y - 8).toFixed(2)}px) scale(${MARK_SCALE})`;
 
 interface Scene {
   tree: Tree | null;
@@ -155,6 +154,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
   const outer = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const ground = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const size = useBoxSize(outer);
   const showing = useShowing(outer);
@@ -164,7 +164,6 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
   const view: PanelView = useOrchestrationStore((s) => s.views[panelId] ?? DEFAULT_VIEW);
   const setView = useOrchestrationStore((s) => s.setView);
   const projects = useAppStore((s) => s.projects);
-  const [scroll, setScroll] = useState(() => viewOf(panelId).scroll);
   const [card, setCard] = useState<CardAt | null>(null);
   const [cursor, setCursor] = useState(false);
 
@@ -247,6 +246,10 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     for (const id of [...s.place.keys()]) if (!ly.spots.has(id)) s.place.delete(id);
     s.booted = true;
     const frameView = { x: box.scrollLeft, y: box.scrollTop, w: box.clientWidth, h: box.clientHeight };
+    for (const [id, mark] of s.marks) {
+      const p = s.place.get(id);
+      if (p) mark.style.transform = markTransform(p, frameView);
+    }
     const packets = useOrchestrationStore.getState().packets;
     const live = animates({ tree: tr, place: s.place, view: frameView });
     const flying = packets.some((p) => t - p.t0 < PACKET_LIFE);
@@ -262,6 +265,9 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
       el.width = cw;
       el.height = ch;
     }
+    const sticky = viewport.current;
+    if (sticky && sticky.style.width !== `${frameView.w}px`) sticky.style.width = `${frameView.w}px`;
+    if (sticky && sticky.style.height !== `${frameView.h}px`) sticky.style.height = `${frameView.h}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const result = drawFrame(
       {
@@ -284,10 +290,6 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     );
     s.hits = result.hits;
     s.cache = result.cache;
-    for (const [id, mark] of s.marks) {
-      const p = s.place.get(id);
-      if (p) mark.style.transform = markTransform(p);
-    }
     return moving || live || result.packets;
   }, []);
 
@@ -309,37 +311,24 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     };
   }, [showing, draw]);
 
+  const laidOut = lay != null;
   useLayoutEffect(() => {
     const box = scroller.current;
-    if (!box) return;
+    if (!box || !laidOut) return;
     const saved = viewOf(panelId).scroll;
     box.scrollLeft = saved.x;
     box.scrollTop = saved.y;
-  }, [panelId]);
+  }, [panelId, laidOut]);
 
   const onScroll = () => {
     const box = scroller.current;
     if (!box) return;
-    const next = { x: box.scrollLeft, y: box.scrollTop };
-    setScroll(next);
-    useOrchestrationStore.getState().setView(panelId, { scroll: next });
+    useOrchestrationStore.getState().setView(panelId, { scroll: { x: box.scrollLeft, y: box.scrollTop } });
     scene.dirty = true;
     wake();
   };
 
-  const visible = useMemo(() => {
-    if (!tree || !lay) return [];
-    const out: GNode[] = [];
-    for (const n of tree.nodes.values()) {
-      if (n.kind === 'you') continue;
-      const p = lay.spots.get(n.id);
-      const tall = lay.trays.get(n.id)?.height ?? 0;
-      if (!p || p.y + tall < scroll.y - CULL || p.y > scroll.y + size.h + CULL) continue;
-      if (p.x < scroll.x - lay.widest - CULL || p.x > scroll.x + size.w + CULL) continue;
-      out.push(n);
-    }
-    return out;
-  }, [tree, lay, scroll, size]);
+  const marked = useMemo(() => (tree ? [...tree.nodes.values()].filter((n) => n.kind !== 'you') : []), [tree]);
 
   const hover = useRef({
     on: null as string | null,
@@ -486,35 +475,38 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
           className="overview-ground relative"
           style={{ width: lay?.width ?? '100%', height: lay?.height ?? '100%' }}
         >
-          <canvas ref={canvas} className="sticky left-0 top-0 block" style={{ width: size.w, height: size.h }} />
-          <div className="absolute inset-0 overflow-hidden pointer-events-none">
-            {visible.map((n) => (
-              <span
-                key={n.id}
-                data-node={n.id}
-                role="button"
-                aria-label={describe(n)}
-                className="absolute left-0 top-0 w-4 h-4 flex items-center justify-center pointer-events-auto"
-                style={{ transformOrigin: '8px 8px' }}
-                ref={(el) => {
-                  if (!el) {
-                    scene.marks.delete(n.id);
-                    return;
-                  }
-                  scene.marks.set(n.id, el);
-                  const p = scene.place.get(n.id) ?? lay?.spots.get(n.id);
-                  if (p && !el.style.transform) el.style.transform = markTransform(p);
-                }}
-              >
-                {n.kind === 'sub' ? (
-                  <span className="flex" style={{ transform: `scale(${1 / MARK_SCALE})` }}>
-                    <BackgroundDots stacked />
-                  </span>
-                ) : (
-                  <NodeMark node={n} />
-                )}
-              </span>
-            ))}
+          <div ref={viewport} className="sticky left-0 top-0 overflow-hidden">
+            <canvas ref={canvas} className="absolute inset-0 block w-full h-full" />
+            <div className="absolute inset-0 pointer-events-none">
+              {marked.map((n) => (
+                <span
+                  key={n.id}
+                  data-node={n.id}
+                  role="button"
+                  aria-label={describe(n)}
+                  className="absolute left-0 top-0 w-4 h-4 flex items-center justify-center pointer-events-auto"
+                  style={{ transformOrigin: '8px 8px' }}
+                  ref={(el) => {
+                    if (!el) {
+                      scene.marks.delete(n.id);
+                      return;
+                    }
+                    scene.marks.set(n.id, el);
+                    const p = scene.place.get(n.id) ?? lay?.spots.get(n.id);
+                    const box = scroller.current;
+                    if (p) el.style.transform = markTransform(p, { x: box?.scrollLeft ?? 0, y: box?.scrollTop ?? 0 });
+                  }}
+                >
+                  {n.kind === 'sub' ? (
+                    <span className="flex" style={{ transform: `scale(${1 / MARK_SCALE})` }}>
+                      <BackgroundDots stacked />
+                    </span>
+                  ) : (
+                    <NodeMark node={n} />
+                  )}
+                </span>
+              ))}
+            </div>
           </div>
         </div>
       </div>

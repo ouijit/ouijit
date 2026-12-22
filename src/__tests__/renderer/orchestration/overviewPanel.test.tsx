@@ -118,6 +118,33 @@ describe('the Overview panel', () => {
     await waitFor(() => expect(mark('left', 'Desktop agent apps')).toBeTruthy());
   });
 
+  test('marks move with the drawn view as it scrolls, and none drops out', async () => {
+    await showing('scrub');
+    const scroller = document.querySelector('[data-overview-panel="scrub"] .overflow-auto') as HTMLElement;
+    const at = () =>
+      new Map(
+        [...scroller.querySelectorAll<HTMLElement>('[data-node]')].map((m) => {
+          const [x, y] = m.style.transform.match(/-?[\d.]+/g)!.map(Number);
+          return [m.dataset.node, { x, y }];
+        }),
+      );
+    await waitFor(() => expect(at().size).toBeGreaterThan(20));
+    const before = at();
+    const first = [...before.keys()][0];
+
+    for (const top of [700, 2200, 300]) {
+      scroller.scrollTop = top;
+      fireEvent.scroll(scroller);
+      await waitFor(() => expect(at().get(first)?.y).toBeCloseTo((before.get(first)?.y ?? 0) - top));
+      const now = at();
+      expect([...now.keys()]).toEqual([...before.keys()]);
+      for (const [id, p] of before) {
+        expect(now.get(id)?.x).toBeCloseTo(p.x);
+        expect(now.get(id)?.y).toBeCloseTo(p.y - top);
+      }
+    }
+  });
+
   test('holds a lease only while it shows, and gives it up when it is hidden', async () => {
     await showing('only');
     expect(orchestration.watch).toHaveBeenCalledWith('only');
