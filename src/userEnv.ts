@@ -184,6 +184,11 @@ export function loadUserEnv(): Promise<void> {
   return loading;
 }
 
+/** Settles once the read `loadUserEnv` started has, so a lookup made before then sees the user's PATH. */
+export function userEnvLoaded(): Promise<void> {
+  return loading ?? Promise.resolve();
+}
+
 /**
  * Read again if a startup file changed since the last read, so an agent
  * started after the user exports a key has it without relaunching Ouijit.
