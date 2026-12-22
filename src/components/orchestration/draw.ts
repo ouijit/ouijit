@@ -174,6 +174,22 @@ function backgroundDots(ctx: CanvasRenderingContext2D, f: Frame, x: number, y: n
   ctx.globalAlpha = 1;
 }
 
+/** Waiting on the user: the app's unread dot. */
+function waitDot(ctx: CanvasRenderingContext2D, f: Frame, x: number, y: number): void {
+  ctx.fillStyle = f.colors.unread;
+  ctx.beginPath();
+  ctx.arc(x + 6, y - 0.5, 3, 0, 7);
+  ctx.fill();
+}
+
+/** Failing: the crossed circle a failed check shows. */
+function failMark(ctx: CanvasRenderingContext2D, f: Frame, x: number, y: number, size = 12): void {
+  glyphAt(ctx, 'x-circle', f.colors.error, x, y - size / 2 - 0.5, size);
+}
+
+/** How many ticks a folded node's row draws at most; past this each one stands for several. */
+const TICKS = 24;
+
 function shimmer(ctx: CanvasRenderingContext2D, f: Frame, text: string, x: number, y: number, max: number): void {
   const full = measure(ctx, text);
   const w = Math.min(full, max);
@@ -434,8 +450,8 @@ function drawTray(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, p: Point, h
     const pr = m.all.some((g) => g.kind === 'pr');
     const needs = m.needs || m.all.some((g) => g.needs);
     const bad = m.failing || m.all.some((g) => g.failing);
-    if (needs) glyphAt(ctx, 'warning-circle', c.unread, tx, ty - 6.5, 12);
-    else if (bad) glyphAt(ctx, pr ? 'git-pull-request' : 'warning-circle', c.error, tx, ty - 6.5, 12);
+    if (needs) waitDot(ctx, f, tx, ty);
+    else if (bad) failMark(ctx, f, tx, ty);
     else if (m.kind === 'sub') backgroundDots(ctx, f, tx + 6, ty - 0.5);
     else if (m.working) {
       ctx.save();
@@ -527,28 +543,27 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
     const room = tray
       ? tray.width - 60
       : Math.min(560, reach(f.tree, f.place, n, left, p.y - 16, p.y + 16, edgeOf(layout), layout.columns));
-    const segs: ['busy' | 'all' | 'needs' | 'bad', string][] = [];
+    let ticks: { total: string; parts: [number, string][] } | null = null;
     if (n.folded) {
       const count = (fn: (g: GNode) => boolean) => n.items.filter(fn).length;
       const busyN = count((g) => g.working && !g.needs && g.kind !== 'pr');
       const needN = count((g) => g.needs);
       const badN = count((g) => g.failing && !g.needs);
-      if (busyN) segs.push(['busy', String(busyN)]);
-      segs.push(['all', n.kind === 'group' ? String(n.inside.length) : `+${n.items.length}`]);
-      if (needN) segs.push(['needs', String(needN)]);
-      if (badN) segs.push(['bad', String(badN)]);
+      const total = n.kind === 'group' ? n.inside.length : n.items.length;
+      const parts: [number, string][] = [
+        [needN, c.unread],
+        [badN, c.error],
+        [busyN, c.thinking],
+        [Math.max(0, total - needN - badN - busyN), c.text3],
+      ];
+      ticks = { total: String(total), parts: parts.filter(([k]) => k > 0) };
     }
     ctx.font = font(f, 500, 10.5);
-    const segsW = () =>
-      segs.reduce((w, [kind, tx]) => w + measure(ctx, tx) + (kind === 'all' ? 18 : 21.5), segs.length ? 10 : 0);
+    const segsW = () => (ticks ? measure(ctx, ticks.total) + Math.min(TICKS, Number(ticks.total)) * 4 + 32 : 0);
     ctx.font = font(f, 600, 13);
     const want = Math.min(measure(ctx, n.label), 130);
     ctx.font = font(f, 500, 10.5);
-    if (room - 20 - segsW() < want) {
-      const i = segs.findIndex((x) => x[0] === 'all');
-      if (i >= 0 && segs.length > 1) segs.splice(i, 1);
-    }
-    if (room - 20 - segsW() < Math.min(want, 70)) segs.length = 0;
+    if (room - 20 - segsW() < Math.min(want, 70)) ticks = null;
     const segW = segsW();
     ctx.font = font(f, 600, 13);
     const name = fit(ctx, n.label, Math.min(room - 20 - segW, n.kind === 'sub' ? 320 : 400));
@@ -566,36 +581,26 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
     const lineY = second ? p.y - 8 : p.y;
     ctx.fillStyle = n.working || n.needs ? c.text : c.text2;
     fillFaded(ctx, name, left, lineY);
-    if (segs.length) {
+    if (ticks) {
       const y = lineY + 0.5;
+      const sum = ticks.parts.reduce((a, [k]) => a + k, 0);
+      const per = Math.max(1, sum / TICKS);
       let x = left + nameW + 10;
+      for (const [k, color] of ticks.parts) {
+        ctx.globalAlpha = color === c.text3 ? 0.4 : 0.95;
+        ctx.fillStyle = color;
+        for (let i = Math.max(1, Math.round(k / per)); i > 0; i--) {
+          ctx.beginPath();
+          ctx.roundRect(x, y - 4, 2.5, 8, 1.25);
+          ctx.fill();
+          x += 4;
+        }
+        x += 1.5;
+      }
       ctx.font = font(f, 500, 10.5);
       ctx.globalAlpha = 0.8;
-      for (const [kind, tx] of segs) {
-        if (kind === 'all') {
-          const pw = measure(ctx, tx) + 10;
-          ctx.fillStyle = c.edge;
-          ctx.beginPath();
-          ctx.roundRect(x, y - 7, pw, 14, 7);
-          ctx.fill();
-          ctx.fillStyle = c.text2;
-          ctx.fillText(tx, x + 5, y + 0.5);
-          x += pw + 8;
-        } else {
-          const ink = kind === 'busy' ? c.thinking : kind === 'needs' ? c.unread : c.error;
-          if (kind === 'busy') {
-            ctx.save();
-            ctx.translate(x + 5, y);
-            ctx.scale(0.7, 0.7);
-            thinking(ctx, f, 0, 0);
-            ctx.restore();
-            ctx.globalAlpha = 0.8;
-          } else glyphAt(ctx, 'warning-circle', ink, x, y - 5.5, 11);
-          ctx.fillStyle = ink;
-          ctx.fillText(tx, x + 13.5, y + 0.5);
-          x += 13.5 + measure(ctx, tx) + 8;
-        }
-      }
+      ctx.fillStyle = c.text3;
+      ctx.fillText(ticks.total, x + 4.5, y + 0.5);
       ctx.globalAlpha = 1;
     }
     const lead = busy && n.kind !== 'sub' ? 18 : 0;

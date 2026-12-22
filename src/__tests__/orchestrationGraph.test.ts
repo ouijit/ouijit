@@ -11,7 +11,7 @@ import {
 } from '../components/orchestration/graph';
 import { columnWidths, FAN, layout, SQUEEZED, type Measure } from '../components/orchestration/layout';
 import { along, curve } from '../components/orchestration/curve';
-import { groupRoute } from '../components/orchestration/draw';
+import { blindContext, drawFrame, groupRoute, type Colors } from '../components/orchestration/draw';
 import { reach } from '../components/orchestration/reach';
 import { emptyPart } from '../orchestration/patch';
 import type { OrchChat, OrchPr, OrchTask, OrchestrationSnapshot } from '../orchestration/types';
@@ -253,6 +253,72 @@ describe('the Overview graph', () => {
     for (let c = 1; c < narrow.maxDepth; c++) {
       expect(narrow.columns[c + 1] - narrow.columns[c]).toBeGreaterThanOrEqual(SQUEEZED.column);
     }
+  });
+
+  test('a folded node counts what it holds in one row of ticks after its name, waiting then failing then working then idle, then the total', () => {
+    const t = tree(busySnapshot(NOW), { folds: { c2: true } });
+    const L = layout(t, 1400, 900, new Set(), measure);
+    const amulet = byLabel(t, 'Amulet');
+    const colors: Colors = {
+      ground: '#000',
+      edge: 'edge',
+      text: 'text',
+      text2: 'text2',
+      text3: 'text3',
+      thinking: 'thinking',
+      unread: 'unread',
+      error: 'error',
+      font: 'sans-serif',
+    };
+    const p = L.spots.get(amulet.id) as { x: number; y: number };
+    const drawn: { x: number; y: number; w: number; h: number; ink: string }[] = [];
+    const texts: { text: string; x: number; y: number }[] = [];
+    const ctx = blindContext();
+    Object.assign(ctx, {
+      roundRect(x: number, y: number, w: number, h: number) {
+        drawn.push({ x, y, w, h, ink: String(ctx.fillStyle) });
+      },
+      fillText(text: string, x: number, y: number) {
+        texts.push({ text, x, y });
+      },
+    });
+    drawFrame(
+      {
+        ctx,
+        tree: t,
+        layout: L,
+        place: L.spots,
+        colors,
+        t: 0,
+        view: { x: 0, y: 0, w: L.width, h: L.height },
+        packets: [],
+        still: true,
+        mouse: null,
+        unreachable: new Set(),
+      },
+      null,
+      null,
+      true,
+    );
+
+    const ticks = drawn.filter((r) => r.w === 2.5 && r.h === 8 && Math.abs(r.y + 4 - (p.y - 8 + 0.5)) < 1);
+    const inks = ticks.map((r) => r.ink);
+    const of = (fn: (g: GNode) => boolean) => amulet.items.filter(fn).length;
+    const waiting = of((g) => g.needs);
+    const failing = of((g) => g.failing && !g.needs);
+    const working = of((g) => g.working && !g.needs && g.kind !== 'pr');
+    const idle = amulet.items.length - waiting - failing - working;
+    expect(amulet.items.length).toBeLessThanOrEqual(24);
+    expect(inks).toEqual([
+      ...Array<string>(waiting).fill('unread'),
+      ...Array<string>(failing).fill('error'),
+      ...Array<string>(working).fill('thinking'),
+      ...Array<string>(idle).fill('text3'),
+    ]);
+    expect(waiting).toBeGreaterThan(0);
+    const total = texts.find((x) => x.text === String(amulet.items.length) && x.x > ticks[ticks.length - 1].x);
+    expect(total).toBeTruthy();
+    expect(texts.some((x) => /^\+\d/.test(x.text))).toBe(false);
   });
 
   test('a pull request built on another one is stacked on it', () => {

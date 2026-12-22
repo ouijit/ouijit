@@ -98,6 +98,11 @@ A panel is anything from a split as narrow as 15% of the card up to full width (
   - the last column's room;
   - tray widths and their columns of names;
   - the condensing threshold, which is 75% of the panel's height.
+- **Folded counts.** A folded node's name is followed by one row of ticks, one 2.5 × 8 rounded tick per thing it
+  holds: waiting (unread blue), failing (error red), working (thinking color), idle (grey, faded), in that order;
+  past 24 each tick stands for several. The total follows the ticks.
+- **Attention marks.** Waiting on the user is a filled blue dot; failing is the red crossed circle a failed check
+  shows. The words stay "needs you".
 - **Columns by depth.** Something nothing follows starts in the first column; anything else sits one column right
   of what it hangs off. An automation shares its owner's column, and a group's rows share the group's. There are as
   many columns as the longest chain.
@@ -353,7 +358,7 @@ keyed by panel id.
   - `ChatTile` and `LoneBubble`;
   - `ProjectAvatar`;
   - `AutomationMark`;
-  - the Phosphor `git-pull-request`, `stack`, `list-bullets` and `warning-circle` icons, through `Icon`.
+  - the Phosphor `git-pull-request`, `stack`, `list-bullets` and `x-circle` icons, through `Icon`.
 - Colors come from tokens through `themeManager.readToken`, refreshed on `subscribeTheme`.
 - Not React Flow. This view has fixed columns, no dragging, per-frame edge animation, and a group rule and
   trunk routing that React Flow's edges would fight.
