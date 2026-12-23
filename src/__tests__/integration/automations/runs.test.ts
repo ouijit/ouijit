@@ -37,7 +37,8 @@ import {
 } from '../../../automations/service';
 import { pause, resume } from '../../../automations/api';
 import { installAutomationEvents, stopAutomationEvents } from '../../../automations/events';
-import { _resetCacheForTesting, addProject, getAutomationRepo, getChatRepo, getTaskByNumber } from '../../../db';
+import { _resetCacheForTesting, addProject, getAutomationRepo, getChatRepo } from '../../../db';
+import { getTaskWithWorkspace } from '../../../taskLifecycle';
 import { cassettePath, loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from '../chat/cassette';
 
 const AGENTS = ['claude', 'codex', 'pi', 'opencode'] as const;
@@ -557,7 +558,7 @@ describe('who called', () => {
     const calleeRun = await until(latest(callee.id), (r) => r?.outcome === 'done');
     expect(calleeRun.caller).toEqual(byRun);
 
-    expect(await getTaskByNumber(project, 1)).toMatchObject({ createdByRun: run.id, startedByRun: run.id });
+    expect(await getTaskWithWorkspace(project, 1)).toMatchObject({ createdByRun: run.id, startedByRun: run.id });
   }, 60_000);
 });
 

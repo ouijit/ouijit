@@ -128,7 +128,15 @@ export async function endTurn(session: HostedSession): Promise<void> {
   await drainQueue(session);
 }
 
+let queuesHeld = false;
+
+/** While ouid waits to restart, a queued message waits for the next one, which sends it. */
+export function holdQueues(held: boolean): void {
+  queuesHeld = held;
+}
+
 async function drainQueue(session: HostedSession): Promise<void> {
+  if (queuesHeld) return;
   const next = session.queued.shift();
   if (!next || !session.driver) return;
   const driver = session.driver;
@@ -138,10 +146,16 @@ async function drainQueue(session: HostedSession): Promise<void> {
     session.emit({ type: 'remove', ids: [next.id] });
     return runTurn(session, command);
   }
-  // Already after whatever the finished turn wrote, and ahead of the rest of the queue.
-  session.emit({ type: 'node', node: { ...next, held: undefined, delivery: 'prompt', createdAt: Date.now() } });
+  // Already after whatever the finished turn wrote, and ahead of the rest of the queue. Still held, and
+  // so sent again by the next ouid, until the agent has it.
+  const handed = { ...next, delivery: 'prompt' as const, createdAt: Date.now() };
+  session.emit({ type: 'node', node: handed });
   session.emit({ type: 'session', patch: { status: 'running', quiet: next.quiet === true } });
-  await runTurn(session, () => driver.prompt({ id: next.id, text: next.text, attachments: next.attachments }));
+  try {
+    await runTurn(session, () => driver.prompt({ id: next.id, text: next.text, attachments: next.attachments }));
+  } finally {
+    session.emit({ type: 'node', node: { ...handed, held: undefined } });
+  }
 }
 
 /** A driver call failing ends the turn with the failure in the transcript rather than an exception. */

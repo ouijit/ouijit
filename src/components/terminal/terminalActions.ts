@@ -439,13 +439,13 @@ export function updateRunnerStatusFromOsc133(data: string, parent: RegisteredTer
 export const RUNNER_SUCCESS_MS = 2000;
 const closing = new Map<string, ReturnType<typeof setTimeout>>();
 
-function runnerEnded(instance: RegisteredTerminal, panelId: string, exitCode: number): void {
+function runnerEnded(instance: RegisteredTerminal, panelId: string, exitCode: number, killed = false): void {
   const panel = instance.panels.find((p) => p.id === panelId);
   if (panel?.kind !== 'runner') return;
   const status = exitCode === 0 ? 'success' : 'error';
   if (panel.status === status && panel.exitCode === exitCode) return;
   instance.updatePanel(panelId, { status, exitCode });
-  if (status === 'error') return noteHookFailure(instance, panelId, exitCode);
+  if (status === 'error') return killed ? undefined : noteHookFailure(instance, panelId, exitCode);
   if (panel.shell) return;
   clearTimeout(closing.get(panelId));
   closing.set(
@@ -645,7 +645,7 @@ async function _spawnRunnerInner(instance: RegisteredTerminal, panelId: string):
 export function runnerPanelHandlers(
   instance: RegisteredTerminal,
   panelId: string,
-): { onData(data: string): void; onExit(exitCode: number): void } {
+): { onData(data: string): void; onExit(exitCode: number, killed: boolean): void } {
   return {
     onData: (data) => {
       for (const match of data.matchAll(/\x1b\]0;([^\x07]*)\x07/g)) {
@@ -653,7 +653,7 @@ export function runnerPanelHandlers(
       }
       updateRunnerStatusFromOsc133(data, instance, panelId);
     },
-    onExit: (exitCode) => runnerEnded(instance, panelId, exitCode),
+    onExit: (exitCode, killed) => runnerEnded(instance, panelId, exitCode, killed),
   };
 }
 
@@ -674,7 +674,7 @@ export interface RunnerSpec {
 export async function spawnRunnerPty(
   instance: RegisteredTerminal,
   spec: RunnerSpec,
-  handlers: { onData(data: string): void; onExit(exitCode: number): void; onDispose?: () => void },
+  handlers: { onData(data: string): void; onExit(exitCode: number, killed: boolean): void; onDispose?: () => void },
 ): Promise<OuijitTerminal | null> {
   const path = instance.projectPath;
   const runner = new OuijitTerminal({
@@ -974,7 +974,7 @@ export async function reconnectRunnerToParent(session: ActiveSession): Promise<b
       }
       updateRunnerStatusFromOsc133(data, parentTerminal, runnerPanelId);
     },
-    onExit: (exitCode) => runnerEnded(parentTerminal, runnerPanelId, exitCode),
+    onExit: (exitCode, killed) => runnerEnded(parentTerminal, runnerPanelId, exitCode, killed),
   });
 
   parentTerminal.setRunnerChild(runnerPanelId, runner);
