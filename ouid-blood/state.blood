@@ -223,7 +223,7 @@ pub fn State.write_to(mut st: State, fd: i32, serial: u64, line: str) {
 
 /// Sends `push` to every socket client.
 pub fn State.push(mut st: State, channel: str, args: Vec<std.json.Value>) {
-    let line = push_line(channel, list(move args))
+    let line = push_line(channel, list(args.clone()))
     st.conns.for_each_mut { _fd, c =>
         if c.kind == .Wire {
             c.outbox.push_str(line)
