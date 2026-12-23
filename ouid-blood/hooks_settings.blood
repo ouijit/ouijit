@@ -1,0 +1,5 @@
+namespace ouid.hooks
+
+pub fn settings_http(mut st: ouid.State, req: ouid.Request, caller: Caller) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError, std.os.Errno } {
+    fail refuse(404, "No route for ${req.method} ${req.path}")
+}

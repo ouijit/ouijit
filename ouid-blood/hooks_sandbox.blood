@@ -1,0 +1,5 @@
+namespace ouid.hooks
+
+pub fn sandbox_call(mut st: ouid.State, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } fails { ouid.db.DbError, std.os.Errno, Refused } {
+    .Failed { message: "No handler for $channel" }
+}

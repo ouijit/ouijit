@@ -494,8 +494,15 @@ priv fn build_request(call: HttpCall, raw: RawRequest, path: str, segments: Vec<
 
 priv fn deliver(mut st: State, owner: str, req: Request) needs { Os } {
     let call = req.call
+    if !ouid.hooks.allows(st, req) {
+        st.respond(call, 403, object1("error", text("Forbidden")))
+        return
+    }
     match http_owner(mut st, owner, req) {
-        .Respond { status, body } => st.respond(call, status, body),
+        .Respond { status, body } => {
+            st.respond(call, status, body)
+            if status == 200 { ouid.hooks.changed(mut st, req) }
+        },
         .Later => (),
     }
 }
