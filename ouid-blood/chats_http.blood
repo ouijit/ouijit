@@ -164,6 +164,7 @@ priv fn open(mut st: ouid.State, req: ouid.Request, caller: ouid.tasks.Caller) -
     let asked = str_of(body, "prompt")
     let prompt_text: Option<str> = if asked.trim().len() > 0 { .Some(asked) } else { .None }
     let task_number: Option<i64> = .None
+    let task_name: str = ""
     let task_value = ouid.field(body, "task")
     if !task_value.is_null() {
         let as_text = if task_value.as_str() is .Some(t) { t } else { task_value.encode() }
@@ -178,14 +179,25 @@ priv fn open(mut st: ouid.State, req: ouid.Request, caller: ouid.tasks.Caller) -
             return ouid.http_error(409, "Task $n is not started; start it with ouijit task start")
         }
         task_number = .Some(n)
+        task_name = task.name.clone()
     }
-    if has(body, "from") {
-        if task_number.is_none() {
+    let from = ouid.field(body, "from")
+    if !from.is_null() {
+        let .Some(n) = task_number else {
             return ouid.http_error(400, "--from carries on a chat of a task, so it needs --task")
         }
-        return ouid.http_error(501, "--from is not served by this ouid yet")
+        let source_id = if from.as_str() is .Some(f) { f } else { from.encode() }
+        let source = snapshot_of(st, source_id)
+        if source.is_null() {
+            return ouid.http_error(404, "Chat $source_id not found")
+        }
+        let info = ouid.field(source, "info")
+        if str_of(info, "projectPath") != project || ouid.field(info, "taskId").as_i64() != .Some(n) {
+            return ouid.http_error(400, "Chat $source_id is not on task $n")
+        }
+        prompt_text = .Some(continuation(str_of(info, "agent"), n, task_name, items_of(ouid.field(source, "nodes")), prompt_text))
     }
-    if task_number is .Some(n) {
+    if from.is_null() && task_number is .Some(n) {
         if reusable(st, caller, body, project, n) is .Some(reused) {
             if model.as_str() is .Some(m) {
                 set_model(mut st, reused, m.trim(), .Nobody)
@@ -318,8 +330,6 @@ priv fn message(mut st: ouid.State, req: ouid.Request, caller: ouid.tasks.Caller
     if sender.len() > 0 && sender != id {
         input = set(set(input, "from", ouid.text(sender)), "quiet", ouid.flag(is_live(st, sender)))
     }
-    ouid.tasks.push_cli_change(mut st, req)
-    ouid.follows.set_going(mut st, req, std.json.Value.Null)
     // A chat whose agent has stopped picks up where it left off, as the same chat on the same
     // conversation, before it is sent anything. One whose task is done stays ended.
     let info = ouid.field(snapshot_of(st, id), "info")
@@ -345,11 +355,21 @@ priv fn message(mut st: ouid.State, req: ouid.Request, caller: ouid.tasks.Caller
             let op = object([("action", ouid.text("open")), ("projectPath", ouid.field(info, "projectPath"))])
             if task is .Some(n) { op = set(op, "taskNumber", ouid.int(n)) }
             op = set(op, "chat", object([("id", ouid.text(id)), ("agent", ouid.field(info, "agent"))]))
+            messaged(mut st, req)
             return wait_on_window(mut st, "revive", req, id, op, input, delivery)
         }
     }
+    if !is_live(st, id) {
+        return not_found(id)
+    }
+    messaged(mut st, req)
     prompt(mut st, id, input, delivery, .Http { call: req.call.clone(), shape: "id" })
     .Later
+}
+
+priv fn messaged(mut st: ouid.State, req: ouid.Request) needs { ouid.Os } {
+    ouid.tasks.push_cli_change(mut st, req)
+    ouid.follows.set_going(mut st, req, std.json.Value.Null)
 }
 
 /// `parseAnswer`, and the answer in the words its options were shown in.
@@ -430,4 +450,44 @@ priv fn answer(mut st: ouid.State, req: ouid.Request, caller: ouid.tasks.Caller,
     let by: Option<str> = if caller.session.len() > 0 { .Some(caller.session.clone()) } else { .None }
     ouid.follows.answered(mut st, by, id, request_id, said(request, answer))
     ouid.data(ouid.object1("success", ouid.flag(true)))
+}
+
+priv const CONTINUATION_BUDGET_CHARS: u64 = 40000
+
+/// A new chat's first message, carrying on another chat's conversation on the same task. From
+/// Ouijit's transcript rather than the agent's own fork, since the new chat may run another agent.
+priv fn continuation(agent: str, task_number: i64, name: str, nodes: Vec<std.json.Value>, asked: Option<str>) -> str {
+    let blocks: Vec<str> = []
+    for n in nodes {
+        let t = transcript([n.clone()])
+        if t.len() > 0 { blocks.push(t) }
+    }
+    let kept: Vec<str> = []
+    let length: u64 = 0
+    let i = blocks.len()
+    while i > 0 {
+        i -= 1
+        length += blocks[i].len() + 2
+        if length > CONTINUATION_BUDGET_CHARS { break }
+        kept.push(blocks[i].clone())
+    }
+    kept.reverse()
+    if kept.len() == 0 && blocks.len() > 0 {
+        let last = blocks[blocks.len() - 1].clone()
+        kept.push(if last.len() > CONTINUATION_BUDGET_CHARS { last[last.len() - CONTINUATION_BUDGET_CHARS..].clone() } else { last })
+    }
+    let text = std.text.join(kept, "\n\n")
+    let trimmed = text.len() < std.text.join(blocks, "\n\n").len()
+    let parts: Vec<str> = [
+        "You are taking over from another agent ($agent) that has been working on task $task_number, \"$name\", in this same worktree. Its changes are already here, and it may still be running, so check the current state before you act on anything it said.",
+        "Its conversation so far follows. Lines starting with \"> \" are messages to it, and a line like \"[completed] Run npm test\" is a tool step and how it ended.",
+    ]
+    if trimmed { parts.push("Earlier parts of the conversation were left out; this is the most recent part.") }
+    parts.push("<conversation>\n$text\n</conversation>")
+    let closing: str = match asked {
+        .Some(a) => a.clone(),
+        .None => "Carry on from where it left off.",
+    }
+    parts.push(closing)
+    std.text.join(parts, "\n\n")
 }

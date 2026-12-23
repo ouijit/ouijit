@@ -737,18 +737,20 @@ pub fn stop_chat(mut st: ouid.State, id: str) needs { ouid.Os } {
             .SetModel { to, .. } => refuse(mut st, to, 500, "The agent is not running"),
         }
     }
+    // Read now: what it had not read is dropped with it.
+    let unread: Vec<(str, str)> = []
+    for n in s.nodes {
+        let nid = str_of(n, "id")
+        if str_of(n, "kind") == "user_message" && str_of(n, "from").len() > 0 && (s.is_unread(nid) || s.is_queued(nid)) {
+            unread.push((str_of(n, "from"), str_of(n, "text")))
+        }
+    }
     cancel_asks(mut st, mut s)
     acp_close(mut st, mut s)
     s.driver = ""
     settle_all(mut st, mut s)
     emit_patch(mut st, mut s, object([("status", ouid.text("exited"))]))
     flush(mut st, mut s)
-    let unread: Vec<(str, str)> = []
-    for u in s.unread {
-        if s.node(u.id) is .Some(n) && str_of(n, "from").len() > 0 {
-            unread.push((str_of(n, "from"), str_of(n, "text")))
-        }
-    }
     st.tokens.revoke(id)
     st.chats.order.retain { o => o != id }
     tell_follows(mut st)
