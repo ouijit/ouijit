@@ -637,6 +637,129 @@ describe('a long fold', () => {
   });
 });
 
+describe('a fold opened while the agent works', () => {
+  test('shows the newest steps and follows them until the reader scrolls up, with earlier ones a screenful at a time', () => {
+    const steps: ChatNode[] = [];
+    const step = (n: number): ChatNode => ({
+      id: `s${n}`,
+      kind: 'tool_call',
+      parentId: null,
+      createdAt: 0,
+      tool: 'command',
+      name: 'Bash',
+      title: `Step ${n}`,
+      input: {},
+      command: `echo ${n}`,
+      output: '',
+      files: [],
+      status: 'completed',
+    });
+    const show = (status: ChatSessionInfo['status'], extra: ChatNode[] = []) =>
+      act(() =>
+        useChatStore.getState().adopt({ info: { ...INFO, status }, nodes: [NODES[0], ...steps, ...extra], seq: 0 }),
+      );
+    const STEP_PX = 100;
+    // jsdom has no layout: each step is 100px, and the chat is far taller than its screen.
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.classList.contains('chat-scrollable') ? 5000 : steps.length * STEP_PX;
+    });
+    const screenHeight = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
+    const observers = new Set<ResizeObserverCallback>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {
+          observers.add(callback);
+        }
+        observe() {}
+        disconnect() {
+          observers.delete(this.callback);
+        }
+      },
+    );
+    const arrive = (count: number) => {
+      for (let n = 0; n < count; n++) steps.push(step(steps.length + 1));
+      show('running');
+      act(() => observers.forEach((callback) => callback([], {} as ResizeObserver)));
+    };
+    const line = () => screen.getByRole('status', { name: 'Working' }).querySelector('button')!;
+    const box = () =>
+      screen.getByRole('button', { name: /^Step 1\b/ }).closest<HTMLElement>('.overflow-hidden.flex-col')!;
+    const hiddenAbove = () => parseFloat((box().firstElementChild as HTMLElement).style.marginTop) * -1;
+    const earlier = () => screen.queryByRole('button', { name: 'Show earlier' });
+    try {
+      arrive(15);
+      const { container } = render(<ChatView cardId={ID} />);
+      const scroller = container.querySelector<HTMLElement>('.chat-scrollable')!;
+      const scrollUp = () => {
+        fireEvent.wheel(scroller, { deltaY: -120 });
+        scroller.scrollTop = 3000;
+        fireEvent.scroll(scroller);
+      };
+
+      // Following, it stays one screenful tall with its end in view, whatever arrives.
+      fireEvent.click(line());
+      expect(earlier()).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+      arrive(5);
+      expect(box().style.maxHeight).toBe('480px');
+
+      // Scrolled up, what they were reading stays where it was: 2000px less a screenful is still above it.
+      scrollUp();
+      arrive(5);
+      expect(box().style.maxHeight).toBe('');
+      expect(hiddenAbove()).toBe(2000 - 480);
+      arrive(5);
+      expect(hiddenAbove()).toBe(2000 - 480);
+
+      fireEvent.click(earlier()!);
+      expect(hiddenAbove()).toBe(2000 - 960);
+      for (let n = 0; n < 3; n++) fireEvent.click(earlier()!);
+      expect(earlier()).toBeNull();
+      expect(box().style.maskImage).toBe('');
+
+      // Opened again at the bottom it follows again, until a step in it is opened.
+      fireEvent.click(line());
+      fireEvent.click(screen.getByRole('button', { name: /^Jump to/ }));
+      fireEvent.click(line());
+      expect(box().style.maxHeight).toBe('480px');
+      fireEvent.click(screen.getByRole('button', { name: /^Step 30\b/ }));
+      expect(hiddenAbove()).toBe(3000 - 480);
+
+      // Asked for from the bottom, earlier steps show where the reader is rather than off the top.
+      scroller.scrollTop = 4500;
+      fireEvent.scroll(scroller);
+      fireEvent.click(earlier()!);
+      act(() => observers.forEach((callback) => callback([], {} as ResizeObserver)));
+      expect(scroller.scrollTop).toBe(4500);
+      expect(hiddenAbove()).toBe(3000 - 960);
+
+      // The turn ending moves nothing; opened after it, the fold starts at the first step.
+      const reply: ChatNode = {
+        id: 'done',
+        kind: 'assistant_message',
+        parentId: null,
+        createdAt: 0,
+        text: 'All done.',
+        status: 'completed',
+      };
+      show('idle', [reply]);
+      expect(hiddenAbove()).toBe(3000 - 960);
+      const finished = () => screen.getByRole('button', { name: /^Ran 30 commands/ });
+      fireEvent.click(finished());
+      fireEvent.click(finished());
+      expect(earlier()).toBeNull();
+      expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy();
+    } finally {
+      height.mockRestore();
+      screenHeight.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('stopping a turn', () => {
   test('shows at once: what was streaming lands whole, the working line says Stopping, and the stop button goes', async () => {
     const reply = 'Here is the plan, still arriving a few characters at a time when the user pressed stop.';

@@ -135,5 +135,10 @@ export function useStickToBottom(loaded: boolean, lastSent: string | undefined, 
 
   const atBottom = useCallback(() => pinned.current, []);
 
-  return { ref, content, onScroll, away, toBottom, atBottom };
+  /** For when the reader asks for something further up, which following the bottom would push out of sight. */
+  const leaveBottom = useCallback(() => {
+    pinned.current = false;
+  }, []);
+
+  return { ref, content, onScroll, away, toBottom, atBottom, leaveBottom };
 }

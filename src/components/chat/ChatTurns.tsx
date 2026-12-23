@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { FadeLine } from '../ui/FadeLine';
 import { closeOpenMarkup, revealed, useReveal } from './useReveal';
 import { relativeToCard } from './cardPaths';
@@ -299,7 +300,7 @@ function WorkFold({
       </div>
       {under}
       {expanded && (
-        <FoldBody>
+        <FoldBody live={Boolean(live)} context={context}>
           <ChatNodeList nodes={work} context={context} thoughtsAsText />
         </FoldBody>
       )}
@@ -309,13 +310,38 @@ function WorkFold({
 
 /** How much more of an opened fold each step shows. */
 const FOLD_STEP_PX = 480;
-const FOLD_FADE = 'linear-gradient(to bottom, black calc(100% - 64px), transparent)';
+const FOLD_FADE_BELOW = 'linear-gradient(to bottom, black calc(100% - 64px), transparent)';
+const FOLD_FADE_ABOVE = 'linear-gradient(to top, black calc(100% - 64px), transparent)';
+
+function FoldStep({ className, onClick, children }: { className: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      className={`self-start text-[13px] text-text-tertiary hover:text-text-primary transition-colors duration-100 ${className}`}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
 
 /**
- * An opened fold, shown a screenful at a time: past its height it fades out,
- * and Show more lets the rest down a step at a time.
+ * An opened fold, shown a screenful at a time: from the newest step when
+ * opened while the turn runs, from the first otherwise. Which one is kept for
+ * as long as it is open, so the turn ending moves nothing.
  */
-function FoldBody({ children }: { children: ReactNode }) {
+function FoldBody({ live, context, children }: { live: boolean; context: NodeContext; children: ReactNode }) {
+  const [fromNewest] = useState(live);
+  return fromNewest ? (
+    <NewestSteps atBottom={context.atBottom} leaveBottom={context.leaveBottom}>
+      {children}
+    </NewestSteps>
+  ) : (
+    <StepsFromFirst>{children}</StepsFromFirst>
+  );
+}
+
+function StepsFromFirst({ children }: { children: ReactNode }) {
   const [limit, setLimit] = useState(FOLD_STEP_PX);
   const [height, setHeight] = useState(0);
   const content = useRef<HTMLDivElement>(null);
@@ -336,7 +362,7 @@ function FoldBody({ children }: { children: ReactNode }) {
         className="overflow-hidden transition-[max-height] duration-300 ease-out"
         style={{
           maxHeight: limit,
-          ...(clipped && { maskImage: FOLD_FADE, WebkitMaskImage: FOLD_FADE }),
+          ...(clipped && { maskImage: FOLD_FADE_BELOW, WebkitMaskImage: FOLD_FADE_BELOW }),
         }}
       >
         <div ref={content} className="flex flex-col gap-2">
@@ -344,14 +370,87 @@ function FoldBody({ children }: { children: ReactNode }) {
         </div>
       </div>
       {clipped && (
-        <button
-          type="button"
-          className="self-start mt-1 text-[13px] text-text-tertiary hover:text-text-primary transition-colors duration-100"
-          onClick={() => setLimit(limit + FOLD_STEP_PX)}
-        >
+        <FoldStep className="mt-1" onClick={() => setLimit(limit + FOLD_STEP_PX)}>
           Show more
-        </button>
+        </FoldStep>
       )}
+    </div>
+  );
+}
+
+/**
+ * The last screenful, moving on as steps arrive. Once the reader scrolls the
+ * chat up, opens a step or asks for earlier ones, where it starts is held, and
+ * what arrives adds to its end instead of moving what they are reading.
+ */
+function NewestSteps({
+  atBottom,
+  leaveBottom,
+  children,
+}: {
+  atBottom: () => boolean;
+  leaveBottom: () => void;
+  children: ReactNode;
+}) {
+  const [height, setHeight] = useState(0);
+  /** How much is hidden above, once held; null while it follows. */
+  const [heldAt, setHeldAt] = useState<number | null>(null);
+  const following = useRef(true);
+  const content = useRef<HTMLDivElement>(null);
+  const hold = (above: number) => {
+    following.current = false;
+    setHeldAt(Math.max(0, above));
+  };
+  useLayoutEffect(() => {
+    const element = content.current;
+    if (!element) return;
+    let before = element.scrollHeight;
+    setHeight(before);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const above = before - FOLD_STEP_PX;
+      before = element.scrollHeight;
+      // Before the browser paints, or what they are reading shows moved for a frame.
+      flushSync(() => {
+        if (following.current && !atBottom()) hold(above);
+        setHeight(before);
+      });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [atBottom]);
+  const above = heldAt ?? Math.max(0, height - FOLD_STEP_PX);
+  return (
+    <div className="pl-5 pb-2 flex flex-col">
+      {above > 0 && (
+        <FoldStep
+          className="mb-1"
+          onClick={() => {
+            leaveBottom();
+            hold(above - FOLD_STEP_PX);
+          }}
+        >
+          Show earlier
+        </FoldStep>
+      )}
+      <div
+        className="overflow-hidden flex flex-col justify-end"
+        style={{
+          ...(heldAt === null && { maxHeight: FOLD_STEP_PX }),
+          ...(above > 0 && { maskImage: FOLD_FADE_ABOVE, WebkitMaskImage: FOLD_FADE_ABOVE }),
+        }}
+        onClickCapture={(event) => {
+          if (following.current && (event.target as Element).closest('button')) hold(above);
+        }}
+      >
+        <div
+          ref={content}
+          className="shrink-0 flex flex-col gap-2"
+          style={heldAt === null ? undefined : { marginTop: -heldAt }}
+        >
+          {children}
+        </div>
+      </div>
     </div>
   );
 }
