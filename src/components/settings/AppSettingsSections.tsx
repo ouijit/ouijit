@@ -114,7 +114,7 @@ export function AppGeneralSettings() {
       addToast(`Could not ${result.action} ${failure.path}: ${failure.error}`, 'error');
     }
     if (outcome.moved.length > 0) {
-      addToast(`Moved ${outcome.moved.length} ${outcome.moved.length === 1 ? 'project' : 'projects'}`, 'success');
+      addToast(`Moved ${count(outcome.moved.length, 'project')}`, 'success');
     }
     if (result.action === 'forget') {
       const failed = new Set(outcome.failed.map((failure) => failure.path));

@@ -343,7 +343,8 @@ export class ChatHost {
 
   /** Stops a project's chats and forgets who started its tasks, whose numbers a project added back reuses. */
   async endProject(projectPath: string): Promise<void> {
-    await Promise.all(this.list().map((info) => info.projectPath === projectPath && this.stop(info.id)));
+    const chats = this.list().filter((info) => info.projectPath === projectPath);
+    await Promise.all(chats.map((info) => this.stop(info.id)));
     for (const key of this.openers.keys()) {
       if (taskOfKey(key)?.projectPath === projectPath) this.openers.delete(key);
     }

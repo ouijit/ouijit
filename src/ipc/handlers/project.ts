@@ -41,8 +41,8 @@ async function revealPath(targetPath: string): Promise<{ success: boolean; error
 async function removeProjectWithCleanup(folderPath: string): Promise<void> {
   invalidateAnalysis(folderPath);
   await clearProjectIcon(folderPath);
-  // In this order: nothing opens on a task whose record is gone, so none escapes
-  // the sweep, and a chat writes its transcript as it stops.
+  // In this order: a session still starting is refused once its task is gone, and
+  // a chat writes its transcript as it stops.
   await removeProject(folderPath);
   await endProjectSessions(folderPath);
   getChatRepo().deleteForProject(folderPath);

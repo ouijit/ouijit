@@ -200,10 +200,7 @@ export class ChatRepo {
     this.db.prepare('DELETE FROM chat_sessions WHERE project_path = ? AND task_id = ?').run(projectPath, taskId);
   }
 
-  /**
-   * Its tasks' chats and its own, those in the trash included, and what other
-   * chats followed in it: added back, its task numbers start over at 1.
-   */
+  /** Its tasks' chats and its own, those in the trash included. */
   deleteForProject(projectPath: string): void {
     this.db
       .prepare(
@@ -211,6 +208,9 @@ export class ChatRepo {
       )
       .run(projectPath);
     this.db.prepare("DELETE FROM chat_sessions WHERE project_path = ? AND role = 'card'").run(projectPath);
+  }
+
+  unfollowTasksIn(projectPath: string): void {
     for (const { subject } of this.allFollowing()) {
       if (taskOfKey(subject)?.projectPath === projectPath) this.unfollow(subject);
     }

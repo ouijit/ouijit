@@ -77,7 +77,7 @@ export function listSessions(): SessionListing[] {
   return [...ptys, ...chats];
 }
 
-/** Throws where a session would open on a task deleted since, as one still starting when its project is removed. */
+/** Removing a project deletes its tasks while a session on one may still be starting. */
 export async function requireTask(projectPath: string | undefined, taskId: number | null | undefined): Promise<void> {
   if (taskId == null || !projectPath) return;
   if (!(await getTaskByNumber(projectPath, taskId))) throw new Error(`Task ${taskId} no longer exists`);

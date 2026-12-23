@@ -12,10 +12,10 @@ function whatEnds(displays: TerminalDisplayState[]): string {
   const terminals = displays.length - chats;
   const scripts = displays.flatMap((d) => d.panels).filter((p) => p.kind === 'runner' && p.status === 'running').length;
   const parts = [
-    ...(terminals > 0 ? [count(terminals, 'open terminal')] : []),
-    ...(chats > 0 ? [count(chats, terminals > 0 ? 'chat' : 'open chat')] : []),
-    ...(scripts > 0 ? [count(scripts, 'running script')] : []),
-  ];
+    terminals > 0 && count(terminals, 'open terminal'),
+    chats > 0 && count(chats, terminals > 0 ? 'chat' : 'open chat'),
+    scripts > 0 && count(scripts, 'running script'),
+  ].filter(Boolean);
   const list = parts.join(', ').replace(/, ([^,]*)$/, ' and $1');
   return list && `its ${list.replace(/^1 /, '')}`;
 }

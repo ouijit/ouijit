@@ -2,6 +2,7 @@ import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 import { Sidebar } from '../../components/SidebarReact';
+import { addChatCard } from '../../components/chat/chatActions';
 import { AppGeneralSettings } from '../../components/settings/AppSettingsSections';
 import { RemoveProjectRow } from '../../components/scripts/RemoveProjectRow';
 import type { TerminalPanel } from '../../components/terminal/panelTypes';
@@ -69,6 +70,14 @@ describe('removing a project from its settings', () => {
     expect(window.api.removeProject).toHaveBeenCalledWith(ALPHA.path);
     expect(useAppStore.getState().selection).toEqual({ kind: 'none' });
     expect(sidebar()).toContain('beta shell');
+
+    // A task chat that was still being started opens no card on what is gone.
+    vi.mocked(window.api.task.getByNumber).mockResolvedValue(null);
+    await act(async () => {
+      expect(await addChatCard(ALPHA.path, { taskId: 1, worktree: { path: '/wt/T-1', branch: 'fix' } })).toBe(false);
+    });
+    expect(window.api.chat.start).not.toHaveBeenCalled();
+    expect(sidebar()).not.toMatch(/alpha/i);
   });
 });
 

@@ -177,7 +177,10 @@ export async function addChatCard(projectPath: string, options: AddChatCardOptio
   if (options.dormant && !stored) return false;
   const opening = await projectTaskOpening(projectPath);
   let task: TaskWithWorkspace | null = null;
-  if (options.taskId != null) task = await window.api.task.getByNumber(projectPath, options.taskId);
+  if (options.taskId != null) {
+    task = await window.api.task.getByNumber(projectPath, options.taskId);
+    if (!task) return false;
+  }
 
   let id = options.id;
   let agent = options.agent ?? taskChatAgent(opening, await loadChatSettings());
