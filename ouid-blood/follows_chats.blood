@@ -92,7 +92,13 @@ pub fn automation_of_run(st: ouid.State, session: str) -> Option<str> {
 
 /// Hands a letter of news to chat `id` as a wake prompt; false when it did not get through.
 pub fn prompt_chat(mut st: ouid.State, id: str, text: str, move notes: Vec<std.json.Value>, quiet: bool) -> bool needs { ouid.Os } {
-    st.follows.letters.push(Letter { to: id.clone(), text: text.clone(), notes: ouid.list(move notes), quiet })
+    let notes_value = ouid.list(move notes)
+    st.follows.letters.push(Letter { to: id.clone(), text: text.clone(), notes: notes_value.clone(), quiet })
+    if !is_live(st, id) {
+        return false
+    }
+    let input = ouid.chats.object([("text", ouid.text(text)), ("wake", ouid.flag(true)), ("notes", notes_value), ("quiet", ouid.flag(quiet))])
+    ouid.chats.prompt(mut st, id, input, "auto", .Nobody)
     true
 }
 
@@ -108,6 +114,7 @@ pub fn home_chat_restarting(st: ouid.State, id: str) -> bool {
 /// What a client of `homeChat:list` shows changed: what each chat follows.
 pub fn announce(mut st: ouid.State) needs { ouid.Os } {
     st.follows.announced += 1
+    st.push("homeChat:changed", [])
 }
 
 pub struct Letter {

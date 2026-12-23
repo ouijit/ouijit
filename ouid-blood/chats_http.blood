@@ -1,0 +1,433 @@
+namespace ouid.chats
+
+// The chat routes of `src/api/router.ts`: what `ouijit chat open/read/send/answer/interrupt` call.
+
+priv const MAX_WAIT_S: u64 = 30
+priv const REVIVE_WAIT_MS: u64 = 15000
+priv const REVIVE_CHECK_MS: u64 = 50
+
+priv fn generate_id(prefix: str) -> str needs { ouid.Os } {
+    let random = uuid().replace("-", "")
+    "$prefix-${now_ms()}-${random[0..7]}"
+}
+
+priv fn not_found(id: str) -> ouid.HttpReply {
+    ouid.http_error(404, "Chat session $id not found")
+}
+
+pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    let caller = ouid.tasks.caller_of(st, req.auth)
+    let route = "${req.method} ${req.route}"
+    if route == "GET chats/:ptyId" {
+        let who = ouid.window.caller(st, req)
+        if ouid.window.refused(st, req, who, .OwnTerminal) is .Some(no) {
+            return no
+        }
+        return read_chat(mut st, req)
+    }
+    if !caller.host_scope {
+        return ouid.http_error(403, "Forbidden")
+    }
+    if route == "GET chats" {
+        return ouid.data(ouid.list(live_infos(st)))
+    }
+    if route == "POST chats" {
+        return open(mut st, req, caller)
+    }
+    let id = req.param("id")
+    if outside_own_sandbox(st, caller, id) is .Some(no) {
+        return no
+    }
+    if route == "POST chats/:id/messages" {
+        return message(mut st, req, caller, id)
+    }
+    if route == "POST chats/:id/requests/:requestId" {
+        return answer(mut st, req, caller, id)
+    }
+    if route == "POST chats/:id/interrupt" {
+        if refuse_ended(st, id) is .Some(no) {
+            return no
+        }
+        if !is_live(st, id) {
+            return not_found(id)
+        }
+        ouid.tasks.push_cli_change(mut st, req)
+        interrupt(mut st, id, .Http { call: req.call.clone(), shape: "success" })
+        return .Later
+    }
+    ouid.http_error(404, "No route for ${req.method} ${req.path}")
+}
+
+/// A snapshot with its transcript, or with `after`, the events since, waiting up to `wait`
+/// seconds for the first: a long poll, so a client over plain HTTP can follow a chat live.
+priv fn read_chat(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    let id = req.param("ptyId")
+    if req.query_value("after") is .Some(after_text) {
+        let parsed: Option<i64> = try { .Some(std.num.parse_i64(after_text)?) } catch { _ => .None }
+        let .Some(after) = parsed else {
+            return ouid.http_error(400, "after must be an integer")
+        }
+        let wait = std.num.parse_u64(req.query_value("wait") ?? "0") ?? 0
+        let wait_ms = (if wait > MAX_WAIT_S { MAX_WAIT_S } else { wait }) * 1000
+        let seq: u64 = if after < 0 { 0 } else { after.to_u64() }
+        let ready = match st.chats.sessions.get_view(id.clone()) {
+            .Some(s) => s.since(seq),
+            .None => std.json.Value.Null,
+        }
+        if ready.is_null() || items_of(ready).len() > 0 || wait_ms == 0 {
+            if ready.is_null() {
+                return ouid.http_error(410, "Those events are gone; read the chat again")
+            }
+            return ouid.data(object([("id", ouid.text(id)), ("events", ready)]))
+        }
+        let key = next_key(mut st, "poll")
+        st.chats.pollers.push(Poller { call: req.call.clone(), id: id.clone(), after: seq, key: key.clone() })
+        st.after(wait_ms, "chats", key)
+        return .Later
+    }
+    let snapshot = snapshot_of(st, id)
+    if snapshot.is_null() {
+        return ouid.http_error(404, "Chat $id not found")
+    }
+    let nodes = items_of(ouid.field(snapshot, "nodes"))
+    let pending: Vec<std.json.Value> = []
+    for n in pending_requests(nodes) {
+        pending.push(defined(object([
+            ("id", ouid.field(n, "id")),
+            ("title", ouid.field(n, "title")),
+            ("detail", if has(n, "detail") { ouid.field(n, "detail") } else { undefined() }),
+            ("options", if has(n, "options") { ouid.field(n, "options") } else { undefined() }),
+            ("questions", if has(n, "questions") { ouid.field(n, "questions") } else { undefined() }),
+        ])))
+    }
+    ouid.data(merged(snapshot, object([
+        ("text", ouid.text(transcript(nodes))),
+        ("unread", unread_of(st, id)),
+        ("pending", ouid.list(move pending)),
+    ])))
+}
+
+/// A sandboxed caller steers only the sessions in its own sandbox: one outside it could act
+/// where the sandbox would not let the caller.
+priv fn outside_own_sandbox(st: ouid.State, caller: ouid.tasks.Caller, id: str) -> Option<ouid.HttpReply> needs { ouid.Os } {
+    let .Some(own) = ouid.tasks.caller_sandbox(st, caller) else { return .None }
+    let info = ouid.field(snapshot_of(st, id), "info")
+    if info.is_null() {
+        return .None
+    }
+    let theirs = ouid.field(info, "sandbox")
+    if theirs.is_object() && str_of(theirs, "provider") == own.provider {
+        return .None
+    }
+    let instead = match ouid.field(info, "taskId").as_i64() {
+        .Some(n) => " To work on its task, open a chat of your own: ouijit chat open --task $n --project ${str_of(info, "projectPath")}",
+        .None => "",
+    }
+    .Some(ouid.http_error(403, "Chat $id runs outside your sandbox, so you cannot message, answer or interrupt it.$instead"))
+}
+
+/// A chat on a card whose agent is gone has nothing running to answer or stop.
+priv fn refuse_ended(st: ouid.State, id: str) -> Option<ouid.HttpReply> needs { ouid.Os } {
+    let info = ouid.field(snapshot_of(st, id), "info")
+    if str_of(info, "role") != "card" {
+        return .None
+    }
+    let status = str_of(info, "status")
+    if is_live(st, id) && status != "exited" && status != "error" {
+        return .None
+    }
+    let done = match ouid.field(info, "taskId").as_i64() {
+        .Some(n) => !task_open(st, str_of(info, "projectPath"), n),
+        .None => false,
+    }
+    let hint = if done { "Its task is done." } else { "Message it again and it picks up where it left off." }
+    .Some(ouid.http_error(409, "This chat has ended, and what it asked or was running with it. $hint"))
+}
+
+// ── Opening ─────────────────────────────────────────────────────────
+
+/// The task menu's New chat: opened the way `terminal open` opens a terminal, through the window.
+priv fn open(mut st: ouid.State, req: ouid.Request, caller: ouid.tasks.Caller) -> ouid.HttpReply needs { ouid.Os } {
+    let .Some(project) = req.query_value("project") else {
+        return ouid.http_error(400, "Missing ?project= query parameter")
+    }
+    let body = req.body.clone()
+    let agent = ouid.field(body, "agent")
+    if !agent.is_null() && !(agent.as_str() is .Some(a) && is_agent_id(a)) {
+        let named = if agent.as_str() is .Some(a) { a } else { agent.encode() }
+        return ouid.http_error(400, "Invalid agent: $named. Must be one of claude, codex, pi, opencode, acp")
+    }
+    let model = ouid.field(body, "model")
+    if !model.is_null() && (model.as_str() ?? "").trim().len() == 0 {
+        return ouid.http_error(400, "model must be a model id or name")
+    }
+    let asked = str_of(body, "prompt")
+    let prompt_text: Option<str> = if asked.trim().len() > 0 { .Some(asked) } else { .None }
+    let task_number: Option<i64> = .None
+    let task_value = ouid.field(body, "task")
+    if !task_value.is_null() {
+        let as_text = if task_value.as_str() is .Some(t) { t } else { task_value.encode() }
+        let parsed: Option<i64> = try { .Some(std.num.parse_i64(as_text.trim())?) } catch { _ => .None }
+        let .Some(n) = parsed else {
+            return ouid.http_error(400, "Task number must be an integer")
+        }
+        let .Some(task) = ouid.db.tasks.by_number(st.db, project, n) ?? .None else {
+            return ouid.http_error(404, "Task $n not found")
+        }
+        if task.branch.is_none() || task.worktree_path.is_none() {
+            return ouid.http_error(409, "Task $n is not started; start it with ouijit task start")
+        }
+        task_number = .Some(n)
+    }
+    if has(body, "from") {
+        if task_number.is_none() {
+            return ouid.http_error(400, "--from carries on a chat of a task, so it needs --task")
+        }
+        return ouid.http_error(501, "--from is not served by this ouid yet")
+    }
+    if task_number is .Some(n) {
+        if reusable(st, caller, body, project, n) is .Some(reused) {
+            if model.as_str() is .Some(m) {
+                set_model(mut st, reused, m.trim(), .Nobody)
+            }
+            if prompt_text is .Some(text) {
+                let sender = if caller.session.len() > 0 { ouid.tasks.caller_terminal(st, caller.session) } else { "" }
+                let input = object([("text", ouid.text(text))])
+                if sender.len() > 0 {
+                    input = set(set(input, "from", ouid.text(sender)), "quiet", ouid.flag(is_live(st, sender)))
+                }
+                prompt(mut st, reused, input, "auto", .Nobody)
+            }
+            let result = match st.chats.sessions.get_view(reused.clone()) {
+                .Some(s) => described(s.info),
+                .None => ouid.object1("sessionId", ouid.text(reused)),
+            }
+            ouid.tasks.push_cli_change(mut st, req)
+            ouid.follows.set_going(mut st, req, result)
+            return ouid.data(result)
+        }
+    }
+    let opening = generate_id("pty")
+    if caller.session.len() > 0 && is_live(st, caller.session) {
+        st.chats.openers.insert(opening.clone(), caller.session.clone())
+        ouid.follows.opened_by(mut st, opening, caller.session)
+    }
+    let chat = object([("id", ouid.text(opening))])
+    if agent.as_str() is .Some(a) { chat = set(chat, "agent", ouid.text(a)) }
+    if prompt_text is .Some(text) { chat = set(chat, "prompt", ouid.text(text)) }
+    if model.as_str() is .Some(m) { chat = set(chat, "model", ouid.text(m.trim())) }
+    let op = object([("action", ouid.text("open")), ("projectPath", ouid.text(project))])
+    if task_number is .Some(n) { op = set(op, "taskNumber", ouid.int(n)) }
+    let sandbox = if str_of(body, "sandbox").len() > 0 {
+        Option<str>.Some(str_of(body, "sandbox"))
+    } else {
+        ouid.tasks.caller_sandbox(st, caller).map { move b => b.provider }
+    }
+    if sandbox is .Some(p) { op = set(op, "sandbox", ouid.text(if p == "host" { "none" } else { p })) }
+    op = set(op, "chat", chat)
+    wait_on_window(mut st, "open", req, opening, op, std.json.Value.Null, "")
+}
+
+/// The task's chat with nothing sent to it yet, when one opened as asked would be just like it.
+priv fn reusable(st: ouid.State, caller: ouid.tasks.Caller, body: std.json.Value, project: str, n: i64) -> Option<str> needs { ouid.Os } {
+    let empty = empty_task_chat(st, project, n)
+    if empty.is_null() { return .None }
+    let status = str_of(empty, "status")
+    if status == "exited" || status == "error" { return .None }
+    if has(body, "agent") && str_of(body, "agent") != str_of(empty, "agent") { return .None }
+    if has(body, "sandbox") { return .None }
+    if ouid.tasks.caller_sandbox(st, caller) is .Some(own) {
+        let theirs = ouid.field(empty, "sandbox")
+        if !(theirs.is_object() && str_of(theirs, "provider") == own.provider) { return .None }
+    }
+    .Some(str_of(empty, "id"))
+}
+
+priv fn wait_on_window(mut st: ouid.State, kind: str, req: ouid.Request, id: str, op: std.json.Value, input: std.json.Value, delivery: str) -> ouid.HttpReply needs { ouid.Os } {
+    let key = next_key(mut st, kind)
+    st.chats.openings.push(Opening {
+        key: key.clone(),
+        req: req.clone(),
+        id: id.clone(),
+        answered: false,
+        since_ms: now_ms(),
+        input: input.clone(),
+        delivery: delivery.clone(),
+    })
+    ouid.window.ask_window(mut st, "terminal", op, .Slice { owner: "chats", key })
+    .Later
+}
+
+/// The window answered an open, or a revived chat may be up.
+pub fn opening_due(mut st: ouid.State, key: str) needs { ouid.Os } {
+    let .Some(i) = st.chats.openings.find_index { o => o.key == key } else { return }
+    let call = st.chats.openings[i].req.call.clone()
+    let id = st.chats.openings[i].id.clone()
+    if !st.chats.openings[i].answered {
+        st.chats.openings[i].answered = true
+        let response = ouid.window.take_answer(mut st, key) ?? ouid.window.failure("Terminal operation failed")
+        if ouid.field_bool(response, "ok") != .Some(true) {
+            st.chats.openings.retain { o => o.key != key }
+            st.respond(call, 404, ouid.object1("error", ouid.text(ouid.field_str(response, "error") ?? "Terminal operation failed")))
+            return
+        }
+        if key.starts_with("open:") {
+            let req = st.chats.openings[i].req.clone()
+            st.chats.openings.retain { o => o.key != key }
+            let .Some(pty) = ouid.field_str(response, "ptyId") else {
+                st.respond(call, 404, ouid.object1("error", ouid.text("The chat did not open")))
+                return
+            }
+            let result = match st.chats.sessions.get_view(pty.clone()) {
+                .Some(s) => described(s.info),
+                .None => ouid.object1("sessionId", ouid.text(pty)),
+            }
+            ouid.tasks.push_cli_change(mut st, req)
+            ouid.follows.set_going(mut st, req, result)
+            st.respond(call, 200, ouid.object1("data", result))
+            return
+        }
+    }
+    // The window starts a card's agent once the card is up, which may be after the open answered.
+    if is_live(st, id) {
+        let input = st.chats.openings[i].input.clone()
+        let delivery = st.chats.openings[i].delivery.clone()
+        st.chats.openings.retain { o => o.key != key }
+        prompt(mut st, id, input, delivery, .Http { call, shape: "id" })
+        return
+    }
+    if now_ms() - st.chats.openings[i].since_ms > REVIVE_WAIT_MS {
+        st.chats.openings.retain { o => o.key != key }
+        st.respond(call, 409, ouid.object1("error", ouid.text("This chat did not start again.")))
+        return
+    }
+    st.after(REVIVE_CHECK_MS, "chats", key)
+}
+
+// ── Messages and answers ────────────────────────────────────────────
+
+priv fn message(mut st: ouid.State, req: ouid.Request, caller: ouid.tasks.Caller, id: str) -> ouid.HttpReply needs { ouid.Os } {
+    let text = str_of(req.body, "text")
+    if text.trim().len() == 0 {
+        return ouid.http_error(400, "Missing text in body")
+    }
+    // An agent's message steers, or stops the turn to start the next: one queued behind a long turn can wait hours.
+    let delivery = if str_of(req.body, "delivery") == "interrupt" { "interrupt" } else { "auto" }
+    let sender = if caller.session.len() > 0 { ouid.tasks.caller_terminal(st, caller.session) } else { "" }
+    let input = object([("text", ouid.text(text))])
+    if sender.len() > 0 && sender != id {
+        input = set(set(input, "from", ouid.text(sender)), "quiet", ouid.flag(is_live(st, sender)))
+    }
+    ouid.tasks.push_cli_change(mut st, req)
+    ouid.follows.set_going(mut st, req, std.json.Value.Null)
+    // A chat whose agent has stopped picks up where it left off, as the same chat on the same
+    // conversation, before it is sent anything. One whose task is done stays ended.
+    let info = ouid.field(snapshot_of(st, id), "info")
+    if str_of(info, "role") == "card" {
+        let status = str_of(info, "status")
+        let live = is_live(st, id)
+        if live && (status == "exited" || status == "error") {
+            stop_chat(mut st, id)
+            let options = object([
+                ("id", ouid.text(id)),
+                ("agent", ouid.field(info, "agent")),
+                ("projectPath", ouid.field(info, "projectPath")),
+                ("cwd", ouid.field(info, "cwd")),
+                ("taskId", ouid.field(info, "taskId")),
+                ("eager", ouid.flag(true)),
+            ])
+            start_chat(mut st, options, .Nobody)
+        } else if !live {
+            let task = ouid.field(info, "taskId").as_i64()
+            if task is .Some(n) && !task_open(st, str_of(info, "projectPath"), n) {
+                return ouid.http_error(409, "This chat ended with its task.")
+            }
+            let op = object([("action", ouid.text("open")), ("projectPath", ouid.field(info, "projectPath"))])
+            if task is .Some(n) { op = set(op, "taskNumber", ouid.int(n)) }
+            op = set(op, "chat", object([("id", ouid.text(id)), ("agent", ouid.field(info, "agent"))]))
+            return wait_on_window(mut st, "revive", req, id, op, input, delivery)
+        }
+    }
+    prompt(mut st, id, input, delivery, .Http { call: req.call.clone(), shape: "id" })
+    .Later
+}
+
+/// `parseAnswer`, and the answer in the words its options were shown in.
+priv fn parsed_answer(body: std.json.Value) -> Option<std.json.Value> {
+    if ouid.field(body, "option").as_str() is .Some(option) {
+        let a = object([("kind", ouid.text("option")), ("optionId", ouid.text(option))])
+        if ouid.field(body, "message").as_str() is .Some(m) { a = set(a, "message", ouid.text(m)) }
+        return .Some(a)
+    }
+    let answers = ouid.field(body, "answers")
+    if answers is std.json.Value.Object { keys, values } {
+        let o = std.json.object()
+        for i in 0..keys.len() {
+            let v = values[i].clone()
+            let list: Vec<std.json.Value> = []
+            if v.is_array() {
+                for item in items_of(v) { list.push(ouid.text(item.as_str() ?? item.encode())) }
+            } else {
+                list.push(ouid.text(v.as_str() ?? v.encode()))
+            }
+            o.push(keys[i].clone(), ouid.list(move list))
+        }
+        return .Some(object([("kind", ouid.text("answers")), ("answers", o.finish())]))
+    }
+    if ouid.field_bool(body, "cancel") == .Some(true) {
+        return .Some(object([("kind", ouid.text("cancel"))]))
+    }
+    .None
+}
+
+/// `describeAnswer`: an option by its label, answers by their values, or "cancelled".
+pub fn said(request: std.json.Value, answer: std.json.Value) -> str {
+    let kind = str_of(answer, "kind")
+    if kind == "cancel" {
+        return "cancelled"
+    }
+    if kind == "option" {
+        let option = str_of(answer, "optionId")
+        for o in items_of(ouid.field(request, "options")) {
+            if str_of(o, "id") == option {
+                return str_of(o, "label")
+            }
+        }
+        return option
+    }
+    let parts: Vec<str> = []
+    if ouid.field(answer, "answers") is std.json.Value.Object { values, .. } {
+        for i in 0..values.len() {
+            let texts: Vec<str> = []
+            for v in items_of(values[i].clone()) { texts.push(v.as_str() ?? "") }
+            parts.push(std.text.join(texts, ", "))
+        }
+    }
+    std.text.join(parts, "; ")
+}
+
+priv fn answer(mut st: ouid.State, req: ouid.Request, caller: ouid.tasks.Caller, id: str) -> ouid.HttpReply needs { ouid.Os } {
+    // An agent answering its own approval would make the approval meaningless.
+    if req.auth.session == id {
+        return ouid.http_error(403, "A chat cannot answer its own requests")
+    }
+    if refuse_ended(st, id) is .Some(no) {
+        return no
+    }
+    let .Some(answer) = parsed_answer(req.body) else {
+        return ouid.http_error(400, "Body needs option, answers or cancel")
+    }
+    let request_id = req.param("requestId")
+    let by_chat = caller.session.len() > 0 && ouid.tasks.is_home_chat(st, caller.session)
+    let .Some(s) = take(mut st, id) else { return not_found(id) }
+    let request = s.node(request_id) ?? std.json.Value.Null
+    let ok = answer_request(mut st, mut s, request_id, answer, by_chat)
+    put(mut st, move s)
+    if !ok {
+        return ouid.http_error(409, "That request is no longer waiting; it was answered or cancelled")
+    }
+    ouid.tasks.push_cli_change(mut st, req)
+    let by: Option<str> = if caller.session.len() > 0 { .Some(caller.session.clone()) } else { .None }
+    ouid.follows.answered(mut st, by, id, request_id, said(request, answer))
+    ouid.data(ouid.object1("success", ouid.flag(true)))
+}

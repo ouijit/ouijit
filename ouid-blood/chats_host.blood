@@ -44,7 +44,7 @@ pub fn is_live(st: ouid.State, id: str) -> bool {
 
 pub fn reply(mut st: ouid.State, to: Answer, value: std.json.Value) {
     match to {
-        .Socket { call } => st.answer(call, .Done { value }),
+        .Socket { call } => st.answer(call, .Done { value: value.clone() }),
         .Http { call, shape } => {
             let body = if shape == "id" { ouid.object1("id", value) } else if shape == "success" { ouid.object1("success", ouid.flag(true)) } else { value }
             st.respond(call, 200, ouid.object1("data", body))
@@ -55,7 +55,7 @@ pub fn reply(mut st: ouid.State, to: Answer, value: std.json.Value) {
 
 pub fn refuse(mut st: ouid.State, to: Answer, status: u16, message: str) {
     match to {
-        .Socket { call } => st.answer(call, .Failed { message }),
+        .Socket { call } => st.answer(call, .Failed { message: message.clone() }),
         .Http { call, .. } => st.respond(call, status, ouid.object1("error", ouid.text(message))),
         .Nobody => (),
     }
@@ -115,12 +115,12 @@ priv fn opt_number(v: Option<i64>) -> std.json.Value {
 
 /// `ChatHost.start`: a stored session under the id resumes; otherwise a new one starts. Answers
 /// the snapshot once the agent is launched, or at once for `eager`.
-pub fn start(mut st: ouid.State, options: std.json.Value, to: Answer) needs { ouid.Os } {
+pub fn start_chat(mut st: ouid.State, options: std.json.Value, to: Answer) needs { ouid.Os } {
     let id = opt_str(options, "id") ?? "pty-${uuid()}"
     let eager = ouid.field_bool(options, "eager") == .Some(true)
     if take(mut st, id) is .Some(live) {
         if live.starting && !eager {
-            live.pending.push(.Started { to })
+            live.pending.push(.Started { to: to.clone() })
         } else {
             reply(mut st, to, live.snapshot())
         }
@@ -253,7 +253,7 @@ pub fn start(mut st: ouid.State, options: std.json.Value, to: Answer) needs { ou
         resume_id = .Some(agent_session)
     }
     if !eager {
-        s.pending.push(.Started { to })
+        s.pending.push(.Started { to: to.clone() })
     }
     launch(mut st, mut s, resume_id)
     if eager {
@@ -319,8 +319,8 @@ pub fn launch(mut st: ouid.State, mut s: Session, resume: Option<str>) needs { o
     let parts: Vec<str> = []
     let reference = cli_reference()
     if reference.len() > 0 { parts.push(reference) }
-    if s.role() == "card" { parts.push(CARD_CHAT_FOLLOWS) }
-    parts.push(CHAT_SURFACE)
+    if s.role() == "card" { parts.push(CARD_CHAT_FOLLOWS.clone()) }
+    parts.push(CHAT_SURFACE.clone())
     if s.instructions.len() > 0 { parts.push(s.instructions.clone()) }
     s.instructions_for_agent = std.text.join(parts, "\n\n")
     let env = session_env(st, s.id, token)
@@ -520,7 +520,7 @@ pub fn prompt(mut st: ouid.State, id: str, input: std.json.Value, delivery: str,
         return
     }
     if s.starting {
-        s.pending.push(.Prompt { to, input, delivery })
+        s.pending.push(.Prompt { to: to.clone(), input: input.clone(), delivery: delivery.clone() })
     } else {
         prompt_now(mut st, mut s, input, delivery, to)
     }
@@ -637,7 +637,7 @@ pub fn interrupt(mut st: ouid.State, id: str, to: Answer) needs { ouid.Os } {
         emit_patch(mut st, mut s, object([("stopping", ouid.flag(true))]))
     }
     if s.starting {
-        s.pending.push(.Interrupt { to })
+        s.pending.push(.Interrupt { to: to.clone() })
     } else {
         interrupt_now(mut st, mut s, to)
     }
@@ -697,7 +697,7 @@ pub fn set_model(mut st: ouid.State, id: str, model: str, to: Answer) needs { ou
         return
     }
     if s.starting {
-        s.pending.push(.SetModel { to, model })
+        s.pending.push(.SetModel { to: to.clone(), model: model.clone() })
     } else {
         set_model_now(mut st, mut s, model, to)
     }
@@ -748,6 +748,7 @@ pub fn stop_chat(mut st: ouid.State, id: str) needs { ouid.Os } {
     st.tokens.revoke(id)
     st.chats.order.retain { o => o != id }
     tell_follows(mut st)
+    ouid.window.drop_asks_from(mut st, id)
     ouid.follows.ended_unread(mut st, id, unread)
     ouid.follows.chat_dropped(mut st, id)
     remember_live(mut st)

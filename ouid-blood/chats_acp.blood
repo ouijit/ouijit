@@ -177,7 +177,7 @@ pub fn acp_start(mut st: ouid.State, mut s: Session, command_line: str, env: Vec
         return .Some(why)
     }
     let spawned = try {
-        .Some(st.start_child("chats", key, argv, s.cwd, env)?)
+        Option<u64>.Some(st.start_child("chats", key, argv, s.cwd, env)?)
     } catch {
         std.sys.IoError { .. } => Option<u64>.None,
     }
@@ -205,13 +205,12 @@ pub fn refuse_real_agent(st: ouid.State, file: str) -> Option<str> needs { ouid.
     if !st.e2e || std.sys.Env.var("OUIJIT_E2E_CHAT_RECORD") == .Some("1") {
         return .None
     }
-    let real = std.sys.Fs.realpath(file) ?? file
+    let real = file.clone()
     let allowed: Vec<str> = []
     for dir in [std.sys.Env.var("TMPDIR") ?? "/tmp", "/tmp", std.sys.Env.var("OUIJIT_E2E_RUN_DIR") ?? ""] {
-        if dir.len() > 0 {
-            let r = std.sys.Fs.realpath(dir) ?? dir
-            allowed.push(r.trim_end_matches("/").to_owned())
-        }
+        let d: str = dir.clone()
+        while d.len() > 1 && d.ends_with("/") { d = d[0..d.len() - 1].clone() }
+        if d.len() > 0 { allowed.push(d) }
     }
     for dir in allowed {
         if real.starts_with("$dir/") {
@@ -325,7 +324,7 @@ priv fn acp_result(mut st: ouid.State, mut s: Session, what: str, result: std.js
 priv fn acp_failed(mut st: ouid.State, mut s: Session, what: str, message: str) needs { ouid.Os } {
     if what == "initialize" || what == "new" {
         acp_close(mut st, mut s)
-        let tail = s.acp.stderr_tail.trim().to_owned()
+        let tail = s.acp.stderr_tail.trim()
         launch_failed(mut st, mut s, if tail.len() > 0 { tail } else { message })
     } else if what == "prompt" {
         if s.acp.closing { return }
@@ -346,7 +345,7 @@ pub fn acp_exited(mut st: ouid.State, mut s: Session, code: i32, signal: i32) ne
     if s.acp.closing || s.driver != "acp" {
         return
     }
-    let tail = s.acp.stderr_tail.trim().to_owned()
+    let tail = s.acp.stderr_tail.trim()
     let detail = if tail.len() > 0 { tail } else { "${s.acp.label} exited (code $code_text)" }
     sink_session(mut st, mut s, object([
         ("status", ouid.text(if code == 0 && signal == 0 { "exited" } else { "error" })),
@@ -402,7 +401,7 @@ priv fn append_text(mut st: ouid.State, mut s: Session, kind: str, text: str) ne
             ("text", ouid.text(text)),
             ("status", ouid.text("running")),
         ]))
-        s.acp.streaming.push(Streaming { id, kind, text, created_at: created })
+        s.acp.streaming.push(Streaming { id, kind: kind.clone(), text: text.clone(), created_at: created })
         return
     }
     let sid = s.acp.stream_id.clone()
@@ -463,14 +462,14 @@ priv fn acp_notification(mut st: ouid.State, mut s: Session, method: str, params
 priv fn tool_kind(kind: str) -> str {
     if kind == "execute" { return "command" }
     if kind == "edit" || kind == "delete" || kind == "move" { return "edit" }
-    if kind == "read" || kind == "search" || kind == "fetch" { return kind }
+    if kind == "read" || kind == "search" || kind == "fetch" { return kind.clone() }
     "other"
 }
 
 priv fn tool_status(status: str) -> str {
     if status == "pending" { return "pending" }
     if status == "in_progress" { return "running" }
-    if status == "failed" || status == "completed" { return status }
+    if status == "failed" || status == "completed" { return status.clone() }
     "running"
 }
 

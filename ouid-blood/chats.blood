@@ -1,41 +1,634 @@
 namespace ouid.chats
 
-pub struct State {}
+// Chats and their cards: the channels of `src/ipc/handlers/chat.ts` and `card:*`, and which
+// chats ouid resumes when it starts again (`src/ouid/drain.ts`, `cards.ts`).
+
+priv const CARDS_SAVE_MS: u64 = 500
+
+/// A long poll on `GET chats/:id?after=&wait=`, answered by the next event or its timer.
+pub struct Poller {
+    pub call: ouid.HttpCall,
+    pub id: str,
+    pub after: u64,
+    pub key: str,
+}
+
+/// A request waiting on the window: a chat opened (`open:`), or one revived before it is
+/// messaged (`revive:`).
+pub struct Opening {
+    pub key: str,
+    pub req: ouid.Request,
+    pub id: str,
+    pub answered: bool,
+    pub since_ms: u64,
+    pub input: std.json.Value,
+    pub delivery: str,
+}
+
+pub struct State {
+    pub sessions: Map<str, Session>,
+    pub order: Vec<str>,
+    pub heard: Vec<(std.json.Value, std.json.Value)>,
+    pub pollers: Vec<Poller>,
+    pub openings: Vec<Opening>,
+    pub openers: Map<str, str>,
+    pub next: u64,
+    pub live_due: bool,
+    pub cards: std.json.Value,
+    pub cards_loaded: bool,
+    pub cards_due: bool,
+}
 
 pub fn State.new() -> State {
-    State {}
+    State {
+        sessions: Map.new(),
+        order: [],
+        heard: [],
+        pollers: [],
+        openings: [],
+        openers: Map.new(),
+        next: 1,
+        live_due: false,
+        cards: std.json.Value.Null,
+        cards_loaded: false,
+        cards_due: false,
+    }
 }
 
 pub fn invoke(st: ouid.State) -> Vec<str> {
-    []
+    [
+        "chat:start", "chat:snapshot", "chat:list-live", "chat:list-cards", "chat:since",
+        "chat:latest-for-task", "chat:empty-for-task", "chat:card-chats", "chat:prompt",
+        "chat:answer", "chat:interrupt", "chat:set-model", "chat:stop", "chat:trash",
+        "chat:restore", "card:states",
+    ]
 }
 
 pub fn sends(st: ouid.State) -> Vec<str> {
-    []
+    ["card:set-state"]
 }
 
 pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
-    []
+    [
+        ouid.route("GET", "chats", "chats"),
+        ouid.route("POST", "chats", "chats"),
+        ouid.route("GET", "chats/:ptyId", "chats"),
+        ouid.route("POST", "chats/:id/messages", "chats"),
+        ouid.route("POST", "chats/:id/requests/:requestId", "chats"),
+        ouid.route("POST", "chats/:id/interrupt", "chats"),
+    ]
 }
 
-pub fn start(mut st: ouid.State) needs { ouid.Os } {}
+// ── Lifecycle ───────────────────────────────────────────────────────
 
-pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {}
+priv fn live_file(st: ouid.State) -> str {
+    std.path.join(st.paths.ouid_dir, "live-chats.json")
+}
+
+/// The chats running now and whether each is mid-turn, kept on disk as that changes, so the
+/// next ouid resumes them. Read there rather than from the stored session, whose status
+/// shutting down overwrites.
+pub fn remember_live(mut st: ouid.State) needs { ouid.Os } {
+    st.chats.live_due = false
+    let out: Vec<std.json.Value> = []
+    for id in st.chats.order {
+        let .Some(s) = st.chats.sessions.get_view(id.clone()) else { continue }
+        let info = s.info.clone()
+        if str_of(info, "role") == "automation" || str_of(info, "status") == "exited" {
+            continue
+        }
+        out.push(object([("id", ouid.text(id)), ("midTurn", ouid.flag(holds(info)))]))
+    }
+    let file = live_file(st)
+    std.sys.write_text(file, ouid.list(move out).encode()) ?? ()
+    let _ = ouid.chmod(file, 0o600)
+}
+
+pub fn remember_live_soon(mut st: ouid.State) {
+    st.chats.live_due = true
+}
+
+priv fn live_at_last_stop(st: ouid.State) -> Vec<str> needs { ouid.Os } {
+    let parsed = std.json.Value.parse(std.sys.Fs.read_text(live_file(st)) ?? "") ?? std.json.Value.Null
+    let out: Vec<str> = []
+    for item in items_of(parsed) {
+        if item.as_str() is .Some(id) {
+            out.push(id)
+        } else if ouid.field_str(item, "id") is .Some(id) {
+            out.push(id)
+        }
+    }
+    out
+}
+
+pub fn task_open(st: ouid.State, project_path: str, task_id: i64) -> bool needs { ouid.Os } {
+    let task = ouid.db.tasks.by_number(st.db, project_path, task_id) ?? .None
+    match task {
+        .Some(t) => t.status != "done",
+        .None => false,
+    }
+}
+
+/// `resumeChats`: what was running when the last ouid stopped starts again on its conversation.
+priv fn resume(mut st: ouid.State) needs { ouid.Os } {
+    for id in live_at_last_stop(st) {
+        let .Some(row) = ouid.db.chats.get(st.db, id) ?? .None else { continue }
+        if row.trashed_at.is_some() || !is_agent_id(row.agent) || is_live(st, id) {
+            continue
+        }
+        if row.role != "home" && !(std.sys.Fs.exists(row.project_path) ?? false) {
+            continue
+        }
+        if row.task_id is .Some(n) && !task_open(st, row.project_path, n) {
+            continue
+        }
+        let options = object([
+            ("id", ouid.text(id)),
+            ("role", ouid.text(row.role)),
+            ("agent", ouid.text(row.agent)),
+            ("projectPath", ouid.text(row.project_path)),
+            ("cwd", ouid.text(row.cwd)),
+            ("eager", ouid.flag(true)),
+        ])
+        if row.task_id is .Some(n) { options = set(options, "taskId", ouid.int(n)) }
+        if row.worktree_path is .Some(w) { options = set(options, "worktreePath", ouid.text(w)) }
+        start_chat(mut st, options, .Nobody)
+        st.info("resumed a chat", object([("id", ouid.text(id))]))
+    }
+}
+
+pub fn start(mut st: ouid.State) needs { ouid.Os } {
+    resume(mut st)
+    remember_live(mut st)
+}
+
+/// A chat's agent cannot outlive ouid, so it ends here and resumes from its conversation when
+/// ouid is back.
+pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {
+    remember_live(mut st)
+    flush_cards(mut st)
+    kill_all(mut st)
+}
 
 pub fn holds_restart(st: ouid.State) -> bool {
+    for id in st.chats.order {
+        if st.chats.sessions.get_view(id.clone()) is .Some(s) && holds(s.info) {
+            return true
+        }
+    }
     false
 }
 
+// ── Lookups other slices make ───────────────────────────────────────
+
+/// A live chat's place, for the API's sandbox checks.
+pub fn session_of(st: ouid.State, id: str) -> Option<ouid.tasks.Session> {
+    let .Some(s) = st.chats.sessions.get_view(id.clone()) else { return .None }
+    let sandbox: Option<ouid.tasks.Sandbox> = if s.sandbox.is_object() {
+        .Some(ouid.tasks.Sandbox {
+            provider: str_of(s.sandbox, "provider"),
+            settings: ouid.field_str(s.sandbox, "settings") ?? s.project_path.clone(),
+        })
+    } else {
+        .None
+    }
+    .Some(ouid.tasks.Session {
+        project_path: s.project_path.clone(),
+        task_id: s.task_id,
+        worktree_path: s.worktree_path.clone(),
+        sandbox,
+        caller_terminal: id.clone(),
+    })
+}
+
+pub fn on_task(st: ouid.State, project_path: str, task_number: i64) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in st.chats.order {
+        let .Some(s) = st.chats.sessions.get_view(id.clone()) else { continue }
+        if s.project_path == project_path && s.task_id == .Some(task_number) {
+            out.push(id.clone())
+        }
+    }
+    out
+}
+
+/// Live chats as `listSessions` lists them beside terminals.
+pub fn listings(st: ouid.State) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for info in live_infos(st) {
+        out.push(listing(info))
+    }
+    out
+}
+
+pub fn listing(info: std.json.Value) -> std.json.Value {
+    let status = str_of(info, "status")
+    let agent_status = if still_working(info) {
+        ouid.text("thinking")
+    } else if status == "idle" || status == "awaiting" {
+        ouid.text("ready")
+    } else {
+        std.json.Value.Null
+    }
+    let task_id = ouid.field(info, "taskId")
+    let worktree = ouid.field(info, "worktreePath")
+    let o = object([
+        ("ptyId", ouid.field(info, "id")),
+        ("projectPath", ouid.field(info, "projectPath")),
+        ("command", ouid.text("")),
+        ("label", ouid.text(str_of(info, "label"))),
+        ("taskId", if task_id.is_null() { undefined() } else { task_id }),
+        ("worktreePath", if worktree.is_null() { undefined() } else { worktree }),
+        ("surface", ouid.text("chat")),
+        ("agentStatus", agent_status),
+    ])
+    if ouid.field(info, "sandbox").is_object() { o = set(o, "sandbox", ouid.field(info, "sandbox")) }
+    let background = items_of(ouid.field(info, "background")).len()
+    if background > 0 { o = set(o, "background", ouid.number(background)) }
+    defined(o)
+}
+
+/// `describeSession` in the router, for a chat.
+pub fn described(info: std.json.Value) -> std.json.Value {
+    let task_id = ouid.field(info, "taskId")
+    let worktree = ouid.field(info, "worktreePath")
+    let sandbox = ouid.field(info, "sandbox")
+    let o = object([
+        ("sessionId", ouid.field(info, "id")),
+        ("kind", ouid.text("chat")),
+        ("label", ouid.text(str_of(info, "label"))),
+        ("projectPath", ouid.field(info, "projectPath")),
+        ("taskNumber", task_id),
+        ("worktreePath", worktree),
+        ("sandbox", ouid.text(if sandbox.is_object() { str_of(sandbox, "provider") } else { "host" })),
+        ("agentStatus", ouid.field(listing(info), "agentStatus")),
+    ])
+    let background = items_of(ouid.field(info, "background")).len()
+    if background > 0 { o = set(o, "background", ouid.number(background)) }
+    o
+}
+
+// ── Snapshots ───────────────────────────────────────────────────────
+
+/// The row's columns win over the info it stores.
+pub fn stored_info(row: ouid.db.chats.ChatRow) -> std.json.Value {
+    let info = std.json.Value.parse(row.info) ?? object([])
+    let sandbox = match row.sandbox {
+        .Some(t) => std.json.Value.parse(t) ?? std.json.Value.Null,
+        .None => std.json.Value.Null,
+    }
+    let agent_session = match row.agent_session_id {
+        .Some(a) => ouid.text(a),
+        .None => std.json.Value.Null,
+    }
+    set(set(set(info, "role", ouid.text(row.role)), "agentSessionId", agent_session), "sandbox", sandbox)
+}
+
+/// A live chat's snapshot, or a stored one's; `Null` for neither.
+pub fn snapshot_of(st: ouid.State, id: str) -> std.json.Value needs { ouid.Os } {
+    if st.chats.sessions.get_view(id.clone()) is .Some(s) {
+        return s.snapshot()
+    }
+    let .Some(row) = ouid.db.chats.get(st.db, id) ?? .None else { return std.json.Value.Null }
+    let nodes: Vec<std.json.Value> = []
+    for body in ouid.db.chats.nodes(st.db, row.id) ?? [] {
+        nodes.push(std.json.Value.parse(body) ?? object([]))
+    }
+    object([("info", stored_info(row)), ("nodes", ouid.list(move nodes)), ("seq", ouid.number(row.seq))])
+}
+
+priv fn first_asked(st: ouid.State, id: str) -> Option<str> needs { ouid.Os } {
+    for n in items_of(ouid.field(snapshot_of(st, id), "nodes")) {
+        if str_of(n, "kind") == "user_message" && !truthy(n, "wake") {
+            return .Some(str_of(n, "text"))
+        }
+    }
+    .None
+}
+
+/// Messages handed over mid-turn and not read yet, and those Ouijit holds.
+pub fn unread_of(st: ouid.State, id: str) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    if st.chats.sessions.get_view(id.clone()) is .Some(s) {
+        for n in s.nodes {
+            let nid = str_of(n, "id")
+            if str_of(n, "kind") == "user_message" && (s.is_unread(nid) || s.is_queued(nid)) {
+                let delivery = if str_of(n, "delivery") == "steer" { "steer" } else { "queued" }
+                out.push(object([("id", ouid.text(nid)), ("text", ouid.field(n, "text")), ("delivery", ouid.text(delivery))]))
+            }
+        }
+    }
+    ouid.list(move out)
+}
+
+pub fn empty_task_chat(st: ouid.State, project_path: str, task_id: i64) -> std.json.Value needs { ouid.Os } {
+    for info in live_infos(st) {
+        let id = str_of(info, "id")
+        if str_of(info, "role") == "card" && str_of(info, "projectPath") == project_path && ouid.field(info, "taskId").as_i64() == .Some(task_id)
+            && first_asked(st, id).is_none() && items_of(unread_of(st, id)).len() == 0 {
+            return info.clone()
+        }
+    }
+    std.json.Value.Null
+}
+
+priv fn latest_for_task(st: ouid.State, project_path: str, task_id: i64) -> std.json.Value needs { ouid.Os } {
+    let rows = ouid.db.chats.list_for_task(st.db, project_path, task_id) ?? []
+    if rows.len() == 0 {
+        return std.json.Value.Null
+    }
+    snapshot_of(st, rows[0].id)
+}
+
+priv fn card_chats(st: ouid.State, project_path: str) -> std.json.Value needs { ouid.Os } {
+    let out: Vec<std.json.Value> = []
+    for row in ouid.db.chats.list_card_chats(st.db, project_path) ?? [] {
+        let .Some(asked) = first_asked(st, row.id) else { continue }
+        if !is_agent_id(row.agent) { continue }
+        let task_id = match row.task_id {
+            .Some(n) => ouid.int(n),
+            .None => std.json.Value.Null,
+        }
+        out.push(object([
+            ("id", ouid.text(row.id)),
+            ("taskId", task_id),
+            ("agent", ouid.text(row.agent)),
+            ("sandbox", ouid.field(stored_info(row), "sandbox")),
+            ("firstMessage", ouid.text(asked)),
+            ("updatedAt", ouid.text(row.updated_at)),
+        ]))
+    }
+    ouid.list(move out)
+}
+
+pub fn live_infos(st: ouid.State) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for id in st.chats.order {
+        if st.chats.sessions.get_view(id.clone()) is .Some(s) {
+            out.push(s.info.clone())
+        }
+    }
+    out
+}
+
+// ── Cards (`src/ouid/cards.ts`) ─────────────────────────────────────
+
+priv fn cards_file(st: ouid.State) -> str {
+    std.path.join(st.paths.ouid_dir, "cards.json")
+}
+
+priv fn cards(mut st: ouid.State) -> std.json.Value needs { ouid.Os } {
+    if !st.chats.cards_loaded {
+        st.chats.cards_loaded = true
+        let parsed = std.json.Value.parse(std.sys.Fs.read_text(cards_file(st)) ?? "") ?? object([])
+        st.chats.cards = if parsed.is_object() { parsed } else { object([]) }
+    }
+    st.chats.cards.clone()
+}
+
+priv fn save_cards(mut st: ouid.State, all: std.json.Value) needs { ouid.Os } {
+    st.chats.cards = defined(all)
+    if !st.chats.cards_due {
+        st.chats.cards_due = true
+        st.after(CARDS_SAVE_MS, "chats", "cards")
+    }
+}
+
+priv fn flush_cards(mut st: ouid.State) needs { ouid.Os } {
+    st.cancel_timer("chats", "cards")
+    st.chats.cards_due = false
+    if !st.chats.cards_loaded { return }
+    let file = cards_file(st)
+    std.sys.write_text(file, st.chats.cards.encode()) ?? ()
+    let _ = ouid.chmod(file, 0o600)
+}
+
+priv fn set_card_state(mut st: ouid.State, id: str, state: std.json.Value) needs { ouid.Os } {
+    let all = cards(mut st)
+    if state.is_object() {
+        let before = ouid.field(all, id)
+        save_cards(mut st, set(all, id, if before.is_object() { merged(before, state) } else { state }))
+    } else {
+        save_cards(mut st, set(all, id, undefined()))
+    }
+}
+
+/// Every live card chat, and each stopped one with a card whose task is still open; a card left
+/// on a finished task is forgotten.
+priv fn list_cards(mut st: ouid.State) -> std.json.Value needs { ouid.Os } {
+    let all = cards(mut st)
+    let out: Vec<std.json.Value> = []
+    for info in live_infos(st) {
+        if str_of(info, "role") == "card" {
+            out.push(object([("info", info.clone()), ("live", ouid.flag(true))]))
+        }
+    }
+    let forget: Vec<str> = []
+    if all is std.json.Value.Object { keys, values } {
+        for i in 0..keys.len() {
+            let id: str = keys[i].clone()
+            if !truthy(values[i], "chat") || is_live(st, id) { continue }
+            let .Some(row) = ouid.db.chats.get(st.db, id) ?? .None else { continue }
+            if row.task_id is .Some(n) && !task_open(st, row.project_path, n) {
+                forget.push(id)
+                continue
+            }
+            out.push(object([("info", stored_info(row)), ("live", ouid.flag(false))]))
+        }
+    }
+    if forget.len() > 0 {
+        let kept = all
+        for id in forget { kept = set(kept, id, undefined()) }
+        save_cards(mut st, kept)
+    }
+    ouid.list(move out)
+}
+
+// ── Socket channels ─────────────────────────────────────────────────
+
+/// The chat that opened a chat; on a task, the chat that started it or follows it.
+pub fn opener_of(st: ouid.State, id: str) -> Option<str> needs { ouid.Os } {
+    if st.chats.openers.get_view(id.clone()) is .Some(o) {
+        return .Some(o.to_owned())
+    }
+    let .Some(s) = st.chats.sessions.get_view(id.clone()) else { return .None }
+    ouid.follows.opener_of(st, id, s.project_path, s.task_id)
+}
+
 pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    let to = Answer.Socket { call: c.clone() }
+    let id = ouid.arg_str(args, 0) ?? ""
+    if channel == "chat:start" {
+        start_chat(mut st, ouid.arg(args, 0), to)
+        return .Later
+    }
+    if channel == "chat:snapshot" {
+        return .Done { value: snapshot_of(st, id) }
+    }
+    if channel == "chat:list-live" {
+        return .Done { value: ouid.list(live_infos(st)) }
+    }
+    if channel == "chat:list-cards" {
+        return .Done { value: list_cards(mut st) }
+    }
+    if channel == "card:states" {
+        return .Done { value: cards(mut st) }
+    }
+    if channel == "chat:since" {
+        let seq = ouid.arg(args, 1).as_u64() ?? 0
+        let value = match st.chats.sessions.get_view(id.clone()) {
+            .Some(s) => s.since(seq),
+            .None => std.json.Value.Null,
+        }
+        return .Done { value }
+    }
+    if channel == "chat:latest-for-task" {
+        return .Done { value: latest_for_task(st, id, ouid.arg(args, 1).as_i64() ?? 0) }
+    }
+    if channel == "chat:empty-for-task" {
+        return .Done { value: empty_task_chat(st, id, ouid.arg(args, 1).as_i64() ?? 0) }
+    }
+    if channel == "chat:card-chats" {
+        return .Done { value: card_chats(st, id) }
+    }
+    if channel == "chat:prompt" {
+        let input = ouid.arg(args, 1)
+        let typed = truthy(input, "typed")
+        if !typed {
+            if opener_of(st, id) is .Some(opener) {
+                input = set(set(input, "from", ouid.text(opener)), "quiet", ouid.flag(true))
+            }
+        }
+        prompt(mut st, id, input, ouid.arg_str(args, 2) ?? "auto", to)
+        if typed {
+            ouid.follows.user_took_over(mut st, id, str_of(input, "text"))
+        }
+        return .Later
+    }
+    if channel == "chat:answer" {
+        let request_id = ouid.arg_str(args, 1) ?? ""
+        let answer = ouid.arg(args, 2)
+        let .Some(s) = take(mut st, id) else { return .Failed { message: "Chat session $id not found" } }
+        let request = s.node(request_id) ?? std.json.Value.Null
+        let ok = answer_request(mut st, mut s, request_id, answer, false)
+        put(mut st, move s)
+        if ok {
+            ouid.follows.answered(mut st, .None, id, request_id, said(request, answer))
+        }
+        return .Done { value: ouid.flag(ok) }
+    }
+    if channel == "chat:interrupt" {
+        interrupt(mut st, id, to)
+        return .Later
+    }
+    if channel == "chat:set-model" {
+        set_model(mut st, id, ouid.arg_str(args, 1) ?? "", to)
+        return .Later
+    }
+    if channel == "chat:stop" {
+        stop_chat(mut st, id)
+        return .Done { value: std.json.Value.Null }
+    }
+    if channel == "chat:trash" {
+        stop_chat(mut st, id)
+        ouid.db.chats.trash(st.db, id, now_iso()) ?? ()
+        return .Done { value: std.json.Value.Null }
+    }
+    if channel == "chat:restore" {
+        ouid.db.chats.restore(st.db, id) ?? ()
+        return .Done { value: std.json.Value.Null }
+    }
     .Failed { message: "No handler for $channel" }
 }
 
-pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid.Os } {}
-
-pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
-    ouid.http_error(404, "No route for ${req.method} ${req.path}")
+pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid.Os } {
+    if channel == "card:set-state" {
+        set_card_state(mut st, ouid.arg_str(args, 0) ?? "", ouid.arg(args, 1))
+    }
 }
 
-pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {}
+// ── Timers and agent processes ──────────────────────────────────────
 
-pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {}
+pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    if key == "cards" {
+        flush_cards(mut st)
+    } else if key.starts_with("flush:") {
+        let id: str = key[6..].clone()
+        if take(mut st, id) is .Some(s) {
+            flush(mut st, mut s)
+            put(mut st, move s)
+        }
+    } else if key.starts_with("kill:") {
+        let child = std.num.parse_u64(key[5..]) ?? 0
+        if child != 0 {
+            let _ = st.signal_child(child, 9)
+        }
+    } else if key.starts_with("poll:") {
+        poll_timed_out(mut st, key)
+    } else if key.starts_with("open:") || key.starts_with("revive:") {
+        opening_due(mut st, key)
+    }
+}
+
+/// Agent processes are keyed `<chat id>#<launch>`; one from a launch since replaced is ignored.
+pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    let hash = key.find("#") ?? key.len()
+    if hash == key.len() { return }
+    let id: str = key[0..hash].clone()
+    let generation = std.num.parse_u64(key[hash + 1..]) ?? 0
+    let .Some(s) = take(mut st, id) else { return }
+    if s.generation == generation {
+        match event {
+            .Output { stream, bytes } => acp_output(mut st, mut s, stream, bytes),
+            .Exited { code, signal } => acp_exited(mut st, mut s, code, signal),
+        }
+    }
+    put(mut st, move s)
+}
+
+// ── Long polls ──────────────────────────────────────────────────────
+
+/// Answers every long poll on `s` that has something new.
+pub fn answer_pollers(mut st: ouid.State, s: Session) {
+    let done: Vec<str> = []
+    for p in st.chats.pollers {
+        if p.id == s.id && s.seq > p.after {
+            done.push(p.key.clone())
+        }
+    }
+    for key in done {
+        let .Some(i) = st.chats.pollers.find_index { p => p.key == key } else { continue }
+        let call = st.chats.pollers[i].call.clone()
+        let after = st.chats.pollers[i].after
+        st.chats.pollers.retain { p => p.key != key }
+        st.cancel_timer("chats", key)
+        respond_events(mut st, call, s.id, s.since(after))
+    }
+}
+
+pub fn respond_events(mut st: ouid.State, call: ouid.HttpCall, id: str, events: std.json.Value) {
+    if events.is_null() {
+        st.respond(call, 410, ouid.object1("error", ouid.text("Those events are gone; read the chat again")))
+    } else {
+        st.respond(call, 200, ouid.object1("data", object([("id", ouid.text(id)), ("events", events.clone())])))
+    }
+}
+
+priv fn poll_timed_out(mut st: ouid.State, key: str) {
+    let .Some(i) = st.chats.pollers.find_index { p => p.key == key } else { return }
+    let call = st.chats.pollers[i].call.clone()
+    let id = st.chats.pollers[i].id.clone()
+    let after = st.chats.pollers[i].after
+    st.chats.pollers.retain { p => p.key != key }
+    let events = match st.chats.sessions.get_view(id.clone()) {
+        .Some(s) => s.since(after),
+        .None => std.json.Value.Null,
+    }
+    respond_events(mut st, call, id, events)
+}
+
+pub fn next_key(mut st: ouid.State, kind: str) -> str {
+    let n = st.chats.next
+    st.chats.next += 1
+    "$kind:$n"
+}
