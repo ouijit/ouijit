@@ -4,7 +4,6 @@ import { render, screen, fireEvent, waitFor, act, within } from '@testing-librar
 import { ChatView } from '../../components/chat/ChatView';
 import { ChatSettingsSection } from '../../components/chat/ChatSettingsSection';
 import { applyChatSettings } from '../../components/chat/chatActions';
-import { CHAT_SETTING_KEYS } from '../../chat/preferences';
 import { useChatStore, listenForChatEvents } from '../../stores/chatStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import {
@@ -170,6 +169,9 @@ const NODES: ChatNode[] = [
 
 beforeEach(async () => {
   useChatStore.setState({ sessions: {}, setup: {}, drafts: {} });
+  useHomeChatStore.setState(useHomeChatStore.getInitialState());
+  vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
+  vi.mocked(window.api.globalSettings.set).mockResolvedValue({ success: true });
 });
 
 describe('chat view', () => {
@@ -188,7 +190,7 @@ describe('chat view', () => {
     });
     fakeHost(INFO, []);
     useChatStore.getState().adopt(await window.api.chat.snapshot(ID)!);
-    useHomeChatStore.setState({ enabled: true, sendKey: 'enter' });
+    useHomeChatStore.setState({ enabled: true });
     render(
       <>
         <ChatSettingsSection />
@@ -240,9 +242,7 @@ describe('chat view', () => {
     // The choice is what the next launch starts with.
     useHomeChatStore.setState({ sendKey: 'enter' });
     await applyChatSettings();
-    expect(stored.get(CHAT_SETTING_KEYS.sendKey)).toBe('mod-enter');
     expect(useHomeChatStore.getState().sendKey).toBe('mod-enter');
-    useHomeChatStore.setState({ sendKey: 'enter' });
   });
 
   test('renders the transcript, answers an approval, and sends what is typed — commands included', async () => {

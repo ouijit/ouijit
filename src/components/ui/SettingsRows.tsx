@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 
-/** A settings-panel row with its control as children, shared by the app settings sections. */
 export function SettingsRow({
   label,
   description,
