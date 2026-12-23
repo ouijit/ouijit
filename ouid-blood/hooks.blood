@@ -14,6 +14,10 @@ pub struct State {
     pub told: Option<(i32, u64)>,
     pub agent_statuses: Map<str, (str, u64)>,
     pub union_profile_ready: bool,
+    /// The agent packs still to `nono pull`, the first being pulled now; empty when none is.
+    pub pulls: Vec<str>,
+    pub pull_output: str,
+    pub nono_waiters: Map<str, NonoWaiter>,
 }
 
 pub fn State.new() -> State {
@@ -28,6 +32,9 @@ pub fn State.new() -> State {
         told: .None,
         agent_statuses: Map.new(),
         union_profile_ready: false,
+        pulls: [],
+        pull_output: "",
+        nono_waiters: Map.new(),
     }
 }
 
@@ -301,6 +308,15 @@ pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { oui
         return .Later
     }
     let caller = caller_of(st, req)
+    let wraps_in_nono = req.route == "sandbox/wrap" && (ouid.field_str(req.body, "backend") ?? "nono") == "nono"
+    let can_wrap = ouid.field(req.body, "argv").len() > 0 && (ouid.field_str(req.body, "cwd") ?? "").starts_with("/") && session(st, req.auth.session).is_some()
+    if wraps_in_nono && can_wrap {
+        let key = "nono-wrap:${req.call.fd}:${req.call.serial}"
+        let waiter = NonoWaiter { call: .None, http: .Some(req.call), session: req.auth.session.clone(), payload: req.body.clone(), failure: .None }
+        if prepare_nono(mut st, "hooks", key, waiter) is .Waiting {
+            return .Later
+        }
+    }
     try {
         ouid.data(route_http(mut st, req, caller)?)
     } catch {
@@ -391,9 +407,15 @@ pub fn parse_sandbox(v: std.json.Value, name: str) -> Option<str> fails { Refuse
 pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
     if key == "env-timeout" {
         env_timer(mut st)
+    } else if key.starts_with("nono-wrap:") {
+        wrap_resumed(mut st, key)
     }
 }
 
 pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
-    env_child(mut st, key, event)
+    if key == "nono-pull" {
+        pull_child(mut st, event)
+    } else {
+        env_child(mut st, key, event)
+    }
 }
