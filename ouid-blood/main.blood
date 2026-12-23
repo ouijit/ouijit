@@ -1,5 +1,148 @@
 namespace ouid
 
-pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out("ouid\n")?
+pub fn main() -> u8 needs { std.sys.Host } {
+    provide { std.sys.ProcSys, std.os.Libc, Posix } { run_ouid() }
+}
+
+pub fn run_ouid() -> u8 needs { Os } {
+    let args = parse_args(std.os.args())
+    if args.user_data.len() == 0 {
+        args.user_data = std.path.join(std.sys.Env.var("HOME") ?? "/", "Library/Application Support/Ouijit")
+    }
+    let paths = paths_for(args)
+    let log = Log { file: std.path.join(paths.ouid_dir, "ouid.log"), to_stderr: std.sys.Env.var("OUID_LOG_STDERR") == .Some("1") }
+    if answers(paths.socket, 3000) || !claim_serving(paths) {
+        log.info("another ouid is already serving; leaving it be", object1("socketPath", text(paths.socket)))
+        return 0
+    }
+    std.sys.Process.ignore_sigpipe()
+    std.sys.Fs.remove(paths.socket) ?? ()
+    let st = State.new(paths, args, log)
+    let meta = std.json.object()
+    meta.push("version", text(st.version))
+    meta.push("pid", number(st.pid.to_u64()))
+    meta.push("userData", text(paths.user_data))
+    st.info("starting", meta.finish())
+    st.id = ouid_id(paths)
+    register(mut st)
+    let code = try {
+        serve_on_listeners(mut st)?
+    } catch {
+        err => {
+            st.warn("could not start", object1("error", text("$err")))
+            1
+        },
+    }
+    std.sys.Fs.remove(paths.socket) ?? ()
+    release_serving(paths, st.pid)
+    let ended = std.json.object()
+    ended.push("code", number(code.to_u64()))
+    ended.push("reason", text(st.exit_reason))
+    st.info("exited", ended.finish())
+    code
+}
+
+priv fn serve_on_listeners(mut st: State) -> u8 needs { Os } fails { std.sys.IoError } {
+    let api = listen_api(previous_api_port(st.paths))?
+    st.api_port = local_port(api)
+    remember_api_port(st.paths, st.api_port)
+    start_all(mut st)
+    let socket = std.sys.Unix.listen_with_mode(st.paths.socket, 128, 0o600)?
+    std.sys.Net.set_nonblocking(socket, true) ?? ()
+    let socket_raw = std.os.into_raw(move socket)
+    let poll = std.sys.Poll.open()?
+    let watcher = std.sys.Signals.open([std.sys.Signal.Term, std.sys.Signal.Int, std.sys.Signal.Hup])?
+    let signal_fd: i32 = match std.sys.Signals.poll_fd(watcher) {
+        .Some(b) => b.raw_fd(),
+        .None => -1,
+    }
+    watch_parent(mut st)
+    st.info("started", std.json.Value.Null)
+    let code = serve(mut st, Listeners { socket: socket_raw, api, signals: signal_fd }, mut poll, watcher)
+    close_fd(socket_raw)
+    std.sys.Fs.remove(st.paths.socket) ?? ()
+    close_fd(api)
+    flush_before_exit(mut st, mut poll)
+    std.sys.Poll.close(mut poll) ?? ()
+    watcher.close() ?? ()
+    code
+}
+
+/// `127.0.0.1:port`, or any free port when that one is taken or none is asked for.
+priv fn listen_api(port: u16) -> i32 needs { Os } fails { std.sys.IoError } {
+    let loopback = std.sys.Ipv4Addr.from_bits(2130706433)
+    let options = std.sys.ListenOptions { reuse_addr: false }
+    let fd = if port > 0 {
+        try {
+            std.sys.Net.listen(std.sys.SocketAddr.v4(loopback, port), options)?
+        } catch {
+            _ => std.sys.Net.listen(std.sys.SocketAddr.v4(loopback, 0), options)?,
+        }
+    } else {
+        std.sys.Net.listen(std.sys.SocketAddr.v4(loopback, 0), options)?
+    }
+    std.sys.Net.set_nonblocking(fd, true) ?? ()
+    std.os.into_raw(move fd)
+}
+
+priv fn local_port(fd: i32) -> u16 needs { Os } {
+    let f = std.os.from_raw(fd)
+    let port = std.sys.Net.local_port(f) ?? 0
+    let _ = std.os.into_raw(move f)
+    port
+}
+
+priv fn state_file(paths: Paths) -> str {
+    std.path.join(paths.ouid_dir, "state.json")
+}
+
+/// The API's port before a restart, so terminals still running from then reach it at the URL they
+/// were given.
+priv fn previous_api_port(paths: Paths) -> u16 needs { Os } {
+    let text = std.sys.Fs.read_text(state_file(paths)) ?? ""
+    let v = std.json.Value.parse(text) ?? std.json.Value.Null
+    (field_u64(v, "apiPort") ?? 0).to_u16()
+}
+
+priv fn remember_api_port(paths: Paths, port: u16) needs { Os } {
+    std.sys.write_text(state_file(paths), object1("apiPort", number(port.to_u64())).encode()) ?? ()
+    let _ = chmod(state_file(paths), 0o600)
+}
+
+/// Whether an ouid answers on `socket` with a hello within `timeout_ms`.
+pub fn answers(socket: str, timeout_ms: u64) -> bool needs { Os } {
+    let connected: Option<std.os.Fd> = try { .Some(std.sys.Unix.connect(socket)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(fd) = connected else { return false }
+    std.sys.Net.set_nonblocking(fd, true) ?? ()
+    let raw = std.os.into_raw(move fd)
+    let deadline = std.sys.Clock.now() + timeout_ms * 1000000
+    let got = std.bytes.Bytes.new()
+    let poll: Option<std.sys.Poller> = try { .Some(std.sys.Poll.open()?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(p) = poll else {
+        close_fd(raw)
+        return false
+    }
+    std.sys.Poll.register(mut p, raw, std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable)) ?? ()
+    let ready = Vec.with_capacity(4)
+    let answered = loop {
+        let now = std.sys.Clock.now()
+        if now >= deadline {
+            break false
+        }
+        let _ = try { std.sys.Poll.wait(mut p, mut ready, .Some(deadline - now))? } catch { std.sys.IoError { .. } => 0 }
+        let f = std.os.from_raw(raw)
+        let n: i64 = try { std.sys.Net.recv_upto(f, mut got, 65536)?.to_i64() } catch { err => if err.kind is .WouldBlock { 0 } else { -1 } }
+        let _ = std.os.into_raw(move f)
+        if n < 0 || (n == 0 && ready.len() > 0 && got.len() == 0) {
+            break false
+        }
+        let nl = std.bytes.find_byte(got, 0, got.len(), '\n')
+        if nl < got.len() {
+            let first = std.json.Value.parse_bytes(got.view_of()[0..nl]) ?? std.json.Value.Null
+            break !field(first, "hello").is_null()
+        }
+    }
+    std.sys.Poll.close(mut p) ?? ()
+    close_fd(raw)
+    answered
 }

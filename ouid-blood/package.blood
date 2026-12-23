@@ -2,4 +2,5 @@ Package {
     name: "ouid"
     version: "0.1.0"
     entry: "ouid.main"
+    ffi: Ffi { symbols: ["chmod", "getuid", "getppid"] }
 }

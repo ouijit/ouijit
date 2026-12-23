@@ -1,0 +1,41 @@
+namespace ouid
+
+/// ouid's command line, as `parseOuidArgs` reads it.
+pub struct Args {
+    pub user_data: str,
+    pub worktrees: str,
+    pub resources: str,
+    pub app_resources: str,
+    pub exit_with: u64,
+    pub bridge: bool,
+}
+
+pub fn parse_args(argv: Vec<str>) -> Args {
+    Args {
+        user_data: flag_value(argv, "user-data"),
+        worktrees: flag_value(argv, "worktrees"),
+        resources: flag_value(argv, "resources"),
+        app_resources: flag_value(argv, "app-resources"),
+        exit_with: std.num.parse_u64(flag_value(argv, "exit-with")) ?? 0,
+        bridge: argv.contains("--bridge"),
+    }
+}
+
+priv fn flag_value(argv: Vec<str>, name: str) -> str {
+    let prefix = "--$name="
+    for arg in argv {
+        if arg.starts_with(prefix) {
+            return arg[prefix.len()..].clone()
+        }
+    }
+    ""
+}
+
+test "flags are read by name and the rest ignored" {
+    let a = parse_args(["--user-data=/u", "--exit-with=42", "--bridge", "--worktrees=/w"])
+    assert a.user_data == "/u"
+    assert a.worktrees == "/w"
+    assert a.exit_with == 42
+    assert a.bridge
+    assert a.resources == ""
+}

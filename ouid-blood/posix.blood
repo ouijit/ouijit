@@ -1,0 +1,23 @@
+namespace ouid
+
+/// The C calls std does not wrap.
+pub extern service Posix {
+    fn chmod(path: std.ffi.CStr, mode: u32) -> i32 fails { std.os.Errno } = "chmod";
+    fn getuid() -> u32 = "getuid";
+}
+
+/// Every service ouid's code reaches. A slice that needs another adds it here and to the `provide`
+/// in `main`.
+pub bundle Os = { std.sys.Host, std.sys.ProcSys, std.os.Libc, Posix }
+
+pub fn chmod(path: str, mode: u32) -> bool needs { Posix } {
+    provide { std.mem.Arena } {
+        try {
+            let c = std.ffi.CStr.from_str(path)?
+            Posix.chmod(c, mode)?
+            true
+        } catch {
+            _ => false,
+        }
+    }
+}

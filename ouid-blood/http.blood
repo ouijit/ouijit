@@ -1,0 +1,209 @@
+namespace ouid
+
+pub struct Param {
+    pub key: str,
+    pub value: str,
+}
+
+/// One HTTP request as it arrived, before anyone has looked at who sent it.
+pub struct RawRequest {
+    pub method: str,
+    pub target: str,
+    pub headers: Vec<Param>,
+    pub body: str,
+}
+
+pub enum HttpParse {
+    Incomplete,
+    Bad,
+    Done { req: RawRequest, used: u64 },
+}
+
+/// A body past this is refused; the largest the TypeScript API takes on any route is far less.
+pub const MAX_HTTP_BODY: u64 = 16777216
+
+/// A request off the front of `buf`: request line, headers, then a `Content-Length` body.
+pub fn parse_request(buf: [u8]) -> HttpParse {
+    let end = std.bytes.find(buf, 0, buf.len(), b"\r\n\r\n")
+    if end == buf.len() {
+        return if buf.len() > 65536 { .Bad } else { .Incomplete }
+    }
+    let head = std.text.from_utf8_lossy(buf[0..end])
+    let lines = head.split("\r\n")
+    if lines.len() == 0 {
+        return .Bad
+    }
+    let first = lines[0].split(" ")
+    if first.len() < 2 {
+        return .Bad
+    }
+    let headers: Vec<Param> = []
+    let length: u64 = 0
+    for i in 1..lines.len() {
+        let line = lines[i]
+        let colon = line.find(":") ?? line.len()
+        if colon == line.len() {
+            continue
+        }
+        let key = std.text.ascii_lower_str(line[0..colon].clone())
+        let value = line[colon + 1..].trim().clone()
+        if key == "content-length" {
+            length = std.num.parse_u64(value) ?? 0
+        }
+        headers.push(Param { key, value })
+    }
+    if length > MAX_HTTP_BODY {
+        return .Bad
+    }
+    let start = end + 4
+    if buf.len() - start < length {
+        return .Incomplete
+    }
+    let body = std.text.from_utf8_lossy(buf[start..start + length])
+    .Done { req: RawRequest { method: first[0].clone(), target: first[1].clone(), headers, body }, used: start + length }
+}
+
+pub fn header(headers: Vec<Param>, key: str) -> str {
+    for h in headers {
+        if h.key == key {
+            return h.value.clone()
+        }
+    }
+    ""
+}
+
+/// `target`'s path, without its query.
+pub fn path_of(target: str) -> str {
+    let q = target.find("?") ?? target.len()
+    target[0..q].clone()
+}
+
+/// `target`'s query, decoded as `URLSearchParams` does.
+pub fn query_of(target: str) -> Vec<Param> {
+    let out: Vec<Param> = []
+    let q = target.find("?") ?? target.len()
+    if q == target.len() {
+        return out
+    }
+    let rest: str = target[q + 1..].clone()
+    for pair in rest.split("&") {
+        if pair.len() == 0 {
+            continue
+        }
+        let eq = pair.find("=") ?? pair.len()
+        let key: str = ""
+        std.enc.push_percent_decode_form_lossy(mut key, pair[0..eq].clone())
+        let value: str = ""
+        if eq < pair.len() {
+            std.enc.push_percent_decode_form_lossy(mut value, pair[eq + 1..].clone())
+        }
+        out.push(Param { key, value })
+    }
+    out
+}
+
+/// The path's segments, empty ones dropped, as the TypeScript router splits it.
+pub fn segments_of(path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in path.split("/") {
+        if s.len() > 0 {
+            out.push(s.clone())
+        }
+    }
+    out
+}
+
+pub fn reason(status: u16) -> str {
+    match status {
+        200 => "OK",
+        201 => "Created",
+        204 => "No Content",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        409 => "Conflict",
+        413 => "Payload Too Large",
+        500 => "Internal Server Error",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        _ => "Unknown",
+    }
+}
+
+/// A whole response; every one closes its connection.
+pub fn response_bytes(status: u16, body: Option<std.json.Value>) -> str {
+    let text_body: str = match body {
+        .Some(v) => v.encode(),
+        .None => "",
+    }
+    let out = "HTTP/1.1 ${status} ${reason(status)}\r\n"
+    if text_body.len() > 0 {
+        out.push("Content-Type: application/json\r\n")
+    }
+    out.push("Content-Length: ${text_body.len()}\r\nConnection: close\r\n\r\n")
+    out.push(text_body)
+    out
+}
+
+/// A route a slice serves: `pattern` is the path after `/api/`, with `:name` segments.
+pub struct Route {
+    pub method: str,
+    pub pattern: str,
+    pub owner: str,
+}
+
+pub fn route(method: str, pattern: str, owner: str) -> Route {
+    Route { method: method.clone(), pattern: pattern.clone(), owner: owner.clone() }
+}
+
+/// The first route matching, and the values of its `:name` segments.
+pub fn match_route(routes: [Route], method: str, segments: Vec<str>) -> Option<(u64, Map<str, str>)> {
+    for i in 0..routes.len() {
+        let r = routes[i]
+        if r.method != method {
+            continue
+        }
+        let parts = segments_of(r.pattern)
+        if parts.len() != segments.len() {
+            continue
+        }
+        let params: Map<str, str> = Map.new()
+        let matched = true
+        for j in 0..parts.len() {
+            if parts[j].starts_with(":") {
+                params.insert(parts[j][1..].clone(), segments[j].clone())
+            } else if parts[j] != segments[j] {
+                matched = false
+                break
+            }
+        }
+        if matched {
+            return .Some((i, move params))
+        }
+    }
+    .None
+}
+
+test "a request is parsed once all of it has arrived" {
+    let text = "POST /api/tasks/3?project=%2Fa%20b&x=1 HTTP/1.1\r\nHost: h\r\nContent-Length: 7\r\nAuthorization: Bearer t\r\n\r\n{\"a\":1}"
+    let whole = std.bytes.of_str(text)
+    assert parse_request(whole.view_of()[0..whole.len() - 3]) is .Incomplete
+    match parse_request(whole) {
+        .Done { req, used } => {
+            assert used == whole.len()
+            assert req.method == "POST"
+            assert path_of(req.target) == "/api/tasks/3"
+            assert header(req.headers, "authorization") == "Bearer t"
+            assert req.body == "{\"a\":1}"
+            let q = query_of(req.target)
+            assert q.len() == 2
+            assert q[0].value == "/a b"
+        },
+        _ => assert false,
+    }
+    let routes = [route("GET", "tasks", "tasks"), route("PATCH", "tasks/:number/status", "tasks")]
+    let m = match_route(routes, "PATCH", segments_of("tasks/3/status"))
+    assert m.is_some()
+    assert match_route(routes, "GET", segments_of("tasks/3")).is_none()
+}

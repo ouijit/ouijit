@@ -1,0 +1,41 @@
+namespace ouid.github
+
+pub struct State {}
+
+pub fn State.new() -> State {
+    State {}
+}
+
+pub fn invoke(st: ouid.State) -> Vec<str> {
+    []
+}
+
+pub fn sends(st: ouid.State) -> Vec<str> {
+    []
+}
+
+pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
+    []
+}
+
+pub fn start(mut st: ouid.State) needs { ouid.Os } {}
+
+pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {}
+
+pub fn holds_restart(st: ouid.State) -> bool {
+    false
+}
+
+pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    .Failed { message: "No handler for $channel" }
+}
+
+pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid.Os } {}
+
+pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    ouid.http_error(404, "No route for ${req.method} ${req.path}")
+}
+
+pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {}
+
+pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {}
