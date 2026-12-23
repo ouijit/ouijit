@@ -36,7 +36,8 @@ type helperReply struct {
 
 var claudeHelper = &helper{pending: map[string]chan helperReply{}, sessions: map[string]*ClaudeSession{}}
 
-func helperScript() string {
+// HelperScript is the bundled Node helper that runs Claude Code chats.
+func HelperScript() string {
 	if p := os.Getenv("OUID_CLAUDE_HELPER"); p != "" {
 		return p
 	}
@@ -82,7 +83,7 @@ func (h *helper) ensure() (*Process, error) {
 	if h.proc != nil && !h.proc.Exited() {
 		return h.proc, nil
 	}
-	proc, err := StartProcess(Launch{File: nodeBinary(), Args: []string{helperScript()}, Cwd: paths.Home(), Env: helperEnv()})
+	proc, err := StartProcess(Launch{File: nodeBinary(), Args: []string{HelperScript()}, Cwd: paths.Home(), Env: helperEnv()})
 	if err != nil {
 		return nil, fmt.Errorf("Claude's helper did not start: %w", err)
 	}

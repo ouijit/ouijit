@@ -9,6 +9,7 @@ import (
 
 	"github.com/ouijit/ouijit/ouid-go/internal/chats/agent"
 	"github.com/ouijit/ouijit/ouid-go/internal/paths"
+	"github.com/ouijit/ouijit/ouid-go/internal/stableapp"
 )
 
 // downGrace keeps a chat whose agent ended on its own on the live list a while,
@@ -114,6 +115,7 @@ func resumeAtStart() {
 	atLastStop := liveChatsAtLastStop()
 	trackLiveChats()
 	resumeChats(atLastStop)
+	Resume(stableapp.TakeChats())
 }
 
 // Resume brings back the chats an app from before ouid had open, on their conversations.
