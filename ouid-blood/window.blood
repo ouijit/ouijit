@@ -12,6 +12,7 @@ pub struct State {
     pub next_square: u64,
     pub squares: Map<u64, Square>,
     pub plans: Map<str, PlanWatch>,
+    pub clones: Map<str, Clone>,
 }
 
 pub fn State.new() -> State {
@@ -24,6 +25,7 @@ pub fn State.new() -> State {
         next_square: 1,
         squares: Map.new(),
         plans: Map.new(),
+        clones: Map.new(),
     }
 }
 
@@ -50,6 +52,10 @@ pub fn invoke(st: ouid.State) -> Vec<str> {
         "plan:unwatch",
         "plan:check-files-exist",
         "plan:list-files",
+        "clone:start",
+        "clone:list",
+        "clone:cancel",
+        "clone:retry",
     ]
 }
 
@@ -91,7 +97,15 @@ pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
 
 pub fn start(mut st: ouid.State) needs { ouid.Os } {}
 
-pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {}
+pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {
+    let cloning: Vec<str> = []
+    for k in st.window.clones.keys_view() {
+        cloning.push(k.clone())
+    }
+    for project in cloning {
+        cancel_clone(mut st, project)
+    }
+}
 
 pub fn holds_restart(st: ouid.State) -> bool {
     false
@@ -127,6 +141,9 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
         let color = ouid.arg_str(args, 1)
         let _ = ouid.db.projects.set_icon_color(st.db, ouid.arg_str(args, 0) ?? "", color) ?? ()
         return done()
+    }
+    if channel.starts_with("clone:") {
+        return .Done { value: clone_call(mut st, channel, args) }
     }
     if channel.starts_with("plan:") {
         return .Done { value: plan_call(mut st, channel, args) }
@@ -195,6 +212,8 @@ pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
         timed_out(mut st, std.num.parse_u64(key[8..].clone()) ?? 0)
     } else if key.starts_with("askwait:") {
         ask_wait_over(mut st, key[8..].clone())
+    } else if key.starts_with("clonekill:") {
+        clone_kill(mut st, key[10..].clone())
     } else if key == "plans" {
         poll_plans(mut st)
     } else if key.starts_with("square:") {
@@ -202,7 +221,11 @@ pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
     }
 }
 
-pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {}
+pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    if key.starts_with("clone:") {
+        clone_child(mut st, key[6..].clone(), event)
+    }
+}
 
 priv fn done() -> ouid.Reply {
     .Done { value: std.json.Value.Null }

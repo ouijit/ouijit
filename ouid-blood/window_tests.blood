@@ -80,3 +80,14 @@ test "a diff note follows its code as lines move above it, and is spent once its
     assert judge_anchor("RIGHT", 1, 1, .None, .None) is .Keep
     assert judge_anchor("RIGHT", 1, 1, .Some("a"), .None) is .Drop
 }
+
+test "git's clone progress is read as a phase, a percent and what follows the counts" {
+    let measured = parse_clone_progress("remote: Receiving objects:  45% (450/1000), 178.22 MiB | 11.40 MiB/s") ?? std.json.Value.Null
+    assert measured.encode() == r##"{"phase":"Receiving objects","percent":45,"detail":"178.22 MiB | 11.40 MiB/s"}"##
+    let finished = parse_clone_progress("Resolving deltas: 100% (20/20), done.") ?? std.json.Value.Null
+    assert finished.encode() == r##"{"phase":"Resolving deltas","percent":100,"detail":null}"##
+    let counting = parse_clone_progress("remote: Enumerating objects: 1234, done.") ?? std.json.Value.Null
+    assert counting.encode() == r##"{"phase":"Enumerating objects","percent":null,"detail":null}"##
+    assert parse_clone_progress("Cloning into '.x.cloning'...").is_none()
+    assert parse_clone_progress("fatal: repository not found").is_none()
+}
