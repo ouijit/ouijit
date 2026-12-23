@@ -229,7 +229,29 @@ func Flush(timeout time.Duration) {
 }
 
 // Serve talks to one client until it goes.
+var (
+	clientsMu  sync.Mutex
+	clients    int
+	clientSeen = time.Now()
+)
+
+// Clients is how many clients are connected, and when one last connected or left.
+func Clients() (int, time.Time) {
+	clientsMu.Lock()
+	defer clientsMu.Unlock()
+	return clients, clientSeen
+}
+
+func countClient(delta int) {
+	clientsMu.Lock()
+	clients += delta
+	clientSeen = time.Now()
+	clientsMu.Unlock()
+}
+
 func Serve(conn net.Conn, opts Options, id string) {
+	countClient(1)
+	defer countClient(-1)
 	w := newWriter(conn)
 	defer track(w)()
 	w.write(wire.Line(map[string]any{"hello": Hello(opts, id)}))
