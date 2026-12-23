@@ -5,17 +5,17 @@ import { addProject, createWorld, startOuid, type World } from '../harness/ouid'
 import { spawnTerminal } from './terminal';
 
 /**
- * A stand-in nono on the PATH the server sees: `pull` waits until the test lets it finish,
- * or fails, and `run` execs what comes after `--` unconfined.
+ * Puts a nono in place of the world's own, where the server finds the one it ships: `pull` waits
+ * until the test lets it finish, or fails, and `run` execs what comes after `--` unconfined.
  */
-function fakeNono(world: World): { env: Record<string, string>; finishPulls(): void; failPulls(): void; pulled(): string[] } {
-  const bin = path.join(world.root, 'fake-nono-bin');
+function fakeNono(world: World): { finishPulls(): void; failPulls(): void; pulled(): string[] } {
   const go = path.join(world.root, 'pulls-may-finish');
   const fail = path.join(world.root, 'pulls-fail');
   const log = path.join(world.root, 'pulled');
-  fs.mkdirSync(bin, { recursive: true });
+  const nono = path.join(world.root, 'resources', 'bin', 'nono');
+  fs.rmSync(nono, { force: true });
   fs.writeFileSync(
-    path.join(bin, 'nono'),
+    nono,
     `#!/bin/sh
 case "$1" in
   pull)
@@ -32,10 +32,7 @@ exit 2
 `,
     { mode: 0o755 },
   );
-  const rc = `export PATH="${bin}:$PATH"\n`;
-  for (const name of ['.zshrc', '.bash_profile', '.bashrc']) fs.writeFileSync(path.join(world.home, name), rc);
   return {
-    env: { PATH: `${bin}:${process.env.PATH ?? ''}`, ZDOTDIR: world.home },
     finishPulls: () => fs.writeFileSync(go, ''),
     failPulls: () => fs.writeFileSync(fail, ''),
     pulled: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []),
@@ -46,8 +43,8 @@ type Spawned = { success: boolean; ptyId?: string; error?: string };
 
 test("a nono terminal waits for nono's agent packs to be pulled while everything else carries on, and every one waiting fails if they cannot be", async () => {
   const world = createWorld();
+  const ouid = await startOuid(world);
   const nono = fakeNono(world);
-  const ouid = await startOuid(world, { env: nono.env });
   const project = await addProject(ouid);
   const options = { cwd: project, projectPath: project, cols: 80, rows: 24, sandbox: 'nono' };
 
@@ -66,8 +63,8 @@ test("a nono terminal waits for nono's agent packs to be pulled while everything
   expect(nono.pulled()).toEqual(['nolabs-ai/claude', 'nolabs-ai/codex', 'nolabs-ai/opencode', 'nolabs-ai/pi']);
 
   const failing = createWorld();
+  const other = await startOuid(failing);
   const broken = fakeNono(failing);
-  const other = await startOuid(failing, { env: broken.env });
   const elsewhere = await addProject(other);
   const shell = await spawnTerminal(other, { cwd: elsewhere });
   const both = [1, 2].map(() =>
