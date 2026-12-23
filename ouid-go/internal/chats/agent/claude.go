@@ -50,9 +50,16 @@ func HelperScript() string {
 	return filepath.Join(paths.Resources(), "claude-helper.cjs")
 }
 
+// nodeBinary is OUID_NODE, else the Node an install on another machine put beside ouid, else the one on PATH.
 func nodeBinary() string {
 	if p := os.Getenv("OUID_NODE"); p != "" {
 		return p
+	}
+	if exe, err := os.Executable(); err == nil {
+		exe, _ = filepath.EvalSymlinks(exe)
+		if p := filepath.Join(filepath.Dir(exe), "node", "bin", "node"); fileExists(p) {
+			return p
+		}
 	}
 	if p, err := exec.LookPath("node"); err == nil {
 		return p
