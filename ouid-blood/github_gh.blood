@@ -19,6 +19,7 @@ priv const ISSUE_PAGE: u64 = 100
 pub enum Target {
     Socket { call: ouid.Call },
     Http { call: ouid.HttpCall },
+    Internal,
 }
 
 pub struct Identity {
@@ -58,6 +59,7 @@ pub enum Op {
     TaskFromIssue { issue: i64 },
     TaskFromPr { pr: i64 },
     RunLens { pr: i64, lens: Lens, agent: str },
+    TaskPrs { tasks: Vec<TaskRef> },
 }
 
 /// One of the project's lenses, as `lens:list` answers it.
@@ -331,6 +333,7 @@ pub fn needs_merge_queue(op: Op) -> bool {
         .PullRequest { .. } => true,
         .TaskFromPr { .. } => true,
         .RunLens { .. } => true,
+        .TaskPrs { .. } => true,
         _ => false,
     }
 }

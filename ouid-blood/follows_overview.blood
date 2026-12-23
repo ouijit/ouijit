@@ -106,6 +106,7 @@ pub fn overview_soon(mut st: ouid.State) needs { ouid.Os } {
 }
 
 priv fn rebuild(mut st: ouid.State) needs { ouid.Os } {
+    ouid.github.watch_task_prs(mut st)
     let next = local_part(st)
     let patch = diff_part(st.follows.part, next, st.follows.version + 1)
     let .Some(p) = patch else { return }
@@ -121,9 +122,10 @@ priv fn local_part(st: ouid.State) -> std.json.Value needs { ouid.Os } {
     o.push("state", ouid.text("live"))
     o.push("version", ouid.number(st.follows.version))
     o.push("chats", ouid.list(overview_chats(st)))
-    o.push("tasks", ouid.list(overview_tasks(st)))
+    let (tasks, prs) = ouid.github.overview_prs(st, overview_tasks(st))
+    o.push("tasks", ouid.list(move tasks))
     o.push("automations", ouid.list(st.follows.overview_automations.clone()))
-    o.push("prs", ouid.list([]))
+    o.push("prs", ouid.list(move prs))
     let follows: Vec<std.json.Value> = []
     for f in ouid.db.chat_subscriptions.all_following(st.db) ?? [] {
         let item = std.json.object()
@@ -132,7 +134,7 @@ priv fn local_part(st: ouid.State) -> std.json.Value needs { ouid.Os } {
         follows.push(item.finish())
     }
     o.push("follows", ouid.list(move follows))
-    o.push("prTrouble", std.json.Value.Null)
+    o.push("prTrouble", ouid.github.pr_trouble(st))
     o.finish()
 }
 

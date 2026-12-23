@@ -8,10 +8,15 @@ pub struct State {
     pub probe: Option<Probe>
     pub authed: Option<bool>
     pub merge_queue: Map<str, bool>
+    pub task_reads: Map<str, TaskRead>
+    pub troubles: Map<str, str>
+    pub prs_scheduled: bool
+    pub prs_pending: u64
+    pub prs_last: u64
 }
 
 pub fn State.new() -> State {
-    State { jobs: Map.new(), next_job: 1, probe: .None, authed: .None, merge_queue: Map.new() }
+    State { jobs: Map.new(), next_job: 1, probe: .None, authed: .None, merge_queue: Map.new(), task_reads: Map.new(), troubles: Map.new(), prs_scheduled: false, prs_pending: 0, prs_last: 0 }
 }
 
 pub fn invoke(st: ouid.State) -> Vec<str> {
@@ -328,6 +333,7 @@ priv fn reply_later(r: ouid.Reply) -> ouid.HttpReply {
 }
 
 pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    if key == "taskprs" { return task_prs_timer(mut st) }
     if key.starts_with("wait:") {
         let waiting = std.num.parse_u64(key[5..].clone()) ?? 0
         let .Some(job) = st.github.jobs.remove(waiting) else { return }
@@ -422,6 +428,7 @@ priv fn advance(mut st: ouid.State, id: u64, move job: Job) needs { ouid.Os } {
         return spawn_step(mut st, id, move job, .Schema, graphql_argv(MERGE_QUEUE_SCHEMA_QUERY, []))
     }
     if is_write(job.op) { return write_start(mut st, id, move job, known ?? false) }
+    if job.op is .TaskPrs { .. } { return task_prs_start(mut st, id, move job) }
     let argv = query_argv(job, known ?? false)
     spawn_step(mut st, id, move job, .Query, argv)
 }
@@ -463,6 +470,7 @@ pub fn spawn_cmd(mut st: ouid.State, id: u64, move job: Job, step: Step, move cm
 
 priv fn on_exit(mut st: ouid.State, id: u64, move job: Job, code: i32, out: str, err: str) needs { ouid.Os } {
     if job.step == .Write { return write_exit(mut st, id, move job, code, out, err) }
+    if job.step == .Query && job.op is .TaskPrs { .. } { return task_prs_answer(mut st, id, move job, code, out, err) }
     if job.step == .Version {
         st.github.probe = .Some(probe_from(code, out))
         return advance(mut st, id, move job)
@@ -554,10 +562,12 @@ pub fn deliver(mut st: ouid.State, move target: Target, move result: Result<std.
             .Ok(value) => st.respond(call, 200, ouid.object1("data", value)),
             .Err(e) => st.respond(call, e.status, ouid.object1("error", ouid.text(e.message))),
         },
+        .Internal => {},
     }
 }
 
 pub fn finish(mut st: ouid.State, move job: Job, outcome: Outcome) needs { ouid.Os } {
+    if job.op is .TaskPrs { .. } { return task_prs_finished(mut st, move job, outcome) }
     let http = job.target is .Http { .. }
     if is_write(job.op) {
         let value = match outcome {
