@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Connection, type Hello, type PushListener } from './wire';
+import { fakeTrashBin, installFakeTrash } from './fakeTrash';
 
 export const repoRoot = path.resolve(__dirname, '../..');
 
@@ -56,8 +57,36 @@ export function tmpDir(prefix = 'ouid-acceptance-'): string {
   return dir;
 }
 
-export function createWorld(): World {
-  const root = tmpDir();
+/**
+ * nono lets every sandbox write the system's temp folders, so a world there
+ * cannot show what a sandbox is kept out of. These worlds go in the checkout
+ * instead, where nothing is granted that the test did not grant.
+ */
+const worldsOutsideTmp = path.join(repoRoot, 'acceptance', '.worlds');
+
+function refuseRealHome(dir: string): void {
+  const home = fs.realpathSync(os.userInfo().homedir);
+  const [first = ''] = path.relative(home, dir).split(path.sep);
+  const insideHome = !path.relative(home, dir).startsWith('..');
+  const holdsHome = !path.relative(dir, home).startsWith('..');
+  if (holdsHome || (insideHome && (first.startsWith('.') || first === 'Library'))) {
+    throw new Error(`refusing to put a world at ${dir}: it is or holds the real HOME, its dotfiles or its app data`);
+  }
+}
+
+function dirOutsideTmp(): string {
+  fs.mkdirSync(worldsOutsideTmp, { recursive: true });
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(worldsOutsideTmp, 'world-')));
+  refuseRealHome(dir);
+  cleanups.push(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    if (fs.readdirSync(worldsOutsideTmp).length === 0) fs.rmdirSync(worldsOutsideTmp);
+  });
+  return dir;
+}
+
+export function createWorld(options: { outsideTmp?: boolean } = {}): World {
+  const root = options.outsideTmp ? dirOutsideTmp() : tmpDir();
   const world = {
     root,
     home: path.join(root, 'home'),
@@ -65,6 +94,7 @@ export function createWorld(): World {
     worktrees: path.join(root, 'worktrees'),
   };
   for (const dir of [world.home, world.userData, world.worktrees]) fs.mkdirSync(dir, { recursive: true });
+  installFakeTrash(world);
   return world;
 }
 
@@ -279,7 +309,13 @@ export async function startOuid(world: World = createWorld(), options: StartOpti
   ]);
   const child = spawn(file, argv, {
     cwd: world.root,
-    env: { ...cleanEnv(), HOME: world.home, OUIJIT_E2E: '1', ...options.env },
+    env: {
+      ...cleanEnv(),
+      HOME: world.home,
+      PATH: `${fakeTrashBin(world)}:${process.env.PATH}`,
+      OUIJIT_E2E: '1',
+      ...options.env,
+    },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   let stderr = '';

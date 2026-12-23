@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/ouijit/ouijit/ouid-go/internal/api"
+	"github.com/ouijit/ouijit/ouid-go/internal/cliapi/sandbox"
 	"github.com/ouijit/ouijit/ouid-go/internal/core"
 	"github.com/ouijit/ouijit/ouid-go/internal/ipc"
 	"github.com/ouijit/ouijit/ouid-go/internal/sessions"
@@ -83,11 +84,15 @@ func init() {
 
 	if !ipc.HasHandler("sandbox:status") {
 		ipc.Handle("sandbox:status", func(a ipc.Args) (any, error) {
+			nono := map[string]any{"providerId": "nono", "available": false, "detail": sandbox.NonoUnavailable()}
+			if nono["detail"] == "" {
+				nono["available"], nono["detail"] = true, "Ready"
+			}
 			custom := map[string]any{"providerId": "custom", "available": false, "detail": "Set a launcher first."}
-			if customCommand(a.String(0)) != "" {
+			if sandbox.Launcher(a.String(0)) != "" {
 				custom["available"], custom["detail"] = true, "Ready"
 			}
-			return []map[string]any{{"providerId": "nono", "available": false, "detail": "Not installed"}, custom}, nil
+			return []map[string]any{nono, custom}, nil
 		})
 	}
 

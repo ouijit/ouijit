@@ -144,16 +144,44 @@ func restoreRow(id string) {
 	_, _ = store.DB().Exec(`UPDATE chat_sessions SET trashed_at = NULL WHERE id = ?`, id)
 }
 
+const imagesShown = `SELECT DISTINCT image.value FROM chat_nodes, json_each(chat_nodes.body, '$.images') AS image`
+
+// deleteRow takes with it the image copies its chat kept, unless another chat shows the same image.
 func deleteRow(id string) {
 	tx, err := store.DB().Begin()
 	if err != nil {
 		return
 	}
 	defer tx.Rollback()
+	kept := imageNames(tx, imagesShown+` WHERE chat_nodes.session_id = ?`, id)
 	_, _ = tx.Exec(`DELETE FROM chat_subscriptions WHERE chat_id = ?`, id)
 	_, _ = tx.Exec(`DELETE FROM chat_nodes WHERE session_id = ?`, id)
 	_, _ = tx.Exec(`DELETE FROM chat_sessions WHERE id = ?`, id)
-	_ = tx.Commit()
+	var gone []string
+	for _, name := range kept {
+		if len(imageNames(tx, imagesShown+` WHERE image.value = ?`, name)) == 0 {
+			gone = append(gone, name)
+		}
+	}
+	if tx.Commit() == nil {
+		discardKeptImages(gone)
+	}
+}
+
+func imageNames(tx *sql.Tx, query string, arg string) []string {
+	rows, err := tx.Query(query, arg)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if rows.Scan(&name) == nil {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // Follower is the chat that follows subject; a chat is never its own follower.

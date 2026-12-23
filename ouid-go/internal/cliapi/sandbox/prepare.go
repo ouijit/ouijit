@@ -22,6 +22,8 @@ type Context struct {
 	Settings     string
 	Cwd          string
 	APIPort      int
+	// ReadPaths are folders it may also read and not write, such as every project for Chat.
+	ReadPaths []string
 }
 
 // CacheDir is a project's package-manager cache, shared by its worktrees and granted by every backend.
@@ -125,8 +127,11 @@ func gitGrants(ctx Context) (dirs, files []string, gitDir string, ok bool) {
 func Wrap(spec Spec, launch Launch, ctx Context) (Launch, string, error) {
 	switch spec.Provider {
 	case "custom":
-		env := Prepare(ctx)
+		env := map[string]string{}
 		for k, v := range launch.Env {
+			env[k] = v
+		}
+		for k, v := range Prepare(ctx) {
 			env[k] = v
 		}
 		launch.Env = env

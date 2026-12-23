@@ -103,6 +103,12 @@ function stubAgentEnv(): { PATH: string; ZDOTDIR: string } {
   fs.mkdirSync(zdotdir);
   const stub = path.resolve(__dirname, 'fixtures', 'stub-agent.js');
   fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec '${process.execPath}' '${stub}' "$@"\n`, { mode: 0o755 });
+  // ouid moves what it trashes with `trash`, which on macOS reaches the account's own ~/.Trash whatever HOME
+  // says; this one moves it into the run's folder, ahead of /usr/bin in the login shell ouid reads PATH from.
+  fs.writeFileSync(path.join(bin, 'trash'), `#!/bin/sh\nmkdir -p '${dir}/Trash' && mv "$@" '${dir}/Trash/'\n`, {
+    mode: 0o755,
+  });
+  for (const rc of ['.zprofile', '.zshrc']) fs.writeFileSync(path.join(zdotdir, rc), `export PATH='${bin}':"$PATH"\n`);
   // The user's .zshrc may put a real `claude` back ahead of the stub.
   return { PATH: `${bin}:${process.env.PATH}`, ZDOTDIR: zdotdir };
 }

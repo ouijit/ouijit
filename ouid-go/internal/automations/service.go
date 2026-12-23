@@ -18,6 +18,7 @@ import (
 	"github.com/ouijit/ouijit/ouid-go/internal/ipc"
 	"github.com/ouijit/ouijit/ouid-go/internal/logx"
 	"github.com/ouijit/ouijit/ouid-go/internal/store"
+	"github.com/ouijit/ouijit/ouid-go/internal/systemtrash"
 )
 
 var log = logx.Scope("automations")
@@ -450,9 +451,7 @@ func deleteAutomation(id string) (any, error) {
 		}
 	}
 	deleteRows(id)
-	if err := trash(automationDir(id)); err != nil {
-		_ = os.RemoveAll(automationDir(id))
-	}
+	_ = systemtrash.Move(automationDir(id))
 	announce()
 	return map[string]any{"deleted": id}, nil
 }

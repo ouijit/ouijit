@@ -11,19 +11,30 @@ import (
 
 	"github.com/ouijit/ouijit/ouid-go/internal/paths"
 	"github.com/ouijit/ouijit/ouid-go/internal/store"
+	"github.com/ouijit/ouijit/ouid-go/internal/systemtrash"
 )
 
 const trashRetentionDays = 30
 
-// Chats is what trashing a task asks of the chats slice; it sets these.
+type TrashedChat struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	ProjectPath string `json:"projectPath,omitempty"`
+	TrashedAt   string `json:"trashedAt"`
+	Messages    int    `json:"messages"`
+}
+
+// Chats is what the trash asks of the chats slice; it sets these.
 var Chats = struct {
 	Stop         func(project string, n int)
 	DeleteOnTask func(project string, n int)
-	Trashed      func() []any
+	Trashed      func() []TrashedChat
+	Purge        func(id string) error
 }{
 	Stop:         func(string, int) {},
 	DeleteOnTask: func(project string, n int) {},
-	Trashed:      func() []any { return []any{} },
+	Trashed:      func() []TrashedChat { return []TrashedChat{} },
+	Purge:        func(string) error { return nil },
 }
 
 // trashRef holds what a trashed task's work was on: its uncommitted changes,
@@ -198,7 +209,7 @@ func trashTask(project string, n int) trashResult {
 	Chats.Stop(project, n)
 	if worktree != "" {
 		log.Info("trashing task worktree", "taskNumber", n, "worktreePath", worktree)
-		if err := os.RemoveAll(worktree); err != nil {
+		if err := systemtrash.Move(worktree); err != nil {
 			return trashResult{Error: "Failed to move worktree to trash: " + err.Error()}
 		}
 		_, _ = git(project, "worktree", "prune")
@@ -374,11 +385,20 @@ func listTrash(project string) map[string]any {
 // Run unasked, it leaves alone a project in a folder macOS asks the user
 // about before an app reads it.
 func PurgeTrash(all bool) {
+	due := func(trashedAt string) bool {
+		at, err := time.Parse(time.RFC3339Nano, trashedAt)
+		return all || (err == nil && time.Since(at) > trashRetentionDays*24*time.Hour)
+	}
 	for _, r := range trashedTasks() {
-		at, err := time.Parse(time.RFC3339Nano, r.TrashedAt)
-		expired := err == nil && time.Since(at) > trashRetentionDays*24*time.Hour
-		if all || (expired && !macProtected(r.ProjectPath)) {
+		if due(r.TrashedAt) && (all || !macProtected(r.ProjectPath)) {
 			purgeTask(r.ProjectPath, r.TaskNumber, all)
+		}
+	}
+	for _, chat := range Chats.Trashed() {
+		if due(chat.TrashedAt) {
+			if err := Chats.Purge(chat.ID); err != nil {
+				log.Warn("could not purge a trashed conversation", "id", chat.ID, "error", err)
+			}
 		}
 	}
 }
