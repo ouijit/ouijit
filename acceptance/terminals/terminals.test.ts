@@ -149,40 +149,35 @@ describe('a terminal', () => {
 });
 
 describe('a terminal holder', () => {
-  // ptyManager.keep keeps a full tail as one chunk and drops all of it once the next output passes the cap.
-  test.fails(
-    'hands the next ouid the last megabyte its terminal printed while no ouid ran, in order',
-    async () => {
-      const world = createWorld();
-      const first = await startOuid(world);
-      const project = await addProject(first);
-      const terminal = await spawnTerminal(first, { cwd: project });
-      const go = path.join(world.root, 'go');
-      const printed = path.join(world.root, 'printed');
-      terminal.write('echo "ready-$((1 + 1))"');
-      await terminal.waitFor(/ready-2/);
-      terminal.write(`until [ -e ${go} ]; do sleep 0.1; done; seq 1 300000; echo "END-$((9 * 9))"; touch ${printed}`);
-      await sleep(300);
-      await first.stop();
-      fs.writeFileSync(go, '');
-      await until('the terminal never finished printing', () => fs.existsSync(printed), 30_000);
+  test('hands the next ouid the last megabyte its terminal printed while no ouid ran, in order', async () => {
+    const world = createWorld();
+    const first = await startOuid(world);
+    const project = await addProject(first);
+    const terminal = await spawnTerminal(first, { cwd: project });
+    const go = path.join(world.root, 'go');
+    const printed = path.join(world.root, 'printed');
+    terminal.write('echo "ready-$((1 + 1))"');
+    await terminal.waitFor(/ready-2/);
+    terminal.write(`until [ -e ${go} ]; do sleep 0.1; done; seq 1 300000; echo "END-$((9 * 9))"; touch ${printed}`);
+    await sleep(300);
+    await first.stop();
+    fs.writeFileSync(go, '');
+    await until('the terminal never finished printing', () => fs.existsSync(printed), 30_000);
 
-      const second = await startOuid(world);
-      const tail = await reconnected(second, terminal.id, 'END-81', 30_000);
-      expect(tail.length).toBeGreaterThan(512 * 1024);
-      expect(tail.length).toBeLessThanOrEqual(1024 * 1024);
-      // The front of the ring is cut at an arbitrary byte, so the first line may be the end of a number.
-      const numbers = tail
-        .split(/\r?\n/)
-        .slice(1)
-        .filter((line) => /^\d+$/.test(line))
-        .map(Number);
-      expect(numbers.at(-1)).toBe(300000);
-      expect(numbers.slice(1).every((n, i) => n === numbers[i] + 1)).toBe(true);
-      expect(numbers.length).toBeGreaterThan(50_000);
-    },
-    60_000,
-  );
+    const second = await startOuid(world);
+    const tail = await reconnected(second, terminal.id, 'END-81', 30_000);
+    expect(tail.length).toBeGreaterThan(512 * 1024);
+    expect(tail.length).toBeLessThanOrEqual(1024 * 1024);
+    // The front of the ring is cut at an arbitrary byte, so the first line may be the end of a number.
+    const numbers = tail
+      .split(/\r?\n/)
+      .slice(1)
+      .filter((line) => /^\d+$/.test(line))
+      .map(Number);
+    expect(numbers.at(-1)).toBe(300000);
+    expect(numbers.slice(1).every((n, i) => n === numbers[i] + 1)).toBe(true);
+    expect(numbers.length).toBeGreaterThan(50_000);
+  }, 60_000);
 
   test.skipIf(process.platform !== 'darwin')(
     "answers to macOS for its terminal's program itself, not for ouid, and leaves the program's environment alone",
