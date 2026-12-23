@@ -38,9 +38,22 @@ pub fn paths_for(args: Args) -> Paths needs { Os } {
     Paths {
         user_data: args.user_data.clone(),
         worktrees: args.worktrees.clone(),
-        resources: args.resources.clone(),
+        resources: if args.resources.is_empty() { resources_beside_binary() } else { args.resources.clone() },
         app_resources: args.app_resources.clone(),
         ouid_dir,
         socket: std.path.join(socket_dir, "ouid.sock"),
     }
+}
+
+/// Without `--resources`, the holder and CLI sit beside the binary, or in the checkout's
+/// `resources/` when it runs from a build directory there, as `src/ouid/node.ts` looks for them.
+priv fn resources_beside_binary() -> str needs { Os } {
+    let exe = std.os.self_path() ?? ""
+    let here = std.path.parent(exe) ?? ""
+    for dir in [here.clone(), std.path.join(std.path.parent(here) ?? here, "resources")] {
+        if std.sys.Fs.exists(std.path.join(dir, "bin/ouijit-holder")) ?? false {
+            return dir.clone()
+        }
+    }
+    ""
 }
