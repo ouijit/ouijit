@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ouijit/ouijit/ouid-go/internal/paths"
 	"github.com/ouijit/ouijit/ouid-go/internal/store"
 )
 
@@ -369,11 +371,32 @@ func listTrash(project string) map[string]any {
 
 // PurgeTrash deletes for good what has been in the trash past the retention
 // period, or everything with all; a branch with unmerged commits only with all.
+// Run unasked, it leaves alone a project in a folder macOS asks the user
+// about before an app reads it.
 func PurgeTrash(all bool) {
 	for _, r := range trashedTasks() {
 		at, err := time.Parse(time.RFC3339Nano, r.TrashedAt)
-		if all || (err == nil && time.Since(at) > trashRetentionDays*24*time.Hour) {
+		expired := err == nil && time.Since(at) > trashRetentionDays*24*time.Hour
+		if all || (expired && !macProtected(r.ProjectPath)) {
 			purgeTask(r.ProjectPath, r.TaskNumber, all)
 		}
 	}
+}
+
+func macProtected(target string) bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	home := paths.Home()
+	roots := []string{"/Volumes"}
+	for _, dir := range []string{"Desktop", "Documents", "Downloads", "Library/Mobile Documents", "Library/CloudStorage"} {
+		roots = append(roots, filepath.Join(home, dir))
+	}
+	abs, _ := filepath.Abs(target)
+	for _, root := range roots {
+		if within(root, abs) {
+			return true
+		}
+	}
+	return false
 }
