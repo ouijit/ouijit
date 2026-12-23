@@ -130,14 +130,11 @@ async function claimServing(socketPath: string): Promise<boolean> {
   const file = path.join(getOuidDir(), 'serving.pid');
   const deadline = Date.now() + CLAIM_WAIT_MS;
   for (;;) {
-    try {
-      fs.writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 });
+    if (linkPid(file)) {
       process.on('exit', () => {
         if (readPid(file) === process.pid) fs.rmSync(file, { force: true });
       });
       return true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }
     const holder = readPid(file);
     const young = Date.now() - (fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) < STARTING_MS;
@@ -149,6 +146,21 @@ async function claimServing(socketPath: string): Promise<boolean> {
       fs.rmSync(file, { force: true });
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+/** A link either fails or puts a whole file in place, so no contender can read a pid file before its pid is in it. */
+function linkPid(file: string): boolean {
+  const written = `${file}.${process.pid}`;
+  fs.writeFileSync(written, String(process.pid), { mode: 0o600 });
+  try {
+    fs.linkSync(written, file);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    return false;
+  } finally {
+    fs.rmSync(written, { force: true });
   }
 }
 
