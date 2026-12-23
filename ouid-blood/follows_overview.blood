@@ -1,0 +1,305 @@
+namespace ouid.follows
+
+// The Overview's picture of this machine, kept while some client holds a lease on it: a snapshot
+// answers `orchestration:watch`, and every change after it goes out as an `orchestration:patch`.
+
+/// A lease not renewed for this long has a holder that went away without saying.
+priv const LEASE_MS: u64 = 30000
+/// After the last lease goes, so a tab switched away and back does not start everything over.
+priv const GRACE_MS: u64 = 10000
+priv const COALESCE_MS: u64 = 250
+/// What no event announces, such as a task renamed, still shows within this.
+priv const REFRESH_MS: u64 = 15000
+priv const SWEEP_MS: u64 = 5000
+
+@derive(Copy)
+pub struct Lease {
+    pub expires: u64
+    pub own: bool
+}
+
+pub fn watch(mut st: ouid.State, lease: str, own: bool) -> std.json.Value needs { ouid.Os } {
+    st.follows.leases.insert(lease.clone(), Lease { expires: now_ms() + LEASE_MS, own })
+    settle(mut st)
+    rebuild(mut st)
+    ouid.object1("parts", ouid.list([st.follows.part.clone()]))
+}
+
+pub fn renew(mut st: ouid.State, lease: str) -> bool needs { ouid.Os } {
+    let .Some(held) = st.follows.leases.remove(lease.clone()) else { return false }
+    st.follows.leases.insert(lease.clone(), Lease { expires: now_ms() + LEASE_MS, own: held.own })
+    true
+}
+
+pub fn unwatch(mut st: ouid.State, lease: str) needs { ouid.Os } {
+    if st.follows.leases.remove(lease.clone()).is_some() {
+        settle(mut st)
+    }
+}
+
+priv fn now_ms() -> u64 needs { ouid.Os } {
+    std.sys.Clock.now() / 1000000
+}
+
+/// Start or stop, as the leases held now call for.
+priv fn settle(mut st: ouid.State) needs { ouid.Os } {
+    if st.follows.leases.len() == 0 {
+        st.cancel_timer("follows", "overview:sweep")
+        if st.follows.watching {
+            st.cancel_timer("follows", "overview:stop")
+            st.after(GRACE_MS, "follows", "overview:stop")
+        }
+        return
+    }
+    st.cancel_timer("follows", "overview:stop")
+    st.cancel_timer("follows", "overview:sweep")
+    st.after(SWEEP_MS, "follows", "overview:sweep")
+    if !st.follows.watching {
+        st.follows.watching = true
+        st.after(REFRESH_MS, "follows", "overview:refresh")
+    }
+}
+
+pub fn overview_timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    if key == "overview:rebuild" {
+        st.follows.rebuild_due = false
+        if st.follows.watching { rebuild(mut st) }
+    } else if key == "overview:refresh" {
+        if st.follows.watching {
+            rebuild(mut st)
+            st.after(REFRESH_MS, "follows", "overview:refresh")
+        }
+    } else if key == "overview:sweep" {
+        let now = now_ms()
+        let expired: Vec<str> = []
+        st.follows.leases.for_each { id, l =>
+            if l.expires <= now { expired.push(id.clone()) }
+        }
+        for id in expired {
+            st.follows.leases.remove(id)
+        }
+        settle(mut st)
+    } else if key == "overview:stop" {
+        if st.follows.leases.len() == 0 {
+            st.follows.watching = false
+            st.cancel_timer("follows", "overview:refresh")
+        }
+    }
+}
+
+/// Something the Overview draws may have changed: rebuilt shortly, once for a burst.
+pub fn overview_soon(mut st: ouid.State) needs { ouid.Os } {
+    if !st.follows.watching || st.follows.rebuild_due {
+        return
+    }
+    st.follows.rebuild_due = true
+    st.after(COALESCE_MS, "follows", "overview:rebuild")
+}
+
+priv fn rebuild(mut st: ouid.State) needs { ouid.Os } {
+    let next = local_part(st)
+    let patch = diff_part(st.follows.part, next, st.follows.version + 1)
+    let .Some(p) = patch else { return }
+    st.follows.version += 1
+    st.follows.part = with_field(next, "version", ouid.number(st.follows.version))
+    st.push("orchestration:patch", [p])
+}
+
+priv fn local_part(st: ouid.State) -> std.json.Value needs { ouid.Os } {
+    let o = std.json.object()
+    o.push("host", ouid.text("local"))
+    o.push("name", ouid.text("This Mac"))
+    o.push("state", ouid.text("live"))
+    o.push("version", ouid.number(st.follows.version))
+    o.push("chats", ouid.list(overview_chats(st)))
+    o.push("tasks", ouid.list(overview_tasks(st)))
+    o.push("automations", ouid.list(st.follows.overview_automations.clone()))
+    o.push("prs", ouid.list([]))
+    let follows: Vec<std.json.Value> = []
+    for f in ouid.db.chat_subscriptions.all_following(st.db) ?? [] {
+        let item = std.json.object()
+        item.push("subject", ouid.text(f.subject))
+        item.push("chat", ouid.text(f.chat_id))
+        follows.push(item.finish())
+    }
+    o.push("follows", ouid.list(move follows))
+    o.push("prTrouble", std.json.Value.Null)
+    o.finish()
+}
+
+priv fn overview_chats(st: ouid.State) -> Vec<std.json.Value> needs { ouid.Os } {
+    let out: Vec<std.json.Value> = []
+    st.follows.live.for_each { id, info =>
+        if chat_of(st, id, info) is .Some(chat) { out.push(chat) }
+    }
+    out
+}
+
+priv fn chat_of(st: ouid.State, id: str, info: std.json.Value) -> Option<std.json.Value> needs { ouid.Os } {
+    let status_text = ouid.field_str(info, "status")
+    let background = ouid.field(info, "background")
+    let working = status_text == .Some("running") || background.len() > 0 && background.is_array()
+    let status = if status_text == .Some("awaiting") {
+        "needs-you"
+    } else if working {
+        "working"
+    } else if status_text == .Some("error") {
+        "failed"
+    } else {
+        "idle"
+    }
+    let role = ouid.field_str(info, "role") ?? "card"
+    if role == "home" && ouid.field_str(info, "agentSessionId").is_none() && status != "working" {
+        return .None
+    }
+    let automation_value: std.json.Value = std.json.Value.Null
+    if role == "automation" {
+        let .Some(a) = automation_of_run(st, id) else { return .None }
+        automation_value = ouid.text(automation_key(a))
+    }
+    let o = std.json.object()
+    o.push("id", ouid.text(id))
+    o.push("kind", ouid.text("chat"))
+    o.push("role", ouid.text(role))
+    o.push("label", ouid.text(ouid.field_str(info, "label") ?? ""))
+    o.push("projectPath", if role == "home" { std.json.Value.Null } else { ouid.field(info, "projectPath") })
+    o.push("taskNumber", ouid.field(info, "taskId"))
+    o.push("automation", automation_value)
+    o.push("agent", ouid.field(info, "agent"))
+    o.push("mode", nullable(ouid.field_str(info, "mode")))
+    o.push("sandboxed", ouid.flag(!ouid.field(info, "sandbox").is_null()))
+    o.push("status", ouid.text(status))
+    let step: std.json.Value = std.json.Value.Null
+    let subagents: Vec<std.json.Value> = []
+    if status == "working" {
+        step = nullable(st.follows.steps.get_view(id.clone()).map { move s => s.to_owned() })
+        if st.follows.subagents.get_view(id.clone()) is .Some(running) {
+            subagents = running.to_owned()
+        }
+    }
+    o.push("step", step)
+    o.push("subagents", ouid.list(move subagents))
+    let described: Vec<str> = []
+    for b in items_of(background) {
+        let d = ouid.field_str(b, "description") ?? ""
+        if d.len() > 0 { described.push(d) }
+    }
+    o.push("background", ouid.texts(described))
+    let usage = ouid.field(info, "usage")
+    let window = ouid.field(usage, "contextWindow").as_f64() ?? 0.0
+    let tokens = ouid.field(usage, "contextTokens").as_f64() ?? 0.0
+    o.push("context", if window > 0.0 { ouid.number((100.0 * tokens / window + 0.5).to_u64()) } else { std.json.Value.Null })
+    o.push("activeAt", match st.follows.active_at.get_view(id.clone()) {
+        .Some(at) => ouid.number(at.to_owned()),
+        .None => std.json.Value.Null,
+    })
+    .Some(o.finish())
+}
+
+priv fn overview_tasks(st: ouid.State) -> Vec<std.json.Value> needs { ouid.Os } {
+    let out: Vec<std.json.Value> = []
+    for p in ouid.db.projects.all(st.db) ?? [] {
+        if p.path.starts_with("ssh://") { continue }
+        for t in ouid.db.tasks.board(st.db, p.path) ?? [] {
+            if t.status != "in_progress" && t.status != "in_review" { continue }
+            let o = std.json.object()
+            o.push("key", ouid.text(task_key(p.path, t.task_number)))
+            o.push("projectPath", ouid.text(p.path))
+            o.push("number", ouid.int(t.task_number))
+            o.push("name", ouid.text(t.name))
+            o.push("status", ouid.text(t.status))
+            o.push("branch", nullable(t.branch))
+            o.push("mergeTarget", nullable(t.merge_target))
+            o.push("parentNumber", match t.parent_task_number { .Some(n) => ouid.int(n), .None => std.json.Value.Null })
+            o.push("pr", match t.github_pr_number { .Some(n) => ouid.int(n), .None => std.json.Value.Null })
+            let issue: std.json.Value = nullable(t.linear_issue_identifier)
+            if issue.is_null() && t.github_issue_number is .Some(n) {
+                issue = ouid.text("#$n")
+            }
+            o.push("issue", issue)
+            let run = t.started_by_run.clone() ?? (t.created_by_run.clone() ?? "")
+            o.push("byAutomation", if run.len() > 0 { automation_of_task_run(st, run) } else { std.json.Value.Null })
+            out.push(o.finish())
+        }
+    }
+    out
+}
+
+priv fn automation_of_task_run(st: ouid.State, run: str) -> std.json.Value needs { ouid.Os } {
+    let row = st.db.get("SELECT automation_id FROM automation_runs WHERE id = ?", [.Text(run.clone())]) ?? .None
+    let .Some(r) = row else { return std.json.Value.Null }
+    match r.text("automation_id") {
+        .Some(a) => ouid.text(automation_key(a)),
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn key_of(item: std.json.Value) -> str {
+    ouid.field_str(item, "key") ?? (ouid.field_str(item, "id") ?? "")
+}
+
+/// The patch that turns `before` into `after`, or none when nothing differs.
+pub fn diff_part(before: std.json.Value, after: std.json.Value, version: u64) -> Option<std.json.Value> {
+    let o = std.json.object()
+    o.push("host", ouid.field(after, "host"))
+    o.push("version", ouid.number(version))
+    let changed = false
+    if ouid.field(before, "state") != ouid.field(after, "state") {
+        o.push("state", ouid.field(after, "state"))
+        changed = true
+    }
+    for name in ["chats", "tasks", "automations", "prs"] {
+        let old: Map<str, str> = Map.new()
+        for item in items_of(ouid.field(before, name)) {
+            old.insert(key_of(item), item.encode())
+        }
+        let set: Vec<std.json.Value> = []
+        let kept: Set<str> = Set.new()
+        for item in items_of(ouid.field(after, name)) {
+            {
+                let k = key_of(item)
+                let same = match old.get_view(k.clone()) {
+                    .Some(was) => was.to_owned() == item.encode(),
+                    .None => false,
+                }
+                if !same {
+                    set.push(item.clone())
+                }
+                kept.insert(k)
+            }
+        }
+        let remove: Vec<str> = []
+        for k in old.keys_view() {
+            if !kept.contains(k) { remove.push(k.clone()) }
+        }
+        if set.len() == 0 && remove.len() == 0 { continue }
+        let c = std.json.object()
+        if set.len() > 0 { c.push("set", ouid.list(move set)) }
+        if remove.len() > 0 { c.push("remove", ouid.texts(remove)) }
+        o.push(name, c.finish())
+        changed = true
+    }
+    if ouid.field(before, "follows").encode() != ouid.field(after, "follows").encode() {
+        o.push("follows", ouid.field(after, "follows"))
+        changed = true
+    }
+    if ouid.field(before, "prTrouble") != ouid.field(after, "prTrouble") {
+        o.push("prTrouble", ouid.field(after, "prTrouble"))
+        changed = true
+    }
+    if changed { .Some(o.finish()) } else { .None }
+}
+
+pub fn empty_part() -> std.json.Value {
+    let o = std.json.object()
+    o.push("host", ouid.text("local"))
+    o.push("name", ouid.text("This Mac"))
+    o.push("state", ouid.text("live"))
+    o.push("version", ouid.number(0))
+    o.push("chats", ouid.list([]))
+    o.push("tasks", ouid.list([]))
+    o.push("automations", ouid.list([]))
+    o.push("prs", ouid.list([]))
+    o.push("follows", ouid.list([]))
+    o.finish()
+}
