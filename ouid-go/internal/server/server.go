@@ -192,31 +192,18 @@ func (w *writer) close() {
 }
 
 var (
-	clientsMu sync.Mutex
-	clients   = map[*writer]bool{}
-	lastSeen  = time.Now()
+	writersMu sync.Mutex
+	writers   = map[*writer]bool{}
 )
 
-// Idle is how long no client has been connected; zero while one is.
-func Idle() time.Duration {
-	clientsMu.Lock()
-	defer clientsMu.Unlock()
-	if len(clients) > 0 {
-		return 0
-	}
-	return time.Since(lastSeen)
-}
-
 func track(w *writer) func() {
-	clientsMu.Lock()
-	clients[w] = true
-	lastSeen = time.Now()
-	clientsMu.Unlock()
+	writersMu.Lock()
+	writers[w] = true
+	writersMu.Unlock()
 	return func() {
-		clientsMu.Lock()
-		delete(clients, w)
-		lastSeen = time.Now()
-		clientsMu.Unlock()
+		writersMu.Lock()
+		delete(writers, w)
+		writersMu.Unlock()
 	}
 }
 
@@ -224,16 +211,16 @@ func track(w *writer) func() {
 func Flush(timeout time.Duration) {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		clientsMu.Lock()
+		writersMu.Lock()
 		pending := false
-		for w := range clients {
+		for w := range writers {
 			w.mu.Lock()
 			if !w.closed && w.bytes > 0 {
 				pending = true
 			}
 			w.mu.Unlock()
 		}
-		clientsMu.Unlock()
+		writersMu.Unlock()
 		if !pending {
 			return
 		}

@@ -27,10 +27,6 @@ func init() {
 		StopForUpdate()
 		return nil, nil
 	})
-	ipc.Handle("ouid:owner", func(a ipc.Args) (any, error) {
-		SetOwner(a.String(0))
-		return nil, nil
-	})
 	ipc.Handle("ouid:full-disk-access", func(ipc.Args) (any, error) { return hasFullDiskAccess(), nil })
 	ipc.Handle("ouid:roots", func(ipc.Args) (any, error) { return roots(), nil })
 	ipc.Handle("ouid:api", forwardedAPI)

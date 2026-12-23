@@ -385,8 +385,6 @@ func Run(o Options) error {
 	if o.ExitWith > 0 {
 		go exitWithParent(o.ExitWith)
 	}
-	SetOwner(o.AppResources)
-	go watchOwner(retireIdle())
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	signal.Ignore(syscall.SIGPIPE)
