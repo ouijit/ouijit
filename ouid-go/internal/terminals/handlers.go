@@ -74,19 +74,6 @@ func init() {
 		})
 	}
 
-	ipc.Handle("sandbox:custom-config", func(a ipc.Args) (any, error) {
-		if command := customCommand(a.String(0)); command != "" {
-			return map[string]string{"command": command}, nil
-		}
-		return map[string]string{}, nil
-	})
-	ipc.Handle("sandbox:set-custom-config", func(a ipc.Args) (any, error) {
-		var config struct {
-			Command string `json:"command"`
-		}
-		_ = a.Bind(1, &config)
-		return setCustomCommand(a.String(0), config.Command), nil
-	})
 	if !ipc.HasHandler("sandbox:status") {
 		ipc.Handle("sandbox:status", func(a ipc.Args) (any, error) {
 			custom := map[string]any{"providerId": "custom", "available": false, "detail": "Set a launcher first."}

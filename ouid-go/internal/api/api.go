@@ -256,7 +256,7 @@ func Run(r *Request, reply func(status int, data any)) {
 
 func serveAPI(w http.ResponseWriter, req *http.Request) {
 	<-ready
-	segments := splitPath(strings.TrimPrefix(req.URL.Path, "/api/"))
+	segments := splitPath(strings.TrimPrefix(req.URL.EscapedPath(), "/api/"))
 	ctx, ok := auth.FromHeader(req.Header.Get("Authorization"))
 	if !ok {
 		writeJSON(w, 401, map[string]any{"error": "Unauthorized"})
