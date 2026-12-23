@@ -1,0 +1,451 @@
+namespace ouid.chats
+
+// A chat as ouid hosts it (`src/chat/hostedSession.ts`): its info and transcript, the events
+// that change them, and what it owes the database.
+
+priv const FLUSH_DELAY_MS: u64 = 300
+/// Events kept for a client catching up; one that falls further behind takes a fresh snapshot.
+priv const REPLAY_WINDOW: u64 = 4000
+
+/// Where a reply goes: a socket call, an HTTP request, or nobody.
+pub enum Answer {
+    Socket { call: ouid.Call },
+    Http { call: ouid.HttpCall },
+    Nobody,
+}
+
+/// What waits for a launch to finish before it can go on.
+pub enum Pending {
+    Started { to: Answer },
+    Prompt { to: Answer, input: std.json.Value, delivery: str },
+    Interrupt { to: Answer },
+    SetModel { to: Answer, model: str },
+}
+
+/// A message handed to the agent mid-turn and not read yet; `turn_ended` once the turn it was
+/// sent into is over, so it opens the next one instead of steering.
+pub struct Unread {
+    pub id: str,
+    pub turn_ended: bool,
+}
+
+/// A request waiting on a person, and how the driver answers the agent that asked.
+pub struct Ask {
+    pub id: str,
+    pub rpc_id: std.json.Value,
+}
+
+pub struct Session {
+    pub id: str,
+    pub info: std.json.Value,
+    pub nodes: Vec<std.json.Value>,
+    pub seq: u64,
+    pub recent: Vec<std.json.Value>,
+    pub dirty: Vec<str>,
+    pub removed: Vec<str>,
+    pub flush_due: bool,
+    pub created_at: str,
+    pub project_path: str,
+    pub task_id: Option<i64>,
+    pub cwd: str,
+    pub worktree_path: Option<str>,
+    pub agent: str,
+    pub sandbox: std.json.Value,
+    pub queued: Vec<std.json.Value>,
+    pub unread: Vec<Unread>,
+    pub asks: Vec<Ask>,
+    pub driver: str,
+    pub acp: Acp,
+    pub instructions_for_agent: str,
+    pub token: str,
+    pub starting: bool,
+    pub pending: Vec<Pending>,
+    pub instructions: str,
+    pub launch_mode: Option<str>,
+    pub launch_model: Option<str>,
+    pub background: bool,
+    pub relaunch_pending: bool,
+    pub generation: u64,
+}
+
+pub fn Session.status(s: Session) -> str {
+    str_of(s.info, "status")
+}
+
+pub fn Session.busy(s: Session) -> bool {
+    let status = s.status()
+    status == "running" || status == "awaiting"
+}
+
+pub fn Session.role(s: Session) -> str {
+    let role = str_of(s.info, "role")
+    if role.len() == 0 { "card" } else { role }
+}
+
+pub fn Session.node_index(s: Session, id: str) -> Option<u64> {
+    for i in 0..s.nodes.len() {
+        if str_of(s.nodes[i], "id") == id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn Session.node(s: Session, id: str) -> Option<std.json.Value> {
+    match s.node_index(id) {
+        .Some(i) => .Some(s.nodes[i].clone()),
+        .None => .None,
+    }
+}
+
+pub fn Session.is_unread(s: Session, id: str) -> bool {
+    for u in s.unread {
+        if u.id == id { return true }
+    }
+    false
+}
+
+pub fn Session.is_queued(s: Session, id: str) -> bool {
+    for q in s.queued {
+        if str_of(q, "id") == id { return true }
+    }
+    false
+}
+
+pub fn Session.snapshot(s: Session) -> std.json.Value {
+    let o = std.json.object()
+    o.push("info", defined(s.info))
+    o.push("nodes", defined(ouid.list(s.nodes.clone())))
+    o.push("seq", ouid.number(s.seq))
+    o.finish()
+}
+
+/// The events after `seq`, or `Null` when they have fallen out of the replay window.
+pub fn Session.since(s: Session, seq: u64) -> std.json.Value {
+    if seq >= s.seq {
+        return ouid.list([])
+    }
+    let first = match s.recent.get_view(0) {
+        .Some(e) => ouid.field_u64(e, "seq") ?? 0,
+        .None => 0,
+    }
+    if first == 0 || first > seq + 1 {
+        return std.json.Value.Null
+    }
+    let out: Vec<std.json.Value> = []
+    for e in s.recent {
+        if (ouid.field_u64(e, "seq") ?? 0) > seq {
+            out.push(e.clone())
+        }
+    }
+    ouid.list(move out)
+}
+
+priv fn apply(mut s: Session, event: std.json.Value) {
+    let kind = str_of(event, "type")
+    if kind == "node" {
+        let node = ouid.field(event, "node")
+        let id = str_of(node, "id")
+        match s.node_index(id) {
+            .Some(i) => { s.nodes[i] = node },
+            .None => s.nodes.push(node),
+        }
+    } else if kind == "append" {
+        let .Some(i) = s.node_index(str_of(event, "id")) else { return }
+        let field = str_of(event, "field")
+        let .Some(current) = ouid.field_str(s.nodes[i], field) else { return }
+        current.push(str_of(event, "delta"))
+        s.nodes[i] = set(s.nodes[i], field, ouid.text(current))
+    } else if kind == "remove" {
+        let ids: Vec<str> = []
+        for v in items_of(ouid.field(event, "ids")) {
+            ids.push(v.as_str() ?? "")
+        }
+        s.nodes.retain { n => !ids.contains(str_of(n, "id")) }
+    } else if kind == "session" {
+        s.info = merged(s.info, ouid.field(event, "patch"))
+    }
+}
+
+pub fn node_event(node: std.json.Value) -> std.json.Value {
+    object([("type", ouid.text("node")), ("node", node.clone())])
+}
+
+pub fn session_event(patch: std.json.Value) -> std.json.Value {
+    object([("type", ouid.text("session")), ("patch", patch.clone())])
+}
+
+pub fn remove_event(ids: Vec<str>) -> std.json.Value {
+    object([("type", ouid.text("remove")), ("ids", ouid.texts(ids))])
+}
+
+pub fn append_event(id: str, field: str, delta: str) -> std.json.Value {
+    object([("type", ouid.text("append")), ("id", ouid.text(id)), ("field", ouid.text(field)), ("delta", ouid.text(delta))])
+}
+
+/// Applies `event`, numbers it, and sends it to every client.
+pub fn emit(mut st: ouid.State, mut s: Session, event: std.json.Value) needs { ouid.Os } {
+    let kind = str_of(event, "type")
+    let appended = false
+    if kind == "node" {
+        let id = str_of(ouid.field(event, "node"), "id")
+        appended = !s.is_unread(id) && !s.is_queued(id) && s.node_index(id).is_none()
+    }
+    let status_before = s.status()
+    apply(mut s, event)
+    s.seq += 1
+    let sent = object([("seq", ouid.number(s.seq)), ("event", defined(event))])
+    s.recent.push(sent.clone())
+    if s.recent.len() > REPLAY_WINDOW {
+        let over = s.recent.len() - REPLAY_WINDOW
+        let kept: Vec<std.json.Value> = []
+        for i in over..s.recent.len() {
+            kept.push(s.recent[i].clone())
+        }
+        s.recent = kept
+    }
+    track(mut st, mut s, event)
+    st.push("chat:event", [ouid.text(s.id), sent])
+    answer_pollers(mut st, s)
+    if kind == "session" && s.status() != status_before {
+        remember_live_soon(mut st)
+    }
+    if appended && (s.unread.len() > 0 || s.queued.len() > 0) {
+        keep_waiting_last(mut st, mut s)
+    }
+}
+
+pub fn emit_node(mut st: ouid.State, mut s: Session, node: std.json.Value) needs { ouid.Os } {
+    emit(mut st, mut s, node_event(node))
+}
+
+pub fn emit_patch(mut st: ouid.State, mut s: Session, patch: std.json.Value) needs { ouid.Os } {
+    emit(mut st, mut s, session_event(patch))
+}
+
+/// In the order they were sent: whatever the agent writes before reading one is not a reply to it.
+priv fn keep_waiting_last(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    let ids: Vec<str> = []
+    for u in s.unread {
+        ids.push(u.id.clone())
+    }
+    for q in s.queued {
+        ids.push(str_of(q, "id"))
+    }
+    let moving: Vec<std.json.Value> = []
+    for id in ids {
+        if s.node(id) is .Some(n) {
+            moving.push(n)
+        }
+    }
+    emit(mut st, mut s, remove_event(ids))
+    for n in moving {
+        emit(mut st, mut s, node_event(n))
+    }
+}
+
+/// The agent has read a message it was sent mid-turn: it stays where it is, last, and what
+/// follows answers it.
+pub fn read(mut st: ouid.State, mut s: Session, id: str) needs { ouid.Os } {
+    let at = s.unread.find_index { u => u.id == id }
+    let .Some(i) = at else { return }
+    let turn_ended = s.unread[i].turn_ended
+    s.unread.retain { u => u.id != id }
+    let .Some(node) = s.node(id) else { return }
+    let delivery = if turn_ended || str_of(node, "delivery") == "queued" { "prompt" } else { str_of(node, "delivery") }
+    emit_node(mut st, mut s, set(set(node, "delivery", ouid.text(delivery)), "unread", undefined()))
+}
+
+/// One the agent will not read now, left where it was sent.
+pub fn forget_unread(mut st: ouid.State, mut s: Session, id: str) needs { ouid.Os } {
+    s.unread.retain { u => u.id != id }
+    let .Some(node) = s.node(id) else { return }
+    if truthy(node, "unread") {
+        emit_node(mut st, mut s, set(node, "unread", undefined()))
+    }
+}
+
+priv fn track(mut st: ouid.State, mut s: Session, event: std.json.Value) needs { ouid.Os } {
+    let kind = str_of(event, "type")
+    if kind == "node" {
+        let id = str_of(ouid.field(event, "node"), "id")
+        if !s.dirty.contains(id) { s.dirty.push(id.clone()) }
+        s.removed.retain { r => r != id }
+    } else if kind == "append" {
+        let id = str_of(event, "id")
+        if !s.dirty.contains(id) { s.dirty.push(id) }
+    } else if kind == "remove" {
+        for v in items_of(ouid.field(event, "ids")) {
+            let id = v.as_str() ?? ""
+            s.dirty.retain { d => d != id }
+            if !s.removed.contains(id) { s.removed.push(id) }
+        }
+    }
+    if !s.flush_due {
+        s.flush_due = true
+        st.after(FLUSH_DELAY_MS, "chats", "flush:${s.id}")
+    }
+}
+
+/// What survives a restart: the conversation's settings, not the live process state.
+pub fn persisted_info(info: std.json.Value) -> std.json.Value {
+    let error = str_of(info, "status") == "error"
+    let out = set(info, "status", ouid.text(if error { "error" } else { "exited" }))
+    if !error {
+        out = set(out, "statusDetail", undefined())
+    }
+    set(set(out, "mcp", undefined()), "retrying", undefined())
+}
+
+pub fn flush(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    st.cancel_timer("chats", "flush:${s.id}")
+    s.flush_due = false
+    let upserts: Vec<ouid.db.chats.NodeWrite> = []
+    let first_change: u64 = if s.removed.len() > 0 { 0 } else { s.nodes.len() }
+    for i in 0..s.nodes.len() {
+        if s.dirty.contains(str_of(s.nodes[i], "id")) && i < first_change {
+            first_change = i
+        }
+    }
+    for i in 0..s.nodes.len() {
+        let id = str_of(s.nodes[i], "id")
+        if i >= first_change || s.dirty.contains(id) {
+            upserts.push(ouid.db.chats.NodeWrite { node_id: id, position: i, body: defined(s.nodes[i]).encode() })
+        }
+    }
+    let row = ouid.db.chats.ChatRow {
+        id: s.id.clone(),
+        project_path: s.project_path.clone(),
+        task_id: s.task_id,
+        cwd: s.cwd.clone(),
+        worktree_path: s.worktree_path.clone(),
+        agent: s.agent.clone(),
+        agent_session_id: ouid.field_str(s.info, "agentSessionId"),
+        sandbox: if s.sandbox.is_null() { .None } else { .Some(s.sandbox.encode()) },
+        role: s.role(),
+        info: defined(persisted_info(s.info)).encode(),
+        seq: s.seq,
+        created_at: s.created_at.clone(),
+        updated_at: now_iso(),
+        trashed_at: .None,
+    }
+    let saved = try {
+        ouid.db.chats.save(st.db, row, upserts, s.removed.clone())?
+        true
+    } catch {
+        ouid.db.DbError { message, .. } => {
+            st.warn("failed to persist chat session", object([("id", ouid.text(s.id)), ("error", ouid.text(message))]))
+            false
+        },
+    }
+    if saved {
+        s.dirty.clear()
+        s.removed.clear()
+    }
+}
+
+/// Nodes still running once their agent process is gone, settled: nothing will report them
+/// finished. A subagent whose launching call completed is done.
+pub fn settled(nodes: Vec<std.json.Value>) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for n in nodes {
+        let kind = str_of(n, "kind")
+        if kind == "request" || !has(n, "status") {
+            continue
+        }
+        let status = str_of(n, "status")
+        if status != "running" && status != "pending" {
+            continue
+        }
+        let done = false
+        if kind == "subagent" {
+            let parent = str_of(n, "parentId")
+            for p in nodes {
+                if str_of(p, "id") == parent && str_of(p, "kind") == "tool_call" && str_of(p, "status") == "completed" {
+                    done = true
+                }
+            }
+        }
+        out.push(set(n, "status", ouid.text(if done { "completed" } else { "interrupted" })))
+    }
+    out
+}
+
+pub fn settle_all(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    for n in settled(s.nodes) {
+        emit_node(mut st, mut s, n)
+    }
+}
+
+pub fn pending_requests(nodes: Vec<std.json.Value>) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for n in nodes {
+        if str_of(n, "kind") == "request" && str_of(n, "status") == "pending" {
+            out.push(n.clone())
+        }
+    }
+    out
+}
+
+/// `transcriptText` in `src/chat/model.ts`.
+pub fn transcript(nodes: Vec<std.json.Value>) -> str {
+    let lines: Vec<str> = []
+    for n in nodes {
+        let kind = str_of(n, "kind")
+        if kind == "user_message" {
+            let from = str_of(n, "from")
+            if from.len() > 0 {
+                lines.push("> (sent by session $from) ${str_of(n, "text")}")
+            } else {
+                lines.push("> ${str_of(n, "text")}")
+            }
+        } else if kind == "assistant_message" {
+            let t = str_of(n, "text")
+            if t.len() > 0 { lines.push(t) }
+        } else if kind == "tool_call" {
+            lines.push("[${str_of(n, "status")}] ${str_of(n, "title")}")
+        } else if kind == "plan" {
+            for e in items_of(ouid.field(n, "entries")) {
+                let mark = if str_of(e, "status") == "completed" { "x" } else { " " }
+                lines.push("- [$mark] ${str_of(e, "text")}")
+            }
+        } else if kind == "request" {
+            let waiting = if str_of(n, "status") == "pending" { " (waiting)" } else { "" }
+            lines.push("? ${str_of(n, "title")}$waiting")
+        } else if kind == "notice" {
+            lines.push("! ${str_of(n, "text")}")
+        } else if kind == "subagent" {
+            lines.push("[subagent] ${str_of(n, "title")}")
+        } else if kind == "ask" {
+            let what = if has(n, "url") { str_of(n, "url") } else { str_of(n, "command") }
+            lines.push("[ask ${str_of(n, "state")}] $what")
+        }
+    }
+    std.text.join(lines, "\n\n")
+}
+
+/// Whether the agent is still at work: in a turn, or with work it left running in the background.
+pub fn still_working(info: std.json.Value) -> bool {
+    str_of(info, "status") == "running" || items_of(ouid.field(info, "background")).len() > 0
+}
+
+/// A turn in progress, or one waiting on an approval, holds a restart; an automation's run does not.
+pub fn holds(info: std.json.Value) -> bool {
+    str_of(info, "role") != "automation" && (still_working(info) || str_of(info, "status") == "awaiting")
+}
+
+test "a transcript settles what was left running and reads as the CLI shows it" {
+    let nodes: Vec<std.json.Value> = [
+        object([("id", ouid.text("u1")), ("kind", ouid.text("user_message")), ("text", ouid.text("Build")), ("from", ouid.text("pty-a"))]),
+        object([("id", ouid.text("t1")), ("kind", ouid.text("tool_call")), ("title", ouid.text("Build")), ("status", ouid.text("running"))]),
+        object([("id", ouid.text("a1")), ("kind", ouid.text("assistant_message")), ("text", ouid.text("done")), ("status", ouid.text("completed"))]),
+    ]
+    let settled_now = settled(nodes)
+    assert settled_now.len() == 1
+    assert str_of(settled_now[0], "status") == "interrupted"
+    assert transcript(nodes) == "> (sent by session pty-a) Build\n\n[running] Build\n\ndone"
+    let info = object([("status", ouid.text("running")), ("role", ouid.text("card"))])
+    assert holds(info)
+    assert !holds(set(info, "role", ouid.text("automation")))
+    assert persisted_info(set(info, "statusDetail", ouid.text("x"))).encode() == r#"{"status":"exited","role":"card"}"#
+}

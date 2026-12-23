@@ -87,13 +87,13 @@ pub fn nodes(db: ouid.db.Db, id: str) -> Vec<str> needs { ouid.db.Sqlite } fails
 /// What it followed is let go: nothing should wake a conversation in the trash.
 pub fn trash(db: ouid.db.Db, id: str, at: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
     db.transaction() {
-        db.run("UPDATE chat_sessions SET trashed_at = ? WHERE id = ?", [.Text(at.clone()), .Text(id.clone())])?
-        db.run("DELETE FROM chat_subscriptions WHERE chat_id = ?", [.Text(id.clone())])?
+        let _ = db.run("UPDATE chat_sessions SET trashed_at = ? WHERE id = ?", [.Text(at.clone()), .Text(id.clone())])?
+        let _ = db.run("DELETE FROM chat_subscriptions WHERE chat_id = ?", [.Text(id.clone())])?
     }?
 }
 
 pub fn restore(db: ouid.db.Db, id: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
-    db.run("UPDATE chat_sessions SET trashed_at = NULL WHERE id = ?", [.Text(id.clone())])?
+    let _ = db.run("UPDATE chat_sessions SET trashed_at = NULL WHERE id = ?", [.Text(id.clone())])?
 }
 
 /// A chat is never its own follower.
@@ -105,7 +105,7 @@ pub fn follower(db: ouid.db.Db, subject: str) -> Option<str> needs { ouid.db.Sql
 /// One transaction per flush, so a crash leaves the transcript at a whole flush rather than half of one.
 pub fn save(db: ouid.db.Db, row: ChatRow, upserts: Vec<NodeWrite>, removed: Vec<str>) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
     db.transaction() {
-        db.run(
+        let _ = db.run(
             "INSERT INTO chat_sessions (id, project_path, task_id, cwd, worktree_path, agent, agent_session_id,
              sandbox, role, info, seq, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -128,14 +128,14 @@ pub fn save(db: ouid.db.Db, row: ChatRow, upserts: Vec<NodeWrite>, removed: Vec<
             ],
         )?
         for n in upserts {
-            db.run(
+            let _ = db.run(
                 "INSERT INTO chat_nodes (session_id, node_id, position, body) VALUES (?, ?, ?, ?)
          ON CONFLICT(session_id, node_id) DO UPDATE SET position = excluded.position, body = excluded.body",
                 [.Text(row.id.clone()), .Text(n.node_id.clone()), .Int(n.position.to_i64()), .Text(n.body.clone())],
             )?
         }
         for node_id in removed {
-            db.run("DELETE FROM chat_nodes WHERE session_id = ? AND node_id = ?", [.Text(row.id.clone()), .Text(node_id.clone())])?
+            let _ = db.run("DELETE FROM chat_nodes WHERE session_id = ? AND node_id = ?", [.Text(row.id.clone()), .Text(node_id.clone())])?
         }
     }?
 }

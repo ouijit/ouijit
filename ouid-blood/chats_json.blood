@@ -105,11 +105,20 @@ pub fn object(pairs: Vec<(str, std.json.Value)>) -> std.json.Value {
 }
 
 pub fn now_ms() -> u64 needs { ouid.Os } {
-    std.sys.Clock.wall() / 1000000
+    (std.time.wall_ns() / 1000000).to_u64()
 }
 
+/// As `Date.prototype.toISOString` writes it, always to the millisecond.
 pub fn now_iso() -> str needs { ouid.Os } {
-    std.time.format_rfc3339(std.sys.Clock.wall())
+    let whole = std.time.format_rfc3339(std.sys.Clock.wall())
+    let ms = (std.time.wall_ns() % 1000000000 / 1000000).to_u64()
+    let out: str = whole[0..19].clone()
+    out.push(".")
+    if ms < 100 { out.push("0") }
+    if ms < 10 { out.push("0") }
+    out.push("$ms")
+    out.push("Z")
+    out
 }
 
 /// A fresh id for a node or a session, unique enough to stand for `randomUUID()`.

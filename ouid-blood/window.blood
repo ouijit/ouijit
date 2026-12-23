@@ -1,0 +1,100 @@
+namespace ouid
+
+// Round trips to the window (`src/cliPanels.ts`): an op pushed as `cli:<kind>-op` with a
+// `requestId`, settled by the client's `cli-<kind>s:respond`. The asker names an owner and a
+// timer key; once the op is settled or has timed out, that timer fires and `window_take` gives
+// the response.
+
+/// How long the window has to answer: `TERMINAL_READY_WAIT_MS` plus two seconds.
+priv const WINDOW_TIMEOUT_MS: u64 = 5000
+
+pub struct WindowOp {
+    pub id: u64,
+    pub owner: str,
+    pub key: str,
+    pub response: std.json.Value,
+    pub settled: bool,
+}
+
+pub struct Window {
+    pub next: u64,
+    pub ops: Vec<WindowOp>,
+}
+
+pub fn Window.new() -> Window {
+    Window { next: 1, ops: [] }
+}
+
+/// Pushes `op` to the window and answers its request id.
+pub fn State.window_request(mut st: State, kind: str, op: std.json.Value, owner: str, key: str) -> u64 needs { Os } {
+    let id = st.window.next
+    st.window.next += 1
+    let clients = false
+    st.conns.for_each { _fd, c =>
+        if c.kind == .Wire { clients = true }
+    }
+    if !clients {
+        let none = std.json.object()
+        none.push("ok", flag(false))
+        none.push("error", text("Ouijit window is not available"))
+        st.window.ops.push(WindowOp { id, owner: owner.clone(), key: key.clone(), response: none.finish(), settled: true })
+        st.after(0, owner, key)
+        return id
+    }
+    st.window.ops.push(WindowOp { id, owner: owner.clone(), key: key.clone(), response: std.json.Value.Null, settled: false })
+    let o = std.json.object()
+    o.push("requestId", number(id))
+    if op is std.json.Value.Object { keys, values } {
+        for i in 0..keys.len() {
+            o.push(keys.get(i), values.get(i))
+        }
+    }
+    st.push("cli:$kind-op", [o.finish()])
+    st.after(WINDOW_TIMEOUT_MS, owner, key)
+    id
+}
+
+/// The window's answer to request `id`; a late or repeated one is dropped.
+pub fn State.window_settle(mut st: State, id: u64, response: std.json.Value) needs { Os } {
+    let owner: str = ""
+    let key: str = ""
+    for op in mut st.window.ops {
+        if op.id == id && !op.settled {
+            op.settled = true
+            op.response = response.clone()
+            owner = op.owner.clone()
+            key = op.key.clone()
+        }
+    }
+    if owner.len() > 0 {
+        st.cancel_timer(owner, key)
+        st.after(0, owner, key)
+    }
+}
+
+/// The response to request `id`, or why there is none.
+pub fn State.window_take(mut st: State, id: u64) -> std.json.Value {
+    let found = std.json.Value.Null
+    let settled = false
+    for op in st.window.ops {
+        if op.id == id {
+            found = op.response.clone()
+            settled = op.settled
+        }
+    }
+    st.window.ops.retain { op => op.id != id }
+    if settled {
+        return found
+    }
+    let o = std.json.object()
+    o.push("ok", flag(false))
+    o.push("error", text("Ouijit window did not respond — try again in a moment"))
+    o.finish()
+}
+
+/// `cli-<kind>s:respond(requestId, response)`, for whichever slice registers the channel.
+pub fn window_respond(mut st: State, args: std.json.Value) -> Reply needs { Os } {
+    let id = arg(args, 0).as_u64() ?? 0
+    st.window_settle(id, arg(args, 1))
+    .Done { value: std.json.Value.Null }
+}
