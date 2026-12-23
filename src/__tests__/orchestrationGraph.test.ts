@@ -16,6 +16,7 @@ import { columnWidths, FAN, layout, SQUEEZED, type Measure } from '../components
 import { along, curve } from '../components/orchestration/curve';
 import { blindContext, drawFrame, groupRoute, type Colors } from '../components/orchestration/draw';
 import { reach } from '../components/orchestration/reach';
+import { newMotion, step } from '../components/orchestration/motion';
 import { emptyPart } from '../orchestration/patch';
 import type { OrchAutomation, OrchChat, OrchPr, OrchTask, OrchestrationSnapshot } from '../orchestration/types';
 
@@ -1030,5 +1031,96 @@ describe('the Overview graph', () => {
     const group = many.nodes.get(id) as GNode;
     expect(hits.filter((h) => !h.own && h.node && group.inside.includes(h.node)).map((h) => h.node)).toEqual(big.quiet);
     expect(bars).toContain((L.spots.get(id)?.y ?? 0) + 30);
+  });
+
+  test('folding and unfolding a task glides its lines with their nodes, each keeping its shape from the first frame to the last', () => {
+    const part = emptyPart('local', 'This Mac');
+    const chat = (id: string, label: string, projectPath: string | null, taskNumber: number | null = null) =>
+      part.chats.push({
+        id,
+        kind: 'chat',
+        role: id === 'm1' ? 'home' : 'card',
+        label,
+        projectPath,
+        taskNumber,
+        automation: null,
+        agent: 'claude',
+        mode: null,
+        sandboxed: false,
+        status: 'idle',
+        step: null,
+        subagents: [],
+        background: [],
+        context: null,
+        activeAt: NOW - 3_600_000,
+      });
+    chat('m1', 'Overview', null);
+    chat('meza', 'Meza', '/meza');
+    chat('c1', 'Ouijit', '/p');
+    chat('amulet', 'Amulet', '/amulet');
+    ['ouid server', 'Build Automations', 'Ouijit Wrapped', 'Live orchestration view', 'ouid acceptance suite'].forEach(
+      (name, i) => {
+        const n = i + 1;
+        part.tasks.push({
+          key: `/p#${n}`,
+          projectPath: '/p',
+          number: n,
+          name,
+          status: 'in_progress',
+          branch: `b${n}`,
+          mergeTarget: null,
+          parentNumber: null,
+          pr: n === 2 ? 686 : null,
+          issue: null,
+        });
+        chat(`t${n}`, name, '/p', n);
+        part.follows.push({ chat: 'c1', subject: `/p#${n}` });
+      },
+    );
+    part.prs.push({
+      key: '/p#pr686',
+      projectPath: '/p',
+      number: 686,
+      title: 'Automations',
+      state: 'open',
+      isDraft: true,
+      head: 'b2',
+      base: 'main',
+      additions: 15_759,
+      deletions: 700,
+    } as OrchPr);
+    const snapshot: OrchestrationSnapshot = { parts: [part] };
+    const shapes = (t: Tree, L: ReturnType<typeof layout>, place: ReadonlyMap<string, { x: number; y: number }>) =>
+      new Map(
+        [...t.nodes.values()].flatMap((n) => {
+          const parent = n.parent ? t.nodes.get(n.parent) : undefined;
+          const a = parent && parent.kind !== 'you' && parent.kind !== 'group' ? place.get(parent.id) : undefined;
+          const b = place.get(n.id);
+          return a && b ? [[n.id, curve(a, b, 0, 0, L.columns).to != null] as const] : [];
+        }),
+      );
+
+    const open = tree(snapshot, { folds: { 'task:/p#2': false } });
+    const folded = tree(snapshot, { folds: { 'task:/p#2': true } });
+    const motion = newMotion();
+    for (const [from, to] of [
+      [open, folded],
+      [folded, open],
+    ]) {
+      const before = layout(from, 1130, 816, measure);
+      const after = layout(to, 1130, 816, measure);
+      expect(after.columns).not.toEqual(before.columns);
+      while (step(motion, from, before).moving);
+      const first = shapes(from, before, before.spots);
+      const last = shapes(to, after, after.spots);
+      let frames = 0;
+      for (let moving = true; moving; frames++) {
+        const frame = step(motion, to, after);
+        moving = frame.moving;
+        for (const [id, far] of shapes(to, frame.layout, motion.place))
+          if (first.get(id) === last.get(id) && last.has(id)) expect([id, far]).toEqual([id, last.get(id)]);
+      }
+      expect(frames).toBeGreaterThan(10);
+    }
   });
 });

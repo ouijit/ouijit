@@ -27,6 +27,7 @@ import {
 import { BackgroundDots } from '../chat/ChatBackground';
 import type { Point } from './curve';
 import { addDrawer, wake } from './ticker';
+import { newMotion, step, type Motion } from './motion';
 import { NodeMark } from './NodeMark';
 import { OverviewCard, type CardAt } from './OverviewCard';
 import { hasCard } from './cards/NodeCard';
@@ -137,11 +138,9 @@ const markTransform = (p: Point, view: Point, zoom: number) =>
 
 const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
 
-interface Scene {
+interface Scene extends Motion {
   tree: Tree | null;
   layout: Layout | null;
-  place: Map<string, Point>;
-  booted: boolean;
   dirty: boolean;
   hits: Hit[];
   cache: PathCache | null;
@@ -204,8 +203,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
   const sceneRef = useRef<Scene>({
     tree: null,
     layout: null,
-    place: new Map(),
-    booted: false,
+    ...newMotion(),
     dirty: true,
     hits: [],
     cache: null,
@@ -233,28 +231,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     const el = canvas.current;
     const box = scroller.current;
     if (!tr || !ly || !el || !box || !ground.current) return false;
-    let moving = false;
-    for (const [id, target] of ly.spots) {
-      const p = s.place.get(id);
-      if (!p) {
-        const parent = s.booted ? s.place.get(tr.nodes.get(id)?.parent ?? '') : undefined;
-        s.place.set(id, { x: parent ? parent.x : target.x, y: parent ? parent.y : target.y });
-        if (parent) moving = true;
-        continue;
-      }
-      const dx = target.x - p.x;
-      const dy = target.y - p.y;
-      if (Math.abs(dx) < 0.3 && Math.abs(dy) < 0.3) {
-        p.x = target.x;
-        p.y = target.y;
-      } else {
-        p.x += dx * 0.14;
-        p.y += dy * 0.14;
-        moving = true;
-      }
-    }
-    for (const id of [...s.place.keys()]) if (!ly.spots.has(id)) s.place.delete(id);
-    s.booted = true;
+    const { moving, layout: frameLayout } = step(s, tr, ly);
     const z = s.zoom;
     const frameView = { x: box.scrollLeft / z, y: box.scrollTop / z, w: box.clientWidth / z, h: box.clientHeight / z };
     for (const [id, mark] of s.marks) {
@@ -284,7 +261,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
       {
         ctx,
         tree: tr,
-        layout: ly,
+        layout: frameLayout,
         place: s.place,
         colors: s.colors,
         t,
