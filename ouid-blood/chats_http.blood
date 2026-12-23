@@ -116,7 +116,7 @@ priv fn outside_own_sandbox(st: ouid.State, caller: ouid.tasks.Caller, id: str) 
         return .None
     }
     let theirs = ouid.field(info, "sandbox")
-    if theirs.is_object() && str_of(theirs, "provider") == own.provider {
+    if same_sandbox(theirs, own) {
         return .None
     }
     let instead = match ouid.field(info, "taskId").as_i64() {
@@ -250,7 +250,7 @@ priv fn reusable(st: ouid.State, caller: ouid.tasks.Caller, body: std.json.Value
     if has(body, "sandbox") { return .None }
     if ouid.tasks.caller_sandbox(st, caller) is .Some(own) {
         let theirs = ouid.field(empty, "sandbox")
-        if !(theirs.is_object() && str_of(theirs, "provider") == own.provider) { return .None }
+        if !same_sandbox(theirs, own) { return .None }
     }
     .Some(str_of(empty, "id"))
 }
@@ -490,4 +490,8 @@ priv fn continuation(agent: str, task_number: i64, name: str, nodes: Vec<std.jso
     }
     parts.push(closing)
     std.text.join(parts, "\n\n")
+}
+
+priv fn same_sandbox(theirs: std.json.Value, own: ouid.tasks.Sandbox) -> bool {
+    theirs.is_object() && str_of(theirs, "provider") == own.provider && (ouid.field_str(theirs, "settings") ?? "") == own.settings
 }

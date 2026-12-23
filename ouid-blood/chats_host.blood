@@ -139,7 +139,8 @@ pub fn start_chat(mut st: ouid.State, options: std.json.Value, to: Answer) needs
         return
     }
     let asked_agent = opt_str(options, "agent") ?? "claude"
-    let asked_sandbox = sandbox_for(opt_str(options, "sandbox"), opt_str(options, "projectPath") ?? "")
+    let placement = ouid.field(options, "sandbox")
+    let asked_sandbox = if placement.is_object() { placement } else { sandbox_for(placement.as_str(), opt_str(options, "projectPath") ?? "") }
     let row_agent = asked_agent.clone()
     let row_sandbox = asked_sandbox.clone()
     let info = std.json.Value.Null
