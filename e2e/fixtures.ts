@@ -103,6 +103,14 @@ function stubAgentEnv(): { PATH: string; ZDOTDIR: string } {
   fs.mkdirSync(zdotdir);
   const stub = path.resolve(__dirname, 'fixtures', 'stub-agent.js');
   fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec '${process.execPath}' '${stub}' "$@"\n`, { mode: 0o755 });
+  // What a test sends to the Trash goes to one of its own, never the user's.
+  const trash = path.join(dir, 'Trash');
+  fs.mkdirSync(trash);
+  fs.writeFileSync(
+    path.join(bin, 'trash'),
+    `#!/bin/sh\nfor p in "$@"; do d=$(mktemp -d '${trash}/XXXXXX') && mv "$p" "$d/" || exit 1; done\n`,
+    { mode: 0o755 },
+  );
   // The user's .zshrc may put a real `claude` back ahead of the stub.
   return { PATH: `${bin}:${process.env.PATH}`, ZDOTDIR: zdotdir };
 }

@@ -1,9 +1,9 @@
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { CHAT_AGENT_IDS, type ChatAgentId } from '../agents/model';
 import { getAllProjects, getAutomationRepo, getChatRepo, getGlobalSetting } from '../db';
 import type { AutomationDeliveryRow, AutomationRunRow } from '../db/repos/automationRepo';
+import { getLogger } from '../logger';
 import { trashItem } from '../platform';
 import {
   defaultSandboxSettingKey,
@@ -53,6 +53,8 @@ import type {
   SkippedView,
   TriggerView,
 } from './types';
+
+const log = getLogger().scope('automations');
 
 export class AutomationError extends Error {
   constructor(
@@ -188,8 +190,17 @@ export async function createAutomation(
     instructions,
   };
   writeDefinition(def);
+  scheduleFromNow(def);
   announce();
   return def;
+}
+
+/** The scheduler counts due times from `scheduled_through`, and one it has never seen only records the tick that found it. */
+function scheduleFromNow(def: AutomationDefinition): void {
+  const repo = getAutomationRepo();
+  if (def.state === 'active' && repo.state(def.id).scheduled_through === null) {
+    repo.setState(def.id, { scheduled_through: Date.now() });
+  }
 }
 
 function checkSandbox(sandbox: AutomationSandbox | undefined): AutomationSandbox {
@@ -232,6 +243,7 @@ export async function editAutomation(id: string, input: AutomationInput): Promis
     throw new AutomationError(400, 'An automation needs a command, instructions, or both');
   }
   writeDefinition(next);
+  scheduleFromNow(next);
   announce();
   return next;
 }
@@ -261,7 +273,9 @@ export async function deleteAutomation(id: string): Promise<{ deleted: string }>
   const chats = getChatRepo();
   for (const run of repo.runs(id, Number.MAX_SAFE_INTEGER, true)) if (run.session_id) chats.delete(run.session_id);
   repo.delete(id);
-  await trashItem(automationDir(id)).catch(() => fs.rmSync(automationDir(id), { recursive: true, force: true }));
+  await trashItem(automationDir(id)).catch((error) =>
+    log.warn('automation folder was not trashed', { id, error: String(error) }),
+  );
   announce();
   return { deleted: id };
 }
