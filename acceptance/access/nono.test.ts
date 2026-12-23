@@ -2,22 +2,15 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { beforeAll, describe, expect, test } from 'vitest';
-import { addProject, createWorld, ouidBin, repoRoot, startOuid, until, type Ouid } from '../harness/ouid';
+import { fakeTrashBin } from '../harness/fakeTrash';
+import { addProject, cleanEnv, createWorld, repoRoot, startOuid, until, type Ouid } from '../harness/ouid';
 import { fakeAcpAgent } from '../harness/fakeAcp';
 import { readUntil } from '../chats/read';
 import { watch, type Terminal } from '../terminals/terminal';
 import { setAccess, startTask, type StartedTask } from './sessions';
 
 function nonoInstalled(): boolean {
-  const resources = [
-    process.env.OUID_RESOURCES,
-    path.join(path.dirname(fs.realpathSync(ouidBin)), '..', 'resources'),
-    path.join(repoRoot, 'resources'),
-  ];
-  return (
-    resources.some((dir) => dir && fs.existsSync(path.join(dir, 'bin', 'nono'))) ||
-    spawnSync('which', ['nono']).status === 0
-  );
+  return fs.existsSync(path.join(repoRoot, 'resources', 'bin', 'nono'));
 }
 
 let ouid: Ouid;
@@ -43,7 +36,10 @@ describe.skipIf(!nonoInstalled())('the nono sandbox', () => {
     const nodeBin = path.join(world.home, '.nvm', 'versions', 'node', process.version, 'bin');
     fs.mkdirSync(nodeBin, { recursive: true });
     fs.copyFileSync(process.execPath, path.join(nodeBin, 'node'), fs.constants.COPYFILE_FICLONE);
-    ouid = await startOuid(world, { env: { PATH: `${nodeBin}:${process.env.PATH}` } });
+    ouid = await startOuid(world, {
+      env: { PATH: [nodeBin, fakeTrashBin(world), cleanEnv().PATH].join(path.delimiter) },
+      realNono: true,
+    });
     project = await addProject(ouid);
     const other = await addProject(ouid, 'other');
     secret = path.join(other, 'secret.txt');

@@ -35,14 +35,23 @@ fi
 exit 0
 `;
 
-/** The resources ouid is started with: the holder and CLI under test, and the stand-in nono. */
-function resourcesFor(world: World): string {
+/**
+ * The resources ouid is started with: the holder and CLI under test, and the
+ * stand-in nono, or with `realNono` the nono Ouijit bundles and the agent packs
+ * it bundles beside it, which ouid installs from rather than pulling.
+ */
+function resourcesFor(world: World, realNono = false): string {
   const bin = path.join(world.root, 'resources', 'bin');
   if (fs.existsSync(bin)) return path.dirname(bin);
   fs.mkdirSync(bin, { recursive: true });
   fs.symlinkSync(holderBin, path.join(bin, 'ouijit-holder'));
   fs.symlinkSync(cliBin, path.join(bin, 'ouijit'));
-  fs.writeFileSync(path.join(bin, 'nono'), NONO, { mode: 0o755 });
+  if (realNono) {
+    fs.symlinkSync(path.join(repoRoot, 'resources', 'bin', 'nono'), path.join(bin, 'nono'));
+    fs.symlinkSync(path.join(repoRoot, 'resources', 'share'), path.join(world.root, 'resources', 'share'));
+  } else {
+    fs.writeFileSync(path.join(bin, 'nono'), NONO, { mode: 0o755 });
+  }
   return path.dirname(bin);
 }
 
@@ -160,6 +169,7 @@ export interface StartOptions {
   bin?: string;
   env?: Record<string, string>;
   args?: string[];
+  realNono?: boolean;
 }
 
 export interface CliResult<T = unknown> {
@@ -353,7 +363,7 @@ export async function startOuid(world: World = createWorld(), options: StartOpti
   const [file, argv] = command(options.bin ?? ouidBin, [
     `--user-data=${world.userData}`,
     `--worktrees=${world.worktrees}`,
-    `--resources=${resourcesFor(world)}`,
+    `--resources=${resourcesFor(world, options.realNono)}`,
     ...(options.args ?? []),
   ]);
   const child = spawn(file, argv, {
@@ -361,7 +371,7 @@ export async function startOuid(world: World = createWorld(), options: StartOpti
     env: {
       ...cleanEnv(),
       HOME: world.home,
-      PATH: `${fakeTrashBin(world)}:${process.env.PATH}`,
+      PATH: `${fakeTrashBin(world)}${path.delimiter}${pathOutsideHome()}`,
       OUIJIT_E2E: '1',
       ...options.env,
     },
