@@ -192,3 +192,11 @@ func identityIfAvailable(project string) *Identity {
 	}
 	return a.Identity
 }
+
+// RepoSlug is owner/repo of the project's origin on GitHub, or "" where it has none.
+func RepoSlug(project string) string {
+	if id := repoIdentity(project); id != nil {
+		return id.slug()
+	}
+	return ""
+}
