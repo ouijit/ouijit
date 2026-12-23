@@ -1,0 +1,141 @@
+namespace ouid.db.chats
+
+// `src/db/repos/chatRepo.ts`, its SQL verbatim.
+
+pub struct ChatRow {
+    pub id: str,
+    pub project_path: str,
+    pub task_id: Option<i64>,
+    pub cwd: str,
+    pub worktree_path: Option<str>,
+    pub agent: str,
+    pub agent_session_id: Option<str>,
+    pub sandbox: Option<str>,
+    pub role: str,
+    pub info: str,
+    pub seq: u64,
+    pub created_at: str,
+    pub updated_at: str,
+    pub trashed_at: Option<str>,
+}
+
+pub struct NodeWrite {
+    pub node_id: str,
+    pub position: u64,
+    pub body: str,
+}
+
+priv fn from_row(r: ouid.db.Row) -> ChatRow {
+    ChatRow {
+        id: r.text("id") ?? "",
+        project_path: r.text("project_path") ?? "",
+        task_id: r.int("task_id"),
+        cwd: r.text("cwd") ?? "",
+        worktree_path: r.text("worktree_path"),
+        agent: r.text("agent") ?? "",
+        agent_session_id: r.text("agent_session_id"),
+        sandbox: r.text("sandbox"),
+        role: r.text("role") ?? "card",
+        info: r.text("info") ?? "{}",
+        seq: (r.int("seq") ?? 0).to_u64(),
+        created_at: r.text("created_at") ?? "",
+        updated_at: r.text("updated_at") ?? "",
+        trashed_at: r.text("trashed_at"),
+    }
+}
+
+priv fn rows(found: Vec<ouid.db.Row>) -> Vec<ChatRow> {
+    let out: Vec<ChatRow> = []
+    for r in found {
+        out.push(from_row(r))
+    }
+    out
+}
+
+priv fn int_or_null(n: Option<i64>) -> ouid.db.Sql {
+    match n {
+        .Some(v) => .Int(v),
+        .None => .Null,
+    }
+}
+
+pub fn get(db: ouid.db.Db, id: str) -> Option<ChatRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    db.get("SELECT * FROM chat_sessions WHERE id = ?", [.Text(id.clone())])?.map { move r => from_row(r) }
+}
+
+/// Newest first: the one a task's card resumes is the last one it ran.
+pub fn list_for_task(db: ouid.db.Db, project_path: str, task_id: i64) -> Vec<ChatRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    rows(db.query("SELECT * FROM chat_sessions WHERE project_path = ? AND task_id = ? AND trashed_at IS NULL ORDER BY updated_at DESC", [.Text(project_path.clone()), .Int(task_id)])?)
+}
+
+pub fn list_card_chats(db: ouid.db.Db, project_path: str) -> Vec<ChatRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    rows(db.query("SELECT * FROM chat_sessions WHERE project_path = ? AND role = 'card' AND trashed_at IS NULL ORDER BY updated_at DESC", [.Text(project_path.clone())])?)
+}
+
+pub fn list_home(db: ouid.db.Db) -> Vec<ChatRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    rows(db.query("SELECT * FROM chat_sessions WHERE role = 'home' AND trashed_at IS NULL ORDER BY created_at DESC", [])?)
+}
+
+pub fn nodes(db: ouid.db.Db, id: str) -> Vec<str> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let out: Vec<str> = []
+    for r in db.query("SELECT body FROM chat_nodes WHERE session_id = ? ORDER BY position", [.Text(id.clone())])? {
+        out.push(r.text("body") ?? "{}")
+    }
+    out
+}
+
+/// What it followed is let go: nothing should wake a conversation in the trash.
+pub fn trash(db: ouid.db.Db, id: str, at: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    db.transaction() {
+        db.run("UPDATE chat_sessions SET trashed_at = ? WHERE id = ?", [.Text(at.clone()), .Text(id.clone())])?
+        db.run("DELETE FROM chat_subscriptions WHERE chat_id = ?", [.Text(id.clone())])?
+    }?
+}
+
+pub fn restore(db: ouid.db.Db, id: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    db.run("UPDATE chat_sessions SET trashed_at = NULL WHERE id = ?", [.Text(id.clone())])?
+}
+
+/// A chat is never its own follower.
+pub fn follower(db: ouid.db.Db, subject: str) -> Option<str> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let found = db.get("SELECT chat_id FROM chat_subscriptions WHERE subject = ? AND chat_id != subject", [.Text(subject.clone())])?
+    found.map { move r => r.text("chat_id") ?? "" }
+}
+
+/// One transaction per flush, so a crash leaves the transcript at a whole flush rather than half of one.
+pub fn save(db: ouid.db.Db, row: ChatRow, upserts: Vec<NodeWrite>, removed: Vec<str>) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    db.transaction() {
+        db.run(
+            "INSERT INTO chat_sessions (id, project_path, task_id, cwd, worktree_path, agent, agent_session_id,
+             sandbox, role, info, seq, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET agent = excluded.agent, agent_session_id = excluded.agent_session_id,
+             sandbox = excluded.sandbox, info = excluded.info, seq = excluded.seq, updated_at = excluded.updated_at",
+            [
+                .Text(row.id.clone()),
+                .Text(row.project_path.clone()),
+                int_or_null(row.task_id),
+                .Text(row.cwd.clone()),
+                ouid.db.Sql.text_or_null(row.worktree_path),
+                .Text(row.agent.clone()),
+                ouid.db.Sql.text_or_null(row.agent_session_id),
+                ouid.db.Sql.text_or_null(row.sandbox),
+                .Text(row.role.clone()),
+                .Text(row.info.clone()),
+                .Int(row.seq.to_i64()),
+                .Text(row.created_at.clone()),
+                .Text(row.updated_at.clone()),
+            ],
+        )?
+        for n in upserts {
+            db.run(
+                "INSERT INTO chat_nodes (session_id, node_id, position, body) VALUES (?, ?, ?, ?)
+         ON CONFLICT(session_id, node_id) DO UPDATE SET position = excluded.position, body = excluded.body",
+                [.Text(row.id.clone()), .Text(n.node_id.clone()), .Int(n.position.to_i64()), .Text(n.body.clone())],
+            )?
+        }
+        for node_id in removed {
+            db.run("DELETE FROM chat_nodes WHERE session_id = ? AND node_id = ?", [.Text(row.id.clone()), .Text(node_id.clone())])?
+        }
+    }?
+}

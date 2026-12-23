@@ -1,0 +1,132 @@
+namespace ouid.chats
+
+// Chat nodes and session info are the TypeScript model's JSON objects, kept as JSON: ouid reads a
+// few of their fields and passes the rest through. A field set to `undefined()` is one TypeScript
+// leaves `undefined`: dropped from what is stored, and from what a client is sent.
+
+pub fn undefined() -> std.json.Value {
+    ouid.object1("$$undefined", ouid.number(1))
+}
+
+/// `v` with `key` set to `value`: in its place where it was, else last; `undefined()` removes it.
+pub fn set(v: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    let found = false
+    let remove = ouid.is_undefined(value)
+    if v is std.json.Value.Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys.get(i) == key {
+                found = true
+                if !remove {
+                    o.push(key, value)
+                }
+            } else {
+                o.push(keys.get(i), values.get(i))
+            }
+        }
+    }
+    if !found && !remove {
+        o.push(key, value)
+    }
+    o.finish()
+}
+
+/// `{...v, ...patch}`, as TypeScript spreads one object over another.
+pub fn merged(v: std.json.Value, patch: std.json.Value) -> std.json.Value {
+    let out = v.clone()
+    if patch is std.json.Value.Object { keys, values } {
+        for i in 0..keys.len() {
+            out = set(out, keys.get(i), values.get(i))
+        }
+    }
+    out
+}
+
+/// What JSON.stringify writes of `v`: its `undefined()` fields left out, at any depth.
+pub fn defined(v: std.json.Value) -> std.json.Value {
+    match v {
+        std.json.Value.Object { keys, values } => {
+            let o = std.json.object()
+            for i in 0..keys.len() {
+                if !ouid.is_undefined(values.get(i)) {
+                    o.push(keys.get(i), defined(values.get(i)))
+                }
+            }
+            o.finish()
+        },
+        std.json.Value.List { items } => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() {
+                out.push(defined(items.get(i)))
+            }
+            ouid.list(move out)
+        },
+        _ => v.clone(),
+    }
+}
+
+pub fn str_of(v: std.json.Value, key: str) -> str {
+    ouid.field_str(v, key) ?? ""
+}
+
+pub fn has(v: std.json.Value, key: str) -> bool {
+    v.get_view(key) is .Some(found) && !found.is_null()
+}
+
+pub fn truthy(v: std.json.Value, key: str) -> bool {
+    match v.get_view(key) {
+        .Some(found) => match found {
+            std.json.Value.Null => false,
+            std.json.Value.Bool { value } => value,
+            std.json.Value.Str { value } => value.len() > 0,
+            std.json.Value.Number { value } => value.text != "0",
+            _ => true,
+        },
+        .None => false,
+    }
+}
+
+pub fn items_of(v: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v is std.json.Value.List { items } {
+        for i in 0..items.len() {
+            out.push(items.get(i).clone())
+        }
+    }
+    out
+}
+
+pub fn object(pairs: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    for p in pairs {
+        o.push(p.0, p.1)
+    }
+    o.finish()
+}
+
+pub fn now_ms() -> u64 needs { ouid.Os } {
+    std.sys.Clock.wall() / 1000000
+}
+
+pub fn now_iso() -> str needs { ouid.Os } {
+    std.time.format_rfc3339(std.sys.Clock.wall())
+}
+
+/// A fresh id for a node or a session, unique enough to stand for `randomUUID()`.
+pub fn uuid() -> str needs { ouid.Os } {
+    let raw = std.sys.Random.bytes(16) ?? std.bytes.of_str("${std.sys.Clock.now()}0123456789abcdef")
+    let hex: str = ""
+    std.enc.push_hex_in(mut hex, raw, 16, std.enc.Case.Lower)
+    "${hex[0..8]}-${hex[8..12]}-${hex[12..16]}-${hex[16..20]}-${hex[20..32]}"
+}
+
+test "fields are set in place, removed by undefined, and left out where TypeScript would" {
+    let v = object([("a", ouid.number(1)), ("b", ouid.text("x"))])
+    let w = set(set(v, "a", ouid.number(2)), "c", ouid.flag(true))
+    assert w.encode() == r#"{"a":2,"b":"x","c":true}"#
+    assert set(w, "b", undefined()).encode() == r#"{"a":2,"c":true}"#
+    let patch = object([("b", undefined()), ("d", std.json.Value.Null)])
+    assert merged(w, patch).encode() == r#"{"a":2,"c":true,"d":null}"#
+    assert defined(patch).encode() == r#"{"d":null}"#
+    assert truthy(w, "c") && !truthy(w, "zz") && !truthy(patch, "d")
+}
