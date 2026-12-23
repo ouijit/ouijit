@@ -18,6 +18,11 @@ type Session struct {
 	AgentStatus  *string        `json:"agentStatus"`
 	Background   int            `json:"background,omitempty"`
 	IsRunner     bool           `json:"isRunner,omitempty"`
+	ParentPtyID  string         `json:"parentPtyId,omitempty"`
+	Role         string         `json:"role,omitempty"` // a chat's: "card", "home"
+	// Working and Awaiting are a chat's turn running, or waiting on the user, for the machine's counts.
+	Working  bool `json:"-"`
+	Awaiting bool `json:"-"`
 }
 
 // A Provider lists the sessions one slice runs.
@@ -62,4 +67,46 @@ func Get(id string) (Session, bool) {
 func IsLive(id string) bool {
 	_, ok := Get(id)
 	return ok
+}
+
+var (
+	endersMu sync.RWMutex
+	enders   = map[string]func(id string){}
+)
+
+// ProvideEnd registers how a kind of session ends, waiting until it has.
+func ProvideEnd(kind string, end func(id string)) {
+	endersMu.Lock()
+	enders[kind] = end
+	endersMu.Unlock()
+}
+
+// End ends each session listed, every one at once, and returns once all have.
+func End(list []Session) {
+	var wg sync.WaitGroup
+	for _, s := range list {
+		endersMu.RLock()
+		end := enders[s.Surface]
+		endersMu.RUnlock()
+		if end == nil {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			end(s.PtyID)
+		}()
+	}
+	wg.Wait()
+}
+
+// EndProject ends the sessions whose project matches, as removing a project does.
+func EndProject(matches func(projectPath string) bool) {
+	var list []Session
+	for _, s := range List() {
+		if matches(s.ProjectPath) {
+			list = append(list, s)
+		}
+	}
+	End(list)
 }
