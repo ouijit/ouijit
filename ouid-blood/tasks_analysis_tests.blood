@@ -1,0 +1,25 @@
+namespace ouid.tasks.analysis
+
+test "a rename carries a file's history and couplings to its new path" {
+    let sep: str = ""
+    std.text.push_byte(mut sep, 1)
+    let f: str = ""
+    std.text.push_byte(mut f, 2)
+    let at: i64 = 1700000000
+    let log = "${sep}c3${f}${at + 2}${f}a@x${f}A\n\n4\t1\tsrc/{old => new}/store.ts\n2\t0\tsrc/schema.ts\n"
+    log.push("${sep}c2${f}${at + 1}${f}b@x${f}B\n\n1\t1\tsrc/old/store.ts\n1\t0\tsrc/schema.ts\n")
+    log.push("${sep}c1${f}${at}${f}a@x${f}A\n\n-\t-\tsrc/old/store.ts\n3\t0\tsrc/schema.ts\n")
+    let commits = parse_log(log, month_index(at))
+    assert commits.len() == 3 && commits[0].files[0].added == 0
+    assert commits[2].files[0].path == "src/new/store.ts" && commits[2].files[0].old_path == .Some("src/old/store.ts")
+
+    let model = Model.empty()
+    fold_commits(mut model, commits)
+    assert !model.files.contains("src/old/store.ts")
+    assert model.files.get_view("src/new/store.ts") is .Some(s) && s.commits == 3 && s.added == 5 && s.deleted == 2
+    assert model.authors.get_view("src/new/store.ts") is .Some(a) && a.len() == 2
+    assert model.couplings.lookup(pair_key("src/new/store.ts", "src/schema.ts")) == .Some(3)
+    assert model.couplings.len() == 1
+    assert model.dirs.get_view("src/old") is .Some(d) && d.commits == 2
+    assert model.dir_couplings.lookup(pair_key("src/old", "src")) == .Some(2)
+}

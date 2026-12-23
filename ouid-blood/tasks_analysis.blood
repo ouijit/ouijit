@@ -1,19 +1,323 @@
 namespace ouid.tasks
 
-pub struct AnalysisState {}
+// `src/analysis/service.ts`: a model of each project's recent history, derived from git and
+// held in memory only. A scan runs its git reads as children; the calls that need it wait.
+
+priv const MAX_CACHED_PROJECTS: u64 = 4
+priv const REFRESH_MIN_INTERVAL_MS: u64 = 25000
+priv const COMPLEXITY_FILE_LIMIT: u64 = 200
+priv const COMPLEXITY_MAX_BYTES: u64 = 2097152
+priv const MACHINE_WRITTEN: [str; 10] = ["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "Cargo.lock", "Gemfile.lock", "poetry.lock", "uv.lock", "composer.lock", "go.sum"]
+
+pub enum AnalysisWait {
+    Refresh { call: ouid.Call },
+    Signals { call: ouid.Call, paths: Vec<str> },
+    Overview { call: ouid.Call },
+}
+
+pub enum ScanStep {
+    Head,
+    Ancestor,
+    Log,
+}
+
+pub struct Scan {
+    pub step: ScanStep,
+    pub sha: str,
+    pub onto: Option<str>,
+    pub out: std.bytes.Bytes,
+    pub waiters: Vec<AnalysisWait>,
+}
+
+pub struct AnalysisState {
+    pub cache: Map<str, ouid.tasks.analysis.ProjectAnalysis>,
+    pub scans: Map<str, Scan>,
+    pub attempted_at: Map<str, u64>,
+}
 
 pub fn AnalysisState.new() -> AnalysisState {
-    AnalysisState {}
+    AnalysisState { cache: Map.new(), scans: Map.new(), attempted_at: Map.new() }
 }
 
 pub fn analysis_channels() -> Vec<str> {
-    []
+    ["analysis:refresh", "analysis:diff-signals", "analysis:overview"]
 }
 
 pub fn analysis_call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
-    .Failed { message: "No handler for $channel" }
+    let project = ouid.arg_str(args, 0) ?? ""
+    if !analysis_enabled(mut st, project) {
+        return .Done { value: std.json.Value.Null }
+    }
+    if channel == "analysis:refresh" {
+        return refresh(mut st, c, project, ouid.arg_bool(args, 1))
+    }
+    let wait: AnalysisWait = if channel == "analysis:overview" {
+        .Overview { call: c.clone() }
+    } else {
+        let paths: Vec<str> = []
+        let list = ouid.arg(args, 1)
+        for i in 0..list.len() {
+            if list.at_view(i) is .Some(p) && p.as_str() is .Some(s) {
+                paths.push(s)
+            }
+        }
+        .Signals { call: c.clone(), paths }
+    }
+    if st.tasks.analysis.cache.contains(project) {
+        return .Done { value: answer_for(mut st, project, wait, true) }
+    }
+    scan_project(mut st, project, move wait)
 }
 
-pub fn analysis_child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {}
+/// Turning the flag off drops the model: the user is done with it.
+priv fn analysis_enabled(mut st: ouid.State, project: str) -> bool needs { ouid.Os } {
+    let raw = ouid.db.settings.get(st.db, "experimental:$project") ?? .None
+    let flags = if raw is .Some(text) { std.json.Value.parse(text) ?? std.json.Value.Null } else { std.json.Value.Null }
+    let on = ouid.field_bool(flags, "analysis") == .Some(true)
+    if !on {
+        invalidate(mut st, project)
+    }
+    on
+}
+
+priv fn invalidate(mut st: ouid.State, project: str) {
+    let _ = st.tasks.analysis.cache.shift_remove(project)
+    let _ = st.tasks.analysis.attempted_at.shift_remove(project)
+}
+
+/// Rate-limited so a poll can call it blindly; asked outright, it waits for the scan.
+priv fn refresh(mut st: ouid.State, c: ouid.Call, project: str, force: bool) -> ouid.Reply needs { ouid.Os } {
+    if st.tasks.analysis.scans.contains(project) {
+        if !force {
+            return .Done { value: std.json.Value.Null }
+        }
+        let _ = st.tasks.analysis.scans.modify(project) { s => s.waiters.push(.Refresh { call: c.clone() }) }
+        return .Later
+    }
+    let now = wall_ms()
+    if !force && st.tasks.analysis.attempted_at.lookup(project) is .Some(last) && now - last < REFRESH_MIN_INTERVAL_MS {
+        return .Done { value: std.json.Value.Null }
+    }
+    st.tasks.analysis.attempted_at.insert(project.clone(), now)
+    scan_project(mut st, project, .Refresh { call: c.clone() })
+}
+
+priv fn wall_ms() -> u64 needs { ouid.Os } {
+    let ns = std.sys.Clock.wall().ns
+    if ns < 0 { 0 } else { ns.to_u64() / 1000000 }
+}
+
+priv fn scan_project(mut st: ouid.State, project: str, move wait: AnalysisWait) -> ouid.Reply needs { ouid.Os } {
+    if st.tasks.analysis.scans.contains(project) {
+        let _ = st.tasks.analysis.scans.modify(project) { s => s.waiters.push(wait.clone()) }
+        return .Later
+    }
+    let git_ref = main_branch(st, project)
+    let waiters: Vec<AnalysisWait> = [move wait]
+    let scan = Scan { step: .Head, sha: "", onto: .None, out: std.bytes.Bytes.new(), waiters }
+    st.tasks.analysis.scans.insert(project.clone(), move scan)
+    if !start_git(mut st, project, ["rev-parse", "--verify", "$git_ref^{commit}"]) {
+        finish_scan(mut st, project, false)
+    }
+    .Later
+}
+
+priv fn start_git(mut st: ouid.State, project: str, args: Vec<str>) -> bool needs { ouid.Os } {
+    let prepared = prepare_at(st, project, args)
+    if prepared.refused.is_some() {
+        return false
+    }
+    let argv = hardened_argv(prepared.args)
+    try { st.start_child("tasks", "analysis:$project", argv, project, prepared.env ?? std.sys.inherited_env())?; true } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn analysis_child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    let project: str = key[9..].clone()
+    let .Some(scan) = st.tasks.analysis.scans.shift_remove(project) else { return }
+    match event {
+        .Output { stream, bytes } => {
+            if stream == .Stdout {
+                scan.out.push_bytes(bytes)
+            }
+            st.tasks.analysis.scans.insert(project.clone(), move scan)
+        },
+        .Exited { code, signal } => {
+            let ok = code == 0 && signal == 0
+            let out = std.text.from_utf8_lossy(scan.out.view_of())
+            scan.out.clear()
+            match scan.step {
+                .Head => {
+                    st.tasks.analysis.scans.insert(project.clone(), move scan)
+                    if !ok {
+                        finish_scan(mut st, project, false)
+                        return
+                    }
+                    head_read(mut st, project, out.trim().clone())
+                },
+                .Ancestor => {
+                    let range = if ok { "${scan.onto ?? ""}..${scan.sha}" } else { scan.sha.clone() }
+                    if !ok {
+                        scan.onto = .None
+                    }
+                    read_log(mut st, project, move scan, range)
+                },
+                .Log => {
+                    st.tasks.analysis.scans.insert(project.clone(), move scan)
+                    if !ok {
+                        st.warn("scan failed", ouid.object1("projectPath", ouid.text(project)))
+                        finish_scan(mut st, project, true)
+                        return
+                    }
+                    log_read(mut st, project, out)
+                },
+            }
+        },
+    }
+}
+
+/// A model built in an earlier month is started over: folding only adds, so it would drift
+/// from the window it plots.
+priv fn head_read(mut st: ouid.State, project: str, sha: str) needs { ouid.Os } {
+    let month = ouid.tasks.analysis.this_month()
+    let prev: Option<str> = match st.tasks.analysis.cache.get_view(project) {
+        .Some(a) if a.built_in_month == month => .Some(a.last_sha.clone()),
+        _ => .None,
+    }
+    if prev is .Some(last) && last == sha {
+        finish_scan(mut st, project, true)
+        return
+    }
+    let .Some(scan) = st.tasks.analysis.scans.shift_remove(project) else { return }
+    scan.sha = sha.clone()
+    if prev is .Some(last) {
+        scan.step = .Ancestor
+        scan.onto = .Some(last.clone())
+        st.tasks.analysis.scans.insert(project.clone(), move scan)
+        if !start_git(mut st, project, ["merge-base", "--is-ancestor", last.clone(), sha.clone()]) {
+            finish_scan(mut st, project, true)
+        }
+        return
+    }
+    read_log(mut st, project, move scan, sha)
+}
+
+priv fn read_log(mut st: ouid.State, project: str, move scan: Scan, range: str) needs { ouid.Os } {
+    scan.step = .Log
+    st.tasks.analysis.scans.insert(project.clone(), move scan)
+    if !start_git(mut st, project, ouid.tasks.analysis.log_args(range)) {
+        finish_scan(mut st, project, true)
+    }
+}
+
+priv fn log_read(mut st: ouid.State, project: str, out: str) needs { ouid.Os } {
+    let month = ouid.tasks.analysis.this_month()
+    let commits = ouid.tasks.analysis.parse_log(out, month)
+    let .Some(scan) = st.tasks.analysis.scans.get_view(project) else { return }
+    let sha = scan.sha.clone()
+    let incremental = scan.onto.is_some()
+    let built = if incremental && st.tasks.analysis.cache.shift_remove(project) is .Some(prev) {
+        let touched: Set<str> = Set.new()
+        for commit in commits {
+            for f in commit.files {
+                let _ = touched.insert(f.path.clone())
+            }
+        }
+        let model = prev.model.clone()
+        ouid.tasks.analysis.fold_commits(mut model, commits)
+        let complexity = read_complexity(project, model, prev.complexity, .Some(touched))
+        ouid.tasks.analysis.ProjectAnalysis { last_sha: sha, built_in_month: prev.built_in_month, model, complexity, scores: Map.new(), overview: .None }
+    } else {
+        let model = ouid.tasks.analysis.Model.empty()
+        ouid.tasks.analysis.fold_commits(mut model, commits)
+        let complexity = read_complexity(project, model, Map.new(), .None)
+        ouid.tasks.analysis.ProjectAnalysis { last_sha: sha, built_in_month: month, model, complexity, scores: Map.new(), overview: .None }
+    }
+    built.scores = ouid.tasks.analysis.score_files(built.model, built.complexity)
+    let _ = st.tasks.analysis.cache.shift_remove(project)
+    st.tasks.analysis.cache.insert(project.clone(), move built)
+    while st.tasks.analysis.cache.len() > MAX_CACHED_PROJECTS {
+        let oldest: str = st.tasks.analysis.cache.keys_view()[0].clone()
+        invalidate(mut st, oldest)
+    }
+    finish_scan(mut st, project, true)
+}
+
+/// `found` false is a project with no main branch to read: every waiter gets null, whatever the
+/// cache holds. True answers from the cache, which a failed read leaves as it was.
+priv fn finish_scan(mut st: ouid.State, project: str, found: bool) needs { ouid.Os } {
+    let .Some(scan) = st.tasks.analysis.scans.shift_remove(project) else { return }
+    for wait in move scan.waiters {
+        let call = match wait {
+            .Refresh { call } => call.clone(),
+            .Signals { call, .. } => call.clone(),
+            .Overview { call } => call.clone(),
+        }
+        let value = answer_for(mut st, project, wait, found)
+        st.answer(call, .Done { value })
+    }
+}
+
+priv fn answer_for(mut st: ouid.State, project: str, wait: AnalysisWait, found: bool) -> std.json.Value needs { ouid.Os } {
+    if !found {
+        return std.json.Value.Null
+    }
+    match wait {
+        .Refresh { .. } => std.json.Value.Null,
+        .Signals { paths, .. } => match st.tasks.analysis.cache.get_view(project) {
+            .Some(a) => ouid.tasks.analysis.diff_signals_of(a, paths, ouid.tasks.analysis.this_month()),
+            .None => std.json.Value.Null,
+        },
+        .Overview { .. } => {
+            let month = ouid.tasks.analysis.this_month()
+            let made: Option<std.json.Value> = match st.tasks.analysis.cache.get_view(project) {
+                .Some(a) => .Some(a.overview.clone() ?? ouid.tasks.analysis.overview_of(a, month)),
+                .None => .None,
+            }
+            let .Some(value) = made else { return std.json.Value.Null }
+            let _ = st.tasks.analysis.cache.modify(project) { a => a.overview = .Some(value.clone()) }
+            value
+        },
+    }
+}
+
+/// The most-changed files, read from the working tree. Outside `touched` a file keeps what the
+/// last scan read; no `touched` reads every one. Machine-written files are left out: they nest
+/// deeply and change constantly, and would top every hotspot list.
+priv fn read_complexity(project: str, model: ouid.tasks.analysis.Model, known: Map<str, ouid.tasks.analysis.Complexity>, touched: Option<Set<str>>) -> Map<str, ouid.tasks.analysis.Complexity> needs { ouid.Os } {
+    let ranked: Vec<(str, u64)> = []
+    let paths = model.files.keys_view()
+    let stats = model.files.values_view()
+    for i in 0..paths.len() {
+        if !machine_written(ouid.tasks.analysis.basename(paths[i])) {
+            ranked.push((paths[i].clone(), stats[i].commits))
+        }
+    }
+    ranked.sort_by { a, b => b.1.cmp(a.1) }
+    let out: Map<str, ouid.tasks.analysis.Complexity> = Map.new()
+    for k in 0..std.num.min(ranked.len(), COMPLEXITY_FILE_LIMIT) {
+        let rel = ranked[k].0.clone()
+        let unchanged = touched is .Some(t) && !t.contains(rel)
+        if unchanged && known.get_view(rel) is .Some(cached) {
+            out.insert(rel.clone(), cached.to_owned())
+            continue
+        }
+        let full = std.path.join(project, rel)
+        let bytes = std.sys.Fs.read(full) catch { _ => continue }
+        if bytes.len() > COMPLEXITY_MAX_BYTES {
+            continue
+        }
+        out.insert(rel.clone(), ouid.tasks.analysis.complexity_of(std.text.from_utf8_lossy(bytes.view_of())))
+    }
+    out
+}
+
+priv fn machine_written(name: str) -> bool {
+    for m in MACHINE_WRITTEN {
+        if m == name {
+            return true
+        }
+    }
+    false
+}
 
 pub fn analysis_timer(mut st: ouid.State, key: str) needs { ouid.Os } {}
