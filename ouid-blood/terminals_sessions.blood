@@ -13,28 +13,48 @@ priv fn label_for(project: str, label: str) -> str {
 }
 
 pub fn local_sessions(st: ouid.State) -> std.json.Value {
+    let agents: u64 = 0
+    let working: u64 = 0
     let terminals: u64 = 0
+    let waiting: Vec<std.json.Value> = []
     let sessions: Vec<std.json.Value> = []
     for p in st.terminals.ptys.values_view() {
         let r = p.record
-        terminals += 1
+        let hook = ouid.hooks.hook_status(st, r.pty_id)
+        let status = ouid.field_str(hook, "status") ?? ""
+        let busy = status == "thinking"
+        if hook.is_null() { terminals += 1 } else { agents += 1 }
+        if busy {
+            working += 1
+        }
+        let label = label_for(r.project_path(), r.label)
+        if status == "ready" && (ouid.field_u64(hook, "thinkingCount") ?? 0) > 0 {
+            waiting.push(item(label, r.project_path(), r.pty_id, .None))
+        }
         if !r.is_runner() {
-            let o = std.json.object()
-            o.push("label", ouid.text(label_for(r.project_path(), r.label)))
-            o.push("projectPath", ouid.text(r.project_path()))
-            o.push("sessionId", ouid.text(r.pty_id))
-            o.push("working", ouid.flag(false))
-            sessions.push(o.finish())
+            sessions.push(item(label, r.project_path(), r.pty_id, .Some(busy)))
         }
     }
+    // Chats: each card chat counts as an agent here, working while it works and waiting while it asks.
     let o = std.json.object()
     o.push("host", std.json.Value.Null)
     o.push("name", ouid.text("This Mac"))
-    o.push("agents", ouid.number(0))
-    o.push("working", ouid.number(0))
+    o.push("agents", ouid.number(agents))
+    o.push("working", ouid.number(working))
     o.push("terminals", ouid.number(terminals))
-    o.push("waiting", ouid.list([]))
+    o.push("waiting", ouid.list(waiting))
     o.push("sessions", ouid.list(sessions))
+    o.finish()
+}
+
+priv fn item(label: str, project: str, id: str, working: Option<bool>) -> std.json.Value {
+    let o = std.json.object()
+    o.push("label", ouid.text(label))
+    o.push("projectPath", ouid.text(project))
+    o.push("sessionId", ouid.text(id))
+    if working is .Some(w) {
+        o.push("working", ouid.flag(w))
+    }
     o.finish()
 }
 

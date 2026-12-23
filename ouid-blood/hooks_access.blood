@@ -48,7 +48,17 @@ pub fn forget_session(mut st: ouid.State, id: str) {
 }
 
 pub fn session(st: ouid.State, id: str) -> Option<Session> {
-    st.hooks.sessions.get_view(id.clone()).map { move s => s.to_owned() }
+    if st.hooks.sessions.get_view(id.clone()) is .Some(s) {
+        return .Some(s.to_owned())
+    }
+    ouid.sessions.find(st, id).map { move s => Session {
+        kind: if s.kind == "terminal" { .Terminal } else if s.role == "home" { .HomeChat } else if s.role == "card" { .CardChat } else { .OtherChat },
+        project_path: s.project_path.clone(),
+        task_id: s.task_id,
+        worktree_path: s.worktree_path.clone(),
+        sandbox: if s.sandbox.is_null() { .None } else { .Some(SandboxSpec { provider: ouid.field_str(s.sandbox, "provider") ?? "", settings: ouid.field_str(s.sandbox, "settings") ?? s.project_path.clone() }) },
+        runner_of: s.parent.clone(),
+    } }
 }
 
 /// How much of the API sandboxes under one set of settings may use. Stored as `read`, `task`
