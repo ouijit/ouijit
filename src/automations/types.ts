@@ -107,6 +107,17 @@ export interface DeliveryView {
   caller: Caller | null;
 }
 
+/** A call that started no run: the same as one already taken, or past the hourly cap. */
+export interface SkippedView {
+  id: number;
+  at: number;
+  words: string;
+  key: string | null;
+  reason: 'duplicate' | 'capped';
+  /** A duplicate: when the call it repeats ran, or arrived if it hasn't run yet. */
+  original: { at: number; ran: boolean } | null;
+}
+
 export interface TriggerResult {
   status: DeliveryStatus;
   delivery: number;

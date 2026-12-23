@@ -12,7 +12,7 @@ import { useChatStore } from '../../stores/chatStore';
 import { listenForAutomations, useAutomationStore } from '../../stores/automationStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { NO_CAPABILITIES, type ChatNode, type ChatSessionInfo } from '../../chat/model';
-import type { AutomationSummary, AutomationView, DeliveryView, RunView } from '../../automations/types';
+import type { AutomationSummary, AutomationView, RunView, SkippedView } from '../../automations/types';
 
 vi.mock('../../components/terminal/terminalReact', () => ({
   OuijitTerminal: class {},
@@ -70,7 +70,7 @@ function pageOf<T extends { id: string | number }>(rows: T[], limit = 50, before
 function fakeAutomations(
   views: AutomationView[],
   runs: Record<string, RunView[]> = {},
-  deliveries: Record<string, DeliveryView[]> = {},
+  skipped: Record<string, SkippedView[]> = {},
 ) {
   const byFolder = new Map(views.map((v) => [v.folder, v]));
   const announce = () => changed.forEach((callback) => callback());
@@ -84,8 +84,8 @@ function fakeAutomations(
   api.runs = vi.fn(async (folder: string, limit?: number, before?: string) =>
     pageOf(runs[folder] ?? [], limit, before),
   );
-  api.deliveries = vi.fn(async (folder: string, limit?: number, before?: number) =>
-    pageOf(deliveries[folder] ?? [], limit, before),
+  api.skipped = vi.fn(async (folder: string, since?: number) =>
+    (skipped[folder] ?? []).filter((s) => since === undefined || s.at >= since),
   );
   api.confirm = vi.fn(async (folder: string) => {
     const view = { ...byFolder.get(folder)!, state: 'active' as const };
@@ -405,29 +405,36 @@ describe('automations in the app', () => {
     );
   });
 
-  test('a long history shows its newest runs and deliveries, a page more at a time, and long text folds until shown', async () => {
+  test('a long history shows its newest runs a page more at a time, calls that ran nothing among them, and long text folds until shown', async () => {
     const hour = 3_600_000;
     const now = Date.now();
     const history = Array.from({ length: 40 }, (_, i) =>
       run(`r${i}`, { startedAt: now - i * hour, endedAt: now - i * hour + 20_000, summary: `Pass ${i}` }),
     );
-    const calls: DeliveryView[] = Array.from({ length: 12 }, (_, i) => ({
-      id: 100 - i,
-      at: now - i * hour,
-      source: 'event',
-      key: `meza#${i}`,
+    const call = (id: number, hoursAgo: number, over: Partial<SkippedView>): SkippedView => ({
+      id,
+      at: now - hoursAgo * hour,
       words: 'A pull request changed',
-      status: 'accepted',
-      runId: `r${i}`,
-      caller: null,
-    }));
+      key: `meza#${id}`,
+      reason: 'capped',
+      original: null,
+      ...over,
+    });
+    const turnedAway = [
+      call(9, 0.5, { reason: 'duplicate', original: { at: now - hour, ran: true } }),
+      call(8, 2.4, {}),
+      call(7, 2.5, {}),
+      call(6, 2.6, {}),
+      call(5, 30.5, { reason: 'duplicate', original: { at: now - 31 * hour, ran: false } }),
+    ];
     const sentinel = automation('sentinel', {
       name: 'Meza PR sentinel',
       triggers: [{ kind: 'event', on: 'pr-changed', words: 'A pull request in meza changes' }],
+      cap: 30,
       instructions: 'Review what changed.\n'.repeat(20),
       notes: 'Reviewed through #561.\n'.repeat(40),
     });
-    fakeAutomations([sentinel], { [sentinel.folder]: history }, { [sentinel.folder]: calls });
+    fakeAutomations([sentinel], { [sentinel.folder]: history }, { [sentinel.folder]: turnedAway });
     // jsdom lays nothing out: a block is as tall as its text is long.
     const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (
       this: HTMLElement,
@@ -437,24 +444,31 @@ describe('automations in the app', () => {
     render(<AutomationPage folder={sentinel.folder} />);
 
     const runRows = () => [...document.querySelectorAll<HTMLElement>('[data-run]')];
+    const rows = () => [...document.querySelectorAll<HTMLElement>('[data-run], [data-skipped]')];
     await waitFor(() => expect(runRows()).toHaveLength(10));
+    await waitFor(() => expect(rows()).toHaveLength(12));
+    expect(screen.queryByRole('heading', { name: 'Deliveries' })).toBeNull();
     const runsPart = screen.getByRole('heading', { name: 'Runs' }).parentElement!;
-    const deliveriesPart = screen.getByRole('heading', { name: 'Deliveries' }).parentElement!;
-    expect(within(deliveriesPart).getAllByText('Accepted')).toHaveLength(5);
     expect(runRows()[0].textContent).toMatch(/^\d{1,2}:\d{2}Schedule/);
+    // By time among the runs; three capped calls in a row are one row.
+    expect(rows()[1].textContent).toMatch(/A pull request changedmeza#9Skipped: duplicate of the \d{1,2}:\d{2} run$/);
+    expect(rows()[1].tagName).toBe('DIV');
+    expect(rows()[4].textContent).toMatch(/meza#8\+2Skipped: over its limit of 30 runs an hour \(set in Edit\)$/);
+    // One older than the runs shown waits for them.
+    expect(screen.queryByText(/duplicate of the call at/)).toBeNull();
 
     fireEvent.click(within(runsPart).getByRole('button', { name: 'Show more' }));
     await waitFor(() => expect(runRows()).toHaveLength(35));
     expect(window.api.automations.runs).toHaveBeenLastCalledWith(sentinel.folder, 26, 'r9');
     // A day or more back, a row says which day.
     expect(runRows()[30].textContent).toMatch(/^[A-Za-z]{3} \d{1,2}:\d{2}Schedule/);
+    await waitFor(() =>
+      expect(rows()[33].textContent).toMatch(/Skipped: duplicate of the call at [A-Za-z]{3} \d{1,2}:\d{2}$/),
+    );
     fireEvent.click(within(runsPart).getByRole('button', { name: 'Show more' }));
     await waitFor(() => expect(runRows()).toHaveLength(40));
     expect(within(runsPart).queryByRole('button', { name: 'Show more' })).toBeNull();
-
-    fireEvent.click(within(deliveriesPart).getByRole('button', { name: 'Show more' }));
-    await waitFor(() => expect(within(deliveriesPart).getAllByText('Accepted')).toHaveLength(12));
-    expect(within(deliveriesPart).queryByRole('button', { name: 'Show more' })).toBeNull();
+    expect(window.api.automations.skipped).toHaveBeenLastCalledWith(sentinel.folder, undefined);
 
     // A change elsewhere reloads what is shown, no more and no less.
     await act(async () => {

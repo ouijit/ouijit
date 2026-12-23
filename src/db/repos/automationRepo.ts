@@ -46,6 +46,11 @@ export interface AutomationDeliveryRow {
   caller_automation: string | null;
 }
 
+export interface SkippedDeliveryRow extends AutomationDeliveryRow {
+  original_at: number | null;
+  original_started: number | null;
+}
+
 export class AutomationRepo {
   constructor(private db: Database.Database) {}
 
@@ -129,6 +134,23 @@ export class AutomationRepo {
         'SELECT * FROM automation_deliveries WHERE automation_id = ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?',
       )
       .all(id, before, before, limit) as AutomationDeliveryRow[];
+  }
+
+  /** Duplicates and capped calls since `since`, newest first, each duplicate with the call it repeats. */
+  skipped(id: string, since: number | null, limit: number): SkippedDeliveryRow[] {
+    return this.db
+      .prepare(
+        `SELECT d.*, o.at AS original_at, r.started_at AS original_started
+         FROM automation_deliveries d
+         LEFT JOIN automation_deliveries o ON d.status = 'duplicate' AND o.id = (
+           SELECT p.id FROM automation_deliveries p
+           WHERE p.automation_id = d.automation_id AND p.key = d.key AND p.status = 'accepted' AND p.id < d.id
+           ORDER BY p.id DESC LIMIT 1)
+         LEFT JOIN automation_runs r ON r.id = o.run_id
+         WHERE d.automation_id = ? AND d.status IN ('duplicate', 'capped') AND (? IS NULL OR d.at >= ?)
+         ORDER BY d.id DESC LIMIT ?`,
+      )
+      .all(id, since, since, limit) as SkippedDeliveryRow[];
   }
 
   deliveriesOf(runId: string): AutomationDeliveryRow[] {

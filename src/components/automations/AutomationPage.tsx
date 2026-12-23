@@ -13,7 +13,7 @@ import { machineNameOf, tildePath } from '../machines/machineState';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
 import { SANDBOX_LABELS } from '../../types';
 import type { Trigger } from '../../automations/definition';
-import type { AutomationView, DeliveryStatus, DeliveryView, RunOutcome, RunView } from '../../automations/types';
+import type { AutomationView, RunOutcome, RunView, SkippedView } from '../../automations/types';
 import { AutomationTriggers } from './AutomationTriggers';
 import { openAutomationSheet } from './AutomationSheet';
 import { sentence, stamp, took } from './automationWords';
@@ -26,23 +26,6 @@ const TONE: Record<RunOutcome, string> = {
   interrupted: 'text-text-tertiary',
 };
 
-const DELIVERED: Record<DeliveryStatus, string> = {
-  accepted: 'Accepted',
-  duplicate: 'Duplicate',
-  capped: 'Over the hourly cap',
-  refused: 'Refused, too many waiting',
-  paused: 'Paused',
-  skipped: 'Skipped',
-};
-
-const SOURCE_WORDS: Record<DeliveryView['source'], string> = {
-  schedule: 'Schedule',
-  event: 'Ouijit event',
-  cli: 'CLI',
-  url: 'URL',
-  manual: 'Run now',
-};
-
 function toast(error: unknown): void {
   useProjectStore.getState().addToast(error instanceof Error ? error.message : String(error), 'error');
 }
@@ -52,7 +35,6 @@ const FOLDED_PX = 160;
 const FOLD_MORE = 'px-4 pb-3';
 
 const RUNS_FIRST = 10;
-const DELIVERIES_FIRST = 5;
 const PAGE = 25;
 
 interface Paged<T> {
@@ -117,28 +99,82 @@ function useAutomation(folder: string) {
     (limit: number, after?: RunView) => window.api.automations.runs(folder, limit, after?.id),
     [folder],
   );
-  const readDeliveries = useCallback(
-    (limit: number, after?: DeliveryView) => window.api.automations.deliveries(folder, limit, after?.id),
-    [folder],
-  );
   const runs = usePaged(RUNS_FIRST, readRuns, changed);
-  const deliveries = usePaged(DELIVERIES_FIRST, readDeliveries, changed);
-  return { view: view?.folder === folder ? view : null, gone, runs, deliveries };
+  const since = runs.paged?.more ? runs.paged.items.at(-1)?.startedAt : undefined;
+  const [skipped, setSkipped] = useState<SkippedView[]>([]);
+  useEffect(() => {
+    let live = true;
+    window.api.automations.skipped(folder, since).then(
+      (rows) => live && setSkipped(rows),
+      () => live && setSkipped([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [folder, since, changed]);
+  return { view: view?.folder === folder ? view : null, gone, runs, skipped };
 }
 
-function Woke({ run }: { run: RunView }) {
+interface SkippedRow {
+  id: number;
+  at: number;
+  woke: string;
+  wokeKey: string | null;
+  more: number;
+  why: string;
+}
+
+function why(s: SkippedView, cap: number): string {
+  if (s.reason === 'capped')
+    return `Skipped: over its limit of ${cap} ${cap === 1 ? 'run' : 'runs'} an hour (set in Edit)`;
+  if (!s.original) return 'Skipped: duplicate of an earlier call';
+  return s.original.ran
+    ? `Skipped: duplicate of the ${stamp(s.original.at)} run`
+    : `Skipped: duplicate of the call at ${stamp(s.original.at)}`;
+}
+
+/** Runs and skipped calls by time, newest first; skipped calls in a row for the same reason fold into one. */
+function history(runs: RunView[], skipped: SkippedView[], cap: number): (RunView | SkippedRow)[] {
+  const rows: (RunView | SkippedRow)[] = [];
+  let r = 0;
+  let k = 0;
+  while (r < runs.length || k < skipped.length) {
+    if (k >= skipped.length || (r < runs.length && runs[r].startedAt >= skipped[k].at)) {
+      rows.push(runs[r++]);
+      continue;
+    }
+    const s = skipped[k++];
+    const reason = why(s, cap);
+    const last = rows.at(-1);
+    if (last && 'why' in last && last.why === reason) last.more++;
+    else rows.push({ id: s.id, at: s.at, woke: s.words, wokeKey: s.key, more: 0, why: reason });
+  }
+  return rows;
+}
+
+function Woke({ woke, wokeKey, more }: { woke: string; wokeKey: string | null; more: number }) {
   return (
     <span className="w-[13rem] shrink-0 min-w-0 flex items-baseline gap-1.5 text-text-tertiary">
-      {run.wokeKey ? (
+      {wokeKey ? (
         <>
-          <span className="shrink-0">{run.woke}</span>
-          <FadeLine className="flex-1 font-mono text-[11px]">{run.wokeKey}</FadeLine>
+          <span className="shrink-0">{woke}</span>
+          <FadeLine className="flex-1 font-mono text-[11px]">{wokeKey}</FadeLine>
         </>
       ) : (
-        <FadeLine className="flex-1">{run.woke}</FadeLine>
+        <FadeLine className="flex-1">{woke}</FadeLine>
       )}
-      {run.more > 0 && <span className="shrink-0 text-xs">+{run.more}</span>}
+      {more > 0 && <span className="shrink-0 text-xs">+{more}</span>}
     </span>
+  );
+}
+
+function SkippedLine({ row }: { row: SkippedRow }) {
+  return (
+    <div data-skipped className="w-full h-9 flex items-center gap-3 px-4 text-[13px] text-text-tertiary">
+      <span className="w-[4.5rem] shrink-0 tabular-nums">{stamp(row.at)}</span>
+      <Woke {...row} />
+      <FadeLine className="flex-1">{row.why}</FadeLine>
+    </div>
   );
 }
 
@@ -167,7 +203,7 @@ function RunRow({ run, a }: { run: RunView; a: AutomationView }) {
       className="group/run w-full h-9 flex items-center gap-3 px-4 text-left text-[13px] hover:bg-ink/[0.04] transition-colors duration-100"
     >
       <span className="w-[4.5rem] shrink-0 tabular-nums text-text-secondary">{stamp(run.startedAt)}</span>
-      <Woke run={run} />
+      <Woke {...run} />
       <span className="flex-1 min-w-0 flex items-center gap-1.5">
         {run.outcome === 'failed' && <Icon name="warning-circle" className="w-3.5 h-3.5 shrink-0 text-text-tertiary" />}
         <FadeLine
@@ -226,49 +262,6 @@ function Actions({ a }: { a: AutomationView }) {
   );
 }
 
-function Deliveries({
-  a,
-  deliveries,
-  more,
-}: {
-  a: AutomationView;
-  deliveries: Paged<DeliveryView>;
-  more: { loading: boolean; onShow: () => void };
-}) {
-  return (
-    <Part title="Deliveries" description={`Duplicates, and events past ${a.cap} an hour, start nothing.`}>
-      <div className={PANEL}>
-        {deliveries.items.length === 0 && (
-          <p className="px-4 py-3 text-sm text-text-tertiary">Nothing has called it yet.</p>
-        )}
-        {deliveries.items.map((d) => (
-          <button
-            key={d.id}
-            type="button"
-            disabled={!d.runId}
-            onClick={() =>
-              d.runId && useAppStore.getState().select({ kind: 'automation', folder: a.folder, run: d.runId })
-            }
-            className="group/run w-full h-9 flex items-center gap-3 px-4 text-left text-[13px] hover:bg-ink/[0.04] transition-colors duration-100"
-          >
-            <span className="w-[4.5rem] shrink-0 tabular-nums text-text-secondary">{stamp(d.at)}</span>
-            <span className="w-[6.5rem] shrink-0 text-text-tertiary">{SOURCE_WORDS[d.source]}</span>
-            <FadeLine className="flex-1 font-mono text-[11px] text-text-secondary">{d.key}</FadeLine>
-            <span className={`shrink-0 ${d.status === 'accepted' ? 'text-text-secondary' : 'text-text-tertiary'}`}>
-              {DELIVERED[d.status]}
-            </span>
-            <Icon
-              name="caret-right"
-              className={`w-3 h-3 shrink-0 text-text-tertiary opacity-0 ${d.runId ? 'group-hover/run:opacity-100' : ''}`}
-            />
-          </button>
-        ))}
-        {deliveries.more && <ShowMore {...more} />}
-      </div>
-    </Part>
-  );
-}
-
 function Notes({ a }: { a: AutomationView }) {
   const [editing, setEditing] = useState<string | null>(null);
   if (editing !== null) {
@@ -322,14 +315,15 @@ function Notes({ a }: { a: AutomationView }) {
 }
 
 export function AutomationPage({ folder }: { folder: string }) {
-  const { view: a, gone, runs, deliveries } = useAutomation(folder);
+  const { view: a, gone, runs, skipped } = useAutomation(folder);
   const machines = useMachineStore((s) => s.machines);
   const projects = useAppStore((s) => s.projects);
   useEffect(() => {
     void window.api.automations.seen(folder).catch(() => {});
   }, [folder]);
   if (gone) return <div className="h-full flex items-center justify-center text-sm text-text-tertiary">It’s gone.</div>;
-  if (!a || !runs.paged || !deliveries.paged) return null;
+  if (!a || !runs.paged) return null;
+  const rows = history(runs.paged.items, skipped, a.cap);
   const projectName = a.project ? (projects.find((p) => p.path === a.project)?.name ?? a.project) : null;
   const saveTriggers = async (triggers: Trigger[]) => {
     try {
@@ -348,16 +342,13 @@ export function AutomationPage({ folder }: { folder: string }) {
         </div>
         <Part title="Runs">
           <div className={PANEL}>
-            {runs.paged.items.length === 0 && <p className="px-4 py-3 text-sm text-text-tertiary">No runs yet.</p>}
-            {runs.paged.items.map((r) => (
-              <RunRow key={r.id} run={r} a={a} />
-            ))}
+            {rows.length === 0 && <p className="px-4 py-3 text-sm text-text-tertiary">No runs yet.</p>}
+            {rows.map((r) =>
+              'why' in r ? <SkippedLine key={`skipped-${r.id}`} row={r} /> : <RunRow key={r.id} run={r} a={a} />,
+            )}
             {runs.paged.more && <ShowMore {...runs.more} />}
           </div>
         </Part>
-        {a.triggers.some((t) => t.kind !== 'schedule') && (
-          <Deliveries a={a} deliveries={deliveries.paged} more={deliveries.more} />
-        )}
         {a.command && (
           <Part
             title="Command"

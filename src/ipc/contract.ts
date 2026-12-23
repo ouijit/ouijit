@@ -605,9 +605,9 @@ export interface IpcInvokeContract {
     args: [folder: string, limit?: number, before?: string];
     return: import('../automations/types').RunView[];
   };
-  'automations:deliveries': {
-    args: [folder: string, limit?: number, before?: number];
-    return: import('../automations/types').DeliveryView[];
+  'automations:skipped': {
+    args: [folder: string, since?: number];
+    return: import('../automations/types').SkippedView[];
   };
   /** A run's row opened: it no longer needs the user. */
   /** Its page seen: a failing automation leaves Inbox until its state next changes. */

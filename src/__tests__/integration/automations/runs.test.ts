@@ -31,6 +31,7 @@ import {
   runsOf,
   seeAutomation,
   setStoredState,
+  skippedOf,
   summarize,
   requireDefinition,
 } from '../../../automations/service';
@@ -470,6 +471,41 @@ describe('a long history', () => {
     expect(deliveries).toHaveLength(12);
     expect(new Set(deliveries).size).toBe(12);
     expect(deliveries).toEqual([...deliveries].sort((a, b) => b - a));
+  });
+
+  test('names the calls that started no run, each duplicate with when the call it repeats ran, from a time when given', async () => {
+    const def = await createAutomation({
+      name: 'Sentinel',
+      sandbox: 'none',
+      triggers: [{ kind: 'endpoint' }],
+      command: 'true',
+      cap: 2,
+    });
+    const ended = (key: string) => until(latest(def.id), (run) => run?.wokeKey === key && run.outcome !== 'running');
+    const minute = 60_000;
+    const t0 = Date.now() - 10 * minute;
+    const call = (key: string, at: number) =>
+      deliver(requireDefinition(def.id), { source: 'cli', key, words: 'CLI' }, at).status;
+
+    expect(call('#561', t0)).toBe('accepted');
+    const first = await ended('#561');
+    expect(call('#561', t0 + minute)).toBe('duplicate');
+    expect(call('#562', t0 + 2 * minute)).toBe('accepted');
+    await ended('#562');
+    expect(call('#563', t0 + 3 * minute)).toBe('capped');
+
+    expect(skippedOf(def.id)).toEqual([
+      { id: expect.any(Number), at: t0 + 3 * minute, words: 'CLI', key: '#563', reason: 'capped', original: null },
+      {
+        id: expect.any(Number),
+        at: t0 + minute,
+        words: 'CLI',
+        key: '#561',
+        reason: 'duplicate',
+        original: { at: first.startedAt, ran: true },
+      },
+    ]);
+    expect(skippedOf(def.id, t0 + 2 * minute).map((s) => s.key)).toEqual(['#563']);
   });
 });
 
