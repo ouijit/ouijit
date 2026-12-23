@@ -377,7 +377,7 @@ export class Ouid {
  * Not a ~/.gitconfig: a nono sandbox is refused that file, and git gives up
  * on a config it cannot read where it carries on past one that is missing.
  */
-const GIT_IDENTITY = {
+export const GIT_IDENTITY = {
   GIT_AUTHOR_NAME: 'Test',
   GIT_AUTHOR_EMAIL: 'test@example.com',
   GIT_COMMITTER_NAME: 'Test',
