@@ -38,7 +38,7 @@ import {
 } from './model';
 import { chatLog, settled, HostedSession, type ChatListener } from './hostedSession';
 import { launch, runUnsandboxed, spawnAgent, stopLaunchWatch } from './sessionLaunch';
-import { deliverPrompt, holdCommand, holdForLaunch, holdNext, type PromptInput } from './promptDelivery';
+import { deliverPrompt, holdCommand, holdForLaunch, holdForNextTurn, type PromptInput } from './promptDelivery';
 import * as commands from './conversationCommands';
 
 export type { ChatListener } from './hostedSession';
@@ -250,7 +250,11 @@ export class ChatHost {
       stored?.created_at ?? new Date().toISOString(),
       (sessionId, event) => this.broadcast(sessionId, event),
     );
-    if (stored) session.nodes = storedNodes(id);
+    // What the agent before had not read goes to the one now, in the order it was sent, with what Ouijit held.
+    if (stored)
+      session.nodes = storedNodes(id).map((node) =>
+        node.kind === 'user_message' && node.unread ? { ...node, unread: undefined, held: true } : node,
+      );
     session.queued.push(
       ...session.nodes.filter((node): node is UserMessageNode => node.kind === 'user_message' && node.held === true),
     );
@@ -343,7 +347,7 @@ export class ChatHost {
       return '';
     }
     if (delivery === 'interrupt' && busy) {
-      const id = holdNext(session, input);
+      const id = holdForNextTurn(session, input);
       await commands.interrupt(session);
       return id;
     }
