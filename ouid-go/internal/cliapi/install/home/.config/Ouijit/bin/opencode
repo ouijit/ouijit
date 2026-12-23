@@ -1,0 +1,98 @@
+#!/bin/bash
+# Ouijit opencode wrapper - points the Ouijit plugin at the CLI reference
+# and ouijit-hook, and gives opencode 1 the reference as config instructions.
+WRAPPER_DIR="$(cd "$(dirname "$0")" && pwd)"
+WRAPPER_SELF="$WRAPPER_DIR/$(basename "$0")"
+CLEAN_PATH=":$PATH:"
+CLEAN_PATH="${CLEAN_PATH//:$WRAPPER_DIR:/:}"
+CLEAN_PATH="${CLEAN_PATH#:}"
+CLEAN_PATH="${CLEAN_PATH%:}"
+
+REAL_BIN="$(PATH="$CLEAN_PATH" command -v opencode 2>/dev/null)"
+if [ -n "$REAL_BIN" ] && [ "$REAL_BIN" -ef "$WRAPPER_SELF" ]; then
+  REAL_BIN=""
+fi
+if [ -z "$REAL_BIN" ]; then
+  _IFS="$IFS"; IFS=":"
+  for _dir in $CLEAN_PATH; do
+    [ -z "$_dir" ] && continue
+    if [ -x "$_dir/opencode" ] && [ ! "$_dir/opencode" -ef "$WRAPPER_SELF" ]; then
+      REAL_BIN="$_dir/opencode"
+      break
+    fi
+  done
+  IFS="$_IFS"; unset _IFS _dir
+fi
+if [ -z "$REAL_BIN" ]; then
+  echo "ouijit: opencode not found on PATH (or only the Ouijit wrapper was found)" >&2
+  exit 1
+fi
+
+# Re-export PATH so the ouijit CLI is reachable from inside the agent.
+export PATH="$WRAPPER_DIR:$CLEAN_PATH"
+
+# opencode utility subcommands do not start an agent session.
+SUBCOMMAND=""
+SUBCOMMAND_INDEX=0
+for arg in "$@"; do
+  SUBCOMMAND_INDEX=$((SUBCOMMAND_INDEX + 1))
+  case "$arg" in
+    -*) continue ;;
+    auth|models|upgrade|update|uninstall|stats|mcp|serve|github|export|import|debug|agent|session|db|plugin|acp|api|service|reload|pair)
+      exec "$REAL_BIN" "$@"
+      ;;
+    *) SUBCOMMAND="$arg"; break ;;
+  esac
+done
+
+# opencode 2 runs sessions in one background server shared by every
+# terminal, with whichever terminal started it as its env and sandbox.
+# --standalone gives this terminal its own.
+needs_standalone() {
+  for arg in "$@"; do
+    case "$arg" in
+      --standalone|--server|--server=*) return 1 ;;
+    esac
+  done
+  local version major
+  version="$("$REAL_BIN" --version 2>/dev/null)"
+  version="${version##*v}"
+  major="${version%%.*}"
+  [[ "$major" =~ ^[0-9]+$ ]] && [ "$major" -ge 2 ]
+}
+if needs_standalone "$@"; then
+  case "$SUBCOMMAND" in
+    run|mini) set -- "${@:1:SUBCOMMAND_INDEX}" --standalone "${@:SUBCOMMAND_INDEX+1}" ;;
+    *) set -- --standalone "$@" ;;
+  esac
+fi
+
+# `opencode -c` resumes the newest session of the project, and every git
+# worktree of a repo shares one opencode project. Resume the newest session
+# started in this worktree instead, or start a fresh one if there is none.
+if [ -n "$OUIJIT_WORKTREE_PATH" ]; then
+  CONTINUE=""
+  for arg in "$@"; do
+    case "$arg" in
+      -s|--session|--session=*) CONTINUE=""; break ;;
+      -c|--continue) CONTINUE=1 ;;
+    esac
+  done
+  if [ -n "$CONTINUE" ]; then
+    SESSION_ID="$("$REAL_BIN" session list --format json 2>/dev/null | awk -F'"' -v dir="$OUIJIT_WORKTREE_PATH" '$2 == "id" { id = $4 } $2 == "directory" && ($4 == dir || index($4, dir "/") == 1) { print id; exit }')"
+    ARGS=()
+    for arg in "$@"; do
+      case "$arg" in
+        -c|--continue) [ -n "$SESSION_ID" ] && ARGS+=(--session "$SESSION_ID"); SESSION_ID="" ;;
+        *) ARGS+=("$arg") ;;
+      esac
+    done
+    set -- "${ARGS[@]}"
+  fi
+fi
+
+export OUIJIT_REFERENCE_FILE="${OUIJIT_SANDBOX_REFERENCE_FILE:-$HOME/.config/Ouijit/ouijit-cli-reference.md}"
+if [ -n "$OUIJIT_API_URL" ]; then
+  export OUIJIT_HOOK_BIN="$HOME/.config/Ouijit/bin/ouijit-hook"
+fi
+OPENCODE_CONFIG_CONTENT="{\"instructions\":[\"$OUIJIT_REFERENCE_FILE\"]}" exec "$REAL_BIN" "$@"

@@ -1,0 +1,61 @@
+#!/bin/bash
+# Ouijit pi wrapper — loads the ouijit-extension Pi extension so
+# turn-complete events surface as terminal status updates.
+WRAPPER_DIR="$(cd "$(dirname "$0")" && pwd)"
+WRAPPER_SELF="$WRAPPER_DIR/$(basename "$0")"
+CLEAN_PATH=":$PATH:"
+CLEAN_PATH="${CLEAN_PATH//:$WRAPPER_DIR:/:}"
+CLEAN_PATH="${CLEAN_PATH#:}"
+CLEAN_PATH="${CLEAN_PATH%:}"
+
+REAL_BIN="$(PATH="$CLEAN_PATH" command -v pi 2>/dev/null)"
+if [ -n "$REAL_BIN" ] && [ "$REAL_BIN" -ef "$WRAPPER_SELF" ]; then
+  REAL_BIN=""
+fi
+if [ -z "$REAL_BIN" ]; then
+  _IFS="$IFS"; IFS=":"
+  for _dir in $CLEAN_PATH; do
+    [ -z "$_dir" ] && continue
+    if [ -x "$_dir/pi" ] && [ ! "$_dir/pi" -ef "$WRAPPER_SELF" ]; then
+      REAL_BIN="$_dir/pi"
+      break
+    fi
+  done
+  IFS="$_IFS"; unset _IFS _dir
+fi
+if [ -z "$REAL_BIN" ]; then
+  echo "ouijit: pi not found on PATH (or only the Ouijit wrapper was found)" >&2
+  exit 1
+fi
+
+# Re-export PATH so the ouijit CLI is reachable from inside the agent.
+export PATH="$WRAPPER_DIR:$CLEAN_PATH"
+
+# Pi subcommands run in their own non-interactive mode. Injecting
+# --append-system-prompt / --extension forces Pi back into an interactive
+# session, swallowing the subcommand (see issue #177). Detect the first
+# non-flag arg and, if it names a known subcommand, exec the real pi
+# without injection.
+for arg in "$@"; do
+  case "$arg" in
+    -*) continue ;;
+    install|remove|uninstall|update|list|config)
+      exec "$REAL_BIN" "$@"
+      ;;
+    *) break ;;
+  esac
+done
+
+REFERENCE_FILE="${OUIJIT_SANDBOX_REFERENCE_FILE:-$HOME/.config/Ouijit/ouijit-cli-reference.md}"
+EXTENSION_FILE="$HOME/.config/Ouijit/pi/ouijit-extension.ts"
+HOOK_BIN="$HOME/.config/Ouijit/bin/ouijit-hook"
+
+if [ -z "$OUIJIT_API_URL" ]; then
+  exec "$REAL_BIN" --append-system-prompt "$(cat "$REFERENCE_FILE" 2>/dev/null)" "$@"
+fi
+
+# OUIJIT_HOOK_BIN is read by the extension to shell out to ouijit-hook.
+OUIJIT_HOOK_BIN="$HOOK_BIN" exec "$REAL_BIN" \
+  --append-system-prompt "$(cat "$REFERENCE_FILE" 2>/dev/null)" \
+  --extension "$EXTENSION_FILE" \
+  "$@"
