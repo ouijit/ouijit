@@ -198,4 +198,13 @@ export class ChatRepo {
       .run(projectPath, taskId);
     this.db.prepare('DELETE FROM chat_sessions WHERE project_path = ? AND task_id = ?').run(projectPath, taskId);
   }
+
+  /** Its tasks' chats and its own, those in the trash included. */
+  deleteForProject(projectPath: string): void {
+    const ids = this.db
+      .prepare("SELECT id FROM chat_sessions WHERE project_path = ? AND role = 'card'")
+      .pluck()
+      .all(projectPath) as string[];
+    for (const id of ids) this.delete(id);
+  }
 }

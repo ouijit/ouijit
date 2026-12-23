@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '../../stores/appStore';
 import { useProjectStore } from '../../stores/projectStore';
+import { closeProjectTerminals } from '../terminal/terminalActions';
 import { setTerminalFontFamily, setTerminalFontSize } from '../terminal/terminalReact';
 import { setReadyAudioDisabled } from '../../utils/notifications';
 import { FontPickerRow } from '../FontPickerRow';
@@ -115,6 +116,8 @@ export function AppGeneralSettings() {
       addToast(`Moved ${outcome.moved.length} ${outcome.moved.length === 1 ? 'project' : 'projects'}`, 'success');
     }
     if (result.action === 'forget') {
+      const kept = new Set(outcome.failed.map((failure) => failure.path));
+      for (const { path } of dialog.projects) if (!kept.has(path)) closeProjectTerminals(path);
       addToast(`Forgot ${dialog.projects.length} ${dialog.projects.length === 1 ? 'project' : 'projects'}`, 'info');
     }
     if (outcome.committed) {

@@ -11,7 +11,8 @@ import { addExistingProject, createAndRegisterProject } from '../../services/pro
 import { cancelClone, listCloneJobs, retryClone, setCloneListeners, startClone } from '../../services/cloneRegistry';
 import { seedOnboardingTaskIfFirstProject } from '../../onboarding';
 import { openFileInEditor } from '../../editorLauncher';
-import { getActiveSessions } from '../../ptyManager';
+import { getActiveSessions, killPty } from '../../ptyManager';
+import { chatHost } from '../../chat/host';
 import { getLogger } from '../../logger';
 
 const ipcLog = getLogger().scope('ipc');
@@ -36,7 +37,21 @@ async function revealPath(targetPath: string): Promise<{ success: boolean; error
   return { success: true };
 }
 
+async function endProjectSessions(projectPath: string): Promise<void> {
+  for (const session of getActiveSessions()) {
+    if (session.projectPath === projectPath) killPty(session.ptyId);
+  }
+  await Promise.all(
+    chatHost
+      .list()
+      .filter((info) => info.projectPath === projectPath)
+      .map((info) => chatHost.stop(info.id)),
+  );
+}
+
 async function removeProjectWithCleanup(folderPath: string): Promise<void> {
+  // First: a chat writes its transcript as it stops, which would outlive the project's records.
+  await endProjectSessions(folderPath);
   invalidateAnalysis(folderPath);
   await clearProjectIcon(folderPath);
   await removeProject(folderPath);
