@@ -1,4 +1,5 @@
 import log from 'electron-log/renderer';
+import { LINK_SCHEME } from '../appIdentity';
 import { basename } from '../analysis/paths';
 import { openFileInEditor } from '../services/openInEditor';
 import { useProjectStore } from '../stores/projectStore';
@@ -15,7 +16,7 @@ export async function openTerminalLink(uri: string, projectPath: string, workspa
     return;
   }
   switch (url.protocol) {
-    case 'ouijit:':
+    case LINK_SCHEME:
       return openLink(uri);
     case 'http:':
     case 'https:':

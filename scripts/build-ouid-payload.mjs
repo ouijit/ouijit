@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { nightly } from '../buildIdentity.mts';
 import { buildHolder } from './build-holder.mjs';
 import { buildOuid } from './build-ouid.mjs';
 import { makeCliBlob, makeCliExecutable } from '../src/ouid/cliExecutable.mjs';
@@ -31,6 +32,9 @@ const NODE_SHA256 = {
 export const SERVER_APP = 'Ouijit Server.app';
 export const SERVER_EXECUTABLE = 'Ouijit Server';
 export const SERVER_HOLDER = 'ouijit-holder';
+
+// src/appIdentity.ts's OUID_ID, which ouid's launchd labels start with.
+const OUID_ID = nightly ? 'com.ouijit.nightly.ouid' : 'com.ouijit.ouid';
 
 function cacheRoot() {
   const base =
@@ -230,7 +234,7 @@ export async function buildOuidPayload(dest, options = {}) {
     fs.mkdirSync(path.join(contents, 'MacOS'), { recursive: true });
     fs.writeFileSync(
       path.join(contents, 'Info.plist'),
-      serverInfo({ bundleId: options.bundleId ?? 'com.ouijit.ouid', version }),
+      serverInfo({ bundleId: options.bundleId ?? OUID_ID, version }),
     );
     const executable = path.join(contents, 'MacOS', SERVER_EXECUTABLE);
     fs.copyFileSync(await fetchNode(platform, arch), executable);
@@ -238,13 +242,13 @@ export async function buildOuidPayload(dest, options = {}) {
     fs.copyFileSync(holder, path.join(contents, 'MacOS', SERVER_HOLDER));
     fs.mkdirSync(path.join(contents, 'Resources'), { recursive: true });
     fs.copyFileSync(
-      path.join(repo, 'src', 'assets', 'icons', 'icon.icns'),
+      path.join(repo, 'src', 'assets', nightly ? 'icons-nightly' : 'icons', 'icon.icns'),
       path.join(contents, 'Resources', 'icon.icns'),
     );
     if (options.sign) signPayload(dest, options.sign);
     // An unsigned arm64 binary does not run, and Node's own signature does not cover the bundle around it.
     else {
-      const bundleId = options.bundleId ?? 'com.ouijit.ouid';
+      const bundleId = options.bundleId ?? OUID_ID;
       execFileSync('codesign', [
         '--force',
         '--sign',

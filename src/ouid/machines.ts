@@ -25,6 +25,7 @@ import { compareVersions } from '../utils/semver';
 import { installDecision, stampsFor } from './installs';
 import { sendRelayed, type RelayRequest } from './linearRelay';
 import { AGENT_LABEL, OUID_UNIT } from './hostSetup';
+import { PRODUCT_NAME, REMOTE_FOLDER } from '../appIdentity';
 import { cardSessionsOfOlder } from './olderOuid';
 import { cliFor, koffiFor, localTarget, nodeFor, nonoFor, parseTarget, targetName, type Target } from './runtimes';
 import type { ServeOptions } from './server';
@@ -425,7 +426,7 @@ export function machineLoginCommand(host: string): { command: string; cwd: strin
   };
 }
 
-const REMOTE_DIR = '.ouijit/ouid';
+const REMOTE_DIR = `${REMOTE_FOLDER}/ouid`;
 
 /** Run as POSIX sh whatever the login shell there is. */
 function posix(script: string): string {
@@ -558,7 +559,7 @@ async function stage(from: Payload, target: Target, shipNode: boolean, stageDir:
 }
 
 function installs(facts: Facts): string {
-  return `Copies Ouijit ${payload?.version.split('+')[0] ?? ''} to ~/${REMOTE_DIR}${remoteNodeOf(facts) ? '' : ', with Node to run it'}.`;
+  return `Copies ${PRODUCT_NAME} ${payload?.version.split('+')[0] ?? ''} to ~/${REMOTE_DIR}${remoteNodeOf(facts) ? '' : ', with Node to run it'}.`;
 }
 
 /** Put this build's ouid on the machine, made for the machine's own system. Only ever on the user's say-so. */
@@ -764,7 +765,7 @@ async function consentRows(facts: Facts, target: Target): Promise<NonNullable<Ma
   } catch {
     rows.push({ what: 'No sandbox', where: `~/${REMOTE_DIR}/bin/nono`, size: "nono couldn't be verified" });
   }
-  rows.push({ what: 'Settings and session data', where: '~/.ouijit/' });
+  rows.push({ what: 'Settings and session data', where: `~/${REMOTE_FOLDER}/` });
   return rows;
 }
 
@@ -1298,7 +1299,7 @@ export function cancelAddMachine(host: string): MachineInfo[] {
 
 /**
  * Connect, end the machine's sessions and delete what Ouijit put there, all of
- * it under ~/.ouijit, then forget it. One that can't be reached is left as it
+ * it under its folder in ~, then forget it. One that can't be reached is left as it
  * is, unless `forget` says to forget it here anyway.
  */
 export async function removeMachine(host: string, forget = false): Promise<MachineRemoval> {
@@ -1348,7 +1349,7 @@ if [ -f "$HOME/.config/systemd/user/${OUID_UNIT}" ]; then
   systemctl --user daemon-reload >/dev/null 2>&1
 fi
 rm -f "$HOME/Library/LaunchAgents/${AGENT_LABEL}.plist"
-rm -rf "$HOME/.ouijit"`),
+rm -rf "$HOME/${REMOTE_FOLDER}"`),
     ).then(
       () => true,
       (error: unknown) => {

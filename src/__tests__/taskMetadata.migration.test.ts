@@ -9,11 +9,6 @@ import { TaskRepo } from '../db/repos/taskRepo';
 import { HookRepo } from '../db/repos/hookRepo';
 import { importAll } from '../services/dataImportService';
 
-vi.mock('node:os', async (importOriginal) => {
-  const actual = await importOriginal<typeof os>();
-  return { ...actual, homedir: vi.fn(actual.homedir) };
-});
-
 describe('data import service', () => {
   function setupImport() {
     const db = _initTestDatabase();
@@ -158,7 +153,7 @@ describe('data import service', () => {
     }
 
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-test-'));
-    vi.mocked(os.homedir).mockReturnValue(tmpDir);
+    vi.stubEnv('HOME', tmpDir);
 
     // Import the barrel — _resetCacheForTesting (from beforeEach) already
     // gave it a fresh in-memory DB. We'll import into that same DB, then
@@ -288,7 +283,7 @@ describe('data import service', () => {
       // /projects/extra from added-projects.json also imported
       expect(projectRepo.getByPath('/projects/extra')).toBeDefined();
     } finally {
-      vi.mocked(os.homedir).mockRestore();
+      vi.unstubAllEnvs();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
@@ -298,7 +293,7 @@ describe('data import service', () => {
 
     // Use a temp directory instead of real home to avoid touching ~/Ouijit/
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-test-'));
-    vi.mocked(os.homedir).mockReturnValue(tmpDir);
+    vi.stubEnv('HOME', tmpDir);
 
     try {
       const addedProjectsDir = path.join(tmpDir, 'Ouijit');
@@ -315,7 +310,7 @@ describe('data import service', () => {
       expect(project).toBeDefined();
       expect(project?.name).toBe('test-project-import');
     } finally {
-      vi.mocked(os.homedir).mockRestore();
+      vi.unstubAllEnvs();
       // Clean up temp dir
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

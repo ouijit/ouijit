@@ -1,0 +1,87 @@
+---
+import { Image } from 'astro:assets';
+import arrowDown from '@phosphor-icons/core/assets/bold/arrow-down-bold.svg?raw';
+import icon from '../../../src/assets/icons-nightly/icon.png';
+import Site from '../layouts/Site.astro';
+import { REPO, inner } from '../components/site/downloads';
+import '../styles/pages/about-faq.css';
+import '../styles/pages/nightly.css';
+
+const allNightlies = `${REPO}/releases?q=nightly&expanded=true`;
+const others = [
+  ['ouijit-nightly-darwin-x64.dmg', 'Intel'],
+  ['ouijit-nightly-linux-x64.zip', 'Linux'],
+  ['ouijit-nightly-linux-x64.deb', 'Debian and Ubuntu'],
+];
+---
+<Site
+  title="Ouijit Nightly"
+  description="Ouijit Nightly is built from main every night that main has moved. It is a separate app that installs beside Ouijit and keeps its own data.">
+  <main class="ct-page">
+    <header class="ct-page-head">
+      <Image src={icon} width={96} height={96} alt="Ouijit Nightly app icon" class="ny-icon" />
+      <h1 class="ct-h1">Ouijit Nightly</h1>
+      <p class="ct-copy ct-copy--lg">
+        The next Ouijit, built from main every night that main has moved. It has not had the testing a release gets,
+        so expect things to break.
+      </p>
+      <div class="ct-actions ny-actions">
+        <a class="glass-bevel relative border border-bezel ct-pill ct-pill--ink" href={allNightlies} data-nightly="ouijit-nightly-darwin-arm64.dmg">
+          <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download Nightly for macOS
+        </a>
+        {others.map(([file, label]) => (
+          <a class="glass-bevel relative border border-bezel ct-pill" href={allNightlies} data-nightly={file}>{label}</a>
+        ))}
+      </div>
+      <p class="ct-fine ny-version"><span data-nightly-version></span><a href={allNightlies}>All nightlies</a></p>
+    </header>
+    <div class="ct-prose af-body">
+      <h2>Beside Ouijit, not instead of it</h2>
+      <p>
+        Nightly is an app of its own, with its own name, icon, settings and database. Install it next to Ouijit and run
+        both at once. Nothing it does to its database reaches Ouijit's, and your projects and tasks don't carry over
+        from one to the other. A project added to both is still one repository on disk.
+      </p>
+
+      <h2>Updates</h2>
+      <p>
+        Nightly updates only to newer nightlies, and Ouijit only to releases. To leave, quit Nightly and delete it.
+        Ouijit is as you left it.
+      </p>
+
+      <h2>Reporting a problem</h2>
+      <p>
+        <strong>About Ouijit Nightly</strong> shows the version and the commit it was built from. Put both in
+        <a href={`${REPO}/issues`}>an issue on GitHub</a>.
+      </p>
+
+      <p class="af-foot">For everyday work, <a href="/docs/">install Ouijit</a>.</p>
+    </div>
+  </main>
+</Site>
+
+<script>
+  interface GitHubRelease {
+    tag_name: string;
+    draft: boolean;
+    published_at: string;
+    assets: { name: string; browser_download_url: string }[];
+  }
+
+  // GitHub has a fixed address for the newest release, but none for the newest pre-release.
+  async function linkNewestNightly() {
+    const response = await fetch('https://api.github.com/repos/ouijit/ouijit/releases?per_page=30');
+    if (!response.ok) return;
+    const [newest] = ((await response.json()) as GitHubRelease[])
+      .filter((release) => release.tag_name.startsWith('nightly-') && !release.draft)
+      .sort((a, b) => b.published_at.localeCompare(a.published_at));
+    if (!newest) return;
+    for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-nightly]')) {
+      const asset = newest.assets.find(({ name }) => name === link.dataset.nightly);
+      if (asset) link.href = asset.browser_download_url;
+    }
+    document.querySelector('[data-nightly-version]')!.textContent = `${newest.tag_name.slice('nightly-'.length)} · `;
+  }
+
+  linkNewestNightly().catch(() => {});
+</script>

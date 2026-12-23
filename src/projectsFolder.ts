@@ -6,8 +6,8 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import * as os from 'node:os';
 import { getGlobalSetting, setGlobalSetting, getAllProjects } from './db';
+import { getOuijitHome } from './paths';
 import { renameProjectPath } from './services/projectPathRename';
 import type {
   AffectedProject,
@@ -24,7 +24,7 @@ export const PROJECTS_FOLDER_KEY = 'projects:folder';
 
 /** Built-in default used until the user picks a folder. */
 export function getFallbackProjectsDir(): string {
-  return path.join(os.homedir(), 'Ouijit', 'projects');
+  return path.join(getOuijitHome(), 'projects');
 }
 
 /** The folder new projects are created in: the setting if set, else the built-in default. */

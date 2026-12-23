@@ -13,6 +13,7 @@
  * of the branch list.
  */
 
+import { APP_SLUG } from '../appIdentity';
 import { fetchRefspec, resolveRef, getRangeDiffFiles, getRangeFileDiff, readBlob, gitAsync } from '../git';
 import { getLogger } from '../logger';
 import { describeError } from '../utils/describeError';
@@ -24,17 +25,21 @@ const diffLog = getLogger().scope('github:diff');
 /** How much history to pull in when a shallow clone can't reach the merge base. */
 const DEEPEN_COMMITS = 250;
 
+function prRefDir(prNumber: number): string {
+  return `refs/${APP_SLUG}/pr/${prNumber}`;
+}
+
 /**
  * Siblings under the PR's directory, not one nested in the other: git's ref
  * store is a filesystem, so a ref at `refs/ouijit/pr/12` is a file where
  * `refs/ouijit/pr/12/base` needs a directory.
  */
 export function prHeadRef(prNumber: number): string {
-  return `refs/ouijit/pr/${prNumber}/head`;
+  return `${prRefDir(prNumber)}/head`;
 }
 
 export function prBaseRef(prNumber: number): string {
-  return `refs/ouijit/pr/${prNumber}/base`;
+  return `${prRefDir(prNumber)}/base`;
 }
 
 export interface PrRefsResult {
@@ -134,7 +139,7 @@ async function fetchPrRefs(
   // `refs/ouijit/pr/<n>`, which blocks creating the directory the sibling refs
   // need — both the fetch below and the pins further down. Dropping it is a
   // no-op everywhere else.
-  await tryGit(projectPath, ['update-ref', '-d', `refs/ouijit/pr/${prNumber}`]);
+  await tryGit(projectPath, ['update-ref', '-d', prRefDir(prNumber)]);
 
   const needHead = !(await resolveRef(projectPath, headSha));
   if (needHead) {
@@ -303,7 +308,7 @@ export async function getPrFileVersions(
  */
 export async function prunePrRefs(projectPath: string, prNumber: number): Promise<void> {
   forgetRefs(projectPath, prNumber);
-  for (const ref of [prHeadRef(prNumber), prBaseRef(prNumber), `refs/ouijit/pr/${prNumber}`]) {
+  for (const ref of [prHeadRef(prNumber), prBaseRef(prNumber), prRefDir(prNumber)]) {
     // The last one is the pre-sibling layout's head ref, dropped so an install
     // that fetched under the old scheme doesn't keep it forever.
     await tryGit(projectPath, ['update-ref', '-d', ref]);

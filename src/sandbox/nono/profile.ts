@@ -5,6 +5,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { APP_SLUG } from '../../appIdentity';
 import { getLogger } from '../../logger';
 import { resolveBundledResourceDir } from '../../paths';
 
@@ -12,7 +13,7 @@ const execFileAsync = promisify(execFile);
 const nonoLog = getLogger().scope('nono');
 
 /** The name Ouijit's composed profile resolves under (`nono run --profile ouijit`). */
-export const OUIJIT_PROFILE_NAME = 'ouijit';
+export const OUIJIT_PROFILE_NAME = APP_SLUG;
 
 /**
  * nono agent packs the union profile inherits from. Every supported agent's

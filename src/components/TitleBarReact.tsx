@@ -27,6 +27,7 @@ import { HistoryArrows } from './HistoryArrows';
 import { sessionCount } from './sessionCount';
 import { machineHostOf, useMachineStore } from '../stores/machineStore';
 import { machineNameOf, tildePath, useUnavailable } from './machines/machineState';
+import { NightlyBadge } from './NightlyBadge';
 
 const isMac = navigator.platform.toLowerCase().includes('mac');
 
@@ -220,6 +221,7 @@ export function TitleBar() {
             </div>
           </div>
         )}
+        <NightlyBadge className="ml-1.5" />
         <div className="flex-1" />
         {onChat && currentChat && (
           <div className="flex items-center [-webkit-app-region:no-drag]">

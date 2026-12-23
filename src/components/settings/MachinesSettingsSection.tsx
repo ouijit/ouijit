@@ -5,6 +5,7 @@ import { Icon } from '../terminal/Icon';
 import { openMachineLogin } from '../machines/machineActions';
 import { machineState } from '../machines/machineStatus';
 import type { MachineAdding, MachineInfo, SshHost } from '../../types';
+import { PRODUCT_NAME, REMOTE_FOLDER } from '../../appIdentity';
 
 const PANEL =
   'glass-bevel relative border border-bezel-panel rounded-[14px] overflow-hidden divide-y divide-separator bg-terminal-bg';
@@ -113,8 +114,8 @@ function Consent({ machine, consent }: { machine: MachineInfo; consent: NonNulla
         ))}
       </div>
       <p className="text-xs text-text-tertiary mt-2.5 leading-normal">
-        Nothing needs sudo, and nothing changes outside ~/.ouijit. Ouijit only installs or updates when you ask, never
-        on its own while reconnecting. Removing {machine.name} deletes it all.
+        Nothing needs sudo, and nothing changes outside ~/{REMOTE_FOLDER}. {PRODUCT_NAME} only installs or updates when
+        you ask, never on its own while reconnecting. Removing {machine.name} deletes it all.
       </p>
       <div className="flex justify-end gap-2 mt-3.5">
         <button

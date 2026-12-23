@@ -1,5 +1,6 @@
 import { Marked, type TokenizerAndRendererExtension, type Tokens } from 'marked';
 import DOMPurify from 'dompurify';
+import { LINK_SCHEME } from '../appIdentity';
 import { LINK_PATTERN } from '../links/ouijitLink';
 import { localImageFile, spacedLocalImage } from '../chat/localImages';
 import { currentShikiTheme } from '../theme/shikiTheme';
@@ -30,7 +31,7 @@ const BARE_LINK = new RegExp(`^${LINK_PATTERN.source}`);
 const ouijitAutolink: TokenizerAndRendererExtension = {
   name: 'ouijitLink',
   level: 'inline',
-  start: (src) => src.indexOf('ouijit://'),
+  start: (src) => src.indexOf(`${LINK_SCHEME}//`),
   tokenizer(src) {
     if (this.lexer.state.inLink) return undefined;
     const match = BARE_LINK.exec(src);
@@ -40,7 +41,10 @@ const ouijitAutolink: TokenizerAndRendererExtension = {
 };
 
 /** DOMPurify's own list of safe schemes, and ours. */
-const ALLOWED_URI_REGEXP = /^(?:(?:(?:f|ht)tps?|mailto|tel|ouijit):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
+const ALLOWED_URI_REGEXP = new RegExp(
+  `^(?:(?:(?:f|ht)tps?|mailto|tel):|${LINK_SCHEME}|[^a-z]|[a-z+.-]+(?:[^a-z+.\\-:]|$))`,
+  'i',
+);
 
 const marked = new Marked({ gfm: true, breaks: true, async: false, extensions: [ouijitAutolink, spacedLocalImage] });
 

@@ -24,6 +24,7 @@ import { getApiPort } from '../apiPort';
 import { getCliReferencePath } from '../cliReferencePath';
 import { issueToken, revokeAllTokens } from '../apiAuth';
 import { onPush } from '../ipc/helpers';
+import { setDevResourcesRoot } from '../paths';
 
 const hasZsh = (() => {
   try {
@@ -33,29 +34,6 @@ const hasZsh = (() => {
     return false;
   }
 })();
-
-// Mutable homedir for install tests — must be declared before vi.mock
-let _testHomedir = '';
-let _testBundle = '';
-
-vi.mock('node:os', async (importOriginal) => {
-  const actual = await importOriginal<typeof os>();
-  return {
-    ...actual,
-    homedir: () => _testHomedir || actual.homedir(),
-  };
-});
-
-// `paths` is already evaluated by the time this file's `node:os` mock lands —
-// the DB layer imports it from the test setup — so the wrapper dir has to be
-// pointed at the temporary home directly.
-vi.mock('../paths', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../paths')>()),
-  getWrapperBinDir: () => path.join(_testHomedir || os.homedir(), '.config', 'Ouijit', 'bin'),
-  getCliCommandPath: () => path.join(_testHomedir || os.homedir(), '.config', 'Ouijit', 'bin', 'ouijit'),
-  resolveBundledBinary: (name: string) =>
-    _testBundle && fs.existsSync(path.join(_testBundle, name)) ? path.join(_testBundle, name) : name,
-}));
 
 vi.mock('../ptyManager', () => ({
   isPtyActive: () => true,
@@ -312,7 +290,7 @@ describe('status action', () => {
 // terminal on its own — no hook to fire it, and no server action if one does.
 describe('plan detection', () => {
   test('nothing installs or answers a plan hook', async () => {
-    _testHomedir = tmpHome;
+    vi.stubEnv('HOME', tmpHome);
     const binDir = path.join(tmpHome, '.config', 'Ouijit', 'bin');
     fs.mkdirSync(binDir, { recursive: true });
     // A plan hook left behind by an older install must be cleaned up.
@@ -334,7 +312,7 @@ describe('plan detection', () => {
     }
     expect(mockSend).not.toHaveBeenCalled();
 
-    _testHomedir = '';
+    vi.unstubAllEnvs();
   });
 });
 
@@ -342,11 +320,11 @@ describe('plan detection', () => {
 
 describe('installWrapper', () => {
   beforeEach(() => {
-    _testHomedir = tmpHome;
+    vi.stubEnv('HOME', tmpHome);
   });
 
   afterEach(() => {
-    _testHomedir = '';
+    vi.unstubAllEnvs();
   });
 
   test('creates helper script and claude wrapper on first install', () => {
@@ -453,11 +431,14 @@ describe('installWrapper', () => {
   });
 
   test('copies the ouijit command and nono into bin, and replaces them by rename so a running copy stays whole', () => {
-    _testBundle = fs.mkdtempSync(path.join(os.tmpdir(), 'hookserver-bundle-'));
+    const bundle = fs.mkdtempSync(path.join(os.tmpdir(), 'hookserver-bundle-'));
+    const bundled = path.join(bundle, 'bin');
+    fs.mkdirSync(bundled);
     try {
       const bin = path.join(tmpHome, '.config', 'Ouijit', 'bin');
-      fs.writeFileSync(path.join(_testBundle, 'ouijit'), '#!/bin/sh\necho one\n', { mode: 0o755 });
-      fs.writeFileSync(path.join(_testBundle, 'nono'), '#!/bin/sh\necho nono\n', { mode: 0o755 });
+      fs.writeFileSync(path.join(bundled, 'ouijit'), '#!/bin/sh\necho one\n', { mode: 0o755 });
+      fs.writeFileSync(path.join(bundled, 'nono'), '#!/bin/sh\necho nono\n', { mode: 0o755 });
+      setDevResourcesRoot(bundle);
       installWrapper();
 
       expect(execFileSync(path.join(bin, 'ouijit'), { encoding: 'utf8' })).toBe('one\n');
@@ -468,9 +449,10 @@ describe('installWrapper', () => {
       installWrapper();
       expect(fs.statSync(path.join(bin, 'ouijit')).ino).toBe(before);
 
-      fs.writeFileSync(path.join(_testBundle, 'ouijit'), '#!/bin/sh\necho two\n');
-      fs.utimesSync(path.join(_testBundle, 'ouijit'), new Date(), new Date(Date.now() + 5000));
-      fs.rmSync(path.join(_testBundle, 'nono'));
+      fs.writeFileSync(path.join(bundled, 'ouijit'), '#!/bin/sh\necho two\n');
+      fs.utimesSync(path.join(bundled, 'ouijit'), new Date(), new Date(Date.now() + 5000));
+      fs.rmSync(path.join(bundled, 'nono'));
+      setDevResourcesRoot(bundle);
       installWrapper();
 
       expect(fs.statSync(path.join(bin, 'ouijit')).ino).not.toBe(before);
@@ -478,8 +460,8 @@ describe('installWrapper', () => {
       expect(fs.existsSync(path.join(bin, 'nono'))).toBe(false);
       expect(fs.readdirSync(bin).filter((f) => f.endsWith('.partial'))).toEqual([]);
     } finally {
-      fs.rmSync(_testBundle, { recursive: true, force: true });
-      _testBundle = '';
+      setDevResourcesRoot('');
+      fs.rmSync(bundle, { recursive: true, force: true });
     }
   });
 
@@ -599,11 +581,11 @@ describe('wrapper resolver (shared)', () => {
 
 describe('the reference a sandboxed agent loads', () => {
   beforeEach(() => {
-    _testHomedir = tmpHome;
+    vi.stubEnv('HOME', tmpHome);
   });
 
   afterEach(() => {
-    _testHomedir = '';
+    vi.unstubAllEnvs();
   });
 
   test('every agent wrapper leads with what the sandbox allows and how to ask, and a host terminal gets the plain one', () => {
@@ -863,7 +845,7 @@ describe('ouijit-hook script → hook server integration', () => {
   let scriptPath: string;
 
   beforeEach(async () => {
-    _testHomedir = tmpHome;
+    vi.stubEnv('HOME', tmpHome);
     await startHookServer();
     port = getApiPort();
 
@@ -873,7 +855,7 @@ describe('ouijit-hook script → hook server integration', () => {
   });
 
   afterEach(() => {
-    _testHomedir = '';
+    vi.unstubAllEnvs();
   });
 
   /** Poll until mockSend is called or timeout. */
@@ -958,7 +940,7 @@ describe('wrapper → ouijit-hook → hook server (end-to-end)', () => {
   let binDir: string;
 
   beforeEach(async () => {
-    _testHomedir = tmpHome;
+    vi.stubEnv('HOME', tmpHome);
     await startHookServer();
     port = getApiPort();
     installWrapper();
@@ -966,7 +948,7 @@ describe('wrapper → ouijit-hook → hook server (end-to-end)', () => {
   });
 
   afterEach(() => {
-    _testHomedir = '';
+    vi.unstubAllEnvs();
   });
 
   /** Poll until mockSend is called or timeout. */
@@ -1107,11 +1089,11 @@ describe('wrapper → ouijit-hook → hook server (end-to-end)', () => {
 
 describe('migrateFromSettingsHooks', () => {
   beforeEach(() => {
-    _testHomedir = tmpHome;
+    vi.stubEnv('HOME', tmpHome);
   });
 
   afterEach(() => {
-    _testHomedir = '';
+    vi.unstubAllEnvs();
   });
 
   test('strips ouijit hooks from settings.json and writes sentinel', () => {

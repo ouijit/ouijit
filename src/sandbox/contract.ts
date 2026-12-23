@@ -1,9 +1,11 @@
+import { APP_FOLDER } from '../appIdentity';
+
 /**
  * The `ouijit` command, where every session finds it. A sandbox that may run
  * this and reach the API port reaches Ouijit, so it never moves and needs
  * nothing beside it; anything else of Ouijit's may move with any update.
  */
-export const SANDBOX_COMMAND = '~/.config/Ouijit/bin/ouijit';
+export const SANDBOX_COMMAND = `~/.config/${APP_FOLDER}/bin/ouijit`;
 
 export const SANDBOX_PORT_VARIABLE = 'OUIJIT_SANDBOX_HOOK_PORT';
 

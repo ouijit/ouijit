@@ -100,8 +100,10 @@ function locateApp(dir, depth = 0) {
     const [name] = fs.readdirSync(macos);
     return path.join(macos, name);
   }
-  const executable = path.join(dir, 'ouijit');
-  if (fs.existsSync(path.join(dir, 'resources', 'app')) && fs.existsSync(executable)) return executable;
+  const executable = ['ouijit', 'ouijit-nightly']
+    .map((name) => path.join(dir, name))
+    .find((file) => fs.existsSync(file));
+  if (fs.existsSync(path.join(dir, 'resources', 'app')) && executable) return executable;
   if (depth < 2) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
@@ -143,8 +145,9 @@ function readApiCredentials() {
 }
 
 /** The `ouijit` command the app installs, as every session runs it. */
-function makeCli(api) {
-  const command = path.join(dirs.home, '.config', 'Ouijit', 'bin', 'ouijit');
+function makeCli(api, executable) {
+  const folder = /nightly/i.test(path.basename(executable)) ? 'Ouijit-nightly' : 'Ouijit';
+  const command = path.join(dirs.home, '.config', folder, 'bin', 'ouijit');
   return (...args) => {
     try {
       const stdout = execFileSync(command, args, {
@@ -205,7 +208,7 @@ function stopOuid() {
       if (file.endsWith('.plist')) run('/bin/launchctl', ['bootout', `gui/${os.userInfo().uid}/${file.slice(0, -6)}`]);
     }
   } else if (process.platform === 'linux') {
-    const units = run('systemctl', ['--user', 'list-units', '--all', '--plain', '--no-legend', 'ouijit-ouid-*'])
+    const units = run('systemctl', ['--user', 'list-units', '--all', '--plain', '--no-legend', 'ouijit-*ouid-*'])
       .split('\n')
       .map((line) => line.trim().split(/\s+/)[0])
       .filter(
@@ -240,7 +243,7 @@ async function smoke(build) {
 
   step('wait for the API');
   const api = await until('the app to write its API credentials', readApiCredentials, API_TIMEOUT_MS);
-  const cli = makeCli(api);
+  const cli = makeCli(api, executable);
   await until('the API to answer', () => Array.isArray(cli('project', 'list')));
 
   step('create a project and a task from a temp git repo');

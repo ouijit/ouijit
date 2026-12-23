@@ -12,6 +12,7 @@ import { CHAT_AGENT_LABELS } from '../../chat/preferences';
 import { stillWorking, type ChatSessionInfo } from '../../chat/model';
 import { ago, machineState, plural, when } from './machineStatus';
 import type { MachineInfo, MachineOption, MachineSessions } from '../../types';
+import { PRODUCT_NAME, REMOTE_FOLDER } from '../../appIdentity';
 
 const PANEL =
   'glass-bevel relative border border-bezel-panel rounded-[14px] overflow-hidden divide-y divide-separator bg-terminal-bg';
@@ -390,7 +391,7 @@ async function confirmRemove(machine: MachineInfo, close: () => void): Promise<v
     title: `Remove ${name}?`,
     lines: [
       `Agents and terminals on ${name} stop.`,
-      `Ouijit and its tasks and chats there, all in ~/.ouijit, are deleted. Your repositories aren't touched.`,
+      `${PRODUCT_NAME} and its tasks and chats there, all in ~/${REMOTE_FOLDER}, are deleted. Your repositories aren't touched.`,
     ],
     confirmLabel: 'Remove',
   });
@@ -403,7 +404,7 @@ async function confirmRemove(machine: MachineInfo, close: () => void): Promise<v
         title: `Can't reach ${name}`,
         lines: [
           `Nothing on ${name} was uninstalled.`,
-          `Forget it here anyway? What Ouijit installed there, in ~/.ouijit, stays.`,
+          `Forget it here anyway? What ${PRODUCT_NAME} installed there, in ~/${REMOTE_FOLDER}, stays.`,
         ],
         confirmLabel: 'Forget',
       });
