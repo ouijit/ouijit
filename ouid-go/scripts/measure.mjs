@@ -2,6 +2,7 @@
 // Startup is spawn to hello; idle RSS is after 5 s with a project added; loaded
 // RSS is after 300 tasks, 10 terminals and 20 MB of terminal output.
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
@@ -69,7 +70,10 @@ function connect(socketPath) {
 }
 
 async function waitForHello(w, began) {
-  const socketPath = path.join(w.userData, 'ouid', 'run', 'ouid.sock');
+  const beside = path.join(w.userData, 'ouid', 'run');
+  const dir = Buffer.byteLength(beside) <= 76 ? beside
+    : path.join(`/tmp/ouijit-${os.userInfo().uid}`, createHash('sha256').update(w.userData).digest('hex').slice(0, 12));
+  const socketPath = path.join(dir, 'ouid.sock');
   for (;;) {
     try {
       const c = await connect(socketPath);
