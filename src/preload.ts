@@ -197,9 +197,10 @@ contextBridge.exposeInMainWorld('api', {
       ipcRenderer.on(channel, handler);
       return () => ipcRenderer.removeListener(channel, handler);
     },
-    onExit: (ptyId: PtyId, callback: (exitCode: number) => void): (() => void) => {
+    onExit: (ptyId: PtyId, callback: (exitCode: number, killed: boolean) => void): (() => void) => {
       const channel = `pty:exit:${ptyId}`;
-      const handler = (_event: Electron.IpcRendererEvent, exitCode: number) => callback(exitCode);
+      const handler = (_event: Electron.IpcRendererEvent, exitCode: number, how?: { killed?: boolean }) =>
+        callback(exitCode, how?.killed === true);
       ipcRenderer.on(channel, handler);
       return () => ipcRenderer.removeListener(channel, handler);
     },
