@@ -1,0 +1,23 @@
+#!/bin/bash
+# Ouijit API client for Claude Code hooks
+# Usage: ouijit-hook <action> [key=value ...]
+[ -z "$OUIJIT_API_URL" ] && exit 0
+[ -z "$OUIJIT_API_TOKEN" ] && exit 0
+
+# Validate inputs to prevent malformed JSON
+[[ "$OUIJIT_SESSION_ID" =~ ^[a-zA-Z0-9._-]+$ ]] || exit 0
+action="$1"; shift
+[[ "$action" =~ ^[a-zA-Z0-9._-]+$ ]] || exit 0
+
+json="\"ptyId\":\"$OUIJIT_SESSION_ID\",\"action\":\"$action\""
+for arg in "$@"; do
+  key="${arg%%=*}"; val="${arg#*=}"
+  [[ "$key" =~ ^[a-zA-Z0-9._-]+$ ]] || continue
+  [[ "$val" =~ ^[a-zA-Z0-9._-]+$ ]] || continue
+  json="$json,\"$key\":\"$val\""
+done
+
+curl -sf -o /dev/null -X POST "$OUIJIT_API_URL/hook" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $OUIJIT_API_TOKEN" \
+  -d "{$json}" 2>/dev/null &
