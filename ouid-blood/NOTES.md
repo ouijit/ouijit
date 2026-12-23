@@ -37,10 +37,10 @@ Language or library gaps that block tests, each with its workaround or the wall.
 `node scripts/measure-ouid.mjs <ouid>`, on an M-series Mac. Today's TypeScript
 ouid (`dist-ouid/ouid.cjs` on Node 22.23.2) at the start of this work:
 
-| | TypeScript ouid | Blood ouid, core only (aded2b94) |
-| --- | --- | --- |
-| Size | 2.9 MB bundle + 108 MB Node; installed server 139 MB (Ouijit Server.app 112 MB, ouid.cjs 3.1 MB, node_modules 24 MB) | 0.80 MB, one binary (holder and CLI unchanged) |
-| Startup to hello | 211 ms | 58 ms |
-| Idle RSS | 104.5 MB | 4.2 MB |
-| Loaded RSS (200 tasks, 8 terminals × 2 MB, 500 board reads) | 133.4 MB peak | not yet (no tasks or terminals) |
-| Acceptance suite | 100 passed, 1 failed, 6 skipped of 107 | 2 passed of 107 |
+| | TypeScript ouid | Blood ouid, core only (aded2b94) | Blood ouid, 7 slices in |
+| --- | --- | --- | --- |
+| Size | 2.9 MB bundle + 108 MB Node; installed server 139 MB (Ouijit Server.app 112 MB, ouid.cjs 3.1 MB, node_modules 24 MB) | 0.80 MB, one binary (holder and CLI unchanged) | 2.60 MB |
+| Startup to hello | 211 ms | 58 ms | 279 ms (start-up work now runs before the socket listens; being moved behind it) |
+| Idle RSS | 104.5 MB | 4.2 MB | 5.9 MB |
+| Loaded RSS (200 tasks, 8 terminals × 2 MB, 500 board reads) | 133.4 MB peak | not yet (no tasks or terminals) | 7.7 MB peak (ouid alone; holders are separate processes in both) |
+| Acceptance suite | 100 passed, 1 failed, 6 skipped of 107 | 2 passed of 107 | 40 passed of 112 (5 tests added by slices, each passing against TypeScript first) |
