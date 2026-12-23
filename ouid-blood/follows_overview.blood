@@ -22,7 +22,11 @@ pub fn watch(mut st: ouid.State, lease: str, own: bool) -> std.json.Value needs 
     st.follows.leases.insert(lease.clone(), Lease { expires: now_ms() + LEASE_MS, own })
     settle(mut st)
     rebuild(mut st)
-    ouid.object1("parts", ouid.list([st.follows.part.clone()]))
+    let parts: Vec<std.json.Value> = [st.follows.part.clone()]
+    if !own {
+        st.follows.remotes.for_each { _host, r => parts.push(r.part.clone()) }
+    }
+    ouid.object1("parts", ouid.list(move parts))
 }
 
 pub fn renew(mut st: ouid.State, lease: str) -> bool needs { ouid.Os } {
@@ -43,6 +47,11 @@ priv fn now_ms() -> u64 needs { ouid.Os } {
 
 /// Start or stop, as the leases held now call for.
 priv fn settle(mut st: ouid.State) needs { ouid.Os } {
+    let whole = false
+    st.follows.leases.for_each { _id, l =>
+        if !l.own { whole = true }
+    }
+    follow_machines(mut st, whole)
     if st.follows.leases.len() == 0 {
         st.cancel_timer("follows", "overview:sweep")
         if st.follows.watching {

@@ -162,6 +162,25 @@ test "the Overview shows who follows what, and a change goes out as a patch of w
         assert diff_part(part, part, 8).is_none()
         unwatch(mut st, "lease")
         assert st.follows.leases.len() == 0
+
+        let theirs = with_field(part, "follows", std.json.Value.parse("[{\"subject\":\"automation:nightly\",\"chat\":\"pty-a\"}]")?)
+        let remote = qualify_part("box", "Box", theirs)
+        assert ouid.field(remote, "follows").encode() == "[{\"subject\":\"automation:box:nightly\",\"chat\":\"pty-a\"}]"
+        let version = ouid.field_u64(remote, "version") ?? 0
+        let gone = std.json.Value.parse("{\"host\":\"local\",\"version\":${version + 1},\"chats\":{\"remove\":[\"pty-b\"]},\"automations\":{\"remove\":[\"automation:x\"]}}")?
+        let ours = qualify_patch("box", "Box", gone)
+        assert ouid.field(ouid.field(ours, "automations"), "remove").encode() == "[\"automation:box:x\"]"
+        let applied = apply_to_part(remote, ours) ?? std.json.Value.Null
+        assert items_of(ouid.field(applied, "chats")).len() == 1
+        assert apply_to_part(applied, ours).is_none()
+
+        follow(mut st, .Some("pty-a"), "/p/app#4", .None)
+        let news = std.json.Value.parse("{\"kind\":null,\"text\":\"T-4 there moved.\",\"note\":{\"kind\":\"event\",\"text\":\"moved\"},\"subject\":\"/p/app#4\",\"seq\":3}")?
+        hear_machine_news(mut st, "box", "id:1", news)
+        hear_machine_news(mut st, "box", "id:1", news)
+        assert st.follows.letters.len() == 1 && st.follows.letters[0].text == "Ouijit: T-4 there moved."
+        hear_machine_news(mut st, "box", "id:2", news)
+        assert st.follows.letters.len() == 2
     }
 }
 

@@ -25,6 +25,10 @@ pub struct State {
     pub active_at: Map<str, u64>
     pub messages: Set<str>
     pub prompted: Set<str>
+    pub links: std.OrderedMap<str, Link>
+    pub remotes: std.OrderedMap<str, Remote>
+    pub whole: bool
+    pub machine_news: Map<str, HeardNews>
     pub letters: Vec<Letter>
     pub resumes: Vec<str>
     pub announced: u64
@@ -56,6 +60,10 @@ pub fn State.new() -> State {
         active_at: Map.new(),
         messages: Set.new(),
         prompted: Set.new(),
+        links: std.OrderedMap.new(),
+        remotes: std.OrderedMap.new(),
+        whole: false,
+        machine_news: Map.new(),
         letters: [],
         resumes: [],
         announced: 0,
@@ -208,7 +216,9 @@ priv fn sandbox_allows(st: ouid.State, req: ouid.Request) -> bool needs { ouid.O
 }
 
 pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
-    if key.starts_with("overview:") {
+    if key.starts_with("overview:renew\t") {
+        renew_remote(mut st, key[15..].clone())
+    } else if key.starts_with("overview:") {
         overview_timer(mut st, key)
     }
 }
