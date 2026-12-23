@@ -30,7 +30,7 @@ priv fn real(p: str) -> Option<str> needs { ouid.Os } {
 /// The entry under `<common>/worktrees` whose `gitdir` points back at this worktree, found from
 /// that back-pointer rather than the worktree's own `.git` file. Two entries claiming one
 /// worktree is refused rather than guessed at.
-pub fn admin_dir(common_dir: str, worktree: str) -> Option<str> needs { ouid.Os } {
+priv fn admin_dir(common_dir: str, worktree: str) -> Option<str> needs { ouid.Os } {
     let root = std.path.join(common_dir, "worktrees")
     let .Some(here) = real(worktree) else { return .None }
     let named = base_name(here)

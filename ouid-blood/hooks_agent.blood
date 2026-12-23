@@ -32,13 +32,25 @@ pub fn agent_hook(mut st: ouid.State, req: ouid.Request) -> u16 needs { ouid.Os 
     if !(session(st, pty_id) is .Some(s) && s.kind == .Terminal) {
         return 200
     }
+    drop_ended(mut st)
     let count = if st.hooks.agent_statuses.get_view(pty_id) is .Some(e) { e.1 } else { 0 }
     st.hooks.agent_statuses.insert(pty_id.clone(), (status.clone(), if status == "thinking" { count + 1 } else { count }))
     st.push("agent-hook-status", [ouid.text(pty_id), ouid.text(status)])
     200
 }
 
+/// What the session's agent last reported, `thinking` or `ready`, or null.
+pub fn agent_status(st: ouid.State, id: str) -> std.json.Value {
+    match st.hooks.agent_statuses.get_view(id) {
+        .Some(e) => ouid.text(e.0),
+        .None => std.json.Value.Null,
+    }
+}
+
 pub fn hook_status(st: ouid.State, pty_id: str) -> std.json.Value {
+    if !ouid.sessions.live(st, pty_id) {
+        return std.json.Value.Null
+    }
     let .Some(e) = st.hooks.agent_statuses.get_view(pty_id) else { return std.json.Value.Null }
     let o = std.json.object()
     o.push("status", ouid.text(e.0))
@@ -47,6 +59,14 @@ pub fn hook_status(st: ouid.State, pty_id: str) -> std.json.Value {
 }
 
 /// A terminal that ended takes its reported status with it.
-pub fn clear_agent_status(mut st: ouid.State, pty_id: str) {
-    let _ = st.hooks.agent_statuses.remove(pty_id.clone())
+priv fn drop_ended(mut st: ouid.State) {
+    let ended: Vec<str> = []
+    for id in st.hooks.agent_statuses.keys_view() {
+        if !ouid.sessions.live(st, id.clone()) {
+            ended.push(id.clone())
+        }
+    }
+    for id in ended {
+        let _ = st.hooks.agent_statuses.remove(id.clone())
+    }
 }

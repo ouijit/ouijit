@@ -344,9 +344,12 @@ pub fn spawn(mut st: ouid.State, options: std.json.Value, sandbox: std.json.Valu
         .Some(given) if given.len() > 0 => given,
         _ => generate_id("pty"),
     }
-    let provider = provider_of(sandbox)
-    let sandboxed = !provider.is_empty()
-    let env = start_env(st, sandboxed)
+    let spec = spec_of(sandbox)
+    let env = Env.new()
+    for e in ouid.hooks.session_env(st, spec.clone()) {
+        let at = e.find("=") ?? e.len()
+        env.set(e[..at].clone(), e[at + 1..].clone())
+    }
     env.set("TERM", "xterm-256color")
     if st.terminals.locales.len() == 0 {
         st.terminals.locales = installed_locales()
@@ -359,42 +362,41 @@ pub fn spawn(mut st: ouid.State, options: std.json.Value, sandbox: std.json.Valu
             }
         }
     }
-    let token = if sandboxed { ouid.new_token() } else { st.tokens.issue_host(id) }
-    if sandboxed {
-        st.tokens.register(token, id, false)
-    }
+    let token = st.tokens.issue(id, spec.is_none())
     let resume_token = random_hex(16)
     add_session_env(st, mut env, id, token)
-    add_reference_env(st, mut env, sandbox)
     env.set("OSC7577_TOKEN", resume_token)
     let cmd: str = match command {
         .Some(c) => c.clone(),
         .None => ouid.field_str(options, "command") ?? "",
     }
     let shell = default_shell()
-    let shell_launch = launch_for(shell, cmd, shell_integration_dir(), mut env)
-    if !shell_launch.integrated && !st.terminals.warned_shells.contains(shell) {
+    let launch = launch_for(shell, cmd, shell_integration_dir(), mut env)
+    if !launch.integrated && !st.terminals.warned_shells.contains(shell) {
         st.terminals.warned_shells.push(shell.clone())
         st.warn("shell has no integration provider", ouid.object1("shell", ouid.text(shell)))
         st.push("shell-unsupported", [ouid.object1("shell", ouid.text(shell))])
     }
-    let project = match ouid.field_str(options, "projectPath") {
-        .Some(p) if p.len() > 0 => p,
-        _ => cwd.clone(),
-    }
-    let target = Target { project, cwd: cwd.clone(), task_id: ouid.field_u64(options, "taskId"), worktree: ouid.field_str(options, "worktreePath") ?? "" }
-    let launch = match sandbox_launch(st, shell_launch, mut env, sandbox, target) {
-        .Ok(l) => l,
-        .Err(message) => {
-            st.tokens.revoke(id)
-            let o = std.json.object()
-            o.push("ptyId", ouid.text(id))
-            o.push("provider", ouid.text(provider))
-            o.push("error", ouid.text(message))
-            st.push("sandbox-launch-failed", [o.finish()])
-            st.warn("spawn failed", ouid.object1("error", ouid.text(message)))
-            return .Err(message)
-        },
+    if spec is .Some(sp) {
+        match ouid.hooks.sandbox_launch(mut st, sp, cwd, ouid.field_str(options, "worktreePath") ?? "", ouid.field_u64(options, "taskId"), [], launch.file, launch.args) {
+            .Ok(wrapped) => {
+                for e in wrapped.env {
+                    let at = e.find("=") ?? e.len()
+                    env.set(e[..at].clone(), e[at + 1..].clone())
+                }
+                launch.file = wrapped.file.clone()
+                launch.args = wrapped.args.clone()
+            },
+            .Err(message) => {
+                st.tokens.revoke(id)
+                let o = std.json.object()
+                o.push("ptyId", ouid.text(id))
+                o.push("provider", ouid.text(sp.provider))
+                o.push("error", ouid.text(message))
+                st.push("sandbox-launch-failed", [o.finish()])
+                return .Err(message)
+            },
+        }
     }
     let cols = match ouid.field_u64(options, "cols") { .Some(n) if n > 0 => n, _ => 80 }
     let rows = match ouid.field_u64(options, "rows") { .Some(n) if n > 0 => n, _ => 24 }
@@ -424,14 +426,14 @@ pub fn spawn(mut st: ouid.State, options: std.json.Value, sandbox: std.json.Valu
         command: cmd,
         holder_socket: socket,
         token,
-        scope: if sandboxed { "sandbox" } else { "host" },
+        scope: if spec.is_some() { "sandbox" } else { "host" },
         resume_token,
         cols,
         rows,
         created_at: std.time.format_rfc3339(std.sys.Clock.wall()),
     }
     save_record(st, record)
-    manage(mut st, move record, move attached, pid, preface, sandboxed && launch.integrated)
+    manage(mut st, move record, move attached, pid, preface, spec.is_some() && launch.integrated)
     let meta = std.json.object()
     meta.push("ptyId", ouid.text(id))
     meta.push("cwd", ouid.text(cwd))
@@ -650,7 +652,6 @@ priv fn save_screen_now(mut st: ouid.State, id: str) needs { ouid.Os } {
 priv fn let_go(mut st: ouid.State, p: Pty) needs { ouid.Os } {
     ouid.follows.terminal_gone(mut st, p.record.pty_id)
     ouid.window.drop_asks_from(mut st, p.record.pty_id)
-    ouid.hooks.clear_agent_status(mut st, p.record.pty_id)
     st.terminals.links.remove(p.link.clone())
     st.terminals.closing.insert(p.link.clone(), Closing { fd: p.fd, inbox: std.bytes.Bytes.new() })
     st.cancel_timer("terminals", "screen:${p.record.pty_id}")
@@ -742,7 +743,6 @@ pub fn end_all(mut st: ouid.State) needs { ouid.Os } {
         st.terminals.links.remove(p.link.clone())
         ouid.follows.terminal_gone(mut st, id)
         ouid.window.drop_asks_from(mut st, id)
-        ouid.hooks.clear_agent_status(mut st, id)
         forget_terminal(st, id)
         forget_resume(mut st, id)
         st.push("pty:exit:$id", [ouid.number(137), ouid.object1("killed", ouid.flag(true))])
@@ -862,10 +862,16 @@ pub fn session_of(st: ouid.State, id: str) -> Option<ouid.sessions.Session> {
     .Some(session(st, p))
 }
 
+/// In the order they were started, as today's server lists them; the map keeps no order.
 pub fn sessions(st: ouid.State) -> Vec<ouid.sessions.Session> {
-    let out: Vec<ouid.sessions.Session> = []
+    let started: Vec<(u64, ouid.sessions.Session)> = []
     for p in st.terminals.ptys.values_view() {
-        out.push(session(st, p))
+        started.push((std.num.parse_u64(p.link["holder-".len()..].clone()) ?? 0, session(st, p)))
+    }
+    started.sort_by { a, b => a.0.cmp(b.0) }
+    let out: Vec<ouid.sessions.Session> = []
+    for (_, s) in started {
+        out.push(s.clone())
     }
     out
 }
@@ -885,7 +891,7 @@ priv fn session(st: ouid.State, p: Pty) -> ouid.sessions.Session {
         runner,
         label: r.label.clone(),
         command: r.command.clone(),
-        agent_status: ouid.field(ouid.hooks.hook_status(st, r.pty_id), "status"),
+        agent_status: ouid.hooks.agent_status(st, r.pty_id),
     }
 }
 
@@ -1021,7 +1027,7 @@ priv fn restart_command(st: ouid.State, r: Record) -> Restart needs { ouid.Os } 
         }
         if !resume.cwd_required || dir_ok {
             // The path the restarted shell will search, wrappers first, as the program was found before.
-            let path = "${wrapper_bin_dir()}:${start_env(st, !provider_of(r.sandbox).is_empty()).get("PATH") ?? ""}"
+            let path = "${wrapper_bin_dir()}:${ouid.hooks.env_value(ouid.hooks.session_env(st, spec_of(r.sandbox)), "PATH") ?? ""}"
             if resolve_on_path(resume.argv[0], path) is .Some(program) {
                 let words: Vec<str> = [shell_quote(program)]
                 for i in 1..resume.argv.len() {
