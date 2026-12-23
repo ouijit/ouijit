@@ -48,7 +48,6 @@ func resolveFolder(input string) string {
 var headRef = regexp.MustCompile(`^ref: refs/heads/(.+)$`)
 var gitdirLine = regexp.MustCompile(`(?m)^gitdir:\s*(.+)$`)
 
-// branchOf is the branch checked out in a git folder, or its commit when detached.
 func branchOf(dir string) string {
 	gitDir := filepath.Join(dir, ".git")
 	info, err := os.Stat(gitDir)

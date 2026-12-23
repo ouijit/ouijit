@@ -18,7 +18,6 @@ import (
 
 const projectsFolderKey = "projects:folder"
 
-// DefaultFolder is where new projects go: the setting, else ~/Ouijit/projects.
 func DefaultFolder() string {
 	if configured, _ := store.GlobalSetting(projectsFolderKey); filepath.IsAbs(configured) {
 		return configured

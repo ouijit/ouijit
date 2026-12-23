@@ -125,7 +125,6 @@ func vetLauncher(command string) error {
 
 func customSandboxKey(project string) string { return "customSandbox:" + project }
 
-// Launcher is a project's Custom sandbox command, empty when it has none.
 func Launcher(project string) string {
 	command, _ := storedJSON(customSandboxKey(project))["command"].(string)
 	return strings.TrimSpace(command)
@@ -207,7 +206,7 @@ func putSandboxSettings(r *api.Request) (any, error) {
 	if err := hostOnly(r); err != nil {
 		return nil, err
 	}
-	project, err := projectOf(r)
+	project, err := r.Project()
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +307,7 @@ func init() {
 		if err := hostOnly(r); err != nil {
 			return nil, err
 		}
-		project, err := projectOf(r)
+		project, err := r.Project()
 		if err != nil {
 			return nil, err
 		}
