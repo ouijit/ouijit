@@ -33,9 +33,9 @@ pub fn chats_on_task(st: ouid.State, project_path: str, task_number: i64) -> Vec
     []
 }
 
-/// Whether the session is the home Chat, which reads every project. Chats slice to fill.
-pub fn is_home_chat(st: ouid.State, id: str) -> bool {
-    false
+/// Whether the session is the home Chat, which reads every project.
+pub fn is_home_chat(st: ouid.State, id: str) -> bool needs { ouid.Os } {
+    ouid.follows.role_of(st, id) == .Some("home")
 }
 
 /// `level` is the project's CLI access a sandboxed caller needs: `read` (View) or `task` (Own

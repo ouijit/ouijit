@@ -281,7 +281,12 @@ pub fn serve(mut st: ouid.State, req: ouid.Request, c: Caller) -> std.json.Value
         return result
     }
     if route == "PATCH tasks/:number/status" {
-        return patch_status(mut st, req, c, project)?
+        let n = task_number(req)?
+        let quiet = is_home_chat(st, c.session)
+        if quiet { ouid.follows.begin_quiet_move(mut st, project, n) }
+        let result = try patch_status(mut st, req, c, project)
+        if quiet { ouid.follows.end_quiet_move(mut st, project, n) }
+        return result?
     }
     if route == "PATCH tasks/:number/name" {
         let n = task_number(req)?
@@ -304,7 +309,10 @@ pub fn serve(mut st: ouid.State, req: ouid.Request, c: Caller) -> std.json.Value
         if permanent && c.sandboxed {
             fail ApiError { status: 403, message: "Deleting a task for good is not allowed from a sandbox" }
         }
+        let quiet = is_home_chat(st, c.session)
+        if quiet { ouid.follows.begin_quiet_move(mut st, project, n) }
         let trashed = trash_task(mut st, project, n)
+        if quiet { ouid.follows.end_quiet_move(mut st, project, n) }
         if !permanent || !succeeded(trashed) {
             return trashed
         }
@@ -322,7 +330,10 @@ pub fn serve(mut st: ouid.State, req: ouid.Request, c: Caller) -> std.json.Value
     }
     if route == "POST tasks/:number/restore" {
         let n = task_number(req)?
+        let quiet = is_home_chat(st, c.session)
+        if quiet { ouid.follows.begin_quiet_move(mut st, project, n) }
         let restored = restore_task(st, project, n)
+        if quiet { ouid.follows.end_quiet_move(mut st, project, n) }
         if !succeeded(restored) {
             fail ApiError { status: 404, message: ouid.field_str(restored, "error") ?? "Task $n is not in the trash" }
         }
@@ -422,6 +433,9 @@ pub fn http_tasks(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs
         let pushed_already = req.route == "tasks/start" || req.route == "tasks/:number/start" || req.route == "tasks/:number/status"
         if mutating && !pushed_already {
             push_cli_change(mut st, req)
+        }
+        if req.route == "tasks/start" || req.route == "tasks/:number/start" {
+            ouid.follows.set_going(mut st, req, v)
         }
         ouid.data(v)
     } catch {

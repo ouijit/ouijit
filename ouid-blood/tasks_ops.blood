@@ -303,15 +303,10 @@ pub fn reorder(mut st: ouid.State, project_path: str, task_number: i64, status: 
     success()
 }
 
-/// Every move of a task between columns comes through here: the window hears of it as
-/// `task:status`, and chats and automations that follow task moves are told from here.
-pub fn status_changed(mut st: ouid.State, project_path: str, task_number: i64, from: str, to: str) {
-    let o = std.json.object()
-    o.push("projectPath", ouid.text(project_path))
-    o.push("taskNumber", ouid.int(task_number))
-    o.push("from", ouid.text(from))
-    o.push("to", ouid.text(to))
-    st.push("task:status", [o.finish()])
+/// Every move of a task between columns comes through here, for the follows slice to push as
+/// `task:status` and tell the chats following the task.
+pub fn status_changed(mut st: ouid.State, project_path: str, task_number: i64, from: str, to: str) needs { ouid.Os } {
+    ouid.follows.task_moved(mut st, project_path, task_number, from, to)
 }
 
 /// Sets one column of a live task, `{ success }` as the TypeScript setters answer.
