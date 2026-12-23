@@ -52,9 +52,9 @@ Language or library gaps that block tests, each with its workaround or the wall.
 | A pointer-typed `extern service` argument (`std.ffi.Ptr`, `MutPtr`) traps on NULL before the call | Passing SQLite its NULLs (no VFS, no callback, no tail) | Every SQLite handle and pointer crosses as `u64`; C strings and blobs are copied out with libc's `strlen` and `memcpy`, bound as externs, so no `std.Unsafe` is needed |
 | Only the package's `entry` is a program root that may `provide` services | A second binary (`ouid.db_migrate.main`, for the schema check) in the same package | Its own package under `tools/db-migrate`, and a path dependency needs a workspace: `workspace.blood` lists `.` and `tools/db-migrate`; `blood check`, `test` and `build` at the root still work |
 | No variadic FFI calls | `sqlite3_db_config` to turn off double-quoted string literals, as better-sqlite3's build (`SQLITE_DQS=0`) does | Left on: only SQL that misuses double quotes behaves differently, and none of ours does. A two-line C shim in `c_sources` would close it |
-| `posix_spawnp` returns its error as the result, but `ProcSys.spawn_attrs` is bound `fails { std.os.Errno }`, so a failed spawn reads as success with pid 0 | A holder that is not found looked like one that exited at once | `terminals_holder.blood` checks the result itself; `proc.spawn` still has `?; 0` and so hides the same failure |
+| `posix_spawnp` returns its error as the result, but `ProcSys.spawn_attrs` is bound `fails { std.os.Errno }`, so a failed spawn reads as success with pid 0 | A holder that is not found looked like one that exited at once | `terminals_holder.blood` checks the result itself, and so does `proc.spawn` |
 | No way for a slice to have the loop watch a socket it connected | Holder sockets | The socket is filed as a child's stdout (`st.children`), with a pid that `waitpid` answers at once for holders another ouid started; its hang-up arrives as `child(.Exited)` |
-| `std.os.args()` leaves out argv[0], and `dbg` prints nothing in a release build | Finding the holder beside ouid's executable | `std.os.argv0_bytes()` |
+| `std.os.args()` leaves out argv[0], and `dbg` prints nothing in a release build | Finding the holder beside ouid's executable | `std.os.self_path()` |
 | The checker sees only code something reaches: an uncalled `pub fn` can hold a type error until its first caller appears | Nothing, once known; it bit `State.push` | Run `blood check` on the whole package before committing, not only `build` |
 | std's piped child (`std.sys.IoChild`) is linear and keeps its descriptors private, so its pipes cannot join ouid's poll queue | Children on the event loop (chats' agents, hooks) | `proc.blood` spawns through the public `std.sys.ProcSys` (`posix_spawnp`, `pipe`, `waitpid`) and watches raw descriptors; `ouid.run` uses `IoChild` for short blocking commands |
 | `std.sys.Signals` makes the watched signals `SIG_IGN` on Darwin, and a child inherits that | Children ignoring SIGTERM/SIGINT/SIGHUP | `spawn` resets them with `posix_spawnattr_setsigdefault` |
@@ -73,8 +73,10 @@ ouid (`dist-ouid/ouid.cjs` on Node 22.23.2) at the start of this work:
 
 | | TypeScript ouid | Blood ouid, core only (aded2b94) | Blood ouid, 7 slices in |
 | --- | --- | --- | --- |
+| `std.sys.Fs.write` and `std.sys.write_text` fsync every file they write | Startup: hooks' wrapper files and the shell integration took 200–500 ms before hello | `std.sys.Fs.write_atomic` (no fsync), as Node's `writeFileSync` |
+| `std.sys.Stat` has no owner uid, and std has no `lstat` | Program resume checks its state is the user's own | Mode bits only (`0o077` clear), and a symlink is refused through `read_link` |
 | Size | 2.9 MB bundle + 108 MB Node; installed server 139 MB (Ouijit Server.app 112 MB, ouid.cjs 3.1 MB, node_modules 24 MB) | 0.80 MB, one binary (holder and CLI unchanged) | 2.60 MB |
-| Startup to hello | 211 ms | 58 ms | 279 ms (start-up work now runs before the socket listens; being moved behind it) |
+| Startup to hello | 211 ms | 58 ms | 33–39 ms median on a quiet machine (listens first and greets clients between slice starts; spikes to 0.3–1.7 s seen while other suites ran) |
 | Idle RSS | 104.5 MB | 4.2 MB | 5.9 MB |
 | Loaded RSS (200 tasks, 8 terminals × 2 MB, 500 board reads) | 133.4 MB peak | not yet (no tasks or terminals) | 7.7 MB peak (ouid alone; holders are separate processes in both) |
 | Acceptance suite | 100 passed, 1 failed, 6 skipped of 107 | 2 passed of 107 | 40 passed of 112 (5 tests added by slices, each passing against TypeScript first) |

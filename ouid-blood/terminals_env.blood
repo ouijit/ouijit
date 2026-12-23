@@ -165,6 +165,9 @@ pub fn install_shell_integration() needs { ouid.Os } {
 }
 
 priv fn write_script(path: str, text: str) needs { ouid.Os } {
+    if (std.sys.Fs.read(path) ?? []) == std.bytes.of_str(text) {
+        return
+    }
     std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) ?? ()
     let _ = ouid.chmod(path, 0o644)
 }
