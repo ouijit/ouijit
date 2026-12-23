@@ -1238,4 +1238,84 @@ describe('the Overview graph', () => {
     for (const { y: sy, end } of steps)
       expect(hits.some((h) => h.own && h.x + h.w >= end && h.y <= sy && h.y + h.h >= sy)).toBe(true);
   });
+
+  test("a task's spread subagents all sit inside their group, beside the task and its pull request, and the rows around it close up", () => {
+    const project = '/mock/ouijit';
+    const part = emptyPart('local', 'This Mac');
+    const chat = (id: string, taskNumber: number | null, subagents = 0): OrchChat => ({
+      id,
+      kind: 'chat',
+      role: 'card',
+      label: id,
+      projectPath: project,
+      taskNumber,
+      automation: null,
+      agent: 'claude',
+      mode: null,
+      sandboxed: false,
+      status: subagents ? 'working' : 'idle',
+      step: null,
+      subagents: Array.from({ length: subagents }, (_, i) => ({
+        id: `k${taskNumber}-${i}`,
+        title: `Slice ${i}`,
+        agentType: 'general-purpose',
+        startedAt: NOW,
+      })),
+      background: [],
+      context: null,
+      activeAt: NOW,
+    });
+    part.chats.push(chat('lead', null));
+    for (const n of [1, 2, 3, 4, 5, 6, 7]) {
+      part.tasks.push({
+        key: `${project}#${n}`,
+        projectPath: project,
+        number: n,
+        name: `Task ${n}`,
+        status: 'in_progress',
+        branch: `b${n}`,
+        mergeTarget: null,
+        parentNumber: null,
+        pr: n === 2 || n === 5 ? n * 100 : null,
+        issue: null,
+      });
+      part.chats.push(chat(`chat${n}`, n, n === 2 ? 10 : 0));
+      part.follows.push({ chat: 'lead', subject: `${project}#${n}` });
+    }
+    for (const n of [2, 5])
+      part.prs.push({
+        key: `${project}#pr${n * 100}`,
+        projectPath: project,
+        number: n * 100,
+        title: `PR ${n * 100}`,
+        state: 'open',
+        isDraft: false,
+        head: `b${n}`,
+        base: 'main',
+        additions: 1,
+        deletions: 1,
+      } as OrchPr);
+    const snapshot: OrchestrationSnapshot = { parts: [part] };
+    const folds = Object.fromEntries(part.tasks.map((task) => [`task:${task.key}`, false]));
+    const groupsOf = (v: Partial<ViewState>) =>
+      [...tree(snapshot, { folds, ...v }).nodes.values()].filter((n) => n.kind === 'group').map((n) => n.id);
+    const spreads = groupsOf({ spreads: groupsOf({}) });
+    const t = tree(snapshot, { folds, spreads });
+    const L = layout(t, 1130, 816, measure);
+    const y = (id: string) => L.spots.get(id)?.y as number;
+
+    const owner = `task:${project}#2`;
+    const subs = [...t.nodes.values()].find((n) => n.kind === 'group' && n.parent === owner) as GNode;
+    expect(subs.children).toHaveLength(10);
+    const rows = subs.children.map((k) => y(k.id));
+    expect(rows.every((r) => r > y(subs.id))).toBe(true);
+    expect(rows).toEqual([...rows].sort((a, b) => a - b));
+    expect(Math.max(...rows) - Math.min(...rows)).toBe(9 * ROW_H);
+    expect(Math.abs(y(subs.id) - y(owner))).toBeLessThanOrEqual(ROW_H);
+    expect(Math.abs(y(`pr:${project}#pr200`) - y(owner))).toBeLessThanOrEqual(ROW_H);
+
+    const tasks = (t.nodes.get(subs.parent as string)?.parent as string) ?? '';
+    const column = (t.nodes.get(tasks) as GNode).children.map((k) => y(k.id)).sort((a, b) => a - b);
+    for (let i = 1; i < column.length; i++) expect(column[i] - column[i - 1]).toBeLessThanOrEqual(2 * ROW_H);
+  });
 });

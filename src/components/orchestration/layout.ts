@@ -179,10 +179,14 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
         [...t.nodes.values()].some((o) => o.stackOn === k.id && !rowOf.has(o.id) && !spot.has(o.id));
       return prs.some(onTop) ? 1 : 0;
     };
+    // A group is as tall as all it holds, so it and whatever holds one go after the rest: a node centred on its rows
+    // stays beside them, and the rows below are not pushed past it in the next column.
+    const tall = (k: GNode): boolean => (k.kind === 'group' && !k.tray) || k.children.some(tall);
     return [...blocks.values()]
       .map((block) => ({ block, side: side(block) }))
       .sort((a, b) => a.side - b.side)
-      .flatMap(({ block }) => block.sort((a, b) => rise(b) - rise(a)));
+      .flatMap(({ block }) => block.sort((a, b) => rise(b) - rise(a)))
+      .sort((a, b) => Number(tall(a)) - Number(tall(b)));
   };
   const placeAll = (n: GNode): string[] => {
     if (n.tray) {
@@ -229,7 +233,7 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
   roots.forEach(placeAll);
 
   for (const n of t.nodes.values()) {
-    if (n.kind !== 'sub' || !n.parent || !spot.has(n.parent)) continue;
+    if (n.kind !== 'sub' || !n.parent || !spot.has(n.parent) || t.nodes.get(n.parent)?.kind === 'group') continue;
     const par = spot.get(n.parent) as number;
     const c = colOf(n);
     const here = spot.get(n.id) as number;
