@@ -193,7 +193,7 @@ func chatSessions() []sessions.Session {
 	var out []sessions.Session
 	for _, info := range List() {
 		s := sessions.Session{PtyID: info.Str("id"), Surface: "chat", Label: info.Str("label"), ProjectPath: info.Str("projectPath"),
-			WorktreePath: info.Str("worktreePath")}
+			WorktreePath: info.Str("worktreePath"), Role: info.Str("role"), Working: stillWorking(info), Awaiting: info.Status() == "awaiting"}
 		if t := infoTaskID(info); t != nil {
 			n := int(*t)
 			s.TaskID = &n
