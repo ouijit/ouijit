@@ -190,8 +190,9 @@ func addMachine(text, name string) ([]info, error) {
 func cancelAdd(host string) []info {
 	mu.Lock()
 	m := machines[host]
+	beingAdded := m != nil && m.adding != nil
 	mu.Unlock()
-	if m != nil && m.adding != nil {
+	if beingAdded {
 		drop(m)
 	}
 	announce()
