@@ -1,12 +1,13 @@
 import { spawnSync } from 'node:child_process';
 import { beforeAll, describe, expect, test } from 'vitest';
-import type { Ouid } from '../harness/ouid';
-import { addProject, createWorld, startOuid } from '../harness/ouid';
+import type { Ouid, World } from '../harness/ouid';
+import { addProject, createWorld, startOuid, until } from '../harness/ouid';
 import type { FakeGh } from './fakeGh';
 import { installFakeGh } from './fakeGh';
 
 const LOGIN_SHELL = process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash';
 
+let world: World;
 let ouid: Ouid;
 let gh: FakeGh;
 let project: string;
@@ -28,10 +29,12 @@ const issue = (...args: string[]) => cli<IssueList>('issue', ...args);
 const github = (on: boolean) =>
   ouid.call('settings:set-global', `experimental:${project}`, JSON.stringify({ github: on }));
 
+const start = () => startOuid(world, { env: { SHELL: LOGIN_SHELL, ZDOTDIR: world.home } });
+
 beforeAll(async () => {
-  const world = createWorld();
+  world = createWorld();
   gh = installFakeGh(world);
-  ouid = await startOuid(world, { env: { SHELL: LOGIN_SHELL, ZDOTDIR: world.home } });
+  ouid = await start();
   project = await addProject(ouid);
   spawnSync('git', ['remote', 'add', 'origin', 'git@github.com:acme/app.git'], { cwd: project });
 }, 60_000);
@@ -177,5 +180,59 @@ describe("a project's GitHub, read through gh", () => {
 
     const inbox = (await pr('list')).json as Inbox & { linkedTasks: Record<string, number> };
     expect(inbox.linkedTasks).toEqual({ 12: 1 });
+  });
+
+  test('the Overview lists the pull requests of tasks under way and those stacked on them, asking only for branches pushed', async () => {
+    const begin = async (name: string, branch: string) =>
+      (await run<{ task: { taskNumber: number } }>('task', 'create-and-start', name, '--branch', branch, '--skip-hook'))
+        .task.taskNumber;
+    const linked = await begin('Linked', 'elsewhere');
+    await run('pr', 'link', '28', '--task', String(linked));
+    const pushed = await begin('Pushed', 'branch-31');
+    spawnSync('git', ['update-ref', 'refs/remotes/origin/branch-31', 'HEAD'], { cwd: project });
+    const unpushed = await begin('Unpushed', 'branch-37');
+    gh.setPull(34, { baseRefName: 'branch-31' });
+    // Task pull requests are read once a minute from startup, so a server started now reads these at once.
+    await ouid.shutDown();
+    ouid = await start();
+
+    type Part = {
+      host: string;
+      tasks: { number: number; pr: number | null }[];
+      prs: { key: string; number: number }[];
+      prTrouble?: string | null;
+    };
+    const local = async () =>
+      (await ouid.call<{ parts: Part[] }>('orchestration:watch', 'acceptance-prs')).parts.find(
+        (p) => p.host === 'local',
+      )!;
+    const part = await until('the pull requests are read', async () => {
+      const seen = await local();
+      return seen.prs.length >= 3 && seen;
+    });
+    expect(part.prs.map((p) => p.number).sort((a, b) => a - b)).toEqual([28, 31, 34]);
+    expect(part.prs.find((p) => p.number === 34)).toEqual({
+      key: `${project}#pr34`,
+      projectPath: project,
+      number: 34,
+      title: 'PR 34',
+      state: 'open',
+      isDraft: false,
+      head: 'branch-34',
+      base: 'branch-31',
+      additions: 1,
+      deletions: 0,
+      files: 1,
+      checks: 'none',
+      review: null,
+      url: 'https://github.com/acme/app/pull/34',
+    });
+    const prOf = (n: number) => part.tasks.find((t) => t.number === n)?.pr;
+    expect([prOf(linked), prOf(pushed), prOf(unpushed)]).toEqual([28, 31, null]);
+    expect(part.prTrouble ?? null).toBeNull();
+    expect(gh.calls().some((args) => args.includes('h0=branch-37') || args.some((a) => a.endsWith('=branch-37')))).toBe(
+      false,
+    );
+    await ouid.call('orchestration:unwatch', 'acceptance-prs');
   });
 });
