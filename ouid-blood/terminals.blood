@@ -1,41 +1,836 @@
 namespace ouid.terminals
 
-pub struct State {}
+// Terminals: each runs under an `ouijit-holder` that owns its PTY and outlives ouid
+// (`src/ptyManager.ts`, `src/ouid/holderLink.ts`, `src/ouid/recovery.ts`). A holder's socket is
+// watched by the loop as a child's output pipe would be: its bytes arrive at `child`, and its
+// hang-up as the child's exit once the holder has been reaped.
+
+/// As much as the holder keeps, so a restarted ouid has the same history a running one does.
+priv const MAX_BUFFER: u64 = 1048576
+priv const SIGKILL_GRACE_MS: u64 = 3000
+priv const SCREEN_SAVE_MS: u64 = 2000
+/// A logout signals every process at once, so a program can end just before ouid hears it is
+/// going down: whatever ended this recently is kept to start again.
+priv const DOWN_GRACE_MS: u64 = 10000
+/// A holder gone while ouid runs is started again after this, unless ouid is going down too.
+priv const LOST_DELAY_MS: u64 = 3000
+
+/// The pid filed for a holder another ouid started: waiting on it answers at once, as it is not ours.
+priv const NOT_OUR_CHILD: i32 = 2147483647
+
+priv const DIVIDER: str = "\r\n\u{1b}[2m── Ouijit restarted this terminal ──\u{1b}[0m\r\n"
+
+pub struct Pty {
+    pub record: Record,
+    pub fd: i32,
+    pub link: str,
+    pub pid: u64,
+    pub inbox: std.bytes.Bytes,
+    pub partial: Vec<u8>,
+    pub output: str,
+    pub alt_screen: bool,
+    pub last_cols: u64,
+    pub last_rows: u64,
+    pub screen_due: bool,
+}
+
+/// A holder ouid has let go of but still talks to until it ends: one killed, or whose program exited.
+pub struct Closing {
+    pub fd: i32,
+    pub inbox: std.bytes.Bytes,
+}
+
+pub struct State {
+    pub ptys: Map<str, Pty>,
+    pub links: Map<str, str>,
+    pub closing: Map<str, Closing>,
+    pub ending: Map<str, Record>,
+    pub lost: Map<str, Record>,
+    pub next_link: u64,
+    pub stop_all: Option<StopAll>,
+}
 
 pub fn State.new() -> State {
-    State {}
+    State { ptys: Map.new(), links: Map.new(), closing: Map.new(), ending: Map.new(), lost: Map.new(), next_link: 1, stop_all: .None }
 }
 
 pub fn invoke(st: ouid.State) -> Vec<str> {
-    []
+    ["pty:spawn", "pty:get-active-sessions", "pty:reconnect", "sessions:local", "sessions:summary", "sessions:stop-local", "sessions:stop-all", "card:states"]
 }
 
 pub fn sends(st: ouid.State) -> Vec<str> {
-    []
+    ["pty:write", "pty:resize", "pty:kill", "pty:set-label", "card:set-state"]
 }
 
 pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
-    []
+    [
+        ouid.route("GET", "terminals", "terminals"),
+        ouid.route("GET", "terminals/:ptyId", "terminals"),
+        ouid.route("GET", "tasks/:number/sessions", "terminals"),
+    ]
 }
 
-pub fn start(mut st: ouid.State) needs { ouid.Os } {}
+pub fn start(mut st: ouid.State) needs { ouid.Os } {
+    install_shell_integration()
+    let lost = reattach_all(mut st)
+    end_project_sessions_where_gone(mut st)
+    for r in lost {
+        restart_terminal(mut st, r)
+    }
+}
 
-pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {}
+pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {
+    if how == "shutdown" || how == "parent" || (how == "signal" && st.args.exit_with > 0) {
+        end_all(mut st)
+        return
+    }
+    detach_all(mut st)
+}
 
 pub fn holds_restart(st: ouid.State) -> bool {
     false
 }
 
 pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    if channel == "pty:spawn" {
+        return .Done { value: spawn_from_client(mut st, ouid.arg(args, 0)) }
+    }
+    if channel == "pty:get-active-sessions" {
+        return .Done { value: ouid.list(active_sessions(st)) }
+    }
+    if channel == "pty:reconnect" {
+        return .Done { value: reconnect(st, ouid.arg_str(args, 0) ?? "") }
+    }
+    if channel == "sessions:local" {
+        return .Done { value: local_sessions(st) }
+    }
+    if channel == "sessions:summary" {
+        return .Done { value: ouid.list([local_sessions(st)]) }
+    }
+    if channel == "sessions:stop-local" || channel == "sessions:stop-all" {
+        if channel == "sessions:stop-all" && ouid.arg_str(args, 0).is_some() {
+            return .Done { value: ouid.object1("left", ouid.number(0)) }
+        }
+        begin_stop_all(mut st, c)
+        return .Later
+    }
+    if channel == "card:states" {
+        return .Done { value: card_states(st) }
+    }
     .Failed { message: "No handler for $channel" }
 }
 
-pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid.Os } {}
+pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid.Os } {
+    let id = ouid.arg_str(args, 0) ?? ""
+    if channel == "pty:write" {
+        write_to(mut st, id, std.bytes.of_str(ouid.arg_str(args, 1) ?? ""))
+    } else if channel == "pty:resize" {
+        resize(mut st, id, ouid.arg(args, 1).as_u64() ?? 0, ouid.arg(args, 2).as_u64() ?? 0)
+    } else if channel == "pty:kill" {
+        kill(mut st, id)
+    } else if channel == "pty:set-label" {
+        set_label(mut st, id, ouid.arg_str(args, 1) ?? "")
+    } else if channel == "card:set-state" {
+        set_card_state(mut st, id, ouid.arg(args, 1))
+    }
+}
 
 pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    if !allowed(st, req) {
+        return ouid.http_error(403, "Forbidden")
+    }
+    if req.route == "terminals" {
+        return ouid.data(ouid.list(ouid.sessions.listed(st)))
+    }
+    if req.route == "terminals/:ptyId" {
+        let id = req.param("ptyId")
+        return match ouid.sessions.find(st, id) {
+            .Some(found) if !found.runner => ouid.data(ouid.sessions.describe(found)),
+            _ => ouid.http_error(404, "PTY $id not found or inactive"),
+        }
+    }
+    if req.route == "tasks/:number/sessions" {
+        let .Some(project) = req.query_value("project") else { return ouid.http_error(400, "Missing project") }
+        let number = try { std.num.parse_u64(req.param("number"))? } catch {
+            std.Overflow { .. } => return ouid.http_error(400, "Task number must be a number"),
+            std.Malformed { .. } => return ouid.http_error(400, "Task number must be a number"),
+        }
+        return ouid.data(ouid.list(ouid.sessions.on_task(st, project, number)))
+    }
     ouid.http_error(404, "No route for ${req.method} ${req.path}")
 }
 
-pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {}
+/// What a sandboxed token may list: the sessions in its own project, and those on its own task.
+priv fn allowed(st: ouid.State, req: ouid.Request) -> bool needs { ouid.Os } {
+    let who = ouid.tasks.caller_of(st, req.auth)
+    if who.host_scope {
+        return true
+    }
+    if req.route == "terminals/:ptyId" {
+        let own = ouid.sessions.find(st, who.session)
+        let theirs = ouid.sessions.find(st, req.param("ptyId"))
+        return own is .Some(o) && theirs is .Some(t) && o.project_path == t.project_path
+    }
+    if req.route == "tasks/:number/sessions" {
+        return ouid.tasks.allows(st, req, who, ouid.tasks.rule("read", "task"))
+    }
+    false
+}
 
-pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {}
+pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    if key.starts_with("screen:") {
+        save_screen_now(mut st, key[7..].clone())
+    } else if key.starts_with("forget:") {
+        let id: str = key[7..].clone()
+        if st.terminals.ending.remove(id.clone()).is_some() {
+            forget_terminal(st, id)
+        }
+    } else if key.starts_with("kill:") {
+        let link: str = key[5..].clone()
+        if st.terminals.closing.get_view(link.clone()) is .Some(c) {
+            let fd = c.fd
+            let _ = write_all(fd, signal_frame(SIGKILL))
+            let _ = write_all(fd, frame_bytes(RELEASE, []))
+        }
+    } else if key.starts_with("restart:") {
+        let id: str = key[8..].clone()
+        if st.terminals.lost.remove(id.clone()) is .Some(r) {
+            if !st.stopping {
+                let _ = restart_terminal(mut st, r)
+            }
+        }
+    } else if key.starts_with("unshrink:") {
+        let id: str = key[9..].clone()
+        if st.terminals.ptys.get_view(id.clone()) is .Some(p) {
+            let _ = write_all(p.fd, resize_frame(p.last_cols, p.last_rows))
+        }
+    } else if key == "stop-all" {
+        check_stop_all(mut st)
+    }
+}
+
+pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    match event {
+        .Output { bytes, .. } => {
+            if st.terminals.links.get_view(key.clone()) is .Some(id) {
+                let id: str = id.to_owned()
+                on_holder_bytes(mut st, id, bytes)
+            } else {
+                on_closing_bytes(mut st, key, bytes)
+            }
+        },
+        .Exited { .. } => {
+            st.terminals.closing.remove(key.clone())
+            st.cancel_timer("terminals", "kill:$key")
+            if st.terminals.links.remove(key.clone()) is .Some(id) {
+                holder_lost(mut st, id)
+            }
+        },
+    }
+}
+
+// ── Spawning ─────────────────────────────────────────────────────────
+
+priv fn spawn_from_client(mut st: ouid.State, options: std.json.Value) -> std.json.Value needs { ouid.Os } {
+    let placement = ouid.field_str(options, "sandbox") ?? "none"
+    if placement != "none" {
+        return failure("The $placement sandbox is not available")
+    }
+    match spawn(mut st, options, std.json.Value.Null, .None, "") {
+        .Ok(id) => {
+            let o = std.json.object()
+            o.push("success", ouid.flag(true))
+            o.push("ptyId", ouid.text(id))
+            o.finish()
+        },
+        .Err(message) => failure(message),
+    }
+}
+
+priv fn failure(message: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("success", ouid.flag(false))
+    o.push("error", ouid.text(message))
+    o.finish()
+}
+
+pub fn generate_id(prefix: str) -> str needs { ouid.Os } {
+    let ms = std.sys.Clock.wall().ns / 1000000
+    let raw = std.sys.Random.bytes(4) ?? []
+    let tail: str = ""
+    std.enc.push_hex_in(mut tail, raw, raw.len(), std.enc.Case.Lower)
+    "$prefix-$ms-$tail"
+}
+
+priv fn random_hex(n: u64) -> str needs { ouid.Os } {
+    let raw = std.sys.Random.bytes(n) ?? []
+    let out: str = ""
+    std.enc.push_hex_in(mut out, raw, raw.len(), std.enc.Case.Lower)
+    out
+}
+
+/// The holder beside ouid's executable is signed as ouid, so its terminals share ouid's privacy
+/// grants; otherwise the one in the resources ouid was given, or found beside it.
+pub fn holder_binary(st: ouid.State) -> str needs { ouid.Os } {
+    let exe = match std.os.argv0_bytes() {
+        .Some(b) => std.text.from_utf8_lossy(b.view_of()),
+        .None => "",
+    }
+    let dir = std.path.parent(exe) ?? "."
+    let candidates: Vec<str> = [std.path.join(dir, "ouijit-holder")]
+    if st.paths.resources.len() > 0 {
+        candidates.push(std.path.join(st.paths.resources, "bin/ouijit-holder"))
+    }
+    candidates.push(std.path.join(dir, "bin/ouijit-holder"))
+    candidates.push(std.path.join(dir, "../resources/bin/ouijit-holder"))
+    for c in candidates {
+        if std.sys.Fs.exists(c) ?? false {
+            return std.path.normalize(c)
+        }
+    }
+    "ouijit-holder"
+}
+
+priv fn socket_dir(st: ouid.State) -> str {
+    std.path.parent(st.paths.socket) ?? st.paths.socket
+}
+
+priv fn last8(id: str) -> str {
+    if id.len() <= 8 { id.clone() } else { id[id.len() - 8..].clone() }
+}
+
+/// Starts a terminal under a new holder. `command` replaces the one asked for, as recovery's
+/// resume command does; `preface` is shown before the program's own output.
+pub fn spawn(mut st: ouid.State, options: std.json.Value, sandbox: std.json.Value, command: Option<str>, preface: str) -> Result<str, str> needs { ouid.Os } {
+    let cwd = ouid.field_str(options, "cwd") ?? ""
+    if cwd.starts_with("ssh://") {
+        return .Err("Not connected to the machine $cwd is on")
+    }
+    let id = match ouid.field_str(options, "ptyId") {
+        .Some(given) if given.len() > 0 => given,
+        _ => generate_id("pty"),
+    }
+    let env = host_env()
+    env.set("TERM", "xterm-256color")
+    add_terminal_locale(mut env)
+    if ouid.field(options, "env") is std.json.Value.Object { keys, values } {
+        for i in 0..keys.len() {
+            if values[i].as_str() is .Some(v) {
+                env.set(keys[i], v)
+            }
+        }
+    }
+    let token = st.tokens.issue_host(id)
+    let resume_token = random_hex(16)
+    add_session_env(st, mut env, id, token)
+    env.set("OSC7577_TOKEN", resume_token)
+    let cmd: str = match command {
+        .Some(c) => c.clone(),
+        .None => ouid.field_str(options, "command") ?? "",
+    }
+    let launch = launch_for(default_shell(), cmd, shell_integration_dir(), mut env)
+    let cols = match ouid.field_u64(options, "cols") { .Some(n) if n > 0 => n, _ => 80 }
+    let rows = match ouid.field_u64(options, "rows") { .Some(n) if n > 0 => n, _ => 24 }
+    let socket = std.path.join(socket_dir(st), "${random_hex(6)}-${last8(id)}.sock")
+    let started: Result<(i32, Attached), str> = try {
+        .Ok(spawn_and_attach(holder_binary(st), socket, cols, rows, cwd, launch.file, launch.args, env.entries())?)
+    } catch {
+        HolderError { message } => Result<(i32, Attached), str>.Err(message),
+    }
+    let (pid, attached) = match started {
+        .Ok(pair) => pair,
+        .Err(message) => {
+            st.tokens.revoke(id)
+            st.warn("spawn failed", ouid.object1("error", ouid.text(message)))
+            return .Err(message)
+        },
+    }
+    let label = match ouid.field_str(options, "label") {
+        .Some(l) if l.len() > 0 => l,
+        _ => if cmd.len() > 0 { cmd.clone() } else { "Shell" },
+    }
+    let record = Record {
+        pty_id: id.clone(),
+        options: without_keys(options, ["ptyId", "sandbox"]),
+        sandbox: sandbox.clone(),
+        label,
+        command: cmd,
+        holder_socket: socket,
+        token,
+        scope: "host",
+        resume_token,
+        cols,
+        rows,
+        created_at: std.time.format_rfc3339(std.sys.Clock.wall()),
+    }
+    save_record(st, record)
+    manage(mut st, move record, move attached, pid, preface)
+    let meta = std.json.object()
+    meta.push("ptyId", ouid.text(id))
+    meta.push("cwd", ouid.text(cwd))
+    st.info("spawned", meta.finish())
+    .Ok(id)
+}
+
+priv fn without_keys(v: std.json.Value, drop: Vec<str>) -> std.json.Value {
+    let o = std.json.object()
+    if v is std.json.Value.Object { keys, values } {
+        for i in 0..keys.len() {
+            if !drop.contains(keys[i]) {
+                o.push(keys[i], values[i].clone())
+            }
+        }
+    }
+    o.finish()
+}
+
+/// Files the holder's socket with the loop and keeps the terminal live.
+priv fn manage(mut st: ouid.State, move record: Record, move attached: Attached, pid: i32, preface: str) needs { ouid.Os } {
+    let id = record.pty_id.clone()
+    let link = "holder-${st.terminals.next_link}"
+    st.terminals.next_link += 1
+    let child_id = st.next_child
+    st.next_child += 1
+    st.children.insert(child_id, ouid.Child {
+        owner: "terminals",
+        key: link.clone(),
+        pid,
+        stdin: -1,
+        stdout: attached.fd,
+        stderr: -1,
+        pending_in: std.bytes.Bytes.new(),
+        end_input: false,
+    })
+    st.child_fds.insert(attached.fd, child_id)
+    st.fds_to_watch.push(attached.fd)
+    st.terminals.links.insert(link.clone(), id.clone())
+    st.terminals.ending.remove(id.clone())
+    st.terminals.lost.remove(id.clone())
+    if record.task_id() is .Some(n) {
+        ouid.follows.terminal_task(mut st, id, record.project_path(), n.to_i64())
+    }
+    let p = Pty {
+        record,
+        fd: attached.fd,
+        link,
+        pid: attached.welcome.pid,
+        inbox: std.bytes.Bytes.new(),
+        partial: [],
+        output: "",
+        alt_screen: false,
+        last_cols: attached.welcome.cols,
+        last_rows: attached.welcome.rows,
+        screen_due: false,
+    }
+    st.terminals.ptys.insert(id.clone(), move p)
+    if preface.len() > 0 {
+        keep(mut st, id, preface)
+    }
+    on_holder_bytes(mut st, id, frame_bytes(OUTPUT, attached.tail))
+    if attached.rest.len() > 0 {
+        on_holder_bytes(mut st, id, attached.rest)
+    }
+}
+
+// ── Output ───────────────────────────────────────────────────────────
+
+priv fn on_holder_bytes(mut st: ouid.State, id: str, bytes: [u8]) needs { ouid.Os } {
+    let .Some(p) = st.terminals.ptys.remove(id.clone()) else { return }
+    p.inbox.push_bytes(bytes)
+    let frames = take_frames(mut p.inbox)
+    let raw = std.bytes.Bytes.new()
+    raw.push_bytes(p.partial)
+    let exit: Option<i64> = .None
+    for f in frames {
+        if f.kind == OUTPUT {
+            raw.push_bytes(f.payload)
+        } else if f.kind == EXITED {
+            exit = .Some(exit_status_of(f.payload))
+        }
+    }
+    let whole = std.bytes.utf8_safe_prefix_len(raw.view_of(), raw.len())
+    let text = std.text.from_utf8_lossy(raw.view_of()[0..whole])
+    p.partial = raw.view_of()[whole..raw.len()].to_vec()
+    st.terminals.ptys.insert(id.clone(), move p)
+    if text.len() > 0 {
+        output(mut st, id, text)
+    }
+    if exit is .Some(status) {
+        ended(mut st, id, status)
+    }
+}
+
+priv fn output(mut st: ouid.State, id: str, text: str) needs { ouid.Os } {
+    keep(mut st, id, text)
+    st.push("pty:data:$id", [ouid.text(text)])
+}
+
+priv fn keep(mut st: ouid.State, id: str, text: str) needs { ouid.Os } {
+    let .Some(p) = st.terminals.ptys.remove(id.clone()) else { return }
+    track_alt_screen(mut p, text)
+    p.output.push(text)
+    if p.output.len() > MAX_BUFFER {
+        let cut = p.output.len() - MAX_BUFFER
+        let at = loop (i: u64 = cut) {
+            if p.output.is_char_boundary(i) {
+                break i
+            }
+            continue(i + 1)
+        }
+        p.output = p.output[at..].clone()
+    }
+    let schedule = !p.screen_due
+    p.screen_due = true
+    st.terminals.ptys.insert(id.clone(), move p)
+    if schedule {
+        st.after(SCREEN_SAVE_MS, "terminals", "screen:$id")
+    }
+}
+
+priv fn last_index(s: str, needle: str) -> i64 {
+    loop (at: u64 = 0, found: i64 = -1) {
+        let next = try { s.find_from(needle, at)? } catch { NotFound { .. } => break found }
+        continue(next + 1, next.to_i64())
+    }
+}
+
+priv fn track_alt_screen(mut p: Pty, text: str) {
+    let on = std.num.max(last_index(text, "\u{1b}[?1049h"), last_index(text, "\u{1b}[?47h"))
+    let off = std.num.max(last_index(text, "\u{1b}[?1049l"), last_index(text, "\u{1b}[?47l"))
+    if on > off {
+        p.alt_screen = true
+    } else if off > on {
+        p.alt_screen = false
+    }
+}
+
+priv fn save_screen_now(mut st: ouid.State, id: str) needs { ouid.Os } {
+    let .Some(p) = st.terminals.ptys.remove(id.clone()) else { return }
+    p.screen_due = false
+    save_screen(st, id, p.output)
+    st.terminals.ptys.insert(id.clone(), move p)
+}
+
+// ── Ending ───────────────────────────────────────────────────────────
+
+/// Hands the holder's socket over to `closing`, where it is talked to until the holder ends.
+priv fn let_go(mut st: ouid.State, p: Pty) needs { ouid.Os } {
+    ouid.follows.terminal_gone(mut st, p.record.pty_id)
+    ouid.window.drop_asks_from(mut st, p.record.pty_id)
+    st.terminals.links.remove(p.link.clone())
+    st.terminals.closing.insert(p.link.clone(), Closing { fd: p.fd, inbox: std.bytes.Bytes.new() })
+    st.cancel_timer("terminals", "screen:${p.record.pty_id}")
+}
+
+priv fn on_closing_bytes(mut st: ouid.State, key: str, bytes: [u8]) needs { ouid.Os } {
+    let .Some(c) = st.terminals.closing.remove(key.clone()) else { return }
+    c.inbox.push_bytes(bytes)
+    for f in take_frames(mut c.inbox) {
+        if f.kind == EXITED {
+            let _ = write_all(c.fd, frame_bytes(RELEASE, []))
+        }
+    }
+    st.terminals.closing.insert(key.clone(), move c)
+}
+
+/// Its program exited. The record stays a while, so one that ended as the machine went down is
+/// started again by the next ouid.
+priv fn ended(mut st: ouid.State, id: str, status: i64) needs { ouid.Os } {
+    let .Some(p) = st.terminals.ptys.remove(id.clone()) else { return }
+    if p.partial.len() > 0 {
+        st.push("pty:data:$id", [ouid.text(std.text.from_utf8_lossy(p.partial))])
+    }
+    st.push("pty:exit:$id", [ouid.int(status)])
+    let _ = write_all(p.fd, frame_bytes(RELEASE, []))
+    let_go(mut st, p)
+    st.tokens.revoke(id)
+    st.terminals.ending.insert(id.clone(), p.record.clone())
+    st.after(DOWN_GRACE_MS, "terminals", "forget:$id")
+    st.info("exited", ouid.object1("ptyId", ouid.text(id)))
+}
+
+/// Its holder went away with the program still running, as a crash does: it starts again where it was.
+priv fn holder_lost(mut st: ouid.State, id: str) needs { ouid.Os } {
+    let .Some(p) = st.terminals.ptys.remove(id.clone()) else { return }
+    st.cancel_timer("terminals", "screen:$id")
+    save_screen(st, id, p.output)
+    st.tokens.revoke(id)
+    st.warn("holder lost", ouid.object1("ptyId", ouid.text(id)))
+    if st.stopping {
+        return
+    }
+    st.terminals.lost.insert(id.clone(), p.record.clone())
+    st.after(LOST_DELAY_MS, "terminals", "restart:$id")
+}
+
+/// Ends a terminal: its whole process group, so what the shell started goes with it, and after a
+/// grace period by force.
+pub fn kill(mut st: ouid.State, id: str) needs { ouid.Os } {
+    let .Some(p) = st.terminals.ptys.remove(id.clone()) else { return }
+    st.info("killing", ouid.object1("ptyId", ouid.text(id)))
+    let _ = write_all(p.fd, signal_frame(SIGHUP))
+    let link = p.link.clone()
+    let_go(mut st, p)
+    st.after(SIGKILL_GRACE_MS, "terminals", "kill:$link")
+    forget_terminal(st, id)
+    st.tokens.revoke(id)
+    st.push("pty:exit:$id", [ouid.number(129), ouid.object1("killed", ouid.flag(true))])
+}
+
+/// Ends every terminal at once, holders included.
+pub fn end_all(mut st: ouid.State) needs { ouid.Os } {
+    let ending: Vec<str> = []
+    for id in st.terminals.ending.keys_view() {
+        ending.push(id.clone())
+    }
+    for id in ending {
+        forget_terminal(st, id)
+    }
+    st.terminals.ending = Map.new()
+    let ids: Vec<str> = []
+    for id in st.terminals.ptys.keys_view() {
+        ids.push(id.clone())
+    }
+    for id in ids {
+        let .Some(p) = st.terminals.ptys.remove(id.clone()) else { continue }
+        let _ = write_all(p.fd, signal_frame(SIGKILL))
+        let _ = write_all(p.fd, frame_bytes(RELEASE, []))
+        st.terminals.links.remove(p.link.clone())
+        ouid.follows.terminal_gone(mut st, id)
+        ouid.window.drop_asks_from(mut st, id)
+        forget_terminal(st, id)
+        st.push("pty:exit:$id", [ouid.number(137), ouid.object1("killed", ouid.flag(true))])
+    }
+}
+
+/// ouid is going away and coming back: every holder is let go with its program running.
+priv fn detach_all(mut st: ouid.State) needs { ouid.Os } {
+    for p in st.terminals.ptys.values_view() {
+        save_screen(st, p.record.pty_id, p.output)
+    }
+}
+
+/// Ends the terminals of every project no longer on the board.
+pub fn end_project_sessions_where_gone(mut st: ouid.State) needs { ouid.Os } {
+    let gone: Vec<str> = []
+    for p in st.terminals.ptys.values_view() {
+        let project = p.record.project_path()
+        let registered = try { ouid.db.projects.by_path(st.db, project)?.is_some() } catch { ouid.db.DbError { .. } => true }
+        if !registered {
+            gone.push(p.record.pty_id.clone())
+        }
+    }
+    for id in gone {
+        kill(mut st, id)
+    }
+}
+
+/// Ends the terminals in `project`, as removing it does.
+pub fn end_project(mut st: ouid.State, project: str) needs { ouid.Os } {
+    let ids: Vec<str> = []
+    for p in st.terminals.ptys.values_view() {
+        if p.record.project_path() == project {
+            ids.push(p.record.pty_id.clone())
+        }
+    }
+    for id in ids {
+        kill(mut st, id)
+    }
+}
+
+// ── Input and queries ────────────────────────────────────────────────
+
+pub fn write_to(mut st: ouid.State, id: str, data: [u8]) needs { ouid.Os } {
+    if st.terminals.ptys.get_view(id.clone()) is .Some(p) {
+        let _ = write_all(p.fd, input_frames(data))
+    }
+}
+
+priv fn resize(mut st: ouid.State, id: str, cols: u64, rows: u64) needs { ouid.Os } {
+    let .Some(p) = st.terminals.ptys.remove(id.clone()) else { return }
+    let _ = write_all(p.fd, resize_frame(cols, rows))
+    p.last_cols = cols
+    p.last_rows = rows
+    p.record.cols = cols
+    p.record.rows = rows
+    st.terminals.ptys.insert(id.clone(), move p)
+}
+
+priv fn set_label(mut st: ouid.State, id: str, label: str) needs { ouid.Os } {
+    let .Some(p) = st.terminals.ptys.remove(id.clone()) else { return }
+    p.record.label = label.clone()
+    save_record(st, p.record)
+    st.terminals.ptys.insert(id.clone(), move p)
+}
+
+pub fn is_active(st: ouid.State, id: str) -> bool {
+    st.terminals.ptys.contains(id.clone())
+}
+
+pub fn active_session(p: Pty) -> std.json.Value {
+    let r = p.record
+    let o = std.json.object()
+    o.push("ptyId", ouid.text(r.pty_id))
+    o.push("projectPath", ouid.text(r.project_path()))
+    o.push("command", ouid.text(r.command))
+    o.push("label", ouid.text(r.label))
+    for key in ["taskId", "worktreePath", "isRunner", "parentPtyId", "askId"] {
+        let v = ouid.field(r.options, key)
+        if !v.is_null() {
+            o.push(key, v)
+        } else if key == "isRunner" {
+            o.push(key, ouid.flag(false))
+        }
+    }
+    if !r.sandbox.is_null() {
+        o.push("sandbox", r.sandbox.clone())
+    }
+    o.finish()
+}
+
+pub fn active_sessions(st: ouid.State) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for p in st.terminals.ptys.values_view() {
+        out.push(active_session(p))
+    }
+    out
+}
+
+priv fn reconnect(st: ouid.State, id: str) -> std.json.Value {
+    let o = std.json.object()
+    let .Some(p) = st.terminals.ptys.get_view(id.clone()) else {
+        o.push("success", ouid.flag(false))
+        o.push("error", ouid.text("PTY $id not found"))
+        return o.finish()
+    }
+    o.push("success", ouid.flag(true))
+    o.push("bufferedOutput", ouid.text(p.output))
+    o.push("isAltScreen", ouid.flag(p.alt_screen))
+    o.push("lastCols", ouid.number(p.last_cols))
+    o.push("lastRows", ouid.number(p.last_rows))
+    o.finish()
+}
+
+pub fn session_of(st: ouid.State, id: str) -> Option<ouid.sessions.Session> {
+    let .Some(p) = st.terminals.ptys.get_view(id.clone()) else { return .None }
+    .Some(session(p))
+}
+
+pub fn sessions(st: ouid.State) -> Vec<ouid.sessions.Session> {
+    let out: Vec<ouid.sessions.Session> = []
+    for p in st.terminals.ptys.values_view() {
+        out.push(session(p))
+    }
+    out
+}
+
+priv fn session(p: Pty) -> ouid.sessions.Session {
+    let r = p.record
+    let runner = r.is_runner()
+    ouid.sessions.Session {
+        id: r.pty_id.clone(),
+        kind: "terminal",
+        project_path: r.project_path(),
+        worktree_path: r.option_str("worktreePath") ?? "",
+        task_id: r.task_id(),
+        sandbox: r.sandbox.clone(),
+        parent: if runner { r.option_str("parentPtyId") ?? "" } else { "" },
+        runner,
+        label: r.label.clone(),
+        command: r.command.clone(),
+        agent_status: std.json.Value.Null,
+    }
+}
+
+// ── Recovery ─────────────────────────────────────────────────────────
+
+/// Reattaches to every terminal a previous ouid left running; answers the records whose holder is gone.
+priv fn reattach_all(mut st: ouid.State) -> Vec<Record> needs { ouid.Os } {
+    let lost: Vec<Record> = []
+    for r in load_records(st) {
+        if st.terminals.ptys.contains(r.pty_id.clone()) {
+            continue
+        }
+        let tried: Option<Attached> = try { .Some(attach(r.holder_socket)?) } catch {
+            HolderError { .. } => .None,
+            std.sys.IoError { .. } => .None,
+        }
+        let .Some(a) = tried else {
+            lost.push(r.clone())
+            continue
+        }
+        st.tokens.register(r.token, r.pty_id, r.scope == "host")
+        let id = r.pty_id.clone()
+        let exited = a.welcome.exited
+        manage(mut st, r.clone(), move a, NOT_OUR_CHILD, "")
+        if !exited {
+            if st.terminals.ptys.get_view(id.clone()) is .Some(p) {
+                // A full-screen program repaints on a size change, so its screen is whole again.
+                let _ = write_all(p.fd, resize_frame(p.last_cols, std.num.max(1u64, p.last_rows - 1)))
+            }
+            st.after(50, "terminals", "unshrink:$id")
+        }
+        st.info("reattached", ouid.object1("ptyId", ouid.text(id)))
+    }
+    lost
+}
+
+priv fn is_dir(path: str) -> bool needs { ouid.Os } {
+    if path.len() == 0 {
+        return false
+    }
+    let s = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))? } catch { std.sys.IoError { .. } => return false }
+    s.kind is .Dir
+}
+
+/// Starts a terminal again where it was, with its old screen above a divider.
+pub fn restart_terminal(mut st: ouid.State, r: Record) -> bool needs { ouid.Os } {
+    let id = r.pty_id.clone()
+    let project = r.project_path()
+    let why: str = if r.is_runner() || ouid.field_str(r.options, "askId").is_some() {
+        "a runner"
+    } else if !is_dir(project) || !is_dir(r.cwd()) {
+        "its folder is gone"
+    } else if !(try { ouid.db.projects.by_path(st.db, project)?.is_some() } catch { ouid.db.DbError { .. } => true }) {
+        "its project is gone"
+    } else if r.task_id() is .Some(n) && task_done(st, project, n) {
+        "its task is done"
+    } else {
+        ""
+    }
+    if why.len() > 0 {
+        st.info("not restarting a terminal", ouid.object1("why", ouid.text(why)))
+        forget_terminal(st, id)
+        return false
+    }
+    let screen = load_screen(st, id)
+    let preface = if screen.len() > 0 { "$screen\u{1b}[?1049l\u{1b}[0m$DIVIDER" } else { "" }
+    let options = r.options.clone()
+    let with_id = std.json.object()
+    with_id.push("ptyId", ouid.text(id))
+    if options is std.json.Value.Object { keys, values } {
+        for i in 0..keys.len() {
+            with_id.push(keys[i], values[i].clone())
+        }
+    }
+    match spawn(mut st, with_id.finish(), r.sandbox, .Some(""), preface) {
+        .Ok(_) => {
+            st.info("restarted a terminal", ouid.object1("ptyId", ouid.text(id)))
+            st.push("pty:restarted", [ouid.text(id)])
+            true
+        },
+        .Err(message) => {
+            st.warn("terminal not restarted", ouid.object1("error", ouid.text(message)))
+            forget_terminal(st, id)
+            false
+        },
+    }
+}
+
+priv fn task_done(st: ouid.State, project: str, n: u64) -> bool needs { ouid.Os } {
+    let row = try { ouid.db.tasks.by_number(st.db, project, n.to_i64())? } catch { ouid.db.DbError { .. } => return false }
+    match row {
+        .Some(t) => t.status == "done",
+        .None => true,
+    }
+}

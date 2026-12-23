@@ -1,0 +1,52 @@
+namespace ouid.hooks
+
+// `POST /hook`, where the wrappers' `ouijit-hook` reports an agent's status, as `src/hookServer.ts`
+// answers it: bodiless statuses, a token every time, and only for the caller's own live terminal.
+// An unknown action is a no-op, so an older hook script never fails against a newer server.
+
+priv const MAX_HOOK_BODY: u64 = 4096
+
+pub fn agent_hook(mut st: ouid.State, req: ouid.Request) -> u16 needs { ouid.Os } {
+    let token = ouid.bearer(ouid.header(req.headers, "authorization"))
+    let .Some(auth) = st.tokens.verify(token) else { return 401 }
+    let raw = req.body.as_str() ?? ""
+    if raw.len() > MAX_HOOK_BODY {
+        return 400
+    }
+    let body = try { std.json.Value.parse(raw)? } catch { std.json.Bad { .. } => { return 400 } }
+    if !body.is_object() {
+        return 400
+    }
+    let .Some(action) = ouid.field_str(body, "action") else { return 200 }
+    if action != "status" {
+        return 200
+    }
+    let .Some(pty_id) = ouid.field_str(body, "ptyId") else { return 400 }
+    if pty_id != auth.session {
+        return 403
+    }
+    let status = ouid.field_str(body, "status") ?? ""
+    if status != "thinking" && status != "ready" {
+        return 200
+    }
+    if !(session(st, pty_id) is .Some(s) && s.kind == .Terminal) {
+        return 200
+    }
+    let count = if st.hooks.agent_statuses.get_view(pty_id) is .Some(e) { e.1 } else { 0 }
+    st.hooks.agent_statuses.insert(pty_id.clone(), (status.clone(), if status == "thinking" { count + 1 } else { count }))
+    st.push("agent-hook-status", [ouid.text(pty_id), ouid.text(status)])
+    200
+}
+
+pub fn hook_status(st: ouid.State, pty_id: str) -> std.json.Value {
+    let .Some(e) = st.hooks.agent_statuses.get_view(pty_id) else { return std.json.Value.Null }
+    let o = std.json.object()
+    o.push("status", ouid.text(e.0))
+    o.push("thinkingCount", ouid.number(e.1))
+    o.finish()
+}
+
+/// A terminal that ended takes its reported status with it.
+pub fn clear_agent_status(mut st: ouid.State, pty_id: str) {
+    let _ = st.hooks.agent_statuses.remove(pty_id.clone())
+}

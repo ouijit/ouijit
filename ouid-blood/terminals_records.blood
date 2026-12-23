@@ -1,0 +1,193 @@
+namespace ouid.terminals
+
+// What ouid keeps on disk for each terminal, as `src/ouid/terminalRecords.ts` writes it, so either
+// server can reattach to a holder the other started, or start its terminal again after a reboot.
+
+/// A saved screen is what a fresh shell is shown under after a reboot, not a log.
+priv const SCREEN_BYTES: u64 = 262144
+
+pub struct Record {
+    pub pty_id: str,
+    pub options: std.json.Value,
+    pub sandbox: std.json.Value,
+    pub label: str,
+    pub command: str,
+    pub holder_socket: str,
+    pub token: str,
+    pub scope: str,
+    pub resume_token: str,
+    pub cols: u64,
+    pub rows: u64,
+    pub created_at: str,
+}
+
+pub fn Record.to_json(r: Record) -> std.json.Value {
+    let o = std.json.object()
+    o.push("ptyId", ouid.text(r.pty_id))
+    o.push("options", r.options.clone())
+    o.push("sandbox", r.sandbox.clone())
+    o.push("label", ouid.text(r.label))
+    o.push("command", ouid.text(r.command))
+    o.push("holderSocket", ouid.text(r.holder_socket))
+    o.push("token", ouid.text(r.token))
+    o.push("scope", ouid.text(r.scope))
+    o.push("resumeToken", ouid.text(r.resume_token))
+    o.push("cols", ouid.number(r.cols))
+    o.push("rows", ouid.number(r.rows))
+    o.push("createdAt", ouid.text(r.created_at))
+    o.finish()
+}
+
+pub fn Record.from_json(v: std.json.Value) -> Option<Record> {
+    let .Some(pty_id) = ouid.field_str(v, "ptyId") else { return .None }
+    let options = ouid.field(v, "options")
+    if !options.is_object() {
+        return .None
+    }
+    .Some(Record {
+        pty_id,
+        options,
+        sandbox: ouid.field(v, "sandbox"),
+        label: ouid.field_str(v, "label") ?? "",
+        command: ouid.field_str(v, "command") ?? "",
+        holder_socket: ouid.field_str(v, "holderSocket") ?? "",
+        token: ouid.field_str(v, "token") ?? "",
+        scope: ouid.field_str(v, "scope") ?? "host",
+        resume_token: ouid.field_str(v, "resumeToken") ?? "",
+        cols: ouid.field_u64(v, "cols") ?? 80,
+        rows: ouid.field_u64(v, "rows") ?? 24,
+        created_at: ouid.field_str(v, "createdAt") ?? "",
+    })
+}
+
+pub fn Record.option_str(r: Record, key: str) -> Option<str> {
+    ouid.field_str(r.options, key)
+}
+
+pub fn Record.cwd(r: Record) -> str {
+    r.option_str("cwd") ?? ""
+}
+
+/// The project a terminal belongs to: its cwd when none was named.
+pub fn Record.project_path(r: Record) -> str {
+    match r.option_str("projectPath") {
+        .Some(p) if p.len() > 0 => p,
+        _ => r.cwd(),
+    }
+}
+
+pub fn Record.task_id(r: Record) -> Option<u64> {
+    ouid.field_u64(r.options, "taskId")
+}
+
+pub fn Record.is_runner(r: Record) -> bool {
+    ouid.field_bool(r.options, "isRunner") ?? false
+}
+
+pub fn records_dir(st: ouid.State) -> str needs { ouid.Os } {
+    ouid.private_dir(std.path.join(st.paths.ouid_dir, "terminals"))
+}
+
+priv fn safe_id(id: str) -> bool {
+    if id.len() == 0 {
+        return false
+    }
+    for i in 0..id.len() {
+        let c = id.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-'
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+priv fn record_file(st: ouid.State, id: str, ext: str) -> Option<str> needs { ouid.Os } {
+    if !safe_id(id) {
+        return .None
+    }
+    .Some(std.path.join(records_dir(st), "$id.$ext"))
+}
+
+priv fn write_private(target: str, bytes: [u8]) needs { ouid.Os } {
+    let tmp = "$target.tmp"
+    std.sys.Fs.write(tmp, bytes.to_vec()) ?? ()
+    let _ = ouid.chmod(tmp, 0o600)
+    std.sys.Fs.rename(tmp, target) ?? ()
+}
+
+pub fn save_record(st: ouid.State, r: Record) needs { ouid.Os } {
+    let .Some(f) = record_file(st, r.pty_id, "json") else { return }
+    write_private(f, std.bytes.of_str(r.to_json().encode()))
+}
+
+pub fn load_records(st: ouid.State) -> Vec<Record> needs { ouid.Os } {
+    let dir = records_dir(st)
+    let found: Vec<Record> = []
+    let entries = std.sys.Fs.list(dir) ?? []
+    for e in entries {
+        if !e.name.ends_with(".json") {
+            continue
+        }
+        let text = std.sys.Fs.read_text(std.path.join(dir, e.name)) ?? ""
+        let v = std.json.Value.parse(text) ?? std.json.Value.Null
+        if Record.from_json(v) is .Some(r) {
+            found.push(r)
+        }
+    }
+    found
+}
+
+pub fn save_screen(st: ouid.State, id: str, output: str) needs { ouid.Os } {
+    let .Some(f) = record_file(st, id, "screen") else { return }
+    let bytes = std.bytes.of_str(output)
+    let from = if bytes.len() > SCREEN_BYTES { bytes.len() - SCREEN_BYTES } else { 0 }
+    write_private(f, bytes[from..bytes.len()])
+}
+
+/// A cut at the front can split a character; the replacement character it decodes to is harmless.
+pub fn load_screen(st: ouid.State, id: str) -> str needs { ouid.Os } {
+    let .Some(f) = record_file(st, id, "screen") else { return "" }
+    let bytes = std.sys.Fs.read(f) ?? []
+    std.text.from_utf8_lossy(bytes)
+}
+
+pub fn forget_terminal(st: ouid.State, id: str) needs { ouid.Os } {
+    for ext in ["json", "screen"] {
+        if record_file(st, id, ext) is .Some(f) {
+            std.sys.Fs.remove(f) ?? ()
+        }
+    }
+}
+
+test "a record reads back as it was written, and one with no options is not a record" {
+    let o = std.json.object()
+    o.push("cwd", ouid.text("/p/w"))
+    o.push("projectPath", ouid.text("/p"))
+    o.push("taskId", ouid.number(4))
+    let r = Record {
+        pty_id: "pty-1",
+        options: o.finish(),
+        sandbox: std.json.Value.Null,
+        label: "dev",
+        command: "",
+        holder_socket: "/s/abc-pty-1.sock",
+        token: "t",
+        scope: "host",
+        resume_token: "r",
+        cols: 120,
+        rows: 30,
+        created_at: "2026-01-01T00:00:00Z",
+    }
+    let back = Record.from_json(std.json.Value.parse(r.to_json().encode()) ?? std.json.Value.Null)
+    let .Some(b) = back else { assert false; return }
+    assert b.pty_id == "pty-1"
+    assert b.project_path() == "/p"
+    assert b.cwd() == "/p/w"
+    assert b.task_id() == .Some(4)
+    assert b.cols == 120
+    assert b.holder_socket == "/s/abc-pty-1.sock"
+    assert Record.from_json(std.json.Value.parse("{\"ptyId\":\"x\"}") ?? std.json.Value.Null).is_none()
+    assert safe_id("pty-abc_1.2")
+    assert !safe_id("../x")
+}

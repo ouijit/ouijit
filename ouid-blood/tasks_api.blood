@@ -185,12 +185,7 @@ pub fn push_cli_move(mut o: std.json.ObjectBuilder, st: ouid.State, c: Caller, h
 
 /// Every change through the API tells the window what changed.
 pub fn push_cli_change(mut st: ouid.State, req: ouid.Request) needs { ouid.Os } {
-    let o = std.json.object()
-    o.push("project", ouid.text(req.query_value("project") ?? ""))
-    o.push("action", ouid.text("${req.method} /api/${std.text.join(req.segments, "/")}"))
-    o.push("resource", ouid.text(if req.segments.len() > 0 { req.segments[0].clone() } else { "" }))
-    o.push("ts", ouid.number(std.sys.Clock.wall().ns.to_u64() / 1000000))
-    st.push("cli-change", [o.finish()])
+    ouid.hooks.changed(mut st, req)
 }
 
 /// A task started from the API needs its terminal and start hook, which the window opens.
@@ -275,7 +270,7 @@ pub fn serve(mut st: ouid.State, req: ouid.Request, c: Caller) -> std.json.Value
     if route == "POST tasks/:number/start" {
         let n = task_number(req)?
         let h = parse_hook_control(req.body)?
-        let result = begin_task(mut st, project, n, opt_text(req.body, "branchName"))
+        let result = begin_task(mut st, project, n, opt_text(req.body, "branchName"), req.auth.session)
         push_cli_change(mut st, req)
         push_started(mut st, req, c, h, project, result)
         return result
@@ -359,7 +354,7 @@ priv fn patch_status(mut st: ouid.State, req: ouid.Request, c: Caller, project: 
     let before = row(st, project, n)
     let prev: str = if before is .Some(t) { t.status.clone() } else { "" }
     let closing: Vec<str> = if status == "done" && prev != "done" { chats_on_task(st, project, n) } else { [] }
-    let result = set_status(mut st, project, n, status)
+    let result = set_status(mut st, project, n, status, req.auth.session)
     if closing.len() > 0 && succeeded(result) {
         result = with_field(result, "endedChats", ouid.texts(closing))
     }
@@ -437,8 +432,29 @@ pub fn http_tasks(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs
         if req.route == "tasks/start" || req.route == "tasks/:number/start" {
             ouid.follows.set_going(mut st, req, v)
         }
+        record_run(st, req, v)
         ouid.data(v)
     } catch {
         ApiError { status, message } => ouid.http_error(status, message),
+    }
+}
+
+/// A task an automation's run creates or starts is marked with that run.
+fn record_run(st: ouid.State, req: ouid.Request, result: std.json.Value) needs { ouid.Os } {
+    let route = "${req.method} ${req.route}"
+    let creating = route == "POST tasks" || route == "POST tasks/start"
+    let starting = route == "POST tasks/start" || route == "POST tasks/:number/start"
+    if !creating && !starting {
+        return
+    }
+    if ouid.field_bool(result, "success") != .Some(true) {
+        return
+    }
+    let .Some(n) = ouid.field_u64(ouid.field(result, "task"), "taskNumber") else { return }
+    let .Some(run) = ouid.automations.run_of_caller(st, req.auth.session) else { return }
+    let project = req.query_value("project") ?? ""
+    let _ = try {
+        if creating { ouid.db.tasks.set_run(st.db, project, n.to_i64(), "created", run)? }
+        if starting { ouid.db.tasks.set_run(st.db, project, n.to_i64(), "started", run)? }
     }
 }

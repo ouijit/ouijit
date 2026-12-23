@@ -181,24 +181,34 @@ pub fn holds_restart(st: ouid.State) -> bool {
 
 // ── Lookups other slices make ───────────────────────────────────────
 
-/// A live chat's place, for the API's sandbox checks.
-pub fn session_of(st: ouid.State, id: str) -> Option<ouid.tasks.Session> {
+/// A live chat as a card's session.
+pub fn session_of(st: ouid.State, id: str) -> Option<ouid.sessions.Session> {
     let .Some(s) = st.chats.sessions.get_view(id.clone()) else { return .None }
-    let sandbox: Option<ouid.tasks.Sandbox> = if s.sandbox.is_object() {
-        .Some(ouid.tasks.Sandbox {
-            provider: str_of(s.sandbox, "provider"),
-            settings: ouid.field_str(s.sandbox, "settings") ?? s.project_path.clone(),
-        })
-    } else {
-        .None
+    .Some(as_session(s.info))
+}
+
+pub fn sessions(st: ouid.State) -> Vec<ouid.sessions.Session> {
+    let out: Vec<ouid.sessions.Session> = []
+    for info in live_infos(st) {
+        out.push(as_session(info))
     }
-    .Some(ouid.tasks.Session {
-        project_path: s.project_path.clone(),
-        task_id: s.task_id,
-        worktree_path: s.worktree_path.clone(),
-        sandbox,
-        caller_terminal: id.clone(),
-    })
+    out
+}
+
+priv fn as_session(info: std.json.Value) -> ouid.sessions.Session {
+    ouid.sessions.Session {
+        id: str_of(info, "id"),
+        kind: "chat",
+        project_path: str_of(info, "projectPath"),
+        worktree_path: str_of(info, "worktreePath"),
+        task_id: ouid.field(info, "taskId").as_u64(),
+        sandbox: if ouid.field(info, "sandbox").is_object() { ouid.field(info, "sandbox") } else { std.json.Value.Null },
+        parent: "",
+        runner: false,
+        label: str_of(info, "label"),
+        command: "",
+        agent_status: ouid.field(listing(info), "agentStatus"),
+    }
 }
 
 pub fn on_task(st: ouid.State, project_path: str, task_number: i64) -> Vec<str> {

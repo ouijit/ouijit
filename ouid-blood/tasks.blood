@@ -30,6 +30,21 @@ pub fn invoke(st: ouid.State) -> Vec<str> {
         "worktree:generate-branch-name",
         "worktree:validate-branch-name",
         "worktree:list",
+        "worktree:list-branches",
+        "worktree:get-main-branch",
+        "worktree:get-diff",
+        "worktree:get-file-diff",
+        "worktree:merge",
+        "worktree:ship",
+        "get-git-status",
+        "get-git-file-status",
+        "get-git-dropdown-info",
+        "git-diff-bases",
+        "git-fetch-diff-base",
+        "git-checkout",
+        "git-create-branch",
+        "git-merge-into-main",
+        "get-file-diff",
     ]
 }
 
@@ -65,13 +80,13 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
     } else if channel == "task:create-and-start" {
         create_and_start(st, project, ouid.arg_str(args, 1), ouid.arg_str(args, 2), ouid.arg_str(args, 3))
     } else if channel == "task:start" {
-        begin_task(mut st, project, n, ouid.arg_str(args, 2))
+        begin_task(mut st, project, n, ouid.arg_str(args, 2), "")
     } else if channel == "task:get-all" {
         list_tasks(st, project)
     } else if channel == "task:get-by-number" {
         get_task(st, project, n) ?? std.json.Value.Null
     } else if channel == "task:set-status" {
-        set_status(mut st, project, n, ouid.arg_str(args, 2) ?? "")
+        set_status(mut st, project, n, ouid.arg_str(args, 2) ?? "", "")
     } else if channel == "task:trash" {
         trash_task(mut st, project, n)
     } else if channel == "task:restore" {
@@ -85,7 +100,7 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
     } else if channel == "task:set-description" {
         set_field(st, project, n, "prompt", ouid.arg_str(args, 2))
     } else if channel == "task:reorder" {
-        reorder(mut st, project, n, ouid.arg_str(args, 2) ?? "", number_arg(args, 3))
+        reorder(mut st, project, n, ouid.arg_str(args, 2) ?? "", number_arg(args, 3), "")
     } else if channel == "task:check-worktree" {
         check_worktree(st, project, n)
     } else if channel == "task:recover" {
@@ -105,6 +120,42 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
         validate_branch_name(project, ouid.arg_str(args, 1) ?? "")
     } else if channel == "worktree:list" {
         worktree_list(st, project)
+    } else if channel == "worktree:list-branches" {
+        list_branches(st, project)
+    } else if channel == "worktree:get-main-branch" {
+        ouid.text(main_branch(st, project))
+    } else if channel == "worktree:get-diff" {
+        worktree_diff(st, project, ouid.arg_str(args, 1) ?? "", ouid.arg_str(args, 2))
+    } else if channel == "worktree:get-file-diff" {
+        worktree_file_diff(st, project, ouid.arg_str(args, 1) ?? "", ouid.arg_str(args, 2) ?? "", ouid.arg_str(args, 3), optional_number(args, 4))
+    } else if channel == "worktree:merge" {
+        merge_worktree_branch(st, project, ouid.arg_str(args, 1) ?? "", .None, .None)
+    } else if channel == "worktree:ship" {
+        ship_worktree(st, project, ouid.arg_str(args, 1) ?? "", ouid.arg_str(args, 2))
+    } else if channel == "get-git-status" {
+        git_status(st, project)
+    } else if channel == "get-git-file-status" {
+        let defaults = ouid.arg(args, 2)
+        let fallback: Option<str> = if defaults.is_object() {
+            default_diff_base(st, ouid.field_str(defaults, "projectPath") ?? "", ouid.field_str(defaults, "mergeTarget"))
+        } else {
+            .None
+        }
+        git_file_status(st, project, ouid.arg_str(args, 1), fallback)
+    } else if channel == "get-git-dropdown-info" {
+        git_dropdown_info(st, project)
+    } else if channel == "git-diff-bases" {
+        diff_bases(st, project)
+    } else if channel == "git-fetch-diff-base" {
+        fetch_diff_base(st, project, ouid.arg_str(args, 1) ?? "")
+    } else if channel == "git-checkout" {
+        checkout(st, project, ouid.arg_str(args, 1) ?? "", false)
+    } else if channel == "git-create-branch" {
+        checkout(st, project, ouid.arg_str(args, 1) ?? "", true)
+    } else if channel == "git-merge-into-main" {
+        merge_into_main(st, project)
+    } else if channel == "get-file-diff" {
+        file_diff(st, project, ouid.arg_str(args, 1) ?? "", optional_number(args, 2), ouid.arg_bool(args, 3))
     } else {
         return .Failed { message: "No handler for $channel" }
     }

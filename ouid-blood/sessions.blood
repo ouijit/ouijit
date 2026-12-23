@@ -1,0 +1,90 @@
+namespace ouid.sessions
+
+// A card's session is its terminal or its chat, under one id (`src/sessions.ts`). Everything that
+// asks about "the calling session" asks here: the API's sandbox rules, the window's endpoints,
+// and the session listing.
+
+pub struct Session {
+    pub id: str,
+    /// `terminal` or `chat`.
+    pub kind: str,
+    pub project_path: str,
+    /// Empty when it has none.
+    pub worktree_path: str,
+    pub task_id: Option<u64>,
+    /// `{provider, settings}`, or null on the host.
+    pub sandbox: std.json.Value,
+    /// A runner's card terminal; empty for anything else.
+    pub parent: str,
+    pub runner: bool,
+    pub label: str,
+    pub command: str,
+    /// `thinking`, `ready` or null.
+    pub agent_status: std.json.Value,
+}
+
+pub fn find(st: ouid.State, id: str) -> Option<Session> {
+    if ouid.terminals.session_of(st, id) is .Some(s) {
+        return .Some(s)
+    }
+    ouid.chats.session_of(st, id)
+}
+
+/// Every live session, terminals first.
+pub fn all(st: ouid.State) -> Vec<Session> {
+    let out = ouid.terminals.sessions(st)
+    for s in ouid.chats.sessions(st) {
+        if ouid.terminals.session_of(st, s.id).is_none() {
+            out.push(s.clone())
+        }
+    }
+    out
+}
+
+pub fn live(st: ouid.State, id: str) -> bool {
+    find(st, id).is_some()
+}
+
+/// The terminal a session's commands speak for: a runner's card terminal, else itself.
+pub fn caller_terminal(st: ouid.State, id: str) -> str {
+    match find(st, id) {
+        .Some(s) if s.parent.len() > 0 => s.parent.clone(),
+        _ => id.clone(),
+    }
+}
+
+/// A session as `GET /api/terminals` lists it.
+pub fn describe(s: Session) -> std.json.Value {
+    let o = std.json.object()
+    o.push("sessionId", ouid.text(s.id))
+    o.push("kind", ouid.text(s.kind))
+    o.push("label", ouid.text(s.label))
+    o.push("projectPath", ouid.text(s.project_path))
+    o.push("taskNumber", match s.task_id { .Some(n) => ouid.number(n), .None => std.json.Value.Null })
+    o.push("worktreePath", if s.worktree_path.len() > 0 { ouid.text(s.worktree_path) } else { std.json.Value.Null })
+    let provider = ouid.field_str(s.sandbox, "provider") ?? "none"
+    o.push("sandbox", ouid.text(if provider == "none" { "host" } else { provider }))
+    o.push("agentStatus", s.agent_status.clone())
+    o.finish()
+}
+
+/// The sessions the API lists, runners left out.
+pub fn listed(st: ouid.State) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for s in all(st) {
+        if !s.runner {
+            out.push(describe(s))
+        }
+    }
+    out
+}
+
+pub fn on_task(st: ouid.State, project: str, number: u64) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for s in all(st) {
+        if !s.runner && s.project_path == project && s.task_id == .Some(number) {
+            out.push(describe(s))
+        }
+    }
+    out
+}

@@ -36,8 +36,8 @@ priv fn resolve_worktree(st: ouid.State, t: ouid.db.tasks.TaskRow) -> Option<str
     worktree_for_branch(st.paths.worktrees, t.project_path, b)
 }
 
-priv fn uncommitted_files(worktree_path: str) -> u64 needs { ouid.Os } {
-    let r = git(worktree_path, ["status", "--porcelain", "--untracked-files=all"])
+priv fn uncommitted_files(st: ouid.State, worktree_path: str) -> u64 needs { ouid.Os } {
+    let r = git_at(st, worktree_path, ["status", "--porcelain", "--untracked-files=all"])
     let n: u64 = 0
     for line in r.out.split("\n") {
         if line.len() > 0 {
@@ -47,20 +47,11 @@ priv fn uncommitted_files(worktree_path: str) -> u64 needs { ouid.Os } {
     n
 }
 
-priv fn main_git_dir(project_path: str) -> Option<str> needs { ouid.Os } {
-    let dot_git = std.path.join(project_path, ".git")
-    let is_dir = try { std.sys.Fs.stat(dot_git)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
-    if is_dir {
-        return .Some(dot_git)
-    }
-    git_line(project_path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
-}
-
 /// Everything `git add -A` would take in the worktree, committed on its HEAD through a throwaway
 /// index, so the worktree's own index is untouched.
-priv fn commit_uncommitted(project_path: str, worktree_path: str, task_number: i64) -> str needs { ouid.Os } fails { TaskError } {
+priv fn commit_uncommitted(st: ouid.State, project_path: str, worktree_path: str, task_number: i64) -> str needs { ouid.Os } fails { TaskError } {
     let .Some(git_dir) = main_git_dir(project_path) else { fail TaskError { message: "$project_path has no git directory" } }
-    let .Some(head) = git_line(worktree_path, ["rev-parse", "HEAD"]) else { fail TaskError { message: "the worktree has no HEAD" } }
+    let .Some(head) = git_line_at(st, worktree_path, ["rev-parse", "HEAD"]) else { fail TaskError { message: "the worktree has no HEAD" } }
     let scratch = std.path.join(std.sys.temp_dir(), "ouijit-trash-${std.sys.Clock.now()}")
     std.sys.Fs.make_dir_all(scratch) ?? ()
     let env = std.sys.inherited_env()
@@ -113,10 +104,10 @@ pub fn trash_task(mut st: ouid.State, project_path: str, task_number: i64) -> st
     let worktree = resolve_worktree(st, t)
     let changes: Option<str> = .None
     if worktree is .Some(w) {
-        let dirty = uncommitted_files(w)
+        let dirty = uncommitted_files(st, w)
         o.push("uncommittedFiles", ouid.number(dirty))
         if dirty > 0 {
-            match try commit_uncommitted(project_path, w, task_number) {
+            match try commit_uncommitted(st, project_path, w, task_number) {
                 .Ok(sha) => changes = .Some(sha),
                 .Err(e) => return failure("Could not save the worktree's uncommitted changes: Error: ${e.message}"),
             }
@@ -181,7 +172,7 @@ pub fn restore_task(st: ouid.State, project_path: str, task_number: i64) -> std.
         if succeeded(recovered) {
             let w = ouid.field_str(recovered, "worktreePath") ?? ""
             o.push("worktreePath", ouid.text(w))
-            if t.trashed_changes is .Some(c) && !apply_changes(w, c) {
+            if t.trashed_changes is .Some(c) && !apply_changes(st, w, c) {
                 changes_at = true
             }
         }
@@ -197,13 +188,13 @@ pub fn restore_task(st: ouid.State, project_path: str, task_number: i64) -> std.
 }
 
 /// Only onto the HEAD the changes were saved over: on any other, they would undo what moved it.
-priv fn apply_changes(worktree_path: str, changes: str) -> bool needs { ouid.Os } {
-    let head = git_line(worktree_path, ["rev-parse", "HEAD"])
-    let parent = git_line(worktree_path, ["rev-parse", "$changes^"])
+priv fn apply_changes(st: ouid.State, worktree_path: str, changes: str) -> bool needs { ouid.Os } {
+    let head = git_line_at(st, worktree_path, ["rev-parse", "HEAD"])
+    let parent = git_line_at(st, worktree_path, ["rev-parse", "$changes^"])
     if head.is_none() || head != parent {
         return false
     }
-    git(worktree_path, ["read-tree", "--reset", "-u", changes.clone()]).ok && git(worktree_path, ["reset", "-q"]).ok
+    git_at(st, worktree_path, ["read-tree", "--reset", "-u", changes.clone()]).ok && git_at(st, worktree_path, ["reset", "-q"]).ok
 }
 
 /// A worktree for a task whose own was deleted: where git already has its branch, else a new one.

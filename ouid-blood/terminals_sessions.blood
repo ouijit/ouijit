@@ -1,0 +1,228 @@
+namespace ouid.terminals
+
+// This machine's sessions, as `src/ouid/sessions.ts` counts and stops them, and the window's card
+// states (`src/ouid/cards.ts`).
+
+priv const TERM_GRACE_NS: u64 = 4000000000
+priv const KILL_GRACE_NS: u64 = 2000000000
+priv const STOP_CHECK_MS: u64 = 200
+
+priv fn label_for(project: str, label: str) -> str {
+    let name = std.path.file_name(project) ?? project.clone()
+    if label.len() > 0 { "$name / $label" } else { name }
+}
+
+pub fn local_sessions(st: ouid.State) -> std.json.Value {
+    let terminals: u64 = 0
+    let sessions: Vec<std.json.Value> = []
+    for p in st.terminals.ptys.values_view() {
+        let r = p.record
+        terminals += 1
+        if !r.is_runner() {
+            let o = std.json.object()
+            o.push("label", ouid.text(label_for(r.project_path(), r.label)))
+            o.push("projectPath", ouid.text(r.project_path()))
+            o.push("sessionId", ouid.text(r.pty_id))
+            o.push("working", ouid.flag(false))
+            sessions.push(o.finish())
+        }
+    }
+    let o = std.json.object()
+    o.push("host", std.json.Value.Null)
+    o.push("name", ouid.text("This Mac"))
+    o.push("agents", ouid.number(0))
+    o.push("working", ouid.number(0))
+    o.push("terminals", ouid.number(terminals))
+    o.push("waiting", ouid.list([]))
+    o.push("sessions", ouid.list(sessions))
+    o.finish()
+}
+
+/// Stopping every session: the terminals' whole process trees are asked to end, then made to.
+pub struct StopAll {
+    pub calls: Vec<ouid.Call>,
+    pub tree: Vec<i32>,
+    pub term_until: u64,
+    pub kill_until: u64,
+    pub killed: bool,
+}
+
+/// Every process below `roots`, as `ps` shows the tree now.
+pub fn descendants(roots: Vec<i32>) -> Vec<i32> needs { ouid.Os } {
+    if roots.len() == 0 {
+        return []
+    }
+    let out = try { ouid.run(["ps", "-A", "-o", "pid=,ppid="], "/", .None, "")?.stdout } catch { std.sys.IoError { .. } => "" }
+    let pairs: Vec<(i32, i32)> = []
+    for line in out.lines() {
+        let parts: Vec<str> = []
+        for part in line.trim().split(" ") {
+            if part.len() > 0 {
+                parts.push(part.clone())
+            }
+        }
+        if parts.len() < 2 {
+            continue
+        }
+        let pid = std.num.parse_i64(parts[0]) ?? 0
+        let ppid = std.num.parse_i64(parts[1]) ?? 0
+        if pid > 0 {
+            pairs.push((pid.to_i32(), ppid.to_i32()))
+        }
+    }
+    let found: Vec<i32> = []
+    let queue: Vec<i32> = roots.clone()
+    loop (at: u64 = 0) {
+        if at >= queue.len() {
+            break
+        }
+        let parent = queue[at]
+        for (pid, ppid) in pairs {
+            if ppid == parent && !found.contains(pid) {
+                found.push(pid)
+                queue.push(pid)
+            }
+        }
+        continue(at + 1)
+    }
+    found
+}
+
+priv fn signal_all(pids: [i32], sig: i32) needs { ouid.Os } {
+    for pid in pids {
+        ouid.signal_pid(pid, sig)
+    }
+}
+
+priv fn any_alive(pids: [i32]) -> bool needs { ouid.Os } {
+    for pid in pids {
+        if ouid.alive(pid.to_u64()) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn begin_stop_all(mut st: ouid.State, c: ouid.Call) needs { ouid.Os } {
+    if st.terminals.stop_all is .Some(s) {
+        let s2 = s.clone()
+        s2.calls.push(c.clone())
+        st.terminals.stop_all = .Some(s2)
+        return
+    }
+    let roots: Vec<i32> = []
+    let ids: Vec<str> = []
+    for p in st.terminals.ptys.values_view() {
+        if p.pid > 0 {
+            roots.push(p.pid.to_i32())
+        }
+        ids.push(p.record.pty_id.clone())
+    }
+    let tree = roots.clone()
+    for pid in descendants(roots) {
+        tree.push(pid)
+    }
+    st.info("stopping every session", ouid.object1("terminals", ouid.number(ids.len())))
+    for id in ids {
+        kill(mut st, id)
+    }
+    signal_all(tree, SIGTERM)
+    let now = std.sys.Clock.now()
+    st.terminals.stop_all = .Some(StopAll { calls: [c.clone()], tree, term_until: now + TERM_GRACE_NS, kill_until: now + TERM_GRACE_NS + KILL_GRACE_NS, killed: false })
+    check_stop_all(mut st)
+}
+
+pub fn check_stop_all(mut st: ouid.State) needs { ouid.Os } {
+    let .Some(s) = std.mem.take(mut st.terminals.stop_all) else { return }
+    let now = std.sys.Clock.now()
+    let alive = any_alive(s.tree)
+    if alive && !s.killed && now >= s.term_until {
+        signal_all(s.tree, SIGKILL)
+        s.killed = true
+    }
+    if alive && now < s.kill_until {
+        st.terminals.stop_all = .Some(s)
+        st.after(STOP_CHECK_MS, "terminals", "stop-all")
+        return
+    }
+    if alive && !s.killed {
+        signal_all(s.tree, SIGKILL)
+    }
+    let left = st.terminals.ptys.len() + if any_alive(s.tree) { 1 } else { 0 }
+    for c in s.calls {
+        st.answer(c, .Done { value: ouid.object1("left", ouid.number(left)) })
+    }
+}
+
+// ── Card states ─────────────────────────────────────────────────────
+
+priv fn cards_file(st: ouid.State) -> str {
+    std.path.join(st.paths.ouid_dir, "cards.json")
+}
+
+priv fn load_cards(st: ouid.State) -> std.json.Value needs { ouid.Os } {
+    let text = std.sys.Fs.read_text(cards_file(st)) ?? ""
+    let v = std.json.Value.parse(text) ?? std.json.object().finish()
+    if v.is_object() { v } else { std.json.object().finish() }
+}
+
+pub fn card_states(st: ouid.State) -> std.json.Value needs { ouid.Os } {
+    load_cards(st)
+}
+
+/// Merges `state` into the card's, or forgets the card for a null one.
+pub fn set_card_state(mut st: ouid.State, id: str, state: std.json.Value) needs { ouid.Os } {
+    if id.len() == 0 {
+        return
+    }
+    let all = load_cards(st)
+    let out = std.json.object()
+    let found = false
+    if all is std.json.Value.Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys[i] != id {
+                out.push(keys[i], values[i].clone())
+            } else if state.is_object() {
+                found = true
+                out.push(id, merged(values[i], state))
+            }
+        }
+    }
+    if !found && state.is_object() {
+        out.push(id, state.clone())
+    }
+    write_cards(st, out.finish())
+}
+
+priv fn merged(base: std.json.Value, over: std.json.Value) -> std.json.Value {
+    let out = std.json.object()
+    let seen: Vec<str> = []
+    if base is std.json.Value.Object { keys, values } {
+        for i in 0..keys.len() {
+            seen.push(keys[i].clone())
+            out.push(keys[i], match over.get_view(keys[i]) { .Some(v) => v.to_owned(), .None => values[i].clone() })
+        }
+    }
+    if over is std.json.Value.Object { keys, values } {
+        for i in 0..keys.len() {
+            if !seen.contains(keys[i]) {
+                out.push(keys[i], values[i].clone())
+            }
+        }
+    }
+    out.finish()
+}
+
+priv fn write_cards(st: ouid.State, v: std.json.Value) needs { ouid.Os } {
+    let f = cards_file(st)
+    std.sys.write_text(f, v.encode()) ?? ()
+    let _ = ouid.chmod(f, 0o600)
+}
+
+test "a card's state merges over what it had, and a null one forgets it" {
+    let a = std.json.Value.parse("{\"chat\":true,\"x\":1}") ?? std.json.Value.Null
+    let b = std.json.Value.parse("{\"x\":2,\"y\":3}") ?? std.json.Value.Null
+    assert merged(a, b).encode() == "{\"chat\":true,\"x\":2,\"y\":3}"
+    assert label_for("/p/web", "npm run dev") == "web / npm run dev"
+    assert label_for("/p/web", "") == "web"
+}

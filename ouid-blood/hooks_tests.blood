@@ -1,0 +1,80 @@
+namespace ouid.hooks
+
+priv fn request(method: str, route: str, path: str, session: str, host: bool, project: Option<str>, params: [(str, str)]) -> ouid.Request {
+    let query: Vec<ouid.Param> = []
+    if project is .Some(p) {
+        query.push(ouid.Param { key: "project", value: p.clone() })
+    }
+    let named: Map<str, str> = Map.new()
+    for (k, v) in params {
+        named.insert(k.clone(), v.clone())
+    }
+    ouid.Request {
+        call: ouid.HttpCall { fd: -1, serial: 0 },
+        method: method.clone(),
+        path: path.clone(),
+        segments: ouid.segments_of(path[5..].clone()),
+        query,
+        headers: [],
+        body: std.json.object().finish(),
+        auth: ouid.Auth { session: session.clone(), host },
+        route: route.clone(),
+        params: named,
+    }
+}
+
+test "a sandbox reaches its own terminal and task as far as its project's CLI access lets it" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        let t = std.r#test.TempDir.with_prefix("ouid-access")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let dir = t.path().clone()
+        let db = ouid.db.Db.open_migrated(std.path.join(dir, "ouijit.db"))?
+        let paths = ouid.Paths { user_data: dir.clone(), worktrees: dir.clone(), resources: "", app_resources: "", ouid_dir: dir.clone(), socket: "" }
+        let st = ouid.State.new(paths, ouid.parse_args([]), ouid.Log { file: std.path.join(dir, "ouid.log"), to_stderr: false }, move db)
+        let custom = SandboxSpec { provider: "custom", settings: "/p/app" }
+        remember_session(mut st, "agent", Session { kind: .Terminal, project_path: "/p/app", task_id: .Some(1), worktree_path: "/w/1", sandbox: .Some(custom.clone()), runner_of: "" })
+        remember_session(mut st, "buddy", Session { kind: .Terminal, project_path: "/p/app", task_id: .Some(1), worktree_path: "/w/1", sandbox: .Some(custom.clone()), runner_of: "" })
+        remember_session(mut st, "shell", Session { kind: .Terminal, project_path: "/p/app", task_id: .None, worktree_path: "", sandbox: .None, runner_of: "" })
+
+        let own_task = request("GET", "tasks/:number", "/api/tasks/1", "agent", false, .Some("/p/app"), [("number", "1")])
+        let other_task = request("GET", "tasks/:number", "/api/tasks/2", "agent", false, .Some("/p/app"), [("number", "2")])
+        let elsewhere = request("GET", "tasks/:number", "/api/tasks/1", "agent", false, .Some("/p/other"), [("number", "1")])
+        let move_own = request("PATCH", "tasks/:number/status", "/api/tasks/1/status", "agent", false, .Some("/p/app"), [("number", "1")])
+        let buddy_screen = request("GET", "terminals/:ptyId/screen", "/api/terminals/buddy/screen", "agent", false, .None, [("ptyId", "buddy")])
+        let shell_screen = request("GET", "terminals/:ptyId/screen", "/api/terminals/shell/screen", "agent", false, .None, [("ptyId", "shell")])
+        let hooks = request("GET", "hooks", "/api/hooks", "agent", false, .Some("/p/app"), [])
+
+        assert allows(st, own_task) && !allows(st, other_task) && !allows(st, elsewhere)
+        assert !allows(st, move_own) && !allows(st, buddy_screen) && !allows(st, hooks)
+        assert allows(st, request("GET", "hooks", "/api/hooks", "shell", true, .Some("/p/app"), []))
+
+        ouid.db.settings.set(st.db, "sandboxCliAccess:/p/app", "task")?
+        assert allows(st, move_own) && allows(st, buddy_screen) && !allows(st, shell_screen) && !allows(st, hooks)
+
+        ouid.db.settings.set(st.db, "sandboxCliAccess:/p/app", "all")?
+        assert allows(st, hooks) && allows(st, other_task)
+        assert caller_of(st, hooks).sandboxed
+
+        forget_session(mut st, "agent")
+        ouid.db.settings.set(st.db, "sandboxCliAccess:/p/app", "task")?
+        assert !allows(st, own_task)
+    }
+}
+
+test "launchers split as a shell reads them, and a move's hook control is refused where the API refuses it" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        assert tokenize("/opt/sb --strict 'a b' \"c\\\"d\" e\\ f")? == ["/opt/sb", "--strict", "a b", "c\"d", "e f"]
+        assert (try { tokenize("sb 'open")?; false } catch { Refused { status, .. } => status == 400 })
+        assert (try { launcher_tokens("scripts/sandbox")?; false } catch { Refused { message, .. } => message.contains("relative path") })
+        assert launcher_tokens("~/bin/sb")?[0] == std.path.join(std.sys.Env.var("HOME") ?? "/", "bin/sb")
+    }
+    let body = std.json.Value.parse("{\"hookMode\":\"command\",\"hookCommand\":\"make\",\"hookSandbox\":\"host\",\"agent\":\"pi\"}")?
+    assert parse_hook_control(body)?.encode() == "{\"hookMode\":\"command\",\"hookCommand\":\"make\",\"hookSandbox\":\"none\",\"surface\":\"chat\",\"agent\":\"pi\"}"
+    for bad in ["{\"hookMode\":\"command\"}", "{\"hookMode\":\"later\"}", "{\"agent\":\"pi\",\"surface\":\"terminal\"}", "{\"hookSandbox\":\"vm\"}", "{\"model\":\" \"}"] {
+        let v = std.json.Value.parse(bad)?
+        assert (try { parse_hook_control(v)?; false } catch { Refused { status, .. } => status == 400 })
+    }
+    assert percent_decoded("Risk%20first") == "Risk first"
+    let name = project_profile_name("/Users/me/My App!")
+    assert name.starts_with("ouijit-my-app-") && name.len() == 20
+}
