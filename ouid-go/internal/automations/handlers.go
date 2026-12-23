@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ouijit/ouijit/ouid-go/internal/api"
+	"github.com/ouijit/ouijit/ouid-go/internal/board"
 	"github.com/ouijit/ouijit/ouid-go/internal/core"
 	"github.com/ouijit/ouijit/ouid-go/internal/ipc"
 )
@@ -19,7 +20,13 @@ func init() {
 	registerIPC()
 	registerRoutes()
 	api.Before(trackTaskCalls)
-	api.After(recordRunOnTask)
+	board.RunOf = func(id string) string {
+		if c := callerOf(id); c != nil && c.Run != nil {
+			return *c.Run
+		}
+		return ""
+	}
+	board.OnStatus(taskMoved)
 	core.AtRecover(start)
 	core.AtStop(40, func(core.How) {
 		stopScheduler()
@@ -30,7 +37,6 @@ func init() {
 }
 
 func start() {
-	lendProjects()
 	endInterrupted()
 	startAwakeClock(checkLimits, func() { resumePending(allIDs()) })
 	go hearInOrder()
@@ -357,37 +363,4 @@ func registerIPC() {
 		hookFailed(a.String(0), taskNumber, a.String(2), a.String(3), exitCode)
 		return nil, nil
 	})
-}
-
-// recordRunOnTask records the run on a task an automation run's agent or command creates or starts.
-func recordRunOnTask(r *api.Request, _ *api.Route, result any) {
-	s := r.Segments
-	if r.Method != "POST" || len(s) == 0 || s[0] != "tasks" {
-		return
-	}
-	creating := len(s) == 1 || s[1] == "start"
-	starting := (len(s) == 2 && s[1] == "start") || (len(s) == 3 && s[2] == "start")
-	if !creating && !starting {
-		return
-	}
-	var done struct {
-		Success bool `json:"success"`
-		Task    *struct {
-			TaskNumber *int `json:"taskNumber"`
-		} `json:"task"`
-	}
-	if remarshal(result, &done) != nil || !done.Success || done.Task == nil || done.Task.TaskNumber == nil {
-		return
-	}
-	c := callerOfRequest(r)
-	if c == nil || c.Run == nil {
-		return
-	}
-	project := r.Query.Get("project")
-	if creating {
-		setTaskRun(project, *done.Task.TaskNumber, "created_by_run", *c.Run)
-	}
-	if starting {
-		setTaskRun(project, *done.Task.TaskNumber, "started_by_run", *c.Run)
-	}
 }

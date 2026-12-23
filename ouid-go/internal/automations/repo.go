@@ -343,17 +343,6 @@ func allProjects() []project {
 	return out
 }
 
-func setTaskRun(projectPath string, taskNumber int, column, runID string) {
-	if column != "created_by_run" && column != "started_by_run" {
-		return
-	}
-	_, err := store.DB().Exec(`UPDATE tasks SET `+column+` = ? WHERE project_path = ? AND task_number = ?`,
-		runID, projectPath, taskNumber)
-	if err != nil {
-		log.Warn("run not recorded on task", "error", err.Error())
-	}
-}
-
 func deleteChatRows(sessionID string) {
 	for _, q := range []string{
 		`DELETE FROM chat_subscriptions WHERE chat_id = ?`,

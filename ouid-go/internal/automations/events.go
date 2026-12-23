@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ouijit/ouijit/ouid-go/internal/api"
+	"github.com/ouijit/ouijit/ouid-go/internal/board"
 	"github.com/ouijit/ouijit/ouid-go/internal/sessions"
 )
 
@@ -105,14 +106,7 @@ func moverOf(project string, taskNumber int) *Caller {
 	return nil
 }
 
-type taskStatusChange struct {
-	ProjectPath string `json:"projectPath"`
-	TaskNumber  int    `json:"taskNumber"`
-	From        string `json:"from"`
-	To          string `json:"to"`
-}
-
-func taskMoved(c taskStatusChange) {
+func taskMoved(c board.StatusChange) {
 	caller := moverOf(c.ProjectPath, c.TaskNumber)
 	heard <- func() {
 		raise(event{
@@ -229,11 +223,6 @@ func hearInOrder() {
 // heardPush is ouid's own pushes, as they go to the window.
 func heardPush(channel string, args []any) {
 	switch channel {
-	case "task:status":
-		var c taskStatusChange
-		if len(args) > 0 && remarshal(args[0], &c) == nil && c.ProjectPath != "" {
-			taskMoved(c)
-		}
 	case "chat:event":
 		if len(args) < 2 {
 			return

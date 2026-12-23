@@ -147,6 +147,19 @@ func watch(sessionID, status, detail string) {
 
 // next starts a run if a delivery waits and none is going.
 func next(id string) {
+	if isRunning(id) {
+		return
+	}
+	d, err := readDefinition(id)
+	if err != nil || d == nil {
+		return
+	}
+	// Paused, what waited waits for it to be resumed; asleep or in a dark wake,
+	// for the machine to settle. Run now and a trial go ahead: someone is there.
+	everything := d.State == "active" && settled()
+	if len(runnable(id, everything)) == 0 {
+		return
+	}
 	runner.Lock()
 	if runner.stopping || runner.live[id] != nil || runner.starting[id] {
 		runner.Unlock()
@@ -154,32 +167,24 @@ func next(id string) {
 	}
 	runner.starting[id] = true
 	runner.Unlock()
-	started := false
-	defer func() {
-		if !started {
-			runner.Lock()
-			delete(runner.starting, id)
-			runner.Unlock()
-		}
-	}()
-	d, err := readDefinition(id)
-	if err != nil || d == nil {
-		return
-	}
-	// Paused, what waited waits for it to be resumed; asleep or in a dark wake,
-	// for the machine to settle. Run now and a trial go ahead: someone is there.
-	awakeEnough := settled()
-	var pending []*deliveryRow
-	for _, p := range pendingDeliveries(id) {
-		if p.Source == "manual" || (d.State == "active" && awakeEnough) {
-			pending = append(pending, p)
-		}
-	}
+	pending := runnable(id, everything)
 	if len(pending) == 0 {
+		runner.Lock()
+		delete(runner.starting, id)
+		runner.Unlock()
 		return
 	}
-	started = true
 	startRun(d, pending)
+}
+
+func runnable(id string, everything bool) []*deliveryRow {
+	var out []*deliveryRow
+	for _, p := range pendingDeliveries(id) {
+		if everything || p.Source == "manual" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func payloadBlock(d *deliveryRow) string {

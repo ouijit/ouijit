@@ -159,12 +159,6 @@ func match(method string, segments []string) (*Route, map[string]string) {
 	return nil, nil
 }
 
-// Has is whether a route answers method and path.
-func Has(method, path string) bool {
-	route, _ := match(method, splitPath(path))
-	return route != nil
-}
-
 // Hooks other packages set: how a caller's access is known, whether a sandbox
 // may make a call, and what follows a call that succeeded.
 var (
