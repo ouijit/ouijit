@@ -150,7 +150,11 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
   // for; a row stands for its pull request when it holds one. A block built on one already placed above goes first,
   // and one that something below is built on goes last, so the bracket between them has nothing of this node's to cross.
   const stacked = (rows: GNode[]): GNode[] => {
-    const prOf = (k: GNode) => (k.kind === 'pr' ? k : k.children.find((g) => g.kind === 'pr'));
+    const prOf = (k: GNode) =>
+      k.kind === 'pr'
+        ? k
+        : (k.children.find((g) => g.kind === 'pr' && g.ref.kind === 'pr' && g.ref.owned) ??
+          k.children.find((g) => g.kind === 'pr'));
     const rowOf = new Map<string, GNode>();
     for (const k of rows) {
       const pr = prOf(k);
@@ -166,6 +170,15 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
       for (let at = under(k); at && r < rows.length; at = under(at)) r++;
       return r;
     };
+    /** -1 when something placed above builds on the row's pull request, 1 when something still to come does. */
+    const toward = (k: GNode) => {
+      const pr = prOf(k);
+      if (!pr) return 0;
+      const builders = [...t.nodes.values()].filter(
+        (o) => o.stackOn === pr.id && !rowOf.has(o.id) && o.parent !== k.id,
+      );
+      return builders.some((o) => spot.has(o.id)) ? -1 : builders.length ? 1 : 0;
+    };
     const blocks = new Map<string, GNode[]>();
     for (const k of rows) {
       let root = k;
@@ -175,18 +188,21 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
     const side = (block: GNode[]) => {
       const prs = block.map(prOf).filter((k) => k != null);
       if (prs.some((k) => k.stackOn && !rowOf.has(k.stackOn) && spot.has(k.stackOn))) return -1;
-      const onTop = (k: GNode) =>
-        [...t.nodes.values()].some((o) => o.stackOn === k.id && !rowOf.has(o.id) && !spot.has(o.id));
-      return prs.some(onTop) ? 1 : 0;
+      return Math.max(0, ...block.map(toward));
     };
-    // A group is as tall as all it holds, so it and whatever holds one go after the rest: a node centred on its rows
-    // stays beside them, and the rows below are not pushed past it in the next column.
+    // A group is as tall as all it holds, so a block with one goes after the rest, and runs whichever way puts it last:
+    // the rows below are not pushed past it in the next column, and no bracket crosses it.
     const tall = (k: GNode): boolean => (k.kind === 'group' && !k.tray) || k.children.some(tall);
+    const ordered = (block: GNode[]) => {
+      const down = [...block].sort((a, b) => toward(a) - toward(b) || rise(b) - rise(a));
+      const late = (order: GNode[]) => order.reduce((s, k, i) => s + (tall(k) ? i : 0), 0);
+      const up = [...down].reverse();
+      return late(up) > late(down) ? up : down;
+    };
     return [...blocks.values()]
-      .map((block) => ({ block, side: side(block) }))
-      .sort((a, b) => a.side - b.side)
-      .flatMap(({ block }) => block.sort((a, b) => rise(b) - rise(a)))
-      .sort((a, b) => Number(tall(a)) - Number(tall(b)));
+      .map((block) => ({ block, side: side(block), tall: block.some(tall) }))
+      .sort((a, b) => a.side - b.side || Number(a.tall) - Number(b.tall))
+      .flatMap(({ block }) => ordered(block));
   };
   const placeAll = (n: GNode): string[] => {
     if (n.tray) {
@@ -213,9 +229,10 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
     let y = least;
     const level = right.filter((k) => !crosses.get(k.id)?.includes(c));
     if (level.length) {
-      const mid = level.reduce((s, k) => s + (spot.get(k.id) ?? 0), 0) / level.length;
-      if (mid >= least) y = mid;
-      else for (const id of mine) take(t.nodes.get(id) as GNode, (spot.get(id) ?? 0) + (least - mid));
+      // A node with children has its words above it, so nothing of its own goes higher than its row.
+      const first = Math.min(...level.map((k) => spot.get(k.id) ?? 0));
+      if (first >= least) y = first;
+      else for (const id of mine) take(t.nodes.get(id) as GNode, (spot.get(id) ?? 0) + (least - first));
     }
     take(n, y);
     if (railTo.has(n.id)) {
@@ -244,7 +261,7 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
       y >= TOP_Y && others.every((o) => (y < o.y ? o.y - y >= ROW_H + (o.up ? 30 : 0) : y - o.y >= ROW_H));
     let best: number | null = null;
     for (let k = 0; k < 60 && best == null; k++) {
-      for (const y of [par - (k * ROW_H) / 4, par + (k * ROW_H) / 4]) {
+      for (const y of [par + (k * ROW_H) / 4]) {
         if (free(y)) {
           best = y;
           break;

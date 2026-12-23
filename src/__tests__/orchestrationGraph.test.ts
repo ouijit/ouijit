@@ -1239,10 +1239,11 @@ describe('the Overview graph', () => {
       expect(hits.some((h) => h.own && h.x + h.w >= end && h.y <= sy && h.y + h.h >= sy)).toBe(true);
   });
 
-  test("a task's spread subagents all sit inside their group, beside the task and its pull request, and the rows around it close up", () => {
+  test("a task's subagents sit inside their group or beside and below it, and a stack around it stays one block whose brackets cross nothing", () => {
     const project = '/mock/ouijit';
     const part = emptyPart('local', 'This Mac');
-    const chat = (id: string, taskNumber: number | null, subagents = 0): OrchChat => ({
+    const subagents: Record<number, number> = { 696: 10, 697: 3 };
+    const chat = (id: string, taskNumber: number | null): OrchChat => ({
       id,
       kind: 'chat',
       role: 'card',
@@ -1253,9 +1254,9 @@ describe('the Overview graph', () => {
       agent: 'claude',
       mode: null,
       sandboxed: false,
-      status: subagents ? 'working' : 'idle',
+      status: taskNumber && subagents[taskNumber] ? 'working' : 'idle',
       step: null,
-      subagents: Array.from({ length: subagents }, (_, i) => ({
+      subagents: Array.from({ length: (taskNumber && subagents[taskNumber]) || 0 }, (_, i) => ({
         id: `k${taskNumber}-${i}`,
         title: `Slice ${i}`,
         agentType: 'general-purpose',
@@ -1265,8 +1266,16 @@ describe('the Overview graph', () => {
       context: null,
       activeAt: NOW,
     });
+    const stack: [string, number, string, number | null][] = [
+      ['b660', 367, 'main', 660],
+      ['b686', 391, 'b660', 686],
+      ['b694', 392, 'b686', 694],
+      ['b695', 394, 'b694', 695],
+      ['b696', 395, 'b695', 696],
+      ['nightly', 393, 'b660', null],
+    ];
     part.chats.push(chat('lead', null));
-    for (const n of [1, 2, 3, 4, 5, 6, 7]) {
+    for (const n of [660, 686, 693, 694, 695, 696, 697]) {
       part.tasks.push({
         key: `${project}#${n}`,
         projectPath: project,
@@ -1276,22 +1285,22 @@ describe('the Overview graph', () => {
         branch: `b${n}`,
         mergeTarget: null,
         parentNumber: null,
-        pr: n === 2 || n === 5 ? n * 100 : null,
+        pr: stack.find(([, , , task]) => task === n)?.[1] ?? null,
         issue: null,
       });
-      part.chats.push(chat(`chat${n}`, n, n === 2 ? 10 : 0));
+      part.chats.push(chat(`chat${n}`, n));
       part.follows.push({ chat: 'lead', subject: `${project}#${n}` });
     }
-    for (const n of [2, 5])
+    for (const [head, number, base] of stack)
       part.prs.push({
-        key: `${project}#pr${n * 100}`,
+        key: `${project}#pr${number}`,
         projectPath: project,
-        number: n * 100,
-        title: `PR ${n * 100}`,
+        number,
+        title: `PR ${number}`,
         state: 'open',
         isDraft: false,
-        head: `b${n}`,
-        base: 'main',
+        head,
+        base,
         additions: 1,
         deletions: 1,
       } as OrchPr);
@@ -1303,18 +1312,32 @@ describe('the Overview graph', () => {
     const t = tree(snapshot, { folds, spreads });
     const L = layout(t, 1130, 816, measure);
     const y = (id: string) => L.spots.get(id)?.y as number;
+    const task = (n: number) => `task:${project}#${n}`;
 
-    const owner = `task:${project}#2`;
-    const subs = [...t.nodes.values()].find((n) => n.kind === 'group' && n.parent === owner) as GNode;
-    expect(subs.children).toHaveLength(10);
-    const rows = subs.children.map((k) => y(k.id));
-    expect(rows.every((r) => r > y(subs.id))).toBe(true);
+    const group = [...t.nodes.values()].find((n) => n.kind === 'group' && n.parent === task(696)) as GNode;
+    const rows = group.children.map((k) => y(k.id));
+    expect(rows).toHaveLength(10);
     expect(rows).toEqual([...rows].sort((a, b) => a - b));
+    expect(Math.min(...rows)).toBeGreaterThan(y(group.id));
     expect(Math.max(...rows) - Math.min(...rows)).toBe(9 * ROW_H);
-    expect(Math.abs(y(subs.id) - y(owner))).toBeLessThanOrEqual(ROW_H);
-    expect(Math.abs(y(`pr:${project}#pr200`) - y(owner))).toBeLessThanOrEqual(ROW_H);
+    expect(Math.abs(y(group.id) - y(task(696)))).toBeLessThanOrEqual(ROW_H);
+    expect(Math.abs(y(`pr:${project}#pr395`) - y(task(696)))).toBeLessThanOrEqual(ROW_H);
 
-    const tasks = (t.nodes.get(subs.parent as string)?.parent as string) ?? '';
+    const loose = (t.nodes.get(task(697)) as GNode).children;
+    expect(loose).toHaveLength(3);
+    expect(loose.every((k) => k.kind === 'sub' && y(k.id) >= y(task(697)))).toBe(true);
+
+    const prs = [...t.nodes.values()].filter((n) => n.kind === 'pr');
+    expect(prs).toHaveLength(6);
+    const groupSpan = [y(group.id), Math.max(...rows)];
+    for (const n of prs) {
+      if (!n.stackOn) continue;
+      const [top, bottom] = [y(n.id), y(n.stackOn)].sort((a, b) => a - b);
+      expect(prs.filter((o) => y(o.id) > top + 1 && y(o.id) < bottom - 1).map((o) => o.label)).toEqual([]);
+      expect(bottom < groupSpan[0] || top > groupSpan[1]).toBe(true);
+    }
+
+    const tasks = (t.nodes.get(task(696))?.parent as string) ?? '';
     const column = (t.nodes.get(tasks) as GNode).children.map((k) => y(k.id)).sort((a, b) => a - b);
     for (let i = 1; i < column.length; i++) expect(column[i] - column[i - 1]).toBeLessThanOrEqual(2 * ROW_H);
   });
