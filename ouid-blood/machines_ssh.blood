@@ -25,19 +25,15 @@ priv fn is_space(c: u8) -> bool {
 /// A config line's words, split on whitespace and `=` as ssh splits them.
 pub fn config_words(line: str) -> Vec<str> {
     let words: Vec<str> = []
-    let word = ""
-    for i in 0..line.len() {
-        let c = line.byte(i)
-        if is_space(c) || c == '=' {
-            if word.len() > 0 {
-                words.push(std.mem.take(mut word))
+    let start: u64 = 0
+    for i in 0..line.len() + 1 {
+        let ends = i == line.len() || is_space(line.byte(i)) || line.byte(i) == '='
+        if ends {
+            if i > start {
+                words.push(line[start..i].clone())
             }
-        } else {
-            word.push_byte(c)
+            start = i + 1
         }
-    }
-    if word.len() > 0 {
-        words.push(word)
     }
     words
 }
