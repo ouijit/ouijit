@@ -82,8 +82,8 @@ func init() {
 		return ok, err
 	})
 	ipc.Handle("chat:interrupt", func(a ipc.Args) (any, error) { return nil, Interrupt(a.String(0)) })
-	ipc.Handle("chat:kept-image", func(ipc.Args) (any, error) { return nil, nil })
-	ipc.Handle("chat:local-image", func(ipc.Args) (any, error) { return nil, nil })
+	ipc.Handle("chat:kept-image", func(a ipc.Args) (any, error) { return readKeptImage(a.String(1)), nil })
+	ipc.Handle("chat:local-image", func(a ipc.Args) (any, error) { return readLocalImage(a.String(1)), nil })
 	withSession := func(fn func(s *session, a ipc.Args) (any, error)) ipc.Handler {
 		return func(a ipc.Args) (any, error) {
 			host.mu.Lock()

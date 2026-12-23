@@ -126,7 +126,8 @@ func (s *session) emitL(event map[string]any) {
 	}
 	appended := false
 	if event["type"] == "node" {
-		n := event["node"].(agent.Node)
+		n := s.withKeptImagesL(event["node"].(agent.Node))
+		event["node"] = n
 		appended = !s.waitingL(n.ID()) && s.nodeIndex(n.ID()) == -1
 	}
 	s.applyL(event)
@@ -141,6 +142,19 @@ func (s *session) emitL(event map[string]any) {
 	if appended && (len(s.unread) > 0 || len(s.queued) > 0) {
 		s.keepWaitingLastL()
 	}
+}
+
+func (s *session) withKeptImagesL(n agent.Node) agent.Node {
+	if n.Kind() != "assistant_message" || n.Str("status") == "running" || n["images"] != nil {
+		return n
+	}
+	if i := s.nodeIndex(n.ID()); i != -1 && s.nodes[i]["images"] != nil {
+		return n.With(map[string]any{"images": s.nodes[i]["images"]})
+	}
+	if images := keepImages(n.Str("text")); images != nil {
+		return n.With(map[string]any{"images": images})
+	}
+	return n
 }
 
 func (s *session) nodeL(n agent.Node) { s.emitL(map[string]any{"type": "node", "node": n}) }

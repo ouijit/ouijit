@@ -12,6 +12,7 @@ type automationAgents struct{}
 
 func init() {
 	automations.Agents = automationAgents{}
+	automations.DeleteChat = deleteRow
 	automations.ChatRole = func(id string) string {
 		if !IsLive(id) {
 			return ""
