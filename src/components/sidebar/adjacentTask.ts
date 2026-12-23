@@ -1,7 +1,7 @@
 import { useAppStore } from '../../stores/appStore';
-import { stackMembers, stackOf, useTerminalStore } from '../../stores/terminalStore';
+import { stackMembers, useTerminalStore } from '../../stores/terminalStore';
 import { useUIStore } from '../../stores/uiStore';
-import { focusTerminal } from '../navigation';
+import { showTask } from '../../links/openLink';
 import { groupByTag, groupByTask, type TaskGroup } from './sidebarTree';
 
 /** Tasks with something open, each once, in the order the sidebar lists them. */
@@ -16,12 +16,13 @@ function openTasksInOrder(): TaskGroup[] {
       .filter((path) => !known.includes(path))
       .sort(),
   ];
+  const ptyIds = Object.values(terminalsByProject).flat();
   const groups =
     useUIStore.getState().sidebarGroupMode === 'tag'
-      ? groupByTag(Object.values(terminalsByProject).flat(), displayStates).map((group) => group.ptyIds)
-      : order.map((path) => terminalsByProject[path] ?? []);
-  const tasks = groups.flatMap((ptyIds) => groupByTask(ptyIds, displayStates, taskCacheByProject, order).tasks);
-  return [...new Map(tasks.reverse().map((task) => [task.key, task])).values()].reverse();
+      ? groupByTag(ptyIds, displayStates).map((group) => group.ptyIds)
+      : [ptyIds];
+  const tasks = groups.flatMap((group) => groupByTask(group, displayStates, taskCacheByProject, order).tasks);
+  return tasks.filter((task, i) => tasks.findIndex((t) => t.key === task.key) === i);
 }
 
 /**
@@ -40,7 +41,5 @@ export function showAdjacentTask(step: 1 | -1): void {
   const at = tasks.findIndex((t) => t.projectPath === front?.projectPath && t.taskId === front?.taskId);
   const own = tasks.filter((t) => t.projectPath === activeProjectPath);
   const next = at >= 0 ? tasks.at((at + step) % tasks.length) : (own.length > 0 ? own : tasks).at(step === 1 ? 0 : -1);
-  if (!next) return;
-  const stack = stackOf({ ptyId: '', projectPath: next.projectPath, taskId: next.taskId });
-  void focusTerminal(stackMembers(terminals, stack)[0], { stack });
+  if (next) void showTask(next.projectPath, next.taskId);
 }

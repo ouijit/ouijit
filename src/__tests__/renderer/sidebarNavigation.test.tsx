@@ -710,6 +710,16 @@ test('next and previous task walk the tasks with something open, in the order th
   await waitFor(() => expect(cards()).toEqual([docs]));
   next();
   await waitFor(() => expect(cards()).toEqual([ship1, ship2].sort()));
+
+  // Under two tags, it counts where it is listed first.
+  act(() => useTerminalStore.getState().updateDisplay(ship1, { tags: ['a'] }));
+  act(() => useTerminalStore.getState().updateDisplay(pricing, { tags: ['c'] }));
+  next();
+  await waitFor(() => expect(cards()).toEqual([docs]));
+  next();
+  await waitFor(() => expect(cards()).toEqual([pricing]));
+  next();
+  await waitFor(() => expect(cards()).toEqual([ship1, ship2].sort()));
 });
 
 describe('opening a task as a chat', () => {

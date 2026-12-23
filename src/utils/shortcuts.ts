@@ -73,15 +73,14 @@ export function withShortcut(
     if (value === defaultShortcut(target, mac)) delete next[target];
     else next[target] = value;
   };
-  const owner = shortcut && shortcutOwner(overrides, shortcut, mac);
+  const owner = shortcut && shortcutOwner(resolveShortcuts(overrides, mac), shortcut);
   if (owner && owner !== id) change(owner, null);
   change(id, shortcut);
   return next;
 }
 
-export function shortcutOwner(overrides: ShortcutOverrides, shortcut: string, mac: boolean): ShortcutId | null {
-  const resolved = resolveShortcuts(overrides, mac);
-  return SHORTCUT_IDS.find((id) => resolved[id] === shortcut) ?? null;
+export function shortcutOwner(keys: Record<ShortcutId, string | null>, shortcut: string): ShortcutId | null {
+  return SHORTCUT_IDS.find((id) => keys[id] === shortcut) ?? null;
 }
 
 /** What is stored, less anything this version or platform cannot use. */
@@ -93,12 +92,12 @@ export function parseShortcutOverrides(raw: string | undefined, mac: boolean): S
     return {};
   }
   if (typeof stored !== 'object' || stored === null) return {};
-  let overrides: ShortcutOverrides = {};
+  const overrides: ShortcutOverrides = {};
   for (const id of SHORTCUT_IDS) {
     const value = (stored as Record<string, unknown>)[id];
     if (value === null) overrides[id] = null;
     else if (typeof value === 'string' && !shortcutProblem(value, mac) && !Object.values(overrides).includes(value)) {
-      overrides = { ...overrides, [id]: value };
+      overrides[id] = value;
     }
   }
   return overrides;
@@ -183,13 +182,16 @@ function reservedFor(shortcut: string, mac: boolean): string | null {
   if (key === 'Enter') return 'for sending and saving';
   if (key === 'Backspace' || key === 'Delete') return 'for editing text';
   if (/^(Arrow|Home$|End$|Page)/.test(key) && strong.length < 2) return 'for moving through text';
-  if (withMain && /^[1-9]$/.test(key)) return 'by the cards in a stack';
+  // What takes these four looks only at whether the main modifier is down, not at what else is.
+  if (modifiers.includes(main)) {
+    if (/^[1-9]$/.test(key)) return 'by the cards in a stack';
+    if (key === 'E') return 'by the task editor';
+    if (key === 'L' || key === 'G') return 'by the canvas';
+  }
   if (withMain && /^[0=+-]$/.test(key)) return 'for zooming';
   if (inEveryApp('C V X A Z', mac).includes(shortcut)) return 'for editing text';
   if (withMain && modifiers.includes('Shift') && /^[CVZ]$/.test(key)) return 'for editing text';
   if (shortcut === 'Ctrl+C') return 'by the terminal';
-  if (shortcut === `${main}+E`) return 'by the task editor';
-  if (shortcut === `${main}+L` || (withMain && key === 'G')) return 'by the canvas';
   const menu = mac
     ? ['Cmd+Q', 'Cmd+H', 'Alt+Cmd+H', 'Cmd+M', 'Cmd+R', 'Shift+Cmd+R', 'Alt+Cmd+I', 'Ctrl+Cmd+F']
     : ['Ctrl+Q', 'Ctrl+M', 'Ctrl+R', 'Ctrl+Shift+R', 'Ctrl+Shift+I', 'F11'];

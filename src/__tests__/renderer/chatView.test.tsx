@@ -326,11 +326,16 @@ describe('chat view', () => {
     expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts);
     fireEvent.keyDown(composer, { key: 'Escape', ctrlKey: true });
     expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts + 1);
+    // It stops even where the composer has its own use for the key.
+    act(() => useShortcutStore.getState().assign('stop-agent', 'Ctrl+Alt+ArrowUp'));
+    fireEvent.keyDown(composer, { key: 'ArrowUp', ctrlKey: true, altKey: true });
+    expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts + 2);
+    expect((composer as HTMLTextAreaElement).value).toBe('');
     act(() => useShortcutStore.getState().reset('stop-agent'));
     fireEvent.keyDown(composer, { key: 'Escape' });
-    expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts + 2);
-    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts + 3);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts + 4);
     expect(window.api.chat.interrupt).toHaveBeenCalledWith(ID);
 
     // An attached image shows as itself, in the composer; another file is its name.

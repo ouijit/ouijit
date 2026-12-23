@@ -455,6 +455,15 @@ export function ChatComposer({
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // Held with another key it may be the one that stops the agent.
     const plainEscape = event.key === 'Escape' && !event.metaKey && !event.ctrlKey;
+    const stops = busy && caps.interrupt && pressed(event.nativeEvent, 'stop-agent');
+    const stop = () => {
+      event.preventDefault();
+      void window.api.chat.interrupt(cardId).catch(report);
+    };
+    if (stops && !plainEscape) {
+      stop();
+      return;
+    }
     if (selected) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -488,9 +497,8 @@ export function ChatComposer({
       event.preventDefault();
       useChatStore.getState().endEdit(cardId);
       setAttachments([]);
-    } else if (busy && caps.interrupt && pressed(event.nativeEvent, 'stop-agent')) {
-      event.preventDefault();
-      void window.api.chat.interrupt(cardId).catch(report);
+    } else if (stops) {
+      stop();
     }
   };
 

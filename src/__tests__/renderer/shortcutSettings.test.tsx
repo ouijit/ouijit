@@ -30,15 +30,17 @@ beforeEach(async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Shortcuts' }));
 });
 
-const saved = () => JSON.parse(stored.get('ui:shortcuts') ?? '{}');
 const keyOf = (label: string) => screen.getByRole('button', { name: new RegExp(`^${label} shortcut: `) });
+/** The actions no longer on the key they start with. */
+const changed = () =>
+  screen.queryAllByRole('button', { name: /^Reset / }).map((b) => b.getAttribute('aria-label')!.slice('Reset '.length));
 const row = (label: string) => within(keyOf(label).closest<HTMLElement>('[data-shortcut]')!);
 const press = (key: string, over: KeyboardEventInit = {}) => fireEvent.keyDown(document.body, { key, ...over });
 const ctrl = { ctrlKey: true };
 const ctrlShift = { ctrlKey: true, shiftKey: true };
 
 describe('Settings → Shortcuts', () => {
-  test('records a key, saves only that, and the action runs on the new key and not the old one', () => {
+  test('records a key, changes only that, and the action runs on the new key and not the old one', () => {
     fireEvent.click(keyOf('Diff'));
     expect(keyOf('Diff').textContent).toBe('Press keys');
     expect(row('Diff').getByRole('status').textContent).toBe('Esc cancels. Backspace removes the key.');
@@ -49,7 +51,7 @@ describe('Settings → Shortcuts', () => {
     press('j', { ...ctrl, repeat: true });
     expect(ran).toEqual([]);
     expect(keyOf('Diff').textContent).toBe('Ctrl+J');
-    expect(saved()).toEqual({ diff: 'Ctrl+J' });
+    expect(changed()).toEqual(['Diff']);
 
     press('D', ctrlShift);
     expect(ran).toEqual([]);
@@ -69,7 +71,7 @@ describe('Settings → Shortcuts', () => {
     expect(row('Shell beside the terminal').getByRole('status').textContent).toBe('Esc cancels.');
     press('D', ctrlShift);
     expect(row('Shell beside the terminal').getByRole('status').textContent).toBe('Ctrl+Shift+D is used by Diff.');
-    expect(saved()).toEqual({});
+    expect(changed()).toEqual([]);
 
     // Leaving it there changes nothing, by Escape or by clicking away, and Settings stays open.
     press('Escape');
@@ -78,14 +80,14 @@ describe('Settings → Shortcuts', () => {
     press('D', ctrlShift);
     fireEvent.mouseDown(document.body);
     expect(row('Shell beside the terminal').queryByRole('status')).toBeNull();
-    expect(saved()).toEqual({});
+    expect(changed()).toEqual([]);
 
     fireEvent.click(keyOf('Shell beside the terminal'));
     press('D', ctrlShift);
     fireEvent.click(row('Shell beside the terminal').getByRole('button', { name: 'Use it here' }));
     expect(keyOf('Shell beside the terminal').textContent).toBe('Ctrl+Shift+D');
     expect(keyOf('Diff').textContent).toBe('Set');
-    expect(saved()).toEqual({ shell: 'Ctrl+Shift+D', diff: null });
+    expect(changed()).toEqual(['Shell beside the terminal', 'Diff']);
     press('D', ctrlShift);
     expect(ran).toEqual(['shell']);
 
@@ -95,8 +97,7 @@ describe('Settings → Shortcuts', () => {
     press('Enter');
     expect(keyOf('Diff').textContent).toBe('Ctrl+Shift+D');
     expect(keyOf('Shell beside the terminal').textContent).toBe('Set');
-    expect(saved()).toEqual({});
-    expect(screen.queryByRole('button', { name: /^Reset / })).toBeNull();
+    expect(changed()).toEqual([]);
   });
 
   test('refuses a key that is spoken for or has no modifier, removes one, and starts next time from what was saved', async () => {
@@ -108,7 +109,7 @@ describe('Settings → Shortcuts', () => {
     expect(row('Board').queryByRole('button', { name: 'Use it here' })).toBeNull();
     // Still recording: the next key counts.
     press('F6');
-    expect(saved()).toEqual({ board: 'F6' });
+    expect(changed()).toEqual(['Board']);
 
     fireEvent.click(keyOf('Diff'));
     press('Backspace');
@@ -122,6 +123,6 @@ describe('Settings → Shortcuts', () => {
     expect(keyOf('Diff').textContent).toBe('Set');
     fireEvent.click(row('Board').getByRole('button', { name: 'Reset Board' }));
     expect(keyOf('Board').textContent).toBe('Ctrl+T');
-    expect(saved()).toEqual({ diff: null });
+    expect(changed()).toEqual(['Diff']);
   });
 });

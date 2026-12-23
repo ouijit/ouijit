@@ -12,17 +12,11 @@ const PLATFORMS = [
   { name: 'Linux', platform: 'Linux x86_64', mod: 'Control', shift: 'Control+Shift', diff: 'Control+Shift+d' },
 ];
 
-const store = <T>(page: Page, name: '__appStore' | '__terminalStore', read: (state: any) => T): Promise<T> =>
-  page.evaluate(([n, fn]) => new Function('s', `return (${fn})(s)`)((window as any)[n].getState()), [
-    name,
-    read.toString(),
-  ] as const);
-const selection = (page: Page) => store<any>(page, '__appStore', (s) => s.selection);
-const order = (page: Page) => store<string[]>(page, '__terminalStore', (s) => s.order);
-const displays = (page: Page) => store<Record<string, any>>(page, '__terminalStore', (s) => s.displayStates);
+const selection = (page: Page) => page.evaluate(() => (window as any).__appStore.getState().selection);
+const order = (page: Page): Promise<string[]> => page.evaluate(() => (window as any).__terminalStore.getState().order);
+const displays = (page: Page): Promise<Record<string, any>> =>
+  page.evaluate(() => (window as any).__terminalStore.getState().displayStates);
 const front = (page: Page) => page.locator('.project-card--active').getAttribute('data-pty-id');
-const saved = (page: Page) =>
-  page.evaluate(async () => JSON.parse((await window.api.globalSettings.get('ui:shortcuts')) ?? '{}'));
 
 async function runAs(page: Page, platform: string): Promise<void> {
   await page.addInitScript((value) => {
@@ -146,17 +140,14 @@ for (const { name, platform, mod, shift, diff } of PLATFORMS) {
 
     // Next and previous, over tasks with something open.
     await appPage.keyboard.press(`${mod}+t`);
-    for (const task of ['First', 'Second']) {
+    for (const [task, taskId] of [
+      ['First', 1],
+      ['Second', 2],
+    ] as const) {
       await appPage.locator('.kanban-card', { hasText: task }).first().click({ button: 'right' });
       await appPage.locator('.context-menu--visible').getByRole('button', { name: 'Start', exact: true }).click();
       await expect
-        .poll(
-          async () =>
-            Object.values(await displays(appPage)).some(
-              (d) => d.label === task || d.taskId === (task === 'First' ? 1 : 2),
-            ),
-          { timeout: 15_000 },
-        )
+        .poll(async () => Object.values(await displays(appPage)).some((d) => d.taskId === taskId), { timeout: 15_000 })
         .toBe(true);
       await expect(appPage.locator('.project-card--active .terminal-xterm-container')).toBeVisible();
       if (task === 'First') await appPage.keyboard.press(`${mod}+t`);
@@ -217,12 +208,12 @@ test('Settings records a key, moves one from another action, resets, and keeps o
   const mod = mac ? 'Meta' : 'Control';
   const diff = mac ? 'Meta+d' : 'Control+Shift+d';
   const shown = mac ? '⌘ D' : 'Ctrl+Shift+D';
-  const chosen = mac ? { shell: 'Cmd+D' } : { shell: 'Ctrl+Shift+D' };
   let relaunched: ElectronApplication | undefined;
   try {
     await enterProject(appPage, testRepo.repoPath);
     await openShortcuts(appPage, mod);
-    expect(await saved(appPage)).toEqual({});
+    const resets = (page: Page) => page.getByRole('button', { name: /^Reset / });
+    await expect(resets(appPage)).toHaveCount(0);
 
     await record(appPage, 'Board', 'F6');
     await expect(key(appPage, 'Board')).toHaveText('F6');
@@ -230,15 +221,16 @@ test('Settings records a key, moves one from another action, resets, and keeps o
     await record(appPage, 'Shell beside the terminal', diff);
     const shell = row(appPage, 'Shell beside the terminal');
     await expect(shell.getByRole('status')).toHaveText(`${shown} is used by Diff.`);
-    expect(await saved(appPage)).toEqual({ board: 'F6' });
+    await expect(key(appPage, 'Diff')).toHaveText(shown);
     await shell.getByRole('button', { name: 'Use it here' }).click();
     await expect(key(appPage, 'Shell beside the terminal')).toHaveText(shown);
     await expect(key(appPage, 'Diff')).toHaveText('Set');
-    await expect.poll(() => saved(appPage)).toEqual({ board: 'F6', ...chosen, diff: null });
+    await expect(resets(appPage)).toHaveCount(3);
 
     await row(appPage, 'Board').getByRole('button', { name: 'Reset Board' }).click();
     await expect(key(appPage, 'Board')).toHaveText(mac ? '⌘ T' : 'Ctrl+T');
-    await expect.poll(() => saved(appPage)).toEqual({ ...chosen, diff: null });
+    // Answered after the writes sent before it.
+    await appPage.evaluate(() => window.api.globalSettings.get('ui:shortcuts'));
     await electronApp.close();
 
     relaunched = await launchApp(userDataDir);
@@ -256,6 +248,8 @@ test('Settings records a key, moves one from another action, resets, and keeps o
     await openShortcuts(page, mod);
     await expect(key(page, 'Shell beside the terminal')).toHaveText(shown);
     await expect(key(page, 'Diff')).toHaveText('Set');
+    await expect(key(page, 'Board')).toHaveText(mac ? '⌘ T' : 'Ctrl+T');
+    await expect(resets(page)).toHaveCount(2);
   } finally {
     await relaunched?.close().catch(() => {});
   }

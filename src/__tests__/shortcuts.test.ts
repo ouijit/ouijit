@@ -97,6 +97,10 @@ describe.each(PLATFORMS)('on %s', (_name, mac) => {
     expect(shortcutProblem(`${main}+Enter`, mac)).toContain('sending');
     expect(shortcutProblem(`${main}+C`, mac)).toBe(`${shown}C is used for editing text.`);
     expect(shortcutProblem(`${main}+3`, mac)).toContain('cards');
+    // The fixed keys ignore a further modifier, so one with it is theirs too.
+    const more = mac ? 'Ctrl+Cmd' : 'Ctrl+Alt';
+    for (const key of ['1', 'E', 'G', 'L']) expect(shortcutProblem(`${more}+${key}`, mac)).toContain('is used by');
+    expect(shortcutProblem(`${more}+J`, mac)).toBeNull();
     expect(shortcutProblem(`${main}+Q`, mac)).toContain('app menu');
     expect(shortcutProblem(`${main}+ArrowLeft`, mac)).toContain('moving through text');
     expect(shortcutProblem(mac ? 'Alt+Cmd+ArrowLeft' : 'Ctrl+Alt+ArrowLeft', mac)).toBeNull();

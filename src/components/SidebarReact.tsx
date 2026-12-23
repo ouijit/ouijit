@@ -480,8 +480,7 @@ function ProjectsTree({ onCloneSelect }: { onCloneSelect: (projectPath: string) 
     }),
   );
 
-  const [orderedPaths, setOrderedPaths] = useState<string[]>([]);
-  useEffect(() => setOrderedPaths(projects.map((p) => p.path)), [projects]);
+  const orderedPaths = useMemo(() => projects.map((p) => p.path), [projects]);
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.path, p])), [projects]);
 
   const loadedFlags = useExperimentalStore((s) => s.flagsByProject);
@@ -501,7 +500,6 @@ function ProjectsTree({ onCloneSelect }: { onCloneSelect: (projectPath: string) 
         orderedPaths.indexOf(active.id as string),
         orderedPaths.indexOf(over.id as string),
       );
-      setOrderedPaths(next);
       useAppStore.getState().setProjects(next.flatMap((path) => projectMap.get(path) ?? []));
       void window.api.reorderProjects(next);
     },

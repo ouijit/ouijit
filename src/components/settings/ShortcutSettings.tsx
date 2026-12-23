@@ -28,7 +28,7 @@ interface Recording {
 }
 
 function takenBy(id: ShortcutId, shortcut: string): Recording | null {
-  const owner = shortcutOwner(useShortcutStore.getState().overrides, shortcut, isMac);
+  const owner = shortcutOwner(useShortcutStore.getState().keys, shortcut);
   if (!owner || owner === id) return null;
   const problem = `${formatShortcut(shortcut, isMac)} is used by ${SHORTCUTS[owner].label}.`;
   return { id, shortcut, problem, taken: true };
@@ -62,7 +62,7 @@ export function ShortcutSettings() {
   current.current = recording;
   const active = recording !== null;
 
-  // On the window, ahead of every other key handler, which all listen on the document or below.
+  // On the window, so it runs before the shortcut and Escape handlers on the document.
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {

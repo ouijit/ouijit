@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useShortcutStore } from '../stores/shortcutStore';
 import { isMac } from '../utils/modKey';
-import { SHORTCUT_IDS, shortcutOf, type ShortcutEvent, type ShortcutId } from '../utils/shortcuts';
+import { shortcutOf, shortcutOwner, type ShortcutEvent, type ShortcutId } from '../utils/shortcuts';
 
 /** Returns false to let the key through. */
 type Handler = () => boolean | void;
@@ -16,7 +16,8 @@ export function pressed(e: ShortcutEvent, id: ShortcutId): boolean {
 
 /** In capture, so a focused terminal never sees a key an action takes, a held one included. */
 function onKeyDown(e: KeyboardEvent): void {
-  const id = SHORTCUT_IDS.find((candidate) => pressed(e, candidate));
+  const shortcut = shortcutOf(e, isMac);
+  const id = shortcut && shortcutOwner(useShortcutStore.getState().keys, shortcut);
   if (!id) return;
   for (const handlers of [...registered].reverse()) {
     const run = handlers.current[id];
