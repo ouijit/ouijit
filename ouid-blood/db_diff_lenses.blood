@@ -1,0 +1,44 @@
+namespace ouid.db.diff_lenses
+
+/// A pull request's lens and a worktree diff's share this table, told apart by `subject_key`.
+pub struct LensRow {
+    pub pin: Option<str>
+    pub groups: Option<str>
+    pub lens_id: Option<str>
+    pub lens_name: Option<str>
+    pub omitted: i64
+    pub running_lens_id: Option<str>
+    pub running_since: Option<str>
+}
+
+pub fn get(db: ouid.db.Db, project_path: str, subject_key: str) -> Option<LensRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let found = db.get(
+        "SELECT * FROM diff_lenses WHERE project_path = ? AND subject_key = ?",
+        [.Text(project_path.clone()), .Text(subject_key.clone())],
+    )?
+    let .Some(r) = found else { return .None }
+    .Some(LensRow {
+        pin: r.text("pin")
+        groups: r.text("groups")
+        lens_id: r.text("lens_id")
+        lens_name: r.text("lens_name")
+        omitted: r.int("omitted") ?? 0
+        running_lens_id: r.text("running_lens_id")
+        running_since: r.text("running_since")
+    })
+}
+
+/// Groups posted directly, by an agent that read the diff itself: no lens is credited.
+pub fn save_posted(db: ouid.db.Db, project_path: str, subject_key: str, pin: str, groups: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run(
+        "INSERT INTO diff_lenses (project_path, subject_key, pin, groups, lens_id, lens_name, omitted) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_path, subject_key) DO UPDATE SET pin = excluded.pin, groups = excluded.groups, lens_id = excluded.lens_id, lens_name = excluded.lens_name, omitted = excluded.omitted, running_lens_id = NULL, running_since = NULL",
+        [.Text(project_path.clone()), .Text(subject_key.clone()), .Text(pin.clone()), .Text(groups.clone()), .Null, .Null, .Int(0)],
+    )?
+}
+
+pub fn delete(db: ouid.db.Db, project_path: str, subject_key: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run(
+        "DELETE FROM diff_lenses WHERE project_path = ? AND subject_key = ?",
+        [.Text(project_path.clone()), .Text(subject_key.clone())],
+    )?
+}
