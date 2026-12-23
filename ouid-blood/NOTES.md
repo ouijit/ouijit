@@ -20,8 +20,10 @@ this very binary; `bin/ouijit-holder`, `bin/ouijit` and `bin/nono` from the
 `bin` beside it (an install) or the checkout's `resources/bin`; and the
 stamps `version`, `runtime` (`native`, where today's says which Node) and
 `generation`. They go over as one `tar | ssh`, staged as symlinks for
-`tar -h`. No Node and no `node_modules` go: the Agent SDK helper, once the
-chats slice has one, has to join this list and bring its own Node.
+`tar -h`. Claude chats there need the Node helper (BOUNDARY.md, "On another
+machine"), so `claude-helper.mjs` goes too, and a Node unless the machine has
+one of 22 or newer; `runtime` is then that Node's path, or `shipped`, and a
+change of either reinstalls.
 
 The server reads its version from the `version` file beside it, `dev` when
 there is none, as `ouid.cjs` does; a packaged build has to write one. With no
@@ -39,9 +41,16 @@ each returns at once.
 
 A terminal's `SSH_AUTH_SOCK` is `<ouid dir>/agent.sock` once any connection
 has brought an agent (`terminals_env.blood` asks
-`ouid.machines.session_agent_socket`). `task:status`, `chat:news` and
-`orchestration:*` from a machine, which follows and the Overview turn into
-news here, are dropped until those slices expose a function to hand them to.
+`ouid.machines.session_agent_socket`), and so is a clone's there. An ouid
+knows it is on another machine by running from `~/.ouijit/ouid/`.
+
+A sandboxed caller is held to its CLI access here (`ouid.hooks.allows`)
+before its call goes to a machine; the machine serves it as `Auth.forwarded`,
+at Whole board but still sandboxed, and opens no terminal or chat for it.
+Follows reads a task or chat on a machine with a forwarded GET
+(`follows_remote.blood`), answered later, and keeps what came back so news can
+name it. `chat:probe` (`agents.blood`) checks an agent's CLI the way each
+driver's `probe` does, on the login shell's `PATH`.
 
 ## Linear
 

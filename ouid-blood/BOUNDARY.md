@@ -60,6 +60,24 @@ pushes them as `chat:event`, and does everything a chat's status changes set off
   `CLAUDE_CONFIG_DIR` in a temporary folder, as `src/chat/e2eAgent.ts` does.
 - What the SDK reads of Claude's own files: settings, `~/.claude/projects` transcripts for history.
 
+## On another machine
+
+A machine's ouid is this same binary, so Claude chats there need the helper and a Node there too.
+The install (`machines_dial.blood`, `machines_node.blood`) sends `claude-helper.mjs` beside the
+binary. If the machine's login shell has a `node` of 22 or newer, the install links
+`~/.ouijit/ouid/node/bin/node` to it; otherwise it copies this computer's Node there: `OUID_NODE`,
+else `node/bin/node` beside this binary, else the `node` on `PATH`, if it is 22 or newer. The
+helper looks for `OUID_NODE`, then `node/bin/node` beside the binary, then `PATH`
+(`chats_claude.blood`'s `helper_argv`). The `runtime` stamp is the machine's Node path, or
+`shipped`, so a machine that gains or loses a Node gets reinstalled. The consent sheet lists the
+Node as its own row when one is copied.
+
+What this does not cover: a copied Node runs only where this computer's does, which is Apple
+silicon to Apple silicon. No Node is downloaded, so the Node shipped is whichever one the build
+put beside the binary, or the developer's; pinning it means the packager placing a pinned
+`node/bin/node` beside ouid, which nothing does yet. Codex, pi, opencode and ACP chats need
+neither file.
+
 ## Not across yet
 
 The driver calls ouid does not make yet: `setEffort`, `rewind`, `compact`, `clear`,
