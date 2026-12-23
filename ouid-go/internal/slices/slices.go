@@ -10,6 +10,7 @@ import (
 	_ "github.com/ouijit/ouijit/ouid-go/internal/follows"
 	_ "github.com/ouijit/ouijit/ouid-go/internal/github"
 	_ "github.com/ouijit/ouijit/ouid-go/internal/machines"
+	_ "github.com/ouijit/ouijit/ouid-go/internal/projects"
 	_ "github.com/ouijit/ouijit/ouid-go/internal/terminals"
 	_ "github.com/ouijit/ouijit/ouid-go/internal/window"
 )
