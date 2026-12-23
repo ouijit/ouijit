@@ -81,7 +81,15 @@ describe.each(PLATFORMS)('on %s', (_name, mac) => {
     for (const broken of [undefined, '', 'nope', '[]', 'null', '3']) {
       expect(parseShortcutOverrides(broken, mac)).toEqual({});
     }
-    const mixed = { gone: 'Ctrl+J', board: 'B', diff: 7, runner: 'Ctrl+J', shell: 'Ctrl+J', palette: 'F3' };
+    const mixed = {
+      gone: 'Ctrl+J',
+      settings: '',
+      board: 'B',
+      diff: 7,
+      runner: 'Ctrl+J',
+      shell: 'Ctrl+J',
+      palette: 'F3',
+    };
     expect(parseShortcutOverrides(JSON.stringify(mixed), mac)).toEqual({ palette: 'F3', shell: 'Ctrl+J' });
     // A key chosen before a later version made it another action's default still runs the one chosen.
     const board = defaultShortcut('board', mac)!;

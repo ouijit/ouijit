@@ -96,7 +96,12 @@ export function parseShortcutOverrides(raw: string | undefined, mac: boolean): S
   for (const id of SHORTCUT_IDS) {
     const value = (stored as Record<string, unknown>)[id];
     if (value === null) overrides[id] = null;
-    else if (typeof value === 'string' && !shortcutProblem(value, mac) && !Object.values(overrides).includes(value)) {
+    else if (
+      typeof value === 'string' &&
+      value &&
+      !shortcutProblem(value, mac) &&
+      !Object.values(overrides).includes(value)
+    ) {
       overrides[id] = value;
     }
   }
