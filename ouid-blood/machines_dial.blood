@@ -444,6 +444,18 @@ pub fn cancel_update(mut st: ouid.State, host: str, to: ReplyTo) needs { ouid.Os
     reply_list(mut st, to, host)
 }
 
+/// Whether a machine still owes an answer about its agents.
+pub fn probing(st: ouid.State) -> bool {
+    for m in st.machines.all {
+        if m.connected {
+            for a in m.agent_answers {
+                if a.is_null() { return true }
+            }
+        }
+    }
+    false
+}
+
 pub fn refresh_agents(mut st: ouid.State) needs { ouid.Os } {
     let hosts: Vec<str> = []
     for m in st.machines.all {
@@ -696,6 +708,11 @@ pub fn payload_bin() -> str needs { ouid.Os } {
     ""
 }
 
+/// Claude chats' Node helper (BOUNDARY.md), which the server there runs with that machine's Node.
+priv fn claude_helper() -> str needs { ouid.Os } {
+    std.path.join(std.path.parent(own_exe()) ?? ".", "claude-helper.mjs")
+}
+
 priv fn megabytes(bytes: u64) -> str {
     let mb = (bytes + 500000) / 1000000
     "${if mb < 1 { 1 } else { mb }} MB"
@@ -724,7 +741,7 @@ priv fn row(what: str, where: str, size: str) -> std.json.Value {
 priv fn consent_rows(st: ouid.State, facts: Vec<Fact>) -> std.json.Value needs { ouid.Os } {
     let bin = payload_bin()
     let arch = fact(facts, "system").split(" ")
-    let total = size_of(own_exe()) + size_of(std.path.join(bin, "ouijit-holder")) + size_of(std.path.join(bin, "ouijit"))
+    let total = size_of(own_exe()) + size_of(claude_helper()) + size_of(std.path.join(bin, "ouijit-holder")) + size_of(std.path.join(bin, "ouijit"))
     let rows: Vec<std.json.Value> = [row("Ouijit ${release(st.version)} for macOS ${if arch.len() > 1 { arch[1].clone() } else { "arm64" }}", "~/$REMOTE_DIR/ouid", megabytes(total))]
     let nono = std.path.join(bin, "nono")
     if bin.len() > 0 && (std.sys.Fs.exists(nono) ?? false) {
@@ -750,6 +767,10 @@ priv fn stage(st: ouid.State) -> Result<str, str> needs { ouid.Os } {
     let dir = "/tmp/ouid-install-$tag"
     std.sys.Fs.make_dir_all(std.path.join(dir, "bin")) ?? ()
     std.sys.Fs.symlink(own_exe(), std.path.join(dir, "ouid")) ?? ()
+    let helper = claude_helper()
+    if std.sys.Fs.exists(helper) ?? false {
+        std.sys.Fs.symlink(helper, std.path.join(dir, "claude-helper.mjs")) ?? ()
+    }
     std.sys.Fs.symlink(std.path.join(bin, "ouijit-holder"), std.path.join(dir, "bin/ouijit-holder")) ?? ()
     for name in ["ouijit", "nono"] {
         let file = std.path.join(bin, name)
@@ -1215,6 +1236,11 @@ priv fn agent_answered(mut st: ouid.State, i: u64, index: u64, ok: bool, value: 
     }
     st.machines.all[i].agents = ouid.list(st.machines.all[i].agent_answers.clone())
     announce(mut st)
+    if !probing(st) {
+        for c in std.mem.take(mut st.machines.refreshing) {
+            st.answer(c, .Done { value: std.json.Value.Null })
+        }
+    }
 }
 
 // ── Failing and closing ─────────────────────────────────────────────────
@@ -1425,7 +1451,7 @@ priv fn on_reply(mut st: ouid.State, id: u64, ok: bool, value: std.json.Value, e
             if ok { reply_list(mut st, to, host) } else { reply_failed(mut st, to, 500, error) }
         },
         .Forward { call, channel } => forwarded(mut st, host, call, channel, ok, value, error),
-        .ForwardApi { to } => forwarded_api(mut st, host, to, ok, value, error),
+        .ForwardApi { to, req } => forwarded_api(mut st, host, to, req, ok, value, error),
         .Merge { id } => merge_answer(mut st, host, id, ok, value),
         .Follows { what } => ouid.follows.machine_replied(mut st, host, what, ok, to_local(st, host, value)),
     }

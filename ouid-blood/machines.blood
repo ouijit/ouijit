@@ -176,7 +176,7 @@ pub enum Purpose {
     Removing { step: u64, forget: bool, waiters: Vec<Waiter> },
     Option { to: ReplyTo },
     Forward { call: ouid.Call, channel: str },
-    ForwardApi { to: ReplyTo },
+    ForwardApi { to: ReplyTo, req: ouid.Request },
     Merge { id: u64 },
     Follows { what: str },
 }
@@ -212,6 +212,7 @@ pub struct State {
     pub tried_linger: bool,
     pub apis: Map<u64, ouid.Call>,
     pub next_api: u64,
+    pub refreshing: Vec<ouid.Call>,
 }
 
 pub fn State.new() -> State {
@@ -220,6 +221,7 @@ pub fn State.new() -> State {
         loaded: false,
         all: [],
         next_gen: 1,
+        refreshing: [],
         jobs: Map.new(),
         next_job: 1,
         calls: Map.new(),
@@ -286,7 +288,11 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
     }
     if channel == "machines:refresh-agents" {
         refresh_agents(mut st)
-        return .Done { value: std.json.Value.Null }
+        if !probing(st) {
+            return .Done { value: std.json.Value.Null }
+        }
+        st.machines.refreshing.push(c.clone())
+        return .Later
     }
     if channel == "machines:set-enabled" {
         set_enabled(mut st, host, ouid.arg_bool(args, 1))

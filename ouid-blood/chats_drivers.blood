@@ -1,0 +1,77 @@
+namespace ouid.chats
+
+// The drivers ouid runs itself besides ACP: each keeps its state in its own field of the
+// session and reports through the `sink_*` functions, as `DriverSink` does.
+
+pub fn is_native(driver: str) -> bool {
+    driver == "codex" || driver == "pi" || driver == "opencode"
+}
+
+pub fn native_start(mut st: ouid.State, mut s: Session, resume: Option<str>, env: Vec<str>) -> Option<str> needs { ouid.Os } {
+    if s.agent == "codex" { return codex_start(mut st, mut s, resume, env) }
+    if s.agent == "pi" { return pi_start(mut st, mut s, resume, env) }
+    opencode_start(mut st, mut s, resume, env)
+}
+
+pub fn native_prompt(mut st: ouid.State, mut s: Session, node: std.json.Value) needs { ouid.Os } {
+    if s.driver == "codex" { codex_prompt(mut st, mut s, node) }
+    else if s.driver == "pi" { pi_prompt(mut st, mut s, node) }
+    else { opencode_prompt(mut st, mut s, node) }
+}
+
+pub fn native_send(mut st: ouid.State, mut s: Session, node: std.json.Value, how: str) needs { ouid.Os } {
+    if s.driver == "codex" { codex_send(mut st, mut s, node, how) }
+    else if s.driver == "pi" { pi_send(mut st, mut s, node, how) }
+    else { opencode_send(mut st, mut s, node, how) }
+}
+
+pub fn native_interrupt(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    if s.driver == "codex" { codex_interrupt(mut st, mut s) }
+    else if s.driver == "pi" { pi_interrupt(mut st, mut s) }
+    else { opencode_interrupt(mut st, mut s) }
+}
+
+pub fn native_answer(mut st: ouid.State, mut s: Session, rpc_id: std.json.Value, answer: std.json.Value) needs { ouid.Os } {
+    if s.driver == "codex" { codex_answer(mut st, mut s, rpc_id, answer) }
+    else if s.driver == "pi" { pi_answer(mut st, mut s, rpc_id, answer) }
+    else { opencode_answer(mut st, mut s, rpc_id, answer) }
+}
+
+pub fn native_set_model(mut st: ouid.State, mut s: Session, model: str) needs { ouid.Os } {
+    if s.driver == "codex" { codex_set_model(mut st, mut s, model) }
+    else if s.driver == "pi" { pi_set_model(mut st, mut s, model) }
+    else { opencode_set_model(mut st, mut s, model) }
+}
+
+pub fn native_set_mode(mut st: ouid.State, mut s: Session, mode: str) needs { ouid.Os } {
+    if s.driver == "codex" { codex_set_mode(mut st, mut s, mode) }
+    else if s.driver == "pi" { pi_set_mode(mut st, mut s, mode) }
+    else { opencode_set_mode(mut st, mut s, mode) }
+}
+
+pub fn native_close(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    if s.driver == "codex" { codex_close(mut st, mut s) }
+    else if s.driver == "pi" { pi_close(mut st, mut s) }
+    else { opencode_close(mut st, mut s) }
+}
+
+pub fn native_child(mut st: ouid.State, mut s: Session, name: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    if s.agent == "codex" { codex_child(mut st, mut s, name, event) }
+    else if s.agent == "pi" { pi_child(mut st, mut s, name, event) }
+    else { opencode_child(mut st, mut s, name, event) }
+}
+
+/// Timers keyed `<driver>:<chat id>:<name>`.
+pub fn native_timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    let first = key.find(":") ?? key.len()
+    if first == key.len() { return }
+    let rest: str = key[first + 1..].clone()
+    let second = rest.find(":") ?? rest.len()
+    let id: str = rest[0..second].clone()
+    let name: str = if second < rest.len() { rest[second + 1..].clone() } else { "" }
+    let .Some(s) = take(mut st, id) else { return }
+    if s.agent == "codex" { codex_timer(mut st, mut s, name) }
+    else if s.agent == "pi" { pi_timer(mut st, mut s, name) }
+    else if s.agent == "opencode" { opencode_timer(mut st, mut s, name) }
+    put(mut st, move s)
+}

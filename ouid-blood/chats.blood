@@ -40,6 +40,8 @@ pub struct State {
     pub home_current: str,
     pub helper: Helper,
     pub restart_when_free: Vec<str>,
+    pub probes: Vec<Probe>,
+    pub turned: Vec<str>,
 }
 
 pub fn State.new() -> State {
@@ -58,6 +60,8 @@ pub fn State.new() -> State {
         home_current: "",
         helper: Helper.new(),
         restart_when_free: [],
+        probes: [],
+        turned: [],
     }
 }
 
@@ -67,7 +71,7 @@ pub fn invoke(st: ouid.State) -> Vec<str> {
         "chat:start", "chat:snapshot", "chat:list-live", "chat:list-cards", "chat:since",
         "chat:latest-for-task", "chat:empty-for-task", "chat:card-chats", "chat:prompt", "chat:stopBackground",
         "chat:answer", "chat:interrupt", "chat:set-model", "chat:stop", "chat:trash",
-        "chat:restore", "card:states",
+        "chat:restore", "card:states", "chat:set-effort", "chat:set-mode", "chat:probe",
     ] {
         channels.push(c.clone())
     }
@@ -118,14 +122,15 @@ pub fn remember_live_soon(mut st: ouid.State) {
     st.chats.live_due = true
 }
 
-priv fn live_at_last_stop(st: ouid.State) -> Vec<str> needs { ouid.Os } {
+/// Each with whether a turn was under way when it stopped.
+priv fn live_at_last_stop(st: ouid.State) -> Vec<(str, bool)> needs { ouid.Os } {
     let parsed = std.json.Value.parse(std.sys.Fs.read_text(live_file(st)) ?? "") ?? std.json.Value.Null
-    let out: Vec<str> = []
+    let out: Vec<(str, bool)> = []
     for item in items_of(parsed) {
         if item.as_str() is .Some(id) {
-            out.push(id)
+            out.push((id, false))
         } else if ouid.field_str(item, "id") is .Some(id) {
-            out.push(id)
+            out.push((id, ouid.field_bool(item, "midTurn") == .Some(true)))
         }
     }
     out
@@ -146,12 +151,15 @@ priv fn resume(mut st: ouid.State) needs { ouid.Os } {
 
 /// The chats the stable app had open when it quit, on their conversations.
 pub fn resume_stable(mut st: ouid.State, ids: Vec<str>) needs { ouid.Os } {
-    resume_ids(mut st, ids)
+    let entries: Vec<(str, bool)> = []
+    for id in ids { entries.push((id.clone(), false)) }
+    resume_ids(mut st, entries)
     remember_live(mut st)
 }
 
-priv fn resume_ids(mut st: ouid.State, ids: Vec<str>) needs { ouid.Os } {
-    for id in ids {
+priv fn resume_ids(mut st: ouid.State, entries: Vec<(str, bool)>) needs { ouid.Os } {
+    for entry in entries {
+        let id = entry.0.clone()
         let .Some(row) = ouid.db.chats.get(st.db, id) ?? .None else { continue }
         if row.trashed_at.is_some() || !is_agent_id(row.agent) || is_live(st, id) {
             continue
@@ -164,6 +172,7 @@ priv fn resume_ids(mut st: ouid.State, ids: Vec<str>) needs { ouid.Os } {
         }
         if row.role == "home" {
             resume_home(mut st, id)
+            if entry.1 { tell_cut_off(mut st, id) }
             continue
         }
         let options = object([
@@ -177,8 +186,25 @@ priv fn resume_ids(mut st: ouid.State, ids: Vec<str>) needs { ouid.Os } {
         if row.task_id is .Some(n) { options = set(options, "taskId", ouid.int(n)) }
         if row.worktree_path is .Some(w) { options = set(options, "worktreePath", ouid.text(w)) }
         start_chat(mut st, options, .Nobody)
-        st.info("resumed a chat", object([("id", ouid.text(id))]))
+        st.info("resumed a chat", object([("id", ouid.text(id)), ("cutOff", ouid.flag(entry.1))]))
+        if entry.1 { tell_cut_off(mut st, id) }
     }
+}
+
+/// The turn is not carried on, so whoever follows the chat hears it was cut off.
+priv fn tell_cut_off(mut st: ouid.State, id: str) needs { ouid.Os } {
+    let .Some(info) = st.chats.sessions.get_view(id.clone()).map { move s => s.info.clone() } else { return }
+    let who = ouid.follows.describe_session(st, info)
+    let label = ouid.field_str(info, "label") ?? "A chat"
+    let subject = ouid.follows.session_subject(st, id)
+    ouid.follows.wake_follower(
+        mut st,
+        .None,
+        "$who was cut off mid-turn when Ouijit restarted. Its conversation is back, but the turn was not carried on; message it to continue.",
+        ouid.follows.event_note(label, "was interrupted by a restart", .None),
+        .Some(subject),
+        .None,
+    )
 }
 
 pub fn start(mut st: ouid.State) needs { ouid.Os } {
@@ -519,6 +545,14 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
         start_chat(mut st, ouid.arg(args, 0), to)
         return .Later
     }
+    if channel == "chat:set-effort" {
+        set_effort(mut st, id, ouid.arg_str(args, 1) ?? "", to)
+        return .Later
+    }
+    if channel == "chat:probe" {
+        probe_agent(mut st, id, to)
+        return .Later
+    }
     if channel == "chat:snapshot" {
         return .Done { value: snapshot_of(st, id) }
     }
@@ -589,6 +623,10 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
         interrupt(mut st, id, to)
         return .Later
     }
+    if channel == "chat:set-mode" {
+        set_mode(mut st, id, ouid.arg_str(args, 1) ?? "", to)
+        return .Later
+    }
     if channel == "chat:set-model" {
         set_model(mut st, id, ouid.arg_str(args, 1) ?? "", to)
         return .Later
@@ -635,6 +673,10 @@ pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
         poll_timed_out(mut st, key)
     } else if key.starts_with("open:") || key.starts_with("revive:") {
         opening_due(mut st, key)
+    } else if key.starts_with("codex:") || key.starts_with("pi:") || key.starts_with("opencode:") {
+        native_timer(mut st, key)
+    } else if key.starts_with("probe:") {
+        probe_timed_out(mut st, key)
     } else if key.starts_with("nono:") {
         nono_ready(mut st, key[5..].clone())
     } else if key.starts_with("restart:") {
@@ -648,12 +690,21 @@ pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.
         helper_event(mut st, event)
         return
     }
+    if key.starts_with("probe:") {
+        probe_child(mut st, key, event)
+        return
+    }
     let hash = key.find("#") ?? key.len()
     if hash == key.len() { return }
     let id: str = key[0..hash].clone()
-    let generation = std.num.parse_u64(key[hash + 1..]) ?? 0
+    let after: str = key[hash + 1..].clone()
+    let second = after.find("#") ?? after.len()
+    let generation = std.num.parse_u64(after[0..second]) ?? 0
+    let name: str = if second < after.len() { after[second + 1..].clone() } else { "" }
     let .Some(s) = take(mut st, id) else { return }
-    if s.generation == generation {
+    if s.generation == generation && is_native(s.agent) {
+        native_child(mut st, mut s, name, event)
+    } else if s.generation == generation {
         match event {
             .Output { stream, bytes } => acp_output(mut st, mut s, stream, bytes),
             .Exited { code, signal } => acp_exited(mut st, mut s, code, signal),
