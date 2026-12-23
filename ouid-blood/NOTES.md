@@ -91,10 +91,10 @@ Language or library gaps that block tests, each with its workaround or the wall.
 `node scripts/measure-ouid.mjs <ouid>`, on an M-series Mac. Today's TypeScript
 ouid (`dist-ouid/ouid.cjs` on Node 22.23.2) at the start of this work:
 
-| | TypeScript ouid | Blood ouid, core only (aded2b94) | Blood ouid, all slices in, chats still a stub |
+| | TypeScript ouid | Blood ouid, core only (aded2b94) | Blood ouid, every slice but chats (272dc021) |
 | --- | --- | --- | --- |
-| Size | 2.9 MB bundle + 108 MB Node; installed server 139 MB (Ouijit Server.app 112 MB, ouid.cjs 3.1 MB, node_modules 24 MB) | 0.80 MB, one binary (holder and CLI unchanged) | 3.04 MB |
-| Startup to hello | 211 ms | 58 ms | 35 ms median (listens first and greets clients between slice starts; the first runs of a measurement reached 0.2–0.8 s while other suites ran) |
-| Idle RSS | 104.5 MB | 4.2 MB | 6.1 MB |
-| Loaded RSS (200 tasks, 8 terminals × 2 MB, 500 board reads) | 133.4 MB peak | not yet (no tasks or terminals) | 8.2 MB peak (ouid alone; holders are separate processes in both) |
-| Acceptance suite | 100 passed, 1 failed, 6 skipped of 107 | 2 passed of 107 | 64 passed of 112 (5 tests added by slices, each passing against TypeScript first; 22 of the 32 failures wait on chats) |
+| Size | 2.9 MB bundle + 108 MB Node; installed server 139 MB (Ouijit Server.app 112 MB, ouid.cjs 3.1 MB, node_modules 24 MB) | 0.80 MB, one binary (holder and CLI unchanged) | 3.25 MB (links Security.framework for the Linear key) |
+| Startup to hello | 211 ms | 58 ms | 44 ms (listens first; calls held until every slice has started) |
+| Idle RSS | 104.5 MB | 4.2 MB | 10.5 MB |
+| Loaded RSS (200 tasks, 8 terminals × 2 MB, 500 board reads) | 133.4 MB peak | not yet (no tasks or terminals) | 12.4 MB peak (ouid alone; holders are separate processes in both) |
+| Acceptance suite | 100 passed, 1 failed, 6 skipped of 107 | 2 passed of 107 | 65 passed of 112 (5 tests added by slices, each passing against TypeScript first; most of the 31 failures wait on chats) |
