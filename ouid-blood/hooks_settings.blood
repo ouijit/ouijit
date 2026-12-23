@@ -342,7 +342,7 @@ priv fn lens_json(id: str, name: str, instruction: str) -> std.json.Value {
 }
 
 /// A lens stored without an id gets one, written back so the id keys something.
-priv fn list_lenses(st: ouid.State, project: str) -> Vec<std.json.Value> needs { ouid.Os } fails { ouid.db.DbError, std.os.Errno } {
+pub fn list_lenses(st: ouid.State, project: str) -> Vec<std.json.Value> needs { ouid.Os } fails { ouid.db.DbError, std.os.Errno } {
     let parsed = std.json.Value.parse(setting(st, "lens:list:$project") ?? "") ?? std.json.Value.Null
     let lenses: Vec<std.json.Value> = []
     let minted = false

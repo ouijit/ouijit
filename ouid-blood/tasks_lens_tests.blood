@@ -1,0 +1,6 @@
+namespace ouid.tasks
+
+test "a writing is named as the renderer names it, over JavaScript's UTF-16 text of the groups" {
+    let groups = std.json.Value.parse("[{\"title\":\"Café 😀\",\"summary\":\"tab\\there\",\"slices\":[{\"path\":\"src/a.ts\",\"ranges\":[[1,9]]}]}]")?
+    assert writing_of(groups) == "yhkvabdl0pd7"
+}

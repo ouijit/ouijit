@@ -1,19 +1,489 @@
 namespace ouid.tasks
 
-pub struct LensState {}
+// A worktree diff read through a lens, as `src/lens/worktreeSubject.ts`, `readLens.ts`,
+// `writeLens.ts` and `runLens.ts` do it: the project's lens agent is handed the change on stdin,
+// held to `LENS_SCHEMA`, and what it answers is stored against the diff it was written over.
+
+priv const LENS_TIMEOUT_MS: u64 = 300000
+priv const MAX_OUTPUT_BYTES: u64 = 2000000
+priv const MAX_STDERR_BYTES: u64 = 8000
+
+pub struct LensRun {
+    pub call: ouid.Call,
+    pub project: str,
+    pub key: str,
+    pub lens_id: str,
+    pub lens_name: str,
+    pub pin: str,
+    pub omitted: i64,
+    pub agent: LensAgent,
+    pub room: str,
+    pub child: u64,
+    pub out: std.bytes.Bytes,
+    pub err: std.bytes.Bytes,
+    pub started: u64,
+}
+
+pub struct LensState {
+    pub runs: Map<u64, LensRun>,
+    pub next_run: u64,
+    /// The lens being written for each project and subject key. Not persisted: a run marked in
+    /// the database but missing here was cut short by ouid ending.
+    pub live: Map<str, str>,
+}
 
 pub fn LensState.new() -> LensState {
-    LensState {}
+    LensState { runs: Map.new(), next_run: 1, live: Map.new() }
 }
 
 pub fn lens_channels() -> Vec<str> {
-    []
+    ["diff-lens:get", "diff-lens:run", "diff-folds:list", "diff-folds:set"]
 }
 
 pub fn lens_call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
-    .Failed { message: "No handler for $channel" }
+    try {
+        if channel == "diff-lens:get" {
+            return .Done { value: read_diff_lens(st, LensTarget.from_json(ouid.arg(args, 0)))? }
+        }
+        if channel == "diff-lens:run" {
+            return run_diff_lens(mut st, c, LensTarget.from_json(ouid.arg(args, 0)), ouid.arg_str(args, 1) ?? "")
+        }
+        let worktree = ouid.arg_str(args, 0) ?? ""
+        if channel == "diff-folds:list" {
+            return .Done { value: folds_in_diff(st, worktree)? }
+        }
+        if channel == "diff-folds:set" {
+            return .Done { value: set_diff_folds(st, worktree, ouid.arg(args, 1))? }
+        }
+        .Failed { message: "No handler for $channel" }
+    } catch {
+        ouid.db.DbError { message, .. } => .Failed { message },
+        std.os.Errno { code } => .Failed { message: "Error: errno $code" },
+    }
 }
 
-pub fn lens_child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {}
+pub struct LensTarget {
+    pub project: str,
+    pub worktree: str,
+    pub base: Option<str>,
+    pub branch: Option<str>,
+    pub merge_target: Option<str>,
+    pub title: Option<str>,
+    pub description: Option<str>,
+    /// The files the pane is showing, for the pin a read compares. A run lists its own.
+    pub files: Option<Vec<LensFile>>,
+}
 
-pub fn lens_timer(mut st: ouid.State, key: str) needs { ouid.Os } {}
+pub fn LensTarget.from_json(v: std.json.Value) -> LensTarget {
+    let listed = ouid.field(v, "files")
+    let files: Option<Vec<LensFile>> = if listed.is_array() {
+        let out: Vec<LensFile> = []
+        for i in 0..listed.len() {
+            out.push(LensFile.from_json(ouid.arg(listed, i)))
+        }
+        .Some(out)
+    } else {
+        .None
+    }
+    LensTarget {
+        project: ouid.field_str(v, "projectPath") ?? "",
+        worktree: ouid.field_str(v, "worktreePath") ?? "",
+        base: ouid.field_str(v, "base"),
+        branch: ouid.field_str(v, "branch"),
+        merge_target: ouid.field_str(v, "mergeTarget"),
+        title: ouid.field_str(v, "title"),
+        description: ouid.field_str(v, "description"),
+        files,
+    }
+}
+
+/// The base is part of the key: a lens written over one comparison does not describe another.
+pub fn LensTarget.key(t: LensTarget) -> str {
+    "wt:${t.worktree}:${t.base.clone() ?? "HEAD"}"
+}
+
+priv fn non_empty(move s: Option<str>) -> Option<str> {
+    match s {
+        .Some(v) if !v.is_empty() => .Some(v),
+        _ => .None,
+    }
+}
+
+priv fn LensTarget.uncommitted(t: LensTarget) -> bool {
+    match non_empty(t.base.clone()) {
+        .None => true,
+        .Some(b) => b == "HEAD" || t.branch == .Some(b),
+    }
+}
+
+priv fn LensTarget.describe(t: LensTarget) -> LensSubject {
+    let changes = if t.uncommitted() { "the uncommitted changes" } else { "the changes against ${t.base.clone() ?? ""}" }
+    LensSubject {
+        lead: "You are grouping $changes in a working tree so they can be read in a sensible order.",
+        heading: "# ${t.title.clone() ?? t.branch.clone() ?? t.worktree.clone()}",
+        body: t.description.clone() ?? "",
+    }
+}
+
+priv fn list_lens_files(st: ouid.State, t: LensTarget) -> Vec<LensFile> needs { ouid.Os } {
+    let status = git_file_status(st, t.worktree, t.base, .None)
+    if status.is_null() { [] } else { files_of_status(status) }
+}
+
+/// The shape of the change is in every pin, since the comparison runs through to uncommitted
+/// edits; against another ref the revisions go in front, read from `merge-base`, which a commit
+/// on the base alone does not move.
+priv fn lens_pin(st: ouid.State, t: LensTarget, files: Vec<LensFile>) -> str needs { ouid.Os } {
+    let hex: str = ""
+    std.enc.push_hex_in(mut hex, std.crypto.sha256(std.bytes.of_str(diff_shape(files))), 8, std.enc.Case.Lower)
+    let shape = "shape:$hex"
+    if non_empty(t.branch.clone()).is_none() || t.uncommitted() { return shape }
+    let against = non_empty(t.base.clone()) ?? non_empty(t.merge_target.clone()) ?? main_branch(st, t.worktree)
+    let merge_base = git_line_at(st, t.worktree, ["merge-base", against, "HEAD"]) ?? ""
+    let head = git_line_at(st, t.worktree, ["rev-parse", "HEAD"]) ?? ""
+    if merge_base.is_empty() || head.is_empty() { shape } else { "$merge_base..$head+$shape" }
+}
+
+priv fn lens_diff_for(st: ouid.State, t: LensTarget, file: LensFile) -> std.json.Value needs { ouid.Os } {
+    match non_empty(t.base.clone()) {
+        .Some(base) if file.status != "?" => worktree_file_diff(st, t.worktree, base, file.path, file.old_path, .None),
+        _ => file_diff(st, t.worktree, file.path, .None, file.status == "?"),
+    }
+}
+
+/// Stored groups as `parseLens` reads them back: null when nothing readable is left.
+pub fn stored_lens_groups(body: str) -> std.json.Value {
+    let groups = ouid.github.clean_lens_groups(std.json.Value.parse(body) ?? std.json.Value.Null)
+    if groups.len() == 0 { std.json.Value.Null } else { ouid.list(move groups) }
+}
+
+priv fn live_key(project: str, key: str) -> str {
+    "$project\u{0}$key"
+}
+
+priv fn find_lens(lenses: Vec<std.json.Value>, id: str) -> Option<std.json.Value> {
+    for lens in lenses {
+        if ouid.field_str(lens, "id") == .Some(id.clone()) { return .Some(lens.clone()) }
+    }
+    .None
+}
+
+/// Null for a lens since deleted: nothing to run again and nothing to call it.
+priv fn running_on(st: ouid.State, project: str, key: str, row: ouid.db.diff_lenses.LensRow) -> std.json.Value needs { ouid.Os } fails { ouid.db.DbError, std.os.Errno } {
+    let .Some(running) = row.running_lens_id.clone() else { return std.json.Value.Null }
+    let .Some(lens) = find_lens(ouid.hooks.list_lenses(st, project)?, running) else { return std.json.Value.Null }
+    let o = std.json.object()
+    o.push("lensId", ouid.text(running))
+    o.push("lensName", ouid.field(lens, "name"))
+    o.push("since", match row.running_since.clone() {
+        .Some(s) => ouid.text(s),
+        .None => std.json.Value.Null,
+    })
+    o.push("live", ouid.flag(st.tasks.lens.live.lookup(live_key(project, key)) == .Some(running)))
+    o.finish()
+}
+
+priv fn text_or_null(move s: Option<str>) -> std.json.Value {
+    match s {
+        .Some(t) => ouid.text(t),
+        .None => std.json.Value.Null,
+    }
+}
+
+/// `StoredLens`, null only when nothing has been written. A worktree lens that has drifted is
+/// still drawn: what it no longer claims lands in a trailing part.
+pub fn read_diff_lens(st: ouid.State, t: LensTarget) -> std.json.Value needs { ouid.Os } fails { ouid.db.DbError, std.os.Errno } {
+    let key = t.key()
+    let .Some(row) = ouid.db.diff_lenses.get(st.db, t.project, key)? else { return std.json.Value.Null }
+    let running = running_on(st, t.project, key, row)?
+    let o = std.json.object()
+    match (row.groups.clone(), row.pin.clone()) {
+        (.Some(groups), .Some(pin)) => {
+            let files = match t.files.clone() {
+                .Some(f) => f,
+                .None => list_lens_files(st, t),
+            }
+            o.push("groups", stored_lens_groups(groups))
+            o.push("lensId", text_or_null(row.lens_id.clone()))
+            o.push("lensName", text_or_null(row.lens_name.clone()))
+            o.push("stale", ouid.flag(lens_pin(st, t, files) != pin))
+            o.push("omitted", ouid.int(row.omitted))
+        },
+        _ => {
+            o.push("groups", std.json.Value.Null)
+            o.push("lensId", std.json.Value.Null)
+            o.push("lensName", std.json.Value.Null)
+            o.push("stale", ouid.flag(false))
+            o.push("omitted", ouid.int(0))
+        },
+    }
+    o.push("running", running)
+    o.finish()
+}
+
+priv fn lens_outcome(error: Option<str>) -> std.json.Value {
+    let o = std.json.object()
+    o.push("success", ouid.flag(error.is_none()))
+    if error is .Some(e) { o.push("error", ouid.text(e)) }
+    o.finish()
+}
+
+/// Every write of a lens announces itself, however it ended: a pane that asked and then
+/// reloaded has nothing else to clear its spinner.
+priv fn announce_lens(mut st: ouid.State, project: str, key: str) {
+    let o = std.json.object()
+    o.push("projectPath", ouid.text(project))
+    o.push("subjectKey", ouid.text(key))
+    st.push("lens:changed", [o.finish()])
+}
+
+priv fn resolve_lens_agent(st: ouid.State, project: str) -> Option<LensAgent> needs { ouid.Os } {
+    let chosen = ouid.hooks.setting(st, "lens:agent:$project") ?? ""
+    let agents = lens_agents()
+    for a in agents {
+        if a.id == chosen { return .Some(a.clone()) }
+    }
+    let dirs = ouid.hooks.user_path(st).split(":")
+    for a in agents {
+        if ouid.hooks.agent_found(st, dirs, a.command) { return .Some(a.clone()) }
+    }
+    .None
+}
+
+priv fn run_diff_lens(mut st: ouid.State, c: ouid.Call, t: LensTarget, lens_id: str) -> ouid.Reply needs { ouid.Os } {
+    let key = t.key()
+    let began: Result<Option<str>, str> = try {
+        .Ok(begin_lens_run(mut st, c, t, lens_id)?)
+    } catch {
+        ouid.db.DbError { message, .. } => .Err(message),
+        std.os.Errno { code } => .Err("Error: errno $code"),
+    }
+    match began {
+        .Ok(.None) => .Later,
+        .Ok(.Some(error)) => {
+            announce_lens(mut st, t.project, key)
+            .Done { value: lens_outcome(.Some(error)) }
+        },
+        .Err(message) => {
+            announce_lens(mut st, t.project, key)
+            .Failed { message }
+        },
+    }
+}
+
+/// Starts the agent, or answers why it did not: None once the run is under way.
+priv fn begin_lens_run(mut st: ouid.State, c: ouid.Call, t: LensTarget, lens_id: str) -> Option<str> needs { ouid.Os } fails { ouid.db.DbError, std.os.Errno } {
+    let .Some(lens) = find_lens(ouid.hooks.list_lenses(st, t.project)?, lens_id) else {
+        return .Some("That lens is no longer part of this project")
+    }
+    let .Some(agent) = resolve_lens_agent(st, t.project) else {
+        return .Some("No supported agent is installed. A lens is written by Claude Code, Codex or pi.")
+    }
+    let files = list_lens_files(st, t)
+    if files.len() == 0 {
+        return .Some("There are no changes to group")
+    }
+    // Before the agent runs: the pin records the diff the lens is written against.
+    let pin = lens_pin(st, t, files)
+    let key = t.key()
+    start_lens_row(st.db, t.project, key, lens_id)?
+    st.tasks.lens.live.insert(live_key(t.project, key), lens_id.clone())
+
+    let diffs: Map<str, std.json.Value> = Map.new()
+    for f in files {
+        diffs.insert(f.path.clone(), lens_diff_for(st, t, f))
+    }
+    let instruction = ouid.field_str(lens, "instruction") ?? ""
+    let built = build_lens_prompt(t.describe(), files, diffs, instruction)
+    st.info("gathering context for a lens", ouid.object1("subject", ouid.text(key)))
+
+    let id = st.tasks.lens.next_run
+    st.tasks.lens.next_run += 1
+    // Outside any repository, so an agent that discovers configuration from its cwd finds none.
+    let room = std.path.join(std.sys.temp_dir(), "ouijit-lens-${std.Uuid.v4()?.text()}")
+    let run = LensRun {
+        call: c.clone(),
+        project: t.project.clone(),
+        key: key.clone(),
+        lens_id: lens_id.clone(),
+        lens_name: ouid.field_str(lens, "name") ?? "",
+        pin,
+        omitted: built.omitted,
+        agent: agent.clone(),
+        room: room.clone(),
+        child: 0,
+        out: std.bytes.Bytes.new(),
+        err: std.bytes.Bytes.new(),
+        started: std.sys.Clock.now(),
+    }
+    match spawn_lens_agent(mut st, id, agent, room, built.prompt) {
+        .Ok(child) => {
+            run.child = child
+            st.tasks.lens.runs.insert(id, move run)
+            st.after(LENS_TIMEOUT_MS, "tasks", "lens:timeout:$id")
+        },
+        .Err(error) => finish_lens_run(mut st, move run, .Some(error), .None),
+    }
+    .None
+}
+
+priv fn spawn_lens_agent(mut st: ouid.State, id: u64, agent: LensAgent, room: str, prompt: str) -> Result<u64, str> needs { ouid.Os } {
+    let schema_file = std.path.join(room, "schema.json")
+    let answer_file = std.path.join(room, "lens.json")
+    let args: Vec<str> = agent.args.clone()
+    let env: Vec<str> = []
+    for e in ouid.hooks.user_env(st) {
+        if !e.starts_with("OUIJIT_LENS") { env.push(e.clone()) }
+    }
+    let written: Option<str> = try {
+        std.sys.Fs.make_dir_all(room)?
+        match agent.via {
+            .Inline => {
+                args.push("--json-schema")
+                args.push(LENS_SCHEMA.clone())
+            },
+            .File => {
+                std.sys.write_text(schema_file, LENS_SCHEMA)?
+                args.push("--output-schema")
+                args.push(schema_file.clone())
+                args.push("-o")
+                args.push(answer_file.clone())
+            },
+            .Tool => {
+                let extension = std.path.join(room, "submit.ts")
+                std.sys.write_text(schema_file, LENS_SCHEMA)?
+                std.sys.write_text(extension, SUBMIT_EXTENSION)?
+                args.push("--extension")
+                args.push(extension)
+                env.push("OUIJIT_LENS_SCHEMA=$schema_file")
+                env.push("OUIJIT_LENS_ANSWER=$answer_file")
+            },
+        }
+        .None
+    } catch {
+        std.sys.IoError { .. } => .Some("Could not prepare a folder for the lens run"),
+    }
+    if written is .Some(e) { return .Err(e) }
+    env.push("OUIJIT_LENS=1")
+    let .Some(program) = ouid.hooks.find_on(ouid.hooks.user_path(st).split(":"), agent.command) else {
+        return .Err("${agent.command} is not on PATH. Pick another agent under Lenses.")
+    }
+    let argv: Vec<str> = [program]
+    for a in args { argv.push(a.clone()) }
+    st.info("lens run starting", ouid.object1("command", ouid.text("${agent.command} ${std.text.join(agent.args, " ")}".trim())))
+    let child = try {
+        st.start_child("tasks", "lens:$id", argv, room, env)?
+    } catch {
+        std.sys.IoError { .. } => return .Err("${agent.command} could not be started"),
+    }
+    st.write_child(child, std.bytes.of_str(prompt))
+    st.end_child_input(child)
+    .Ok(child)
+}
+
+/// Saving clears the run mark; any other ending clears it here and leaves what was already
+/// grouped alone.
+priv fn finish_lens_run(mut st: ouid.State, move run: LensRun, move error: Option<str>, move body: Option<str>) needs { ouid.Os } {
+    let failure = error
+    if body is .Some(b) {
+        let saved = try {
+            save_lens_row(st.db, run.project, run.key, run.pin, b, run.lens_id, run.lens_name, run.omitted)?
+            true
+        } catch {
+            ouid.db.DbError { message, .. } => {
+                failure = .Some(message)
+                false
+            },
+        }
+        if saved {
+            st.info("lens written", ouid.object1("ms", ouid.number(std.sys.Clock.now() - run.started)))
+        }
+    }
+    let lk = live_key(run.project, run.key)
+    st.tasks.lens.live.remove(lk)
+    end_lens_row(st.db, run.project, run.key) ?? ()
+    std.sys.Fs.remove_tree(run.room) ?? ()
+    announce_lens(mut st, run.project, run.key)
+    st.answer(run.call, .Done { value: lens_outcome(failure) })
+}
+
+pub fn lens_child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    let id = std.num.parse_u64(key["lens:".len()..]) ?? 0
+    let .Some(run) = st.tasks.lens.runs.remove(id) else { return }
+    match event {
+        .Output { stream, bytes } => {
+            if stream == .Stdout && run.out.len() < MAX_OUTPUT_BYTES { run.out.push_bytes(bytes) }
+            if stream == .Stderr && run.err.len() < MAX_STDERR_BYTES { run.err.push_bytes(bytes) }
+            st.tasks.lens.runs.insert(id, move run)
+        },
+        .Exited { code, signal } => {
+            st.cancel_timer("tasks", "lens:timeout:$id")
+            let out = std.text.from_utf8_lossy(run.out.view_of())
+            let err = std.text.from_utf8_lossy(run.err.view_of())
+            st.info("lens agent exited", ouid.object1("code", ouid.int(code.to_i64())))
+            // Some agents exit non-zero on a warning they have already answered through.
+            if (code != 0 || signal != 0) && out.trim().is_empty() {
+                let shown = if signal != 0 { "null" } else { "$code" }
+                let detail = if err.trim().is_empty() { "" } else { ": ${output_tail(err)}" }
+                let message = "${run.agent.command} exited $shown$detail"
+                return finish_lens_run(mut st, move run, .Some(message), .None)
+            }
+            let answer: Option<str> = match run.agent.via {
+                .Inline => from_envelope(st, out),
+                _ => {
+                    let text = std.sys.Fs.read_text(std.path.join(run.room, "lens.json")) ?? ""
+                    if text.trim().is_empty() { .None } else { .Some(text.trim().clone()) }
+                },
+            }
+            let .Some(json) = answer else {
+                st.warn("lens reply carried no lens", ouid.object1("reply", ouid.text(output_tail(out))))
+                // pi's stdout is an event stream, whose tail says nothing a reader can use.
+                let message = if run.agent.via is .Tool { "${run.agent.label} finished without submitting a grouping." } else { "No grouping in the reply. It ended: ${output_tail(out)}" }
+                return finish_lens_run(mut st, move run, .Some(message), .None)
+            }
+            let groups = ouid.github.clean_lens_groups(std.json.Value.parse(json) ?? std.json.Value.Null)
+            if groups.len() == 0 {
+                return finish_lens_run(mut st, move run, .Some("The reply had no usable groups in it."), .None)
+            }
+            let body = ouid.object1("groups", ouid.list(move groups)).encode()
+            finish_lens_run(mut st, move run, .None, .Some(body))
+        },
+    }
+}
+
+pub fn lens_timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    if key.starts_with("lens:kill:") {
+        // An agent that ignores SIGTERM would outlive the call that asked for it.
+        let _ = st.signal_child(std.num.parse_u64(key["lens:kill:".len()..]) ?? 0, 9)
+        return
+    }
+    let id = std.num.parse_u64(key["lens:timeout:".len()..]) ?? 0
+    let .Some(run) = st.tasks.lens.runs.remove(id) else { return }
+    let _ = st.signal_child(run.child, 15)
+    st.after(2000, "tasks", "lens:kill:${run.child}")
+    let message = "${run.agent.command} did not answer within ${LENS_TIMEOUT_MS / 60000} minutes"
+    finish_lens_run(mut st, move run, .Some(message), .None)
+}
+
+/// `structured_output` is the schema-checked object itself. Anything in `permission_denials`
+/// means the isolation is not holding, so it is logged.
+priv fn from_envelope(st: ouid.State, out: str) -> Option<str> needs { ouid.Os } {
+    let envelope = std.json.Value.parse(out.trim()) ?? std.json.Value.Null
+    if !envelope.is_object() { return .None }
+    if ouid.field(envelope, "permission_denials").len() > 0 {
+        st.warn("lens run asked for a tool", ouid.object1("denials", ouid.number(ouid.field(envelope, "permission_denials").len())))
+    }
+    let structured = ouid.field(envelope, "structured_output")
+    if ouid.field_bool(envelope, "is_error") == .Some(true) || structured.is_null() { return .None }
+    .Some(structured.encode())
+}
+
+/// The tail rather than the head: the first thing an agent says is usually a banner.
+priv fn output_tail(output: str) -> str {
+    let trimmed: str = output.trim().clone()
+    if trimmed.is_empty() { return "(nothing at all)" }
+    let units = utf16_len(trimmed)
+    if units <= 300 { return trimmed }
+    let cut = utf16_prefix(trimmed, units - 300).len()
+    "…${trimmed[cut..]}"
+}

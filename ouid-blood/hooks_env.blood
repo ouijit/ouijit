@@ -332,7 +332,7 @@ priv fn probe_health(st: ouid.State) -> std.json.Value needs { ouid.Os } {
 
 /// Whether the real binary, not ouid's wrapper for it, is on PATH, or could be in a directory
 /// macOS guards, which is not looked in.
-priv fn agent_found(st: ouid.State, dirs: Vec<str>, name: str) -> bool needs { ouid.Os } {
+pub fn agent_found(st: ouid.State, dirs: Vec<str>, name: str) -> bool needs { ouid.Os } {
     let wrappers = wrapper_bin_dir()
     let open: Vec<str> = []
     let guarded = false
