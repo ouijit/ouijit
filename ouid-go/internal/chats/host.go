@@ -9,6 +9,7 @@ import (
 
 	"github.com/ouijit/ouijit/ouid-go/internal/auth"
 	"github.com/ouijit/ouijit/ouid-go/internal/chats/agent"
+	"github.com/ouijit/ouijit/ouid-go/internal/cliapi/sandbox"
 	"github.com/ouijit/ouijit/ouid-go/internal/ipc"
 	"github.com/ouijit/ouijit/ouid-go/internal/store"
 )
@@ -306,6 +307,7 @@ func (h *Host) shutDown(s *session) {
 	s.patchL(agent.Patch{"status": "exited"})
 	s.flushL()
 	delete(h.sessions, id)
+	h.releaseChatProfileL(s)
 	h.mu.Unlock()
 	auth.Revoke(id)
 }
@@ -324,6 +326,7 @@ func Kill(id string) {
 	s.patchL(agent.Patch{"status": "exited"})
 	s.flushL()
 	delete(host.sessions, id)
+	host.releaseChatProfileL(s)
 	host.mu.Unlock()
 	auth.Revoke(id)
 }
@@ -339,8 +342,33 @@ func killAll() {
 		}
 		auth.Revoke(id)
 	}
+	ended := host.sessions
 	host.sessions = map[string]*session{}
+	for _, s := range ended {
+		host.releaseChatProfileL(s)
+	}
 	host.mu.Unlock()
+}
+
+// Chat's nono profile is written under its folder's name, and each userData
+// has its own folder, so the last session in Chat's sandbox to end removes it
+// while it is still the stub Ouijit wrote.
+func (h *Host) releaseChatProfileL(s *session) {
+	spec := sandbox.FromMap(asMap(s.info["sandbox"]))
+	if spec == nil || spec.Provider != "nono" || spec.Settings != HomeChatDir() {
+		return
+	}
+	for _, other := range h.sessions {
+		if o := sandbox.FromMap(asMap(other.info["sandbox"])); o != nil && o.Settings == spec.Settings {
+			return
+		}
+	}
+	sandbox.RemoveUntouchedProfile(spec.Settings)
+}
+
+func asMap(v any) map[string]any {
+	m, _ := v.(map[string]any)
+	return m
 }
 
 // SetLabel names a session, live or stored; false when there is none.

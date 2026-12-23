@@ -193,17 +193,29 @@ func nonoProfilesDir() string {
 	return filepath.Join(base, "nono", "profiles")
 }
 
-func ensureProjectProfile(project string) string {
+func projectProfileStub(project string) (file string, stub []byte) {
 	name := projectProfileName(project)
-	file := filepath.Join(nonoProfilesDir(), name+".json")
-	stub, _ := json.MarshalIndent(struct {
+	stub, _ = json.MarshalIndent(struct {
 		Meta    map[string]string `json:"meta"`
 		Extends []string          `json:"extends"`
 	}{map[string]string{"name": name}, []string{"ouijit"}}, "", "  ")
+	return filepath.Join(nonoProfilesDir(), name+".json"), append(stub, '\n')
+}
+
+func ensureProjectProfile(project string) string {
+	file, stub := projectProfileStub(project)
 	_ = os.MkdirAll(filepath.Dir(file), 0o755)
 	if f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644); err == nil {
-		_, _ = f.Write(append(stub, '\n'))
+		_, _ = f.Write(stub)
 		_ = f.Close()
 	}
 	return file
+}
+
+// RemoveUntouchedProfile removes the profile ensureProjectProfile wrote, unless the user has changed it since.
+func RemoveUntouchedProfile(project string) {
+	file, stub := projectProfileStub(project)
+	if b, err := os.ReadFile(file); err == nil && string(b) == string(stub) {
+		_ = os.Remove(file)
+	}
 }
