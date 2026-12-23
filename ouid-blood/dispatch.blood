@@ -5,6 +5,7 @@ namespace ouid
 
 pub fn register(mut st: State) {
     add_owner(mut st, "ouid", invoke(st), [], [])
+    add_owner(mut st, "projects", ouid.projects.invoke(st), [], ouid.projects.routes(st))
     add_owner(mut st, "terminals", ouid.terminals.invoke(st), ouid.terminals.sends(st), ouid.terminals.routes(st))
     add_owner(mut st, "tasks", ouid.tasks.invoke(st), ouid.tasks.sends(st), ouid.tasks.routes(st))
     add_owner(mut st, "chats", ouid.chats.invoke(st), ouid.chats.sends(st), ouid.chats.routes(st))
@@ -63,6 +64,7 @@ pub fn holds_restart_any(st: State) -> bool {
 
 pub fn call_owner(mut st: State, owner: str, c: Call, channel: str, args: std.json.Value) -> Reply needs { Os } {
     if owner == "ouid" { return call(mut st, c, channel, args) }
+    if owner == "projects" { return ouid.projects.call(mut st, c, channel, args) }
     if owner == "terminals" { return ouid.terminals.call(mut st, c, channel, args) }
     if owner == "tasks" { return ouid.tasks.call(mut st, c, channel, args) }
     if owner == "chats" { return ouid.chats.call(mut st, c, channel, args) }
@@ -86,6 +88,7 @@ pub fn send_owner(mut st: State, owner: str, channel: str, args: std.json.Value)
 }
 
 pub fn http_owner(mut st: State, owner: str, req: Request) -> HttpReply needs { Os } {
+    if owner == "projects" { return ouid.projects.http(mut st, req) }
     if owner == "terminals" { return ouid.terminals.http(mut st, req) }
     if owner == "tasks" { return ouid.tasks.http(mut st, req) }
     if owner == "chats" { return ouid.chats.http(mut st, req) }
