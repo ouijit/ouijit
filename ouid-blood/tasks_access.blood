@@ -17,15 +17,20 @@ pub struct Session {
     pub caller_terminal: str,
 }
 
-/// The terminals and chats slices own live sessions; until they answer here, no token names one,
-/// so a sandboxed caller reads as being on no task and gets View access.
+/// The live session a token names: a terminal, or a chat.
 pub fn session_of(st: ouid.State, id: str) -> Option<Session> {
-    .None
+    ouid.sessions.find(st, id).map { move s => Session {
+        project_path: s.project_path.clone(),
+        task_id: s.task_id.map { move n => n.to_i64() },
+        worktree_path: if s.worktree_path.len() > 0 { .Some(s.worktree_path.clone()) } else { .None },
+        sandbox: if s.sandbox.is_null() { .None } else { .Some(Sandbox { provider: ouid.field_str(s.sandbox, "provider") ?? "", settings: ouid.field_str(s.sandbox, "settings") ?? s.project_path.clone() }) },
+        caller_terminal: if s.parent.len() > 0 { s.parent.clone() } else { s.id.clone() },
+    } }
 }
 
-/// The live terminals and chats on a task, as `taskSessions` lists them. Terminals slice to fill.
+/// The live terminals and chats on a task, as `taskSessions` lists them.
 pub fn task_sessions(st: ouid.State, project_path: str, task_number: i64) -> std.json.Value {
-    ouid.list([])
+    ouid.list(ouid.sessions.on_task(st, project_path, task_number.to_u64()))
 }
 
 /// Chats on the task, which a move to done ends. Chats slice to fill.

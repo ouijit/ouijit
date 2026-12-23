@@ -239,8 +239,22 @@ pub fn create_def(mut st: ouid.State, input: Input, paused: bool, draft: bool) -
         instructions
     }
     write_def(st.automations.root, d)?
+    schedule_from_now(st, d)?
     announce(mut st)
     d
+}
+
+/// The scheduler counts due times from `scheduled_through`, and one it has never seen only
+/// records the tick that found it.
+priv fn schedule_from_now(st: ouid.State, d: Def) needs { ouid.Os } fails { ouid.db.DbError } {
+    if d.state != "active" {
+        return
+    }
+    let row = ouid.db.automations.state(st.db, d.id)?
+    if row.scheduled_through.is_none() {
+        row.scheduled_through = .Some(now_ms())
+        ouid.db.automations.set_state(st.db, row)?
+    }
 }
 
 pub fn edit_def(mut st: ouid.State, id: str, input: Input) -> Def needs { ouid.Os } fails { Refused, ouid.db.DbError } {
@@ -275,6 +289,7 @@ pub fn edit_def(mut st: ouid.State, id: str, input: Input) -> Def needs { ouid.O
         fail refused(400, "An automation needs a command, instructions, or both")
     }
     write_def(st.automations.root, next)?
+    schedule_from_now(st, next)?
     announce(mut st)
     next
 }

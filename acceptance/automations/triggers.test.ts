@@ -75,6 +75,33 @@ describe('Ouijit events', () => {
   });
 });
 
+describe('a schedule', () => {
+  test('runs at its first due time from when it is created', { timeout: 150_000 }, async () => {
+    const ouid = await startOuid();
+    const created = await ouid.run<Automation & { next: number }>([
+      'automation',
+      'create',
+      'Every minute',
+      '--run',
+      'true',
+      '--sandbox',
+      'host',
+      '--every',
+      '1m',
+    ]);
+    const first = await until(
+      'the schedule delivered',
+      async () =>
+        (await automation<Array<{ key: string; status: string }>>(ouid, ['logs', created.id, '--deliveries']))[0],
+      140_000,
+    );
+    expect(first).toMatchObject({
+      key: `schedule:${new Date(created.next).toISOString().slice(0, 16)}`,
+      status: 'accepted',
+    });
+  });
+});
+
 describe('a URL', () => {
   test('takes a call with its secret, once per idempotency key, and only for an automation that has one', async () => {
     const ouid = await startOuid();
