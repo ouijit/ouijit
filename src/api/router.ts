@@ -139,6 +139,7 @@ import {
   followSubject,
   following,
   quietMove,
+  reportsTo,
   taskSubject,
   unfollow,
 } from '../chat/wake';
@@ -3097,6 +3098,7 @@ async function followWhatItSetGoing(call: ApiCall, caller: SandboxCaller, result
   if (method !== 'POST' || segments[0] !== 'chats') return;
   const opened = segments.length === 1 && (result as { sessionId?: string } | null)?.sessionId;
   const messaged = segments.length === 3 && segments[2] === 'messages' && segments[1];
+  if (messaged && reportsTo(caller.ptyId, messaged)) return;
   const id = opened || messaged;
   const subject = id ? await chatSubject(id).catch(() => null) : null;
   if (subject) follow(caller.ptyId, subject);
