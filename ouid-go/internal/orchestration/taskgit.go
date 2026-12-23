@@ -29,7 +29,6 @@ func git(dir string, args ...string) (string, bool) {
 	return strings.TrimSpace(string(out)), err == nil
 }
 
-// taskGit is where a task's worktree stands against the branch it merges into.
 func taskGit(projectPath string, n int) *taskGitView {
 	t := board.GetTask(projectPath, n)
 	if t == nil || t.WorktreePath == "" || t.Branch == "" {

@@ -35,7 +35,6 @@ type remote struct {
 	pending bool
 }
 
-// running is the Overview while anyone holds a lease on it.
 type running struct {
 	activity *activity
 	mu       sync.Mutex
@@ -476,7 +475,6 @@ func sweep() {
 	settle()
 }
 
-// settle starts, stops, or reaches for other machines, as the leases held now call for.
 func settle() *running {
 	state.Lock()
 	if len(state.leases) == 0 {

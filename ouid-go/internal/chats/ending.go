@@ -2,7 +2,6 @@ package chats
 
 import "github.com/ouijit/ouijit/ouid-go/internal/chats/agent"
 
-// Unsent is a message another session sent a chat that its agent had not read.
 type Unsent struct {
 	From string
 	Text string
@@ -19,7 +18,6 @@ func OnEnded(fn func(id string, info agent.Info, unread []Unsent)) {
 	endedHooks = append(endedHooks, fn)
 }
 
-// OnTyped hears a message the user typed into a chat.
 func OnTyped(fn func(id, text string)) { typedHooks = append(typedHooks, fn) }
 
 func (s *session) noteEndingL(p agent.Patch) {

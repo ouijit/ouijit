@@ -41,7 +41,6 @@ func taskOfKey(key string) (string, int, bool) {
 	return key[:at], n, true
 }
 
-// chatInfo is what follows reads of a chat, here or on another machine.
 type chatInfo struct {
 	ID          string `json:"id"`
 	ProjectPath string `json:"projectPath"`
@@ -133,7 +132,6 @@ func taskName(projectPath string, n int) string {
 	return fmt.Sprintf("T-%d", n)
 }
 
-// describeTask is a task as Chat is told of it: its name, number and project.
 func describeTask(projectPath string, n int) string {
 	return fmt.Sprintf("%s (T-%d in %s)", taskName(projectPath, n), n, filepath.Base(projectPath))
 }
@@ -148,7 +146,6 @@ func describeSession(info *chatInfo) string {
 	return fmt.Sprintf("%s, chat %s,", who, info.ID)
 }
 
-// sessionName is a session as the person reading the transcript knows it.
 func sessionName(info *chatInfo) string {
 	if info.TaskID != nil {
 		return taskName(info.ProjectPath, *info.TaskID)
@@ -176,7 +173,6 @@ func carryOnHint(info *chatInfo) string {
 	return "Message it again and it picks up where it left off."
 }
 
-// sessionTask is the task a live session works on.
 func sessionTask(id string) (string, int, bool) {
 	s, ok := sessions.Get(id)
 	if !ok || s.TaskID == nil {
@@ -199,7 +195,6 @@ func sessionSubject(id string) string {
 	return id
 }
 
-// chatSubject is what following a chat follows: its task's key if it has a task; "" for no such chat.
 func chatSubject(id string) (string, error) {
 	info, err := findChat(id)
 	if err != nil {

@@ -218,7 +218,6 @@ func tellUnreadSenders(id string, raw agent.Info, unread []chats.Unsent) {
 
 var trailingDots = regexp.MustCompile(`[.…]+$`)
 
-// requestNote is a worker's request as a line: what kind of thing it asks, with the request itself kept for showing in full.
 func requestNote(sessionID string, info *chatInfo, name string, request agent.Node) map[string]any {
 	var call agent.Node
 	if snap := chats.GetSnapshot(sessionID); snap != nil {

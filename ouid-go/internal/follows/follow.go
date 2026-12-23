@@ -39,13 +39,11 @@ func subjectsOf(chat string) []string {
 	return out
 }
 
-// Follow is one chat's following one subject, for the Overview.
 type Follow struct {
 	Subject string `json:"subject"`
 	Chat    string `json:"chat"`
 }
 
-// All is every chat's following, in the order each began.
 func All() []Follow {
 	out := []Follow{}
 	rows, err := store.DB().Query(`SELECT chat_id, subject FROM chat_subscriptions WHERE subject != chat_id ORDER BY rowid`)
@@ -136,10 +134,8 @@ func changed() {
 	}
 }
 
-// overviewChanged is set by the Overview, which shows every follow.
 var overviewChanged func()
 
-// OnChange hears every change to what is followed.
 func OnChange(f func()) { overviewChanged = f }
 
 func takenOver(subject, by string) *told {
@@ -168,7 +164,6 @@ func reportsTo(by, to string) bool {
 
 const unreachable = "unreachable"
 
-// following is what a conversation follows; a task since deleted is dropped from it.
 func following(chat string) []any {
 	out := []any{}
 	for _, subject := range subjectsOf(chat) {

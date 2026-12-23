@@ -35,7 +35,6 @@ func collections(p *Part) map[string]*[]map[string]any {
 	return map[string]*[]map[string]any{"chats": &p.Chats, "tasks": &p.Tasks, "automations": &p.Automations, "prs": &p.PRs}
 }
 
-// diffPart is the patch that turns before into after, or nil when nothing differs.
 func diffPart(before, after *Part) map[string]any {
 	patch := map[string]any{"host": after.Host, "version": before.Version + 1}
 	changed := false

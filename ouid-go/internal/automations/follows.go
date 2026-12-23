@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// Find is an automation's name and state, as `ouijit chat following` lists it.
 func Find(id string) (name, state string, ok bool) {
 	d, err := readDefinition(id)
 	if err != nil || d == nil {
@@ -15,13 +14,11 @@ func Find(id string) (name, state string, ok bool) {
 	return s.Name, s.State, true
 }
 
-// Exists is whether id names an automation.
 func Exists(id string) bool {
 	d, err := readDefinition(id)
 	return err == nil && d != nil
 }
 
-// OfSession is the automation whose run a session is, or "".
 func OfSession(sessionID string) string {
 	if r := runBySession(sessionID); r != nil {
 		return r.AutomationID
@@ -29,7 +26,6 @@ func OfSession(sessionID string) string {
 	return ""
 }
 
-// OfRun is the automation a run belongs to, or "".
 func OfRun(runID string) string {
 	if runID == "" {
 		return ""
@@ -40,13 +36,11 @@ func OfRun(runID string) string {
 	return ""
 }
 
-// CalledBy is the automation whose run called for id's latest delivery that names one, and when.
 type CalledBy struct {
 	Automation string `json:"automation"`
 	At         int64  `json:"at"`
 }
 
-// OverviewAutomation is an automation as the Overview shows it.
 type OverviewAutomation struct {
 	Key         string    `json:"key"`
 	ID          string    `json:"id"`
@@ -66,7 +60,6 @@ type OverviewAutomation struct {
 
 const callsLookedAt = 50
 
-// ForOverview is every automation but drafts, as the Overview shows them.
 func ForOverview() []OverviewAutomation {
 	out := []OverviewAutomation{}
 	for _, s := range listAutomations("", false) {

@@ -83,7 +83,6 @@ func init() {
 // which is never told who sent it; the Overview sets it.
 var SentElsewhere = func(from, to string) {}
 
-// chatCaller is the chat making a request; only a chat follows work.
 func chatCaller(r *api.Request) (string, error) {
 	if r.Caller.PtyID == "" || !chats.IsLive(r.Caller.PtyID) {
 		return "", api.Errorf(403, "Only a chat follows tasks and chats")
@@ -242,7 +241,6 @@ func setGoing(r *api.Request, result any) {
 	}
 }
 
-// messagedChat is the chat a call sent a message to: one messaged, or one opened with a prompt.
 func messagedChat(r *api.Request, result any) string {
 	s := r.Segments
 	if r.Method != "POST" || s[0] != "chats" {

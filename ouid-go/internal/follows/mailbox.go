@@ -67,7 +67,6 @@ func post(id, text string, note map[string]any, c *check) {
 	deliver(id)
 }
 
-// deliver sends what is held for id, if it can take it now.
 func deliver(id string) {
 	mail.Lock()
 	b := mail.boxes[id]
