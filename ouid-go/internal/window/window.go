@@ -13,7 +13,7 @@ import (
 )
 
 // Timeout is the window's terminal-ready wait plus two seconds.
-const Timeout = 12 * time.Second
+const Timeout = 5 * time.Second
 
 type Response map[string]any
 
