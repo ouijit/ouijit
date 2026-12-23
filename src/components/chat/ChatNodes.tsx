@@ -606,8 +606,8 @@ export interface NodeContext {
   inBar?: ReadonlySet<string>;
   /** Whether the chat is at its latest, following what arrives, rather than scrolled up. */
   atBottom: () => boolean;
-  /** Stops the chat following what arrives, until the reader is back at its latest, with what they opened in view. */
-  leaveBottom: (opened?: Element | null) => void;
+  /** Stops the chat following what arrives, bringing what the `opened` button showed into view. */
+  leaveBottom: (opened?: Element) => void;
 }
 
 export const ChatNodeView = memo(function ChatNodeView({

@@ -333,9 +333,7 @@ function FoldStep({ className, onClick, children }: { className: string; onClick
 function FoldBody({ live, context, children }: { live: boolean; context: NodeContext; children: ReactNode }) {
   const [fromNewest] = useState(live);
   return fromNewest ? (
-    <NewestSteps atBottom={context.atBottom} leaveBottom={context.leaveBottom}>
-      {children}
-    </NewestSteps>
+    <NewestSteps context={context}>{children}</NewestSteps>
   ) : (
     <StepsFromFirst>{children}</StepsFromFirst>
   );
@@ -378,20 +376,18 @@ function StepsFromFirst({ children }: { children: ReactNode }) {
   );
 }
 
+/** How much of the steps is above the last screenful of them. */
+function aboveNewest(height: number): number {
+  return Math.max(0, height - FOLD_STEP_PX);
+}
+
 /**
  * The last screenful, moving on as steps arrive. Once the reader scrolls the
  * chat up, opens a step or asks for earlier ones, where it starts is held, and
  * what arrives adds to its end instead of moving what they are reading.
  */
-function NewestSteps({
-  atBottom,
-  leaveBottom,
-  children,
-}: {
-  atBottom: () => boolean;
-  leaveBottom: NodeContext['leaveBottom'];
-  children: ReactNode;
-}) {
+function NewestSteps({ context, children }: { context: NodeContext; children: ReactNode }) {
+  const { atBottom, leaveBottom } = context;
   const [height, setHeight] = useState(0);
   /** How much is hidden above, once held; null while it follows. */
   const [heldAt, setHeldAt] = useState<number | null>(null);
@@ -403,20 +399,23 @@ function NewestSteps({
     setHeight(before);
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
-      const newestBefore = Math.max(0, before - FOLD_STEP_PX);
+      const newestBefore = aboveNewest(before);
       before = element.scrollHeight;
-      const newest = Math.max(0, before - FOLD_STEP_PX);
       // Before the browser paints, or what they are reading shows moved for a frame.
       flushSync(() => {
-        // Steps get shorter too, as the chat widens, and holding further down than the newest would show nothing.
-        setHeldAt((at) => (at === null && atBottom() ? null : Math.min(at ?? newestBefore, newest)));
+        setHeldAt((at) => {
+          if (at === null && atBottom()) return null;
+          const held = at ?? newestBefore;
+          // Steps get shorter as the chat widens, and held where they were they could all be above the box.
+          return before - held < FOLD_STEP_PX / 2 ? aboveNewest(before) : held;
+        });
         setHeight(before);
       });
     });
     observer.observe(element);
     return () => observer.disconnect();
   }, [atBottom]);
-  const above = heldAt ?? Math.max(0, height - FOLD_STEP_PX);
+  const above = heldAt ?? aboveNewest(height);
   return (
     <div className="pl-5 pb-2 flex flex-col">
       {above > 0 && (
@@ -439,7 +438,7 @@ function NewestSteps({
         onClickCapture={(event) => {
           const button = (event.target as Element).closest('button');
           if (!button) return;
-          leaveBottom(button.parentElement);
+          leaveBottom(button);
           setHeldAt(above);
         }}
       >
