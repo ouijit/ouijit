@@ -263,7 +263,8 @@ describe("a task's worktree as the window reads it", () => {
     git(project, 'commit', '-q', '-am', 'ours');
     expect(await ouid.call('worktree:ship', project, conflicting.task.branch)).toEqual({
       success: false,
-      error: 'Merge failed',
+      error: 'Merge conflicts. Resolve manually.',
+      conflictFiles: ['merged.ts'],
     });
     expect(git(project, 'status', '--porcelain')).toBe('');
     expect(fs.readFileSync(path.join(project, 'merged.ts'), 'utf8')).toBe('ours\n');

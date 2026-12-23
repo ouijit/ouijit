@@ -60,16 +60,14 @@ func mergeWorktreeBranch(project, branch, message, target string) outcome {
 		_, err = Git(project, "commit", "-m", message)
 	}
 	if err != nil {
+		result := mergeFailed(project)
 		if _, abortErr := Git(project, "merge", "--abort"); abortErr != nil {
 			Git(project, "reset", "--hard", "HEAD")
 		}
 		if current != target {
 			Git(project, "checkout", current)
 		}
-		if strings.Contains(err.Error(), "CONFLICT") {
-			return failed("Merge conflicts. Resolve manually.")
-		}
-		return failed("Merge failed")
+		return result
 	}
 	return outcome{Success: true, MergedBranch: branch}
 }
@@ -128,9 +126,5 @@ func shipWorktree(project, branch, message string) outcome {
 	if task, _ := board.TaskOnBranch(project, branch); task != nil {
 		target = task.MergeTarget
 	}
-	result := mergeWorktreeBranch(project, branch, message, target)
-	if !result.Success && strings.Contains(result.Error, "conflict") {
-		result.ConflictFiles = &[]string{}
-	}
-	return result
+	return mergeWorktreeBranch(project, branch, message, target)
 }

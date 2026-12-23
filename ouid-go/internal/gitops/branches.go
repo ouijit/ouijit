@@ -135,13 +135,23 @@ func lastFetchTime(project string) *float64 {
 }
 
 type outcome struct {
-	Success       bool      `json:"success"`
-	Error         string    `json:"error,omitempty"`
-	MergedBranch  string    `json:"mergedBranch,omitempty"`
-	ConflictFiles *[]string `json:"conflictFiles,omitempty"`
+	Success       bool     `json:"success"`
+	Error         string   `json:"error,omitempty"`
+	MergedBranch  string   `json:"mergedBranch,omitempty"`
+	ConflictFiles []string `json:"conflictFiles,omitempty"`
 }
 
 func failed(msg string) outcome { return outcome{Error: msg} }
+
+// mergeFailed reads what conflicted before the merge is undone: git prints its
+// CONFLICT lines to stdout, which the error carries none of.
+func mergeFailed(project string) outcome {
+	out, _ := Git(project, "diff", "--name-only", "--diff-filter=U")
+	if files := strings.Fields(out); len(files) > 0 {
+		return outcome{Error: "Merge conflicts. Resolve manually.", ConflictFiles: files}
+	}
+	return failed("Merge failed")
+}
 
 // fetchDiffBase updates one remote-tracking ref. The refspec is spelled out
 // because `git fetch origin main` only opportunistically moves the tracking
@@ -211,12 +221,10 @@ func mergeIntoMain(project string) outcome {
 		return failed("Failed to checkout " + main)
 	}
 	if _, err := Git(project, "merge", current); err != nil {
+		result := mergeFailed(project)
 		Git(project, "merge", "--abort")
 		Git(project, "checkout", current)
-		if strings.Contains(err.Error(), "CONFLICT") {
-			return failed("Merge conflicts. Resolve manually.")
-		}
-		return failed("Merge failed")
+		return result
 	}
 	return outcome{Success: true, MergedBranch: current}
 }

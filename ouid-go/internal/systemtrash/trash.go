@@ -2,20 +2,33 @@
 package systemtrash
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/ouijit/ouijit/ouid-go/internal/paths"
 )
 
-// Move puts path in the Trash, or deletes it where there is none.
+// NSFileManager rather than Finder: moving to the Trash through Finder asks for Automation access.
+const nsTrash = `function run(argv) {
+  ObjC.import('Foundation');
+  const error = Ref();
+  const url = $.NSURL.fileURLWithPath(argv[0]);
+  if (!$.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError(url, null, error)) {
+    throw new Error(ObjC.unwrap(error[0].localizedDescription));
+  }
+}`
+
+// Move puts path in the Trash: a `trash` on the user's PATH (macOS's own from
+// 15 on, or trash-cli), else the system's. Deleted outright only on a system
+// with no Trash.
 func Move(path string) error {
 	if _, err := os.Lstat(path); os.IsNotExist(err) {
 		return nil
@@ -24,46 +37,47 @@ func Move(path string) error {
 	if err != nil {
 		return err
 	}
-	if runtime.GOOS == "darwin" && byCommand(abs) || runtime.GOOS != "darwin" && freedesktop(abs) {
-		return nil
+	if bin, err := exec.LookPath("trash"); err == nil {
+		return run(bin, abs)
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		return run("/usr/bin/osascript", "-l", "JavaScript", "-e", nsTrash, abs)
+	case "linux":
+		return freedesktop(abs)
 	}
 	return os.RemoveAll(abs)
 }
 
-func byCommand(path string) bool {
-	bin, err := exec.LookPath("trash")
+func run(name string, args ...string) error {
+	out, err := exec.Command(name, args...).CombinedOutput()
 	if err != nil {
-		return false
+		if msg := strings.TrimSpace(string(out)); msg != "" {
+			return errors.New(msg)
+		}
 	}
-	_ = exec.Command(bin, path).Run()
-	_, err = os.Lstat(path)
-	return os.IsNotExist(err)
+	return err
 }
 
-// freedesktop follows the Trash spec: the home Trash, else, for a path on
-// another volume, that volume's own .Trash-<uid>.
-func freedesktop(path string) bool {
+// freedesktop moves path into the home Trash with the record a file manager restores it from.
+func freedesktop(path string) error {
 	data := os.Getenv("XDG_DATA_HOME")
 	if data == "" {
 		data = filepath.Join(paths.Home(), ".local", "share")
 	}
-	if into(filepath.Join(data, "Trash"), path) {
-		return true
-	}
-	top := mountTop(path)
-	return top != "" && into(filepath.Join(top, ".Trash-"+strconv.Itoa(os.Getuid())), path)
-}
-
-func into(trash, path string) bool {
+	trash := filepath.Join(data, "Trash")
 	files, info := filepath.Join(trash, "files"), filepath.Join(trash, "info")
-	if os.MkdirAll(files, 0o700) != nil || os.MkdirAll(info, 0o700) != nil {
-		return false
+	if err := os.MkdirAll(files, 0o700); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(info, 0o700); err != nil {
+		return err
 	}
 	base := filepath.Base(path)
-	for i := 1; i < 1000; i++ {
+	for n := 1; ; n++ {
 		name := base
-		if i > 1 {
-			name = fmt.Sprintf("%s.%d", base, i)
+		if n > 1 {
+			name = fmt.Sprintf("%s.%d", base, n)
 		}
 		record := filepath.Join(info, name+".trashinfo")
 		f, err := os.OpenFile(record, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -71,37 +85,20 @@ func into(trash, path string) bool {
 			continue
 		}
 		if err != nil {
-			return false
+			return err
 		}
 		_, _ = fmt.Fprintf(f, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", (&url.URL{Path: path}).EscapedPath(), time.Now().Format("2006-01-02T15:04:05"))
 		_ = f.Close()
-		if os.Rename(path, filepath.Join(files, name)) != nil {
+		target := filepath.Join(files, name)
+		err = os.Rename(path, target)
+		if errors.Is(err, syscall.EXDEV) {
+			if err = run("cp", "-RP", path, target); err == nil {
+				err = os.RemoveAll(path)
+			}
+		}
+		if err != nil {
 			_ = os.Remove(record)
-			return false
 		}
-		return true
+		return err
 	}
-	return false
-}
-
-func mountTop(path string) string {
-	device := func(p string) (uint64, bool) {
-		var st syscall.Stat_t
-		if syscall.Lstat(p, &st) != nil {
-			return 0, false
-		}
-		return uint64(st.Dev), true
-	}
-	dev, ok := device(path)
-	if !ok {
-		return ""
-	}
-	top := path
-	for parent := filepath.Dir(top); parent != top; parent = filepath.Dir(top) {
-		if d, ok := device(parent); !ok || d != dev {
-			break
-		}
-		top = parent
-	}
-	return top
 }
