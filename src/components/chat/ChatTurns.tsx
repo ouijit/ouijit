@@ -313,11 +313,11 @@ const FOLD_STEP_PX = 480;
 const FOLD_FADE_BELOW = 'linear-gradient(to bottom, black calc(100% - 64px), transparent)';
 const FOLD_FADE_ABOVE = 'linear-gradient(to top, black calc(100% - 64px), transparent)';
 
-function FoldStep({ className, onClick, children }: { className: string; onClick: () => void; children: ReactNode }) {
+function FoldStep({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
     <button
       type="button"
-      className={`self-start text-[13px] text-text-tertiary hover:text-text-primary transition-colors duration-100 ${className}`}
+      className="self-start text-[13px] text-text-tertiary hover:text-text-primary transition-colors duration-100"
       onClick={onClick}
     >
       {children}
@@ -355,7 +355,7 @@ function StepsFromFirst({ children }: { children: ReactNode }) {
   }, []);
   const clipped = height > limit;
   return (
-    <div className="pl-5 pb-2 flex flex-col">
+    <div className="pl-5 pb-2 flex flex-col gap-1">
       <div
         className="overflow-hidden transition-[max-height] duration-300 ease-out"
         style={{
@@ -367,16 +367,11 @@ function StepsFromFirst({ children }: { children: ReactNode }) {
           {children}
         </div>
       </div>
-      {clipped && (
-        <FoldStep className="mt-1" onClick={() => setLimit(limit + FOLD_STEP_PX)}>
-          Show more
-        </FoldStep>
-      )}
+      {clipped && <FoldStep onClick={() => setLimit(limit + FOLD_STEP_PX)}>Show more</FoldStep>}
     </div>
   );
 }
 
-/** How much of the steps is above the last screenful of them. */
 function aboveNewest(height: number): number {
   return Math.max(0, height - FOLD_STEP_PX);
 }
@@ -417,10 +412,9 @@ function NewestSteps({ context, children }: { context: NodeContext; children: Re
   }, [atBottom]);
   const above = heldAt ?? aboveNewest(height);
   return (
-    <div className="pl-5 pb-2 flex flex-col">
+    <div className="pl-5 pb-2 flex flex-col gap-1">
       {above > 0 && (
         <FoldStep
-          className="mb-1"
           onClick={() => {
             leaveBottom();
             setHeldAt(Math.max(0, above - FOLD_STEP_PX));
