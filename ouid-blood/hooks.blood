@@ -13,6 +13,7 @@ pub struct State {
     pub env_reads: u64,
     pub told: Option<(i32, u64)>,
     pub agent_statuses: Map<str, (str, u64)>,
+    pub union_profile_ready: bool,
 }
 
 pub fn State.new() -> State {
@@ -26,6 +27,7 @@ pub fn State.new() -> State {
         env_reads: 0,
         told: .None,
         agent_statuses: Map.new(),
+        union_profile_ready: false,
     }
 }
 

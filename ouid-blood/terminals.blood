@@ -344,7 +344,7 @@ pub fn spawn(mut st: ouid.State, options: std.json.Value, sandbox: std.json.Valu
     }
     let launch = launch_for(default_shell(), cmd, shell_integration_dir(), mut env)
     if spec is .Some(sp) {
-        match ouid.hooks.sandbox_launch(st, sp, cwd, ouid.field_str(options, "worktreePath") ?? "", launch.file, launch.args) {
+        match ouid.hooks.sandbox_launch(mut st, sp, cwd, ouid.field_str(options, "worktreePath") ?? "", ouid.field_u64(options, "taskId"), [], launch.file, launch.args) {
             .Ok(wrapped) => {
                 for e in wrapped.env {
                     let at = e.find("=") ?? e.len()
