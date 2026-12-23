@@ -151,7 +151,6 @@ export function createWorld(options: { outsideTmp?: boolean } = {}): World {
   };
   for (const dir of [world.home, world.userData, world.worktrees]) fs.mkdirSync(dir, { recursive: true });
   giveTrash(world);
-  fs.writeFileSync(path.join(world.home, '.gitconfig'), '[user]\n\tname = Test\n\temail = test@example.com\n');
   return world;
 }
 
@@ -373,6 +372,18 @@ export class Ouid {
   }
 }
 
+/**
+ * The author ouid's own commits carry, which git refuses to guess on Linux.
+ * Not a ~/.gitconfig: a nono sandbox is refused that file, and git gives up
+ * on a config it cannot read where it carries on past one that is missing.
+ */
+const GIT_IDENTITY = {
+  GIT_AUTHOR_NAME: 'Test',
+  GIT_AUTHOR_EMAIL: 'test@example.com',
+  GIT_COMMITTER_NAME: 'Test',
+  GIT_COMMITTER_EMAIL: 'test@example.com',
+};
+
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Polls `check` until it returns something truthy, and returns that. */
@@ -407,6 +418,7 @@ export async function startOuid(world: World = createWorld(), options: StartOpti
       HOME: world.home,
       PATH: `${trashBin(world)}${path.delimiter}${pathOutsideHome()}`,
       OUIJIT_E2E: '1',
+      ...GIT_IDENTITY,
       ...options.env,
     },
     stdio: ['ignore', 'ignore', 'pipe'],
