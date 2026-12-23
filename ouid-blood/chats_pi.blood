@@ -1,38 +1,1021 @@
 namespace ouid.chats
 
-// The pi driver, ported from `src/agents/drivers/pi.ts`.
+// The pi driver, ported from `src/agents/drivers/pi.ts`: `pi --mode rpc`, one JSON command per
+// stdin line answered by a `response` with the same id, and the agent's events on stdout.
+
+/// The oldest release the chat driver has been recorded against; RPC mode changed shape before it.
+priv const PI_MIN_VERSION: str = "0.84.0"
+/// `pi mcp list` is built in from 0.99, and changed through the 1.0 releases in ways the list relies on.
+priv const PI_MCP_VERSION: str = "1.0.0"
+priv const PI_GATE_PREFIX: str = "ouijit-gate:"
+
+pub struct PiRpc {
+    pub id: str,
+    pub what: str,
+    pub to: Answer,
+}
+
+pub struct PiTool {
+    pub id: str,
+    pub node: std.json.Value,
+}
+
+pub struct PiSent {
+    pub id: str,
+    pub text: str,
+}
 
 pub struct Pi {
     pub child: u64,
+    pub binary: str,
+    pub version: Option<str>,
+    pub version_out: str,
+    pub args: Vec<str>,
+    pub env: Vec<str>,
+    pub inbox: std.bytes.Bytes,
+    pub stderr_tail: str,
+    pub next_id: u64,
+    pub waiting: Vec<PiRpc>,
+    pub current_assistant: std.json.Value,
+    /// A reply that failed, said only once pi has decided not to try it again.
+    pub failed: Option<str>,
+    pub tools: Vec<PiTool>,
+    pub context_windows: Vec<(str, u64)>,
+    pub user_order: Vec<str>,
+    /// Messages sent mid-turn, with the text pi echoes once it takes each in, in the order sent.
+    pub unread: Vec<PiSent>,
+    pub resumed: bool,
+    pub ready: bool,
+    pub closing: bool,
+    pub notices: u64,
+    pub mcp_out: str,
+    pub title: Option<Titling>,
 }
 
 pub fn Pi.new() -> Pi {
-    Pi { child: 0 }
+    Pi {
+        child: 0,
+        binary: "",
+        version: .None,
+        version_out: "",
+        args: [],
+        env: [],
+        inbox: std.bytes.Bytes.new(),
+        stderr_tail: "",
+        next_id: 1,
+        waiting: [],
+        current_assistant: std.json.Value.Null,
+        failed: .None,
+        tools: [],
+        context_windows: [],
+        user_order: [],
+        unread: [],
+        resumed: false,
+        ready: false,
+        closing: false,
+        notices: 0,
+        mcp_out: "",
+        title: .None,
+    }
 }
 
+priv fn pi_capabilities() -> std.json.Value {
+    object([
+        ("images", ouid.flag(true)), ("steer", ouid.flag(true)), ("queue", ouid.flag(true)),
+        ("interrupt", ouid.flag(true)), ("models", ouid.flag(true)), ("effort", ouid.flag(true)),
+        ("modes", ouid.flag(false)), ("commands", ouid.flag(true)), ("fork", ouid.flag(true)),
+        ("rewind", ouid.flag(true)), ("compact", ouid.flag(true)),
+    ])
+}
+
+// ── Starting ────────────────────────────────────────────────────────
+
+/// Reads pi's version first, as a child, then starts it in RPC mode.
 pub fn pi_start(mut st: ouid.State, mut s: Session, resume: Option<str>, env: Vec<str>) -> Option<str> needs { ouid.Os } {
-    .Some("${agent_label(s.agent)} is not installed")
+    let .Some(binary) = on_path(st, "pi") else { return .Some("Pi is not installed") }
+    if refuse_real_agent(st, binary) is .Some(why) { return .Some(why) }
+    s.pi = Pi.new()
+    s.pi.binary = binary.clone()
+    s.pi.env = env.clone()
+    s.pi.resumed = resume.is_some()
+    s.pi.args = pi_args(st, s, resume)
+    s.generation += 1
+    if !pi_spawn(mut st, mut s, "version", [binary, "--version"], ouid.hooks.user_env(st), false) {
+        return .Some("Pi: could not start it")
+    }
+    .None
 }
 
-pub fn pi_prompt(mut st: ouid.State, mut s: Session, node: std.json.Value) needs { ouid.Os } {}
+priv fn pi_args(st: ouid.State, s: Session, resume: Option<str>) -> Vec<str> needs { ouid.Os } {
+    let args: Vec<str> = ["--mode", "rpc"]
+    let file: Option<str> = match resume { .Some(id) => pi_session_file(id, s.cwd), .None => .None }
+    if file is .Some(f) {
+        args.push("--session")
+        args.push(f)
+    } else {
+        args.push("--session-id")
+        args.push(resume.clone() ?? uuid())
+    }
+    if s.instructions_for_agent.len() > 0 {
+        args.push("--append-system-prompt")
+        args.push(s.instructions_for_agent.clone())
+    }
+    if (ouid.db.settings.get(st.db, "chat:piApprovals") ?? .None) == .Some("1") {
+        args.push("--extension")
+        args.push(write_approval_extension())
+    }
+    args
+}
+
+/// Spawns `argv` as the chat's child `name` (the RPC process has none), in its sandbox when
+/// `sandboxed`; false when it could not start.
+priv fn pi_spawn(mut st: ouid.State, mut s: Session, name: str, argv: Vec<str>, env: Vec<str>, sandboxed: bool) -> bool needs { ouid.Os } {
+    let command = argv.clone()
+    let full = env.clone()
+    if sandboxed {
+        let wrapped = match wrap_in_sandbox(mut st, s, argv[0], argv[1..].to_vec()) {
+            .Ok(w) => w,
+            .Err(message) => {
+                launch_failed(mut st, mut s, message)
+                return true
+            },
+        }
+        command = [wrapped.file.clone()]
+        for a in wrapped.args { command.push(a.clone()) }
+        for e in wrapped.env { full.push(e.clone()) }
+    }
+    let key = if name.is_empty() { "${s.id}#${s.generation}" } else { "${s.id}#${s.generation}#$name" }
+    let started = try { Option<u64>.Some(st.start_child("chats", key, command, s.cwd, full)?) } catch { std.sys.IoError { .. } => Option<u64>.None }
+    let .Some(child) = started else { return false }
+    if name.is_empty() { s.pi.child = child }
+    if name != "" { st.end_child_input(child) }
+    true
+}
+
+priv fn pi_version_read(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    s.pi.version = version_in(s.pi.version_out)
+    if s.pi.version is .Some(v) {
+        emit_patch(mut st, mut s, object([("agentVersion", ouid.text(v))]))
+        if compare_versions(v, PI_MIN_VERSION) < 0 {
+            launch_failed(mut st, mut s, "Chat needs Pi $PI_MIN_VERSION or newer; $v is installed.")
+            return
+        }
+    }
+    let argv: Vec<str> = [s.pi.binary.clone()]
+    for a in s.pi.args { argv.push(a.clone()) }
+    st.info("spawning agent", object([("id", ouid.text(s.id)), ("file", ouid.text(s.pi.binary))]))
+    if !pi_spawn(mut st, mut s, "", argv, s.pi.env.clone(), true) {
+        launch_failed(mut st, mut s, "Pi: could not start it")
+        return
+    }
+    if s.driver == "" && !s.starting { return }
+    s.driver = "pi"
+    pi_command(mut st, mut s, object([("type", ouid.text("get_state"))]), "open", .Nobody)
+}
+
+/// pi resumes a session by id only from the folder it was started in, and starts an empty one
+/// under that id anywhere else, while a session opened by its file runs in the folder written in
+/// its first line: so the file is found, and moved to `cwd` when it names another folder.
+priv fn pi_session_file(id: str, cwd: str) -> Option<str> needs { ouid.Os } {
+    let root = pi_sessions_dir()
+    let suffix = "_$id.jsonl"
+    for folder in std.sys.Fs.list(root) ?? [] {
+        let dir = std.path.join(root, folder.name)
+        for entry in std.sys.Fs.list(dir) ?? [] {
+            if !entry.name.ends_with(suffix) { continue }
+            let file = std.path.join(dir, entry.name)
+            let text = std.sys.Fs.read_text(file) ?? ""
+            let end = text.find("\n") ?? text.len()
+            let header = std.json.Value.parse(text[0..end]) ?? std.json.Value.Null
+            if str_of(header, "type") != "session" || str_of(header, "id") != id { continue }
+            if str_of(header, "cwd") != cwd {
+                let moved = set(header, "cwd", ouid.text(cwd)).encode()
+                moved.push(text[end..])
+                std.sys.write_text(file, moved) ?? ()
+            }
+            return .Some(file)
+        }
+    }
+    .None
+}
+
+priv fn pi_sessions_dir() -> str needs { ouid.Os } {
+    if std.sys.Env.var_non_empty("PI_CODING_AGENT_SESSION_DIR") is .Some(d) { return d }
+    let agent_dir = std.sys.Env.var_non_empty("PI_CODING_AGENT_DIR") ?? std.path.join(std.sys.Env.var("HOME") ?? "/", ".pi/agent")
+    std.path.join(agent_dir, "sessions")
+}
+
+/// pi asks before nothing; this extension makes it ask before each tool call through pi's
+/// extension dialogs. The dialog title carries a JSON payload behind the gate prefix, and the
+/// option order (allow, always, block) is what `pi_dialog` reads.
+priv fn write_approval_extension() -> str needs { ouid.Os } {
+    let dir = std.path.join(std.sys.Env.var("HOME") ?? "/", ".config/Ouijit/pi")
+    std.sys.Fs.make_dir_all(dir) ?? ()
+    let file = std.path.join(dir, "ouijit-approvals.ts")
+    std.sys.write_text(file, APPROVAL_EXTENSION) ?? ()
+    file
+}
+
+priv const APPROVAL_EXTENSION: str = r#"// Ouijit approval gate for pi chat sessions. Auto-installed; Ouijit recreates it.
+interface ToolCallEvent { toolName: string; toolCallId: string; input: Record<string, unknown> }
+interface Context { hasUI: boolean; ui: { select(title: string, options: string[]): Promise<string | undefined> } }
+interface Api { on(event: 'tool_call', handler: (event: ToolCallEvent, ctx: Context) => Promise<unknown>): void }
+
+const READ_ONLY = new Set(['read', 'grep', 'find', 'ls']);
+
+export default function (pi: Api) {
+  const always = new Set<string>();
+  pi.on('tool_call', async (event, ctx) => {
+    if (!ctx.hasUI || READ_ONLY.has(event.toolName) || always.has(event.toolName)) return undefined;
+    const subject = typeof event.input.command === 'string' ? event.input.command : String(event.input.path ?? '');
+    const title = 'ouijit-gate:' + JSON.stringify({
+      toolCallId: event.toolCallId,
+      title: subject ? event.toolName + ': ' + subject : 'Run ' + event.toolName,
+    });
+    const choice = await ctx.ui.select(title, ['Allow', 'Always allow ' + event.toolName, 'Block']);
+    if (choice === 'Allow') return undefined;
+    if (choice && choice.startsWith('Always')) {
+      always.add(event.toolName);
+      return undefined;
+    }
+    return { block: true, reason: 'The user blocked this tool call.' };
+  });
+}
+"#
+
+// ── Commands and responses ──────────────────────────────────────────
+
+priv fn pi_write(mut st: ouid.State, s: Session, message: std.json.Value) {
+    let line = message.encode()
+    line.push("\n")
+    st.write_child(s.pi.child, std.bytes.of_str(line))
+}
+
+/// Sends a command; `what` names what its response does, and `to` hears how it went.
+priv fn pi_command(mut st: ouid.State, mut s: Session, command: std.json.Value, what: str, to: Answer) {
+    let id = "ouijit-${s.pi.next_id}"
+    s.pi.next_id += 1
+    s.pi.waiting.push(PiRpc { id: id.clone(), what: what.clone(), to: to.clone() })
+    pi_write(mut st, s, set(command, "id", ouid.text(id)))
+}
+
+priv fn pi_response(mut st: ouid.State, mut s: Session, event: std.json.Value) needs { ouid.Os } {
+    let id = str_of(event, "id")
+    let .Some(i) = s.pi.waiting.find_index { w => w.id == id } else { return }
+    let w = s.pi.waiting[i].clone()
+    s.pi.waiting.retain { x => x.id != id }
+    if truthy(event, "success") {
+        let data = ouid.field(event, "data")
+        pi_done(mut st, mut s, w, if data.is_null() { object([]) } else { data })
+    } else {
+        let error = ouid.field_str(event, "error") ?? "pi rejected ${str_of(event, "command")}"
+        pi_failed(mut st, mut s, w, error)
+    }
+}
+
+priv fn pi_done(mut st: ouid.State, mut s: Session, w: PiRpc, data: std.json.Value) needs { ouid.Os } {
+    let what = w.what.clone()
+    if what == "open" {
+        let model = ouid.field(data, "model")
+        let patch = object([("agentSessionId", ouid.field(data, "sessionId"))])
+        if model.is_object() {
+            let id = model_id(model)
+            if ouid.field(model, "contextWindow").as_u64() is .Some(n) { s.pi.context_windows.push((id.clone(), n)) }
+            patch = set(patch, "model", ouid.text(id))
+        }
+        if ouid.field(data, "thinkingLevel").is_str() { patch = set(patch, "effort", ouid.field(data, "thinkingLevel")) }
+        sink_session(mut st, mut s, patch)
+        if s.pi.resumed {
+            pi_command(mut st, mut s, object([("type", ouid.text("get_messages"))]), "history", .Nobody)
+        }
+        pi_command(mut st, mut s, object([("type", ouid.text("get_available_models"))]), "models", .Nobody)
+        pi_mcp(mut st, mut s)
+    } else if what == "history" {
+        pi_history(mut st, mut s, items_of(ouid.field(data, "messages")))
+    } else if what == "models" {
+        let options: Vec<std.json.Value> = []
+        for m in items_of(ouid.field(data, "models")) {
+            let id = model_id(m)
+            if ouid.field(m, "contextWindow").as_u64() is .Some(n) { s.pi.context_windows.push((id.clone(), n)) }
+            let label = ouid.field_str(m, "name") ?? str_of(m, "id")
+            options.push(object([("id", ouid.text(id)), ("label", ouid.text(label)), ("description", ouid.text(str_of(m, "provider")))]))
+        }
+        sink_session(mut st, mut s, object([("models", ouid.list(move options))]))
+        pi_command(mut st, mut s, object([("type", ouid.text("get_available_thinking_levels"))]), "levels", .Nobody)
+    } else if what == "levels" || what == "levels-after-model" {
+        sink_session(mut st, mut s, object([("efforts", pi_efforts(ouid.field(data, "levels")))]))
+        if what == "levels" {
+            pi_command(mut st, mut s, object([("type", ouid.text("get_commands"))]), "commands", .Nobody)
+        }
+    } else if what == "commands" {
+        let commands: Vec<std.json.Value> = []
+        for c in items_of(ouid.field(data, "commands")) {
+            let o = object([("name", ouid.text(str_of(c, "name")))])
+            if ouid.field(c, "description").is_str() { o = set(o, "description", ouid.field(c, "description")) }
+            commands.push(o)
+        }
+        sink_session(mut st, mut s, object([("commands", ouid.list(move commands))]))
+        pi_ready(mut st, mut s)
+    } else if what == "set-model" {
+        pi_command(mut st, mut s, object([("type", ouid.text("get_available_thinking_levels"))]), "levels-after-model", .Nobody)
+    }
+    reply(mut st, w.to, std.json.Value.Null)
+}
+
+priv fn pi_failed(mut st: ouid.State, mut s: Session, w: PiRpc, error: str) needs { ouid.Os } {
+    if s.starting && (w.what == "open" || w.what == "history" || w.what == "launch-model") {
+        pi_close(mut st, mut s)
+        let tail = s.pi.stderr_tail.trim()
+        launch_failed(mut st, mut s, if tail.len() > 0 && w.what != "launch-model" { tail.clone() } else { error })
+        return
+    }
+    if w.what == "models" || w.what == "levels" || w.what == "commands" {
+        st.info("pi metadata load failed", object([("id", ouid.text(s.id)), ("error", ouid.text(error))]))
+        pi_ready(mut st, mut s)
+        return
+    }
+    if w.what == "prompt" && !s.pi.closing {
+        pi_notice(mut st, mut s, "error", error)
+        sink_session(mut st, mut s, object([("status", ouid.text("idle"))]))
+    }
+    refuse(mut st, w.to, 500, error)
+}
+
+/// Started once pi has said what it offers, on the model asked for if one was.
+priv fn pi_ready(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    if s.pi.ready { return }
+    s.pi.ready = true
+    s.acp.capabilities = pi_capabilities()
+    if s.launch_model is .Some(wanted) {
+        match chosen_model(s, "Pi", wanted) {
+            .Ok(found) => {
+                let slash = found.find("/") ?? found.len()
+                let provider: str = found[0..slash].clone()
+                let model_id: str = if slash < found.len() { found[slash + 1..].clone() } else { "" }
+                pi_command(mut st, mut s, object([("type", ouid.text("set_model")), ("provider", ouid.text(provider)), ("modelId", ouid.text(model_id))]), "launch-model", .Nobody)
+                emit_patch(mut st, mut s, object([("model", ouid.text(found))]))
+                pi_command(mut st, mut s, object([("type", ouid.text("get_available_thinking_levels"))]), "levels-after-model", .Nobody)
+            },
+            .Err(why) => {
+                pi_close(mut st, mut s)
+                launch_failed(mut st, mut s, why)
+                return
+            },
+        }
+    }
+    launched(mut st, mut s)
+}
+
+/// `chooseModel`: the model asked for by id or label, or why there is none.
+pub fn chosen_model(s: Session, label: str, wanted: str) -> Result<str, str> {
+    let models = items_of(ouid.field(s.info, "models"))
+    if models.len() == 0 { return .Err("$label did not say which models it has") }
+    let asked = std.text.ascii_lower_str(wanted)
+    let ids: Vec<str> = []
+    for m in models {
+        let id = str_of(m, "id")
+        if std.text.ascii_lower_str(id) == asked || std.text.ascii_lower_str(str_of(m, "label")) == asked {
+            return .Ok(id)
+        }
+        ids.push(id)
+    }
+    .Err("No model called $wanted for $label. Choose one of: ${std.text.join(ids, ", ")}")
+}
+
+priv fn model_id(model: std.json.Value) -> str {
+    "${str_of(model, "provider")}/${str_of(model, "id")}"
+}
+
+priv fn pi_efforts(levels: std.json.Value) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for l in items_of(levels) {
+        let level = l.as_str() ?? ""
+        out.push(object([("id", ouid.text(level)), ("label", ouid.text(level))]))
+    }
+    ouid.list(move out)
+}
+
+// ── Output ──────────────────────────────────────────────────────────
+
+pub fn pi_child(mut st: ouid.State, mut s: Session, name: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    if name == "version" {
+        match event {
+            .Output { stream, bytes } => { if stream == .Stdout { s.pi.version_out.push(std.text.from_utf8_lossy(bytes)) } },
+            .Exited { .. } => { if s.starting { pi_version_read(mut st, mut s) } },
+        }
+        return
+    }
+    if name == "mcp" {
+        match event {
+            .Output { stream, bytes } => { if stream == .Stdout { s.pi.mcp_out.push(std.text.from_utf8_lossy(bytes)) } },
+            .Exited { .. } => pi_mcp_listed(mut st, mut s),
+        }
+        return
+    }
+    if name == "title" {
+        let .Some(t) = std.mem.take(mut s.pi.title) else { return }
+        if !title_child(mut st, mut s, mut t, event) { s.pi.title = .Some(t) }
+        return
+    }
+    match event {
+        .Output { stream, bytes } => pi_output(mut st, mut s, stream, bytes),
+        .Exited { code, signal } => pi_exited(mut st, mut s, code, signal),
+    }
+}
+
+priv fn pi_output(mut st: ouid.State, mut s: Session, stream: ouid.Stream, bytes: Vec<u8>) needs { ouid.Os } {
+    if stream == .Stderr {
+        s.pi.stderr_tail.push(std.text.from_utf8_lossy(bytes))
+        if s.pi.stderr_tail.len() > 2000 {
+            let cut = s.pi.stderr_tail.floor_char_boundary(s.pi.stderr_tail.len() - 2000)
+            s.pi.stderr_tail = s.pi.stderr_tail[cut..].clone()
+        }
+        return
+    }
+    s.pi.inbox.push_bytes(bytes)
+    loop {
+        let buf = s.pi.inbox.view_of()
+        let end = std.bytes.find(buf, 0, buf.len(), b"\n")
+        if end == buf.len() { break }
+        let line = std.text.from_utf8_lossy(buf[0..end])
+        s.pi.inbox.consume(end + 1)
+        let event = std.json.Value.parse(line) ?? std.json.Value.Null
+        if !event.is_object() { continue }
+        if str_of(event, "type") == "response" {
+            pi_response(mut st, mut s, event)
+        } else {
+            pi_event(mut st, mut s, event)
+        }
+    }
+}
+
+priv fn pi_exited(mut st: ouid.State, mut s: Session, code: i32, signal: i32) needs { ouid.Os } {
+    let waiting = std.mem.take(mut s.pi.waiting)
+    for w in waiting {
+        refuse(mut st, w.to, 500, "pi exited")
+    }
+    if s.pi.closing { return }
+    let tail = s.pi.stderr_tail.trim()
+    let code_text = if signal != 0 { "signal" } else { "$code" }
+    let detail = if tail.len() > 0 { tail.clone() } else { "Pi exited (code $code_text)" }
+    if s.starting {
+        launch_failed(mut st, mut s, detail)
+        return
+    }
+    if s.driver != "pi" { return }
+    sink_session(mut st, mut s, object([
+        ("status", ouid.text(if code == 0 && signal == 0 { "exited" } else { "error" })),
+        ("statusDetail", ouid.text(detail)),
+    ]))
+}
+
+priv fn pi_event(mut st: ouid.State, mut s: Session, event: std.json.Value) needs { ouid.Os } {
+    let kind = str_of(event, "type")
+    if kind == "agent_start" {
+        sink_session(mut st, mut s, object([("status", ouid.text("running"))]))
+    } else if kind == "agent_end" {
+        // Whether pi tries the request again is known only here, after the failed reply.
+        if s.pi.failed is .Some(f) && !truthy(event, "willRetry") { pi_notice(mut st, mut s, "error", f) }
+        s.pi.failed = .None
+    } else if kind == "agent_settled" {
+        sink_session(mut st, mut s, object([("status", ouid.text("idle"))]))
+    } else if kind == "message_start" {
+        let message = ouid.field(event, "message")
+        let role = str_of(message, "role")
+        if role == "assistant" { s.pi.current_assistant = ouid.field(message, "timestamp") }
+        if role == "user" {
+            let text = content_text(ouid.field(message, "content"))
+            let at = s.pi.unread.find_index { u => u.text == text }
+            if at is .Some(i) {
+                let taken: Vec<str> = []
+                for k in 0..i + 1 { taken.push(s.pi.unread[k].id.clone()) }
+                let rest: Vec<PiSent> = []
+                for k in i + 1..s.pi.unread.len() { rest.push(s.pi.unread[k].clone()) }
+                s.pi.unread = rest
+                for id in taken { read(mut st, mut s, id) }
+            }
+        }
+    } else if kind == "message_update" {
+        pi_update(mut st, mut s, ouid.field(event, "assistantMessageEvent"))
+    } else if kind == "message_end" {
+        pi_message_end(mut st, mut s, ouid.field(event, "message"))
+    } else if kind == "tool_execution_start" {
+        let id = stringly(ouid.field(event, "toolCallId"))
+        let node = tool_node(id, stringly(ouid.field(event, "toolName")), args_of(ouid.field(event, "args")), now_ms())
+        s.pi.tools.retain { t => t.id != id }
+        s.pi.tools.push(PiTool { id: id.clone(), node: node.clone() })
+        sink_node(mut st, mut s, node)
+    } else if kind == "tool_execution_update" {
+        let id = stringly(ouid.field(event, "toolCallId"))
+        let partial = ouid.field(event, "partialResult")
+        let .Some(i) = s.pi.tools.find_index { t => t.id == id } else { return }
+        if partial.is_null() { return }
+        let updated = set(s.pi.tools[i].node, "output", ouid.text(content_text(ouid.field(partial, "content"))))
+        s.pi.tools[i].node = updated.clone()
+        sink_node(mut st, mut s, updated)
+    } else if kind == "tool_execution_end" {
+        let id = stringly(ouid.field(event, "toolCallId"))
+        let .Some(i) = s.pi.tools.find_index { t => t.id == id } else { return }
+        let node = s.pi.tools[i].node.clone()
+        s.pi.tools.retain { t => t.id != id }
+        let result = ouid.field(event, "result")
+        let ended = set(set(set(node, "output", ouid.text(content_text(ouid.field(result, "content")))),
+            "status", ouid.text(if truthy(event, "isError") { "failed" } else { "completed" })),
+            "files", files_of(str_of(node, "name"), ouid.field(node, "input"), ouid.field(result, "details")))
+        sink_node(mut st, mut s, ended)
+    } else if kind == "compaction_end" {
+        if truthy(event, "aborted") || has(event, "errorMessage") && !ouid.field(event, "errorMessage").is_null() { return }
+        sink_node(mut st, mut s, object([
+            ("id", ouid.text("pi-compact-${now_ms()}")),
+            ("kind", ouid.text("compaction")),
+            ("parentId", std.json.Value.Null),
+            ("createdAt", ouid.number(now_ms())),
+            ("trigger", ouid.text(if str_of(event, "reason") == "manual" { "manual" } else { "auto" })),
+        ]))
+        // Its estimatedTokensAfter counts the summary alone, not the turns kept after it.
+        sink_session(mut st, mut s, object([("usage", undefined())]))
+    } else if kind == "auto_retry_start" {
+        let retrying = object([("reason", ouid.text(ouid.field_str(event, "errorMessage") ?? "transient error")), ("since", ouid.number(now_ms()))])
+        if ouid.field(event, "attempt").as_u64() is .Some(n) { retrying = set(retrying, "attempt", ouid.number(n)) }
+        sink_session(mut st, mut s, object([("retrying", retrying)]))
+    } else if kind == "extension_error" {
+        pi_notice(mut st, mut s, "error", "Extension error: ${stringly(ouid.field(event, "error"))}")
+    } else if kind == "extension_ui_request" {
+        pi_dialog(mut st, mut s, event)
+    }
+}
+
+priv fn pi_update(mut st: ouid.State, mut s: Session, delta: std.json.Value) needs { ouid.Os } {
+    if delta.is_null() || s.pi.current_assistant.is_null() { return }
+    let index = ouid.field(delta, "contentIndex").as_u64() ?? 0
+    let id = block_id(s.pi.current_assistant, index)
+    let kind = str_of(delta, "type")
+    if kind == "text_start" || kind == "thinking_start" {
+        sink_node(mut st, mut s, object([
+            ("id", ouid.text(id)),
+            ("kind", ouid.text(if kind == "text_start" { "assistant_message" } else { "reasoning" })),
+            ("parentId", std.json.Value.Null),
+            ("createdAt", ouid.number(now_ms())),
+            ("text", ouid.text("")),
+            ("status", ouid.text("running")),
+        ]))
+    } else if kind == "text_delta" || kind == "thinking_delta" {
+        sink_append(mut st, mut s, id, "text", stringly(ouid.field(delta, "delta")))
+    }
+}
+
+priv fn pi_message_end(mut st: ouid.State, mut s: Session, message: std.json.Value) needs { ouid.Os } {
+    if str_of(message, "role") != "assistant" { return }
+    let timestamp = ouid.field(message, "timestamp")
+    let parts = items_of(ouid.field(message, "content"))
+    for index in 0..parts.len() {
+        let part = parts[index].clone()
+        let t = str_of(part, "type")
+        if t == "text" || t == "thinking" {
+            sink_node(mut st, mut s, object([
+                ("id", ouid.text(block_id(timestamp, index))),
+                ("kind", ouid.text(if t == "text" { "assistant_message" } else { "reasoning" })),
+                ("parentId", std.json.Value.Null),
+                ("createdAt", ouid.number(now_ms())),
+                ("text", ouid.text(if t == "text" { stringly(ouid.field(part, "text")) } else { stringly(ouid.field(part, "thinking")) })),
+                ("status", ouid.text("completed")),
+            ]))
+        }
+    }
+    pi_report_context(mut st, mut s, message)
+    if pi_stopped(message) {
+        sink_node(mut st, mut s, stopped_node("pi-stopped-${stringly(timestamp)}", now_ms()))
+    } else if str_of(message, "stopReason") == "error" && ouid.field(message, "errorMessage").is_str() {
+        s.pi.failed = .Some(str_of(message, "errorMessage"))
+    }
+}
+
+priv fn pi_report_context(mut st: ouid.State, mut s: Session, message: std.json.Value) needs { ouid.Os } {
+    let usage = ouid.field(message, "usage")
+    let tokens: u64 = 0
+    for k in ["input", "output", "cacheRead", "cacheWrite"] {
+        tokens += ouid.field(usage, k).as_u64() ?? 0
+    }
+    if tokens == 0 { return }
+    let key = "${str_of(message, "provider")}/${str_of(message, "model")}"
+    let o = object([("contextTokens", ouid.number(tokens))])
+    for w in s.pi.context_windows {
+        if w.0 == key { o = set(o, "contextWindow", ouid.number(w.1)) }
+    }
+    sink_session(mut st, mut s, object([("usage", o)]))
+}
+
+/// A stop that lands while a tool runs reaches pi as an error carrying the abort signal's message.
+priv fn pi_stopped(message: std.json.Value) -> bool {
+    let reason = str_of(message, "stopReason")
+    reason == "aborted" || (reason == "error" && str_of(message, "errorMessage") == "This operation was aborted")
+}
+
+priv fn pi_notice(mut st: ouid.State, mut s: Session, level: str, text: str) needs { ouid.Os } {
+    s.pi.notices += 1
+    sink_node(mut st, mut s, object([
+        ("id", ouid.text("pi-notice-${now_ms()}-${s.pi.notices}")),
+        ("kind", ouid.text("notice")),
+        ("parentId", std.json.Value.Null),
+        ("createdAt", ouid.number(now_ms())),
+        ("level", ouid.text(level)),
+        ("text", ouid.text(text)),
+    ]))
+}
+
+// ── Dialogs: extension requests, the approval gate's among them ─────
+
+priv fn pi_dialog(mut st: ouid.State, mut s: Session, request: std.json.Value) needs { ouid.Os } {
+    let method = str_of(request, "method")
+    let id = stringly(ouid.field(request, "id"))
+    if method == "notify" {
+        let t = str_of(request, "notifyType")
+        pi_notice(mut st, mut s, if t == "error" || t == "warning" { t } else { "info" }, str_of(request, "message"))
+        return
+    }
+    if method != "select" && method != "confirm" && method != "input" && method != "editor" { return }
+    let rpc = object([("id", ouid.text(id)), ("method", ouid.text(method))])
+    let title = str_of(request, "title")
+    if method == "select" {
+        let gate = parse_gate(title)
+        let labels: Vec<str> = []
+        for o in items_of(ouid.field(request, "options")) { labels.push(stringly(o)) }
+        let options: Vec<std.json.Value> = []
+        for index in 0..labels.len() {
+            let kind = if gate.is_null() { "other" } else if index == 0 { "allow_once" } else if index == labels.len() - 1 { "reject_once" } else { "allow_always" }
+            options.push(object([("id", ouid.text(labels[index])), ("label", ouid.text(labels[index])), ("kind", ouid.text(kind))]))
+        }
+        let ask = object([
+            ("id", ouid.text("pi-dialog-$id")),
+            ("parentId", std.json.Value.Null),
+            ("request", ouid.text("approval")),
+            ("title", ouid.text(if gate.is_null() { if title.is_empty() { "pi is asking" } else { title.clone() } } else { str_of(gate, "title") })),
+            ("options", ouid.list(move options)),
+            ("questions", ouid.list([])),
+        ])
+        if !gate.is_null() {
+            if ouid.field(gate, "detail").is_str() { ask = set(ask, "detail", ouid.field(gate, "detail")) }
+            ask = set(ask, "toolCallId", ouid.text("pi-tool-${stringly(ouid.field(gate, "toolCallId"))}"))
+        }
+        sink_ask(mut st, mut s, rpc, ask)
+    } else if method == "confirm" {
+        let ask = object([
+            ("id", ouid.text("pi-dialog-$id")),
+            ("parentId", std.json.Value.Null),
+            ("request", ouid.text("approval")),
+            ("title", ouid.text(if title.is_empty() { "Confirm" } else { title.clone() })),
+            ("options", ouid.list([
+                object([("id", ouid.text("yes")), ("label", ouid.text("Yes")), ("kind", ouid.text("allow_once"))]),
+                object([("id", ouid.text("no")), ("label", ouid.text("No")), ("kind", ouid.text("reject_once"))]),
+            ])),
+            ("questions", ouid.list([])),
+        ])
+        if ouid.field(request, "message").is_str() { ask = set(ask, "detail", ouid.field(request, "message")) }
+        sink_ask(mut st, mut s, rpc, ask)
+    } else {
+        sink_ask(mut st, mut s, rpc, object([
+            ("id", ouid.text("pi-dialog-$id")),
+            ("parentId", std.json.Value.Null),
+            ("request", ouid.text("questions")),
+            ("title", ouid.text(if title.is_empty() { "pi needs input" } else { title.clone() })),
+            ("options", ouid.list([])),
+            ("questions", ouid.list([object([
+                ("id", ouid.text("value")), ("question", ouid.text(title)), ("options", ouid.list([])),
+                ("multiSelect", ouid.flag(false)), ("allowText", ouid.flag(true)),
+            ])])),
+        ]))
+    }
+}
+
+/// The approval gate marks its dialogs so they render as tool approvals.
+priv fn parse_gate(title: str) -> std.json.Value {
+    if !title.starts_with(PI_GATE_PREFIX) { return std.json.Value.Null }
+    let gate = std.json.Value.parse(title[PI_GATE_PREFIX.len()..]) ?? std.json.Value.Null
+    if gate.is_object() { gate } else { std.json.Value.Null }
+}
+
+pub fn pi_answer(mut st: ouid.State, mut s: Session, rpc_id: std.json.Value, answer: std.json.Value) needs { ouid.Os } {
+    let id = str_of(rpc_id, "id")
+    let method = str_of(rpc_id, "method")
+    let kind = str_of(answer, "kind")
+    let response = object([("type", ouid.text("extension_ui_response")), ("id", ouid.text(id))])
+    if method == "select" && kind == "option" {
+        response = set(response, "value", ouid.field(answer, "optionId"))
+    } else if method == "confirm" && kind == "option" {
+        response = set(response, "confirmed", ouid.flag(str_of(answer, "optionId") == "yes"))
+    } else if (method == "input" || method == "editor") && kind == "answers" && items_of(ouid.field(ouid.field(answer, "answers"), "value")).len() > 0 {
+        response = set(response, "value", items_of(ouid.field(ouid.field(answer, "answers"), "value"))[0].clone())
+    } else {
+        response = set(response, "cancelled", ouid.flag(true))
+    }
+    pi_write(mut st, s, response)
+}
+
+// ── What a person does ──────────────────────────────────────────────
+
+priv fn pi_message(node: std.json.Value) -> str {
+    let lines: Vec<str> = []
+    let text = str_of(node, "text")
+    if text.len() > 0 { lines.push(text) }
+    for a in items_of(ouid.field(node, "attachments")) {
+        if !str_of(a, "mimeType").starts_with("image/") { lines.push("@${str_of(a, "path")}") }
+    }
+    std.text.join(lines, "\n")
+}
+
+priv fn pi_images(node: std.json.Value) -> Vec<std.json.Value> needs { ouid.Os } {
+    let images: Vec<std.json.Value> = []
+    for a in items_of(ouid.field(node, "attachments")) {
+        let mime = str_of(a, "mimeType")
+        if !mime.starts_with("image/") { continue }
+        let data = std.sys.Fs.read(str_of(a, "path")) ?? []
+        images.push(object([("type", ouid.text("image")), ("data", ouid.text(std.enc.base64_str(data, std.enc.Base64.Standard))), ("mimeType", ouid.text(mime))]))
+    }
+    images
+}
+
+priv fn prompt_command(node: std.json.Value, behavior: Option<str>) -> std.json.Value needs { ouid.Os } {
+    let command = object([("type", ouid.text("prompt")), ("message", ouid.text(pi_message(node)))])
+    if behavior is .Some(b) { command = set(command, "streamingBehavior", ouid.text(b)) }
+    let images = pi_images(node)
+    if images.len() > 0 { command = set(command, "images", ouid.list(move images)) }
+    command
+}
+
+pub fn pi_prompt(mut st: ouid.State, mut s: Session, node: std.json.Value) needs { ouid.Os } {
+    s.pi.user_order.push(str_of(node, "id"))
+    pi_name(mut st, mut s, node)
+    pi_command(mut st, mut s, prompt_command(node, .None), "prompt", .Nobody)
+}
 
 /// Mid-turn: `how` is `steer` or `queue`.
 pub fn pi_send(mut st: ouid.State, mut s: Session, node: std.json.Value, how: str) needs { ouid.Os } {
-    pi_prompt(mut st, mut s, node)
+    s.pi.user_order.push(str_of(node, "id"))
+    s.pi.unread.push(PiSent { id: str_of(node, "id"), text: pi_message(node) })
+    pi_command(mut st, mut s, prompt_command(node, .Some(if how == "steer" { "steer" } else { "followUp" })), "prompt", .Nobody)
 }
 
-pub fn pi_interrupt(mut st: ouid.State, mut s: Session) needs { ouid.Os } {}
+/// An untitled chat is named by a one-shot of pi on its first message.
+priv fn pi_name(mut st: ouid.State, mut s: Session, node: std.json.Value) needs { ouid.Os } {
+    if s.pi.title.is_some() || !wants_title(s, node) { return }
+    s.pi.title = suggest_title(mut st, s, [s.pi.binary.clone(), "-p", "--no-session", "--no-tools", title_prompt(str_of(node, "text"))])
+}
 
-pub fn pi_answer(mut st: ouid.State, mut s: Session, rpc_id: std.json.Value, answer: std.json.Value) needs { ouid.Os } {}
+pub fn pi_interrupt(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    pi_command(mut st, mut s, object([("type", ouid.text("abort"))]), "abort", .Nobody)
+}
 
-pub fn pi_set_model(mut st: ouid.State, mut s: Session, model: str) needs { ouid.Os } {}
+pub fn pi_set_model(mut st: ouid.State, mut s: Session, model: str) needs { ouid.Os } {
+    let slash = model.find("/") ?? model.len()
+    let provider: str = model[0..slash].clone()
+    let model_id: str = if slash < model.len() { model[slash + 1..].clone() } else { "" }
+    pi_command(mut st, mut s, object([("type", ouid.text("set_model")), ("provider", ouid.text(provider)), ("modelId", ouid.text(model_id))]), "set-model", .Nobody)
+}
+
+pub fn pi_set_effort(mut st: ouid.State, mut s: Session, effort: str, to: Answer) needs { ouid.Os } {
+    pi_command(mut st, mut s, object([("type", ouid.text("set_thinking_level")), ("level", ouid.text(effort))]), "effort", to)
+}
 
 pub fn pi_set_mode(mut st: ouid.State, mut s: Session, mode: str) needs { ouid.Os } {}
 
-pub fn pi_close(mut st: ouid.State, mut s: Session) needs { ouid.Os } {}
+pub fn pi_close(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    if s.pi.closing || s.pi.child == 0 { return }
+    s.pi.closing = true
+    st.end_child_input(s.pi.child)
+    let _ = st.signal_child(s.pi.child, 15)
+    st.after(KILL_GRACE_MS, "chats", "kill:${s.pi.child}")
+}
 
-/// A child the driver started under `<chat id>#<generation>` or `<chat id>#<generation>#<name>`.
-pub fn pi_child(mut st: ouid.State, mut s: Session, name: str, event: ouid.ChildEvent) needs { ouid.Os } {}
+pub fn pi_timer(mut st: ouid.State, mut s: Session, name: str) needs { ouid.Os } {
+    if name == "title" && s.pi.title is .Some(t) { title_timed_out(mut st, t) }
+}
 
-/// A timer the driver set under `<driver>:<chat id>:<name>`.
-pub fn pi_timer(mut st: ouid.State, mut s: Session, name: str) needs { ouid.Os } {}
+// ── MCP servers ─────────────────────────────────────────────────────
+
+/// pi's RPC mode reports none of its servers, so `pi mcp list` is asked, in the chat's sandbox
+/// since it starts the servers to check them.
+priv fn pi_mcp(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    let new_enough = s.pi.version is .Some(v) && compare_versions(v, PI_MCP_VERSION) >= 0
+    if !new_enough {
+        sink_session(mut st, mut s, object([("mcp", object([("problem", ouid.text("MCP servers need Pi $PI_MCP_VERSION or newer."))]))]))
+        return
+    }
+    s.pi.mcp_out = ""
+    let _ = pi_spawn(mut st, mut s, "mcp", [s.pi.binary.clone(), "mcp", "list", "--json"], s.pi.env.clone(), true)
+}
+
+priv fn pi_mcp_listed(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    let listed = std.json.Value.parse(s.pi.mcp_out) ?? std.json.Value.Null
+    if !listed.is_object() {
+        st.info("pi mcp list failed", object([("id", ouid.text(s.id))]))
+        return
+    }
+    let servers: Vec<std.json.Value> = []
+    for server in items_of(ouid.field(listed, "servers")) {
+        let raw = str_of(server, "state")
+        let state = if ouid.field_bool(server, "enabled") == .Some(false) { "disabled" } else if raw == "connected" || raw == "needs-auth" || raw == "failed" { raw.clone() } else { "failed" }
+        let o = object([
+            ("name", ouid.text(str_of(server, "name"))),
+            ("scope", ouid.text(if str_of(server, "scope") == "global" { "user" } else { "project" })),
+            ("state", ouid.text(state)),
+        ])
+        if state == "failed" && ouid.field(server, "error").is_str() { o = set(o, "error", ouid.field(server, "error")) }
+        servers.push(o)
+    }
+    sink_session(mut st, mut s, object([("mcp", object([("servers", ouid.list(move servers))]))]))
+}
+
+// ── History, for a resumed session ──────────────────────────────────
+
+/// pi's record of the conversation replaces what Ouijit kept of the same nodes; a person's
+/// message it holds is matched to Ouijit's by its text.
+priv fn pi_history(mut st: ouid.State, mut s: Session, messages: Vec<std.json.Value>) needs { ouid.Os } {
+    let record = history_nodes(messages)
+    let claimed: Vec<str> = []
+    for node in record {
+        let id = str_of(node, "id")
+        if s.node(id).is_some() {
+            sink_node(mut st, mut s, node.clone())
+            continue
+        }
+        if str_of(node, "kind") == "user_message" {
+            let text = str_of(node, "text")
+            let matched = false
+            for kept in s.nodes {
+                let kid = str_of(kept, "id")
+                if !matched && str_of(kept, "kind") == "user_message" && str_of(kept, "text") == text && !claimed.contains(kid) {
+                    claimed.push(kid.clone())
+                    matched = true
+                }
+            }
+            if matched { continue }
+        }
+        sink_node(mut st, mut s, node.clone())
+    }
+}
+
+priv fn history_nodes(messages: Vec<std.json.Value>) -> Vec<std.json.Value> needs { ouid.Os } {
+    let nodes: Vec<std.json.Value> = []
+    for message in messages {
+        let timestamp = ouid.field(message, "timestamp")
+        let created = timestamp.as_u64() ?? now_ms()
+        let role = str_of(message, "role")
+        if role == "user" {
+            let text = content_text(ouid.field(message, "content"))
+            if text.len() > 0 {
+                nodes.push(object([
+                    ("id", ouid.text("pi-user-${stringly(timestamp)}")),
+                    ("kind", ouid.text("user_message")),
+                    ("parentId", std.json.Value.Null),
+                    ("createdAt", ouid.number(created)),
+                    ("text", ouid.text(text)),
+                    ("attachments", ouid.list([])),
+                    ("delivery", ouid.text("prompt")),
+                ]))
+            }
+        } else if role == "assistant" {
+            let parts = items_of(ouid.field(message, "content"))
+            for index in 0..parts.len() {
+                let part = parts[index].clone()
+                let t = str_of(part, "type")
+                if t == "text" || t == "thinking" {
+                    nodes.push(object([
+                        ("id", ouid.text(block_id(timestamp, index))),
+                        ("kind", ouid.text(if t == "text" { "assistant_message" } else { "reasoning" })),
+                        ("parentId", std.json.Value.Null),
+                        ("createdAt", ouid.number(created)),
+                        ("text", ouid.text(if t == "text" { stringly(ouid.field(part, "text")) } else { stringly(ouid.field(part, "thinking")) })),
+                        ("status", ouid.text("completed")),
+                    ]))
+                } else if t == "toolCall" {
+                    let node = set(tool_node(stringly(ouid.field(part, "id")), stringly(ouid.field(part, "name")), args_of(ouid.field(part, "arguments")), created), "status", ouid.text("completed"))
+                    nodes.push(node)
+                }
+            }
+            if pi_stopped(message) { nodes.push(stopped_node("pi-stopped-${stringly(timestamp)}", created)) }
+        } else if role == "compactionSummary" {
+            nodes.push(object([
+                ("id", ouid.text("pi-compact-${stringly(timestamp)}")),
+                ("kind", ouid.text("compaction")),
+                ("parentId", std.json.Value.Null),
+                ("createdAt", ouid.number(created)),
+                ("trigger", ouid.text("auto")),
+            ]))
+        } else if role == "toolResult" {
+            let id = "pi-tool-${stringly(ouid.field(message, "toolCallId"))}"
+            for i in 0..nodes.len() {
+                if str_of(nodes[i], "id") == id {
+                    let node = nodes[i].clone()
+                    nodes[i] = set(set(set(node, "output", ouid.text(content_text(ouid.field(message, "content")))),
+                        "status", ouid.text(if truthy(message, "isError") { "failed" } else { "completed" })),
+                        "files", files_of(str_of(node, "name"), ouid.field(node, "input"), ouid.field(message, "details")))
+                }
+            }
+        }
+    }
+    nodes
+}
+
+// ── Nodes ───────────────────────────────────────────────────────────
+
+/// Assistant nodes key on the message timestamp, which a live message and `get_messages` share.
+priv fn block_id(timestamp: std.json.Value, index: u64) -> str {
+    "pi-${stringly(timestamp)}-$index"
+}
+
+/// A JSON value as `String(value)` writes it.
+priv fn stringly(v: std.json.Value) -> str {
+    match v.clone() {
+        std.json.Value.Str { value } => value,
+        std.json.Value.Null => "null",
+        other => other.encode(),
+    }
+}
+
+priv fn args_of(v: std.json.Value) -> std.json.Value {
+    if v.is_object() { v.clone() } else { object([]) }
+}
+
+priv fn content_text(content: std.json.Value) -> str {
+    if content.as_str() is .Some(text) { return text }
+    let parts: Vec<str> = []
+    for part in items_of(content) {
+        if str_of(part, "type") == "text" { parts.push(stringly_or_empty(ouid.field(part, "text"))) }
+    }
+    std.text.join(parts, "\n")
+}
+
+priv fn stringly_or_empty(v: std.json.Value) -> str {
+    if v.is_null() { "" } else { stringly(v) }
+}
+
+priv fn pi_tool_kind(name: str) -> str {
+    if name == "bash" { return "command" }
+    if name == "read" { return "read" }
+    if name == "edit" || name == "write" { return "edit" }
+    if name == "grep" || name == "find" || name == "ls" { return "search" }
+    if name.starts_with("mcp__") { "mcp" } else { "other" }
+}
+
+priv fn path_arg(args: std.json.Value) -> Option<str> {
+    match ouid.field_str(args, "path") {
+        .Some(p) => .Some(p),
+        .None => ouid.field_str(args, "file_path"),
+    }
+}
+
+priv fn pi_tool_title(name: str, args: std.json.Value) -> str {
+    let path = path_arg(args)
+    if name == "bash" { return ouid.field_str(args, "command") ?? "Run a command" }
+    if name == "read" { return "Read ${path ?? "a file"}" }
+    if name == "edit" { return "Edit ${path ?? "a file"}" }
+    if name == "write" { return "Write ${path ?? "a file"}" }
+    if name == "grep" { return "Search for ${ouid.field_str(args, "pattern") ?? "text"}" }
+    if name == "find" { return "Find ${ouid.field_str(args, "pattern") ?? "files"}" }
+    if name == "ls" { return "List ${path ?? "."}" }
+    if name.starts_with("mcp__") {
+        let parts = name.split("__")
+        let server: str = if parts.len() > 1 { parts[1].clone() } else { "" }
+        let tool: str = if parts.len() > 2 { parts[2].clone() } else { "" }
+        return "$server: $tool".trim().clone()
+    }
+    name.clone()
+}
+
+priv fn files_of(name: str, args: std.json.Value, details: std.json.Value) -> std.json.Value {
+    let .Some(p) = path_arg(args) else { return ouid.list([]) }
+    if pi_tool_kind(name) != "edit" { return ouid.list([]) }
+    let change = object([("path", ouid.text(p)), ("change", ouid.text(if name == "write" { "add" } else { "modify" }))])
+    if details.is_object() && ouid.field(details, "diff").is_str() { change = set(change, "diff", ouid.field(details, "diff")) }
+    ouid.list([change])
+}
+
+priv fn tool_node(tool_call_id: str, name: str, args: std.json.Value, created: u64) -> std.json.Value {
+    let node = object([
+        ("id", ouid.text("pi-tool-$tool_call_id")),
+        ("kind", ouid.text("tool_call")),
+        ("parentId", std.json.Value.Null),
+        ("createdAt", ouid.number(created)),
+        ("tool", ouid.text(pi_tool_kind(name))),
+        ("name", ouid.text(name)),
+        ("title", ouid.text(pi_tool_title(name, args))),
+        ("input", args.clone()),
+        ("output", ouid.text("")),
+        ("files", files_of(name, args, std.json.Value.Null)),
+        ("status", ouid.text("running")),
+    ])
+    if name == "bash" && ouid.field(args, "command").is_str() { node = set(node, "command", ouid.field(args, "command")) }
+    node
+}
+
+test "pi's events become nodes: tools titled and kinded by name, edits listing their files, history keyed as live" {
+    let bash = tool_node("c1", "bash", object([("command", ouid.text("echo hi"))]), 1)
+    assert str_of(bash, "title") == "echo hi" && str_of(bash, "tool") == "command" && str_of(bash, "command") == "echo hi"
+    let edit = tool_node("c2", "write", object([("path", ouid.text("/a"))]), 1)
+    assert str_of(edit, "title") == "Write /a" && str_of(items_of(ouid.field(edit, "files"))[0], "change") == "add"
+    assert pi_tool_title("mcp__github__search", object([])) == "github: search"
+    assert block_id(ouid.number(5), 2) == "pi-5-2"
+    assert content_text(ouid.list([object([("type", ouid.text("text")), ("text", ouid.text("a"))]), object([("type", ouid.text("text")), ("text", ouid.text("b"))])])) == "a\nb"
+    assert parse_gate("ouijit-gate:{\"toolCallId\":\"x\",\"title\":\"bash: ls\"}").is_object()
+    assert parse_gate("Other").is_null()
+}

@@ -75,3 +75,18 @@ pub fn native_timer(mut st: ouid.State, key: str) needs { ouid.Os } {
     else if s.agent == "opencode" { opencode_timer(mut st, mut s, name) }
     put(mut st, move s)
 }
+
+/// `setEffort`: the driver says when the agent has it, and the chat shows it then.
+pub fn set_effort(mut st: ouid.State, id: str, effort: str, to: Answer) needs { ouid.Os } {
+    let .Some(s) = take(mut st, id) else {
+        refuse(mut st, to, 404, "Chat session $id not found")
+        return
+    }
+    if s.driver == "pi" {
+        emit_patch(mut st, mut s, object([("effort", ouid.text(effort))]))
+        pi_set_effort(mut st, mut s, effort, to)
+    } else {
+        refuse(mut st, to, 500, "This agent has no reasoning effort setting")
+    }
+    put(mut st, move s)
+}
