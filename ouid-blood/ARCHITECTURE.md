@@ -40,7 +40,10 @@ hooks a slice exposes:
 | `stop(mut st, how)` | ouid is stopping: `restart`, `update`, `shutdown`, `signal` or `parent` |
 
 Every hook that does anything `needs { ouid.Os }`: the host services, the
-process calls, `ouid.Posix` and the database.
+process calls, `ouid.Posix` and the database. A unit test provides them with
+`provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } { ... }`.
+The checker only looks at code something reaches, so run `blood check` on the
+whole package before committing.
 
 ### A call channel
 

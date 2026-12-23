@@ -31,3 +31,8 @@ ouid (`dist-ouid/ouid.cjs` on Node 22.23.2) at the start of this work:
 | Idle RSS | 104.5 MB |
 | Loaded RSS (200 tasks, 8 terminals × 2 MB, 500 board reads) | 133.4 MB peak |
 | Acceptance suite | 100 passed, 1 failed, 6 skipped of 107 |
+| The checker sees only code something reaches: an uncalled `pub fn` can hold a type error until its first caller appears | Nothing, once known; it bit `State.push` | Run `blood check` on the whole package before committing, not only `build` |
+| std's piped child (`std.sys.IoChild`) is linear and keeps its descriptors private, so its pipes cannot join ouid's poll queue | Children on the event loop (chats' agents, hooks) | `proc.blood` spawns through the public `std.sys.ProcSys` (`posix_spawnp`, `pipe`, `waitpid`) and watches raw descriptors; `ouid.run` uses `IoChild` for short blocking commands |
+| `std.sys.Signals` makes the watched signals `SIG_IGN` on Darwin, and a child inherits that | Children ignoring SIGTERM/SIGINT/SIGHUP | `spawn` resets them with `posix_spawnattr_setsigdefault` |
+| Closures are second-class: no table of handler functions | A dispatch registry | Slices are filed by owner name; `dispatch.blood` has one line per slice per hook |
+| An `extern service` cannot take `str` | Plain libc calls like `chmod` | `std.ffi.CStr.from_str` inside `provide { std.mem.Arena }` |
