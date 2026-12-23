@@ -162,9 +162,19 @@ func (t *terminal) trackAlt(data string) {
 func (t *terminal) keep(data string) {
 	t.chunks = append(t.chunks, []byte(data))
 	t.size += len(data)
-	for t.size > maxBuffer && len(t.chunks) > 1 {
-		t.size -= len(t.chunks[0])
-		t.chunks = t.chunks[1:]
+	for t.size > maxBuffer {
+		excess := t.size - maxBuffer
+		if len(t.chunks[0]) <= excess {
+			t.size -= len(t.chunks[0])
+			t.chunks = t.chunks[1:]
+			continue
+		}
+		// Cut at a character boundary, not inside one.
+		for excess < len(t.chunks[0]) && !utf8.RuneStart(t.chunks[0][excess]) {
+			excess++
+		}
+		t.chunks[0] = t.chunks[0][excess:]
+		t.size -= excess
 	}
 	if t.screenTimer == nil {
 		t.screenTimer = time.AfterFunc(screenSaveDelay, func() {
