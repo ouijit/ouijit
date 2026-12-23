@@ -269,3 +269,27 @@ func saveLens(s Subject, pin, groups string, lens *projects.Lens, omitted int) e
 		s.ProjectPath(), s.Key(), pin, groups, id, name, omitted)
 	return err
 }
+
+// PostLens stores groups an agent posted over the CLI, having read the diff
+// itself, pinned as the subject pins and credited to none of the project's
+// lenses. False when raw holds no readable group.
+func PostLens(s Subject, raw any) ([]Group, bool, error) {
+	groups := parseLensGroups(raw)
+	if len(groups) == 0 {
+		return nil, false, nil
+	}
+	body := jsJSON(map[string]any{"groups": groups})
+	if err := saveLens(s, s.Pin(nil), body, nil, 0); err != nil {
+		return nil, false, err
+	}
+	announce(s)
+	return groups, true, nil
+}
+
+func ClearLens(s Subject) (Result, error) {
+	defer announce(s)
+	if _, err := store.DB().Exec(`DELETE FROM diff_lenses WHERE project_path = ? AND subject_key = ?`, s.ProjectPath(), s.Key()); err != nil {
+		return Result{}, err
+	}
+	return Result{Success: true}, nil
+}
