@@ -362,10 +362,10 @@ export function ChatComposer({
   const recent = useMemo(() => recentCommands(nodes ?? []), [nodes]);
   const setDraft = useChatStore((s) => s.setDraft);
   const editing = useChatStore((s) => s.editing[cardId]);
-  const stopKey = useShortcutText('stop-agent');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [commandIndex, setCommandIndex] = useState(0);
   const [terminalCommand, setTerminalCommand] = useState<string | null>(null);
+  const stopKey = useShortcutText('stop-agent');
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const busy = info.status === 'running' || info.status === 'awaiting';
