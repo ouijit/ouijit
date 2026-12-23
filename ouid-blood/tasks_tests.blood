@@ -1,0 +1,72 @@
+namespace ouid.tasks
+
+priv fn sh(dir: str, script: str) needs { ouid.Os } {
+    let _ = ouid.run(["/bin/sh", "-c", script.clone()], dir, .None, "") catch { std.sys.IoError { .. } => ouid.RunResult { code: -1, stdout: "", stderr: "" } }
+}
+
+priv fn number_of(result: std.json.Value) -> i64 {
+    ouid.field(ouid.field(result, "task"), "taskNumber").as_i64() ?? 0
+}
+
+test "a task is started in a worktree of its own, trashed with its uncommitted work, and restored with it" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        let t = std.r#test.TempDir.with_prefix("ouid-tasks")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let project = t.join("app")?
+        let root = std.path.parent(project)?
+        std.sys.Fs.make_dir_all(project)?
+        sh(project, "git init -q -b main && echo ignored.txt > .gitignore && echo secret > ignored.txt && git add .gitignore && git -c user.name=T -c user.email=t@e commit -qm init")
+        let db = ouid.db.Db.open_migrated(std.path.join(root, "ouijit.db"))?
+        let paths = ouid.Paths { user_data: root.clone(), worktrees: std.path.join(root, "worktrees"), resources: "", app_resources: "", ouid_dir: root.clone(), socket: "" }
+        let args = ouid.parse_args([])
+        let st = ouid.State.new(paths, args, ouid.Log { file: std.path.join(root, "ouid.log"), to_stderr: false }, move db)
+
+        assert sanitize_branch_name("  Fix the  Login_bug! ") == "fix-the-loginbug"
+        assert generate_branch_name(.Some("!!!"), 4) == "task-4"
+
+        let todo = create_todo(st, project, .Some("Write docs"), .None)
+        assert succeeded(todo) && number_of(todo) == 1
+        let started = begin_task(mut st, project, 1, .None)
+        assert succeeded(started)
+        let worktree = ouid.field_str(started, "worktreePath") ?? ""
+        assert worktree == std.path.join(root, "worktrees/app/T-1")
+        assert exists(std.path.join(worktree, "ignored.txt"))
+        let one = get_task(st, project, 1) ?? std.json.Value.Null
+        assert ouid.field_str(one, "status") == .Some("in_progress")
+        assert ouid.field_str(one, "branch") == .Some("write-docs-1")
+        assert ouid.field_str(one, "mergeTarget") == .Some("main")
+
+        let quick = create_and_start(st, project, .Some("Second"), .None, .None)
+        assert number_of(quick) == 2 && ouid.field_str(quick, "worktreePath") == .Some(std.path.join(root, "worktrees/app/T-2"))
+        assert list_tasks(st, project).len() == 2
+
+        sh(worktree, "echo draft > notes.md")
+        let trashed = trash_task(mut st, project, 1)
+        assert succeeded(trashed) && ouid.field_u64(trashed, "uncommittedFiles") == .Some(1)
+        assert !exists(worktree)
+        assert get_task(st, project, 1).is_none()
+        assert ouid.field(list_trash(st, .None), "tasks").len() == 1
+
+        let restored = restore_task(st, project, 1)
+        assert succeeded(restored) && ouid.field_str(restored, "changesAt").is_none()
+        assert (std.sys.Fs.read_text(std.path.join(worktree, "notes.md")) ?? "") == "draft\n"
+
+        assert succeeded(set_status(mut st, project, 2, "done"))
+        assert ouid.field_str(get_task(st, project, 2) ?? std.json.Value.Null, "closedAt").is_some()
+        assert !succeeded(set_status(mut st, project, 9, "done"))
+    }
+}
+
+test "hook flags and task numbers are read as the API reads them" {
+    assert parse_int("12abc") == .Some(12) && parse_int("x").is_none() && parse_int("-3") == .Some(-3)
+    let body = std.json.Value.parse("{\"hookMode\":\"command\",\"hookCommand\":\"echo hi\",\"hookSandbox\":\"host\"}") ?? std.json.Value.Null
+    let h = parse_hook_control(body)?
+    assert h.mode == .Some("command") && h.command == .Some("echo hi") && h.sandbox == .Some("none")
+    let refused = ["{\"hookMode\":\"command\",\"hookCommand\":\"  \"}", "{\"surface\":\"window\"}", "{\"hookSandbox\":\"vm\"}", "{\"agent\":\"acp\",\"surface\":\"terminal\"}"]
+    for text in refused {
+        let r = try parse_hook_control(std.json.Value.parse(text) ?? std.json.Value.Null)
+        assert r is .Err(e) && e.status == 400
+    }
+    let chat = parse_hook_control(std.json.Value.parse("{\"agent\":\"acp\"}") ?? std.json.Value.Null)?
+    assert chat.surface == .Some("chat")
+}
