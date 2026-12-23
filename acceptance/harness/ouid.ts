@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Connection, type Hello, type PushListener } from './wire';
+import { fakeTrashBin, installFakeTrash } from './fakeTrash';
 
 export const repoRoot = path.resolve(__dirname, '../..');
 
@@ -93,6 +94,7 @@ export function createWorld(options: { outsideTmp?: boolean } = {}): World {
     worktrees: path.join(root, 'worktrees'),
   };
   for (const dir of [world.home, world.userData, world.worktrees]) fs.mkdirSync(dir, { recursive: true });
+  installFakeTrash(world);
   return world;
 }
 
@@ -307,7 +309,13 @@ export async function startOuid(world: World = createWorld(), options: StartOpti
   ]);
   const child = spawn(file, argv, {
     cwd: world.root,
-    env: { ...cleanEnv(), HOME: world.home, OUIJIT_E2E: '1', ...options.env },
+    env: {
+      ...cleanEnv(),
+      HOME: world.home,
+      PATH: `${fakeTrashBin(world)}:${process.env.PATH}`,
+      OUIJIT_E2E: '1',
+      ...options.env,
+    },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   let stderr = '';

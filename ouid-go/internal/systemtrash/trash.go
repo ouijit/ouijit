@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
@@ -33,33 +32,12 @@ func Move(path string) error {
 
 func byCommand(path string) bool {
 	bin, err := exec.LookPath("trash")
-	if err != nil || bin == "/usr/bin/trash" && !ownHome() {
+	if err != nil {
 		return false
 	}
 	_ = exec.Command(bin, path).Run()
 	_, err = os.Lstat(path)
 	return os.IsNotExist(err)
-}
-
-// ownHome: macOS's trash moves into the account's ~/.Trash whatever HOME says,
-// so a server given a HOME of its own has no Trash there.
-func ownHome() bool {
-	name, err := exec.Command("/usr/bin/id", "-un").Output()
-	if err != nil {
-		return false
-	}
-	out, err := exec.Command("/usr/bin/dscl", ".", "-read", "/Users/"+strings.TrimSpace(string(name)), "NFSHomeDirectory").Output()
-	if err != nil {
-		return false
-	}
-	f := strings.Fields(string(out))
-	return len(f) == 2 && sameDir(f[1], paths.Home())
-}
-
-func sameDir(a, b string) bool {
-	ra, errA := filepath.EvalSymlinks(a)
-	rb, errB := filepath.EvalSymlinks(b)
-	return errA == nil && errB == nil && ra == rb
 }
 
 // freedesktop follows the Trash spec: the home Trash, else, for a path on
