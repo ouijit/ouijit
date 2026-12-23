@@ -75,6 +75,51 @@ describe('Ouijit events', () => {
   });
 });
 
+describe('a schedule', () => {
+  test('resumed, wakes a run when it next comes due, and says when it runs after that', async () => {
+    const ouid = await startOuid();
+    const def = await automation(ouid, [
+      'create',
+      'Tick',
+      '--every',
+      '1m',
+      '--sandbox',
+      'host',
+      '--run',
+      'echo "woke by $OUIJIT_WOKE"',
+      '--paused',
+    ]);
+    const due = (await automation<{ next: number }>(ouid, ['resume', def.id])).next;
+    const run = await until(
+      'the schedule ran',
+      async () => {
+        const runs = await automation<
+          Array<{
+            outcome: string;
+            woke: string;
+            wokeSource: string;
+            wokeKey: string | null;
+            summary: string;
+            startedAt: number;
+          }>
+        >(ouid, ['logs', def.id]);
+        return runs.find((r) => r.outcome !== 'running');
+      },
+      70_000,
+    );
+    expect(run).toMatchObject({
+      outcome: 'done',
+      woke: 'Schedule',
+      wokeSource: 'schedule',
+      wokeKey: null,
+      summary: 'woke by Schedule',
+    });
+    expect(run.startedAt).toBeGreaterThanOrEqual(due);
+    expect((await automation<{ next: number }>(ouid, ['get', def.id])).next).toBeGreaterThan(due);
+    expect(await deliveries(ouid, def.id)).toEqual([['schedule', 'Schedule', 'accepted']]);
+  }, 80_000);
+});
+
 describe('a URL', () => {
   test('takes a call with its secret, once per idempotency key, and only for an automation that has one', async () => {
     const ouid = await startOuid();
