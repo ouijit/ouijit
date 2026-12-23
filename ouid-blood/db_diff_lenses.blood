@@ -42,3 +42,26 @@ pub fn delete(db: ouid.db.Db, project_path: str, subject_key: str) needs { ouid.
         [.Text(project_path.clone()), .Text(subject_key.clone())],
     )?
 }
+
+/// Groups an agent wrote through one of the project's lenses, credited to it.
+pub fn save(db: ouid.db.Db, project_path: str, subject_key: str, pin: str, groups: str, lens_id: Option<str>, lens_name: Option<str>, omitted: i64) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run(
+        "INSERT INTO diff_lenses (project_path, subject_key, pin, groups, lens_id, lens_name, omitted) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_path, subject_key) DO UPDATE SET pin = excluded.pin, groups = excluded.groups, lens_id = excluded.lens_id, lens_name = excluded.lens_name, omitted = excluded.omitted, running_lens_id = NULL, running_since = NULL",
+        [.Text(project_path.clone()), .Text(subject_key.clone()), .Text(pin.clone()), .Text(groups.clone()), ouid.db.Sql.text_or_null(lens_id), ouid.db.Sql.text_or_null(lens_name), .Int(omitted)],
+    )?
+}
+
+pub fn start_run(db: ouid.db.Db, project_path: str, subject_key: str, lens_id: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run(
+        "INSERT INTO diff_lenses (project_path, subject_key, running_lens_id, running_since) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) ON CONFLICT(project_path, subject_key) DO UPDATE SET running_lens_id = excluded.running_lens_id, running_since = excluded.running_since",
+        [.Text(project_path.clone()), .Text(subject_key.clone()), .Text(lens_id.clone())],
+    )?
+}
+
+/// However the run ended. A successful `save` has already cleared it.
+pub fn end_run(db: ouid.db.Db, project_path: str, subject_key: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run(
+        "UPDATE diff_lenses SET running_lens_id = NULL, running_since = NULL WHERE project_path = ? AND subject_key = ?",
+        [.Text(project_path.clone()), .Text(subject_key.clone())],
+    )?
+}

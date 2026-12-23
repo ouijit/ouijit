@@ -19,6 +19,7 @@ priv const ISSUE_PAGE: u64 = 100
 pub enum Target {
     Socket { call: ouid.Call },
     Http { call: ouid.HttpCall },
+    Internal,
 }
 
 pub struct Identity {
@@ -46,6 +47,42 @@ pub enum Op {
     IssuesByState { state: str, limit: u64 },
     Issue { number: i64 },
     LinkIssue { task: i64, issue: i64 },
+    SubmitReview { pr: i64, event: str, body: str },
+    Comment { pr: i64, body: str },
+    Reply { pr: i64, comment: i64, body: str },
+    DeleteComment { kind: str, comment: i64 },
+    ResolveThread { thread: str, resolved: bool },
+    Merge { pr: i64, via: str, method: str, delete_branch: bool, bypass: bool },
+    Close { pr: i64, comment: str },
+    LeaveQueue { pr: i64 },
+    CreatePr { task: i64, branch: str, title: str, body: str, base: Option<str>, draft: bool },
+    TaskFromIssue { issue: i64 },
+    TaskFromPr { pr: i64 },
+    RunLens { pr: i64, lens: Lens, agent: str },
+    TaskPrs { tasks: Vec<TaskRef> },
+}
+
+/// One of the project's lenses, as `lens:list` answers it.
+pub struct Lens {
+    pub id: str
+    pub name: str
+    pub instruction: str
+}
+
+/// A child a write runs: `gh`, `git` or a lens agent, found on the login shell's PATH. `tag`
+/// says what its answer means; `drafts` are the review drafts it sends, discarded once it lands.
+pub struct Cmd {
+    pub argv: Vec<str>
+    pub stdin: str
+    pub tag: str
+    pub drafts: Vec<str> = []
+    pub cwd: str = ""
+    pub env: Vec<str> = []
+    pub timeout: u64 = GH_TIMEOUT_MS
+}
+
+pub fn Cmd.none() -> Cmd {
+    Cmd { argv: [], stdin: "", tag: "" }
 }
 
 @derive(Copy, Eq)
@@ -54,6 +91,7 @@ pub enum Step {
     Auth,
     Schema,
     Query,
+    Write,
 }
 
 pub struct Job {
@@ -71,6 +109,12 @@ pub struct Job {
     pub cursor: Option<str>
     pub head: std.json.Value
     pub trunk: Option<str>
+    pub queue: Vec<Cmd>
+    pub current: Cmd
+    pub result: std.json.Value
+    pub detail: std.json.Value
+    pub fetched: Vec<str>
+    pub room: str
 }
 
 pub struct Probe {
@@ -216,13 +260,13 @@ pub fn graphql_data(stdout: str) -> Result<std.json.Value, Outcome> {
 
 /// `GH_PROMPT_DISABLED` and `GH_NO_UPDATE_NOTIFIER` keep gh from waiting on a prompt or writing
 /// a banner into the stdout read as JSON; `GH_HOST` points it at an Enterprise server.
-pub fn gh_env(identity: Option<Identity>) -> Vec<str> needs { ouid.Os } {
+pub fn gh_env(st: ouid.State, identity: Option<Identity>) -> Vec<str> needs { ouid.Os } {
     let set: Vec<str> = ["GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "CLICOLOR=0", "NO_COLOR=1"]
     if identity is .Some(i) && i.host != DEFAULT_GH_HOST {
         set.push("GH_HOST=${i.host}")
     }
     let env: Vec<str> = []
-    for entry in std.sys.inherited_env() {
+    for entry in ouid.hooks.user_env(st) {
         let key: str = entry[0..(entry.find("=") ?? entry.len())].clone()
         if key != "GH_PROMPT_DISABLED" && key != "GH_NO_UPDATE_NOTIFIER" && key != "CLICOLOR" && key != "NO_COLOR" && key != "GH_HOST" {
             env.push(entry.clone())
@@ -279,7 +323,7 @@ pub fn query_argv(job: Job, merge_queue: bool) -> Vec<str> {
             vars.push(("-F", "number=$issue"))
             graphql_argv(ISSUE_DETAIL_QUERY, vars)
         },
-        .Availability => [],
+        _ => [],
     }
 }
 
@@ -287,6 +331,9 @@ pub fn needs_merge_queue(op: Op) -> bool {
     match op {
         .Inbox { .. } => true,
         .PullRequest { .. } => true,
+        .TaskFromPr { .. } => true,
+        .RunLens { .. } => true,
+        .TaskPrs { .. } => true,
         _ => false,
     }
 }
@@ -369,6 +416,12 @@ pub fn new_job(move target: Target, project: str, move op: Op) -> Job {
         cursor: .None
         head: std.json.Value.Null
         trunk: .None
+        queue: []
+        current: Cmd.none()
+        result: std.json.Value.Null
+        detail: std.json.Value.Null
+        fetched: []
+        room: ""
     }
 }
 

@@ -8,16 +8,25 @@ pub struct State {
     pub probe: Option<Probe>
     pub authed: Option<bool>
     pub merge_queue: Map<str, bool>
+    pub task_reads: Map<str, TaskRead>
+    pub troubles: Map<str, str>
+    pub prs_scheduled: bool
+    pub prs_pending: u64
+    pub prs_last: u64
 }
 
 pub fn State.new() -> State {
-    State { jobs: Map.new(), next_job: 1, probe: .None, authed: .None, merge_queue: Map.new() }
+    State { jobs: Map.new(), next_job: 1, probe: .None, authed: .None, merge_queue: Map.new(), task_reads: Map.new(), troubles: Map.new(), prs_scheduled: false, prs_pending: 0, prs_last: 0 }
 }
 
 pub fn invoke(st: ouid.State) -> Vec<str> {
     [
         "github:availability", "github:inbox", "github:pull-request", "github:issue",
         "github:link-task-issue", "github:drafts", "github:save-draft", "github:discard-draft", "github:lens",
+        "github:submit-review", "github:comment", "github:reply-to-thread", "github:delete-comment", "github:resolve-thread",
+        "github:merge-pr", "github:close-pr", "github:leave-merge-queue", "github:create-pr", "github:task-from-issue",
+        "github:task-from-pr", "github:run-lens", "github:viewed-files", "github:set-file-viewed",
+        "lens:list", "lens:save", "lens:delete", "lens:agent", "lens:set-agent",
     ]
 }
 
@@ -71,6 +80,12 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
     if channel == "github:link-task-issue" && ouid.arg(args, 2).as_i64() is .Some(issue) {
         return begin(mut st, .Socket { call: c.clone() }, project, .LinkIssue { task: number, issue })
     }
+    if write_op(mut st, channel, project, number, args) is .Some(planned) {
+        return match planned {
+            .Ok(op) => begin(mut st, .Socket { call: c.clone() }, project, op),
+            .Err(message) => .Done { value: failure(message) },
+        }
+    }
     let answered: Result<std.json.Value, Refusal> = try {
         Result<std.json.Value, Refusal>.Ok(local_call(mut st, channel, project, number, args)?)
     } catch {
@@ -102,7 +117,94 @@ priv fn local_call(mut st: ouid.State, channel: str, project: str, number: i64, 
     if channel == "github:lens" {
         return read_lens(st.db, project, number, ouid.arg_str(args, 2) ?? "")?
     }
+    if channel == "github:viewed-files" {
+        return ouid.texts(viewed_files(st.db, project, number, ouid.arg_str(args, 2) ?? "")?)
+    }
+    if channel == "github:set-file-viewed" {
+        let head = ouid.arg_str(args, 2) ?? ""
+        let path = ouid.arg_str(args, 3) ?? ""
+        let next: Vec<str> = []
+        for p in viewed_files(st.db, project, number, head)? {
+            if p != path { next.push(p.clone()) }
+        }
+        if ouid.arg_bool(args, 4) { next.push(path) }
+        let o = std.json.object()
+        o.push("headSha", ouid.text(head))
+        o.push("paths", ouid.texts(next.clone()))
+        ouid.db.settings.set(st.db, "github:viewed:$project:$number", o.finish().encode())?
+        return ouid.texts(next)
+    }
+    if channel.starts_with("lens:") {
+        return lens_call(mut st, channel, project, args)?
+    }
     fail refuse(500, "No handler for $channel")
+}
+
+/// The files of a pull request the reviewer has finished with, kept only for the head they were
+/// read at: an edit in one file can change the reading of another.
+priv fn viewed_files(db: ouid.db.Db, project: str, pr: i64, head: str) -> Vec<str> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let stored = std.json.Value.parse(ouid.db.settings.get(db, "github:viewed:$project:$pr")? ?? "") ?? std.json.Value.Null
+    let paths: Vec<str> = []
+    if ouid.field_str(stored, "headSha") != .Some(head.clone()) { return paths }
+    let listed = ouid.field(stored, "paths")
+    for i in 0..listed.len() {
+        if ouid.arg(listed, i).as_str() is .Some(p) { paths.push(p) }
+    }
+    paths
+}
+
+/// The write a channel asks for, or why it cannot start; `.None` for a channel that is no write.
+priv fn write_op(mut st: ouid.State, channel: str, project: str, number: i64, args: std.json.Value) -> Option<Result<Op, str>> needs { ouid.Os } {
+    if channel == "github:submit-review" {
+        return .Some(.Ok(.SubmitReview { pr: number, event: ouid.arg_str(args, 2) ?? "COMMENT", body: ouid.arg_str(args, 3) ?? "" }))
+    }
+    if channel == "github:comment" {
+        let body = ouid.arg_str(args, 2) ?? ""
+        if body.trim().len() == 0 { return .Some(.Err("Comment is empty")) }
+        return .Some(.Ok(.Comment { pr: number, body }))
+    }
+    if channel == "github:reply-to-thread" {
+        let body = ouid.arg_str(args, 3) ?? ""
+        if body.trim().len() == 0 { return .Some(.Err("Reply is empty")) }
+        return .Some(.Ok(.Reply { pr: number, comment: ouid.arg(args, 2).as_i64() ?? 0, body }))
+    }
+    if channel == "github:delete-comment" {
+        return .Some(.Ok(.DeleteComment { kind: ouid.arg_str(args, 1) ?? "", comment: ouid.arg(args, 2).as_i64() ?? 0 }))
+    }
+    if channel == "github:resolve-thread" {
+        return .Some(.Ok(.ResolveThread { thread: ouid.arg_str(args, 1) ?? "", resolved: ouid.arg_bool(args, 2) }))
+    }
+    if channel == "github:merge-pr" {
+        let o = ouid.arg(args, 2)
+        return .Some(.Ok(.Merge {
+            pr: number
+            via: ouid.field_str(o, "via") ?? "direct"
+            method: ouid.field_str(o, "method") ?? "merge"
+            delete_branch: ouid.field_bool(o, "deleteBranch") == .Some(true)
+            bypass: ouid.field_bool(o, "bypass") == .Some(true)
+        }))
+    }
+    if channel == "github:close-pr" {
+        return .Some(.Ok(.Close { pr: number, comment: ouid.arg_str(args, 2) ?? "" }))
+    }
+    if channel == "github:leave-merge-queue" {
+        return .Some(.Ok(.LeaveQueue { pr: number }))
+    }
+    if channel == "github:create-pr" {
+        return .Some(create_pr_op(st.db, project, number, ouid.arg(args, 2)))
+    }
+    if channel == "github:task-from-issue" {
+        return .Some(.Ok(.TaskFromIssue { issue: number }))
+    }
+    if channel == "github:task-from-pr" {
+        return .Some(.Ok(.TaskFromPr { pr: number }))
+    }
+    if channel == "github:run-lens" {
+        let planned = lens_run_op(st, project, number, ouid.arg_str(args, 2) ?? "")
+        if planned.is_err() { st.push("lens:changed", [lens_changed(project, number)]) }
+        return .Some(planned)
+    }
+    .None
 }
 
 pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
@@ -231,6 +333,12 @@ priv fn reply_later(r: ouid.Reply) -> ouid.HttpReply {
 }
 
 pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    if key == "taskprs" { return task_prs_timer(mut st) }
+    if key.starts_with("wait:") {
+        let waiting = std.num.parse_u64(key[5..].clone()) ?? 0
+        let .Some(job) = st.github.jobs.remove(waiting) else { return }
+        return advance(mut st, waiting, move job)
+    }
     let id = std.num.parse_u64(key) ?? 0
     let .Some(job) = st.github.jobs.get_view(id) else { return }
     let child = job.child
@@ -293,6 +401,10 @@ priv fn origin_url(project: str) -> str needs { ouid.Os } {
 /// for the life of the process; the repository behind the project; the server's schema; then
 /// the read itself.
 priv fn advance(mut st: ouid.State, id: u64, move job: Job) needs { ouid.Os } {
+    if !ouid.hooks.env_loaded(st) {
+        st.github.jobs.insert(id, move job)
+        return st.after(100, "github", "wait:$id")
+    }
     let .Some(probe) = st.github.probe.clone() else { return spawn_step(mut st, id, move job, .Version, ["gh", "--version"]) }
     if probe_unavailable(probe) is .Some(why) { return finish(mut st, move job, why) }
     let .Some(authed) = st.github.authed else { return spawn_step(mut st, id, move job, .Auth, ["gh", "auth", "status"]) }
@@ -315,25 +427,50 @@ priv fn advance(mut st: ouid.State, id: u64, move job: Job) needs { ouid.Os } {
     if needs_merge_queue(job.op) && known.is_none() {
         return spawn_step(mut st, id, move job, .Schema, graphql_argv(MERGE_QUEUE_SCHEMA_QUERY, []))
     }
+    if is_write(job.op) { return write_start(mut st, id, move job, known ?? false) }
+    if job.op is .TaskPrs { .. } { return task_prs_start(mut st, id, move job) }
     let argv = query_argv(job, known ?? false)
     spawn_step(mut st, id, move job, .Query, argv)
 }
 
 priv fn spawn_step(mut st: ouid.State, id: u64, move job: Job, step: Step, argv: Vec<str>) needs { ouid.Os } {
+    spawn_cmd(mut st, id, move job, step, Cmd { argv: argv.clone(), stdin: "", tag: "" })
+}
+
+/// Starts `cmd` for the job, its program found on the login shell's PATH; a program not there
+/// ends the step as a shell would, with 127.
+pub fn spawn_cmd(mut st: ouid.State, id: u64, move job: Job, step: Step, move cmd: Cmd) needs { ouid.Os } {
     job.step = step
-    let env = gh_env(job.identity.clone())
-    let started = try st.start_child("github", "$id", argv, job.project, env)
+    let argv = cmd.argv.clone()
+    let found: Option<str> = if argv.len() == 0 { .None } else { ouid.hooks.find_on(ouid.hooks.user_path(st).split(":"), argv[0]) }
+    let .Some(program) = found else {
+        job.current = cmd
+        return on_exit(mut st, id, move job, 127, "", "ENOENT")
+    }
+    argv[0] = program
+    let env = gh_env(st, job.identity.clone())
+    for e in cmd.env { env.push(e.clone()) }
+    let cwd = if cmd.cwd.len() > 0 { cmd.cwd.clone() } else { job.project.clone() }
+    let started = try st.start_child("github", "$id", argv, cwd, env)
     match started {
         .Ok(child) => {
+            if cmd.stdin.len() > 0 { st.write_child(child, std.bytes.of_str(cmd.stdin)) }
+            st.end_child_input(child)
+            st.after(cmd.timeout, "github", "$id")
             job.child = child
+            job.current = cmd
             st.github.jobs.insert(id, move job)
-            st.after(GH_TIMEOUT_MS, "github", "$id")
         },
-        .Err(_) => on_exit(mut st, id, move job, 127, "", "ENOENT"),
+        .Err(_) => {
+            job.current = cmd
+            on_exit(mut st, id, move job, 127, "", "ENOENT")
+        },
     }
 }
 
 priv fn on_exit(mut st: ouid.State, id: u64, move job: Job, code: i32, out: str, err: str) needs { ouid.Os } {
+    if job.step == .Write { return write_exit(mut st, id, move job, code, out, err) }
+    if job.step == .Query && job.op is .TaskPrs { .. } { return task_prs_answer(mut st, id, move job, code, out, err) }
     if job.step == .Version {
         st.github.probe = .Some(probe_from(code, out))
         return advance(mut st, id, move job)
@@ -391,7 +528,7 @@ priv fn on_exit(mut st: ouid.State, id: u64, move job: Job, code: i32, out: str,
             if at(repository, "issue").is_null() { return finish(mut st, move job, .Failed { kind: "not-found", message: "Issue #$issue not found" }) }
             finish(mut st, move job, .Ok { value: std.json.Value.Null })
         },
-        .Availability => finish(mut st, move job, .Ok { value: std.json.Value.Null }),
+        _ => finish(mut st, move job, .Ok { value: std.json.Value.Null }),
     }
 }
 
@@ -415,7 +552,7 @@ priv fn with_local_counts(st: ouid.State, project: str, inbox: std.json.Value) -
     o.finish()
 }
 
-priv fn deliver(mut st: ouid.State, move target: Target, move result: Result<std.json.Value, Refusal>) {
+pub fn deliver(mut st: ouid.State, move target: Target, move result: Result<std.json.Value, Refusal>) {
     match target {
         .Socket { call } => st.answer(call, match result {
             .Ok(value) => .Done { value },
@@ -425,11 +562,21 @@ priv fn deliver(mut st: ouid.State, move target: Target, move result: Result<std
             .Ok(value) => st.respond(call, 200, ouid.object1("data", value)),
             .Err(e) => st.respond(call, e.status, ouid.object1("error", ouid.text(e.message))),
         },
+        .Internal => {},
     }
 }
 
-priv fn finish(mut st: ouid.State, move job: Job, outcome: Outcome) needs { ouid.Os } {
+pub fn finish(mut st: ouid.State, move job: Job, outcome: Outcome) needs { ouid.Os } {
+    if job.op is .TaskPrs { .. } { return task_prs_finished(mut st, move job, outcome) }
     let http = job.target is .Http { .. }
+    if is_write(job.op) {
+        let value = match outcome {
+            .Ok { value } => value.clone(),
+            .Unavailable { message, .. } => failure(message ?? "GitHub is not available for this project"),
+            .Failed { message, .. } => failure(message),
+        }
+        return write_finished(mut st, move job, value)
+    }
     let result: Result<std.json.Value, Refusal> = match outcome {
         .Ok { value } => try { .Ok(finish_ok(mut st, job, value)?) } catch {
             Refusal { status, message } => Result<std.json.Value, Refusal>.Err(refuse(status, message)),
