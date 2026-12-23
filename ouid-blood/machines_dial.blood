@@ -31,6 +31,7 @@ echo "generation=$(cat "$d/generation" 2>/dev/null)"
 echo "noSandbox=$(cat "$d/no-sandbox" 2>/dev/null)"
 echo "nono=$("$d/bin/nono" --version 2>/dev/null | head -n 1)"
 if [ -r /etc/os-release ]; then (. /etc/os-release; echo "os=$NAME $VERSION_ID"); elif command -v sw_vers >/dev/null 2>&1; then echo "os=macOS $(sw_vers -productVersion)"; fi
+n=$(command -v node 2>/dev/null) && echo "node=$n" && echo "nodeVersion=$("$n" -v 2>/dev/null)"
 true"#
 
 priv const BRIDGE_COMMAND: str = r#"echo; exec "$HOME/.ouijit/ouid/ouid" --bridge"#
@@ -656,12 +657,8 @@ priv fn runs_there(facts: Vec<Fact>) -> bool {
     fact(facts, "system") == "Darwin arm64"
 }
 
-/// The `runtime` stamp: the server there is this binary, with the pinned Node beside it for Claude
-/// chats.
-priv const RUNTIME: str = "shipped"
-
 priv fn installed_is_current(facts: Vec<Fact>, ours: str) -> bool {
-    fact(facts, "version") == ours && fact(facts, "runtime") == RUNTIME && fact(facts, "generation") == "$GENERATION"
+    fact(facts, "version") == ours && fact(facts, "runtime") == runtime_for(facts) && fact(facts, "generation") == "$GENERATION"
 }
 
 priv fn after_probe(mut st: ouid.State, host: str, facts: Vec<Fact>) needs { ouid.Os } {
@@ -797,14 +794,15 @@ priv fn stage(st: ouid.State, facts: Vec<Fact>) -> Result<str, str> needs { ouid
     .Ok(dir)
 }
 
-priv fn install_script(version: str) -> str {
+priv fn install_script(version: str, facts: Vec<Fact>) -> str {
     let lines: Vec<str> = [
         "set -e",
         "t=\"$$HOME/$REMOTE_DIR\"",
         "rm -rf \"$$t.next\"; mkdir -p \"$$t.next\"; tar -xzf - -C \"$$t.next\"; cd \"$$t.next\"",
         "if [ -f bin/ouijit ] && ! codesign -v bin/ouijit 2>/dev/null; then codesign --sign - --force bin/ouijit; fi",
         "printf %s ${shell_quote(version)} > version",
-        "printf %s $RUNTIME > runtime",
+        link_node_line(facts),
+        "printf %s ${shell_quote(runtime_for(facts))} > runtime",
         "printf %s $GENERATION > generation",
         "rm -rf \"$$t.old\"; [ ! -d \"$$t\" ] || mv \"$$t\" \"$$t.old\"; mv \"$$t.next\" \"$$t\"; rm -rf \"$$t.old\"",
     ]
@@ -843,7 +841,7 @@ priv fn install(mut st: ouid.State, host: str, kind: JobKind, move waiters: Vec<
     meta.push("version", ouid.text(st.version))
     st.info("installing ouid", meta.finish())
     let argv: Vec<str> = ["/bin/sh", "-c", "d=$$1; shift; COPYFILE_DISABLE=1 tar -czhf - -C \"$$d\" . | \"$$@\"", "sh", dir.clone()]
-    for a in ssh_for(st, host, posix(install_script(st.version)), false) {
+    for a in ssh_for(st, host, posix(install_script(st.version, facts)), false) {
         argv.push(a.clone())
     }
     start_job(mut st, host, kind, argv, dir, false, move waiters)

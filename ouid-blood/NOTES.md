@@ -21,9 +21,10 @@ this very binary; `bin/ouijit-holder`, `bin/ouijit` and `bin/nono` from the
 stamps `version`, `runtime` and
 `generation`. They go over as one `tar | ssh`, staged as symlinks for
 `tar -h`. Claude chats there need the Node helper (BOUNDARY.md, "On another
-machine"), so `claude-helper.mjs` goes too, with the pinned Node for the
-machine's system, fetched and checked once into `runtimes/` here; `runtime` is
-`shipped`. The Node version is `src/ouid/nodeRuntime.json`'s, copied beside
+machine"), so `claude-helper.mjs` goes too. A machine with a `node` of 22 or
+newer runs it with that one; one without gets the pinned Node for its system,
+fetched and checked once into `runtimes/` here. `runtime` is that Node's path,
+or `shipped`. The Node version is `src/ouid/nodeRuntime.json`'s, copied beside
 the binary by the build.
 
 The server reads its version from the `version` file beside it, `dev` when
