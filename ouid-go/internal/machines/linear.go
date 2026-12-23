@@ -2,16 +2,13 @@ package machines
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/ouijit/ouijit/ouid-go/internal/ipc"
 )
 
 // Linear, for a machine reached over SSH, keeps no key of its own: each
@@ -86,52 +83,6 @@ func SendWithKey(apiKey, body string) RelayAnswer {
 		}
 	}
 	return RelayAnswer{Status: resp.StatusCode, Headers: headers, Body: string(text)}
-}
-
-var (
-	relayMu      sync.Mutex
-	relayWaiting = map[int64]chan RelayAnswer{}
-	relayNext    int64
-)
-
-// Relayed sends a Linear request through the ouid this one is reached from,
-// with its key for project.
-func Relayed(project, body string) (RelayAnswer, error) {
-	if !ipc.HasClients() {
-		return RelayAnswer{}, errors.New("No answer from the machine Ouijit is reached from")
-	}
-	relayMu.Lock()
-	relayNext++
-	id := relayNext
-	waiting := make(chan RelayAnswer, 1)
-	relayWaiting[id] = waiting
-	relayMu.Unlock()
-	defer func() {
-		relayMu.Lock()
-		delete(relayWaiting, id)
-		relayMu.Unlock()
-	}()
-	ipc.Push("linear:relay", relayRequest{ID: id, Project: project, Body: body})
-	select {
-	case answer := <-waiting:
-		return answer, nil
-	case <-time.After(relayTimeout):
-		return RelayAnswer{}, errors.New("No answer from the machine Ouijit is reached from")
-	}
-}
-
-func answerRelay(args ipc.Args) (any, error) {
-	var answer RelayAnswer
-	if err := args.Bind(1, &answer); err != nil {
-		return nil, err
-	}
-	relayMu.Lock()
-	waiting := relayWaiting[args.Int(0)]
-	relayMu.Unlock()
-	if waiting != nil {
-		waiting <- answer
-	}
-	return nil, nil
 }
 
 // RelaysLinear is whether this ouid is one another machine installed, which keeps no Linear key and sends through Relayed.

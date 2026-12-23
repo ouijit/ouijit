@@ -56,6 +56,4 @@ func registerHandlers() {
 	ipc.Handle("machines:ssh-hosts", func(ipc.Args) (any, error) { return sshHostTargets(), nil })
 	ipc.Handle("machines:cancel-update", func(a ipc.Args) (any, error) { return cancelUpdate(a.String(0)) })
 	ipc.Handle("machines:retry-sandbox", func(a ipc.Args) (any, error) { return retrySandbox(a.String(0)) })
-
-	ipc.Handle("linear:relay-answer", answerRelay)
 }
