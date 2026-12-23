@@ -18,12 +18,13 @@ fake ssh and another HOME, so they still judge the Blood server on both ends.
 What another machine is given (`machines_dial.blood`): `~/.ouijit/ouid/ouid`,
 this very binary; `bin/ouijit-holder`, `bin/ouijit` and `bin/nono` from the
 `bin` beside it (an install) or the checkout's `resources/bin`; and the
-stamps `version`, `runtime` (`native`, where today's says which Node) and
+stamps `version`, `runtime` and
 `generation`. They go over as one `tar | ssh`, staged as symlinks for
 `tar -h`. Claude chats there need the Node helper (BOUNDARY.md, "On another
-machine"), so `claude-helper.mjs` goes too, and a Node unless the machine has
-one of 22 or newer; `runtime` is then that Node's path, or `shipped`, and a
-change of either reinstalls.
+machine"), so `claude-helper.mjs` goes too, with the pinned Node for the
+machine's system, fetched and checked once into `runtimes/` here; `runtime` is
+`shipped`. The Node version is `src/ouid/nodeRuntime.json`'s, copied beside
+the binary by the build.
 
 The server reads its version from the `version` file beside it, `dev` when
 there is none, as `ouid.cjs` does; a packaged build has to write one. With no

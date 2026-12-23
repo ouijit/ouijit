@@ -151,6 +151,9 @@ pub enum JobKind {
     Reinstall,
     Reach,
     Uninstall,
+    /// Fetching the machine's Node before an install, or a reinstall.
+    FetchInstall,
+    FetchReinstall,
 }
 
 /// An ssh run for a machine, to its end.
