@@ -2,6 +2,7 @@ package board
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"sort"
@@ -372,4 +373,18 @@ func SetTaskRun(project string, n int, how, runID string) {
 		column = "started_by_run"
 	}
 	update(project, n, column, runID)
+}
+
+// TaskOnBranch is the live task on branch, with the merge target refs recorded
+// when it started; nil refs for a task started before they were recorded.
+func TaskOnBranch(project, branch string) (*Task, map[string]string) {
+	r := taskByBranch(project, branch)
+	if r == nil {
+		return nil, nil
+	}
+	var refs map[string]string
+	if r.ProtectedRefs != "" {
+		_ = json.Unmarshal([]byte(r.ProtectedRefs), &refs)
+	}
+	return &r.Task, refs
 }

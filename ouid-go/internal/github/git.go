@@ -324,3 +324,7 @@ func locate(diff *FileDiff, side, snippet string, near int) (int, int, bool) {
 	}
 	return diffnotes.LocateInHunks(hunks, snippet, near)
 }
+
+func ToFileDiff(path, out string) *FileDiff { return toFileDiff(path, out) }
+
+func ParseRawNumstat(out string) []ChangedFile { return parseRawNumstat(out) }

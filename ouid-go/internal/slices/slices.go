@@ -11,6 +11,7 @@ import (
 	_ "github.com/ouijit/ouijit/ouid-go/internal/files"
 	_ "github.com/ouijit/ouijit/ouid-go/internal/follows"
 	_ "github.com/ouijit/ouijit/ouid-go/internal/github"
+	_ "github.com/ouijit/ouijit/ouid-go/internal/gitops"
 	_ "github.com/ouijit/ouijit/ouid-go/internal/health"
 	_ "github.com/ouijit/ouijit/ouid-go/internal/linear"
 	_ "github.com/ouijit/ouijit/ouid-go/internal/machines"
