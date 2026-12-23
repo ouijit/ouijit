@@ -1,23 +1,11 @@
 import { useEffect, useState } from 'react';
 import { MenuItem, MenuPopover } from '../ui/Menu';
 import { SettingsTrigger } from '../ui/SettingsTrigger';
-import { ToggleRow } from '../ui/SettingsRows';
+import { SettingsRow, ToggleRow } from '../ui/SettingsRows';
 import { CHAT_AGENT_LABELS, CHAT_SETTING_KEYS } from '../../chat/preferences';
 import { CHAT_AGENT_IDS, type ChatAgentId } from '../../chat/model';
 import { loadChatSettings } from '../../services/chatSettings';
 import { agentHint, useAgentProbes } from './chatAgentProbes';
-
-function Row({ label, description, children }: { label: string; description?: string; children: React.ReactNode }) {
-  return (
-    <div className="flex items-center gap-4 px-4 py-3 hover:bg-ink/[0.02]">
-      <div className="flex-1 min-w-0">
-        <div className="text-sm text-text-primary">{label}</div>
-        {description && <div className="text-xs text-text-tertiary mt-0.5">{description}</div>}
-      </div>
-      {children}
-    </div>
-  );
-}
 
 /**
  * An agent choice, as rows in a settings panel, with what that agent alone
@@ -56,7 +44,7 @@ export function AgentPicker({
 
   return (
     <>
-      <Row
+      <SettingsRow
         label={label}
         description={probe?.problem ?? (probe?.version ? `${CHAT_AGENT_LABELS[agent]} ${probe.version}` : undefined)}
       >
@@ -98,7 +86,7 @@ export function AgentPicker({
             />
           ))}
         </MenuPopover>
-      </Row>
+      </SettingsRow>
       {withOptions && agent === 'pi' && (
         <ToggleRow
           label="Ask before Pi runs tools"
@@ -112,7 +100,10 @@ export function AgentPicker({
         />
       )}
       {withOptions && agent === 'acp' && (
-        <Row label="ACP agent command" description="Any agent that speaks the Agent Client Protocol over stdio.">
+        <SettingsRow
+          label="ACP agent command"
+          description="Any agent that speaks the Agent Client Protocol over stdio."
+        >
           <input
             className="field w-[16rem] font-mono text-[12px]"
             placeholder="gemini --experimental-acp"
@@ -120,7 +111,7 @@ export function AgentPicker({
             onChange={(event) => setAcpCommand(event.target.value)}
             onBlur={() => void window.api.globalSettings.set(CHAT_SETTING_KEYS.acpCommand, acpCommand.trim())}
           />
-        </Row>
+        </SettingsRow>
       )}
     </>
   );
