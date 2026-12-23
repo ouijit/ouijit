@@ -65,18 +65,18 @@ Language or library gaps that block tests, each with its workaround or the wall.
 | A `match` on a temporary with a nested enum pattern (`.Ok(.Some(n))`) binds a view, so `.Err(e) => return e` is refused (`view_escapes`) | Nothing | Flatten the result type or bind it first |
 | No Unicode normalization (NFKD) in std | An automation named with accented letters (`Café` → `cafe`) gets the same id as today's | Its letters outside ASCII become `-`, so `Café` is `caf`; no test names one. A port of the NFKD decomposition tables would close it |
 | No network-interface listing (`getifaddrs`) in std | An automation URL on the tailnet (`--listen tailnet`) | Only `127.0.0.1` listens; a tailnet address reads `no-tailnet`. Two externs (`getifaddrs`, `freeifaddrs`) and walking the C list would close it |
+| `std.sys.Fs.write` and `std.sys.write_text` fsync every file they write | Startup: hooks' wrapper files and the shell integration took 200–500 ms before hello | `std.sys.Fs.write_atomic` (no fsync), as Node's `writeFileSync` |
+| `std.sys.Stat` has no owner uid, and std has no `lstat` | Program resume checks its state is the user's own | Mode bits only (`0o077` clear), and a symlink is refused through `read_link` |
 
 ## Measurements
 
 `node scripts/measure-ouid.mjs <ouid>`, on an M-series Mac. Today's TypeScript
 ouid (`dist-ouid/ouid.cjs` on Node 22.23.2) at the start of this work:
 
-| | TypeScript ouid | Blood ouid, core only (aded2b94) | Blood ouid, 7 slices in |
+| | TypeScript ouid | Blood ouid, core only (aded2b94) | Blood ouid, all slices in, chats still a stub |
 | --- | --- | --- | --- |
-| `std.sys.Fs.write` and `std.sys.write_text` fsync every file they write | Startup: hooks' wrapper files and the shell integration took 200–500 ms before hello | `std.sys.Fs.write_atomic` (no fsync), as Node's `writeFileSync` |
-| `std.sys.Stat` has no owner uid, and std has no `lstat` | Program resume checks its state is the user's own | Mode bits only (`0o077` clear), and a symlink is refused through `read_link` |
 | Size | 2.9 MB bundle + 108 MB Node; installed server 139 MB (Ouijit Server.app 112 MB, ouid.cjs 3.1 MB, node_modules 24 MB) | 0.80 MB, one binary (holder and CLI unchanged) | 3.04 MB |
 | Startup to hello | 211 ms | 58 ms | 35 ms median (listens first and greets clients between slice starts; the first runs of a measurement reached 0.2–0.8 s while other suites ran) |
-| Idle RSS | 104.5 MB | 4.2 MB | 5.9 MB |
-| Loaded RSS (200 tasks, 8 terminals × 2 MB, 500 board reads) | 133.4 MB peak | not yet (no tasks or terminals) | 7.7 MB peak (ouid alone; holders are separate processes in both) |
+| Idle RSS | 104.5 MB | 4.2 MB | 6.1 MB |
+| Loaded RSS (200 tasks, 8 terminals × 2 MB, 500 board reads) | 133.4 MB peak | not yet (no tasks or terminals) | 8.2 MB peak (ouid alone; holders are separate processes in both) |
 | Acceptance suite | 100 passed, 1 failed, 6 skipped of 107 | 2 passed of 107 | 64 passed of 112 (5 tests added by slices, each passing against TypeScript first; 22 of the 32 failures wait on chats) |
