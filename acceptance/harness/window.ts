@@ -46,7 +46,7 @@ async function openTerminal(ouid: Ouid, op: Op): Promise<OpResponse> {
   let cwd = projectPath;
   let taskId: number | null = null;
   if (op.taskNumber != null) {
-    const task = await ouid.call<{ id: number; branch?: string; worktreePath?: string } | null>(
+    const task = await ouid.call<{ taskNumber: number; branch?: string; worktreePath?: string } | null>(
       'task:get-by-number',
       projectPath,
       op.taskNumber,
@@ -56,7 +56,7 @@ async function openTerminal(ouid: Ouid, op: Op): Promise<OpResponse> {
       return { ok: false, error: `Task ${op.taskNumber} is not started; start it with ouijit task start` };
     }
     cwd = task.worktreePath;
-    taskId = task.id;
+    taskId = task.taskNumber;
   }
   const chat = op.chat as { id?: string; agent?: string; prompt?: string; model?: string } | undefined;
   const sandbox = op.sandbox as string | undefined;
@@ -107,7 +107,7 @@ async function terminalOp(ouid: Ouid, op: Op, output: Map<string, string>): Prom
 }
 
 /** Connects a stand-in window to `ouid`, answering terminal ops as the app does and refusing the rest. */
-export function useWindow(ouid: Ouid): TestWindow {
+export function openWindow(ouid: Ouid): TestWindow {
   const handlers = new Map<OpKind, OpHandler[]>();
   const output = new Map<string, string>();
   const ops: TestWindow['ops'] = [];

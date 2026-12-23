@@ -39,6 +39,7 @@ export class Connection {
   private nextId = 1;
   private readonly pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   private readonly listeners = new Set<PushListener>();
+  private isClosed = false;
   readonly closed: Promise<void>;
 
   private constructor(
@@ -48,6 +49,7 @@ export class Connection {
   ) {
     this.closed = new Promise((resolve) => socket.once('close', () => resolve()));
     socket.once('close', () => {
+      this.isClosed = true;
       for (const { reject } of this.pending.values()) reject(new Error('ouid connection closed'));
       this.pending.clear();
     });
@@ -115,6 +117,7 @@ export class Connection {
   }
 
   call<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
+    if (this.isClosed) return Promise.reject(new Error('ouid connection closed'));
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
@@ -152,6 +155,7 @@ export class Connection {
   }
 
   close(): void {
+    this.isClosed = true;
     this.socket.end();
     this.socket.destroy();
   }

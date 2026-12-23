@@ -72,7 +72,7 @@ export interface FakeAcpAgent {
 }
 
 /** Writes the fake agent and makes it the one every `acp` chat on `ouid` runs. */
-export async function useFakeAcpAgent(ouid: Ouid): Promise<FakeAcpAgent> {
+export async function fakeAcpAgent(ouid: Ouid): Promise<FakeAcpAgent> {
   const dir = tmpDir('ouid-fake-acp-');
   const script = path.join(dir, 'agent');
   fs.writeFileSync(script, AGENT.replace('__DIR__', JSON.stringify(dir)), { mode: 0o755 });

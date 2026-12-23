@@ -13,6 +13,11 @@ export const ouidBin = path.resolve(process.env.OUID_BIN ?? path.join(repoRoot, 
 /** The `ouijit` CLI under test, likewise. */
 export const cliBin = path.resolve(process.env.OUIJIT_CLI ?? path.join(repoRoot, 'resources', 'bin', 'ouijit'));
 
+/** This process's environment without the session it may itself be running in. */
+export function cleanEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('OUIJIT_')));
+}
+
 const isScript = (file: string) => /\.(c|m)?js$/.test(file);
 
 export function command(file: string, args: string[]): [string, string[]] {
@@ -147,13 +152,14 @@ export class Ouid {
     options: { body?: unknown; token?: string } = {},
   ): Promise<HttpResult<T>> {
     const { url, token } = await this.api();
+    const hasBody = options.body !== undefined && method !== 'GET' && method !== 'HEAD';
     const response = await fetch(`${url}${route}`, {
       method,
       headers: {
         authorization: `Bearer ${options.token ?? token}`,
-        ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(hasBody ? { 'content-type': 'application/json' } : {}),
       },
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: hasBody ? JSON.stringify(options.body) : undefined,
     });
     const text = await response.text();
     let body: unknown = text;
@@ -174,7 +180,7 @@ export class Ouid {
       const child = spawn(file, argv, {
         cwd: options.cwd ?? this.world.root,
         env: {
-          ...process.env,
+          ...cleanEnv(),
           HOME: this.world.home,
           OUIJIT_API_URL: url,
           OUIJIT_API_TOKEN: token,
@@ -221,7 +227,17 @@ export class Ouid {
   /** Ends every terminal and chat this ouid runs, holders included, and waits for it to go. */
   async shutDown(): Promise<void> {
     if (this.child.exitCode !== null || this.child.signalCode !== null) return;
-    await Promise.race([this.call('ouid:shutdown'), sleep(5000)]).catch(() => undefined);
+    const ask = async (connection: Connection) => {
+      await Promise.race([connection.call('ouid:shutdown'), sleep(5000)]);
+      return true;
+    };
+    const asked = await ask(this.connection)
+      .catch(async () => {
+        const fresh = await Connection.connect(socketPathFor(this.world.userData), 2000);
+        return ask(fresh).finally(() => fresh.close());
+      })
+      .catch(() => false);
+    if (!asked) this.child.kill('SIGTERM');
     await Promise.race([this.exited, sleep(5000)]);
     if (this.child.exitCode === null && this.child.signalCode === null) this.child.kill('SIGKILL');
     this.connection.close();
@@ -231,11 +247,17 @@ export class Ouid {
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Polls `check` until it returns something truthy, and returns that. */
-export async function until<T>(what: string, check: () => T | Promise<T>, timeoutMs = 15_000): Promise<NonNullable<T>> {
+type Falsy = false | 0 | '' | null | undefined;
+
+export async function until<T>(
+  what: string,
+  check: () => T | Falsy | Promise<T | Falsy>,
+  timeoutMs = 15_000,
+): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const value = await check();
-    if (value) return value as NonNullable<T>;
+    if (value) return value as T;
     if (Date.now() > deadline) throw new Error(`timed out waiting until ${what}`);
     await sleep(50);
   }
@@ -250,7 +272,7 @@ export async function startOuid(world: World = createWorld(), options: StartOpti
   ]);
   const child = spawn(file, argv, {
     cwd: world.root,
-    env: { ...process.env, HOME: world.home, OUIJIT_E2E: '1', ...options.env },
+    env: { ...cleanEnv(), HOME: world.home, OUIJIT_E2E: '1', ...options.env },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   let stderr = '';

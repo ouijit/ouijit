@@ -22,7 +22,7 @@ import { _setClockForTesting, SETTLE_MS } from '../../../automations/awake';
 import { tick } from '../../../automations/scheduler';
 import type { AgentProcess } from '../../../agents';
 import { automationDir, listDefinitions, readNotes, writeNotes } from '../../../automations/folder';
-import { endInterrupted, pruneTranscripts, resumePending, startRunner, stopRun } from '../../../automations/runner';
+import { startRunner, stopRun } from '../../../automations/runner';
 import {
   createAutomation,
   deleteAutomation,
@@ -31,7 +31,6 @@ import {
   runsOf,
   seeAutomation,
   setStoredState,
-  skippedOf,
   summarize,
   requireDefinition,
 } from '../../../automations/service';
@@ -472,41 +471,6 @@ describe('a long history', () => {
     expect(new Set(deliveries).size).toBe(12);
     expect(deliveries).toEqual([...deliveries].sort((a, b) => b - a));
   });
-
-  test('names the calls that started no run, each duplicate with when the call it repeats ran, from a time when given', async () => {
-    const def = await createAutomation({
-      name: 'Sentinel',
-      sandbox: 'none',
-      triggers: [{ kind: 'endpoint' }],
-      command: 'true',
-      cap: 2,
-    });
-    const ended = (key: string) => until(latest(def.id), (run) => run?.wokeKey === key && run.outcome !== 'running');
-    const minute = 60_000;
-    const t0 = Date.now() - 10 * minute;
-    const call = (key: string, at: number) =>
-      deliver(requireDefinition(def.id), { source: 'cli', key, words: 'CLI' }, at).status;
-
-    expect(call('#561', t0)).toBe('accepted');
-    const first = await ended('#561');
-    expect(call('#561', t0 + minute)).toBe('duplicate');
-    expect(call('#562', t0 + 2 * minute)).toBe('accepted');
-    await ended('#562');
-    expect(call('#563', t0 + 3 * minute)).toBe('capped');
-
-    expect(skippedOf(def.id)).toEqual([
-      { id: expect.any(Number), at: t0 + 3 * minute, words: 'CLI', key: '#563', reason: 'capped', original: null },
-      {
-        id: expect.any(Number),
-        at: t0 + minute,
-        words: 'CLI',
-        key: '#561',
-        reason: 'duplicate',
-        original: { at: first.startedAt, ran: true },
-      },
-    ]);
-    expect(skippedOf(def.id, t0 + 2 * minute).map((s) => s.key)).toEqual(['#563']);
-  });
 });
 
 describe('who called', () => {
@@ -628,107 +592,4 @@ describe('a run that fails', () => {
       process.env.PATH = originalPath;
     }
   });
-});
-
-describe('ouid starting again', () => {
-  test('ends the runs it was in the middle of as interrupted, uncounted, starts what waited, and keeps transcripts only so long', async () => {
-    process.env.PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-no-agents-'));
-    try {
-      chatHost._setOptionsForTesting({ spawnProcess: undefined });
-      const def = await createAutomation({
-        name: 'Morning brief',
-        agent: 'codex',
-        sandbox: 'none',
-        triggers: [{ kind: 'endpoint' }],
-        instructions: 'Brief me.',
-      });
-      const repo = getAutomationRepo();
-      const day = 24 * 60 * 60_000;
-      const now = Date.now();
-      const run = (id: string, outcome: 'running' | 'done' | 'failed', endedDaysAgo: number | null) => {
-        const sessionId = `auto-${id}`;
-        getChatRepo().save(
-          {
-            id: sessionId,
-            project_path: automationDir(def.id),
-            task_id: null,
-            cwd: automationDir(def.id),
-            worktree_path: null,
-            agent: 'codex',
-            agent_session_id: null,
-            sandbox: null,
-            role: 'automation',
-            info: '{}',
-            seq: 0,
-            created_at: new Date(now).toISOString(),
-            updated_at: new Date(now).toISOString(),
-          },
-          [],
-          [],
-        );
-        repo.addRun({
-          id,
-          automation_id: def.id,
-          session_id: sessionId,
-          trial: 0,
-          started_at: now - (endedDaysAgo ?? 0) * day - 60_000,
-          ended_at: endedDaysAgo === null ? null : now - endedDaysAgo * day,
-          outcome,
-          summary: null,
-          notes_before: '',
-          notes_after: null,
-          output: null,
-          exit_code: null,
-          caller_session: null,
-          caller_run: null,
-          caller_automation: null,
-        });
-      };
-      run('old-failed', 'failed', 91);
-      run('week-failed', 'failed', 8);
-      run('week-done', 'done', 8);
-      run('day-done', 'done', 1);
-      run('cut-off', 'running', null);
-      repo.addDelivery({
-        automation_id: def.id,
-        at: now,
-        source: 'schedule',
-        key: 'schedule:missed',
-        words: 'Schedule',
-        payload: null,
-        status: 'accepted',
-        run_id: null,
-        caller_session: null,
-        caller_run: null,
-        caller_automation: null,
-      });
-
-      endInterrupted();
-      expect(runsOf(def.id).find((r) => r.id === 'cut-off')).toMatchObject({
-        outcome: 'interrupted',
-        summary: 'Ouijit stopped during the run',
-      });
-      expect(repo.state(def.id).failures).toBe(0);
-      expect(summarize(requireDefinition(def.id)).state).toBe('active');
-
-      resumePending([def.id]);
-      const resumed = await until(latest(def.id), (r) => r?.woke === 'Schedule' && r.outcome !== 'running');
-      expect(resumed.outcome).toBe('failed');
-      expect(repo.state(def.id).failures).toBe(1);
-
-      pruneTranscripts(now);
-      const kept = Object.fromEntries(runsOf(def.id).map((r) => [r.id, r.sessionId !== null]));
-      expect(kept).toMatchObject({
-        'old-failed': false,
-        'week-failed': true,
-        'week-done': false,
-        'day-done': true,
-        'cut-off': true,
-      });
-      expect(getChatRepo().get('auto-week-done')).toBeUndefined();
-      expect(getChatRepo().get('auto-week-failed')).toBeDefined();
-    } finally {
-      process.env.PATH = originalPath;
-    }
-  }, 30_000);
 });

@@ -20,7 +20,7 @@
     "update:serve": "node scripts/update-serve.mjs",
     "publish": "npm run build:cli && electron-forge release",
     "typecheck": "tsc --noEmit",
-    "check": "tsc --noEmit && eslint src/ && depcruise src --config .dependency-cruiser.cjs && prettier --check src/",
+    "check": "tsc --noEmit && tsc -p acceptance && eslint src/ acceptance/ && depcruise src --config .dependency-cruiser.cjs && prettier --check src/ acceptance/",
     "lint": "eslint src/",
     "lint:fix": "eslint src/ --fix",
     "format": "prettier --write src/",

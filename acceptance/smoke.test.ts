@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { addProject, startOuid } from './harness/ouid';
-import { useFakeAcpAgent } from './harness/fakeAcp';
-import { useWindow } from './harness/window';
+import { fakeAcpAgent } from './harness/fakeAcp';
+import { openWindow } from './harness/window';
 
 describe('a spawned ouid', () => {
   test('greets, serves its API to the CLI, and runs a chat with the fake agent', async () => {
@@ -21,8 +21,8 @@ describe('a spawned ouid', () => {
     const tasks = await ouid.run<Array<{ name: string }>>(['task', 'list', '--project', project]);
     expect(tasks.map((task) => task.name)).toEqual(['First']);
 
-    useWindow(ouid);
-    const agent = await useFakeAcpAgent(ouid);
+    openWindow(ouid);
+    const agent = await fakeAcpAgent(ouid);
     const opened = await ouid.run<{ sessionId: string }>([
       'chat',
       'open',
