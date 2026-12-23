@@ -60,7 +60,6 @@ export interface RegisteredTerminal {
   readonly xterm: XTerminal;
   panels: TerminalPanel[];
   activePanelId: string | null;
-  panelSplitRatio: number;
   panelFullWidth: boolean;
   diffPanelOpen: boolean;
   runnerChildren: Map<string, RegisteredTerminal>;

@@ -62,7 +62,6 @@ export function uiFor(term: RegisteredTerminal): SnapshotTerminalUi {
     panels,
     activePanelIndex,
     panelFullWidth: term.panelFullWidth,
-    panelSplitRatio: term.panelSplitRatio,
     diffPanelOpen: term.diffPanelOpen,
     tags: term.tags,
   };

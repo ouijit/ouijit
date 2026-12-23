@@ -456,7 +456,6 @@ export class OuijitTerminal implements RegisteredTerminal {
   /** Shared across the active panel area: the active panel renders full-width
    *  or split alongside the xterm. */
   panelFullWidth = false;
-  panelSplitRatio = 0.5;
   runnerChildren = new Map<string, OuijitTerminal>();
   /** Guards against double-spawn per runner panel. */
   runnerSpawning = new Set<string>();

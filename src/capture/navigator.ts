@@ -12,7 +12,7 @@ import { useAppStore } from '../stores/appStore';
 import { useProjectStore } from '../stores/projectStore';
 import { useTerminalStore, DEFAULT_DISPLAY_STATE } from '../stores/terminalStore';
 import { useCanvasStore } from '../stores/canvasStore';
-import { useUIStore } from '../stores/uiStore';
+import { PANEL_SPLIT_DEFAULT, useUIStore } from '../stores/uiStore';
 import { useGithubStore } from '../stores/githubStore';
 import { useLinearStore } from '../stores/linearStore';
 import { freezeForCapture } from './frozen';
@@ -60,9 +60,6 @@ function seedTerminal(projectPath: string, seed: CaptureTerminalSeed): void {
     initialStatus: seed.status ?? 'ready',
   });
   term.openTerminal();
-  // Before the body mounts: it reads the ratio once, for its initial state, and
-  // only a drag of the handle syncs it again.
-  if (seed.panelSplitRatio !== undefined) term.panelSplitRatio = seed.panelSplitRatio;
   if (seed.planPath) {
     term.panelFullWidth = false;
     term.addPlanPanel(seed.planPath, seed.planPanelOpen ?? false);
@@ -222,6 +219,7 @@ export function installCaptureNavigator(): void {
     // Scenes run in sequence against one renderer, so close what an earlier
     // scene opened before staging the next one.
     useUIStore.getState().setPaletteOpen(false);
+    useUIStore.getState().setPanelSplit(payload.panelSplit ?? PANEL_SPLIT_DEFAULT);
     for (const term of terminalInstances.values()) {
       term.setDiffPanelOpen(false);
       term.setPanelFullWidth(false);

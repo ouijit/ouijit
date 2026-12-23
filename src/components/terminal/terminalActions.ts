@@ -116,7 +116,6 @@ export async function applyInitialUiState(term: OuijitTerminal, ui: SnapshotTerm
     const ai = ui.activePanelIndex;
     activeId = ai != null && ai >= 0 && ai < panels.length ? panels[ai].id : null;
     if (ui.panelFullWidth != null) term.panelFullWidth = ui.panelFullWidth;
-    if (ui.panelSplitRatio != null) term.panelSplitRatio = ui.panelSplitRatio;
   } else {
     // Legacy singleton shape — at most one panel was open (mutually exclusive).
     if (ui.planPath) {
@@ -143,7 +142,6 @@ export async function applyInitialUiState(term: OuijitTerminal, ui: SnapshotTerm
       });
     }
     term.panelFullWidth = ui.browser?.fullWidth ?? ui.runner?.fullWidth ?? true;
-    if (ui.browser?.splitRatio != null) term.panelSplitRatio = ui.browser.splitRatio;
   }
 
   term.setTags(ui.tags ?? []);
