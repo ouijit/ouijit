@@ -36,6 +36,9 @@ describe('a clone', () => {
     await ouid.call('clone:cancel', project);
     expect(await ouid.call('clone:list')).toEqual([]);
     expect(told.at(-1)).toEqual([]);
-    expect(await ouid.call('clone:retry', project)).toEqual({ success: false, error: 'That clone is no longer listed' });
+    expect(await ouid.call('clone:retry', project)).toEqual({
+      success: false,
+      error: 'That clone is no longer listed',
+    });
   }, 60_000);
 });
