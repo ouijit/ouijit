@@ -9,6 +9,7 @@ pub enum ConnKind {
 /// One client: bytes received and not yet read as a whole message, and bytes not yet written.
 pub struct Conn {
     pub kind: ConnKind,
+    pub owner: str,
     pub serial: u64,
     pub inbox: std.bytes.Bytes,
     pub outbox: std.bytes.Bytes,
@@ -144,6 +145,7 @@ pub struct State {
     pub child_fds: Map<i32, u64>,
     pub next_child: u64,
     pub fds_to_watch: Vec<i32>,
+    pub listeners: Map<i32, str>,
     pub tokens: Tokens,
     pub recent: Map<str, Recent>,
     pub channels: Map<str, str>,
@@ -162,6 +164,7 @@ pub struct State {
     pub github: ouid.github.State,
     pub hooks: ouid.hooks.State,
     pub machines: ouid.machines.State,
+    pub window: ouid.window.State,
 }
 
 pub fn State.new(paths: Paths, args: Args, log: Log, move db: ouid.db.Db) -> State needs { Os } {
@@ -183,6 +186,7 @@ pub fn State.new(paths: Paths, args: Args, log: Log, move db: ouid.db.Db) -> Sta
         child_fds: Map.new(),
         next_child: 1,
         fds_to_watch: [],
+        listeners: Map.new(),
         tokens: Tokens.new(),
         recent: Map.new(),
         channels: Map.new(),
@@ -201,6 +205,7 @@ pub fn State.new(paths: Paths, args: Args, log: Log, move db: ouid.db.Db) -> Sta
         github: ouid.github.State.new(),
         hooks: ouid.hooks.State.new(),
         machines: ouid.machines.State.new(),
+        window: ouid.window.State.new(),
     }
 }
 

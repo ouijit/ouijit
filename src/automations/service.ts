@@ -188,8 +188,17 @@ export async function createAutomation(
     instructions,
   };
   writeDefinition(def);
+  scheduleFromNow(def);
   announce();
   return def;
+}
+
+/** The scheduler counts due times from `scheduled_through`, and one it has never seen only records the tick that found it. */
+function scheduleFromNow(def: AutomationDefinition): void {
+  const repo = getAutomationRepo();
+  if (def.state === 'active' && repo.state(def.id).scheduled_through === null) {
+    repo.setState(def.id, { scheduled_through: Date.now() });
+  }
 }
 
 function checkSandbox(sandbox: AutomationSandbox | undefined): AutomationSandbox {
@@ -232,6 +241,7 @@ export async function editAutomation(id: string, input: AutomationInput): Promis
     throw new AutomationError(400, 'An automation needs a command, instructions, or both');
   }
   writeDefinition(next);
+  scheduleFromNow(next);
   announce();
   return next;
 }

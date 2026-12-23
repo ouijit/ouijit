@@ -1,0 +1,93 @@
+namespace ouid.window
+
+test "an image is judged by its header before the window squares it, and by its edges after" {
+    let png_head: Vec<u8> = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x1f, 0x40, 0, 0, 0x1f, 0x40, 8, 6, 0, 0, 0]
+    assert image_format(png_head) == "png"
+    assert declared_pixels(png_head, "png") == 64000000
+    let jpeg: Vec<u8> = [0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0x27, 0x10, 0x17, 0x70]
+    assert image_format(jpeg) == "jpeg"
+    assert declared_pixels(jpeg, "jpeg") == 60000000
+    assert declared_pixels([0xff, 0xd8, 0xff, 0, 0], "jpeg") == 0
+    assert image_format(b"<svg/>") == ""
+    assert !png_edge_transparent(rgba_png(4, 3, 255))
+    assert png_edge_transparent(rgba_png(4, 3, 0))
+}
+
+/// A `width`×`height` RGBA PNG of one alpha, unfiltered.
+priv fn rgba_png(width: u64, height: u64, alpha: u8) -> Vec<u8> {
+    let raw = std.bytes.Bytes.new()
+    for _y in 0..height {
+        raw.push_byte(0)
+        for _x in 0..width {
+            raw.push_bytes([255, 255, 255, alpha])
+        }
+    }
+    let idat = std.compress.deflate.deflate_zlib(raw.view_of())
+    let out = std.bytes.Bytes.new()
+    out.push_bytes([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    let ihdr = std.bytes.Bytes.new()
+    ihdr.push_u32_be(width.to_u32())
+    ihdr.push_u32_be(height.to_u32())
+    ihdr.push_bytes([8, 6, 0, 0, 0])
+    push_chunk(mut out, "IHDR", ihdr.view_of())
+    push_chunk(mut out, "IDAT", idat)
+    push_chunk(mut out, "IEND", [])
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn push_chunk(mut out: std.bytes.Bytes, kind: str, data: [u8]) {
+    out.push_u32_be(data.len().to_u32())
+    out.push_str(kind)
+    out.push_bytes(data)
+    out.push_u32_be(0)
+}
+
+test "a custom theme keeps only token overrides that cannot escape a declaration" {
+    let good = std.json.Value.parse(r##"{"id":"t","name":"T","base":"dark","tokens":{"--color-accent":"#ff2d55"},"extra":1}"##) ?? std.json.Value.Null
+    let kept = parse_custom_theme(good) ?? std.json.Value.Null
+    assert kept.encode() == r##"{"id":"t","name":"T","base":"dark","tokens":{"--color-accent":"#ff2d55"}}"##
+    assert parse_custom_theme(std.json.Value.parse(r##"{"id":"t","name":"T","base":"sepia","tokens":{}}"##) ?? std.json.Value.Null).is_none()
+    assert parse_custom_theme(std.json.Value.parse(r##"{"id":"t","name":"T","base":"dark","tokens":{"--x":"red;}"}}"##) ?? std.json.Value.Null).is_none()
+    assert parse_custom_theme(std.json.Value.parse(r##"{"id":"t","name":"T","base":"dark","tokens":{"color":"red"}}"##) ?? std.json.Value.Null).is_none()
+    assert presets().len() == 5
+    assert is_theme_preference("custom:x") && !is_theme_preference("sepia")
+}
+
+test "an asked command reads back as the shell would split it, and its output as its last lines" {
+    assert shell_join(["npm", "run", "sign"]) == "npm run sign"
+    assert shell_join(["echo", "it's here", ""]) == "echo 'it'\\''s here' ''"
+    let noise: str = ""
+    for _i in 0..150 {
+        noise.push("noise\n")
+    }
+    noise.push("rejected")
+    let tail = output_tail(noise)
+    assert tail.split("\n").len() == 100
+    assert tail.ends_with("noise\nrejected")
+    assert url_parts("HTTP://user@LocalHost:3000/x?y") == .Some(("http", "localhost"))
+    assert url_parts("http://[::1]:8080/") == .Some(("http", "[::1]"))
+    assert url_parts("not a url").is_none()
+    assert with_first("requestId", ouid.number(7), ouid.object1("action", ouid.text("list"))).encode() == r##"{"requestId":7,"action":"list"}"##
+}
+
+test "a diff note follows its code as lines move above it, and is spent once its code is gone" {
+    let file: Vec<str> = ["a", "  b", "c", "d"]
+    assert judge_anchor("RIGHT", 2, 3, .Some("b\nc"), .Some(file.clone())) is .Keep
+    assert judge_anchor("RIGHT", 1, 1, .Some("c"), .Some(file.clone())) is .Move { start_line: 3, line: 3 }
+    assert judge_anchor("RIGHT", 1, 1, .Some("z"), .Some(file.clone())) is .Drop
+    assert judge_anchor("LEFT", 1, 1, .Some("z"), .Some(file.clone())) is .Keep
+    assert judge_anchor("LEFT", 1, 1, .Some("d"), .Some(file.clone())) is .Drop
+    assert judge_anchor("RIGHT", 1, 1, .None, .None) is .Keep
+    assert judge_anchor("RIGHT", 1, 1, .Some("a"), .None) is .Drop
+}
+
+test "git's clone progress is read as a phase, a percent and what follows the counts" {
+    let measured = parse_clone_progress("remote: Receiving objects:  45% (450/1000), 178.22 MiB | 11.40 MiB/s") ?? std.json.Value.Null
+    assert measured.encode() == r##"{"phase":"Receiving objects","percent":45,"detail":"178.22 MiB | 11.40 MiB/s"}"##
+    let finished = parse_clone_progress("Resolving deltas: 100% (20/20), done.") ?? std.json.Value.Null
+    assert finished.encode() == r##"{"phase":"Resolving deltas","percent":100,"detail":null}"##
+    let counting = parse_clone_progress("remote: Enumerating objects: 1234, done.") ?? std.json.Value.Null
+    assert counting.encode() == r##"{"phase":"Enumerating objects","percent":null,"detail":null}"##
+    assert parse_clone_progress("Cloning into '.x.cloning'...").is_none()
+    assert parse_clone_progress("fatal: repository not found").is_none()
+}

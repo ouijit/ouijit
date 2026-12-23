@@ -1,0 +1,345 @@
+namespace ouid.window
+
+// A project's image, as `src/projectIcons.ts` keeps it. Cropping and scaling need an image
+// decoder, which only the app has (Chromium's), so ouid checks the file's header, pushes the
+// image to the window as `project-icon:square`, and keeps the PNG `project-icon:squared` answers.
+// Files are named by their content's hash and shared by projects given the same picture.
+
+priv const MAX_ICON_BYTES: u64 = 10485760
+
+priv const MAX_ICON_PIXELS: u64 = 50000000
+
+priv const SQUARE_TIMEOUT_MS: u64 = 30000
+
+priv const NO_APP: str = "Ouijit has to be open to set a project image"
+
+/// Who waits on a change to a project's image.
+pub enum ReplyTo {
+    Wire(ouid.Call),
+    Http(ouid.HttpCall),
+}
+
+pub struct Square {
+    pub project: str,
+    pub reply: ReplyTo,
+}
+
+pub fn not_an_image() -> std.json.Value {
+    icon_problem("format", "Not a PNG or JPEG image")
+}
+
+priv fn icon_problem(problem: str, error: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("success", ouid.flag(false))
+    o.push("problem", ouid.text(problem))
+    o.push("error", ouid.text(error))
+    o.finish()
+}
+
+priv fn icon_done() -> std.json.Value {
+    ouid.object1("success", ouid.flag(true))
+}
+
+pub fn icons_dir(st: ouid.State) -> str {
+    std.path.join(st.paths.user_data, "project-icons")
+}
+
+/// Checks the image without decoding it, then asks the window to square it.
+pub fn set_icon(mut st: ouid.State, project: str, image: Vec<u8>, move reply: ReplyTo) -> ouid.Reply needs { ouid.Os } {
+    if image.len() > MAX_ICON_BYTES {
+        return .Done { value: icon_problem("size", "The image is over 10 MB") }
+    }
+    let format = image_format(image)
+    let pixels = declared_pixels(image, format)
+    if format.len() == 0 || pixels == 0 {
+        return .Done { value: not_an_image() }
+    }
+    if pixels > MAX_ICON_PIXELS {
+        return .Done { value: icon_problem("pixels", "The image is over 50 megapixels") }
+    }
+    if !window_open(st) {
+        return .Failed { message: NO_APP }
+    }
+    let orientation = if format == "jpeg" { jpeg_orientation(image) } else { png_orientation(image) }
+    let id = st.window.next_square
+    st.window.next_square += 1
+    st.window.squares.insert(id, Square { project: project.clone(), reply })
+    st.after(SQUARE_TIMEOUT_MS, "window", "square:$id")
+    let request = std.json.object()
+    request.push("id", ouid.number(id))
+    request.push("image", ouid.bytes_value(image))
+    request.push("orientation", ouid.number(orientation))
+    st.push("project-icon:square", [request.finish()])
+    .Later
+}
+
+/// The window's square of request `id`: a PNG, or null where it could not decode the image.
+pub fn squared(mut st: ouid.State, id: u64, png: std.json.Value) needs { ouid.Os } {
+    let .Some(sq) = st.window.squares.remove(id) else { return }
+    st.cancel_timer("window", "square:$id")
+    let result = match ouid.bytes_of(png) {
+        .Some(bytes) if !png.is_null() => point_icon_at(mut st, sq.project, .Some(bytes)),
+        _ => not_an_image(),
+    }
+    finish_icon(mut st, sq.reply, .Done { value: result })
+}
+
+pub fn square_timed_out(mut st: ouid.State, id: u64) needs { ouid.Os } {
+    let .Some(sq) = st.window.squares.remove(id) else { return }
+    finish_icon(mut st, sq.reply, .Failed { message: NO_APP })
+}
+
+priv fn finish_icon(mut st: ouid.State, reply: ReplyTo, result: ouid.Reply) {
+    match reply {
+        .Wire(c) => st.answer(c, result),
+        .Http(call) => match icon_http(result) {
+            .Respond { status, body } => st.respond(call, status, body),
+            .Later => (),
+        },
+    }
+}
+
+/// A route's answer to an image change, as `projectIconChange` in `src/api/router.ts` gives it.
+priv fn icon_http(result: ouid.Reply) -> ouid.HttpReply {
+    match result {
+        .Done { value } => {
+            if ouid.field_bool(value, "success") == .Some(true) {
+                return ok(value)
+            }
+            let status: u16 = if ouid.field_str(value, "problem") == .Some("project") { 404 } else { 400 }
+            ouid.http_error(status, ouid.field_str(value, "error") ?? "")
+        },
+        .Failed { message } => ouid.http_error(500, message),
+        .Later => .Later,
+    }
+}
+
+/// Clears the project's image, and its file once no project uses it. Removing a project calls
+/// this first.
+pub fn clear_icon(mut st: ouid.State, project: str) -> std.json.Value needs { ouid.Os } {
+    point_icon_at(mut st, project, .None)
+}
+
+priv fn point_icon_at(mut st: ouid.State, project: str, png: Option<Vec<u8>>) -> std.json.Value needs { ouid.Os } {
+    let .Some(row) = ouid.db.projects.by_path(st.db, project) ?? .None else {
+        return icon_problem("project", "No project at $project")
+    }
+    let file: Option<str> = match png {
+        .Some(bytes) => match write_icon(st, bytes) {
+            .Some(f) => .Some(f),
+            .None => return icon_problem("format", "The image could not be saved"),
+        },
+        .None => .None,
+    }
+    let _ = ouid.db.projects.set_icon_image(st.db, project, file) ?? ()
+    if row.icon_image is .Some(old) && !(ouid.db.projects.is_icon_image_used(st.db, old) ?? true) {
+        std.sys.Fs.remove(std.path.join(icons_dir(st), old)) ?? ()
+    }
+    icon_done()
+}
+
+/// The file may already be another project's image, so it is never left half written.
+priv fn write_icon(st: ouid.State, png: Vec<u8>) -> Option<str> needs { ouid.Os } {
+    let h = std.crypto.Sha256.new()
+    h.update(png)
+    let digest = h.finish()
+    let name: str = ""
+    std.enc.push_hex_in(mut name, digest, 32, std.enc.Case.Lower)
+    name.push(".png")
+    let dir = icons_dir(st)
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.Fs.write_atomic(std.path.join(dir, name), png)?
+        .Some(name)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}
+
+/// `iconUrl` and `iconTransparent` for a project listing, from the row's `icon_image`.
+pub fn push_icon_fields(mut o: std.json.ObjectBuilder, st: ouid.State, icon_image: Option<str>) needs { ouid.Os } {
+    let .Some(file) = icon_image else { return }
+    o.push("iconUrl", ouid.text("ouijit-icon://project/$file"))
+    o.push("iconTransparent", ouid.flag(icon_is_transparent(st, file)))
+}
+
+/// Whether the stored image is a shape on transparency rather than a full square, judged by its
+/// edge pixels.
+pub fn icon_is_transparent(st: ouid.State, file: str) -> bool needs { ouid.Os } {
+    let .Some(bytes) = (try std.sys.Fs.read(std.path.join(icons_dir(st), file))).ok() else { return false }
+    png_edge_transparent(bytes)
+}
+
+// ── Image headers ────────────────────────────────────────────────────
+
+priv fn be16(b: [u8], at: u64) -> u64 {
+    if at + 2 > b.len() { return 0 }
+    (b[at].to_u64() << 8) | b[at + 1].to_u64()
+}
+
+priv fn be32(b: [u8], at: u64) -> u64 {
+    if at + 4 > b.len() { return 0 }
+    (be16(b, at) << 16) | be16(b, at + 2)
+}
+
+priv fn u16_in(b: [u8], at: u64, little: bool) -> u64 {
+    if at + 2 > b.len() { return 0 }
+    if little { b[at].to_u64() | (b[at + 1].to_u64() << 8) } else { be16(b, at) }
+}
+
+priv fn u32_in(b: [u8], at: u64, little: bool) -> u64 {
+    if at + 4 > b.len() { return 0 }
+    if little { u16_in(b, at, true) | (u16_in(b, at + 2, true) << 16) } else { be32(b, at) }
+}
+
+/// `png`, `jpeg`, or empty for anything else.
+pub fn image_format(b: [u8]) -> str {
+    let png: [u8; 8] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    if b.len() >= 8 {
+        let same = true
+        for i in 0..8 {
+            if b[i] != png[i] { same = false }
+        }
+        if same { return "png" }
+    }
+    if b.len() >= 3 && b[0] == 0xff && b[1] == 0xd8 && b[2] == 0xff {
+        return "jpeg"
+    }
+    ""
+}
+
+/// The offsets of a JPEG's segments before its image data; stops at the first malformed one.
+priv fn jpeg_segments(b: [u8]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let at: u64 = 2
+    while at + 4 <= b.len() && b[at] == 0xff && b[at + 1] != 0xda {
+        if b[at + 1] == 0xff {
+            at += 1
+            continue
+        }
+        out.push(at)
+        at += 2 + be16(b, at + 2)
+    }
+    out
+}
+
+/// Width times height as the header declares them, 0 where it declares none.
+pub fn declared_pixels(b: [u8], format: str) -> u64 {
+    if format == "png" {
+        return if b.len() >= 24 { be32(b, 16) * be32(b, 20) } else { 0 }
+    }
+    if format != "jpeg" {
+        return 0
+    }
+    for at in jpeg_segments(b) {
+        let m = b[at + 1]
+        let frame = m >= 0xc0 && m <= 0xcf && m != 0xc4 && m != 0xc8 && m != 0xcc
+        if frame && at + 9 <= b.len() {
+            return be16(b, at + 5) * be16(b, at + 7)
+        }
+    }
+    0
+}
+
+priv fn jpeg_orientation(b: [u8]) -> u64 {
+    let exif: [u8; 6] = [0x45, 0x78, 0x69, 0x66, 0, 0]
+    for at in jpeg_segments(b) {
+        if b[at + 1] != 0xe1 || at + 10 > b.len() { continue }
+        let same = true
+        for i in 0..6 {
+            if b[at + 4 + i] != exif[i] { same = false }
+        }
+        if same { return exif_orientation(b, at + 10) }
+    }
+    1
+}
+
+// Chromium reads a PNG's eXIf only from before its image data.
+priv fn png_orientation(b: [u8]) -> u64 {
+    let at: u64 = 8
+    while at + 8 <= b.len() {
+        let kind = b[at + 4..at + 8]
+        if kind == b"eXIf" { return exif_orientation(b, at + 8) }
+        if kind == b"IDAT" { break }
+        at += 12 + be32(b, at)
+    }
+    1
+}
+
+priv fn exif_orientation(b: [u8], tiff: u64) -> u64 {
+    let little = be16(b, tiff) == 0x4949
+    let ifd = tiff + u32_in(b, tiff + 4, little)
+    let count = u16_in(b, ifd, little)
+    for i in 0..count {
+        let entry = ifd + 2 + i * 12
+        if entry + 12 > b.len() { return 1 }
+        if u16_in(b, entry, little) != 0x0112 { continue }
+        let o = u16_in(b, entry + 8, little)
+        return if o >= 1 && o <= 8 { o } else { 1 }
+    }
+    1
+}
+
+/// Whether an 8-bit, non-interlaced RGBA PNG (as the app's squaring writes) has any edge pixel
+/// with alpha under 250. Any other kind of PNG is taken as opaque.
+pub fn png_edge_transparent(b: [u8]) -> bool {
+    if image_format(b) != "png" || b.len() < 29 { return false }
+    let width = be32(b, 16)
+    let height = be32(b, 20)
+    let channels: u64 = if b[25] == 6 { 4 } else if b[25] == 2 { 3 } else { 0 }
+    if b[24] != 8 || channels == 0 || b[28] != 0 || width == 0 || height == 0 { return false }
+    if channels == 3 { return false }
+    let idat = std.bytes.Bytes.new()
+    let at: u64 = 8
+    while at + 8 <= b.len() {
+        let len = be32(b, at)
+        let kind = b[at + 4..at + 8]
+        if kind == b"IDAT" && at + 8 + len <= b.len() {
+            idat.push_bytes(b[at + 8..at + 8 + len])
+        }
+        if kind == b"IEND" { break }
+        at += 12 + len
+    }
+    let stride = width * channels
+    let raw = std.compress.deflate.inflate_zlib(idat.view_of(), std.compress.deflate.Options { max_out: height * (stride + 1) + 1 }) ?? []
+    if raw.len() < height * (stride + 1) { return false }
+    let pixels: Vec<u8> = Vec.with_capacity(height * stride)
+    for y in 0..height {
+        let filter = raw[y * (stride + 1)]
+        for i in 0..stride {
+            let a: u64 = if i >= channels { pixels[y * stride + i - channels].to_u64() } else { 0 }
+            let up: u64 = if y > 0 { pixels[(y - 1) * stride + i].to_u64() } else { 0 }
+            let c: u64 = if y > 0 && i >= channels { pixels[(y - 1) * stride + i - channels].to_u64() } else { 0 }
+            let predicted = if filter == 1 { a } else if filter == 2 { up } else if filter == 3 { (a + up) / 2 } else if filter == 4 { paeth(a, up, c) } else { 0 }
+            pixels.push(((raw[y * (stride + 1) + 1 + i].to_u64() + predicted) & 0xff).to_u8())
+        }
+    }
+    let see_through = false
+    for x in 0..width {
+        if pixels[x * 4 + 3] < 250 || pixels[((height - 1) * width + x) * 4 + 3] < 250 { see_through = true }
+    }
+    for y in 0..height {
+        if pixels[(y * width) * 4 + 3] < 250 || pixels[(y * width + width - 1) * 4 + 3] < 250 { see_through = true }
+    }
+    see_through
+}
+
+priv fn paeth(a: u64, b: u64, c: u64) -> u64 {
+    let p = a.to_i64() + b.to_i64() - c.to_i64()
+    let pa = std.i64.abs(p - a.to_i64())
+    let pb = std.i64.abs(p - b.to_i64())
+    let pc = std.i64.abs(p - c.to_i64())
+    if pa <= pb && pa <= pc { a } else if pb <= pc { b } else { c }
+}
+
+// ── Route ────────────────────────────────────────────────────────────
+
+pub fn icon_route(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    let .Some(project) = req.query_value("project") else { return ouid.http_error(400, "Missing ?project= query parameter") }
+    if req.method == "DELETE" {
+        return icon_http(.Done { value: clear_icon(mut st, project) })
+    }
+    let .Some(encoded) = ouid.field_str(req.body, "image") else { return ouid.http_error(400, "Missing image in body") }
+    let image = std.enc.base64_decode_vec(std.bytes.of_str(encoded), std.enc.Base64.Standard) ?? []
+    icon_http(set_icon(mut st, project, image, move .Http(req.call)))
+}
