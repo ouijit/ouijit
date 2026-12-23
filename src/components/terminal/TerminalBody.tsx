@@ -117,25 +117,26 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
     const panel = panelRef.current;
     if (!handle || !row || !panel || !instance) return;
 
-    const xtermEl = row.querySelector<HTMLElement>('[data-card-main]');
+    const main = row.querySelector<HTMLElement>('[data-card-main]');
+    if (!main) return;
     let endDrag: (() => void) | null = null;
     let startX = 0;
     let dragged: number | null = null;
 
     const follow = (clientX: number) => {
       if (dragged === null && Math.abs(clientX - startX) < DRAG_THRESHOLD) return;
-      const rect = row.getBoundingClientRect();
-      // The canvas zooms its cards, which scales the rect but not the row's own width.
-      const x = ((clientX - rect.left) * row.offsetWidth) / rect.width;
-      const width = row.offsetWidth - handle.offsetWidth;
+      const width = main.offsetWidth + handle.offsetWidth + panel.offsetWidth;
+      // The canvas zooms its cards, which scales the rect but not the widths.
+      const zoom = row.getBoundingClientRect().width / row.offsetWidth;
       const min = Math.min(MIN_SIDE_WIDTH / width, 0.5);
       const drawn = (share: number) => Math.max(min, Math.min(1 - min, clampPanelSplit(share)));
       const saved = useUIStore.getState().panelSplit;
-      const next = drawn(1 - x / width);
+      const start = drawn(saved);
+      const next = drawn(start - (clientX - startX) / zoom / width);
       // Held at a narrow row's limit, the divider has not moved from the saved split.
-      dragged = next === drawn(saved) ? saved : next;
+      dragged = next === start ? saved : next;
+      main.style.flexBasis = sideWidth(1 - dragged);
       panel.style.flexBasis = sideWidth(dragged);
-      if (xtermEl) xtermEl.style.flexBasis = sideWidth(1 - dragged);
     };
     const settle = () => {
       endDrag = null;

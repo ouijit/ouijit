@@ -82,10 +82,11 @@ beforeEach(() => {
     return { success: true };
   });
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
-    () => ({ left: 0, right: rowWidth * zoom, width: rowWidth * zoom }) as DOMRect,
+    () => ({ left: 0, width: rowWidth * zoom }) as DOMRect,
   );
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
-    return this.querySelector(':scope > [data-card-main]') ? rowWidth : 0;
+    const isRow = this.querySelector(':scope > [data-card-main]') !== null;
+    return isRow || this.matches('[data-card-main]') ? rowWidth : 0;
   });
 });
 
@@ -140,6 +141,7 @@ test('a window too narrow for the split draws both sides at a usable width and l
   drag(card.divider, 150, 40);
   rowWidth = 500;
   drag(card.divider, 200, 40);
+  drag(card.divider, 208, 204);
   drag(card.divider, 200, 202);
 
   rowWidth = 1000;
