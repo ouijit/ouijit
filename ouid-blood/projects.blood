@@ -103,6 +103,7 @@ pub fn project_list(st: ouid.State) -> Result<std.json.Value, str> needs { ouid.
         if row.icon_color is .Some(color) {
             o.push("iconColor", ouid.text(color))
         }
+        ouid.window.push_icon_fields(mut o, st, row.icon_image)
         out.push(o.finish())
     }
     .Ok(ouid.list(move out))
