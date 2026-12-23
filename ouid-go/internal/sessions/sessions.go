@@ -18,6 +18,8 @@ type Session struct {
 	AgentStatus  *string        `json:"agentStatus"`
 	Background   int            `json:"background,omitempty"`
 	IsRunner     bool           `json:"isRunner,omitempty"`
+	ParentPtyID  string         `json:"parentPtyId,omitempty"`
+	Role         string         `json:"role,omitempty"` // a chat's: "card", "home"
 	// Working and Awaiting are a chat's turn running, or waiting on the user, for the machine's counts.
 	Working  bool `json:"-"`
 	Awaiting bool `json:"-"`

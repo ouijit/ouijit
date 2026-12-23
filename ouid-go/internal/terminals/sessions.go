@@ -26,6 +26,7 @@ func listed() []sessions.Session {
 			TaskID:       a.TaskID,
 			WorktreePath: a.WorktreePath,
 			IsRunner:     a.IsRunner,
+			ParentPtyID:  a.ParentPtyID,
 		}
 		if a.Sandbox != nil {
 			s.Sandbox = map[string]any{"provider": a.Sandbox.Provider, "settings": a.Sandbox.Settings}
@@ -95,7 +96,7 @@ func LocalSessions() MachineSessions {
 		}
 	}
 	for _, s := range sessions.List() {
-		if s.Surface != "chat" {
+		if s.Surface != "chat" || s.Role == "home" {
 			continue
 		}
 		working := s.Working
