@@ -6,7 +6,8 @@ import { useUIStore } from '../stores/uiStore';
 import { LIST_TITLES, usePanelStore } from '../stores/panelStore';
 import { ProjectAvatar } from './ProjectAvatar';
 import { Icon } from './terminal/Icon';
-import { openProjectChat, openShell } from './navigation';
+import { openProjectChat, openTaskSessionInView } from './navigation';
+import { useFrontTask, useOpenTerminal } from './terminal/frontTask';
 import { useProjectFlags } from '../stores/experimentalStore';
 import { openTaskComposer } from '../utils/openTaskComposer';
 import { Tooltip } from './ui/Tooltip';
@@ -93,6 +94,11 @@ export function TitleBar() {
   const sidebarShown = useSidebarShown();
   const terminalLayout = useProjectStore((s) => s.terminalLayout);
   const flags = useProjectFlags(project && !cloning ? project.path : null);
+
+  const frontTask = useFrontTask();
+  const openTerminal = useOpenTerminal();
+  const terminalLabel = frontTask ? 'New task terminal' : project ? 'New project terminal' : 'New terminal';
+  const chatLabel = frontTask ? 'New task chat' : 'New project chat';
 
   const stackName = useShownStackName();
   const listView = usePanelStore((s) => s.listView);
@@ -208,29 +214,29 @@ export function TitleBar() {
         {offersCreation &&
           (project && chatEnabled ? (
             <div className={raisedGroup}>
-              <Tooltip text="New project chat" placement="bottom" referenceClassName="h-full flex">
+              <Tooltip text={chatLabel} placement="bottom" referenceClassName="h-full flex">
                 <button
                   className={joinedButton}
-                  aria-label="New project chat"
-                  onClick={() => void openProjectChat(project.path)}
+                  aria-label={chatLabel}
+                  onClick={() =>
+                    void (frontTask
+                      ? openTaskSessionInView(frontTask.projectPath, frontTask.task, 'chat')
+                      : openProjectChat(project.path))
+                  }
                 >
                   <Icon name="chat-circle" />
                 </button>
               </Tooltip>
               <div aria-hidden className="w-px h-4 bg-ink/10" />
-              <Tooltip text="New terminal" placement="bottom" referenceClassName="h-full flex">
-                <button className={joinedButton} aria-label="New terminal" onClick={() => void openShell(project.path)}>
+              <Tooltip text={terminalLabel} placement="bottom" referenceClassName="h-full flex">
+                <button className={joinedButton} aria-label={terminalLabel} onClick={openTerminal}>
                   <Icon name="terminal" />
                 </button>
               </Tooltip>
             </div>
           ) : (
-            <Tooltip text="New terminal" placement="bottom">
-              <button
-                className={raisedButton}
-                aria-label="New terminal"
-                onClick={async () => openShell(project?.path ?? (await window.api.homePath()))}
-              >
+            <Tooltip text={terminalLabel} placement="bottom">
+              <button className={raisedButton} aria-label={terminalLabel} onClick={openTerminal}>
                 <Icon name="terminal" />
               </button>
             </Tooltip>

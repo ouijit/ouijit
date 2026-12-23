@@ -10,6 +10,10 @@ import { terminalInstances } from '../../components/terminal/terminalRegistry';
 import { useAppStore } from '../../stores/appStore';
 import { hydrateUIPreferences, useUIStore } from '../../stores/uiStore';
 import { DEFAULT_DISPLAY_STATE, useTerminalStore, type TerminalDisplayState } from '../../stores/terminalStore';
+import { useCanvasStore } from '../../stores/canvasStore';
+import { useExperimentalStore } from '../../stores/experimentalStore';
+import { useProjectStore } from '../../stores/projectStore';
+import { DEFAULT_EXPERIMENTAL_FLAGS } from '../../experimentalFlags';
 import { useWaitingStore } from '../../stores/waitingStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import { loadChatSettings } from '../../services/chatSettings';
@@ -118,6 +122,10 @@ beforeEach(() => {
   vi.mocked(window.api.task.getByNumber).mockImplementation(
     async (path, n) => TASKS[path]?.find((t) => t.taskNumber === n) ?? null,
   );
+  vi.mocked(window.api.task.checkWorktree).mockImplementation(async (_path, n) => ({
+    status: 'present',
+    worktreePath: `/wt/${n}`,
+  }));
   vi.mocked(window.api.pty.spawn).mockImplementation(async () => {
     const ptyId = `pty-${spawned.length + 1}`;
     spawned.push(ptyId);
@@ -228,12 +236,12 @@ describe('the sidebar is the navigation', () => {
     await waitFor(() => expect(document.querySelector('.kanban-board')).toBeTruthy());
     expect(useAppStore.getState().selection).toEqual({ kind: 'page', projectPath: ALPHA.path, page: 'board' });
     expect(screen.getByRole('banner').textContent).toContain('AlphaBoard');
-    expect(within(screen.getByRole('banner')).getByLabelText('New terminal')).toBeTruthy();
+    expect(within(screen.getByRole('banner')).getByLabelText('New project terminal')).toBeTruthy();
     // Settings open from the title bar and close back to where they were; nothing is made from them.
     const banner = () => within(screen.getByRole('banner'));
     fireEvent.click(banner().getByLabelText('Project settings'));
     expect(useAppStore.getState().selection).toEqual({ kind: 'page', projectPath: ALPHA.path, page: 'settings' });
-    expect(banner().queryByLabelText('New terminal')).toBeNull();
+    expect(banner().queryByLabelText(/^New .*terminal$/)).toBeNull();
     expect(banner().queryByLabelText('New task')).toBeNull();
     expect(banner().queryByLabelText('Project settings')).toBeNull();
     fireEvent.click(banner().getByLabelText('Close settings'));
@@ -345,7 +353,8 @@ describe('stacking several from the sidebar', () => {
     fireEvent.click(row(section('Projects'), 'Ship it'), { metaKey: true, ctrlKey: true });
     await waitFor(() => expect(cards()).toEqual([docs, ship].sort()));
 
-    press('i');
+    fireEvent.contextMenu(document.querySelector(`[data-project-path="${ALPHA.path}"]`)!);
+    fireEvent.click(await screen.findByText('New terminal'));
     await waitFor(() => expect(cards()).toHaveLength(3));
     const shell = front()!;
     expect(display(shell)).toMatchObject({ taskId: null, projectPath: ALPHA.path });
@@ -364,6 +373,103 @@ describe('stacking several from the sidebar', () => {
     await waitFor(() => expect(front()).not.toBe(hostShell));
     expect(display(front()!)).toMatchObject({ taskId: null, projectPath: BRAVO.path, sandboxProvider: 'custom' });
     vi.mocked(window.api.sandbox.status).mockResolvedValue([]);
+  });
+
+  test('the title bar and ⌘I open a terminal in the task of the card in front, else in the project', async () => {
+    vi.mocked(window.api.sandbox.status).mockResolvedValue([
+      { providerId: 'nono', available: true } satisfies SandboxProviderStatus,
+    ]);
+    vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) =>
+      key === `defaultSandbox:${ALPHA.path}` ? 'nono' : undefined,
+    );
+    vi.mocked(window.api.hooks.get).mockResolvedValue({
+      continue: { id: 'c', type: 'continue', name: 'Agent', command: 'claude --continue' },
+    });
+    const first = await spawn(ALPHA.path, 8);
+    const second = await spawn(ALPHA.path, 8);
+    const docs = await spawn(ALPHA.path, 9);
+    const button = (name: string) => within(screen.getByRole('banner')).getByRole('button', { name });
+    const lastSpawn = () => vi.mocked(window.api.pty.spawn).mock.lastCall![0];
+    render(<App />);
+
+    // A plain shell in the task's worktree, where the project's terminals run, in the task's own stack.
+    fireEvent.click(row(section('Projects'), 'Write docs'));
+    await waitFor(() => expect(front()).toBe(docs));
+    fireEvent.click(button('New task terminal'));
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    expect(display(front()!)).toMatchObject({ taskId: 9, projectPath: ALPHA.path, sandboxProvider: 'nono' });
+    expect(lastSpawn()).toMatchObject({ cwd: '/wt/9', taskId: 9 });
+    expect(lastSpawn().command).toBeUndefined();
+
+    // One terminal of a task shown alone gains the new one and not the task's others.
+    fireEvent.click(row(section('Projects'), 'Ship it'));
+    await waitFor(() => expect(cards()).toEqual([first, second].sort()));
+    fireEvent.click(document.querySelector(`[data-sidebar-row][data-pty-id="${first}"]`)!);
+    await waitFor(() => expect(cards()).toEqual([first]));
+    press('i');
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    const added = front()!;
+    expect(cards()).toEqual([first, added].sort());
+    expect(display(added)).toMatchObject({ taskId: 8 });
+
+    // With several tasks and a project terminal stacked, whichever card is in front decides.
+    fireEvent.contextMenu(document.querySelector(`[data-project-path="${ALPHA.path}"]`)!);
+    fireEvent.click(await screen.findByText('New terminal'));
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    const shell = front()!;
+    expect(button('New project terminal')).toBeTruthy();
+    act(() => void useTerminalStore.getState().activate(first));
+    expect(button('New task terminal')).toBeTruthy();
+    act(() => void useTerminalStore.getState().activate(shell));
+    press('i');
+    await waitFor(() => expect(cards()).toHaveLength(4));
+    expect(display(front()!)).toMatchObject({ taskId: null, projectPath: ALPHA.path });
+
+    // Off the terminals there is no card in front.
+    act(() => useAppStore.getState().openPage(ALPHA.path, 'board'));
+    expect(button('New project terminal')).toBeTruthy();
+
+    vi.mocked(window.api.hooks.get).mockResolvedValue({});
+    vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
+    vi.mocked(window.api.sandbox.status).mockResolvedValue([]);
+  });
+
+  test('on the canvas the title bar opens in the task of the selected card, else in the project', async () => {
+    const docs = await spawn(ALPHA.path, 9);
+    const select = (selected: boolean) =>
+      act(() =>
+        useCanvasStore.getState().loadCanvas(ALPHA.path, {
+          nodes: [
+            {
+              id: docs,
+              type: 'terminal',
+              position: { x: 0, y: 0 },
+              data: { ptyId: docs, projectPath: ALPHA.path },
+              selected,
+            },
+          ],
+          edges: [],
+          viewport: { x: 0, y: 0, zoom: 1 },
+          gridSnap: false,
+        }),
+      );
+    useAppStore.getState().showTerminal(docs);
+    useExperimentalStore.setState({
+      flagsByProject: { [ALPHA.path]: { ...DEFAULT_EXPERIMENTAL_FLAGS, canvas: true } },
+    });
+    useProjectStore.getState().setTerminalLayout('canvas');
+    // Without MainView, whose canvas needs a ResizeObserver jsdom lacks.
+    render(<TitleBar />);
+
+    select(true);
+    expect(screen.getByRole('button', { name: 'New task terminal' })).toBeTruthy();
+    select(false);
+    expect(screen.getByRole('button', { name: 'New project terminal' })).toBeTruthy();
+
+    act(() => {
+      useProjectStore.getState().setTerminalLayout('stack');
+      useExperimentalStore.setState({ flagsByProject: {} });
+    });
   });
 
   test('⌘- and shift-clicking rows in one group stacks them, and a whole project or tag stacks at once', async () => {
@@ -727,7 +833,7 @@ describe('opening a task as a chat', () => {
 });
 
 describe('a chat on a project', () => {
-  test("opens from the title bar beside New terminal, in the project's checkout with no task, where its terminals run", async () => {
+  test("opens from the title bar in the task in front, or in the project's checkout with no task, where its terminals run", async () => {
     vi.mocked(window.api.sandbox.status).mockResolvedValue([
       { providerId: 'nono', available: true } satisfies SandboxProviderStatus,
     ]);
@@ -756,14 +862,28 @@ describe('a chat on a project', () => {
       seq: 0,
     }));
     await spawn(ALPHA.path, 9);
+    await spawn(ALPHA.path);
     render(<App />);
     fireEvent.click(row(section('Projects'), 'Write docs'));
     await waitFor(() => expect(cards()).toHaveLength(1));
 
     // Only while Chat is on.
     act(() => useHomeChatStore.getState().setEnabled(false));
-    expect(screen.queryByRole('button', { name: 'New project chat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New task chat' })).toBeNull();
     act(() => useHomeChatStore.getState().setEnabled(true));
+    fireEvent.click(screen.getByRole('button', { name: 'New task chat' }));
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    expect(vi.mocked(window.api.chat.start).mock.calls[0][0]).toMatchObject({
+      projectPath: ALPHA.path,
+      cwd: '/wt/9',
+      taskId: 9,
+      sandbox: 'nono',
+    });
+    expect(display(front()!)).toMatchObject({ taskId: 9, surface: 'chat' });
+
+    vi.mocked(window.api.chat.start).mockClear();
+    fireEvent.click(row(section('Projects'), 'Shell'));
+    await waitFor(() => expect(cards()).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: 'New project chat' }));
 
     await waitFor(() => expect(window.api.chat.start).toHaveBeenCalled());

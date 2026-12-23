@@ -17,7 +17,7 @@ import type {
 import { joinStack, useAppStore, type ProjectPage } from '../stores/appStore';
 import { useProjectStore } from '../stores/projectStore';
 import { loadTasks, projectDefaultSandbox } from '../stores/projectDataStore';
-import { stackMembers, stackOf, useTerminalStore } from '../stores/terminalStore';
+import { stackMembers, stackOf, terminalUnit, useTerminalStore } from '../stores/terminalStore';
 import { useCanvasStore } from '../stores/canvasStore';
 import { addProjectTerminal, reconnectOrphanedSessions } from './terminal/terminalActions';
 import { addChatCard, reconnectChatSessions, type AddChatCardOptions } from './chat/chatActions';
@@ -257,6 +257,23 @@ export async function openTaskSession(
   if (!(await openTaskShell(projectPath, task, { mode: 'resume', fresh: surface, sandbox: sandboxProvider }))) return;
   const [front] = useTerminalStore.getState().order;
   if (front) useAppStore.getState().showTerminal(front, stack);
+}
+
+/** `openTaskSession` in the project's default place, joining the stack on screen. */
+export async function openTaskSessionInView(
+  projectPath: string,
+  task: TaskWithWorkspace,
+  surface: TaskSurface,
+): Promise<void> {
+  const { selection } = useAppStore.getState();
+  if (!(await openTaskShell(projectPath, task, { mode: 'resume', fresh: surface }))) return;
+  const terminals = useTerminalStore.getState();
+  const [front] = terminals.order;
+  if (!front) return;
+  const joined = selection.kind === 'terminal' && stackMembers(terminals, selection.stack).includes(front);
+  useAppStore
+    .getState()
+    .showTerminal(front, joined ? selection.stack : joinStack(selection, projectPath, terminalUnit(front)));
 }
 
 /** One of a task's earlier chats, open as a card again with its conversation. */

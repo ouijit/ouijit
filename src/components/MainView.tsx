@@ -23,6 +23,7 @@ import { openProjectPage } from './navigation';
 import { openTaskComposer } from '../utils/openTaskComposer';
 import { useComposerStore } from '../stores/composerStore';
 import { useTerminalView, useViewKeys } from './terminal/terminalShortcuts';
+import { useOnCanvas, useOpenTerminal } from './terminal/frontTask';
 import { terminalInstances } from './terminal/terminalRegistry';
 import { detectPullRequestsForProject } from '../services/githubTaskActions';
 
@@ -85,17 +86,18 @@ export function MainView() {
   const projectPath = useAppStore((s) => s.activeProjectPath);
   const cloning = useAppStore(selectIsCloning);
   const terminalLayout = useProjectStore((s) => s.terminalLayout);
+  const openTerminal = useOpenTerminal();
   const sheetProject = useComposerStore((s) => s.sheetProjectPath) ?? (cloning ? null : projectPath);
   const flags = useProjectFlags(cloning ? null : projectPath);
   const stack = selection.kind === 'terminal' ? selection.stack : '';
-  const onCanvas = selection.kind === 'terminal' && projectPath !== null && flags.canvas && terminalLayout === 'canvas';
+  const onCanvas = useOnCanvas();
 
   useProjectRefresh(cloning ? null : projectPath, flags.github, flags.analysis);
 
   // The canvas keeps its own selection, so the shortcuts act on that there.
   useTerminalView({
     stack,
-    shellPath: () => projectPath ?? window.api.homePath(),
+    openTerminal,
     activeTerminal: onCanvas && projectPath ? () => getCanvasSelectedPtyId(projectPath) : undefined,
     select: onCanvas && projectPath ? (ptyId) => selectCanvasNode(projectPath, ptyId) : undefined,
     onScreen: () =>
