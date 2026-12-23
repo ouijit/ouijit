@@ -67,6 +67,10 @@ pub fn add_session_env(st: ouid.State, mut e: Env, session: str, token: str) nee
     e.set("OUIJIT_SHELL_INTEGRATION_DIR", shell_integration_dir())
     e.set("PATH", "$wrappers:$path")
     e.set("OUIJIT_USER_DATA", st.paths.user_data)
+    let agent = ouid.machines.agent_socket_path(st)
+    if (std.sys.Fs.read_link(agent) ?? "") != "" {
+        e.set("SSH_AUTH_SOCK", agent)
+    }
 }
 
 /// LANG is the emulator's to declare, alongside TERM: xterm.js decodes UTF-8 and nothing else,

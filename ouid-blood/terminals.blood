@@ -272,10 +272,7 @@ priv fn random_hex(n: u64) -> str needs { ouid.Os } {
 /// The holder beside ouid's executable is signed as ouid, so its terminals share ouid's privacy
 /// grants; otherwise the one in the resources ouid was given, or found beside it.
 pub fn holder_binary(st: ouid.State) -> str needs { ouid.Os } {
-    let exe = match std.os.argv0_bytes() {
-        .Some(b) => std.text.from_utf8_lossy(b.view_of()),
-        .None => "",
-    }
+    let exe = std.os.self_path() ?? ""
     let dir = std.path.parent(exe) ?? "."
     let candidates: Vec<str> = [std.path.join(dir, "ouijit-holder")]
     if st.paths.resources.len() > 0 {
