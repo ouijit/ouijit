@@ -13,10 +13,9 @@ import (
 	"github.com/ouijit/ouijit/ouid-go/internal/paths"
 )
 
-// nodeVersion is the Node the app's own builds pin, src/ouid/nodeRuntime.json; the two change together.
+// nodeVersion and nodeSHA256 are what src/ouid/nodeRuntime.json and scripts/build-ouid-payload.mjs pin; node_test.go fails when they differ.
 const nodeVersion = "22.23.2"
 
-// nodeSHA256 are the official builds' checksums, as scripts/build-ouid-payload.mjs pins them.
 var nodeSHA256 = map[string]string{
 	"darwin-arm64": "61130f394c1630d211dd50aecc4353d379480f36d3ac913cd85dbba1aed585c6",
 	"darwin-x64":   "58e99022c2ff89395576cc7fd4d98cea24bb68081475d5f88b801ee8729fb026",
