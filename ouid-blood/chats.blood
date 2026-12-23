@@ -662,3 +662,39 @@ pub fn next_key(mut st: ouid.State, kind: str) -> str {
     st.chats.next += 1
     "$kind:$n"
 }
+
+/// One of Ouijit's own nodes added to a conversation, or replacing one by id, running or not.
+pub fn put_node(mut st: ouid.State, id: str, node: std.json.Value) needs { ouid.Os } {
+    if take(mut st, id) is .Some(s) {
+        emit_node(mut st, mut s, node)
+        put(mut st, move s)
+        return
+    }
+    let .Some(row) = ouid.db.chats.get(st.db, id) ?? .None else { return }
+    let nodes = ouid.db.chats.nodes(st.db, id) ?? []
+    let node_id = str_of(node, "id")
+    let position = nodes.len()
+    for i in 0..nodes.len() {
+        if str_of(std.json.Value.parse(nodes[i]) ?? std.json.Value.Null, "id") == node_id { position = i }
+    }
+    ouid.db.chats.save(st.db, row, [ouid.db.chats.NodeWrite { node_id, position, body: defined(node).encode() }], []) ?? ()
+}
+
+/// The hooks slice keeps its own record of live sessions for the API's sandbox rules.
+pub fn tell_hooks(mut st: ouid.State, s: Session) {
+    let role = s.role()
+    let kind = if role == "home" { ouid.hooks.SessionKind.HomeChat } else if role == "card" { ouid.hooks.SessionKind.CardChat } else { ouid.hooks.SessionKind.OtherChat }
+    let sandbox: Option<ouid.hooks.SandboxSpec> = if s.sandbox.is_object() {
+        .Some(ouid.hooks.SandboxSpec { provider: str_of(s.sandbox, "provider"), settings: ouid.field_str(s.sandbox, "settings") ?? s.project_path.clone() })
+    } else {
+        .None
+    }
+    ouid.hooks.remember_session(mut st, s.id, ouid.hooks.Session {
+        kind,
+        project_path: s.project_path.clone(),
+        task_id: s.task_id.map { move n => n.to_u64() },
+        worktree_path: s.worktree_path.clone() ?? "",
+        sandbox,
+        runner_of: "",
+    })
+}
