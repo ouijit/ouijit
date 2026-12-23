@@ -1,7 +1,6 @@
 package cliapi
 
 import (
-	"os"
 	"path/filepath"
 
 	"github.com/ouijit/ouijit/ouid-go/internal/api"
@@ -9,21 +8,9 @@ import (
 	"github.com/ouijit/ouijit/ouid-go/internal/cliapi/sandbox"
 	"github.com/ouijit/ouijit/ouid-go/internal/ipc"
 	"github.com/ouijit/ouijit/ouid-go/internal/sessions"
-	"github.com/ouijit/ouijit/ouid-go/internal/store"
 )
 
 func init() {
-	api.Handle("GET", "sandbox-settings", func(r *api.Request) (any, error) {
-		if err := hostOnly(r); err != nil {
-			return nil, err
-		}
-		project, err := r.Project()
-		if err != nil {
-			return nil, err
-		}
-		return describeSandboxSettings(project), nil
-	})
-	api.Handle("PUT", "sandbox-settings", putSandboxSettings, api.Mutating())
 	api.Handle("POST", "sandbox/wrap", wrapRoute)
 	api.Handle("POST", "sandbox/release", func(r *api.Request) (any, error) {
 		token, ok := r.Body["token"].(string)
@@ -74,77 +61,6 @@ func init() {
 
 func nonoStatus() map[string]any {
 	return map[string]any{"providerId": "nono", "available": false, "detail": "nono is not installed"}
-}
-
-func describeSandboxSettings(project string) map[string]any {
-	var launcher any
-	if l := sandbox.Launcher(project); l != "" {
-		launcher = l
-	}
-	return map[string]any{
-		"default":   outwardSandbox(sandbox.Default(project)),
-		"profile":   sandbox.NonoProfile(project),
-		"cliAccess": sandbox.AccessWord(sandbox.CliAccess(project)),
-		"launcher":  launcher,
-	}
-}
-
-func putSandboxSettings(r *api.Request) (any, error) {
-	if err := hostOnly(r); err != nil {
-		return nil, err
-	}
-	project, err := r.Project()
-	if err != nil {
-		return nil, err
-	}
-	place, err := parseSandbox(r.Body["default"], "default")
-	if err != nil {
-		return nil, err
-	}
-	access := ""
-	if v, ok := r.Body["cliAccess"]; ok && v != nil {
-		word, _ := v.(string)
-		level, ok := sandbox.AccessFromWord(word)
-		if !ok {
-			return nil, api.Errorf(400, "Invalid cliAccess: %v. Must be one of: view, own-task, board", v)
-		}
-		access = level
-	}
-	profile, hasProfile := r.Body["profile"]
-	if hasProfile && profile != nil {
-		if _, ok := profile.(string); !ok {
-			return nil, api.Errorf(400, "profile must be a path, or null for the project's own")
-		}
-	}
-	launcherValue, hasLauncher := r.Body["launcher"]
-	launcher, isString := launcherValue.(string)
-	if hasLauncher && !isString {
-		return nil, api.Errorf(400, "launcher must be a string")
-	}
-	profilePath, _ := profile.(string)
-	if profilePath != "" {
-		if !filepath.IsAbs(profilePath) {
-			return nil, api.Errorf(400, "profile must be an absolute path")
-		}
-		if st, err := os.Stat(profilePath); err != nil || !st.Mode().IsRegular() {
-			return nil, api.Errorf(400, "No profile file at %s", profilePath)
-		}
-	}
-	if hasLauncher {
-		if err := sandbox.SetLauncher(project, launcher); err != nil {
-			return nil, api.Errorf(400, "%s", err.Error())
-		}
-	}
-	if place != "" {
-		_ = store.SetGlobalSetting(sandbox.DefaultKey(project), place)
-	}
-	if access != "" {
-		_ = store.SetGlobalSetting(sandbox.AccessKey(project), access)
-	}
-	if hasProfile {
-		_, _ = sandbox.SetNonoProfile(project, profilePath)
-	}
-	return describeSandboxSettings(project), nil
 }
 
 func wrapRoute(r *api.Request) (any, error) {
