@@ -67,7 +67,7 @@ pub fn sanitize_branch_name(name: str) -> str {
                 out.push("-")
                 pending_dash = false
             }
-            std.text.push_byte(mut out, lower)
+            std.text.push_byte(mut out, lower & 127)
         }
     }
     out
