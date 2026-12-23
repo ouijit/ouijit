@@ -14,13 +14,14 @@ import (
 
 // The environment the user's own login shell builds, read into os.Environ so
 // everything ouid starts finds what a terminal would: launchd gives ouid only
-// the system's PATH.
+// the system's PATH, and none of what ~/.zshrc exports.
 
 const envMark = "__OUIJIT_ENV__"
 
 var notImported = map[string]bool{"PWD": true, "OLDPWD": true, "SHLVL": true, "_": true, "TERM": true,
 	"COLUMNS": true, "LINES": true, "ZSH_EXECUTION_STRING": true}
 
+// quiet keeps oh-my-zsh and tmux plugins from updating, or starting tmux, inside a shell no one sees.
 var quiet = map[string]string{"DISABLE_AUTO_UPDATE": "true", "ZSH_TMUX_AUTOSTARTED": "true", "ZSH_TMUX_AUTOSTART": "false"}
 
 var appBundleBinDirs = []string{
@@ -42,7 +43,27 @@ var LaunchEnv = func() map[string]string {
 	return out
 }()
 
-var envMu sync.Mutex
+var (
+	envMu      sync.Mutex
+	imported   = map[string]bool{}
+	readAt     time.Time
+	refreshing sync.Mutex
+)
+
+// SandboxedEnv is what a sandboxed session starts from: the launch environment
+// and the shell's PATH. A secret reaches a sandbox through its own credentials,
+// not its environment.
+func SandboxedEnv() map[string]string {
+	out := make(map[string]string, len(LaunchEnv)+1)
+	for k, v := range LaunchEnv {
+		out[k] = v
+	}
+	out["PATH"] = os.Getenv("PATH")
+	return out
+}
+
+// keepsLaunchEnv: the e2e suite's PATH starts with stub agents, which the shell's own PATH would put behind real ones.
+func keepsLaunchEnv() bool { return os.Getenv("OUIJIT_E2E_STUB_AGENTS") == "1" }
 
 func loginShell() string {
 	if s := LaunchEnv["SHELL"]; s != "" {
@@ -79,19 +100,20 @@ func shellOf(name string) string {
 	return ""
 }
 
-func shellEnv() []string {
-	env := os.Environ()
-	for k, v := range quiet {
-		env = append(env, k+"="+v)
-	}
-	return env
-}
-
 func runShell(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, loginShell(), args...)
-	cmd.Env = shellEnv()
+	env := make([]string, 0, len(LaunchEnv)+len(quiet))
+	for k, v := range LaunchEnv {
+		if _, isQuiet := quiet[k]; !isQuiet {
+			env = append(env, k+"="+v)
+		}
+	}
+	for k, v := range quiet {
+		env = append(env, k+"="+v)
+	}
+	cmd.Env = env
 	out, err := cmd.Output()
 	return string(out), err
 }
@@ -106,18 +128,29 @@ func between(s string) (string, bool) {
 
 func loadUserEnv() {
 	defer EnvLoaded.Reach()
-	if os.Getenv("OUIJIT_E2E_STUB_AGENTS") == "1" {
+	if keepsLaunchEnv() {
 		return
 	}
+	if !readShell() {
+		return
+	}
+	log.Info("shell environment read")
+}
+
+// readShell runs the login shell, interactive as well, which is what makes zsh and bash read their rc files.
+func readShell() bool {
+	envMu.Lock()
+	readAt = time.Now()
+	envMu.Unlock()
 	out, err := runShell("-ilc", "printf '"+envMark+"'; /usr/bin/env -0; printf '"+envMark+"'")
 	if err != nil {
-		log.Warn("shell environment not read", "error", err.Error())
-		return
+		log.Warn("shell environment not read", "shell", loginShell(), "error", err.Error())
+		return false
 	}
 	body, ok := between(out)
 	if !ok {
-		log.Warn("shell printed no environment")
-		return
+		log.Warn("shell printed no environment", "shell", loginShell())
+		return false
 	}
 	shell := map[string]string{}
 	for _, entry := range strings.Split(body, "\x00") {
@@ -125,14 +158,24 @@ func loadUserEnv() {
 			shell[entry[:eq]] = entry[eq+1:]
 		}
 	}
-	loginPath := ""
-	if out, err := runShell("-lc", "printf '"+envMark+"'; command printenv PATH; printf '"+envMark+"'"); err == nil {
-		if p, ok := between(out); ok {
-			loginPath = strings.TrimSpace(p)
-		}
+	apply(shell, readLoginPath())
+	return true
+}
+
+func readLoginPath() string {
+	out, err := runShell("-lc", "printf '"+envMark+"'; command printenv PATH; printf '"+envMark+"'")
+	if err != nil {
+		log.Warn("login PATH not read", "shell", loginShell(), "error", err.Error())
+		return ""
 	}
+	p, _ := between(out)
+	return strings.TrimSpace(p)
+}
+
+func apply(shell map[string]string, loginPath string) {
 	envMu.Lock()
 	defer envMu.Unlock()
+	next := map[string]bool{}
 	for k, v := range shell {
 		if notImported[k] || strings.HasPrefix(k, "ELECTRON_") || strings.HasPrefix(k, "OUIJIT_") {
 			continue
@@ -142,11 +185,23 @@ func loadUserEnv() {
 				continue
 			}
 		}
-		if LaunchEnv[k] == v {
+		if launched, ok := LaunchEnv[k]; ok && launched == v {
 			continue
 		}
 		os.Setenv(k, v)
+		next[k] = true
 	}
+	for k := range imported {
+		if next[k] {
+			continue
+		}
+		if launched, ok := LaunchEnv[k]; ok {
+			os.Setenv(k, launched)
+		} else {
+			os.Unsetenv(k)
+		}
+	}
+	imported = next
 	var bundled []string
 	if runtime.GOOS == "darwin" {
 		for _, d := range appBundleBinDirs {
@@ -155,7 +210,57 @@ func loadUserEnv() {
 			}
 		}
 	}
-	os.Setenv("PATH", joinPath(loginPath, shell["PATH"], LaunchEnv["PATH"], strings.Join(bundled, ":")))
+	// The login shell's PATH goes ahead of what the interactive setup adds: a
+	// directory only .zshrc adds, such as a version manager's shims, can shadow
+	// the real tool for a process that runs outside that setup, as a sandbox's
+	// credential helper does.
+	os.Setenv("PATH", ProtectedLast(joinPath(loginPath, shell["PATH"], LaunchEnv["PATH"], strings.Join(bundled, ":"))))
+}
+
+// RefreshUserEnv reads the shell again if a startup file changed since the
+// last read, so an agent started after the user exports a key has it.
+func RefreshUserEnv() {
+	EnvLoaded.Wait()
+	if keepsLaunchEnv() {
+		return
+	}
+	refreshing.Lock()
+	defer refreshing.Unlock()
+	envMu.Lock()
+	last := readAt
+	envMu.Unlock()
+	if !lastChanged().After(last) {
+		return
+	}
+	if readShell() {
+		log.Info("shell environment read again", "shell", loginShell())
+	}
+}
+
+func startupFiles() []string {
+	home, _ := os.UserHomeDir()
+	zdot := os.Getenv("ZDOTDIR")
+	if zdot == "" {
+		zdot = home
+	}
+	var files []string
+	for _, f := range []string{".zshenv", ".zprofile", ".zshrc", ".zlogin"} {
+		files = append(files, filepath.Join(zdot, f))
+	}
+	for _, f := range []string{".bash_profile", ".bashrc", ".profile"} {
+		files = append(files, filepath.Join(home, f))
+	}
+	return append(files, filepath.Join(home, ".config", "fish", "config.fish"))
+}
+
+func lastChanged() time.Time {
+	var latest time.Time
+	for _, f := range startupFiles() {
+		if info, err := os.Stat(f); err == nil && info.ModTime().After(latest) {
+			latest = info.ModTime()
+		}
+	}
+	return latest
 }
 
 func joinPath(lists ...string) string {
