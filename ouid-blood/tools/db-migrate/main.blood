@@ -1,0 +1,26 @@
+namespace ouid.db_migrate
+
+/// `ouid-db-migrate <path>`: opens and migrates a database the way the server
+/// does at startup, for `scripts/ouid-blood-schema-check.mjs`.
+pub fn main() -> u8 {
+    provide { std.sys.Host, ouid.db.Sqlite } {
+        let args = std.os.args()
+        if args.len() != 1 {
+            std.sys.Stdio.eprintln("usage: ouid-db-migrate <path>")
+            return 2
+        }
+        try {
+            ouid.db.Db.close(move ouid.db.Db.open_migrated(args[0])?)
+            0
+        } catch {
+            ouid.db.DbError { code, message } => {
+                std.sys.Stdio.eprintln("ouid-db-migrate: $message ($code)")
+                1
+            }
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("ouid-db-migrate: could not write the backup")
+                1
+            }
+        }
+    }
+}

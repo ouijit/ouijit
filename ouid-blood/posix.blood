@@ -8,7 +8,7 @@ pub extern service Posix {
 
 /// Every service ouid's code reaches. A slice that needs another adds it here and to the `provide`
 /// in `main`.
-pub bundle Os = { std.sys.Host, std.sys.ProcSys, std.os.Libc, Posix }
+pub bundle Os = { std.sys.Host, std.sys.ProcSys, std.os.Libc, Posix, ouid.db.Sqlite }
 
 pub fn chmod(path: str, mode: u32) -> bool needs { Posix } {
     provide { std.mem.Arena } {

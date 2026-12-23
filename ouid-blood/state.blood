@@ -136,6 +136,7 @@ pub struct State {
     pub pid: u32,
     pub e2e: bool,
     pub api_port: u16,
+    pub db: ouid.db.Db,
     pub conns: Map<i32, Conn>,
     pub next_serial: u64,
     pub timers: Vec<Timer>,
@@ -163,7 +164,7 @@ pub struct State {
     pub machines: ouid.machines.State,
 }
 
-pub fn State.new(paths: Paths, args: Args, log: Log) -> State needs { Os } {
+pub fn State.new(paths: Paths, args: Args, log: Log, move db: ouid.db.Db) -> State needs { Os } {
     State {
         paths: paths.clone(),
         args: args.clone(),
@@ -174,6 +175,7 @@ pub fn State.new(paths: Paths, args: Args, log: Log) -> State needs { Os } {
         pid: std.sys.Process.pid(),
         e2e: std.sys.Env.var("OUIJIT_E2E") == .Some("1"),
         api_port: 0,
+        db,
         conns: Map.new(),
         next_serial: 1,
         timers: [],

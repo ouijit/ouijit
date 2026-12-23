@@ -2,5 +2,8 @@ Package {
     name: "ouid"
     version: "0.1.0"
     entry: "ouid.main"
-    ffi: Ffi { symbols: ["chmod", "getuid", "getppid"] }
+    ffi: Ffi {
+        symbols: ["sqlite3_*", "strlen", "memcpy", "chmod", "getuid"]
+        macos: Link { libs: ["sqlite3"] }
+    }
 }

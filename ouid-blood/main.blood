@@ -1,7 +1,7 @@
 namespace ouid
 
 pub fn main() -> u8 needs { std.sys.Host } {
-    provide { std.sys.ProcSys, std.os.Libc, Posix } { run_ouid() }
+    provide { std.sys.ProcSys, std.os.Libc, Posix, ouid.db.Sqlite } { run_ouid() }
 }
 
 pub fn run_ouid() -> u8 needs { Os } {
@@ -17,7 +17,21 @@ pub fn run_ouid() -> u8 needs { Os } {
     }
     std.sys.Process.ignore_sigpipe()
     std.sys.Fs.remove(paths.socket) ?? ()
-    let st = State.new(paths, args, log)
+    let opened: Result<ouid.db.Db, str> = try {
+        .Ok(ouid.db.Db.open_migrated(std.path.join(paths.user_data, "ouijit.db"))?)
+    } catch {
+        ouid.db.DbError { code, message } => Result<ouid.db.Db, str>.Err("$code $message"),
+        std.sys.IoError { .. } => Result<ouid.db.Db, str>.Err("could not copy the database before migrating it"),
+    }
+    let db = match opened {
+        .Ok(d) => d,
+        .Err(why) => {
+            log.warn("could not open the database", object1("error", text(why)))
+            release_serving(paths, std.sys.Process.pid())
+            return 1
+        },
+    }
+    let st = State.new(paths, args, log, move db)
     let meta = std.json.object()
     meta.push("version", text(st.version))
     meta.push("pid", number(st.pid.to_u64()))
