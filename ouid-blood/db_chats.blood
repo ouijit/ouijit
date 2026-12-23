@@ -88,18 +88,12 @@ pub fn nodes(db: ouid.db.Db, id: str) -> Vec<str> needs { ouid.db.Sqlite } fails
 pub fn trash(db: ouid.db.Db, id: str, at: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
     db.transaction() {
         let _ = db.run("UPDATE chat_sessions SET trashed_at = ? WHERE id = ?", [.Text(at.clone()), .Text(id.clone())])?
-        let _ = db.run("DELETE FROM chat_subscriptions WHERE chat_id = ?", [.Text(id.clone())])?
+        ouid.db.chat_subscriptions.unfollow_all(db, id)?
     }?
 }
 
 pub fn restore(db: ouid.db.Db, id: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
     let _ = db.run("UPDATE chat_sessions SET trashed_at = NULL WHERE id = ?", [.Text(id.clone())])?
-}
-
-/// A chat is never its own follower.
-pub fn follower(db: ouid.db.Db, subject: str) -> Option<str> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
-    let found = db.get("SELECT chat_id FROM chat_subscriptions WHERE subject = ? AND chat_id != subject", [.Text(subject.clone())])?
-    found.map { move r => r.text("chat_id") ?? "" }
 }
 
 /// One transaction per flush, so a crash leaves the transcript at a whole flush rather than half of one.

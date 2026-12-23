@@ -206,6 +206,9 @@ pub fn emit(mut st: ouid.State, mut s: Session, event: std.json.Value) needs { o
     }
     track(mut st, mut s, event)
     st.push("chat:event", [ouid.text(s.id), sent])
+    if kind == "session" || kind == "node" {
+        st.chats.heard.push((s.info.clone(), event.clone()))
+    }
     answer_pollers(mut st, s)
     if kind == "session" && s.status() != status_before {
         remember_live_soon(mut st)
