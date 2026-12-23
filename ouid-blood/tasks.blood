@@ -9,6 +9,7 @@ pub struct State {
     pub task_trash: Option<str>,
     pub trash_preps: Map<str, TrashPrep>,
     pub trash_outcomes: Map<str, str>,
+    pub editor_opens: Map<u64, EditorOpen>,
     pub lens: LensState,
     pub analysis: AnalysisState,
 }
@@ -23,6 +24,7 @@ pub fn State.new() -> State {
         task_trash: .None,
         trash_preps: Map.new(),
         trash_outcomes: Map.new(),
+        editor_opens: Map.new(),
         lens: LensState.new(),
         analysis: AnalysisState.new(),
     }
@@ -120,6 +122,10 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
         if hold_for_base_fetch(mut st, project, number, .Socket { call: c.clone(), channel: channel.clone(), args: args.clone() }) {
             return .Later
         }
+    }
+    if channel == "open-file-in-editor" {
+        let line: Option<i64> = ouid.arg(args, 3).as_i64()
+        return open_file_in_editor(mut st, c, project, ouid.arg_str(args, 1) ?? project, ouid.arg_str(args, 2) ?? "", line)
     }
     if channel == "git-fetch-diff-base" {
         return fetch_diff_base(mut st, c, project, ouid.arg_str(args, 1) ?? "")
@@ -284,6 +290,8 @@ pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { oui
 pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
     if key.starts_with("trash:") {
         trash_next(mut st, std.num.parse_u64(key[6..]) ?? 0)
+    } else if key.starts_with("editor:") {
+        editor_timer(mut st, std.num.parse_u64(key[7..]) ?? 0)
     } else if key.starts_with("lens:") {
         lens_timer(mut st, key)
     } else if key.starts_with("analysis:") {
@@ -294,6 +302,8 @@ pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
 pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
     if key.starts_with("trash:") {
         trash_child(mut st, std.num.parse_u64(key[6..]) ?? 0, event)
+    } else if key.starts_with("editor:") {
+        editor_child(mut st, std.num.parse_u64(key[7..]) ?? 0, event)
     } else if key.starts_with("lens:") {
         lens_child(mut st, key, event)
     } else if key.starts_with("analysis:") {

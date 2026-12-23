@@ -1,0 +1,153 @@
+namespace ouid.tasks
+
+// `openFileInEditor` in `src/editorLauncher.ts`, which hands the project's editor hook to
+// launch-editor: its arguments come from launch-editor's `get-args.js`, and a launch counts as
+// failed when the editor cannot start or exits non-zero within launch-editor's 150 ms.
+
+pub struct EditorOpen {
+    pub call: ouid.Call,
+    pub editor: str,
+    pub failed: bool,
+}
+
+priv const EDITOR_GRACE_MS: u64 = 150
+
+priv fn named(name: str, names: [str]) -> bool {
+    for n in names {
+        if n == name {
+            return true
+        }
+    }
+    false
+}
+
+/// What launch-editor adds after the editor's own arguments, by the editor's file name.
+pub fn editor_position_args(editor: str, file: str, line: Option<i64>) -> Vec<str> {
+    let .Some(l) = line else { return [file.clone()] }
+    if l == 0 {
+        return [file.clone()]
+    }
+    let base = base_name(editor)
+    if named(base, ["atom", "Atom", "Atom Beta", "subl", "sublime", "sublime_text", "wstorm", "charm", "zed"]) {
+        return ["$file:$l:1"]
+    }
+    if base == "notepad++" {
+        return ["-n$l", "-c1", file.clone()]
+    }
+    if base == "vim" || base == "mvim" {
+        return ["+call cursor($l, 1)", file.clone()]
+    }
+    if base == "joe" || base == "gvim" {
+        return ["+$l", file.clone()]
+    }
+    if base == "emacs" || base == "emacsclient" {
+        return ["+$l:1", file.clone()]
+    }
+    if base == "rmate" || base == "mate" || base == "mine" {
+        return ["--line", "$l", file.clone()]
+    }
+    if named(base, ["code", "Code", "code-insiders", "Code - Insiders", "codium", "trae", "antigravity", "cursor", "vscodium", "VSCodium"]) {
+        return ["-r", "-g", "$file:$l:1"]
+    }
+    if named(base, ["appcode", "clion", "clion64", "idea", "idea64", "phpstorm", "phpstorm64", "pycharm", "pycharm64", "rubymine", "rubymine64", "webstorm", "webstorm64", "goland", "goland64", "rider", "rider64"]) {
+        return ["--line", "$l", "--column", "1", file.clone()]
+    }
+    [file.clone()]
+}
+
+/// A command line split as shell-quote's `parse` splits one: on blanks, with quotes kept together.
+pub fn split_command(command: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word: str = ""
+    let in_word = false
+    let quote: u8 = 0
+    for i in 0..command.len() {
+        let c = command.byte(i)
+        if quote != 0 {
+            if c == quote {
+                quote = 0
+            } else {
+                std.text.push_byte(mut word, c & 127)
+            }
+        } else if c == 39 || c == 34 {
+            quote = c
+            in_word = true
+        } else if c == 32 || c == 9 || c == 10 {
+            if in_word {
+                out.push(word.clone())
+                word = ""
+                in_word = false
+            }
+        } else {
+            std.text.push_byte(mut word, c & 127)
+            in_word = true
+        }
+    }
+    if in_word {
+        out.push(word)
+    }
+    out
+}
+
+priv fn reason(r: str) -> std.json.Value {
+    with_field(ouid.object1("success", ouid.flag(false)), "reason", ouid.text(r))
+}
+
+pub fn open_file_in_editor(mut st: ouid.State, c: ouid.Call, project_path: str, workspace_root: str, file: str, line: Option<i64>) -> ouid.Reply needs { ouid.Os } {
+    let full = std.path.normalize(if std.path.is_abs(file) { file.clone() } else { std.path.join(workspace_root, file) })
+    let hook = ouid.db.hooks.by_type(st.db, project_path, "editor") ?? .None
+    let command: str = if hook is .Some(h) { h.command.clone() } else { "" }
+    if command.len() == 0 {
+        return .Done { value: reason("no-editor") }
+    }
+    if !exists(full) {
+        return .Done { value: reason("missing-file") }
+    }
+    let editor = base_name(command.split(" ")[0])
+    let words = split_command(command)
+    let failed = with_field(reason("launch-failed"), "editor", ouid.text(editor))
+    if words.len() == 0 {
+        return .Done { value: failed }
+    }
+    let program: str = words[0].clone()
+    let resolved: Option<str> = if program.contains("/") {
+        if exists(program) { .Some(program.clone()) } else { .None }
+    } else {
+        ouid.hooks.find_on(ouid.hooks.user_path(st).split(":"), program)
+    }
+    let .Some(bin) = resolved else { return .Done { value: failed } }
+    let argv: Vec<str> = [bin]
+    for i in 1..words.len() {
+        argv.push(words[i].clone())
+    }
+    for a in editor_position_args(program, full, line) {
+        argv.push(a.clone())
+    }
+    let id = st.tasks.next_fetch
+    st.tasks.next_fetch += 1
+    let started = try { st.start_child("tasks", "editor:$id", argv, workspace_root, ouid.hooks.user_env(st))?; true } catch { std.sys.IoError { .. } => false }
+    if !started {
+        return .Done { value: failed }
+    }
+    st.tasks.editor_opens.insert(id, EditorOpen { call: c.clone(), editor, failed: false })
+    st.after(EDITOR_GRACE_MS, "tasks", "editor:$id")
+    .Later
+}
+
+pub fn editor_child(mut st: ouid.State, id: u64, event: ouid.ChildEvent) needs { ouid.Os } {
+    if event is .Exited { code, signal } && (code != 0 || signal != 0) {
+        let .Some(open) = st.tasks.editor_opens.remove(id) else { return }
+        open.failed = true
+        st.tasks.editor_opens.insert(id, move open)
+    }
+}
+
+pub fn editor_timer(mut st: ouid.State, id: u64) needs { ouid.Os } {
+    let .Some(open) = st.tasks.editor_opens.remove(id) else { return }
+    if open.failed {
+        st.warn("editor launch failed", ouid.object1("editor", ouid.text(open.editor)))
+        st.answer(open.call, .Done { value: with_field(reason("launch-failed"), "editor", ouid.text(open.editor)) })
+    } else {
+        st.answer(open.call, .Done { value: success() })
+    }
+}
