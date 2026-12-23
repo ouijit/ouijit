@@ -11,10 +11,9 @@ import (
 	"regexp"
 	"strings"
 	"time"
-)
 
-// MinGhVersion is the first gh with `api --slurp`, which paginated reads need.
-const MinGhVersion = "2.48.0"
+	"github.com/ouijit/ouijit/ouid-go/internal/core"
+)
 
 const ghTimeout = 45 * time.Second
 
@@ -87,6 +86,7 @@ type ghOptions struct {
 }
 
 func runGh(args []string, o ghOptions) (string, error) {
+	core.EnvLoaded.Wait()
 	slots <- struct{}{}
 	defer func() { <-slots }()
 	ctx, cancel := context.WithTimeout(context.Background(), ghTimeout)
@@ -226,49 +226,11 @@ func ghGraphql(query string, variables map[string]any, id *Identity, v any) erro
 	return json.Unmarshal(response.Data, v)
 }
 
-var ghVersionPattern = regexp.MustCompile(`gh version (\d+\.\d+\.\d+)`)
-
-type ghProbe struct {
-	installed bool
-	version   string
-	versionOK bool
-}
-
-func probeGh() ghProbe {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "gh", "--version").Output()
-	if err != nil {
-		return ghProbe{}
-	}
-	m := ghVersionPattern.FindStringSubmatch(string(out))
-	if m == nil {
-		return ghProbe{installed: true}
-	}
-	return ghProbe{installed: true, version: m[1], versionOK: versionAtLeast(m[1], MinGhVersion)}
-}
-
 func probeGhAuth() bool {
+	core.EnvLoaded.Wait()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "gh", "auth", "status")
 	cmd.Env = ghEnv(nil)
 	return cmd.Run() == nil
-}
-
-func versionAtLeast(have, want string) bool {
-	h, w := strings.Split(have, "."), strings.Split(want, ".")
-	for i := 0; i < 3; i++ {
-		a, b := 0, 0
-		if i < len(h) {
-			a, _ = parseInt(h[i])
-		}
-		if i < len(w) {
-			b, _ = parseInt(w[i])
-		}
-		if a != b {
-			return a > b
-		}
-	}
-	return true
 }

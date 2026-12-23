@@ -3,11 +3,11 @@ package github
 import (
 	"encoding/json"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"sync"
 
+	"github.com/ouijit/ouijit/ouid-go/internal/health"
 	"github.com/ouijit/ouijit/ouid-go/internal/store"
 )
 
@@ -116,21 +116,15 @@ type Availability struct {
 }
 
 var (
-	healthMu sync.Mutex
-	health   *ghProbe
-	healthOn string
-	authMu   sync.Mutex
-	authed   *bool
+	authMu sync.Mutex
+	authed *bool
 )
 
-func ghHealth(recheck bool) ghProbe {
-	healthMu.Lock()
-	defer healthMu.Unlock()
-	if recheck || health == nil || healthOn != os.Getenv("PATH") {
-		p := probeGh()
-		health, healthOn = &p, os.Getenv("PATH")
+func ghHealth(recheck bool) health.Status {
+	if recheck {
+		return health.Check()
 	}
-	return *health
+	return health.Current()
 }
 
 // gh auth status is a network call, so it is asked the first time anything
@@ -153,15 +147,15 @@ func GetAvailability(project string, recheck bool) Availability {
 		identities.Delete(project)
 	}
 	h := ghHealth(recheck)
-	if !h.installed {
+	if !h.Gh {
 		return Availability{Reason: "gh-missing", Message: "The GitHub CLI is not installed. Install it from cli.github.com, then reopen this panel."}
 	}
-	if !h.versionOK {
-		version := h.version
+	if !h.GhVersionOk {
+		version := h.GhVersion
 		if version == "" {
 			version = "an unknown version"
 		}
-		return Availability{Reason: "gh-too-old", Message: "The GitHub CLI is " + version + "; this needs " + MinGhVersion + " or newer."}
+		return Availability{Reason: "gh-too-old", Message: "The GitHub CLI is " + version + "; this needs 2.48.0 or newer."}
 	}
 	if !ghAuthenticated(recheck) {
 		return Availability{Reason: "gh-unauthenticated", Message: "The GitHub CLI is not signed in. Run `gh auth login` in a terminal, then refresh."}

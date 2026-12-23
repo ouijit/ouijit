@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ouijit/ouijit/ouid-go/internal/api"
+	"github.com/ouijit/ouijit/ouid-go/internal/health"
 	"github.com/ouijit/ouijit/ouid-go/internal/ipc"
 	"github.com/ouijit/ouijit/ouid-go/internal/store"
 )
@@ -315,7 +316,7 @@ func ListUserRepos() map[string]any {
 
 func loadUserRepos() map[string]any {
 	empty := []RepoSummary{}
-	if !ghHealth(false).installed && !probeGh().installed {
+	if installed, _, _ := health.ProbeGh(); !health.Current().Gh && !installed {
 		return map[string]any{"repos": empty, "message": "Install the GitHub CLI from cli.github.com to browse your repositories."}
 	}
 	if !ghAuthenticated(true) {
@@ -331,7 +332,7 @@ func loadUserRepos() map[string]any {
 // ResolveRepo answers unknown for anything short of a definite 404: it gates a
 // clone button, and a rate limit must not stand between the user and a real repo.
 func ResolveRepo(id Identity) map[string]any {
-	if !ghHealth(false).installed || !ghAuthenticated(false) {
+	if !health.Current().Gh || !ghAuthenticated(false) {
 		return map[string]any{"status": "unknown"}
 	}
 	repo, err := fetchRepo(&id)
