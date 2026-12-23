@@ -191,6 +191,43 @@ func (w *writer) close() {
 	w.mu.Unlock()
 }
 
+var (
+	writersMu sync.Mutex
+	writers   = map[*writer]bool{}
+)
+
+func track(w *writer) func() {
+	writersMu.Lock()
+	writers[w] = true
+	writersMu.Unlock()
+	return func() {
+		writersMu.Lock()
+		delete(writers, w)
+		writersMu.Unlock()
+	}
+}
+
+// Flush waits until what is queued toward every client is written, or timeout.
+func Flush(timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		writersMu.Lock()
+		pending := false
+		for w := range writers {
+			w.mu.Lock()
+			if !w.closed && w.bytes > 0 {
+				pending = true
+			}
+			w.mu.Unlock()
+		}
+		writersMu.Unlock()
+		if !pending {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // Serve talks to one client until it goes.
 var (
 	clientsMu  sync.Mutex
@@ -216,6 +253,7 @@ func Serve(conn net.Conn, opts Options, id string) {
 	countClient(1)
 	defer countClient(-1)
 	w := newWriter(conn)
+	defer track(w)()
 	w.write(wire.Line(map[string]any{"hello": Hello(opts, id)}))
 	unsubscribe := ipc.OnPush(func(channel string, args []any) { w.write(wire.Push(channel, args)) })
 	defer func() {
