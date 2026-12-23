@@ -76,7 +76,7 @@ describe('Ouijit events', () => {
 });
 
 describe('a schedule', () => {
-  test('resumed, wakes a run when it next comes due, and says when it runs after that', async () => {
+  test('created active, wakes a run when it next comes due, and says when it runs after that', async () => {
     const ouid = await startOuid();
     const def = await automation(ouid, [
       'create',
@@ -87,9 +87,8 @@ describe('a schedule', () => {
       'host',
       '--run',
       'echo "woke by $OUIJIT_WOKE"',
-      '--paused',
     ]);
-    const due = (await automation<{ next: number }>(ouid, ['resume', def.id])).next;
+    const due = (await automation<{ next: number }>(ouid, ['get', def.id])).next;
     const run = await until(
       'the schedule ran',
       async () => {
