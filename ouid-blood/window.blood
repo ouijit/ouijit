@@ -40,6 +40,10 @@ pub fn invoke(st: ouid.State) -> Vec<str> {
         "project:clear-icon",
         "project-icon:squared",
         "settings:set-project-icon-color",
+        "diff-notes:list",
+        "diff-notes:save",
+        "diff-notes:discard",
+        "diff-notes:clear",
     ]
 }
 
@@ -74,6 +78,8 @@ pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
         ouid.route("POST", "panels/:ptyId/close", "window"),
         ouid.route("GET", "panels/:ptyId/:id/screen", "window"),
         ouid.route("POST", "panels/:ptyId/:kind", "window"),
+        ouid.route("GET", "diff-notes", "window"),
+        ouid.route("GET", "tasks/:number/diff-notes", "window"),
     ]
 }
 
@@ -116,6 +122,9 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
         let _ = ouid.db.projects.set_icon_color(st.db, ouid.arg_str(args, 0) ?? "", color) ?? ()
         return done()
     }
+    if channel.starts_with("diff-notes:") {
+        return .Done { value: notes_call(st, channel, args) }
+    }
     .Failed { message: "No handler for $channel" }
 }
 
@@ -131,6 +140,8 @@ pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { oui
         themes_route(mut st, req, who)
     } else if section == "projects" {
         icon_route(mut st, req)
+    } else if req.route.ends_with("diff-notes") {
+        notes_route(st, req, who)
     } else if section == "ask" {
         ask_route(mut st, req, who)
     } else if section == "panels" {
@@ -161,7 +172,7 @@ priv fn changed(mut st: ouid.State, req: ouid.Request, section: str) needs { oui
 }
 
 priv fn rule_of(method: str, route: str) -> Rule {
-    if route == "ask/run" || route == "ask/:id" {
+    if route == "ask/run" || route == "ask/:id" || route == "diff-notes" {
         return .Read
     }
     if route.starts_with("panels/") || route == "terminals/:ptyId/screen" || route.ends_with("/diff") || route.contains("/tags") {

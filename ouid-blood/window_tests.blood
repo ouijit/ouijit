@@ -69,3 +69,14 @@ test "an asked command reads back as the shell would split it, and its output as
     assert url_parts("not a url").is_none()
     assert with_first("requestId", ouid.number(7), ouid.object1("action", ouid.text("list"))).encode() == r##"{"requestId":7,"action":"list"}"##
 }
+
+test "a diff note follows its code as lines move above it, and is spent once its code is gone" {
+    let file: Vec<str> = ["a", "  b", "c", "d"]
+    assert judge_anchor("RIGHT", 2, 3, .Some("b\nc"), .Some(file.clone())) is .Keep
+    assert judge_anchor("RIGHT", 1, 1, .Some("c"), .Some(file.clone())) is .Move { start_line: 3, line: 3 }
+    assert judge_anchor("RIGHT", 1, 1, .Some("z"), .Some(file.clone())) is .Drop
+    assert judge_anchor("LEFT", 1, 1, .Some("z"), .Some(file.clone())) is .Keep
+    assert judge_anchor("LEFT", 1, 1, .Some("d"), .Some(file.clone())) is .Drop
+    assert judge_anchor("RIGHT", 1, 1, .None, .None) is .Keep
+    assert judge_anchor("RIGHT", 1, 1, .Some("a"), .None) is .Drop
+}
