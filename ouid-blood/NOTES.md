@@ -65,6 +65,9 @@ Language or library gaps that block tests, each with its workaround or the wall.
 | A `match` on a temporary with a nested enum pattern (`.Ok(.Some(n))`) binds a view, so `.Err(e) => return e` is refused (`view_escapes`) | Nothing | Flatten the result type or bind it first |
 | No Unicode normalization (NFKD) in std | An automation named with accented letters (`Café` → `cafe`) gets the same id as today's | Its letters outside ASCII become `-`, so `Café` is `caf`; no test names one. A port of the NFKD decomposition tables would close it |
 | No network-interface listing (`getifaddrs`) in std | An automation URL on the tailnet (`--listen tailnet`) | Only `127.0.0.1` listens; a tailnet address reads `no-tailnet`. Two externs (`getifaddrs`, `freeifaddrs`) and walking the C list would close it |
+| Closures cannot be stored, so a TypeScript promise a chat waits on cannot be kept | Every chat call that waits on its agent's launch or reply (start, prompt, interrupt, set-model, long polls, opening through the window) | Each wait is a case of an enum (`Pending`, `Answer`, `Opening`, `Poller`, `HelperCall`) settled by the event that ends it; a session is taken out of its map while it is worked on and put back after |
+| No `realpath` in `std.sys.Fs` | `refuseRealAgentInTests`'s path check | The agent's path and `$TMPDIR` are compared as given; both are unresolved `/var/folders` paths on macOS, so the check holds there |
+| The Claude Agent SDK is a Node library with no wire protocol of its own | Claude chats, real and recorded (backgroundStatus, chatAuthority, remoteClient, steering) | A Node helper runs the existing driver; BOUNDARY.md lists what crosses |
 
 ## Measurements
 

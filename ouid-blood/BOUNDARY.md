@@ -1,0 +1,64 @@
+# The Node boundary
+
+Everything about a chat runs in the Blood ouid except the Claude Agent SDK, which only exists as a
+Node library. Claude chats run their driver (`src/agents/drivers/claude`, unchanged) inside one
+helper process, `helper/claude.ts`, which ouid starts and owns. ACP chats need no helper.
+
+## The process
+
+- Built by `scripts/build-ouid-blood.sh` with esbuild into `dist-ouid-blood/claude-helper.mjs`, one
+  ES module with the SDK and the driver bundled in: nothing is read from `node_modules` at run time.
+- ouid looks for it in `OUID_CLAUDE_HELPER`, else as `claude-helper.mjs` beside its own binary, and
+  runs it with `OUID_NODE`, else the first `node` on `PATH`. No Node, or no helper, and a Claude chat
+  fails to start with "Claude Code is not installed", as when the CLI is missing.
+- One helper serves every Claude chat. It is started with the first Claude chat and gets ouid's
+  environment as it is, which is how `OUIJIT_E2E_CHAT` reaches it.
+- ouid ends its stdin when ouid stops; the helper closes every session and exits. If the helper
+  exits on its own, every Claude chat that was running or starting ends with
+  "Claude Code stopped", and calls waiting on it fail with "The agent is not running". The next
+  Claude chat to start starts a new helper.
+
+## The wire
+
+One JSON object per line, UTF-8, on the helper's stdin (ouid → helper) and stdout (helper → ouid).
+Every message names the chat it is about (`chat`, the chat id). Stderr is kept, the last 4 KB, and
+logged when the helper exits.
+
+### ouid → helper
+
+| `t` | fields | meaning |
+|---|---|---|
+| `start` | `context`, `env` | Start the chat's driver. `context` is `DriverContext` without `spawn` and `sink`: `{cwd, projectPath, sessionId, resume: {agentSessionId, fork} \| null, mode?, instructions, preferences: {piApprovals, acpCommand}}`. `env` is the whole environment the agent process gets: ouid's own plus the `OUIJIT_*` session variables and the session's host token. |
+| `call` | `id`, `method`, `args` | Call `method` on the chat's `DriverSession`: `prompt(input)`, `send(input, "steer" \| "queue")`, `interrupt()`, `setModel(model)`, `setMode(mode)`, `close()`; `input` is `{id, text, attachments}`. |
+| `answer` | `ask`, `answer` | The person's `ChatAnswer` to the helper's `ask` with that number. |
+
+### helper → ouid
+
+| `t` | fields | meaning |
+|---|---|---|
+| `started` | `version`, `capabilities`, `modeMidTurn` | The driver is up: the CLI's version and the session's `ChatCapabilities`. |
+| `failed` | `message`, `login?` | The driver did not start. `login` is the command that signs in, when the CLI says it is logged out. |
+| `sink` | `method`, `args` | A `DriverSink` call, as the driver made it: `node`, `append`, `remove`, `read`, `session`, `history`, `reset`, `log`, `relaunch`. |
+| `ask` | `ask`, `request` | `DriverSink.ask`: a request waiting on a person, numbered so `answer` can resolve it. |
+| `result` | `id`, `error?` | How a `call` ended. |
+
+ouid treats sink calls exactly as it treats the ACP driver's: it numbers and stores the events,
+pushes them as `chat:event`, and does everything a chat's status changes set off.
+
+## What stays on the helper's side
+
+- Spawning the `claude` process. The SDK writes stream-json to its stdin and reads its stdout, so
+  the helper spawns it with `env` above (plus what the SDK adds) rather than asking ouid to.
+  Sandbox launching therefore does not apply to Claude chats yet, and the test-run guard
+  `refuseRealAgentInTests` is the driver's own (`src/agents/process.ts`).
+- Recorded replay: with `OUIJIT_E2E_CHAT` set, the helper replays the recordings through
+  `src/chat/cassette.ts`'s `replayingSpawn` in place of every spawn, in spawn order across all its
+  chats, and puts a stub `claude` that prints the recorded version first on its `PATH`, with
+  `CLAUDE_CONFIG_DIR` in a temporary folder, as `src/chat/e2eAgent.ts` does.
+- What the SDK reads of Claude's own files: settings, `~/.claude/projects` transcripts for history.
+
+## Not across yet
+
+The driver calls ouid does not make yet: `setEffort`, `rewind`, `compact`, `clear`,
+`stopBackground`, `backgroundOutput`, `mcp.*` and `probe` on its own. Each would be one more
+`call` method; the helper already forwards any method the session has.
