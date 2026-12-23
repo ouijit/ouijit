@@ -83,7 +83,11 @@ export function registerChatHandlers(mainWindow: BrowserWindow): void {
   });
   typedHandle('chat:stopBackground', (id, taskId) => chatHost.stopBackground(id, taskId));
   typedHandle('chat:backgroundOutput', (id, taskId) => chatHost.backgroundOutput(id, taskId));
-  typedHandle('chat:fork', (id) => chatHost.fork(id));
+  typedHandle('chat:fork', async (id) => {
+    const info = chatHost.snapshot(id)?.info;
+    await requireTask(info?.projectPath, info?.taskId);
+    return chatHost.fork(id);
+  });
   typedHandle('chat:stop', (id) => chatHost.stop(id));
   typedHandle('chat:unfollow', (subject) => unfollow(subject));
   typedHandle('chat:trash', (id) => chatHost.trashProjectChat(id));

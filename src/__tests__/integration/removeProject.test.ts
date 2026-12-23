@@ -15,7 +15,7 @@ import { setWorktreesRoot } from '../../paths';
 import { getShellIntegrationDir, installShellIntegration } from '../../shellIntegration';
 import { getProjectList } from '../../projectList';
 import { startTask } from '../../worktree';
-import { _resetCacheForTesting, addProject, createTask, getChatRepo } from '../../db';
+import { _resetCacheForTesting, addProject, createTask, getChatRepo, markTaskTrashed } from '../../db';
 import { loadCassettes, replayingSpawn } from './chat/cassette';
 
 const CASSETTE = 'home-chat-claude';
@@ -153,6 +153,10 @@ describe('a project taken out of Ouijit', () => {
     expect(chatHost.cardChats(alpha.repo)).toEqual([]);
     expect(chatHost.latestForTask(alpha.repo, 1)).toBeNull();
     expect(chatHost.openerOf('pty-new', alpha.repo, 1)).toBeNull();
+
+    // A trashed task's chat card is still on screen, and forking it would open one more.
+    markTaskTrashed(beta.repo, 1, null);
+    await expect(ipc('chat:fork', follower)).rejects.toThrow('Task 1 no longer exists');
 
     const elsewhere = path.join(tmpDir, 'elsewhere');
     expect(await ipc('projects:apply-folder-change', elsewhere, 'forget')).toEqual({
