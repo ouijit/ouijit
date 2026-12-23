@@ -3,6 +3,8 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
+import { connectSocket } from '../../../ouid/wire';
+import { getOuidDir, getOuidSocketPath, setUserDataPath } from '../../../paths';
 import { output, shutDown, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
 
 const root = tmpDir('ouijit-ouid-service-');
@@ -91,14 +93,54 @@ describe('ouid', () => {
 
   test('one ouid serves a user data however many start at once, and a terminal for a machine it does not know is refused', async () => {
     const shared = path.join(root, 'shared');
-    const started = await Promise.all([startOuid(shared), startOuid(shared), startOuid(shared)]);
+    setUserDataPath(shared);
+    const claimed: string[] = [];
+    const watcher = fs.watch(getOuidDir(), (_event, name) => {
+      if (name !== 'serving.pid') return;
+      try {
+        claimed.push(fs.readFileSync(path.join(getOuidDir(), name), 'utf8'));
+      } catch {
+        // Gone again: a stale claim removed, or a server stopping.
+      }
+    });
+    const started = await Promise.all(Array.from({ length: 8 }, () => startOuid(shared)));
     await new Promise((resolve) => setTimeout(resolve, 2000));
+    watcher.close();
     expect(started.filter((o) => o.child.exitCode === null)).toHaveLength(1);
+    expect(claimed).not.toHaveLength(0);
+    expect(claimed.every((pid) => /^\d+$/.test(pid))).toBe(true);
     const serving = started.find((o) => o.child.exitCode === null)!;
     expect(
       await serving.connection.invoke('pty:spawn', [{ cwd: 'ssh://nowhere/home/me', cols: 80, rows: 24 }]),
     ).toMatchObject({ success: false, error: expect.stringContaining('Not connected') });
     await shutDown(serving);
     for (const o of started) o.connection.close();
+  }, 60_000);
+
+  test('every client hears a terminal end, and a kill reads as one', async () => {
+    const own = await startOuid(path.join(root, 'ends'));
+    const other = await connectSocket(getOuidSocketPath(), { timeoutMs: 2000 });
+    const exits = new Map<string, unknown[]>();
+    other.onPush((channel, args) => channel.startsWith('pty:exit:') && exits.set(channel.slice(9), args));
+    const spawn = async () =>
+      ((await own.connection.invoke('pty:spawn', [{ cwd: root, cols: 80, rows: 24 }])) as { ptyId: string }).ptyId;
+    const heard = async (ptyId: string) => {
+      const deadline = Date.now() + 10_000;
+      while (!exits.has(ptyId) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+      return exits.get(ptyId);
+    };
+
+    try {
+      const exiting = await spawn();
+      own.connection.send('pty:write', [exiting, 'exit 3\r']);
+      expect(await heard(exiting)).toEqual([3]);
+
+      const killed = await spawn();
+      own.connection.send('pty:kill', [killed]);
+      expect(await heard(killed)).toEqual([129, { killed: true }]);
+    } finally {
+      other.close();
+      await shutDown(own);
+    }
   }, 60_000);
 });

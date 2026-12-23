@@ -528,7 +528,7 @@ export interface PtyAPI {
   kill(ptyId: PtyId): void;
   setLabel(ptyId: PtyId, label: string): void;
   onData(ptyId: PtyId, callback: (data: string) => void): () => void;
-  onExit(ptyId: PtyId, callback: (exitCode: number) => void): () => void;
+  onExit(ptyId: PtyId, callback: (exitCode: number, killed: boolean) => void): () => void;
   getActiveSessions(): Promise<ActiveSession[]>;
   reconnect(ptyId: PtyId): Promise<PtyReconnectResult>;
   /** ouid started this terminal again after losing it; its card redraws. */

@@ -37,7 +37,7 @@ export interface AskRunChild {
   panelId?: string;
   /** Null once it has ended outside a tab. */
   runner: RegisteredTerminal | null;
-  panel?: { onData(data: string): void; onExit(exitCode: number): void };
+  panel?: { onData(data: string): void; onExit(exitCode: number, killed: boolean): void };
 }
 
 export interface RegisteredTerminal {

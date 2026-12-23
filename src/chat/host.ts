@@ -38,7 +38,15 @@ import {
 } from './model';
 import { chatLog, settled, HostedSession, type ChatListener } from './hostedSession';
 import { launch, runUnsandboxed, spawnAgent, stopLaunchWatch } from './sessionLaunch';
-import { deliverPrompt, holdCommand, holdForLaunch, holdForNextTurn, type PromptInput } from './promptDelivery';
+import {
+  deliverPrompt,
+  endTurn,
+  holdCommand,
+  holdForLaunch,
+  holdForNextTurn,
+  holdQueues,
+  type PromptInput,
+} from './promptDelivery';
 import * as commands from './conversationCommands';
 
 export type { ChatListener } from './hostedSession';
@@ -90,6 +98,14 @@ export class ChatHost {
 
   list(): ChatSessionInfo[] {
     return [...this.sessions.values()].map((session) => session.info);
+  }
+
+  /** What was queued while a restart was coming, sent now that it is not. */
+  sendHeldQueues(): void {
+    holdQueues(false);
+    for (const session of this.sessions.values()) {
+      if (session.driver && session.info.status === 'idle' && session.queued.length > 0) void endTurn(session);
+    }
   }
 
   /** Every running card's chat, and these cards' stored ones, without their transcripts. */
