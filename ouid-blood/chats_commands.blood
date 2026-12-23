@@ -16,6 +16,9 @@ pub fn set_effort(mut st: ouid.State, id: str, effort: str, to: Answer) needs { 
         codex_set_effort(mut st, mut s, effort)
         emit_patch(mut st, mut s, object([("effort", ouid.text(effort))]))
         reply(mut st, to, std.json.Value.Null)
+    } else if s.driver == "pi" {
+        emit_patch(mut st, mut s, object([("effort", ouid.text(effort))]))
+        pi_set_effort(mut st, mut s, effort, to)
     } else {
         refuse(mut st, to, 500, "This agent has no reasoning effort setting")
     }

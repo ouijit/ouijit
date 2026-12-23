@@ -283,7 +283,7 @@ priv fn file_changes(changes: std.json.Value) -> Vec<std.json.Value> {
     out
 }
 
-priv fn tool_node(item: std.json.Value, tool: str, name: str, title: str, input: std.json.Value, output: str, status: str) -> std.json.Value needs { ouid.Os } {
+priv fn codex_tool_node(item: std.json.Value, tool: str, name: str, title: str, input: std.json.Value, output: str, status: str) -> std.json.Value needs { ouid.Os } {
     object([
         ("id", ouid.text(node_id(str_of(item, "id")))),
         ("kind", ouid.text("tool_call")),
@@ -330,7 +330,7 @@ priv fn codex_item_node(item: std.json.Value, running: bool) -> Option<std.json.
     }
     if kind == "commandExecution" {
         let command = str_of(item, "command")
-        let n = tool_node(item, "command", "shell", command, object([("command", ouid.field(item, "command")), ("cwd", ouid.field(item, "cwd"))]), str_of(item, "aggregatedOutput"), item_status(status))
+        let n = codex_tool_node(item, "command", "shell", command, object([("command", ouid.field(item, "command")), ("cwd", ouid.field(item, "cwd"))]), str_of(item, "aggregatedOutput"), item_status(status))
         n = set(n, "command", ouid.text(command))
         if ouid.field_str(item, "cwd") is .Some(c) { n = set(n, "cwd", ouid.text(c)) }
         if ouid.field(item, "exitCode").as_i64() is .Some(code) { n = set(n, "exitCode", ouid.int(code)) }
@@ -339,7 +339,7 @@ priv fn codex_item_node(item: std.json.Value, running: bool) -> Option<std.json.
     if kind == "fileChange" {
         let files = file_changes(ouid.field(item, "changes"))
         let title = if files.len() == 1 { "Edit ${str_of(files[0], "path")}" } else { "Edit ${files.len()} files" }
-        let n = tool_node(item, "edit", "apply_patch", title, ouid.field(item, "changes"), "", item_status(status))
+        let n = codex_tool_node(item, "edit", "apply_patch", title, ouid.field(item, "changes"), "", item_status(status))
         return .Some(set(n, "files", ouid.list(move files)))
     }
     if kind == "mcpToolCall" {
@@ -347,20 +347,20 @@ priv fn codex_item_node(item: std.json.Value, running: bool) -> Option<std.json.
         let tool = str_of(item, "tool")
         let result = ouid.field(item, "result")
         let output = if !result.is_null() { result.encode() } else { json_text(ouid.field(item, "error")) }
-        return .Some(tool_node(item, "mcp", "$server.$tool", "$server: $tool", ouid.field(item, "arguments"), output, item_status(status)))
+        return .Some(codex_tool_node(item, "mcp", "$server.$tool", "$server: $tool", ouid.field(item, "arguments"), output, item_status(status)))
     }
     if kind == "dynamicToolCall" {
-        return .Some(tool_node(item, "other", ouid.field_str(item, "tool") ?? "tool", ouid.field_str(item, "tool") ?? "Tool", ouid.field(item, "arguments"), "", item_status(status)))
+        return .Some(codex_tool_node(item, "other", ouid.field_str(item, "tool") ?? "tool", ouid.field_str(item, "tool") ?? "Tool", ouid.field(item, "arguments"), "", item_status(status)))
     }
     if kind == "collabAgentToolCall" || kind == "subAgentActivity" {
         let title = ouid.field_str(item, "prompt") ?? (ouid.field_str(item, "description") ?? (ouid.field_str(item, "tool") ?? "Subagent"))
-        return .Some(tool_node(item, "subagent", kind, title, item, "", item_status(status)))
+        return .Some(codex_tool_node(item, "subagent", kind, title, item, "", item_status(status)))
     }
     if kind == "webSearch" {
-        return .Some(tool_node(item, "fetch", "web_search", "Search: ${str_of(item, "query")}", object([("query", ouid.field(item, "query"))]), "", "completed"))
+        return .Some(codex_tool_node(item, "fetch", "web_search", "Search: ${str_of(item, "query")}", object([("query", ouid.field(item, "query"))]), "", "completed"))
     }
     if kind == "imageView" {
-        return .Some(tool_node(item, "read", "view_image", "View ${ouid.field_str(item, "path") ?? "image"}", object([("path", ouid.field(item, "path"))]), "", "completed"))
+        return .Some(codex_tool_node(item, "read", "view_image", "View ${ouid.field_str(item, "path") ?? "image"}", object([("path", ouid.field(item, "path"))]), "", "completed"))
     }
     if kind == "contextCompaction" {
         return .Some(set(base_node(id, "compaction"), "trigger", ouid.text("auto")))
@@ -743,8 +743,6 @@ pub fn codex_timer(mut st: ouid.State, mut s: Session, name: str) needs { ouid.O
 
 // ── A title from a one-shot ─────────────────────────────────────────
 
-priv const TITLE_TIMEOUT_MS: u64 = 30000
-priv const MAX_TITLE: u64 = 60
 
 /// A short title for a chat that opens with `message`, from `codex exec` in the chat's own
 /// sandbox and without its Ouijit token; it replaces `placeholder` unless the chat was renamed.
