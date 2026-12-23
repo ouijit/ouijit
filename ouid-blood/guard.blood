@@ -1,0 +1,16 @@
+namespace ouid
+
+/// A development build carries `dev-temp-home-only` beside it (scripts/build-ouid-blood.sh writes
+/// it) and refuses to run with a HOME outside the temp folders, so no test or manual run can touch
+/// the real user's ~/.ouijit or ~/.config/Ouijit. A packaged build has no marker.
+pub fn refuses_real_home() -> bool needs { Os } {
+    let exe = std.os.self_path() ?? ""
+    let dir = std.path.parent(exe) ?? ""
+    if dir == "" || !(std.sys.Fs.exists(std.path.join(dir, "dev-temp-home-only")) ?? false) { return false }
+    let home = std.sys.Env.var("HOME") ?? ""
+    let temp = ["/private/var/folders/", "/var/folders/", "/private/tmp/", "/tmp/"]
+    for prefix in temp {
+        if home.starts_with(prefix) { return false }
+    }
+    true
+}

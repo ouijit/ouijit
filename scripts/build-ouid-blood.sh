@@ -7,3 +7,4 @@ store=${OUID_BLOOD_STORE:-/tmp/t697/store-$(basename "$repo")}
 mkdir -p "$repo/dist-ouid-blood"
 cd "$repo/ouid-blood"
 blood --db "$store" build -o "$repo/dist-ouid-blood/ouid"
+touch "$repo/dist-ouid-blood/dev-temp-home-only"
