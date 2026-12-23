@@ -13,7 +13,7 @@ pub struct Session {
 
 /// The terminals and chats slices keep the sessions; this is the one place that asks them.
 pub fn session(st: ouid.State, id: str) -> Option<Session> {
-    .None
+    ouid.sessions.find(st, id).map { move s => Session { project_path: s.project_path.clone(), worktree_path: s.worktree_path.clone(), task_id: s.task_id, sandbox: s.sandbox.clone(), parent: s.parent.clone() } }
 }
 
 pub fn live(st: ouid.State, id: str) -> bool {
@@ -104,5 +104,5 @@ priv fn allows(st: ouid.State, req: ouid.Request, who: Caller, rule: Rule) -> bo
 
 /// A session as `GET /api/terminals` lists it, which the terminals slice describes.
 pub fn describe_session(st: ouid.State, id: str) -> Option<std.json.Value> {
-    .None
+    ouid.sessions.find(st, id).map { move s => ouid.sessions.describe(s) }
 }

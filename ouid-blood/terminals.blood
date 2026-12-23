@@ -136,31 +136,45 @@ pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid
 }
 
 pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    if !allowed(st, req) {
+        return ouid.http_error(403, "Forbidden")
+    }
     if req.route == "terminals" {
-        let out: Vec<std.json.Value> = []
-        for p in st.terminals.ptys.values_view() {
-            if !p.record.is_runner() {
-                out.push(describe(p))
-            }
-        }
-        return ouid.data(ouid.list(out))
+        return ouid.data(ouid.list(ouid.sessions.listed(st)))
     }
     if req.route == "terminals/:ptyId" {
         let id = req.param("ptyId")
-        return match st.terminals.ptys.get_view(id.clone()) {
-            .Some(p) if !p.record.is_runner() => ouid.data(describe(p)),
+        return match ouid.sessions.find(st, id) {
+            .Some(found) if !found.runner => ouid.data(ouid.sessions.describe(found)),
             _ => ouid.http_error(404, "PTY $id not found or inactive"),
         }
     }
     if req.route == "tasks/:number/sessions" {
         let .Some(project) = req.query_value("project") else { return ouid.http_error(400, "Missing project") }
-        let number = try { std.num.parse_i64(req.param("number"))? } catch {
+        let number = try { std.num.parse_u64(req.param("number"))? } catch {
             std.Overflow { .. } => return ouid.http_error(400, "Task number must be a number"),
             std.Malformed { .. } => return ouid.http_error(400, "Task number must be a number"),
         }
-        return ouid.data(ouid.tasks.task_sessions(st, project, number))
+        return ouid.data(ouid.list(ouid.sessions.on_task(st, project, number)))
     }
     ouid.http_error(404, "No route for ${req.method} ${req.path}")
+}
+
+/// What a sandboxed token may list: the sessions in its own project, and those on its own task.
+priv fn allowed(st: ouid.State, req: ouid.Request) -> bool needs { ouid.Os } {
+    let who = ouid.tasks.caller_of(st, req.auth)
+    if who.host_scope {
+        return true
+    }
+    if req.route == "terminals/:ptyId" {
+        let own = ouid.sessions.find(st, who.session)
+        let theirs = ouid.sessions.find(st, req.param("ptyId"))
+        return own is .Some(o) && theirs is .Some(t) && o.project_path == t.project_path
+    }
+    if req.route == "tasks/:number/sessions" {
+        return ouid.tasks.allows(st, req, who, ouid.tasks.rule("read", "task"))
+    }
+    false
 }
 
 pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
@@ -502,6 +516,7 @@ priv fn save_screen_now(mut st: ouid.State, id: str) needs { ouid.Os } {
 /// Hands the holder's socket over to `closing`, where it is talked to until the holder ends.
 priv fn let_go(mut st: ouid.State, p: Pty) needs { ouid.Os } {
     ouid.follows.terminal_gone(mut st, p.record.pty_id)
+    ouid.window.drop_asks_from(mut st, p.record.pty_id)
     st.terminals.links.remove(p.link.clone())
     st.terminals.closing.insert(p.link.clone(), Closing { fd: p.fd, inbox: std.bytes.Bytes.new() })
     st.cancel_timer("terminals", "screen:${p.record.pty_id}")
@@ -582,6 +597,7 @@ pub fn end_all(mut st: ouid.State) needs { ouid.Os } {
         let _ = write_all(p.fd, frame_bytes(RELEASE, []))
         st.terminals.links.remove(p.link.clone())
         ouid.follows.terminal_gone(mut st, id)
+        ouid.window.drop_asks_from(mut st, id)
         forget_terminal(st, id)
         st.push("pty:exit:$id", [ouid.number(137), ouid.object1("killed", ouid.flag(true))])
     }
@@ -695,53 +711,35 @@ priv fn reconnect(st: ouid.State, id: str) -> std.json.Value {
     o.finish()
 }
 
-/// A session as the API lists it.
-pub fn describe(p: Pty) -> std.json.Value {
-    let r = p.record
-    let o = std.json.object()
-    o.push("sessionId", ouid.text(r.pty_id))
-    o.push("kind", ouid.text("terminal"))
-    o.push("label", ouid.text(r.label))
-    o.push("projectPath", ouid.text(r.project_path()))
-    o.push("taskNumber", ouid.field(r.options, "taskId"))
-    o.push("worktreePath", ouid.field(r.options, "worktreePath"))
-    let provider = ouid.field_str(r.sandbox, "provider") ?? "none"
-    o.push("sandbox", ouid.text(if provider == "none" { "host" } else { provider }))
-    o.push("agentStatus", std.json.Value.Null)
-    o.finish()
+pub fn session_of(st: ouid.State, id: str) -> Option<ouid.sessions.Session> {
+    let .Some(p) = st.terminals.ptys.get_view(id.clone()) else { return .None }
+    .Some(session(p))
 }
 
-/// The non-runner terminals on a task, as the API lists them.
-pub fn task_sessions(st: ouid.State, project: str, number: i64) -> Vec<std.json.Value> {
-    let out: Vec<std.json.Value> = []
+pub fn sessions(st: ouid.State) -> Vec<ouid.sessions.Session> {
+    let out: Vec<ouid.sessions.Session> = []
     for p in st.terminals.ptys.values_view() {
-        if !p.record.is_runner() && p.record.project_path() == project && p.record.task_id() == .Some(number.to_u64()) {
-            out.push(describe(p))
-        }
+        out.push(session(p))
     }
     out
 }
 
-/// A live terminal's place, for the API's sandbox rules; a runner speaks for the terminal it runs on.
-pub fn session(st: ouid.State, id: str) -> Option<ouid.tasks.Session> {
-    let .Some(p) = st.terminals.ptys.get_view(id.clone()) else { return .None }
+priv fn session(p: Pty) -> ouid.sessions.Session {
     let r = p.record
-    let project = r.project_path()
-    let sandbox: Option<ouid.tasks.Sandbox> = match ouid.field_str(r.sandbox, "provider") {
-        .Some(provider) if provider != "none" => .Some(ouid.tasks.Sandbox { provider, settings: ouid.field_str(r.sandbox, "settings") ?? project.clone() }),
-        _ => .None,
+    let runner = r.is_runner()
+    ouid.sessions.Session {
+        id: r.pty_id.clone(),
+        kind: "terminal",
+        project_path: r.project_path(),
+        worktree_path: r.option_str("worktreePath") ?? "",
+        task_id: r.task_id(),
+        sandbox: r.sandbox.clone(),
+        parent: if runner { r.option_str("parentPtyId") ?? "" } else { "" },
+        runner,
+        label: r.label.clone(),
+        command: r.command.clone(),
+        agent_status: std.json.Value.Null,
     }
-    let caller = match ouid.field_str(r.options, "parentPtyId") {
-        .Some(parent) if r.is_runner() => parent,
-        _ => id.clone(),
-    }
-    .Some(ouid.tasks.Session {
-        project_path: project.clone(),
-        task_id: r.task_id().map { move n => n.to_i64() },
-        worktree_path: r.option_str("worktreePath"),
-        sandbox,
-        caller_terminal: caller,
-    })
 }
 
 // ── Recovery ─────────────────────────────────────────────────────────
