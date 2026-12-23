@@ -15,7 +15,9 @@ var (
 
 // OnEnded hears a chat's agent end, with the messages from other sessions it
 // had not read: read as it ends, since the session goes right after.
-func OnEnded(fn func(id string, info agent.Info, unread []Unsent)) { endedHooks = append(endedHooks, fn) }
+func OnEnded(fn func(id string, info agent.Info, unread []Unsent)) {
+	endedHooks = append(endedHooks, fn)
+}
 
 // OnTyped hears a message the user typed into a chat.
 func OnTyped(fn func(id, text string)) { typedHooks = append(typedHooks, fn) }

@@ -260,4 +260,3 @@ func describeAnswer(snap *chats.Snapshot, requestID string, answer agent.Answer)
 	}
 	return answer.Kind
 }
-
