@@ -59,9 +59,9 @@ pub fn spawn(argv: Vec<str>, cwd: str, env: Vec<str>) -> Spawned needs { Os } fa
     let unmasked = std.sys.SigSet { words: [0; 16] }
     std.sys.ProcSys.attrs_sigmask(mut attrs, mut unmasked)
     let pid = std.sys.SpawnPid { value: 0 }
+    // posix_spawnp answers its error rather than setting errno, so a failure is a non-zero result.
     let started = try {
         std.sys.ProcSys.spawn_attrs(mut pid, program, .Some(actions), .Some(attrs), argv, env)?
-        0
     } catch {
         std.os.Errno { code } => code,
     }
@@ -177,6 +177,20 @@ pub fn run(argv: Vec<str>, cwd: str, env: Option<Vec<str>>, input: str) -> RunRe
         _ => -1,
     }
     RunResult { code, stdout: output.stdout, stderr: output.stderr }
+}
+
+test "a program that is not there fails to spawn rather than starting as pid 0" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, Posix, ouid.db.Sqlite } {
+        let failed = try {
+            let _ = spawn(["/nonexistent/program"], "/tmp", [])?
+            false
+        } catch {
+            std.sys.IoError { .. } => true,
+        }
+        assert failed
+        let r = run(["/bin/sh", "-c", "exit 0"], "/tmp", .None, "")?
+        assert r.code == 0
+    }
 }
 
 test "a spawned child's output arrives on its pipe and its exit is reaped" {
