@@ -597,7 +597,9 @@ pub fn prompt(mut st: ouid.State, id: str, input: std.json.Value, delivery: str,
 priv fn prompt_now(mut st: ouid.State, mut s: Session, input: std.json.Value, delivery: str, to: Answer) needs { ouid.Os } {
     let label = str_of(s.info, "label")
     if !truthy(input, "wake") && (label.len() == 0 || label == UNTITLED_CHAT) {
-        emit_patch(mut st, mut s, object([("label", ouid.text(title_from_message(str_of(input, "text"))))]))
+        let placeholder = title_from_message(str_of(input, "text"))
+        emit_patch(mut st, mut s, object([("label", ouid.text(placeholder))]))
+        if s.agent == "codex" { codex_title(mut st, mut s, str_of(input, "text"), placeholder) }
     }
     if s.driver.len() == 0 && (has(s.info, "agentLogin") || has(s.info, "sandboxRefused")) {
         let node = set(message_node(input), "held", ouid.flag(true))
