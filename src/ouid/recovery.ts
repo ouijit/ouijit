@@ -10,7 +10,7 @@ import { chatHost } from '../chat/host';
 import { settled } from '../chat/hostedSession';
 import { storedNodes, storedRow } from '../chat/sessionStore';
 import { isChatAgentId } from '../chat/model';
-import { describeSession, sessionSubject, wakeFollower } from '../chat/wake';
+import { describeSession, eventNote, sessionSubject, wakeFollower } from '../chat/wake';
 import { isHomeChat, resumeHomeChat } from '../chat/homeChat';
 import { deleteGlobalSetting, getGlobalSetting, getHook, getTaskByNumber } from '../db';
 import { generateId } from '../utils/ids';
@@ -339,7 +339,7 @@ async function resumeChats(chats: LiveChat[]): Promise<void> {
     await wakeFollower(
       null,
       `${who} was cut off mid-turn when Ouijit restarted. Its conversation is back, but the turn was not carried on; message it to continue.`,
-      { kind: 'event', text: `${info.label ?? 'A chat'} was interrupted by a restart` },
+      eventNote(info.label ?? 'A chat', 'was interrupted by a restart'),
       sessionSubject(id),
     );
   }

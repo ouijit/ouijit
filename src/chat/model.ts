@@ -85,6 +85,8 @@ export interface WakeNote {
   askId?: string;
   /** What it is news of, as followed: a task's key, an automation's, or a chat's id. */
   subject?: string;
+  /** The name `text` opens with, which a line showing the subject's icon leaves out. */
+  who?: string;
 }
 
 export interface WakeRequest {
