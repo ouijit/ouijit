@@ -127,7 +127,14 @@ pub fn holds_restart(st: ouid.State) -> bool {
 
 pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
     if channel == "pty:spawn" {
-        return .Done { value: spawn_from_client(mut st, ouid.arg(args, 0)) }
+        let options = ouid.arg(args, 0)
+        if provider_of(placement_of(st, options)) == "nono" {
+            let waiter = ouid.hooks.NonoWaiter { call: .Some(c.clone()), http: .None, session: "", payload: options.clone(), failure: .None }
+            if ouid.hooks.prepare_nono(mut st, "terminals", "nono-spawn:${generate_id("w")}", waiter) is .Waiting {
+                return .Later
+            }
+        }
+        return .Done { value: spawn_from_client(mut st, options) }
     }
     if channel == "pty:get-active-sessions" {
         return .Done { value: ouid.list(active_sessions(st)) }
@@ -212,7 +219,12 @@ priv fn allowed(st: ouid.State, req: ouid.Request) -> bool needs { ouid.Os } {
 }
 
 pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
-    if key.starts_with("screen:") {
+    if key.starts_with("nono-spawn:") {
+        if ouid.hooks.nono_resumed(mut st, "terminals", key) is .Some(w) && w.call is .Some(c) {
+            let value = if w.failure is .Some(m) { failure(m) } else { spawn_from_client(mut st, w.payload) }
+            st.answer(c, .Done { value })
+        }
+    } else if key.starts_with("screen:") {
         save_screen_now(mut st, key[7..].clone())
     } else if key.starts_with("forget:") {
         let id: str = key[7..].clone()

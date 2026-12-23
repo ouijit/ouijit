@@ -157,7 +157,7 @@ pub fn nono_launch(mut st: ouid.State, spec: SandboxSpec, project: str, cwd: str
         fail refuse(409, "nono is unavailable: $r")
     }
     let .Some(nono) = nono_path(st) else { fail refuse(409, "nono is not installed. Install it, then reopen the terminal.") }
-    ensure_union_profile(mut st, nono)?
+    ensure_union_profile(mut st)?
     let cache = sandbox_cache_dir(st, project)
     let git = git_grants(st, project, task_id)
     let profile = ouid.field_str(nono_profile(st, spec.settings), "path") ?? ""
@@ -249,15 +249,125 @@ priv fn hooks_guard_profile(checkout: str) -> str needs { ouid.Os } {
     name
 }
 
-/// Installs the agent packs Ouijit's profile extends, from the copies bundled under
-/// `share/nono/packages` with their lockfile entries, else by `nono pull`, then writes the
-/// profile. Once per ouid; a failure is tried again on the next spawn.
-priv fn ensure_union_profile(mut st: ouid.State, nono: str) needs { ouid.Os } fails { Refused } {
+/// Someone held until nono's agent packs are installed: an IPC call or API request, with what it
+/// asked, and why the packs did not come if they did not.
+pub struct NonoWaiter {
+    pub call: Option<ouid.Call>,
+    pub http: Option<ouid.HttpCall>,
+    pub session: str,
+    pub payload: std.json.Value,
+    pub failure: Option<str>,
+}
+
+@derive(Copy, Eq)
+pub enum NonoPrep {
+    Ready,
+    Waiting,
+}
+
+/// Gets nono's agent packs in place before a nono launch. The bundled ones are copied at once;
+/// one that has to be pulled from nono's registry is pulled by a child, so nothing but the
+/// launches that need it waits on the network. Those are kept here, and `owner`'s timer `key`
+/// fires once the pulls end, for it to take its waiter back with `nono_resumed`.
+pub fn prepare_nono(mut st: ouid.State, owner: str, key: str, waiter: NonoWaiter) -> NonoPrep needs { ouid.Os } {
+    if st.hooks.union_profile_ready || sandbox_unavailable_reason().is_some() {
+        return .Ready
+    }
+    let .Some(nono) = nono_path(st) else { return .Ready }
+    if st.hooks.pulls.is_empty() {
+        let to_pull = install_bundled_packs(st)
+        if to_pull.is_empty() {
+            write_union_profile(mut st)
+            return .Ready
+        }
+        st.hooks.pulls = to_pull
+        if !start_pull(mut st, nono) {
+            return .Ready
+        }
+    }
+    st.hooks.nono_waiters.insert("$owner\t$key", waiter.clone())
+    .Waiting
+}
+
+pub fn nono_resumed(mut st: ouid.State, owner: str, key: str) -> Option<NonoWaiter> {
+    st.hooks.nono_waiters.remove("$owner\t$key")
+}
+
+/// False when the child could not start; the launch then fails as a pull would.
+priv fn start_pull(mut st: ouid.State, nono: str) -> bool needs { ouid.Os } {
+    st.hooks.pull_output = ""
+    let pack = st.hooks.pulls[0].clone()
+    let started = try {
+        let _ = st.start_child("hooks", "nono-pull", [nono.clone(), "pull", pack.clone()], "/", user_env(st))?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if !started {
+        pulls_failed(mut st, "Could not install the nono agent profile '$pack' (needed for sandboxing): nono could not be started")
+    }
+    started
+}
+
+pub fn pull_child(mut st: ouid.State, event: ouid.ChildEvent) needs { ouid.Os } {
+    match event {
+        .Output { bytes, .. } => st.hooks.pull_output.push(std.text.from_utf8_lossy(bytes.view_of())),
+        .Exited { code, .. } => {
+            let pack = st.hooks.pulls.remove(0) ?? ""
+            if code != 0 {
+                pulls_failed(mut st, "Could not install the nono agent profile '$pack' (needed for sandboxing): ${st.hooks.pull_output.trim()}")
+                return
+            }
+            if !st.hooks.pulls.is_empty() {
+                if nono_path(st) is .Some(nono) { let _ = start_pull(mut st, nono) }
+                return
+            }
+            write_union_profile(mut st)
+            wake_nono_waiters(mut st)
+        },
+    }
+}
+
+/// Every launch waiting on these pulls fails with why; the next one tries again.
+priv fn pulls_failed(mut st: ouid.State, message: str) needs { ouid.Os } {
+    st.hooks.pulls = []
+    st.warn("nono agent pack not installed", ouid.object1("error", ouid.text(message)))
+    let keys: Vec<str> = []
+    for k in st.hooks.nono_waiters.keys_view() {
+        keys.push(k.clone())
+    }
+    for k in keys {
+        if st.hooks.nono_waiters.remove(k.clone()) is .Some(w) {
+            w.failure = .Some(message.clone())
+            st.hooks.nono_waiters.insert(k.clone(), w)
+        }
+    }
+    wake_nono_waiters(mut st)
+}
+
+priv fn wake_nono_waiters(mut st: ouid.State) needs { ouid.Os } {
+    let keys: Vec<str> = []
+    for k in st.hooks.nono_waiters.keys_view() {
+        keys.push(k.clone())
+    }
+    for k in keys {
+        let at = k.find("\t") ?? 0
+        st.after(0, k[..at].clone(), k[at + 1..].clone())
+    }
+}
+
+/// For a launch that did not wait: one needing a pull is refused rather than holding the server.
+priv fn ensure_union_profile(mut st: ouid.State) needs { ouid.Os } fails { Refused } {
     if st.hooks.union_profile_ready {
         return
     }
-    let root = std.path.parent(nono_profiles_dir()) ?? ""
-    ensure_packs(st, nono, root)?
+    if !st.hooks.pulls.is_empty() || !install_bundled_packs(st).is_empty() {
+        fail refuse(409, "nono's agent profiles are still being installed. Reopen the terminal in a moment.")
+    }
+    write_union_profile(mut st)
+}
+
+priv fn write_union_profile(mut st: ouid.State) needs { ouid.Os } {
     let file = std.path.join(nono_profiles_dir(), "$OUIJIT_PROFILE_NAME.json")
     if (std.sys.Fs.read_text(file) ?? "") != UNION_PROFILE {
         std.sys.Fs.make_dir_all(nono_profiles_dir()) ?? ()
@@ -266,10 +376,11 @@ priv fn ensure_union_profile(mut st: ouid.State, nono: str) needs { ouid.Os } fa
     st.hooks.union_profile_ready = true
 }
 
-/// nono refuses every run whose pack folder has no lockfile entry, and cannot parse a lockfile
-/// that is not an object with a numeric `lockfile_version`, which blocks `nono pull` too.
-priv fn ensure_packs(st: ouid.State, nono: str, root: str) needs { ouid.Os } fails { Refused } {
-    let packages_dir = std.path.join(root, "packages")
+/// Copies in the bundled packs, each with its lockfile entry, and answers those that have to be
+/// pulled. nono refuses every run whose pack folder has no lockfile entry, and cannot parse a
+/// lockfile that is not an object with a numeric `lockfile_version`, which blocks `nono pull` too.
+priv fn install_bundled_packs(st: ouid.State) -> Vec<str> needs { ouid.Os } {
+    let packages_dir = std.path.join(std.path.parent(nono_profiles_dir()) ?? "", "packages")
     let lockfile_path = std.path.join(packages_dir, "lockfile.json")
     let raw = std.sys.Fs.read_text(lockfile_path) ?? ""
     let parsed = std.json.Value.parse(raw) ?? std.json.Value.Null
@@ -283,7 +394,7 @@ priv fn ensure_packs(st: ouid.State, nono: str, root: str) needs { ouid.Os } fai
         }
     }
     if missing.len() == 0 {
-        return
+        return []
     }
     let bundled = bundled_packages(st)
     let vendored = if bundled is .Some(b) { std.json.Value.parse(std.sys.Fs.read_text(std.path.join(b, "lockfile.json")) ?? "") ?? std.json.Value.Null } else { std.json.Value.Null }
@@ -328,14 +439,7 @@ priv fn ensure_packs(st: ouid.State, nono: str, root: str) needs { ouid.Os } fai
         std.sys.write_text(tmp, "${std.json.format_pretty(encoded) ?? encoded}\n") ?? ()
         std.sys.Fs.rename(tmp, lockfile_path) ?? ()
     }
-    for pack in to_pull {
-        let pulled = try { ouid.run([nono.clone(), "pull", pack.clone()], "/", .Some(user_env(st)), "")? } catch {
-            std.sys.IoError { .. } => ouid.RunResult { code: -1, stdout: "", stderr: "nono could not be started" },
-        }
-        if pulled.code != 0 {
-            fail refuse(409, "Could not install the nono agent profile '$pack' (needed for sandboxing): ${pulled.stderr.trim()}")
-        }
-    }
+    to_pull
 }
 
 priv fn bundled_packages(st: ouid.State) -> Option<str> needs { ouid.Os } {
