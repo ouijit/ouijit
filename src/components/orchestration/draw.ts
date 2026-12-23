@@ -625,7 +625,13 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
   if (!p) return;
   const { colors: c, layout } = f;
   const tray = layout.trays.get(n.id);
-  const lastChild = n.kind === 'group' && n.children.length ? f.place.get(n.children[n.children.length - 1].id) : null;
+  const lastChild =
+    n.kind === 'group'
+      ? n.children.reduce<Point | null>((low, k) => {
+          const q = f.place.get(k.id);
+          return q && (!low || q.y > low.y) ? q : low;
+        }, null)
+      : null;
   const bottom = tray ? tray.height : lastChild ? lastChild.y - p.y : 0;
   if (!inView(f, p.y - 50, bottom + 70)) return;
   const r = radius(n);
@@ -654,6 +660,7 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
       ctx.roundRect(left - 5, y - 9, w + 10, 18, 5);
       ctx.fill();
     };
+    const wordsW = words.text ? Math.min(measure(ctx, words.text), limit) : 0;
     const ny = p.y - r - (words.text ? 27 : 11);
     patch(nameW, ny);
     ctx.font = font(f, 600, 13);
@@ -662,14 +669,13 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
     box = {
       x: left - 5,
       y: ny - 10,
-      w: Math.max(nameW, words.text ? Math.min(limit, 200) : 0) + 10,
+      w: Math.max(nameW, words.text ? wordsW + (busy ? 18 : 0) : 0) + 10,
       h: p.y - r - ny + 10,
     };
     if (words.text) {
       const wy = p.y - r - 10;
       ctx.font = font(f, 400, 13);
-      const ww = Math.min(measure(ctx, words.text), limit);
-      patch(ww + (busy ? 18 : 0), wy);
+      patch(wordsW + (busy ? 18 : 0), wy);
       if (busy) {
         shimmer(ctx, f, words.text, left + 18, wy, limit);
         thinking(ctx, f, left + 6, wy - 0.5);
@@ -725,7 +731,11 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
       ctx.fill();
       ctx.font = font(f, 600, 13);
     }
-    box = { x: left - 4, y: p.y - 18, w: Math.max(nameW + segW, second ? Math.min(room, 180) : 0) + 12, h: 36 };
+    const lead = busy && n.kind !== 'sub' ? 18 : 0;
+    ctx.font = font(f, 400, 13);
+    const secondW = second ? lead + Math.min(measure(ctx, second), busy ? Math.min(room - lead, 420) : room - lead) : 0;
+    ctx.font = font(f, 600, 13);
+    box = { x: left - 4, y: p.y - 18, w: Math.max(nameW + segW, secondW) + 12, h: 36 };
     const lineY = second ? p.y - 8 : p.y;
     ctx.fillStyle = n.working || n.needs ? c.text : c.text2;
     fillFaded(ctx, name, left, lineY);
@@ -751,7 +761,6 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
       ctx.fillText(ticks.total, x + 4.5, y + 0.5);
       ctx.globalAlpha = 1;
     }
-    const lead = busy && n.kind !== 'sub' ? 18 : 0;
     if (lead) thinking(ctx, f, left + 6, p.y + 8.5);
     ctx.font = font(f, 400, 13);
     if (busy) shimmer(ctx, f, second, left + lead, p.y + 9, Math.min(room - lead, 420));

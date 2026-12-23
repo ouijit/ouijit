@@ -1,0 +1,146 @@
+namespace ouid.github
+
+pub fn pr_subject_key(pr: i64) -> str {
+    "pr:$pr"
+}
+
+/// `{"groups":[…]}`, however it arrived, with everything unreadable dropped, as
+/// `parseLensGroups` in `src/lens/lens.ts` reads it. Empty means no lens.
+pub fn clean_lens_groups(raw: std.json.Value) -> Vec<std.json.Value> {
+    let clean: Vec<std.json.Value> = []
+    let .Some(groups) = raw.get_view("groups") else { return clean }
+    if !groups.is_array() { return clean }
+    for gi in 0..groups.len() {
+        let .Some(group) = groups.at_view(gi) else { continue }
+        let .Some(title) = ouid.field_str(group, "title") else { continue }
+        let .Some(slices) = group.get_view("slices") else { continue }
+        if !slices.is_array() { continue }
+        let kept: Vec<std.json.Value> = []
+        for si in 0..slices.len() {
+            let .Some(slice) = slices.at_view(si) else { continue }
+            let path = ouid.field_str(slice, "path") ?? ""
+            if path.len() == 0 { continue }
+            let o = std.json.object()
+            o.push("path", ouid.text(path))
+            let ranges = clean_ranges(ouid.field(slice, "ranges"))
+            if ranges.len() > 0 {
+                o.push("ranges", ouid.list(move ranges))
+            }
+            kept.push(o.finish())
+        }
+        if kept.len() == 0 { continue }
+        let g = std.json.object()
+        g.push("title", ouid.text(title))
+        if ouid.field_str(group, "summary") is .Some(summary) {
+            g.push("summary", ouid.text(summary))
+        }
+        g.push("slices", ouid.list(move kept))
+        clean.push(g.finish())
+    }
+    clean
+}
+
+priv fn clean_ranges(ranges: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if !ranges.is_array() { return out }
+    for i in 0..ranges.len() {
+        let .Some(r) = ranges.at_view(i) else { continue }
+        if !r.is_array() || r.len() != 2 { continue }
+        let a = r.at_view(0).map { move v => v.to_owned() } ?? std.json.Value.Null
+        let b = r.at_view(1).map { move v => v.to_owned() } ?? std.json.Value.Null
+        if !a.is_number() || !b.is_number() { continue }
+        let swap = (a.as_f64() ?? 0.0) > (b.as_f64() ?? 0.0)
+        out.push(if swap { ouid.list([b, a]) } else { ouid.list([a, b]) })
+    }
+    out
+}
+
+priv fn stored_groups(text: str) -> std.json.Value {
+    let parsed = std.json.Value.parse(text) ?? std.json.Value.Null
+    let groups = clean_lens_groups(parsed)
+    if groups.len() == 0 { std.json.Value.Null } else { ouid.list(move groups) }
+}
+
+/// The lens an agent is writing, named by the project's own list. A run only the process that
+/// started it can call live, and lens runs do not start in this one.
+priv fn running_lens(db: ouid.db.Db, project: str, row: ouid.db.diff_lenses.LensRow) -> std.json.Value needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let .Some(running) = row.running_lens_id.clone() else { return std.json.Value.Null }
+    let listed = ouid.db.settings.get(db, "lens:list:$project")? ?? "[]"
+    let lenses = std.json.Value.parse(listed) ?? std.json.Value.Null
+    for i in 0..lenses.len() {
+        let .Some(lens) = lenses.at_view(i) else { continue }
+        if ouid.field_str(lens, "id") != .Some(running.clone()) { continue }
+        let .Some(name) = ouid.field_str(lens, "name") else { continue }
+        if ouid.field_str(lens, "instruction").is_none() { continue }
+        let o = std.json.object()
+        o.push("lensId", ouid.text(running.clone()))
+        o.push("lensName", ouid.text(name))
+        o.push("since", match row.running_since {
+            .Some(s) => ouid.text(s),
+            .None => std.json.Value.Null,
+        })
+        o.push("live", ouid.flag(false))
+        return o.finish()
+    }
+    std.json.Value.Null
+}
+
+priv fn text_or_null(s: Option<str>) -> std.json.Value {
+    match s {
+        .Some(t) => ouid.text(t),
+        .None => std.json.Value.Null,
+    }
+}
+
+/// The stored lens for a pull request as `StoredLens`, `null` when none was written. One
+/// written against another head comes back named, with its groups dropped.
+pub fn read_lens(db: ouid.db.Db, project: str, pr: i64, head_sha: str) -> std.json.Value needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let .Some(row) = ouid.db.diff_lenses.get(db, project, pr_subject_key(pr))? else { return std.json.Value.Null }
+    let running = running_lens(db, project, row)?
+    let o = std.json.object()
+    match (row.groups, row.pin) {
+        (.Some(groups), .Some(pin)) => {
+            let stale = pin != head_sha
+            o.push("groups", if stale { std.json.Value.Null } else { stored_groups(groups) })
+            o.push("lensId", text_or_null(row.lens_id))
+            o.push("lensName", text_or_null(row.lens_name))
+            o.push("stale", ouid.flag(stale))
+            o.push("omitted", ouid.int(row.omitted))
+        },
+        _ => {
+            o.push("groups", std.json.Value.Null)
+            o.push("lensId", std.json.Value.Null)
+            o.push("lensName", std.json.Value.Null)
+            o.push("stale", ouid.flag(false))
+            o.push("omitted", ouid.int(0))
+        },
+    }
+    o.push("running", running)
+    o.finish()
+}
+
+pub fn lens_changed(project: str, pr: i64) -> std.json.Value {
+    let o = std.json.object()
+    o.push("projectPath", ouid.text(project))
+    o.push("subjectKey", ouid.text(pr_subject_key(pr)))
+    o.finish()
+}
+
+/// Groups posted over the CLI by an agent that read the diff itself.
+pub fn set_lens(db: ouid.db.Db, project: str, pr: i64, head_sha: str, body: std.json.Value) -> std.json.Value needs { ouid.db.Sqlite } fails { Refusal, ouid.db.DbError } {
+    let groups = clean_lens_groups(body)
+    if groups.len() == 0 {
+        fail refuse(400, "Expected {\"groups\":[{\"title\",\"slices\":[{\"path\",\"ranges\"}]}]}")
+    }
+    let value = ouid.list(move groups)
+    ouid.db.diff_lenses.save_posted(db, project, pr_subject_key(pr), head_sha, ouid.object1("groups", value.clone()).encode())?
+    let o = std.json.object()
+    o.push("success", ouid.flag(true))
+    o.push("groups", value)
+    o.finish()
+}
+
+pub fn clear_lens(db: ouid.db.Db, project: str, pr: i64) -> std.json.Value needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    ouid.db.diff_lenses.delete(db, project, pr_subject_key(pr))?
+    ouid.object1("success", ouid.flag(true))
+}

@@ -9,6 +9,7 @@ pub enum ConnKind {
 /// One client: bytes received and not yet read as a whole message, and bytes not yet written.
 pub struct Conn {
     pub kind: ConnKind,
+    pub owner: str,
     pub serial: u64,
     pub inbox: std.bytes.Bytes,
     pub outbox: std.bytes.Bytes,
@@ -144,6 +145,7 @@ pub struct State {
     pub child_fds: Map<i32, u64>,
     pub next_child: u64,
     pub fds_to_watch: Vec<i32>,
+    pub listeners: Map<i32, str>,
     pub tokens: Tokens,
     pub recent: Map<str, Recent>,
     pub channels: Map<str, str>,
@@ -183,6 +185,7 @@ pub fn State.new(paths: Paths, args: Args, log: Log, move db: ouid.db.Db) -> Sta
         child_fds: Map.new(),
         next_child: 1,
         fds_to_watch: [],
+        listeners: Map.new(),
         tokens: Tokens.new(),
         recent: Map.new(),
         channels: Map.new(),

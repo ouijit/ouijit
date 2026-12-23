@@ -1,0 +1,165 @@
+namespace ouid.github
+
+/// A route's refusal: the status and message today's router answers with. A socket caller gets
+/// the message alone.
+pub struct Refusal {
+    pub status: u16
+    pub message: str
+}
+
+pub fn refuse(status: u16, message: str) -> Refusal {
+    Refusal { status, message: message.clone() }
+}
+
+/// `parseInt(s, 10)` as JavaScript reads it: leading digits count, anything after them does not.
+pub fn parse_int_prefix(s: str) -> Option<i64> {
+    let t: str = s.trim().clone()
+    let at: u64 = 0
+    let negative = false
+    if t.len() > 0 && (t.byte(0) == '-' || t.byte(0) == '+') {
+        negative = t.byte(0) == '-'
+        at = 1
+    }
+    let n: i64 = 0
+    let digits: u64 = 0
+    while at < t.len() && t.byte(at) >= '0' && t.byte(at) <= '9' {
+        n = n * 10 + (t.byte(at) - '0').to_i64()
+        digits += 1
+        at += 1
+        if digits > 15 { break }
+    }
+    if digits == 0 { return .None }
+    .Some(if negative { 0 - n } else { n })
+}
+
+pub fn require_int(value: str, label: str) -> i64 fails { Refusal } {
+    let .Some(n) = parse_int_prefix(value) else { fail refuse(400, "$label must be an integer") }
+    n
+}
+
+pub fn new_uuid() -> str needs { ouid.Os } {
+    let b = std.sys.Random.bytes(16) ?? std.bytes.of_str("${std.sys.Clock.now()}0000000000000000")
+    b[6] = (b[6] & 15) | 64
+    b[8] = (b[8] & 63) | 128
+    let hex: str = ""
+    std.enc.push_hex_in(mut hex, b, 16, std.enc.Case.Lower)
+    "${hex[0..8]}-${hex[8..12]}-${hex[12..16]}-${hex[16..20]}-${hex[20..32]}"
+}
+
+priv fn opt_int(v: std.json.Value, key: str) -> Option<i64> {
+    match v.get_view(key) {
+        .Some(found) => found.as_i64(),
+        .None => .None,
+    }
+}
+
+/// A draft as clients see it (`ReviewDraft`). Given the head on screen, one written against
+/// another head is marked unplaceable; one with no head recorded predates that being kept.
+pub fn draft_json(row: ouid.db.review_drafts.DraftRow, head: Option<str>) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", ouid.text(row.id))
+    o.push("projectPath", ouid.text(row.project_path))
+    o.push("prNumber", ouid.int(row.pr_number))
+    o.push("path", ouid.text(row.path))
+    o.push("line", ouid.int(row.line))
+    o.push("side", ouid.text(row.side))
+    o.push("startLine", ouid.int(row.start_line ?? row.line))
+    if head is .Some(h) && row.head_sha is .Some(written) && written != h {
+        o.push("unplaceable", ouid.flag(true))
+    }
+    o.push("body", ouid.text(row.body))
+    o.push("createdAt", ouid.text(row.created_at))
+    o.push("origin", ouid.text(row.origin))
+    if row.reply_to_thread_id is .Some(t) && t.len() > 0 {
+        o.push("replyToThreadId", ouid.text(t))
+    }
+    if row.reply_to_comment_id is .Some(c) {
+        o.push("replyToCommentId", ouid.int(c))
+    }
+    o.finish()
+}
+
+pub fn list_drafts(db: ouid.db.Db, project: str, pr: i64, head: Option<str>) -> std.json.Value needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let out: Vec<std.json.Value> = []
+    for row in ouid.db.review_drafts.for_pr(db, project, pr)? {
+        out.push(draft_json(row, head))
+    }
+    ouid.list(move out)
+}
+
+/// `input` is a `SaveDraftInput`. The write is an upsert on an id unique across projects, so an
+/// id from another pull request would move that draft here: it is refused instead.
+pub fn save_draft(db: ouid.db.Db, project: str, pr: i64, input: std.json.Value, origin: str) -> std.json.Value needs { ouid.Os } fails { Refusal, ouid.db.DbError } {
+    let given = ouid.field_str(input, "id")
+    let existing: Option<ouid.db.review_drafts.DraftRow> = .None
+    if given is .Some(id) {
+        existing = ouid.db.review_drafts.get(db, id)?
+    }
+    if existing is .Some(e) && (e.project_path != project || e.pr_number != pr) {
+        fail refuse(500, "Draft ${given ?? ""} belongs to another pull request")
+    }
+    let line = opt_int(input, "line") ?? 0
+    let created_at: Option<str> = match existing {
+        .Some(e) => .Some(e.created_at.clone()),
+        .None => .None,
+    }
+    let row = ouid.db.review_drafts.save(db, ouid.db.review_drafts.NewDraft {
+        id: given ?? new_uuid()
+        project_path: project.clone()
+        pr_number: pr
+        path: ouid.field_str(input, "path") ?? ""
+        line
+        side: if ouid.field_str(input, "side") == .Some("LEFT") { "LEFT" } else { "RIGHT" }
+        start_line: .Some(opt_int(input, "startLine") ?? line)
+        snippet: ouid.field_str(input, "snippet")
+        head_sha: ouid.field_str(input, "headSha")
+        body: ouid.field_str(input, "body") ?? ""
+        reply_to_thread_id: ouid.field_str(input, "replyToThreadId")
+        reply_to_comment_id: opt_int(input, "replyToCommentId")
+        created_at
+        origin: origin.clone()
+    })?
+    let .Some(saved) = row else { fail refuse(500, "Draft was not saved") }
+    draft_json(saved, .None)
+}
+
+/// A draft is discarded only from the project, and the pull request when one is named, it is on.
+pub fn discard_draft(db: ouid.db.Db, project: str, id: str, pr: Option<i64>) -> bool needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let .Some(d) = ouid.db.review_drafts.get(db, id)? else { return false }
+    if d.project_path != project { return false }
+    if pr is .Some(n) && d.pr_number != n { return false }
+    ouid.db.review_drafts.delete(db, id)?
+    true
+}
+
+/// What a draft write over the API must carry: everything a comment anchors to, since a draft
+/// that lands on no line is one the review submit rejects later.
+pub fn draft_input(body: std.json.Value) -> std.json.Value fails { Refusal } {
+    let path = ouid.field_str(body, "path") ?? ""
+    if path.len() == 0 { fail refuse(400, "Missing path") }
+    let .Some(line_value) = body.get_view("line") else { fail refuse(400, "Missing line") }
+    if !line_value.is_number() { fail refuse(400, "Missing line") }
+    let text = ouid.field_str(body, "body") ?? ""
+    if text.trim().len() == 0 { fail refuse(400, "Missing body") }
+    let o = std.json.object()
+    o.push("path", ouid.text(path))
+    o.push("line", line_value.to_owned())
+    o.push("side", ouid.text(if ouid.field_str(body, "side") == .Some("LEFT") { "LEFT" } else { "RIGHT" }))
+    if body.get_view("startLine") is .Some(s) && s.is_number() {
+        o.push("startLine", s.to_owned())
+    }
+    o.push("body", ouid.text(text))
+    if ouid.field_str(body, "id") is .Some(id) {
+        o.push("id", ouid.text(id))
+    }
+    o.finish()
+}
+
+/// A sandbox edits and discards the drafts a sandbox wrote, never the user's.
+pub fn guard_sandbox_draft(db: ouid.db.Db, auth: ouid.Auth, id: str) needs { ouid.db.Sqlite } fails { Refusal, ouid.db.DbError } {
+    if auth.host { return }
+    let .Some(d) = ouid.db.review_drafts.get(db, id)? else { return }
+    if d.origin != "sandbox" {
+        fail refuse(403, "A sandboxed terminal cannot change the user's own drafts")
+    }
+}

@@ -60,14 +60,17 @@ pub fn serve(mut st: State, l: Listeners, mut poll: std.sys.Poller, signals: std
             let ev = ready[i]
             let token = ev.token.raw
             if token == SOCKET_TOKEN {
-                accept_all(mut st, mut poll, l.socket, .Wire)
+                accept_all(mut st, mut poll, l.socket, .Wire, "")
             } else if token == API_TOKEN {
-                accept_all(mut st, mut poll, l.api, .Http)
+                accept_all(mut st, mut poll, l.api, .Http, "")
             } else if token == SIGNAL_TOKEN {
                 on_signal(mut st, signals)
             } else {
                 let fd = (token - 1).to_i32()
-                if st.conns.contains(fd) {
+                if st.listeners.get_view(fd) is .Some(owner) {
+                    let o = owner.to_owned()
+                    accept_all(mut st, mut poll, fd, .Http, o)
+                } else if st.conns.contains(fd) {
                     on_client(mut st, mut poll, fd, ev.readable || ev.hangup || ev.error, ev.writable)
                 } else if st.child_fds.contains(fd) {
                     on_child_fd(mut st, mut poll, fd, ev.writable)
@@ -109,6 +112,10 @@ priv fn on_signal(mut st: State, signals: std.sys.SignalWatcher) needs { Os } {
 priv fn watch_new_fds(mut st: State, mut poll: std.sys.Poller) needs { Os } {
     let fds = std.mem.take(mut st.fds_to_watch)
     for fd in fds {
+        if st.listeners.contains(fd) {
+            watch(mut poll, fd, fd.to_u64() + 1, readable())
+            continue
+        }
         let .Some(id) = st.child_fds.get_view(fd).map { move v => v.to_owned() } else { continue }
         let .Some(c) = st.children.get_view(id) else { continue }
         if fd == c.stdin {
@@ -152,7 +159,7 @@ priv fn fire_timers(mut st: State) needs { Os } {
     }
 }
 
-priv fn accept_all(mut st: State, mut poll: std.sys.Poller, listener: i32, kind: ConnKind) needs { Os } {
+priv fn accept_all(mut st: State, mut poll: std.sys.Poller, listener: i32, kind: ConnKind, owner: str) needs { Os } {
     loop {
         let l = std.os.from_raw(listener)
         let next: Option<std.os.Fd> = if kind == .Wire {
@@ -172,6 +179,7 @@ priv fn accept_all(mut st: State, mut poll: std.sys.Poller, listener: i32, kind:
         st.next_serial += 1
         let c = Conn {
             kind,
+            owner: owner.clone(),
             serial,
             inbox: std.bytes.Bytes.with_capacity(4096),
             outbox: std.bytes.Bytes.new(),
@@ -287,6 +295,7 @@ priv fn on_client(mut st: State, mut poll: std.sys.Poller, fd: i32, readable_now
     let step = read_some(fd, mut c.inbox)
     let kind = c.kind
     let serial = c.serial
+    let owner = c.owner.clone()
     if step == .Ended {
         st.conns.insert(fd, move c)
         hang_up(mut st, mut poll, fd)
@@ -320,7 +329,11 @@ priv fn on_client(mut st: State, mut poll: std.sys.Poller, fd: i32, readable_now
                 close_after_flush(mut st, fd)
             },
             .Done { req, used } => {
-                on_request(mut st, HttpCall { fd, serial }, req)
+                if owner.len() > 0 {
+                    on_listener_request(mut st, HttpCall { fd, serial }, req, owner)
+                } else {
+                    on_request(mut st, HttpCall { fd, serial }, req)
+                }
             },
         }
     }
@@ -474,6 +487,13 @@ priv fn on_request(mut st: State, call: HttpCall, raw: RawRequest) needs { Os } 
     let owner = st.routes[i].owner.clone()
     let pattern = st.routes[i].pattern.clone()
     let req = build_request(call, raw, path, segments, body, auth, pattern, params)
+    deliver(mut st, owner, req)
+}
+
+/// A request on a slice's own listener goes to that slice whole: no token, no route.
+priv fn on_listener_request(mut st: State, call: HttpCall, raw: RawRequest, owner: str) needs { Os } {
+    let path = path_of(raw.target)
+    let req = build_request(call, raw, path, segments_of(path), std.json.Value.Str(raw.body.clone()), Auth { session: "", host: false }, "", Map.new())
     deliver(mut st, owner, req)
 }
 
