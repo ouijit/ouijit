@@ -65,9 +65,18 @@ priv fn points_here(root: str, id: str, here: str) -> bool needs { ouid.Os } {
 }
 
 priv fn valid_head(head: str) -> bool {
-    let line: str = head.trim().clone()
+    let line: str = if head.ends_with("\n") { head[0..head.len() - 1].clone() } else { head.clone() }
     if line.starts_with("ref: refs/heads/") {
-        return line.len() > 16 && !line.contains(" ")
+        if line.len() == 16 {
+            return false
+        }
+        for i in 16..line.len() {
+            let c = line.byte(i)
+            if c == 32 || (c >= 9 && c <= 13) {
+                return false
+            }
+        }
+        return true
     }
     if line.len() != 40 && line.len() != 64 {
         return false

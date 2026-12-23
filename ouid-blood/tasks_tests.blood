@@ -26,7 +26,7 @@ test "a task is started in a worktree of its own, trashed with its uncommitted w
 
         let todo = create_todo(st, project, .Some("Write docs"), .None)
         assert succeeded(todo) && number_of(todo) == 1
-        let started = begin_task(mut st, project, 1, .None)
+        let started = begin_task(mut st, project, 1, .None, "")
         assert succeeded(started)
         let worktree = ouid.field_str(started, "worktreePath") ?? ""
         assert worktree == std.path.join(root, "worktrees/app/T-1")
@@ -40,6 +40,13 @@ test "a task is started in a worktree of its own, trashed with its uncommitted w
         assert number_of(quick) == 2 && ouid.field_str(quick, "worktreePath") == .Some(std.path.join(root, "worktrees/app/T-2"))
         assert list_tasks(st, project).len() == 2
 
+        let admin = std.path.join(project, ".git/worktrees/T-1")
+        sh(root, "git init -q -b main decoy && printf '%s\\n' \"$$PWD/decoy/.git\" > app/.git/worktrees/T-1/commondir")
+        assert git_line_at(st, worktree, ["rev-parse", "--abbrev-ref", "HEAD"]) == .Some("write-docs-1")
+        assert git_at(st, worktree, ["checkout", "-q", "-b", "side"]).ok
+        assert std.sys.Fs.read_text(std.path.join(admin, "HEAD"))? == "ref: refs/heads/side\n"
+        assert git_at(st, worktree, ["checkout", "-q", "write-docs-1"]).ok
+
         sh(worktree, "echo draft > notes.md")
         let trashed = trash_task(mut st, project, 1)
         assert succeeded(trashed) && ouid.field_u64(trashed, "uncommittedFiles") == .Some(1)
@@ -51,9 +58,9 @@ test "a task is started in a worktree of its own, trashed with its uncommitted w
         assert succeeded(restored) && ouid.field_str(restored, "changesAt").is_none()
         assert (std.sys.Fs.read_text(std.path.join(worktree, "notes.md")) ?? "") == "draft\n"
 
-        assert succeeded(set_status(mut st, project, 2, "done"))
+        assert succeeded(set_status(mut st, project, 2, "done", ""))
         assert ouid.field_str(get_task(st, project, 2) ?? std.json.Value.Null, "closedAt").is_some()
-        assert !succeeded(set_status(mut st, project, 9, "done"))
+        assert !succeeded(set_status(mut st, project, 9, "done", ""))
     }
 }
 

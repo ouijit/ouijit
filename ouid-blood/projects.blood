@@ -262,6 +262,7 @@ pub fn init_git_repo(path: str, initial_commit: bool) -> std.json.Value needs { 
 
 /// Unregisters the project and ends its terminals and chats.
 pub fn remove(mut st: ouid.State, path: str) needs { ouid.Os } {
+    let _ = ouid.window.clear_icon(mut st, path)
     ouid.db.projects.remove(st.db, path) ?? ()
     ouid.tasks.end_project_sessions(mut st, path)
 }

@@ -80,13 +80,13 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
     } else if channel == "task:create-and-start" {
         create_and_start(st, project, ouid.arg_str(args, 1), ouid.arg_str(args, 2), ouid.arg_str(args, 3))
     } else if channel == "task:start" {
-        begin_task(mut st, project, n, ouid.arg_str(args, 2))
+        begin_task(mut st, project, n, ouid.arg_str(args, 2), "")
     } else if channel == "task:get-all" {
         list_tasks(st, project)
     } else if channel == "task:get-by-number" {
         get_task(st, project, n) ?? std.json.Value.Null
     } else if channel == "task:set-status" {
-        set_status(mut st, project, n, ouid.arg_str(args, 2) ?? "")
+        set_status(mut st, project, n, ouid.arg_str(args, 2) ?? "", "")
     } else if channel == "task:trash" {
         trash_task(mut st, project, n)
     } else if channel == "task:restore" {
@@ -100,7 +100,7 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
     } else if channel == "task:set-description" {
         set_field(st, project, n, "prompt", ouid.arg_str(args, 2))
     } else if channel == "task:reorder" {
-        reorder(mut st, project, n, ouid.arg_str(args, 2) ?? "", number_arg(args, 3))
+        reorder(mut st, project, n, ouid.arg_str(args, 2) ?? "", number_arg(args, 3), "")
     } else if channel == "task:check-worktree" {
         check_worktree(st, project, n)
     } else if channel == "task:recover" {
