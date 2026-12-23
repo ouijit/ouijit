@@ -1123,4 +1123,119 @@ describe('the Overview graph', () => {
       expect(frames).toBeGreaterThan(10);
     }
   });
+
+  test('a stack spread across a group reads as one block, head on top, each bracket spanning only its own two rows, and every row hovers along all its words', () => {
+    const project = '/mock/ouijit';
+    const STEP = 'cd /Users/me/worktrees/T-696 && sed -n 1,80p';
+    const part = emptyPart('local', 'This Mac');
+    const chat = (id: string, taskNumber: number | null, working = false): OrchChat => ({
+      id,
+      kind: 'chat',
+      role: 'card',
+      label: id,
+      projectPath: project,
+      taskNumber,
+      automation: null,
+      agent: 'claude',
+      mode: null,
+      sandboxed: false,
+      status: working ? 'working' : 'idle',
+      step: working ? STEP : null,
+      subagents: [],
+      background: [],
+      context: null,
+      activeAt: NOW,
+    });
+    const head = (n: number) => `b${n}`;
+    const stack: [number, number, number | null][] = [
+      [660, 367, null],
+      [686, 391, 660],
+      [694, 392, 686],
+      [695, 394, 694],
+    ];
+    part.chats.push(chat('lead', null));
+    [660, 686, 693, 694, 695, 696, 697].forEach((n) => {
+      const pr = stack.find(([task]) => task === n);
+      part.tasks.push({
+        key: `${project}#${n}`,
+        projectPath: project,
+        number: n,
+        name: `Task ${n}`,
+        status: 'in_progress',
+        branch: head(n),
+        mergeTarget: null,
+        parentNumber: null,
+        pr: pr ? pr[1] : null,
+        issue: null,
+      });
+      part.chats.push(chat(`chat${n}`, n, [694, 696, 697].includes(n)));
+      part.follows.push({ chat: 'lead', subject: `${project}#${n}` });
+    });
+    for (const [task, number, on] of stack)
+      part.prs.push({
+        key: `${project}#pr${number}`,
+        projectPath: project,
+        number,
+        title: `PR ${number}`,
+        state: 'open',
+        isDraft: false,
+        head: head(task),
+        base: on ? head(on) : 'main',
+        additions: 1,
+        deletions: 1,
+      } as OrchPr);
+    const snapshot: OrchestrationSnapshot = { parts: [part] };
+    const group = [
+      ...tree(snapshot, {
+        folds: Object.fromEntries(part.tasks.map((task) => [`task:${task.key}`, false])),
+      }).nodes.values(),
+    ].find((n) => n.kind === 'group') as GNode;
+    const folds = Object.fromEntries(part.tasks.map((task) => [`task:${task.key}`, false]));
+    const t = tree(snapshot, { spreads: [group.id], folds });
+    const L = layout(t, 1400, 900, measure);
+    const y = (id: string) => L.spots.get(id)?.y as number;
+    const rows = (t.nodes.get(group.id) as GNode).children;
+    expect(rows).toHaveLength(7);
+
+    const stackRows = [695, 694, 686, 660].map((n) => y(`task:${project}#${n}`));
+    expect([...stackRows].sort((a, b) => a - b)).toEqual(stackRows);
+    for (const n of t.nodes.values()) {
+      if (!n.stackOn) continue;
+      const [top, bottom] = [y(n.id), y(n.stackOn)].sort((a, b) => a - b);
+      expect(rows.filter((r) => y(r.id) > top + 1 && y(r.id) < bottom - 1).map((r) => r.label)).toEqual([]);
+    }
+
+    const rails: number[] = [];
+    const steps: { x: number; y: number; end: number }[] = [];
+    const ctx = blindContext();
+    Object.assign(ctx, {
+      fillRect: (_x: number, top: number, _w: number, h: number) => rails.push(top + h),
+      fillText: (text: string, x: number, y: number) => {
+        if (text === STEP) steps.push({ x, y, end: x + ctx.measureText(text).width });
+      },
+    });
+    const { hits } = drawFrame(
+      {
+        ctx,
+        tree: t,
+        layout: L,
+        place: L.spots,
+        colors: {} as Colors,
+        t: 0,
+        now: NOW,
+        view: { x: 0, y: 0, w: L.width, h: L.height },
+        packets: [],
+        still: true,
+        mouse: null,
+        unreachable: new Set(),
+      },
+      null,
+      L,
+      false,
+    );
+    expect(rails).toContain(Math.max(...rows.map((r) => y(r.id))) + 16);
+    expect(steps).toHaveLength(3);
+    for (const { y: sy, end } of steps)
+      expect(hits.some((h) => h.own && h.x + h.w >= end && h.y <= sy && h.y + h.h >= sy)).toBe(true);
+  });
 });

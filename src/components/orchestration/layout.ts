@@ -146,6 +146,44 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
 
   const next = (c: number) => (floor[c] == null ? TOP_Y : floor[c] + ROW_H);
   const railTo = new Set([...t.nodes.values()].flatMap((m) => (m.loops ? [m.loops] : [])));
+  // A stack among a node's rows is one block, head on top and base at the bottom, whichever of it the task stands
+  // for; a row stands for its pull request when it holds one. A block built on one already placed above goes first,
+  // and one that something below is built on goes last, so the bracket between them has nothing of this node's to cross.
+  const stacked = (rows: GNode[]): GNode[] => {
+    const prOf = (k: GNode) => (k.kind === 'pr' ? k : k.children.find((g) => g.kind === 'pr'));
+    const rowOf = new Map<string, GNode>();
+    for (const k of rows) {
+      const pr = prOf(k);
+      if (pr && !rowOf.has(pr.id)) rowOf.set(pr.id, k);
+    }
+    const under = (k: GNode) => {
+      const on = prOf(k)?.stackOn;
+      const row = on ? rowOf.get(on) : undefined;
+      return row && row !== k ? row : undefined;
+    };
+    const rise = (k: GNode) => {
+      let r = 0;
+      for (let at = under(k); at && r < rows.length; at = under(at)) r++;
+      return r;
+    };
+    const blocks = new Map<string, GNode[]>();
+    for (const k of rows) {
+      let root = k;
+      for (let i = 0; i < rows.length && under(root); i++) root = under(root) as GNode;
+      blocks.set(root.id, [...(blocks.get(root.id) ?? []), k]);
+    }
+    const side = (block: GNode[]) => {
+      const prs = block.map(prOf).filter((k) => k != null);
+      if (prs.some((k) => k.stackOn && !rowOf.has(k.stackOn) && spot.has(k.stackOn))) return -1;
+      const onTop = (k: GNode) =>
+        [...t.nodes.values()].some((o) => o.stackOn === k.id && !rowOf.has(o.id) && !spot.has(o.id));
+      return prs.some(onTop) ? 1 : 0;
+    };
+    return [...blocks.values()]
+      .map((block) => ({ block, side: side(block) }))
+      .sort((a, b) => a.side - b.side)
+      .flatMap(({ block }) => block.sort((a, b) => rise(b) - rise(a)));
+  };
   const placeAll = (n: GNode): string[] => {
     if (n.tray) {
       let y = TOP_Y;
@@ -155,42 +193,8 @@ export function layout(t: Tree, panelWidth: number, panelHeight: number, measure
       return [n.id];
     }
     const c = colOf(n);
-    const right = n.children.filter((k) => colOf(k) > c);
-    const same = n.children.filter((k) => colOf(k) <= c);
-    // A stack among these is one block, head on top and base at the bottom, whichever of it the task stands for.
-    // A block built on one already placed above goes first, and one that something below is built on goes last, so
-    // the bracket between them has nothing of this node's to cross.
-    const here = new Set(right.map((k) => k.id));
-    const under = (k: GNode) => (k.stackOn && here.has(k.stackOn) ? t.nodes.get(k.stackOn) : undefined);
-    const rise = (k: GNode) => {
-      let r = 0;
-      for (let at = under(k); at && r < right.length; at = under(at)) r++;
-      return r;
-    };
-    const blocks = new Map<string, GNode[]>();
-    for (const k of right) {
-      let root = k;
-      for (let i = 0; i < right.length && under(root); i++) root = under(root) as GNode;
-      blocks.set(root.id, [...(blocks.get(root.id) ?? []), k]);
-    }
-    const side = (block: GNode[]) =>
-      block.some((k) => k.kind === 'pr' && k.stackOn && !here.has(k.stackOn) && spot.has(k.stackOn))
-        ? -1
-        : block.some(
-              (k) =>
-                k.kind === 'pr' &&
-                [...t.nodes.values()].some((o) => o.stackOn === k.id && !here.has(o.id) && !spot.has(o.id)),
-            )
-          ? 1
-          : 0;
-    right.splice(
-      0,
-      right.length,
-      ...[...blocks.values()]
-        .map((block) => ({ block, side: side(block) }))
-        .sort((a, b) => a.side - b.side)
-        .flatMap(({ block }) => block.sort((a, b) => rise(b) - rise(a))),
-    );
+    const right = stacked(n.children.filter((k) => colOf(k) > c));
+    const same = stacked(n.children.filter((k) => colOf(k) <= c));
     const mine: string[] = [];
     for (const k of right) mine.push(...placeAll(k));
     // A line from further back than the last column runs level through the columns between, so the node sits below
