@@ -1,0 +1,65 @@
+#!/bin/bash
+# Ouijit codex wrapper — injects the Ouijit CLI reference and status
+# hooks via `-c` config overrides (Codex has no --settings flag).
+WRAPPER_DIR="$(cd "$(dirname "$0")" && pwd)"
+WRAPPER_SELF="$WRAPPER_DIR/$(basename "$0")"
+CLEAN_PATH=":$PATH:"
+CLEAN_PATH="${CLEAN_PATH//:$WRAPPER_DIR:/:}"
+CLEAN_PATH="${CLEAN_PATH#:}"
+CLEAN_PATH="${CLEAN_PATH%:}"
+
+REAL_BIN="$(PATH="$CLEAN_PATH" command -v codex 2>/dev/null)"
+if [ -n "$REAL_BIN" ] && [ "$REAL_BIN" -ef "$WRAPPER_SELF" ]; then
+  REAL_BIN=""
+fi
+if [ -z "$REAL_BIN" ]; then
+  _IFS="$IFS"; IFS=":"
+  for _dir in $CLEAN_PATH; do
+    [ -z "$_dir" ] && continue
+    if [ -x "$_dir/codex" ] && [ ! "$_dir/codex" -ef "$WRAPPER_SELF" ]; then
+      REAL_BIN="$_dir/codex"
+      break
+    fi
+  done
+  IFS="$_IFS"; unset _IFS _dir
+fi
+if [ -z "$REAL_BIN" ]; then
+  echo "ouijit: codex not found on PATH (or only the Ouijit wrapper was found)" >&2
+  exit 1
+fi
+
+# Re-export PATH so the ouijit CLI is reachable from inside the agent.
+export PATH="$WRAPPER_DIR:$CLEAN_PATH"
+
+# Only an interactive session reports status. Subcommands like exec and
+# app-server are what other tools drive, and a sandbox profile can allow
+# codex only for argv starting with one of them.
+for arg in "$@"; do
+  case "$arg" in
+    -V|--version|-h|--help) exec "$REAL_BIN" "$@" ;;
+    -*) continue ;;
+    exec|e|review|login|logout|mcp|mcp-server|app-server|exec-server|remote-control|app|completion|sandbox|debug|apply|a|cloud|features|plugin|update|doctor|queue|archive|unarchive|delete|migrate-rollouts|migrate-nfs-db|tcp-tunnel|git-credential|execpolicy|responses-api-proxy|help)
+      exec "$REAL_BIN" "$@"
+      ;;
+    *) break ;;
+  esac
+done
+
+# Ouijit CLI reference file — surfaced via developer_instructions
+REFERENCE_FILE="${OUIJIT_SANDBOX_REFERENCE_FILE:-$HOME/.config/Ouijit/ouijit-cli-reference.md}"
+
+# If ouijit is not running, just exec the real codex with CLI awareness
+if [ -z "$OUIJIT_API_URL" ]; then
+  exec "$REAL_BIN" -c "developer_instructions=$(cat "$REFERENCE_FILE" 2>/dev/null)" "$@"
+fi
+
+exec "$REAL_BIN" \
+  -c "developer_instructions=$(cat "$REFERENCE_FILE" 2>/dev/null)" \
+  -c 'hooks.UserPromptSubmit=[{hooks=[{type="command",command="$HOME/.config/Ouijit/bin/ouijit-hook status status=thinking"}]}]' \
+  -c 'hooks.state."/<session-flags>/config.toml:user_prompt_submit:0:0".trusted_hash="sha256:f5cd19bf6ce12a88c683852526d77e2553778f51f15d92b0d7f18c1773161245"' \
+  -c 'hooks.PostToolUse=[{hooks=[{type="command",command="$HOME/.config/Ouijit/bin/ouijit-hook status status=thinking"}]}]' \
+  -c 'hooks.state."/<session-flags>/config.toml:post_tool_use:0:0".trusted_hash="sha256:bba7cb97708e558b3d7746468ec196312d9c1a6cb685467177da4e99cca85115"' \
+  -c 'hooks.Stop=[{hooks=[{type="command",command="$HOME/.config/Ouijit/bin/ouijit-hook status status=ready"}]}]' \
+  -c 'hooks.state."/<session-flags>/config.toml:stop:0:0".trusted_hash="sha256:bd8907212bcda4a71b2e580355c07c837a9f34ac96d01a037526921bdf435ffd"' \
+  -c 'notify=["bash","-c","$HOME/.config/Ouijit/bin/ouijit-hook status status=ready"]' \
+  "$@"
