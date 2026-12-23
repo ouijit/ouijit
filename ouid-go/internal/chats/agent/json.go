@@ -64,7 +64,7 @@ func (j J) S(key string) string {
 	}
 }
 
-// Text is String(value ?? '').
+// Text is String(value ?? ”).
 func (j J) Text(key string) string { return j.S(key) }
 
 func (j J) Has(key string) bool { _, ok := j[key]; return ok }

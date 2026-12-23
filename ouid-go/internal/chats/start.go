@@ -20,22 +20,22 @@ import (
 
 // StartOptions are ChatStartOptions as the app sends them.
 type StartOptions struct {
-	ID           string         `json:"id"`
-	Agent        string         `json:"agent"`
-	ProjectPath  string         `json:"projectPath"`
-	Cwd          string         `json:"cwd"`
-	TaskID       *int64         `json:"taskId"`
-	WorktreePath string         `json:"worktreePath"`
-	Sandbox      any            `json:"sandbox"`
-	Label        string         `json:"label"`
-	Resume       *agent.Resume  `json:"resume"`
-	Eager        bool           `json:"eager"`
-	Background   bool           `json:"background"`
-	Instructions string         `json:"instructions"`
-	Role         string         `json:"role"`
-	Mode         string         `json:"mode"`
-	Model        string         `json:"model"`
-	Reconfigure  bool           `json:"reconfigure"`
+	ID           string        `json:"id"`
+	Agent        string        `json:"agent"`
+	ProjectPath  string        `json:"projectPath"`
+	Cwd          string        `json:"cwd"`
+	TaskID       *int64        `json:"taskId"`
+	WorktreePath string        `json:"worktreePath"`
+	Sandbox      any           `json:"sandbox"`
+	Label        string        `json:"label"`
+	Resume       *agent.Resume `json:"resume"`
+	Eager        bool          `json:"eager"`
+	Background   bool          `json:"background"`
+	Instructions string        `json:"instructions"`
+	Role         string        `json:"role"`
+	Mode         string        `json:"mode"`
+	Model        string        `json:"model"`
+	Reconfigure  bool          `json:"reconfigure"`
 }
 
 func mustJSON(v any) string {

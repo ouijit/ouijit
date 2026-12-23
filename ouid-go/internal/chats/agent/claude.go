@@ -283,15 +283,15 @@ func (s *ClaudeSession) do(method string, args ...any) error {
 }
 
 func (s *ClaudeSession) Capabilities() map[string]any       { return copyMap(s.caps) }
-func (s *ClaudeSession) ModeMidTurn() bool                   { return s.modeMidTurn }
-func (s *ClaudeSession) Prompt(in UserInput) error           { return s.do("prompt", in) }
-func (s *ClaudeSession) Send(in UserInput, d string) error   { return s.do("send", in, d) }
-func (s *ClaudeSession) Interrupt() error                    { return s.do("interrupt") }
-func (s *ClaudeSession) SetModel(model string) error         { return s.do("setModel", model) }
-func (s *ClaudeSession) SetEffort(effort string) error       { return s.do("setEffort", effort) }
-func (s *ClaudeSession) SetMode(mode string) error           { return s.do("setMode", mode) }
-func (s *ClaudeSession) Rewind(userMessageID string) error   { return s.do("rewind", userMessageID) }
-func (s *ClaudeSession) StopBackground(taskID string) error  { return s.do("stopBackground", taskID) }
+func (s *ClaudeSession) ModeMidTurn() bool                  { return s.modeMidTurn }
+func (s *ClaudeSession) Prompt(in UserInput) error          { return s.do("prompt", in) }
+func (s *ClaudeSession) Send(in UserInput, d string) error  { return s.do("send", in, d) }
+func (s *ClaudeSession) Interrupt() error                   { return s.do("interrupt") }
+func (s *ClaudeSession) SetModel(model string) error        { return s.do("setModel", model) }
+func (s *ClaudeSession) SetEffort(effort string) error      { return s.do("setEffort", effort) }
+func (s *ClaudeSession) SetMode(mode string) error          { return s.do("setMode", mode) }
+func (s *ClaudeSession) Rewind(userMessageID string) error  { return s.do("rewind", userMessageID) }
+func (s *ClaudeSession) StopBackground(taskID string) error { return s.do("stopBackground", taskID) }
 
 func (s *ClaudeSession) Compact(instructions string) error {
 	if instructions == "" {

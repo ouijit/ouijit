@@ -295,7 +295,7 @@ func replay(file, cwd string) int {
 				return
 			}
 			if next.t != nil {
-				gap := time.Duration((*next.t-anchor.t)*float64(time.Millisecond))
+				gap := time.Duration((*next.t - anchor.t) * float64(time.Millisecond))
 				if gap < 0 {
 					gap = 0
 				}

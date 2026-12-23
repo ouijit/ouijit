@@ -35,10 +35,10 @@ var Labels = map[string]string{
 // fields a driver adds pass through untouched.
 type Node map[string]any
 
-func (n Node) ID() string           { s, _ := n["id"].(string); return s }
-func (n Node) Kind() string         { s, _ := n["kind"].(string); return s }
+func (n Node) ID() string            { s, _ := n["id"].(string); return s }
+func (n Node) Kind() string          { s, _ := n["kind"].(string); return s }
 func (n Node) Str(key string) string { s, _ := n[key].(string); return s }
-func (n Node) Bool(key string) bool { b, _ := n[key].(bool); return b }
+func (n Node) Bool(key string) bool  { b, _ := n[key].(bool); return b }
 
 // With is a copy of n with fields set; a field set to Unset is removed.
 func (n Node) With(fields map[string]any) Node {

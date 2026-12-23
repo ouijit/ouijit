@@ -87,7 +87,7 @@ var ErrNotFound = errors.New("chat not found")
 
 type notFound struct{ id string }
 
-func (e notFound) Error() string { return fmt.Sprintf("Chat session %s not found", e.id) }
+func (e notFound) Error() string        { return fmt.Sprintf("Chat session %s not found", e.id) }
 func (e notFound) Is(target error) bool { return target == ErrNotFound }
 
 func (h *Host) requireL(id string) (*session, error) {
@@ -420,7 +420,9 @@ func OpenerOf(id, projectPath string, taskID *int64) string {
 	return Follower(taskKey(projectPath, *taskID))
 }
 
-func taskKey(projectPath string, taskID int64) string { return fmt.Sprintf("%s#%d", projectPath, taskID) }
+func taskKey(projectPath string, taskID int64) string {
+	return fmt.Sprintf("%s#%d", projectPath, taskID)
+}
 
 func chatSetting(key string) string {
 	v, _ := store.GlobalSetting(key)

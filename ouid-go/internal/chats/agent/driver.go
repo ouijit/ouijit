@@ -24,10 +24,10 @@ type Sink interface {
 
 // Spawn is a process a driver asks for; the host completes its environment and sandbox.
 type Spawn struct {
-	Command string            `json:"command"`
-	Args    []string          `json:"args"`
+	Command string             `json:"command"`
+	Args    []string           `json:"args"`
 	Env     map[string]*string `json:"env,omitempty"`
-	Cwd     string            `json:"cwd,omitempty"`
+	Cwd     string             `json:"cwd,omitempty"`
 }
 
 type Resume struct {
@@ -41,12 +41,12 @@ type Preferences struct {
 }
 
 type Context struct {
-	Cwd          string
-	ProjectPath  string
-	SessionID    string
-	Resume       *Resume
-	Mode         string
-	Spawn        func(Spawn) (*Process, error)
+	Cwd         string
+	ProjectPath string
+	SessionID   string
+	Resume      *Resume
+	Mode        string
+	Spawn       func(Spawn) (*Process, error)
 	// Launch is the command Spawn would run, for a driver whose process starts elsewhere.
 	Launch       func(Spawn) (Launch, error)
 	Sink         Sink
@@ -71,8 +71,12 @@ type ModeSetter interface{ SetMode(mode string) error }
 
 // ModeMidTurner says whether a new mode is taken during a turn.
 type ModeMidTurner interface{ ModeMidTurn() bool }
-type Rewinder interface{ Rewind(userMessageID string) error }
-type Compacter interface{ Compact(instructions string) error }
+type Rewinder interface {
+	Rewind(userMessageID string) error
+}
+type Compacter interface {
+	Compact(instructions string) error
+}
 type BackgroundStopper interface{ StopBackground(taskID string) error }
 type BackgroundReader interface {
 	BackgroundOutput(taskID string) (string, error)

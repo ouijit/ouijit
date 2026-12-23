@@ -158,7 +158,9 @@ func resumeChats(chats []liveChat) {
 		if row.WorktreePath != nil {
 			o.WorktreePath = *row.WorktreePath
 		}
-		if _, err := Start(o); err != nil {
+		if row.Role == "home" {
+			ResumeHomeChat(c.ID)
+		} else if _, err := Start(o); err != nil {
 			log.Warn("chat not resumed", "id", c.ID, "error", err.Error())
 			continue
 		}
