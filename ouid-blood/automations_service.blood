@@ -316,17 +316,7 @@ pub fn delete_def(mut st: ouid.State, id: str) -> std.json.Value needs { ouid.Os
     let _ = require_def(st, id)?
     stop_run(mut st, id, "Deleted")?
     ouid.db.automations.delete(st.db, id)?
-    let dir = dir_of(st.automations.root, id)
-    let trash = std.path.join(std.path.join(std.sys.Env.var("HOME") ?? "/", ".Trash"), "$id ${now_ms()}")
-    let moved = try {
-        std.sys.Fs.rename(dir, trash)?
-        true
-    } catch {
-        std.sys.IoError { .. } => false,
-    }
-    if !moved {
-        std.sys.Fs.remove_tree(dir) ?? ()
-    }
+    ouid.tasks.trash_soon(mut st, dir_of(st.automations.root, id))
     announce(mut st)
     ouid.object1("deleted", ouid.text(id))
 }

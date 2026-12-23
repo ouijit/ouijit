@@ -4,10 +4,24 @@ pub struct State {
     pub fetches: Map<u64, Fetch>,
     pub next_fetch: u64,
     pub fetched: bool,
+    pub trash_jobs: Map<u64, TrashJob>,
+    pub wanted_trash: Vec<str>,
+    pub task_trash: Option<str>,
+    pub trash_preps: Map<str, TrashPrep>,
+    pub trash_outcomes: Map<str, str>,
 }
 
 pub fn State.new() -> State {
-    State { fetches: Map.new(), next_fetch: 1, fetched: false }
+    State {
+        fetches: Map.new(),
+        next_fetch: 1,
+        fetched: false,
+        trash_jobs: Map.new(),
+        wanted_trash: [],
+        task_trash: .None,
+        trash_preps: Map.new(),
+        trash_outcomes: Map.new(),
+    }
 }
 
 pub fn invoke(st: ouid.State) -> Vec<str> {
@@ -104,7 +118,11 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
     } else if channel == "task:set-status" {
         set_status(mut st, project, n, ouid.arg_str(args, 2) ?? "", "")
     } else if channel == "task:trash" {
-        trash_task(mut st, project, n)
+        let trashed = trash_task(mut st, project, n)
+        if hold_for_task_trash(mut st, .Socket { call: c.clone(), channel: channel.clone(), args: args.clone() }) {
+            return .Later
+        }
+        trashed
     } else if channel == "task:restore" {
         restore_task(st, project, n)
     } else if channel == "task:set-merge-target" {
@@ -238,8 +256,16 @@ pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { oui
     http_tasks(mut st, req)
 }
 
-pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {}
+pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    if key.starts_with("trash:") {
+        trash_next(mut st, std.num.parse_u64(key[6..]) ?? 0)
+    }
+}
 
 pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
-    fetch_child(mut st, key, event)
+    if key.starts_with("trash:") {
+        trash_child(mut st, std.num.parse_u64(key[6..]) ?? 0, event)
+    } else {
+        fetch_child(mut st, key, event)
+    }
 }

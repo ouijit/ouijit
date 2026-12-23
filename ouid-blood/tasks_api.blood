@@ -308,6 +308,9 @@ pub fn serve(mut st: ouid.State, req: ouid.Request, c: Caller) -> std.json.Value
         if quiet { ouid.follows.begin_quiet_move(mut st, project, n) }
         let trashed = trash_task(mut st, project, n)
         if quiet { ouid.follows.end_quiet_move(mut st, project, n) }
+        if st.tasks.task_trash.is_some() {
+            return trashed
+        }
         if !permanent || !succeeded(trashed) {
             return trashed
         }
@@ -431,6 +434,9 @@ pub fn http_tasks(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs
     let mutating = req.method != "GET"
     try {
         let v = serve(mut st, req, c)?
+        if hold_for_task_trash(mut st, .Http { req: req.clone() }) {
+            return .Later
+        }
         let pushed_already = req.route == "tasks/start" || req.route == "tasks/:number/start" || req.route == "tasks/:number/status"
         if mutating && !pushed_already {
             push_cli_change(mut st, req)

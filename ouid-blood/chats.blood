@@ -536,7 +536,7 @@ pub fn opener_of(st: ouid.State, id: str) -> Option<str> needs { ouid.Os } {
 }
 
 pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
-    if channel.starts_with("homeChat:") {
+    if channel.starts_with("homeChat:") || channel == "trash:purge-chat" {
         return home_call(mut st, c, channel, args)
     }
     let to = Answer.Socket { call: c.clone() }

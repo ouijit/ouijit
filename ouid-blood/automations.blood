@@ -251,12 +251,16 @@ priv fn on_call(mut st: ouid.State, channel: str, args: std.json.Value) -> std.j
 }
 
 pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
-    try {
+    let reply: ouid.Reply = try {
         .Done { value: on_call(mut st, channel, args)? }
     } catch {
         Refused { message, .. } => .Failed { message },
         ouid.db.DbError { message, .. } => .Failed { message },
     }
+    if ouid.tasks.hold_for_trash(mut st, .Socket { call: c.clone(), reply: reply.clone() }) {
+        return .Later
+    }
+    reply
 }
 
 pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid.Os } {}
@@ -354,7 +358,11 @@ pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { oui
                 change.push("ts", ouid.int(now_ms()))
                 st.push("cli-change", [change.finish()])
             }
-            ouid.data(value)
+            let body = ouid.object1("data", value)
+            if ouid.tasks.hold_for_trash(mut st, .Http { call: req.call, status: 200, body: body.clone() }) {
+                return .Later
+            }
+            .Respond { status: 200, body }
         },
         .Err((status, message)) => ouid.http_error(status, message),
     }

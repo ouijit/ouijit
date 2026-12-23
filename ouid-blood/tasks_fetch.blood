@@ -8,6 +8,7 @@ pub enum Waiter {
     Socket { call: ouid.Call, channel: str, args: std.json.Value },
     Http { req: ouid.Request },
     DiffBase { call: ouid.Call },
+    Hold { answer: Answer },
 }
 
 pub struct Fetch {
@@ -100,19 +101,27 @@ priv fn finish_fetch(mut st: ouid.State, move waiter: Waiter, ok: bool, err: str
             let value = if ok { success() } else { failure("Command failed: git fetch\n$err") }
             st.answer(call, .Done { value })
         },
-        .Socket { call, channel, args } => {
+        other => {
             st.tasks.fetched = true
-            let reply = ouid.tasks.call(mut st, call, channel, args)
+            rerun(mut st, other)
             st.tasks.fetched = false
+        },
+    }
+}
+
+/// Runs the call `waiter` holds again from the top, and answers it unless it is held once more.
+pub fn rerun(mut st: ouid.State, move waiter: Waiter) needs { ouid.Os } {
+    match waiter {
+        .Socket { call, channel, args } => {
+            let reply = ouid.tasks.call(mut st, call, channel, args)
             st.answer(call, reply)
         },
         .Http { req } => {
-            st.tasks.fetched = true
             let reply = http_tasks(mut st, req)
-            st.tasks.fetched = false
             if reply is .Respond { status, body } {
                 st.respond(req.call, status, body)
             }
         },
+        _ => {},
     }
 }
