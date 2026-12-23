@@ -33,7 +33,12 @@ interface StartContext {
   preferences: { piApprovals: boolean; acpCommand: string };
 }
 
-const home = os.homedir();
+// HOME is ouid's own, inherited: os.homedir() would fall back to the account's real home.
+const home = process.env.HOME;
+if (!home) {
+  process.stderr.write('claude-helper: no HOME from ouid\n');
+  process.exit(1);
+}
 const driver: AgentDriver = claudeDriver({
   name: 'ouijit',
   title: 'Ouijit',

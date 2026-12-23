@@ -976,6 +976,7 @@ priv fn close_bridge(mut st: ouid.State, i: u64) needs { ouid.Os } {
     let b = st.machines.all[i].bridge
     st.machines.all[i].bridge = 0
     st.machines.all[i].connected = false
+    ouid.follows.machine_unlinked(mut st, st.machines.all[i].host.clone())
     if b > 0 {
         let _ = st.signal_child(b, 15)
     }
@@ -1120,6 +1121,14 @@ priv fn finish_open(mut st: ouid.State, host: str, gen: u64) needs { ouid.Os } {
     meta.push("version", ouid.text(theirs))
     st.info("connected", meta.finish())
     announce(mut st)
+    let named = config_of(st, host).name
+    let name = if named.len() > 0 { named } else { host.clone() }
+    let overview = st.machines.all[i].hello.invoke.contains("orchestration:watch")
+    if st.machines.all[i].hello.invoke.contains("chat:news-since") {
+        let _ = remote_call(mut st, host, "chat:news-since", ouid.list([ouid.number(0)]), Purpose.Follows { what: "news" })
+    }
+    ouid.follows.machine_linked(mut st, host, name, overview)
+    let .Some(i) = current(st, host, gen) else { return }
     let probes = st.machines.all[i].hello.invoke.contains("chat:probe")
     let lingers = st.machines.all[i].hello.invoke.contains("ouid:linger")
     end_dial(mut st, host)
@@ -1288,6 +1297,7 @@ priv fn bridge_closed(mut st: ouid.State, host: str, code: i32) needs { ouid.Os 
     let was_connected = st.machines.all[i].connected
     st.machines.all[i].bridge = 0
     st.machines.all[i].connected = false
+    ouid.follows.machine_unlinked(mut st, host)
     st.cancel_timer("machines", "linger\t$host\t$gen")
     fail_pending(mut st, host, gen, "$host is not connected")
     let .Some(j) = current(st, host, gen) else { return }
@@ -1417,6 +1427,7 @@ priv fn on_reply(mut st: ouid.State, id: u64, ok: bool, value: std.json.Value, e
         .Forward { call, channel } => forwarded(mut st, host, call, channel, ok, value, error),
         .ForwardApi { to } => forwarded_api(mut st, host, to, ok, value, error),
         .Merge { id } => merge_answer(mut st, host, id, ok, value),
+        .Follows { what } => ouid.follows.machine_replied(mut st, host, what, ok, to_local(st, host, value)),
     }
 }
 

@@ -5,6 +5,10 @@ pub fn main() -> u8 needs { std.sys.Host } {
 }
 
 pub fn run_ouid() -> u8 needs { Os } {
+    if refuses_real_home() {
+        std.sys.Stdio.eprintln("ouid (development build): refusing to run with HOME outside a temp folder")
+        return 2
+    }
     let args = parse_args(std.os.args())
     if args.user_data.len() == 0 {
         args.user_data = std.path.join(std.sys.Env.var("HOME") ?? "/", ".ouijit/data")

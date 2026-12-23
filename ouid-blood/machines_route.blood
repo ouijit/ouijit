@@ -323,7 +323,21 @@ pub fn on_push(mut st: ouid.State, host: str, channel: str, args: std.json.Value
         ouid.linear.relay_for(mut st, host, ouid.arg(args, 0))
         return
     }
-    if machine_own(channel) || channel == "task:status" || channel == "chat:news" || channel.starts_with("orchestration:") {
+    if machine_own(channel) {
+        return
+    }
+    if channel == "task:status" {
+        let change = to_local(st, host, ouid.arg(args, 0))
+        let number = ouid.field(change, "taskNumber").as_i64() ?? 0
+        ouid.follows.hear_task_moved(mut st, ouid.field_str(change, "projectPath") ?? "", number, ouid.field_str(change, "from") ?? "", ouid.field_str(change, "to") ?? "")
+        return
+    }
+    if channel == "chat:news" {
+        ouid.follows.hear_machine_news(mut st, host, ouid.follows.machine_run(st, host), to_local(st, host, ouid.arg(args, 0)))
+        return
+    }
+    if channel.starts_with("orchestration:") {
+        ouid.follows.overview_heard(mut st, host, channel, to_local(st, host, args))
         return
     }
     let .Some(i) = find(st, host) else { return }

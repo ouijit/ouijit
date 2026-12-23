@@ -635,6 +635,8 @@ pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
         poll_timed_out(mut st, key)
     } else if key.starts_with("open:") || key.starts_with("revive:") {
         opening_due(mut st, key)
+    } else if key.starts_with("nono:") {
+        nono_ready(mut st, key[5..].clone())
     } else if key.starts_with("restart:") {
         restart_home_chat(mut st, key[8..].clone(), .Nobody)
     }

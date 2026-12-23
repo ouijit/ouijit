@@ -318,6 +318,31 @@ pub fn launch(mut st: ouid.State, mut s: Session, resume: Option<str>) needs { o
         launch_failed(mut st, mut s, "${agent_label(agent)} is not installed")
         return
     }
+    if str_of(s.sandbox, "provider") == "nono" {
+        let payload = match resume { .Some(r) => ouid.text(r), .None => std.json.Value.Null }
+        let waiter = ouid.hooks.NonoWaiter { call: .None, http: .None, session: s.id.clone(), payload, failure: .None }
+        if ouid.hooks.prepare_nono(mut st, "chats", "nono:${s.id}", waiter) is .Waiting {
+            return
+        }
+    }
+    launch_agent(mut st, mut s, resume)
+}
+
+/// After nono's packs are in place: `launch` held the chat at starting until then.
+pub fn nono_ready(mut st: ouid.State, id: str) needs { ouid.Os } {
+    let .Some(w) = ouid.hooks.nono_resumed(mut st, "chats", "nono:$id") else { return }
+    let .Some(s) = take(mut st, id) else { return }
+    if s.starting {
+        match w.failure {
+            .Some(why) => launch_failed(mut st, mut s, why),
+            .None => launch_agent(mut st, mut s, w.payload.as_str()),
+        }
+    }
+    put(mut st, move s)
+}
+
+priv fn launch_agent(mut st: ouid.State, mut s: Session, resume: Option<str>) needs { ouid.Os } {
+    let agent = s.agent.clone()
     let token = st.tokens.issue_host(s.id)
     s.token = token.clone()
     let parts: Vec<str> = []

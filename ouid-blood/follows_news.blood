@@ -346,6 +346,12 @@ pub fn wake_follower(mut st: ouid.State, kind: Option<str>, text: str, note: std
     tell_follower(mut st, kind, text, note, subject, false, check)
 }
 
+/// News of `subject` from a machine this one is connected to, told only to the chat here that
+/// follows it.
+pub fn hear_news(mut st: ouid.State, kind: Option<str>, text: str, note: std.json.Value, subject: str) needs { ouid.Os } {
+    tell_follower(mut st, kind, text, note, .Some(subject.clone()), false, .None)
+}
+
 /// Tells the chat here that follows `subject`. `release` ends the following once told.
 priv fn tell_follower(mut st: ouid.State, kind: Option<str>, text: str, note: std.json.Value, subject: Option<str>, release: bool, check: Option<Check>) needs { ouid.Os } {
     let .Some(s) = subject else { return }
@@ -400,6 +406,11 @@ pub fn task_moved(mut st: ouid.State, project_path: str, task_number: i64, from:
     change.push("from", ouid.text(from))
     change.push("to", ouid.text(to))
     st.push("task:status", [change.finish()])
+    hear_task_moved(mut st, project_path, task_number, from, to)
+}
+
+/// A move, here or on a machine this one is connected to, told to the task's follower.
+pub fn hear_task_moved(mut st: ouid.State, project_path: str, task_number: i64, from: str, to: str) needs { ouid.Os } {
     let subject = task_key(project_path, task_number)
     if st.follows.quiet.contains(subject) {
         if to == "done" {
