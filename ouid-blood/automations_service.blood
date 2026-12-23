@@ -794,3 +794,9 @@ pub fn caller_of(st: ouid.State, session: str) -> ouid.db.automations.Caller nee
         .None => ouid.db.automations.Caller { session: .Some(session.clone()), run: .None, automation: .None },
     }
 }
+
+/// The automation run behind a caller's token, if any: a task it creates or starts records it
+/// (`createdByRun`, `startedByRun`), as the router's `recordRunOnTask` does.
+pub fn run_of_caller(st: ouid.State, session: str) -> Option<str> needs { ouid.Os } {
+    caller_of(st, session).run
+}
