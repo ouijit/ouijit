@@ -62,7 +62,18 @@ func Take() (terminals []Terminal, chats []string) {
 			terminals = append(terminals, t)
 		}
 	}
+	pendingChats = chats
 	return terminals, chats
+}
+
+var pendingChats []string
+
+// TakeChats is the chats the last Take found, once: terminals take the snapshot
+// as they come back, and chats resume only after them.
+func TakeChats() []string {
+	chats := pendingChats
+	pendingChats = nil
+	return chats
 }
 
 // protected is src/protectedPaths.ts's isProtected: macOS asks before an app reads inside these.

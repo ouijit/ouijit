@@ -8,7 +8,6 @@ import (
 	"os"
 	"strings"
 	"time"
-
 )
 
 // Linear, for a machine reached over SSH, keeps no key of its own: each
