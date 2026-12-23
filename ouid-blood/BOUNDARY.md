@@ -24,14 +24,16 @@ helper process, `helper/claude.ts`, which ouid starts and owns. ACP chats need n
 
 A machine's ouid is this same binary, so Claude chats there need the helper and Node there too.
 The install (`machines_dial.blood`, `machines_node.blood`) sends `claude-helper.mjs` beside the
-binary and the pinned Node at `~/.ouijit/ouid/node/bin/node`, as `nodeFor` in `src/ouid/runtimes.ts`
-does: nodejs.org's build for the machine's `uname -sm` and libc (unofficial-builds for musl),
+binary. Node is at `~/.ouijit/ouid/node/bin/node`, chosen as `remoteNodeOf` in
+`src/ouid/machines.ts` chooses: a link to the machine's own `node` when its login shell has one of
+22 or newer, else the pinned runtime, as `nodeFor` in `src/ouid/runtimes.ts` fetches it: nodejs.org's build for the machine's `uname -sm` and libc (unofficial-builds for musl),
 checked against the release's SHASUMS256 and kept under this ouid's
 `runtimes/node-v<version>-<flavor>`. The version is `src/ouid/nodeRuntime.json`'s, which the build
 copies beside the binary. The download runs as a job on the loop before the install, so only that
 machine's install waits on it; a failed or refused download fails the install with why. The
 helper there finds that Node beside the binary (`chats_claude.blood`'s `helper_argv`: `OUID_NODE`,
-then `node/bin/node` beside it, then `PATH`). The `runtime` stamp is `shipped`.
+then `node/bin/node` beside it, then `PATH`). The `runtime` stamp is the machine's Node path or
+`shipped`, so a machine that gains or loses a Node is installed again.
 
 Codex, pi, OpenCode and ACP chats need neither file, and `chat:probe` does not need the helper: it
 runs `claude --version` and `claude auth status` itself, once the login shell's `PATH` is read.
