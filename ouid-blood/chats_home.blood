@@ -285,10 +285,7 @@ pub fn home_call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.
             return .Failed { message: "No conversation $id in the trash" }
         }
         stop_chat(mut st, id)
-        let _ = try {
-            let _ = st.db.run("DELETE FROM chat_subscriptions WHERE chat_id = ?", [.Text(id.clone())])?
-            let _ = st.db.run("DELETE FROM chat_sessions WHERE id = ?", [.Text(id.clone())])?
-        }
+        delete_chats(st, "id = ?", [.Text(id.clone())]) ?? ()
         if !project_chat {
             ouid.db.settings.delete(st.db, "homeChat:panels:$id") ?? ()
             ouid.tasks.trash_soon(mut st, conversation_dir(st, id))
