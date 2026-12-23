@@ -1,6 +1,7 @@
 package chats
 
 import (
+	"bytes"
 	"regexp"
 	"strings"
 	"time"
@@ -13,9 +14,17 @@ const (
 	maxTitle     = 60
 )
 
+var (
+	titleEscapes = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	titlePrefix  = regexp.MustCompile(`(?i)^(title:\s*)`)
+	titleMarkup  = regexp.MustCompile("[*_`#]")
+	titleQuotes  = regexp.MustCompile(`^["'“‘]+|["'”’]+$`)
+	titleStop    = regexp.MustCompile(`[.!]+$`)
+)
+
 func titlePrompt(message string) string {
-	if r := []rune(message); len(r) > 2000 {
-		message = string(r[:2000])
+	if runes := []rune(message); len(runes) > 2000 {
+		message = string(runes[:2000])
 	}
 	return strings.Join([]string{
 		"Write a title of two to five words for a conversation that opens with the message below. Reply with the title alone.",
@@ -26,64 +35,63 @@ func titlePrompt(message string) string {
 	}, "\n")
 }
 
-var (
-	titleColors  = regexp.MustCompile(`\x1b\[[0-9;]*m`)
-	titleLabel   = regexp.MustCompile(`(?i)^title:\s*`)
-	titleMarkup  = regexp.MustCompile("[*_`#]")
-	titleQuotes  = regexp.MustCompile(`^["'“‘]+|["'”’]+$`)
-	titleClosing = regexp.MustCompile(`[.!]+$`)
-)
-
-// cleanTitle is the last line an agent printed, as a title: no quotes, markup or closing full stop. "" for nothing usable.
+// cleanTitle is the last line an agent printed, as a title: no quotes, markup or closing full stop; "" for nothing usable.
 func cleanTitle(output string) string {
 	line := ""
-	for _, l := range strings.Split(titleColors.ReplaceAllString(output, ""), "\n") {
-		if t := strings.TrimSpace(l); t != "" {
-			line = t
+	for _, l := range strings.Split(titleEscapes.ReplaceAllString(output, ""), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			line = l
 		}
 	}
-	title := titleLabel.ReplaceAllString(line, "")
+	title := titlePrefix.ReplaceAllString(line, "")
 	title = titleMarkup.ReplaceAllString(title, "")
 	title = titleQuotes.ReplaceAllString(title, "")
-	title = strings.TrimSpace(titleClosing.ReplaceAllString(title, ""))
-	if title == "" || len([]rune(title)) > maxTitle {
+	title = strings.TrimSpace(titleStop.ReplaceAllString(title, ""))
+	if len([]rune(title)) > maxTitle {
 		return ""
 	}
 	return title
 }
 
-// suggestTitle is a short title for a conversation that opens with message,
-// from a one-shot of its agent in the session's sandbox; "" where the agent
-// has no one-shot, or it fails.
+// suggestTitle is a short title from a one-shot of the session's agent, in its
+// own sandbox and without its Ouijit token; "" where the agent has none, or it fails.
 func suggestTitle(id, message string) string {
 	host.mu.Lock()
 	s := host.sessions[id]
-	agentID := ""
+	var agentID string
 	if s != nil {
 		agentID = s.info.Str("agent")
 	}
 	host.mu.Unlock()
-	oneShotter, ok := agent.Get(agentID).(agent.OneShotter)
+	one, ok := agent.Get(agentID).(agent.OneShotter)
 	if s == nil || !ok || replaying() {
 		return ""
 	}
-	spawn := oneShotter.OneShot(titlePrompt(message))
+	spawn := one.OneShot(titlePrompt(message))
 	if spawn == nil {
 		return ""
 	}
-	// Without the session's token: a one-shot has no business with the API.
 	proc, err := host.spawn(s, "", *spawn)
 	if err != nil {
 		return ""
 	}
-	// Claude reads a piped stdin as more of the prompt, and waits for it to close.
 	_ = proc.Stdin.Close()
+	var out bytes.Buffer
+	read := make(chan struct{})
+	go func() {
+		_, _ = out.ReadFrom(proc.Stdout)
+		close(read)
+	}()
 	timer := time.AfterFunc(titleTimeout, func() { proc.Terminate(3 * time.Second) })
-	defer timer.Stop()
-	var lines []string
-	agent.Lines(proc.Stdout, func(line string) { lines = append(lines, line) })
-	if proc.ExitCode() != 0 {
+	code := proc.ExitCode()
+	timer.Stop()
+	select {
+	case <-read:
+	case <-time.After(500 * time.Millisecond):
 		return ""
 	}
-	return cleanTitle(strings.Join(lines, "\n"))
+	if code != 0 {
+		return ""
+	}
+	return cleanTitle(out.String())
 }

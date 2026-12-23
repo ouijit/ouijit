@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/ouijit/ouijit/ouid-go/internal/chats/agent"
 	"io"
 	"net/http"
 	"os"
@@ -38,6 +39,7 @@ echo "generation=$(cat "$d/generation" 2>/dev/null)"
 echo "noSandbox=$(cat "$d/no-sandbox" 2>/dev/null)"
 echo "nono=$("$d/bin/nono" --version 2>/dev/null | head -n 1)"
 if [ -r /etc/os-release ]; then (. /etc/os-release; echo "os=$NAME $VERSION_ID"); elif command -v sw_vers >/dev/null 2>&1; then echo "os=macOS $(sw_vers -productVersion)"; fi
+n=$(command -v node 2>/dev/null) && echo "node=$n" && echo "nodeVersion=$("$n" -v 2>/dev/null)"
 true`
 
 // unbuildable is how the install says the machine cannot build the holder.
@@ -46,8 +48,31 @@ const unbuildable = 3
 // glibcFloor is the oldest glibc the `ouijit` command's Node runs on; ouid itself is static.
 const glibcFloor = "2.34"
 
-// runtimeStamp tells this build's install from one an older app made, which ran ouid under Node.
-const runtimeStamp = "go"
+// nodeMajor is the oldest Node the Claude helper runs on; a machine with less, or none, is given Node with ouid.
+const nodeMajor = 22
+
+// runtimeStamp tells this build's install from one an older app made, which ran
+// ouid under Node, and says which Node runs the Claude helper there: one that
+// changes means installing again.
+func runtimeStamp(f facts) string {
+	if node := remoteNode(f); node != "" {
+		return "go:" + node
+	}
+	return "go:shipped"
+}
+
+var nodeMajorIn = regexp.MustCompile(`^v(\d+)`)
+
+func remoteNode(f facts) string {
+	m := nodeMajorIn.FindStringSubmatch(f["nodeVersion"])
+	if m == nil || f["node"] == "" {
+		return ""
+	}
+	if major, _ := strconv.Atoi(m[1]); major < nodeMajor {
+		return ""
+	}
+	return f["node"]
+}
 
 type facts map[string]string
 
@@ -346,7 +371,7 @@ func exists(p string) bool {
 // stage links the files ouid runs from there into dir under the names they
 // take. Without a verified nono, a `no-sandbox` file says why, and the ouid
 // there refuses sandboxed launches with it.
-func stage(p *payload, t target, dir string) error {
+func stage(p *payload, t target, shipNode bool, dir string) error {
 	link := func(source, name string) error {
 		full := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -360,6 +385,20 @@ func stage(p *payload, t target, dir string) error {
 	}
 	if err := link(ouid, "ouid"); err != nil {
 		return err
+	}
+	if helper := agent.HelperScript(); exists(helper) {
+		if err := link(helper, "claude-helper.cjs"); err != nil {
+			return err
+		}
+		if shipNode {
+			node, err := nodeFor(t)
+			if err != nil {
+				return err
+			}
+			if err := link(node, "node/bin/node"); err != nil {
+				return err
+			}
+		}
 	}
 	cli, err := cliFor(p, t)
 	if err != nil {
@@ -386,8 +425,8 @@ func stage(p *payload, t target, dir string) error {
 	}
 }
 
-func stamps(version string) [][2]string {
-	return [][2]string{{"version", version}, {"runtime", runtimeStamp}, {"generation", strconv.Itoa(wire.Generation)}}
+func stamps(version string, f facts) [][2]string {
+	return [][2]string{{"version", version}, {"runtime", runtimeStamp(f)}, {"generation", strconv.Itoa(wire.Generation)}}
 }
 
 // installDecision: "newer" is never installed over, since another computer,
@@ -399,15 +438,18 @@ func installDecision(f facts, version string) string {
 	if compareVersions(f["version"], version) > 0 {
 		return "newer"
 	}
-	if f["version"] == version && f["runtime"] == runtimeStamp && f["generation"] == strconv.Itoa(wire.Generation) {
+	if f["version"] == version && f["runtime"] == runtimeStamp(f) && f["generation"] == strconv.Itoa(wire.Generation) {
 		return "current"
 	}
 	return "install"
 }
 
-func installScript(p *payload) string {
+func installScript(p *payload, f facts) string {
 	var stamped strings.Builder
-	for _, s := range stamps(p.version) {
+	if node := remoteNode(f); node != "" {
+		fmt.Fprintf(&stamped, "mkdir -p node/bin; ln -sf %s node/bin/node\n", shellQuote(node))
+	}
+	for _, s := range stamps(p.version, f) {
 		fmt.Fprintf(&stamped, "printf %%s %s > %s\n", shellQuote(s[1]), s[0])
 	}
 	return fmt.Sprintf(`set -e
@@ -447,7 +489,7 @@ func install(m *machine, f facts, t target, force bool) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	if err := stage(p, t, dir); err != nil {
+	if err := stage(p, t, shipsNode(f), dir); err != nil {
 		return err
 	}
 	tar := exec.Command("tar", "-czhf", "-", "-C", dir, ".")
@@ -460,7 +502,7 @@ func install(m *machine, f facts, t target, force bool) error {
 	if err := tar.Start(); err != nil {
 		return err
 	}
-	_, err = sshRun(m.host, posix(installScript(p)), archive, m)
+	_, err = sshRun(m.host, posix(installScript(p, f)), archive, m)
 	_ = tar.Wait()
 	if err != nil {
 		var sshErr *sshError
@@ -524,6 +566,9 @@ func consentRows(f facts, t target) []consentRow {
 	}
 	bytes += size(filepath.Join(p.bin, "ouijit"))
 	rows := []consentRow{{What: fmt.Sprintf("Ouijit %s for %s", release(p.version), system), Where: "~/" + remoteDir + "/ouid", Size: megabytes(bytes)}}
+	if shipsNode(f) {
+		rows = append(rows, consentRow{What: fmt.Sprintf("Node %s, to run Claude chats", nodeVersion), Where: "~/" + remoteDir + "/node"})
+	}
 	if nono, err := nonoTo(p, t); err == nil {
 		verified := ""
 		if t.name() != localTarget().name() {
@@ -540,13 +585,20 @@ func consentRows(f facts, t target) []consentRow {
 	return append(rows, consentRow{What: "Settings and session data", Where: "~/.ouijit/"})
 }
 
-func installsText() string {
+func installsText(f facts) string {
 	version := ""
 	if p := currentPayload(); p != nil {
 		version = release(p.version)
 	}
-	return fmt.Sprintf("Copies Ouijit %s to ~/%s.", version, remoteDir)
+	withNode := ""
+	if shipsNode(f) {
+		withNode = ", with Node for Claude chats"
+	}
+	return fmt.Sprintf("Copies Ouijit %s to ~/%s%s.", version, remoteDir, withNode)
 }
+
+// shipsNode: only a build with the Claude helper needs Node there, and only where the machine has none new enough.
+func shipsNode(f facts) bool { return remoteNode(f) == "" && exists(agent.HelperScript()) }
 
 // compareVersions is semver, a prerelease before its release, then the build stamp after `+`.
 func compareVersions(a, b string) int {

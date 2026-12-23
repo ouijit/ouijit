@@ -36,7 +36,8 @@ type helperReply struct {
 
 var claudeHelper = &helper{pending: map[string]chan helperReply{}, sessions: map[string]*ClaudeSession{}}
 
-func helperScript() string {
+// HelperScript is the bundled Node helper that runs Claude Code chats.
+func HelperScript() string {
 	if p := os.Getenv("OUID_CLAUDE_HELPER"); p != "" {
 		return p
 	}
@@ -49,9 +50,16 @@ func helperScript() string {
 	return filepath.Join(paths.Resources(), "claude-helper.cjs")
 }
 
+// nodeBinary is OUID_NODE, else the Node an install on another machine put beside ouid, else the one on PATH.
 func nodeBinary() string {
 	if p := os.Getenv("OUID_NODE"); p != "" {
 		return p
+	}
+	if exe, err := os.Executable(); err == nil {
+		exe, _ = filepath.EvalSymlinks(exe)
+		if p := filepath.Join(filepath.Dir(exe), "node", "bin", "node"); fileExists(p) {
+			return p
+		}
 	}
 	if p, err := exec.LookPath("node"); err == nil {
 		return p
@@ -82,7 +90,7 @@ func (h *helper) ensure() (*Process, error) {
 	if h.proc != nil && !h.proc.Exited() {
 		return h.proc, nil
 	}
-	proc, err := StartProcess(Launch{File: nodeBinary(), Args: []string{helperScript()}, Cwd: paths.Home(), Env: helperEnv()})
+	proc, err := StartProcess(Launch{File: nodeBinary(), Args: []string{HelperScript()}, Cwd: paths.Home(), Env: helperEnv()})
 	if err != nil {
 		return nil, fmt.Errorf("Claude's helper did not start: %w", err)
 	}

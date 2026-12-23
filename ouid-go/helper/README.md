@@ -6,9 +6,18 @@ bundled by `build.mjs` into `bin/claude-helper.cjs` (esbuild, ~1.7 MB). Every
 other agent (ACP, and the ones still to port) runs in Go.
 
 ouid starts one helper on the first Claude chat and keeps it until it stops.
-It runs `node claude-helper.cjs` with the Node on `PATH` (or `OUID_NODE`); the
-script is `OUID_CLAUDE_HELPER`, else `claude-helper.cjs` beside the ouid
-binary, else the one in the app's resources.
+It runs `node claude-helper.cjs`. The script is `OUID_CLAUDE_HELPER`, else
+`claude-helper.cjs` beside the ouid binary, else the one in the app's
+resources. Node is `OUID_NODE`, else `node/bin/node` beside the ouid binary,
+else the one on `PATH`.
+
+On another machine, the install puts the helper beside that machine's ouid in
+`~/.ouijit/ouid/`, and with it `node/bin/node`: a link to the machine's own
+Node where it has 22 or newer, else the Node the app pins
+(`src/ouid/nodeRuntime.json`) for that machine's system, fetched from nodejs.org
+(unofficial-builds for musl), checked against its checksum and kept under
+`<userData>/ouid/runtimes/`. Installing asks first, and lists that Node when it
+is shipped.
 
 ## What ouid keeps
 

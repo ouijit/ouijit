@@ -520,7 +520,6 @@ func nameUntitled(id, message string) {
 	relabel(placeholder)
 	go func() {
 		title := suggestTitle(id, message)
-		// Unless the user renamed it meanwhile.
 		if snap := GetSnapshot(id); title != "" && snap != nil && snap.Info.Str("label") == placeholder {
 			relabel(title)
 		}

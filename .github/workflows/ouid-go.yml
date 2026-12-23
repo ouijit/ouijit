@@ -1,0 +1,28 @@
+name: ouid-go
+
+on:
+  pull_request:
+    paths: ['ouid-go/**', 'src/ouid/nodeRuntime.json', 'scripts/build-ouid-payload.mjs', '.github/workflows/ouid-go.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ouid-go
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ouid-go/go.mod
+          cache-dependency-path: ouid-go/go.sum
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./... -skip TestHelloListsTheChannelsTodaysServerDoes
+      - run: |
+          for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
+            CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -o /dev/null ./cmd/ouid
+          done

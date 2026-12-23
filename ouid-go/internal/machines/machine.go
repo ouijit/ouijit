@@ -250,7 +250,7 @@ func (m *machine) open(consent bool) error {
 			rows := consentRows(f, *t)
 			m.set(func() {
 				m.status = "needs_install"
-				m.installs = installsText()
+				m.installs = installsText(f)
 				if m.adding != nil {
 					m.adding = &adding{Step: "connecting", Consent: rows}
 				}
