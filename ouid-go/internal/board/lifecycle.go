@@ -107,7 +107,6 @@ func exists(p string) bool {
 	return err == nil
 }
 
-// beginTask makes a task's worktree and moves a to-do to in progress.
 func beginTask(project string, n int, branch string) StartResult {
 	task := GetTask(project, n)
 	base := ""

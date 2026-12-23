@@ -33,7 +33,6 @@ func isSandboxProvider(v any) bool {
 
 func isActiveSandbox(provider string) bool { return provider != "" && provider != "none" }
 
-// Hooks are a project's hooks by type.
 func Hooks(project string) map[string]Hook {
 	rows, err := store.DB().Query(`SELECT id, type, name, command, description, restart_if_running, sandbox
 		FROM hooks WHERE project_path = ? ORDER BY type`, project)
@@ -58,7 +57,6 @@ func Hooks(project string) map[string]Hook {
 	return out
 }
 
-// HookOf is a project's hook of one type, if it has one.
 func HookOf(project, hookType string) (Hook, bool) {
 	h, ok := Hooks(project)[hookType]
 	return h, ok

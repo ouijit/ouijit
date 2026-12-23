@@ -103,7 +103,6 @@ func queryRows(query string, args ...any) []*row {
 	return out
 }
 
-// GetTask is a live task by number, or nil.
 func GetTask(project string, n int) *Task {
 	if r := liveRow(project, n); r != nil {
 		return &r.Task
@@ -367,7 +366,6 @@ func reorder(project string, n int, status string, index int) error {
 	return tx.Commit()
 }
 
-// SetTaskRun records the automation run that created ("created") or started ("started") a task.
 func SetTaskRun(project string, n int, how, runID string) {
 	column := "created_by_run"
 	if how == "started" {

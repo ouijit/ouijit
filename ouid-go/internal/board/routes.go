@@ -22,9 +22,9 @@ var (
 	QuietMove = func(project string, n int) func() { return func() {} }
 )
 
-// StartedBy hears a task some caller started over the API.
 var startedListeners []func(caller api.Caller, project string, n int)
 
+// OnStartedBy hears a task a caller started over the API: what follows it, and the chat that started it.
 func OnStartedBy(f func(caller api.Caller, project string, n int)) {
 	startedListeners = append(startedListeners, f)
 }
