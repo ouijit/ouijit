@@ -56,7 +56,12 @@ export async function sessionName(info: ChatSessionInfo): Promise<string> {
   return info.taskId != null ? taskName(info.projectPath, info.taskId) : (info.label ?? 'A chat');
 }
 
-const eventNote = (text: string): WakeNote => ({ kind: 'event', text });
+export const eventNote = (who: string, what: string, subject?: string): WakeNote => ({
+  kind: 'event',
+  text: `${who} ${what}`,
+  who,
+  ...(subject && { subject }),
+});
 
 /** How whoever was working with a chat whose agent has gone carries its conversation on. */
 export async function carryOnHint(info: ChatSessionInfo): Promise<string> {
@@ -82,7 +87,7 @@ async function tellUnreadSenders(info: ChatSessionInfo, unread: { from: string; 
     await mailbox.post(
       sender,
       `${who} ended before reading your message ${quoted}. Nothing is working on it. ${await carryOnHint(info)}`,
-      eventNote(`${name} ended before reading your message`),
+      eventNote(name, 'ended before reading your message', sessionSubject(info.id)),
     );
   }
 }
@@ -187,7 +192,7 @@ async function takenOver(subject: string, by: string | null): Promise<{ text: st
   const who = info ? `${await sessionName(info)} (chat ${info.id})` : 'a terminal';
   return {
     text: `${who} set ${what} work and follows it now. You won't hear from it again unless you message it.`,
-    note: eventNote(`${name} was taken over`),
+    note: eventNote(name, 'was taken over', subject),
   };
 }
 
@@ -220,7 +225,7 @@ export async function answered(by: string | null, id: string, requestId: string,
   await mailbox.post(
     to,
     `${whoAnswered} answered ${who} request ${requestId}: ${said}.`,
-    eventNote(`${name} was answered: ${said}`),
+    eventNote(name, `was answered: ${said}`, sessionSubject(id)),
   );
 }
 
@@ -315,7 +320,7 @@ async function tellFollower(
   if (!to) return;
   if (release) unfollow(subject!);
   if (kind && !(await loadHomeChatSettings()).wake[kind]) return;
-  await mailbox.post(to, text, note, check);
+  await mailbox.post(to, text, { ...note, subject: subject! }, check);
 }
 
 /** Straight to one conversation, whatever the settings: the answer to something it asked. */
@@ -416,7 +421,7 @@ export function installHomeChatWakes(): void {
           wakeFollower(
             'turnEnded',
             `${who} finished its turn.`,
-            eventNote(`${name} finished its turn`),
+            eventNote(name, 'finished its turn'),
             sessionSubject(sessionId),
             { check: { idle: sessionId } },
           ),
@@ -458,7 +463,7 @@ export function installHomeChatWakes(): void {
       tellFollower(
         'taskMoved',
         `${who} moved from ${COLUMNS[change.from] ?? change.from} to ${to}.`,
-        eventNote(`${name} moved to ${to}`),
+        eventNote(name, `moved to ${to}`),
         taskSubject(change),
         { release: change.to === 'done' },
       ),

@@ -21,11 +21,11 @@ import type {
 import { relativeToCard } from './cardPaths';
 import { Tooltip } from '../ui/Tooltip';
 import { MessageAttachments } from './MessageAttachments';
-import { useHomeChatStore, useIsHomeChat } from '../../stores/homeChatStore';
+import { useIsHomeChat } from '../../stores/homeChatStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { useChatStore } from '../../stores/chatStore';
-import { openHomeChat } from './homeChatActions';
-import { focusTerminal } from '../navigation';
+import { FoldBody } from '../ui/FoldBody';
+import { taskOfKey } from '../../chat/preferences';
 
 const TOOL_ICONS: Record<ToolKind, string> = {
   command: 'terminal',
@@ -531,42 +531,109 @@ export function CopyAction({ text }: { text: string }) {
   );
 }
 
-/** Who sent a message no person typed here: one of Chat's conversations, or another session. */
-function SenderName({ from }: { from: string }) {
-  const home = useIsHomeChat(from);
-  const title = useHomeChatStore((s) => s.chats.find((chat) => chat.id === from)?.title);
-  const label = useTerminalStore((s) => s.displayStates[from]?.label);
-  const projectPath = useTerminalStore((s) => s.displayStates[from]?.projectPath);
-  const chat = useChatStore((s) => from in s.sessions);
-  const name = home ? 'Chat' : (label ?? 'Another session');
-  const detail = home ? title : undefined;
-  return (
-    <button
-      type="button"
-      onClick={() => void (home ? openHomeChat(from) : focusTerminal(from))}
-      className="mb-1 flex items-center gap-1.5 min-w-0 max-w-full text-[12px] text-text-secondary hover:text-text-primary transition-colors duration-100"
-    >
-      {home ? (
-        <LoneBubble />
-      ) : chat ? (
-        <Tile projectPath={projectPath ?? ''} chat />
-      ) : (
-        <Icon name="terminal-window" className="w-3.5 h-3.5 shrink-0 text-text-tertiary" />
-      )}
-      <span className="shrink-0">{name}</span>
-      {detail && <span className="truncate text-text-tertiary">· {detail}</span>}
-    </button>
+interface Sender {
+  icon: ReactNode;
+  task?: number;
+}
+
+/**
+ * How a line shows who it is from or about: a task's key, one of Chat's
+ * conversations, or a chat or terminal by id. Null for one this window
+ * knows nothing of.
+ */
+function useSender(subject: string | undefined): Sender | null {
+  const task = subject ? taskOfKey(subject) : null;
+  const id = task ? '' : (subject ?? '');
+  const home = useIsHomeChat(id);
+  const taskChat = useChatStore((s) =>
+    task
+      ? Object.values(s.sessions).some(
+          ({ info }) => info.projectPath === task.projectPath && info.taskId === task.taskNumber,
+        )
+      : false,
   );
+  const chat = useChatStore((s) => (id ? s.sessions[id]?.info : undefined));
+  const display = useTerminalStore((s) => (id ? s.displayStates[id] : undefined));
+  if (task) return { icon: <Tile projectPath={task.projectPath} chat={taskChat} />, task: task.taskNumber };
+  if (!id) return null;
+  if (home) return { icon: <LoneBubble /> };
+  const projectPath = chat?.projectPath ?? display?.projectPath;
+  if (projectPath === undefined) return null;
+  return {
+    icon: <Tile projectPath={projectPath} chat={Boolean(chat)} />,
+    task: chat?.taskId ?? display?.taskId ?? undefined,
+  };
+}
+
+/**
+ * A message between agents, or Ouijit's news, as one quiet line: who it is
+ * from or about, and what it says first. Opened, the rest shows in a fold.
+ */
+export function SenderLine({
+  subject,
+  line,
+  who,
+  rest,
+}: {
+  subject?: string;
+  line: string;
+  /** The name `line` opens with, left to the icon where there is one. */
+  who?: string;
+  rest?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const sender = useSender(subject);
+  const expanded = open && Boolean(rest);
+  const shown = sender && who && line.startsWith(`${who} `) ? capitalized(line.slice(who.length + 1)) : line;
+  return (
+    <div className="min-w-0 flex flex-col">
+      <button
+        type="button"
+        title={who}
+        className={`w-full min-w-0 min-h-[22px] flex ${expanded ? 'items-start' : 'items-center'} gap-2 text-left text-[13px] text-text-tertiary enabled:hover:text-text-primary transition-colors duration-100`}
+        onClick={() => setOpen(!open)}
+        disabled={!rest}
+        aria-expanded={rest ? expanded : undefined}
+      >
+        <span className="h-[22px] flex items-center gap-2 shrink-0">
+          {rest ? (
+            <Icon name={expanded ? 'caret-down' : 'caret-right'} className="w-3 h-3 shrink-0" />
+          ) : (
+            <span className="w-3" />
+          )}
+          {sender?.icon}
+          {sender?.task != null && <span className="tabular-nums">T-{sender.task}</span>}
+        </span>
+        {expanded ? <span className="min-w-0 flex-1 py-0.5 break-words">{shown}</span> : <FadeLine>{shown}</FadeLine>}
+      </button>
+      {expanded && <FoldBody className="pl-5 pb-2">{rest}</FoldBody>}
+    </div>
+  );
+}
+
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+function FromLine({ node }: { node: UserMessageNode }) {
+  const [line, ...more] = node.text.trim().split('\n');
+  const text = more.join('\n').trim();
+  const rest = (text || node.attachments.length > 0) && (
+    <>
+      {node.attachments.length > 0 && <MessageAttachments attachments={node.attachments} />}
+      {text && (
+        <div className="text-sm text-text-secondary leading-relaxed whitespace-pre-wrap break-words">{text}</div>
+      )}
+    </>
+  );
+  return <SenderLine subject={node.from} line={line.replace(/\*\*|`/g, '')} rest={rest || undefined} />;
 }
 
 function UserMessageView({ node, waiting, onEdit }: { node: UserMessageNode; waiting?: boolean; onEdit?: () => void }) {
   if (node.wake) {
     return <div className="text-[13px] text-text-tertiary whitespace-pre-wrap break-words">{node.text}</div>;
   }
-  const from = node.from;
+  if (node.from) return <FromLine node={node} />;
   return (
-    <div className={`group/user flex flex-col ${from ? 'items-start' : 'items-end'}`}>
-      {from && <SenderName from={from} />}
+    <div className="group/user flex flex-col items-end">
       {node.attachments.length > 0 && (
         <div className={`max-w-[85%] flex flex-col items-end gap-1.5 ${node.text ? 'mb-1.5' : ''}`}>
           <MessageAttachments attachments={node.attachments} />
@@ -575,7 +642,7 @@ function UserMessageView({ node, waiting, onEdit }: { node: UserMessageNode; wai
       {node.text && (
         <Tooltip
           text={waiting && 'Waiting for the current step'}
-          placement={from ? 'right' : 'left'}
+          placement="left"
           referenceClassName={`max-w-[85%] rounded-[12px] px-3 py-2 text-sm whitespace-pre-wrap break-words ${
             waiting
               ? 'outline-dashed outline-1 -outline-offset-1 outline-ink/25 text-text-secondary'
@@ -585,9 +652,7 @@ function UserMessageView({ node, waiting, onEdit }: { node: UserMessageNode; wai
           {node.text}
         </Tooltip>
       )}
-      <div
-        className={`mt-1 -mb-3.5 ${from ? '-ml-1' : '-mr-1'} flex items-center gap-2 h-[22px] text-[11px] text-text-tertiary`}
-      >
+      <div className="mt-1 -mb-3.5 -mr-1 flex items-center gap-2 h-[22px] text-[11px] text-text-tertiary">
         {node.delivery === 'queued' && <span>Queued</span>}
         {node.delivery === 'steer' && !waiting && <span>Sent mid-turn</span>}
         <span className="flex items-center opacity-0 group-hover/user:opacity-100 focus-within:opacity-100 transition-opacity duration-100">

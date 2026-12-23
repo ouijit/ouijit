@@ -130,6 +130,9 @@ describe('following', () => {
       await until(WORKER, settled(2));
       const told = await until(PROJECT_CHAT, settled(1));
       expect(wakes(told)).toEqual([`Ouijit: ${title}, chat ${WORKER}, finished its turn.`]);
+      // The transcript shows that news as a line under the worker's icon, its name left to the icon.
+      const news = told.nodes.find((n): n is UserMessageNode => n.kind === 'user_message' && n.wake === true)!;
+      expect(news.notes).toEqual([{ kind: 'event', text: `${title} finished its turn`, who: title, subject: WORKER }]);
       // The project chat reports the worker's turn, so that turn ends without a sound; the news it is told does not.
       expect(chatHost.snapshot(WORKER)!.info.quiet).toBe(true);
       expect(told.info.quiet).toBe(false);
