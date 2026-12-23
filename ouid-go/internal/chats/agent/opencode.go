@@ -268,7 +268,6 @@ func (s *OpencodeSession) call(method, path string, body any) ([]byte, error) {
 	return text, nil
 }
 
-// data is the `data` of an answer shaped `{ data }`.
 func (s *OpencodeSession) data(method, path string, body any) (J, error) {
 	text, err := s.call(method, path, body)
 	if err != nil {

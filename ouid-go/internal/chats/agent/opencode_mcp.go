@@ -353,7 +353,6 @@ func (m *opencodeMcp) add(spec J, scope string) error {
 	return err
 }
 
-// runAgentCommand runs one of the agent's own commands to its end, and is what it printed, or why it failed.
 func runAgentCommand(spawn func(Spawn) (*Process, error), command string, args []string, cwd string) (string, error) {
 	proc, err := spawn(Spawn{Command: command, Args: args, Cwd: cwd})
 	if err != nil {
