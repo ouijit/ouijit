@@ -20,6 +20,9 @@ pub struct Session {
 /// The terminals and chats slices own live sessions; until they answer here, no token names one,
 /// so a sandboxed caller reads as being on no task and gets View access.
 pub fn session_of(st: ouid.State, id: str) -> Option<Session> {
+    if ouid.chats.session_of(st, id) is .Some(chat) {
+        return .Some(chat)
+    }
     .None
 }
 
@@ -30,7 +33,7 @@ pub fn task_sessions(st: ouid.State, project_path: str, task_number: i64) -> std
 
 /// Chats on the task, which a move to done ends. Chats slice to fill.
 pub fn chats_on_task(st: ouid.State, project_path: str, task_number: i64) -> Vec<str> {
-    []
+    ouid.chats.on_task(st, project_path, task_number)
 }
 
 /// Whether the session is the home Chat, which reads every project.

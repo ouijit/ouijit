@@ -576,7 +576,7 @@ pub fn acp_answer(mut st: ouid.State, s: Session, rpc_id: std.json.Value, answer
     acp_write(mut st, s, object([("id", rpc_id.clone()), ("result", object([("outcome", outcome)]))]))
 }
 
-pub fn acp_prompt(mut st: ouid.State, mut s: Session, id: str, text: str, attachments: Vec<std.json.Value>) needs { ouid.Os } {
+pub fn acp_prompt(mut st: ouid.State, mut s: Session, text: str, attachments: Vec<std.json.Value>) needs { ouid.Os } {
     s.acp.turn += 1
     s.acp.stream_kind = ""
     let blocks: Vec<std.json.Value> = []

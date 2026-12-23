@@ -7,10 +7,11 @@ priv const FLUSH_DELAY_MS: u64 = 300
 /// Events kept for a client catching up; one that falls further behind takes a fresh snapshot.
 priv const REPLAY_WINDOW: u64 = 4000
 
-/// Where a reply goes: a socket call, an HTTP request, or nobody.
+/// Where a reply goes: a socket call, an HTTP request, or nobody. An HTTP route answers the
+/// value as is, as `{id}` (`"id"`), or as `{success: true}` (`"success"`).
 pub enum Answer {
     Socket { call: ouid.Call },
-    Http { call: ouid.HttpCall },
+    Http { call: ouid.HttpCall, shape: str },
     Nobody,
 }
 
