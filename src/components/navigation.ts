@@ -24,6 +24,7 @@ import { addChatCard, reconnectChatSessions, type AddChatCardOptions } from './c
 import { opensAsChat } from '../services/chatSettings';
 import { makePlaceholderId, surfaceStartWarnings } from '../services/taskStartService';
 import { terminalInstances } from './terminal/terminalRegistry';
+import { generateId } from '../utils/ids';
 import { ensureWorktree } from '../services/worktreeRecovery';
 import { UNTITLED_CHAT, type TaskSurface } from '../chat/preferences';
 import { openHomeChat } from './chat/homeChatActions';
@@ -266,18 +267,14 @@ export async function openTaskSessionInView(
   surface: TaskSurface,
 ): Promise<void> {
   const { selection } = useAppStore.getState();
-  const before = new Set(useTerminalStore.getState().order);
-  if (!(await openTaskShell(projectPath, task, { mode: 'resume', fresh: surface }))) return;
-  const terminals = useTerminalStore.getState();
-  // Another card may have come to the front while this one started.
-  const opened = terminals.order.find((id) => !before.has(id));
-  if (!opened) return;
+  const id = generateId('pty');
+  if (!(await openTaskShell(projectPath, task, { mode: 'resume', fresh: surface, ptyId: id, chat: { id } }))) return;
   let stack: string | undefined;
   if (selection.kind === 'terminal') {
-    const joined = stackMembers(terminals, selection.stack).includes(opened);
-    stack = joined ? selection.stack : stackFrom([...unitsOf(selection.stack), terminalUnit(opened)]);
+    const joined = stackMembers(useTerminalStore.getState(), selection.stack).includes(id);
+    stack = joined ? selection.stack : stackFrom([...unitsOf(selection.stack), terminalUnit(id)]);
   }
-  useAppStore.getState().showTerminal(opened, stack);
+  useAppStore.getState().showTerminal(id, stack);
 }
 
 /** One of a task's earlier chats, open as a card again with its conversation. */

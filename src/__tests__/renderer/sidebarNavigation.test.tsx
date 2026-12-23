@@ -62,6 +62,7 @@ vi.mock('../../components/terminal/terminalReact', () => {
     }
     async spawnPty(options: PtySpawnOptions) {
       const result = await window.api.pty.spawn(options);
+      useTerminalStore.getState().rekeyTerminal(this.ptyId, result.ptyId!);
       this.ptyId = result.ptyId!;
       return this.ptyId;
     }
@@ -121,6 +122,7 @@ beforeEach(() => {
   useTerminalStore.setState(useTerminalStore.getInitialState(), true);
   useUIStore.setState(useUIStore.getInitialState(), true);
   useAppStore.setState({ projects: [ALPHA, BRAVO], taskCacheByProject: { ...TASKS }, viewByProject: {} });
+  useCanvasStore.setState({ canvasByProject: {} });
   useAppStore.getState().select({ kind: 'none' });
   spawned = [];
   vi.mocked(window.api.task.getAll).mockImplementation(async (path) => TASKS[path] ?? []);
@@ -131,8 +133,8 @@ beforeEach(() => {
     status: 'present',
     worktreePath: `/wt/${n}`,
   }));
-  vi.mocked(window.api.pty.spawn).mockImplementation(async () => {
-    const ptyId = `pty-${spawned.length + 1}`;
+  vi.mocked(window.api.pty.spawn).mockImplementation(async (options) => {
+    const ptyId = options.ptyId ?? `pty-${spawned.length + 1}`;
     spawned.push(ptyId);
     return { success: true, ptyId };
   });
@@ -440,6 +442,12 @@ describe('stacking several from the sidebar', () => {
   });
 
   test('a task terminal joins the tag stack it was opened from, whichever project and card are in front by then', async () => {
+    vi.mocked(window.api.sandbox.status).mockResolvedValue([
+      { providerId: 'nono', available: true } satisfies SandboxProviderStatus,
+    ]);
+    vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) =>
+      key === `defaultSandbox:${BRAVO.path}` ? 'nono' : undefined,
+    );
     const docs = await spawn(ALPHA.path, 9);
     const pricing = await spawn(BRAVO.path, 3);
     act(() => [docs, pricing].forEach((id) => terminalInstances.get(id)!.setTags(['launch'])));
@@ -448,24 +456,37 @@ describe('stacking several from the sidebar', () => {
     act(() => void useTerminalStore.getState().activate(pricing));
     await waitFor(() => expect(cards()).toEqual([docs, pricing].sort()));
 
+    // A sandboxed card is listed before its spawn returns, so others can get in front of it meanwhile.
     let finish = () => {};
     const waiting = new Promise<void>((resolve) => (finish = resolve));
-    vi.mocked(window.api.pty.spawn).mockImplementationOnce(async () => {
+    vi.mocked(window.api.pty.spawn).mockImplementationOnce(async (options) => {
       await waiting;
-      spawned.push('pty-late');
-      return { success: true, ptyId: 'pty-late' };
+      return { success: true, ptyId: options.ptyId };
     });
     press('i');
     await waitFor(() => expect(window.api.pty.spawn).toHaveBeenCalledTimes(3));
+    const late = vi.mocked(window.api.pty.spawn).mock.lastCall![0].ptyId!;
+    await act(async () => {
+      await addProjectTerminal(ALPHA.path, undefined, { background: true });
+    });
     act(() => void useTerminalStore.getState().activate(docs));
     await act(async () => finish());
 
-    await waitFor(() => expect(front()).toBe('pty-late'));
-    expect(display('pty-late')).toMatchObject({ taskId: 3, projectPath: BRAVO.path });
-    expect(cards()).toEqual([docs, pricing, 'pty-late'].sort());
+    await waitFor(() => expect(front()).toBe(late));
+    expect(display(late)).toMatchObject({ taskId: 3, projectPath: BRAVO.path, sandboxProvider: 'nono' });
+    expect(cards()).toEqual([docs, pricing, late].sort());
+
+    vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
+    vi.mocked(window.api.sandbox.status).mockResolvedValue([]);
   });
 
   test('on the canvas the title bar opens in the task of the selected card, else in the project', async () => {
+    vi.mocked(window.api.sandbox.status).mockResolvedValue([
+      { providerId: 'nono', available: true } satisfies SandboxProviderStatus,
+    ]);
+    vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) =>
+      key === `defaultSandbox:${ALPHA.path}` ? 'nono' : undefined,
+    );
     const docs = await spawn(ALPHA.path, 9);
     const select = (selected: boolean) =>
       act(() =>
@@ -496,6 +517,7 @@ describe('stacking several from the sidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New task terminal' }));
     await waitFor(() => expect(spawned).toHaveLength(2));
     expect(vi.mocked(window.api.pty.spawn).mock.lastCall![0]).toMatchObject({ taskId: 9 });
+    expect(useCanvasStore.getState().canvasByProject[ALPHA.path].nodes.map((n) => n.id)).toEqual([docs, spawned[1]]);
     select(false);
     expect(screen.getByRole('button', { name: 'New project terminal' })).toBeTruthy();
 
@@ -503,6 +525,8 @@ describe('stacking several from the sidebar', () => {
       useProjectStore.getState().setTerminalLayout('stack');
       useExperimentalStore.setState({ flagsByProject: {} });
     });
+    vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
+    vi.mocked(window.api.sandbox.status).mockResolvedValue([]);
   });
 
   test('⌘- and shift-clicking rows in one group stacks them, and a whole project or tag stacks at once', async () => {
