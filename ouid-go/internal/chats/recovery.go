@@ -110,6 +110,7 @@ func liveChatsAtLastStop() []liveChat {
 }
 
 func resumeAtStart() {
+	standIn()
 	atLastStop := liveChatsAtLastStop()
 	trackLiveChats()
 	resumeChats(atLastStop)

@@ -147,6 +147,7 @@ func init() {
 		rememberLiveChats()
 		flushCards()
 		killAll()
+		agent.StopHelper()
 	})
 	core.AfterTerminals(resumeAtStart)
 }

@@ -8,6 +8,7 @@ HERE=$(cd "$(dirname "$0")/../.." && pwd)
 export PATH="$HOME/.local/go/bin:$PATH"
 (cd "$HERE/ouid-go" && CGO_ENABLED=0 go build -o bin/ouid ./cmd/ouid)
 [ -e "$HERE/node_modules" ] || ln -s "$MAIN/node_modules" "$HERE/node_modules"
+(cd "$HERE" && node ouid-go/helper/build.mjs)
 export OUID_BIN="$HERE/ouid-go/bin/ouid"
 export OUIJIT_CLI="$MAIN/resources/bin/ouijit"
 export OUID_RESOURCES="$MAIN/resources"
