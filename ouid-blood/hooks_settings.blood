@@ -474,10 +474,19 @@ priv fn pinned(st: ouid.State) -> Vec<str> needs { ouid.Os } {
     ids
 }
 
+/// Chat's own conversations, a project's chat, and an automation's that belongs to no project;
+/// another machine's automation is taken on its word.
 priv fn pinnable(st: ouid.State, id: str) -> bool needs { ouid.Os } {
-    if id.starts_with("home-") { return true }
-    let row = st.db.get("SELECT role, trashed_at FROM chat_sessions WHERE id = ?", [.Text(id.clone())]) ?? .None
-    row is .Some(r) && r.text("role") == .Some("project") && r.text("trashed_at").is_none()
+    if id.starts_with("automation:/") || id.starts_with("automation:ssh://") {
+        let folder: str = id["automation:".len()..].clone()
+        if folder.starts_with("ssh://") { return true }
+        let name = std.path.file_name(folder) ?? ""
+        return ouid.automations.is_valid_id(name) && ouid.automations.read_def(st.automations.root, name) is .Some(d) && d.project.is_none()
+    }
+    let row = st.db.get("SELECT role, task_id, trashed_at FROM chat_sessions WHERE id = ?", [.Text(id.clone())]) ?? .None
+    let .Some(r) = row else { return false }
+    let role = r.text("role") ?? ""
+    r.text("trashed_at").is_none() && (role == "home" || (role == "card" && r.int("task_id").is_none()))
 }
 
 priv fn describe_chat_settings(st: ouid.State) -> std.json.Value needs { ouid.Os } {
