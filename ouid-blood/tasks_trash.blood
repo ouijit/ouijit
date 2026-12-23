@@ -289,9 +289,7 @@ pub fn purge_task(st: ouid.State, project_path: str, task_number: i64, delete_br
             let _ = st.db.run("DELETE FROM diff_lenses WHERE project_path = ? AND substr(subject_key, 1, ?) = ?", [.Text(project_path.clone()), .Int(prefix.len().to_i64()), .Text(prefix.clone())])?
         }
         ouid.db.tasks.delete(st.db, project_path, task_number)?
-        let where_chats = "project_path = ? AND task_id = ?"
-        let _ = st.db.run("DELETE FROM chat_subscriptions WHERE chat_id IN (SELECT id FROM chat_sessions WHERE $where_chats)", [.Text(project_path.clone()), .Int(task_number)])?
-        let _ = st.db.run("DELETE FROM chat_sessions WHERE $where_chats", [.Text(project_path.clone()), .Int(task_number)])?
+        ouid.chats.delete_chats(st, "project_path = ? AND task_id = ?", [.Text(project_path.clone()), .Int(task_number)])?
         success()
     } catch {
         ouid.db.DbError { message, .. } => failure(message),

@@ -1,0 +1,250 @@
+namespace ouid.chats
+
+// Kept images (`src/chat/keptImages.ts`): each local image a finished reply shows is copied
+// under a name from its content into userData/chat-images, so the reply goes on showing what it
+// showed after the file at that path changes.
+
+/// A live chat's replies reach the database a moment after they keep a copy, so a copy kept
+/// again within the last minute may be shown by one it cannot see yet.
+priv const KEPT_UNSAVED_NS: i64 = 60000000000
+
+priv fn kept_dir(st: ouid.State) -> str {
+    std.path.join(st.paths.user_data, "chat-images")
+}
+
+priv fn keep(st: ouid.State, file: str) -> Option<str> needs { ouid.Os } {
+    if ouid.window.image_data_url(file).is_null() { return .None }
+    let .Some(data) = (try std.sys.Fs.read(file)).ok() else { return .None }
+    let cut = file.rfind(".") ?? file.len()
+    let hash: str = ""
+    let digest = std.crypto.sha256(data.clone())
+    std.enc.push_hex_in(mut hash, digest, 32, std.enc.Case.Lower)
+    let name = "$hash${ouid.window.lower(file[cut..].clone())}"
+    let dir = kept_dir(st)
+    let target = std.path.join(dir, name)
+    if (try std.sys.Fs.stat(target)).ok().is_some() {
+        let ns = std.sys.Clock.wall().ns
+        let now = std.os.Timespec { sec: ns / 1000000000, nsec: ns % 1000000000 }
+        std.os.utimens(target, std.os.FileTimes { access: now, modified: now }, 0) ?? ()
+        return .Some(name)
+    }
+    let partial = "$target.tmp"
+    let written = try {
+        std.sys.Fs.make_dir_all(dir)?
+        ouid.chmod(dir, 0o700)
+        std.sys.Fs.write(partial, data)?
+        ouid.chmod(partial, 0o600)
+        std.sys.Fs.rename(partial, target)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if written { .Some(name) } else { .None }
+}
+
+/// A finished reply keeps the images it shows; one already kept keeps that copy.
+pub fn with_kept_images(st: ouid.State, s: Session, move event: std.json.Value) -> std.json.Value needs { ouid.Os } {
+    let node = ouid.field(event, "node")
+    if str_of(event, "type") != "node" || str_of(node, "kind") != "assistant_message" || str_of(node, "status") == "running" {
+        return event
+    }
+    if ouid.field(node, "images").is_object() { return event }
+    if s.node(str_of(node, "id")) is .Some(before) {
+        let earlier = ouid.field(before, "images")
+        if str_of(before, "kind") == "assistant_message" && earlier.is_object() {
+            return set(event, "node", set(node, "images", earlier))
+        }
+    }
+    let images = keep_images(st, str_of(node, "text"))
+    if images.is_null() { event } else { set(event, "node", set(node, "images", images)) }
+}
+
+/// `{href: kept name}` for each local image `text` shows, or null when it shows none.
+pub fn keep_images(st: ouid.State, text: str) -> std.json.Value needs { ouid.Os } {
+    let o = std.json.object()
+    let any = false
+    for href in local_image_paths(text) {
+        let .Some(file) = local_image_file(href) else { continue }
+        if keep(st, file) is .Some(name) {
+            o.push(href, ouid.text(name))
+            any = true
+        }
+    }
+    if any { o.finish() } else { std.json.Value.Null }
+}
+
+priv fn is_kept_name(name: str) -> bool {
+    let dot = name.find(".") ?? name.len()
+    if dot != 64 || dot + 1 >= name.len() { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+        let ext = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+        if i < 64 && !hex { return false }
+        if i > 64 && !ext { return false }
+    }
+    true
+}
+
+pub fn read_kept_image(st: ouid.State, name: str) -> std.json.Value needs { ouid.Os } {
+    if !is_kept_name(name) { return std.json.Value.Null }
+    ouid.window.image_data_url(std.path.join(kept_dir(st), name))
+}
+
+/// An image a reply still streaming shows, read as the file is now.
+pub fn read_local_image(href: str) -> std.json.Value needs { ouid.Os } {
+    let .Some(file) = local_image_file(href) else { return std.json.Value.Null }
+    ouid.window.image_data_url(file)
+}
+
+/// Deletes the chats `where` names, and the image copies they kept unless another chat shows the
+/// same image.
+pub fn delete_chats(st: ouid.State, where_sql: str, params: [ouid.db.Sql]) needs { ouid.Os } fails { ouid.db.DbError } {
+    let names: Vec<str> = []
+    for r in st.db.query("SELECT DISTINCT image.value AS name FROM chat_nodes, json_each(chat_nodes.body, '$$.images') AS image WHERE chat_nodes.session_id IN (SELECT id FROM chat_sessions WHERE $where_sql)", params.clone())? {
+        if r.text("name") is .Some(n) { names.push(n) }
+    }
+    let _ = st.db.run("DELETE FROM chat_subscriptions WHERE chat_id IN (SELECT id FROM chat_sessions WHERE $where_sql)", params.clone())?
+    let _ = st.db.run("DELETE FROM chat_sessions WHERE $where_sql", params.clone())?
+    let now = std.sys.Clock.wall().ns
+    for name in names {
+        if !is_kept_name(name) { continue }
+        let shown = st.db.get("SELECT 1 AS one FROM chat_nodes, json_each(chat_nodes.body, '$$.images') AS image WHERE image.value = ? LIMIT 1", [.Text(name.clone())])?
+        if shown.is_some() { continue }
+        let file = std.path.join(kept_dir(st), name)
+        let recent = try { now - std.sys.Fs.stat(file)?.modified.ns < KEPT_UNSAVED_NS } catch { std.sys.IoError { .. } => true }
+        if !recent { std.sys.Fs.remove(file) ?? () }
+    }
+}
+
+// ── Which images a reply shows ──────────────────────────────────────
+
+/// The file an image's href names on this machine, or none for one that is not a local file.
+pub fn local_image_file(href: str) -> Option<str> {
+    if href.starts_with("file://") {
+        let rest: str = href[7..].clone()
+        let slash = rest.find("/") ?? rest.len()
+        if slash == rest.len() { return .None }
+        return .Some(ouid.window.decoded(cut_at_query(rest[slash..].clone())))
+    }
+    if href.starts_with("/") && !href.starts_with("//") {
+        return .Some(ouid.window.decoded(cut_at_query(href)))
+    }
+    .None
+}
+
+priv fn cut_at_query(s: str) -> str {
+    let q = s.find("?") ?? s.len()
+    let h = s.find("#") ?? s.len()
+    s[0..(if q < h { q } else { h })].clone()
+}
+
+/// Every local path the markdown shows as an image, as written: inline, `[ref]` style, and an
+/// absolute path with spaces in it; nothing inside code.
+pub fn local_image_paths(markdown: str) -> Vec<str> {
+    let prose: Vec<str> = []
+    let defs: Vec<(str, str)> = []
+    let fence: str = ""
+    for line in markdown.split("\n") {
+        let t = line.trim_start()
+        if fence.len() > 0 {
+            if t.starts_with(fence) { fence = "" }
+            continue
+        }
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fence = t[0..3].clone()
+            continue
+        }
+        if definition(t) is .Some(d) {
+            defs.push(d)
+            continue
+        }
+        prose.push(line.clone())
+    }
+    let text = std.text.join(prose, "\n")
+    let found: Vec<str> = []
+    let i: u64 = 0
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == '`' {
+            let run: u64 = 0
+            while i + run < text.len() && text.byte(i + run) == '`' { run += 1 }
+            let marker: str = text[i..i + run].clone()
+            let close = text[i + run..].find(marker) ?? (text.len() - i - run)
+            i = i + run + close + run
+            continue
+        }
+        if c == '!' && i + 1 < text.len() && text.byte(i + 1) == '[' {
+            let alt_end = text[i + 2..].find("]") ?? (text.len() - i - 2)
+            let alt: str = text[i + 2..i + 2 + alt_end].clone()
+            let after = i + 2 + alt_end + 1
+            let href: Option<str> = .None
+            let next = after
+            if after < text.len() && text.byte(after) == '(' {
+                let close = text[after..].find(")") ?? (text.len() - after)
+                href = .Some(destination(text[after + 1..after + close].clone()))
+                next = after + close + 1
+            } else if after < text.len() && text.byte(after) == '[' {
+                let close = text[after..].find("]") ?? (text.len() - after)
+                let label: str = text[after + 1..after + close].clone()
+                href = lookup(defs, if label.is_empty() { alt.clone() } else { label })
+                next = after + close + 1
+            } else {
+                href = lookup(defs, alt)
+            }
+            if href is .Some(h) && local_image_file(h).is_some() && !found.contains(h) {
+                found.push(h.clone())
+            }
+            i = if next > i { next } else { i + 1 }
+            continue
+        }
+        i += 1
+    }
+    found
+}
+
+/// `[label]: destination`, as a reference definition.
+priv fn definition(line: str) -> Option<(str, str)> {
+    if !line.starts_with("[") { return .None }
+    let close = line.find("]:") ?? line.len()
+    if close == line.len() { return .None }
+    let label: str = line[1..close].clone()
+    let rest = line[close + 2..].trim()
+    if rest.is_empty() { return .None }
+    .Some((ouid.window.lower(label), destination(rest)))
+}
+
+priv fn lookup(defs: Vec<(str, str)>, label: str) -> Option<str> {
+    let key = ouid.window.lower(label)
+    for d in defs {
+        if d.0 == key { return .Some(d.1.clone()) }
+    }
+    .None
+}
+
+/// A link destination: `<...>`, else an absolute path whole (it may hold spaces), else up to the
+/// first space; a trailing `"title"` is dropped.
+priv fn destination(raw: str) -> str {
+    let d = raw.trim().clone()
+    if d.starts_with("<") {
+        let close = d.find(">") ?? d.len()
+        return d[1..close].clone()
+    }
+    if d.ends_with("\"") {
+        let open = d[0..d.len() - 1].rfind(" \"") ?? d.len()
+        if open < d.len() { d = d[0..open].trim().clone() }
+    }
+    if d.starts_with("/") { return d }
+    let space = d.find(" ") ?? d.len()
+    d[0..space].clone()
+}
+
+test "a reply's local images are its inline, reference and spaced paths, and nothing in code" {
+    assert local_image_paths("![shot](/tmp/a.png)") == ["/tmp/a.png"]
+    assert local_image_paths("![shot][ref] and, as code, `![code](/tmp/b.png)`\n\n[ref]: /tmp/c.png") == ["/tmp/c.png"]
+    assert local_image_paths("![x](/tmp/my shot.png \"title\")\n```\n![y](/tmp/d.png)\n```") == ["/tmp/my shot.png"]
+    assert local_image_paths("![web](https://example.com/a.png)").len() == 0
+    assert local_image_file("file:///tmp/a%20b.png") == .Some("/tmp/a b.png")
+    assert is_kept_name("${"a".repeat(64)}.png")
+    assert !is_kept_name("../first.png")
+}

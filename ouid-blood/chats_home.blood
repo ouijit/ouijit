@@ -220,10 +220,7 @@ pub fn purge_chat(mut st: ouid.State, id: str) -> bool needs { ouid.Os } {
         return false
     }
     stop_chat(mut st, id)
-    let _ = try {
-        let _ = st.db.run("DELETE FROM chat_subscriptions WHERE chat_id = ?", [.Text(id.clone())])?
-        let _ = st.db.run("DELETE FROM chat_sessions WHERE id = ?", [.Text(id.clone())])?
-    }
+    delete_chats(st, "id = ?", [.Text(id.clone())]) ?? ()
     if !project_chat {
         ouid.db.settings.delete(st.db, "homeChat:panels:$id") ?? ()
         ouid.tasks.trash_soon(mut st, conversation_dir(st, id))
