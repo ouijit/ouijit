@@ -41,8 +41,8 @@ func chatsOnTask(project string, n int) []string {
 
 const untitledChat = "New chat"
 
-func trashedChats() []any {
-	out := []any{}
+func trashedChats() []board.TrashedChat {
+	out := []board.TrashedChat{}
 	for _, row := range queryRows(`task_id IS NULL AND trashed_at IS NOT NULL ORDER BY trashed_at DESC`) {
 		label := row.storedInfo().Str("label")
 		project := row.Role == "card" && row.TaskID == nil
@@ -56,9 +56,9 @@ func trashedChats() []any {
 		}
 		var messages int
 		_ = store.DB().QueryRow(`SELECT COUNT(*) FROM chat_nodes WHERE session_id = ? AND json_extract(body, '$.kind') = 'user_message'`, row.ID).Scan(&messages)
-		item := map[string]any{"id": row.ID, "title": title, "trashedAt": *row.TrashedAt, "messages": messages}
+		item := board.TrashedChat{ID: row.ID, Title: title, TrashedAt: *row.TrashedAt, Messages: messages}
 		if project {
-			item["projectPath"] = row.ProjectPath
+			item.ProjectPath = row.ProjectPath
 		}
 		out = append(out, item)
 	}
@@ -82,6 +82,7 @@ func init() {
 		}
 	}
 	board.Chats.Trashed = trashedChats
+	board.Chats.Purge = purgeChat
 	sessions.ProvideEnd("chat", end)
 	terminals.OnLabel(func(id, label string) {
 		if RoleOf(id) != "" {

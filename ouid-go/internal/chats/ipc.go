@@ -137,6 +137,7 @@ func init() {
 	ipc.Handle("chat:stop", func(a ipc.Args) (any, error) { Stop(a.String(0)); return nil, nil })
 	ipc.Handle("chat:run-unsandboxed", func(a ipc.Args) (any, error) { return nil, RunUnsandboxed(a.String(0)) })
 	ipc.Handle("chat:trash", func(a ipc.Args) (any, error) { return nil, trashProjectChat(a.String(0)) })
+	ipc.Handle("trash:purge-chat", func(a ipc.Args) (any, error) { return nil, purgeChat(a.String(0)) })
 	ipc.Handle("chat:restore", func(a ipc.Args) (any, error) { return nil, restoreProjectChat(a.String(0)) })
 
 	sessions.Provide("chat", chatSessions)
@@ -304,6 +305,15 @@ func trashProjectChat(id string) error {
 	}
 	Stop(id)
 	trashRow(id)
+	return nil
+}
+
+func purgeChat(id string) error {
+	if row := storedRow(id); row == nil || row.Role != "card" || row.TaskID != nil || row.TrashedAt == nil {
+		return purgeHomeChat(id)
+	}
+	Stop(id)
+	deleteRow(id)
 	return nil
 }
 

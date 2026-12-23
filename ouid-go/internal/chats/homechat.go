@@ -433,6 +433,17 @@ func restoreHomeChat(id string) (map[string]any, error) {
 	return HomeChatState(), nil
 }
 
+func purgeHomeChat(id string) error {
+	row := storedRow(id)
+	if row == nil || row.Role != "home" || row.TrashedAt == nil {
+		return fmt.Errorf("No conversation %s in the trash", id)
+	}
+	Stop(id)
+	deleteRow(id)
+	_ = store.DeleteGlobalSetting("homeChat:panels:" + id)
+	return os.RemoveAll(conversationDir(id))
+}
+
 func renameHomeChat(id, title string) error {
 	if !IsHomeChat(id) {
 		return fmt.Errorf("Not one of Chat's conversations: %s", id)

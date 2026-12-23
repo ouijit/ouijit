@@ -35,6 +35,16 @@ func init() {
 		}
 		return nil, nil
 	})
+	ipc.Handle("trash:list", func(ipc.Args) (any, error) {
+		return listTrash(""), nil
+	})
+	ipc.Handle("trash:purge-task", func(a ipc.Args) (any, error) {
+		return purgeTask(a.String(0), int(a.Int(1)), true), nil
+	})
+	ipc.Handle("trash:empty", func(ipc.Args) (any, error) {
+		PurgeTrash(true)
+		return nil, nil
+	})
 	ipc.Handle("task:restore", func(a ipc.Args) (any, error) {
 		return restoreTask(a.String(0), int(a.Int(1))), nil
 	})
