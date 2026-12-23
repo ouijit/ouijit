@@ -317,7 +317,7 @@ func spawn(options Options, ptyID string, sandbox *Sandbox, scope auth.Scope, ex
 		}
 	}
 
-	wrapped, cwd, err := sandboxLaunch(l, env, sandbox, sandboxTarget{
+	wrapped, env, cwd, err := sandboxLaunch(l, env, sandbox, sandboxTarget{
 		projectPath: options.project(), cwd: options.Cwd, taskID: options.TaskID, worktreePath: options.WorktreePath,
 	})
 	if err != nil {
