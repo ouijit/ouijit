@@ -60,6 +60,8 @@ type askRecord struct {
 	exitCode  *int
 	stopped   bool
 	output    string
+	startedAt int64
+	endedAt   int64
 	quiet     bool
 	settle    func(Choice)
 	onSettled func(Answer, bool)
@@ -73,6 +75,21 @@ var (
 	asks   = map[string]*askRecord{}
 	order  []string
 )
+
+// AskChange is an ask as it stands after it moved.
+type AskChange struct {
+	Decision  Decision
+	State     string
+	Privately bool
+	ExitCode  *int
+	Stopped   bool
+	Output    string
+	StartedAt int64
+	EndedAt   int64
+}
+
+// OnAskChange is set by chats: how the asking conversation shows the ask in its transcript.
+var OnAskChange = func(AskChange) {}
 
 // TellAsker is set by chats: how a conversation hears an ask it did not wait on came out.
 var TellAsker = func(from string, ask AskRun, answer Answer, quiet bool) {}
@@ -125,7 +142,13 @@ func pendingDecisions() []Decision {
 	return pendingLocked()
 }
 
-func changed() {
+func changeOf(a *askRecord) AskChange {
+	return AskChange{Decision: a.decision, State: a.state, Privately: a.privately, ExitCode: a.exitCode,
+		Stopped: a.stopped, Output: a.output, StartedAt: a.startedAt, EndedAt: a.endedAt}
+}
+
+func changed(change AskChange) {
+	OnAskChange(change)
 	ipc.Push("decisions:changed", pendingDecisions())
 }
 
@@ -170,10 +193,12 @@ func Hold(d Decision, settle func(Choice), onSettled func(Answer, bool)) string 
 	id := newID()
 	d.ID, d.At, d.Kind = id, time.Now().UnixMilli(), "ask"
 	asksMu.Lock()
-	asks[id] = &askRecord{decision: d, state: "pending", settle: settle, onSettled: onSettled}
+	a := &askRecord{decision: d, state: "pending", settle: settle, onSettled: onSettled}
+	asks[id] = a
 	order = append(order, id)
+	change := changeOf(a)
 	asksMu.Unlock()
-	changed()
+	changed(change)
 	return id
 }
 
@@ -190,14 +215,17 @@ func Decide(id string, choice Choice, quiet bool) bool {
 	a.quiet = quiet
 	if choice.Kind == "decline" {
 		a.state = "declined"
+		a.endedAt = time.Now().UnixMilli()
 		settledLocked(a)
 	} else {
 		a.state = "running"
 		a.privately = choice.Privately
+		a.startedAt = time.Now().UnixMilli()
 	}
 	declined := a.state == "declined"
+	change := changeOf(a)
 	asksMu.Unlock()
-	changed()
+	changed(change)
 	if declined {
 		tellSettled(id, a)
 	}
@@ -220,9 +248,11 @@ func ended(id string, exitCode *int, output string, stopped bool) {
 	if !a.privately {
 		a.output = outputTail(output)
 	}
+	a.endedAt = time.Now().UnixMilli()
 	settledLocked(a)
+	change := changeOf(a)
 	asksMu.Unlock()
-	changed()
+	changed(change)
 	tellSettled(id, a)
 }
 
@@ -243,9 +273,11 @@ func StartedAs(id, state string) {
 		return
 	}
 	a.state = state
+	a.endedAt = time.Now().UnixMilli()
 	settledLocked(a)
+	change := changeOf(a)
 	asksMu.Unlock()
-	changed()
+	changed(change)
 	tellSettled(id, a)
 }
 

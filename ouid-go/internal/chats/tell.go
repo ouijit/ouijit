@@ -2,7 +2,6 @@ package chats
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/ouijit/ouijit/ouid-go/internal/chats/agent"
 	"github.com/ouijit/ouijit/ouid-go/internal/cliapi"
@@ -98,14 +97,7 @@ func endedPhase(exitCode any, stopped bool) string {
 }
 
 func askLineText(phase string, ask cliapi.AskRun) string {
-	name := ask.Command
-	if ask.ScriptName != "" {
-		name = ask.ScriptName
-	}
-	if ask.URL != "" {
-		name = ask.URL
-	}
-	name, _, _ = strings.Cut(strings.TrimSpace(name), "\n")
+	name := askName(ask)
 	switch phase {
 	case "pending", "unanswered":
 		if ask.URL != "" {
