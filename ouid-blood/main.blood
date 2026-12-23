@@ -85,7 +85,7 @@ priv fn serve_on_listeners(mut st: State) -> u8 needs { Os } fails { std.sys.IoE
 /// `127.0.0.1:port`, or any free port when that one is taken or none is asked for.
 priv fn listen_api(port: u16) -> i32 needs { Os } fails { std.sys.IoError } {
     let loopback = std.sys.Ipv4Addr.from_bits(2130706433)
-    let options = std.sys.ListenOptions { reuse_addr: false }
+    let options = std.sys.ListenOptions { reuse_addr: true }
     let fd = if port > 0 {
         try {
             std.sys.Net.listen(std.sys.SocketAddr.v4(loopback, port), options)?
