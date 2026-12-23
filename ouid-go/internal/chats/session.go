@@ -139,7 +139,10 @@ func (s *session) emitL(event map[string]any) {
 }
 
 func (s *session) nodeL(n agent.Node)   { s.emitL(map[string]any{"type": "node", "node": n}) }
-func (s *session) patchL(p agent.Patch) { s.emitL(map[string]any{"type": "session", "patch": p}) }
+func (s *session) patchL(p agent.Patch) {
+	s.noteEndingL(p)
+	s.emitL(map[string]any{"type": "session", "patch": p})
+}
 func (s *session) removeL(ids []string) { s.emitL(map[string]any{"type": "remove", "ids": ids}) }
 
 func (s *session) applyL(event map[string]any) {

@@ -64,7 +64,11 @@ func init() {
 				}
 			}
 		}
-		return Prompt(id, in, delivery)
+		messageID, err := Prompt(id, in, delivery)
+		if err == nil && in.Typed {
+			notifyTyped(id, in.Text)
+		}
+		return messageID, err
 	})
 	ipc.Handle("chat:answer", func(a ipc.Args) (any, error) {
 		var answer agent.Answer

@@ -343,22 +343,25 @@ func openChat(r *api.Request) (any, error) {
 		}
 		taskNumber = &n
 		var branch, worktree *string
+		var name string
 		var found bool
-		row := store.DB().QueryRow(`SELECT branch, worktree_path FROM tasks WHERE project_path = ? AND task_number = ? AND trashed_at IS NULL`, projectPath, n)
-		found = row.Scan(&branch, &worktree) == nil
+		row := store.DB().QueryRow(`SELECT name, branch, worktree_path FROM tasks WHERE project_path = ? AND task_number = ? AND trashed_at IS NULL`, projectPath, n)
+		found = row.Scan(&name, &branch, &worktree) == nil
 		if !found {
 			return nil, api.Errorf(404, "Task %d not found", n)
 		}
 		if branch == nil || *branch == "" || worktree == nil || *worktree == "" {
 			return nil, api.Errorf(409, "Task %d is not started; start it with ouijit task start", n)
 		}
-		if _, ok := r.Body["from"]; ok {
-			return nil, api.Errorf(400, "--from is not supported yet")
+		if from, ok := r.Body["from"]; ok {
+			if prompt, err = continuationPrompt(fmt.Sprint(from), projectPath, n, name, prompt); err != nil {
+				return nil, err
+			}
 		}
 	} else if _, ok := r.Body["from"]; ok {
 		return nil, api.Errorf(400, "--from carries on a chat of a task, so it needs --task")
 	}
-	if taskNumber != nil {
+	if _, from := r.Body["from"]; taskNumber != nil && !from {
 		if reused := emptyChatToReuse(r, projectPath, *taskNumber); reused != "" {
 			if model != "" {
 				host.mu.Lock()
