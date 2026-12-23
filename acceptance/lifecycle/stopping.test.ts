@@ -128,7 +128,7 @@ describe('stopping ouid', () => {
 
   test('of several ouids started on one world at once, one serves and the rest leave', async () => {
     const shared = createWorld();
-    const started = await Promise.all([startOuid(shared), startOuid(shared), startOuid(shared)]);
+    const started = await Promise.all(Array.from({ length: 8 }, () => startOuid(shared)));
     await until('all but one leave', () => started.filter((o) => o.child.exitCode === null).length === 1);
     const pids = new Set(started.map((o) => o.hello.pid));
     expect(pids).toEqual(new Set([started.find((o) => o.child.exitCode === null)!.child.pid]));

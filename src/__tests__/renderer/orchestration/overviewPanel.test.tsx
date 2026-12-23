@@ -6,6 +6,8 @@ import { useAppStore } from '../../../stores/appStore';
 import type { OrchestrationSnapshot } from '../../../orchestration/types';
 import { resyncFromServer } from '../../../services/serverResync';
 import { busySnapshot, BUSY_PROJECTS } from '../../fixtures/orchestrationBusy';
+import { listenForZoom } from '../../../components/zoom';
+import type { ZoomDirection } from '../../../types';
 
 vi.mock('../../../components/terminal/terminalReact', () => ({
   OuijitTerminal: class {},
@@ -143,6 +145,49 @@ describe('the Overview panel', () => {
         expect(now.get(id)?.y).toBeCloseTo(p.y - top);
       }
     }
+  });
+
+  test("zooms on its own around the pointer, by pinch or a modifier with the wheel and by the zoom keys while it has focus, leaving the window's zoom alone", async () => {
+    let zoomKey: (direction: ZoomDirection, windowLevel: number) => void = () => {};
+    vi.mocked(window.api.onZoom).mockImplementation((callback) => {
+      zoomKey = callback;
+      return () => {};
+    });
+    const stop = listenForZoom();
+    await showing('zoom');
+    const scroller = document.querySelector('[data-overview-panel="zoom"] .overflow-auto') as HTMLElement;
+    const zoom = () => useOrchestrationStore.getState().views.zoom?.zoom ?? 1;
+    const marks = () =>
+      [...scroller.querySelectorAll<HTMLElement>('[data-node]')].map((m) =>
+        m.style.transform.match(/-?[\d.]+/g)!.map(Number),
+      );
+    await waitFor(() => expect(marks().length).toBeGreaterThan(20));
+
+    fireEvent.wheel(scroller, { deltaY: -25, clientX: 200, clientY: 300 });
+    expect(zoom()).toBe(1);
+
+    const before = marks();
+    fireEvent.wheel(scroller, { deltaY: -25, clientX: 200, clientY: 300, ctrlKey: true });
+    const z = zoom();
+    expect(z).toBeCloseTo(Math.exp(0.25));
+    await waitFor(() => expect(marks()[0][2]).toBeCloseTo(before[0][2] * z));
+    marks().forEach(([x, y], i) => {
+      expect(x + 8 - 200).toBeCloseTo((before[i][0] + 8 - 200) * z, 1);
+      expect(y + 8 - 300).toBeCloseTo((before[i][1] + 8 - 300) * z, 1);
+    });
+
+    scroller.focus();
+    act(() => zoomKey('in', 0));
+    expect(zoom()).toBeCloseTo(z * 1.2);
+    act(() => zoomKey('reset', 0));
+    expect(zoom()).toBe(1);
+    expect(window.api.zoomWindow).not.toHaveBeenCalled();
+
+    scroller.blur();
+    act(() => zoomKey('in', 0));
+    expect(zoom()).toBe(1);
+    expect(window.api.zoomWindow).toHaveBeenCalledWith('in');
+    stop();
   });
 
   test("says in one line why pull requests can't be read", async () => {

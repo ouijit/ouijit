@@ -3,6 +3,7 @@ import { useAppStore } from '../../stores/appStore';
 import {
   DEFAULT_VIEW,
   holdLease,
+  onOverviewZoom,
   PACKET_LIFE,
   releaseLease,
   useOrchestrationStore,
@@ -26,6 +27,7 @@ import {
 import { BackgroundDots } from '../chat/ChatBackground';
 import type { Point } from './curve';
 import { addDrawer, wake } from './ticker';
+import { newMotion, step, type Motion } from './motion';
 import { NodeMark } from './NodeMark';
 import { OverviewCard, type CardAt } from './OverviewCard';
 import { hasCard } from './cards/NodeCard';
@@ -36,6 +38,9 @@ const REST_AGAIN = 150;
 const AGAIN_WITHIN = 400;
 const PRESS_HOLD = 600;
 const LEAVE_GRACE = 250;
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 2;
+const ZOOM_STEP = 1.2;
 
 let measurer: CanvasRenderingContext2D | null | undefined;
 const wordWidths = new Map<string, number>();
@@ -128,14 +133,14 @@ function describe(n: GNode): string {
   return parts.filter(Boolean).join(', ');
 }
 
-const markTransform = (p: Point, view: Point) =>
-  `translate(${(p.x - view.x - 8).toFixed(2)}px, ${(p.y - view.y - 8).toFixed(2)}px) scale(${MARK_SCALE})`;
+const markTransform = (p: Point, view: Point, zoom: number) =>
+  `translate(${((p.x - view.x) * zoom - 8).toFixed(2)}px, ${((p.y - view.y) * zoom - 8).toFixed(2)}px) scale(${MARK_SCALE * zoom})`;
 
-interface Scene {
+const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
+
+interface Scene extends Motion {
   tree: Tree | null;
   layout: Layout | null;
-  place: Map<string, Point>;
-  booted: boolean;
   dirty: boolean;
   hits: Hit[];
   cache: PathCache | null;
@@ -143,6 +148,7 @@ interface Scene {
   mouse: Point | null;
   unreachable: Set<string>;
   marks: Map<string, HTMLElement>;
+  zoom: number;
   ctx: CanvasRenderingContext2D | null | undefined;
 }
 
@@ -197,8 +203,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
   const sceneRef = useRef<Scene>({
     tree: null,
     layout: null,
-    place: new Map(),
-    booted: false,
+    ...newMotion(),
     dirty: true,
     hits: [],
     cache: null,
@@ -206,17 +211,19 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     mouse: null,
     unreachable: new Set(),
     marks: new Map(),
+    zoom: 1,
     ctx: undefined,
   });
   const scene = sceneRef.current;
   scene.tree = tree;
   scene.layout = lay;
+  scene.zoom = view.zoom;
   scene.unreachable = unreachableHosts(snapshot);
 
   useLayoutEffect(() => {
     scene.dirty = true;
     wake();
-  }, [scene, lay, size]);
+  }, [scene, lay, size, view.zoom]);
 
   const draw = useCallback((t: number): boolean => {
     const s = sceneRef.current;
@@ -224,32 +231,12 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     const el = canvas.current;
     const box = scroller.current;
     if (!tr || !ly || !el || !box || !ground.current) return false;
-    let moving = false;
-    for (const [id, target] of ly.spots) {
-      const p = s.place.get(id);
-      if (!p) {
-        const parent = s.booted ? s.place.get(tr.nodes.get(id)?.parent ?? '') : undefined;
-        s.place.set(id, { x: parent ? parent.x : target.x, y: parent ? parent.y : target.y });
-        if (parent) moving = true;
-        continue;
-      }
-      const dx = target.x - p.x;
-      const dy = target.y - p.y;
-      if (Math.abs(dx) < 0.3 && Math.abs(dy) < 0.3) {
-        p.x = target.x;
-        p.y = target.y;
-      } else {
-        p.x += dx * 0.14;
-        p.y += dy * 0.14;
-        moving = true;
-      }
-    }
-    for (const id of [...s.place.keys()]) if (!ly.spots.has(id)) s.place.delete(id);
-    s.booted = true;
-    const frameView = { x: box.scrollLeft, y: box.scrollTop, w: box.clientWidth, h: box.clientHeight };
+    const { moving, layout: frameLayout } = step(s, tr, ly);
+    const z = s.zoom;
+    const frameView = { x: box.scrollLeft / z, y: box.scrollTop / z, w: box.clientWidth / z, h: box.clientHeight / z };
     for (const [id, mark] of s.marks) {
       const p = s.place.get(id);
-      if (p) mark.style.transform = markTransform(p, frameView);
+      if (p) mark.style.transform = markTransform(p, frameView, z);
     }
     const packets = useOrchestrationStore.getState().packets;
     const live = animates({ tree: tr, place: s.place, view: frameView });
@@ -260,21 +247,21 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     const ctx = s.ctx ?? blindContext();
     if (!s.colors) s.colors = readColors(ground.current, s.ctx);
     const dpr = window.devicePixelRatio || 1;
-    const cw = Math.round(frameView.w * dpr);
-    const ch = Math.round(frameView.h * dpr);
+    const cw = Math.round(box.clientWidth * dpr);
+    const ch = Math.round(box.clientHeight * dpr);
     if (el.width !== cw || el.height !== ch) {
       el.width = cw;
       el.height = ch;
     }
     const sticky = viewport.current;
-    if (sticky && sticky.style.width !== `${frameView.w}px`) sticky.style.width = `${frameView.w}px`;
-    if (sticky && sticky.style.height !== `${frameView.h}px`) sticky.style.height = `${frameView.h}px`;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (sticky && sticky.style.width !== `${box.clientWidth}px`) sticky.style.width = `${box.clientWidth}px`;
+    if (sticky && sticky.style.height !== `${box.clientHeight}px`) sticky.style.height = `${box.clientHeight}px`;
+    ctx.setTransform(dpr * z, 0, 0, dpr * z, 0, 0);
     const result = drawFrame(
       {
         ctx,
         tree: tr,
-        layout: ly,
+        layout: frameLayout,
         place: s.place,
         colors: s.colors,
         t,
@@ -321,6 +308,57 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     box.scrollTop = saved.y;
   }, [panelId, laidOut]);
 
+  const anchor = useRef<{ world: Point; at: Point } | null>(null);
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    const held = anchor.current;
+    if (!box || !held) return;
+    anchor.current = null;
+    box.scrollLeft = held.world.x * view.zoom - held.at.x;
+    box.scrollTop = held.world.y * view.zoom - held.at.y;
+  }, [view.zoom]);
+
+  /** To `next`, keeping what is under `at`, a point in the panel, where it is. */
+  const zoomTo = useCallback(
+    (next: number, at?: Point) => {
+      const box = scroller.current;
+      const was = viewOf(panelId).zoom;
+      const z = clampZoom(next);
+      if (!box || z === was) return;
+      const point = at ?? { x: box.clientWidth / 2, y: box.clientHeight / 2 };
+      anchor.current = {
+        world: { x: (box.scrollLeft + point.x) / was, y: (box.scrollTop + point.y) / was },
+        at: point,
+      };
+      setView(panelId, { zoom: z });
+    },
+    [panelId, setView],
+  );
+
+  useEffect(
+    () =>
+      onOverviewZoom(panelId, (direction) => {
+        const z = viewOf(panelId).zoom;
+        zoomTo(direction === 'reset' ? 1 : direction === 'in' ? z * ZOOM_STEP : z / ZOOM_STEP);
+      }),
+    [panelId, zoomTo],
+  );
+
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    // A trackpad pinch arrives as a wheel with Control held, so it and Command or Control with the wheel are one gesture.
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const r = box.getBoundingClientRect();
+      const step = Math.max(-25, Math.min(25, e.deltaY));
+      zoomTo(viewOf(panelId).zoom * Math.exp(-step * 0.01), { x: e.clientX - r.left, y: e.clientY - r.top });
+    };
+    box.addEventListener('wheel', onWheel, { passive: false });
+    return () => box.removeEventListener('wheel', onWheel);
+  }, [panelId, zoomTo]);
+
   const onScroll = () => {
     const box = scroller.current;
     if (!box) return;
@@ -342,7 +380,8 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     const box = scroller.current?.getBoundingClientRect();
     const sx = scroller.current?.scrollLeft ?? 0;
     const sy = scroller.current?.scrollTop ?? 0;
-    return { x: (box?.left ?? 0) + hit.x - sx, y: (box?.top ?? 0) + hit.y - sy, w: hit.w, h: hit.h };
+    const z = scene.zoom;
+    return { x: (box?.left ?? 0) + hit.x * z - sx, y: (box?.top ?? 0) + hit.y * z - sy, w: hit.w * z, h: hit.h * z };
   };
 
   const ownBox = (n: GNode): Pick<Hit, 'x' | 'y' | 'w' | 'h'> => {
@@ -392,7 +431,7 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     const box = scroller.current;
     if (!box) return null;
     const r = box.getBoundingClientRect();
-    return { x: clientX - r.left + box.scrollLeft, y: clientY - r.top + box.scrollTop };
+    return { x: (clientX - r.left + box.scrollLeft) / scene.zoom, y: (clientY - r.top + box.scrollTop) / scene.zoom };
   };
 
   const hitAt = (target: EventTarget | null, m: Point | null): Hit | null => {
@@ -463,7 +502,8 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
     <div ref={outer} className="relative h-full w-full overflow-hidden" data-overview-panel={panelId}>
       <div
         ref={scroller}
-        className="absolute inset-0 overflow-auto"
+        tabIndex={-1}
+        className="absolute inset-0 overflow-auto outline-none"
         onScroll={onScroll}
         onPointerMove={onPointerMove}
         onPointerDown={onPointerDown}
@@ -474,7 +514,12 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
         <div
           ref={ground}
           className="overview-ground relative"
-          style={{ width: lay?.width ?? '100%', height: lay?.height ?? '100%' }}
+          style={{
+            width: lay ? lay.width * view.zoom : '100%',
+            height: lay ? lay.height * view.zoom : '100%',
+            minWidth: '100%',
+            minHeight: '100%',
+          }}
         >
           <div ref={viewport} className="sticky left-0 top-0 overflow-hidden">
             <canvas ref={canvas} className="absolute inset-0 block w-full h-full" />
@@ -495,7 +540,13 @@ export function OverviewPanel({ panelId }: { panelId: string }) {
                     scene.marks.set(n.id, el);
                     const p = scene.place.get(n.id) ?? lay?.spots.get(n.id);
                     const box = scroller.current;
-                    if (p) el.style.transform = markTransform(p, { x: box?.scrollLeft ?? 0, y: box?.scrollTop ?? 0 });
+                    const z = scene.zoom;
+                    if (p)
+                      el.style.transform = markTransform(
+                        p,
+                        { x: (box?.scrollLeft ?? 0) / z, y: (box?.scrollTop ?? 0) / z },
+                        z,
+                      );
                   }}
                 >
                   {n.kind === 'sub' ? (

@@ -13,9 +13,16 @@ export const ouidBin = path.resolve(process.env.OUID_BIN ?? path.join(repoRoot, 
 /** The `ouijit` CLI under test, likewise. */
 export const cliBin = path.resolve(process.env.OUIJIT_CLI ?? path.join(repoRoot, 'resources', 'bin', 'ouijit'));
 
-/** This process's environment without the session it may itself be running in. */
+const PER_USER_DIRS = new Set(['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME']);
+
+/**
+ * This process's environment without the session it may itself be running in,
+ * and without XDG directories that would send a world's config outside its HOME.
+ */
 export function cleanEnv(): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('OUIJIT_')));
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith('OUIJIT_') && !PER_USER_DIRS.has(key)),
+  );
 }
 
 const isScript = (file: string) => /\.(c|m)?js$/.test(file);

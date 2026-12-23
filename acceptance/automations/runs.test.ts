@@ -139,8 +139,7 @@ describe('a run with a command', () => {
     );
     expect(calleeRun.caller).toEqual(byRun);
   });
-  // ouid leaves createdByRun and startedByRun unset, though the router means to record them.
-  test.fails('records the run on a task its command creates and starts', async () => {
+  test('records the run on a task its command creates and starts', async () => {
     const ouid = await startOuid();
     const project = await addProject(ouid, 'meza');
     const cli = command(cliBin, []).flat().map(shellQuote).join(' ');

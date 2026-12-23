@@ -208,7 +208,7 @@ function AutomationCard({ node, data: r, ctx }: { node: GNode; data: Of<'auto'>;
 
 function StateWord({ node }: { node: GNode }) {
   if (node.needs) return <span className="shrink-0 text-status-unread">needs you</span>;
-  if (node.working) return <span className="shrink-0 text-status-thinking">working</span>;
+  if (node.working) return <span className="shrink-0 text-text-secondary">working</span>;
   return null;
 }
 

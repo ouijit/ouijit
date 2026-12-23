@@ -58,8 +58,7 @@ describe('a chat across ouid restarting', () => {
     expect(agent.received()).toEqual(['Build', 'Test']);
   });
 
-  // The ACP driver numbers its nodes per agent process, so the next process's first reply takes the id of the chat's first.
-  test.fails("what a resumed chat's agent says goes after what it said before", async () => {
+  test("what a resumed chat's agent says goes after what it said before", async () => {
     let ouid = await startOuid();
     openWindow(ouid);
     const agent = await fakeAcpAgent(ouid);
@@ -76,8 +75,7 @@ describe('a chat across ouid restarting', () => {
     expect(said(read.text)).toEqual(['msg-1', 'reply 1', 'msg-2', 'reply 1']);
   });
 
-  // The turn ending starts the queued one, and the drain sees the idle moment between them and exits mid-delivery.
-  test.fails('a message queued behind the turn a restart waits on reaches the next ouid’s agent', async () => {
+  test('a message queued behind the turn a restart waits on reaches the next ouid’s agent', async () => {
     let ouid = await startOuid();
     openWindow(ouid);
     const agent = await fakeAcpAgent(ouid);

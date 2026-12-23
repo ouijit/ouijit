@@ -76,8 +76,8 @@ vi.mock('../../components/terminal/terminalReact', async () => {
     setRunnerChild(id: string, child: unknown) {
       this.runnerChildren.set(id, child);
     }
-    bind(ptyId: string, handlers: { onExit(code: number): void }) {
-      runnerExits.set(ptyId, handlers.onExit);
+    bind(ptyId: string, handlers: { onExit(code: number, killed: boolean): void }) {
+      runnerExits.set(ptyId, (code) => handlers.onExit(code, false));
     }
     setPanelFullWidth() {}
     openTerminal() {}

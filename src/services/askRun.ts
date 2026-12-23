@@ -81,9 +81,9 @@ export async function runApprovedAsk({
         if (codes.length > 0) end(codes[codes.length - 1], 'once-written');
         child?.panel?.onData(data);
       },
-      onExit: (exitCode) => {
+      onExit: (exitCode, killed) => {
         end(exitCode, 'once-written');
-        child?.panel?.onExit(exitCode);
+        child?.panel?.onExit(exitCode, killed);
       },
       onDispose: () => end(null, 'now'),
     },
