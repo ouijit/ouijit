@@ -166,9 +166,14 @@ var (
 		return Caller{Context: c, Access: "read", Sandboxed: c.Scope == auth.Sandbox}
 	}
 	SandboxAllows = func(r *Request, rule *Rule) bool { return false }
-	afterMu       sync.RWMutex
-	after         []func(r *Request, route *Route, result any)
-	before        []func(r *Request, route *Route) func(result any)
+	// Elsewhere answers a call another machine should, with that machine's
+	// status and body; handled false keeps it here. Machines sets it.
+	Elsewhere = func(r *Request, route *Route) (status int, body json.RawMessage, handled bool) { return 0, nil, false }
+	// Widen adds to a result before it is replied: other machines' rows of a listing.
+	Widen   = func(r *Request, result any) any { return result }
+	afterMu sync.RWMutex
+	after   []func(r *Request, route *Route, result any)
+	before  []func(r *Request, route *Route) func(result any)
 )
 
 // After runs once a call has replied 200, in the order added.
@@ -223,7 +228,23 @@ func Run(r *Request, reply func(status int, data any)) {
 			thens = append(thens, then)
 		}
 	}
+	if status, body, handled := Elsewhere(r, route); handled {
+		reply(status, body)
+		if status == 200 {
+			var answered struct {
+				Data any `json:"data"`
+			}
+			_ = json.Unmarshal(body, &answered)
+			for _, then := range thens {
+				then(answered.Data)
+			}
+		}
+		return
+	}
 	result, err := route.Handler(r)
+	if err == nil {
+		result = Widen(r, result)
+	}
 	if err != nil {
 		var apiErr *Error
 		if errors.As(err, &apiErr) {
