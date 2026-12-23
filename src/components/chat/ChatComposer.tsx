@@ -14,9 +14,6 @@ import { ContextUsage } from './ContextUsage';
 import { McpChip } from './McpServers';
 import { growToFit, useFitOnResize } from '../../hooks/useAutoResize';
 import { useChatStore } from '../../stores/chatStore';
-import { useShortcutText } from '../../stores/shortcutStore';
-import { pressed } from '../../hooks/useShortcuts';
-import { isModKey } from '../../utils/modKey';
 import { useProjectStore } from '../../stores/projectStore';
 import { openAgentTerminal, sendChat } from './chatActions';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
@@ -31,6 +28,8 @@ import {
 } from '../../chat/model';
 import { fileIcon, isImage, previewOf } from './MessageAttachments';
 import type { ChatDelivery } from '../../chat/startOptions';
+import { useShortcutText } from '../../stores/shortcutStore';
+import { pressed } from '../../hooks/useShortcuts';
 
 const MIME_BY_EXTENSION: Record<string, string> = {
   png: 'image/png',
@@ -454,6 +453,8 @@ export function ChatComposer({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Held with another key it may be the one that stops the agent.
+    const plainEscape = event.key === 'Escape' && !event.metaKey && !event.ctrlKey;
     if (selected) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -461,7 +462,7 @@ export function ChatComposer({
         setCommandIndex((index) => (Math.min(index, items.length - 1) + step + items.length) % items.length);
         return;
       }
-      if (event.key === 'Escape' && !isModKey(event)) {
+      if (plainEscape) {
         event.preventDefault();
         setDismissedFor(draft);
         return;
@@ -483,7 +484,7 @@ export function ChatComposer({
       event.preventDefault();
       if (caps.rewind && info.status === 'idle') useChatStore.getState().startEdit(cardId, last);
       else setDraft(cardId, last.text);
-    } else if (event.key === 'Escape' && !isModKey(event) && editing) {
+    } else if (plainEscape && editing) {
       event.preventDefault();
       useChatStore.getState().endEdit(cardId);
       setAttachments([]);
