@@ -1,0 +1,125 @@
+namespace ouid
+
+// ouid's own channels, under the owner name `ouid`: its status, and stopping it.
+
+/// Exit status that asks whoever runs ouid to start it again: launchd's KeepAlive, or the app.
+pub const RESTART_EXIT: u8 = 75
+
+pub const VERSION: str = "1.14.0-beta.28"
+
+priv const DRAIN_CHECK_MS: u64 = 100
+
+priv const PARENT_CHECK_MS: u64 = 500
+
+pub fn invoke(st: State) -> Vec<str> {
+    let channels: Vec<str> = ["ouid:status", "ouid:restart", "ouid:stop-for-update", "ouid:cancel-restart"]
+    if st.e2e {
+        channels.push("e2e:api")
+        channels.push("e2e:token-for")
+        channels.push("ouid:shutdown")
+    }
+    channels
+}
+
+pub fn call(mut st: State, c: Call, channel: str, args: std.json.Value) -> Reply needs { Os } {
+    if channel == "ouid:status" {
+        let o = std.json.object()
+        o.push("version", text(st.version))
+        o.push("pid", number(st.pid.to_u64()))
+        o.push("apiPort", number(st.api_port.to_u64()))
+        o.push("draining", flag(st.drain != .Idle))
+        return .Done { value: o.finish() }
+    }
+    if channel == "ouid:restart" {
+        begin_drain(mut st, .Restart)
+        return .Done { value: std.json.Value.Null }
+    }
+    if channel == "ouid:stop-for-update" {
+        st.update_waiters.push(c.clone())
+        begin_drain(mut st, .Update)
+        return .Later
+    }
+    if channel == "ouid:cancel-restart" {
+        let draining = st.drain != .Idle
+        cancel_drain(mut st)
+        return .Done { value: flag(draining) }
+    }
+    if channel == "e2e:api" {
+        let o = std.json.object()
+        o.push("url", text("http://127.0.0.1:${st.api_port}"))
+        o.push("token", text(st.tokens.issue_host("e2e-driver")))
+        return .Done { value: o.finish() }
+    }
+    if channel == "e2e:token-for" {
+        let session = arg_str(args, 0) ?? ""
+        let token = if arg_bool(args, 1) { st.tokens.issue_host(session) } else { st.tokens.issue_command(session) }
+        return .Done { value: text(token) }
+    }
+    if channel == "ouid:shutdown" {
+        st.stop(0, "asked to shutdown", "shutdown")
+        return .Done { value: std.json.Value.Null }
+    }
+    .Failed { message: "No handler for $channel" }
+}
+
+/// Waits for every running turn to end, then stops: to be started again, or for an update.
+/// Meanwhile a new client's hello says ouid is draining.
+priv fn begin_drain(mut st: State, how: Drain) needs { Os } {
+    if st.drain == .Idle {
+        st.info("draining", std.json.Value.Null)
+    }
+    if st.drain != .Update {
+        st.drain = how
+    }
+    check_drain(mut st)
+}
+
+priv fn cancel_drain(mut st: State) {
+    st.drain = .Idle
+    st.cancel_timer("ouid", "drain")
+    let waiters = std.mem.take(mut st.update_waiters)
+    for w in waiters {
+        st.answer(w, .Done { value: std.json.Value.Null })
+    }
+}
+
+priv fn check_drain(mut st: State) needs { Os } {
+    if st.drain == .Idle {
+        return
+    }
+    if holds_restart_any(st) {
+        st.cancel_timer("ouid", "drain")
+        st.after(DRAIN_CHECK_MS, "ouid", "drain")
+        return
+    }
+    if st.drain == .Restart {
+        st.stop(RESTART_EXIT, "asked to restart", "restart")
+        return
+    }
+    let waiters = std.mem.take(mut st.update_waiters)
+    for w in waiters {
+        st.answer(w, .Done { value: std.json.Value.Null })
+    }
+    st.stop(0, "asked to update", "update")
+}
+
+/// Watches `--exit-with`'s process, and ends with it.
+pub fn watch_parent(mut st: State) needs { Os } {
+    if st.args.exit_with > 0 {
+        st.after(PARENT_CHECK_MS, "ouid", "parent")
+    }
+}
+
+pub fn timer(mut st: State, key: str) needs { Os } {
+    if key == "drain" {
+        check_drain(mut st)
+    } else if key == "parent" {
+        if alive(st.args.exit_with) {
+            st.after(PARENT_CHECK_MS, "ouid", "parent")
+        } else {
+            st.stop(0, "the process it lives with, ${st.args.exit_with}, is gone", "parent")
+        }
+    } else if key == "reap" {
+        reap_children(mut st)
+    }
+}

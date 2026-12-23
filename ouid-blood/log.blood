@@ -1,0 +1,50 @@
+namespace ouid
+
+/// ouid's log, `<ouid dir>/ouid.log`, one JSON object a line as the TypeScript ouid writes it.
+pub struct Log {
+    pub file: str,
+    pub to_stderr: bool,
+}
+
+priv const LOG_MAX_BYTES: u64 = 5242880
+
+/// Logging never takes ouid down, so every failure here is dropped.
+pub fn Log.write(l: Log, level: str, scope: str, msg: str, meta: std.json.Value) needs { Os } {
+    let entry = std.json.object()
+    entry.push("ts", text(std.time.format_rfc3339(std.sys.Clock.wall())))
+    entry.push("level", text(level))
+    if scope.len() > 0 {
+        entry.push("mod", text(scope))
+    }
+    entry.push("msg", text(msg))
+    if meta is std.json.Value.Object { keys, values } {
+        for i in 0..keys.len() {
+            entry.push(keys.get(i), values.get(i))
+        }
+    }
+    let line = entry.finish().encode()
+    line.push("\n")
+    let size = try { std.sys.Fs.stat(l.file)?.len } catch { _ => 0 }
+    if size > LOG_MAX_BYTES {
+        std.sys.Fs.rename(l.file, "${l.file}.old") ?? ()
+    }
+    try {
+        let fd = std.sys.Fs.open(l.file, std.sys.OpenHow.Append)?
+        std.sys.Fs.write_all(fd, std.bytes.of_str(line)) ?? ()
+        std.sys.Fs.close(move fd)?
+    } catch {
+        _ => (),
+    }
+    chmod(l.file, 0o600)
+    if l.to_stderr {
+        std.sys.Stdio.eprintln("[${if scope.len() > 0 { scope } else { "ouid" }}] $msg")
+    }
+}
+
+pub fn Log.info(l: Log, msg: str, meta: std.json.Value) needs { Os } {
+    l.write("info", "ouid", msg, meta)
+}
+
+pub fn Log.warn(l: Log, msg: str, meta: std.json.Value) needs { Os } {
+    l.write("warn", "ouid", msg, meta)
+}

@@ -1,0 +1,355 @@
+namespace ouid
+
+@derive(Copy, Eq)
+pub enum ConnKind {
+    Wire,
+    Http,
+}
+
+/// One client: bytes received and not yet read as a whole message, and bytes not yet written.
+pub struct Conn {
+    pub kind: ConnKind,
+    pub serial: u64,
+    pub inbox: std.bytes.Bytes,
+    pub outbox: std.bytes.Bytes,
+    pub close_when_flushed: bool,
+    pub watching_write: bool,
+}
+
+/// A call on the socket. A slice that cannot answer at once returns `Reply.Later`, keeps this,
+/// and answers it with `State.answer`; the connection's `serial` stops a reply reaching a new
+/// client that got the same descriptor.
+pub struct Call {
+    pub fd: i32,
+    pub serial: u64,
+    pub id: std.json.Value,
+    pub rid: str,
+}
+
+pub enum Reply {
+    Done { value: std.json.Value },
+    Failed { message: str },
+    Later,
+}
+
+/// An HTTP request waiting for its response, for `State.respond`.
+@derive(Copy)
+pub struct HttpCall {
+    pub fd: i32,
+    pub serial: u64,
+}
+
+/// An API request whose bearer token checked out and whose route matched.
+pub struct Request {
+    pub call: HttpCall,
+    pub method: str,
+    pub path: str,
+    pub segments: Vec<str>,
+    pub query: Vec<Param>,
+    pub headers: Vec<Param>,
+    pub body: std.json.Value,
+    pub auth: Auth,
+    pub route: str,
+    pub params: Map<str, str>,
+}
+
+pub fn Request.query_value(r: Request, key: str) -> Option<str> {
+    for p in r.query {
+        if p.key == key {
+            return .Some(p.value.clone())
+        }
+    }
+    .None
+}
+
+pub fn Request.param(r: Request, key: str) -> str {
+    r.params.get_view(key.clone()).map { move v => v.to_owned() } ?? ""
+}
+
+pub enum HttpReply {
+    Respond { status: u16, body: std.json.Value },
+    Later,
+}
+
+/// A route's answer, `{"data": value}` as the TypeScript API wraps every one.
+pub fn data(value: std.json.Value) -> HttpReply {
+    .Respond { status: 200, body: object1("data", value) }
+}
+
+pub fn http_error(status: u16, message: str) -> HttpReply {
+    .Respond { status, body: object1("error", text(message)) }
+}
+
+pub struct Timer {
+    pub at: u64,
+    pub owner: str,
+    pub key: str,
+}
+
+@derive(Copy, Eq)
+pub enum Stream {
+    Stdout,
+    Stderr,
+}
+
+pub enum ChildEvent {
+    Output { stream: Stream, bytes: Vec<u8> },
+    Exited { code: i32, signal: i32 },
+}
+
+/// A child whose pipes the loop watches. `-1` is a stream already closed.
+pub struct Child {
+    pub owner: str,
+    pub key: str,
+    pub pid: i32,
+    pub stdin: i32,
+    pub stdout: i32,
+    pub stderr: i32,
+    pub pending_in: std.bytes.Bytes,
+    pub end_input: bool,
+}
+
+/// A call named by a request id, kept so a retry of it is answered without running it again.
+pub struct Recent {
+    pub done: bool,
+    pub ok: bool,
+    pub value: std.json.Value,
+    pub message: str,
+    pub waiters: Vec<Call>,
+    pub at: u64,
+}
+
+@derive(Copy, Eq)
+pub enum Drain {
+    Idle,
+    Restart,
+    Update,
+}
+
+pub struct State {
+    pub paths: Paths,
+    pub args: Args,
+    pub log: Log,
+    pub version: str,
+    pub id: str,
+    pub host: str,
+    pub pid: u32,
+    pub e2e: bool,
+    pub api_port: u16,
+    pub db: ouid.db.Db,
+    pub conns: Map<i32, Conn>,
+    pub next_serial: u64,
+    pub timers: Vec<Timer>,
+    pub children: Map<u64, Child>,
+    pub child_fds: Map<i32, u64>,
+    pub next_child: u64,
+    pub fds_to_watch: Vec<i32>,
+    pub tokens: Tokens,
+    pub recent: Map<str, Recent>,
+    pub channels: Map<str, str>,
+    pub sends: Map<str, str>,
+    pub routes: Vec<Route>,
+    pub stopping: bool,
+    pub exit_code: Option<u8>,
+    pub exit_reason: str,
+    pub drain: Drain,
+    pub update_waiters: Vec<Call>,
+    pub terminals: ouid.terminals.State,
+    pub tasks: ouid.tasks.State,
+    pub chats: ouid.chats.State,
+    pub follows: ouid.follows.State,
+    pub automations: ouid.automations.State,
+    pub github: ouid.github.State,
+    pub hooks: ouid.hooks.State,
+    pub machines: ouid.machines.State,
+}
+
+pub fn State.new(paths: Paths, args: Args, log: Log, move db: ouid.db.Db) -> State needs { Os } {
+    State {
+        paths: paths.clone(),
+        args: args.clone(),
+        log: log.clone(),
+        version: VERSION,
+        id: "",
+        host: std.sys.Env.hostname() ?? "localhost",
+        pid: std.sys.Process.pid(),
+        e2e: std.sys.Env.var("OUIJIT_E2E") == .Some("1"),
+        api_port: 0,
+        db,
+        conns: Map.new(),
+        next_serial: 1,
+        timers: [],
+        children: Map.new(),
+        child_fds: Map.new(),
+        next_child: 1,
+        fds_to_watch: [],
+        tokens: Tokens.new(),
+        recent: Map.new(),
+        channels: Map.new(),
+        sends: Map.new(),
+        routes: [],
+        stopping: false,
+        exit_code: .None,
+        exit_reason: "",
+        drain: .Idle,
+        update_waiters: [],
+        terminals: ouid.terminals.State.new(),
+        tasks: ouid.tasks.State.new(),
+        chats: ouid.chats.State.new(),
+        follows: ouid.follows.State.new(),
+        automations: ouid.automations.State.new(),
+        github: ouid.github.State.new(),
+        hooks: ouid.hooks.State.new(),
+        machines: ouid.machines.State.new(),
+    }
+}
+
+pub fn State.info(st: State, msg: str, meta: std.json.Value) needs { Os } {
+    st.log.info(msg, meta)
+}
+
+pub fn State.warn(st: State, msg: str, meta: std.json.Value) needs { Os } {
+    st.log.warn(msg, meta)
+}
+
+/// Queues `line` for the client on `fd`, if it is still the one `serial` names.
+pub fn State.write_to(mut st: State, fd: i32, serial: u64, line: str) {
+    let .Some(c) = st.conns.remove(fd) else { return }
+    if c.serial == serial {
+        c.outbox.push_str(line)
+    }
+    st.conns.insert(fd, move c)
+}
+
+/// Sends `push` to every socket client.
+pub fn State.push(mut st: State, channel: str, args: Vec<std.json.Value>) {
+    let line = push_line(channel, list(move args))
+    st.conns.for_each_mut { _fd, c =>
+        if c.kind == .Wire {
+            c.outbox.push_str(line)
+        }
+    }
+}
+
+/// Answers `call`, and every retry of it a client sent meanwhile under the same request id.
+/// Once ouid is stopping, a failure goes unanswered so the client retries on the next ouid.
+pub fn State.answer(mut st: State, call: Call, reply: Reply) {
+    if reply is .Later {
+        return
+    }
+    if st.stopping && reply is .Failed { .. } {
+        return
+    }
+    let ok = reply is .Done { .. }
+    let value: std.json.Value = match reply {
+        .Done { value } => value,
+        _ => std.json.Value.Null,
+    }
+    let message: str = match reply {
+        .Failed { message } => message,
+        _ => "",
+    }
+    let waiters: Vec<Call> = []
+    if call.rid.len() > 0 {
+        if st.recent.remove(call.rid.clone()) is .Some(r) {
+            waiters = r.waiters
+            let line_len = value.encode().len()
+            if line_len <= KEEP_RESULT_BYTES {
+                st.recent.insert(call.rid.clone(), Recent { done: true, ok, value: value.clone(), message: message.clone(), waiters: [], at: r.at })
+            }
+        }
+    }
+    waiters.push(call.clone())
+    for w in waiters {
+        let line = if ok { ok_line(w.id, value) } else { error_line(w.id, message) }
+        st.write_to(w.fd, w.serial, line)
+    }
+}
+
+/// A result this big is not kept once sent: it comes from a read, which can run again.
+priv const KEEP_RESULT_BYTES: u64 = 1048576
+
+pub fn State.respond(mut st: State, call: HttpCall, status: u16, body: std.json.Value) {
+    let .Some(c) = st.conns.remove(call.fd) else { return }
+    if c.serial == call.serial {
+        c.outbox.push_str(response_bytes(status, .Some(body.clone())))
+        c.close_when_flushed = true
+    }
+    st.conns.insert(call.fd, move c)
+}
+
+/// Fires `timer(owner, key)` on that owner's slice after `ms` milliseconds.
+pub fn State.after(mut st: State, ms: u64, owner: str, key: str) needs { Os } {
+    st.timers.push(Timer { at: std.sys.Clock.now() + ms * 1000000, owner: owner.clone(), key: key.clone() })
+}
+
+pub fn State.cancel_timer(mut st: State, owner: str, key: str) {
+    st.timers.retain { t => !(t.owner == owner && t.key == key) }
+}
+
+/// Starts a child whose output and exit reach `child(owner, key, event)` on that owner's slice.
+/// Answers its id, for writing to it or signalling it.
+pub fn State.start_child(mut st: State, owner: str, key: str, argv: Vec<str>, cwd: str, env: Vec<str>) -> u64 needs { Os } fails { std.sys.IoError } {
+    let s = spawn(argv, cwd, env)?
+    let id = st.next_child
+    st.next_child += 1
+    st.children.insert(id, Child {
+        owner: owner.clone(),
+        key: key.clone(),
+        pid: s.pid,
+        stdin: s.stdin,
+        stdout: s.stdout,
+        stderr: s.stderr,
+        pending_in: std.bytes.Bytes.new(),
+        end_input: false,
+    })
+    st.child_fds.insert(s.stdout, id)
+    st.child_fds.insert(s.stderr, id)
+    st.child_fds.insert(s.stdin, id)
+    st.fds_to_watch.push(s.stdout)
+    st.fds_to_watch.push(s.stderr)
+    id
+}
+
+pub fn State.write_child(mut st: State, id: u64, bytes: [u8]) {
+    let .Some(c) = st.children.remove(id) else { return }
+    c.pending_in.push_bytes(bytes)
+    if c.stdin >= 0 {
+        st.fds_to_watch.push(c.stdin)
+    }
+    st.children.insert(id, move c)
+}
+
+/// Closes the child's stdin once what was written to it has gone.
+pub fn State.end_child_input(mut st: State, id: u64) {
+    let .Some(c) = st.children.remove(id) else { return }
+    c.end_input = true
+    if c.stdin >= 0 {
+        st.fds_to_watch.push(c.stdin)
+    }
+    st.children.insert(id, move c)
+}
+
+/// Sends `sig` to the child's whole process group.
+pub fn State.signal_child(st: State, id: u64, sig: i32) -> bool needs { Os } {
+    match st.children.get_view(id) {
+        .Some(c) => signal_pid(0 - c.pid, sig) || signal_pid(c.pid, sig),
+        .None => false,
+    }
+}
+
+/// Ends ouid with `code` once this pass of the loop is done. `how` tells the slices what kind of
+/// stop it is: `restart`, `update`, `shutdown`, `signal` or `parent`.
+pub fn State.stop(mut st: State, code: u8, reason: str, how: str) needs { Os } {
+    if st.exit_code.is_some() {
+        return
+    }
+    st.exit_code = .Some(code)
+    st.exit_reason = reason.clone()
+    let meta = std.json.object()
+    meta.push("code", number(code.to_u64()))
+    meta.push("reason", text(reason))
+    st.info("stopping", meta.finish())
+    st.stopping = true
+    stop_all(mut st, how)
+}

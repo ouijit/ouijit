@@ -1,0 +1,67 @@
+namespace ouid
+
+priv const STARTING_NS: i64 = 30000000000
+priv const CLAIM_WAIT_NS: u64 = 10000000000
+
+priv fn serving_file(paths: Paths) -> str {
+    std.path.join(paths.ouid_dir, "serving.pid")
+}
+
+/// Two apps reconnecting at once can each find no ouid answering and start one; both would take
+/// the socket. The one that links the pid file serves; another waits for it to answer, or to go.
+/// A live holder that has not answered within 30 s is stale: its pid has been reused.
+pub fn claim_serving(paths: Paths) -> bool needs { Os } {
+    let file = serving_file(paths)
+    let me = std.sys.Process.pid().to_u64()
+    let deadline = std.sys.Clock.now() + CLAIM_WAIT_NS
+    loop {
+        if link_pid(file, me) {
+            break true
+        }
+        let holder = read_pid(file)
+        let mtime = try { std.sys.Fs.stat(file)?.modified.ns } catch { _ => 0 }
+        let young = std.sys.Clock.wall().ns - mtime < STARTING_NS
+        if holder > 0 && holder != me && alive(holder) {
+            if answers(paths.socket, 3000) {
+                break false
+            }
+            if young && std.sys.Clock.now() > deadline {
+                break false
+            }
+            if !young {
+                std.sys.Fs.remove(file) ?? ()
+            }
+        } else {
+            std.sys.Fs.remove(file) ?? ()
+        }
+        std.time.sleep(std.time.millis(100))
+    }
+}
+
+/// A link either fails or puts a whole file in place, so no contender reads a pid file before its
+/// pid is in it.
+priv fn link_pid(file: str, me: u64) -> bool needs { Os } {
+    let written = "$file.$me"
+    std.sys.write_text(written, "$me") ?? ()
+    chmod(written, 0o600)
+    let linked = try {
+        std.sys.Fs.link_os(std.path.OsPath.from_str(written), std.path.OsPath.from_str(file))?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    std.sys.Fs.remove(written) ?? ()
+    linked
+}
+
+priv fn read_pid(file: str) -> u64 needs { Os } {
+    let text = std.sys.Fs.read_text(file) ?? ""
+    std.num.parse_u64(text.trim()) ?? 0
+}
+
+pub fn release_serving(paths: Paths, pid: u32) needs { Os } {
+    let file = serving_file(paths)
+    if read_pid(file) == pid.to_u64() {
+        std.sys.Fs.remove(file) ?? ()
+    }
+}

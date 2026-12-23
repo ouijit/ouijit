@@ -1,0 +1,141 @@
+namespace ouid
+
+/// Who a bearer token acts as: a terminal's or chat's id, host-scoped or a sandboxed command's.
+pub struct Auth {
+    pub session: str,
+    pub host: bool,
+}
+
+/// The API's bearer tokens, as `src/apiAuth.ts` keeps them: one host token per session, which
+/// minting another replaces, and any number of sandboxed command tokens per session.
+pub struct Tokens {
+    pub by_token: Map<str, Auth>,
+    pub host_token: Map<str, str>,
+    pub command_tokens: Map<str, Vec<str>>,
+}
+
+pub fn Tokens.new() -> Tokens {
+    Tokens { by_token: Map.new(), host_token: Map.new(), command_tokens: Map.new() }
+}
+
+pub fn new_token() -> str needs { Os } {
+    let raw = std.sys.Random.bytes(32) ?? std.bytes.of_str("${std.sys.Clock.now()}")
+    let out: str = ""
+    std.enc.push_hex_in(mut out, raw, raw.len(), std.enc.Case.Lower)
+    out
+}
+
+pub fn Tokens.issue_host(mut t: Tokens, session: str) -> str needs { Os } {
+    let token = new_token()
+    t.register(token, session, true)
+    token
+}
+
+/// Puts `token` in place for `session`'s host token, dropping any it had.
+pub fn Tokens.register(mut t: Tokens, token: str, session: str, host: bool) {
+    if host {
+        if t.host_token.remove(session.clone()) is .Some(old) {
+            t.by_token.remove(old)
+        }
+        t.host_token.insert(session.clone(), token.clone())
+    }
+    t.by_token.insert(token.clone(), Auth { session: session.clone(), host })
+}
+
+pub fn Tokens.issue_command(mut t: Tokens, session: str) -> str needs { Os } {
+    let token = new_token()
+    t.by_token.insert(token.clone(), Auth { session: session.clone(), host: false })
+    let held = t.command_tokens.remove(session.clone()) ?? []
+    held.push(token.clone())
+    t.command_tokens.insert(session.clone(), move held)
+    token
+}
+
+/// Only a token issued to `session` by `issue_command` is revoked.
+pub fn Tokens.revoke_command(mut t: Tokens, session: str, token: str) -> bool {
+    let held = t.command_tokens.remove(session.clone()) ?? []
+    let found = held.contains(token)
+    held.retain { x => x != token }
+    if held.len() > 0 {
+        t.command_tokens.insert(session.clone(), move held)
+    }
+    if found {
+        t.by_token.remove(token.clone())
+    }
+    found
+}
+
+pub fn Tokens.revoke(mut t: Tokens, session: str) {
+    if t.host_token.remove(session.clone()) is .Some(old) {
+        t.by_token.remove(old)
+    }
+    let held = t.command_tokens.remove(session.clone()) ?? []
+    for token in held {
+        t.by_token.remove(token.clone())
+    }
+}
+
+/// Every stored token is compared in constant time, so the answer's timing says nothing about
+/// how much of a guess was right.
+pub fn Tokens.verify(t: Tokens, candidate: str) -> Option<Auth> {
+    if candidate.len() == 0 {
+        return .None
+    }
+    let found: Option<Auth> = .None
+    for token in t.by_token.keys_view() {
+        if same_bytes(token, candidate) {
+            found = t.by_token.get_view(token.clone()).map { move a => a.to_owned() }
+        }
+    }
+    found
+}
+
+priv fn same_bytes(a: str, b: str) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    let diff: u8 = 0
+    for i in 0..a.len() {
+        diff = diff | (a.byte(i) ^ b.byte(i))
+    }
+    diff == 0
+}
+
+/// The token in an `Authorization: Bearer <token>` header.
+pub fn bearer(header: str) -> str {
+    let h: str = header.trim().clone()
+    if !starts_with_folded(h, "bearer ") {
+        return ""
+    }
+    h[7..].trim().clone()
+}
+
+/// Whether `s` starts with lowercase ASCII `prefix`, in any case.
+pub fn starts_with_folded(s: str, prefix: str) -> bool {
+    if s.len() < prefix.len() {
+        return false
+    }
+    for i in 0..prefix.len() {
+        if std.text.ascii_lower(s.byte(i)) != prefix.byte(i) {
+            return false
+        }
+    }
+    true
+}
+
+test "a host token replaces the session's last one and command tokens are revoked alone" {
+    let t = Tokens.new()
+    t.register("aaa", "pty-1", true)
+    t.register("bbb", "pty-1", true)
+    assert t.verify("aaa").is_none()
+    assert t.verify("bbb").map { move a => a.session } == .Some("pty-1")
+    t.by_token.insert("ccc", Auth { session: "pty-1", host: false })
+    t.command_tokens.insert("pty-1", ["ccc"])
+    assert t.revoke_command("pty-1", "ccc")
+    assert !t.revoke_command("pty-1", "ccc")
+    assert t.verify("ccc").is_none()
+    t.revoke("pty-1")
+    assert t.verify("bbb").is_none()
+    assert bearer("Bearer  abc ") == "abc"
+    assert bearer("basic abc") == ""
+}

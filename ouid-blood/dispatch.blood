@@ -1,0 +1,121 @@
+namespace ouid
+
+// Every slice, by the owner name its channels, routes, timers and children are filed under.
+// A new slice is a file of its own plus one line in each function here.
+
+pub fn register(mut st: State) {
+    add_owner(mut st, "ouid", invoke(st), [], [])
+    add_owner(mut st, "terminals", ouid.terminals.invoke(st), ouid.terminals.sends(st), ouid.terminals.routes(st))
+    add_owner(mut st, "tasks", ouid.tasks.invoke(st), ouid.tasks.sends(st), ouid.tasks.routes(st))
+    add_owner(mut st, "chats", ouid.chats.invoke(st), ouid.chats.sends(st), ouid.chats.routes(st))
+    add_owner(mut st, "follows", ouid.follows.invoke(st), ouid.follows.sends(st), ouid.follows.routes(st))
+    add_owner(mut st, "automations", ouid.automations.invoke(st), ouid.automations.sends(st), ouid.automations.routes(st))
+    add_owner(mut st, "github", ouid.github.invoke(st), ouid.github.sends(st), ouid.github.routes(st))
+    add_owner(mut st, "hooks", ouid.hooks.invoke(st), ouid.hooks.sends(st), ouid.hooks.routes(st))
+    add_owner(mut st, "machines", ouid.machines.invoke(st), ouid.machines.sends(st), ouid.machines.routes(st))
+}
+
+priv fn add_owner(mut st: State, owner: str, invoke: Vec<str>, sends: Vec<str>, routes: Vec<Route>) {
+    for channel in invoke {
+        st.channels.insert(channel.clone(), owner.clone())
+    }
+    for channel in sends {
+        st.sends.insert(channel.clone(), owner.clone())
+    }
+    for r in routes {
+        st.routes.push(Route { method: r.method.clone(), pattern: r.pattern.clone(), owner: owner.clone() })
+    }
+}
+
+pub fn start_all(mut st: State) needs { Os } {
+    ouid.terminals.start(mut st)
+    ouid.tasks.start(mut st)
+    ouid.chats.start(mut st)
+    ouid.follows.start(mut st)
+    ouid.automations.start(mut st)
+    ouid.github.start(mut st)
+    ouid.hooks.start(mut st)
+    ouid.machines.start(mut st)
+}
+
+pub fn stop_all(mut st: State, how: str) needs { Os } {
+    ouid.terminals.stop(mut st, how)
+    ouid.tasks.stop(mut st, how)
+    ouid.chats.stop(mut st, how)
+    ouid.follows.stop(mut st, how)
+    ouid.automations.stop(mut st, how)
+    ouid.github.stop(mut st, how)
+    ouid.hooks.stop(mut st, how)
+    ouid.machines.stop(mut st, how)
+}
+
+/// Whether any slice has work a restart waits for, as a chat's running turn.
+pub fn holds_restart_any(st: State) -> bool {
+    ouid.terminals.holds_restart(st)
+        || ouid.tasks.holds_restart(st)
+        || ouid.chats.holds_restart(st)
+        || ouid.follows.holds_restart(st)
+        || ouid.automations.holds_restart(st)
+        || ouid.github.holds_restart(st)
+        || ouid.hooks.holds_restart(st)
+        || ouid.machines.holds_restart(st)
+}
+
+pub fn call_owner(mut st: State, owner: str, c: Call, channel: str, args: std.json.Value) -> Reply needs { Os } {
+    if owner == "ouid" { return call(mut st, c, channel, args) }
+    if owner == "terminals" { return ouid.terminals.call(mut st, c, channel, args) }
+    if owner == "tasks" { return ouid.tasks.call(mut st, c, channel, args) }
+    if owner == "chats" { return ouid.chats.call(mut st, c, channel, args) }
+    if owner == "follows" { return ouid.follows.call(mut st, c, channel, args) }
+    if owner == "automations" { return ouid.automations.call(mut st, c, channel, args) }
+    if owner == "github" { return ouid.github.call(mut st, c, channel, args) }
+    if owner == "hooks" { return ouid.hooks.call(mut st, c, channel, args) }
+    if owner == "machines" { return ouid.machines.call(mut st, c, channel, args) }
+    .Failed { message: "No handler for $channel" }
+}
+
+pub fn send_owner(mut st: State, owner: str, channel: str, args: std.json.Value) needs { Os } {
+    if owner == "terminals" { ouid.terminals.send(mut st, channel, args) }
+    else if owner == "tasks" { ouid.tasks.send(mut st, channel, args) }
+    else if owner == "chats" { ouid.chats.send(mut st, channel, args) }
+    else if owner == "follows" { ouid.follows.send(mut st, channel, args) }
+    else if owner == "automations" { ouid.automations.send(mut st, channel, args) }
+    else if owner == "github" { ouid.github.send(mut st, channel, args) }
+    else if owner == "hooks" { ouid.hooks.send(mut st, channel, args) }
+    else if owner == "machines" { ouid.machines.send(mut st, channel, args) }
+}
+
+pub fn http_owner(mut st: State, owner: str, req: Request) -> HttpReply needs { Os } {
+    if owner == "terminals" { return ouid.terminals.http(mut st, req) }
+    if owner == "tasks" { return ouid.tasks.http(mut st, req) }
+    if owner == "chats" { return ouid.chats.http(mut st, req) }
+    if owner == "follows" { return ouid.follows.http(mut st, req) }
+    if owner == "automations" { return ouid.automations.http(mut st, req) }
+    if owner == "github" { return ouid.github.http(mut st, req) }
+    if owner == "hooks" { return ouid.hooks.http(mut st, req) }
+    if owner == "machines" { return ouid.machines.http(mut st, req) }
+    http_error(404, "No route for ${req.method} ${req.path}")
+}
+
+pub fn timer_owner(mut st: State, owner: str, key: str) needs { Os } {
+    if owner == "ouid" { timer(mut st, key) }
+    else if owner == "terminals" { ouid.terminals.timer(mut st, key) }
+    else if owner == "tasks" { ouid.tasks.timer(mut st, key) }
+    else if owner == "chats" { ouid.chats.timer(mut st, key) }
+    else if owner == "follows" { ouid.follows.timer(mut st, key) }
+    else if owner == "automations" { ouid.automations.timer(mut st, key) }
+    else if owner == "github" { ouid.github.timer(mut st, key) }
+    else if owner == "hooks" { ouid.hooks.timer(mut st, key) }
+    else if owner == "machines" { ouid.machines.timer(mut st, key) }
+}
+
+pub fn child_owner(mut st: State, owner: str, key: str, event: ChildEvent) needs { Os } {
+    if owner == "terminals" { ouid.terminals.child(mut st, key, event) }
+    else if owner == "tasks" { ouid.tasks.child(mut st, key, event) }
+    else if owner == "chats" { ouid.chats.child(mut st, key, event) }
+    else if owner == "follows" { ouid.follows.child(mut st, key, event) }
+    else if owner == "automations" { ouid.automations.child(mut st, key, event) }
+    else if owner == "github" { ouid.github.child(mut st, key, event) }
+    else if owner == "hooks" { ouid.hooks.child(mut st, key, event) }
+    else if owner == "machines" { ouid.machines.child(mut st, key, event) }
+}

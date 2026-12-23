@@ -1,0 +1,37 @@
+namespace ouid
+
+/// Which ouid this is: the same across restarts and updates, new on a rebuilt or cloned machine,
+/// kept in `identity.json` as the TypeScript ouid keeps it.
+pub fn ouid_id(paths: Paths) -> str needs { Os } {
+    let file = std.path.join(paths.ouid_dir, "identity.json")
+    let machine = machine_id()
+    let kept = std.json.Value.parse(std.sys.Fs.read_text(file) ?? "") ?? std.json.Value.Null
+    if field_str(kept, "id") is .Some(id) {
+        if id.len() > 0 && (field_str(kept, "machine") == .Some(machine.clone()) || machine.len() == 0) {
+            return id
+        }
+    }
+    let raw = std.sys.Random.bytes(16) ?? std.bytes.of_str("0123456789abcdef")
+    let id: str = ""
+    std.enc.push_hex_in(mut id, raw, raw.len(), std.enc.Case.Lower)
+    let o = std.json.object()
+    o.push("id", text(id))
+    o.push("machine", text(machine))
+    std.sys.write_text(file, o.finish().encode()) ?? ()
+    chmod(file, 0o600)
+    id
+}
+
+/// The hardware's own id, so a disk cloned onto another machine does not answer with the
+/// original's identity. Empty when it cannot be read; ioreg can fail on a busy machine.
+priv fn machine_id() -> str needs { Os } {
+    let out = try { run(["/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], "", .None, "")?.stdout } catch { std.sys.IoError { .. } => "" }
+    let marker = "\"IOPlatformUUID\" = \""
+    let at = out.find(marker) ?? out.len()
+    if at == out.len() {
+        return ""
+    }
+    let rest: str = out[at + marker.len()..].clone()
+    let end = rest.find("\"") ?? rest.len()
+    rest[0..end].clone()
+}
