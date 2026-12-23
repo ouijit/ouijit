@@ -34,6 +34,8 @@ pub struct Session {
     pub task_id: Option<u64>,
     pub worktree_path: str,
     pub sandbox: Option<SandboxSpec>,
+    /// The terminal a runner runs beside; empty for anything else.
+    pub runner_of: str,
 }
 
 pub fn remember_session(mut st: ouid.State, id: str, session: Session) {

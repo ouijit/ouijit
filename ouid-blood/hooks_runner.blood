@@ -1,0 +1,116 @@
+namespace ouid.hooks
+
+// What a task move asks of the hook it fires. The window runs status hooks, in a terminal of the
+// task's; the server only says how, in the `cli:task-started` and `cli:task-transitioned` pushes,
+// as `cliMove` in `src/api/router.ts` does.
+
+/// The hook-control fields of a move's body, refused as the API refuses them.
+pub fn parse_hook_control(body: std.json.Value) -> std.json.Value fails { Refused } {
+    let o = std.json.object()
+    let mode = ouid.field(body, "hookMode")
+    if !mode.is_null() {
+        let m = mode.as_str() ?? ""
+        if m != "run" && m != "skip" && m != "command" {
+            fail refuse(400, "Invalid hookMode: ${mode.as_str() ?? mode.encode()}. Must be run, skip, or command")
+        }
+        o.push("hookMode", ouid.text(m))
+        if m == "command" {
+            let command = ouid.field_str(body, "hookCommand") ?? ""
+            if command.trim().is_empty() {
+                fail refuse(400, "hookMode \"command\" requires a non-empty hookCommand")
+            }
+            o.push("hookCommand", ouid.text(command))
+        }
+    }
+    if parse_sandbox(ouid.field(body, "hookSandbox"), "hookSandbox")? is .Some(s) {
+        o.push("hookSandbox", ouid.text(s))
+    }
+    let agent = ouid.field(body, "agent")
+    if !agent.is_null() && !is_chat_agent(agent.as_str() ?? "") {
+        fail refuse(400, "Invalid agent: ${agent.as_str() ?? agent.encode()}. Must be one of: claude, codex, pi, opencode, acp")
+    }
+    let model_value = ouid.field(body, "model")
+    let model: Option<str> = if model_value.is_null() { .None } else {
+        let m: str = (model_value.as_str() ?? "").trim().clone()
+        if m.is_empty() {
+            fail refuse(400, "model must be a model id or name")
+        }
+        .Some(m)
+    }
+    let surface_value = ouid.field(body, "surface")
+    let surface: Option<str> = if !surface_value.is_null() {
+        .Some(surface_value.as_str() ?? surface_value.encode())
+    } else if !agent.is_null() || model.is_some() {
+        .Some("chat")
+    } else {
+        .None
+    }
+    if surface is .Some(s) && s != "terminal" && s != "chat" {
+        fail refuse(400, "Invalid surface: $s. Must be terminal or chat")
+    }
+    if !agent.is_null() && surface != .Some("chat") {
+        fail refuse(400, "An agent opens the task as a chat")
+    }
+    if model.is_some() && surface != .Some("chat") {
+        fail refuse(400, "A model opens the task as a chat")
+    }
+    if surface is .Some(s) {
+        o.push("surface", ouid.text(s))
+    }
+    if agent.as_str() is .Some(a) {
+        o.push("agent", ouid.text(a))
+    }
+    if model is .Some(m) {
+        o.push("model", ouid.text(m))
+    }
+    o.finish()
+}
+
+pub fn is_chat_agent(id: str) -> bool {
+    id == "claude" || id == "codex" || id == "pi" || id == "opencode" || id == "acp"
+}
+
+/// The fields a status move or start adds to its push: the hook control asked for, who asked,
+/// and where the hook runs when the request or a sandboxed caller decides it; otherwise the
+/// window runs it where the hook or the project says. `hook_type` is `start`, `continue`,
+/// `review` or `done`.
+pub fn run_status_hook(st: ouid.State, req: ouid.Request, project: str, hook_type: str) -> std.json.Value needs { ouid.Os } fails { Refused } {
+    let control = parse_hook_control(req.body)?
+    let caller = caller_of(st, req)
+    let o = std.json.object()
+    let asked: Option<str> = ouid.field_str(control, "hookSandbox")
+    if control is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys[i] != "hookSandbox" { o.push(keys[i], values[i].clone()) }
+        }
+    }
+    let from = session(st, caller.session)
+    let terminal = if from is .Some(s) && !s.runner_of.is_empty() { s.runner_of.clone() } else { caller.session.clone() }
+    o.push("fromPtyId", ouid.text(terminal))
+    if caller.sandboxed {
+        o.push("fromSandbox", ouid.flag(true))
+    }
+    let caller_sandbox: Option<SandboxSpec> = if !caller.sandboxed { .None } else if caller.sandbox is .Some(s) { .Some(s.clone()) } else if from is .Some(s) { s.sandbox.clone() } else { .None }
+    if caller_sandbox.is_some() || asked.is_some() {
+        let decided = resolve_sandbox(st, project, asked, caller_sandbox, hook_type)
+        o.push("sandbox", if decided is .Some(spec) { spec.to_json() } else { ouid.text("none") })
+    }
+    o.finish()
+}
+
+/// Where a session runs, as `resolveSandbox` in `src/sandbox/resolve.ts` decides: a hook that
+/// cannot run sandboxed goes to the host, a sandboxed caller's sandbox takes what it starts, and
+/// otherwise the place asked for, else the project's default.
+pub fn resolve_sandbox(st: ouid.State, project: str, placement: Option<str>, caller: Option<SandboxSpec>, hook_type: str) -> Option<SandboxSpec> needs { ouid.Os } {
+    if !hook_type.is_empty() && !is_sandboxable_hook(hook_type) {
+        return .None
+    }
+    if caller is .Some(c) {
+        return .Some(c.clone())
+    }
+    let provider = if placement is .Some(p) { p.clone() } else { setting(st, "defaultSandbox:$project") ?? "" }
+    if provider == "nono" || provider == "custom" {
+        return .Some(SandboxSpec { provider, settings: project.clone() })
+    }
+    .None
+}
