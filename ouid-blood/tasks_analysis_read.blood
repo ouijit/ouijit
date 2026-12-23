@@ -1,0 +1,590 @@
+namespace ouid.analysis
+
+priv const TREND_RECENT_MONTHS: u64 = 3
+/// Below this a change in rate is as likely to be noise as a direction.
+priv const TREND_MIN_COMMITS: u64 = 4
+priv const RISING_RATIO: f64 = 1.5
+/// The window's last month is the one in progress, so the recent rate is understated by up to a
+/// third; a partial month alone cannot cross this.
+priv const COOLING_RATIO: f64 = 0.5
+
+priv const HOT_SCORE: f64 = 0.85
+priv const WARM_SCORE: f64 = 0.65
+/// Rank floors alone misfire in tiny histories, where two commits can top the list.
+priv const HOT_MIN_COMMITS: u64 = 5
+priv const WARM_MIN_COMMITS: u64 = 3
+
+priv const COMPLEXITY_FILE_LIMIT: u64 = 200
+priv const COMPLEXITY_MAX_BYTES: u64 = 2097152
+priv const SPACES_PER_STEP: u64 = 4
+
+priv const MISSING_PARTNER_LIMIT: u64 = 3
+priv const OVERVIEW_ROWS: u64 = 30
+priv const OVERVIEW_OWNERS: u64 = 8
+priv const MODULE_MAX_DEPTH: u64 = 4
+priv const MODULE_MAX_CHILDREN: u64 = 12
+/// Ranking shrinks a pair's degree towards zero by how little evidence it has, so three
+/// coinciding commits cannot outrank a pair that has moved together seventy times.
+priv const COUPLING_EVIDENCE_HALF: f64 = 5.0
+
+/// Machine-written files top every hotspot list without telling a reviewer anything, so they get
+/// no complexity, which keeps them quiet; they still couple.
+priv const MACHINE_WRITTEN: [str; 10] = ["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "Cargo.lock", "Gemfile.lock", "poetry.lock", "uv.lock", "composer.lock", "go.sum"]
+
+@derive(Copy)
+pub struct Complexity {
+    pub loc: u64,
+    pub indent_total: u64,
+    pub indent_max: u64,
+}
+
+pub struct Score {
+    pub score: f64,
+    pub tier: str,
+    pub freq_rank: f64,
+    pub cx_rank: Option<f64>,
+}
+
+pub struct Project {
+    pub last_sha: str,
+    /// A model folded across a month boundary drifts from its window, so a new month starts over.
+    pub built_in_month: i64,
+    pub model: Model,
+    pub complexity: Map<str, Complexity>,
+    pub scores: Map<str, Score>,
+    /// Derived on first read and held until the next scan replaces it.
+    pub overview: Option<std.json.Value>,
+}
+
+/// A JavaScript number as `JSON.stringify` writes it: whole numbers without a fraction.
+pub fn num(x: f64) -> std.json.Value {
+    if std.f64.floor(x) == x && x < 9007199254740992.0 && x > -9007199254740992.0 {
+        return std.json.Value.from_i64(x.to_i64())
+    }
+    std.json.Value.from_f64(x)
+}
+
+priv fn ratio(a: u64, b: u64) -> f64 {
+    if b > 0 { a.to_f64() / b.to_f64() } else { 0.0 }
+}
+
+priv fn desc(x: f64, y: f64) -> Ordering {
+    if x > y { .Less } else if x < y { .Greater } else { .Equal }
+}
+
+/// Tornhill's language-neutral complexity proxy: how deeply the code nests, from leading
+/// whitespace alone.
+pub fn complexity_of(text: [u8]) -> Complexity {
+    let cx = Complexity { loc: 0, indent_total: 0, indent_max: 0 }
+    let i: u64 = 0
+    while i <= text.len() {
+        let spaces: u64 = 0
+        while i < text.len() && (text[i] == ' ' || text[i] == '\t') {
+            spaces += if text[i] == ' ' { 1 } else { SPACES_PER_STEP }
+            i += 1
+        }
+        let blank = i == text.len() || text[i] == '\n' || text[i] == '\r'
+        if !blank {
+            cx.loc += 1
+            let depth = spaces / SPACES_PER_STEP
+            cx.indent_total += depth
+            if depth > cx.indent_max { cx.indent_max = depth }
+        }
+        while i < text.len() && text[i] != '\n' {
+            i += 1
+        }
+        i += 1
+    }
+    cx
+}
+
+/// Reads the most-changed files from the working tree. Only paths in `touched` are read again
+/// when there is one; the rest keep what the last scan read.
+pub fn read_complexity(root: str, model: Model, known: Map<str, Complexity>, touched: Option<Vec<str>>) -> Map<str, Complexity> needs { ouid.Os } {
+    let out: Map<str, Complexity> = Map.new()
+    for p in ranked_candidates(model) {
+        let unchanged = touched is .Some(t) && !t.contains(p)
+        if unchanged && known.lookup(p) is .Some(cx) {
+            out.insert(p.clone(), cx)
+            continue
+        }
+        let full = std.path.join(root, p)
+        let read = try {
+            let info = std.sys.Fs.stat(full)?
+            if info.kind is .Dir || info.len > COMPLEXITY_MAX_BYTES {
+                Option<Complexity>.None
+            } else {
+                Option<Complexity>.Some(complexity_of(std.sys.Fs.read(full)?))
+            }
+        } catch {
+            std.sys.IoError { .. } => .None,
+        }
+        if read is .Some(cx) { out.insert(p.clone(), cx) }
+    }
+    out
+}
+
+priv fn machine_written(name: str) -> bool {
+    for m in MACHINE_WRITTEN {
+        if m == name {
+            return true
+        }
+    }
+    false
+}
+
+priv fn ranked_candidates(model: Model) -> Vec<str> {
+    let ranked: Vec<(str, u64)> = []
+    let paths = model.files.keys_view()
+    let stats = model.files.values_view()
+    for i in 0..paths.len() {
+        if !machine_written(base_of(paths[i])) { ranked.push((paths[i].clone(), stats[i].commits)) }
+    }
+    ranked.sort_by { a, b => b.1.cmp(a.1) }
+    ranked.truncate(COMPLEXITY_FILE_LIMIT)
+    let out: Vec<str> = []
+    for r in ranked {
+        out.push(r.0.clone())
+    }
+    out
+}
+
+/// The geometric mean of a file's percentile rank for change frequency (among every file) and
+/// for complexity (among the files read). A file without complexity stays quiet.
+pub fn score_files(model: Model, complexity: Map<str, Complexity>) -> Map<str, Score> {
+    let freq: Vec<(str, u64)> = []
+    let paths = model.files.keys_view()
+    let stats = model.files.values_view()
+    for i in 0..paths.len() {
+        freq.push((paths[i].clone(), stats[i].commits))
+    }
+    let cx: Vec<(str, u64)> = []
+    let cx_paths = complexity.keys_view()
+    let cx_values = complexity.values_view()
+    for i in 0..cx_paths.len() {
+        cx.push((cx_paths[i].clone(), cx_values[i].indent_total))
+    }
+    let freq_rank = percentile_ranks(move freq)
+    let cx_rank = percentile_ranks(move cx)
+
+    let scores: Map<str, Score> = Map.new()
+    for i in 0..paths.len() {
+        let fr = freq_rank.lookup(paths[i]) ?? 0.0
+        let cr = cx_rank.lookup(paths[i])
+        let score: f64 = if cr is .Some(c) { std.f64.sqrt(fr * c) } else { 0.0 }
+        let commits = stats[i].commits
+        let tier: str = if score >= HOT_SCORE && commits >= HOT_MIN_COMMITS {
+            "hot"
+        } else if score >= WARM_SCORE && commits >= WARM_MIN_COMMITS {
+            "warm"
+        } else {
+            "quiet"
+        }
+        scores.insert(paths[i].clone(), Score { score, tier, freq_rank: fr, cx_rank: cr })
+    }
+    scores
+}
+
+/// Mid-rank percentiles, 0..1: ties share the middle of their group.
+priv fn percentile_ranks(move entries: Vec<(str, u64)>) -> Map<str, f64> {
+    let ranks: Map<str, f64> = Map.new()
+    let n = entries.len()
+    entries.sort_by { a, b => a.1.cmp(b.1) }
+    let i: u64 = 0
+    while i < n {
+        let j = i
+        while j < n && entries[j].1 == entries[i].1 {
+            j += 1
+        }
+        let rank = (i.to_f64() + (j - i - 1).to_f64() / 2.0) / n.to_f64()
+        for k in i..j {
+            ranks.insert(entries[k].0.clone(), rank)
+        }
+        i = j
+    }
+    ranks
+}
+
+/// A month map spread over the window, oldest month first.
+pub fn to_monthly(by_month: Map<i64, u64>, this_month: i64) -> Vec<u64> {
+    let monthly: Vec<u64> = []
+    for _ in 0..WINDOW_MONTHS {
+        monthly.push(0)
+    }
+    let months = by_month.keys_view()
+    let counts = by_month.values_view()
+    for k in 0..months.len() {
+        let i = WINDOW_MONTHS - 1 - (this_month - months[k])
+        if i >= 0 && i < WINDOW_MONTHS {
+            monthly[i.to_u64()] = monthly[i.to_u64()] + counts[k]
+        }
+    }
+    monthly
+}
+
+pub fn trend_of(monthly: Vec<u64>) -> std.json.Value {
+    let len = monthly.len()
+    let cut: u64 = if len > TREND_RECENT_MONTHS { len - TREND_RECENT_MONTHS } else { 0 }
+    let recent: u64 = 0
+    let prior: u64 = 0
+    for i in 0..len {
+        if i < cut { prior += monthly[i] } else { recent += monthly[i] }
+    }
+    let total = recent + prior
+    let direction: str = "steady"
+    if total >= TREND_MIN_COMMITS {
+        let recent_rate = recent.to_f64() / std.num.max(1, len - cut).to_f64()
+        let prior_rate = prior.to_f64() / std.num.max(1, cut).to_f64()
+        if prior == 0 {
+            direction = "new"
+        } else if recent_rate >= prior_rate * RISING_RATIO {
+            direction = "rising"
+        } else if recent_rate <= prior_rate * COOLING_RATIO {
+            direction = "cooling"
+        }
+    }
+    let o = std.json.object()
+    o.push("direction", ouid.text(direction))
+    o.push("recent", ouid.number(recent))
+    o.push("total", ouid.number(total))
+    o.finish()
+}
+
+priv fn numbers(ns: Vec<u64>) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for n in ns {
+        out.push(ouid.number(n))
+    }
+    ouid.list(move out)
+}
+
+priv fn partner(p: str, degree: f64) -> std.json.Value {
+    let o = std.json.object()
+    o.push("path", ouid.text(p))
+    o.push("degree", num(degree))
+    o.finish()
+}
+
+pub fn file_signal(a: Project, p: str, this_month: i64) -> Option<std.json.Value> {
+    let .Some(fi) = a.model.files.index_of_opt(p) else { return .None }
+    let .Some(si) = a.scores.index_of_opt(p) else { return .None }
+    let stats = a.model.files.values_view()[fi]
+    let score = a.scores.values_view()[si]
+
+    let top: Vec<std.json.Value> = []
+    let author_count: u64 = 0
+    if a.model.authors.index_of_opt(p) is .Some(ai) {
+        let by_commits: Vec<(str, u64)> = []
+        for au in a.model.authors.values_view()[ai] {
+            by_commits.push((au.name.clone(), au.commits))
+        }
+        author_count = by_commits.len()
+        by_commits.sort_by { x, y => y.1.cmp(x.1) }
+        by_commits.truncate(3)
+        for au in by_commits {
+            let o = std.json.object()
+            o.push("name", ouid.text(au.0))
+            o.push("share", num(ratio(au.1, stats.commits)))
+            top.push(o.finish())
+        }
+    }
+
+    let monthly = to_monthly(stats.by_month, this_month)
+    let o = std.json.object()
+    o.push("score", num(score.score))
+    o.push("tier", ouid.text(score.tier))
+    o.push("freqRank", num(score.freq_rank))
+    o.push("cxRank", if score.cx_rank is .Some(c) { num(c) } else { std.json.Value.Null })
+    o.push("commits", ouid.number(stats.commits))
+    o.push("added", ouid.number(stats.added))
+    o.push("deleted", ouid.number(stats.deleted))
+    o.push("monthly", numbers(monthly))
+    o.push("trend", trend_of(monthly))
+    o.push("topAuthors", ouid.list(move top))
+    o.push("authorCount", ouid.number(author_count))
+    let cx = a.complexity.lookup(p)
+    o.push("complexity", if cx is .Some(c) { complexity_json(c) } else { std.json.Value.Null })
+    .Some(o.finish())
+}
+
+priv fn complexity_json(c: Complexity) -> std.json.Value {
+    let o = std.json.object()
+    o.push("loc", ouid.number(c.loc))
+    o.push("indentTotal", ouid.number(c.indent_total))
+    o.push("indentMax", ouid.number(c.indent_max))
+    o.finish()
+}
+
+priv fn commits_of(stats: Map<str, FileStats>, p: str, fallback: u64) -> u64 {
+    if stats.index_of_opt(p) is .Some(i) { stats.values_view()[i].commits } else { fallback }
+}
+
+priv fn activity_commits(stats: Map<str, Activity>, p: str, fallback: u64) -> u64 {
+    if stats.index_of_opt(p) is .Some(i) { stats.values_view()[i].commits } else { fallback }
+}
+
+priv fn file_degree(files: Map<str, FileStats>, a: str, b: str, shared: u64) -> f64 {
+    shared.to_f64() / std.num.max(commits_of(files, a, shared), commits_of(files, b, shared)).to_f64()
+}
+
+/// Per path asked for: its signal, and the files it usually changes with that the diff leaves out.
+pub fn diff_signals(a: Project, paths: Vec<str>, this_month: i64) -> std.json.Value {
+    let o = std.json.object()
+    let done: Vec<str> = []
+    for p in paths {
+        if done.contains(p) {
+            continue
+        }
+        let .Some(signal) = file_signal(a, p, this_month) else { continue }
+        done.push(p.clone())
+        let entry = std.json.object()
+        entry.push("signal", signal)
+        entry.push("missing", missing_partners(a.model, p, paths))
+        o.push(p, entry.finish())
+    }
+    o.finish()
+}
+
+priv fn missing_partners(model: Model, p: str, asked: Vec<str>) -> std.json.Value {
+    let ranked: Vec<(str, f64)> = []
+    if model.pairs_by_path.index_of_opt(p) is .Some(pi) {
+        for key in model.pairs_by_path.values_view()[pi] {
+            let shared = model.couplings.lookup(key) ?? 0
+            if shared < COUPLING_MIN_SHARED {
+                continue
+            }
+            let (a, b) = split_pair_key(key)
+            let other: str = if a == p { b.clone() } else { a.clone() }
+            if asked.contains(other) {
+                continue
+            }
+            let degree = file_degree(model.files, a, b, shared)
+            if degree < COUPLING_MIN_DEGREE {
+                continue
+            }
+            ranked.push((other, degree))
+        }
+    }
+    ranked.sort_by { x, y => desc(x.1, y.1) }
+    ranked.truncate(MISSING_PARTNER_LIMIT)
+    let out: Vec<std.json.Value> = []
+    for r in ranked {
+        out.push(partner(r.0, r.1))
+    }
+    ouid.list(move out)
+}
+
+pub struct Pair {
+    pub a: str,
+    pub b: str,
+    pub shared: u64,
+    pub degree: f64,
+}
+
+priv fn pair_json(p: Pair) -> std.json.Value {
+    let o = std.json.object()
+    o.push("a", ouid.text(p.a))
+    o.push("b", ouid.text(p.b))
+    o.push("shared", ouid.number(p.shared))
+    o.push("degree", num(p.degree))
+    o.finish()
+}
+
+priv fn rank_weighted(move weighted: Vec<(Pair, f64)>) -> Vec<Pair> {
+    weighted.sort_by { x, y => desc(x.1, y.1) }
+    let out: Vec<Pair> = []
+    for w in move weighted {
+        out.push(move w.0)
+    }
+    out
+}
+
+priv fn weight_of(shared: u64, degree: f64) -> f64 {
+    degree * shared.to_f64() / (shared.to_f64() + COUPLING_EVIDENCE_HALF)
+}
+
+priv fn rank_file_pairs(model: Model) -> Vec<Pair> {
+    let weighted: Vec<(Pair, f64)> = []
+    let keys = model.couplings.keys_view()
+    let counts = model.couplings.values_view()
+    for i in 0..keys.len() {
+        let shared = counts[i]
+        if shared < COUPLING_MIN_SHARED {
+            continue
+        }
+        let (a, b) = split_pair_key(keys[i])
+        let degree = file_degree(model.files, a, b, shared)
+        weighted.push((Pair { a, b, shared, degree }, weight_of(shared, degree)))
+    }
+    rank_weighted(move weighted)
+}
+
+priv fn rank_dir_pairs(model: Model) -> Vec<Pair> {
+    let weighted: Vec<(Pair, f64)> = []
+    let keys = model.dir_couplings.keys_view()
+    let counts = model.dir_couplings.values_view()
+    for i in 0..keys.len() {
+        let shared = counts[i]
+        if shared < COUPLING_MIN_SHARED {
+            continue
+        }
+        let (a, b) = split_pair_key(keys[i])
+        let most = std.num.max(activity_commits(model.dirs, a, shared), activity_commits(model.dirs, b, shared))
+        let degree = shared.to_f64() / most.to_f64()
+        weighted.push((Pair { a, b, shared, degree }, weight_of(shared, degree)))
+    }
+    rank_weighted(move weighted)
+}
+
+priv fn pairs_json(pairs: Vec<Pair>, limit: u64) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for p in pairs {
+        if out.len() >= limit {
+            break
+        }
+        out.push(pair_json(p))
+    }
+    ouid.list(move out)
+}
+
+pub fn overview(a: Project, this_month: i64) -> std.json.Value {
+    let couplings = rank_file_pairs(a.model)
+
+    let strongest: Map<str, (str, f64)> = Map.new()
+    for pair in couplings {
+        if pair.degree < COUPLING_MIN_DEGREE {
+            continue
+        }
+        if !strongest.contains(pair.a) { strongest.insert(pair.a.clone(), (pair.b.clone(), pair.degree)) }
+        if !strongest.contains(pair.b) { strongest.insert(pair.b.clone(), (pair.a.clone(), pair.degree)) }
+    }
+
+    let scored: Vec<(str, f64)> = []
+    let score_paths = a.scores.keys_view()
+    let score_values = a.scores.values_view()
+    for i in 0..score_paths.len() {
+        if score_values[i].score > 0.0 { scored.push((score_paths[i].clone(), score_values[i].score)) }
+    }
+    scored.sort_by { x, y => desc(x.1, y.1) }
+    scored.truncate(OVERVIEW_ROWS)
+    let hotspots: Vec<std.json.Value> = []
+    for s in scored {
+        let .Some(signal) = file_signal(a, s.0, this_month) else { continue }
+        let row = std.json.object()
+        row.push("path", ouid.text(s.0))
+        row.push("signal", signal)
+        row.push("partner", if strongest.lookup(s.0) is .Some(best) { partner(best.0, best.1) } else { std.json.Value.Null })
+        hotspots.push(row.finish())
+    }
+
+    let file_count = a.model.files.len()
+    let monthly = to_monthly(a.model.commits_by_month, this_month)
+    let o = std.json.object()
+    o.push("commitCount", ouid.number(a.model.commit_count))
+    o.push("fileCount", ouid.number(file_count))
+    o.push("endMonth", ouid.int(this_month))
+    o.push("monthly", numbers(monthly))
+    o.push("trend", trend_of(monthly))
+    o.push("hotspots", ouid.list(move hotspots))
+    o.push("modules", modules(a, this_month))
+    o.push("moduleCouplings", pairs_json(rank_dir_pairs(a.model), OVERVIEW_ROWS))
+    o.push("couplings", pairs_json(couplings, OVERVIEW_ROWS))
+    o.push("owners", owners(a.model, file_count))
+    o.finish()
+}
+
+/// Authors by the number of files they have made most of the commits to.
+priv fn owners(model: Model, file_count: u64) -> std.json.Value {
+    let by_email: Map<str, (str, u64)> = Map.new()
+    for authors in model.authors.values_view() {
+        let top: u64 = 0
+        let top_email: Option<str> = .None
+        let top_name: str = ""
+        for au in authors {
+            if au.commits > top {
+                top = au.commits
+                top_email = .Some(au.email.clone())
+                top_name = au.name.clone()
+            }
+        }
+        let .Some(email) = top_email else { continue }
+        if by_email.index_of_opt(email) is .Some(i) {
+            let vs = by_email.values_view_mut()
+            vs[i].1 += 1
+        } else {
+            by_email.insert(email, (top_name, 1))
+        }
+    }
+    let ranked = by_email.values()
+    ranked.sort_by { x, y => y.1.cmp(x.1) }
+    ranked.truncate(OVERVIEW_OWNERS)
+    let out: Vec<std.json.Value> = []
+    for owner in ranked {
+        let o = std.json.object()
+        o.push("name", ouid.text(owner.0))
+        o.push("mainOf", ouid.number(owner.1))
+        o.push("share", num(ratio(owner.1, file_count)))
+        out.push(o.finish())
+    }
+    ouid.list(move out)
+}
+
+/// The directory tree, each node holding everything beneath it, capped in depth and breadth: past
+/// those a monorepo turns this into a file browser.
+priv fn modules(a: Project, this_month: i64) -> std.json.Value {
+    let files_under: Map<str, u64> = Map.new()
+    let hot_under: Map<str, u64> = Map.new()
+    let paths = a.scores.keys_view()
+    let scores = a.scores.values_view()
+    for i in 0..paths.len() {
+        for dir in ancestor_dirs(paths[i]) {
+            let _ = files_under.update_or_insert(dir.clone(), { => 1 }) { v => v += 1 }
+            if scores[i].tier == "hot" {
+                let _ = hot_under.update_or_insert(dir.clone(), { => 1 }) { v => v += 1 }
+            }
+        }
+    }
+
+    let children: Map<str, Vec<str>> = Map.new()
+    let roots: Vec<str> = []
+    let dirs = a.model.dirs.keys_view()
+    for d in dirs {
+        if depth_of(d) > MODULE_MAX_DEPTH {
+            continue
+        }
+        let parent = dir_of(d)
+        if parent != "" && depth_of(parent) <= MODULE_MAX_DEPTH && a.model.dirs.contains(parent) {
+            children.push_entry(parent, d.clone())
+        } else {
+            roots.push(d.clone())
+        }
+    }
+    ouid.list(module_level(a, roots, a.model.commit_count, children, files_under, hot_under, this_month))
+}
+
+priv fn module_level(a: Project, level: Vec<str>, parent_commits: u64, children: Map<str, Vec<str>>, files_under: Map<str, u64>, hot_under: Map<str, u64>, this_month: i64) -> Vec<std.json.Value> {
+    let ranked: Vec<(str, u64, u64)> = []
+    for d in level {
+        ranked.push((d.clone(), hot_under.lookup(d) ?? 0, activity_commits(a.model.dirs, d, 0)))
+    }
+    ranked.sort_by { x, y => if x.1 != y.1 { y.1.cmp(x.1) } else { y.2.cmp(x.2) } }
+    ranked.truncate(MODULE_MAX_CHILDREN)
+    let out: Vec<std.json.Value> = []
+    for r in ranked {
+        let i = a.model.dirs.index_of_opt(r.0) ?? 0
+        let stats = a.model.dirs.values_view()[i]
+        let monthly = to_monthly(stats.by_month, this_month)
+        let below: Vec<str> = children.lookup(r.0) ?? []
+        let o = std.json.object()
+        o.push("path", ouid.text(r.0))
+        o.push("commits", ouid.number(stats.commits))
+        o.push("share", num(ratio(stats.commits, parent_commits)))
+        o.push("files", ouid.number(files_under.lookup(r.0) ?? 0))
+        o.push("hotspots", ouid.number(r.1))
+        o.push("monthly", numbers(monthly))
+        o.push("trend", trend_of(monthly))
+        o.push("children", ouid.list(module_level(a, below, stats.commits, children, files_under, hot_under, this_month)))
+        out.push(o.finish())
+    }
+    out
+}

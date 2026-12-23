@@ -100,6 +100,7 @@ Language or library gaps that block tests, each with its workaround or the wall.
 | Closures cannot be stored, so a TypeScript promise a chat waits on cannot be kept | Every chat call that waits on its agent's launch or reply (start, prompt, interrupt, set-model, long polls, opening through the window) | Each wait is a case of an enum (`Pending`, `Answer`, `Opening`, `Poller`, `HelperCall`) settled by the event that ends it; a session is taken out of its map while it is worked on and put back after |
 | No `realpath` in `std.sys.Fs` | `refuseRealAgentInTests`'s path check | The agent's path and `$TMPDIR` are compared as given; both are unresolved `/var/folders` paths on macOS, so the check holds there |
 | The Claude Agent SDK is a Node library with no wire protocol of its own | Claude chats, real and recorded (backgroundStatus, chatAuthority, remoteClient, steering) | A Node helper runs the existing driver; BOUNDARY.md lists what crosses |
+| `std.json.Value.from_f64` writes a whole number as serde_json does (`1.0`), where `JSON.stringify` writes `1` | Byte-identical analysis replies (shares, degrees, scores) | `ouid.analysis.num` sends a whole `f64` as an integer; clients parse both the same, so only a byte-for-byte diff could tell |
 
 ## Measurements
 

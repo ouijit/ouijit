@@ -1,25 +1,21 @@
-namespace ouid.tasks.analysis
+namespace ouid.analysis
 
-test "a rename carries a file's history and couplings to its new path" {
-    let sep: str = ""
-    std.text.push_byte(mut sep, 1)
-    let f: str = ""
-    std.text.push_byte(mut f, 2)
-    let at: i64 = 1700000000
-    let log = "${sep}c3${f}${at + 2}${f}a@x${f}A\n\n4\t1\tsrc/{old => new}/store.ts\n2\t0\tsrc/schema.ts\n"
-    log.push("${sep}c2${f}${at + 1}${f}b@x${f}B\n\n1\t1\tsrc/old/store.ts\n1\t0\tsrc/schema.ts\n")
-    log.push("${sep}c1${f}${at}${f}a@x${f}A\n\n-\t-\tsrc/old/store.ts\n3\t0\tsrc/schema.ts\n")
-    let commits = parse_log(log, month_index(at))
-    assert commits.len() == 3 && commits[0].files[0].added == 0
-    assert commits[2].files[0].path == "src/new/store.ts" && commits[2].files[0].old_path == .Some("src/old/store.ts")
+test "numstat's rename notations carry a file's history to its new path" {
+    assert parse_rename_path("src/{a => b}/f.ts") == ("src/b/f.ts", Option<str>.Some("src/a/f.ts"))
+    assert parse_rename_path("src/{ => deep}/f.ts") == ("src/deep/f.ts", Option<str>.Some("src/f.ts"))
+    assert parse_rename_path("old name.ts => new.ts") == ("new.ts", Option<str>.Some("old name.ts"))
+    assert parse_rename_path("{x}.ts") == ("{x}.ts", Option<str>.None)
 
-    let model = Model.empty()
-    fold_commits(mut model, commits)
-    assert !model.files.contains("src/old/store.ts")
-    assert model.files.get_view("src/new/store.ts") is .Some(s) && s.commits == 3 && s.added == 5 && s.deleted == 2
-    assert model.authors.get_view("src/new/store.ts") is .Some(a) && a.len() == 2
-    assert model.couplings.lookup(pair_key("src/new/store.ts", "src/schema.ts")) == .Some(3)
-    assert model.couplings.len() == 1
-    assert model.dirs.get_view("src/old") is .Some(d) && d.commits == 2
-    assert model.dir_couplings.lookup(pair_key("src/old", "src")) == .Some(2)
+    let log = "\u{1}c2\u{2}1766448000\u{2}b@x\u{2}B\n\n3\t1\tsrc/{a => b}/f.ts\n-\t-\tlogo.png\n\u{1}c1\u{2}1766400000\u{2}a@x\u{2}A\n\n5\t0\tsrc/a/f.ts\n2\t0\tlogo.png\n"
+    let commits = parse_log(log)
+    assert commits.len() == 2 && commits[0].files[1].added == 0
+    let oldest_first: Vec<Commit> = [commits[1].clone(), commits[0].clone()]
+    let m = Model.new()
+    fold_commits(mut m, oldest_first)
+    assert m.files.keys_view() == ["logo.png", "src/b/f.ts"]
+    let f = m.files.values_view()[1]
+    assert f.commits == 2 && f.added == 8 && f.deleted == 1
+    assert m.couplings.lookup(pair_key("logo.png", "src/b/f.ts")) == .Some(2)
+    assert m.authors.lookup("src/b/f.ts") is .Some(authors) && authors.len() == 2
+    assert m.dirs.keys_view() == ["src", "src/a", "src/b"]
 }
