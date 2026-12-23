@@ -11,6 +11,7 @@ import (
 
 	"github.com/ouijit/ouijit/ouid-go/internal/paths"
 	"github.com/ouijit/ouijit/ouid-go/internal/store"
+	"github.com/ouijit/ouijit/ouid-go/internal/systemtrash"
 )
 
 const trashRetentionDays = 30
@@ -208,7 +209,7 @@ func trashTask(project string, n int) trashResult {
 	Chats.Stop(project, n)
 	if worktree != "" {
 		log.Info("trashing task worktree", "taskNumber", n, "worktreePath", worktree)
-		if err := os.RemoveAll(worktree); err != nil {
+		if err := systemtrash.Move(worktree); err != nil {
 			return trashResult{Error: "Failed to move worktree to trash: " + err.Error()}
 		}
 		_, _ = git(project, "worktree", "prune")

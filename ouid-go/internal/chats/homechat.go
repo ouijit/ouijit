@@ -18,6 +18,7 @@ import (
 	"github.com/ouijit/ouijit/ouid-go/internal/ipc"
 	"github.com/ouijit/ouijit/ouid-go/internal/paths"
 	"github.com/ouijit/ouijit/ouid-go/internal/store"
+	"github.com/ouijit/ouijit/ouid-go/internal/systemtrash"
 )
 
 const homeChatIDPrefix = "home-"
@@ -441,7 +442,7 @@ func purgeHomeChat(id string) error {
 	Stop(id)
 	deleteRow(id)
 	_ = store.DeleteGlobalSetting("homeChat:panels:" + id)
-	return os.RemoveAll(conversationDir(id))
+	return systemtrash.Move(conversationDir(id))
 }
 
 func renameHomeChat(id, title string) error {

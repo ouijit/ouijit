@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { addProject, startOuid } from '../harness/ouid';
+import { addProject, createWorld, startOuid } from '../harness/ouid';
+import { installFakeTrash } from '../harness/fakeTrash';
 import { fakeAcpAgent } from '../harness/fakeAcp';
 import { openWindow } from '../harness/window';
 import { chatsOf, textOf } from '../follows/chats';
@@ -80,7 +81,9 @@ describe('the trash', () => {
 
 describe('the Trash view', () => {
   test('lists trashed tasks and chats, and deletes one, or everything, for good: branches, worktrees and chats included', async () => {
-    const ouid = await startOuid();
+    const world = createWorld();
+    const trash = installFakeTrash(world);
+    const ouid = await startOuid(world, { env: trash.env });
     const project = await addProject(ouid, 'app');
     openWindow(ouid);
     const agent = await fakeAcpAgent(ouid);
@@ -107,6 +110,8 @@ describe('the Trash view', () => {
 
     expect(await list()).toEqual({ tasks: [], chats: [], retentionDays: 30 });
     await ouid.call('task:trash', project, 1);
+    expect(fs.existsSync(first.worktreePath)).toBe(false);
+    expect(trash.contents()).toEqual([path.basename(first.worktreePath)]);
     await ouid.call('chat:trash', 'pty-project-chat');
     await ouid.call('homeChat:delete', home);
     const listed = await list();
@@ -150,6 +155,9 @@ describe('the Trash view', () => {
     expect(git(project, 'branch', '--list', second.task.branch)).toBe('');
     expect(fs.existsSync(second.worktreePath)).toBe(false);
     expect(fs.existsSync(conversation)).toBe(false);
+    expect(trash.contents().sort()).toEqual(
+      [path.basename(first.worktreePath), path.basename(second.worktreePath), home].sort(),
+    );
     expect(await stored(home)).toBeNull();
     expect(await stored('pty-other-chat')).toBeNull();
     expect((await cli<Array<{ taskNumber: number }>>('task', 'list')).map((t) => t.taskNumber)).toEqual([]);
