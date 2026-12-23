@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/ouijit/ouijit/ouid-go/internal/chats/agent"
 	"io"
 	"net/http"
 	"os"
@@ -360,6 +361,11 @@ func stage(p *payload, t target, dir string) error {
 	}
 	if err := link(ouid, "ouid"); err != nil {
 		return err
+	}
+	if helper := agent.HelperScript(); exists(helper) {
+		if err := link(helper, "claude-helper.cjs"); err != nil {
+			return err
+		}
 	}
 	cli, err := cliFor(p, t)
 	if err != nil {
