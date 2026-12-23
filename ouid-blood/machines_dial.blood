@@ -444,6 +444,18 @@ pub fn cancel_update(mut st: ouid.State, host: str, to: ReplyTo) needs { ouid.Os
     reply_list(mut st, to, host)
 }
 
+/// Whether a machine still owes an answer about its agents.
+pub fn probing(st: ouid.State) -> bool {
+    for m in st.machines.all {
+        if m.connected {
+            for a in m.agent_answers {
+                if a.is_null() { return true }
+            }
+        }
+    }
+    false
+}
+
 pub fn refresh_agents(mut st: ouid.State) needs { ouid.Os } {
     let hosts: Vec<str> = []
     for m in st.machines.all {
@@ -1224,6 +1236,11 @@ priv fn agent_answered(mut st: ouid.State, i: u64, index: u64, ok: bool, value: 
     }
     st.machines.all[i].agents = ouid.list(st.machines.all[i].agent_answers.clone())
     announce(mut st)
+    if !probing(st) {
+        for c in std.mem.take(mut st.machines.refreshing) {
+            st.answer(c, .Done { value: std.json.Value.Null })
+        }
+    }
 }
 
 // ── Failing and closing ─────────────────────────────────────────────────
@@ -1434,7 +1451,7 @@ priv fn on_reply(mut st: ouid.State, id: u64, ok: bool, value: std.json.Value, e
             if ok { reply_list(mut st, to, host) } else { reply_failed(mut st, to, 500, error) }
         },
         .Forward { call, channel } => forwarded(mut st, host, call, channel, ok, value, error),
-        .ForwardApi { to } => forwarded_api(mut st, host, to, ok, value, error),
+        .ForwardApi { to, req } => forwarded_api(mut st, host, to, req, ok, value, error),
         .Merge { id } => merge_answer(mut st, host, id, ok, value),
         .Follows { what } => ouid.follows.machine_replied(mut st, host, what, ok, to_local(st, host, value)),
     }

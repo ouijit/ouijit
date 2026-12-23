@@ -527,7 +527,7 @@ pub fn route_http(mut st: ouid.State, owner: str, req: ouid.Request) -> bool nee
             .Some(i) => st.machines.all[i].connected,
             .None => false,
         }
-        if !connected || !remote_call(mut st, host, "ouid:api", ouid.list([to_remote(host, forwarded_call(req))]), Purpose.ForwardApi { to: ReplyTo.Http { call: req.call, name: "" } }) {
+        if !connected || !remote_call(mut st, host, "ouid:api", ouid.list([to_remote(host, forwarded_call(req))]), Purpose.ForwardApi { to: ReplyTo.Http { call: req.call, name: "" }, req: req.clone() }) {
             st.respond(req.call, 503, ouid.object1("error", ouid.text("$host is not connected")))
         }
         return true
@@ -554,7 +554,7 @@ pub fn route_http(mut st: ouid.State, owner: str, req: ouid.Request) -> bool nee
     true
 }
 
-pub fn forwarded_api(mut st: ouid.State, host: str, to: ReplyTo, ok: bool, value: std.json.Value, error: str) needs { ouid.Os } {
+pub fn forwarded_api(mut st: ouid.State, host: str, to: ReplyTo, req: ouid.Request, ok: bool, value: std.json.Value, error: str) needs { ouid.Os } {
     if !ok {
         reply_failed(mut st, to, 503, error)
         return
@@ -564,6 +564,9 @@ pub fn forwarded_api(mut st: ouid.State, host: str, to: ReplyTo, ok: bool, value
         learn_ids(mut st, i, ouid.field(ouid.field(answer, "data"), "data"))
     }
     let status = ouid.field_u64(answer, "status") ?? 500
+    if status == 200 {
+        ouid.follows.set_going(mut st, req, ouid.field(ouid.field(answer, "data"), "data"))
+    }
     match to {
         .Http { call, .. } => st.respond(call, status.to_u16(), ouid.field(answer, "data")),
         .Socket { call } => st.answer(call, .Done { value: answer }),
