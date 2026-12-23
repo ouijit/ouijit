@@ -103,11 +103,15 @@ function stubAgentEnv(): { PATH: string; ZDOTDIR: string } {
   fs.mkdirSync(zdotdir);
   const stub = path.resolve(__dirname, 'fixtures', 'stub-agent.js');
   fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec '${process.execPath}' '${stub}' "$@"\n`, { mode: 0o755 });
-  // ouid moves what it trashes with `trash`, which on macOS reaches the account's own ~/.Trash whatever HOME
-  // says; this one moves it into the run's folder, ahead of /usr/bin in the login shell ouid reads PATH from.
-  fs.writeFileSync(path.join(bin, 'trash'), `#!/bin/sh\nmkdir -p '${dir}/Trash' && mv "$@" '${dir}/Trash/'\n`, {
-    mode: 0o755,
-  });
+  // What a test sends to the Trash goes to one of its own, never the user's.
+  const trash = path.join(dir, 'Trash');
+  fs.mkdirSync(trash);
+  fs.writeFileSync(
+    path.join(bin, 'trash'),
+    `#!/bin/sh\nfor p in "$@"; do d=$(mktemp -d '${trash}/XXXXXX') && mv "$p" "$d/" || exit 1; done\n`,
+    { mode: 0o755 },
+  );
+  // ouid reads PATH from a login shell, where /etc/zprofile puts /usr/bin and its trash first.
   for (const rc of ['.zprofile', '.zshrc']) fs.writeFileSync(path.join(zdotdir, rc), `export PATH='${bin}':"$PATH"\n`);
   // The user's .zshrc may put a real `claude` back ahead of the stub.
   return { PATH: `${bin}:${process.env.PATH}`, ZDOTDIR: zdotdir };
