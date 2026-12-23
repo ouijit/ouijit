@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Sidebar } from '../../components/SidebarReact';
 import { AutomationSheetHost, openAutomationSheet } from '../../components/automations/AutomationSheet';
@@ -141,6 +141,8 @@ beforeEach(() => {
   useAppStore.setState({ projects: [ALPHA], taskCacheByProject: {}, viewByProject: {} });
   useAppStore.getState().select({ kind: 'none' });
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe('automations in the app', () => {
   test('each is listed where it belongs: its view, its project, its machine, Inbox while a run waits on you or until a failing one is dismissed, and the band when pinned', async () => {
@@ -406,6 +408,9 @@ describe('automations in the app', () => {
   });
 
   test('a long history shows its newest runs a page more at a time, calls that ran nothing among them, and long text folds until shown', async () => {
+    // Its times are words for how long ago they were, so the day has to be the same at every hour it runs.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 22, 12));
     const hour = 3_600_000;
     const now = Date.now();
     const history = Array.from({ length: 40 }, (_, i) =>
