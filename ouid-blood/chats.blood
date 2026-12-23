@@ -698,3 +698,10 @@ pub fn tell_hooks(mut st: ouid.State, s: Session) {
         runner_of: "",
     })
 }
+
+/// An ask's line in the transcript of the chat that asked, as `src/chat/askNodes.ts` keeps it.
+pub fn put_ask_node(mut st: ouid.State, from: str, node: std.json.Value) needs { ouid.Os } {
+    if role_of(st, from).is_some() {
+        put_node(mut st, from, node)
+    }
+}

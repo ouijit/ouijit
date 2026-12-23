@@ -125,14 +125,29 @@ pub fn project_profile_name(project: str) -> str {
 /// The project's own profile, written once as one that only extends Ouijit's and never touched
 /// again: from then on it is the user's file.
 priv fn ensure_project_profile(project: str) -> str needs { ouid.Os } {
-    let name = project_profile_name(project)
-    let file = std.path.join(nono_profiles_dir(), "$name.json")
+    let file = project_profile_file(project)
     if !(std.sys.Fs.exists(file) ?? false) {
         std.sys.Fs.make_dir_all(nono_profiles_dir()) ?? ()
-        let stub = "{\n  \"meta\": {\n    \"name\": \"$name\"\n  },\n  \"extends\": [\n    \"ouijit\"\n  ]\n}\n"
-        std.sys.write_text(file, stub) ?? ()
+        std.sys.write_text(file, project_profile_stub(project)) ?? ()
     }
     file
+}
+
+priv fn project_profile_file(project: str) -> str needs { ouid.Os } {
+    std.path.join(nono_profiles_dir(), "${project_profile_name(project)}.json")
+}
+
+priv fn project_profile_stub(project: str) -> str {
+    let name = project_profile_name(project)
+    "{\n  \"meta\": {\n    \"name\": \"$name\"\n  },\n  \"extends\": [\n    \"ouijit\"\n  ]\n}\n"
+}
+
+/// The project's profile goes while it is still the stub Ouijit wrote, as no one has made it theirs.
+pub fn remove_untouched_project_profile(project: str) needs { ouid.Os } {
+    let file = project_profile_file(project)
+    if (std.sys.Fs.read_text(file) ?? "") == project_profile_stub(project) {
+        std.sys.Fs.remove(file) ?? ()
+    }
 }
 
 pub fn nono_profile(st: ouid.State, project: str) -> std.json.Value needs { ouid.Os } {
