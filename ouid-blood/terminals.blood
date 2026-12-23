@@ -570,7 +570,7 @@ priv fn watch_for_shell(mut st: ouid.State, id: str, text: str) needs { ouid.Os 
         let window: str = "${p.launch_tail}$text"
         p.shell_started = window.contains(OSC_133)
         let keep = std.num.min(OSC_133.len() - 1, window.len())
-        p.launch_tail = window[window.len() - keep..].clone()
+        p.launch_tail = window[std.text.floor_char_boundary(window, window.len() - keep)..].clone()
     }
     st.terminals.ptys.insert(id.clone(), move p)
 }

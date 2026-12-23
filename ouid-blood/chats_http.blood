@@ -477,7 +477,7 @@ priv fn continuation(agent: str, task_number: i64, name: str, nodes: Vec<std.jso
     kept.reverse()
     if kept.len() == 0 && blocks.len() > 0 {
         let last = blocks[blocks.len() - 1].clone()
-        kept.push(if last.len() > CONTINUATION_BUDGET_CHARS { last[last.len() - CONTINUATION_BUDGET_CHARS..].clone() } else { last })
+        kept.push(if last.len() > CONTINUATION_BUDGET_CHARS { last[std.text.floor_char_boundary(last, last.len() - CONTINUATION_BUDGET_CHARS)..].clone() } else { last })
     }
     let text = std.text.join(kept, "\n\n")
     let trimmed = text.len() < std.text.join(blocks, "\n\n").len()

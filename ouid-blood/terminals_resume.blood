@@ -251,8 +251,9 @@ pub fn scan_resume(mut held: str, data: str) -> Vec<str> {
         let .Some(start) = found else {
             let keep = std.num.min(OPENER.len() - 1, text.len())
             while keep > 0 {
-                if OPENER.starts_with(text[text.len() - keep..].clone()) {
-                    held = text[text.len() - keep..].clone()
+                let at = text.len() - keep
+                if std.text.floor_char_boundary(text, at) == at && OPENER.starts_with(text[at..].clone()) {
+                    held = text[at..].clone()
                     break
                 }
                 keep -= 1
@@ -633,5 +634,6 @@ test "a signed report sets the resume command, and a forged, stale or malformed 
     assert(first.len() == 0 && held == "\u{1b}]75")
     let second = scan_resume(mut held, "77;one\u{7}more\u{1b}]7577;two\u{1b}\\")
     assert(second.len() == 2 && second[0] == "one" && second[1] == "two" && held == "")
+    assert(scan_resume(mut held, "nono ─╮").len() == 0 && held == "")
     assert(shell_quote("it's") == "'it'\\''s'")
 }
