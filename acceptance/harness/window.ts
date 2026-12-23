@@ -62,8 +62,10 @@ async function openTerminal(ouid: Ouid, op: Op): Promise<OpResponse> {
   const sandbox = op.sandbox as string | undefined;
   if (chat) {
     const id = chat.id ?? `pty-test-${Date.now().toString(36)}`;
+    // ouid holds chat:start (without eager) and chat:prompt until the agent has launched, which can outlast the CLI's wait for the window.
     await ouid.call('chat:start', {
       id,
+      eager: true,
       agent: chat.agent ?? 'claude',
       projectPath,
       cwd,
@@ -72,7 +74,7 @@ async function openTerminal(ouid: Ouid, op: Op): Promise<OpResponse> {
       ...(sandbox && { sandbox }),
       ...(chat.model && { model: chat.model }),
     });
-    if (chat.prompt) await ouid.call('chat:prompt', id, { text: chat.prompt }, 'auto');
+    if (chat.prompt) void ouid.call('chat:prompt', id, { text: chat.prompt }, 'auto').catch(() => undefined);
     return { ok: true, ptyId: id };
   }
   const spawned = await ouid.call<{ success: boolean; ptyId?: string; error?: string }>('pty:spawn', {
