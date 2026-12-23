@@ -212,6 +212,7 @@ pub struct State {
     pub tried_linger: bool,
     pub apis: Map<u64, ouid.Call>,
     pub next_api: u64,
+    pub agent_waiters: Vec<ouid.Call>,
 }
 
 pub fn State.new() -> State {
@@ -231,6 +232,7 @@ pub fn State.new() -> State {
         tried_linger: false,
         apis: Map.new(),
         next_api: 1,
+        agent_waiters: [],
     }
 }
 
@@ -286,7 +288,9 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
     }
     if channel == "machines:refresh-agents" {
         refresh_agents(mut st)
-        return .Done { value: std.json.Value.Null }
+        if !probing_agents(st) { return .Done { value: std.json.Value.Null } }
+        st.machines.agent_waiters.push(c.clone())
+        return .Later
     }
     if channel == "machines:set-enabled" {
         set_enabled(mut st, host, ouid.arg_bool(args, 1))

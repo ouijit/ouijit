@@ -1,0 +1,355 @@
+namespace ouid.agents
+
+// `chat:probe`: whether an agent's CLI is installed, which version, and whether it is signed in,
+// as each driver's `probe()` in `src/agents/drivers` answers it. The version and login commands
+// run as children on the loop, ten seconds each at most.
+
+priv const KEPT_MS: u64 = 60000
+priv const STEP_MS: u64 = 10000
+
+@derive(Copy, Eq)
+pub enum Step {
+    Version,
+    Login,
+}
+
+pub struct Probe {
+    pub call: ouid.Call
+    pub agent: str
+    pub binary: str
+    pub step: Step
+    pub child: u64
+    pub out: std.bytes.Bytes
+    pub version: Option<str>
+}
+
+pub struct Kept {
+    pub at: u64
+    pub probe: std.json.Value
+}
+
+pub struct Waiting {
+    pub call: ouid.Call
+    pub args: std.json.Value
+    pub since: u64
+}
+
+pub struct State {
+    pub probes: Map<u64, Probe>
+    pub next: u64
+    pub kept: Map<str, Kept>
+    pub waiting: Vec<Waiting>
+}
+
+pub fn State.new() -> State {
+    State { probes: Map.new(), next: 1, kept: Map.new(), waiting: [] }
+}
+
+/// Probes look on the login shell's PATH, so one asked for while ouid is still reading it waits,
+/// though not past `ENV_WAIT_MS`.
+priv const ENV_WAIT_MS: u64 = 8000
+
+pub fn invoke(st: ouid.State) -> Vec<str> {
+    ["chat:probe"]
+}
+
+pub fn sends(st: ouid.State) -> Vec<str> {
+    []
+}
+
+pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
+    []
+}
+
+pub fn start(mut st: ouid.State) needs { ouid.Os } {}
+
+pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {}
+
+pub fn holds_restart(st: ouid.State) -> bool {
+    false
+}
+
+pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid.Os } {}
+
+pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    ouid.http_error(404, "No route for ${req.method} ${req.path}")
+}
+
+priv fn min_version(agent: str) -> str {
+    match agent {
+        "claude" => "2.1.200",
+        "codex" => "0.149.0",
+        "pi" => "0.84.0",
+        _ => "",
+    }
+}
+
+priv fn label(agent: str) -> str {
+    match agent {
+        "claude" => "Claude Code",
+        "codex" => "Codex",
+        "pi" => "Pi",
+        _ => "opencode",
+    }
+}
+
+priv fn not_installed(agent: str) -> str {
+    match agent {
+        "claude" => "Claude Code is not installed. Install it from claude.com/claude-code.",
+        "codex" => "Codex is not installed. Install it from github.com/openai/codex.",
+        "pi" => "Pi is not installed. Install it from pi.dev.",
+        _ => "opencode is not installed. Install it from opencode.ai.",
+    }
+}
+
+pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    if !ouid.hooks.env_loaded(st) {
+        if st.agents.waiting.len() == 0 { st.after(100, "agents", "env") }
+        st.agents.waiting.push(Waiting { call: c.clone(), args: args.clone(), since: ouid.machines.now_ms() })
+        return .Later
+    }
+    probe(mut st, c, args)
+}
+
+priv fn probe(mut st: ouid.State, c: ouid.Call, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    let agent = ouid.arg_str(args, 0) ?? ""
+    let known: Vec<str> = ["claude", "codex", "pi", "opencode"]
+    if !known.contains(agent) {
+        return .Failed { message: "Unknown agent: $agent" }
+    }
+    let fresh = ouid.arg_bool(args, 2)
+    let now = ouid.machines.now_ms()
+    if !fresh && st.agents.kept.get_view(agent.clone()) is .Some(k) && now - k.at < KEPT_MS {
+        return .Done { value: k.probe.clone() }
+    }
+    let binary = match find_binary(st, agent) {
+        .Found(b) => b,
+        .Missing => return .Done { value: keep(mut st, agent, problem_only(false, not_installed(agent))) },
+        .Unseen => return .Done { value: keep(mut st, agent, ouid.object1("installed", ouid.flag(true))) },
+    }
+    let n = st.agents.next
+    st.agents.next += 1
+    st.agents.probes.insert(n, Probe { call: c.clone(), agent, binary: binary.clone(), step: .Version, child: 0, out: std.bytes.Bytes.new(), version: .None })
+    run_step(mut st, n, [binary, "--version"])
+    .Later
+}
+
+pub enum Found {
+    Found(str),
+    Missing,
+    Unseen,
+}
+
+priv fn same_dir(a: str, b: str) -> bool needs { ouid.Os } {
+    let sa = try { Option<std.sys.Stat>.Some(std.sys.Fs.stat(a)?) } catch { std.sys.IoError { .. } => Option<std.sys.Stat>.None }
+    let sb = try { Option<std.sys.Stat>.Some(std.sys.Fs.stat(b)?) } catch { std.sys.IoError { .. } => Option<std.sys.Stat>.None }
+    match (sa, sb) {
+        (.Some(x), .Some(y)) => x.dev == y.dev && x.inode == y.inode,
+        _ => false,
+    }
+}
+
+priv fn executable(file: str) -> bool needs { ouid.Os } {
+    let s = try { Option<std.sys.Stat>.Some(std.sys.Fs.stat(file)?) } catch { std.sys.IoError { .. } => Option<std.sys.Stat>.None }
+    match s {
+        .Some(x) => x.kind == .File && (x.mode.to_u64() & 73) != 0,
+        .None => false,
+    }
+}
+
+/// The agent's own binary on PATH, never the wrapper of the same name. A probe nobody asked for
+/// does not look in a folder macOS asks the user about: an agent only there is `Unseen`, left
+/// for a launch to find.
+priv fn find_binary(st: ouid.State, agent: str) -> Found needs { ouid.Os } {
+    let wrappers = ouid.terminals.wrapper_bin_dir()
+    let guarded_seen = false
+    for dir in ouid.hooks.user_path(st).split(":") {
+        if dir.len() == 0 { continue }
+        if ouid.hooks.is_protected(st, dir) {
+            guarded_seen = true
+            continue
+        }
+        if same_dir(dir, wrappers) { continue }
+        let candidate = std.path.join(dir, agent)
+        if executable(candidate) { return .Found(candidate) }
+    }
+    if guarded_seen { .Unseen } else { .Missing }
+}
+
+priv fn problem_only(installed: bool, problem: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("installed", ouid.flag(installed))
+    o.push("problem", ouid.text(problem))
+    o.finish()
+}
+
+priv fn keep(mut st: ouid.State, agent: str, probe: std.json.Value) -> std.json.Value needs { ouid.Os } {
+    let now = ouid.machines.now_ms()
+    let o = std.json.object()
+    if probe is .Object { keys, values } {
+        for i in 0..keys.len() { o.push(keys[i], values[i]) }
+    }
+    o.push("checkedAt", ouid.number(now))
+    let done = o.finish()
+    st.agents.kept.insert(agent.clone(), Kept { at: now, probe: done.clone() })
+    done
+}
+
+priv fn run_step(mut st: ouid.State, n: u64, argv: Vec<str>) needs { ouid.Os } {
+    let started = try st.start_child("agents", "$n", argv, "", ouid.hooks.user_env(st))
+    match started {
+        .Ok(child) => {
+            st.end_child_input(child)
+            let .Some(p) = st.agents.probes.remove(n) else { return }
+            p.child = child
+            p.out.clear()
+            st.agents.probes.insert(n, move p)
+            st.after(STEP_MS, "agents", "$n")
+        },
+        .Err(_) => step_done(mut st, n, .None),
+    }
+}
+
+pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    if key == "env" {
+        let oldest = if st.agents.waiting.len() > 0 { st.agents.waiting[0].since } else { 0 }
+        if !ouid.hooks.env_loaded(st) && ouid.machines.now_ms() - oldest < ENV_WAIT_MS {
+            st.after(100, "agents", "env")
+            return
+        }
+        let waiting = st.agents.waiting.clone()
+        st.agents.waiting = []
+        for w in waiting {
+            let reply = probe(mut st, w.call.clone(), w.args)
+            st.answer(w.call, reply)
+        }
+        return
+    }
+    let n = std.num.parse_u64(key) ?? 0
+    let .Some(p) = st.agents.probes.get_view(n) else { return }
+    let child = p.child
+    let _ = st.signal_child(child, 9)
+}
+
+pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    let n = std.num.parse_u64(key) ?? 0
+    match event {
+        .Output { bytes, .. } => {
+            let .Some(p) = st.agents.probes.remove(n) else { return }
+            p.out.push_bytes(bytes)
+            st.agents.probes.insert(n, move p)
+        },
+        .Exited { code, signal } => {
+            st.cancel_timer("agents", key)
+            step_done(mut st, n, if signal == 0 { .Some(code) } else { .None })
+        },
+    }
+}
+
+/// The first version-shaped word: three dot-separated numbers and what follows them.
+pub fn version_in(text: str) -> Option<str> {
+    let b: Vec<u8> = std.bytes.of_str(text)
+    let i: u64 = 0
+    while i < b.len() {
+        let j = i
+        let dots: u64 = 0
+        let digits = false
+        while j < b.len() && ((b[j] >= 48 && b[j] <= 57) || (b[j] == 46 && digits)) {
+            if b[j] == 46 {
+                if dots == 2 { break }
+                dots += 1
+                digits = false
+            } else {
+                digits = true
+            }
+            j += 1
+        }
+        let starts = i == 0 || !(b[i - 1] >= 48 && b[i - 1] <= 57)
+        if starts && dots == 2 && digits {
+            while j < b.len() && (b[j] == 46 || b[j] == 45 || b[j] == 95 || (b[j] >= 48 && b[j] <= 57) || (b[j] >= 65 && b[j] <= 90) || (b[j] >= 97 && b[j] <= 122)) {
+                j += 1
+            }
+            return .Some(std.text.from_utf8_lossy(b[i..j]))
+        }
+        i += 1
+    }
+    .None
+}
+
+/// `compareVersions` in `src/agents/binaries.ts`: parts split on `.` and `-`, each read as a
+/// number, anything not one being 0.
+pub fn compare_versions(a: str, b: str) -> i64 {
+    let pa = a.replace("-", ".").split(".")
+    let pb = b.replace("-", ".").split(".")
+    let n = if pa.len() > pb.len() { pa.len() } else { pb.len() }
+    for i in 0..n {
+        let x = if i < pa.len() { leading_number(pa[i]) } else { 0 }
+        let y = if i < pb.len() { leading_number(pb[i]) } else { 0 }
+        if x != y { return if x < y { -1 } else { 1 } }
+    }
+    0
+}
+
+priv fn leading_number(s: str) -> u64 {
+    let n: u64 = 0
+    for c in std.bytes.of_str(s) {
+        if c < 48 || c > 57 { break }
+        n = n * 10 + (c - 48).to_u64()
+    }
+    n
+}
+
+priv fn shell_word(text: str) -> str {
+    for c in std.bytes.of_str(text) {
+        let plain = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 46 || c == 47 || c == 45
+        if !plain { return "'${text.replace("'", "'\\''")}'" }
+    }
+    text.clone()
+}
+
+priv fn step_done(mut st: ouid.State, n: u64, code: Option<i32>) needs { ouid.Os } {
+    let .Some(p) = st.agents.probes.remove(n) else { return }
+    let out = std.text.from_utf8_lossy(p.out.view_of())
+    if p.step == .Version {
+        p.version = if code == .Some(0) { version_in(out) } else { .None }
+        let floor = min_version(p.agent)
+        if p.version is .Some(v) && floor.len() > 0 && compare_versions(v, floor) < 0 {
+            let o = std.json.object()
+            o.push("installed", ouid.flag(true))
+            o.push("version", ouid.text(v))
+            o.push("problem", ouid.text("Chat needs ${label(p.agent)} $floor or newer; $v is installed."))
+            return finish(mut st, move p, o.finish())
+        }
+        let login: Vec<str> = if p.agent == "claude" { ["auth", "status"] } else { ["login", "status"] }
+        let keyed = (std.sys.Env.var("OPENAI_API_KEY") ?? "").len() > 0 || (std.sys.Env.var("CODEX_API_KEY") ?? "").len() > 0
+        if p.agent == "claude" || (p.agent == "codex" && !keyed) {
+            p.step = .Login
+            let argv: Vec<str> = [p.binary.clone()]
+            for a in login { argv.push(a.clone()) }
+            st.agents.probes.insert(n, move p)
+            return run_step(mut st, n, argv)
+        }
+        let o = std.json.object()
+        o.push("installed", ouid.flag(true))
+        if p.version is .Some(v) { o.push("version", ouid.text(v)) }
+        if p.agent == "codex" { o.push("login", ouid.text("${shell_word(p.binary)} login --device-auth")) }
+        return finish(mut st, move p, o.finish())
+    }
+    let o = std.json.object()
+    o.push("installed", ouid.flag(true))
+    if p.version is .Some(v) { o.push("version", ouid.text(v)) }
+    if p.agent == "claude" {
+        let said = std.json.Value.parse(out.trim()) ?? std.json.Value.Null
+        if ouid.field_bool(said, "loggedIn") is .Some(b) { o.push("loggedIn", ouid.flag(b)) }
+        o.push("login", ouid.text("${shell_word(p.binary)} auth login"))
+    } else {
+        if code.is_some() { o.push("loggedIn", ouid.flag(code == .Some(0))) }
+        o.push("login", ouid.text("${shell_word(p.binary)} login --device-auth"))
+    }
+    finish(mut st, move p, o.finish())
+}
+
+priv fn finish(mut st: ouid.State, move p: Probe, probe: std.json.Value) needs { ouid.Os } {
+    let done = keep(mut st, p.agent, probe)
+    st.answer(p.call, .Done { value: done })
+}

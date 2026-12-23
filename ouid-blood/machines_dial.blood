@@ -10,7 +10,6 @@ pub const LINGER_CHECK_MS: u64 = 60000
 priv const HELLO_TIMEOUT_MS: u64 = 30000
 priv const LOGIN_WAIT_MS: u64 = 600000
 priv const GENERATION: u64 = 1
-priv const RUNTIME: str = "native"
 
 /// A login does not come back by itself; asking ssh again sooner only adds to the server's
 /// failed attempts.
@@ -31,6 +30,7 @@ echo "runtime=$(cat "$d/runtime" 2>/dev/null)"
 echo "generation=$(cat "$d/generation" 2>/dev/null)"
 echo "noSandbox=$(cat "$d/no-sandbox" 2>/dev/null)"
 echo "nono=$("$d/bin/nono" --version 2>/dev/null | head -n 1)"
+n=$(command -v node 2>/dev/null) && echo "node=$n" && echo "nodeVersion=$("$n" -v 2>/dev/null)"
 if [ -r /etc/os-release ]; then (. /etc/os-release; echo "os=$NAME $VERSION_ID"); elif command -v sw_vers >/dev/null 2>&1; then echo "os=macOS $(sw_vers -productVersion)"; fi
 true"#
 
@@ -631,7 +631,7 @@ priv fn runs_there(facts: Vec<Fact>) -> bool {
 }
 
 priv fn installed_is_current(facts: Vec<Fact>, ours: str) -> bool {
-    fact(facts, "version") == ours && fact(facts, "runtime") == RUNTIME && fact(facts, "generation") == "$GENERATION"
+    fact(facts, "version") == ours && fact(facts, "runtime") == runtime_for(facts) && fact(facts, "generation") == "$GENERATION"
 }
 
 priv fn after_probe(mut st: ouid.State, host: str, facts: Vec<Fact>) needs { ouid.Os } {
@@ -664,7 +664,7 @@ priv fn after_probe(mut st: ouid.State, host: str, facts: Vec<Fact>) needs { oui
     if theirs.len() == 0 || (older_protocol && !consent) {
         if !consent {
             st.machines.all[i].status = "needs_install"
-            st.machines.all[i].installs = "Copies Ouijit ${release(ours)} to ~/$REMOTE_DIR."
+            st.machines.all[i].installs = "Copies Ouijit ${release(ours)} to ~/$REMOTE_DIR${if ships_node(facts) { ", with Node to run Claude chats" } else { "" }}."
             if st.machines.all[i].adding {
                 st.machines.all[i].adding_consent = consent_rows(st, facts)
             }
@@ -733,13 +733,17 @@ priv fn consent_rows(st: ouid.State, facts: Vec<Fact>) -> std.json.Value needs {
     } else {
         rows.push(row("No sandbox", "~/$REMOTE_DIR/bin/nono", "nono couldn't be verified"))
     }
+    if ships_node(facts) {
+        let node = local_node()
+        rows.push(row("Node ${local_node_version(node)}, to run Claude chats", "~/$REMOTE_DIR/node", megabytes(size_of(node))))
+    }
     rows.push(row("Settings and session data", "~/.ouijit/", ""))
     ouid.list(rows)
 }
 
 /// The files the server there runs from, linked into a directory under the names they take, for
 /// `tar -h` to copy. Without a sandbox to copy, a `no-sandbox` file says why.
-priv fn stage(st: ouid.State) -> Result<str, str> needs { ouid.Os } {
+priv fn stage(st: ouid.State, facts: Vec<Fact>) -> Result<str, str> needs { ouid.Os } {
     let bin = payload_bin()
     if bin.len() == 0 {
         return .Err("No ouid build to install: no terminal holder beside ${own_exe()}")
@@ -757,20 +761,22 @@ priv fn stage(st: ouid.State) -> Result<str, str> needs { ouid.Os } {
             std.sys.Fs.symlink(file, std.path.join(dir, "bin/$name")) ?? ()
         }
     }
+    stage_node(dir, remote_node(facts).len() == 0)
     if !(std.sys.Fs.exists(std.path.join(bin, "nono")) ?? false) {
         std.sys.write_text(std.path.join(dir, "no-sandbox"), "No sandbox here: this build has no nono to copy") ?? ()
     }
     .Ok(dir)
 }
 
-priv fn install_script(version: str) -> str {
+priv fn install_script(version: str, facts: Vec<Fact>) -> str {
     let lines: Vec<str> = [
         "set -e",
         "t=\"$$HOME/$REMOTE_DIR\"",
         "rm -rf \"$$t.next\"; mkdir -p \"$$t.next\"; tar -xzf - -C \"$$t.next\"; cd \"$$t.next\"",
         "if [ -f bin/ouijit ] && ! codesign -v bin/ouijit 2>/dev/null; then codesign --sign - --force bin/ouijit; fi",
         "printf %s ${shell_quote(version)} > version",
-        "printf %s $RUNTIME > runtime",
+        link_node_line(facts),
+        "printf %s ${shell_quote(runtime_for(facts))} > runtime",
         "printf %s $GENERATION > generation",
         "rm -rf \"$$t.old\"; [ ! -d \"$$t\" ] || mv \"$$t\" \"$$t.old\"; mv \"$$t.next\" \"$$t\"; rm -rf \"$$t.old\"",
     ]
@@ -780,7 +786,8 @@ priv fn install_script(version: str) -> str {
 /// Puts this build's server on the machine. Only ever on the user's say-so.
 priv fn install(mut st: ouid.State, host: str, kind: JobKind, move waiters: Vec<Waiter>) needs { ouid.Os } {
     let .Some(i) = find(st, host) else { return }
-    let staged = stage(st)
+    let facts = st.machines.all[i].facts.clone()
+    let staged = stage(st, facts)
     let .Ok(dir) = staged else {
         let why = staged.err() ?? ""
         if kind == .Reinstall {
@@ -803,7 +810,7 @@ priv fn install(mut st: ouid.State, host: str, kind: JobKind, move waiters: Vec<
     meta.push("version", ouid.text(st.version))
     st.info("installing ouid", meta.finish())
     let argv: Vec<str> = ["/bin/sh", "-c", "d=$$1; shift; COPYFILE_DISABLE=1 tar -czhf - -C \"$$d\" . | \"$$@\"", "sh", dir.clone()]
-    for a in ssh_for(st, host, posix(install_script(st.version)), false) {
+    for a in ssh_for(st, host, posix(install_script(st.version, facts)), false) {
         argv.push(a.clone())
     }
     start_job(mut st, host, kind, argv, dir, false, move waiters)
@@ -1191,6 +1198,16 @@ priv fn probe_agents(mut st: ouid.State, host: str) needs { ouid.Os } {
     }
 }
 
+/// Whether any machine is still answering what its agents are, which `machines:refresh-agents`
+/// waits for.
+pub fn probing_agents(st: ouid.State) -> bool {
+    let probing = false
+    st.machines.calls.for_each { _id, p =>
+        if p.purpose is .Agent { .. } { probing = true }
+    }
+    probing
+}
+
 priv fn agent_answered(mut st: ouid.State, i: u64, index: u64, ok: bool, value: std.json.Value) needs { ouid.Os } {
     let agents: Vec<str> = ["claude", "codex", "pi", "opencode"]
     if index >= st.machines.all[i].agent_answers.len() {
@@ -1401,6 +1418,11 @@ priv fn on_reply(mut st: ouid.State, id: u64, ok: bool, value: std.json.Value, e
         .Agent { index } => {
             if current(st, host, gen) is .Some(i) {
                 agent_answered(mut st, i, index, ok, value)
+            }
+            if !probing_agents(st) {
+                let waiters = st.machines.agent_waiters.clone()
+                st.machines.agent_waiters = []
+                for w in waiters { st.answer(w, .Done { value: std.json.Value.Null }) }
             }
         },
         .Linger => {

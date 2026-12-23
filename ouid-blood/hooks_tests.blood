@@ -17,7 +17,7 @@ priv fn request(method: str, route: str, path: str, session: str, host: bool, pr
         query,
         headers: [],
         body: std.json.object().finish(),
-        auth: ouid.Auth { session: session.clone(), host },
+        auth: ouid.Auth { session: session.clone(), host, forwarded: false },
         route: route.clone(),
         params: named,
     }

@@ -72,6 +72,9 @@ pub fn caller_of(st: ouid.State, auth: ouid.Auth) -> Caller needs { ouid.Os } {
     if auth.host {
         return Caller { session: auth.session.clone(), sandboxed: false, host_scope: true, access: "all" }
     }
+    if auth.forwarded {
+        return Caller { session: "", sandboxed: true, host_scope: true, access: "all" }
+    }
     let access: str = "read"
     if session_of(st, auth.session) is .Some(s) {
         let settings: str = if s.sandbox is .Some(b) { b.settings.clone() } else { s.project_path.clone() }

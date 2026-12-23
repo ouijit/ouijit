@@ -167,6 +167,7 @@ pub struct State {
     pub machines: ouid.machines.State,
     pub window: ouid.window.State,
     pub linear: ouid.linear.State,
+    pub agents: ouid.agents.State,
 }
 
 pub fn State.new(paths: Paths, args: Args, log: Log, move db: ouid.db.Db) -> State needs { Os } {
@@ -210,6 +211,7 @@ pub fn State.new(paths: Paths, args: Args, log: Log, move db: ouid.db.Db) -> Sta
         machines: ouid.machines.State.new(),
         window: ouid.window.State.new(),
         linear: ouid.linear.State.new(),
+        agents: ouid.agents.State.new(),
     }
 }
 

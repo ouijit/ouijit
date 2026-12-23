@@ -519,6 +519,10 @@ pub fn route_http(mut st: ouid.State, owner: str, req: ouid.Request) -> bool nee
     }
     values.push(req.body.clone())
     if machine_named(st, values) is .Some(host) {
+        if !ouid.hooks.allows(st, req) {
+            st.respond(req.call, 403, ouid.object1("error", ouid.text("Forbidden")))
+            return true
+        }
         if req.method == "PUT" && req.route == "projects/icon" {
             st.respond(req.call, 400, ouid.object1("error", ouid.text(MACHINE_ICON_ERROR)))
             return true
@@ -552,6 +556,38 @@ pub fn route_http(mut st: ouid.State, owner: str, req: ouid.Request) -> bool nee
         .Later => (),
     }
     true
+}
+
+/// A project made by a machine's own ouid in its projects folder, the machine named by the name it
+/// shows under or its host.
+pub fn create_project_on(mut st: ouid.State, req: ouid.Request, machine: str, name: str) -> ouid.HttpReply needs { ouid.Os } {
+    let hosts = st.machines.configs.hosts.clone()
+    let found: Option<str> = .None
+    for k in 0..hosts.len() {
+        if found.is_none() && st.machines.configs.configs[k].name == machine { found = .Some(hosts[k].clone()) }
+    }
+    for h in hosts {
+        if found.is_none() && h == machine { found = .Some(machine.clone()) }
+    }
+    let .Some(host) = found else {
+        return ouid.http_error(404, "No machine named $machine")
+    }
+    let o = std.json.object()
+    o.push("method", ouid.text("POST"))
+    o.push("segments", ouid.texts(["projects"]))
+    o.push("query", ouid.list([]))
+    o.push("body", ouid.object1("name", ouid.text(name)))
+    if !req.auth.host {
+        o.push("fromSandbox", ouid.object1("scope", ouid.text("command")))
+    }
+    let connected = match find(st, host) {
+        .Some(i) => st.machines.all[i].connected,
+        .None => false,
+    }
+    if !connected || !remote_call(mut st, host, "ouid:api", ouid.list([o.finish()]), Purpose.ForwardApi { to: ReplyTo.Http { call: req.call, name: "" } }) {
+        return ouid.http_error(503, "$host is not connected")
+    }
+    .Later
 }
 
 pub fn forwarded_api(mut st: ouid.State, host: str, to: ReplyTo, ok: bool, value: std.json.Value, error: str) needs { ouid.Os } {
@@ -602,7 +638,7 @@ pub fn answer_forwarded_api(mut st: ouid.State, c: ouid.Call, call: std.json.Val
         query,
         headers: [],
         body: if body.is_object() { body } else { std.json.object().finish() },
-        auth: ouid.Auth { session: "", host: ouid.field(call, "fromSandbox").is_null() },
+        auth: ouid.Auth { session: "", host: ouid.field(call, "fromSandbox").is_null(), forwarded: true },
         route: st.routes[i].pattern.clone(),
         params,
     }
