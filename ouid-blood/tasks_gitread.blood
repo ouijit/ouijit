@@ -329,19 +329,6 @@ pub fn diff_bases(st: ouid.State, project_path: str) -> std.json.Value needs { o
     o.finish()
 }
 
-/// One remote-tracking ref, by a spelled-out refspec: `git fetch origin main` only sometimes
-/// moves the tracking ref.
-pub fn fetch_diff_base(st: ouid.State, project_path: str, git_ref: str) -> std.json.Value needs { ouid.Os } {
-    let slash = git_ref.find("/") ?? 0
-    if slash == 0 {
-        return failure("$git_ref is not a remote-tracking branch")
-    }
-    let remote: str = git_ref[0..slash].clone()
-    let branch: str = git_ref[slash + 1..].clone()
-    let r = git_at(st, project_path, ["fetch", "--no-tags", "--force", remote.clone(), "+refs/heads/$branch:refs/remotes/$remote/$branch"])
-    if r.ok { success() } else { failure("Command failed: git fetch\n${r.err}") }
-}
-
 pub fn checkout(st: ouid.State, project_path: str, branch: str, create: bool) -> std.json.Value needs { ouid.Os } {
     let args: Vec<str> = if create { ["checkout", "-b", branch.clone()] } else { ["checkout", branch.clone()] }
     let r = git_at(st, project_path, args)

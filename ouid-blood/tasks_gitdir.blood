@@ -112,14 +112,19 @@ priv fn write_if_changed(file: str, contents: str) needs { ouid.Os } {
     std.sys.write_text(file, contents) ?? ()
 }
 
-/// git in `dir`, against the repository Ouijit recorded for it when `dir` is in a task's worktree.
-/// A HEAD the call moved is carried back to the worktree's own entry, written beside it and
-/// renamed over so a symlink left there is replaced rather than followed.
-pub fn git_at(st: ouid.State, dir: str, args: Vec<str>) -> GitOut needs { ouid.Os } {
-    let .Some(at) = locate(st, dir) else { return git(dir, args) }
+pub struct PreparedGit {
+    pub args: Vec<str>,
+    pub env: Option<Vec<str>>,
+    pub refused: Option<str>,
+    at: Option<Location>,
+}
+
+/// The arguments and environment for git in `dir`, with the stand-in's HEAD brought up to date.
+pub fn prepare_at(st: ouid.State, dir: str, args: Vec<str>) -> PreparedGit needs { ouid.Os } {
+    let .Some(at) = locate(st, dir) else { return PreparedGit { args: args.clone(), env: .None, refused: .None, at: .None } }
     let head = std.sys.Fs.read_text(std.path.join(at.admin_dir, "HEAD")) catch { _ => "" }
     if !valid_head(head) {
-        return GitOut { ok: false, out: "", err: "${at.admin_dir}/HEAD is not a branch or a commit" }
+        return PreparedGit { args: [], env: .None, refused: .Some("${at.admin_dir}/HEAD is not a branch or a commit"), at: .None }
     }
     write_if_changed(std.path.join(at.stand_in, "HEAD"), head)
     let full: Vec<str> = ["--git-dir=${at.stand_in}", "--work-tree=${at.worktree}"]
@@ -129,7 +134,20 @@ pub fn git_at(st: ouid.State, dir: str, args: Vec<str>) -> GitOut needs { ouid.O
     let env = std.sys.inherited_env()
     env.push("GIT_COMMON_DIR=${at.common_dir}")
     env.push("GIT_INDEX_FILE=${std.path.join(at.admin_dir, "index")}")
-    let r = git_env(dir, full, .Some(env))
+    PreparedGit { args: full, env: .Some(env), refused: .None, at: .Some(at) }
+}
+
+/// git in `dir`, against the repository Ouijit recorded for it when `dir` is in a task's worktree.
+/// A HEAD the call moved is carried back to the worktree's own entry, written beside it and
+/// renamed over so a symlink left there is replaced rather than followed.
+pub fn git_at(st: ouid.State, dir: str, args: Vec<str>) -> GitOut needs { ouid.Os } {
+    let p = prepare_at(st, dir, args)
+    if p.refused is .Some(why) {
+        return GitOut { ok: false, out: "", err: why }
+    }
+    let r = git_env(dir, p.args, p.env)
+    let .Some(at) = p.at else { return r }
+    let head = std.sys.Fs.read_text(std.path.join(at.admin_dir, "HEAD")) catch { _ => "" }
     let moved = std.sys.Fs.read_text(std.path.join(at.stand_in, "HEAD")) catch { _ => head.clone() }
     if moved != head {
         let file = std.path.join(at.admin_dir, "HEAD")

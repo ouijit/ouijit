@@ -1,0 +1,118 @@
+namespace ouid.tasks
+
+// A fetch can wait on the network for as long as it likes, so it runs as a child on the loop and
+// only the call that needs it waits. A start waits for its base's fetch and then runs again from
+// the top with `st.tasks.fetched` set, which lets it through to the rest of the start.
+
+pub enum Waiter {
+    Socket { call: ouid.Call, channel: str, args: std.json.Value },
+    Http { req: ouid.Request },
+    DiffBase { call: ouid.Call },
+}
+
+pub struct Fetch {
+    pub waiter: Waiter,
+    pub err: std.bytes.Bytes,
+}
+
+priv const BASE_FETCH_TIMEOUT_S: str = "5"
+
+/// The remote and branch of the project's default base, when that is a remote-tracking branch.
+pub fn remote_base(db: ouid.db.Db, project_path: str) -> Option<(str, str)> needs { ouid.Os } {
+    let .Some(git_ref) = worktree_settings(db, project_path).base else { return .None }
+    let full = git_line(project_path, ["rev-parse", "--verify", "--quiet", "--symbolic-full-name", git_ref.clone()]) ?? ""
+    if !full.starts_with("refs/remotes/") {
+        return .None
+    }
+    let rest: str = full[13..].clone()
+    let slash = rest.find("/") ?? rest.len()
+    if slash >= rest.len() {
+        return .None
+    }
+    let remote: str = rest[0..slash].clone()
+    let branch: str = rest[slash + 1..].clone()
+    .Some((remote, branch))
+}
+
+/// Holds a start back while the project's remote base is fetched. False lets it run now: there
+/// is nothing to fetch, the fetch is done, or it could not be started and the last fetch will do.
+pub fn hold_for_base_fetch(mut st: ouid.State, project_path: str, task_number: Option<i64>, move waiter: Waiter) -> bool needs { ouid.Os } {
+    if st.tasks.fetched {
+        return false
+    }
+    if task_number is .Some(n) && row(st, project_path, n) is .Some(t) && t.worktree_path is .Some(p) && exists(p) {
+        return false
+    }
+    let .Some((remote, branch)) = remote_base(st.db, project_path) else { return false }
+    let args: Vec<str> = ["-c", "http.lowSpeedTime=$BASE_FETCH_TIMEOUT_S", "fetch", "--quiet", remote, branch]
+    start_fetch(mut st, project_path, args, .None, move waiter)
+}
+
+/// `git-fetch-diff-base`, answered once the fetch ends. One remote-tracking ref, by a spelled-out
+/// refspec: `git fetch origin main` only sometimes moves the tracking ref.
+pub fn fetch_diff_base(mut st: ouid.State, c: ouid.Call, project_path: str, git_ref: str) -> ouid.Reply needs { ouid.Os } {
+    let slash = git_ref.find("/") ?? 0
+    if slash == 0 {
+        return .Done { value: failure("$git_ref is not a remote-tracking branch") }
+    }
+    let remote: str = git_ref[0..slash].clone()
+    let branch: str = git_ref[slash + 1..].clone()
+    let prepared = prepare_at(st, project_path, ["fetch", "--no-tags", "--force", remote.clone(), "+refs/heads/$branch:refs/remotes/$remote/$branch"])
+    if prepared.refused is .Some(why) {
+        return .Done { value: failure("Command failed: git fetch\n$why") }
+    }
+    if !start_fetch(mut st, project_path, prepared.args, prepared.env, .DiffBase { call: c.clone() }) {
+        return .Done { value: failure("Command failed: git fetch\ngit could not be started") }
+    }
+    .Later
+}
+
+priv fn start_fetch(mut st: ouid.State, dir: str, args: Vec<str>, env: Option<Vec<str>>, move waiter: Waiter) -> bool needs { ouid.Os } {
+    let argv = hardened_argv(args)
+    let id = st.tasks.next_fetch
+    let started = try { st.start_child("tasks", "$id", argv, dir, env ?? std.sys.inherited_env())?; true } catch { std.sys.IoError { .. } => false }
+    if !started {
+        return false
+    }
+    st.tasks.next_fetch += 1
+    st.tasks.fetches.insert(id, Fetch { waiter, err: std.bytes.Bytes.new() })
+    true
+}
+
+pub fn fetch_child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    let id = std.num.parse_u64(key) ?? 0
+    let .Some(f) = st.tasks.fetches.remove(id) else { return }
+    match event {
+        .Output { stream, bytes } => {
+            if stream == .Stderr { f.err.push_bytes(bytes) }
+            st.tasks.fetches.insert(id, move f)
+        },
+        .Exited { code, signal } => {
+            let err = std.text.from_utf8_lossy(f.err.view_of())
+            finish_fetch(mut st, move f.waiter, code == 0 && signal == 0, err)
+        },
+    }
+}
+
+priv fn finish_fetch(mut st: ouid.State, move waiter: Waiter, ok: bool, err: str) needs { ouid.Os } {
+    match waiter {
+        .DiffBase { call } => {
+            let value = if ok { success() } else { failure("Command failed: git fetch\n$err") }
+            st.answer(call, .Done { value })
+        },
+        .Socket { call, channel, args } => {
+            st.tasks.fetched = true
+            let reply = ouid.tasks.call(mut st, call, channel, args)
+            st.tasks.fetched = false
+            st.answer(call, reply)
+        },
+        .Http { req } => {
+            st.tasks.fetched = true
+            let reply = http_tasks(mut st, req)
+            st.tasks.fetched = false
+            if reply is .Respond { status, body } {
+                st.respond(req.call, status, body)
+            }
+        },
+    }
+}

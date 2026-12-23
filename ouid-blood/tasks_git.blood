@@ -16,6 +16,15 @@ pub fn git(dir: str, args: Vec<str>) -> GitOut needs { ouid.Os } {
 
 /// `env` replaces ouid's whole environment, as `execFile`'s `env` does.
 pub fn git_env(dir: str, args: Vec<str>, env: Option<Vec<str>>) -> GitOut needs { ouid.Os } {
+    try {
+        let r = ouid.run(hardened_argv(args), dir, env, "")?
+        GitOut { ok: r.code == 0, out: r.stdout, err: r.stderr }
+    } catch {
+        std.sys.IoError { .. } => GitOut { ok: false, out: "", err: "git could not be started" },
+    }
+}
+
+pub fn hardened_argv(args: Vec<str>) -> Vec<str> {
     let argv: Vec<str> = ["git"]
     for a in HARDENED {
         argv.push(a.clone())
@@ -23,12 +32,7 @@ pub fn git_env(dir: str, args: Vec<str>, env: Option<Vec<str>>) -> GitOut needs 
     for a in args {
         argv.push(a.clone())
     }
-    try {
-        let r = ouid.run(argv, dir, env, "")?
-        GitOut { ok: r.code == 0, out: r.stdout, err: r.stderr }
-    } catch {
-        std.sys.IoError { .. } => GitOut { ok: false, out: "", err: "git could not be started" },
-    }
+    argv
 }
 
 /// git's trimmed output, or `.None` when it failed.
@@ -161,22 +165,10 @@ pub struct Base {
     pub merge_target: str,
 }
 
-priv const BASE_FETCH_TIMEOUT_S: str = "5"
-
 /// Where a new task branches from when nothing more specific says, and the branch it merges back
-/// into. A remote base is fetched first, and its last fetch used if that fails.
+/// into. A remote base is as of its last fetch: `hold_for_base_fetch` fetches it before a start.
 pub fn default_base(db: ouid.db.Db, project_path: str) -> Option<Base> needs { ouid.Os } fails { TaskError } {
     let .Some(git_ref) = worktree_settings(db, project_path).base else { return .None }
-    let full = git_line(project_path, ["rev-parse", "--verify", "--quiet", "--symbolic-full-name", git_ref.clone()]) ?? ""
-    if full.starts_with("refs/remotes/") {
-        let rest: str = full[13..].clone()
-        let slash = rest.find("/") ?? rest.len()
-        if slash < rest.len() {
-            let remote: str = rest[0..slash].clone()
-            let branch: str = rest[slash + 1..].clone()
-            let _ = git(project_path, ["-c", "http.lowSpeedTime=$BASE_FETCH_TIMEOUT_S", "fetch", "--quiet", remote, branch])
-        }
-    }
     let .Some(merge_target) = branch_named_by(project_path, git_ref) else {
         fail TaskError { message: "This project's default base, $git_ref, isn't a branch in this repository" }
     }
