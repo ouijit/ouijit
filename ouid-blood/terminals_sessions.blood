@@ -215,7 +215,7 @@ priv fn merged(base: std.json.Value, over: std.json.Value) -> std.json.Value {
 
 priv fn write_cards(st: ouid.State, v: std.json.Value) needs { ouid.Os } {
     let f = cards_file(st)
-    std.sys.write_text(f, v.encode()) ?? ()
+    std.sys.Fs.write_atomic(f, std.bytes.of_str(v.encode())) ?? ()
     let _ = ouid.chmod(f, 0o600)
 }
 
