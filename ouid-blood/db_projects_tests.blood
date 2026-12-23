@@ -1,0 +1,55 @@
+namespace ouid.db.projects
+
+priv fn paths(db: ouid.db.Db) -> Vec<str> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let found: Vec<str> = []
+    for p in all(db)? {
+        found.push(p.path.clone())
+    }
+    found
+}
+
+test "projects keep their places, and a moved project takes its tasks and settings along" {
+    provide { std.sys.Host, ouid.db.Sqlite } {
+        let t = std.r#test.TempDir.with_prefix("ouid-projects")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let db = ouid.db.Db.open_migrated(t.join("ouijit.db")?)?
+        defer ouid.db.Db.close(move db)
+
+        add(db, "/a/zeta", "zeta")?
+        add(db, "/a/alpha", "alpha")?
+        add(db, "/a/beta", "beta")?
+        add(db, "/a/zeta", "renamed")?
+        ensure(db, "/a/gamma/")?
+        assert paths(db)? == ["/a/zeta", "/a/alpha", "/a/beta", "/a/gamma/"]
+        assert by_path(db, "/a/zeta")? is .Some(p) && p.name == "zeta"
+        assert by_path(db, "/a/gamma/")? is .Some(g) && g.name == "/a/gamma/"
+
+        reorder(db, ["/a/beta", "/a/alpha"])?
+        assert paths(db)? == ["/a/beta", "/a/alpha", "/a/zeta", "/a/gamma/"]
+
+        let _ = db.run("INSERT INTO tasks (project_path, task_number, name) VALUES (?, 1, 'one')", [.Text("/a/beta")])?
+        ouid.db.settings.set(db, "canvas:/a/beta", "{}")?
+        ouid.db.settings.set(db, "canvas:/a/beta", "{\"zoom\":2}")?
+        ouid.db.settings.set(db, "theme", "dark")?
+        update_path(db, "/a/beta", "/b/beta")?
+        assert by_path(db, "/a/beta")?.is_none()
+        assert db.get("SELECT project_path FROM tasks WHERE task_number = 1", [])? is .Some(r) && r.text("project_path") == .Some("/b/beta")
+        assert ouid.db.settings.get(db, "canvas:/b/beta")? == .Some("{\"zoom\":2}")
+        assert ouid.db.settings.get(db, "canvas:/a/beta")?.is_none()
+        let canvases = ouid.db.settings.starting_with(db, "canvas:")?
+        assert canvases.len() == 1 && canvases[0].key == "canvas:/b/beta"
+        ouid.db.settings.delete(db, "theme")?
+        assert ouid.db.settings.get(db, "theme")?.is_none()
+
+        set_icon_color(db, "/b/beta", .Some("#ff0000"))?
+        set_icon_image(db, "/b/beta", .Some("icon.png"))?
+        assert is_icon_image_used(db, "icon.png")?
+        assert by_path(db, "/b/beta")? is .Some(b) && b.icon_color == .Some("#ff0000")
+        set_icon_color(db, "/b/beta", .None)?
+        assert by_path(db, "/b/beta")? is .Some(c) && c.icon_color.is_none()
+
+        remove(db, "/b/beta")?
+        assert db.query("SELECT * FROM tasks", [])?.is_empty()
+        assert paths(db)? == ["/a/alpha", "/a/zeta", "/a/gamma/"]
+    }
+}

@@ -27,3 +27,38 @@ test "a database keeps what is written to it and reports what went wrong" {
         Db.close(move again)
     }
 }
+
+test "a transaction keeps all of its writes or none, and nests as a savepoint" {
+    provide { Sqlite } {
+        let db = Db.open(":memory:")?
+        defer Db.close(move db)
+        db.exec("CREATE TABLE t (n INTEGER)")?
+        let failed = try {
+            db.transaction() {
+                let _ = db.run("INSERT INTO t VALUES (1)", [])?
+                db.exec("INSERT INTO missing VALUES (2)")?
+            }?
+            false
+        } catch {
+            DbError { .. } => true
+        }
+        assert failed
+        assert db.query("SELECT n FROM t", [])?.is_empty()
+
+        db.transaction() {
+            let _ = db.run("INSERT INTO t VALUES (1)", [])?
+            let _ = try {
+                db.transaction() {
+                    let _ = db.run("INSERT INTO t VALUES (2)", [])?
+                    db.exec("SELEC")?
+                }?
+            }
+            let _ = db.run("INSERT INTO t VALUES (3)", [])?
+        }?
+        let kept: Vec<i64> = []
+        for r in db.query("SELECT n FROM t ORDER BY n", [])? {
+            kept.push(r.int("n") ?? 0)
+        }
+        assert kept == [1, 3]
+    }
+}
