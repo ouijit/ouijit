@@ -1,0 +1,58 @@
+#!/bin/bash
+# Ouijit claude wrapper — injects hook settings at invocation time.
+WRAPPER_DIR="$(cd "$(dirname "$0")" && pwd)"
+WRAPPER_SELF="$WRAPPER_DIR/$(basename "$0")"
+CLEAN_PATH=":$PATH:"
+CLEAN_PATH="${CLEAN_PATH//:$WRAPPER_DIR:/:}"
+CLEAN_PATH="${CLEAN_PATH#:}"
+CLEAN_PATH="${CLEAN_PATH%:}"
+
+REAL_BIN="$(PATH="$CLEAN_PATH" command -v claude 2>/dev/null)"
+if [ -n "$REAL_BIN" ] && [ "$REAL_BIN" -ef "$WRAPPER_SELF" ]; then
+  REAL_BIN=""
+fi
+if [ -z "$REAL_BIN" ]; then
+  _IFS="$IFS"; IFS=":"
+  for _dir in $CLEAN_PATH; do
+    [ -z "$_dir" ] && continue
+    if [ -x "$_dir/claude" ] && [ ! "$_dir/claude" -ef "$WRAPPER_SELF" ]; then
+      REAL_BIN="$_dir/claude"
+      break
+    fi
+  done
+  IFS="$_IFS"; unset _IFS _dir
+fi
+if [ -z "$REAL_BIN" ]; then
+  echo "ouijit: claude not found on PATH (or only the Ouijit wrapper was found)" >&2
+  exit 1
+fi
+
+# Re-export PATH so the ouijit CLI is reachable from inside the agent.
+export PATH="$WRAPPER_DIR:$CLEAN_PATH"
+
+# Claude subcommands (mcp, update, doctor, config, install, plugin, ...)
+# do not accept top-level flags like --settings / --append-system-prompt-file.
+# Injecting them either errors out or reroutes the subcommand name into an
+# interactive prompt (same shape as the Pi bug in issue #177). Detect the
+# first non-flag arg and, if it names a known subcommand, exec the real
+# claude without injection.
+for arg in "$@"; do
+  case "$arg" in
+    -*) continue ;;
+    mcp|update|doctor|config|install|plugin|project|agents|setup-token|migrate-installer|ultrareview|auth)
+      exec "$REAL_BIN" "$@"
+      ;;
+    *) break ;;
+  esac
+done
+
+# CLI reference file for Claude Code agents
+REFERENCE_FILE="${OUIJIT_SANDBOX_REFERENCE_FILE:-$HOME/.config/Ouijit/ouijit-cli-reference.md}"
+
+# If ouijit is not running, just exec the real claude with CLI awareness
+if [ -z "$OUIJIT_API_URL" ]; then
+  exec "$REAL_BIN" --append-system-prompt-file "$REFERENCE_FILE" "$@"
+fi
+
+# Inject ouijit hooks via --settings (merges with user settings at runtime)
+exec "$REAL_BIN" --settings '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"$HOME/.config/Ouijit/bin/ouijit-hook status status=thinking"}]}],"PostToolUse":[{"hooks":[{"type":"command","command":"$HOME/.config/Ouijit/bin/ouijit-hook status status=thinking"}]}],"Stop":[{"hooks":[{"type":"command","command":"$HOME/.config/Ouijit/bin/ouijit-hook status status=ready"}]}],"Notification":[{"matcher":"permission_prompt|idle_prompt","hooks":[{"type":"command","command":"$HOME/.config/Ouijit/bin/ouijit-hook status status=ready"}]}]}}' --append-system-prompt-file "$REFERENCE_FILE" "$@"
