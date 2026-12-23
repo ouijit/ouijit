@@ -134,19 +134,12 @@ func init() {
 	ipc.Handle("chat:run-unsandboxed", func(a ipc.Args) (any, error) { return nil, RunUnsandboxed(a.String(0)) })
 	ipc.Handle("chat:trash", func(a ipc.Args) (any, error) { return nil, trashProjectChat(a.String(0)) })
 	ipc.Handle("chat:restore", func(a ipc.Args) (any, error) { return nil, restoreProjectChat(a.String(0)) })
-	ipc.Handle("card:states", func(ipc.Args) (any, error) { return cardStates(), nil })
-	ipc.On("card:set-state", func(a ipc.Args) {
-		var state map[string]any
-		_ = a.Bind(1, &state)
-		setCardState(a.String(0), state)
-	})
 
 	sessions.Provide("chat", chatSessions)
 	core.BusyChats = busyChats
 	core.HoldQueues = holdQueues
 	core.AtStop(60, func(core.How) {
 		rememberLiveChats()
-		flushCards()
 		killAll()
 		agent.StopHelper()
 	})

@@ -1,90 +1,9 @@
 package chats
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
-	"sync"
-	"time"
-
-	"github.com/ouijit/ouijit/ouid-go/internal/paths"
 	"github.com/ouijit/ouijit/ouid-go/internal/store"
+	"github.com/ouijit/ouijit/ouid-go/internal/terminals"
 )
-
-var (
-	cardsMu   sync.Mutex
-	cards     map[string]map[string]any
-	cardsSave *time.Timer
-)
-
-func cardsFile() string { return filepath.Join(paths.OuidDir(), "cards.json") }
-
-func loadCardsL() map[string]map[string]any {
-	if cards != nil {
-		return cards
-	}
-	cards = map[string]map[string]any{}
-	if b, err := os.ReadFile(cardsFile()); err == nil {
-		_ = json.Unmarshal(b, &cards)
-	}
-	return cards
-}
-
-func saveCardsL() {
-	if cardsSave == nil {
-		cardsSave = time.AfterFunc(500*time.Millisecond, flushCards)
-	}
-}
-
-func flushCards() {
-	cardsMu.Lock()
-	defer cardsMu.Unlock()
-	if cardsSave != nil {
-		cardsSave.Stop()
-	}
-	cardsSave = nil
-	if cards != nil {
-		_ = os.WriteFile(cardsFile(), []byte(mustJSON(cards)), 0o600)
-	}
-}
-
-func cardStates() map[string]map[string]any {
-	cardsMu.Lock()
-	defer cardsMu.Unlock()
-	out := map[string]map[string]any{}
-	for k, v := range loadCardsL() {
-		out[k] = v
-	}
-	return out
-}
-
-func setCardState(id string, state map[string]any) {
-	cardsMu.Lock()
-	defer cardsMu.Unlock()
-	all := loadCardsL()
-	if state == nil {
-		delete(all, id)
-	} else {
-		merged := map[string]any{}
-		for k, v := range all[id] {
-			merged[k] = v
-		}
-		for k, v := range state {
-			merged[k] = v
-		}
-		all[id] = merged
-	}
-	saveCardsL()
-}
-
-func forgetCard(id string) {
-	cardsMu.Lock()
-	defer cardsMu.Unlock()
-	if _, ok := loadCardsL()[id]; ok {
-		delete(cards, id)
-		saveCardsL()
-	}
-}
 
 // taskOpen is whether a project's task exists and is not done.
 func taskOpen(projectPath string, taskNumber int64) bool {
@@ -97,7 +16,7 @@ func taskOpen(projectPath string, taskNumber int64) bool {
 // task is still open; a card left on a finished task is forgotten.
 func listCards() []map[string]any {
 	var ids []string
-	for id, card := range cardStates() {
+	for id, card := range terminals.CardStates() {
 		if truthy(card["chat"]) {
 			ids = append(ids, id)
 		}
@@ -118,7 +37,7 @@ func listCards() []map[string]any {
 		}
 		info := row.storedInfo()
 		if t := infoTaskID(info); t != nil && !taskOpen(info.Str("projectPath"), *t) {
-			forgetCard(id)
+			terminals.ForgetCard(id)
 			continue
 		}
 		out = append(out, map[string]any{"info": info, "live": false})
