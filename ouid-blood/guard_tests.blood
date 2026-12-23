@@ -1,0 +1,12 @@
+namespace ouid
+
+test "a development build refuses the account's home, what holds it, and its dotfiles and Library, but not a folder of its own" {
+    let real = "/Users/me"
+    for refused in ["/Users/me", "/Users", "/", "/Users/me/.config", "/Users/me/Library/Caches/x"] {
+        assert refuses_home(refused, real)
+    }
+    for allowed in ["/Users/me/dev/ouijit/acceptance/.worlds/world-1/home", "/Volumes/scratch/home", "/Users/mel"] {
+        assert !refuses_home(allowed, real)
+    }
+    assert in_temp("/private/tmp/w/home") && !in_temp("/Users/me")
+}
