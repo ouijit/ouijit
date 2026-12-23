@@ -1,0 +1,30 @@
+namespace ouid.automations
+
+// The boundary with the chats slice: a run with instructions is an agent session the chats
+// slice starts and drives. It tells this slice how the session went through
+// `agent_waiting(st, session, waiting)` (it waits on the user, or stops waiting) and
+// `agent_session_ended(st, session, failed, summary)` (idle after a turn, with the first line of
+// the last message; or exited or errored, with why).
+
+/// An automation run's agent session, as `chatHost.start` and the first `prompt` take it in
+/// `src/automations/runner.ts`: role `automation`, in the background.
+pub struct AgentRun {
+    pub session: str
+    pub agent: str
+    pub project: str
+    pub cwd: str
+    pub sandbox: str
+    pub label: str
+    pub instructions: str
+    pub prompt: str
+}
+
+/// Starts the session and sends it `prompt`; an error is why it would not start.
+pub fn start_agent_session(mut st: ouid.State, run: AgentRun) -> Result<(), str> needs { ouid.Os } {
+    if run.agent == "acp" && (ouid.db.settings.get(st.db, "chat:acpCommand") ?? .None ?? "").trim().len() == 0 {
+        return .Err("Set the ACP agent command in Settings → Chat to use an ACP agent.")
+    }
+    .Err("This ouid can’t start an agent for a run yet")
+}
+
+pub fn stop_agent_session(mut st: ouid.State, session: str) needs { ouid.Os } {}
