@@ -178,23 +178,9 @@ pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { oui
         terminal_route(mut st, req, who)
     }
     if req.method != "GET" && reply is .Respond { status, .. } && status == 200 {
-        changed(mut st, req, section)
+        ouid.hooks.changed(mut st, req)
     }
     reply
-}
-
-/// The pushes `src/api/router.ts` sends after a route that changed something, for the window to
-/// re-read.
-priv fn changed(mut st: ouid.State, req: ouid.Request, section: str) needs { ouid.Os } {
-    let o = std.json.object()
-    o.push("project", ouid.text(req.query_value("project") ?? ""))
-    o.push("action", ouid.text("${req.method} ${req.path}"))
-    o.push("resource", ouid.text(section))
-    o.push("ts", ouid.number(now_ms()))
-    st.push("cli-change", [o.finish()])
-    if section == "themes" {
-        st.push("cli:theme-changed", [])
-    }
 }
 
 priv fn rule_of(method: str, route: str) -> Rule {

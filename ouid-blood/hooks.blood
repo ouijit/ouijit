@@ -1,6 +1,6 @@
 namespace ouid.hooks
 
-// Hooks, scripts, global settings, sandboxes, themes, the project settings the CLI reaches, the
+// Hooks, scripts, global settings, sandboxes, the project settings the CLI reaches, the
 // login shell's environment and the health check, and who in a sandbox may call which route.
 
 pub struct State {
@@ -77,7 +77,7 @@ pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
     r
 }
 
-priv const ROUTES: [str; 29] = [
+priv const ROUTES: [str; 25] = [
     "GET hooks",
     "PUT hooks/:type",
     "DELETE hooks/:type",
@@ -103,10 +103,6 @@ priv const ROUTES: [str; 29] = [
     "PUT sandbox-settings",
     "GET chat-settings",
     "PUT chat-settings",
-    "GET themes",
-    "PUT themes/preference",
-    "PUT themes/custom/:id",
-    "DELETE themes/custom/:id",
 ]
 
 pub fn start(mut st: ouid.State) needs { ouid.Os } {
