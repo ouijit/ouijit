@@ -129,7 +129,7 @@ func readPlanImage(a ipc.Args) (any, error) {
 		}
 	}
 	watchMu.Unlock()
-	return imageDataURL(file), nil
+	return ImageDataURL(file), nil
 }
 
 var queryOrFragment = regexp.MustCompile(`[?#].*$`)

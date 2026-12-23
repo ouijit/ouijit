@@ -16,7 +16,7 @@ import (
 
 const (
 	maxAttachmentBytes = 25 * 1024 * 1024
-	maxImageBytes      = 12 * 1024 * 1024
+	MaxImageBytes      = 12 * 1024 * 1024
 )
 
 var imageMimes = map[string]string{
@@ -34,7 +34,7 @@ func init() {
 		if !isStoredAttachment(file) {
 			return nil, nil
 		}
-		return imageDataURL(file), nil
+		return ImageDataURL(file), nil
 	})
 	ipc.Handle("chat:attachment-size", func(a ipc.Args) (any, error) {
 		file := a.String(0)
@@ -56,14 +56,14 @@ func isStoredAttachment(file string) bool {
 	return err == nil && filepath.Dir(resolved) == attachmentsDir()
 }
 
-// imageDataURL is nil for a file that is not an image, not there, or too big to show.
-func imageDataURL(file string) any {
-	mime := imageMime(file)
+// ImageDataURL is nil for a file that is not an image, not there, or too big to show.
+func ImageDataURL(file string) any {
+	mime := ImageMime(file)
 	if mime == "" {
 		return nil
 	}
 	info, err := os.Stat(file)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxImageBytes {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > MaxImageBytes {
 		return nil
 	}
 	b, err := os.ReadFile(file)
@@ -73,7 +73,7 @@ func imageDataURL(file string) any {
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(b)
 }
 
-func imageMime(file string) string {
+func ImageMime(file string) string {
 	cut := strings.LastIndexByte(file, '.')
 	if cut < 0 {
 		return ""
