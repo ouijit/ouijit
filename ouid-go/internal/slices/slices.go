@@ -3,10 +3,12 @@
 package slices
 
 import (
+	_ "github.com/ouijit/ouijit/ouid-go/internal/analysis"
 	_ "github.com/ouijit/ouijit/ouid-go/internal/automations"
 	_ "github.com/ouijit/ouijit/ouid-go/internal/board"
 	_ "github.com/ouijit/ouijit/ouid-go/internal/chats"
 	_ "github.com/ouijit/ouijit/ouid-go/internal/cliapi"
+	_ "github.com/ouijit/ouijit/ouid-go/internal/difflens"
 	_ "github.com/ouijit/ouijit/ouid-go/internal/diffnotes"
 	_ "github.com/ouijit/ouijit/ouid-go/internal/files"
 	_ "github.com/ouijit/ouijit/ouid-go/internal/follows"

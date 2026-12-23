@@ -78,7 +78,7 @@ func deleteLens(project, id string) error {
 	return setJSON(lensesKey(project), kept)
 }
 
-func lensAgentChoice(project string) string {
+func LensAgentChoice(project string) string {
 	v, _ := store.GlobalSetting(lensAgentKey(project))
 	return v
 }
@@ -158,7 +158,7 @@ func init() {
 		return success(err), nil
 	})
 	ipc.Handle("lens:agent", func(a ipc.Args) (any, error) {
-		if v := lensAgentChoice(a.String(0)); v != "" {
+		if v := LensAgentChoice(a.String(0)); v != "" {
 			return v, nil
 		}
 		return nil, nil
@@ -171,7 +171,7 @@ func init() {
 		return Lenses(project), nil
 	}))
 	api.Handle("GET", "lens-agent", withProject(func(_ *api.Request, project string) (any, error) {
-		agent := lensAgentChoice(project)
+		agent := LensAgentChoice(project)
 		if agent == "" {
 			agent = "auto"
 		}
