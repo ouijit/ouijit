@@ -180,10 +180,40 @@ pub fn run(argv: Vec<str>, cwd: str, env: Option<Vec<str>>, input: str) -> RunRe
 }
 
 test "a spawned child's output arrives on its pipe and its exit is reaped" {
-    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, Posix } {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, Posix, ouid.db.Sqlite } {
         let r = run(["/bin/sh", "-c", "read x; echo \"[$$x]\"; echo err >&2; exit 3"], "/tmp", .None, "hello\n")?
         assert r.code == 3
         assert r.stdout == "[hello]\n"
         assert r.stderr == "err\n"
+    }
+}
+
+test "a child spawned on pipes reads its input, writes its output and is reaped" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, Posix, ouid.db.Sqlite } {
+        let s = spawn(["sh", "-c", "read x; echo \"out $$x $$PWD\"; echo err >&2; exit 4"], "/tmp", ["PATH=/bin:/usr/bin"])?
+        let wrote = std.os.Libc.write(s.stdin, std.bytes.of_str("hi\n"))?
+        close_fd(s.stdin)
+        let out = std.bytes.Bytes.new()
+        let f = std.os.from_raw(s.stdout)
+        loop {
+            let n = try { out.read_from_fd_upto(f, 4096)? } catch { std.os.Errno { .. } => 1 }
+            if n == 0 {
+                break
+            }
+            std.time.sleep(std.time.millis(5))
+        }
+        let _ = std.os.into_raw(move f)
+        let ended = loop {
+            let r = reap(s.pid)
+            if r != .Running {
+                break r
+            }
+            std.time.sleep(std.time.millis(5))
+        }
+        close_fd(s.stdout)
+        close_fd(s.stderr)
+        assert wrote == 3
+        assert out.to_str()? == "out hi /private/tmp\n"
+        assert ended == Reaped.Exited { code: 4, signal: 0 }
     }
 }
