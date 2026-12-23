@@ -13,6 +13,7 @@ pub struct State {
     pub login_path_output: std.bytes.Bytes,
     pub env_reads: u64,
     pub told: Option<(i32, u64)>,
+    pub agent_statuses: Map<str, (str, u64)>,
 }
 
 pub fn State.new() -> State {
@@ -26,6 +27,7 @@ pub fn State.new() -> State {
         login_path_output: std.bytes.Bytes.new(),
         env_reads: 0,
         told: .None,
+        agent_statuses: Map.new(),
     }
 }
 
@@ -71,6 +73,7 @@ pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
         let parts = spec.split(" ")
         r.push(ouid.route(parts[0], parts[1], "hooks"))
     }
+    r.push(ouid.route("POST", "/hook", "hooks"))
     r
 }
 
@@ -107,6 +110,7 @@ priv const ROUTES: [str; 29] = [
 ]
 
 pub fn start(mut st: ouid.State) needs { ouid.Os } {
+    install_wrappers(st)
     load_user_env(mut st)
 }
 
@@ -155,7 +159,7 @@ priv fn call_channel(mut st: ouid.State, c: ouid.Call, channel: str, args: std.j
         return done(success(true))
     }
     if channel == "hooks:get-status" {
-        return done(std.json.Value.Null)
+        return done(hook_status(st, project))
     }
     if channel == "scripts:get-all" {
         return done(scripts_json(st, project)?)
@@ -292,6 +296,10 @@ priv fn save_script(st: ouid.State, project: str, body: std.json.Value) -> std.j
 pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid.Os } {}
 
 pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    if req.route == "/hook" {
+        st.respond_raw(req.call, agent_hook(mut st, req))
+        return .Later
+    }
     let caller = caller_of(st, req)
     try {
         ouid.data(route_http(mut st, req, caller)?)

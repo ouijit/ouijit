@@ -444,7 +444,7 @@ priv fn on_request(mut st: State, call: HttpCall, raw: RawRequest) needs { Os } 
             return
         }
         let owner = full[i].owner.clone()
-        let req = build_request(call, raw, path, segments, std.json.Value.Null, Auth { session: "", host: false }, full[i].pattern, params)
+        let req = build_request(call, raw, path, segments, text(raw.body), Auth { session: "", host: false }, full[i].pattern, params)
         deliver(mut st, owner, req)
         return
     }

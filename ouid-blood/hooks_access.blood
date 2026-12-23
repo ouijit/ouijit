@@ -44,6 +44,7 @@ pub fn remember_session(mut st: ouid.State, id: str, session: Session) {
 
 pub fn forget_session(mut st: ouid.State, id: str) {
     let _ = st.hooks.sessions.remove(id.clone())
+    clear_agent_status(mut st, id)
 }
 
 pub fn session(st: ouid.State, id: str) -> Option<Session> {
