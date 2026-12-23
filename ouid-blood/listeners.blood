@@ -1,0 +1,20 @@
+namespace ouid
+
+/// Listens for HTTP on `127.0.0.1:port` for a slice of its own: each request reaches that
+/// slice's `http` with an empty `route`, the raw path, no token check and the body unparsed in
+/// `req.body` as a string.
+pub fn State.listen_http(mut st: State, port: u16, owner: str) -> i32 needs { Os } fails { std.sys.IoError } {
+    let loopback = std.sys.Ipv4Addr.from_bits(2130706433)
+    let fd = std.sys.Net.listen(std.sys.SocketAddr.v4(loopback, port), std.sys.ListenOptions { reuse_addr: true })?
+    std.sys.Net.set_nonblocking(fd, true) ?? ()
+    let raw = std.os.into_raw(move fd)
+    st.listeners.insert(raw, owner.clone())
+    st.fds_to_watch.push(raw)
+    raw
+}
+
+pub fn State.close_listener(mut st: State, fd: i32) needs { Os } {
+    if st.listeners.remove(fd).is_some() {
+        close_fd(fd)
+    }
+}

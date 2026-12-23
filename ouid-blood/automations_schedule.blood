@@ -1,0 +1,286 @@
+namespace ouid.automations
+
+// Schedules, in this machine's time, as `src/automations/schedule.ts` reads and runs them.
+
+priv const MINUTE: i64 = 60000
+priv const DAY: i64 = 86400000
+priv const DAY_NAMES: [str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+priv const DAY_WORDS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+pub fn now_ms() -> i64 needs { ouid.Os } {
+    std.i64.div_floor(std.sys.Clock.wall().ns, 1000000)
+}
+
+/// Seconds east of UTC at `ms`.
+priv fn offset_at(ms: i64) -> i64 needs { ouid.Os } {
+    std.sys.Clock.zone_offset(std.time.Timestamp { ns: ms * 1000000 }) ?? 0
+}
+
+/// A wall-clock moment here: days since 1970-01-01 and the millisecond in that day.
+priv struct Local {
+    day: i64
+    ms: i64
+}
+
+priv fn local_of(ms: i64) -> Local needs { ouid.Os } {
+    let wall = ms + offset_at(ms) * 1000
+    let day = std.i64.div_floor(wall, DAY)
+    Local { day, ms: wall - day * DAY }
+}
+
+/// The instant the clock here reads `hour:minute` on `day`.
+priv fn instant_of(day: i64, hour: i64, minute: i64) -> i64 needs { ouid.Os } {
+    let wall = day * DAY + (hour * 60 + minute) * MINUTE
+    let guess = wall - offset_at(wall) * 1000
+    wall - offset_at(guess) * 1000
+}
+
+/// Sunday 0, as `Date.getDay` counts.
+priv fn weekday_of(day: i64) -> i64 {
+    std.i64.rem_floor(day + 4, 7)
+}
+
+priv fn on_day(days: std.json.Value, weekday: i64) -> bool {
+    if days.as_str() == .Some("daily") || days.is_null() {
+        return true
+    }
+    if days.as_str() == .Some("weekdays") {
+        return weekday >= 1 && weekday <= 5
+    }
+    for i in 0..days.len() {
+        if days.at_view(i) is .Some(d) && d.as_i64() == .Some(weekday) {
+            return true
+        }
+    }
+    false
+}
+
+pub struct Cron {
+    minutes: Vec<bool>
+    hours: Vec<bool>
+    days: Vec<bool>
+    months: Vec<bool>
+    weekdays: Vec<bool>
+    any_day: bool
+    any_weekday: bool
+}
+
+/// `Number(text)` for what a cron field holds: empty is 0, anything else not digits is no number.
+priv fn number_of(text: str) -> Option<i64> {
+    let t: str = text.trim().clone()
+    if t.len() == 0 {
+        return .Some(0)
+    }
+    try { .Some(std.num.parse_i64(t)?) } catch { _ => .None }
+}
+
+priv fn cron_field(text: str, min: i64, max: i64) -> Vec<bool> fails { Refused } {
+    let values: Vec<bool> = []
+    for _ in 0..=max {
+        values.push(false)
+    }
+    let bad = refused(400, "Not a cron field: \"$text\"")
+    for part in text.split(",") {
+        let pieces = part.split("/")
+        let range: str = pieces[0].clone()
+        let has_step = pieces.len() > 1
+        let step: Option<i64> = if has_step { number_of(pieces[1]) } else { .Some(1) }
+        let from: Option<i64> = .Some(min)
+        let end: Option<Option<i64>> = .None
+        if range == "*" {
+            from = .Some(min)
+            end = .Some(.Some(max))
+        } else {
+            let bounds = range.split("-")
+            from = number_of(bounds[0])
+            if bounds.len() > 1 {
+                end = .Some(number_of(bounds[1]))
+            }
+        }
+        let .Some(f) = from else { fail bad }
+        let to: Option<i64> = match end {
+            .Some(e) => e,
+            .None => .Some(if has_step { max } else { f }),
+        }
+        let .Some(t) = to else { fail bad }
+        let .Some(s) = step else { fail bad }
+        if f < min || t > max || f > t || s < 1 {
+            fail bad
+        }
+        loop (v: i64 = f) {
+            if v > t {
+                break
+            }
+            values[v.to_u64()] = true
+            continue(v + s)
+        }
+    }
+    values
+}
+
+pub fn parse_cron(expression: str) -> Cron fails { Refused } {
+    let parts: Vec<str> = []
+    for p in expression.trim().split(" ") {
+        if p.trim().len() > 0 {
+            parts.push(p.trim().clone())
+        }
+    }
+    if parts.len() != 5 {
+        fail refused(400, "A cron expression has five fields: \"$expression\"")
+    }
+    let named: str = std.text.ascii_lower_str(parts[4])
+    for i in 0..7 {
+        named = named.replace(DAY_NAMES[i], "$i")
+    }
+    let raw_weekdays = cron_field(named, 0, 7)?
+    let weekdays: Vec<bool> = [false, false, false, false, false, false, false]
+    for d in 0..8 {
+        if raw_weekdays[d] {
+            weekdays[d % 7] = true
+        }
+    }
+    Cron {
+        minutes: cron_field(parts[0], 0, 59)?
+        hours: cron_field(parts[1], 0, 23)?
+        days: cron_field(parts[2], 1, 31)?
+        months: cron_field(parts[3], 1, 12)?
+        weekdays
+        any_day: parts[2] == "*"
+        any_weekday: parts[4] == "*"
+    }
+}
+
+priv fn cron_matches(c: Cron, at: Local) -> bool {
+    let minute_of_day = at.ms / MINUTE
+    let date = std.time.civil_from_days(at.day)
+    if !c.minutes[(minute_of_day % 60).to_u64()] || !c.hours[(minute_of_day / 60).to_u64()] {
+        return false
+    }
+    if !c.months[date.month.to_u64()] {
+        return false
+    }
+    let day = c.days[date.day.to_u64()]
+    let weekday = c.weekdays[weekday_of(at.day).to_u64()]
+    if !c.any_day && !c.any_weekday {
+        return day || weekday
+    }
+    day && weekday
+}
+
+/// `H:MM` as hours and minutes.
+priv fn hour_minute(at: str) -> (i64, i64) {
+    let parts = at.split(":")
+    if parts.len() != 2 {
+        return (0, 0)
+    }
+    (std.num.parse_i64(parts[0]) ?? 0, std.num.parse_i64(parts[1]) ?? 0)
+}
+
+/// The first time after `after` that the schedule runs. An interval keeps to the clock from
+/// midnight, so every 5 minutes runs at :00, :05 and on.
+pub fn next_run(schedule: std.json.Value, after: i64) -> Option<i64> needs { ouid.Os } {
+    let here = local_of(after)
+    if ouid.field(schedule, "every").as_i64() is .Some(every) {
+        if every < 1 {
+            return .None
+        }
+        let midnight = instant_of(here.day, 0, 0)
+        let step = every * MINUTE
+        let next = midnight + (std.i64.div_floor(after - midnight, step) + 1) * step
+        let tomorrow = instant_of(here.day + 1, 0, 0)
+        return .Some(if next < tomorrow { next } else { tomorrow })
+    }
+    if ouid.field_str(schedule, "at") is .Some(at) {
+        let (hour, minute) = hour_minute(at)
+        let days = ouid.field(schedule, "days")
+        for i in 0..8 {
+            let day = here.day + i.to_i64()
+            let t = instant_of(day, hour, minute)
+            if t > after && on_day(days, weekday_of(day)) {
+                return .Some(t)
+            }
+        }
+        return .None
+    }
+    let .Some(expression) = ouid.field_str(schedule, "cron") else { return .None }
+    let c = try { parse_cron(expression)? } catch { Refused { .. } => return .None }
+    let candidate = std.i64.div_floor(after, MINUTE) * MINUTE
+    let offset = offset_at(candidate)
+    for _ in 0..527040u64 {
+        candidate += MINUTE
+        if candidate % (15 * MINUTE) == 0 {
+            offset = offset_at(candidate)
+        }
+        let wall = candidate + offset * 1000
+        let day = std.i64.div_floor(wall, DAY)
+        if cron_matches(c, Local { day, ms: wall - day * DAY }) {
+            return .Some(candidate)
+        }
+    }
+    .None
+}
+
+/// What follows "Every": `5 minutes`, `day at 8:00`, `weekday at 9:00`.
+pub fn schedule_words(schedule: std.json.Value) -> str {
+    if ouid.field(schedule, "every").as_i64() is .Some(every) {
+        if every % 1440 == 0 {
+            return if every == 1440 { "day" } else { "${every / 1440} days" }
+        }
+        if every % 60 == 0 {
+            return if every == 60 { "hour" } else { "${every / 60} hours" }
+        }
+        return if every == 1 { "minute" } else { "$every minutes" }
+    }
+    if ouid.field_str(schedule, "at") is .Some(at) {
+        let days = ouid.field(schedule, "days")
+        let which: str = if days.as_str() == .Some("weekdays") {
+            "weekday"
+        } else if days.is_array() {
+            let names: Vec<str> = []
+            for i in 0..days.len() {
+                if days.at_view(i) is .Some(d) && d.as_u64() is .Some(n) && n < 7 {
+                    names.push(DAY_WORDS[n].clone())
+                }
+            }
+            std.text.join(names, ", ")
+        } else {
+            "day"
+        }
+        return "$which at $at"
+    }
+    "time cron matches ${ouid.field_str(schedule, "cron") ?? ""}"
+}
+
+priv fn cron_refusal(expression: str) -> str {
+    try {
+        let _ = parse_cron(expression)?
+        ""
+    } catch {
+        Refused { message, .. } => message,
+    }
+}
+
+test "schedules come due on the clock and read as words" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        let every = std.json.Value.parse("{\"kind\":\"schedule\",\"every\":5}") ?? std.json.Value.Null
+        let now = now_ms()
+        let next = next_run(every, now) ?? 0
+        assert next > now && next - now <= 5 * MINUTE
+        assert next % (5 * MINUTE) == 0 || (local_of(next).ms == 0)
+        assert schedule_words(every) == "5 minutes"
+        let at = std.json.Value.parse("{\"kind\":\"schedule\",\"at\":\"8:00\",\"days\":\"weekdays\"}") ?? std.json.Value.Null
+        let morning = next_run(at, now) ?? 0
+        assert local_of(morning).ms == 8 * 60 * MINUTE
+        assert weekday_of(local_of(morning).day) >= 1 && weekday_of(local_of(morning).day) <= 5
+        assert schedule_words(at) == "weekday at 8:00"
+        let cron = std.json.Value.parse("{\"kind\":\"schedule\",\"cron\":\"0 9 * * 1-5\"}") ?? std.json.Value.Null
+        let nine = next_run(cron, now) ?? 0
+        assert local_of(nine).ms == 9 * 60 * MINUTE
+        assert schedule_words(cron) == "time cron matches 0 9 * * 1-5"
+        assert cron_refusal("61 * * * *") == "Not a cron field: \"61\""
+        assert cron_refusal("* * *").starts_with("A cron expression has five fields")
+        let sundays = parse_cron("*/15 * * * sun")?
+        assert sundays.weekdays[0] && !sundays.weekdays[1]
+        assert sundays.minutes[45] && !sundays.minutes[44]
+    }
+}

@@ -1,0 +1,302 @@
+namespace ouid.db.automations
+
+// The automation tables, as `src/db/repos/automationRepo.ts` reads and writes them.
+
+pub struct StateRow {
+    pub automation_id: str
+    pub secret_hash: Option<str>
+    pub failures: i64
+    pub failing_since: Option<i64>
+    pub failing_seen: Option<i64>
+    pub reason: Option<str>
+    pub scheduled_through: Option<i64>
+}
+
+pub struct RunRow {
+    pub id: str
+    pub automation_id: str
+    pub session_id: Option<str>
+    pub trial: bool
+    pub started_at: i64
+    pub ended_at: Option<i64>
+    pub outcome: str
+    pub summary: Option<str>
+    pub notes_before: Option<str>
+    pub notes_after: Option<str>
+    pub output: Option<str>
+    pub exit_code: Option<i64>
+    pub caller: Caller
+}
+
+pub struct DeliveryRow {
+    pub id: i64
+    pub automation_id: str
+    pub at: i64
+    pub source: str
+    pub key: str
+    pub words: str
+    pub payload: Option<str>
+    pub status: str
+    pub run_id: Option<str>
+    pub caller: Caller
+    pub original_at: Option<i64>
+    pub original_started: Option<i64>
+}
+
+/// Who called: every part absent for a schedule, the URL, or the app itself.
+pub struct Caller {
+    pub session: Option<str>
+    pub run: Option<str>
+    pub automation: Option<str>
+}
+
+pub fn Caller.none() -> Caller {
+    Caller { session: .None, run: .None, automation: .None }
+}
+
+pub fn Caller.is_none(c: Caller) -> bool {
+    c.session.is_none() && c.run.is_none() && c.automation.is_none()
+}
+
+pub fn opt_text(v: Option<str>) -> ouid.db.Sql {
+    ouid.db.Sql.text_or_null(v)
+}
+
+pub fn opt_int(v: Option<i64>) -> ouid.db.Sql {
+    match v {
+        .Some(n) => .Int(n),
+        .None => .Null,
+    }
+}
+
+priv fn caller_of(r: ouid.db.Row) -> Caller {
+    Caller { session: r.text("caller_session"), run: r.text("caller_run"), automation: r.text("caller_automation") }
+}
+
+priv fn state_of(r: ouid.db.Row) -> StateRow {
+    StateRow {
+        automation_id: r.text("automation_id") ?? ""
+        secret_hash: r.text("secret_hash")
+        failures: r.int("failures") ?? 0
+        failing_since: r.int("failing_since")
+        failing_seen: r.int("failing_seen")
+        reason: r.text("reason")
+        scheduled_through: r.int("scheduled_through")
+    }
+}
+
+priv fn run_of(r: ouid.db.Row) -> RunRow {
+    RunRow {
+        id: r.text("id") ?? ""
+        automation_id: r.text("automation_id") ?? ""
+        session_id: r.text("session_id")
+        trial: (r.int("trial") ?? 0) != 0
+        started_at: r.int("started_at") ?? 0
+        ended_at: r.int("ended_at")
+        outcome: r.text("outcome") ?? "running"
+        summary: r.text("summary")
+        notes_before: r.text("notes_before")
+        notes_after: r.text("notes_after")
+        output: r.text("output")
+        exit_code: r.int("exit_code")
+        caller: caller_of(r)
+    }
+}
+
+priv fn delivery_of(r: ouid.db.Row) -> DeliveryRow {
+    DeliveryRow {
+        id: r.int("id") ?? 0
+        automation_id: r.text("automation_id") ?? ""
+        at: r.int("at") ?? 0
+        source: r.text("source") ?? ""
+        key: r.text("key") ?? ""
+        words: r.text("words") ?? ""
+        payload: r.text("payload")
+        status: r.text("status") ?? ""
+        run_id: r.text("run_id")
+        caller: caller_of(r)
+        original_at: r.int("original_at")
+        original_started: r.int("original_started")
+    }
+}
+
+pub fn state(db: ouid.db.Db, id: str) -> StateRow needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let found = db.get("SELECT * FROM automation_state WHERE automation_id = ?", [.Text(id.clone())])?
+    if found is .Some(r) {
+        return state_of(r)
+    }
+    StateRow { automation_id: id.clone(), secret_hash: .None, failures: 0, failing_since: .None, failing_seen: .None, reason: .None, scheduled_through: .None }
+}
+
+pub fn set_state(db: ouid.db.Db, s: StateRow) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run(
+        "INSERT INTO automation_state (automation_id, secret_hash, failures, failing_since, failing_seen, reason, scheduled_through) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(automation_id) DO UPDATE SET secret_hash = excluded.secret_hash, failures = excluded.failures, failing_since = excluded.failing_since, failing_seen = excluded.failing_seen, reason = excluded.reason, scheduled_through = excluded.scheduled_through",
+        [
+            .Text(s.automation_id.clone()),
+            opt_text(s.secret_hash),
+            .Int(s.failures),
+            opt_int(s.failing_since),
+            opt_int(s.failing_seen),
+            opt_text(s.reason),
+            opt_int(s.scheduled_through),
+        ],
+    )?
+}
+
+pub fn add_delivery(db: ouid.db.Db, d: DeliveryRow) -> i64 needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let r = db.run(
+        "INSERT INTO automation_deliveries (automation_id, at, source, key, words, payload, status, run_id, caller_session, caller_run, caller_automation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            .Text(d.automation_id.clone()),
+            .Int(d.at),
+            .Text(d.source.clone()),
+            .Text(d.key.clone()),
+            .Text(d.words.clone()),
+            opt_text(d.payload),
+            .Text(d.status.clone()),
+            opt_text(d.run_id),
+            opt_text(d.caller.session),
+            opt_text(d.caller.run),
+            opt_text(d.caller.automation),
+        ],
+    )?
+    r.last_id
+}
+
+/// Whether a delivery with this key was taken since `since`.
+pub fn seen(db: ouid.db.Db, id: str, key: str, since: i64) -> bool needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    db.get("SELECT 1 FROM automation_deliveries WHERE automation_id = ? AND key = ? AND at >= ? AND status = 'accepted' LIMIT 1", [.Text(id.clone()), .Text(key.clone()), .Int(since)])?.is_some()
+}
+
+pub fn accepted_since(db: ouid.db.Db, id: str, since: i64) -> i64 needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let r = db.get("SELECT COUNT(*) AS n FROM automation_deliveries WHERE automation_id = ? AND at >= ? AND status = 'accepted' AND source != 'manual'", [.Text(id.clone()), .Int(since)])?
+    match r {
+        .Some(row) => row.int("n") ?? 0,
+        .None => 0,
+    }
+}
+
+priv fn deliveries_from(rows: Vec<ouid.db.Row>) -> Vec<DeliveryRow> {
+    let out: Vec<DeliveryRow> = []
+    for r in rows {
+        out.push(delivery_of(r))
+    }
+    out
+}
+
+priv fn runs_from(rows: Vec<ouid.db.Row>) -> Vec<RunRow> {
+    let out: Vec<RunRow> = []
+    for r in rows {
+        out.push(run_of(r))
+    }
+    out
+}
+
+/// Accepted and waiting for a run, oldest first.
+pub fn pending(db: ouid.db.Db, id: str) -> Vec<DeliveryRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    deliveries_from(db.query("SELECT * FROM automation_deliveries WHERE automation_id = ? AND status = 'accepted' AND run_id IS NULL ORDER BY id", [.Text(id.clone())])?)
+}
+
+pub fn claim(db: ouid.db.Db, ids: Vec<i64>, run_id: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    db.transaction() {
+        for d in ids {
+            let _ = db.run("UPDATE automation_deliveries SET run_id = ? WHERE id = ?", [.Text(run_id.clone()), .Int(d)])?
+        }
+    }?
+}
+
+/// Newest first.
+pub fn deliveries(db: ouid.db.Db, id: str, limit: i64) -> Vec<DeliveryRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    deliveries_from(db.query("SELECT * FROM automation_deliveries WHERE automation_id = ? ORDER BY id DESC LIMIT ?", [.Text(id.clone()), .Int(limit)])?)
+}
+
+/// Duplicates and capped calls since `since`, newest first, each duplicate with the call it repeats.
+pub fn skipped(db: ouid.db.Db, id: str, since: Option<i64>, limit: i64) -> Vec<DeliveryRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    deliveries_from(db.query(
+        "SELECT d.*, o.at AS original_at, r.started_at AS original_started FROM automation_deliveries d LEFT JOIN automation_deliveries o ON d.status = 'duplicate' AND o.id = (SELECT p.id FROM automation_deliveries p WHERE p.automation_id = d.automation_id AND p.key = d.key AND p.status = 'accepted' AND p.id < d.id ORDER BY p.id DESC LIMIT 1) LEFT JOIN automation_runs r ON r.id = o.run_id WHERE d.automation_id = ? AND d.status IN ('duplicate', 'capped') AND (? IS NULL OR d.at >= ?) ORDER BY d.id DESC LIMIT ?",
+        [.Text(id.clone()), opt_int(since), opt_int(since), .Int(limit)],
+    )?)
+}
+
+pub fn deliveries_of(db: ouid.db.Db, run_id: str) -> Vec<DeliveryRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    deliveries_from(db.query("SELECT * FROM automation_deliveries WHERE run_id = ? ORDER BY id", [.Text(run_id.clone())])?)
+}
+
+pub fn add_run(db: ouid.db.Db, r: RunRow) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run(
+        "INSERT INTO automation_runs (id, automation_id, session_id, trial, started_at, ended_at, outcome, summary, notes_before, notes_after, output, exit_code, caller_session, caller_run, caller_automation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            .Text(r.id.clone()),
+            .Text(r.automation_id.clone()),
+            opt_text(r.session_id),
+            .Int(if r.trial { 1 } else { 0 }),
+            .Int(r.started_at),
+            opt_int(r.ended_at),
+            .Text(r.outcome.clone()),
+            opt_text(r.summary),
+            opt_text(r.notes_before),
+            opt_text(r.notes_after),
+            opt_text(r.output),
+            opt_int(r.exit_code),
+            opt_text(r.caller.session),
+            opt_text(r.caller.run),
+            opt_text(r.caller.automation),
+        ],
+    )?
+}
+
+pub fn set_run_session(db: ouid.db.Db, run_id: str, session: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run("UPDATE automation_runs SET session_id = ? WHERE id = ?", [.Text(session.clone()), .Text(run_id.clone())])?
+}
+
+pub fn set_run_output(db: ouid.db.Db, run_id: str, output: str, exit_code: Option<i64>) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run("UPDATE automation_runs SET output = ?, exit_code = ? WHERE id = ?", [.Text(output.clone()), opt_int(exit_code), .Text(run_id.clone())])?
+}
+
+pub fn end_run(db: ouid.db.Db, run_id: str, outcome: str, summary: str, ended_at: i64, notes_after: Option<str>) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    if notes_after is .Some(notes) {
+        let _ = db.run("UPDATE automation_runs SET outcome = ?, summary = ?, ended_at = ?, notes_after = ? WHERE id = ?", [.Text(outcome.clone()), .Text(summary.clone()), .Int(ended_at), .Text(notes.clone()), .Text(run_id.clone())])?
+    } else {
+        let _ = db.run("UPDATE automation_runs SET outcome = ?, summary = ?, ended_at = ? WHERE id = ?", [.Text(outcome.clone()), .Text(summary.clone()), .Int(ended_at), .Text(run_id.clone())])?
+    }
+}
+
+pub fn run(db: ouid.db.Db, run_id: str) -> Option<RunRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let r = db.get("SELECT * FROM automation_runs WHERE id = ?", [.Text(run_id.clone())])?
+    if r is .Some(row) { .Some(run_of(row)) } else { .None }
+}
+
+pub fn run_by_session(db: ouid.db.Db, session: str) -> Option<RunRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let r = db.get("SELECT * FROM automation_runs WHERE session_id = ?", [.Text(session.clone())])?
+    if r is .Some(row) { .Some(run_of(row)) } else { .None }
+}
+
+/// Newest first; with `before`, the page after that run.
+pub fn runs(db: ouid.db.Db, id: str, limit: i64, trials: bool, before: Option<str>) -> Vec<RunRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let trial_filter = if trials { "" } else { "AND trial = 0" }
+    runs_from(db.query(
+        "SELECT * FROM automation_runs WHERE automation_id = ? $trial_filter AND (? IS NULL OR (started_at, rowid) < (SELECT started_at, rowid FROM automation_runs WHERE id = ?)) ORDER BY started_at DESC, rowid DESC LIMIT ?",
+        [.Text(id.clone()), opt_text(before), opt_text(before), .Int(limit)],
+    )?)
+}
+
+pub fn running_runs(db: ouid.db.Db) -> Vec<RunRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    runs_from(db.query("SELECT * FROM automation_runs WHERE outcome = 'running'", [])?)
+}
+
+/// Sessions whose transcripts go: Done runs' that ended before `done_before`, and any that ended before `before`.
+pub fn expired_sessions(db: ouid.db.Db, done_before: i64, before: i64) -> Vec<RunRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    runs_from(db.query("SELECT * FROM automation_runs WHERE session_id IS NOT NULL AND ended_at IS NOT NULL AND ((outcome IN ('done', 'interrupted') AND ended_at < ?) OR ended_at < ?)", [.Int(done_before), .Int(before)])?)
+}
+
+pub fn forget_session(db: ouid.db.Db, run_id: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run("UPDATE automation_runs SET session_id = NULL WHERE id = ?", [.Text(run_id.clone())])?
+}
+
+pub fn delete(db: ouid.db.Db, id: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    db.transaction() {
+        let _ = db.run("DELETE FROM automation_state WHERE automation_id = ?", [.Text(id.clone())])?
+        let _ = db.run("DELETE FROM automation_runs WHERE automation_id = ?", [.Text(id.clone())])?
+        let _ = db.run("DELETE FROM automation_deliveries WHERE automation_id = ?", [.Text(id.clone())])?
+    }?
+}
