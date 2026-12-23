@@ -510,10 +510,21 @@ func nameUntitled(id, message string) {
 	if label := snap.Info.Str("label"); label != "" && label != untitledChat {
 		return
 	}
-	SetLabel(id, titleFromMessage(message))
-	if IsHomeChat(id) {
-		AnnounceHomeChat()
+	placeholder := titleFromMessage(message)
+	relabel := func(label string) {
+		SetLabel(id, label)
+		if IsHomeChat(id) {
+			AnnounceHomeChat()
+		}
 	}
+	relabel(placeholder)
+	go func() {
+		title := suggestTitle(id, message)
+		// Unless the user renamed it meanwhile.
+		if snap := GetSnapshot(id); title != "" && snap != nil && snap.Info.Str("label") == placeholder {
+			relabel(title)
+		}
+	}()
 }
 
 func init() {
