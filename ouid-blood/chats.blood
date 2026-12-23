@@ -545,6 +545,10 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
         start_chat(mut st, ouid.arg(args, 0), to)
         return .Later
     }
+    if channel == "chat:set-effort" {
+        set_effort(mut st, id, ouid.arg_str(args, 1) ?? "", to)
+        return .Later
+    }
     if channel == "chat:probe" {
         probe_agent(mut st, id, to)
         return .Later
@@ -617,10 +621,6 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
     }
     if channel == "chat:interrupt" {
         interrupt(mut st, id, to)
-        return .Later
-    }
-    if channel == "chat:set-effort" {
-        set_effort(mut st, id, ouid.arg_str(args, 1) ?? "", to)
         return .Later
     }
     if channel == "chat:set-mode" {
