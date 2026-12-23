@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, onTestFinished, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 
 import { ChatView } from '../../components/chat/ChatView';
@@ -183,11 +183,12 @@ describe('chat view', () => {
       return { success: true };
     });
     // jsdom has no execCommand; this is what the browser does with the one the composer uses.
-    document.execCommand = vi.fn((_command, _ui, text) => {
+    document.execCommand = (_command, _ui, text) => {
       const field = document.activeElement as HTMLTextAreaElement;
       fireEvent.change(field, { target: { value: field.value + text } });
       return true;
-    });
+    };
+    onTestFinished(() => void Reflect.deleteProperty(document, 'execCommand'));
     fakeHost(INFO, []);
     useChatStore.getState().adopt(await window.api.chat.snapshot(ID)!);
     useHomeChatStore.setState({ enabled: true });
@@ -235,11 +236,9 @@ describe('chat view', () => {
     expect(window.api.chat.prompt).not.toHaveBeenCalled();
     press('with the modifier', { ctrlKey: true });
     await expectSent('with the modifier');
-    // The slash menu is a menu: Enter still takes what is highlighted.
     press('/comp');
     await expectSent('/compact');
 
-    // The choice is what the next launch starts with.
     useHomeChatStore.setState({ sendKey: 'enter' });
     await applyChatSettings();
     expect(useHomeChatStore.getState().sendKey).toBe('mod-enter');

@@ -49,7 +49,7 @@ export function parseChatSettings(read: (key: string) => string | undefined | nu
     piApprovals: read(CHAT_SETTING_KEYS.piApprovals) === '1',
     acpCommand: read(CHAT_SETTING_KEYS.acpCommand) ?? '',
     taskAgent: isChatAgentId(taskAgent) ? taskAgent : DEFAULT_CHAT_SETTINGS.taskAgent,
-    sendKey: read(CHAT_SETTING_KEYS.sendKey) === 'mod-enter' ? 'mod-enter' : 'enter',
+    sendKey: read(CHAT_SETTING_KEYS.sendKey) === 'mod-enter' ? 'mod-enter' : DEFAULT_CHAT_SETTINGS.sendKey,
   };
 }
 
