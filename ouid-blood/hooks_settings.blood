@@ -1,7 +1,7 @@
 namespace ouid.hooks
 
 // The settings the CLI reaches over the API: how a project's tasks open and what moves do to a
-// task chat, how its worktrees are made, its lenses, Chat's settings, and themes. Each is a JSON
+// task chat, how its worktrees are made, its lenses, and Chat's settings. Each is a JSON
 // value in global settings under the key today's server uses, so the app reads what this writes.
 
 pub fn settings_http(mut st: ouid.State, req: ouid.Request, caller: Caller) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError, std.os.Errno } {
@@ -103,7 +103,7 @@ pub fn settings_http(mut st: ouid.State, req: ouid.Request, caller: Caller) -> s
     if key == "PUT chat-settings" {
         return put_chat_settings(mut st, req, caller)?
     }
-    themes_http(st, req, key)?
+    fail refuse(404, "No route for ${req.method} ${req.path}")
 }
 
 priv const CHAT_AGENT_IDS: [str; 5] = ["claude", "codex", "pi", "opencode", "acp"]
@@ -573,145 +573,4 @@ priv fn put_chat_settings(mut st: ouid.State, req: ouid.Request, caller: Caller)
         ouid.db.settings.set(st.db, "homeChat:pinned", pins.encode())?
     }
     describe_chat_settings(st)
-}
-
-// ── Themes ───────────────────────────────────────────────────────
-
-priv fn custom_themes(st: ouid.State) -> Vec<std.json.Value> needs { ouid.Os } {
-    let parsed = std.json.Value.parse(setting(st, "ui:customThemes") ?? "") ?? std.json.Value.Null
-    let out: Vec<std.json.Value> = []
-    for i in 0..parsed.len() {
-        if valid_theme(ouid.arg(parsed, i)) is .Some(t) {
-            out.push(t)
-        }
-    }
-    out
-}
-
-priv fn presets() -> std.json.Value {
-    std.json.Value.parse(PRESET_THEMES_JSON) ?? ouid.list([])
-}
-
-/// An untrusted theme, as `parseCustomTheme` in `src/theme/themes.ts` checks it: token names are
-/// CSS custom properties and values cannot escape a declaration.
-priv fn valid_theme(v: std.json.Value) -> Option<std.json.Value> {
-    let id = ouid.field_str(v, "id") ?? ""
-    let name = ouid.field_str(v, "name") ?? ""
-    let base = ouid.field_str(v, "base") ?? ""
-    if id.is_empty() || id.len() > 64 || name.is_empty() || name.len() > 64 || (base != "dark" && base != "light") {
-        return .None
-    }
-    let tokens = ouid.field(v, "tokens")
-    let .Object { keys, values } = tokens else { return .None }
-    let checked = std.json.object()
-    for i in 0..keys.len() {
-        let .Some(value) = values[i].as_str() else { return .None }
-        if !token_name(keys[i]) || !token_value(value) { return .None }
-        checked.push(keys[i], ouid.text(value))
-    }
-    let o = std.json.object()
-    o.push("id", ouid.text(id))
-    o.push("name", ouid.text(name))
-    o.push("base", ouid.text(base))
-    o.push("tokens", checked.finish())
-    .Some(o.finish())
-}
-
-priv fn token_name(key: str) -> bool {
-    if key.len() < 3 || !key.starts_with("--") { return false }
-    for i in 2..key.len() {
-        let c = key.byte(i)
-        if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') { return false }
-    }
-    true
-}
-
-priv fn token_value(value: str) -> bool {
-    if value.is_empty() { return false }
-    for i in 0..value.len() {
-        let c = value.byte(i)
-        if c == ';' || c == '{' || c == '}' || c == '<' || c == '>' { return false }
-    }
-    true
-}
-
-priv fn themes_http(st: ouid.State, req: ouid.Request, key: str) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
-    if key == "GET themes" {
-        let stored = setting(st, "ui:theme") ?? ""
-        let o = std.json.object()
-        o.push("preference", ouid.text(if theme_preference(stored) { stored } else { "system" }))
-        o.push("presets", presets())
-        o.push("customThemes", ouid.list(custom_themes(st)))
-        return o.finish()
-    }
-    if key == "PUT themes/preference" {
-        let preference = ouid.field_str(req.body, "preference") ?? ""
-        if !theme_preference(preference) {
-            fail refuse(400, "Invalid preference: must be system, light, dark, or custom:<id>")
-        }
-        if preference.starts_with("custom:") {
-            let id: str = preference[7..].clone()
-            if !theme_known(st, id) {
-                fail refuse(404, "No theme with id '$id'")
-            }
-        }
-        ouid.db.settings.set(st.db, "ui:theme", preference)?
-        let o = std.json.object()
-        o.push("success", ouid.flag(true))
-        o.push("preference", ouid.text(preference))
-        return o.finish()
-    }
-    if key == "PUT themes/custom/:id" {
-        let id = percent_decoded(req.param("id"))
-        let .Some(theme) = valid_theme(with_field(req.body, "id", ouid.text(id))) else {
-            fail refuse(400, "Invalid theme: needs \"name\", \"base\" (\"dark\" or \"light\"), and a \"tokens\" object of --token overrides")
-        }
-        let list: Vec<std.json.Value> = []
-        for t in custom_themes(st) {
-            if ouid.field_str(t, "id") != .Some(id.clone()) { list.push(t.clone()) }
-        }
-        list.push(theme.clone())
-        ouid.db.settings.set(st.db, "ui:customThemes", ouid.list(list).encode())?
-        let o = std.json.object()
-        o.push("success", ouid.flag(true))
-        o.push("theme", theme)
-        return o.finish()
-    }
-    if key == "DELETE themes/custom/:id" {
-        let id = percent_decoded(req.param("id"))
-        let all = custom_themes(st)
-        let kept: Vec<std.json.Value> = []
-        for t in all {
-            if ouid.field_str(t, "id") != .Some(id.clone()) { kept.push(t.clone()) }
-        }
-        if kept.len() == all.len() {
-            fail refuse(404, "No custom theme with id '$id'")
-        }
-        ouid.db.settings.set(st.db, "ui:customThemes", ouid.list(kept).encode())?
-        if setting(st, "ui:theme") == .Some("custom:$id") && !is_preset(id) {
-            ouid.db.settings.set(st.db, "ui:theme", "system")?
-        }
-        return success(true)
-    }
-    fail refuse(404, "No route for ${req.method} ${req.path}")
-}
-
-priv fn theme_preference(v: str) -> bool {
-    v == "system" || v == "dark" || v == "light" || v.starts_with("custom:")
-}
-
-priv fn is_preset(id: str) -> bool {
-    let p = presets()
-    for i in 0..p.len() {
-        if ouid.field_str(ouid.arg(p, i), "id") == .Some(id.clone()) { return true }
-    }
-    false
-}
-
-priv fn theme_known(st: ouid.State, id: str) -> bool needs { ouid.Os } {
-    if is_preset(id) { return true }
-    for t in custom_themes(st) {
-        if ouid.field_str(t, "id") == .Some(id.clone()) { return true }
-    }
-    false
 }

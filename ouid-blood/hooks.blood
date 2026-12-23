@@ -1,10 +1,9 @@
 namespace ouid.hooks
 
-// Hooks, scripts, global settings, sandboxes, themes, the project settings the CLI reaches, the
+// Hooks, scripts, global settings, sandboxes, the project settings the CLI reaches, the
 // login shell's environment and the health check, and who in a sandbox may call which route.
 
 pub struct State {
-    pub sessions: Map<str, Session>,
     pub command_sandboxes: Map<str, SandboxSpec>,
     pub env: Vec<str>,
     pub env_loaded: bool,
@@ -18,7 +17,6 @@ pub struct State {
 
 pub fn State.new() -> State {
     State {
-        sessions: Map.new(),
         command_sandboxes: Map.new(),
         env: [],
         env_loaded: false,
@@ -54,6 +52,7 @@ pub fn invoke(st: ouid.State) -> Vec<str> {
         "scripts:delete",
         "scripts:reorder",
         "health:check",
+        "homeChat:dir",
         "sandbox:status",
         "sandbox:nono-profile",
         "sandbox:set-nono-profile",
@@ -77,7 +76,7 @@ pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
     r
 }
 
-priv const ROUTES: [str; 29] = [
+priv const ROUTES: [str; 25] = [
     "GET hooks",
     "PUT hooks/:type",
     "DELETE hooks/:type",
@@ -103,10 +102,6 @@ priv const ROUTES: [str; 29] = [
     "PUT sandbox-settings",
     "GET chat-settings",
     "PUT chat-settings",
-    "GET themes",
-    "PUT themes/preference",
-    "PUT themes/custom/:id",
-    "DELETE themes/custom/:id",
 ]
 
 pub fn start(mut st: ouid.State) needs { ouid.Os } {
@@ -182,6 +177,9 @@ priv fn call_channel(mut st: ouid.State, c: ouid.Call, channel: str, args: std.j
     }
     if channel == "health:check" {
         return health_check(mut st, c)
+    }
+    if channel == "homeChat:dir" {
+        return done(ouid.text(home_chat_dir(st)))
     }
     sandbox_call(mut st, channel, args)?
 }

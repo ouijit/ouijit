@@ -32,9 +32,10 @@ test "a sandbox reaches its own terminal and task as far as its project's CLI ac
         let paths = ouid.Paths { user_data: dir.clone(), worktrees: dir.clone(), resources: "", app_resources: "", ouid_dir: dir.clone(), socket: "" }
         let st = ouid.State.new(paths, ouid.parse_args([]), ouid.Log { file: std.path.join(dir, "ouid.log"), to_stderr: false }, move db)
         let custom = SandboxSpec { provider: "custom", settings: "/p/app" }
-        remember_session(mut st, "agent", Session { kind: .Terminal, project_path: "/p/app", task_id: .Some(1), worktree_path: "/w/1", sandbox: .Some(custom.clone()), runner_of: "" })
-        remember_session(mut st, "buddy", Session { kind: .Terminal, project_path: "/p/app", task_id: .Some(1), worktree_path: "/w/1", sandbox: .Some(custom.clone()), runner_of: "" })
-        remember_session(mut st, "shell", Session { kind: .Terminal, project_path: "/p/app", task_id: .None, worktree_path: "", sandbox: .None, runner_of: "" })
+        let known: Map<str, Session> = Map.new()
+        known.insert("agent", Session { kind: .Terminal, project_path: "/p/app", task_id: .Some(1), worktree_path: "/w/1", sandbox: .Some(custom.clone()), runner_of: "" })
+        known.insert("buddy", Session { kind: .Terminal, project_path: "/p/app", task_id: .Some(1), worktree_path: "/w/1", sandbox: .Some(custom.clone()), runner_of: "" })
+        known.insert("shell", Session { kind: .Terminal, project_path: "/p/app", task_id: .None, worktree_path: "", sandbox: .None, runner_of: "" })
 
         let own_task = request("GET", "tasks/:number", "/api/tasks/1", "agent", false, .Some("/p/app"), [("number", "1")])
         let other_task = request("GET", "tasks/:number", "/api/tasks/2", "agent", false, .Some("/p/app"), [("number", "2")])
@@ -44,20 +45,20 @@ test "a sandbox reaches its own terminal and task as far as its project's CLI ac
         let shell_screen = request("GET", "terminals/:ptyId/screen", "/api/terminals/shell/screen", "agent", false, .None, [("ptyId", "shell")])
         let hooks = request("GET", "hooks", "/api/hooks", "agent", false, .Some("/p/app"), [])
 
-        assert allows(st, own_task) && !allows(st, other_task) && !allows(st, elsewhere)
-        assert !allows(st, move_own) && !allows(st, buddy_screen) && !allows(st, hooks)
+        assert allows_among(st, own_task, known) && !allows_among(st, other_task, known) && !allows_among(st, elsewhere, known)
+        assert !allows_among(st, move_own, known) && !allows_among(st, buddy_screen, known) && !allows_among(st, hooks, known)
         assert allows(st, request("GET", "hooks", "/api/hooks", "shell", true, .Some("/p/app"), []))
 
         ouid.db.settings.set(st.db, "sandboxCliAccess:/p/app", "task")?
-        assert allows(st, move_own) && allows(st, buddy_screen) && !allows(st, shell_screen) && !allows(st, hooks)
+        assert allows_among(st, move_own, known) && allows_among(st, buddy_screen, known) && !allows_among(st, shell_screen, known) && !allows_among(st, hooks, known)
 
         ouid.db.settings.set(st.db, "sandboxCliAccess:/p/app", "all")?
-        assert allows(st, hooks) && allows(st, other_task)
-        assert caller_of(st, hooks).sandboxed
+        assert allows_among(st, hooks, known) && allows_among(st, other_task, known)
+        assert caller_among(st, hooks, known.get_view("agent").map { move s => s.to_owned() }).sandboxed
 
-        forget_session(mut st, "agent")
+        known.remove("agent")
         ouid.db.settings.set(st.db, "sandboxCliAccess:/p/app", "task")?
-        assert !allows(st, own_task)
+        assert !allows_among(st, own_task, known)
     }
 }
 

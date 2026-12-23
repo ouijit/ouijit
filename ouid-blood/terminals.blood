@@ -232,11 +232,15 @@ pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.
 // ── Spawning ─────────────────────────────────────────────────────────
 
 priv fn spawn_from_client(mut st: ouid.State, options: std.json.Value) -> std.json.Value needs { ouid.Os } {
-    let placement = ouid.field_str(options, "sandbox") ?? "none"
-    if placement != "none" {
-        return failure("The $placement sandbox is not available")
+    let project = match ouid.field_str(options, "projectPath") {
+        .Some(p) if p.len() > 0 => p,
+        _ => ouid.field_str(options, "cwd") ?? "",
     }
-    match spawn(mut st, options, std.json.Value.Null, .None, "") {
+    let sandbox = match ouid.hooks.sandbox_for(st, project, .Some(ouid.field_str(options, "sandbox") ?? "none")) {
+        .Some(spec) => spec.to_json(),
+        .None => std.json.Value.Null,
+    }
+    match spawn(mut st, options, sandbox, .None, "") {
         .Ok(id) => {
             let o = std.json.object()
             o.push("success", ouid.flag(true))
@@ -310,7 +314,17 @@ pub fn spawn(mut st: ouid.State, options: std.json.Value, sandbox: std.json.Valu
         .Some(given) if given.len() > 0 => given,
         _ => generate_id("pty"),
     }
-    let env = host_env()
+    let spec: Option<ouid.hooks.SandboxSpec> = match (ouid.field_str(sandbox, "provider"), ouid.field_str(sandbox, "settings")) {
+        (.Some(provider), .Some(settings)) => .Some(ouid.hooks.SandboxSpec { provider, settings }),
+        _ => .None,
+    }
+    let env = if spec.is_some() { Env.new() } else { host_env() }
+    if spec.is_some() {
+        for e in ouid.hooks.session_env(st, spec.clone()) {
+            let at = e.find("=") ?? e.len()
+            env.set(e[..at].clone(), e[at + 1..].clone())
+        }
+    }
     env.set("TERM", "xterm-256color")
     add_terminal_locale(mut env)
     if ouid.field(options, "env") is std.json.Value.Object { keys, values } {
@@ -320,7 +334,7 @@ pub fn spawn(mut st: ouid.State, options: std.json.Value, sandbox: std.json.Valu
             }
         }
     }
-    let token = st.tokens.issue_host(id)
+    let token = st.tokens.issue(id, spec.is_none())
     let resume_token = random_hex(16)
     add_session_env(st, mut env, id, token)
     env.set("OSC7577_TOKEN", resume_token)
@@ -329,6 +343,27 @@ pub fn spawn(mut st: ouid.State, options: std.json.Value, sandbox: std.json.Valu
         .None => ouid.field_str(options, "command") ?? "",
     }
     let launch = launch_for(default_shell(), cmd, shell_integration_dir(), mut env)
+    if spec is .Some(sp) {
+        match ouid.hooks.sandbox_launch(st, sp, cwd, ouid.field_str(options, "worktreePath") ?? "", launch.file, launch.args) {
+            .Ok(wrapped) => {
+                for e in wrapped.env {
+                    let at = e.find("=") ?? e.len()
+                    env.set(e[..at].clone(), e[at + 1..].clone())
+                }
+                launch.file = wrapped.file.clone()
+                launch.args = wrapped.args.clone()
+            },
+            .Err(message) => {
+                st.tokens.revoke(id)
+                let o = std.json.object()
+                o.push("ptyId", ouid.text(id))
+                o.push("provider", ouid.text(sp.provider))
+                o.push("error", ouid.text(message))
+                st.push("sandbox-launch-failed", [o.finish()])
+                return .Err(message)
+            },
+        }
+    }
     let cols = match ouid.field_u64(options, "cols") { .Some(n) if n > 0 => n, _ => 80 }
     let rows = match ouid.field_u64(options, "rows") { .Some(n) if n > 0 => n, _ => 24 }
     let socket = std.path.join(socket_dir(st), "${random_hex(6)}-${last8(id)}.sock")
@@ -357,7 +392,7 @@ pub fn spawn(mut st: ouid.State, options: std.json.Value, sandbox: std.json.Valu
         command: cmd,
         holder_socket: socket,
         token,
-        scope: "host",
+        scope: if spec.is_some() { "sandbox" } else { "host" },
         resume_token,
         cols,
         rows,

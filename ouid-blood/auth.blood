@@ -6,16 +6,16 @@ pub struct Auth {
     pub host: bool,
 }
 
-/// The API's bearer tokens, as `src/apiAuth.ts` keeps them: one host token per session, which
-/// minting another replaces, and any number of sandboxed command tokens per session.
+/// The API's bearer tokens, as `src/apiAuth.ts` keeps them: one token of its own per session,
+/// host or sandboxed, which minting another replaces, and any number of sandboxed command tokens.
 pub struct Tokens {
     pub by_token: Map<str, Auth>,
-    pub host_token: Map<str, str>,
+    pub own_token: Map<str, str>,
     pub command_tokens: Map<str, Vec<str>>,
 }
 
 pub fn Tokens.new() -> Tokens {
-    Tokens { by_token: Map.new(), host_token: Map.new(), command_tokens: Map.new() }
+    Tokens { by_token: Map.new(), own_token: Map.new(), command_tokens: Map.new() }
 }
 
 pub fn new_token() -> str needs { Os } {
@@ -26,19 +26,21 @@ pub fn new_token() -> str needs { Os } {
 }
 
 pub fn Tokens.issue_host(mut t: Tokens, session: str) -> str needs { Os } {
+    t.issue(session, true)
+}
+
+pub fn Tokens.issue(mut t: Tokens, session: str, host: bool) -> str needs { Os } {
     let token = new_token()
-    t.register(token, session, true)
+    t.register(token, session, host)
     token
 }
 
-/// Puts `token` in place for `session`'s host token, dropping any it had.
+/// Puts `token` in place as `session`'s own, dropping any it had.
 pub fn Tokens.register(mut t: Tokens, token: str, session: str, host: bool) {
-    if host {
-        if t.host_token.remove(session.clone()) is .Some(old) {
-            t.by_token.remove(old)
-        }
-        t.host_token.insert(session.clone(), token.clone())
+    if t.own_token.remove(session.clone()) is .Some(old) {
+        t.by_token.remove(old)
     }
+    t.own_token.insert(session.clone(), token.clone())
     t.by_token.insert(token.clone(), Auth { session: session.clone(), host })
 }
 
@@ -66,7 +68,7 @@ pub fn Tokens.revoke_command(mut t: Tokens, session: str, token: str) -> bool {
 }
 
 pub fn Tokens.revoke(mut t: Tokens, session: str) {
-    if t.host_token.remove(session.clone()) is .Some(old) {
+    if t.own_token.remove(session.clone()) is .Some(old) {
         t.by_token.remove(old)
     }
     let held = t.command_tokens.remove(session.clone()) ?? []

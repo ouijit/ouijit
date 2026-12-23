@@ -25,6 +25,7 @@ pub struct Session {
 
 pub fn find(st: ouid.State, id: str) -> Option<Session> {
     if ouid.terminals.session_of(st, id) is .Some(s) {
+        s.agent_status = ouid.hooks.agent_status(st, id)
         return .Some(s)
     }
     // Chats: a live chat's session goes here.
@@ -34,6 +35,9 @@ pub fn find(st: ouid.State, id: str) -> Option<Session> {
 /// Every live session, terminals first.
 pub fn all(st: ouid.State) -> Vec<Session> {
     let out = ouid.terminals.sessions(st)
+    for i in 0..out.len() {
+        out[i].agent_status = ouid.hooks.agent_status(st, out[i].id)
+    }
     // Chats: each live chat not also a live terminal goes here.
     out
 }
