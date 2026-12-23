@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/ouijit/ouijit/ouid-go/internal/api"
+	"github.com/ouijit/ouijit/ouid-go/internal/ipc"
 	"github.com/ouijit/ouijit/ouid-go/internal/paths"
 	"github.com/ouijit/ouijit/ouid-go/internal/store"
 )
@@ -276,7 +277,33 @@ func bodySandbox(r *api.Request, key, field string) (string, error) {
 	return "", api.Errorf(400, "Invalid %s: %s. Must be one of: host, nono, custom", field, jsString(v))
 }
 
+func setNonoProfile(project, file string) (any, error) {
+	if err := store.SetGlobalSetting("nonoProfile:"+project, file); err != nil {
+		return nil, err
+	}
+	return nonoProfile(project), nil
+}
+
 func init() {
+	ipc.Handle("sandbox:nono-profile", func(a ipc.Args) (any, error) { return nonoProfile(a.String(0)), nil })
+	ipc.Handle("sandbox:set-nono-profile", func(a ipc.Args) (any, error) { return setNonoProfile(a.String(0), a.String(1)) })
+	ipc.Handle("sandbox:reset-nono-profile", func(a ipc.Args) (any, error) { return setNonoProfile(a.String(0), "") })
+	ipc.Handle("sandbox:custom-config", func(a ipc.Args) (any, error) {
+		if l := Launcher(a.String(0)); l != "" {
+			return map[string]any{"command": l}, nil
+		}
+		return map[string]any{}, nil
+	})
+	ipc.Handle("sandbox:set-custom-config", func(a ipc.Args) (any, error) {
+		var config struct {
+			Command string `json:"command"`
+		}
+		_ = a.Bind(1, &config)
+		if err := SetLauncher(a.String(0), config.Command); err != nil {
+			return map[string]any{"success": false, "error": err.Error()}, nil
+		}
+		return map[string]any{"success": true}, nil
+	})
 	api.Handle("GET", "sandbox-settings", func(r *api.Request) (any, error) {
 		if err := hostOnly(r); err != nil {
 			return nil, err
