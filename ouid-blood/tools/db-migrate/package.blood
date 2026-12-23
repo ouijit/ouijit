@@ -1,0 +1,5 @@
+Package {
+    name: "ouid.db_migrate"
+    entry: "ouid.db_migrate.main"
+    deps: [Dep { name: "ouid", source: .Path { path: "../.." }, allow_ffi: true }]
+}

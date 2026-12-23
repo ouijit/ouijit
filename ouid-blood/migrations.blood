@@ -1,0 +1,521 @@
+namespace ouid.db
+
+/// The highest migration this build knows; a database at it has nothing to run.
+pub const LATEST_MIGRATION: i64 = 30
+
+/// Opens the database and brings it to the schema today's ouid writes, with
+/// the same bookkeeping in `schema_migrations`, so the TypeScript server and
+/// this one can each open what the other left.
+pub fn Db.open_migrated(path: str) -> Db needs { Sqlite, std.sys.Fs } fails { DbError, std.sys.IoError } {
+    let db = Db.open(path)?
+    errdefer Db.close(move db)
+    db.migrate(path)?
+    db
+}
+
+priv fn Db.migrate(db: Db, path: str) needs { Sqlite, std.sys.Fs } fails { DbError, std.sys.IoError } {
+    db.exec("""
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+          version INTEGER PRIMARY KEY,
+          applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+    """)?
+    let applied: Set<i64> = []
+    for row in db.query("SELECT version FROM schema_migrations", [])? {
+        applied.insert(row.int("version") ?? 0)
+    }
+    db.back_up_before_migrating(path, applied)?
+    for version in 1..=LATEST_MIGRATION {
+        if applied.contains(version) { continue }
+        db.transaction() {
+            db.migration(version)?
+            let _ = db.run("INSERT INTO schema_migrations (version) VALUES (?)", [Sql.Int(version)])?
+        }?
+    }
+}
+
+/// A copy of the database as it was before any migration this build adds, kept
+/// for going back to the release it came from: `backups/ouijit-v<version>.db`.
+priv fn Db.back_up_before_migrating(db: Db, path: str, applied: Set<i64>) needs { Sqlite, std.sys.Fs } fails { DbError, std.sys.IoError } {
+    if applied.len() == 0 || path == ":memory:" || has_every_migration(applied) { return }
+    let newest: i64 = 0
+    for v in applied.items_view() {
+        if v > newest { newest = v }
+    }
+    let dir = std.path.join(std.path.parent(path) ?? "", "backups")
+    let dest = std.path.join(dir, "ouijit-v$newest.db")
+    if std.sys.Fs.exists(dest)? { return }
+    std.sys.Fs.make_dir_all(dir)?
+    let _ = db.run("VACUUM INTO ?", [Sql.Text(dest)])?
+}
+
+priv fn has_every_migration(applied: Set<i64>) -> bool {
+    for version in 1..=LATEST_MIGRATION {
+        if !applied.contains(version) { return false }
+    }
+    true
+}
+
+priv fn Db.columns(db: Db, table: str) -> Vec<str> needs { Sqlite } fails { DbError } {
+    let names: Vec<str> = []
+    for row in db.query("SELECT name FROM pragma_table_info(?)", [Sql.Text(table.clone())])? {
+        names.push(row.text("name") ?? "")
+    }
+    names
+}
+
+priv fn Db.has_column(db: Db, table: str, column: str) -> bool needs { Sqlite } fails { DbError } {
+    db.columns(table)?.contains(column)
+}
+
+priv fn Db.has_table(db: Db, name: str) -> bool needs { Sqlite } fails { DbError } {
+    db.get("SELECT name FROM sqlite_master WHERE type='table' AND name=?", [Sql.Text(name.clone())])?.is_some()
+}
+
+priv fn Db.add_column_unless_present(db: Db, table: str, column: str, kind: str) needs { Sqlite } fails { DbError } {
+    if !db.has_column(table, column)? {
+        db.exec("ALTER TABLE $table ADD COLUMN $column $kind")?
+    }
+}
+
+priv fn Db.number_projects_in_order(db: Db, order_by: str) needs { Sqlite } fails { DbError } {
+    let rows = db.query("SELECT path FROM projects ORDER BY $order_by", [])?
+    for i in 0..rows.len() {
+        let _ = db.run("UPDATE projects SET sort_order = ? WHERE path = ?", [Sql.Int(i.to_i64()), Sql.Text(rows[i].text("path") ?? "")])?
+    }
+}
+
+priv fn Db.migration(db: Db, version: i64) needs { Sqlite } fails { DbError } {
+    match version {
+        1 => db.migration_001()?,
+        2 => db.migration_002()?,
+        3 => db.migration_003()?,
+        4 => db.migration_004()?,
+        5 => db.migration_005()?,
+        6 => db.migration_006()?,
+        7 => db.migration_007()?,
+        8 => db.exec("ALTER TABLE tasks ADD COLUMN parent_task_number INTEGER")?,
+        9 => db.migration_009()?,
+        10 => db.add_column_unless_present("projects", "icon_color", "TEXT")?,
+        11 => {
+            if db.has_column("projects", "icon_data_url")? {
+                db.exec("ALTER TABLE projects DROP COLUMN icon_data_url")?
+            }
+        }
+        12 => db.migration_012()?,
+        13 => {
+            if db.has_column("tasks", "sandboxed")? {
+                db.exec("ALTER TABLE tasks DROP COLUMN sandboxed")?
+            }
+        }
+        14 => db.migration_014()?,
+        15 => db.migration_015()?,
+        16 => {
+            db.add_column_unless_present("tasks", "linear_issue_id", "TEXT")?
+            db.add_column_unless_present("tasks", "linear_issue_identifier", "TEXT")?
+            db.add_column_unless_present("tasks", "suggested_branch", "TEXT")?
+        }
+        17 => db.migration_017()?,
+        18 => db.add_column_unless_present("hooks", "sandbox", "TEXT")?,
+        19 => db.migration_019()?,
+        20 => db.migration_020()?,
+        21 => db.migration_021()?,
+        22 => db.exec("DROP TABLE IF EXISTS chat_task_owners")?,
+        23 => db.add_column_unless_present("tasks", "surface", "TEXT")?,
+        24 => db.migration_024()?,
+        25 => db.number_projects_in_order("sort_order, name COLLATE NOCASE")?,
+        26 => db.add_column_unless_present("projects", "icon_image", "TEXT")?,
+        27 => db.migration_027()?,
+        28 => db.migration_028()?,
+        29 => {
+            db.add_column_unless_present("automation_runs", "output", "TEXT")?
+            db.add_column_unless_present("automation_runs", "exit_code", "INTEGER")?
+        }
+        30 => {
+            for column in ["caller_session", "caller_run", "caller_automation"] {
+                db.add_column_unless_present("automation_deliveries", column, "TEXT")?
+                db.add_column_unless_present("automation_runs", column, "TEXT")?
+            }
+            db.add_column_unless_present("tasks", "created_by_run", "TEXT")?
+            db.add_column_unless_present("tasks", "started_by_run", "TEXT")?
+        }
+        _ => (),
+    }
+}
+
+priv fn Db.migration_001(db: Db) needs { Sqlite } fails { DbError } {
+    db.exec("""
+        CREATE TABLE projects (
+          path TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          added_at TEXT NOT NULL DEFAULT (datetime('now')),
+          icon_data_url TEXT
+        );
+
+        CREATE TABLE tasks (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          project_path TEXT NOT NULL REFERENCES projects(path) ON DELETE CASCADE,
+          task_number INTEGER NOT NULL,
+          name TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'in_progress', 'in_review', 'done')),
+          prompt TEXT,
+          branch TEXT,
+          worktree_path TEXT,
+          merge_target TEXT,
+          sandboxed INTEGER NOT NULL DEFAULT 0,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          closed_at TEXT,
+          UNIQUE(project_path, task_number)
+        );
+        CREATE INDEX idx_tasks_project_status ON tasks(project_path, status);
+        CREATE INDEX idx_tasks_project_branch ON tasks(project_path, branch);
+
+        CREATE TABLE project_counters (
+          project_path TEXT PRIMARY KEY REFERENCES projects(path) ON DELETE CASCADE,
+          next_task_number INTEGER NOT NULL DEFAULT 1
+        );
+
+        CREATE TABLE project_settings (
+          project_path TEXT PRIMARY KEY REFERENCES projects(path) ON DELETE CASCADE,
+          kill_existing_on_run INTEGER NOT NULL DEFAULT 0,
+          sandbox_memory_gib INTEGER,
+          sandbox_disk_gib INTEGER
+        );
+
+        CREATE TABLE hooks (
+          id TEXT PRIMARY KEY,
+          project_path TEXT NOT NULL REFERENCES projects(path) ON DELETE CASCADE,
+          type TEXT NOT NULL CHECK (type IN ('start', 'continue', 'run', 'cleanup', 'sandbox-setup', 'editor')),
+          name TEXT NOT NULL,
+          command TEXT NOT NULL,
+          description TEXT,
+          UNIQUE(project_path, type)
+        );
+    """)?
+}
+
+priv fn Db.migration_002(db: Db) needs { Sqlite } fails { DbError } {
+    db.exec("""
+        CREATE TABLE hooks_new (
+          id TEXT PRIMARY KEY,
+          project_path TEXT NOT NULL REFERENCES projects(path) ON DELETE CASCADE,
+          type TEXT NOT NULL CHECK (type IN ('start', 'continue', 'run', 'review', 'cleanup', 'sandbox-setup', 'editor')),
+          name TEXT NOT NULL,
+          command TEXT NOT NULL,
+          description TEXT,
+          UNIQUE(project_path, type)
+        );
+
+        INSERT INTO hooks_new SELECT * FROM hooks;
+
+        DROP TABLE hooks;
+
+        ALTER TABLE hooks_new RENAME TO hooks;
+    """)?
+}
+
+priv fn Db.migration_003(db: Db) needs { Sqlite } fails { DbError } {
+    db.exec("""
+        CREATE TABLE IF NOT EXISTS tags (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL UNIQUE COLLATE NOCASE
+        );
+
+        CREATE TABLE IF NOT EXISTS task_tags (
+          task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+          tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+          PRIMARY KEY (task_id, tag_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_task_tags_tag ON task_tags(tag_id);
+    """)?
+}
+
+priv fn Db.migration_004(db: Db) needs { Sqlite } fails { DbError } {
+    db.exec("""
+        CREATE TABLE IF NOT EXISTS global_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
+    """)?
+}
+
+priv fn Db.migration_005(db: Db) needs { Sqlite } fails { DbError } {
+    if db.has_column("projects", "sort_order")? { return }
+    db.exec("ALTER TABLE projects ADD COLUMN sort_order INTEGER DEFAULT 0")?
+    db.number_projects_in_order("name COLLATE NOCASE")?
+}
+
+priv fn Db.migration_006(db: Db) needs { Sqlite } fails { DbError } {
+    if db.has_table("scripts")? { return }
+    db.exec("""
+        CREATE TABLE scripts (
+          id TEXT PRIMARY KEY,
+          project_path TEXT NOT NULL REFERENCES projects(path) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          command TEXT NOT NULL,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          UNIQUE(project_path, name)
+        );
+        CREATE INDEX idx_scripts_project ON scripts(project_path, sort_order);
+    """)?
+}
+
+priv fn Db.migration_007(db: Db) needs { Sqlite } fails { DbError } {
+    db.exec("""
+        DELETE FROM hooks WHERE type = 'sandbox-setup';
+
+        CREATE TABLE hooks_new (
+          id TEXT PRIMARY KEY,
+          project_path TEXT NOT NULL REFERENCES projects(path) ON DELETE CASCADE,
+          type TEXT NOT NULL CHECK (type IN ('start', 'continue', 'run', 'review', 'cleanup', 'editor')),
+          name TEXT NOT NULL,
+          command TEXT NOT NULL,
+          description TEXT,
+          UNIQUE(project_path, type)
+        );
+
+        INSERT INTO hooks_new SELECT * FROM hooks;
+
+        DROP TABLE hooks;
+
+        ALTER TABLE hooks_new RENAME TO hooks;
+    """)?
+    db.exec("""
+        CREATE TABLE project_settings_new (
+          project_path TEXT PRIMARY KEY REFERENCES projects(path) ON DELETE CASCADE,
+          kill_existing_on_run INTEGER NOT NULL DEFAULT 0
+        );
+
+        INSERT INTO project_settings_new (project_path, kill_existing_on_run)
+        SELECT project_path, kill_existing_on_run FROM project_settings;
+
+        DROP TABLE project_settings;
+
+        ALTER TABLE project_settings_new RENAME TO project_settings;
+    """)?
+}
+
+priv fn Db.migration_009(db: Db) needs { Sqlite } fails { DbError } {
+    db.exec("""
+        CREATE TABLE hooks_new (
+          id TEXT PRIMARY KEY,
+          project_path TEXT NOT NULL REFERENCES projects(path) ON DELETE CASCADE,
+          type TEXT NOT NULL CHECK (type IN ('start', 'continue', 'run', 'review', 'done', 'editor')),
+          name TEXT NOT NULL,
+          command TEXT NOT NULL,
+          description TEXT,
+          UNIQUE(project_path, type)
+        );
+
+        INSERT INTO hooks_new (id, project_path, type, name, command, description)
+        SELECT id, project_path,
+               CASE WHEN type = 'cleanup' THEN 'done' ELSE type END,
+               name, command, description
+        FROM hooks;
+
+        DROP TABLE hooks;
+
+        ALTER TABLE hooks_new RENAME TO hooks;
+    """)?
+}
+
+priv fn Db.migration_012(db: Db) needs { Sqlite } fails { DbError } {
+    db.add_column_unless_present("scripts", "restart_if_running", "INTEGER NOT NULL DEFAULT 0")?
+    db.add_column_unless_present("hooks", "restart_if_running", "INTEGER NOT NULL DEFAULT 0")?
+    if db.has_table("project_settings")? {
+        db.exec("DROP TABLE project_settings")?
+    }
+}
+
+priv fn Db.migration_014(db: Db) needs { Sqlite } fails { DbError } {
+    db.add_column_unless_present("tasks", "github_pr_number", "INTEGER")?
+    db.add_column_unless_present("tasks", "github_issue_number", "INTEGER")?
+    db.exec("""
+        CREATE TABLE IF NOT EXISTS github_review_drafts (
+          id TEXT PRIMARY KEY,
+          project_path TEXT NOT NULL,
+          pr_number INTEGER NOT NULL,
+          path TEXT NOT NULL,
+          line INTEGER NOT NULL,
+          side TEXT NOT NULL DEFAULT 'RIGHT',
+          start_line INTEGER,
+          snippet TEXT,
+          head_sha TEXT,
+          body TEXT NOT NULL,
+          reply_to_thread_id TEXT,
+          reply_to_comment_id INTEGER,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          origin TEXT NOT NULL DEFAULT 'human'
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_review_drafts_pr
+          ON github_review_drafts (project_path, pr_number);
+
+        CREATE TABLE IF NOT EXISTS diff_notes (
+          id TEXT PRIMARY KEY,
+          worktree_path TEXT NOT NULL,
+          path TEXT NOT NULL,
+          line INTEGER NOT NULL,
+          start_line INTEGER,
+          side TEXT NOT NULL,
+          snippet TEXT,
+          body TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_diff_notes_worktree ON diff_notes(worktree_path);
+    """)?
+}
+
+priv fn Db.migration_015(db: Db) needs { Sqlite } fails { DbError } {
+    db.exec("""
+        CREATE TABLE IF NOT EXISTS diff_lenses (
+          project_path TEXT NOT NULL,
+          subject_key TEXT NOT NULL,
+          pin TEXT,
+          groups TEXT,
+          lens_id TEXT,
+          lens_name TEXT,
+          omitted INTEGER NOT NULL DEFAULT 0,
+          running_lens_id TEXT,
+          running_since TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          PRIMARY KEY (project_path, subject_key)
+        );
+    """)?
+}
+
+priv fn Db.migration_017(db: Db) needs { Sqlite } fails { DbError } {
+    db.exec("""
+        CREATE TABLE IF NOT EXISTS linear_comment_drafts (
+          id TEXT PRIMARY KEY,
+          project_path TEXT NOT NULL,
+          issue_id TEXT NOT NULL,
+          body TEXT NOT NULL,
+          origin TEXT NOT NULL DEFAULT 'human',
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_linear_drafts_issue
+          ON linear_comment_drafts (project_path, issue_id);
+    """)?
+}
+
+priv fn Db.migration_019(db: Db) needs { Sqlite } fails { DbError } {
+    db.exec("""
+        DROP TABLE IF EXISTS task_tags;
+        DROP TABLE IF EXISTS tags;
+    """)?
+}
+
+priv fn Db.migration_020(db: Db) needs { Sqlite } fails { DbError } {
+    db.exec("""
+        ALTER TABLE tasks ADD COLUMN protected_refs TEXT;
+
+        CREATE TABLE chat_sessions (
+          id TEXT PRIMARY KEY,
+          project_path TEXT NOT NULL,
+          task_id INTEGER,
+          cwd TEXT NOT NULL,
+          worktree_path TEXT,
+          agent TEXT NOT NULL,
+          agent_session_id TEXT,
+          sandbox TEXT,
+          info TEXT NOT NULL,
+          seq INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          role TEXT NOT NULL DEFAULT 'card'
+        );
+        CREATE INDEX idx_chat_sessions_task ON chat_sessions (project_path, task_id);
+
+        CREATE TABLE chat_nodes (
+          session_id TEXT NOT NULL REFERENCES chat_sessions (id) ON DELETE CASCADE,
+          node_id TEXT NOT NULL,
+          position INTEGER NOT NULL,
+          body TEXT NOT NULL,
+          PRIMARY KEY (session_id, node_id)
+        );
+
+        CREATE TABLE chat_subscriptions (
+          subject TEXT PRIMARY KEY,
+          chat_id TEXT NOT NULL
+        );
+    """)?
+}
+
+priv fn Db.migration_021(db: Db) needs { Sqlite } fails { DbError } {
+    db.exec("""
+        ALTER TABLE tasks ADD COLUMN trashed_at TEXT;
+        ALTER TABLE tasks ADD COLUMN trashed_changes TEXT;
+        ALTER TABLE chat_sessions ADD COLUMN trashed_at TEXT;
+    """)?
+}
+
+priv fn Db.migration_024(db: Db) needs { Sqlite } fails { DbError } {
+    db.exec("""
+        CREATE TABLE IF NOT EXISTS diff_folds (
+          worktree_path TEXT NOT NULL,
+          id TEXT NOT NULL,
+          lens TEXT NOT NULL,
+          path TEXT,
+          content_hash TEXT,
+          PRIMARY KEY (worktree_path, id)
+        );
+    """)?
+}
+
+priv fn Db.migration_027(db: Db) needs { Sqlite } fails { DbError } {
+    db.exec("""
+        CREATE TABLE IF NOT EXISTS automation_state (
+          automation_id TEXT PRIMARY KEY,
+          secret_hash TEXT,
+          failures INTEGER NOT NULL DEFAULT 0,
+          failing_since INTEGER,
+          failing_seen INTEGER,
+          reason TEXT,
+          scheduled_through INTEGER
+        );
+
+        CREATE TABLE IF NOT EXISTS automation_runs (
+          id TEXT PRIMARY KEY,
+          automation_id TEXT NOT NULL,
+          session_id TEXT,
+          trial INTEGER NOT NULL DEFAULT 0,
+          started_at INTEGER NOT NULL,
+          ended_at INTEGER,
+          outcome TEXT NOT NULL,
+          summary TEXT,
+          report_path TEXT,
+          notes_before TEXT,
+          notes_after TEXT,
+          opened_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS automation_runs_by_automation ON automation_runs (automation_id, started_at);
+
+        CREATE TABLE IF NOT EXISTS automation_deliveries (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          automation_id TEXT NOT NULL,
+          at INTEGER NOT NULL,
+          source TEXT NOT NULL,
+          key TEXT NOT NULL,
+          words TEXT NOT NULL,
+          payload TEXT,
+          status TEXT NOT NULL,
+          run_id TEXT
+        );
+        CREATE INDEX IF NOT EXISTS automation_deliveries_by_key ON automation_deliveries (automation_id, key, at);
+        CREATE INDEX IF NOT EXISTS automation_deliveries_by_time ON automation_deliveries (automation_id, at);
+    """)?
+}
+
+priv fn Db.migration_028(db: Db) needs { Sqlite } fails { DbError } {
+    db.exec("UPDATE automation_runs SET outcome = 'done' WHERE outcome IN ('nothing', 'reported', 'needs')")?
+    for column in ["report_path", "opened_at"] {
+        if db.has_column("automation_runs", column)? {
+            db.exec("ALTER TABLE automation_runs DROP COLUMN $column")?
+        }
+    }
+}
