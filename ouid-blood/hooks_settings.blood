@@ -1,9 +1,717 @@
 namespace ouid.hooks
 
+// The settings the CLI reaches over the API: how a project's tasks open and what moves do to a
+// task chat, how its worktrees are made, its lenses, Chat's settings, and themes. Each is a JSON
+// value in global settings under the key today's server uses, so the app reads what this writes.
+
 pub fn settings_http(mut st: ouid.State, req: ouid.Request, caller: Caller) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError, std.os.Errno } {
     let key = "${req.method} ${req.route}"
     if sandbox_http(mut st, req, caller, key)? is .Some(v) {
         return v
     }
+    if key == "GET task-opening" {
+        return describe_task_opening(st, require_project(req)?)
+    }
+    if key == "PUT task-opening" {
+        host_only(caller)?
+        return put_task_opening(st, req)?
+    }
+    if key == "GET chat-hooks" {
+        let opening = load_task_opening(st, require_project(req)?)
+        let o = std.json.object()
+        for t in CHAT_HOOK_TYPES {
+            o.push(t, outward_chat_hook(ouid.field(ouid.field(opening, "chatHooks"), t)))
+        }
+        return o.finish()
+    }
+    if key == "PUT chat-hooks/:type" {
+        host_only(caller)?
+        return put_chat_hook(st, req)?
+    }
+    if key == "DELETE chat-hooks/:type" {
+        host_only(caller)?
+        let project = require_project(req)?
+        let hook_type = require_chat_hook_type(req.param("type"))?
+        let opening = load_task_opening(st, project)
+        let cleared = std.json.object()
+        cleared.push("script", ouid.text(""))
+        cleared.push("message", ouid.text(""))
+        store_task_opening(st, project, with_chat_hook(opening, hook_type, cleared.finish()))?
+        return success(true)
+    }
+    if key == "GET worktree-settings" {
+        return describe_worktree(load_worktree(st, require_project(req)?))
+    }
+    if key == "PUT worktree-settings" {
+        host_only(caller)?
+        return put_worktree(st, req)?
+    }
+    if key == "GET project-lenses" {
+        return ouid.list(list_lenses(st, require_project(req)?)?)
+    }
+    if key == "POST project-lenses" {
+        let project = require_project(req)?
+        let lenses = list_lenses(st, project)?
+        let (name, instruction) = lens_input(req.body, "", "")?
+        refuse_lens_name_taken(lenses, name, "")?
+        let lens = lens_json(std.Uuid.v4()?.text(), name, instruction)
+        lenses.push(lens.clone())
+        write_lenses(st, project, lenses)?
+        return lens
+    }
+    if key == "PUT project-lenses/:lens" {
+        let project = require_project(req)?
+        let lenses = list_lenses(st, project)?
+        let at = find_lens(lenses, req.param("lens"))?
+        let id = ouid.field_str(lenses[at], "id") ?? ""
+        let (name, instruction) = lens_input(req.body, ouid.field_str(lenses[at], "name") ?? "", ouid.field_str(lenses[at], "instruction") ?? "")?
+        refuse_lens_name_taken(lenses, name, id)?
+        let lens = lens_json(id, name, instruction)
+        lenses[at] = lens.clone()
+        write_lenses(st, project, lenses)?
+        return lens
+    }
+    if key == "DELETE project-lenses/:lens" {
+        let project = require_project(req)?
+        let lenses = list_lenses(st, project)?
+        let at = find_lens(lenses, req.param("lens"))?
+        let lens = lenses[at].clone()
+        let kept: Vec<std.json.Value> = []
+        for i in 0..lenses.len() {
+            if i != at { kept.push(lenses[i].clone()) }
+        }
+        write_lenses(st, project, kept)?
+        return lens
+    }
+    if key == "GET lens-agent" {
+        let chosen = setting(st, "lens:agent:${require_project(req)?}") ?? ""
+        return ouid.object1("agent", ouid.text(if chosen.is_empty() { "auto" } else { chosen }))
+    }
+    if key == "PUT lens-agent" {
+        let project = require_project(req)?
+        let agent = ouid.field(req.body, "agent")
+        let word = agent.as_str() ?? agent.encode()
+        if word != "auto" && !listed(LENS_AGENTS, word) {
+            fail refuse(400, "Invalid agent: $word. Must be auto or one of: ${std.text.join(LENS_AGENTS.to_vec(), ", ")}")
+        }
+        ouid.db.settings.set(st.db, "lens:agent:$project", if word == "auto" { "" } else { word.clone() })?
+        return ouid.object1("agent", ouid.text(word))
+    }
+    if key == "GET chat-settings" {
+        return describe_chat_settings(st)
+    }
+    if key == "PUT chat-settings" {
+        return put_chat_settings(mut st, req, caller)?
+    }
+    themes_http(st, req, key)?
+}
+
+priv const CHAT_AGENT_IDS: [str; 5] = ["claude", "codex", "pi", "opencode", "acp"]
+priv const LENS_AGENTS: [str; 3] = ["claude", "codex", "pi"]
+priv const CHAT_HOOK_TYPES: [str; 4] = ["start", "continue", "review", "done"]
+
+priv fn listed(names: [str], name: str) -> bool {
+    for n in names {
+        if n == name { return true }
+    }
+    false
+}
+
+priv fn word_of(v: std.json.Value) -> str {
+    v.as_str() ?? v.encode()
+}
+
+// ── How a project's tasks open ───────────────────────────────────
+
+/// The project's `TaskOpening`, as `parseTaskOpening` in `src/chat/preferences.ts` reads it:
+/// a Setup and First message stored before chat hooks become the start hook, and an agent such a
+/// save wrote as Claude, which every save then did, follows the app's task agent.
+priv fn load_task_opening(st: ouid.State, project: str) -> std.json.Value needs { ouid.Os } {
+    let raw = setting(st, "chat:taskStart:$project") ?? ""
+    let stored = std.json.Value.parse(raw) ?? std.json.Value.Null
+    if !stored.is_object() {
+        stored = std.json.object().finish()
+    }
+    let hooks = ouid.field(stored, "chatHooks")
+    let legacy = hooks.is_null() && (stored.get_view("setup").is_some() || stored.get_view("firstMessage").is_some())
+    let agent_value = ouid.field_str(stored, "agent") ?? ""
+    let agent: std.json.Value = if listed(CHAT_AGENT_IDS, agent_value) && !(legacy && agent_value == "claude") { ouid.text(agent_value) } else { std.json.Value.Null }
+    let chat_hooks = std.json.object()
+    for t in CHAT_HOOK_TYPES {
+        let hook = if legacy && t == "start" {
+            let h = std.json.object()
+            h.push("script", ouid.field(stored, "setup"))
+            h.push("message", ouid.field(stored, "firstMessage"))
+            h.finish()
+        } else {
+            ouid.field(hooks, t)
+        }
+        let fallback_message = if t == "start" { "$$OUIJIT_TASK_DESCRIPTION" } else { "" }
+        let h = std.json.object()
+        h.push("script", ouid.text(ouid.field_str(hook, "script") ?? ""))
+        h.push("message", ouid.text(if t == "done" { "" } else { ouid.field_str(hook, "message") ?? fallback_message }))
+        if ouid.field_str(hook, "sandbox") is .Some(s) && ouid.db.hooks.is_sandbox_provider_id(s) {
+            h.push("sandbox", ouid.text(s))
+        }
+        chat_hooks.push(t, h.finish())
+    }
+    let o = std.json.object()
+    o.push("surface", ouid.text(if ouid.field_str(stored, "surface") == .Some("terminal") { "terminal" } else { "chat" }))
+    o.push("agent", agent)
+    o.push("chatHooks", chat_hooks.finish())
+    o.finish()
+}
+
+priv fn store_task_opening(st: ouid.State, project: str, opening: std.json.Value) needs { ouid.Os } fails { ouid.db.DbError } {
+    ouid.db.settings.set(st.db, "chat:taskStart:$project", opening.encode())?
+}
+
+priv fn with_field(v: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    let replaced = false
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys[i] == key {
+                o.push(key, value.clone())
+                replaced = true
+            } else {
+                o.push(keys[i], values[i].clone())
+            }
+        }
+    }
+    if !replaced {
+        o.push(key, value.clone())
+    }
+    o.finish()
+}
+
+priv fn with_chat_hook(opening: std.json.Value, hook_type: str, hook: std.json.Value) -> std.json.Value {
+    with_field(opening, "chatHooks", with_field(ouid.field(opening, "chatHooks"), hook_type, hook))
+}
+
+priv fn task_agent(st: ouid.State) -> str needs { ouid.Os } {
+    let stored = setting(st, "chat:taskAgent") ?? ""
+    if listed(CHAT_AGENT_IDS, stored) { stored } else { "claude" }
+}
+
+priv fn describe_task_opening(st: ouid.State, project: str) -> std.json.Value needs { ouid.Os } {
+    let opening = load_task_opening(st, project)
+    let agent = ouid.field_str(opening, "agent")
+    let o = std.json.object()
+    o.push("surface", ouid.field(opening, "surface"))
+    o.push("agent", ouid.text(agent ?? "default"))
+    o.push("effectiveAgent", ouid.text(agent ?? task_agent(st)))
+    o.finish()
+}
+
+priv fn put_task_opening(st: ouid.State, req: ouid.Request) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let project = require_project(req)?
+    let surface = ouid.field(req.body, "surface")
+    let agent = ouid.field(req.body, "agent")
+    if !surface.is_null() && surface.as_str() != .Some("terminal") && surface.as_str() != .Some("chat") {
+        fail refuse(400, "Invalid surface: ${word_of(surface)}. Must be terminal or chat")
+    }
+    if !agent.is_null() && agent.as_str() != .Some("default") && !listed(CHAT_AGENT_IDS, agent.as_str() ?? "") {
+        fail refuse(400, "Invalid agent: ${word_of(agent)}. Must be default or one of: ${std.text.join(CHAT_AGENT_IDS.to_vec(), ", ")}")
+    }
+    let next = load_task_opening(st, project)
+    if !surface.is_null() {
+        next = with_field(next, "surface", surface)
+    }
+    if !agent.is_null() {
+        next = with_field(next, "agent", if agent.as_str() == .Some("default") { std.json.Value.Null } else { agent })
+    }
+    store_task_opening(st, project, next)?
+    describe_task_opening(st, project)
+}
+
+priv fn outward_chat_hook(hook: std.json.Value) -> std.json.Value {
+    if ouid.field_str(hook, "sandbox") == .Some("none") {
+        return with_field(hook, "sandbox", ouid.text("host"))
+    }
+    hook.clone()
+}
+
+priv fn require_chat_hook_type(segment: str) -> str fails { Refused } {
+    if !listed(CHAT_HOOK_TYPES, segment) {
+        fail refuse(400, "Invalid chat hook: $segment. Must be one of: ${std.text.join(CHAT_HOOK_TYPES.to_vec(), ", ")}")
+    }
+    segment.clone()
+}
+
+priv fn put_chat_hook(st: ouid.State, req: ouid.Request) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let project = require_project(req)?
+    let hook_type = require_chat_hook_type(req.param("type"))?
+    let script = ouid.field(req.body, "script")
+    let message = ouid.field(req.body, "message")
+    let sandbox_value = ouid.field(req.body, "sandbox")
+    let to_default = sandbox_value.as_str() == .Some("default")
+    let sandbox: Option<str> = if to_default { .None } else { parse_sandbox(sandbox_value, "sandbox")? }
+    if !script.is_null() && !script.is_str() {
+        fail refuse(400, "script must be a string")
+    }
+    if !message.is_null() && !message.is_str() {
+        fail refuse(400, "message must be a string")
+    }
+    if !message.is_null() && hook_type == "done" {
+        fail refuse(400, "The done hook has no message: done closes the task's chats")
+    }
+    if script.is_null() && message.is_null() && sandbox.is_none() && !to_default {
+        fail refuse(400, "Give a script, a message, a sandbox, or any of them")
+    }
+    let opening = load_task_opening(st, project)
+    let stored = ouid.field(ouid.field(opening, "chatHooks"), hook_type)
+    let kept: Option<str> = if to_default { .None } else if sandbox is .Some(s) { .Some(s) } else { ouid.field_str(stored, "sandbox") }
+    let hook = std.json.object()
+    hook.push("script", if script.is_null() { ouid.field(stored, "script") } else { script })
+    hook.push("message", if message.is_null() { ouid.field(stored, "message") } else { message })
+    if kept is .Some(s) {
+        hook.push("sandbox", ouid.text(s))
+    }
+    let saved = hook.finish()
+    store_task_opening(st, project, with_chat_hook(opening, hook_type, saved))?
+    outward_chat_hook(saved)
+}
+
+// ── Worktrees ────────────────────────────────────────────────────
+
+priv fn load_worktree(st: ouid.State, project: str) -> (str, Option<str>) needs { ouid.Os } {
+    let parsed = std.json.Value.parse(setting(st, "worktree:$project") ?? "") ?? std.json.Value.Null
+    let mode = ouid.field_str(parsed, "mode") ?? ""
+    let base = ouid.field_str(parsed, "base") ?? ""
+    (if mode == "clean-checkout" { mode } else { "quick-start" }, if base.is_empty() { .None } else { .Some(base) })
+}
+
+priv fn describe_worktree(settings: (str, Option<str>)) -> std.json.Value {
+    let (mode, base) = settings
+    let o = std.json.object()
+    o.push("mode", ouid.text(mode))
+    o.push("branchFrom", if base is .Some(b) { ouid.text(b) } else { std.json.Value.Null })
+    o.finish()
+}
+
+priv fn put_worktree(st: ouid.State, req: ouid.Request) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let project = require_project(req)?
+    let mode = ouid.field(req.body, "mode")
+    let branch_from = ouid.field(req.body, "branchFrom")
+    if !mode.is_null() && mode.as_str() != .Some("quick-start") && mode.as_str() != .Some("clean-checkout") {
+        fail refuse(400, "Invalid mode: ${word_of(mode)}. Must be one of: quick-start, clean-checkout")
+    }
+    let given_branch = req.body.get_view("branchFrom").is_some()
+    if !branch_from.is_null() && !branch_from.is_str() {
+        fail refuse(400, "branchFrom must be a string or null")
+    }
+    let base = branch_from.as_str() ?? ""
+    if !base.is_empty() && !is_branch(project, base) {
+        fail refuse(400, "$base isn't a branch in this repository")
+    }
+    let (old_mode, old_base) = load_worktree(st, project)
+    let next_mode = mode.as_str() ?? old_mode
+    let next_base: Option<str> = if given_branch { if base.is_empty() { .None } else { .Some(base) } } else { old_base }
+    let o = std.json.object()
+    o.push("mode", ouid.text(next_mode))
+    if next_base is .Some(b) {
+        o.push("base", ouid.text(b))
+    }
+    ouid.db.settings.set(st.db, "worktree:$project", o.finish().encode())?
+    describe_worktree((next_mode, next_base))
+}
+
+/// A local branch, or a remote's.
+priv fn is_branch(project: str, name: str) -> bool needs { ouid.Os } {
+    let r = ouid.run(["git", "rev-parse", "--verify", "--quiet", "--symbolic-full-name", name.clone()], project, .None, "") ?? ouid.RunResult { code: -1, stdout: "", stderr: "" }
+    let full: str = r.stdout.trim().clone()
+    if r.code != 0 { return false }
+    if full.starts_with("refs/heads/") { return full.len() > 11 }
+    if full.starts_with("refs/remotes/") {
+        let rest: str = full[13..].clone()
+        let slash = rest.find("/") ?? rest.len()
+        return slash + 1 < rest.len()
+    }
+    false
+}
+
+// ── Lenses ───────────────────────────────────────────────────────
+
+priv fn lens_json(id: str, name: str, instruction: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", ouid.text(id))
+    o.push("name", ouid.text(name))
+    o.push("instruction", ouid.text(instruction))
+    o.finish()
+}
+
+/// A lens stored without an id gets one, written back so the id keys something.
+priv fn list_lenses(st: ouid.State, project: str) -> Vec<std.json.Value> needs { ouid.Os } fails { ouid.db.DbError, std.os.Errno } {
+    let parsed = std.json.Value.parse(setting(st, "lens:list:$project") ?? "") ?? std.json.Value.Null
+    let lenses: Vec<std.json.Value> = []
+    let minted = false
+    for i in 0..parsed.len() {
+        let entry = ouid.arg(parsed, i)
+        let .Some(name) = ouid.field_str(entry, "name") else { continue }
+        let .Some(instruction) = ouid.field_str(entry, "instruction") else { continue }
+        let id = ouid.field_str(entry, "id") ?? ""
+        let fresh = if is_uuid(id) { id } else {
+            minted = true
+            std.Uuid.v4()?.text()
+        }
+        lenses.push(lens_json(fresh, name, instruction))
+    }
+    if minted {
+        write_lenses(st, project, lenses)?
+    }
+    lenses
+}
+
+priv fn is_uuid(s: str) -> bool {
+    if s.len() != 36 { return false }
+    for i in 0..36 {
+        let c = std.text.ascii_lower(s.byte(i))
+        let dash = i == 8 || i == 13 || i == 18 || i == 23
+        if dash != (c == '-') { return false }
+        if !dash && !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) { return false }
+    }
+    true
+}
+
+priv fn write_lenses(st: ouid.State, project: str, lenses: Vec<std.json.Value>) needs { ouid.Os } fails { ouid.db.DbError } {
+    ouid.db.settings.set(st.db, "lens:list:$project", ouid.list(lenses.clone()).encode())?
+}
+
+priv fn find_lens(lenses: Vec<std.json.Value>, segment: str) -> u64 fails { Refused } {
+    let wanted = percent_decoded(segment)
+    for i in 0..lenses.len() {
+        if ouid.field_str(lenses[i], "id") == .Some(wanted.clone()) { return i }
+    }
+    for i in 0..lenses.len() {
+        if ouid.field_str(lenses[i], "name") == .Some(wanted.clone()) { return i }
+    }
+    fail refuse(404, "No lens $wanted")
+}
+
+priv fn lens_input(body: std.json.Value, name: str, instruction: str) -> (str, str) fails { Refused } {
+    (lens_text(body, "name", name)?, lens_text(body, "instruction", instruction)?)
+}
+
+priv fn lens_text(body: std.json.Value, key: str, current: str) -> str fails { Refused } {
+    let given = ouid.field(body, key)
+    let value: str = if given.is_null() { current.clone() } else { given.as_str() ?? "" }
+    let trimmed: str = value.trim().clone()
+    if trimmed.is_empty() {
+        fail refuse(400, "Missing $key")
+    }
+    trimmed
+}
+
+priv fn refuse_lens_name_taken(lenses: Vec<std.json.Value>, name: str, except_id: str) fails { Refused } {
+    for lens in lenses {
+        if ouid.field_str(lens, "name") == .Some(name.clone()) && ouid.field_str(lens, "id") != .Some(except_id.clone()) {
+            fail refuse(409, "A lens called \"$name\" already exists")
+        }
+    }
+}
+
+/// A path segment as the client percent-encoded it.
+pub fn percent_decoded(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == '%' && i + 2 < s.len() + 0 && hex_digit(s.byte(i + 1)) < 16 && hex_digit(s.byte(i + 2)) < 16 {
+            out.push_byte(hex_digit(s.byte(i + 1)) * 16 + hex_digit(s.byte(i + 2)))
+            i += 3
+        } else {
+            out.push_byte(c)
+            i += 1
+        }
+    }
+    out.to_str() ?? s.clone()
+}
+
+priv fn hex_digit(c: u8) -> u8 {
+    if c >= '0' && c <= '9' { return c - '0' }
+    let l = std.text.ascii_lower(c)
+    if l >= 'a' && l <= 'f' { return l - 'a' + 10 }
+    16
+}
+
+// ── Chat ─────────────────────────────────────────────────────────
+
+priv const WAKE_EVENTS: [str; 4] = ["turnEnded", "asked", "taskMoved", "hookFailed"]
+
+priv fn home_agent(st: ouid.State) -> str needs { ouid.Os } {
+    let stored = setting(st, "homeChat:agent") ?? ""
+    if listed(CHAT_AGENT_IDS, stored) { stored } else { "claude" }
+}
+
+priv fn home_sandbox(st: ouid.State) -> str needs { ouid.Os } {
+    let stored = setting(st, "homeChat:sandbox") ?? ""
+    if ouid.db.hooks.is_sandbox_provider_id(stored) { stored } else { "none" }
+}
+
+priv fn home_wake(st: ouid.State) -> std.json.Value needs { ouid.Os } {
+    let parsed = std.json.Value.parse(setting(st, "homeChat:wake") ?? "") ?? std.json.Value.Null
+    let o = std.json.object()
+    for e in WAKE_EVENTS {
+        o.push(e, ouid.flag(ouid.field_bool(parsed, e) ?? true))
+    }
+    o.finish()
+}
+
+priv fn home_instructions(st: ouid.State) -> str needs { ouid.Os } {
+    setting(st, "homeChat:userInstructions") ?? DEFAULT_HOME_CHAT_INSTRUCTIONS
+}
+
+/// The pins as stored, those of conversations that still exist.
+priv fn pinned(st: ouid.State) -> Vec<str> needs { ouid.Os } {
+    let parsed = std.json.Value.parse(setting(st, "homeChat:pinned") ?? "") ?? std.json.Value.Null
+    let ids: Vec<str> = []
+    for i in 0..parsed.len() {
+        if ouid.arg_str(parsed, i) is .Some(id) && pinnable(st, id) {
+            ids.push(id)
+        }
+    }
+    ids
+}
+
+priv fn pinnable(st: ouid.State, id: str) -> bool needs { ouid.Os } {
+    if id.starts_with("home-") { return true }
+    let row = st.db.get("SELECT role, trashed_at FROM chat_sessions WHERE id = ?", [.Text(id.clone())]) ?? .None
+    row is .Some(r) && r.text("role") == .Some("project") && r.text("trashed_at").is_none()
+}
+
+priv fn describe_chat_settings(st: ouid.State) -> std.json.Value needs { ouid.Os } {
+    let sandbox = home_sandbox(st)
+    let o = std.json.object()
+    o.push("enabled", ouid.flag(setting(st, "chat:enabled") == .Some("1")))
+    o.push("agent", ouid.text(home_agent(st)))
+    o.push("sandbox", ouid.text(if sandbox == "none" { "host" } else { sandbox }))
+    o.push("instructions", ouid.text(home_instructions(st)))
+    o.push("wake", home_wake(st))
+    o.push("launcher", if custom_command(st, home_chat_dir(st)) is .Some(c) { ouid.text(c) } else { std.json.Value.Null })
+    o.push("taskAgent", ouid.text(task_agent(st)))
+    o.push("pinned", ouid.texts(pinned(st)))
+    o.finish()
+}
+
+priv fn put_chat_settings(mut st: ouid.State, req: ouid.Request, caller: Caller) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let b = req.body
+    let enabled = ouid.field(b, "enabled")
+    let agent = ouid.field(b, "agent")
+    let task_agent_value = ouid.field(b, "taskAgent")
+    let instructions = ouid.field(b, "instructions")
+    let wake = ouid.field(b, "wake")
+    let launcher = ouid.field(b, "launcher")
+    let sandbox = parse_sandbox(ouid.field(b, "sandbox"), "sandbox")?
+    if sandbox.is_some() || !launcher.is_null() {
+        host_only(caller)?
+    }
+    if !launcher.is_null() && !launcher.is_str() {
+        fail refuse(400, "launcher must be a string")
+    }
+    if !enabled.is_null() && !enabled.is_bool() {
+        fail refuse(400, "enabled must be a boolean")
+    }
+    if !agent.is_null() && !listed(CHAT_AGENT_IDS, agent.as_str() ?? "") {
+        fail refuse(400, "Invalid agent: ${word_of(agent)}. Must be one of: ${std.text.join(CHAT_AGENT_IDS.to_vec(), ", ")}")
+    }
+    if !task_agent_value.is_null() && !listed(CHAT_AGENT_IDS, task_agent_value.as_str() ?? "") {
+        fail refuse(400, "Invalid taskAgent: ${word_of(task_agent_value)}. Must be one of: ${std.text.join(CHAT_AGENT_IDS.to_vec(), ", ")}")
+    }
+    if !instructions.is_null() && !instructions.is_str() {
+        fail refuse(400, "instructions must be a string")
+    }
+    if !wake.is_null() {
+        let ok = wake.is_object()
+        if wake is .Object { keys, values } {
+            for i in 0..keys.len() {
+                if !listed(WAKE_EVENTS, keys[i]) || !values[i].is_bool() { ok = false }
+            }
+        }
+        if !ok {
+            fail refuse(400, "wake must map events (${std.text.join(WAKE_EVENTS.to_vec(), ", ")}) to true or false")
+        }
+    }
+    let pins = ouid.field(b, "pinned")
+    if !pins.is_null() {
+        if !pins.is_array() {
+            fail refuse(400, "pinned must be an array of chat ids")
+        }
+        for i in 0..pins.len() {
+            let .Some(id) = ouid.arg_str(pins, i) else { fail refuse(400, "pinned must be an array of chat ids") }
+            if !pinnable(st, id) {
+                fail refuse(400, "Not a chat that can be pinned: $id")
+            }
+        }
+    }
+    if launcher.as_str() is .Some(l) {
+        set_custom_command(st, home_chat_dir(st), l)?
+    }
+    if enabled.as_bool() is .Some(on) {
+        ouid.db.settings.set(st.db, "chat:enabled", if on { "1" } else { "" })?
+    }
+    if task_agent_value.as_str() is .Some(a) {
+        ouid.db.settings.set(st.db, "chat:taskAgent", a)?
+    }
+    if agent.as_str() is .Some(a) {
+        ouid.db.settings.set(st.db, "homeChat:agent", a)?
+    }
+    if sandbox is .Some(s) {
+        ouid.db.settings.set(st.db, "homeChat:sandbox", s)?
+    }
+    if instructions.as_str() is .Some(text) {
+        ouid.db.settings.set(st.db, "homeChat:userInstructions", text.trim().clone())?
+    }
+    if wake is .Object { keys, values } {
+        let merged = home_wake(st)
+        for i in 0..keys.len() {
+            merged = with_field(merged, keys[i], values[i].clone())
+        }
+        ouid.db.settings.set(st.db, "homeChat:wake", merged.encode())?
+    }
+    if !pins.is_null() {
+        ouid.db.settings.set(st.db, "homeChat:pinned", pins.encode())?
+    }
+    describe_chat_settings(st)
+}
+
+// ── Themes ───────────────────────────────────────────────────────
+
+priv fn custom_themes(st: ouid.State) -> Vec<std.json.Value> needs { ouid.Os } {
+    let parsed = std.json.Value.parse(setting(st, "ui:customThemes") ?? "") ?? std.json.Value.Null
+    let out: Vec<std.json.Value> = []
+    for i in 0..parsed.len() {
+        if valid_theme(ouid.arg(parsed, i)) is .Some(t) {
+            out.push(t)
+        }
+    }
+    out
+}
+
+priv fn presets() -> std.json.Value {
+    std.json.Value.parse(PRESET_THEMES_JSON) ?? ouid.list([])
+}
+
+/// An untrusted theme, as `parseCustomTheme` in `src/theme/themes.ts` checks it: token names are
+/// CSS custom properties and values cannot escape a declaration.
+priv fn valid_theme(v: std.json.Value) -> Option<std.json.Value> {
+    let id = ouid.field_str(v, "id") ?? ""
+    let name = ouid.field_str(v, "name") ?? ""
+    let base = ouid.field_str(v, "base") ?? ""
+    if id.is_empty() || id.len() > 64 || name.is_empty() || name.len() > 64 || (base != "dark" && base != "light") {
+        return .None
+    }
+    let tokens = ouid.field(v, "tokens")
+    let .Object { keys, values } = tokens else { return .None }
+    let checked = std.json.object()
+    for i in 0..keys.len() {
+        let .Some(value) = values[i].as_str() else { return .None }
+        if !token_name(keys[i]) || !token_value(value) { return .None }
+        checked.push(keys[i], ouid.text(value))
+    }
+    let o = std.json.object()
+    o.push("id", ouid.text(id))
+    o.push("name", ouid.text(name))
+    o.push("base", ouid.text(base))
+    o.push("tokens", checked.finish())
+    .Some(o.finish())
+}
+
+priv fn token_name(key: str) -> bool {
+    if key.len() < 3 || !key.starts_with("--") { return false }
+    for i in 2..key.len() {
+        let c = key.byte(i)
+        if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') { return false }
+    }
+    true
+}
+
+priv fn token_value(value: str) -> bool {
+    if value.is_empty() { return false }
+    for i in 0..value.len() {
+        let c = value.byte(i)
+        if c == ';' || c == '{' || c == '}' || c == '<' || c == '>' { return false }
+    }
+    true
+}
+
+priv fn themes_http(st: ouid.State, req: ouid.Request, key: str) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    if key == "GET themes" {
+        let stored = setting(st, "ui:theme") ?? ""
+        let o = std.json.object()
+        o.push("preference", ouid.text(if theme_preference(stored) { stored } else { "system" }))
+        o.push("presets", presets())
+        o.push("customThemes", ouid.list(custom_themes(st)))
+        return o.finish()
+    }
+    if key == "PUT themes/preference" {
+        let preference = ouid.field_str(req.body, "preference") ?? ""
+        if !theme_preference(preference) {
+            fail refuse(400, "Invalid preference: must be system, light, dark, or custom:<id>")
+        }
+        if preference.starts_with("custom:") {
+            let id: str = preference[7..].clone()
+            if !theme_known(st, id) {
+                fail refuse(404, "No theme with id '$id'")
+            }
+        }
+        ouid.db.settings.set(st.db, "ui:theme", preference)?
+        let o = std.json.object()
+        o.push("success", ouid.flag(true))
+        o.push("preference", ouid.text(preference))
+        return o.finish()
+    }
+    if key == "PUT themes/custom/:id" {
+        let id = percent_decoded(req.param("id"))
+        let .Some(theme) = valid_theme(with_field(req.body, "id", ouid.text(id))) else {
+            fail refuse(400, "Invalid theme: needs \"name\", \"base\" (\"dark\" or \"light\"), and a \"tokens\" object of --token overrides")
+        }
+        let list: Vec<std.json.Value> = []
+        for t in custom_themes(st) {
+            if ouid.field_str(t, "id") != .Some(id.clone()) { list.push(t.clone()) }
+        }
+        list.push(theme.clone())
+        ouid.db.settings.set(st.db, "ui:customThemes", ouid.list(list).encode())?
+        let o = std.json.object()
+        o.push("success", ouid.flag(true))
+        o.push("theme", theme)
+        return o.finish()
+    }
+    if key == "DELETE themes/custom/:id" {
+        let id = percent_decoded(req.param("id"))
+        let all = custom_themes(st)
+        let kept: Vec<std.json.Value> = []
+        for t in all {
+            if ouid.field_str(t, "id") != .Some(id.clone()) { kept.push(t.clone()) }
+        }
+        if kept.len() == all.len() {
+            fail refuse(404, "No custom theme with id '$id'")
+        }
+        ouid.db.settings.set(st.db, "ui:customThemes", ouid.list(kept).encode())?
+        if setting(st, "ui:theme") == .Some("custom:$id") && !is_preset(id) {
+            ouid.db.settings.set(st.db, "ui:theme", "system")?
+        }
+        return success(true)
+    }
     fail refuse(404, "No route for ${req.method} ${req.path}")
+}
+
+priv fn theme_preference(v: str) -> bool {
+    v == "system" || v == "dark" || v == "light" || v.starts_with("custom:")
+}
+
+priv fn is_preset(id: str) -> bool {
+    let p = presets()
+    for i in 0..p.len() {
+        if ouid.field_str(ouid.arg(p, i), "id") == .Some(id.clone()) { return true }
+    }
+    false
+}
+
+priv fn theme_known(st: ouid.State, id: str) -> bool needs { ouid.Os } {
+    if is_preset(id) { return true }
+    for t in custom_themes(st) {
+        if ouid.field_str(t, "id") == .Some(id.clone()) { return true }
+    }
+    false
 }
