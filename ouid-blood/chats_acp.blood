@@ -176,8 +176,16 @@ pub fn acp_start(mut st: ouid.State, mut s: Session, command_line: str, env: Vec
     if refused is .Some(why) {
         return .Some(why)
     }
+    let wrapped = match wrap_in_sandbox(mut st, s, argv[0], argv[1..].to_vec()) {
+        .Ok(w) => w,
+        .Err(message) => return .Some(message),
+    }
+    let command: Vec<str> = [wrapped.file.clone()]
+    for a in wrapped.args { command.push(a.clone()) }
+    let full = env.clone()
+    for e in wrapped.env { full.push(e.clone()) }
     let spawned = try {
-        Option<u64>.Some(st.start_child("chats", key, argv, s.cwd, env)?)
+        Option<u64>.Some(st.start_child("chats", key, command, s.cwd, full)?)
     } catch {
         std.sys.IoError { .. } => Option<u64>.None,
     }

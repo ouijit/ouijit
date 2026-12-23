@@ -18,7 +18,11 @@ pub fn put(mut st: ouid.State, move s: Session) needs { ouid.Os } {
     if !st.chats.order.contains(id) {
         st.chats.order.push(id.clone())
     }
-    st.chats.sessions.insert(id, move s)
+    let free = !still_working(s.info) && s.status() != "starting"
+    st.chats.sessions.insert(id.clone(), move s)
+    if free && st.chats.restart_when_free.contains(id) {
+        st.after(0, "chats", "restart:$id")
+    }
     tell_follows(mut st)
     if st.chats.live_due {
         remember_live(mut st)
@@ -333,6 +337,33 @@ pub fn launch(mut st: ouid.State, mut s: Session, resume: Option<str>) needs { o
     }
     if failed is .Some(why) {
         launch_failed(mut st, mut s, why)
+    }
+}
+
+pub struct Wrapped {
+    pub file: str,
+    pub args: Vec<str>,
+    pub env: Vec<str>,
+}
+
+/// The agent's process as its chat's sandbox runs it; Chat reads every project and the worktrees
+/// to answer about them, and changes them only through tasks.
+pub fn wrap_in_sandbox(mut st: ouid.State, s: Session, file: str, args: Vec<str>) -> Result<Wrapped, str> needs { ouid.Os } {
+    if s.sandbox.is_null() {
+        return .Ok(Wrapped { file: file.clone(), args: args.clone(), env: [] })
+    }
+    let spec = ouid.hooks.SandboxSpec { provider: str_of(s.sandbox, "provider"), settings: str_of(s.sandbox, "settings") }
+    let read_paths: Vec<str> = []
+    if s.role() == "home" {
+        for p in try { ouid.db.projects.all(st.db)? } catch { ouid.db.DbError { .. } => [] } {
+            read_paths.push(p.path.clone())
+        }
+        read_paths.push(ouid.machines.worktrees_root(st))
+    }
+    let task: Option<u64> = match s.task_id { .Some(t) => .Some(t.to_u64()), .None => .None }
+    match ouid.hooks.sandbox_launch(mut st, spec, s.cwd, s.worktree_path ?? "", task, read_paths, file, args) {
+        .Ok(l) => .Ok(Wrapped { file: l.file.clone(), args: l.args.clone(), env: l.env.clone() }),
+        .Err(message) => .Err(message),
     }
 }
 
@@ -826,5 +857,5 @@ priv fn release_chat_profile(st: ouid.State, sandbox: std.json.Value) needs { ou
     for info in live_infos(st) {
         if str_of(ouid.field(info, "sandbox"), "settings") == dir { return }
     }
-    ouid.hooks.remove_untouched_project_profile(dir)
+    ouid.hooks.release_nono_profile(dir)
 }

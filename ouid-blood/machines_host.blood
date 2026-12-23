@@ -148,6 +148,12 @@ pub fn agent_socket_path(st: ouid.State) -> str {
     std.path.join(st.paths.ouid_dir, "agent.sock")
 }
 
+/// The link, once any connection has brought an agent; until then a session gets ouid's own.
+pub fn session_agent_socket(st: ouid.State) -> Option<str> needs { ouid.Os } {
+    let link = agent_socket_path(st)
+    if (std.sys.Fs.read_link(link) ?? "").len() > 0 { .Some(link) } else { .None }
+}
+
 pub fn register_agent_socket(mut st: ouid.State, socket: str) needs { ouid.Os } {
     st.machines.agent_sockets.retain { s => s != socket }
     st.machines.agent_sockets.push(socket.clone())

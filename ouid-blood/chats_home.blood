@@ -315,21 +315,48 @@ pub fn home_call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.
         return .Later
     }
     if channel == "homeChat:reconfigure" {
-        for info in live_infos(st) {
-            if str_of(info, "role") == "home" && !still_working(info) {
-                let other = str_of(info, "id")
-                stop_chat(mut st, other)
-                start_conversation(mut st, other, true, false, .Nobody)
-            }
-        }
-        let current = current_id(mut st)
-        if st.chats.sessions.get_view(current.clone()) is .Some(s) {
-            return .Done { value: s.snapshot() }
-        }
-        start_conversation(mut st, current, true, false, to)
+        reconfigure(mut st, to)
         return .Later
     }
     .Failed { message: "No handler for $channel" }
+}
+
+/// Agent, sandbox and instructions reach an agent only at launch, so each running conversation
+/// restarts: now if it is free, else once its work is over, since a restart ends what it left
+/// running. The current one starts if it is not running.
+pub fn reconfigure_home_chats(mut st: ouid.State) needs { ouid.Os } {
+    reconfigure(mut st, .Nobody)
+}
+
+/// `to` hears the current conversation's snapshot once it is running under the new settings.
+priv fn reconfigure(mut st: ouid.State, to: Answer) needs { ouid.Os } {
+    let current = current_id(mut st)
+    let answered = false
+    for info in live_infos(st) {
+        if str_of(info, "role") != "home" { continue }
+        let id = str_of(info, "id")
+        if still_working(info) {
+            if !st.chats.restart_when_free.contains(id) { st.chats.restart_when_free.push(id.clone()) }
+        } else {
+            restart_home_chat(mut st, id, if id == current { answered = true; to.clone() } else { .Nobody })
+        }
+    }
+    if answered { return }
+    if st.chats.sessions.get_view(current.clone()) is .Some(s) {
+        reply(mut st, to, s.snapshot())
+    } else {
+        start_conversation(mut st, current, true, false, to)
+    }
+}
+
+pub fn restart_home_chat(mut st: ouid.State, id: str, to: Answer) needs { ouid.Os } {
+    let rest: Vec<str> = []
+    for r in st.chats.restart_when_free {
+        if r != id { rest.push(r.clone()) }
+    }
+    st.chats.restart_when_free = rest
+    stop_chat(mut st, id)
+    start_conversation(mut st, id, true, false, to)
 }
 
 /// A conversation not running, started to take what it has been sent.

@@ -14,7 +14,14 @@ import { loadCassettes, replayingSpawn } from '../../src/chat/cassette';
 type Incoming =
   | { t: 'start'; chat: string; context: StartContext; env: Record<string, string> }
   | { t: 'call'; chat: string; id: number; method: string; args: unknown[] }
-  | { t: 'answer'; chat: string; ask: number; answer: ChatAnswer };
+  | { t: 'answer'; chat: string; ask: number; answer: ChatAnswer }
+  | { t: 'wrapped'; id: number; file: string; args: string[]; env: Record<string, string>; error?: string };
+
+interface Wrapped {
+  file: string;
+  args: string[];
+  env: Record<string, string>;
+}
 
 interface StartContext {
   cwd: string;
@@ -38,6 +45,17 @@ const driver: AgentDriver = claudeDriver({
 const sessions = new Map<string, DriverSession>();
 const asks = new Map<number, (answer: ChatAnswer) => void>();
 let nextAsk = 1;
+const wraps = new Map<number, { resolve: (wrapped: Wrapped) => void; reject: (error: Error) => void }>();
+let nextWrap = 1;
+
+/** ouid puts the process in the chat's sandbox, or hands it back unchanged on the host. */
+function wrap(chat: string, file: string, args: string[]): Promise<Wrapped> {
+  return new Promise((resolve, reject) => {
+    const id = nextWrap++;
+    wraps.set(id, { resolve, reject });
+    send({ t: 'wrap', chat, id, file, args });
+  });
+}
 
 function send(message: Record<string, unknown>): void {
   process.stdout.write(JSON.stringify(message) + '\n');
@@ -102,7 +120,8 @@ async function start(chat: string, context: StartContext, env: Record<string, st
           if (value === undefined) delete merged[key];
           else merged[key] = value;
         }
-        return run(spawn.command, spawn.args, spawn.cwd ?? context.cwd, merged);
+        const wrapped = await wrap(chat, spawn.command, spawn.args);
+        return run(wrapped.file, wrapped.args, spawn.cwd ?? context.cwd, { ...merged, ...wrapped.env });
       },
     });
     sessions.set(chat, session);
@@ -140,6 +159,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   else if (message.t === 'answer') {
     asks.get(message.ask)?.(message.answer);
     asks.delete(message.ask);
+  } else if (message.t === 'wrapped') {
+    const waiting = wraps.get(message.id);
+    wraps.delete(message.id);
+    if (message.error) waiting?.reject(new Error(message.error));
+    else waiting?.resolve(message);
   }
 });
 

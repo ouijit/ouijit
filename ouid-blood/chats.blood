@@ -39,6 +39,7 @@ pub struct State {
     pub cards_due: bool,
     pub home_current: str,
     pub helper: Helper,
+    pub restart_when_free: Vec<str>,
 }
 
 pub fn State.new() -> State {
@@ -56,6 +57,7 @@ pub fn State.new() -> State {
         cards_due: false,
         home_current: "",
         helper: Helper.new(),
+        restart_when_free: [],
     }
 }
 
@@ -212,6 +214,7 @@ priv fn as_session(info: std.json.Value) -> ouid.sessions.Session {
     ouid.sessions.Session {
         id: str_of(info, "id"),
         kind: "chat",
+        role: str_of(info, "role"),
         project_path: str_of(info, "projectPath"),
         worktree_path: str_of(info, "worktreePath"),
         task_id: ouid.field(info, "taskId").as_u64(),
@@ -604,6 +607,8 @@ pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
         poll_timed_out(mut st, key)
     } else if key.starts_with("open:") || key.starts_with("revive:") {
         opening_due(mut st, key)
+    } else if key.starts_with("restart:") {
+        restart_home_chat(mut st, key[8..].clone(), .Nobody)
     }
 }
 

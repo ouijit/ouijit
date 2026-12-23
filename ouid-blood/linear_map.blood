@@ -1,0 +1,266 @@
+namespace ouid.linear
+
+// Linear's answers mapped onto the shapes clients read, as `src/linear/api.ts` and `scope.ts`
+// map them.
+
+priv fn copy_text(mut o: std.json.ObjectBuilder, from: std.json.Value, key: str) {
+    o.push(key, ouid.text(ouid.field_str(from, key) ?? ""))
+}
+
+/// A connection's nodes, without the nulls GraphQL leaves for rows it could not resolve.
+pub fn nodes(connection: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    let raw = ouid.field(connection, "nodes")
+    for i in 0..raw.len() {
+        let n = ouid.arg(raw, i)
+        if n.is_object() { out.push(n) }
+    }
+    out
+}
+
+pub fn next_cursor(connection: std.json.Value) -> std.json.Value {
+    let page = ouid.field(connection, "pageInfo")
+    if ouid.field_bool(page, "hasNextPage") == .Some(true) && ouid.field_str(page, "endCursor") is .Some(c) {
+        return ouid.text(c)
+    }
+    std.json.Value.Null
+}
+
+pub fn map_user(raw: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    copy_text(mut o, raw, "id")
+    copy_text(mut o, raw, "name")
+    copy_text(mut o, raw, "displayName")
+    if ouid.field_str(raw, "avatarUrl") is .Some(a) && a.len() > 0 { o.push("avatarUrl", ouid.text(a)) }
+    o.finish()
+}
+
+pub fn map_state(raw: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    copy_text(mut o, raw, "id")
+    copy_text(mut o, raw, "name")
+    copy_text(mut o, raw, "type")
+    copy_text(mut o, raw, "color")
+    o.finish()
+}
+
+priv fn push_issue_fields(mut o: std.json.ObjectBuilder, raw: std.json.Value) {
+    for key in ["id", "identifier", "title", "url", "createdAt", "updatedAt"] {
+        copy_text(mut o, raw, key)
+    }
+    o.push("priority", ouid.field(raw, "priority"))
+    copy_text(mut o, raw, "priorityLabel")
+    o.push("state", map_state(ouid.field(raw, "state")))
+    let team = ouid.field(raw, "team")
+    let t = std.json.object()
+    copy_text(mut t, team, "id")
+    copy_text(mut t, team, "key")
+    copy_text(mut t, team, "name")
+    o.push("team", t.finish())
+    copy_text(mut o, raw, "branchName")
+    let assignee = ouid.field(raw, "assignee")
+    if assignee.is_object() { o.push("assignee", map_user(assignee)) }
+    let creator = ouid.field(raw, "creator")
+    if creator.is_object() { o.push("creator", map_user(creator)) }
+    let estimate = ouid.field(raw, "estimate")
+    if estimate.is_number() { o.push("estimate", estimate) }
+    let cycle = ouid.field(raw, "cycle")
+    if cycle.is_object() {
+        let c = std.json.object()
+        copy_text(mut c, cycle, "id")
+        c.push("number", ouid.field(cycle, "number"))
+        if ouid.field_str(cycle, "name") is .Some(n) && n.len() > 0 { c.push("name", ouid.text(n)) }
+        o.push("cycle", c.finish())
+    }
+}
+
+pub fn map_issue(raw: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    push_issue_fields(mut o, raw)
+    o.finish()
+}
+
+pub fn map_issues(connection: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for n in nodes(connection) {
+        out.push(map_issue(n))
+    }
+    out
+}
+
+priv fn map_comment(raw: std.json.Value) -> std.json.Value {
+    let user = ouid.field(raw, "user")
+    let o = std.json.object()
+    copy_text(mut o, raw, "id")
+    o.push("kind", ouid.text("comment"))
+    o.push("author", ouid.text(ouid.field_str(user, "displayName") ?? ouid.field_str(user, "name") ?? "Unknown"))
+    if ouid.field_str(user, "avatarUrl") is .Some(a) && a.len() > 0 { o.push("authorAvatarUrl", ouid.text(a)) }
+    copy_text(mut o, raw, "body")
+    copy_text(mut o, raw, "createdAt")
+    copy_text(mut o, raw, "url")
+    o.finish()
+}
+
+priv fn position_of(state: std.json.Value) -> f64 {
+    let p = ouid.field(state, "position")
+    p.as_f64() ?? 0.0
+}
+
+/// `LinearIssueDetail`: the row's fields, then its thread and its team's states in their order.
+pub fn map_issue_detail(issue: std.json.Value, viewer: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    push_issue_fields(mut o, issue)
+    o.push("description", ouid.text(ouid.field_str(issue, "description") ?? ""))
+    o.push("labels", ouid.list(nodes(ouid.field(issue, "labels"))))
+    let comments: Vec<std.json.Value> = []
+    for c in nodes(ouid.field(issue, "comments")) {
+        comments.push(map_comment(c))
+    }
+    o.push("comments", ouid.list(move comments))
+    let states = nodes(ouid.field(ouid.field(issue, "team"), "states"))
+    let ordered: Vec<std.json.Value> = []
+    for s in states {
+        let at = ordered.len()
+        for i in 0..ordered.len() {
+            if position_of(s) < position_of(ordered[i]) {
+                at = i
+                break
+            }
+        }
+        if at == ordered.len() { ordered.push(s.clone()) } else { let _ = try ordered.insert(at, s.clone()) }
+    }
+    let mapped: Vec<std.json.Value> = []
+    for s in ordered { mapped.push(map_state(s)) }
+    o.push("workflowStates", ouid.list(move mapped))
+    o.push("viewer", map_user(viewer))
+    o.finish()
+}
+
+pub fn map_viewer(data: std.json.Value) -> std.json.Value {
+    let viewer = ouid.field(data, "viewer")
+    let org = ouid.field(data, "organization")
+    let o = std.json.object()
+    copy_text(mut o, viewer, "id")
+    copy_text(mut o, viewer, "name")
+    copy_text(mut o, viewer, "displayName")
+    if ouid.field_str(viewer, "avatarUrl") is .Some(a) && a.len() > 0 { o.push("avatarUrl", ouid.text(a)) }
+    o.push("workspaceId", ouid.text(ouid.field_str(org, "id") ?? ""))
+    o.push("workspaceName", ouid.text(ouid.field_str(org, "name") ?? ""))
+    o.finish()
+}
+
+pub fn map_scope_options(data: std.json.Value) -> std.json.Value {
+    let teams: Vec<std.json.Value> = []
+    for t in nodes(ouid.field(data, "teams")) {
+        let o = std.json.object()
+        copy_text(mut o, t, "id")
+        copy_text(mut o, t, "key")
+        copy_text(mut o, t, "name")
+        o.push("triageEnabled", ouid.flag(ouid.field_bool(t, "triageEnabled") ?? false))
+        teams.push(o.finish())
+    }
+    let labels: Vec<std.json.Value> = []
+    for l in nodes(ouid.field(data, "issueLabels")) {
+        let o = std.json.object()
+        copy_text(mut o, l, "id")
+        copy_text(mut o, l, "name")
+        labels.push(o.finish())
+    }
+    let out = std.json.object()
+    out.push("teams", ouid.list(move teams))
+    out.push("repoLabels", ouid.list(move labels))
+    out.finish()
+}
+
+/// The issue without its thread; a null description reads as empty.
+pub fn map_issue_ref(issue: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    for key in ["id", "identifier", "title"] {
+        copy_text(mut o, issue, key)
+    }
+    o.push("description", ouid.text(ouid.field_str(issue, "description") ?? ""))
+    copy_text(mut o, issue, "url")
+    copy_text(mut o, issue, "branchName")
+    o.finish()
+}
+
+/// `labels` is an `IssueLabelCollectionFilter`, so membership is `some`; a bare `id` there reads
+/// like the same thing and is not.
+pub fn scope_filter(scope: std.json.Value) -> std.json.Value {
+    if ouid.field_str(scope, "kind") == .Some("repo-label") {
+        let eq = ouid.object1("eq", ouid.text(ouid.field_str(scope, "labelId") ?? ""))
+        return ouid.object1("labels", ouid.object1("some", ouid.object1("id", eq)))
+    }
+    let eq = ouid.object1("eq", ouid.text(ouid.field_str(scope, "teamId") ?? ""))
+    ouid.object1("team", ouid.object1("id", eq))
+}
+
+/// The four groups of the Issues list. An issue belongs to the first group holding it: GraphQL
+/// cannot say "not in a list not fetched yet", so the exclusion happens here.
+pub fn issue_groups(data: std.json.Value, cycle: Vec<std.json.Value>, cycle_next: std.json.Value, cycle_is_fallback: bool, triage_enabled: bool) -> std.json.Value {
+    let claimed: Vec<str> = []
+    let o = std.json.object()
+    let next = std.json.object()
+    for group in ["triage", "started", "assigned", "cycle"] {
+        let rows = if group == "cycle" { cycle.clone() } else { map_issues(ouid.field(data, group)) }
+        let kept: Vec<std.json.Value> = []
+        for r in rows {
+            let id = ouid.field_str(r, "id") ?? ""
+            if claimed.contains(id) { continue }
+            claimed.push(id)
+            kept.push(r.clone())
+        }
+        o.push(group, ouid.list(move kept))
+        next.push(group, if group == "cycle" { cycle_next.clone() } else { next_cursor(ouid.field(data, group)) })
+    }
+    o.push("next", next.finish())
+    o.push("cycleIsFallback", ouid.flag(cycle_is_fallback))
+    o.push("triageEnabled", ouid.flag(triage_enabled))
+    o.finish()
+}
+
+/// Triage is opt-in per team, and a team scope is one team.
+pub fn triage_enabled(teams: std.json.Value, scope: std.json.Value) -> bool {
+    let team_only = ouid.field_str(scope, "kind") == .Some("team")
+    let wanted = ouid.field_str(scope, "teamId") ?? ""
+    for i in 0..teams.len() {
+        let t = ouid.arg(teams, i)
+        if team_only && ouid.field_str(t, "id") != .Some(wanted.clone()) { continue }
+        if ouid.field_bool(t, "triageEnabled") == .Some(true) { return true }
+    }
+    false
+}
+
+pub fn match_repo_label(labels: std.json.Value, slug: Option<str>) -> Option<std.json.Value> {
+    let .Some(s) = slug else { return .None }
+    let wanted = s.lower()
+    for i in 0..labels.len() {
+        let l = ouid.arg(labels, i)
+        if (ouid.field_str(l, "name") ?? "").lower() == wanted { return .Some(l) }
+    }
+    .None
+}
+
+pub fn is_uuid(s: str) -> bool {
+    let b: Vec<u8> = std.bytes.of_str(s)
+    if b.len() != 36 { return false }
+    for i in 0..36 {
+        let c = b[i]
+        if i == 8 || i == 13 || i == 18 || i == 23 {
+            if c != 45 { return false }
+            continue
+        }
+        let hex = (c >= 48 && c <= 57) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70)
+        if !hex { return false }
+    }
+    true
+}
+
+/// The visible part of a key: Linear's prefix and the last four characters, never enough to use.
+pub fn mask(key: str) -> str {
+    let b: Vec<u8> = std.bytes.of_str(key)
+    let n = b.len()
+    let tail = std.text.from_utf8_lossy(b[(if n > 4 { n - 4 } else { 0 })..n])
+    if n <= 12 { return "••••$tail" }
+    "${std.text.from_utf8_lossy(b[0..8])}••••$tail"
+}

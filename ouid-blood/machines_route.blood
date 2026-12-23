@@ -319,7 +319,11 @@ priv fn machine_own(channel: str) -> bool {
 
 /// A push from another machine's ouid, passed on with its paths named as this one names them.
 pub fn on_push(mut st: ouid.State, host: str, channel: str, args: std.json.Value) needs { ouid.Os } {
-    if machine_own(channel) || channel == "linear:relay" || channel == "task:status" || channel == "chat:news" || channel.starts_with("orchestration:") {
+    if channel == "linear:relay" {
+        ouid.linear.relay_for(mut st, host, ouid.arg(args, 0))
+        return
+    }
+    if machine_own(channel) || channel == "task:status" || channel == "chat:news" || channel.starts_with("orchestration:") {
         return
     }
     let .Some(i) = find(st, host) else { return }

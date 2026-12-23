@@ -3,7 +3,7 @@ Package {
     version: "0.1.0"
     entry: "ouid.main"
     ffi: Ffi {
-        symbols: ["sqlite3_*", "strlen", "memcpy", "chmod", "getuid"]
-        macos: Link { libs: ["sqlite3"] }
+        symbols: ["sqlite3_*", "strlen", "memcpy", "chmod", "getuid", "CF*", "Sec*", "dlsym"]
+        macos: Link { libs: ["sqlite3"], frameworks: ["Security", "CoreFoundation"] }
     }
 }

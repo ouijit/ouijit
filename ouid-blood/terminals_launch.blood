@@ -1,0 +1,71 @@
+namespace ouid.terminals
+
+// Where a terminal runs and what its task's hooks are told; the sandbox itself is
+// `ouid.hooks.sandbox_launch`.
+
+/// A client's placement, as `resolveSandbox` takes it: a spec as given, else the place named or
+/// the project's default. Null is the host.
+pub fn placement_of(st: ouid.State, options: std.json.Value) -> std.json.Value needs { ouid.Os } {
+    let asked = ouid.field(options, "sandbox")
+    if asked is std.json.Value.Object { .. } {
+        return asked.clone()
+    }
+    let project = match ouid.field_str(options, "projectPath") {
+        .Some(p) if p.len() > 0 => p,
+        _ => ouid.field_str(options, "cwd") ?? "",
+    }
+    match ouid.hooks.resolve_sandbox(st, project, .Some(asked.as_str() ?? "none"), .None, "") {
+        .Some(spec) => spec.to_json(),
+        .None => std.json.Value.Null,
+    }
+}
+
+pub fn spec_of(sandbox: std.json.Value) -> Option<ouid.hooks.SandboxSpec> {
+    match (ouid.field_str(sandbox, "provider"), ouid.field_str(sandbox, "settings")) {
+        (.Some(provider), .Some(settings)) if provider != "none" => .Some(ouid.hooks.SandboxSpec { provider, settings }),
+        _ => .None,
+    }
+}
+
+pub fn provider_of(sandbox: std.json.Value) -> str {
+    let p = ouid.field_str(sandbox, "provider") ?? ""
+    if p == "none" { "" } else { p }
+}
+
+/// The variables a task's hook runs with, as `taskHookVars` in `src/utils/hookEnvVars.ts`.
+pub fn task_hook_vars(mut e: Env, project: str, worktree: str, row: ouid.db.tasks.TaskRow) {
+    e.set("OUIJIT_PROJECT_PATH", project)
+    e.set("OUIJIT_WORKTREE_PATH", worktree)
+    e.set("OUIJIT_TASK_BRANCH", row.branch ?? "")
+    e.set("OUIJIT_TASK_NAME", row.name)
+    e.set("OUIJIT_TASK_NUMBER", "${row.task_number}")
+    if row.prompt is .Some(prompt) && prompt.len() > 0 {
+        let description = hook_prompt(prompt)
+        e.set("OUIJIT_TASK_DESCRIPTION", description)
+        e.set("OUIJIT_TASK_PROMPT", description)
+    }
+}
+
+/// A description's `![](path)` attachments as quoted paths, as `descriptionToHookPrompt` writes them.
+priv fn hook_prompt(text: str) -> str {
+    let out: str = ""
+    let rest: str = text.clone()
+    loop {
+        let at = rest.find("![](") ?? std.u64.MAX
+        if at == std.u64.MAX {
+            break
+        }
+        let close = rest.find_from(")", at + 4) ?? std.u64.MAX
+        if close == std.u64.MAX || close == at + 4 {
+            out.push(rest[0..at + 4].clone())
+            rest = rest[at + 4..].clone()
+            continue
+        }
+        let path = rest[at + 4..close].clone().replace("%29", ")").replace("%28", "(").replace("%25", "%")
+        out.push(rest[0..at].clone())
+        out.push("\"${path.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        rest = rest[close + 1..].clone()
+    }
+    out.push(rest)
+    out
+}

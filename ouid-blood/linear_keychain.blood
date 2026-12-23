@@ -1,0 +1,132 @@
+namespace ouid.linear
+
+// The Linear key's Keychain item, as `src/linear/keychain.ts` keeps it: a generic password under
+// the service "Ouijit", read with the Keychain told never to ask, so a locked keychain or an item
+// another program made answers "unavailable" instead of putting up a dialog.
+
+// CoreFoundation objects cross as u64 for the reason SQLite handles do in `db.blood`: a NULL
+// pointer argument traps before the call. Security's `kSec…` keys are data symbols, which no
+// extern binds, so their addresses come from `dlsym` and their values are copied out. The
+// externs are on `ouid.Posix`, being in the `Os` bundle every caller already holds.
+
+priv const SERVICE: str = "Ouijit"
+priv const UTF8: u32 = 134217984
+priv const RTLD_DEFAULT: u64 = 18446744073709551614
+priv const NOT_FOUND: i32 = -25300
+priv const DUPLICATE: i32 = -25299
+
+/// What `KeychainUnavailable` covers in TS: the item exists but reading it would have to ask.
+priv fn unavailable() -> Vec<i32> {
+    [-25308, -25291, -25294, -25293]
+}
+
+pub enum KeychainRead {
+    Found(str),
+    Missing,
+    Unavailable,
+}
+
+priv fn c_text(s: str) -> Vec<u8> {
+    let b: Vec<u8> = std.bytes.of_str(s)
+    b.push(0)
+    b
+}
+
+priv fn symbol_value(name: str) -> u64 needs { ouid.Posix } {
+    let at = ouid.Posix.dlsym(RTLD_DEFAULT, c_text(name))
+    if at == 0 { return 0 }
+    let raw: Vec<u8> = [0, 0, 0, 0, 0, 0, 0, 0]
+    ouid.Posix.copy_out(mut raw, at, 8)
+    let v: u64 = 0
+    for i in 0..8 {
+        v = v | (raw[i].to_u64() << (i * 8))
+    }
+    v
+}
+
+priv fn symbol_address(name: str) -> u64 needs { ouid.Posix } {
+    ouid.Posix.dlsym(RTLD_DEFAULT, c_text(name))
+}
+
+priv fn dictionary(keys: Vec<u64>, values: Vec<u64>) -> u64 needs { ouid.Posix } {
+    ouid.Posix.cf_dictionary(0, keys, values, keys.len().to_i64(), symbol_address("kCFTypeDictionaryKeyCallBacks"), symbol_address("kCFTypeDictionaryValueCallBacks"))
+}
+
+/// The query naming one item, plus `extra` pairs; released by the caller along with `made`.
+priv fn query(account: str, extra_keys: Vec<u64>, extra_values: Vec<u64>, mut made: Vec<u64>) -> u64 needs { ouid.Posix } {
+    ouid.Posix.sec_allow_interaction(0)
+    let service = ouid.Posix.cf_string(0, c_text(SERVICE), UTF8)
+    let name = ouid.Posix.cf_string(0, c_text(account), UTF8)
+    made.push(service)
+    made.push(name)
+    let keys: Vec<u64> = [symbol_value("kSecClass"), symbol_value("kSecAttrService"), symbol_value("kSecAttrAccount"), symbol_value("kSecUseAuthenticationUI")]
+    let values: Vec<u64> = [symbol_value("kSecClassGenericPassword"), service, name, symbol_value("kSecUseAuthenticationUIFail")]
+    for i in 0..extra_keys.len() {
+        keys.push(extra_keys[i])
+        values.push(extra_values[i])
+    }
+    let q = dictionary(keys, values)
+    made.push(q)
+    q
+}
+
+priv fn release_all(made: Vec<u64>) needs { ouid.Posix } {
+    for r in made {
+        if r != 0 { ouid.Posix.cf_release(r) }
+    }
+}
+
+priv fn available(status: i32) -> bool {
+    !unavailable().contains(status)
+}
+
+pub fn keychain_read(account: str) -> KeychainRead needs { ouid.Posix } {
+    let made: Vec<u64> = []
+    let q = query(account, [symbol_value("kSecReturnData"), symbol_value("kSecMatchLimit")], [symbol_value("kCFBooleanTrue"), symbol_value("kSecMatchLimitOne")], mut made)
+    let out: [u64; 1] = [0]
+    let status = ouid.Posix.sec_item_copy(q, mut out)
+    release_all(made)
+    if status == NOT_FOUND { return .Missing }
+    if status != 0 {
+        return if available(status) { .Missing } else { .Unavailable }
+    }
+    let data = out[0]
+    let n = ouid.Posix.cf_data_length(data).to_u64()
+    let buf: Vec<u8> = Vec.with_capacity(n)
+    for _ in 0..n {
+        buf.push(0)
+    }
+    if n > 0 {
+        ouid.Posix.copy_out(mut buf, ouid.Posix.cf_data_bytes(data), n)
+    }
+    ouid.Posix.cf_release(data)
+    .Found(std.text.from_utf8_lossy(buf))
+}
+
+/// Keeps `secret`, or removes the item for an empty one. Answers the failure as TS words it.
+pub fn keychain_write(account: str, secret: str) -> Option<str> needs { ouid.Posix } {
+    let made: Vec<u64> = []
+    let status: i32 = 0
+    if secret.len() == 0 {
+        let q = query(account, [], [], mut made)
+        status = ouid.Posix.sec_item_delete(q)
+        if status == NOT_FOUND { status = 0 }
+    } else {
+        let bytes: Vec<u8> = std.bytes.of_str(secret)
+        let data = ouid.Posix.cf_data(0, bytes, bytes.len().to_i64())
+        made.push(data)
+        let value_key = symbol_value("kSecValueData")
+        let q = query(account, [value_key], [data], mut made)
+        status = ouid.Posix.sec_item_add(q, 0)
+        if status == DUPLICATE {
+            let changes = dictionary([value_key], [data])
+            made.push(changes)
+            let plain = query(account, [], [], mut made)
+            status = ouid.Posix.sec_item_update(plain, changes)
+        }
+    }
+    release_all(made)
+    if status == 0 { return .None }
+    if !available(status) { return .Some("The keychain is locked. Unlock it and try again.") }
+    .Some("Keychain call failed (OSStatus $status)")
+}

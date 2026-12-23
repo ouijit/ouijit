@@ -1,0 +1,363 @@
+namespace ouid.hooks
+
+// nono as a sandbox backend, and the git grants every sandbox gets, as `src/sandbox/nono/` and
+// `src/sandbox/gitDir.ts`. nono reads its profiles from its own config folder, so what Ouijit
+// writes there has to match what nono resolves.
+
+priv const OUIJIT_PROFILE_NAME: str = "ouijit"
+
+/// The agent packs Ouijit's profile extends; each has to be installed, with its lockfile entry,
+/// before nono will resolve the profile.
+priv const PROFILE_PACKAGES: [str; 4] = ["nolabs-ai/claude", "nolabs-ai/codex", "nolabs-ai/opencode", "nolabs-ai/pi"]
+
+/// `UNION_PROFILE` in `src/sandbox/nono/profile.ts`, as `JSON.stringify(_, null, 2)` writes it;
+/// change the two together.
+priv const UNION_PROFILE: str = "{
+  \"meta\": {
+    \"name\": \"ouijit\",
+    \"description\": \"Ouijit task sandbox: unions nono per-agent profiles (claude, codex, opencode, pi) so any supported agent authenticates and runs in place on a task worktree. Ouijit layers the worktree and git grants on top at spawn time.\"
+  },
+  \"extends\": [
+    \"default\",
+    \"nolabs-ai/claude\",
+    \"nolabs-ai/codex\",
+    \"nolabs-ai/opencode\",
+    \"nolabs-ai/pi\"
+  ],
+  \"workdir\": {
+    \"access\": \"readwrite\"
+  },
+  \"open_urls\": {
+    \"allow_origins\": [
+      \"https://claude.ai\",
+      \"https://claude.com\",
+      \"https://api.anthropic.com\",
+      \"https://platform.claude.com\",
+      \"https://auth.openai.com\",
+      \"https://github.com\"
+    ],
+    \"allow_localhost\": true
+  }
+}
+"
+
+/// What a sandbox may do to the project's repository: read all of it, and write only what its
+/// own commits touch.
+pub struct GitGrants {
+    pub git_dir: str,
+    pub writable_dirs: Vec<str>,
+    pub writable_files: Vec<str>,
+}
+
+/// Taken from the project's path, never a worktree's: the sandbox can rewrite a worktree's `.git`
+/// file to name any repository it wants granted. A task's sandbox writes git objects, its own
+/// worktree's entry and its own branch; git tries `packed-refs.lock` on every commit, and that
+/// lock alone changes nothing.
+pub fn git_grants(st: ouid.State, project: str, task_id: Option<u64>) -> Option<GitGrants> needs { ouid.Os } {
+    let .Some(git_dir) = main_git_dir(project) else { return .None }
+    let grants = GitGrants { git_dir: git_dir.clone(), writable_dirs: [std.path.join(git_dir, "objects")], writable_files: [] }
+    let .Some(n) = task_id else { return .Some(grants) }
+    let task = try { ouid.db.tasks.by_number(st.db, project, n.to_i64())? } catch { ouid.db.DbError { .. } => .None }
+    let .Some(t) = task else { return .Some(grants) }
+    let (.Some(worktree), .Some(branch)) = (t.worktree_path.clone(), t.branch.clone()) else { return .Some(grants) }
+    let .Some(admin) = worktree_admin_dir(git_dir, worktree) else { return .Some(grants) }
+    grants.writable_dirs.push(admin)
+    let r = std.path.join(std.path.join(git_dir, "refs/heads"), branch)
+    grants.writable_files.push(r.clone())
+    grants.writable_files.push("$r.lock")
+    grants.writable_files.push(std.path.join(std.path.join(git_dir, "logs/refs/heads"), branch))
+    grants.writable_files.push(std.path.join(git_dir, "packed-refs.lock"))
+    .Some(grants)
+}
+
+pub fn git_grant_env(g: GitGrants) -> Vec<str> {
+    [
+        "OUIJIT_SANDBOX_GIT_DIR=${g.git_dir}",
+        "OUIJIT_SANDBOX_GIT_WRITABLE_DIRS=${std.text.join(g.writable_dirs, ":")}",
+        "OUIJIT_SANDBOX_GIT_WRITABLE_FILES=${std.text.join(g.writable_files, ":")}",
+    ]
+}
+
+priv fn main_git_dir(project: str) -> Option<str> needs { ouid.Os } {
+    let dot_git = std.path.join(project, ".git")
+    let kind = try { Option<std.sys.FileKind>.Some(std.sys.Fs.stat(dot_git)?.kind) } catch { std.sys.IoError { .. } => Option<std.sys.FileKind>.None }
+    match kind {
+        .None => .None,
+        .Some(.Dir) => .Some(dot_git),
+        .Some(_) => ouid.tasks.git_line(project, ["rev-parse", "--path-format=absolute", "--git-common-dir"]),
+    }
+}
+
+/// The entry under `<common>/worktrees` whose `gitdir` points back at this worktree; git names it
+/// after the worktree's folder unless that name was taken.
+priv fn worktree_admin_dir(common: str, worktree: str) -> Option<str> needs { ouid.Os } {
+    let root = std.path.join(common, "worktrees")
+    let real = std.sys.Fs.resolve(worktree) ?? worktree.clone()
+    let named = std.path.file_name(real) ?? ""
+    if points_here(root, named, real) {
+        return .Some(std.path.join(root, named))
+    }
+    let found: Vec<str> = []
+    for e in std.sys.Fs.list(root) ?? [] {
+        if points_here(root, e.name, real) {
+            found.push(std.path.join(root, e.name))
+        }
+    }
+    if found.len() == 1 { .Some(found[0].clone()) } else { .None }
+}
+
+priv fn points_here(root: str, id: str, real: str) -> bool needs { ouid.Os } {
+    if id.is_empty() {
+        return false
+    }
+    let entry = std.path.join(root, id)
+    let text = std.sys.Fs.read_text(std.path.join(entry, "gitdir")) ?? ""
+    let line: str = text.trim().clone()
+    if line.is_empty() {
+        return false
+    }
+    let target = std.path.normalize(if line.starts_with("/") { line } else { std.path.join(entry, line) })
+    if (std.path.file_name(target) ?? "") != ".git" {
+        return false
+    }
+    let dir = std.path.parent(target) ?? ""
+    (std.sys.Fs.resolve(dir) ?? dir) == real
+}
+
+/// The file an install leaves beside ouid when it found no nono it could verify, saying why.
+/// Installing one later removes it while ouid runs, so it is read each time.
+priv fn sandbox_unavailable_reason() -> Option<str> needs { ouid.Os } {
+    let exe = std.os.self_path() ?? ""
+    let marker = std.path.join(std.path.parent(exe) ?? ".", "no-sandbox")
+    let reason: str = (std.sys.Fs.read_text(marker) ?? "").trim().clone()
+    if reason.is_empty() { .None } else { .Some(reason) }
+}
+
+/// nono's status as Settings shows it: why it cannot run here, or Ready.
+pub fn nono_status(st: ouid.State) -> std.json.Value needs { ouid.Os } {
+    let o = std.json.object()
+    o.push("providerId", ouid.text("nono"))
+    let why: Option<str> = if sandbox_unavailable_reason() is .Some(r) {
+        .Some(r)
+    } else if nono_path(st).is_none() {
+        .Some("Not installed")
+    } else {
+        .None
+    }
+    o.push("available", ouid.flag(why.is_none()))
+    o.push("detail", ouid.text(why ?? "Ready"))
+    o.finish()
+}
+
+/// `nono run` around a host launch under the project's profile, with the per-task grants layered
+/// on as flags. `run` keeps nono's supervisor, which shows its prompts; `--startup-timeout 0`
+/// stops its alt-screen watchdog from killing a plain shell.
+pub fn nono_launch(mut st: ouid.State, spec: SandboxSpec, project: str, cwd: str, worktree: str, task_id: Option<u64>, read_paths: Vec<str>, file: str, args: Vec<str>) -> SandboxLaunch needs { ouid.Os } fails { Refused } {
+    if sandbox_unavailable_reason() is .Some(r) {
+        fail refuse(409, "nono is unavailable: $r")
+    }
+    let .Some(nono) = nono_path(st) else { fail refuse(409, "nono is not installed. Install it, then reopen the terminal.") }
+    ensure_union_profile(mut st, nono)?
+    let cache = sandbox_cache_dir(st, project)
+    let git = git_grants(st, project, task_id)
+    let profile = ouid.field_str(nono_profile(st, spec.settings), "path") ?? ""
+    let wrapped: Vec<str> = ["run", "--profile", profile, "--startup-timeout", "0", "--allow-cwd"]
+    if worktree.is_empty() && git is .Some(g) {
+        let checkout = std.path.parent(g.git_dir) ?? ""
+        if std.sys.Fs.exists(std.path.join(checkout, ".git/hooks")) ?? false {
+            wrapped.push("--extends")
+            wrapped.push(hooks_guard_profile(checkout))
+        }
+    }
+    wrapped.push("--open-port")
+    wrapped.push("${st.api_port}")
+    wrapped.push("--allow")
+    wrapped.push(if worktree.is_empty() { cwd.clone() } else { worktree.clone() })
+    wrapped.push("--allow")
+    wrapped.push(cache.clone())
+    if git is .Some(g) {
+        wrapped.push("--read")
+        wrapped.push(g.git_dir.clone())
+        for d in g.writable_dirs {
+            wrapped.push("--write")
+            wrapped.push(d.clone())
+        }
+        for f in g.writable_files {
+            wrapped.push("--write-file")
+            wrapped.push(f.clone())
+        }
+    }
+    // nono stops on a grant it may not look at, but skips one that is missing.
+    for dir in read_paths {
+        if is_protected(st, dir) || (std.sys.Fs.exists(dir) ?? false) {
+            wrapped.push("--read")
+            wrapped.push(dir.clone())
+        }
+    }
+    wrapped.push("--read")
+    wrapped.push(std.path.parent(wrapper_bin_dir()) ?? wrapper_bin_dir())
+    // nono resolves the file to run before it applies the sandbox, then refuses one the profile
+    // cannot read.
+    if file.starts_with("/") {
+        wrapped.push("--read-file")
+        wrapped.push(file.clone())
+    }
+    wrapped.push("--")
+    wrapped.push(file.clone())
+    for a in args {
+        wrapped.push(a.clone())
+    }
+    // nono denies the shell history file; the shell integration turns history off on this.
+    let env: Vec<str> = ["OUIJIT_SANDBOX_NO_HISTORY=1"]
+    for (name, sub) in [("npm_config_cache", "npm"), ("YARN_CACHE_FOLDER", "yarn"), ("PIP_CACHE_DIR", "pip"), ("UV_CACHE_DIR", "uv"), ("DENO_DIR", "deno"), ("BUN_INSTALL_CACHE", "bun"), ("GOCACHE", "go-build"), ("GOMODCACHE", "go-mod")] {
+        env.push("$name=${std.path.join(cache, sub)}")
+    }
+    SandboxLaunch { file: nono, args: wrapped, env }
+}
+
+/// Removes the profile `nono_profile` wrote for `settings`, unless the user has changed it since:
+/// for the last session under Chat's folder to end, whose profile would otherwise be left behind
+/// by every userData.
+pub fn release_nono_profile(settings: str) needs { ouid.Os } {
+    let (file, stub) = project_profile_stub(settings)
+    if (std.sys.Fs.read_text(file) ?? "") == stub {
+        std.sys.Fs.remove(file) ?? ()
+    }
+}
+
+pub fn project_profile_stub(project: str) -> (str, str) needs { ouid.Os } {
+    let name = project_profile_name(project)
+    (std.path.join(nono_profiles_dir(), "$name.json"), "{\n  \"meta\": {\n    \"name\": \"$name\"\n  },\n  \"extends\": [\n    \"$OUIJIT_PROFILE_NAME\"\n  ]\n}\n")
+}
+
+/// Denies a checkout's git hooks to a sandbox granted the checkout itself, where no narrower
+/// grant can take them back; `--extends` takes it by name.
+priv fn hooks_guard_profile(checkout: str) -> str needs { ouid.Os } {
+    let digest = std.crypto.sha1(std.bytes.of_str(checkout))
+    let hash: str = ""
+    std.enc.push_hex_in(mut hash, digest, 5, std.enc.Case.Lower)
+    let name = "$OUIJIT_PROFILE_NAME-hooks-guard-$hash"
+    let hooks = std.path.join(checkout, ".git/hooks")
+    let deny = ouid.list([ouid.text(hooks), ouid.text("$hooks/**")])
+    let raw = "{\"meta\":{\"name\":${ouid.text(name).encode()}},\"filesystem\":{\"deny\":${deny.encode()}}}"
+    let desired = "${std.json.format_pretty(raw) ?? raw}\n"
+    let file = std.path.join(nono_profiles_dir(), "$name.json")
+    if (std.sys.Fs.read_text(file) ?? "") != desired {
+        std.sys.Fs.make_dir_all(nono_profiles_dir()) ?? ()
+        std.sys.write_text(file, desired) ?? ()
+    }
+    name
+}
+
+/// Installs the agent packs Ouijit's profile extends, from the copies bundled under
+/// `share/nono/packages` with their lockfile entries, else by `nono pull`, then writes the
+/// profile. Once per ouid; a failure is tried again on the next spawn.
+priv fn ensure_union_profile(mut st: ouid.State, nono: str) needs { ouid.Os } fails { Refused } {
+    if st.hooks.union_profile_ready {
+        return
+    }
+    let root = std.path.parent(nono_profiles_dir()) ?? ""
+    ensure_packs(st, nono, root)?
+    let file = std.path.join(nono_profiles_dir(), "$OUIJIT_PROFILE_NAME.json")
+    if (std.sys.Fs.read_text(file) ?? "") != UNION_PROFILE {
+        std.sys.Fs.make_dir_all(nono_profiles_dir()) ?? ()
+        std.sys.write_text(file, UNION_PROFILE) ?? ()
+    }
+    st.hooks.union_profile_ready = true
+}
+
+/// nono refuses every run whose pack folder has no lockfile entry, and cannot parse a lockfile
+/// that is not an object with a numeric `lockfile_version`, which blocks `nono pull` too.
+priv fn ensure_packs(st: ouid.State, nono: str, root: str) needs { ouid.Os } fails { Refused } {
+    let packages_dir = std.path.join(root, "packages")
+    let lockfile_path = std.path.join(packages_dir, "lockfile.json")
+    let raw = std.sys.Fs.read_text(lockfile_path) ?? ""
+    let parsed = std.json.Value.parse(raw) ?? std.json.Value.Null
+    let usable = parsed.is_object() && ouid.field(parsed, "lockfile_version").as_f64().is_some()
+    let corrupt = !raw.is_empty() && !usable
+    let missing: Vec<str> = []
+    for pack in PROFILE_PACKAGES {
+        let locked = usable && !ouid.field(ouid.field(parsed, "packages"), pack).is_null()
+        if !locked || !(std.sys.Fs.exists(std.path.join(packages_dir, pack)) ?? false) {
+            missing.push(pack.clone())
+        }
+    }
+    if missing.len() == 0 {
+        return
+    }
+    let bundled = bundled_packages(st)
+    let vendored = if bundled is .Some(b) { std.json.Value.parse(std.sys.Fs.read_text(std.path.join(b, "lockfile.json")) ?? "") ?? std.json.Value.Null } else { std.json.Value.Null }
+    let packages: Vec<(str, std.json.Value)> = []
+    if usable && ouid.field(parsed, "packages") is std.json.Value.Object { keys, values } {
+        for i in 0..keys.len() {
+            packages.push((keys[i].clone(), values[i].clone()))
+        }
+    }
+    let dirty = false
+    let to_pull: Vec<str> = []
+    for pack in missing {
+        let entry = ouid.field(ouid.field(vendored, "packages"), pack)
+        let source = if bundled is .Some(b) { std.path.join(b, pack) } else { "" }
+        if entry.is_null() || source.is_empty() || !(std.sys.Fs.exists(source) ?? false) {
+            to_pull.push(pack.clone())
+            continue
+        }
+        let dest = std.path.join(packages_dir, pack)
+        std.sys.Fs.remove_tree(dest) ?? ()
+        std.sys.Fs.make_dir_all(std.path.parent(dest) ?? packages_dir) ?? ()
+        copy_tree(source, dest)
+        packages.retain { p => p.0 != pack }
+        packages.push((pack.clone(), with_field(entry, "wiring_record", ouid.list([]))))
+        dirty = true
+    }
+    if dirty || corrupt {
+        let o = std.json.object()
+        o.push("lockfile_version", if usable { ouid.field(parsed, "lockfile_version") } else { ouid.field(vendored, "lockfile_version").as_f64().map { move n => ouid.number(n.to_u64()) } ?? ouid.number(4) })
+        let registry = if usable { ouid.field(parsed, "registry") } else { ouid.field(vendored, "registry") }
+        if !registry.is_null() {
+            o.push("registry", registry)
+        }
+        let p = std.json.object()
+        for (k, v) in packages {
+            p.push(k.clone(), v.clone())
+        }
+        o.push("packages", p.finish())
+        let encoded = o.finish().encode()
+        std.sys.Fs.make_dir_all(packages_dir) ?? ()
+        let tmp = "$lockfile_path.ouijit-tmp"
+        std.sys.write_text(tmp, "${std.json.format_pretty(encoded) ?? encoded}\n") ?? ()
+        std.sys.Fs.rename(tmp, lockfile_path) ?? ()
+    }
+    for pack in to_pull {
+        let pulled = try { ouid.run([nono.clone(), "pull", pack.clone()], "/", .Some(user_env(st)), "")? } catch {
+            std.sys.IoError { .. } => ouid.RunResult { code: -1, stdout: "", stderr: "nono could not be started" },
+        }
+        if pulled.code != 0 {
+            fail refuse(409, "Could not install the nono agent profile '$pack' (needed for sandboxing): ${pulled.stderr.trim()}")
+        }
+    }
+}
+
+priv fn bundled_packages(st: ouid.State) -> Option<str> needs { ouid.Os } {
+    for root in [st.paths.resources.clone(), st.paths.app_resources.clone()] {
+        if root.is_empty() { continue }
+        let dir = std.path.join(root, "share/nono/packages")
+        if std.sys.Fs.exists(dir) ?? false {
+            return .Some(dir)
+        }
+    }
+    .None
+}
+
+priv fn copy_tree(from: str, to: str) needs { ouid.Os } {
+    std.sys.Fs.make_dir_all(to) ?? ()
+    for e in std.sys.Fs.list(from) ?? [] {
+        let source = std.path.join(from, e.name)
+        let dest = std.path.join(to, e.name)
+        if e.kind is .Dir {
+            copy_tree(source, dest)
+        } else {
+            let _ = std.sys.Fs.copy_file(source, dest) ?? 0
+        }
+    }
+}

@@ -42,7 +42,7 @@ pub fn claim_serving(paths: Paths) -> bool needs { Os } {
 /// pid is in it.
 priv fn link_pid(file: str, me: u64) -> bool needs { Os } {
     let written = "$file.$me"
-    std.sys.write_text(written, "$me") ?? ()
+    std.sys.Fs.write_atomic(written, std.bytes.of_str("$me")) ?? ()
     chmod(written, 0o600)
     let linked = try {
         std.sys.Fs.link_os(std.path.OsPath.from_str(written), std.path.OsPath.from_str(file))?

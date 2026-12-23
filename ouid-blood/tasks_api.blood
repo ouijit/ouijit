@@ -422,6 +422,12 @@ pub fn http_tasks(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs
     if !allows(st, req, c, route_rule(req.method, req.route)) {
         return ouid.http_error(403, "Forbidden")
     }
+    if req.method == "POST" && (req.route == "tasks/start" || req.route == "tasks/:number/start") {
+        let number: Option<i64> = if req.route == "tasks/start" { .None } else { parse_int(req.param("number")) }
+        if hold_for_base_fetch(mut st, req.query_value("project") ?? "", number, .Http { req: req.clone() }) {
+            return .Later
+        }
+    }
     let mutating = req.method != "GET"
     try {
         let v = serve(mut st, req, c)?

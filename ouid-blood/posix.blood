@@ -4,6 +4,20 @@ namespace ouid
 pub extern service Posix {
     fn chmod(path: std.ffi.CStr, mode: u32) -> i32 fails { std.os.Errno } = "chmod";
     fn getuid() -> u32 = "getuid";
+    // The Linear key's Keychain item, for `linear_keychain.blood`.
+    fn cf_string(alloc: u64, @ptr text: [u8], encoding: u32) -> u64 = "CFStringCreateWithCString";
+    fn cf_data(alloc: u64, @ptr bytes: [u8], length: i64) -> u64 = "CFDataCreate";
+    fn cf_data_length(data: u64) -> i64 = "CFDataGetLength";
+    fn cf_data_bytes(data: u64) -> u64 = "CFDataGetBytePtr";
+    fn cf_dictionary(alloc: u64, @ptr keys: [u64], @ptr values: [u64], count: i64, key_callbacks: u64, value_callbacks: u64) -> u64 = "CFDictionaryCreate";
+    fn cf_release(object: u64) -> u64 = "CFRelease";
+    fn sec_item_add(attributes: u64, result: u64) -> i32 = "SecItemAdd";
+    fn sec_item_copy(query: u64, @ptr mut result: [u64]) -> i32 = "SecItemCopyMatching";
+    fn sec_item_update(query: u64, attributes: u64) -> i32 = "SecItemUpdate";
+    fn sec_item_delete(query: u64) -> i32 = "SecItemDelete";
+    fn sec_allow_interaction(allowed: u8) -> i32 = "SecKeychainSetUserInteractionAllowed";
+    fn dlsym(handle: u64, @ptr name: [u8]) -> u64 = "dlsym";
+    fn copy_out(@ptr mut dst: [u8], src: u64, n: u64) -> u64 = "memcpy";
 }
 
 /// Every service ouid's code reaches. A slice that needs another adds it here and to the `provide`

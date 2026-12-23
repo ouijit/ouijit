@@ -111,7 +111,7 @@ priv fn record_file(st: ouid.State, id: str, ext: str) -> Option<str> needs { ou
 
 priv fn write_private(target: str, bytes: [u8]) needs { ouid.Os } {
     let tmp = "$target.tmp"
-    std.sys.Fs.write(tmp, bytes.to_vec()) ?? ()
+    std.sys.Fs.write_atomic(tmp, bytes) ?? ()
     let _ = ouid.chmod(tmp, 0o600)
     std.sys.Fs.rename(tmp, target) ?? ()
 }

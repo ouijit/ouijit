@@ -37,11 +37,28 @@ and `State.respond` hands a response with no client (`fd < 0`, a forwarded
 `ouid:api` request) to `ouid.machines.answer_api`. With no machine tracked,
 each returns at once.
 
-Left to other slices: terminals give `SSH_AUTH_SOCK=<ouid dir>/agent.sock`
-(`ouid.machines.agent_socket_path`) to their shells; the remote's
-`linear:relay`, and `task:status`, `chat:news` and `orchestration:*` from a
-machine, which follows, Linear and the Overview turn into news here, are
-dropped until those slices take them.
+A terminal's `SSH_AUTH_SOCK` is `<ouid dir>/agent.sock` once any connection
+has brought an agent (`terminals_env.blood` asks
+`ouid.machines.session_agent_socket`). `task:status`, `chat:news` and
+`orchestration:*` from a machine, which follows and the Overview turn into
+news here, are dropped until those slices expose a function to hand them to.
+
+## Linear
+
+`linear.blood` and `linear_*.blood`. Requests to Linear are `curl` children
+on the loop, the whole request (key included) handed over on stdin as a
+`--config`, so the key is in no argv. The key is read as `ouid.cjs` reads it
+on a Mac: the Keychain item `Ouijit` / `linear:credential[:<project>]@<first
+8 hex of sha256(userData)>`, through Security.framework with interaction
+turned off, so it never prompts; then `LINEAR_API_KEY`; then, without
+`--local` and while a socket client is connected, the relay. The
+Security/CoreFoundation externs sit on `ouid.Posix` (see Gaps). A remote's
+`linear:relay` push is sent here with this machine's key and answered with
+`linear:relay-answer`; with no key here it answers the same 401 as today's.
+Only MM1 (`linear:connection` on the remote) judges any of it; the rest
+(scope, issues, search, comment, move, drafts, links, task from issue, the
+six `/api/linear/issues…` routes, legacy-key handover) follows `service.ts`
+and is unit-tested in `linear_tests.blood` without network or Keychain.
 
 ## Gaps
 
@@ -52,9 +69,9 @@ Language or library gaps that block tests, each with its workaround or the wall.
 | A pointer-typed `extern service` argument (`std.ffi.Ptr`, `MutPtr`) traps on NULL before the call | Passing SQLite its NULLs (no VFS, no callback, no tail) | Every SQLite handle and pointer crosses as `u64`; C strings and blobs are copied out with libc's `strlen` and `memcpy`, bound as externs, so no `std.Unsafe` is needed |
 | Only the package's `entry` is a program root that may `provide` services | A second binary (`ouid.db_migrate.main`, for the schema check) in the same package | Its own package under `tools/db-migrate`, and a path dependency needs a workspace: `workspace.blood` lists `.` and `tools/db-migrate`; `blood check`, `test` and `build` at the root still work |
 | No variadic FFI calls | `sqlite3_db_config` to turn off double-quoted string literals, as better-sqlite3's build (`SQLITE_DQS=0`) does | Left on: only SQL that misuses double quotes behaves differently, and none of ours does. A two-line C shim in `c_sources` would close it |
-| `posix_spawnp` returns its error as the result, but `ProcSys.spawn_attrs` is bound `fails { std.os.Errno }`, so a failed spawn reads as success with pid 0 | A holder that is not found looked like one that exited at once | `terminals_holder.blood` checks the result itself; `proc.spawn` still has `?; 0` and so hides the same failure |
+| `posix_spawnp` returns its error as the result, but `ProcSys.spawn_attrs` is bound `fails { std.os.Errno }`, so a failed spawn reads as success with pid 0 | A holder that is not found looked like one that exited at once | `terminals_holder.blood` checks the result itself, and so does `proc.spawn` |
 | No way for a slice to have the loop watch a socket it connected | Holder sockets | The socket is filed as a child's stdout (`st.children`), with a pid that `waitpid` answers at once for holders another ouid started; its hang-up arrives as `child(.Exited)` |
-| `std.os.args()` leaves out argv[0], and `dbg` prints nothing in a release build | Finding the holder beside ouid's executable | `std.os.argv0_bytes()` |
+| `std.os.args()` leaves out argv[0], and `dbg` prints nothing in a release build | Finding the holder beside ouid's executable | `std.os.self_path()` |
 | The checker sees only code something reaches: an uncalled `pub fn` can hold a type error until its first caller appears | Nothing, once known; it bit `State.push` | Run `blood check` on the whole package before committing, not only `build` |
 | std's piped child (`std.sys.IoChild`) is linear and keeps its descriptors private, so its pipes cannot join ouid's poll queue | Children on the event loop (chats' agents, hooks) | `proc.blood` spawns through the public `std.sys.ProcSys` (`posix_spawnp`, `pipe`, `waitpid`) and watches raw descriptors; `ouid.run` uses `IoChild` for short blocking commands |
 | `std.sys.Signals` makes the watched signals `SIG_IGN` on Darwin, and a child inherits that | Children ignoring SIGTERM/SIGINT/SIGHUP | `spawn` resets them with `posix_spawnattr_setsigdefault` |
@@ -64,7 +81,10 @@ Language or library gaps that block tests, each with its workaround or the wall.
 | A closure cannot be kept, so a request to the window cannot carry its continuation | Window round trips (`cli:*-op`), approved asks | `window_bridge.blood`'s `Then` enum names each continuation; another slice uses `Then.Slice { owner, key }`, which fires its `timer(owner, key)` and hands over the answer with `ouid.window.take_answer` |
 | A `match` on a temporary with a nested enum pattern (`.Ok(.Some(n))`) binds a view, so `.Err(e) => return e` is refused (`view_escapes`) | Nothing | Flatten the result type or bind it first |
 | No Unicode normalization (NFKD) in std | An automation named with accented letters (`Café` → `cafe`) gets the same id as today's | Its letters outside ASCII become `-`, so `Café` is `caf`; no test names one. A port of the NFKD decomposition tables would close it |
+| Only a program root (`main`, a `test`) may `provide` an `extern service`, and the `Os` bundle is spelled out in every test's `provide` | A slice binding its own C calls (the Keychain, for the Linear key) without touching every test file | The Security/CoreFoundation externs are added to `ouid.Posix`, which `Os` and every test already provide; their wrappers live in `linear_keychain.blood` |
 | No network-interface listing (`getifaddrs`) in std | An automation URL on the tailnet (`--listen tailnet`) | Only `127.0.0.1` listens; a tailnet address reads `no-tailnet`. Two externs (`getifaddrs`, `freeifaddrs`) and walking the C list would close it |
+| `std.sys.Fs.write` and `std.sys.write_text` fsync every file they write | Startup: hooks' wrapper files and the shell integration took 200–500 ms before hello | `std.sys.Fs.write_atomic` (no fsync), as Node's `writeFileSync` |
+| `std.sys.Stat` has no owner uid, and std has no `lstat` | Program resume checks its state is the user's own | Mode bits only (`0o077` clear), and a symlink is refused through `read_link` |
 | Closures cannot be stored, so a TypeScript promise a chat waits on cannot be kept | Every chat call that waits on its agent's launch or reply (start, prompt, interrupt, set-model, long polls, opening through the window) | Each wait is a case of an enum (`Pending`, `Answer`, `Opening`, `Poller`, `HelperCall`) settled by the event that ends it; a session is taken out of its map while it is worked on and put back after |
 | No `realpath` in `std.sys.Fs` | `refuseRealAgentInTests`'s path check | The agent's path and `$TMPDIR` are compared as given; both are unresolved `/var/folders` paths on macOS, so the check holds there |
 | The Claude Agent SDK is a Node library with no wire protocol of its own | Claude chats, real and recorded (backgroundStatus, chatAuthority, remoteClient, steering) | A Node helper runs the existing driver; BOUNDARY.md lists what crosses |
@@ -74,10 +94,10 @@ Language or library gaps that block tests, each with its workaround or the wall.
 `node scripts/measure-ouid.mjs <ouid>`, on an M-series Mac. Today's TypeScript
 ouid (`dist-ouid/ouid.cjs` on Node 22.23.2) at the start of this work:
 
-| | TypeScript ouid | Blood ouid, core only (aded2b94) | Blood ouid, 7 slices in |
+| | TypeScript ouid | Blood ouid, core only (aded2b94) | Blood ouid, all slices in, chats still a stub |
 | --- | --- | --- | --- |
-| Size | 2.9 MB bundle + 108 MB Node; installed server 139 MB (Ouijit Server.app 112 MB, ouid.cjs 3.1 MB, node_modules 24 MB) | 0.80 MB, one binary (holder and CLI unchanged) | 2.60 MB |
-| Startup to hello | 211 ms | 58 ms | 279 ms (start-up work now runs before the socket listens; being moved behind it) |
-| Idle RSS | 104.5 MB | 4.2 MB | 5.9 MB |
-| Loaded RSS (200 tasks, 8 terminals × 2 MB, 500 board reads) | 133.4 MB peak | not yet (no tasks or terminals) | 7.7 MB peak (ouid alone; holders are separate processes in both) |
-| Acceptance suite | 100 passed, 1 failed, 6 skipped of 107 | 2 passed of 107 | 40 passed of 112 (5 tests added by slices, each passing against TypeScript first) |
+| Size | 2.9 MB bundle + 108 MB Node; installed server 139 MB (Ouijit Server.app 112 MB, ouid.cjs 3.1 MB, node_modules 24 MB) | 0.80 MB, one binary (holder and CLI unchanged) | 3.04 MB |
+| Startup to hello | 211 ms | 58 ms | 35 ms median (listens first and greets clients between slice starts; the first runs of a measurement reached 0.2–0.8 s while other suites ran) |
+| Idle RSS | 104.5 MB | 4.2 MB | 6.1 MB |
+| Loaded RSS (200 tasks, 8 terminals × 2 MB, 500 board reads) | 133.4 MB peak | not yet (no tasks or terminals) | 8.2 MB peak (ouid alone; holders are separate processes in both) |
+| Acceptance suite | 100 passed, 1 failed, 6 skipped of 107 | 2 passed of 107 | 64 passed of 112 (5 tests added by slices, each passing against TypeScript first; 22 of the 32 failures wait on chats) |

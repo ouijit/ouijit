@@ -212,9 +212,27 @@ priv fn helper_line(mut st: ouid.State, line: str) needs { ouid.Os } {
             sink_ask(mut st, mut s, ouid.field(message, "ask"), ouid.field(message, "request"))
         } else if kind == "sink" {
             helper_sink(mut st, mut s, str_of(message, "method"), items_of(ouid.field(message, "args")))
+        } else if kind == "wrap" {
+            wrap_for_helper(mut st, s, message)
         }
     }
     put(mut st, move s)
+}
+
+priv fn wrap_for_helper(mut st: ouid.State, s: Session, message: std.json.Value) needs { ouid.Os } {
+    let args: Vec<str> = []
+    for a in items_of(ouid.field(message, "args")) { args.push(a.as_str() ?? "") }
+    let reply = match wrap_in_sandbox(mut st, s, str_of(message, "file"), args) {
+        .Ok(w) => object([
+            ("t", ouid.text("wrapped")),
+            ("id", ouid.field(message, "id")),
+            ("file", ouid.text(w.file)),
+            ("args", ouid.texts(w.args)),
+            ("env", env_object(w.env)),
+        ]),
+        .Err(why) => object([("t", ouid.text("wrapped")), ("id", ouid.field(message, "id")), ("error", ouid.text(why))]),
+    }
+    to_helper(mut st, reply)
 }
 
 priv fn helper_sink(mut st: ouid.State, mut s: Session, method: str, args: Vec<std.json.Value>) needs { ouid.Os } {

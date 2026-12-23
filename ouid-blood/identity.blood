@@ -17,7 +17,7 @@ pub fn ouid_id(paths: Paths) -> str needs { Os } {
     let o = std.json.object()
     o.push("id", text(id))
     o.push("machine", text(machine))
-    std.sys.write_text(file, o.finish().encode()) ?? ()
+    std.sys.Fs.write_atomic(file, std.bytes.of_str(o.finish().encode())) ?? ()
     chmod(file, 0o600)
     id
 }

@@ -25,6 +25,14 @@ pub fn Env.get(e: Env, key: str) -> Option<str> {
     e.values.get_view(key.clone()).map { move v => v.to_owned() }
 }
 
+pub fn Env.to_json(e: Env) -> std.json.Value {
+    let o = std.json.object()
+    for k in e.keys {
+        o.push(k, ouid.text(e.get(k) ?? ""))
+    }
+    o.finish()
+}
+
 pub fn Env.entries(e: Env) -> Vec<str> {
     let out: Vec<str> = []
     for k in e.keys {
@@ -32,15 +40,6 @@ pub fn Env.entries(e: Env) -> Vec<str> {
         out.push("$k=$v")
     }
     out
-}
-
-/// ouid's own environment, which a host terminal starts from.
-pub fn host_env() -> Env needs { ouid.Os } {
-    let e = Env.new()
-    for (k, v) in std.sys.Env.vars() {
-        e.set(k, v)
-    }
-    e
 }
 
 pub fn home() -> str needs { ouid.Os } {
@@ -67,15 +66,44 @@ pub fn add_session_env(st: ouid.State, mut e: Env, session: str, token: str) nee
     e.set("OUIJIT_SHELL_INTEGRATION_DIR", shell_integration_dir())
     e.set("PATH", "$wrappers:$path")
     e.set("OUIJIT_USER_DATA", st.paths.user_data)
+    if ouid.machines.session_agent_socket(st) is .Some(agent) { e.set("SSH_AUTH_SOCK", agent) }
 }
 
 /// LANG is the emulator's to declare, alongside TERM: xterm.js decodes UTF-8 and nothing else,
-/// and a launch from Finder supplies none.
-pub fn add_terminal_locale(mut e: Env) {
+/// and a launch from Finder supplies none. Only a name `locale -a` lists will do, as a missing one
+/// falls back to C silently, and macOS lists them unsorted, so the first UTF-8 one is arbitrary.
+pub fn add_terminal_locale(mut e: Env, installed: Vec<str>) {
     if e.get("LC_ALL").is_some() || e.get("LC_CTYPE").is_some() || e.get("LANG").is_some() {
         return
     }
-    e.set("LANG", "en_US.UTF-8")
+    let utf8: Vec<str> = []
+    for name in installed {
+        let n = name.trim().clone()
+        let lower = n.lower()
+        if lower.ends_with(".utf-8") || lower.ends_with(".utf8") {
+            utf8.push(n)
+        }
+    }
+    for prefix in ["en_US.", "C."] {
+        for name in utf8 {
+            if name.starts_with(prefix) {
+                e.set("LANG", name)
+                return
+            }
+        }
+    }
+    if utf8.len() > 0 {
+        e.set("LANG", utf8[0])
+    }
+}
+
+pub fn installed_locales() -> Vec<str> needs { ouid.Os } {
+    let out = try { ouid.run(["locale", "-a"], "/", .None, "")?.stdout } catch { std.sys.IoError { .. } => "" }
+    let names: Vec<str> = []
+    for line in out.lines() {
+        names.push(line.clone())
+    }
+    names
 }
 
 pub struct Launch {
@@ -134,7 +162,10 @@ pub fn install_shell_integration() needs { ouid.Os } {
 }
 
 priv fn write_script(path: str, text: str) needs { ouid.Os } {
-    std.sys.write_text(path, text) ?? ()
+    if (std.sys.Fs.read(path) ?? []) == std.bytes.of_str(text) {
+        return
+    }
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) ?? ()
     let _ = ouid.chmod(path, 0o644)
 }
 
@@ -329,11 +360,11 @@ test "a later value replaces an earlier one in place, and each shell starts thro
     e.set("A", "1")
     e.set("PATH", "/w:/bin")
     assert e.entries() == ["PATH=/w:/bin", "A=1"]
-    add_terminal_locale(mut e)
+    add_terminal_locale(mut e, ["C", "de_DE.UTF-8", "C.UTF-8", "en_US.UTF-8"])
     assert e.get("LANG") == .Some("en_US.UTF-8")
     let kept = Env.new()
     kept.set("LC_ALL", "C")
-    add_terminal_locale(mut kept)
+    add_terminal_locale(mut kept, ["en_US.UTF-8"])
     assert kept.get("LANG").is_none()
     let z = launch_for("/bin/zsh", "make", "/i", mut e)
     assert z.file == "/bin/zsh"
