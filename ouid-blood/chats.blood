@@ -141,12 +141,22 @@ pub fn task_open(st: ouid.State, project_path: str, task_id: i64) -> bool needs 
 
 /// `resumeChats`: what was running when the last ouid stopped starts again on its conversation.
 priv fn resume(mut st: ouid.State) needs { ouid.Os } {
-    for id in live_at_last_stop(st) {
+    resume_ids(mut st, live_at_last_stop(st))
+}
+
+/// The chats the stable app had open when it quit, on their conversations.
+pub fn resume_stable(mut st: ouid.State, ids: Vec<str>) needs { ouid.Os } {
+    resume_ids(mut st, ids)
+    remember_live(mut st)
+}
+
+priv fn resume_ids(mut st: ouid.State, ids: Vec<str>) needs { ouid.Os } {
+    for id in ids {
         let .Some(row) = ouid.db.chats.get(st.db, id) ?? .None else { continue }
         if row.trashed_at.is_some() || !is_agent_id(row.agent) || is_live(st, id) {
             continue
         }
-        if row.role != "home" && !(std.sys.Fs.exists(row.project_path) ?? false) {
+        if row.role != "home" && (ouid.db.projects.by_path(st.db, row.project_path) ?? .None).is_none() {
             continue
         }
         if row.task_id is .Some(n) && !task_open(st, row.project_path, n) {
@@ -183,6 +193,23 @@ pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {
     flush_cards(mut st)
     kill_all(mut st)
     helper_stop(mut st)
+}
+
+/// Stop All and a removed project end the card chats, all of them or one project's.
+pub fn end_card_chats(mut st: ouid.State, project: Option<str>) needs { ouid.Os } {
+    for info in live_infos(st) {
+        if str_of(info, "role") != "card" { continue }
+        if project is .Some(p) && str_of(info, "projectPath") != p { continue }
+        stop_chat(mut st, str_of(info, "id"))
+    }
+}
+
+pub fn live_card_chats(st: ouid.State) -> u64 {
+    let n: u64 = 0
+    for info in live_infos(st) {
+        if str_of(info, "role") == "card" && str_of(info, "status") != "exited" { n += 1 }
+    }
+    n
 }
 
 pub fn holds_restart(st: ouid.State) -> bool {
@@ -224,6 +251,7 @@ priv fn as_session(info: std.json.Value) -> ouid.sessions.Session {
         label: str_of(info, "label"),
         command: "",
         agent_status: ouid.field(listing(info), "agentStatus"),
+        background: items_of(ouid.field(info, "background")).len(),
     }
 }
 

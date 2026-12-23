@@ -33,6 +33,8 @@ pub struct Ask {
     pub exit_code: Option<i64>,
     pub stopped: bool,
     pub output: str,
+    pub started_at: Option<u64>,
+    pub ended_at: Option<u64>,
     pub settle: Settle,
     pub waiters: Vec<AskWaiter>,
 }
@@ -72,10 +74,12 @@ pub fn hold(mut st: ouid.State, from: str, ask: std.json.Value, message: str, sa
         exit_code: .None,
         stopped: false,
         output: "",
+        started_at: .None,
+        ended_at: .None,
         settle,
         waiters: [],
     })
-    decisions_changed(mut st)
+    ask_changed(mut st, id)
     id
 }
 
@@ -90,6 +94,7 @@ pub fn decide(mut st: ouid.State, id: str, choice: std.json.Value, c: Option<oui
     let run = ouid.field_str(choice, "kind") == .Some("run")
     a.state = if run { "running" } else { "declined" }
     a.privately = run && ouid.field_bool(choice, "privately") == .Some(true)
+    if run { a.started_at = .Some(now_ms()) } else { a.ended_at = .Some(now_ms()) }
     let op = std.json.object()
     let kind = "ask"
     let then = Then.AskRun { ask: id.clone(), decide: c.clone() }
@@ -110,7 +115,7 @@ pub fn decide(mut st: ouid.State, id: str, choice: std.json.Value, c: Option<oui
         },
     }
     st.window.asks.insert(id.clone(), move a)
-    decisions_changed(mut st)
+    ask_changed(mut st, id)
     if !run {
         settled(mut st, id)
         return .Done { value: ouid.flag(true) }
@@ -143,10 +148,11 @@ pub fn ended(mut st: ouid.State, id: str, run: std.json.Value) needs { ouid.Os }
         a.exit_code = ouid.field(run, "exitCode").as_i64()
         a.stopped = ouid.field_bool(run, "stopped") == .Some(true)
         a.output = if a.privately { "" } else { output_tail(ouid.field_str(run, "output") ?? "") }
+        a.ended_at = .Some(now_ms())
     }
     st.window.asks.insert(id.clone(), move a)
     if running {
-        decisions_changed(mut st)
+        ask_changed(mut st, id)
         settled(mut st, id)
     }
 }
@@ -179,10 +185,11 @@ priv fn started_as(mut st: ouid.State, id: str, state: str) needs { ouid.Os } {
     let running = a.state == "running"
     if running {
         a.state = state.clone()
+        a.ended_at = .Some(now_ms())
     }
     st.window.asks.insert(id.clone(), move a)
     if running {
-        decisions_changed(mut st)
+        ask_changed(mut st, id)
         settled(mut st, id)
     }
 }
@@ -265,6 +272,43 @@ priv fn settled(mut st: ouid.State, id: str) needs { ouid.Os } {
         st.cancel_timer("window", "askwait:${w.key}")
         st.respond(w.call, 200, ouid.object1("data", now))
     }
+}
+
+/// A chat shows each of its asks as a line in its transcript.
+priv fn ask_changed(mut st: ouid.State, id: str) needs { ouid.Os } {
+    if st.window.asks.get_view(id.clone()) is .Some(a) {
+        let from = a.from.clone()
+        let node = ask_node(id, a)
+        ouid.chats.put_ask_node(mut st, from, node)
+    }
+    decisions_changed(mut st)
+}
+
+priv fn ask_node(id: str, a: Ask) -> std.json.Value {
+    let n = std.json.object()
+    n.push("id", ouid.text("ask-$id"))
+    n.push("kind", ouid.text("ask"))
+    n.push("parentId", std.json.Value.Null)
+    n.push("createdAt", ouid.field(a.decision, "at"))
+    n.push("askId", ouid.text(id))
+    let command = ouid.field_str(a.ask, "command") ?? ""
+    n.push("command", ouid.text(command))
+    let url = ouid.field_str(a.ask, "url") ?? ""
+    let named = if !url.is_empty() { url.clone() } else { ouid.field_str(a.ask, "scriptName") ?? command.clone() }
+    let first = named.trim().split("\n")
+    n.push("name", ouid.text(if first.len() > 0 { first[0].clone() } else { "" }))
+    let message = ouid.field_str(a.decision, "message") ?? ""
+    if !message.is_empty() { n.push("message", ouid.text(message)) }
+    if ouid.field_bool(a.ask, "shell") == .Some(true) { n.push("shell", ouid.flag(true)) }
+    if !url.is_empty() { n.push("url", ouid.text(url)) }
+    n.push("state", ouid.text(a.state))
+    if a.privately { n.push("private", ouid.flag(true)) }
+    if a.exit_code is .Some(c) { n.push("exitCode", ouid.int(c)) }
+    if a.stopped { n.push("stopped", ouid.flag(true)) }
+    if a.started_at is .Some(t) { n.push("startedAt", ouid.number(t)) }
+    if a.ended_at is .Some(t) { n.push("endedAt", ouid.number(t)) }
+    if !a.output.is_empty() { n.push("output", ouid.text(a.output)) }
+    n.finish()
 }
 
 priv fn decisions_changed(mut st: ouid.State) {

@@ -42,7 +42,7 @@ pub fn session(st: ouid.State, id: str) -> Option<Session> {
         .Terminal
     } else if s.project_path == home_chat_dir(st) {
         .HomeChat
-    } else if s.task_id.is_some() {
+    } else if s.role == "card" {
         .CardChat
     } else {
         .OtherChat

@@ -197,7 +197,7 @@ pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { oui
 /// What a sandboxed token may list: the sessions in its own project, and those on its own task.
 priv fn allowed(st: ouid.State, req: ouid.Request) -> bool needs { ouid.Os } {
     let who = ouid.tasks.caller_of(st, req.auth)
-    if who.host_scope {
+    if who.host_scope || req.route == "terminals" {
         return true
     }
     if req.route == "terminals/:ptyId" {
@@ -892,6 +892,7 @@ priv fn session(st: ouid.State, p: Pty) -> ouid.sessions.Session {
         label: r.label.clone(),
         command: r.command.clone(),
         agent_status: ouid.hooks.agent_status(st, r.pty_id),
+        background: 0,
     }
 }
 

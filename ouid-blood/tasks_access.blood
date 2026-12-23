@@ -78,6 +78,8 @@ pub fn caller_of(st: ouid.State, auth: ouid.Auth) -> Caller needs { ouid.Os } {
         let stored = ouid.db.settings.get(st.db, "sandboxCliAccess:$settings") catch { ouid.db.DbError { .. } => .None }
         if stored is .Some(v) && (v == "read" || v == "task" || v == "all") {
             access = v.clone()
+        } else if settings == ouid.hooks.home_chat_dir(st) {
+            access = "all"
         }
     }
     Caller { session: auth.session.clone(), sandboxed: true, host_scope: access == "all", access }
@@ -99,10 +101,10 @@ pub fn allows(st: ouid.State, req: ouid.Request, c: Caller, r: Option<Rule>) -> 
     if c.host_scope {
         return true
     }
-    let .Some(rule) = r else { return false }
     if is_home_chat(st, c.session) {
-        return req.method == "GET" || (rule.level == "read" && rule.owns != "project")
+        return req.method == "GET" || (r is .Some(rule) && rule.level == "read" && rule.owns != "project")
     }
+    let .Some(rule) = r else { return false }
     if rule.level == "task" && c.access != "task" {
         return false
     }

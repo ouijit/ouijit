@@ -23,6 +23,8 @@ pub struct Session {
     pub command: str,
     /// `thinking`, `ready` or null.
     pub agent_status: std.json.Value,
+    /// A chat's work left running in the background after its turn.
+    pub background: u64,
 }
 
 pub fn find(st: ouid.State, id: str) -> Option<Session> {
@@ -71,6 +73,7 @@ pub fn describe(s: Session) -> std.json.Value {
     let provider = ouid.field_str(s.sandbox, "provider") ?? "none"
     o.push("sandbox", ouid.text(if provider == "none" { "host" } else { provider }))
     o.push("agentStatus", s.agent_status.clone())
+    if s.background > 0 { o.push("background", ouid.number(s.background)) }
     o.finish()
 }
 
