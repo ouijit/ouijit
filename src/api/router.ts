@@ -129,7 +129,17 @@ import {
 } from '../chat/homeChat';
 import { purgeTask, restoreTask, trashTask } from '../taskTrash';
 import { listTrash } from '../trash';
-import { answered, carryOnHint, chatSubject, follow, following, quietMove, taskSubject, unfollow } from '../chat/wake';
+import {
+  answered,
+  carryOnHint,
+  chatSubject,
+  follow,
+  following,
+  quietMove,
+  reportsTo,
+  taskSubject,
+  unfollow,
+} from '../chat/wake';
 import { addExistingProject, createAndRegisterProject } from '../services/projectRegistration';
 import { MAX_ICON_REQUEST_BYTES, clearProjectIcon, setProjectIcon } from '../projectIcons';
 import { tellAsker } from '../chat/decisions';
@@ -2933,6 +2943,7 @@ async function followWhatItSetGoing(call: ApiCall, caller: SandboxCaller, result
   if (method !== 'POST' || segments[0] !== 'chats') return;
   const opened = segments.length === 1 && (result as { sessionId?: string } | null)?.sessionId;
   const messaged = segments.length === 3 && segments[2] === 'messages' && segments[1];
+  if (messaged && reportsTo(caller.ptyId, messaged)) return;
   const id = opened || messaged;
   const subject = id ? await chatSubject(id).catch(() => null) : null;
   if (subject) follow(caller.ptyId, subject);

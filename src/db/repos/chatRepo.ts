@@ -119,6 +119,28 @@ export class ChatRepo {
     this.db.prepare('DELETE FROM chat_subscriptions WHERE chat_id = ?').run(chatId);
   }
 
+  /**
+   * Follows that earlier versions took from a report: of one of Chat's
+   * conversations, or of the chat that already followed the follower.
+   */
+  dropReports(): void {
+    this.db.transaction(() => {
+      this.db
+        .prepare("DELETE FROM chat_subscriptions WHERE subject IN (SELECT id FROM chat_sessions WHERE role = 'home')")
+        .run();
+      this.db
+        .prepare(
+          `DELETE FROM chat_subscriptions WHERE rowid IN (
+             SELECT report.rowid FROM chat_subscriptions report
+             JOIN chat_sessions reporter ON reporter.id = report.chat_id
+             JOIN chat_subscriptions directs ON directs.chat_id = report.subject
+             WHERE directs.rowid < report.rowid
+               AND (directs.subject = reporter.id OR directs.subject = reporter.project_path || '#' || reporter.task_id))`,
+        )
+        .run();
+    })();
+  }
+
   /** A chat is never its own follower: a row saying so, as earlier versions could leave, would wake it after every turn. */
   follower(subject: string): string | null {
     const row = this.db

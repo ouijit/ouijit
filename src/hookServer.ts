@@ -409,7 +409,9 @@ reach it the same way. A chat cannot answer its own requests; opening, sending,
 answering and interrupting need a host terminal.
 
 A chat follows a task, or a chat with no task, that it starts, opens a chat on
-or messages, until the task is done or someone else does one of those. Ouijit
+or messages, until the task is done or someone else does one of those. A
+message to the chat that follows you, or opened you, or to one of Chat's
+conversations, is a report back: it follows nothing. Ouijit
 then messages it, in messages starting "Ouijit:", when that work finishes a
 turn, waits on an approval, changes column or has a hook fail, and once if
 someone takes it over. So rather than wait on it, end your turn; what arrives

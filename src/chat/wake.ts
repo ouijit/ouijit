@@ -172,6 +172,8 @@ export function follow(by: string | null, subject: string, told?: { text: string
     const to = by && chatHost.roleOf(by) !== null ? by : null;
     // Working on its own task, or messaging itself, is not setting anyone work.
     if (by && (subject === by || subject === sessionSubject(by))) return;
+    // One of Chat's conversations works for the user alone.
+    if (chatHost.roleOf(subject) === 'home') return;
     const before = getChatRepo().follower(subject);
     if (before === to) return;
     if (to) getChatRepo().follow(subject, to);
@@ -244,6 +246,13 @@ function describeAnswer(id: string, requestId: string, answer: ChatAnswer): stri
     default:
       return answer.kind;
   }
+}
+
+/** A message to the chat that follows the sender, or opened it, reports back rather than setting that chat work. */
+export function reportsTo(by: string, to: string): boolean {
+  if (getChatRepo().follower(sessionSubject(by)) === to) return true;
+  const context = chatHost.context(by);
+  return Boolean(context && chatHost.openerOf(by, context.projectPath, context.taskId) === to);
 }
 
 export function unfollow(subject: string): void {
@@ -393,6 +402,7 @@ async function restoreMailbox(): Promise<void> {
 
 /** Follow every other chat and every task for what Chat should hear about. Once per process. */
 export function installHomeChatWakes(): void {
+  getChatRepo().dropReports();
   void restoreMailbox();
   const lastStatus = new Map<string, ChatSessionStatus>();
   chatHost.subscribe((sessionId, { event }) => {
