@@ -19,7 +19,13 @@ import { hookFailed, installAutomationEvents, stopAutomationEvents } from '../..
 import { prChanges } from '../../../github/prNews';
 import { keptLog, keptRestarting, stopAllKept, syncKept } from '../../../automations/keepRunning';
 import { setEndpointPort, startEndpoints, stopEndpoints, syncEndpoints } from '../../../automations/endpoint';
-import { createAutomation, deliveriesOf, rotateSecret, setStoredState } from '../../../automations/service';
+import {
+  createAutomation,
+  deliveriesOf,
+  editAutomation,
+  rotateSecret,
+  setStoredState,
+} from '../../../automations/service';
 import type { Trigger } from '../../../automations/definition';
 
 let tmp: string;
@@ -57,20 +63,19 @@ async function until(read: () => unknown[], length: number): Promise<void> {
 }
 
 describe('a schedule', () => {
-  test('runs once for what came due while it was away, logging the times it missed, and not while one waits', async () => {
+  test('runs at its first due time from when it is created, once for what came due while it was away, logging the times it missed, and not while one waits', async () => {
     const def = await make('Watch CI', [{ kind: 'schedule', every: 5 }]);
-    const nine = new Date(2026, 11, 21, 9, 2).getTime();
-    const minutes = (n: number) => nine + n * 60_000;
+    const first = new Date();
+    first.setSeconds(0, 0);
+    first.setMinutes(first.getMinutes() - (first.getMinutes() % 5) + 5);
+    const minutes = (n: number) => first.getTime() + n * 60_000;
 
-    tick(nine);
-    expect(log(def.id)).toEqual([]);
-    tick(minutes(2));
-    expect(log(def.id)).toEqual([]);
-    tick(minutes(3));
+    // The scheduler's timer fires first at the due time itself.
+    tick(minutes(0));
     expect(log(def.id)).toEqual([['schedule', 'Schedule', 'accepted']]);
 
-    // Asleep through 9:10, 9:15 and 9:20: the latest delivers, the others are logged as skipped, but one already waits.
-    tick(minutes(19));
+    // Asleep through the next three: the latest delivers, the others are logged as skipped, but one already waits.
+    tick(minutes(17));
     expect(log(def.id)).toEqual([
       ['schedule', 'Schedule', 'skipped'],
       ['schedule', 'Schedule', 'skipped'],
@@ -81,6 +86,12 @@ describe('a schedule', () => {
     setStoredState(def.id, 'paused');
     tick(minutes(40));
     expect(log(def.id)).toHaveLength(3);
+
+    // A schedule added to one already active counts from then too.
+    const called = await make('Called', [{ kind: 'endpoint' }]);
+    await editAutomation(called.id, { triggers: [{ kind: 'schedule', every: 5 }] });
+    tick(minutes(0));
+    expect(log(called.id)).toEqual([['schedule', 'Schedule', 'accepted']]);
   });
 });
 
