@@ -1447,9 +1447,15 @@ priv fn on_reply(mut st: ouid.State, id: u64, ok: bool, value: std.json.Value, e
             if ok { reply_list(mut st, to, host) } else { reply_failed(mut st, to, 500, error) }
         },
         .Forward { call, channel } => forwarded(mut st, host, call, channel, ok, value, error),
-        .ForwardApi { to } => forwarded_api(mut st, host, to, ok, value, error),
+        .ForwardApi { to, asked } => forwarded_api(mut st, host, to, asked, ok, value, error),
         .Merge { id } => merge_answer(mut st, host, id, ok, value),
-        .Follows { what } => ouid.follows.machine_replied(mut st, host, what, ok, to_local(st, host, value)),
+        .Follows { what } => {
+            if what.starts_with("lookup\t") {
+                ouid.follows.looked_up(mut st, what, ok, to_local(st, host, value))
+            } else {
+                ouid.follows.machine_replied(mut st, host, what, ok, to_local(st, host, value))
+            }
+        },
     }
 }
 

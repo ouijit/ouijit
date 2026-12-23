@@ -527,12 +527,8 @@ pub fn route_http(mut st: ouid.State, owner: str, req: ouid.Request) -> bool nee
             st.respond(req.call, 400, ouid.object1("error", ouid.text(MACHINE_ICON_ERROR)))
             return true
         }
-        let connected = match find(st, host) {
-            .Some(i) => st.machines.all[i].connected,
-            .None => false,
-        }
-        if !connected || !remote_call(mut st, host, "ouid:api", ouid.list([to_remote(host, forwarded_call(req))]), Purpose.ForwardApi { to: ReplyTo.Http { call: req.call, name: "" } }) {
-            st.respond(req.call, 503, ouid.object1("error", ouid.text("$host is not connected")))
+        if !ouid.follows.before_elsewhere(mut st, host, req) {
+            forward_api(mut st, host, req)
         }
         return true
     }
@@ -584,14 +580,31 @@ pub fn create_project_on(mut st: ouid.State, req: ouid.Request, machine: str, na
         .Some(i) => st.machines.all[i].connected,
         .None => false,
     }
-    if !connected || !remote_call(mut st, host, "ouid:api", ouid.list([o.finish()]), Purpose.ForwardApi { to: ReplyTo.Http { call: req.call, name: "" } }) {
+    if !connected || !remote_call(mut st, host, "ouid:api", ouid.list([o.finish()]), Purpose.ForwardApi { to: ReplyTo.Http { call: req.call, name: "" }, asked: .None }) {
         return ouid.http_error(503, "$host is not connected")
     }
     .Later
 }
 
-pub fn forwarded_api(mut st: ouid.State, host: str, to: ReplyTo, ok: bool, value: std.json.Value, error: str) needs { ouid.Os } {
+/// Sends an API request on to the machine it names, answered when that machine answers.
+pub fn forward_api(mut st: ouid.State, host: str, req: ouid.Request) needs { ouid.Os } {
+    let connected = match find(st, host) {
+        .Some(i) => st.machines.all[i].connected,
+        .None => false,
+    }
+    let call = req.call
+    let args = ouid.list([to_remote(host, forwarded_call(req))])
+    if !connected || !remote_call(mut st, host, "ouid:api", args, Purpose.ForwardApi { to: ReplyTo.Http { call, name: "" }, asked: .Some(req.clone()) }) {
+        ouid.follows.after_elsewhere(mut st, host, req, 503, std.json.Value.Null)
+        st.respond(call, 503, ouid.object1("error", ouid.text("$host is not connected")))
+    }
+}
+
+pub fn forwarded_api(mut st: ouid.State, host: str, to: ReplyTo, asked: Option<ouid.Request>, ok: bool, value: std.json.Value, error: str) needs { ouid.Os } {
     if !ok {
+        if asked is .Some(req) {
+            ouid.follows.after_elsewhere(mut st, host, req, 503, std.json.Value.Null)
+        }
         reply_failed(mut st, to, 503, error)
         return
     }
@@ -600,6 +613,9 @@ pub fn forwarded_api(mut st: ouid.State, host: str, to: ReplyTo, ok: bool, value
         learn_ids(mut st, i, ouid.field(ouid.field(answer, "data"), "data"))
     }
     let status = ouid.field_u64(answer, "status") ?? 500
+    if asked is .Some(req) {
+        ouid.follows.after_elsewhere(mut st, host, req, status, ouid.field(ouid.field(answer, "data"), "data"))
+    }
     match to {
         .Http { call, .. } => st.respond(call, status.to_u16(), ouid.field(answer, "data")),
         .Socket { call } => st.answer(call, .Done { value: answer }),
@@ -642,12 +658,14 @@ pub fn answer_forwarded_api(mut st: ouid.State, c: ouid.Call, call: std.json.Val
         route: st.routes[i].pattern.clone(),
         params,
     }
+    // A route can answer through `State.respond` before it returns `.Later`.
+    st.machines.apis.insert(serial, c.clone())
     match ouid.http_owner(mut st, owner, req) {
-        .Respond { status, body } => .Done { value: api_answer(status, body) },
-        .Later => {
-            st.machines.apis.insert(serial, c.clone())
-            .Later
+        .Respond { status, body } => {
+            st.machines.apis.remove(serial)
+            .Done { value: api_answer(status, body) }
         },
+        .Later => .Later,
     }
 }
 

@@ -176,7 +176,7 @@ pub enum Purpose {
     Removing { step: u64, forget: bool, waiters: Vec<Waiter> },
     Option { to: ReplyTo },
     Forward { call: ouid.Call, channel: str },
-    ForwardApi { to: ReplyTo },
+    ForwardApi { to: ReplyTo, asked: Option<ouid.Request> },
     Merge { id: u64 },
     Follows { what: str },
 }
