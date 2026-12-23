@@ -1,0 +1,110 @@
+namespace ouid.db.projects
+
+/// Global-settings keys of the form `<prefix><projectPath>`, which move with a
+/// project's path. Must match `PATH_KEYED_SETTING_PREFIXES` in today's
+/// `src/db/repos/projectRepo.ts` and the renderer stores that write them.
+priv const PATH_KEYED_SETTING_PREFIXES: [str; 4] = ["canvas:", "worktree:", "experimental:", "customSandbox:"]
+
+pub struct ProjectRow {
+    pub path: str
+    pub name: str
+    pub added_at: str
+    pub icon_color: Option<str>
+    pub icon_image: Option<str>
+    pub sort_order: i64
+}
+
+priv fn from_row(r: ouid.db.Row) -> ProjectRow {
+    ProjectRow {
+        path: r.text("path") ?? ""
+        name: r.text("name") ?? ""
+        added_at: r.text("added_at") ?? ""
+        icon_color: r.text("icon_color")
+        icon_image: r.text("icon_image")
+        sort_order: r.int("sort_order") ?? 0
+    }
+}
+
+pub fn all(db: ouid.db.Db) -> Vec<ProjectRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let rows: Vec<ProjectRow> = []
+    for r in db.query("SELECT * FROM projects ORDER BY sort_order, name COLLATE NOCASE", [])? {
+        rows.push(from_row(r))
+    }
+    rows
+}
+
+pub fn by_path(db: ouid.db.Db, path: str) -> Option<ProjectRow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let r = db.get("SELECT * FROM projects WHERE path = ?", [.Text(path.clone())])?
+    if r is .Some(row) { .Some(from_row(row)) } else { .None }
+}
+
+/// Adds the project last in the list; a project already there is left as it is.
+pub fn add(db: ouid.db.Db, path: str, name: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    db.transaction() {
+        let _ = db.run(
+            "INSERT OR IGNORE INTO projects (path, name, sort_order) VALUES (?, ?, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM projects))",
+            [.Text(path.clone()), .Text(name.clone())],
+        )?
+        let _ = db.run("INSERT OR IGNORE INTO project_counters (project_path) VALUES (?)", [.Text(path.clone())])?
+    }?
+}
+
+/// The project as a path names it, added under its last segment if it is not yet known.
+pub fn ensure(db: ouid.db.Db, path: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    if by_path(db, path)?.is_some() { return }
+    let segments = path.split("/")
+    let last = segments[segments.len() - 1].clone()
+    add(db, path, if last.is_empty() { path.clone() } else { last })?
+}
+
+/// Removes the project; its tasks, counter, hooks and scripts go with it.
+pub fn remove(db: ouid.db.Db, path: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run("DELETE FROM projects WHERE path = ?", [.Text(path.clone())])?
+}
+
+/// Rewrites a project's path everywhere it is stored. Nothing references
+/// `projects(path)` with ON UPDATE CASCADE, so every table moves in one
+/// transaction with foreign-key checks deferred to its commit.
+pub fn update_path(db: ouid.db.Db, old_path: str, new_path: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    db.transaction() {
+        db.exec("PRAGMA defer_foreign_keys = ON")?
+        for table in [("projects", "path"), ("tasks", "project_path"), ("project_counters", "project_path"), ("hooks", "project_path"), ("scripts", "project_path")] {
+            let _ = db.run("UPDATE ${table.0} SET ${table.1} = ? WHERE ${table.1} = ?", [.Text(new_path.clone()), .Text(old_path.clone())])?
+        }
+        for prefix in PATH_KEYED_SETTING_PREFIXES {
+            let _ = db.run(
+                "UPDATE OR REPLACE global_settings SET key = ? WHERE key = ?",
+                [.Text("$prefix$new_path"), .Text("$prefix$old_path")],
+            )?
+        }
+    }?
+}
+
+/// `.None` falls back to the color generated from the project's name.
+pub fn set_icon_color(db: ouid.db.Db, path: str, color: Option<str>) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run("UPDATE projects SET icon_color = ? WHERE path = ?", [ouid.db.Sql.text_or_null(color), .Text(path.clone())])?
+}
+
+pub fn set_icon_image(db: ouid.db.Db, path: str, file: Option<str>) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run("UPDATE projects SET icon_image = ? WHERE path = ?", [ouid.db.Sql.text_or_null(file), .Text(path.clone())])?
+}
+
+pub fn is_icon_image_used(db: ouid.db.Db, file: str) -> bool needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    db.get("SELECT 1 FROM projects WHERE icon_image = ?", [.Text(file.clone())])?.is_some()
+}
+
+/// `paths` first, in that order, then the rest as they were: every project gets a place of its own.
+pub fn reorder(db: ouid.db.Db, paths: [str]) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let order: Vec<str> = []
+    for p in paths {
+        order.push(p.clone())
+    }
+    for row in all(db)? {
+        if !order.contains(row.path) { order.push(row.path.clone()) }
+    }
+    db.transaction() {
+        for i in 0..order.len() {
+            let _ = db.run("UPDATE projects SET sort_order = ? WHERE path = ?", [.Int(i.to_i64()), .Text(order[i].clone())])?
+        }
+    }?
+}

@@ -1,0 +1,64 @@
+namespace ouid.db
+
+test "a database keeps what is written to it and reports what went wrong" {
+    provide { std.sys.Host, Sqlite } {
+    let t = std.r#test.TempDir.with_prefix("ouid-db")?
+    defer std.r#test.TempDir.close_quiet(move t)
+    let path = t.join("x.db")?
+        let db = Db.open(path)?
+        db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, score REAL, data BLOB)")?
+        let first = db.run("INSERT INTO t (name, score, data) VALUES (?, ?, ?)", [Sql.Text("héllo"), Sql.Real(1.5), Sql.Blob([1, 2])])?
+        assert first.changes == 1 && first.last_id == 1
+        db.run("INSERT INTO t (name) VALUES (?)", [Sql.from_json(std.json.Value.Str { value: "two" })])?
+        let rows = db.query("SELECT * FROM t ORDER BY id", [])?
+        assert rows.len() == 2
+        assert rows[0].text("name") == .Some("héllo")
+        assert rows[0].int("id") == .Some(1)
+        assert rows[1].get_view("score") is .Some(.Null)
+        std.test.assert_eq("json", rows[0].to_json().encode(), r#"{"id":1,"name":"héllo","score":1.5,"data":[1,2]}"#)
+        assert db.get("SELECT name FROM t WHERE id = ?", [Sql.Int(9)])?.is_none()
+
+        let failed = try { db.exec("SELEC 1")?; "" } catch { DbError { message, .. } => message }
+        std.test.assert_eq("error", failed, "near \"SELEC\": syntax error")
+        Db.close(move db)
+        let again = Db.open(path)?
+        let mode = again.get("PRAGMA journal_mode", [])?
+        assert mode is .Some(r) && r.text("journal_mode") == .Some("wal")
+        Db.close(move again)
+    }
+}
+
+test "a transaction keeps all of its writes or none, and nests as a savepoint" {
+    provide { Sqlite } {
+        let db = Db.open(":memory:")?
+        defer Db.close(move db)
+        db.exec("CREATE TABLE t (n INTEGER)")?
+        let failed = try {
+            db.transaction() {
+                let _ = db.run("INSERT INTO t VALUES (1)", [])?
+                db.exec("INSERT INTO missing VALUES (2)")?
+            }?
+            false
+        } catch {
+            DbError { .. } => true
+        }
+        assert failed
+        assert db.query("SELECT n FROM t", [])?.is_empty()
+
+        db.transaction() {
+            let _ = db.run("INSERT INTO t VALUES (1)", [])?
+            let _ = try {
+                db.transaction() {
+                    let _ = db.run("INSERT INTO t VALUES (2)", [])?
+                    db.exec("SELEC")?
+                }?
+            }
+            let _ = db.run("INSERT INTO t VALUES (3)", [])?
+        }?
+        let kept: Vec<i64> = []
+        for r in db.query("SELECT n FROM t ORDER BY n", [])? {
+            kept.push(r.int("n") ?? 0)
+        }
+        assert kept == [1, 3]
+    }
+}

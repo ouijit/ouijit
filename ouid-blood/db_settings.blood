@@ -1,0 +1,30 @@
+namespace ouid.db.settings
+
+pub struct Setting {
+    pub key: str
+    pub value: str
+}
+
+pub fn get(db: ouid.db.Db, key: str) -> Option<str> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let r = db.get("SELECT value FROM global_settings WHERE key = ?", [.Text(key.clone())])?
+    if r is .Some(row) { row.text("value") } else { .None }
+}
+
+pub fn set(db: ouid.db.Db, key: str, value: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run(
+        "INSERT INTO global_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [.Text(key.clone()), .Text(value.clone())],
+    )?
+}
+
+pub fn starting_with(db: ouid.db.Db, prefix: str) -> Vec<Setting> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let found: Vec<Setting> = []
+    for r in db.query("SELECT key, value FROM global_settings WHERE substr(key, 1, length(?)) = ?", [.Text(prefix.clone()), .Text(prefix.clone())])? {
+        found.push(Setting { key: r.text("key") ?? "", value: r.text("value") ?? "" })
+    }
+    found
+}
+
+pub fn delete(db: ouid.db.Db, key: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run("DELETE FROM global_settings WHERE key = ?", [.Text(key.clone())])?
+}

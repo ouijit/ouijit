@@ -2,4 +2,8 @@ Package {
     name: "ouid"
     version: "0.1.0"
     entry: "ouid.main"
+    ffi: Ffi {
+        symbols: ["sqlite3_*", "strlen", "memcpy"]
+        macos: Link { libs: ["sqlite3"] }
+    }
 }

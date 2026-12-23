@@ -1,0 +1,31 @@
+namespace ouid.db.hooks
+
+test "a project has one hook of each type, sandboxed only where a sandbox can run it" {
+    provide { std.sys.Host, ouid.db.Sqlite } {
+        let t = std.r#test.TempDir.with_prefix("ouid-hooks")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let db = ouid.db.Db.open_migrated(t.join("ouijit.db")?)?
+        defer ouid.db.Db.close(move db)
+
+        let start = save(db, "/p/app", Hook { r#type: "start", name: "Setup", command: "npm i", sandbox: .Some("nono") })?
+        assert start.id.len() == 36 && start.sandbox == .Some("nono") && !start.restart_if_running
+        assert ouid.db.projects.by_path(db, "/p/app")? is .Some(p) && p.name == "app"
+
+        let run = save(db, "/p/app", Hook { r#type: "run", name: "Dev", command: "npm run dev", sandbox: .Some("nono"), restart_if_running: true })?
+        assert run.sandbox.is_none() && run.restart_if_running
+        let odd = save(db, "/p/app", Hook { r#type: "done", name: "Done", command: "true", sandbox: .Some("docker") })?
+        assert odd.sandbox.is_none()
+
+        let replaced = save(db, "/p/app", Hook { id: .Some("h1"), r#type: "start", name: "Setup", command: "pnpm i", description: .Some("deps") })?
+        assert replaced.id == "h1" && replaced.command == "pnpm i" && replaced.description == .Some("deps") && replaced.sandbox.is_none()
+
+        let types: Vec<str> = []
+        for h in for_project(db, "/p/app")? {
+            types.push(h.r#type.clone())
+        }
+        assert types == ["done", "run", "start"]
+        delete_by_type(db, "/p/app", "run")?
+        assert by_type(db, "/p/app", "run")?.is_none()
+        assert for_project(db, "/p/app")?.len() == 2
+    }
+}
