@@ -1,5 +1,5 @@
 import { test, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 
 import { TerminalBody } from '../../components/terminal/TerminalBody';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
@@ -21,7 +21,10 @@ const PLAN: TerminalPanel = { id: 'plan', kind: 'plan', planPath: '/w/plan.md' }
 const BROWSER: TerminalPanel = { id: 'browser', kind: 'browser', url: 'http://localhost:4321' };
 
 const settings = new Map<string, string>();
-let rowWidth = 1000;
+let rowWidth: number;
+let zoom: number;
+/** What the canvas around a card does with a double-click on it. */
+const zoomToCard = vi.fn();
 
 function openCard(ptyId: string, display: Partial<TerminalDisplayState>, page = false) {
   terminalInstances.set(ptyId, {
@@ -36,7 +39,11 @@ function openCard(ptyId: string, display: Partial<TerminalDisplayState>, page = 
     runnerChildren: new Map(),
   } as unknown as RegisteredTerminal);
   useTerminalStore.getState().addTerminal('/w', ptyId, { ...DEFAULT_DISPLAY_STATE, ptyId, ...display });
-  const { container } = render(<TerminalBody ptyId={ptyId} projectPath="/w" page={page} />);
+  const { container } = render(
+    <div onDoubleClick={zoomToCard}>
+      <TerminalBody ptyId={ptyId} projectPath="/w" page={page} />
+    </div>,
+  );
   const main = container.querySelector<HTMLElement>('[data-card-main]')!;
   const divider = main.nextElementSibling as HTMLElement;
   return { main, divider, panel: divider.nextElementSibling as HTMLElement };
@@ -47,9 +54,8 @@ function drawn(side: HTMLElement): number {
   const px = side.style.flexBasis.replace(/([\d.]+)(px|%)/g, (_, n, unit) =>
     String(unit === '%' ? (Number(n) / 100) * rowWidth : n),
   );
-  const min = Math.min;
   const clamp = (low: number, value: number, high: number) => Math.max(low, Math.min(value, high));
-  return Math.round(new Function('min', 'clamp', `return ${px}`)(min, clamp));
+  return Math.round(new Function('min', 'clamp', `return ${px}`)(Math.min, clamp));
 }
 
 function drag(divider: HTMLElement, from: number, to: number) {
@@ -67,6 +73,7 @@ async function relaunch() {
 
 beforeEach(() => {
   rowWidth = 1000;
+  zoom = 1;
   settings.clear();
   useUIStore.setState(useUIStore.getInitialState());
   vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) => settings.get(key));
@@ -75,8 +82,11 @@ beforeEach(() => {
     return { success: true };
   });
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
-    () => ({ left: 0, right: rowWidth, width: rowWidth }) as DOMRect,
+    () => ({ left: 0, right: rowWidth * zoom, width: rowWidth * zoom }) as DOMRect,
   );
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.querySelector(':scope > [data-card-main]') ? rowWidth : 0;
+  });
 });
 
 afterEach(() => {
@@ -94,7 +104,7 @@ test('one split serves every card, panel kind and the main Chat page, saved on r
 
   fireEvent.mouseDown(diff.divider, { clientX: 500 });
   fireEvent.mouseMove(document, { clientX: 300, buttons: 1 });
-  expect(drawn(diff.panel)).toBe(700);
+  expect([drawn(diff.main), drawn(diff.panel)]).toEqual([300, 700]);
   expect(settings.size).toBe(0);
   fireEvent.mouseUp(document);
   expect(open.map((card) => drawn(card.panel))).toEqual([700, 700, 700]);
@@ -126,13 +136,35 @@ test('a window too narrow for the split draws both sides at a usable width and l
   rowWidth = 300;
   expect([drawn(card.main), drawn(card.panel)]).toEqual([150, 150]);
 
-  // A click on the divider is not a drag, even with the move Chromium can send along with it.
+  // Nor does the divider change it without moving: pushed against its limit, or clicked with an unsteady hand.
+  drag(card.divider, 150, 40);
   rowWidth = 500;
-  drag(card.divider, 200, 200);
-  await act(async () => {});
+  drag(card.divider, 200, 40);
+  drag(card.divider, 200, 202);
 
   rowWidth = 1000;
   expect(drawn(card.panel)).toBe(750);
   await relaunch();
-  expect(drawn(openCard('after restart', { diffPanelOpen: true }).panel)).toBe(750);
+  const restored = openCard('after restart', { diffPanelOpen: true });
+  expect(drawn(restored.panel)).toBe(750);
+
+  // Moved off the limit, it is a choice like any other.
+  rowWidth = 500;
+  drag(restored.divider, 200, 250);
+  rowWidth = 1000;
+  expect(drawn(restored.panel)).toBe(500);
+});
+
+test('on a zoomed canvas the divider follows the pointer, and resetting it leaves the canvas where it is', () => {
+  const card = openCard('node', { diffPanelOpen: true });
+  zoom = 0.4;
+  drag(card.divider, 200, 120);
+  expect(drawn(card.main)).toBe(300);
+  zoom = 2;
+  drag(card.divider, 600, 100);
+  expect(drawn(card.main)).toBe(200);
+
+  fireEvent.doubleClick(card.divider);
+  expect(drawn(card.main)).toBe(500);
+  expect(zoomToCard).not.toHaveBeenCalled();
 });

@@ -791,7 +791,6 @@ const SCENES = [
     file: 'lens',
     needsProject: true,
     diffPtyId: 'capture-pty-2',
-    // The panel's side carries the parts rail and the document both.
     panelSplit: 0.64,
     diffLens: {
       name: 'Lead with what could break',

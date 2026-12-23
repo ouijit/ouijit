@@ -28,10 +28,11 @@ interface TerminalBodyProps {
   page?: boolean;
 }
 
-/** Neither side of the split is drawn narrower than this while there is room for both. */
 const MIN_SIDE_WIDTH = 200;
+/** A click can carry a pixel or two of movement. */
+const DRAG_THRESHOLD = 3;
 
-/** A side's width at its share of the row. In CSS, so a narrow row bends what is drawn and never the saved split. */
+/** In CSS, so a narrow row bends what is drawn and never the saved split. */
 function sideWidth(share: number): string {
   const min = `min(${MIN_SIDE_WIDTH}px, 50%)`;
   return `clamp(${min}, ${share * 100}%, 100% - ${min})`;
@@ -122,13 +123,17 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
     let dragged: number | null = null;
 
     const follow = (clientX: number) => {
-      // Chromium can send a move that goes nowhere with a click. Following it
-      // would save the split as a narrow row draws it.
-      if (dragged === null && clientX === startX) return;
+      if (dragged === null && Math.abs(clientX - startX) < DRAG_THRESHOLD) return;
       const rect = row.getBoundingClientRect();
-      const totalWidth = rect.width - handle.offsetWidth;
-      const min = Math.min(MIN_SIDE_WIDTH / totalWidth, 0.5);
-      dragged = clampPanelSplit(Math.max(min, Math.min(1 - min, 1 - (clientX - rect.left) / totalWidth)));
+      // The canvas zooms its cards, which scales the rect but not the row's own width.
+      const x = ((clientX - rect.left) * row.offsetWidth) / rect.width;
+      const width = row.offsetWidth - handle.offsetWidth;
+      const min = Math.min(MIN_SIDE_WIDTH / width, 0.5);
+      const drawn = (share: number) => Math.max(min, Math.min(1 - min, clampPanelSplit(share)));
+      const saved = useUIStore.getState().panelSplit;
+      const next = drawn(1 - x / width);
+      // Held at a narrow row's limit, the divider has not moved from the saved split.
+      dragged = next === drawn(saved) ? saved : next;
       panel.style.flexBasis = sideWidth(dragged);
       if (xtermEl) xtermEl.style.flexBasis = sideWidth(1 - dragged);
     };
@@ -214,7 +219,11 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
             }
             style={{ cursor: 'col-resize' }}
             title="Resize the panel — double-click to reset"
-            onDoubleClick={() => useUIStore.getState().setPanelSplit(PANEL_SPLIT_DEFAULT)}
+            onDoubleClick={(event) => {
+              // The canvas zooms to a card that is double-clicked.
+              event.stopPropagation();
+              useUIStore.getState().setPanelSplit(PANEL_SPLIT_DEFAULT);
+            }}
           />
         )}
         {slotMounted && (
