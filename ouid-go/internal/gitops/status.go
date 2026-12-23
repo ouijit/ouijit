@@ -23,19 +23,19 @@ func getGitStatus(project string) *gitStatus {
 	if err != nil {
 		return nil
 	}
-	status, err := git(project, "status", "--porcelain")
+	status, err := Git(project, "status", "--porcelain")
 	return &gitStatus{Branch: branch, IsDirty: err == nil && status != ""}
 }
 
 var mainBranches sync.Map
 
-// mainBranch is main or master, cached because the status poll asks on every
+// MainBranch is main or master, cached because the status poll asks on every
 // refresh and a main branch does not change during a session.
-func mainBranch(project string) string {
+func MainBranch(project string) string {
 	if cached, ok := mainBranches.Load(project); ok {
 		return cached.(string)
 	}
-	out, err := git(project, "branch", "--list", "main", "master")
+	out, err := Git(project, "branch", "--list", "main", "master")
 	if err != nil {
 		return "main"
 	}
@@ -116,7 +116,7 @@ func gitFileStatus(dir, diffBase, defaultBase string) *fileStatus {
 // is worked on, and commits others landed there would otherwise show up
 // inverted as changes of yours.
 func readFileStatus(dir, diffBase, defaultBase string) *fileStatus {
-	main := mainBranch(dir)
+	main := MainBranch(dir)
 	fallback := defaultBase
 	if fallback == "" {
 		fallback = main
@@ -242,7 +242,7 @@ func gitDropdownInfo(project string) *dropdownInfo {
 	if err != nil {
 		return nil
 	}
-	main := mainBranch(project)
+	main := MainBranch(project)
 	current := extendedStatus{Branch: branch, Uncommitted: uncommitted(project)}
 	if counts, err := gitTrim(project, "rev-list", "--left-right", "--count", "HEAD...@{upstream}"); err == nil {
 		ahead, behind, _ := strings.Cut(counts, "\t")
@@ -339,4 +339,13 @@ func formatAge(seconds int64) string {
 		return strconv.FormatInt(minutes, 10) + "m"
 	}
 	return "now"
+}
+
+// FilesInDiff is every file the diff against base contains, untracked last.
+func FilesInDiff(dir, base string) []github.ChangedFile {
+	status := gitFileStatus(dir, base, "")
+	if status == nil {
+		return []github.ChangedFile{}
+	}
+	return append(append([]github.ChangedFile{}, status.ChangedFiles...), status.UntrackedFiles...)
 }

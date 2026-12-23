@@ -18,7 +18,7 @@ type branchInfo struct {
 
 func listBranches(project string) []branchInfo {
 	branches := []branchInfo{}
-	main := mainBranch(project)
+	main := MainBranch(project)
 	out, err := gitTrim(project, "for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads/")
 	if err != nil {
 		return branches
@@ -151,7 +151,7 @@ func fetchDiffBase(project, ref string) outcome {
 	if !ok || remote == "" {
 		return failed(ref + " is not a remote-tracking branch")
 	}
-	_, err := git(project, "fetch", "--no-tags", "--force", remote, "+refs/heads/"+branch+":refs/remotes/"+remote+"/"+branch)
+	_, err := Git(project, "fetch", "--no-tags", "--force", remote, "+refs/heads/"+branch+":refs/remotes/"+remote+"/"+branch)
 	if err != nil {
 		return failed(err.Error())
 	}
@@ -161,7 +161,7 @@ func fetchDiffBase(project, ref string) outcome {
 const overwrittenChanges = "Uncommitted changes would be overwritten. Commit or stash first."
 
 func checkoutBranch(project, branch string) outcome {
-	_, err := git(project, "checkout", branch)
+	_, err := Git(project, "checkout", branch)
 	switch {
 	case err == nil:
 		return outcome{Success: true}
@@ -174,7 +174,7 @@ func checkoutBranch(project, branch string) outcome {
 }
 
 func createBranch(project, branch string) outcome {
-	_, err := git(project, "checkout", "-b", branch)
+	_, err := Git(project, "checkout", "-b", branch)
 	switch {
 	case err == nil:
 		return outcome{Success: true}
@@ -193,26 +193,26 @@ func mergeIntoMain(project string) outcome {
 	if err != nil {
 		return failed("Not a git repository")
 	}
-	main := mainBranch(project)
+	main := MainBranch(project)
 	if current == main {
 		return failed("Already on main branch")
 	}
-	status, err := git(project, "status", "--porcelain")
+	status, err := Git(project, "status", "--porcelain")
 	if err != nil {
 		return failed("Failed to check git status")
 	}
 	if status != "" {
 		return failed("Uncommitted changes. Commit or stash first.")
 	}
-	if _, err := git(project, "checkout", main); err != nil {
+	if _, err := Git(project, "checkout", main); err != nil {
 		if strings.Contains(err.Error(), "Your local changes") {
 			return failed("Uncommitted changes would be overwritten")
 		}
 		return failed("Failed to checkout " + main)
 	}
-	if _, err := git(project, "merge", current); err != nil {
-		git(project, "merge", "--abort")
-		git(project, "checkout", current)
+	if _, err := Git(project, "merge", current); err != nil {
+		Git(project, "merge", "--abort")
+		Git(project, "checkout", current)
 		if strings.Contains(err.Error(), "CONFLICT") {
 			return failed("Merge conflicts. Resolve manually.")
 		}

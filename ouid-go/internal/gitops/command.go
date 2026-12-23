@@ -27,9 +27,9 @@ var hardened = []string{
 	"-c", "core.sshCommand=ssh",
 }
 
-// git runs in dir against the repository Ouijit recorded for it, and returns
+// Git runs in dir against the repository Ouijit recorded for it, and returns
 // stdout even when git exits non-zero.
-func git(dir string, args ...string) (string, error) {
+func Git(dir string, args ...string) (string, error) {
 	loc, err := locate(dir)
 	if err != nil {
 		return "", err
@@ -53,7 +53,7 @@ func git(dir string, args ...string) (string, error) {
 }
 
 func gitTrim(dir string, args ...string) (string, error) {
-	out, err := git(dir, args...)
+	out, err := Git(dir, args...)
 	return strings.TrimSpace(out), err
 }
 

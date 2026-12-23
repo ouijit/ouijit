@@ -50,14 +50,14 @@ func init() {
 		return mergeIntoMain(a.String(0)), nil
 	})
 	ipc.Handle("get-file-diff", func(a ipc.Args) (any, error) {
-		return fileDiff(a.String(0), a.String(1), optionalInt(a, 2), a.Bool(3)), nil
+		return FileDiff(a.String(0), a.String(1), optionalInt(a, 2), a.Bool(3)), nil
 	})
 
 	ipc.Handle("worktree:get-diff", func(a ipc.Args) (any, error) {
 		return worktreeDiff(a.String(0), a.String(1), a.String(2)), nil
 	})
 	ipc.Handle("worktree:get-file-diff", func(a ipc.Args) (any, error) {
-		return worktreeFileDiff(a.String(0), a.String(1), a.String(2), a.String(3), optionalInt(a, 4)), nil
+		return WorktreeFileDiff(a.String(0), a.String(1), a.String(2), a.String(3), optionalInt(a, 4)), nil
 	})
 	ipc.Handle("worktree:merge", func(a ipc.Args) (any, error) {
 		return mergeWorktreeBranch(a.String(0), a.String(1), "", ""), nil
@@ -69,7 +69,7 @@ func init() {
 		return listBranches(a.String(0)), nil
 	})
 	ipc.Handle("worktree:get-main-branch", func(a ipc.Args) (any, error) {
-		return mainBranch(a.String(0)), nil
+		return MainBranch(a.String(0)), nil
 	})
 
 	ipc.Handle("open-file-in-editor", func(a ipc.Args) (any, error) {

@@ -18,26 +18,26 @@ func contextArgs(contextLines *int) []string {
 // readFileDiff runs one file's git diff. quiet is for --no-index, which exits
 // 1 to mean the two differ while still writing the diff.
 func readFileDiff(dir, file string, quiet bool, args ...string) *github.FileDiff {
-	out, err := git(dir, append([]string{"diff"}, args...)...)
+	out, err := Git(dir, append([]string{"diff"}, args...)...)
 	if err != nil && !quiet {
 		return nil
 	}
 	return github.ToFileDiff(file, out)
 }
 
-// fileDiff is one file against HEAD, or the whole of it as additions when it is
+// FileDiff is one file against HEAD, or the whole of it as additions when it is
 // untracked; callers already have the status, so it is not probed here.
-func fileDiff(dir, file string, contextLines *int, untracked bool) *github.FileDiff {
+func FileDiff(dir, file string, contextLines *int, untracked bool) *github.FileDiff {
 	if untracked {
 		return readFileDiff(dir, file, true, append(append([]string{"--no-index"}, contextArgs(contextLines)...), "/dev/null", file)...)
 	}
 	return readFileDiff(dir, file, false, append(contextArgs(contextLines), "HEAD", "--", file)...)
 }
 
-// worktreeFileDiff is one file under the comparison gitFileStatus lists, so its
+// WorktreeFileDiff is one file under the comparison gitFileStatus lists, so its
 // hunks match the counts in that row. A rename needs oldPath: git pairs the two
 // sides only when both are in the pathspec.
-func worktreeFileDiff(dir, base, file, oldPath string, contextLines *int) *github.FileDiff {
+func WorktreeFileDiff(dir, base, file, oldPath string, contextLines *int) *github.FileDiff {
 	args := append(contextArgs(contextLines), "--merge-base", base, "--", file)
 	if oldPath != "" && oldPath != file {
 		args = append(args, oldPath)
@@ -54,7 +54,7 @@ type worktreeDiffSummary struct {
 
 func worktreeDiff(project, branch, target string) *worktreeDiffSummary {
 	if target == "" {
-		target = mainBranch(project)
+		target = MainBranch(project)
 	}
 	rng := target + "..." + branch
 	type count struct{ add, del int }
@@ -94,4 +94,21 @@ func worktreeDiff(project, branch, target string) *worktreeDiffSummary {
 	}
 	summary.FilesChanged = len(summary.Files)
 	return summary
+}
+
+// BranchDiffPin is the merge base and head as SHAs, which move where branch
+// names stay put; "" when either end cannot be resolved.
+func BranchDiffPin(dir, rev, target string) string {
+	if target == "" {
+		target = MainBranch(dir)
+	}
+	mergeBase, err := gitTrim(dir, "merge-base", target, rev)
+	if err != nil || mergeBase == "" {
+		return ""
+	}
+	head, err := gitTrim(dir, "rev-parse", rev)
+	if err != nil || head == "" {
+		return ""
+	}
+	return mergeBase + ".." + head
 }

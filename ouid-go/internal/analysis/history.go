@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"fmt"
+	"github.com/ouijit/ouijit/ouid-go/internal/gitops"
 	"math"
 	"regexp"
 	"sort"
@@ -23,7 +24,7 @@ type logCommit struct {
 // they merge). `--since` cuts on committer date, so commits whose author month
 // falls outside the window are dropped here: a commit that counts has to plot.
 func readLog(project, rng string) ([]logCommit, error) {
-	out, err := git(project, "log", rng, "--no-merges", "--numstat", "--find-renames",
+	out, err := gitops.Git(project, "log", rng, "--no-merges", "--numstat", "--find-renames",
 		fmt.Sprintf("--since=%d months ago", windowMonths), "--max-count=5000", "--format=%x01%H%x02%at%x02%aE%x02%aN")
 	if err != nil {
 		return nil, err

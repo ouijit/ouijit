@@ -17,7 +17,7 @@ var (
 
 func mergeWorktreeBranch(project, branch, message, target string) outcome {
 	if target == "" {
-		target = mainBranch(project)
+		target = MainBranch(project)
 	}
 	_, recorded := board.TaskOnBranch(project, branch)
 	if moved := refsMovedOutsideGit(project, recorded); len(moved) > 0 {
@@ -32,7 +32,7 @@ func mergeWorktreeBranch(project, branch, message, target string) outcome {
 		return failed(strings.Join(names, " and ") + " moved since this task started, and not by git on this computer. Check " + pronoun + " before merging.")
 	}
 
-	status, err := git(project, "status", "--porcelain")
+	status, err := Git(project, "status", "--porcelain")
 	if err != nil {
 		return failed("Failed to check git status")
 	}
@@ -44,7 +44,7 @@ func mergeWorktreeBranch(project, branch, message, target string) outcome {
 		return failed("Not a git repository")
 	}
 	if current != target {
-		if _, err := git(project, "checkout", target); err != nil {
+		if _, err := Git(project, "checkout", target); err != nil {
 			if strings.Contains(err.Error(), "Your local changes") {
 				return failed("Uncommitted changes would be overwritten")
 			}
@@ -55,16 +55,16 @@ func mergeWorktreeBranch(project, branch, message, target string) outcome {
 	if message == "" {
 		message = strings.ReplaceAll(branchTimestamp.ReplaceAllString(branch, ""), "-", " ")
 	}
-	_, err = git(project, "merge", "--squash", branch)
+	_, err = Git(project, "merge", "--squash", branch)
 	if err == nil {
-		_, err = git(project, "commit", "-m", message)
+		_, err = Git(project, "commit", "-m", message)
 	}
 	if err != nil {
-		if _, abortErr := git(project, "merge", "--abort"); abortErr != nil {
-			git(project, "reset", "--hard", "HEAD")
+		if _, abortErr := Git(project, "merge", "--abort"); abortErr != nil {
+			Git(project, "reset", "--hard", "HEAD")
 		}
 		if current != target {
-			git(project, "checkout", current)
+			Git(project, "checkout", current)
 		}
 		if strings.Contains(err.Error(), "CONFLICT") {
 			return failed("Merge conflicts. Resolve manually.")

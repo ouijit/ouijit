@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/ouijit/ouijit/ouid-go/internal/github"
 	"sync"
 
 	"github.com/ouijit/ouijit/ouid-go/internal/analysis"
@@ -23,11 +24,11 @@ type Subject interface {
 	// Key is opaque to the store, and names the diff a pane matches on.
 	Key() string
 	EmptyMessage() string
-	ListFiles() ([]ChangedFile, error)
-	DiffFor(file ChangedFile) *FileDiff
+	ListFiles() ([]github.ChangedFile, error)
+	DiffFor(file github.ChangedFile) *github.FileDiff
 	// Pin is compared with the stored one, never parsed; files are ones the
 	// caller has already listed, or nil.
-	Pin(files []ChangedFile) string
+	Pin(files []github.ChangedFile) string
 	// DropWhenStale is a pull request's choice, whose hunks a force-push
 	// removes; a worktree keeps drawing a drifted lens.
 	DropWhenStale() bool
@@ -224,7 +225,7 @@ func writeLens(s Subject, lensID string) error {
 	return saveLens(s, pin, body, lens, omitted)
 }
 
-func composePrompt(s Subject, files []ChangedFile, instruction string) (string, int) {
+func composePrompt(s Subject, files []github.ChangedFile, instruction string) (string, int) {
 	paths := make([]string, len(files))
 	for i, f := range files {
 		paths[i] = f.Path
@@ -236,8 +237,8 @@ func composePrompt(s Subject, files []ChangedFile, instruction string) (string, 
 
 // gather reads ten diffs at a time: each is a child process, and a 300-file
 // change would otherwise start 300 at once.
-func gather(s Subject, files []ChangedFile) map[string]*FileDiff {
-	diffs := make(map[string]*FileDiff, len(files))
+func gather(s Subject, files []github.ChangedFile) map[string]*github.FileDiff {
+	diffs := make(map[string]*github.FileDiff, len(files))
 	var mu sync.Mutex
 	for i := 0; i < len(files); i += 10 {
 		var wg sync.WaitGroup

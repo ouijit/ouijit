@@ -5,15 +5,14 @@ package analysis
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/ouijit/ouijit/ouid-go/internal/gitops"
 	"github.com/ouijit/ouijit/ouid-go/internal/ipc"
 	"github.com/ouijit/ouijit/ouid-go/internal/logx"
 	"github.com/ouijit/ouijit/ouid-go/internal/store"
@@ -542,8 +541,8 @@ func Invalidate(project string) {
 }
 
 func scan(project string) (*projectAnalysis, error) {
-	ref := mainBranch(project)
-	out, err := git(project, "rev-parse", "--verify", ref+"^{commit}")
+	ref := gitops.MainBranch(project)
+	out, err := gitops.Git(project, "rev-parse", "--verify", ref+"^{commit}")
 	sha := strings.TrimSpace(out)
 	if err != nil || sha == "" {
 		return nil, nil
@@ -605,7 +604,7 @@ func scan(project string) (*projectAnalysis, error) {
 }
 
 func isAncestor(project, ancestor, descendant string) bool {
-	_, err := git(project, "merge-base", "--is-ancestor", ancestor, descendant)
+	_, err := gitops.Git(project, "merge-base", "--is-ancestor", ancestor, descendant)
 	return err == nil
 }
 
@@ -651,39 +650,6 @@ func readComplexity(project string, m *model, known *omap[Complexity], touched m
 		out.set(c.path, complexityOf(string(body)))
 	}
 	return out
-}
-
-var hardened = []string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
-	"-c", "protocol.ext.allow=never", "-c", "core.sshCommand=ssh"}
-
-func git(dir string, args ...string) (string, error) {
-	cmd := exec.Command("git", append(append([]string{}, hardened...), args...)...)
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	if err != nil {
-		return string(out), fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
-	}
-	return string(out), nil
-}
-
-func mainBranch(project string) string {
-	out, err := git(project, "branch", "--list", "main", "master")
-	if err != nil {
-		return "main"
-	}
-	hasMaster := false
-	for _, line := range strings.Split(out, "\n") {
-		switch strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "*")) {
-		case "main":
-			return "main"
-		case "master":
-			hasMaster = true
-		}
-	}
-	if hasMaster {
-		return "master"
-	}
-	return "main"
 }
 
 func init() {
