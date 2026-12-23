@@ -13,7 +13,6 @@ import {
   _resetCacheForTesting,
 } from '../../db';
 import { setWorktreesRoot } from '../../paths';
-import { setTrashItem } from '../../platform';
 import { saveAttachment } from '../../attachments';
 import { purgeTask, restoreTask, taskTrashRisk, trashTask } from '../../taskTrash';
 import { listTrash, purgeTrash } from '../../trash';
@@ -23,7 +22,6 @@ const DAY = 24 * 60 * 60 * 1000;
 
 let tmpDir: string;
 let repoDir: string;
-let trashDir: string;
 
 function git(args: string, cwd = repoDir): string {
   return execSync(`git ${args}`, { cwd, encoding: 'utf8' }).trim();
@@ -73,11 +71,8 @@ beforeEach(async () => {
   _resetCacheForTesting();
   tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'ouijit-trash-'));
   repoDir = path.join(tmpDir, 'project');
-  trashDir = path.join(tmpDir, 'system-trash');
   await fsp.mkdir(repoDir);
-  await fsp.mkdir(trashDir);
   setWorktreesRoot(path.join(tmpDir, 'worktrees'));
-  setTrashItem((p) => fsp.rename(p, path.join(trashDir, `${path.basename(p)}-${Date.now()}`)));
   git('init -q -b main');
   git('config user.email t@t');
   git('config user.name t');
@@ -88,7 +83,6 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  setTrashItem(async (p) => fsp.rm(p, { recursive: true, force: true }));
   await fsp.rm(tmpDir, { recursive: true, force: true });
 });
 

@@ -24,7 +24,7 @@ import {
   setTaskProtectedRefs,
   type TaskMetadata,
 } from './db';
-import { fetchDiffBase, mergeWorktreeBranch } from './git';
+import { fetchDiffBase, mergeWorktreeBranch, type MergeResult } from './git';
 import { execGit } from './gitCommand';
 import { snapshotProtectedRefs } from './protectedRefs';
 import { parseWorktreeSettings, worktreeSettingsKey, type WorktreeSettings } from './worktreeSettings';
@@ -970,7 +970,7 @@ export async function shipWorktree(
   projectPath: string,
   worktreeBranch: string,
   commitMessage?: string,
-): Promise<{ success: boolean; error?: string; conflictFiles?: string[]; mergedBranch?: string }> {
+): Promise<MergeResult> {
   // Check for uncommitted changes in the worktree
   const worktrees = await listWorktrees(projectPath);
   const worktree = worktrees.find((wt) => wt.branch === worktreeBranch);
@@ -993,16 +993,5 @@ export async function shipWorktree(
   const task = await getTask(projectPath, worktreeBranch);
   const targetBranch = task?.mergeTarget;
 
-  // Attempt to merge
-  const result = mergeWorktreeBranch(projectPath, worktreeBranch, commitMessage, targetBranch);
-
-  if (!result.success && result.error?.includes('conflict')) {
-    return {
-      success: false,
-      error: result.error,
-      conflictFiles: [],
-    };
-  }
-
-  return result;
+  return mergeWorktreeBranch(projectPath, worktreeBranch, commitMessage, targetBranch);
 }

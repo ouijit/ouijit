@@ -17,7 +17,7 @@ import { getApiPort } from '../../../apiPort';
 import { issueToken, revokeAllTokens } from '../../../apiAuth';
 import { _resetCacheForTesting, addProject } from '../../../db';
 import { setAutomationsRoot } from '../../../paths';
-import { setTrashItem } from '../../../platform';
+import { trashed } from '../../agentGuard';
 import { parseDefinition } from '../../../automations/folder';
 
 vi.mock('../../../ptyManager', () => ({
@@ -30,7 +30,6 @@ vi.mock('../../../ptyManager', () => ({
 let tmp: string;
 let project: string;
 let automations: string;
-const trashed: string[] = [];
 
 class Exit extends Error {}
 
@@ -73,10 +72,6 @@ beforeAll(async () => {
   fs.mkdirSync(project);
   execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: project });
   setAutomationsRoot(automations);
-  setTrashItem(async (p) => {
-    trashed.push(p);
-    fs.rmSync(p, { recursive: true, force: true });
-  });
   await startHookServer();
 });
 
@@ -198,7 +193,8 @@ describe('an automation is a folder', () => {
     );
 
     expect(await ouijit('automation', 'delete', 'morning-brief')).toEqual({ deleted: 'morning-brief' });
-    expect(trashed).toContain(path.join(automations, 'morning-brief'));
+    expect(fs.existsSync(path.join(automations, 'morning-brief'))).toBe(false);
+    expect(trashed('morning-brief')).toHaveLength(1);
     await expect(ouijit('automation', 'get', 'morning-brief')).rejects.toThrow(/No automation morning-brief/);
   });
 });
