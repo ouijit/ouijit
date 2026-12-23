@@ -216,6 +216,7 @@ afterAll(async () => {
   agent.close();
   // The servers there outlive the bridge, as they would on a real machine.
   await Promise.all([remoteHome, bareHome, lockedHome, devHome].map(stopRemote));
+  for (const home of [remoteHome, bareHome, lockedHome, devHome]) signalAll(`${home}/`, 'KILL');
 }, 60_000);
 
 const sshLogged = () => (fs.existsSync(sshLog) ? fs.readFileSync(sshLog, 'utf8') : '');

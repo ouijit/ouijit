@@ -76,30 +76,47 @@ describe('Ouijit events', () => {
 });
 
 describe('a schedule', () => {
-  test('runs at its first due time from when it is created', { timeout: 150_000 }, async () => {
+  test('created active, wakes a run when it next comes due, and says when it runs after that', async () => {
     const ouid = await startOuid();
-    const created = await ouid.run<Automation & { next: number }>([
-      'automation',
+    const def = await automation(ouid, [
       'create',
-      'Every minute',
-      '--run',
-      'true',
-      '--sandbox',
-      'host',
+      'Tick',
       '--every',
       '1m',
+      '--sandbox',
+      'host',
+      '--run',
+      'echo "woke by $OUIJIT_WOKE"',
     ]);
-    const first = await until(
-      'the schedule delivered',
-      async () =>
-        (await automation<Array<{ key: string; status: string }>>(ouid, ['logs', created.id, '--deliveries']))[0],
-      140_000,
+    const due = (await automation<{ next: number }>(ouid, ['get', def.id])).next;
+    const run = await until(
+      'the schedule ran',
+      async () => {
+        const runs = await automation<
+          Array<{
+            outcome: string;
+            woke: string;
+            wokeSource: string;
+            wokeKey: string | null;
+            summary: string;
+            startedAt: number;
+          }>
+        >(ouid, ['logs', def.id]);
+        return runs.find((r) => r.outcome !== 'running');
+      },
+      70_000,
     );
-    expect(first).toMatchObject({
-      key: `schedule:${new Date(created.next).toISOString().slice(0, 16)}`,
-      status: 'accepted',
+    expect(run).toMatchObject({
+      outcome: 'done',
+      woke: 'Schedule',
+      wokeSource: 'schedule',
+      wokeKey: null,
+      summary: 'woke by Schedule',
     });
-  });
+    expect(run.startedAt).toBeGreaterThanOrEqual(due);
+    expect((await automation<{ next: number }>(ouid, ['get', def.id])).next).toBeGreaterThan(due);
+    expect(await deliveries(ouid, def.id)).toEqual([['schedule', 'Schedule', 'accepted']]);
+  }, 80_000);
 });
 
 describe('a URL', () => {

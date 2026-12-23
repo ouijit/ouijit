@@ -19,7 +19,7 @@ serves under `OUIJIT_E2E=1`: `e2e:api`, `e2e:token-for` and `ouid:shutdown`, and
 
 ## Still in `src/__tests__`, waiting on a test hook
 
-These 14 tests reach ouid through its internals because nothing outside can
+These 13 tests reach ouid through its internals because nothing outside can
 yet set up what they need. ouid gets no test-only hooks on the beta branches.
 Each moves here once the hook named for it exists. All paths are under
 `src/__tests__/integration/`.
@@ -33,7 +33,6 @@ Each moves here once the hook named for it exists. All paths are under
 | `automations/triggers`: a schedule runs once for what came due while it was away…   | a clock the test sets                                               |
 | `automations/runs`: a run the machine sleeps through…                               | a clock and power events the test sends                             |
 | `automations/runs`: a run with a command alone runs with no agent… (its time limit) | a clock the test sets                                               |
-| `automations/runs`: a run on `<agent>` (codex, pi, opencode)                        | recorded conversations for agents other than Claude                 |
 | `automations/runs`: a run whose agent asks                                          | recorded conversations for agents other than Claude                 |
 | `automations/runs`: a long history reads a page at a time…                          | runs started in the same millisecond, and a `before` for deliveries |
 | `automations/runs`: a run that fails counts toward Degraded…                        | a run recorded by an older build                                    |
@@ -41,9 +40,10 @@ Each moves here once the hook named for it exists. All paths are under
 | `chat/orchestration`: the Overview is kept current while watched…                   | a recorded title one-shot                                           |
 | `chat/chatAuthority`: a sandboxed task agent at Whole board…                        | `e2e:token-for` taking a sandbox                                    |
 
+Runs on codex, pi and opencode, and a model an agent lacks being refused, are covered here by the fake agents in `chats/codex`, `chats/pi` and `chats/opencode`; their counterparts in `src/__tests__` overlap them.
+
 A few other tests stay there for reasons outside ouid:
 
-- `chat/chatOpen`'s model refusal needs a fake agent that advertises models.
 - `chat/reportsBack`'s "older such follows go" and `ouid/goingBack`'s
   database copy need data written by an older release.
 - `chat/chatAuthority`, `chat/chatOpen`, `chat/reportsBack`,
