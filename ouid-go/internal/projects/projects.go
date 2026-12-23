@@ -5,6 +5,7 @@ package projects
 import (
 	"database/sql"
 	"encoding/json"
+	"github.com/ouijit/ouijit/ouid-go/internal/analysis"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -260,6 +261,7 @@ func init() {
 	ipc.Handle("get-hostname", func(ipc.Args) (any, error) { return os.Hostname() })
 	ipc.Handle("add-project", func(a ipc.Args) (any, error) { return AddExisting(a.String(0), "added"), nil })
 	ipc.Handle("remove-project", func(a ipc.Args) (any, error) {
+		analysis.Invalidate(a.String(0))
 		return map[string]any{"success": true}, Remove(a.String(0))
 	})
 	ipc.Handle("reorder-projects", func(a ipc.Args) (any, error) {
