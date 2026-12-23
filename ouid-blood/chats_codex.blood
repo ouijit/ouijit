@@ -823,18 +823,15 @@ priv fn is_quote(c: std.text.Char) -> bool {
 
 priv fn strip_ansi(line: str) -> str {
     let out: str = ""
-    let i: u64 = 0
-    while i < line.len() {
-        if line.byte(i) == 0x1b && i + 1 < line.len() && line.byte(i + 1) == '[' {
-            let j = i + 2
-            while j < line.len() && ((line.byte(j) >= '0' && line.byte(j) <= '9') || line.byte(j) == ';') { j += 1 }
-            if j < line.len() && line.byte(j) == 'm' {
-                i = j + 1
-                continue
-            }
+    let escaping = false
+    for c in line.chars() {
+        if escaping {
+            if c == 'm' { escaping = false }
+        } else if c == 0x1b {
+            escaping = true
+        } else {
+            std.text.push_char(mut out, c)
         }
-        out.push_byte(line.byte(i))
-        i += 1
     }
     out
 }
