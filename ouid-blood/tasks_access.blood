@@ -1,0 +1,123 @@
+namespace ouid.tasks
+
+// Who may call a task route, as `sandboxAllows` and `withCliAccess` in `src/api/router.ts` decide.
+
+pub struct Sandbox {
+    pub provider: str,
+    pub settings: str,
+}
+
+/// A terminal's or chat's place, as `getSessionSpawnContext` reports it. `caller_terminal` is the
+/// terminal a runner was opened from, or the session itself.
+pub struct Session {
+    pub project_path: str,
+    pub task_id: Option<i64>,
+    pub worktree_path: Option<str>,
+    pub sandbox: Option<Sandbox>,
+    pub caller_terminal: str,
+}
+
+/// The terminals and chats slices own live sessions; until they answer here, no token names one,
+/// so a sandboxed caller reads as being on no task and gets View access.
+pub fn session_of(st: ouid.State, id: str) -> Option<Session> {
+    .None
+}
+
+/// The live terminals and chats on a task, as `taskSessions` lists them. Terminals slice to fill.
+pub fn task_sessions(st: ouid.State, project_path: str, task_number: i64) -> std.json.Value {
+    ouid.list([])
+}
+
+/// Chats on the task, which a move to done ends. Chats slice to fill.
+pub fn chats_on_task(st: ouid.State, project_path: str, task_number: i64) -> Vec<str> {
+    []
+}
+
+/// Whether the session is the home Chat, which reads every project. Chats slice to fill.
+pub fn is_home_chat(st: ouid.State, id: str) -> bool {
+    false
+}
+
+/// `level` is the project's CLI access a sandboxed caller needs: `read` (View) or `task` (Own
+/// task). `owns` is what the request must name of the caller's own: `task`, `terminal`,
+/// `project`, or nothing.
+pub struct Rule {
+    pub level: str,
+    pub owns: str,
+}
+
+pub fn host_only() -> Option<Rule> {
+    .None
+}
+
+pub fn rule(level: str, owns: str) -> Option<Rule> {
+    .Some(Rule { level: level.clone(), owns: owns.clone() })
+}
+
+/// A caller after its project's CLI access is known. A sandbox at Whole board (`all`) acts as
+/// the host throughout, but stays `sandboxed`.
+pub struct Caller {
+    pub session: str,
+    pub sandboxed: bool,
+    pub host_scope: bool,
+    pub access: str,
+}
+
+pub fn caller_of(st: ouid.State, auth: ouid.Auth) -> Caller needs { ouid.Os } {
+    if auth.host {
+        return Caller { session: auth.session.clone(), sandboxed: false, host_scope: true, access: "all" }
+    }
+    let access: str = "read"
+    if session_of(st, auth.session) is .Some(s) {
+        let settings: str = if s.sandbox is .Some(b) { b.settings.clone() } else { s.project_path.clone() }
+        let stored = ouid.db.settings.get(st.db, "sandboxCliAccess:$settings") catch { ouid.db.DbError { .. } => .None }
+        if stored is .Some(v) && (v == "read" || v == "task" || v == "all") {
+            access = v.clone()
+        }
+    }
+    Caller { session: auth.session.clone(), sandboxed: true, host_scope: access == "all", access }
+}
+
+/// The caller's own sandbox, which everything it starts runs in.
+pub fn caller_sandbox(st: ouid.State, c: Caller) -> Option<Sandbox> {
+    if !c.sandboxed {
+        return .None
+    }
+    if session_of(st, c.session) is .Some(s) { s.sandbox } else { .None }
+}
+
+pub fn caller_terminal(st: ouid.State, id: str) -> str {
+    if session_of(st, id) is .Some(s) { s.caller_terminal } else { id.clone() }
+}
+
+pub fn allows(st: ouid.State, req: ouid.Request, c: Caller, r: Option<Rule>) -> bool needs { ouid.Os } {
+    if c.host_scope {
+        return true
+    }
+    let .Some(rule) = r else { return false }
+    if is_home_chat(st, c.session) {
+        return req.method == "GET" || (rule.level == "read" && rule.owns != "project")
+    }
+    if rule.level == "task" && c.access != "task" {
+        return false
+    }
+    let own = session_of(st, c.session)
+    let own_project: str = if own is .Some(s) { s.project_path.clone() } else { "" }
+    let project = req.query_value("project")
+    if project is .Some(p) && p != own_project {
+        return false
+    }
+    if rule.owns == "task" {
+        let .Some(s) = own else { return false }
+        let .Some(task_id) = s.task_id else { return false }
+        let named: str = if req.params.contains("number") {
+            req.param("number")
+        } else if ouid.field(req.body, "taskNumber").as_i64() is .Some(n) {
+            "$n"
+        } else {
+            ouid.field_str(req.body, "taskNumber") ?? ""
+        }
+        return project == .Some(own_project) && named == "$task_id"
+    }
+    true
+}

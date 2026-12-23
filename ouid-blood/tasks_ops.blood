@@ -186,7 +186,7 @@ pub fn create_and_start(st: ouid.State, project_path: str, name: Option<str>, pr
         let t = ouid.db.tasks.create(st.db, project_path, n, display_name(name), ouid.db.tasks.NewTask {
             branch: .Some(branch.clone()),
             merge_target: merge_target.clone(),
-            prompt,
+            prompt: prompt.clone(),
             worktree_path: .Some(worktree_path.clone()),
         })?
         record_protected_refs(st, project_path, n, branch, merge_target)
