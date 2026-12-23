@@ -2,8 +2,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { beforeAll, describe, expect, test } from 'vitest';
-import { fakeTrashBin } from '../harness/fakeTrash';
-import { addProject, cleanEnv, createWorld, repoRoot, startOuid, until, type Ouid } from '../harness/ouid';
+import { addProject, cleanEnv, createWorld, repoRoot, startOuid, trashBin, until, type Ouid } from '../harness/ouid';
 import { fakeAcpAgent } from '../harness/fakeAcp';
 import { readUntil } from '../chats/read';
 import { watch, type Terminal } from '../terminals/terminal';
@@ -37,7 +36,7 @@ describe.skipIf(!nonoInstalled())('the nono sandbox', () => {
     fs.mkdirSync(nodeBin, { recursive: true });
     fs.copyFileSync(process.execPath, path.join(nodeBin, 'node'), fs.constants.COPYFILE_FICLONE);
     ouid = await startOuid(world, {
-      env: { PATH: [nodeBin, fakeTrashBin(world), cleanEnv().PATH].join(path.delimiter) },
+      env: { PATH: [nodeBin, trashBin(world), cleanEnv().PATH].join(path.delimiter) },
       realNono: true,
     });
     project = await addProject(ouid);

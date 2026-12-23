@@ -4,7 +4,6 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Connection, type Hello, type PushListener } from './wire';
-import { fakeTrashBin, installFakeTrash } from './fakeTrash';
 
 export const repoRoot = path.resolve(__dirname, '../..');
 
@@ -151,8 +150,42 @@ export function createWorld(options: { outsideTmp?: boolean } = {}): World {
     worktrees: path.join(root, 'worktrees'),
   };
   for (const dir of [world.home, world.userData, world.worktrees]) fs.mkdirSync(dir, { recursive: true });
-  installFakeTrash(world);
+  giveTrash(world);
   return world;
+}
+
+/**
+ * A `trash` first on the world's login-shell PATH, as Homebrew's or trash-cli
+ * would be, so nothing a test sends to the Trash reaches this machine's.
+ */
+function giveTrash(world: World): void {
+  const bin = trashBin(world);
+  const trash = path.join(world.root, 'Trash');
+  fs.mkdirSync(bin);
+  fs.mkdirSync(trash);
+  fs.writeFileSync(
+    path.join(bin, 'trash'),
+    `#!/bin/sh\nfor p in "$@"; do d=$(mktemp -d '${trash}/XXXXXX') && mv "$p" "$d/" || exit 1; done\n`,
+    { mode: 0o755 },
+  );
+  for (const rc of ['.zprofile', '.bash_profile', '.profile']) {
+    fs.writeFileSync(path.join(world.home, rc), `export PATH="${bin}:$PATH"\n`);
+  }
+}
+
+/** Also first on the PATH the server starts with, for what it trashes before it reads the login shell's. */
+export function trashBin(world: World): string {
+  return path.join(world.root, 'trash-bin');
+}
+
+/** What the world's server sent to the Trash under `name`, in the order it went. */
+export function trashed(world: World, name: string): string[] {
+  const trash = path.join(world.root, 'Trash');
+  return fs
+    .readdirSync(trash)
+    .map((dir) => path.join(trash, dir, name))
+    .filter((item) => fs.existsSync(item))
+    .sort((a, b) => fs.statSync(path.dirname(a)).mtimeMs - fs.statSync(path.dirname(b)).mtimeMs);
 }
 
 /** Where an ouid serving `userData` listens: beside it, unless that path is too long for a Unix socket. */
@@ -371,7 +404,7 @@ export async function startOuid(world: World = createWorld(), options: StartOpti
     env: {
       ...cleanEnv(),
       HOME: world.home,
-      PATH: `${fakeTrashBin(world)}${path.delimiter}${pathOutsideHome()}`,
+      PATH: `${trashBin(world)}${path.delimiter}${pathOutsideHome()}`,
       OUIJIT_E2E: '1',
       ...options.env,
     },

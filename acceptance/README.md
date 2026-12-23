@@ -28,8 +28,8 @@ Each moves here once the hook named for it exists. All paths are under
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `githubListReads`: pr list says when it stopped short…                              | a fake `gh` ouid will run                                           |
 | `githubListReads`: issue list pages by state…                                       | a fake `gh` ouid will run                                           |
-| `cliAgentSurface`: trashing a task keeps its branch…                                | a Trash folder of the test's own                                    |
-| `automations/automationCli`: created, read, edited, … and deleted from the CLI      | a Trash folder of the test's own                                    |
+| `cliAgentSurface`: trashing a task keeps its branch…                                | none now: every world has a Trash of its own                        |
+| `automations/automationCli`: created, read, edited, … and deleted from the CLI      | none now: every world has a Trash of its own                        |
 | `automations/triggers`: a schedule runs once for what came due while it was away…   | a clock the test sets                                               |
 | `automations/runs`: a run the machine sleeps through…                               | a clock and power events the test sends                             |
 | `automations/runs`: a run with a command alone runs with no agent… (its time limit) | a clock the test sets                                               |
