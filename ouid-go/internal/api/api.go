@@ -234,12 +234,6 @@ func Run(r *Request, reply func(status int, data any)) {
 		return
 	}
 	reply(200, map[string]any{"data": result})
-	for _, then := range thens {
-		then(result)
-	}
-	for _, a := range afters {
-		a(r, route, result)
-	}
 	if route.Mutating {
 		resource := ""
 		if len(r.Segments) > 0 {
@@ -252,11 +246,17 @@ func Run(r *Request, reply func(status int, data any)) {
 			"ts":       time.Now().UnixMilli(),
 		})
 	}
+	for _, then := range thens {
+		then(result)
+	}
+	for _, a := range afters {
+		a(r, route, result)
+	}
 }
 
 func serveAPI(w http.ResponseWriter, req *http.Request) {
 	<-ready
-	segments := splitPath(strings.TrimPrefix(req.URL.Path, "/api/"))
+	segments := splitPath(strings.TrimPrefix(req.URL.EscapedPath(), "/api/"))
 	ctx, ok := auth.FromHeader(req.Header.Get("Authorization"))
 	if !ok {
 		writeJSON(w, 401, map[string]any{"error": "Unauthorized"})
@@ -309,7 +309,6 @@ func serveHook(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(401)
 		return
 	}
-	_ = ctx
 	raw, err := io.ReadAll(io.LimitReader(req.Body, 4097))
 	if err != nil || len(raw) > 4096 {
 		w.WriteHeader(400)
@@ -328,6 +327,10 @@ func serveHook(w http.ResponseWriter, req *http.Request) {
 	ptyID, ok := body["ptyId"].(string)
 	if !ok {
 		w.WriteHeader(400)
+		return
+	}
+	if ptyID != ctx.PtyID {
+		w.WriteHeader(403)
 		return
 	}
 	status, _ := body["status"].(string)

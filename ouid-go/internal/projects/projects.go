@@ -76,7 +76,6 @@ func exists(p string) bool {
 	return err == nil
 }
 
-// List is every registered project still on disk, in the sidebar's order.
 func List() ([]Project, error) {
 	rs, err := rows()
 	if err != nil {
@@ -146,7 +145,6 @@ func nodeStatError(err error, p string) string {
 	return err.Error()
 }
 
-// AddExisting registers a git repo as a project, as add-project and `ouijit project add` do.
 func AddExisting(folder, source string) addResult {
 	if bad := validateFolder(folder); bad != nil {
 		return *bad
