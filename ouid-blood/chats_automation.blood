@@ -27,7 +27,8 @@ pub fn watch_run(mut st: ouid.State, info: std.json.Value, event: std.json.Value
     let id = str_of(info, "id")
     let patch = ouid.field(event, "patch")
     let status = str_of(patch, "status")
-    if has(patch, "agentLogin") && !ouid.field(patch, "agentLogin").is_null() {
+    let login = ouid.field(patch, "agentLogin")
+    if (login.is_str() && str_of(patch, "agentLogin").len() > 0) || (login.is_object() && !has(login, "$$undefined")) {
         st.chats.turned.retain { t => t != id }
         ouid.automations.agent_session_ended(mut st, id, true, "${str_of(info, "agent")} isn’t logged in on this machine")
     } else if status == "running" || status == "awaiting" {
