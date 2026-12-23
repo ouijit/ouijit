@@ -131,6 +131,7 @@ func init() {
 	}))
 	ipc.Handle("chat:fork", func(a ipc.Args) (any, error) { return fork(a.String(0)) })
 	ipc.Handle("chat:stop", func(a ipc.Args) (any, error) { Stop(a.String(0)); return nil, nil })
+	ipc.Handle("chat:run-unsandboxed", func(a ipc.Args) (any, error) { return nil, RunUnsandboxed(a.String(0)) })
 	ipc.Handle("chat:trash", func(a ipc.Args) (any, error) { return nil, trashProjectChat(a.String(0)) })
 	ipc.Handle("chat:restore", func(a ipc.Args) (any, error) { return nil, restoreProjectChat(a.String(0)) })
 	ipc.Handle("card:states", func(ipc.Args) (any, error) { return cardStates(), nil })

@@ -6,13 +6,14 @@ import (
 	"github.com/ouijit/ouijit/ouid-go/internal/core"
 )
 
+func replaying() bool { return core.E2E && cassette.Spec() != "" }
+
 // replayed is the launch, or under a test run with a recording, the process that replays it.
 func replayed(l agent.Launch) (agent.Launch, error) {
-	spec := cassette.Spec()
-	if !core.E2E || spec == "" {
+	if !replaying() {
 		return l, nil
 	}
-	file, args, err := cassette.Next(spec, l.Cwd)
+	file, args, err := cassette.Next(cassette.Spec(), l.Cwd)
 	if err != nil {
 		return agent.Launch{}, err
 	}

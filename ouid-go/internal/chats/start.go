@@ -15,6 +15,8 @@ import (
 	"github.com/ouijit/ouijit/ouid-go/internal/api"
 	"github.com/ouijit/ouijit/ouid-go/internal/auth"
 	"github.com/ouijit/ouijit/ouid-go/internal/chats/agent"
+	"github.com/ouijit/ouijit/ouid-go/internal/cliapi/sandbox"
+	"github.com/ouijit/ouijit/ouid-go/internal/core"
 	"github.com/ouijit/ouijit/ouid-go/internal/paths"
 )
 
@@ -309,6 +311,19 @@ func (h *Host) launch(s *session, resume *agent.Resume) {
 		if driver == nil {
 			return fmt.Errorf("Unknown agent %s", agentID)
 		}
+		h.mu.Lock()
+		noSandbox := ""
+		if spec := sandbox.FromMap(asMap(s.row.sandbox)); spec != nil && spec.Provider == "nono" {
+			noSandbox = sandbox.NonoUnsupported()
+		}
+		unsandboxed := s.info["unsandboxed"] == true
+		if noSandbox == "" && unsandboxed {
+			s.patchL(agent.Patch{"unsandboxed": agent.Unset})
+		}
+		h.mu.Unlock()
+		if noSandbox != "" && !unsandboxed {
+			return &launchError{msg: noSandbox, sandbox: true}
+		}
 		probe := h.probe(agentID, false)
 		if !probe.Installed || probe.Problem != "" {
 			if probe.Problem != "" {
@@ -432,7 +447,16 @@ func (h *Host) launch(s *session, resume *agent.Resume) {
 	h.mu.Unlock()
 	auth.Revoke(id)
 	if out && login != "" {
-		h.watchForLogin(s, resume)
+		h.watchUntil(s, resume, func() bool {
+			probe := h.probe(agentID, true)
+			return probe.LoggedIn == nil || *probe.LoggedIn
+		})
+	}
+	if isLaunch && le.sandbox {
+		h.mu.Lock()
+		s.retryLaunch = func() { h.launch(s, resume) }
+		h.mu.Unlock()
+		h.watchUntil(s, resume, func() bool { return sandbox.NonoUnsupported() == "" })
 	}
 }
 
@@ -507,11 +531,11 @@ func (h *Host) chooseModel(s *session, ds agent.Session, label, wanted string) e
 
 const loginCheck = 5 * time.Second
 
-func (h *Host) watchForLogin(s *session, resume *agent.Resume) {
+// watchUntil starts the session once ready says it can, and what was sent meanwhile goes to it.
+func (h *Host) watchUntil(s *session, resume *agent.Resume, ready func() bool) {
 	h.mu.Lock()
 	stop := make(chan struct{})
 	s.launchWatch = stop
-	agentID := s.info.Str("agent")
 	h.mu.Unlock()
 	go func() {
 		ticker := time.NewTicker(loginCheck)
@@ -522,8 +546,7 @@ func (h *Host) watchForLogin(s *session, resume *agent.Resume) {
 				return
 			case <-ticker.C:
 			}
-			probe := h.probe(agentID, true)
-			if probe.LoggedIn != nil && !*probe.LoggedIn {
+			if !ready() {
 				continue
 			}
 			h.mu.Lock()
@@ -540,6 +563,28 @@ func (h *Host) watchForLogin(s *session, resume *agent.Resume) {
 			return
 		}
 	}()
+}
+
+// RunUnsandboxed starts a chat that is waiting for want of a sandbox without one: the user's choice, for this chat alone.
+func RunUnsandboxed(id string) error {
+	h := host
+	h.mu.Lock()
+	s := h.sessions[id]
+	if s == nil || !truthy(s.info["sandboxRefused"]) || s.retryLaunch == nil {
+		h.mu.Unlock()
+		return errors.New("This chat is not waiting on a sandbox")
+	}
+	retry := s.retryLaunch
+	stopLaunchWatchL(s)
+	s.patchL(agent.Patch{"unsandboxed": true})
+	l := newLatch()
+	s.starting = l
+	h.mu.Unlock()
+	go func() {
+		retry()
+		l.finish()
+	}()
+	return nil
 }
 
 func stopLaunchWatchL(s *session) {
@@ -571,21 +616,26 @@ func (h *Host) relaunch(s *session) {
 }
 
 func (h *Host) launchFor(s *session, token string, sp agent.Spawn) (agent.Launch, error) {
-	env := map[string]string{}
-	for _, kv := range os.Environ() {
-		if k, v, ok := strings.Cut(kv, "="); ok {
+	h.mu.Lock()
+	var spec *sandbox.Spec
+	if s.info["unsandboxed"] != true {
+		spec = sandbox.FromMap(asMap(s.row.sandbox))
+	}
+	id, project, taskID, worktree := s.row.id, s.row.projectPath, s.row.taskID, s.row.worktreePath
+	cwd := sp.Cwd
+	if cwd == "" {
+		cwd = s.row.cwd
+	}
+	h.mu.Unlock()
+
+	env := hostEnv(spec)
+	if token != "" {
+		for k, v := range sessionEnv(id, token, env["PATH"]) {
 			env[k] = v
 		}
-	}
-	if token != "" {
-		wrapper := paths.WrapperBinDir()
-		env["OUIJIT_SESSION_ID"] = s.row.id
-		env["OUIJIT_API_URL"] = fmt.Sprintf("http://127.0.0.1:%d", api.Port())
-		env["OUIJIT_API_TOKEN"] = token
-		env["OUIJIT_WRAPPER_DIR"] = wrapper
-		env["OUIJIT_SHELL_INTEGRATION_DIR"] = filepath.Join(paths.OuijitDir(), "shell-integration")
-		env["PATH"] = wrapper + ":" + env["PATH"]
-		env["OUIJIT_USER_DATA"] = paths.UserData()
+		if spec != nil {
+			env["OUIJIT_SANDBOX_REFERENCE_FILE"] = referenceFile(spec)
+		}
 	}
 	for k, v := range sp.Env {
 		if v == nil {
@@ -594,12 +644,70 @@ func (h *Host) launchFor(s *session, token string, sp agent.Spawn) (agent.Launch
 			env[k] = *v
 		}
 	}
-	cwd := sp.Cwd
-	if cwd == "" {
-		cwd = s.row.cwd
-	}
 	l := agent.Launch{File: sp.Command, Args: sp.Args, Cwd: cwd, Env: env}
-	return replayed(l)
+	if spec == nil || replaying() {
+		return replayed(l)
+	}
+	ctx := sandbox.Context{ProjectPath: project, Settings: spec.Settings, Cwd: cwd, APIPort: api.Port()}
+	if taskID != nil {
+		n := int(*taskID)
+		ctx.TaskID = &n
+	}
+	if worktree != nil {
+		ctx.WorktreePath = *worktree
+	}
+	wrapped, dir, err := sandbox.Wrap(*spec, sandbox.Launch{File: l.File, Args: l.Args, Env: l.Env}, ctx)
+	if err != nil {
+		return agent.Launch{}, &launchError{msg: err.Error(), sandbox: true}
+	}
+	return agent.Launch{File: wrapped.File, Args: wrapped.Args, Cwd: dir, Env: wrapped.Env}, nil
+}
+
+// hostEnv is what an agent starts from; a sandboxed one gets the environment
+// ouid was launched with and the shell's PATH, not the secrets the shell exports.
+func hostEnv(spec *sandbox.Spec) map[string]string {
+	if spec != nil {
+		return core.SandboxedEnv()
+	}
+	core.RefreshUserEnv()
+	env := map[string]string{}
+	for _, kv := range os.Environ() {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			env[k] = v
+		}
+	}
+	return env
+}
+
+func sessionEnv(id, token, path string) map[string]string {
+	wrapper := paths.WrapperBinDir()
+	env := map[string]string{
+		"OUIJIT_SESSION_ID":            id,
+		"OUIJIT_API_URL":               fmt.Sprintf("http://127.0.0.1:%d", api.Port()),
+		"OUIJIT_API_TOKEN":             token,
+		"OUIJIT_WRAPPER_DIR":           wrapper,
+		"OUIJIT_SHELL_INTEGRATION_DIR": filepath.Join(paths.OuijitDir(), "shell-integration"),
+		"PATH":                         wrapper + ":" + path,
+		"OUIJIT_USER_DATA":             paths.UserData(),
+	}
+	agentSocket := filepath.Join(paths.OuidDir(), "agent.sock")
+	if _, err := os.Readlink(agentSocket); err == nil {
+		env["SSH_AUTH_SOCK"] = agentSocket
+	}
+	return env
+}
+
+// referenceFile is the CLI reference for the sandbox's backend and CLI access,
+// so an agent is not told of commands it will be refused.
+func referenceFile(spec *sandbox.Spec) string {
+	access := chatSetting("sandboxCliAccess:" + spec.Settings)
+	if access != "read" && access != "task" && access != "all" {
+		access = "read"
+		if spec.Settings == HomeChatDir() {
+			access = "all"
+		}
+	}
+	return filepath.Join(paths.OuijitDir(), fmt.Sprintf("ouijit-cli-reference-%s-%s.md", spec.Provider, access))
 }
 
 func (h *Host) spawn(s *session, token string, sp agent.Spawn) (*agent.Process, error) {
