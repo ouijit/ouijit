@@ -5,6 +5,7 @@ namespace ouid.chats
 
 priv const CLAUDE_MIN_VERSION: str = "2.1.200"
 priv const PROBE_TIMEOUT_MS: u64 = 10000
+priv const PROBE_ENV_POLL_MS: u64 = 50
 
 pub struct Probe {
     pub key: str,
@@ -40,6 +41,12 @@ pub fn probe_agent(mut st: ouid.State, agent: str, to: Answer) needs { ouid.Os }
         refuse(mut st, to, 400, "Unknown agent: $agent")
         return
     }
+    // The CLI is looked for on the login shell's PATH, which hooks reads after ouid has started.
+    if !ouid.hooks.env_loaded(st) {
+        st.chats.probes_waiting.push((agent.clone(), to.clone()))
+        st.after(PROBE_ENV_POLL_MS, "chats", "probe-env")
+        return
+    }
     let .Some(binary) = on_path(st, name) else {
         reply(mut st, to, object([("installed", ouid.flag(false)), ("problem", ouid.text("${agent_label(agent)} is not installed."))]))
         return
@@ -47,6 +54,16 @@ pub fn probe_agent(mut st: ouid.State, agent: str, to: Answer) needs { ouid.Os }
     st.chats.next += 1
     let p = Probe { key: "probe:${st.chats.next}", agent: agent.clone(), binary, step: "version", child: 0, out: "", version: .None, to: to.clone() }
     run_step(mut st, move p, ["--version"])
+}
+
+pub fn probe_env_ready(mut st: ouid.State) needs { ouid.Os } {
+    if !ouid.hooks.env_loaded(st) {
+        st.after(PROBE_ENV_POLL_MS, "chats", "probe-env")
+        return
+    }
+    for (agent, to) in std.mem.take(mut st.chats.probes_waiting) {
+        probe_agent(mut st, agent, to)
+    }
 }
 
 priv fn run_step(mut st: ouid.State, move p: Probe, args: Vec<str>) needs { ouid.Os } {

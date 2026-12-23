@@ -22,23 +22,20 @@ helper process, `helper/claude.ts`, which ouid starts and owns. ACP chats need n
 
 ## On another machine
 
-A machine's ouid is this same binary, so Claude chats there need the helper and a Node there too.
+A machine's ouid is this same binary, so Claude chats there need the helper and Node there too.
 The install (`machines_dial.blood`, `machines_node.blood`) sends `claude-helper.mjs` beside the
-binary. If the machine's login shell has a `node` of 22 or newer, the install links
-`~/.ouijit/ouid/node/bin/node` to it; otherwise it copies this computer's Node there: `OUID_NODE`,
-else `node/bin/node` beside this binary, else the `node` on `PATH`, if it is 22 or newer. The
-helper looks for `OUID_NODE`, then `node/bin/node` beside the binary, then `PATH`
-(`chats_claude.blood`'s `helper_argv`). The `runtime` stamp is the machine's Node path, or
-`shipped`, so a machine that gains or loses a Node gets reinstalled. The consent sheet lists the
-Node as its own row when one is copied.
+binary and the pinned Node at `~/.ouijit/ouid/node/bin/node`, as `nodeFor` in `src/ouid/runtimes.ts`
+does: nodejs.org's build for the machine's `uname -sm` and libc (unofficial-builds for musl),
+checked against the release's SHASUMS256 and kept under this ouid's
+`runtimes/node-v<version>-<flavor>`. The version is `src/ouid/nodeRuntime.json`'s, which the build
+copies beside the binary. The download runs as a job on the loop before the install, so only that
+machine's install waits on it; a failed or refused download fails the install with why. The
+helper there finds that Node beside the binary (`chats_claude.blood`'s `helper_argv`: `OUID_NODE`,
+then `node/bin/node` beside it, then `PATH`). The `runtime` stamp is `shipped`.
 
-What this does not cover: a copied Node runs only where this computer's does, which is Apple
-silicon to Apple silicon. No Node is downloaded, so the Node shipped is whichever one the build
-put beside the binary, or the developer's; pinning it means the packager placing a pinned
-`node/bin/node` beside ouid, which nothing does yet. Codex, pi, OpenCode and ACP chats need
-neither file, and `chat:probe` does not need the helper: it runs `claude --version` and
-`claude auth status` itself. Their drivers are `chats_codex.blood`, `chats_pi.blood` and
-`chats_opencode.blood`.
+Codex, pi, OpenCode and ACP chats need neither file, and `chat:probe` does not need the helper: it
+runs `claude --version` and `claude auth status` itself, once the login shell's `PATH` is read.
+Their drivers are `chats_codex.blood`, `chats_pi.blood` and `chats_opencode.blood`.
 
 ## The wire
 

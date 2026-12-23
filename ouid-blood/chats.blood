@@ -43,6 +43,7 @@ pub struct State {
     pub probes: Vec<Probe>,
     pub turned: Vec<str>,
     pub env_waiting: Vec<(str, Option<str>)>,
+    pub probes_waiting: Vec<(str, Answer)>,
 }
 
 pub fn State.new() -> State {
@@ -64,6 +65,7 @@ pub fn State.new() -> State {
         probes: [],
         turned: [],
         env_waiting: [],
+        probes_waiting: [],
     }
 }
 
@@ -691,6 +693,8 @@ pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
         native_timer(mut st, key)
     } else if key.starts_with("probe:") {
         probe_timed_out(mut st, key)
+    } else if key == "probe-env" {
+        probe_env_ready(mut st)
     } else if key.starts_with("env:") {
         env_ready(mut st, key[4..].clone())
     } else if key.starts_with("nono:") {
