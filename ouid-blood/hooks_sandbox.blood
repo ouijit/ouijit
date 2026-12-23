@@ -1,0 +1,364 @@
+namespace ouid.hooks
+
+// Where a project's work runs: its default place, its Custom launcher and nono profile, the CLI
+// access of its sandboxes, and `ouijit sandbox`'s one command wrapped in a sandbox. As
+// `src/sandbox/` and the sandbox routes of `src/api/router.ts`.
+
+priv const NO_COMMAND_MESSAGE: str = "No sandbox command configured. Set one in Project Settings ▸ Sandbox ▸ Custom, or run `ouijit settings sandbox set --launcher <command>`."
+
+/// A project's Custom launcher; anything but a non-empty command reads as unset.
+pub fn custom_command(st: ouid.State, project: str) -> Option<str> needs { ouid.Os } {
+    let .Some(raw) = setting(st, "customSandbox:$project") else { return .None }
+    let parsed = std.json.Value.parse(raw) ?? std.json.Value.Null
+    let command: str = (ouid.field_str(parsed, "command") ?? "").trim().clone()
+    if command.is_empty() { .None } else { .Some(command) }
+}
+
+/// Every writer goes through here, so a stored launcher is always one a spawn accepts.
+pub fn set_custom_command(st: ouid.State, project: str, command: str) needs { ouid.Os } fails { Refused } {
+    let trimmed: str = command.trim().clone()
+    if !trimmed.is_empty() {
+        let _ = launcher_tokens(trimmed)?
+    }
+    let stored = if trimmed.is_empty() { std.json.object().finish() } else { ouid.object1("command", ouid.text(trimmed)) }
+    ouid.db.settings.set(st.db, "customSandbox:$project", stored.encode()) ?? ()
+}
+
+/// A launcher's words as a POSIX shell reads them, quotes and backslashes only, with a leading
+/// `~/` taken as the host home. It runs before any boundary exists, so it cannot be a relative
+/// path, which would resolve inside a worktree the sandboxed agent can edit.
+pub fn launcher_tokens(command: str) -> Vec<str> needs { ouid.Os } fails { Refused } {
+    let tokens = tokenize(command)?
+    if tokens.len() == 0 {
+        fail refuse(400, NO_COMMAND_MESSAGE)
+    }
+    if tokens[0].starts_with("~/") {
+        tokens[0] = std.path.join(std.sys.Env.var("HOME") ?? "/", tokens[0][2..].clone())
+    }
+    let file = tokens[0].clone()
+    if file.contains("/") && !file.starts_with("/") {
+        fail refuse(400, "Sandbox command \"$file\" is a relative path; it would resolve inside the task worktree, which the sandboxed agent can edit. Use an absolute path or a name on PATH.")
+    }
+    tokens
+}
+
+priv fn tokenize(command: str) -> Vec<str> fails { Refused } {
+    let tokens: Vec<str> = []
+    let current: str = ""
+    let in_word = false
+    let quote: u8 = 0
+    let n = command.len()
+    let i: u64 = 0
+    while i < n {
+        let ch = command.byte(i)
+        if quote == '\'' {
+            if ch == '\'' { quote = 0 } else { current.push(command[i..i + 1].clone()) }
+        } else if quote == '"' {
+            if ch == '"' {
+                quote = 0
+            } else if ch == '\\' && i + 1 < n && "\"\\$`\n".contains(command[i + 1..i + 2].clone()) {
+                i += 1
+                current.push(command[i..i + 1].clone())
+            } else {
+                current.push(command[i..i + 1].clone())
+            }
+        } else if ch == '\'' || ch == '"' {
+            quote = ch
+            in_word = true
+        } else if ch == '\\' {
+            if i + 1 >= n {
+                fail refuse(400, "Sandbox command ends with a dangling backslash")
+            }
+            i += 1
+            current.push(command[i..i + 1].clone())
+            in_word = true
+        } else if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
+            if in_word {
+                tokens.push(std.mem.take(mut current))
+                in_word = false
+            }
+        } else {
+            current.push(command[i..i + 1].clone())
+            in_word = true
+        }
+        i += 1
+    }
+    if quote != 0 {
+        fail refuse(400, "Sandbox command has an unterminated ${if quote == '\'' { "single" } else { "double" }} quote")
+    }
+    if in_word {
+        tokens.push(current)
+    }
+    tokens
+}
+
+/// nono's config root, as nono resolves it: `$XDG_CONFIG_HOME` when absolute, else `~/.config`.
+priv fn nono_profiles_dir() -> str needs { ouid.Os } {
+    let xdg = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    let base = if xdg.starts_with("/") { xdg } else { std.path.join(std.sys.Env.var("HOME") ?? "/", ".config") }
+    std.path.join(std.path.join(base, "nono"), "profiles")
+}
+
+/// nono accepts letters, digits and hyphens in a profile name.
+pub fn project_profile_name(project: str) -> str {
+    let base = std.path.file_name(project) ?? project.clone()
+    let slug: str = ""
+    let dash = false
+    for i in 0..base.len() {
+        let c = std.text.ascii_lower(base.byte(i))
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+            if dash && !slug.is_empty() { slug.push("-") }
+            dash = false
+            let one: str = ""
+            one.push_byte(c)
+            slug.push(one)
+        } else {
+            dash = true
+        }
+    }
+    let digest = std.crypto.sha1(std.bytes.of_str(project))
+    let hash: str = ""
+    std.enc.push_hex_in(mut hash, digest, 3, std.enc.Case.Lower)
+    if slug.is_empty() { "ouijit-$hash" } else { "ouijit-$slug-$hash" }
+}
+
+/// The project's own profile, written once as one that only extends Ouijit's and never touched
+/// again: from then on it is the user's file.
+priv fn ensure_project_profile(project: str) -> str needs { ouid.Os } {
+    let name = project_profile_name(project)
+    let file = std.path.join(nono_profiles_dir(), "$name.json")
+    if !(std.sys.Fs.exists(file) ?? false) {
+        std.sys.Fs.make_dir_all(nono_profiles_dir()) ?? ()
+        let stub = "{\n  \"meta\": {\n    \"name\": \"$name\"\n  },\n  \"extends\": [\n    \"ouijit\"\n  ]\n}\n"
+        std.sys.write_text(file, stub) ?? ()
+    }
+    file
+}
+
+pub fn nono_profile(st: ouid.State, project: str) -> std.json.Value needs { ouid.Os } {
+    let o = std.json.object()
+    let chosen = setting(st, "nonoProfile:$project") ?? ""
+    if !chosen.is_empty() {
+        o.push("path", ouid.text(chosen))
+        o.push("own", ouid.flag(false))
+    } else {
+        o.push("path", ouid.text(ensure_project_profile(project)))
+        o.push("own", ouid.flag(true))
+    }
+    o.finish()
+}
+
+priv fn set_nono_profile(st: ouid.State, project: str, file: Option<str>) -> std.json.Value needs { ouid.Os } {
+    ouid.db.settings.set(st.db, "nonoProfile:$project", file ?? "") ?? ()
+    nono_profile(st, project)
+}
+
+pub fn sandbox_call(mut st: ouid.State, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } fails { ouid.db.DbError, std.os.Errno, Refused } {
+    let project = ouid.arg_str(args, 0) ?? ""
+    if channel == "sandbox:status" {
+        let nono = std.json.object()
+        nono.push("providerId", ouid.text("nono"))
+        let found = nono_path(st).is_some()
+        nono.push("available", ouid.flag(found))
+        if !found {
+            nono.push("detail", ouid.text("nono is not installed"))
+        }
+        let custom = std.json.object()
+        let configured = custom_command(st, project).is_some()
+        custom.push("providerId", ouid.text("custom"))
+        custom.push("available", ouid.flag(configured))
+        custom.push("detail", ouid.text(if configured { "Ready" } else { "Set a launcher first." }))
+        return done(ouid.list([nono.finish(), custom.finish()]))
+    }
+    if channel == "sandbox:nono-profile" {
+        return done(nono_profile(st, project))
+    }
+    if channel == "sandbox:set-nono-profile" {
+        return done(set_nono_profile(st, project, ouid.arg_str(args, 1)))
+    }
+    if channel == "sandbox:reset-nono-profile" {
+        return done(set_nono_profile(st, project, .None))
+    }
+    if channel == "sandbox:custom-config" {
+        return done(if custom_command(st, project) is .Some(c) { ouid.object1("command", ouid.text(c)) } else { std.json.object().finish() })
+    }
+    if channel == "sandbox:set-custom-config" {
+        let command = ouid.field_str(ouid.arg(args, 1), "command") ?? ""
+        let saved: std.json.Value = try {
+            set_custom_command(st, project, command)?
+            success(true)
+        } catch {
+            Refused { message, .. } => {
+                let o = std.json.object()
+                o.push("success", ouid.flag(false))
+                o.push("error", ouid.text(message))
+                o.finish()
+            },
+        }
+        return done(saved)
+    }
+    .Failed { message: "No handler for $channel" }
+}
+
+pub fn parse_cli_access(v: std.json.Value) -> Option<Access> fails { Refused } {
+    if v.is_null() {
+        return .None
+    }
+    let word = v.as_str() ?? v.encode()
+    for a in [Access.Read, Access.Task, Access.All] {
+        if access_outward(a) == word { return .Some(a) }
+    }
+    fail refuse(400, "Invalid cliAccess: $word. Must be one of: view, own-task, board")
+}
+
+priv fn describe_sandbox_settings(st: ouid.State, project: str) -> std.json.Value needs { ouid.Os } {
+    let place = setting(st, "defaultSandbox:$project") ?? "none"
+    let o = std.json.object()
+    o.push("default", ouid.text(if place == "nono" || place == "custom" { place } else { "host" }))
+    o.push("profile", nono_profile(st, project))
+    o.push("cliAccess", ouid.text(access_outward(cli_access_for(st, project))))
+    o.push("launcher", if custom_command(st, project) is .Some(c) { ouid.text(c) } else { std.json.Value.Null })
+    o.finish()
+}
+
+pub fn sandbox_http(mut st: ouid.State, req: ouid.Request, caller: Caller, key: str) -> Option<std.json.Value> needs { ouid.Os } fails { Refused, ouid.db.DbError, std.os.Errno } {
+    if key == "GET sandbox-settings" {
+        host_only(caller)?
+        return .Some(describe_sandbox_settings(st, require_project(req)?))
+    }
+    if key == "PUT sandbox-settings" {
+        host_only(caller)?
+        let project = require_project(req)?
+        let place = parse_sandbox(ouid.field(req.body, "default"), "default")?
+        let cli_access = parse_cli_access(ouid.field(req.body, "cliAccess"))?
+        let profile = ouid.field(req.body, "profile")
+        let launcher = ouid.field(req.body, "launcher")
+        if !profile.is_null() && !profile.is_str() {
+            fail refuse(400, "profile must be a path, or null for the project's own")
+        }
+        if !launcher.is_null() && !launcher.is_str() {
+            fail refuse(400, "launcher must be a string")
+        }
+        let profile_path = profile.as_str() ?? ""
+        if !profile_path.is_empty() {
+            if !profile_path.starts_with("/") {
+                fail refuse(400, "profile must be an absolute path")
+            }
+            let is_file = try { std.sys.Fs.stat(profile_path)?.kind == .File } catch { std.sys.IoError { .. } => false }
+            if !is_file {
+                fail refuse(400, "No profile file at $profile_path")
+            }
+        }
+        if launcher.as_str() is .Some(l) {
+            set_custom_command(st, project, l)?
+        }
+        if place is .Some(p) {
+            ouid.db.settings.set(st.db, "defaultSandbox:$project", p)?
+        }
+        if cli_access is .Some(a) {
+            ouid.db.settings.set(st.db, "sandboxCliAccess:$project", access_word(a))?
+        }
+        if req.body.get_view("profile").is_some() {
+            let _ = set_nono_profile(st, project, if profile_path.is_empty() { .None } else { .Some(profile_path) })
+        }
+        return .Some(describe_sandbox_settings(st, project))
+    }
+    if key == "POST sandbox/wrap" {
+        return .Some(wrap_command(mut st, req)?)
+    }
+    if key == "POST sandbox/release" {
+        let .Some(token) = ouid.field_str(req.body, "token") else { fail refuse(400, "Missing token") }
+        release_command(mut st, req.auth.session, token)
+        return .Some(success(true))
+    }
+    .None
+}
+
+/// Wraps one command from a host terminal or chat in a sandbox, with the grants that terminal's
+/// task would get, and a sandboxed token of its own: the terminal's own is host-scoped.
+priv fn wrap_command(mut st: ouid.State, req: ouid.Request) -> std.json.Value needs { ouid.Os } fails { Refused } {
+    let argv_value = ouid.field(req.body, "argv")
+    let argv: Vec<str> = []
+    for i in 0..argv_value.len() {
+        let .Some(a) = ouid.arg(argv_value, i).as_str() else { fail refuse(400, "argv must be a non-empty array of strings") }
+        argv.push(a)
+    }
+    if !argv_value.is_array() || argv.len() == 0 {
+        fail refuse(400, "argv must be a non-empty array of strings")
+    }
+    let cwd = ouid.field_str(req.body, "cwd") ?? ""
+    if !cwd.starts_with("/") {
+        fail refuse(400, "cwd must be an absolute path")
+    }
+    let backend_value = ouid.field(req.body, "backend")
+    let backend = backend_value.as_str() ?? "nono"
+    if !backend_value.is_null() && backend != "nono" && backend != "custom" {
+        fail refuse(400, "Invalid backend: ${backend_value.as_str() ?? backend_value.encode()}")
+    }
+    let pty_id = req.auth.session.clone()
+    let .Some(context) = session(st, pty_id) else { fail refuse(409, "This terminal is not one Ouijit is running") }
+    if backend != "custom" {
+        fail refuse(409, "The nono sandbox cannot wrap a command from this server yet")
+    }
+    let spec = SandboxSpec { provider: backend.clone(), settings: context.project_path.clone() }
+    let .Some(command) = custom_command(st, spec.settings) else { fail refuse(409, NO_COMMAND_MESSAGE) }
+    let tokens = launcher_tokens(command) catch { Refused { message, .. } => fail refuse(409, message) }
+    let worktree = if context.worktree_path.is_empty() { cwd.clone() } else { context.worktree_path.clone() }
+    let file = tokens[0].clone()
+    for root in [cwd.clone(), worktree.clone()] {
+        if file.starts_with("/") && (file == root || file.starts_with("$root/")) {
+            fail refuse(409, "Sandbox command \"$file\" lives inside $root, which the sandboxed agent can edit. Install the launcher outside the worktree.")
+        }
+    }
+    let token = st.tokens.issue_command(pty_id)
+    st.hooks.command_sandboxes.insert(token.clone(), spec.clone())
+    let args: Vec<str> = []
+    for i in 1..tokens.len() {
+        args.push(tokens[i].clone())
+    }
+    args.push("--")
+    for a in argv {
+        args.push(a.clone())
+    }
+    let env = std.json.object()
+    env.push("OUIJIT_SANDBOX_WORKTREE", ouid.text(worktree))
+    env.push("OUIJIT_SANDBOX_HOOK_PORT", ouid.text("${st.api_port}"))
+    env.push("OUIJIT_SANDBOX_CACHE_DIR", ouid.text(sandbox_cache_dir(st, context.project_path)))
+    env.push("OUIJIT_SANDBOX_WRAPPER_DIR", ouid.text(std.path.parent(wrapper_bin_dir()) ?? wrapper_bin_dir()))
+    env.push("OUIJIT_SANDBOX_CLI_DIR", ouid.text(wrapper_bin_dir()))
+    env.push("OUIJIT_API_TOKEN", ouid.text(token))
+    let pushed = std.json.object()
+    pushed.push("ptyId", ouid.text(pty_id))
+    pushed.push("sandboxProvider", ouid.text(backend))
+    st.push("terminal-sandbox", [pushed.finish()])
+    let o = std.json.object()
+    o.push("file", ouid.text(file))
+    o.push("args", ouid.texts(args))
+    o.push("env", env.finish())
+    o.push("cwd", ouid.text(cwd))
+    o.push("token", ouid.text(token))
+    o.finish()
+}
+
+priv fn release_command(mut st: ouid.State, pty_id: str, token: str) {
+    if !st.tokens.revoke_command(pty_id, token) {
+        return
+    }
+    let _ = st.hooks.command_sandboxes.remove(token.clone())
+    let pushed = std.json.object()
+    pushed.push("ptyId", ouid.text(pty_id))
+    if session(st, pty_id) is .Some(s) && s.sandbox is .Some(spec) {
+        pushed.push("sandboxProvider", ouid.text(spec.provider))
+    }
+    st.push("terminal-sandbox", [pushed.finish()])
+}
+
+/// A project's package-manager cache, shared by its worktrees and granted by every sandbox.
+pub fn sandbox_cache_dir(st: ouid.State, project: str) -> str needs { ouid.Os } {
+    let digest = std.crypto.sha1(std.bytes.of_str(project))
+    let hash: str = ""
+    std.enc.push_hex_in(mut hash, digest, 5, std.enc.Case.Lower)
+    let dir = std.path.join(std.path.join(st.paths.user_data, "sandbox-cache"), hash)
+    std.sys.Fs.make_dir_all(dir) ?? ()
+    dir
+}

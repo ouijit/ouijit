@@ -1,13 +1,66 @@
 namespace ouid.hooks
 
-pub struct State {}
+// Hooks, scripts, global settings, sandboxes, themes, the project settings the CLI reaches, the
+// login shell's environment and the health check, and who in a sandbox may call which route.
+
+pub struct State {
+    pub sessions: Map<str, Session>,
+    pub command_sandboxes: Map<str, SandboxSpec>,
+    pub env: Vec<str>,
+    pub env_loaded: bool,
+    pub env_waiters: Vec<ouid.Call>,
+    pub env_output: std.bytes.Bytes,
+    pub login_path_output: std.bytes.Bytes,
+    pub env_reads: u64,
+    pub told: Option<(i32, u64)>,
+    pub agent_statuses: Map<str, (str, u64)>,
+}
 
 pub fn State.new() -> State {
-    State {}
+    State {
+        sessions: Map.new(),
+        command_sandboxes: Map.new(),
+        env: [],
+        env_loaded: false,
+        env_waiters: [],
+        env_output: std.bytes.Bytes.new(),
+        login_path_output: std.bytes.Bytes.new(),
+        env_reads: 0,
+        told: .None,
+        agent_statuses: Map.new(),
+    }
+}
+
+/// A route's refusal, answered as `{"error": message}` with its status, as `HttpError` is.
+pub struct Refused {
+    pub status: u16,
+    pub message: str,
+}
+
+pub fn refuse(status: u16, message: str) -> Refused {
+    Refused { status, message: message.clone() }
 }
 
 pub fn invoke(st: ouid.State) -> Vec<str> {
-    []
+    [
+        "settings:get-global",
+        "settings:set-global",
+        "hooks:get",
+        "hooks:save",
+        "hooks:delete",
+        "hooks:get-status",
+        "scripts:get-all",
+        "scripts:save",
+        "scripts:delete",
+        "scripts:reorder",
+        "health:check",
+        "sandbox:status",
+        "sandbox:nono-profile",
+        "sandbox:set-nono-profile",
+        "sandbox:reset-nono-profile",
+        "sandbox:custom-config",
+        "sandbox:set-custom-config",
+    ]
 }
 
 pub fn sends(st: ouid.State) -> Vec<str> {
@@ -15,10 +68,51 @@ pub fn sends(st: ouid.State) -> Vec<str> {
 }
 
 pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
-    []
+    let r: Vec<ouid.Route> = []
+    for spec in ROUTES {
+        let parts = spec.split(" ")
+        r.push(ouid.route(parts[0], parts[1], "hooks"))
+    }
+    r.push(ouid.route("POST", "/hook", "hooks"))
+    r
 }
 
-pub fn start(mut st: ouid.State) needs { ouid.Os } {}
+priv const ROUTES: [str; 29] = [
+    "GET hooks",
+    "PUT hooks/:type",
+    "DELETE hooks/:type",
+    "GET scripts",
+    "PUT scripts/:id",
+    "DELETE scripts/:id",
+    "GET task-opening",
+    "PUT task-opening",
+    "GET chat-hooks",
+    "PUT chat-hooks/:type",
+    "DELETE chat-hooks/:type",
+    "GET worktree-settings",
+    "PUT worktree-settings",
+    "GET project-lenses",
+    "POST project-lenses",
+    "PUT project-lenses/:lens",
+    "DELETE project-lenses/:lens",
+    "GET lens-agent",
+    "PUT lens-agent",
+    "POST sandbox/wrap",
+    "POST sandbox/release",
+    "GET sandbox-settings",
+    "PUT sandbox-settings",
+    "GET chat-settings",
+    "PUT chat-settings",
+    "GET themes",
+    "PUT themes/preference",
+    "PUT themes/custom/:id",
+    "DELETE themes/custom/:id",
+]
+
+pub fn start(mut st: ouid.State) needs { ouid.Os } {
+    install_wrappers(st)
+    load_user_env(mut st)
+}
 
 pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {}
 
@@ -27,15 +121,279 @@ pub fn holds_restart(st: ouid.State) -> bool {
 }
 
 pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
-    .Failed { message: "No handler for $channel" }
+    try {
+        call_channel(mut st, c, channel, args)?
+    } catch {
+        ouid.db.DbError { message, .. } => .Failed { message },
+        std.os.Errno { code } => .Failed { message: "errno $code" },
+        Refused { message, .. } => .Failed { message },
+    }
+}
+
+priv fn call_channel(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } fails { ouid.db.DbError, std.os.Errno, Refused } {
+    let project = ouid.arg_str(args, 0) ?? ""
+    if channel == "settings:get-global" {
+        let key = ouid.arg_str(args, 0) ?? ""
+        if !settable_key(key) {
+            return done(std.json.Value.Null)
+        }
+        return done(if ouid.db.settings.get(st.db, key)? is .Some(v) { ouid.text(v) } else { std.json.Value.Null })
+    }
+    if channel == "settings:set-global" {
+        let key = ouid.arg_str(args, 0) ?? ""
+        let value = ouid.arg_str(args, 1) ?? ""
+        if !settable_key(key) || value.len() > MAX_SETTING_BYTES {
+            return done(success(false))
+        }
+        ouid.db.settings.set(st.db, key, value)?
+        return done(success(true))
+    }
+    if channel == "hooks:get" {
+        return done(hooks_json(st, project, false)?)
+    }
+    if channel == "hooks:save" {
+        return done(success(save_hook(st, project, ouid.arg(args, 1), .None)))
+    }
+    if channel == "hooks:delete" {
+        ouid.db.hooks.delete_by_type(st.db, project, ouid.arg_str(args, 1) ?? "")?
+        return done(success(true))
+    }
+    if channel == "hooks:get-status" {
+        return done(hook_status(st, project))
+    }
+    if channel == "scripts:get-all" {
+        return done(scripts_json(st, project)?)
+    }
+    if channel == "scripts:save" {
+        return done(save_script(st, project, ouid.arg(args, 1)))
+    }
+    if channel == "scripts:delete" {
+        ouid.db.scripts.delete(st.db, project, ouid.arg_str(args, 1) ?? "")?
+        return done(success(true))
+    }
+    if channel == "scripts:reorder" {
+        let ids: Vec<str> = []
+        let list = ouid.arg(args, 1)
+        for i in 0..list.len() {
+            ids.push(ouid.arg_str(list, i) ?? "")
+        }
+        ouid.db.scripts.reorder(st.db, project, ids)?
+        return done(success(true))
+    }
+    if channel == "health:check" {
+        return health_check(mut st, c)
+    }
+    sandbox_call(mut st, channel, args)?
+}
+
+pub fn done(move value: std.json.Value) -> ouid.Reply {
+    .Done { value }
+}
+
+pub fn success(ok: bool) -> std.json.Value {
+    ouid.object1("success", ouid.flag(ok))
+}
+
+priv const MAX_SETTING_BYTES: u64 = 65536
+
+/// The global settings the window may read and write over the socket. Matches `isAllowedKey` in
+/// `src/ipc/handlers/settings.ts`.
+priv fn settable_key(key: str) -> bool {
+    for k in SETTABLE_KEYS {
+        if key == k { return true }
+    }
+    for p in SETTABLE_PREFIXES {
+        if key.starts_with(p) { return true }
+    }
+    false
+}
+
+priv const SETTABLE_KEYS: [str; 5] = ["lastActiveView", "disableUpdates", "disableReadyAudio", "hasSeenWelcome", "lastSeenVersion"]
+
+priv const SETTABLE_PREFIXES: [str; 13] = [
+    "canvas:",
+    "experimental:",
+    "terminal:",
+    "lastSession:",
+    "ui:",
+    "worktree:",
+    "onboarding:",
+    "defaultSandbox:",
+    "runnerSandbox:",
+    "sandboxCliAccess:",
+    "chat:",
+    "power:",
+    "homeChat:",
+]
+
+pub fn setting(st: ouid.State, key: str) -> Option<str> needs { ouid.Os } {
+    ouid.db.settings.get(st.db, key) ?? .None
+}
+
+/// A project's hooks keyed by type. Over the API a hook on the host says `host`, as the CLI takes it.
+priv fn hooks_json(st: ouid.State, project: str, outward: bool) -> std.json.Value needs { ouid.Os } fails { ouid.db.DbError } {
+    let o = std.json.object()
+    for h in ouid.db.hooks.for_project(st.db, project)? {
+        let hook = std.json.object()
+        hook.push("id", ouid.text(h.id))
+        hook.push("type", ouid.text(h.r#type))
+        hook.push("name", ouid.text(h.name))
+        hook.push("command", ouid.text(h.command))
+        hook.push("restartIfRunning", ouid.flag(h.restart_if_running))
+        if h.description is .Some(d) && !d.is_empty() {
+            hook.push("description", ouid.text(d))
+        }
+        if h.sandbox is .Some(s) && ouid.db.hooks.is_sandbox_provider_id(s) {
+            hook.push("sandbox", ouid.text(if outward && s == "none" { "host" } else { s }))
+        }
+        o.push(h.r#type, hook.finish())
+    }
+    o.finish()
+}
+
+priv fn save_hook(st: ouid.State, project: str, body: std.json.Value, hook_type: Option<str>) -> bool needs { ouid.Os } {
+    let hook = ouid.db.hooks.Hook {
+        id: ouid.field_str(body, "id"),
+        r#type: if hook_type is .Some(t) { t.clone() } else { ouid.field_str(body, "type") ?? "" },
+        name: ouid.field_str(body, "name") ?? "",
+        command: ouid.field_str(body, "command") ?? "",
+        description: ouid.field_str(body, "description"),
+        restart_if_running: ouid.field_bool(body, "restartIfRunning") ?? false,
+        sandbox: ouid.field_str(body, "sandbox"),
+    }
+    try {
+        let _ = ouid.db.hooks.save(st.db, project, hook)?
+        true
+    } catch {
+        ouid.db.DbError { .. } => false,
+        std.os.Errno { .. } => false,
+    }
+}
+
+priv fn scripts_json(st: ouid.State, project: str) -> std.json.Value needs { ouid.Os } fails { ouid.db.DbError } {
+    let items: Vec<std.json.Value> = []
+    for s in ouid.db.scripts.for_project(st.db, project)? {
+        items.push(s.to_json())
+    }
+    ouid.list(move items)
+}
+
+priv fn save_script(st: ouid.State, project: str, body: std.json.Value) -> std.json.Value needs { ouid.Os } {
+    let given = ouid.field_str(body, "id")
+    let id: Option<str> = if given is .Some(s) && !s.is_empty() { .Some(s.clone()) } else { .None }
+    try {
+        let row = ouid.db.scripts.save(st.db, project, ouid.field_str(body, "name") ?? "", ouid.field_str(body, "command") ?? "", id, ouid.field_bool(body, "restartIfRunning") ?? false)?
+        let o = std.json.object()
+        o.push("success", ouid.flag(true))
+        o.push("script", row.to_json())
+        o.finish()
+    } catch {
+        ouid.db.DbError { .. } => success(false),
+        std.os.Errno { .. } => success(false),
+    }
 }
 
 pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid.Os } {}
 
 pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
-    ouid.http_error(404, "No route for ${req.method} ${req.path}")
+    if req.route == "/hook" {
+        st.respond_raw(req.call, agent_hook(mut st, req))
+        return .Later
+    }
+    let caller = caller_of(st, req)
+    try {
+        ouid.data(route_http(mut st, req, caller)?)
+    } catch {
+        Refused { status, message } => ouid.http_error(status, message),
+        ouid.db.DbError { message, .. } => ouid.http_error(500, message),
+        std.os.Errno { code } => ouid.http_error(500, "errno $code"),
+    }
 }
 
-pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {}
+/// The project a request is about, from `?project=`.
+pub fn require_project(req: ouid.Request) -> str fails { Refused } {
+    let .Some(p) = req.query_value("project") else { fail refuse(400, "Missing ?project= query parameter") }
+    if p.is_empty() {
+        fail refuse(400, "Missing ?project= query parameter")
+    }
+    p
+}
 
-pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {}
+/// For what decides where things run and what a sandbox may do. A sandbox at Whole board is
+/// otherwise served as the host, and these would let it widen its own walls.
+pub fn host_only(caller: Caller) fails { Refused } {
+    if caller.sandboxed {
+        fail refuse(403, "Forbidden")
+    }
+}
+
+priv fn route_http(mut st: ouid.State, req: ouid.Request, caller: Caller) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError, std.os.Errno } {
+    let key = "${req.method} ${req.route}"
+    if key == "GET hooks" {
+        return hooks_json(st, require_project(req)?, true)?
+    }
+    if key == "PUT hooks/:type" {
+        host_only(caller)?
+        let project = require_project(req)?
+        let hook_type = req.param("type")
+        let asked = parse_sandbox(ouid.field(req.body, "sandbox"), "sandbox")?
+        if asked is .Some(p) && p != "none" && !is_sandboxable_hook(hook_type) {
+            fail refuse(400, "The $hook_type hook cannot run in a sandbox")
+        }
+        return success(save_hook(st, project, req.body, .Some(hook_type)))
+    }
+    if key == "DELETE hooks/:type" {
+        host_only(caller)?
+        let project = require_project(req)?
+        ouid.db.hooks.delete_by_type(st.db, project, req.param("type"))?
+        return success(true)
+    }
+    if key == "GET scripts" {
+        return scripts_json(st, require_project(req)?)?
+    }
+    if key == "PUT scripts/:id" {
+        host_only(caller)?
+        return save_script(st, require_project(req)?, req.body)
+    }
+    if key == "DELETE scripts/:id" {
+        host_only(caller)?
+        let project = require_project(req)?
+        ouid.db.scripts.delete(st.db, project, req.param("id"))?
+        return success(true)
+    }
+    settings_http(mut st, req, caller)?
+}
+
+pub fn is_sandboxable_hook(hook_type: str) -> bool {
+    for t in ouid.db.hooks.SANDBOXABLE_HOOK_TYPES {
+        if t == hook_type { return true }
+    }
+    false
+}
+
+priv const HOST_WORDS: str = "host, nono, custom"
+
+/// A place to run named over the API: `host` is the host, as is `none`.
+pub fn parse_sandbox(v: std.json.Value, name: str) -> Option<str> fails { Refused } {
+    if v.is_null() {
+        return .None
+    }
+    let s = v.as_str() ?? v.encode()
+    if s == "host" {
+        return .Some("none")
+    }
+    if ouid.db.hooks.is_sandbox_provider_id(s) {
+        return .Some(s)
+    }
+    fail refuse(400, "Invalid $name: $s. Must be one of: $HOST_WORDS")
+}
+
+pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    if key == "env-timeout" {
+        env_timer(mut st)
+    }
+}
+
+pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    env_child(mut st, key, event)
+}

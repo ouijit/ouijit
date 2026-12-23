@@ -71,7 +71,8 @@ first run's reply, and once ouid is stopping, calls go unanswered.
 
 Add `ouid.route(method, pattern, owner)` to `routes(st)`. The pattern is the
 path after `/api/` (`tasks/:number/status`); one starting with `/` matches the
-whole path instead and gets no token check (the hook endpoint). The core
+whole path instead and gets no token check (the hook endpoint), and its body as
+the raw text, a JSON string. The core
 answers 401 `{"error":"Unauthorized"}` for a missing or unknown token, 404
 `{"error":"No route for GET /api/x"}`, and 400 `{"error":"Invalid JSON body"}`.
 `http` gets a `Request`: `method`, `path`, `segments`, `route` (the pattern
