@@ -20,6 +20,18 @@ helper process, `helper/claude.ts`, which ouid starts and owns. ACP chats need n
   "Claude Code stopped", and calls waiting on it fail with "The agent is not running". The next
   Claude chat to start starts a new helper.
 
+## On another machine
+
+An install to another machine (`machines_dial.blood`'s `stage`) copies `claude-helper.mjs` beside
+the server there, but not a Node: the server there runs the helper with that machine's own `node`
+(`OUID_NODE`, else the login shell's `PATH`). A machine without Node runs every chat but Claude's
+(ACP, Codex, pi and OpenCode run in Blood), and a Claude chat there fails to start with "Claude
+Code is not installed". `chat:probe` does not need the helper: it runs `claude --version` and
+`claude auth status` itself.
+
+Codex, pi and OpenCode do not cross this boundary: their drivers are `chats_codex.blood`,
+`chats_pi.blood` and `chats_opencode.blood`.
+
 ## The wire
 
 One JSON object per line, UTF-8, on the helper's stdin (ouid → helper) and stdout (helper → ouid).
