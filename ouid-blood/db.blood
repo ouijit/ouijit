@@ -1,0 +1,313 @@
+namespace ouid.db
+
+// Handles and C strings cross as u64: a pointer-typed argument traps on NULL
+// before the call, and SQLite hands back NULL for SQL NULL text and for an
+// empty statement.
+pub extern service Sqlite {
+    priv fn open_v2(@ptr path: [u8], @ptr mut db: [u64], flags: i32, vfs: u64) -> i32 = "sqlite3_open_v2";
+    priv fn close_v2(db: u64) -> i32 = "sqlite3_close_v2";
+    priv fn exec_c(db: u64, @ptr sql: [u8], callback: u64, arg: u64, errmsg: u64) -> i32 = "sqlite3_exec";
+    priv fn errmsg(db: u64) -> u64 = "sqlite3_errmsg";
+    priv fn busy_timeout(db: u64, ms: i32) -> i32 = "sqlite3_busy_timeout";
+    priv fn get_autocommit(db: u64) -> i32 = "sqlite3_get_autocommit";
+    priv fn changes64(db: u64) -> i64 = "sqlite3_changes64";
+    priv fn last_insert_rowid(db: u64) -> i64 = "sqlite3_last_insert_rowid";
+    priv fn prepare_v2(db: u64, @ptr sql: [u8], n: i32, @ptr mut stmt: [u64], tail: u64) -> i32 = "sqlite3_prepare_v2";
+    priv fn bind_null(stmt: u64, i: i32) -> i32 = "sqlite3_bind_null";
+    priv fn bind_int64(stmt: u64, i: i32, v: i64) -> i32 = "sqlite3_bind_int64";
+    priv fn bind_double(stmt: u64, i: i32, v: f64) -> i32 = "sqlite3_bind_double";
+    // The last argument is SQLITE_TRANSIENT, (void*)-1: SQLite copies the bytes.
+    priv fn bind_text(stmt: u64, i: i32, @ptr text: [u8], n: i32, destructor: i64) -> i32 = "sqlite3_bind_text";
+    priv fn bind_blob(stmt: u64, i: i32, @ptr data: [u8], n: i32, destructor: i64) -> i32 = "sqlite3_bind_blob";
+    priv fn step(stmt: u64) -> i32 = "sqlite3_step";
+    priv fn finalize(stmt: u64) -> i32 = "sqlite3_finalize";
+    priv fn column_count(stmt: u64) -> i32 = "sqlite3_column_count";
+    priv fn column_name(stmt: u64, i: i32) -> u64 = "sqlite3_column_name";
+    priv fn column_type(stmt: u64, i: i32) -> i32 = "sqlite3_column_type";
+    priv fn column_int64(stmt: u64, i: i32) -> i64 = "sqlite3_column_int64";
+    priv fn column_double(stmt: u64, i: i32) -> f64 = "sqlite3_column_double";
+    priv fn column_text(stmt: u64, i: i32) -> u64 = "sqlite3_column_text";
+    priv fn column_blob(stmt: u64, i: i32) -> u64 = "sqlite3_column_blob";
+    priv fn column_bytes(stmt: u64, i: i32) -> i32 = "sqlite3_column_bytes";
+    priv fn strlen(p: u64) -> u64 = "strlen";
+    priv fn memcpy(@ptr mut dst: [u8], src: u64, n: u64) -> u64 = "memcpy";
+}
+
+priv const SQLITE_OK: i32 = 0
+priv const SQLITE_ROW: i32 = 100
+priv const SQLITE_DONE: i32 = 101
+priv const OPEN_READWRITE_CREATE: i32 = 6
+priv const SQLITE_TRANSIENT: i64 = -1
+
+/// What better-sqlite3 waits on a locked database before giving up.
+priv const BUSY_TIMEOUT_MS: i32 = 5000
+
+@derive(Show)
+pub struct DbError {
+    pub code: i32
+    pub message: str
+}
+
+/// A value bound to a parameter or read from a column.
+@derive(Eq, Show)
+pub enum Sql {
+    Null
+    Int(i64)
+    Real(f64)
+    Text(str)
+    Blob(Vec<u8>)
+}
+
+pub struct Row {
+    pub columns: Vec<str>
+    pub values: Vec<Sql>
+}
+
+pub struct RunResult {
+    pub changes: u64
+    pub last_id: i64
+}
+
+pub struct Db {
+    priv handle: u64
+}
+
+priv fn c_bytes(s: str) -> Vec<u8> {
+    let b: Vec<u8> = std.bytes.of_str(s)
+    b.push(0)
+    b
+}
+
+priv fn read_bytes(p: u64, n: u64) -> Vec<u8> needs { Sqlite } {
+    let buf: Vec<u8> = Vec.with_capacity(n)
+    for _ in 0..n {
+        buf.push(0)
+    }
+    if n > 0 && p != 0 {
+        Sqlite.memcpy(mut buf, p, n)
+    }
+    buf
+}
+
+priv fn read_c_str(p: u64) -> str needs { Sqlite } {
+    if p == 0 { return "" }
+    std.text.from_utf8_lossy(read_bytes(p, Sqlite.strlen(p)))
+}
+
+priv fn Db.error(db: Db, code: i32) -> DbError needs { Sqlite } {
+    DbError { code, message: read_c_str(Sqlite.errmsg(db.handle)) }
+}
+
+/// Opens (or creates) the database with the connection settings today's ouid
+/// gets from better-sqlite3: WAL, foreign keys, a 5 s busy timeout, and the
+/// synchronous and cache settings its bundled SQLite is compiled with.
+pub fn Db.open(path: str) -> Db needs { Sqlite } fails { DbError } {
+    let out: [u64; 1] = [0]
+    let rc = Sqlite.open_v2(c_bytes(path), mut out, OPEN_READWRITE_CREATE, 0)
+    let db = Db { handle: out[0] }
+    if rc != SQLITE_OK {
+        let e = db.error(rc)
+        Sqlite.close_v2(db.handle)
+        fail e
+    }
+    Sqlite.busy_timeout(db.handle, BUSY_TIMEOUT_MS)
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -16000")?
+    db
+}
+
+pub fn Db.close(move db: Db) needs { Sqlite } {
+    let _ = Sqlite.close_v2(db.handle)
+}
+
+/// Runs one or more statements that take no parameters and return nothing.
+pub fn Db.exec(db: Db, sql: str) needs { Sqlite } fails { DbError } {
+    let rc = Sqlite.exec_c(db.handle, c_bytes(sql), 0, 0, 0)
+    if rc != SQLITE_OK { fail db.error(rc) }
+}
+
+priv fn Db.prepare(db: Db, sql: str, params: [Sql]) -> u64 needs { Sqlite } fails { DbError } {
+    let text: Vec<u8> = std.bytes.of_str(sql)
+    let out: [u64; 1] = [0]
+    let rc = Sqlite.prepare_v2(db.handle, text, text.len().to_i32(), mut out, 0)
+    if rc != SQLITE_OK { fail db.error(rc) }
+    let stmt = out[0]
+    for i in 0..params.len() {
+        let slot = (i + 1).to_i32()
+        let brc = match params[i] {
+            .Null => Sqlite.bind_null(stmt, slot),
+            .Int(n) => Sqlite.bind_int64(stmt, slot, n),
+            .Real(x) => Sqlite.bind_double(stmt, slot, x),
+            .Text(s) => {
+                let b: Vec<u8> = std.bytes.of_str(s)
+                Sqlite.bind_text(stmt, slot, b, b.len().to_i32(), SQLITE_TRANSIENT)
+            }
+            .Blob(b) => Sqlite.bind_blob(stmt, slot, b, b.len().to_i32(), SQLITE_TRANSIENT),
+        }
+        if brc != SQLITE_OK {
+            let e = db.error(brc)
+            Sqlite.finalize(stmt)
+            fail e
+        }
+    }
+    stmt
+}
+
+priv fn read_column(stmt: u64, i: i32) -> Sql needs { Sqlite } {
+    match Sqlite.column_type(stmt, i) {
+        1 => .Int(Sqlite.column_int64(stmt, i)),
+        2 => .Real(Sqlite.column_double(stmt, i)),
+        3 => {
+            let p = Sqlite.column_text(stmt, i)
+            .Text(std.text.from_utf8_lossy(read_bytes(p, Sqlite.column_bytes(stmt, i).to_u64())))
+        }
+        4 => {
+            let p = Sqlite.column_blob(stmt, i)
+            .Blob(read_bytes(p, Sqlite.column_bytes(stmt, i).to_u64()))
+        }
+        _ => .Null,
+    }
+}
+
+/// Every row the statement returns, with its columns named as SQLite names them.
+pub fn Db.query(db: Db, sql: str, params: [Sql]) -> Vec<Row> needs { Sqlite } fails { DbError } {
+    let stmt = db.prepare(sql, params)?
+    let count = Sqlite.column_count(stmt)
+    let columns: Vec<str> = []
+    for i in 0..count.to_u64() {
+        columns.push(read_c_str(Sqlite.column_name(stmt, i.to_i32())))
+    }
+    let rows: Vec<Row> = []
+    loop {
+        let rc = Sqlite.step(stmt)
+        if rc == SQLITE_DONE { break }
+        if rc != SQLITE_ROW {
+            let e = db.error(rc)
+            Sqlite.finalize(stmt)
+            fail e
+        }
+        let values: Vec<Sql> = []
+        for i in 0..count.to_u64() {
+            values.push(read_column(stmt, i.to_i32()))
+        }
+        rows.push(Row { columns: columns.clone(), values })
+    }
+    Sqlite.finalize(stmt)
+    rows
+}
+
+/// The first row the statement returns, if any.
+pub fn Db.get(db: Db, sql: str, params: [Sql]) -> Option<Row> needs { Sqlite } fails { DbError } {
+    let rows = db.query(sql, params)?
+    rows.truncate(1)
+    (try rows.pop()).ok()
+}
+
+/// Runs one statement to completion, for writes.
+pub fn Db.run(db: Db, sql: str, params: [Sql]) -> RunResult needs { Sqlite } fails { DbError } {
+    let stmt = db.prepare(sql, params)?
+    loop {
+        let rc = Sqlite.step(stmt)
+        if rc == SQLITE_DONE { break }
+        if rc != SQLITE_ROW {
+            let e = db.error(rc)
+            Sqlite.finalize(stmt)
+            fail e
+        }
+    }
+    Sqlite.finalize(stmt)
+    RunResult {
+        changes: Sqlite.changes64(db.handle).to_u64()
+        last_id: Sqlite.last_insert_rowid(db.handle)
+    }
+}
+
+/// Runs `body` in a transaction: committed if it returns, rolled back if it
+/// fails. Inside another transaction it nests as a savepoint, as
+/// better-sqlite3's `db.transaction()` does.
+pub fn Db.transaction<R>(db: Db, body: () -> R fails E) -> R needs { Sqlite } fails { E, DbError } {
+    let outermost = Sqlite.get_autocommit(db.handle) != 0
+    if outermost {
+        db.exec("BEGIN")?
+    } else {
+        db.exec("SAVEPOINT ouid")?
+    }
+    errdefer db.roll_back(outermost)
+    let r = body()?
+    if outermost {
+        db.exec("COMMIT")?
+    } else {
+        db.exec("RELEASE ouid")?
+    }
+    r
+}
+
+priv fn Db.roll_back(db: Db, outermost: bool) needs { Sqlite } {
+    if outermost {
+        let _ = Sqlite.exec_c(db.handle, c_bytes("ROLLBACK"), 0, 0, 0)
+    } else {
+        let _ = Sqlite.exec_c(db.handle, c_bytes("ROLLBACK TO ouid; RELEASE ouid"), 0, 0, 0)
+    }
+}
+
+pub fn Row.get_view(r: Row, column: str) -> Option<view Sql> {
+    for i in 0..r.columns.len() {
+        if r.columns[i] == column { return r.values.get_view(i) }
+    }
+    .None
+}
+
+pub fn Row.text(r: Row, column: str) -> Option<str> {
+    if r.get_view(column) is .Some(v) && v is .Text(s) { return .Some(s.clone()) }
+    .None
+}
+
+pub fn Row.int(r: Row, column: str) -> Option<i64> {
+    if r.get_view(column) is .Some(v) && v is .Int(n) { return .Some(n) }
+    .None
+}
+
+pub fn Sql.from_json(v: std.json.Value) -> Sql {
+    match v {
+        .Null => .Null,
+        .Bool { value } => .Int(if value { 1 } else { 0 }),
+        .Str { value } => .Text(value.clone()),
+        .Number { .. } => {
+            if v.as_i64() is .Some(n) { .Int(n) } else { .Real(v.as_f64() ?? 0.0) }
+        }
+        _ => .Text(v.encode()),
+    }
+}
+
+pub fn Sql.to_json(s: Sql) -> std.json.Value {
+    match s {
+        .Null => .Null,
+        .Int(n) => std.json.Value.from_i64(n),
+        .Real(x) => std.json.Value.from_f64(x),
+        .Text(t) => .Str { value: t.clone() },
+        .Blob(b) => {
+            let items: buf<std.json.Value> = std.buf.new()
+            for byte in b {
+                items.push(std.json.Value.from_u64(byte.to_u64()))
+            }
+            .List { items: move items }
+        }
+    }
+}
+
+pub fn Sql.text_or_null(s: Option<str>) -> Sql {
+    match s {
+        .Some(t) => .Text(t.clone()),
+        .None => .Null,
+    }
+}
+
+/// The row as a JSON object keyed by column name, as better-sqlite3 returns it.
+pub fn Row.to_json(r: Row) -> std.json.Value {
+    let keys: buf<str> = std.buf.new()
+    let values: buf<std.json.Value> = std.buf.new()
+    for i in 0..r.columns.len() {
+        keys.push(r.columns[i].clone())
+        values.push(r.values[i].to_json())
+    }
+    .Object { keys: move keys, values: move values }
+}
