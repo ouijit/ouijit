@@ -91,7 +91,7 @@ pub fn automation_of_run(st: ouid.State, session: str) -> Option<str> {
 }
 
 /// Hands a letter of news to chat `id` as a wake prompt; false when it did not get through.
-pub fn prompt_chat(mut st: ouid.State, id: str, text: str, notes: Vec<std.json.Value>, quiet: bool) -> bool needs { ouid.Os } {
+pub fn prompt_chat(mut st: ouid.State, id: str, text: str, move notes: Vec<std.json.Value>, quiet: bool) -> bool needs { ouid.Os } {
     st.follows.letters.push(Letter { to: id.clone(), text: text.clone(), notes: ouid.list(move notes), quiet })
     true
 }
@@ -115,6 +115,17 @@ pub struct Letter {
     pub text: str
     pub notes: std.json.Value
     pub quiet: bool
+}
+
+/// A JSON list's items; nothing for anything else.
+pub fn items_of(v: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v is .List { items } {
+        for i in 0..items.len() {
+            out.push(items[i].clone())
+        }
+    }
+    out
 }
 
 pub fn with_field(v: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {

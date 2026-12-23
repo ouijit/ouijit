@@ -31,7 +31,7 @@ pub struct Box {
 
 pub fn post(mut st: ouid.State, id: str, text: str, note: std.json.Value, check: Option<Check>) needs { ouid.Os } {
     let b = st.follows.boxes.remove(id.clone()) ?? Box { messages: [], dropped: 0 }
-    b.messages.push(Held { text: text.clone(), note: note.clone(), check })
+    b.messages.push(Held { text: text.clone(), note: note.clone(), check: check.clone() })
     if b.messages.len() > MAX_HELD {
         let over = b.messages.len() - MAX_HELD
         let kept: Vec<Held> = []
@@ -182,8 +182,8 @@ pub fn restore_boxes(mut st: ouid.State) needs { ouid.Os } {
     let .Object { keys, values } = all else { return }
     for i in 0..keys.len() {
         let messages: Vec<Held> = []
-        if ouid.field(values[i], "messages") is .List { items } {
-            for item in items {
+        for item in items_of(ouid.field(values[i], "messages")) {
+            {
                 let check = ouid.field(item, "check")
                 messages.push(Held {
                     text: ouid.field_str(item, "text") ?? "",

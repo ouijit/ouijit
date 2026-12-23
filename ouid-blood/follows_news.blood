@@ -183,7 +183,7 @@ priv fn taken_over(st: ouid.State, subject: str, by: Option<str>) -> Told needs 
     }
     Told {
         text: "$who set $what work and follows it now. You won't hear from it again unless you message it.",
-        note: event_note(name, "was taken over", .Some(subject)),
+        note: event_note(name, "was taken over", .Some(subject.clone())),
     }
 }
 
@@ -340,7 +340,7 @@ pub fn wake_follower(mut st: ouid.State, kind: Option<str>, text: str, note: std
         st.push("chat:news", [news.to_json()])
         st.follows.kept.push(news)
         if st.follows.kept.len() > MAX_KEPT_NEWS {
-            st.follows.kept.remove(0)
+            st.follows.kept = st.follows.kept.slice(1, st.follows.kept.len())
         }
     }
     tell_follower(mut st, kind, text, note, subject, false, check)
@@ -384,11 +384,11 @@ priv fn column(status: str) -> str {
 /// A move a decision of Chat's makes is told as that decision's outcome, so the column change it
 /// causes is not told again. Pair with `end_quiet_move`.
 pub fn begin_quiet_move(mut st: ouid.State, project_path: str, task_number: i64) {
-    st.follows.quiet.insert(task_key(project_path, task_number))
+    let _ = st.follows.quiet.insert(task_key(project_path, task_number))
 }
 
 pub fn end_quiet_move(mut st: ouid.State, project_path: str, task_number: i64) {
-    st.follows.quiet.remove(task_key(project_path, task_number))
+    let _ = st.follows.quiet.remove(task_key(project_path, task_number))
 }
 
 /// Every status write, from whichever client made it. Who hears is settled as the move happens:
@@ -413,7 +413,7 @@ pub fn task_moved(mut st: ouid.State, project_path: str, task_number: i64, from:
     let name = task_name(st, project_path, task_number)
     let text = "${describe_task(st, project_path, task_number)} moved from ${column(from)} to ${column(to)}."
     tell_follower(mut st, .Some("taskMoved"), text, event_note(name, "moved to ${column(to)}", .None), .Some(subject), to == "done", .None)
-    st.follows.overview_dirty = true
+    overview_soon(mut st)
 }
 
 /// An answer to one of its requests is told to whoever follows it, unless that is who answered.
@@ -452,7 +452,7 @@ pub fn user_took_over(mut st: ouid.State, id: str, text: str) needs { ouid.Os } 
 
 priv fn clip(text: str) -> str {
     let line = join_spaces(text)
-    if line.chars().count() <= 80 {
+    if char_count(line) <= 80 {
         return line
     }
     let out: str = ""
@@ -464,6 +464,12 @@ priv fn clip(text: str) -> str {
     }
     out.push("…")
     out
+}
+
+priv fn char_count(s: str) -> u64 {
+    let n: u64 = 0
+    for _ in s.chars() { n += 1 }
+    n
 }
 
 priv fn join_spaces(text: str) -> str {
@@ -494,6 +500,6 @@ pub fn ended_unread(mut st: ouid.State, id: str, unread: Vec<(str, str)>) needs 
         for (from, text) in unread {
             if from == sender { quoted.push("\"$text\"") }
         }
-        post(mut st, sender, "$who ended before reading your message ${std.text.join(quoted, ", ")}. Nothing is working on it. $hint", event_note(name, "ended before reading your message", .Some(subject)), .None)
+        post(mut st, sender, "$who ended before reading your message ${std.text.join(quoted, ", ")}. Nothing is working on it. $hint", event_note(name, "ended before reading your message", .Some(subject.clone())), .None)
     }
 }
