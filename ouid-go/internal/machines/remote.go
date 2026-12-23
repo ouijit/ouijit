@@ -15,13 +15,12 @@ import (
 	"github.com/ouijit/ouijit/ouid-go/internal/paths"
 )
 
-// What the ouid another machine installed takes from where it sits: where it
-// keeps its data, its version, and how the bridge starts it so it outlives the login.
-
 const (
 	ouidUnit   = "ouijit-ouid.service"
 	agentLabel = "com.ouijit.ouid.remote"
 )
+
+var installed bool
 
 func installedDir() string { return filepath.Join(paths.Home(), remoteDir) }
 
@@ -40,16 +39,24 @@ func installedThere() bool {
 
 func remoteUserData() string { return filepath.Join(paths.Home(), ".ouijit", "data") }
 
-// configureInstalled sets what the installed ouid takes from where it sits:
-// its data under ~/.ouijit/data, and the version stamped beside it.
+// configureInstalled keeps the installed ouid's data under ~/.ouijit/data, and starts it detached from the login.
 func configureInstalled() {
 	paths.SetUserData(remoteUserData())
 	core.StartServer = startDetached
-	core.BeforeListen = append(core.BeforeListen, func() {
-		if b, err := os.ReadFile(filepath.Join(installedDir(), "version")); err == nil {
-			core.Version = strings.TrimSpace(string(b))
+}
+
+// stampVersion takes the version written beside the executable, as an install there or a test's build is stamped.
+func stampVersion() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	exe, _ = filepath.EvalSymlinks(exe)
+	if b, err := os.ReadFile(filepath.Join(filepath.Dir(exe), "version")); err == nil {
+		if v := strings.TrimSpace(string(b)); v != "" {
+			core.Version = v
 		}
-	})
+	}
 }
 
 // startDetached starts ouid from an SSH login so that it outlives it: on

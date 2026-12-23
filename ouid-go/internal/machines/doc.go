@@ -18,7 +18,8 @@ import (
 )
 
 func init() {
-	if installedThere() {
+	installed = installedThere()
+	if installed {
 		configureInstalled()
 	}
 	core.Routes.Route = routeCall
@@ -30,7 +31,7 @@ func init() {
 	registerRoutes()
 	registerHandlers()
 	// A client's first project list includes a machine's projects only once the machine is registered.
-	core.BeforeListen = append(core.BeforeListen, func() {
+	core.BeforeListen = append(core.BeforeListen, stampVersion, func() {
 		ipc.Handle("sessions:summary", func(ipc.Args) (any, error) { return allSessions() })
 		ipc.Handle("sessions:stop-all", stopSessions)
 	}, syncMachines)

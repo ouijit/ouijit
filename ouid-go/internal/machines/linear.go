@@ -133,3 +133,6 @@ func answerRelay(args ipc.Args) (any, error) {
 	}
 	return nil, nil
 }
+
+// RelaysLinear is whether this ouid is one another machine installed, which keeps no Linear key and sends through Relayed.
+func RelaysLinear() bool { return installed }
