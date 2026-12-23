@@ -66,8 +66,9 @@ func prChangeWords(change string, pr PullRequestSummary) string {
 	}
 }
 
-// pollPrNews reads a project's latest pull requests and returns what changed
-// since before; a nil before learns where things stand without news.
+// pollPrNews reads a project's latest pull requests, and its tasks' however
+// old, and returns what changed since before; a nil before learns where things
+// stand without news.
 func pollPrNews(project string, before map[int]prState) (map[int]prState, []automations.PRNews, error) {
 	if !GetAvailability(project, false).Available {
 		return nil, nil, nil
@@ -76,9 +77,22 @@ func pollPrNews(project string, before map[int]prState) (map[int]prState, []auto
 	if err != nil {
 		return nil, nil, err
 	}
+	listed := map[int]bool{}
+	for _, list := range [][]PullRequestSummary{inbox.NeedsReview, inbox.Mine, inbox.Others} {
+		for _, pr := range list {
+			listed[pr.Number] = true
+		}
+	}
+	var older []PullRequestSummary
+	tasks, _ := TaskPullRequestsOf(project)
+	for _, pr := range tasks {
+		if !listed[pr.Number] {
+			older = append(older, pr)
+		}
+	}
 	next := map[int]prState{}
 	var news []automations.PRNews
-	for _, list := range [][]PullRequestSummary{inbox.NeedsReview, inbox.Mine, inbox.Others} {
+	for _, list := range [][]PullRequestSummary{inbox.NeedsReview, inbox.Mine, inbox.Others, older} {
 		for _, pr := range list {
 			now := stateOf(pr)
 			next[pr.Number] = now

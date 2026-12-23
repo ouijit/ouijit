@@ -10,6 +10,7 @@ import (
 	"github.com/ouijit/ouijit/ouid-go/internal/chats"
 	"github.com/ouijit/ouijit/ouid-go/internal/core"
 	"github.com/ouijit/ouijit/ouid-go/internal/follows"
+	"github.com/ouijit/ouijit/ouid-go/internal/github"
 	"github.com/ouijit/ouijit/ouid-go/internal/ipc"
 	"github.com/ouijit/ouijit/ouid-go/internal/logx"
 	"github.com/ouijit/ouijit/ouid-go/internal/machines"
@@ -70,6 +71,7 @@ func start() *running {
 			r.activity.learn(id, snap.Nodes)
 		}
 	}
+	r.stops = append(r.stops, github.WatchTaskPullRequests(r.soon))
 	r.stops = append(r.stops, ipc.Tap(func(channel string, _ []any) {
 		if rebuiltOn.MatchString(channel) {
 			r.soon()
