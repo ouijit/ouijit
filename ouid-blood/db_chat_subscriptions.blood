@@ -1,0 +1,61 @@
+namespace ouid.db.chat_subscriptions
+
+pub struct Follow {
+    pub chat_id: str
+    pub subject: str
+}
+
+pub fn follow(db: ouid.db.Db, subject: str, chat_id: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run(
+        "INSERT INTO chat_subscriptions (subject, chat_id) VALUES (?, ?) ON CONFLICT(subject) DO UPDATE SET chat_id = excluded.chat_id",
+        [.Text(subject.clone()), .Text(chat_id.clone())],
+    )?
+}
+
+pub fn unfollow(db: ouid.db.Db, subject: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run("DELETE FROM chat_subscriptions WHERE subject = ?", [.Text(subject.clone())])?
+}
+
+pub fn unfollow_all(db: ouid.db.Db, chat_id: str) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let _ = db.run("DELETE FROM chat_subscriptions WHERE chat_id = ?", [.Text(chat_id.clone())])?
+}
+
+/// Follows that earlier versions took from a report: of one of Chat's conversations, or of the
+/// chat that already followed the follower.
+pub fn drop_reports(db: ouid.db.Db) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    db.transaction() {
+        db.exec("DELETE FROM chat_subscriptions WHERE subject IN (SELECT id FROM chat_sessions WHERE role = 'home')")?
+        db.exec("""
+            DELETE FROM chat_subscriptions WHERE rowid IN (
+               SELECT report.rowid FROM chat_subscriptions report
+               JOIN chat_sessions reporter ON reporter.id = report.chat_id
+               JOIN chat_subscriptions directs ON directs.chat_id = report.subject
+               WHERE directs.rowid < report.rowid
+                 AND (directs.subject = reporter.id OR directs.subject = reporter.project_path || '#' || reporter.task_id))
+        """)?
+    }?
+}
+
+/// A chat is never its own follower: a row saying so, as earlier versions could leave, would wake
+/// it after every turn.
+pub fn follower(db: ouid.db.Db, subject: str) -> Option<str> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let r = db.get("SELECT chat_id FROM chat_subscriptions WHERE subject = ? AND chat_id != subject", [.Text(subject.clone())])?
+    if r is .Some(row) { row.text("chat_id") } else { .None }
+}
+
+/// Every chat's following, in the order each began.
+pub fn all_following(db: ouid.db.Db) -> Vec<Follow> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let out: Vec<Follow> = []
+    for r in db.query("SELECT chat_id, subject FROM chat_subscriptions WHERE subject != chat_id ORDER BY rowid", [])? {
+        out.push(Follow { chat_id: r.text("chat_id") ?? "", subject: r.text("subject") ?? "" })
+    }
+    out
+}
+
+pub fn following(db: ouid.db.Db, chat_id: str) -> Vec<str> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let out: Vec<str> = []
+    for r in db.query("SELECT subject FROM chat_subscriptions WHERE chat_id = ? AND subject != chat_id ORDER BY rowid", [.Text(chat_id.clone())])? {
+        out.push(r.text("subject") ?? "")
+    }
+    out
+}

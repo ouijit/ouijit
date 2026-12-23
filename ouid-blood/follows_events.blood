@@ -1,0 +1,316 @@
+namespace ouid.follows
+
+// What chats, tasks, terminals and automations tell follows as it happens.
+
+/// One event of a live chat (`{type:'session', patch}` or `{type:'node', node}`, as `chat:event`
+/// carries it), with the chat's `ChatSessionInfo` once the event is applied.
+pub fn chat_event(mut st: ouid.State, info: std.json.Value, event: std.json.Value) needs { ouid.Os } {
+    let id = ouid.field_str(info, "id") ?? ""
+    st.follows.live.insert(id.clone(), info.clone())
+    let kind = ouid.field_str(event, "type") ?? ""
+    if kind == "session" {
+        let patch = ouid.field(event, "patch")
+        if patch.get_view("status").is_some() || patch.get_view("background").is_some() || patch.get_view("label").is_some() {
+            overview_soon(mut st)
+        }
+        let .Some(status) = ouid.field_str(patch, "status") else { return }
+        let before = st.follows.last_status.remove(id.clone())
+        st.follows.last_status.insert(id.clone(), status.clone())
+        if status == "idle" {
+            deliver(mut st, id)
+        }
+        if busy(before) && status == "idle" && ouid.field_str(info, "role") != .Some("automation") {
+            let text = "${describe_session(st, info)} finished its turn."
+            let note = event_note(session_name(st, info), "finished its turn", .None)
+            let subject = session_subject(st, id)
+            wake_follower(mut st, .Some("turnEnded"), text, note, .Some(subject), .Some(Check { idle: id.clone() }))
+        }
+        return
+    }
+    if kind == "node" {
+        node_added(mut st, id, info, ouid.field(event, "node"), true)
+    }
+}
+
+/// A chat that has stopped running: it is read from its row from now on.
+pub fn chat_dropped(mut st: ouid.State, id: str) needs { ouid.Os } {
+    st.follows.live.remove(id.clone())
+    st.follows.last_status.remove(id.clone())
+    st.follows.pending.remove(id.clone())
+    st.follows.tool_calls.remove(id.clone())
+    st.follows.steps.remove(id.clone())
+    st.follows.subagents.remove(id.clone())
+    overview_soon(mut st)
+}
+
+/// A live chat's history, learned when it starts, so nothing in it is taken for news.
+pub fn chat_learned(mut st: ouid.State, info: std.json.Value, nodes: std.json.Value) needs { ouid.Os } {
+    let id = ouid.field_str(info, "id") ?? ""
+    st.follows.live.insert(id.clone(), info.clone())
+    if ouid.field_str(info, "status") is .Some(s) {
+        st.follows.last_status.insert(id.clone(), s)
+    }
+    for node in items_of(nodes) {
+        node_added(mut st, id, info, node, false)
+    }
+    overview_soon(mut st)
+}
+
+/// Who opened a chat, by the chat's id, or for a task's chats, by the task's key.
+pub fn opened_by(mut st: ouid.State, key: str, chat: str) {
+    st.follows.openers.insert(key.clone(), chat.clone())
+}
+
+/// The task a terminal works on, so what it sets going on its own task is not taken for work.
+pub fn terminal_task(mut st: ouid.State, pty: str, project_path: str, task_number: i64) {
+    st.follows.terminal_tasks.insert(pty.clone(), TaskRef { project_path: project_path.clone(), task_number })
+}
+
+pub fn terminal_gone(mut st: ouid.State, pty: str) {
+    let _ = st.follows.terminal_tasks.remove(pty.clone())
+}
+
+/// An automation's name and state as it now stands; `automation_gone` once it is deleted.
+pub fn automation_changed(mut st: ouid.State, id: str, name: str, state: str) needs { ouid.Os } {
+    st.follows.automations.insert(id.clone(), AutomationFacts { name: name.clone(), state: state.clone() })
+    overview_soon(mut st)
+}
+
+pub fn automation_gone(mut st: ouid.State, id: str) needs { ouid.Os } {
+    st.follows.automations.remove(id.clone())
+    unfollow(mut st, automation_key(id))
+}
+
+/// The chat an automation's run is held in.
+pub fn run_session(mut st: ouid.State, session: str, automation_id: str) {
+    st.follows.run_sessions.insert(session.clone(), automation_id.clone())
+}
+
+priv fn node_added(mut st: ouid.State, id: str, info: std.json.Value, node: std.json.Value, live: bool) needs { ouid.Os } {
+    let kind = ouid.field_str(node, "kind") ?? ""
+    if ouid.field_u64(node, "createdAt") is .Some(at) {
+        let was = st.follows.active_at.remove(id.clone()) ?? 0
+        st.follows.active_at.insert(id.clone(), std.num.max(was, at))
+    }
+    if kind == "tool_call" {
+        keep_tool_call(mut st, id, node)
+        if ouid.field(node, "parentId").is_null() {
+            let title = ouid.field_str(node, "title") ?? ""
+            let had = st.follows.steps.remove(id.clone())
+            st.follows.steps.insert(id.clone(), title.clone())
+            if had != .Some(title) {
+                overview_soon(mut st)
+            }
+        }
+        return
+    }
+    if kind == "subagent" {
+        see_subagent(mut st, id, node)
+        return
+    }
+    if kind == "request" && live {
+        request_seen(mut st, id, info, node)
+        return
+    }
+    if kind == "user_message" {
+        message_seen(mut st, id, node, live)
+    }
+}
+
+priv fn keep_tool_call(mut st: ouid.State, id: str, node: std.json.Value) {
+    let calls = st.follows.tool_calls.remove(id.clone()) ?? Map.new()
+    calls.insert(ouid.field_str(node, "id") ?? "", node.clone())
+    st.follows.tool_calls.insert(id.clone(), move calls)
+}
+
+priv fn see_subagent(mut st: ouid.State, id: str, node: std.json.Value) needs { ouid.Os } {
+    let mine = st.follows.subagents.remove(id.clone()) ?? []
+    let node_id = ouid.field_str(node, "id") ?? ""
+    let before = mine.len()
+    mine.retain { s => ouid.field_str(s, "id") != .Some(node_id.clone()) }
+    let had = mine.len() != before
+    let status = ouid.field_str(node, "status") ?? ""
+    let running = status == "running" || status == "pending"
+    if running {
+        let s = std.json.object()
+        s.push("id", ouid.text(node_id))
+        s.push("title", ouid.text(ouid.field_str(node, "title") ?? ""))
+        s.push("agentType", nullable(ouid.field_str(node, "agentType")))
+        s.push("startedAt", ouid.field(node, "createdAt"))
+        mine.push(s.finish())
+    }
+    st.follows.subagents.insert(id.clone(), move mine)
+    if running != had {
+        overview_soon(mut st)
+    }
+}
+
+pub fn nullable(s: Option<str>) -> std.json.Value {
+    match s {
+        .Some(v) => ouid.text(v),
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn request_seen(mut st: ouid.State, id: str, info: std.json.Value, request: std.json.Value) needs { ouid.Os } {
+    let request_id = ouid.field_str(request, "id") ?? ""
+    let pending = st.follows.pending.remove(id.clone()) ?? []
+    pending.retain { r => r != request_id }
+    let is_pending = ouid.field_str(request, "status") == .Some("pending")
+    if is_pending {
+        pending.push(request_id.clone())
+    }
+    st.follows.pending.insert(id.clone(), move pending)
+    if !is_pending {
+        return
+    }
+    let title = ouid.field_str(request, "title") ?? ""
+    let text = "${describe_session(st, info)} is waiting on an approval: $title (request $request_id)."
+    let note = request_note(st, id, info, session_name(st, info), request)
+    let subject = session_subject(st, id)
+    wake_follower(mut st, .Some("asked"), text, note, .Some(subject), .Some(Check { session: id.clone(), request: request_id }))
+}
+
+/// A worker's request as a line: what kind of thing it asks, with the request itself kept for
+/// showing in full.
+priv fn request_note(st: ouid.State, id: str, info: std.json.Value, name: str, request: std.json.Value) -> std.json.Value {
+    let call_id = ouid.field_str(request, "toolCallId") ?? ""
+    let call: std.json.Value = std.json.Value.Null
+    if st.follows.tool_calls.get_view(id.clone()) is .Some(calls) {
+        if calls.get_view(call_id.clone()) is .Some(c) {
+            call = c.to_owned()
+        }
+    }
+    let tool = ouid.field_str(call, "tool") ?? ""
+    let command: Option<str> = .None
+    if tool == "command" {
+        command = .Some(ouid.field_str(call, "command") ?? (ouid.field_str(request, "title") ?? ""))
+    }
+    let edited: Option<str> = .None
+    if tool == "edit" && ouid.field(call, "files").at_view(0) is .Some(f) {
+        edited = ouid.field_str(f.to_owned(), "path")
+    }
+    let asks: str = "asked for approval"
+    if ouid.field_str(request, "request") == .Some("questions") {
+        asks = "has a question"
+    } else if command.is_some() {
+        asks = "asked to run a command"
+    } else if edited is .Some(path) {
+        asks = "asked to edit ${file_name(path)}"
+    }
+    let r = std.json.object()
+    r.push("session", ouid.text(id))
+    let shown: str = name.clone()
+    if task_of_info(info) is .Some(t) {
+        shown = "$name (T-${t.task_number})"
+    }
+    r.push("name", ouid.text(shown))
+    r.push("node", request)
+    if command is .Some(c) {
+        r.push("command", ouid.text(c))
+        let step: str = (ouid.field_str(call, "title") ?? "").trim().clone()
+        if step.len() > 0 && step != c.trim() {
+            r.push("step", ouid.text(trim_dots(step)))
+        }
+    }
+    let o = std.json.object()
+    o.push("kind", ouid.text("event"))
+    o.push("text", ouid.text("$name $asks"))
+    o.push("request", r.finish())
+    o.finish()
+}
+
+priv fn file_name(path: str) -> str {
+    let parts = path.split("/")
+    if parts.len() == 0 { path.clone() } else { parts[parts.len() - 1].clone() }
+}
+
+priv fn trim_dots(s: str) -> str {
+    let out: str = s.clone()
+    while out.ends_with(".") || out.ends_with("…") {
+        let cut: u64 = if out.ends_with(".") { 1 } else { 3 }
+        out = out[0..out.len() - cut].clone()
+    }
+    out
+}
+
+/// A message that landed in a chat is drawn on the Overview going from whoever sent it: the chat
+/// that sent it, what a wake was about, or for a chat's first, the chat that opened it.
+priv fn message_seen(mut st: ouid.State, id: str, node: std.json.Value, live: bool) needs { ouid.Os } {
+    let node_id = ouid.field_str(node, "id") ?? ""
+    let seen_key = "$id\n$node_id"
+    if st.follows.messages.contains(seen_key) {
+        return
+    }
+    st.follows.messages.insert(seen_key)
+    let first = !st.follows.prompted.contains(id)
+    st.follows.prompted.insert(id.clone())
+    if !live || !st.follows.watching {
+        return
+    }
+    let senders: Vec<str> = []
+    if ouid.field_str(node, "from") is .Some(from) {
+        senders.push(from)
+    } else if ouid.field_bool(node, "wake") == .Some(true) {
+        for note in items_of(ouid.field(node, "notes")) {
+            if ouid.field_str(note, "subject") is .Some(s) && !senders.contains(s) {
+                senders.push(s)
+            }
+        }
+    } else if first {
+        if st.follows.live.get_view(id.clone()) is .Some(found) {
+            let info = found.to_owned()
+            let opener = opener_of(st, id, ouid.field_str(info, "projectPath") ?? "", ouid.field(info, "taskId").as_i64())
+            if opener is .Some(o) && o != id {
+                senders.push(o)
+            }
+        }
+    }
+    for from in senders {
+        let m = std.json.object()
+        m.push("id", ouid.text("$node_id:$from"))
+        m.push("from", ouid.text(from))
+        m.push("to", ouid.text(id))
+        m.push("at", ouid.field(node, "createdAt"))
+        st.push("orchestration:message", [m.finish()])
+    }
+}
+
+/// A caller that started a task, or opened or messaged a chat, follows it, unless the message
+/// reports back. Called once the route has answered `result`.
+pub fn set_going(mut st: ouid.State, req: ouid.Request, result: std.json.Value) needs { ouid.Os } {
+    let caller = req.auth.session.clone()
+    if caller.len() == 0 {
+        return
+    }
+    let s = req.segments.clone()
+    if is_task_start(req.method, s) {
+        if ouid.field_bool(result, "success") == .Some(true) && ouid.field(ouid.field(result, "task"), "taskNumber").as_i64() is .Some(n) {
+            let project = req.query_value("project") ?? ""
+            follow(mut st, .Some(caller), task_key(project, n), .None)
+        }
+        return
+    }
+    if req.method != "POST" || s.len() == 0 || s[0] != "chats" {
+        return
+    }
+    let id: str = ""
+    if s.len() == 1 {
+        id = ouid.field_str(result, "sessionId") ?? ""
+    } else if s.len() == 3 && s[2] == "messages" {
+        if reports_to(st, caller, s[1]) {
+            return
+        }
+        id = s[1].clone()
+    }
+    if id.len() == 0 {
+        return
+    }
+    if chat_subject(st, id) is .Some(subject) {
+        follow(mut st, .Some(caller), subject, .None)
+    }
+}
+
+priv fn is_task_start(method: str, s: Vec<str>) -> bool {
+    method == "POST" && s.len() >= 2 && s[0] == "tasks" && (s[1] == "start" || (s.len() == 3 && s[2] == "start"))
+}

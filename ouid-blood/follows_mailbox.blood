@@ -1,0 +1,207 @@
+namespace ouid.follows
+
+// What Chat is told, held per conversation until it can take it: a conversation in a turn gets
+// everything that arrived meanwhile in one message once it is free, so a burst costs one turn, and
+// one not running is started to take it. A message leaves only once it has been sent.
+
+/// Most kept for one conversation; past that the oldest go, and it is told how many.
+priv const MAX_HELD: u64 = 50
+
+/// What a previous ouid held, as `src/chat/mailbox.ts` saves it, so either server picks it up.
+priv const MAILBOX_KEY: str = "homeChat:mailbox"
+
+/// What has to still be so for a message to be worth delivering: a turn still over (`idle` names
+/// the session), or a request still pending (`session` and `request`).
+pub struct Check {
+    pub idle: str = ""
+    pub session: str = ""
+    pub request: str = ""
+}
+
+pub struct Held {
+    pub text: str
+    pub note: std.json.Value
+    pub check: Option<Check>
+}
+
+pub struct Box {
+    pub messages: Vec<Held>
+    pub dropped: u64
+}
+
+pub fn post(mut st: ouid.State, id: str, text: str, note: std.json.Value, check: Option<Check>) needs { ouid.Os } {
+    let b = st.follows.boxes.remove(id.clone()) ?? Box { messages: [], dropped: 0 }
+    b.messages.push(Held { text: text.clone(), note: note.clone(), check: check.clone() })
+    if b.messages.len() > MAX_HELD {
+        let over = b.messages.len() - MAX_HELD
+        let kept: Vec<Held> = []
+        for i in over..b.messages.len() {
+            kept.push(b.messages[i].clone())
+        }
+        b.messages = kept
+        b.dropped += over
+    }
+    st.follows.boxes.insert(id.clone(), move b)
+    save_boxes(st)
+    deliver(mut st, id)
+}
+
+/// Call when a conversation may have become ready.
+pub fn deliver(mut st: ouid.State, id: str) needs { ouid.Os } {
+    if st.follows.sending.contains(id) || !st.follows.boxes.contains(id) {
+        return
+    }
+    if role_of(st, id).is_none() {
+        st.follows.boxes.remove(id.clone())
+        save_boxes(st)
+        return
+    }
+    let .Some(b) = st.follows.boxes.remove(id.clone()) else { return }
+    let before = b.messages.len()
+    b.messages.retain { m => current(st, m.check) }
+    let changed = b.messages.len() != before
+    if b.messages.len() == 0 && b.dropped == 0 {
+        save_boxes(st)
+        return
+    }
+    if !ready(st, id) {
+        st.follows.boxes.insert(id.clone(), move b)
+        if changed { save_boxes(st) }
+        wake(mut st, id)
+        return
+    }
+    let notes: Vec<std.json.Value> = []
+    for m in b.messages {
+        notes.push(m.note.clone())
+    }
+    let text = letter(b.messages, b.dropped)
+    st.follows.sending.insert(id.clone())
+    let sent = prompt_chat(mut st, id, text, move notes, follower(st, session_subject(st, id)).is_some())
+    st.follows.sending.remove(id.clone())
+    if !sent {
+        st.follows.boxes.insert(id.clone(), move b)
+        save_boxes(st)
+        wake(mut st, id)
+        return
+    }
+    save_boxes(st)
+}
+
+priv fn ready(st: ouid.State, id: str) -> bool needs { ouid.Os } {
+    is_live(st, id) && status_of(st, id) == .Some("idle") && !home_chat_restarting(st, id)
+}
+
+/// Not ready: a card's chat is started from its card, which the window holds, so the window is
+/// asked for it; one of Chat's conversations is started here.
+priv fn wake(mut st: ouid.State, id: str) needs { ouid.Os } {
+    let live = is_live(st, id)
+    if role_of(st, id) != .Some("home") {
+        if !live {
+            st.push("chat:wanted", [ouid.text(id)])
+        }
+        return
+    }
+    if live && !ended(status_of(st, id)) {
+        return
+    }
+    resume_home_chat(mut st, id)
+}
+
+priv fn current(st: ouid.State, check: Option<Check>) -> bool needs { ouid.Os } {
+    let .Some(c) = check else { return true }
+    if c.idle.len() > 0 {
+        return !busy(status_of(st, c.idle))
+    }
+    if c.request.len() > 0 {
+        return st.follows.pending.get_view(c.session.clone()) is .Some(ids) && ids.contains(c.request)
+    }
+    false
+}
+
+pub fn letter(messages: Vec<Held>, dropped: u64) -> str {
+    if messages.len() == 1 && dropped == 0 {
+        return "Ouijit: ${messages[0].text}"
+    }
+    let out = "Ouijit: while you were busy or away:"
+    for m in messages {
+        out.push("\n- ${m.text}")
+    }
+    if dropped > 0 {
+        out.push("\n- and $dropped earlier, no longer kept")
+    }
+    out
+}
+
+priv fn save_boxes(st: ouid.State) needs { ouid.Os } {
+    let o = std.json.object()
+    st.follows.boxes.for_each { id, b =>
+        let messages: Vec<std.json.Value> = []
+        for m in b.messages {
+            let h = std.json.object()
+            h.push("text", ouid.text(m.text))
+            h.push("note", m.note)
+            if m.check is .Some(c) {
+                h.push("check", check_json(c))
+            }
+            messages.push(h.finish())
+        }
+        let saved = std.json.object()
+        saved.push("messages", ouid.list(move messages))
+        saved.push("dropped", ouid.number(b.dropped))
+        o.push(id, saved.finish())
+    }
+    ouid.db.settings.set(st.db, MAILBOX_KEY, o.finish().encode()) ?? ()
+}
+
+priv fn check_json(c: Check) -> std.json.Value {
+    if c.idle.len() > 0 {
+        return ouid.object1("idle", ouid.text(c.idle))
+    }
+    let r = std.json.object()
+    r.push("session", ouid.text(c.session))
+    r.push("id", ouid.text(c.request))
+    ouid.object1("request", r.finish())
+}
+
+priv fn check_of(v: std.json.Value) -> Option<Check> {
+    if ouid.field_str(v, "idle") is .Some(idle) {
+        return .Some(Check { idle })
+    }
+    let r = ouid.field(v, "request")
+    if r.is_object() {
+        return .Some(Check { session: ouid.field_str(r, "session") ?? "", request: ouid.field_str(r, "id") ?? "" })
+    }
+    .None
+}
+
+/// What a previous ouid held, delivered as each conversation can take it.
+pub fn restore_boxes(mut st: ouid.State) needs { ouid.Os } {
+    let saved = ouid.db.settings.get(st.db, MAILBOX_KEY) ?? .None
+    let .Some(text) = saved else { return }
+    let all = std.json.Value.parse(text) ?? std.json.Value.Null
+    let .Object { keys, values } = all else { return }
+    for i in 0..keys.len() {
+        let messages: Vec<Held> = []
+        for item in items_of(ouid.field(values[i], "messages")) {
+            {
+                let check = ouid.field(item, "check")
+                messages.push(Held {
+                    text: ouid.field_str(item, "text") ?? "",
+                    note: ouid.field(item, "note"),
+                    check: if check.is_object() { check_of(check) } else { .None },
+                })
+            }
+        }
+        let dropped = ouid.field_u64(values[i], "dropped") ?? 0
+        if messages.len() > 0 || dropped > 0 {
+            st.follows.boxes.insert(keys[i].clone(), Box { messages, dropped })
+        }
+    }
+    let ids: Vec<str> = []
+    for id in st.follows.boxes.keys_view() {
+        ids.push(id.clone())
+    }
+    for id in ids {
+        deliver(mut st, id)
+    }
+}
