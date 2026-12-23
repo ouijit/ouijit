@@ -77,6 +77,7 @@ priv fn serve_on_listeners(mut st: State) -> u8 needs { Os } fails { std.sys.IoE
         .None => -1,
     }
     watch_parent(mut st)
+    watch_owner(mut st)
     st.info("started", std.json.Value.Null)
     let code = serve(mut st, Listeners { socket: socket_raw, api, signals: signal_fd }, mut poll, watcher)
     close_fd(socket_raw)
