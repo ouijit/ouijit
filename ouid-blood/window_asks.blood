@@ -1,0 +1,407 @@
+namespace ouid.window
+
+// Asks, as `src/decisions.ts` and `src/cardAsks.ts` keep them: an agent asks to run something
+// outside its sandbox, it waits on the user, and once approved the window runs it beside the
+// card that asked. Every ask is kept for the life of ouid, so its asker can read it back.
+
+/// How long `ask run --wait` holds the asker's call before answering with where the ask stands.
+priv const ASK_WAIT_MS: u64 = 600000
+
+/// How much of a run its asker gets back.
+priv const ASK_OUTPUT_LINES: u64 = 100
+
+/// Why an agent asks, in a line or two: anything longer is cut.
+priv const MAX_ASK_MESSAGE: u64 = 200
+
+/// What approving an ask does.
+pub enum Settle {
+    Run,
+    OpenPanel { onto: str, url: str },
+}
+
+pub struct AskWaiter {
+    pub key: str,
+    pub call: ouid.HttpCall,
+}
+
+pub struct Ask {
+    pub decision: std.json.Value,
+    pub from: str,
+    pub ask: std.json.Value,
+    pub state: str,
+    pub privately: bool,
+    pub exit_code: Option<i64>,
+    pub stopped: bool,
+    pub output: str,
+    pub settle: Settle,
+    pub waiters: Vec<AskWaiter>,
+}
+
+/// What waits on the user, oldest first.
+pub fn decisions(st: ouid.State) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for id in st.window.asks.keys_view() {
+        if st.window.asks.get_view(id) is .Some(a) && a.state == "pending" {
+            out.push(a.decision.clone())
+        }
+    }
+    ouid.list(move out)
+}
+
+/// Holds an ask for the user; `ask` is the `AskRun` the window shows.
+pub fn hold(mut st: ouid.State, from: str, ask: std.json.Value, message: str, sandboxed: bool, move settle: Settle) -> str needs { ouid.Os } {
+    let id = uuid()
+    let d = std.json.object()
+    d.push("id", ouid.text(id))
+    d.push("from", ouid.text(from))
+    d.push("at", ouid.number(now_ms()))
+    d.push("kind", ouid.text("ask"))
+    d.push("ask", ask.clone())
+    if message.len() > 0 {
+        d.push("message", ouid.text(message))
+    }
+    if sandboxed {
+        d.push("sandboxed", ouid.flag(true))
+    }
+    st.window.asks.insert(id.clone(), Ask {
+        decision: d.finish(),
+        from: from.clone(),
+        ask: ask.clone(),
+        state: "pending",
+        privately: false,
+        exit_code: .None,
+        stopped: false,
+        output: "",
+        settle,
+        waiters: [],
+    })
+    decisions_changed(mut st)
+    id
+}
+
+/// Decided once: false when it was decided already, here or in another window. Approved, the
+/// call is answered once the window has started it.
+pub fn decide(mut st: ouid.State, id: str, choice: std.json.Value, c: Option<ouid.Call>) -> ouid.Reply needs { ouid.Os } {
+    let .Some(a) = st.window.asks.remove(id.clone()) else { return .Done { value: ouid.flag(false) } }
+    if a.state != "pending" {
+        st.window.asks.insert(id.clone(), move a)
+        return .Done { value: ouid.flag(false) }
+    }
+    let run = ouid.field_str(choice, "kind") == .Some("run")
+    a.state = if run { "running" } else { "declined" }
+    a.privately = run && ouid.field_bool(choice, "privately") == .Some(true)
+    let op = std.json.object()
+    let kind = "ask"
+    let then = Then.AskRun { ask: id.clone(), decide: c.clone() }
+    match a.settle {
+        .Run => {
+            op.push("askId", ouid.text(id))
+            op.push("fromPtyId", ouid.text(a.from))
+            op.push("ask", a.ask.clone())
+            op.push("privately", ouid.flag(a.privately))
+        },
+        .OpenPanel { onto, url } => {
+            op.push("ptyId", ouid.text(onto))
+            op.push("action", ouid.text("add"))
+            op.push("kind", ouid.text("browser"))
+            op.push("value", ouid.text(url))
+            kind = "panel"
+            then = Then.OpenPanelAsk { ask: id.clone(), decide: c.clone() }
+        },
+    }
+    st.window.asks.insert(id.clone(), move a)
+    decisions_changed(mut st)
+    if !run {
+        settled(mut st, id)
+        return .Done { value: ouid.flag(true) }
+    }
+    ask_window(mut st, kind, op.finish(), move then)
+    if c.is_some() { .Later } else { .Done { value: ouid.flag(true) } }
+}
+
+/// What asked is gone, so what it waits on goes with it, declined. The terminals and chats
+/// slices call this when a session ends.
+pub fn drop_asks_from(mut st: ouid.State, from: str) needs { ouid.Os } {
+    let ids: Vec<str> = []
+    for id in st.window.asks.keys_view() {
+        if st.window.asks.get_view(id) is .Some(a) && a.state == "pending" && a.from == from {
+            ids.push(id.clone())
+        }
+    }
+    let decline = ouid.object1("kind", ouid.text("decline"))
+    for id in ids {
+        let _ = decide(mut st, id, decline, .None)
+    }
+}
+
+/// How a run the window started ended, as it reports it.
+pub fn ended(mut st: ouid.State, id: str, run: std.json.Value) needs { ouid.Os } {
+    let .Some(a) = st.window.asks.remove(id.clone()) else { return }
+    let running = a.state == "running"
+    if running {
+        a.state = "exited"
+        a.exit_code = ouid.field(run, "exitCode").as_i64()
+        a.stopped = ouid.field_bool(run, "stopped") == .Some(true)
+        a.output = if a.privately { "" } else { output_tail(ouid.field_str(run, "output") ?? "") }
+    }
+    st.window.asks.insert(id.clone(), move a)
+    if running {
+        decisions_changed(mut st)
+        settled(mut st, id)
+    }
+}
+
+/// The window's answer to starting an approved ask: running, opened in a tab, or not run.
+pub fn ran_ask(mut st: ouid.State, id: str, decide: Option<ouid.Call>, response: std.json.Value) needs { ouid.Os } {
+    let ran = ouid.field_bool(response, "ok") == .Some(true)
+    let started = ouid.field_str(response, "started") ?? ""
+    if !ran {
+        st.warn("approved ask did not run", ouid.object1("error", ouid.field(response, "error")))
+    }
+    if started != "running" {
+        started_as(mut st, id, if ran && started == "opened" { "opened" } else { "declined" })
+    }
+    if decide is .Some(c) {
+        st.answer(c, .Done { value: ouid.flag(true) })
+    }
+}
+
+pub fn opened_panel_ask(mut st: ouid.State, id: str, decide: Option<ouid.Call>, response: std.json.Value) needs { ouid.Os } {
+    let opened = ouid.field_bool(response, "ok") == .Some(true)
+    started_as(mut st, id, if opened { "opened" } else { "declined" })
+    if decide is .Some(c) {
+        st.answer(c, .Done { value: ouid.flag(true) })
+    }
+}
+
+priv fn started_as(mut st: ouid.State, id: str, state: str) needs { ouid.Os } {
+    let .Some(a) = st.window.asks.remove(id.clone()) else { return }
+    let running = a.state == "running"
+    if running {
+        a.state = state.clone()
+    }
+    st.window.asks.insert(id.clone(), move a)
+    if running {
+        decisions_changed(mut st)
+        settled(mut st, id)
+    }
+}
+
+/// The ask as its asker hears it: how a private run ended, and nothing it printed.
+pub fn answer_of(id: str, a: Ask) -> std.json.Value {
+    let o = std.json.object()
+    o.push("command", ouid.field(a.ask, "command"))
+    o.push("cwd", ouid.field(a.ask, "cwd"))
+    o.push("id", ouid.text(id))
+    o.push("status", ouid.text(a.state))
+    if a.state == "exited" {
+        o.push("exitCode", match a.exit_code {
+            .Some(n) => ouid.int(n),
+            .None => std.json.Value.Null,
+        })
+        if a.stopped {
+            o.push("stopped", ouid.flag(true))
+        }
+        if a.privately {
+            o.push("private", ouid.flag(true))
+        } else {
+            o.push("output", ouid.text(a.output))
+        }
+    }
+    o.finish()
+}
+
+priv fn answer_now(st: ouid.State, id: str) -> std.json.Value {
+    match st.window.asks.get_view(id) {
+        .Some(a) => answer_of(id, a),
+        .None => std.json.Value.Null,
+    }
+}
+
+/// Answers at once, or with `wait` once the ask is declined, ended or opened.
+pub fn answer_within(mut st: ouid.State, id: str, wait: bool, call: ouid.HttpCall) -> ouid.HttpReply needs { ouid.Os } {
+    let .Some(a) = st.window.asks.remove(id.clone()) else { return ok(std.json.Value.Null) }
+    let open = a.state == "pending" || a.state == "running"
+    if !wait || !open {
+        let now = answer_of(id, a)
+        st.window.asks.insert(id.clone(), move a)
+        return ok(now)
+    }
+    let key = "$id:${st.window.next_wait}"
+    st.window.next_wait += 1
+    a.waiters.push(AskWaiter { key: key.clone(), call })
+    st.window.asks.insert(id.clone(), move a)
+    st.after(ASK_WAIT_MS, "window", "askwait:$key")
+    .Later
+}
+
+pub fn ask_wait_over(mut st: ouid.State, key: str) needs { ouid.Os } {
+    let parts = key.split(":")
+    if parts.len() != 2 {
+        return
+    }
+    let id = parts[0].clone()
+    let .Some(a) = st.window.asks.remove(id.clone()) else { return }
+    let calls: Vec<ouid.HttpCall> = []
+    for w in a.waiters {
+        if w.key == key {
+            calls.push(w.call)
+        }
+    }
+    a.waiters.retain { w => w.key != key }
+    let now = answer_of(id, a)
+    st.window.asks.insert(id.clone(), move a)
+    for c in calls {
+        st.respond(c, 200, ouid.object1("data", now))
+    }
+}
+
+priv fn settled(mut st: ouid.State, id: str) needs { ouid.Os } {
+    let .Some(a) = st.window.asks.remove(id.clone()) else { return }
+    let waiters = std.mem.take(mut a.waiters)
+    let now = answer_of(id, a)
+    st.window.asks.insert(id.clone(), move a)
+    for w in waiters {
+        st.cancel_timer("window", "askwait:${w.key}")
+        st.respond(w.call, 200, ouid.object1("data", now))
+    }
+}
+
+priv fn decisions_changed(mut st: ouid.State) {
+    let all = decisions(st)
+    st.push("decisions:changed", [all])
+}
+
+pub fn output_tail(output: str) -> str {
+    let lines = output.split("\n")
+    let from = if lines.len() > ASK_OUTPUT_LINES { lines.len() - ASK_OUTPUT_LINES } else { 0 }
+    let kept: Vec<str> = []
+    for i in from..lines.len() {
+        kept.push(lines[i].clone())
+    }
+    std.text.join(kept, "\n").trim_end().clone()
+}
+
+pub fn uuid() -> str needs { ouid.Os } {
+    let raw = std.sys.Random.bytes(16) ?? std.bytes.of_str("${std.sys.Clock.now()}0123456789abcdef")
+    let hex: str = ""
+    std.enc.push_hex_in(mut hex, raw, 16, std.enc.Case.Lower)
+    "${hex[0..8]}-${hex[8..12]}-4${hex[13..16]}-a${hex[17..20]}-${hex[20..32]}"
+}
+
+// ── Routes ───────────────────────────────────────────────────────────
+
+pub fn ask_route(mut st: ouid.State, req: ouid.Request, who: Caller) -> ouid.HttpReply needs { ouid.Os } {
+    if req.route == "ask/:id" {
+        let id = req.param("id")
+        let mine: Vec<str> = [who.id.clone(), caller_terminal(st, who.id)]
+        let found = match st.window.asks.get_view(id) {
+            .Some(a) => mine.contains(a.from),
+            .None => false,
+        }
+        if !found {
+            return ouid.http_error(404, "No ask with that id")
+        }
+        return ok(answer_now(st, id))
+    }
+    let .Some(ctx) = session(st, who.id) else { return ouid.http_error(404, "PTY ${who.id} not found or inactive") }
+    match ask_run(st, req, ctx) {
+        .Ok(ask) => ask_user(mut st, req, who, ask, .Run),
+        .Err(no) => no,
+    }
+}
+
+/// What `ouijit ask run` asks the user to run, resolved before the user sees it.
+pub fn ask_run(st: ouid.State, req: ouid.Request, ctx: Session) -> Result<std.json.Value, ouid.HttpReply> needs { ouid.Os } {
+    let cwd = ctx.cwd()
+    let wait = ouid.field_bool(req.body, "wait") == .Some(true)
+    let script = ouid.field_str(req.body, "script") ?? ""
+    let command: str = ""
+    let name: str = ""
+    if script.len() > 0 {
+        let rows = st.db.query("SELECT * FROM scripts WHERE project_path = ? ORDER BY sort_order", [.Text(ctx.project_path.clone())]) ?? []
+        for r in rows {
+            if command.len() == 0 && r.text("id") == .Some(script.clone()) {
+                name = r.text("name") ?? ""
+                command = r.text("command") ?? ""
+            }
+        }
+        for r in rows {
+            if command.len() == 0 && r.text("name") == .Some(script.clone()) {
+                name = r.text("name") ?? ""
+                command = r.text("command") ?? ""
+            }
+        }
+        if command.len() == 0 {
+            return .Err(ouid.http_error(404, "No script named $script"))
+        }
+    } else {
+        let argv = ouid.field(req.body, "argv")
+        let words: Vec<str> = []
+        let all_text = argv.is_array() && argv.len() > 0
+        for i in 0..argv.len() {
+            match ouid.arg_str(argv, i) {
+                .Some(w) => words.push(w),
+                .None => all_text = false,
+            }
+        }
+        if !all_text {
+            return .Err(ouid.http_error(400, "Ask to run a script by name, or a command after --"))
+        }
+        command = shell_join(words)
+    }
+    let o = std.json.object()
+    o.push("command", ouid.text(command))
+    if name.len() > 0 {
+        o.push("scriptName", ouid.text(name))
+    }
+    o.push("cwd", ouid.text(cwd))
+    push_file_it_runs(mut o, st, command, cwd)
+    o.push("wait", ouid.flag(wait))
+    .Ok(o.finish())
+}
+
+pub fn ask_message(req: ouid.Request) -> str {
+    let m: str = (ouid.field_str(req.body, "message") ?? "").trim().clone()
+    if m.len() <= MAX_ASK_MESSAGE {
+        return m
+    }
+    m[0..m.floor_char_boundary(MAX_ASK_MESSAGE)].clone()
+}
+
+/// Holds the ask and answers with where it stands, at once or, with `wait`, once it is settled.
+pub fn ask_user(mut st: ouid.State, req: ouid.Request, who: Caller, ask: std.json.Value, move settle: Settle) -> ouid.HttpReply needs { ouid.Os } {
+    let from = caller_terminal(st, who.id)
+    let id = hold(mut st, from, ask, ask_message(req), false, move settle)
+    answer_within(mut st, id, ouid.field_bool(ask, "wait") == .Some(true), req.call)
+}
+
+/// An argv as one line a POSIX shell splits back into the same words.
+pub fn shell_join(argv: Vec<str>) -> str {
+    let out: Vec<str> = []
+    for a in argv {
+        out.push(if is_safe_word(a) { a.clone() } else { "'${a.replace("'", "'\\''")}'" })
+    }
+    std.text.join(out, " ")
+}
+
+priv fn is_safe_word(w: str) -> bool {
+    if w.len() == 0 {
+        return false
+    }
+    let extra = "_@%+=:,./-"
+    for i in 0..w.len() {
+        let c = w.byte(i)
+        let plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+        let listed = false
+        for j in 0..extra.len() {
+            if extra.byte(j) == c {
+                listed = true
+            }
+        }
+        if !plain && !listed {
+            return false
+        }
+    }
+    true
+}
