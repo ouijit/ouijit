@@ -12,7 +12,9 @@ package machines
 import (
 	"github.com/ouijit/ouijit/ouid-go/internal/api"
 	"github.com/ouijit/ouijit/ouid-go/internal/core"
+	"github.com/ouijit/ouijit/ouid-go/internal/health"
 	"github.com/ouijit/ouijit/ouid-go/internal/ipc"
+	"github.com/ouijit/ouijit/ouid-go/internal/projects"
 )
 
 func init() {
@@ -23,10 +25,15 @@ func init() {
 	core.Routes.SendRoute = routeSend
 	api.Elsewhere = elsewhere
 	api.Widen = widen
+	projects.CreateOn = createOn
+	health.WorkingElsewhere = workingElsewhere
 	registerRoutes()
 	registerHandlers()
 	// A client's first project list includes a machine's projects only once the machine is registered.
-	core.BeforeListen = append(core.BeforeListen, syncMachines)
+	core.BeforeListen = append(core.BeforeListen, func() {
+		ipc.Handle("sessions:summary", func(ipc.Args) (any, error) { return allSessions() })
+		ipc.Handle("sessions:stop-all", stopSessions)
+	}, syncMachines)
 	core.AtStop(10, func(core.How) { stopMachines() })
 }
 
