@@ -178,6 +178,7 @@ pub enum Purpose {
     Forward { call: ouid.Call, channel: str },
     ForwardApi { to: ReplyTo },
     Merge { id: u64 },
+    Follows { what: str },
 }
 
 pub struct Pending {
