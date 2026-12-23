@@ -118,3 +118,6 @@ dist-ouid/
 
 # PR media lives on the pr-assets branch
 /docs/pr-assets/
+
+# Acceptance worlds kept out of the temp folders, for the sandbox tests
+acceptance/.worlds/

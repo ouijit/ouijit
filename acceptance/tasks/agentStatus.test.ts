@@ -61,6 +61,8 @@ describe("an agent's status", () => {
     expect(await pushes.next('agent-hook-status')).toEqual([ptyId, 'thinking']);
     expect(await status({ action: 'status', ptyId, status: 'ready' })).toBe(200);
     expect(await pushes.next('agent-hook-status')).toEqual([ptyId, 'ready']);
+    expect(await ouid.call('hooks:get-status', ptyId)).toEqual({ status: 'ready', thinkingCount: 1 });
+    expect(await ouid.call('hooks:get-status', 'pty-never-reported')).toBeNull();
 
     expect(await status({ action: 'status', ptyId, status: 'running' })).toBe(200);
     expect(await status({ action: 'status', status: 'thinking' })).toBe(400);
