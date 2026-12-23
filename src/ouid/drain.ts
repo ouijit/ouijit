@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { chatHost } from '../chat/host';
 import { holdsRestart } from '../chat/model';
+import { holdQueues } from '../chat/promptDelivery';
 import { getOuidDir } from '../paths';
 import { getLogger } from '../logger';
 import { DOWN_GRACE_MS } from '../ptyManager';
@@ -23,15 +24,22 @@ function busy(): string[] {
 
 let cancelDrain: (() => void) | null = null;
 
-/** Resolves true at the first moment no chat has a turn running, or false if the wait is cancelled first. */
+/**
+ * Resolves true at the first moment no chat has a turn running, or false if the wait is cancelled first.
+ * Meanwhile no queued message starts a turn: the next ouid sends it.
+ */
 export function drainChats(): Promise<boolean> {
   draining = true;
+  holdQueues(true);
   drainLog.info('draining', { busy: busy() });
   return new Promise((resolve) => {
     const finish = (drained: boolean) => {
       unsubscribe();
       cancelDrain = null;
-      if (!drained) draining = false;
+      if (!drained) {
+        draining = false;
+        chatHost.sendHeldQueues();
+      }
       drainLog.info(drained ? 'drained' : 'drain cancelled');
       resolve(drained);
     };
