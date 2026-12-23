@@ -170,11 +170,13 @@ describe('the Overview panel', () => {
     fireEvent.wheel(scroller, { deltaY: -25, clientX: 200, clientY: 300, ctrlKey: true });
     const z = zoom();
     expect(z).toBeCloseTo(Math.exp(0.25));
-    await waitFor(() => expect(marks()[0][2]).toBeCloseTo(before[0][2] * z));
-    marks().forEach(([x, y], i) => {
-      expect(x + 8 - 200).toBeCloseTo((before[i][0] + 8 - 200) * z, 1);
-      expect(y + 8 - 300).toBeCloseTo((before[i][1] + 8 - 300) * z, 1);
-    });
+    await waitFor(() =>
+      marks().forEach(([x, y, scale], i) => {
+        expect(scale).toBeCloseTo(before[i][2] * z);
+        expect(x + 8 - 200).toBeCloseTo((before[i][0] + 8 - 200) * z, 1);
+        expect(y + 8 - 300).toBeCloseTo((before[i][1] + 8 - 300) * z, 1);
+      }),
+    );
 
     scroller.focus();
     act(() => zoomKey('in', 0));
