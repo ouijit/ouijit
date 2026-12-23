@@ -2,7 +2,10 @@ module github.com/ouijit/ouijit/ouid-go
 
 go 1.27.4
 
-require modernc.org/sqlite v1.64.0
+require (
+	github.com/fsnotify/fsnotify v1.10.1
+	modernc.org/sqlite v1.64.0
+)
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect

@@ -191,9 +191,60 @@ func (w *writer) close() {
 	w.mu.Unlock()
 }
 
+var (
+	clientsMu sync.Mutex
+	clients   = map[*writer]bool{}
+	lastSeen  = time.Now()
+)
+
+// Idle is how long no client has been connected; zero while one is.
+func Idle() time.Duration {
+	clientsMu.Lock()
+	defer clientsMu.Unlock()
+	if len(clients) > 0 {
+		return 0
+	}
+	return time.Since(lastSeen)
+}
+
+func track(w *writer) func() {
+	clientsMu.Lock()
+	clients[w] = true
+	lastSeen = time.Now()
+	clientsMu.Unlock()
+	return func() {
+		clientsMu.Lock()
+		delete(clients, w)
+		lastSeen = time.Now()
+		clientsMu.Unlock()
+	}
+}
+
+// Flush waits until what is queued toward every client is written, or timeout.
+func Flush(timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		clientsMu.Lock()
+		pending := false
+		for w := range clients {
+			w.mu.Lock()
+			if !w.closed && w.bytes > 0 {
+				pending = true
+			}
+			w.mu.Unlock()
+		}
+		clientsMu.Unlock()
+		if !pending {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // Serve talks to one client until it goes.
 func Serve(conn net.Conn, opts Options, id string) {
 	w := newWriter(conn)
+	defer track(w)()
 	w.write(wire.Line(map[string]any{"hello": Hello(opts, id)}))
 	unsubscribe := ipc.OnPush(func(channel string, args []any) { w.write(wire.Push(channel, args)) })
 	defer func() {
