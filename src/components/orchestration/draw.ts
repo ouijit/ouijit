@@ -15,6 +15,8 @@ export interface Colors {
   thinking: string;
   unread: string;
   error: string;
+  /** The theme's surface, faint, for the plate behind the chat a panel belongs to. */
+  here: string;
   font: string;
 }
 
@@ -43,6 +45,8 @@ export interface Frame {
   still: boolean;
   mouse: Point | null;
   unreachable: ReadonlySet<string>;
+  /** The node drawn for the chat this panel belongs to, or the folded group holding it. */
+  here?: string | null;
 }
 
 export { radius };
@@ -69,18 +73,21 @@ export function readColors(ground: HTMLElement, ctx: CanvasRenderingContext2D | 
     thinking: token('--color-status-thinking', '#da77f2'),
     unread: token('--color-status-unread', '#0a84ff'),
     error: token('--color-error', '#ff453a'),
+    here: clear(token('--color-surface', '#2c2c2e'), HERE_ALPHA),
     font: (readToken('--font-family') || 'system-ui, -apple-system, sans-serif').replace(/\s+/g, ' '),
   };
 }
 
-function clear(color: string): string {
+const HERE_ALPHA = 0.35;
+
+function clear(color: string, alpha = 0): string {
   const hex = /^#([0-9a-f]{6})$/i.exec(color);
   if (hex) {
     const v = parseInt(hex[1], 16);
-    return `rgba(${v >> 16},${(v >> 8) & 255},${v & 255},0)`;
+    return `rgba(${v >> 16},${(v >> 8) & 255},${v & 255},${alpha})`;
   }
   const rgb = /^rgba?\(([^,]+),([^,]+),([^,)]+)/.exec(color);
-  return rgb ? `rgba(${rgb[1]},${rgb[2]},${rgb[3]},0)` : 'transparent';
+  return rgb ? `rgba(${rgb[1]},${rgb[2]},${rgb[3]},${alpha})` : 'transparent';
 }
 
 const widths = new Map<string, number>();
@@ -641,6 +648,14 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   let box: Omit<Hit, 'node'> | null = null;
+  const here = f.here === n.id;
+  const plate = (x: number, y: number, w: number, h: number, round: number) => {
+    if (!here) return;
+    ctx.fillStyle = c.here;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, round);
+    ctx.fill();
+  };
 
   if (wordsAbove(n)) {
     const left = p.x - r;
@@ -659,9 +674,12 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
       ctx.beginPath();
       ctx.roundRect(left - 5, y - 9, w + 10, 18, 5);
       ctx.fill();
+      plate(left - 5, y - 9, w + 10, 18, 5);
     };
     const wordsW = words.text ? Math.min(measure(ctx, words.text), limit) : 0;
     const ny = p.y - r - (words.text ? 27 : 11);
+    const plateRight = Math.max(left + Math.max(nameW, wordsW + (busy ? 18 : 0)) + 8, p.x + r + 8);
+    plate(left - 8, ny - 13, plateRight - (left - 8), p.y + r + 8 - (ny - 13), 9);
     patch(nameW, ny);
     ctx.font = font(f, 600, 13);
     ctx.fillStyle = n.working || n.needs ? c.text : c.text2;
@@ -736,6 +754,7 @@ function drawNode(ctx: CanvasRenderingContext2D, f: Frame, n: GNode, hits: Hit[]
     const secondW = second ? lead + Math.min(measure(ctx, second), busy ? Math.min(room - lead, 420) : room - lead) : 0;
     ctx.font = font(f, 600, 13);
     box = { x: left - 4, y: p.y - 18, w: Math.max(nameW + segW, secondW) + 12, h: 36 };
+    plate(p.x - r - 8, p.y - 21, left - (p.x - r - 8) + Math.max(nameW + segW, secondW) + 10, 42, 9);
     const lineY = second ? p.y - 8 : p.y;
     ctx.fillStyle = n.working || n.needs ? c.text : c.text2;
     fillFaded(ctx, name, left, lineY);

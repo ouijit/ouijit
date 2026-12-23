@@ -157,9 +157,15 @@ function trackAltScreen(managed: ManagedPty, data: string): void {
 function keep(managed: ManagedPty, data: string): void {
   managed.outputChunks.push(data);
   managed.outputSize += data.length;
-  while (managed.outputSize > MAX_BUFFER_SIZE && managed.outputChunks.length > 1) {
-    const removed = managed.outputChunks.shift()!;
-    managed.outputSize -= removed.length;
+  while (managed.outputSize - managed.outputChunks[0].length >= MAX_BUFFER_SIZE) {
+    managed.outputSize -= managed.outputChunks.shift()!.length;
+  }
+  const over = managed.outputSize - MAX_BUFFER_SIZE;
+  if (over > 0) {
+    const first = managed.outputChunks[0];
+    const cut = /[\udc00-\udfff]/.test(first[over] ?? '') ? over + 1 : over;
+    managed.outputChunks[0] = first.slice(cut);
+    managed.outputSize -= cut;
   }
   managed.screenTimer ??= setTimeout(() => {
     managed.screenTimer = null;
