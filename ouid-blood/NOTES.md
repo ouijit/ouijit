@@ -108,10 +108,10 @@ Language or library gaps that block tests, each with its workaround or the wall.
 `node scripts/measure-ouid.mjs <ouid>`, on an M-series Mac. Today's TypeScript
 ouid (`dist-ouid/ouid.cjs` on Node 22.23.2) at the start of this work:
 
-| | TypeScript ouid | Blood ouid, core only (aded2b94) | Blood ouid, every slice but chats (272dc021) | Blood ouid, all slices (chats in) |
-| --- | --- | --- | --- | --- |
-| Size | 2.9 MB bundle + 108 MB Node; installed server 139 MB (Ouijit Server.app 112 MB, ouid.cjs 3.1 MB, node_modules 24 MB) | 0.80 MB, one binary (holder and CLI unchanged) | 3.25 MB (links Security.framework for the Linear key) | 3.77 MB, plus a Node helper only while a Claude chat runs |
-| Startup to hello | 211 ms | 58 ms | 44 ms (listens first; calls held until every slice has started) | 44 ms |
-| Idle RSS | 104.5 MB | 4.2 MB | 10.5 MB | 10.6 MB |
-| Loaded RSS (200 tasks, 8 terminals × 2 MB, 500 board reads) | 133.4 MB peak | not yet (no tasks or terminals) | 12.4 MB peak (ouid alone; holders are separate processes in both) | 12.5 MB peak |
-| Acceptance suite | 100 passed, 1 failed, 6 skipped of 107 | 2 passed of 107 | 65 passed of 112 (5 tests added by slices, each passing against TypeScript first; most of the 31 failures wait on chats) | 92 passed, 15 failed, 6 skipped of 113 |
+| | TypeScript ouid | Blood ouid, core only (aded2b94) | Blood ouid, every slice but chats (272dc021) | Blood ouid, all slices (chats in) | Blood ouid, suite at b834b50f (6014475a) |
+| --- | --- | --- | --- | --- | --- |
+| Size | 2.9 MB bundle + 108 MB Node; installed server 139 MB (Ouijit Server.app 112 MB, ouid.cjs 3.1 MB, node_modules 24 MB) | 0.80 MB, one binary (holder and CLI unchanged) | 3.25 MB (links Security.framework for the Linear key) | 3.77 MB, plus a Node helper only while a Claude chat runs | 4.73 MB, plus a Node helper only while a Claude chat runs |
+| Startup to hello | 211 ms | 58 ms | 44 ms (listens first; calls held until every slice has started) | 44 ms | 42 ms (48 ms to the first get-projects answer) |
+| Idle RSS | 104.5 MB | 4.2 MB | 10.5 MB | 10.6 MB | 10.9 MB |
+| Loaded RSS (200 tasks, 8 terminals × 2 MB, 500 board reads) | 133.4 MB peak | not yet (no tasks or terminals) | 12.4 MB peak (ouid alone; holders are separate processes in both) | 12.5 MB peak | 13.1 MB peak |
+| Acceptance suite | 100 passed, 1 failed, 6 skipped of 107 | 2 passed of 107 | 65 passed of 112 (5 tests added by slices, each passing against TypeScript first; most of the 31 failures wait on chats) | 92 passed, 15 failed, 6 skipped of 113 | 150 passed, 6 skipped of 156 (the skips are the Linux container tests); today's server passed 149 of 155 before the clone test joined the suite |
