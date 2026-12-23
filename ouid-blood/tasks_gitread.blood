@@ -376,9 +376,27 @@ pub fn merge_into_main(st: ouid.State, project_path: str) -> std.json.Value need
     if m.ok {
         return merged(current)
     }
+    let conflicts = conflicted_files(st, project_path)
     let _ = git_at(st, project_path, ["merge", "--abort"])
     let _ = git_at(st, project_path, ["checkout", current.clone()])
-    failure(if m.out.contains("CONFLICT") || m.err.contains("CONFLICT") { "Merge conflicts. Resolve manually." } else { "Merge failed" })
+    merge_failed(conflicts)
+}
+
+priv fn conflicted_files(st: ouid.State, project_path: str) -> Vec<str> needs { ouid.Os } {
+    let files: Vec<str> = []
+    for line in (git_line_at(st, project_path, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n") {
+        if line.len() > 0 {
+            files.push(line.clone())
+        }
+    }
+    files
+}
+
+priv fn merge_failed(conflicts: Vec<str>) -> std.json.Value {
+    if conflicts.len() == 0 {
+        return failure("Merge failed")
+    }
+    with_field(failure("Merge conflicts. Resolve manually."), "conflictFiles", ouid.texts(conflicts))
 }
 
 /// `@@ -1,3 +1,4 @@` and the lines under it, numbered on each side.
@@ -620,13 +638,14 @@ pub fn merge_worktree_branch(st: ouid.State, project_path: str, branch: str, mes
     if commit.ok {
         return merged(branch.clone())
     }
+    let conflicts = conflicted_files(st, project_path)
     if !git_at(st, project_path, ["merge", "--abort"]).ok {
         let _ = git_at(st, project_path, ["reset", "--hard", "HEAD"])
     }
     if current != merge_to {
         let _ = git_at(st, project_path, ["checkout", current.clone()])
     }
-    failure(if commit.out.contains("CONFLICT") || commit.err.contains("CONFLICT") { "Merge conflicts. Resolve manually." } else { "Merge failed" })
+    merge_failed(conflicts)
 }
 
 /// Merges the task's branch into its merge target, once its worktree has nothing uncommitted.
@@ -639,11 +658,7 @@ pub fn ship_worktree(st: ouid.State, project_path: str, branch: str, message: Op
     }
     let task = ouid.db.tasks.by_branch(st.db, project_path, branch) catch { ouid.db.DbError { .. } => .None }
     let target: Option<str> = if task is .Some(t) { t.merge_target.clone() } else { .None }
-    let result = merge_worktree_branch(st, project_path, branch, message, target)
-    if !succeeded(result) && (ouid.field_str(result, "error") ?? "").contains("conflict") {
-        return with_field(result, "conflictFiles", ouid.list([]))
-    }
-    result
+    merge_worktree_branch(st, project_path, branch, message, target)
 }
 
 pub fn list_branches(st: ouid.State, project_path: str) -> std.json.Value needs { ouid.Os } {

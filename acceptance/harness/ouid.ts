@@ -13,6 +13,38 @@ export const ouidBin = path.resolve(process.env.OUID_BIN ?? path.join(repoRoot, 
 /** The `ouijit` CLI under test, likewise. */
 export const cliBin = path.resolve(process.env.OUIJIT_CLI ?? path.join(repoRoot, 'resources', 'bin', 'ouijit'));
 
+/** Where the server under test finds its terminal holder: `OUID_RESOURCES`, holding `bin/ouijit-holder`. */
+export const holderBin = path.join(
+  path.resolve(process.env.OUID_RESOURCES ?? path.join(repoRoot, 'resources')),
+  'bin',
+  'ouijit-holder',
+);
+
+/**
+ * Runs what follows `--` unsandboxed, and pulls nothing, so no test reaches
+ * the network or a nono installed on this machine. Each call is logged.
+ */
+const NONO = `#!/bin/sh
+printf '%s\\n' "$*" >> "$(dirname "$0")/nono.log"
+if [ "$1" = run ]; then
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
+  shift
+  exec "$@"
+fi
+exit 0
+`;
+
+/** The resources ouid is started with: the holder and CLI under test, and the stand-in nono. */
+function resourcesFor(world: World): string {
+  const bin = path.join(world.root, 'resources', 'bin');
+  if (fs.existsSync(bin)) return path.dirname(bin);
+  fs.mkdirSync(bin, { recursive: true });
+  fs.symlinkSync(holderBin, path.join(bin, 'ouijit-holder'));
+  fs.symlinkSync(cliBin, path.join(bin, 'ouijit'));
+  fs.writeFileSync(path.join(bin, 'nono'), NONO, { mode: 0o755 });
+  return path.dirname(bin);
+}
+
 const PER_USER_DIRS = new Set(['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME']);
 
 /**
@@ -20,9 +52,25 @@ const PER_USER_DIRS = new Set(['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HO
  * and without XDG directories that would send a world's config outside its HOME.
  */
 export function cleanEnv(): NodeJS.ProcessEnv {
-  return Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.startsWith('OUIJIT_') && !PER_USER_DIRS.has(key)),
-  );
+  return {
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !key.startsWith('OUIJIT_') && !PER_USER_DIRS.has(key)),
+    ),
+    PATH: pathOutsideHome(),
+  };
+}
+
+/**
+ * This process's PATH without anything under the real HOME, where an installed
+ * Ouijit keeps its own `nono` and CLI, except the folder Node itself runs from.
+ */
+function pathOutsideHome(): string {
+  const home = os.homedir() + path.sep;
+  const node = path.dirname(process.execPath);
+  const kept = (process.env.PATH ?? '')
+    .split(path.delimiter)
+    .filter((dir) => dir && !path.resolve(dir).startsWith(home));
+  return [node, ...kept.filter((dir) => dir !== node)].join(path.delimiter);
 }
 
 const isScript = (file: string) => /\.(c|m)?js$/.test(file);
@@ -65,7 +113,37 @@ export function createWorld(): World {
     worktrees: path.join(root, 'worktrees'),
   };
   for (const dir of [world.home, world.userData, world.worktrees]) fs.mkdirSync(dir, { recursive: true });
+  giveTrash(world);
   return world;
+}
+
+/**
+ * A `trash` first on the world's login-shell PATH, as Homebrew's or trash-cli
+ * would be, so nothing a test sends to the Trash reaches this machine's.
+ */
+function giveTrash(world: World): void {
+  const bin = path.join(world.root, 'trash-bin');
+  const trash = path.join(world.root, 'Trash');
+  fs.mkdirSync(bin);
+  fs.mkdirSync(trash);
+  fs.writeFileSync(
+    path.join(bin, 'trash'),
+    `#!/bin/sh\nfor p in "$@"; do d=$(mktemp -d '${trash}/XXXXXX') && mv "$p" "$d/" || exit 1; done\n`,
+    { mode: 0o755 },
+  );
+  for (const rc of ['.zprofile', '.bash_profile', '.profile']) {
+    fs.writeFileSync(path.join(world.home, rc), `export PATH="${bin}:$PATH"\n`);
+  }
+}
+
+/** What the world's server sent to the Trash under `name`, in the order it went. */
+export function trashed(world: World, name: string): string[] {
+  const trash = path.join(world.root, 'Trash');
+  return fs
+    .readdirSync(trash)
+    .map((dir) => path.join(trash, dir, name))
+    .filter((item) => fs.existsSync(item))
+    .sort((a, b) => fs.statSync(path.dirname(a)).mtimeMs - fs.statSync(path.dirname(b)).mtimeMs);
 }
 
 /** Where an ouid serving `userData` listens: beside it, unless that path is too long for a Unix socket. */
@@ -275,6 +353,7 @@ export async function startOuid(world: World = createWorld(), options: StartOpti
   const [file, argv] = command(options.bin ?? ouidBin, [
     `--user-data=${world.userData}`,
     `--worktrees=${world.worktrees}`,
+    `--resources=${resourcesFor(world)}`,
     ...(options.args ?? []),
   ]);
   const child = spawn(file, argv, {

@@ -475,9 +475,7 @@ priv fn pinned(st: ouid.State) -> Vec<str> needs { ouid.Os } {
 }
 
 priv fn pinnable(st: ouid.State, id: str) -> bool needs { ouid.Os } {
-    if id.starts_with("home-") { return true }
-    let row = st.db.get("SELECT role, trashed_at FROM chat_sessions WHERE id = ?", [.Text(id.clone())]) ?? .None
-    row is .Some(r) && r.text("role") == .Some("project") && r.text("trashed_at").is_none()
+    ouid.chats.pinnable(st, id)
 }
 
 priv fn describe_chat_settings(st: ouid.State) -> std.json.Value needs { ouid.Os } {
@@ -544,6 +542,7 @@ priv fn put_chat_settings(mut st: ouid.State, req: ouid.Request, caller: Caller)
             }
         }
     }
+    let before = (home_agent(st), home_sandbox(st), home_instructions(st), custom_command(st, home_chat_dir(st)) ?? "")
     if launcher.as_str() is .Some(l) {
         set_custom_command(st, home_chat_dir(st), l)?
     }
@@ -571,6 +570,12 @@ priv fn put_chat_settings(mut st: ouid.State, req: ouid.Request, caller: Caller)
     }
     if !pins.is_null() {
         ouid.db.settings.set(st.db, "homeChat:pinned", pins.encode())?
+    }
+    // Agent, sandbox and instructions reach Chat's agent only at launch.
+    let launcher_changed = launcher.as_str() is .Some(l) && l.trim() != before.3
+    let relaunch = home_agent(st) != before.0 || home_sandbox(st) != before.1 || home_instructions(st) != before.2 || (launcher_changed && home_sandbox(st) == "custom")
+    if enabled.as_bool() != .Some(false) && relaunch {
+        ouid.chats.reconfigure_home_chats(mut st)
     }
     describe_chat_settings(st)
 }

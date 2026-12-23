@@ -444,6 +444,18 @@ pub fn cancel_update(mut st: ouid.State, host: str, to: ReplyTo) needs { ouid.Os
     reply_list(mut st, to, host)
 }
 
+/// Whether a machine still owes an answer about its agents.
+pub fn probing(st: ouid.State) -> bool {
+    for m in st.machines.all {
+        if m.connected {
+            for a in m.agent_answers {
+                if a.is_null() { return true }
+            }
+        }
+    }
+    false
+}
+
 pub fn refresh_agents(mut st: ouid.State) needs { ouid.Os } {
     let hosts: Vec<str> = []
     for m in st.machines.all {
@@ -724,7 +736,7 @@ priv fn row(what: str, where: str, size: str) -> std.json.Value {
 priv fn consent_rows(st: ouid.State, facts: Vec<Fact>) -> std.json.Value needs { ouid.Os } {
     let bin = payload_bin()
     let arch = fact(facts, "system").split(" ")
-    let total = size_of(own_exe()) + size_of(std.path.join(bin, "ouijit-holder")) + size_of(std.path.join(bin, "ouijit"))
+    let total = size_of(own_exe()) + size_of(helper_script()) + size_of(std.path.join(bin, "ouijit-holder")) + size_of(std.path.join(bin, "ouijit"))
     let rows: Vec<std.json.Value> = [row("Ouijit ${release(st.version)} for macOS ${if arch.len() > 1 { arch[1].clone() } else { "arm64" }}", "~/$REMOTE_DIR/ouid", megabytes(total))]
     let nono = std.path.join(bin, "nono")
     if bin.len() > 0 && (std.sys.Fs.exists(nono) ?? false) {
@@ -1198,16 +1210,6 @@ priv fn probe_agents(mut st: ouid.State, host: str) needs { ouid.Os } {
     }
 }
 
-/// Whether any machine is still answering what its agents are, which `machines:refresh-agents`
-/// waits for.
-pub fn probing_agents(st: ouid.State) -> bool {
-    let probing = false
-    st.machines.calls.for_each { _id, p =>
-        if p.purpose is .Agent { .. } { probing = true }
-    }
-    probing
-}
-
 priv fn agent_answered(mut st: ouid.State, i: u64, index: u64, ok: bool, value: std.json.Value) needs { ouid.Os } {
     let agents: Vec<str> = ["claude", "codex", "pi", "opencode"]
     if index >= st.machines.all[i].agent_answers.len() {
@@ -1232,6 +1234,11 @@ priv fn agent_answered(mut st: ouid.State, i: u64, index: u64, ok: bool, value: 
     }
     st.machines.all[i].agents = ouid.list(st.machines.all[i].agent_answers.clone())
     announce(mut st)
+    if !probing(st) {
+        for c in std.mem.take(mut st.machines.refreshing) {
+            st.answer(c, .Done { value: std.json.Value.Null })
+        }
+    }
 }
 
 // ── Failing and closing ─────────────────────────────────────────────────
@@ -1418,11 +1425,6 @@ priv fn on_reply(mut st: ouid.State, id: u64, ok: bool, value: std.json.Value, e
         .Agent { index } => {
             if current(st, host, gen) is .Some(i) {
                 agent_answered(mut st, i, index, ok, value)
-            }
-            if !probing_agents(st) {
-                let waiters = st.machines.agent_waiters.clone()
-                st.machines.agent_waiters = []
-                for w in waiters { st.answer(w, .Done { value: std.json.Value.Null }) }
             }
         },
         .Linger => {

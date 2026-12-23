@@ -1,0 +1,71 @@
+namespace ouid.chats
+
+// A short title for a chat that opens untitled, from a one-shot of its agent (`src/chat/title.ts`).
+// The one-shot runs as the driver's child named `title`, in the chat's sandbox and without its
+// Ouijit token; its driver hands that child's events to `title_child`.
+
+priv const TITLE_TIMEOUT_MS: u64 = 30000
+priv const MAX_TITLE: u64 = 60
+
+pub struct Titling {
+    pub child: u64,
+    pub out: str,
+    pub placeholder: str,
+}
+
+pub fn title_prompt(message: str) -> str {
+    let cut = if message.len() > 2000 { message[0..message.floor_char_boundary(2000)].clone() } else { message.clone() }
+    "Write a title of two to five words for a conversation that opens with the message below. Reply with the title alone.\n\n<message>\n$cut\n</message>"
+}
+
+/// Whether this prompt is the one that gave the chat its placeholder name, so is worth a title.
+pub fn wants_title(s: Session, node: std.json.Value) -> bool {
+    !truthy(node, "wake") && str_of(s.info, "label") == title_from_message(str_of(node, "text"))
+}
+
+/// Starts the one-shot `argv` under the driver's child key; false when it could not start.
+pub fn suggest_title(mut st: ouid.State, s: Session, argv: Vec<str>) -> Option<Titling> needs { ouid.Os } {
+    let wrapped = match wrap_in_sandbox(mut st, s, argv[0], argv[1..].to_vec()) {
+        .Ok(w) => w,
+        .Err(_) => return .None,
+    }
+    let command: Vec<str> = [wrapped.file.clone()]
+    for a in wrapped.args { command.push(a.clone()) }
+    let env = ouid.hooks.user_env(st)
+    for e in wrapped.env { env.push(e.clone()) }
+    let key = "${s.id}#${s.generation}#title"
+    let started = try { Option<u64>.Some(st.start_child("chats", key, command, s.cwd, env)?) } catch { std.sys.IoError { .. } => Option<u64>.None }
+    let .Some(child) = started else { return .None }
+    st.end_child_input(child)
+    st.after(TITLE_TIMEOUT_MS, "chats", "${s.agent}:${s.id}:title")
+    .Some(Titling { child, out: "", placeholder: str_of(s.info, "label") })
+}
+
+/// The one-shot's output, then its exit: the chat is renamed unless someone renamed it meanwhile.
+pub fn title_child(mut st: ouid.State, mut s: Session, mut t: Titling, event: ouid.ChildEvent) -> bool needs { ouid.Os } {
+    match event {
+        .Output { stream, bytes } => {
+            if stream == .Stdout { t.out.push(std.text.from_utf8_lossy(bytes)) }
+            false
+        },
+        .Exited { code, signal } => {
+            st.cancel_timer("chats", "${s.agent}:${s.id}:title")
+            if code == 0 && signal == 0 && str_of(s.info, "label") == t.placeholder {
+                if clean_title(t.out) is .Some(title) {
+                    emit_patch(mut st, mut s, object([("label", ouid.text(title))]))
+                }
+            }
+            true
+        },
+    }
+}
+
+pub fn title_timed_out(mut st: ouid.State, t: Titling) needs { ouid.Os } {
+    let _ = st.signal_child(t.child, 15)
+}
+
+test "a title is the last line an agent printed, without quotes, markup or a closing full stop" {
+    assert clean_title("thinking...\n\"Pi Named This.\"\n") == .Some("Pi Named This")
+    assert clean_title("Title: **About msg-1**") == .Some("About msg-1")
+    assert clean_title("\n  \n") == .None
+}

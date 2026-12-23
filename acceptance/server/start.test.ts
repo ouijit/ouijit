@@ -43,7 +43,7 @@ describe('a server starting', () => {
     fs.writeFileSync(path.join(localBin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     // Slow, as a real rc often is, so a server that looks before the read ends misses it.
     const rc = 'sleep 1\nexport PATH="$HOME/.local/bin:$PATH"\n';
-    for (const file of ['.zshrc', '.bash_profile', '.bashrc']) fs.writeFileSync(path.join(world.home, file), rc);
+    for (const file of ['.zshrc', '.bash_profile', '.bashrc']) fs.appendFileSync(path.join(world.home, file), rc);
 
     const ouid = await startOuid(world, {
       env: { PATH: LAUNCHD_PATH, SHELL: LOGIN_SHELL, ZDOTDIR: world.home },

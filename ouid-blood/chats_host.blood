@@ -36,7 +36,8 @@ pub fn tell_follows(mut st: ouid.State) needs { ouid.Os } {
         let rest: Vec<(std.json.Value, std.json.Value)> = []
         for i in 1..st.chats.heard.len() { rest.push(st.chats.heard[i].clone()) }
         st.chats.heard = rest
-        ouid.follows.chat_event(mut st, next.0, next.1)
+        ouid.follows.chat_event(mut st, next.0.clone(), next.1.clone())
+        watch_run(mut st, next.0, next.1)
     }
 }
 
@@ -220,6 +221,9 @@ pub fn start_chat(mut st: ouid.State, options: std.json.Value, to: Answer) needs
         asks: [],
         driver: "",
         acp: Acp.new(),
+        codex: Codex.new(),
+        pi: Pi.new(),
+        opencode: Opencode.new(),
         instructions_for_agent: "",
         token: "",
         starting: true,
@@ -275,11 +279,11 @@ priv fn cli_reference() -> str needs { ouid.Os } {
     std.sys.Fs.read_text(std.path.join(home, ".config/Ouijit/ouijit-cli-reference.md")) ?? ""
 }
 
-/// The OUIJIT_* contract every session process gets (`ouijitSessionEnv`), over ouid's own env.
+/// The OUIJIT_* contract every session process gets (`ouijitSessionEnv`), over the login env.
 pub fn session_env(st: ouid.State, id: str, token: str) -> Vec<str> needs { ouid.Os } {
     let home = std.sys.Env.var("HOME") ?? "/"
     let wrapper = std.path.join(home, ".config/Ouijit/bin")
-    let path = std.sys.Env.var("PATH") ?? ""
+    let path = ouid.hooks.user_path(st)
     let ours: Vec<(str, str)> = [
         ("OUIJIT_SESSION_ID", id.clone()),
         ("OUIJIT_API_URL", "http://127.0.0.1:${st.api_port}"),
@@ -290,7 +294,7 @@ pub fn session_env(st: ouid.State, id: str, token: str) -> Vec<str> needs { ouid
         ("OUIJIT_USER_DATA", st.paths.user_data.clone()),
     ]
     let env: Vec<str> = []
-    for entry in std.sys.inherited_env() {
+    for entry in ouid.hooks.user_env(st) {
         let eq = entry.find("=") ?? entry.len()
         let key: str = entry[0..eq].clone()
         let mine = false
@@ -305,6 +309,8 @@ pub fn session_env(st: ouid.State, id: str, token: str) -> Vec<str> needs { ouid
     env
 }
 
+priv const ENV_POLL_MS: u64 = 50
+
 pub fn launch(mut st: ouid.State, mut s: Session, resume: Option<str>) needs { ouid.Os } {
     s.starting = true
     emit_patch(mut st, mut s, object([
@@ -314,8 +320,14 @@ pub fn launch(mut st: ouid.State, mut s: Session, resume: Option<str>) needs { o
         ("sandboxRefused", undefined()),
     ]))
     let agent = s.agent.clone()
-    if agent != "acp" && agent != "claude" {
+    if agent != "acp" && agent != "claude" && !is_native(agent) {
         launch_failed(mut st, mut s, "${agent_label(agent)} is not installed")
+        return
+    }
+    // The agent is found on the login shell's PATH, which hooks reads after ouid has started.
+    if !ouid.hooks.env_loaded(st) {
+        st.chats.env_waiting.push((s.id.clone(), resume.clone()))
+        st.after(ENV_POLL_MS, "chats", "env:${s.id}")
         return
     }
     if str_of(s.sandbox, "provider") == "nono" {
@@ -326,6 +338,19 @@ pub fn launch(mut st: ouid.State, mut s: Session, resume: Option<str>) needs { o
         }
     }
     launch_agent(mut st, mut s, resume)
+}
+
+pub fn env_ready(mut st: ouid.State, id: str) needs { ouid.Os } {
+    if !ouid.hooks.env_loaded(st) {
+        st.after(ENV_POLL_MS, "chats", "env:$id")
+        return
+    }
+    let .Some(at) = st.chats.env_waiting.find_index { w => w.0 == id } else { return }
+    let resume = st.chats.env_waiting[at].1.clone()
+    st.chats.env_waiting.retain { w => w.0 != id }
+    let .Some(s) = take(mut st, id) else { return }
+    if s.starting { launch(mut st, mut s, resume) }
+    put(mut st, move s)
 }
 
 /// After nono's packs are in place: `launch` held the chat at starting until then.
@@ -355,6 +380,8 @@ priv fn launch_agent(mut st: ouid.State, mut s: Session, resume: Option<str>) ne
     let env = session_env(st, s.id, token)
     let failed = if agent == "claude" {
         claude_start(mut st, mut s, resume, env)
+    } else if is_native(agent) {
+        native_start(mut st, mut s, resume, env)
     } else {
         emit_patch(mut st, mut s, object([("agentVersion", undefined())]))
         let command = ouid.db.settings.get(st.db, "chat:acpCommand") ?? .None
@@ -592,7 +619,9 @@ pub fn prompt(mut st: ouid.State, id: str, input: std.json.Value, delivery: str,
 priv fn prompt_now(mut st: ouid.State, mut s: Session, input: std.json.Value, delivery: str, to: Answer) needs { ouid.Os } {
     let label = str_of(s.info, "label")
     if !truthy(input, "wake") && (label.len() == 0 || label == UNTITLED_CHAT) {
-        emit_patch(mut st, mut s, object([("label", ouid.text(title_from_message(str_of(input, "text"))))]))
+        let placeholder = title_from_message(str_of(input, "text"))
+        emit_patch(mut st, mut s, object([("label", ouid.text(placeholder))]))
+        if s.agent == "codex" { codex_title(mut st, mut s, str_of(input, "text"), placeholder) }
     }
     if s.driver.len() == 0 && (has(s.info, "agentLogin") || has(s.info, "sandboxRefused")) {
         let node = set(message_node(input), "held", ouid.flag(true))
@@ -663,6 +692,8 @@ pub fn end_turn(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
         if s.driver.len() > 0 && mode.len() > 0 {
             if s.driver == "claude" {
                 claude_call(mut st, s, "setMode", [ouid.text(mode)], .Nobody)
+            } else if is_native(s.driver) {
+                native_set_mode(mut st, mut s, mode)
             } else {
                 acp_set_mode(mut st, mut s, mode)
             }
@@ -695,6 +726,8 @@ priv fn driver_prompt(mut st: ouid.State, mut s: Session, node: std.json.Value) 
         acp_prompt(mut st, mut s, str_of(node, "text"), items_of(ouid.field(node, "attachments")))
     } else if s.driver == "claude" {
         claude_call(mut st, s, "prompt", [claude_input(node)], .Nobody)
+    } else if is_native(s.driver) {
+        native_prompt(mut st, mut s, node)
     }
 }
 
@@ -702,6 +735,8 @@ priv fn driver_prompt(mut st: ouid.State, mut s: Session, node: std.json.Value) 
 priv fn driver_send(mut st: ouid.State, mut s: Session, node: std.json.Value, how: str) needs { ouid.Os } {
     if s.driver == "claude" {
         claude_call(mut st, s, "send", [claude_input(node), ouid.text(if how == "steer" { "steer" } else { "queue" })], .Nobody)
+    } else if is_native(s.driver) {
+        native_send(mut st, mut s, node, how)
     } else {
         driver_prompt(mut st, mut s, node)
     }
@@ -710,6 +745,8 @@ priv fn driver_send(mut st: ouid.State, mut s: Session, node: std.json.Value, ho
 pub fn driver_close(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
     if s.driver == "claude" {
         claude_call(mut st, s, "close", [], .Nobody)
+    } else if is_native(s.driver) {
+        native_close(mut st, mut s)
     } else {
         acp_close(mut st, mut s)
     }
@@ -752,6 +789,8 @@ priv fn interrupt_now(mut st: ouid.State, mut s: Session, to: Answer) needs { ou
     }
     if s.driver == "acp" {
         acp_interrupt(mut st, s)
+    } else if is_native(s.driver) {
+        native_interrupt(mut st, mut s)
     }
     reply(mut st, to, std.json.Value.Null)
 }
@@ -782,6 +821,8 @@ pub fn answer_request(mut st: ouid.State, mut s: Session, request_id: str, answe
         acp_answer(mut st, s, rpc_id, answer)
     } else if s.driver == "claude" {
         claude_answer(mut st, s, rpc_id, answer)
+    } else if is_native(s.driver) {
+        native_answer(mut st, mut s, rpc_id, answer)
     }
     true
 }
@@ -813,7 +854,11 @@ priv fn set_model_now(mut st: ouid.State, mut s: Session, model: str, to: Answer
         claude_call(mut st, s, "setModel", [ouid.text(model)], to)
         return
     }
-    acp_set_model(mut st, mut s, model)
+    if is_native(s.driver) {
+        native_set_model(mut st, mut s, model)
+    } else {
+        acp_set_model(mut st, mut s, model)
+    }
     reply(mut st, to, std.json.Value.Null)
 }
 

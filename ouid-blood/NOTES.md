@@ -49,8 +49,7 @@ before its call goes to a machine; the machine serves it as `Auth.forwarded`,
 at Whole board but still sandboxed, and opens no terminal or chat for it.
 Follows reads a task or chat on a machine with a forwarded GET
 (`follows_remote.blood`), answered later, and keeps what came back so news can
-name it. `chat:probe` (`agents.blood`) checks an agent's CLI the way each
-driver's `probe` does, on the login shell's `PATH`.
+name it.
 
 ## Linear
 
@@ -93,7 +92,9 @@ Language or library gaps that block tests, each with its workaround or the wall.
 | Only a program root (`main`, a `test`) may `provide` an `extern service`, and the `Os` bundle is spelled out in every test's `provide` | A slice binding its own C calls (the Keychain, for the Linear key) without touching every test file | The Security/CoreFoundation externs are added to `ouid.Posix`, which `Os` and every test already provide; their wrappers live in `linear_keychain.blood` |
 | No network-interface listing (`getifaddrs`) in std | An automation URL on the tailnet (`--listen tailnet`) | Only `127.0.0.1` listens; a tailnet address reads `no-tailnet`. Two externs (`getifaddrs`, `freeifaddrs`) and walking the C list would close it |
 | `std.sys.Fs.write` and `std.sys.write_text` fsync every file they write | Startup: hooks' wrapper files and the shell integration took 200–500 ms before hello | `std.sys.Fs.write_atomic` (no fsync), as Node's `writeFileSync` |
-| `find_on` (`std.sys.Fs.stat` with `kind == .File`) did not find `resources/bin/nono` when it was a symlink to the real file; a copy was found | A worktree that links its vendored binaries instead of copying them gets "nono is not installed" | Copy the binary; not yet checked whether `stat` follows links or the kind test refuses them |
+| `std.sys.Fs.stat` reports a symlink as the link, not what it points to | Finding a symlinked `nono` or `ouijit` in resources (the suite links them), so the CLI wrapper went missing | `ouid.hooks.link_target` follows the chain with `read_link` before `stat` |
+| `str.push_byte` traps on a byte outside ASCII | Building text byte by byte (titles, ANSI stripping) | Build by character with `std.text.push_char` over `str.chars()` |
+| `a ?? b` does not type-check when `b` is itself an `Option` | Falling back between two optional fields | A small `match` |
 | `std.sys.Stat` has no owner uid, and std has no `lstat` | Program resume checks its state is the user's own | Mode bits only (`0o077` clear), and a symlink is refused through `read_link` |
 | Closures cannot be stored, so a TypeScript promise a chat waits on cannot be kept | Every chat call that waits on its agent's launch or reply (start, prompt, interrupt, set-model, long polls, opening through the window) | Each wait is a case of an enum (`Pending`, `Answer`, `Opening`, `Poller`, `HelperCall`) settled by the event that ends it; a session is taken out of its map while it is worked on and put back after |
 | No `realpath` in `std.sys.Fs` | `refuseRealAgentInTests`'s path check | The agent's path and `$TMPDIR` are compared as given; both are unresolved `/var/folders` paths on macOS, so the check holds there |

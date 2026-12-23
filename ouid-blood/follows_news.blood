@@ -364,17 +364,6 @@ pub fn wake_follower(mut st: ouid.State, kind: Option<str>, text: str, note: std
     tell_follower(mut st, kind, text, note, subject, false, check)
 }
 
-/// A chat resumed on its conversation, whose turn a restart cut off and did not carry on.
-pub fn cut_off_by_restart(mut st: ouid.State, id: str) needs { ouid.Os } {
-    let info = ouid.field(ouid.chats.snapshot_of(st, id), "info")
-    if info.is_null() {
-        return
-    }
-    let subject = if task_of_info(info) is .Some(t) { task_key(t.project_path, t.task_number) } else { session_subject(st, id) }
-    let text = "${describe_session(st, info)} was cut off mid-turn when Ouijit restarted. Its conversation is back, but the turn was not carried on; message it to continue."
-    wake_follower(mut st, .None, text, event_note(ouid.field_str(info, "label") ?? "A chat", "was interrupted by a restart", .None), .Some(subject), .None)
-}
-
 /// News of `subject` from a machine this one is connected to, told only to the chat here that
 /// follows it.
 pub fn hear_news(mut st: ouid.State, kind: Option<str>, text: str, note: std.json.Value, subject: str) needs { ouid.Os } {

@@ -111,8 +111,14 @@ priv fn stored_pins(st: ouid.State) -> Option<Vec<str>> needs { ouid.Os } {
     .Some(out)
 }
 
-priv fn pinnable(st: ouid.State, id: str) -> bool needs { ouid.Os } {
+pub fn pinnable(st: ouid.State, id: str) -> bool needs { ouid.Os } {
     if is_home_chat(st, id) { return true }
+    if id.starts_with("automation:/") || id.starts_with("automation:ssh://") {
+        let folder: str = id[11..].clone()
+        if folder.starts_with("ssh://") { return true }
+        let name = std.path.file_name(folder) ?? ""
+        return ouid.automations.read_def(st.automations.root, name) is .Some(d) && d.project.is_none()
+    }
     let .Some(row) = ouid.db.chats.get(st.db, id) ?? .None else { return false }
     row.role == "card" && row.task_id.is_none() && row.trashed_at.is_none()
 }
@@ -208,7 +214,7 @@ pub fn home_channels() -> Vec<str> {
     [
         "homeChat:start", "homeChat:new", "homeChat:switch", "homeChat:list", "homeChat:dir",
         "homeChat:rename", "homeChat:delete", "homeChat:restore", "homeChat:pin", "homeChat:unpin",
-        "homeChat:setPinned", "homeChat:restart", "homeChat:reconfigure",
+        "homeChat:setPinned", "homeChat:restart", "homeChat:reconfigure", "trash:purge-chat",
     ]
 }
 
@@ -270,6 +276,27 @@ pub fn home_call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.
         }
         announce_home(mut st)
         return .Done { value: home_state(mut st) }
+    }
+    if channel == "trash:purge-chat" {
+        let row = ouid.db.chats.get(st.db, id) ?? .None
+        let .Some(r) = row else { return .Failed { message: "No conversation $id in the trash" } }
+        let project_chat = r.role == "card" && r.task_id.is_none()
+        if r.trashed_at.is_none() || (!project_chat && r.role != "home") {
+            return .Failed { message: "No conversation $id in the trash" }
+        }
+        stop_chat(mut st, id)
+        let _ = try {
+            let _ = st.db.run("DELETE FROM chat_subscriptions WHERE chat_id = ?", [.Text(id.clone())])?
+            let _ = st.db.run("DELETE FROM chat_sessions WHERE id = ?", [.Text(id.clone())])?
+        }
+        if !project_chat {
+            ouid.db.settings.delete(st.db, "homeChat:panels:$id") ?? ()
+            ouid.tasks.trash_soon(mut st, conversation_dir(st, id))
+        }
+        if ouid.tasks.hold_for_trash(mut st, .Socket { call: c.clone(), reply: .Done { value: std.json.Value.Null } }) {
+            return .Later
+        }
+        return .Done { value: std.json.Value.Null }
     }
     if channel == "homeChat:restore" {
         let trashed = match ouid.db.chats.get(st.db, id) ?? .None {

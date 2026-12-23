@@ -254,7 +254,7 @@ pub fn find_on(dirs: Vec<str>, name: str) -> Option<str> needs { ouid.Os } {
         if dir.is_empty() { continue }
         let candidate = std.path.join(dir, name)
         let executable = try {
-            let s = std.sys.Fs.stat(candidate)?
+            let s = std.sys.Fs.stat(link_target(candidate))?
             s.kind == .File && (s.mode & 73u16) != 0
         } catch {
             std.sys.IoError { .. } => false,
@@ -262,6 +262,17 @@ pub fn find_on(dirs: Vec<str>, name: str) -> Option<str> needs { ouid.Os } {
         if executable { return .Some(candidate) }
     }
     .None
+}
+
+/// Where a chain of symlinks ends: `std.sys.Fs.stat` reports a link as itself.
+pub fn link_target(path: str) -> str needs { ouid.Os } {
+    let at = path.clone()
+    for _ in 0..8 {
+        let next = std.sys.Fs.read_link(at) ?? ""
+        if next.is_empty() { return at }
+        at = if next.starts_with("/") { next } else { std.path.join(std.path.parent(at) ?? "/", next) }
+    }
+    at
 }
 
 pub fn wrapper_bin_dir() -> str needs { ouid.Os } {

@@ -40,7 +40,7 @@ pub fn install_wrappers(st: ouid.State) needs { ouid.Os } {
     let bin = wrapper_bin_dir()
     let cli = find_on([std.path.join(st.paths.resources, "bin"), std.path.join(st.paths.app_resources, "bin")], "ouijit")
     if cli is .Some(source) {
-        install_executable(st, source, std.path.join(bin, "ouijit"))
+        install_executable(st, link_target(source), std.path.join(bin, "ouijit"))
     } else {
         st.warn("failed to install wrapper", ouid.object1("error", ouid.text("No ouijit in this build")))
     }

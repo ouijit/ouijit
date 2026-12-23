@@ -16,7 +16,6 @@ pub fn register(mut st: State) {
     add_owner(mut st, "machines", ouid.machines.invoke(st), ouid.machines.sends(st), ouid.machines.routes(st))
     add_owner(mut st, "window", ouid.window.invoke(st), ouid.window.sends(st), ouid.window.routes(st))
     add_owner(mut st, "linear", ouid.linear.invoke(st), ouid.linear.sends(st), ouid.linear.routes(st))
-    add_owner(mut st, "agents", ouid.agents.invoke(st), ouid.agents.sends(st), ouid.agents.routes(st))
 }
 
 priv fn add_owner(mut st: State, owner: str, invoke: Vec<str>, sends: Vec<str>, routes: Vec<Route>) {
@@ -54,7 +53,6 @@ pub fn start_slice(mut st: State, i: u64) needs { Os } {
         ouid.window.start(mut st)
     } else if i == 9 {
         ouid.linear.start(mut st)
-    ouid.agents.start(mut st)
     }
 }
 
@@ -69,7 +67,6 @@ pub fn stop_all(mut st: State, how: str) needs { Os } {
     ouid.machines.stop(mut st, how)
     ouid.window.stop(mut st, how)
     ouid.linear.stop(mut st, how)
-    ouid.agents.stop(mut st, how)
 }
 
 /// Whether any slice has work a restart waits for, as a chat's running turn.
@@ -84,7 +81,6 @@ pub fn holds_restart_any(st: State) -> bool {
         || ouid.machines.holds_restart(st)
         || ouid.window.holds_restart(st)
         || ouid.linear.holds_restart(st)
-        || ouid.agents.holds_restart(st)
 }
 
 pub fn call_owner(mut st: State, owner: str, c: Call, channel: str, args: std.json.Value) -> Reply needs { Os } {
@@ -100,7 +96,6 @@ pub fn call_owner(mut st: State, owner: str, c: Call, channel: str, args: std.js
     if owner == "machines" { return ouid.machines.call(mut st, c, channel, args) }
     if owner == "window" { return ouid.window.call(mut st, c, channel, args) }
     if owner == "linear" { return ouid.linear.call(mut st, c, channel, args) }
-    if owner == "agents" { return ouid.agents.call(mut st, c, channel, args) }
     .Failed { message: "No handler for $channel" }
 }
 
@@ -115,7 +110,6 @@ pub fn send_owner(mut st: State, owner: str, channel: str, args: std.json.Value)
     else if owner == "machines" { ouid.machines.send(mut st, channel, args) }
     else if owner == "window" { ouid.window.send(mut st, channel, args) }
     else if owner == "linear" { ouid.linear.send(mut st, channel, args) }
-    else if owner == "agents" { ouid.agents.send(mut st, channel, args) }
 }
 
 pub fn http_owner(mut st: State, owner: str, req: Request) -> HttpReply needs { Os } {
@@ -130,7 +124,6 @@ pub fn http_owner(mut st: State, owner: str, req: Request) -> HttpReply needs { 
     if owner == "machines" { return ouid.machines.http(mut st, req) }
     if owner == "window" { return ouid.window.http(mut st, req) }
     if owner == "linear" { return ouid.linear.http(mut st, req) }
-    if owner == "agents" { return ouid.agents.http(mut st, req) }
     http_error(404, "No route for ${req.method} ${req.path}")
 }
 
@@ -146,7 +139,6 @@ pub fn timer_owner(mut st: State, owner: str, key: str) needs { Os } {
     else if owner == "machines" { ouid.machines.timer(mut st, key) }
     else if owner == "window" { ouid.window.timer(mut st, key) }
     else if owner == "linear" { ouid.linear.timer(mut st, key) }
-    else if owner == "agents" { ouid.agents.timer(mut st, key) }
 }
 
 pub fn child_owner(mut st: State, owner: str, key: str, event: ChildEvent) needs { Os } {
@@ -160,5 +152,4 @@ pub fn child_owner(mut st: State, owner: str, key: str, event: ChildEvent) needs
     else if owner == "machines" { ouid.machines.child(mut st, key, event) }
     else if owner == "window" { ouid.window.child(mut st, key, event) }
     else if owner == "linear" { ouid.linear.child(mut st, key, event) }
-    else if owner == "agents" { ouid.agents.child(mut st, key, event) }
 }

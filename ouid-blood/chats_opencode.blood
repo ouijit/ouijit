@@ -1,0 +1,990 @@
+namespace ouid.chats
+
+// The opencode driver, ported from `src/agents/drivers/opencode.ts`: `opencode serve --stdio`
+// answers an HTTP API under `/api` and tells what happens on its `/api/event` stream. Each request
+// is a curl child, one at a time so the server takes them in the order they were made; the event
+// stream is one long-lived curl child, started again whenever it drops.
+
+/// The `/api` server arrived with opencode 2; older releases speak ACP through `opencode acp`.
+priv const OPENCODE_SERVER_VERSION: str = "2.0.0"
+priv const OPENCODE_START_MS: u64 = 30000
+priv const OPENCODE_RECONNECT_MS: u64 = 500
+priv const OPENCODE_PAGE: u64 = 200
+
+pub struct OcRequest {
+    pub method: str,
+    pub path: str,
+    pub body: str,
+    pub purpose: str,
+    pub tag: str,
+}
+
+pub struct Opencode {
+    pub child: u64,
+    pub binary: str,
+    pub env: Vec<str>,
+    pub resume: Option<str>,
+    pub version_out: str,
+    pub url: str,
+    pub password: str,
+    pub out: std.bytes.Bytes,
+    pub stderr_tail: str,
+    pub session_id: str,
+    pub closing: bool,
+    pub queue: Vec<OcRequest>,
+    pub in_flight: Option<OcRequest>,
+    pub reply: str,
+    pub events: u64,
+    pub events_buf: str,
+    pub tools: Vec<(str, std.json.Value)>,
+    pub children: Vec<(str, str)>,
+    pub sent: Vec<(str, str)>,
+    pub delivered_early: Vec<str>,
+    pub model: std.json.Value,
+    pub variants: Vec<(str, Vec<str>)>,
+    pub windows: Vec<(str, u64)>,
+    pub step_model: str,
+    pub commands: Vec<str>,
+    pub history: Vec<std.json.Value>,
+    pub meta_session: std.json.Value,
+    pub meta_models: std.json.Value,
+}
+
+pub fn Opencode.new() -> Opencode {
+    Opencode {
+        child: 0,
+        binary: "",
+        env: [],
+        resume: .None,
+        version_out: "",
+        url: "",
+        password: "",
+        out: std.bytes.Bytes.new(),
+        stderr_tail: "",
+        session_id: "",
+        closing: false,
+        queue: [],
+        in_flight: .None,
+        reply: "",
+        events: 0,
+        events_buf: "",
+        tools: [],
+        children: [],
+        sent: [],
+        delivered_early: [],
+        model: std.json.Value.Null,
+        variants: [],
+        windows: [],
+        step_model: "",
+        commands: [],
+        history: [],
+        meta_session: std.json.Value.Null,
+        meta_models: std.json.Value.Null,
+    }
+}
+
+priv fn opencode_capabilities() -> std.json.Value {
+    object([
+        ("images", ouid.flag(true)), ("steer", ouid.flag(true)), ("queue", ouid.flag(true)),
+        ("interrupt", ouid.flag(true)), ("models", ouid.flag(true)), ("effort", ouid.flag(true)),
+        ("modes", ouid.flag(false)), ("commands", ouid.flag(true)), ("fork", ouid.flag(true)),
+        ("rewind", ouid.flag(true)), ("compact", ouid.flag(true)),
+    ])
+}
+
+priv fn oc_key(s: Session, name: str) -> str {
+    "${s.id}#${s.generation}#$name"
+}
+
+// ── Starting ────────────────────────────────────────────────────────
+
+/// The version decides which protocol the server speaks, so it is read first, as a child.
+pub fn opencode_start(mut st: ouid.State, mut s: Session, resume: Option<str>, env: Vec<str>) -> Option<str> needs { ouid.Os } {
+    let .Some(binary) = on_path(st, "opencode") else { return .Some("opencode is not installed") }
+    if refuse_real_agent(st, binary) is .Some(why) { return .Some(why) }
+    s.generation += 1
+    s.opencode = Opencode.new()
+    s.opencode.binary = binary.clone()
+    s.opencode.env = env.clone()
+    s.opencode.resume = resume.clone()
+    let started = try {
+        Option<u64>.Some(st.start_child("chats", oc_key(s, "version"), [binary, "--version"], s.cwd, env)?)
+    } catch {
+        std.sys.IoError { .. } => Option<u64>.None,
+    }
+    if started.is_none() { return .Some("opencode: could not start it") }
+    .None
+}
+
+priv fn oc_version_known(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    let version = version_in(s.opencode.version_out)
+    if version is .Some(v) && compare_versions(v, OPENCODE_SERVER_VERSION) < 0 {
+        let failed = acp_start(mut st, mut s, "${oc_shell_quoted(s.opencode.binary)} acp", s.opencode.env.clone())
+        if failed is .Some(why) { launch_failed(mut st, mut s, why) }
+        return
+    }
+    oc_start_server(mut st, mut s)
+}
+
+priv fn oc_shell_quoted(word: str) -> str {
+    if !oc_contains(word, " ") && !oc_contains(word, "'") { return word.clone() }
+    "'${word.replace("'", "'\\''")}'"
+}
+
+/// Port 0: the server picks a free one and prints the address it took.
+priv fn oc_start_server(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    let raw = std.sys.Random.bytes(24) ?? std.bytes.of_str("${now_ms()}${s.id}")
+    let password: str = ""
+    std.enc.push_hex_in(mut password, raw, raw.len(), std.enc.Case.Lower)
+    s.opencode.password = password.clone()
+    let args: Vec<str> = ["serve", "--stdio", "--port", "0", "--hostname", "127.0.0.1"]
+    let wrapped = match wrap_in_sandbox(mut st, s, s.opencode.binary, args) {
+        .Ok(w) => w,
+        .Err(message) => {
+            launch_failed(mut st, mut s, message)
+            return
+        },
+    }
+    let argv: Vec<str> = [wrapped.file.clone()]
+    for a in wrapped.args { argv.push(a.clone()) }
+    let env = s.opencode.env.clone()
+    for e in wrapped.env { env.push(e.clone()) }
+    env.push("OPENCODE_PASSWORD=$password")
+    let started = try {
+        Option<u64>.Some(st.start_child("chats", oc_key(s, "server"), argv, s.cwd, env)?)
+    } catch {
+        std.sys.IoError { .. } => Option<u64>.None,
+    }
+    let .Some(child) = started else {
+        launch_failed(mut st, mut s, "opencode: could not start it")
+        return
+    }
+    s.opencode.child = child
+    st.info("spawning agent", object([("id", ouid.text(s.id)), ("file", ouid.text(s.opencode.binary))]))
+    st.after(OPENCODE_START_MS, "chats", "opencode:${s.id}:start")
+}
+
+priv fn oc_server_line(mut st: ouid.State, mut s: Session, line: str) needs { ouid.Os } {
+    if s.opencode.url.len() > 0 { return }
+    let message = std.json.Value.parse(line) ?? std.json.Value.Null
+    let .Some(url) = ouid.field_str(message, "url") else { return }
+    st.cancel_timer("chats", "opencode:${s.id}:start")
+    s.opencode.url = url.clone()
+    oc_subscribe(mut st, mut s)
+    oc_open_session(mut st, mut s)
+}
+
+priv fn oc_open_session(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    match s.opencode.resume {
+        .Some(id) => {
+            s.opencode.session_id = id.clone()
+            oc_request(mut st, mut s, "GET", "/api/session/$id", std.json.Value.Null, "where", "")
+        },
+        .None => oc_request(mut st, mut s, "POST", "/api/session", object([("location", object([("directory", ouid.text(s.cwd))]))]), "create", ""),
+    }
+}
+
+/// A session keeps the folder it was created in, so one resumed from another folder moves here.
+priv fn oc_placed(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    sink_session(mut st, mut s, object([("agentSessionId", ouid.text(s.opencode.session_id))]))
+    if s.instructions_for_agent.len() > 0 {
+        oc_request(mut st, mut s, "PUT", "/api/experimental/session/${s.opencode.session_id}/instructions/entries/ouijit", object([("value", ouid.text(s.instructions_for_agent))]), "instructions", "")
+    } else {
+        oc_instructed(mut st, mut s)
+    }
+}
+
+priv fn oc_instructed(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    if s.opencode.resume.is_some() {
+        oc_request(mut st, mut s, "GET", "/api/session/${s.opencode.session_id}/message?order=asc&limit=$OPENCODE_PAGE", std.json.Value.Null, "history", "")
+    } else {
+        oc_load_metadata(mut st, mut s)
+    }
+}
+
+priv fn oc_load_metadata(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    oc_request(mut st, mut s, "GET", "/api/session/${s.opencode.session_id}", std.json.Value.Null, "meta-session", "")
+    oc_request(mut st, mut s, "GET", "/api/model", std.json.Value.Null, "meta-models", "")
+    oc_request(mut st, mut s, "GET", "/api/command", std.json.Value.Null, "meta-commands", "")
+}
+
+priv fn oc_metadata_loaded(mut st: ouid.State, mut s: Session, commands: Vec<std.json.Value>) needs { ouid.Os } {
+    let current = ouid.field(ouid.field(s.opencode.meta_session, "data"), "model")
+    if current.is_object() {
+        let m = object([("id", ouid.text(str_of(current, "id"))), ("providerID", ouid.text(str_of(current, "providerID")))])
+        if ouid.field_str(current, "variant") is .Some(v) { m = set(m, "variant", ouid.text(v)) }
+        s.opencode.model = m
+    }
+    let options: Vec<std.json.Value> = []
+    s.opencode.variants.clear()
+    s.opencode.windows.clear()
+    for model in items_of(ouid.field(s.opencode.meta_models, "data")) {
+        if ouid.field_bool(model, "enabled") == .Some(false) { continue }
+        let model_id = ouid.field_str(model, "modelID") ?? str_of(model, "id")
+        let id = "${str_of(model, "providerID")}/$model_id"
+        let variants: Vec<str> = []
+        for v in items_of(ouid.field(model, "variants")) { variants.push(str_of(v, "id")) }
+        s.opencode.variants.push((id.clone(), variants))
+        if ouid.field(ouid.field(model, "limit"), "context").as_u64() is .Some(w) { s.opencode.windows.push((id.clone(), w)) }
+        options.push(object([
+            ("id", ouid.text(id)),
+            ("label", ouid.text(ouid.field_str(model, "name") ?? str_of(model, "id"))),
+            ("description", ouid.text(str_of(model, "providerID"))),
+        ]))
+    }
+    s.opencode.commands.clear()
+    let listed: Vec<std.json.Value> = []
+    for c in commands {
+        s.opencode.commands.push(str_of(c, "name"))
+        let entry = object([("name", ouid.text(str_of(c, "name")))])
+        if ouid.field_str(c, "description") is .Some(d) { entry = set(entry, "description", ouid.text(d)) }
+        listed.push(entry)
+    }
+    let model_id = oc_current_model_id(s)
+    let patch = object([
+        ("models", ouid.list(move options)),
+        ("model", match model_id { .Some(m) => ouid.text(m), .None => undefined() }),
+        ("efforts", oc_efforts_for(s, model_id ?? "")),
+        ("effort", match ouid.field_str(s.opencode.model, "variant") { .Some(v) => ouid.text(v), .None => undefined() }),
+        ("commands", ouid.list(move listed)),
+    ])
+    sink_session(mut st, mut s, patch)
+    if s.starting { oc_ready(mut st, mut s) }
+}
+
+/// The model a chat was opened with is chosen once the server has said which it has.
+priv fn oc_ready(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    s.driver = "opencode"
+    s.acp.capabilities = opencode_capabilities()
+    let chosen = s.launch_model.clone()
+    if chosen is .Some(wanted) {
+        s.launch_model = .None
+        let models = items_of(ouid.field(s.info, "models"))
+        if models.len() == 0 {
+            opencode_close(mut st, mut s)
+            launch_failed(mut st, mut s, "opencode did not say which models it has")
+            return
+        }
+        let asked = wanted.lower()
+        let found: Option<str> = .None
+        let ids: Vec<str> = []
+        for m in models {
+            ids.push(str_of(m, "id"))
+            if found.is_none() && (str_of(m, "id").lower() == asked || str_of(m, "label").lower() == asked) {
+                found = .Some(str_of(m, "id"))
+            }
+        }
+        let .Some(id) = found else {
+            opencode_close(mut st, mut s)
+            launch_failed(mut st, mut s, "No model called $wanted for opencode. Choose one of: ${std.text.join(ids, ", ")}")
+            return
+        }
+        opencode_set_model(mut st, mut s, id)
+        emit_patch(mut st, mut s, object([("model", ouid.text(id))]))
+    }
+    launched(mut st, mut s)
+}
+
+priv fn oc_current_model_id(s: Session) -> Option<str> {
+    if !s.opencode.model.is_object() { return .None }
+    .Some("${str_of(s.opencode.model, "providerID")}/${str_of(s.opencode.model, "id")}")
+}
+
+priv fn oc_efforts_for(s: Session, model: str) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for entry in s.opencode.variants {
+        if entry.0 == model {
+            for v in entry.1 { out.push(object([("id", ouid.text(v)), ("label", ouid.text(v))])) }
+        }
+    }
+    ouid.list(move out)
+}
+
+// ── Requests ────────────────────────────────────────────────────────
+
+priv fn oc_request(mut st: ouid.State, mut s: Session, method: str, path: str, body: std.json.Value, purpose: str, tag: str) needs { ouid.Os } {
+    let encoded = if body.is_null() { "" } else { body.encode() }
+    s.opencode.queue.push(OcRequest { method: method.clone(), path: path.clone(), body: encoded, purpose: purpose.clone(), tag: tag.clone() })
+    oc_pump(mut st, mut s)
+}
+
+priv fn oc_pump(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    if s.opencode.in_flight.is_some() || s.opencode.queue.len() == 0 || s.opencode.url.len() == 0 { return }
+    let next = s.opencode.queue[0].clone()
+    let rest: Vec<OcRequest> = []
+    for i in 1..s.opencode.queue.len() { rest.push(s.opencode.queue[i].clone()) }
+    s.opencode.queue = rest
+    s.opencode.reply = ""
+    let lines: Vec<str> = [
+        "url = ${oc_curl_quote("${s.opencode.url}${next.path}")}",
+        "request = ${oc_curl_quote(next.method)}",
+        "user = ${oc_curl_quote("opencode:${s.opencode.password}")}",
+        "silent",
+        "max-time = 30",
+        "write-out = \"\\n%{http_code}\"",
+    ]
+    if next.body.len() > 0 {
+        lines.push("header = \"Content-Type: application/json\"")
+        lines.push("data-binary = ${oc_curl_quote(next.body)}")
+    }
+    let config = std.text.join(lines, "\n")
+    config.push("\n")
+    let started = try {
+        Option<u64>.Some(st.start_child("chats", oc_key(s, "request"), ["/usr/bin/curl", "--config", "-"], "/", ouid.hooks.user_env(st))?)
+    } catch {
+        std.sys.IoError { .. } => Option<u64>.None,
+    }
+    let .Some(child) = started else {
+        oc_answered(mut st, mut s, next, 0, "curl could not start")
+        return
+    }
+    st.write_child(child, std.bytes.of_str(config))
+    st.end_child_input(child)
+    s.opencode.in_flight = .Some(next)
+}
+
+priv fn oc_request_done(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    let .Some(r) = s.opencode.in_flight.clone() else { return }
+    s.opencode.in_flight = .None
+    let out = s.opencode.reply.clone()
+    let at = out.rfind("\n") ?? 0
+    let status = std.num.parse_u64(out[if at < out.len() && out.byte(at) == 10 { at + 1 } else { at }..].trim()) ?? 0
+    let body: str = if at <= out.len() { out[..at].clone() } else { "" }
+    oc_answered(mut st, mut s, r, status, body)
+    oc_pump(mut st, mut s)
+}
+
+priv fn oc_curl_quote(text: str) -> str {
+    let out: Vec<u8> = [34]
+    for c in std.bytes.of_str(text) {
+        if c == 92 || c == 34 { out.push(92); out.push(c) }
+        else if c == 10 { out.push(92); out.push(110) }
+        else if c == 13 { out.push(92); out.push(114) }
+        else if c == 9 { out.push(92); out.push(116) }
+        else { out.push(c) }
+    }
+    out.push(34)
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn oc_answered(mut st: ouid.State, mut s: Session, r: OcRequest, status: u64, body: str) needs { ouid.Os } {
+    let ok = status >= 200 && status < 300
+    let parsed = if body.trim().len() > 0 { std.json.Value.parse(body) ?? std.json.Value.Null } else { object([]) }
+    let failure = "opencode ${r.method} ${r.path}: $status ${if body.len() > 300 { body[..body.floor_char_boundary(300)].clone() } else { body.clone() }}"
+    let data = ouid.field(parsed, "data")
+    let purpose = r.purpose.clone()
+    if purpose == "create" {
+        if !ok || ouid.field_str(data, "id").is_none() {
+            oc_start_failed(mut st, mut s, failure)
+            return
+        }
+        s.opencode.session_id = str_of(data, "id")
+        oc_placed(mut st, mut s)
+    } else if purpose == "where" {
+        if ok && str_of(ouid.field(data, "location"), "directory") != s.cwd {
+            oc_request(mut st, mut s, "POST", "/api/session/${s.opencode.session_id}/move", object([("directory", ouid.text(s.cwd))]), "moved", "")
+        } else {
+            if !ok { st.info("opencode session not moved", object([("error", ouid.text(failure))])) }
+            oc_placed(mut st, mut s)
+        }
+    } else if purpose == "moved" {
+        if !ok { st.info("opencode session not moved", object([("error", ouid.text(failure))])) }
+        oc_placed(mut st, mut s)
+    } else if purpose == "instructions" {
+        if !ok { st.info("opencode instructions not set", object([("error", ouid.text(failure))])) }
+        oc_instructed(mut st, mut s)
+    } else if purpose == "history" {
+        if !ok {
+            oc_start_failed(mut st, mut s, failure)
+            return
+        }
+        let page = items_of(data)
+        for m in page { s.opencode.history.push(m.clone()) }
+        let next = ouid.field_str(ouid.field(parsed, "cursor"), "next")
+        if page.len() > 0 && next is .Some(cursor) {
+            oc_request(mut st, mut s, "GET", "/api/session/${s.opencode.session_id}/message?limit=$OPENCODE_PAGE&cursor=$cursor", std.json.Value.Null, "history", "")
+            return
+        }
+        let messages = std.mem.take(mut s.opencode.history)
+        oc_merge_history(mut st, mut s, oc_history_nodes(messages))
+        oc_load_metadata(mut st, mut s)
+    } else if purpose == "meta-session" {
+        s.opencode.meta_session = if ok { parsed } else { std.json.Value.Null }
+    } else if purpose == "meta-models" {
+        s.opencode.meta_models = if ok { parsed } else { std.json.Value.Null }
+    } else if purpose == "meta-commands" {
+        if !ok { st.info("opencode metadata load failed", object([("error", ouid.text(failure))])) }
+        oc_metadata_loaded(mut st, mut s, if ok { items_of(data) } else { [] })
+    } else if purpose == "prompt" {
+        if !ok {
+            oc_notice(mut st, mut s, "error", failure, std.json.Value.Null)
+            sink_session(mut st, mut s, object([("status", ouid.text("idle"))]))
+            return
+        }
+        if ouid.field_str(data, "id") is .Some(message_id) {
+            s.opencode.sent.push((r.tag.clone(), message_id.clone()))
+            if s.opencode.delivered_early.contains(message_id) {
+                s.opencode.delivered_early.retain { e => e != message_id }
+                read(mut st, mut s, r.tag)
+            }
+        }
+    } else if !ok {
+        st.info("opencode request failed", object([("error", ouid.text(failure))]))
+    }
+}
+
+priv fn oc_start_failed(mut st: ouid.State, mut s: Session, detail: str) needs { ouid.Os } {
+    if !s.starting { return }
+    opencode_close(mut st, mut s)
+    launch_failed(mut st, mut s, detail)
+}
+
+// ── The event stream ────────────────────────────────────────────────
+
+priv fn oc_subscribe(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    if s.opencode.closing { return }
+    s.opencode.events_buf = ""
+    let lines: Vec<str> = [
+        "url = ${oc_curl_quote("${s.opencode.url}/api/event")}",
+        "user = ${oc_curl_quote("opencode:${s.opencode.password}")}",
+        "header = \"Accept: text/event-stream\"",
+        "no-buffer",
+        "silent",
+    ]
+    let config = std.text.join(lines, "\n")
+    config.push("\n")
+    let started = try {
+        Option<u64>.Some(st.start_child("chats", oc_key(s, "events"), ["/usr/bin/curl", "--config", "-"], "/", ouid.hooks.user_env(st))?)
+    } catch {
+        std.sys.IoError { .. } => Option<u64>.None,
+    }
+    let .Some(child) = started else {
+        st.after(OPENCODE_RECONNECT_MS, "chats", "opencode:${s.id}:events")
+        return
+    }
+    st.write_child(child, std.bytes.of_str(config))
+    st.end_child_input(child)
+    s.opencode.events = child
+}
+
+priv fn oc_events_output(mut st: ouid.State, mut s: Session, text: str) needs { ouid.Os } {
+    s.opencode.events_buf.push(text.replace("\r\n", "\n"))
+    loop {
+        let boundary = s.opencode.events_buf.find("\n\n") ?? s.opencode.events_buf.len()
+        if boundary == s.opencode.events_buf.len() { break }
+        let frame: str = s.opencode.events_buf[..boundary].clone()
+        s.opencode.events_buf = s.opencode.events_buf[boundary + 2..].clone()
+        let data: Vec<str> = []
+        for line in frame.split("\n") {
+            if line.starts_with("data:") { data.push(line[5..].trim_start().clone()) }
+        }
+        if data.len() > 0 { oc_event(mut st, mut s, std.text.join(data, "\n")) }
+    }
+}
+
+priv fn oc_parent_for(s: Session, session_id: str) -> Option<std.json.Value> {
+    if session_id == s.opencode.session_id { return .Some(std.json.Value.Null) }
+    for c in s.opencode.children {
+        if c.0 == session_id { return .Some(ouid.text(c.1)) }
+    }
+    .None
+}
+
+priv fn oc_message_node_id(message_id: str, kind: str, ordinal: u64) -> str {
+    "oc-$message_id-$kind-$ordinal"
+}
+
+priv fn oc_event(mut st: ouid.State, mut s: Session, raw: str) needs { ouid.Os } {
+    let event = std.json.Value.parse(raw) ?? std.json.Value.Null
+    if !event.is_object() { return }
+    let kind = str_of(event, "type")
+    let data = ouid.field(event, "data")
+    if kind == "session.created" {
+        let info = if ouid.field(data, "info").is_object() { ouid.field(data, "info") } else { data.clone() }
+        let parent = str_of(info, "parentID")
+        if parent == s.opencode.session_id || oc_parent_for(s, parent).is_some() && parent.len() > 0 {
+            let id = "oc-session-${str_of(info, "id")}"
+            s.opencode.children.push((str_of(info, "id"), id.clone()))
+            sink_node(mut st, mut s, object([
+                ("id", ouid.text(id)), ("kind", ouid.text("subagent")), ("parentId", std.json.Value.Null),
+                ("createdAt", ouid.number(now_ms())), ("title", ouid.text(ouid.field_str(info, "title") ?? "Subagent")),
+                ("status", ouid.text("running")),
+            ]))
+        }
+        return
+    }
+    let .Some(session_id) = ouid.field_str(data, "sessionID") else { return }
+    let .Some(parent) = oc_parent_for(s, session_id) else { return }
+    let top = parent.is_null()
+    let ordinal = ouid.field(data, "ordinal").as_u64() ?? 0
+    let message_id = str_of(data, "assistantMessageID")
+    if kind == "session.execution.started" {
+        if top { sink_session(mut st, mut s, object([("status", ouid.text("running"))])) }
+    } else if kind == "session.inbox.delivered" {
+        let inbox = str_of(data, "inboxID")
+        if !top || inbox.len() == 0 { return }
+        let sent: Option<str> = .None
+        for pair in s.opencode.sent {
+            if pair.1 == inbox { sent = .Some(pair.0.clone()) }
+        }
+        match sent {
+            .Some(id) => read(mut st, mut s, id),
+            .None => s.opencode.delivered_early.push(inbox),
+        }
+    } else if kind == "session.execution.succeeded" || kind == "session.execution.interrupted" {
+        if top {
+            if kind == "session.execution.interrupted" { sink_node(mut st, mut s, stopped_node("oc-stopped-${now_ms()}", now_ms())) }
+            sink_session(mut st, mut s, object([("status", ouid.text("idle"))]))
+        } else {
+            oc_finish_child(mut st, mut s, session_id, "completed")
+        }
+    } else if kind == "session.execution.failed" {
+        oc_notice(mut st, mut s, "error", ouid.field_str(ouid.field(data, "error"), "message") ?? "opencode reported an error", parent)
+        if top { sink_session(mut st, mut s, object([("status", ouid.text("idle"))])) } else { oc_finish_child(mut st, mut s, session_id, "failed") }
+    } else if kind == "session.text.started" || kind == "session.reasoning.started" || kind == "session.text.ended" || kind == "session.reasoning.ended" {
+        let text_kind = kind.starts_with("session.text")
+        let ended = kind.ends_with(".ended")
+        sink_node(mut st, mut s, object([
+            ("id", ouid.text(oc_message_node_id(message_id, if text_kind { "text" } else { "reasoning" }, ordinal))),
+            ("kind", ouid.text(if text_kind { "assistant_message" } else { "reasoning" })),
+            ("parentId", parent),
+            ("createdAt", ouid.number(now_ms())),
+            ("text", ouid.text(if ended { str_of(data, "text") } else { "" })),
+            ("status", ouid.text(if ended { "completed" } else { "running" })),
+        ]))
+    } else if kind == "session.text.delta" || kind == "session.reasoning.delta" {
+        let text_kind = kind == "session.text.delta"
+        sink_append(mut st, mut s, oc_message_node_id(message_id, if text_kind { "text" } else { "reasoning" }, ordinal), "text", str_of(data, "delta"))
+    } else if kind == "session.tool.input.started" {
+        let node = oc_new_tool(str_of(data, "id"), str_of(data, "name"), object([]), parent)
+        oc_put_tool(mut s, str_of(data, "id"), node.clone())
+        sink_node(mut st, mut s, set(node, "status", ouid.text("pending")))
+    } else if kind == "session.tool.called" {
+        let existing = oc_tool_of(s, str_of(data, "id"))
+        let input = if ouid.field(data, "input").is_object() { ouid.field(data, "input") } else { object([]) }
+        let name = match existing { .Some(e) => str_of(e, "name"), .None => ouid.field_str(data, "name") ?? "tool" }
+        let node = oc_new_tool(str_of(data, "id"), name, input, parent)
+        if existing is .Some(e) { node = set(node, "createdAt", ouid.field(e, "createdAt")) }
+        oc_put_tool(mut s, str_of(data, "id"), node.clone())
+        sink_node(mut st, mut s, node)
+    } else if kind == "session.tool.progress" {
+        if oc_tool_of(s, str_of(data, "id")) is .Some(node) && ouid.field_str(ouid.field(data, "metadata"), "output") is .Some(output) {
+            let updated = set(node, "output", ouid.text(output))
+            oc_put_tool(mut s, str_of(data, "id"), updated.clone())
+            sink_node(mut st, mut s, updated)
+        }
+    } else if kind == "session.tool.success" || kind == "session.tool.failed" {
+        let .Some(node) = oc_tool_of(s, str_of(data, "id")) else { return }
+        let id = str_of(data, "id")
+        s.opencode.tools.retain { t => t.0 != id }
+        let content = oc_tool_content(ouid.field(data, "content"))
+        let failed = kind == "session.tool.failed"
+        let output = if content.len() > 0 { content } else if failed { ouid.field_str(ouid.field(data, "error"), "message") ?? "" } else { "" }
+        let done = set(set(node, "output", ouid.text(output)), "status", ouid.text(if failed { "failed" } else { "completed" }))
+        sink_node(mut st, mut s, set(done, "files", oc_tool_files(str_of(node, "name"), ouid.field(node, "input"), ouid.field(data, "metadata"))))
+    } else if kind == "session.compaction.ended" {
+        sink_node(mut st, mut s, object([
+            ("id", ouid.text("oc-compact-${now_ms()}")), ("kind", ouid.text("compaction")), ("parentId", parent),
+            ("createdAt", ouid.number(now_ms())), ("trigger", ouid.text("auto")),
+        ]))
+        sink_session(mut st, mut s, object([("usage", undefined())]))
+    } else if kind == "session.retry.scheduled" {
+        if !top { return }
+        let retrying = object([("reason", ouid.text(ouid.field_str(data, "message") ?? "transient error")), ("since", ouid.number(now_ms()))])
+        if ouid.field(data, "attempt").as_u64() is .Some(a) { retrying = set(retrying, "attempt", ouid.number(a)) }
+        sink_session(mut st, mut s, object([("retrying", retrying)]))
+    } else if kind == "session.step.started" {
+        let model = ouid.field(data, "model")
+        if top { s.opencode.step_model = "${str_of(model, "providerID")}/${str_of(model, "id")}" }
+    } else if kind == "session.step.ended" {
+        if !top { return }
+        let tokens = ouid.field(data, "tokens")
+        let cache = ouid.field(tokens, "cache")
+        let used = oc_count_of(tokens, "input") + oc_count_of(tokens, "output") + oc_count_of(tokens, "reasoning") + oc_count_of(cache, "read") + oc_count_of(cache, "write")
+        let usage = object([("contextTokens", ouid.number(used))])
+        for w in s.opencode.windows {
+            if w.0 == s.opencode.step_model { usage = set(usage, "contextWindow", ouid.number(w.1)) }
+        }
+        sink_session(mut st, mut s, object([("usage", usage)]))
+    } else if kind == "permission.asked" {
+        oc_permission(mut st, mut s, data, parent)
+    }
+}
+
+priv fn oc_count_of(v: std.json.Value, key: str) -> u64 {
+    ouid.field(v, key).as_u64() ?? 0
+}
+
+priv fn oc_finish_child(mut st: ouid.State, mut s: Session, session_id: str, status: str) needs { ouid.Os } {
+    for c in s.opencode.children.clone() {
+        if c.0 == session_id {
+            sink_node(mut st, mut s, object([
+                ("id", ouid.text(c.1)), ("kind", ouid.text("subagent")), ("parentId", std.json.Value.Null),
+                ("createdAt", ouid.number(now_ms())), ("title", ouid.text("Subagent")), ("status", ouid.text(status)),
+            ]))
+        }
+    }
+}
+
+priv fn oc_tool_of(s: Session, id: str) -> Option<std.json.Value> {
+    for t in s.opencode.tools {
+        if t.0 == id { return .Some(t.1.clone()) }
+    }
+    .None
+}
+
+priv fn oc_put_tool(mut s: Session, id: str, node: std.json.Value) {
+    s.opencode.tools.retain { t => t.0 != id }
+    s.opencode.tools.push((id.clone(), node.clone()))
+}
+
+priv fn oc_permission(mut st: ouid.State, mut s: Session, request: std.json.Value, parent: std.json.Value) needs { ouid.Os } {
+    let resources: Vec<str> = []
+    for r in items_of(ouid.field(request, "resources")) { resources.push(r.as_str() ?? r.encode()) }
+    let title = ouid.field_str(request, "message") ?? "${str_of(request, "action")} ${std.text.join(resources, ", ")}".trim().clone()
+    let ask = object([
+        ("id", ouid.text("oc-permission-${str_of(request, "id")}")),
+        ("parentId", parent.clone()),
+        ("request", ouid.text("approval")),
+        ("title", ouid.text(title)),
+        ("detail", if resources.len() > 0 { ouid.text(std.text.join(resources, "\n")) } else { undefined() }),
+        ("options", ouid.list([
+            object([("id", ouid.text("once")), ("label", ouid.text("Allow")), ("kind", ouid.text("allow_once"))]),
+            object([("id", ouid.text("always")), ("label", ouid.text("Always allow")), ("kind", ouid.text("allow_always"))]),
+            object([("id", ouid.text("reject")), ("label", ouid.text("Reject")), ("kind", ouid.text("reject_once"))]),
+        ])),
+        ("questions", ouid.list([])),
+    ])
+    let reply_to = object([("sessionID", ouid.text(str_of(request, "sessionID"))), ("id", ouid.text(str_of(request, "id")))])
+    sink_ask(mut st, mut s, reply_to, ask)
+}
+
+priv fn oc_notice(mut st: ouid.State, mut s: Session, level: str, text: str, parent: std.json.Value) needs { ouid.Os } {
+    sink_node(mut st, mut s, object([
+        ("id", ouid.text("oc-notice-${now_ms()}-${s.seq}")),
+        ("kind", ouid.text("notice")), ("parentId", parent.clone()), ("createdAt", ouid.number(now_ms())),
+        ("level", ouid.text(level)), ("text", ouid.text(text)),
+    ]))
+}
+
+// ── Tools and history ───────────────────────────────────────────────
+
+priv fn oc_tool_kind(name: str) -> str {
+    if name == "bash" || name == "shell" { return "command" }
+    if name == "read" { return "read" }
+    if name == "edit" || name == "write" || name == "patch" || name == "apply_patch" || name == "multiedit" { return "edit" }
+    if name == "grep" || name == "glob" || name == "list" { return "search" }
+    if name == "webfetch" || name == "websearch" { return "fetch" }
+    if name == "task" || name == "subagent" { return "subagent" }
+    if oc_contains(name, "_") && !name.starts_with("todo") { "mcp" } else { "other" }
+}
+
+priv fn oc_tool_title(name: str, input: std.json.Value) -> str {
+    let path = first_str(input, ["filePath", "path", "file_path"])
+    let kind = oc_tool_kind(name)
+    if kind == "command" { return first_str(input, ["description", "command"]) ?? "Run a command" }
+    if kind == "read" { return "Read ${path ?? "a file"}" }
+    if kind == "edit" { return "Edit ${path ?? "files"}" }
+    if kind == "search" { return "Search for ${first_str(input, ["pattern", "query"]) ?? ""}".trim().clone() }
+    if kind == "fetch" { return "Fetch ${first_str(input, ["url", "query"]) ?? ""}".trim().clone() }
+    if kind == "subagent" { return ouid.field_str(input, "description") ?? "Run a subagent" }
+    if name == "skill" { "/${ouid.field_str(input, "name") ?? "skill"}" } else { name.clone() }
+}
+
+priv fn first_str(v: std.json.Value, keys: Vec<str>) -> Option<str> {
+    for k in keys {
+        if ouid.field_str(v, k) is .Some(found) { return .Some(found) }
+    }
+    .None
+}
+
+priv fn oc_contains(text: str, part: str) -> bool {
+    (text.find(part) ?? text.len()) < text.len()
+}
+
+priv fn oc_tool_content(content: std.json.Value) -> str {
+    let parts: Vec<str> = []
+    for part in items_of(content) {
+        if str_of(part, "type") == "text" && str_of(part, "text").len() > 0 { parts.push(str_of(part, "text")) }
+    }
+    std.text.join(parts, "\n")
+}
+
+priv fn oc_tool_files(name: str, input: std.json.Value, metadata: std.json.Value) -> std.json.Value {
+    if oc_tool_kind(name) != "edit" { return ouid.list([]) }
+    let path: Option<str> = match first_str(input, ["filePath", "path"]) { .Some(p) => .Some(p), .None => ouid.field_str(metadata, "filePath") }
+    let .Some(p) = path else { return ouid.list([]) }
+    let file = object([("path", ouid.text(p)), ("change", ouid.text(if name == "write" { "add" } else { "modify" }))])
+    if ouid.field_str(metadata, "diff") is .Some(d) { file = set(file, "diff", ouid.text(d)) }
+    ouid.list([file])
+}
+
+priv fn oc_new_tool(id: str, name: str, input: std.json.Value, parent: std.json.Value) -> std.json.Value needs { ouid.Os } {
+    let kind = oc_tool_kind(name)
+    object([
+        ("id", ouid.text("oc-tool-$id")),
+        ("kind", ouid.text("tool_call")),
+        ("parentId", parent.clone()),
+        ("createdAt", ouid.number(now_ms())),
+        ("tool", ouid.text(kind)),
+        ("name", ouid.text(name)),
+        ("title", ouid.text(oc_tool_title(name, input))),
+        ("input", input.clone()),
+        ("command", if kind == "command" && ouid.field_str(input, "command") is .Some(c) { ouid.text(c) } else { undefined() }),
+        ("output", ouid.text("")),
+        ("files", ouid.list([])),
+        ("status", ouid.text("running")),
+    ])
+}
+
+priv fn oc_history_nodes(messages: Vec<std.json.Value>) -> Vec<std.json.Value> needs { ouid.Os } {
+    let nodes: Vec<std.json.Value> = []
+    for message in messages {
+        let created = ouid.field(ouid.field(message, "time"), "created")
+        let at = if created.as_u64().is_some() { created.clone() } else { ouid.number(now_ms()) }
+        let kind = str_of(message, "type")
+        let id = str_of(message, "id")
+        if kind == "user" {
+            nodes.push(object([
+                ("id", ouid.text("oc-user-$id")), ("kind", ouid.text("user_message")), ("parentId", std.json.Value.Null),
+                ("createdAt", at), ("text", ouid.text(str_of(message, "text"))), ("attachments", ouid.list([])),
+                ("delivery", ouid.text("prompt")),
+            ]))
+        } else if kind == "assistant" {
+            let texts: u64 = 0
+            let thoughts: u64 = 0
+            for part in items_of(ouid.field(message, "content")) {
+                let part_type = str_of(part, "type")
+                if part_type == "text" || part_type == "reasoning" {
+                    let ordinal = if part_type == "text" { texts } else { thoughts }
+                    if part_type == "text" { texts += 1 } else { thoughts += 1 }
+                    nodes.push(object([
+                        ("id", ouid.text(oc_message_node_id(id, part_type, ordinal))),
+                        ("kind", ouid.text(if part_type == "text" { "assistant_message" } else { "reasoning" })),
+                        ("parentId", std.json.Value.Null), ("createdAt", at.clone()),
+                        ("text", ouid.text(str_of(part, "text"))), ("status", ouid.text("completed")),
+                    ]))
+                } else if part_type == "tool" {
+                    let state = ouid.field(part, "state")
+                    let input = if ouid.field(state, "input").is_object() { ouid.field(state, "input") } else { object([]) }
+                    let node = oc_new_tool(str_of(part, "id"), str_of(part, "name"), input.clone(), std.json.Value.Null)
+                    let status = str_of(state, "status")
+                    node = set(set(set(node, "createdAt", at.clone()), "output", ouid.text(oc_tool_content(ouid.field(state, "content")))), "files", oc_tool_files(str_of(part, "name"), input, ouid.field(state, "metadata")))
+                    nodes.push(set(node, "status", ouid.text(if status == "completed" { "completed" } else if status == "error" { "failed" } else { "running" })))
+                }
+            }
+        } else if kind == "compaction" {
+            nodes.push(object([
+                ("id", ouid.text("oc-compact-$id")), ("kind", ouid.text("compaction")), ("parentId", std.json.Value.Null),
+                ("createdAt", at), ("trigger", ouid.text("auto")),
+            ]))
+        }
+    }
+    nodes
+}
+
+/// What opencode holds replaces what Ouijit kept of the same nodes; a message Ouijit sent, under
+/// an id of its own, is matched by its text. An empty record is no reason to drop the transcript.
+priv fn oc_merge_history(mut st: ouid.State, mut s: Session, record: Vec<std.json.Value>) needs { ouid.Os } {
+    let unmatched: Vec<str> = []
+    let ids: Vec<str> = []
+    for n in record { ids.push(str_of(n, "id")) }
+    for n in s.nodes {
+        if str_of(n, "kind") == "user_message" && !ids.contains(str_of(n, "id")) { unmatched.push(str_of(n, "id")) }
+    }
+    for n in record {
+        if s.node(str_of(n, "id")).is_some() {
+            emit_node(mut st, mut s, n.clone())
+            continue
+        }
+        if str_of(n, "kind") == "user_message" {
+            let text = str_of(n, "text")
+            let at = unmatched.find_index { u => s.node(u) is .Some(kept) && str_of(kept, "text") == text }
+            if at is .Some(i) {
+                let kept_id = unmatched[i].clone()
+                unmatched.retain { u => u != kept_id }
+                continue
+            }
+        }
+        emit_node(mut st, mut s, n.clone())
+    }
+}
+
+// ── What the host asks ──────────────────────────────────────────────
+
+priv fn oc_deliver_input(mut st: ouid.State, mut s: Session, node: std.json.Value, delivery: Option<str>) needs { ouid.Os } {
+    let text = str_of(node, "text")
+    let files: Vec<std.json.Value> = []
+    for a in items_of(ouid.field(node, "attachments")) {
+        let mime = str_of(a, "mimeType")
+        let path = str_of(a, "path")
+        if mime.starts_with("image/") {
+            let bytes = std.sys.Fs.read(path) ?? []
+            files.push(object([("uri", ouid.text("data:$mime;base64,${std.enc.base64_str(bytes, std.enc.Base64.Standard)}")), ("name", ouid.text(str_of(a, "name")))]))
+        } else {
+            files.push(object([("uri", ouid.text("file://$path")), ("name", ouid.text(str_of(a, "name")))]))
+        }
+    }
+    let body = object([])
+    let path = "/api/session/${s.opencode.session_id}/prompt"
+    let command = oc_command_of(text)
+    if command is .Some(c) && s.opencode.commands.contains(c.0) {
+        body = object([("name", ouid.text(c.0)), ("text", ouid.text(c.1))])
+        path = "/api/session/${s.opencode.session_id}/command"
+    } else {
+        body = object([("text", ouid.text(text))])
+    }
+    if files.len() > 0 { body = set(body, "files", ouid.list(move files)) }
+    if delivery is .Some(d) { body = set(body, "delivery", ouid.text(d)) }
+    oc_request(mut st, mut s, "POST", path, body, if path.ends_with("/prompt") { "prompt" } else { "command" }, str_of(node, "id"))
+}
+
+/// `/name rest` for a slash command.
+priv fn oc_command_of(text: str) -> Option<(str, str)> {
+    if !text.starts_with("/") { return .None }
+    let rest: str = text[1..].clone()
+    let end = rest.len()
+    for k in 0..rest.len() {
+        let c = rest.byte(k)
+        if c == 32 || c == 10 || c == 9 || c == 13 { end = k; break }
+    }
+    if end == 0 { return .None }
+    .Some((rest[..end].clone(), rest[end..].trim_start().clone()))
+}
+
+pub fn opencode_prompt(mut st: ouid.State, mut s: Session, node: std.json.Value) needs { ouid.Os } {
+    oc_deliver_input(mut st, mut s, node, .None)
+}
+
+/// Mid-turn: `how` is `steer` or `queue`.
+pub fn opencode_send(mut st: ouid.State, mut s: Session, node: std.json.Value, how: str) needs { ouid.Os } {
+    oc_deliver_input(mut st, mut s, node, .Some(if how == "steer" { "steer" } else { "queue" }))
+}
+
+pub fn opencode_interrupt(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    oc_request(mut st, mut s, "POST", "/api/session/${s.opencode.session_id}/interrupt", std.json.Value.Null, "interrupt", "")
+}
+
+pub fn opencode_answer(mut st: ouid.State, mut s: Session, rpc_id: std.json.Value, answer: std.json.Value) needs { ouid.Os } {
+    let chosen = str_of(answer, "kind") == "option"
+    let body = object([("decision", ouid.text(if chosen { str_of(answer, "optionId") } else { "reject" }))])
+    if chosen && str_of(answer, "message").len() > 0 { body = set(body, "message", ouid.field(answer, "message")) }
+    oc_request(mut st, mut s, "POST", "/api/session/${str_of(rpc_id, "sessionID")}/permission/${str_of(rpc_id, "id")}/reply", body, "permission", "")
+}
+
+pub fn opencode_set_model(mut st: ouid.State, mut s: Session, model: str) needs { ouid.Os } {
+    let slash = model.find("/") ?? 0
+    s.opencode.model = object([("providerID", ouid.text(model[..slash].clone())), ("id", ouid.text(model[if slash < model.len() { slash + 1 } else { slash }..].clone()))])
+    oc_request(mut st, mut s, "POST", "/api/session/${s.opencode.session_id}/model", object([("model", s.opencode.model.clone())]), "model", "")
+    sink_session(mut st, mut s, object([("efforts", oc_efforts_for(s, model))]))
+}
+
+/// Fails with why when there is no model to set an effort on.
+pub fn opencode_set_effort(mut st: ouid.State, mut s: Session, effort: str) -> Option<str> needs { ouid.Os } {
+    if !s.opencode.model.is_object() { return .Some("Pick a model first") }
+    s.opencode.model = set(s.opencode.model, "variant", ouid.text(effort))
+    oc_request(mut st, mut s, "POST", "/api/session/${s.opencode.session_id}/model", object([("model", s.opencode.model.clone())]), "model", "")
+    .None
+}
+
+pub fn opencode_set_mode(mut st: ouid.State, mut s: Session, mode: str) needs { ouid.Os } {}
+
+pub fn opencode_close(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    if s.opencode.closing { return }
+    s.opencode.closing = true
+    st.cancel_timer("chats", "opencode:${s.id}:start")
+    if s.opencode.events != 0 { let _ = st.signal_child(s.opencode.events, 15) }
+    if s.opencode.child != 0 {
+        st.end_child_input(s.opencode.child)
+        let _ = st.signal_child(s.opencode.child, 15)
+        st.after(KILL_GRACE_MS, "chats", "kill:${s.opencode.child}")
+    }
+}
+
+// ── Children and timers ─────────────────────────────────────────────
+
+pub fn opencode_child(mut st: ouid.State, mut s: Session, name: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    if name == "" && s.driver == "acp" {
+        match event {
+            .Output { stream, bytes } => acp_output(mut st, mut s, stream, bytes),
+            .Exited { code, signal } => acp_exited(mut st, mut s, code, signal),
+        }
+        return
+    }
+    match event {
+        .Output { stream, bytes } => {
+            let text = std.text.from_utf8_lossy(bytes)
+            if name == "version" {
+                if stream == .Stdout { s.opencode.version_out.push(text) }
+            } else if name == "request" {
+                if stream == .Stdout { s.opencode.reply.push(text) }
+            } else if name == "events" {
+                if stream == .Stdout { oc_events_output(mut st, mut s, text) }
+            } else if name == "server" {
+                if stream == .Stderr {
+                    s.opencode.stderr_tail.push(text)
+                    if s.opencode.stderr_tail.len() > 2000 {
+                        let cut = s.opencode.stderr_tail.floor_char_boundary(s.opencode.stderr_tail.len() - 2000)
+                        s.opencode.stderr_tail = s.opencode.stderr_tail[cut..].clone()
+                    }
+                    return
+                }
+                s.opencode.out.push_bytes(bytes)
+                loop {
+                    let buf = s.opencode.out.view_of()
+                    let end = std.bytes.find(buf, 0, buf.len(), b"\n")
+                    if end == buf.len() { break }
+                    let line = std.text.from_utf8_lossy(buf[0..end])
+                    s.opencode.out.consume(end + 1)
+                    oc_server_line(mut st, mut s, line)
+                }
+            }
+        },
+        .Exited { code, signal } => {
+            if name == "version" {
+                oc_version_known(mut st, mut s)
+            } else if name == "request" {
+                oc_request_done(mut st, mut s)
+            } else if name == "events" {
+                s.opencode.events = 0
+                if !s.opencode.closing { st.after(OPENCODE_RECONNECT_MS, "chats", "opencode:${s.id}:events") }
+            } else if name == "server" {
+                oc_server_exited(mut st, mut s, code, signal)
+            }
+        },
+    }
+}
+
+priv fn oc_server_exited(mut st: ouid.State, mut s: Session, code: i32, signal: i32) needs { ouid.Os } {
+    s.opencode.child = 0
+    if s.opencode.events != 0 { let _ = st.signal_child(s.opencode.events, 15) }
+    if s.opencode.closing { return }
+    s.opencode.closing = true
+    let tail = s.opencode.stderr_tail.trim()
+    let detail = if tail.len() > 0 { tail.clone() } else { "opencode exited (code ${if signal != 0 { "signal" } else { "$code" }})" }
+    if s.starting {
+        launch_failed(mut st, mut s, detail)
+        return
+    }
+    sink_session(mut st, mut s, object([
+        ("status", ouid.text(if code == 0 && signal == 0 { "exited" } else { "error" })),
+        ("statusDetail", ouid.text(detail)),
+    ]))
+}
+
+pub fn opencode_timer(mut st: ouid.State, mut s: Session, name: str) needs { ouid.Os } {
+    if name == "events" {
+        oc_subscribe(mut st, mut s)
+    } else if name == "start" && s.starting && s.opencode.url.len() == 0 {
+        let tail = s.opencode.stderr_tail.trim()
+        oc_start_failed(mut st, mut s, if tail.len() > 0 { tail.clone() } else { "opencode did not start its server" })
+    }
+}
+
+test "a slash command splits into its name and the rest" {
+    assert oc_command_of("/review the diff") == .Some(("review", "the diff"))
+    assert oc_command_of("/review") == .Some(("review", ""))
+    assert oc_command_of("no command") == .None
+    assert oc_tool_title("bash", object([("command", ouid.text("echo hi"))])) == "echo hi"
+    assert oc_tool_kind("mcp_server_tool") == "mcp"
+}

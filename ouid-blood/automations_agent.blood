@@ -24,7 +24,10 @@ pub fn start_agent_session(mut st: ouid.State, run: AgentRun) -> Result<(), str>
     if run.agent == "acp" && ((ouid.db.settings.get(st.db, "chat:acpCommand") ?? Option<str>.None) ?? "").trim().len() == 0 {
         return .Err("Set the ACP agent command in Settings → Chat to use an ACP agent.")
     }
-    .Err("This ouid can’t start an agent for a run yet")
+    ouid.chats.start_run_session(mut st, run)
+    .Ok(())
 }
 
-pub fn stop_agent_session(mut st: ouid.State, session: str) needs { ouid.Os } {}
+pub fn stop_agent_session(mut st: ouid.State, session: str) needs { ouid.Os } {
+    ouid.chats.stop_chat(mut st, session)
+}

@@ -633,7 +633,23 @@ export function createBranch(projectPath: string, branchName: string): { success
 }
 
 /** Checks out main and merges the current branch into it. */
-export function mergeIntoMain(projectPath: string): { success: boolean; error?: string; mergedBranch?: string } {
+export interface MergeResult {
+  success: boolean;
+  error?: string;
+  conflictFiles?: string[];
+  mergedBranch?: string;
+}
+
+/** git prints a merge's CONFLICT lines to stdout, which the error a failed command throws leaves out. */
+function conflictedFiles(projectPath: string): string[] {
+  try {
+    return execGitSync(['diff', '--name-only', '--diff-filter=U'], projectPath).split('\n').filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+export function mergeIntoMain(projectPath: string): MergeResult {
   try {
     // Get current branch name first
     let currentBranch: string;
@@ -675,8 +691,8 @@ export function mergeIntoMain(projectPath: string): { success: boolean; error?: 
     try {
       execGitSync(['merge', currentBranch], projectPath);
       return { success: true, mergedBranch: currentBranch };
-    } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : '';
+    } catch {
+      const conflictFiles = conflictedFiles(projectPath);
       // If merge fails, try to abort and go back
       try {
         execGitSync(['merge', '--abort'], projectPath);
@@ -690,8 +706,8 @@ export function mergeIntoMain(projectPath: string): { success: boolean; error?: 
         // Ignore checkout errors
       }
 
-      if (errorMsg.includes('CONFLICT')) {
-        return { success: false, error: 'Merge conflicts. Resolve manually.' };
+      if (conflictFiles.length > 0) {
+        return { success: false, error: 'Merge conflicts. Resolve manually.', conflictFiles };
       }
       return { success: false, error: 'Merge failed' };
     }
@@ -1190,7 +1206,7 @@ export function mergeWorktreeBranch(
   branchToMerge: string,
   commitMessage?: string,
   targetBranch?: string,
-): { success: boolean; error?: string; mergedBranch?: string } {
+): MergeResult {
   try {
     const mergeTo = targetBranch || getMainBranch(projectPath);
 
@@ -1242,8 +1258,8 @@ export function mergeWorktreeBranch(
       const commitMsg = commitMessage || branchToMerge.replace(/-\d{10,}$/, '').replace(/-/g, ' ');
       execGitSync(['commit', '-m', commitMsg], projectPath);
       return { success: true, mergedBranch: branchToMerge };
-    } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : '';
+    } catch {
+      const conflictFiles = conflictedFiles(projectPath);
       // If merge fails, try to abort/reset
       try {
         execGitSync(['merge', '--abort'], projectPath);
@@ -1264,8 +1280,8 @@ export function mergeWorktreeBranch(
         }
       }
 
-      if (errorMsg.includes('CONFLICT')) {
-        return { success: false, error: 'Merge conflicts. Resolve manually.' };
+      if (conflictFiles.length > 0) {
+        return { success: false, error: 'Merge conflicts. Resolve manually.', conflictFiles };
       }
       return { success: false, error: 'Merge failed' };
     }
