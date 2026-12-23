@@ -675,7 +675,11 @@ export class OuijitTerminal implements RegisteredTerminal {
 
   bind(
     ptyId: PtyId,
-    opts?: { onData?: (data: string) => void; onExit?: (exitCode: number) => void; skipSideEffects?: boolean },
+    opts?: {
+      onData?: (data: string) => void;
+      onExit?: (exitCode: number, killed: boolean) => void;
+      skipSideEffects?: boolean;
+    },
   ): void {
     if (this.disposed) return;
     // Sandbox terminals register under a placeholder ptyId before the
@@ -1127,13 +1131,18 @@ export class OuijitTerminal implements RegisteredTerminal {
     });
   }
 
-  private wireExitHandler(onExit?: (exitCode: number) => void): void {
-    this.cleanupExit = window.api.pty.onExit(this.ptyId, (exitCode) => {
+  private wireExitHandler(onExit?: (exitCode: number, killed: boolean) => void): void {
+    this.cleanupExit = window.api.pty.onExit(this.ptyId, (exitCode, killed) => {
+      if (killed) {
+        this.pushDisplayState({ exited: true });
+        onExit?.(exitCode, true);
+        return;
+      }
       this.xterm.writeln('');
       const exitColor = exitCode === 0 ? '32' : '31';
       this.xterm.writeln(`\x1b[${exitColor}m● Process exited with code ${exitCode}\x1b[0m`);
       this.applyExitState(exitCode, { isPtyExit: true });
-      onExit?.(exitCode);
+      onExit?.(exitCode, false);
     });
   }
 

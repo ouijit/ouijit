@@ -472,6 +472,7 @@ export function endAllPtys(): void {
     managed.link.signal('SIGKILL');
     managed.link.release();
     forgetTerminal(managed.record.ptyId);
+    pushRaw(`pty:exit:${managed.record.ptyId}`, [exitStatus({ code: 0, signal: 9 }), { killed: true }]);
   }
   activePtys.clear();
 }
@@ -627,5 +628,8 @@ export function killPty(ptyId: PtyId): void {
   clearHookStatus(ptyId);
   revokeToken(ptyId);
   void dropDecisionsFrom(ptyId);
-  for (const listener of exitListeners) listener(ptyId, managed.record, exitStatus({ code: 0, signal: 1 }));
+  const status = exitStatus({ code: 0, signal: 1 });
+  flushPendingForward(ptyId);
+  pushRaw(`pty:exit:${ptyId}`, [status, { killed: true }]);
+  for (const listener of exitListeners) listener(ptyId, managed.record, status);
 }
