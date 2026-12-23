@@ -48,6 +48,7 @@ func init() {
 		return nil, nil
 	})
 
+	chats.FindChat = findChatInfo
 	chats.Tell = func(id, text string, note map[string]any) { post(id, text, note, nil) }
 	chats.Subscribe(heard)
 	chats.OnEnded(tellUnreadSenders)

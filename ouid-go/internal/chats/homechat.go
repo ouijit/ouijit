@@ -168,6 +168,15 @@ func taskOfKey(key string) (string, int64, bool) {
 	return key[:at], n, true
 }
 
+// FindChat is a chat's info, here or on another machine; nil for none or one
+// that cannot be reached. The follows slice reaches other machines.
+var FindChat = func(id string) agent.Info {
+	if snap := GetSnapshot(id); snap != nil {
+		return snap.Info
+	}
+	return nil
+}
+
 // HomeChatState is what the window shows of Chat's conversations and what every chat follows.
 func HomeChatState() map[string]any {
 	currentID := CurrentHomeChat()
@@ -200,8 +209,8 @@ func HomeChatState() map[string]any {
 		for _, p := range pairs {
 			if project, n, ok := taskOfKey(p.subject); ok {
 				following[p.chat] = append(following[p.chat], map[string]any{"projectPath": project, "taskNumber": n})
-			} else if snap := GetSnapshot(p.subject); snap != nil {
-				following[p.chat] = append(following[p.chat], map[string]any{"chat": p.subject, "projectPath": snap.Info.Str("projectPath"), "label": snap.Info.Str("label")})
+			} else if info := FindChat(p.subject); info != nil {
+				following[p.chat] = append(following[p.chat], map[string]any{"chat": p.subject, "projectPath": info.Str("projectPath"), "label": info.Str("label")})
 			}
 		}
 	}

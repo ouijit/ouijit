@@ -84,6 +84,23 @@ func findChat(id string) (*chatInfo, error) {
 	return snap.Info, nil
 }
 
+func findChatInfo(id string) agent.Info {
+	data, handled, err := machines.GetFrom([]any{id}, []string{"chats", id}, nil)
+	if !handled {
+		if snap := chats.GetSnapshot(id); snap != nil {
+			return snap.Info
+		}
+		return nil
+	}
+	var snap struct {
+		Info agent.Info `json:"info"`
+	}
+	if err != nil || data == nil || json.Unmarshal(data, &snap) != nil {
+		return nil
+	}
+	return snap.Info
+}
+
 type taskInfo struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`

@@ -131,8 +131,10 @@ func moved(c board.StatusChange) {
 		return
 	}
 	to := column(c.To)
-	go tellFollower("taskMoved", fmt.Sprintf("%s moved from %s to %s.", describeTask(c.ProjectPath, c.TaskNumber), column(c.From), to),
-		eventNote(taskName(c.ProjectPath, c.TaskNumber), "moved to "+to, ""), subject, c.To == "done", nil)
+	go func() {
+		tellFollower("taskMoved", fmt.Sprintf("%s moved from %s to %s.", describeTask(c.ProjectPath, c.TaskNumber), column(c.From), to),
+			eventNote(taskName(c.ProjectPath, c.TaskNumber), "moved to "+to, ""), subject, c.To == "done", nil)
+	}()
 }
 
 var statuses = struct {
