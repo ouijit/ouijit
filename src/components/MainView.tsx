@@ -19,7 +19,11 @@ import { CloningProjectView } from './CloningProjectView';
 import { ProjectSourceList, openAddProject } from './projectSources';
 import { RecentTasksPanel } from './RecentTasksPanel';
 import { ResumeBanner } from './ResumeBanner';
-import { openProjectPage } from './navigation';
+import { openProjectPage, openShell } from './navigation';
+import { showAdjacentTask } from './sidebar/adjacentTask';
+import { usePanelStore } from '../stores/panelStore';
+import { useShortcutText } from '../stores/shortcutStore';
+import { useShortcuts } from '../hooks/useShortcuts';
 import { openTaskComposer } from '../utils/openTaskComposer';
 import { useComposerStore } from '../stores/composerStore';
 import { useTerminalView, useViewKeys } from './terminal/terminalShortcuts';
@@ -104,15 +108,30 @@ export function MainView() {
         : stackMembers(useTerminalStore.getState(), stack),
   });
 
-  useViewKeys({
-    n: () => {
+  useShortcuts({
+    'new-task': () => {
       if (!projectPath || cloning) return false;
       openTaskComposer();
     },
-    t: () => {
+    board: () => {
       if (!projectPath || cloning) return false;
       void openProjectPage(projectPath, 'board');
     },
+    'pull-requests': () => {
+      if (!projectPath || !flags.github) return false;
+      usePanelStore.getState().setListView('pulls');
+      void openProjectPage(projectPath, 'pull-requests');
+    },
+    settings: () => useAppStore.getState().select({ kind: 'app-settings' }),
+    'next-task': () => showAdjacentTask(1),
+    'previous-task': () => showAdjacentTask(-1),
+    'new-project-terminal': () => {
+      if (cloning) return false;
+      void Promise.resolve(projectPath ?? window.api.homePath()).then((path) => openShell(path));
+    },
+  });
+
+  useViewKeys({
     l: () => flags.canvas && useProjectStore.getState().toggleTerminalLayout(),
     g: (e) => {
       if (!projectPath || !onCanvas) return false;
@@ -192,7 +211,7 @@ function NothingSelected() {
   const homeRecents = useAppStore((s) => s.homeRecents);
   const noProjects = projects.length === 0;
   const noRecents = !noProjects && homeRecents !== null && homeRecents.length === 0;
-  const isMac = navigator.platform.toLowerCase().includes('mac');
+  const newTerminalKey = useShortcutText('new-terminal');
 
   return (
     <div
@@ -217,10 +236,12 @@ function NothingSelected() {
             <ResumeBanner />
           </div>
           <div className="text-sm">No tasks yet.</div>
-          <div className="flex items-center gap-2 text-xs">
-            <span className="font-mono text-[13px]">{isMac ? '⌘ I' : '⌃ I'}</span>
-            <span>to open a terminal</span>
-          </div>
+          {newTerminalKey && (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="font-mono text-[13px]">{newTerminalKey}</span>
+              <span>to open a terminal</span>
+            </div>
+          )}
         </div>
       ) : (
         <div className="absolute inset-0 flex items-center justify-center overflow-hidden p-6">

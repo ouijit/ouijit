@@ -667,6 +667,51 @@ describe('creating from the sidebar', () => {
   });
 });
 
+test('next and previous task walk the tasks with something open, in the order the sidebar lists them', async () => {
+  // Each key as a keyboard sends it, Shift retyping the bracket.
+  const next = () =>
+    fireEvent.keyDown(document.body, { key: '}', code: 'BracketRight', ctrlKey: true, shiftKey: true });
+  const previous = () =>
+    fireEvent.keyDown(document.body, { key: '{', code: 'BracketLeft', ctrlKey: true, shiftKey: true });
+  const ship1 = await spawn(ALPHA.path, 8);
+  const pricing = await spawn(BRAVO.path, 3);
+  const docs = await spawn(ALPHA.path, 9);
+  const ship2 = await spawn(ALPHA.path, 8);
+  const shell = await spawn(BRAVO.path);
+  render(<App />);
+
+  // From a project's board, its own first task; then down the list, all of a task's terminals together,
+  // past the tasks with nothing open and the shells, and round to the top.
+  act(() => useAppStore.getState().openPage(ALPHA.path, 'board'));
+  next();
+  await waitFor(() => expect(cards()).toEqual([ship1, ship2].sort()));
+  next();
+  await waitFor(() => expect(cards()).toEqual([docs]));
+  next();
+  await waitFor(() => expect(cards()).toEqual([pricing]));
+  next();
+  await waitFor(() => expect(cards()).toEqual([ship1, ship2].sort()));
+  previous();
+  await waitFor(() => expect(cards()).toEqual([pricing]));
+
+  // From a shell, into its project's tasks.
+  act(() => useAppStore.getState().showTerminal(shell));
+  await waitFor(() => expect(cards()).toEqual([shell]));
+  previous();
+  await waitFor(() => expect(cards()).toEqual([pricing]));
+
+  // By tag, in the order of the tags.
+  act(() => {
+    useTerminalStore.getState().updateDisplay(pricing, { tags: ['a'] });
+    useTerminalStore.getState().updateDisplay(docs, { tags: ['b'] });
+    useUIStore.getState().setSidebarGroupMode('tag');
+  });
+  next();
+  await waitFor(() => expect(cards()).toEqual([docs]));
+  next();
+  await waitFor(() => expect(cards()).toEqual([ship1, ship2].sort()));
+});
+
 describe('opening a task as a chat', () => {
   test('Open in a sandbox starts a chat there rather than resuming one on the host', async () => {
     vi.mocked(window.api.sandbox.status).mockResolvedValue([

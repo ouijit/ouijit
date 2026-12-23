@@ -502,9 +502,10 @@ function ProjectsTree({ onCloneSelect }: { onCloneSelect: (projectPath: string) 
         orderedPaths.indexOf(over.id as string),
       );
       setOrderedPaths(next);
+      useAppStore.getState().setProjects(next.flatMap((path) => projectMap.get(path) ?? []));
       void window.api.reorderProjects(next);
     },
-    [orderedPaths],
+    [orderedPaths, projectMap],
   );
 
   return (

@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor, act, within } from '@testing-librar
 import { ChatView } from '../../components/chat/ChatView';
 import { useChatStore, listenForChatEvents } from '../../stores/chatStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
+import { useShortcutStore } from '../../stores/shortcutStore';
 import {
   NO_CAPABILITIES,
   applyChatEvent,
@@ -319,7 +320,17 @@ describe('chat view', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts);
     fireEvent.change(composer, { target: { value: '' } });
+    // Escape stops the agent until another key is set to, and then only that one does.
+    act(() => useShortcutStore.getState().assign('stop-agent', 'Ctrl+Escape'));
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts);
+    fireEvent.keyDown(composer, { key: 'Escape', ctrlKey: true });
+    expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts + 1);
+    act(() => useShortcutStore.getState().reset('stop-agent'));
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts + 2);
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(window.api.chat.interrupt).toHaveBeenCalledTimes(interrupts + 3);
     expect(window.api.chat.interrupt).toHaveBeenCalledWith(ID);
 
     // An attached image shows as itself, in the composer; another file is its name.

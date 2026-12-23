@@ -14,6 +14,9 @@ import { ContextUsage } from './ContextUsage';
 import { McpChip } from './McpServers';
 import { growToFit, useFitOnResize } from '../../hooks/useAutoResize';
 import { useChatStore } from '../../stores/chatStore';
+import { useShortcutText } from '../../stores/shortcutStore';
+import { pressed } from '../../hooks/useShortcuts';
+import { isModKey } from '../../utils/modKey';
 import { useProjectStore } from '../../stores/projectStore';
 import { openAgentTerminal, sendChat } from './chatActions';
 import { CHAT_AGENT_LABELS } from '../../chat/preferences';
@@ -360,6 +363,7 @@ export function ChatComposer({
   const recent = useMemo(() => recentCommands(nodes ?? []), [nodes]);
   const setDraft = useChatStore((s) => s.setDraft);
   const editing = useChatStore((s) => s.editing[cardId]);
+  const stopKey = useShortcutText('stop-agent');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [commandIndex, setCommandIndex] = useState(0);
   const [terminalCommand, setTerminalCommand] = useState<string | null>(null);
@@ -457,7 +461,7 @@ export function ChatComposer({
         setCommandIndex((index) => (Math.min(index, items.length - 1) + step + items.length) % items.length);
         return;
       }
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !isModKey(event)) {
         event.preventDefault();
         setDismissedFor(draft);
         return;
@@ -479,11 +483,11 @@ export function ChatComposer({
       event.preventDefault();
       if (caps.rewind && info.status === 'idle') useChatStore.getState().startEdit(cardId, last);
       else setDraft(cardId, last.text);
-    } else if (event.key === 'Escape' && editing) {
+    } else if (event.key === 'Escape' && !isModKey(event) && editing) {
       event.preventDefault();
       useChatStore.getState().endEdit(cardId);
       setAttachments([]);
-    } else if (event.key === 'Escape' && busy && caps.interrupt) {
+    } else if (busy && caps.interrupt && pressed(event.nativeEvent, 'stop-agent')) {
       event.preventDefault();
       void window.api.chat.interrupt(cardId).catch(report);
     }
@@ -676,7 +680,7 @@ export function ChatComposer({
           <button
             type="button"
             aria-label="Stop"
-            title="Stop (Esc)"
+            title={stopKey ? `Stop (${stopKey})` : 'Stop'}
             className="p-1.5 rounded-full bg-ink/[0.08] text-text-primary hover:bg-ink/[0.14] transition-colors duration-100"
             onClick={() => void window.api.chat.interrupt(cardId).catch(report)}
           >

@@ -3,10 +3,11 @@ import { getActivePtyId, activateTerminal } from '../../stores/terminalStore';
 import { getProjectConfig, runnerPlace } from '../../stores/projectDataStore';
 import { isActiveSandbox } from '../../types';
 import { terminalInstances } from './terminalRegistry';
-import { closeProjectTerminal, startRunner } from './terminalActions';
+import { closeProjectTerminal, startRunner, startShell } from './terminalActions';
 import { openShell } from '../navigation';
 import { refreshTerminalsGitStatus } from './terminalReact';
 import { getStackPositions } from './stackPositions';
+import { useShortcuts } from '../../hooks/useShortcuts';
 
 const isMac = navigator.platform.toLowerCase().includes('mac');
 const GIT_REFRESH_INTERVAL = 30000;
@@ -18,7 +19,7 @@ export type ViewKeyHandler = (e: KeyboardEvent) => boolean | void;
 export interface TerminalView {
   stack: string;
   shellPath: () => string | Promise<string>;
-  /** The terminal ⌘W, ⌘P and ⌘D act on, when it isn't the stack's active one. */
+  /** The terminal the shortcuts act on, when it isn't the stack's active one. */
   activeTerminal?: () => string | undefined;
   /** How ⌘1–9 bring a terminal forward, when it isn't by activating it. */
   select?: (ptyId: string) => void;
@@ -41,7 +42,7 @@ export function useTerminalView(view: TerminalView): void {
   }, []);
 }
 
-/** Keys a view binds for itself, by `KeyboardEvent.key` lowercased, all with ⌘ (Ctrl elsewhere). */
+/** Keys a view binds that the user cannot change, by `KeyboardEvent.key` lowercased, all with ⌘ (Ctrl elsewhere). */
 export function useViewKeys(keys: Record<string, ViewKeyHandler>): void {
   const ref = useRef(keys);
   ref.current = keys;
@@ -64,7 +65,7 @@ function runViewKey(key: string, e: KeyboardEvent): boolean {
 function toggleRunner(ptyId: string): void {
   const instance = terminalInstances.get(ptyId);
   if (!instance) return;
-  const runner = instance.panels.find((p) => p.kind === 'runner');
+  const runner = instance.panels.find((p) => p.kind === 'runner' && !p.shell);
   if (runner) {
     instance.activatePanel(runner.id);
     return;
@@ -73,44 +74,55 @@ function toggleRunner(ptyId: string): void {
   void startRunner(ptyId, undefined, isActiveSandbox(sandbox) ? sandbox : undefined);
 }
 
-function handleTerminalKey(view: TerminalView, key: string): boolean {
-  const active = view.activeTerminal ? view.activeTerminal() : getActivePtyId(view.stack);
-  switch (key) {
-    case 'i':
-      void Promise.resolve(view.shellPath()).then(openShell);
-      return true;
-    case 'w':
-      if (active) closeProjectTerminal(active);
-      return true;
-    case 'p':
-      if (active) toggleRunner(active);
-      return true;
-    case 'd':
-      if (active) terminalInstances.get(active)?.toggleDiffPanel();
-      return true;
-  }
-  const position = parseInt(key, 10);
-  if (position >= 1 && position <= 9) {
-    const target = getStackPositions()[position - 1];
-    if (target) (view.select ?? activateTerminal)(target);
-    return true;
-  }
-  return false;
+async function openShellBeside(ptyId: string): Promise<void> {
+  const instance = terminalInstances.get(ptyId);
+  if (!instance) return;
+  instance.setPanelFullWidth(false);
+  const panelId = await startShell(ptyId);
+  if (panelId && instance.activePanelId === panelId) instance.runnerChildren.get(panelId)?.focus();
 }
 
-/** The one keydown handler for terminal shortcuts, and the git status upkeep for what is on screen. */
+function onView(act: (view: TerminalView) => void): () => boolean {
+  return () => {
+    const view = currentView?.current;
+    if (view) act(view);
+    return view !== undefined;
+  };
+}
+
+function onActive(act: (ptyId: string) => void): () => boolean {
+  return onView((view) => {
+    const active = view.activeTerminal ? view.activeTerminal() : getActivePtyId(view.stack);
+    if (active) act(active);
+  });
+}
+
+function selectPosition(view: TerminalView, position: number): void {
+  const target = getStackPositions()[position - 1];
+  if (target) (view.select ?? activateTerminal)(target);
+}
+
+/** The terminal shortcuts, and the git status upkeep for what is on screen. */
 export function useTerminalShortcuts(): void {
+  useShortcuts({
+    'new-terminal': onView((view) => void Promise.resolve(view.shellPath()).then(openShell)),
+    shell: onActive((ptyId) => void openShellBeside(ptyId)),
+    diff: onActive((ptyId) => terminalInstances.get(ptyId)?.toggleDiffPanel()),
+    runner: onActive(toggleRunner),
+    'close-terminal': onActive(closeProjectTerminal),
+  });
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.repeat) return;
       if (!(isMac ? e.metaKey : e.ctrlKey)) return;
       const view = currentView?.current;
       if (!view) return;
       const key = e.key.toLowerCase();
-      if (runViewKey(key, e) || handleTerminalKey(view, key)) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
+      if (/^[1-9]$/.test(key)) {
+        if (!e.repeat) selectPosition(view, Number(key));
+      } else if (e.repeat || !runViewKey(key, e)) return;
+      e.preventDefault();
+      e.stopPropagation();
     };
     document.addEventListener('keydown', handler, true);
     return () => document.removeEventListener('keydown', handler, true);
