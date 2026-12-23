@@ -1,0 +1,81 @@
+namespace ouid.projects
+
+// Projects as the board lists them. Adding checks only that the folder exists: the rest of
+// `validateProjectFolder`, onboarding and remembered folders are still to come.
+
+pub struct State {}
+
+pub fn State.new() -> State {
+    State {}
+}
+
+pub fn invoke(st: ouid.State) -> Vec<str> {
+    ["get-projects", "add-project"]
+}
+
+pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
+    [ouid.route("GET", "projects", "projects")]
+}
+
+pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    if channel == "get-projects" {
+        return answer(project_list(st))
+    }
+    if channel == "add-project" {
+        return .Done { value: add(st, ouid.arg_str(args, 0) ?? "") }
+    }
+    .Failed { message: "No handler for $channel" }
+}
+
+pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    match project_list(st) {
+        .Ok(v) => ouid.data(v),
+        .Err(e) => ouid.http_error(500, e),
+    }
+}
+
+priv fn answer(move r: Result<std.json.Value, str>) -> ouid.Reply {
+    match move r {
+        .Ok(v) => .Done { value: v },
+        .Err(e) => .Failed { message: e },
+    }
+}
+
+/// Every project whose folder is still there, in the board's order.
+pub fn project_list(st: ouid.State) -> Result<std.json.Value, str> needs { ouid.Os } {
+    let rows = try { ouid.db.projects.all(st.db)? } catch { ouid.db.DbError { message, .. } => return .Err(message) }
+    let out: Vec<std.json.Value> = []
+    for row in rows {
+        if !(std.sys.Fs.exists(row.path) ?? false) {
+            continue
+        }
+        let o = std.json.object()
+        o.push("name", ouid.text(std.path.file_name_in(std.path.PathFlavor.Posix, row.path) ?? row.path))
+        o.push("path", ouid.text(row.path))
+        if row.icon_color is .Some(color) {
+            o.push("iconColor", ouid.text(color))
+        }
+        out.push(o.finish())
+    }
+    .Ok(ouid.list(move out))
+}
+
+priv fn add(st: ouid.State, path: str) -> std.json.Value needs { ouid.Os } {
+    let result = std.json.object()
+    if path.len() == 0 || !(std.sys.Fs.exists(path) ?? false) {
+        result.push("success", ouid.flag(false))
+        result.push("error", ouid.text("Folder does not exist"))
+        return result.finish()
+    }
+    let added = try {
+        ouid.db.projects.add(st.db, path, std.path.file_name_in(std.path.PathFlavor.Posix, path) ?? path)?
+        ""
+    } catch {
+        ouid.db.DbError { message, .. } => message,
+    }
+    result.push("success", ouid.flag(added.len() == 0))
+    if added.len() > 0 {
+        result.push("error", ouid.text(added))
+    }
+    result.finish()
+}
