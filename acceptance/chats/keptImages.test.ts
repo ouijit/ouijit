@@ -27,9 +27,9 @@ describe('images a reply shows', () => {
       return path.join(shots, name);
     };
 
-    const show = async (id: string, file: string) => {
+    const show = async (id: string, file: string, says = `$ echo '![shot](${file})'`) => {
       await chats.start(id, { label: id });
-      await ouid.call('chat:prompt', id, { text: `Show it.\n$ echo '![shot](${file})'\n#done` }, 'auto');
+      await ouid.call('chat:prompt', id, { text: `Show it.\n${says}\n#done` }, 'auto');
       const reply = await until(`${id}'s reply keeps its image`, async () =>
         (await ouid.call<Snapshot>('chat:snapshot', id)).nodes.find(
           (node) => node.kind === 'assistant_message' && node.images,
@@ -49,7 +49,12 @@ describe('images a reply shows', () => {
     expect(await kept('pty-one', '../first.png')).toBeNull();
 
     expect(await show('pty-two', shot('again.png', 'first'))).toBe(firstKept);
-    const otherKept = await show('pty-three', shot('other.png', 'other'));
+    const other = shot('other.png', 'other');
+    const otherKept = await show(
+      'pty-three',
+      other,
+      `$ printf '%s\\n\\n[ref]: %s\\n' '![shot][ref] and, as code, \`![code](${first})\`' '${other}'`,
+    );
     expect(otherKept).not.toBe(firstKept);
 
     // A copy kept within the last minute may belong to a reply not saved yet, so it is never discarded then.

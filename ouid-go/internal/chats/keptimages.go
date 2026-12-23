@@ -10,6 +10,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/parser"
+	gmtext "github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
+
 	"github.com/ouijit/ouijit/ouid-go/internal/files"
 	"github.com/ouijit/ouijit/ouid-go/internal/paths"
 )
@@ -114,31 +121,44 @@ func localImageFile(href string) string {
 	return ""
 }
 
-var (
-	codeFence  = regexp.MustCompile("(?ms)^ {0,3}(```|~~~).*?^ {0,3}(```|~~~)[^\n]*$")
-	codeSpan   = regexp.MustCompile("`[^`\n]+`")
-	imageLinks = []*regexp.Regexp{
-		// CommonMark ends a link destination at its first space, so an absolute path with one in it needs its own.
-		regexp.MustCompile(`!\[[^\]\n]*\]\((/[^()<>"\n]* [^()<>"\n]*?)(?: +"[^"\n]*")? *\)`),
-		regexp.MustCompile(`!\[[^\]\n]*\]\(\s*<([^>\n]+)>(?:\s+"[^"\n]*")?\s*\)`),
-		regexp.MustCompile(`!\[[^\]\n]*\]\(\s*([^\s()<>]+)(?:\s+"[^"\n]*")?\s*\)`),
-	}
-)
+// spacedLocalImage: CommonMark ends a link destination at its first space, so
+// an absolute path with one in it needs a parser of its own, as the window's has.
+type spacedLocalImage struct{}
 
-// localImagePaths is every absolute path a reply shows as an image, as written, outside code.
-func localImagePaths(markdown string) []string {
-	text := codeSpan.ReplaceAllString(codeFence.ReplaceAllString(markdown, ""), "")
+var spacedImage = regexp.MustCompile(`^!\[[^\]\n]*\]\((/[^()<>"\n]* [^()<>"\n]*?)(?: +"[^"\n]*")? *\)`)
+
+func (spacedLocalImage) Trigger() []byte { return []byte{'!'} }
+
+func (spacedLocalImage) Parse(_ ast.Node, block gmtext.Reader, _ parser.Context) ast.Node {
+	line, _ := block.PeekLine()
+	m := spacedImage.FindSubmatchIndex(line)
+	if m == nil {
+		return nil
+	}
+	link := ast.NewLink()
+	link.Destination = append([]byte(nil), line[m[2]:m[3]]...)
+	block.Advance(m[1])
+	return ast.NewImage(link)
+}
+
+var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM), goldmark.WithParserOptions(
+	parser.WithInlineParsers(util.Prioritized(spacedLocalImage{}, 100)),
+))
+
+// localImagePaths is every absolute path a reply shows as an image, as written.
+func localImagePaths(text string) []string {
+	source := []byte(text)
 	var found []string
 	seen := map[string]bool{}
-	for _, link := range imageLinks {
-		for _, match := range link.FindAllStringSubmatch(text, -1) {
-			href := match[1]
+	_ = ast.Walk(markdown.Parser().Parse(gmtext.NewReader(source)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if image, ok := n.(*ast.Image); ok && entering {
+			href := string(image.Destination)
 			if !seen[href] && localImageFile(href) != "" {
 				seen[href] = true
 				found = append(found, href)
 			}
 		}
-		text = link.ReplaceAllString(text, "")
-	}
+		return ast.WalkContinue, nil
+	})
 	return found
 }
