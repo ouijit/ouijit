@@ -126,7 +126,9 @@ describe('an opencode chat', () => {
   });
 
   test('started over the socket lists its models, takes a model and effort, and resumes its conversation after ouid restarts', async () => {
-    let { ouid, agent, project } = await opencodeServer();
+    const server = await opencodeServer();
+    const { agent, project } = server;
+    let { ouid } = server;
     const start = (id: string, model: string) =>
       ouid.call('chat:start', { id, agent: 'opencode', projectPath: project, cwd: project, taskId: null, model });
     await start('pty-refused', 'omega');
