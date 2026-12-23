@@ -7,7 +7,14 @@ import { openWindow } from '../harness/window';
 import { readChat, said, type ChatRead } from './read';
 
 interface Snapshot {
-  info: ChatRead['info'] & Record<string, unknown>;
+  info: ChatRead['info'] & {
+    agentSessionId: string;
+    label?: string;
+    models?: unknown[];
+    efforts?: unknown[];
+    commands?: unknown[];
+    mcp?: object;
+  };
   nodes: Array<{ kind: string; text?: string; status?: string }>;
 }
 
@@ -185,8 +192,9 @@ describe('a pi chat', () => {
 
   test('comes back on its pi session after the ouid restart waited for its turn', async () => {
     const pi = fakePi();
-    let { ouid, project } = await start(pi);
-    const chat = await openPi(ouid, project, 'msg-1');
+    const started = await start(pi);
+    let ouid = started.ouid;
+    const chat = await openPi(ouid, started.project, 'msg-1');
     await streaming(ouid, chat);
     const { agentSessionId } = (await snapshot(ouid, chat)).info;
     await ouid.call('ouid:restart');
