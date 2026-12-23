@@ -21,15 +21,6 @@ func init() {
 		return map[string]any{"success": true}, nil
 	})
 
-	ipc.Handle("sandbox:status", func(args ipc.Args) (any, error) {
-		project := args.String(0)
-		launcher := sandbox.Launcher(project)
-		custom := map[string]any{"providerId": "custom", "available": launcher != "", "detail": "Ready"}
-		if launcher == "" {
-			custom["detail"] = "Set a launcher first."
-		}
-		return []any{nonoStatus(), custom}, nil
-	})
 	ipc.Handle("sandbox:nono-profile", func(args ipc.Args) (any, error) { return sandbox.NonoProfile(args.String(0)), nil })
 	ipc.Handle("sandbox:set-nono-profile", func(args ipc.Args) (any, error) {
 		var file *string
@@ -40,27 +31,6 @@ func init() {
 		return sandbox.SetNonoProfile(args.String(0), *file)
 	})
 	ipc.Handle("sandbox:reset-nono-profile", func(args ipc.Args) (any, error) { return sandbox.SetNonoProfile(args.String(0), "") })
-	ipc.Handle("sandbox:custom-config", func(args ipc.Args) (any, error) {
-		out := map[string]any{}
-		if l := sandbox.Launcher(args.String(0)); l != "" {
-			out["command"] = l
-		}
-		return out, nil
-	})
-	ipc.Handle("sandbox:set-custom-config", func(args ipc.Args) (any, error) {
-		var config struct {
-			Command string `json:"command"`
-		}
-		_ = args.Bind(1, &config)
-		if err := sandbox.SetLauncher(args.String(0), config.Command); err != nil {
-			return map[string]any{"success": false, "error": err.Error()}, nil
-		}
-		return map[string]any{"success": true}, nil
-	})
-}
-
-func nonoStatus() map[string]any {
-	return map[string]any{"providerId": "nono", "available": false, "detail": "nono is not installed"}
 }
 
 func wrapRoute(r *api.Request) (any, error) {

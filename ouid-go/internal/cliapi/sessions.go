@@ -16,7 +16,6 @@ func init() {
 	api.Handle("DELETE", "terminals/:ptyId", closeTerminal, api.Mutating())
 	api.Handle("GET", "terminals/:ptyId/screen", readScreen, api.Sandboxed(api.OwnTerminal))
 	api.Handle("POST", "terminals/:ptyId/paste", paste, api.Mutating())
-	api.Handle("GET", "tasks/:number/sessions", taskSessionsRoute)
 	api.Handle("GET", "projects/current", func(r *api.Request) (any, error) {
 		s, err := callerContext(r)
 		if err != nil {
@@ -76,13 +75,6 @@ func visibleSessions(keep func(sessions.Session) bool) []map[string]any {
 	return out
 }
 
-// TaskSessions are the sessions open on a task, as `task get` lists them.
-func TaskSessions(project string, taskNumber int) []map[string]any {
-	return visibleSessions(func(s sessions.Session) bool {
-		return s.ProjectPath == project && s.TaskID != nil && *s.TaskID == taskNumber
-	})
-}
-
 func listTerminals(*api.Request) (any, error) {
 	return visibleSessions(func(sessions.Session) bool { return true }), nil
 }
@@ -94,18 +86,6 @@ func getTerminal(r *api.Request) (any, error) {
 		return nil, api.Errorf(404, "PTY %s not found or inactive", id)
 	}
 	return describeSession(s), nil
-}
-
-func taskSessionsRoute(r *api.Request) (any, error) {
-	project, err := r.Project()
-	if err != nil {
-		return nil, err
-	}
-	n, err := r.Int("number", "Task number")
-	if err != nil {
-		return nil, err
-	}
-	return TaskSessions(project, n), nil
 }
 
 func terminalOp(op map[string]any) (window.Response, error) {
