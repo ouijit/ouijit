@@ -1,0 +1,302 @@
+namespace ouid.linear
+
+// The transport to Linear's GraphQL API and the error kinds the panel renders, as
+// `src/linear/client.ts` and `queries.ts` have them. Each request is a `curl` child on the loop;
+// its whole command, key included, goes in on stdin as a config, so the key never shows in `ps`.
+
+pub const RELAYED: str = "relayed:"
+pub const TIMEOUT_MS: u64 = 30000
+priv const MAX_ATTEMPTS: u64 = 3
+priv const MAX_BACKOFF_MS: u64 = 30000
+
+pub const GROUP_LIMIT: i64 = 50
+pub const SEARCH_LIMIT: i64 = 30
+
+/// A failure as `LinearError` carries it: `kind` is a `LinearErrorKind`.
+pub struct Failure {
+    pub kind: str
+    pub message: str
+    pub retry_after_ms: Option<u64>
+}
+
+pub fn failure(kind: str, message: str) -> Failure {
+    Failure { kind: kind.clone(), message: message.clone(), retry_after_ms: .None }
+}
+
+pub struct Response {
+    pub status: u64
+    pub headers: Vec<(str, str)>
+    pub body: str
+}
+
+pub fn api_url() -> str needs { ouid.Os } {
+    let given = std.sys.Env.var("OUIJIT_LINEAR_API_URL") ?? ""
+    if given.len() > 0 { given } else { "https://api.linear.app/graphql" }
+}
+
+pub fn request_body(document: str, variables: std.json.Value) -> str {
+    let o = std.json.object()
+    o.push("query", ouid.text(document))
+    o.push("variables", variables)
+    o.finish().encode()
+}
+
+priv fn config_quote(s: str) -> str {
+    let out: Vec<u8> = [34]
+    for c in std.bytes.of_str(s) {
+        if c == 92 || c == 34 { out.push(92); out.push(c) }
+        else if c == 10 { out.push(92); out.push(110) }
+        else if c == 13 { out.push(92); out.push(114) }
+        else if c == 9 { out.push(92); out.push(116) }
+        else { out.push(c) }
+    }
+    out.push(34)
+    std.text.from_utf8_lossy(out)
+}
+
+/// curl's `--config -`: the header block lands on stdout ahead of the body, and the status after it.
+pub fn curl_config(url: str, key: str, body: str) -> str {
+    let lines: Vec<str> = [
+        "url = ${config_quote(url)}",
+        "request = \"POST\"",
+        "header = ${config_quote("Authorization: $key")}",
+        "header = \"Content-Type: application/json\"",
+        "data-binary = ${config_quote(body)}",
+        "max-time = ${TIMEOUT_MS / 1000}",
+        "dump-header = \"-\"",
+        "silent",
+        "write-out = \"\\n%{http_code}\"",
+    ]
+    let out = std.text.join(lines, "\n")
+    out.push("\n")
+    out
+}
+
+pub fn parse_curl_output(out: str) -> Option<Response> {
+    let at = out.rfind("\n") ?? return .None
+    let status = std.num.parse_u64(out[at + 1..].trim()) ?? 0
+    if status == 0 { return .None }
+    let rest: str = out[..at].clone()
+    let headers: Vec<(str, str)> = []
+    while rest.starts_with("HTTP/") {
+        let end = rest.find("\r\n\r\n") ?? return .Some(Response { status, headers, body: "" })
+        let block: str = rest[..end].clone()
+        rest = rest[end + 4..].clone()
+        headers = []
+        for line in block.split("\r\n") {
+            let colon = line.find(":") ?? continue
+            headers.push((line[..colon].trim().lower(), line[colon + 1..].trim().clone()))
+        }
+    }
+    .Some(Response { status, headers, body: rest })
+}
+
+pub fn header_of(r: Response, name: str) -> Option<str> {
+    for h in r.headers {
+        let (k, v) = h
+        if k == name.lower() { return .Some(v.clone()) }
+    }
+    .None
+}
+
+pub fn headers_json(headers: Vec<(str, str)>) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for h in headers {
+        let (k, v) = h
+        out.push(ouid.list([ouid.text(k), ouid.text(v)]))
+    }
+    ouid.list(move out)
+}
+
+pub fn relay_answer_json(r: Response) -> std.json.Value {
+    let o = std.json.object()
+    o.push("status", ouid.number(r.status))
+    o.push("headers", headers_json(r.headers))
+    o.push("body", ouid.text(r.body))
+    o.finish()
+}
+
+pub fn response_of_relay(answer: std.json.Value) -> Response {
+    let headers: Vec<(str, str)> = []
+    let raw = ouid.field(answer, "headers")
+    for i in 0..raw.len() {
+        let pair = ouid.arg(raw, i)
+        headers.push(((ouid.arg_str(pair, 0) ?? "").lower(), ouid.arg_str(pair, 1) ?? ""))
+    }
+    Response { status: ouid.field_u64(answer, "status") ?? 0, headers, body: ouid.field_str(answer, "body") ?? "" }
+}
+
+/// What a relayed request answers where the machine reached from keeps no key.
+pub fn no_key_answer(host: str) -> Response {
+    let message = "No Linear API key on $host. Add one in App Settings."
+    let e = std.json.object()
+    e.push("message", ouid.text(message))
+    e.push("extensions", ouid.object1("type", ouid.text("authentication error")))
+    Response {
+        status: 401,
+        headers: [("content-type", "application/json")],
+        body: ouid.object1("errors", ouid.list([e.finish()])).encode(),
+    }
+}
+
+pub fn network_failure() -> Failure {
+    failure("network", "Can't reach Linear. Check your connection.")
+}
+
+pub fn outcome_of(r: Response, now_ms: u64) -> Result<std.json.Value, Failure> {
+    let body = std.json.Value.parse(r.body) ?? std.json.Value.Null
+    let data = ouid.field(body, "data")
+    let errors = ouid.field(body, "errors")
+    if r.status >= 200 && r.status < 300 && data.is_object() && errors.len() == 0 {
+        return .Ok(data)
+    }
+    .Err(classify(r, errors, now_ms))
+}
+
+/// Exceeding a budget is HTTP 400 with a `RATELIMITED` code rather than a 429, so the code is
+/// looked for before the type the SDK would map; the rest follows `parseLinearError`.
+priv fn classify(r: Response, errors: std.json.Value, now_ms: u64) -> Failure {
+    let first = ouid.arg(errors, 0)
+    let ext = ouid.field(first, "extensions")
+    let message = ouid.field_str(ext, "userPresentableMessage") ?? ouid.field_str(first, "message") ?? "Linear answered ${r.status}."
+    for i in 0..errors.len() {
+        if is_rate_limit(ouid.arg(errors, i)) {
+            return Failure { kind: "rate-limited", message, retry_after_ms: reset_delay(r, now_ms) }
+        }
+    }
+    let kind = if errors.len() > 0 { sdk_type(ouid.field_str(ext, "type") ?? "") } else { status_type(r.status) }
+    if kind == "ratelimited" || kind == "usage limit exceeded" {
+        return Failure { kind: "rate-limited", message, retry_after_ms: reset_delay(r, now_ms) }
+    }
+    if kind == "authentication error" || kind == "forbidden" {
+        return failure("unauthorized", "Linear didn't accept the API key.")
+    }
+    if kind == "network error" || kind == "internal error" {
+        return failure("network", "Linear isn't responding. Try again in a moment.")
+    }
+    failure("unknown", message)
+}
+
+priv fn sdk_types() -> Vec<str> {
+    [
+        "feature not accessible", "invalid input", "ratelimited", "network error", "authentication error", "forbidden",
+        "bootstrap error", "unknown", "internal error", "other", "user error", "graphql error", "lock timeout", "usage limit exceeded",
+    ]
+}
+
+priv fn sdk_type(t: str) -> str {
+    if sdk_types().contains(t) { t.clone() } else { "unknown" }
+}
+
+priv fn status_type(status: u64) -> str {
+    if status == 403 { return "forbidden" }
+    if status == 429 { return "ratelimited" }
+    if status >= 400 && status < 500 { return "authentication error" }
+    if status == 500 { return "internal error" }
+    if status >= 500 && status < 600 { return "network error" }
+    "unknown"
+}
+
+priv fn letters_upper(s: str) -> str {
+    let out: Vec<u8> = []
+    for c in std.bytes.of_str(s) {
+        if c >= 97 && c <= 122 { out.push(c - 32) }
+        else if c >= 65 && c <= 90 { out.push(c) }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn is_rate_limit(error: std.json.Value) -> bool {
+    let ext = ouid.field(error, "extensions")
+    let marks: Vec<Option<str>> = [ouid.field_str(ext, "code"), ouid.field_str(ext, "type"), ouid.field_str(error, "message")]
+    for m in marks {
+        if m is .Some(text) && letters_upper(text) == "RATELIMITED" { return true }
+    }
+    false
+}
+
+/// Both reset headers are UTC epoch milliseconds; the later one is the one to wait for.
+priv fn reset_delay(r: Response, now_ms: u64) -> Option<u64> {
+    let latest: u64 = 0
+    for name in ["x-ratelimit-requests-reset", "x-ratelimit-complexity-reset"] {
+        let at = std.num.parse_u64((header_of(r, name) ?? "").trim()) ?? 0
+        if at > latest { latest = at }
+    }
+    if latest == 0 { return .None }
+    .Some(if latest > now_ms { latest - now_ms } else { 0 })
+}
+
+/// How long to wait before sending again, or `.None` to give up. A lost answer to a document that
+/// must not be sent twice is not retried: it may have been applied.
+pub fn retry_wait(f: Failure, attempt: u64, idempotent: bool) -> Option<u64> {
+    if attempt >= MAX_ATTEMPTS { return .None }
+    if f.kind == "network" {
+        if !idempotent { return .None }
+        let backoff = (1 << attempt) * 500
+        return .Some(if backoff < MAX_BACKOFF_MS { backoff } else { MAX_BACKOFF_MS })
+    }
+    if f.kind != "rate-limited" { return .None }
+    match f.retry_after_ms {
+        .Some(ms) => if ms <= MAX_BACKOFF_MS { .Some(ms) } else { .None },
+        .None => .None,
+    }
+}
+
+// ── Documents ───────────────────────────────────────────────────────────
+
+priv const USER_FIELDS: str = "id name displayName avatarUrl"
+priv const STATE_FIELDS: str = "id name type color"
+
+pub fn issue_fields() -> str {
+    "\n  id\n  identifier\n  title\n  url\n  createdAt\n  updatedAt\n  priority\n  priorityLabel\n  estimate\n  branchName\n  state { $STATE_FIELDS }\n  team { id key name }\n  assignee { $USER_FIELDS }\n  creator { $USER_FIELDS }\n  cycle { id number name }\n"
+}
+
+pub fn viewer_query() -> str {
+    "\nquery {\n  viewer { $USER_FIELDS }\n  organization { id name }\n}"
+}
+
+pub fn scope_options_query() -> str {
+    "\nquery {\n  teams(first: 100) {\n    nodes { id key name triageEnabled }\n  }\n  issueLabels(first: 250, filter: { parent: { name: { eq: \"repo\" } } }) {\n    nodes { id name }\n  }\n}"
+}
+
+priv fn group_filter(group: str) -> str {
+    if group == "triage" { return "{ state: { type: { eq: \"triage\" } } }" }
+    if group == "started" { return "{ assignee: { isMe: { eq: true } } }, { state: { type: { eq: \"started\" } } }" }
+    if group == "assigned" { return "{ assignee: { isMe: { eq: true } } }, { state: { type: { in: [\"backlog\", \"unstarted\"] } } }" }
+    if group == "cycle" { return "{ cycle: { isActive: { eq: true } } }, { state: { type: { in: [\"backlog\", \"unstarted\", \"started\"] } } }" }
+    "{ state: { type: { in: [\"backlog\", \"unstarted\", \"started\"] } } }"
+}
+
+pub const GROUPS: [str; 5] = ["triage", "started", "assigned", "cycle", "incomplete"]
+
+priv fn group_connection(group: str, after: str) -> str {
+    "issues(\n    first: $$first\n    $after\n    sort: [{ updatedAt: { order: Descending } }]\n    filter: { and: [$$scope, ${group_filter(group)}] }\n  ) { nodes { ${issue_fields()} } pageInfo { hasNextPage endCursor } }"
+}
+
+pub fn issue_groups_query() -> str {
+    "\nquery($$scope: IssueFilter!, $$first: Int!) {\n  triage: ${group_connection("triage", "")}\n  started: ${group_connection("started", "")}\n  assigned: ${group_connection("assigned", "")}\n  cycle: ${group_connection("cycle", "")}\n}"
+}
+
+pub fn issue_group_query(group: str) -> str {
+    "\nquery($$scope: IssueFilter!, $$first: Int!, $$after: String) {\n  issues: ${group_connection(group, "after: $$after")}\n}"
+}
+
+pub fn issue_search_query() -> str {
+    "\nquery($$term: String!, $$scope: IssueFilter!, $$first: Int!) {\n  searchIssues(term: $$term, filter: $$scope, first: $$first) { nodes { ${issue_fields()} } }\n}"
+}
+
+pub fn issue_detail_query() -> str {
+    "\nquery($$id: String!) {\n  viewer { $USER_FIELDS }\n  issue(id: $$id) {\n    ${issue_fields()}\n    description\n    labels(first: 20) { nodes { id name color } }\n    comments(first: 60) {\n      nodes { id body createdAt url user { $USER_FIELDS } }\n    }\n    team {\n      id\n      key\n      name\n      states(first: 50) { nodes { $STATE_FIELDS position } }\n    }\n  }\n}"
+}
+
+pub fn issue_ref_query() -> str {
+    "\nquery($$id: String!) {\n  issue(id: $$id) { id identifier title description url branchName }\n}"
+}
+
+pub fn create_comment_mutation() -> str {
+    "\nmutation($$issueId: String!, $$body: String!) {\n  commentCreate(input: { issueId: $$issueId, body: $$body }) {\n    success\n  }\n}"
+}
+
+pub fn set_state_mutation() -> str {
+    "\nmutation($$id: String!, $$stateId: String!) {\n  issueUpdate(id: $$id, input: { stateId: $$stateId }) {\n    success\n  }\n}"
+}

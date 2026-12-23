@@ -37,11 +37,28 @@ and `State.respond` hands a response with no client (`fd < 0`, a forwarded
 `ouid:api` request) to `ouid.machines.answer_api`. With no machine tracked,
 each returns at once.
 
-Left to other slices: terminals give `SSH_AUTH_SOCK=<ouid dir>/agent.sock`
-(`ouid.machines.agent_socket_path`) to their shells; the remote's
-`linear:relay`, and `task:status`, `chat:news` and `orchestration:*` from a
-machine, which follows, Linear and the Overview turn into news here, are
-dropped until those slices take them.
+A terminal's `SSH_AUTH_SOCK` is `<ouid dir>/agent.sock` once any connection
+has brought an agent (`terminals_env.blood` asks
+`ouid.machines.session_agent_socket`). `task:status`, `chat:news` and
+`orchestration:*` from a machine, which follows and the Overview turn into
+news here, are dropped until those slices expose a function to hand them to.
+
+## Linear
+
+`linear.blood` and `linear_*.blood`. Requests to Linear are `curl` children
+on the loop, the whole request (key included) handed over on stdin as a
+`--config`, so the key is in no argv. The key is read as `ouid.cjs` reads it
+on a Mac: the Keychain item `Ouijit` / `linear:credential[:<project>]@<first
+8 hex of sha256(userData)>`, through Security.framework with interaction
+turned off, so it never prompts; then `LINEAR_API_KEY`; then, without
+`--local` and while a socket client is connected, the relay. The
+Security/CoreFoundation externs sit on `ouid.Posix` (see Gaps). A remote's
+`linear:relay` push is sent here with this machine's key and answered with
+`linear:relay-answer`; with no key here it answers the same 401 as today's.
+Only MM1 (`linear:connection` on the remote) judges any of it; the rest
+(scope, issues, search, comment, move, drafts, links, task from issue, the
+six `/api/linear/issues…` routes, legacy-key handover) follows `service.ts`
+and is unit-tested in `linear_tests.blood` without network or Keychain.
 
 ## Gaps
 
@@ -64,6 +81,7 @@ Language or library gaps that block tests, each with its workaround or the wall.
 | A closure cannot be kept, so a request to the window cannot carry its continuation | Window round trips (`cli:*-op`), approved asks | `window_bridge.blood`'s `Then` enum names each continuation; another slice uses `Then.Slice { owner, key }`, which fires its `timer(owner, key)` and hands over the answer with `ouid.window.take_answer` |
 | A `match` on a temporary with a nested enum pattern (`.Ok(.Some(n))`) binds a view, so `.Err(e) => return e` is refused (`view_escapes`) | Nothing | Flatten the result type or bind it first |
 | No Unicode normalization (NFKD) in std | An automation named with accented letters (`Café` → `cafe`) gets the same id as today's | Its letters outside ASCII become `-`, so `Café` is `caf`; no test names one. A port of the NFKD decomposition tables would close it |
+| Only a program root (`main`, a `test`) may `provide` an `extern service`, and the `Os` bundle is spelled out in every test's `provide` | A slice binding its own C calls (the Keychain, for the Linear key) without touching every test file | The Security/CoreFoundation externs are added to `ouid.Posix`, which `Os` and every test already provide; their wrappers live in `linear_keychain.blood` |
 | No network-interface listing (`getifaddrs`) in std | An automation URL on the tailnet (`--listen tailnet`) | Only `127.0.0.1` listens; a tailnet address reads `no-tailnet`. Two externs (`getifaddrs`, `freeifaddrs`) and walking the C list would close it |
 
 ## Measurements
