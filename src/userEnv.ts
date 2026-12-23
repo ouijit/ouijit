@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
+import { OTHER_APP_FOLDER } from './appIdentity';
 import { getLogger } from './logger';
 import { protectedLast } from './protectedPaths';
 
@@ -36,6 +37,20 @@ const MARK = '__OUIJIT_ENV__';
 // `env -0`, so a value with a newline in it is one value.
 const PRINT_ENV = `printf '${MARK}'; /usr/bin/env -0; printf '${MARK}'`;
 const TIMEOUT_MS = 10_000;
+
+/**
+ * Launched from a terminal of the other app (Ouijit, or Ouijit Nightly), this
+ * one inherits a PATH that starts with that app's agent wrappers. Each app's
+ * wrapper skips only its own dir, so between them the two would exec each other
+ * without end.
+ */
+function withoutOtherWrappers(pathValue: string | undefined): string | undefined {
+  const other = path.join(os.homedir(), '.config', OTHER_APP_FOLDER, 'bin');
+  return pathValue
+    ?.split(path.delimiter)
+    .filter((dir) => path.resolve(dir) !== other)
+    .join(path.delimiter);
+}
 
 /** What the app was launched with, before any shell was read into it. */
 const launchEnv: Record<string, string | undefined> = { ...process.env };
@@ -140,12 +155,12 @@ export function sandboxedEnv(): Record<string, string | undefined> {
   return { ...launchEnv, PATH: process.env.PATH };
 }
 
-const LOGIN_OPTIONS = { encoding: 'utf8' as const, timeout: TIMEOUT_MS, env: { ...launchEnv, ...QUIET } };
+const loginOptions = () => ({ encoding: 'utf8' as const, timeout: TIMEOUT_MS, env: { ...launchEnv, ...QUIET } });
 
 async function readLoginPath(): Promise<string | undefined> {
   const [shell, args] = loginPathCommand();
   try {
-    return parseLoginPath((await execFileAsync(shell, args, LOGIN_OPTIONS)).stdout);
+    return parseLoginPath((await execFileAsync(shell, args, loginOptions())).stdout);
   } catch (error) {
     envLog.warn('login PATH not read', { shell, error: String(error) });
     return undefined;
@@ -163,6 +178,7 @@ function keepsLaunchEnv(): boolean {
  * long as the user's interactive shell takes to start, a second or more.
  */
 export function loadUserEnv(): Promise<void> {
+  process.env.PATH = launchEnv.PATH = withoutOtherWrappers(process.env.PATH);
   if (keepsLaunchEnv()) return Promise.resolve();
   const [shell, args] = shellCommand();
   readAt = Date.now();

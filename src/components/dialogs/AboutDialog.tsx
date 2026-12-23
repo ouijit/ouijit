@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { DialogOverlay } from './DialogOverlay';
 import { Icon } from '../terminal/Icon';
+import { NightlyBadge } from '../NightlyBadge';
 import { OuijitLogotype } from '../OuijitLogotype';
+import { PRODUCT_NAME } from '../../appIdentity';
 import { WEBSITE_URL, DOCS_URL, REPO_URL } from '../../constants/links';
 
 interface AboutDialogProps {
@@ -36,8 +38,9 @@ export function AboutDialog({ version, onClose }: AboutDialogProps) {
   return (
     <DialogOverlay visible={visible} onDismiss={dismiss} maxWidth={340}>
       <div className="flex flex-col items-center text-center">
-        <OuijitLogotype className="w-[150px] h-auto" />
-        <p className="mt-3 text-xs text-text-tertiary">Version {version}</p>
+        <OuijitLogotype className="w-[150px] h-auto" ariaLabel={PRODUCT_NAME} />
+        <NightlyBadge className="mt-3" />
+        <p className="mt-3 text-xs text-text-tertiary select-text">Version {version}</p>
         <div className="flex flex-wrap justify-center gap-2 mt-5">
           <LinkPill icon="globe-simple" label="Website" url={WEBSITE_URL} />
           <LinkPill icon="file-text" label="Docs" url={DOCS_URL} />

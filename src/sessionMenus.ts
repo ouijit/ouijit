@@ -7,6 +7,7 @@
 import { app, Menu, nativeImage, Tray, type MenuItemConstructorOptions } from 'electron';
 import { TRAY_TEMPLATE, TRAY_TEMPLATE_2X } from './trayIcon';
 import type { MachineSessions } from './types';
+import { PRODUCT_NAME } from './appIdentity';
 
 export const MENU_BAR_KEY = 'menuBar:show';
 export const QUIT_SHEET_KEY = 'quitSheet:hide';
@@ -138,7 +139,7 @@ export function startSessionMenus(options: SessionMenuOptions): { latest(): Mach
         image.addRepresentation({ scaleFactor: 2, dataURL: TRAY_TEMPLATE_2X });
         image.setTemplateImage(true);
         tray = new Tray(image);
-        tray.setToolTip('Ouijit');
+        tray.setToolTip(PRODUCT_NAME);
       }
       tray.setContextMenu(trayMenu(keepAwake === '1'));
     } else if (tray) {

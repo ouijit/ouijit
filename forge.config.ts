@@ -9,6 +9,7 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { PublisherGitHub } from '@electron-forge/publisher-github';
 import path from 'path';
 import fs from 'fs';
+import { nightly } from './buildIdentity.mts';
 import { resolveSigningIdentity, notarizeAllowingUnstapled, notarizeDMGs } from './forge.dmg';
 import {
   buildOuidPayload,
@@ -26,10 +27,18 @@ const dmgSigningIdentity = resolveSigningIdentity();
 const updateCheck = process.env.OUIJIT_UPDATE_CHECK === '1';
 const testHome = process.env.OUIJIT_TEST_BUILD_HOME || updateCheck;
 const UPDATE_CHECK_ROOT = '/private/tmp/ouijit-update-check';
-const appName = testHome ? 'ouijit-test' : 'ouijit';
-const appBundleId = testHome ? 'com.electron.ouijit.test' : 'com.electron.ouijit';
+
+// What the package and its installers are called. The names the app itself goes
+// by are in src/appIdentity.ts; the nightly ones here have to match those.
+const REPO = { owner: 'ouijit', name: 'ouijit' };
+const slug = nightly ? 'ouijit-nightly' : 'ouijit';
+const appName = nightly ? 'Ouijit Nightly' : testHome ? 'ouijit-test' : 'ouijit';
+const appBundleId = nightly ? 'com.ouijit.nightly' : testHome ? 'com.electron.ouijit.test' : 'com.electron.ouijit';
 // The holder in Ouijit Server.app is signed with this identifier too, so macOS takes it for the same app.
-const ouidBundleId = testHome ? 'com.ouijit.ouid.test' : 'com.ouijit.ouid';
+const ouidBundleId = nightly ? 'com.ouijit.nightly.ouid' : testHome ? 'com.ouijit.ouid.test' : 'com.ouijit.ouid';
+const bundleName = !nightly && process.platform === 'darwin' && (!testHome || updateCheck) ? 'Ouijit' : appName;
+const tagPrefix = nightly ? 'nightly-' : 'v';
+const icons = nightly ? './src/assets/icons-nightly' : './src/assets/icons';
 
 // Copy a directory tree. Does NOT preserve unix permissions (fs.copyFileSync doesn't),
 // so anything that needs +x must be chmod'd explicitly after copying.
@@ -51,7 +60,7 @@ const config: ForgeConfig = {
   packagerConfig: {
     // The bundle and what macOS shows. The runtime name stays the package's, since userData and Electron's
     // safeStorage Keychain item are named after it.
-    name: process.platform === 'darwin' && (!testHome || updateCheck) ? 'Ouijit' : appName,
+    name: bundleName,
     // The executable takes this name too, and on macOS it has to stay the bundle's. Where the running app's
     // executable is named as its bundle, Squirrel.Mac's ShipIt installs an update at <update's executable>.app
     // and relaunches through the ShipIt at the old path, which is then gone; the same name keeps the path.
@@ -61,7 +70,8 @@ const config: ForgeConfig = {
     asar: false,
     // The Vite plugin's own filter keeps every path starting with `/.vite`, which takes `.vite-e2e` along.
     ignore: (file: string) => !!file && file !== '/.vite' && !file.startsWith('/.vite/'),
-    icon: './src/assets/icons/icon',
+    icon: `${icons}/icon`,
+    ...(nightly && process.platform !== 'darwin' && { executableName: slug }),
     extendInfo: {
       NSMicrophoneUsageDescription: 'Allows programs run in Ouijit terminals to use the microphone.',
       NSCameraUsageDescription: 'Allows programs run in Ouijit terminals to use the camera.',
@@ -128,15 +138,19 @@ const config: ForgeConfig = {
           bundleId: ouidBundleId,
           staging: staging ?? undefined,
         });
-        if (testHome) {
+        if (nightly || testHome) {
           const manifest = path.join(buildPath, 'package.json');
           const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-          fs.writeFileSync(manifest, JSON.stringify({ ...pkg, name: appName, productName: appName }, null, 2));
+          const names = nightly
+            ? // desktopName names the window's desktop entry, which maker-deb installs as <package>.desktop.
+              { name: slug, productName: appName, desktopName: `${slug}.desktop` }
+            : { name: appName, productName: appName };
+          fs.writeFileSync(manifest, JSON.stringify({ ...pkg, ...names }, null, 2));
         }
 
         // 5. Copy app icon for Linux
         if (platform === 'linux') {
-          const iconSrc = path.join(__dirname, 'src', 'assets', 'icons', 'icon.png');
+          const iconSrc = path.join(__dirname, icons, 'icon.png');
           if (fs.existsSync(iconSrc)) {
             const iconDest = path.join(buildPath, 'icon.png');
             fs.copyFileSync(iconSrc, iconDest);
@@ -157,18 +171,11 @@ const config: ForgeConfig = {
           const dir = path.dirname(artifact);
           const ext = path.extname(artifact);
           const base = path.basename(artifact, ext);
-          // maker-dmg can't see targetArch in its static config, so each DMG is
-          // emitted with the same version-stamped name and would collide on the
-          // shared release. Rename here (result.arch is available) to a stable,
-          // arch-distinct, version-less name matching the ZIP convention.
-          // maker-deb stamps the version between underscores (ouijit_1.0.6_amd64), out of the pattern's reach.
-          const stripped =
-            ext === '.dmg' || (ext === '.zip' && result.platform === 'darwin')
-              ? `ouijit-darwin-${result.arch}`
-              : ext === '.deb'
-                ? `ouijit-linux-${result.arch}`
-                : // Match patterns like "ouijit-1.0.6-darwin-arm64" or "ouijit-darwin-arm64-1.0.6"
-                  base.replace(/-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+$)?/, '');
+          // Each maker stamps the version, and spells the name, its own way;
+          // maker-dmg leaves the arch out, so both DMGs would collide on the release.
+          const stripped = ['.dmg', '.deb', '.zip'].includes(ext)
+            ? `${slug}-${result.platform}-${result.arch}`
+            : base.replace(/-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+$)?/, '');
           if (stripped === base) return artifact;
           const newPath = path.join(dir, stripped + ext);
           fs.renameSync(artifact, newPath);
@@ -190,7 +197,7 @@ const config: ForgeConfig = {
         return;
       }
 
-      const appPath = path.join(options.outputPaths[0], 'Ouijit.app');
+      const appPath = path.join(options.outputPaths[0], `${bundleName}.app`);
 
       if (!fs.existsSync(appPath)) {
         console.log('App not found for notarization:', appPath);
@@ -203,17 +210,19 @@ const config: ForgeConfig = {
     },
   },
   makers: [
-    new MakerSquirrel({}),
+    new MakerSquirrel(nightly ? { name: 'OuijitNightly', title: appName, setupIcon: `${icons}/icon.ico` } : {}),
     // macOS ZIP is required for Squirrel.Mac auto-updates; the DMG below is the first-install download.
     new MakerZIP({}, ['darwin', 'linux']),
-    new MakerDeb({}),
+    new MakerDeb(
+      nightly ? { options: { name: slug, productName: appName, bin: slug, icon: `${icons}/icon.png` } } : {},
+    ),
     new MakerDMG(
       {
         // Mounted volume title only. Leave `name` unset so the DMG filename is
         // renamed to a stable, arch-distinct name in the postMake hook below
         // (where targetArch is available, unlike here in the static config).
-        title: 'Ouijit',
-        icon: './src/assets/icons/icon.icns',
+        title: nightly ? appName : 'Ouijit',
+        icon: `${icons}/icon.icns`,
         background: './src/assets/dmg/background.png',
         format: 'ULFO',
         iconSize: 144,
@@ -233,11 +242,10 @@ const config: ForgeConfig = {
   ],
   publishers: [
     new PublisherGitHub({
-      repository: {
-        owner: 'ouijit',
-        name: 'ouijit',
-      },
+      repository: REPO,
       draft: true,
+      prerelease: nightly,
+      tagPrefix,
       generateReleaseNotes: true,
     }),
   ],

@@ -14,6 +14,8 @@ Download the latest release:
 - [macOS (Intel)](https://github.com/ouijit/ouijit/releases/latest/download/ouijit-darwin-x64.dmg)
 - [Linux (x64)](https://github.com/ouijit/ouijit/releases/latest/download/ouijit-linux-x64.zip)
 
+[Ouijit Nightly](https://ouijit.com/nightly/) is a separate, less tested app built from main. It installs beside Ouijit and keeps its own data.
+
 Free and open source under AGPL-3.0. No account, no sign-in, no telemetry. Everything is stored locally in SQLite.
 
 [Website](https://ouijit.com/) · [Docs](https://ouijit.com/docs/) · [FAQ](https://ouijit.com/faq/) · [All releases](https://github.com/ouijit/ouijit/releases)

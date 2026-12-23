@@ -19,6 +19,7 @@ import { macKeychain } from '../linear/keychain';
 import { linuxSecretService } from '../linear/secretService';
 import { watchSandboxMarker } from '../sandbox/nono/binary';
 import { cloneAsAnotherMachine } from '../repoCloner';
+import { APP_SLUG, PRODUCT_NAME, REMOTE_FOLDER } from '../appIdentity';
 
 const here = __dirname;
 const local = process.argv.includes('--local');
@@ -29,13 +30,13 @@ if (!local) {
 const args = parseOuidArgs(process.argv);
 const options = {
   ...args,
-  userData: args.userData || path.join(os.homedir(), '.ouijit', 'data'),
+  userData: args.userData || path.join(os.homedir(), REMOTE_FOLDER, 'data'),
   resourcesRoot:
     args.resourcesRoot ??
     [here, path.join(here, '..', 'resources')].find((dir) => fs.existsSync(path.join(dir, 'bin', 'ouijit-holder'))),
 };
 
-const keychain = macKeychain('Ouijit') ?? (local ? linuxSecretService('Ouijit') : null);
+const keychain = macKeychain(PRODUCT_NAME) ?? (local ? linuxSecretService(PRODUCT_NAME) : null);
 if (keychain) storeCredentialsIn(keychainStore(keychain, options.userData));
 else if (local) {
   storeCredentialsIn(keptByAppStore);
@@ -82,7 +83,7 @@ function startDetached(): void {
           '--setenv=HOME',
           '-p',
           'KillMode=process',
-          `--unit=ouijit-ouid-${process.pid}`,
+          `--unit=${APP_SLUG}-ouid-${process.pid}`,
           ...command,
         ],
         { stdio: 'ignore', timeout: 10_000 },

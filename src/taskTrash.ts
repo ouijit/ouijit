@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { APP_SLUG } from './appIdentity';
 import { trashItem } from './platform';
 import {
   clearDiffFolds,
@@ -35,7 +36,7 @@ export const TRASH_RETENTION_DAYS = 30;
  * branch is deleted by hand.
  */
 function trashRef(taskNumber: number): string {
-  return `refs/ouijit/trash/T-${taskNumber}`;
+  return `refs/${APP_SLUG}/trash/T-${taskNumber}`;
 }
 
 async function gitOk(args: string[], dir: string): Promise<string | null> {

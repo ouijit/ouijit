@@ -7,6 +7,7 @@
  */
 
 import { build } from 'esbuild';
+import { identityDefines } from '../buildIdentity.mts';
 
 await build({
   entryPoints: ['src/cli/index.ts'],
@@ -15,6 +16,7 @@ await build({
   platform: 'node',
   format: 'cjs',
   target: 'node18',
+  define: identityDefines,
   banner: { js: '#!/usr/bin/env node' },
   logLevel: 'warning',
 });

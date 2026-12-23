@@ -5,6 +5,8 @@
  * nothing it names may run, approve or change anything.
  */
 
+import { LINK_SCHEME } from '../appIdentity';
+
 /** A file in a diff, and optionally one line of it, by its path in the worktree. */
 export interface DiffSpot {
   path: string;
@@ -20,7 +22,9 @@ export type LinkTarget =
   | { kind: 'issue'; project: string; id: string };
 
 /** A link in running text: ends before trailing punctuation, so a link at the end of a sentence keeps its period out. */
-export const LINK_PATTERN = /ouijit:\/\/[^\s"'<>`]*[^\s"'<>`.,;:!?)\]}]/;
+export const LINK_PATTERN = new RegExp(`${LINK_SCHEME}//[^\\s"'<>\`]*[^\\s"'<>\`.,;:!?)\\]}]`);
+
+const LINK_PARTS = new RegExp(`^${LINK_SCHEME}//([^/?#]+)/?([^?#]*)$`);
 
 const segment = encodeURIComponent;
 
@@ -29,7 +33,7 @@ function diffPart({ path, line }: DiffSpot): string {
 }
 
 export function buildLink(target: LinkTarget): string {
-  const base = `ouijit://${segment(target.project)}`;
+  const base = `${LINK_SCHEME}//${segment(target.project)}`;
   switch (target.kind) {
     case 'project':
       return base;
@@ -66,7 +70,7 @@ function parseDiff(parts: string[]): DiffSpot | null {
 
 /** The target a link names, or null for anything that is not a well-formed Ouijit link. */
 export function parseLink(uri: string): LinkTarget | null {
-  const match = /^ouijit:\/\/([^/?#]+)\/?([^?#]*)$/.exec(uri.trim());
+  const match = LINK_PARTS.exec(uri.trim());
   if (!match) return null;
   const project = decode(match[1]);
   if (!project) return null;

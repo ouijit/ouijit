@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
+import { getOuijitDir } from './paths';
 
 /**
  * Shell integration: one provider per shell.
@@ -22,7 +22,7 @@ import * as path from 'node:path';
  */
 
 export function getShellIntegrationDir(): string {
-  return path.join(os.homedir(), '.config', 'Ouijit', 'shell-integration');
+  return path.join(getOuijitDir(), 'shell-integration');
 }
 
 /** How to launch a PTY: the binary to exec, its argv, and env vars to add. */

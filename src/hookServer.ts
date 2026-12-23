@@ -17,7 +17,8 @@ import { getShellIntegrationDir, installShellIntegration } from './shellIntegrat
 import { getLogger } from './logger';
 import { handleApiRequest } from './api/router';
 import { authenticateRequest, type AuthContext } from './apiAuth';
-import { getCliCommandPath, getWrapperBinDir, resolveBundledBinary } from './paths';
+import { APP_FOLDER, APP_SLUG, isNightly, LINK_SCHEME } from './appIdentity';
+import { getCliCommandPath, getOuijitDir, getWrapperBinDir, resolveBundledBinary } from './paths';
 import { SANDBOX_CONTRACT } from './sandbox/contract';
 import { getVendoredNonoPath } from './sandbox/nono/binary';
 import { setApiPort } from './apiPort';
@@ -340,7 +341,7 @@ ouijit link issue <id>                        # a GitHub issue number, or a Line
 ouijit link board
 ouijit link project
 
-Each prints an ouijit:// url, such as ouijit://horizon/tasks/14/diff/src/auth.ts:88.
+Each prints an ${LINK_SCHEME}// url, such as ${LINK_SCHEME}//horizon/tasks/14/diff/src/auth.ts:88.
 Put it in your reply as is; the user clicks it in the terminal to go there.
 A link only navigates. Nothing in Ouijit moves the user's view for you.
 
@@ -696,6 +697,11 @@ ouijit pr draft add $PR --file src/api.ts --line 88 \\
   --origin claude --body "this can throw when the token is missing"
 `;
 
+/** The Ouijit dir as a shell script spells it, with $HOME for whatever shell runs it to expand. */
+const SHELL_DIR = `$HOME/.config/${APP_FOLDER}`;
+const SHELL_HOOK_BIN = `${SHELL_DIR}/bin/ouijit-hook`;
+const SHELL_REFERENCE_FILE = `"\${OUIJIT_SANDBOX_REFERENCE_FILE:-${SHELL_DIR}/ouijit-cli-reference.md}"`;
+
 /**
  * Bash snippet that resolves the real `${binaryName}` binary on PATH while
  * defending against exec'ing back into this wrapper. Shared by the claude,
@@ -771,7 +777,7 @@ export const CLAUDE_WRAPPER = [
   'done',
   '',
   '# CLI reference file for Claude Code agents',
-  'REFERENCE_FILE="${OUIJIT_SANDBOX_REFERENCE_FILE:-$HOME/.config/Ouijit/ouijit-cli-reference.md}"',
+  `REFERENCE_FILE=${SHELL_REFERENCE_FILE}`,
   '',
   '# If ouijit is not running, just exec the real claude with CLI awareness',
   'if [ -z "$OUIJIT_API_URL" ]; then',
@@ -779,7 +785,7 @@ export const CLAUDE_WRAPPER = [
   'fi',
   '',
   '# Inject ouijit hooks via --settings (merges with user settings at runtime)',
-  `exec "$REAL_BIN" --settings '${JSON.stringify(buildHookSettings('$HOME/.config/Ouijit/bin/ouijit-hook'))}' --append-system-prompt-file "$REFERENCE_FILE" "$@"`,
+  `exec "$REAL_BIN" --settings '${JSON.stringify(buildHookSettings(SHELL_HOOK_BIN))}' --append-system-prompt-file "$REFERENCE_FILE" "$@"`,
   '',
 ].join('\n');
 
@@ -816,9 +822,6 @@ export const CLAUDE_WRAPPER = [
 //     `Modified` → hook is skipped just like an untrusted hook, and the user
 //     falls back to the same one-time `/hooks` approval as before. Graceful.
 
-/** Path to ouijit-hook with literal $HOME (expanded by whatever shell runs it). */
-const CODEX_OUIJIT_HOOK = '$HOME/.config/Ouijit/bin/ouijit-hook';
-
 /** SessionFlags layer source path Codex synthesizes for `-c` overrides (see discovery.rs). */
 const CODEX_SESSION_FLAGS_PATH = '/<session-flags>/config.toml';
 
@@ -834,7 +837,7 @@ const CODEX_STATUS_HOOKS: ReadonlyArray<readonly [event: string, status: 'thinki
 ];
 
 function codexHookCommand(status: 'thinking' | 'ready'): string {
-  return `${CODEX_OUIJIT_HOOK} status status=${status}`;
+  return `${SHELL_HOOK_BIN} status status=${status}`;
 }
 
 /** TOML array-of-one-inline-table value for a single Codex `hooks.<Event>` entry (one command hook). */
@@ -911,7 +914,7 @@ export const CODEX_WRAPPER = [
   'done',
   '',
   '# Ouijit CLI reference file — surfaced via developer_instructions',
-  'REFERENCE_FILE="${OUIJIT_SANDBOX_REFERENCE_FILE:-$HOME/.config/Ouijit/ouijit-cli-reference.md}"',
+  `REFERENCE_FILE=${SHELL_REFERENCE_FILE}`,
   '',
   '# If ouijit is not running, just exec the real codex with CLI awareness',
   'if [ -z "$OUIJIT_API_URL" ]; then',
@@ -941,7 +944,7 @@ export const CODEX_WRAPPER = [
 // path to ouijit-hook, so the extension source never hardcodes one.
 
 export function getPiExtensionPath(): string {
-  return path.join(os.homedir(), '.config', 'Ouijit', 'pi', 'ouijit-extension.ts');
+  return path.join(getOuijitDir(), 'pi', 'ouijit-extension.ts');
 }
 
 export const PI_EXTENSION = `// Ouijit Pi extension — bridges Pi turn events to the per-terminal
@@ -989,9 +992,9 @@ export const PI_WRAPPER = [
   '  esac',
   'done',
   '',
-  'REFERENCE_FILE="${OUIJIT_SANDBOX_REFERENCE_FILE:-$HOME/.config/Ouijit/ouijit-cli-reference.md}"',
-  'EXTENSION_FILE="$HOME/.config/Ouijit/pi/ouijit-extension.ts"',
-  'HOOK_BIN="$HOME/.config/Ouijit/bin/ouijit-hook"',
+  `REFERENCE_FILE=${SHELL_REFERENCE_FILE}`,
+  `EXTENSION_FILE="${SHELL_DIR}/pi/ouijit-extension.ts"`,
+  `HOOK_BIN="${SHELL_HOOK_BIN}"`,
   '',
   'if [ -z "$OUIJIT_API_URL" ]; then',
   '  exec "$REAL_BIN" --append-system-prompt "$(cat "$REFERENCE_FILE" 2>/dev/null)" "$@"',
@@ -1017,8 +1020,16 @@ export function getOpencodePluginDir(): string {
 }
 
 export function getOpencodePluginPath(): string {
-  return path.join(getOpencodePluginDir(), 'ouijit.ts');
+  return path.join(getOpencodePluginDir(), `${APP_SLUG}.ts`);
 }
+
+/**
+ * opencode loads every plugin in that dir, the other app's too, and each acts
+ * when its own variables are set.
+ */
+const OPENCODE_ENV = isNightly
+  ? { hookBin: 'OUIJIT_NIGHTLY_HOOK_BIN', reference: 'OUIJIT_NIGHTLY_REFERENCE_FILE' }
+  : { hookBin: 'OUIJIT_HOOK_BIN', reference: 'OUIJIT_REFERENCE_FILE' };
 
 export const OPENCODE_PLUGIN = `// Ouijit opencode plugin - reports session status to the terminal and adds
 // the Ouijit CLI reference to the system prompt. Auto-installed; safe to
@@ -1050,7 +1061,7 @@ interface OuijitV2Context {
 }
 
 function statusReporter() {
-  const hookBin = process.env.OUIJIT_HOOK_BIN;
+  const hookBin = process.env.${OPENCODE_ENV.hookBin};
   if (!hookBin) return undefined;
   let last: OuijitStatus | null = null;
   return (status: OuijitStatus) => {
@@ -1061,7 +1072,7 @@ function statusReporter() {
 }
 
 function readInstructions(): string | undefined {
-  const file = process.env.OUIJIT_REFERENCE_FILE;
+  const file = process.env.${OPENCODE_ENV.reference};
   if (!file) return undefined;
   try {
     return readFileSync(file, 'utf8');
@@ -1071,7 +1082,7 @@ function readInstructions(): string | undefined {
 }
 
 export default {
-  id: 'ouijit',
+  id: '${APP_SLUG}',
 
   // opencode 2. The wrapper starts it with --standalone, so this runs in a
   // server private to the terminal and every session here is the terminal's.
@@ -1181,11 +1192,11 @@ export const OPENCODE_WRAPPER = [
   '  fi',
   'fi',
   '',
-  'export OUIJIT_REFERENCE_FILE="${OUIJIT_SANDBOX_REFERENCE_FILE:-$HOME/.config/Ouijit/ouijit-cli-reference.md}"',
+  `export ${OPENCODE_ENV.reference}=${SHELL_REFERENCE_FILE}`,
   'if [ -n "$OUIJIT_API_URL" ]; then',
-  '  export OUIJIT_HOOK_BIN="$HOME/.config/Ouijit/bin/ouijit-hook"',
+  `  export ${OPENCODE_ENV.hookBin}="${SHELL_HOOK_BIN}"`,
   'fi',
-  'OPENCODE_CONFIG_CONTENT="{\\"instructions\\":[\\"$OUIJIT_REFERENCE_FILE\\"]}" exec "$REAL_BIN" "$@"',
+  `OPENCODE_CONFIG_CONTENT="{\\"instructions\\":[\\"$${OPENCODE_ENV.reference}\\"]}" exec "$REAL_BIN" "$@"`,
   '',
 ].join('\n');
 
@@ -1271,7 +1282,7 @@ function installExecutable(source: string, dest: string): void {
  */
 export function migrateFromSettingsHooks(): void {
   try {
-    const configDir = path.join(os.homedir(), '.config', 'Ouijit');
+    const configDir = getOuijitDir();
     const sentinelPath = path.join(configDir, '.migrated-to-wrapper');
 
     // Already migrated — skip

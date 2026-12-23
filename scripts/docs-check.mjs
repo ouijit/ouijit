@@ -24,7 +24,7 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { transformSync } from 'esbuild';
+import { buildSync } from 'esbuild';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readme = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
@@ -225,10 +225,13 @@ if (!fs.existsSync(cliPath)) {
 }
 
 // 6. Wherever a sandbox's author or an agent reads about the CLI, the sandbox contract is stated, from its constant.
-const contractSource = fs.readFileSync(path.join(REPO_ROOT, 'src', 'sandbox', 'contract.ts'), 'utf8');
-const { SANDBOX_CONTRACT } = await import(
-  `data:text/javascript,${encodeURIComponent(transformSync(contractSource, { loader: 'ts', format: 'esm' }).code)}`
-);
+const [contract] = buildSync({
+  entryPoints: [path.join(REPO_ROOT, 'src', 'sandbox', 'contract.ts')],
+  bundle: true,
+  format: 'esm',
+  write: false,
+}).outputFiles;
+const { SANDBOX_CONTRACT } = await import(`data:text/javascript,${encodeURIComponent(contract.text)}`);
 if (!cliReference.includes('${SANDBOX_CONTRACT}')) fail('CLI_REFERENCE does not state ${SANDBOX_CONTRACT}.');
 for (const page of ['cli', 'sandbox']) {
   const text = fs.readFileSync(path.join(REPO_ROOT, DOCS_DIR, `${page}.astro`), 'utf8');

@@ -7,6 +7,7 @@
 import { build } from 'esbuild';
 import { copyFileSync } from 'node:fs';
 import path from 'node:path';
+import { identityDefines } from '../buildIdentity.mts';
 
 export async function buildOuid(outfile = 'dist-ouid/ouid.cjs') {
   await build({
@@ -20,7 +21,7 @@ export async function buildOuid(outfile = 'dist-ouid/ouid.cjs') {
     mainFields: ['module', 'main'],
     alias: { electron: path.resolve(import.meta.dirname, '../src/ouid/electronShim.ts') },
     banner: { js: 'var __importMetaUrl = require("node:url").pathToFileURL(__filename).href;' },
-    define: { 'import.meta.url': '__importMetaUrl' },
+    define: { ...identityDefines, 'import.meta.url': '__importMetaUrl' },
     logLevel: 'warning',
   });
   // Compiled on a machine this build has no holder for.

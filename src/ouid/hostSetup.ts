@@ -8,6 +8,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
+import { APP_SLUG, OUID_ID, PRODUCT_NAME, REMOTE_FOLDER } from '../appIdentity';
 import { ouidPlist } from './launch';
 
 const run = promisify(execFile);
@@ -43,11 +44,11 @@ export async function linger(): Promise<{ keeps: boolean; command?: string }> {
   return { keeps: false, command: `sudo loginctl enable-linger ${user}` };
 }
 
-export const OUID_UNIT = 'ouijit-ouid.service';
-export const AGENT_LABEL = 'com.ouijit.ouid.remote';
+export const OUID_UNIT = `${APP_SLUG}-ouid.service`;
+export const AGENT_LABEL = `${OUID_ID}.remote`;
 
 function launcher(): string {
-  return path.join(os.homedir(), '.ouijit', 'ouid', 'ouid');
+  return path.join(os.homedir(), REMOTE_FOLDER, 'ouid', 'ouid');
 }
 
 function unitFile(): string {
@@ -66,7 +67,7 @@ export async function startAtBoot(on: boolean): Promise<void> {
   if (process.platform === 'darwin') {
     if (!on) return fs.rmSync(agentFile(), { force: true });
     fs.mkdirSync(path.dirname(agentFile()), { recursive: true });
-    const log = path.join(os.homedir(), '.ouijit', 'data', 'ouid', 'ouid.out.log');
+    const log = path.join(os.homedir(), REMOTE_FOLDER, 'data', 'ouid', 'ouid.out.log');
     fs.writeFileSync(
       agentFile(),
       ouidPlist({
@@ -90,10 +91,10 @@ export async function startAtBoot(on: boolean): Promise<void> {
   fs.writeFileSync(
     unitFile(),
     `[Unit]
-Description=Ouijit
+Description=${PRODUCT_NAME}
 
 [Service]
-ExecStart=%h/.ouijit/ouid/ouid
+ExecStart=%h/${REMOTE_FOLDER}/ouid/ouid
 Restart=on-failure
 KillMode=process
 

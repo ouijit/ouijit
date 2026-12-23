@@ -15,10 +15,11 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
+import { APP_SLUG, OUID_ID } from '../appIdentity';
 
 const execFileAsync = promisify(execFile);
 
-export const OUID_LABEL = 'com.ouijit.ouid';
+export const OUID_LABEL = OUID_ID;
 
 export interface LaunchSpec {
   program: string;
@@ -188,7 +189,7 @@ export function unitName(userData: string, spec: LaunchSpec): string {
     .update(JSON.stringify([spec.program, ...spec.args]))
     .digest('hex')
     .slice(0, 8);
-  return `ouijit-ouid-${localLabel(userData).split('.').at(-1)}-${command}.service`;
+  return `${APP_SLUG}-ouid-${localLabel(userData).split('.').at(-1)}-${command}.service`;
 }
 
 /**

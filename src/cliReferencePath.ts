@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
+import { getOuijitDir } from './paths';
 import type { SandboxBackendId, SandboxCliAccess } from './sandbox/types';
 
 /**
@@ -10,7 +10,7 @@ import type { SandboxBackendId, SandboxCliAccess } from './sandbox/types';
  */
 export function getCliReferencePath(sandbox?: SandboxReference): string {
   const name = sandbox ? `ouijit-cli-reference-${sandbox.provider}-${sandbox.access}.md` : 'ouijit-cli-reference.md';
-  return path.join(os.homedir(), '.config', 'Ouijit', name);
+  return path.join(getOuijitDir(), name);
 }
 
 export interface SandboxReference {

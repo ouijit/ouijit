@@ -41,6 +41,7 @@ const inputs = [
   'vite.preload.config.mts',
   'vite.renderer.config.mts',
   'devServerPort.mts',
+  'buildIdentity.mts',
   'postcss.config.js',
   'tsconfig.json',
   'package.json',

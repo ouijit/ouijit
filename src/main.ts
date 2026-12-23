@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import started from 'electron-squirrel-startup';
 import log from './log';
 import { setLogger, type Logger } from './logger';
+import { APP_NAME, PRODUCT_NAME, displayVersion, isNightly } from './appIdentity';
 import { getOuidDir, getOuidSocketPath, setUserDataPath } from './paths';
 import { initUpdater, cleanupUpdater, checkForUpdatesNow, installTestUpdate, cancelUpdate } from './updater';
 import { chatsHoldingRestart } from './restartWait';
@@ -204,6 +205,11 @@ const APP_CHANNELS = new Set<keyof IpcInvokeContract>([
 ]);
 
 function resolveUserData(): { userData: string; worktreesRoot?: string } {
+  // Whatever the package.json beside this says: a nightly must never open stable's database.
+  if (isNightly) {
+    app.setName(APP_NAME);
+    app.setPath('userData', path.join(app.getPath('appData'), APP_NAME));
+  }
   if (process.env.OUIJIT_TEST_USER_DATA) {
     app.setPath('userData', process.env.OUIJIT_TEST_USER_DATA);
     // git reports worktree paths with symlinks resolved (macOS tmpdirs sit
@@ -350,7 +356,7 @@ function startApp(): void {
     if (window.isMinimized()) window.restore();
     if (!backgroundE2E) window.show();
 
-    const push = () => appPush(window, 'show-about', { version: app.getVersion() });
+    const push = () => appPush(window, 'show-about', { version: displayVersion(app.getVersion()) });
     if (window.webContents.isLoading()) window.webContents.once('did-finish-load', push);
     else push();
   }
@@ -404,11 +410,11 @@ function startApp(): void {
       const machines = hidden ? [] : await soon(invoke('sessions:summary'), []);
       const { working } = totals(machines);
       if (working > 0) {
-        const where = process.platform === 'darwin' ? 'the Ouijit menu' : 'the File menu';
+        const where = process.platform === 'darwin' ? `the ${PRODUCT_NAME} menu` : 'the File menu';
         const options = {
           type: 'none' as const,
           message: `${working} ${working === 1 ? 'agent is' : 'agents are'} still working`,
-          detail: `They'll keep running after Ouijit quits. You can stop them any time from ${where}.`,
+          detail: `They'll keep running after ${PRODUCT_NAME} quits. You can stop them any time from ${where}.`,
           buttons: ['Quit', 'Stop All and Quit', 'Cancel'],
           defaultId: 0,
           cancelId: 2,
@@ -775,7 +781,7 @@ function startApp(): void {
     log.initialize(); // Inject preload for renderer IPC bridge
     setLogger(createElectronLogAdapter(log));
     serveProjectIcons();
-    appLog.info('app ready', { version: app.getVersion(), userData });
+    appLog.info('app ready', { version: displayVersion(app.getVersion()), userData });
 
     client.onPush((channel, args) => {
       if (channel === 'capture:shoot') {

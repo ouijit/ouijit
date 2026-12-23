@@ -9,6 +9,7 @@ import { getLogger } from './logger';
 import { appPush, type AppSettings } from './ipc/appIpc';
 import type { UpdateStatus } from './types';
 import { compareVersions, isPrerelease, semverGt } from './utils/semver';
+import { APP_SLUG, PRODUCT_NAME, RELEASE_TAG_PREFIX } from './appIdentity';
 
 const updaterLog = getLogger().scope('updater');
 
@@ -34,17 +35,19 @@ type GitHubRelease = {
  * (1.14.0-beta.2) takes only betas, and any other only releases. Leaving a
  * beta for a release is a download by hand. A release counts as a beta if
  * GitHub marks it a pre-release or its tag says so, so a beta published
- * without the mark still never reaches a release build.
+ * without the mark still never reaches a release build. Ouijit Nightly's are
+ * pre-releases too, under their own tag prefix, which keeps them from a beta.
  */
 function takes(release: GitHubRelease): boolean {
-  if (release.draft) return false;
+  if (release.draft || !release.tag_name.startsWith(RELEASE_TAG_PREFIX)) return false;
   return isPrerelease(app.getVersion()) === (release.prerelease || isPrerelease(release.tag_name));
 }
 
 /** The releases this build takes, newest first, or null if GitHub could not be read. */
 async function fetchReleases(): Promise<Release[] | null> {
   try {
-    const response = await net.fetch(`https://api.github.com/repos/${REPO}/releases?per_page=30`, {
+    // GitHub's largest page: the last release can sit behind every beta since and the nightlies kept.
+    const response = await net.fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, {
       headers: { Accept: 'application/vnd.github.v3+json' },
     });
 
@@ -56,10 +59,10 @@ async function fetchReleases(): Promise<Release[] | null> {
     return ((await response.json()) as GitHubRelease[])
       .filter(takes)
       .map((release) => ({
-        version: release.tag_name.replace(/^v/, ''),
+        version: release.tag_name.slice(RELEASE_TAG_PREFIX.length),
         url: release.html_url,
         zip:
-          release.assets.find((asset) => asset.name === `ouijit-${process.platform}-${process.arch}.zip`)
+          release.assets.find((asset) => asset.name === `${APP_SLUG}-${process.platform}-${process.arch}.zip`)
             ?.browser_download_url ?? null,
       }))
       .sort((a, b) => compareVersions(b.version, a.version));
@@ -287,7 +290,7 @@ async function promptRestart(version: string | null, show: Show = showAlone): Pr
   try {
     const busy = await hooks.busyChats().catch(() => []);
     const from = askedTestFeed ? `From ${askedTestFeed}. ` : '';
-    const message = version ? `Ouijit ${version} is ready to install` : 'A new version is ready to install';
+    const message = version ? `${PRODUCT_NAME} ${version} is ready to install` : 'A new version is ready to install';
     if (busy.length === 0) {
       const { response } = await show({
         type: 'info',
@@ -380,11 +383,13 @@ let pendingInstall: Install | null = null;
 async function offerUpdate(version: string | null, show: Show, feed: string | null): Promise<Install | null> {
   const busy = await hooks.busyChats().catch(() => []);
   const lines = [`You have ${app.getVersion()}.${feed ? ` From ${feed}.` : ''}`];
-  if (busy.length === 1) lines.push(`“${busy[0].label}” is still working. Ouijit can update once it finishes.`);
-  else if (busy.length > 1) lines.push(`${busy.length} chats are still working. Ouijit can update once they finish.`);
+  if (busy.length === 1)
+    lines.push(`“${busy[0].label}” is still working. ${PRODUCT_NAME} can update once it finishes.`);
+  else if (busy.length > 1)
+    lines.push(`${busy.length} chats are still working. ${PRODUCT_NAME} can update once they finish.`);
   const buttons = busy.length ? ['Update When Done', 'Update Now', 'Later'] : ['Update', 'Later'];
   const { response } = await show({
-    message: version ? `Ouijit ${version} is available` : 'A new version of Ouijit is available',
+    message: version ? `${PRODUCT_NAME} ${version} is available` : `A new version of ${PRODUCT_NAME} is available`,
     detail: lines.join('\n\n'),
     buttons,
     defaultId: 0,
@@ -453,7 +458,7 @@ async function checkOnce(window: BrowserWindow | null): Promise<void> {
     if (!macUpdaterReady || !latest.zip) {
       report({ kind: 'done' }, window);
       const { response } = await show({
-        message: `Ouijit ${latest.version} is available`,
+        message: `${PRODUCT_NAME} ${latest.version} is available`,
         detail: `You have ${current}.`,
         buttons: ['Download', 'Later'],
         defaultId: 0,
@@ -578,9 +583,12 @@ export async function checkWhatsNew(mainWindow: BrowserWindow, settings: AppSett
     // Only show when the version actually increased (not a downgrade)
     if (!semverGt(currentVersion, lastSeen)) return;
 
-    const response = await net.fetch(`https://api.github.com/repos/${REPO}/releases/tags/v${currentVersion}`, {
-      headers: { Accept: 'application/vnd.github.v3+json' },
-    });
+    const response = await net.fetch(
+      `https://api.github.com/repos/${REPO}/releases/tags/${RELEASE_TAG_PREFIX}${currentVersion}`,
+      {
+        headers: { Accept: 'application/vnd.github.v3+json' },
+      },
+    );
 
     if (!response.ok) {
       updaterLog.warn('failed to fetch release notes', { status: response.status });

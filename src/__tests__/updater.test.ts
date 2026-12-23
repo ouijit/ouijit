@@ -67,11 +67,13 @@ type GitHubRelease = {
 /** Releases as the release workflow uploads them, newest first as GitHub lists them. */
 let releases: GitHubRelease[] = [];
 
+const slugOf = (tag: string) => (tag.startsWith('nightly-') ? 'ouijit-nightly' : 'ouijit');
+
 function publish(tag: string, { prerelease = false, draft = false } = {}): void {
   const assets = ['darwin-arm64.zip', 'darwin-arm64.dmg', 'darwin-x64.zip', 'darwin-x64.dmg', 'linux-x64.zip'].map(
     (suffix) => ({
-      name: `ouijit-${suffix}`,
-      browser_download_url: `https://github.com/ouijit/ouijit/releases/download/${tag}/ouijit-${suffix}`,
+      name: `${slugOf(tag)}-${suffix}`,
+      browser_download_url: `https://github.com/ouijit/ouijit/releases/download/${tag}/${slugOf(tag)}-${suffix}`,
     }),
   );
   releases.unshift({
@@ -122,7 +124,7 @@ function squirrelChecks() {
 }
 
 const zipOf = (tag: string) =>
-  `https://github.com/ouijit/ouijit/releases/download/${tag}/ouijit-darwin-${process.arch}.zip`;
+  `https://github.com/ouijit/ouijit/releases/download/${tag}/${slugOf(tag)}-darwin-${process.arch}.zip`;
 
 beforeEach(() => {
   currentTest++;
@@ -340,6 +342,49 @@ describe('macOS update checks', () => {
     publish('v1.15.0');
     await hourPasses();
     await vi.waitFor(() => expect(downloads).toEqual([zipOf('v1.13.0-beta.2'), zipOf('v1.13.0-beta.10')]));
+  });
+
+  it('Ouijit Nightly takes only nightlies, by their own zip, and Ouijit never takes one, nor loses its release behind them', async () => {
+    mockGetVersion.mockReturnValue('1.12.0');
+    publish('v1.12.1');
+    for (let n = 1; n <= 20; n++) publish(`v1.13.0-beta.${n}`, { prerelease: true });
+    for (let day = 10; day <= 23; day++) publish(`nightly-1.13.0-nightly.202612${day}`, { prerelease: true });
+    await launch();
+    await vi.waitFor(() => expect(downloads).toEqual([zipOf('v1.12.1')]));
+    cleanupUpdater();
+    _resetForTesting();
+
+    mockGetVersion.mockReturnValue('1.13.0-beta.20');
+    await launch();
+    await checkForUpdatesNow(null);
+    expect(lastStatus()).toEqual({ kind: 'up-to-date' });
+    cleanupUpdater();
+    downloads.length = 0;
+
+    vi.resetModules();
+    vi.stubGlobal('__OUIJIT_NIGHTLY__', true);
+    try {
+      const nightly = await import('../updater');
+      mockGetVersion.mockReturnValue('1.13.0-nightly.20261220');
+      publish('v1.14.0');
+      publish('v1.14.0-beta.1', { prerelease: true });
+      await nightly.initUpdater(mockWindow, settings, hooks);
+      await vi.waitFor(() => expect(downloads).toEqual([zipOf('nightly-1.13.0-nightly.20261223')]));
+      downloadCompletes('1.13.0-nightly.20261223');
+      await vi.waitFor(() =>
+        expect(lastPrompt()).toMatchObject({ message: 'Ouijit Nightly 1.13.0-nightly.20261223 is ready to install' }),
+      );
+
+      await nightly.checkForLinuxUpdate(mockWindow);
+      expect(mockTypedPush).toHaveBeenCalledWith('update-available', {
+        version: '1.13.0-nightly.20261223',
+        url: 'https://github.com/ouijit/ouijit/releases/tag/nightly-1.13.0-nightly.20261223',
+      });
+      nightly.cleanupUpdater();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
   });
 
   it('asks for a given release only once, however long it stays the latest, and not while its restart prompt waits', async () => {

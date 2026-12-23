@@ -6,13 +6,12 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import * as os from 'node:os';
 import type { ProjectRepo } from '../db/repos/projectRepo';
 import type { TaskRepo, TaskStatus } from '../db/repos/taskRepo';
 import type { HookRepo, HookType } from '../db/repos/hookRepo';
 import type Database from 'better-sqlite3';
 import { getLogger } from '../logger';
-import { getUserDataPath } from '../paths';
+import { getOuijitHome, getUserDataPath } from '../paths';
 
 const migrationLog = getLogger().scope('migration');
 
@@ -117,7 +116,7 @@ export async function importAll(
   // Read all JSON files before the transaction (async I/O)
   let addedProjects: string[] = [];
   try {
-    const addedProjectsPath = path.join(os.homedir(), 'Ouijit', 'added-projects.json');
+    const addedProjectsPath = path.join(getOuijitHome(), 'added-projects.json');
     const raw = await fs.readFile(addedProjectsPath, 'utf-8');
     const data = JSON.parse(raw);
     addedProjects = Array.isArray(data.projects) ? data.projects : [];
