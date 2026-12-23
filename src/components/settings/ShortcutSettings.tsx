@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Icon } from '../terminal/Icon';
 import { Tooltip } from '../ui/Tooltip';
 import { PANEL } from './AppSettingsSections';
-import { useShortcutStore } from '../../stores/shortcutStore';
+import { useShortcutStore, useShortcutText } from '../../stores/shortcutStore';
 import { isMac } from '../../utils/modKey';
 import {
   SHORTCUTS,
@@ -58,28 +58,26 @@ function record(recording: Recording, e: KeyboardEvent): Recording | null {
 
 export function ShortcutSettings() {
   const [recording, setRecording] = useState<Recording | null>(null);
-  const current = useRef(recording);
-  current.current = recording;
-  const active = recording !== null;
 
   // On the window, so it runs before the shortcut and Escape handlers on the document.
   useEffect(() => {
-    if (!active) return;
+    if (!recording) return;
     const onKeyDown = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (!e.repeat && current.current) setRecording(record(current.current, e));
+      if (!e.repeat) setRecording(record(recording, e));
     };
-    const onMouseDown = (e: MouseEvent) => {
+    // Not on mousedown: closing this row's note moves the rows below it out from under the pointer.
+    const onClick = (e: MouseEvent) => {
       if (!(e.target instanceof Element && e.target.closest('[data-recording]'))) setRecording(null);
     };
     window.addEventListener('keydown', onKeyDown, true);
-    window.addEventListener('mousedown', onMouseDown, true);
+    window.addEventListener('click', onClick, true);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
-      window.removeEventListener('mousedown', onMouseDown, true);
+      window.removeEventListener('click', onClick, true);
     };
-  }, [active]);
+  }, [recording]);
 
   const reset = (id: ShortcutId) => {
     const shortcut = defaultShortcut(id, isMac);
@@ -124,11 +122,10 @@ function ShortcutRow({
   onUse: (shortcut: string) => void;
 }) {
   const { label } = SHORTCUTS[id];
-  const shortcut = useShortcutStore((s) => s.keys[id]);
   const changed = useShortcutStore((s) => id in s.overrides);
-  const text = shortcut && formatShortcut(shortcut, isMac);
+  const text = useShortcutText(id);
   const shown = recording ? (recording.shortcut ? formatShortcut(recording.shortcut, isMac) : 'Press keys') : text;
-  const note = recording && (recording.problem ?? `Esc cancels.${shortcut ? ` ${DELETE_KEY} removes the key.` : ''}`);
+  const note = recording && (recording.problem ?? `Esc cancels.${text ? ` ${DELETE_KEY} removes the key.` : ''}`);
   return (
     <div
       className="flex items-center gap-4 px-4 py-3 hover:bg-ink/[0.02]"

@@ -78,7 +78,7 @@ describe('Settings → Shortcuts', () => {
     expect(row('Shell beside the terminal').queryByRole('status')).toBeNull();
     fireEvent.click(keyOf('Shell beside the terminal'));
     press('D', ctrlShift);
-    fireEvent.mouseDown(document.body);
+    fireEvent.click(document.body);
     expect(row('Shell beside the terminal').queryByRole('status')).toBeNull();
     expect(changed()).toEqual([]);
 

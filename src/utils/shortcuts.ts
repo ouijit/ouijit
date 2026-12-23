@@ -172,8 +172,6 @@ export function formatShortcut(shortcut: string, mac: boolean): string {
   return [...modifiers.map((m) => (mac ? MAC_SYMBOLS[m] : m)), KEY_NAMES[key] ?? key].join(mac ? ' ' : '+');
 }
 
-const inEveryApp = (keys: string, mac: boolean) => keys.split(' ').map((key) => `${mac ? 'Cmd' : 'Ctrl'}+${key}`);
-
 function reservedFor(shortcut: string, mac: boolean): string | null {
   const { modifiers, key } = split(shortcut);
   const main = mac ? 'Cmd' : 'Ctrl';
@@ -189,8 +187,8 @@ function reservedFor(shortcut: string, mac: boolean): string | null {
     if (key === 'L' || key === 'G') return 'by the canvas';
   }
   if (withMain && /^[0=+-]$/.test(key)) return 'for zooming';
-  if (inEveryApp('C V X A Z', mac).includes(shortcut)) return 'for editing text';
-  if (withMain && modifiers.includes('Shift') && /^[CVZ]$/.test(key)) return 'for editing text';
+  const editing = modifiers.includes('Shift') ? /^[CVZ]$/ : /^[ACVXZ]$/;
+  if (withMain && editing.test(key)) return 'for editing text';
   if (shortcut === 'Ctrl+C') return 'by the terminal';
   const menu = mac
     ? ['Cmd+Q', 'Cmd+H', 'Alt+Cmd+H', 'Cmd+M', 'Cmd+R', 'Shift+Cmd+R', 'Alt+Cmd+I', 'Ctrl+Cmd+F']

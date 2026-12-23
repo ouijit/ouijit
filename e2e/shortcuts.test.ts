@@ -215,6 +215,14 @@ test('Settings records a key, moves one from another action, resets, and keeps o
     const resets = (page: Page) => page.getByRole('button', { name: /^Reset / });
     await expect(resets(appPage)).toHaveCount(0);
 
+    // Clicking low on another row's key moves the recording there, though the rows shift as it does.
+    await key(appPage, 'Board').click();
+    const { width, height } = (await key(appPage, 'Settings').boundingBox())!;
+    await key(appPage, 'Settings').click({ position: { x: width / 2, y: height - 2 } });
+    await expect(key(appPage, 'Settings')).toHaveText('Press keys');
+    await expect(appPage.locator('[data-recording]')).toHaveCount(1);
+    await appPage.keyboard.press('Escape');
+
     await record(appPage, 'Board', 'F6');
     await expect(key(appPage, 'Board')).toHaveText('F6');
 

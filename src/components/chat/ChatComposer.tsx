@@ -454,7 +454,7 @@ export function ChatComposer({
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // Held with another key it may be the one that stops the agent.
-    const plainEscape = event.key === 'Escape' && !event.metaKey && !event.ctrlKey;
+    const plainEscape = event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey;
     const stops = busy && caps.interrupt && pressed(event.nativeEvent, 'stop-agent');
     const stop = () => {
       event.preventDefault();
