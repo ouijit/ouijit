@@ -13,7 +13,7 @@ pub enum Found {
 
 /// What to do once a machine has answered.
 pub enum Then {
-    Following { gather: u64, subject: str },
+    Following { gather: u64 },
     FollowTask { call: ouid.HttpCall, caller: str, subject: str, number: i64 },
     FollowChat { call: ouid.HttpCall, caller: str, id: str },
     SetGoing { caller: str, id: str, forward: Option<ForwardLater> },
@@ -113,7 +113,7 @@ pub fn looked_up(mut st: ouid.State, what: str, ok: bool, value: std.json.Value)
 
 priv fn then_do(mut st: ouid.State, move then: Then, subject: str, move found: Found) needs { ouid.Os } {
     match move then {
-        .Following { gather, .. } => {
+        .Following { gather } => {
             let .Some(g) = st.follows.elsewhere.gathers.remove(gather) else { return }
             g.found.insert(subject.clone(), move found)
             g.waiting -= 1
@@ -171,8 +171,8 @@ pub fn following_reply(mut st: ouid.State, req: ouid.Request, conversation: str)
     g.waiting = elsewhere.len()
     st.follows.elsewhere.gathers.insert(gather, move g)
     for (subject, host) in elsewhere {
-        if !ask(mut st, host, subject, Then.Following { gather, subject: subject.clone() }) {
-            then_do(mut st, Then.Following { gather, subject: subject.clone() }, subject, Found.Unreachable)
+        if !ask(mut st, host, subject, Then.Following { gather }) {
+            then_do(mut st, Then.Following { gather }, subject, Found.Unreachable)
         }
     }
     .Later
