@@ -7,7 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"github.com/ouijit/ouijit/ouid-go/internal/github"
+	"github.com/ouijit/ouijit/ouid-go/internal/gitdiff"
 	"github.com/ouijit/ouijit/ouid-go/internal/gitops"
 	"strings"
 
@@ -18,14 +18,14 @@ import (
 // leaves the uncommitted changes; Files are what the pane is showing, for the
 // pin a read compares.
 type Target struct {
-	ProjectPath  string                `json:"projectPath"`
-	WorktreePath string                `json:"worktreePath"`
-	Base         *string               `json:"base"`
-	Branch       *string               `json:"branch"`
-	MergeTarget  string                `json:"mergeTarget"`
-	Title        *string               `json:"title"`
-	Description  string                `json:"description"`
-	Files        *[]github.ChangedFile `json:"files"`
+	ProjectPath  string                 `json:"projectPath"`
+	WorktreePath string                 `json:"worktreePath"`
+	Base         *string                `json:"base"`
+	Branch       *string                `json:"branch"`
+	MergeTarget  string                 `json:"mergeTarget"`
+	Title        *string                `json:"title"`
+	Description  string                 `json:"description"`
+	Files        *[]gitdiff.ChangedFile `json:"files"`
 }
 
 type worktreeSubject struct{ t Target }
@@ -51,7 +51,7 @@ func (w worktreeSubject) uncommitted() bool {
 	return b == nil || *b == "" || *b == "HEAD" || (w.t.Branch != nil && *b == *w.t.Branch)
 }
 
-func (w worktreeSubject) ListFiles() ([]github.ChangedFile, error) {
+func (w worktreeSubject) ListFiles() ([]gitdiff.ChangedFile, error) {
 	base := ""
 	if w.t.Base != nil {
 		base = *w.t.Base
@@ -59,7 +59,7 @@ func (w worktreeSubject) ListFiles() ([]github.ChangedFile, error) {
 	return filesInDiff(w.t.WorktreePath, base), nil
 }
 
-func (w worktreeSubject) DiffFor(file github.ChangedFile) *github.FileDiff {
+func (w worktreeSubject) DiffFor(file gitdiff.ChangedFile) *gitdiff.FileDiff {
 	return fileDiff(w.t.WorktreePath, w.t.Base, file)
 }
 
@@ -68,7 +68,7 @@ func (w worktreeSubject) DiffFor(file github.ChangedFile) *github.FileDiff {
 // reader types under it. Against another ref the revisions go in front, read
 // from merge-base(base, HEAD), which an unrelated commit on the base does not
 // move.
-func (w worktreeSubject) Pin(files []github.ChangedFile) string {
+func (w worktreeSubject) Pin(files []gitdiff.ChangedFile) string {
 	if files == nil && w.t.Files != nil {
 		files = *w.t.Files
 	}

@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ouijit/ouijit/ouid-go/internal/github"
+	"github.com/ouijit/ouijit/ouid-go/internal/gitdiff"
 )
 
 func contextArgs(contextLines *int) []string {
@@ -17,17 +17,17 @@ func contextArgs(contextLines *int) []string {
 
 // readFileDiff runs one file's git diff. quiet is for --no-index, which exits
 // 1 to mean the two differ while still writing the diff.
-func readFileDiff(dir, file string, quiet bool, args ...string) *github.FileDiff {
+func readFileDiff(dir, file string, quiet bool, args ...string) *gitdiff.FileDiff {
 	out, err := Git(dir, append([]string{"diff"}, args...)...)
 	if err != nil && !quiet {
 		return nil
 	}
-	return github.ToFileDiff(file, out)
+	return gitdiff.ToFileDiff(file, out)
 }
 
 // FileDiff is one file against HEAD, or the whole of it as additions when it is
 // untracked; callers already have the status, so it is not probed here.
-func FileDiff(dir, file string, contextLines *int, untracked bool) *github.FileDiff {
+func FileDiff(dir, file string, contextLines *int, untracked bool) *gitdiff.FileDiff {
 	if untracked {
 		return readFileDiff(dir, file, true, append(append([]string{"--no-index"}, contextArgs(contextLines)...), "/dev/null", file)...)
 	}
@@ -37,7 +37,7 @@ func FileDiff(dir, file string, contextLines *int, untracked bool) *github.FileD
 // WorktreeFileDiff is one file under the comparison gitFileStatus lists, so its
 // hunks match the counts in that row. A rename needs oldPath: git pairs the two
 // sides only when both are in the pathspec.
-func WorktreeFileDiff(dir, base, file, oldPath string, contextLines *int) *github.FileDiff {
+func WorktreeFileDiff(dir, base, file, oldPath string, contextLines *int) *gitdiff.FileDiff {
 	args := append(contextArgs(contextLines), "--merge-base", base, "--", file)
 	if oldPath != "" && oldPath != file {
 		args = append(args, oldPath)
@@ -46,10 +46,10 @@ func WorktreeFileDiff(dir, base, file, oldPath string, contextLines *int) *githu
 }
 
 type worktreeDiffSummary struct {
-	FilesChanged int                  `json:"filesChanged"`
-	Insertions   int                  `json:"insertions"`
-	Deletions    int                  `json:"deletions"`
-	Files        []github.ChangedFile `json:"files"`
+	FilesChanged int                   `json:"filesChanged"`
+	Insertions   int                   `json:"insertions"`
+	Deletions    int                   `json:"deletions"`
+	Files        []gitdiff.ChangedFile `json:"files"`
 }
 
 func worktreeDiff(project, branch, target string) *worktreeDiffSummary {
@@ -59,7 +59,7 @@ func worktreeDiff(project, branch, target string) *worktreeDiffSummary {
 	rng := target + "..." + branch
 	type count struct{ add, del int }
 	stats := map[string]count{}
-	summary := &worktreeDiffSummary{Files: []github.ChangedFile{}}
+	summary := &worktreeDiffSummary{Files: []gitdiff.ChangedFile{}}
 	if numstat, err := gitTrim(project, "diff", "--numstat", rng); err == nil && numstat != "" {
 		for _, line := range strings.Split(numstat, "\n") {
 			parts := strings.Split(line, "\t")
@@ -83,7 +83,7 @@ func worktreeDiff(project, branch, target string) *worktreeDiffSummary {
 			if len(parts) < 2 {
 				continue
 			}
-			f := github.ChangedFile{Path: parts[1], Status: parts[0][:1]}
+			f := gitdiff.ChangedFile{Path: parts[1], Status: parts[0][:1]}
 			if f.Status == "R" && len(parts) >= 3 {
 				f.Path, f.OldPath = parts[2], parts[1]
 			}

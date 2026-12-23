@@ -2,7 +2,7 @@ package difflens
 
 import (
 	"fmt"
-	"github.com/ouijit/ouijit/ouid-go/internal/github"
+	"github.com/ouijit/ouijit/ouid-go/internal/gitdiff"
 	"regexp"
 	"strconv"
 	"strings"
@@ -46,7 +46,7 @@ func hunkContext(header string) string {
 	return ""
 }
 
-func hunkBody(h github.DiffHunk) string {
+func hunkBody(h gitdiff.DiffHunk) string {
 	lines := make([]string, len(h.Lines))
 	for i, line := range h.Lines {
 		mark := " "
@@ -67,7 +67,7 @@ func hunkBody(h github.DiffHunk) string {
 
 // skeleton lists every file and hunk, never trimmed: a grouping never told a
 // file exists can only leave it out.
-func skeleton(files []github.ChangedFile, diffs map[string]*github.FileDiff) string {
+func skeleton(files []gitdiff.ChangedFile, diffs map[string]*gitdiff.FileDiff) string {
 	var out []string
 	for _, file := range files {
 		diff := diffs[file.Path]
@@ -98,7 +98,7 @@ func skeleton(files []github.ChangedFile, diffs map[string]*github.FileDiff) str
 	return strings.Join(out, "\n")
 }
 
-func bodies(files []github.ChangedFile, diffs map[string]*github.FileDiff, budget int) (string, int) {
+func bodies(files []gitdiff.ChangedFile, diffs map[string]*gitdiff.FileDiff, budget int) (string, int) {
 	var out []string
 	used, omitted := 0, 0
 	for _, file := range files {
@@ -125,7 +125,7 @@ func bodies(files []github.ChangedFile, diffs map[string]*github.FileDiff, budge
 	return strings.Join(out, "\n"), omitted
 }
 
-func hotspots(files []github.ChangedFile, signals *analysis.Signals) string {
+func hotspots(files []gitdiff.ChangedFile, signals *analysis.Signals) string {
 	if signals == nil {
 		return ""
 	}
@@ -205,7 +205,7 @@ func count(n int, noun string) string {
 
 // buildPrompt never trims the skeleton or the framing; hunk bodies take what
 // budget is left, so a very large change drops from its code to its shape.
-func buildPrompt(subject Description, files []github.ChangedFile, diffs map[string]*github.FileDiff, instruction string, signals *analysis.Signals) (string, int) {
+func buildPrompt(subject Description, files []gitdiff.ChangedFile, diffs map[string]*gitdiff.FileDiff, instruction string, signals *analysis.Signals) (string, int) {
 	structure := skeleton(files, diffs)
 	callouts := hotspots(files, signals)
 	remaining := max(0, promptBudget-u16len(structure)-u16len(callouts)-u16len(instruction)-

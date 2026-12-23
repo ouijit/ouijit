@@ -3,7 +3,7 @@ package difflens
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/ouijit/ouijit/ouid-go/internal/github"
+	"github.com/ouijit/ouijit/ouid-go/internal/gitdiff"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -104,7 +104,7 @@ func writingOfPart(id string) string {
 	return before
 }
 
-func hunkSpan(h github.DiffHunk) (int, int, bool) {
+func hunkSpan(h gitdiff.DiffHunk) (int, int, bool) {
 	low, high, found := 0, 0, false
 	for _, line := range h.Lines {
 		if line.NewLineNo == nil {

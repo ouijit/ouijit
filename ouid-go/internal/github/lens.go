@@ -23,7 +23,7 @@ func (p *prSubject) Key() string          { return fmt.Sprintf("pr:%d", p.pr) }
 func (p *prSubject) EmptyMessage() string { return "This pull request has no files to group" }
 func (p *prSubject) DropWhenStale() bool  { return true }
 
-func (p *prSubject) ListFiles() ([]difflens.ChangedFile, error) {
+func (p *prSubject) ListFiles() ([]ChangedFile, error) {
 	detail, err := GetPullRequest(p.project, p.pr)
 	if err != nil {
 		return nil, err
@@ -36,32 +36,24 @@ func (p *prSubject) ListFiles() ([]difflens.ChangedFile, error) {
 	if len(listed.Files) == 0 && listed.Error != "" {
 		return nil, errors.New(listed.Error)
 	}
-	files := make([]difflens.ChangedFile, len(listed.Files))
+	files := make([]ChangedFile, len(listed.Files))
 	for i, f := range listed.Files {
-		files[i] = difflens.ChangedFile{Path: f.Path, Status: f.Status, OldPath: f.OldPath, Additions: f.Additions, Deletions: f.Deletions}
+		files[i] = ChangedFile{Path: f.Path, Status: f.Status, OldPath: f.OldPath, Additions: f.Additions, Deletions: f.Deletions}
 	}
 	return files, nil
 }
 
-func (p *prSubject) DiffFor(file difflens.ChangedFile) *difflens.FileDiff {
+func (p *prSubject) DiffFor(file ChangedFile) *FileDiff {
 	d, err := PrFileDiff(p.project, p.pr, p.detail.BaseSha, p.detail.HeadSha, file.Path, nil, file.OldPath)
 	if err != nil || d == nil {
 		return nil
 	}
-	out := &difflens.FileDiff{Path: d.Path, Binary: d.Binary}
-	for _, h := range d.Hunks {
-		hunk := difflens.DiffHunk{Header: h.Header}
-		for _, l := range h.Lines {
-			hunk.Lines = append(hunk.Lines, difflens.DiffLine{Type: l.Type, Content: l.Content, OldLineNo: l.OldLineNo, NewLineNo: l.NewLineNo})
-		}
-		out.Hunks = append(out.Hunks, hunk)
-	}
-	return out
+	return d
 }
 
 // Pin prefers the head a write read, since a force-push moves the hunks a
 // lens points at.
-func (p *prSubject) Pin([]difflens.ChangedFile) string {
+func (p *prSubject) Pin([]ChangedFile) string {
 	if p.detail != nil {
 		return p.detail.HeadSha
 	}

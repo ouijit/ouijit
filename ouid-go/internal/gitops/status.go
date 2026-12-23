@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ouijit/ouijit/ouid-go/internal/github"
+	"github.com/ouijit/ouijit/ouid-go/internal/gitdiff"
 )
 
 type gitStatus struct {
@@ -63,13 +63,13 @@ func contains(list []string, s string) bool {
 }
 
 type fileStatus struct {
-	Branch             string               `json:"branch"`
-	MainBranch         string               `json:"mainBranch"`
-	Base               string               `json:"base"`
-	DefaultBase        string               `json:"defaultBase"`
-	CommitsAheadOfMain int                  `json:"commitsAheadOfMain"`
-	ChangedFiles       []github.ChangedFile `json:"changedFiles"`
-	UntrackedFiles     []github.ChangedFile `json:"untrackedFiles"`
+	Branch             string                `json:"branch"`
+	MainBranch         string                `json:"mainBranch"`
+	Base               string                `json:"base"`
+	DefaultBase        string                `json:"defaultBase"`
+	CommitsAheadOfMain int                   `json:"commitsAheadOfMain"`
+	ChangedFiles       []gitdiff.ChangedFile `json:"changedFiles"`
+	UntrackedFiles     []gitdiff.ChangedFile `json:"untrackedFiles"`
 }
 
 const statusRunsAtOnce = 4
@@ -129,13 +129,13 @@ func readFileStatus(dir, diffBase, defaultBase string) *fileStatus {
 	var wg sync.WaitGroup
 	var branch, untracked, ahead string
 	var branchErr, untrackedErr, aheadErr error
-	var changed []github.ChangedFile
+	var changed []gitdiff.ChangedFile
 	wg.Add(4)
 	go func() { defer wg.Done(); branch, branchErr = gitTrim(dir, "rev-parse", "--abbrev-ref", "HEAD") }()
 	go func() {
 		defer wg.Done()
 		if out, err := gitTrim(dir, "diff", "--raw", "--numstat", "-z", "--merge-base", base); err == nil {
-			changed = github.ParseRawNumstat(out)
+			changed = gitdiff.ParseRawNumstat(out)
 		}
 	}()
 	go func() {
@@ -148,7 +148,7 @@ func readFileStatus(dir, diffBase, defaultBase string) *fileStatus {
 		return nil
 	}
 	if changed == nil {
-		changed = []github.ChangedFile{}
+		changed = []gitdiff.ChangedFile{}
 	}
 	var untrackedPaths []string
 	if untrackedErr == nil {
@@ -178,14 +178,14 @@ const untrackedCountLimit = 2 * 1024 * 1024
 // countUntracked lists untracked paths with the lines each would add, counted
 // here rather than by a git process per file on a poll that runs every few
 // seconds. Binary files and files past the limit report no lines.
-func countUntracked(dir string, paths []string) []github.ChangedFile {
-	files := make([]github.ChangedFile, len(paths))
+func countUntracked(dir string, paths []string) []gitdiff.ChangedFile {
+	files := make([]gitdiff.ChangedFile, len(paths))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 16)
 	for i, p := range paths {
-		files[i] = github.ChangedFile{Path: p, Status: "?"}
+		files[i] = gitdiff.ChangedFile{Path: p, Status: "?"}
 		wg.Add(1)
-		go func(f *github.ChangedFile) {
+		go func(f *gitdiff.ChangedFile) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
@@ -342,10 +342,10 @@ func formatAge(seconds int64) string {
 }
 
 // FilesInDiff is every file the diff against base contains, untracked last.
-func FilesInDiff(dir, base string) []github.ChangedFile {
+func FilesInDiff(dir, base string) []gitdiff.ChangedFile {
 	status := gitFileStatus(dir, base, "")
 	if status == nil {
-		return []github.ChangedFile{}
+		return []gitdiff.ChangedFile{}
 	}
-	return append(append([]github.ChangedFile{}, status.ChangedFiles...), status.UntrackedFiles...)
+	return append(append([]gitdiff.ChangedFile{}, status.ChangedFiles...), status.UntrackedFiles...)
 }
