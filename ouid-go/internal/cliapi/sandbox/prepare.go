@@ -3,7 +3,6 @@ package sandbox
 import (
 	"crypto/sha1"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -138,7 +137,8 @@ func Wrap(spec Spec, launch Launch, ctx Context) (Launch, string, error) {
 		wrapped, err := CustomLaunch(Launcher(spec.Settings), launch, roots)
 		return wrapped, ctx.Cwd, err
 	case "nono":
-		return Launch{}, "", errors.New("nono is not available to this server")
+		wrapped, err := nonoWrap(launch, ctx)
+		return wrapped, ctx.Cwd, err
 	}
 	return Launch{}, "", fmt.Errorf("No sandbox called %s", spec.Provider)
 }

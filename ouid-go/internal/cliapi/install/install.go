@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ouijit/ouijit/ouid-go/internal/cliapi/jsonorder"
 	"github.com/ouijit/ouijit/ouid-go/internal/core"
 	"github.com/ouijit/ouijit/ouid-go/internal/logx"
 	"github.com/ouijit/ouijit/ouid-go/internal/paths"
@@ -134,21 +135,21 @@ func MigrateFromSettingsHooks() {
 }
 
 func removeOuijitHooks(settingsPath string, raw []byte) {
-	var settings orderedObject
+	var settings jsonorder.Object
 	if json.Unmarshal(raw, &settings) != nil {
 		return
 	}
-	hooksRaw, ok := settings.get("hooks")
+	hooksRaw, ok := settings.Get("hooks")
 	if !ok {
 		return
 	}
-	var hooks orderedObject
+	var hooks jsonorder.Object
 	if json.Unmarshal(hooksRaw, &hooks) != nil {
 		return
 	}
 	changed := false
-	for _, event := range append([]string{}, hooks.keys...) {
-		eventRaw, _ := hooks.get(event)
+	for _, event := range append([]string{}, hooks.Keys...) {
+		eventRaw, _ := hooks.Get(event)
 		var entries []json.RawMessage
 		if json.Unmarshal(eventRaw, &entries) != nil {
 			return
@@ -174,28 +175,28 @@ func removeOuijitHooks(settingsPath string, raw []byte) {
 		if len(kept) != len(entries) {
 			changed = true
 			if len(kept) == 0 {
-				hooks.remove(event)
+				hooks.Remove(event)
 			} else {
-				b, _ := json.Marshal(kept)
-				hooks.set(event, b)
+				b := jsonorder.Raw(kept)
+				hooks.Set(event, b)
 			}
 		}
 	}
 	if !changed {
 		return
 	}
-	if len(hooks.keys) == 0 {
-		settings.remove("hooks")
+	if len(hooks.Keys) == 0 {
+		settings.Remove("hooks")
 	} else {
-		b, _ := json.Marshal(hooks)
-		settings.set("hooks", b)
+		b := jsonorder.Raw(hooks)
+		settings.Set("hooks", b)
 	}
-	out, err := json.MarshalIndent(settings, "", "  ")
+	out, err := jsonorder.Marshal(settings)
 	if err != nil {
 		return
 	}
 	tmp := settingsPath + ".tmp"
-	if os.WriteFile(tmp, append(out, '\n'), 0o644) == nil {
+	if os.WriteFile(tmp, out, 0o644) == nil {
 		_ = os.Rename(tmp, settingsPath)
 		log.Info("migrated: removed old ouijit hooks from ~/.claude/settings.json")
 	}
