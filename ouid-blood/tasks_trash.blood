@@ -1,0 +1,316 @@
+namespace ouid.tasks
+
+// The trash, as `src/taskTrash.ts` and `src/trash.ts` keep it: a trashed task keeps its row,
+// description and chats, its branch stays, and its worktree is deleted after its uncommitted
+// changes are saved as a commit under `refs/ouijit/trash/T-<n>`.
+
+pub const TRASH_RETENTION_DAYS: u64 = 30
+
+priv fn trash_ref(task_number: i64) -> str {
+    "refs/ouijit/trash/T-$task_number"
+}
+
+priv fn branch_exists(project_path: str, branch: str) -> bool needs { ouid.Os } {
+    git_line(project_path, ["rev-parse", "--verify", "--quiet", "refs/heads/$branch"]).is_some()
+}
+
+/// Commits on the branch past what it would merge into, and that base.
+priv fn unmerged_commits(st: ouid.State, project_path: str, branch: str, merge_target: Option<str>) -> i64 needs { ouid.Os } {
+    let settings_base = worktree_settings(st.db, project_path).base
+    let base: str = if settings_base is .Some(b) && (merge_target.is_none() || branch_named_by(project_path, b) == merge_target) {
+        b.clone()
+    } else if merge_target is .Some(m) {
+        m.clone()
+    } else {
+        "HEAD"
+    }
+    let count = git_line(project_path, ["rev-list", "--count", "$base..refs/heads/$branch"]) ?? "0"
+    parse_int(count) ?? 0
+}
+
+priv fn resolve_worktree(st: ouid.State, t: ouid.db.tasks.TaskRow) -> Option<str> needs { ouid.Os } {
+    if t.worktree_path is .Some(p) && exists(p) {
+        return .Some(p.clone())
+    }
+    let .Some(b) = t.branch else { return .None }
+    worktree_for_branch(st.paths.worktrees, t.project_path, b)
+}
+
+priv fn uncommitted_files(worktree_path: str) -> u64 needs { ouid.Os } {
+    let r = git(worktree_path, ["status", "--porcelain", "--untracked-files=all"])
+    let n: u64 = 0
+    for line in r.out.split("\n") {
+        if line.len() > 0 {
+            n += 1
+        }
+    }
+    n
+}
+
+priv fn main_git_dir(project_path: str) -> Option<str> needs { ouid.Os } {
+    let dot_git = std.path.join(project_path, ".git")
+    let is_dir = try { std.sys.Fs.stat(dot_git)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
+    if is_dir {
+        return .Some(dot_git)
+    }
+    git_line(project_path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
+}
+
+/// Everything `git add -A` would take in the worktree, committed on its HEAD through a throwaway
+/// index, so the worktree's own index is untouched.
+priv fn commit_uncommitted(project_path: str, worktree_path: str, task_number: i64) -> str needs { ouid.Os } fails { TaskError } {
+    let .Some(git_dir) = main_git_dir(project_path) else { fail TaskError { message: "$project_path has no git directory" } }
+    let .Some(head) = git_line(worktree_path, ["rev-parse", "HEAD"]) else { fail TaskError { message: "the worktree has no HEAD" } }
+    let scratch = std.path.join(std.sys.temp_dir(), "ouijit-trash-${std.sys.Clock.now()}")
+    std.sys.Fs.make_dir_all(scratch) ?? ()
+    let env = std.sys.inherited_env()
+    env.push("GIT_INDEX_FILE=${std.path.join(scratch, "index")}")
+    env.push("GIT_AUTHOR_NAME=Ouijit")
+    env.push("GIT_AUTHOR_EMAIL=trash@ouijit.local")
+    env.push("GIT_COMMITTER_NAME=Ouijit")
+    env.push("GIT_COMMITTER_EMAIL=trash@ouijit.local")
+    let location: Vec<str> = ["--git-dir=$git_dir", "--work-tree=$worktree_path"]
+    let steps: Vec<Vec<str>> = [["read-tree", head.clone()], ["add", "-A"], ["write-tree"]]
+    let tree: str = ""
+    for step in steps {
+        let args = location.clone()
+        for a in step {
+            args.push(a.clone())
+        }
+        let r = git_env(project_path, args, .Some(env.clone()))
+        if !r.ok {
+            std.sys.Fs.remove_tree(scratch) ?? ()
+            fail TaskError { message: r.err }
+        }
+        tree = r.out.trim().clone()
+    }
+    let args = location.clone()
+    for a in ["commit-tree", tree, "-p", head, "-m", "Uncommitted changes of T-$task_number when it was trashed"] {
+        args.push(a.clone())
+    }
+    let r = git_env(project_path, args, .Some(env.clone()))
+    std.sys.Fs.remove_tree(scratch) ?? ()
+    if !r.ok {
+        fail TaskError { message: r.err }
+    }
+    r.out.trim().clone()
+}
+
+pub fn trash_task(mut st: ouid.State, project_path: str, task_number: i64) -> std.json.Value needs { ouid.Os } {
+    let .Some(t) = row(st, project_path, task_number) else { return failure("Task not found") }
+    let o = std.json.object()
+    o.push("success", ouid.flag(true))
+    o.push("trashed", ouid.flag(true))
+    o.push("taskNumber", ouid.int(task_number))
+    o.push("restore", ouid.text("ouijit task restore $task_number"))
+    let branch: str = t.branch.clone() ?? ""
+    let has_branch = branch.len() > 0 && branch_exists(project_path, branch)
+    if has_branch {
+        o.push("branch", ouid.text(branch))
+        o.push("branchKept", ouid.flag(true))
+        o.push("unmergedCommits", ouid.int(unmerged_commits(st, project_path, branch, t.merge_target)))
+    }
+    let worktree = resolve_worktree(st, t)
+    let changes: Option<str> = .None
+    if worktree is .Some(w) {
+        let dirty = uncommitted_files(w)
+        o.push("uncommittedFiles", ouid.number(dirty))
+        if dirty > 0 {
+            match try commit_uncommitted(project_path, w, task_number) {
+                .Ok(sha) => changes = .Some(sha),
+                .Err(e) => return failure("Could not save the worktree's uncommitted changes: Error: ${e.message}"),
+            }
+        }
+    }
+    let pinned: Option<str> = if changes is .Some(c) { .Some(c.clone()) } else if has_branch { .Some("refs/heads/$branch") } else { .None }
+    if pinned is .Some(p) {
+        let _ = git(project_path, ["update-ref", trash_ref(task_number), p.clone()])
+    }
+    if worktree is .Some(w) {
+        std.sys.Fs.remove_tree(w) ?? ()
+        let _ = git(project_path, ["worktree", "prune"])
+        o.push("worktreeTrashed", ouid.text(w))
+    }
+    try {
+        let now = st.db.get("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AS at", [])?
+        let at: str = if now is .Some(r) { r.text("at") ?? "" } else { "" }
+        ouid.db.tasks.clear_parent_references(st.db, project_path, task_number)?
+        st.db.transaction() {
+            ouid.db.tasks.trash(st.db, project_path, task_number, at, changes)?
+            for chat in st.db.query("SELECT id FROM chat_sessions WHERE project_path = ? AND task_id = ? AND trashed_at IS NULL", [.Text(project_path.clone()), .Int(task_number)])? {
+                let id = chat.text("id") ?? ""
+                let _ = st.db.run("UPDATE chat_sessions SET trashed_at = ? WHERE id = ?", [.Text(at.clone()), .Text(id.clone())])?
+                let _ = st.db.run("DELETE FROM chat_subscriptions WHERE chat_id = ?", [.Text(id.clone())])?
+            }
+        }?
+    } catch {
+        ouid.db.DbError { message, .. } => return failure(message),
+    }
+    o.finish()
+}
+
+priv fn trashed_row(st: ouid.State, project_path: str, task_number: i64) -> Option<ouid.db.tasks.TaskRow> needs { ouid.Os } {
+    let r = ouid.db.tasks.any_by_number(st.db, project_path, task_number) catch { ouid.db.DbError { .. } => .None }
+    if r is .Some(t) && t.trashed_at.is_some() { .Some(t.clone()) } else { .None }
+}
+
+/// A task that had a worktree gets one again, from its branch, with its uncommitted changes put
+/// back when its branch is where they were saved over.
+pub fn restore_task(st: ouid.State, project_path: str, task_number: i64) -> std.json.Value needs { ouid.Os } {
+    let .Some(t) = trashed_row(st, project_path, task_number) else { return failure("No such task in the trash") }
+    let saved_ref = trash_ref(task_number)
+    let pinned = git_line(project_path, ["rev-parse", "--verify", "--quiet", saved_ref.clone()])
+    let branch: str = t.branch.clone() ?? ""
+    if branch.len() > 0 && !branch_exists(project_path, branch) && pinned is .Some(p) {
+        let tip: str = if t.trashed_changes.is_some() { "$p^" } else { p.clone() }
+        let _ = git(project_path, ["branch", branch.clone(), tip])
+    }
+    try {
+        st.db.transaction() {
+            ouid.db.tasks.restore(st.db, project_path, task_number)?
+            let _ = st.db.run("UPDATE chat_sessions SET trashed_at = NULL WHERE project_path = ? AND task_id = ?", [.Text(project_path.clone()), .Int(task_number)])?
+        }?
+    } catch {
+        ouid.db.DbError { message, .. } => return failure(message),
+    }
+    let o = std.json.object()
+    o.push("success", ouid.flag(true))
+    let changes_at = false
+    if t.worktree_path.is_some() && branch.len() > 0 && branch_exists(project_path, branch) {
+        let recovered = recover_worktree(st, project_path, task_number)
+        if succeeded(recovered) {
+            let w = ouid.field_str(recovered, "worktreePath") ?? ""
+            o.push("worktreePath", ouid.text(w))
+            if t.trashed_changes is .Some(c) && !apply_changes(w, c) {
+                changes_at = true
+            }
+        }
+    } else if t.trashed_changes.is_some() {
+        changes_at = true
+    }
+    if changes_at {
+        o.push("changesAt", ouid.text(saved_ref))
+    } else if pinned.is_some() {
+        let _ = git(project_path, ["update-ref", "-d", saved_ref.clone()])
+    }
+    o.finish()
+}
+
+/// Only onto the HEAD the changes were saved over: on any other, they would undo what moved it.
+priv fn apply_changes(worktree_path: str, changes: str) -> bool needs { ouid.Os } {
+    let head = git_line(worktree_path, ["rev-parse", "HEAD"])
+    let parent = git_line(worktree_path, ["rev-parse", "$changes^"])
+    if head.is_none() || head != parent {
+        return false
+    }
+    git(worktree_path, ["read-tree", "--reset", "-u", changes.clone()]).ok && git(worktree_path, ["reset", "-q"]).ok
+}
+
+/// A worktree for a task whose own was deleted: where git already has its branch, else a new one.
+pub fn recover_worktree(st: ouid.State, project_path: str, task_number: i64) -> std.json.Value needs { ouid.Os } {
+    let .Some(t) = row(st, project_path, task_number) else { return failure("Task not found") }
+    let .Some(branch) = t.branch else { return failure("Task has no branch") }
+    let _ = git(project_path, ["worktree", "prune"])
+    if !branch_exists(project_path, branch) {
+        return failure("Branch not found")
+    }
+    let listing = git(project_path, ["worktree", "list", "--porcelain"])
+    for entry in listing.out.split("\n\n") {
+        let wt: str = ""
+        let on_branch = false
+        for line in entry.split("\n") {
+            if line.starts_with("worktree ") { wt = line[9..].clone() }
+            if line == "branch refs/heads/$branch" { on_branch = true }
+        }
+        if on_branch && wt.len() > 0 {
+            ouid.db.tasks.update_worktree_path(st.db, project_path, task_number, wt) ?? ()
+            return ok_started(st, project_path, task_number, wt)
+        }
+    }
+    let base_dir = worktree_base_dir(st.paths.worktrees, project_path)
+    std.sys.Fs.make_dir_all(base_dir) ?? ()
+    let n = task_number
+    while exists(std.path.join(base_dir, "T-$n")) {
+        n += 1
+    }
+    let worktree_path = std.path.join(base_dir, "T-$n")
+    let r = git(project_path, ["worktree", "add", worktree_path.clone(), branch.clone()])
+    if !r.ok {
+        return failure(r.err)
+    }
+    ouid.db.tasks.update_worktree_path(st.db, project_path, task_number, worktree_path) ?? ()
+    if !worktree_settings(st.db, project_path).clean_checkout {
+        copy_ignored_files(project_path, worktree_path)
+    }
+    ok_started(st, project_path, task_number, worktree_path)
+}
+
+priv fn ok_started(st: ouid.State, project_path: str, task_number: i64, worktree_path: str) -> std.json.Value needs { ouid.Os } {
+    let o = std.json.object()
+    o.push("success", ouid.flag(true))
+    if row(st, project_path, task_number) is .Some(t) {
+        o.push("task", t.to_json())
+    }
+    o.push("worktreePath", ouid.text(worktree_path))
+    o.finish()
+}
+
+/// Deletes a trashed task for good. Its branch goes too when `delete_branch` or nothing on it is
+/// unmerged; otherwise it stays as a plain branch.
+pub fn purge_task(st: ouid.State, project_path: str, task_number: i64, delete_branch: bool) -> std.json.Value needs { ouid.Os } {
+    let .Some(t) = trashed_row(st, project_path, task_number) else { return failure("No such task in the trash") }
+    let kept: Option<str> = .None
+    let branch: str = t.branch.clone() ?? ""
+    let live_owner = ouid.db.tasks.by_branch(st.db, project_path, branch) catch { ouid.db.DbError { .. } => .None }
+    if branch.len() > 0 && live_owner.is_none() && branch_exists(project_path, branch) {
+        if delete_branch || unmerged_commits(st, project_path, branch, t.merge_target) == 0 {
+            if !git(project_path, ["branch", "-D", branch.clone()]).ok {
+                kept = .Some(branch.clone())
+            }
+        } else {
+            kept = .Some(branch.clone())
+        }
+    }
+    let _ = git(project_path, ["update-ref", "-d", trash_ref(task_number)])
+    let deleted = try {
+        if t.worktree_path is .Some(w) {
+            let _ = st.db.run("DELETE FROM diff_notes WHERE worktree_path = ?", [.Text(w.clone())])?
+            let _ = st.db.run("DELETE FROM diff_folds WHERE worktree_path = ?", [.Text(w.clone())])?
+            let prefix = "wt:$w:"
+            let _ = st.db.run("DELETE FROM diff_lenses WHERE project_path = ? AND substr(subject_key, 1, ?) = ?", [.Text(project_path.clone()), .Int(prefix.len().to_i64()), .Text(prefix.clone())])?
+        }
+        ouid.db.tasks.delete(st.db, project_path, task_number)?
+        let where_chats = "project_path = ? AND task_id = ?"
+        let _ = st.db.run("DELETE FROM chat_subscriptions WHERE chat_id IN (SELECT id FROM chat_sessions WHERE $where_chats)", [.Text(project_path.clone()), .Int(task_number)])?
+        let _ = st.db.run("DELETE FROM chat_sessions WHERE $where_chats", [.Text(project_path.clone()), .Int(task_number)])?
+        success()
+    } catch {
+        ouid.db.DbError { message, .. } => failure(message),
+    }
+    if kept is .Some(k) { with_field(deleted, "branchKept", ouid.text(k)) } else { deleted }
+}
+
+/// The trashed tasks, `project_path`'s alone when given. Trashed chats are the chats slice's.
+pub fn list_trash(st: ouid.State, project_path: Option<str>) -> std.json.Value needs { ouid.Os } {
+    let rows = ouid.db.tasks.trashed(st.db) catch { ouid.db.DbError { .. } => [] }
+    let tasks: Vec<std.json.Value> = []
+    for t in rows {
+        if project_path is .Some(p) && t.project_path != p {
+            continue
+        }
+        let o = std.json.object()
+        o.push("projectPath", ouid.text(t.project_path))
+        o.push("taskNumber", ouid.int(t.task_number))
+        o.push("name", ouid.text(t.name))
+        if t.branch is .Some(b) && b.len() > 0 {
+            o.push("branch", ouid.text(b))
+        }
+        o.push("trashedAt", ouid.text(t.trashed_at.clone() ?? ""))
+        tasks.push(o.finish())
+    }
+    let o = std.json.object()
+    o.push("tasks", ouid.list(move tasks))
+    o.push("chats", ouid.list([]))
+    o.push("retentionDays", ouid.number(TRASH_RETENTION_DAYS))
+    o.finish()
+}
