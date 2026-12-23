@@ -26,6 +26,8 @@ Language or library gaps that block tests, each with its workaround or the wall.
 | No image decoder in std (no PNG/JPEG decode, crop or scale) | Squaring a project's image (WI1-3) | None needed: today's ouid hands squaring to the window too (`project-icon:square`); ouid reads PNG/JPEG headers and EXIF itself and checks the square's edge alpha by inflating its IDAT with `std.compress.deflate` |
 | A closure cannot be kept, so a request to the window cannot carry its continuation | Window round trips (`cli:*-op`), approved asks | `window_bridge.blood`'s `Then` enum names each continuation; another slice uses `Then.Slice { owner, key }`, which fires its `timer(owner, key)` and hands over the answer with `ouid.window.take_answer` |
 | A `match` on a temporary with a nested enum pattern (`.Ok(.Some(n))`) binds a view, so `.Err(e) => return e` is refused (`view_escapes`) | Nothing | Flatten the result type or bind it first |
+| No Unicode normalization (NFKD) in std | An automation named with accented letters (`Café` → `cafe`) gets the same id as today's | Its letters outside ASCII become `-`, so `Café` is `caf`; no test names one. A port of the NFKD decomposition tables would close it |
+| No network-interface listing (`getifaddrs`) in std | An automation URL on the tailnet (`--listen tailnet`) | Only `127.0.0.1` listens; a tailnet address reads `no-tailnet`. Two externs (`getifaddrs`, `freeifaddrs`) and walking the C list would close it |
 
 ## Measurements
 

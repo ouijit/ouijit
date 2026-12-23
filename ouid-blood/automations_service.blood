@@ -1,0 +1,802 @@
+namespace ouid.automations
+
+// Creating, changing and reading automations, as `src/automations/service.ts` and `api.ts` do.
+
+priv const COLUMNS: [str; 4] = ["todo", "in_progress", "in_review", "done"]
+priv const HOOKS: [str; 4] = ["start", "continue", "review", "done"]
+priv const EVENT_KINDS: [str; 5] = ["task-moved", "turn-ended", "asked", "hook-failed", "pr-changed"]
+priv const PR_CHANGES: [str; 5] = ["review-requested", "reviewed", "commented", "checks", "merged"]
+
+pub fn ostr(v: Option<str>) -> std.json.Value {
+    match v {
+        .Some(s) => ouid.text(s),
+        .None => std.json.Value.Null,
+    }
+}
+
+pub fn oint(v: Option<i64>) -> std.json.Value {
+    match v {
+        .Some(n) => ouid.int(n),
+        .None => std.json.Value.Null,
+    }
+}
+
+/// A body's fields, where "absent" and "null" differ: `command: null` removes the command.
+pub struct Input {
+    pub name: Option<str>
+    pub instructions: Option<str>
+    pub has_command: bool
+    pub command: Option<str>
+    pub triggers: Option<Vec<std.json.Value>>
+    pub has_project: bool
+    pub project: Option<str>
+    pub has_start_in: bool
+    pub start_in: Option<str>
+    pub sandbox: Option<str>
+    pub agent: Option<str>
+    pub cap: Option<std.json.Value>
+    pub time_limit: Option<std.json.Value>
+}
+
+priv fn truthy_text(body: std.json.Value, key: str) -> Option<str> {
+    non_empty(ouid.field_str(body, key))
+}
+
+pub fn input_of(body: std.json.Value) -> Input {
+    let triggers: Option<Vec<std.json.Value>> = .None
+    let t = ouid.field(body, "triggers")
+    if t.is_array() {
+        let items: Vec<std.json.Value> = []
+        for i in 0..t.len() {
+            if t.at_view(i) is .Some(item) {
+                items.push(item.to_owned())
+            }
+        }
+        triggers = .Some(items)
+    }
+    Input {
+        name: ouid.field_str(body, "name")
+        instructions: ouid.field_str(body, "instructions")
+        has_command: body.get_view("command").is_some()
+        command: ouid.field_str(body, "command")
+        triggers
+        has_project: body.get_view("project").is_some()
+        project: truthy_text(body, "project")
+        has_start_in: body.get_view("startIn").is_some()
+        start_in: truthy_text(body, "startIn")
+        sandbox: truthy_text(body, "sandbox")
+        agent: truthy_text(body, "agent")
+        cap: body.get_view("cap").map { move v => v.to_owned() }
+        time_limit: body.get_view("timeLimit").map { move v => v.to_owned() }
+    }
+}
+
+/// A whole number of at least one, as `positive` in service.ts takes it.
+priv fn positive(v: Option<std.json.Value>, fallback: i64) -> i64 fails { Refused } {
+    let .Some(value) = v else { return fallback }
+    if value.is_null() {
+        fail refused(400, "Not a positive whole number: 0")
+    }
+    let n: Option<i64> = if value.is_str() { try { .Some(std.num.parse_i64((value.as_str() ?? "").trim())?) } catch { _ => Option<i64>.None } } else { value.as_i64() }
+    let shown: str = if value.is_str() { value.as_str() ?? "" } else { value.encode() }
+    match n {
+        .Some(k) => if k >= 1 { k } else { fail refused(400, "Not a positive whole number: $shown") },
+        .None => fail refused(400, "Not a positive whole number: $shown"),
+    }
+}
+
+priv fn check_sandbox(s: Option<str>) -> str fails { Refused } {
+    let .Some(v) = s else { return "default" }
+    if v == "default" {
+        return "default"
+    }
+    if !listed(SANDBOXES, v) {
+        fail refused(400, "Not a sandbox: $v")
+    }
+    v.clone()
+}
+
+pub fn check_triggers(triggers: Vec<std.json.Value>) fails { Refused } {
+    let endpoints: u64 = 0
+    for t in triggers {
+        let kind = ouid.field_str(t, "kind") ?? ""
+        if kind == "endpoint" {
+            endpoints += 1
+        } else if kind == "schedule" {
+            if t.get_view("every") is .Some(e) {
+                let ok = e.as_i64() is .Some(n) && n >= 1 && e.as_f64() == .Some(n.to_f64())
+                if !ok {
+                    fail refused(400, "Not an interval")
+                }
+            } else if t.get_view("at") is .Some(a) {
+                let at = a.as_str() ?? a.encode()
+                if !is_clock_time(at) {
+                    fail refused(400, "Not a time: $at")
+                }
+            } else if ouid.field_str(t, "cron") is .Some(c) {
+                let _ = parse_cron(c)?
+            } else {
+                fail refused(400, "A schedule needs every, at or cron")
+            }
+        } else if kind == "event" {
+            let on = ouid.field_str(t, "on") ?? ouid.field(t, "on").encode()
+            if !listed(EVENT_KINDS, on) {
+                fail refused(400, "Not an event: $on")
+            }
+            if truthy_text(t, "to") is .Some(to) && !listed(COLUMNS, to) {
+                fail refused(400, "Not a column: $to")
+            }
+            if truthy_text(t, "hook") is .Some(hook) && !listed(HOOKS, hook) {
+                fail refused(400, "Not a hook: $hook")
+            }
+            if truthy_text(t, "change") is .Some(change) && !listed(PR_CHANGES, change) {
+                fail refused(400, "Not a change: $change")
+            }
+        } else {
+            fail refused(400, "Not a trigger: ${if t.get_view("kind").is_some() { kind } else { "undefined" }}")
+        }
+    }
+    if endpoints > 1 {
+        fail refused(400, "An automation has at most one endpoint")
+    }
+}
+
+/// `H:MM` or `HH:MM`.
+priv fn is_clock_time(at: str) -> bool {
+    let colon = at.find(":") ?? at.len()
+    if colon == 0 || colon > 2 || at.len() != colon + 3 {
+        return false
+    }
+    for i in 0..at.len() {
+        let c = at.byte(i)
+        if i != colon && !(c >= '0' && c <= '9') {
+            return false
+        }
+    }
+    true
+}
+
+priv fn check_project(mut st: ouid.State, project: Option<str>) needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let .Some(p) = project else { return }
+    if ouid.db.projects.by_path(st.db, p)?.is_none() {
+        fail refused(400, "Not a project on this machine: $p")
+    }
+}
+
+priv fn check_agent(agent: Option<str>) fails { Refused } {
+    if agent is .Some(a) && !listed(AGENTS, a) {
+        fail refused(400, "Not an agent: $a")
+    }
+}
+
+/// The agent a new one runs: its project's task agent, or for one standing alone Chat's.
+priv fn default_agent(st: ouid.State, project: Option<str>) -> str needs { ouid.Os } fails { ouid.db.DbError } {
+    let .Some(p) = project else {
+        let agent = ouid.db.settings.get(st.db, "homeChat:agent")? ?? ""
+        return if listed(AGENTS, agent) { agent } else { "claude" }
+    }
+    let raw = ouid.db.settings.get(st.db, "chat:taskStart:$p")? ?? ""
+    let opening = std.json.Value.parse(raw) ?? std.json.Value.Null
+    let stored = ouid.field_str(opening, "agent") ?? ""
+    let legacy = opening.get_view("chatHooks").is_none() && (opening.get_view("setup").is_some() || opening.get_view("firstMessage").is_some())
+    if listed(AGENTS, stored) && !(legacy && stored == "claude") {
+        return stored
+    }
+    let task_agent = ouid.db.settings.get(st.db, "chat:taskAgent")? ?? ""
+    if listed(AGENTS, task_agent) { task_agent } else { "claude" }
+}
+
+/// Where its runs go: its own choice, else its project's default, else Chat's.
+pub fn runs_in(st: ouid.State, d: Def) -> str needs { ouid.Os } {
+    if d.sandbox != "default" {
+        return d.sandbox.clone()
+    }
+    let key = match d.project {
+        .Some(p) => "defaultSandbox:$p",
+        .None => "homeChat:sandbox",
+    }
+    let stored = (ouid.db.settings.get(st.db, key) ?? Option<str>.None) ?? ""
+    if listed(SANDBOXES, stored) { stored } else { "none" }
+}
+
+pub fn require_def(st: ouid.State, id: str) -> Def needs { ouid.Os } fails { Refused } {
+    match read_def(st.automations.root, id) {
+        .Some(d) => d,
+        .None => fail refused(404, "No automation $id"),
+    }
+}
+
+pub fn create_def(mut st: ouid.State, input: Input, paused: bool, draft: bool) -> Def needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let name: str = (input.name ?? "").trim().clone()
+    if name.len() == 0 {
+        fail refused(400, "An automation needs a name")
+    }
+    let instructions: str = (input.instructions ?? "").trim().clone()
+    let command = non_empty(input.command.clone().map { move c => c.trim().clone() })
+    if instructions.len() == 0 && command.is_none() {
+        fail refused(400, "An automation needs a command, instructions, or both")
+    }
+    let triggers = input.triggers.clone() ?? []
+    check_triggers(triggers)?
+    check_project(mut st, input.project)?
+    check_agent(input.agent)?
+    let agent = match input.agent {
+        .Some(a) => a.clone(),
+        .None => default_agent(st, input.project)?,
+    }
+    let d = Def {
+        id: free_id(st.automations.root, name)
+        name
+        project: input.project.clone()
+        start_in: if input.project.is_none() { input.start_in.clone() } else { .None }
+        triggers
+        agent
+        sandbox: check_sandbox(input.sandbox)?
+        state: if draft { "draft" } else if paused { "paused" } else { "active" }
+        cap: positive(input.cap, DEFAULT_CAP)?
+        time_limit: positive(input.time_limit, DEFAULT_TIME_LIMIT)?
+        command
+        instructions
+    }
+    write_def(st.automations.root, d)?
+    announce(mut st)
+    d
+}
+
+pub fn edit_def(mut st: ouid.State, id: str, input: Input) -> Def needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let d = require_def(st, id)?
+    if input.triggers is .Some(t) {
+        check_triggers(t)?
+    }
+    if input.has_project {
+        check_project(mut st, input.project)?
+    }
+    check_agent(input.agent)?
+    if input.name is .Some(n) && n.trim().len() == 0 {
+        fail refused(400, "An automation needs a name")
+    }
+    let project = if input.has_project { input.project.clone() } else { d.project.clone() }
+    let start_in: Option<str> = if project.is_some() { .None } else if input.has_start_in { input.start_in.clone() } else { d.start_in.clone() }
+    let next = Def {
+        id: d.id.clone()
+        name: match input.name { .Some(n) => n.trim().clone(), .None => d.name.clone() }
+        project
+        start_in
+        triggers: input.triggers.clone() ?? d.triggers.clone()
+        agent: input.agent.clone() ?? d.agent.clone()
+        sandbox: if input.sandbox.is_some() { check_sandbox(input.sandbox)? } else { d.sandbox.clone() }
+        state: d.state.clone()
+        cap: if input.cap.is_some() { positive(input.cap, d.cap)? } else { d.cap }
+        time_limit: if input.time_limit.is_some() { positive(input.time_limit, d.time_limit)? } else { d.time_limit }
+        command: if input.has_command { non_empty(input.command.clone().map { move c => c.trim().clone() }) } else { d.command.clone() }
+        instructions: match input.instructions { .Some(i) => i.trim().clone(), .None => d.instructions.clone() }
+    }
+    if next.instructions.len() == 0 && next.command.is_none() {
+        fail refused(400, "An automation needs a command, instructions, or both")
+    }
+    write_def(st.automations.root, next)?
+    announce(mut st)
+    next
+}
+
+/// Pause, resume, or a draft created: what the user decides, written to its file.
+pub fn set_stored_state(mut st: ouid.State, id: str, state: str) -> Def needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let d = require_def(st, id)?
+    d.state = state.clone()
+    write_def(st.automations.root, d)?
+    if state == "active" {
+        let row = ouid.db.automations.state(st.db, id)?
+        row.failures = 0
+        row.failing_since = .None
+        row.failing_seen = .None
+        row.reason = .None
+        row.scheduled_through = .Some(now_ms())
+        ouid.db.automations.set_state(st.db, row)?
+    }
+    announce(mut st)
+    d
+}
+
+pub fn delete_def(mut st: ouid.State, id: str) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let _ = require_def(st, id)?
+    stop_run(mut st, id, "Deleted")?
+    ouid.db.automations.delete(st.db, id)?
+    let dir = dir_of(st.automations.root, id)
+    let trash = std.path.join(std.path.join(std.sys.Env.var("HOME") ?? "/", ".Trash"), "$id ${now_ms()}")
+    let moved = try {
+        std.sys.Fs.rename(dir, trash)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if !moved {
+        std.sys.Fs.remove_tree(dir) ?? ()
+    }
+    announce(mut st)
+    ouid.object1("deleted", ouid.text(id))
+}
+
+pub fn set_notes(mut st: ouid.State, id: str, notes: str) needs { ouid.Os } fails { Refused } {
+    let _ = require_def(st, id)?
+    write_notes(st.automations.root, id, notes)
+    announce(mut st)
+}
+
+/// A new secret for the URL, shown this once; only its hash is kept.
+pub fn rotate_secret(mut st: ouid.State, id: str) -> str needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let _ = require_def(st, id)?
+    let raw = std.sys.Random.bytes(24) ?? std.bytes.of_str("${now_ms()}")
+    let secret = "ouat_${std.enc.base64_str(raw, std.enc.Base64.UrlNoPad)}"
+    let row = ouid.db.automations.state(st.db, id)?
+    row.secret_hash = .Some(hash_secret(secret))
+    ouid.db.automations.set_state(st.db, row)?
+    secret
+}
+
+pub fn hash_secret(secret: str) -> str {
+    let digest = std.crypto.sha256(std.bytes.of_str(secret))
+    let out: str = ""
+    std.enc.push_hex_in(mut out, digest, 32, std.enc.Case.Lower)
+    out
+}
+
+/// The page seen: a failing automation leaves Inbox until its state next changes.
+pub fn see(mut st: ouid.State, id: str) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let d = require_def(st, id)?
+    let row = ouid.db.automations.state(st.db, id)?
+    if row.failing_since.is_some() {
+        row.failing_seen = .Some(now_ms())
+        ouid.db.automations.set_state(st.db, row)?
+        announce(mut st)
+    }
+    summary_of(st, d)?.finish()
+}
+
+// ── Reading ─────────────────────────────────────────────────────────
+
+pub fn state_of(st: ouid.State, d: Def, failures: i64) -> str {
+    if d.state == "draft" {
+        return "draft"
+    }
+    if st.automations.runs.contains(d.id) {
+        return "running"
+    }
+    if d.state == "failed" || d.state == "paused" {
+        return d.state.clone()
+    }
+    if failures > 0 || kept_restarting(st, d.id) { "degraded" } else { "active" }
+}
+
+priv fn next_scheduled(st: ouid.State, d: Def, state: str, now: i64) -> Option<i64> needs { ouid.Os } {
+    if state != "active" && state != "degraded" {
+        return .None
+    }
+    let soonest: Option<i64> = .None
+    for t in d.triggers {
+        if ouid.field_str(t, "kind") != .Some("schedule") {
+            continue
+        }
+        if next_run(t, now) is .Some(at) {
+            soonest = .Some(match soonest { .Some(s) => std.num.min(s, at), .None => at })
+        }
+    }
+    soonest
+}
+
+priv fn waiting_on(st: ouid.State, id: str) -> Option<str> {
+    match st.automations.runs.get_view(id) {
+        .Some(r) => if r.waiting { .Some(r.run_id.clone()) } else { .None },
+        .None => .None,
+    }
+}
+
+pub fn summary_of(st: ouid.State, d: Def) -> std.json.ObjectBuilder needs { ouid.Os } fails { ouid.db.DbError } {
+    let row = ouid.db.automations.state(st.db, d.id)?
+    let state = state_of(st, d, row.failures)
+    let last = ouid.db.automations.runs(st.db, d.id, 1, false, .None)?
+    let waiting = waiting_on(st, d.id)
+    let failing = d.state == "failed" || row.failures > 0
+    let unseen = failing && row.failing_since is .Some(since) && (row.failing_seen is .None || (row.failing_seen ?? 0) < since)
+    let o = std.json.object()
+    o.push("id", ouid.text(d.id))
+    o.push("name", ouid.text(d.name))
+    o.push("project", ostr(d.project))
+    o.push("folder", ouid.text(dir_of(st.automations.root, d.id)))
+    o.push("state", ouid.text(state))
+    o.push("next", oint(next_scheduled(st, d, state, now_ms())))
+    o.push("last", if last.len() > 0 { ouid.int(last[0].started_at) } else { std.json.Value.Null })
+    o.push("waitingOn", ostr(waiting))
+    o.push("failingUnseen", ouid.flag(unseen))
+    o.push("needsYou", ouid.flag(waiting.is_some() || unseen))
+    o
+}
+
+priv fn project_names(st: ouid.State) -> Map<str, str> needs { ouid.Os } {
+    let names: Map<str, str> = Map.new()
+    for p in ouid.db.projects.all(st.db) ?? [] {
+        names.insert(p.path.clone(), p.name.clone())
+    }
+    names
+}
+
+priv fn project_name(names: Map<str, str>, path: str) -> str {
+    match names.get_view(path) {
+        .Some(n) => n.to_owned(),
+        .None => basename(path),
+    }
+}
+
+priv fn column_words(column: str) -> str {
+    match column {
+        "todo" => "To do",
+        "in_progress" => "In progress",
+        "in_review" => "In review",
+        "done" => "Done",
+        _ => column.clone(),
+    }
+}
+
+priv fn change_words(change: str) -> str {
+    match change {
+        "review-requested" => "asks for your review",
+        "reviewed" => "gets a review",
+        "commented" => "gets a comment",
+        "checks" => "finishes its checks",
+        "merged" => "is merged",
+        _ => "changes",
+    }
+}
+
+pub fn trigger_words(t: std.json.Value, names: Map<str, str>) -> str {
+    let kind = ouid.field_str(t, "kind") ?? ""
+    if kind == "schedule" {
+        return "Every ${schedule_words(t)}"
+    }
+    if kind != "event" {
+        return "When it’s called"
+    }
+    let where_: str = match truthy_text(t, "project") {
+        .Some(p) => project_name(names, p),
+        .None => "any project",
+    }
+    let on = ouid.field_str(t, "on") ?? ""
+    if on == "task-moved" {
+        let to: str = match truthy_text(t, "to") { .Some(c) => " to ${column_words(c)}", .None => "" }
+        return "A task in $where_ moves$to"
+    }
+    if on == "turn-ended" {
+        return "A chat in $where_ finishes a turn"
+    }
+    if on == "asked" {
+        return "A chat in $where_ asks"
+    }
+    if on == "hook-failed" {
+        let hook: str = match truthy_text(t, "hook") { .Some(h) => " $h", .None => "" }
+        return "A$hook hook fails in $where_"
+    }
+    let who = if ouid.field_bool(t, "mine") == .Some(true) { "One of your pull requests" } else { "A pull request" }
+    let what: str = match truthy_text(t, "change") { .Some(c) => change_words(c), .None => "changes" }
+    "$who in $where_ $what"
+}
+
+/// A copy of `v`'s fields, to add more to.
+priv fn fields_of(v: std.json.Value) -> std.json.ObjectBuilder {
+    let o = std.json.object()
+    match v {
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                o.push(keys.get(i).clone(), values.get(i).clone())
+            }
+        },
+        _ => (),
+    }
+    o
+}
+
+pub fn address_of(st: ouid.State, id: str) -> str {
+    "http://127.0.0.1:${st.automations.port}/automations/$id"
+}
+
+pub fn view_of(st: ouid.State, d: Def) -> std.json.ObjectBuilder needs { ouid.Os } fails { ouid.db.DbError } {
+    let o = summary_of(st, d)?
+    let row = ouid.db.automations.state(st.db, d.id)?
+    let last = ouid.db.automations.runs(st.db, d.id, 1, false, .None)?
+    let state = state_of(st, d, row.failures)
+    let stopped = next_scheduled(st, d, state, now_ms()).is_none()
+    let names = project_names(st)
+    let now = now_ms()
+    let triggers: Vec<std.json.Value> = []
+    for t in d.triggers {
+        let v = fields_of(t)
+        v.push("words", ouid.text(trigger_words(t, names)))
+        let kind = ouid.field_str(t, "kind") ?? ""
+        if kind == "schedule" && !stopped {
+            v.push("next", oint(next_run(t, now)))
+        }
+        if kind == "endpoint" {
+            v.push("cli", ouid.text("ouijit automation trigger ${d.id} --payload - --id <key>"))
+            if truthy_text(t, "url").is_some() {
+                v.push("address", ouid.text(address_of(st, d.id)))
+            }
+            if truthy_text(t, "keepRunning").is_some() {
+                v.push("kept", kept_status(st, d.id))
+            }
+        }
+        triggers.push(v.finish())
+    }
+    let last_outcome: Option<str> = if last.len() > 0 { .Some(last[0].outcome.clone()) } else { .None }
+    let last_summary: Option<str> = if last.len() > 0 { last[0].summary.clone() } else { .None }
+    let failing = state == "degraded" || state == "failed"
+    o.push("triggers", ouid.list(triggers))
+    o.push("agent", ouid.text(d.agent))
+    o.push("sandbox", ouid.text(d.sandbox))
+    o.push("runsIn", ouid.text(runs_in(st, d)))
+    o.push("startIn", ouid.text(start_in_of(st.automations.root, d)))
+    o.push("cap", ouid.int(d.cap))
+    o.push("timeLimit", ouid.int(d.time_limit))
+    o.push("command", ostr(d.command))
+    o.push("instructions", ouid.text(d.instructions))
+    o.push("notes", ouid.text(read_notes(st.automations.root, d.id)))
+    o.push("reason", if failing { ostr(if row.reason.is_some() { row.reason.clone() } else { last_summary.clone() }) } else { std.json.Value.Null })
+    o.push("failures", ouid.int(row.failures))
+    o.push("lastOutcome", ostr(last_outcome))
+    o.push("lastSummary", ostr(last_summary))
+    o
+}
+
+/// `?project=` lists one project's, `?standalone` those standing alone, by name.
+pub fn list_summaries(st: ouid.State, project: Option<str>, standalone: bool) -> std.json.Value needs { ouid.Os } fails { ouid.db.DbError } {
+    let defs = list_defs(st.automations.root)
+    defs.retain { d => d.state != "draft" }
+    defs.retain { d => match project { .Some(p) => d.project == Option<str>.Some(p.clone()), .None => !standalone || d.project.is_none() } }
+    defs.sort_by { a, b => a.name.cmp(b.name) }
+    let out: Vec<std.json.Value> = []
+    for d in defs {
+        out.push(summary_of(st, d)?.finish())
+    }
+    ouid.list(out)
+}
+
+pub fn caller_value(c: ouid.db.automations.Caller) -> std.json.Value {
+    if c.is_none() {
+        return std.json.Value.Null
+    }
+    let o = std.json.object()
+    o.push("session", ostr(c.session))
+    o.push("run", ostr(c.run))
+    o.push("automation", ostr(c.automation))
+    o.finish()
+}
+
+/// A key Ouijit made up, as a schedule's or Run now's, says nothing the words don't.
+priv fn key_shown(key: str, source: str) -> Option<str> {
+    if key.starts_with("$source:") { .None } else { .Some(key.clone()) }
+}
+
+pub fn run_view(st: ouid.State, run: ouid.db.automations.RunRow) -> std.json.ObjectBuilder needs { ouid.Os } fails { ouid.db.DbError } {
+    let deliveries = ouid.db.automations.deliveries_of(st.db, run.id)?
+    let o = std.json.object()
+    o.push("id", ouid.text(run.id))
+    o.push("automationId", ouid.text(run.automation_id))
+    o.push("sessionId", ostr(run.session_id))
+    o.push("trial", ouid.flag(run.trial))
+    o.push("startedAt", ouid.int(run.started_at))
+    o.push("endedAt", oint(run.ended_at))
+    o.push("outcome", ouid.text(run.outcome))
+    o.push("summary", ostr(run.summary))
+    if deliveries.len() > 0 {
+        let first = deliveries[0]
+        o.push("woke", ouid.text(first.words))
+        o.push("wokeSource", ouid.text(first.source))
+        o.push("wokeKey", ostr(key_shown(first.key, first.source)))
+    } else {
+        o.push("woke", ouid.text("Run now"))
+        o.push("wokeSource", std.json.Value.Null)
+        o.push("wokeKey", std.json.Value.Null)
+    }
+    o.push("more", ouid.number(if deliveries.len() > 1 { deliveries.len() - 1 } else { 0 }))
+    o.push("waiting", ouid.flag(waiting_on(st, run.automation_id) == Option<str>.Some(run.id.clone())))
+    o.push("output", ostr(run.output))
+    o.push("exitCode", oint(run.exit_code))
+    o.push("caller", caller_value(run.caller))
+    o
+}
+
+pub fn runs_of(st: ouid.State, id: str, limit: i64, before: Option<str>) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let draft = require_def(st, id)?.state == "draft"
+    let out: Vec<std.json.Value> = []
+    for run in ouid.db.automations.runs(st.db, id, limit, draft, before)? {
+        out.push(run_view(st, run)?.finish())
+    }
+    ouid.list(out)
+}
+
+pub fn deliveries_view(st: ouid.State, id: str, limit: i64) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let _ = require_def(st, id)?
+    let out: Vec<std.json.Value> = []
+    for d in ouid.db.automations.deliveries(st.db, id, limit)? {
+        let o = std.json.object()
+        o.push("id", ouid.int(d.id))
+        o.push("at", ouid.int(d.at))
+        o.push("source", ouid.text(d.source))
+        o.push("key", ouid.text(d.key))
+        o.push("words", ouid.text(d.words))
+        o.push("status", ouid.text(d.status))
+        o.push("runId", ostr(d.run_id))
+        o.push("caller", caller_value(d.caller))
+        out.push(o.finish())
+    }
+    ouid.list(out)
+}
+
+pub fn skipped_view(st: ouid.State, id: str, since: Option<i64>) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let _ = require_def(st, id)?
+    let out: Vec<std.json.Value> = []
+    for d in ouid.db.automations.skipped(st.db, id, since, 500)? {
+        let o = std.json.object()
+        o.push("id", ouid.int(d.id))
+        o.push("at", ouid.int(d.at))
+        o.push("words", ouid.text(d.words))
+        o.push("key", ostr(key_shown(d.key, d.source)))
+        o.push("reason", ouid.text(if d.status == "duplicate" { "duplicate" } else { "capped" }))
+        let original: std.json.Value = match d.original_at {
+            .Some(at) => {
+                let orig = std.json.object()
+                orig.push("at", ouid.int(d.original_started ?? at))
+                orig.push("ran", ouid.flag(d.original_started.is_some()))
+                orig.finish()
+            },
+            .None => std.json.Value.Null,
+        }
+        o.push("original", original)
+        out.push(o.finish())
+    }
+    ouid.list(out)
+}
+
+/// A URL turned on gets its secret, shown in this answer alone.
+pub fn with_new_secret(mut st: ouid.State, d: Def) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let o = view_of(st, d)?
+    let wants_url = match endpoint_of(d) {
+        .Some(e) => truthy_text(e, "url").is_some(),
+        .None => false,
+    }
+    if wants_url && ouid.db.automations.state(st.db, d.id)?.secret_hash.is_none() {
+        o.push("secret", ouid.text(rotate_secret(mut st, d.id)?))
+    }
+    o.finish()
+}
+
+// ── Taking a call ───────────────────────────────────────────────────
+
+pub const MAX_PAYLOAD_BYTES: u64 = 262144
+priv const DUPLICATE_WINDOW_MS: i64 = 86400000
+priv const HOUR_MS: i64 = 3600000
+priv const PENDING_LIMIT: u64 = 100
+
+pub struct Delivery {
+    pub source: str
+    pub key: Option<str>
+    pub words: str
+    pub payload: Option<str>
+    pub caller: ouid.db.automations.Caller
+}
+
+pub fn new_id() -> str needs { ouid.Os } {
+    try { std.Uuid.v4()?.text() } catch { _ => "${now_ms()}" }
+}
+
+/// Every trigger's way in. A delivery is logged with what became of it, and an accepted one
+/// waits, with any others, for the automation's next run.
+pub fn deliver(mut st: ouid.State, d: Def, delivery: Delivery, now: i64) -> (str, i64) needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    if delivery.payload is .Some(p) && p.len() > MAX_PAYLOAD_BYTES {
+        fail refused(413, "A payload is at most 256 KB")
+    }
+    let manual = delivery.source == "manual"
+    let key = delivery.key.clone() ?? "${delivery.source}:${new_id()}"
+    let status: str = if !manual && d.state != "active" {
+        "paused"
+    } else if ouid.db.automations.seen(st.db, d.id, key, now - DUPLICATE_WINDOW_MS)? {
+        "duplicate"
+    } else if !manual && ouid.db.automations.accepted_since(st.db, d.id, now - HOUR_MS)? >= d.cap {
+        "capped"
+    } else if ouid.db.automations.pending(st.db, d.id)?.len() >= PENDING_LIMIT {
+        "refused"
+    } else {
+        "accepted"
+    }
+    let row = ouid.db.automations.add_delivery(st.db, ouid.db.automations.DeliveryRow {
+        id: 0
+        automation_id: d.id.clone()
+        at: now
+        source: delivery.source.clone()
+        key
+        words: delivery.words.clone()
+        payload: delivery.payload.clone()
+        status: status.clone()
+        run_id: .None
+        caller: delivery.caller.clone()
+        original_at: .None
+        original_started: .None
+    })?
+    if status == "accepted" {
+        next_run_for(mut st, d.id)
+    }
+    (status, row)
+}
+
+pub fn log_skipped(st: ouid.State, id: str, source: str, key: str, words: str, at: i64) needs { ouid.Os } fails { ouid.db.DbError } {
+    let _ = ouid.db.automations.add_delivery(st.db, ouid.db.automations.DeliveryRow {
+        id: 0
+        automation_id: id.clone()
+        at
+        source: source.clone()
+        key: key.clone()
+        words: words.clone()
+        payload: .None
+        status: "skipped"
+        run_id: .None
+        caller: ouid.db.automations.Caller.none()
+        original_at: .None
+        original_started: .None
+    })?
+}
+
+/// The key a call is deduplicated by: its own, else its payload's `id`.
+pub fn call_key(key: Option<str>, payload: Option<str>) -> Option<str> {
+    if non_empty(key) is .Some(k) {
+        return .Some(k)
+    }
+    let .Some(p) = payload else { return .None }
+    let parsed = std.json.Value.parse(p) ?? std.json.Value.Null
+    let id = ouid.field(parsed, "id")
+    if id.is_str() {
+        return id.as_str()
+    }
+    if id.is_number() {
+        return .Some(id.encode())
+    }
+    .None
+}
+
+pub fn trigger(mut st: ouid.State, id: str, body: std.json.Value, source: str, header: Option<str>, caller: ouid.db.automations.Caller) -> std.json.Value needs { ouid.Os } fails { Refused, ouid.db.DbError } {
+    let d = require_def(st, id)?
+    if d.state == "draft" {
+        fail refused(404, "No automation $id")
+    }
+    let p = ouid.field(body, "payload")
+    let payload: Option<str> = if p.is_null() { .None } else if p.is_str() { p.as_str() } else { .Some(p.encode()) }
+    let given: Option<str> = match truthy_text(body, "id") { .Some(k) => .Some(k), .None => header.clone() }
+    let key = call_key(given, payload)
+    let (status, delivery) = deliver(mut st, d, Delivery { source: source.clone(), key, words: if source == "cli" { "CLI" } else { "URL" }, payload, caller: caller.clone() }, now_ms())?
+    let o = std.json.object()
+    o.push("status", ouid.text(status))
+    o.push("delivery", ouid.int(delivery))
+    o.finish()
+}
+
+/// Who made an API call, by the id its token was issued to: a terminal or chat, an automation
+/// run's agent (its chat) or command (the run's own id), or a kept command (`kept-<automation>`).
+pub fn caller_of(st: ouid.State, session: str) -> ouid.db.automations.Caller needs { ouid.Os } {
+    if session.len() == 0 {
+        return ouid.db.automations.Caller.none()
+    }
+    if session.starts_with("kept-") {
+        return ouid.db.automations.Caller { session: .None, run: .None, automation: .Some(session[5..].clone()) }
+    }
+    let command_run = ouid.db.automations.run(st.db, session) ?? .None
+    if command_run is .Some(r) {
+        return ouid.db.automations.Caller { session: .None, run: .Some(r.id.clone()), automation: .Some(r.automation_id.clone()) }
+    }
+    let by_session = ouid.db.automations.run_by_session(st.db, session) ?? .None
+    match by_session {
+        .Some(r) => ouid.db.automations.Caller { session: .Some(session.clone()), run: .Some(r.id.clone()), automation: .Some(r.automation_id.clone()) },
+        .None => ouid.db.automations.Caller { session: .Some(session.clone()), run: .None, automation: .None },
+    }
+}
+
+/// The automation run behind a caller's token, if any: a task it creates or starts records it
+/// (`createdByRun`, `startedByRun`), as the router's `recordRunOnTask` does.
+pub fn run_of_caller(st: ouid.State, session: str) -> Option<str> needs { ouid.Os } {
+    caller_of(st, session).run
+}
