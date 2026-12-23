@@ -234,12 +234,6 @@ func Run(r *Request, reply func(status int, data any)) {
 		return
 	}
 	reply(200, map[string]any{"data": result})
-	for _, then := range thens {
-		then(result)
-	}
-	for _, a := range afters {
-		a(r, route, result)
-	}
 	if route.Mutating {
 		resource := ""
 		if len(r.Segments) > 0 {
@@ -251,6 +245,12 @@ func Run(r *Request, reply func(status int, data any)) {
 			"resource": resource,
 			"ts":       time.Now().UnixMilli(),
 		})
+	}
+	for _, then := range thens {
+		then(result)
+	}
+	for _, a := range afters {
+		a(r, route, result)
 	}
 }
 
