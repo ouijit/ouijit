@@ -70,8 +70,8 @@ async function openTerminal(ouid: Ouid, op: Op): Promise<OpResponse> {
       taskId,
       ...(taskId !== null && { worktreePath: cwd }),
       ...(sandbox && { sandbox }),
+      ...(chat.model && { model: chat.model }),
     });
-    if (chat.model) await ouid.call('chat:set-model', id, chat.model);
     if (chat.prompt) await ouid.call('chat:prompt', id, { text: chat.prompt }, 'auto');
     return { ok: true, ptyId: id };
   }
