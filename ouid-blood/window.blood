@@ -11,7 +11,7 @@ pub struct State {
     pub next_wait: u64,
     pub next_square: u64,
     pub squares: Map<u64, Square>,
-    pub transparent: Map<str, bool>,
+    pub plans: Map<str, PlanWatch>,
 }
 
 pub fn State.new() -> State {
@@ -23,7 +23,7 @@ pub fn State.new() -> State {
         next_wait: 1,
         next_square: 1,
         squares: Map.new(),
-        transparent: Map.new(),
+        plans: Map.new(),
     }
 }
 
@@ -44,6 +44,12 @@ pub fn invoke(st: ouid.State) -> Vec<str> {
         "diff-notes:save",
         "diff-notes:discard",
         "diff-notes:clear",
+        "plan:read",
+        "plan:read-image",
+        "plan:watch",
+        "plan:unwatch",
+        "plan:check-files-exist",
+        "plan:list-files",
     ]
 }
 
@@ -122,6 +128,9 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
         let _ = ouid.db.projects.set_icon_color(st.db, ouid.arg_str(args, 0) ?? "", color) ?? ()
         return done()
     }
+    if channel.starts_with("plan:") {
+        return .Done { value: plan_call(mut st, channel, args) }
+    }
     if channel.starts_with("diff-notes:") {
         return .Done { value: notes_call(st, channel, args) }
     }
@@ -186,6 +195,8 @@ pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
         timed_out(mut st, std.num.parse_u64(key[8..].clone()) ?? 0)
     } else if key.starts_with("askwait:") {
         ask_wait_over(mut st, key[8..].clone())
+    } else if key == "plans" {
+        poll_plans(mut st)
     } else if key.starts_with("square:") {
         square_timed_out(mut st, std.num.parse_u64(key[7..].clone()) ?? 0)
     }

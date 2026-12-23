@@ -1,0 +1,236 @@
+namespace ouid.window
+
+// A markdown panel's file, read and watched for the window as `src/ipc/handlers/plan.ts` does:
+// the panel is sent the file again each time it, or an image it shows, is saved.
+
+/// How often watched files are looked at. They are polled because an editor saves by writing a
+/// new file and renaming it over the old one, which a watch on the old file's descriptor misses.
+priv const PLAN_POLL_MS: u64 = 250
+
+priv const MAX_IMAGE_BYTES: u64 = 12582912
+
+pub struct Watched {
+    pub path: str,
+    pub stamp: str,
+}
+
+pub struct PlanWatch {
+    /// The path the window named, which `plan:content-changed` carries back.
+    pub named: str,
+    pub plan: Watched,
+    pub images: Vec<Watched>,
+}
+
+priv fn is_markdown(p: str) -> bool {
+    lower(p).ends_with(".md")
+}
+
+/// What changes when a file is saved, or `-` for no file.
+priv fn stamp_of(p: str) -> str needs { ouid.Os } {
+    match (try std.sys.Fs.stat(p)).ok() {
+        .Some(s) => "${s.modified.ns}:${s.len}:${s.inode}",
+        .None => "-",
+    }
+}
+
+priv fn absolute(p: str) -> str needs { ouid.Os } {
+    if p.starts_with("/") {
+        return std.path.normalize(p)
+    }
+    std.path.normalize(std.path.join(std.sys.Env.var("PWD") ?? "/", p))
+}
+
+pub fn image_mime(p: str) -> str {
+    let ext = match (try p.rfind(".")).ok() {
+        .Some(i) => lower(p[i + 1..].clone()),
+        .None => return "",
+    }
+    if ext == "apng" { return "image/apng" }
+    if ext == "avif" { return "image/avif" }
+    if ext == "bmp" { return "image/bmp" }
+    if ext == "gif" { return "image/gif" }
+    if ext == "heic" { return "image/heic" }
+    if ext == "ico" { return "image/x-icon" }
+    if ext == "jpeg" || ext == "jpg" { return "image/jpeg" }
+    if ext == "png" { return "image/png" }
+    if ext == "svg" { return "image/svg+xml" }
+    if ext == "tif" || ext == "tiff" { return "image/tiff" }
+    if ext == "webp" { return "image/webp" }
+    ""
+}
+
+/// The image a markdown file's `src` names, beside the file; its query and fragment dropped.
+pub fn markdown_image_file(markdown: str, src: str) -> str {
+    let end = src.len()
+    for i in 0..src.len() {
+        if end == src.len() && (src.byte(i) == '?' || src.byte(i) == '#') {
+            end = i
+        }
+    }
+    let name = decoded(src[0..end].clone())
+    if name.starts_with("/") {
+        return std.path.normalize(name)
+    }
+    std.path.normalize(std.path.join(std.path.parent(markdown) ?? "/", name))
+}
+
+priv fn image_data_url(file: str) -> std.json.Value needs { ouid.Os } {
+    let mime = image_mime(file)
+    if mime.len() == 0 {
+        return std.json.Value.Null
+    }
+    let .Some(s) = (try std.sys.Fs.stat(file)).ok() else { return std.json.Value.Null }
+    if s.kind != .File || s.len > MAX_IMAGE_BYTES {
+        return std.json.Value.Null
+    }
+    let .Some(data) = (try std.sys.Fs.read(file)).ok() else { return std.json.Value.Null }
+    ouid.text("data:$mime;base64,${std.enc.base64_str(data, std.enc.Base64.Standard)}")
+}
+
+pub fn plan_call(mut st: ouid.State, channel: str, args: std.json.Value) -> std.json.Value needs { ouid.Os } {
+    let named = ouid.arg_str(args, 0) ?? ""
+    let resolved = absolute(named)
+    if channel == "plan:read" {
+        if !is_markdown(resolved) { return std.json.Value.Null }
+        return match (try std.sys.Fs.read_text(resolved)).ok() {
+            .Some(t) => ouid.text(t),
+            .None => std.json.Value.Null,
+        }
+    }
+    if channel == "plan:read-image" {
+        if !is_markdown(resolved) { return std.json.Value.Null }
+        let file = markdown_image_file(resolved, ouid.arg_str(args, 1) ?? "")
+        if st.window.plans.remove(resolved.clone()) is .Some(w) {
+            let known = false
+            for im in w.images {
+                if im.path == file { known = true }
+            }
+            if !known {
+                w.images.push(Watched { path: file.clone(), stamp: stamp_of(file) })
+            }
+            st.window.plans.insert(resolved.clone(), move w)
+        }
+        return image_data_url(file)
+    }
+    if channel == "plan:watch" {
+        if !is_markdown(resolved) { return ouid.object1("success", ouid.flag(false)) }
+        if !st.window.plans.contains(resolved.clone()) {
+            if st.window.plans.len() == 0 {
+                st.after(PLAN_POLL_MS, "window", "plans")
+            }
+            st.window.plans.insert(resolved.clone(), PlanWatch {
+                named: named.clone(),
+                plan: Watched { path: resolved.clone(), stamp: stamp_of(resolved) },
+                images: [],
+            })
+        }
+        return ouid.object1("success", ouid.flag(true))
+    }
+    if channel == "plan:unwatch" {
+        st.window.plans.remove(resolved)
+        return std.json.Value.Null
+    }
+    if channel == "plan:check-files-exist" {
+        let o = std.json.object()
+        let files = ouid.arg(args, 1)
+        for i in 0..files.len() {
+            let f = ouid.arg_str(files, i) ?? ""
+            o.push(f, ouid.flag(exists_within(named, f)))
+        }
+        return o.finish()
+    }
+    list_markdown_files(named)
+}
+
+/// Whether `relative` names a file inside `base` once symlinks are followed: a symlink planted in
+/// a worktree does not leak whether a host file exists.
+priv fn exists_within(base: str, relative: str) -> bool needs { ouid.Os } {
+    let candidate = if relative.starts_with("/") { relative.clone() } else { std.path.join(base, relative) }
+    let .Some(real) = (try std.sys.Fs.resolve(candidate)).ok() else { return false }
+    let real_base = std.sys.Fs.resolve(base) ?? base.clone()
+    real == real_base || real.starts_with("$real_base/")
+}
+
+/// Looks at every watched file, and sends a panel its file again where it or one of its images
+/// was saved.
+pub fn poll_plans(mut st: ouid.State) needs { ouid.Os } {
+    let keys: Vec<str> = []
+    for k in st.window.plans.keys_view() {
+        keys.push(k.clone())
+    }
+    for k in keys {
+        let .Some(w) = st.window.plans.remove(k.clone()) else { continue }
+        let changed = false
+        let now = stamp_of(w.plan.path)
+        if now != w.plan.stamp {
+            w.plan.stamp = now
+            changed = true
+        }
+        for im in mut w.images {
+            let s = stamp_of(im.path)
+            if s != im.stamp {
+                im.stamp = s
+                changed = true
+            }
+        }
+        if changed && (try std.sys.Fs.read_text(w.plan.path)).ok() is .Some(content) {
+            st.push("plan:content-changed", [ouid.text(w.named), ouid.text(content)])
+        }
+        st.window.plans.insert(k.clone(), move w)
+    }
+    if st.window.plans.len() > 0 {
+        st.after(PLAN_POLL_MS, "window", "plans")
+    }
+}
+
+/// The folder's markdown files, most recently changed first: those git would show, else what a
+/// shallow walk finds.
+priv fn list_markdown_files(dir: str) -> std.json.Value needs { ouid.Os } {
+    let paths: Vec<str> = []
+    let listed = try {
+        ouid.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.md"], dir, .None, "")?
+    } catch {
+        std.sys.IoError { .. } => ouid.RunResult { code: -1, stdout: "", stderr: "" },
+    }
+    if listed.code == 0 {
+        for rel in listed.stdout.split("\u{0}") {
+            if rel.len() > 0 && !paths.contains(std.path.join(dir, rel)) {
+                paths.push(std.path.join(dir, rel))
+            }
+        }
+    } else {
+        walk_markdown(dir, 0, mut paths)
+    }
+    let found: Vec<(i64, str)> = []
+    for p in paths {
+        if found.len() >= 2000 { break }
+        if (try std.sys.Fs.stat(p)).ok() is .Some(s) && s.kind == .File {
+            found.push((s.modified.ns / 1000000, p.clone()))
+        }
+    }
+    found.sort_by { a, b => b.0.cmp(a.0) }
+    let out: Vec<std.json.Value> = []
+    for f in found {
+        let o = std.json.object()
+        o.push("path", ouid.text(f.1))
+        o.push("modifiedAt", ouid.int(f.0))
+        out.push(o.finish())
+    }
+    ouid.list(move out)
+}
+
+priv fn walk_markdown(at: str, depth: u64, mut found: Vec<str>) needs { ouid.Os } {
+    if depth > 6 || found.len() >= 2000 {
+        return
+    }
+    for entry in std.sys.Fs.list(at) ?? [] {
+        if entry.name.starts_with(".") || found.len() >= 2000 { continue }
+        let full = std.path.join(at, entry.name)
+        let .Some(s) = (try std.sys.Fs.stat(full)).ok() else { continue }
+        if s.kind == .Dir && entry.name != "node_modules" {
+            walk_markdown(full, depth + 1, mut found)
+        } else if s.kind == .File && lower(entry.name).ends_with(".md") {
+            found.push(full)
+        }
+    }
+}
