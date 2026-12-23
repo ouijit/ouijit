@@ -47,7 +47,7 @@ pub fn window_open(st: ouid.State) -> bool {
 
 /// Pushes `op` to the window as `cli:<kind>-op` and settles `then` with its answer, or with
 /// `{ok: false}` when no window is connected or it does not answer in time.
-pub fn ask_window(mut st: ouid.State, kind: str, op: std.json.Value, then: Then) needs { ouid.Os } {
+pub fn ask_window(mut st: ouid.State, kind: str, op: std.json.Value, move then: Then) needs { ouid.Os } {
     if !window_open(st) {
         settle(mut st, then, failure(NO_WINDOW))
         return
@@ -101,7 +101,7 @@ pub fn with_first(key: str, first: std.json.Value, value: std.json.Value) -> std
 priv fn settle(mut st: ouid.State, then: Then, response: std.json.Value) needs { ouid.Os } {
     match then {
         .Slice { owner, key } => {
-            st.window.answers.insert(key.clone(), response)
+            st.window.answers.insert(key.clone(), response.clone())
             st.after(0, owner, key)
         },
         .AskRun { ask, decide } => ran_ask(mut st, ask, decide, response),

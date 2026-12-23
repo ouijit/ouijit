@@ -101,3 +101,8 @@ priv fn allows(st: ouid.State, req: ouid.Request, who: Caller, rule: Rule) -> bo
     let .Some(theirs) = session(st, pty) else { return false }
     mine.task_id.is_some() && mine.project_path == theirs.project_path && mine.task_id == theirs.task_id && !theirs.sandbox.is_null()
 }
+
+/// A session as `GET /api/terminals` lists it, which the terminals slice describes.
+pub fn describe_session(st: ouid.State, id: str) -> Option<std.json.Value> {
+    .None
+}

@@ -98,11 +98,11 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
         return .Done { value: decisions(st) }
     }
     if channel == "decisions:decide" {
-        return decide(mut st, ouid.arg_str(args, 0) ?? "", ouid.arg(args, 1), .Some(c), false)
+        return decide(mut st, ouid.arg_str(args, 0) ?? "", ouid.arg(args, 1), .Some(c.clone()))
     }
     if channel == "project:set-icon" {
         let .Some(image) = ouid.bytes_of(ouid.arg(args, 1)) else { return .Done { value: not_an_image() } }
-        return set_icon(mut st, ouid.arg_str(args, 0) ?? "", image, .Wire(c))
+        return set_icon(mut st, ouid.arg_str(args, 0) ?? "", image, move .Wire(c.clone()))
     }
     if channel == "project:clear-icon" {
         return .Done { value: clear_icon(mut st, ouid.arg_str(args, 0) ?? "") }
@@ -194,4 +194,19 @@ pub fn ok(value: std.json.Value) -> ouid.HttpReply {
 pub fn now_ms() -> u64 needs { ouid.Os } {
     let ns = std.sys.Clock.wall().ns
     if ns < 0 { 0 } else { ns.to_u64() / 1000000 }
+}
+
+/// A path segment as `decodeURIComponent` reads it.
+pub fn decoded(segment: str) -> str {
+    let out: str = ""
+    std.enc.push_percent_decode_lossy(mut out, segment)
+    out
+}
+
+pub fn lower(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        out.push_byte(std.text.ascii_lower(s.byte(i)))
+    }
+    out.to_str() ?? s.clone()
 }

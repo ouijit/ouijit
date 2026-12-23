@@ -1,0 +1,236 @@
+namespace ouid.window
+
+// The script an asked command runs, read so the user sees what they approve, and copied where a
+// sandbox cannot write so what runs is what they read: `src/askFile.ts`.
+
+priv const MAX_SHOWN_FILE: u64 = 32768
+
+/// Past this a script is not copied, so it can still change after it is read, and the ask says so.
+priv const MAX_COPIED_FILE: u64 = 10485760
+
+priv const SNAPSHOT_DAYS: i64 = 7
+
+/// Adds `file` and `runCommand` to an ask for the first word of `command` naming a file where a
+/// sandboxed agent writes: its worktree and the temp folders.
+pub fn push_file_it_runs(mut o: std.json.ObjectBuilder, st: ouid.State, command: str, cwd: str) needs { ouid.Os } {
+    let roots = [cwd.clone(), std.sys.Env.var("TMPDIR") ?? "/tmp", "/tmp"]
+    let tokens = split_keeping_space(command)
+    for t in 0..tokens.len() {
+        let word = unquote(tokens[t])
+        if word.trim().len() == 0 || word.starts_with("-") {
+            continue
+        }
+        let file = std.path.normalize(if word.starts_with("/") { word.clone() } else { std.path.join(cwd, word) })
+        let within = false
+        for root in roots {
+            if relative_within(root, file).is_some() {
+                within = true
+            }
+        }
+        if !within {
+            continue
+        }
+        let .Some(stat) = (try std.sys.Fs.stat(file)).ok() else { continue }
+        if stat.kind != .File {
+            continue
+        }
+        let head_bytes = read_start(file, stat.len)
+        let binary = head_bytes.contains(0)
+        let head = if binary { "" } else { std.text.from_utf8_lossy(head_bytes) }
+        let shown = relative_within(cwd, file) ?? file.clone()
+        let seen = std.json.object()
+        seen.push("path", ouid.text(if shown.len() > 0 { shown } else { file.clone() }))
+        seen.push("contents", ouid.text(head))
+        seen.push("size", ouid.number(stat.len))
+        if binary {
+            seen.push("binary", ouid.flag(true))
+        } else if stat.len > MAX_SHOWN_FILE {
+            seen.push("cut", ouid.flag(true))
+        }
+        if stat.len > MAX_COPIED_FILE {
+            seen.push("uncopied", ouid.flag(true))
+            o.push("file", seen.finish())
+            return
+        }
+        let .Some(copy) = snapshot(st, file, stat.mode.to_u32()) else { continue }
+        o.push("file", seen.finish())
+        let before: Vec<str> = []
+        for i in 0..t {
+            if tokens[i].trim().len() > 0 {
+                before.push(tokens[i].clone())
+            }
+        }
+        let last: Option<str> = if before.len() > 0 { .Some(before[before.len() - 1].clone()) } else { .None }
+        let swapped = (if binary { Option<str>.None } else { as_itself(last, head, copy, file) }) ?? shell_join([copy])
+        let out: str = ""
+        for i in 0..tokens.len() {
+            out.push(if i == t { swapped.clone() } else { tokens[i].clone() })
+        }
+        o.push("runCommand", ouid.text(out))
+        return
+    }
+}
+
+/// Words and the runs of space between them, so joining them gives the command back.
+priv fn split_keeping_space(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let cur: str = ""
+    let in_space = false
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let space = c == ' ' || c == '\t' || c == '\n' || c == '\r'
+        if cur.len() > 0 && space != in_space {
+            out.push(std.mem.take(mut cur))
+        }
+        in_space = space
+        cur.push(std.text.from_utf8_slice([c]) ?? "")
+    }
+    if cur.len() > 0 {
+        out.push(cur)
+    }
+    out
+}
+
+priv fn unquote(w: str) -> str {
+    let s: str = w.clone()
+    if s.starts_with("'") || s.starts_with("\"") {
+        s = s[1..].clone()
+    }
+    if s.ends_with("'") || s.ends_with("\"") {
+        s = s[0..s.len() - 1].clone()
+    }
+    s
+}
+
+/// `file` relative to `root`, both with symlinks resolved, or nothing when it lies outside.
+pub fn relative_within(root: str, file: str) -> Option<str> needs { ouid.Os } {
+    let r = std.sys.Fs.resolve(root) ?? root.clone()
+    let f = std.sys.Fs.resolve(file) ?? file.clone()
+    if f == r {
+        return .Some("")
+    }
+    let prefix = if r.ends_with("/") { r.clone() } else { "$r/" }
+    if f.starts_with(prefix) { .Some(f[prefix.len()..].clone()) } else { .None }
+}
+
+priv fn read_start(file: str, size: u64) -> Vec<u8> needs { ouid.Os } {
+    let n = if size < MAX_SHOWN_FILE { size } else { MAX_SHOWN_FILE }
+    try {
+        let fd = std.sys.Fs.open(file, std.sys.OpenHow.Read)?
+        let bytes = std.sys.Fs.read_exact_at(fd, 0, n) ?? []
+        std.sys.Fs.close_quiet(move fd)
+        bytes
+    } catch {
+        std.sys.IoError { .. } => [],
+    }
+}
+
+/// A copy under `ask-runs/`, where old copies are cleared after a week.
+priv fn snapshot(st: ouid.State, file: str, mode: u32) -> Option<str> needs { ouid.Os } {
+    let root = std.path.join(st.paths.user_data, "ask-runs")
+    let cutoff = std.sys.Clock.wall().ns - SNAPSHOT_DAYS * 86400 * 1000000000
+    for entry in std.sys.Fs.list(root) ?? [] {
+        let dir = std.path.join(root, entry.name)
+        if (try std.sys.Fs.stat(dir)) is .Ok(s) && s.modified.ns < cutoff {
+            std.sys.Fs.remove_tree(dir) ?? ()
+        }
+    }
+    let dir = std.path.join(root, uuid())
+    let copy = std.path.join(dir, std.path.file_name_in(std.path.PathFlavor.Posix, file) ?? "script")
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        ouid.chmod(dir, 0o700)
+        let _ = std.sys.Fs.copy_file(file, copy)?
+        ouid.chmod(copy, mode & 0o777)
+        .Some(copy)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}
+
+/// The script's shell reading the copy, with `$0` the original's path: a script that finds its
+/// repo through `$0` would otherwise find the copy's folder. Nothing where the script is not
+/// plainly a shell script run from here, and the copy runs as itself.
+priv fn as_itself(before: Option<str>, head: str, copy: str, original: str) -> Option<str> {
+    if !plain_path(copy) {
+        return .None
+    }
+    let named = before is .Some(b) && is_shell(base_name(b))
+    let starts = match before {
+        .None => true,
+        .Some(b) => b == "&&" || b == "||" || b == ";" || b == "|",
+    }
+    let shell: Vec<str> = if named {
+        []
+    } else if starts {
+        let .Some(sh) = shebang_shell(head) else { return .None }
+        sh
+    } else {
+        return .None
+    }
+    shell.push("-c")
+    shell.push("eval \"$$(/bin/cat \"$copy\")\"")
+    shell.push(original.clone())
+    .Some(shell_join(shell))
+}
+
+/// What a `-c` string holds unescaped, between double quotes inside single ones, in every shell a
+/// runner may be.
+priv fn plain_path(p: str) -> bool {
+    for i in 0..p.len() {
+        let c = p.byte(i)
+        if c == '\'' || c == '"' || c == '$' || c == '`' || c == '\\' || c == '\n' {
+            return false
+        }
+    }
+    p.len() > 0
+}
+
+priv fn is_shell(name: str) -> bool {
+    name == "sh" || name == "bash" || name == "zsh"
+}
+
+priv fn base_name(p: str) -> str {
+    std.path.file_name_in(std.path.PathFlavor.Posix, p) ?? p.clone()
+}
+
+priv fn shebang_shell(head: str) -> Option<Vec<str>> {
+    if !head.starts_with("#!") {
+        return .None
+    }
+    let line: str = head[2..].lines()[0].trim().clone()
+    let words: Vec<str> = []
+    for w in line.split(" ") {
+        if w.len() > 0 {
+            words.push(w.clone())
+        }
+    }
+    if words.len() == 0 {
+        return .None
+    }
+    let interpreter = base_name(words[0])
+    if interpreter == "env" {
+        return if words.len() == 2 && is_shell(words[1]) { .Some(words) } else { .None }
+    }
+    if !is_shell(interpreter) {
+        return .None
+    }
+    for i in 1..words.len() {
+        if !shell_flag(words[i]) {
+            return .None
+        }
+    }
+    .Some(words)
+}
+
+priv fn shell_flag(w: str) -> bool {
+    if w.len() < 2 || w.byte(0) != '-' {
+        return false
+    }
+    for i in 1..w.len() {
+        if !"aefhuvx".contains(w[i..i + 1]) {
+            return false
+        }
+    }
+    true
+}

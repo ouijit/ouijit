@@ -162,6 +162,7 @@ pub struct State {
     pub github: ouid.github.State,
     pub hooks: ouid.hooks.State,
     pub machines: ouid.machines.State,
+    pub window: ouid.window.State,
 }
 
 pub fn State.new(paths: Paths, args: Args, log: Log, move db: ouid.db.Db) -> State needs { Os } {
@@ -201,6 +202,7 @@ pub fn State.new(paths: Paths, args: Args, log: Log, move db: ouid.db.Db) -> Sta
         github: ouid.github.State.new(),
         hooks: ouid.hooks.State.new(),
         machines: ouid.machines.State.new(),
+        window: ouid.window.State.new(),
     }
 }
 
