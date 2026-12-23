@@ -1,0 +1,63 @@
+namespace ouid.github
+
+test "drafts and a lens are kept per pull request, and an id from another one is refused" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        let t = std.r#test.TempDir.with_prefix("ouid-github")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let db = ouid.db.Db.open_migrated(t.join("ouijit.db")?)?
+        defer ouid.db.Db.close(move db)
+
+        let input = std.json.Value.parse("{\"path\":\"a.ts\",\"line\":4,\"body\":\"can throw\"}")?
+        let draft = save_draft(db, "/p", 12, draft_input(input)?, "cli")?
+        let id = ouid.field_str(draft, "id") ?? ""
+        assert id.len() == 36 && id.byte(14) == '4'
+        assert ouid.field(draft, "startLine").as_i64() == .Some(4)
+        assert ouid.field_str(draft, "createdAt") is .Some(at) && at.len() == 24
+
+        let edit = std.json.Value.parse("{\"id\":\"$id\",\"path\":\"b.ts\",\"line\":9,\"body\":\"reworded\"}")?
+        let edited = save_draft(db, "/p", 12, edit, "human")?
+        assert ouid.field_str(edited, "path") == .Some("a.ts") && ouid.field_str(edited, "body") == .Some("reworded")
+        assert ouid.field_str(edited, "createdAt") == ouid.field_str(draft, "createdAt")
+        let moved: Option<std.json.Value> = try save_draft(db, "/p", 13, edit, "human")
+        assert moved.is_none()
+        assert (try draft_input(std.json.Value.parse("{\"path\":\"a\",\"line\":1,\"body\":\"  \"}")?)).is_err()
+        assert !discard_draft(db, "/p", id, .Some(13))?
+        assert discard_draft(db, "/p", id, .Some(12))?
+        assert list_drafts(db, "/p", 12, .None)?.len() == 0
+
+        assert read_lens(db, "/p", 12, "h1")?.is_null()
+        let empty = std.json.Value.parse("{\"groups\":[{\"title\":\"x\",\"slices\":[]}]}")?
+        let refused: Option<std.json.Value> = try set_lens(db, "/p", 12, "h1", empty)
+        assert refused.is_none()
+        let body = std.json.Value.parse("{\"groups\":[{\"title\":\"Auth\",\"slices\":[{\"path\":\"a.ts\",\"ranges\":[[9,3],[1]]}]}]}")?
+        set_lens(db, "/p", 12, "h1", body)?
+        let lens = read_lens(db, "/p", 12, "h1")?
+        assert ouid.field(lens, "groups").encode() == "[{\"title\":\"Auth\",\"slices\":[{\"path\":\"a.ts\",\"ranges\":[[3,9]]}]}]"
+        assert ouid.field_bool(read_lens(db, "/p", 12, "h2")?, "stale") == .Some(true)
+        clear_lens(db, "/p", 12)?
+        assert read_lens(db, "/p", 12, "h1")?.is_null()
+    }
+}
+
+test "gh's answers are read as today's server reads them" {
+    assert parse_remote_url("git@github.com:acme/app.git") is .Some(i) && i.slug() == "acme/app" && i.host == "github.com"
+    assert parse_remote_url("https://user@ssh.github.com:443/acme/app/") is .Some(j) && j.host == "github.com" && j.repo == "app"
+    assert parse_remote_url("https://ghe.example.com/acme/app/tree/main").is_none()
+    assert parse_remote_url("file:///tmp/app").is_none()
+    assert parse_gh_version("gh version 2.85.0 (2026-01-01)\nhttps://x") == .Some("2.85.0")
+    assert probe_from(0, "gh version 2.47.9 (x)").ok == false
+    assert probe_from(0, "gh version 2.48.0 (x)").ok
+
+    assert classify_gh_error("gh: Not Found (HTTP 404)", 1) is .Failed { kind, .. } && kind == "not-found"
+    assert classify_gh_error("\ngh: something odd\nmore", 1) is .Failed { message, .. } && message == "something odd"
+    assert graphql_data("{\"errors\":[{\"message\":\"Could not resolve to a Repository\"}]}") is .Err(.Failed { kind, .. }) && kind == "not-found"
+    assert graphql_data("not json") is .Err(_)
+
+    let pr = std.json.Value.parse("{\"number\":3,\"state\":\"OPEN\",\"isDraft\":true,\"mergeable\":\"CONFLICTING\",\"author\":null,\"reviewDecision\":\"REVIEW_REQUIRED\",\"commits\":{\"nodes\":[{\"commit\":{\"statusCheckRollup\":{\"state\":\"PENDING\"}}}]}}") ?? std.json.Value.Null
+    let summary = map_summary(pr, "me", [3])
+    assert ouid.field_str(summary, "author") == .Some("ghost") && summary.get_view("authorAvatarUrl").is_none()
+    assert ouid.field_str(summary, "checksState") == .Some("pending") && ouid.field_bool(summary, "reviewRequested") == .Some(true)
+    let merge = merge_status(pr, "pending")
+    assert ouid.field(merge, "blockers").len() == 4
+    assert ouid.field_str(merge, "hardBlock") == .Some("Mark the pull request ready for review first")
+}
