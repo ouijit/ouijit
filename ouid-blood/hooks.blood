@@ -54,6 +54,7 @@ pub fn invoke(st: ouid.State) -> Vec<str> {
         "scripts:delete",
         "scripts:reorder",
         "health:check",
+        "homeChat:dir",
         "sandbox:status",
         "sandbox:nono-profile",
         "sandbox:set-nono-profile",
@@ -178,6 +179,9 @@ priv fn call_channel(mut st: ouid.State, c: ouid.Call, channel: str, args: std.j
     }
     if channel == "health:check" {
         return health_check(mut st, c)
+    }
+    if channel == "homeChat:dir" {
+        return done(ouid.text(home_chat_dir(st)))
     }
     sandbox_call(mut st, channel, args)?
 }

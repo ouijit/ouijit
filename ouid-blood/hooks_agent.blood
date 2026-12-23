@@ -38,6 +38,14 @@ pub fn agent_hook(mut st: ouid.State, req: ouid.Request) -> u16 needs { ouid.Os 
     200
 }
 
+/// What the session's agent last reported, `thinking` or `ready`, or null.
+pub fn agent_status(st: ouid.State, id: str) -> std.json.Value {
+    match st.hooks.agent_statuses.get_view(id) {
+        .Some(e) => ouid.text(e.0),
+        .None => std.json.Value.Null,
+    }
+}
+
 pub fn hook_status(st: ouid.State, pty_id: str) -> std.json.Value {
     let .Some(e) = st.hooks.agent_statuses.get_view(pty_id) else { return std.json.Value.Null }
     let o = std.json.object()
