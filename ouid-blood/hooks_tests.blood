@@ -79,3 +79,37 @@ test "launchers split as a shell reads them, and a move's hook control is refuse
     let name = project_profile_name("/Users/me/My App!")
     assert name.starts_with("ouijit-my-app-") && name.len() == 20
 }
+
+test "a task's sandbox may write its own worktree's git entry and branch, and only read the rest of the repository" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        let t = std.r#test.TempDir.with_prefix("ouid-grants")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let dir = std.sys.Fs.resolve(t.path())?
+        let repo = std.path.join(dir, "repo")
+        let worktree = std.path.join(dir, "T-1")
+        std.sys.Fs.make_dir_all(repo)?
+        let setup: Vec<Vec<str>> = [["init", "-q", "-b", "main"].to_vec(), ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "first"].to_vec(), ["worktree", "add", "-q", "-b", "fix-auth", worktree.clone()].to_vec()]
+        for args in setup {
+            assert ouid.tasks.git(repo, args.clone()).ok
+        }
+        let db = ouid.db.Db.open_migrated(std.path.join(dir, "ouijit.db"))?
+        let paths = ouid.Paths { user_data: dir.clone(), worktrees: dir.clone(), resources: "", app_resources: "", ouid_dir: dir.clone(), socket: "" }
+        let st = ouid.State.new(paths, ouid.parse_args([]), ouid.Log { file: std.path.join(dir, "ouid.log"), to_stderr: false }, move db)
+        let _ = ouid.db.tasks.create(st.db, repo, 1, "Fix auth", ouid.db.tasks.NewTask { branch: .Some("fix-auth"), worktree_path: .Some(worktree.clone()) })?
+        let git = std.path.join(repo, ".git")
+
+        let g = git_grants(st, repo, .Some(1)) ?? GitGrants { git_dir: "", writable_dirs: [], writable_files: [] }
+        assert g.git_dir == git
+        assert g.writable_dirs == [std.path.join(git, "objects"), std.path.join(git, "worktrees/T-1")]
+        assert g.writable_files == [std.path.join(git, "refs/heads/fix-auth"), std.path.join(git, "refs/heads/fix-auth.lock"), std.path.join(git, "logs/refs/heads/fix-auth"), std.path.join(git, "packed-refs.lock")]
+        assert git_grants(st, repo, .None).map { move x => x.writable_dirs.len() } == .Some(1)
+        assert git_grants(st, worktree, .None).map { move x => x.git_dir } == .Some(git.clone())
+        assert git_grants(st, dir, .None).is_none()
+
+        ouid.db.settings.set(st.db, "customSandbox:$repo", "{\"command\":\"/opt/sb --strict\"}")?
+        let .Ok(launched) = sandbox_launch(mut st, SandboxSpec { provider: "custom", settings: repo.clone() }, worktree, worktree, .Some(1), [], "/bin/zsh", ["-l"]) else { assert false; return }
+        assert launched.file == "/opt/sb" && launched.args == ["--strict", "--", "/bin/zsh", "-l"]
+        assert env_value(launched.env, "OUIJIT_SANDBOX_GIT_WRITABLE_DIRS") == .Some("${std.path.join(git, "objects")}:${std.path.join(git, "worktrees/T-1")}")
+        assert env_value(launched.env, "OUIJIT_SANDBOX_WORKTREE") == .Some(worktree.clone())
+    }
+}

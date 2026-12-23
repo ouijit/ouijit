@@ -344,7 +344,7 @@ pub fn spawn(mut st: ouid.State, options: std.json.Value, sandbox: std.json.Valu
     }
     let launch = launch_for(default_shell(), cmd, shell_integration_dir(), mut env)
     if spec is .Some(sp) {
-        match ouid.hooks.sandbox_launch(st, sp, cwd, ouid.field_str(options, "worktreePath") ?? "", launch.file, launch.args) {
+        match ouid.hooks.sandbox_launch(mut st, sp, cwd, ouid.field_str(options, "worktreePath") ?? "", ouid.field_u64(options, "taskId"), [], launch.file, launch.args) {
             .Ok(wrapped) => {
                 for e in wrapped.env {
                     let at = e.find("=") ?? e.len()
@@ -751,10 +751,16 @@ pub fn session_of(st: ouid.State, id: str) -> Option<ouid.sessions.Session> {
     .Some(session(p))
 }
 
+/// In the order they were started, as today's server lists them; the map keeps no order.
 pub fn sessions(st: ouid.State) -> Vec<ouid.sessions.Session> {
-    let out: Vec<ouid.sessions.Session> = []
+    let started: Vec<(u64, ouid.sessions.Session)> = []
     for p in st.terminals.ptys.values_view() {
-        out.push(session(p))
+        started.push((std.num.parse_u64(p.link["holder-".len()..].clone()) ?? 0, session(p)))
+    }
+    started.sort_by { a, b => a.0.cmp(b.0) }
+    let out: Vec<ouid.sessions.Session> = []
+    for (_, s) in started {
+        out.push(s.clone())
     }
     out
 }
