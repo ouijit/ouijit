@@ -35,7 +35,23 @@ pub fn local_sessions(st: ouid.State) -> std.json.Value {
             sessions.push(item(label, r.project_path(), r.pty_id, .Some(busy)))
         }
     }
-    // Chats: each card chat counts as an agent here, working while it works and waiting while it asks.
+    for info in ouid.chats.live_infos(st) {
+        if ouid.field_str(info, "role") != .Some("card") || ouid.field_str(info, "status") == .Some("exited") {
+            continue
+        }
+        let project = ouid.field_str(info, "projectPath") ?? ""
+        let id = ouid.field_str(info, "id") ?? ""
+        let label = label_for(project, ouid.field_str(info, "label") ?? "")
+        let busy = ouid.chats.still_working(info)
+        agents += 1
+        if busy {
+            working += 1
+        }
+        if ouid.field_str(info, "status") == .Some("awaiting") {
+            waiting.push(item(label, project, id, .None))
+        }
+        sessions.push(item(label, project, id, .Some(busy)))
+    }
     let o = std.json.object()
     o.push("host", std.json.Value.Null)
     o.push("name", ouid.text("This Mac"))
@@ -146,6 +162,7 @@ pub fn begin_stop_all(mut st: ouid.State, c: ouid.Call) needs { ouid.Os } {
     for id in ids {
         kill(mut st, id)
     }
+    ouid.chats.end_card_chats(mut st, .None)
     signal_all(tree, SIGTERM)
     let now = std.sys.Clock.now()
     st.terminals.stop_all = .Some(StopAll { calls: [c.clone()], tree, term_until: now + TERM_GRACE_NS, kill_until: now + TERM_GRACE_NS + KILL_GRACE_NS, killed: false })
@@ -155,7 +172,7 @@ pub fn begin_stop_all(mut st: ouid.State, c: ouid.Call) needs { ouid.Os } {
 pub fn check_stop_all(mut st: ouid.State) needs { ouid.Os } {
     let .Some(s) = std.mem.take(mut st.terminals.stop_all) else { return }
     let now = std.sys.Clock.now()
-    let alive = any_alive(s.tree)
+    let alive = any_alive(s.tree) || ouid.chats.live_card_chats(st) > 0
     if alive && !s.killed && now >= s.term_until {
         signal_all(s.tree, SIGKILL)
         s.killed = true
@@ -168,7 +185,7 @@ pub fn check_stop_all(mut st: ouid.State) needs { ouid.Os } {
     if alive && !s.killed {
         signal_all(s.tree, SIGKILL)
     }
-    let left = st.terminals.ptys.len() + if any_alive(s.tree) { 1 } else { 0 }
+    let left = st.terminals.ptys.len() + ouid.chats.live_card_chats(st) + if any_alive(s.tree) { 1 } else { 0 }
     for c in s.calls {
         st.answer(c, .Done { value: ouid.object1("left", ouid.number(left)) })
     }

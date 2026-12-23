@@ -61,6 +61,8 @@ pub struct State {
     pub resume_on: bool,
     pub locales: Vec<str>,
     pub warned_shells: Vec<str>,
+    /// The stable app's chats, resumed once every slice has started.
+    pub stable_chats: Vec<str>,
 }
 
 pub fn State.new() -> State {
@@ -76,6 +78,7 @@ pub fn State.new() -> State {
         resume_on: false,
         locales: [],
         warned_shells: [],
+        stable_chats: [],
     }
 }
 
@@ -108,13 +111,16 @@ pub fn start(mut st: ouid.State) needs { ouid.Os } {
     for r in stable_app_terminals(mut st) {
         lost.push(r.clone())
     }
+    if st.terminals.stable_chats.len() > 0 {
+        st.after(0, "terminals", "stable-chats")
+    }
     for r in lost {
         restart_terminal(mut st, r)
     }
 }
 
 pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {
-    if how == "shutdown" || how == "parent" || (how == "signal" && st.args.exit_with > 0) {
+    if how == "shutdown" || how == "parent" || how == "retire" || (how == "signal" && st.args.exit_with > 0) {
         end_all(mut st)
         return
     }
@@ -253,6 +259,9 @@ pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
         }
     } else if key == "stop-all" {
         check_stop_all(mut st)
+    } else if key == "stable-chats" {
+        let ids = std.mem.take(mut st.terminals.stable_chats)
+        ouid.chats.resume_stable(mut st, ids)
     } else if key == "resume-owners" {
         drop_ended_programs(mut st)
         if !st.stopping {
@@ -781,6 +790,20 @@ pub fn end_project_sessions_where_gone(mut st: ouid.State) needs { ouid.Os } {
     for id in gone {
         kill(mut st, id)
     }
+    let home = ouid.hooks.home_chat_dir(st)
+    let gone_projects: Vec<str> = []
+    for info in ouid.chats.live_infos(st) {
+        let project = ouid.field_str(info, "projectPath") ?? ""
+        if ouid.field_str(info, "role") != .Some("card") || project == home || project.starts_with("$home/") || gone_projects.contains(project) {
+            continue
+        }
+        if !(try { ouid.db.projects.by_path(st.db, project)?.is_some() } catch { ouid.db.DbError { .. } => true }) {
+            gone_projects.push(project)
+        }
+    }
+    for project in gone_projects {
+        ouid.chats.end_card_chats(mut st, .Some(project.clone()))
+    }
 }
 
 /// Ends the terminals in `project`, as removing it does.
@@ -1077,6 +1100,9 @@ priv fn stable_app_terminals(mut st: ouid.State) -> Vec<Record> needs { ouid.Os 
     for i in 0..open.len() {
         let t = ouid.arg(open, i)
         if ouid.field_str(t, "surface") == .Some("chat") {
+            if ouid.field_str(t, "ptyId") is .Some(chat) {
+                st.terminals.stable_chats.push(chat)
+            }
             continue
         }
         let project = ouid.field_str(t, "projectPath") ?? ""

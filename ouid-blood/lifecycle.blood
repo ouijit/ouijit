@@ -12,7 +12,7 @@ priv const DRAIN_CHECK_MS: u64 = 100
 priv const PARENT_CHECK_MS: u64 = 500
 
 pub fn invoke(st: State) -> Vec<str> {
-    let channels: Vec<str> = ["ouid:status", "ouid:restart", "ouid:stop-for-update", "ouid:cancel-restart"]
+    let channels: Vec<str> = ["ouid:status", "ouid:restart", "ouid:stop-for-update", "ouid:cancel-restart", "ouid:owner"]
     if st.e2e {
         channels.push("e2e:api")
         channels.push("e2e:token-for")
@@ -29,6 +29,10 @@ pub fn call(mut st: State, c: Call, channel: str, args: std.json.Value) -> Reply
         o.push("apiPort", number(st.api_port.to_u64()))
         o.push("draining", flag(st.drain != .Idle))
         return .Done { value: o.finish() }
+    }
+    if channel == "ouid:owner" {
+        set_owner(mut st, arg_str(args, 0) ?? "")
+        return .Done { value: std.json.Value.Null }
     }
     if channel == "ouid:restart" {
         begin_drain(mut st, .Restart)
@@ -119,6 +123,8 @@ pub fn timer(mut st: State, key: str) needs { Os } {
         } else {
             st.stop(0, "the process it lives with, ${st.args.exit_with}, is gone", "parent")
         }
+    } else if key == "owner" {
+        check_owner(mut st)
     } else if key == "reap" {
         reap_children(mut st)
     }
