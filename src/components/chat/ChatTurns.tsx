@@ -389,18 +389,13 @@ function NewestSteps({
   children,
 }: {
   atBottom: () => boolean;
-  leaveBottom: () => void;
+  leaveBottom: NodeContext['leaveBottom'];
   children: ReactNode;
 }) {
   const [height, setHeight] = useState(0);
   /** How much is hidden above, once held; null while it follows. */
   const [heldAt, setHeldAt] = useState<number | null>(null);
-  const following = useRef(true);
   const content = useRef<HTMLDivElement>(null);
-  const hold = (above: number) => {
-    following.current = false;
-    setHeldAt(Math.max(0, above));
-  };
   useLayoutEffect(() => {
     const element = content.current;
     if (!element) return;
@@ -408,11 +403,13 @@ function NewestSteps({
     setHeight(before);
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
-      const above = before - FOLD_STEP_PX;
+      const newestBefore = Math.max(0, before - FOLD_STEP_PX);
       before = element.scrollHeight;
+      const newest = Math.max(0, before - FOLD_STEP_PX);
       // Before the browser paints, or what they are reading shows moved for a frame.
       flushSync(() => {
-        if (following.current && !atBottom()) hold(above);
+        // Steps get shorter too, as the chat widens, and holding further down than the newest would show nothing.
+        setHeldAt((at) => (at === null && atBottom() ? null : Math.min(at ?? newestBefore, newest)));
         setHeight(before);
       });
     });
@@ -427,7 +424,7 @@ function NewestSteps({
           className="mb-1"
           onClick={() => {
             leaveBottom();
-            hold(above - FOLD_STEP_PX);
+            setHeldAt(Math.max(0, above - FOLD_STEP_PX));
           }}
         >
           Show earlier
@@ -440,7 +437,10 @@ function NewestSteps({
           ...(above > 0 && { maskImage: FOLD_FADE_ABOVE, WebkitMaskImage: FOLD_FADE_ABOVE }),
         }}
         onClickCapture={(event) => {
-          if (following.current && (event.target as Element).closest('button')) hold(above);
+          const button = (event.target as Element).closest('button');
+          if (!button) return;
+          leaveBottom(button.parentElement);
+          setHeldAt(above);
         }}
       >
         <div

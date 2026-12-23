@@ -4,6 +4,7 @@ const READER_SCROLL_MS = 500;
 const READER_SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 /** How long the scrollbar stays after the reader stops scrolling. */
 const SCROLLBAR_LINGER_MS = 1000;
+const AT_BOTTOM_PX = 48;
 
 export interface Away {
   /** More than a screen above the bottom, where the way back down is offered. */
@@ -63,7 +64,7 @@ export function useStickToBottom(loaded: boolean, lastSent: string | undefined, 
     const el = ref.current;
     if (!el) return;
     const byReader = performance.now() - readerAt.current < READER_SCROLL_MS;
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_PX;
     if (atBottom) pinned.current = true;
     else if (el.scrollTop < lastTop.current && byReader) pinned.current = false;
     lastTop.current = el.scrollTop;
@@ -135,9 +136,24 @@ export function useStickToBottom(loaded: boolean, lastSent: string | undefined, 
 
   const atBottom = useCallback(() => pinned.current, []);
 
-  /** For when the reader asks for something further up, which following the bottom would push out of sight. */
-  const leaveBottom = useCallback(() => {
+  /**
+   * For when the reader opens something further up, which following the bottom
+   * would push out of sight. `opened` is brought into view once it has its new
+   * size, and one too small to move the bottom away leaves the chat following.
+   */
+  const leaveBottom = useCallback((opened?: Element | null) => {
+    if (!pinned.current) return;
     pinned.current = false;
+    requestAnimationFrame(() => {
+      const el = ref.current;
+      if (!el) return;
+      if (opened) {
+        const view = el.getBoundingClientRect();
+        const box = opened.getBoundingClientRect();
+        el.scrollTop += Math.max(0, Math.min(box.bottom - view.bottom, box.top - view.top));
+      }
+      if (el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_PX) pinned.current = true;
+    });
   }, []);
 
   return { ref, content, onScroll, away, toBottom, atBottom, leaveBottom };
