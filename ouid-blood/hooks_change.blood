@@ -1,13 +1,17 @@
 namespace ouid.hooks
 
 // What the window is told after a route changes something, as `runApi` in `src/api/router.ts`
-// pushes it once the reply has gone. The core calls `changed` after a 200; a route that answers
-// `.Later` calls it itself once it responds with 200.
+// pushes it. The core calls `changed` after a 200; a route that answers `.Later`, or has pushes of
+// its own that must follow this one, calls it itself, and the core's call is then a no-op.
 
 pub fn changed(mut st: ouid.State, req: ouid.Request) needs { ouid.Os } {
     if !req.path.starts_with("/api/") || !mutating("${req.method} ${req.route}") {
         return
     }
+    if st.hooks.told == .Some((req.call.fd, req.call.serial)) {
+        return
+    }
+    st.hooks.told = .Some((req.call.fd, req.call.serial))
     let project = req.query_value("project") ?? ""
     let resource: str = if req.segments.len() > 0 { req.segments[0].clone() } else { "" }
     let o = std.json.object()

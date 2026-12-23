@@ -185,12 +185,7 @@ pub fn push_cli_move(mut o: std.json.ObjectBuilder, st: ouid.State, c: Caller, h
 
 /// Every change through the API tells the window what changed.
 pub fn push_cli_change(mut st: ouid.State, req: ouid.Request) needs { ouid.Os } {
-    let o = std.json.object()
-    o.push("project", ouid.text(req.query_value("project") ?? ""))
-    o.push("action", ouid.text("${req.method} /api/${std.text.join(req.segments, "/")}"))
-    o.push("resource", ouid.text(if req.segments.len() > 0 { req.segments[0].clone() } else { "" }))
-    o.push("ts", ouid.number(std.sys.Clock.wall().ns.to_u64() / 1000000))
-    st.push("cli-change", [o.finish()])
+    ouid.hooks.changed(mut st, req)
 }
 
 /// A task started from the API needs its terminal and start hook, which the window opens.

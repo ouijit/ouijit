@@ -12,6 +12,7 @@ pub struct State {
     pub env_output: std.bytes.Bytes,
     pub login_path_output: std.bytes.Bytes,
     pub env_reads: u64,
+    pub told: Option<(i32, u64)>,
 }
 
 pub fn State.new() -> State {
@@ -24,6 +25,7 @@ pub fn State.new() -> State {
         env_output: std.bytes.Bytes.new(),
         login_path_output: std.bytes.Bytes.new(),
         env_reads: 0,
+        told: .None,
     }
 }
 
