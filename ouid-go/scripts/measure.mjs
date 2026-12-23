@@ -26,8 +26,9 @@ function world() {
 }
 
 function start(w) {
+  if (path.resolve(w.home).startsWith(os.userInfo().homedir)) throw new Error(`refusing to run with HOME=${w.home}`);
   const [file, args] = bin.endsWith('.cjs') ? [process.execPath, [bin]] : [bin, []];
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('OUIJIT_')));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('OUIJIT_') && !k.startsWith('XDG_')));
   return spawn(file, [...args, `--user-data=${w.userData}`, `--worktrees=${w.worktrees}`], {
     env: { ...env, HOME: w.home, OUIJIT_E2E: '1' },
     stdio: 'ignore',

@@ -6,9 +6,11 @@ set -e
 MAIN=${OUIJIT_MAIN:-/Users/prentice/Ouijit/worktrees/ouijit/T-696}
 OUID=${1:-$MAIN/dist-ouid/ouid.cjs}
 HERE=$(cd "$(dirname "$0")/.." && pwd)
+. "$HERE/scripts/guard.sh"
 WORLD=$(mktemp -d)
 trap 'pkill -f "user-data=$WORLD/data" || true; rm -rf "$WORLD"' EXIT
 mkdir -p "$WORLD/home" "$WORLD/data"
+refuse_real_home "$WORLD/home"
 HOME="$WORLD/home" OUIJIT_E2E=1 OUID_RESOURCES="$MAIN/resources" \
   node "$OUID" --user-data="$WORLD/data" --worktrees="$WORLD/worktrees" 2>/dev/null &
 while [ ! -e "$WORLD/home/.config/opencode/plugins/ouijit.ts" ]; do sleep 0.2; done
