@@ -4,7 +4,6 @@ namespace ouid.hooks
 // login shell's environment and the health check, and who in a sandbox may call which route.
 
 pub struct State {
-    pub sessions: Map<str, Session>,
     pub command_sandboxes: Map<str, SandboxSpec>,
     pub env: Vec<str>,
     pub env_loaded: bool,
@@ -18,7 +17,6 @@ pub struct State {
 
 pub fn State.new() -> State {
     State {
-        sessions: Map.new(),
         command_sandboxes: Map.new(),
         env: [],
         env_loaded: false,
