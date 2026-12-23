@@ -19,7 +19,6 @@ func init() {
 	if installedThere() {
 		configureInstalled()
 	}
-	core.Bridged = append(core.Bridged, bridgeAgent)
 	core.Routes.Route = routeCall
 	core.Routes.SendRoute = routeSend
 	api.Elsewhere = elsewhere
@@ -50,13 +49,5 @@ func registerHandlers() {
 	ipc.Handle("machines:cancel-update", func(a ipc.Args) (any, error) { return cancelUpdate(a.String(0)) })
 	ipc.Handle("machines:retry-sandbox", func(a ipc.Args) (any, error) { return retrySandbox(a.String(0)) })
 
-	ipc.Handle("ouid:roots", func(ipc.Args) (any, error) { return roots(), nil })
-	ipc.Handle("ouid:api", runForwarded)
-	ipc.Handle("ouid:linger", func(ipc.Args) (any, error) { return linger(), nil })
-	ipc.Handle("ouid:start-at-boot", func(a ipc.Args) (any, error) { return nil, startAtBoot(a.Bool(0)) })
-	ipc.Handle("ouid:agent-socket", func(a ipc.Args) (any, error) {
-		registerAgent(a.String(0))
-		return nil, nil
-	})
 	ipc.Handle("linear:relay-answer", answerRelay)
 }

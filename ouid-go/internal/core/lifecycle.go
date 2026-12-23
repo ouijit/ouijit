@@ -50,6 +50,7 @@ var (
 	hooksMu  sync.Mutex
 	hooks    []stopHook
 	recovers []func()
+	resumes  []func()
 )
 
 // AtStop runs fn as ouid stops, lowest order first. Terminals detach at 50,
@@ -73,11 +74,19 @@ func runStopHooks(how How) {
 	}
 }
 
-// AtRecover runs fn as ouid starts, after the database is open and the
-// socket is up; terminals' recovery reaches TerminalsBack itself.
+// AtRecover runs fn as ouid starts, once the database is open, alongside the
+// others; TerminalsBack is reached once every one has returned.
 func AtRecover(fn func()) {
 	hooksMu.Lock()
 	recovers = append(recovers, fn)
+	hooksMu.Unlock()
+}
+
+// AfterTerminals runs fn once terminals are back and the user's environment
+// is read, as chats resume; Recovered is reached once every one has returned.
+func AfterTerminals(fn func()) {
+	hooksMu.Lock()
+	resumes = append(resumes, fn)
 	hooksMu.Unlock()
 }
 

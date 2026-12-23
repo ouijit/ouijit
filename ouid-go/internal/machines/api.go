@@ -8,7 +8,6 @@ import (
 
 	"github.com/ouijit/ouijit/ouid-go/internal/api"
 	"github.com/ouijit/ouijit/ouid-go/internal/auth"
-	"github.com/ouijit/ouijit/ouid-go/internal/ipc"
 )
 
 // forwardedCall is an API call one ouid hands another, which answers it with the host's authority there.
@@ -366,31 +365,4 @@ func registerRoutes() {
 		}
 		return map[string]any{"success": true, "removed": host, "uninstalled": result.Uninstalled}, nil
 	}, api.Mutating())
-}
-
-// runForwarded answers a call another machine's ouid forwards: as the host,
-// narrowed to what a sandbox may do where the caller was sandboxed there.
-func runForwarded(args ipc.Args) (any, error) {
-	var call forwardedCall
-	if err := args.Bind(0, &call); err != nil {
-		return nil, err
-	}
-	query := url.Values{}
-	for _, pair := range call.Query {
-		query.Add(pair[0], pair[1])
-	}
-	caller := api.Caller{Context: auth.Context{Scope: auth.Host}, Access: "all", Forwarded: true}
-	if call.FromSandbox != nil {
-		caller.Scope = auth.Scope(call.FromSandbox.Scope)
-		caller.Sandboxed = true
-	}
-	if call.Body == nil {
-		call.Body = map[string]any{}
-	}
-	done := make(chan forwardedAnswer, 1)
-	go api.Run(&api.Request{Method: call.Method, Segments: call.Segments, Query: query, Body: call.Body, Caller: caller},
-		func(status int, data any) {
-			done <- forwardedAnswer{Status: status, Data: encode(data)}
-		})
-	return <-done, nil
 }
