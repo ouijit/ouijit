@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/ouijit/ouijit/ouid-go/internal/cliapi/jsonorder"
+	"github.com/ouijit/ouijit/ouid-go/internal/core"
 	"github.com/ouijit/ouijit/ouid-go/internal/paths"
 )
 
@@ -34,8 +35,15 @@ func nonoInstalled() bool {
 	return err == nil
 }
 
-// NonoUnsupported is why this machine cannot run nono, or "".
+// NonoUnsupported is why this machine cannot run nono, or "". An install
+// that found no nono it could verify leaves a no-sandbox file beside ouid
+// saying why; installing one later removes it while ouid runs.
 func NonoUnsupported() string {
+	if exe, err := os.Executable(); err == nil {
+		if reason, _ := os.ReadFile(filepath.Join(filepath.Dir(exe), "no-sandbox")); len(bytes.TrimSpace(reason)) > 0 {
+			return string(bytes.TrimSpace(reason))
+		}
+	}
 	switch runtime.GOOS {
 	case "darwin":
 		return ""
@@ -57,6 +65,17 @@ func NonoUnsupported() string {
 		return ""
 	}
 	return fmt.Sprintf("Linux kernel 5.13+ required (found %d.%d)", major, minor)
+}
+
+// NonoUnavailable is why a nono launch would be refused, or "".
+func NonoUnavailable() string {
+	if reason := NonoUnsupported(); reason != "" {
+		return reason
+	}
+	if !nonoInstalled() {
+		return "Not installed"
+	}
+	return ""
 }
 
 // NonoEnv is what prepare adds for nono: no shell history, since nono denies
@@ -307,8 +326,11 @@ func nonoWrap(launch Launch, ctx Context) (Launch, error) {
 	if err := os.MkdirAll(cache, 0o755); err != nil {
 		return Launch{}, err
 	}
-	env := NonoEnv(cache)
+	env := map[string]string{}
 	for k, v := range launch.Env {
+		env[k] = v
+	}
+	for k, v := range NonoEnv(cache) {
 		env[k] = v
 	}
 
@@ -336,6 +358,13 @@ func nonoWrap(launch Launch, ctx Context) (Launch, error) {
 		}
 		for _, f := range files {
 			args = append(args, "--write-file", f)
+		}
+	}
+	for _, dir := range ctx.ReadPaths {
+		// nono skips a grant for a missing path but stops on one it may not
+		// look at; a guarded one is granted only once ouid has been let in.
+		if core.IsProtected(dir) || exists(dir) {
+			args = append(args, "--read", dir)
 		}
 	}
 	args = append(args, "--read", paths.OuijitDir())

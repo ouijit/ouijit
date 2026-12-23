@@ -622,6 +622,7 @@ func (h *Host) launchFor(s *session, token string, sp agent.Spawn) (agent.Launch
 		spec = sandbox.FromMap(asMap(s.row.sandbox))
 	}
 	id, project, taskID, worktree := s.row.id, s.row.projectPath, s.row.taskID, s.row.worktreePath
+	home, background := s.info.Str("role") == "home", s.background
 	cwd := sp.Cwd
 	if cwd == "" {
 		cwd = s.row.cwd
@@ -655,6 +656,9 @@ func (h *Host) launchFor(s *session, token string, sp agent.Spawn) (agent.Launch
 	}
 	if worktree != nil {
 		ctx.WorktreePath = *worktree
+	}
+	if home {
+		ctx.ReadPaths = chatReadPaths(background)
 	}
 	wrapped, dir, err := sandbox.Wrap(*spec, sandbox.Launch{File: l.File, Args: l.Args, Env: l.Env}, ctx)
 	if err != nil {

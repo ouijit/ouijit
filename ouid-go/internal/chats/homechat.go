@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/ouijit/ouijit/ouid-go/internal/chats/agent"
 	"github.com/ouijit/ouijit/ouid-go/internal/cliapi"
+	"github.com/ouijit/ouijit/ouid-go/internal/core"
 	"github.com/ouijit/ouijit/ouid-go/internal/ipc"
 	"github.com/ouijit/ouijit/ouid-go/internal/paths"
 	"github.com/ouijit/ouijit/ouid-go/internal/store"
@@ -589,4 +591,40 @@ func init() {
 	})
 	ipc.Handle("homeChat:restart", func(ipc.Args) (any, error) { return restartHomeChat() })
 	ipc.Handle("homeChat:reconfigure", func(ipc.Args) (any, error) { return ReconfigureHomeChats() })
+}
+
+const reachedRootsKey = "chat:reachedProtectedRoots"
+
+// chatReadPaths are what Chat reads and changes only through tasks: every
+// project and every worktree. nono looks at each grant, and macOS asks before
+// ouid looks inside a folder it guards, so a project there is granted unasked
+// only once a launch the user asked for has been let into that folder.
+func chatReadPaths(background bool) []string {
+	var reached []string
+	_ = json.Unmarshal([]byte(chatSetting(reachedRootsKey)), &reached)
+	before := len(reached)
+	var granted []string
+	rows, err := store.DB().Query(`SELECT path FROM projects`)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var dir string
+			if rows.Scan(&dir) != nil {
+				continue
+			}
+			root := core.ProtectedRootOf(dir)
+			if root == "" || slices.Contains(reached, root) {
+				granted = append(granted, dir)
+			} else if f, err := os.Open(dir); !background && err == nil {
+				_ = f.Close()
+				granted = append(granted, dir)
+				reached = append(reached, root)
+			}
+		}
+	}
+	if len(reached) > before {
+		b, _ := json.Marshal(reached)
+		_ = store.SetGlobalSetting(reachedRootsKey, string(b))
+	}
+	return append(granted, paths.Worktrees())
 }
