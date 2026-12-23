@@ -12,6 +12,11 @@ const runs = Number(process.argv[3] ?? 5);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rssMiB = (pid) => Number(spawnSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()) / 1024;
 
+async function stopped(child) {
+  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+  for (let i = 0; i < 100 && child.exitCode === null && child.signalCode === null; i++) await sleep(20);
+}
+
 function world() {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouid-measure-')));
   const w = { root, home: path.join(root, 'home'), userData: path.join(root, 'data'), worktrees: path.join(root, 'wt') };
@@ -93,9 +98,9 @@ for (let i = 0; i < runs; i++) {
   const child = start(w);
   const { c, ms } = await waitForHello(w, began);
   startups.push(ms);
-  await c.call('ouid:shutdown').catch(() => {});
+  await Promise.race([c.call('ouid:shutdown').catch(() => {}), sleep(3000)]);
   c.close();
-  await new Promise((r) => child.once('exit', r));
+  await stopped(child);
   fs.rmSync(w.root, { recursive: true, force: true });
 }
 
@@ -118,9 +123,9 @@ try {
 } catch (error) {
   loaded = `n/a (${error.message})`;
 }
-await c.call('ouid:shutdown').catch(() => {});
+await Promise.race([c.call('ouid:shutdown').catch(() => {}), sleep(3000)]);
 c.close();
-await new Promise((r) => child.once('exit', r));
+await stopped(child);
 fs.rmSync(w.root, { recursive: true, force: true });
 
 startups.sort((a, b) => a - b);
