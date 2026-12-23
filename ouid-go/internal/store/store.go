@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,9 +11,6 @@ import (
 
 	_ "modernc.org/sqlite"
 )
-
-//go:embed schema.sql
-var freshSchema string
 
 var (
 	db   *sql.DB
@@ -28,8 +24,18 @@ func Open(path string) (*sql.DB, error) {
 	if db != nil {
 		return db, nil
 	}
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
-	conn, err := sql.Open("sqlite", dsn)
+	conn, err := connect(path)
+	if err != nil {
+		return nil, err
+	}
+	db = conn
+	return db, nil
+}
+
+// connect opens path as better-sqlite3 does in src/db/database.ts: WAL, foreign
+// keys on, a 5 s busy timeout, and double-quoted strings never taken as literals.
+func connect(path string) (*sql.DB, error) {
+	conn, err := sql.Open("sqlite", path+"?_dqs=0&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, err
 	}
@@ -39,8 +45,7 @@ func Open(path string) (*sql.DB, error) {
 		conn.Close()
 		return nil, err
 	}
-	db = conn
-	return db, nil
+	return conn, nil
 }
 
 func DB() *sql.DB {
@@ -87,9 +92,6 @@ func migrate(conn *sql.DB, path string) error {
 	if err != nil {
 		return err
 	}
-	if len(done) == 0 {
-		return createFresh(conn)
-	}
 	if err := backUpBeforeMigrating(conn, path, done); err != nil {
 		return err
 	}
@@ -116,28 +118,12 @@ func migrate(conn *sql.DB, path string) error {
 	return nil
 }
 
-// createFresh lays down the schema the migrations end at, recorded as each of them applied.
-func createFresh(conn *sql.DB) error {
-	tx, err := conn.Begin()
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec(freshSchema); err != nil {
-		tx.Rollback()
-		return err
-	}
-	for _, m := range migrations {
-		if _, err := tx.Exec(`INSERT INTO schema_migrations (version) VALUES (?)`, m.version); err != nil {
-			tx.Rollback()
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
 // backUpBeforeMigrating keeps the database as it was before this build's migrations,
 // for going back to the release it came from: backups/ouijit-v<version>.db.
 func backUpBeforeMigrating(conn *sql.DB, path string, done map[int]bool) error {
+	if len(done) == 0 {
+		return nil
+	}
 	highest, pending := 0, false
 	for v := range done {
 		highest = max(highest, v)

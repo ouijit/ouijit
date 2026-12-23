@@ -127,7 +127,7 @@ func Running(socketPath string) bool {
 
 // claimServing: of two ouids started at once, the one that links the pid file serves.
 func claimServing(socketPath string) bool {
-	file := filepath.Join(paths.OuidDir(), "serving.pid")
+	file := servingFile()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		if linkPid(file) {
@@ -239,72 +239,107 @@ func rememberAPIPort(port int) {
 }
 
 var (
-	stopMu   sync.Mutex
-	stopping bool
-	// Draining is whether ouid waits for chat turns to end before it restarts; the chat slice sets it.
-	Draining = func() bool { return false }
-	// DrainChats waits for chat turns to end before a restart; false cancels it.
-	DrainChats = func() bool { return true }
 	// Routes lets machines send a remote project's calls to its own ouid.
 	Routes server.Options
 	// BeforeListen runs after the database opens and before the socket is up.
 	BeforeListen []func()
-	exitReason   = "unknown: nothing in ouid asked to exit"
 )
 
+var (
+	stopMu     sync.Mutex
+	stopping   bool
+	exitReason = "unknown: nothing in ouid asked to exit"
+	listener   net.Listener
+	socketPath string
+	exitWith   int
+)
+
+// Stopping is true from the moment ouid begins to go: calls after it go
+// unanswered, so a client retries them on the next ouid.
 func Stopping() bool {
 	stopMu.Lock()
 	defer stopMu.Unlock()
 	return stopping
 }
 
-var listener net.Listener
-var socketPath string
-
-// StopFor stops ouid: terminals keep running unless how is Shutdown.
+// StopFor stops ouid at once: terminals keep running in their holders unless
+// how is Shutdown. A Restart waits for chat turns to end first, and does not
+// go if that wait is cancelled.
 func StopFor(how How, reason string) {
 	go func() {
-		if how == Restart && !DrainChats() {
+		if how == Restart && !Drain() {
 			return
 		}
-		stopMu.Lock()
-		if stopping {
-			stopMu.Unlock()
-			return
+		if beginStop(reason) {
+			finishStop(how)
 		}
-		stopping = true
-		exitReason = reason
-		stopMu.Unlock()
-		log.Info("stopping", "how", string(how), "reason", reason)
-		if listener != nil {
-			listener.Close()
-		}
-		_ = os.Remove(socketPath)
-		runStopHooks(how)
-		store.Close()
-		log.Info("exited", "reason", exitReason)
-		code := 0
-		if how == Restart {
-			code = RestartExit
-		}
-		os.Exit(code)
 	}()
+}
+
+// StopForUpdate waits for chat turns to end, then goes just after the caller
+// hears so, not to be started again. False if the wait was cancelled.
+func StopForUpdate() bool {
+	if !Drain() {
+		return false
+	}
+	if beginStop("asked to update") {
+		go func() {
+			time.Sleep(20 * time.Millisecond)
+			finishStop(Stop)
+		}()
+	}
+	return true
+}
+
+func beginStop(reason string) bool {
+	stopMu.Lock()
+	defer stopMu.Unlock()
+	if stopping {
+		return false
+	}
+	stopping = true
+	exitReason = reason
+	return true
+}
+
+func finishStop(how How) {
+	code := 0
+	if how == Restart {
+		code = RestartExit
+	}
+	log.Info("stopping", "code", code, "reason", exitReason)
+	if listener != nil {
+		listener.Close()
+	}
+	_ = os.Remove(socketPath)
+	runStopHooks(how)
+	store.Close()
+	server.Flush(time.Second)
+	log.Info("exited", "code", code, "reason", exitReason)
+	releaseServing()
+	os.Exit(code)
+}
+
+func servingFile() string { return filepath.Join(paths.OuidDir(), "serving.pid") }
+
+func releaseServing() {
+	if readPid(servingFile()) == os.Getpid() {
+		_ = os.Remove(servingFile())
+	}
 }
 
 func Run(o Options) error {
 	Configure(o)
 	E2E = os.Getenv("OUIJIT_E2E") == "1"
+	exitWith = o.ExitWith
 	socketPath = paths.SocketPath()
 	logx.SetFile(filepath.Join(paths.OuidDir(), "ouid.log"))
 	if Running(socketPath) || !claimServing(socketPath) {
 		log.Info("another ouid is already serving; leaving it be", "socketPath", socketPath)
 		return nil
 	}
-	defer func() {
-		if readPid(filepath.Join(paths.OuidDir(), "serving.pid")) == os.Getpid() {
-			_ = os.Remove(filepath.Join(paths.OuidDir(), "serving.pid"))
-		}
-	}()
+	defer releaseServing()
+	_ = os.Remove(socketPath)
 	began := time.Now()
 	log.Info("starting", "version", Version, "pid", os.Getpid(), "userData", paths.UserData())
 
@@ -312,13 +347,12 @@ func Run(o Options) error {
 	if _, err := store.Open(paths.DB()); err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
-	AtStop(100, func(How) { store.Close() })
 	if E2E {
-		_, _ = store.DB().Exec(`INSERT INTO global_settings (key, value) VALUES ('hasSeenWelcome', '1')
-			ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+		_ = store.SetGlobalSetting("hasSeenWelcome", "1")
 		registerE2E()
+	} else {
+		enableChatOnFirstLaunch()
 	}
-	registerLifecycleHandlers()
 	if err := api.Listen(previousAPIPort()); err != nil {
 		return fmt.Errorf("api: %w", err)
 	}
@@ -327,23 +361,11 @@ func Run(o Options) error {
 		f()
 	}
 
-	go func() {
-		hooksMu.Lock()
-		list := append([]func(){}, recovers...)
-		hooksMu.Unlock()
-		for _, f := range list {
-			f()
-		}
-		TerminalsBack.Reach()
-		EnvLoaded.Wait()
-		Recovered.Reach()
-		api.Ready()
-		log.Info("started", "ms", time.Since(began).Milliseconds())
-	}()
+	go recoverSessions(began)
 
 	opts := Routes
 	opts.Version = Version
-	opts.Draining = func() bool { return Draining() }
+	opts.Draining = Draining
 	opts.Closing = Stopping
 	opts.Gate = func(channel string) {
 		switch {
@@ -361,28 +383,83 @@ func Run(o Options) error {
 	listener = ln
 
 	if o.ExitWith > 0 {
-		parent := o.ExitWith
-		go func() {
-			for range time.Tick(500 * time.Millisecond) {
-				if syscall.Kill(parent, 0) != nil {
-					StopFor(Shutdown, fmt.Sprintf("the process it lives with, %d, is gone", parent))
-					return
-				}
-			}
-		}()
+		go exitWithParent(o.ExitWith)
 	}
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	signal.Ignore(syscall.SIGPIPE)
 	go func() {
 		sig := <-signals
-		how := Stop
-		if o.ExitWith > 0 {
-			how = Shutdown
-		}
-		StopFor(how, "received "+sig.String())
+		StopFor(signalled(), "received "+sig.String())
 	}()
 	select {}
+}
+
+// signalled is how a signal stops ouid: a test runner or capture app it lives with takes its terminals with it.
+func signalled() How {
+	if exitWith > 0 {
+		return Shutdown
+	}
+	return Stop
+}
+
+// StopAsSignalled stops as a signal does, for a reason the log records.
+func StopAsSignalled(reason string) { StopFor(signalled(), reason) }
+
+func exitWithParent(parent int) {
+	for range time.Tick(500 * time.Millisecond) {
+		if syscall.Kill(parent, 0) != nil {
+			StopFor(Shutdown, fmt.Sprintf("the process it lives with, %d, is gone", parent))
+			return
+		}
+	}
+}
+
+// recoverSessions brings back what ran before: terminals first, without waiting on
+// the login shell; then, once its environment is read, what AfterTerminals added.
+func recoverSessions(began time.Time) {
+	hooksMu.Lock()
+	first := append([]func(){}, recovers...)
+	hooksMu.Unlock()
+	runAll(first)
+	TerminalsBack.Reach()
+	EnvLoaded.Wait()
+	hooksMu.Lock()
+	then := append([]func(){}, resumes...)
+	hooksMu.Unlock()
+	runAll(then)
+	Recovered.Reach()
+	api.Ready()
+	log.Info("started", "ms", time.Since(began).Milliseconds())
+}
+
+func runAll(list []func()) {
+	var wg sync.WaitGroup
+	for _, f := range list {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() {
+				if p := recover(); p != nil {
+					log.Error("recovery failed", "error", fmt.Sprint(p))
+				}
+			}()
+			f()
+		}()
+	}
+	wg.Wait()
+}
+
+func enableChatOnFirstLaunch() {
+	if _, ok := store.GlobalSetting("chat:enabled"); ok {
+		return
+	}
+	var projects int
+	if err := store.DB().QueryRow(`SELECT count(*) FROM projects`).Scan(&projects); err != nil || projects > 0 {
+		return
+	}
+	_ = store.SetGlobalSetting("chat:enabled", "1")
+	log.Info("first launch; Chat on")
 }
 
 func registerE2E() {
@@ -400,19 +477,4 @@ func registerE2E() {
 		StopFor(Shutdown, "asked to shutdown")
 		return nil, nil
 	})
-}
-
-func registerLifecycleHandlers() {
-	if !ipc.HasHandler("ouid:restart") {
-		ipc.Handle("ouid:restart", func(ipc.Args) (any, error) {
-			StopFor(Restart, "asked to restart")
-			return nil, nil
-		})
-	}
-	if !ipc.HasHandler("ouid:stop-for-update") {
-		ipc.Handle("ouid:stop-for-update", func(ipc.Args) (any, error) {
-			StopFor(Stop, "asked to stop for an update")
-			return nil, nil
-		})
-	}
 }
