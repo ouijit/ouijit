@@ -1,0 +1,103 @@
+namespace ouid.window
+
+/// A live terminal or chat as the window endpoints need it: where it works, and in what sandbox.
+pub struct Session {
+    pub project_path: str,
+    pub worktree_path: str,
+    pub task_id: Option<u64>,
+    /// `{provider, settings}`, or null on the host.
+    pub sandbox: std.json.Value,
+    /// A runner's card terminal, which an ask from the runner is filed under.
+    pub parent: str,
+}
+
+/// The terminals and chats slices keep the sessions; this is the one place that asks them.
+pub fn session(st: ouid.State, id: str) -> Option<Session> {
+    .None
+}
+
+pub fn live(st: ouid.State, id: str) -> bool {
+    session(st, id).is_some()
+}
+
+/// The card terminal a runner belongs to, else `id` itself.
+pub fn caller_terminal(st: ouid.State, id: str) -> str {
+    match session(st, id) {
+        .Some(s) if s.parent.len() > 0 => s.parent.clone(),
+        _ => id.clone(),
+    }
+}
+
+pub fn Session.cwd(s: Session) -> str {
+    if s.worktree_path.len() > 0 { s.worktree_path.clone() } else { s.project_path.clone() }
+}
+
+/// Who may call a route from a sandbox, as `SandboxRule` in `src/api/router.ts`: without one, only
+/// the host.
+@derive(Copy, Eq)
+pub enum Rule {
+    HostOnly,
+    Read,
+    OwnTerminal,
+}
+
+/// A caller as the routes see it. A sandbox at "Whole board" is served as the host, but is still
+/// `sandboxed`, so it cannot widen its own walls.
+pub struct Caller {
+    pub id: str,
+    pub sandboxed: bool,
+    pub access: str,
+}
+
+pub fn caller(st: ouid.State, req: ouid.Request) -> Caller needs { ouid.Os } {
+    if req.auth.host {
+        return Caller { id: req.auth.session.clone(), sandboxed: false, access: "all" }
+    }
+    let access = match session(st, req.auth.session) {
+        .Some(s) => cli_access(st, settings_of(s)),
+        .None => "read",
+    }
+    Caller { id: req.auth.session.clone(), sandboxed: true, access }
+}
+
+priv fn settings_of(s: Session) -> str {
+    ouid.field_str(s.sandbox, "settings") ?? s.project_path.clone()
+}
+
+priv fn cli_access(st: ouid.State, settings: str) -> str needs { ouid.Os } {
+    let stored = (ouid.db.settings.get(st.db, "sandboxCliAccess:$settings") ?? .None) ?? ""
+    if stored == "read" || stored == "task" || stored == "all" { stored } else { "read" }
+}
+
+/// The 403 a sandboxed caller gets where `rule` keeps it out, else nothing.
+pub fn refused(st: ouid.State, req: ouid.Request, who: Caller, rule: Rule) -> Option<ouid.HttpReply> {
+    if !who.sandboxed || who.access == "all" {
+        return .None
+    }
+    if allows(st, req, who, rule) { .None } else { .Some(ouid.http_error(403, "Forbidden")) }
+}
+
+priv fn allows(st: ouid.State, req: ouid.Request, who: Caller, rule: Rule) -> bool {
+    if rule == .HostOnly {
+        return false
+    }
+    let own = session(st, who.id)
+    if req.query_value("project") is .Some(project) {
+        if !(own is .Some(s) && s.project_path == project) {
+            return false
+        }
+    }
+    if rule == .Read {
+        return true
+    }
+    let pty = req.param("ptyId")
+    if pty == who.id {
+        return true
+    }
+    if who.access != "task" {
+        return false
+    }
+    let .Some(mine) = own else { return false }
+    let .Some(theirs) = session(st, pty) else { return false }
+    mine.task_id.is_some() && mine.project_path == theirs.project_path && mine.task_id == theirs.task_id && !theirs.sandbox.is_null()
+}

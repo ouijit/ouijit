@@ -1,0 +1,197 @@
+namespace ouid.window
+
+// What the window and agents ask of ouid beyond hooks and settings: asks, panels, tags, a
+// terminal's screen, project images and themes.
+
+pub struct State {
+    pub next_request: u64,
+    pub pending: Map<u64, Pending>,
+    pub answers: Map<str, std.json.Value>,
+    pub asks: Map<str, Ask>,
+    pub next_wait: u64,
+    pub next_square: u64,
+    pub squares: Map<u64, Square>,
+    pub transparent: Map<str, bool>,
+}
+
+pub fn State.new() -> State {
+    State {
+        next_request: 1,
+        pending: Map.new(),
+        answers: Map.new(),
+        asks: Map.new(),
+        next_wait: 1,
+        next_square: 1,
+        squares: Map.new(),
+        transparent: Map.new(),
+    }
+}
+
+pub fn invoke(st: ouid.State) -> Vec<str> {
+    [
+        "cli-panels:respond",
+        "cli-tags:respond",
+        "cli-terminals:respond",
+        "cli-asks:respond",
+        "cli-asks:ended",
+        "decisions:list",
+        "decisions:decide",
+        "project:set-icon",
+        "project:clear-icon",
+        "project-icon:squared",
+        "settings:set-project-icon-color",
+    ]
+}
+
+pub fn sends(st: ouid.State) -> Vec<str> {
+    []
+}
+
+pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
+    [
+        ouid.route("POST", "terminals", "window"),
+        ouid.route("DELETE", "terminals/:ptyId", "window"),
+        ouid.route("GET", "terminals/:ptyId/screen", "window"),
+        ouid.route("POST", "terminals/:ptyId/paste", "window"),
+        ouid.route("POST", "terminals/:ptyId/diff", "window"),
+        ouid.route("DELETE", "terminals/:ptyId/diff", "window"),
+        ouid.route("POST", "ask/run", "window"),
+        ouid.route("GET", "ask/:id", "window"),
+        ouid.route("GET", "tags", "window"),
+        ouid.route("GET", "terminals/:ptyId/tags", "window"),
+        ouid.route("POST", "terminals/:ptyId/tags", "window"),
+        ouid.route("DELETE", "terminals/:ptyId/tags/:tag", "window"),
+        ouid.route("DELETE", "terminals/:ptyId/tags", "window"),
+        ouid.route("PUT", "projects/icon", "window"),
+        ouid.route("DELETE", "projects/icon", "window"),
+        ouid.route("GET", "themes", "window"),
+        ouid.route("PUT", "themes/preference", "window"),
+        ouid.route("PUT", "themes/custom/:id", "window"),
+        ouid.route("DELETE", "themes/custom/:id", "window"),
+        ouid.route("GET", "panels/:ptyId", "window"),
+        ouid.route("POST", "panels/:ptyId/focus", "window"),
+        ouid.route("POST", "panels/:ptyId/hide", "window"),
+        ouid.route("POST", "panels/:ptyId/close", "window"),
+        ouid.route("GET", "panels/:ptyId/:id/screen", "window"),
+        ouid.route("POST", "panels/:ptyId/:kind", "window"),
+    ]
+}
+
+pub fn start(mut st: ouid.State) needs { ouid.Os } {}
+
+pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {}
+
+pub fn holds_restart(st: ouid.State) -> bool {
+    false
+}
+
+pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    if channel.starts_with("cli-") && channel.ends_with("s:respond") {
+        answered(mut st, ouid.arg(args, 0).as_u64() ?? 0, ouid.arg(args, 1))
+        return done()
+    }
+    if channel == "cli-asks:ended" {
+        ended(mut st, ouid.arg_str(args, 0) ?? "", ouid.arg(args, 1))
+        return done()
+    }
+    if channel == "decisions:list" {
+        return .Done { value: decisions(st) }
+    }
+    if channel == "decisions:decide" {
+        return decide(mut st, ouid.arg_str(args, 0) ?? "", ouid.arg(args, 1), .Some(c), false)
+    }
+    if channel == "project:set-icon" {
+        let .Some(image) = ouid.bytes_of(ouid.arg(args, 1)) else { return .Done { value: not_an_image() } }
+        return set_icon(mut st, ouid.arg_str(args, 0) ?? "", image, .Wire(c))
+    }
+    if channel == "project:clear-icon" {
+        return .Done { value: clear_icon(mut st, ouid.arg_str(args, 0) ?? "") }
+    }
+    if channel == "project-icon:squared" {
+        squared(mut st, ouid.arg(args, 0).as_u64() ?? 0, ouid.arg(args, 1))
+        return done()
+    }
+    if channel == "settings:set-project-icon-color" {
+        let color = ouid.arg_str(args, 1)
+        let _ = ouid.db.projects.set_icon_color(st.db, ouid.arg_str(args, 0) ?? "", color) ?? ()
+        return done()
+    }
+    .Failed { message: "No handler for $channel" }
+}
+
+pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid.Os } {}
+
+pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    let who = caller(st, req)
+    if refused(st, req, who, rule_of(req.method, req.route)) is .Some(no) {
+        return no
+    }
+    let section = req.route.split("/")[0].clone()
+    let reply = if section == "themes" {
+        themes_route(mut st, req, who)
+    } else if section == "projects" {
+        icon_route(mut st, req)
+    } else if section == "ask" {
+        ask_route(mut st, req, who)
+    } else if section == "panels" {
+        panel_route(mut st, req, who)
+    } else if req.route == "tags" || req.route.contains("/tags") {
+        tag_route(mut st, req)
+    } else {
+        terminal_route(mut st, req, who)
+    }
+    if req.method != "GET" && reply is .Respond { status, .. } && status == 200 {
+        changed(mut st, req, section)
+    }
+    reply
+}
+
+/// The pushes `src/api/router.ts` sends after a route that changed something, for the window to
+/// re-read.
+priv fn changed(mut st: ouid.State, req: ouid.Request, section: str) needs { ouid.Os } {
+    let o = std.json.object()
+    o.push("project", ouid.text(req.query_value("project") ?? ""))
+    o.push("action", ouid.text("${req.method} ${req.path}"))
+    o.push("resource", ouid.text(section))
+    o.push("ts", ouid.number(now_ms()))
+    st.push("cli-change", [o.finish()])
+    if section == "themes" {
+        st.push("cli:theme-changed", [])
+    }
+}
+
+priv fn rule_of(method: str, route: str) -> Rule {
+    if route == "ask/run" || route == "ask/:id" {
+        return .Read
+    }
+    if route.starts_with("panels/") || route == "terminals/:ptyId/screen" || route.ends_with("/diff") || route.contains("/tags") {
+        return .OwnTerminal
+    }
+    .HostOnly
+}
+
+pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    if key.starts_with("request:") {
+        timed_out(mut st, std.num.parse_u64(key[8..].clone()) ?? 0)
+    } else if key.starts_with("askwait:") {
+        ask_wait_over(mut st, key[8..].clone())
+    } else if key.starts_with("square:") {
+        square_timed_out(mut st, std.num.parse_u64(key[7..].clone()) ?? 0)
+    }
+}
+
+pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {}
+
+priv fn done() -> ouid.Reply {
+    .Done { value: std.json.Value.Null }
+}
+
+/// The routes' answers are `{data: value}`, or `{error}` with a status.
+pub fn ok(value: std.json.Value) -> ouid.HttpReply {
+    ouid.data(value)
+}
+
+pub fn now_ms() -> u64 needs { ouid.Os } {
+    let ns = std.sys.Clock.wall().ns
+    if ns < 0 { 0 } else { ns.to_u64() / 1000000 }
+}

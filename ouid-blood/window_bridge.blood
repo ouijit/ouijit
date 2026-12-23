@@ -1,0 +1,111 @@
+namespace ouid.window
+
+// What only the window holds (its terminals' screens, tags, panels, the runners an approved ask
+// starts) is asked of it as a `cli:<kind>-op` push carrying a request id, and its
+// `cli-<kind>s:respond` settles that request, as `src/cliPanels.ts` does.
+
+/// The renderer waits up to TERMINAL_READY_WAIT_MS (3 s) for a terminal it is opening before it answers.
+priv const WINDOW_TIMEOUT_MS: u64 = 5000
+
+priv const NO_WINDOW: str = "Ouijit window is not available"
+
+priv const SILENT_WINDOW: str = "Ouijit window did not respond — try again in a moment"
+
+/// What the window's answer to a request goes on to do. A closure cannot be kept, so each use is
+/// a case here.
+pub enum Then {
+    Tags { call: ouid.HttpCall, pty: str },
+    TagList { call: ouid.HttpCall },
+    PanelAdd { call: ouid.HttpCall, pty: str, kind: str },
+    Panels { call: ouid.HttpCall, pty: str },
+    PanelScreen { call: ouid.HttpCall, pty: str, id: str },
+    TerminalOpen { call: ouid.HttpCall },
+    TerminalClose { call: ouid.HttpCall, pty: str },
+    TerminalRead { call: ouid.HttpCall, pty: str },
+    TerminalPaste { call: ouid.HttpCall, pty: str },
+    AskRun { ask: str, decide: Option<ouid.Call> },
+    OpenPanelAsk { ask: str, decide: Option<ouid.Call> },
+    /// Another slice's request: the answer is kept under `key` for `take_answer`, and
+    /// `timer(owner, key)` fires on that slice to collect it.
+    Slice { owner: str, key: str },
+}
+
+pub struct Pending {
+    pub then: Then,
+}
+
+/// Whether any client is connected, which is all ouid can know of a window.
+pub fn window_open(st: ouid.State) -> bool {
+    let open = false
+    for fd in st.conns.keys_view() {
+        if st.conns.get_view(fd) is .Some(c) && c.kind == .Wire {
+            open = true
+        }
+    }
+    open
+}
+
+/// Pushes `op` to the window as `cli:<kind>-op` and settles `then` with its answer, or with
+/// `{ok: false}` when no window is connected or it does not answer in time.
+pub fn ask_window(mut st: ouid.State, kind: str, op: std.json.Value, then: Then) needs { ouid.Os } {
+    if !window_open(st) {
+        settle(mut st, then, failure(NO_WINDOW))
+        return
+    }
+    let id = st.window.next_request
+    st.window.next_request += 1
+    st.window.pending.insert(id, Pending { then })
+    st.after(WINDOW_TIMEOUT_MS, "window", "request:$id")
+    st.push("cli:$kind-op", [with_first("requestId", ouid.number(id), op)])
+}
+
+/// The window's answer to request `id`; a late or repeated one is dropped.
+pub fn answered(mut st: ouid.State, id: u64, response: std.json.Value) needs { ouid.Os } {
+    let .Some(p) = st.window.pending.remove(id) else { return }
+    st.cancel_timer("window", "request:$id")
+    settle(mut st, p.then, response)
+}
+
+pub fn timed_out(mut st: ouid.State, id: u64) needs { ouid.Os } {
+    let .Some(p) = st.window.pending.remove(id) else { return }
+    st.warn("cli op timed out", ouid.object1("requestId", ouid.number(id)))
+    settle(mut st, p.then, failure(SILENT_WINDOW))
+}
+
+/// The answer a `Then.Slice` request got, once.
+pub fn take_answer(mut st: ouid.State, key: str) -> Option<std.json.Value> {
+    st.window.answers.remove(key)
+}
+
+pub fn failure(message: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("ok", ouid.flag(false))
+    o.push("error", ouid.text(message))
+    o.finish()
+}
+
+/// `value` with `key` first, as `{ requestId, ...op }` spreads.
+pub fn with_first(key: str, first: std.json.Value, value: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    o.push(key, first)
+    if value is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys[i] != key {
+                o.push(keys[i], values[i].clone())
+            }
+        }
+    }
+    o.finish()
+}
+
+priv fn settle(mut st: ouid.State, then: Then, response: std.json.Value) needs { ouid.Os } {
+    match then {
+        .Slice { owner, key } => {
+            st.window.answers.insert(key.clone(), response)
+            st.after(0, owner, key)
+        },
+        .AskRun { ask, decide } => ran_ask(mut st, ask, decide, response),
+        .OpenPanelAsk { ask, decide } => opened_panel_ask(mut st, ask, decide, response),
+        other => answer_route(mut st, other, response),
+    }
+}
