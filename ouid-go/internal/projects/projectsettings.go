@@ -161,7 +161,6 @@ func jsString(v any) string {
 	}
 }
 
-
 func putTaskOpening(r *api.Request) (any, error) {
 	if err := hostOnly(r); err != nil {
 		return nil, err
