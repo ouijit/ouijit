@@ -188,8 +188,28 @@ describe('what is kept per pull request without asking GitHub', () => {
     const draft = (
       await read<{ id: string }>('pr', 'draft', 'add', '12', '--file', 'src/a.ts', '--line', '4', '--body', 'can throw')
     ).json;
-    expect(draft).toMatchObject({ prNumber: 12, path: 'src/a.ts', line: 4, startLine: 4, side: 'RIGHT', origin: 'cli' });
-    await read('pr', 'draft', 'add', '12', '--file', 'src/a.ts', '--line', '2', '--body', 'earlier', '--origin', 'claude');
+    expect(draft).toMatchObject({
+      prNumber: 12,
+      path: 'src/a.ts',
+      line: 4,
+      startLine: 4,
+      side: 'RIGHT',
+      origin: 'cli',
+    });
+    await read(
+      'pr',
+      'draft',
+      'add',
+      '12',
+      '--file',
+      'src/a.ts',
+      '--line',
+      '2',
+      '--body',
+      'earlier',
+      '--origin',
+      'claude',
+    );
     const listed = (await read<Array<{ line: number; origin: string }>>('pr', 'draft', 'list', '12')).json;
     expect(listed.map((d) => [d.line, d.origin])).toEqual([
       [2, 'claude'],
@@ -203,7 +223,11 @@ describe('what is kept per pull request without asking GitHub', () => {
     const lens = (groups: unknown) => JSON.stringify({ headSha: 'head12', groups });
     expect(await failure('pr', 'lens', 'set', '12', '--body', lens([]))).toMatch(/Expected/);
     await read(
-      'pr', 'lens', 'set', '12', '--body',
+      'pr',
+      'lens',
+      'set',
+      '12',
+      '--body',
       lens([{ title: 'Auth', slices: [{ path: 'src/a.ts', ranges: [[9, 3]] }, { path: '' }] }]),
     );
     expect((await read('pr', 'lens', 'get', '12', '--head-sha', 'head12')).json).toEqual({
