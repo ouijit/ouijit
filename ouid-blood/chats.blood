@@ -38,6 +38,7 @@ pub struct State {
     pub cards_loaded: bool,
     pub cards_due: bool,
     pub home_current: str,
+    pub helper: Helper,
 }
 
 pub fn State.new() -> State {
@@ -54,6 +55,7 @@ pub fn State.new() -> State {
         cards_loaded: false,
         cards_due: false,
         home_current: "",
+        helper: Helper.new(),
     }
 }
 
@@ -178,6 +180,7 @@ pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {
     remember_live(mut st)
     flush_cards(mut st)
     kill_all(mut st)
+    helper_stop(mut st)
 }
 
 pub fn holds_restart(st: ouid.State) -> bool {
@@ -595,6 +598,10 @@ pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
 
 /// Agent processes are keyed `<chat id>#<launch>`; one from a launch since replaced is ignored.
 pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    if key == "claude-helper" {
+        helper_event(mut st, event)
+        return
+    }
     let hash = key.find("#") ?? key.len()
     if hash == key.len() { return }
     let id: str = key[0..hash].clone()

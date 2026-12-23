@@ -308,12 +308,10 @@ pub fn launch(mut st: ouid.State, mut s: Session, resume: Option<str>) needs { o
         ("sandboxRefused", undefined()),
     ]))
     let agent = s.agent.clone()
-    if agent != "acp" {
+    if agent != "acp" && agent != "claude" {
         launch_failed(mut st, mut s, "${agent_label(agent)} is not installed")
         return
     }
-    emit_patch(mut st, mut s, object([("agentVersion", undefined())]))
-    let command = ouid.db.settings.get(st.db, "chat:acpCommand") ?? .None
     let token = st.tokens.issue_host(s.id)
     s.token = token.clone()
     let parts: Vec<str> = []
@@ -324,7 +322,13 @@ pub fn launch(mut st: ouid.State, mut s: Session, resume: Option<str>) needs { o
     if s.instructions.len() > 0 { parts.push(s.instructions.clone()) }
     s.instructions_for_agent = std.text.join(parts, "\n\n")
     let env = session_env(st, s.id, token)
-    let failed = acp_start(mut st, mut s, command ?? "", env)
+    let failed = if agent == "claude" {
+        claude_start(mut st, mut s, resume, env)
+    } else {
+        emit_patch(mut st, mut s, object([("agentVersion", undefined())]))
+        let command = ouid.db.settings.get(st.db, "chat:acpCommand") ?? .None
+        acp_start(mut st, mut s, command ?? "", env)
+    }
     if failed is .Some(why) {
         launch_failed(mut st, mut s, why)
     }
@@ -369,7 +373,7 @@ pub fn launched(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
     if s.launch_model.is_some() {
         s.launch_model = .None
         if items_of(ouid.field(s.info, "models")).len() == 0 {
-            acp_close(mut st, mut s)
+            driver_close(mut st, mut s)
             launch_failed(mut st, mut s, "${agent_label(s.agent)} did not say which models it has")
             return
         }
@@ -585,7 +589,7 @@ priv fn deliver(mut st: ouid.State, mut s: Session, node: std.json.Value, delive
     let how = if wants_steer && can_steer { "steer" } else { "queued" }
     s.unread.push(Unread { id: str_of(node, "id"), turn_ended: false })
     emit_node(mut st, mut s, set(set(node, "delivery", ouid.text(how)), "unread", ouid.flag(true)))
-    driver_prompt(mut st, mut s, node)
+    driver_send(mut st, mut s, node, how)
 }
 
 priv fn hold(mut st: ouid.State, mut s: Session, node: std.json.Value, held: bool) needs { ouid.Os } {
@@ -598,8 +602,12 @@ priv fn hold(mut st: ouid.State, mut s: Session, node: std.json.Value, held: boo
 /// A mode picked during the turn takes effect first, so a queued message runs under it.
 pub fn end_turn(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
     if ouid.field_str(s.info, "pendingMode") is .Some(mode) {
-        if s.driver == "acp" && mode.len() > 0 {
-            acp_set_mode(mut st, mut s, mode)
+        if s.driver.len() > 0 && mode.len() > 0 {
+            if s.driver == "claude" {
+                claude_call(mut st, s, "setMode", [ouid.text(mode)], .Nobody)
+            } else {
+                acp_set_mode(mut st, mut s, mode)
+            }
             emit_patch(mut st, mut s, object([("mode", ouid.text(mode)), ("pendingMode", std.json.Value.Null)]))
         }
     }
@@ -627,6 +635,25 @@ pub fn drain_queue(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
 priv fn driver_prompt(mut st: ouid.State, mut s: Session, node: std.json.Value) needs { ouid.Os } {
     if s.driver == "acp" {
         acp_prompt(mut st, mut s, str_of(node, "text"), items_of(ouid.field(node, "attachments")))
+    } else if s.driver == "claude" {
+        claude_call(mut st, s, "prompt", [claude_input(node)], .Nobody)
+    }
+}
+
+/// Mid-turn, to an agent that takes it so.
+priv fn driver_send(mut st: ouid.State, mut s: Session, node: std.json.Value, how: str) needs { ouid.Os } {
+    if s.driver == "claude" {
+        claude_call(mut st, s, "send", [claude_input(node), ouid.text(if how == "steer" { "steer" } else { "queue" })], .Nobody)
+    } else {
+        driver_prompt(mut st, mut s, node)
+    }
+}
+
+pub fn driver_close(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    if s.driver == "claude" {
+        claude_call(mut st, s, "close", [], .Nobody)
+    } else {
+        acp_close(mut st, mut s)
     }
 }
 
@@ -661,6 +688,10 @@ priv fn interrupt_now(mut st: ouid.State, mut s: Session, to: Answer) needs { ou
     }
     // What was queued is not stopped with the turn: it starts the next one, as it would have anyway.
     cancel_asks(mut st, mut s)
+    if s.driver == "claude" {
+        claude_call(mut st, s, "interrupt", [], to)
+        return
+    }
     if s.driver == "acp" {
         acp_interrupt(mut st, s)
     }
@@ -691,6 +722,8 @@ pub fn answer_request(mut st: ouid.State, mut s: Session, request_id: str, answe
     }
     if s.driver == "acp" {
         acp_answer(mut st, s, rpc_id, answer)
+    } else if s.driver == "claude" {
+        claude_answer(mut st, s, rpc_id, answer)
     }
     true
 }
@@ -717,8 +750,12 @@ priv fn set_model_now(mut st: ouid.State, mut s: Session, model: str, to: Answer
         refuse(mut st, to, 500, "This agent cannot change models from chat")
         return
     }
-    acp_set_model(mut st, mut s, model)
     emit_patch(mut st, mut s, object([("model", ouid.text(model))]))
+    if s.driver == "claude" {
+        claude_call(mut st, s, "setModel", [ouid.text(model)], to)
+        return
+    }
+    acp_set_model(mut st, mut s, model)
     reply(mut st, to, std.json.Value.Null)
 }
 
@@ -746,7 +783,7 @@ pub fn stop_chat(mut st: ouid.State, id: str) needs { ouid.Os } {
         }
     }
     cancel_asks(mut st, mut s)
-    acp_close(mut st, mut s)
+    driver_close(mut st, mut s)
     s.driver = ""
     settle_all(mut st, mut s)
     emit_patch(mut st, mut s, object([("status", ouid.text("exited"))]))

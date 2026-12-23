@@ -1,0 +1,283 @@
+namespace ouid.chats
+
+// Claude chats run in a Node helper, `helper/claude.ts`, since the Agent SDK has no protocol to
+// speak in its place. One helper serves every Claude chat; BOUNDARY.md lists what crosses.
+
+priv const HELPER_KEY: str = "claude-helper"
+
+pub struct HelperCall {
+    pub id: u64,
+    pub chat: str,
+    pub method: str,
+    pub to: Answer,
+}
+
+pub struct Helper {
+    pub child: u64,
+    pub inbox: std.bytes.Bytes,
+    pub stderr_tail: str,
+    pub next_call: u64,
+    pub calls: Vec<HelperCall>,
+}
+
+pub fn Helper.new() -> Helper {
+    Helper { child: 0, inbox: std.bytes.Bytes.new(), stderr_tail: "", next_call: 1, calls: [] }
+}
+
+/// The first executable `name` on PATH.
+priv fn on_path(name: str) -> Option<str> needs { ouid.Os } {
+    for dir in (std.sys.Env.var("PATH") ?? "").split(":") {
+        if dir.len() == 0 { continue }
+        let candidate = std.path.join(dir, name)
+        if std.sys.Fs.exists(candidate) ?? false {
+            return .Some(candidate)
+        }
+    }
+    .None
+}
+
+/// `OUID_CLAUDE_HELPER`, else `claude-helper.mjs` beside the binary; run by `OUID_NODE`, else
+/// the `node` on PATH.
+priv fn helper_argv() -> Option<Vec<str>> needs { ouid.Os } {
+    let beside = std.path.join(std.path.parent(std.os.self_path() ?? "") ?? "", "claude-helper.mjs")
+    let script = std.sys.Env.var("OUID_CLAUDE_HELPER") ?? beside
+    if !(std.sys.Fs.exists(script) ?? false) {
+        return .None
+    }
+    let node = std.sys.Env.var("OUID_NODE") ?? (on_path("node") ?? "")
+    if node.len() == 0 {
+        return .None
+    }
+    .Some([node, script])
+}
+
+priv fn ensure_helper(mut st: ouid.State) -> bool needs { ouid.Os } {
+    if st.chats.helper.child != 0 {
+        return true
+    }
+    let .Some(argv) = helper_argv() else { return false }
+    let spawned = try {
+        Option<u64>.Some(st.start_child("chats", HELPER_KEY, argv, "", std.sys.inherited_env())?)
+    } catch {
+        std.sys.IoError { .. } => Option<u64>.None,
+    }
+    let .Some(child) = spawned else { return false }
+    st.chats.helper = Helper.new()
+    st.chats.helper.child = child
+    true
+}
+
+priv fn to_helper(mut st: ouid.State, message: std.json.Value) {
+    let line = message.encode()
+    line.push("\n")
+    st.write_child(st.chats.helper.child, std.bytes.of_str(line))
+}
+
+priv fn env_object(env: Vec<str>) -> std.json.Value {
+    let o = std.json.object()
+    for entry in env {
+        let eq = entry.find("=") ?? entry.len()
+        if eq == entry.len() { continue }
+        o.push(entry[0..eq].clone(), ouid.text(entry[eq + 1..].clone()))
+    }
+    o.finish()
+}
+
+pub fn claude_start(mut st: ouid.State, mut s: Session, resume: Option<str>, env: Vec<str>) -> Option<str> needs { ouid.Os } {
+    if !ensure_helper(mut st) {
+        return .Some("Claude Code is not installed")
+    }
+    s.generation += 1
+    let context = object([
+        ("cwd", ouid.text(s.cwd)),
+        ("projectPath", ouid.text(s.project_path)),
+        ("sessionId", ouid.text(s.id)),
+        ("resume", match resume {
+            .Some(r) => object([("agentSessionId", ouid.text(r)), ("fork", ouid.flag(false))]),
+            .None => std.json.Value.Null,
+        }),
+        ("mode", match s.launch_mode { .Some(m) => ouid.text(m), .None => undefined() }),
+        ("instructions", ouid.text(s.instructions_for_agent)),
+        ("preferences", object([("piApprovals", ouid.flag(false)), ("acpCommand", ouid.text(""))])),
+    ])
+    to_helper(mut st, object([("t", ouid.text("start")), ("chat", ouid.text(s.id)), ("context", defined(context)), ("env", env_object(env))]))
+    .None
+}
+
+/// Calls `method` on the chat's driver session; `to` hears when it has.
+pub fn claude_call(mut st: ouid.State, s: Session, method: str, args: Vec<std.json.Value>, to: Answer) {
+    let id = st.chats.helper.next_call
+    st.chats.helper.next_call += 1
+    st.chats.helper.calls.push(HelperCall { id, chat: s.id.clone(), method: method.clone(), to: to.clone() })
+    to_helper(mut st, object([
+        ("t", ouid.text("call")),
+        ("chat", ouid.text(s.id)),
+        ("id", ouid.number(id)),
+        ("method", ouid.text(method)),
+        ("args", ouid.list(args.clone())),
+    ]))
+}
+
+pub fn claude_answer(mut st: ouid.State, s: Session, ask: std.json.Value, answer: std.json.Value) {
+    to_helper(mut st, object([("t", ouid.text("answer")), ("chat", ouid.text(s.id)), ("ask", ask.clone()), ("answer", answer.clone())]))
+}
+
+pub fn claude_input(node: std.json.Value) -> std.json.Value {
+    object([("id", ouid.field(node, "id")), ("text", ouid.text(str_of(node, "text"))), ("attachments", ouid.list(items_of(ouid.field(node, "attachments"))))])
+}
+
+/// ouid is going: the helper closes every Claude chat once its stdin ends.
+pub fn helper_stop(mut st: ouid.State) {
+    if st.chats.helper.child != 0 {
+        st.end_child_input(st.chats.helper.child)
+    }
+}
+
+// ── What the helper says ────────────────────────────────────────────
+
+pub fn helper_event(mut st: ouid.State, event: ouid.ChildEvent) needs { ouid.Os } {
+    match event {
+        .Output { stream, bytes } => {
+            if stream == .Stderr {
+                st.chats.helper.stderr_tail.push(std.text.from_utf8_lossy(bytes))
+                let tail = st.chats.helper.stderr_tail.clone()
+                if tail.len() > 4000 {
+                    let cut = tail.floor_char_boundary(tail.len() - 4000)
+                    st.chats.helper.stderr_tail = tail[cut..].clone()
+                }
+                return
+            }
+            st.chats.helper.inbox.push_bytes(bytes)
+            loop {
+                let buf = st.chats.helper.inbox.view_of()
+                let end = std.bytes.find(buf, 0, buf.len(), b"\n")
+                if end == buf.len() { break }
+                let line = std.text.from_utf8_lossy(buf[0..end])
+                st.chats.helper.inbox.consume(end + 1)
+                helper_line(mut st, line)
+            }
+        },
+        .Exited { code, signal } => helper_exited(mut st, code, signal),
+    }
+}
+
+/// Every Claude chat ends with the helper.
+priv fn helper_exited(mut st: ouid.State, code: i32, signal: i32) needs { ouid.Os } {
+    let tail = st.chats.helper.stderr_tail.trim()
+    st.warn("claude helper exited", object([("code", ouid.int(code.to_i64())), ("signal", ouid.int(signal.to_i64())), ("stderr", ouid.text(tail))]))
+    let calls = std.mem.take(mut st.chats.helper.calls)
+    st.chats.helper = Helper.new()
+    for c in move calls {
+        refuse(mut st, c.to, 500, "The agent is not running")
+    }
+    for id in st.chats.order.clone() {
+        let .Some(s) = take(mut st, id) else { continue }
+        if s.agent == "claude" && (s.driver == "claude" || s.starting) {
+            if s.starting {
+                launch_failed(mut st, mut s, "Claude Code stopped")
+            } else {
+                s.driver = ""
+                sink_session(mut st, mut s, object([("status", ouid.text("error")), ("statusDetail", ouid.text("Claude Code stopped"))]))
+            }
+        }
+        put(mut st, move s)
+    }
+}
+
+priv fn helper_line(mut st: ouid.State, line: str) needs { ouid.Os } {
+    if line.trim().len() == 0 { return }
+    let message = std.json.Value.parse(line) ?? std.json.Value.Null
+    let kind = str_of(message, "t")
+    let chat = str_of(message, "chat")
+    if kind == "result" {
+        helper_result(mut st, message)
+        return
+    }
+    let .Some(s) = take(mut st, chat) else { return }
+    if s.agent == "claude" {
+        if kind == "started" {
+            s.driver = "claude"
+            s.acp.capabilities = ouid.field(message, "capabilities")
+            if has(message, "version") {
+                emit_patch(mut st, mut s, object([("agentVersion", ouid.field(message, "version"))]))
+            }
+            launched(mut st, mut s)
+        } else if kind == "failed" {
+            let detail = str_of(message, "message")
+            if has(message, "login") {
+                emit_patch(mut st, mut s, object([("agentLogin", ouid.field(message, "login"))]))
+            }
+            launch_failed(mut st, mut s, detail)
+        } else if kind == "ask" {
+            sink_ask(mut st, mut s, ouid.field(message, "ask"), ouid.field(message, "request"))
+        } else if kind == "sink" {
+            helper_sink(mut st, mut s, str_of(message, "method"), items_of(ouid.field(message, "args")))
+        }
+    }
+    put(mut st, move s)
+}
+
+priv fn helper_sink(mut st: ouid.State, mut s: Session, method: str, args: Vec<std.json.Value>) needs { ouid.Os } {
+    let first = args.get_view(0).map { move a => a.to_owned() } ?? std.json.Value.Null
+    if method == "node" {
+        sink_node(mut st, mut s, first)
+    } else if method == "append" {
+        let field = args.get_view(1).map { move a => a.to_owned() } ?? std.json.Value.Null
+        let delta = args.get_view(2).map { move a => a.to_owned() } ?? std.json.Value.Null
+        sink_append(mut st, mut s, first.as_str() ?? "", field.as_str() ?? "", delta.as_str() ?? "")
+    } else if method == "remove" {
+        let ids: Vec<str> = []
+        for v in items_of(first) { ids.push(v.as_str() ?? "") }
+        if ids.len() > 0 { emit(mut st, mut s, remove_event(ids)) }
+    } else if method == "read" {
+        read(mut st, mut s, first.as_str() ?? "")
+    } else if method == "session" {
+        sink_session(mut st, mut s, first)
+    } else if method == "history" {
+        sink_history(mut st, mut s, items_of(first))
+    } else if method == "reset" {
+        sink_reset(mut st, mut s)
+    } else if method == "log" {
+        st.info(first.as_str() ?? "", object([("id", ouid.text(s.id))]))
+    } else if method == "relaunch" {
+        s.relaunch_pending = true
+    }
+}
+
+/// The agent's record of the conversation, for a resume: what it holds replaces what Ouijit kept
+/// of the same nodes. An empty record is no reason to drop the transcript.
+priv fn sink_history(mut st: ouid.State, mut s: Session, nodes: Vec<std.json.Value>) needs { ouid.Os } {
+    for n in nodes {
+        emit_node(mut st, mut s, n.clone())
+    }
+}
+
+priv fn helper_result(mut st: ouid.State, message: std.json.Value) needs { ouid.Os } {
+    let id = ouid.field_u64(message, "id") ?? 0
+    let .Some(i) = st.chats.helper.calls.find_index { c => c.id == id } else { return }
+    let to = st.chats.helper.calls[i].to.clone()
+    let method = st.chats.helper.calls[i].method.clone()
+    let chat = st.chats.helper.calls[i].chat.clone()
+    st.chats.helper.calls.retain { c => c.id != id }
+    let .Some(error) = ouid.field_str(message, "error") else {
+        reply(mut st, to, std.json.Value.Null)
+        return
+    }
+    refuse(mut st, to, 500, error)
+    // A turn that could not start or take the message says why in the transcript.
+    if method == "prompt" || method == "send" {
+        let .Some(s) = take(mut st, chat) else { return }
+        emit_node(mut st, mut s, object([
+            ("id", ouid.text("notice-${uuid()}")),
+            ("kind", ouid.text("notice")),
+            ("parentId", std.json.Value.Null),
+            ("createdAt", ouid.number(now_ms())),
+            ("level", ouid.text("error")),
+            ("text", ouid.text(error)),
+        ]))
+        if s.busy() {
+            emit_patch(mut st, mut s, object([("status", ouid.text("idle")), ("compacting", std.json.Value.Null)]))
+        }
+        put(mut st, move s)
+    }
+}
