@@ -751,10 +751,16 @@ pub fn session_of(st: ouid.State, id: str) -> Option<ouid.sessions.Session> {
     .Some(session(p))
 }
 
+/// In the order they were started, as today's server lists them; the map keeps no order.
 pub fn sessions(st: ouid.State) -> Vec<ouid.sessions.Session> {
-    let out: Vec<ouid.sessions.Session> = []
+    let started: Vec<(u64, ouid.sessions.Session)> = []
     for p in st.terminals.ptys.values_view() {
-        out.push(session(p))
+        started.push((std.num.parse_u64(p.link["holder-".len()..].clone()) ?? 0, session(p)))
+    }
+    started.sort_by { a, b => a.0.cmp(b.0) }
+    let out: Vec<ouid.sessions.Session> = []
+    for (_, s) in started {
+        out.push(s.clone())
     }
     out
 }
