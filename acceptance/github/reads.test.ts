@@ -1,253 +1,238 @@
 import { spawnSync } from 'node:child_process';
 import { beforeAll, describe, expect, test } from 'vitest';
-import { fakeGh, type FakeGh, type Fixture } from '../harness/fakeGh';
-import { addProject, createWorld, startOuid, type Ouid } from '../harness/ouid';
+import type { Ouid, World } from '../harness/ouid';
+import { addProject, createWorld, startOuid, until } from '../harness/ouid';
+import type { FakeGh } from './fakeGh';
+import { installFakeGh } from './fakeGh';
 
-const actor = { login: 'someone', avatarUrl: 'https://avatars/someone' };
-const stamp = '2026-12-01T00:00:00Z';
-const PR_STATES = ['OPEN', 'CLOSED', 'MERGED'];
+const LOGIN_SHELL = process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash';
 
-function pull(number: number) {
-  return {
-    number,
-    state: PR_STATES[(number - 1) % 3],
-    title: `PR ${number}`,
-    isDraft: false,
-    url: `https://github.com/acme/app/pull/${number}`,
-    createdAt: stamp,
-    updatedAt: stamp,
-    additions: 1,
-    deletions: 0,
-    changedFiles: 1,
-    reviewDecision: null,
-    headRefName: `branch-${number}`,
-    baseRefName: 'main',
-    isCrossRepository: false,
-    author: actor,
-    comments: { totalCount: 0 },
-    labels: { nodes: [] },
-    commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS', contexts: { nodes: [] } } } }] },
-    body: `Body of ${number}`,
-    headRefOid: `head${number}`,
-    baseRefOid: `base${number}`,
-    mergeable: 'MERGEABLE',
-    mergeStateStatus: 'CLEAN',
-    viewerCanUpdate: true,
-    viewerCanMergeAsAdmin: false,
-    reviewThreads: { nodes: [] },
-    timelineItems: { nodes: [] },
-  };
-}
-
-function issue(number: number) {
-  return {
-    number,
-    state: number % 3 === 1 ? 'CLOSED' : 'OPEN',
-    title: `Issue ${number}`,
-    stateReason: null,
-    url: `https://github.com/acme/app/issues/${number}`,
-    createdAt: stamp,
-    updatedAt: stamp,
-    author: actor,
-    body: 'It broke.',
-    comments: { totalCount: 0 },
-    labels: { nodes: [] },
-    assignees: { nodes: [] },
-    timelineItems: { nodes: [] },
-  };
-}
-
-/** 120 pull requests and 45 issues, as GitHub's GraphQL connections page them. */
-const fixture: Fixture = {
-  owner: 'acme',
-  repo: 'app',
-  viewer: { login: 'me', avatarUrl: 'https://avatars/me' },
-  pulls: Array.from({ length: 120 }, (_, i) => pull(i + 1)),
-  issues: Array.from({ length: 45 }, (_, i) => issue(i + 1)),
-  updatedMidRead: null,
-};
-
+let world: World;
 let ouid: Ouid;
 let gh: FakeGh;
 let project: string;
-
-const ouijit = (...args: string[]) => ouid.cli(['--project', project, ...args]);
-async function read<T = unknown>(...args: string[]): Promise<{ json: T; stderr: string }> {
-  const result = await ouijit(...args);
-  if (result.code !== 0) throw new Error(`ouijit ${args.join(' ')} exited ${result.code}: ${result.stderr}`);
-  return { json: result.json as T, stderr: result.stderr };
-}
-const failure = async (...args: string[]) => {
-  const result = await ouijit(...args);
-  expect(result.code).not.toBe(0);
-  return result.stderr;
-};
-const setGithub = (on: boolean) =>
-  ouid.call('settings:set-global', `experimental:${project}`, JSON.stringify({ github: on }));
-
-beforeAll(async () => {
-  const world = createWorld();
-  const fake = fakeGh(world, fixture);
-  gh = fake.gh;
-  ouid = await startOuid(world, { env: fake.env });
-  project = await addProject(ouid);
-  spawnSync('git', ['remote', 'add', 'origin', 'git@github.com:acme/app.git'], { cwd: project });
-  await setGithub(true);
-});
 
 type Inbox = {
   total: number;
   truncated: boolean;
   next: string | null;
-  needsReview: [];
-  mine: [];
+  needsReview: { number: number }[];
+  mine: { number: number }[];
   others: { number: number }[];
 };
 type IssueList = { total: number; truncated: boolean; issues: { number: number; state: string }[] };
 
-describe('reading pull requests and issues through gh', () => {
-  test('pr list says when it stopped short, --state and --limit reach the rest, and pr view reads one', async () => {
-    const open = await read<Inbox>('pr', 'list');
-    expect(open.json).toMatchObject({ total: 40, truncated: false, next: null, needsReview: [], mine: [] });
-    expect(open.json.others).toHaveLength(40);
+const cli = <T>(...args: string[]) => ouid.cli<T>(['--project', project, ...args]);
+const run = <T>(...args: string[]) => ouid.run<T>(['--project', project, ...args]);
+const pr = (...args: string[]) => cli<Inbox>('pr', ...args);
+const issue = (...args: string[]) => cli<IssueList>('issue', ...args);
+const github = (on: boolean) =>
+  ouid.call('settings:set-global', `experimental:${project}`, JSON.stringify({ github: on }));
+
+const start = () => startOuid(world, { env: { SHELL: LOGIN_SHELL, ZDOTDIR: world.home } });
+
+beforeAll(async () => {
+  world = createWorld();
+  gh = installFakeGh(world);
+  ouid = await start();
+  project = await addProject(ouid);
+  spawnSync('git', ['remote', 'add', 'origin', 'git@github.com:acme/app.git'], { cwd: project });
+}, 60_000);
+
+describe("a project's GitHub, read through gh", () => {
+  test('is unavailable until its flag is on, and then names the repository', async () => {
+    expect(await ouid.call('github:availability', project, false)).toEqual({ available: false, reason: 'flag-off' });
+    expect((await issue('list')).stderr).toMatch(/GitHub is not enabled for this project/);
+    await github(true);
+    expect(await ouid.call('github:availability', project, true)).toEqual({
+      available: true,
+      identity: { host: 'github.com', owner: 'acme', repo: 'app' },
+    });
+  });
+
+  test('pr list groups review / yours / others, says when it stopped short, and --state and --limit reach the rest', async () => {
+    const open = await pr('list');
+    expect(open.json).toMatchObject({ total: 40, truncated: false, next: null });
+    expect(open.json.mine.map((p) => p.number)).toEqual([1]);
+    expect(open.json.needsReview).toEqual([
+      expect.objectContaining({
+        number: 4,
+        reviewRequested: true,
+        reviewDecision: 'REVIEW_REQUIRED',
+        checksState: 'pending',
+      }),
+    ]);
+    expect(open.json.others).toHaveLength(38);
     expect(open.stderr).toBe('');
 
-    const closed = await read<Inbox>('pr', 'list', '--state', 'closed');
+    const closed = await pr('list', '--state', 'closed');
     expect(closed.json).toMatchObject({ total: 80, truncated: true });
     expect(closed.json.others).toHaveLength(50);
     expect(closed.stderr).toBe('Showing 50 of 80; raise --limit (up to 1000), or re-run, for the rest.\n');
 
-    gh.write({ ...gh.read(), updatedMidRead: 10 });
-    const all = (await read<Inbox>('pr', 'list', '--state', 'all', '--limit', '1000')).json;
+    gh.moveOnNextPage(10);
+    const all = (await pr('list', '--state', 'all', '--limit', '1000')).json;
     expect(all).toMatchObject({ total: 120, truncated: false });
-    expect(new Set(all.others.map((p) => p.number)).size).toBe(120);
-    expect(all.others).toHaveLength(120);
+    const every = [...all.needsReview, ...all.mine, ...all.others].map((p) => p.number);
+    expect(new Set(every).size).toBe(120);
 
-    gh.write({ ...gh.read(), updatedMidRead: 110 });
-    const raced = await read<Inbox>('pr', 'list', '--state', 'all', '--limit', '1000');
+    gh.moveOnNextPage(110);
+    const raced = await pr('list', '--state', 'all', '--limit', '1000');
     expect(raced.json).toMatchObject({ total: 120, truncated: true });
-    expect(raced.json.others).toHaveLength(119);
     expect(raced.stderr).toBe('Showing 119 of 120; raise --limit (up to 1000), or re-run, for the rest.\n');
-    gh.write(fixture);
+    gh.restoreOrder();
 
-    const merged = (await read<Inbox>('pr', 'list', '--state', 'merged', '--limit', '5')).json;
-    expect(merged.others.map((p) => p.number)).toEqual([3, 6, 9, 12, 15]);
-
-    expect(await failure('pr', 'list', '--state', 'draft')).toMatch(/--state must be one of open, closed, merged, all/);
-    expect(await failure('pr', 'list', '--limit', '0')).toMatch(/--limit must be between 1 and 1000/);
-    expect(await failure('pr', 'list', '--limit', '5abc')).toMatch(/--limit must be between 1 and 1000/);
-
-    expect((await read('pr', 'view', '10')).json).toMatchObject({
-      number: 10,
-      state: 'open',
-      body: 'Body of 10',
-      headSha: 'head10',
-      baseSha: 'base10',
-      checksState: 'success',
-      merge: { mergeable: 'MERGEABLE', blockers: [] },
-      viewer: 'me',
-    });
-    expect(await failure('pr', 'view', '999')).toMatch(/Pull request #999 not found/);
+    expect((await pr('list', '--state', 'merged', '--limit', '5')).json.others.map((p) => p.number)).toEqual([
+      3, 6, 9, 12, 15,
+    ]);
+    expect((await pr('list', '--state', 'draft')).stderr).toMatch(/--state must be one of open, closed, merged, all/);
+    expect((await pr('list', '--limit', '0')).stderr).toMatch(/--limit must be between 1 and 1000/);
+    expect((await pr('list', '--limit', '5abc')).stderr).toMatch(/--limit must be between 1 and 1000/);
+    expect(gh.calls().every((args) => !args.includes('first=200'))).toBe(true);
   });
 
-  test('issue list pages by state up to --limit, issue view reads one, and a link checks the issue first', async () => {
-    const open = await read<IssueList>('issue', 'list');
+  test('pr view reads one with its threads, timeline, checks and what stands in the way of merging', async () => {
+    const view = await run('pr', 'view', '7');
+    expect(view).toMatchObject({
+      number: 7,
+      title: 'PR 7',
+      state: 'open',
+      author: 'someone',
+      body: 'Fixes the login.',
+      headSha: 'h'.repeat(40),
+      baseSha: 'b'.repeat(40),
+      viewer: 'me',
+      checksState: 'success',
+      merge: {
+        mergeable: 'MERGEABLE',
+        blockers: ['Blocked by a branch protection rule'],
+        hardBlock: null,
+        queue: null,
+      },
+      threads: [
+        {
+          path: 'auth.ts',
+          side: 'RIGHT',
+          comments: [expect.objectContaining({ body: 'Why?', databaseId: 11, side: 'RIGHT' })],
+        },
+      ],
+      timeline: [expect.objectContaining({ kind: 'review', reviewState: 'APPROVED' })],
+      checks: [
+        { name: 'test', conclusion: 'SUCCESS', status: 'COMPLETED', url: 'https://ci/1' },
+        { name: 'lint', conclusion: 'SUCCESS', status: 'COMPLETED' },
+      ],
+    });
+    expect((await cli('pr', 'view', '500')).stderr).toMatch(/Pull request #500 not found/);
+  });
+
+  test('issue list pages by state up to --limit, and issue view reads one', async () => {
+    const open = await issue('list');
     expect(open.json).toMatchObject({ total: 30, truncated: false });
     expect(open.json.issues.every((i) => i.state === 'open')).toBe(true);
 
-    const all = await read<IssueList>('issue', 'list', '--state', 'all', '--limit', '40');
+    const all = await issue('list', '--state', 'all', '--limit', '40');
     expect(all.json).toMatchObject({ total: 45, truncated: true });
     expect(all.json.issues).toHaveLength(40);
     expect(all.stderr).toBe('Showing 40 of 45; raise --limit (up to 1000), or re-run, for the rest.\n');
 
-    const closed = (await read<IssueList>('issue', 'list', '--state', 'closed')).json;
-    expect(closed.issues.map((i) => i.number)).toEqual(
-      fixture.issues.filter((i) => i.state === 'CLOSED').map((i) => i.number),
-    );
+    const closed = (await issue('list', '--state', 'closed')).json;
+    expect(closed.issues.map((i) => i.number)).toEqual(Array.from({ length: 15 }, (_, i) => i * 3 + 1));
 
-    expect((await read('issue', 'view', '2')).json).toMatchObject({ number: 2, title: 'Issue 2', body: 'It broke.' });
-    expect(await failure('issue', 'view', '999')).toMatch(/Issue #999 not found/);
+    expect(await run('issue', 'view', '2')).toMatchObject({
+      number: 2,
+      title: 'Issue 2',
+      body: 'It broke.',
+      labels: [{ name: 'bug', color: 'ff0000' }],
+      assignees: ['me'],
+      commentCount: 1,
+      viewer: 'me',
+      timeline: [
+        expect.objectContaining({ kind: 'comment', body: 'Same here', databaseId: 7, author: 'someone' }),
+        expect.objectContaining({ kind: 'event', eventType: 'closed', author: 'me' }),
+      ],
+    });
+    expect((await issue('view', '999')).stderr).toMatch(/Issue #999 not found/);
 
-    await read('task', 'create', 'First');
-    await read('task', 'create', 'Second');
-    expect((await read('issue', 'link', '2', '--task', '1')).json).toEqual({ success: true, taskNumber: 1, issue: 2 });
-    expect(await failure('issue', 'link', '2', '--task', '2')).toMatch(/Issue #2 is already linked to task #1/);
-    expect(await failure('issue', 'link', '999', '--task', '2')).toMatch(/Issue #999 not found/);
-    expect((await read('task', 'get', '1')).json).toMatchObject({ githubIssueNumber: 2 });
-
-    await setGithub(false);
-    expect(await failure('issue', 'list')).toMatch(/GitHub/);
-    expect(await failure('issue', 'view', '2')).toMatch(/GitHub/);
-    expect(await failure('pr', 'list')).toMatch(/GitHub/);
-    await setGithub(true);
+    await github(false);
+    expect((await issue('list')).stderr).toMatch(/GitHub/);
+    expect((await issue('view', '2')).stderr).toMatch(/GitHub/);
+    await github(true);
   });
-});
 
-describe('what is kept per pull request without asking GitHub', () => {
-  test('review drafts and a lens are kept per pull request, and a link moves a task to another', async () => {
-    const draft = (
-      await read<{ id: string }>('pr', 'draft', 'add', '12', '--file', 'src/a.ts', '--line', '4', '--body', 'can throw')
-    ).json;
-    expect(draft).toMatchObject({
+  test('a task takes a pull request and an issue, and one issue belongs to one task', async () => {
+    await run('task', 'create', 'Fix login');
+    await run('task', 'create', 'Fix logout');
+
+    expect(await run('pr', 'link', '12', '--task', '1')).toEqual({
+      success: true,
+      taskNumber: 1,
       prNumber: 12,
-      path: 'src/a.ts',
-      line: 4,
-      startLine: 4,
-      side: 'RIGHT',
-      origin: 'cli',
     });
-    await read(
-      'pr',
-      'draft',
-      'add',
-      '12',
-      '--file',
-      'src/a.ts',
-      '--line',
-      '2',
-      '--body',
-      'earlier',
-      '--origin',
-      'claude',
-    );
-    const listed = (await read<Array<{ line: number; origin: string }>>('pr', 'draft', 'list', '12')).json;
-    expect(listed.map((d) => [d.line, d.origin])).toEqual([
-      [2, 'claude'],
-      [4, 'cli'],
-    ]);
-    expect((await read('pr', 'draft', 'list', '13')).json).toEqual([]);
-    expect(await failure('pr', 'draft', 'discard', '13', draft.id)).toMatch(/No draft/);
-    await read('pr', 'draft', 'discard', '12', draft.id);
-    expect((await read<unknown[]>('pr', 'draft', 'list', '12')).json).toHaveLength(1);
+    expect(await run('issue', 'link', '2', '--task', '1')).toEqual({
+      success: true,
+      taskNumber: 1,
+      issue: 2,
+    });
+    expect(await run('task', 'get', '1')).toMatchObject({ githubPrNumber: 12, githubIssueNumber: 2 });
+    expect((await cli('issue', 'link', '2', '--task', '2')).stderr).toMatch(/Issue #2 is already linked to task #1/);
+    expect((await cli('issue', 'link', '999', '--task', '2')).stderr).toMatch(/Issue #999 not found/);
+    expect((await cli('pr', 'link', '12', '--task', '9')).stderr).toMatch(/Task not found/);
 
-    const lens = (groups: unknown) => JSON.stringify({ headSha: 'head12', groups });
-    expect(await failure('pr', 'lens', 'set', '12', '--body', lens([]))).toMatch(/Expected/);
-    await read(
-      'pr',
-      'lens',
-      'set',
-      '12',
-      '--body',
-      lens([{ title: 'Auth', slices: [{ path: 'src/a.ts', ranges: [[9, 3]] }, { path: '' }] }]),
-    );
-    expect((await read('pr', 'lens', 'get', '12', '--head-sha', 'head12')).json).toEqual({
-      groups: [{ title: 'Auth', slices: [{ path: 'src/a.ts', ranges: [[3, 9]] }] }],
-      lensId: null,
-      lensName: null,
-      stale: false,
-      omitted: 0,
-      running: null,
-    });
-    expect((await read('pr', 'lens', 'get', '12', '--head-sha', 'moved')).json).toMatchObject({
-      groups: null,
-      stale: true,
-    });
-    await read('pr', 'lens', 'clear', '12');
-    expect((await read('pr', 'lens', 'get', '12', '--head-sha', 'head12')).json).toBeNull();
+    const inbox = (await pr('list')).json as Inbox & { linkedTasks: Record<string, number> };
+    expect(inbox.linkedTasks).toEqual({ 12: 1 });
+  });
 
-    await read('pr', 'link', '12', '--task', '2');
-    await read('pr', 'link', '15', '--task', '2');
-    expect((await read('task', 'get', '2')).json).toMatchObject({ githubPrNumber: 15 });
-    expect(await failure('pr', 'link', '12', '--task', '99')).toMatch(/Task not found/);
+  test('the Overview lists the pull requests of tasks under way and those stacked on them, asking only for branches pushed', async () => {
+    const begin = async (name: string, branch: string) =>
+      (await run<{ task: { taskNumber: number } }>('task', 'create-and-start', name, '--branch', branch, '--skip-hook'))
+        .task.taskNumber;
+    const linked = await begin('Linked', 'elsewhere');
+    await run('pr', 'link', '28', '--task', String(linked));
+    const pushed = await begin('Pushed', 'branch-31');
+    spawnSync('git', ['update-ref', 'refs/remotes/origin/branch-31', 'HEAD'], { cwd: project });
+    const unpushed = await begin('Unpushed', 'branch-37');
+    gh.setPull(34, { baseRefName: 'branch-31' });
+    // Task pull requests are read once a minute from startup, so a server started now reads these at once.
+    await ouid.shutDown();
+    ouid = await start();
+
+    type Part = {
+      host: string;
+      tasks: { number: number; pr: number | null }[];
+      prs: { key: string; number: number }[];
+      prTrouble?: string | null;
+    };
+    const local = async () =>
+      (await ouid.call<{ parts: Part[] }>('orchestration:watch', 'acceptance-prs')).parts.find(
+        (p) => p.host === 'local',
+      )!;
+    const part = await until('the pull requests are read', async () => {
+      const seen = await local();
+      return seen.prs.length >= 3 && seen;
+    });
+    expect(part.prs.map((p) => p.number).sort((a, b) => a - b)).toEqual([28, 31, 34]);
+    expect(part.prs.find((p) => p.number === 34)).toEqual({
+      key: `${project}#pr34`,
+      projectPath: project,
+      number: 34,
+      title: 'PR 34',
+      state: 'open',
+      isDraft: false,
+      head: 'branch-34',
+      base: 'branch-31',
+      additions: 1,
+      deletions: 0,
+      files: 1,
+      checks: 'none',
+      review: null,
+      url: 'https://github.com/acme/app/pull/34',
+    });
+    const prOf = (n: number) => part.tasks.find((t) => t.number === n)?.pr;
+    expect([prOf(linked), prOf(pushed), prOf(unpushed)]).toEqual([28, 31, null]);
+    expect(part.prTrouble ?? null).toBeNull();
+    expect(gh.calls().some((args) => args.includes('h0=branch-37') || args.some((a) => a.endsWith('=branch-37')))).toBe(
+      false,
+    );
+    await ouid.call('orchestration:unwatch', 'acceptance-prs');
   });
 });

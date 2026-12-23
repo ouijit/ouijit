@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { addProject, sleep, startOuid } from '../harness/ouid';
+import { addProject, sleep, startOuid, until } from '../harness/ouid';
 import { fakeAcpAgent } from '../harness/fakeAcp';
 import { openWindow } from '../harness/window';
 import { chatsOf, textOf } from './chats';
@@ -106,12 +106,15 @@ describe('a message back to the chat that directs the sender', () => {
     await agent.waitForPrompt((p) => p.session === DIRECTOR && textOf(p).includes('The plan is in PLAN.md.'));
     expect(await chats.following(planner)).toEqual([]);
 
-    expect(new Set(await overview())).toEqual(
-      new Set([
-        { subject: WORKER, chat: DIRECTOR },
-        { subject: OTHER, chat: WORKER },
-      ]),
-    );
+    const settled = [
+      { subject: WORKER, chat: DIRECTOR },
+      { subject: OTHER, chat: WORKER },
+    ];
+    const sameFollows = (follows: unknown[]) => expect(new Set(follows)).toEqual(new Set(settled));
+    await until('the Overview shows the follows that remain', async () => {
+      const follows = await overview();
+      return follows.length === settled.length && follows;
+    }).then(sameFollows);
     await ouid.call('orchestration:unwatch', 'acceptance-follows');
   });
 });

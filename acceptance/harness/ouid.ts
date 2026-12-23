@@ -34,14 +34,23 @@ fi
 exit 0
 `;
 
-/** The resources ouid is started with: the holder and CLI under test, and the stand-in nono. */
-function resourcesFor(world: World): string {
+/**
+ * The resources ouid is started with: the holder and CLI under test, and the
+ * stand-in nono, or with `realNono` the nono Ouijit bundles and the agent packs
+ * it bundles beside it, which ouid installs from rather than pulling.
+ */
+function resourcesFor(world: World, realNono = false): string {
   const bin = path.join(world.root, 'resources', 'bin');
   if (fs.existsSync(bin)) return path.dirname(bin);
   fs.mkdirSync(bin, { recursive: true });
   fs.symlinkSync(holderBin, path.join(bin, 'ouijit-holder'));
   fs.symlinkSync(cliBin, path.join(bin, 'ouijit'));
-  fs.writeFileSync(path.join(bin, 'nono'), NONO, { mode: 0o755 });
+  if (realNono) {
+    fs.symlinkSync(path.join(repoRoot, 'resources', 'bin', 'nono'), path.join(bin, 'nono'));
+    fs.symlinkSync(path.join(repoRoot, 'resources', 'share'), path.join(world.root, 'resources', 'share'));
+  } else {
+    fs.writeFileSync(path.join(bin, 'nono'), NONO, { mode: 0o755 });
+  }
   return path.dirname(bin);
 }
 
@@ -104,8 +113,36 @@ export function tmpDir(prefix = 'ouid-acceptance-'): string {
   return dir;
 }
 
-export function createWorld(): World {
-  const root = tmpDir();
+/**
+ * nono lets every sandbox write the system's temp folders, so a world there
+ * cannot show what a sandbox is kept out of. These worlds go in the checkout
+ * instead, where nothing is granted that the test did not grant.
+ */
+const worldsOutsideTmp = path.join(repoRoot, 'acceptance', '.worlds');
+
+function refuseRealHome(dir: string): void {
+  const home = fs.realpathSync(os.userInfo().homedir);
+  const [first = ''] = path.relative(home, dir).split(path.sep);
+  const insideHome = !path.relative(home, dir).startsWith('..');
+  const holdsHome = !path.relative(dir, home).startsWith('..');
+  if (holdsHome || (insideHome && (first.startsWith('.') || first === 'Library'))) {
+    throw new Error(`refusing to put a world at ${dir}: it is or holds the real HOME, its dotfiles or its app data`);
+  }
+}
+
+function dirOutsideTmp(): string {
+  fs.mkdirSync(worldsOutsideTmp, { recursive: true });
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(worldsOutsideTmp, 'world-')));
+  refuseRealHome(dir);
+  cleanups.push(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    if (fs.readdirSync(worldsOutsideTmp).length === 0) fs.rmdirSync(worldsOutsideTmp);
+  });
+  return dir;
+}
+
+export function createWorld(options: { outsideTmp?: boolean } = {}): World {
+  const root = options.outsideTmp ? dirOutsideTmp() : tmpDir();
   const world = {
     root,
     home: path.join(root, 'home'),
@@ -114,6 +151,7 @@ export function createWorld(): World {
   };
   for (const dir of [world.home, world.userData, world.worktrees]) fs.mkdirSync(dir, { recursive: true });
   giveTrash(world);
+  fs.writeFileSync(path.join(world.home, '.gitconfig'), '[user]\n\tname = Test\n\temail = test@example.com\n');
   return world;
 }
 
@@ -122,7 +160,7 @@ export function createWorld(): World {
  * would be, so nothing a test sends to the Trash reaches this machine's.
  */
 function giveTrash(world: World): void {
-  const bin = path.join(world.root, 'trash-bin');
+  const bin = trashBin(world);
   const trash = path.join(world.root, 'Trash');
   fs.mkdirSync(bin);
   fs.mkdirSync(trash);
@@ -134,6 +172,11 @@ function giveTrash(world: World): void {
   for (const rc of ['.zprofile', '.bash_profile', '.profile']) {
     fs.writeFileSync(path.join(world.home, rc), `export PATH="${bin}:$PATH"\n`);
   }
+}
+
+/** Also first on the PATH the server starts with, for what it trashes before it reads the login shell's. */
+export function trashBin(world: World): string {
+  return path.join(world.root, 'trash-bin');
 }
 
 /** What the world's server sent to the Trash under `name`, in the order it went. */
@@ -160,6 +203,7 @@ export interface StartOptions {
   bin?: string;
   env?: Record<string, string>;
   args?: string[];
+  realNono?: boolean;
 }
 
 export interface CliResult<T = unknown> {
@@ -353,12 +397,18 @@ export async function startOuid(world: World = createWorld(), options: StartOpti
   const [file, argv] = command(options.bin ?? ouidBin, [
     `--user-data=${world.userData}`,
     `--worktrees=${world.worktrees}`,
-    `--resources=${resourcesFor(world)}`,
+    `--resources=${resourcesFor(world, options.realNono)}`,
     ...(options.args ?? []),
   ]);
   const child = spawn(file, argv, {
     cwd: world.root,
-    env: { ...cleanEnv(), HOME: world.home, OUIJIT_E2E: '1', ...options.env },
+    env: {
+      ...cleanEnv(),
+      HOME: world.home,
+      PATH: `${trashBin(world)}${path.delimiter}${pathOutsideHome()}`,
+      OUIJIT_E2E: '1',
+      ...options.env,
+    },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   let stderr = '';
