@@ -4,6 +4,15 @@ namespace ouid
 pub struct Auth {
     pub session: str,
     pub host: bool,
+    /// Sent on by another machine's ouid, which already held the caller to its project's CLI
+    /// access: served at Whole board, still sandboxed where it was.
+    pub forwarded: bool,
+}
+
+/// What a sandboxed caller opens runs in its sandbox, which is on the machine it called from, so
+/// one forwarded from another machine opens nothing here.
+pub fn opens_elsewhere(a: Auth) -> bool {
+    a.forwarded && !a.host
 }
 
 /// The API's bearer tokens, as `src/apiAuth.ts` keeps them: one token of its own per session,
@@ -41,12 +50,12 @@ pub fn Tokens.register(mut t: Tokens, token: str, session: str, host: bool) {
         t.by_token.remove(old)
     }
     t.own_token.insert(session.clone(), token.clone())
-    t.by_token.insert(token.clone(), Auth { session: session.clone(), host })
+    t.by_token.insert(token.clone(), Auth { session: session.clone(), host, forwarded: false })
 }
 
 pub fn Tokens.issue_command(mut t: Tokens, session: str) -> str needs { Os } {
     let token = new_token()
-    t.by_token.insert(token.clone(), Auth { session: session.clone(), host: false })
+    t.by_token.insert(token.clone(), Auth { session: session.clone(), host: false, forwarded: false })
     let held = t.command_tokens.remove(session.clone()) ?? []
     held.push(token.clone())
     t.command_tokens.insert(session.clone(), move held)
@@ -131,7 +140,7 @@ test "a host token replaces the session's last one and command tokens are revoke
     t.register("bbb", "pty-1", true)
     assert t.verify("aaa").is_none()
     assert t.verify("bbb").map { move a => a.session } == .Some("pty-1")
-    t.by_token.insert("ccc", Auth { session: "pty-1", host: false })
+    t.by_token.insert("ccc", Auth { session: "pty-1", host: false, forwarded: false })
     t.command_tokens.insert("pty-1", ["ccc"])
     assert t.revoke_command("pty-1", "ccc")
     assert !t.revoke_command("pty-1", "ccc")

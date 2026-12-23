@@ -17,6 +17,13 @@ pub struct Clone {
     pub canceled: bool,
     pub tail: str,
     pub carry: str,
+    /// What this attempt wrote to stderr, which names why it failed.
+    pub err: str,
+    /// The clones still to try, in order, should this one fail.
+    pub fallbacks: Vec<Vec<str>>,
+    pub env: Vec<str>,
+    pub via_gh: bool,
+    pub remote: bool,
 }
 
 priv fn home() -> str needs { ouid.Os } {
@@ -108,18 +115,13 @@ pub fn start_clone(mut st: ouid.State, options: std.json.Value, replacing: str) 
     let staging = std.path.join(parent, ".$name.cloning")
     std.sys.Fs.remove_tree(staging) ?? ()
     std.sys.Fs.make_dir_all(parent) ?? ()
-    let c = Clone { job: job.finish(), identity: identity.clone(), parent: parent.clone(), staging: staging.clone(), child: .None, canceled: false, tail: "", carry: "" }
     let host = ouid.field_str(identity, "host") ?? "github.com"
-    let argv: Vec<str> = if has_gh() {
-        ["gh", "repo", "clone", slug(identity), staging, "--", "--progress"]
-    } else {
-        ["git", "clone", "--progress", "https://$host/${slug(identity)}.git", staging]
-    }
+    let remote = ouid.machines.on_another_machine()
+    let gh_clone: Vec<str> = ["gh", "repo", "clone", slug(identity), staging.clone(), "--", "--progress"]
+    let https_clone: Vec<str> = ["git", "clone", "--progress", "https://$host/${slug(identity)}.git", staging.clone()]
     let env: Vec<str> = []
-    for e in std.os.environ_bytes() {
-        if (try e.to_str()) is .Ok(s) {
-            env.push(s)
-        }
+    for s in ouid.hooks.user_env(st) {
+        if !(remote && s.starts_with("SSH_AUTH_SOCK=")) { env.push(s.clone()) }
     }
     for extra in ["GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "CLICOLOR=0", "NO_COLOR=1", "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes"] {
         env.push(extra.clone())
@@ -127,9 +129,35 @@ pub fn start_clone(mut st: ouid.State, options: std.json.Value, replacing: str) 
     if host != "github.com" {
         env.push("GH_HOST=$host")
     }
-    match (try st.start_child("window", "clone:$project", argv, parent, env)).ok() {
+    // ouid on another machine outlives the login that started it, so its own SSH_AUTH_SOCK is
+    // stale; a forwarded agent is at the session link.
+    if remote {
+        match ouid.machines.session_agent_socket(st) {
+            .Some(agent) => env.push("SSH_AUTH_SOCK=$agent"),
+            .None => if std.sys.Env.var("SSH_AUTH_SOCK") is .Some(own) { env.push("SSH_AUTH_SOCK=$own") },
+        }
+    }
+    let gh = has_gh(env)
+    let via_gh = gh && (!remote || gh_signed_in(env))
+    let commands: Vec<Vec<str>> = if via_gh {
+        [gh_clone]
+    } else if remote {
+        [["git", "clone", "--progress", "git@$host:${slug(identity)}.git", staging.clone()], https_clone]
+    } else {
+        [https_clone]
+    }
+    let c = Clone { job: job.finish(), identity: identity.clone(), parent: parent.clone(), staging: staging.clone(), child: .None, canceled: false, tail: "", carry: "", err: "", fallbacks: commands, env, via_gh, remote }
+    attempt(mut st, project, move c)
+}
+
+/// Starts the next clone `c` has to try and keeps it, or keeps it failed when git cannot start.
+priv fn attempt(mut st: ouid.State, project: str, move c: Clone) -> std.json.Value needs { ouid.Os } {
+    let argv = c.fallbacks.remove(0) ?? []
+    c.err = ""
+    match (try st.start_child("window", "clone:$project", argv, c.parent, c.env)).ok() {
         .Some(id) => c.child = .Some(id),
         .None => {
+            c.child = .None
             c.job = merged(c.job, failure_fields("Git is required. Install via `xcode-select --install` (macOS) or your package manager (Linux).", ""))
         },
     }
@@ -138,8 +166,15 @@ pub fn start_clone(mut st: ouid.State, options: std.json.Value, replacing: str) 
     start_result(true, project)
 }
 
-priv fn has_gh() -> bool needs { ouid.Os } {
-    let r = try { ouid.run(["/bin/sh", "-c", "command -v gh"], "/", .None, "")? } catch { std.sys.IoError { .. } => return false }
+/// `gh auth status` checks the token with GitHub; `gh auth token` only reads it, so the loop
+/// never waits on the network.
+priv fn gh_signed_in(env: Vec<str>) -> bool needs { ouid.Os } {
+    let r = try { ouid.run(["gh", "auth", "token"], "/", .Some(env.clone()), "")? } catch { std.sys.IoError { .. } => return false }
+    r.code == 0
+}
+
+priv fn has_gh(env: Vec<str>) -> bool needs { ouid.Os } {
+    let r = try { ouid.run(["/bin/sh", "-c", "command -v gh"], "/", .Some(env.clone()), "")? } catch { std.sys.IoError { .. } => return false }
     r.code == 0
 }
 
@@ -181,6 +216,12 @@ pub fn clone_child(mut st: ouid.State, project: str, event: ouid.ChildEvent) nee
         .Output { stream, bytes } => {
             let text = std.text.from_utf8_lossy(bytes)
             c.tail.push(text)
+            if stream == .Stderr {
+                c.err.push(text)
+                if c.err.len() > STDERR_TAIL {
+                    c.err = c.err[c.err.floor_char_boundary(c.err.len() - STDERR_TAIL)..].clone()
+                }
+            }
             if c.tail.len() > STDERR_TAIL {
                 c.tail = c.tail[c.tail.floor_char_boundary(c.tail.len() - STDERR_TAIL)..].clone()
             }
@@ -218,7 +259,17 @@ pub fn clone_child(mut st: ouid.State, project: str, event: ouid.ChildEvent) nee
                 return
             }
             std.sys.Fs.remove_tree(c.staging) ?? ()
-            c.job = merged(c.job, failure_fields(clone_error_message(c.tail, slug(c.identity)), c.tail))
+            if c.fallbacks.len() > 0 {
+                let _ = attempt(mut st, project, move c)
+                return
+            }
+            let name = slug(c.identity)
+            if c.remote && !c.via_gh && (access_refused(c.err) || not_found(c.err)) {
+                let failed = failure_fields("No access to $name: gh is not signed in, and GitHub accepted no SSH key.", "")
+                c.job = merged(merged(c.job, failed), ouid.object1("noAccess", ouid.flag(true)))
+            } else {
+                c.job = merged(c.job, failure_fields(clone_error_message(c.err, name), c.tail))
+            }
             st.window.clones.insert(project.clone(), move c)
             publish_clones(mut st)
         },
@@ -303,17 +354,29 @@ priv fn count_digits(s: str, from: u64) -> u64 {
     n
 }
 
+priv fn mentions(stderr: str, phrases: Vec<str>) -> bool {
+    let low = lower(stderr)
+    for p in phrases {
+        if low.contains(p) { return true }
+    }
+    false
+}
+
+priv fn access_refused(stderr: str) -> bool {
+    mentions(stderr, ["authentication", "permission denied", "could not read username", "http 401", "http 403"])
+}
+
+priv fn not_found(stderr: str) -> bool {
+    mentions(stderr, ["not found", "could not resolve to a", "could not read from remote", "http 404"])
+}
+
 priv fn clone_error_message(stderr: str, slug: str) -> str {
     let low = lower(stderr)
-    for refused in ["authentication", "permission denied", "could not read username", "http 401", "http 403"] {
-        if low.contains(refused) {
-            return "GitHub refused access to $slug. Run `gh auth login` in a terminal."
-        }
+    if access_refused(stderr) {
+        return "GitHub refused access to $slug. Run `gh auth login` in a terminal."
     }
-    for missing in ["not found", "could not resolve to a", "could not read from remote", "http 404"] {
-        if low.contains(missing) {
-            return "$slug was not found. Check the name, or run `gh auth login` if it is private."
-        }
+    if not_found(stderr) {
+        return "$slug was not found. Check the name, or run `gh auth login` if it is private."
     }
     for offline in ["could not resolve host", "network is unreachable", "connection refused", "etimedout"] {
         if low.contains(offline) {

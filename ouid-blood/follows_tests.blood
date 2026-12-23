@@ -51,7 +51,7 @@ priv fn request(method: str, path: str, query: str, session: str, route: str) ->
         query: ouid.query_of("x?$query"),
         headers: [],
         body: std.json.object().finish(),
-        auth: ouid.Auth { session: session.clone(), host: true },
+        auth: ouid.Auth { session: session.clone(), host: true, forwarded: false },
         route: route.clone(),
         params,
     }

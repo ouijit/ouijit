@@ -32,6 +32,7 @@ pub struct State {
     pub letters: Vec<Letter>
     pub resumes: Vec<str>
     pub announced: u64
+    pub elsewhere: Elsewhere
 }
 
 pub fn State.new() -> State {
@@ -67,6 +68,7 @@ pub fn State.new() -> State {
         letters: [],
         resumes: [],
         announced: 0,
+        elsewhere: Elsewhere.new(),
     }
 }
 
@@ -144,7 +146,7 @@ pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { oui
         return ouid.http_error(403, "Only a chat follows tasks and chats")
     }
     if req.route == "following" {
-        return ouid.data(following(mut st, caller))
+        return following_reply(mut st, req, caller)
     }
     if req.route == "following/tasks/:number" {
         let .Some(project) = req.query_value("project") else {
@@ -155,6 +157,9 @@ pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { oui
         }
         let subject = task_key(project, n)
         if req.method == "PUT" {
+            if machine_of(st, subject) is .Some(host) {
+                return follow_task_elsewhere(mut st, req, caller, host, subject, n)
+            }
             let row = ouid.db.tasks.by_number(st.db, project, n) ?? .None
             if row.is_none() {
                 return ouid.http_error(404, "Task $n not found")
@@ -167,6 +172,9 @@ pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { oui
     }
     let id = req.param("id")
     if req.method == "PUT" {
+        if chat_info(st, id).is_none() && ouid.machines.machine_named(st, [ouid.text(id)]) is .Some(host) {
+            return follow_chat_elsewhere(mut st, req, caller, host, id)
+        }
         let .Some(subject) = follow_subject(st, id) else {
             return ouid.http_error(404, "No chat or automation $id")
         }
