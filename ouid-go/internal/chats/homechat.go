@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ouijit/ouijit/ouid-go/internal/chats/agent"
+	"github.com/ouijit/ouijit/ouid-go/internal/cliapi"
 	"github.com/ouijit/ouijit/ouid-go/internal/ipc"
 	"github.com/ouijit/ouijit/ouid-go/internal/paths"
 	"github.com/ouijit/ouijit/ouid-go/internal/store"
@@ -523,7 +524,10 @@ func init() {
 	ipc.Handle("homeChat:list", func(ipc.Args) (any, error) { return HomeChatState(), nil })
 	ipc.Handle("homeChat:dir", func(ipc.Args) (any, error) { return HomeChatDir(), nil })
 	ipc.Handle("homeChat:rename", func(a ipc.Args) (any, error) { return nil, renameHomeChat(a.String(0), a.String(1)) })
-	ipc.Handle("homeChat:delete", func(a ipc.Args) (any, error) { return trashHomeChat(a.String(0)) })
+	ipc.Handle("homeChat:delete", func(a ipc.Args) (any, error) {
+		cliapi.DropDecisionsFrom(a.String(0))
+		return trashHomeChat(a.String(0))
+	})
 	ipc.Handle("homeChat:restore", func(a ipc.Args) (any, error) { return restoreHomeChat(a.String(0)) })
 	ipc.Handle("homeChat:pin", func(a ipc.Args) (any, error) {
 		id := a.String(0)
