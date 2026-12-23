@@ -1,13 +1,24 @@
 namespace ouid.github
 
-pub struct State {}
+// Pull requests, issues, review drafts and lenses: `src/github/service.ts` and its routes.
+
+pub struct State {
+    pub jobs: Map<u64, Job>
+    pub next_job: u64
+    pub probe: Option<Probe>
+    pub authed: Option<bool>
+    pub merge_queue: Map<str, bool>
+}
 
 pub fn State.new() -> State {
-    State {}
+    State { jobs: Map.new(), next_job: 1, probe: .None, authed: .None, merge_queue: Map.new() }
 }
 
 pub fn invoke(st: ouid.State) -> Vec<str> {
-    []
+    [
+        "github:availability", "github:inbox", "github:pull-request", "github:issue",
+        "github:link-task-issue", "github:drafts", "github:save-draft", "github:discard-draft", "github:lens",
+    ]
 }
 
 pub fn sends(st: ouid.State) -> Vec<str> {
@@ -15,7 +26,20 @@ pub fn sends(st: ouid.State) -> Vec<str> {
 }
 
 pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
-    []
+    [
+        ouid.route("GET", "pulls", "github"),
+        ouid.route("GET", "pulls/:pr", "github"),
+        ouid.route("POST", "pulls/:pr/link", "github"),
+        ouid.route("GET", "issues", "github"),
+        ouid.route("GET", "issues/:issue", "github"),
+        ouid.route("POST", "issues/:issue/link", "github"),
+        ouid.route("GET", "pulls/:pr/drafts", "github"),
+        ouid.route("POST", "pulls/:pr/drafts", "github"),
+        ouid.route("DELETE", "pulls/:pr/drafts/:id", "github"),
+        ouid.route("GET", "pulls/:pr/lens", "github"),
+        ouid.route("PUT", "pulls/:pr/lens", "github"),
+        ouid.route("DELETE", "pulls/:pr/lens", "github"),
+    ]
 }
 
 pub fn start(mut st: ouid.State) needs { ouid.Os } {}
@@ -26,16 +50,451 @@ pub fn holds_restart(st: ouid.State) -> bool {
     false
 }
 
-pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
-    .Failed { message: "No handler for $channel" }
-}
-
 pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid.Os } {}
 
+pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    let project = ouid.arg_str(args, 0) ?? ""
+    let number = ouid.arg(args, 1).as_i64() ?? 0
+    if channel == "github:availability" {
+        if ouid.arg_bool(args, 1) { forget_probes(mut st) }
+        return begin(mut st, .Socket { call: c.clone() }, project, .Availability)
+    }
+    if channel == "github:inbox" {
+        return begin(mut st, .Socket { call: c.clone() }, project, .Inbox { after: ouid.arg_str(args, 1), state: "open", limit: PR_LIST_LIMIT })
+    }
+    if channel == "github:pull-request" {
+        return begin(mut st, .Socket { call: c.clone() }, project, .PullRequest { number })
+    }
+    if channel == "github:issue" {
+        return begin(mut st, .Socket { call: c.clone() }, project, .Issue { number })
+    }
+    if channel == "github:link-task-issue" && ouid.arg(args, 2).as_i64() is .Some(issue) {
+        return begin(mut st, .Socket { call: c.clone() }, project, .LinkIssue { task: number, issue })
+    }
+    let answered: Result<std.json.Value, Refusal> = try {
+        Result<std.json.Value, Refusal>.Ok(local_call(mut st, channel, project, number, args)?)
+    } catch {
+        Refusal { status, message } => Result<std.json.Value, Refusal>.Err(refuse(status, message)),
+        ouid.db.DbError { message, .. } => Result<std.json.Value, Refusal>.Err(refuse(500, message)),
+    }
+    match answered {
+        .Ok(value) => .Done { value },
+        .Err(e) => .Failed { message: e.message },
+    }
+}
+
+priv fn local_call(mut st: ouid.State, channel: str, project: str, number: i64, args: std.json.Value) -> std.json.Value needs { ouid.Os } fails { Refusal, ouid.db.DbError } {
+    if channel == "github:link-task-issue" {
+        return link_result(link_task_to_issue(st.db, project, number, .None)?)
+    }
+    if channel == "github:drafts" {
+        return list_drafts(st.db, project, number, ouid.field_str(ouid.arg(args, 2), "headSha"))?
+    }
+    if channel == "github:save-draft" {
+        let input = ouid.arg(args, 1)
+        let pr = ouid.field(input, "prNumber").as_i64() ?? 0
+        return save_draft(st.db, project, pr, input, ouid.field_str(input, "origin") ?? "human")?
+    }
+    if channel == "github:discard-draft" {
+        let id = ouid.arg_str(args, 1) ?? ""
+        return ouid.object1("success", ouid.flag(discard_draft(st.db, project, id, .None)?))
+    }
+    if channel == "github:lens" {
+        return read_lens(st.db, project, number, ouid.arg_str(args, 2) ?? "")?
+    }
+    fail refuse(500, "No handler for $channel")
+}
+
 pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    let answered = try {
+        Result<ouid.HttpReply, Refusal>.Ok(route(mut st, req)?)
+    } catch {
+        Refusal { status, message } => Result<ouid.HttpReply, Refusal>.Err(refuse(status, message)),
+        ouid.db.DbError { message, .. } => Result<ouid.HttpReply, Refusal>.Err(refuse(500, message)),
+    }
+    match answered {
+        .Ok(r) => r,
+        .Err(e) => ouid.http_error(e.status, e.message),
+    }
+}
+
+priv fn require_project(req: ouid.Request) -> str fails { Refusal } {
+    let project = req.query_value("project") ?? ""
+    if project.len() == 0 { fail refuse(400, "Missing ?project= query parameter") }
+    project
+}
+
+priv fn list_limit(req: ouid.Request, fallback: u64) -> u64 fails { Refusal } {
+    let .Some(raw) = req.query_value("limit") else { return fallback }
+    let n = std.num.parse_u64(raw.trim()) ?? 0
+    if raw.trim().len() == 0 || n < 1 || n > 1000 { fail refuse(400, "--limit must be between 1 and 1000") }
+    n
+}
+
+priv fn list_state(req: ouid.Request, states: Vec<str>) -> str fails { Refusal } {
+    let state = req.query_value("state") ?? "open"
+    if !states.contains(state) {
+        fail refuse(400, "--state must be one of ${std.text.join(states, ", ")}")
+    }
+    state
+}
+
+priv fn task_number_of(body: std.json.Value) -> i64 fails { Refusal } {
+    let .Some(v) = body.get_view("taskNumber") else { fail refuse(400, "Missing taskNumber in body") }
+    if !v.is_number() { fail refuse(400, "Missing taskNumber in body") }
+    v.as_i64() ?? 0
+}
+
+/// A draft written over the API belongs to a pull request a window may have open, written in
+/// another process, so the window is told which one moved.
+priv fn drafts_changed(mut st: ouid.State, project: str, pr: i64) {
+    let o = std.json.object()
+    o.push("projectPath", ouid.text(project))
+    o.push("prNumber", ouid.int(pr))
+    st.push("github:drafts-changed", [o.finish()])
+}
+
+priv fn route(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } fails { Refusal, ouid.db.DbError } {
+    let r = req.route.clone()
+    let project = require_project(req)?
+    let http = Target.Http { call: req.call }
+    if r == "pulls" {
+        let state = list_state(req, ["open", "closed", "merged", "all"])?
+        return reply_later(begin(mut st, http, project, .Inbox { after: .None, state, limit: list_limit(req, PR_LIST_LIMIT)? }))
+    }
+    if r == "issues" {
+        let state = list_state(req, ["open", "closed", "all"])?
+        return reply_later(begin(mut st, http, project, .IssuesByState { state, limit: list_limit(req, 30)? }))
+    }
+    if r == "issues/:issue" {
+        return reply_later(begin(mut st, http, project, .Issue { number: require_int(req.param("issue"), "Issue number")? }))
+    }
+    if r == "issues/:issue/link" {
+        let issue = require_int(req.param("issue"), "Issue number")?
+        let task = task_number_of(req.body)?
+        return reply_later(begin(mut st, http, project, .LinkIssue { task, issue }))
+    }
+    let pr = require_int(req.param("pr"), "Pull request number")?
+    if r == "pulls/:pr" {
+        return reply_later(begin(mut st, http, project, .PullRequest { number: pr }))
+    }
+    if r == "pulls/:pr/link" {
+        let task = task_number_of(req.body)?
+        if link_task_to_pr(st.db, project, task, pr)? is .Some(e) { fail refuse(400, e) }
+        let o = std.json.object()
+        o.push("success", ouid.flag(true))
+        o.push("taskNumber", ouid.int(task))
+        o.push("prNumber", ouid.int(pr))
+        return ouid.data(o.finish())
+    }
+    if r == "pulls/:pr/drafts" && req.method == "GET" {
+        return ouid.data(list_drafts(st.db, project, pr, .None)?)
+    }
+    if r == "pulls/:pr/drafts" {
+        if ouid.field_str(req.body, "id") is .Some(id) { guard_sandbox_draft(st.db, req.auth, id)? }
+        let input = draft_input(req.body)?
+        let origin = if req.auth.host { ouid.field_str(req.body, "origin") ?? "cli" } else { "sandbox" }
+        let draft = save_draft(st.db, project, pr, input, origin)?
+        drafts_changed(mut st, project, pr)
+        return ouid.data(draft)
+    }
+    if r == "pulls/:pr/drafts/:id" {
+        let id = req.param("id")
+        if id.len() == 0 { fail refuse(400, "Missing draft id") }
+        guard_sandbox_draft(st.db, req.auth, id)?
+        if !discard_draft(st.db, project, id, .Some(pr))? { fail refuse(404, "No draft $id on pull request $pr") }
+        drafts_changed(mut st, project, pr)
+        return ouid.data(ouid.object1("success", ouid.flag(true)))
+    }
+    if r == "pulls/:pr/lens" && req.method == "GET" {
+        let head = req.query_value("headSha") ?? ""
+        if head.len() == 0 { fail refuse(400, "Missing ?headSha=") }
+        return ouid.data(read_lens(st.db, project, pr, head)?)
+    }
+    if r == "pulls/:pr/lens" && req.method == "PUT" {
+        let head = ouid.field_str(req.body, "headSha") ?? ""
+        if head.len() == 0 { fail refuse(400, "Missing headSha") }
+        let result = set_lens(st.db, project, pr, head, ouid.object1("groups", ouid.field(req.body, "groups")))?
+        st.push("lens:changed", [lens_changed(project, pr)])
+        return ouid.data(result)
+    }
+    if r == "pulls/:pr/lens" {
+        let result = clear_lens(st.db, project, pr)?
+        st.push("lens:changed", [lens_changed(project, pr)])
+        return ouid.data(result)
+    }
     ouid.http_error(404, "No route for ${req.method} ${req.path}")
 }
 
-pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {}
+priv fn reply_later(r: ouid.Reply) -> ouid.HttpReply {
+    .Later
+}
 
-pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {}
+pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    let id = std.num.parse_u64(key) ?? 0
+    let .Some(job) = st.github.jobs.get_view(id) else { return }
+    let child = job.child
+    let _ = st.signal_child(child, 15)
+}
+
+pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    let id = std.num.parse_u64(key) ?? 0
+    let .Some(job) = st.github.jobs.remove(id) else { return }
+    match event {
+        .Output { stream, bytes } => {
+            if stream == .Stdout { job.out.push_bytes(bytes) } else { job.err.push_bytes(bytes) }
+            st.github.jobs.insert(id, move job)
+        },
+        .Exited { code, signal } => {
+            st.cancel_timer("github", key)
+            let out = std.text.from_utf8_lossy(job.out.view_of())
+            let err = std.text.from_utf8_lossy(job.err.view_of())
+            job.out.clear()
+            job.err.clear()
+            let status = if signal != 0 { -1 } else { code }
+            on_exit(mut st, id, move job, status, out, err)
+        },
+    }
+}
+
+priv fn forget_probes(mut st: ouid.State) {
+    st.github.probe = .None
+    st.github.authed = .None
+}
+
+priv fn github_enabled(st: ouid.State, project: str) -> bool needs { ouid.Os } {
+    let raw = ouid.db.settings.get(st.db, "experimental:$project") ?? .None
+    let .Some(text) = raw else { return false }
+    let flags = std.json.Value.parse(text) ?? std.json.Value.Null
+    ouid.field_bool(flags, "github") == .Some(true)
+}
+
+/// Starts a read of GitHub for `target`, which is answered once the read ends.
+pub fn begin(mut st: ouid.State, move target: Target, project: str, move op: Op) -> ouid.Reply needs { ouid.Os } {
+    let job = new_job(move target, project, move op)
+    if !github_enabled(st, project) {
+        finish(mut st, move job, .Unavailable { reason: "flag-off", message: .None })
+        return .Later
+    }
+    let id = st.github.next_job
+    st.github.next_job += 1
+    advance(mut st, id, move job)
+    .Later
+}
+
+priv fn origin_url(project: str) -> str needs { ouid.Os } {
+    let r = ouid.run(["git", "remote", "get-url", "origin"], project, .None, "") catch {
+        std.sys.IoError { .. } => ouid.RunResult { code: -1, stdout: "", stderr: "" },
+    }
+    if r.code == 0 { r.stdout.trim().clone() } else { "" }
+}
+
+/// Runs whichever step the job needs next: what gh is and whether it is signed in, both kept
+/// for the life of the process; the repository behind the project; the server's schema; then
+/// the read itself.
+priv fn advance(mut st: ouid.State, id: u64, move job: Job) needs { ouid.Os } {
+    let .Some(probe) = st.github.probe.clone() else { return spawn_step(mut st, id, move job, .Version, ["gh", "--version"]) }
+    if probe_unavailable(probe) is .Some(why) { return finish(mut st, move job, why) }
+    let .Some(authed) = st.github.authed else { return spawn_step(mut st, id, move job, .Auth, ["gh", "auth", "status"]) }
+    if !authed {
+        return finish(mut st, move job, .Unavailable { reason: "gh-unauthenticated", message: .Some("The GitHub CLI is not signed in. Run `gh auth login` in a terminal, then refresh.") })
+    }
+    if job.identity.is_none() {
+        job.identity = parse_remote_url(origin_url(job.project))
+    }
+    let .Some(identity) = job.identity.clone() else {
+        return finish(mut st, move job, .Unavailable { reason: "no-remote", message: .Some("This project has no `origin` remote pointing at a GitHub repository.") })
+    }
+    if job.op is .Availability {
+        let o = std.json.object()
+        o.push("available", ouid.flag(true))
+        o.push("identity", identity.to_json())
+        return finish(mut st, move job, .Ok { value: o.finish() })
+    }
+    let known = st.github.merge_queue.get_view(identity.host.clone()).map { move v => v.to_owned() }
+    if needs_merge_queue(job.op) && known.is_none() {
+        return spawn_step(mut st, id, move job, .Schema, graphql_argv(MERGE_QUEUE_SCHEMA_QUERY, []))
+    }
+    let argv = query_argv(job, known ?? false)
+    spawn_step(mut st, id, move job, .Query, argv)
+}
+
+priv fn spawn_step(mut st: ouid.State, id: u64, move job: Job, step: Step, argv: Vec<str>) needs { ouid.Os } {
+    job.step = step
+    let env = gh_env(job.identity.clone())
+    let started = try st.start_child("github", "$id", argv, job.project, env)
+    match started {
+        .Ok(child) => {
+            job.child = child
+            st.github.jobs.insert(id, move job)
+            st.after(GH_TIMEOUT_MS, "github", "$id")
+        },
+        .Err(_) => on_exit(mut st, id, move job, 127, "", "ENOENT"),
+    }
+}
+
+priv fn on_exit(mut st: ouid.State, id: u64, move job: Job, code: i32, out: str, err: str) needs { ouid.Os } {
+    if job.step == .Version {
+        st.github.probe = .Some(probe_from(code, out))
+        return advance(mut st, id, move job)
+    }
+    if job.step == .Auth {
+        st.github.authed = .Some(code == 0)
+        return advance(mut st, id, move job)
+    }
+    if code != 0 { return finish(mut st, move job, classify_gh_error(if err.trim().len() > 0 { err } else { out }, code)) }
+    let data = match graphql_data(out) {
+        .Ok(d) => d,
+        .Err(why) => return finish(mut st, move job, why),
+    }
+    if job.step == .Schema {
+        let host = job.identity.clone().map { move i => i.host } ?? ""
+        st.github.merge_queue.insert(host, has_merge_queue(data))
+        return advance(mut st, id, move job)
+    }
+    let slug = job.identity.clone().map { move i => i.slug() } ?? ""
+    let repository = at(data, "repository")
+    match job.op.clone() {
+        .Inbox { limit, .. } => {
+            if job.head.is_null() { job.head = data.clone() }
+            if repository.is_null() { return finish(mut st, move job, .Failed { kind: "not-found", message: "Repository $slug not found" }) }
+            if job.trunk.is_none() { job.trunk = ouid.field_str(at(repository, "defaultBranchRef"), "name") }
+            if take_page(mut job, at(repository, "pullRequests"), limit) { return advance(mut st, id, move job) }
+            let value = inbox_result(job)
+            finish(mut st, move job, .Ok { value })
+        },
+        .IssuesByState { limit, .. } => {
+            if repository.is_null() { return finish(mut st, move job, .Failed { kind: "not-found", message: "Repository $slug not found" }) }
+            if take_page(mut job, at(repository, "issues"), limit) { return advance(mut st, id, move job) }
+            let rows: Vec<std.json.Value> = []
+            for n in job.nodes { rows.push(map_issue_row(n)) }
+            let o = std.json.object()
+            o.push("issues", ouid.list(move rows))
+            o.push("total", ouid.int(job.total))
+            o.push("next", match job.cursor.clone() {
+                .Some(c) => ouid.text(c),
+                .None => std.json.Value.Null,
+            })
+            finish(mut st, move job, .Ok { value: o.finish() })
+        },
+        .PullRequest { number } => {
+            let pr = at(repository, "pullRequest")
+            if pr.is_null() { return finish(mut st, move job, .Failed { kind: "not-found", message: "Pull request #$number not found" }) }
+            finish(mut st, move job, .Ok { value: map_detail(pr, at(data, "viewer")) })
+        },
+        .Issue { number } => {
+            let issue = at(repository, "issue")
+            if issue.is_null() { return finish(mut st, move job, .Failed { kind: "not-found", message: "Issue #$number not found" }) }
+            finish(mut st, move job, .Ok { value: map_issue_detail(issue, at(data, "viewer")) })
+        },
+        .LinkIssue { issue, .. } => {
+            if at(repository, "issue").is_null() { return finish(mut st, move job, .Failed { kind: "not-found", message: "Issue #$issue not found" }) }
+            finish(mut st, move job, .Ok { value: std.json.Value.Null })
+        },
+        .Availability => finish(mut st, move job, .Ok { value: std.json.Value.Null }),
+    }
+}
+
+/// The inbox with the local half service.ts adds: draft counts and linked tasks per pull request.
+priv fn with_local_counts(st: ouid.State, project: str, inbox: std.json.Value) -> std.json.Value needs { ouid.Os } fails { ouid.db.DbError } {
+    let o = std.json.object()
+    if inbox is .Object { keys, values } {
+        for i in 0..keys.len() { o.push(keys[i], values[i]) }
+    }
+    let counts = std.json.object()
+    for pair in ouid.db.review_drafts.counts_by_pr(st.db, project)? {
+        let (pr, n) = pair
+        counts.push("$pr", ouid.int(n))
+    }
+    o.push("draftCounts", counts.finish())
+    let linked = std.json.object()
+    for t in ouid.db.tasks.board(st.db, project)? {
+        if t.github_pr_number is .Some(pr) { linked.push("$pr", ouid.int(t.task_number)) }
+    }
+    o.push("linkedTasks", linked.finish())
+    o.finish()
+}
+
+priv fn deliver(mut st: ouid.State, move target: Target, move result: Result<std.json.Value, Refusal>) {
+    match target {
+        .Socket { call } => st.answer(call, match result {
+            .Ok(value) => .Done { value },
+            .Err(e) => .Failed { message: e.message },
+        }),
+        .Http { call } => match result {
+            .Ok(value) => st.respond(call, 200, ouid.object1("data", value)),
+            .Err(e) => st.respond(call, e.status, ouid.object1("error", ouid.text(e.message))),
+        },
+    }
+}
+
+priv fn finish(mut st: ouid.State, move job: Job, outcome: Outcome) needs { ouid.Os } {
+    let http = job.target is .Http { .. }
+    let result: Result<std.json.Value, Refusal> = match outcome {
+        .Ok { value } => try { .Ok(finish_ok(mut st, job, value)?) } catch {
+            Refusal { status, message } => Result<std.json.Value, Refusal>.Err(refuse(status, message)),
+            ouid.db.DbError { message, .. } => Result<std.json.Value, Refusal>.Err(refuse(500, message)),
+        },
+        .Unavailable { reason, message } => {
+            if job.op is .Availability {
+                .Ok(unavailable_json(reason, message))
+            } else if job.op is .LinkIssue { .. } {
+                link_failed(http, message.clone() ?? "GitHub is not available for this project")
+            } else if http && (job.op is .Inbox { .. } || job.op is .IssuesByState { .. } || job.op is .Issue { .. }) {
+                .Err(refuse(400, message ?? "GitHub is not enabled for this project"))
+            } else {
+                .Err(refuse(500, message ?? "GitHub is not available for this project"))
+            }
+        },
+        .Failed { kind, message } => {
+            if job.op is .LinkIssue { issue, .. } {
+                link_failed(http, if kind == "not-found" { "Issue #$issue not found" } else { message.clone() })
+            } else {
+                .Err(refuse(500, message))
+            }
+        },
+    }
+    deliver(mut st, job.target, result)
+}
+
+priv fn link_failed(http: bool, move message: str) -> Result<std.json.Value, Refusal> {
+    if http { .Err(refuse(400, message)) } else { .Ok(link_result(.Some(message))) }
+}
+
+priv fn finish_ok(mut st: ouid.State, job: Job, value: std.json.Value) -> std.json.Value needs { ouid.Os } fails { Refusal, ouid.db.DbError } {
+    let http = job.target is .Http { .. }
+    match job.op {
+        .Inbox { .. } => {
+            let full = with_local_counts(st, job.project, value)?
+            if !http { return full }
+            let shown = ouid.field(full, "needsReview").len() + ouid.field(full, "mine").len() + ouid.field(full, "others").len()
+            let total = ouid.field(full, "total").as_u64() ?? 0
+            let o = std.json.object()
+            if full is .Object { keys, values } {
+                for i in 0..keys.len() { o.push(keys[i], values[i]) }
+            }
+            o.push("truncated", ouid.flag(shown < total))
+            o.finish()
+        },
+        .IssuesByState { .. } => {
+            let issues = ouid.field(value, "issues")
+            let total = ouid.field(value, "total")
+            let o = std.json.object()
+            o.push("total", total.clone())
+            o.push("truncated", ouid.flag(issues.len() < (total.as_u64() ?? 0)))
+            o.push("issues", issues)
+            o.finish()
+        },
+        .LinkIssue { task, issue } => {
+            let error = link_task_to_issue(st.db, job.project, task, .Some(issue))?
+            if !http { return link_result(error) }
+            if error is .Some(e) { fail refuse(400, e) }
+            let o = std.json.object()
+            o.push("success", ouid.flag(true))
+            o.push("taskNumber", ouid.int(task))
+            o.push("issue", ouid.int(issue))
+            o.finish()
+        },
+        _ => value,
+    }
+}

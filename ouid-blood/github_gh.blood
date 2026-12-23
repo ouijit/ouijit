@@ -1,0 +1,419 @@
+namespace ouid.github
+
+// Everything that asks GitHub goes through `gh` with the user's own credentials, as
+// `src/github/client.ts` runs it, each call a child on the loop: one read can take gh's whole
+// timeout, and the server goes on answering meanwhile.
+
+/// gh's own default is 30 s; a pull request on a large repository can take longer.
+priv const GH_TIMEOUT_MS: u64 = 45000
+
+/// `gh api --slurp`, which paginated reads depend on, first shipped in this version.
+priv const MIN_GH_VERSION: [u64; 3] = [2, 48, 0]
+
+priv const DEFAULT_GH_HOST: str = "github.com"
+
+pub const PR_LIST_LIMIT: u64 = 50
+
+priv const ISSUE_PAGE: u64 = 100
+
+pub enum Target {
+    Socket { call: ouid.Call },
+    Http { call: ouid.HttpCall },
+}
+
+pub struct Identity {
+    pub host: str
+    pub owner: str
+    pub repo: str
+}
+
+pub fn Identity.slug(i: Identity) -> str {
+    "${i.owner}/${i.repo}"
+}
+
+pub fn Identity.to_json(i: Identity) -> std.json.Value {
+    let o = std.json.object()
+    o.push("host", ouid.text(i.host))
+    o.push("owner", ouid.text(i.owner))
+    o.push("repo", ouid.text(i.repo))
+    o.finish()
+}
+
+pub enum Op {
+    Availability,
+    Inbox { after: Option<str>, state: str, limit: u64 },
+    PullRequest { number: i64 },
+    IssuesByState { state: str, limit: u64 },
+    Issue { number: i64 },
+    LinkIssue { task: i64, issue: i64 },
+}
+
+@derive(Copy, Eq)
+pub enum Step {
+    Version,
+    Auth,
+    Schema,
+    Query,
+}
+
+pub struct Job {
+    pub target: Target
+    pub project: str
+    pub op: Op
+    pub step: Step
+    pub child: u64
+    pub identity: Option<Identity>
+    pub out: std.bytes.Bytes
+    pub err: std.bytes.Bytes
+    pub nodes: Vec<std.json.Value>
+    pub numbers: Vec<i64>
+    pub total: i64
+    pub cursor: Option<str>
+    pub head: std.json.Value
+    pub trunk: Option<str>
+}
+
+pub struct Probe {
+    pub installed: bool
+    pub version: Option<str>
+    pub ok: bool
+}
+
+pub enum Outcome {
+    Ok { value: std.json.Value },
+    Unavailable { reason: str, message: Option<str> },
+    Failed { kind: str, message: str },
+}
+
+pub fn parse_remote_url(url: str) -> Option<Identity> {
+    let t: str = url.trim().clone()
+    if t.len() == 0 { return .None }
+    if !t.contains("://") {
+        let colon = t.find(":") ?? std.u64.MAX
+        if colon != std.u64.MAX {
+            let host_part: str = t[0..colon].clone()
+            if !host_part.contains("/") {
+                let at = host_part.find("@") ?? std.u64.MAX
+                let host: str = if at == std.u64.MAX { host_part } else { host_part[at + 1..].clone() }
+                if host.len() > 0 { return from_host_and_path(host, t[colon + 1..].clone()) }
+            }
+        }
+        return .None
+    }
+    let scheme_end = t.find("://") ?? 0
+    let scheme: str = t[0..scheme_end].clone()
+    if scheme != "ssh" && scheme != "git" && scheme != "http" && scheme != "https" { return .None }
+    let rest: str = t[scheme_end + 3..].clone()
+    let slash = rest.find("/") ?? rest.len()
+    let authority: str = rest[0..slash].clone()
+    let at = authority.find("@") ?? std.u64.MAX
+    let host_port: str = if at == std.u64.MAX { authority } else { authority[at + 1..].clone() }
+    let port_at = host_port.find(":") ?? host_port.len()
+    from_host_and_path(host_port[0..port_at].clone(), rest[slash..].clone())
+}
+
+priv fn from_host_and_path(host: str, raw_path: str) -> Option<Identity> {
+    let p: str = raw_path.clone()
+    if p.ends_with(".git") || p.ends_with(".GIT") { p = p[0..p.len() - 4].clone() }
+    let parts: Vec<str> = []
+    for s in p.split("/") {
+        if s.len() > 0 { parts.push(s.clone()) }
+    }
+    if parts.len() != 2 { return .None }
+    let lower = std.text.ascii_lower_str(host)
+    let h = if lower == "ssh.github.com" || lower == "www.github.com" { DEFAULT_GH_HOST } else { lower }
+    .Some(Identity { host: h, owner: parts[0].clone(), repo: parts[1].clone() })
+}
+
+pub fn parse_gh_version(stdout: str) -> Option<str> {
+    let at = stdout.find("gh version ") ?? std.u64.MAX
+    if at == std.u64.MAX { return .None }
+    let rest: str = stdout[at + 11..].clone()
+    let end: u64 = 0
+    while end < rest.len() && (rest.byte(end) == '.' || (rest.byte(end) >= '0' && rest.byte(end) <= '9')) {
+        end += 1
+    }
+    let v: str = rest[0..end].clone()
+    if v.split(".").len() != 3 { return .None }
+    .Some(v)
+}
+
+priv fn version_ok(v: str) -> bool {
+    let parts = v.split(".")
+    for i in 0..3 {
+        let n = std.num.parse_u64(parts[i]) ?? 0
+        if n > MIN_GH_VERSION[i] { return true }
+        if n < MIN_GH_VERSION[i] { return false }
+    }
+    true
+}
+
+/// gh's stderr turned into what the panel shows, as `classifyGhError` reads it.
+pub fn classify_gh_error(stderr: str, code: i32) -> Outcome {
+    let text: str = stderr.trim().clone()
+    let lower = std.text.ascii_lower_str(text)
+    if lower.contains("rate limit") || lower.contains("secondary rate") || lower.contains("abuse detection") {
+        return .Failed { kind: "rate-limited", message: "GitHub rate limit reached. This limit is shared with every tool using your token." }
+    }
+    if lower.contains("http 401") || lower.contains("bad credentials") || lower.contains("authentication") || lower.contains("gh auth login") {
+        return .Failed { kind: "unauthorized", message: "GitHub rejected the credentials. Run `gh auth login`." }
+    }
+    if lower.contains("http 403") || lower.contains("resource not accessible") || lower.contains("must have admin") {
+        return .Failed { kind: "forbidden", message: "Your GitHub token lacks permission for this action." }
+    }
+    if lower.contains("http 404") || lower.contains("not found") || lower.contains("could not resolve to a") {
+        return .Failed { kind: "not-found", message: "GitHub returned 404 for that resource." }
+    }
+    if text.contains("ENOTFOUND") || text.contains("ECONNREFUSED") || text.contains("ETIMEDOUT") || text.contains("dial tcp") || text.contains("network is unreachable") {
+        return .Failed { kind: "network", message: "Could not reach GitHub." }
+    }
+    if code == 127 || text.contains("ENOENT") {
+        return .Failed { kind: "gh-missing", message: "The `gh` CLI is not installed or not on PATH." }
+    }
+    for line in text.split("\n") {
+        let l: str = line.trim().clone()
+        if l.len() == 0 { continue }
+        if l.starts_with("gh:") { return .Failed { kind: "unknown", message: l[3..].trim().clone() } }
+        return .Failed { kind: "unknown", message: l }
+    }
+    .Failed { kind: "unknown", message: "gh command failed" }
+}
+
+/// A GraphQL answer's `data`, or what went wrong. GitHub reports a missing repository or pull
+/// request as a 200 with an errors array, so the kind is read from the message.
+pub fn graphql_data(stdout: str) -> Result<std.json.Value, Outcome> {
+    let t: str = stdout.trim().clone()
+    if t.len() == 0 {
+        return .Err(.Failed { kind: "unknown", message: "gh returned no output for graphql" })
+    }
+    let .Some(parsed) = (try std.json.Value.parse(t)).ok() else {
+        return .Err(.Failed { kind: "unknown", message: "gh returned unparseable output for graphql" })
+    }
+    let errors = ouid.field(parsed, "errors")
+    if errors.is_array() && errors.len() > 0 {
+        let messages: Vec<str> = []
+        for i in 0..errors.len() {
+            let e = errors.at_view(i).map { move v => v.to_owned() } ?? std.json.Value.Null
+            messages.push(ouid.field_str(e, "message") ?? "")
+        }
+        let message = std.text.join(messages, "; ")
+        let lower = std.text.ascii_lower_str(message)
+        let kind = if lower.contains("could not resolve to") || lower.contains("not_found") {
+            "not-found"
+        } else if lower.contains("rate limit") {
+            "rate-limited"
+        } else {
+            "unknown"
+        }
+        return .Err(.Failed { kind, message })
+    }
+    let data = ouid.field(parsed, "data")
+    if data.is_null() {
+        return .Err(.Failed { kind: "unknown", message: "GitHub returned an empty GraphQL response" })
+    }
+    .Ok(data)
+}
+
+/// `GH_PROMPT_DISABLED` and `GH_NO_UPDATE_NOTIFIER` keep gh from waiting on a prompt or writing
+/// a banner into the stdout read as JSON; `GH_HOST` points it at an Enterprise server.
+pub fn gh_env(identity: Option<Identity>) -> Vec<str> needs { ouid.Os } {
+    let set: Vec<str> = ["GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "CLICOLOR=0", "NO_COLOR=1"]
+    if identity is .Some(i) && i.host != DEFAULT_GH_HOST {
+        set.push("GH_HOST=${i.host}")
+    }
+    let env: Vec<str> = []
+    for entry in std.sys.inherited_env() {
+        let key: str = entry[0..(entry.find("=") ?? entry.len())].clone()
+        if key != "GH_PROMPT_DISABLED" && key != "GH_NO_UPDATE_NOTIFIER" && key != "CLICOLOR" && key != "NO_COLOR" && key != "GH_HOST" {
+            env.push(entry.clone())
+        }
+    }
+    for s in set {
+        env.push(s.clone())
+    }
+    env
+}
+
+/// `gh api graphql`, variables as `-f` for strings and `-F` for numbers and booleans: a branch
+/// called `2` sent with `-F` would go as an Int and fail the schema check.
+pub fn graphql_argv(document: str, vars: Vec<(str, str)>) -> Vec<str> {
+    let argv: Vec<str> = ["gh", "api", "graphql", "-f", "query=$document"]
+    for v in vars {
+        let (flag, pair) = v
+        argv.push(flag.clone())
+        argv.push(pair.clone())
+    }
+    argv
+}
+
+priv fn min_u64(a: u64, b: u64) -> u64 {
+    if a < b { a } else { b }
+}
+
+/// The argv of the job's next read of GitHub.
+pub fn query_argv(job: Job, merge_queue: bool) -> Vec<str> {
+    let .Some(id) = job.identity else { return [] }
+    let vars: Vec<(str, str)> = [("-f", "owner=${id.owner}"), ("-f", "repo=${id.repo}")]
+    match job.op {
+        .Inbox { state, limit, .. } => {
+            vars.push(("-F", "first=${min_u64(limit - job.nodes.len(), PR_LIST_LIMIT)}"))
+            if job.cursor is .Some(c) { vars.push(("-f", "after=$c")) }
+            vars.push(("-f", "reviewQuery=repo:${id.slug()} is:pr is:open review-requested:@me"))
+            vars.push(("-F", "firstPage=${job.head.is_null()}"))
+            graphql_argv(pull_request_list_query(merge_queue, state), vars)
+        },
+        .IssuesByState { state, limit } => {
+            vars.push(("-F", "first=${min_u64(limit - job.nodes.len(), ISSUE_PAGE)}"))
+            if job.cursor is .Some(c) { vars.push(("-f", "after=$c")) }
+            graphql_argv(issue_list_by_state_query(state), vars)
+        },
+        .PullRequest { number } => {
+            vars.push(("-F", "number=$number"))
+            graphql_argv(pull_request_detail_query(merge_queue), vars)
+        },
+        .Issue { number } => {
+            vars.push(("-F", "number=$number"))
+            graphql_argv(ISSUE_DETAIL_QUERY, vars)
+        },
+        .LinkIssue { issue, .. } => {
+            vars.push(("-F", "number=$issue"))
+            graphql_argv(ISSUE_DETAIL_QUERY, vars)
+        },
+        .Availability => [],
+    }
+}
+
+pub fn needs_merge_queue(op: Op) -> bool {
+    match op {
+        .Inbox { .. } => true,
+        .PullRequest { .. } => true,
+        _ => false,
+    }
+}
+
+/// What a page of a paged read left to do: `true` while there is more to read.
+pub fn take_page(mut job: Job, connection: std.json.Value, limit: u64) -> bool {
+    let found = nodes_of(connection)
+    for node in move found {
+        let number = at(node, "number").as_i64() ?? 0
+        let seen: Option<u64> = .None
+        for i in 0..job.numbers.len() {
+            if job.numbers[i] == number { seen = .Some(i) }
+        }
+        match seen {
+            .Some(i) => {
+                let _ = std.Vec.replace(mut job.nodes, i, move node) ?? std.json.Value.Null
+            },
+            .None => {
+                job.numbers.push(number)
+                job.nodes.push(move node)
+            },
+        }
+    }
+    job.total = at(connection, "totalCount").as_i64() ?? 0
+    let info = at(connection, "pageInfo")
+    job.cursor = if ouid.field_bool(info, "hasNextPage") == .Some(true) { ouid.field_str(info, "endCursor") } else { .None }
+    job.cursor.is_some() && job.nodes.len() < limit
+}
+
+/// The inbox's three buckets. A pull request you wrote that also asks you for a review is yours.
+pub fn inbox_result(job: Job) -> std.json.Value {
+    let viewer = at(job.head, "viewer")
+    let login = ouid.field_str(viewer, "login") ?? ""
+    let requested: Vec<i64> = []
+    for n in nodes_of(at(job.head, "reviewRequested")) {
+        if at(n, "number").as_i64() is .Some(num) { requested.push(num) }
+    }
+    let needs_review: Vec<std.json.Value> = []
+    let mine: Vec<std.json.Value> = []
+    let others: Vec<std.json.Value> = []
+    for raw in job.nodes {
+        let pr = map_summary(raw, login, requested)
+        let is_mine = ouid.field_bool(pr, "isMine") == .Some(true)
+        if is_mine {
+            mine.push(pr)
+        } else if ouid.field_bool(pr, "reviewRequested") == .Some(true) {
+            needs_review.push(pr)
+        } else {
+            others.push(pr)
+        }
+    }
+    let o = std.json.object()
+    o.push("viewer", ouid.text(login))
+    if viewer.get_view("avatarUrl") is .Some(a) { o.push("viewerAvatarUrl", a.to_owned()) }
+    o.push("needsReview", ouid.list(move needs_review))
+    o.push("mine", ouid.list(move mine))
+    o.push("others", ouid.list(move others))
+    o.push("next", match job.cursor {
+        .Some(c) => ouid.text(c),
+        .None => std.json.Value.Null,
+    })
+    o.push("total", ouid.int(job.total))
+    if job.trunk is .Some(t) { o.push("trunk", ouid.text(t)) }
+    o.finish()
+}
+
+pub fn new_job(move target: Target, project: str, move op: Op) -> Job {
+    Job {
+        target
+        project: project.clone()
+        op
+        step: .Query
+        child: 0
+        identity: .None
+        out: std.bytes.Bytes.new()
+        err: std.bytes.Bytes.new()
+        nodes: []
+        numbers: []
+        total: 0
+        cursor: .None
+        head: std.json.Value.Null
+        trunk: .None
+    }
+}
+
+pub fn unavailable_json(reason: str, message: Option<str>) -> std.json.Value {
+    let o = std.json.object()
+    o.push("available", ouid.flag(false))
+    o.push("reason", ouid.text(reason))
+    if message is .Some(m) { o.push("message", ouid.text(m)) }
+    o.finish()
+}
+
+pub fn probe_unavailable(p: Probe) -> Option<Outcome> {
+    if !p.installed {
+        return .Some(.Unavailable { reason: "gh-missing", message: .Some("The GitHub CLI is not installed. Install it from cli.github.com, then reopen this panel.") })
+    }
+    if !p.ok {
+        return .Some(.Unavailable { reason: "gh-too-old", message: .Some("The GitHub CLI is ${p.version ?? "an unknown version"}; this needs 2.48.0 or newer.") })
+    }
+    .None
+}
+
+pub fn probe_from(code: i32, stdout: str) -> Probe {
+    if code != 0 { return Probe { installed: false, version: .None, ok: false } }
+    let v = parse_gh_version(stdout)
+    let ok = match v {
+        .Some(s) => version_ok(s),
+        .None => false,
+    }
+    Probe { installed: true, version: v, ok }
+}
+
+/// Whether this server has merge queues, from its schema: GHES before 3.12 rejects any document
+/// naming their fields, and GraphQL validates a whole document before running any of it.
+pub fn has_merge_queue(data: std.json.Value) -> bool {
+    let names: Vec<str> = []
+    let fs = dig(data, ["pullRequest", "fields"])
+    for i in 0..fs.len() {
+        if fs.at_view(i) is .Some(f) && ouid.field_str(f, "name") is .Some(n) { names.push(n) }
+    }
+    let es = dig(data, ["timelineItem", "enumValues"])
+    for i in 0..es.len() {
+        if es.at_view(i) is .Some(e) && ouid.field_str(e, "name") is .Some(n) { names.push(n) }
+    }
+    for want in ["isMergeQueueEnabled", "isInMergeQueue", "mergeQueueEntry", "autoMergeRequest", "ADDED_TO_MERGE_QUEUE_EVENT", "REMOVED_FROM_MERGE_QUEUE_EVENT"] {
+        if !names.contains(want) { return false }
+    }
+    true
+}

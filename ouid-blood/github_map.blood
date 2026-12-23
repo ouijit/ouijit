@@ -1,0 +1,326 @@
+namespace ouid.github
+
+// GitHub's GraphQL answers, mapped onto the shapes clients read (`src/github/api.ts`). A field
+// TypeScript leaves undefined is left out here, as `JSON.stringify` drops it there.
+
+pub fn at(v: std.json.Value, key: str) -> std.json.Value {
+    ouid.field(v, key)
+}
+
+pub fn dig(v: std.json.Value, keys: [str]) -> std.json.Value {
+    let cur = v.clone()
+    for k in keys {
+        cur = ouid.field(cur, k)
+    }
+    cur
+}
+
+/// The non-null nodes of a connection.
+pub fn nodes_of(connection: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    let nodes = ouid.field(connection, "nodes")
+    for i in 0..nodes.len() {
+        if nodes.at_view(i) is .Some(n) && !n.is_null() {
+            out.push(n.to_owned())
+        }
+    }
+    out
+}
+
+priv fn str_or(v: std.json.Value, key: str, fallback: str) -> str {
+    ouid.field_str(v, key) ?? fallback
+}
+
+priv fn bool_of(v: std.json.Value, key: str) -> bool {
+    ouid.field_bool(v, key) ?? false
+}
+
+priv fn put_if_present(mut o: std.json.ObjectBuilder, key: str, v: std.json.Value, from: str) {
+    if v.get_view(from) is .Some(found) {
+        o.push(key, found.to_owned())
+    }
+}
+
+priv fn actor_login(actor: std.json.Value) -> str {
+    ouid.field_str(actor, "login") ?? "ghost"
+}
+
+priv fn push_author(mut o: std.json.ObjectBuilder, actor: std.json.Value) {
+    o.push("author", ouid.text(actor_login(actor)))
+    put_if_present(mut o, "authorAvatarUrl", actor, "avatarUrl")
+}
+
+priv fn labels(raw: std.json.Value) -> std.json.Value {
+    ouid.list(nodes_of(raw))
+}
+
+priv fn pr_state(state: str) -> str {
+    if state == "MERGED" { return "merged" }
+    if state == "CLOSED" { return "closed" }
+    "open"
+}
+
+/// A repository with no CI at all reports no rollup, which is `none`, not a pending spinner.
+priv fn checks_state(raw: std.json.Value) -> str {
+    let first = ouid.field(raw, "commits").get_view("nodes").map { move n => n.to_owned() } ?? std.json.Value.Null
+    let node = first.at_view(0).map { move n => n.to_owned() } ?? std.json.Value.Null
+    let rollup = dig(node, ["commit", "statusCheckRollup"])
+    if rollup.is_null() { return "none" }
+    let s = str_or(rollup, "state", "")
+    if s == "SUCCESS" { return "success" }
+    if s == "FAILURE" || s == "ERROR" { return "failure" }
+    if s == "PENDING" || s == "EXPECTED" { return "pending" }
+    "none"
+}
+
+priv fn review_decision(raw: std.json.Value) -> std.json.Value {
+    let d = str_or(raw, "reviewDecision", "")
+    if d == "APPROVED" || d == "CHANGES_REQUESTED" || d == "REVIEW_REQUIRED" { ouid.text(d) } else { std.json.Value.Null }
+}
+
+pub fn map_summary(raw: std.json.Value, viewer: str, requested: Vec<i64>) -> std.json.Value {
+    let number = at(raw, "number").as_i64() ?? 0
+    let author = actor_login(at(raw, "author"))
+    let o = std.json.object()
+    o.push("number", ouid.int(number))
+    o.push("title", at(raw, "title"))
+    o.push("state", ouid.text(pr_state(str_or(raw, "state", ""))))
+    o.push("isDraft", ouid.flag(bool_of(raw, "isDraft")))
+    push_author(mut o, at(raw, "author"))
+    o.push("headRefName", at(raw, "headRefName"))
+    o.push("baseRefName", at(raw, "baseRefName"))
+    o.push("fromFork", ouid.flag(bool_of(raw, "isCrossRepository")))
+    o.push("createdAt", at(raw, "createdAt"))
+    o.push("updatedAt", at(raw, "updatedAt"))
+    o.push("url", at(raw, "url"))
+    o.push("additions", at(raw, "additions"))
+    o.push("deletions", at(raw, "deletions"))
+    o.push("changedFiles", at(raw, "changedFiles"))
+    o.push("commentCount", ouid.int(dig(raw, ["comments", "totalCount"]).as_i64() ?? 0))
+    o.push("reviewDecision", review_decision(raw))
+    o.push("checksState", ouid.text(checks_state(raw)))
+    o.push("labels", labels(at(raw, "labels")))
+    o.push("isMine", ouid.flag(author == viewer))
+    o.push("reviewRequested", ouid.flag(requested.contains(number)))
+    o.push("inMergeQueue", ouid.flag(bool_of(raw, "isInMergeQueue")))
+    o.finish()
+}
+
+pub fn map_issue_row_into(mut o: std.json.ObjectBuilder, raw: std.json.Value) {
+    o.push("number", at(raw, "number"))
+    o.push("title", at(raw, "title"))
+    o.push("state", ouid.text(if ouid.field_str(raw, "state") == .Some("CLOSED") { "closed" } else { "open" }))
+    o.push("stateReason", at(raw, "stateReason"))
+    push_author(mut o, at(raw, "author"))
+    o.push("createdAt", at(raw, "createdAt"))
+    o.push("updatedAt", at(raw, "updatedAt"))
+    o.push("url", at(raw, "url"))
+}
+
+pub fn map_issue_row(raw: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    map_issue_row_into(mut o, raw)
+    o.finish()
+}
+
+pub fn map_issue_detail(raw: std.json.Value, viewer: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    map_issue_row_into(mut o, raw)
+    o.push("body", ouid.text(ouid.field_str(raw, "body") ?? ""))
+    o.push("labels", labels(at(raw, "labels")))
+    let assignees: Vec<str> = []
+    for a in nodes_of(at(raw, "assignees")) {
+        if ouid.field_str(a, "login") is .Some(l) { assignees.push(l) }
+    }
+    o.push("assignees", ouid.texts(assignees))
+    o.push("commentCount", ouid.int(dig(raw, ["comments", "totalCount"]).as_i64() ?? 0))
+    o.push("viewer", ouid.text(actor_login(viewer)))
+    put_if_present(mut o, "viewerAvatarUrl", viewer, "avatarUrl")
+    o.push("timeline", timeline(at(raw, "timelineItems")))
+    o.finish()
+}
+
+priv fn timeline(items: std.json.Value) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for n in nodes_of(items) {
+        if map_timeline_item(n) is .Some(item) { out.push(item) }
+    }
+    ouid.list(move out)
+}
+
+priv fn event_type(typename: str, raw: std.json.Value) -> Option<str> {
+    if typename == "MergedEvent" { return .Some("merged") }
+    if typename == "ClosedEvent" { return .Some("closed") }
+    if typename == "ReopenedEvent" { return .Some("reopened") }
+    if typename == "ReadyForReviewEvent" { return .Some("ready for review") }
+    if typename == "AddedToMergeQueueEvent" { return .Some("added this to the merge queue") }
+    if typename == "RemovedFromMergeQueueEvent" {
+        let reason = ouid.field_str(raw, "reason") ?? ""
+        return .Some(if reason.len() > 0 { "removed this from the merge queue: $reason" } else { "removed this from the merge queue" })
+    }
+    .None
+}
+
+pub fn map_timeline_item(raw: std.json.Value) -> Option<std.json.Value> {
+    let typename = str_or(raw, "__typename", "")
+    let who = if raw.get_view("author") is .Some(a) && !a.is_null() { a.to_owned() } else { at(raw, "actor") }
+    let o = std.json.object()
+    o.push("id", at(raw, "id"))
+    o.push("createdAt", at(raw, "createdAt"))
+    put_if_present(mut o, "url", raw, "url")
+    push_author(mut o, who)
+    if typename == "IssueComment" {
+        o.push("kind", ouid.text("comment"))
+        o.push("body", ouid.text(ouid.field_str(raw, "body") ?? ""))
+        o.push("databaseId", at(raw, "databaseId"))
+        o.push("viewerCanDelete", ouid.flag(bool_of(raw, "viewerCanDelete")))
+        return .Some(o.finish())
+    }
+    if typename == "PullRequestReview" {
+        let body = ouid.field_str(raw, "body") ?? ""
+        let state = ouid.field_str(raw, "state") ?? ""
+        if body.len() == 0 && (state == "COMMENTED" || state.len() == 0) { return .None }
+        o.push("kind", ouid.text("review"))
+        o.push("body", ouid.text(body))
+        put_if_present(mut o, "reviewState", raw, "state")
+        return .Some(o.finish())
+    }
+    let .Some(kind) = event_type(typename, raw) else { return .None }
+    o.push("kind", ouid.text("event"))
+    o.push("body", ouid.text(""))
+    o.push("eventType", ouid.text(kind))
+    .Some(o.finish())
+}
+
+priv fn map_thread(raw: std.json.Value) -> std.json.Value {
+    let side = if ouid.field_str(raw, "diffSide") == .Some("LEFT") { "LEFT" } else { "RIGHT" }
+    let comments: Vec<std.json.Value> = []
+    for c in nodes_of(at(raw, "comments")) {
+        let o = std.json.object()
+        o.push("id", at(c, "id"))
+        o.push("databaseId", at(c, "databaseId"))
+        o.push("viewerCanDelete", at(c, "viewerCanDelete"))
+        push_author(mut o, at(c, "author"))
+        o.push("body", at(c, "body"))
+        o.push("createdAt", at(c, "createdAt"))
+        o.push("url", at(c, "url"))
+        o.push("line", at(c, "line"))
+        o.push("originalLine", at(c, "originalLine"))
+        o.push("side", ouid.text(side))
+        comments.push(o.finish())
+    }
+    let o = std.json.object()
+    o.push("id", at(raw, "id"))
+    o.push("path", at(raw, "path"))
+    o.push("line", at(raw, "line"))
+    o.push("originalLine", at(raw, "originalLine"))
+    o.push("side", ouid.text(side))
+    o.push("isResolved", at(raw, "isResolved"))
+    o.push("isOutdated", at(raw, "isOutdated"))
+    o.push("comments", ouid.list(move comments))
+    o.finish()
+}
+
+priv fn map_check(raw: std.json.Value) -> Option<std.json.Value> {
+    let typename = str_or(raw, "__typename", "")
+    let o = std.json.object()
+    if typename == "CheckRun" {
+        o.push("name", ouid.text(str_or(raw, "name", "check")))
+        o.push("conclusion", at(raw, "conclusion"))
+        o.push("status", at(raw, "status"))
+        if ouid.field_str(raw, "detailsUrl") is .Some(u) { o.push("url", ouid.text(u)) }
+        return .Some(o.finish())
+    }
+    if typename == "StatusContext" {
+        o.push("name", ouid.text(str_or(raw, "context", "status")))
+        o.push("conclusion", at(raw, "state"))
+        o.push("status", ouid.text("COMPLETED"))
+        if ouid.field_str(raw, "targetUrl") is .Some(u) { o.push("url", ouid.text(u)) }
+        return .Some(o.finish())
+    }
+    .None
+}
+
+/// GitHub's merge signals as blockers a person can act on, as `deriveMergeStatus` has them.
+pub fn merge_status(raw: std.json.Value, checks: str) -> std.json.Value {
+    let mergeable = str_or(raw, "mergeable", "")
+    let state_status = str_or(raw, "mergeStateStatus", "")
+    let draft = bool_of(raw, "isDraft")
+    let decision = str_or(raw, "reviewDecision", "")
+    let blockers: Vec<str> = []
+    if draft { blockers.push("Pull request is a draft") }
+    if mergeable == "CONFLICTING" { blockers.push("Conflicts must be resolved") }
+    if decision == "CHANGES_REQUESTED" { blockers.push("Changes were requested") }
+    if decision == "REVIEW_REQUIRED" { blockers.push("Review is required") }
+    if checks == "failure" { blockers.push("Checks are failing") }
+    if checks == "pending" { blockers.push("Checks are still running") }
+    if state_status == "BEHIND" { blockers.push("Branch is behind the base and must be updated") }
+    if state_status == "BLOCKED" && blockers.len() == 0 { blockers.push("Blocked by a branch protection rule") }
+    let hard_block: Option<str> = if draft {
+        .Some("Mark the pull request ready for review first")
+    } else if mergeable == "CONFLICTING" {
+        .Some("Resolve the conflicts first")
+    } else {
+        .None
+    }
+    let queued = bool_of(raw, "isInMergeQueue")
+    let queue = std.json.Value.Null
+    if bool_of(raw, "isMergeQueueEnabled") {
+        let q = std.json.object()
+        if queued {
+            q.push("stage", ouid.text("queued"))
+            q.push("entryState", dig(raw, ["mergeQueueEntry", "state"]))
+        } else {
+            let waiting = raw.get_view("autoMergeRequest") is .Some(a) && !a.is_null()
+            q.push("stage", ouid.text(if waiting { "waiting" } else { "idle" }))
+            q.push("entryState", std.json.Value.Null)
+        }
+        queue = q.finish()
+    }
+    let can_bypass = bool_of(raw, "viewerCanMergeAsAdmin") && hard_block.is_none()
+        && (if queue.is_null() { blockers.len() > 0 } else { !queued })
+    let o = std.json.object()
+    o.push("mergeable", ouid.text(if mergeable == "MERGEABLE" || mergeable == "CONFLICTING" { mergeable } else { "UNKNOWN" }))
+    o.push("stateStatus", ouid.text(state_status))
+    o.push("blockers", ouid.texts(blockers))
+    o.push("hardBlock", match hard_block {
+        .Some(h) => ouid.text(h),
+        .None => std.json.Value.Null,
+    })
+    o.push("canBypass", ouid.flag(can_bypass))
+    o.push("queue", queue)
+    o.finish()
+}
+
+/// `PullRequestDetail`: the summary's fields, then what only the detail view reads.
+pub fn map_detail(pr: std.json.Value, viewer: std.json.Value) -> std.json.Value {
+    let summary = map_summary(pr, actor_login(viewer), [])
+    let o = std.json.object()
+    if summary is .Object { keys, values } {
+        for i in 0..keys.len() {
+            o.push(keys[i], values[i])
+        }
+    }
+    o.push("body", ouid.text(ouid.field_str(pr, "body") ?? ""))
+    o.push("baseSha", at(pr, "baseRefOid"))
+    o.push("headSha", at(pr, "headRefOid"))
+    o.push("viewerCanUpdate", at(pr, "viewerCanUpdate"))
+    o.push("viewer", ouid.text(actor_login(viewer)))
+    put_if_present(mut o, "viewerAvatarUrl", viewer, "avatarUrl")
+    o.push("merge", merge_status(pr, checks_state(pr)))
+    let threads: Vec<std.json.Value> = []
+    for t in nodes_of(at(pr, "reviewThreads")) {
+        threads.push(map_thread(t))
+    }
+    o.push("threads", ouid.list(move threads))
+    o.push("timeline", timeline(at(pr, "timelineItems")))
+    let commits = nodes_of(at(pr, "commits"))
+    let checks: Vec<std.json.Value> = []
+    if commits.len() > 0 {
+        for c in nodes_of(dig(commits[0], ["commit", "statusCheckRollup", "contexts"])) {
+            if map_check(c) is .Some(run) { checks.push(run) }
+        }
+    }
+    o.push("checks", ouid.list(move checks))
+    o.finish()
+}
