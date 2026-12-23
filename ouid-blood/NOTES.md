@@ -108,7 +108,7 @@ Language or library gaps that block tests, each with its workaround or the wall.
 `node scripts/measure-ouid.mjs <ouid>`, on an M-series Mac. Today's TypeScript
 ouid (`dist-ouid/ouid.cjs` on Node 22.23.2) at the start of this work:
 
-| | TypeScript ouid | Blood ouid, core only (aded2b94) | Blood ouid, every slice but chats (272dc021) | Blood ouid, all slices (chats in) | Blood ouid, suite at b834b50f (6014475a) |
+| | TypeScript ouid | Blood ouid, core only (aded2b94) | Blood ouid, every slice but chats (272dc021) | Blood ouid, all slices (chats in) | Blood ouid, suite at 59e9e2a6 (b3c3e08c) |
 | --- | --- | --- | --- | --- | --- |
 | Size | 2.9 MB bundle + 108 MB Node; installed server 139 MB (Ouijit Server.app 112 MB, ouid.cjs 3.1 MB, node_modules 24 MB) | 0.80 MB, one binary (holder and CLI unchanged) | 3.25 MB (links Security.framework for the Linear key) | 3.77 MB, plus a Node helper only while a Claude chat runs | 4.73 MB, plus a Node helper only while a Claude chat runs |
 | Startup to hello | 211 ms | 58 ms | 44 ms (listens first; calls held until every slice has started) | 44 ms | 42 ms (48 ms to the first get-projects answer) |
