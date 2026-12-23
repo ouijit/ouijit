@@ -509,3 +509,23 @@ func recoverNow(project string, n int) (StartResult, error) {
 	}
 	return StartResult{Success: true, Task: GetTask(project, n), WorktreePath: worktree}, nil
 }
+
+// DefaultDiffBase is what a terminal's diff compares against until the reader
+// picks: the project's default base when it names the branch the work merges
+// into, else the merge target, else "" for the main branch to fill in.
+func DefaultDiffBase(project, mergeTarget string) string {
+	b := readWorktreeSettings(project).Base
+	if b != "" && (mergeTarget == "" || branchNamedBy(project, b) == mergeTarget) {
+		return b
+	}
+	return mergeTarget
+}
+
+func WorktreeOf(project, branch string) (string, bool) {
+	for _, w := range listWorktrees(project) {
+		if w.Branch == branch {
+			return w.Path, true
+		}
+	}
+	return "", false
+}
