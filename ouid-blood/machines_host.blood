@@ -1,0 +1,186 @@
+namespace ouid.machines
+
+// What this ouid does to the machine it runs on when another machine's ouid asks: name the
+// directories its paths live under, keep running past the last login, start at login, and hand
+// its terminals the ssh agent a connection forwarded.
+
+pub const AGENT_LABEL: str = "com.ouijit.ouid.remote"
+
+pub const OUID_UNIT: str = "ouijit-ouid.service"
+
+pub const REMOTE_DIR: str = ".ouijit/ouid"
+
+pub fn home_dir() -> str needs { ouid.Os } {
+    std.sys.Env.var("HOME") ?? "/"
+}
+
+pub fn user_name() -> str needs { ouid.Os } {
+    if std.sys.Env.var("USER") is .Some(u) {
+        if u.len() > 0 {
+            return u
+        }
+    }
+    let r = try { ouid.run(["id", "-un"], "", .None, "")?.stdout } catch { std.sys.IoError { .. } => "" }
+    r.trim()
+}
+
+pub fn worktrees_root(st: ouid.State) -> str needs { ouid.Os } {
+    if st.paths.worktrees.len() > 0 { st.paths.worktrees.clone() } else { std.path.join(home_dir(), "Ouijit/worktrees") }
+}
+
+/// The directories this machine's paths live under, which another machine names with
+/// `ssh://<host>` in front.
+pub fn roots(st: ouid.State) -> std.json.Value needs { ouid.Os } {
+    let found: Vec<str> = [home_dir(), worktrees_root(st)]
+    let rows = try { ouid.db.projects.all(st.db)? } catch { ouid.db.DbError { .. } => [] }
+    for r in rows {
+        found.push(r.path.clone())
+    }
+    ouid.texts(found)
+}
+
+priv fn succeeds(argv: Vec<str>) -> Option<str> needs { ouid.Os } {
+    let r = try { Option<ouid.RunResult>.Some(ouid.run(argv, "", .None, "")?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(done) = r else { return .None }
+    if done.code == 0 { .Some(done.stdout.trim()) } else { .None }
+}
+
+/// systemd ends a user's processes with their last login unless the user lingers. Asked for once
+/// without a password; where that is refused, the command an admin runs instead.
+pub fn linger(mut st: ouid.State) -> std.json.Value needs { ouid.Os } {
+    let user = user_name()
+    if succeeds(["sh", "-c", "command -v loginctl"]).is_none() {
+        return ouid.object1("keeps", ouid.flag(true))
+    }
+    if lingers(user) {
+        return ouid.object1("keeps", ouid.flag(true))
+    }
+    if !st.machines.tried_linger {
+        st.machines.tried_linger = true
+        let _ = succeeds(["loginctl", "--no-ask-password", "enable-linger", "--", user.clone()])
+        if lingers(user) {
+            return ouid.object1("keeps", ouid.flag(true))
+        }
+    }
+    let o = std.json.object()
+    o.push("keeps", ouid.flag(false))
+    o.push("command", ouid.text("sudo loginctl enable-linger $user"))
+    o.finish()
+}
+
+priv fn lingers(user: str) -> bool needs { ouid.Os } {
+    match succeeds(["loginctl", "show-user", user.clone(), "--property=Linger", "--value"]) {
+        .Some(answer) => answer == "yes",
+        .None => std.sys.Fs.exists("/var/lib/systemd/linger/$user") ?? false,
+    }
+}
+
+pub fn launcher() -> str needs { ouid.Os } {
+    std.path.join(home_dir(), "$REMOTE_DIR/ouid")
+}
+
+priv fn agent_file() -> str needs { ouid.Os } {
+    std.path.join(home_dir(), "Library/LaunchAgents/$AGENT_LABEL.plist")
+}
+
+priv fn escape_xml(s: str) -> str {
+    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+}
+
+/// A LaunchAgent, which starts the server at login, as today's ouid writes it.
+pub fn agent_plist(program: str, log: str) -> str {
+    let lines: Vec<str> = [
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+        "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">",
+        "<plist version=\"1.0\">",
+        "<dict>",
+        "  <key>KeepAlive</key>",
+        "  <dict>",
+        "    <key>SuccessfulExit</key>",
+        "    <false/>",
+        "  </dict>",
+        "  <key>AbandonProcessGroup</key>",
+        "  <true/>",
+        "  <key>ProcessType</key>",
+        "  <string>Interactive</string>",
+        "  <key>ThrottleInterval</key>",
+        "  <integer>2</integer>",
+        "  <key>Label</key>",
+        "  <string>$AGENT_LABEL</string>",
+        "  <key>ProgramArguments</key>",
+        "  <array>",
+        "    <string>${escape_xml(program)}</string>",
+        "  </array>",
+        "  <key>RunAtLoad</key>",
+        "  <true/>",
+        "  <key>StandardOutPath</key>",
+        "  <string>${escape_xml(log)}</string>",
+        "  <key>StandardErrorPath</key>",
+        "  <string>${escape_xml(log)}</string>",
+        "</dict>",
+        "</plist>",
+        "",
+    ]
+    std.text.join(lines, "\n")
+}
+
+/// On a Mac, a LaunchAgent, which starts at login. A Blood server runs only on Apple silicon, so
+/// the systemd unit today's ouid writes on Linux has no counterpart here.
+pub fn start_at_boot(on: bool) -> Result<(), str> needs { ouid.Os } {
+    let file = agent_file()
+    if !on {
+        std.sys.Fs.remove(file) ?? ()
+        return .Ok(())
+    }
+    std.sys.Fs.make_dir_all(std.path.parent(file) ?? "/") ?? ()
+    let log = std.path.join(home_dir(), ".ouijit/data/ouid/ouid.out.log")
+    try {
+        std.sys.write_text(file, agent_plist(launcher(), log))?
+        .Ok(())
+    } catch {
+        std.sys.IoError { .. } => .Err("could not write $file"),
+    }
+}
+
+/// Each ssh login gets its own `SSH_AUTH_SOCK`, gone when it ends, but a terminal started under one
+/// runs on after it: terminals are given this path, a link kept pointing at a live agent.
+pub fn agent_socket_path(st: ouid.State) -> str {
+    std.path.join(st.paths.ouid_dir, "agent.sock")
+}
+
+pub fn register_agent_socket(mut st: ouid.State, socket: str) needs { ouid.Os } {
+    st.machines.agent_sockets.retain { s => s != socket }
+    st.machines.agent_sockets.push(socket.clone())
+    refresh_agent_socket(mut st)
+}
+
+/// Points the link at the newest agent that still answers, or at a path that does not exist, so
+/// ssh in a terminal fails as with no agent rather than hanging.
+pub fn refresh_agent_socket(mut st: ouid.State) needs { ouid.Os } {
+    let target = "${agent_socket_path(st)}.unavailable"
+    let i = st.machines.agent_sockets.len()
+    while i > 0 {
+        i -= 1
+        let s = st.machines.agent_sockets[i].clone()
+        if agent_answers(s) {
+            target = s
+            break
+        }
+        let _ = try st.machines.agent_sockets.remove(i)
+    }
+    let link = agent_socket_path(st)
+    if (std.sys.Fs.read_link(link) ?? "") == target {
+        return
+    }
+    let next = std.path.join(st.paths.ouid_dir, ".agent.${st.pid}.new")
+    std.sys.Fs.remove(next) ?? ()
+    std.sys.Fs.symlink(target, next) ?? ()
+    std.sys.Fs.rename(next, link) ?? ()
+}
+
+priv fn agent_answers(socket: str) -> bool needs { ouid.Os } {
+    let connected: Option<std.os.Fd> = try { .Some(std.sys.Unix.connect(socket)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(fd) = connected else { return false }
+    std.sys.Net.close_quiet(move fd)
+    true
+}

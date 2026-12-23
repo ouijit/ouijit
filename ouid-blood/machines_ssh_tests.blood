@@ -1,0 +1,50 @@
+namespace ouid.machines
+
+test "a machine is named as ssh would reach it, and anything ssh could read as an option is refused" {
+    assert parse_machine_target(" ssh://me@locked:2222/ ") == .Some("me@locked:2222")
+    assert parse_machine_target("gpu-server") == .Some("gpu-server")
+    assert parse_machine_target("-oProxyCommand=touch x") == .None
+    assert parse_machine_target("host:port") == .None
+    assert parse_machine_target("a b") == .None
+
+    let blocks: Vec<SshBlock> = [
+        SshBlock { patterns: ["*"], keys: [], values: [] },
+        SshBlock { patterns: ["standin"], keys: ["hostname"], values: ["localhost"] },
+        SshBlock { patterns: ["bare"], keys: ["user"], values: ["builder"] },
+        SshBlock { patterns: ["*", "!nope"], keys: ["port", "serveraliveinterval"], values: ["2200", "30"] },
+    ]
+    assert ssh_hosts(blocks) == ["standin", "bare"]
+    assert target_of("standin", blocks, "me") == "me@localhost:2200"
+    assert target_of("bare", blocks, "me") == "builder@bare:2200"
+    assert target_of("nope:2222", blocks, "me") == "me@nope:2222"
+    assert target_of("x@y:1", blocks, "me") == "x@y:1"
+    assert config_words("  HostName=localhost  ") == ["HostName", "localhost"]
+    assert glob_match("dev*", "DEVBOX", true)
+    assert !glob_match("dev?", "devbox", true)
+}
+
+test "ssh is asked to fail rather than prompt, and its refusals say whether a login would help" {
+    let argv = ssh_argv("ssh", "/u/ouid", "me@locked:2222", "true", true)
+    let line = std.text.join(argv, " ")
+    assert line.contains("-o ControlMaster=no -o BatchMode=yes")
+    assert line.ends_with("-A -T -p 2222 me@locked true")
+    assert login_command("/x/ssh", "/u/ouid", "h").contains("ControlMaster=auto")
+    assert shell_quote("it's") == "'it'\\''s'"
+    assert posix("echo hi") == "sh -c 'echo hi'"
+
+    assert needs_login("locked: Permission denied (publickey).")
+    assert login_why("locked: Permission denied (publickey).") == "ssh couldn't log in with your keys"
+    assert login_why("WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed.") == "its host key has changed"
+    assert !needs_login("ssh: connect to host x port 22: Connection refused")
+    assert ssh_message("a\nssh: connect refused\n", 255) == "ssh: connect refused"
+    assert ssh_message("", 255) == "ssh exited 255"
+}
+
+test "versions order by number, a prerelease before its release" {
+    assert compare_versions("0.0.0-alpha", "dev") < 0
+    assert compare_versions("99.0.0", "dev") > 0
+    assert compare_versions("dev", "dev") == 0
+    assert compare_versions("1.2.10", "1.2.9") > 0
+    assert compare_versions("1.14.0-beta.9", "1.14.0-beta.10") < 0
+    assert compare_versions("1.0.0+2", "1.0.0+10") < 0
+}

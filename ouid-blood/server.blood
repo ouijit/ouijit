@@ -426,6 +426,10 @@ priv fn on_line(mut st: State, fd: i32, serial: u64, line: Vec<u8>) needs { Os }
                 forget_old_calls(mut st)
                 st.recent.insert(rid.clone(), Recent { done: false, ok: false, value: std.json.Value.Null, message: "", waiters: [], at: std.sys.Clock.now() })
             }
+            if ouid.machines.route_call(mut st, call.clone(), channel, args) is .Some(routed) {
+                st.answer(call, routed)
+                return
+            }
             let owner = st.channels.get_view(channel.clone()).map { move v => v.to_owned() }
             let reply = match owner {
                 .Some(o) => call_owner(mut st, o, call.clone(), channel, args),
@@ -434,6 +438,9 @@ priv fn on_line(mut st: State, fd: i32, serial: u64, line: Vec<u8>) needs { Os }
             st.answer(call, reply)
         },
         .Send { channel, args } => {
+            if ouid.machines.route_send(mut st, channel, args) {
+                return
+            }
             let owner = st.sends.get_view(channel.clone()).map { move v => v.to_owned() }
             if owner is .Some(o) {
                 send_owner(mut st, o, channel, args)
@@ -503,6 +510,9 @@ priv fn on_request(mut st: State, call: HttpCall, raw: RawRequest) needs { Os } 
     let owner = st.routes[i].owner.clone()
     let pattern = st.routes[i].pattern.clone()
     let req = build_request(call, raw, path, segments, body, auth, pattern, params)
+    if ouid.machines.route_http(mut st, owner, req) {
+        return
+    }
     deliver(mut st, owner, req)
 }
 

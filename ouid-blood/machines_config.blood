@@ -1,0 +1,155 @@
+namespace ouid.machines
+
+// What is kept about each machine, in the global setting `machines` as today's ouid keeps it.
+
+pub const MACHINES_KEY: str = "machines"
+
+pub struct Config {
+    pub enabled: bool,
+    pub added: bool,
+    pub forward_agent: bool,
+    pub start_at_boot: bool,
+    /// The identity of the ouid trusted there; another answering means the machine was rebuilt.
+    pub pin: str,
+    /// Its projects as last listed, shown while it is not connected; `Null` before any.
+    pub projects: std.json.Value,
+    pub name: str,
+    pub last_seen: u64,
+    pub system: str,
+    pub sandbox: str,
+}
+
+pub fn Config.empty() -> Config {
+    Config { enabled: false, added: false, forward_agent: false, start_at_boot: false, pin: "", projects: std.json.Value.Null, name: "", last_seen: 0, system: "", sandbox: "" }
+}
+
+pub fn Config.from_json(v: std.json.Value) -> Config {
+    Config {
+        enabled: ouid.field_bool(v, "enabled") ?? false,
+        added: ouid.field_bool(v, "added") ?? false,
+        forward_agent: ouid.field_bool(v, "forwardAgent") ?? false,
+        start_at_boot: ouid.field_bool(v, "startAtBoot") ?? false,
+        pin: ouid.field_str(v, "pin") ?? "",
+        projects: ouid.field(v, "projects"),
+        name: ouid.field_str(v, "name") ?? "",
+        last_seen: ouid.field_u64(v, "lastSeen") ?? 0,
+        system: ouid.field_str(v, "system") ?? "",
+        sandbox: ouid.field_str(v, "sandbox") ?? "",
+    }
+}
+
+pub fn Config.to_json(c: Config) -> std.json.Value {
+    let o = std.json.object()
+    o.push("enabled", ouid.flag(c.enabled))
+    o.push("added", ouid.flag(c.added))
+    o.push("forwardAgent", ouid.flag(c.forward_agent))
+    o.push("startAtBoot", ouid.flag(c.start_at_boot))
+    if c.pin.len() > 0 {
+        o.push("pin", ouid.text(c.pin))
+    }
+    if !c.projects.is_null() {
+        o.push("projects", c.projects.clone())
+    }
+    if c.name.len() > 0 {
+        o.push("name", ouid.text(c.name))
+    }
+    if c.last_seen > 0 {
+        o.push("lastSeen", ouid.number(c.last_seen))
+    }
+    if c.system.len() > 0 {
+        o.push("system", ouid.text(c.system))
+    }
+    if c.sandbox.len() > 0 {
+        o.push("sandbox", ouid.text(c.sandbox))
+    }
+    o.finish()
+}
+
+pub fn load_configs(st: ouid.State) -> OrderedConfigs needs { ouid.Os } {
+    let kept = try { ouid.db.settings.get(st.db, MACHINES_KEY)? ?? "{}" } catch { ouid.db.DbError { .. } => "{}" }
+    let v = std.json.Value.parse(kept) ?? std.json.Value.Null
+    let out = OrderedConfigs { hosts: [], configs: [] }
+    match v {
+        std.json.Value.Object { keys, values } => {
+            for i in 0..keys.len() {
+                out.hosts.push(std.buf.get(keys, i).clone())
+                out.configs.push(Config.from_json(std.buf.get(values, i)))
+            }
+        },
+        _ => (),
+    }
+    out
+}
+
+/// The machines in the order they were added, as a JSON object keeps them.
+pub struct OrderedConfigs {
+    pub hosts: Vec<str>,
+    pub configs: Vec<Config>,
+}
+
+pub fn OrderedConfigs.index(c: OrderedConfigs, host: str) -> Option<u64> {
+    for i in 0..c.hosts.len() {
+        if c.hosts[i] == host {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn OrderedConfigs.get(c: OrderedConfigs, host: str) -> Config {
+    match c.index(host) {
+        .Some(i) => c.configs[i].clone(),
+        .None => Config.empty(),
+    }
+}
+
+pub fn OrderedConfigs.put(mut c: OrderedConfigs, host: str, move config: Config) {
+    match c.index(host) {
+        .Some(i) => {
+            c.configs[i] = config
+        },
+        .None => {
+            c.hosts.push(host.clone())
+            c.configs.push(move config)
+        },
+    }
+}
+
+pub fn OrderedConfigs.delete(mut c: OrderedConfigs, host: str) {
+    let .Some(i) = c.index(host) else { return }
+    let _ = try c.hosts.remove(i)
+    let _ = try c.configs.remove(i)
+}
+
+pub fn OrderedConfigs.to_json(c: OrderedConfigs) -> std.json.Value {
+    let o = std.json.object()
+    for i in 0..c.hosts.len() {
+        o.push(c.hosts[i].clone(), c.configs[i].to_json())
+    }
+    o.finish()
+}
+
+pub fn save_configs(st: ouid.State, c: OrderedConfigs) needs { ouid.Os } {
+    try {
+        ouid.db.settings.set(st.db, MACHINES_KEY, c.to_json().encode())?
+    } catch {
+        ouid.db.DbError { message, .. } => st.warn("could not save machines", ouid.object1("error", ouid.text(message))),
+    }
+}
+
+/// `xxxx·xxxx`: enough of an ouid's identity to tell two apart at a glance.
+pub fn fingerprint(id: str) -> str {
+    let digest = std.crypto.sha256(std.bytes.of_str(id))
+    let hex: str = ""
+    std.enc.push_hex_in(mut hex, digest, 4, std.enc.Case.Lower)
+    "${hex[0..4]}·${hex[4..8]}"
+}
+
+pub fn release(version: str) -> str {
+    let plus = version.find("+") ?? version.len()
+    version[0..plus].clone()
+}
+
+pub fn now_ms() -> u64 needs { ouid.Os } {
+    (std.time.wall_ns() / 1000000).to_u64()
+}
