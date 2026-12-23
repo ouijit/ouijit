@@ -129,5 +129,8 @@ pub fn allows(st: ouid.State, req: ouid.Request, c: Caller, r: Option<Rule>) -> 
     true
 }
 
-/// A removed project's terminals and chats end. Terminals and chats slices to fill.
-pub fn end_project_sessions(mut st: ouid.State, project_path: str) needs { ouid.Os } {}
+/// A removed project's terminals and chats end.
+pub fn end_project_sessions(mut st: ouid.State, project_path: str) needs { ouid.Os } {
+    ouid.terminals.end_project(mut st, project_path)
+    ouid.chats.end_card_chats(mut st, .Some(project_path.clone()))
+}

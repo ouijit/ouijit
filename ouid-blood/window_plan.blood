@@ -74,7 +74,7 @@ pub fn markdown_image_file(markdown: str, src: str) -> str {
     std.path.normalize(std.path.join(std.path.parent(markdown) ?? "/", name))
 }
 
-priv fn image_data_url(file: str) -> std.json.Value needs { ouid.Os } {
+pub fn image_data_url(file: str) -> std.json.Value needs { ouid.Os } {
     let mime = image_mime(file)
     if mime.len() == 0 {
         return std.json.Value.Null

@@ -1,0 +1,57 @@
+namespace ouid.tasks
+
+// Images the window was handed, kept under user data as `src/attachments.ts` does, so a task or
+// chat can attach a file ouid itself may not be allowed to open; ouid reads back only its own.
+
+priv const MAX_ATTACHMENT_BYTES: u64 = 26214400
+
+pub fn save_attachment(st: ouid.State, data: std.json.Value, name: str) -> std.json.Value needs { ouid.Os } {
+    let bytes = ouid.bytes_of(data) ?? []
+    if bytes.len() == 0 {
+        return refused("Attachment is empty")
+    }
+    if bytes.len() > MAX_ATTACHMENT_BYTES {
+        return refused("Attachment exceeds the 25 MB limit")
+    }
+    let dir = std.path.join(st.paths.user_data, "attachments")
+    std.sys.Fs.make_dir_all(dir) ?? ()
+    let base: str = std.path.file_name(name.replace("\\", "/")) ?? ""
+    while base.starts_with(".") {
+        base = base[1..].clone()
+    }
+    if base.is_empty() {
+        base = "attachment"
+    }
+    let file = std.path.join(dir, "${ouid.terminals.generate_id("att")}-$base")
+    let written = try { std.sys.Fs.write_atomic(file, bytes)?; true } catch { std.sys.IoError { .. } => false }
+    if !written {
+        return refused("Could not save the attachment")
+    }
+    let o = std.json.object()
+    o.push("success", ouid.flag(true))
+    o.push("path", ouid.text(file))
+    o.finish()
+}
+
+/// Only ouid's own store: a file attached from elsewhere is the window's to read.
+pub fn is_stored_attachment(st: ouid.State, file: str) -> bool {
+    let full = if file.starts_with("/") { std.path.normalize(file) } else { "" }
+    (std.path.parent(full) ?? "") == std.path.join(st.paths.user_data, "attachments")
+}
+
+pub fn attachment_size(st: ouid.State, file: str) -> std.json.Value needs { ouid.Os } {
+    if !is_stored_attachment(st, file) {
+        return std.json.Value.Null
+    }
+    match (try std.sys.Fs.stat(file)).ok() {
+        .Some(s) if s.kind == .File => ouid.number(s.len),
+        _ => std.json.Value.Null,
+    }
+}
+
+priv fn refused(message: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("success", ouid.flag(false))
+    o.push("error", ouid.text(message))
+    o.finish()
+}
