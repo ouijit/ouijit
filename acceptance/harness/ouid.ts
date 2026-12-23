@@ -151,6 +151,7 @@ export function createWorld(options: { outsideTmp?: boolean } = {}): World {
   };
   for (const dir of [world.home, world.userData, world.worktrees]) fs.mkdirSync(dir, { recursive: true });
   giveTrash(world);
+  fs.writeFileSync(path.join(world.home, '.gitconfig'), '[user]\n\tname = Test\n\temail = test@example.com\n');
   return world;
 }
 

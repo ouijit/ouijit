@@ -33,10 +33,8 @@ interface Result {
   conflictFiles?: string[];
 }
 
-/** A world whose HOME names a git author, as a user's own does, so ouid's squash commits have one. */
 async function gitWorld(): Promise<{ ouid: Ouid; project: string; git: (dir: string, ...args: string[]) => string }> {
   const ouid = await startOuid();
-  fs.writeFileSync(path.join(ouid.world.home, '.gitconfig'), '[user]\n\tname = Test\n\temail = test@example.com\n');
   const project = await addProject(ouid);
   const git = (dir: string, ...args: string[]) => {
     const result = spawnSync('git', args, {
