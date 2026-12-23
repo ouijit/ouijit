@@ -164,3 +164,11 @@ New repos for the remaining tables (`chat_*`, `automation_*`, `scripts`,
 review and Linear drafts, diff notes, lenses and folds) follow the same
 shape: port the TypeScript repo's SQL verbatim, so the two servers keep
 writing rows the other can read.
+
+## Never the real HOME
+
+No run of the server, the holder or the CLI may touch the real user's HOME or
+app data. `scripts/ouid-blood-run.sh` runs anything in a world of its own
+under a temp folder, as the acceptance suite does. A development build carries
+`dev-temp-home-only` beside it (`scripts/build-ouid-blood.sh` writes it) and
+refuses to start with HOME outside a temp folder (`guard.blood`).
