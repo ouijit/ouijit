@@ -7,9 +7,12 @@ pub fn main() -> u8 needs { std.sys.Host } {
 pub fn run_ouid() -> u8 needs { Os } {
     let args = parse_args(std.os.args())
     if args.user_data.len() == 0 {
-        args.user_data = std.path.join(std.sys.Env.var("HOME") ?? "/", "Library/Application Support/Ouijit")
+        args.user_data = std.path.join(std.sys.Env.var("HOME") ?? "/", ".ouijit/data")
     }
     let paths = paths_for(args)
+    if args.bridge {
+        return ouid.machines.run_bridge(paths)
+    }
     let log = Log { file: std.path.join(paths.ouid_dir, "ouid.log"), to_stderr: std.sys.Env.var("OUID_LOG_STDERR") == .Some("1") }
     if answers(paths.socket, 3000) || !claim_serving(paths) {
         log.info("another ouid is already serving; leaving it be", object1("socketPath", text(paths.socket)))

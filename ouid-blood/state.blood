@@ -169,7 +169,7 @@ pub fn State.new(paths: Paths, args: Args, log: Log, move db: ouid.db.Db) -> Sta
         paths: paths.clone(),
         args: args.clone(),
         log: log.clone(),
-        version: VERSION,
+        version: ouid.machines.own_version(),
         id: "",
         host: std.sys.Env.hostname() ?? "localhost",
         pid: std.sys.Process.pid(),
