@@ -154,7 +154,10 @@ pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { oui
     }
     if req.route == "tasks/:number/sessions" {
         let .Some(project) = req.query_value("project") else { return ouid.http_error(400, "Missing project") }
-        let .Some(number) = std.num.parse_u64(req.param("number")).ok() else { return ouid.http_error(400, "Task number must be a number") }
+        let number = try { std.num.parse_u64(req.param("number"))? } catch {
+            std.Overflow { .. } => return ouid.http_error(400, "Task number must be a number"),
+            std.Malformed { .. } => return ouid.http_error(400, "Task number must be a number"),
+        }
         let out: Vec<std.json.Value> = []
         for p in st.terminals.ptys.values_view() {
             if !p.record.is_runner() && p.record.project_path() == project && p.record.task_id() == .Some(number) {
@@ -185,7 +188,7 @@ pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
         let id: str = key[8..].clone()
         if st.terminals.lost.remove(id.clone()) is .Some(r) {
             if !st.stopping {
-                restart_terminal(mut st, r)
+                let _ = restart_terminal(mut st, r)
             }
         }
     } else if key.starts_with("unshrink:") {
@@ -261,7 +264,10 @@ priv fn random_hex(n: u64) -> str needs { ouid.Os } {
 /// The holder beside ouid's executable is signed as ouid, so its terminals share ouid's privacy
 /// grants; otherwise the one in the resources ouid was given, or found beside it.
 pub fn holder_binary(st: ouid.State) -> str needs { ouid.Os } {
-    let exe = std.os.args().get_cloned(0) ?? ""
+    let exe = match std.os.argv0_bytes() {
+        .Some(b) => std.text.from_utf8_lossy(b.view_of()),
+        .None => "",
+    }
     let dir = std.path.parent(exe) ?? "."
     let candidates: Vec<str> = [std.path.join(dir, "ouijit-holder")]
     if st.paths.resources.len() > 0 {
@@ -310,7 +316,10 @@ pub fn spawn(mut st: ouid.State, options: std.json.Value, sandbox: std.json.Valu
     let resume_token = random_hex(16)
     add_session_env(st, mut env, id, token)
     env.set("OSC7577_TOKEN", resume_token)
-    let cmd = command ?? (ouid.field_str(options, "command") ?? "")
+    let cmd: str = match command {
+        .Some(c) => c.clone(),
+        .None => ouid.field_str(options, "command") ?? "",
+    }
     let launch = launch_for(default_shell(), cmd, shell_integration_dir(), mut env)
     let cols = match ouid.field_u64(options, "cols") { .Some(n) if n > 0 => n, _ => 80 }
     let rows = match ouid.field_u64(options, "rows") { .Some(n) if n > 0 => n, _ => 24 }
@@ -335,7 +344,7 @@ pub fn spawn(mut st: ouid.State, options: std.json.Value, sandbox: std.json.Valu
     let record = Record {
         pty_id: id.clone(),
         options: without_keys(options, ["ptyId", "sandbox"]),
-        sandbox,
+        sandbox: sandbox.clone(),
         label,
         command: cmd,
         holder_socket: socket,
@@ -347,7 +356,7 @@ pub fn spawn(mut st: ouid.State, options: std.json.Value, sandbox: std.json.Valu
         created_at: std.time.format_rfc3339(std.sys.Clock.wall()),
     }
     save_record(st, record)
-    manage(mut st, record, attached, pid, preface)
+    manage(mut st, move record, move attached, pid, preface)
     let meta = std.json.object()
     meta.push("ptyId", ouid.text(id))
     meta.push("cwd", ouid.text(cwd))
@@ -389,6 +398,9 @@ priv fn manage(mut st: ouid.State, move record: Record, move attached: Attached,
     st.terminals.links.insert(link.clone(), id.clone())
     st.terminals.ending.remove(id.clone())
     st.terminals.lost.remove(id.clone())
+    if record.task_id() is .Some(n) {
+        ouid.follows.terminal_task(mut st, id, record.project_path(), n.to_i64())
+    }
     let p = Pty {
         record,
         fd: attached.fd,
@@ -495,6 +507,7 @@ priv fn save_screen_now(mut st: ouid.State, id: str) needs { ouid.Os } {
 
 /// Hands the holder's socket over to `closing`, where it is talked to until the holder ends.
 priv fn let_go(mut st: ouid.State, p: Pty) needs { ouid.Os } {
+    ouid.follows.terminal_gone(mut st, p.record.pty_id)
     st.terminals.links.remove(p.link.clone())
     st.terminals.closing.insert(p.link.clone(), Closing { fd: p.fd, inbox: std.bytes.Bytes.new() })
     st.cancel_timer("terminals", "screen:${p.record.pty_id}")
@@ -574,6 +587,7 @@ pub fn end_all(mut st: ouid.State) needs { ouid.Os } {
         let _ = write_all(p.fd, signal_frame(SIGKILL))
         let _ = write_all(p.fd, frame_bytes(RELEASE, []))
         st.terminals.links.remove(p.link.clone())
+        ouid.follows.terminal_gone(mut st, id)
         forget_terminal(st, id)
         st.push("pty:exit:$id", [ouid.number(137), ouid.object1("killed", ouid.flag(true))])
     }
@@ -723,7 +737,7 @@ priv fn reattach_all(mut st: ouid.State) -> Vec<Record> needs { ouid.Os } {
         st.tokens.register(r.token, r.pty_id, r.scope == "host")
         let id = r.pty_id.clone()
         let exited = a.welcome.exited
-        manage(mut st, r, a, NOT_OUR_CHILD, "")
+        manage(mut st, r.clone(), move a, NOT_OUR_CHILD, "")
         if !exited {
             if st.terminals.ptys.get_view(id.clone()) is .Some(p) {
                 // A full-screen program repaints on a size change, so its screen is whole again.

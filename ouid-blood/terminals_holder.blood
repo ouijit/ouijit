@@ -180,14 +180,22 @@ pub fn attach(socket: str) -> Attached needs { ouid.Os } fails { HolderError, st
     let inbox = std.bytes.Bytes.new()
     let deadline = std.sys.Clock.now() + HANDSHAKE_WAIT_NS
     let welcome: Option<Welcome> = .None
+    let tail: Option<Vec<u8>> = .None
+    let rest = std.bytes.Bytes.new()
     loop {
         let open = read_available(fd, mut inbox)
-        for f in take_frames(mut inbox) {
-            if f.kind == WELCOME {
+        let frames = take_frames(mut inbox)
+        for f in frames {
+            if tail.is_some() {
+                rest.push_bytes(frame_bytes(f.kind, f.payload))
+            } else if f.kind == WELCOME {
                 welcome = .Some(welcome_of(f.payload))
-            } else if f.kind == TAIL && welcome is .Some(w) {
-                return Attached { fd, welcome: w, tail: f.payload, rest: inbox.into_vec() }
+            } else if f.kind == TAIL && welcome.is_some() {
+                tail = .Some(f.payload.clone())
             }
+        }
+        if tail.is_some() {
+            break
         }
         if !open || std.sys.Clock.now() > deadline {
             ouid.close_fd(fd)
@@ -195,6 +203,10 @@ pub fn attach(socket: str) -> Attached needs { ouid.Os } fails { HolderError, st
         }
         std.time.sleep(std.time.millis(1))
     }
+    rest.push_bytes(inbox.view_of())
+    let .Some(w) = welcome else { fail HolderError { message: "no welcome" } }
+    let .Some(t) = tail else { fail HolderError { message: "no tail" } }
+    Attached { fd, welcome: w, tail: t, rest: rest.into_vec() }
 }
 
 /// Starts a holder detached from ouid, in a session of its own with nothing on its standard
@@ -220,14 +232,13 @@ pub fn spawn_holder(binary: str, socket: str, cols: u64, rows: u64, cwd: str, fi
     let pid = std.sys.SpawnPid { value: 0 }
     let started = try {
         std.sys.ProcSys.spawn_attrs(mut pid, binary, .Some(actions), .Some(attrs), argv, env)?
-        0
     } catch {
         std.os.Errno { code } => code,
     }
     std.sys.ProcSys.actions_destroy(mut actions)
     std.sys.ProcSys.attrs_destroy(mut attrs)
     if started != 0 {
-        fail HolderError { message: "could not start the terminal holder $binary: errno $started" }
+        fail HolderError { message: "could not start the terminal holder $binary: error $started" }
     }
     pid.value
 }
@@ -254,8 +265,8 @@ pub fn spawn_and_attach(binary: str, socket: str, cols: u64, rows: u64, cwd: str
                 }
             },
         }
-        if ouid.reap(pid) is .Exited { code, .. } {
-            fail HolderError { message: "terminal holder exited with $code" }
+        if ouid.reap(pid) is .Exited { code, signal } {
+            fail HolderError { message: "terminal holder exited with $code (signal $signal)" }
         }
         if std.sys.Clock.now() > deadline {
             fail HolderError { message: "the terminal holder did not start listening" }
@@ -293,3 +304,4 @@ test "frames are written and read back whole, however they arrive" {
     assert w.cols == 100
     assert !w.exited
 }
+
