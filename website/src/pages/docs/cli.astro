@@ -282,7 +282,8 @@ ouijit chat send pty_abc123 --interrupt "stop, the tests are already fixed"
 ouijit chat interrupt pty_abc123</code></pre>
   <p>
     A chat hears about the tasks, chats and automations it follows, and nothing else. Starting one, opening a chat on it or messaging
-    it follows it, until it is done or someone else does one of those, you included.
+    it follows it, until it is done or someone else does one of those, you included. A message to the chat that follows
+    the sender, or opened it, or to one of Chat's conversations, is a report back and follows nothing.
   </p>
   <pre class="glass-bevel"><code>ouijit chat follow 12 --project ~/code/app     # chats only
 ouijit chat follow pty_abc123                 # a chat with no task, by its id
