@@ -266,8 +266,12 @@ func Stopping() bool {
 // how is Shutdown. A Restart waits for chat turns to end first, and does not
 // go if that wait is cancelled.
 func StopFor(how How, reason string) {
+	drained := func() bool { return true }
+	if how == Restart {
+		drained = beginDrain()
+	}
 	go func() {
-		if how == Restart && !Drain() {
+		if !drained() {
 			return
 		}
 		if beginStop(reason) {

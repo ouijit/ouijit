@@ -337,6 +337,7 @@ func killAll() {
 	host.listeners = nil
 	for id, s := range host.sessions {
 		s.flushL()
+		s.abandoned = true
 		for p := range s.processes {
 			p.Kill(syscall.SIGTERM)
 		}

@@ -68,10 +68,12 @@ type session struct {
 	processes       map[*agent.Process]bool
 	starting        *latch
 	stopping        *latch
-	instructions    string
-	launchMode      string
-	launchModel     string
-	background      bool
+	// abandoned: killAll ended it for good, and what its agent reports as it goes is not heard.
+	abandoned    bool
+	instructions string
+	launchMode   string
+	launchModel  string
+	background   bool
 }
 
 func uuid() string {
@@ -119,6 +121,9 @@ func (s *session) nodeIndex(id string) int {
 
 // emitL applies an event, numbers it, keeps it for clients catching up, and broadcasts it.
 func (s *session) emitL(event map[string]any) {
+	if s.abandoned {
+		return
+	}
 	appended := false
 	if event["type"] == "node" {
 		n := event["node"].(agent.Node)
@@ -140,6 +145,9 @@ func (s *session) emitL(event map[string]any) {
 
 func (s *session) nodeL(n agent.Node) { s.emitL(map[string]any{"type": "node", "node": n}) }
 func (s *session) patchL(p agent.Patch) {
+	if s.abandoned {
+		return
+	}
 	s.noteEndingL(p)
 	s.emitL(map[string]any{"type": "session", "patch": p})
 }

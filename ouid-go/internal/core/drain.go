@@ -30,7 +30,10 @@ func Draining() bool {
 
 // Drain returns true at the first moment no chat has a turn running, or false
 // if CancelDrain comes first. Callers at once share one wait.
-func Drain() bool {
+func Drain() bool { return beginDrain()() }
+
+// beginDrain holds queued messages before it returns; the wait is what it returns.
+func beginDrain() func() bool {
 	drainMu.Lock()
 	if waiting == nil {
 		waiting = make(chan bool, 1)
@@ -41,9 +44,11 @@ func Drain() bool {
 	}
 	done := waiting
 	drainMu.Unlock()
-	result := <-done
-	done <- result
-	return result
+	return func() bool {
+		result := <-done
+		done <- result
+		return result
+	}
 }
 
 func watchDrain(done chan bool) {

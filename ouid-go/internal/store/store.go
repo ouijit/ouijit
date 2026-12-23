@@ -13,22 +13,23 @@ import (
 )
 
 var (
-	db   *sql.DB
-	once sync.Mutex
+	db     *sql.DB
+	closed bool
+	once   sync.Mutex
 )
 
 // Open opens the database at path, migrating it to this build's schema.
 func Open(path string) (*sql.DB, error) {
 	once.Lock()
 	defer once.Unlock()
-	if db != nil {
+	if db != nil && !closed {
 		return db, nil
 	}
 	conn, err := connect(path)
 	if err != nil {
 		return nil, err
 	}
-	db = conn
+	db, closed = conn, false
 	return db, nil
 }
 
@@ -55,12 +56,14 @@ func DB() *sql.DB {
 	return db
 }
 
+// Close keeps the closed handle, so what still writes while ouid stops gets an
+// error back rather than a nil database.
 func Close() {
 	once.Lock()
 	defer once.Unlock()
-	if db != nil {
+	if db != nil && !closed {
 		db.Close()
-		db = nil
+		closed = true
 	}
 }
 
