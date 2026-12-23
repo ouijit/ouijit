@@ -714,9 +714,11 @@ describe('another machine', () => {
       'no message went there',
     );
 
+    fs.writeFileSync(sshDown, 'standin\n');
     await stopRemote(remoteHome);
     await until(look, () => part('standin')?.state === 'unreachable', 'never went unreachable');
     expect(part('standin')!.tasks.map((t) => t.key)).toContain(key);
+    fs.rmSync(sshDown);
     await until(machine('standin'), (m) => m?.status === 'connected', 'never came back');
     await until(look, () => part('standin')?.state === 'live', 'never came back live');
     await local.call('orchestration:unwatch', 'overview-test');

@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { addProject, startOuid, until, type Ouid } from '../harness/ouid';
+import { addProject, startOuid, until, type Ouid, GIT_IDENTITY } from '../harness/ouid';
 
 interface Started {
   task: { taskNumber: number; branch: string };
@@ -40,7 +40,7 @@ async function gitWorld(): Promise<{ ouid: Ouid; project: string; git: (dir: str
     const result = spawnSync('git', args, {
       cwd: dir,
       encoding: 'utf8',
-      env: { ...process.env, HOME: ouid.world.home },
+      env: { ...process.env, ...GIT_IDENTITY, HOME: ouid.world.home },
     });
     if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr}`);
     return result.stdout.trim();
