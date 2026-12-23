@@ -1,9 +1,9 @@
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { CHAT_AGENT_IDS, type ChatAgentId } from '../agents/model';
 import { getAllProjects, getAutomationRepo, getChatRepo, getGlobalSetting } from '../db';
 import type { AutomationDeliveryRow, AutomationRunRow } from '../db/repos/automationRepo';
+import { getLogger } from '../logger';
 import { trashItem } from '../platform';
 import {
   defaultSandboxSettingKey,
@@ -53,6 +53,8 @@ import type {
   SkippedView,
   TriggerView,
 } from './types';
+
+const log = getLogger().scope('automations');
 
 export class AutomationError extends Error {
   constructor(
@@ -271,7 +273,9 @@ export async function deleteAutomation(id: string): Promise<{ deleted: string }>
   const chats = getChatRepo();
   for (const run of repo.runs(id, Number.MAX_SAFE_INTEGER, true)) if (run.session_id) chats.delete(run.session_id);
   repo.delete(id);
-  await trashItem(automationDir(id)).catch(() => fs.rmSync(automationDir(id), { recursive: true, force: true }));
+  await trashItem(automationDir(id)).catch((error) =>
+    log.warn('automation folder was not trashed', { id, error: String(error) }),
+  );
   announce();
   return { deleted: id };
 }
