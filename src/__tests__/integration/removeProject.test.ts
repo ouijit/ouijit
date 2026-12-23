@@ -4,23 +4,24 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { ipcMain, type BrowserWindow } from 'electron';
+import { registerChatHandlers } from '../../ipc/handlers/chat';
+import { registerPtyHandlers } from '../../ipc/handlers/pty';
 import { registerProjectHandlers } from '../../ipc/handlers/project';
 import { getActiveSessions, killPty, spawnPty } from '../../ptyManager';
 import { chatHost } from '../../chat/host';
+import { taskKey } from '../../chat/preferences';
 import { setDefaultProjectsDir } from '../../projectsFolder';
 import { setWorktreesRoot } from '../../paths';
 import { getShellIntegrationDir, installShellIntegration } from '../../shellIntegration';
 import { getProjectList } from '../../projectList';
 import { startTask } from '../../worktree';
 import { _resetCacheForTesting, addProject, createTask, getChatRepo } from '../../db';
-import { loadCassette, loadCassettes, replayingSpawn } from './chat/cassette';
+import { loadCassettes, replayingSpawn } from './chat/cassette';
 
 const CASSETTE = 'home-chat-claude';
 const window = { isDestroyed: () => false, webContents: { send: () => {} } } as unknown as BrowserWindow;
-const originalPath = process.env.PATH;
 let tmpDir: string;
 let projectsDir: string;
-let home: string;
 
 function ipc(channel: string, ...args: unknown[]): Promise<unknown> {
   const call = vi.mocked(ipcMain.handle).mock.calls.find(([name]) => name === channel);
@@ -49,7 +50,7 @@ async function spawned(projectPath: string, name: string, runnerOf?: string): Pr
       cwd: projectPath,
       projectPath,
       label: name,
-      env: { HOME: home, ZDOTDIR: home },
+      env: { ZDOTDIR: os.homedir() },
       command: `sh -c 'echo $$ > ${pidFile}; exec sleep 600'`,
       ...(runnerOf && { isRunner: true, parentPtyId: runnerOf }),
     },
@@ -106,59 +107,59 @@ beforeEach(async () => {
   vi.mocked(ipcMain.handle).mockClear();
   tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-remove-project-')));
   projectsDir = path.join(tmpDir, 'projects');
-  const bin = path.join(tmpDir, 'bin');
-  home = path.join(tmpDir, 'home');
-  for (const dir of [projectsDir, bin, home]) fs.mkdirSync(dir);
-  // Without one, zsh opens its first-run setup instead of running the command.
-  fs.writeFileSync(path.join(home, '.zshrc'), '');
-  installShellIntegration(getShellIntegrationDir());
+  fs.mkdirSync(projectsDir);
   setWorktreesRoot(path.join(tmpDir, 'worktrees'));
   await setDefaultProjectsDir(projectsDir);
-  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho "${loadCassette(CASSETTE).version}"\n`, { mode: 0o755 });
-  process.env.PATH = `${bin}:${originalPath}`;
-  vi.stubEnv('CLAUDE_CONFIG_DIR', path.join(tmpDir, 'claude'));
+  // Without one, zsh opens its first-run setup instead of running the command.
+  fs.writeFileSync(path.join(os.homedir(), '.zshrc'), '');
+  installShellIntegration(getShellIntegrationDir());
   chatHost._setOptionsForTesting({ spawnProcess: replayingSpawn(loadCassettes(CASSETTE)) });
   registerProjectHandlers(window);
+  registerPtyHandlers(window);
+  registerChatHandlers(window);
 });
 
 afterEach(async () => {
   for (const session of getActiveSessions()) killPty(session.ptyId);
   await chatHost.stopAll();
-  vi.unstubAllEnvs();
-  process.env.PATH = originalPath;
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
 describe('a project taken out of Ouijit', () => {
-  test('ends its terminals, scripts and chats and deletes its transcripts, leaving its work on disk and other projects alone', async () => {
+  test('ends all it runs and deletes its transcripts, removed or forgotten, leaving its work on disk and other projects alone', async () => {
     const alpha = await busyProject('alpha');
     const beta = await busyProject('beta');
+    const [follower] = beta.chatIds;
+    getChatRepo().follow(taskKey(alpha.repo, 1), follower);
+    getChatRepo().follow(taskKey(beta.repo, 1), follower);
+    chatHost.openedBy(taskKey(alpha.repo, 1), follower);
 
     expect(await ipc('remove-project', alpha.repo)).toEqual({ success: true });
 
     await expectGone(alpha);
+    // T-1 was still starting: what its start opens next is refused.
+    const opening = { cwd: alpha.worktree, projectPath: alpha.repo, taskId: 1 };
+    await expect(ipc('pty:spawn', opening)).rejects.toThrow('Task 1 no longer exists');
+    await expect(ipc('chat:start', { ...opening, agent: 'claude' })).rejects.toThrow('Task 1 no longer exists');
     expect((await getProjectList()).map((p) => p.path)).toEqual([beta.repo]);
     expect(sessionsOf(beta.repo)).toHaveLength(2);
     expect(beta.pids.map(running)).toEqual([true, true]);
     expect(chatsOf(beta.repo).map((info) => info.id)).toEqual(['pty-beta-task']);
     expect(beta.chatIds.map((id) => !!getChatRepo().get(id))).toEqual([true, true]);
+    expect(getChatRepo().following(follower)).toEqual([taskKey(beta.repo, 1)]);
 
-    // Added back, its task numbers start over; the old T-1's chat is not the new T-1's.
+    // Added back, its task numbers start over; nothing of the old T-1 is the new T-1's.
     await addProject(alpha.repo);
     expect(chatHost.cardChats(alpha.repo)).toEqual([]);
     expect(chatHost.latestForTask(alpha.repo, 1)).toBeNull();
-  }, 40_000);
+    expect(chatHost.openerOf('pty-new', alpha.repo, 1)).toBeNull();
 
-  test('goes the same way when a projects folder change forgets it', async () => {
-    const alpha = await busyProject('alpha');
-    const newFolder = path.join(tmpDir, 'elsewhere');
-
-    expect(await ipc('projects:apply-folder-change', newFolder, 'forget')).toEqual({
+    const elsewhere = path.join(tmpDir, 'elsewhere');
+    expect(await ipc('projects:apply-folder-change', elsewhere, 'forget')).toEqual({
       committed: true,
       moved: [],
       failed: [],
     });
-
-    await expectGone(alpha);
+    await expectGone(beta);
   }, 40_000);
 });

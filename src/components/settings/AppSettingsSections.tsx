@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '../../stores/appStore';
 import { useProjectStore } from '../../stores/projectStore';
+import { count } from '../../analysis/advice';
 import { closeProjectTerminals } from '../terminal/terminalActions';
 import { setTerminalFontFamily, setTerminalFontSize } from '../terminal/terminalReact';
 import { setReadyAudioDisabled } from '../../utils/notifications';
@@ -110,15 +111,16 @@ export function AppGeneralSettings() {
 
     const outcome = await window.api.applyProjectsFolderChange(dialog.newFolder, result.action);
     for (const failure of outcome.failed) {
-      addToast(`Could not move ${failure.path}: ${failure.error}`, 'error');
+      addToast(`Could not ${result.action} ${failure.path}: ${failure.error}`, 'error');
     }
     if (outcome.moved.length > 0) {
       addToast(`Moved ${outcome.moved.length} ${outcome.moved.length === 1 ? 'project' : 'projects'}`, 'success');
     }
     if (result.action === 'forget') {
-      const kept = new Set(outcome.failed.map((failure) => failure.path));
-      for (const { path } of dialog.projects) if (!kept.has(path)) closeProjectTerminals(path);
-      addToast(`Forgot ${dialog.projects.length} ${dialog.projects.length === 1 ? 'project' : 'projects'}`, 'info');
+      const failed = new Set(outcome.failed.map((failure) => failure.path));
+      const forgotten = dialog.projects.filter((project) => !failed.has(project.path));
+      for (const project of forgotten) closeProjectTerminals(project.path);
+      if (forgotten.length > 0) addToast(`Forgot ${count(forgotten.length, 'project')}`, 'info');
     }
     if (outcome.committed) {
       setProjectsFolder(dialog.newFolder);

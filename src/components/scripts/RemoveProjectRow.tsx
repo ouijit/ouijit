@@ -1,41 +1,35 @@
 import { useState } from 'react';
-import { useShallow } from 'zustand/react/shallow';
+import { count } from '../../analysis/advice';
 import { useAppStore } from '../../stores/appStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useTerminalStore, type TerminalDisplayState } from '../../stores/terminalStore';
 import { closeProjectTerminals } from '../terminal/terminalActions';
 import { CARD, ROW_ACTION } from './sandboxStyles';
 
-/** "its open terminal", "its 2 open terminals, 1 chat and 1 running script", or null with nothing open. */
-function openSessions(displays: TerminalDisplayState[]): string | null {
+/** "its open terminal", or "its 2 open terminals, 1 chat and 1 running script". Empty with nothing open. */
+function whatEnds(displays: TerminalDisplayState[]): string {
   const chats = displays.filter((d) => d.surface === 'chat').length;
+  const terminals = displays.length - chats;
   const scripts = displays.flatMap((d) => d.panels).filter((p) => p.kind === 'runner' && p.status === 'running').length;
-  const counts: [number, string][] = [
-    [displays.length - chats, 'terminal'],
-    [chats, 'chat'],
-    [scripts, 'running script'],
+  const parts = [
+    ...(terminals > 0 ? [count(terminals, 'open terminal')] : []),
+    ...(chats > 0 ? [count(chats, terminals > 0 ? 'chat' : 'open chat')] : []),
+    ...(scripts > 0 ? [count(scripts, 'running script')] : []),
   ];
-  const parts = counts
-    .filter(([n]) => n > 0)
-    .map(([n, noun], i) => {
-      const what = `${i === 0 && noun !== 'running script' ? 'open ' : ''}${noun}${n === 1 ? '' : 's'}`;
-      return i === 0 && n === 1 ? what : `${n} ${what}`;
-    });
-  if (parts.length === 0) return null;
-  const last = parts.pop()!;
-  return `its ${parts.length > 0 ? `${parts.join(', ')} and ${last}` : last}`;
+  const list = parts.join(', ').replace(/, ([^,]*)$/, ' and $1');
+  return list && `its ${list.replace(/^1 /, '')}`;
 }
 
 export function RemoveProjectRow({ projectPath }: { projectPath: string }) {
   const [confirming, setConfirming] = useState(false);
-  const displays = useTerminalStore(
-    useShallow((s) => (s.terminalsByProject[projectPath] ?? []).flatMap((id) => s.displayStates[id] ?? [])),
+  const ending = useTerminalStore((s) =>
+    confirming ? whatEnds((s.terminalsByProject[projectPath] ?? []).flatMap((id) => s.displayStates[id] ?? [])) : '',
   );
-  const ending = confirming ? openSessions(displays) : null;
 
   const remove = async () => {
-    const result = await window.api.removeProject(projectPath);
-    if (!result.success) {
+    try {
+      await window.api.removeProject(projectPath);
+    } catch {
       useProjectStore.getState().addToast('Could not remove the project', 'error');
       return;
     }

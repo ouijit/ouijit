@@ -6,6 +6,7 @@ import { AppGeneralSettings } from '../../components/settings/AppSettingsSection
 import { RemoveProjectRow } from '../../components/scripts/RemoveProjectRow';
 import type { TerminalPanel } from '../../components/terminal/panelTypes';
 import { useAppStore } from '../../stores/appStore';
+import { useProjectStore } from '../../stores/projectStore';
 import { useTerminalStore, type TerminalDisplayState } from '../../stores/terminalStore';
 
 const ALPHA = { path: '/code/alpha', name: 'Alpha' };
@@ -18,6 +19,7 @@ function open(projectPath: string, ptyId: string, display: Partial<TerminalDispl
   act(() => useTerminalStore.getState().addTerminal(projectPath, ptyId, { label: ptyId, ...display }));
 }
 
+const toasts = () => useProjectStore.getState().toasts.map((toast) => toast.message);
 const sidebar = () => screen.getByLabelText('Sidebar').textContent;
 
 beforeEach(() => {
@@ -57,6 +59,11 @@ describe('removing a project from its settings', () => {
     expect(sidebar()).toContain('alpha chat');
 
     ask();
+    vi.mocked(window.api.removeProject).mockRejectedValueOnce(new Error('database is locked'));
+    fireEvent.click(screen.getByText('Remove'));
+    await waitFor(() => expect(toasts()).toEqual(['Could not remove the project']));
+    expect(sidebar()).toContain('alpha chat');
+
     fireEvent.click(screen.getByText('Remove'));
     await waitFor(() => expect(sidebar()).not.toMatch(/alpha/i));
     expect(window.api.removeProject).toHaveBeenCalledWith(ALPHA.path);
@@ -95,6 +102,9 @@ describe('forgetting projects when the projects folder changes', () => {
 
     await waitFor(() => expect(sidebar()).not.toMatch(/alpha/i));
     expect(window.api.applyProjectsFolderChange).toHaveBeenCalledWith('/new', 'forget');
+    expect(toasts()).toEqual(
+      expect.arrayContaining([`Could not forget ${BETA.path}: database is locked`, 'Forgot 1 project']),
+    );
     expect(sidebar()).toContain('beta shell');
   });
 });

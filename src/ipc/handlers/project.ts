@@ -2,7 +2,7 @@ import os from 'os';
 import { shell, BrowserWindow, dialog } from 'electron';
 import { typedHandle, typedPush } from '../helpers';
 import { getProjectList } from '../../projectList';
-import { removeProject, reorderProjects, setProjectIconColor } from '../../db';
+import { getChatRepo, removeProject, reorderProjects, setProjectIconColor } from '../../db';
 import { clearProjectIcon, setProjectIcon } from '../../projectIcons';
 import { invalidateAnalysis } from '../../analysis/service';
 import { initGitRepo } from '../../projectCreator';
@@ -11,8 +11,9 @@ import { addExistingProject, createAndRegisterProject } from '../../services/pro
 import { cancelClone, listCloneJobs, retryClone, setCloneListeners, startClone } from '../../services/cloneRegistry';
 import { seedOnboardingTaskIfFirstProject } from '../../onboarding';
 import { openFileInEditor } from '../../editorLauncher';
-import { getActiveSessions, killPty } from '../../ptyManager';
-import { chatHost } from '../../chat/host';
+import { getActiveSessions } from '../../ptyManager';
+import { endProjectSessions } from '../../sessions';
+import { announce } from '../../chat/homeChat';
 import { getLogger } from '../../logger';
 
 const ipcLog = getLogger().scope('ipc');
@@ -37,24 +38,15 @@ async function revealPath(targetPath: string): Promise<{ success: boolean; error
   return { success: true };
 }
 
-async function endProjectSessions(projectPath: string): Promise<void> {
-  for (const session of getActiveSessions()) {
-    if (session.projectPath === projectPath) killPty(session.ptyId);
-  }
-  await Promise.all(
-    chatHost
-      .list()
-      .filter((info) => info.projectPath === projectPath)
-      .map((info) => chatHost.stop(info.id)),
-  );
-}
-
 async function removeProjectWithCleanup(folderPath: string): Promise<void> {
-  // First: a chat writes its transcript as it stops, which would outlive the project's records.
-  await endProjectSessions(folderPath);
   invalidateAnalysis(folderPath);
   await clearProjectIcon(folderPath);
+  // In this order: nothing opens on a task whose record is gone, so none escapes
+  // the sweep, and a chat writes its transcript as it stops.
   await removeProject(folderPath);
+  await endProjectSessions(folderPath);
+  getChatRepo().deleteForProject(folderPath);
+  void announce();
 }
 
 export function registerProjectHandlers(mainWindow: BrowserWindow): void {

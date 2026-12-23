@@ -790,11 +790,8 @@ export async function setProjectIconColor(projectPath: string, color: string | n
 }
 
 export async function removeProject(folderPath: string): Promise<{ success: boolean }> {
-  const { projectRepo: pr, chatRepo: cr } = repos();
-  getDatabase().transaction(() => {
-    cr.deleteForProject(folderPath);
-    pr.remove(folderPath);
-  })();
+  const { projectRepo: pr } = repos();
+  pr.remove(folderPath);
   return { success: true };
 }
 

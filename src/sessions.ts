@@ -1,5 +1,6 @@
-import { getActiveSessions, getPtySpawnContext, getPtyTaskContext, isPtyActive } from './ptyManager';
+import { getActiveSessions, getPtySpawnContext, getPtyTaskContext, isPtyActive, killPty } from './ptyManager';
 import type { ActiveSession } from './types';
+import { getTaskByNumber } from './db';
 import { getHookStatus } from './hookStatus';
 import { chatHost } from './chat/host';
 import { stillWorking } from './chat/model';
@@ -74,4 +75,18 @@ export function listSessions(): SessionListing[] {
       ...(info.background?.length && { background: info.background.length }),
     }));
   return [...ptys, ...chats];
+}
+
+/** Throws where a session would open on a task deleted since, as one still starting when its project is removed. */
+export async function requireTask(projectPath: string | undefined, taskId: number | null | undefined): Promise<void> {
+  if (taskId == null || !projectPath) return;
+  if (!(await getTaskByNumber(projectPath, taskId))) throw new Error(`Task ${taskId} no longer exists`);
+}
+
+/** Resolves once its chats have stopped and written their transcripts. */
+export async function endProjectSessions(projectPath: string): Promise<void> {
+  for (const session of getActiveSessions()) {
+    if (session.projectPath === projectPath) killPty(session.ptyId);
+  }
+  await chatHost.endProject(projectPath);
 }
