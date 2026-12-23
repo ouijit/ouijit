@@ -1,100 +1,257 @@
-namespace ouid
+namespace ouid.window
 
-// Round trips to the window (`src/cliPanels.ts`): an op pushed as `cli:<kind>-op` with a
-// `requestId`, settled by the client's `cli-<kind>s:respond`. The asker names an owner and a
-// timer key; once the op is settled or has timed out, that timer fires and `window_take` gives
-// the response.
+// What the window and agents ask of ouid beyond hooks and settings: asks, panels, tags, a
+// terminal's screen, project images and themes.
 
-/// How long the window has to answer: `TERMINAL_READY_WAIT_MS` plus two seconds.
-priv const WINDOW_TIMEOUT_MS: u64 = 5000
-
-pub struct WindowOp {
-    pub id: u64,
-    pub owner: str,
-    pub key: str,
-    pub response: std.json.Value,
-    pub settled: bool,
+pub struct State {
+    pub next_request: u64,
+    pub pending: Map<u64, Pending>,
+    pub answers: Map<str, std.json.Value>,
+    pub asks: Map<str, Ask>,
+    pub next_wait: u64,
+    pub next_square: u64,
+    pub squares: Map<u64, Square>,
+    pub plans: Map<str, PlanWatch>,
+    pub clones: Map<str, Clone>,
 }
 
-pub struct Window {
-    pub next: u64,
-    pub ops: Vec<WindowOp>,
-}
-
-pub fn Window.new() -> Window {
-    Window { next: 1, ops: [] }
-}
-
-/// Pushes `op` to the window and answers its request id.
-pub fn State.window_request(mut st: State, kind: str, op: std.json.Value, owner: str, key: str) -> u64 needs { Os } {
-    let id = st.window.next
-    st.window.next += 1
-    let clients = false
-    st.conns.for_each { _fd, c =>
-        if c.kind == .Wire { clients = true }
+pub fn State.new() -> State {
+    State {
+        next_request: 1,
+        pending: Map.new(),
+        answers: Map.new(),
+        asks: Map.new(),
+        next_wait: 1,
+        next_square: 1,
+        squares: Map.new(),
+        plans: Map.new(),
+        clones: Map.new(),
     }
-    if !clients {
-        let none = std.json.object()
-        none.push("ok", flag(false))
-        none.push("error", text("Ouijit window is not available"))
-        st.window.ops.push(WindowOp { id, owner: owner.clone(), key: key.clone(), response: none.finish(), settled: true })
-        st.after(0, owner, key)
-        return id
+}
+
+pub fn invoke(st: ouid.State) -> Vec<str> {
+    [
+        "cli-panels:respond",
+        "cli-tags:respond",
+        "cli-terminals:respond",
+        "cli-asks:respond",
+        "cli-asks:ended",
+        "decisions:list",
+        "decisions:decide",
+        "project:set-icon",
+        "project:clear-icon",
+        "project-icon:squared",
+        "settings:set-project-icon-color",
+        "diff-notes:list",
+        "diff-notes:save",
+        "diff-notes:discard",
+        "diff-notes:clear",
+        "plan:read",
+        "plan:read-image",
+        "plan:watch",
+        "plan:unwatch",
+        "plan:check-files-exist",
+        "plan:list-files",
+        "clone:start",
+        "clone:list",
+        "clone:cancel",
+        "clone:retry",
+    ]
+}
+
+pub fn sends(st: ouid.State) -> Vec<str> {
+    []
+}
+
+pub fn routes(st: ouid.State) -> Vec<ouid.Route> {
+    [
+        ouid.route("POST", "terminals", "window"),
+        ouid.route("DELETE", "terminals/:ptyId", "window"),
+        ouid.route("GET", "terminals/:ptyId/screen", "window"),
+        ouid.route("POST", "terminals/:ptyId/paste", "window"),
+        ouid.route("POST", "terminals/:ptyId/diff", "window"),
+        ouid.route("DELETE", "terminals/:ptyId/diff", "window"),
+        ouid.route("POST", "ask/run", "window"),
+        ouid.route("GET", "ask/:id", "window"),
+        ouid.route("GET", "tags", "window"),
+        ouid.route("GET", "terminals/:ptyId/tags", "window"),
+        ouid.route("POST", "terminals/:ptyId/tags", "window"),
+        ouid.route("DELETE", "terminals/:ptyId/tags/:tag", "window"),
+        ouid.route("DELETE", "terminals/:ptyId/tags", "window"),
+        ouid.route("PUT", "projects/icon", "window"),
+        ouid.route("DELETE", "projects/icon", "window"),
+        ouid.route("GET", "themes", "window"),
+        ouid.route("PUT", "themes/preference", "window"),
+        ouid.route("PUT", "themes/custom/:id", "window"),
+        ouid.route("DELETE", "themes/custom/:id", "window"),
+        ouid.route("GET", "panels/:ptyId", "window"),
+        ouid.route("POST", "panels/:ptyId/focus", "window"),
+        ouid.route("POST", "panels/:ptyId/hide", "window"),
+        ouid.route("POST", "panels/:ptyId/close", "window"),
+        ouid.route("GET", "panels/:ptyId/:id/screen", "window"),
+        ouid.route("POST", "panels/:ptyId/:kind", "window"),
+        ouid.route("GET", "diff-notes", "window"),
+        ouid.route("GET", "tasks/:number/diff-notes", "window"),
+    ]
+}
+
+pub fn start(mut st: ouid.State) needs { ouid.Os } {}
+
+pub fn stop(mut st: ouid.State, how: str) needs { ouid.Os } {
+    let cloning: Vec<str> = []
+    for k in st.window.clones.keys_view() {
+        cloning.push(k.clone())
     }
-    st.window.ops.push(WindowOp { id, owner: owner.clone(), key: key.clone(), response: std.json.Value.Null, settled: false })
+    for project in cloning {
+        cancel_clone(mut st, project)
+    }
+}
+
+pub fn holds_restart(st: ouid.State) -> bool {
+    false
+}
+
+pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    if channel.starts_with("cli-") && channel.ends_with("s:respond") {
+        answered(mut st, ouid.arg(args, 0).as_u64() ?? 0, ouid.arg(args, 1))
+        return done()
+    }
+    if channel == "cli-asks:ended" {
+        ended(mut st, ouid.arg_str(args, 0) ?? "", ouid.arg(args, 1))
+        return done()
+    }
+    if channel == "decisions:list" {
+        return .Done { value: decisions(st) }
+    }
+    if channel == "decisions:decide" {
+        return decide(mut st, ouid.arg_str(args, 0) ?? "", ouid.arg(args, 1), .Some(c.clone()))
+    }
+    if channel == "project:set-icon" {
+        let .Some(image) = ouid.bytes_of(ouid.arg(args, 1)) else { return .Done { value: not_an_image() } }
+        return set_icon(mut st, ouid.arg_str(args, 0) ?? "", image, move .Wire(c.clone()))
+    }
+    if channel == "project:clear-icon" {
+        return .Done { value: clear_icon(mut st, ouid.arg_str(args, 0) ?? "") }
+    }
+    if channel == "project-icon:squared" {
+        squared(mut st, ouid.arg(args, 0).as_u64() ?? 0, ouid.arg(args, 1))
+        return done()
+    }
+    if channel == "settings:set-project-icon-color" {
+        let color = ouid.arg_str(args, 1)
+        let _ = ouid.db.projects.set_icon_color(st.db, ouid.arg_str(args, 0) ?? "", color) ?? ()
+        return done()
+    }
+    if channel.starts_with("clone:") {
+        return .Done { value: clone_call(mut st, channel, args) }
+    }
+    if channel.starts_with("plan:") {
+        return .Done { value: plan_call(mut st, channel, args) }
+    }
+    if channel.starts_with("diff-notes:") {
+        return .Done { value: notes_call(st, channel, args) }
+    }
+    .Failed { message: "No handler for $channel" }
+}
+
+pub fn send(mut st: ouid.State, channel: str, args: std.json.Value) needs { ouid.Os } {}
+
+pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { ouid.Os } {
+    let who = caller(st, req)
+    if refused(st, req, who, rule_of(req.method, req.route)) is .Some(no) {
+        return no
+    }
+    let section = req.route.split("/")[0].clone()
+    let reply = if section == "themes" {
+        themes_route(mut st, req, who)
+    } else if section == "projects" {
+        icon_route(mut st, req)
+    } else if req.route.ends_with("diff-notes") {
+        notes_route(st, req, who)
+    } else if section == "ask" {
+        ask_route(mut st, req, who)
+    } else if section == "panels" {
+        panel_route(mut st, req, who)
+    } else if req.route == "tags" || req.route.contains("/tags") {
+        tag_route(mut st, req)
+    } else {
+        terminal_route(mut st, req, who)
+    }
+    if req.method != "GET" && reply is .Respond { status, .. } && status == 200 {
+        changed(mut st, req, section)
+    }
+    reply
+}
+
+/// The pushes `src/api/router.ts` sends after a route that changed something, for the window to
+/// re-read.
+priv fn changed(mut st: ouid.State, req: ouid.Request, section: str) needs { ouid.Os } {
     let o = std.json.object()
-    o.push("requestId", number(id))
-    if op is std.json.Value.Object { keys, values } {
-        for i in 0..keys.len() {
-            o.push(keys.get(i), values.get(i))
-        }
-    }
-    st.push("cli:$kind-op", [o.finish()])
-    st.after(WINDOW_TIMEOUT_MS, owner, key)
-    id
-}
-
-/// The window's answer to request `id`; a late or repeated one is dropped.
-pub fn State.window_settle(mut st: State, id: u64, response: std.json.Value) needs { Os } {
-    let owner: str = ""
-    let key: str = ""
-    for op in mut st.window.ops {
-        if op.id == id && !op.settled {
-            op.settled = true
-            op.response = response.clone()
-            owner = op.owner.clone()
-            key = op.key.clone()
-        }
-    }
-    if owner.len() > 0 {
-        st.cancel_timer(owner, key)
-        st.after(0, owner, key)
+    o.push("project", ouid.text(req.query_value("project") ?? ""))
+    o.push("action", ouid.text("${req.method} ${req.path}"))
+    o.push("resource", ouid.text(section))
+    o.push("ts", ouid.number(now_ms()))
+    st.push("cli-change", [o.finish()])
+    if section == "themes" {
+        st.push("cli:theme-changed", [])
     }
 }
 
-/// The response to request `id`, or why there is none.
-pub fn State.window_take(mut st: State, id: u64) -> std.json.Value {
-    let found = std.json.Value.Null
-    let settled = false
-    for op in st.window.ops {
-        if op.id == id {
-            found = op.response.clone()
-            settled = op.settled
-        }
+priv fn rule_of(method: str, route: str) -> Rule {
+    if route == "ask/run" || route == "ask/:id" || route == "diff-notes" {
+        return .Read
     }
-    st.window.ops.retain { op => op.id != id }
-    if settled {
-        return found
+    if route.starts_with("panels/") || route == "terminals/:ptyId/screen" || route.ends_with("/diff") || route.contains("/tags") {
+        return .OwnTerminal
     }
-    let o = std.json.object()
-    o.push("ok", flag(false))
-    o.push("error", text("Ouijit window did not respond — try again in a moment"))
-    o.finish()
+    .HostOnly
 }
 
-/// `cli-<kind>s:respond(requestId, response)`, for whichever slice registers the channel.
-pub fn window_respond(mut st: State, args: std.json.Value) -> Reply needs { Os } {
-    let id = arg(args, 0).as_u64() ?? 0
-    st.window_settle(id, arg(args, 1))
+pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
+    if key.starts_with("request:") {
+        timed_out(mut st, std.num.parse_u64(key[8..].clone()) ?? 0)
+    } else if key.starts_with("askwait:") {
+        ask_wait_over(mut st, key[8..].clone())
+    } else if key.starts_with("clonekill:") {
+        clone_kill(mut st, key[10..].clone())
+    } else if key == "plans" {
+        poll_plans(mut st)
+    } else if key.starts_with("square:") {
+        square_timed_out(mut st, std.num.parse_u64(key[7..].clone()) ?? 0)
+    }
+}
+
+pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    if key.starts_with("clone:") {
+        clone_child(mut st, key[6..].clone(), event)
+    }
+}
+
+priv fn done() -> ouid.Reply {
     .Done { value: std.json.Value.Null }
+}
+
+/// The routes' answers are `{data: value}`, or `{error}` with a status.
+pub fn ok(value: std.json.Value) -> ouid.HttpReply {
+    ouid.data(value)
+}
+
+pub fn now_ms() -> u64 needs { ouid.Os } {
+    let ns = std.sys.Clock.wall().ns
+    if ns < 0 { 0 } else { ns.to_u64() / 1000000 }
+}
+
+/// A path segment as `decodeURIComponent` reads it.
+pub fn decoded(segment: str) -> str {
+    let out: str = ""
+    std.enc.push_percent_decode_lossy(mut out, segment)
+    out
+}
+
+pub fn lower(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        out.push_byte(std.text.ascii_lower(s.byte(i)))
+    }
+    out.to_str() ?? s.clone()
 }

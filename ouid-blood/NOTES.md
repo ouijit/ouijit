@@ -23,6 +23,11 @@ Language or library gaps that block tests, each with its workaround or the wall.
 | `std.sys.Signals` makes the watched signals `SIG_IGN` on Darwin, and a child inherits that | Children ignoring SIGTERM/SIGINT/SIGHUP | `spawn` resets them with `posix_spawnattr_setsigdefault` |
 | Closures are second-class: no table of handler functions | A dispatch registry | Slices are filed by owner name; `dispatch.blood` has one line per slice per hook |
 | An `extern service` cannot take `str` | Plain libc calls like `chmod` | `std.ffi.CStr.from_str` inside `provide { std.mem.Arena }` |
+| No image decoder in std (no PNG/JPEG decode, crop or scale) | Squaring a project's image (WI1-3) | None needed: today's ouid hands squaring to the window too (`project-icon:square`); ouid reads PNG/JPEG headers and EXIF itself and checks the square's edge alpha by inflating its IDAT with `std.compress.deflate` |
+| A closure cannot be kept, so a request to the window cannot carry its continuation | Window round trips (`cli:*-op`), approved asks | `window_bridge.blood`'s `Then` enum names each continuation; another slice uses `Then.Slice { owner, key }`, which fires its `timer(owner, key)` and hands over the answer with `ouid.window.take_answer` |
+| A `match` on a temporary with a nested enum pattern (`.Ok(.Some(n))`) binds a view, so `.Err(e) => return e` is refused (`view_escapes`) | Nothing | Flatten the result type or bind it first |
+| No Unicode normalization (NFKD) in std | An automation named with accented letters (`Café` → `cafe`) gets the same id as today's | Its letters outside ASCII become `-`, so `Café` is `caf`; no test names one. A port of the NFKD decomposition tables would close it |
+| No network-interface listing (`getifaddrs`) in std | An automation URL on the tailnet (`--listen tailnet`) | Only `127.0.0.1` listens; a tailnet address reads `no-tailnet`. Two externs (`getifaddrs`, `freeifaddrs`) and walking the C list would close it |
 
 ## Measurements
 

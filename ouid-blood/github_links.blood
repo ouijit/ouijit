@@ -1,0 +1,42 @@
+namespace ouid.github
+
+/// Relinking drops the refs fetched for the pull request the task had, so a long-lived project
+/// does not keep a set for every one ever reviewed.
+pub fn link_task_to_pr(db: ouid.db.Db, project: str, task: i64, pr: i64) -> Option<str> needs { ouid.Os } fails { ouid.db.DbError } {
+    let .Some(row) = ouid.db.tasks.by_number(db, project, task)? else { return .Some("Task not found") }
+    ouid.db.tasks.update_github_pr_number(db, project, task, pr)?
+    if row.github_pr_number is .Some(previous) && previous != pr {
+        prune_pr_refs(project, previous)
+    }
+    .None
+}
+
+priv fn prune_pr_refs(project: str, pr: i64) needs { ouid.Os } {
+    let refs: Vec<str> = ["refs/ouijit/pr/$pr/head", "refs/ouijit/pr/$pr/base", "refs/ouijit/pr/$pr"]
+    for r in refs {
+        let _ = ouid.run(["git", "update-ref", "-d", r.clone()], project, .None, "") catch { std.sys.IoError { .. } => ouid.RunResult { code: -1, stdout: "", stderr: "" } }
+    }
+}
+
+/// Once GitHub has said the issue exists: an issue belongs to one live task at a time.
+pub fn link_task_to_issue(db: ouid.db.Db, project: str, task: i64, issue: Option<i64>) -> Option<str> needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    if issue is .Some(n) {
+        for t in ouid.db.tasks.all_for_project(db, project)? {
+            if t.github_issue_number == .Some(n) && t.task_number != task {
+                return .Some("Issue #$n is already linked to task #${t.task_number}")
+            }
+        }
+    }
+    if ouid.db.tasks.by_number(db, project, task)?.is_none() { return .Some("Task not found") }
+    ouid.db.tasks.update_github_issue_number(db, project, task, issue)?
+    .None
+}
+
+pub fn link_result(error: Option<str>) -> std.json.Value {
+    let o = std.json.object()
+    o.push("success", ouid.flag(error.is_none()))
+    if error is .Some(e) {
+        o.push("error", ouid.text(e))
+    }
+    o.finish()
+}

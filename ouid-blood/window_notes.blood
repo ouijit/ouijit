@@ -1,0 +1,172 @@
+namespace ouid.window
+
+// Notes on a worktree's diff, waiting to be handed to the agent working in it, as
+// `src/diffNotesService.ts` keeps them. SQL as `src/db/repos/diffNoteRepo.ts` writes it.
+
+priv fn note_of(r: ouid.db.Row) -> std.json.Value {
+    let line = r.int("line") ?? 0
+    let o = std.json.object()
+    o.push("id", ouid.text(r.text("id") ?? ""))
+    o.push("worktreePath", ouid.text(r.text("worktree_path") ?? ""))
+    o.push("path", ouid.text(r.text("path") ?? ""))
+    o.push("line", ouid.int(line))
+    o.push("startLine", ouid.int(r.int("start_line") ?? line))
+    o.push("side", ouid.text(r.text("side") ?? "RIGHT"))
+    o.push("snippet", match r.text("snippet") {
+        .Some(s) => ouid.text(s),
+        .None => std.json.Value.Null,
+    })
+    o.push("body", ouid.text(r.text("body") ?? ""))
+    o.push("createdAt", ouid.text(r.text("created_at") ?? ""))
+    o.finish()
+}
+
+/// The notes still standing, after following each one to where its code went. `keep` holds back
+/// the notes being edited, whose boxes are open.
+pub fn live_notes(st: ouid.State, worktree: str, keep: Vec<str>) -> std.json.Value needs { ouid.Os } {
+    let rows = st.db.query("SELECT * FROM diff_notes WHERE worktree_path = ? ORDER BY path, line, created_at", [.Text(worktree.clone())]) ?? []
+    let files: Map<str, Vec<str>> = Map.new()
+    let missing: Vec<str> = []
+    let out: Vec<std.json.Value> = []
+    for r in rows {
+        let id = r.text("id") ?? ""
+        let note = note_of(r)
+        if keep.contains(id) {
+            out.push(note)
+            continue
+        }
+        let path = r.text("path") ?? ""
+        if !files.contains(path.clone()) && !missing.contains(path) {
+            match read_file_lines(std.path.join(worktree, path)) {
+                .Some(l) => files.insert(path.clone(), l),
+                .None => missing.push(path.clone()),
+            }
+        }
+        let lines: Option<Vec<str>> = files.get_view(path.clone()).map { move v => v.to_owned() }
+        let line = r.int("line") ?? 0
+        let start = r.int("start_line") ?? line
+        match judge_anchor(r.text("side") ?? "RIGHT", start, line, r.text("snippet"), lines) {
+            .Drop => {
+                let _ = st.db.run("DELETE FROM diff_notes WHERE id = ?", [.Text(id.clone())]) ?? ouid.db.RunResult { changes: 0, last_id: 0 }
+            },
+            .Move { start_line, line } => {
+                let _ = st.db.run("UPDATE diff_notes SET start_line = ?, line = ? WHERE id = ?", [.Int(start_line), .Int(line), .Text(id.clone())]) ?? ouid.db.RunResult { changes: 0, last_id: 0 }
+                let moved: Option<ouid.db.Row> = st.db.get("SELECT * FROM diff_notes WHERE id = ?", [.Text(id.clone())]) ?? .None
+                out.push(note_of(moved ?? r.clone()))
+            },
+            .Keep => out.push(note),
+        }
+    }
+    ouid.list(move out)
+}
+
+priv fn read_file_lines(path: str) -> Option<Vec<str>> needs { ouid.Os } {
+    match (try std.sys.Fs.read_text(path)).ok() {
+        .Some(text) => .Some(text.split("\n")),
+        .None => .None,
+    }
+}
+
+pub enum Verdict {
+    Keep,
+    Move { start_line: i64, line: i64 },
+    Drop,
+}
+
+/// What has become of a note's anchor, as `judgeAnchor` in `src/snippetAnchor.ts` decides it. A
+/// note with no snippet is never dropped: a wrong guess deletes writing for good. A `LEFT` note
+/// was written about lines that are gone, so it holds while they stay gone.
+pub fn judge_anchor(side: str, start: i64, line: i64, snippet: Option<str>, file: Option<Vec<str>>) -> Verdict {
+    let .Some(text) = snippet else { return .Keep }
+    let wanted = text.split("\n")
+    let .Some(lines) = file else { return .Drop }
+    let found = find_snippet(lines, wanted, start)
+    if side == "LEFT" {
+        return if found == 0 { .Keep } else { .Drop }
+    }
+    if found == 0 {
+        return .Drop
+    }
+    let end = found + wanted.len().to_i64() - 1
+    if found == start && end == line { .Keep } else { .Move { start_line: found, line: end } }
+}
+
+/// The 1-based line where `snippet` starts in `haystack`, compared trimmed, nearest `near`; 0 for
+/// nowhere.
+priv fn find_snippet(haystack: Vec<str>, snippet: Vec<str>, near: i64) -> i64 {
+    if snippet.len() == 0 || snippet.len() > haystack.len() {
+        return 0
+    }
+    let best: i64 = 0
+    for i in 0..haystack.len() - snippet.len() + 1 {
+        let matched = true
+        for j in 0..snippet.len() {
+            if matched && haystack[i + j].trim() != snippet[j].trim() {
+                matched = false
+            }
+        }
+        let at = i.to_i64() + 1
+        if matched && (best == 0 || std.i64.abs(at - near) < std.i64.abs(best - near)) {
+            best = at
+        }
+    }
+    best
+}
+
+/// An edit rewrites the body and nothing else: where a note points, and the code it was written
+/// about, stay as they were written.
+pub fn save_note(st: ouid.State, input: std.json.Value) -> std.json.Value needs { ouid.Os } {
+    let line = ouid.field(input, "line").as_i64() ?? 0
+    let start = ouid.field(input, "startLine").as_i64() ?? line
+    let id = ouid.field_str(input, "id") ?? uuid()
+    let _ = st.db.run(
+        "INSERT INTO diff_notes (id, worktree_path, path, line, start_line, side, snippet, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) ON CONFLICT(id) DO UPDATE SET body = excluded.body",
+        [
+            .Text(id),
+            .Text(ouid.field_str(input, "worktreePath") ?? ""),
+            .Text(ouid.field_str(input, "path") ?? ""),
+            .Int(line),
+            .Int(start),
+            .Text(ouid.field_str(input, "side") ?? "RIGHT"),
+            ouid.db.Sql.text_or_null(ouid.field_str(input, "snippet")),
+            .Text(ouid.field_str(input, "body") ?? ""),
+        ],
+    ) ?? ouid.db.RunResult { changes: 0, last_id: 0 }
+    ouid.object1("success", ouid.flag(true))
+}
+
+pub fn notes_call(st: ouid.State, channel: str, args: std.json.Value) -> std.json.Value needs { ouid.Os } {
+    if channel == "diff-notes:list" {
+        let keep: Vec<str> = []
+        let given = ouid.arg(args, 1)
+        for i in 0..given.len() {
+            if ouid.arg_str(given, i) is .Some(k) {
+                keep.push(k)
+            }
+        }
+        return live_notes(st, ouid.arg_str(args, 0) ?? "", keep)
+    }
+    if channel == "diff-notes:save" {
+        return save_note(st, ouid.arg(args, 0))
+    }
+    if channel == "diff-notes:discard" {
+        let _ = st.db.run("DELETE FROM diff_notes WHERE id = ?", [.Text(ouid.arg_str(args, 0) ?? "")]) ?? ouid.db.RunResult { changes: 0, last_id: 0 }
+    } else {
+        let _ = st.db.run("DELETE FROM diff_notes WHERE worktree_path = ?", [.Text(ouid.arg_str(args, 0) ?? "")]) ?? ouid.db.RunResult { changes: 0, last_id: 0 }
+    }
+    ouid.object1("success", ouid.flag(true))
+}
+
+pub fn notes_route(st: ouid.State, req: ouid.Request, who: Caller) -> ouid.HttpReply needs { ouid.Os } {
+    if req.route == "diff-notes" {
+        let .Some(ctx) = session(st, who.id) else { return ouid.http_error(404, "PTY ${who.id} not found or inactive") }
+        return ok(live_notes(st, ctx.cwd(), []))
+    }
+    let .Some(project) = req.query_value("project") else { return ouid.http_error(400, "Missing ?project= query parameter") }
+    let raw = req.param("number")
+    let parsed: Option<i64> = try std.num.parse_i64(raw)
+    let .Some(n) = parsed else { return ouid.http_error(400, "Task number must be an integer") }
+    let .Some(task) = ouid.db.tasks.by_number(st.db, project, n) ?? .None else { return ouid.http_error(404, "Task $n not found") }
+    let .Some(worktree) = task.worktree_path else { return ouid.http_error(404, "Task $n has no worktree") }
+    ok(live_notes(st, worktree, []))
+}
