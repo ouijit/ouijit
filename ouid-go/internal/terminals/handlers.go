@@ -41,6 +41,13 @@ func init() {
 	ipc.On("pty:kill", func(a ipc.Args) { Kill(a.String(0)) })
 	ipc.Handle("pty:get-active-sessions", func(ipc.Args) (any, error) { return Active(), nil })
 	ipc.Handle("pty:reconnect", func(a ipc.Args) (any, error) { return Reconnect(a.String(0)), nil })
+	ipc.Handle("hooks:get-status", func(a ipc.Args) (any, error) {
+		s, ok := getHookStatus(a.String(0))
+		if !ok {
+			return nil, nil
+		}
+		return map[string]any{"status": s.status, "thinkingCount": s.thinkingCount}, nil
+	})
 	ipc.On("pty:set-label", func(a ipc.Args) {
 		id, label := a.String(0), a.String(1)
 		SetLabel(id, label)
