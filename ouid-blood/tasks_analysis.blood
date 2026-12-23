@@ -1,0 +1,19 @@
+namespace ouid.tasks
+
+pub struct AnalysisState {}
+
+pub fn AnalysisState.new() -> AnalysisState {
+    AnalysisState {}
+}
+
+pub fn analysis_channels() -> Vec<str> {
+    []
+}
+
+pub fn analysis_call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    .Failed { message: "No handler for $channel" }
+}
+
+pub fn analysis_child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {}
+
+pub fn analysis_timer(mut st: ouid.State, key: str) needs { ouid.Os } {}

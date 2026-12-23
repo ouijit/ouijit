@@ -379,7 +379,7 @@ pub fn snapshot_of(st: ouid.State, id: str) -> std.json.Value needs { ouid.Os } 
     object([("info", stored_info(row)), ("nodes", ouid.list(move nodes)), ("seq", ouid.number(row.seq))])
 }
 
-priv fn first_asked(st: ouid.State, id: str) -> Option<str> needs { ouid.Os } {
+pub fn first_asked(st: ouid.State, id: str) -> Option<str> needs { ouid.Os } {
     for n in items_of(ouid.field(snapshot_of(st, id), "nodes")) {
         if str_of(n, "kind") == "user_message" && !truthy(n, "wake") {
             return .Some(str_of(n, "text"))

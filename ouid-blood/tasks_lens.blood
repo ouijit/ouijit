@@ -1,0 +1,19 @@
+namespace ouid.tasks
+
+pub struct LensState {}
+
+pub fn LensState.new() -> LensState {
+    LensState {}
+}
+
+pub fn lens_channels() -> Vec<str> {
+    []
+}
+
+pub fn lens_call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    .Failed { message: "No handler for $channel" }
+}
+
+pub fn lens_child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {}
+
+pub fn lens_timer(mut st: ouid.State, key: str) needs { ouid.Os } {}

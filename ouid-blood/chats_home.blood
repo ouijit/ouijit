@@ -210,6 +210,27 @@ pub fn announce_home(mut st: ouid.State) needs { ouid.Os } {
 
 // ── Channels ────────────────────────────────────────────────────────
 
+/// A trashed project chat or conversation of Chat, gone for good; a conversation's folder goes to
+/// the system Trash once the call has replied. False when `id` is neither.
+pub fn purge_chat(mut st: ouid.State, id: str) -> bool needs { ouid.Os } {
+    let row = ouid.db.chats.get(st.db, id) ?? .None
+    let .Some(r) = row else { return false }
+    let project_chat = r.role == "card" && r.task_id.is_none()
+    if r.trashed_at.is_none() || (!project_chat && r.role != "home") {
+        return false
+    }
+    stop_chat(mut st, id)
+    let _ = try {
+        let _ = st.db.run("DELETE FROM chat_subscriptions WHERE chat_id = ?", [.Text(id.clone())])?
+        let _ = st.db.run("DELETE FROM chat_sessions WHERE id = ?", [.Text(id.clone())])?
+    }
+    if !project_chat {
+        ouid.db.settings.delete(st.db, "homeChat:panels:$id") ?? ()
+        ouid.tasks.trash_soon(mut st, conversation_dir(st, id))
+    }
+    true
+}
+
 pub fn home_channels() -> Vec<str> {
     [
         "homeChat:start", "homeChat:new", "homeChat:switch", "homeChat:list", "homeChat:dir",
@@ -278,20 +299,8 @@ pub fn home_call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.
         return .Done { value: home_state(mut st) }
     }
     if channel == "trash:purge-chat" {
-        let row = ouid.db.chats.get(st.db, id) ?? .None
-        let .Some(r) = row else { return .Failed { message: "No conversation $id in the trash" } }
-        let project_chat = r.role == "card" && r.task_id.is_none()
-        if r.trashed_at.is_none() || (!project_chat && r.role != "home") {
+        if !purge_chat(mut st, id) {
             return .Failed { message: "No conversation $id in the trash" }
-        }
-        stop_chat(mut st, id)
-        let _ = try {
-            let _ = st.db.run("DELETE FROM chat_subscriptions WHERE chat_id = ?", [.Text(id.clone())])?
-            let _ = st.db.run("DELETE FROM chat_sessions WHERE id = ?", [.Text(id.clone())])?
-        }
-        if !project_chat {
-            ouid.db.settings.delete(st.db, "homeChat:panels:$id") ?? ()
-            ouid.tasks.trash_soon(mut st, conversation_dir(st, id))
         }
         if ouid.tasks.hold_for_trash(mut st, .Socket { call: c.clone(), reply: .Done { value: std.json.Value.Null } }) {
             return .Later

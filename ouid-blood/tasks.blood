@@ -9,6 +9,8 @@ pub struct State {
     pub task_trash: Option<str>,
     pub trash_preps: Map<str, TrashPrep>,
     pub trash_outcomes: Map<str, str>,
+    pub lens: LensState,
+    pub analysis: AnalysisState,
 }
 
 pub fn State.new() -> State {
@@ -21,11 +23,13 @@ pub fn State.new() -> State {
         task_trash: .None,
         trash_preps: Map.new(),
         trash_outcomes: Map.new(),
+        lens: LensState.new(),
+        analysis: AnalysisState.new(),
     }
 }
 
 pub fn invoke(st: ouid.State) -> Vec<str> {
-    [
+    let channels: Vec<str> = [
         "task:create",
         "task:create-and-start",
         "task:start",
@@ -48,6 +52,7 @@ pub fn invoke(st: ouid.State) -> Vec<str> {
         "chat:attachment-size",
         "trash:list",
         "trash:purge-task",
+        "trash:empty",
         "worktree:generate-branch-name",
         "worktree:validate-branch-name",
         "worktree:list",
@@ -66,7 +71,15 @@ pub fn invoke(st: ouid.State) -> Vec<str> {
         "git-create-branch",
         "git-merge-into-main",
         "get-file-diff",
+        "open-file-in-editor",
     ]
+    for c in lens_channels() {
+        channels.push(c.clone())
+    }
+    for c in analysis_channels() {
+        channels.push(c.clone())
+    }
+    channels
 }
 
 pub fn sends(st: ouid.State) -> Vec<str> {
@@ -94,6 +107,12 @@ priv fn optional_number(args: std.json.Value, i: u64) -> Option<i64> {
 }
 
 pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    if lens_channels().contains(channel) {
+        return lens_call(mut st, c, channel, args)
+    }
+    if analysis_channels().contains(channel) {
+        return analysis_call(mut st, c, channel, args)
+    }
     let project = ouid.arg_str(args, 0) ?? ""
     let n = number_arg(args, 1)
     if channel == "task:create-and-start" || channel == "task:start" {
@@ -152,6 +171,12 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
         attachment_size(st, ouid.arg_str(args, 0) ?? "")
     } else if channel == "trash:list" {
         list_trash(st, .None)
+    } else if channel == "trash:empty" {
+        empty_trash(mut st)
+        if hold_for_trash(mut st, .Socket { call: c.clone(), reply: .Done { value: std.json.Value.Null } }) {
+            return .Later
+        }
+        std.json.Value.Null
     } else if channel == "trash:purge-task" {
         purge_task(st, project, n, true)
     } else if channel == "worktree:generate-branch-name" {
@@ -259,12 +284,20 @@ pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { oui
 pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
     if key.starts_with("trash:") {
         trash_next(mut st, std.num.parse_u64(key[6..]) ?? 0)
+    } else if key.starts_with("lens:") {
+        lens_timer(mut st, key)
+    } else if key.starts_with("analysis:") {
+        analysis_timer(mut st, key)
     }
 }
 
 pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
     if key.starts_with("trash:") {
         trash_child(mut st, std.num.parse_u64(key[6..]) ?? 0, event)
+    } else if key.starts_with("lens:") {
+        lens_child(mut st, key, event)
+    } else if key.starts_with("analysis:") {
+        analysis_child(mut st, key, event)
     } else {
         fetch_child(mut st, key, event)
     }
