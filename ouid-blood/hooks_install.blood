@@ -27,7 +27,7 @@ pub fn install_wrappers(st: ouid.State) needs { ouid.Os } {
             text.push(CLI_REFERENCE)
         }
         let written = try {
-            std.sys.write_text(file, text)?
+            std.sys.Fs.write_atomic(file, std.bytes.of_str(text))?
             true
         } catch {
             std.sys.IoError { .. } => false,

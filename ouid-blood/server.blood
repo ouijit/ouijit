@@ -49,6 +49,7 @@ pub fn serve(mut st: State, l: Listeners, mut poll: std.sys.Poller, signals: std
         watch(mut poll, l.signals, SIGNAL_TOKEN, readable())
     }
     let ready = Vec.with_capacity(std.sys.POLL_BATCH)
+    say_hello_then_start(mut st, l, mut poll, mut ready)
     loop {
         if st.exit_code is .Some(code) {
             break code
@@ -80,6 +81,27 @@ pub fn serve(mut st: State, l: Listeners, mut poll: std.sys.Poller, signals: std
         fire_timers(mut st)
         flush_all(mut st, mut poll)
     }
+}
+
+/// Each slice starts with every client that has connected so far greeted, and nothing they send
+/// is read until all have: a slow start (writing the wrappers, reattaching holders) holds every
+/// call behind it, as today's server holds calls until recovery ends, rather than the hello.
+priv fn say_hello_then_start(mut st: State, l: Listeners, mut poll: std.sys.Poller, mut ready: Vec<std.sys.PollEvent>) needs { Os } {
+    for i in 0..SLICES {
+        greet_waiting(mut st, l, mut poll, mut ready)
+        start_slice(mut st, i)
+    }
+    greet_waiting(mut st, l, mut poll, mut ready)
+}
+
+priv fn greet_waiting(mut st: State, l: Listeners, mut poll: std.sys.Poller, mut ready: Vec<std.sys.PollEvent>) needs { Os } {
+    let _ = try { std.sys.Poll.wait(mut poll, mut ready, .Some(0))? } catch { std.sys.IoError { .. } => 0 }
+    for i in 0..ready.len() {
+        if ready[i].token.raw == SOCKET_TOKEN {
+            accept_all(mut st, mut poll, l.socket, .Wire, "")
+        }
+    }
+    flush_all(mut st, mut poll)
 }
 
 /// What is still queued for clients goes out, for up to a second, before ouid exits.

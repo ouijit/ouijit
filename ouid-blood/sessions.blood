@@ -8,6 +8,8 @@ pub struct Session {
     pub id: str,
     /// `terminal` or `chat`.
     pub kind: str,
+    /// A chat's role: `home`, `card`, or another; empty for a terminal.
+    pub role: str,
     pub project_path: str,
     /// Empty when it has none.
     pub worktree_path: str,

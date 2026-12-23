@@ -30,17 +30,30 @@ priv fn add_owner(mut st: State, owner: str, invoke: Vec<str>, sends: Vec<str>, 
     }
 }
 
-pub fn start_all(mut st: State) needs { Os } {
-    ouid.terminals.start(mut st)
-    ouid.tasks.start(mut st)
-    ouid.chats.start(mut st)
-    ouid.follows.start(mut st)
-    ouid.automations.start(mut st)
-    ouid.github.start(mut st)
-    ouid.hooks.start(mut st)
-    ouid.machines.start(mut st)
-    ouid.window.start(mut st)
-    ouid.linear.start(mut st)
+pub const SLICES: u64 = 10
+
+pub fn start_slice(mut st: State, i: u64) needs { Os } {
+    if i == 0 {
+        ouid.terminals.start(mut st)
+    } else if i == 1 {
+        ouid.tasks.start(mut st)
+    } else if i == 2 {
+        ouid.chats.start(mut st)
+    } else if i == 3 {
+        ouid.follows.start(mut st)
+    } else if i == 4 {
+        ouid.automations.start(mut st)
+    } else if i == 5 {
+        ouid.github.start(mut st)
+    } else if i == 6 {
+        ouid.hooks.start(mut st)
+    } else if i == 7 {
+        ouid.machines.start(mut st)
+    } else if i == 8 {
+        ouid.window.start(mut st)
+    } else if i == 9 {
+        ouid.linear.start(mut st)
+    }
 }
 
 pub fn stop_all(mut st: State, how: str) needs { Os } {

@@ -63,7 +63,6 @@ priv fn serve_on_listeners(mut st: State) -> u8 needs { Os } fails { std.sys.IoE
     let api = listen_api(previous_api_port(st.paths))?
     st.api_port = local_port(api)
     remember_api_port(st.paths, st.api_port)
-    start_all(mut st)
     let socket = std.sys.Unix.listen_with_mode(st.paths.socket, 128, 0o600)?
     std.sys.Net.set_nonblocking(socket, true) ?? ()
     let socket_raw = std.os.into_raw(move socket)
@@ -122,7 +121,7 @@ priv fn previous_api_port(paths: Paths) -> u16 needs { Os } {
 }
 
 priv fn remember_api_port(paths: Paths, port: u16) needs { Os } {
-    std.sys.write_text(state_file(paths), object1("apiPort", number(port.to_u64())).encode()) ?? ()
+    std.sys.Fs.write_atomic(state_file(paths), std.bytes.of_str(object1("apiPort", number(port.to_u64())).encode())) ?? ()
     let _ = chmod(state_file(paths), 0o600)
 }
 
