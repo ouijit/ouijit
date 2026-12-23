@@ -111,8 +111,14 @@ priv fn stored_pins(st: ouid.State) -> Option<Vec<str>> needs { ouid.Os } {
     .Some(out)
 }
 
-priv fn pinnable(st: ouid.State, id: str) -> bool needs { ouid.Os } {
+pub fn pinnable(st: ouid.State, id: str) -> bool needs { ouid.Os } {
     if is_home_chat(st, id) { return true }
+    if id.starts_with("automation:/") || id.starts_with("automation:ssh://") {
+        let folder: str = id[11..].clone()
+        if folder.starts_with("ssh://") { return true }
+        let name = std.path.file_name(folder) ?? ""
+        return ouid.automations.read_def(st.automations.root, name) is .Some(d) && d.project.is_none()
+    }
     let .Some(row) = ouid.db.chats.get(st.db, id) ?? .None else { return false }
     row.role == "card" && row.task_id.is_none() && row.trashed_at.is_none()
 }

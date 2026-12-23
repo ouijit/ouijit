@@ -118,14 +118,15 @@ pub fn remember_live_soon(mut st: ouid.State) {
     st.chats.live_due = true
 }
 
-priv fn live_at_last_stop(st: ouid.State) -> Vec<str> needs { ouid.Os } {
+/// Each with whether a turn was under way when it stopped.
+priv fn live_at_last_stop(st: ouid.State) -> Vec<(str, bool)> needs { ouid.Os } {
     let parsed = std.json.Value.parse(std.sys.Fs.read_text(live_file(st)) ?? "") ?? std.json.Value.Null
-    let out: Vec<str> = []
+    let out: Vec<(str, bool)> = []
     for item in items_of(parsed) {
         if item.as_str() is .Some(id) {
-            out.push(id)
+            out.push((id, false))
         } else if ouid.field_str(item, "id") is .Some(id) {
-            out.push(id)
+            out.push((id, ouid.field_bool(item, "midTurn") == .Some(true)))
         }
     }
     out
@@ -146,12 +147,15 @@ priv fn resume(mut st: ouid.State) needs { ouid.Os } {
 
 /// The chats the stable app had open when it quit, on their conversations.
 pub fn resume_stable(mut st: ouid.State, ids: Vec<str>) needs { ouid.Os } {
-    resume_ids(mut st, ids)
+    let entries: Vec<(str, bool)> = []
+    for id in ids { entries.push((id.clone(), false)) }
+    resume_ids(mut st, entries)
     remember_live(mut st)
 }
 
-priv fn resume_ids(mut st: ouid.State, ids: Vec<str>) needs { ouid.Os } {
-    for id in ids {
+priv fn resume_ids(mut st: ouid.State, entries: Vec<(str, bool)>) needs { ouid.Os } {
+    for entry in entries {
+        let id = entry.0.clone()
         let .Some(row) = ouid.db.chats.get(st.db, id) ?? .None else { continue }
         if row.trashed_at.is_some() || !is_agent_id(row.agent) || is_live(st, id) {
             continue
@@ -164,6 +168,7 @@ priv fn resume_ids(mut st: ouid.State, ids: Vec<str>) needs { ouid.Os } {
         }
         if row.role == "home" {
             resume_home(mut st, id)
+            if entry.1 { tell_cut_off(mut st, id) }
             continue
         }
         let options = object([
@@ -177,8 +182,25 @@ priv fn resume_ids(mut st: ouid.State, ids: Vec<str>) needs { ouid.Os } {
         if row.task_id is .Some(n) { options = set(options, "taskId", ouid.int(n)) }
         if row.worktree_path is .Some(w) { options = set(options, "worktreePath", ouid.text(w)) }
         start_chat(mut st, options, .Nobody)
-        st.info("resumed a chat", object([("id", ouid.text(id))]))
+        st.info("resumed a chat", object([("id", ouid.text(id)), ("cutOff", ouid.flag(entry.1))]))
+        if entry.1 { tell_cut_off(mut st, id) }
     }
+}
+
+/// The turn is not carried on, so whoever follows the chat hears it was cut off.
+priv fn tell_cut_off(mut st: ouid.State, id: str) needs { ouid.Os } {
+    let .Some(info) = st.chats.sessions.get_view(id.clone()).map { move s => s.info.clone() } else { return }
+    let who = ouid.follows.describe_session(st, info)
+    let label = ouid.field_str(info, "label") ?? "A chat"
+    let subject = ouid.follows.session_subject(st, id)
+    ouid.follows.wake_follower(
+        mut st,
+        .None,
+        "$who was cut off mid-turn when Ouijit restarted. Its conversation is back, but the turn was not carried on; message it to continue.",
+        ouid.follows.event_note(label, "was interrupted by a restart", .None),
+        .Some(subject),
+        .None,
+    )
 }
 
 pub fn start(mut st: ouid.State) needs { ouid.Os } {

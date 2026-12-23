@@ -475,9 +475,7 @@ priv fn pinned(st: ouid.State) -> Vec<str> needs { ouid.Os } {
 }
 
 priv fn pinnable(st: ouid.State, id: str) -> bool needs { ouid.Os } {
-    if id.starts_with("home-") { return true }
-    let row = st.db.get("SELECT role, trashed_at FROM chat_sessions WHERE id = ?", [.Text(id.clone())]) ?? .None
-    row is .Some(r) && r.text("role") == .Some("project") && r.text("trashed_at").is_none()
+    ouid.chats.pinnable(st, id)
 }
 
 priv fn describe_chat_settings(st: ouid.State) -> std.json.Value needs { ouid.Os } {
