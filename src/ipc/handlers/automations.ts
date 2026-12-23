@@ -11,7 +11,7 @@ import { endInterrupted, pruneTranscripts, resumePending, startRunner } from '..
 import { startScheduler, stopScheduler } from '../../automations/scheduler';
 import {
   deleteAutomation,
-  deliveriesOf,
+  skippedOf,
   listAutomations,
   onAutomationsChanged,
   provideLive,
@@ -62,7 +62,7 @@ export function registerAutomationHandlers(): void {
   typedHandle('automations:list', () => listAutomations());
   typedHandle('automations:get', (folder) => viewOf(requireDefinition(idOf(folder))));
   typedHandle('automations:runs', (folder, limit, before) => runsOf(idOf(folder), limit, before ?? null));
-  typedHandle('automations:deliveries', (folder, limit, before) => deliveriesOf(idOf(folder), limit, before ?? null));
+  typedHandle('automations:skipped', (folder, since) => skippedOf(idOf(folder), since ?? null));
   typedHandle('automations:seen', (folder) => {
     seeAutomation(idOf(folder));
   });

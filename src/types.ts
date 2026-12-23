@@ -61,7 +61,7 @@ import type {
   LinearScope,
 } from './linear/types';
 import type { DiffNote, SaveDiffNoteInput } from './diffNotes';
-import type { AutomationSummary, AutomationView, DeliveryView, RunView, TriggerResult } from './automations/types';
+import type { AutomationSummary, AutomationView, RunView, SkippedView, TriggerResult } from './automations/types';
 import type { TaskPurgeResult, TaskRestoreResult, TaskTrashResult, TaskTrashRisk, TrashContents } from './trashTypes';
 import type { MarkdownFile } from './markdownFiles';
 import type { DiffLensTarget } from './lens/worktreeSubject';
@@ -585,8 +585,8 @@ export interface AutomationsAPI {
   get(folder: string): Promise<AutomationView>;
   /** Newest first; `before` a run's id, for the page after it. */
   runs(folder: string, limit?: number, before?: string): Promise<RunView[]>;
-  /** Newest first; `before` a delivery's id, for the page after it. */
-  deliveries(folder: string, limit?: number, before?: number): Promise<DeliveryView[]>;
+  /** Calls that started no run, newest first; with `since`, only those at or after it. */
+  skipped(folder: string, since?: number): Promise<SkippedView[]>;
   seen(folder: string): Promise<void>;
   /** With `at`, an ssh:// path on another machine, it is made there. */
   create(body: Record<string, unknown>, at?: string): Promise<AutomationView & { secret?: string }>;

@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { CHAT_AGENT_IDS, type ChatAgentId } from '../agents/model';
 import { getAllProjects, getAutomationRepo, getChatRepo, getGlobalSetting } from '../db';
-import type { AutomationRunRow } from '../db/repos/automationRepo';
+import type { AutomationDeliveryRow, AutomationRunRow } from '../db/repos/automationRepo';
 import { trashItem } from '../platform';
 import {
   defaultSandboxSettingKey,
@@ -44,7 +44,15 @@ import {
 import { nextRun, parseCron } from './schedule';
 import { triggerWords } from './words';
 import { callerFrom } from './caller';
-import type { AutomationState, AutomationSummary, AutomationView, DeliveryView, RunView, TriggerView } from './types';
+import type {
+  AutomationState,
+  AutomationSummary,
+  AutomationView,
+  DeliveryView,
+  RunView,
+  SkippedView,
+  TriggerView,
+} from './types';
 
 export class AutomationError extends Error {
   constructor(
@@ -380,6 +388,11 @@ export function listAutomations(filter: { project?: string; standalone?: boolean
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** A key Ouijit made up, as a schedule's or Run now's, says nothing the words don't. */
+function keyShown(d: Pick<AutomationDeliveryRow, 'key' | 'source'>): string | null {
+  return d.key.startsWith(`${d.source}:`) ? null : d.key;
+}
+
 export function runView(run: AutomationRunRow): RunView {
   const deliveries = getAutomationRepo().deliveriesOf(run.id);
   const first = deliveries[0];
@@ -394,7 +407,7 @@ export function runView(run: AutomationRunRow): RunView {
     summary: run.summary,
     woke: first?.words ?? 'Run now',
     wokeSource: first?.source ?? null,
-    wokeKey: first && !first.key.startsWith(`${first.source}:`) ? first.key : null,
+    wokeKey: first ? keyShown(first) : null,
     more: Math.max(0, deliveries.length - 1),
     waiting: live.waiting(run.automation_id) === run.id,
     output: run.output,
@@ -422,6 +435,23 @@ export function deliveriesOf(id: string, limit = 50, before: number | null = nul
       status: d.status,
       runId: d.run_id,
       caller: callerFrom(d),
+    }));
+}
+
+const SKIPPED_MAX = 500;
+
+export function skippedOf(id: string, since: number | null = null): SkippedView[] {
+  requireDefinition(id);
+  return getAutomationRepo()
+    .skipped(id, since, SKIPPED_MAX)
+    .map((d) => ({
+      id: d.id,
+      at: d.at,
+      words: d.words,
+      key: keyShown(d),
+      reason: d.status === 'duplicate' ? 'duplicate' : 'capped',
+      original:
+        d.original_at === null ? null : { at: d.original_started ?? d.original_at, ran: d.original_started !== null },
     }));
 }
 
