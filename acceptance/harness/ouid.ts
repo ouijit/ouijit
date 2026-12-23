@@ -1,0 +1,290 @@
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { Connection, type Hello, type PushListener } from './wire';
+
+export const repoRoot = path.resolve(__dirname, '../..');
+
+/** The server under test: `OUID_BIN`, a program or a `.js`/`.cjs` bundle run with Node. */
+export const ouidBin = path.resolve(process.env.OUID_BIN ?? path.join(repoRoot, 'dist-ouid', 'ouid.cjs'));
+
+/** The `ouijit` CLI under test, likewise. */
+export const cliBin = path.resolve(process.env.OUIJIT_CLI ?? path.join(repoRoot, 'resources', 'bin', 'ouijit'));
+
+const isScript = (file: string) => /\.(c|m)?js$/.test(file);
+
+export function command(file: string, args: string[]): [string, string[]] {
+  return isScript(file) ? [process.execPath, [file, ...args]] : [file, args];
+}
+
+/**
+ * Everything one ouid owns on disk: its user data, its worktrees, and a `HOME`
+ * of its own, since ouid installs into `~/.config/Ouijit` and agents' configs.
+ * Two ouids given the same world are the same server across a restart.
+ */
+export interface World {
+  root: string;
+  home: string;
+  userData: string;
+  worktrees: string;
+}
+
+const cleanups: Array<() => Promise<void> | void> = [];
+
+/** Runs what tests registered, last first; the setup file calls it after each file. */
+export async function cleanUp(): Promise<void> {
+  while (cleanups.length > 0) await cleanups.pop()!();
+}
+
+export function tmpDir(prefix = 'ouid-acceptance-'): string {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+export function createWorld(): World {
+  const root = tmpDir();
+  const world = {
+    root,
+    home: path.join(root, 'home'),
+    userData: path.join(root, 'data'),
+    worktrees: path.join(root, 'worktrees'),
+  };
+  for (const dir of [world.home, world.userData, world.worktrees]) fs.mkdirSync(dir, { recursive: true });
+  return world;
+}
+
+/** Where an ouid serving `userData` listens: beside it, unless that path is too long for a Unix socket. */
+export function socketPathFor(userData: string): string {
+  const beside = path.join(userData, 'ouid', 'run');
+  const dir =
+    Buffer.byteLength(beside) <= 76
+      ? beside
+      : path.join(`/tmp/ouijit-${os.userInfo().uid}`, createHash('sha256').update(userData).digest('hex').slice(0, 12));
+  return path.join(dir, 'ouid.sock');
+}
+
+export interface StartOptions {
+  bin?: string;
+  env?: Record<string, string>;
+  args?: string[];
+}
+
+export interface CliResult<T = unknown> {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+  /** stdout parsed as JSON, or undefined where it is not. */
+  json: T;
+}
+
+export interface CliOptions {
+  /** OUIJIT_SESSION_ID, and the identity the token acts as. Absent is the test's own host token. */
+  session?: string;
+  /** With `session`: a sandboxed command token instead of a host one. */
+  sandboxed?: boolean;
+  token?: string;
+  cwd?: string;
+  stdin?: string;
+  env?: Record<string, string>;
+}
+
+export interface HttpResult<T = unknown> {
+  status: number;
+  body: T;
+}
+
+export class Ouid {
+  private apiInfo: { url: string; token: string } | undefined;
+
+  constructor(
+    readonly world: World,
+    readonly child: ChildProcess,
+    readonly connection: Connection,
+    readonly exited: Promise<number | null>,
+    readonly stderr: () => string,
+  ) {}
+
+  get hello(): Hello {
+    return this.connection.hello;
+  }
+
+  call<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
+    return this.connection.call<T>(channel, ...args);
+  }
+
+  send(channel: string, ...args: unknown[]): void {
+    this.connection.send(channel, ...args);
+  }
+
+  onPush(listener: PushListener): () => void {
+    return this.connection.onPush(listener);
+  }
+
+  waitForPush<T extends unknown[] = unknown[]>(channel: string, match?: (args: T) => boolean, timeoutMs?: number) {
+    return this.connection.waitForPush<T>(channel, match, timeoutMs);
+  }
+
+  /** The HTTP API's base URL and a host token of the test's own. */
+  async api(): Promise<{ url: string; token: string }> {
+    this.apiInfo ??= await this.call<{ url: string; token: string }>('e2e:api');
+    return this.apiInfo;
+  }
+
+  /**
+   * A token acting as terminal or chat `id`: host-scoped, or a sandboxed command's.
+   * Minting a host token for an id replaces any host token it had, a live agent's included.
+   */
+  tokenFor(id: string, host = false): Promise<string> {
+    return this.call<string>('e2e:token-for', id, host);
+  }
+
+  async request<T = unknown>(
+    method: string,
+    route: string,
+    options: { body?: unknown; token?: string } = {},
+  ): Promise<HttpResult<T>> {
+    const { url, token } = await this.api();
+    const response = await fetch(`${url}${route}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${options.token ?? token}`,
+        ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+    const text = await response.text();
+    let body: unknown = text;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      /* not JSON */
+    }
+    return { status: response.status, body: body as T };
+  }
+
+  /** Runs the `ouijit` CLI against this ouid, as a process inside a session would. */
+  async cli<T = unknown>(args: string[], options: CliOptions = {}): Promise<CliResult<T>> {
+    const { url, token: own } = await this.api();
+    const token = options.token ?? (options.session ? await this.tokenFor(options.session, !options.sandboxed) : own);
+    const [file, argv] = command(cliBin, args);
+    return new Promise((resolve, reject) => {
+      const child = spawn(file, argv, {
+        cwd: options.cwd ?? this.world.root,
+        env: {
+          ...process.env,
+          HOME: this.world.home,
+          OUIJIT_API_URL: url,
+          OUIJIT_API_TOKEN: token,
+          OUIJIT_USER_DATA: this.world.userData,
+          ...(options.session ? { OUIJIT_SESSION_ID: options.session } : {}),
+          ...options.env,
+        },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (chunk) => (stdout += String(chunk)));
+      child.stderr.on('data', (chunk) => (stderr += String(chunk)));
+      child.once('error', reject);
+      child.stdin.end(options.stdin ?? '');
+      child.once('close', (code) => {
+        let json: unknown;
+        try {
+          json = JSON.parse(stdout);
+        } catch {
+          json = undefined;
+        }
+        resolve({ code, stdout, stderr, json: json as T });
+      });
+    });
+  }
+
+  /** Like `cli`, but throws unless it exits 0, and returns the parsed output. */
+  async run<T = unknown>(args: string[], options: CliOptions = {}): Promise<T> {
+    const result = await this.cli<T>(args, options);
+    if (result.code !== 0) {
+      throw new Error(`ouijit ${args.join(' ')} exited ${result.code}: ${result.stderr || result.stdout}`);
+    }
+    return result.json;
+  }
+
+  /** Stops without draining; terminals' holders live on for the next ouid. */
+  async stop(signal: NodeJS.Signals = 'SIGTERM'): Promise<number | null> {
+    this.connection.close();
+    if (this.child.exitCode === null && this.child.signalCode === null) this.child.kill(signal);
+    return this.exited;
+  }
+
+  /** Ends every terminal and chat this ouid runs, holders included, and waits for it to go. */
+  async shutDown(): Promise<void> {
+    if (this.child.exitCode !== null || this.child.signalCode !== null) return;
+    await Promise.race([this.call('ouid:shutdown'), sleep(5000)]).catch(() => undefined);
+    await Promise.race([this.exited, sleep(5000)]);
+    if (this.child.exitCode === null && this.child.signalCode === null) this.child.kill('SIGKILL');
+    this.connection.close();
+  }
+}
+
+export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Polls `check` until it returns something truthy, and returns that. */
+export async function until<T>(what: string, check: () => T | Promise<T>, timeoutMs = 15_000): Promise<NonNullable<T>> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await check();
+    if (value) return value as NonNullable<T>;
+    if (Date.now() > deadline) throw new Error(`timed out waiting until ${what}`);
+    await sleep(50);
+  }
+}
+
+/** Spawns an ouid in `world` (a fresh one by default) and connects to it; it is shut down after the file. */
+export async function startOuid(world: World = createWorld(), options: StartOptions = {}): Promise<Ouid> {
+  const [file, argv] = command(options.bin ?? ouidBin, [
+    `--user-data=${world.userData}`,
+    `--worktrees=${world.worktrees}`,
+    ...(options.args ?? []),
+  ]);
+  const child = spawn(file, argv, {
+    cwd: world.root,
+    env: { ...process.env, HOME: world.home, OUIJIT_E2E: '1', ...options.env },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr?.on('data', (chunk) => (stderr += String(chunk)));
+  const exited = new Promise<number | null>((resolve) => child.once('exit', (code) => resolve(code)));
+  const socket = socketPathFor(world.userData);
+  const deadline = Date.now() + 20_000;
+  for (;;) {
+    try {
+      const connection = await Connection.connect(socket, 2000);
+      const ouid = new Ouid(world, child, connection, exited, () => stderr);
+      cleanups.push(() => ouid.shutDown());
+      return ouid;
+    } catch {
+      if (child.exitCode !== null) throw new Error(`ouid exited ${child.exitCode}: ${stderr}`);
+      if (Date.now() > deadline) throw new Error(`ouid did not start: ${stderr}`);
+      await sleep(100);
+    }
+  }
+}
+
+/** A git repository with one commit, added to `ouid` as a project. */
+export async function addProject(ouid: Ouid, name = 'project'): Promise<string> {
+  const dir = path.join(ouid.world.root, 'projects', name);
+  fs.mkdirSync(dir, { recursive: true });
+  const git = (...args: string[]) => {
+    const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+    if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr}`);
+  };
+  git('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(dir, 'README.md'), `# ${name}\n`);
+  git('add', '.');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'init');
+  const added = await ouid.call<{ success: boolean; error?: string }>('add-project', dir);
+  if (!added.success) throw new Error(`add-project ${dir}: ${added.error}`);
+  return dir;
+}

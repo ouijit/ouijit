@@ -25,6 +25,17 @@ export default defineConfig({
       },
       {
         test: {
+          name: 'acceptance',
+          globalSetup: ['./acceptance/harness/build.ts'],
+          setupFiles: ['./acceptance/harness/setup.ts'],
+          include: ['acceptance/**/*.test.ts'],
+          testTimeout: 60_000,
+          hookTimeout: 60_000,
+          isolate: true,
+        },
+      },
+      {
+        test: {
           name: 'renderer',
           environment: 'jsdom',
           setupFiles: ['./src/__tests__/agentGuard.ts', './src/__tests__/renderer/setup.ts'],
