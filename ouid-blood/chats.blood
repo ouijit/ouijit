@@ -71,7 +71,7 @@ pub fn invoke(st: ouid.State) -> Vec<str> {
         "chat:start", "chat:snapshot", "chat:list-live", "chat:list-cards", "chat:since",
         "chat:latest-for-task", "chat:empty-for-task", "chat:card-chats", "chat:prompt", "chat:stopBackground",
         "chat:answer", "chat:interrupt", "chat:set-model", "chat:stop", "chat:trash",
-        "chat:restore", "card:states", "chat:probe",
+        "chat:restore", "card:states", "chat:set-effort", "chat:set-mode", "chat:probe",
     ] {
         channels.push(c.clone())
     }
@@ -617,6 +617,14 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
     }
     if channel == "chat:interrupt" {
         interrupt(mut st, id, to)
+        return .Later
+    }
+    if channel == "chat:set-effort" {
+        set_effort(mut st, id, ouid.arg_str(args, 1) ?? "", to)
+        return .Later
+    }
+    if channel == "chat:set-mode" {
+        set_mode(mut st, id, ouid.arg_str(args, 1) ?? "", to)
         return .Later
     }
     if channel == "chat:set-model" {

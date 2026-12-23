@@ -1,38 +1,855 @@
 namespace ouid.chats
 
-// The codex driver, ported from `src/agents/drivers/codex.ts`.
+// The codex driver, ported from `src/agents/drivers/codex.ts`: `codex app-server`, JSON-RPC over
+// stdio without the "jsonrpc" member.
+
+pub struct CodexRpc {
+    pub id: u64,
+    pub what: str,
+}
 
 pub struct Codex {
     pub child: u64,
+    pub inbox: std.bytes.Bytes,
+    pub stderr_tail: str,
+    pub next_id: u64,
+    pub pending: Vec<CodexRpc>,
+    pub thread_id: str,
+    pub turn_id: str,
+    pub model: str,
+    pub effort: str,
+    pub approval_policy: str,
+    pub resume: str,
+    pub closing: bool,
+    pub cwd: str,
+    pub instructions: str,
+    pub counter: u64,
+    pub title_out: str,
+    pub title_placeholder: str,
 }
 
 pub fn Codex.new() -> Codex {
-    Codex { child: 0 }
+    Codex {
+        child: 0,
+        inbox: std.bytes.Bytes.new(),
+        stderr_tail: "",
+        next_id: 1,
+        pending: [],
+        thread_id: "",
+        turn_id: "",
+        model: "",
+        effort: "",
+        approval_policy: "",
+        resume: "",
+        closing: false,
+        cwd: "",
+        instructions: "",
+        counter: 0,
+        title_out: "",
+        title_placeholder: "",
+    }
 }
 
+priv fn codex_capabilities() -> std.json.Value {
+    object([
+        ("images", ouid.flag(true)), ("steer", ouid.flag(true)), ("queue", ouid.flag(false)),
+        ("interrupt", ouid.flag(true)), ("models", ouid.flag(true)), ("effort", ouid.flag(true)),
+        ("modes", ouid.flag(true)), ("commands", ouid.flag(false)), ("fork", ouid.flag(true)),
+        ("rewind", ouid.flag(false)), ("compact", ouid.flag(true)),
+    ])
+}
+
+/// The approval policies Codex's `/approvals` offers. The thread starts on whatever the user's
+/// config says.
+priv fn approval_modes() -> std.json.Value {
+    ouid.list([
+        mode_option("untrusted", "Ask first", "Ask before running anything not known to be safe", 1),
+        mode_option("on-request", "Ask when needed", "Ask when a command needs more than the sandbox allows", 2),
+        mode_option("never", "Never ask", "Run without asking; failures go back to the model", 3),
+        mode_option("full-access", "Full access", "No sandbox and no asking: network and every file", 4),
+    ])
+}
+
+priv fn mode_option(id: str, label: str, description: str, latitude: u64) -> std.json.Value {
+    object([("id", ouid.text(id)), ("label", ouid.text(label)), ("description", ouid.text(description)), ("latitude", ouid.number(latitude))])
+}
+
+priv fn approval_options() -> std.json.Value {
+    ouid.list([
+        request_option("accept", "Allow", "allow_once"),
+        request_option("acceptForSession", "Allow for this session", "allow_always"),
+        request_option("decline", "Decline", "reject_once"),
+    ])
+}
+
+priv fn request_option(id: str, label: str, kind: str) -> std.json.Value {
+    object([("id", ouid.text(id)), ("label", ouid.text(label)), ("kind", ouid.text(kind))])
+}
+
+// ── The wire ────────────────────────────────────────────────────────
+
+priv fn codex_write(mut st: ouid.State, s: Session, message: std.json.Value) {
+    let text = message.encode()
+    text.push("\n")
+    st.write_child(s.codex.child, std.bytes.of_str(text))
+}
+
+priv fn codex_request(mut st: ouid.State, mut s: Session, method: str, params: std.json.Value, what: str) {
+    let id = s.codex.next_id
+    s.codex.next_id += 1
+    s.codex.pending.push(CodexRpc { id, what: what.clone() })
+    codex_write(mut st, s, object([("id", ouid.number(id)), ("method", ouid.text(method)), ("params", params.clone())]))
+}
+
+// ── Starting ────────────────────────────────────────────────────────
+
+/// Spawns `codex app-server` and opens its thread; `launched` or `launch_failed` follows.
 pub fn codex_start(mut st: ouid.State, mut s: Session, resume: Option<str>, env: Vec<str>) -> Option<str> needs { ouid.Os } {
-    .Some("${agent_label(s.agent)} is not installed")
+    let .Some(binary) = on_path(st, "codex") else { return .Some("Codex is not installed") }
+    if refuse_real_agent(st, binary) is .Some(why) {
+        return .Some(why)
+    }
+    s.codex = Codex.new()
+    s.codex.cwd = s.cwd.clone()
+    s.codex.instructions = s.instructions_for_agent.clone()
+    s.codex.resume = resume.clone() ?? ""
+    s.codex.approval_policy = s.launch_mode.clone() ?? ""
+    s.generation += 1
+    let wrapped = match wrap_in_sandbox(mut st, s, binary, ["app-server"]) {
+        .Ok(w) => w,
+        .Err(message) => return .Some(message),
+    }
+    let command: Vec<str> = [wrapped.file.clone()]
+    for a in wrapped.args { command.push(a.clone()) }
+    let full = env.clone()
+    for e in wrapped.env { full.push(e.clone()) }
+    let spawned = try {
+        Option<u64>.Some(st.start_child("chats", "${s.id}#${s.generation}", command, s.cwd, full)?)
+    } catch {
+        std.sys.IoError { .. } => Option<u64>.None,
+    }
+    let .Some(child) = spawned else { return .Some("Codex: could not start it") }
+    s.codex.child = child
+    s.driver = "codex"
+    st.info("spawning agent", object([("id", ouid.text(s.id)), ("file", ouid.text(binary))]))
+    codex_request(mut st, mut s, "initialize", object([
+        ("clientInfo", object([("name", ouid.text("ouijit")), ("title", ouid.text("Ouijit")), ("version", ouid.text("1"))])),
+        ("capabilities", object([("experimentalApi", ouid.flag(true))])),
+    ]), "initialize")
+    .None
 }
 
-pub fn codex_prompt(mut st: ouid.State, mut s: Session, node: std.json.Value) needs { ouid.Os } {}
+priv fn thread_params(s: Session) -> std.json.Value {
+    let p = object([("cwd", ouid.text(s.codex.cwd))])
+    if s.codex.instructions.len() > 0 { p = set(p, "developerInstructions", ouid.text(s.codex.instructions)) }
+    p
+}
 
-/// Mid-turn: `how` is `steer` or `queue`.
+priv fn opened(mut st: ouid.State, mut s: Session, response: std.json.Value) needs { ouid.Os } {
+    s.codex.thread_id = str_of(ouid.field(response, "thread"), "id")
+    s.codex.model = str_of(response, "model")
+    s.codex.effort = str_of(response, "reasoningEffort")
+    let patch = object([("modes", approval_modes()), ("agentSessionId", ouid.text(s.codex.thread_id))])
+    if ouid.field_str(response, "approvalPolicy") is .Some(policy) { patch = set(patch, "mode", ouid.text(policy)) }
+    if s.codex.model.len() > 0 { patch = set(patch, "model", ouid.text(s.codex.model)) }
+    if s.codex.effort.len() > 0 { patch = set(patch, "effort", ouid.text(s.codex.effort)) }
+    sink_session(mut st, mut s, patch)
+    if s.codex.resume.len() > 0 {
+        codex_request(mut st, mut s, "thread/read", object([("threadId", ouid.text(s.codex.thread_id)), ("includeTurns", ouid.flag(true))]), "history")
+    } else {
+        codex_request(mut st, mut s, "model/list", object([]), "models-start")
+    }
+}
+
+/// The models it lists; a model asked for at the start is chosen from them, by id or name.
+priv fn models_listed(mut st: ouid.State, mut s: Session, result: std.json.Value) needs { ouid.Os } {
+    let visible: Vec<std.json.Value> = []
+    for m in items_of(ouid.field(result, "data")) {
+        if !truthy(m, "hidden") { visible.push(m.clone()) }
+    }
+    let models: Vec<std.json.Value> = []
+    for m in visible {
+        let id = ouid.field_str(m, "model") ?? str_of(m, "id")
+        let o = object([("id", ouid.text(id)), ("label", ouid.text(ouid.field_str(m, "displayName") ?? id))])
+        if ouid.field_str(m, "description") is .Some(d) { o = set(o, "description", ouid.text(d)) }
+        models.push(o)
+    }
+    let current = std.json.Value.Null
+    for m in visible {
+        if current.is_null() && str_of(m, "model") == s.codex.model { current = m.clone() }
+    }
+    for m in visible {
+        if current.is_null() && truthy(m, "isDefault") { current = m.clone() }
+    }
+    let efforts: Vec<std.json.Value> = []
+    for option in items_of(ouid.field(current, "supportedReasoningEfforts")) {
+        let id = ouid.field_str(option, "reasoningEffort") ?? (ouid.field_str(option, "effort") ?? (option.as_str() ?? ""))
+        let o = object([("id", ouid.text(id)), ("label", ouid.text(id))])
+        if ouid.field_str(option, "description") is .Some(d) { o = set(o, "description", ouid.text(d)) }
+        efforts.push(o)
+    }
+    sink_session(mut st, mut s, object([("models", ouid.list(models.clone())), ("efforts", ouid.list(move efforts))]))
+}
+
+priv fn choose_launch_model(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    let .Some(wanted) = s.launch_model.clone() else { return }
+    s.launch_model = .None
+    let models = items_of(ouid.field(s.info, "models"))
+    if models.len() == 0 {
+        codex_close(mut st, mut s)
+        launch_failed(mut st, mut s, "Codex did not say which models it has")
+        return
+    }
+    let asked = std.text.ascii_lower_str(wanted)
+    let ids: Vec<str> = []
+    let found: Option<str> = .None
+    for m in models {
+        let id = str_of(m, "id")
+        ids.push(id.clone())
+        if found.is_none() && (std.text.ascii_lower_str(id) == asked || std.text.ascii_lower_str(str_of(m, "label")) == asked) {
+            found = .Some(id)
+        }
+    }
+    let .Some(model) = found else {
+        codex_close(mut st, mut s)
+        launch_failed(mut st, mut s, "No model called $wanted for Codex. Choose one of: ${std.text.join(ids, ", ")}")
+        return
+    }
+    s.codex.model = model.clone()
+    emit_patch(mut st, mut s, object([("model", ouid.text(model))]))
+    codex_request(mut st, mut s, "model/list", object([]), "models")
+}
+
+priv fn ready(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    choose_launch_model(mut st, mut s)
+    if s.driver != "codex" { return }
+    s.acp.capabilities = codex_capabilities()
+    launched(mut st, mut s)
+}
+
+/// A resumed thread's turns, as the agent kept them, replace what Ouijit had of the same nodes.
+priv fn history(mut st: ouid.State, mut s: Session, thread: std.json.Value) needs { ouid.Os } {
+    for turn in items_of(ouid.field(thread, "turns")) {
+        for item in items_of(ouid.field(turn, "items")) {
+            if codex_item_node(item, false) is .Some(node) {
+                emit_node(mut st, mut s, node)
+            }
+        }
+        if str_of(turn, "status") == "interrupted" {
+            emit_node(mut st, mut s, stopped_node("codex-stopped-${str_of(turn, "id")}", now_ms()))
+        }
+    }
+}
+
+// ── Items as nodes ──────────────────────────────────────────────────
+
+priv fn node_id(item_id: str) -> str {
+    "codex-$item_id"
+}
+
+priv fn item_status(status: str) -> str {
+    if status == "inProgress" { return "running" }
+    if status == "failed" { return "failed" }
+    if status == "declined" { return "declined" }
+    "completed"
+}
+
+priv fn text_of(content: std.json.Value) -> str {
+    let parts: Vec<str> = []
+    for part in items_of(content) {
+        if str_of(part, "type") == "text" { parts.push(str_of(part, "text")) }
+    }
+    std.text.join(parts, "\n")
+}
+
+priv fn joined(v: std.json.Value) -> str {
+    let parts: Vec<str> = []
+    for p in items_of(v) { parts.push(p.as_str() ?? "") }
+    std.text.join(parts, "\n\n")
+}
+
+priv fn file_changes(changes: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for change in items_of(changes) {
+        let kind = ouid.field(change, "kind")
+        let moved = ouid.field_str(kind, "move_path")
+        let path = str_of(change, "path")
+        let change_kind = if str_of(kind, "type") == "add" { "add" } else if str_of(kind, "type") == "delete" { "delete" } else if moved.is_some() { "move" } else { "modify" }
+        let o = object([("path", ouid.text(moved ?? path.clone())), ("change", ouid.text(change_kind))])
+        if moved.is_some() { o = set(o, "movedFrom", ouid.text(path)) }
+        if ouid.field_str(change, "diff") is .Some(d) { o = set(o, "diff", ouid.text(d)) }
+        out.push(o)
+    }
+    out
+}
+
+priv fn tool_node(item: std.json.Value, tool: str, name: str, title: str, input: std.json.Value, output: str, status: str) -> std.json.Value needs { ouid.Os } {
+    object([
+        ("id", ouid.text(node_id(str_of(item, "id")))),
+        ("kind", ouid.text("tool_call")),
+        ("parentId", std.json.Value.Null),
+        ("createdAt", ouid.number(now_ms())),
+        ("tool", ouid.text(tool)),
+        ("name", ouid.text(name)),
+        ("title", ouid.text(title)),
+        ("input", input.clone()),
+        ("output", ouid.text(output)),
+        ("files", ouid.list([])),
+        ("status", ouid.text(status)),
+    ])
+}
+
+priv fn base_node(id: str, kind: str) -> std.json.Value needs { ouid.Os } {
+    object([("id", ouid.text(id)), ("kind", ouid.text(kind)), ("parentId", std.json.Value.Null), ("createdAt", ouid.number(now_ms()))])
+}
+
+priv fn json_text(v: std.json.Value) -> str {
+    if v.is_null() { "" } else { v.encode() }
+}
+
+/// One app-server item as a transcript node. The same shape arrives live and from `thread/read`.
+/// `running` marks a message or a thought that has only started.
+priv fn codex_item_node(item: std.json.Value, running: bool) -> Option<std.json.Value> needs { ouid.Os } {
+    let id = node_id(str_of(item, "id"))
+    let kind = str_of(item, "type")
+    let status = ouid.field_str(item, "status") ?? ""
+    if kind == "userMessage" {
+        let n = base_node(ouid.field_str(item, "clientId") ?? id, "user_message")
+        return .Some(merged(n, object([("text", ouid.text(text_of(ouid.field(item, "content")))), ("attachments", ouid.list([])), ("delivery", ouid.text("prompt"))])))
+    }
+    if kind == "agentMessage" {
+        return .Some(merged(base_node(id, "assistant_message"), object([("text", ouid.text(str_of(item, "text"))), ("status", ouid.text(if running { "running" } else { "completed" }))])))
+    }
+    if kind == "reasoning" {
+        let summary = joined(ouid.field(item, "summary"))
+        let text = if summary.len() > 0 { summary } else { joined(ouid.field(item, "content")) }
+        return .Some(merged(base_node(id, "reasoning"), object([("text", ouid.text(text)), ("status", ouid.text(if running { "running" } else { "completed" }))])))
+    }
+    if kind == "plan" {
+        return .Some(merged(base_node(id, "plan"), object([("entries", ouid.list([])), ("proposal", ouid.text(str_of(item, "text")))])))
+    }
+    if kind == "commandExecution" {
+        let command = str_of(item, "command")
+        let n = tool_node(item, "command", "shell", command, object([("command", ouid.field(item, "command")), ("cwd", ouid.field(item, "cwd"))]), str_of(item, "aggregatedOutput"), item_status(status))
+        n = set(n, "command", ouid.text(command))
+        if ouid.field_str(item, "cwd") is .Some(c) { n = set(n, "cwd", ouid.text(c)) }
+        if ouid.field(item, "exitCode").as_i64() is .Some(code) { n = set(n, "exitCode", ouid.int(code)) }
+        return .Some(n)
+    }
+    if kind == "fileChange" {
+        let files = file_changes(ouid.field(item, "changes"))
+        let title = if files.len() == 1 { "Edit ${str_of(files[0], "path")}" } else { "Edit ${files.len()} files" }
+        let n = tool_node(item, "edit", "apply_patch", title, ouid.field(item, "changes"), "", item_status(status))
+        return .Some(set(n, "files", ouid.list(move files)))
+    }
+    if kind == "mcpToolCall" {
+        let server = str_of(item, "server")
+        let tool = str_of(item, "tool")
+        let result = ouid.field(item, "result")
+        let output = if !result.is_null() { result.encode() } else { json_text(ouid.field(item, "error")) }
+        return .Some(tool_node(item, "mcp", "$server.$tool", "$server: $tool", ouid.field(item, "arguments"), output, item_status(status)))
+    }
+    if kind == "dynamicToolCall" {
+        return .Some(tool_node(item, "other", ouid.field_str(item, "tool") ?? "tool", ouid.field_str(item, "tool") ?? "Tool", ouid.field(item, "arguments"), "", item_status(status)))
+    }
+    if kind == "collabAgentToolCall" || kind == "subAgentActivity" {
+        let title = ouid.field_str(item, "prompt") ?? (ouid.field_str(item, "description") ?? (ouid.field_str(item, "tool") ?? "Subagent"))
+        return .Some(tool_node(item, "subagent", kind, title, item, "", item_status(status)))
+    }
+    if kind == "webSearch" {
+        return .Some(tool_node(item, "fetch", "web_search", "Search: ${str_of(item, "query")}", object([("query", ouid.field(item, "query"))]), "", "completed"))
+    }
+    if kind == "imageView" {
+        return .Some(tool_node(item, "read", "view_image", "View ${ouid.field_str(item, "path") ?? "image"}", object([("path", ouid.field(item, "path"))]), "", "completed"))
+    }
+    if kind == "contextCompaction" {
+        return .Some(set(base_node(id, "compaction"), "trigger", ouid.text("auto")))
+    }
+    if kind == "enteredReviewMode" || kind == "exitedReviewMode" {
+        return .Some(merged(base_node(id, "notice"), object([("level", ouid.text("info")), ("text", ouid.text(if kind == "enteredReviewMode" { "Review started" } else { "Review finished" }))])))
+    }
+    .None
+}
+
+priv fn plan_entries(plan: std.json.Value) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for step in items_of(plan) {
+        let status = str_of(step, "status")
+        let mapped = if status == "completed" { "completed" } else if status == "inProgress" { "in_progress" } else { "pending" }
+        out.push(object([("text", ouid.text(str_of(step, "step"))), ("status", ouid.text(mapped))]))
+    }
+    ouid.list(move out)
+}
+
+priv fn codex_input(node: std.json.Value) -> std.json.Value {
+    let parts: Vec<std.json.Value> = []
+    let text = str_of(node, "text")
+    if text.len() > 0 {
+        parts.push(object([("type", ouid.text("text")), ("text", ouid.text(text)), ("text_elements", ouid.list([]))]))
+    }
+    for a in items_of(ouid.field(node, "attachments")) {
+        if str_of(a, "mimeType").starts_with("image/") {
+            parts.push(object([("type", ouid.text("localImage")), ("path", ouid.field(a, "path"))]))
+        } else {
+            parts.push(object([("type", ouid.text("mention")), ("name", ouid.field(a, "name")), ("path", ouid.field(a, "path"))]))
+        }
+    }
+    ouid.list(move parts)
+}
+
+// ── What the agent says ─────────────────────────────────────────────
+
+pub fn codex_child(mut st: ouid.State, mut s: Session, name: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    if name == "title" {
+        title_event(mut st, mut s, event)
+        return
+    }
+    match event {
+        .Output { stream, bytes } => codex_output(mut st, mut s, stream, bytes),
+        .Exited { code, signal } => codex_exited(mut st, mut s, code, signal),
+    }
+}
+
+priv fn codex_output(mut st: ouid.State, mut s: Session, stream: ouid.Stream, bytes: Vec<u8>) needs { ouid.Os } {
+    if stream == .Stderr {
+        s.codex.stderr_tail.push(std.text.from_utf8_lossy(bytes))
+        if s.codex.stderr_tail.len() > 2000 {
+            let cut = s.codex.stderr_tail.floor_char_boundary(s.codex.stderr_tail.len() - 2000)
+            s.codex.stderr_tail = s.codex.stderr_tail[cut..].clone()
+        }
+        return
+    }
+    s.codex.inbox.push_bytes(bytes)
+    loop {
+        let buf = s.codex.inbox.view_of()
+        let end = std.bytes.find(buf, 0, buf.len(), b"\n")
+        if end == buf.len() {
+            break
+        }
+        let line = std.text.from_utf8_lossy(buf[0..end])
+        s.codex.inbox.consume(end + 1)
+        codex_line(mut st, mut s, line)
+    }
+}
+
+priv fn codex_line(mut st: ouid.State, mut s: Session, line: str) needs { ouid.Os } {
+    if line.trim().len() == 0 { return }
+    let message = try { std.json.Value.parse(line)? } catch {
+        std.json.Bad { .. } => {
+            st.info("non-JSON line from codex", object([("id", ouid.text(s.id))]))
+            return
+        },
+    }
+    let id = ouid.field(message, "id")
+    match ouid.field_str(message, "method") {
+        .Some(m) => {
+            if id.is_null() {
+                codex_notification(mut st, mut s, m, ouid.field(message, "params"))
+            } else {
+                codex_incoming(mut st, mut s, id, m, ouid.field(message, "params"))
+            }
+        },
+        .None => {
+            let n = id.as_u64() ?? 0
+            let .Some(i) = s.codex.pending.find_index { p => p.id == n } else { return }
+            let what = s.codex.pending[i].what.clone()
+            s.codex.pending.retain { p => p.id != n }
+            let error = ouid.field(message, "error")
+            if error.is_null() {
+                codex_result(mut st, mut s, what, ouid.field(message, "result"))
+            } else {
+                codex_failed(mut st, mut s, what, ouid.field_str(error, "message") ?? "Codex refused the request")
+            }
+        },
+    }
+}
+
+priv fn codex_result(mut st: ouid.State, mut s: Session, what: str, result: std.json.Value) needs { ouid.Os } {
+    if what == "initialize" {
+        codex_write(mut st, s, object([("method", ouid.text("initialized"))]))
+        let params = thread_params(s)
+        if s.codex.resume.len() > 0 {
+            codex_request(mut st, mut s, "thread/resume", set(params, "threadId", ouid.text(s.codex.resume)), "thread")
+        } else {
+            codex_request(mut st, mut s, "thread/start", params, "thread")
+        }
+    } else if what == "thread" {
+        opened(mut st, mut s, result)
+    } else if what == "history" {
+        history(mut st, mut s, ouid.field(result, "thread"))
+        codex_request(mut st, mut s, "model/list", object([]), "models-start")
+    } else if what == "models-start" {
+        models_listed(mut st, mut s, result)
+        ready(mut st, mut s)
+    } else if what == "models" {
+        models_listed(mut st, mut s, result)
+    } else if what == "clear" {
+        s.codex.thread_id = str_of(ouid.field(result, "thread"), "id")
+        s.codex.turn_id = ""
+        sink_reset(mut st, mut s)
+        sink_session(mut st, mut s, object([("agentSessionId", ouid.text(s.codex.thread_id))]))
+    }
+}
+
+priv fn codex_failed(mut st: ouid.State, mut s: Session, what: str, message: str) needs { ouid.Os } {
+    if what == "initialize" || what == "thread" || what == "history" {
+        let tail = s.codex.stderr_tail.trim()
+        codex_close(mut st, mut s)
+        launch_failed(mut st, mut s, if tail.len() > 0 { tail } else { message })
+    } else if what == "models-start" {
+        st.info("codex model/list failed", object([("id", ouid.text(s.id)), ("error", ouid.text(message))]))
+        ready(mut st, mut s)
+    } else if what == "turn" {
+        codex_notice(mut st, mut s, "error", message)
+        sink_session(mut st, mut s, object([("status", ouid.text("idle"))]))
+    } else if what != "models" {
+        codex_notice(mut st, mut s, "error", message)
+    }
+}
+
+priv fn codex_notification(mut st: ouid.State, mut s: Session, method: str, params: std.json.Value) needs { ouid.Os } {
+    if method == "turn/started" {
+        s.codex.turn_id = str_of(ouid.field(params, "turn"), "id")
+        sink_session(mut st, mut s, object([("status", ouid.text("running"))]))
+    } else if method == "turn/completed" {
+        let turn = ouid.field(params, "turn")
+        s.codex.turn_id = ""
+        let status = str_of(turn, "status")
+        if status == "failed" {
+            codex_notice(mut st, mut s, "error", ouid.field_str(ouid.field(turn, "error"), "message") ?? "The turn failed")
+        } else if status == "interrupted" {
+            sink_node(mut st, mut s, stopped_node("codex-stopped-${str_of(turn, "id")}", now_ms()))
+        }
+        sink_session(mut st, mut s, object([("status", ouid.text("idle"))]))
+    } else if method == "item/started" || method == "item/completed" {
+        let item = ouid.field(params, "item")
+        // The host wrote the message it sent; the echo says the agent has it.
+        if str_of(item, "type") == "userMessage" && has(item, "clientId") {
+            if method == "item/started" { read(mut st, mut s, str_of(item, "clientId")) }
+            return
+        }
+        if codex_item_node(item, method == "item/started") is .Some(node) {
+            sink_node(mut st, mut s, node)
+        }
+    } else if method == "item/agentMessage/delta" || method == "item/reasoning/summaryTextDelta" || method == "item/reasoning/textDelta" {
+        sink_append(mut st, mut s, node_id(str_of(params, "itemId")), "text", str_of(params, "delta"))
+    } else if method == "item/commandExecution/outputDelta" {
+        sink_append(mut st, mut s, node_id(str_of(params, "itemId")), "output", str_of(params, "delta"))
+    } else if method == "turn/plan/updated" {
+        sink_node(mut st, mut s, set(base_node("codex-plan-${str_of(params, "turnId")}", "plan"), "entries", plan_entries(ouid.field(params, "plan"))))
+    } else if method == "thread/tokenUsage/updated" {
+        let usage = ouid.field(params, "tokenUsage")
+        let o = object([("contextTokens", ouid.number(ouid.field_u64(ouid.field(usage, "last"), "totalTokens") ?? 0))])
+        if ouid.field_u64(usage, "modelContextWindow") is .Some(w) { o = set(o, "contextWindow", ouid.number(w)) }
+        sink_session(mut st, mut s, object([("usage", o)]))
+    } else if method == "error" {
+        let message = ouid.field_str(ouid.field(params, "error"), "message") ?? "Codex reported an error"
+        if truthy(params, "willRetry") {
+            sink_session(mut st, mut s, object([("retrying", object([("reason", ouid.text(message)), ("since", ouid.number(now_ms()))]))]))
+        } else {
+            codex_notice(mut st, mut s, "error", message)
+        }
+    } else if method == "warning" || method == "configWarning" || method == "deprecationNotice" {
+        codex_notice(mut st, mut s, "warning", ouid.field_str(params, "message") ?? (ouid.field_str(params, "summary") ?? method))
+    } else if method == "thread/settings/updated" {
+        if ouid.field_str(params, "model") is .Some(m) { sink_session(mut st, mut s, object([("model", ouid.text(m))])) }
+    }
+}
+
+priv fn approval_request(id: str, title: str, params: std.json.Value) -> std.json.Value {
+    let r = object([
+        ("id", ouid.text(id)),
+        ("parentId", std.json.Value.Null),
+        ("request", ouid.text("approval")),
+        ("title", ouid.text(title)),
+        ("options", approval_options()),
+        ("questions", ouid.list([])),
+    ])
+    if ouid.field_str(params, "reason") is .Some(reason) { r = set(r, "detail", ouid.text(reason)) }
+    if has(params, "itemId") { r = set(r, "toolCallId", ouid.text(node_id(str_of(params, "itemId")))) }
+    r
+}
+
+priv fn codex_incoming(mut st: ouid.State, mut s: Session, id: std.json.Value, method: str, params: std.json.Value) needs { ouid.Os } {
+    let item = str_of(params, "itemId")
+    if method == "item/commandExecution/requestApproval" {
+        let title = "Run ${ouid.field_str(params, "command") ?? "a command"}"
+        sink_ask(mut st, mut s, id, approval_request("codex-approval-$item-${str_of(params, "approvalId")}", title, params))
+    } else if method == "item/fileChange/requestApproval" {
+        sink_ask(mut st, mut s, id, approval_request("codex-approval-$item", "Apply file changes", params))
+    } else if method == "item/permissions/requestApproval" {
+        let key = if item.len() > 0 { item } else { "${now_ms()}" }
+        let r = approval_request("codex-permissions-$key", ouid.field_str(params, "reason") ?? "Grant additional permissions", object([]))
+        sink_ask(mut st, mut s, id, r)
+    } else if method == "item/tool/requestUserInput" {
+        let questions = items_of(ouid.field(params, "questions"))
+        let asked: Vec<std.json.Value> = []
+        for q in questions {
+            let options: Vec<std.json.Value> = []
+            for o in items_of(ouid.field(q, "options")) {
+                let opt = object([("label", ouid.text(ouid.field_str(o, "label") ?? (o.as_str() ?? "")))])
+                if ouid.field_str(o, "description") is .Some(d) { opt = set(opt, "description", ouid.text(d)) }
+                options.push(opt)
+            }
+            let entry = object([
+                ("id", ouid.text(str_of(q, "id"))),
+                ("question", ouid.text(str_of(q, "question"))),
+                ("options", ouid.list(move options)),
+                ("multiSelect", ouid.flag(false)),
+                ("allowText", ouid.flag(ouid.field_bool(q, "isOther") == .Some(true) || !ouid.field(q, "options").is_array())),
+            ])
+            if ouid.field_str(q, "header") is .Some(h) { entry = set(entry, "header", ouid.text(h)) }
+            asked.push(entry)
+        }
+        let title = if questions.len() == 1 { str_of(questions[0], "question") } else { "Codex has questions" }
+        sink_ask(mut st, mut s, id, object([
+            ("id", ouid.text("codex-input-$item")),
+            ("parentId", std.json.Value.Null),
+            ("request", ouid.text("questions")),
+            ("title", ouid.text(title)),
+            ("options", ouid.list([])),
+            ("questions", ouid.list(move asked)),
+        ]))
+    } else {
+        codex_write(mut st, s, object([("id", id.clone()), ("error", object([("code", ouid.int(-32601)), ("message", ouid.text("Ouijit does not handle $method"))]))]))
+    }
+}
+
+/// How the person answered the agent's request, in the shape app-server takes back.
+pub fn codex_answer(mut st: ouid.State, mut s: Session, rpc_id: std.json.Value, answer: std.json.Value) needs { ouid.Os } {
+    let kind = str_of(answer, "kind")
+    let result = if kind == "answers" {
+        let out = std.json.object()
+        if ouid.field(answer, "answers") is std.json.Value.Object { keys, values } {
+            for i in 0..keys.len() {
+                out.push(keys[i].clone(), object([("answers", values[i].clone())]))
+            }
+        }
+        object([("answers", out.finish())])
+    } else {
+        object([("decision", ouid.text(if kind == "option" { str_of(answer, "optionId") } else { "cancel" }))])
+    }
+    codex_write(mut st, s, object([("id", rpc_id.clone()), ("result", result)]))
+}
+
+priv fn codex_notice(mut st: ouid.State, mut s: Session, level: str, text: str) needs { ouid.Os } {
+    s.codex.counter += 1
+    let n = base_node("codex-notice-${now_ms()}-${s.codex.counter}", "notice")
+    sink_node(mut st, mut s, merged(n, object([("level", ouid.text(level)), ("text", ouid.text(text))])))
+}
+
+priv fn codex_exited(mut st: ouid.State, mut s: Session, code: i32, signal: i32) needs { ouid.Os } {
+    let was = s.codex.pending.clone()
+    s.codex.pending.clear()
+    let code_text = if signal != 0 { "signal" } else { "$code" }
+    let starting = s.starting
+    let tail = s.codex.stderr_tail.trim()
+    let detail = if tail.len() > 0 { tail } else { "Codex exited (code $code_text)" }
+    if s.codex.closing || s.driver != "codex" {
+        return
+    }
+    let opening = false
+    for p in was {
+        if p.what == "initialize" || p.what == "thread" || p.what == "history" { opening = true }
+    }
+    if starting && opening {
+        s.codex.closing = true
+        launch_failed(mut st, mut s, detail)
+        return
+    }
+    sink_session(mut st, mut s, object([
+        ("status", ouid.text(if code == 0 && signal == 0 { "exited" } else { "error" })),
+        ("statusDetail", ouid.text(detail)),
+    ]))
+}
+
+// ── What the person does ────────────────────────────────────────────
+
+pub fn codex_prompt(mut st: ouid.State, mut s: Session, node: std.json.Value) needs { ouid.Os } {
+    let params = object([
+        ("threadId", ouid.text(s.codex.thread_id)),
+        ("clientUserMessageId", ouid.field(node, "id")),
+        ("input", codex_input(node)),
+    ])
+    if s.codex.model.len() > 0 { params = set(params, "model", ouid.text(s.codex.model)) }
+    if s.codex.effort.len() > 0 { params = set(params, "effort", ouid.text(s.codex.effort)) }
+    let policy = s.codex.approval_policy.clone()
+    if policy.len() > 0 {
+        params = set(params, "approvalPolicy", ouid.text(if policy == "full-access" { "never" } else { policy.clone() }))
+    }
+    if policy == "full-access" {
+        params = set(params, "sandboxPolicy", object([("type", ouid.text("dangerFullAccess"))]))
+    }
+    codex_request(mut st, mut s, "turn/start", params, "turn")
+}
+
+/// Into the running turn, which takes it at its next step.
 pub fn codex_send(mut st: ouid.State, mut s: Session, node: std.json.Value, how: str) needs { ouid.Os } {
-    codex_prompt(mut st, mut s, node)
+    if s.codex.turn_id.len() == 0 {
+        codex_prompt(mut st, mut s, node)
+        return
+    }
+    codex_request(mut st, mut s, "turn/steer", object([
+        ("threadId", ouid.text(s.codex.thread_id)),
+        ("clientUserMessageId", ouid.field(node, "id")),
+        ("input", codex_input(node)),
+        ("expectedTurnId", ouid.text(s.codex.turn_id)),
+    ]), "steer")
 }
 
-pub fn codex_interrupt(mut st: ouid.State, mut s: Session) needs { ouid.Os } {}
+pub fn codex_interrupt(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    if s.codex.turn_id.len() == 0 { return }
+    codex_request(mut st, mut s, "turn/interrupt", object([("threadId", ouid.text(s.codex.thread_id)), ("turnId", ouid.text(s.codex.turn_id))]), "interrupt")
+}
 
-pub fn codex_answer(mut st: ouid.State, mut s: Session, rpc_id: std.json.Value, answer: std.json.Value) needs { ouid.Os } {}
+/// Sent with the next turn; the efforts listed follow the model.
+pub fn codex_set_model(mut st: ouid.State, mut s: Session, model: str) needs { ouid.Os } {
+    s.codex.model = model.clone()
+    codex_request(mut st, mut s, "model/list", object([]), "models")
+}
 
-pub fn codex_set_model(mut st: ouid.State, mut s: Session, model: str) needs { ouid.Os } {}
+pub fn codex_set_effort(mut st: ouid.State, mut s: Session, effort: str) needs { ouid.Os } {
+    s.codex.effort = effort.clone()
+}
 
-pub fn codex_set_mode(mut st: ouid.State, mut s: Session, mode: str) needs { ouid.Os } {}
+/// Applies from the next turn, as `/approvals` does in Codex's terminal UI.
+pub fn codex_set_mode(mut st: ouid.State, mut s: Session, mode: str) needs { ouid.Os } {
+    s.codex.approval_policy = mode.clone()
+}
 
-pub fn codex_close(mut st: ouid.State, mut s: Session) needs { ouid.Os } {}
+pub fn codex_clear(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    codex_request(mut st, mut s, "thread/start", thread_params(s), "clear")
+}
 
-/// A child the driver started under `<chat id>#<generation>` or `<chat id>#<generation>#<name>`.
-pub fn codex_child(mut st: ouid.State, mut s: Session, name: str, event: ouid.ChildEvent) needs { ouid.Os } {}
+pub fn codex_compact(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    codex_request(mut st, mut s, "thread/compact/start", object([("threadId", ouid.text(s.codex.thread_id))]), "compact")
+}
 
-/// A timer the driver set under `<driver>:<chat id>:<name>`.
-pub fn codex_timer(mut st: ouid.State, mut s: Session, name: str) needs { ouid.Os } {}
+/// Its stdin closes and it is asked to go, then made to.
+pub fn codex_close(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
+    if s.codex.closing || s.codex.child == 0 { return }
+    s.codex.closing = true
+    s.codex.pending.clear()
+    st.end_child_input(s.codex.child)
+    let _ = st.signal_child(s.codex.child, 15)
+    st.after(KILL_GRACE_MS, "chats", "kill:${s.codex.child}")
+}
+
+pub fn codex_timer(mut st: ouid.State, mut s: Session, name: str) needs { ouid.Os } {
+    if name == "title" && s.codex.title_placeholder.len() > 0 {
+        s.codex.title_placeholder = ""
+    }
+}
+
+// ── A title from a one-shot ─────────────────────────────────────────
+
+priv const TITLE_TIMEOUT_MS: u64 = 30000
+priv const MAX_TITLE: u64 = 60
+
+/// A short title for a chat that opens with `message`, from `codex exec` in the chat's own
+/// sandbox and without its Ouijit token; it replaces `placeholder` unless the chat was renamed.
+pub fn codex_title(mut st: ouid.State, mut s: Session, message: str, placeholder: str) needs { ouid.Os } {
+    let .Some(binary) = on_path(st, "codex") else { return }
+    let cut = if message.len() > 2000 { message[0..message.floor_char_boundary(2000)].clone() } else { message.clone() }
+    let prompt = "Write a title of two to five words for a conversation that opens with the message below. Reply with the title alone.\n\n<message>\n$cut\n</message>"
+    let .Ok(wrapped) = wrap_in_sandbox(mut st, s, binary, ["exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", prompt]) else { return }
+    let command: Vec<str> = [wrapped.file.clone()]
+    for a in wrapped.args { command.push(a.clone()) }
+    let env = ouid.hooks.user_env(st)
+    for e in wrapped.env { env.push(e.clone()) }
+    let started = try {
+        Option<u64>.Some(st.start_child("chats", "${s.id}#${s.generation}#title", command, s.cwd, env)?)
+    } catch {
+        std.sys.IoError { .. } => Option<u64>.None,
+    }
+    let .Some(child) = started else { return }
+    st.end_child_input(child)
+    s.codex.title_out = ""
+    s.codex.title_placeholder = placeholder.clone()
+    st.after(TITLE_TIMEOUT_MS, "chats", "kill:$child")
+}
+
+priv fn title_event(mut st: ouid.State, mut s: Session, event: ouid.ChildEvent) needs { ouid.Os } {
+    match event {
+        .Output { stream, bytes } => {
+            if stream == .Stdout { s.codex.title_out.push(std.text.from_utf8_lossy(bytes)) }
+        },
+        .Exited { code, signal } => {
+            let placeholder = std.mem.take(mut s.codex.title_placeholder)
+            if code != 0 || signal != 0 || str_of(s.info, "label") != placeholder { return }
+            if clean_title(s.codex.title_out) is .Some(title) {
+                emit_patch(mut st, mut s, object([("label", ouid.text(title))]))
+            }
+        },
+    }
+}
+
+/// The last line an agent printed, as a title: no quotes, markup or closing full stop.
+pub fn clean_title(output: str) -> Option<str> {
+    let last: str = ""
+    for line in output.split("\n") {
+        let t = strip_ansi(line).trim()
+        if t.len() > 0 { last = t.clone() }
+    }
+    if last.len() == 0 { return .None }
+    let lower = std.text.ascii_lower_str(last)
+    if lower.starts_with("title:") { last = last[6..].trim().clone() }
+    let kept: str = ""
+    for c in last.chars() {
+        if c != '*' && c != '_' && c != '`' && c != '#' { std.text.push_char(mut kept, c) }
+    }
+    let chars: Vec<std.text.Char> = []
+    for c in kept.chars() { chars.push(c) }
+    let start: u64 = 0
+    let end = chars.len()
+    while start < end && is_quote(chars[start]) { start += 1 }
+    while end > start && is_quote(chars[end - 1]) { end -= 1 }
+    while end > start && (chars[end - 1] == '.' || chars[end - 1] == '!') { end -= 1 }
+    let out: str = ""
+    for i in start..end { std.text.push_char(mut out, chars[i]) }
+    let title = out.trim().clone()
+    if title.len() == 0 || chars_in(title) > MAX_TITLE { .None } else { .Some(title) }
+}
+
+priv fn chars_in(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() { n += 1 }
+    n
+}
+
+priv fn is_quote(c: std.text.Char) -> bool {
+    c == '"' || c == '\'' || c == 0x201C || c == 0x201D || c == 0x2018 || c == 0x2019
+}
+
+priv fn strip_ansi(line: str) -> str {
+    let out: str = ""
+    let escaping = false
+    for c in line.chars() {
+        if escaping {
+            if c == 'm' { escaping = false }
+        } else if c == 0x1b {
+            escaping = true
+        } else {
+            std.text.push_char(mut out, c)
+        }
+    }
+    out
+}
+
+test "a codex item becomes the node the transcript shows, and a one-shot's last line a title" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, ouid.Posix, ouid.db.Sqlite } {
+        let command = object([
+            ("type", ouid.text("commandExecution")), ("id", ouid.text("exec-1")), ("command", ouid.text("ls")),
+            ("cwd", ouid.text("/tmp")), ("status", ouid.text("declined")), ("aggregatedOutput", std.json.Value.Null),
+        ])
+        let .Some(node) = codex_item_node(command, false) else { assert false; return }
+        assert str_of(node, "id") == "codex-exec-1" && str_of(node, "status") == "declined" && str_of(node, "output") == ""
+        let echoed = object([("type", ouid.text("userMessage")), ("id", ouid.text("i")), ("clientId", ouid.text("m-1")), ("content", ouid.list([object([("type", ouid.text("text")), ("text", ouid.text("hi"))])]))])
+        let .Some(user) = codex_item_node(echoed, false) else { assert false; return }
+        assert str_of(user, "id") == "m-1" && str_of(user, "text") == "hi"
+        assert codex_item_node(object([("type", ouid.text("unknown")), ("id", ouid.text("x"))]), false).is_none()
+        assert clean_title("thinking…\n\"**About msg-1**.\"\n") == .Some("About msg-1")
+        assert clean_title("Title: Fix login") == .Some("Fix login")
+        assert clean_title("  \n") == .None
+    }
+}

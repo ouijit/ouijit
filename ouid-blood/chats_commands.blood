@@ -1,0 +1,49 @@
+namespace ouid.chats
+
+// `chat:set-effort` and `chat:set-mode` (`conversationCommands.ts`).
+
+pub fn set_effort(mut st: ouid.State, id: str, effort: str, to: Answer) needs { ouid.Os } {
+    let .Some(s) = take(mut st, id) else {
+        refuse(mut st, to, 404, "Chat session $id not found")
+        return
+    }
+    if s.driver.len() == 0 {
+        refuse(mut st, to, 500, ouid.field_str(s.info, "statusDetail") ?? "The agent is not running")
+    } else if s.driver == "claude" {
+        emit_patch(mut st, mut s, object([("effort", ouid.text(effort))]))
+        claude_call(mut st, s, "setEffort", [ouid.text(effort)], to)
+    } else if s.driver == "codex" {
+        codex_set_effort(mut st, mut s, effort)
+        emit_patch(mut st, mut s, object([("effort", ouid.text(effort))]))
+        reply(mut st, to, std.json.Value.Null)
+    } else {
+        refuse(mut st, to, 500, "This agent has no reasoning effort setting")
+    }
+    put(mut st, move s)
+}
+
+/// A mode picked during a turn waits for it to end, so the turn keeps the approvals it began with.
+pub fn set_mode(mut st: ouid.State, id: str, mode: str, to: Answer) needs { ouid.Os } {
+    let .Some(s) = take(mut st, id) else {
+        refuse(mut st, to, 404, "Chat session $id not found")
+        return
+    }
+    if s.driver.len() == 0 {
+        refuse(mut st, to, 500, ouid.field_str(s.info, "statusDetail") ?? "The agent is not running")
+    } else if s.busy() {
+        let pending = if ouid.field_str(s.info, "mode") == .Some(mode.clone()) { std.json.Value.Null } else { ouid.text(mode) }
+        emit_patch(mut st, mut s, object([("pendingMode", pending)]))
+        reply(mut st, to, std.json.Value.Null)
+    } else {
+        if s.driver == "claude" {
+            claude_call(mut st, s, "setMode", [ouid.text(mode)], .Nobody)
+        } else if is_native(s.driver) {
+            native_set_mode(mut st, mut s, mode)
+        } else {
+            acp_set_mode(mut st, mut s, mode)
+        }
+        emit_patch(mut st, mut s, object([("mode", ouid.text(mode)), ("pendingMode", std.json.Value.Null)]))
+        reply(mut st, to, std.json.Value.Null)
+    }
+    put(mut st, move s)
+}
