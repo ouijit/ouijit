@@ -87,7 +87,18 @@ priv fn commit_uncommitted(st: ouid.State, project_path: str, worktree_path: str
     r.out.trim().clone()
 }
 
+/// Saves the worktree's uncommitted work and asks for the worktree to go to the Trash: the caller
+/// holds its reply with `hold_for_task_trash` and runs this again once it has gone, to finish.
 pub fn trash_task(mut st: ouid.State, project_path: str, task_number: i64) -> std.json.Value needs { ouid.Os } {
+    let key = "$project_path\t$task_number"
+    if st.tasks.trash_preps.remove(key) is .Some(prep) {
+        let error = st.tasks.trash_outcomes.remove(prep.path) ?? "Error: the Trash did not answer"
+        if error.len() > 0 {
+            return failure("Failed to move worktree to trash: $error")
+        }
+        let _ = git(project_path, ["worktree", "prune"])
+        return finish_trash(st, project_path, task_number, with_field(prep.result, "worktreeTrashed", ouid.text(prep.path)), prep.changes)
+    }
     let .Some(t) = row(st, project_path, task_number) else { return failure("Task not found") }
     let o = std.json.object()
     o.push("success", ouid.flag(true))
@@ -118,10 +129,14 @@ pub fn trash_task(mut st: ouid.State, project_path: str, task_number: i64) -> st
         let _ = git(project_path, ["update-ref", trash_ref(task_number), p.clone()])
     }
     if worktree is .Some(w) {
-        std.sys.Fs.remove_tree(w) ?? ()
-        let _ = git(project_path, ["worktree", "prune"])
-        o.push("worktreeTrashed", ouid.text(w))
+        st.tasks.trash_preps.insert(key, TrashPrep { path: w.clone(), result: o.finish(), changes })
+        st.tasks.task_trash = .Some(w.clone())
+        return std.json.Value.Null
     }
+    finish_trash(st, project_path, task_number, o.finish(), changes)
+}
+
+priv fn finish_trash(st: ouid.State, project_path: str, task_number: i64, result: std.json.Value, changes: Option<str>) -> std.json.Value needs { ouid.Os } {
     try {
         let now = st.db.get("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AS at", [])?
         let at: str = if now is .Some(r) { r.text("at") ?? "" } else { "" }
@@ -137,7 +152,7 @@ pub fn trash_task(mut st: ouid.State, project_path: str, task_number: i64) -> st
     } catch {
         ouid.db.DbError { message, .. } => return failure(message),
     }
-    o.finish()
+    result.clone()
 }
 
 priv fn trashed_row(st: ouid.State, project_path: str, task_number: i64) -> Option<ouid.db.tasks.TaskRow> needs { ouid.Os } {
