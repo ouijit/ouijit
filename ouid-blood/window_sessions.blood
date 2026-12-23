@@ -53,6 +53,9 @@ pub fn caller(st: ouid.State, req: ouid.Request) -> Caller needs { ouid.Os } {
     if req.auth.host {
         return Caller { id: req.auth.session.clone(), sandboxed: false, access: "all" }
     }
+    if req.auth.forwarded {
+        return Caller { id: "", sandboxed: true, access: "all" }
+    }
     let access = match session(st, req.auth.session) {
         .Some(s) => cli_access(st, settings_of(s)),
         .None => "read",

@@ -22,15 +22,23 @@ helper process, `helper/claude.ts`, which ouid starts and owns. ACP chats need n
 
 ## On another machine
 
-An install to another machine (`machines_dial.blood`'s `stage`) copies `claude-helper.mjs` beside
-the server there, but not a Node: the server there runs the helper with that machine's own `node`
-(`OUID_NODE`, else the login shell's `PATH`). A machine without Node runs every chat but Claude's
-(ACP, Codex, pi and OpenCode run in Blood), and a Claude chat there fails to start with "Claude
-Code is not installed". `chat:probe` does not need the helper: it runs `claude --version` and
-`claude auth status` itself.
+A machine's ouid is this same binary, so Claude chats there need the helper and a Node there too.
+The install (`machines_dial.blood`, `machines_node.blood`) sends `claude-helper.mjs` beside the
+binary. If the machine's login shell has a `node` of 22 or newer, the install links
+`~/.ouijit/ouid/node/bin/node` to it; otherwise it copies this computer's Node there: `OUID_NODE`,
+else `node/bin/node` beside this binary, else the `node` on `PATH`, if it is 22 or newer. The
+helper looks for `OUID_NODE`, then `node/bin/node` beside the binary, then `PATH`
+(`chats_claude.blood`'s `helper_argv`). The `runtime` stamp is the machine's Node path, or
+`shipped`, so a machine that gains or loses a Node gets reinstalled. The consent sheet lists the
+Node as its own row when one is copied.
 
-Codex, pi and OpenCode do not cross this boundary: their drivers are `chats_codex.blood`,
-`chats_pi.blood` and `chats_opencode.blood`.
+What this does not cover: a copied Node runs only where this computer's does, which is Apple
+silicon to Apple silicon. No Node is downloaded, so the Node shipped is whichever one the build
+put beside the binary, or the developer's; pinning it means the packager placing a pinned
+`node/bin/node` beside ouid, which nothing does yet. Codex, pi, OpenCode and ACP chats need
+neither file, and `chat:probe` does not need the helper: it runs `claude --version` and
+`claude auth status` itself. Their drivers are `chats_codex.blood`, `chats_pi.blood` and
+`chats_opencode.blood`.
 
 ## The wire
 

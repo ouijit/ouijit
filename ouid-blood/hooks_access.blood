@@ -117,6 +117,9 @@ priv fn caller_among(st: ouid.State, req: ouid.Request, own: Option<Session>) ->
     if req.auth.host {
         return Caller { session: req.auth.session.clone(), sandboxed: false, access: .All, sandbox: .None }
     }
+    if req.auth.forwarded {
+        return Caller { session: "", sandboxed: true, access: .All, sandbox: .None }
+    }
     let token = ouid.bearer(ouid.header(req.headers, "authorization"))
     let spec: Option<SandboxSpec> = match st.hooks.command_sandboxes.get_view(token) {
         .Some(s) => .Some(s.to_owned()),

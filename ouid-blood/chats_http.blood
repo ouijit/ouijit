@@ -32,6 +32,9 @@ pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { oui
         return ouid.data(ouid.list(live_infos(st)))
     }
     if route == "POST chats" {
+        if ouid.opens_elsewhere(req.auth) {
+            return ouid.http_error(403, "Forbidden")
+        }
         return open(mut st, req, caller)
     }
     let id = req.param("id")

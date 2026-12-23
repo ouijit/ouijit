@@ -75,6 +75,11 @@ priv fn lingers(user: str) -> bool needs { ouid.Os } {
     }
 }
 
+/// This ouid was installed by another machine's, which reaches it over ssh.
+pub fn on_another_machine() -> bool needs { ouid.Os } {
+    own_exe().starts_with(std.path.join(home_dir(), "$REMOTE_DIR/"))
+}
+
 pub fn launcher() -> str needs { ouid.Os } {
     std.path.join(home_dir(), "$REMOTE_DIR/ouid")
 }

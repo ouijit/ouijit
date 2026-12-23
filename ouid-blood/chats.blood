@@ -380,7 +380,7 @@ pub fn snapshot_of(st: ouid.State, id: str) -> std.json.Value needs { ouid.Os } 
     object([("info", stored_info(row)), ("nodes", ouid.list(move nodes)), ("seq", ouid.number(row.seq))])
 }
 
-priv fn first_asked(st: ouid.State, id: str) -> Option<str> needs { ouid.Os } {
+pub fn first_asked(st: ouid.State, id: str) -> Option<str> needs { ouid.Os } {
     for n in items_of(ouid.field(snapshot_of(st, id), "nodes")) {
         if str_of(n, "kind") == "user_message" && !truthy(n, "wake") {
             return .Some(str_of(n, "text"))
@@ -650,6 +650,11 @@ pub fn call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value
         return .Done { value: read_local_image(ouid.arg_str(args, 1) ?? "") }
     }
     if channel == "chat:restore" {
+        let row = ouid.db.chats.get(st.db, id) ?? .None
+        let trashed_project_chat = row is .Some(r) && r.role == "card" && r.task_id.is_none() && r.trashed_at.is_some()
+        if !trashed_project_chat {
+            return .Failed { message: "No chat $id in the trash" }
+        }
         ouid.db.chats.restore(st.db, id) ?? ()
         return .Done { value: std.json.Value.Null }
     }

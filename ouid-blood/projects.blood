@@ -73,8 +73,8 @@ pub fn http(mut st: ouid.State, req: ouid.Request) -> ouid.HttpReply needs { oui
         if name.len() == 0 {
             return ouid.http_error(400, "Missing name in body")
         }
-        if ouid.field_str(req.body, "machine").is_some() {
-            return ouid.http_error(400, "Creating a project on another machine is not supported by this server")
+        if ouid.field_str(req.body, "machine") is .Some(machine) {
+            return ouid.machines.create_project_on(mut st, req, machine, name)
         }
         create(st, name, .None)
     }

@@ -13,7 +13,10 @@ pub fn chat_info(st: ouid.State, id: str) -> Option<std.json.Value> needs { ouid
     if st.follows.live.get_view(id.clone()) is .Some(info) {
         return .Some(info.to_owned())
     }
-    stored_info(st, id)
+    if stored_info(st, id) is .Some(info) {
+        return .Some(info)
+    }
+    known_elsewhere(st, id)
 }
 
 priv fn stored_info(st: ouid.State, id: str) -> Option<std.json.Value> needs { ouid.Os } {

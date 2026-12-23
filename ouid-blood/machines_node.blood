@@ -1,0 +1,82 @@
+namespace ouid.machines
+
+// What another machine needs for Claude chats, which the server there runs through the Node
+// helper (BOUNDARY.md): `claude-helper.mjs` beside its binary, and a Node to run it at
+// `node/bin/node` there. That is a link to the machine's own Node when it has one new enough, as
+// today's server uses it, and otherwise a copy of this computer's, which runs there because both
+// are Apple silicon Macs.
+
+/// The oldest Node the helper's bundle runs on, as today's payload asks of a machine's Node.
+priv const NODE_MAJOR: u64 = 22
+
+priv fn node_major(version: str) -> u64 {
+    let v = if version.starts_with("v") { version[1..].clone() } else { version.clone() }
+    std.num.parse_u64(v.split(".")[0]) ?? 0
+}
+
+/// The machine's own Node, from the probe, when it can run the helper.
+pub fn remote_node(facts: Vec<Fact>) -> str {
+    let node = fact(facts, "node")
+    if node.len() > 0 && node_major(fact(facts, "nodeVersion")) >= NODE_MAJOR { node } else { "" }
+}
+
+/// The `runtime` stamp: which Node the server there runs Claude chats with, so a machine that
+/// gains or loses its own is installed again.
+pub fn runtime_for(facts: Vec<Fact>) -> str {
+    let node = remote_node(facts)
+    if node.len() > 0 { node } else { "shipped" }
+}
+
+priv fn on_path(name: str) -> str needs { ouid.Os } {
+    for dir in (std.sys.Env.var("PATH") ?? "").split(":") {
+        if dir.len() == 0 { continue }
+        let candidate = std.path.join(dir, name)
+        if std.sys.Fs.exists(candidate) ?? false { return candidate }
+    }
+    ""
+}
+
+/// The Node this server would copy: the one it runs its own helper with.
+pub fn local_node() -> str needs { ouid.Os } {
+    let beside = std.path.join(std.path.parent(own_exe()) ?? "", "node/bin/node")
+    let node = std.sys.Env.var("OUID_NODE") ?? (if std.sys.Fs.exists(beside) ?? false { beside } else { on_path("node") })
+    if node.len() == 0 { return "" }
+    let said = try { ouid.run([node.clone(), "-v"], "", .None, "")?.stdout } catch { std.sys.IoError { .. } => "" }
+    if node_major(said.trim()) >= NODE_MAJOR { node } else { "" }
+}
+
+pub fn local_node_version(node: str) -> str needs { ouid.Os } {
+    let said = try { ouid.run([node.clone(), "-v"], "", .None, "")?.stdout } catch { std.sys.IoError { .. } => "" }
+    let v = said.trim()
+    if v.starts_with("v") { v[1..].clone() } else { v.clone() }
+}
+
+pub fn helper_script() -> str needs { ouid.Os } {
+    let script = std.sys.Env.var("OUID_CLAUDE_HELPER") ?? std.path.join(std.path.parent(own_exe()) ?? "", "claude-helper.mjs")
+    if std.sys.Fs.exists(script) ?? false { script } else { "" }
+}
+
+/// Whether installing copies this computer's Node: the helper is here to copy, and the machine
+/// has no Node of its own that runs it.
+pub fn ships_node(facts: Vec<Fact>) -> bool needs { ouid.Os } {
+    helper_script().len() > 0 && remote_node(facts).len() == 0 && local_node().len() > 0
+}
+
+/// Links the helper, and this computer's Node where the machine has none, into the stage.
+pub fn stage_node(dir: str, ship: bool) needs { ouid.Os } {
+    let script = helper_script()
+    if script.len() == 0 { return }
+    std.sys.Fs.symlink(script, std.path.join(dir, "claude-helper.mjs")) ?? ()
+    let node = if ship { local_node() } else { "" }
+    if node.len() > 0 {
+        std.sys.Fs.make_dir_all(std.path.join(dir, "node/bin")) ?? ()
+        std.sys.Fs.symlink(node, std.path.join(dir, "node/bin/node")) ?? ()
+    }
+}
+
+/// The install script's line linking the machine's own Node where the helper looks for it.
+pub fn link_node_line(facts: Vec<Fact>) -> str {
+    let node = remote_node(facts)
+    if node.len() == 0 { return "true" }
+    "mkdir -p node/bin && ln -sf ${shell_quote(node)} node/bin/node"
+}

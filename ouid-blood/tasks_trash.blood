@@ -128,6 +128,9 @@ pub fn trash_task(mut st: ouid.State, project_path: str, task_number: i64) -> st
     if pinned is .Some(p) {
         let _ = git(project_path, ["update-ref", trash_ref(task_number), p.clone()])
     }
+    for chat in ouid.db.chats.list_for_task(st.db, project_path, task_number) ?? [] {
+        ouid.chats.stop_chat(mut st, chat.id)
+    }
     if worktree is .Some(w) {
         st.tasks.trash_preps.insert(key, TrashPrep { path: w.clone(), result: o.finish(), changes })
         st.tasks.task_trash = .Some(w.clone())
@@ -294,7 +297,72 @@ pub fn purge_task(st: ouid.State, project_path: str, task_number: i64, delete_br
     if kept is .Some(k) { with_field(deleted, "branchKept", ouid.text(k)) } else { deleted }
 }
 
-/// The trashed tasks, `project_path`'s alone when given. Trashed chats are the chats slice's.
+priv struct TrashedChat {
+    id: str,
+    project_path: str,
+    project: bool,
+    label: Option<str>,
+    trashed_at: str,
+    messages: i64,
+}
+
+priv fn trashed_chat_rows(st: ouid.State) -> Vec<TrashedChat> needs { ouid.Os } {
+    let out: Vec<TrashedChat> = []
+    let _ = try {
+        let sql = "SELECT s.id, s.project_path, s.role, s.info, s.trashed_at, (SELECT COUNT(*) FROM chat_nodes n WHERE n.session_id = s.id AND json_extract(n.body, '$$.kind') = 'user_message') AS messages FROM chat_sessions s WHERE s.task_id IS NULL AND s.trashed_at IS NOT NULL ORDER BY s.trashed_at DESC"
+        for r in st.db.query(sql, [])? {
+            let info = std.json.Value.parse(r.text("info") ?? "{}") ?? std.json.Value.Null
+            out.push(TrashedChat {
+                id: r.text("id") ?? "",
+                project_path: r.text("project_path") ?? "",
+                project: r.text("role") == .Some("card"),
+                label: ouid.field_str(info, "label"),
+                trashed_at: r.text("trashed_at") ?? "",
+                messages: r.int("messages") ?? 0,
+            })
+        }
+    }
+    out
+}
+
+/// A project's chat goes by what was first asked in it, as its project lists it, unless it was named.
+priv fn trashed_chats(st: ouid.State) -> Vec<std.json.Value> needs { ouid.Os } {
+    let out: Vec<std.json.Value> = []
+    for c in trashed_chat_rows(st) {
+        let named: Option<str> = if c.label is .Some(l) && l.len() > 0 && l != UNTITLED_CHAT { .Some(l.clone()) } else { .None }
+        let asked: Option<str> = if named.is_none() && c.project { ouid.chats.first_asked(st, c.id) } else { .None }
+        let o = std.json.object()
+        o.push("id", ouid.text(c.id))
+        o.push("title", ouid.text(named ?? asked ?? UNTITLED_CHAT))
+        o.push("trashedAt", ouid.text(c.trashed_at))
+        o.push("messages", ouid.int(c.messages))
+        if c.project {
+            o.push("projectPath", ouid.text(c.project_path))
+        }
+        out.push(o.finish())
+    }
+    out
+}
+
+priv const UNTITLED_CHAT: str = "New chat"
+
+/// Everything in the trash, for good: branches with unmerged commits too, as the user asked
+/// knowing it.
+pub fn empty_trash(mut st: ouid.State) needs { ouid.Os } {
+    for t in ouid.db.tasks.trashed(st.db) catch { ouid.db.DbError { .. } => [] } {
+        let r = purge_task(st, t.project_path, t.task_number, true)
+        if !succeeded(r) {
+            st.warn("could not purge a trashed task", ouid.object1("taskNumber", ouid.int(t.task_number)))
+        }
+    }
+    for c in trashed_chat_rows(st) {
+        if !ouid.chats.purge_chat(mut st, c.id) {
+            st.warn("could not purge a trashed conversation", ouid.object1("id", ouid.text(c.id)))
+        }
+    }
+}
+
+/// The trashed tasks, `project_path`'s alone when given.
 pub fn list_trash(st: ouid.State, project_path: Option<str>) -> std.json.Value needs { ouid.Os } {
     let rows = ouid.db.tasks.trashed(st.db) catch { ouid.db.DbError { .. } => [] }
     let tasks: Vec<std.json.Value> = []
@@ -314,7 +382,7 @@ pub fn list_trash(st: ouid.State, project_path: Option<str>) -> std.json.Value n
     }
     let o = std.json.object()
     o.push("tasks", ouid.list(move tasks))
-    o.push("chats", ouid.list([]))
+    o.push("chats", ouid.list(trashed_chats(st)))
     o.push("retentionDays", ouid.number(TRASH_RETENTION_DAYS))
     o.finish()
 }

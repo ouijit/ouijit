@@ -483,6 +483,9 @@ pub fn terminal_route(mut st: ouid.State, req: ouid.Request, who: Caller) -> oui
         return panels_op(mut st, req, pty, if req.method == "POST" { "diff-open" } else { "diff-close" }, "")
     }
     if req.route == "terminals" {
+        if ouid.opens_elsewhere(req.auth) {
+            return ouid.http_error(403, "Forbidden")
+        }
         return open_terminal(mut st, req, who)
     }
     if req.route == "terminals/:ptyId/paste" {

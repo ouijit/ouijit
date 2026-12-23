@@ -37,14 +37,15 @@ pub fn on_path(st: ouid.State, name: str) -> Option<str> needs { ouid.Os } {
 }
 
 /// `OUID_CLAUDE_HELPER`, else `claude-helper.mjs` beside the binary; run by `OUID_NODE`, else
-/// the `node` on PATH.
+/// `node/bin/node` beside the binary (another machine's install), else the `node` on PATH.
 priv fn helper_argv(st: ouid.State) -> Option<Vec<str>> needs { ouid.Os } {
     let beside = std.path.join(std.path.parent(std.os.self_path() ?? "") ?? "", "claude-helper.mjs")
     let script = std.sys.Env.var("OUID_CLAUDE_HELPER") ?? beside
     if !(std.sys.Fs.exists(script) ?? false) {
         return .None
     }
-    let node = std.sys.Env.var("OUID_NODE") ?? (on_path(st, "node") ?? "")
+    let shipped = std.path.join(std.path.parent(std.os.self_path() ?? "") ?? "", "node/bin/node")
+    let node = std.sys.Env.var("OUID_NODE") ?? (if std.sys.Fs.exists(shipped) ?? false { shipped } else { on_path(st, "node") ?? "" })
     if node.len() == 0 {
         return .None
     }

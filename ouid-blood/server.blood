@@ -486,7 +486,7 @@ priv fn on_request(mut st: State, call: HttpCall, raw: RawRequest) needs { Os } 
             return
         }
         let owner = full[i].owner.clone()
-        let req = build_request(call, raw, path, segments, text(raw.body), Auth { session: "", host: false }, full[i].pattern, params)
+        let req = build_request(call, raw, path, segments, text(raw.body), Auth { session: "", host: false, forwarded: false }, full[i].pattern, params)
         deliver(mut st, owner, req)
         return
     }
@@ -525,7 +525,7 @@ priv fn on_request(mut st: State, call: HttpCall, raw: RawRequest) needs { Os } 
 /// A request on a slice's own listener goes to that slice whole: no token, no route.
 priv fn on_listener_request(mut st: State, call: HttpCall, raw: RawRequest, owner: str) needs { Os } {
     let path = path_of(raw.target)
-    let req = build_request(call, raw, path, segments_of(path), std.json.Value.Str(raw.body.clone()), Auth { session: "", host: false }, "", Map.new())
+    let req = build_request(call, raw, path, segments_of(path), std.json.Value.Str(raw.body.clone()), Auth { session: "", host: false, forwarded: false }, "", Map.new())
     deliver(mut st, owner, req)
 }
 
