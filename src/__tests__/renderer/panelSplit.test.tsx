@@ -85,8 +85,9 @@ beforeEach(() => {
     () => ({ left: 0, width: rowWidth * zoom }) as DOMRect,
   );
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
-    const isRow = this.querySelector(':scope > [data-card-main]') !== null;
-    return isRow || this.matches('[data-card-main]') ? rowWidth : 0;
+    if (this.querySelector(':scope > [data-card-main]')) return rowWidth;
+    // Half and half around a one-pixel divider, rounded as a browser reports it.
+    return this.previousElementSibling?.matches('[data-card-main]') ? 1 : Math.round((rowWidth - 1) / 2);
   });
 });
 
@@ -139,6 +140,8 @@ test('a window too narrow for the split draws both sides at a usable width and l
 
   // Nor does the divider change it without moving: pushed against its limit, or clicked with an unsteady hand.
   drag(card.divider, 150, 40);
+  rowWidth = 400;
+  drag(card.divider, 200, 260);
   rowWidth = 500;
   drag(card.divider, 200, 40);
   drag(card.divider, 208, 204);
@@ -154,7 +157,7 @@ test('a window too narrow for the split draws both sides at a usable width and l
   rowWidth = 500;
   drag(restored.divider, 200, 250);
   rowWidth = 1000;
-  expect(drawn(restored.panel)).toBe(500);
+  expect(Math.abs(drawn(restored.panel) - 500)).toBeLessThan(2);
 });
 
 test('on a zoomed canvas the divider follows the pointer, and resetting it leaves the canvas where it is', () => {

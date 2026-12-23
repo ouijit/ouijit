@@ -134,7 +134,8 @@ export function TerminalBody({ ptyId, projectPath, page }: TerminalBodyProps) {
       const start = drawn(saved);
       const next = drawn(start - (clientX - startX) / zoom / width);
       // Held at a narrow row's limit, the divider has not moved from the saved split.
-      dragged = next === start ? saved : next;
+      // Within two pixels, since the widths summed above are each rounded.
+      dragged = Math.abs(next - start) * width < 2 ? saved : next;
       main.style.flexBasis = sideWidth(1 - dragged);
       panel.style.flexBasis = sideWidth(dragged);
     };
