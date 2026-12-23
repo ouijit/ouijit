@@ -36,7 +36,8 @@ pub fn tell_follows(mut st: ouid.State) needs { ouid.Os } {
         let rest: Vec<(std.json.Value, std.json.Value)> = []
         for i in 1..st.chats.heard.len() { rest.push(st.chats.heard[i].clone()) }
         st.chats.heard = rest
-        ouid.follows.chat_event(mut st, next.0, next.1)
+        ouid.follows.chat_event(mut st, next.0.clone(), next.1.clone())
+        watch_run(mut st, next.0, next.1)
     }
 }
 

@@ -1,0 +1,79 @@
+namespace ouid.chats
+
+// An automation run's agent session (`src/automations/runner.ts`): started in the background
+// with the run's instructions, and watched so the automations slice hears when it waits on the
+// user, ends its turn, or stops.
+
+pub fn start_run_session(mut st: ouid.State, run: ouid.automations.AgentRun) needs { ouid.Os } {
+    let options = object([
+        ("id", ouid.text(run.session)),
+        ("agent", ouid.text(run.agent)),
+        ("projectPath", ouid.text(run.project)),
+        ("cwd", ouid.text(run.cwd)),
+        ("taskId", std.json.Value.Null),
+        ("sandbox", ouid.text(if run.sandbox.is_empty() { "none" } else { run.sandbox.clone() })),
+        ("label", ouid.text(run.label)),
+        ("instructions", ouid.text(run.instructions)),
+        ("role", ouid.text("automation")),
+        ("background", ouid.flag(true)),
+    ])
+    start_chat(mut st, options, .Nobody)
+    prompt(mut st, run.session, object([("text", ouid.text(run.prompt))]), "prompt", .Nobody)
+}
+
+/// One session event, after the session is back in its map.
+pub fn watch_run(mut st: ouid.State, info: std.json.Value, event: std.json.Value) needs { ouid.Os } {
+    if str_of(info, "role") != "automation" || str_of(event, "type") != "session" { return }
+    let id = str_of(info, "id")
+    let patch = ouid.field(event, "patch")
+    let status = str_of(patch, "status")
+    if has(patch, "agentLogin") && !ouid.field(patch, "agentLogin").is_null() {
+        st.chats.turned.retain { t => t != id }
+        ouid.automations.agent_session_ended(mut st, id, true, "${str_of(info, "agent")} isn’t logged in on this machine")
+    } else if status == "running" || status == "awaiting" {
+        if !st.chats.turned.contains(id) { st.chats.turned.push(id.clone()) }
+        ouid.automations.agent_waiting(mut st, id, status == "awaiting")
+    } else if status == "idle" && st.chats.turned.contains(id) {
+        st.chats.turned.retain { t => t != id }
+        let (failed, summary) = run_outcome(st, id)
+        ouid.automations.agent_session_ended(mut st, id, failed, summary)
+    } else if status == "exited" || status == "error" {
+        st.chats.turned.retain { t => t != id }
+        let detail = str_of(patch, "statusDetail")
+        ouid.automations.agent_session_ended(mut st, id, true, if detail.is_empty() { "The agent stopped before it finished" } else { detail })
+    }
+}
+
+/// The run's last word: its last message's first line, or the error it ended on.
+priv fn run_outcome(st: ouid.State, id: str) -> (bool, str) {
+    let .Some(s) = st.chats.sessions.get_view(id.clone()) else { return (false, "Done") }
+    let i = s.nodes.len()
+    while i > 0 {
+        i -= 1
+        let n = s.nodes[i].clone()
+        let kind = str_of(n, "kind")
+        let text = str_of(n, "text")
+        if kind == "notice" && str_of(n, "level") == "error" {
+            return (true, clip(text, 200))
+        }
+        if kind == "assistant_message" && text.trim().len() > 0 {
+            let first = text.trim().split("\n")[0].clone()
+            let j: u64 = 0
+            while j < first.len() && first.byte(j) == '#' { j += 1 }
+            let line: str = first[j..].trim().clone()
+            return (false, if line.is_empty() { "Done" } else { clip(line, 200) })
+        }
+    }
+    (false, "Done")
+}
+
+priv fn clip(text: str, n: u64) -> str {
+    let out: str = ""
+    let k: u64 = 0
+    for c in text.chars() {
+        if k == n { break }
+        std.text.push_char(mut out, c)
+        k += 1
+    }
+    out
+}

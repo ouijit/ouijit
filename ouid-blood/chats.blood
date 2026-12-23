@@ -41,6 +41,7 @@ pub struct State {
     pub helper: Helper,
     pub restart_when_free: Vec<str>,
     pub probes: Vec<Probe>,
+    pub turned: Vec<str>,
 }
 
 pub fn State.new() -> State {
@@ -60,6 +61,7 @@ pub fn State.new() -> State {
         helper: Helper.new(),
         restart_when_free: [],
         probes: [],
+        turned: [],
     }
 }
 
