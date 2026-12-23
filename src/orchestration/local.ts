@@ -291,8 +291,3 @@ export async function buildLocalPart(
     .map(({ chatId, subject }) => ({ subject, chat: chatId }));
   return part;
 }
-
-/** The projects whose pull requests the Overview shows: those with a task in flight that may have one. */
-export async function projectsWithPrs(): Promise<string[]> {
-  return [...new Set((await tasks()).filter((task) => task.pr || task.branch).map((task) => task.projectPath))];
-}

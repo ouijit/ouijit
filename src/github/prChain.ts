@@ -1,6 +1,6 @@
 import type { PullRequestSummary } from './types';
 
-/** The pull request a task stands for: the one it is linked to, else the open one from its branch. */
+/** The pull request a task stands for: the one it is linked to, else the open one from its branch, else the last merged. */
 export function pullRequestOf(
   task: { pr: number | null; branch: string | null },
   prs: PullRequestSummary[] | undefined,
@@ -8,8 +8,12 @@ export function pullRequestOf(
   if (!prs) return undefined;
   if (task.pr) return prs.find((pr) => pr.number === task.pr);
   if (!task.branch) return undefined;
-  const fromBranch = prs.filter((pr) => pr.state === 'open' && pr.headRefName === task.branch);
-  return fromBranch.find((pr) => !pr.fromFork) ?? fromBranch[0];
+  const fromBranch = prs.filter((pr) => pr.headRefName === task.branch);
+  const open = fromBranch.filter((pr) => pr.state === 'open');
+  const merged = fromBranch
+    .filter((pr) => pr.state === 'merged')
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return open.find((pr) => !pr.fromFork) ?? open[0] ?? merged.find((pr) => !pr.fromFork) ?? merged[0];
 }
 
 const stackable = (pr: PullRequestSummary) => pr.state === 'open' && !pr.fromFork;

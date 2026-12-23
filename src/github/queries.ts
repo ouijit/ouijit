@@ -248,13 +248,17 @@ export const pullRequestsByNumberOrBranchQuery = (
   ];
   const lookups = [
     ...n.map((i) => `n${i}: issueOrPullRequest(number: $n${i}) { ... on PullRequest { ${fields} } }`),
-    ...h.map((i) => `h${i}: pullRequests(headRefName: $h${i}, states: [OPEN], first: 5) { nodes { ${fields} } }`),
+    ...h.map(
+      (i) =>
+        `h${i}: pullRequests(headRefName: $h${i}, states: [OPEN, MERGED], first: 5, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${fields} } }`,
+    ),
     ...b.map((i) => `b${i}: pullRequests(baseRefName: $b${i}, states: [OPEN], first: 10) { nodes { ${fields} } }`),
   ];
   return `
 query($owner: String!, $repo: String!${declared.map((d) => `, ${d}`).join('')}) {
   viewer { login }
   repository(owner: $owner, name: $repo) {
+    defaultBranchRef { name }
     ${lookups.join('\n    ')}
   }
 }`;

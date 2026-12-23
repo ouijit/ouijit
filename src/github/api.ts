@@ -615,12 +615,15 @@ export async function searchPullRequests(identity: RepoIdentity, query: string):
   );
 }
 
-/** The pull requests with these numbers, and the open ones from these head branches or onto these bases, in one query. */
+/**
+ * The pull requests with these numbers, the open and merged ones from these head branches, and the open ones onto
+ * these bases, in one query, with the repository's default branch.
+ */
 export async function fetchPullRequestsByNumberOrBranch(
   identity: RepoIdentity,
   { numbers, heads, bases }: { numbers: number[]; heads: string[]; bases: string[] },
-): Promise<PullRequestSummary[]> {
-  if (!numbers.length && !heads.length && !bases.length) return [];
+): Promise<{ prs: PullRequestSummary[]; trunk?: string }> {
+  if (!numbers.length && !heads.length && !bases.length) return { prs: [] };
   const mergeQueue = await hasMergeQueue(identity);
   const variables: Record<string, string | number> = { owner: identity.owner, repo: identity.repo };
   numbers.forEach((number, i) => (variables[`n${i}`] = number));
@@ -629,17 +632,21 @@ export async function fetchPullRequestsByNumberOrBranch(
   type Listed = { nodes: Array<RawSummary | null> | null } | null;
   const data = await ghGraphql<{
     viewer: { login: string };
-    repository: Record<string, Partial<RawSummary> | Listed> | null;
+    repository: (Record<string, Partial<RawSummary> | Listed> & { defaultBranchRef?: { name: string } | null }) | null;
   }>(pullRequestsByNumberOrBranchQuery(mergeQueue, numbers.length, heads.length, bases.length), variables, {
     identity,
   });
   if (!data.repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
+  const { defaultBranchRef, ...lookups } = data.repository;
   const found = new Map<number, RawSummary>();
-  for (const [alias, value] of Object.entries(data.repository)) {
+  for (const [alias, value] of Object.entries(lookups)) {
     const nodes = alias.startsWith('n') ? [value as Partial<RawSummary> | null] : ((value as Listed)?.nodes ?? []);
     for (const node of nodes) if (node?.number != null) found.set(node.number, node as RawSummary);
   }
-  return [...found.values()].map((raw) => mapSummary(raw, data.viewer.login, new Set()));
+  return {
+    prs: [...found.values()].map((raw) => mapSummary(raw, data.viewer.login, new Set())),
+    trunk: defaultBranchRef?.name,
+  };
 }
 
 /** Issues in any state matching `query`, the one it names by number first. */

@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { chatHost } from '../chat/host';
 import { onHomeChatChange } from '../chat/homeChat';
-import { onPrNews, pullRequestsOf, pullRequestTrouble, trunkOf } from '../github/prNews';
+import { pullRequestTrouble, taskPullRequestsOf, trunkOf, watchTaskPullRequests } from '../github/taskPullRequests';
 import { tapPushes, typedPush } from '../ipc/helpers';
 import { getLogger } from '../logger';
 import { machineLinks, machineNews, type MachineLink } from '../ouid/machines';
 import { ouidId } from '../ouid/identity';
-import { buildLocalPart, ChatActivity, projectsWithPrs } from './local';
+import { buildLocalPart, ChatActivity } from './local';
 import { applyToPart, diffPart, emptyPart } from './patch';
 import type { OrchestrationMessage, OrchestrationPart, OrchestrationPatch, OrchestrationSnapshot } from './types';
 
@@ -101,11 +101,7 @@ class Running {
         if (REBUILT_ON.test(channel)) this.soon();
       }),
       onHomeChatChange(() => this.soon()),
-      onPrNews(
-        () => projectsWithPrs().catch(() => []),
-        () => {},
-        () => this.soon(),
-      ),
+      watchTaskPullRequests(() => this.soon()),
     );
     const refresh = setInterval(() => this.soon(), REFRESH_MS);
     refresh.unref?.();
@@ -137,7 +133,7 @@ class Running {
     }
     this.building = true;
     try {
-      const next = await buildLocalPart(this.activity, pullRequestsOf, trunkOf, pullRequestTrouble);
+      const next = await buildLocalPart(this.activity, taskPullRequestsOf, trunkOf, pullRequestTrouble);
       if (running !== this) return;
       const patch = diffPart(this.local, next);
       if (patch) {

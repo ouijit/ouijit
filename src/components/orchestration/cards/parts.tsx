@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { FadeLine } from '../../ui/FadeLine';
 import { Icon } from '../../terminal/Icon';
+import { StatusGlyph } from '../../terminal/StatusDot';
 import { ContextRing } from '../../chat/ContextUsage';
 import { CHAT_AGENT_LABELS } from '../../../chat/preferences';
 import type { OrchChat, OrchPr } from '../../../orchestration/types';
@@ -42,11 +43,9 @@ export function Head({ node, sub, pill }: { node: GNode; sub: string; pill?: str
 export function NowLine({ node, text }: { node: GNode; text: string | null }) {
   if (!text || !(node.working || node.needs)) return null;
   return (
-    <div
-      className={`sec line-clamp-2 ${node.needs ? 'text-status-unread' : 'text-status-thinking'}`}
-      data-testid="overview-card-now"
-    >
-      {text}
+    <div className="sec flex items-center gap-2 min-w-0" data-testid="overview-card-now">
+      <StatusGlyph status="thinking" unread={node.needs} />
+      <FadeLine className="block min-w-0 text-text-secondary">{text}</FadeLine>
     </div>
   );
 }

@@ -63,7 +63,7 @@ ghGraphql.mockImplementation(async (query, variables) => {
     return { pullRequest: { fields: [{ name: 'number' }] }, timelineItem: { enumValues: [] } } as never;
   }
   if (query.includes('issueOrPullRequest') || query.includes('headRefName: $h')) {
-    const repository: Record<string, unknown> = {};
+    const repository: Record<string, unknown> = { defaultBranchRef: { name: 'main' } };
     for (const [key, value] of Object.entries(variables ?? {})) {
       if (/^n\d+$/.test(key)) repository[key] = pulls.find((pr) => pr.number === value) ?? null;
       if (/^h\d+$/.test(key)) repository[key] = { nodes: pulls.filter((pr) => pr.headRefName === value).slice(0, 5) };
@@ -102,7 +102,7 @@ beforeAll(async () => {
 afterAll(() => _resetOrchestrationForTesting());
 
 describe("the Overview's pull requests", () => {
-  test("a task's pull request is read only while watched, found by link or else by branch however old, and its card reads its worktree on asking", async () => {
+  test("a task's pull request is read only while watched, found by link or else by its pushed branch however old, never by listing the repository, and its card reads its worktree on asking", async () => {
     const worktree = path.join(repo, '..', `${path.basename(repo)}-auth-ui`);
     execSync(`git worktree add -q -b auth-ui "${worktree}"`, { cwd: repo });
     execSync('git -c user.email=t@t -c user.name=t commit -q --allow-empty -m "Draw the login form"', {
@@ -122,6 +122,7 @@ describe("the Overview's pull requests", () => {
     await createTask(repo, 3, 'Not started', { status: 'todo', githubPrNumber: 43 });
     const unlinked = path.join(repo, '..', `${path.basename(repo)}-gh`);
     execSync(`git worktree add -q -b opened-with-gh "${unlinked}"`, { cwd: repo });
+    execSync('git update-ref refs/remotes/origin/opened-with-gh opened-with-gh', { cwd: repo });
     await createTask(repo, 4, 'Opened outside', {
       status: 'in_progress',
       branch: 'opened-with-gh',
@@ -153,11 +154,11 @@ describe("the Overview's pull requests", () => {
       [5, null],
       [6, 47],
     ]);
-    const [lookup] = lookups();
-    expect(lookup[1]).toMatchObject({ n0: 47, h0: 'opened-with-gh', h1: 'nothing-open' });
-    expect(lookup[1]).not.toHaveProperty('n1');
-    expect(Object.values(lookup[1] ?? {})).toContain('long-running');
-    expect(Object.values(lookup[1] ?? {})).not.toContain('main');
+    expect(ghGraphql.mock.calls.filter(([query]) => query.includes('pullRequests(first:'))).toEqual([]);
+    const asked = lookups().flatMap(([, variables]) => Object.values(variables ?? {}));
+    expect(asked).toEqual(expect.arrayContaining([41, 42, 47, 'opened-with-gh', 'long-running']));
+    expect(asked).not.toContain('nothing-open');
+    expect(asked).not.toContain('main');
 
     expect(await taskGit(repo, 2)).toEqual({
       branch: 'auth-ui',

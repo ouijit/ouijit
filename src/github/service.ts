@@ -274,68 +274,65 @@ export async function getInbox(
   return { ...inbox, draftCounts, linkedTasks };
 }
 
-/** How many steps past what is known one call follows a task's stack; deeper than any real stack. */
-const CHAIN_ROUNDS = 8;
+/** How many steps down or up a stack one read follows; deeper than any real stack. */
+const STACK_ROUNDS = 8;
+/** Lookups in one query, about ten tasks' worth; a round's queries run side by side. */
+const LOOKUPS_PER_QUERY = 20;
 
 /**
- * What `listed` lacks of the pull requests of a project's tasks in flight and the stacks they sit in, however old
- * they are: each task's linked one, or with no link its branch's, and every stack followed to both its ends, a
- * query a step. `kept` is what the last call found, where a stack's walk starts from.
+ * The pull requests of these tasks and of the stacks they sit in, and the repository's default branch. Each task
+ * asks for the pull request from its branch, or by its linked number, and those built on its branch; then each
+ * round asks for whatever a known one is built on, down to the default branch.
  */
-export async function getTaskPullRequestsBeyond(
+export async function getTaskPullRequests(
   projectPath: string,
-  listed: PullRequestSummary[],
-  kept: PullRequestSummary[],
-  trunk?: string,
-): Promise<PullRequestSummary[]> {
-  const listedNumbers = new Set(listed.map((pr) => pr.number));
-  const inFlight = (await getProjectTasks(projectPath)).filter(
-    (task) => task.status === 'in_progress' || task.status === 'in_review',
-  );
+  tasks: { pr: number | null; branch: string | null }[],
+): Promise<{ prs: PullRequestSummary[]; trunk?: string }> {
   const identity = await requireIdentity(projectPath);
   const found = new Map<number, PullRequestSummary>();
   const asked = { numbers: new Set<number>(), heads: new Set<string>(), bases: new Set<string>() };
-  // Kept ones are asked for afresh, so a base retargeted since is read as it is now.
-  let pool = [...listed, ...kept.filter((pr) => !listedNumbers.has(pr.number))];
-  for (let round = 0; round < CHAIN_ROUNDS; round++) {
-    const ask = { numbers: new Set<number>(), heads: new Set<string>(), bases: new Set<string>() };
-    const number = (n: number) => !listedNumbers.has(n) && !asked.numbers.has(n) && ask.numbers.add(n);
-    const head = (h: string) =>
-      !asked.heads.has(h) && !pool.some((pr) => pr.state === 'open' && pr.headRefName === h) && ask.heads.add(h);
-    const base = (b: string) => b !== trunk && !asked.bases.has(b) && ask.bases.add(b);
-    for (const task of inFlight) {
-      const own = pullRequestOf({ pr: task.githubPrNumber ?? null, branch: task.branch ?? null }, pool);
+  let trunk: string | undefined;
+  for (let round = 0; round < STACK_ROUNDS; round++) {
+    const known = [...found.values()];
+    const ask: Array<{ number: number } | { head: string } | { base: string }> = [];
+    const number = (n: number) =>
+      !found.has(n) && !asked.numbers.has(n) && asked.numbers.add(n) && ask.push({ number: n });
+    const head = (h: string) => h !== trunk && !asked.heads.has(h) && asked.heads.add(h) && ask.push({ head: h });
+    const base = (b: string) => b !== trunk && !asked.bases.has(b) && asked.bases.add(b) && ask.push({ base: b });
+    for (const task of tasks) {
+      const own = pullRequestOf(task, known);
       if (!own) {
-        if (task.githubPrNumber) number(task.githubPrNumber);
+        if (task.pr) number(task.pr);
         else if (task.branch) head(task.branch);
         if (task.branch) base(task.branch);
-        if (task.mergeTarget && task.mergeTarget !== trunk) head(task.mergeTarget);
         continue;
       }
-      for (const pr of chainOf(own, pool, trunk)) {
-        number(pr.number);
+      for (const pr of chainOf(own, known, trunk)) {
         if (pr.state !== 'open' || pr.fromFork) continue;
         base(pr.headRefName);
-        if (pr.baseRefName !== trunk) head(pr.baseRefName);
+        if (known.some((under) => under.state === 'open' && under.headRefName === pr.baseRefName)) continue;
+        head(pr.baseRefName);
+        base(pr.baseRefName);
       }
     }
-    if (!ask.numbers.size && !ask.heads.size && !ask.bases.size) break;
-    for (const n of ask.numbers) asked.numbers.add(n);
-    for (const h of ask.heads) asked.heads.add(h);
-    for (const b of ask.bases) asked.bases.add(b);
-    const fresh = await fetchPullRequestsByNumberOrBranch(identity, {
-      numbers: [...ask.numbers],
-      heads: [...ask.heads],
-      bases: [...ask.bases],
-    });
-    for (const pr of fresh) if (!listedNumbers.has(pr.number)) found.set(pr.number, pr);
-    pool = [
-      ...listed,
-      ...found.values(),
-      ...kept.filter((pr) => !listedNumbers.has(pr.number) && !found.has(pr.number)),
-    ];
+    if (!ask.length) break;
+    const queries = [];
+    for (let i = 0; i < ask.length; i += LOOKUPS_PER_QUERY) {
+      const part = ask.slice(i, i + LOOKUPS_PER_QUERY);
+      queries.push(
+        fetchPullRequestsByNumberOrBranch(identity, {
+          numbers: part.flatMap((a) => ('number' in a ? [a.number] : [])),
+          heads: part.flatMap((a) => ('head' in a ? [a.head] : [])),
+          bases: part.flatMap((a) => ('base' in a ? [a.base] : [])),
+        }),
+      );
+    }
+    for (const answer of await Promise.all(queries)) {
+      trunk ??= answer.trunk;
+      for (const pr of answer.prs) found.set(pr.number, pr);
+    }
   }
-  return [...found.values()];
+  return { prs: [...found.values()], trunk };
 }
 
 export async function getPullRequest(projectPath: string, number: number): Promise<PullRequestDetail> {
