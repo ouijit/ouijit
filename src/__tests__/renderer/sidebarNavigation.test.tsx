@@ -9,7 +9,12 @@ import { addProjectTerminal } from '../../components/terminal/terminalActions';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
 import { useAppStore } from '../../stores/appStore';
 import { hydrateUIPreferences, useUIStore } from '../../stores/uiStore';
-import { DEFAULT_DISPLAY_STATE, useTerminalStore, type TerminalDisplayState } from '../../stores/terminalStore';
+import {
+  DEFAULT_DISPLAY_STATE,
+  tagUnit,
+  useTerminalStore,
+  type TerminalDisplayState,
+} from '../../stores/terminalStore';
 import { useCanvasStore } from '../../stores/canvasStore';
 import { useExperimentalStore } from '../../stores/experimentalStore';
 import { useProjectStore } from '../../stores/projectStore';
@@ -104,7 +109,7 @@ const TASKS: Record<string, TaskWithWorkspace[]> = {
     task({ taskNumber: 10, name: 'Plan it', status: 'todo', order: 0 }),
     task({ taskNumber: 11, name: 'Tidy up', status: 'in_progress', order: 0, branch: 't-11', worktreePath: '/wt/11' }),
   ],
-  [BRAVO.path]: [task({ taskNumber: 3, name: 'Pricing page' })],
+  [BRAVO.path]: [task({ taskNumber: 3, name: 'Pricing page', branch: 't-3', worktreePath: '/wt/3' })],
 };
 
 let spawned: string[];
@@ -434,6 +439,32 @@ describe('stacking several from the sidebar', () => {
     vi.mocked(window.api.sandbox.status).mockResolvedValue([]);
   });
 
+  test('a task terminal joins the tag stack it was opened from, whichever project and card are in front by then', async () => {
+    const docs = await spawn(ALPHA.path, 9);
+    const pricing = await spawn(BRAVO.path, 3);
+    act(() => [docs, pricing].forEach((id) => terminalInstances.get(id)!.setTags(['launch'])));
+    render(<App />);
+    act(() => void useAppStore.getState().showTerminal(docs, tagUnit('launch')));
+    act(() => void useTerminalStore.getState().activate(pricing));
+    await waitFor(() => expect(cards()).toEqual([docs, pricing].sort()));
+
+    let finish = () => {};
+    const waiting = new Promise<void>((resolve) => (finish = resolve));
+    vi.mocked(window.api.pty.spawn).mockImplementationOnce(async () => {
+      await waiting;
+      spawned.push('pty-late');
+      return { success: true, ptyId: 'pty-late' };
+    });
+    press('i');
+    await waitFor(() => expect(window.api.pty.spawn).toHaveBeenCalledTimes(3));
+    act(() => void useTerminalStore.getState().activate(docs));
+    await act(async () => finish());
+
+    await waitFor(() => expect(front()).toBe('pty-late'));
+    expect(display('pty-late')).toMatchObject({ taskId: 3, projectPath: BRAVO.path });
+    expect(cards()).toEqual([docs, pricing, 'pty-late'].sort());
+  });
+
   test('on the canvas the title bar opens in the task of the selected card, else in the project', async () => {
     const docs = await spawn(ALPHA.path, 9);
     const select = (selected: boolean) =>
@@ -462,7 +493,9 @@ describe('stacking several from the sidebar', () => {
     render(<TitleBar />);
 
     select(true);
-    expect(screen.getByRole('button', { name: 'New task terminal' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'New task terminal' }));
+    await waitFor(() => expect(spawned).toHaveLength(2));
+    expect(vi.mocked(window.api.pty.spawn).mock.lastCall![0]).toMatchObject({ taskId: 9 });
     select(false);
     expect(screen.getByRole('button', { name: 'New project terminal' })).toBeTruthy();
 

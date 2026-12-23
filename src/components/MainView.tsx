@@ -3,7 +3,7 @@ import { useAppStore, selectIsCloning, type Selection } from '../stores/appStore
 import { useHomeChatStore } from '../stores/homeChatStore';
 import { useProjectStore } from '../stores/projectStore';
 import { stackMembers, useTerminalStore } from '../stores/terminalStore';
-import { useCanvasStore, persistCanvas } from '../stores/canvasStore';
+import { useCanvasStore, persistCanvas, selectedNodeId } from '../stores/canvasStore';
 import { useProjectFlags } from '../stores/experimentalStore';
 import { useAnalysisStore } from '../stores/analysisStore';
 import { loadProjectConfig, loadScripts } from '../stores/projectDataStore';
@@ -23,16 +23,11 @@ import { openProjectPage } from './navigation';
 import { openTaskComposer } from '../utils/openTaskComposer';
 import { useComposerStore } from '../stores/composerStore';
 import { useTerminalView, useViewKeys } from './terminal/terminalShortcuts';
-import { useOnCanvas, useOpenTerminal } from './terminal/frontTask';
+import { openTerminalIn, useFrontTask, useOnCanvas } from './terminal/frontTask';
 import { terminalInstances } from './terminal/terminalRegistry';
 import { detectPullRequestsForProject } from '../services/githubTaskActions';
 
 const PROJECT_REFRESH_INTERVAL = 30000;
-
-/** The first selected node, when the canvas has several selected. */
-function getCanvasSelectedPtyId(projectPath: string): string | undefined {
-  return useCanvasStore.getState().canvasByProject[projectPath]?.nodes.find((n) => n.selected)?.id;
-}
 
 function selectCanvasNode(projectPath: string, ptyId: string): void {
   const canvas = useCanvasStore.getState().canvasByProject[projectPath];
@@ -86,7 +81,7 @@ export function MainView() {
   const projectPath = useAppStore((s) => s.activeProjectPath);
   const cloning = useAppStore(selectIsCloning);
   const terminalLayout = useProjectStore((s) => s.terminalLayout);
-  const openTerminal = useOpenTerminal();
+  const frontTask = useFrontTask();
   const sheetProject = useComposerStore((s) => s.sheetProjectPath) ?? (cloning ? null : projectPath);
   const flags = useProjectFlags(cloning ? null : projectPath);
   const stack = selection.kind === 'terminal' ? selection.stack : '';
@@ -97,8 +92,8 @@ export function MainView() {
   // The canvas keeps its own selection, so the shortcuts act on that there.
   useTerminalView({
     stack,
-    openTerminal,
-    activeTerminal: onCanvas && projectPath ? () => getCanvasSelectedPtyId(projectPath) : undefined,
+    openTerminal: () => openTerminalIn(frontTask),
+    activeTerminal: onCanvas && projectPath ? () => selectedNodeId(useCanvasStore.getState(), projectPath) : undefined,
     select: onCanvas && projectPath ? (ptyId) => selectCanvasNode(projectPath, ptyId) : undefined,
     onScreen: () =>
       onCanvas && projectPath

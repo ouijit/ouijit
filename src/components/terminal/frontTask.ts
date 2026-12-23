@@ -1,5 +1,5 @@
 import { useAppStore } from '../../stores/appStore';
-import { useCanvasStore } from '../../stores/canvasStore';
+import { selectedNodeId, useCanvasStore } from '../../stores/canvasStore';
 import { useProjectFlags } from '../../stores/experimentalStore';
 import { useProjectTask } from '../../stores/projectDataStore';
 import { useProjectStore } from '../../stores/projectStore';
@@ -7,7 +7,7 @@ import { stackMembers, useTerminalStore } from '../../stores/terminalStore';
 import { openShell, openTaskSessionInView } from '../navigation';
 import type { TaskWithWorkspace } from '../../types';
 
-export interface FrontTask {
+interface FrontTask {
   projectPath: string;
   task: TaskWithWorkspace;
 }
@@ -26,7 +26,7 @@ export function useFrontTask(): FrontTask | null {
   const activeProject = useAppStore((s) => s.activeProjectPath);
   const onCanvas = useOnCanvas();
   const selectedNode = useCanvasStore((s) =>
-    onCanvas && activeProject ? s.canvasByProject[activeProject]?.nodes.find((n) => n.selected)?.id : undefined,
+    onCanvas && activeProject ? selectedNodeId(s, activeProject) : undefined,
   );
   const inFront = useTerminalStore((s) => (stack === null ? undefined : stackMembers(s, stack)[0]));
   const ptyId = onCanvas ? selectedNode : inFront;
@@ -36,13 +36,9 @@ export function useFrontTask(): FrontTask | null {
   return task?.branch ? { projectPath, task } : null;
 }
 
-/** Opens a terminal in the front card's task, else in the project on screen, else at home. */
-export function useOpenTerminal(): () => void {
-  const front = useFrontTask();
-  const projectPath = useAppStore((s) => s.activeProjectPath);
-  return () => {
-    if (front) void openTaskSessionInView(front.projectPath, front.task, 'terminal');
-    else if (projectPath) void openShell(projectPath);
-    else void window.api.homePath().then((home) => openShell(home));
-  };
+export function openTerminalIn(front: FrontTask | null): void {
+  const projectPath = useAppStore.getState().activeProjectPath;
+  if (front) void openTaskSessionInView(front.projectPath, front.task, 'terminal');
+  else if (projectPath) void openShell(projectPath);
+  else void window.api.homePath().then((home) => openShell(home));
 }

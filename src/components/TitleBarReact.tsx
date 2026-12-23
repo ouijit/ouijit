@@ -7,7 +7,7 @@ import { LIST_TITLES, usePanelStore } from '../stores/panelStore';
 import { ProjectAvatar } from './ProjectAvatar';
 import { Icon } from './terminal/Icon';
 import { openProjectChat, openTaskSessionInView } from './navigation';
-import { useFrontTask, useOpenTerminal } from './terminal/frontTask';
+import { openTerminalIn, useFrontTask } from './terminal/frontTask';
 import { useProjectFlags } from '../stores/experimentalStore';
 import { openTaskComposer } from '../utils/openTaskComposer';
 import { Tooltip } from './ui/Tooltip';
@@ -96,7 +96,7 @@ export function TitleBar() {
   const flags = useProjectFlags(project && !cloning ? project.path : null);
 
   const frontTask = useFrontTask();
-  const openTerminal = useOpenTerminal();
+  const openTerminal = () => openTerminalIn(frontTask);
   const terminalLabel = frontTask ? 'New task terminal' : project ? 'New project terminal' : 'New terminal';
   const chatLabel = frontTask ? 'New task chat' : 'New project chat';
 
