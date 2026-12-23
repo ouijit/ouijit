@@ -1,0 +1,354 @@
+namespace ouid.automations
+
+// An automation's definition and its folder, `<root>/<id>/{automation.md,notes.md}`, as
+// `src/automations/folder.ts` writes them, so the TypeScript ouid reads what this one writes.
+
+/// A refusal a client sees, with the HTTP status the API answers it with.
+pub struct Refused {
+    pub status: u16
+    pub message: str
+}
+
+pub fn refused(status: u16, message: str) -> Refused {
+    Refused { status, message: message.clone() }
+}
+
+pub struct Def {
+    pub id: str
+    pub name: str
+    pub project: Option<str>
+    pub start_in: Option<str>
+    pub triggers: Vec<std.json.Value>
+    pub agent: str
+    pub sandbox: str
+    pub state: str
+    pub cap: i64
+    pub time_limit: i64
+    pub command: Option<str>
+    pub instructions: str
+}
+
+pub const DEFAULT_CAP: i64 = 30
+pub const DEFAULT_TIME_LIMIT: i64 = 15
+
+pub const AGENTS: [str; 5] = ["claude", "codex", "pi", "opencode", "acp"]
+pub const SANDBOXES: [str; 3] = ["none", "nono", "custom"]
+
+pub fn listed(items: [str], s: str) -> bool {
+    for item in items {
+        if item == s {
+            return true
+        }
+    }
+    false
+}
+
+/// Where automations live: beside the worktrees, else a dev build's own data folder, else the
+/// installed build's `~/Ouijit/automations`, as `getAutomationsRoot` decides.
+pub fn root_for(user_data: str, worktrees: str) -> str needs { ouid.Os } {
+    if worktrees.len() > 0 {
+        return std.path.join(std.path.parent(worktrees) ?? worktrees, "automations")
+    }
+    if is_dev_data(user_data) {
+        return std.path.join(user_data, "automations")
+    }
+    std.path.join(std.path.join(std.sys.Env.var("HOME") ?? "/", "Ouijit"), "automations")
+}
+
+/// `-dev-` and eight hex digits at the end, as a dev build names its data folder.
+priv fn is_dev_data(user_data: str) -> bool {
+    let n = user_data.len()
+    if n < 13 || user_data[n - 13..n - 8] != "-dev-" {
+        return false
+    }
+    for i in n - 8..n {
+        let c = user_data.byte(i)
+        if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+            return false
+        }
+    }
+    true
+}
+
+/// The installed build's automations take 7591; any other data folder takes a port of its own,
+/// so the installed build's callers never reach it.
+pub fn endpoint_port(root: str) -> u16 needs { ouid.Os } {
+    let shared = std.path.join(std.path.join(std.sys.Env.var("HOME") ?? "/", "Ouijit"), "automations")
+    if root == shared {
+        return 7591
+    }
+    let digest = std.crypto.sha256(std.bytes.of_str(root))
+    let first = digest[0].to_u64() * 256 + digest[1].to_u64()
+    (7592 + first % 400).to_u16()
+}
+
+pub fn slugify(name: str) -> str {
+    let out: str = ""
+    let dash = false
+    for i in 0..name.len() {
+        let c = std.text.ascii_lower(name.byte(i))
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+            if dash && out.len() > 0 {
+                out.push("-")
+            }
+            dash = false
+            out.push_byte(c)
+        } else {
+            dash = true
+        }
+    }
+    if out.len() > 60 {
+        out = out[0..60].clone()
+    }
+    while out.ends_with("-") {
+        out = out[0..out.len() - 1].clone()
+    }
+    if out.len() == 0 { "automation" } else { out }
+}
+
+pub fn is_valid_id(id: str) -> bool {
+    if id.len() == 0 || id.len() > 60 {
+        return false
+    }
+    for i in 0..id.len() {
+        let c = id.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c == '-' && i > 0)
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+pub fn dir_of(root: str, id: str) -> str {
+    std.path.join(root, id)
+}
+
+pub fn notes_path(root: str, id: str) -> str {
+    std.path.join(dir_of(root, id), "notes.md")
+}
+
+priv fn json_text(s: str) -> str {
+    std.json.Value.Str(s.clone()).encode()
+}
+
+/// `automation.md`: frontmatter whose values are JSON, which YAML reads too, then the instructions.
+pub fn format_def(d: Def) -> str {
+    let lines: Vec<str> = []
+    lines.push("name: ${json_text(d.name)}")
+    lines.push(match d.project {
+        .Some(p) => "project: ${json_text(p)}",
+        .None => "project: null",
+    })
+    if d.start_in is .Some(s) {
+        lines.push("start-in: ${json_text(s)}")
+    }
+    lines.push("triggers: ${ouid.list(d.triggers.clone()).encode()}")
+    lines.push("agent: ${json_text(d.agent)}")
+    lines.push("sandbox: ${json_text(d.sandbox)}")
+    lines.push("state: ${json_text(d.state)}")
+    lines.push("cap: ${d.cap}")
+    lines.push("time-limit: ${d.time_limit}")
+    if d.command is .Some(c) {
+        lines.push("run: ${json_text(c)}")
+    }
+    "---\n${std.text.join(lines, "\n")}\n---\n\n${d.instructions.trim()}\n"
+}
+
+priv fn positive_or(v: Option<std.json.Value>, fallback: i64) -> i64 {
+    let .Some(value) = v else { return fallback }
+    let n: f64 = if value.is_str() {
+        std.num.parse_f64((value.as_str() ?? "").trim()) ?? 0.0
+    } else {
+        value.as_f64() ?? 0.0
+    }
+    if n > 0.0 && n < 1000000000000.0 { n.to_i64() } else { fallback }
+}
+
+pub fn parse_def(id: str, raw: str) -> Option<Def> {
+    let text = raw.replace("\r\n", "\n")
+    if !text.starts_with("---\n") {
+        return .None
+    }
+    let close = text.find_from("\n---", 4) ?? text.len()
+    if close == text.len() {
+        return .None
+    }
+    let head: str = text[4..close].clone()
+    let rest_at = if text.len() > close + 4 && text.byte(close + 4) == '\n' { close + 5 } else { close + 4 }
+    let body: str = text[rest_at..].clone()
+    let fields: Map<str, std.json.Value> = Map.new()
+    for line in head.split("\n") {
+        let colon = line.find(":") ?? 0
+        if colon < 1 {
+            continue
+        }
+        let raw_value: str = line[colon + 1..].trim().clone()
+        let value = std.json.Value.parse(raw_value) ?? std.json.Value.Str(raw_value.clone())
+        fields.insert(line[0..colon].trim().clone(), move value)
+    }
+    let agent = text_field(fields, "agent") ?? ""
+    let triggers: Vec<std.json.Value> = []
+    if fields.get_view("triggers") is .Some(t) {
+        for i in 0..t.len() {
+            if t.at_view(i) is .Some(item) {
+                triggers.push(item.to_owned())
+            }
+        }
+    }
+    .Some(Def {
+        id: id.clone()
+        name: text_field(fields, "name") ?? id.clone()
+        project: text_field(fields, "project")
+        start_in: non_empty(text_field(fields, "start-in"))
+        triggers
+        agent: if listed(AGENTS, agent) { agent } else { "claude" }
+        sandbox: text_field(fields, "sandbox") ?? "default"
+        state: text_field(fields, "state") ?? "active"
+        cap: positive_or(fields.get_cloned("cap"), DEFAULT_CAP)
+        time_limit: positive_or(fields.get_cloned("time-limit"), DEFAULT_TIME_LIMIT)
+        command: non_empty(text_field(fields, "run"))
+        instructions: body.trim().clone()
+    })
+}
+
+priv fn text_field(fields: Map<str, std.json.Value>, key: str) -> Option<str> {
+    match fields.get_view(key) {
+        .Some(v) => v.as_str(),
+        .None => .None,
+    }
+}
+
+pub fn non_empty(s: Option<str>) -> Option<str> {
+    match s {
+        .Some(v) => if v.len() > 0 { .Some(v.clone()) } else { .None },
+        .None => .None,
+    }
+}
+
+pub fn read_def(root: str, id: str) -> Option<Def> needs { ouid.Os } {
+    if !is_valid_id(id) {
+        return .None
+    }
+    let raw = std.sys.Fs.read_text(std.path.join(dir_of(root, id), "automation.md")) ?? ""
+    if raw.len() == 0 {
+        return .None
+    }
+    parse_def(id, raw)
+}
+
+/// Every definition, in the order the folder lists them.
+pub fn list_defs(root: str) -> Vec<Def> needs { ouid.Os } {
+    let out: Vec<Def> = []
+    let entries = std.sys.Fs.list(root) ?? []
+    for e in entries {
+        if read_def(root, e.name) is .Some(d) {
+            out.push(d)
+        }
+    }
+    out
+}
+
+pub fn write_def(root: str, d: Def) needs { ouid.Os } fails { Refused } {
+    let dir = dir_of(root, d.id)
+    let file = std.path.join(dir, "automation.md")
+    let ok = try {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.write_text("$file.tmp", format_def(d))?
+        std.sys.Fs.rename("$file.tmp", file)?
+        let notes = std.path.join(dir, "notes.md")
+        if !(std.sys.Fs.exists(notes) ?? false) {
+            std.sys.write_text(notes, "")?
+        }
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if !ok {
+        fail refused(500, "Could not write ${d.id}/automation.md")
+    }
+}
+
+/// A free id for a name: its slug, then the slug with a number after it.
+pub fn free_id(root: str, name: str) -> str needs { ouid.Os } {
+    let base = slugify(name)
+    loop (n: u64 = 1) {
+        let id = if n == 1 { base.clone() } else { "${base[0..std.num.min(base.len(), 56)]}-$n" }
+        if !(std.sys.Fs.exists(dir_of(root, id)) ?? false) {
+            break id
+        }
+        continue(n + 1)
+    }
+}
+
+pub fn read_notes(root: str, id: str) -> str needs { ouid.Os } {
+    std.sys.Fs.read_text(notes_path(root, id)) ?? ""
+}
+
+pub fn write_notes(root: str, id: str, notes: str) needs { ouid.Os } {
+    std.sys.Fs.make_dir_all(dir_of(root, id)) ?? ()
+    std.sys.write_text(notes_path(root, id), notes) ?? ()
+}
+
+/// The endpoint trigger, if it has one.
+pub fn endpoint_of(d: Def) -> Option<std.json.Value> {
+    for t in d.triggers {
+        if ouid.field_str(t, "kind") == .Some("endpoint") {
+            return .Some(t.clone())
+        }
+    }
+    .None
+}
+
+pub fn has_kind(d: Def, kind: str) -> bool {
+    for t in d.triggers {
+        if ouid.field_str(t, "kind") == .Some(kind) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn start_in_of(root: str, d: Def) -> str {
+    match d.project {
+        .Some(p) => p.clone(),
+        .None => d.start_in.clone() ?? dir_of(root, d.id),
+    }
+}
+
+test "a definition is written as JSON frontmatter and read back, and ids come from names" {
+    let d = Def {
+        id: "review-prs"
+        name: "Review \"PRs\""
+        project: .None
+        start_in: .None
+        triggers: [std.json.Value.parse("{\"kind\":\"schedule\",\"every\":5}") ?? std.json.Value.Null]
+        agent: "codex"
+        sandbox: "default"
+        state: "active"
+        cap: 30
+        time_limit: 15
+        command: .Some("echo hi")
+        instructions: "Look.\n\nThen act."
+    }
+    let text = format_def(d)
+    assert text.starts_with("---\nname: \"Review \\\"PRs\\\"\"\nproject: null\ntriggers: [{\"kind\":\"schedule\",\"every\":5}]\n")
+    let .Some(back) = parse_def("review-prs", text) else {
+        assert false
+        return
+    }
+    assert back.name == "Review \"PRs\""
+    assert back.project.is_none()
+    assert back.command == .Some("echo hi")
+    assert back.instructions == "Look.\n\nThen act."
+    assert ouid.field_u64(back.triggers[0], "every") == .Some(5)
+    let hand = parse_def("x", "---\nname: Hand written\nagent: nobody\ncap: 0\n---\nDo it.") ?? d
+    assert hand.name == "Hand written"
+    assert hand.agent == "claude"
+    assert hand.cap == 30
+    assert slugify("Review meza PRs!") == "review-meza-prs"
+    assert slugify("  ") == "automation"
+    assert is_valid_id("a-1")
+    assert !is_valid_id("-a")
+    assert is_dev_data("/x/Ouijit-dev-0a1b2c3d")
+}
