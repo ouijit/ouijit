@@ -13,6 +13,7 @@ import (
 	"github.com/ouijit/ouijit/ouid-go/internal/board"
 	"github.com/ouijit/ouijit/ouid-go/internal/chats"
 	"github.com/ouijit/ouijit/ouid-go/internal/follows"
+	"github.com/ouijit/ouijit/ouid-go/internal/github"
 	"github.com/ouijit/ouijit/ouid-go/internal/sessions"
 	"github.com/ouijit/ouijit/ouid-go/internal/store"
 )
@@ -55,6 +56,36 @@ type Task struct {
 	PR           *int    `json:"pr"`
 	Issue        *string `json:"issue"`
 	ByAutomation *string `json:"byAutomation"`
+}
+
+type PR struct {
+	Key         string  `json:"key"`
+	ProjectPath string  `json:"projectPath"`
+	Number      int     `json:"number"`
+	Title       string  `json:"title"`
+	State       string  `json:"state"`
+	IsDraft     bool    `json:"isDraft"`
+	Head        string  `json:"head"`
+	Base        string  `json:"base"`
+	Additions   int     `json:"additions"`
+	Deletions   int     `json:"deletions"`
+	Files       int     `json:"files"`
+	Checks      string  `json:"checks"`
+	Review      *string `json:"review"`
+	URL         string  `json:"url"`
+}
+
+func prOf(project string, pr github.PullRequestSummary) PR {
+	return PR{Key: project + "#pr" + itoa(pr.Number), ProjectPath: project, Number: pr.Number, Title: pr.Title,
+		State: pr.State, IsDraft: pr.IsDraft, Head: pr.HeadRefName, Base: pr.BaseRefName, Additions: pr.Additions,
+		Deletions: pr.Deletions, Files: pr.ChangedFiles, Checks: pr.ChecksState, Review: pr.ReviewDecision, URL: pr.URL}
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 // Part is one machine's share of what is going on. Items are kept as JSON
@@ -245,7 +276,26 @@ func buildLocal(a *activity) *Part {
 		}
 	}
 	part.Chats = objects(append(list, terminals()...))
-	part.Tasks = objects(tasks())
+	taskList := tasks()
+	prs, shown := []PR{}, map[string]bool{}
+	for i, t := range taskList {
+		known, trunk := github.TaskPullRequestsOf(t.ProjectPath)
+		own := github.PullRequestOf(github.TaskRef{PR: t.PR, Branch: deref(t.Branch)}, known)
+		if own == nil {
+			continue
+		}
+		taskList[i].PR = &own.Number
+		for _, pr := range github.ChainOf(*own, known, trunk) {
+			shape := prOf(t.ProjectPath, pr)
+			if !shown[shape.Key] {
+				shown[shape.Key] = true
+				prs = append(prs, shape)
+			}
+		}
+	}
+	part.Tasks = objects(taskList)
+	part.PRs = objects(prs)
+	part.PRTrouble = optional(github.PullRequestTrouble())
 	part.Automations = objects(automations.ForOverview())
 	part.Follows = follows.All()
 	return part

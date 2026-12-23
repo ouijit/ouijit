@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ouijit/ouijit/ouid-go/internal/board"
+	"github.com/ouijit/ouijit/ouid-go/internal/github"
 )
 
 type taskGitView struct {
@@ -35,6 +36,10 @@ func taskGit(projectPath string, n int) *taskGitView {
 		return nil
 	}
 	base := t.MergeTarget
+	known, _ := github.TaskPullRequestsOf(projectPath)
+	if pr := github.PullRequestOf(github.TaskRef{PR: t.GithubPrNumber, Branch: t.Branch}, known); pr != nil {
+		base = pr.BaseRefName
+	}
 	if base == "" {
 		base = "main"
 	}
