@@ -1,0 +1,295 @@
+namespace ouid.terminals
+
+// ouid's side of the holder's frames, which `src/ouid/holder.c` documents: [kind u8][len u32 LE][payload].
+
+pub const HELLO: u8 = 1
+pub const INPUT: u8 = 3
+pub const RESIZE: u8 = 4
+pub const SIGNAL: u8 = 5
+pub const RELEASE: u8 = 6
+pub const WELCOME: u8 = 101
+pub const TAIL: u8 = 102
+pub const OUTPUT: u8 = 103
+pub const EXITED: u8 = 106
+
+/// The holder reads a frame into a 64 KiB buffer.
+priv const MAX_INPUT: u64 = 32768
+
+priv const CONNECT_RETRY_MS: i64 = 10
+priv const CONNECT_WAIT_NS: u64 = 5000000000
+priv const HANDSHAKE_WAIT_NS: u64 = 10000000000
+
+pub const SIGHUP: i32 = 1
+pub const SIGKILL: i32 = 9
+pub const SIGTERM: i32 = 15
+
+@derive(Show)
+pub struct HolderError {
+    pub message: str
+}
+
+pub struct Welcome {
+    pub pid: u64,
+    pub cols: u64,
+    pub rows: u64,
+    pub exited: bool,
+    pub code: i64,
+    pub signal: i64,
+}
+
+/// A connected holder: its socket, non-blocking, what it said first, and any frames read past them.
+pub struct Attached {
+    pub fd: i32,
+    pub welcome: Welcome,
+    pub tail: Vec<u8>,
+    pub rest: Vec<u8>,
+}
+
+pub struct Frame {
+    pub kind: u8,
+    pub payload: Vec<u8>,
+}
+
+pub fn frame_bytes(kind: u8, payload: [u8]) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(payload.len() + 5)
+    b.push_byte(kind)
+    b.push_u32_le(payload.len().to_u32())
+    b.push_bytes(payload)
+    b.into_vec()
+}
+
+pub fn input_frames(data: [u8]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    loop (at: u64 = 0) {
+        if at >= data.len() {
+            break
+        }
+        let end = std.num.min(at + MAX_INPUT, data.len())
+        b.push_bytes(frame_bytes(INPUT, data[at..end]))
+        continue(end)
+    }
+    b.into_vec()
+}
+
+pub fn resize_frame(cols: u64, rows: u64) -> Vec<u8> {
+    let p = std.bytes.Bytes.new()
+    p.push_u16_le(cols.to_u16())
+    p.push_u16_le(rows.to_u16())
+    frame_bytes(RESIZE, p.view_of())
+}
+
+pub fn signal_frame(sig: i32) -> Vec<u8> {
+    let p = std.bytes.Bytes.new()
+    p.push_u32_le(sig.to_u32())
+    frame_bytes(SIGNAL, p.view_of())
+}
+
+priv fn u32_at(buf: [u8], at: u64) -> u64 {
+    buf[at].to_u64() | (buf[at + 1].to_u64() << 8) | (buf[at + 2].to_u64() << 16) | (buf[at + 3].to_u64() << 24)
+}
+
+/// Takes every whole frame off the front of `inbox`.
+pub fn take_frames(mut inbox: std.bytes.Bytes) -> Vec<Frame> {
+    let frames: Vec<Frame> = []
+    let n = inbox.len()
+    let used = loop (at: u64 = 0) {
+        if n - at < 5 {
+            break at
+        }
+        let len = u32_at(inbox.view_of(), at + 1)
+        if n - at - 5 < len {
+            break at
+        }
+        frames.push(Frame { kind: inbox.view_of()[at], payload: inbox.view_of()[at + 5..at + 5 + len].to_vec() })
+        continue(at + 5 + len)
+    }
+    inbox.consume(used)
+    frames
+}
+
+pub fn welcome_of(payload: [u8]) -> Welcome {
+    let v = std.json.Value.parse_bytes(payload) ?? std.json.Value.Null
+    Welcome {
+        pid: ouid.field_u64(v, "pid") ?? 0,
+        cols: ouid.field_u64(v, "cols") ?? 80,
+        rows: ouid.field_u64(v, "rows") ?? 24,
+        exited: ouid.field_bool(v, "exited") ?? false,
+        code: ouid.field(v, "code").as_i64() ?? 0,
+        signal: ouid.field(v, "signal").as_i64() ?? 0,
+    }
+}
+
+/// A shell's exit status: 128 + the signal when one ended it.
+pub fn exit_status_of(payload: [u8]) -> i64 {
+    let v = std.json.Value.parse_bytes(payload) ?? std.json.Value.Null
+    let code = ouid.field(v, "code").as_i64() ?? 0
+    let signal = ouid.field(v, "signal").as_i64() ?? 0
+    if signal != 0 { 128 + signal } else { code }
+}
+
+/// Writes all of `bytes` to the holder, waiting out a full socket; false once it is gone.
+pub fn write_all(fd: i32, bytes: [u8]) -> bool needs { ouid.Os } {
+    loop (at: u64 = 0) {
+        if at >= bytes.len() {
+            break true
+        }
+        let n: i64 = try {
+            std.os.Libc.write(fd, bytes[at..bytes.len()])?
+        } catch {
+            std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { 0 } else { -1 },
+        }
+        if n < 0 {
+            break false
+        }
+        if n == 0 {
+            std.time.sleep(std.time.millis(1))
+        }
+        continue(at + n.to_u64())
+    }
+}
+
+/// Reads what is there; false when the holder has hung up.
+pub fn read_available(fd: i32, mut into: std.bytes.Bytes) -> bool needs { ouid.Os } {
+    loop {
+        let f = std.os.from_raw(fd)
+        let got: i64 = try {
+            into.read_from_fd_upto(f, 65536)?.to_i64()
+        } catch {
+            std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { -1 } else { 0 },
+        }
+        let _ = std.os.into_raw(move f)
+        if got == 0 {
+            break false
+        }
+        if got < 0 {
+            break true
+        }
+    }
+}
+
+/// Attaches to the holder listening at `socket`; any client it had is let go.
+pub fn attach(socket: str) -> Attached needs { ouid.Os } fails { HolderError, std.sys.IoError } {
+    let conn = std.sys.Unix.connect(socket)?
+    let fd = std.os.into_raw(move conn)
+    ouid.set_nonblocking(fd)
+    std.sys.close_on_exec(fd) ?? ()
+    if !write_all(fd, frame_bytes(HELLO, [])) {
+        ouid.close_fd(fd)
+        fail HolderError { message: "the holder at $socket hung up" }
+    }
+    let inbox = std.bytes.Bytes.new()
+    let deadline = std.sys.Clock.now() + HANDSHAKE_WAIT_NS
+    let welcome: Option<Welcome> = .None
+    loop {
+        let open = read_available(fd, mut inbox)
+        for f in take_frames(mut inbox) {
+            if f.kind == WELCOME {
+                welcome = .Some(welcome_of(f.payload))
+            } else if f.kind == TAIL && welcome is .Some(w) {
+                return Attached { fd, welcome: w, tail: f.payload, rest: inbox.into_vec() }
+            }
+        }
+        if !open || std.sys.Clock.now() > deadline {
+            ouid.close_fd(fd)
+            fail HolderError { message: "the holder at $socket did not answer" }
+        }
+        std.time.sleep(std.time.millis(1))
+    }
+}
+
+/// Starts a holder detached from ouid, in a session of its own with nothing on its standard
+/// streams, so it outlives ouid; answers its pid.
+pub fn spawn_holder(binary: str, socket: str, cols: u64, rows: u64, cwd: str, file: str, args: Vec<str>, env: Vec<str>) -> i32 needs { ouid.Os } fails { HolderError } {
+    let argv: Vec<str> = [binary.clone(), socket.clone(), "$cols", "$rows", cwd.clone(), "--", file.clone()]
+    for a in args {
+        argv.push(a.clone())
+    }
+    let actions = std.sys.SpawnActions { words: [0; 12] }
+    std.sys.ProcSys.actions_init(mut actions)
+    std.sys.ProcSys.actions_open(mut actions, 0, "/dev/null", 0, 0)
+    std.sys.ProcSys.actions_open(mut actions, 1, "/dev/null", 1, 0)
+    std.sys.ProcSys.actions_open(mut actions, 2, "/dev/null", 1, 0)
+    let attrs = std.sys.SpawnAttrs { words: [0; 48] }
+    std.sys.ProcSys.attrs_init(mut attrs)
+    std.sys.ProcSys.attrs_flags(mut attrs, std.sys.SPAWN_SETSIGDEF | std.sys.SPAWN_SETSIGMASK | std.sys.SPAWN_SETSID)
+    let defaults = std.sys.SigSet { words: [0; 16] }
+    defaults.words[0] = CHILD_DEFAULT_SIGNALS
+    std.sys.ProcSys.attrs_sigdefault(mut attrs, mut defaults)
+    let unmasked = std.sys.SigSet { words: [0; 16] }
+    std.sys.ProcSys.attrs_sigmask(mut attrs, mut unmasked)
+    let pid = std.sys.SpawnPid { value: 0 }
+    let started = try {
+        std.sys.ProcSys.spawn_attrs(mut pid, binary, .Some(actions), .Some(attrs), argv, env)?
+        0
+    } catch {
+        std.os.Errno { code } => code,
+    }
+    std.sys.ProcSys.actions_destroy(mut actions)
+    std.sys.ProcSys.attrs_destroy(mut attrs)
+    if started != 0 {
+        fail HolderError { message: "could not start the terminal holder $binary: errno $started" }
+    }
+    pid.value
+}
+
+/// Darwin's HUP INT QUIT PIPE TERM USR1 USR2, which ouid ignores or watches and a holder must not inherit so.
+priv const CHILD_DEFAULT_SIGNALS: u64 = 1610633223
+
+/// Starts a holder and attaches to it once it listens.
+pub fn spawn_and_attach(binary: str, socket: str, cols: u64, rows: u64, cwd: str, file: str, args: Vec<str>, env: Vec<str>) -> (i32, Attached) needs { ouid.Os } fails { HolderError } {
+    let pid = spawn_holder(binary, socket, cols, rows, cwd, file, args, env)?
+    let deadline = std.sys.Clock.now() + CONNECT_WAIT_NS
+    loop {
+        let tried: Result<Attached, str> = try {
+            .Ok(attach(socket)?)
+        } catch {
+            HolderError { message } => Result<Attached, str>.Err(message),
+            std.sys.IoError { .. } => Result<Attached, str>.Err(""),
+        }
+        match tried {
+            .Ok(a) => return (pid, a),
+            .Err(message) => {
+                if message.len() > 0 {
+                    fail HolderError { message }
+                }
+            },
+        }
+        if ouid.reap(pid) is .Exited { code, .. } {
+            fail HolderError { message: "terminal holder exited with $code" }
+        }
+        if std.sys.Clock.now() > deadline {
+            fail HolderError { message: "the terminal holder did not start listening" }
+        }
+        std.time.sleep(std.time.millis(CONNECT_RETRY_MS))
+    }
+}
+
+test "frames are written and read back whole, however they arrive" {
+    let b = std.bytes.Bytes.new()
+    let one = frame_bytes(OUTPUT, b"hello")
+    let two = resize_frame(120, 30)
+    b.push_bytes(one[0..3])
+    assert take_frames(mut b).len() == 0
+    b.push_bytes(one[3..one.len()])
+    b.push_bytes(two)
+    let frames = take_frames(mut b)
+    assert frames.len() == 2
+    assert frames[0].kind == OUTPUT
+    assert frames[0].payload == std.bytes.of_str("hello")
+    assert frames[1].kind == RESIZE
+    assert frames[1].payload == [120, 0, 30, 0]
+    assert b.len() == 0
+    let big = [7u8; 70000]
+    let parts = std.bytes.Bytes.new()
+    parts.push_bytes(input_frames(big))
+    let inputs = take_frames(mut parts)
+    assert inputs.len() == 3
+    assert inputs[0].payload.len() == 32768
+    assert inputs[2].payload.len() == 70000 - 65536
+    assert exit_status_of(b"{\"code\":-1,\"signal\":9}") == 137
+    assert exit_status_of(b"{\"code\":3,\"signal\":0}") == 3
+    let w = welcome_of(b"{\"version\":1,\"pid\":42,\"cols\":100,\"rows\":40,\"offset\":0,\"exited\":false,\"code\":-1,\"signal\":0}")
+    assert w.pid == 42
+    assert w.cols == 100
+    assert !w.exited
+}
