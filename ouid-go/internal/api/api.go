@@ -309,7 +309,6 @@ func serveHook(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(401)
 		return
 	}
-	_ = ctx
 	raw, err := io.ReadAll(io.LimitReader(req.Body, 4097))
 	if err != nil || len(raw) > 4096 {
 		w.WriteHeader(400)
@@ -328,6 +327,10 @@ func serveHook(w http.ResponseWriter, req *http.Request) {
 	ptyID, ok := body["ptyId"].(string)
 	if !ok {
 		w.WriteHeader(400)
+		return
+	}
+	if ptyID != ctx.PtyID {
+		w.WriteHeader(403)
 		return
 	}
 	status, _ := body["status"].(string)

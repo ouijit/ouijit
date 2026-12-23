@@ -13,9 +13,9 @@ func shellIntegrationDir() string { return filepath.Join(paths.OuijitDir(), "she
 func installShellIntegration() {
 	dir := shellIntegrationDir()
 	files := map[string]string{
-		filepath.Join(dir, "zsh", ".zshenv"):            zshEnv,
-		filepath.Join(dir, "zsh", ".zshrc"):             zshRc,
-		filepath.Join(dir, "ouijit-zsh-integration.zsh"): zshIntegration,
+		filepath.Join(dir, "zsh", ".zshenv"):               zshEnv,
+		filepath.Join(dir, "zsh", ".zshrc"):                zshRc,
+		filepath.Join(dir, "ouijit-zsh-integration.zsh"):   zshIntegration,
 		filepath.Join(dir, "ouijit-bash-integration.bash"): bashIntegration,
 		filepath.Join(dir, "ouijit-fish-integration.fish"): fishIntegration,
 	}
