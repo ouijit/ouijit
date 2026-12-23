@@ -188,7 +188,8 @@ pub fn append_event(id: str, field: str, delta: str) -> std.json.Value {
 }
 
 /// Applies `event`, numbers it, and sends it to every client.
-pub fn emit(mut st: ouid.State, mut s: Session, event: std.json.Value) needs { ouid.Os } {
+pub fn emit(mut st: ouid.State, mut s: Session, given: std.json.Value) needs { ouid.Os } {
+    let event = with_kept_images(st, s, move given.clone())
     let kind = str_of(event, "type")
     let appended = false
     if kind == "node" {
