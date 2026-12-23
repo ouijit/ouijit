@@ -868,8 +868,8 @@ describe('a message sent mid-turn', () => {
   });
 });
 
-describe('a message another session sent', () => {
-  test("sits on the left under Chat's name and conversation, opens it, and can't be edited as yours", async () => {
+describe('messages no person sent here', () => {
+  test("fold to a line under the sender's icon that opens in place, with Ouijit's news a line of whom it is about", () => {
     const sent = (id: string, text: string, from?: string): ChatNode => ({
       id,
       kind: 'user_message',
@@ -887,19 +887,35 @@ describe('a message another session sent', () => {
         following: {},
       }),
     );
+    act(() => useChatStore.getState().adopt({ info: { ...INFO, id: 'task-chat', taskId: 12 }, nodes: [], seq: 0 }));
     act(() =>
       useChatStore.getState().adopt({
         info: { ...INFO, status: 'idle', capabilities: { ...INFO.capabilities, rewind: true } },
-        nodes: [sent('m1', 'Add retry to the upload client'), sent('m2', 'Only retry 5xx', 'home-plan')],
+        nodes: [
+          sent('m1', 'Add retry to the upload client'),
+          sent('m2', 'Only retry 5xx: the rest are ours.\nLeave 4xx to the caller.', 'home-plan'),
+          sent('m3', 'Retries are in.', 'task-chat'),
+          {
+            ...sent('m4', 'Ouijit: Fix login, chat task-chat, finished its turn.'),
+            wake: true,
+            notes: [{ kind: 'event', text: 'Fix login finished its turn', who: 'Fix login', subject: '/p#12' }],
+          },
+        ],
         seq: 0,
       }),
     );
     render(<ChatView cardId={ID} />);
 
-    const sender = screen.getByRole('button', { name: /Chat.*Plan the week/ });
+    const line = screen.getByRole('button', { name: /Only retry 5xx: the rest are ours\./ });
+    expect(screen.queryByText('Leave 4xx to the caller.')).toBeNull();
+    fireEvent.click(line);
+    expect(screen.getByText('Leave 4xx to the caller.')).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
-    fireEvent.click(sender);
-    await waitFor(() => expect(window.api.homeChat.switch).toHaveBeenCalledWith('home-plan'));
+
+    expect(screen.getByRole('button', { name: /T-12\s*Retries are in\./ })).toBeTruthy();
+    const news = screen.getByRole('button', { name: /T-12\s*Finished its turn/ });
+    expect(news.getAttribute('title')).toBe('Fix login');
+    expect(screen.queryByText(/Fix login finished/)).toBeNull();
   });
 });
 
@@ -1345,7 +1361,7 @@ describe('a turn the agent is retrying', () => {
 });
 
 describe('updates Chat is woken for one after another', () => {
-  test('keep every reply where it was, and join into one line the updates Chat said nothing to', () => {
+  test('keep every reply where it was, and gather the updates Chat said nothing to onto the one it answered', () => {
     const message = (id: string, text: string, wake = false): ChatNode => ({
       kind: 'user_message',
       id,
@@ -1384,14 +1400,18 @@ describe('updates Chat is woken for one after another', () => {
     live('running', [...asked, ...three, message('w4', 'PR 4 review finished its turn', true)]);
     expect(screen.getByText('PR 1 looks fine.')).toBeTruthy();
 
-    // Updates with nothing said between them read as one line, on the update Chat answered.
+    // Updates with nothing said between them read as a line each, on the update Chat answered.
     live('idle', [
       ...asked,
       message('w5', 'PR 5 review finished its turn', true),
       message('w6', 'PR 6 moved to In review', true),
       reply('r6', 'PR 5 and 6 are both ready.'),
     ]);
-    expect(screen.getAllByText(/PR 5 review finished its turn/)).toHaveLength(1);
-    expect(screen.getByText(/PR 5 review finished its turn/).textContent).toContain('PR 6 moved to In review');
+    const lines = ['PR 5 review finished its turn', 'PR 6 moved to In review', 'PR 5 and 6 are both ready.'].map(
+      (text) => screen.getByText(text),
+    );
+    for (let i = 1; i < lines.length; i++) {
+      expect(lines[i - 1].compareDocumentPosition(lines[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
   });
 });
