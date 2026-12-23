@@ -13,6 +13,16 @@ import (
 	"github.com/ouijit/ouijit/ouid-go/internal/wire"
 )
 
+// StartServer starts this machine's ouid for a bridge that found none
+// running; machines replaces it where ouid has to outlive an SSH login.
+var StartServer = func(exe string, args []string) error {
+	cmd := exec.Command(exe, args...)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
 // RunBridge connects stdin and stdout to this machine's ouid, starting it
 // first if it is not running. A local ouid reaches a remote one this way, over SSH.
 func RunBridge(o Options) error {
@@ -29,12 +39,9 @@ func RunBridge(o Options) error {
 				args = append(args, a)
 			}
 		}
-		cmd := exec.Command(exe, args...)
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
-		if err := cmd.Start(); err != nil {
+		if err := StartServer(exe, args); err != nil {
 			return err
 		}
-		_ = cmd.Process.Release()
 		deadline := time.Now().Add(20 * time.Second)
 		for !Running(socket) {
 			if time.Now().After(deadline) {

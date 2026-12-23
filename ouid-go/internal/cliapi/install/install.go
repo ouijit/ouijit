@@ -87,6 +87,9 @@ func installExecutable(source, dest string) error {
 			return nil
 		}
 	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return err
+	}
 	partial := fmt.Sprintf("%s.%d.partial", dest, os.Getpid())
 	if err := copyFile(source, partial); err != nil {
 		return err

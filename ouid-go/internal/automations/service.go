@@ -342,6 +342,10 @@ func createAutomation(in Input, paused, draft bool) (*Definition, error) {
 	if err := writeDefinition(d); err != nil {
 		return nil, err
 	}
+	if state == "active" {
+		now := time.Now().UnixMilli()
+		updateState(d.ID, func(s *stateRow) { s.ScheduledThrough = &now })
+	}
 	announce()
 	return d, nil
 }
