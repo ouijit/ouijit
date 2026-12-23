@@ -66,8 +66,8 @@ pub fn input_of(body: std.json.Value) -> Input {
         start_in: truthy_text(body, "startIn")
         sandbox: truthy_text(body, "sandbox")
         agent: truthy_text(body, "agent")
-        cap: body.get_view("cap").map { v => v.to_owned() }
-        time_limit: body.get_view("timeLimit").map { v => v.to_owned() }
+        cap: body.get_view("cap").map { move v => v.to_owned() }
+        time_limit: body.get_view("timeLimit").map { move v => v.to_owned() }
     }
 }
 
@@ -77,7 +77,7 @@ priv fn positive(v: Option<std.json.Value>, fallback: i64) -> i64 fails { Refuse
     if value.is_null() {
         fail refused(400, "Not a positive whole number: 0")
     }
-    let n: Option<i64> = if value.is_str() { std.num.parse_i64((value.as_str() ?? "").trim()) ?? .None } else { value.as_i64() }
+    let n: Option<i64> = if value.is_str() { try { .Some(std.num.parse_i64((value.as_str() ?? "").trim())?) } catch { _ => Option<i64>.None } } else { value.as_i64() }
     let shown: str = if value.is_str() { value.as_str() ?? "" } else { value.encode() }
     match n {
         .Some(k) => if k >= 1 { k } else { fail refused(400, "Not a positive whole number: $shown") },
@@ -195,7 +195,7 @@ pub fn runs_in(st: ouid.State, d: Def) -> str needs { ouid.Os } {
         .Some(p) => "defaultSandbox:$p",
         .None => "homeChat:sandbox",
     }
-    let stored = ouid.db.settings.get(st.db, key) ?? .None ?? ""
+    let stored = (ouid.db.settings.get(st.db, key) ?? Option<str>.None) ?? ""
     if listed(SANDBOXES, stored) { stored } else { "none" }
 }
 
@@ -212,11 +212,11 @@ pub fn create_def(mut st: ouid.State, input: Input, paused: bool, draft: bool) -
         fail refused(400, "An automation needs a name")
     }
     let instructions: str = (input.instructions ?? "").trim().clone()
-    let command = non_empty(input.command.map { c => c.trim().clone() })
+    let command = non_empty(input.command.clone().map { move c => c.trim().clone() })
     if instructions.len() == 0 && command.is_none() {
         fail refused(400, "An automation needs a command, instructions, or both")
     }
-    let triggers = input.triggers ?? []
+    let triggers = input.triggers.clone() ?? []
     check_triggers(triggers)?
     check_project(mut st, input.project)?
     check_agent(input.agent)?
@@ -268,7 +268,7 @@ pub fn edit_def(mut st: ouid.State, id: str, input: Input) -> Def needs { ouid.O
         state: d.state.clone()
         cap: if input.cap.is_some() { positive(input.cap, d.cap)? } else { d.cap }
         time_limit: if input.time_limit.is_some() { positive(input.time_limit, d.time_limit)? } else { d.time_limit }
-        command: if input.has_command { non_empty(input.command.map { c => c.trim().clone() }) } else { d.command.clone() }
+        command: if input.has_command { non_empty(input.command.clone().map { move c => c.trim().clone() }) } else { d.command.clone() }
         instructions: match input.instructions { .Some(i) => i.trim().clone(), .None => d.instructions.clone() }
     }
     if next.instructions.len() == 0 && next.command.is_none() {
@@ -303,7 +303,12 @@ pub fn delete_def(mut st: ouid.State, id: str) -> std.json.Value needs { ouid.Os
     ouid.db.automations.delete(st.db, id)?
     let dir = dir_of(st.automations.root, id)
     let trash = std.path.join(std.path.join(std.sys.Env.var("HOME") ?? "/", ".Trash"), "$id ${now_ms()}")
-    let moved = try { std.sys.Fs.rename(dir, trash)? true } catch { std.sys.IoError { .. } => false }
+    let moved = try {
+        std.sys.Fs.rename(dir, trash)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
     if !moved {
         std.sys.Fs.remove_tree(dir) ?? ()
     }
@@ -417,7 +422,7 @@ priv fn project_names(st: ouid.State) -> Map<str, str> needs { ouid.Os } {
 priv fn project_name(names: Map<str, str>, path: str) -> str {
     match names.get_view(path) {
         .Some(n) => n.to_owned(),
-        .None => std.path.basename(path),
+        .None => basename(path),
     }
 }
 
@@ -532,7 +537,7 @@ pub fn view_of(st: ouid.State, d: Def) -> std.json.ObjectBuilder needs { ouid.Os
     o.push("command", ostr(d.command))
     o.push("instructions", ouid.text(d.instructions))
     o.push("notes", ouid.text(read_notes(st.automations.root, d.id)))
-    o.push("reason", if failing { ostr(row.reason.clone() ?? last_summary.clone()) } else { std.json.Value.Null })
+    o.push("reason", if failing { ostr(if row.reason.is_some() { row.reason.clone() } else { last_summary.clone() }) } else { std.json.Value.Null })
     o.push("failures", ouid.int(row.failures))
     o.push("lastOutcome", ostr(last_outcome))
     o.push("lastSummary", ostr(last_summary))
@@ -543,7 +548,7 @@ pub fn view_of(st: ouid.State, d: Def) -> std.json.ObjectBuilder needs { ouid.Os
 pub fn list_summaries(st: ouid.State, project: Option<str>, standalone: bool) -> std.json.Value needs { ouid.Os } fails { ouid.db.DbError } {
     let defs = list_defs(st.automations.root)
     defs.retain { d => d.state != "draft" }
-    defs.retain { d => match project { .Some(p) => d.project == .Some(p), .None => !standalone || d.project.is_none() } }
+    defs.retain { d => match project { .Some(p) => d.project == Option<str>.Some(p.clone()), .None => !standalone || d.project.is_none() } }
     defs.sort_by { a, b => a.name.cmp(b.name) }
     let out: Vec<std.json.Value> = []
     for d in defs {
@@ -590,7 +595,7 @@ pub fn run_view(st: ouid.State, run: ouid.db.automations.RunRow) -> std.json.Obj
         o.push("wokeKey", std.json.Value.Null)
     }
     o.push("more", ouid.number(if deliveries.len() > 1 { deliveries.len() - 1 } else { 0 }))
-    o.push("waiting", ouid.flag(waiting_on(st, run.automation_id) == .Some(run.id)))
+    o.push("waiting", ouid.flag(waiting_on(st, run.automation_id) == Option<str>.Some(run.id.clone())))
     o.push("output", ostr(run.output))
     o.push("exitCode", oint(run.exit_code))
     o.push("caller", caller_value(run.caller))
@@ -761,9 +766,9 @@ pub fn trigger(mut st: ouid.State, id: str, body: std.json.Value, source: str, h
     }
     let p = ouid.field(body, "payload")
     let payload: Option<str> = if p.is_null() { .None } else if p.is_str() { p.as_str() } else { .Some(p.encode()) }
-    let given = match truthy_text(body, "id") { .Some(k) => .Some(k), .None => header.clone() }
+    let given: Option<str> = match truthy_text(body, "id") { .Some(k) => .Some(k), .None => header.clone() }
     let key = call_key(given, payload)
-    let (status, delivery) = deliver(mut st, d, Delivery { source: source.clone(), key, words: if source == "cli" { "CLI" } else { "URL" }, payload, caller }, now_ms())?
+    let (status, delivery) = deliver(mut st, d, Delivery { source: source.clone(), key, words: if source == "cli" { "CLI" } else { "URL" }, payload, caller: caller.clone() }, now_ms())?
     let o = std.json.object()
     o.push("status", ouid.text(status))
     o.push("delivery", ouid.int(delivery))
@@ -779,13 +784,13 @@ pub fn caller_of(st: ouid.State, session: str) -> ouid.db.automations.Caller nee
     if session.starts_with("kept-") {
         return ouid.db.automations.Caller { session: .None, run: .None, automation: .Some(session[5..].clone()) }
     }
-    if ouid.db.automations.run(st.db, session) ?? .None is .Some(r) {
+    let command_run = ouid.db.automations.run(st.db, session) ?? .None
+    if command_run is .Some(r) {
         return ouid.db.automations.Caller { session: .None, run: .Some(r.id.clone()), automation: .Some(r.automation_id.clone()) }
     }
     let by_session = ouid.db.automations.run_by_session(st.db, session) ?? .None
-    ouid.db.automations.Caller {
-        session: .Some(session.clone())
-        run: by_session.map { r => r.id.clone() }
-        automation: by_session.map { r => r.automation_id.clone() }
+    match by_session {
+        .Some(r) => ouid.db.automations.Caller { session: .Some(session.clone()), run: .Some(r.id.clone()), automation: .Some(r.automation_id.clone()) },
+        .None => ouid.db.automations.Caller { session: .Some(session.clone()), run: .None, automation: .None },
     }
 }

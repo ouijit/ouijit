@@ -302,7 +302,7 @@ pub fn endpoint_of(d: Def) -> Option<std.json.Value> {
 
 pub fn has_kind(d: Def, kind: str) -> bool {
     for t in d.triggers {
-        if ouid.field_str(t, "kind") == .Some(kind) {
+        if ouid.field_str(t, "kind") == .Some(kind.clone()) {
             return true
         }
     }
@@ -351,4 +351,8 @@ test "a definition is written as JSON frontmatter and read back, and ids come fr
     assert is_valid_id("a-1")
     assert !is_valid_id("-a")
     assert is_dev_data("/x/Ouijit-dev-0a1b2c3d")
+}
+
+pub fn basename(path: str) -> str {
+    std.path.file_name(path) ?? path.clone()
 }

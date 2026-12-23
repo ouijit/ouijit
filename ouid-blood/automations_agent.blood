@@ -21,7 +21,7 @@ pub struct AgentRun {
 
 /// Starts the session and sends it `prompt`; an error is why it would not start.
 pub fn start_agent_session(mut st: ouid.State, run: AgentRun) -> Result<(), str> needs { ouid.Os } {
-    if run.agent == "acp" && (ouid.db.settings.get(st.db, "chat:acpCommand") ?? .None ?? "").trim().len() == 0 {
+    if run.agent == "acp" && ((ouid.db.settings.get(st.db, "chat:acpCommand") ?? Option<str>.None) ?? "").trim().len() == 0 {
         return .Err("Set the ACP agent command in Settings → Chat to use an ACP agent.")
     }
     .Err("This ouid can’t start an agent for a run yet")

@@ -41,10 +41,15 @@ pub fn next_run_for(mut st: ouid.State, id: str) needs { ouid.Os } {
     if pending.len() == 0 {
         return
     }
-    let started = try { start_run(mut st, d, pending)? true } catch { ouid.db.DbError { message, .. } => {
+    let failed: Option<str> = try {
+        start_run(mut st, d, pending)?
+        .None
+    } catch {
+        ouid.db.DbError { message, .. } => .Some(message),
+    }
+    if failed is .Some(message) {
         st.warn("run did not start", ouid.object1("error", ouid.text(message)))
-        false
-    } }
+    }
 }
 
 priv fn start_run(mut st: ouid.State, d: Def, deliveries: Vec<ouid.db.automations.DeliveryRow>) needs { ouid.Os } fails { ouid.db.DbError } {
@@ -103,8 +108,8 @@ priv fn start_run(mut st: ouid.State, d: Def, deliveries: Vec<ouid.db.automation
     st.tokens.register(token, run_id, host)
     let env = session_env(st, run_id, token, command_env(deliveries))
     let cwd = start_in_of(st.automations.root, d)
-    let spawned = try {
-        .Ok(st.start_child("automations", "run:$run_id", ["/bin/sh", "-c", command], cwd, env)?)
+    let spawned: Result<u64, str> = try {
+        .Ok(st.start_child("automations", "run:$run_id", ["/bin/sh", "-c", command.clone()], cwd, env)?)
     } catch {
         std.sys.IoError { .. } => Result<u64, str>.Err("Could not start /bin/sh in $cwd"),
     }
@@ -171,7 +176,7 @@ pub fn session_env(st: ouid.State, session: str, token: str, extra: Vec<(str, st
 
 priv fn revoke(mut st: ouid.State, session: str, token: str) {
     st.tokens.revoke(session)
-    st.tokens.by_token.remove(token)
+    let _ = st.tokens.by_token.remove(token)
 }
 
 priv fn keep_tail(mut b: std.bytes.Bytes) {
@@ -273,6 +278,7 @@ priv fn start_agent(mut st: ouid.State, d: Def, deliveries: Vec<ouid.db.automati
     run.session_id = .Some(session.clone())
     st.automations.runs.insert(d.id.clone(), move run)
     ouid.db.automations.set_run_session(st.db, run_id, session) ?? ()
+    ouid.follows.run_session(mut st, session, d.id)
     announce(mut st)
     let spec = AgentRun {
         session: session.clone()
@@ -320,7 +326,7 @@ priv fn preamble(st: ouid.State, d: Def, deliveries: Vec<ouid.db.automations.Del
 pub fn agent_session_ended(mut st: ouid.State, session: str, failed: bool, summary: str) needs { ouid.Os } {
     let found: Option<str> = .None
     for id in st.automations.runs.keys_view() {
-        if st.automations.runs.get_view(id.clone()) is .Some(r) && r.session_id == .Some(session) {
+        if st.automations.runs.get_view(id.clone()) is .Some(r) && r.session_id == Option<str>.Some(session.clone()) {
             found = .Some(id.clone())
         }
     }
@@ -332,7 +338,7 @@ pub fn agent_session_ended(mut st: ouid.State, session: str, failed: bool, summa
 pub fn agent_waiting(mut st: ouid.State, session: str, waiting: bool) needs { ouid.Os } {
     let found: Option<str> = .None
     for id in st.automations.runs.keys_view() {
-        if st.automations.runs.get_view(id.clone()) is .Some(r) && r.session_id == .Some(session) {
+        if st.automations.runs.get_view(id.clone()) is .Some(r) && r.session_id == Option<str>.Some(session.clone()) {
             found = .Some(id.clone())
         }
     }
@@ -405,10 +411,22 @@ priv fn count_failures(mut st: ouid.State, id: str, failed: bool, reason: str) n
         if pausing {
             let _ = set_stored_state(mut st, id, "failed")?
         }
+        if pausing || failures == 1 {
+            tell_follower(mut st, id, if pausing { "Failed" } else { "Degraded" }, " after a failed run: $reason")
+        }
         true
     } catch {
         _ => false,
     }
+}
+
+/// Chat, where it follows the automation, hears of it entering a failing state.
+priv fn tell_follower(mut st: ouid.State, id: str, failing: str, why: str) needs { ouid.Os } {
+    let name = match read_def(st.automations.root, id) { .Some(d) => d.name.clone(), .None => id.clone() }
+    let note = std.json.object()
+    note.push("kind", ouid.text("event"))
+    note.push("text", ouid.text("$name is $failing"))
+    ouid.follows.wake_follower(mut st, .None, "The automation $name ($id) is $failing$why", note.finish(), .Some(ouid.follows.automation_key(id)), .None)
 }
 
 /// Ends the run going for an automation, if any: the user's doing, not the automation failing.
@@ -431,7 +449,7 @@ pub fn run_now(mut st: ouid.State, id: str, text: Option<str>, caller: ouid.db.a
     if st.automations.runs.contains(id) {
         fail refused(409, "$id is running")
     }
-    let (status, delivery) = deliver(mut st, d, Delivery { source: "manual", key: .None, words: "Run now", payload: non_empty(text), caller }, now_ms())?
+    let (status, delivery) = deliver(mut st, d, Delivery { source: "manual", key: .None, words: "Run now", payload: non_empty(text), caller: caller.clone() }, now_ms())?
     let o = std.json.object()
     o.push("status", ouid.text(status))
     o.push("delivery", ouid.int(delivery))
@@ -516,7 +534,7 @@ pub fn tick(mut st: ouid.State) needs { ouid.Os } fails { Refused, ouid.db.DbErr
             log_skipped(st, d.id, "schedule", schedule_key(due[i]), "Schedule", due[i])?
         }
         let waiting = ouid.db.automations.pending(st.db, d.id)?
-        if waiting.find_index { p => p.source == "schedule" }.is_some() {
+        if (waiting.find_index { p => p.source == "schedule" }).is_some() {
             continue
         }
         let _ = deliver(mut st, d, Delivery { source: "schedule", key: .Some(schedule_key(latest)), words: "Schedule", payload: .None, caller: ouid.db.automations.Caller.none() }, now)?
@@ -550,7 +568,7 @@ priv fn kept_command(d: Def) -> Option<str> {
         return .None
     }
     let .Some(e) = endpoint_of(d) else { return .None }
-    non_empty(ouid.field_str(e, "keepRunning").map { c => c.trim().clone() })
+    non_empty(ouid.field_str(e, "keepRunning").map { move c => c.trim().clone() })
 }
 
 /// Starts the commands active automations keep running and stops the rest.
@@ -580,7 +598,7 @@ pub fn sync_kept(mut st: ouid.State) needs { ouid.Os } {
         }
         st.automations.kept.insert(id.clone(), Kept {
             id: id.clone()
-            command: wanted.get_view(id.clone()).map { c => c.to_owned() } ?? ""
+            command: wanted.get_view(id.clone()).map { move c => c.to_owned() } ?? ""
             child: 0
             generation: 0
             since: .None
@@ -638,8 +656,8 @@ pub fn launch_kept(mut st: ouid.State, id: str) needs { ouid.Os } {
     let env = session_env(st, session, k.token, [])
     k.generation += 1
     let key = "kept:$id:${k.generation}"
-    let started = try {
-        .Some(st.start_child("automations", key, ["/bin/sh", "-c", k.command], start_in_of(st.automations.root, d), env)?)
+    let started: Option<u64> = try {
+        .Some(st.start_child("automations", key, ["/bin/sh", "-c", k.command.clone()], start_in_of(st.automations.root, d), env)?)
     } catch {
         std.sys.IoError { .. } => .None,
     }
@@ -703,6 +721,7 @@ pub fn kept_exited(mut st: ouid.State, key: str, code: i32, signal: i32) needs {
         } catch {
             _ => false,
         }
+        tell_follower(mut st, id, "Failed", ": $detail")
         return
     }
     if ran >= SETTLED_MS {
@@ -729,7 +748,7 @@ pub fn kept_status(st: ouid.State, id: str) -> std.json.Value {
             o.push("since", oint(k.since))
             o.push("restarts", ouid.number(k.crashes.len()))
             if k.detail is .Some(detail) {
-                o.push("detail", ouid.text(detail))
+                o.push("detail", ouid.text(detail.clone()))
             }
         },
         .None => {
@@ -778,16 +797,16 @@ pub struct Event {
 }
 
 priv fn matches(filter: std.json.Value, e: Event) -> bool {
-    if ouid.field_str(filter, "on") != .Some(e.on) {
+    if ouid.field_str(filter, "on") != Option<str>.Some(e.on.clone()) {
         return false
     }
     if truthy_text(filter, "project") is .Some(p) && p != e.project {
         return false
     }
-    if truthy_text(filter, "to") is .Some(to) && .Some(to) != e.to {
+    if truthy_text(filter, "to") is .Some(to) && e.to != Option<str>.Some(to) {
         return false
     }
-    if truthy_text(filter, "hook") is .Some(hook) && .Some(hook) != e.hook {
+    if truthy_text(filter, "hook") is .Some(hook) && e.hook != Option<str>.Some(hook) {
         return false
     }
     if truthy_text(filter, "change").is_some() || ouid.field_bool(filter, "mine") == .Some(true) {
@@ -839,7 +858,7 @@ priv fn fields_after(e: Event) -> str {
 priv fn name_of_project(st: ouid.State, path: str) -> str needs { ouid.Os } {
     match ouid.db.projects.by_path(st.db, path) ?? .None {
         .Some(p) => p.name.clone(),
-        .None => std.path.basename(path),
+        .None => basename(path),
     }
 }
 
@@ -865,7 +884,9 @@ pub fn task_moved(mut st: ouid.State, project: str, number: i64, from: str, to: 
 /// A hook that failed on a card, as the window running it says.
 pub fn hook_failed(mut st: ouid.State, project: str, number: Option<i64>, hook: str, label: str, exit_code: Option<i64>) needs { ouid.Os } {
     let on = match number { .Some(n) => "T-$n", .None => label.clone() }
-    let title: str = if hook.len() > 0 { "${std.text.ascii_upper_str(hook[0..1])}${hook[1..]}" } else { "" }
+    let first: str = if hook.len() > 0 { hook[0..1].clone() } else { "" }
+    let rest: str = if hook.len() > 0 { hook[1..].clone() } else { "" }
+    let title = "${std.text.ascii_upper_str(first)}$rest"
     let details = std.json.object()
     details.push("task", oint(number))
     details.push("hook", ouid.text(hook))
