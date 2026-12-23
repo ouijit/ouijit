@@ -1,0 +1,38 @@
+namespace ouid.chats
+
+// The opencode driver, ported from `src/agents/drivers/opencode.ts`.
+
+pub struct Opencode {
+    pub child: u64,
+}
+
+pub fn Opencode.new() -> Opencode {
+    Opencode { child: 0 }
+}
+
+pub fn opencode_start(mut st: ouid.State, mut s: Session, resume: Option<str>, env: Vec<str>) -> Option<str> needs { ouid.Os } {
+    .Some("${agent_label(s.agent)} is not installed")
+}
+
+pub fn opencode_prompt(mut st: ouid.State, mut s: Session, node: std.json.Value) needs { ouid.Os } {}
+
+/// Mid-turn: `how` is `steer` or `queue`.
+pub fn opencode_send(mut st: ouid.State, mut s: Session, node: std.json.Value, how: str) needs { ouid.Os } {
+    opencode_prompt(mut st, mut s, node)
+}
+
+pub fn opencode_interrupt(mut st: ouid.State, mut s: Session) needs { ouid.Os } {}
+
+pub fn opencode_answer(mut st: ouid.State, mut s: Session, rpc_id: std.json.Value, answer: std.json.Value) needs { ouid.Os } {}
+
+pub fn opencode_set_model(mut st: ouid.State, mut s: Session, model: str) needs { ouid.Os } {}
+
+pub fn opencode_set_mode(mut st: ouid.State, mut s: Session, mode: str) needs { ouid.Os } {}
+
+pub fn opencode_close(mut st: ouid.State, mut s: Session) needs { ouid.Os } {}
+
+/// A child the driver started under `<chat id>#<generation>` or `<chat id>#<generation>#<name>`.
+pub fn opencode_child(mut st: ouid.State, mut s: Session, name: str, event: ouid.ChildEvent) needs { ouid.Os } {}
+
+/// A timer the driver set under `<driver>:<chat id>:<name>`.
+pub fn opencode_timer(mut st: ouid.State, mut s: Session, name: str) needs { ouid.Os } {}

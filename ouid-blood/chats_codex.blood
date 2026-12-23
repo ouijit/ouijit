@@ -1,0 +1,38 @@
+namespace ouid.chats
+
+// The codex driver, ported from `src/agents/drivers/codex.ts`.
+
+pub struct Codex {
+    pub child: u64,
+}
+
+pub fn Codex.new() -> Codex {
+    Codex { child: 0 }
+}
+
+pub fn codex_start(mut st: ouid.State, mut s: Session, resume: Option<str>, env: Vec<str>) -> Option<str> needs { ouid.Os } {
+    .Some("${agent_label(s.agent)} is not installed")
+}
+
+pub fn codex_prompt(mut st: ouid.State, mut s: Session, node: std.json.Value) needs { ouid.Os } {}
+
+/// Mid-turn: `how` is `steer` or `queue`.
+pub fn codex_send(mut st: ouid.State, mut s: Session, node: std.json.Value, how: str) needs { ouid.Os } {
+    codex_prompt(mut st, mut s, node)
+}
+
+pub fn codex_interrupt(mut st: ouid.State, mut s: Session) needs { ouid.Os } {}
+
+pub fn codex_answer(mut st: ouid.State, mut s: Session, rpc_id: std.json.Value, answer: std.json.Value) needs { ouid.Os } {}
+
+pub fn codex_set_model(mut st: ouid.State, mut s: Session, model: str) needs { ouid.Os } {}
+
+pub fn codex_set_mode(mut st: ouid.State, mut s: Session, mode: str) needs { ouid.Os } {}
+
+pub fn codex_close(mut st: ouid.State, mut s: Session) needs { ouid.Os } {}
+
+/// A child the driver started under `<chat id>#<generation>` or `<chat id>#<generation>#<name>`.
+pub fn codex_child(mut st: ouid.State, mut s: Session, name: str, event: ouid.ChildEvent) needs { ouid.Os } {}
+
+/// A timer the driver set under `<driver>:<chat id>:<name>`.
+pub fn codex_timer(mut st: ouid.State, mut s: Session, name: str) needs { ouid.Os } {}

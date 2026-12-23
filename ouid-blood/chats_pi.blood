@@ -1,0 +1,38 @@
+namespace ouid.chats
+
+// The pi driver, ported from `src/agents/drivers/pi.ts`.
+
+pub struct Pi {
+    pub child: u64,
+}
+
+pub fn Pi.new() -> Pi {
+    Pi { child: 0 }
+}
+
+pub fn pi_start(mut st: ouid.State, mut s: Session, resume: Option<str>, env: Vec<str>) -> Option<str> needs { ouid.Os } {
+    .Some("${agent_label(s.agent)} is not installed")
+}
+
+pub fn pi_prompt(mut st: ouid.State, mut s: Session, node: std.json.Value) needs { ouid.Os } {}
+
+/// Mid-turn: `how` is `steer` or `queue`.
+pub fn pi_send(mut st: ouid.State, mut s: Session, node: std.json.Value, how: str) needs { ouid.Os } {
+    pi_prompt(mut st, mut s, node)
+}
+
+pub fn pi_interrupt(mut st: ouid.State, mut s: Session) needs { ouid.Os } {}
+
+pub fn pi_answer(mut st: ouid.State, mut s: Session, rpc_id: std.json.Value, answer: std.json.Value) needs { ouid.Os } {}
+
+pub fn pi_set_model(mut st: ouid.State, mut s: Session, model: str) needs { ouid.Os } {}
+
+pub fn pi_set_mode(mut st: ouid.State, mut s: Session, mode: str) needs { ouid.Os } {}
+
+pub fn pi_close(mut st: ouid.State, mut s: Session) needs { ouid.Os } {}
+
+/// A child the driver started under `<chat id>#<generation>` or `<chat id>#<generation>#<name>`.
+pub fn pi_child(mut st: ouid.State, mut s: Session, name: str, event: ouid.ChildEvent) needs { ouid.Os } {}
+
+/// A timer the driver set under `<driver>:<chat id>:<name>`.
+pub fn pi_timer(mut st: ouid.State, mut s: Session, name: str) needs { ouid.Os } {}

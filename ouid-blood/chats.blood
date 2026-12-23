@@ -663,6 +663,8 @@ pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
         poll_timed_out(mut st, key)
     } else if key.starts_with("open:") || key.starts_with("revive:") {
         opening_due(mut st, key)
+    } else if key.starts_with("codex:") || key.starts_with("pi:") || key.starts_with("opencode:") {
+        native_timer(mut st, key)
     } else if key.starts_with("probe:") {
         probe_timed_out(mut st, key)
     } else if key.starts_with("nono:") {
@@ -685,9 +687,14 @@ pub fn child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.
     let hash = key.find("#") ?? key.len()
     if hash == key.len() { return }
     let id: str = key[0..hash].clone()
-    let generation = std.num.parse_u64(key[hash + 1..]) ?? 0
+    let after: str = key[hash + 1..].clone()
+    let second = after.find("#") ?? after.len()
+    let generation = std.num.parse_u64(after[0..second]) ?? 0
+    let name: str = if second < after.len() { after[second + 1..].clone() } else { "" }
     let .Some(s) = take(mut st, id) else { return }
-    if s.generation == generation {
+    if s.generation == generation && is_native(s.agent) {
+        native_child(mut st, mut s, name, event)
+    } else if s.generation == generation {
         match event {
             .Output { stream, bytes } => acp_output(mut st, mut s, stream, bytes),
             .Exited { code, signal } => acp_exited(mut st, mut s, code, signal),

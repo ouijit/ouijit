@@ -220,6 +220,9 @@ pub fn start_chat(mut st: ouid.State, options: std.json.Value, to: Answer) needs
         asks: [],
         driver: "",
         acp: Acp.new(),
+        codex: Codex.new(),
+        pi: Pi.new(),
+        opencode: Opencode.new(),
         instructions_for_agent: "",
         token: "",
         starting: true,
@@ -314,7 +317,7 @@ pub fn launch(mut st: ouid.State, mut s: Session, resume: Option<str>) needs { o
         ("sandboxRefused", undefined()),
     ]))
     let agent = s.agent.clone()
-    if agent != "acp" && agent != "claude" {
+    if agent != "acp" && agent != "claude" && !is_native(agent) {
         launch_failed(mut st, mut s, "${agent_label(agent)} is not installed")
         return
     }
@@ -355,6 +358,8 @@ priv fn launch_agent(mut st: ouid.State, mut s: Session, resume: Option<str>) ne
     let env = session_env(st, s.id, token)
     let failed = if agent == "claude" {
         claude_start(mut st, mut s, resume, env)
+    } else if is_native(agent) {
+        native_start(mut st, mut s, resume, env)
     } else {
         emit_patch(mut st, mut s, object([("agentVersion", undefined())]))
         let command = ouid.db.settings.get(st.db, "chat:acpCommand") ?? .None
@@ -663,6 +668,8 @@ pub fn end_turn(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
         if s.driver.len() > 0 && mode.len() > 0 {
             if s.driver == "claude" {
                 claude_call(mut st, s, "setMode", [ouid.text(mode)], .Nobody)
+            } else if is_native(s.driver) {
+                native_set_mode(mut st, mut s, mode)
             } else {
                 acp_set_mode(mut st, mut s, mode)
             }
@@ -695,6 +702,8 @@ priv fn driver_prompt(mut st: ouid.State, mut s: Session, node: std.json.Value) 
         acp_prompt(mut st, mut s, str_of(node, "text"), items_of(ouid.field(node, "attachments")))
     } else if s.driver == "claude" {
         claude_call(mut st, s, "prompt", [claude_input(node)], .Nobody)
+    } else if is_native(s.driver) {
+        native_prompt(mut st, mut s, node)
     }
 }
 
@@ -702,6 +711,8 @@ priv fn driver_prompt(mut st: ouid.State, mut s: Session, node: std.json.Value) 
 priv fn driver_send(mut st: ouid.State, mut s: Session, node: std.json.Value, how: str) needs { ouid.Os } {
     if s.driver == "claude" {
         claude_call(mut st, s, "send", [claude_input(node), ouid.text(if how == "steer" { "steer" } else { "queue" })], .Nobody)
+    } else if is_native(s.driver) {
+        native_send(mut st, mut s, node, how)
     } else {
         driver_prompt(mut st, mut s, node)
     }
@@ -710,6 +721,8 @@ priv fn driver_send(mut st: ouid.State, mut s: Session, node: std.json.Value, ho
 pub fn driver_close(mut st: ouid.State, mut s: Session) needs { ouid.Os } {
     if s.driver == "claude" {
         claude_call(mut st, s, "close", [], .Nobody)
+    } else if is_native(s.driver) {
+        native_close(mut st, mut s)
     } else {
         acp_close(mut st, mut s)
     }
@@ -752,6 +765,8 @@ priv fn interrupt_now(mut st: ouid.State, mut s: Session, to: Answer) needs { ou
     }
     if s.driver == "acp" {
         acp_interrupt(mut st, s)
+    } else if is_native(s.driver) {
+        native_interrupt(mut st, mut s)
     }
     reply(mut st, to, std.json.Value.Null)
 }
@@ -782,6 +797,8 @@ pub fn answer_request(mut st: ouid.State, mut s: Session, request_id: str, answe
         acp_answer(mut st, s, rpc_id, answer)
     } else if s.driver == "claude" {
         claude_answer(mut st, s, rpc_id, answer)
+    } else if is_native(s.driver) {
+        native_answer(mut st, mut s, rpc_id, answer)
     }
     true
 }
@@ -813,7 +830,11 @@ priv fn set_model_now(mut st: ouid.State, mut s: Session, model: str, to: Answer
         claude_call(mut st, s, "setModel", [ouid.text(model)], to)
         return
     }
-    acp_set_model(mut st, mut s, model)
+    if is_native(s.driver) {
+        native_set_model(mut st, mut s, model)
+    } else {
+        acp_set_model(mut st, mut s, model)
+    }
     reply(mut st, to, std.json.Value.Null)
 }
 
