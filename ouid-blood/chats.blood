@@ -42,6 +42,7 @@ pub struct State {
     pub restart_when_free: Vec<str>,
     pub probes: Vec<Probe>,
     pub turned: Vec<str>,
+    pub env_waiting: Vec<(str, Option<str>)>,
 }
 
 pub fn State.new() -> State {
@@ -62,6 +63,7 @@ pub fn State.new() -> State {
         restart_when_free: [],
         probes: [],
         turned: [],
+        env_waiting: [],
     }
 }
 
@@ -677,6 +679,8 @@ pub fn timer(mut st: ouid.State, key: str) needs { ouid.Os } {
         native_timer(mut st, key)
     } else if key.starts_with("probe:") {
         probe_timed_out(mut st, key)
+    } else if key.starts_with("env:") {
+        env_ready(mut st, key[4..].clone())
     } else if key.starts_with("nono:") {
         nono_ready(mut st, key[5..].clone())
     } else if key.starts_with("restart:") {

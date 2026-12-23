@@ -309,6 +309,8 @@ pub fn session_env(st: ouid.State, id: str, token: str) -> Vec<str> needs { ouid
     env
 }
 
+priv const ENV_POLL_MS: u64 = 50
+
 pub fn launch(mut st: ouid.State, mut s: Session, resume: Option<str>) needs { ouid.Os } {
     s.starting = true
     emit_patch(mut st, mut s, object([
@@ -322,6 +324,12 @@ pub fn launch(mut st: ouid.State, mut s: Session, resume: Option<str>) needs { o
         launch_failed(mut st, mut s, "${agent_label(agent)} is not installed")
         return
     }
+    // The agent is found on the login shell's PATH, which hooks reads after ouid has started.
+    if !ouid.hooks.env_loaded(st) {
+        st.chats.env_waiting.push((s.id.clone(), resume.clone()))
+        st.after(ENV_POLL_MS, "chats", "env:${s.id}")
+        return
+    }
     if str_of(s.sandbox, "provider") == "nono" {
         let payload = match resume { .Some(r) => ouid.text(r), .None => std.json.Value.Null }
         let waiter = ouid.hooks.NonoWaiter { call: .None, http: .None, session: s.id.clone(), payload, failure: .None }
@@ -330,6 +338,19 @@ pub fn launch(mut st: ouid.State, mut s: Session, resume: Option<str>) needs { o
         }
     }
     launch_agent(mut st, mut s, resume)
+}
+
+pub fn env_ready(mut st: ouid.State, id: str) needs { ouid.Os } {
+    if !ouid.hooks.env_loaded(st) {
+        st.after(ENV_POLL_MS, "chats", "env:$id")
+        return
+    }
+    let .Some(at) = st.chats.env_waiting.find_index { w => w.0 == id } else { return }
+    let resume = st.chats.env_waiting[at].1.clone()
+    st.chats.env_waiting.retain { w => w.0 != id }
+    let .Some(s) = take(mut st, id) else { return }
+    if s.starting { launch(mut st, mut s, resume) }
+    put(mut st, move s)
 }
 
 /// After nono's packs are in place: `launch` held the chat at starting until then.
