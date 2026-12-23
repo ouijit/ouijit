@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"github.com/ouijit/ouijit/ouid-go/internal/health"
 	"github.com/ouijit/ouijit/ouid-go/internal/ipc"
 	"github.com/ouijit/ouijit/ouid-go/internal/store"
 )
@@ -31,11 +32,6 @@ func allowedKey(key string) bool {
 
 const maxSettingLength = 65536
 
-var settingSet []func(key string)
-
-// OnGlobalSet runs f after the app sets a global setting, for a slice that acts on one.
-func OnGlobalSet(f func(key string)) { settingSet = append(settingSet, f) }
-
 func init() {
 	ipc.Handle("settings:get-global", func(a ipc.Args) (any, error) {
 		key := a.String(0)
@@ -53,10 +49,8 @@ func init() {
 			return map[string]any{"success": false}, nil
 		}
 		err := store.SetGlobalSetting(key, value)
-		if err == nil {
-			for _, f := range settingSet {
-				f(key)
-			}
+		if err == nil && key == "power:keepAwake" {
+			go health.UpdateKeepAwake(false)
 		}
 		return success(err), nil
 	})

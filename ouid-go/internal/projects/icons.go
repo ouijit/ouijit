@@ -71,7 +71,6 @@ func u32(b []byte, at int, little bool) (int, bool) {
 	return int(binary.BigEndian.Uint32(b[at:])), true
 }
 
-// jpegSegments are the offsets of the markers before the image data, stopping at the first malformed one.
 func jpegSegments(b []byte) []int {
 	var out []int
 	for at := 2; at+4 <= len(b) && b[at] == 0xff && b[at+1] != 0xda; {

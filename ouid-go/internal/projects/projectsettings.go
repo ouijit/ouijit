@@ -161,13 +161,11 @@ func jsString(v any) string {
 	}
 }
 
-func projectOf(r *api.Request) (string, error) { return r.Project() }
-
 func putTaskOpening(r *api.Request) (any, error) {
 	if err := hostOnly(r); err != nil {
 		return nil, err
 	}
-	project, err := projectOf(r)
+	project, err := r.Project()
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +201,7 @@ func chatHookType(segment string) (string, error) {
 }
 
 func getChatHooks(r *api.Request) (any, error) {
-	project, err := projectOf(r)
+	project, err := r.Project()
 	if err != nil {
 		return nil, err
 	}
@@ -218,7 +216,7 @@ func putChatHook(r *api.Request) (any, error) {
 	if err := hostOnly(r); err != nil {
 		return nil, err
 	}
-	project, err := projectOf(r)
+	project, err := r.Project()
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +270,7 @@ func deleteChatHook(r *api.Request) (any, error) {
 	if err := hostOnly(r); err != nil {
 		return nil, err
 	}
-	project, err := projectOf(r)
+	project, err := r.Project()
 	if err != nil {
 		return nil, err
 	}
@@ -334,7 +332,7 @@ func putWorktreeSettings(r *api.Request) (any, error) {
 	if err := hostOnly(r); err != nil {
 		return nil, err
 	}
-	project, err := projectOf(r)
+	project, err := r.Project()
 	if err != nil {
 		return nil, err
 	}
@@ -365,7 +363,7 @@ func putWorktreeSettings(r *api.Request) (any, error) {
 
 func init() {
 	api.Handle("GET", "task-opening", func(r *api.Request) (any, error) {
-		project, err := projectOf(r)
+		project, err := r.Project()
 		if err != nil {
 			return nil, err
 		}
@@ -376,7 +374,7 @@ func init() {
 	api.Handle("PUT", "chat-hooks/:type", putChatHook, api.Mutating())
 	api.Handle("DELETE", "chat-hooks/:type", deleteChatHook, api.Mutating())
 	api.Handle("GET", "worktree-settings", func(r *api.Request) (any, error) {
-		project, err := projectOf(r)
+		project, err := r.Project()
 		if err != nil {
 			return nil, err
 		}

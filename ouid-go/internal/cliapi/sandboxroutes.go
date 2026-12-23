@@ -21,16 +21,6 @@ func init() {
 		return map[string]any{"success": true}, nil
 	})
 
-	ipc.Handle("sandbox:nono-profile", func(args ipc.Args) (any, error) { return sandbox.NonoProfile(args.String(0)), nil })
-	ipc.Handle("sandbox:set-nono-profile", func(args ipc.Args) (any, error) {
-		var file *string
-		_ = args.Bind(1, &file)
-		if file == nil {
-			return sandbox.SetNonoProfile(args.String(0), "")
-		}
-		return sandbox.SetNonoProfile(args.String(0), *file)
-	})
-	ipc.Handle("sandbox:reset-nono-profile", func(args ipc.Args) (any, error) { return sandbox.SetNonoProfile(args.String(0), "") })
 }
 
 func wrapRoute(r *api.Request) (any, error) {
