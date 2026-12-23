@@ -1,0 +1,180 @@
+namespace ouid.machines
+
+// `ouid --bridge`: stdin and stdout joined to this machine's ouid, started first if it is not
+// running. Another machine's ouid reaches this one this way, over ssh.
+
+priv const BRIDGE_START_MS: u64 = 20000
+
+/// Darwin's `POSIX_SPAWN_CLOEXEC_DEFAULT`: the server started here keeps none of the bridge's
+/// descriptors, so the ssh session's pipes close when the bridge ends.
+priv const SPAWN_CLOEXEC_DEFAULT: i16 = 16384
+
+priv const O_RDONLY: i32 = 0
+
+priv const O_APPEND_CREATE: i32 = 521
+
+pub fn run_bridge(paths: ouid.Paths) -> u8 needs { ouid.Os } {
+    if !ouid.answers(paths.socket, 3000) {
+        start_detached(paths)
+        let deadline = std.sys.Clock.now() + BRIDGE_START_MS * 1000000
+        while !ouid.answers(paths.socket, 1000) {
+            if std.sys.Clock.now() > deadline {
+                std.sys.Stdio.eprintln("ouid did not start")
+                return 1
+            }
+            std.time.sleep(std.time.millis(100))
+        }
+    }
+    // ssh sets this only for a connection that forwards the user's agent.
+    if std.sys.Env.var("SSH_AUTH_SOCK") is .Some(agent) {
+        if agent.len() > 0 {
+            register_agent(paths.socket, agent)
+        }
+    }
+    pump(paths.socket)
+}
+
+/// The executable this process runs from, as it was started.
+pub fn own_exe() -> str needs { ouid.Os } {
+    let first = match std.sys.Env.arg0_bytes() {
+        .Some(b) => b.to_str() ?? "",
+        .None => "",
+    }
+    if first.starts_with("/") {
+        return first
+    }
+    if first.contains("/") {
+        let cwd = std.sys.Env.var("PWD") ?? "/"
+        return std.path.normalize(std.path.join(cwd, first))
+    }
+    first
+}
+
+/// The release in a `version` file beside the executable, as an install stamps it; `dev` for a
+/// build run from where it was built.
+pub fn own_version() -> str needs { ouid.Os } {
+    let dir = std.path.parent(own_exe()) ?? "."
+    let kept = (std.sys.Fs.read_text(std.path.join(dir, "version")) ?? "").trim()
+    if kept.len() > 0 { kept } else { "dev" }
+}
+
+priv fn start_detached(paths: ouid.Paths) needs { ouid.Os } {
+    std.sys.Fs.make_dir_all(paths.user_data) ?? ()
+    let log = std.path.join(paths.user_data, "ouid.out.log")
+    let argv: Vec<str> = [own_exe(), "--user-data=${paths.user_data}"]
+    let actions = std.sys.SpawnActions { words: [0; 12] }
+    std.sys.ProcSys.actions_init(mut actions)
+    std.sys.ProcSys.actions_open(mut actions, 0, "/dev/null", O_RDONLY, 0)
+    std.sys.ProcSys.actions_open(mut actions, 1, log, O_APPEND_CREATE, 384)
+    std.sys.ProcSys.actions_dup(mut actions, 1, 2)
+    let attrs = std.sys.SpawnAttrs { words: [0; 48] }
+    std.sys.ProcSys.attrs_init(mut attrs)
+    std.sys.ProcSys.attrs_flags(mut attrs, std.sys.SPAWN_SETSID | std.sys.SPAWN_SETSIGDEF | std.sys.SPAWN_SETSIGMASK | SPAWN_CLOEXEC_DEFAULT)
+    let defaults = std.sys.SigSet { words: [0; 16] }
+    defaults.words[0] = 1610633223
+    std.sys.ProcSys.attrs_sigdefault(mut attrs, mut defaults)
+    let unmasked = std.sys.SigSet { words: [0; 16] }
+    std.sys.ProcSys.attrs_sigmask(mut attrs, mut unmasked)
+    let pid = std.sys.SpawnPid { value: 0 }
+    let spawned = try {
+        std.sys.ProcSys.spawn_attrs(mut pid, argv[0], .Some(actions), .Some(attrs), argv, std.sys.inherited_env())?
+    } catch {
+        std.os.Errno { code } => code,
+    }
+    if spawned != 0 {
+        std.sys.Stdio.eprintln("could not start ouid: $spawned")
+    }
+    let _ = std.sys.ProcSys.actions_destroy(mut actions)
+    let _ = std.sys.ProcSys.attrs_destroy(mut attrs)
+}
+
+/// Tells the server the agent this connection brought, for its terminals to use.
+priv fn register_agent(socket: str, agent: str) needs { ouid.Os } {
+    let connected: Option<std.os.Fd> = try { .Some(std.sys.Unix.connect(socket)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(fd) = connected else { return }
+    let call = std.json.object()
+    call.push("id", ouid.number(1))
+    call.push("call", ouid.text("ouid:agent-socket"))
+    call.push("args", ouid.texts([agent.clone()]))
+    let line = call.finish().encode()
+    line.push("\n")
+    std.sys.Net.send(fd, std.bytes.of_str(line)) ?? ()
+    let got = std.bytes.Bytes.new()
+    let deadline = std.sys.Clock.now() + 3000000000
+    loop {
+        let n = std.sys.Net.recv(fd, mut got) ?? 0
+        if n == 0 || std.sys.Clock.now() > deadline || count_lines(got) >= 2 {
+            break
+        }
+    }
+    std.sys.Net.close_quiet(move fd)
+}
+
+priv fn count_lines(b: std.bytes.Bytes) -> u64 {
+    let n: u64 = 0
+    for c in b.view_of() {
+        if c == '\n' {
+            n += 1
+        }
+    }
+    n
+}
+
+/// Copies stdin to the socket and the socket to stdout until either ends.
+priv fn pump(socket: str) -> u8 needs { ouid.Os } {
+    let connected: Option<std.os.Fd> = try { .Some(std.sys.Unix.connect(socket)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(fd) = connected else {
+        std.sys.Stdio.eprintln("could not reach ouid")
+        return 1
+    }
+    let raw = std.os.into_raw(move fd)
+    let poll: Option<std.sys.Poller> = try { .Some(std.sys.Poll.open()?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(p) = poll else { return 1 }
+    std.sys.Poll.register(mut p, 0, std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable)) ?? ()
+    std.sys.Poll.register(mut p, raw, std.sys.Token { raw: 2 }, std.sys.Interest.of(.Readable)) ?? ()
+    let ready = Vec.with_capacity(4)
+    let input_open = true
+    loop {
+        let _ = try { std.sys.Poll.wait(mut p, mut ready, .None)? } catch { std.sys.IoError { .. } => 0 }
+        let stop = false
+        for ev in ready {
+            if ev.token.raw == 1 && input_open {
+                let got = std.bytes.Bytes.new()
+                let n = std.sys.Stdio.read_in(mut got) ?? 0
+                let f = std.os.from_raw(raw)
+                if n == 0 {
+                    input_open = false
+                    std.sys.Poll.deregister(mut p, 0) ?? ()
+                    std.os.shutdown_write(f) ?? ()
+                } else {
+                    send_all(f, got)
+                }
+                let _ = std.os.into_raw(move f)
+            } else if ev.token.raw == 2 {
+                let got = std.bytes.Bytes.new()
+                let f = std.os.from_raw(raw)
+                let n = std.sys.Net.recv(f, mut got) ?? 0
+                let _ = std.os.into_raw(move f)
+                if n == 0 {
+                    stop = true
+                } else if !(try { std.sys.Stdio.write_out(got.view_of())?; true } catch { std.sys.IoError { .. } => false }) {
+                    stop = true
+                }
+            }
+        }
+        if stop {
+            break
+        }
+    }
+    std.sys.Poll.close(mut p) ?? ()
+    ouid.close_fd(raw)
+    0
+}
+
+priv fn send_all(f: std.os.Fd, bytes: std.bytes.Bytes) needs { ouid.Os } {
+    let from: u64 = 0
+    while from < bytes.len() {
+        let n = try { std.sys.Net.send_from(f, bytes, from)? } catch { err => if err.kind is .WouldBlock { 0 } else { return } }
+        from += n
+    }
+}

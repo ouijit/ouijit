@@ -316,39 +316,25 @@ priv fn wrap_command(mut st: ouid.State, req: ouid.Request) -> std.json.Value ne
         fail refuse(409, "The nono sandbox cannot wrap a command from this server yet")
     }
     let spec = SandboxSpec { provider: backend.clone(), settings: context.project_path.clone() }
-    let .Some(command) = custom_command(st, spec.settings) else { fail refuse(409, NO_COMMAND_MESSAGE) }
-    let tokens = launcher_tokens(command) catch { Refused { message, .. } => fail refuse(409, message) }
     let worktree = if context.worktree_path.is_empty() { cwd.clone() } else { context.worktree_path.clone() }
-    let file = tokens[0].clone()
-    for root in [cwd.clone(), worktree.clone()] {
-        if file.starts_with("/") && (file == root || file.starts_with("$root/")) {
-            fail refuse(409, "Sandbox command \"$file\" lives inside $root, which the sandboxed agent can edit. Install the launcher outside the worktree.")
-        }
+    let launched = custom_launch(st, spec, context.project_path, cwd, worktree, argv[0].clone(), argv[1..].to_vec()) catch {
+        Refused { message, .. } => fail refuse(409, message)
     }
     let token = st.tokens.issue_command(pty_id)
     st.hooks.command_sandboxes.insert(token.clone(), spec.clone())
-    let args: Vec<str> = []
-    for i in 1..tokens.len() {
-        args.push(tokens[i].clone())
-    }
-    args.push("--")
-    for a in argv {
-        args.push(a.clone())
-    }
     let env = std.json.object()
-    env.push("OUIJIT_SANDBOX_WORKTREE", ouid.text(worktree))
-    env.push("OUIJIT_SANDBOX_HOOK_PORT", ouid.text("${st.api_port}"))
-    env.push("OUIJIT_SANDBOX_CACHE_DIR", ouid.text(sandbox_cache_dir(st, context.project_path)))
-    env.push("OUIJIT_SANDBOX_WRAPPER_DIR", ouid.text(std.path.parent(wrapper_bin_dir()) ?? wrapper_bin_dir()))
-    env.push("OUIJIT_SANDBOX_CLI_DIR", ouid.text(wrapper_bin_dir()))
+    for e in launched.env {
+        let at = e.find("=") ?? e.len()
+        env.push(e[..at].clone(), ouid.text(e[at + 1..].clone()))
+    }
     env.push("OUIJIT_API_TOKEN", ouid.text(token))
     let pushed = std.json.object()
     pushed.push("ptyId", ouid.text(pty_id))
     pushed.push("sandboxProvider", ouid.text(backend))
     st.push("terminal-sandbox", [pushed.finish()])
     let o = std.json.object()
-    o.push("file", ouid.text(file))
-    o.push("args", ouid.texts(args))
+    o.push("file", ouid.text(launched.file))
+    o.push("args", ouid.texts(launched.args))
     o.push("env", env.finish())
     o.push("cwd", ouid.text(cwd))
     o.push("token", ouid.text(token))
@@ -376,4 +362,79 @@ pub fn sandbox_cache_dir(st: ouid.State, project: str) -> str needs { ouid.Os } 
     let dir = std.path.join(std.path.join(st.paths.user_data, "sandbox-cache"), hash)
     std.sys.Fs.make_dir_all(dir) ?? ()
     dir
+}
+
+/// A launch wrapped in a sandbox: what to exec, and the variables to add to its environment.
+pub struct SandboxLaunch {
+    pub file: str,
+    pub args: Vec<str>,
+    pub env: Vec<str>,
+}
+
+/// Where a terminal the window opens runs, from the placement it asked for (`none`, `nono`,
+/// `custom`, or absent for the project's default), as `resolveSandbox` picks it.
+pub fn sandbox_for(st: ouid.State, project: str, placement: Option<str>) -> Option<SandboxSpec> needs { ouid.Os } {
+    resolve_sandbox(st, project, placement, .None, "")
+}
+
+/// The environment a session starts from: the user's, or for a sandboxed one only what ouid was
+/// launched with and the user's PATH, as `hostEnv` in `src/sessionEnv.ts`.
+pub fn session_env(st: ouid.State, sandbox: Option<SandboxSpec>) -> Vec<str> needs { ouid.Os } {
+    if sandbox.is_none() {
+        return user_env(st)
+    }
+    let out: Vec<str> = []
+    for e in launch_env() {
+        if !e.starts_with("PATH=") {
+            out.push(e.clone())
+        }
+    }
+    out.push("PATH=${user_path(st)}")
+    out
+}
+
+/// Runs a host launch (`file` and `args`, from `cwd`) under `spec`'s sandbox, as `sandboxLaunch`
+/// in `src/sessionEnv.ts` does; an error is what `sandbox-launch-failed` reports.
+pub fn sandbox_launch(st: ouid.State, spec: SandboxSpec, cwd: str, worktree: str, file: str, args: Vec<str>) -> Result<SandboxLaunch, str> needs { ouid.Os } {
+    if spec.provider != "custom" {
+        return .Err("The ${spec.provider} sandbox is not available")
+    }
+    let inside = if worktree.is_empty() { cwd.clone() } else { worktree.clone() }
+    let launched = custom_launch(st, spec, spec.settings, cwd, inside, file, args) catch {
+        Refused { message, .. } => return .Err(message)
+    }
+    launched.env.push("OUIJIT_SANDBOX_REFERENCE_FILE=${reference_file(st, spec)}")
+    .Ok(launched)
+}
+
+priv fn reference_file(st: ouid.State, spec: SandboxSpec) -> str needs { ouid.Os } {
+    let name = "ouijit-cli-reference-${spec.provider}-${access_word(cli_access_for(st, spec.settings))}.md"
+    std.path.join(std.path.join(std.sys.Env.var("HOME") ?? "/", ".config/Ouijit"), name)
+}
+
+/// The project's launcher, invoked as `<launcher> [args] -- <file> [args]`, with the advisory
+/// `OUIJIT_SANDBOX_*` grants; the launcher cannot live where the sandboxed agent can write.
+priv fn custom_launch(st: ouid.State, spec: SandboxSpec, project: str, cwd: str, worktree: str, file: str, args: Vec<str>) -> SandboxLaunch needs { ouid.Os } fails { Refused } {
+    let .Some(command) = custom_command(st, spec.settings) else { fail refuse(409, NO_COMMAND_MESSAGE) }
+    let tokens = launcher_tokens(command)?
+    let launcher = tokens[0].clone()
+    for root in [cwd.clone(), worktree.clone()] {
+        if launcher.starts_with("/") && (launcher == root || launcher.starts_with("$root/")) {
+            fail refuse(409, "Sandbox command \"$launcher\" lives inside $root, which the sandboxed agent can edit. Install the launcher outside the worktree.")
+        }
+    }
+    let wrapped: Vec<str> = tokens[1..].to_vec()
+    wrapped.push("--")
+    wrapped.push(file.clone())
+    for a in args {
+        wrapped.push(a.clone())
+    }
+    let env: Vec<str> = [
+        "OUIJIT_SANDBOX_WORKTREE=$worktree",
+        "OUIJIT_SANDBOX_HOOK_PORT=${st.api_port}",
+        "OUIJIT_SANDBOX_CACHE_DIR=${sandbox_cache_dir(st, project)}",
+        "OUIJIT_SANDBOX_WRAPPER_DIR=${std.path.parent(wrapper_bin_dir()) ?? wrapper_bin_dir()}",
+        "OUIJIT_SANDBOX_CLI_DIR=${wrapper_bin_dir()}",
+    ]
+    SandboxLaunch { file: launcher, args: wrapped, env }
 }

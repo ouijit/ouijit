@@ -1,5 +1,5 @@
 // Writes the text the Blood ouid serves or installs exactly as today's ouid does:
-// ouid-blood/hooks_presets.blood (preset themes, Chat's default instructions) from the source, and
+// ouid-blood/hooks_presets.blood (Chat's default instructions) from the source, and
 // ouid-blood/hooks_wrappers.blood (what ouid installs under ~/.config: the agent wrappers, the
 // hook script, the CLI references and shell integration) from what today's ouid writes when it
 // starts in a throwaway home. Run again whenever any of it changes.
@@ -20,11 +20,10 @@ function load(file) {
   return module.exports;
 }
 
-const presets = blood(JSON.stringify(load('src/theme/presets.ts').PRESET_THEMES));
 const instructions = blood(load('src/chat/homeChatInstructions.ts').DEFAULT_HOME_CHAT_INSTRUCTIONS);
 writeFileSync(
   path.join(repo, 'ouid-blood/hooks_presets.blood'),
-  `namespace ouid.hooks\n\n// Written by scripts/ouid-blood-embed.mjs.\n\npub const PRESET_THEMES_JSON: str = ${presets}\n\npub const DEFAULT_HOME_CHAT_INSTRUCTIONS: str = ${instructions}\n`,
+  `namespace ouid.hooks\n\n// Written by scripts/ouid-blood-embed.mjs.\n\npub const DEFAULT_HOME_CHAT_INSTRUCTIONS: str = ${instructions}\n`,
 );
 
 const ouid = path.join(repo, 'dist-ouid', 'ouid.cjs');

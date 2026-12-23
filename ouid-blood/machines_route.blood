@@ -1,0 +1,612 @@
+namespace ouid.machines
+
+// Which machine a call is about, and the paths in it as each machine names them. A remote path
+// travels here as `ssh://<host><path>`; ids are random enough to be unique across machines, so
+// they keep their own and are routed by which machine reported them.
+
+priv const SCHEME: str = "ssh://"
+
+pub fn remote_path(host: str, path: str) -> str {
+    "$SCHEME$host$path"
+}
+
+/// What a person wrote, which may quote another machine's path without being about it.
+priv fn written(key: str) -> bool {
+    key == "text" || key == "body" || key == "prompt" || key == "name" || key == "description" || key == "title" || key == "note" || key == "message" || key == "query"
+}
+
+@derive(Copy, Eq)
+priv enum Direction {
+    ToLocal,
+    ToRemote,
+}
+
+/// Every path, and key built around one, in a value: a path may hold spaces, but text over
+/// several lines is never one.
+priv fn map_strings(v: std.json.Value, dir: Direction, host: str, roots: Vec<str>) -> std.json.Value {
+    match v {
+        std.json.Value.Str { value } => ouid.text(map_text(value, dir, host, roots)),
+        std.json.Value.List { items } => {
+            let out: Vec<std.json.Value> = []
+            for k in 0..items.len() {
+                out.push(map_strings(std.buf.get(items, k), dir, host, roots))
+            }
+            ouid.list(out)
+        },
+        std.json.Value.Object { keys, values } => {
+            if keys.len() == 1 && std.buf.get(keys, 0) == "$$bytes" {
+                return v.clone()
+            }
+            let o = std.json.object()
+            for k in 0..keys.len() {
+                o.push(map_text(std.buf.get(keys, k), dir, host, roots), map_strings(std.buf.get(values, k), dir, host, roots))
+            }
+            o.finish()
+        },
+        _ => v.clone(),
+    }
+}
+
+priv fn map_text(s: str, dir: Direction, host: str, roots: Vec<str>) -> str {
+    if s.contains("\n") {
+        return s.clone()
+    }
+    if dir == .ToRemote {
+        return s.replace("$SCHEME$host/", "/")
+    }
+    for r in roots {
+        if r.len() > 0 && (s == r || s.starts_with("$r/")) {
+            return remote_path(host, s)
+        }
+    }
+    s.clone()
+}
+
+/// What a machine sends, with its paths named as this one names them.
+pub fn to_local(st: ouid.State, host: str, v: std.json.Value) -> std.json.Value {
+    let roots = match find(st, host) {
+        .Some(i) => st.machines.all[i].roots.clone(),
+        .None => [],
+    }
+    map_strings(v, .ToLocal, host, roots)
+}
+
+/// What this machine sends to another, with its `ssh://` paths made plain.
+pub fn to_remote(host: str, v: std.json.Value) -> std.json.Value {
+    map_strings(v, .ToRemote, host, [])
+}
+
+priv fn any_string(v: std.json.Value, prefix: str) -> bool {
+    match v {
+        std.json.Value.Str { value } => value.starts_with(prefix),
+        std.json.Value.List { items } => {
+            for k in 0..items.len() {
+                if any_string(std.buf.get(items, k), prefix) {
+                    return true
+                }
+            }
+            false
+        },
+        std.json.Value.Object { keys, values } => {
+            for k in 0..keys.len() {
+                if !written(std.buf.get(keys, k)) && any_string(std.buf.get(values, k), prefix) {
+                    return true
+                }
+            }
+            false
+        },
+        _ => false,
+    }
+}
+
+priv fn machine_of_id(st: ouid.State, id: str) -> Option<str> {
+    for m in st.machines.all {
+        if m.ids.contains(id) {
+            return .Some(m.host.clone())
+        }
+    }
+    .None
+}
+
+/// The machine whose path any of `values` names, or whose session one of the strings among them is.
+pub fn machine_named(st: ouid.State, values: Vec<std.json.Value>) -> Option<str> {
+    for m in st.machines.all {
+        let prefix = "$SCHEME${m.host}/"
+        for v in values {
+            if any_string(v, prefix) {
+                return .Some(m.host.clone())
+            }
+        }
+    }
+    for v in values {
+        if v.as_str() is .Some(s) {
+            if machine_of_id(st, s) is .Some(h) {
+                return .Some(h)
+            }
+        }
+    }
+    .None
+}
+
+priv fn args_vec(args: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for k in 0..args.len() {
+        out.push(ouid.arg(args, k))
+    }
+    out
+}
+
+/// The machine a call is about. A first argument that is a path or an id decides, a path here
+/// keeping the call here; the strings after an id are what is said to it.
+priv fn owner_of(st: ouid.State, args: std.json.Value) -> Option<str> {
+    let all = args_vec(args)
+    if all.len() == 0 {
+        return .None
+    }
+    let .Some(first) = all[0].as_str() else { return machine_named(st, all) }
+    if first.starts_with("/") {
+        return .None
+    }
+    if machine_of_id(st, first) is .Some(h) {
+        return .Some(h)
+    }
+    if machine_named(st, [ouid.text(first)]) is .Some(h) {
+        return .Some(h)
+    }
+    let rest: Vec<std.json.Value> = []
+    for k in 1..all.len() {
+        if !all[k].is_str() {
+            rest.push(all[k].clone())
+        }
+    }
+    machine_named(st, rest)
+}
+
+/// Calls whose answer is a list across every machine.
+priv fn merged(channel: str) -> bool {
+    channel == "get-projects" || channel == "refresh-projects" || channel == "pty:get-active-sessions" || channel == "chat:list-live"
+        || channel == "chat:list-cards" || channel == "card:states" || channel == "decisions:list" || channel == "automations:list" || channel == "clone:list"
+}
+
+priv fn project_list(channel: str) -> bool {
+    channel == "get-projects" || channel == "refresh-projects"
+}
+
+/// Kept here whatever project they name: a key stays on the machine it was given to, and Chat and
+/// what it follows are this machine's.
+priv fn kept_here(channel: str) -> bool {
+    channel == "linear:set-credential" || channel == "chat:unfollow" || channel.starts_with("homeChat:") || channel.starts_with("machines:") || channel.starts_with("ouid:")
+}
+
+priv fn keyed_to(st: ouid.State, key: str) -> Option<str> {
+    for m in st.machines.all {
+        if key.contains(":$SCHEME${m.host}/") {
+            return .Some(m.host.clone())
+        }
+    }
+    .None
+}
+
+/// Its image would be kept on the machine, where this app's icon scheme cannot read it.
+priv const MACHINE_ICON_ERROR: str = "A project on a machine shows its initials on its color"
+
+/// A call from a client, answered by the machine it is about, or here and by every machine for a
+/// list; `.None` leaves it to this ouid's own slices.
+pub fn route_call(mut st: ouid.State, c: ouid.Call, channel: str, args: std.json.Value) -> Option<ouid.Reply> needs { ouid.Os } {
+    if st.machines.all.len() == 0 || kept_here(channel) {
+        return .None
+    }
+    if channel == "project:set-icon" && owner_of(st, args).is_some() {
+        let o = std.json.object()
+        o.push("success", ouid.flag(false))
+        o.push("problem", ouid.text("machine"))
+        o.push("error", ouid.text(MACHINE_ICON_ERROR))
+        return .Some(.Done { value: o.finish() })
+    }
+    if channel == "settings:get-global" || channel == "settings:set-global" {
+        let .Some(host) = keyed_to(st, ouid.arg_str(args, 0) ?? "") else { return .None }
+        return .Some(forward(mut st, host, c, channel, args))
+    }
+    if remote_request(st, args) is .Some((host, plain)) {
+        return .Some(forward(mut st, host, c, channel, plain))
+    }
+    if owner_of(st, args) is .Some(host) {
+        return .Some(forward(mut st, host, c, channel, args))
+    }
+    if !merged(channel) {
+        return .None
+    }
+    let .Some(owner) = st.channels.get_view(channel).map { move v => v.to_owned() } else { return .None }
+    let local = ouid.call_owner(mut st, owner, c.clone(), channel, args)
+    let .Done { value } = local else { return .Some(local) }
+    .Some(merge_start(mut st, ReplyTo.Socket { call: c.clone() }, channel, args, value, false))
+}
+
+priv fn forward(mut st: ouid.State, host: str, c: ouid.Call, channel: str, args: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    let .Some(i) = find(st, host) else { return .Failed { message: "$host is not connected" } }
+    if !st.machines.all[i].connected {
+        let detail = st.machines.all[i].detail.clone()
+        dial(mut st, host, false)
+        return .Failed { message: if detail.len() > 0 { "$host is not connected: $detail" } else { "$host is not connected" } }
+    }
+    if remote_call(mut st, host, channel, to_remote(host, args), Purpose.Forward { call: c.clone(), channel: channel.clone() }) {
+        .Later
+    } else {
+        .Failed { message: "$host is not connected" }
+    }
+}
+
+pub fn forwarded(mut st: ouid.State, host: str, c: ouid.Call, channel: str, ok: bool, value: std.json.Value, error: str) needs { ouid.Os } {
+    if !ok {
+        st.answer(c, .Failed { message: error.clone() })
+        return
+    }
+    if find(st, host) is .Some(i) {
+        learn_ids(mut st, i, value)
+    }
+    // A terminal's saved output goes to it as it was printed.
+    let answer = if channel == "pty:reconnect" { value } else { to_local(st, host, value) }
+    st.answer(c, .Done { value: answer })
+}
+
+/// A remote CLI's request for the window carries that ouid's own counter, which this one's could
+/// repeat, so it travels here as `request:<host>:<n>` and the window's answer goes back under the
+/// number.
+priv fn remote_request(st: ouid.State, args: std.json.Value) -> Option<(str, std.json.Value)> {
+    let first = ouid.arg_str(args, 0) ?? ""
+    if !first.starts_with("request:") {
+        return .None
+    }
+    let rest: str = first[8..].clone()
+    let at = rest.rfind(":") ?? rest.len()
+    if at == rest.len() {
+        return .None
+    }
+    let host: str = rest[0..at].clone()
+    let n = std.num.parse_u64(rest[at + 1..].clone()) ?? std.u64.MAX
+    if n == std.u64.MAX {
+        return .None
+    }
+    if find(st, host).is_none() {
+        return .None
+    }
+    let out: Vec<std.json.Value> = [ouid.number(n)]
+    for k in 1..args.len() {
+        out.push(ouid.arg(args, k))
+    }
+    .Some((host, ouid.list(out)))
+}
+
+priv fn with_local_request_id(host: str, args: std.json.Value) -> std.json.Value {
+    let first = ouid.arg(args, 0)
+    let .Some(n) = ouid.field_u64(first, "requestId") else { return args.clone() }
+    let o = std.json.object()
+    match first {
+        std.json.Value.Object { keys, values } => {
+            for k in 0..keys.len() {
+                let key = std.buf.get(keys, k).clone()
+                if key == "requestId" {
+                    o.push(key, ouid.text("request:$host:$n"))
+                } else {
+                    o.push(key, std.buf.get(values, k).clone())
+                }
+            }
+        },
+        _ => (),
+    }
+    let out: Vec<std.json.Value> = [o.finish()]
+    for k in 1..args.len() {
+        out.push(ouid.arg(args, k))
+    }
+    ouid.list(out)
+}
+
+/// A send from a client goes to the machine it is about; `false` leaves it here.
+pub fn route_send(mut st: ouid.State, channel: str, args: std.json.Value) -> bool needs { ouid.Os } {
+    if st.machines.all.len() == 0 {
+        return false
+    }
+    let .Some(host) = owner_of(st, args) else { return false }
+    let plain = if channel == "pty:write" { args.clone() } else { to_remote(host, args) }
+    remote_send(mut st, host, channel, plain)
+    true
+}
+
+/// Pushes about the machine itself, which a client shows only for the machine it runs on.
+priv fn machine_own(channel: str) -> bool {
+    channel == "machines:changed" || channel == "homeChat:changed" || channel == "capture:shoot" || channel == "power:changed"
+}
+
+/// A push from another machine's ouid, passed on with its paths named as this one names them.
+pub fn on_push(mut st: ouid.State, host: str, channel: str, args: std.json.Value) needs { ouid.Os } {
+    if machine_own(channel) || channel == "linear:relay" || channel == "task:status" || channel == "chat:news" || channel.starts_with("orchestration:") {
+        return
+    }
+    let .Some(i) = find(st, host) else { return }
+    if channel.starts_with("pty:data:") || channel.starts_with("pty:exit:") {
+        let at = channel.find(":") ?? 0
+        let rest: str = channel[at + 1..].clone()
+        let at2 = rest.find(":") ?? 0
+        st.machines.all[i].ids.insert(rest[at2 + 1..].clone())
+    } else if channel == "chat:event" {
+        if ouid.arg_str(args, 0) is .Some(id) {
+            st.machines.all[i].ids.insert(id)
+        }
+    }
+    if channel.starts_with("pty:data:") {
+        st.push(channel, args_vec(args))
+        return
+    }
+    st.push(channel, args_vec(to_local(st, host, with_local_request_id(host, args))))
+}
+
+// ── Lists across machines ───────────────────────────────────────────────
+
+priv fn join(into: std.json.Value, more: std.json.Value) -> std.json.Value {
+    if into.is_array() && more.is_array() {
+        let out = args_vec(into)
+        for k in 0..more.len() {
+            out.push(ouid.arg(more, k))
+        }
+        return ouid.list(out)
+    }
+    if into.is_object() && more.is_object() {
+        let o = std.json.object()
+        match into {
+            std.json.Value.Object { keys, values } => {
+                for k in 0..keys.len() {
+                    if more.get_view(std.buf.get(keys, k)).is_none() {
+                        o.push(std.buf.get(keys, k).clone(), std.buf.get(values, k).clone())
+                    }
+                }
+            },
+            _ => (),
+        }
+        match more {
+            std.json.Value.Object { keys, values } => {
+                for k in 0..keys.len() {
+                    o.push(std.buf.get(keys, k).clone(), std.buf.get(values, k).clone())
+                }
+            },
+            _ => (),
+        }
+        return o.finish()
+    }
+    into.clone()
+}
+
+/// Asks every connected machine the same as was answered here, and answers once they all have; a
+/// machine not connected still shows its projects as last listed.
+priv fn merge_start(mut st: ouid.State, to: ReplyTo, channel: str, args: std.json.Value, local: std.json.Value, http: bool) -> ouid.Reply needs { ouid.Os } {
+    let id = st.machines.next_merge
+    st.machines.next_merge += 1
+    let value = local.clone()
+    let hosts: Vec<str> = []
+    for m in st.machines.all {
+        if m.connected {
+            hosts.push(m.host.clone())
+        } else if project_list(channel) && !http {
+            value = join(value, config_of_projects(st, m.host))
+        }
+    }
+    st.machines.merges.insert(id, Merge { to: to.clone(), channel: channel.clone(), value: std.json.Value.Null, waiting: 0, http })
+    let waiting: u64 = 0
+    for host in hosts {
+        let sent = if http {
+            remote_call(mut st, host, "ouid:api", ouid.list([args.clone()]), Purpose.Merge { id })
+        } else {
+            remote_call(mut st, host, channel, to_remote(host, args), Purpose.Merge { id })
+        }
+        if sent {
+            waiting += 1
+        }
+    }
+    if waiting == 0 {
+        st.machines.merges.remove(id)
+        return .Done { value: value.clone() }
+    }
+    if st.machines.merges.remove(id) is .Some(m) {
+        m.value = value.clone()
+        m.waiting = waiting
+        st.machines.merges.insert(id, move m)
+    }
+    .Later
+}
+
+priv fn config_of_projects(st: ouid.State, host: str) -> std.json.Value {
+    let p = st.machines.configs.get(host).projects
+    if p.is_array() { p } else { ouid.list([]) }
+}
+
+pub fn merge_answer(mut st: ouid.State, host: str, id: u64, ok: bool, value: std.json.Value) needs { ouid.Os } {
+    let .Some(m) = st.machines.merges.remove(id) else { return }
+    if ok {
+        let theirs = to_local(st, host, value)
+        if m.http {
+            let data = ouid.field(ouid.field(theirs, "data"), "data")
+            if ouid.field_u64(theirs, "status") == .Some(200) && data.is_array() {
+                m.value = join(m.value, data)
+            }
+        } else {
+            if project_list(m.channel) {
+                if find(st, host) is .Some(i) {
+                    let _ = i
+                    remember_remote_projects(mut st, host, theirs)
+                }
+            }
+            m.value = join(m.value, theirs)
+        }
+    }
+    m.waiting -= 1
+    if m.waiting > 0 {
+        st.machines.merges.insert(id, move m)
+        return
+    }
+    match m.to {
+        .Socket { call } => st.answer(call, .Done { value: m.value }),
+        .Http { call, .. } => st.respond(call, 200, ouid.object1("data", m.value)),
+        .Nobody => (),
+    }
+}
+
+priv fn remember_remote_projects(mut st: ouid.State, host: str, projects: std.json.Value) needs { ouid.Os } {
+    let c = st.machines.configs.get(host)
+    if !projects.is_array() || c.projects.encode() == projects.encode() {
+        return
+    }
+    c.projects = projects.clone()
+    st.machines.configs.put(host, move c)
+    save_configs(st, st.machines.configs)
+}
+
+// ── The API, across machines ────────────────────────────────────────────
+
+/// Routes whose answers are this machine's whatever they name: Chat's follows, and asks.
+priv fn api_kept_here(route: str) -> bool {
+    route.starts_with("following") || route.starts_with("ask") || route.starts_with("machines")
+}
+
+priv fn listed_across(method: str, path: str) -> bool {
+    method == "GET" && (path == "/api/terminals" || path == "/api/chats" || path == "/api/projects" || path == "/api/automations")
+}
+
+priv fn forwarded_call(req: ouid.Request) -> std.json.Value {
+    let o = std.json.object()
+    o.push("method", ouid.text(req.method))
+    o.push("segments", ouid.texts(req.segments))
+    let q: Vec<std.json.Value> = []
+    for p in req.query {
+        q.push(ouid.texts([p.key.clone(), p.value.clone()]))
+    }
+    o.push("query", ouid.list(q))
+    o.push("body", req.body.clone())
+    if !req.auth.host {
+        o.push("fromSandbox", ouid.object1("scope", ouid.text("command")))
+    }
+    o.finish()
+}
+
+/// An API request naming another machine's project or session goes to that machine, with this
+/// caller's authority; a listing takes in theirs. `false` leaves it to this ouid's own slices.
+pub fn route_http(mut st: ouid.State, owner: str, req: ouid.Request) -> bool needs { ouid.Os } {
+    if st.machines.all.len() == 0 || api_kept_here(req.route) {
+        return false
+    }
+    let values: Vec<std.json.Value> = []
+    for s in req.segments {
+        values.push(ouid.text(s))
+    }
+    for p in req.query {
+        values.push(ouid.text(p.value))
+    }
+    values.push(req.body.clone())
+    if machine_named(st, values) is .Some(host) {
+        if req.method == "PUT" && req.route == "projects/icon" {
+            st.respond(req.call, 400, ouid.object1("error", ouid.text(MACHINE_ICON_ERROR)))
+            return true
+        }
+        let connected = match find(st, host) {
+            .Some(i) => st.machines.all[i].connected,
+            .None => false,
+        }
+        if !connected || !remote_call(mut st, host, "ouid:api", ouid.list([to_remote(host, forwarded_call(req))]), Purpose.ForwardApi { to: ReplyTo.Http { call: req.call, name: "" } }) {
+            st.respond(req.call, 503, ouid.object1("error", ouid.text("$host is not connected")))
+        }
+        return true
+    }
+    if !req.auth.host || !listed_across(req.method, req.path) {
+        return false
+    }
+    let call = req.call
+    let call_json = forwarded_call(req)
+    match ouid.http_owner(mut st, owner, req) {
+        .Respond { status, body } => {
+            let data = ouid.field(body, "data")
+            if status != 200 || !data.is_array() {
+                st.respond(call, status, body)
+                return true
+            }
+            match merge_start(mut st, ReplyTo.Http { call, name: "" }, "", call_json, data, true) {
+                .Done { value } => st.respond(call, 200, ouid.object1("data", value)),
+                _ => (),
+            }
+        },
+        .Later => (),
+    }
+    true
+}
+
+pub fn forwarded_api(mut st: ouid.State, host: str, to: ReplyTo, ok: bool, value: std.json.Value, error: str) needs { ouid.Os } {
+    if !ok {
+        reply_failed(mut st, to, 503, error)
+        return
+    }
+    let answer = to_local(st, host, value)
+    if find(st, host) is .Some(i) {
+        learn_ids(mut st, i, ouid.field(ouid.field(answer, "data"), "data"))
+    }
+    let status = ouid.field_u64(answer, "status") ?? 500
+    match to {
+        .Http { call, .. } => st.respond(call, status.to_u16(), ouid.field(answer, "data")),
+        .Socket { call } => st.answer(call, .Done { value: answer }),
+        .Nobody => (),
+    }
+}
+
+/// `ouid:api`: an API call another machine's ouid forwards, run here as the host, narrowed to what
+/// a sandbox may do where its caller was sandboxed.
+pub fn answer_forwarded_api(mut st: ouid.State, c: ouid.Call, call: std.json.Value) -> ouid.Reply needs { ouid.Os } {
+    let method = ouid.field_str(call, "method") ?? "GET"
+    let segments: Vec<str> = []
+    let listed = ouid.field(call, "segments")
+    for k in 0..listed.len() {
+        segments.push(ouid.arg_str(listed, k) ?? "")
+    }
+    let query: Vec<ouid.Param> = []
+    let q = ouid.field(call, "query")
+    for k in 0..q.len() {
+        let pair = ouid.arg(q, k)
+        query.push(ouid.Param { key: ouid.arg_str(pair, 0) ?? "", value: ouid.arg_str(pair, 1) ?? "" })
+    }
+    let path = "/api/${std.text.join(segments, "/")}"
+    let .Some((i, params)) = ouid.match_route(st.routes, method, segments) else {
+        return .Done { value: api_answer(404, ouid.object1("error", ouid.text("No route for $method $path"))) }
+    }
+    let owner = st.routes[i].owner.clone()
+    let serial = st.machines.next_api
+    st.machines.next_api += 1
+    let body = ouid.field(call, "body")
+    let req = ouid.Request {
+        call: ouid.HttpCall { fd: -1, serial },
+        method,
+        path,
+        segments,
+        query,
+        headers: [],
+        body: if body.is_object() { body } else { std.json.object().finish() },
+        auth: ouid.Auth { session: "", host: ouid.field(call, "fromSandbox").is_null() },
+        route: st.routes[i].pattern.clone(),
+        params,
+    }
+    match ouid.http_owner(mut st, owner, req) {
+        .Respond { status, body } => .Done { value: api_answer(status, body) },
+        .Later => {
+            st.machines.apis.insert(serial, c.clone())
+            .Later
+        },
+    }
+}
+
+priv fn api_answer(status: u16, data: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    o.push("status", ouid.number(status.to_u64()))
+    o.push("data", data)
+    o.finish()
+}
+
+/// A forwarded API call whose route answered later, through `State.respond` with no client of its
+/// own.
+pub fn answer_api(mut st: ouid.State, serial: u64, status: u16, body: std.json.Value) {
+    let .Some(c) = st.machines.apis.remove(serial) else { return }
+    st.answer(c, .Done { value: api_answer(status, body) })
+}

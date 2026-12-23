@@ -257,7 +257,6 @@ pub fn start_chat(mut st: ouid.State, options: std.json.Value, to: Answer) needs
     if !eager {
         s.pending.push(.Started { to: to.clone() })
     }
-    tell_hooks(mut st, s)
     launch(mut st, mut s, resume_id)
     if eager {
         reply(mut st, to, s.snapshot())
@@ -792,7 +791,6 @@ pub fn stop_chat(mut st: ouid.State, id: str) needs { ouid.Os } {
     emit_patch(mut st, mut s, object([("status", ouid.text("exited"))]))
     flush(mut st, mut s)
     st.tokens.revoke(id)
-    ouid.hooks.forget_session(mut st, id)
     release_chat_profile(st, s.sandbox)
     st.chats.order.retain { o => o != id }
     tell_follows(mut st)

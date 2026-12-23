@@ -25,9 +25,7 @@ pub enum SessionKind {
     OtherChat,
 }
 
-/// A live terminal or chat, as `getSessionSpawnContext` describes it. The terminals and chats
-/// slices tell this one with `remember_session` and `forget_session`: a session not remembered
-/// here is refused every route a sandbox could otherwise reach.
+/// A live terminal or chat, as the sandbox rules see it.
 pub struct Session {
     pub kind: SessionKind,
     pub project_path: str,
@@ -38,17 +36,22 @@ pub struct Session {
     pub runner_of: str,
 }
 
-pub fn remember_session(mut st: ouid.State, id: str, session: Session) {
-    st.hooks.sessions.insert(id.clone(), session.clone())
-}
-
-pub fn forget_session(mut st: ouid.State, id: str) {
-    let _ = st.hooks.sessions.remove(id.clone())
-    clear_agent_status(mut st, id)
-}
-
 pub fn session(st: ouid.State, id: str) -> Option<Session> {
-    st.hooks.sessions.get_view(id.clone()).map { move s => s.to_owned() }
+    let .Some(s) = ouid.sessions.find(st, id) else { return .None }
+    let kind: SessionKind = if s.kind == "terminal" {
+        .Terminal
+    } else if s.project_path == home_chat_dir(st) {
+        .HomeChat
+    } else if s.task_id.is_some() {
+        .CardChat
+    } else {
+        .OtherChat
+    }
+    let sandbox: Option<SandboxSpec> = match (ouid.field_str(s.sandbox, "provider"), ouid.field_str(s.sandbox, "settings")) {
+        (.Some(provider), .Some(settings)) => .Some(SandboxSpec { provider, settings }),
+        _ => .None,
+    }
+    .Some(Session { kind, project_path: s.project_path.clone(), task_id: s.task_id, worktree_path: s.worktree_path.clone(), sandbox, runner_of: s.parent.clone() })
 }
 
 /// How much of the API sandboxes under one set of settings may use. Stored as `read`, `task`
@@ -107,11 +110,14 @@ pub struct Caller {
 }
 
 pub fn caller_of(st: ouid.State, req: ouid.Request) -> Caller needs { ouid.Os } {
+    caller_among(st, req, session(st, req.auth.session))
+}
+
+priv fn caller_among(st: ouid.State, req: ouid.Request, own: Option<Session>) -> Caller needs { ouid.Os } {
     if req.auth.host {
         return Caller { session: req.auth.session.clone(), sandboxed: false, access: .All, sandbox: .None }
     }
     let token = ouid.bearer(ouid.header(req.headers, "authorization"))
-    let own = session(st, req.auth.session)
     let spec: Option<SandboxSpec> = match st.hooks.command_sandboxes.get_view(token) {
         .Some(s) => .Some(s.to_owned()),
         .None => if own is .Some(s) { s.sandbox.clone() } else { .None },
@@ -234,18 +240,29 @@ pub fn allows(st: ouid.State, req: ouid.Request) -> bool needs { ouid.Os } {
     if req.auth.host || !req.path.starts_with("/api/") {
         return true
     }
-    let caller = caller_of(st, req)
+    let known: Map<str, Session> = Map.new()
+    for id in [req.auth.session.clone(), req.param("ptyId"), req.param("id")] {
+        if !id.is_empty() && session(st, id) is .Some(s) {
+            known.insert(id.clone(), s)
+        }
+    }
+    allows_among(st, req, known)
+}
+
+/// `allows`, with the sessions the request names looked up in `known`.
+priv fn allows_among(st: ouid.State, req: ouid.Request, known: Map<str, Session>) -> bool needs { ouid.Os } {
+    let own = known.get_view(req.auth.session.clone()).map { move s => s.to_owned() }
+    let caller = caller_among(st, req, own.clone())
     if caller.access == .All {
         return true
     }
     let rule = rule_for(req.method, req.route)
-    let own = session(st, caller.session)
     if own is .Some(s) && s.kind == .HomeChat {
         return home_chat_allows(req, rule, caller)
     }
     let .Some(r) = rule else { return false }
     if r.owns == .Chat {
-        return follows_in_own_project(st, req, own)
+        return follows_in_own_project(req, own, known)
     }
     if r.task_level && caller.access != .Task {
         return false
@@ -255,9 +272,9 @@ pub fn allows(st: ouid.State, req: ouid.Request) -> bool needs { ouid.Os } {
         return false
     }
     match r.owns {
-        .Terminal => owns_terminal(st, caller, req.param("ptyId")),
+        .Terminal => owns_terminal(caller, own, req.param("ptyId"), known),
         .Project => {
-            let theirs = session(st, req.param("ptyId"))
+            let theirs = known.get_view(req.param("ptyId"))
             theirs is .Some(t) && own_project == .Some(t.project_path.clone())
         },
         .Task => {
@@ -286,13 +303,13 @@ priv fn home_chat_allows(req: ouid.Request, rule: Option<Rule>, caller: Caller) 
 
 /// Following only routes news to a chat, so a project's chat follows its own project's work at
 /// any access.
-priv fn follows_in_own_project(st: ouid.State, req: ouid.Request, own: Option<Session>) -> bool {
+priv fn follows_in_own_project(req: ouid.Request, own: Option<Session>, known: Map<str, Session>) -> bool {
     let .Some(o) = own else { return false }
     if o.kind != .CardChat {
         return false
     }
     if req.params.contains("id") {
-        let theirs = session(st, req.param("id"))
+        let theirs = known.get_view(req.param("id"))
         return theirs is .Some(t) && t.project_path == o.project_path
     }
     if req.params.contains("number") {
@@ -301,7 +318,7 @@ priv fn follows_in_own_project(st: ouid.State, req: ouid.Request, own: Option<Se
     true
 }
 
-priv fn owns_terminal(st: ouid.State, caller: Caller, pty_id: str) -> bool {
+priv fn owns_terminal(caller: Caller, own: Option<Session>, pty_id: str, known: Map<str, Session>) -> bool {
     if pty_id.is_empty() {
         return false
     }
@@ -311,8 +328,8 @@ priv fn owns_terminal(st: ouid.State, caller: Caller, pty_id: str) -> bool {
     if caller.access != .Task {
         return false
     }
-    let .Some(own) = session(st, caller.session) else { return false }
-    let .Some(theirs) = session(st, pty_id) else { return false }
+    let .Some(own) = own else { return false }
+    let .Some(theirs) = known.get_view(pty_id) else { return false }
     own.task_id.is_some() && own.project_path == theirs.project_path && own.task_id == theirs.task_id && theirs.sandbox.is_some()
 }
 

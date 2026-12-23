@@ -7,7 +7,41 @@ Installed under `~/.local/t697/blood`; `source ~/.local/t697/env.sh` sets it up
 offline, with Blood's own packages read from the local clone at that commit.
 
 Apple silicon only. Not covered: Intel Macs, Linux machines, and remote
-holders (a remote machine runs today's TypeScript ouid or nothing).
+holders on them: a machine reached over ssh must be an Apple silicon Mac, and
+any other is shown as `unsupported` (`Linux x86_64 is not one Ouijit runs
+on`). MC1-6 in `acceptance/server/machineContainers.test.ts` drive Linux
+boxes in Docker and skip here; MM1-11 run their "remote" as this Mac under a
+fake ssh and another HOME, so they still judge the Blood server on both ends.
+
+## Machines
+
+What another machine is given (`machines_dial.blood`): `~/.ouijit/ouid/ouid`,
+this very binary; `bin/ouijit-holder`, `bin/ouijit` and `bin/nono` from the
+`bin` beside it (an install) or the checkout's `resources/bin`; and the
+stamps `version`, `runtime` (`native`, where today's says which Node) and
+`generation`. They go over as one `tar | ssh`, staged as symlinks for
+`tar -h`. No Node and no `node_modules` go: the Agent SDK helper, once the
+chats slice has one, has to join this list and bring its own Node.
+
+The server reads its version from the `version` file beside it, `dev` when
+there is none, as `ouid.cjs` does; a packaged build has to write one. With no
+`--user-data` it keeps its data in `~/.ouijit/data`, as `ouid.cjs` does there.
+`ouid --bridge` starts it detached (its own session, output in
+`<userData>/ouid.out.log`, none of the bridge's descriptors) and joins stdin
+and stdout to its socket. Uninstalling ends `$HOME/.ouijit/ouid/[o]uid`,
+which also matches an older install's `ouid.cjs`.
+
+Core hooks (one call each): `server.blood` asks `ouid.machines.route_call`,
+`route_send` and `route_http` before a slice gets a call, send or API request,
+and `State.respond` hands a response with no client (`fd < 0`, a forwarded
+`ouid:api` request) to `ouid.machines.answer_api`. With no machine tracked,
+each returns at once.
+
+Left to other slices: terminals give `SSH_AUTH_SOCK=<ouid dir>/agent.sock`
+(`ouid.machines.agent_socket_path`) to their shells; the remote's
+`linear:relay`, and `task:status`, `chat:news` and `orchestration:*` from a
+machine, which follows, Linear and the Overview turn into news here, are
+dropped until those slices take them.
 
 ## Gaps
 

@@ -172,7 +172,7 @@ pub fn State.new(paths: Paths, args: Args, log: Log, move db: ouid.db.Db) -> Sta
         paths: paths.clone(),
         args: args.clone(),
         log: log.clone(),
-        version: VERSION,
+        version: ouid.machines.own_version(),
         id: "",
         host: std.sys.Env.hostname() ?? "localhost",
         pid: std.sys.Process.pid(),
@@ -275,6 +275,10 @@ pub fn State.answer(mut st: State, call: Call, reply: Reply) {
 priv const KEEP_RESULT_BYTES: u64 = 1048576
 
 pub fn State.respond(mut st: State, call: HttpCall, status: u16, body: std.json.Value) {
+    if call.fd < 0 {
+        ouid.machines.answer_api(mut st, call.serial, status, body)
+        return
+    }
     let .Some(c) = st.conns.remove(call.fd) else { return }
     if c.serial == call.serial {
         c.outbox.push_str(response_bytes(status, .Some(body.clone())))
