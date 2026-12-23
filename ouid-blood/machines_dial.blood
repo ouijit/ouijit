@@ -696,6 +696,11 @@ pub fn payload_bin() -> str needs { ouid.Os } {
     ""
 }
 
+/// Claude chats' Node helper (BOUNDARY.md), which the server there runs with that machine's Node.
+priv fn claude_helper() -> str needs { ouid.Os } {
+    std.path.join(std.path.parent(own_exe()) ?? ".", "claude-helper.mjs")
+}
+
 priv fn megabytes(bytes: u64) -> str {
     let mb = (bytes + 500000) / 1000000
     "${if mb < 1 { 1 } else { mb }} MB"
@@ -724,7 +729,7 @@ priv fn row(what: str, where: str, size: str) -> std.json.Value {
 priv fn consent_rows(st: ouid.State, facts: Vec<Fact>) -> std.json.Value needs { ouid.Os } {
     let bin = payload_bin()
     let arch = fact(facts, "system").split(" ")
-    let total = size_of(own_exe()) + size_of(std.path.join(bin, "ouijit-holder")) + size_of(std.path.join(bin, "ouijit"))
+    let total = size_of(own_exe()) + size_of(claude_helper()) + size_of(std.path.join(bin, "ouijit-holder")) + size_of(std.path.join(bin, "ouijit"))
     let rows: Vec<std.json.Value> = [row("Ouijit ${release(st.version)} for macOS ${if arch.len() > 1 { arch[1].clone() } else { "arm64" }}", "~/$REMOTE_DIR/ouid", megabytes(total))]
     let nono = std.path.join(bin, "nono")
     if bin.len() > 0 && (std.sys.Fs.exists(nono) ?? false) {
@@ -750,6 +755,10 @@ priv fn stage(st: ouid.State) -> Result<str, str> needs { ouid.Os } {
     let dir = "/tmp/ouid-install-$tag"
     std.sys.Fs.make_dir_all(std.path.join(dir, "bin")) ?? ()
     std.sys.Fs.symlink(own_exe(), std.path.join(dir, "ouid")) ?? ()
+    let helper = claude_helper()
+    if std.sys.Fs.exists(helper) ?? false {
+        std.sys.Fs.symlink(helper, std.path.join(dir, "claude-helper.mjs")) ?? ()
+    }
     std.sys.Fs.symlink(std.path.join(bin, "ouijit-holder"), std.path.join(dir, "bin/ouijit-holder")) ?? ()
     for name in ["ouijit", "nono"] {
         let file = std.path.join(bin, name)

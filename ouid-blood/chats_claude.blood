@@ -24,9 +24,9 @@ pub fn Helper.new() -> Helper {
     Helper { child: 0, inbox: std.bytes.Bytes.new(), stderr_tail: "", next_call: 1, calls: [] }
 }
 
-/// The first executable `name` on PATH.
-priv fn on_path(name: str) -> Option<str> needs { ouid.Os } {
-    for dir in (std.sys.Env.var("PATH") ?? "").split(":") {
+/// The first `name` on the login shell's PATH.
+pub fn on_path(st: ouid.State, name: str) -> Option<str> needs { ouid.Os } {
+    for dir in ouid.hooks.user_path(st).split(":") {
         if dir.len() == 0 { continue }
         let candidate = std.path.join(dir, name)
         if std.sys.Fs.exists(candidate) ?? false {
@@ -38,13 +38,13 @@ priv fn on_path(name: str) -> Option<str> needs { ouid.Os } {
 
 /// `OUID_CLAUDE_HELPER`, else `claude-helper.mjs` beside the binary; run by `OUID_NODE`, else
 /// the `node` on PATH.
-priv fn helper_argv() -> Option<Vec<str>> needs { ouid.Os } {
+priv fn helper_argv(st: ouid.State) -> Option<Vec<str>> needs { ouid.Os } {
     let beside = std.path.join(std.path.parent(std.os.self_path() ?? "") ?? "", "claude-helper.mjs")
     let script = std.sys.Env.var("OUID_CLAUDE_HELPER") ?? beside
     if !(std.sys.Fs.exists(script) ?? false) {
         return .None
     }
-    let node = std.sys.Env.var("OUID_NODE") ?? (on_path("node") ?? "")
+    let node = std.sys.Env.var("OUID_NODE") ?? (on_path(st, "node") ?? "")
     if node.len() == 0 {
         return .None
     }
@@ -55,9 +55,9 @@ priv fn ensure_helper(mut st: ouid.State) -> bool needs { ouid.Os } {
     if st.chats.helper.child != 0 {
         return true
     }
-    let .Some(argv) = helper_argv() else { return false }
+    let .Some(argv) = helper_argv(st) else { return false }
     let spawned = try {
-        Option<u64>.Some(st.start_child("chats", HELPER_KEY, argv, "", std.sys.inherited_env())?)
+        Option<u64>.Some(st.start_child("chats", HELPER_KEY, argv, "", ouid.hooks.user_env(st))?)
     } catch {
         std.sys.IoError { .. } => Option<u64>.None,
     }

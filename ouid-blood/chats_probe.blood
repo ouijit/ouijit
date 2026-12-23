@@ -1,0 +1,206 @@
+namespace ouid.chats
+
+// `chat:probe`: whether an agent's CLI is installed, its version, and for Claude Code whether it
+// is signed in. Each step runs the CLI as a child, so a slow one holds only the call asking.
+
+priv const CLAUDE_MIN_VERSION: str = "2.1.200"
+priv const PROBE_TIMEOUT_MS: u64 = 10000
+
+pub struct Probe {
+    pub key: str,
+    pub agent: str,
+    pub binary: str,
+    pub step: str,
+    pub child: u64,
+    pub out: str,
+    pub version: Option<str>,
+    pub to: Answer,
+}
+
+priv fn binary_name(agent: str) -> Option<str> {
+    if agent == "claude" { return .Some("claude") }
+    if agent == "codex" { return .Some("codex") }
+    if agent == "pi" { return .Some("pi") }
+    if agent == "opencode" { return .Some("opencode") }
+    .None
+}
+
+pub fn probe_agent(mut st: ouid.State, agent: str, to: Answer) needs { ouid.Os } {
+    if agent == "acp" {
+        let command = ouid.db.settings.get(st.db, "chat:acpCommand") ?? .None
+        let set_up = (command ?? "").trim().len() > 0
+        reply(mut st, to, if set_up {
+            object([("installed", ouid.flag(true))])
+        } else {
+            object([("installed", ouid.flag(false)), ("problem", ouid.text("Set the ACP agent command in Settings → Chat to use an ACP agent."))])
+        })
+        return
+    }
+    let .Some(name) = binary_name(agent) else {
+        refuse(mut st, to, 400, "Unknown agent: $agent")
+        return
+    }
+    let .Some(binary) = on_path(st, name) else {
+        reply(mut st, to, object([("installed", ouid.flag(false)), ("problem", ouid.text("${agent_label(agent)} is not installed."))]))
+        return
+    }
+    st.chats.next += 1
+    let p = Probe { key: "probe:${st.chats.next}", agent: agent.clone(), binary, step: "version", child: 0, out: "", version: .None, to: to.clone() }
+    run_step(mut st, move p, ["--version"])
+}
+
+priv fn run_step(mut st: ouid.State, move p: Probe, args: Vec<str>) needs { ouid.Os } {
+    let argv: Vec<str> = [p.binary.clone()]
+    for a in args { argv.push(a.clone()) }
+    p.out = ""
+    let started = try {
+        Option<u64>.Some(st.start_child("chats", p.key, argv, "", ouid.hooks.user_env(st))?)
+    } catch {
+        std.sys.IoError { .. } => Option<u64>.None,
+    }
+    match started {
+        .Some(child) => {
+            p.child = child
+            st.after(PROBE_TIMEOUT_MS, "chats", p.key)
+            st.chats.probes.push(move p)
+        },
+        .None => step_done(mut st, move p),
+    }
+}
+
+priv fn probe_index(st: ouid.State, key: str) -> Option<u64> {
+    for i in 0..st.chats.probes.len() {
+        if st.chats.probes[i].key == key { return .Some(i) }
+    }
+    .None
+}
+
+pub fn probe_child(mut st: ouid.State, key: str, event: ouid.ChildEvent) needs { ouid.Os } {
+    let .Some(at) = probe_index(st, key) else { return }
+    match event {
+        .Output { stream, bytes } => {
+            if stream == .Stdout {
+                st.chats.probes[at].out.push(std.text.from_utf8_lossy(bytes))
+            }
+        },
+        .Exited { .. } => {
+            st.cancel_timer("chats", key)
+            let .Some(p) = try { Option<Probe>.Some(st.chats.probes.remove(at)?) } catch { std.NotFound { .. } => Option<Probe>.None } else { return }
+            step_done(mut st, move p)
+        },
+    }
+}
+
+/// A CLI that has not answered in time counts as one that printed nothing.
+pub fn probe_timed_out(mut st: ouid.State, key: str) needs { ouid.Os } {
+    let .Some(at) = probe_index(st, key) else { return }
+    let _ = st.signal_child(st.chats.probes[at].child, 9)
+}
+
+priv fn step_done(mut st: ouid.State, move p: Probe) needs { ouid.Os } {
+    if p.step == "version" {
+        p.version = version_in(p.out)
+        if p.agent == "claude" {
+            if p.version is .Some(v) && compare_versions(v, CLAUDE_MIN_VERSION) < 0 {
+                reply(mut st, p.to, object([
+                    ("installed", ouid.flag(true)),
+                    ("version", ouid.text(v)),
+                    ("problem", ouid.text("Chat needs Claude Code $CLAUDE_MIN_VERSION or newer; $v is installed.")),
+                ]))
+                return
+            }
+            p.step = "auth"
+            run_step(mut st, move p, ["auth", "status"])
+            return
+        }
+        reply(mut st, p.to, found(p, std.json.Value.Null))
+        return
+    }
+    let parsed = std.json.Value.parse(p.out) ?? std.json.Value.Null
+    reply(mut st, p.to, found(p, ouid.field(parsed, "loggedIn")))
+}
+
+priv fn found(p: Probe, logged_in: std.json.Value) -> std.json.Value needs { ouid.Os } {
+    let o = std.json.object()
+    o.push("installed", ouid.flag(true))
+    if p.version is .Some(v) { o.push("version", ouid.text(v)) }
+    if logged_in.is_bool() { o.push("loggedIn", logged_in) }
+    if p.agent == "claude" { o.push("login", ouid.text("${shell_word(p.binary)} auth login")) }
+    o.push("checkedAt", ouid.number(now_ms()))
+    o.finish()
+}
+
+/// The first `n.n.n` in what the CLI printed.
+pub fn version_in(text: str) -> Option<str> {
+    let i: u64 = 0
+    while i < text.len() {
+        let start = i
+        let dots: u64 = 0
+        let j = i
+        while j < text.len() {
+            let c = text.byte(j)
+            if c >= '0' && c <= '9' {
+                j += 1
+            } else if c == '.' && j > start && j + 1 < text.len() && text.byte(j + 1) >= '0' && text.byte(j + 1) <= '9' && dots < 2 {
+                dots += 1
+                j += 1
+            } else {
+                break
+            }
+        }
+        if dots == 2 {
+            while j < text.len() && (is_word_byte(text.byte(j)) || text.byte(j) == '.' || text.byte(j) == '-') { j += 1 }
+            return .Some(text[start..j].clone())
+        }
+        i = if j > i { j } else { i + 1 }
+    }
+    .None
+}
+
+priv fn is_word_byte(c: u8) -> bool {
+    (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+}
+
+pub fn compare_versions(a: str, b: str) -> i64 {
+    let pa = version_parts(a)
+    let pb = version_parts(b)
+    let n = if pa.len() > pb.len() { pa.len() } else { pb.len() }
+    for i in 0..n {
+        let x = if i < pa.len() { pa[i] } else { 0 }
+        let y = if i < pb.len() { pb[i] } else { 0 }
+        if x != y { return if x < y { -1 } else { 1 } }
+    }
+    0
+}
+
+priv fn version_parts(v: str) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for part in v.replace("-", ".").split(".") {
+        let digits: str = ""
+        for k in 0..part.len() {
+            let c = part.byte(k)
+            if c >= '0' && c <= '9' { digits.push_byte(c) } else { break }
+        }
+        out.push(try { std.num.parse_i64(digits)? } catch { _ => 0 })
+    }
+    out
+}
+
+priv fn shell_word(s: str) -> str {
+    for k in 0..s.len() {
+        let c = s.byte(k)
+        if !(is_word_byte(c) || c == '/' || c == '.' || c == '-' || c == '+' || c == ':' || c == '@') {
+            return "'${s.replace("'", "'\\''")}'"
+        }
+    }
+    s.clone()
+}
+
+test "a version is the first n.n.n a CLI prints, and versions compare part by part" {
+    assert version_in("2.1.400 (Claude Code)") == .Some("2.1.400")
+    assert version_in("codex-cli 0.46.0-alpha.1\n") == .Some("0.46.0-alpha.1")
+    assert version_in("no version here 1.2") == .None
+    assert compare_versions("2.1.400", "2.1.200") == 1
+    assert compare_versions("2.1.99", "2.1.200") == -1
+    assert compare_versions("2.1.200", "2.1.200") == 0
+}

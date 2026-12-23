@@ -275,11 +275,11 @@ priv fn cli_reference() -> str needs { ouid.Os } {
     std.sys.Fs.read_text(std.path.join(home, ".config/Ouijit/ouijit-cli-reference.md")) ?? ""
 }
 
-/// The OUIJIT_* contract every session process gets (`ouijitSessionEnv`), over ouid's own env.
+/// The OUIJIT_* contract every session process gets (`ouijitSessionEnv`), over the login env.
 pub fn session_env(st: ouid.State, id: str, token: str) -> Vec<str> needs { ouid.Os } {
     let home = std.sys.Env.var("HOME") ?? "/"
     let wrapper = std.path.join(home, ".config/Ouijit/bin")
-    let path = std.sys.Env.var("PATH") ?? ""
+    let path = ouid.hooks.user_path(st)
     let ours: Vec<(str, str)> = [
         ("OUIJIT_SESSION_ID", id.clone()),
         ("OUIJIT_API_URL", "http://127.0.0.1:${st.api_port}"),
@@ -290,7 +290,7 @@ pub fn session_env(st: ouid.State, id: str, token: str) -> Vec<str> needs { ouid
         ("OUIJIT_USER_DATA", st.paths.user_data.clone()),
     ]
     let env: Vec<str> = []
-    for entry in std.sys.inherited_env() {
+    for entry in ouid.hooks.user_env(st) {
         let eq = entry.find("=") ?? entry.len()
         let key: str = entry[0..eq].clone()
         let mine = false
