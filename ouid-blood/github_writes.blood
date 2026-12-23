@@ -1,0 +1,549 @@
+namespace ouid.github
+
+// The writes of `src/github/service.ts`. Each is a queue of children run one after another on
+// the loop, answered `{success, error?}` once the last lands or the first fails.
+
+pub fn is_write(op: Op) -> bool {
+    match op {
+        .SubmitReview { .. } => true,
+        .Comment { .. } => true,
+        .Reply { .. } => true,
+        .DeleteComment { .. } => true,
+        .ResolveThread { .. } => true,
+        .Merge { .. } => true,
+        .Close { .. } => true,
+        .LeaveQueue { .. } => true,
+        .CreatePr { .. } => true,
+        .TaskFromIssue { .. } => true,
+        .TaskFromPr { .. } => true,
+        .RunLens { .. } => true,
+        _ => false,
+    }
+}
+
+pub fn failure(message: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("success", ouid.flag(false))
+    o.push("error", ouid.text(message))
+    o.finish()
+}
+
+pub fn succeeded() -> std.json.Value {
+    ouid.object1("success", ouid.flag(true))
+}
+
+priv fn rest_post(tag: str, path: str, body: std.json.Value) -> Cmd {
+    Cmd { argv: ["gh", "api", path.clone(), "--method", "POST", "--input", "-"], stdin: body.encode(), tag: tag.clone() }
+}
+
+priv fn rest_delete(tag: str, path: str) -> Cmd {
+    Cmd { argv: ["gh", "api", path.clone(), "--method", "DELETE"], stdin: "", tag: tag.clone() }
+}
+
+priv fn graphql_cmd(tag: str, document: str, vars: Vec<(str, str)>) -> Cmd {
+    Cmd { argv: graphql_argv(document, vars), stdin: "", tag: tag.clone() }
+}
+
+priv fn git_cmd(tag: str, args: Vec<str>) -> Cmd {
+    let argv: Vec<str> = ["git"]
+    for a in args { argv.push(a.clone()) }
+    Cmd { argv, stdin: "", tag: tag.clone(), env: ["GIT_TERMINAL_PROMPT=0"] }
+}
+
+priv fn text_body(text: str) -> std.json.Value {
+    ouid.object1("body", ouid.text(text))
+}
+
+priv fn repo_vars(i: Identity) -> Vec<(str, str)> {
+    [("-f", "owner=${i.owner}"), ("-f", "repo=${i.repo}")]
+}
+
+priv fn detail_vars(i: Identity, number: i64) -> Vec<(str, str)> {
+    let vars = repo_vars(i)
+    vars.push(("-F", "number=$number"))
+    vars
+}
+
+/// Builds the job's queue once GitHub is known to be reachable, and runs its first child.
+pub fn write_start(mut st: ouid.State, id: u64, move job: Job, merge_queue: bool) needs { ouid.Os } {
+    let .Some(identity) = job.identity.clone() else { return finish(mut st, move job, .Failed { kind: "unknown", message: "GitHub is not available for this project" }) }
+    let slug = identity.slug()
+    match job.op.clone() {
+        .SubmitReview { pr, event, body } => {
+            let drafts = ouid.db.review_drafts.for_pr(st.db, job.project, pr) ?? []
+            let replies: Vec<Cmd> = []
+            let comments: Vec<std.json.Value> = []
+            let threaded: Vec<str> = []
+            for d in drafts {
+                if d.reply_to_comment_id is .Some(to) {
+                    let reply = rest_post("reply", "repos/$slug/pulls/$pr/comments/$to/replies", text_body(d.body))
+                    reply.drafts = [d.id.clone()]
+                    replies.push(reply)
+                    continue
+                }
+                let c = std.json.object()
+                c.push("path", ouid.text(d.path))
+                c.push("line", ouid.int(d.line))
+                c.push("side", ouid.text(d.side))
+                if d.start_line is .Some(start) && start != d.line {
+                    c.push("start_line", ouid.int(start))
+                    c.push("start_side", ouid.text(d.side))
+                }
+                c.push("body", ouid.text(d.body))
+                comments.push(c.finish())
+                threaded.push(d.id.clone())
+            }
+            if review_problem(event, body, comments.len() + replies.len()) is .Some(problem) {
+                return write_finished(mut st, move job, failure(problem))
+            }
+            let payload = std.json.object()
+            payload.push("event", ouid.text(event))
+            if body.trim().len() > 0 { payload.push("body", ouid.text(body)) }
+            if comments.len() > 0 { payload.push("comments", ouid.list(move comments)) }
+            let review = rest_post("review", "repos/$slug/pulls/$pr/reviews", payload.finish())
+            review.drafts = threaded
+            job.queue = replies
+            job.queue.push(review)
+        },
+        .Comment { pr, body } => job.queue.push(rest_post("comment", "repos/$slug/issues/$pr/comments", text_body(body))),
+        .Reply { pr, comment, body } => job.queue.push(rest_post("reply", "repos/$slug/pulls/$pr/comments/$comment/replies", text_body(body))),
+        .DeleteComment { kind, comment } => {
+            let path = if kind == "review" { "pulls/comments" } else { "issues/comments" }
+            job.queue.push(rest_delete("delete", "repos/$slug/$path/$comment"))
+        },
+        .ResolveThread { thread, resolved } => {
+            let document = if resolved { RESOLVE_THREAD_MUTATION } else { UNRESOLVE_THREAD_MUTATION }
+            job.queue.push(graphql_cmd("resolve", document, [("-f", "threadId=$thread")]))
+        },
+        .Merge { pr, via, method, delete_branch, bypass } => {
+            let argv: Vec<str> = ["gh", "pr", "merge", "$pr", "--repo", slug.clone()]
+            if via != "queue" {
+                argv.push("--$method")
+                if delete_branch { argv.push("--delete-branch") }
+                if bypass { argv.push("--admin") }
+            }
+            job.queue.push(Cmd { argv, stdin: "", tag: "merge" })
+        },
+        .Close { pr, .. } => job.queue.push(Cmd { argv: ["gh", "pr", "close", "$pr", "--repo", slug.clone()], stdin: "", tag: "close" }),
+        .LeaveQueue { pr } => job.queue.push(graphql_cmd("queue-place", MERGE_QUEUE_PLACE_QUERY, detail_vars(identity, pr))),
+        .CreatePr { branch, .. } => job.queue.push(git_cmd("push", ["push", "--set-upstream", "origin", branch.clone()])),
+        .TaskFromIssue { issue } => job.queue.push(graphql_cmd("issue-detail", ISSUE_DETAIL_QUERY, detail_vars(identity, issue))),
+        .TaskFromPr { pr } => job.queue.push(graphql_cmd("pr-detail", pull_request_detail_query(merge_queue), detail_vars(identity, pr))),
+        .RunLens { pr, .. } => job.queue.push(graphql_cmd("pr-detail", pull_request_detail_query(merge_queue), detail_vars(identity, pr))),
+        _ => {},
+    }
+    next_cmd(mut st, id, move job)
+}
+
+/// `reviewSubmitProblem` in `src/github/reviewRules.ts`, for a submit that anchors as it writes.
+pub fn review_problem(event: str, body: str, inline: u64) -> Option<str> {
+    if event == "COMMENT" && inline == 0 && body.trim().len() == 0 {
+        return .Some("Nothing to submit — add a comment or a review body first.")
+    }
+    if event == "REQUEST_CHANGES" && body.trim().len() == 0 {
+        return .Some("GitHub needs a summary to request changes. Write one, or comment instead.")
+    }
+    .None
+}
+
+pub fn next_cmd(mut st: ouid.State, id: u64, move job: Job) needs { ouid.Os } {
+    if job.queue.len() == 0 {
+        let value = if job.result.is_null() { succeeded() } else { job.result.clone() }
+        return write_finished(mut st, move job, value)
+    }
+    let cmd = std.Vec.remove(mut job.queue, 0) ?? Cmd.none()
+    spawn_cmd(mut st, id, move job, .Write, move cmd)
+}
+
+priv fn first_lines(text: str, n: u64) -> str {
+    let kept: Vec<str> = []
+    for line in text.trim().split("\n") {
+        if kept.len() == n { break }
+        kept.push(line.clone())
+    }
+    std.text.join(kept, " ").trim().clone()
+}
+
+priv fn pr_of(op: Op) -> i64 {
+    match op {
+        .Close { pr, .. } => pr,
+        .LeaveQueue { pr } => pr,
+        .TaskFromPr { pr } => pr,
+        .RunLens { pr, .. } => pr,
+        .Merge { pr, .. } => pr,
+        _ => 0,
+    }
+}
+
+pub fn write_exit(mut st: ouid.State, id: u64, move job: Job, code: i32, out: str, err: str) needs { ouid.Os } {
+    let tag = job.current.tag.clone()
+    if tag == "lens-agent" { return lens_answered(mut st, id, move job, code, out, err) }
+    if code != 0 { return write_failed(mut st, id, move job, tag, code, out, err) }
+    let data = std.json.Value.Null
+    let argv = job.current.argv.clone()
+    if argv.len() > 2 && argv[1] == "api" && argv[2] == "graphql" {
+        match graphql_data(out) {
+            .Ok(d) => { data = d },
+            .Err(why) => return finish(mut st, move job, why),
+        }
+    }
+    for d in job.current.drafts {
+        let _ = ouid.db.review_drafts.delete(st.db, d) ?? ()
+    }
+    landed(mut st, id, move job, tag, out, data)
+}
+
+priv fn write_failed(mut st: ouid.State, id: u64, move job: Job, tag: str, code: i32, out: str, err: str) needs { ouid.Os } {
+    let said = if err.trim().len() > 0 { err.clone() } else { out.clone() }
+    let pr = pr_of(job.op)
+    if tag == "push" {
+        let lower = std.text.ascii_lower_str(said)
+        let message = if lower.contains("non-fast-forward") || lower.contains("rejected") {
+            "Remote has commits this branch does not. Pull or force-push."
+        } else if said.contains("Permission denied") || said.contains("could not read Username") || said.contains("Authentication failed") {
+            "Push was rejected: no write access to the remote."
+        } else {
+            let first = first_lines(said, 3)
+            if first.len() > 0 { first } else { "Push failed" }
+        }
+        return write_finished(mut st, move job, failure(message))
+    }
+    if tag == "fetch-head" {
+        return refs_failed(mut st, id, move job, "Could not fetch pull request #$pr: ${first_lines(said, 3)}")
+    }
+    if tag == "fetch-base" {
+        let base = ouid.field_str(job.detail, "baseRefOid") ?? ""
+        let short = if base.len() > 7 { base[0..7].clone() } else { base }
+        return refs_failed(mut st, id, move job, "Could not fetch the base commit $short: ${first_lines(said, 3)}".trim().clone())
+    }
+    if tag == "deepen" || tag == "cleanup" {
+        job.fetched.push(tag.clone())
+        return refs_next(mut st, id, move job)
+    }
+    if tag == "lens-files" {
+        return lens_files_from_git(mut st, id, move job)
+    }
+    let message = match classify_gh_error(said, code) {
+        .Failed { message, .. } => message,
+        _ => "gh command failed",
+    }
+    if tag == "close-comment" {
+        return write_finished(mut st, move job, failure("Closed #$pr, but the comment did not post: $message"))
+    }
+    write_finished(mut st, move job, failure(message))
+}
+
+priv fn landed(mut st: ouid.State, id: u64, move job: Job, tag: str, out: str, data: std.json.Value) needs { ouid.Os } {
+    let slug = job.identity.clone().map { move i => i.slug() } ?? ""
+    if tag == "review" {
+        let answer = std.json.Value.parse(out.trim()) ?? std.json.Value.Null
+        let o = std.json.object()
+        o.push("success", ouid.flag(true))
+        o.push("url", at(answer, "html_url"))
+        job.result = o.finish()
+    } else if tag == "merge" {
+        if job.op is .Merge { pr, via, .. } && via == "direct" { prune_pr_refs(job.project, pr) }
+    } else if tag == "close" {
+        if job.op is .Close { pr, comment } {
+            prune_pr_refs(job.project, pr)
+            if comment.trim().len() > 0 {
+                job.queue.push(rest_post("close-comment", "repos/$slug/issues/$pr/comments", text_body(comment)))
+            }
+        }
+    } else if tag == "queue-place" {
+        let pr = pr_of(job.op)
+        let found = dig(data, ["repository", "pullRequest"])
+        if found.is_null() { return write_finished(mut st, move job, failure("Pull request #$pr not found")) }
+        let node = ouid.field_str(found, "id") ?? ""
+        if ouid.field_bool(found, "isInMergeQueue") == .Some(true) {
+            job.queue.push(graphql_cmd("dequeue", DEQUEUE_PULL_REQUEST_MUTATION, [("-f", "id=$node")]))
+        } else if !at(found, "autoMergeRequest").is_null() {
+            job.queue.push(graphql_cmd("dequeue", DISABLE_AUTO_MERGE_MUTATION, [("-f", "id=$node")]))
+        }
+    } else if tag == "push" {
+        if job.op is .CreatePr { branch, title, body, base, draft, .. } {
+            let argv: Vec<str> = ["gh", "pr", "create", "--repo", slug.clone(), "--head", branch.clone(), "--title", title.clone(), "--body", body.clone()]
+            if base is .Some(b) && b.len() > 0 {
+                argv.push("--base")
+                argv.push(b.clone())
+            }
+            if draft { argv.push("--draft") }
+            job.queue.push(Cmd { argv, stdin: "", tag: "create" })
+        }
+    } else if tag == "create" {
+        return pull_request_opened(mut st, id, move job, out)
+    } else if tag == "issue-detail" {
+        return task_from_issue(mut st, move job, data)
+    } else if tag == "pr-detail" {
+        let pr = pr_of(job.op)
+        let found = dig(data, ["repository", "pullRequest"])
+        if found.is_null() { return write_finished(mut st, move job, failure("Pull request #$pr not found")) }
+        job.detail = found
+        if job.op is .TaskFromPr { .. } {
+            for t in ouid.db.tasks.all_for_project(st.db, job.project) ?? [] {
+                if t.github_pr_number == .Some(pr) {
+                    return write_finished(mut st, move job, failure("Task #${t.task_number} is already linked to pull request #$pr"))
+                }
+            }
+            return refs_next(mut st, id, move job)
+        }
+        job.queue.push(Cmd { argv: ["gh", "api", "repos/$slug/pulls/$pr/files?per_page=100", "--paginate", "--slurp"], stdin: "", tag: "lens-files" })
+    } else if tag == "lens-files" {
+        return lens_files_listed(mut st, id, move job, out)
+    } else if tag == "fetch-head" || tag == "fetch-base" || tag == "deepen" || tag == "cleanup" {
+        job.fetched.push(tag.clone())
+        return refs_next(mut st, id, move job)
+    }
+    next_cmd(mut st, id, move job)
+}
+
+priv fn pull_request_opened(mut st: ouid.State, id: u64, move job: Job, out: str) needs { ouid.Os } {
+    let url: str = ""
+    for line in out.trim().split("\n") {
+        if line.trim().len() > 0 { url = line.trim().clone() }
+    }
+    let number = number_after_pull(url)
+    let o = std.json.object()
+    o.push("success", ouid.flag(true))
+    o.push("url", ouid.text(url))
+    if number is .Some(n) {
+        if job.op is .CreatePr { task, .. } {
+            let _ = ouid.db.tasks.update_github_pr_number(st.db, job.project, task, n) ?? ()
+        }
+        o.push("prNumber", ouid.int(n))
+    }
+    job.result = o.finish()
+    next_cmd(mut st, id, move job)
+}
+
+/// The number in a URL ending `/pull/<n>`.
+priv fn number_after_pull(url: str) -> Option<i64> {
+    let t: str = url.trim().clone()
+    let at = t.rfind("/pull/") ?? std.u64.MAX
+    if at == std.u64.MAX { return .None }
+    let digits: str = t[at + 6..].clone()
+    if digits.len() == 0 { return .None }
+    for i in 0..digits.len() {
+        if digits.byte(i) < '0' || digits.byte(i) > '9' { return .None }
+    }
+    parse_int_prefix(digits)
+}
+
+priv fn task_from_issue(mut st: ouid.State, move job: Job, data: std.json.Value) needs { ouid.Os } {
+    let .TaskFromIssue { issue } = job.op.clone() else { return }
+    let found = dig(data, ["repository", "issue"])
+    if found.is_null() { return write_finished(mut st, move job, failure("Issue #$issue not found")) }
+    for t in ouid.db.tasks.all_for_project(st.db, job.project) ?? [] {
+        if t.github_issue_number == .Some(issue) {
+            return write_finished(mut st, move job, failure("Issue #$issue is already linked to task #${t.task_number}"))
+        }
+    }
+    let body: str = (ouid.field_str(found, "body") ?? "").trim().clone()
+    let url = ouid.field_str(found, "url") ?? ""
+    let prompt = if body.len() > 0 { "$body\n\n$url" } else { url }
+    let value = created_task(st, job.project, ouid.field_str(found, "title") ?? "", ouid.db.tasks.NewTask {
+        status: "todo"
+        prompt: .Some(prompt)
+        github_issue_number: .Some(issue)
+    }, .None)
+    write_finished(mut st, move job, value)
+}
+
+priv fn created_task(st: ouid.State, project: str, name: str, task: ouid.db.tasks.NewTask, extra: Option<std.json.Value>) -> std.json.Value needs { ouid.Os } {
+    let made = try {
+        let number = ouid.db.tasks.next_task_number(st.db, project)?
+        let _ = ouid.db.tasks.create(st.db, project, number, name, task)?
+        Result<i64, str>.Ok(number)
+    } catch {
+        ouid.db.DbError { message, .. } => Result<i64, str>.Err(message),
+    }
+    match made {
+        .Err(message) => failure(message),
+        .Ok(number) => {
+            let o = std.json.object()
+            o.push("success", ouid.flag(true))
+            o.push("taskNumber", ouid.int(number))
+            if extra is .Some(more) && more is .Object { keys, values } {
+                for i in 0..keys.len() { o.push(keys[i], values[i]) }
+            }
+            o.finish()
+        },
+    }
+}
+
+// ── A pull request's commits, local ────────────────────────────────
+
+priv fn git_ok(project: str, args: Vec<str>) -> Option<str> needs { ouid.Os } {
+    let argv: Vec<str> = ["git"]
+    for a in args { argv.push(a.clone()) }
+    let r = ouid.run(argv, project, .None, "") catch { std.sys.IoError { .. } => ouid.RunResult { code: -1, stdout: "", stderr: "" } }
+    if r.code == 0 { .Some(r.stdout.trim().clone()) } else { .None }
+}
+
+pub fn resolve_commit(project: str, rev: str) -> Option<str> needs { ouid.Os } {
+    let found = git_ok(project, ["rev-parse", "--verify", "$rev^{commit}"])
+    if found is .Some(s) && s.len() > 0 { found } else { .None }
+}
+
+/// `ensurePrRefs` in `src/github/prDiff.ts`: fetches whichever of the pull request's two commits
+/// is missing, pins both under `refs/ouijit/pr/<n>/`, and makes sure `base...head` has a merge
+/// base to diff from. Each fetch is a child; the checks between them are local.
+pub fn refs_next(mut st: ouid.State, id: u64, move job: Job) needs { ouid.Os } {
+    let pr = pr_of(job.op)
+    let base = ouid.field_str(job.detail, "baseRefOid") ?? ""
+    let head = ouid.field_str(job.detail, "headRefOid") ?? ""
+    if !job.fetched.contains("cleanup") {
+        job.fetched.push("cleanup")
+        let _ = git_ok(job.project, ["update-ref", "-d", "refs/ouijit/pr/$pr"])
+    }
+    if resolve_commit(job.project, head).is_none() {
+        if job.fetched.contains("fetch-head") {
+            return refs_failed(mut st, id, move job, "Pull request #$pr has moved since it was read — refresh it and try again.")
+        }
+        return spawn_cmd(mut st, id, move job, .Write, git_cmd("fetch-head", ["fetch", "--no-tags", "--force", "origin", "+refs/pull/$pr/head:refs/ouijit/pr/$pr/head"]))
+    }
+    if resolve_commit(job.project, base).is_none() && !job.fetched.contains("fetch-base") {
+        return spawn_cmd(mut st, id, move job, .Write, git_cmd("fetch-base", ["fetch", "--no-tags", "--force", "origin", base.clone()]))
+    }
+    let _ = git_ok(job.project, ["update-ref", "refs/ouijit/pr/$pr/head", head.clone()])
+    let _ = git_ok(job.project, ["update-ref", "refs/ouijit/pr/$pr/base", base.clone()])
+    if git_ok(job.project, ["merge-base", base.clone(), head.clone()]).is_none() {
+        if !job.fetched.contains("deepen") && git_ok(job.project, ["rev-parse", "--is-shallow-repository"]) == .Some("true") {
+            return spawn_cmd(mut st, id, move job, .Write, git_cmd("deepen", ["fetch", "--deepen=250", "origin"]))
+        }
+        return refs_failed(mut st, id, move job, "This clone does not contain enough history to diff the pull request. Run `git fetch --unshallow` in the project and try again.")
+    }
+    refs_ready(mut st, id, move job)
+}
+
+/// A lens reads on without the diffs, as each file's would be unavailable; a task cannot.
+priv fn refs_failed(mut st: ouid.State, id: u64, move job: Job, message: str) needs { ouid.Os } {
+    if job.op is .RunLens { .. } {
+        job.fetched.push("no-diffs")
+        return lens_compose(mut st, id, move job)
+    }
+    write_finished(mut st, move job, failure(message))
+}
+
+priv fn refs_ready(mut st: ouid.State, id: u64, move job: Job) needs { ouid.Os } {
+    if job.op is .RunLens { .. } { return lens_compose(mut st, id, move job) }
+    let .TaskFromPr { pr } = job.op.clone() else { return }
+    let d = job.detail.clone()
+    let head = ouid.field_str(d, "headRefOid") ?? ""
+    let head_ref = ouid.field_str(d, "headRefName") ?? ""
+    let existing = resolve_commit(job.project, "refs/heads/$head_ref")
+    let branch: str = if existing == .Some(head.clone()) || existing.is_none() { head_ref.clone() } else { "pr-$pr/$head_ref" }
+    if resolve_commit(job.project, "refs/heads/$branch") != .Some(head.clone()) {
+        let r = ouid.run(["git", "branch", branch.clone(), head.clone()], job.project, .None, "") catch { std.sys.IoError { .. } => ouid.RunResult { code: -1, stdout: "", stderr: "git could not start" } }
+        if r.code != 0 {
+            let first: str = r.stderr.trim().split("\n")[0].clone()
+            return write_finished(mut st, move job, failure("Could not create a branch for #$pr: $first"))
+        }
+    }
+    let body: str = (ouid.field_str(d, "body") ?? "").trim().clone()
+    let url = ouid.field_str(d, "url") ?? ""
+    let base_ref = ouid.field_str(d, "baseRefName") ?? ""
+    let extra = std.json.object()
+    extra.push("mergeTarget", ouid.text(base_ref))
+    extra.push("headRef", ouid.text(branch))
+    let value = created_task(st, job.project, "PR #$pr: ${ouid.field_str(d, "title") ?? ""}", ouid.db.tasks.NewTask {
+        status: "todo"
+        prompt: .Some(if body.len() > 0 { "$body\n\n$url" } else { url })
+        merge_target: .Some(base_ref.clone())
+        github_pr_number: .Some(pr)
+    }, .Some(extra.finish()))
+    write_finished(mut st, move job, value)
+}
+
+// ── Opening a pull request from a task ───────────────────────────
+
+priv fn is_word_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+/// Whether `word` stands on its own in `text`, ignoring case, as `\bword\b` matches it.
+priv fn has_word(text: str, word: str) -> bool {
+    let t = std.text.ascii_lower_str(text)
+    let w = std.text.ascii_lower_str(word)
+    if w.len() == 0 { return false }
+    let from: u64 = 0
+    while from + w.len() <= t.len() {
+        let at = t[from..].find(w) ?? std.u64.MAX
+        if at == std.u64.MAX { return false }
+        let start = from + at
+        let end = start + w.len()
+        let before_ok = start == 0 || !is_word_byte(t.byte(start - 1)) || !is_word_byte(w.byte(0))
+        let after_ok = end == t.len() || !is_word_byte(t.byte(end)) || !is_word_byte(w.byte(w.len() - 1))
+        if before_ok && after_ok { return true }
+        from = start + 1
+    }
+    false
+}
+
+/// Whether `text` already closes issue `n`: `closes`, `fixes` or `resolves`, whitespace, `#n`.
+priv fn closes_issue(text: str, n: i64) -> bool {
+    let t = std.text.ascii_lower_str(text)
+    for keyword in ["closes", "fixes", "resolves"] {
+        let from: u64 = 0
+        while from < t.len() {
+            let at = t[from..].find(keyword) ?? std.u64.MAX
+            if at == std.u64.MAX { break }
+            let start = from + at
+            from = start + 1
+            if start > 0 && is_word_byte(t.byte(start - 1)) { continue }
+            let i = start + keyword.len()
+            let spaced = i
+            while i < t.len() && (t.byte(i) == ' ' || t.byte(i) == '\t' || t.byte(i) == '\n' || t.byte(i) == '\r') { i += 1 }
+            if i == spaced || i >= t.len() || t.byte(i) != '#' { continue }
+            let digits = "$n"
+            if !t[i + 1..].starts_with(digits) { continue }
+            let end = i + 1 + digits.len()
+            if end == t.len() || !is_word_byte(t.byte(end)) { return true }
+        }
+    }
+    false
+}
+
+priv fn append_line(body: str, line: str) -> str {
+    let trimmed: str = body.trim().clone()
+    if trimmed.len() > 0 { "$trimmed\n\n$line" } else { line.clone() }
+}
+
+/// `buildPrBody`: the closing keyword a linked issue needs, and the Linear identifier Linear's
+/// own GitHub integration reads, each left out where the body already has it.
+pub fn build_pr_body(body: str, issue: Option<i64>, linear: Option<str>) -> str {
+    let out: str = body.clone()
+    if issue is .Some(n) && !closes_issue(out, n) { out = append_line(out, "Fixes #$n") }
+    if linear is .Some(l) && l.len() > 0 && !has_word(out, l) { out = append_line(out, l) }
+    out
+}
+
+/// The task's half of `createPullRequestForTask`, read before GitHub is asked anything.
+pub fn create_pr_op(db: ouid.db.Db, project: str, task: i64, options: std.json.Value) -> Result<Op, str> needs { ouid.db.Sqlite } {
+    let found = ouid.db.tasks.by_number(db, project, task) ?? .None
+    let .Some(t) = found else { return .Err("Task not found") }
+    let .Some(branch) = t.branch.clone() else { return .Err("Task has no branch to open a pull request from") }
+    if branch.len() == 0 { return .Err("Task has no branch to open a pull request from") }
+    let given_title = ouid.field_str(options, "title") ?? ""
+    let body = build_pr_body(ouid.field_str(options, "body") ?? (t.prompt.clone() ?? ""), t.github_issue_number, t.linear_issue_identifier.clone())
+    let base: Option<str> = match ouid.field_str(options, "base") {
+        .Some(b) => Option<str>.Some(b),
+        .None => t.merge_target.clone(),
+    }
+    .Ok(.CreatePr {
+        task
+        branch
+        title: if given_title.len() > 0 { given_title } else { t.name.clone() }
+        body
+        base
+        draft: ouid.field_bool(options, "draft") == .Some(true)
+    })
+}
+
+/// Every write answers here: a lens run clears its mark and room, and says it is over.
+pub fn write_finished(mut st: ouid.State, move job: Job, move value: std.json.Value) needs { ouid.Os } {
+    if job.op is .RunLens { pr, .. } {
+        lens_run_over(mut st, job.project, pr, job.room)
+    }
+    deliver(mut st, job.target, .Ok(move value))
+}

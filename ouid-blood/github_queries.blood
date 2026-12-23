@@ -30,3 +30,13 @@ pub const ISSUE_DETAIL_QUERY: str = "\nquery($$owner: String!, $$repo: String!, 
 pub const ISSUE_LIST_QUERY: str = "\nquery(\n  $$owner: String!\n  $$repo: String!\n  $$first: Int!\n  $$assigned: String!\n  $$withOpen: Boolean!\n  $$openAfter: String\n  $$withAssigned: Boolean!\n  $$assignedAfter: String\n) {\n  repository(owner: $$owner, name: $$repo) {\n    issues(first: $$first, after: $$openAfter, states: [OPEN], orderBy: { field: UPDATED_AT, direction: DESC })\n      @include(if: $$withOpen) {\n      nodes { \n  number\n  title\n  state\n  stateReason\n  url\n  createdAt\n  updatedAt\n  author { login avatarUrl }\n }\n      pageInfo { hasNextPage endCursor }\n    }\n  }\n  assigned: search(query: $$assigned, type: ISSUE, first: $$first, after: $$assignedAfter) @include(if: $$withAssigned) {\n    nodes { ... on Issue { \n  number\n  title\n  state\n  stateReason\n  url\n  createdAt\n  updatedAt\n  author { login avatarUrl }\n } }\n    pageInfo { hasNextPage endCursor }\n  }\n}"
 
 pub const MERGE_QUEUE_SCHEMA_QUERY: str = "\nquery {\n  pullRequest: __type(name: \"PullRequest\") { fields { name } }\n  timelineItem: __type(name: \"PullRequestTimelineItemsItemType\") { enumValues { name } }\n}"
+
+pub const RESOLVE_THREAD_MUTATION: str = "\nmutation($$threadId: ID!) {\n  resolveReviewThread(input: { threadId: $$threadId }) {\n    thread { id isResolved }\n  }\n}"
+
+pub const UNRESOLVE_THREAD_MUTATION: str = "\nmutation($$threadId: ID!) {\n  unresolveReviewThread(input: { threadId: $$threadId }) {\n    thread { id isResolved }\n  }\n}"
+
+pub const MERGE_QUEUE_PLACE_QUERY: str = "\nquery($$owner: String!, $$repo: String!, $$number: Int!) {\n  repository(owner: $$owner, name: $$repo) {\n    pullRequest(number: $$number) { id isInMergeQueue autoMergeRequest { enabledAt } }\n  }\n}"
+
+pub const DEQUEUE_PULL_REQUEST_MUTATION: str = "\nmutation($$id: ID!) {\n  dequeuePullRequest(input: { id: $$id }) { clientMutationId }\n}"
+
+pub const DISABLE_AUTO_MERGE_MUTATION: str = "\nmutation($$id: ID!) {\n  disablePullRequestAutoMerge(input: { pullRequestId: $$id }) { clientMutationId }\n}"

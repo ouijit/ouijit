@@ -1,0 +1,426 @@
+namespace ouid.github
+
+// A project's lenses and a pull request's lens written by an agent: `src/lens/config.ts`,
+// `writeLens.ts`, `runLens.ts` and `lensPrompt.ts`.
+
+priv const LENS_TIMEOUT_MS: u64 = 300000
+priv const LENS_PROMPT_BUDGET: u64 = 120000
+priv const MAX_HUNK_CHARS: u64 = 6000
+priv const MAX_BODY_CHARS: u64 = 4000
+
+priv const LENS_SCHEMA: str = "{\"type\":\"object\",\"properties\":{\"groups\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\",\"description\":\"Names this part of the change — a noun phrase, not a sentence. Under about 35 characters.\"},\"summary\":{\"type\":[\"string\",\"null\"],\"description\":\"One line on why these belong together\"},\"slices\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"A path from the file list, exactly as given\"},\"ranges\":{\"type\":[\"array\",\"null\"],\"description\":\"New-file line ranges, or null to claim the whole file\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},\"minItems\":2,\"maxItems\":2}}},\"required\":[\"path\",\"ranges\"],\"additionalProperties\":false}}},\"required\":[\"title\",\"summary\",\"slices\"],\"additionalProperties\":false}}},\"required\":[\"groups\"],\"additionalProperties\":false}"
+
+priv const SUBMIT_EXTENSION: str = "import { readFileSync, writeFileSync } from 'node:fs';\n\nexport default function (pi) {\n  pi.registerTool({\n    name: 'submit',\n    label: 'Submit',\n    description: 'Submit the grouping. Call exactly once.',\n    parameters: JSON.parse(readFileSync(process.env.OUIJIT_LENS_SCHEMA, 'utf8')),\n    async execute(_id, params) {\n      writeFileSync(process.env.OUIJIT_LENS_ANSWER, JSON.stringify(params));\n      return { content: [{ type: 'text', text: 'Submitted.' }], details: undefined, terminate: true };\n    },\n  });\n}\n"
+
+priv const GROUPING_GUIDE: str = "# What makes a good grouping\n\nYou are grouping this for someone who reviews all day and cannot give every\nfile the same attention.\n\n- Lead with the part the rest follows from — the decision, the contract, the\n  schema. If they read one part, that is the one.\n- One idea per part. A part a reviewer has to hold two things in mind for is\n  two parts.\n- Mechanical work goes last: renames, generated files, formatting, churn that\n  follows from a decision made elsewhere.\n- Three to six parts for an ordinary change. Fewer says nothing; more is a file\n  list with headings on it. Go past six only when the change really is that big.\n- A title names the part, it does not describe it — \"The link mark\", not \"Link\n  mark renders target/rel\". What it does is the summary's job. It is shown in a\n  narrow column, so keep it under about 35 characters."
+
+priv const OUTPUT_CONTRACT: str = "# The grouping\n\n- \"ranges\" are new-file line numbers, matching the line spans listed above.\n- A range that touches a hunk claims the whole hunk, so approximate ranges are fine.\n- Use null for \"ranges\" to claim an entire file, and null for \"summary\" to leave it unsaid.\n- Every group needs a title and at least one slice.\n- Only use paths from the list above. Invented paths are dropped.\n- A file that belongs with nothing is better left out than gathered into a group\n  of odds and ends. Whatever no group claims is shown at the end under its own\n  heading."
+
+// ── The project's lenses ────────────────────────────────────────
+
+priv fn lens_value(l: Lens) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", ouid.text(l.id))
+    o.push("name", ouid.text(l.name))
+    o.push("instruction", ouid.text(l.instruction))
+    o.finish()
+}
+
+priv fn looks_like_uuid(s: str) -> bool {
+    if s.len() != 36 { return false }
+    for i in 0..36 {
+        let c = std.text.ascii_lower(s.byte(i))
+        let dash = i == 8 || i == 13 || i == 18 || i == 23
+        if dash != (c == '-') { return false }
+        if !dash && !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) { return false }
+    }
+    true
+}
+
+/// A lens stored without an id gets one, written back so the id keys something.
+pub fn list_lenses(db: ouid.db.Db, project: str) -> Vec<Lens> needs { ouid.Os } fails { ouid.db.DbError } {
+    let parsed = std.json.Value.parse(ouid.db.settings.get(db, "lens:list:$project")? ?? "") ?? std.json.Value.Null
+    let lenses: Vec<Lens> = []
+    let minted = false
+    for i in 0..parsed.len() {
+        let entry = ouid.arg(parsed, i)
+        let .Some(name) = ouid.field_str(entry, "name") else { continue }
+        let .Some(instruction) = ouid.field_str(entry, "instruction") else { continue }
+        let given = ouid.field_str(entry, "id") ?? ""
+        let id = if looks_like_uuid(given) { given } else {
+            minted = true
+            new_uuid()
+        }
+        lenses.push(Lens { id, name, instruction })
+    }
+    if minted { write_lenses(db, project, lenses)? }
+    lenses
+}
+
+priv fn write_lenses(db: ouid.db.Db, project: str, lenses: Vec<Lens>) needs { ouid.db.Sqlite } fails { ouid.db.DbError } {
+    let out: Vec<std.json.Value> = []
+    for l in lenses { out.push(lens_value(l)) }
+    ouid.db.settings.set(db, "lens:list:$project", ouid.list(move out).encode())?
+}
+
+/// `lens:list`, `lens:save`, `lens:delete`, `lens:agent` and `lens:set-agent`.
+pub fn lens_call(mut st: ouid.State, channel: str, project: str, args: std.json.Value) -> std.json.Value needs { ouid.Os } fails { ouid.db.DbError } {
+    if channel == "lens:list" {
+        let out: Vec<std.json.Value> = []
+        for l in list_lenses(st.db, project)? { out.push(lens_value(l)) }
+        return ouid.list(move out)
+    }
+    if channel == "lens:save" {
+        let input = ouid.arg(args, 1)
+        let lenses = list_lenses(st.db, project)?
+        let given = ouid.field_str(input, "id") ?? ""
+        let at: Option<u64> = .None
+        for i in 0..lenses.len() {
+            if given.len() > 0 && lenses[i].id == given { at = .Some(i) }
+        }
+        let lens = Lens {
+            id: if at is .Some(i) { lenses[i].id.clone() } else { new_uuid() }
+            name: (ouid.field_str(input, "name") ?? "").trim().clone()
+            instruction: (ouid.field_str(input, "instruction") ?? "").trim().clone()
+        }
+        let value = lens_value(lens)
+        match at {
+            .Some(i) => {
+                let _ = std.Vec.replace(mut lenses, i, move lens) ?? Lens { id: "", name: "", instruction: "" }
+            },
+            .None => lenses.push(move lens),
+        }
+        write_lenses(st.db, project, lenses)?
+        st.push("lens:list-changed", [ouid.text(project)])
+        return value
+    }
+    if channel == "lens:delete" {
+        let id = ouid.arg_str(args, 1) ?? ""
+        let kept: Vec<Lens> = []
+        for l in move list_lenses(st.db, project)? {
+            if l.id != id { kept.push(move l) }
+        }
+        write_lenses(st.db, project, kept)?
+        st.push("lens:list-changed", [ouid.text(project)])
+        return succeeded()
+    }
+    if channel == "lens:agent" {
+        let chosen = ouid.db.settings.get(st.db, "lens:agent:$project")? ?? ""
+        return if chosen.len() > 0 { ouid.text(chosen) } else { std.json.Value.Null }
+    }
+    let chosen = ouid.arg_str(args, 1) ?? ""
+    ouid.db.settings.set(st.db, "lens:agent:$project", chosen)?
+    succeeded()
+}
+
+/// The agent the project chose, else the first of claude, codex and pi on the login shell's PATH.
+pub fn lens_agent(st: ouid.State, project: str) -> Option<str> needs { ouid.Os } {
+    let chosen = ouid.db.settings.get(st.db, "lens:agent:$project") ?? .None
+    if chosen is .Some(c) && (c == "claude" || c == "codex" || c == "pi") { return .Some(c) }
+    let dirs = ouid.hooks.user_path(st).split(":")
+    for agent in ["claude", "codex", "pi"] {
+        if ouid.hooks.find_on(dirs, agent).is_some() { return .Some(agent.clone()) }
+    }
+    .None
+}
+
+/// `resolveLensRun`: the lens by id, and who writes it.
+pub fn lens_run_op(st: ouid.State, project: str, pr: i64, lens_id: str) -> Result<Op, str> needs { ouid.Os } {
+    let lenses = list_lenses(st.db, project) ?? []
+    let found: Option<Lens> = .None
+    for l in lenses {
+        if l.id == lens_id { found = .Some(l.clone()) }
+    }
+    let .Some(lens) = found else { return .Err("That lens is no longer part of this project") }
+    let .Some(agent) = lens_agent(st, project) else {
+        return .Err("No supported agent is installed. A lens is written by Claude Code, Codex or pi.")
+    }
+    .Ok(.RunLens { pr, lens, agent })
+}
+
+// ── A run ───────────────────────────────────────────────────────
+
+/// The files `gh api --paginate --slurp` lists, one array per page, as `mapRestFile` reads them.
+pub fn lens_files_listed(mut st: ouid.State, id: u64, move job: Job, out: str) needs { ouid.Os } {
+    let pages = std.json.Value.parse(out.trim()) ?? std.json.Value.Null
+    let files: Vec<std.json.Value> = []
+    for p in 0..pages.len() {
+        let page = ouid.arg(pages, p)
+        for i in 0..page.len() {
+            let f = ouid.arg(page, i)
+            let status = ouid.field_str(f, "status") ?? ""
+            let o = std.json.object()
+            o.push("path", at(f, "filename"))
+            o.push("status", ouid.text(if status == "added" { "A" } else if status == "removed" { "D" } else if status == "renamed" || status == "copied" { "R" } else { "M" }))
+            if ouid.field_str(f, "previous_filename") is .Some(old) { o.push("oldPath", ouid.text(old)) }
+            o.push("additions", ouid.int(at(f, "additions").as_i64() ?? 0))
+            o.push("deletions", ouid.int(at(f, "deletions").as_i64() ?? 0))
+            files.push(o.finish())
+        }
+    }
+    job.result = ouid.list(move files)
+    lens_files_ready(mut st, id, move job)
+}
+
+/// The file list from git when GitHub's could not be read.
+pub fn lens_files_from_git(mut st: ouid.State, id: u64, move job: Job) needs { ouid.Os } {
+    let base = ouid.field_str(job.detail, "baseRefOid") ?? ""
+    let head = ouid.field_str(job.detail, "headRefOid") ?? ""
+    let files: Vec<std.json.Value> = []
+    let r = ouid.run(["git", "diff", "--numstat", "$base...$head"], job.project, .None, "") catch { std.sys.IoError { .. } => ouid.RunResult { code: -1, stdout: "", stderr: "" } }
+    if r.code == 0 {
+        for line in r.stdout.split("\n") {
+            let parts = line.split("\t")
+            if parts.len() < 3 { continue }
+            let o = std.json.object()
+            o.push("path", ouid.text(parts[2]))
+            o.push("status", ouid.text("M"))
+            o.push("additions", ouid.int(parse_int_prefix(parts[0]) ?? 0))
+            o.push("deletions", ouid.int(parse_int_prefix(parts[1]) ?? 0))
+            files.push(o.finish())
+        }
+    }
+    job.result = ouid.list(move files)
+    lens_files_ready(mut st, id, move job)
+}
+
+priv fn lens_files_ready(mut st: ouid.State, id: u64, move job: Job) needs { ouid.Os } {
+    if job.result.len() == 0 {
+        job.result = std.json.Value.Null
+        return write_finished(mut st, move job, failure("This pull request has no files to group"))
+    }
+    refs_next(mut st, id, move job)
+}
+
+priv fn file_diff(project: str, base: str, head: str, f: std.json.Value) -> std.json.Value needs { ouid.Os } {
+    let path = ouid.field_str(f, "path") ?? ""
+    let argv: Vec<str> = ["git", "diff", "$base...$head", "--", path.clone()]
+    if ouid.field_str(f, "oldPath") is .Some(old) && old != path { argv.push(old) }
+    let r = ouid.run(argv, project, .None, "") catch { std.sys.IoError { .. } => ouid.RunResult { code: -1, stdout: "", stderr: "" } }
+    if r.code != 0 { return std.json.Value.Null }
+    let binary = r.stdout.contains("GIT binary patch") || r.stdout.contains("\nBinary files ")
+    let o = std.json.object()
+    o.push("binary", ouid.flag(binary))
+    o.push("hunks", ouid.list(ouid.tasks.parse_diff(r.stdout)))
+    o.finish()
+}
+
+/// The prompt, the run mark and the agent's room, then the agent.
+pub fn lens_compose(mut st: ouid.State, id: u64, move job: Job) needs { ouid.Os } {
+    let .RunLens { pr, lens, agent } = job.op.clone() else { return }
+    let files = job.result.clone()
+    job.result = std.json.Value.Null
+    let base = ouid.field_str(job.detail, "baseRefOid") ?? ""
+    let head = ouid.field_str(job.detail, "headRefOid") ?? ""
+    let diffs: Vec<std.json.Value> = []
+    for i in 0..files.len() {
+        diffs.push(if job.fetched.contains("no-diffs") { std.json.Value.Null } else { file_diff(job.project, base, head, ouid.arg(files, i)) })
+    }
+    let title = ouid.field_str(job.detail, "title") ?? ""
+    let body = ouid.field_str(job.detail, "body") ?? ""
+    let (prompt, omitted) = build_lens_prompt(
+        "You are grouping the changes in a pull request so a reviewer can read them in a sensible order.",
+        "# Pull request #$pr: $title",
+        body,
+        files,
+        diffs,
+        lens.instruction,
+    )
+    let _ = ouid.db.diff_lenses.start_run(st.db, job.project, pr_subject_key(pr), lens.id) ?? ()
+    job.room = std.path.join(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp", "ouijit-lens-${new_uuid()}")
+    std.sys.Fs.make_dir_all(job.room) ?? ()
+    let answer = std.path.join(job.room, "lens.json")
+    let schema = std.path.join(job.room, "schema.json")
+    let argv: Vec<str> = []
+    let env: Vec<str> = ["OUIJIT_LENS=1"]
+    if agent == "claude" {
+        argv = ["claude", "-p", "--safe-mode", "--tools", "", "--output-format", "json", "--json-schema", LENS_SCHEMA]
+    } else if agent == "codex" {
+        std.sys.write_text(schema, LENS_SCHEMA) ?? ()
+        argv = ["codex", "exec", "-", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "-s", "read-only", "--output-schema", schema.clone(), "-o", answer.clone()]
+    } else {
+        let extension = std.path.join(job.room, "submit.ts")
+        std.sys.write_text(schema, LENS_SCHEMA) ?? ()
+        std.sys.write_text(extension, SUBMIT_EXTENSION) ?? ()
+        argv = [
+            "pi", "-p", "--mode", "json", "--no-session", "--offline", "--no-extensions", "--no-skills", "--no-prompt-templates",
+            "--no-context-files", "--no-themes", "--no-approve", "--tools", "submit", "--system-prompt", "Answer by calling submit once.",
+            "--extension", extension,
+        ]
+        env.push("OUIJIT_LENS_SCHEMA=$schema")
+        env.push("OUIJIT_LENS_ANSWER=$answer")
+    }
+    job.result = ouid.int(omitted)
+    let room = job.room.clone()
+    spawn_cmd(mut st, id, move job, .Write, Cmd { argv, stdin: prompt, tag: "lens-agent", cwd: room, env, timeout: LENS_TIMEOUT_MS })
+}
+
+priv fn tail(output: str) -> str {
+    let t: str = output.trim().clone()
+    if t.len() == 0 { return "(nothing at all)" }
+    if t.len() > 300 { "…${t[t.len() - 300..]}" } else { t }
+}
+
+priv fn agent_label(agent: str) -> str {
+    if agent == "claude" { "Claude Code" } else if agent == "codex" { "Codex" } else { "pi" }
+}
+
+/// What the agent answered: under `structured_output` in claude's envelope, or in the file
+/// codex and pi's extension write.
+pub fn lens_answered(mut st: ouid.State, id: u64, move job: Job, code: i32, out: str, err: str) needs { ouid.Os } {
+    let .RunLens { pr, lens, agent } = job.op.clone() else { return }
+    let omitted = job.result.as_i64() ?? 0
+    job.result = std.json.Value.Null
+    if code == 127 && out.trim().len() == 0 {
+        return write_finished(mut st, move job, failure("$agent is not on PATH. Pick another agent under Lenses."))
+    }
+    if code != 0 && out.trim().len() == 0 {
+        let said = if err.trim().len() > 0 { ": ${tail(err)}" } else { "" }
+        return write_finished(mut st, move job, failure("$agent exited $code$said"))
+    }
+    let answer: std.json.Value = std.json.Value.Null
+    if agent == "claude" {
+        let envelope = std.json.Value.parse(out.trim()) ?? std.json.Value.Null
+        if ouid.field_bool(envelope, "is_error") != .Some(true) { answer = at(envelope, "structured_output") }
+    } else {
+        let written = std.sys.Fs.read_text(std.path.join(job.room, "lens.json")) ?? ""
+        answer = std.json.Value.parse(written.trim()) ?? std.json.Value.Null
+    }
+    if answer.is_null() {
+        if agent == "pi" { return write_finished(mut st, move job, failure("${agent_label(agent)} finished without submitting a grouping.")) }
+        return write_finished(mut st, move job, failure("No grouping in the reply. It ended: ${tail(out)}"))
+    }
+    let groups = clean_lens_groups(answer)
+    if groups.len() == 0 { return write_finished(mut st, move job, failure("The reply had no usable groups in it.")) }
+    let pin = ouid.field_str(job.detail, "headRefOid") ?? ""
+    let stored = ouid.object1("groups", ouid.list(move groups)).encode()
+    let saved = try { ouid.db.diff_lenses.save(st.db, job.project, pr_subject_key(pr), pin, stored, .Some(lens.id), .Some(lens.name), omitted)?; true } catch { ouid.db.DbError { .. } => false }
+    write_finished(mut st, move job, if saved { succeeded() } else { failure("The lens could not be saved") })
+}
+
+/// However a run ended: the mark goes, the room goes, and every pane hears.
+pub fn lens_run_over(mut st: ouid.State, project: str, pr: i64, room: str) needs { ouid.Os } {
+    let _ = ouid.db.diff_lenses.end_run(st.db, project, pr_subject_key(pr)) ?? ()
+    if room.len() > 0 { std.sys.Fs.remove_tree(room) ?? () }
+    st.push("lens:changed", [lens_changed(project, pr)])
+}
+
+// ── The prompt ──────────────────────────────────────────────────
+
+priv fn hunk_span(hunk: std.json.Value) -> Option<(i64, i64)> {
+    let lines = at(hunk, "lines")
+    let low: Option<i64> = .None
+    let high: Option<i64> = .None
+    for i in 0..lines.len() {
+        let .Some(n) = at(ouid.arg(lines, i), "newLineNo").as_i64() else { continue }
+        if low is .Some(l) && l <= n {} else { low = .Some(n) }
+        if high is .Some(h) && h >= n {} else { high = .Some(n) }
+    }
+    match (low, high) {
+        (.Some(l), .Some(h)) => .Some((l, h)),
+        _ => .None,
+    }
+}
+
+priv fn hunk_context(header: str) -> str {
+    let first = header.find("@@") ?? std.u64.MAX
+    if first == std.u64.MAX { return "" }
+    let rest: str = header[first + 2..].clone()
+    let second = rest.find("@@") ?? std.u64.MAX
+    if second == std.u64.MAX { return "" }
+    rest[second + 2..].trim().clone()
+}
+
+priv fn hunk_body(hunk: std.json.Value) -> str {
+    let lines = at(hunk, "lines")
+    let out: Vec<str> = []
+    for i in 0..lines.len() {
+        let line = ouid.arg(lines, i)
+        let kind = ouid.field_str(line, "type") ?? ""
+        let mark = if kind == "addition" { "+" } else if kind == "deletion" { "-" } else { " " }
+        out.push("$mark${ouid.field_str(line, "content") ?? ""}")
+    }
+    let body = std.text.join(out, "\n")
+    if body.len() > MAX_HUNK_CHARS { "${utf8_prefix(body, MAX_HUNK_CHARS)}\n… hunk truncated" } else { body }
+}
+
+/// At most `n` bytes of `s`, cut back to the start of a character.
+priv fn utf8_prefix(s: str, n: u64) -> str {
+    let end = if n < s.len() { n } else { s.len() }
+    while end > 0 && end < s.len() && (s.byte(end) & 192) == 128 { end -= 1 }
+    s[0..end].clone()
+}
+
+priv fn span_text(span: Option<(i64, i64)>, prefix: str, none: str) -> str {
+    match span {
+        .Some((a, b)) => "$prefix$a-$b",
+        .None => none.clone(),
+    }
+}
+
+/// `buildLensPrompt`: every file and hunk named, then as many hunk bodies as the budget holds.
+pub fn build_lens_prompt(lead: str, heading: str, body: str, files: std.json.Value, diffs: Vec<std.json.Value>, instruction: str) -> (str, i64) {
+    let skeleton: Vec<str> = []
+    for i in 0..files.len() {
+        let f = ouid.arg(files, i)
+        let path = ouid.field_str(f, "path") ?? ""
+        let rename = match ouid.field_str(f, "oldPath") {
+            .Some(old) => " (renamed from $old)",
+            .None => "",
+        }
+        skeleton.push("$path — ${ouid.field_str(f, "status") ?? ""}, +${at(f, "additions").as_i64() ?? 0} -${at(f, "deletions").as_i64() ?? 0}$rename")
+        let diff = diffs[i].clone()
+        if diff.is_null() {
+            skeleton.push("  (diff unavailable)")
+            continue
+        }
+        if ouid.field_bool(diff, "binary") == .Some(true) {
+            skeleton.push("  (binary)")
+            continue
+        }
+        let hunks = at(diff, "hunks")
+        for h in 0..hunks.len() {
+            let hunk = ouid.arg(hunks, h)
+            let context = hunk_context(ouid.field_str(hunk, "header") ?? "")
+            let tail = if context.len() > 0 { " — $context" } else { "" }
+            skeleton.push("  [$h] ${span_text(hunk_span(hunk), "lines ", "no lines in the new file")}$tail")
+        }
+    }
+    let structure = std.text.join(skeleton, "\n")
+    let framing = structure.len() + instruction.len() + GROUPING_GUIDE.len() + OUTPUT_CONTRACT.len() + 2000
+    let budget: u64 = if framing < LENS_PROMPT_BUDGET { LENS_PROMPT_BUDGET - framing } else { 0 }
+    let quoted: Vec<str> = []
+    let used: u64 = 0
+    let omitted: i64 = 0
+    for i in 0..files.len() {
+        let diff = diffs[i].clone()
+        if diff.is_null() || ouid.field_bool(diff, "binary") == .Some(true) { continue }
+        let path = ouid.field_str(ouid.arg(files, i), "path") ?? ""
+        let hunks = at(diff, "hunks")
+        for h in 0..hunks.len() {
+            let hunk = ouid.arg(hunks, h)
+            let heading_line = "\n--- $path [$h]${span_text(hunk_span(hunk), " lines ", "")} ---\n"
+            let text = hunk_body(hunk)
+            if used + heading_line.len() + text.len() > budget {
+                omitted += 1
+                continue
+            }
+            used += heading_line.len() + text.len()
+            quoted.push("$heading_line$text")
+        }
+    }
+    let described: str = if body.len() > 0 {
+        if body.len() > MAX_BODY_CHARS { "${utf8_prefix(body, MAX_BODY_CHARS)}\n… truncated" } else { body.clone() }
+    } else { "(no description)" }
+    let code = if omitted > 0 {
+        let noun = if omitted == 1 { "hunk" } else { "hunks" }
+        "# Code\n\nThe change is large, so $omitted $noun below the budget are listed above but not quoted here. Group them from their line spans and enclosing declarations."
+    } else { "# Code" }
+    let parts: Vec<str> = [
+        lead.clone(), "", heading.clone(), "", described, "",
+        "# Files changed (${files.len()})", "", structure, "",
+        code, "", std.text.join(quoted, "\n"), "",
+        GROUPING_GUIDE, "", "# How to group it", "", instruction.clone(), "", OUTPUT_CONTRACT,
+    ]
+    (std.text.join(parts, "\n"), omitted)
+}
