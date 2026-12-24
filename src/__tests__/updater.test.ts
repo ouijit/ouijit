@@ -426,7 +426,7 @@ describe('macOS update checks', () => {
   /** A test feed as scripts/update-serve.mjs serves one, or with nothing to offer. */
   async function testFeed() {
     const feed = { offers: true };
-    const server = http.createServer((request, response) => {
+    const server = http.createServer((_request, response) => {
       if (!feed.offers) return void response.writeHead(204).end();
       response.writeHead(200, { 'Content-Type': 'application/json' });
       response.end(JSON.stringify({ url: 'http://127.0.0.1/ouijit-darwin-arm64.zip', name: '1.1.0 test build 1' }));

@@ -37,7 +37,9 @@ export interface Endpoint {
 }
 
 export type Trigger =
-  ({ kind: 'schedule' } & Schedule) | ({ kind: 'event' } & EventFilter) | ({ kind: 'endpoint' } & Endpoint);
+  | ({ kind: 'schedule' } & Schedule)
+  | ({ kind: 'event' } & EventFilter)
+  | ({ kind: 'endpoint' } & Endpoint);
 
 /** `paused` is the user's; `failed` is paused by Ouijit; `draft` is not yet created, only tried. */
 export type StoredState = 'active' | 'paused' | 'failed' | 'draft';

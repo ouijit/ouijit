@@ -67,7 +67,9 @@ export interface CloneTarget {
 }
 
 export type CloneOutcome =
-  { status: 'landed' } | { status: 'canceled' } | { status: 'failed'; error: string; noAccess?: boolean };
+  | { status: 'landed' }
+  | { status: 'canceled' }
+  | { status: 'failed'; error: string; noAccess?: boolean };
 
 export type ResolvedCloneTarget = { ok: true; target: CloneTarget } | { ok: false; error: string };
 

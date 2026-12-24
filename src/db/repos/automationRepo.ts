@@ -57,7 +57,8 @@ export class AutomationRepo {
   state(id: string): AutomationStateRow {
     return (
       (this.db.prepare('SELECT * FROM automation_state WHERE automation_id = ?').get(id) as
-        AutomationStateRow | undefined) ?? {
+        | AutomationStateRow
+        | undefined) ?? {
         automation_id: id,
         secret_hash: null,
         failures: 0,

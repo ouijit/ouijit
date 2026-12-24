@@ -19,13 +19,13 @@
     "smoke:update": "node scripts/smoke-ouid.mjs --update=out/make/zip/darwin/arm64/ouijit-darwin-arm64.zip",
     "update:serve": "node scripts/update-serve.mjs",
     "publish": "npm run build:cli && electron-forge release",
-    "typecheck": "node node_modules/typescript-7/bin/tsc --noEmit",
+    "typecheck": "tsc --noEmit",
     "check": "node scripts/check.mjs",
     "gate": "node scripts/gate.mjs",
-    "lint": "eslint src/",
-    "lint:fix": "eslint src/ --fix",
-    "format": "prettier --write src/",
-    "format:check": "prettier --check src/",
+    "lint": "oxlint src",
+    "lint:fix": "oxlint src --fix",
+    "format": "oxfmt src",
+    "format:check": "oxfmt --check src",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:changed": "node scripts/tests/run.mjs",
@@ -75,23 +75,16 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react-swc": "^4.3.3",
     "@xterm/headless": "^6.0.0",
-    "dependency-cruiser": "^18.9.0",
     "electron": "45.2.3",
     "esbuild": "^0.28.2",
-    "eslint": "^10.14.0",
-    "eslint-config-prettier": "^10.1.8",
-    "eslint-import-resolver-typescript": "^4.4.5",
-    "eslint-plugin-import-x": "^4.18.1",
-    "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^31.0.0",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
     "patch-package": "^8.0.1",
     "postcss": "^8.5.32",
-    "prettier": "^3.9.10",
     "react-hotkeys-hook": "^5.4.0",
     "tailwindcss": "^4.3.5",
-    "typescript": "^6.0.3",
-    "typescript-7": "npm:typescript@^7.1.2",
-    "typescript-eslint": "^8.72.2",
+    "typescript": "^7.1.2",
     "vite": "^8.3.7",
     "vitest": "^5.1.0"
   },
@@ -132,21 +125,9 @@
       "minimatch": "^11.0.7",
       "glob": "^14.0.6"
     },
-    "@typescript-eslint/typescript-estree": {
-      "minimatch": "^11.0.7"
-    },
     "appdmg": {
       "image-size": "^2.1.0",
       "cross-spawn": "^6.0.7"
-    },
-    "@eslint/config-array": {
-      "minimatch": "^11.0.7"
-    },
-    "eslint": {
-      "minimatch": "^11.0.7"
-    },
-    "eslint-plugin-import-x": {
-      "minimatch": "^11.0.7"
     },
     "cross-spawn": "^7.1.0",
     "ws": "^8.22.3",

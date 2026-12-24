@@ -48,10 +48,8 @@ should not exist still leaves a comment that should not exist.
 
 ## Checks
 
-- `npm run check` — types, lint, import cycles and formatting. The first run
-  leaves a process for this worktree that answers the next ones in about 0.2s
-  and ends after ten minutes unused; `npm run check -- --stop` ends it sooner,
-  and `-- --fresh` checks everything without it.
+- `node --run check` — types, lint, formatting and imports (cycles, and the
+  boundary around src/agents). `npm run check` is the same, slower to start.
 - `npm run test:changed` — the tests that anything changed since they last
   passed could affect, whether by an import, a file they read or a function they
   entered. Add part of a path for only those files. It leaves a server running
