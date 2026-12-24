@@ -154,6 +154,7 @@ const inputs = [
   'scripts/build-ouid.mjs',
   'scripts/build-ouid-payload.mjs',
   'scripts/build-holder.mjs',
+  'scripts/writeWhole.mjs',
 ];
 
 function listFiles(entry) {

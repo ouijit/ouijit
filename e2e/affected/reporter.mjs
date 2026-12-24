@@ -31,7 +31,7 @@ export default class PassReporter {
   }
 
   onEnd() {
-    prune();
+    prune(this.state.testFiles);
   }
 
   printsToStdio() {

@@ -58,9 +58,10 @@ should not exist still leaves a comment that should not exist.
   for ten minutes, for this worktree only; `-- --stop` ends it.
 - `npm run gate` — `check`, `docs:check` and `test:changed` at once. Run it once,
   when the work is done. `npm run gate -- --full` runs every test, as CI does.
-- `npm run test:e2e` — on its own, when a change reaches a real window. Nothing
-  it launches shows on the screen. The packaged smokes do show a Dock icon, and
-  on a Mac they refuse to run without `OUIJIT_DOCK_ICON=1`.
+- `npm run test:e2e` — on its own, when a change reaches a real window. It runs
+  the tests that ran code you have since changed; `-- --full` runs them all, as
+  CI does. Nothing it launches shows on the screen. The packaged smokes do show
+  a Dock icon, and on a Mac they refuse to run without `OUIJIT_DOCK_ICON=1`.
 
 ## Tests
 
