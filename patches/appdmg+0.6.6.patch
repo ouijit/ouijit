@@ -27,10 +27,33 @@ index 77748bf..297d2c4 100644
  
    /**
 diff --git a/node_modules/appdmg/lib/hdiutil.js b/node_modules/appdmg/lib/hdiutil.js
-index a85a3af..2e02acc 100644
+index a85a3af..d50f16d 100644
 --- a/node_modules/appdmg/lib/hdiutil.js
 +++ b/node_modules/appdmg/lib/hdiutil.js
-@@ -70,6 +70,8 @@ exports.detach = function (path, cb) {
+@@ -13,13 +13,15 @@ exports.convert = function (source, format, target, cb) {
+     '-o', target
+   ]
+ 
+-  util.sh('hdiutil', args, function (err) {
+-    if (err) {
+-      fs.unlink(target, () => cb(err))
+-    } else {
+-      cb(null, target)
+-    }
+-  })
++  let attempts = 0
++  // An image macOS has only just detached can still be held for a moment.
++  const attemptConvert = function (err) {
++    if (attempts > 0 && !err) return cb(null, target)
++    if (attempts === 5 || (err && !/temporarily unavailable/.test(err.message))) return fs.unlink(target, () => cb(err))
++    attempts += 1
++    setTimeout(() => util.sh('hdiutil', args, attemptConvert), 1000 * (attempts - 1))
++  }
++  attemptConvert()
+ }
+ 
+ exports.create = function (volname, size, filesystem, cb) {
+@@ -70,6 +72,8 @@ exports.detach = function (path, cb) {
        setTimeout(function () {
          util.sh('hdiutil', args, attemptDetach)
        }, 1000 * Math.pow(2, attempts - 1))
