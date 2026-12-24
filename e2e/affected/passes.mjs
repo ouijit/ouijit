@@ -203,11 +203,18 @@ function gaps(code) {
   return found;
 }
 
-/** Drops kept outputs that no pass is on any more. */
-export function prune() {
-  const dir = path.join(PASSES, 'outputs');
-  if (!fs.existsSync(dir)) return;
-  const passes = fs.readdirSync(PASSES).filter((name) => name.endsWith('.json') && name !== 'index.json');
-  const used = new Set(passes.flatMap((name) => Object.values(readJson(path.join(PASSES, name)).outputs)));
-  for (const hash of fs.readdirSync(dir)) if (!used.has(hash)) fs.rmSync(path.join(dir, hash));
+/** Drops the passes of tests that are gone, and kept outputs that no pass is on any more. */
+export function prune(testFiles) {
+  const index = Object.fromEntries(Object.entries(readJson(INDEX) ?? {}).filter(([file]) => testFiles.includes(file)));
+  fs.mkdirSync(path.join(PASSES, 'outputs'), { recursive: true });
+  fs.writeFileSync(INDEX, JSON.stringify(index));
+  const tests = Object.values(index).flatMap((file) => file.tests.map(({ id }) => `${id}.json`));
+  const used = new Set();
+  for (const name of fs.readdirSync(PASSES).filter((file) => file.endsWith('.json') && file !== 'index.json')) {
+    if (!tests.includes(name)) fs.rmSync(path.join(PASSES, name));
+    else for (const hash of Object.values(readJson(path.join(PASSES, name)).outputs)) used.add(hash);
+  }
+  for (const hash of fs.readdirSync(path.join(PASSES, 'outputs'))) {
+    if (!used.has(hash)) fs.rmSync(path.join(PASSES, 'outputs', hash));
+  }
 }
