@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { saveSetting } from '../services/saveSetting';
 import log from 'electron-log/renderer';
 import {
   DEFAULT_WORKTREE_SETTINGS,
@@ -53,21 +54,17 @@ export const useWorktreeSettingsStore = create<WorktreeSettingsStore>()((set, ge
 }));
 
 async function save(projectPath: string, change: Partial<WorktreeSettings>): Promise<void> {
+  const before = useWorktreeSettingsStore.getState().settingsByProject[projectPath];
   const settings = {
     ...DEFAULT_WORKTREE_SETTINGS,
-    ...useWorktreeSettingsStore.getState().settingsByProject[projectPath],
+    ...before,
     ...change,
   };
   useWorktreeSettingsStore.setState((s) => ({
     settingsByProject: { ...s.settingsByProject, [projectPath]: settings },
   }));
-  try {
-    await window.api.globalSettings.set(worktreeSettingsKey(projectPath), serializeWorktreeSettings(settings));
-  } catch (error) {
-    worktreeSettingsLog.error('failed to persist settings', {
-      projectPath,
-      ...change,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
+  if (await saveSetting(worktreeSettingsKey(projectPath), serializeWorktreeSettings(settings))) return;
+  useWorktreeSettingsStore.setState((s) => ({
+    settingsByProject: { ...s.settingsByProject, [projectPath]: before ?? DEFAULT_WORKTREE_SETTINGS },
+  }));
 }

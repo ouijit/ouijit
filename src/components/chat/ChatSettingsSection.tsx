@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { MenuItem, MenuPopover } from '../ui/Menu';
+import { saveSetting } from '../../services/saveSetting';
 import { SettingsRow, ToggleRow } from '../ui/SettingsRows';
 import { SettingsTrigger } from '../ui/SettingsTrigger';
 import { MOD_LABEL } from '../../utils/modKey';
@@ -38,10 +39,10 @@ function SendKeyRow() {
             key={key}
             label={SEND_KEYS[key].label}
             selected={sendKey === key}
-            onClick={() => {
+            onClick={async () => {
               setOpen(false);
               useHomeChatStore.getState().setSendKey(key);
-              void window.api.globalSettings.set(CHAT_SETTING_KEYS.sendKey, key);
+              if (!(await saveSetting(CHAT_SETTING_KEYS.sendKey, key))) useHomeChatStore.getState().setSendKey(sendKey);
             }}
           />
         ))}
@@ -60,9 +61,8 @@ export function ChatSettingsSection() {
           label="Chat"
           description="A conversation that runs your tasks across projects, and tasks that open as a chat."
           checked={enabled}
-          onChange={() => {
-            void window.api.globalSettings.set(CHAT_SETTING_KEYS.enabled, enabled ? '' : '1');
-            void setChatEnabled(!enabled);
+          onChange={async () => {
+            if (await saveSetting(CHAT_SETTING_KEYS.enabled, enabled ? '' : '1')) await setChatEnabled(!enabled);
           }}
         />
         {enabled && <SendKeyRow />}
@@ -76,10 +76,9 @@ export function ChatSettingsSection() {
               label="Default agent"
               agent={taskAgent}
               ariaLabel="Choose the agent task chats run"
-              onChange={(agent) => {
-                if (!agent) return;
-                useHomeChatStore.getState().setTaskAgent(agent);
-                void window.api.globalSettings.set(CHAT_SETTING_KEYS.taskAgent, agent);
+              onChange={async (agent) => {
+                if (agent && (await saveSetting(CHAT_SETTING_KEYS.taskAgent, agent)))
+                  useHomeChatStore.getState().setTaskAgent(agent);
               }}
             />
           </div>

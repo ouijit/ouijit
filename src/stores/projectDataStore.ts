@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
+import { saveSetting } from '../services/saveSetting';
 import type {
   HookType,
   ProjectHooks,
@@ -190,7 +191,7 @@ export async function deleteHook(projectPath: string, hookType: HookType): Promi
 }
 
 export async function saveTaskOpening(projectPath: string, taskOpening: TaskOpening): Promise<boolean> {
-  const { success } = await window.api.globalSettings.set(taskOpeningKey(projectPath), JSON.stringify(taskOpening));
+  const success = await saveSetting(taskOpeningKey(projectPath), JSON.stringify(taskOpening));
   if (success) patchConfig(projectPath, () => ({ taskOpening }));
   return success;
 }
@@ -208,7 +209,7 @@ export async function projectDefaultSandbox(projectPath: string): Promise<Sandbo
 }
 
 export async function setDefaultSandbox(projectPath: string, sandbox: SandboxProviderId): Promise<void> {
-  const { success } = await window.api.globalSettings.set(defaultSandboxSettingKey(projectPath), sandbox);
+  const success = await saveSetting(defaultSandboxSettingKey(projectPath), sandbox);
   if (success) patchConfig(projectPath, () => ({ defaultSandbox: sandbox }));
 }
 
@@ -220,12 +221,12 @@ export function runnerPlace(config: ProjectConfig | undefined): SandboxProviderI
 export async function setRunnerSandbox(projectPath: string, sandbox: SandboxProviderId): Promise<void> {
   const config = getProjectConfig(projectPath);
   const chosen = sandbox === config?.defaultSandbox ? undefined : sandbox;
-  const { success } = await window.api.globalSettings.set(runnerSandboxSettingKey(projectPath), chosen ?? '');
+  const success = await saveSetting(runnerSandboxSettingKey(projectPath), chosen ?? '');
   if (success) patchConfig(projectPath, () => ({ runnerSandbox: chosen }));
 }
 
 export async function setSandboxCliAccess(projectPath: string, access: SandboxCliAccess): Promise<void> {
-  const { success } = await window.api.globalSettings.set(sandboxCliAccessSettingKey(projectPath), access);
+  const success = await saveSetting(sandboxCliAccessSettingKey(projectPath), access);
   if (success) patchConfig(projectPath, () => ({ sandboxCliAccess: access }));
 }
 

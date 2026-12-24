@@ -260,6 +260,11 @@ function startApp(): void {
     return { program, args: [...rest, ...args], logPath, env: e2eJobEnv() };
   }
 
+  function throwawaySpec(): LaunchSpec {
+    const node = process.env.OUIJIT_OUID_NODE ?? process.env.npm_node_execpath ?? 'node';
+    return { program: node, args: [path.join(ouidBundleDir(), 'ouid.cjs'), ...args], logPath };
+  }
+
   /**
    * Starts ouid: on a Mac as a launchd job, from the plist in ouid's directory
    * or, with start at login on, the one in `~/Library/LaunchAgents`; on Linux
@@ -268,11 +273,7 @@ function startApp(): void {
    */
   let retired = false;
   async function startOuidService(): Promise<void> {
-    if (throwaway) {
-      const node = process.env.OUIJIT_OUID_NODE ?? process.env.npm_node_execpath ?? 'node';
-      spawnDetached({ program: node, args: [path.join(ouidBundleDir(), 'ouid.cjs'), ...args], logPath });
-      return;
-    }
+    if (throwaway) return void spawnDetached(throwawaySpec());
     const spec = await jobSpec();
     if (process.platform !== 'darwin') {
       if (process.platform !== 'linux' || !(await startUnit(unitName(userData, spec), spec))) spawnDetached(spec);
@@ -288,10 +289,12 @@ function startApp(): void {
   }
 
   async function applyStartAtLogin(on: boolean): Promise<void> {
-    if (throwaway || process.platform !== 'darwin') return;
+    // An e2e app's home is under its user data. A capture run's is the user's own.
+    const ownHome = os.homedir().startsWith(`${userData}${path.sep}`);
+    if ((throwaway && !ownHome) || process.platform !== 'darwin') return;
     const plist = loginAgentPath(label);
     if (!on) return fs.rmSync(plist, { force: true });
-    const contents = jobPlist(label, await jobSpec(), true);
+    const contents = jobPlist(label, throwaway ? throwawaySpec() : await jobSpec(), true);
     fs.mkdirSync(path.dirname(plist), { recursive: true });
     if (!fs.existsSync(plist) || fs.readFileSync(plist, 'utf8') !== contents) fs.writeFileSync(plist, contents);
   }
@@ -745,7 +748,15 @@ function startApp(): void {
       if (result.success && key === WINDOW_BACKGROUND_KEY && isWindowBackgroundColor(value)) {
         for (const window of BrowserWindow.getAllWindows()) window.setBackgroundColor(value);
       }
-      if (result.success && key === START_AT_LOGIN_KEY) await applyStartAtLogin(value === '1');
+      if (result.success && key === START_AT_LOGIN_KEY) {
+        try {
+          await applyStartAtLogin(value === '1');
+        } catch (error) {
+          appLog.error('could not set start at login', { error: String(error) });
+          await invoke('settings:set-global', key, value === '1' ? '0' : '1');
+          return { success: false };
+        }
+      }
       return result;
     });
   }

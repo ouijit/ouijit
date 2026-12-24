@@ -1,5 +1,7 @@
-import { test, expect, projectRowButton } from './fixtures';
+import { QUITTING_MS, endOuid, firstPage, launchApp, test, expect, projectRowButton } from './fixtures';
 import type { Page } from '@playwright/test';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
 /** Adds the test repo and opens its settings from its row's menu in the sidebar. */
 async function openProjectSettings(appPage: Page, repoPath: string): Promise<void> {
@@ -42,4 +44,51 @@ test("settings: a project's settings lead to App's from the same list, and the r
   await soundSwitch.click();
   await expect(soundSwitch).toHaveAttribute('aria-checked', 'true');
   await expect.poll(() => appPage.evaluate(() => window.api.globalSettings.get('disableReadyAudio'))).toBe('0');
+});
+
+/** App › General with the rows a Mac has, on either platform. */
+async function openGeneral(page: Page): Promise<void> {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }));
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__appStore);
+  await page.evaluate(() => (window as any).__appStore.getState().select({ kind: 'app-settings' }));
+  await expect(page.getByRole('switch', { name: /^Start at login/ })).toBeVisible({ timeout: 10_000 });
+}
+
+test('settings: every General switch keeps its change across a restart of the app and its server', async ({
+  electronApp,
+  appPage,
+  userDataDir,
+}) => {
+  test.setTimeout(QUITTING_MS);
+  const shown = (page: Page) =>
+    page.getByRole('switch').evaluateAll((all) => all.map((each) => each.getAttribute('aria-checked')));
+  const agents = path.join(userDataDir, 'home', 'Library', 'LaunchAgents');
+  const loginItems = () => (fs.existsSync(agents) ? fs.readdirSync(agents) : []);
+
+  await openGeneral(appPage);
+  const before = await shown(appPage);
+  expect(before).toHaveLength(5);
+  const flipped = before.map((checked) => (checked === 'true' ? 'false' : 'true'));
+  for (const each of await appPage.getByRole('switch').all()) await each.click();
+  // Opened again, it shows what was stored.
+  await openGeneral(appPage);
+  await expect.poll(() => shown(appPage)).toEqual(flipped);
+  if (process.platform === 'darwin') {
+    expect(loginItems()).toHaveLength(1);
+    expect(fs.readFileSync(path.join(agents, loginItems()[0]), 'utf8')).toMatch(/<key>RunAtLoad<\/key>\s*<true\/>/);
+  }
+
+  await electronApp.close();
+  await endOuid(userDataDir);
+  const relaunched = await launchApp(userDataDir);
+  try {
+    const page = await firstPage(relaunched);
+    await openGeneral(page);
+    await expect.poll(() => shown(page)).toEqual(flipped);
+    await page.getByRole('switch', { name: /^Start at login/ }).click();
+    if (process.platform === 'darwin') await expect.poll(loginItems).toEqual([]);
+  } finally {
+    await relaunched.close().catch(() => undefined);
+  }
 });

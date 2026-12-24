@@ -1,8 +1,10 @@
 import { expect, test, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MainView } from '../../components/MainView';
+import { AppGeneralSettings } from '../../components/settings/AppSettingsSections';
 import { useAppStore } from '../../stores/appStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
+import { useProjectStore } from '../../stores/projectStore';
 import {
   getProjectConfig,
   loadProjectConfig,
@@ -127,4 +129,50 @@ test("is one page: App's sections and a project's, one at a time; each project c
   fireEvent.click(appGeneral);
   expect(useAppStore.getState().selection).toEqual({ kind: 'app-settings' });
   expect(screen.getByText('Projects folder')).toBeTruthy();
+});
+
+test('a setting changed before the stored ones are read keeps the change, and the next click undoes it', async () => {
+  const stored: Record<string, string> = {};
+  const reads: Array<() => void> = [];
+  const held = <T,>(value: T) => new Promise<T>((resolve) => reads.push(() => resolve(value)));
+  vi.mocked(window.api.globalSettings.get).mockImplementation((key) => held(stored[key]));
+  vi.mocked(window.api.getDefaultProjectsFolder).mockImplementation(() => held('/p'));
+  vi.mocked(window.api.globalSettings.set).mockImplementation(async (key, value) => {
+    stored[key] = value;
+    return { success: true };
+  });
+  render(<AppGeneralSettings />);
+  const sound = screen.getByRole('switch', { name: /Play a sound when a task is ready/ });
+  const shown = () => sound.getAttribute('aria-checked');
+
+  fireEvent.click(sound);
+  expect(shown()).toBe('false');
+  reads.forEach((answer) => answer());
+  expect(await screen.findByText('/p')).toBeTruthy();
+  expect(shown()).toBe('false');
+
+  fireEvent.click(sound);
+  expect(shown()).toBe('true');
+  expect(stored.disableReadyAudio).toBe('0');
+});
+
+test('a setting that is not saved goes back to what is stored, and says so', async () => {
+  vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
+  const set = vi.mocked(window.api.globalSettings.set);
+  useProjectStore.setState({ toasts: [] });
+  render(<AppGeneralSettings />);
+  const switches = screen.getAllByRole('switch');
+  const shown = () => switches.map((each) => each.getAttribute('aria-checked'));
+  const stored = shown();
+
+  set.mockResolvedValue({ success: false });
+  switches.forEach((each) => fireEvent.click(each));
+  expect(shown()).not.toEqual(stored);
+  await waitFor(() => expect(shown()).toEqual(stored));
+  expect(useProjectStore.getState().toasts).toHaveLength(switches.length);
+
+  set.mockRejectedValue(new Error('disk full'));
+  fireEvent.click(switches[0]);
+  await waitFor(() => expect(useProjectStore.getState().toasts).toHaveLength(switches.length + 1));
+  expect(shown()).toEqual(stored);
 });
