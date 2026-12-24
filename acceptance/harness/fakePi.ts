@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { tmpDir, until } from './ouid';
+import { jsonLines, tmpDir, until } from './ouid';
 
 /**
  * A `pi` binary speaking pi's RPC mode (`pi --mode rpc`) as pi 1.7 does: one
@@ -314,15 +314,7 @@ export function fakePi(): FakePi {
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'pi'), PI.replace('__DIR__', JSON.stringify(dir)), { mode: 0o755 });
-  const lines = <T>(name: string): T[] => {
-    const file = path.join(dir, name);
-    if (!fs.existsSync(file)) return [];
-    return fs
-      .readFileSync(file, 'utf8')
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as T);
-  };
+  const lines = <T>(name: string): T[] => jsonLines<T>(path.join(dir, name));
   const pi: FakePi = {
     dir,
     env: { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, OUIJIT_E2E_STUB_AGENTS: '1' },

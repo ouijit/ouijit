@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { World } from './ouid';
-import { tmpDir, until } from './ouid';
+import { jsonLines, tmpDir, until } from './ouid';
 
 const LOGIN_SHELL = fs.existsSync('/bin/zsh') ? '/bin/zsh' : '/bin/bash';
 
@@ -337,15 +337,7 @@ export function installFakeCodex(world: World): FakeCodex {
   const rc = 'export PATH="$HOME/.local/bin:$PATH"\n';
   for (const file of ['.zprofile', '.zshrc', '.bash_profile', '.bashrc'])
     fs.writeFileSync(path.join(world.home, file), rc);
-  const lines = <T>(name: string): T[] => {
-    const file = path.join(dir, name);
-    if (!fs.existsSync(file)) return [];
-    return fs
-      .readFileSync(file, 'utf8')
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as T);
-  };
+  const lines = <T>(name: string): T[] => jsonLines<T>(path.join(dir, name));
   const codex: FakeCodex = {
     env: { SHELL: LOGIN_SHELL, ZDOTDIR: world.home },
     calls: () => lines('calls'),
