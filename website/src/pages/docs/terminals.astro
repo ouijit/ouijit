@@ -10,8 +10,8 @@ import { Screenshot } from '../../components/site/Screenshot';
   <p>
     Under <strong>Projects</strong>, each project lists its tasks in board order. A task with several terminals
     or chats shows each one under it. A task in progress or in review with nothing open is listed too, dimmed
-    until you open it. A <strong>To do</strong> row counts the tasks not yet started and starts the one you pick.
-    Shells and chats that belong to no task come after the tasks. An agent that finished while
+    until you open it. A <strong>To do</strong> row lists the tasks not yet started and starts the one you pick.
+    A project's <a href="/docs/automations/">automations</a>, and shells and chats that belong to no task, are listed with them. An agent that finished while
     you were looking elsewhere gets a blue dot until you open it, here and everywhere else it is listed.
   </p>
   <p>
@@ -23,11 +23,19 @@ import { Screenshot } from '../../components/site/Screenshot';
   <p>
     A project's row has buttons for its board and a new task. Its <strong>…</strong> menu, also on right-click,
     opens a new terminal or, with <a href="/docs/chat/">Chat</a> on, a new chat, on your computer or in one of
-    the project's sandboxes. The same menu opens the
-    project's pull requests, issues, analysis and settings. Right-click a task for the same menu the board gives it. Switch to
-    <strong>Tags</strong> to list terminals under their tags instead, with untagged ones under
-    <strong>No tag</strong>. Hide the sidebar with the button at its top. Hover the left edge to bring it
-    back.
+    the project's sandboxes. The same menu makes a new automation, and opens the
+    project's pull requests, issues, analysis and settings. Right-click a task for the same menu the board gives it.
+  </p>
+  <p>
+    The picker at the top changes what the sidebar lists. <strong>Inbox</strong> has only what is waiting on you or
+    finished unseen, across every project. <strong>Machines</strong> groups work by the
+    <a href="/docs/machines/">machine</a> it runs on, and <strong>Tags</strong> by its tags.
+    <strong>Tasks</strong>, <strong>Chats</strong> and <strong>Automations</strong> each list one kind, and the
+    <strong>+</strong> beside the picker adds one.
+  </p>
+  <p>
+    Hide the sidebar with the button at its top. To bring it back, use the same button or click the line that appears
+    at the window's left edge.
   </p>
 
   <h2>Card stack</h2>
@@ -78,10 +86,22 @@ import { Screenshot } from '../../components/site/Screenshot';
 
   <h2 id="resume">Sessions keep running</h2>
   <p>
-    Terminals and chats run in Ouijit's background service, so quitting the window leaves them running, and the
-    next launch shows them as you left them, panels, tags and order included. An update restarts the service once
-    no chat is mid-turn, without ending a terminal.
+    Quit Ouijit and your agents keep working. Open it again and everything is as you left it, panels, tags and
+    order included, with whatever the agents did meanwhile. Updating doesn't end a terminal either, and if a chat is
+    mid-turn you can have the restart wait for it.
   </p>
+  <p>
+    If agents are working when you quit, Ouijit says how many, and <strong>Stop All and Quit</strong> ends them.
+    <strong>Stop All Sessions…</strong> in the Ouijit menu, or the File menu on Linux, does so at any time.
+  </p>
+  <p>Under <strong>Settings &rarr; General</strong>:</p>
+  <ul>
+    <li><strong>Keep awake while agents work</strong> stops your computer from going to sleep on its own. Closing the lid still puts it to sleep.</li>
+    <li><strong>Show in menu bar while agents work</strong> (macOS) lists what is running and can stop it, with the app closed.</li>
+    <li><strong>Start at login</strong> (macOS) brings your chats back after a restart, before you open Ouijit.</li>
+    <li><strong>File access</strong> (macOS) shows whether agents can open folders such as Desktop and Documents without macOS asking each time.</li>
+  </ul>
+  <p>To keep work going with your laptop shut, run it on <a href="/docs/machines/">another machine</a>.</p>
   <p>
     After a reboot or a crash, each terminal starts again in its worktree, in its sandbox, under its last screen.
     A program that reports how to resume itself picks up where it was; otherwise the task's

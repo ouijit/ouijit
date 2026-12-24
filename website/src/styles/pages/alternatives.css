@@ -41,3 +41,44 @@
     margin-bottom: 2px;
   }
 }
+
+/* Wide screens: the heading beside the lead, and each section's heading
+   beside its text. */
+@media (min-width: 1800px) {
+  .alt-page {
+    --ct-measure: 1160px;
+  }
+
+  .alt-page .ct-page-head,
+  .alt-page .alt-body {
+    display: grid;
+    grid-template-columns: 340px minmax(0, 700px);
+    column-gap: 120px;
+    max-width: none;
+  }
+
+  .alt-page .ct-page-head .ct-copy {
+    margin-top: 0;
+  }
+
+  .alt-page .alt-shot {
+    max-width: none;
+  }
+
+  .alt-body > * {
+    grid-column: 2;
+  }
+
+  .alt-body > h2 {
+    grid-column: 1;
+  }
+
+  .alt-body > h2 + * {
+    margin-top: 56px;
+  }
+
+  .alt-body > h2:first-child,
+  .alt-body > h2:first-child + * {
+    margin-top: 0;
+  }
+}

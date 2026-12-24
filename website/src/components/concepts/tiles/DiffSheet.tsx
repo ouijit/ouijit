@@ -1,9 +1,9 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { HERO, SPAWN } from '../../demo/heroStories';
+import type { DiffFile } from '../../demo/MockPanels';
+import { FIX_FILES } from '../../demo/story';
 import { HotspotTip, type Signal } from '../../demo/MockAnalysis';
 import { Icon } from '../../../ouijit-ui/components/terminal/Icon';
 
-type DiffFile = NonNullable<(typeof HERO.tasks)[number]['diff']>['files'][number];
 type DiffLine = DiffFile['hunks'][number]['lines'][number];
 
 /** One syntax token: its text and its color in each theme. */
@@ -26,7 +26,7 @@ interface SlabProps {
  * side stacked under it a pixel at a time, and the shadow it throws. The
  * plate's camera, not this, decides how much of the side the eye sees.
  */
-function Slab({ depth, radius, cast, className, children }: SlabProps) {
+export function Slab({ depth, radius, cast, className, children }: SlabProps) {
   const edges = Array.from({ length: depth }, (_, i) => {
     const d = i + 1;
     const shade = Math.round(58 - (d / depth) * 26);
@@ -46,7 +46,7 @@ function Slab({ depth, radius, cast, className, children }: SlabProps) {
   );
 }
 
-export const sheetFiles = () => HERO.tasks[SPAWN].diff!.files;
+export const sheetFiles = () => FIX_FILES;
 
 /** The file the fix lands in, as the app's analysis would read it. */
 const HOT_PATH = 'src/services/taskStartService.ts';

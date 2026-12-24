@@ -14,11 +14,27 @@ const faqs: Faq[] = [
   },
   {
     q: 'What does Ouijit do?',
-    a: 'Ouijit is a task and terminal manager for running coding agents like Claude Code in parallel. Each task gets its own git worktree and a chat or terminal, lifecycle hooks start the agent on the task\'s prompt, and a session-aware CLI lets agents drive the board back. Live status, notifications, diff review, and per-terminal sandboxing (nono\'s kernel-level access limits, or a launcher you supply) are built in, and Chat runs the board from a conversation.',
+    a: 'Ouijit is a task and terminal manager for running coding agents like Claude Code in parallel. Each task gets its own git worktree and a chat or terminal, lifecycle hooks start the agent on the task\'s prompt, and the ouijit CLI lets agents start tasks and steer each other. Live status, notifications, diff review, and per-terminal sandboxing (nono\'s kernel-level access limits, or a launcher you supply) are built in, and you can ask Chat to start and follow tasks for you. Agents keep working after you quit the app, on your computer or on others you reach over SSH.',
   },
   {
     q: 'What is Chat?',
     a: 'A conversation that runs your board. It\'s on for new installs, and you can turn it off in Settings. The main chat starts, moves and follows tasks across your projects and tells you when one needs you. Tasks open as chats unless a project picks a terminal, and any project can have a chat in its own checkout. It works with Claude Code, Codex, Pi, OpenCode, and ACP agents.',
+  },
+  {
+    q: 'Do my agents keep working when I quit Ouijit?',
+    a: 'Yes. Terminals and chats keep running, and everything is as you left it when you open Ouijit again. Updating doesn\'t end a terminal either. To end them, choose Stop All and Quit, or Stop All Sessions in the Ouijit menu (the File menu on Linux). A closed laptop still sleeps, so run long work on another machine if you want it to go on with the lid shut.',
+  },
+  {
+    q: 'Can Ouijit run agents on another computer?',
+    a: 'Yes, on any Mac or Linux computer you can reach over SSH. Add it under Settings → Machines, and run tasks there just as you do on your own. They keep going when you disconnect. Your agent has to be installed and signed in there.',
+  },
+  {
+    q: 'What is an automation?',
+    a: 'A job that repeats without you starting it, such as checking CI every five minutes or reviewing a task once its agent is done. It runs on a schedule, when something happens in Ouijit or to a pull request, or when something outside calls it. An agent does the work, or just a command, and it goes on while Ouijit is closed.',
+  },
+  {
+    q: 'How do I see what all my agents are doing?',
+    a: 'Open Overview, from the + beside a terminal or chat. It is a live map of your chats, tasks, automations and pull requests across every project and machine, and it marks whatever needs you.',
   },
   {
     q: 'What operating systems does Ouijit support?',
@@ -46,7 +62,7 @@ const faqs: Faq[] = [
   },
   {
     q: 'Where do I download Ouijit?',
-    a: 'From ouijit.com or the GitHub releases page: github.com/ouijit/ouijit/releases/latest. Open the DMG and drag Ouijit.app to your Applications folder on macOS, or unzip the archive and extract the binary to a directory on your PATH on Linux.',
+    a: 'From ouijit.com or the GitHub releases page: github.com/ouijit/ouijit/releases/latest. Open the DMG and drag Ouijit.app to your Applications folder on macOS. On Linux, install the .deb, or unzip the archive into a folder and run ouijit from there.',
   },
   {
     q: 'How do I build Ouijit from source?',
@@ -70,9 +86,9 @@ const faqSchema = {
 <Site
  
   title="FAQ · Ouijit"
-  description="Frequently asked questions about Ouijit: what it is, supported operating systems, agent integrations, worktree isolation, and sandboxing.">
+  description="Frequently asked questions about Ouijit: what it is, supported operating systems, agent integrations, automations, other machines, worktree isolation, and sandboxing.">
   <script type="application/ld+json" set:html={JSON.stringify(faqSchema)} />
-  <main class="ct-page">
+  <main class="ct-page af-page">
     <header class="ct-page-head">
       <h1 class="ct-h1">FAQ</h1>
     </header>

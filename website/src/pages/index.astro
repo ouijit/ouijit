@@ -5,6 +5,7 @@ import linuxLogo from '@phosphor-icons/core/assets/regular/linux-logo.svg?raw';
 import arrowDown from '@phosphor-icons/core/assets/bold/arrow-down-bold.svg?raw';
 import githubLogo from '@phosphor-icons/core/assets/regular/github-logo.svg?raw';
 import Showpiece from '../components/concepts/tiles/Showpiece.astro';
+import AutomationPlate from '../components/concepts/tiles/AutomationPlate.astro';
 import ReviewPlate from '../components/concepts/tiles/ReviewPlate.astro';
 import Badge from '../components/site/Badge.astro';
 import Closing from '../components/site/Closing.astro';
@@ -16,6 +17,7 @@ import { darkScopeCss } from '../components/concepts/tiles/darkScope';
 import '../styles/concepts/tiles.css';
 import '../styles/concepts/hero.css';
 import '../styles/concepts/fan.css';
+import '../styles/concepts/rows.css';
 
 const softwareSchema = {
   '@context': 'https://schema.org',
@@ -41,6 +43,7 @@ const softwareSchema = {
     url: 'https://ouijit.com',
   },
   screenshot: [
+    'https://ouijit.com/assets/screenshots/overview-dark.png',
     'https://ouijit.com/assets/screenshots/kanban-dark.png',
     'https://ouijit.com/assets/screenshots/markdown-dark.png',
     'https://ouijit.com/assets/screenshots/settings-dark.png',
@@ -53,6 +56,10 @@ const softwareSchema = {
     'Sandboxed agent terminals via nono or a launcher you supply',
     'Session-aware ouijit CLI for driving the app from a shell',
     'Chat: run the board from a conversation; tasks open as chats',
+    'Overview: a live map of chats, tasks, automations and pull requests',
+    'Agents that keep working after the app quits',
+    'Projects on other Macs and Linux computers over SSH',
+    'Automations on a schedule, on an event, or when called',
   ],
   sameAs: [REPO],
 };
@@ -69,11 +76,11 @@ const SHOW_SHOWPIECE = false;
   <script type="application/ld+json" set:html={JSON.stringify(softwareSchema)} />
   <style set:html={darkScopeCss(":root[data-theme='dark'] .ct-dark")}></style>
 
-  <main class="ct-grid">
+  <main class="ct-grid ct-rows">
     <!-- Hero -->
-    <section class="ct-tile ct-span-6 ct-hero-copy">
+    <section class="ct-tile ct-span-4 ct-hero-copy">
       <Badge />
-      <h1 class="ct-h1">Ouijit makes you hyperproductive with&nbsp;agents</h1>
+      <h1 class="ct-h1">Ouijit makes you hyperproductive with agents</h1>
       <div class="ct-actions">
         <a class="glass-bevel relative border border-bezel ct-pill ct-pill--ink" href={DMG}>
           <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download
@@ -103,8 +110,14 @@ const SHOW_SHOWPIECE = false;
       <p class="ct-copy ct-copy--lg"><strong id="review">Review what matters.</strong> A dozen agents produce a lot of diff. Ouijit points you at the risky parts: hotspots drawn from your repository’s history, and lenses that reorder a change the way you’d want to read it. Notes on any line go straight back to the agent.</p>
     </section>
 
+    <!-- Keeps working -->
+    <section class="ct-tile ct-span-4 ct-text" aria-labelledby="away">
+      <p class="ct-copy ct-copy--lg"><strong id="away">Work goes on without you.</strong> Quit Ouijit and your agents keep going. Put a project on <a href="/docs/machines/">another machine</a> and they keep going with your laptop shut. <a href="/docs/automations/">Automations</a> take the jobs that repeat, so a build that broke overnight is already a task being worked.</p>
+    </section>
+    <AutomationPlate />
+
     <!-- Agents know Ouijit -->
-    <section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-span-12" aria-labelledby="hands">
+    <section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-span-12 ct-hands" aria-labelledby="hands">
       <p class="ct-copy ct-copy--lg ct-bridge-lede"><strong id="hands">An extra set of hands, or a hundred.</strong> In Ouijit an agent isn’t confined to its chat. It can reach the whole app: start tasks and steer the agents on them, open a page or a script beside you, take you to the exact line. Every agent starts knowing how, in any harness.</p>
       <BridgeTile client:idle />
       <div class="ct-cli-links">

@@ -37,14 +37,15 @@
   padding: 0;
   height: clamp(640px, calc(100vh - 2 * var(--ct-gap)), 980px);
   background-color: #0f0f11;
-  --vs: 1;
-  --x: 8%;
-  --y: 12%;
-  --z: 0.92;
-  --rx: 26deg;
-  --rz: -4deg;
-  --lens: 1700px;
-  --po: 40% 0%;
+  container-type: size;
+  /* The camera draws the tilted window 1.115 by 0.711 of its width. The
+     tile's edge cuts it at 0.957, past the Overview's tasks, so its right
+     side and corners run off; the chat and the full height stay inside. */
+  --w: min(99cqi, 130cqb);
+  --x: calc(100cqi - 0.957 * var(--w));
+  --y: calc(50cqb - 0.326 * var(--w));
+  --rx: 20deg;
+  --rz: -3deg;
   --win-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 0 var(--slab-side), 0 2px 0 var(--slab-side),
     0 3px 0 var(--slab-side), 0 4px 0 var(--slab-side), 0 6px 4px var(--contact), 0 30px 50px var(--cast),
@@ -115,19 +116,6 @@
   pointer-events: none;
 }
 
-/* The window holds still but for its thinking spinners. The embedded page's
-   own animations are beyond these rules; it pauses them while off screen. */
-.ct-hv *:not(.status-dot-grid > span),
-.ct-hv *::before,
-.ct-hv *::after {
-  animation: none !important;
-  transition: none !important;
-}
-
-.ct-hv:not(.is-live) * {
-  animation-play-state: paused !important;
-}
-
 .ct-hv-cam,
 .ct-hv-light,
 .ct-hv-sweep {
@@ -136,8 +124,6 @@
 }
 
 .ct-hv-cam {
-  perspective: calc(var(--lens) * var(--vs));
-  perspective-origin: var(--po);
   overflow: hidden;
 }
 
@@ -146,31 +132,31 @@
   width: max-content;
   left: var(--x);
   top: var(--y);
-  transform-origin: 0 0;
-  transform: rotateX(var(--rx)) rotateZ(var(--rz));
+  transform-origin: 40% 0;
+  transform: perspective(calc(var(--w) * 2)) rotateX(var(--rx)) rotateZ(var(--rz));
 }
 
-/* Sized by zoom, not scale(), so text is laid out and rastered at the size it
-   shows. The transparent margin keeps the window's edge inside the turned
-   layer, where it is filtered, rather than on the layer's own jagged edge. */
+/* A capture is the window, 2560×1600 at (112, 76), on a clear 2784×1824
+   margin. The window is cut out so it can throw this scene's shadows. */
 .ct-hv-window {
-  zoom: calc(var(--z) * var(--vs));
-  padding: 4px;
+  width: var(--w);
+  aspect-ratio: 2560 / 1600;
+  position: relative;
+  overflow: hidden;
+  border-radius: calc(var(--w) * 38 / 2560);
 }
 
-.ct-hv .app-window-frame {
-  max-width: none;
-  margin: 0;
-  padding: 0;
-}
-
-.ct-hv .app-window-clip {
-  justify-content: flex-start;
-  overflow: visible;
-}
-
-.ct-hv .app-window {
+.ct-hv-obj {
+  border-radius: calc(var(--w) * 38 / 2560);
   box-shadow: var(--win-shadow);
+}
+
+.ct-hv .shot {
+  position: absolute;
+  max-width: none;
+  width: calc(100% * 2784 / 2560);
+  left: calc(100% * -112 / 2560);
+  top: calc(100% * -76 / 1600);
 }
 
 .ct-hv-light {
@@ -231,14 +217,7 @@
 
 @media (max-width: 1100px) {
   .ct-hv {
-    --vs: 0.78;
-  }
-}
-
-@media (max-width: 760px) {
-  .ct-hv {
-    height: 440px;
-    --vs: 0.5;
+    height: 78vw;
   }
 }
 
@@ -264,4 +243,18 @@
   --contact: rgba(10, 16, 48, 0.4);
   --cast: rgba(14, 24, 70, 0.28);
   --cast-far: rgba(14, 24, 70, 0.18);
+}
+
+:root[data-theme='light'] .ct-hv[data-state='e'] {
+  --slab-side: oklch(84% 0.012 330);
+  --contact: rgba(50, 12, 40, 0.16);
+}
+
+:root[data-theme='light'] .ct-hv[data-state='m'] {
+  --slab-side: oklch(84% 0.012 280);
+  --contact: rgba(14, 24, 70, 0.16);
+}
+
+:root[data-theme='light'] .ct-hv-obj {
+  background: var(--slab-side);
 }

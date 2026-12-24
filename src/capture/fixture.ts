@@ -15,6 +15,10 @@ import { TaskRepo } from '../db/repos/taskRepo';
 import { HookRepo } from '../db/repos/hookRepo';
 import { ScriptRepo } from '../db/repos/scriptRepo';
 import { GlobalSettingsRepo } from '../db/repos/globalSettingsRepo';
+import { AutomationRepo } from '../db/repos/automationRepo';
+import { writeDefinition, notesPath } from '../automations/folder';
+import { DEFAULT_CAP, DEFAULT_TIME_LIMIT, type AutomationDefinition, type Trigger } from '../automations/definition';
+import type { DeliverySource, RunOutcome } from '../automations/types';
 import { getLogger } from '../logger';
 import seedData from './seedData.json';
 
@@ -44,10 +48,32 @@ interface TaskSeed {
 
 const TASK_SEEDS = seedData.tasks as TaskSeed[];
 
+interface AutomationSeed {
+  id: string;
+  name: string;
+  inProject: boolean;
+  triggers: (Omit<Trigger, 'project'> & { inProject?: boolean })[];
+  agent: AutomationDefinition['agent'];
+  instructions: string;
+  notes: string;
+  command?: string;
+  runs: {
+    minutesAgo: number;
+    seconds: number;
+    outcome: RunOutcome;
+    summary: string;
+    woke: { source: DeliverySource; words: string; key?: string };
+    output?: string;
+    exitCode?: number;
+  }[];
+}
+
+const COMMITTER = ['-c', 'user.email=capture@ouijit.dev', '-c', 'user.name=Ouijit Capture'];
+
 const STEPPER_COMMITTED = `import { useState } from 'react';
 import { WelcomeCopy } from './WelcomeCopy';
 
-const STEPS = ['profile', 'workspace', 'invite'] as const;
+const STEPS = ['agent', 'project', 'sandbox'] as const;
 
 export function OnboardingWizard() {
   const [step, setStep] = useState(0);
@@ -65,7 +91,7 @@ const STEPPER_MODIFIED = `import { useState } from 'react';
 import { IntroCard } from './IntroCard';
 import { loadProgress, saveProgress } from './progress';
 
-const STEPS = ['profile', 'workspace', 'invite'] as const;
+const STEPS = ['agent', 'project', 'sandbox'] as const;
 
 export function OnboardingStepper() {
   const [step, setStep] = useState(() => loadProgress());
@@ -91,31 +117,31 @@ export function OnboardingStepper() {
 const INTRO_CARD = `export function IntroCard() {
   return (
     <section className="intro-card">
-      <h2>Welcome aboard</h2>
-      <p>Three quick steps and your workspace is ready to share.</p>
+      <h2>Welcome to Ouijit</h2>
+      <p>Three quick steps and your first task is running.</p>
     </section>
   );
 }
 `;
 
-const DASHBOARD_COMMITTED = `import { useState } from 'react';
+const PROJECT_PAGE_COMMITTED = `import { useState } from 'react';
 import { Header } from './Header';
-import { MetricGrid } from './MetricGrid';
-import { ProjectList } from './ProjectList';
+import { TaskCounts } from './TaskCounts';
+import { TaskBoard } from './TaskBoard';
 import { EmptyState } from './EmptyState';
 
-export function Dashboard({ workspaceId, projects }: DashboardProps) {
+export function ProjectPage({ projectPath, tasks }: ProjectPageProps) {
   const [range, setRange] = useState('7d');
 
-  if (projects.length === 0) {
-    return <EmptyState workspaceId={workspaceId} />;
+  if (tasks.length === 0) {
+    return <EmptyState projectPath={projectPath} />;
   }
 
   return (
-    <div className="dashboard">
-      <Header workspaceId={workspaceId} range={range} onRange={setRange} />
-      <MetricGrid workspaceId={workspaceId} range={range} />
-      <ProjectList workspaceId={workspaceId} projects={projects} />
+    <div className="project-page">
+      <Header projectPath={projectPath} range={range} onRange={setRange} />
+      <TaskCounts projectPath={projectPath} range={range} />
+      <TaskBoard projectPath={projectPath} tasks={tasks} />
     </div>
   );
 }
@@ -127,35 +153,35 @@ export function Dashboard({ workspaceId, projects }: DashboardProps) {
  * the feed it renders. A change small enough to land in one hunk would draw
  * the same lines under every heading.
  */
-const DASHBOARD_MODIFIED = `import { useEffect, useState } from 'react';
+const PROJECT_PAGE_MODIFIED = `import { useEffect, useState } from 'react';
 import { Header } from './Header';
-import { MetricGrid } from './MetricGrid';
-import { ProjectList } from './ProjectList';
+import { TaskCounts } from './TaskCounts';
+import { TaskBoard } from './TaskBoard';
 import { EmptyState } from './EmptyState';
 import { ActivityFeed } from './ActivityFeed';
 import { fetchActivity } from '../api/activity';
 
-export function Dashboard({ workspaceId, projects }: DashboardProps) {
+export function ProjectPage({ projectPath, tasks }: ProjectPageProps) {
   const [range, setRange] = useState('7d');
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
 
   useEffect(() => {
     const poll = setInterval(() => {
-      void fetchActivity(workspaceId).then(setActivity);
+      void fetchActivity(projectPath).then(setActivity);
     }, 5_000);
     return () => clearInterval(poll);
-  }, [workspaceId]);
+  }, [projectPath]);
 
-  if (projects.length === 0) {
-    return <EmptyState workspaceId={workspaceId} />;
+  if (tasks.length === 0) {
+    return <EmptyState projectPath={projectPath} />;
   }
 
   return (
-    <div className="dashboard">
-      <Header workspaceId={workspaceId} range={range} onRange={setRange} />
-      <MetricGrid workspaceId={workspaceId} range={range} />
+    <div className="project-page">
+      <Header projectPath={projectPath} range={range} onRange={setRange} />
+      <TaskCounts projectPath={projectPath} range={range} />
       <ActivityFeed events={activity} />
-      <ProjectList workspaceId={workspaceId} projects={projects} />
+      <TaskBoard projectPath={projectPath} tasks={tasks} />
     </div>
   );
 }
@@ -191,10 +217,10 @@ export interface ActivityEvent {
   at: string;
 }
 
-export async function fetchActivity(workspaceId: string): Promise<ActivityEvent[]> {
+export async function fetchActivity(projectPath: string): Promise<ActivityEvent[]> {
   const rows = await query(
-    'select id, actor, verb, created_at from events where workspace_id = $1 order by created_at desc',
-    [workspaceId],
+    'select id, actor, verb, created_at from events where project_path = ? order by created_at desc',
+    [projectPath],
   );
   return rows.map((row) => ({ id: row.id, actor: row.actor, verb: row.verb, at: row.created_at }));
 }
@@ -224,8 +250,8 @@ const ACTIVITY_TEST = `import { describe, expect, it } from 'vitest';
 import { fetchActivity } from '../activity';
 
 describe('fetchActivity', () => {
-  it('returns the workspace events newest first', async () => {
-    const events = await fetchActivity('ws-1');
+  it('returns the project's events newest first', async () => {
+    const events = await fetchActivity('/code/ouijit');
     expect(events.map((e) => e.id)).toEqual(['e-3', 'e-2', 'e-1']);
   });
 });
@@ -246,20 +272,16 @@ export function seedCaptureFixture(
     const onboardingDir = path.join(projectPath, 'src', 'onboarding');
     fs.mkdirSync(onboardingDir, { recursive: true });
     fs.writeFileSync(path.join(onboardingDir, 'Stepper.tsx'), STEPPER_COMMITTED);
-    const dashboardDir = path.join(projectPath, 'src', 'dashboard');
-    fs.mkdirSync(dashboardDir, { recursive: true });
-    fs.writeFileSync(path.join(dashboardDir, 'Dashboard.tsx'), DASHBOARD_COMMITTED);
+    const pageDir = path.join(projectPath, 'src', 'project');
+    fs.mkdirSync(pageDir, { recursive: true });
+    fs.writeFileSync(path.join(pageDir, 'ProjectPage.tsx'), PROJECT_PAGE_COMMITTED);
     // Committed rather than left untracked: the diff scene should lead with
     // the code changes, not a page of plan markdown.
     const plansDir = path.join(projectPath, 'plans');
     fs.mkdirSync(plansDir, { recursive: true });
     fs.writeFileSync(path.join(plansDir, seedData.onboardingPlanFilename), seedData.onboardingPlanMarkdown);
     execFileSync('git', ['add', '.'], { cwd: projectPath });
-    execFileSync(
-      'git',
-      ['-c', 'user.email=capture@ouijit.dev', '-c', 'user.name=Ouijit Capture', 'commit', '-q', '-m', 'Initial commit'],
-      { cwd: projectPath },
-    );
+    execFileSync('git', [...COMMITTER, 'commit', '-q', '-m', 'Initial commit'], { cwd: projectPath });
     // Real worktrees at the paths the task rows record, so a seeded terminal
     // pointed at one reports the task branch rather than the project's main.
     const worktreesDir = path.join(path.dirname(projectPath), `${projectName}-worktrees`);
@@ -276,12 +298,12 @@ export function seedCaptureFixture(
     fs.writeFileSync(path.join(diffSceneDir, 'IntroCard.tsx'), INTRO_CARD);
     // The lens scene reads T-2: six files over three concerns, which is the
     // least a grouping can be drawn over and still look like one.
-    const lensDashboardDir = path.join(worktreesDir, 'T-2', 'src', 'dashboard');
+    const lensPageDir = path.join(worktreesDir, 'T-2', 'src', 'project');
     const lensApiDir = path.join(worktreesDir, 'T-2', 'src', 'api');
     fs.mkdirSync(path.join(lensApiDir, '__tests__'), { recursive: true });
-    fs.writeFileSync(path.join(lensDashboardDir, 'Dashboard.tsx'), DASHBOARD_MODIFIED);
-    fs.writeFileSync(path.join(lensDashboardDir, 'ActivityFeed.tsx'), ACTIVITY_FEED);
-    fs.writeFileSync(path.join(lensDashboardDir, 'activity.css'), ACTIVITY_CSS);
+    fs.writeFileSync(path.join(lensPageDir, 'ProjectPage.tsx'), PROJECT_PAGE_MODIFIED);
+    fs.writeFileSync(path.join(lensPageDir, 'ActivityFeed.tsx'), ACTIVITY_FEED);
+    fs.writeFileSync(path.join(lensPageDir, 'activity.css'), ACTIVITY_CSS);
     fs.writeFileSync(path.join(lensApiDir, 'activity.ts'), ACTIVITY_API);
     fs.writeFileSync(path.join(lensApiDir, '__tests__', 'activity.test.ts'), ACTIVITY_TEST);
   } catch (err) {
@@ -336,4 +358,67 @@ export function seedCaptureFixture(
   captureFixtureLog.info('fixture seeded', { projectPath, tasks: TASK_SEEDS.length });
 
   return { projectPath, projectName };
+}
+
+/** The dev database's automations, with their runs, less the one kept failing for working on that state. */
+export function seedCaptureAutomations(db: Database.Database, projectPath: string): void {
+  const repo = new AutomationRepo(db);
+  const caller = {
+    caller_session: null,
+    caller_run: null,
+    caller_automation: null,
+  };
+  for (const seed of seedData.automations as unknown as AutomationSeed[]) {
+    if (seed.runs[0].outcome === 'failed') continue;
+    writeDefinition({
+      id: seed.id,
+      name: seed.name,
+      project: seed.inProject ? projectPath : null,
+      triggers: seed.triggers.map(
+        ({ inProject, ...trigger }) =>
+          ({
+            ...trigger,
+            ...(inProject && { project: projectPath }),
+          }) as Trigger,
+      ),
+      agent: seed.agent,
+      sandbox: 'default',
+      state: 'active',
+      cap: DEFAULT_CAP,
+      timeLimit: DEFAULT_TIME_LIMIT,
+      command: seed.command,
+      instructions: seed.instructions,
+    });
+    fs.writeFileSync(notesPath(seed.id), `${seed.notes}\n`);
+    for (const [index, run] of [...seed.runs].reverse().entries()) {
+      const id = `run-${seed.id}-${index + 1}`;
+      const startedAt = Date.now() - run.minutesAgo * 60_000;
+      repo.addRun({
+        id,
+        automation_id: seed.id,
+        session_id: null,
+        trial: 0,
+        started_at: startedAt,
+        ended_at: startedAt + run.seconds * 1000,
+        outcome: run.outcome,
+        summary: run.summary,
+        notes_before: null,
+        notes_after: null,
+        output: run.output ?? null,
+        exit_code: run.exitCode ?? null,
+        ...caller,
+      });
+      repo.addDelivery({
+        automation_id: seed.id,
+        at: startedAt,
+        source: run.woke.source,
+        key: run.woke.key ?? `${run.woke.source}:${id}`,
+        words: run.woke.words,
+        payload: null,
+        status: 'accepted',
+        run_id: id,
+        ...caller,
+      });
+    }
+  }
 }

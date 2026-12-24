@@ -5,24 +5,41 @@ import { Screenshot } from '../../components/site/Screenshot';
 <Docs slug="panels">
   <h1>Panels</h1>
   <p class="lead">
-    Attach panels to a terminal or a chat as tabs: a runner for long-running commands, a shell, browser tabs, and
-    rendered markdown files. A plan can open right beside the agent working from it.
+    Keep what you need open beside an agent: the plan it is working from, the dev server, a shell, a browser, or a live
+    map of all your work.
   </p>
 
   <h2>Open a panel</h2>
   <p>
-    Click the <strong>+</strong> button in a terminal's header to open a new tab. It lists a shell,
+    Click the <strong>+</strong> button in a terminal's header to open a new tab. It lists a shell, <strong>Overview</strong>,
     <strong>Run</strong> and the project's scripts, and the markdown files in the worktree. Type to filter them,
     or type a URL or a port to open it in a browser. When the project has a sandbox, <strong>in Host</strong> or
     <strong>in Sandbox</strong> beside the scripts picks where they run. Panels open as tabs, and a terminal can
     hold several of each kind. Tabs shrink
     like browser tabs when crowded. Clicking the active tab collapses the panel back to the bare terminal.
-    Each panel can split beside the terminal or go full width.
+    Each panel can split beside the terminal or go full width. Drag the divider to resize the split, and every
+    terminal and chat uses the same one, after a restart too. Double-click it for equal halves.
   </p>
   <p>
     Agents and scripts open panels through the CLI: <code>ouijit panel open markdown</code>,
-    <code>browser</code>, <code>script</code> and <code>shell</code> attach to the terminal they run in. Adding a panel that is already open
+    <code>browser</code>, <code>script</code>, <code>shell</code> and <code>overview</code> attach to the terminal they run in. Adding a panel that is already open
     activates it instead of duplicating it.
+  </p>
+
+  <h2 id="overview">Overview</h2>
+  <p>
+    A live map of your chats, the tasks and agents they are following, your
+    <a href="/docs/automations/">automations</a>, and the pull requests that came out of it all, across every project
+    and <a href="/docs/machines/">machine</a>. Each one says what it is doing now, and anything waiting on you says
+    <strong>needs you</strong>.
+  </p>
+
+  <Screenshot name="overview" alt="A chat on the left, and beside it the Overview panel mapping the chats, tasks, automations and pull requests it set going" className="docs-screenshot" />
+
+  <p>
+    Rest the pointer on a task to see its branch, uncommitted work, pull request and checks, and open it from
+    there. Click one to fold away what is under it. Pinch or <code>⌘</code>-scroll to zoom. Opened beside the
+    <a href="/docs/chat/">main chat</a>, it lets you talk to the agent running the work while you watch all of it.
   </p>
 
   <h2>Runner</h2>

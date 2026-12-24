@@ -32,7 +32,7 @@ import Docs from '../../layouts/Docs.astro';
   <p>
     Enable <strong>Linear</strong> beside GitHub under <strong>Project Settings &rarr; General &rarr; Experimental</strong>,
     then paste a personal API key into
-    <strong>App Settings &rarr; Integrations</strong>. Make one in Linear under
+    <strong>Settings &rarr; Integrations</strong>. Make one in Linear under
     <strong>Settings &rarr; API</strong>. <strong>Read</strong> and <strong>Create comments</strong> is enough
     to read issues and comment. <strong>Write</strong> also enables the control that moves an issue.
     Limiting the key to one team is fine, and narrows what Ouijit can see.
@@ -132,6 +132,11 @@ import Docs from '../../layouts/Docs.astro';
     newer; on an older server the menu stays as described above.
   </p>
 
+  <p>
+    To close one without merging, press <strong>Close pull request</strong> in the comment box on its Summary. Write
+    something first and the button becomes <strong>Close with comment</strong>.
+  </p>
+
   <h2>Connect pull requests and tasks</h2>
   <p>
     Ouijit links a task to the pull request on its branch automatically, so a PR the agent opened mid-session
@@ -140,6 +145,11 @@ import Docs from '../../layouts/Docs.astro';
   <ul>
     <li><strong>Check out as task</strong> creates a task with a worktree at the pull request's head, with the PR body as its prompt and the PR's base branch as its merge target.</li>
     <li><strong>Create pull request</strong> on a task card pushes the branch and runs <code>gh pr create</code>, so your repository's PR template applies.</li>
+    <li>
+      A task that needs more than one pull request can link them all: <code>ouijit pr link 214 --task 13</code> adds one and
+      <code>ouijit pr unlink 214 --task 13</code> takes it off. <a href="/docs/panels/#overview">Overview</a> shows
+      each with its checks, and the card opens the first.
+    </li>
     <li>A task created from an issue links back, and its pull request closes the issue.</li>
     <li>
       An existing task links to an issue with <code>ouijit issue link 299 --task 42</code>, or

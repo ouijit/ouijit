@@ -1,0 +1,60 @@
+---
+import Docs from '../../layouts/Docs.astro';
+---
+<Docs slug="machines">
+  <h1>Machines</h1>
+  <p class="lead">
+    Run agents on another Mac or a Linux box, just as you do on your own computer. They keep working when you
+    disconnect.
+  </p>
+
+  <h2>Add a machine</h2>
+  <p>
+    Under <strong>Settings &rarr; Machines</strong>, pick a host from your <code>~/.ssh/config</code> or type
+    <code>user@host</code>, and press <strong>Add machine</strong>. If you can reach it with <code>ssh</code>, Ouijit can
+    use it.
+  </p>
+  <p>
+    Ouijit connects, lists what it will copy there, and waits for you to press <strong>Install</strong>. It doesn't
+    need <code>sudo</code> or Node on the machine, and everything it installs goes in <code>~/.ouijit</code>. If the machine wants a
+    password or a sign-in, <strong>Log in</strong> opens a terminal for it.
+  </p>
+  <p>
+    Your agent has to be installed and signed in there too. Click the machine in Settings to see which agents Ouijit
+    found and whether each is signed in.
+  </p>
+
+  <h2>Add a project there</h2>
+  <p>
+    Choose the machine as the location when you add a project, then create one, clone one, or browse to a repository
+    already on it. From then on its tasks, <a href="/docs/diff/">diffs</a>, <a href="/docs/hooks/">hooks</a> and
+    <a href="/docs/panels/">panels</a> work as they do for a project on your computer. The sidebar's
+    <strong>Machines</strong> view groups everything by where it runs.
+  </p>
+
+  <h2>When you disconnect</h2>
+  <p>
+    Close your laptop and the agents on the machine keep working. Open it again and you see
+    everything they did meanwhile. While a machine can't be reached its rows dim, and opening one offers
+    <strong>Retry</strong>.
+  </p>
+  <p>
+    Some Linux machines end your programs when you log out. If yours does, <strong>After you disconnect</strong> on the
+    machine's page shows a command to run there once.
+  </p>
+
+  <h2>Options</h2>
+  <ul>
+    <li><strong>Start at boot</strong> brings its chats back after the machine restarts, before you connect.</li>
+    <li><strong>Forward SSH agent</strong> lets git there use the keys on your computer.</li>
+    <li><strong>Stop Sessions Here</strong> ends every terminal and chat on it.</li>
+    <li>
+      <strong>Remove</strong> ends its sessions and deletes Ouijit from it, including the tasks and chats kept there.
+      Your repositories stay.
+    </li>
+  </ul>
+  <p>
+    <a href="/docs/pull-requests/">Linear</a> works in its projects with the key saved on your computer.
+    <a href="/docs/cli/"><code>ouijit machine</code></a> manages machines from a shell.
+  </p>
+</Docs>

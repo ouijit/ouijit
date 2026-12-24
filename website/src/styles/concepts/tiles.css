@@ -10,7 +10,13 @@
   container-type: inline-size;
 }
 
-/* Sized to the tile, so "hyperproductive with agents" holds one line. */
+@media (max-width: 1100px) {
+  .ct-hero-copy {
+    height: auto;
+    padding-top: 140px;
+  }
+}
+
 .ct-hero-copy .ct-h1 {
   font-size: clamp(30px, 7.4cqi, 64px);
   line-height: 1.04;
@@ -596,8 +602,18 @@
   );
 }
 
+/* No blend mode: one over the sheet's 3D layers multiplies the tile memory
+   Chromium needs for them, and when it runs out, rows of the sheet go blank. */
 .ct-plate-grain {
-  opacity: 0.5;
+  background: #fff;
+  -webkit-mask: var(--ct-noise) 0 0 / 140px;
+  mask: var(--ct-noise) 0 0 / 140px;
+  mix-blend-mode: normal;
+  opacity: 0.235;
+}
+
+:root[data-theme='dark'] .ct-plate-grain {
+  opacity: 0.03;
 }
 
 .ct-slab {
@@ -1145,5 +1161,79 @@
     --s: 0.84;
     --cx: 45%;
     --cy: 30%;
+  }
+}
+
+/* ─── Keeps working: an automation's page, through the review's camera ─── */
+
+.ct-automation-plate {
+  --cx: 56%;
+  --cy: 50%;
+  --s: 1.12;
+}
+
+.ct-automation-sheet {
+  position: relative;
+}
+
+.ct-automation-sheet .ct-sheet {
+  padding-bottom: 0;
+}
+
+.ct-cut {
+  position: relative;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.ct-cut .shot {
+  position: absolute;
+  max-width: none;
+  width: 1392px;
+}
+
+.ct-lifted {
+  overflow: hidden;
+}
+
+.ct-pinned--list {
+  top: 128px;
+  left: -14px;
+  --tilt: 2deg;
+  --k: 1.4;
+  --float: 7.5s;
+  --float-at: -2s;
+}
+
+.ct-pinned--job {
+  top: 366px;
+  left: 258px;
+  --tilt: -1.5deg;
+  --float: 6.2s;
+  --float-at: -4s;
+}
+
+.ct-pinned--trigger {
+  top: 534px;
+  left: 250px;
+  --tilt: 1deg;
+  --k: 0.6;
+  --float: 8.4s;
+  --float-at: -1s;
+}
+
+.ct-pinned--list .ct-lifted {
+  zoom: 1.3;
+}
+
+.ct-pinned--job .ct-lifted,
+.ct-pinned--trigger .ct-lifted {
+  zoom: 1.12;
+}
+
+@media (max-width: 760px) {
+  .ct-automation-plate {
+    --cx: 46%;
+    --s: 0.72;
   }
 }

@@ -6,7 +6,7 @@
 
 <br><br>
 
-Ouijit is a task and terminal manager for running Claude Code, Codex, Pi and OpenCode in parallel. Each task gets its own git worktree and opens as a chat or a terminal, where hooks start the agent on the task's prompt. A main chat runs the board across your projects, and the `ouijit` CLI lets any agent create tasks, move cards, steer other agents and open panels beside itself. Diffs, pull requests and issues are reviewed in the same window, and a note on a diff line goes to the agent working in that worktree. Agents can run sandboxed.
+Ouijit is a task and terminal manager for running Claude Code, Codex, Pi and OpenCode in parallel. Each task gets its own git worktree and opens as a chat or a terminal, where hooks start the agent on the task's prompt. A main chat starts and follows tasks across your projects, and the `ouijit` CLI lets any agent start tasks, steer other agents and show you a plan or a page as it works. Diffs, pull requests and issues are reviewed in the same window, and a note on a diff line goes to the agent working in that worktree. Agents can run sandboxed, and they keep working after you quit the app, on your computer or on others over SSH.
 
 Download the latest release:
 
@@ -19,8 +19,8 @@ Free and open source under AGPL-3.0. No account, no sign-in, no telemetry. Every
 [Website](https://ouijit.com/) · [Docs](https://ouijit.com/docs/) · [FAQ](https://ouijit.com/faq/) · [All releases](https://github.com/ouijit/ouijit/releases)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/screenshots/home-chat-dark.png">
-  <img src="website/public/assets/screenshots/home-chat-light.png" alt="The main chat splitting work into three tasks and following them, with the plan it wrote open beside it" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/screenshots/overview-dark.png">
+  <img src="website/public/assets/screenshots/overview-light.png" alt="A chat getting a release ready, and beside it the Overview panel mapping the project chats, tasks, automations and pull requests it is following" width="100%">
 </picture>
 
 ## Chat
@@ -31,6 +31,10 @@ Describe the work in the main chat and it splits it into tasks across your proje
   <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/screenshots/task-ask-dark.png">
   <img src="website/public/assets/screenshots/task-ask-light.png" alt="A task open as a chat, asking to run a command on your computer, beside a browser tab showing the app it is building" width="100%">
 </picture>
+
+## Overview
+
+Overview is a live map of what your chats have set going, down to the pull requests and their checks, across every project and machine. Whatever is waiting on you says so. Open it beside a chat to talk to the agent running the work while you watch all of it.
 
 ## Tasks and worktrees
 
@@ -43,7 +47,7 @@ Tasks live on a kanban board. Dragging a card between To Do, In Progress, In Rev
 
 ## Terminals and panels
 
-Terminals sit in a stack. Panels attach as tabs: a runner for the dev server or any script, a shell, a browser, and markdown files with Mermaid diagrams, so a plan opens beside the agent working from it. Shells outside any task sit in the sidebar beside the tasks. Tag terminals and the Tags view groups them.
+Terminals sit in a stack. See only what is waiting on you, or everything by project, machine or tag. Panels attach as tabs: a runner for the dev server or any script, a shell, a browser, and markdown files with Mermaid diagrams, so a plan opens beside the agent working from it. Shells outside any task sit in the sidebar beside the tasks.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/screenshots/preview-dark.png">
@@ -76,6 +80,10 @@ ouijit hook set start --name "Agent" --command 'claude "$OUIJIT_TASK_DESCRIPTION
 ouijit pr draft add 116 --file src/api.ts --line 88 --body "throws when the token is missing"
 # "switch to dracula"
 ouijit theme use dracula
+# "fix my pull requests when their checks fail"
+ouijit automation create "Fix failing pull requests" --project . --every 15m --instructions "Fix my open pull requests whose checks fail"
+# "show me everything that's running"
+ouijit panel open overview
 # "open your plan next to you"
 ouijit panel open markdown ./plan.md
 # "show me the app"
@@ -95,7 +103,7 @@ It works from your shell too, with JSON output. Full command list in the [docs](
 
 ## Diffs, pull requests, and issues
 
-Every task terminal includes a diff of its worktree against its merge target, uncommitted changes, or any base you pick, with word-level highlighting. Leave a note on a diff line and it goes to the agent working in that worktree, re-anchoring as the code moves. An experimental GitHub surface adds a pull request inbox, review comments staged locally until you send them, and merging. It drives the `gh` CLI, so `gh auth login` is the only setup.
+Every task terminal includes a diff of its worktree against its merge target, uncommitted changes, or any base you pick, with word-level highlighting. Leave a note on a diff line and it goes to the agent working in that worktree, re-anchoring as the code moves. An experimental GitHub surface adds a pull request inbox, review comments staged locally until you send them, and merging or closing. A task can carry several pull requests. It drives the `gh` CLI, so `gh auth login` is the only setup.
 
 An issues list sits beside it, fed by GitHub, Linear, or both. Each group, from triage to the repo's open issues, is answered by whichever tracker can answer it, so an `ENG-231` and a `#299` sit side by side. Turn an issue into a task and it starts on the branch name Linear suggested; the pull request opened from it carries the identifier, so the issue moves when the work lands.
 
@@ -119,11 +127,20 @@ An experimental analysis reads the repository's history and marks hotspots, file
 
 Run agents with their permission checks off without handing them your machine. Each project picks a default, Host, Sandbox or Custom, and any terminal, chat, hook, runner, or single command (`ouijit sandbox -- claude …`) can go elsewhere, so the agent runs contained while the dev server beside it stays on the host. The sandbox is [nono](https://github.com/nolabs-ai/nono), in place under Seatbelt/Landlock and configured by a profile file per project, or a launcher of your own.
 
-## Sessions keep running
+## Automations
 
-Quitting Ouijit leaves its terminals and chats running, and an update restarts Ouijit without ending them. After a reboot or a crash they come back in their worktrees, under their last screen, with the agent resumed where it can be.
+Give an agent a job that repeats, such as checking CI on main every five minutes, and it keeps at it while Ouijit is closed. An automation runs on a schedule, when a task moves or a pull request changes, or when something outside calls it. Put a command in front and the agent wakes only when there is something to do. Ask a chat for one, and it drafts the automation and tries it before you create it.
 
-Turn on a host from `~/.ssh/config` in Settings → Machines and its sessions sit on the board beside yours. Ouijit installs itself there, a Mac or Linux with or without Node, and Linear goes through this computer's key.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/screenshots/automation-dark.png">
+  <img src="website/public/assets/screenshots/automation-light.png" alt="An automation that watches CI on main every five minutes, with its recent runs, instructions and trigger" width="100%">
+</picture>
+
+## Work that keeps going
+
+Quit Ouijit and your agents keep working. Open it again and everything is as you left it, with whatever they did meanwhile, and an update doesn't end a terminal. After a reboot or a crash, terminals and chats come back in their worktrees, with the agent resumed where it can be. Ouijit can also keep your computer awake while agents work.
+
+To keep going with your laptop shut, add another Mac or a Linux box under Settings → Machines. If you can reach it over SSH, you can run tasks there just as you do on your own computer. Ouijit shows what it will install there before it does, and needs neither `sudo` nor Node.
 
 ## Themes
 
@@ -133,7 +150,7 @@ Choose system, light, dark, or one of five presets, or define your own theme as 
 
 ## Everything else
 
-A sidebar across every project, a configurable projects folder, `git init` for folders that need it, an editor launcher, health checks for the agent CLIs, first-run onboarding, terminal font settings, auto-update on macOS with release notes, and a local REST API behind the CLI.
+A sidebar across every project, a configurable projects folder, `git init` for folders that need it, an editor launcher, health checks for the agent CLIs, first-run onboarding, terminal font settings, keyboard shortcuts you can change, a choice of Enter or ⌘ Enter to send, auto-update on macOS with release notes, and a local REST API behind the CLI.
 
 ## Setup
 

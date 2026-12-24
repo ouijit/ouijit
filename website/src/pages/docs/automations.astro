@@ -1,0 +1,79 @@
+---
+import Docs from '../../layouts/Docs.astro';
+import { Screenshot } from '../../components/site/Screenshot';
+---
+<Docs slug="automations">
+  <h1>Automations</h1>
+  <p class="lead">
+    Give an agent a job that repeats, such as checking CI on main every five minutes. It keeps running while
+    Ouijit is closed.
+  </p>
+
+  <Screenshot name="automation" alt="An automation that watches CI on main every five minutes, with its recent runs, instructions and trigger" className="docs-screenshot" />
+
+  <h2>Create one</h2>
+  <p>
+    Ask a chat for it, and it drafts the automation, tries it once and shows it to you to edit or create.
+    Or choose <strong>New automation</strong> from a project's menu, or the <strong>+</strong> in the sidebar's
+    <strong>Automations</strong> view, and fill it in yourself. <strong>Run a trial</strong> shows you what a run does
+    before you press <strong>Create</strong>.
+  </p>
+  <p>Each automation has instructions, a command, or both:</p>
+  <table>
+    <thead>
+      <tr><th>You give it</th><th>Each run</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Instructions</strong></td><td>An agent does what they say.</td></tr>
+      <tr><td><strong>Command</strong></td><td>The command runs, with no agent. Its last line of output is the result.</td></tr>
+      <tr><td><strong>Both</strong></td><td>The command runs first. The agent starts only if it printed something, and reads what it printed.</td></tr>
+    </tbody>
+  </table>
+  <p>
+    Use both to check often without spending tokens. A command that lists failed CI runs prints nothing while main is
+    green, so the agent starts only when there is something to fix.
+  </p>
+
+  <h2>Triggers</h2>
+  <p>Give an automation as many as it needs.</p>
+  <ul>
+    <li><strong>Schedule</strong>: type when, such as <code>5 minutes</code>, <code>day at 8:00</code> or <code>weekday at 9:00</code>.</li>
+    <li>
+      <strong>Ouijit event</strong>: a task moves, an agent finishes a turn or asks for approval, a hook fails, or a
+      pull request changes. Narrow it to one project, a column, or only your own pull requests.
+    </li>
+    <li>
+      <strong>Endpoint</strong>: something outside calls it, with <code>ouijit automation trigger</code> or a request to
+      a URL. The URL answers on this machine, or across your tailnet, and needs its secret, which is shown once.
+    </li>
+  </ul>
+
+  <h2>Say where results go</h2>
+  <p>
+    Name the place in the instructions, such as a new task for each failure or a message to the main chat. Each run is a
+    fresh session that reads the notes the last one left, so it can tell what it has already reported.
+  </p>
+
+  <h2>Follow its runs</h2>
+  <p>
+    Automations sit in the sidebar under their project. Click one for its runs, each with the line it ended on, and
+    open a run to read all of it. <strong>Run now</strong>, <strong>Pause</strong> and <strong>Edit</strong> are at
+    the top, and its notes are at the bottom.
+  </p>
+  <p>
+    The sidebar's <strong>Inbox</strong> lists an automation when a run is waiting for your approval, or when its runs
+    start failing. One failed run marks it Degraded. After three in a row it is Failed, and stops until you resume it.
+    A schedule missed while the computer slept runs once when it wakes.
+  </p>
+
+  <h2>Where it runs</h2>
+  <p>
+    An automation can belong to a project or stand on its own, run on your computer or on
+    <a href="/docs/machines/">another machine</a>, and use any agent that <a href="/docs/chat/">Chat</a> does. It runs in the
+    project's default place, Host or a <a href="/docs/sandbox/">sandbox</a>, unless you pick another.
+  </p>
+  <p>
+    <a href="/docs/cli/#automations"><code>ouijit automation</code></a> does all of this from a shell, with limits on
+    how long a run can take and how often it can be called.
+  </p>
+</Docs>

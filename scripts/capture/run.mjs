@@ -2,27 +2,35 @@
 /**
  * Marketing screenshot driver.
  *
- * Boots the app in capture mode against a temp userData dir, waits for the
- * ready sentinel, then navigates + screencaptures each scene. macOS only —
- * uses `screencapture -l <windowId>`.
+ * Boots the e2e build in capture mode against a temp home, waits for it to be
+ * ready, then navigates to each scene and captures it. macOS only.
+ *
+ * Nothing shows on the screen: the window stays hidden, the app has no Dock
+ * icon, and `frame.mjs` puts the window's edge and traffic lights around what
+ * the page drew.
  *
  * Env:
  *   OUIJIT_CAPTURE_KEEP=1  leave the temp dir + app running for inspection
- *   OUIJIT_CAPTURE_SKIP_SCREENCAPTURE=1  dry-run navigate-only
+ *   OUIJIT_CAPTURE_NATIVE=1  show the window and photograph it with `screencapture`,
+ *                            to renew the frame; needs Screen Recording permission
  *   OUIJIT_CAPTURE_SCENES=chat,diff  capture only these scenes, in both themes, and no theme composite
  *   OUIJIT_CAPTURE_OUT_DIR=/tmp/shots  write there instead of the website's screenshots
+ *   OUIJIT_CAPTURE_SCALE=3  capture at this scale, not 2, as `<file>-<theme>@3x.png`. The run does
+ *                           this itself for the hero's scenes, which large screens draw past 2x.
  *
  * Usage: npm run capture
  */
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
+import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodePng, encodePng, composeDiagonalSlices } from './composite.mjs';
+import { frameShot } from './frame.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -35,36 +43,46 @@ const OUT_DIR = process.env.OUIJIT_CAPTURE_OUT_DIR
   : path.join(REPO_ROOT, 'website', 'public', 'assets', 'screenshots');
 
 if (process.platform !== 'darwin') {
-  console.error('npm run capture is macOS only (uses screencapture).');
+  console.error('npm run capture is macOS only.');
   process.exit(1);
 }
 
 const KEEP = process.env.OUIJIT_CAPTURE_KEEP === '1';
+const NATIVE = process.env.OUIJIT_CAPTURE_NATIVE === '1';
+const SCALE = Number(process.env.OUIJIT_CAPTURE_SCALE ?? 2);
+const HERO_SCALE = 3;
 
-const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-capture-'));
+const tempRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-capture-')));
 const userDataDir = path.join(tempRoot, 'userData');
-fs.mkdirSync(userDataDir, { recursive: true });
+const home = path.join(tempRoot, 'home');
+const HOME_ENV = {
+  HOME: home,
+  XDG_CONFIG_HOME: path.join(home, '.config'),
+  XDG_DATA_HOME: path.join(home, '.local', 'share'),
+  XDG_STATE_HOME: path.join(home, '.local', 'state'),
+  XDG_CACHE_HOME: path.join(home, '.cache'),
+  ZDOTDIR: path.join(home, '.zdotdir'),
+};
+for (const dir of [userDataDir, ...Object.values(HOME_ENV)]) fs.mkdirSync(dir, { recursive: true });
 
 const captureToken = randomBytes(32).toString('hex');
 
-const PROJECT_NAME = 'horizon';
-const CODE_DIR = path.join(os.homedir(), 'Code');
-const projectPath = path.join(CODE_DIR, PROJECT_NAME);
-const worktreesPath = path.join(CODE_DIR, `${PROJECT_NAME}-worktrees`);
-if (fs.existsSync(projectPath)) {
-  console.error(
-    `Refusing to overwrite existing ${projectPath}. Move or delete it, ` +
-      `or set OUIJIT_CAPTURE_PROJECT_NAME to a different name.`,
-  );
+const PROJECT_NAME = 'ouijit';
+// The app shortens /Users/<name> to ~, and this one is nobody's home.
+const codePath = '/Users/Shared/Code';
+if (fs.existsSync(codePath)) {
+  console.error(`${codePath} is already there. Move it, or remove it if an earlier run was cut off.`);
   process.exit(1);
 }
-fs.mkdirSync(CODE_DIR, { recursive: true });
+fs.mkdirSync(codePath);
+const projectPath = path.join(codePath, PROJECT_NAME);
+const worktreesPath = path.join(codePath, `${PROJECT_NAME}-worktrees`);
 
 // Sized for a half-split pane beside the sidebar (53 cols); anything wider
 // wraps and tears.
 const CLAUDE_RULE = '\x1b[38;5;240m' + '─'.repeat(52) + '\x1b[0m\r\n';
 const CLAUDE_SCREEN = [
-  '\x1b[38;5;245m>\x1b[0m \x1b[38;5;252mSplit the onboarding wizard into a stepper with\r\n',
+  '\x1b[38;5;245m>\x1b[0m \x1b[38;5;252mSplit first-run setup into a stepper with\r\n',
   '  saved progress, and move the welcome copy into a\r\n',
   '  reusable intro component so the marketing site\r\n',
   '  can embed it too.\x1b[0m\r\n',
@@ -95,7 +113,7 @@ const VITE_SCREEN = [
   '  \x1b[38;5;108m➜\x1b[0m  \x1b[1mNetwork\x1b[0m: use --host to expose\r\n',
   '  \x1b[38;5;108m➜\x1b[0m  press \x1b[1mh + enter\x1b[0m to show help\r\n\r\n',
   '\x1b[38;5;244m11:52:18 AM\x1b[0m [vite] hmr update \x1b[38;5;108m/src/onboarding/Stepper.tsx\x1b[0m\r\n',
-  '\x1b[38;5;244m11:52:19 AM\x1b[0m [vite] page reload \x1b[38;5;108msrc/routes/dashboard.tsx\x1b[0m\r\n',
+  '\x1b[38;5;244m11:52:19 AM\x1b[0m [vite] page reload \x1b[38;5;108msrc/project/ProjectPage.tsx\x1b[0m\r\n',
 ].join('');
 
 // What the preview scene's webview shows — the onboarding stepper the seeded
@@ -104,7 +122,7 @@ const PREVIEW_PAGE = `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
-<title>Workspace · horizon</title>
+<title>Set up Ouijit</title>
 <style>
   * { margin: 0; box-sizing: border-box; }
   ::-webkit-scrollbar { display: none; }
@@ -124,13 +142,6 @@ const PREVIEW_PAGE = `<!doctype html>
   }
   .crumb { color: #83858e; }
   .crumb b { color: #dddee3; font-weight: 550; }
-  .spacer { flex: 1; }
-  .avatars { display: flex; }
-  .avatar {
-    width: 22px; height: 22px; border-radius: 50%; margin-left: -6px;
-    border: 2px solid #0e0f12; background: #3b4252; color: #d5d8e0;
-    font-size: 9px; font-weight: 600; display: grid; place-items: center;
-  }
   main { max-width: 560px; margin: 0 auto; padding: 40px 24px 24px; }
   .step { font-size: 12px; color: #83858e; margin-bottom: 6px; }
   .bar { height: 2px; background: #24262c; border-radius: 1px; margin-bottom: 28px; }
@@ -142,12 +153,6 @@ const PREVIEW_PAGE = `<!doctype html>
   input, .select {
     width: 100%; padding: 8px 10px; border-radius: 7px; font-size: 14px;
     border: 1px solid #ffffff1a; background: #131418; color: #dddee3;
-  }
-  .url { display: flex; align-items: center; }
-  .url input { border-radius: 7px 0 0 7px; border-right: none; text-align: right; padding-right: 2px; width: 40%; }
-  .url .suffix {
-    flex: 1; padding: 8px 10px 8px 2px; border: 1px solid #ffffff1a; border-left: none;
-    border-radius: 0 7px 7px 0; background: #131418; color: #6d6f78;
   }
   .select { display: flex; justify-content: space-between; color: #dddee3; }
   .select span:last-child { color: #6d6f78; }
@@ -170,33 +175,31 @@ const PREVIEW_PAGE = `<!doctype html>
 </head>
 <body>
   <header>
-    <div class="mark">h</div>
-    <span class="crumb">horizon / <b>Getting started</b></span>
-    <div class="spacer"></div>
-    <div class="avatars"><div class="avatar">MK</div><div class="avatar">JT</div><div class="avatar">+3</div></div>
+    <div class="mark">O</div>
+    <span class="crumb">Ouijit / <b>Getting started</b></span>
   </header>
   <main>
-    <div class="step">Step 2 of 3 · Workspace</div>
+    <div class="step">Step 2 of 3 · Project</div>
     <div class="bar"><i></i></div>
-    <h1>Set up your workspace</h1>
-    <div class="sub">This is where your team's projects and docs live. You can rename it any time.</div>
+    <h1>Add your first project</h1>
+    <div class="sub">A project is a git repository on this computer. Each task in it gets a worktree of its own.</div>
     <div class="field">
-      <label for="name">Workspace name</label>
-      <input id="name" value="Horizon HQ">
+      <label for="folder">Folder</label>
+      <input id="folder" value="~/Code/ouijit">
     </div>
     <div class="field">
-      <label for="slug">Workspace URL</label>
-      <div class="url"><input id="slug" value="horizon-hq"><span class="suffix">.usehorizon.app</span></div>
-      <div class="hint">Lowercase letters, numbers, and dashes only.</div>
+      <label>New worktrees</label>
+      <div class="select"><span>Quick start</span><span>⌄</span></div>
+      <div class="hint">Copies ignored files like .env, so a task is ready to run.</div>
     </div>
     <div class="field">
-      <label>Data region</label>
-      <div class="select"><span>United States (us-east)</span><span>⌄</span></div>
+      <label>Branch from</label>
+      <div class="select"><span>main</span><span>⌄</span></div>
     </div>
     <div class="row">
       <div>
-        <label>Allow email domain sign-up</label>
-        <p>Anyone with an @horizon.dev address can join without an invite.</p>
+        <label>Run tasks in the sandbox</label>
+        <p>An agent can change files only in its own worktree.</p>
       </div>
       <div class="toggle"><i></i></div>
     </div>
@@ -205,14 +208,13 @@ const PREVIEW_PAGE = `<!doctype html>
       <button class="continue">Continue</button>
     </div>
   </main>
-  <footer>You can change these later in Settings → Workspace.</footer>
+  <footer>You can change these later in Project Settings.</footer>
 </body>
 </html>
 `;
 
-// The invoices page as the three invoice tasks leave it: the export button and
-// a checkbox column, two rows picked. The task-ask scene opens it beside a chat.
-const INVOICES_PAGE = fs.readFileSync(path.join(__dirname, 'invoicesPage.html'), 'utf8');
+// What the hook history task is building. The task-ask scene opens it beside its chat.
+const HOOK_RUNS_PAGE = fs.readFileSync(path.join(__dirname, 'hookRunsPage.html'), 'utf8');
 
 /** Narrower than CLAUDE_RULE: the lens scene gives this terminal a third of
  *  the split, 38 columns. */
@@ -221,7 +223,7 @@ const FEED_RULE = '\x1b[38;5;240m' + '─'.repeat(36) + '\x1b[0m\r\n';
 // Wrapped to the rule's width for the same reason.
 const FEED_SCREEN = [
   '\x1b[38;5;245m>\x1b[0m \x1b[38;5;252mAdd an activity feed to the\r\n',
-  '  dashboard, polling the events\r\n',
+  '  project page, polling the events\r\n',
   '  table so it keeps up.\x1b[0m\r\n',
   '\r\n',
   "\x1b[38;5;252m⏺\x1b[0m I'll add the query first, then\r\n",
@@ -230,7 +232,7 @@ const FEED_SCREEN = [
   '\x1b[38;5;114m⏺\x1b[0m \x1b[1mWrite(src/api/activity.ts)\x1b[0m\r\n',
   '\x1b[38;5;244m  ⎿  Wrote 16 lines\x1b[0m\r\n',
   '\r\n',
-  '\x1b[38;5;114m⏺\x1b[0m \x1b[1mEdit(src/dashboard/Dashboard.tsx)\x1b[0m\r\n',
+  '\x1b[38;5;114m⏺\x1b[0m \x1b[1mEdit(src/project/ProjectPage.tsx)\x1b[0m\r\n',
   '\x1b[38;5;244m  ⎿  Updated with 11 additions\x1b[0m\r\n',
   '\r\n',
   '\x1b[38;5;204m✳\x1b[0m Simmering… \x1b[38;5;244m(1m 12s · ↓ 5.4k tokens)\x1b[0m\r\n',
@@ -245,7 +247,7 @@ function startPreviewServer(port) {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(req.url?.startsWith('/invoices') ? INVOICES_PAGE : PREVIEW_PAGE);
+      res.end(req.url?.startsWith('/hook-runs') ? HOOK_RUNS_PAGE : PREVIEW_PAGE);
     });
     // The preferred port matches the seeded vite screen's printed URL; when
     // something real is already listening there, any free port still works.
@@ -255,12 +257,12 @@ function startPreviewServer(port) {
 }
 
 const SANDBOX_SCREEN = [
-  '\x1b[38;5;75m╭─ horizon\x1b[0m \x1b[2m(sandbox)\x1b[0m \x1b[38;5;75m──────────────────────────────╮\x1b[0m\r\n',
-  '\x1b[38;5;75m│\x1b[0m sandbox:~/horizon$ npm run check\r\n',
+  '\x1b[38;5;75m╭─ ouijit\x1b[0m \x1b[2m(sandbox)\x1b[0m \x1b[38;5;75m───────────────────────────────╮\x1b[0m\r\n',
+  '\x1b[38;5;75m│\x1b[0m sandbox:~/ouijit$ npm run check\r\n',
   '\x1b[38;5;75m│\x1b[0m \x1b[38;5;108m✓\x1b[0m tsc --noEmit\r\n',
   '\x1b[38;5;75m│\x1b[0m \x1b[38;5;108m✓\x1b[0m eslint src/\r\n',
   '\x1b[38;5;75m│\x1b[0m \x1b[38;5;108m✓\x1b[0m prettier --check src/\r\n',
-  '\x1b[38;5;75m│\x1b[0m sandbox:~/horizon$ \x1b[5m▋\x1b[0m\r\n',
+  '\x1b[38;5;75m│\x1b[0m sandbox:~/ouijit$ \x1b[5m▋\x1b[0m\r\n',
   '\x1b[38;5;75m╰──────────────────────────────────────────────╯\x1b[0m\r\n',
 ].join('');
 
@@ -295,30 +297,30 @@ function buildTerminalSeeds() {
     {
       ptyId: 'capture-pty-2',
       taskId: 2,
-      label: 'Add activity feed to dashboard',
+      label: 'Add activity feed to projects',
       summary: 'Wiring the activity feed stream',
       status: 'thinking',
-      worktreeBranch: 'dashboard-activity-feed-120',
+      worktreeBranch: 'project-activity-feed-120',
       worktreePath: path.join(worktreesPath, 'T-2'),
       content: FEED_SCREEN,
     },
     {
       ptyId: 'capture-pty-3',
       taskId: 3,
-      label: 'Polish invitation email template',
-      summary: 'Invite email copy tightened',
+      label: 'Tighten the update notice copy',
+      summary: 'Update notice down to one line',
       status: 'ready',
-      worktreeBranch: 'invite-email-polish-119',
+      worktreeBranch: 'update-notice-copy-119',
       worktreePath: path.join(worktreesPath, 'T-3'),
       content: CLAUDE_SCREEN,
     },
     {
       ptyId: 'capture-pty-4',
       taskId: 4,
-      label: 'Refine CTA button hover states',
-      summary: 'Aligning hover states with design tokens',
+      label: 'Refine toolbar hover states',
+      summary: 'Aligning hover states with theme tokens',
       status: 'thinking',
-      worktreeBranch: 'cta-hover-states-121',
+      worktreeBranch: 'toolbar-hover-states-121',
       worktreePath: path.join(worktreesPath, 'T-4'),
       sandboxProvider: 'nono',
       content: SANDBOX_SCREEN,
@@ -424,249 +426,473 @@ function cardChatSeed(taskId, label, branch, { status, nodes, contextTokens, unr
 function buildChatSeed() {
   const { at, tool, say, user } = transcript(Date.now() - 7 * 60_000);
   const nodes = [
-    user('u1', 0, 'Add an activity feed to the dashboard. Poll the events table so it keeps up.'),
+    user('u1', 0, 'Add an activity feed to the project page. Poll the events table so it keeps up.'),
     {
       id: 'r1',
       kind: 'reasoning',
       parentId: null,
       createdAt: at(2),
       endedAt: at(11),
-      text: 'The dashboard reads from the api layer, so the query belongs there.',
+      text: 'The project page reads from the api layer, so the query belongs there.',
       status: 'completed',
     },
-    tool('t1', 12, 'read', 'Read the dashboard layout'),
+    tool('t1', 12, 'read', 'Read the project page'),
     tool('t2', 18, 'search', 'Find where events are stored'),
-    say('s1', 25, "I'll add the query first, then the component, then wire it into the dashboard."),
+    say('s1', 25, "I'll add the query first, then the component, then wire it into the project page."),
     tool('t3', 31, 'edit', 'Add the activity query', { files: [{ path: 'src/api/activity.ts', change: 'add' }] }),
     tool('t4', 58, 'edit', 'Add the feed component', {
-      files: [{ path: 'src/dashboard/ActivityFeed.tsx', change: 'add' }],
+      files: [{ path: 'src/project/ActivityFeed.tsx', change: 'add' }],
     }),
-    tool('t5', 96, 'edit', 'Wire the feed into the dashboard', {
-      files: [{ path: 'src/dashboard/Dashboard.tsx', change: 'modify' }],
+    tool('t5', 96, 'edit', 'Wire the feed into the project page', {
+      files: [{ path: 'src/project/ProjectPage.tsx', change: 'modify' }],
     }),
     tool('t6', 130, 'command', 'Run the tests', { command: 'npm test', output: '14 passing', exitCode: 0 }),
     say(
       's2',
       214,
-      'The feed is on the dashboard and refreshes every five seconds.\n\n' +
+      'The feed is on the project page and refreshes every five seconds.\n\n' +
         '- **src/api/activity.ts** reads the newest 50 events\n' +
         '- **ActivityFeed.tsx** lists them, newest first\n\n' +
-        'The tests pass. Should it stop polling while the tab is hidden?',
+        'The tests pass. Should it stop polling while the window is hidden?',
     ),
-    user('u2', 300, 'Yes, pause it while the tab is hidden.'),
+    user('u2', 300, 'Yes, pause it while the window is hidden.'),
     tool('t7', 309, 'read', 'Read the polling hook'),
-    tool('t8', 318, 'edit', 'Pause polling while the tab is hidden', {
+    tool('t8', 318, 'edit', 'Pause polling while the window is hidden', {
       status: 'running',
-      files: [{ path: 'src/dashboard/Dashboard.tsx', change: 'modify' }],
+      files: [{ path: 'src/project/ProjectPage.tsx', change: 'modify' }],
     }),
   ];
-  return cardChatSeed(2, 'Add activity feed to dashboard', 'dashboard-activity-feed-120', {
+  return cardChatSeed(2, 'Add activity feed to projects', 'project-activity-feed-120', {
     status: 'running',
     nodes,
     contextTokens: 41_000,
   });
 }
 
-// Tasks 13 to 15 in seedData.json: what Chat split the invoices work into.
-const INVOICE_TASKS = {
-  csv: { taskId: 13, label: 'Add CSV export to invoices table', branch: 'invoices-csv-export-126' },
-  rows: { taskId: 14, label: 'Add per-row selection to invoices', branch: 'invoices-row-selection-127' },
-  webhooks: { taskId: 15, label: 'Refactor billing webhook router', branch: 'billing-webhook-router-128' },
+// Tasks 13 to 15 in seedData.json: what Chat split the review work into.
+const REVIEW_TASKS = {
+  copy: { taskId: 13, label: 'Copy diff notes as Markdown', branch: 'copy-diff-notes-126' },
+  select: { taskId: 14, label: 'Select several diff notes at once', branch: 'select-diff-notes-127' },
+  hooks: { taskId: 15, label: 'Keep a history of hook runs', branch: 'hook-run-history-128' },
 };
 
-function invoiceChat(key, options) {
-  const { taskId, label, branch } = INVOICE_TASKS[key];
+function reviewChat(key, options) {
+  const { taskId, label, branch } = REVIEW_TASKS[key];
   return cardChatSeed(taskId, label, branch, options);
 }
 
-function csvExportChat() {
+function copyNotesChat() {
   const { tool, say, user } = transcript(Date.now() - 5 * 60_000);
-  return invoiceChat('csv', {
+  return reviewChat('copy', {
     status: 'idle',
     unread: true,
     contextTokens: 38_000,
     nodes: [
-      user('u1', 0, 'Export the invoices table as CSV, with the filters that are applied.'),
-      tool('t1', 4, 'read', 'Read the invoices table'),
-      tool('t2', 11, 'edit', 'Add the CSV writer', { files: [{ path: 'src/invoices/exportCsv.ts', change: 'add' }] }),
-      tool('t3', 40, 'edit', 'Add Export to the toolbar', {
-        files: [{ path: 'src/invoices/InvoicesToolbar.tsx', change: 'modify' }],
+      user('u1', 0, 'Copy the notes on a diff as Markdown, each with its file and line.'),
+      tool('t1', 4, 'read', 'Read the diff notes list'),
+      tool('t2', 11, 'edit', 'Write notes as Markdown', {
+        files: [{ path: 'src/components/diff/notesMarkdown.ts', change: 'add' }],
       }),
-      tool('t4', 66, 'command', 'Run the invoices tests', {
-        command: 'npm test -- invoices',
+      tool('t3', 40, 'edit', 'Add Copy to the notes bar', {
+        files: [{ path: 'src/components/diff/NotesBar.tsx', change: 'modify' }],
+      }),
+      tool('t4', 66, 'command', 'Run the diff notes tests', {
+        command: 'npm test -- diffNotes',
         output: '22 passing',
         exitCode: 0,
       }),
       say(
         's1',
         92,
-        'Export is in the invoices toolbar. It writes the rows the current filters show, with the column headers as they read on screen. The tests pass.',
+        'Copy is in the notes bar. It writes each note under its file, with its line number and the code it was left on. The tests pass.',
       ),
     ],
   });
 }
 
-function rowSelectionChat() {
+function selectNotesChat() {
   const { tool, user } = transcript(Date.now() - 5 * 60_000);
-  return invoiceChat('rows', {
+  return reviewChat('select', {
     status: 'running',
     contextTokens: 52_000,
     nodes: [
-      user('u1', 0, 'Let rows in the invoices table be selected one at a time, with a header checkbox for the page.'),
-      tool('t1', 5, 'read', 'Read the invoices table'),
+      user(
+        'u1',
+        0,
+        'Let the notes on a diff be selected one at a time, with a checkbox on each file for all of its notes.',
+      ),
+      tool('t1', 5, 'read', 'Read the diff notes list'),
       tool('t2', 14, 'edit', 'Add a checkbox column', {
-        files: [{ path: 'src/invoices/InvoicesTable.tsx', change: 'modify' }],
+        files: [{ path: 'src/components/diff/DiffNotes.tsx', change: 'modify' }],
       }),
-      tool('t3', 61, 'edit', 'Keep the selection across pages', {
-        files: [{ path: 'src/invoices/useSelection.ts', change: 'add' }],
+      tool('t3', 61, 'edit', 'Keep the selection across files', {
+        files: [{ path: 'src/components/diff/useNoteSelection.ts', change: 'add' }],
       }),
-      tool('t4', 120, 'command', 'Run the invoices tests', { command: 'npm test -- invoices', status: 'running' }),
+      tool('t4', 120, 'command', 'Run the diff notes tests', { command: 'npm test -- diffNotes', status: 'running' }),
     ],
   });
 }
 
 const MIGRATE_ASK = {
-  from: `capture-chat-${INVOICE_TASKS.webhooks.taskId}`,
+  from: `capture-chat-${REVIEW_TASKS.hooks.taskId}`,
   askId: 'capture-ask-1',
-  command: 'npm run db:migrate',
-  cwd: path.join(worktreesPath, `T-${INVOICE_TASKS.webhooks.taskId}`),
+  command: 'npm run db:seed',
+  cwd: path.join(worktreesPath, `T-${REVIEW_TASKS.hooks.taskId}`),
 };
 
-function webhookRouterChat({ asking }) {
+function hookHistoryChat() {
   const { at, tool, say, user } = transcript(Date.now() - 5 * 60_000);
   const nodes = [
-    user('u1', 0, 'Route billing webhooks by event type, and record each delivery so a retry is not handled twice.'),
-    tool('t1', 6, 'read', 'Read the webhook handler'),
-    tool('t2', 13, 'search', 'Find where deliveries are logged'),
-    tool('t3', 25, 'edit', 'Split the router by event type', {
-      files: [{ path: 'src/billing/webhooks/router.ts', change: 'modify' }],
+    user('u1', 0, 'Record each hook run with its exit code, so a task shows what ran and when.'),
+    tool('t1', 6, 'read', 'Read the hook runner'),
+    tool('t2', 13, 'search', 'Find where hook output goes'),
+    tool('t3', 25, 'edit', 'Record each run as it ends', {
+      files: [{ path: 'src/hooks/hookRunner.ts', change: 'modify' }],
     }),
-    tool('t4', 71, 'edit', 'Add the deliveries migration', {
-      files: [{ path: 'migrations/0042_webhook_deliveries.sql', change: 'add' }],
+    tool('t4', 71, 'edit', 'Add the hook runs migration', {
+      files: [{ path: 'src/db/migrations/hook-runs.ts', change: 'add' }],
     }),
+    say(
+      's1',
+      96,
+      'The runner now records each run in a **hook_runs** table, with its exit code and how long it took. The dev database doesn’t have that table yet, so the migration has to run first.',
+    ),
+    tool('t5', 101, 'command', 'Ask to run the migration', {
+      command: 'ouijit ask run --wait "npm run db:seed"',
+      status: 'running',
+    }),
+    {
+      id: 'ask-capture-1',
+      kind: 'ask',
+      parentId: null,
+      createdAt: at(102),
+      askId: MIGRATE_ASK.askId,
+      command: MIGRATE_ASK.command,
+      name: MIGRATE_ASK.command,
+      state: 'pending',
+    },
   ];
-  if (!asking) {
-    nodes.push(
-      tool('t5', 98, 'edit', 'Skip deliveries already handled', {
-        status: 'running',
-        files: [{ path: 'src/billing/webhooks/router.ts', change: 'modify' }],
-      }),
-    );
-  } else {
-    nodes.push(
-      say(
-        's1',
-        96,
-        'The router now records each delivery in a **webhook_deliveries** table and skips one it has already handled. The tests need that table, so the migration has to run first.',
-      ),
-      tool('t5', 101, 'command', 'Ask to run the migration', {
-        command: 'ouijit ask run --wait "npm run db:migrate"',
-        status: 'running',
-      }),
-      {
-        id: 'ask-capture-1',
-        kind: 'ask',
-        parentId: null,
-        createdAt: at(102),
-        askId: MIGRATE_ASK.askId,
-        command: MIGRATE_ASK.command,
-        name: MIGRATE_ASK.command,
-        state: 'pending',
-      },
-    );
-  }
-  return invoiceChat('webhooks', { status: 'running', contextTokens: 47_000, nodes });
+  return reviewChat('hooks', { status: 'running', contextTokens: 47_000, nodes });
 }
 
-const INVOICES_PLAN = `# Invoices work
-
-Three tasks in **horizon**, each on its own branch so they can be reviewed apart.
-
-1. **Add CSV export to invoices table.** An Export CSV button in the toolbar, writing the rows the current filters show.
-2. **Add per-row selection to invoices.** A checkbox column, and a header checkbox for the page.
-3. **Refactor billing webhook router.** Route by event type, and record each delivery so a retry is skipped.
-
-## Why apart
-
-Export and selection both change \`InvoicesTable.tsx\`, but neither needs the other. Kept apart, export can ship while selection gets another pass, and whichever lands second rebases.
-
-## What needs you
-
-- Review each task as it moves to In Review.
-- The webhook router needs \`npm run db:migrate\` before its tests pass. It will ask.
-`;
-
-/**
- * Chat's conversation that split the invoices work into tasks 13 to 15, and
- * heard back when the first finished its turn. It ends idle, the reply read.
- */
+/** Chat with its conversations, following tasks 13 to 15, as the sidebar lists them. */
 function buildHomeChatSeed() {
-  const { tool, say, user } = transcript(Date.now() - 6 * 60_000);
-  const id = 'home-capture';
-  const project = '~/Code/horizon';
-  const create = (n, seconds, key, prompt) => {
-    const { label } = INVOICE_TASKS[key];
-    return tool(`c${n}`, seconds, 'command', `Create ${label}`, {
-      command: `ouijit task create "${label}" --prompt "${prompt}" --project ${project}`,
-      output: `{"success":true,"task":{"taskNumber":${INVOICE_TASKS[key].taskId}}}`,
-      exitCode: 0,
-    });
-  };
-  const start = (n, seconds, key) =>
-    tool(`s${n}`, seconds, 'command', `Start task ${INVOICE_TASKS[key].taskId}`, {
-      command: `ouijit task start ${INVOICE_TASKS[key].taskId} --run-hook --project ${project}`,
-      output: `{"success":true,"branch":"${INVOICE_TASKS[key].branch}"}`,
-      exitCode: 0,
-    });
-  const nodes = [
-    user(
-      'u1',
-      0,
-      'Split the invoices work into tasks and start them. Keep the CSV export apart from the row selection.',
-    ),
-    create(1, 3, 'csv', 'Export the invoices table as CSV, with the filters that are applied.'),
-    create(
-      2,
-      4,
-      'rows',
-      'Let rows in the invoices table be selected one at a time, with a header checkbox for the page.',
-    ),
-    create(
-      3,
-      5,
-      'webhooks',
-      'Route billing webhooks by event type, and record each delivery so a retry is not handled twice.',
-    ),
-    start(4, 7, 'csv'),
-    start(5, 9, 'rows'),
-    start(6, 12, 'webhooks'),
-    say(
-      'a1',
-      14,
-      'Started three tasks, each on its own branch: **Add CSV export to invoices table**, **Add per-row selection to invoices** and **Refactor billing webhook router**. I’ll tell you when one needs you.',
-    ),
-    user('w1', 260, `${INVOICE_TASKS.csv.label} (task 13 in horizon) finished its turn.`, {
-      wake: true,
-      notes: [{ kind: 'event', text: `${INVOICE_TASKS.csv.label} finished its turn` }],
-    }),
-    say('a2', 266, 'The CSV export is done and in review. Row selection is still running its tests.'),
-  ];
+  const { user } = transcript(Date.now() - 6 * 60_000);
   return {
-    info: chatInfo(id, {
+    info: chatInfo('home-capture', {
       role: 'home',
-      label: 'Invoices work',
+      label: 'Review work',
       cwd: '',
       worktreePath: null,
       status: 'idle',
       contextTokens: 24_000,
     }),
-    nodes,
+    nodes: [user('u1', 0, 'Split the review work into tasks and start them.')],
     others: [
-      { id: 'home-capture-2', title: 'Release notes for 2.4' },
+      { id: 'home-capture-2', title: 'Release notes' },
       { id: 'home-capture-3', title: 'Why CI is slow on main' },
     ],
-    following: Object.values(INVOICE_TASKS).map((task) => task.taskId),
-    plan: { filename: 'invoices-plan.md', markdown: INVOICES_PLAN },
+    following: Object.values(REVIEW_TASKS).map((task) => task.taskId),
+  };
+}
+
+const RELEASE_CHAT = 'home-capture-release';
+
+/** The project chats the release was handed to, with the tasks each one started. */
+const RELEASE_CHATS = [
+  {
+    id: 'capture-project-review',
+    label: 'Diff notes and hooks',
+    status: 'idle',
+    minutes: 2,
+    tasks: [
+      {
+        number: 13,
+        name: 'Copy diff notes as Markdown',
+        branch: 'copy-diff-notes-126',
+        review: true,
+        pr: 1214,
+      },
+      {
+        number: 14,
+        name: 'Select several diff notes at once',
+        branch: 'select-diff-notes-127',
+        step: 'Running the diff notes tests',
+      },
+      {
+        number: 15,
+        name: 'Keep a history of hook runs',
+        branch: 'hook-run-history-128',
+        status: 'needs-you',
+      },
+    ],
+  },
+  {
+    id: 'capture-project-machines',
+    label: 'Machines',
+    status: 'working',
+    step: 'Reviewing #1208',
+    tasks: [
+      {
+        number: 17,
+        name: 'Reconnect after sleep',
+        branch: 'reconnect-after-sleep-129',
+        review: true,
+        pr: 1208,
+      },
+    ],
+  },
+];
+
+function buildReleaseChat() {
+  const { tool, say, user } = transcript(Date.now() - 24 * 60_000);
+  const open = ({ id, label }, seconds) =>
+    tool(`o-${id}`, seconds, 'command', `Open ${label}`, {
+      command: `ouijit chat open --project ~/Code/${PROJECT_NAME} --prompt -`,
+      exitCode: 0,
+    });
+  const wake = (id, seconds, text) => user(id, seconds, text, { wake: true, notes: [{ kind: 'event', text }] });
+  const nodes = [
+    user('u1', 0, 'Get the next release ready: diff notes, hooks and machines.'),
+    ...RELEASE_CHATS.map((chat, i) => open(chat, 4 + i * 3)),
+    say('a1', 16, 'Each part has its own chat now. I’ll follow both.'),
+    wake('w1', 1080, 'Diff notes and hooks finished its turn'),
+    tool('t1', 1084, 'command', 'Read pull request 1214', {
+      command: 'gh pr view 1214',
+      exitCode: 0,
+    }),
+    tool('t2', 1088, 'command', 'Check its tests', {
+      command: 'gh pr checks 1214',
+      exitCode: 0,
+    }),
+    say(
+      'a2',
+      1096,
+      'Copying notes is ready for you to review in #1214. Selecting them is still running its tests, and the hook history needs you to approve a migration.',
+    ),
+    user('u2', 1290, 'Anything from last night?'),
+    tool('t3', 1294, 'command', 'Read last night’s automation runs', {
+      command: 'ouijit automation logs fix-ci',
+      exitCode: 0,
+    }),
+    say('a3', 1302, 'A test failed on main at 2:10. **Fix CI** started a task for it, and main has been green since.'),
+  ];
+  return {
+    info: chatInfo(RELEASE_CHAT, {
+      role: 'home',
+      label: 'Next release',
+      cwd: '',
+      worktreePath: null,
+      status: 'idle',
+      contextTokens: 31_000,
+    }),
+    nodes,
+    others: [
+      { id: 'home-capture-2', title: 'Why CI is slow on main' },
+      { id: 'home-capture-3', title: 'Dependency updates' },
+    ],
+    following: [],
+  };
+}
+
+/** The project chats and their tasks' chats, for the sidebar's rows. */
+function releaseChatSeeds() {
+  const { user, say } = transcript(Date.now() - 23 * 60_000);
+  return RELEASE_CHATS.flatMap(({ id, label, status, tasks }) => {
+    const seed = (ptyId, name, taskId, state, worktreePath, branch) => ({
+      ptyId,
+      taskId,
+      projectPath,
+      label: name,
+      worktreePath,
+      worktreeBranch: branch,
+      nodes: [user('u1', 0, name), say('a1', 30, 'On it.')],
+      info: chatInfo(ptyId, {
+        label: name,
+        cwd: worktreePath ?? projectPath,
+        worktreePath: worktreePath ?? null,
+        taskId,
+        status: state,
+        contextTokens: 30_000,
+      }),
+    });
+    return [
+      ...tasks.map((task) =>
+        seed(
+          `capture-chat-${task.number}`,
+          task.name,
+          task.number,
+          task.step ? 'running' : task.status ? 'awaiting' : 'idle',
+          path.join(worktreesPath, `T-${task.number}`),
+          task.branch,
+        ),
+      ),
+      seed(id, label, null, status === 'working' ? 'running' : 'idle'),
+    ];
+  });
+}
+
+function buildOverviewSeed() {
+  const now = Date.now();
+  const minutesAgo = (minutes) => now - minutes * 60_000;
+  // As the schedules in seedData.json land, less any so close that a scene could be drawn with it already due.
+  const nextEvery = (minutes) => {
+    const every = minutes * 60_000;
+    const next = Math.ceil(now / every) * every;
+    return next - now < 90_000 ? now + every * 0.9 : next;
+  };
+  const nextWeekdayAt8 = () => {
+    const at = new Date(now);
+    at.setHours(8, 0, 0, 0);
+    while (at <= now || at.getDay() % 6 === 0) at.setDate(at.getDate() + 1);
+    return at.getTime();
+  };
+  const chat = (fields) => ({
+    kind: 'chat',
+    role: 'card',
+    projectPath: null,
+    taskNumber: null,
+    automation: null,
+    agent: 'claude',
+    mode: 'auto',
+    sandboxed: false,
+    status: 'idle',
+    step: null,
+    subagents: [],
+    background: [],
+    context: 12,
+    activeAt: minutesAgo(1),
+    ...fields,
+  });
+  const automation = (id, name, inProject, fields) => ({
+    key: `automation:${id}`,
+    id,
+    name,
+    projectPath: inProject ? projectPath : null,
+    folder: path.join(userDataDir, 'automations', id),
+    state: 'active',
+    next: null,
+    last: minutesAgo(3),
+    needsYou: false,
+    failing: false,
+    triggers: [],
+    lastSummary: null,
+    agent: 'claude',
+    ...fields,
+  });
+  const pr = (number, title, head, fields) => ({
+    key: `${projectPath}#pr${number}`,
+    projectPath,
+    number,
+    title,
+    state: 'open',
+    isDraft: false,
+    head,
+    base: 'main',
+    additions: 186,
+    deletions: 12,
+    files: 5,
+    checks: 'success',
+    review: null,
+    url: `https://github.com/ouijit/ouijit/pull/${number}`,
+    ...fields,
+  });
+  const taskSubject = (number) => `${projectPath}#${number}`;
+  const part = {
+    host: 'local',
+    name: 'This Mac',
+    state: 'live',
+    version: 1,
+    chats: [
+      chat({
+        id: RELEASE_CHAT,
+        role: 'home',
+        label: 'Next release',
+        context: 15,
+      }),
+      ...RELEASE_CHATS.flatMap(({ id, label, status, step, minutes, tasks }) => [
+        chat({
+          id,
+          label,
+          projectPath,
+          status,
+          step: step ?? null,
+          activeAt: minutesAgo(minutes ?? 0),
+        }),
+        ...tasks.map((task) =>
+          chat({
+            id: `capture-chat-${task.number}`,
+            label: task.name,
+            projectPath,
+            taskNumber: task.number,
+            status: task.status ?? (task.step ? 'working' : 'idle'),
+            step: task.step ?? null,
+            activeAt: minutesAgo(task.review ? 4 : 0),
+            context: 19,
+          }),
+        ),
+      ]),
+    ],
+    tasks: RELEASE_CHATS.flatMap(({ tasks }) =>
+      tasks.map((task) => ({
+        key: taskSubject(task.number),
+        projectPath,
+        number: task.number,
+        name: task.name,
+        status: task.review ? 'in_review' : 'in_progress',
+        branch: task.branch,
+        mergeTarget: 'main',
+        parentNumber: null,
+        pr: task.pr ?? null,
+        prs: task.pr ? [task.pr] : [],
+        issue: null,
+      })),
+    ),
+    automations: [
+      automation('fix-ci', 'Fix CI', true, {
+        next: nextEvery(5),
+        triggers: ['Every 5 minutes'],
+        lastSummary: 'main is green: 412 tests pass',
+      }),
+      automation('fix-dependabot-alerts', 'Fix Dependabot alerts', true, {
+        next: nextWeekdayAt8(),
+        triggers: ['Weekdays at 8:00'],
+      }),
+      automation('fix-failing-pull-requests', 'Fix failing pull requests', true, {
+        next: nextEvery(15),
+        triggers: ['Every 15 minutes'],
+      }),
+      automation('turn-new-issues-into-tasks', 'Turn new issues into tasks', true, {
+        next: nextEvery(60),
+        triggers: ['Every hour'],
+      }),
+    ],
+    prs: [
+      pr(1214, 'Copy diff notes as Markdown', 'copy-diff-notes-126'),
+      pr(1208, 'Reconnect after sleep', 'reconnect-after-sleep-129', {
+        additions: 94,
+        deletions: 31,
+        files: 4,
+        checks: 'pending',
+      }),
+    ],
+    follows: RELEASE_CHATS.flatMap(({ id, tasks }) => [
+      { subject: id, chat: RELEASE_CHAT },
+      ...tasks.map((task) => ({
+        subject: taskSubject(task.number),
+        chat: id,
+      })),
+    ]),
+  };
+  return {
+    snapshot: { parts: [part] },
+    following: {
+      [RELEASE_CHAT]: RELEASE_CHATS.map(({ id, label }) => ({
+        chat: id,
+        label,
+        projectPath,
+      })),
+    },
   };
 }
 
@@ -677,15 +903,16 @@ function buildHomeChatSeed() {
  * fetching.
  */
 function buildIssuesSeed() {
+  const hoursAgo = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
   const person = (name, displayName) => ({ id: `user-${displayName}`, name, displayName });
   const state = (name, type, color) => ({ id: `state-${type}`, name, type, color });
   const linear = (identifier, title, over = {}) => ({
     id: `issue-${identifier}`,
     identifier,
     title,
-    url: `https://linear.app/acme/issue/${identifier}`,
-    createdAt: '2026-06-20T09:00:00.000Z',
-    updatedAt: '2026-07-02T09:00:00.000Z',
+    url: `https://linear.app/ouijit/issue/${identifier}`,
+    createdAt: hoursAgo(296),
+    updatedAt: hoursAgo(8),
     priority: 2,
     priorityLabel: 'High',
     state: state('Todo', 'unstarted', '#9aa4b2'),
@@ -700,29 +927,29 @@ function buildIssuesSeed() {
     state: 'open',
     stateReason: null,
     author,
-    createdAt: '2026-06-18T09:00:00.000Z',
+    createdAt: hoursAgo(344),
     updatedAt,
-    url: `https://github.com/acme/widgets/issues/${number}`,
+    url: `https://github.com/ouijit/ouijit/issues/${number}`,
   });
 
   return {
-    availability: { available: true, identity: { host: 'github.com', owner: 'acme', repo: 'widgets' } },
+    availability: { available: true, identity: { host: 'github.com', owner: 'ouijit', repo: 'ouijit' } },
     inbox: { viewer: 'mel', needsReview: [], mine: [], others: [], next: null, draftCounts: {}, linkedTasks: {} },
     githubIssues: {
-      assigned: [github(299, 'Terminal scroll jumps on resize', 'rowan', '2026-07-01T11:00:00.000Z')],
+      assigned: [github(1199, 'Terminal scroll jumps on resize', 'rowan', hoursAgo(30))],
       open: [
-        github(291, 'Add a keyboard shortcut for the diff pane', 'jules', '2026-06-30T15:00:00.000Z'),
-        github(287, 'Worktree list is slow on very large repos', 'ada', '2026-06-29T10:00:00.000Z'),
+        github(1191, 'Add a keyboard shortcut for the diff pane', 'jules', hoursAgo(50)),
+        github(1187, 'Worktree list is slow on very large repos', 'ada', hoursAgo(79)),
       ],
       assignedNext: null,
       openNext: null,
     },
     linear: {
       connected: true,
-      viewer: { id: 'user-mel', name: 'Mel Ito', displayName: 'mel', workspaceId: 'ws', workspaceName: 'Acme' },
+      viewer: { id: 'user-mel', name: 'Mel Ito', displayName: 'mel', workspaceId: 'ws', workspaceName: 'Ouijit' },
       storage: 'keychain',
-      scope: { kind: 'repo-label', labelId: 'label-widgets', name: 'acme/widgets' },
-      repoLabels: [{ id: 'label-widgets', name: 'acme/widgets' }],
+      scope: { kind: 'repo-label', labelId: 'label-ouijit', name: 'ouijit/ouijit' },
+      repoLabels: [{ id: 'label-ouijit', name: 'ouijit/ouijit' }],
       teams: [{ id: 'team-eng', key: 'ENG', name: 'Engineering', triageEnabled: true }],
     },
     linearGroups: {
@@ -730,22 +957,22 @@ function buildIssuesSeed() {
         linear('ENG-318', 'Onboarding stalls on the second step', {
           state: state('Triage', 'triage', '#95a2b3'),
           assignee: undefined,
-          updatedAt: '2026-07-02T16:00:00.000Z',
+          updatedAt: hoursAgo(1),
         }),
       ],
       started: [
         linear('ENG-214', 'Rework the onboarding flow', {
           state: state('In Progress', 'started', '#f2c94c'),
-          updatedAt: '2026-07-02T14:00:00.000Z',
+          updatedAt: hoursAgo(3),
         }),
       ],
-      assigned: [linear('ENG-231', 'Stream events into the activity feed', { updatedAt: '2026-07-02T12:00:00.000Z' })],
+      assigned: [linear('ENG-231', 'Stream events into the activity feed', { updatedAt: hoursAgo(5) })],
       cycle: [
-        linear('ENG-244', 'Tighten the invitation email copy', {
+        linear('ENG-244', 'Tighten the update notice copy', {
           assignee: person('Rowan Diaz', 'rowan'),
           priority: 3,
           priorityLabel: 'Medium',
-          updatedAt: '2026-07-01T17:00:00.000Z',
+          updatedAt: hoursAgo(24),
         }),
       ],
       next: { triage: null, started: null, assigned: null, cycle: null },
@@ -761,7 +988,31 @@ function buildIssuesSeed() {
 const SCENE_THEMES = ['light', 'dark'];
 
 const SCENES = [
-  { scene: 'kanban', file: 'kanban', needsProject: true, seeds: buildTerminalSeeds() },
+  // First, while only the chats it shows are open.
+  {
+    scene: 'overview',
+    file: 'overview',
+    needsProject: true,
+    hero: true,
+    sidebar: false,
+    panelSplit: 0.67,
+    homeChat: buildReleaseChat(),
+    chatSeeds: releaseChatSeeds(),
+    overview: buildOverviewSeed(),
+    settleMs: 3500,
+  },
+  {
+    scene: 'automation',
+    file: 'automation',
+    needsProject: true,
+    automation: 'Fix CI',
+  },
+  {
+    scene: 'kanban',
+    file: 'kanban',
+    needsProject: true,
+    seeds: buildTerminalSeeds(),
+  },
   { scene: 'markdown', file: 'markdown', needsProject: true, settleMs: 1600 },
   {
     scene: 'preview',
@@ -783,7 +1034,7 @@ const SCENES = [
     },
     settleMs: 2500,
   },
-  // Six files over two named parts, one of them Dashboard.tsx twice: what the
+  // Six files over two named parts, one of them ProjectPage.tsx twice: what the
   // flat file list cannot say. The test file is left out of the groups on
   // purpose, so the trailing part a lens claimed nothing of is in the shot.
   {
@@ -797,27 +1048,26 @@ const SCENES = [
       instruction: 'Lead with what could break in production, then the code that only shapes what it looks like.',
       worktreePath: path.join(worktreesPath, 'T-2'),
       base: 'main',
-      branch: 'dashboard-activity-feed-120',
+      branch: 'project-activity-feed-120',
       groups: [
         {
           title: 'Polling that outlives the page',
           summary: 'A five-second interval, and the unbounded query behind it.',
-          slices: [{ path: 'src/dashboard/Dashboard.tsx', ranges: [[13, 18]] }, { path: 'src/api/activity.ts' }],
+          slices: [{ path: 'src/project/ProjectPage.tsx', ranges: [[13, 18]] }, { path: 'src/api/activity.ts' }],
         },
         {
           title: 'The feed itself',
           summary: 'Rendering, once the events are in hand.',
           slices: [
-            { path: 'src/dashboard/ActivityFeed.tsx' },
-            { path: 'src/dashboard/Dashboard.tsx', ranges: [[28, 28]] },
-            { path: 'src/dashboard/activity.css' },
+            { path: 'src/project/ActivityFeed.tsx' },
+            { path: 'src/project/ProjectPage.tsx', ranges: [[28, 28]] },
+            { path: 'src/project/activity.css' },
           ],
         },
       ],
     },
     settleMs: 2500,
   },
-  { scene: 'issues', file: 'issues', needsProject: true, issues: buildIssuesSeed() },
   { scene: 'settings', file: 'settings', needsProject: true },
   {
     scene: 'chat',
@@ -828,25 +1078,18 @@ const SCENES = [
     settleMs: 1600,
   },
   {
-    scene: 'home-chat',
-    file: 'home-chat',
-    needsProject: true,
-    seeds: buildTerminalSeeds(),
-    homeChat: buildHomeChatSeed(),
-    chatSeeds: [csvExportChat(), rowSelectionChat(), webhookRouterChat({ asking: false })],
-    settleMs: 2500,
-  },
-  {
     scene: 'task-ask',
     file: 'task-ask',
     needsProject: true,
     seeds: buildTerminalSeeds(),
     homeChat: buildHomeChatSeed(),
-    chatSeeds: [webhookRouterChat({ asking: true }), csvExportChat(), rowSelectionChat()],
+    chatSeeds: [hookHistoryChat(), copyNotesChat(), selectNotesChat()],
     ask: MIGRATE_ASK,
-    previewPath: 'invoices',
+    previewPath: 'hook-runs',
     settleMs: 2500,
   },
+  // Last: it turns the GitHub and Linear flags on, which every project page then shows.
+  { scene: 'issues', file: 'issues', needsProject: true, issues: buildIssuesSeed() },
 ];
 
 // One kanban shot per theme, joined into slanted bands — a single image that
@@ -877,7 +1120,7 @@ async function waitForReady(userData, timeoutMs = 90_000) {
     if (fs.existsSync(infoPath)) {
       try {
         const parsed = JSON.parse(fs.readFileSync(infoPath, 'utf8'));
-        if (parsed.port && parsed.pid && parsed.cgWindowId) return parsed;
+        if (parsed.port && parsed.pid) return parsed;
       } catch {
         // file is being written, retry
       }
@@ -887,7 +1130,7 @@ async function waitForReady(userData, timeoutMs = 90_000) {
   throw new Error(`capture-info.json never appeared under ${userData} within ${timeoutMs}ms`);
 }
 
-async function postSnapshot(apiPort, payload, outPath, { mode = 'native', settleMs = 900 } = {}) {
+async function postSnapshot(apiPort, payload, outPath, { mode, settleMs = 900 }) {
   const res = await fetch(`http://127.0.0.1:${apiPort}/api/capture/snapshot`, {
     method: 'POST',
     headers: {
@@ -907,24 +1150,40 @@ async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   console.log('tempRoot:', tempRoot);
 
-  const env = {
-    ...process.env,
-    OUIJIT_CAPTURE_MODE: '1',
-    OUIJIT_CAPTURE_TOKEN: captureToken,
-    OUIJIT_CAPTURE_PROJECT_PATH: projectPath,
-    OUIJIT_CAPTURE_PROJECT_NAME: PROJECT_NAME,
-    OUIJIT_TEST_USER_DATA: userDataDir,
-    ELECTRON_DISABLE_SANDBOX: '1',
-  };
-
-  // electron-forge detaches the real Electron child, so npm exits immediately
-  // and its stdout never carries Electron's output. We let it run, poll for
-  // capture-info.json, and later kill Electron directly by its pid.
-  const child = spawn('npm', ['start'], {
+  // Read by launchable.cjs too, which otherwise hands back an Electron with no Dock icon.
+  if (NATIVE) process.env.OUIJIT_E2E_HEADFUL = '1';
+  const built = spawnSync(process.execPath, ['e2e/build.mjs'], {
     cwd: REPO_ROOT,
-    env,
     stdio: 'inherit',
   });
+  if (built.status !== 0) throw new Error('the app did not build');
+  const require = createRequire(import.meta.url);
+  const { MAIN, launchableElectron } = require('../../e2e/launchable.cjs');
+  const child = spawn(
+    launchableElectron() ?? String(require('electron')),
+    [
+      ...(NATIVE ? [] : ['-r', path.join(REPO_ROOT, 'e2e', 'silent.cjs')]),
+      MAIN,
+      '--no-sandbox',
+      '--use-mock-keychain',
+      `--force-device-scale-factor=${SCALE}`,
+    ],
+    {
+      cwd: REPO_ROOT,
+      env: {
+        ...process.env,
+        ...HOME_ENV,
+        ...(!NATIVE && { OUIJIT_TEST_HIDDEN: '1' }),
+        OUIJIT_CAPTURE_MODE: '1',
+        OUIJIT_CAPTURE_TOKEN: captureToken,
+        OUIJIT_CAPTURE_PROJECT_PATH: projectPath,
+        OUIJIT_CAPTURE_PROJECT_NAME: PROJECT_NAME,
+        OUIJIT_TEST_USER_DATA: userDataDir,
+        OUIJIT_OUID_NODE: process.execPath,
+      },
+      stdio: 'inherit',
+    },
+  );
 
   let electronPid = null;
   let previewServer = null;
@@ -951,13 +1210,11 @@ async function main() {
         } catch {}
       }
     }
-    try {
-      fs.rmSync(tempRoot, { recursive: true, force: true });
-    } catch {}
-    try {
-      fs.rmSync(projectPath, { recursive: true, force: true });
-      fs.rmSync(worktreesPath, { recursive: true, force: true });
-    } catch {}
+    for (const made of [tempRoot, codePath]) {
+      try {
+        fs.rmSync(made, { recursive: true, force: true });
+      } catch {}
+    }
   };
   process.on('SIGINT', async () => {
     await cleanup();
@@ -976,28 +1233,23 @@ async function main() {
     previewServer = await startPreviewServer(5173);
     const previewUrl = `http://localhost:${previewServer.address().port}/`;
 
-    let mode = process.env.OUIJIT_CAPTURE_MODE_HINT ?? 'native';
+    const mode = NATIVE ? 'native' : 'content';
     const capture = async (payload, outPath, settleMs) => {
-      let res;
-      try {
-        res = await postSnapshot(apiPort, payload, outPath, { mode, settleMs });
-        console.log(`   wrote ${path.relative(REPO_ROOT, outPath)} (${res.data.bytes} bytes, mode=${res.data.mode})`);
-      } catch (err) {
-        if (mode !== 'native') throw err;
-        console.warn(`   native capture failed (${err.message.split('\n')[0]}); falling back to content mode`);
-        mode = 'content';
-        res = await postSnapshot(apiPort, payload, outPath, { mode, settleMs });
-        console.log(`   wrote ${path.relative(REPO_ROOT, outPath)} (${res.data.bytes} bytes, mode=${res.data.mode})`);
-      }
+      const res = await postSnapshot(apiPort, payload, outPath, {
+        mode,
+        settleMs,
+      });
       // macOS draws an inactive window with grey controls and a smaller shadow.
       if (res.data.active === false) {
         throw new Error(`${path.basename(outPath)} was taken with the window inactive; keep it in front and rerun`);
       }
+      if (!NATIVE) fs.writeFileSync(outPath, frameShot(fs.readFileSync(outPath)));
+      console.log(`   wrote ${path.relative(REPO_ROOT, outPath)} (${fs.statSync(outPath).size} bytes)`);
     };
 
     const only = process.env.OUIJIT_CAPTURE_SCENES?.split(',');
     for (const scene of SCENES) {
-      if (only && !only.includes(scene.scene)) continue;
+      if (only && !only.includes(scene.file)) continue;
       const payload = { scene: scene.scene };
       if (scene.needsProject) payload.projectPath = projectPath;
       if (scene.seeds) payload.terminalSeeds = scene.seeds;
@@ -1009,6 +1261,9 @@ async function main() {
       if (scene.chatSeeds) payload.chatSeeds = scene.chatSeeds;
       if (scene.homeChat) payload.homeChat = scene.homeChat;
       if (scene.ask) payload.ask = scene.ask;
+      if (scene.overview) payload.overview = scene.overview;
+      if (scene.automation) payload.automation = scene.automation;
+      if (scene.sidebar === false) payload.sidebar = false;
       if (scene.previewPtyId) {
         payload.previewPtyId = scene.previewPtyId;
         payload.previewUrl = previewUrl;
@@ -1016,7 +1271,7 @@ async function main() {
       if (scene.previewPath) payload.previewUrl = previewUrl + scene.previewPath;
 
       for (const theme of SCENE_THEMES) {
-        const file = `${scene.file}-${theme}.png`;
+        const file = `${scene.file}-${theme}${SCALE === 2 ? '' : `@${SCALE}x`}.png`;
         console.log(`→ ${file}`);
         await capture({ ...payload, theme }, path.join(OUT_DIR, file), scene.settleMs);
       }
@@ -1051,4 +1306,20 @@ async function main() {
   }
 }
 
-main();
+/** A window has one scale for its life, so the hero's larger captures are a run of their own. */
+function captureHeroScale() {
+  const only = process.env.OUIJIT_CAPTURE_SCENES?.split(',');
+  const scenes = SCENES.filter((scene) => scene.hero && (!only || only.includes(scene.file)));
+  if (NATIVE || KEEP || SCALE !== 2 || process.exitCode || scenes.length === 0) return;
+  const run = spawnSync(process.execPath, [__filename], {
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      OUIJIT_CAPTURE_SCALE: String(HERO_SCALE),
+      OUIJIT_CAPTURE_SCENES: scenes.map((scene) => scene.file).join(','),
+    },
+  });
+  process.exitCode = run.status ?? 1;
+}
+
+main().then(captureHeroScale);
