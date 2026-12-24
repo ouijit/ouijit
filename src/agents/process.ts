@@ -115,8 +115,11 @@ export function stderrTail(proc: AgentProcess, limit = 4096): () => string {
   return () => tail.trim();
 }
 
+/** How long after an agent exits to wait for its output to end. */
+const HELD_OPEN_MS = 500;
+
 /** The stderr tail once the stream has closed, waiting at most `waitMs` for a process that holds it open. */
-export function lastWords(proc: AgentProcess, waitMs = 500): () => Promise<string> {
+export function lastWords(proc: AgentProcess, waitMs = HELD_OPEN_MS): () => Promise<string> {
   const tail = stderrTail(proc);
   const closed = new Promise<void>((resolve) => {
     if (!proc.stderr) return resolve();
@@ -168,8 +171,14 @@ export function deferredProcess(spawning: Promise<AgentProcess>): AgentProcess {
       proc.on('error', (error) => events.emit('error', error));
       proc.once('exit', (code, signal) => {
         exitCode = code ?? (signal ? 1 : 0);
-        stdout.end();
-        stderr.end();
+        // What it wrote last can arrive after its exit, so each pipe ends its own stream,
+        // unless something it started still holds the pipe open.
+        setTimeout(() => {
+          proc.stdout.unpipe(stdout);
+          proc.stderr?.unpipe(stderr);
+          stdout.end();
+          stderr.end();
+        }, HELD_OPEN_MS).unref();
         events.emit('exit', code, signal);
       });
       if (queuedSignal) proc.kill(queuedSignal);

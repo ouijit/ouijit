@@ -150,6 +150,8 @@ export async function spawnAgent(
   const proc = run(launch.file, launch.args, cwd, launch.env);
   session.processes.add(proc);
   proc.once('exit', () => session.processes.delete(proc));
+  // Stopped before there was a process to kill; the stop waits on this launch, which a silent agent never settles.
+  if (session.stopping) proc.kill('SIGTERM');
   return proc;
 }
 

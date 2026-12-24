@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { exited, spawnAgentProcess } from '../agents';
+import { deferredProcess, exited, lastWords, spawnAgentProcess } from '../agents';
 
 test('an agent that dies while it is being written to is an exit, not an error the app crashes on', async () => {
   const uncaught: unknown[] = [];
@@ -15,5 +15,29 @@ test('an agent that dies while it is being written to is an exit, not an error t
     expect(uncaught).toEqual([]);
   } finally {
     process.off('uncaughtException', onUncaught);
+  }
+});
+
+test('what an agent wrote last is kept when it arrives after its exit, without waiting on whatever holds its output open', async () => {
+  const run = (script: string) => {
+    const real = spawnAgentProcess('/bin/sh', ['-c', script], process.cwd(), { PATH: process.env.PATH ?? '' });
+    return { real, agent: deferredProcess(Promise.resolve(real)) };
+  };
+
+  const late = run('(sleep 0.1; echo "rule is not valid" >&2) & exit 1');
+  const said = lastWords(late.agent, 10_000);
+  expect(await exited(late.agent)).toBe(1);
+  expect(await said()).toBe('rule is not valid');
+
+  const held = run('echo "port in use" >&2; sleep 60 & exit 1');
+  const ended = Promise.all([held.agent.stdout, held.agent.stderr!].map((s) => new Promise((r) => s.once('end', r))));
+  const heldSaid = lastWords(held.agent);
+  held.agent.stdout.resume();
+  try {
+    expect(await exited(held.agent)).toBe(1);
+    expect(await heldSaid()).toBe('port in use');
+    await ended;
+  } finally {
+    held.real.kill('SIGKILL');
   }
 });
