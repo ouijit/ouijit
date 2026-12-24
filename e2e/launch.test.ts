@@ -10,7 +10,7 @@ import { test, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { QUITTING_MS, cliFor, createTestRepo, endOuid, discard, expect, launchApp, standinMachine } from './fixtures';
+import { QUITTING_MS, cliFor, createTestRepo, endOuid, expect, launchApp, standinMachine } from './fixtures';
 
 /** How long after ouid answers the app may take to be shown. */
 const SHOWN_WITHIN_MS = 1000;
@@ -137,7 +137,7 @@ test('launch: the app is shown as soon as ouid answers, its terminals, chats and
     await expect.poll(() => machine.status(page), { timeout: 90_000 }).toBe('connected');
     await expect.poll(() => cardsUnder(page, there), { timeout: 30_000 }).toBe(3);
   } finally {
-    await discard(app);
+    await app.close().catch(() => undefined);
     await endOuid(userData);
     // The machine's ouid and its terminals' holders outlive the app's, as they would on a real machine.
     await machine.end();

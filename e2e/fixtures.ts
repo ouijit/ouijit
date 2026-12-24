@@ -9,11 +9,12 @@ import {
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { execFile, execSync, spawn, spawnSync } from 'node:child_process';
+import { execFile, execSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { connectSocket } from '../src/ouid/wire';
 import { getOuidSocketPath, setUserDataPath } from '../src/paths';
 import { MAIN, launchableElectron } from './launchable.cjs';
+import { endProcessesIn } from './processes';
 import { TEMPLATE_REPO } from './templateRepo';
 
 const execFileAsync = promisify(execFile);
@@ -108,21 +109,6 @@ type OuijitFixtures = {
 };
 
 /**
- * End what runs from a stand-in machine's home, its ouid and holders, and wait
- * for them to go: an ouid that is stopping still writes its state there.
- */
-async function endStandin(home: string): Promise<void> {
-  const running = () => spawnSync('pgrep', ['-f', '--', home]).status === 0;
-  for (const signal of ['-TERM', '-KILL']) {
-    spawnSync('pkill', [signal, '-f', '--', home]);
-    const deadline = Date.now() + 10_000;
-    while (running() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-    if (!running()) return;
-  }
-  throw new Error(`Processes from ${home} would not end`);
-}
-
-/**
  * The machine `standin`, whose ssh is a script that runs the command here under
  * a home of its own. `latency` holds back every line each way, and while
  * `unreachable` no connection opens.
@@ -195,7 +181,8 @@ cd '${home}' && HOME='${home}' exec '${process.execPath}' '${relay}' /bin/sh -c 
       fs.mkdirSync(service);
       execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: service });
     },
-    end: () => endStandin(home),
+    /** Its ouid outlives the app's, and one that is stopping still writes its state. */
+    end: () => endProcessesIn(home),
   };
 }
 
@@ -225,8 +212,9 @@ function homeEnv(userDataDir: string): Record<string, string> {
     ZDOTDIR: path.join(home, '.zdotdir'),
   };
   for (const dir of Object.values(env)) fs.mkdirSync(dir, { recursive: true });
-  // A prompt that wraps, as bash's does with a temp folder in it, is redrawn over the line above on a resize.
-  fs.writeFileSync(path.join(home, '.bashrc'), "PS1='$ '\n");
+  // A prompt that wraps, as one with a temp folder or a machine's name in it does, is redrawn over the line above on a resize.
+  for (const file of [path.join(home, '.bashrc'), path.join(env.ZDOTDIR, '.zshrc')])
+    fs.writeFileSync(file, "PS1='$ '\n");
   return env;
 }
 
@@ -437,21 +425,6 @@ export const LAUNCH = { scope: 'test', timeout: 30_000 } as const;
  */
 export const QUITTING_MS = 90_000;
 
-/** Ends an app nothing more is asked of, without the wait to quit. */
-export async function discard(app: ElectronApplication): Promise<void> {
-  await takeRecording(app);
-  let running: ReturnType<typeof app.process>;
-  try {
-    running = app.process();
-  } catch {
-    return; // Playwright's answer for an app that has closed.
-  }
-  if (running.exitCode !== null || running.signalCode !== null) return;
-  const gone = new Promise((resolve) => running.once('exit', resolve));
-  running.kill('SIGKILL');
-  await gone;
-}
-
 /** The app's window, once it has drawn a frame: dialogs wait for one to show. */
 export async function firstPage(app: ElectronApplication): Promise<Page> {
   const page = await app.firstWindow();
@@ -484,7 +457,7 @@ export const test = base.extend<OuijitFixtures>({
       const electronApp = await launchApp(userDataDir);
 
       await use(electronApp);
-      await discard(electronApp);
+      await electronApp.close().catch(() => undefined);
     },
     LAUNCH,
   ],

@@ -23,3 +23,7 @@ if (process.platform === 'darwin') {
 }
 app.commandLine.appendSwitch('disable-notifications');
 app.commandLine.appendSwitch('mute-audio');
+
+// Past here only Chromium has work left: it flushes its profile, which takes a
+// minute or more while other programs keep the disk busy.
+app.on('quit', () => process.kill(process.pid, 'SIGKILL'));

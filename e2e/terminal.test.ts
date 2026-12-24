@@ -12,7 +12,7 @@ const selection = (appPage: Page) => appPage.evaluate(() => (window as any).__ap
  * screen's size divided into its rows, and the width xterm measured for one
  * character.
  */
-async function cellOf(appPage: Page, text: string): Promise<{ x: number; y: number; width: number } | null> {
+async function cellOf(appPage: Page, text: string): Promise<{ x: number; y: number } | null> {
   return appPage.evaluate((text) => {
     const xterm = document.querySelector('.project-card--active .xterm');
     if (!xterm) return null;
@@ -29,7 +29,6 @@ async function cellOf(appPage: Page, text: string): Promise<{ x: number; y: numb
     return {
       x: screen.left + (col + 0.5) * (screen.width / cols),
       y: screen.top + (row + 0.5) * cellHeight,
-      width: cellWidth,
     };
   }, text);
 }
@@ -45,19 +44,16 @@ test('clicking an ouijit:// link printed in a terminal opens what it names', asy
   // The quotes keep the link out of the typed command line, so only the output matches.
   await appPage.keyboard.type(`echo ouijit:/""/${path.basename(testRepo.repoPath)}/board`);
   await appPage.keyboard.press('Enter');
+  // xterm drops the link under the pointer when its row is drawn again, so the output and the prompt after it come first.
+  await expect(appPage.locator('.project-card--active .xterm-rows')).toContainText(
+    new RegExp(`${link}\\s*\\S*[$%#>]\\s*$`),
+  );
 
-  let cell: Awaited<ReturnType<typeof cellOf>> = null;
+  let cell: { x: number; y: number } | null = null;
   await expect.poll(async () => (cell = await cellOf(appPage, link)), { timeout: 10_000 }).not.toBeNull();
-  // xterm looks for a link only as the pointer enters another cell, and drops it when its row is drawn again.
-  let x = cell!.x;
-  await expect
-    .poll(async () => {
-      x = x === cell!.x ? x + 2 * cell!.width : cell!.x;
-      await appPage.mouse.move(x, cell!.y);
-      return appPage.locator('.project-card--active .xterm-cursor-pointer').count();
-    })
-    .toBe(1);
-  await appPage.mouse.click(x, cell!.y);
+  await appPage.mouse.move(cell!.x, cell!.y);
+  await expect(appPage.locator('.project-card--active .xterm-cursor-pointer')).toHaveCount(1, { timeout: 5_000 });
+  await appPage.mouse.click(cell!.x, cell!.y);
 
   await expect
     .poll(() => selection(appPage), { timeout: 5_000 })

@@ -1,14 +1,4 @@
-import {
-  QUITTING_MS,
-  test,
-  discard,
-  expect,
-  enterProject,
-  launchApp,
-  createTestRepo,
-  openBoard,
-  shellReady,
-} from './fixtures';
+import { QUITTING_MS, test, expect, enterProject, launchApp, createTestRepo, openBoard, shellReady } from './fixtures';
 import type { ElectronApplication, Page } from '@playwright/test';
 import * as path from 'node:path';
 
@@ -307,7 +297,7 @@ test("a chat's agent stops on Esc, or only on the key set instead", async ({ use
     await expect.poll(async () => (await info())?.stopping ?? false).toBe(true);
     await expect(stop).toHaveCount(0);
   } finally {
-    await discard(app);
+    await app.close().catch(() => undefined);
     repo.cleanup();
   }
 });

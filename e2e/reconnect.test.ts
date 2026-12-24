@@ -15,7 +15,6 @@ import {
   cliFor,
   createTestRepo,
   endOuid,
-  discard,
   expect,
   isRunning,
   launchApp,
@@ -227,7 +226,7 @@ test('reconnect: after ouid is killed, replaced for an update, or dropped mid-la
     await nextOuid(app, userData, pid);
     await expectInSync(page, 'Fix the build');
   } finally {
-    await discard(app);
+    await app.close().catch(() => undefined);
     await endOuid(userData);
     const log = path.join(userData, 'ouid', 'ouid.log');
     if (fs.existsSync(log)) await test.info().attach('ouid.log', { path: log });

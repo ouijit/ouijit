@@ -13,7 +13,7 @@ import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
-import { QUITTING_MS, LAUNCH, discard, expect, firstPage, launchApp, ouidPid, test as base } from './fixtures';
+import { QUITTING_MS, LAUNCH, expect, firstPage, launchApp, ouidPid, test as base } from './fixtures';
 
 const execFileAsync = promisify(execFile);
 const recording = process.env.RECORD_E2E_CHAT === '1';
@@ -31,7 +31,7 @@ const test = base.extend({
         recording ? [] : ['--disable-frame-rate-limit'],
       );
       await use(app);
-      await discard(app);
+      await app.close().catch(() => undefined);
     },
     LAUNCH,
   ],
@@ -287,7 +287,7 @@ test('turn: quitting the app mid-turn leaves ouid and the turn running, and the 
     expect(JSON.stringify(nodes)).not.toMatch(/interrupted/i);
     expect(await ouidPid(userDataDir)).toBe(ouid);
   } finally {
-    await discard(relaunched);
+    await relaunched.close().catch(() => undefined);
   }
 });
 
