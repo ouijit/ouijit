@@ -458,3 +458,17 @@ export async function addProject(ouid: Ouid, name = 'project'): Promise<string> 
   if (!added.success) throw new Error(`add-project ${dir}: ${added.error}`);
   return dir;
 }
+
+/**
+ * The JSON lines a fake has appended to `file` so far. Linux lets a reader see
+ * part of an append still being written, so a line counts once its newline is there.
+ */
+export function jsonLines<T>(file: string): T[] {
+  if (!fs.existsSync(file)) return [];
+  const text = fs.readFileSync(file, 'utf8');
+  return text
+    .slice(0, text.lastIndexOf('\n') + 1)
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as T);
+}
