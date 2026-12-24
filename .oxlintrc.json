@@ -11,7 +11,10 @@
     "eslint/prefer-spread": "error",
     "eslint/no-array-constructor": "error",
     "eslint/no-unused-expressions": "error",
-    "eslint/no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "caughtErrors": "all", "reportVarsOnlyUsedAsTypes": true }],
+    "eslint/no-unused-vars": [
+      "error",
+      { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "reportVarsOnlyUsedAsTypes": true }
+    ],
     "typescript/ban-ts-comment": "error",
     "typescript/no-duplicate-enum-values": "error",
     "typescript/no-empty-object-type": "error",

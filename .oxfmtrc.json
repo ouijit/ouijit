@@ -1,13 +1,5 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "singleQuote": true,
-  "printWidth": 120,
-  "sortPackageJson": false,
-  "ignorePatterns": [
-    "dist/",
-    "out/",
-    ".vite/",
-    "node_modules/",
-    "package-lock.json"
-  ]
+  "printWidth": 120
 }

@@ -71,7 +71,8 @@ const importsFirst = rule(
     Program({ body }) {
       const code = body.findIndex((node) => !isImport(node) && !node.directive);
       if (code < 0) return;
-      for (const node of body.slice(code)) if (isImport(node)) context.report({ node, message: 'Import before any other code' });
+      for (const node of body.slice(code))
+        if (isImport(node)) context.report({ node, message: 'Import before any other code' });
     },
   }),
 );
@@ -112,7 +113,9 @@ const noUnusedDefaults = rule(
   (text) => /[(,]\s*[\w$]+(\s*:[^;{]*?)?\s*=[^>=][^;{]*,/.test(text),
   (context) => {
     const check = (node) => {
-      const defaults = node.params.map((param) => param.parameter ?? param).filter(({ left }) => left?.type === 'Identifier');
+      const defaults = node.params
+        .map((param) => param.parameter ?? param)
+        .filter(({ left }) => left?.type === 'Identifier');
       if (defaults.length === 0) return;
       for (const variable of context.sourceCode.getDeclaredVariables(node)) {
         const name = defaults.find(({ left }) => left === variable.identifiers[0])?.left;
@@ -129,14 +132,17 @@ const CAST = /^TS(As|Satisfies|NonNull)Expression$/;
 
 /** exhaustive-deps takes a cast dependency to be the plain value, where eslint-plugin-react-hooks warned. */
 const plainDependencies = rule(
-  (text) => /\buse(\w*Effect|Callback|Memo|ImperativeHandle)\b/.test(text) && /\[[^\]]*(!|\bas\b|\bsatisfies\b)[^\]]*\]/.test(text),
+  (text) =>
+    /\buse(\w*Effect|Callback|Memo|ImperativeHandle)\b/.test(text) &&
+    /\[[^\]]*(!|\bas\b|\bsatisfies\b)[^\]]*\]/.test(text),
   (context) => ({
     CallExpression({ callee, arguments: args }) {
       const deps = args.at(-1);
       if (!HOOK_WITH_DEPS.test((callee.property ?? callee).name) || deps?.type !== 'ArrayExpression') return;
       for (const element of deps.elements)
         for (let node = element; node; node = node.object ?? node.expression)
-          if (CAST.test(node.type)) context.report({ node: element, message: 'Depend on the value itself, without a cast' });
+          if (CAST.test(node.type))
+            context.report({ node: element, message: 'Depend on the value itself, without a cast' });
     },
   }),
 );
@@ -192,7 +198,8 @@ const noTypeOnlyValues = rule(
     const types = new Set([...text.matchAll(/\b(?:type|interface) ([\w$]+)/g)].map(([, name]) => name));
     return (
       /\bdeclare (function|module)\b/.test(text) ||
-      (types.size > 0 && [...text.matchAll(/\b(?:const|let|var|function) ([\w$]+)/g)].some(([, name]) => types.has(name)))
+      (types.size > 0 &&
+        [...text.matchAll(/\b(?:const|let|var|function) ([\w$]+)/g)].some(([, name]) => types.has(name)))
     );
   },
   (context) => ({
@@ -202,10 +209,18 @@ const noTypeOnlyValues = rule(
         if (type === 'tsModule' && !block.body.body.some((node) => node.type === 'TSExportAssignment')) continue;
         for (const { name, defs, references } of variables) {
           const values = defs.filter(({ node }) => !TYPE.test(node.type));
-          const hidden = values.length < defs.length || values.every((def) => def.type === 'FunctionName' && def.node.type === 'TSDeclareFunction');
-          const exported = values.some(({ node }) => /^Export/.test((node.parent.kind ? node.parent : node).parent.type));
+          const hidden =
+            values.length < defs.length ||
+            values.every((def) => def.type === 'FunctionName' && def.node.type === 'TSDeclareFunction');
+          const exported = values.some(({ node }) =>
+            /^Export/.test((node.parent.kind ? node.parent : node).parent.type),
+          );
           if (!values.length || !hidden || exported || /^_/.test(name)) continue;
-          if (!references.some((reference) => reference.isValueReference && isRead(reference) && !isTypeof(reference.identifier)))
+          if (
+            !references.some(
+              (reference) => reference.isValueReference && isRead(reference) && !isTypeof(reference.identifier),
+            )
+          )
             context.report({ node: values[0].node, message: `'${name}' is only used as a type` });
         }
       }

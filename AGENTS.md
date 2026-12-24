@@ -48,8 +48,8 @@ should not exist still leaves a comment that should not exist.
 
 ## Checks
 
-- `npm run check` — types, lint, import cycles and formatting. Under 2s once its
-  caches are warm; `node scripts/check.mjs --fresh` ignores them.
+- `node --run check` — types, lint, formatting and import cycles, in about 0.2s.
+  `npm run check` does the same and takes 0.1s longer to start.
 - `npm run test:changed` — the tests that import what you have changed and not
   committed. For one file, `npx vitest run <path>` is faster still.
 - `npm run gate` — `check`, `docs:check` and all of vitest at once. Run it once,

@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import * as url from 'node:url';
-import getExePath from '../node_modules/typescript-7/lib/getExePath.js';
+import getExePath from '../node_modules/typescript/lib/getExePath.js';
 import { cycles, importGraph } from './check/cycles.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -35,4 +35,8 @@ run('lint', process.execPath, ['node_modules/oxlint/bin/oxlint', 'src']);
 run('format', process.execPath, ['node_modules/oxfmt/bin/oxfmt', '--check', 'src']);
 
 const loops = cycles(importGraph(path.join(ROOT, 'src')));
-report('cycles', loops.length === 0, loops.map((loop) => loop.map((file) => path.relative(ROOT, file)).join(' → ')).join('\n'));
+report(
+  'cycles',
+  loops.length === 0,
+  loops.map((loop) => loop.map((file) => path.relative(ROOT, file)).join(' → ')).join('\n'),
+);
