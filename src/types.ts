@@ -503,6 +503,8 @@ export interface PtyReconnectResult {
   /** Terminal cols at time of last resize (for accurate buffer replay) */
   lastCols?: number;
   lastRows?: number;
+  /** Set when the terminal had already ended: its exit was pushed before this answer, and may have reached the window first. */
+  exitCode?: number;
   error?: string;
 }
 

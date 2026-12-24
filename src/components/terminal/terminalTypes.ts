@@ -99,3 +99,8 @@ export interface RegisteredTerminal {
   handleHookStatus(status: 'thinking' | 'ready'): void;
   setTags(tags: string[]): void;
 }
+
+export interface PtyExit {
+  exitCode: number;
+  killed: boolean;
+}
