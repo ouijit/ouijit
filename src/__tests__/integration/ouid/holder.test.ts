@@ -33,7 +33,7 @@ test('the terminal holder hands the next ouid the last megabyte of output, in or
   const chunks = [first.tail];
   first.link.on('output', (chunk) => chunks.push(chunk));
   first.link.start();
-  await expect.poll(() => Buffer.concat(chunks).toString('latin1'), { timeout: 15_000 }).toMatch(/END\r?\n$/);
+  await expect.poll(() => Buffer.concat(chunks.slice(-8)).toString('latin1'), { timeout: 15_000 }).toMatch(/END\r?\n$/);
   first.link.detach();
 
   const next = await attachHolder(socketPath);
