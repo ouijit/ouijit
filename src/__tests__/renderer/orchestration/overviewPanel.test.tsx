@@ -66,6 +66,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   window.IntersectionObserver = QuietObserver;
   sightings.clear();
@@ -224,14 +225,17 @@ describe('the Overview panel', () => {
       ['Check nono release notes', /Subagent of Amulet/],
       ['Tasks', /6 tasks in Ouijit/],
     ];
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     for (const [name, what] of kinds) {
       fireEvent.pointerMove(mark('cards', name));
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await act(() => vi.advanceTimersByTimeAsync(100));
       expect(screen.queryByRole('dialog', { name })).toBeNull();
-      const card = await screen.findByRole('dialog', { name }, { timeout: 1500 });
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      const card = screen.getByRole('dialog', { name });
       expect(card.textContent).toMatch(what);
       expect(within(card).getByRole('button', { name: 'Open' })).toBeTruthy();
     }
+    vi.useRealTimers();
     await waitFor(() => expect(orchestration.taskGit).toHaveBeenCalledWith('/mock/amulet', 706));
 
     fireEvent.pointerDown(mark('cards', 'Amulet'));
