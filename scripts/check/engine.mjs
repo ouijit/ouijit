@@ -100,6 +100,8 @@ export class Engine {
   #types = null;
   /** The content the types worker last took in, by file; null while it is not up to date. */
   #typesKnow = null;
+  /** The names of the files it was started with. */
+  #typesNames = '';
   #state;
   key;
 
@@ -178,7 +180,7 @@ export class Engine {
         // The type checks read the disk after the scan did, so a write in between leaves their answer without a name.
         if (types.ran && !unwritten(files, this.#sources.scan())) {
           this.#state.types = null;
-          this.#typesKnow = null;
+          if (!this.#loading) this.#dropTypes();
         }
         if (changed) this.#write();
         if (this.#resident) await this.#warm(files);
@@ -259,9 +261,7 @@ export class Engine {
     try {
       reply = await this.#types.ask({ changed, importers: importersOf(graph, changed) });
     } catch {
-      void this.#types.stop();
-      this.#types = null;
-      this.#loaded = new Map();
+      this.#dropTypes();
       return null;
     }
     if (reply.full) return null;
@@ -285,25 +285,28 @@ export class Engine {
   #loading = null;
   /** Again if files were written meanwhile, as what was read has to be what was scanned. */
   async #load() {
-    this.#types ??= new Asked('typesWorker.mjs');
     for (let tries = 0; tries < 3; tries++) {
       const files = this.#sources.scan();
-      await this.#types.ask({ load: this.#typesLoaded(files) });
-      if (!unwritten(files, this.#sources.scan())) continue;
-      this.#typesKnow = new Map([...files].map(([file, { hash }]) => [file, hash]));
-      return;
+      const names = [...files.keys()];
+      if (names.join('\n') !== this.#typesNames) this.#dropTypes();
+      const loaded = this.#types !== null;
+      this.#types ??= new Asked('typesWorker.mjs');
+      this.#typesNames = names.join('\n');
+      await this.#types.ask({ load: loaded ? names : [] });
+      if (unwritten(files, this.#sources.scan())) {
+        this.#typesKnow = new Map([...files].map(([file, { hash }]) => [file, hash]));
+        return;
+      }
+      this.#dropTypes();
     }
   }
 
-  #loaded = new Map();
-  #typesLoaded(files) {
-    const before = this.#loaded;
-    this.#loaded = new Map([...files].map(([file, { hash }]) => [file, hash]));
-    return {
-      changed: [...files.keys()].filter((file) => before.has(file)),
-      created: [...files.keys()].filter((file) => !before.has(file)),
-      deleted: [...before.keys()].filter((file) => !files.has(file)),
-    };
+  /** TypeScript 7 keeps a file for good if it is told of a change to it after it has gone. */
+  #dropTypes() {
+    void this.#types?.stop();
+    this.#types = null;
+    this.#typesNames = '';
+    this.#typesKnow = null;
   }
 
   async stop() {

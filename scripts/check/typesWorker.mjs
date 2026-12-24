@@ -71,8 +71,8 @@ const output = () =>
   text([...program.getConfigFileParsingDiagnostics(), ...program.getProgramDiagnostics()]) +
   (unparsed.size > 0 ? [...unparsed.values()].join('') : missingGlobals + [...failing.values()].join(''));
 
-function load({ changed = [], created = [], deleted = [] }) {
-  advance({ changed: changed.map(full), created: created.map(full), deleted: deleted.map(full) })?.dispose();
+function load(changed) {
+  advance({ changed: changed.map(full) })?.dispose();
   unparsed = new Map();
   failing = new Map();
   note(unparsed, program.getSyntacticDiagnostics());
