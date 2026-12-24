@@ -112,7 +112,9 @@ let quitConfirmed = false;
 // macOS only: on Linux the suite runs under xvfb, and there a never-mapped
 // window renders so slowly that tests time out.
 const backgroundE2E =
-  process.platform === 'darwin' && process.env.OUIJIT_E2E === '1' && process.env.OUIJIT_E2E_HEADFUL !== '1';
+  process.platform === 'darwin' &&
+  (process.env.OUIJIT_E2E === '1' || process.env.OUIJIT_TEST_HIDDEN === '1') &&
+  process.env.OUIJIT_E2E_HEADFUL !== '1';
 if (backgroundE2E) app.setActivationPolicy('accessory');
 
 // Reachable from the menu bar with no window open: macOS keeps the app alive
