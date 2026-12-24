@@ -125,6 +125,8 @@ function homeEnv(userDataDir: string): Record<string, string> {
     XDG_CACHE_HOME: path.join(home, '.cache'),
   };
   for (const dir of Object.values(env)) fs.mkdirSync(dir, { recursive: true });
+  // A prompt that wraps, as bash's does with a temp folder in it, is redrawn over the line above on a resize.
+  fs.writeFileSync(path.join(home, '.bashrc'), "PS1='$ '\n");
   return env;
 }
 
