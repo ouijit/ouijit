@@ -16,9 +16,9 @@ import {
   anchorStart,
   blockAt,
   composingAt as composingAtAnchor,
+  describeLines,
   type DiffLineAnchor,
 } from '../../diffAnchor';
-import { describeLines } from '../../diffAnchor';
 import type { ResolvedGroup, ResolvedSlice } from '../../lens/lens';
 import { isSectionViewed, partsOfFile } from '../../github/viewedSections';
 import { unanchoredThreads } from './reviewAnchors';
