@@ -32,7 +32,6 @@ import { KanbanColumn } from './KanbanColumn';
 import { BulkActionBar } from './BulkActionBar';
 import { OnboardingPanel } from './OnboardingPanel';
 import { KanbanShellBar } from './KanbanShellBar';
-import { focusKanbanAddInput } from './KanbanAddInput';
 import { STATUS_LABELS } from './statusLabels';
 import { trashTasks } from './trashTasks';
 import { useAppStore } from '../../stores/appStore';
@@ -146,14 +145,6 @@ export function KanbanBoard({ projectPath, onTerminalOpened }: KanbanBoardProps)
           e.preventDefault();
           clearSelection();
         }
-        // Otherwise let Escape fall through — board/stack toggling is owned by
-        // Cmd/Ctrl+T, never Escape, so it doesn't fight with form-level resets.
-        return;
-      }
-      const mod = isMac ? e.metaKey : e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'n') {
-        e.preventDefault();
-        focusKanbanAddInput();
       }
     };
     document.addEventListener('keydown', handler, true);

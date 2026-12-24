@@ -58,6 +58,7 @@ import gitDiff from '@phosphor-icons/core/assets/regular/git-diff.svg?raw';
 import gitMerge from '@phosphor-icons/core/assets/regular/git-merge.svg?raw';
 import info from '@phosphor-icons/core/assets/regular/info.svg?raw';
 import kanban from '@phosphor-icons/core/assets/regular/kanban.svg?raw';
+import keyboard from '@phosphor-icons/core/assets/regular/keyboard.svg?raw';
 import palette from '@phosphor-icons/core/assets/regular/palette.svg?raw';
 import plugsConnected from '@phosphor-icons/core/assets/regular/plugs-connected.svg?raw';
 import hardDrives from '@phosphor-icons/core/assets/regular/hard-drives.svg?raw';
@@ -194,6 +195,7 @@ export const iconMap: Record<string, string> = {
   'git-merge': gitMerge,
   info: info,
   kanban: kanban,
+  keyboard: keyboard,
   palette: palette,
   'plugs-connected': plugsConnected,
   'hard-drives': hardDrives,

@@ -70,6 +70,7 @@ export function projectGone(projectPath: string): boolean {
 export async function endProjectSessions(matches: (projectPath: string) => boolean): Promise<void> {
   const ptys = getActiveSessions().filter((session) => matches(session.projectPath));
   const chats = cardChats().filter((info) => matches(info.projectPath));
+  chatHost.forgetOpeners(matches);
   if (!ptys.length && !chats.length) return;
   sessionsLog.info('ending sessions of a removed project', { terminals: ptys.length, chats: chats.length });
   for (const { ptyId } of ptys) killPty(ptyId);

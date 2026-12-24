@@ -3,7 +3,7 @@ import { useAppStore, selectIsCloning, type Selection } from '../stores/appStore
 import { useHomeChatStore } from '../stores/homeChatStore';
 import { useProjectStore } from '../stores/projectStore';
 import { stackMembers, useTerminalStore } from '../stores/terminalStore';
-import { useCanvasStore, persistCanvas } from '../stores/canvasStore';
+import { useCanvasStore, persistCanvas, selectedNodeId } from '../stores/canvasStore';
 import { useProjectFlags } from '../stores/experimentalStore';
 import { useAnalysisStore } from '../stores/analysisStore';
 import { loadProjectConfig, loadScripts } from '../stores/projectDataStore';
@@ -20,19 +20,19 @@ import { AutomationRun } from './automations/AutomationRun';
 import { CloningProjectView } from './CloningProjectView';
 import { ProjectSourceList, openAddProject } from './projectSources';
 import { RecentTasksPanel } from './RecentTasksPanel';
-import { openProjectPage } from './navigation';
+import { openProjectPage, openShell } from './navigation';
+import { showAdjacentTask } from './sidebar/adjacentTask';
+import { usePanelStore } from '../stores/panelStore';
+import { useShortcutText } from '../stores/shortcutStore';
+import { useShortcuts } from '../hooks/useShortcuts';
 import { openTaskComposer } from '../utils/openTaskComposer';
 import { useComposerStore } from '../stores/composerStore';
 import { useTerminalView, useViewKeys } from './terminal/terminalShortcuts';
+import { openTerminalIn, useFrontTask, useOnCanvas } from './terminal/frontTask';
 import { terminalInstances } from './terminal/terminalRegistry';
 import { detectPullRequestsForProject } from '../services/githubTaskActions';
 
 const PROJECT_REFRESH_INTERVAL = 30000;
-
-/** The first selected node, when the canvas has several selected. */
-function getCanvasSelectedPtyId(projectPath: string): string | undefined {
-  return useCanvasStore.getState().canvasByProject[projectPath]?.nodes.find((n) => n.selected)?.id;
-}
 
 function selectCanvasNode(projectPath: string, ptyId: string): void {
   const canvas = useCanvasStore.getState().canvasByProject[projectPath];
@@ -86,18 +86,19 @@ export function MainView() {
   const projectPath = useAppStore((s) => s.activeProjectPath);
   const cloning = useAppStore(selectIsCloning);
   const terminalLayout = useProjectStore((s) => s.terminalLayout);
+  const frontTask = useFrontTask();
   const sheetProject = useComposerStore((s) => s.sheetProjectPath) ?? (cloning ? null : projectPath);
   const flags = useProjectFlags(cloning ? null : projectPath);
   const stack = selection.kind === 'terminal' ? selection.stack : '';
-  const onCanvas = selection.kind === 'terminal' && projectPath !== null && flags.canvas && terminalLayout === 'canvas';
+  const onCanvas = useOnCanvas();
 
   useProjectRefresh(cloning ? null : projectPath, flags.github, flags.analysis);
 
   // The canvas keeps its own selection, so the shortcuts act on that there.
   useTerminalView({
     stack,
-    shellPath: () => projectPath ?? window.api.homePath(),
-    activeTerminal: onCanvas && projectPath ? () => getCanvasSelectedPtyId(projectPath) : undefined,
+    openTerminal: () => openTerminalIn(frontTask),
+    activeTerminal: onCanvas && projectPath ? () => selectedNodeId(useCanvasStore.getState(), projectPath) : undefined,
     select: onCanvas && projectPath ? (ptyId) => selectCanvasNode(projectPath, ptyId) : undefined,
     onScreen: () =>
       onCanvas && projectPath
@@ -105,15 +106,30 @@ export function MainView() {
         : stackMembers(useTerminalStore.getState(), stack),
   });
 
-  useViewKeys({
-    n: () => {
+  useShortcuts({
+    'new-task': () => {
       if (!projectPath || cloning) return false;
       openTaskComposer();
     },
-    t: () => {
+    board: () => {
       if (!projectPath || cloning) return false;
       void openProjectPage(projectPath, 'board');
     },
+    'pull-requests': () => {
+      if (!projectPath || !flags.github) return false;
+      usePanelStore.getState().setListView('pulls');
+      void openProjectPage(projectPath, 'pull-requests');
+    },
+    settings: () => useAppStore.getState().select({ kind: 'app-settings' }),
+    'next-task': () => showAdjacentTask(1),
+    'previous-task': () => showAdjacentTask(-1),
+    'new-project-terminal': () => {
+      if (cloning) return false;
+      void Promise.resolve(projectPath ?? window.api.homePath()).then((path) => openShell(path));
+    },
+  });
+
+  useViewKeys({
     l: () => flags.canvas && useProjectStore.getState().toggleTerminalLayout(),
     g: (e) => {
       if (!projectPath || !onCanvas) return false;
@@ -206,10 +222,10 @@ function NothingSelected() {
   const projects = useAppStore((s) => s.projects);
   const homeRecents = useAppStore((s) => s.homeRecents);
   const awaitingLastView = useAppStore((s) => s.awaitingLastView);
+  const newTerminalKey = useShortcutText('new-terminal');
   if (awaitingLastView) return null;
   const noProjects = projects.length === 0;
   const noRecents = !noProjects && homeRecents !== null && homeRecents.length === 0;
-  const isMac = navigator.platform.toLowerCase().includes('mac');
 
   return (
     <div
@@ -231,10 +247,12 @@ function NothingSelected() {
           style={{ background: 'var(--color-terminal-bg)' }}
         >
           <div className="text-sm">No tasks yet.</div>
-          <div className="flex items-center gap-2 text-xs">
-            <span className="font-mono text-[13px]">{isMac ? '⌘ I' : '⌃ I'}</span>
-            <span>to open a terminal</span>
-          </div>
+          {newTerminalKey && (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="font-mono text-[13px]">{newTerminalKey}</span>
+              <span>to open a terminal</span>
+            </div>
+          )}
         </div>
       ) : (
         <div className="absolute inset-0 flex items-center justify-center overflow-hidden p-6">

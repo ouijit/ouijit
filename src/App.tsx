@@ -43,6 +43,7 @@ import { installCliAskListener } from './services/cliAskListener';
 import { listenForDecisions } from './services/decisions';
 import { installHookStatusListener } from './services/hookStatusListener';
 import { useUIStore, hydrateUIPreferences } from './stores/uiStore';
+import { hydrateShortcuts } from './stores/shortcutStore';
 import log from 'electron-log/renderer';
 import logomarkUrl from './assets/ouijit-logomark.svg?url';
 import { launched, useLaunchStore, type LaunchState } from './stores/launchStore';
@@ -258,6 +259,7 @@ export function App() {
       await Promise.all([
         timed('tasks', useAppStore.getState().loadHomeRecents()),
         timed('preferences', hydrateUIPreferences()),
+        timed('shortcuts', hydrateShortcuts()),
       ]);
       const lastView = await window.api.globalSettings.get('lastActiveView');
       const shown = useAppStore.getState().selection;

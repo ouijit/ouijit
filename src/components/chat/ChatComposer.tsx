@@ -10,10 +10,13 @@ import {
   type SandboxCliAccess,
 } from '../../sandbox/types';
 import { MenuPopover } from '../ui/Menu';
+import { Tooltip } from '../ui/Tooltip';
+import { MOD_LABEL, isModKey } from '../../utils/modKey';
 import { ContextUsage } from './ContextUsage';
 import { McpChip } from './McpServers';
 import { growToFit, useFitOnResize } from '../../hooks/useAutoResize';
 import { useChatStore } from '../../stores/chatStore';
+import { useHomeChatStore } from '../../stores/homeChatStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { machineHostOf, useMachineStore, useReachable } from '../../stores/machineStore';
 import { machineNameOf, useUnavailable } from '../machines/machineState';
@@ -33,6 +36,8 @@ import {
 import { fileIcon, isImage, previewOf } from './MessageAttachments';
 import { resolveAttachmentPath } from '../../utils/taskAttachments';
 import type { ChatDelivery } from '../../chat/startOptions';
+import { useShortcutText } from '../../stores/shortcutStore';
+import { pressed } from '../../hooks/useShortcuts';
 
 const MIME_BY_EXTENSION: Record<string, string> = {
   png: 'image/png',
@@ -364,9 +369,11 @@ export function ChatComposer({
   const recent = useMemo(() => recentCommands(nodes ?? []), [nodes]);
   const setDraft = useChatStore((s) => s.setDraft);
   const editing = useChatStore((s) => s.editing[cardId]);
+  const sendKey = useHomeChatStore((s) => s.sendKey);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [commandIndex, setCommandIndex] = useState(0);
   const [terminalCommand, setTerminalCommand] = useState<string | null>(null);
+  const stopKey = useShortcutText('stop-agent');
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const busy = info.status === 'running' || info.status === 'awaiting';
@@ -459,6 +466,17 @@ export function ChatComposer({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Held with another key it may be the one that stops the agent.
+    const plainEscape = event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey;
+    const stops = busy && caps.interrupt && pressed(event.nativeEvent, 'stop-agent');
+    const stop = () => {
+      event.preventDefault();
+      void window.api.chat.interrupt(cardId).catch(report);
+    };
+    if (stops && !plainEscape) {
+      stop();
+      return;
+    }
     if (selected) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -466,7 +484,7 @@ export function ChatComposer({
         setCommandIndex((index) => (Math.min(index, items.length - 1) + step + items.length) % items.length);
         return;
       }
-      if (event.key === 'Escape') {
+      if (plainEscape) {
         event.preventDefault();
         setDismissedFor(draft);
         return;
@@ -477,9 +495,15 @@ export function ChatComposer({
         return;
       }
     }
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      void send();
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+      if (!event.shiftKey && (sendKey === 'enter' || isModKey(event))) {
+        event.preventDefault();
+        void send();
+      } else if (event.metaKey || event.ctrlKey) {
+        // A textarea adds no line of its own for Enter with these held; execCommand keeps it undoable.
+        event.preventDefault();
+        document.execCommand('insertText', false, '\n');
+      }
     } else if (event.key === 'ArrowUp' && !draft && attachments.length === 0) {
       const last = nodes?.findLast(
         (node): node is UserMessageNode => node.kind === 'user_message' && !node.wake && node.parentId === null,
@@ -488,13 +512,12 @@ export function ChatComposer({
       event.preventDefault();
       if (caps.rewind && info.status === 'idle') useChatStore.getState().startEdit(cardId, last);
       else setDraft(cardId, last.text);
-    } else if (event.key === 'Escape' && editing) {
+    } else if (plainEscape && editing) {
       event.preventDefault();
       useChatStore.getState().endEdit(cardId);
       setAttachments([]);
-    } else if (event.key === 'Escape' && busy && caps.interrupt) {
-      event.preventDefault();
-      void window.api.chat.interrupt(cardId).catch(report);
+    } else if (stops) {
+      stop();
     }
   };
 
@@ -688,22 +711,31 @@ export function ChatComposer({
           <button
             type="button"
             aria-label="Stop"
-            title="Stop (Esc)"
+            title={stopKey ? `Stop (${stopKey})` : 'Stop'}
             className="p-1.5 rounded-full bg-ink/[0.08] text-text-primary hover:bg-ink/[0.14] transition-colors duration-100"
             onClick={() => void window.api.chat.interrupt(cardId).catch(report)}
           >
             <Icon name="stop" className="w-3.5 h-3.5" />
           </button>
         )}
-        <button
-          type="button"
-          aria-label="Send"
-          disabled={!ready || !online || (!draft.trim() && attachments.length === 0)}
-          className="p-1.5 rounded-full bg-accent text-accent-ink disabled:opacity-30 transition-opacity duration-100"
-          onClick={() => void send()}
+        <Tooltip
+          text={
+            <>
+              Send <kbd className="ml-1 font-sans opacity-60">{sendKey === 'enter' ? '↵' : `${MOD_LABEL}↵`}</kbd>
+            </>
+          }
+          placement="top"
         >
-          <Icon name="arrow-up" className="w-3.5 h-3.5" />
-        </button>
+          <button
+            type="button"
+            aria-label="Send"
+            disabled={!ready || !online || (!draft.trim() && attachments.length === 0)}
+            className="p-1.5 rounded-full bg-accent text-accent-ink disabled:opacity-30 transition-opacity duration-100"
+            onClick={() => void send()}
+          >
+            <Icon name="arrow-up" className="w-3.5 h-3.5" />
+          </button>
+        </Tooltip>
       </div>
     </div>
   );
