@@ -879,7 +879,7 @@ describe('ouijit-hook script → hook server integration', () => {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
       if (mockSend.mock.calls.length > 0) return;
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 5));
     }
   }
 
@@ -972,7 +972,7 @@ describe('wrapper → ouijit-hook → hook server (end-to-end)', () => {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
       if (mockSend.mock.calls.length > 0) return;
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 5));
     }
   }
 
@@ -989,7 +989,6 @@ describe('wrapper → ouijit-hook → hook server (end-to-end)', () => {
         '    shift',
         '    CMD=$(node -e "const s=JSON.parse(process.argv[1]); console.log(s.hooks.UserPromptSubmit[0].hooks[0].command)" "$1")',
         '    eval "$CMD"',
-        '    sleep 0.2',
         '    exit 0',
         '  fi',
         '  shift',

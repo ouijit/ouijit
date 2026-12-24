@@ -587,6 +587,9 @@ async function stage(from: Payload, target: Target, shipNode: boolean, stageDir:
     const reason = `No sandbox here: nono could not be verified (${error instanceof Error ? error.message : String(error)})`;
     fs.writeFileSync(path.join(stageDir, 'no-sandbox'), reason);
   }
+  // The agents' sandbox profiles, the same on every system, or its first sandboxed session downloads them.
+  const packs = path.join(from.bin, '..', 'share', 'nono');
+  if (fs.existsSync(packs)) link(packs, 'share/nono');
   if (shipNode) link(await nodeFor(target), 'node/bin/node');
 }
 
@@ -1153,7 +1156,7 @@ function watchLogin(host: string): void {
     loginWatches.delete(host);
     if (up && machine && !machine.connection) void dialNow(machine).then(() => settleAdding(machine));
     else if (up && machine) void probeAgents(machine);
-  }, 1000);
+  }, 200);
   watch.unref?.();
   loginWatches.set(host, watch);
 }

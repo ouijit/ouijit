@@ -37,6 +37,7 @@ class AgentLoggedOut extends Error {}
 class SandboxRefused extends Error {}
 
 const LOGIN_CHECK_MS = 5000;
+const SANDBOX_CHECK_MS = 500;
 
 /** How Claude Code, Codex, pi and opencode say they have no login to work with. */
 const LOGGED_OUT =
@@ -221,7 +222,7 @@ function watchForSandbox(
     if (session.launchWatch !== watch || sandboxUnavailableReason()) return;
     stopLaunchWatch(session);
     session.starting = launch(session, resume, context);
-  }, LOGIN_CHECK_MS);
+  }, SANDBOX_CHECK_MS);
   watch.unref?.();
   session.launchWatch = watch;
 }

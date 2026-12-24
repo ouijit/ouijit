@@ -4,7 +4,7 @@
 import { runAll } from './runAll.mjs';
 
 await runAll([
-  { name: 'check', command: 'npm', args: ['run', '-s', 'check'], show: 'always' },
-  { name: 'docs:check', command: 'npm', args: ['run', '-s', 'docs:check'] },
+  { name: 'check', command: 'node', args: ['scripts/check.mjs'], show: 'always' },
+  { name: 'docs:check', command: 'node', args: ['scripts/docs-check.mjs'] },
   { name: 'vitest', command: 'npx', args: ['vitest', 'run'] },
 ]);

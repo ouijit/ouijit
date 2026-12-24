@@ -17,6 +17,9 @@ const TAIL = 102;
 const OUTPUT = 103;
 const EXITED = 106;
 
+/** macOS checks a new holder the first time it runs, behind any other program it is checking. */
+const START_MS = 20_000;
+
 /** The holder reads a frame into a 64 KiB buffer. */
 const MAX_INPUT = 32 * 1024;
 
@@ -76,12 +79,15 @@ export async function spawnHolder(spec: HolderSpawn): Promise<{ link: HolderLink
     child.once('error', reject);
     child.once('exit', (code) => reject(new Error(`terminal holder exited with ${code}`)));
   });
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + START_MS;
   for (;;) {
     try {
       return await Promise.race([attachHolder(spec.socketPath), failed]);
     } catch (error) {
-      if (Date.now() > deadline || !isNotListening(error)) throw error;
+      if (Date.now() > deadline || !isNotListening(error)) {
+        child.kill();
+        throw error;
+      }
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }

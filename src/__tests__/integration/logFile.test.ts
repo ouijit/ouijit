@@ -12,6 +12,8 @@ let logPath: string;
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-log-file-'));
   logPath = path.join(tmpDir, 'ouijit.log');
+  // electron-log names the app after the package.json it is run beside.
+  fs.writeFileSync('package.json', JSON.stringify({ name: 'ouijit' }));
   log.transports.file.resolvePathFn = () => logPath;
   log.transports.console.level = false;
 });

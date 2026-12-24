@@ -1,16 +1,17 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-const pool = path.join(os.tmpdir(), 'ouijit-fake-executables');
+const pool = path.resolve(__dirname, '../../node_modules/.cache/fake-executables');
 
-function pooled(script: string): string {
-  const file = path.join(pool, createHash('sha256').update(script).digest('hex'));
+function pooled(source: string, make: (partial: string) => void): string {
+  const file = path.join(pool, createHash('sha256').update(source).digest('hex'));
   if (fs.existsSync(file)) return file;
   fs.mkdirSync(pool, { recursive: true });
   const partial = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}`;
-  fs.writeFileSync(partial, script, { mode: 0o555 });
+  make(partial);
   fs.renameSync(partial, file);
   return file;
 }
@@ -29,5 +30,11 @@ export function writeFakeExecutable(file: string, script: string): void {
     return;
   }
   fs.rmSync(file, { force: true });
-  fs.linkSync(pooled(script), file);
+  const kept = pooled(script, (partial) => fs.writeFileSync(partial, script, { mode: 0o555 }));
+  fs.linkSync(kept, file);
+}
+
+/** The program `source` compiles to, kept between runs for the same reason. */
+export function compiled(source: string): string {
+  return pooled(source, (partial) => execFileSync('cc', ['-x', 'c', '-o', partial, '-'], { input: source }));
 }

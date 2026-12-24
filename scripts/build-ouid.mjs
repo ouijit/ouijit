@@ -5,12 +5,13 @@
  */
 
 import { build } from 'esbuild';
-import { copyFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { writeWhole } from './writeWhole.mjs';
 
 /** Says where it was built, and from which files. */
 export async function buildOuid(outfile = 'dist-ouid/ouid.cjs') {
-  const { metafile } = await build({
+  const { metafile, outputFiles } = await build({
     entryPoints: ['src/ouid/node.ts'],
     outfile,
     bundle: true,
@@ -24,9 +25,14 @@ export async function buildOuid(outfile = 'dist-ouid/ouid.cjs') {
     banner: { js: 'var __importMetaUrl = require("node:url").pathToFileURL(__filename).href;' },
     define: { 'import.meta.url': '__importMetaUrl' },
     logLevel: 'warning',
+    write: false,
   });
+  writeWhole(outfile, outputFiles[0].contents);
   // Compiled on a machine this build has no holder for.
-  copyFileSync(path.resolve(import.meta.dirname, '../src/ouid/holder.c'), path.join(path.dirname(outfile), 'holder.c'));
+  writeWhole(
+    path.join(path.dirname(outfile), 'holder.c'),
+    readFileSync(path.resolve(import.meta.dirname, '../src/ouid/holder.c')),
+  );
   return { outfile, inputs: Object.keys(metafile.inputs) };
 }
 

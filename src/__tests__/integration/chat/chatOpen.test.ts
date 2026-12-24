@@ -169,7 +169,7 @@ beforeAll(async () => {
   await startHookServer();
   chat = (await startHomeChat()).info.id;
   for (let i = 0; i < 300 && chatHost.snapshot(chat)?.info.status !== 'idle'; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
   vi.stubEnv('OUIJIT_API_URL', `http://127.0.0.1:${getApiPort()}`);
   vi.stubEnv('OUIJIT_SESSION_ID', chat);

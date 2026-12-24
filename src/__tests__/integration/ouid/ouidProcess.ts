@@ -34,7 +34,7 @@ export async function startOuid(
   const exited = new Promise<number | null>((resolve) => child.once('exit', (code) => resolve(code)));
   setUserDataPath(userData);
   const socket = getOuidSocketPath();
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + 30_000;
   for (;;) {
     try {
       const connection = await connectSocket(socket, { timeoutMs: 2000 });
@@ -52,7 +52,7 @@ export async function startOuid(
     } catch {
       if (child.exitCode !== null) throw new Error(`ouid exited: ${stderr}`);
       if (Date.now() > deadline) throw new Error(`ouid did not start: ${stderr}`);
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }
 }
@@ -84,10 +84,10 @@ export function output(
   return {
     text: () => text,
     async waitFor(needle) {
-      const deadline = Date.now() + 10_000;
+      const deadline = Date.now() + 30_000;
       while (!text.includes(needle)) {
         if (Date.now() > deadline) throw new Error(`never printed ${needle}; got ${JSON.stringify(text.slice(-500))}`);
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        await new Promise((resolve) => setTimeout(resolve, 10));
       }
     },
   };

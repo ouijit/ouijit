@@ -119,14 +119,16 @@ export function connect(
     let nextId = 1;
     let closed = false;
     const timer = setTimeout(() => {
-      finish();
       reject(new Error('ouid did not answer'));
+      finish();
     }, timeoutMs);
 
     const finish = () => {
       if (closed) return;
       closed = true;
       clearTimeout(timer);
+      // One closed before its hello, as by an ouid killed as it is reached.
+      reject(new ConnectionLost());
       for (const { reject } of pending.values()) reject(new ConnectionLost());
       pending.clear();
       for (const listener of closeListeners) listener();

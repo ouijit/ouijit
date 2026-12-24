@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -13,13 +12,14 @@ export function realAgentMessage(binary: string): string {
 // The unit and renderer projects run several files in one process, and each has
 // to start from what the run started with, whatever the last one left behind.
 const STARTED_WITH = Symbol.for('ouijit.tests.startedWith');
-const shared = process as unknown as { [STARTED_WITH]?: { env: NodeJS.ProcessEnv; cwd: string } };
-const startedWith = (shared[STARTED_WITH] ??= { env: { ...process.env }, cwd: process.cwd() });
+const shared = process as unknown as { [STARTED_WITH]?: { env: NodeJS.ProcessEnv } };
+const startedWith = (shared[STARTED_WITH] ??= { env: { ...process.env } });
 for (const name of Object.keys(process.env)) if (!(name in startedWith.env)) delete process.env[name];
 Object.assign(process.env, startedWith.env);
-process.chdir(startedWith.cwd);
 
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-test-home-'));
+const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-test-home-')));
+// Out of the repo, so nothing a test runs can come to depend on the checkout it is standing in.
+process.chdir(home);
 
 // Recording a cassette is the one run that means to reach the real agents, signed
 // in as the user is, so their own config is linked into the test home.
@@ -52,10 +52,9 @@ export const TEST_TRASH = path.join(home, 'test-trash');
 const trashBin = path.join(home, '.trash-guard-bin');
 fs.mkdirSync(trashBin);
 fs.mkdirSync(TEST_TRASH);
-fs.writeFileSync(
+writeFakeExecutable(
   path.join(trashBin, 'trash'),
-  `#!/bin/sh\nfor p in "$@"; do d=$(mktemp -d '${TEST_TRASH}/XXXXXX') && mv "$p" "$d/" || exit 1; done\n`,
-  { mode: 0o755 },
+  `#!/bin/sh\nfor p in "$@"; do d=$(mktemp -d "\${0%/*}/../test-trash/XXXXXX") && mv "$p" "$d/" || exit 1; done\n`,
 );
 process.env.PATH = [trashBin, process.env.PATH ?? ''].join(path.delimiter);
 
@@ -67,15 +66,11 @@ export function trashed(name: string): string[] {
     .filter((item) => fs.existsSync(item));
 }
 
-// macOS's /usr/bin/git is a shim that finds the real one again on every call, three times slower than git itself.
-if (process.platform === 'darwin') {
-  const git = spawnSync('/usr/bin/xcrun', ['-f', 'git'], { encoding: 'utf8' }).stdout?.trim();
-  if (git) process.env.PATH = [process.env.PATH, path.dirname(git)].reverse().join(path.delimiter);
-}
-
 // os.homedir() reads HOME, so this also moves Ouijit's own ~/.config/Ouijit and
 // ~/Ouijit/worktrees. The rest are the agents' own overrides, which win over HOME.
 process.env.HOME = home;
+// Or every commit starts another process, to see whether the repo wants tidying.
+fs.writeFileSync(path.join(home, '.gitconfig'), '[maintenance]\n\tauto = false\n');
 process.env.XDG_CONFIG_HOME = path.join(home, '.config');
 process.env.XDG_DATA_HOME = path.join(home, '.local', 'share');
 process.env.XDG_STATE_HOME = path.join(home, '.local', 'state');

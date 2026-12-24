@@ -168,7 +168,10 @@ function AutomationSheet({ request }: { request: SheetRequest }) {
 
   const dismiss = (discardDraft: boolean) => {
     if (discardDraft && draft && !request.edit) void window.api.automations.delete(draft.folder).catch(() => {});
-    fadeOut(close);
+    fadeOut(() => {
+      // Another may have been opened while this one faded.
+      if (useSheet.getState().request === request) close();
+    });
   };
 
   const act = async (work: () => Promise<void>) => {

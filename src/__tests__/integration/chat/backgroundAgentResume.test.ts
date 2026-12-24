@@ -66,7 +66,7 @@ test.skipIf(!available)(
     const started = Date.now();
     while (!(chatHost.snapshot(id)?.info.status === 'idle' && listed.some((t) => t.description === 'Second job'))) {
       if (Date.now() - started > (recording ? 240_000 : 20_000)) throw new Error('timed out');
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await new Promise((resolve) => setTimeout(resolve, 5));
     }
 
     const first = listed.find((task) => task.description === 'First job')!;

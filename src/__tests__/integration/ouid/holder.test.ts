@@ -3,24 +3,19 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { attachHolder, spawnHolder } from '../../../ouid/holderLink';
+import { compiled } from '../../fakeExecutable';
 import { tmpDir } from './ouidProcess';
 
 const root = tmpDir('ouijit-holder-');
 
 /** macOS's own answer to which process is held responsible for each pid. */
 function responsibleFor(pids: number[]): number[] {
-  const source = path.join(root, 'responsible.c');
-  const binary = path.join(root, 'responsible');
-  if (!fs.existsSync(binary)) {
-    fs.writeFileSync(
-      source,
-      '#include <stdio.h>\n#include <stdlib.h>\n#include <unistd.h>\n' +
-        'int responsibility_get_pid_responsible_for_pid(pid_t pid);\n' +
-        'int main(int argc, char **argv) { for (int i = 1; i < argc; i++) ' +
-        'printf("%d\\n", responsibility_get_pid_responsible_for_pid(atoi(argv[i]))); return 0; }\n',
-    );
-    execFileSync('cc', ['-o', binary, source]);
-  }
+  const binary = compiled(
+    '#include <stdio.h>\n#include <stdlib.h>\n#include <unistd.h>\n' +
+      'int responsibility_get_pid_responsible_for_pid(pid_t pid);\n' +
+      'int main(int argc, char **argv) { for (int i = 1; i < argc; i++) ' +
+      'printf("%d\\n", responsibility_get_pid_responsible_for_pid(atoi(argv[i]))); return 0; }\n',
+  );
   return execFileSync(binary, pids.map(String), { encoding: 'utf8' }).trim().split('\n').map(Number);
 }
 

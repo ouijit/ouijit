@@ -41,7 +41,7 @@ async function until(id: string, done: (info: ChatSessionInfo) => boolean): Prom
   while (Date.now() - started < 20_000) {
     const snapshot = chatHost.snapshot(id);
     if (snapshot && done(snapshot.info)) return;
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
   throw new Error('timed out');
 }

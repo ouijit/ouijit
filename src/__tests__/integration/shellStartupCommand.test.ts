@@ -102,7 +102,7 @@ async function spawnShell(shell: string, command: string, userHome = home) {
         mark += match.index + match[0].length;
         return match;
       }
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await new Promise((resolve) => setTimeout(resolve, 5));
     }
     throw new Error(`timed out waiting for ${pattern} in:\n${JSON.stringify(output.slice(mark))}`);
   };
