@@ -32,7 +32,6 @@ import type { LaunchTimes, OuidFailure } from './types';
 import { OuidClient } from './ouid/client';
 import {
   bootoutJob,
-  jobLoaded,
   localLabel,
   loginAgentPath,
   jobPlist,
@@ -143,8 +142,7 @@ function ouidArgs(userData: string, extra: { worktreesRoot?: string; resourcesRo
  * has it.
  */
 async function retireBundledOuid(userData: string): Promise<void> {
-  // The call blocks the main thread until macOS answers, which can take many seconds.
-  if (app.isPackaged && (await jobLoaded(OUID_LABEL))) {
+  if (app.isPackaged) {
     try {
       app.setLoginItemSettings({ type: 'agentService', serviceName: `${OUID_LABEL}.plist`, openAtLogin: false });
     } catch {
