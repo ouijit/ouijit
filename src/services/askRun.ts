@@ -1,6 +1,6 @@
 import { runnerPanelHandlers, spawnRunnerPty, startShell } from '../components/terminal/terminalActions';
 import { terminalInstances } from '../components/terminal/terminalRegistry';
-import { parseOsc133ExitCodes } from '../components/terminal/osc133';
+import { oscReader } from '../components/terminal/osc133';
 import { homePanelHost } from '../components/chat/homeChatPanels';
 import { isHomeChat } from '../stores/homeChatStore';
 import { bufferText } from '../components/terminal/terminalText';
@@ -72,12 +72,13 @@ export async function runApprovedAsk({
     if (reading === 'now') finish();
     else runner.xterm.write('', finish);
   };
+  const readOsc = oscReader();
   const runner = await spawnRunnerPty(
     instance,
     { name: run.name, command: run.command, hookType: 'script', sandbox: run.sandbox, env: NO_PAGER, askId },
     {
       onData: (data) => {
-        const codes = parseOsc133ExitCodes(data);
+        const codes = readOsc(data).exitCodes;
         if (codes.length > 0) end(codes[codes.length - 1], 'once-written');
         child?.panel?.onData(data);
       },
