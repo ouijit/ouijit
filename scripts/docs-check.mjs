@@ -39,7 +39,7 @@ const CACHE = path.join(REPO_ROOT, 'node_modules', '.cache', 'docs-check');
 /** Changes with the text of any of `inputs`, and with a file beside one that its import could name instead. */
 function fingerprint(inputs) {
   const hash = createHash('sha256').update(process.version);
-  for (const file of ['package-lock.json', 'scripts/docs-check.mjs', ...inputs]) {
+  for (const file of ['package.json', 'package-lock.json', 'tsconfig.json', 'scripts/docs-check.mjs', ...inputs]) {
     const full = path.join(REPO_ROOT, file);
     hash.update(`\0${file}\0`).update(fs.existsSync(full) ? fs.readFileSync(full) : '');
   }
@@ -59,8 +59,11 @@ async function cliCommands() {
   } catch {
     // Nothing kept, or not in this form.
   }
+  const started = Date.now();
   const { inputs, commands } = await loadCli();
-  if (commands) {
+  // One written since may not be what was bundled.
+  const settled = inputs.every((input) => fs.statSync(path.join(REPO_ROOT, input)).mtimeMs < started);
+  if (commands && settled) {
     fs.mkdirSync(CACHE, { recursive: true });
     fs.writeFileSync(`${file}.${process.pid}`, JSON.stringify({ inputs, key: fingerprint(inputs), commands }));
     fs.renameSync(`${file}.${process.pid}`, file);
