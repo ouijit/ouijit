@@ -1,0 +1,397 @@
+{
+ "schema": [
+  {
+   "type": "table",
+   "name": "automation_deliveries",
+   "tbl_name": "automation_deliveries",
+   "sql": "CREATE TABLE automation_deliveries (\n      id INTEGER PRIMARY KEY AUTOINCREMENT,\n      automation_id TEXT NOT NULL,\n      at INTEGER NOT NULL,\n      source TEXT NOT NULL,\n      key TEXT NOT NULL,\n      words TEXT NOT NULL,\n      payload TEXT,\n      status TEXT NOT NULL,\n      run_id TEXT\n    , caller_session TEXT, caller_run TEXT, caller_automation TEXT)"
+  },
+  {
+   "type": "index",
+   "name": "automation_deliveries_by_key",
+   "tbl_name": "automation_deliveries",
+   "sql": "CREATE INDEX automation_deliveries_by_key ON automation_deliveries (automation_id, key, at)"
+  },
+  {
+   "type": "index",
+   "name": "automation_deliveries_by_time",
+   "tbl_name": "automation_deliveries",
+   "sql": "CREATE INDEX automation_deliveries_by_time ON automation_deliveries (automation_id, at)"
+  },
+  {
+   "type": "table",
+   "name": "automation_runs",
+   "tbl_name": "automation_runs",
+   "sql": "CREATE TABLE automation_runs (\n      id TEXT PRIMARY KEY,\n      automation_id TEXT NOT NULL,\n      session_id TEXT,\n      trial INTEGER NOT NULL DEFAULT 0,\n      started_at INTEGER NOT NULL,\n      ended_at INTEGER,\n      outcome TEXT NOT NULL,\n      summary TEXT,\n      notes_before TEXT,\n      notes_after TEXT, output TEXT, exit_code INTEGER, caller_session TEXT, caller_run TEXT, caller_automation TEXT)"
+  },
+  {
+   "type": "index",
+   "name": "automation_runs_by_automation",
+   "tbl_name": "automation_runs",
+   "sql": "CREATE INDEX automation_runs_by_automation ON automation_runs (automation_id, started_at)"
+  },
+  {
+   "type": "table",
+   "name": "automation_state",
+   "tbl_name": "automation_state",
+   "sql": "CREATE TABLE automation_state (\n      automation_id TEXT PRIMARY KEY,\n      secret_hash TEXT,\n      failures INTEGER NOT NULL DEFAULT 0,\n      failing_since INTEGER,\n      failing_seen INTEGER,\n      reason TEXT,\n      scheduled_through INTEGER\n    )"
+  },
+  {
+   "type": "table",
+   "name": "chat_nodes",
+   "tbl_name": "chat_nodes",
+   "sql": "CREATE TABLE chat_nodes (\n      session_id TEXT NOT NULL REFERENCES chat_sessions (id) ON DELETE CASCADE,\n      node_id TEXT NOT NULL,\n      position INTEGER NOT NULL,\n      body TEXT NOT NULL,\n      PRIMARY KEY (session_id, node_id)\n    )"
+  },
+  {
+   "type": "table",
+   "name": "chat_sessions",
+   "tbl_name": "chat_sessions",
+   "sql": "CREATE TABLE chat_sessions (\n      id TEXT PRIMARY KEY,\n      project_path TEXT NOT NULL,\n      task_id INTEGER,\n      cwd TEXT NOT NULL,\n      worktree_path TEXT,\n      agent TEXT NOT NULL,\n      agent_session_id TEXT,\n      sandbox TEXT,\n      info TEXT NOT NULL,\n      seq INTEGER NOT NULL DEFAULT 0,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      role TEXT NOT NULL DEFAULT 'card'\n    , trashed_at TEXT)"
+  },
+  {
+   "type": "table",
+   "name": "chat_subscriptions",
+   "tbl_name": "chat_subscriptions",
+   "sql": "CREATE TABLE chat_subscriptions (\n      subject TEXT PRIMARY KEY,\n      chat_id TEXT NOT NULL\n    )"
+  },
+  {
+   "type": "table",
+   "name": "diff_folds",
+   "tbl_name": "diff_folds",
+   "sql": "CREATE TABLE diff_folds (\n      worktree_path TEXT NOT NULL,\n      id TEXT NOT NULL,\n      lens TEXT NOT NULL,\n      path TEXT,\n      content_hash TEXT,\n      PRIMARY KEY (worktree_path, id)\n    )"
+  },
+  {
+   "type": "table",
+   "name": "diff_lenses",
+   "tbl_name": "diff_lenses",
+   "sql": "CREATE TABLE diff_lenses (\n      project_path TEXT NOT NULL,\n      subject_key TEXT NOT NULL,\n      pin TEXT,\n      groups TEXT,\n      lens_id TEXT,\n      lens_name TEXT,\n      omitted INTEGER NOT NULL DEFAULT 0,\n      running_lens_id TEXT,\n      running_since TEXT,\n      created_at TEXT NOT NULL DEFAULT (datetime('now')),\n      PRIMARY KEY (project_path, subject_key)\n    )"
+  },
+  {
+   "type": "table",
+   "name": "diff_notes",
+   "tbl_name": "diff_notes",
+   "sql": "CREATE TABLE diff_notes (\n      id TEXT PRIMARY KEY,\n      worktree_path TEXT NOT NULL,\n      path TEXT NOT NULL,\n      line INTEGER NOT NULL,\n      start_line INTEGER,\n      side TEXT NOT NULL,\n      snippet TEXT,\n      body TEXT NOT NULL,\n      created_at TEXT NOT NULL\n    )"
+  },
+  {
+   "type": "table",
+   "name": "github_review_drafts",
+   "tbl_name": "github_review_drafts",
+   "sql": "CREATE TABLE github_review_drafts (\n      id TEXT PRIMARY KEY,\n      project_path TEXT NOT NULL,\n      pr_number INTEGER NOT NULL,\n      path TEXT NOT NULL,\n      line INTEGER NOT NULL,\n      side TEXT NOT NULL DEFAULT 'RIGHT',\n      start_line INTEGER,\n      snippet TEXT,\n      head_sha TEXT,\n      body TEXT NOT NULL,\n      reply_to_thread_id TEXT,\n      reply_to_comment_id INTEGER,\n      created_at TEXT NOT NULL DEFAULT (datetime('now')),\n      origin TEXT NOT NULL DEFAULT 'human'\n    )"
+  },
+  {
+   "type": "table",
+   "name": "global_settings",
+   "tbl_name": "global_settings",
+   "sql": "CREATE TABLE global_settings (\n      key TEXT PRIMARY KEY,\n      value TEXT NOT NULL\n    )"
+  },
+  {
+   "type": "table",
+   "name": "hooks",
+   "tbl_name": "hooks",
+   "sql": "CREATE TABLE \"hooks\" (\n      id TEXT PRIMARY KEY,\n      project_path TEXT NOT NULL REFERENCES projects(path) ON DELETE CASCADE,\n      type TEXT NOT NULL CHECK (type IN ('start', 'continue', 'run', 'review', 'done', 'editor')),\n      name TEXT NOT NULL,\n      command TEXT NOT NULL,\n      description TEXT, restart_if_running INTEGER NOT NULL DEFAULT 0, sandbox TEXT,\n      UNIQUE(project_path, type)\n    )"
+  },
+  {
+   "type": "index",
+   "name": "idx_chat_sessions_task",
+   "tbl_name": "chat_sessions",
+   "sql": "CREATE INDEX idx_chat_sessions_task ON chat_sessions (project_path, task_id)"
+  },
+  {
+   "type": "index",
+   "name": "idx_diff_notes_worktree",
+   "tbl_name": "diff_notes",
+   "sql": "CREATE INDEX idx_diff_notes_worktree ON diff_notes(worktree_path)"
+  },
+  {
+   "type": "index",
+   "name": "idx_linear_drafts_issue",
+   "tbl_name": "linear_comment_drafts",
+   "sql": "CREATE INDEX idx_linear_drafts_issue\n      ON linear_comment_drafts (project_path, issue_id)"
+  },
+  {
+   "type": "index",
+   "name": "idx_review_drafts_pr",
+   "tbl_name": "github_review_drafts",
+   "sql": "CREATE INDEX idx_review_drafts_pr\n      ON github_review_drafts (project_path, pr_number)"
+  },
+  {
+   "type": "index",
+   "name": "idx_scripts_project",
+   "tbl_name": "scripts",
+   "sql": "CREATE INDEX idx_scripts_project ON scripts(project_path, sort_order)"
+  },
+  {
+   "type": "index",
+   "name": "idx_tasks_project_branch",
+   "tbl_name": "tasks",
+   "sql": "CREATE INDEX idx_tasks_project_branch ON tasks(project_path, branch)"
+  },
+  {
+   "type": "index",
+   "name": "idx_tasks_project_status",
+   "tbl_name": "tasks",
+   "sql": "CREATE INDEX idx_tasks_project_status ON tasks(project_path, status)"
+  },
+  {
+   "type": "table",
+   "name": "linear_comment_drafts",
+   "tbl_name": "linear_comment_drafts",
+   "sql": "CREATE TABLE linear_comment_drafts (\n      id TEXT PRIMARY KEY,\n      project_path TEXT NOT NULL,\n      issue_id TEXT NOT NULL,\n      body TEXT NOT NULL,\n      origin TEXT NOT NULL DEFAULT 'human',\n      created_at TEXT NOT NULL DEFAULT (datetime('now'))\n    )"
+  },
+  {
+   "type": "table",
+   "name": "project_counters",
+   "tbl_name": "project_counters",
+   "sql": "CREATE TABLE project_counters (\n      project_path TEXT PRIMARY KEY REFERENCES projects(path) ON DELETE CASCADE,\n      next_task_number INTEGER NOT NULL DEFAULT 1\n    )"
+  },
+  {
+   "type": "table",
+   "name": "projects",
+   "tbl_name": "projects",
+   "sql": "CREATE TABLE projects (\n      path TEXT PRIMARY KEY,\n      name TEXT NOT NULL,\n      added_at TEXT NOT NULL DEFAULT (datetime('now')),\n      sort_order INTEGER DEFAULT 0, icon_color TEXT, icon_image TEXT)"
+  },
+  {
+   "type": "table",
+   "name": "schema_migrations",
+   "tbl_name": "schema_migrations",
+   "sql": "CREATE TABLE schema_migrations (\n      version INTEGER PRIMARY KEY,\n      applied_at TEXT NOT NULL DEFAULT (datetime('now'))\n    )"
+  },
+  {
+   "type": "table",
+   "name": "scripts",
+   "tbl_name": "scripts",
+   "sql": "CREATE TABLE scripts (\n      id TEXT PRIMARY KEY,\n      project_path TEXT NOT NULL REFERENCES projects(path) ON DELETE CASCADE,\n      name TEXT NOT NULL,\n      command TEXT NOT NULL,\n      sort_order INTEGER NOT NULL DEFAULT 0, restart_if_running INTEGER NOT NULL DEFAULT 0,\n      UNIQUE(project_path, name)\n    )"
+  },
+  {
+   "type": "table",
+   "name": "sqlite_sequence",
+   "tbl_name": "sqlite_sequence",
+   "sql": "CREATE TABLE sqlite_sequence(name,seq)"
+  },
+  {
+   "type": "table",
+   "name": "tasks",
+   "tbl_name": "tasks",
+   "sql": "CREATE TABLE tasks (\n      id INTEGER PRIMARY KEY AUTOINCREMENT,\n      project_path TEXT NOT NULL REFERENCES projects(path) ON DELETE CASCADE,\n      task_number INTEGER NOT NULL,\n      name TEXT NOT NULL DEFAULT '',\n      status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'in_progress', 'in_review', 'done')),\n      prompt TEXT,\n      branch TEXT,\n      worktree_path TEXT,\n      merge_target TEXT,\n      sort_order INTEGER NOT NULL DEFAULT 0,\n      created_at TEXT NOT NULL DEFAULT (datetime('now')),\n      closed_at TEXT, parent_task_number INTEGER, github_pr_number INTEGER, github_issue_number INTEGER, linear_issue_id TEXT, linear_issue_identifier TEXT, suggested_branch TEXT, protected_refs TEXT, trashed_at TEXT, trashed_changes TEXT, surface TEXT, created_by_run TEXT, started_by_run TEXT,\n      UNIQUE(project_path, task_number)\n    )"
+  }
+ ],
+ "rows": {
+  "automation_deliveries": [],
+  "automation_runs": [],
+  "automation_state": [],
+  "chat_nodes": [],
+  "chat_sessions": [],
+  "chat_subscriptions": [],
+  "diff_folds": [],
+  "diff_lenses": [],
+  "diff_notes": [],
+  "github_review_drafts": [],
+  "global_settings": [
+   {
+    "key": "theme",
+    "value": "dark"
+   },
+   {
+    "key": "lastSession:snapshot",
+    "value": "{\"version\":1,\"terminals\":[]}"
+   }
+  ],
+  "hooks": [
+   {
+    "id": "h1",
+    "project_path": "/p/alpha",
+    "type": "start",
+    "name": "Start",
+    "command": "npm i",
+    "description": null,
+    "restart_if_running": 0,
+    "sandbox": null
+   },
+   {
+    "id": "h2",
+    "project_path": "/p/alpha",
+    "type": "done",
+    "name": "Clean",
+    "command": "rm -rf x",
+    "description": "tidy",
+    "restart_if_running": 0,
+    "sandbox": null
+   },
+   {
+    "id": "h4",
+    "project_path": "/p/zeta",
+    "type": "review",
+    "name": "Review",
+    "command": "gh pr view",
+    "description": null,
+    "restart_if_running": 0,
+    "sandbox": null
+   }
+  ],
+  "linear_comment_drafts": [],
+  "project_counters": [
+   {
+    "project_path": "/p/alpha",
+    "next_task_number": 2
+   },
+   {
+    "project_path": "/p/zeta",
+    "next_task_number": 2
+   }
+  ],
+  "projects": [
+   {
+    "path": "/p/zeta",
+    "name": "zeta",
+    "added_at": "2024-01-01 00:00:00",
+    "sort_order": 2,
+    "icon_color": null,
+    "icon_image": null
+   },
+   {
+    "path": "/p/alpha",
+    "name": "Alpha",
+    "added_at": "2024-01-02 00:00:00",
+    "sort_order": 0,
+    "icon_color": null,
+    "icon_image": null
+   },
+   {
+    "path": "/p/mid",
+    "name": "mid",
+    "added_at": "2024-01-03 00:00:00",
+    "sort_order": 1,
+    "icon_color": null,
+    "icon_image": null
+   }
+  ],
+  "schema_migrations": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20,
+   21,
+   22,
+   23,
+   24,
+   25,
+   26,
+   27,
+   28,
+   29,
+   30
+  ],
+  "scripts": [
+   {
+    "id": "s1",
+    "project_path": "/p/alpha",
+    "name": "dev",
+    "command": "npm run dev",
+    "sort_order": 0,
+    "restart_if_running": 0
+   }
+  ],
+  "sqlite_sequence": [
+   {
+    "name": "tasks",
+    "seq": 3
+   }
+  ],
+  "tasks": [
+   {
+    "id": 1,
+    "project_path": "/p/alpha",
+    "task_number": 1,
+    "name": "first",
+    "status": "in_progress",
+    "prompt": "do it",
+    "branch": "b1",
+    "worktree_path": "/w/1",
+    "merge_target": null,
+    "sort_order": 0,
+    "created_at": "2024-02-01 00:00:00",
+    "closed_at": null,
+    "parent_task_number": null,
+    "github_pr_number": null,
+    "github_issue_number": null,
+    "linear_issue_id": null,
+    "linear_issue_identifier": null,
+    "suggested_branch": null,
+    "protected_refs": null,
+    "trashed_at": null,
+    "trashed_changes": null,
+    "surface": null,
+    "created_by_run": null,
+    "started_by_run": null
+   },
+   {
+    "id": 2,
+    "project_path": "/p/zeta",
+    "task_number": 1,
+    "name": "other",
+    "status": "done",
+    "prompt": null,
+    "branch": null,
+    "worktree_path": null,
+    "merge_target": null,
+    "sort_order": 3,
+    "created_at": "2024-02-02 00:00:00",
+    "closed_at": null,
+    "parent_task_number": null,
+    "github_pr_number": null,
+    "github_issue_number": null,
+    "linear_issue_id": null,
+    "linear_issue_identifier": null,
+    "suggested_branch": null,
+    "protected_refs": null,
+    "trashed_at": null,
+    "trashed_changes": null,
+    "surface": null,
+    "created_by_run": null,
+    "started_by_run": null
+   },
+   {
+    "id": 3,
+    "project_path": "/p/alpha",
+    "task_number": 2,
+    "name": "child",
+    "status": "todo",
+    "prompt": null,
+    "branch": null,
+    "worktree_path": null,
+    "merge_target": null,
+    "sort_order": 0,
+    "created_at": "2024-03-01 00:00:00",
+    "closed_at": null,
+    "parent_task_number": 1,
+    "github_pr_number": null,
+    "github_issue_number": null,
+    "linear_issue_id": null,
+    "linear_issue_identifier": null,
+    "suggested_branch": null,
+    "protected_refs": null,
+    "trashed_at": null,
+    "trashed_changes": null,
+    "surface": null,
+    "created_by_run": null,
+    "started_by_run": null
+   }
+  ]
+ }
+}

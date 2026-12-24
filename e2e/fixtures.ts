@@ -111,6 +111,8 @@ function stubAgentEnv(): { PATH: string; ZDOTDIR: string } {
     `#!/bin/sh\nfor p in "$@"; do d=$(mktemp -d '${trash}/XXXXXX') && mv "$p" "$d/" || exit 1; done\n`,
     { mode: 0o755 },
   );
+  // ouid reads PATH from a login shell, where /etc/zprofile puts /usr/bin and its trash first.
+  for (const rc of ['.zprofile', '.zshrc']) fs.writeFileSync(path.join(zdotdir, rc), `export PATH='${bin}':"$PATH"\n`);
   // The user's .zshrc may put a real `claude` back ahead of the stub.
   return { PATH: `${bin}:${process.env.PATH}`, ZDOTDIR: zdotdir };
 }
@@ -184,7 +186,7 @@ export function launchApp(userDataDir: string, env: Record<string, string> = {})
       OUIJIT_TEST_USER_DATA: userDataDir,
       OUIJIT_E2E: '1',
       OUIJIT_E2E_OWNER: String(process.pid),
-      OUIJIT_OUID_NODE: process.execPath,
+      OUIJIT_OUID_NODE: process.env.OUIJIT_OUID_NODE ?? process.execPath,
       OUIJIT_E2E_STUB_AGENTS: '1',
       ...env,
     },
