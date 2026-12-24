@@ -315,6 +315,7 @@ describe('PullRequestsPanel — lens', () => {
     await openCodePane();
     await openPicker();
     pick('Add a lens…');
+    await waitFor(() => expect(screen.getByTestId('dialog-overlay').dataset.visible).toBe('true'));
 
     fireEvent.click(await screen.findByRole('button', { name: /Claude Code/ }));
     expect(await screen.findByRole('menuitem', { name: /^Codex/ })).toBeTruthy();

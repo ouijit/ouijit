@@ -413,7 +413,7 @@ describe('Chat', () => {
       status: 'running',
     });
     adopt([...transcript(), long], { status: 'running' });
-    expect(await screen.findByText('Adds a settings table', undefined, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByText('Adds a settings table')).toBeTruthy();
     expect(screen.queryByRole('status', { name: 'Working' })).toBeNull();
     adopt(
       [
@@ -427,9 +427,7 @@ describe('Chat', () => {
     );
     expect(screen.getByText('Adds a settings table')).toBeTruthy();
     // The step after it waits until it has been revealed.
-    expect((await screen.findByRole('status', { name: 'Working' }, { timeout: 3000 })).textContent).toMatch(
-      /^Running a command · /,
-    );
+    expect((await screen.findByRole('status', { name: 'Working' })).textContent).toMatch(/^Running a command · /);
     // A file it reads or edits is named, not spelled out.
     adopt(
       [
@@ -439,9 +437,8 @@ describe('Chat', () => {
       ],
       { status: 'running' },
     );
-    await waitFor(
-      () => expect(screen.getByRole('status', { name: 'Working' }).textContent).toMatch(/^Read plan\.md · /),
-      { timeout: 3000 },
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: 'Working' }).textContent).toMatch(/^Read plan\.md · /),
     );
 
     // The unpinned one is in Chats, and resumes in place of this one; New chat, beside the title or the view's +, starts a fresh one.

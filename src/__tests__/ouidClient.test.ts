@@ -53,6 +53,20 @@ describe('the app’s client of ouid', () => {
     expect(starts).toBe(0);
   });
 
+  test('starts another when the one it reached goes before saying hello', async () => {
+    const socket = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ouid-client-')), 'ouid.sock');
+    const dying = net.createServer((connection) => connection.end());
+    await new Promise<void>((resolve) => dying.listen(socket, resolve));
+    let starts = 0;
+    const client = new OuidClient(socket, async () => {
+      starts++;
+      dying.close();
+    });
+    client.send('echo', ['hi']);
+    await vi.waitFor(() => expect(starts).toBe(1));
+    client.close();
+  });
+
   test('a call over a process that stopped reading fails, rather than taking the caller down', async () => {
     const hello = encode({
       hello: {

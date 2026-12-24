@@ -221,7 +221,8 @@ while (d := s.recv(65536)): sys.stdout.buffer.write(d); sys.stdout.buffer.flush(
       <tr><td><code>OUIJIT_SANDBOX_GIT_WRITABLE_FILES</code></td><td>Colon-separated files under it to make writable: the task branch's ref, its <code>.lock</code>, its reflog, and <code>packed-refs.lock</code>. Empty outside a task.</td></tr>
       <tr><td><code>OUIJIT_SANDBOX_HOOK_PORT</code></td><td>The localhost port that must stay reachable for agent status to report back.</td></tr>
       <tr><td><code>OUIJIT_SANDBOX_CACHE_DIR</code></td><td>A per-project package-manager cache outside any worktree, read+write. Shared by every task of the project.</td></tr>
-      <tr><td><code>OUIJIT_SANDBOX_WRAPPER_DIR</code></td><td>The <code>ouijit</code> command, the agent shims and the CLI reference, read-only. Its <code>bin/</code> is first on <code>PATH</code>.</td></tr>
+      <tr><td><code>OUIJIT_SANDBOX_WRAPPER_DIR</code></td><td>The agent shims and the CLI reference, read-only. Its <code>bin/</code> is first on <code>PATH</code>.</td></tr>
+      <tr><td><code>OUIJIT_SANDBOX_CLI_DIR</code></td><td>The folder holding the <code>ouijit</code> command, <code>~/.config/Ouijit/bin</code>. It stays put across updates, so a profile can name it.</td></tr>
     </tbody>
   </table>
 

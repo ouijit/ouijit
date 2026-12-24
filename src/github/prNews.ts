@@ -1,6 +1,7 @@
 import { getLogger } from '../logger';
-import { getInbox } from './service';
+import { getAvailability, getInbox } from './service';
 import type { PrChange } from './prChanges';
+import { taskPullRequestsOf, watchTaskPullRequests } from './taskPullRequests';
 import type { PullRequestSummary } from './types';
 
 const log = getLogger().scope('github');
@@ -55,13 +56,18 @@ interface Listener {
 const listeners = new Set<Listener>();
 const seen = new Map<string, Map<number, PrState>>();
 let timer: NodeJS.Timeout | null = null;
+let stopTaskReads: (() => void) | null = null;
 
-async function poll(projectPath: string): Promise<PrNews[]> {
+async function poll(projectPath: string): Promise<PrNews[] | null> {
+  if (!(await getAvailability(projectPath)).available) return null;
   const inbox = await getInbox(projectPath, undefined, { states: ['OPEN', 'MERGED'], limit: 50 });
+  const listed = [...inbox.needsReview, ...inbox.mine, ...inbox.others];
+  const listedNumbers = new Set(listed.map((pr) => pr.number));
+  const prs = [...listed, ...(taskPullRequestsOf(projectPath) ?? []).filter((pr) => !listedNumbers.has(pr.number))];
   const before = seen.get(projectPath);
   const next = new Map<number, PrState>();
   const news: PrNews[] = [];
-  for (const pr of [...inbox.needsReview, ...inbox.mine, ...inbox.others]) {
+  for (const pr of prs) {
     const now: PrState = {
       reviewRequested: pr.reviewRequested,
       reviewDecision: pr.reviewDecision,
@@ -96,9 +102,9 @@ async function pollAll(): Promise<void> {
   for (const projectPath of projects) {
     const news = await poll(projectPath).catch((error: unknown) => {
       log.info('pull requests not read', { projectPath, error: String(error) });
-      return [];
+      return null;
     });
-    for (const item of news) {
+    for (const item of news ?? []) {
       for (const [listener, its] of wanted) if (its.includes(item.projectPath)) listener.hear(item);
     }
   }
@@ -119,19 +125,22 @@ function schedule(): void {
 }
 
 /**
- * Hears what changes on the pull requests of the projects `projects` names: asked for review, reviewed,
- * commented on, checks finished, merged. Polls GitHub once a minute while anything listens.
+ * Hears what changes on the pull requests of the projects `projects` names: the latest in each repository, and every
+ * task's however old. Asked for review, reviewed, commented on, checks finished, merged. Polls GitHub once a minute
+ * while anything listens.
  */
 export function onPrNews(projects: Listener['projects'], hear: Listener['hear']): () => void {
   const listener = { projects, hear };
   listeners.add(listener);
+  stopTaskReads ??= watchTaskPullRequests(() => {});
   schedule();
   return () => {
     listeners.delete(listener);
-    if (!listeners.size && timer) {
-      clearTimeout(timer);
-      timer = null;
-      seen.clear();
-    }
+    if (listeners.size) return;
+    if (timer) clearTimeout(timer);
+    timer = null;
+    seen.clear();
+    stopTaskReads?.();
+    stopTaskReads = null;
   };
 }

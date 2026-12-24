@@ -21,7 +21,14 @@ vi.mock('electron-log/renderer', () => ({
   default: { scope: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) },
 }));
 
-// Under load a worker can stall past the default 1s, so a wait would end before the render it waits for.
+// It looks again as soon as the DOM changes, but only every 50ms for anything else a test waits on.
+vi.mock('@testing-library/react', async (importOriginal) => {
+  const library = await importOriginal<typeof import('@testing-library/react')>();
+  const waitFor: typeof library.waitFor = (callback, options) => library.waitFor(callback, { interval: 5, ...options });
+  return { ...library, waitFor };
+});
+
+// Compiling a Shiki grammar blocks for 0.2s, and for the default 1s with several test runs at once.
 configure({ asyncUtilTimeout: 5_000 });
 
 beforeEach(() => {

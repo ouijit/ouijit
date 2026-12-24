@@ -10,6 +10,7 @@ import { rememberLiveChats } from '../../../ouid/drain';
 import { recover, stopRecovering } from '../../../ouid/recovery';
 import type { HostedSession } from '../../../chat/hostedSession';
 import type { ChatNode } from '../../../chat/model';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 const originalPath = process.env.PATH;
 const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-chat-resume-')));
@@ -20,7 +21,7 @@ beforeAll(async () => {
   // Claude stands in as a process that never answers: what is under test is what ouid does around it.
   const bin = path.join(cwd, 'bin');
   fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "2.1.0 (Claude Code)"\n', { mode: 0o755 });
+  writeFakeExecutable(path.join(bin, 'claude'), '#!/bin/sh\necho "2.1.0 (Claude Code)"\n');
   process.env.PATH = `${bin}:${originalPath}`;
   chatHost._setOptionsForTesting({
     spawnProcess: (_file, _args, dir, env) => spawnAgentProcess('/bin/sleep', ['60'], dir, env),

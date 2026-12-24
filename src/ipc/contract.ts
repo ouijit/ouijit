@@ -581,6 +581,23 @@ export interface IpcInvokeContract {
 
   'decisions:list': { args: []; return: Decision[] };
 
+  // ── Overview: what every chat, task and automation is doing, kept current while a lease is held ──
+  /**
+   * Takes or renews a lease and answers the whole picture; `own` keeps it to this machine's part. Null from an
+   * ouid that predates the Overview, which main stands in for.
+   */
+  'orchestration:watch': {
+    args: [lease: string, own?: boolean];
+    return: import('../orchestration/types').OrchestrationSnapshot | null;
+  };
+  /** False when the lease had lapsed, so the caller watches again. */
+  'orchestration:renew': { args: [lease: string]; return: boolean };
+  'orchestration:unwatch': { args: [lease: string]; return: void };
+  'orchestration:task-git': {
+    args: [projectPath: string, taskNumber: number];
+    return: import('../orchestration/types').OrchTaskGit | null;
+  };
+
   // ── Automations: each named by its folder, which an ssh:// path sends to its machine ──
   'automations:list': { args: []; return: import('../automations/types').AutomationSummary[] };
   'automations:get': { args: [folder: string]; return: import('../automations/types').AutomationView };
@@ -728,6 +745,8 @@ export interface IpcPushContract {
   'decisions:changed': { args: [decisions: Decision[]] };
   /** Something about an automation changed, on the machine that sent it. */
   'automations:changed': { args: [] };
+  'orchestration:patch': { args: [patch: import('../orchestration/types').OrchestrationPatch] };
+  'orchestration:message': { args: [message: import('../orchestration/types').OrchestrationMessage] };
   /** A terminal whose holder was lost started again under the same id; its card reattaches. */
   'pty:restarted': { args: [ptyId: string] };
   /** The app lost ouid and found it again: every card reattaches to its terminal or chat. */

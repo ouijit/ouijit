@@ -1,4 +1,4 @@
-import { test, expect, createTestRepo, enterProject, openBoard, shellReady } from './fixtures';
+import { test, expect, createTestRepo, enterProject, openBoard, shellReady, takeRecording } from './fixtures';
 import type { Page, Locator, ElectronApplication } from '@playwright/test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -53,21 +53,20 @@ async function dragCard(appPage: Page, source: Locator, target: Locator): Promis
   const tgtX = tgtBox.x + tgtBox.width / 2;
   const tgtY = tgtBox.y + tgtBox.height / 2;
 
+  const name = (await source.locator('.kanban-card-name').textContent())!;
   await appPage.mouse.move(srcX, srcY);
-  await appPage.waitForTimeout(50);
   await appPage.mouse.down();
-  await appPage.mouse.move(srcX, srcY + 15, { steps: 5 });
-  await appPage.waitForTimeout(300);
-  const steps = Math.max(20, Math.round(Math.abs(tgtX - srcX) / 5));
-  await appPage.mouse.move(tgtX, tgtY, { steps });
-  await appPage.waitForTimeout(300);
+  await appPage.mouse.move(srcX, srcY + 15, { steps: 3 });
+  // The card under the pointer is drawn over the one it was lifted from.
+  await expect(appPage.getByText(name, { exact: true })).toHaveCount(2);
+  await appPage.mouse.move(tgtX, tgtY, { steps: 5 });
+  await expect(target.getByText(name, { exact: true })).toHaveCount(1);
   await appPage.mouse.up();
-  await appPage.waitForTimeout(100);
+  // dnd-kit swallows clicks until a 50ms timer it starts on the drop has run.
+  await appPage.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
 }
 
 test('project mode: terminals, kanban, context menu, and task lifecycle', async ({ appPage, testRepo }) => {
-  test.setTimeout(30_000);
-
   await enterProject(appPage, testRepo.repoPath);
 
   // --- Terminal lifecycle ---
@@ -173,7 +172,6 @@ test('project mode: terminals, kanban, context menu, and task lifecycle', async 
 test('terminal reconnect after reload does not produce % artifacts', async ({ appPage, testRepo }) => {
   // Shell init, renderer reload, and PTY reconnection each cost real time and
   // overrun the 10s default; give this flow room to finish.
-  test.setTimeout(40_000);
 
   await enterProject(appPage, testRepo.repoPath);
 
@@ -187,9 +185,12 @@ test('terminal reconnect after reload does not produce % artifacts', async ({ ap
   // Type a marker command so we can identify terminal content
   await appPage.keyboard.type('echo RECONNECT_MARKER');
   await appPage.keyboard.press('Enter');
-  await appPage.waitForTimeout(1_000);
+  const shellText = async () => (await appPage.locator('.terminal-xterm-container .xterm-rows').first().textContent())!;
+  await expect.poll(async () => (await shellText()).split('RECONNECT_MARKER').length).toBe(3);
+  await shellReady(appPage);
 
-  // Reload the renderer
+  // Reload the renderer, with a clock that can be moved past the pause it leaves before resizing the shell.
+  await appPage.clock.install();
   await appPage.reload();
   await appPage.waitForLoadState('domcontentloaded');
 
@@ -200,18 +201,18 @@ test('terminal reconnect after reload does not produce % artifacts', async ({ ap
   await expect(appPage.locator('.project-card')).toHaveCount(1);
   await expect(appPage.locator('.terminal-xterm-container').first()).toBeAttached({ timeout: 5_000 });
 
-  // Wait for reconnection and any resize events to settle
-  await appPage.waitForTimeout(3_000);
+  await expect.poll(shellText).toContain('RECONNECT_MARKER');
+  await appPage.locator('.terminal-xterm-container').first().click();
+  // The shell reads what is typed after any resize sent before it, so what it redrew is on screen once this is.
+  await appPage.keyboard.type('BEFORE');
+  await expect.poll(shellText).toContain('BEFORE');
+  await appPage.clock.fastForward(3_000);
+  await appPage.keyboard.type('AFTER');
+  await expect.poll(shellText).toContain('AFTER');
+  const terminalText = await shellText();
 
-  // Read the terminal's visible text content
-  // xterm renders rows in .xterm-rows; text is accessible via textContent
-  const terminalText = await appPage.evaluate(() => {
-    const rows = document.querySelector('.terminal-xterm-container .xterm-rows');
-    return rows?.textContent ?? '';
-  });
-
-  // The marker should be present (reconnection replayed the buffer)
-  expect(terminalText).toContain('RECONNECT_MARKER');
+  // Both the command and what it printed are there (reconnection replayed the buffer, and nothing drew over it)
+  expect(terminalText.split('RECONNECT_MARKER')).toHaveLength(3);
 
   // Count '%' characters that appear as PROMPT_EOL_MARK (full-width-padded lines)
   // These appear as '%' followed by spaces filling the rest of the line
@@ -220,8 +221,6 @@ test('terminal reconnect after reload does not produce % artifacts', async ({ ap
 });
 
 test('lifecycle hooks: start hook via drag shows dialog', async ({ appPage, testRepo, cli }) => {
-  test.setTimeout(30_000);
-
   const repoPath = testRepo.repoPath;
 
   await enterProject(appPage, repoPath);
@@ -298,10 +297,9 @@ test('lifecycle hooks: start hook via drag shows dialog', async ({ appPage, test
 
   await dragCard(appPage, todoColumn.locator('.kanban-card').first(), inProgressBody);
 
-  await appPage.waitForTimeout(1_000);
-  await expect(
-    appPage.locator('[data-testid="dialog-overlay"][data-visible="true"] [data-testid="dialog"]'),
-  ).not.toBeVisible();
+  // With no hook to ask about, its terminal opens at once.
+  await expect(terminalRows).toHaveCount(2, { timeout: 15_000 });
+  await expect(hookDialog).toHaveCount(0);
   await expect(inProgressColumn.locator('.kanban-card')).toHaveCount(3, { timeout: 5_000 });
   await expect(todoColumn.locator('.kanban-card')).toHaveCount(0);
 });
@@ -426,7 +424,6 @@ test('command palette: opens over a focused terminal and jumps to a session in a
   scratch,
 }) => {
   // Two shells, a renderer reload and a PTY reconnect — well past the default.
-  test.setTimeout(60_000);
 
   const otherRepo = createTestRepo('other-project', scratch);
   await appPage.evaluate(
@@ -548,6 +545,7 @@ test('whats new: modal dismisses on Escape', async ({ appPage }) => {
 });
 
 test('update available: persistent toast with download action', async ({ appPage }) => {
+  await appPage.clock.install();
   // Trigger the update-available toast via store (same as the IPC listener does)
   await appPage.evaluate(() => {
     (window as any).__projectStore.getState().addToast('Version 1.1.0 is available', {
@@ -566,8 +564,8 @@ test('update available: persistent toast with download action', async ({ appPage
   const downloadBtn = toast.locator('button', { hasText: 'Download' });
   await expect(downloadBtn).toBeVisible();
 
-  // Toast should NOT auto-dismiss (persistent) — wait past the 4s timeout
-  await appPage.waitForTimeout(5_000);
+  // Toast should NOT auto-dismiss (persistent) — past the 4s timeout
+  await appPage.clock.fastForward(5_000);
   await expect(toast).toBeVisible();
 
   // Dismiss via close button (renders an SVG Icon, labelled for a11y)
@@ -578,8 +576,6 @@ test('update available: persistent toast with download action', async ({ appPage
 });
 
 test('about: the app menu item opens the in-app dialog', async ({ appPage, electronApp }) => {
-  test.setTimeout(20_000);
-
   // The menu item pushes to the renderer, so wait for React to have mounted
   // (and subscribed) before clicking it.
   await expect(appPage.getByText('Start a project')).toBeVisible({ timeout: 10_000 });
@@ -606,6 +602,7 @@ test('about: opens a window when the last one was closed', async ({ appPage, ele
 
   await expect(appPage.getByText('Start a project')).toBeVisible({ timeout: 10_000 });
 
+  await takeRecording(electronApp);
   await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
   await expect
     .poll(() => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), { timeout: 8_000 })

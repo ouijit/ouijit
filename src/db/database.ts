@@ -132,14 +132,20 @@ export function closeDatabase(): void {
   }
 }
 
+let migrated: Buffer | null = null;
+
 /**
  * Initialize an in-memory database for testing.
  * Replaces the singleton so all repos use the test DB.
  */
 export function _initTestDatabase(): Database.Database {
-  db = new Database(':memory:');
-  db.pragma('journal_mode = WAL');
+  if (!migrated) {
+    const empty = new Database(':memory:');
+    runMigrations(empty, ':memory:');
+    migrated = empty.serialize();
+    empty.close();
+  }
+  db = new Database(migrated);
   db.pragma('foreign_keys = ON');
-  runMigrations(db, ':memory:');
   return db;
 }

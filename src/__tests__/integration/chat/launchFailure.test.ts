@@ -45,7 +45,7 @@ async function until(host: ChatHost, id: string, done: (snapshot: ChatSnapshot) 
   for (const started = Date.now(); Date.now() - started < 20_000;) {
     const snapshot = host.snapshot(id)!;
     if (done(snapshot)) return snapshot;
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
   throw new Error(`${id} never got there`);
 }
@@ -57,7 +57,7 @@ async function settled(host: ChatHost, id: string): Promise<ChatSnapshot> {
   for (const started = Date.now(); Date.now() - started < 15_000;) {
     const snapshot = host.snapshot(id)!;
     if (snapshot.info.status !== 'starting' && snapshot.info.status !== 'idle') return snapshot;
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
   throw new Error(`${id} never stopped`);
 }
@@ -239,10 +239,9 @@ describe('a chat on a machine with no sandbox', () => {
     fs.writeFileSync(getCliReferencePath(), CLI_REFERENCE);
     process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
     const agents = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-    fs.writeFileSync(
+    writeFakeExecutable(
       path.join(agents, 'claude'),
       `#!/bin/sh\ncase "$1" in auth) echo '{"loggedIn":true}' ;; *) echo "${loadCassette('claude').version}" ;; esac\n`,
-      { mode: 0o755 },
     );
     const before = process.env.PATH;
     process.env.PATH = `${agents}:/usr/bin:/bin`;
@@ -288,7 +287,7 @@ describe('a chat on a machine with no sandbox', () => {
       await expect(host.runUnsandboxed('nobody')).rejects.toThrow();
 
       // Well past the interval it checks for a sandbox on, neither has started.
-      await new Promise((resolve) => setTimeout(resolve, 6000));
+      await new Promise((resolve) => setTimeout(resolve, 1250));
       for (const id of ['chosen', 'other']) {
         expect(host.snapshot(id)!.info).toMatchObject({ status: 'error', sandboxRefused: expect.anything() });
         expect(host.snapshot(id)!.info.unsandboxed).toBeUndefined();

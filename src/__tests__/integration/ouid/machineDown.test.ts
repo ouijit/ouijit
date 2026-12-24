@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterAll, expect, test } from 'vitest';
+import { writeFakeExecutable } from '../../fakeExecutable';
 import { getOuidSocketDir, setUserDataPath } from '../../../paths';
 import { output, pids, shutDown, signalAll, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
 
@@ -59,7 +60,8 @@ test('chats ouid ran come back even when another starts while ouid is still read
   fs.mkdirSync(project, { recursive: true });
   execFileSync('git', ['init', '-q'], { cwd: project });
   const shell = path.join(root, 'slow-login-shell');
-  fs.writeFileSync(shell, '#!/bin/sh\nsleep 3\nexec /bin/sh "$@"\n', { mode: 0o755 });
+  const slow = `${shell}.slow`;
+  writeFakeExecutable(shell, '#!/bin/sh\nwhile [ -e "$0.slow" ]; do sleep 0.05; done\nexec /bin/sh "$@"\n');
   const env = { SHELL: shell };
   const start = (connection: OuidProcess['connection'], id: string) =>
     connection.invoke('chat:start', [{ id, agent: 'claude', projectPath: project, cwd: project, taskId: null }]);
@@ -72,7 +74,11 @@ test('chats ouid ran come back even when another starts while ouid is still read
   await start(ouid.connection, 'pty-second');
   await ouid.stop();
 
+  fs.writeFileSync(slow, '');
   ouid = await startOuid(userData, env);
-  await start(ouid.connection, 'pty-opened-on-launch');
+  const opened = start(ouid.connection, 'pty-opened-on-launch');
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  fs.rmSync(slow);
+  await opened;
   await expect.poll(live, { timeout: 20_000 }).toEqual(['pty-first', 'pty-opened-on-launch', 'pty-second']);
 }, 60_000);

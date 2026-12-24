@@ -69,7 +69,7 @@ async function until<T>(read: () => T | undefined | null | false, what: string):
     const value = read();
     if (value) return value;
     if (Date.now() - started > 15_000) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
 

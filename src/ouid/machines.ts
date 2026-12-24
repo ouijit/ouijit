@@ -20,7 +20,7 @@ import { getGlobalSetting, setGlobalSetting } from '../db';
 import { getOuidDir } from '../paths';
 import { getLogger } from '../logger';
 import type { TaskStatusChange } from '../taskEvents';
-import { connect, GENERATION, type Connection } from './wire';
+import { connect, GENERATION, type Connection, type Hello } from './wire';
 import { compareVersions } from '../utils/semver';
 import { installDecision, stampsFor } from './installs';
 import { sendRelayed, type RelayRequest } from './linearRelay';
@@ -60,7 +60,39 @@ const MERGED = new Set([
 ]);
 
 /** What another machine's tasks and chats do, for a Chat here that follows them. */
-export const machineNews = new EventEmitter<{ news: [FollowerNews]; status: [TaskStatusChange] }>();
+export const machineNews = new EventEmitter<{
+  news: [FollowerNews];
+  status: [TaskStatusChange];
+  /** One of its Overview pushes, paths rewritten. */
+  orchestration: [host: string, channel: string, args: unknown[]];
+  linked: [MachineLink];
+  unlinked: [host: string];
+}>();
+
+/** A connected machine, as the Overview reaches it. */
+export interface MachineLink {
+  host: string;
+  name: string;
+  /** Whether its Ouijit builds an Overview of its own. */
+  overview: boolean;
+  call: (channel: string, args: unknown[]) => Promise<unknown>;
+}
+
+function linkOf(machine: Machine, hello: Hello, connection: Connection): MachineLink {
+  return {
+    host: machine.host,
+    name: configFor(machine.host).name || machine.host,
+    overview: hello.invoke.includes('orchestration:watch'),
+    call: async (channel, args) =>
+      toLocal(machine, await connection.invoke(channel, toRemote(machine.host, args) as unknown[])),
+  };
+}
+
+const links = new Map<string, MachineLink>();
+
+export function machineLinks(): MachineLink[] {
+  return [...links.values()];
+}
 
 /** Pushes about the machine itself, which a window shows only for the machine it runs on. */
 /** Its image would be kept on the machine, where this app's icon scheme cannot read it. */
@@ -555,6 +587,9 @@ async function stage(from: Payload, target: Target, shipNode: boolean, stageDir:
     const reason = `No sandbox here: nono could not be verified (${error instanceof Error ? error.message : String(error)})`;
     fs.writeFileSync(path.join(stageDir, 'no-sandbox'), reason);
   }
+  // The agents' sandbox profiles, the same on every system, or its first sandboxed session downloads them.
+  const packs = path.join(from.bin, '..', 'share', 'nono');
+  if (fs.existsSync(packs)) link(packs, 'share/nono');
   if (shipNode) link(await nodeFor(target), 'node/bin/node');
 }
 
@@ -887,6 +922,7 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
   connection.onClose(() => {
     if (machine.connection !== connection) return;
     machine.connection = null;
+    if (links.delete(machine.host)) machineNews.emit('unlinked', machine.host);
     machine.child?.kill();
     machine.child = null;
     if (machine.lingerTimer) clearInterval(machine.lingerTimer);
@@ -908,6 +944,8 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
     if (channel === 'task:status')
       return void machineNews.emit('status', toLocal(machine, args[0]) as TaskStatusChange);
     if (channel === 'chat:news') return hearNews(machine, args[0] as FollowerNews);
+    if (channel.startsWith('orchestration:'))
+      return void machineNews.emit('orchestration', machine.host, channel, toLocal(machine, args) as unknown[]);
     const id = /^pty:(?:data|exit):(.+)$/.exec(channel)?.[1] ?? (channel === 'chat:event' ? args[0] : undefined);
     if (typeof id === 'string') machine.ids.add(id);
     if (channel.startsWith('pty:data:')) return pushRaw(channel, args);
@@ -944,6 +982,9 @@ async function open(machine: Machine, consent: boolean): Promise<void> {
       : undefined;
   machineLog.info('connected', { host: machine.host, pid: hello.pid, version: hello.version });
   announce();
+  const link = linkOf(machine, hello, connection);
+  links.set(machine.host, link);
+  machineNews.emit('linked', link);
   if (hello.invoke.includes('chat:probe')) void probeAgents(machine);
 }
 
@@ -1115,7 +1156,7 @@ function watchLogin(host: string): void {
     loginWatches.delete(host);
     if (up && machine && !machine.connection) void dialNow(machine).then(() => settleAdding(machine));
     else if (up && machine) void probeAgents(machine);
-  }, 1000);
+  }, 200);
   watch.unref?.();
   loginWatches.set(host, watch);
 }

@@ -7,6 +7,9 @@ import { spawn, execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { askForDockIcon } from './dockIcon.mjs';
+
+askForDockIcon();
 
 const API_TIMEOUT_MS = 90_000;
 const STEP_TIMEOUT_MS = 30_000;
@@ -123,7 +126,16 @@ function cleanEnv() {
 function launch(executable) {
   for (const dir of [dirs.home, dirs.userData]) fs.mkdirSync(dir);
   // A HOME of its own keeps the user's shell config out of the terminal.
-  const env = { ...cleanEnv(), HOME: dirs.home, OUIJIT_TEST_USER_DATA: dirs.userData, OUIJIT_E2E: '1' };
+  const env = {
+    ...cleanEnv(),
+    HOME: dirs.home,
+    XDG_CONFIG_HOME: path.join(dirs.home, '.config'),
+    XDG_DATA_HOME: path.join(dirs.home, '.local', 'share'),
+    XDG_STATE_HOME: path.join(dirs.home, '.local', 'state'),
+    XDG_CACHE_HOME: path.join(dirs.home, '.cache'),
+    OUIJIT_TEST_USER_DATA: dirs.userData,
+    OUIJIT_E2E: '1',
+  };
   // Chromium keeps its cookie key in the OS keyring, which a fresh HOME has
   // none of: macOS then blocks quitting on SecItemAdd. On Linux, unprivileged
   // user namespaces are off on Ubuntu runners and an unpacked build's

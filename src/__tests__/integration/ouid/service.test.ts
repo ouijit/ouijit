@@ -6,6 +6,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { connectSocket } from '../../../ouid/wire';
 import { getOuidDir, getOuidSocketPath, setUserDataPath } from '../../../paths';
 import { output, shutDown, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 const root = tmpDir('ouijit-ouid-service-');
 const userData = path.join(root, 'data');
@@ -14,10 +15,9 @@ let ouid: OuidProcess | undefined;
 // Claude stands in as a process that never answers: what is under test is that its chat comes back.
 const bin = path.join(root, 'bin');
 fs.mkdirSync(bin);
-fs.writeFileSync(
+writeFakeExecutable(
   path.join(bin, 'claude'),
   '#!/bin/sh\n[ "$1" = --version ] && echo "2.1.0 (Claude Code)" || exec sleep 60\n',
-  { mode: 0o755 },
 );
 const withClaude = { PATH: `${bin}:${process.env.PATH}` };
 

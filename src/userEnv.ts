@@ -167,6 +167,7 @@ export function loadUserEnv(): Promise<void> {
   const [shell, args] = shellCommand();
   readAt = Date.now();
   loading = (async () => {
+    const loginPath = readLoginPath();
     try {
       const { stdout } = await execFileAsync(shell, args, {
         encoding: 'utf8',
@@ -175,7 +176,7 @@ export function loadUserEnv(): Promise<void> {
         maxBuffer: 16 * 1024 * 1024,
       });
       const env = parseEnv(stdout);
-      if (env) apply(env, await readLoginPath());
+      if (env) apply(env, await loginPath);
       else envLog.warn('shell printed no environment', { shell });
     } catch (error) {
       envLog.warn('shell environment not read', { shell, error: String(error) });
@@ -199,6 +200,7 @@ export async function refreshUserEnv(): Promise<void> {
   refreshing ??= (async () => {
     const [shell, args] = shellCommand();
     readAt = Date.now();
+    const loginPath = readLoginPath();
     try {
       const { stdout } = await execFileAsync(shell, args, {
         encoding: 'utf8',
@@ -208,7 +210,7 @@ export async function refreshUserEnv(): Promise<void> {
       });
       const env = parseEnv(stdout);
       if (env) {
-        apply(env, await readLoginPath());
+        apply(env, await loginPath);
         envLog.info('shell environment read again', { shell });
       }
     } catch (error) {

@@ -147,7 +147,7 @@ async function until(host: ChatHost, id: string, done: (s: ChatSnapshot) => bool
     if (Date.now() - started > timeout) {
       throw new Error(`timed out; status ${snapshot.info.status}; mcp ${JSON.stringify(snapshot.info.mcp)}`);
     }
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
 

@@ -8,6 +8,7 @@ import { ChatView } from '../chat/ChatView';
 import { RunnerPanel } from './RunnerPanel';
 import { DiffPanel } from '../diff/DiffPanel';
 import { PlanPanel } from '../plan/PlanPanel';
+import { OverviewPanel } from '../orchestration/OverviewPanel';
 import { BrowserPanel } from '../browser/BrowserPanel';
 import { dragColumns } from '../common/columnDrag';
 import { WaitingDialog } from '../waiting/WaitingDialog';
@@ -324,6 +325,12 @@ function ActivePanel({
       return null;
     case 'plan':
       return <PlanPanel ptyId={ptyId} panelId={panel.id} planPath={panel.planPath} />;
+    case 'overview':
+      return (
+        <div className="relative flex-1 min-h-0 min-w-0">
+          <OverviewPanel panelId={panel.id} />
+        </div>
+      );
     case 'newTab':
       return <NewTabPage key={panel.id} ptyId={ptyId} panelId={panel.id} />;
   }

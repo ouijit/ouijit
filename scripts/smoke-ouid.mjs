@@ -27,6 +27,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { build as esbuild } from 'esbuild';
 import koffi from 'koffi';
+import { askForDockIcon } from './dockIcon.mjs';
 
 const STAY_UP_MS = 1000 * Number(process.argv.find((arg) => arg.startsWith('--seconds='))?.slice(10) ?? 35);
 const ANSWER_TIMEOUT_MS = 30_000;
@@ -39,6 +40,7 @@ const APP_UP_MS = 10_000;
 const TICKS = 120;
 const keychain = !process.argv.includes('--skip-keychain');
 const updateZip = process.argv.find((arg) => arg.startsWith('--update='))?.slice(9);
+if (updateZip) askForDockIcon();
 
 // A socket path has to fit in sun_path, so the user-data directory stays short.
 const root = fs.realpathSync(fs.mkdtempSync('/tmp/ouid-smoke-'));

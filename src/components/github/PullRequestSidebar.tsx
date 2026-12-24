@@ -8,6 +8,7 @@ import { since } from '../issues/since';
 import { Group, rowClass, rowTitleClass, ShowMore, TaskLink } from '../issues/rows';
 import { stateBadge } from './prFormat';
 import { LIST_TITLES } from '../../stores/panelStore';
+import { DiffCounts } from '../ui/DiffCounts';
 
 interface PullRequestSidebarProps {
   needsReview: PullRequestSummary[];
@@ -202,10 +203,7 @@ function PullRequestRow({
         <span className="flex-1 min-w-0 truncate font-mono text-[12px]">{pr.headRefName}</span>
         {drafts > 0 && <span className="shrink-0 text-accent">{drafts} unsent</span>}
         {task && <TaskLink task={task} onOpen={onOpenTask} />}
-        <span className="shrink-0 font-mono text-[12px] tabular-nums">
-          <span className="text-diff-added">+{pr.additions}</span>{' '}
-          <span className="text-diff-removed">-{pr.deletions}</span>
-        </span>
+        <DiffCounts additions={pr.additions} deletions={pr.deletions} className="text-[12px]" />
       </span>
     </div>
   );

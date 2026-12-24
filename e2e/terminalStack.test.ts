@@ -1,4 +1,4 @@
-import { test, expect, createTestRepo, enterProject, launchApp, openBoard, shellReady } from './fixtures';
+import { QUITTING_MS, test, expect, createTestRepo, enterProject, launchApp, openBoard, shellReady } from './fixtures';
 import type { ElectronApplication, Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -56,7 +56,7 @@ test('the sidebar navigates: a board from its project row, a terminal from the b
   userDataDir,
   scratch,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(QUITTING_MS);
   const other = createTestRepo('other-project', scratch);
   let relaunched: ElectronApplication | undefined;
   try {
@@ -120,11 +120,12 @@ test('the sidebar navigates: a board from its project row, a terminal from the b
     await expect.poll(() => front(appPage), { timeout: 10_000 }).toBe(beforeReload[1]);
 
     // Quitting leaves the shells running; the next launch shows them in the same order.
+    await appPage.clock.install();
     await openBoard(appPage, other.repoPath);
     await newShell(appPage);
     const projects = [testRepo.repoPath, other.repoPath];
     const beforeQuit = await projectOrder(appPage, projects);
-    await appPage.waitForTimeout(1_000);
+    await appPage.clock.fastForward(1_000);
     await electronApp.close();
 
     relaunched = await launchApp(userDataDir);
@@ -139,7 +140,6 @@ test('an agent hook moves statusSince when the status changes, and repeated thin
   appPage,
   testRepo,
 }) => {
-  test.setTimeout(60_000);
   await enterProject(appPage, testRepo.repoPath);
   const ptyId = await newShell(appPage);
   const status = async () => {
@@ -172,6 +172,7 @@ test('an agent hook moves statusSince when the status changes, and repeated thin
 
   await hook('thinking');
   await hook('thinking');
-  await appPage.waitForTimeout(300);
+  // Answered after the pushes sent before it.
+  await appPage.evaluate((id) => window.api.agentHooks.getStatus(id), ptyId);
   expect(await status()).toEqual(thinking);
 });

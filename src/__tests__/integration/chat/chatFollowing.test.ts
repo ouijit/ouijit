@@ -56,7 +56,7 @@ async function until(id: string, done: (snapshot: ChatSnapshot) => boolean): Pro
     const snapshot = chatHost.snapshot(id)!;
     if (done(snapshot)) return snapshot;
     if (Date.now() - started > timeout) throw new Error(`timed out on ${id}; status ${snapshot.info.status}`);
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
 

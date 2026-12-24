@@ -34,6 +34,6 @@ test('File access says in words whether macOS asks, explains a grant the update 
   expect(screen.getByRole('button', { name: 'Open Privacy Settings…' })).toBeTruthy();
 
   access = { app: false, server: false };
-  await waitFor(() => expect(screen.getByText('macOS asks for each folder')).toBeTruthy(), { timeout: 3000 });
+  await waitFor(() => expect(screen.getByText('macOS asks for each folder')).toBeTruthy());
   expect(screen.queryByText(/before this update/)).toBeNull();
 });

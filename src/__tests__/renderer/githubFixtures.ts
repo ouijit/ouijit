@@ -24,6 +24,7 @@ export function pr(over: Partial<PullRequestSummary> & { number: number }): Pull
     isMine: false,
     reviewRequested: false,
     inMergeQueue: false,
+    fromFork: false,
     ...over,
   };
 }

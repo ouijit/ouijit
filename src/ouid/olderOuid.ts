@@ -27,5 +27,11 @@ export async function cardSessionsOfOlder(call: Call): Promise<CardSession[]> {
 export function standInsFor(hello: Hello, call: Call): Record<string, () => Promise<unknown>> {
   const standIns: Record<string, () => Promise<unknown>> = {};
   if (!hello.invoke.includes('chat:list-cards')) standIns['chat:list-cards'] = () => cardSessionsOfOlder(call);
+  if (!hello.invoke.includes('orchestration:watch')) {
+    standIns['orchestration:watch'] = async () => null;
+    standIns['orchestration:renew'] = async () => false;
+    standIns['orchestration:unwatch'] = async () => undefined;
+    standIns['orchestration:task-git'] = async () => null;
+  }
   return standIns;
 }

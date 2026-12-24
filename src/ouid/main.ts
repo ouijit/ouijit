@@ -145,7 +145,7 @@ async function claimServing(socketPath: string): Promise<boolean> {
     } else {
       fs.rmSync(file, { force: true });
     }
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }
 
@@ -358,7 +358,7 @@ export async function runBridge(options: Omit<OuidOptions, 'version'>, start: ()
     const deadline = Date.now() + 20_000;
     while (!(await ouidRunning(socketPath))) {
       if (Date.now() > deadline) throw new Error('ouid did not start');
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, 20));
     }
   }
   // ssh sets this only for a connection that forwards the user's agent.

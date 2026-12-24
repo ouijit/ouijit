@@ -19,6 +19,7 @@ import {
 } from '../../../ptyManager';
 import { localSessions, stopLocalSessions } from '../../../ouid/sessions';
 import { loadCassettes, replayingSpawn } from '../chat/cassette';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 const originalPath = process.env.PATH;
 let tmp: string;
@@ -28,7 +29,7 @@ beforeAll(async () => {
   tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-stop-all-')));
   const bin = path.join(tmp, 'bin');
   fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "2.1.316"\n', { mode: 0o755 });
+  writeFakeExecutable(path.join(bin, 'claude'), '#!/bin/sh\necho "2.1.316"\n');
   process.env.PATH = `${bin}:${originalPath}`;
   process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'claude');
   chatHost._setOptionsForTesting({ spawnProcess: replayingSpawn(loadCassettes('claude-background')) });

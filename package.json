@@ -1,7 +1,7 @@
 {
   "name": "ouijit",
   "productName": "ouijit",
-  "version": "1.14.0-beta.17",
+  "version": "1.14.0-beta.30",
   "description": "Discover and manage your local development projects",
   "main": ".vite/build/main.cjs",
   "bin": {
@@ -28,8 +28,8 @@
     "format:check": "oxfmt --check src",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:changed": "vitest run --changed",
-    "test:e2e": "node e2e/build.mjs && npx playwright test --config e2e/playwright.config.ts",
+    "test:changed": "node scripts/tests/run.mjs",
+    "test:e2e": "node e2e/run.mjs",
     "test:e2e:headful": "OUIJIT_E2E_HEADFUL=1 npm run test:e2e",
     "test:e2e:ci": "OUIJIT_E2E_XVFB=1 npm run test:e2e --",
     "build:cli": "node scripts/build-cli.mjs",
@@ -37,7 +37,7 @@
     "check:update-install": "node scripts/check-update-install.mjs",
     "smoke:upgrade": "node scripts/smoke-upgrade.mjs",
     "smoke:chat": "node scripts/smoke-packaged-chat.mjs",
-    "test:full": "npm run gate && npm run test:e2e",
+    "test:full": "npm run gate -- --full && npm run test:e2e -- --full",
     "postinstall": "{ [ \"$(uname)\" != Darwin ] || patch-package; } && ./scripts/download-nono.sh || true; node scripts/build-holder.mjs",
     "db:reset": "node scripts/dev-db.mjs reset",
     "db:seed": "node scripts/dev-db.mjs seed",

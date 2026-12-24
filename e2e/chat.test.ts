@@ -3,68 +3,59 @@
  * real frames show. Each test's agent replays `e2e/cassettes/<name>*.json` at
  * the pace it was recorded. Re-record with Claude Code signed in:
  *
- *   RECORD_E2E_CHAT=1 npx playwright test --config e2e/playwright.config.ts e2e/chat.test.ts
+ *   RECORD_E2E_CHAT=1 npm run test:e2e -- chat.test.ts
  *
  * A replayed agent's own commands don't run, so where the app has to see Chat
  * do something, the test calls the API as Chat.
  */
-import { test as base, expect, type ElectronApplication, type Page } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 import { execFile } from 'node:child_process';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
-import { createTestRepo, endOuid, launchApp, ouidPid } from './fixtures';
-import * as fs from 'node:fs';
-import * as os from 'node:os';
+import { QUITTING_MS, LAUNCH, expect, firstPage, launchApp, ouidPid, test as base } from './fixtures';
 
 const execFileAsync = promisify(execFile);
 const recording = process.env.RECORD_E2E_CHAT === '1';
-const TIMEOUT = recording ? 300_000 : 60_000;
+const TIMEOUT = recording ? 300_000 : 20_000;
+/** How many times faster than life the recording and the window's clock run. */
+const SPEED = 20;
 
-type Fixtures = {
-  userData: string;
-  electronApp: ElectronApplication;
-  appPage: Page;
-  testRepo: { repoPath: string; cleanup: () => void };
-  scratch: string;
-};
-
-const test = base.extend<Fixtures>({
-  /** A test's repo and user data, removed only once its app and ouid are gone: until then they work in it. */
-  scratch: async ({}, use) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-'));
-    await use(dir);
-    fs.rmSync(dir, { recursive: true, force: true });
-  },
-  testRepo: async ({ scratch }, use) => {
-    await use(createTestRepo('test-project', scratch));
-  },
-  userData: async ({ scratch }, use) => {
-    const userData = path.join(scratch, 'user-data');
-    fs.mkdirSync(userData);
-    await use(userData);
-    await endOuid(userData);
-  },
-  electronApp: async ({ userData }, use, info) => {
-    const app = await launchApp(userData, cassetteEnv(info.title));
-    await use(app);
-    await app.close().catch(() => {});
-  },
-  appPage: async ({ electronApp }, use) => {
-    const page = await electronApp.firstWindow();
-    await page.waitForLoadState('domcontentloaded');
-    // The window itself, not an emulated viewport inside it, so layout and resize behave as they do for a person.
-    await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1000, 640));
-    await page.waitForFunction(() => window.innerWidth === 1000 && window.innerHeight === 640);
-    await use(page);
-  },
+const test = base.extend({
+  electronApp: [
+    async ({ userDataDir }, use, info) => {
+      const app = await launchApp(
+        userDataDir,
+        cassetteEnv(info.title),
+        // At 120 frames a second, a clock running this fast would step 160ms between one frame and the next.
+        recording ? [] : ['--disable-frame-rate-limit'],
+      );
+      await use(app);
+      await app.close().catch(() => undefined);
+    },
+    LAUNCH,
+  ],
+  appPage: [
+    async ({ electronApp }, use) => {
+      const page = await firstPage(electronApp);
+      // The window itself, not an emulated viewport inside it, so layout and resize behave as they do for a person.
+      await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1000, 640));
+      await page.waitForFunction(() => window.innerWidth === 1000 && window.innerHeight === 640);
+      if (!recording) await speedUp(page, SPEED);
+      await use(page);
+    },
+    LAUNCH,
+  ],
 });
+
+if (recording) test.setTimeout(TIMEOUT * 2);
 
 /** The recorded conversation a test replays, named by the part of its title before the colon. */
 function cassetteEnv(title: string): Record<string, string> {
   const name = `chat-${title.split(':')[0].trim().replace(/\W+/g, '-').toLowerCase()}`;
   return {
     OUIJIT_E2E_CHAT: path.join(__dirname, 'cassettes', name),
-    ...(recording && { OUIJIT_E2E_CHAT_RECORD: '1' }),
+    ...(recording ? { OUIJIT_E2E_CHAT_RECORD: '1' } : { OUIJIT_E2E_SPEED: String(SPEED) }),
   };
 }
 
@@ -105,6 +96,25 @@ async function turnChatOn(page: Page, repo: string): Promise<string> {
   return id;
 }
 
+/**
+ * Runs the page's clock `speed` times faster, the time each frame is given and
+ * its timers included. Frames stay real ones, laid out and observed in turn.
+ */
+function speedUp(page: Page, speed: number): Promise<void> {
+  return page.evaluate((speed) => {
+    const now = performance.now.bind(performance);
+    const start = now();
+    const scaled = (at: number) => start + (at - start) * speed;
+    performance.now = () => scaled(now());
+    const { requestAnimationFrame: frame, setTimeout: timeout, setInterval: interval } = window;
+    window.requestAnimationFrame = (callback) => frame.call(window, (at) => callback(scaled(at)));
+    window.setTimeout = ((handler: TimerHandler, ms = 0, ...args: unknown[]) =>
+      timeout(handler, ms / speed, ...args)) as typeof setTimeout;
+    window.setInterval = ((handler: TimerHandler, ms = 0, ...args: unknown[]) =>
+      interval(handler, ms / speed, ...args)) as typeof setInterval;
+  }, speed);
+}
+
 async function send(page: Page, text: string): Promise<void> {
   const composer = page.getByPlaceholder('Send a message');
   await composer.fill(text);
@@ -139,25 +149,32 @@ function sampleFrames(page: Page, id: string) {
           }
         });
         observer.observe(turns.parentElement!);
-        let settled = 0;
-        const tick = async () => {
+        let over = false;
+        const tick = () => {
           frames.push({
             said: [...document.querySelectorAll('.chat-turns .chat-said-in')].map((e) => e.textContent?.length ?? 0),
-            working: document.querySelector('[aria-label="Working"]') !== null,
+            working: turns.querySelector('[aria-label="Working"]') !== null,
             overflow: scroller.scrollHeight > scroller.clientHeight,
           });
+          if (!over) return void requestAnimationFrame(tick);
+          observer.disconnect();
+          resolve({ frames, gaps });
+        };
+        requestAnimationFrame(tick);
+
+        let settledAt: number | null = null;
+        const watch = async () => {
           const snapshot = await window.api.chat.snapshot(cid);
           const full = snapshot?.nodes
             .filter((n) => n.kind === 'assistant_message')
             .reduce((sum, n) => sum + ('text' in n ? n.text.length : 0), 0);
-          const shown = frames.at(-1)!.said.reduce((a, b) => a + b, 0);
-          settled = snapshot?.info.status === 'idle' && full && shown >= full * 0.98 ? settled + 1 : 0;
-          if (settled > 20) {
-            observer.disconnect();
-            resolve({ frames, gaps });
-          } else requestAnimationFrame(() => void tick());
+          const shown = frames.at(-1)?.said.reduce((a, b) => a + b, 0) ?? 0;
+          const settled = snapshot?.info.status === 'idle' && full && shown >= full * 0.98;
+          settledAt = settled ? (settledAt ?? performance.now()) : null;
+          over = settledAt !== null && performance.now() - settledAt > 350;
+          if (!over) setTimeout(() => void watch(), 50);
         };
-        requestAnimationFrame(() => void tick());
+        void watch();
       }),
     id,
   );
@@ -183,7 +200,6 @@ test('turn: one line while Chat works, then what it says in order, its work fold
   appPage,
   testRepo,
 }) => {
-  test.setTimeout(TIMEOUT);
   const id = await turnChatOn(appPage, testRepo.repoPath);
   // The command menu floats above the composer; it never stretches it.
   const composerHeight = () =>
@@ -193,11 +209,12 @@ test('turn: one line while Chat works, then what it says in order, its work fold
   await expect(appPage.getByRole('listbox', { name: 'Commands' })).toBeVisible();
   expect(await composerHeight()).toBe(resting);
   await appPage.getByLabel('Message').fill('');
+  const sampled = sampleFrames(appPage, id);
   await send(
     appPage,
     'Write two paragraphs about sandboxes for coding agents as a message. Then run `ouijit project list`. Then, under a "## Review" heading, write three paragraphs about reviewing an agent\'s work.',
   );
-  const { frames, gaps } = await sampleFrames(appPage, id);
+  const { frames, gaps } = await sampled;
 
   // Something is on screen from the start: the line saying what it is on, before a word of the reply.
   const firstSaid = frames.findIndex((f) => f.said.length > 0);
@@ -214,9 +231,11 @@ test('turn: one line while Chat works, then what it says in order, its work fold
     frame.said.forEach((length, i) => expect(length).toBeGreaterThanOrEqual(before[i] ?? 0));
   }
 
-  // It arrives over time, not in one frame.
-  const growth = frames.map((f) => f.said.reduce((a, b) => a + b, 0)).filter((n, i, all) => i > 0 && n > all[i - 1]);
+  // It arrives over time and evenly, not in one frame or a chunk at a time.
+  const totals = frames.map((f) => f.said.reduce((a, b) => a + b, 0));
+  const growth = totals.map((n, i) => n - (totals[i - 1] ?? 0)).filter((grew) => grew > 0);
   expect(growth.length).toBeGreaterThan(20);
+  expect(Math.max(...growth)).toBeLessThan(100);
 
   // Once it outgrows the window, the page stays at the bottom every time it grows.
   expect(frames.some((f) => f.overflow)).toBe(true);
@@ -239,11 +258,11 @@ test('turn: quitting the app mid-turn leaves ouid and the turn running, and the 
   electronApp,
   appPage,
   testRepo,
-  userData,
+  userDataDir,
 }, info) => {
-  test.setTimeout(TIMEOUT * 2);
+  if (!recording) test.setTimeout(QUITTING_MS);
   const id = await turnChatOn(appPage, testRepo.repoPath);
-  const ouid = await ouidPid(userData);
+  const ouid = await ouidPid(userDataDir);
   await send(
     appPage,
     'Write two paragraphs about sandboxes for coding agents as a message. Then run `ouijit project list`. Then, under a "## Review" heading, write three paragraphs about reviewing an agent\'s work.',
@@ -253,11 +272,11 @@ test('turn: quitting the app mid-turn leaves ouid and the turn running, and the 
     .not.toBe('idle');
   await electronApp.close();
 
-  const relaunched = await launchApp(userData, cassetteEnv(info.title));
+  const relaunched = await launchApp(userDataDir, cassetteEnv(info.title));
   try {
     const page = await relaunched.firstWindow();
     await page.waitForLoadState('domcontentloaded');
-    expect(await ouidPid(userData)).toBe(ouid);
+    expect(await ouidPid(userDataDir)).toBe(ouid);
     await chatIdle(page, id);
     const nodes = await page.evaluate(async (cid) => (await window.api.chat.snapshot(cid))?.nodes ?? [], id);
     const said = nodes
@@ -266,9 +285,9 @@ test('turn: quitting the app mid-turn leaves ouid and the turn running, and the 
       .join('\n');
     expect(said).toContain('Review');
     expect(JSON.stringify(nodes)).not.toMatch(/interrupted/i);
-    expect(await ouidPid(userData)).toBe(ouid);
+    expect(await ouidPid(userDataDir)).toBe(ouid);
   } finally {
-    await relaunched.close().catch(() => {});
+    await relaunched.close().catch(() => undefined);
   }
 });
 
@@ -277,7 +296,6 @@ test('decision: an ask made while Chat is still writing shows as a card, and Cha
   electronApp,
   testRepo,
 }) => {
-  test.setTimeout(TIMEOUT);
   const id = await turnChatOn(appPage, testRepo.repoPath);
   await send(
     appPage,
@@ -307,10 +325,10 @@ test('switching: going to another conversation and back shows the first one whol
   electronApp,
   testRepo,
 }) => {
-  test.setTimeout(TIMEOUT);
   const first = await turnChatOn(appPage, testRepo.repoPath);
+  const sampled = sampleFrames(appPage, first);
   await send(appPage, 'Reply with three sentences about git worktrees.');
-  const { frames } = await sampleFrames(appPage, first);
+  const { frames } = await sampled;
   const shown = frames.at(-1)!.said.reduce((a, b) => a + b, 0);
   expect(shown).toBeGreaterThan(100);
 
@@ -357,27 +375,24 @@ test('switching: going to another conversation and back shows the first one whol
   // A new conversation has nothing open beside it.
   await expect(appPage.getByRole('tab', { name: 'calendar.md' })).toHaveCount(0);
 
-  await sidebar.getByRole('button', { name: /^Reply with three sentences/ }).click();
-  await expect.poll(() => currentChat(appPage)).toBe(first);
-  const lengths = await appPage.evaluate(
+  // Watched from before the click: at this speed a reveal could be over by the time it is answered.
+  const watched = appPage.evaluate(
     () =>
       new Promise<number[]>((resolve) => {
         const out: number[] = [];
         const tick = () => {
-          out.push(
-            [...document.querySelectorAll('.chat-turns .chat-said-in')].reduce(
-              (n, e) => n + (e.textContent?.length ?? 0),
-              0,
-            ),
-          );
+          const said = [...document.querySelectorAll('.chat-turns .chat-said-in')];
+          if (said.length > 0) out.push(said.reduce((n, e) => n + (e.textContent?.length ?? 0), 0));
           if (out.length < 60) requestAnimationFrame(tick);
           else resolve(out);
         };
         requestAnimationFrame(tick);
       }),
   );
-  expect(lengths.filter((n) => n > 0).every((n) => n === shown)).toBe(true);
-  expect(lengths.at(-1)).toBe(shown);
+  await sidebar.getByRole('button', { name: /^Reply with three sentences/ }).click();
+  await expect.poll(() => currentChat(appPage)).toBe(first);
+  const lengths = await watched;
+  expect(lengths.filter((n) => n !== shown)).toEqual([]);
 
   // Its panel came back with it, and comes back with the window too.
   await expect(appPage.getByRole('tab', { name: 'calendar.md' })).toBeVisible();

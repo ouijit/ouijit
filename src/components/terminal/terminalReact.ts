@@ -30,6 +30,7 @@ import { generateId } from '../../utils/ids';
 import { useTerminalStore, type TerminalDisplayState, type TerminalStatus } from '../../stores/terminalStore';
 import { diffBaseSettingKey } from '../../diffSource';
 import { oscReader } from './osc133';
+import { PtyListener, spawnListening } from './ptyListener';
 import { keptPanels, type TerminalPanel, type RunnerPanel, type BrowserPanel } from './panelTypes';
 import { terminalInstances } from './terminalRegistry';
 import { onResync } from '../../services/serverResync';
@@ -432,8 +433,7 @@ export class OuijitTerminal implements RegisteredTerminal {
   private viewportElement: HTMLDivElement;
 
   // ── PTY cleanup ─────────────────────────────────────────────────────
-  private cleanupData: (() => void) | null = null;
-  cleanupExit: (() => void) | null = null;
+  private listener: PtyListener | null = null;
   private resizeObserver: ResizeObserver | null = null;
 
   // ── Display state (plain values, pushed to Zustand) ────────────────
@@ -674,9 +674,14 @@ export class OuijitTerminal implements RegisteredTerminal {
       onExit?: (exitCode: number, killed: boolean) => void;
       skipSideEffects?: boolean;
       endedWith?: PtyExit;
+      /** One already listening, from starting the terminal. */
+      listener?: PtyListener;
     },
   ): void {
-    if (this.disposed) return;
+    if (this.disposed) {
+      opts?.listener?.stop();
+      return;
+    }
     // Sandbox terminals register under a placeholder ptyId before the
     // real one is known (so the loading card can render while the sandbox
     // spawns). Re-key the registry and Zustand store to the real id so
@@ -695,8 +700,10 @@ export class OuijitTerminal implements RegisteredTerminal {
     }
     this.bound = true;
 
-    this.wireDataHandler(opts?.skipSideEffects, opts?.onData);
-    this.wireExitHandler(opts?.onExit, opts?.endedWith);
+    this.listener = opts?.listener ?? new PtyListener(ptyId);
+    const onExit = this.exitHandler(opts?.onExit);
+    this.listener.handTo({ onData: this.dataHandler(opts?.skipSideEffects, opts?.onData), onExit });
+    if (opts?.endedWith) onExit(opts.endedWith.exitCode, opts.endedWith.killed);
     this.wireInputForwarding();
     this.wireResizeObserver();
   }
@@ -714,7 +721,7 @@ export class OuijitTerminal implements RegisteredTerminal {
   }
 
   async spawnPty(options: PtySpawnOptions): Promise<PtyId | null> {
-    const result = await window.api.pty.spawn(options);
+    const { result, listener } = await spawnListening(options);
 
     if (!result.success || !result.ptyId) {
       this.xterm.writeln(`\x1b[31mFailed to start terminal: ${result.error || 'Unknown error'}\x1b[0m`);
@@ -723,11 +730,12 @@ export class OuijitTerminal implements RegisteredTerminal {
     }
 
     if (this.disposed) {
+      listener.stop();
       window.api.pty.kill(result.ptyId);
       return null;
     }
 
-    this.bind(result.ptyId);
+    this.bind(result.ptyId, { listener });
     // Suppress resize while layout settles to avoid SIGWINCH → zsh % artifacts
     this.suppressResizeDuring(500);
     return result.ptyId;
@@ -834,8 +842,7 @@ export class OuijitTerminal implements RegisteredTerminal {
     }
 
     // Remove IPC listeners
-    this.cleanupData?.();
-    this.cleanupExit?.();
+    this.listener?.stop();
 
     // Cancel pending scroll restore
     if (this._scrollRestoreRaf !== null) {
@@ -968,6 +975,12 @@ export class OuijitTerminal implements RegisteredTerminal {
     return id;
   }
 
+  addOverviewPanel(activate = true, replacing?: string): string {
+    const id = generateId('panel');
+    this.appendPanel({ id, kind: 'overview' }, activate, replacing);
+    return id;
+  }
+
   addNewTabPanel(): string {
     const id = generateId('panel');
     this.appendPanel({ id, kind: 'newTab' });
@@ -1088,8 +1101,8 @@ export class OuijitTerminal implements RegisteredTerminal {
 
   // ── Internal: PTY wiring ────────────────────────────────────────────
 
-  private wireDataHandler(skipSideEffects?: boolean, onData?: (data: string) => void): void {
-    this.cleanupData = window.api.pty.onData(this.ptyId, (data) => {
+  private dataHandler(skipSideEffects?: boolean, onData?: (data: string) => void): (data: string) => void {
+    return (data) => {
       if (this.resyncing) return;
       const buf = this.xterm.buffer.active;
       const atBottom = buf.viewportY >= buf.baseY;
@@ -1118,11 +1131,13 @@ export class OuijitTerminal implements RegisteredTerminal {
       if (!skipSideEffects) {
         this.throttledDataSideEffects(data);
       }
-    });
+    };
   }
 
-  private wireExitHandler(onExit?: (exitCode: number, killed: boolean) => void, endedWith?: PtyExit): void {
-    const exited = (exitCode: number, killed: boolean) => {
+  private exitHandler(
+    onExit?: (exitCode: number, killed: boolean) => void,
+  ): (exitCode: number, killed: boolean) => void {
+    return (exitCode, killed) => {
       if (killed) {
         this.pushDisplayState({ exited: true });
         onExit?.(exitCode, true);
@@ -1134,8 +1149,6 @@ export class OuijitTerminal implements RegisteredTerminal {
       this.applyExitState(exitCode, { isPtyExit: true });
       onExit?.(exitCode, false);
     };
-    this.cleanupExit = window.api.pty.onExit(this.ptyId, exited);
-    if (endedWith) exited(endedWith.exitCode, endedWith.killed);
   }
 
   private applyExitState(exitCode: number, opts: { isPtyExit: boolean }): void {

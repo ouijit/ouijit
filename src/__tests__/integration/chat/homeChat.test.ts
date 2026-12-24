@@ -73,7 +73,7 @@ async function until(id: string, done: (snapshot: ChatSnapshot) => boolean): Pro
         )}`,
       );
     }
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
 
@@ -82,7 +82,7 @@ async function awaitStopped(id: string): Promise<void> {
   const started = Date.now();
   while (chatHost.isLive(id)) {
     if (Date.now() - started > timeout) throw new Error(`${id} is still live`);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
 

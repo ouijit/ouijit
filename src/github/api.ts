@@ -19,6 +19,7 @@ import {
   ISSUE_DETAIL_QUERY,
   pullRequestSearchQuery,
   pullRequestByNumberQuery,
+  pullRequestsByNumberOrBranchQuery,
   ISSUE_SEARCH_QUERY,
   ISSUE_BY_NUMBER_QUERY,
   RESOLVE_THREAD_MUTATION,
@@ -97,6 +98,7 @@ interface RawSummary {
   reviewDecision: string | null;
   headRefName: string;
   baseRefName: string;
+  isCrossRepository?: boolean;
   /** Absent, like every merge-queue field, where the server has no merge queues. */
   isInMergeQueue?: boolean;
   author: RawActor | null;
@@ -240,6 +242,7 @@ function mapSummary(raw: RawSummary, viewer: string, reviewRequested: Set<number
     authorAvatarUrl: raw.author?.avatarUrl,
     headRefName: raw.headRefName,
     baseRefName: raw.baseRefName,
+    fromFork: raw.isCrossRepository ?? false,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
     url: raw.url,
@@ -464,10 +467,11 @@ export async function fetchInbox(
         reviewRequested: { nodes: Array<{ number?: number } | null> | null };
       }
     | undefined;
+  let trunk: string | undefined;
   const pulls = await collectPages(limit, PR_LIST_LIMIT, after, async (first, cursor) => {
     const data = await ghGraphql<
       NonNullable<typeof head> & {
-        repository: { pullRequests: CountedPage<RawSummary> } | null;
+        repository: { pullRequests: CountedPage<RawSummary>; defaultBranchRef?: { name: string } | null } | null;
       }
     >(
       pullRequestListQuery(mergeQueue, states),
@@ -483,6 +487,7 @@ export async function fetchInbox(
     );
     head ??= data;
     if (!data.repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
+    trunk ??= data.repository.defaultBranchRef?.name;
     return data.repository.pullRequests;
   });
 
@@ -510,6 +515,7 @@ export async function fetchInbox(
     others,
     next: pulls.next,
     total: pulls.total,
+    trunk,
   };
 }
 
@@ -607,6 +613,40 @@ export async function searchPullRequests(identity: RepoIdentity, query: string):
   return [...(exact ? [exact] : []), ...hits.filter((n) => n.number !== exact?.number)].map((n) =>
     mapSummary(n, viewer, new Set()),
   );
+}
+
+/**
+ * The pull requests with these numbers, the open and merged ones from these head branches, and the open ones onto
+ * these bases, in one query, with the repository's default branch.
+ */
+export async function fetchPullRequestsByNumberOrBranch(
+  identity: RepoIdentity,
+  { numbers, heads, bases }: { numbers: number[]; heads: string[]; bases: string[] },
+): Promise<{ prs: PullRequestSummary[]; trunk?: string }> {
+  if (!numbers.length && !heads.length && !bases.length) return { prs: [] };
+  const mergeQueue = await hasMergeQueue(identity);
+  const variables: Record<string, string | number> = { owner: identity.owner, repo: identity.repo };
+  numbers.forEach((number, i) => (variables[`n${i}`] = number));
+  heads.forEach((head, i) => (variables[`h${i}`] = head));
+  bases.forEach((base, i) => (variables[`b${i}`] = base));
+  type Listed = { nodes: Array<RawSummary | null> | null } | null;
+  const data = await ghGraphql<{
+    viewer: { login: string };
+    repository: (Record<string, Partial<RawSummary> | Listed> & { defaultBranchRef?: { name: string } | null }) | null;
+  }>(pullRequestsByNumberOrBranchQuery(mergeQueue, numbers.length, heads.length, bases.length), variables, {
+    identity,
+  });
+  if (!data.repository) throw new GithubError('not-found', `Repository ${repoSlug(identity)} not found`);
+  const { defaultBranchRef, ...lookups } = data.repository;
+  const found = new Map<number, RawSummary>();
+  for (const [alias, value] of Object.entries(lookups)) {
+    const nodes = alias.startsWith('n') ? [value as Partial<RawSummary> | null] : ((value as Listed)?.nodes ?? []);
+    for (const node of nodes) if (node?.number != null) found.set(node.number, node as RawSummary);
+  }
+  return {
+    prs: [...found.values()].map((raw) => mapSummary(raw, data.viewer.login, new Set())),
+    trunk: defaultBranchRef?.name,
+  };
 }
 
 /** Issues in any state matching `query`, the one it names by number first. */

@@ -4,7 +4,12 @@ import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { shutDown, startOuid, type OuidProcess } from './ouidProcess';
 import { buildNonoLaunch } from '../../../sandbox/nono/argv';
-import { SANDBOX_COMMAND, SANDBOX_PORT_VARIABLE } from '../../../sandbox/contract';
+import {
+  SANDBOX_COMMAND,
+  SANDBOX_COMMAND_DIR,
+  SANDBOX_COMMAND_DIR_VARIABLE,
+  SANDBOX_PORT_VARIABLE,
+} from '../../../sandbox/contract';
 
 const repo = path.resolve(__dirname, '../../../..');
 const NONO = path.join(repo, 'resources', 'bin', 'nono');
@@ -13,6 +18,7 @@ const cache = path.join(repo, 'node_modules', '.cache');
 fs.mkdirSync(cache, { recursive: true });
 const home = fs.realpathSync(fs.mkdtempSync(path.join(cache, 'ouijit-contract-')));
 const command = SANDBOX_COMMAND.replace(/^~/, home);
+const commandDir = SANDBOX_COMMAND_DIR.replace(/^~/, home);
 const ouijitDir = path.dirname(path.dirname(command));
 const project = path.join(home, 'project');
 fs.mkdirSync(project);
@@ -54,6 +60,7 @@ function run(file: string, args: string[]) {
       OUIJIT_API_URL: api.url,
       OUIJIT_API_TOKEN: api.token,
       [SANDBOX_PORT_VARIABLE]: api.port,
+      [SANDBOX_COMMAND_DIR_VARIABLE]: commandDir,
     },
   });
   return { ok: ran.status === 0, out: `${ran.stdout}${ran.stderr}` };
@@ -99,6 +106,43 @@ ${allowCommand ? `(allow file-read* process-exec (literal "${command}"))` : ''}
       expect(granted.ok).toBe(true);
 
       expect(run('/usr/bin/sandbox-exec', ['-p', profile(false), '/bin/sh', '-c', script]).ok).toBe(false);
+    },
+    120_000,
+  );
+
+  test.skipIf(process.platform !== 'darwin' || !fs.existsSync(NONO))(
+    'is all the ouijit command needs from a Custom launcher that grants the folder it names',
+    () => {
+      const launchers = path.join(home, 'launchers');
+      fs.mkdirSync(launchers, { recursive: true });
+      const launcher = (name: string, body: string) => {
+        const file = path.join(launchers, name);
+        fs.writeFileSync(file, `#!/bin/bash\n[ "$1" = "--" ] && shift\n${body}\n`, { mode: 0o755 });
+        return file;
+      };
+      const seatbelt = (grant: boolean) =>
+        launcher(
+          `seatbelt-${grant}`,
+          `exec /usr/bin/sandbox-exec -D HOME_DIR="$HOME" -D CLI_DIR="$${SANDBOX_COMMAND_DIR_VARIABLE}" -D PORT="$${SANDBOX_PORT_VARIABLE}" -p '(version 1)
+(allow default)
+(deny file-read-data file-write* process-exec (subpath (param "HOME_DIR")))
+${grant ? '(allow file-read-data file-read-metadata process-exec (subpath (param "CLI_DIR")))' : ''}
+(allow file-read-data file-read-metadata (literal "${project}"))
+(deny network-outbound)
+(allow network-outbound (remote ip (string-append "localhost:" (param "PORT"))))' "$@"`,
+        );
+      const nono = (grant: boolean) =>
+        launcher(
+          `nono-${grant}`,
+          `exec "${NONO}" run --profile default --startup-timeout 0 --allow-cwd --open-port "$${SANDBOX_PORT_VARIABLE}" ${grant ? `--read "$${SANDBOX_COMMAND_DIR_VARIABLE}"` : ''} --read-file /bin/sh -- "$@"`,
+        );
+
+      for (const make of [seatbelt, nono]) {
+        const granted = run(make(true), ['--', '/bin/sh', '-c', script]);
+        expect(granted.out).toContain(project);
+        expect(granted.ok).toBe(true);
+        expect(run(make(false), ['--', '/bin/sh', '-c', script]).ok).toBe(false);
+      }
     },
     120_000,
   );
