@@ -10,7 +10,7 @@ runs:
         ls -d "$RUNNER_TOOL_CACHE"/node/22.*/x64/bin >> "$GITHUB_PATH"
         echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
       shell: bash
-    # What npm ci leaves behind, postinstall's downloads included. node-pty is compiled against the image's glibc.
+    # What npm ci leaves behind, postinstall's downloads and the terminal holder it compiles included.
     - id: modules
       uses: actions/cache/restore@v4
       with:
