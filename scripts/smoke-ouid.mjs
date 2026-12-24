@@ -35,6 +35,8 @@ const LINEAR_KEY = 'linear:credential';
 const CHAT_CASSETTE = path.join(import.meta.dirname, '..', 'e2e', 'cassettes', 'chat-switching');
 const LIVE_CHATS = 3;
 const APP_UP_MS = 10_000;
+/** An Intel runner has taken over a minute to open an app it has not run before. */
+const WINDOW_TIMEOUT_MS = 180_000;
 /** Numbered lines a terminal prints, a quarter second apart, across the app replacing its ouid, until this exists. */
 const STOP_TICKS = 'stop-ticks';
 const MAX_TICKS = 1200;
@@ -417,7 +419,7 @@ async function runUpdatedApp(installed, chats, pin) {
   const exited = new Promise((resolve) => app.once('exit', (code, signal) => resolve({ code, signal })));
   const early = await Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve(null), APP_UP_MS))]);
   if (early) fail(`it exited at launch (${early.code ?? early.signal}):\n${output.slice(-2000)}`);
-  if (!fs.existsSync(path.join(userData, 'e2e-api.json'))) fail('its window never came up');
+  await until('its window', async () => fs.existsSync(path.join(userData, 'e2e-api.json')), WINDOW_TIMEOUT_MS);
   // The app starts ouid again as its own job, which resumes the chats.
   const client = await until('an answer on its socket', () => connect(), ANSWER_TIMEOUT_MS);
   await checkChatsResumed(client, chats);

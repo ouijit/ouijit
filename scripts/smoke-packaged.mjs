@@ -8,7 +8,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-const API_TIMEOUT_MS = 90_000;
+// An Intel runner has taken over a minute to open an app it has not run before.
+const API_TIMEOUT_MS = 180_000;
 const STEP_TIMEOUT_MS = 30_000;
 const QUIT_TIMEOUT_MS = 20_000;
 // The terminal echoes the command it runs, so the expected output must not
