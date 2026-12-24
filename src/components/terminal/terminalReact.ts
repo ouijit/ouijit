@@ -29,7 +29,7 @@ import { notifyReady, readyBody } from '../../utils/notifications';
 import { generateId } from '../../utils/ids';
 import { useTerminalStore, type TerminalDisplayState, type TerminalStatus } from '../../stores/terminalStore';
 import { diffBaseSettingKey } from '../../diffSource';
-import { parseOsc133ExitCodes } from './osc133';
+import { oscReader } from './osc133';
 import { keptPanels, type TerminalPanel, type RunnerPanel, type BrowserPanel } from './panelTypes';
 import { terminalInstances } from './terminalRegistry';
 import { onResync } from '../../services/serverResync';
@@ -481,6 +481,7 @@ export class OuijitTerminal implements RegisteredTerminal {
   // ── Data side-effect throttling ─────────────────────────────────────
   private sideEffectTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingDataChunks: string[] = [];
+  private readOsc = oscReader();
 
   // ── Idle timer state ────────────────────────────────────────────────
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -755,11 +756,7 @@ export class OuijitTerminal implements RegisteredTerminal {
       this.xterm.resize(currentCols, currentRows);
     }
 
-    const oscMatches = buffer.matchAll(/\x1b\]0;([^\x07]*)\x07/g);
-    let lastTitle = '';
-    for (const match of oscMatches) {
-      lastTitle = match[1];
-    }
+    const lastTitle = this.readOsc(buffer).titles.at(-1);
     if (lastTitle) {
       this.lastOscTitle = lastTitle;
       this.pushDisplayState({ lastOscTitle: lastTitle });
@@ -1217,9 +1214,8 @@ export class OuijitTerminal implements RegisteredTerminal {
     const batch = this.pendingDataChunks.join('');
     this.pendingDataChunks.length = 0;
 
-    const oscMatches = batch.matchAll(/\x1b\]0;([^\x07]*)\x07/g);
-    for (const match of oscMatches) {
-      const newTitle = match[1];
+    const { titles, exitCodes } = this.readOsc(batch);
+    for (const newTitle of titles) {
       if (newTitle !== this.lastOscTitle) {
         this.lastOscTitle = newTitle;
         this.pushDisplayState({ lastOscTitle: newTitle });
@@ -1231,8 +1227,7 @@ export class OuijitTerminal implements RegisteredTerminal {
     // error status dot and autoCloseOnSuccess. A throttled batch may carry
     // multiple codes (e.g. `false; true`) — only the last one is meaningful
     // since the prior commands have already been visually superseded.
-    const codes = parseOsc133ExitCodes(batch);
-    if (codes.length > 0) this.handleCommandExit(codes[codes.length - 1]);
+    if (exitCodes.length > 0) this.handleCommandExit(exitCodes[exitCodes.length - 1]);
 
     scheduleTerminalGitStatusRefresh(this);
   }

@@ -28,7 +28,7 @@ import { terminalInstances, restoreTerminalOnce, restoreTerminalsOnce } from './
 import type { PtyExit, RegisteredTerminal } from './terminalTypes';
 import type { TerminalPanel } from './panelTypes';
 import { generateId } from '../../utils/ids';
-import { parseOsc133ExitCodes } from './osc133';
+import { oscReader } from './osc133';
 import { buildEditorCommand } from './editorCommand';
 import { byRecency } from './cardState';
 import { descriptionToHookPrompt } from '../../utils/descriptionAttachments';
@@ -428,16 +428,12 @@ async function reattachTerminal(
 // ── Run hook or ad-hoc script as runner terminal ────────────────────
 
 /**
- * Drive the parent terminal's runnerStatus from OSC 133;D sequences emitted by
- * the runner's shell-integration precmd hook. The PTY's onExit fires only when
- * the *shell* exits (i.e. when the user types `exit`), which is essentially
- * never for a long-running runner — OSC 133 is the per-command signal that
- * actually reflects whether the script succeeded or failed.
+ * The runner's status follows the OSC 133;D its shell-integration precmd hook
+ * emits after each command. The PTY's onExit fires only when the *shell*
+ * exits, which is essentially never for a long-running runner.
  */
-export function updateRunnerStatusFromOsc133(data: string, parent: RegisteredTerminal, panelId: string): void {
-  // Only the most recent exit code in this batch matters — earlier codes are
-  // already visually obsolete by the time the renderer sees them.
-  const codes = parseOsc133ExitCodes(data);
+function runnerCommandsEnded(parent: RegisteredTerminal, panelId: string, codes: number[]): void {
+  // Only the most recent exit code matters — earlier ones are already visually obsolete.
   if (codes.length === 0) return;
   const panel = parent.panels.find((p) => p.id === panelId);
   if (panel?.kind === 'runner' && !panel.shell) runnerEnded(parent, panelId, codes[codes.length - 1]);
@@ -653,12 +649,12 @@ export function runnerPanelHandlers(
   instance: RegisteredTerminal,
   panelId: string,
 ): { onData(data: string): void; onExit(exitCode: number, killed: boolean): void } {
+  const readOsc = oscReader();
   return {
     onData: (data) => {
-      for (const match of data.matchAll(/\x1b\]0;([^\x07]*)\x07/g)) {
-        if (match[1]) instance.updatePanel(panelId, { command: match[1] });
-      }
-      updateRunnerStatusFromOsc133(data, instance, panelId);
+      const { titles, exitCodes } = readOsc(data);
+      for (const title of titles) if (title) instance.updatePanel(panelId, { command: title });
+      runnerCommandsEnded(instance, panelId, exitCodes);
     },
     onExit: (exitCode, killed) => runnerEnded(instance, panelId, exitCode, killed),
   };
@@ -975,16 +971,9 @@ export async function reconnectRunnerToParent(session: ActiveSession): Promise<b
   parentTerminal.setRunnerChild(runnerPanelId, runner);
   parentTerminal.updatePanel(runnerPanelId, { status: 'running' });
   runner.bind(session.ptyId, {
+    ...runnerPanelHandlers(parentTerminal, runnerPanelId),
     endedWith: endedWith(result),
     skipSideEffects: true,
-    onData: (data) => {
-      const oscMatches = data.matchAll(/\x1b\]0;([^\x07]*)\x07/g);
-      for (const match of oscMatches) {
-        if (match[1]) parentTerminal.updatePanel(runnerPanelId, { command: match[1] });
-      }
-      updateRunnerStatusFromOsc133(data, parentTerminal, runnerPanelId);
-    },
-    onExit: (exitCode, killed) => runnerEnded(parentTerminal, runnerPanelId, exitCode, killed),
   });
   return true;
 }
