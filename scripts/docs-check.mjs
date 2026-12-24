@@ -178,9 +178,10 @@ for (const [ref, source] of imageRefs) {
 // takes a scene name and renders both variants.
 const SITE_SRC = path.join(REPO_ROOT, 'website', 'src');
 const siteFiles = fs
-  .readdirSync(SITE_SRC, { recursive: true })
-  .filter((f) => /\.(astro|tsx?)$/.test(f))
-  .map((f) => ({ name: `website/src/${f}`, text: fs.readFileSync(path.join(SITE_SRC, f), 'utf8') }));
+  .readdirSync(SITE_SRC, { recursive: true, withFileTypes: true })
+  .filter((entry) => /\.(astro|tsx?)$/.test(entry.name))
+  .map((entry) => path.join(entry.parentPath, entry.name))
+  .map((file) => ({ name: path.relative(REPO_ROOT, file), text: fs.readFileSync(file, 'utf8') }));
 for (const { name, text } of siteFiles) {
   for (const m of text.matchAll(/<(?:Screenshot\s+name|AlternativePage[\s\S]*?\bshot)="([^"]+)"/g))
     requireVariants(m[1], name);
