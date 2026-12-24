@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { OverviewPanel } from '../../../components/orchestration/OverviewPanel';
 import { useOrchestrationStore } from '../../../stores/orchestrationStore';
@@ -66,6 +66,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   window.IntersectionObserver = QuietObserver;
   sightings.clear();
@@ -224,13 +225,12 @@ describe('the Overview panel', () => {
       ['Check nono release notes', /Subagent of Amulet/],
       ['Tasks', /6 tasks in Ouijit/],
     ];
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-    onTestFinished(() => void vi.useRealTimers());
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     for (const [name, what] of kinds) {
       fireEvent.pointerMove(mark('cards', name));
-      act(() => vi.advanceTimersByTime(100));
+      await act(() => vi.advanceTimersByTimeAsync(100));
       expect(screen.queryByRole('dialog', { name })).toBeNull();
-      act(() => vi.advanceTimersByTime(500));
+      await act(() => vi.advanceTimersByTimeAsync(400));
       const card = screen.getByRole('dialog', { name });
       expect(card.textContent).toMatch(what);
       expect(within(card).getByRole('button', { name: 'Open' })).toBeTruthy();
