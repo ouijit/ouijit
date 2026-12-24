@@ -58,7 +58,7 @@ class Asked {
   }
 }
 
-const exec = (file, args) =>
+export const exec = (file, args) =>
   new Promise((resolve) => {
     execFile(file, args, { cwd: ROOT, maxBuffer: 1 << 28 }, (error, stdout, stderr) =>
       resolve({ failed: error !== null, output: (stdout + stderr).trim() }),
@@ -84,7 +84,7 @@ const stem = (file) => {
 
 export class Engine {
   #config = new Config();
-  #sources = new Sources();
+  #sources;
   #resident;
   #workers = new Map();
   #types = null;
@@ -97,7 +97,8 @@ export class Engine {
   constructor({ resident, remember }) {
     this.#resident = resident;
     this.key = this.#config.key();
-    this.#state = (remember && this.#read()) || { files: [], types: null, eslint: {}, prettier: {} };
+    this.#state = (remember && this.#read()) || { files: {}, types: null, eslint: {}, prettier: {} };
+    this.#sources = new Sources(new Map(Object.entries(this.#state.files)));
   }
 
   /** Whether the configuration, the tools or this code have changed, so a new engine is needed. */
@@ -173,7 +174,8 @@ export class Engine {
 
   /** A file that came or went can change what another file's import resolves to, and so its lint. */
   #forgetMoved(files) {
-    const known = new Set(this.#state.files);
+    const known = new Set(Object.keys(this.#state.files));
+    this.#state.files = Object.fromEntries(files);
     const moved = [...files.keys()].filter((file) => !known.has(file));
     for (const file of known) if (!files.has(file)) moved.push(file);
     if (moved.length === 0) return;
@@ -184,7 +186,6 @@ export class Engine {
       }
     }
     for (const file of Object.keys(this.#state.prettier)) if (!files.has(file)) delete this.#state.prettier[file];
-    this.#state.files = [...files.keys()];
     // Its resolver remembers which files exist.
     void this.#workers.get('eslint')?.stop();
     this.#workers.delete('eslint');

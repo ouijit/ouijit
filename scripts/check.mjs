@@ -4,25 +4,34 @@
  * background for ten minutes after the last run, so an edit is checked warm.
  *
  * Usage: node scripts/check.mjs [--fresh | --stop]
- *   --fresh  checks everything, in this process, remembering nothing
+ *   --fresh  checks everything, in this process, remembering nothing; so does CI
  *   --stop   ends this worktree's background process
  */
 
 import { spawn } from 'node:child_process';
+import { rmSync } from 'node:fs';
 import * as net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { socketPath } from './check/socket.mjs';
 
+/** How long a server has to start before this checks everything itself. */
 const START_MS = 5_000;
+const REPLY_MS = 60_000;
 
-const ask = (socket) =>
+const ask = (socket, request = 'check') =>
   new Promise((resolve, reject) => {
     let reply = '';
     net
-      .connect(socket)
+      .connect(socket, function () {
+        this.write(request);
+      })
       .on('data', (chunk) => (reply += chunk))
       .on('end', () => (reply ? resolve(JSON.parse(reply)) : reject(new Error('no reply'))))
-      .on('error', reject);
+      .on('error', reject)
+      .setTimeout(REPLY_MS, function () {
+        this.destroy(new Error('no reply'));
+      });
   });
 
 async function resident() {
@@ -38,9 +47,8 @@ async function resident() {
       if (Date.now() > deadline) throw error;
     }
     if (!started) {
-      const { rmSync } = await import('node:fs');
       rmSync(socket, { force: true });
-      spawn(process.execPath, [new URL('./check/server.mjs', import.meta.url).pathname], {
+      spawn(process.execPath, [fileURLToPath(new URL('./check/server.mjs', import.meta.url))], {
         detached: true,
         stdio: 'ignore',
       }).unref();
@@ -51,8 +59,22 @@ async function resident() {
 }
 
 async function fresh() {
-  const { Engine } = await import('./check/engine.mjs');
-  return new Engine({ resident: false, remember: false }).run();
+  const { Engine, exec } = await import('./check/engine.mjs');
+  const [run, cruise] = await Promise.all([
+    new Engine({ resident: false, remember: false }).run(),
+    exec(process.execPath, [
+      'node_modules/dependency-cruiser/bin/dependency-cruiser.mjs',
+      'src',
+      '--config',
+      '.dependency-cruiser.cjs',
+    ]),
+  ]);
+  return { ok: run.ok && !cruise.failed, output: cruise.failed ? `${run.output}\n${cruise.output}` : run.output };
+}
+
+if (process.argv.includes('--stop')) {
+  await ask(socketPath(), 'stop').catch(() => {});
+  process.exit(0);
 }
 
 const { ok, output } =

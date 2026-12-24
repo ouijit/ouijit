@@ -25,7 +25,11 @@ function stayAwake() {
 
 const server = net.createServer({ allowHalfOpen: true }, (client) => {
   client.on('error', () => {});
-  client.resume();
+  client.once('data', (request) => answer(client, request.toString()));
+});
+
+function answer(client, request) {
+  if (request === 'stop') return void client.end('{}', leave);
   stayAwake();
   last = last
     .then(async () => {
@@ -41,7 +45,7 @@ const server = net.createServer({ allowHalfOpen: true }, (client) => {
     .catch((error) => {
       client.end(JSON.stringify({ ok: false, output: String(error?.stack ?? error) }), leave);
     });
-});
+}
 
 function leaveBroken(error) {
   console.error(error);

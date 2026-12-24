@@ -52,7 +52,12 @@ export class Config {
 
 /** Every file under src, by path from the root, re-read only when its stamp has moved. */
 export class Sources {
-  files = new Map();
+  files;
+
+  /** `files` is an earlier scan's, whose stamps still hold where nothing was written since. */
+  constructor(files = new Map()) {
+    this.files = files;
+  }
 
   scan() {
     const seen = new Map();
