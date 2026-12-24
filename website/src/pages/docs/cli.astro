@@ -314,7 +314,7 @@ ouijit automation pause review-handoff
 ouijit automation resume review-handoff       # clears Degraded and Failed
 ouijit automation dismiss review-handoff      # takes an unseen Degraded or Failed out of Inbox
 ouijit automation logs review-handoff --deliveries
-ouijit automation trigger file-inbox --payload - --id evt_1QhT8aKx   # → {status: accepted|duplicate|capped|refused|paused}
+ouijit automation trigger file-inbox --payload - --id evt_1QhT8aKx   # → {`{status: accepted|duplicate|capped|refused|paused}`}
 ouijit automation secret file-inbox --rotate  # the URL's bearer secret, shown once
 ouijit automation delete review-handoff</code></pre>
   <p>
