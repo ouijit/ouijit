@@ -55,6 +55,9 @@ async function timed(name, work) {
 await Promise.all([
   timed('Notarize the DMG', notarizeDMGs([dmg])),
   timed('Smoke test the app', run('smoke-packaged.mjs', [copyOfDmg('app.dmg')], 10)),
-  timed('Smoke test ouid and an update', run('smoke-ouid.mjs', [copyOfDmg('ouid.dmg'), ...update, '--skip-keychain'], 8)),
+  timed(
+    'Smoke test ouid and an update',
+    run('smoke-ouid.mjs', [copyOfDmg('ouid.dmg'), ...update, '--skip-keychain'], 8),
+  ),
 ]);
 fs.rmSync(copies, { recursive: true, force: true });
