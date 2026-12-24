@@ -243,3 +243,17 @@
   --cast: rgba(14, 24, 70, 0.28);
   --cast-far: rgba(14, 24, 70, 0.18);
 }
+
+:root[data-theme='light'] .ct-hv[data-state='e'] {
+  --slab-side: oklch(84% 0.012 330);
+  --contact: rgba(50, 12, 40, 0.16);
+}
+
+:root[data-theme='light'] .ct-hv[data-state='m'] {
+  --slab-side: oklch(84% 0.012 280);
+  --contact: rgba(14, 24, 70, 0.16);
+}
+
+:root[data-theme='light'] .ct-hv-obj {
+  background: var(--slab-side);
+}
