@@ -6,7 +6,9 @@ export default defineConfig({
   globalSetup: './realWorktreesGuard.ts',
   timeout: 10_000,
   retries: 0,
-  workers: 1, // Electron tests must run serially
+  // Every test launches its own app, with its own userData, home and window.
+  fullyParallel: true,
+  workers: process.env.CI ? 3 : 6,
   reporter: [['list']],
   outputDir: './results',
   use: {

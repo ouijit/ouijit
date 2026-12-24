@@ -1,0 +1,21 @@
+name: Install
+description: Node and this repo's dependencies, from the cache when the lockfile has not changed.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    # What npm ci leaves behind, postinstall's downloads included.
+    - id: modules
+      uses: actions/cache@v4
+      with:
+        path: |
+          node_modules
+          resources/bin
+          resources/share
+        key: modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json', 'patches/**', 'scripts/download-nono.sh') }}
+    - if: steps.modules.outputs.cache-hit != 'true'
+      run: npm ci
+      shell: bash
