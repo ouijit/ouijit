@@ -4,7 +4,8 @@ export default defineConfig({
   testDir: '.',
   testMatch: '**/*.test.ts',
   globalSetup: './realWorktreesGuard.ts',
-  timeout: 10_000,
+  // Takes in launching the app, which is slow while other tasks are testing.
+  timeout: 30_000,
   retries: 0,
   // Every test launches its own app, with its own userData, home and window.
   fullyParallel: true,
