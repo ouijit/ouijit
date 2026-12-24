@@ -7,8 +7,9 @@
  */
 
 import { build } from 'esbuild';
+import { writeWhole } from './writeWhole.mjs';
 
-await build({
+const { outputFiles } = await build({
   entryPoints: ['src/cli/index.ts'],
   outfile: 'dist-cli/ouijit.js',
   bundle: true,
@@ -17,6 +18,8 @@ await build({
   target: 'node18',
   banner: { js: '#!/usr/bin/env node' },
   logLevel: 'warning',
+  write: false,
 });
+writeWhole('dist-cli/ouijit.js', outputFiles[0].contents);
 
 console.log('Built dist-cli/ouijit.js');

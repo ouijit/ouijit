@@ -22,6 +22,7 @@ import { createAutomation } from '../../../automations/service';
 import { setAutomationsRoot } from '../../../paths';
 import type { ChatSnapshot, UserMessageNode } from '../../../chat/model';
 import { loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from './cassette';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 vi.mock('../../../ptyManager', () => ({
   getActiveSessions: () => [],
@@ -55,7 +56,7 @@ async function until(id: string, done: (snapshot: ChatSnapshot) => boolean): Pro
     const snapshot = chatHost.snapshot(id)!;
     if (done(snapshot)) return snapshot;
     if (Date.now() - started > timeout) throw new Error(`timed out on ${id}; status ${snapshot.info.status}`);
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
 
@@ -70,9 +71,7 @@ beforeAll(async () => {
   fs.writeFileSync(getCliReferencePath(), CLI_REFERENCE);
   if (!recording) {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-    fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho "${loadCassette(CASSETTE).version}"\n`, {
-      mode: 0o755,
-    });
+    writeFakeExecutable(path.join(bin, 'claude'), `#!/bin/sh\necho "${loadCassette(CASSETTE).version}"\n`);
     process.env.PATH = `${bin}:${originalPath}`;
     process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
   }

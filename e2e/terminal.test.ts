@@ -1,4 +1,4 @@
-import { test, expect, enterProject, type Cli } from './fixtures';
+import { test, expect, enterProject, shellReady, type Cli } from './fixtures';
 import type { Page } from '@playwright/test';
 import * as path from 'node:path';
 
@@ -34,22 +34,33 @@ async function cellOf(appPage: Page, text: string): Promise<{ x: number; y: numb
 }
 
 test('clicking an ouijit:// link printed in a terminal opens what it names', async ({ appPage, testRepo }) => {
-  test.setTimeout(30_000);
   await enterProject(appPage, testRepo.repoPath);
   await appPage.keyboard.press(`${modifier}+i`);
   await expect(appPage.locator('.project-card--active .xterm')).toBeVisible({ timeout: 10_000 });
   await expect.poll(async () => (await selection(appPage)).kind, { timeout: 10_000 }).toBe('terminal');
+  await shellReady(appPage);
 
   const link = `ouijit://${path.basename(testRepo.repoPath)}/board`;
   // The quotes keep the link out of the typed command line, so only the output matches.
   await appPage.keyboard.type(`echo ouijit:/""/${path.basename(testRepo.repoPath)}/board`);
   await appPage.keyboard.press('Enter');
+  // xterm drops the link under the pointer when its row is drawn again, so the output and the prompt after it come first.
+  await expect(appPage.locator('.project-card--active .xterm-rows')).toContainText(
+    new RegExp(`${link}\\s*\\S*[$%#>]\\s*$`),
+  );
 
   let cell: { x: number; y: number } | null = null;
   await expect.poll(async () => (cell = await cellOf(appPage, link)), { timeout: 10_000 }).not.toBeNull();
-  await appPage.mouse.move(cell!.x, cell!.y);
-  await expect(appPage.locator('.project-card--active .xterm-cursor-pointer')).toHaveCount(1, { timeout: 5_000 });
-  await appPage.mouse.click(cell!.x, cell!.y);
+  // Only entering another cell makes xterm look for a link again.
+  let x = cell!.x;
+  await expect
+    .poll(async () => {
+      x = x === cell!.x ? x + 20 : cell!.x;
+      await appPage.mouse.move(x, cell!.y);
+      return appPage.locator('.project-card--active .xterm-cursor-pointer').count();
+    })
+    .toBe(1);
+  await appPage.mouse.click(x, cell!.y);
 
   await expect
     .poll(() => selection(appPage), { timeout: 5_000 })
@@ -74,8 +85,8 @@ test('a background done hook closes its terminal once its command succeeds, and 
   testRepo,
   cli,
 }) => {
-  test.setTimeout(60_000);
   const repoPath = testRepo.repoPath;
+  await appPage.clock.install();
   await enterProject(appPage, repoPath);
 
   const runDoneHook = async (name: string, command: string): Promise<{ taskNumber: number; ptyId: string }> => {
@@ -98,6 +109,7 @@ test('a background done hook closes its terminal once its command succeeds, and 
 
   const passed = await runDoneHook('Tidy on success', 'true');
   await expect.poll(() => status(appPage, passed.ptyId), { timeout: 10_000 }).toBe('success');
+  await appPage.clock.fastForward(4_000);
   await expect
     .poll(async () => (await taskTerminals(cli, repoPath, passed.taskNumber)).includes(passed.ptyId), {
       timeout: 8_000,
@@ -107,12 +119,11 @@ test('a background done hook closes its terminal once its command succeeds, and 
   const failed = await runDoneHook('Stay on failure', 'false');
   await expect.poll(() => status(appPage, failed.ptyId), { timeout: 10_000 }).toBe('error');
   // Past AUTO_CLOSE_GRACE_MS (3s), when a successful one would have closed.
-  await appPage.waitForTimeout(4_000);
+  await appPage.clock.fastForward(4_000);
   expect(await taskTerminals(cli, repoPath, failed.taskNumber)).toContain(failed.ptyId);
 });
 
 test('an exit code and a title still count when the output splits them across reads', async ({ appPage, testRepo }) => {
-  test.setTimeout(30_000);
   await enterProject(appPage, testRepo.repoPath);
   await appPage.keyboard.press(`${modifier}+i`);
   await expect(appPage.locator('.project-card--active .xterm')).toBeVisible({ timeout: 10_000 });

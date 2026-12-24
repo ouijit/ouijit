@@ -338,7 +338,9 @@ function startApp(): void {
   // macOS only: on Linux the suite runs under xvfb, and there a never-mapped
   // window renders so slowly that tests time out.
   const backgroundE2E =
-    process.platform === 'darwin' && process.env.OUIJIT_E2E === '1' && process.env.OUIJIT_E2E_HEADFUL !== '1';
+    process.platform === 'darwin' &&
+    (process.env.OUIJIT_E2E === '1' || process.env.OUIJIT_TEST_HIDDEN === '1') &&
+    process.env.OUIJIT_E2E_HEADFUL !== '1';
   if (backgroundE2E) app.setActivationPolicy('accessory');
 
   // Reachable from the menu bar with no window open: macOS keeps the app alive
@@ -503,11 +505,31 @@ function startApp(): void {
       },
     });
 
-    if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-      window.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
-    } else {
-      window.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
-    }
+    const load = () => {
+      if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+        window.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
+      } else {
+        window.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
+      }
+    };
+    // Chromium restarts its network service but may leave a load it was serving, which then never ends or fails.
+    let stuck: NodeJS.Timeout | undefined;
+    const loadAgain = (_event: Electron.Event, details: Electron.Details) => {
+      if (details.serviceName !== 'network.mojom.NetworkService') return;
+      clearTimeout(stuck);
+      stuck = setTimeout(() => {
+        appLog.warn('loading the window again', { networkService: details.reason });
+        load();
+      }, 2000);
+    };
+    const stopWatching = () => {
+      clearTimeout(stuck);
+      app.off('child-process-gone', loadAgain);
+    };
+    app.on('child-process-gone', loadAgain);
+    window.webContents.once('did-finish-load', stopWatching);
+    window.once('closed', stopWatching);
+    load();
 
     // Open the DevTools in development mode only — capture mode keeps them closed
     // so screenshots aren't polluted by the detached debugger window.

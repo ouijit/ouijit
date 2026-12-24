@@ -40,6 +40,7 @@ import { installAutomationEvents, stopAutomationEvents } from '../../../automati
 import { _resetCacheForTesting, addProject, getAutomationRepo, getChatRepo } from '../../../db';
 import { getTaskWithWorkspace } from '../../../taskLifecycle';
 import { cassettePath, loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from '../chat/cassette';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 const AGENTS = ['claude', 'codex', 'pi', 'opencode'] as const;
 const timeout = recording ? 240_000 : 20_000;
@@ -62,9 +63,7 @@ beforeAll(() => {
   for (const agent of AGENTS) {
     const name = `automation-run-${agent}`;
     if (!fs.existsSync(cassettePath(name))) continue;
-    fs.writeFileSync(path.join(fakeBin, agent), `#!/bin/sh\necho "${loadCassette(name).version ?? '99.0.0'}"\n`, {
-      mode: 0o755,
-    });
+    writeFakeExecutable(path.join(fakeBin, agent), `#!/bin/sh\necho "${loadCassette(name).version ?? '99.0.0'}"\n`);
   }
   process.env.PATH = `${fakeBin}:${originalPath}`;
   process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));

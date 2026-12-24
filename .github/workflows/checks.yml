@@ -13,26 +13,36 @@ permissions:
   contents: read
 
 jobs:
-  checks:
+  static:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
+      - uses: ./.github/actions/install
       - run: npm run check
       - run: npm run docs:check
       - run: node scripts/check-beta-version.mjs
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
       # Integration tests commit into real repos, and the runner has no git
       # identity of its own.
       - run: |
           git config --global user.name "CI"
           git config --global user.email "ci@example.com"
       # A Secret Service of its own, unlocked, for the Linear key's libsecret test.
+      # Without its dialogs, whose GTK is 17 of the 18 MB apt would fetch from a
+      # mirror that is sometimes slow. The image's package index can be too old.
       - run: |
-          sudo apt-get update
-          sudo apt-get install -y gnome-keyring
+          fetch() { apt-get download gnome-keyring libgcr-base-3-1 libgck-1-0 libsecret-1-0 libsecret-common; }
+          mkdir "$RUNNER_TEMP/keyring" && cd "$RUNNER_TEMP/keyring"
+          fetch || { sudo apt-get update && fetch; }
+          sudo dpkg --force-depends -i ./*.deb
       - run: |
-          dbus-run-session -- sh -c 'echo -n ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && npx vitest run --project unit --project integration'
+          dbus-run-session -- sh -c 'echo -n ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && npx vitest run --shard ${{ matrix.shard }}/${{ strategy.job-total }}'

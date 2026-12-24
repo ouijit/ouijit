@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { output, shutDown, signalAll, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
 import { endAllPtys, spawnPty } from '../../../ptyManager';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 const root = tmpDir('ouijit-sandboxed-resume-');
 const repo = path.join(root, 'repo');
@@ -14,7 +15,7 @@ const ranAt = path.join(root, 'resumed');
 fs.mkdirSync(repo);
 execSync('git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init', { cwd: repo });
 // The Custom sandbox: whatever runs under it carries a mark of having been launched by it.
-fs.writeFileSync(launcher, '#!/bin/sh\n[ "$1" = -- ] && shift\nexport INSIDE_LAUNCHER=1\nexec "$@"\n', { mode: 0o755 });
+writeFakeExecutable(launcher, '#!/bin/sh\n[ "$1" = -- ] && shift\nexport INSIDE_LAUNCHER=1\nexec "$@"\n');
 // A program that reports how to resume it, signed with its terminal's token, as OSC 7577 lays out.
 fs.writeFileSync(
   reporter,

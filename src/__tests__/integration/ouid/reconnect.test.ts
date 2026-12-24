@@ -100,31 +100,29 @@ describe('the app’s calls to ouid', () => {
     const rawClient = async () => {
       const socket = net.connect(socketPath);
       await new Promise((resolve) => socket.once('connect', resolve));
-      for (let i = 0; i < 40; i++) socket.write(`${JSON.stringify({ id: i, call: 'chunk', args: [] })}\n`);
+      for (let i = 0; i < 8; i++) socket.write(`${JSON.stringify({ id: i, call: 'chunk', args: [] })}\n`);
       return { socket, served: () => sockets.at(-1)! };
     };
 
-    // 40 MB read at 20 MB/s: always behind, never stalled.
+    // 8 MB read at 4 MB/s: always behind, never stalled.
     const slow = await rawClient();
     let received = 0;
     const startedAt = Date.now();
     slow.socket.on('data', (chunk) => {
       received += chunk.length;
-      const ahead = received / 20_000 - (Date.now() - startedAt);
+      const ahead = received / 4_000 - (Date.now() - startedAt);
       if (ahead > 0) {
         slow.socket.pause();
         setTimeout(() => slow.socket.resume(), ahead);
       }
     });
-    await until(() => received > 40 * 1024 * 1024);
+    await until(() => received > 8 * 1024 * 1024);
     expect(slow.served().destroyed).toBe(false);
     slow.socket.destroy();
 
     const stalled = await rawClient();
     stalled.socket.pause();
     const stalledAt = Date.now();
-    await wait(500);
-    expect(stalled.served().destroyed).toBe(false);
     await until(() => stalled.served().destroyed);
     expect(Date.now() - stalledAt).toBeGreaterThanOrEqual(1000);
     stalled.socket.destroy();

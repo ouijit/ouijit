@@ -14,6 +14,7 @@ import { getDriver } from '../../../chat/drivers';
 import { _resetCacheForTesting } from '../../../db';
 import type { ChatBackgroundTask } from '../../../chat/model';
 import { cassettePath, loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from './cassette';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 const CASSETTE = 'claude-agent-resumed';
 const originalPath = process.env.PATH;
@@ -26,9 +27,7 @@ beforeAll(async () => {
   fs.writeFileSync(getCliReferencePath(), CLI_REFERENCE);
   if (!recording) {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-    fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho "${loadCassette(CASSETTE).version}"\n`, {
-      mode: 0o755,
-    });
+    writeFakeExecutable(path.join(bin, 'claude'), `#!/bin/sh\necho "${loadCassette(CASSETTE).version}"\n`);
     process.env.PATH = `${bin}:${originalPath}`;
     process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
   }
@@ -36,7 +35,7 @@ beforeAll(async () => {
   chatHost._setOptionsForTesting({
     spawnProcess: recording
       ? recordingSpawn(CASSETTE, 'claude', probe?.version)
-      : replayingSpawn(loadCassettes(CASSETTE), { paced: true }),
+      : replayingSpawn(loadCassettes(CASSETTE), { paced: { maxGapMs: 20 } }),
   });
 });
 
@@ -67,7 +66,7 @@ test.skipIf(!available)(
     const started = Date.now();
     while (!(chatHost.snapshot(id)?.info.status === 'idle' && listed.some((t) => t.description === 'Second job'))) {
       if (Date.now() - started > (recording ? 240_000 : 20_000)) throw new Error('timed out');
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await new Promise((resolve) => setTimeout(resolve, 5));
     }
 
     const first = listed.find((task) => task.description === 'First job')!;

@@ -1,4 +1,4 @@
-import { test, expect, enterProject, launchApp, createTestRepo, openBoard } from './fixtures';
+import { QUITTING_MS, test, expect, enterProject, launchApp, createTestRepo, openBoard, shellReady } from './fixtures';
 import type { ElectronApplication, Page } from '@playwright/test';
 import * as path from 'node:path';
 
@@ -46,6 +46,7 @@ async function focusTerminal(page: Page): Promise<void> {
 /** Runs `command` in the terminal in front, once its shell is there to take it. */
 async function runInTerminal(page: Page, command: string, printed: string): Promise<void> {
   await focusTerminal(page);
+  await shellReady(page);
   await page.keyboard.type(command);
   await page.keyboard.press('Enter');
   await expect(page.locator('.project-card--active .xterm-rows').first()).toContainText(printed, { timeout: 10_000 });
@@ -53,7 +54,6 @@ async function runInTerminal(page: Page, command: string, printed: string): Prom
 
 for (const { name, platform, mod, shift, diff } of PLATFORMS) {
   test(`every action runs on its key, over a focused terminal, with ${name}'s keys`, async ({ appPage, testRepo }) => {
-    test.setTimeout(90_000);
     const { repoPath } = testRepo;
     await appPage.evaluate(async (rp) => {
       await window.api.addProject(rp);
@@ -162,7 +162,6 @@ for (const { name, platform, mod, shift, diff } of PLATFORMS) {
   });
 
   test(`keys no action has reach the terminal, with ${name}'s keys`, async ({ appPage, testRepo }) => {
-    test.setTimeout(60_000);
     await runAs(appPage, platform);
     await enterProject(appPage, testRepo.repoPath);
     await appPage.keyboard.press(`${mod}+i`);
@@ -203,7 +202,7 @@ test('Settings records a key, moves one from another action, resets, and keeps o
   testRepo,
   userDataDir,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(QUITTING_MS);
   const mac = process.platform === 'darwin';
   const mod = mac ? 'Meta' : 'Control';
   const diff = mac ? 'Meta+d' : 'Control+Shift+d';
@@ -264,7 +263,6 @@ test('Settings records a key, moves one from another action, resets, and keeps o
 });
 
 test("a chat's agent stops on Esc, or only on the key set instead", async ({ userDataDir }) => {
-  test.setTimeout(60_000);
   const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
   const repo = createTestRepo();
   const app = await launchApp(userDataDir, { OUIJIT_E2E_CHAT: path.join(__dirname, 'cassettes', 'chat-turn') });
@@ -299,7 +297,7 @@ test("a chat's agent stops on Esc, or only on the key set instead", async ({ use
     await expect.poll(async () => (await info())?.stopping ?? false).toBe(true);
     await expect(stop).toHaveCount(0);
   } finally {
-    await app.close().catch(() => {});
+    await app.close().catch(() => undefined);
     repo.cleanup();
   }
 });

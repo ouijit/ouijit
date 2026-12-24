@@ -10,13 +10,14 @@ import { chatHost } from '../../../chat/host';
 import { _resetCacheForTesting } from '../../../db';
 import type { ChatSessionInfo, RequestNode } from '../../../chat/model';
 import { loadCassettes, replayingSpawn } from './cassette';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 const originalPath = process.env.PATH;
 
 beforeAll(async () => {
   _resetCacheForTesting();
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "2.1.316"\n', { mode: 0o755 });
+  writeFakeExecutable(path.join(bin, 'claude'), '#!/bin/sh\necho "2.1.316"\n');
   process.env.PATH = `${bin}:${originalPath}`;
   process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
   await startHookServer();
@@ -40,7 +41,7 @@ async function until(id: string, done: (info: ChatSessionInfo) => boolean): Prom
   while (Date.now() - started < 20_000) {
     const snapshot = chatHost.snapshot(id);
     if (snapshot && done(snapshot.info)) return;
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
   throw new Error('timed out');
 }

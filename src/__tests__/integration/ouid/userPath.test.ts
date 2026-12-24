@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import { shutDown, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
 import type { HealthStatus } from '../../../healthCheck';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 /** What launchd gives a job: the system's PATH and nothing the user's shell adds. */
 const LAUNCHD_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
@@ -12,8 +13,8 @@ const home = tmpDir('ouijit-user-path-');
 const localBin = path.join(home, '.local', 'bin');
 fs.mkdirSync(localBin, { recursive: true });
 // A gh of a version no system has, so finding it proves it is this one.
-fs.writeFileSync(path.join(localBin, 'gh'), '#!/bin/sh\necho "gh version 9.9.9 (2099-01-01)"\n', { mode: 0o755 });
-fs.writeFileSync(path.join(localBin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+writeFakeExecutable(path.join(localBin, 'gh'), '#!/bin/sh\necho "gh version 9.9.9 (2099-01-01)"\n');
+writeFakeExecutable(path.join(localBin, 'claude'), '#!/bin/sh\nexit 0\n');
 // Slow, as a real rc often is, so anything that looks before the read ends would miss it.
 const rc = 'sleep 1\nexport PATH="$HOME/.local/bin:$PATH"\n';
 for (const file of ['.zshrc', '.bash_profile', '.bashrc']) fs.writeFileSync(path.join(home, file), rc);

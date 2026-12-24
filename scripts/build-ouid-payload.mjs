@@ -64,13 +64,10 @@ export async function fetchNode(platform, arch) {
       maxBuffer: 512 * 1024 * 1024,
     },
   );
-  // Another process may have unpacked the same Node meanwhile.
-  if (fs.existsSync(binary)) {
-    fs.rmSync(partial, { recursive: true, force: true });
-  } else {
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.renameSync(partial, dir);
-  }
+  // The file alone: another process may have unpacked the same Node meanwhile, and a folder can't take its folder's place.
+  fs.mkdirSync(path.dirname(binary), { recursive: true });
+  fs.renameSync(path.join(partial, 'bin', 'node'), binary);
+  fs.rmSync(partial, { recursive: true, force: true });
   return binary;
 }
 

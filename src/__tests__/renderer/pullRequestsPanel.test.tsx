@@ -707,11 +707,11 @@ describe('PullRequestsPanel', () => {
     fireEvent.click(screen.getByText('Close with comment'));
 
     await waitFor(() => {
-      expect(useProjectStore.getState().toasts.map((t) => t.message)).toEqual(['Closed #7']);
+      expect((screen.getByPlaceholderText('Leave a comment') as HTMLTextAreaElement).value).toBe('');
     });
+    expect(useProjectStore.getState().toasts.map((t) => t.message)).toEqual(['Closed #7']);
     expect(window.api.github.closePr).toHaveBeenCalledWith(PROJECT, 7, 'Superseded by #9');
     expect(window.api.github.comment).not.toHaveBeenCalled();
-    expect((screen.getByPlaceholderText('Leave a comment') as HTMLTextAreaElement).value).toBe('');
     expect(screen.queryByText('Close pull request')).toBeNull();
     expect(screen.queryByText('Merge')).toBeNull();
   });

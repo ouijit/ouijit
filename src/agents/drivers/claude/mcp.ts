@@ -16,7 +16,9 @@ type Json = Record<string, unknown>;
 
 /** The SDK reports no change in a server's state, so a list with a server starting or signing in is asked for again. */
 const POLL_MS = 1000;
-const START_POLLS = 60;
+/** A server that is quick to start is shown sooner. */
+const FIRST_POLLS_MS = [50, 100, 250, 600];
+const START_POLLS = 63;
 const SIGN_IN_POLLS = 600;
 
 /** At runtime the query has these, though the SDK's types leave them out. */
@@ -98,7 +100,7 @@ export class ClaudeMcp implements DriverMcp {
       if (this.query() !== q) return;
       this.publish(statuses);
       if (until(statuses)) return;
-      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+      await new Promise((resolve) => setTimeout(resolve, FIRST_POLLS_MS[i] ?? POLL_MS));
     }
   }
 

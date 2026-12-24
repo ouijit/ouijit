@@ -27,6 +27,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { build as esbuild } from 'esbuild';
 import koffi from 'koffi';
+import { askForDockIcon } from './dockIcon.mjs';
 
 const STAY_UP_MS = 1000 * Number(process.argv.find((arg) => arg.startsWith('--seconds='))?.slice(10) ?? 35);
 const ANSWER_TIMEOUT_MS = 30_000;
@@ -35,10 +36,14 @@ const LINEAR_KEY = 'linear:credential';
 const CHAT_CASSETTE = path.join(import.meta.dirname, '..', 'e2e', 'cassettes', 'chat-switching');
 const LIVE_CHATS = 3;
 const APP_UP_MS = 10_000;
-/** Numbered lines a terminal prints, a quarter second apart, across the app replacing its ouid. */
-const TICKS = 120;
+/** An Intel runner has taken over a minute to open an app it has not run before. */
+const WINDOW_TIMEOUT_MS = 180_000;
+/** Numbered lines a terminal prints, a quarter second apart, across the app replacing its ouid, until this exists. */
+const STOP_TICKS = 'stop-ticks';
+const MAX_TICKS = 1200;
 const keychain = !process.argv.includes('--skip-keychain');
 const updateZip = process.argv.find((arg) => arg.startsWith('--update='))?.slice(9);
+if (updateZip) askForDockIcon();
 
 // A socket path has to fit in sun_path, so the user-data directory stays short.
 const root = fs.realpathSync(fs.mkdtempSync('/tmp/ouid-smoke-'));
@@ -180,6 +185,15 @@ function fatals() {
     .readFileSync(log, 'utf8')
     .split('\n')
     .filter((line) => /FATAL|Check failed|Goodbye/.test(line));
+}
+
+function isRunning(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function leftovers() {
@@ -356,10 +370,11 @@ function checkUpdateLaunch() {
 }
 
 /** Every line the terminal printed while no ouid was there to read it, once each and in order. */
-async function checkNothingLost(client, ptyId, printing, swap) {
-  if (swap.from < printing.from || swap.to > printing.to)
+async function checkNothingLost(client, ptyId, printingFrom, swap) {
+  if (swap.from < printingFrom)
     fail('the swap was not while the terminal was printing, so it shows nothing about lost output');
   say('find every line the terminal printed across the swap');
+  fs.writeFileSync(path.join(root, STOP_TICKS), '');
   const output = await until(
     'the terminal to finish printing',
     async () => {
@@ -369,8 +384,9 @@ async function checkNothingLost(client, ptyId, printing, swap) {
     ANSWER_TIMEOUT_MS,
   );
   const ticks = [...output.matchAll(/^tick-(\d+)\r?$/gm)].map((match) => Number(match[1]));
-  const expected = Array.from({ length: TICKS }, (_, i) => i + 1);
-  if (ticks.join() !== expected.join()) fail(`the terminal's lines came back as ${ticks.join(' ')}`);
+  const expected = Array.from({ length: ticks.length }, (_, i) => i + 1);
+  if (!ticks.length || ticks.length === MAX_TICKS || ticks.join() !== expected.join())
+    fail(`the terminal's lines came back as ${ticks.join(' ')}`);
 }
 
 /**
@@ -405,7 +421,7 @@ async function runUpdatedApp(installed, chats, pin) {
   const exited = new Promise((resolve) => app.once('exit', (code, signal) => resolve({ code, signal })));
   const early = await Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve(null), APP_UP_MS))]);
   if (early) fail(`it exited at launch (${early.code ?? early.signal}):\n${output.slice(-2000)}`);
-  if (!fs.existsSync(path.join(userData, 'e2e-api.json'))) fail('its window never came up');
+  await until('its window', async () => fs.existsSync(path.join(userData, 'e2e-api.json')), WINDOW_TIMEOUT_MS);
   // The app starts ouid again as its own job, which resumes the chats.
   const client = await until('an answer on its socket', () => connect(), ANSWER_TIMEOUT_MS);
   await checkChatsResumed(client, chats);
@@ -565,6 +581,8 @@ async function main() {
   if (keychain && !(await client.invoke('linear:adopt-key', [LINEAR_KEY, 'ouid-smoke-secret'])).adopted)
     fail('ouid could not keep a key in the Keychain without asking');
 
+  const update = updateZip && (await fetchUpdate());
+
   say(`stay up for ${STAY_UP_MS / 1000}s`);
   await until('the time to pass', async () => Date.now() - startedAt >= STAY_UP_MS, STAY_UP_MS + 5000);
   const status = await client.invoke('ouid:status', []);
@@ -576,7 +594,6 @@ async function main() {
 
   let last = client;
   if (updateZip) {
-    const update = await fetchUpdate();
     const pin = bookmarkOf(app);
     shipIt(app, update);
     say('stop ouid once its chats finish, as the app does for a newer one');
@@ -595,6 +612,8 @@ async function main() {
         ])),
       ANSWER_TIMEOUT_MS,
     );
+    // launchd does nothing for a job whose process is still ending. The app starts ouid again until it answers.
+    await until('its process to end', async () => !isRunning(last.hello.pid), ANSWER_TIMEOUT_MS);
     last.close();
     last = await answering(await installAndStart(code, app));
     say('read the Linear key back after the update');
@@ -603,21 +622,21 @@ async function main() {
     say('take back the terminal the old ouid left running');
     const back = await last.invoke('pty:reconnect', [spawned.ptyId]);
     if (!back?.success) fail(`pty:reconnect: ${JSON.stringify(back)}`);
-    const printing = { from: Date.now(), to: Date.now() + TICKS * 250 };
     last.send('pty:write', [spawned.ptyId, 'echo after-update-$((6*7))\r']);
     await until('the terminal to print after the update', printed(last, spawned.ptyId, 'after-update-42'), 15_000);
     const found = fatals();
     if (found.length) fail(`${found.length} FATAL lines:\n${found.slice(0, 5).join('\n')}`);
     await checkChatsResumed(last, chats);
     // What a swap has to keep is what a user would lose: a terminal's output while no ouid reads it.
+    const printingFrom = Date.now();
     last.send('pty:write', [
       spawned.ptyId,
-      `for i in $(seq 1 ${TICKS}); do echo tick-$i; sleep 0.25; done; echo ticks-$((6*7))\r`,
+      `i=0; while [ ! -e ${path.join(root, STOP_TICKS)} ] && [ $i -lt ${MAX_TICKS} ]; do i=$((i+1)); echo tick-$i; sleep 0.25; done; echo ticks-$((6*7))\r`,
     ]);
     const swap = await runUpdatedApp(app, chats, pin);
     last.close();
     last = await until('an answer on its socket', () => connect(), ANSWER_TIMEOUT_MS);
-    await checkNothingLost(last, spawned.ptyId, printing, swap);
+    await checkNothingLost(last, spawned.ptyId, printingFrom, swap);
   }
 
   say('forget the Linear key');

@@ -9,6 +9,7 @@ import { _resetCacheForTesting, addProject, deleteTaskByNumber } from '../../../
 import { getUserDataPath } from '../../../paths';
 import type { HostedSession } from '../../../chat/hostedSession';
 import type { AssistantMessageNode } from '../../../agents/model';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 const originalPath = process.env.PATH;
 const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-kept-images-')));
@@ -18,7 +19,7 @@ beforeAll(async () => {
   await addProject(cwd);
   const bin = path.join(cwd, 'bin');
   fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "2.1.0 (Claude Code)"\n', { mode: 0o755 });
+  writeFakeExecutable(path.join(bin, 'claude'), '#!/bin/sh\necho "2.1.0 (Claude Code)"\n');
   process.env.PATH = `${bin}:${originalPath}`;
   chatHost._setOptionsForTesting({
     spawnProcess: (_file, _args, dir, env) => spawnAgentProcess('/bin/sleep', ['60'], dir, env),

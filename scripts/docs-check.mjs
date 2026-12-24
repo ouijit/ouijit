@@ -17,13 +17,13 @@
  *      reference, so a new command cannot ship undocumented; an agent will
  *      not use a command it was never told about.
  *
- * Usage: node scripts/docs-check.mjs   (requires dist-cli to be built)
+ * Usage: node scripts/docs-check.mjs
  */
 
-import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { transformSync } from 'esbuild';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -34,6 +34,82 @@ const docsPages = fs
   .filter((f) => f.endsWith('.astro'))
   .sort()
   .map((f) => ({ name: `${DOCS_DIR}/${f}`, text: fs.readFileSync(path.join(REPO_ROOT, DOCS_DIR, f), 'utf8') }));
+
+const CACHE = path.join(REPO_ROOT, 'node_modules', '.cache', 'docs-check');
+
+/** Changes with the text of any of `inputs`, and with a file beside one that its import could name instead. */
+function fingerprint(inputs) {
+  const hash = createHash('sha256').update(process.version);
+  for (const file of ['package.json', 'package-lock.json', 'tsconfig.json', 'scripts/docs-check.mjs', ...inputs]) {
+    const full = path.join(REPO_ROOT, file);
+    hash.update(`\0${file}\0`).update(fs.existsSync(full) ? fs.readFileSync(full) : '');
+  }
+  for (const folder of new Set(inputs.map((file) => path.dirname(file)))) {
+    const full = path.join(REPO_ROOT, folder);
+    hash.update(`\0${folder}\0`).update(fs.existsSync(full) ? fs.readdirSync(full).join('\0') : '');
+  }
+  return hash.digest('hex');
+}
+
+/** The CLI's commands, reused while the files they are bundled from have not changed. */
+async function cliCommands() {
+  const file = path.join(CACHE, 'commands.json');
+  try {
+    const { inputs, key, commands } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (key === fingerprint(inputs)) return commands;
+  } catch {
+    // Nothing kept, or not in this form.
+  }
+  const started = Date.now();
+  const { inputs, commands } = await loadCli();
+  // One written since may not be what was bundled.
+  const settled = inputs.every((input) => fs.statSync(path.join(REPO_ROOT, input)).mtimeMs < started);
+  if (commands && settled) {
+    fs.mkdirSync(CACHE, { recursive: true });
+    fs.writeFileSync(`${file}.${process.pid}`, JSON.stringify({ inputs, key: fingerprint(inputs), commands }));
+    fs.renameSync(`${file}.${process.pid}`, file);
+  }
+  return commands;
+}
+
+/** Each command's names, as its help lists them, and the commands under it. */
+const treeOf = (command) =>
+  command
+    .createHelp()
+    .visibleCommands(command)
+    .filter((c) => c.name() !== 'help')
+    .map((c) => ({ names: [c.name(), ...c.aliases()], commands: treeOf(c) }));
+
+/**
+ * The CLI parses its arguments as it loads, so it is loaded with that step
+ * replaced by handing its commands over.
+ */
+async function loadCli() {
+  const [{ Command }, { build }] = await Promise.all([import('commander'), import('esbuild')]);
+  const outfile = path.join(CACHE, `cli-${process.pid}.mjs`);
+  let commands = null;
+  Command.prototype.parseAsync = async function () {
+    commands = treeOf(this);
+    return this;
+  };
+  try {
+    const { metafile } = await build({
+      entryPoints: [path.join(REPO_ROOT, 'src', 'cli', 'index.ts')],
+      absWorkingDir: REPO_ROOT,
+      outfile,
+      bundle: true,
+      metafile: true,
+      platform: 'node',
+      format: 'esm',
+      external: ['commander'],
+      logLevel: 'warning',
+    });
+    await import(pathToFileURL(outfile).href);
+    return { inputs: Object.keys(metafile.inputs).filter((file) => !file.startsWith('node_modules/')), commands };
+  } finally {
+    fs.rmSync(outfile, { force: true });
+  }
+}
 
 const failures = [];
 const fail = (msg) => failures.push(msg);
@@ -106,9 +182,10 @@ for (const [ref, source] of imageRefs) {
 // takes a scene name and renders both variants.
 const SITE_SRC = path.join(REPO_ROOT, 'website', 'src');
 const siteFiles = fs
-  .readdirSync(SITE_SRC, { recursive: true })
-  .filter((f) => /\.(astro|tsx?)$/.test(f))
-  .map((f) => ({ name: `website/src/${f}`, text: fs.readFileSync(path.join(SITE_SRC, f), 'utf8') }));
+  .readdirSync(SITE_SRC, { recursive: true, withFileTypes: true })
+  .filter((entry) => /\.(astro|tsx?)$/.test(entry.name))
+  .map((entry) => path.join(entry.parentPath, entry.name))
+  .map((file) => ({ name: path.relative(REPO_ROOT, file), text: fs.readFileSync(file, 'utf8') }));
 for (const { name, text } of siteFiles) {
   for (const m of text.matchAll(/<(?:Screenshot\s+name|AlternativePage[\s\S]*?\bshot)="([^"]+)"/g))
     requireVariants(m[1], name);
@@ -154,9 +231,9 @@ for (const wrapper of wrappers) {
 
 // 4. Every `ouijit` command in README and docs-page code fences exists in the
 //    CLI, and (5) every CLI command appears in the docs pages.
-const cliPath = path.join(REPO_ROOT, 'dist-cli', 'ouijit.js');
-if (!fs.existsSync(cliPath)) {
-  fail('dist-cli/ouijit.js not built — run `npm run build:cli` first.');
+const cli = await cliCommands();
+if (!cli) {
+  fail('src/cli/index.ts no longer parses its command line with parseAsync — this check is not running.');
 } else {
   const decodeEntities = (s) => s.replaceAll('&amp;', '&').replaceAll('&lt;', '<').replaceAll('&gt;', '>');
   const fencesOf = (astro) =>
@@ -164,22 +241,11 @@ if (!fs.existsSync(cliPath)) {
       decodeEntities(m[1].replace(/^\{`/, '').replace(/`\}$/, '')),
     );
 
-  const helpCache = new Map();
-  // Commander prints subcommands as "  name|alias <args>  description"; each
-  // entry here is the alias set for one command.
+  // Each entry is one command's names, as its help lists them.
   const commandsOf = (groupPath) => {
-    const key = groupPath.join(' ');
-    if (!helpCache.has(key)) {
-      let help = '';
-      try {
-        help = execFileSync('node', [cliPath, ...groupPath, '--help'], { encoding: 'utf8' });
-      } catch {}
-      const aliasSets = [...(help.match(/Commands:\n([\s\S]*?)(?:\n\n|$)/)?.[1] ?? '').matchAll(/^ {2}(\S+)/gm)]
-        .map((m) => m[1].split('|'))
-        .filter((names) => !names.includes('help'));
-      helpCache.set(key, aliasSets);
-    }
-    return helpCache.get(key);
+    let commands = cli;
+    for (const name of groupPath) commands = commands.find(({ names }) => names.includes(name))?.commands ?? [];
+    return commands.map(({ names }) => names);
   };
   const isCommand = (groupPath, name) => commandsOf(groupPath).some((names) => names.includes(name));
 

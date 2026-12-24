@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { localLabel } from '../../../ouid/launch';
 import { output, shutDown, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 const root = tmpDir('ouijit-going-back-');
 let ouid: OuidProcess | undefined;
@@ -72,7 +73,7 @@ describe('going back to a release from before ouid', () => {
     fs.mkdirSync(desktop, { recursive: true });
     for (const dir of [project, desktop]) execFileSync('git', ['init', '-q'], { cwd: dir });
     const launcher = path.join(root, 'launcher.sh');
-    fs.writeFileSync(launcher, '#!/bin/sh\n[ "$1" = -- ] && shift\nexec "$@"\n', { mode: 0o755 });
+    writeFakeExecutable(launcher, '#!/bin/sh\n[ "$1" = -- ] && shift\nexec "$@"\n');
     ouid = await startOuid(userData);
     for (const dir of [project, desktop])
       expect(await ouid.connection.invoke('add-project', [dir])).toMatchObject({ success: true });
@@ -145,16 +146,16 @@ describe('going back to a release from before ouid', () => {
     fs.mkdirSync(path.dirname(plist), { recursive: true });
     fs.writeFileSync(plist, '');
 
-    ouid = await startOuid(userData, { OUIJIT_RETIRE_IDLE_MS: '300' }, [`--app-resources=${installed}`]);
+    ouid = await startOuid(userData, { OUIJIT_RETIRE_IDLE_MS: '100' }, [`--app-resources=${installed}`]);
     const shell = await shellPid(ouid.connection, project);
 
     // An app that moved says where it runs from now; one connected is never left.
     await ouid.connection.invoke('ouid:owner', [moved]);
     fs.rmSync(path.join(installed, 'ouid'), { recursive: true });
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await new Promise((resolve) => setTimeout(resolve, 500));
     expect(ouid.child.exitCode).toBeNull();
     fs.rmSync(path.join(moved, 'ouid'), { recursive: true });
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await new Promise((resolve) => setTimeout(resolve, 500));
     expect(ouid.child.exitCode).toBeNull();
     expect(alive(shell)).toBe(true);
 
@@ -168,11 +169,11 @@ describe('going back to a release from before ouid', () => {
 
   test('a server started by an app macOS runs from a copy that goes when it quits stays', async () => {
     const translocated = path.join(root, 'AppTranslocation', 'A1B2', 'd', 'Ouijit.app', 'Contents', 'Resources');
-    ouid = await startOuid(path.join(root, 'translocated'), { OUIJIT_RETIRE_IDLE_MS: '300' }, [
+    ouid = await startOuid(path.join(root, 'translocated'), { OUIJIT_RETIRE_IDLE_MS: '100' }, [
       `--app-resources=${translocated}`,
     ]);
     ouid.connection.close();
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await new Promise((resolve) => setTimeout(resolve, 500));
     expect(ouid.child.exitCode).toBeNull();
     await ouid.stop();
   });

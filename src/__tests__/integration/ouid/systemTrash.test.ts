@@ -2,6 +2,7 @@ import { execFileSync, execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterAll, expect, test } from 'vitest';
+import { writeFakeExecutable } from '../../fakeExecutable';
 import { shutDown, startOuid, tmpDir, type OuidProcess } from './ouidProcess';
 
 const root = tmpDir('ouijit-system-trash-');
@@ -14,10 +15,9 @@ let ouid: OuidProcess | undefined;
 // The user's shell puts a `trash` of its own first on PATH, as Homebrew's or trash-cli would.
 fs.mkdirSync(bin, { recursive: true });
 fs.mkdirSync(fakeTrash);
-fs.writeFileSync(
+writeFakeExecutable(
   path.join(bin, 'trash'),
-  `#!/bin/sh\nfor p in "$@"; do d=$(mktemp -d '${fakeTrash}/XXXXXX') && mv "$p" "$d/" || exit 1; done\n`,
-  { mode: 0o755 },
+  '#!/bin/sh\nfor p in "$@"; do d=$(mktemp -d "${0%/*}/../../Trash/XXXXXX") && mv "$p" "$d/" || exit 1; done\n',
 );
 for (const rc of ['.zprofile', '.bash_profile', '.profile'])
   fs.writeFileSync(path.join(home, rc), `export PATH="${bin}:$PATH"\n`);

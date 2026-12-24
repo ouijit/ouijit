@@ -7,6 +7,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const SHIFT_ENTER = ['\x1b[13;2u', '\x1b\r'];
+/** A turn goes on until this is in the agent's folder, so a test can see it while it does. */
+const FINISH_TURN = '.finish-turn';
 const hooks = { UserPromptSubmit: [], Stop: [] };
 const prompt = [];
 
@@ -40,7 +42,8 @@ async function turn(lines) {
   busy = true;
   await report('UserPromptSubmit');
   fs.appendFileSync(path.join(process.cwd(), 'stub-agent.md'), `${lines.join('\n')}\n`);
-  await new Promise((r) => setTimeout(r, 1_500));
+  while (!fs.existsSync(FINISH_TURN)) await new Promise((r) => setTimeout(r, 20));
+  fs.rmSync(FINISH_TURN);
   write(`\nheard ${lines.length} line(s): ${lines.join(' | ')}\n> `);
   await report('Stop');
   busy = false;

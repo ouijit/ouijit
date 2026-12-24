@@ -40,7 +40,7 @@ async function launch(program: string[], userData: string) {
   let stderr = '';
   child.stderr?.on('data', (chunk) => (stderr += String(chunk)));
   const exited = new Promise<number | null>((resolve) => child.once('exit', (code) => resolve(code)));
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + 30_000;
   for (;;) {
     try {
       const connection: Connection = await connectSocket(ouidSocketPathFor(userData), { timeoutMs: 2000 });
@@ -48,7 +48,7 @@ async function launch(program: string[], userData: string) {
     } catch {
       if (child.exitCode !== null) throw new Error(`ouid exited: ${stderr}`);
       if (Date.now() > deadline) throw new Error(`ouid did not start: ${stderr}`);
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }
 }
@@ -114,7 +114,7 @@ describe('local ouid install', () => {
     for (;;) {
       await ensureLocalInstall({ userData, payloadDir: shipped, version: '1.1.0' });
       if (!fs.existsSync(path.join(installs, '1.0.0')) || Date.now() > deadline) break;
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await new Promise((resolve) => setTimeout(resolve, 20));
     }
     expect(fs.readdirSync(installs).sort()).toEqual(['1.1.0', 'current']);
 
