@@ -20,6 +20,9 @@ import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { chromium } from '@playwright/test';
 import koffi from 'koffi';
+import { askForDockIcon } from './dockIcon.mjs';
+
+askForDockIcon();
 
 const PORT = 9334;
 const STABLE_TAG = 'v1.12.0';

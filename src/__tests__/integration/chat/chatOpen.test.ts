@@ -27,6 +27,7 @@ import { NO_CAPABILITIES, type ChatNode } from '../../../chat/model';
 import type { ActiveSession } from '../../../ptyManager';
 import type { CliTerminalOp, CliTerminalResponse } from '../../../types';
 import { loadCassette, loadCassettes, replayingSpawn } from './cassette';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 const { sessions, dataDir } = vi.hoisted(() => ({
   sessions: [] as ActiveSession[],
@@ -151,7 +152,7 @@ beforeAll(async () => {
   fs.mkdirSync(path.dirname(getCliReferencePath()), { recursive: true });
   fs.writeFileSync(getCliReferencePath(), CLI_REFERENCE);
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho "${loadCassette(CASSETTE).version}"\n`, { mode: 0o755 });
+  writeFakeExecutable(path.join(bin, 'claude'), `#!/bin/sh\necho "${loadCassette(CASSETTE).version}"\n`);
   process.env.PATH = `${bin}:${originalPath}`;
   process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
   chatHost._setOptionsForTesting({ spawnProcess: replayingSpawn(loadCassettes(CASSETTE)) });
@@ -168,7 +169,7 @@ beforeAll(async () => {
   await startHookServer();
   chat = (await startHomeChat()).info.id;
   for (let i = 0; i < 300 && chatHost.snapshot(chat)?.info.status !== 'idle'; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
   vi.stubEnv('OUIJIT_API_URL', `http://127.0.0.1:${getApiPort()}`);
   vi.stubEnv('OUIJIT_SESSION_ID', chat);

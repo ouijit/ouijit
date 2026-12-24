@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { trashItem } from '../platform';
 import { trashed } from './agentGuard';
+import { writeFakeExecutable } from './fakeExecutable';
 
 const folder = (name: string) => {
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-platform-')), name);
@@ -23,7 +24,7 @@ test('a folder goes to the Trash through the trash on PATH, and stays where it w
   expect(fs.readFileSync(path.join(trashed('moved-away')[0], 'kept.txt'), 'utf8')).toBe('kept\n');
 
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-failing-trash-'));
-  fs.writeFileSync(path.join(bin, 'trash'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  writeFakeExecutable(path.join(bin, 'trash'), '#!/bin/sh\nexit 1\n');
   vi.stubEnv('PATH', `${bin}${path.delimiter}${process.env.PATH}`);
   const stays = folder('stays');
   await expect(trashItem(stays)).rejects.toThrow();

@@ -1,0 +1,2 @@
+#!/bin/sh
+exec "$OUIJIT_E2E_NODE" -r "$(dirname "$0")/recordScript.cjs" "$@"

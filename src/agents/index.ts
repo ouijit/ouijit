@@ -11,4 +11,13 @@ export type {
   DriverSink,
   UserInput,
 } from './driver';
-export { exited, onLines, spawnAgentProcess, terminate, type AgentProcess, type AgentSpawn } from './process';
+export {
+  deferredProcess,
+  exited,
+  lastWords,
+  onLines,
+  spawnAgentProcess,
+  terminate,
+  type AgentProcess,
+  type AgentSpawn,
+} from './process';

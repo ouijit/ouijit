@@ -128,4 +128,5 @@ export interface CaptureShotRequest {
 }
 
 export type CaptureShot =
-  { ok: true; bytes: number; mode: 'native' | 'content'; active?: boolean } | { ok: false; error: string };
+  | { ok: true; bytes: number; mode: 'native' | 'content'; active?: boolean }
+  | { ok: false; error: string };

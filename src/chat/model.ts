@@ -133,7 +133,10 @@ export interface AskNode {
 }
 
 export type ChatNode =
-  Exclude<AgentChatNode, AgentUserMessageNode | AgentRequestNode> | UserMessageNode | RequestNode | AskNode;
+  | Exclude<AgentChatNode, AgentUserMessageNode | AgentRequestNode>
+  | UserMessageNode
+  | RequestNode
+  | AskNode;
 
 /** A card's own chat, or one of Chat's conversations, which the API grants Chat's reach. */
 export type ChatRole = 'card' | 'home' | 'automation';

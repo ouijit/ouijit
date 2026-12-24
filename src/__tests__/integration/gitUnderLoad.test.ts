@@ -12,6 +12,7 @@ import { getGitFileStatus } from '../../git';
 import { getTaskWithWorkspace } from '../../taskLifecycle';
 import { getWorktreeBaseDir } from '../../worktree';
 import { createTask, _resetCacheForTesting } from '../../db';
+import { writeFakeExecutable } from '../fakeExecutable';
 
 let tmpDir: string;
 let repoDir: string;
@@ -46,10 +47,9 @@ beforeAll(() => {
   const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-counting-git-'));
   gitLog = path.join(bin, 'runs.log');
-  fs.writeFileSync(
+  writeFakeExecutable(
     path.join(bin, 'git'),
-    `#!/bin/sh\necho start >> '${gitLog}'\n'${realGit}' "$@"\ncode=$?\necho end >> '${gitLog}'\nexit $code\n`,
-    { mode: 0o755 },
+    `#!/bin/sh\necho start >> "\${0%/*}/runs.log"\n'${realGit}' "$@"\ncode=$?\necho end >> "\${0%/*}/runs.log"\nexit $code\n`,
   );
   process.env.PATH = `${bin}:${realPath}`;
 });

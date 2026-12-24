@@ -18,6 +18,9 @@ import { execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { askForDockIcon } from './dockIcon.mjs';
+
+askForDockIcon();
 
 const PORT = 9333;
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -33,7 +36,7 @@ function packagedBinary() {
 
 async function launch(binary, userData) {
   const app = spawn(binary, [`--remote-debugging-port=${PORT}`], {
-    env: { ...process.env, OUIJIT_TEST_USER_DATA: userData },
+    env: { ...process.env, OUIJIT_TEST_USER_DATA: userData, OUIJIT_TEST_HIDDEN: '1' },
     stdio: 'ignore',
   });
   let browser;

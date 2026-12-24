@@ -9,7 +9,8 @@ import { useChatStore } from '../../stores/chatStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
 import { usePanelStore } from '../../stores/panelStore';
 import { installNavigationHistory } from '../../stores/navigationHistory';
-import { DEFAULT_EXPERIMENTAL_FLAGS, useExperimentalStore } from '../../stores/experimentalStore';
+import { DEFAULT_EXPERIMENTAL_FLAGS } from '../../experimentalFlags';
+import { useExperimentalStore } from '../../stores/experimentalStore';
 import { NO_CAPABILITIES, type ChatNode, type ChatSessionInfo, type ChatSnapshot } from '../../chat/model';
 
 // xterm cannot construct under jsdom. Chat's panel host is one of these, so the

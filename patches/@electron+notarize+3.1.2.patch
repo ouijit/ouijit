@@ -1,0 +1,13 @@
+diff --git a/node_modules/@electron/notarize/lib/notarytool.js b/node_modules/@electron/notarize/lib/notarytool.js
+index ca26d2c..525d68d 100644
+--- a/node_modules/@electron/notarize/lib/notarytool.js
++++ b/node_modules/@electron/notarize/lib/notarytool.js
+@@ -75,7 +75,7 @@ export async function notarizeAndWaitForNotaryTool(opts) {
+         else {
+             filePath = path.resolve(dir, `${path.parse(opts.appPath).name}.zip`);
+             d('zipping application to:', filePath);
+-            const zipResult = await spawn('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', path.basename(opts.appPath), filePath], {
++            const zipResult = await spawn('ditto', ['-c', '-k', '--zlibCompressionLevel', '1', '--sequesterRsrc', '--keepParent', path.basename(opts.appPath), filePath], {
+                 cwd: path.dirname(opts.appPath),
+             });
+             if (zipResult.code !== 0) {

@@ -15,6 +15,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { openFileInEditor } from '../../editorLauncher';
+import { writeFakeExecutable } from '../fakeExecutable';
 import { saveHook, _resetCacheForTesting } from '../../db';
 
 let tmpDir: string;
@@ -23,8 +24,7 @@ let markerFile: string;
 
 function fakeEditor(name: string): string {
   const script = path.join(tmpDir, name);
-  fs.writeFileSync(script, `#!/bin/sh\necho "${name} $*" >> '${markerFile}'\n`);
-  fs.chmodSync(script, 0o755);
+  writeFakeExecutable(script, '#!/bin/sh\necho "${0##*/} $*" >> "${0%/*}/opened.txt"\n');
   return script;
 }
 

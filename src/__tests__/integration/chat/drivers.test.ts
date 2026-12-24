@@ -4,7 +4,7 @@
  * installed and signed in; replay needs neither.
  */
 
-import { describe, test, expect, beforeAll, afterAll } from 'vitest';
+import { describe, test, expect, vi, beforeAll, afterAll } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -29,6 +29,7 @@ import {
   cassettePath,
   type Cassette,
 } from './cassette';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 const FOLLOW_UP = 'What is the name of the file you just created? Reply with only the file name.';
 const PROMPT =
@@ -47,7 +48,7 @@ beforeAll(() => {
   for (const agent of ['claude', 'codex', 'pi', 'opencode'] as const) {
     if (!fs.existsSync(cassettePath(agent))) continue;
     const { version } = loadCassette(agent);
-    fs.writeFileSync(path.join(fakeBin, agent), `#!/bin/sh\necho "${version ?? '99.0.0'}"\n`, { mode: 0o755 });
+    writeFakeExecutable(path.join(fakeBin, agent), `#!/bin/sh\necho "${version ?? '99.0.0'}"\n`);
   }
   process.env.PATH = `${fakeBin}:${originalPath}`;
   // Claude's history import reads its session files in-process rather than
@@ -81,7 +82,7 @@ async function until(
         `timed out; status ${snapshot.info.status} ${snapshot.info.statusDetail ?? ''}\n${JSON.stringify(snapshot.nodes.map((n) => ('text' in n ? `${n.kind}: ${n.text.slice(0, 80)}` : n.kind)))}`,
       );
     }
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
 
@@ -718,7 +719,8 @@ describe("a project's chats", () => {
       await host.stop('pty-task-chat');
       const listed = (taskId: number | null) =>
         expect.objectContaining({ taskId, agent: 'claude', firstMessage: PROMPT });
-      expect(host.cardChats(cwd)).toEqual(expect.arrayContaining([listed(7), listed(null)]));
+      // A running chat's transcript is saved a moment after it changes.
+      await vi.waitFor(() => expect(host.cardChats(cwd)).toEqual(expect.arrayContaining([listed(7), listed(null)])));
 
       // Only a project's own chat goes to the trash alone: a task's goes with its task.
       await expect(host.trashProjectChat('pty-task-chat')).rejects.toThrow();
@@ -1181,7 +1183,7 @@ describe('claude given a looser mode mid-turn', () => {
       const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-bin-'));
       if (!recording) {
         const { version } = loadCassette(name);
-        fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho "${version}"\n`, { mode: 0o755 });
+        writeFakeExecutable(path.join(bin, 'claude'), `#!/bin/sh\necho "${version}"\n`);
         process.env.PATH = `${bin}:${process.env.PATH}`;
       }
       const host = new ChatHost({

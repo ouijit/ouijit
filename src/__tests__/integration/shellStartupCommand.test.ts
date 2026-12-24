@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnHolder } from '../../ouid/holderLink';
 import { installShellIntegration, resolveShellIntegration } from '../../shellIntegration';
+import { writeFakeExecutable } from '../fakeExecutable';
 
 function findOnPath(name: string): string | null {
   try {
@@ -34,7 +35,7 @@ beforeAll(() => {
 
   wrapperDir = path.join(root, 'wrappers');
   fs.mkdirSync(wrapperDir);
-  fs.writeFileSync(path.join(wrapperDir, 'ls'), '#!/bin/sh\necho WRAPPED\n', { mode: 0o755 });
+  writeFakeExecutable(path.join(wrapperDir, 'ls'), '#!/bin/sh\necho WRAPPED\n');
 
   // Each rc pushes the system dirs ahead of the wrapper dir, as a user's own
   // PATH edits would, and replaces the prompt hooks it was handed.
@@ -101,7 +102,7 @@ async function spawnShell(shell: string, command: string, userHome = home) {
         mark += match.index + match[0].length;
         return match;
       }
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await new Promise((resolve) => setTimeout(resolve, 5));
     }
     throw new Error(`timed out waiting for ${pattern} in:\n${JSON.stringify(output.slice(mark))}`);
   };

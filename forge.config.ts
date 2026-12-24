@@ -78,6 +78,7 @@ const config: ForgeConfig = {
     osxSign: process.env.SKIP_SIGN
       ? undefined
       : {
+          batchCodesignCalls: true,
           optionsForFile: (file: string) =>
             file.endsWith(`/${SERVER_APP}/Contents/MacOS/${SERVER_HOLDER}`)
               ? { entitlements: SERVER_ENTITLEMENTS, additionalArguments: ['--identifier', ouidBundleId] }
@@ -178,7 +179,8 @@ const config: ForgeConfig = {
       }
 
       for (const result of makeResults) {
-        if (result.platform !== 'darwin') continue;
+        // scripts/notarize-and-smoke.mjs does this in a release, beside the smoke tests.
+        if (result.platform !== 'darwin' || process.env.OUIJIT_DMG_NOTARIZED_LATER) continue;
         await notarizeDMGs(result.artifacts);
       }
 

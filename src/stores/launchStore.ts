@@ -12,7 +12,7 @@ export interface LaunchState {
   phase: LaunchPhase;
   /** Whatever the phase, ouid is failing; main says when it stops. */
   failure: OuidFailure | null;
-  times: Partial<LaunchTimes> & { rendererStartAt: number; restoredAt?: number };
+  times: Partial<LaunchTimes> & { rendererStartAt: number; restoringAt?: number; restoredAt?: number };
 }
 
 export const useLaunchStore = create<LaunchState>(() => ({
@@ -24,7 +24,7 @@ export const useLaunchStore = create<LaunchState>(() => ({
 export async function connectToOuid(): Promise<void> {
   window.api.onOuidFailed((failure) => useLaunchStore.setState({ failure }));
   const times = await window.api.whenOuidReady();
-  useLaunchStore.setState((s) => ({ phase: 'restoring', times: { ...s.times, ...times } }));
+  useLaunchStore.setState((s) => ({ phase: 'restoring', times: { ...s.times, ...times, restoringAt: Date.now() } }));
 }
 
 export function launched(): LaunchState['times'] {

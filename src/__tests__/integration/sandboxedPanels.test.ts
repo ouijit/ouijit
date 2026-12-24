@@ -14,6 +14,7 @@ import { _resetCacheForTesting, saveScript, setGlobalSetting } from '../../db';
 import { sandboxCliAccessSettingKey } from '../../sandbox/types';
 import { setCustomSandboxConfig } from '../../sandbox/custom/config';
 import type { CliAskOp, CliPanelOp } from '../../types';
+import { writeFakeExecutable } from '../fakeExecutable';
 import { registerSandboxProviders } from '../../sandbox';
 
 const sent: [string, ...unknown[]][] = [];
@@ -30,7 +31,7 @@ async function until<T>(read: () => T | undefined | null | false, what: string):
     const value = read();
     if (value) return value;
     if (Date.now() - started > 10_000) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
 
@@ -69,7 +70,7 @@ beforeAll(async () => {
   repo = path.join(tmpDir, 'project');
   await fs.mkdir(repo);
   const launcher = path.join(tmpDir, 'launch.sh');
-  await fs.writeFile(launcher, '#!/bin/sh\n[ "$1" = "--" ] && shift\nexec "$@"\n', { mode: 0o755 });
+  writeFakeExecutable(launcher, '#!/bin/sh\n[ "$1" = "--" ] && shift\nexec "$@"\n');
   expect((await setCustomSandboxConfig(repo, { command: launcher })).success).toBe(true);
   await saveScript(repo, { id: '', name: 'Dev', command: 'npm run dev' });
   await saveScript(repo, { id: '', name: 'Deploy', command: 'npm run deploy' });

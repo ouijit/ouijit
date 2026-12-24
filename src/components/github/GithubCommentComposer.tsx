@@ -4,7 +4,8 @@ import { CommentComposer } from '../issues/CommentComposer';
 
 /** `subject` is which thread the comment lands on, and therefore what to reload after. */
 type GithubCommentComposerProps = { projectPath: string; number: number } & (
-  { subject: 'issue' } | { subject: 'pr'; closable?: boolean }
+  | { subject: 'issue' }
+  | { subject: 'pr'; closable?: boolean }
 );
 
 /**

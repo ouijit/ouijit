@@ -334,7 +334,7 @@ describe('automations in the app', () => {
     expect(useAppStore.getState().selection).toEqual({ kind: 'automation', folder: draft.folder, run: null });
   });
 
-  test('a command shows in the sheet, on the page and in its runs: alone, its output’s last line; before an agent, a check that found nothing', async () => {
+  test('a command shows in the sheet, on the page and in its runs: alone, its output’s last line; before an agent, a check that found nothing; and a sheet opened as another closes stays', async () => {
     const disk = automation('disk', { name: 'Disk space', command: 'df -h / | tail -1', instructions: '' });
     const red = automation('red', { name: 'Fix red main', command: 'gh run list --json databaseId' });
     fakeAutomations([disk, red], {
@@ -405,6 +405,10 @@ describe('automations in the app', () => {
         undefined,
       ),
     );
+
+    act(() => openAutomationSheet());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
+    expect(screen.getByText('New automation')).toBeTruthy();
   });
 
   test('a long history shows its newest runs a page more at a time, calls that ran nothing among them, and long text folds until shown', async () => {

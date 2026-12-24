@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll, afterAll } from 'vitest';
+import { describe, test, expect, vi, beforeAll, afterAll } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -11,24 +11,27 @@ import { watchSandboxMarker } from '../../../sandbox/nono/binary';
 import { CLI_REFERENCE } from '../../../hookServer';
 import { getCliReferencePath } from '../../../cliReferencePath';
 import type { ChatSnapshot, UserMessageNode } from '../../../chat/model';
+import { writeFakeExecutable } from '../../fakeExecutable';
 import { loadCassette, loadCassettes, replayingSpawn } from './cassette';
 
 const originalPath = process.env.PATH;
 let bin: string;
+let codexRunning: string;
 
 beforeAll(() => {
   _resetCacheForTesting();
   _resetSandboxRegistryForTesting();
   registerSandboxProviders();
   bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "99.0.0"\n', { mode: 0o755 });
+  writeFakeExecutable(path.join(bin, 'claude'), '#!/bin/sh\necho "99.0.0"\n');
+  codexRunning = path.join(bin, 'codex-running');
   // As Codex answers `login status`, exiting 1 while logged out; otherwise it starts and never answers the driver.
-  fs.writeFileSync(
+  writeFakeExecutable(
     path.join(bin, 'codex'),
     `#!/bin/sh
-case "$1" in --version) echo "codex-cli 0.177.3" ;; login) if [ -f ${bin}/codex-logged-in ]; then echo "Logged in"; else echo "Not logged in"; exit 1; fi ;; *) exec sleep 600 ;; esac
+bin="\${0%/*}"
+case "$1" in --version) echo "codex-cli 0.177.3" ;; login) if [ -f "$bin/codex-logged-in" ]; then echo "Logged in"; else echo "Not logged in"; exit 1; fi ;; *) touch "$bin/codex-running"; exec sleep 600 ;; esac
 `,
-    { mode: 0o755 },
   );
   process.env.PATH = `${bin}:${originalPath}`;
 });
@@ -42,7 +45,7 @@ async function until(host: ChatHost, id: string, done: (snapshot: ChatSnapshot) 
   for (const started = Date.now(); Date.now() - started < 20_000;) {
     const snapshot = host.snapshot(id)!;
     if (done(snapshot)) return snapshot;
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
   throw new Error(`${id} never got there`);
 }
@@ -54,7 +57,7 @@ async function settled(host: ChatHost, id: string): Promise<ChatSnapshot> {
   for (const started = Date.now(); Date.now() - started < 15_000;) {
     const snapshot = host.snapshot(id)!;
     if (snapshot.info.status !== 'starting' && snapshot.info.status !== 'idle') return snapshot;
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
   throw new Error(`${id} never stopped`);
 }
@@ -63,12 +66,12 @@ describe('a chat whose launch fails', () => {
   test('says why: what the launcher printed, why Ouijit could not run it, or that the agent needs a login', async () => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-chat-')));
     const launcher = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-launcher-')), 'launch');
-    fs.writeFileSync(launcher, '#!/bin/sh\necho "launch: rule mcp-proxy is not valid" >&2\nexit 1\n', { mode: 0o755 });
+    writeFakeExecutable(launcher, '#!/bin/sh\necho "launch: rule mcp-proxy is not valid" >&2\nexit 1\n');
     await setCustomSandboxConfig(dir, { command: launcher });
     // What it says is read after it has exited, as can happen with any launcher.
     const late = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-chat-')));
     const lateLauncher = path.join(path.dirname(launcher), 'late');
-    fs.writeFileSync(lateLauncher, '#!/bin/sh\n(sleep 0.2; echo "launch: said late" >&2) &\nexit 1\n', { mode: 0o755 });
+    writeFakeExecutable(lateLauncher, '#!/bin/sh\n(sleep 0.2; echo "launch: said late" >&2) &\nexit 1\n');
     await setCustomSandboxConfig(late, { command: lateLauncher });
     const unset = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-chat-')));
     const host = new ChatHost();
@@ -130,20 +133,25 @@ describe('a chat whose launch fails', () => {
     }
   });
 
-  test('that never finishes starting can still be stopped', async () => {
+  test('that never finishes starting can still be stopped, before its agent is running and after', async () => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-chat-')));
     fs.writeFileSync(path.join(bin, 'codex-logged-in'), '');
     const host = new ChatHost();
-    await host.start({ id: 'silent', agent: 'codex', projectPath: dir, cwd: dir, taskId: null, eager: true });
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(host.snapshot('silent')?.info.status).toBe('starting');
+    const stops = async (id: string) => {
+      expect(host.snapshot(id)?.info.status).toBe('starting');
+      await host.stop(id);
+      expect(host.isLive(id)).toBe(false);
+    };
+    const silent = { agent: 'codex', projectPath: dir, cwd: dir, taskId: null, eager: true } as const;
 
-    const stopped = await Promise.race([
-      host.stop('silent').then(() => true),
-      new Promise<false>((resolve) => setTimeout(() => resolve(false), 5_000)),
-    ]);
-    expect(stopped).toBe(true);
-    expect(host.isLive('silent')).toBe(false);
+    await host.start({ id: 'unspawned', ...silent });
+    expect(fs.existsSync(codexRunning)).toBe(false);
+    await stops('unspawned');
+
+    fs.rmSync(codexRunning, { force: true });
+    await host.start({ id: 'silent', ...silent });
+    await vi.waitFor(() => expect(fs.existsSync(codexRunning)).toBe(true), { timeout: 10_000 });
+    await stops('silent');
   }, 15_000);
 });
 
@@ -154,10 +162,9 @@ describe('a chat that cannot start yet', () => {
     process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
     const loggedIn = path.join(bin, 'logged-in');
     // As Claude Code answers `auth status`: JSON, and exit 1 while logged out.
-    fs.writeFileSync(
+    writeFakeExecutable(
       path.join(bin, 'claude'),
-      `#!/bin/sh\ncase "$1" in auth) if [ -f ${loggedIn} ]; then echo '{"loggedIn":true}'; else echo '{"loggedIn":false}'; exit 1; fi ;; *) echo "${loadCassette('claude').version}" ;; esac\n`,
-      { mode: 0o755 },
+      `#!/bin/sh\ncase "$1" in auth) if [ -f "\${0%/*}/logged-in" ]; then echo '{"loggedIn":true}'; else echo '{"loggedIn":false}'; exit 1; fi ;; *) echo "${loadCassette('claude').version}" ;; esac\n`,
     );
     const prompt =
       'Create a file named hello.txt containing the single word hi, using your file editing tool. Then reply with exactly: done';
@@ -232,10 +239,9 @@ describe('a chat on a machine with no sandbox', () => {
     fs.writeFileSync(getCliReferencePath(), CLI_REFERENCE);
     process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
     const agents = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-agents-'));
-    fs.writeFileSync(
+    writeFakeExecutable(
       path.join(agents, 'claude'),
       `#!/bin/sh\ncase "$1" in auth) echo '{"loggedIn":true}' ;; *) echo "${loadCassette('claude').version}" ;; esac\n`,
-      { mode: 0o755 },
     );
     const before = process.env.PATH;
     process.env.PATH = `${agents}:/usr/bin:/bin`;
@@ -281,7 +287,7 @@ describe('a chat on a machine with no sandbox', () => {
       await expect(host.runUnsandboxed('nobody')).rejects.toThrow();
 
       // Well past the interval it checks for a sandbox on, neither has started.
-      await new Promise((resolve) => setTimeout(resolve, 6000));
+      await new Promise((resolve) => setTimeout(resolve, 1250));
       for (const id of ['chosen', 'other']) {
         expect(host.snapshot(id)!.info).toMatchObject({ status: 'error', sandboxRefused: expect.anything() });
         expect(host.snapshot(id)!.info.unsandboxed).toBeUndefined();

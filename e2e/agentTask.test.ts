@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { test, expect, enterProject } from './fixtures';
 
 interface Session {
@@ -11,7 +13,6 @@ test('a task runs an agent from its start hook, its edit shows in the diff, and 
   cli,
   testRepo,
 }) => {
-  test.setTimeout(90_000);
   const project = { project: testRepo.repoPath };
   await enterProject(appPage, testRepo.repoPath);
   await appPage.evaluate(
@@ -31,6 +32,9 @@ test('a task runs an agent from its start hook, its edit shows in the diff, and 
   );
   await cli(`task start ${task.taskNumber} --run-hook`, project);
 
+  const { worktreePath } = await cli<{ worktreePath: string }>(`task get ${task.taskNumber}`, project);
+  const finishTurn = path.join(worktreePath, '.finish-turn');
+
   let sessionId = '';
   const session = async () => {
     const sessions = await cli<Session[]>('session list');
@@ -43,7 +47,8 @@ test('a task runs an agent from its start hook, its edit shows in the diff, and 
 
   // The hook's prompt makes a turn: thinking while it works, ready once it answers.
   await expect.poll(screen, { timeout: 15_000 }).toContain('STUB_AGENT_READY');
-  await expect.poll(async () => (await session())?.agentStatus, { intervals: [100] }).toBe('thinking');
+  await expect.poll(async () => (await session())?.agentStatus, { timeout: 10_000 }).toBe('thinking');
+  fs.writeFileSync(finishTurn, '');
   await expect.poll(async () => (await session())?.agentStatus, { timeout: 10_000 }).toBe('ready');
   await expect.poll(screen).toContain('heard 1 line(s): write the stub file');
 
@@ -59,7 +64,8 @@ test('a task runs an agent from its start hook, its edit shows in the diff, and 
   await appPage.keyboard.press('Shift+Enter');
   await appPage.keyboard.type('done');
   await appPage.keyboard.press('Enter');
-  await expect.poll(async () => (await session())?.agentStatus, { intervals: [100] }).toBe('thinking');
+  await expect.poll(async () => (await session())?.agentStatus, { timeout: 10_000 }).toBe('thinking');
+  fs.writeFileSync(finishTurn, '');
   await expect.poll(screen, { timeout: 10_000 }).toContain('heard 2 line(s): stub- | done');
   await expect.poll(async () => (await session())?.agentStatus, { timeout: 10_000 }).toBe('ready');
 

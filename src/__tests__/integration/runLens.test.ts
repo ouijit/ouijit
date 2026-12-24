@@ -16,6 +16,7 @@ import { buildLensPrompt } from '../../lens/lensPrompt';
 import type { LensAgent } from '../../lens/lensAgents';
 import { LENS_SCHEMA } from '../../lens/lensSchema';
 import { fileDiff, diffsByPath } from '../lensFixtures';
+import { writeFakeExecutable } from '../fakeExecutable';
 
 /** What `LENS_SCHEMA` demands: every field present, and every optional one null. */
 interface LensReply {
@@ -38,22 +39,21 @@ const extensionCopy = () => path.join(room, 'submit.mjs');
  */
 async function fakeAgent(body: string, exit = 0): Promise<string> {
   const bin = path.join(room, 'fake-agent');
-  await fs.writeFile(
+  writeFakeExecutable(
     bin,
     [
       '#!/bin/sh',
-      `cat > "${stdinFile()}"`,
-      `printf '%s\\n' "$@" > "${argvFile()}"`,
+      'cat > "${0%/*}/stdin"',
+      `printf '%s\\n' "$@" > "\${0%/*}/argv"`,
       // Codex's shape: the answer goes to the file named by `-o`. pi's: the
       // extension is kept for the test to load, and the answer goes where its
       // tool writes.
       'out=""; ext=""',
       'while [ $# -gt 0 ]; do case "$1" in -o) out="$2";; --extension) ext="$2";; esac; shift; done',
-      `if [ -n "$ext" ]; then cp "$ext" "${extensionCopy()}"; out="$OUIJIT_LENS_ANSWER"; fi`,
+      `if [ -n "$ext" ]; then cp "$ext" "\${0%/*}/submit.mjs"; out="$OUIJIT_LENS_ANSWER"; fi`,
       `if [ -n "$out" ]; then printf '%s' '${body}' > "$out"; else printf '%s' '${body}'; fi`,
       `exit ${exit}`,
     ].join('\n'),
-    { mode: 0o755 },
   );
   return bin;
 }

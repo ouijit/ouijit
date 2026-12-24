@@ -33,6 +33,7 @@ import { getCliReferencePath } from '../../../cliReferencePath';
 import { getDriver } from '../../../chat/drivers';
 import { _resetCacheForTesting, deleteGlobalSetting, getChatRepo, setGlobalSetting } from '../../../db';
 import { loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn, cassettePath } from './cassette';
+import { writeFakeExecutable } from '../../fakeExecutable';
 
 const AGENTS = ['claude', 'codex', 'pi', 'opencode'] as const;
 const cassetteName = (agent: ChatAgentId) => `home-chat-${agent}`;
@@ -48,7 +49,7 @@ beforeAll(() => {
   for (const agent of AGENTS) {
     if (!fs.existsSync(cassettePath(cassetteName(agent)))) continue;
     const { version } = loadCassette(cassetteName(agent));
-    fs.writeFileSync(path.join(fakeBin, agent), `#!/bin/sh\necho "${version ?? '99.0.0'}"\n`, { mode: 0o755 });
+    writeFakeExecutable(path.join(fakeBin, agent), `#!/bin/sh\necho "${version ?? '99.0.0'}"\n`);
   }
   process.env.PATH = `${fakeBin}:${originalPath}`;
   process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
@@ -72,7 +73,7 @@ async function until(id: string, done: (snapshot: ChatSnapshot) => boolean): Pro
         )}`,
       );
     }
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
 
@@ -81,7 +82,7 @@ async function awaitStopped(id: string): Promise<void> {
   const started = Date.now();
   while (chatHost.isLive(id)) {
     if (Date.now() - started > timeout) throw new Error(`${id} is still live`);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
 

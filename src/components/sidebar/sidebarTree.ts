@@ -142,7 +142,9 @@ export function formatSince(ms: number): string {
 
 /** One line of a list, or the line a task's several sessions hang from. */
 export type RowEntry =
-  { kind: 'task'; group: TaskGroup } | { kind: 'shell'; ptyId: string } | { kind: 'home'; id: string };
+  | { kind: 'task'; group: TaskGroup }
+  | { kind: 'shell'; ptyId: string }
+  | { kind: 'home'; id: string };
 
 type Placed = Pick<TerminalDisplayState, 'projectPath' | 'surface'>;
 

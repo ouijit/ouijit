@@ -4,7 +4,16 @@ import type { AskState } from './ask';
 const STOPPED_BY_SIGNAL = new Set([129, 130, 137, 143]);
 
 export type AskPhase =
-  'pending' | 'unanswered' | 'declined' | 'opened' | 'running' | 'in-tab' | 'unfinished' | 'ran' | 'failed' | 'stopped';
+  | 'pending'
+  | 'unanswered'
+  | 'declined'
+  | 'opened'
+  | 'running'
+  | 'in-tab'
+  | 'unfinished'
+  | 'ran'
+  | 'failed'
+  | 'stopped';
 
 export interface AskSubject {
   command: string;
