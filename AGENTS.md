@@ -116,6 +116,29 @@ Where a test goes, per `vitest.config.ts`:
 - `npm run smoke:packaged` — a packaged build, launched with a fresh `HOME`
   and driven through its bundled CLI; the release workflow runs it on each
   platform's build.
+- `npm run smoke:ouid` — macOS: ouid alone, installed from the packaged
+  build into a throwaway userData and run headless as the launchd job the app
+  starts, for 35 s. Run it on any build before it is handed over: nothing else
+  runs that build's `Ouijit Server.app`. It keeps a Linear key in the login
+  Keychain and removes it; `--skip-keychain` leaves that out.
+  `npm run smoke:update` (after `npm run make`) goes on to install the zip
+  over a copy of the app through the local update feed and Squirrel's own
+  ShipIt, installs its ouid, and checks the new ouid takes back the old one's
+  terminal; the release workflow runs that on each Mac build.
+- `npm run smoke:upgrade` (after `npm run make`) — macOS: the published v1.12.0,
+  given data in a throwaway home, updated to this build by its own ShipIt, then
+  put back; the data has to survive both ways and the server has to remove
+  itself once the stable app is back.
+- `npm run check:update-install -- <installed> <update.zip>...` — macOS: builds
+  made with `OUIJIT_UPDATE_CHECK=1 npm run make` (their own bundle id), each
+  installed over the last by the running app's own Squirrel and ShipIt, as
+  Restart does; the bundle has to keep its path and the app relaunch from it.
+- `npm run smoke:linux -- <zip|deb> --update=<newer>` — Linux, under
+  `xvfb-run`: the server runs as a systemd user unit, survives the app quitting
+  and an update, and is gone once the app is uninstalled.
+- `npm run update:serve` — serves `out/make`'s zip as an update feed on this
+  computer, and prints the `launchctl setenv` that points an installed build's
+  Check for Updates… at it.
 - `npm run smoke:chat` — the packaged build in `out/` (after `npm run package`),
   driven over Chromium's debugging port since its fuses shut Playwright's
   Electron launcher out. It runs a real Chat turn, so it needs Claude Code

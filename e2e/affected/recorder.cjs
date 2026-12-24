@@ -1,26 +1,6 @@
-/**
- * Loaded into the app before its own code, to record which of it a test runs
- * (see passes.mjs). Everything is recorded from the first line, as code that
- * ran unseen would let an edit to it go untested.
- */
-const { Session } = require('node:inspector');
-const { appendFileSync } = require('node:fs');
+/** Loaded into the app before its own code: records what its main process and its windows run. */
 const { app } = require('electron');
-
-const out = process.env.OUIJIT_E2E_RECORDING;
-const write = (entry) => appendFileSync(out, `${JSON.stringify(entry)}\n`);
-const COVERAGE = { callCount: false, detailed: true };
-
-const main = new Session();
-main.connect();
-main.post('Profiler.enable');
-main.post('Profiler.startPreciseCoverage', COVERAGE);
-write({ launched: process.pid });
-process.on('exit', () => {
-  main.post('Profiler.takePreciseCoverage', (error, taken) => {
-    if (!error) write({ exited: process.pid, scripts: taken.result.filter(({ url }) => url.endsWith('/main.cjs')) });
-  });
-});
+const { COVERAGE, write } = require('./recordScript.cjs');
 
 const windows = new Map();
 app.on('web-contents-created', (_event, contents) => {

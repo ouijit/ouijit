@@ -21,7 +21,18 @@ export function usePlaces(): (item: Waiting) => string[] {
 /** The chat following what `from` does: its task, unless `subject` names another, or itself without one. */
 export function useFollowerOf(): (from: string, subject?: string | null) => string | undefined {
   const following = useHomeChatStore((s) => s.following);
-  const displays = useTerminalStore((s) => s.displayStates);
+  const taskKeys = useTerminalStore(
+    useShallow((s) =>
+      Object.values(s.displayStates).flatMap((d) =>
+        d.taskId != null ? [d.ptyId, taskKey(d.projectPath, d.taskId)] : [],
+      ),
+    ),
+  );
+  const taskOf = useMemo(() => {
+    const byTerminal = new Map<string, string>();
+    for (let i = 0; i < taskKeys.length; i += 2) byTerminal.set(taskKeys[i], taskKeys[i + 1]);
+    return byTerminal;
+  }, [taskKeys]);
   const followers = useMemo(() => {
     const bySubject = new Map<string, string>();
     for (const [chat, refs] of Object.entries(following)) {
@@ -29,16 +40,19 @@ export function useFollowerOf(): (from: string, subject?: string | null) => stri
     }
     return bySubject;
   }, [following]);
-  return (from, subject) => {
-    const display = displays[from];
-    return followers.get(subject ?? (display?.taskId != null ? taskKey(display.projectPath, display.taskId) : from));
-  };
+  return (from, subject) => followers.get(subject ?? taskOf.get(from) ?? from);
 }
 
 /** What shows on a card or chat: what it asked, and what the work it follows asked. */
 export function useWaitingAt(id: string): Waiting[] {
   const places = usePlaces();
   return useWaitingStore(useShallow((s) => s.items.filter((item) => places(item).includes(id))));
+}
+
+/** Every card and chat something waits at. */
+export function useWaitingPlaces(): string[] {
+  const places = usePlaces();
+  return useWaitingStore(useShallow((s) => [...new Set(s.items.flatMap(places))]));
 }
 
 /** What is shown nowhere on screen, so it is a toast until answered or closed. */

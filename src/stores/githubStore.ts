@@ -14,6 +14,7 @@ import type {
 import type { FileDiff } from '../types';
 import { usePanelStore } from './panelStore';
 import { isFrozenForCapture } from '../capture/frozen';
+import { onResync } from '../services/serverResync';
 import { describeError } from '../utils/describeError';
 import { toggleIn, toggleInList } from '../utils/toggleIn';
 import { markSection } from '../github/viewedSections';
@@ -524,3 +525,13 @@ export const useGithubStore = create<GithubStore>()((set, get) => ({
 
   reset: () => set({ ...INITIAL }),
 }));
+
+onResync(async () => {
+  const { projectPath } = useGithubStore.getState();
+  if (!projectPath) return;
+  await useGithubStore.getState().loadAvailability(projectPath);
+  await Promise.all([
+    useGithubStore.getState().loadInbox(projectPath),
+    useGithubStore.getState().loadIssues(projectPath),
+  ]);
+});

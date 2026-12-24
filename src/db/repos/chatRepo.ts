@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { discardKeptImages } from '../../chat/keptImages';
 import type { ChatRole } from '../../chat/model';
 import { taskOfKey } from '../../chat/preferences';
 
@@ -119,6 +120,28 @@ export class ChatRepo {
     this.db.prepare('DELETE FROM chat_subscriptions WHERE chat_id = ?').run(chatId);
   }
 
+  /**
+   * Follows that earlier versions took from a report: of one of Chat's
+   * conversations, or of the chat that already followed the follower.
+   */
+  dropReports(): void {
+    this.db.transaction(() => {
+      this.db
+        .prepare("DELETE FROM chat_subscriptions WHERE subject IN (SELECT id FROM chat_sessions WHERE role = 'home')")
+        .run();
+      this.db
+        .prepare(
+          `DELETE FROM chat_subscriptions WHERE rowid IN (
+             SELECT report.rowid FROM chat_subscriptions report
+             JOIN chat_sessions reporter ON reporter.id = report.chat_id
+             JOIN chat_subscriptions directs ON directs.chat_id = report.subject
+             WHERE directs.rowid < report.rowid
+               AND (directs.subject = reporter.id OR directs.subject = reporter.project_path || '#' || reporter.task_id))`,
+        )
+        .run();
+    })();
+  }
+
   /** A chat is never its own follower: a row saying so, as earlier versions could leave, would wake it after every turn. */
   follower(subject: string): string | null {
     const row = this.db
@@ -187,17 +210,33 @@ export class ChatRepo {
 
   /** A chat gone takes what it followed with it: nothing would ever hear about those again. */
   delete(id: string): void {
-    this.db.prepare('DELETE FROM chat_sessions WHERE id = ?').run(id);
-    this.unfollowAll(id);
+    this.deleteSessions('id = ?', id);
   }
 
   deleteForTask(projectPath: string, taskId: number): void {
-    this.db
-      .prepare(
-        'DELETE FROM chat_subscriptions WHERE chat_id IN (SELECT id FROM chat_sessions WHERE project_path = ? AND task_id = ?)',
-      )
-      .run(projectPath, taskId);
-    this.db.prepare('DELETE FROM chat_sessions WHERE project_path = ? AND task_id = ?').run(projectPath, taskId);
+    this.deleteSessions('project_path = ? AND task_id = ?', projectPath, taskId);
+  }
+
+  /** The image copies the deleted chats kept go with them, unless another chat shows the same image. */
+  private deleteSessions(where: string, ...params: unknown[]): void {
+    const gone = this.db.transaction(() => {
+      const kept = this.db
+        .prepare(
+          `SELECT DISTINCT image.value FROM chat_nodes, json_each(chat_nodes.body, '$.images') AS image
+           WHERE chat_nodes.session_id IN (SELECT id FROM chat_sessions WHERE ${where})`,
+        )
+        .pluck()
+        .all(...params) as string[];
+      this.db
+        .prepare(`DELETE FROM chat_subscriptions WHERE chat_id IN (SELECT id FROM chat_sessions WHERE ${where})`)
+        .run(...params);
+      this.db.prepare(`DELETE FROM chat_sessions WHERE ${where}`).run(...params);
+      const shown = this.db.prepare(
+        `SELECT 1 FROM chat_nodes, json_each(chat_nodes.body, '$.images') AS image WHERE image.value = ? LIMIT 1`,
+      );
+      return kept.filter((name) => !shown.get(name));
+    })();
+    discardKeptImages(gone);
   }
 
   /** Its tasks' chats and its own, those in the trash included. */

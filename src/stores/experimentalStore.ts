@@ -7,6 +7,7 @@ import {
   experimentalStorageKey,
   parseExperimentalFlags,
 } from '../experimentalFlags';
+import { onResync } from '../services/serverResync';
 
 const experimentalLog = log.scope('experimental');
 
@@ -70,6 +71,10 @@ export const useExperimentalStore = create<ExperimentalStore>()((set, get) => ({
     }
   },
 }));
+
+onResync(() =>
+  Promise.all(Object.keys(useExperimentalStore.getState().flagsByProject).map(useExperimentalStore.getState().loadFor)),
+);
 
 export function useProjectFlags(projectPath: string | null) {
   return useExperimentalStore(

@@ -1,4 +1,4 @@
-import { isChatAgentId, type ChatAgentId } from './model';
+import { isChatAgentId, type ChatAgentId, type WakeNote } from './model';
 import { isSandboxProviderId, type SandboxProviderId } from '../sandbox/types';
 import { DEFAULT_HOME_CHAT_INSTRUCTIONS } from './homeChatInstructions';
 
@@ -154,6 +154,8 @@ export const HOME_CHAT_SETTING_KEYS = {
   instructions: 'homeChat:userInstructions',
   wake: 'homeChat:wake',
   current: 'homeChat:current',
+  /** A JSON array of conversation ids, in pin order. */
+  pinned: 'homeChat:pinned',
 } as const;
 
 /** The panels open beside one of Chat's conversations, as the window last left them. */
@@ -163,6 +165,11 @@ export function homeChatPanelsKey(id: string): string {
 
 /** A chat with no task, until its first message names it. */
 export const UNTITLED_CHAT = 'New chat';
+
+/** A chat is named from its first message, so one still untitled has nothing in it yet. */
+export function isUntitledChat(label: string | undefined): boolean {
+  return !label || label === UNTITLED_CHAT;
+}
 
 /** A conversation's title, until renamed: the start of what it was asked first. */
 export function titleFromMessage(text: string): string {
@@ -197,6 +204,7 @@ export interface TaskRef {
 export interface HomeChatState {
   currentId: string;
   chats: HomeChatSummary[];
+  pinnedIds: string[];
   /** What each chat follows, by its id: any chat, not only Chat's conversations. */
   following: Record<string, FollowedRef[]>;
 }
@@ -205,6 +213,19 @@ export interface HomeChatState {
 export type FollowedRef = TaskRef | { chat: string; projectPath: string; label: string };
 
 export const taskKey = (projectPath: string, taskNumber: number) => `${projectPath}#${taskNumber}`;
+
+export const automationKey = (id: string) => `automation:${id}`;
+
+/** A standalone automation pinned to the band, by its folder, which names its machine. */
+export const automationPin = (folder: string) => `automation:${folder}`;
+
+export function automationOfPin(pin: string): string | null {
+  return pin.startsWith('automation:/') || pin.startsWith('automation:ssh://') ? pin.slice('automation:'.length) : null;
+}
+
+export function automationOfKey(key: string): string | null {
+  return key.startsWith('automation:') ? key.slice('automation:'.length) : null;
+}
 
 /** The task a `taskKey` names; null for anything else followed, such as a chat with no task. */
 export function taskOfKey(key: string): TaskRef | null {
@@ -215,6 +236,16 @@ export function taskOfKey(key: string): TaskRef | null {
 
 export const WAKE_EVENTS = ['turnEnded', 'asked', 'taskMoved', 'hookFailed'] as const;
 export type WakeEvent = (typeof WAKE_EVENTS)[number];
+
+/** What a follower is told about `subject`, sent to every machine that might be following it there. */
+export interface FollowerNews {
+  kind: WakeEvent | null;
+  text: string;
+  note: WakeNote;
+  subject: string;
+  /** Counts up within one ouid's run, so news a machine fetches on connecting is not told twice. */
+  seq: number;
+}
 
 export const WAKE_EVENT_LABELS: Record<WakeEvent, string> = {
   turnEnded: 'Wake when a worker finishes a turn',

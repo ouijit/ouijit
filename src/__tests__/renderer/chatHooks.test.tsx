@@ -76,8 +76,8 @@ vi.mock('../../components/terminal/terminalReact', async () => {
     setRunnerChild(id: string, child: unknown) {
       this.runnerChildren.set(id, child);
     }
-    bind(ptyId: string, handlers: { onExit(code: number): void }) {
-      runnerExits.set(ptyId, handlers.onExit);
+    bind(ptyId: string, handlers: { onExit(code: number, killed: boolean): void }) {
+      runnerExits.set(ptyId, (code) => handlers.onExit(code, false));
     }
     setPanelFullWidth() {}
     openTerminal() {}
@@ -156,6 +156,10 @@ function fakeMain(tasks: TaskWithWorkspace[]) {
   vi.mocked(window.api.chat.latestForTask).mockImplementation(async (_p, n) => {
     const info = chats.filter((c) => c.taskId === n).at(-1);
     return info ? snapshot(info) : null;
+  });
+  vi.mocked(window.api.chat.emptyForTask).mockImplementation(async (_p, n) => {
+    const sent = vi.mocked(window.api.chat.prompt).mock.calls.map(([id]) => id);
+    return chats.find((c) => c.taskId === n && !sent.includes(c.id)) ?? null;
   });
   return { live: (n: number) => byNumber.get(n)!, chats };
 }
@@ -385,6 +389,63 @@ test('a chat task runs its start hook on a new chat with the app’s task agent,
   expect(main.chats).toHaveLength(3);
   expect(main.chats[2].sandbox).toEqual({ provider: 'nono', settings: PROJECT });
   expect(lastSent()).toEqual([main.chats[2].id, { text: 'Begin Task 7', attachments: [], typed: false }]);
+});
+
+test('a chat task gets no second chat by starting: a CLI start with nothing to send opens none, and a start where an empty chat waits sends its hook there', async () => {
+  const stored: Record<string, string> = {
+    'chat:enabled': '1',
+    [`chat:taskStart:${PROJECT}`]: JSON.stringify({
+      surface: 'chat',
+      chatHooks: { start: { script: '', message: 'Begin $OUIJIT_TASK_NAME' } },
+    }),
+  };
+  vi.mocked(window.api.globalSettings.get).mockImplementation(async (key) => stored[key]);
+  vi.mocked(window.api.hooks.get).mockResolvedValue({});
+  const main = fakeMain([task(8, 'todo')]);
+  const settled = async () => {
+    await until(() => useProjectStore.getState().startingTaskNumbers.has(8));
+    await until(() => !useProjectStore.getState().startingTaskNumbers.has(8));
+  };
+  const cards = () => Object.values(useTerminalStore.getState().displayStates).filter((d) => d.taskId === 8);
+
+  // From the CLI with --skip-hook, nothing would be sent, so no chat opens for the next chat open to sit beside.
+  beginTransition(PROJECT, {
+    origStatus: 'todo',
+    newStatus: 'in_progress',
+    task: main.live(8),
+    hookControl: { mode: 'skip' },
+    emptyChat: false,
+  });
+  await settled();
+  expect(main.chats).toEqual([]);
+  expect(cards()).toEqual([]);
+  expect(main.live(8).surface).toBe('chat');
+
+  // From the board with the hook skipped, the user has a chat to type into.
+  beginTransition(PROJECT, {
+    origStatus: 'todo',
+    newStatus: 'in_progress',
+    task: main.live(8),
+    hookControl: { mode: 'skip' },
+  });
+  await settled();
+  expect(main.chats).toHaveLength(1);
+  expect(window.api.chat.prompt).not.toHaveBeenCalled();
+
+  // Started again with its hook, the message goes to that empty chat rather than a new one.
+  beginTransition(PROJECT, {
+    origStatus: 'todo',
+    newStatus: 'in_progress',
+    task: main.live(8),
+    hookControl: { mode: 'run' },
+  });
+  await until(() => vi.mocked(window.api.chat.prompt).mock.calls.length === 1);
+  expect(main.chats).toHaveLength(1);
+  expect(vi.mocked(window.api.chat.prompt).mock.lastCall?.slice(0, 2)).toEqual([
+    main.chats[0].id,
+    { text: 'Begin Task 8', attachments: [], typed: false },
+  ]);
+  expect(cards()).toHaveLength(1);
 });
 
 test("a chat hook's prompt shows the script it runs and the message it sends, filled in for the task moved, and runs with a message alone", async () => {

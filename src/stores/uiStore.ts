@@ -2,7 +2,16 @@ import { create } from 'zustand';
 import type { ScriptHook, TaskWithWorkspace } from '../types';
 import { queuePrompt, settlePrompt, type Pending } from './promptQueue';
 
-export type SidebarGroupMode = 'project' | 'tag';
+export const SIDEBAR_VIEWS = ['projects', 'inbox', 'machines', 'tags', 'tasks', 'chats', 'automations'] as const;
+export type SidebarView = (typeof SIDEBAR_VIEWS)[number];
+
+const LEGACY_VIEWS: Record<string, SidebarView> = { project: 'projects', tag: 'tags' };
+
+function parseSidebarView(saved: string | null | undefined): SidebarView | undefined {
+  if (!saved) return undefined;
+  if ((SIDEBAR_VIEWS as readonly string[]).includes(saved)) return saved as SidebarView;
+  return LEGACY_VIEWS[saved];
+}
 
 export type MissingWorktreeAction = 'recover' | null;
 
@@ -25,6 +34,8 @@ export interface ConfirmInput {
   title: string;
   lines: string[];
   confirmLabel: string;
+  /** Return takes Cancel rather than the confirm, for a choice that should not be made by reflex. */
+  cancelByDefault?: boolean;
 }
 
 export type ConfirmRequest = ConfirmInput & Pending<boolean>;
@@ -35,7 +46,7 @@ interface UIStoreState {
   /** Persisted in global settings. */
   sidebarWidth: number;
   /** Persisted in global settings. */
-  sidebarGroupMode: SidebarGroupMode;
+  sidebarView: SidebarView;
   /** Sidebar groups, by key, that are folded away. */
   collapsedGroups: Record<string, true>;
   gitDropdownVisible: boolean;
@@ -59,7 +70,7 @@ interface UIStoreState {
 interface UIStoreActions {
   setSidebarShown: (shown: boolean) => void;
   setSidebarWidth: (width: number) => void;
-  setSidebarGroupMode: (mode: SidebarGroupMode) => void;
+  setSidebarView: (view: SidebarView) => void;
   toggleGroupCollapsed: (key: string) => void;
   expandGroups: (keys: string[]) => void;
   setGitDropdownVisible: (visible: boolean) => void;
@@ -106,7 +117,7 @@ export function clampPanelSplit(split: number): number {
 export const useUIStore = create<UIStore>()((set, get) => ({
   sidebarShown: null,
   sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
-  sidebarGroupMode: 'project',
+  sidebarView: 'projects',
   collapsedGroups: {},
   gitDropdownVisible: false,
   paletteOpen: false,
@@ -128,9 +139,9 @@ export const useUIStore = create<UIStore>()((set, get) => ({
     void window.api.globalSettings.set('ui:sidebar-width', String(clamped));
   },
 
-  setSidebarGroupMode: (mode) => {
-    set({ sidebarGroupMode: mode });
-    void window.api.globalSettings.set('ui:sidebar-group', mode);
+  setSidebarView: (view) => {
+    set({ sidebarView: view });
+    void window.api.globalSettings.set('ui:sidebar-group', view);
   },
 
   toggleGroupCollapsed: (key) => {
@@ -228,7 +239,8 @@ export async function hydrateUIPreferences(): Promise<void> {
 
   const next: Partial<UIStoreState> = {};
   if (shown === '0' || shown === '1') next.sidebarShown = shown === '1';
-  if (groupMode === 'project' || groupMode === 'tag') next.sidebarGroupMode = groupMode;
+  const view = parseSidebarView(groupMode);
+  if (view) next.sidebarView = view;
   const parsedSidebarWidth = Number(sidebarWidth);
   if (sidebarWidth && Number.isFinite(parsedSidebarWidth)) next.sidebarWidth = clampSidebarWidth(parsedSidebarWidth);
   if (collapsed === '0' || collapsed === '1') next.diffFileListCollapsed = collapsed === '1';

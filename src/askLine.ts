@@ -1,7 +1,7 @@
 import type { AskState } from './ask';
 
-/** SIGINT, SIGKILL and SIGTERM, as a shell reports a command they ended. */
-const STOPPED_BY_SIGNAL = new Set([130, 137, 143]);
+/** SIGHUP, SIGINT, SIGKILL and SIGTERM, as a shell reports a command they ended. */
+const STOPPED_BY_SIGNAL = new Set([129, 130, 137, 143]);
 
 export type AskPhase =
   'pending' | 'unanswered' | 'declined' | 'opened' | 'running' | 'in-tab' | 'unfinished' | 'ran' | 'failed' | 'stopped';

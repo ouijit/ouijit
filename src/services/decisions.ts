@@ -3,7 +3,10 @@ import { useTerminalStore } from '../stores/terminalStore';
 import { useAppStore } from '../stores/appStore';
 import { isHomeChat } from '../stores/homeChatStore';
 import { notifyUnfocused } from '../utils/notifications';
+import { machineHostOf, useMachineStore } from '../stores/machineStore';
+import { machineNameOf } from '../components/machines/machineState';
 import { askVerb, type Decision, type DecisionChoice } from '../types';
+import { onResync } from './serverResync';
 
 /** Each decision the main process holds, by the waiting item that shows it. */
 const shown = new Map<string, number>();
@@ -16,8 +19,11 @@ function notify(decision: Decision): void {
   const display = useTerminalStore.getState().displayStates[decision.from];
   if (!display) return;
   const project = useAppStore.getState().projects.find((p) => p.path === display.projectPath);
+  const name = project?.name ?? 'Ouijit';
   notifyUnfocused(
-    project?.name ?? 'Ouijit',
+    machineHostOf(display.projectPath)
+      ? `${machineNameOf(display.projectPath, useMachineStore.getState().machines)} / ${name}`
+      : name,
     `${display.label} asks to ${decision.ask.shell ? 'open a shell' : `${askVerb(decision.ask).toLowerCase()} ${decision.ask.command}`}`,
   );
 }
@@ -64,6 +70,13 @@ export function listenForDecisions(): () => void {
     pushed = true;
     show(decisions, true);
   });
-  void window.api.decisions.list().then((decisions) => pushed || show(decisions, false));
-  return stop;
+  void window.api.decisions
+    .list()
+    .then((decisions) => pushed || show(decisions, false))
+    .catch(() => {});
+  const offResync = onResync(async () => show(await window.api.decisions.list(), false));
+  return () => {
+    stop();
+    offResync();
+  };
 }

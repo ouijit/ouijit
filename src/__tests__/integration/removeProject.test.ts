@@ -3,7 +3,7 @@ import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { ipcMain, type BrowserWindow } from 'electron';
+import { invoke } from '../../ipc/helpers';
 import { registerChatHandlers } from '../../ipc/handlers/chat';
 import { registerPtyHandlers } from '../../ipc/handlers/pty';
 import { registerProjectHandlers } from '../../ipc/handlers/project';
@@ -19,15 +19,10 @@ import { _resetCacheForTesting, addProject, createTask, getChatRepo, markTaskTra
 import { loadCassettes, replayingSpawn } from './chat/cassette';
 
 const CASSETTE = 'home-chat-claude';
-const window = { isDestroyed: () => false, webContents: { send: () => {} } } as unknown as BrowserWindow;
 let tmpDir: string;
 let projectsDir: string;
 
-function ipc(channel: string, ...args: unknown[]): Promise<unknown> {
-  const call = vi.mocked(ipcMain.handle).mock.calls.find(([name]) => name === channel);
-  if (!call) throw new Error(`No handler for ${channel}`);
-  return Promise.resolve(call[1]({} as never, ...args));
-}
+const ipc = (channel: string, ...args: unknown[]) => invoke(channel, args);
 
 const git = (args: string, cwd: string) => execSync(`git ${args}`, { cwd, encoding: 'utf8' }).trim();
 const sessionsOf = (projectPath: string) => getActiveSessions().filter((s) => s.projectPath === projectPath);
@@ -45,17 +40,14 @@ function running(pid: number): boolean {
 /** A terminal or script whose command says it has started by writing its pid. */
 async function spawned(projectPath: string, name: string, runnerOf?: string): Promise<{ ptyId: string; pid: number }> {
   const pidFile = path.join(tmpDir, `${path.basename(projectPath)}-${name}.pid`);
-  const result = await spawnPty(
-    {
-      cwd: projectPath,
-      projectPath,
-      label: name,
-      env: { ZDOTDIR: os.homedir() },
-      command: `sh -c 'echo $$ > ${pidFile}; exec sleep 600'`,
-      ...(runnerOf && { isRunner: true, parentPtyId: runnerOf }),
-    },
-    window,
-  );
+  const result = await spawnPty({
+    cwd: projectPath,
+    projectPath,
+    label: name,
+    env: { ZDOTDIR: os.homedir() },
+    command: `sh -c 'echo $$ > ${pidFile}; exec sleep 600'`,
+    ...(runnerOf && { isRunner: true, parentPtyId: runnerOf }),
+  });
   if (!result.success) throw new Error(result.error);
   await vi.waitFor(() => expect(fs.readFileSync(pidFile, 'utf8')).toMatch(/\d+\n/), { timeout: 10_000 });
   return { ptyId: result.ptyId!, pid: Number(fs.readFileSync(pidFile, 'utf8')) };
@@ -104,7 +96,6 @@ async function expectGone({ repo, worktree, pids, chatIds }: Awaited<ReturnType<
 
 beforeEach(async () => {
   _resetCacheForTesting();
-  vi.mocked(ipcMain.handle).mockClear();
   tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-remove-project-')));
   projectsDir = path.join(tmpDir, 'projects');
   fs.mkdirSync(projectsDir);
@@ -114,9 +105,9 @@ beforeEach(async () => {
   fs.writeFileSync(path.join(os.homedir(), '.zshrc'), '');
   installShellIntegration(getShellIntegrationDir());
   chatHost._setOptionsForTesting({ spawnProcess: replayingSpawn(loadCassettes(CASSETTE)) });
-  registerProjectHandlers(window);
-  registerPtyHandlers(window);
-  registerChatHandlers(window);
+  registerProjectHandlers();
+  registerPtyHandlers();
+  registerChatHandlers();
 });
 
 afterEach(async () => {

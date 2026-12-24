@@ -102,31 +102,6 @@ describe('buildNonoLaunch', () => {
     expect(fileReads(buildNonoLaunch('/opt/bin/nono', { ...launch, file: 'claude' }, baseCtx).args)).toEqual([]);
   });
 
-  test('grants the bundled CLI dir read so the `ouijit` shim can exec it', () => {
-    const { args } = build({ cliDir: '/Applications/Ouijit.app/Contents/Resources/dist-cli' });
-    const readTargets = args.reduce<string[]>((acc, a, i) => (a === '--read' ? [...acc, args[i + 1]] : acc), []);
-    expect(readTargets).toContain('/Applications/Ouijit.app/Contents/Resources/dist-cli');
-  });
-
-  test('omits the CLI grant when the CLI dir is unresolved', () => {
-    const { args } = build({ cliDir: undefined });
-    const reads = args.reduce<string[]>((acc, a, i) => (a === '--read' ? [...acc, args[i + 1]] : acc), []);
-    // Only the git dir and wrapper dir reads, no empty/extra grant.
-    expect(reads).toEqual(['/Users/dev/code/proj/.git', '/Users/dev/.config/Ouijit']);
-  });
-
-  test('grants the vendored nono binary via --read-file so `nono why` runs in-sandbox', () => {
-    const binPath = '/Applications/Ouijit.app/Contents/Resources/bin/nono';
-    const { args } = build({ nonoBinPath: binPath });
-    // A single file must use --read-file: nono rejects file paths on --read.
-    const fileReads = args.reduce<string[]>((acc, a, i) => (a === '--read-file' ? [...acc, args[i + 1]] : acc), []);
-    expect(fileReads).toContain(binPath);
-    // Nothing else bundled next to the binary is exposed.
-    const reads = args.reduce<string[]>((acc, a, i) => (a === '--read' ? [...acc, args[i + 1]] : acc), []);
-    expect(reads).not.toContain('/Applications/Ouijit.app/Contents/Resources/bin');
-    expect(reads).not.toContain(binPath);
-  });
-
   test('keeps paths with spaces as single argv elements', () => {
     const { args } = build({ worktreePath: '/Users/dev/My Projects/T-5' });
     expect(args).toContain('/Users/dev/My Projects/T-5');

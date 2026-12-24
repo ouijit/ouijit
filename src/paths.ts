@@ -9,14 +9,18 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import * as fsSync from 'node:fs';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
+import { withoutProtected } from './protectedPaths';
+import { SANDBOX_COMMAND } from './sandbox/contract';
+import { userEnvLoaded } from './userEnv';
 
 const execFileAsync = promisify(execFile);
 
 let _userDataPath: string | null = null;
 let _worktreesRoot: string | null = null;
-let _cliPath: string | null = null;
 let _devResourcesRoot: string | null = null;
+let _automationsRoot: string | null = null;
 const _bundledBinaryCache = new Map<string, string>();
 
 /**
@@ -28,6 +32,11 @@ const _bundledBinaryCache = new Map<string, string>();
 export function setDevResourcesRoot(p: string): void {
   _devResourcesRoot = p;
   _bundledBinaryCache.clear();
+}
+
+/** Look for a bundled binary again, as one was installed after it was first looked for. */
+export function forgetBundledBinary(name: string): void {
+  _bundledBinaryCache.delete(name);
 }
 
 /** Candidate absolute paths for a bundled resource, packaged root first. */
@@ -82,8 +91,9 @@ export function resolveBundledResourceDir(...segments: string[]): string | null 
 /** Whether a binary is present, bundled or on PATH. */
 export async function isBundledBinaryInstalled(name: string): Promise<boolean> {
   if (resolveBundledBinary(name) !== name) return true;
+  await userEnvLoaded();
   try {
-    await execFileAsync('which', [name]);
+    await execFileAsync('which', [name], { env: { ...process.env, PATH: withoutProtected(process.env.PATH ?? '') } });
     return true;
   } catch {
     return false;
@@ -120,6 +130,29 @@ export function getWorktreesRoot(): string {
   return _worktreesRoot ?? path.join(os.homedir(), 'Ouijit', 'worktrees');
 }
 
+/**
+ * Where automations keep their folders: `~/Ouijit/automations`, shared like
+ * the worktrees. A dev build, or a test given its own worktrees, has its own
+ * ouid, which would run the installed build's automations a second time, so
+ * it keeps them in its own folder.
+ */
+export function getAutomationsRoot(): string {
+  if (_automationsRoot) return _automationsRoot;
+  if (_worktreesRoot) return path.join(path.dirname(_worktreesRoot), 'automations');
+  const userData = getUserDataPath();
+  if (/-dev-[0-9a-f]{8}$/.test(userData)) return path.join(userData, 'automations');
+  return path.join(os.homedir(), 'Ouijit', 'automations');
+}
+
+/** Whether these automations are the installed build's, in the folder every build would otherwise share. */
+export function automationsShared(): boolean {
+  return getAutomationsRoot() === path.join(os.homedir(), 'Ouijit', 'automations');
+}
+
+export function setAutomationsRoot(p: string | null): void {
+  _automationsRoot = p;
+}
+
 export function getUserDataPath(): string {
   if (_userDataPath) return _userDataPath;
   // CLI inherits this from the PTY environment — no --dev flag needed
@@ -131,11 +164,56 @@ export function getDbPath(): string {
   return path.join(getUserDataPath(), 'ouijit.db');
 }
 
-export function setCliPath(p: string): void {
-  _cliPath = p;
+export function getCliCommandPath(): string {
+  return SANDBOX_COMMAND.replace(/^~/, os.homedir());
 }
 
-export function getCliPath(): string {
-  if (_cliPath) return _cliPath;
-  return '';
+/** ouid's own state: terminal records, saved screens and resume records. Private to the user. */
+export function getOuidDir(): string {
+  return privateDir(path.join(getUserDataPath(), 'ouid'));
+}
+
+/**
+ * Where ouid's and the holders' sockets live. A socket path has to fit in
+ * `sun_path`, 104 bytes on macOS, so a deep userData moves them under /tmp,
+ * in a directory named for it.
+ */
+export function getOuidSocketDir(): string {
+  const dir = socketDirFor(getUserDataPath());
+  privateDir(path.dirname(dir));
+  return privateDir(dir);
+}
+
+function socketDirFor(userData: string): string {
+  const beside = path.join(userData, 'ouid', 'run');
+  if (Buffer.byteLength(beside) <= 76) return beside;
+  const hash = createHash('sha256').update(userData).digest('hex').slice(0, 12);
+  return path.join(`/tmp/ouijit-${os.userInfo().uid}`, hash);
+}
+
+export function getOuidSocketPath(): string {
+  return path.join(getOuidSocketDir(), 'ouid.sock');
+}
+
+/** The socket an ouid serving `userData` listens on, without creating anything. */
+export function ouidSocketPathFor(userData: string): string {
+  return path.join(socketDirFor(userData), 'ouid.sock');
+}
+
+/**
+ * A directory only this user can enter. One that exists is tightened, and one
+ * that is a symlink or another user's is refused: the sockets and resume
+ * records in it are trusted for being there.
+ */
+export function privateDir(dir: string): string {
+  fsSync.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const stat = fsSync.lstatSync(dir);
+  if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`${dir} is not a directory`);
+  if (stat.uid !== os.userInfo().uid) throw new Error(`${dir} belongs to another user`);
+  if ((stat.mode & 0o777) !== 0o700) fsSync.chmodSync(dir, 0o700);
+  return dir;
+}
+
+export function projectIconsDir(): string {
+  return path.join(getUserDataPath(), 'project-icons');
 }

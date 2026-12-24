@@ -31,7 +31,11 @@ export class ProjectRepo {
 
   add(path: string, name: string): void {
     this.db.transaction(() => {
-      this.db.prepare('INSERT OR IGNORE INTO projects (path, name) VALUES (?, ?)').run(path, name);
+      this.db
+        .prepare(
+          'INSERT OR IGNORE INTO projects (path, name, sort_order) VALUES (?, ?, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM projects))',
+        )
+        .run(path, name);
 
       this.db.prepare('INSERT OR IGNORE INTO project_counters (project_path) VALUES (?)').run(path);
     })();
@@ -78,12 +82,15 @@ export class ProjectRepo {
     return !!this.db.prepare('SELECT 1 FROM projects WHERE icon_image = ?').get(file);
   }
 
+  /** `paths` first, in that order, then the rest as they were: every project gets a place of its own. */
   reorder(paths: string[]): void {
+    const listed = new Set(paths);
+    const rest = this.getAll()
+      .map((row) => row.path)
+      .filter((path) => !listed.has(path));
     const stmt = this.db.prepare('UPDATE projects SET sort_order = ? WHERE path = ?');
     this.db.transaction(() => {
-      for (let i = 0; i < paths.length; i++) {
-        stmt.run(i, paths[i]);
-      }
+      [...paths, ...rest].forEach((path, i) => stmt.run(i, path));
     })();
   }
 }

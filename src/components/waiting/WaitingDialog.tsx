@@ -9,6 +9,7 @@ import { ScriptPreview } from './ScriptPreview';
 import { useWaitingAt } from './placement';
 import { moveTitle, useMovesOwnTask, useTaskName, useWaitingNote, waitingActions } from './waitingCopy';
 import { StageIcon } from '../sidebar/StageIcon';
+import { LoneBubble } from '../sidebar/ChatBubble';
 import { Icon } from '../terminal/Icon';
 import { useHomeChatStore, useIsHomeChat } from '../../stores/homeChatStore';
 
@@ -25,7 +26,7 @@ export function useAsker(ptyId: string) {
       : undefined,
   );
   if (home) {
-    return { name: conversation ?? 'Chat', number: null, icon: <Icon name="chat-circle" className="w-3.5 h-3.5" /> };
+    return { name: conversation ?? 'Chat', number: null, icon: <LoneBubble /> };
   }
   return {
     name: task?.name ?? display?.label ?? 'A terminal',

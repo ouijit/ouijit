@@ -11,7 +11,7 @@ export function PanelFrame({ children }: { children?: ReactNode }) {
       style={{
         left: 'calc(var(--sidebar-offset, 0px) + 16px)',
         right: 16,
-        transition: 'left 0.2s ease-out',
+        transition: 'left var(--sidebar-slide)',
         background: 'var(--color-terminal-bg)',
         boxShadow: 'var(--shadow-panel)',
       }}

@@ -56,9 +56,9 @@ function reportProgress(entry: Entry, progress: CloneProgress): void {
   publish();
 }
 
-function fail(entry: Entry, error: string, output?: string): void {
+function fail(entry: Entry, error: string, output?: string, noAccess?: boolean): void {
   if (!isCurrent(entry)) return;
-  entry.job = { ...entry.job, status: 'failed', error, output };
+  entry.job = { ...entry.job, status: 'failed', error, output, ...(noAccess && { noAccess }) };
   publish();
 }
 
@@ -105,7 +105,7 @@ export async function startClone(options: CloneProjectOptions, replacing?: strin
       return;
     }
     if (outcome.status === 'failed') {
-      fail(entry, outcome.error, entry.running?.output());
+      fail(entry, outcome.error, entry.running?.output(), outcome.noAccess);
       return;
     }
 

@@ -24,7 +24,7 @@ import {
   setTaskProtectedRefs,
   type TaskMetadata,
 } from './db';
-import { fetchDiffBase, mergeWorktreeBranch } from './git';
+import { fetchDiffBase, mergeWorktreeBranch, type MergeResult } from './git';
 import { execGit } from './gitCommand';
 import { snapshotProtectedRefs } from './protectedRefs';
 import { parseWorktreeSettings, worktreeSettingsKey, type WorktreeSettings } from './worktreeSettings';
@@ -239,7 +239,18 @@ function symbolicName(projectPath: string, ref: string): Promise<string> {
  * merging into `main`), else the merge target, else nothing for the main
  * branch to fill in.
  */
-export async function defaultDiffBase(projectPath: string, mergeTarget?: string): Promise<string | undefined> {
+export function defaultDiffBase(projectPath: string, mergeTarget?: string): Promise<string | undefined> {
+  const key = `${projectPath}\0${mergeTarget ?? ''}`;
+  const inFlight = defaultDiffBasesInFlight.get(key);
+  if (inFlight) return inFlight;
+  const lookup = readDefaultDiffBase(projectPath, mergeTarget).finally(() => defaultDiffBasesInFlight.delete(key));
+  defaultDiffBasesInFlight.set(key, lookup);
+  return lookup;
+}
+
+const defaultDiffBasesInFlight = new Map<string, Promise<string | undefined>>();
+
+async function readDefaultDiffBase(projectPath: string, mergeTarget?: string): Promise<string | undefined> {
   const { base } = await readWorktreeSettings(projectPath);
   if (base && (!mergeTarget || (await branchNamedBy(projectPath, base)) === mergeTarget)) return base;
   return mergeTarget;
@@ -959,7 +970,7 @@ export async function shipWorktree(
   projectPath: string,
   worktreeBranch: string,
   commitMessage?: string,
-): Promise<{ success: boolean; error?: string; conflictFiles?: string[]; mergedBranch?: string }> {
+): Promise<MergeResult> {
   // Check for uncommitted changes in the worktree
   const worktrees = await listWorktrees(projectPath);
   const worktree = worktrees.find((wt) => wt.branch === worktreeBranch);
@@ -982,16 +993,5 @@ export async function shipWorktree(
   const task = await getTask(projectPath, worktreeBranch);
   const targetBranch = task?.mergeTarget;
 
-  // Attempt to merge
-  const result = mergeWorktreeBranch(projectPath, worktreeBranch, commitMessage, targetBranch);
-
-  if (!result.success && result.error?.includes('conflict')) {
-    return {
-      success: false,
-      error: result.error,
-      conflictFiles: [],
-    };
-  }
-
-  return result;
+  return mergeWorktreeBranch(projectPath, worktreeBranch, commitMessage, targetBranch);
 }

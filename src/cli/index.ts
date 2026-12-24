@@ -28,6 +28,8 @@ import { registerPanelCommands } from './commands/panel';
 import { registerLinkCommands } from './commands/link';
 import { registerAskCommands } from './commands/ask';
 import { registerTrashCommands } from './commands/trash';
+import { registerMachineCommands } from './commands/machine';
+import { registerAutomationCommands } from './commands/automation';
 
 const program = new Command();
 
@@ -68,6 +70,8 @@ registerLinkCommands(program, project);
 registerAskCommands(program);
 registerThemeCommands(program);
 registerSettingsCommands(program, project);
+registerMachineCommands(program);
+registerAutomationCommands(program);
 
 // Command actions are async; parse() would let an API rejection surface as an
 // uncaught error with a raw stack trace. parseAsync + a single catch turns any

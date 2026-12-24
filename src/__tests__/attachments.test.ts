@@ -3,7 +3,14 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { setUserDataPath } from '../paths';
-import { saveAttachment, getAttachmentsDir, extractAttachmentPaths, deleteOrphanedAttachments } from '../attachments';
+import {
+  saveAttachment,
+  getAttachmentsDir,
+  extractAttachmentPaths,
+  deleteOrphanedAttachments,
+  isStoredAttachment,
+  appAttachmentReads,
+} from '../attachments';
 
 describe('attachments', () => {
   let tmpDir: string;
@@ -18,46 +25,46 @@ describe('attachments', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  test('saves an image into the attachments dir and returns its path', async () => {
+  test('stores bytes under their own name in the attachments dir, and refuses empty or oversized ones', async () => {
     const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
-    const result = await saveAttachment(bytes, 'png');
+    const a = await saveAttachment(bytes, 'Screenshot 1.png');
+    const b = await saveAttachment(bytes, '../../etc/notes.txt');
 
-    expect(result.success).toBe(true);
-    expect(result.path).toBeDefined();
-    expect(result.path!.startsWith(getAttachmentsDir())).toBe(true);
-    expect(result.path!.endsWith('.png')).toBe(true);
-    expect(new Uint8Array(fs.readFileSync(result.path!))).toEqual(bytes);
+    expect(path.dirname(a.path!)).toBe(getAttachmentsDir());
+    expect(path.basename(a.path!)).toMatch(/-Screenshot 1\.png$/);
+    expect(new Uint8Array(fs.readFileSync(a.path!))).toEqual(bytes);
+    expect(isStoredAttachment(a.path!)).toBe(true);
+    expect(path.dirname(b.path!)).toBe(getAttachmentsDir());
+    expect(path.basename(b.path!)).toMatch(/-notes\.txt$/);
+    expect(isStoredAttachment(path.join(tmpDir, 'notes.txt'))).toBe(false);
+
+    expect(await saveAttachment(new Uint8Array([]), 'a.png')).toMatchObject({
+      success: false,
+      error: 'Attachment is empty',
+    });
+    expect((await saveAttachment(new Uint8Array(25 * 1024 * 1024 + 1), 'a.png')).error).toContain('limit');
   });
 
-  test('normalizes a leading dot and uppercase in the extension', async () => {
-    const result = await saveAttachment(new Uint8Array([1, 2, 3]), '.JPG');
-    expect(result.success).toBe(true);
-    expect(result.path!.endsWith('.jpg')).toBe(true);
-  });
+  test('the app shows an attachment from outside the store itself, and asks ouid for a stored one', async () => {
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const stored = (await saveAttachment(bytes, 'stored.png')).path!;
+    const elsewhere = path.join(tmpDir, 'Desktop', 'shot.png');
+    fs.mkdirSync(path.dirname(elsewhere));
+    fs.writeFileSync(elsewhere, bytes);
+    const askedOuid: string[] = [];
+    const reads = appAttachmentReads({
+      preview: async (file) => (askedOuid.push(file), 'from ouid'),
+      size: async (file) => (askedOuid.push(file), 1),
+    });
 
-  test('rejects an unsupported extension', async () => {
-    const result = await saveAttachment(new Uint8Array([1, 2, 3]), 'exe');
-    expect(result.success).toBe(false);
-    expect(result.error).toContain('Unsupported');
-  });
+    expect(await reads.preview(elsewhere)).toBe(`data:image/png;base64,${Buffer.from(bytes).toString('base64')}`);
+    expect(await reads.size(elsewhere)).toBe(bytes.byteLength);
+    expect(await reads.size(path.join(tmpDir, 'gone.png'))).toBeNull();
+    expect(askedOuid).toEqual([]);
 
-  test('rejects empty data', async () => {
-    const result = await saveAttachment(new Uint8Array([]), 'png');
-    expect(result.success).toBe(false);
-    expect(result.error).toContain('empty');
-  });
-
-  test('rejects data over the size limit', async () => {
-    const tooBig = new Uint8Array(25 * 1024 * 1024 + 1);
-    const result = await saveAttachment(tooBig, 'png');
-    expect(result.success).toBe(false);
-    expect(result.error).toContain('limit');
-  });
-
-  test('generates a unique path per call', async () => {
-    const a = await saveAttachment(new Uint8Array([1]), 'png');
-    const b = await saveAttachment(new Uint8Array([1]), 'png');
-    expect(a.path).not.toBe(b.path);
+    expect(await reads.preview(stored)).toBe('from ouid');
+    expect(await reads.size(stored)).toBe(1);
+    expect(askedOuid).toEqual([stored, stored]);
   });
 });
 
@@ -95,7 +102,7 @@ describe('deleteOrphanedAttachments', () => {
   });
 
   test('removes files inside the managed attachments dir', async () => {
-    const saved = await saveAttachment(new Uint8Array([1, 2, 3]), 'png');
+    const saved = await saveAttachment(new Uint8Array([1, 2, 3]), 'a.png');
     expect(saved.success).toBe(true);
     await deleteOrphanedAttachments([saved.path!]);
     expect(fs.existsSync(saved.path!)).toBe(false);

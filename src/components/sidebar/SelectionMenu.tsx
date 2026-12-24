@@ -10,6 +10,7 @@ import { moveToEntry } from '../kanban/taskMenu';
 import { trashTasks } from '../kanban/trashTasks';
 import { STATUS_LABELS } from '../kanban/statusLabels';
 import type { TaskStatus } from '../../types';
+import { sessionCount } from '../sessionCount';
 
 function updateTags(ptyIds: string[], update: (tags: string[]) => string[]): void {
   for (const id of ptyIds) {
@@ -46,18 +47,13 @@ async function eachTask(
 function closeLabel(ptyIds: string[]): string {
   if (ptyIds.length === 1) return 'Close';
   const { displayStates } = useTerminalStore.getState();
-  const chats = ptyIds.filter((id) => displayStates[id]?.surface === 'chat').length;
-  const noun = chats === ptyIds.length ? 'chats' : chats === 0 ? 'terminals' : 'sessions';
-  return `Close ${ptyIds.length} ${noun}`;
+  return `Close ${sessionCount(ptyIds.map((id) => displayStates[id]?.surface))}`;
 }
 
 /** What right-clicking a session's row offers, or a row of a stack of several: the same, once, for everything in it. */
 export function selectionEntries(ptyIds: string[], newTag: () => void): ContextMenuEntry[] {
-  const { order, displayStates } = useTerminalStore.getState();
   const tasks = tasksOf(ptyIds);
   const noun = (n: number) => (n === 1 ? 'task' : 'tasks');
-  const shared = (tag: string) =>
-    ptyIds.every((id) => displayStates[id]?.tags.some((t) => tagUnit(t) === tagUnit(tag)));
   const entries: ContextMenuEntry[] = [];
 
   if (tasks.length > 0) {
@@ -79,8 +75,28 @@ export function selectionEntries(ptyIds: string[], newTag: () => void): ContextM
     );
   }
 
+  entries.push(tagEntry(ptyIds, newTag));
+
+  entries.push(
+    { separator: true },
+    {
+      label: closeLabel(ptyIds),
+      icon: 'x',
+      onClick: () => {
+        for (const id of ptyIds) closeProjectTerminal(id);
+      },
+    },
+  );
+  return entries;
+}
+
+/** "Tag ▸": each tag in use, checked where every one of these sessions has it, then a new one or none. */
+export function tagEntry(ptyIds: string[], newTag: () => void): ContextMenuEntry {
+  const { order, displayStates } = useTerminalStore.getState();
+  const shared = (tag: string) =>
+    ptyIds.every((id) => displayStates[id]?.tags.some((t) => tagUnit(t) === tagUnit(tag)));
   const known = collectActiveTags(order, displayStates);
-  entries.push({
+  return {
     label: 'Tag',
     icon: 'tag',
     submenu: [
@@ -95,19 +111,12 @@ export function selectionEntries(ptyIds: string[], newTag: () => void): ContextM
         ? [{ label: 'Clear tags', icon: 'x', onClick: () => updateTags(ptyIds, () => []) }]
         : []),
     ],
-  });
+  };
+}
 
-  entries.push(
-    { separator: true },
-    {
-      label: closeLabel(ptyIds),
-      icon: 'x',
-      onClick: () => {
-        for (const id of ptyIds) closeProjectTerminal(id);
-      },
-    },
-  );
-  return entries;
+/** Tags each of these sessions with `tag`. */
+export function addTag(ptyIds: string[], tag: string): void {
+  updateTags(ptyIds, (tags) => withTag(tags, tag));
 }
 
 /** Names a new tag for the sessions of a selection, where the menu was. */
@@ -124,7 +133,7 @@ export function TagPrompt({ x, y, ptyIds, onClose }: { x: number; y: number; pty
       onBlur={onClose}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && value.trim()) {
-          updateTags(ptyIds, (tags) => withTag(tags, value));
+          addTag(ptyIds, value);
           onClose();
         }
         if (e.key === 'Escape') onClose();

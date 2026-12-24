@@ -88,13 +88,33 @@ export function recordUse(map: FrecencyMap, key: string, now: number): FrecencyM
   return pruned;
 }
 
+/** Whether the stored map has been read; until it has, writing would replace it with only this session's visits. */
+let loaded = false;
+
 async function loadFrecency(): Promise<FrecencyMap> {
   try {
     const raw = await window.api.globalSettings.get(SETTINGS_KEY);
+    loaded = true;
     return raw ? (JSON.parse(raw) as FrecencyMap) : {};
   } catch {
     return {};
   }
+}
+
+/** Reads the stored map again if it could not be read before, keeping the visits made since. */
+export function reloadFrecencyIfUnread(): void {
+  if (loaded || !cached) return;
+  const since = cached;
+  cached = Promise.all([loadFrecency(), since]).then(([stored, visits]) => {
+    const merged = { ...stored };
+    for (const [key, entry] of Object.entries(visits)) {
+      const before = stored[key];
+      merged[key] = before
+        ? { visitedAtMs: Math.max(before.visitedAtMs, entry.visitedAtMs), visits: before.visits + entry.visits }
+        : entry;
+    }
+    return merged;
+  });
 }
 
 /**
@@ -120,6 +140,7 @@ export function resetFrecencyForTests(): void {
   if (flushTimer) clearTimeout(flushTimer);
   flushTimer = null;
   cached = null;
+  loaded = false;
 }
 
 /**
@@ -135,6 +156,7 @@ export function recordVisit(key: string): void {
   if (flushTimer) return;
   flushTimer = setTimeout(() => {
     flushTimer = null;
+    if (!loaded) return;
     void frecencyMap()
       .then((map) => window.api.globalSettings.set(SETTINGS_KEY, JSON.stringify(map)))
       .catch(() => {});

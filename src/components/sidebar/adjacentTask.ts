@@ -18,7 +18,7 @@ function openTasksInOrder(): TaskGroup[] {
   ];
   const ptyIds = Object.values(terminalsByProject).flat();
   const groups =
-    useUIStore.getState().sidebarGroupMode === 'tag'
+    useUIStore.getState().sidebarView === 'tags'
       ? groupByTag(ptyIds, displayStates).map((group) => group.ptyIds)
       : [ptyIds];
   const tasks = groups.flatMap((group) => groupByTask(group, displayStates, taskCacheByProject, order).tasks);

@@ -1,4 +1,4 @@
-import { getActiveSessions, getPtySpawnContext, getPtyTaskContext, isPtyActive, killPty } from './ptyManager';
+import { getActiveSessions, getPtySpawnContext, getPtyTaskContext, isPtyActive } from './ptyManager';
 import type { ActiveSession } from './types';
 import { getTaskByNumber } from './db';
 import { getHookStatus } from './hookStatus';
@@ -81,12 +81,4 @@ export function listSessions(): SessionListing[] {
 export async function requireTask(projectPath: string | undefined, taskId: number | null | undefined): Promise<void> {
   if (taskId == null || !projectPath) return;
   if (!(await getTaskByNumber(projectPath, taskId))) throw new Error(`Task ${taskId} no longer exists`);
-}
-
-/** Resolves once its chats have stopped and written their transcripts. */
-export async function endProjectSessions(projectPath: string): Promise<void> {
-  for (const session of getActiveSessions()) {
-    if (session.projectPath === projectPath) killPty(session.ptyId);
-  }
-  await chatHost.endProject(projectPath);
 }

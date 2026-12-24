@@ -61,12 +61,17 @@ import kanban from '@phosphor-icons/core/assets/regular/kanban.svg?raw';
 import keyboard from '@phosphor-icons/core/assets/regular/keyboard.svg?raw';
 import palette from '@phosphor-icons/core/assets/regular/palette.svg?raw';
 import plugsConnected from '@phosphor-icons/core/assets/regular/plugs-connected.svg?raw';
+import hardDrives from '@phosphor-icons/core/assets/regular/hard-drives.svg?raw';
+import shieldSlash from '@phosphor-icons/core/assets/regular/shield-slash.svg?raw';
+import arrowCircleUp from '@phosphor-icons/core/assets/regular/arrow-circle-up.svg?raw';
 import slidersHorizontal from '@phosphor-icons/core/assets/regular/sliders-horizontal.svg?raw';
 import listChecks from '@phosphor-icons/core/assets/regular/list-checks.svg?raw';
 import aperture from '@phosphor-icons/core/assets/regular/aperture.svg?raw';
 import magnifyingGlass from '@phosphor-icons/core/assets/regular/magnifying-glass.svg?raw';
 import minus from '@phosphor-icons/core/assets/regular/minus.svg?raw';
 import pencilSimple from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
+import lightning from '@phosphor-icons/core/assets/regular/lightning.svg?raw';
+import pause from '@phosphor-icons/core/assets/regular/pause.svg?raw';
 import play from '@phosphor-icons/core/assets/regular/play.svg?raw';
 import plus from '@phosphor-icons/core/assets/regular/plus.svg?raw';
 import question from '@phosphor-icons/core/assets/regular/question.svg?raw';
@@ -115,7 +120,18 @@ import brain from '@phosphor-icons/core/assets/regular/brain.svg?raw';
 import arrowBendUpLeft from '@phosphor-icons/core/assets/regular/arrow-bend-up-left.svg?raw';
 import clockCounterClockwise from '@phosphor-icons/core/assets/regular/clock-counter-clockwise.svg?raw';
 import shieldCheck from '@phosphor-icons/core/assets/regular/shield-check.svg?raw';
+import key from '@phosphor-icons/core/assets/regular/key.svg?raw';
 import desktop from '@phosphor-icons/core/assets/regular/desktop.svg?raw';
+import laptop from '@phosphor-icons/core/assets/regular/laptop.svg?raw';
+import house from '@phosphor-icons/core/assets/regular/house.svg?raw';
+import folder from '@phosphor-icons/core/assets/regular/folder.svg?raw';
+import caretUpDown from '@phosphor-icons/core/assets/regular/caret-up-down.svg?raw';
+import arrowElbowDownRight from '@phosphor-icons/core/assets/regular/arrow-elbow-down-right.svg?raw';
+import wifiSlash from '@phosphor-icons/core/assets/regular/wifi-slash.svg?raw';
+import cloudSlash from '@phosphor-icons/core/assets/regular/cloud-slash.svg?raw';
+import folderSimple from '@phosphor-icons/core/assets/regular/folder-simple.svg?raw';
+import tray from '@phosphor-icons/core/assets/regular/tray.svg?raw';
+import notePencil from '@phosphor-icons/core/assets/regular/note-pencil.svg?raw';
 
 const iconsLog = log.scope('icons');
 
@@ -131,6 +147,7 @@ export const iconMap: Record<string, string> = {
   'arrow-counter-clockwise': arrowCounterClockwise,
   'arrow-down': arrowDown,
   'arrow-left': arrowLeft,
+  'arrow-elbow-down-right': arrowElbowDownRight,
   'arrow-right': arrowRight,
   'arrows-clockwise': arrowsClockwise,
   'arrows-in': arrowsIn,
@@ -142,6 +159,7 @@ export const iconMap: Record<string, string> = {
   'arrow-elbow-down-left': arrowElbowDownLeft,
   'flow-arrow': flowArrow,
   'caret-down': caretDown,
+  'caret-up-down': caretUpDown,
   command: command,
   control: control,
   'dots-six-vertical': dotsSixVertical,
@@ -153,6 +171,8 @@ export const iconMap: Record<string, string> = {
   'clipboard-text': clipboardText,
   code: code,
   copy: copy,
+  lightning: lightning,
+  pause: pause,
   cube: cube,
   download: download,
   file: file,
@@ -163,6 +183,7 @@ export const iconMap: Record<string, string> = {
   'file-plus': filePlus,
   'file-text': fileText,
   flame: flame,
+  folder: folder,
   'folder-open': folderOpen,
   'folder-plus': folderPlus,
   gear: gear,
@@ -177,6 +198,10 @@ export const iconMap: Record<string, string> = {
   keyboard: keyboard,
   palette: palette,
   'plugs-connected': plugsConnected,
+  'hard-drives': hardDrives,
+  house: house,
+  'shield-slash': shieldSlash,
+  'arrow-circle-up': arrowCircleUp,
   'sliders-horizontal': slidersHorizontal,
   'list-checks': listChecks,
   aperture: aperture,
@@ -184,6 +209,7 @@ export const iconMap: Record<string, string> = {
   minus: minus,
   'pencil-simple': pencilSimple,
   play: play,
+  laptop: laptop,
   plus: plus,
   prohibit: prohibit,
   question: question,
@@ -228,7 +254,13 @@ export const iconMap: Record<string, string> = {
   'arrow-bend-up-left': arrowBendUpLeft,
   'clock-counter-clockwise': clockCounterClockwise,
   'shield-check': shieldCheck,
+  key: key,
   desktop: desktop,
+  'wifi-slash': wifiSlash,
+  'cloud-slash': cloudSlash,
+  'folder-simple': folderSimple,
+  tray: tray,
+  'note-pencil': notePencil,
 };
 
 /**

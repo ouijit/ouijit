@@ -8,7 +8,6 @@ import { describe, test, expect, beforeAll, afterAll } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { BrowserWindow } from 'electron';
 import { startHookServer, stopHookServer } from '../../../hookServer';
 import { getApiPort } from '../../../apiPort';
 import { issueToken } from '../../../apiAuth';
@@ -18,7 +17,6 @@ import type { SequencedChatEvent } from '../../../chat/model';
 import { loadCassettes, replayingSpawn } from './cassette';
 import { writeFakeExecutable } from '../../fakeExecutable';
 
-const window = { isDestroyed: () => false, webContents: { send: () => undefined } } as unknown as BrowserWindow;
 const originalPath = process.env.PATH;
 
 beforeAll(async () => {
@@ -27,7 +25,7 @@ beforeAll(async () => {
   writeFakeExecutable(path.join(bin, 'claude'), '#!/bin/sh\necho "2.1.316"\n');
   process.env.PATH = `${bin}:${originalPath}`;
   process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-claude-'));
-  await startHookServer(window);
+  await startHookServer();
 });
 
 afterAll(async () => {

@@ -359,14 +359,6 @@ textarea,
   animation: onboarding-badge-check 280ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* `corner-shape` gives continuous curvature, which is why the radius is larger
-   than a circular-arc corner would need at this size. Chromium < 139 has no
-   `corner-shape` and falls back to a plain rounded rect. */
-.project-tile {
-  border-radius: 12px;
-  corner-shape: squircle;
-}
-
 /* ===================================
    Glass bevel — outer-edge bezel effect
    =================================== */
@@ -717,6 +709,39 @@ textarea,
   animation-delay: calc(var(--status-orbit-duration) * -0.25);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .status-dot-grid > span {
+    animation: none;
+  }
+
+  .status-dot-grid > span:first-child {
+    opacity: 0.15;
+  }
+}
+
+/* Everything that moves with the sidebar's edge, so it all lands together. */
+:root {
+  --sidebar-slide-duration: 160ms;
+  --sidebar-slide: var(--sidebar-slide-duration) cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Chat's speech bubble, lit from above, mixed from the theme's own colors. */
+:root {
+  --b3-border: color-mix(in srgb, var(--color-surface) 96%, var(--color-text-tertiary));
+  --b3-top: color-mix(in srgb, var(--color-text-secondary) 85%, var(--color-surface));
+  --b3-bot: color-mix(in srgb, var(--color-text-tertiary) 78%, var(--color-surface));
+  --b3-sheen: 0.14;
+  --b3-drop: 0.55;
+}
+
+[data-theme='light'] {
+  --b3-border: color-mix(in srgb, var(--color-text-tertiary) 58%, var(--color-background));
+  --b3-top: color-mix(in srgb, var(--color-surface) 60%, white);
+  --b3-bot: color-mix(in srgb, var(--color-background) 97%, var(--color-text-tertiary));
+  --b3-sheen: 0.6;
+  --b3-drop: 0.22;
+}
+
 /* ===================================
    xterm overrides — third-party DOM we don't control
    =================================== */
@@ -762,6 +787,54 @@ textarea,
 
 .app-markdown h4 {
   @apply text-sm font-medium text-ink/90 mt-3 mb-1;
+}
+
+.launch-loader {
+  @apply flex flex-col items-center;
+  gap: 18px;
+}
+
+.launch-mark {
+  width: 40px;
+  height: 40px;
+  transform: translateX(-2px);
+  background: var(--color-text-primary);
+  mask-position: center;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+}
+
+.launch-dots {
+  @apply flex items-center;
+  gap: 7px;
+  height: 8px;
+}
+
+.launch-dots b {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--color-text-primary);
+  opacity: 0.2;
+  animation: launch-dot 1.3s ease-in-out infinite;
+}
+
+@keyframes launch-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.2;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launch-dots b {
+    animation: none;
+    opacity: 0.6;
+  }
 }
 
 /* What Chat says arrives softly rather than landing all at once. */

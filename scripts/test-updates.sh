@@ -30,7 +30,7 @@ echo "  → This seeds lastSeenVersion=0.0.1 in the test DB."
 echo "  → On Linux, you should see an 'update available' toast."
 echo "  → Close the app when ready to proceed."
 echo ""
-OUIJIT_TEST_USER_DATA="$TEST_DATA" open -W out/ouijit-darwin-arm64/ouijit.app
+OUIJIT_TEST_USER_DATA="$TEST_DATA" open -W out/Ouijit-darwin-arm64/Ouijit.app
 
 echo ""
 echo "=== Step 2: Package at version 1.0.20 (triggers What's New) ==="
@@ -42,7 +42,7 @@ echo "Launching ouijit 1.0.20..."
 echo "  → The 'What's New' modal should appear with release notes."
 echo "  → Close the app when done."
 echo ""
-OUIJIT_TEST_USER_DATA="$TEST_DATA" open -W out/ouijit-darwin-arm64/ouijit.app
+OUIJIT_TEST_USER_DATA="$TEST_DATA" open -W out/Ouijit-darwin-arm64/Ouijit.app
 
 echo ""
 echo "=== Done! ==="

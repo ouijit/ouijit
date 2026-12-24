@@ -11,7 +11,9 @@ import { useAppStore } from '../../stores/appStore';
 import { hydrateUIPreferences, useUIStore } from '../../stores/uiStore';
 import {
   DEFAULT_DISPLAY_STATE,
+  stackFrom,
   tagUnit,
+  terminalUnit,
   useTerminalStore,
   type TerminalDisplayState,
 } from '../../stores/terminalStore';
@@ -21,6 +23,7 @@ import { useProjectStore } from '../../stores/projectStore';
 import { DEFAULT_EXPERIMENTAL_FLAGS } from '../../experimentalFlags';
 import { useWaitingStore } from '../../stores/waitingStore';
 import { useHomeChatStore } from '../../stores/homeChatStore';
+import { useChatStore } from '../../stores/chatStore';
 import { loadChatSettings } from '../../services/chatSettings';
 import { NO_CAPABILITIES } from '../../chat/model';
 import type {
@@ -165,6 +168,33 @@ const section = (name: string) => within(sidebar()).getByRole('region', { name }
 /** A row's clickable title, found by the text it shows. */
 const row = (scope: HTMLElement, title: string) =>
   within(scope).getAllByText(title, { selector: 'span' })[0].closest('button')!;
+/** Unread and waiting rows say so in weight alone. */
+const bold = (scope: HTMLElement, title: string) =>
+  within(row(scope, title)).getByText(title, { selector: 'span' }).style.fontWeight === '600';
+const chatInfo = (id: string) => ({
+  id,
+  role: 'card' as const,
+  label: 'Ship it',
+  agent: 'claude' as const,
+  agentSessionId: null,
+  projectPath: ALPHA.path,
+  cwd: '/wt/8',
+  worktreePath: '/wt/8',
+  sandbox: null,
+  taskId: null as number | null,
+  status: 'idle' as const,
+  capabilities: NO_CAPABILITIES,
+  models: [],
+  efforts: [],
+  modes: [],
+  commands: [],
+});
+const pinnedRowNow = (id: string) =>
+  within(sidebar()).getByRole('group', { name: 'Pinned chats' }).querySelector<HTMLElement>(`[data-chat="${id}"]`)!;
+const pickView = async (name: string) => {
+  fireEvent.click(within(sidebar()).getByRole('button', { name: 'View' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name }));
+};
 
 async function spawn(projectPath: string, taskId?: number): Promise<string> {
   await act(async () => {
@@ -216,24 +246,22 @@ describe('the sidebar is the navigation', () => {
     await waitFor(() => expect(front()).toBe(ship1));
     expect(within(projects).getAllByRole('button', { current: true })).toHaveLength(3);
 
-    // An agent finishing off-screen is marked unread in the tree until it is opened.
-    const unread = (title: string) => row(section('Projects'), title).querySelector('[data-status="unread"]');
-    const weight = (title: string) => within(row(section('Projects'), title)).getByText(title).style.fontWeight;
-    expect(unread('Pricing page')).toBeNull();
+    // An agent finishing off-screen is bold in the tree until it is opened.
+    const unread = (title: string) => bold(section('Projects'), title);
+    expect(unread('Pricing page')).toBe(false);
     tick(1000);
     act(() => {
       useTerminalStore.getState().updateDisplay(pricing, { status: 'thinking' });
       useTerminalStore.getState().updateDisplay(pricing, { status: 'ready' });
     });
     tick(60_000);
-    expect(unread('Pricing page')).toBeTruthy();
-    expect(weight('Pricing page')).toBe('600');
+    expect(unread('Pricing page')).toBe(true);
+    expect(row(section('Projects'), 'Pricing page').textContent).toContain(', unread');
     fireEvent.click(row(section('Projects'), 'Pricing page'));
     await waitFor(() => expect(front()).toBe(pricing));
-    expect(unread('Pricing page')).toBeNull();
-    expect(weight('Pricing page')).toBe('');
+    expect(unread('Pricing page')).toBe(false);
 
-    // An agent off screen asking to run something is marked the same way while it works, until the ask is answered.
+    // An agent off screen asking to run something is bold the same way while it works, until the ask is answered.
     let ask = 0;
     act(() => {
       useTerminalStore.getState().updateDisplay(docs, { status: 'thinking' });
@@ -243,10 +271,10 @@ describe('the sidebar is the navigation', () => {
         ask: { command: 'gh release create v1', cwd: '/wt/9', run: () => {}, decline: () => {} },
       });
     });
-    expect(unread('Write docs')).toBeTruthy();
-    expect(weight('Write docs')).toBe('600');
+    expect(unread('Write docs')).toBe(true);
+    expect(row(section('Projects'), 'Write docs').textContent).toContain(', waiting on you');
     act(() => useWaitingStore.getState().remove(ask));
-    expect(unread('Write docs')).toBeNull();
+    expect(unread('Write docs')).toBe(false);
     expect(useAppStore.getState().activeProjectPath).toBe(BRAVO.path);
 
     // From the board: the project's board button opens it, and its terminal rows open their terminal.
@@ -267,7 +295,7 @@ describe('the sidebar is the navigation', () => {
     fireEvent.click(banner().getByLabelText('Close settings'));
     expect(useAppStore.getState().selection).toEqual({ kind: 'page', projectPath: ALPHA.path, page: 'board' });
     expect(display(pricing).lastViewedAt).toBe(Date.now());
-    expect(unread('Pricing page')).toBeNull();
+    expect(unread('Pricing page')).toBe(false);
 
     // The task is collapsed away in the sidebar; opening its terminal reveals it.
     fireEvent.click(within(alpha).getByLabelText('Hide Alpha'));
@@ -296,7 +324,7 @@ describe('the sidebar is the navigation', () => {
   });
 });
 
-test('a terminal that finished unseen is marked in the tree, the stack, the palette and the board, until it is in front', async () => {
+test('a terminal that finished unseen is bold in the tree and marked in the stack, the palette and the board, until it is in front', async () => {
   const ship1 = await spawn(ALPHA.path, 8);
   const ship2 = await spawn(ALPHA.path, 8);
   render(<App />);
@@ -310,12 +338,15 @@ test('a terminal that finished unseen is marked in the tree, the stack, the pale
   });
   tick(1000);
   const marks = (scope: Element | null) => scope?.querySelectorAll('[data-status="unread"]').length ?? 0;
+  const sessionBold = () =>
+    document.querySelector<HTMLElement>(`[data-sidebar-row][data-pty-id="${ship1}"] [style*="font-weight: 600"]`) !==
+    null;
   const card = (ptyId: string) => document.querySelector(`.project-card[data-pty-id="${ptyId}"]`);
 
-  // Behind the card on screen: its own header says so, and so does its row.
+  // Behind the card on screen: its own header says so, and its row is bold.
   expect(marks(card(ship1))).toBe(1);
   expect(marks(card(ship2))).toBe(0);
-  expect(marks(section('Projects'))).toBe(1);
+  expect(sessionBold()).toBe(true);
 
   act(() => useUIStore.setState({ paletteOpen: true }));
   const palette = render(<CommandPalette />);
@@ -334,6 +365,7 @@ test('a terminal that finished unseen is marked in the tree, the stack, the pale
   press('1');
   await waitFor(() => expect(front()).toBe(ship1));
   expect(marks(document.body)).toBe(0);
+  expect(sessionBold()).toBe(false);
 });
 
 describe('stacking several from the sidebar', () => {
@@ -393,6 +425,44 @@ describe('stacking several from the sidebar', () => {
     await waitFor(() => expect(front()).not.toBe(hostShell));
     expect(display(front()!)).toMatchObject({ taskId: null, projectPath: BRAVO.path, sandboxProvider: 'custom' });
     vi.mocked(window.api.sandbox.status).mockResolvedValue([]);
+  });
+
+  test('a stack across projects names no one project, and counts its chats and terminals as what they are', async () => {
+    const planchette = await spawn(ALPHA.path);
+    const spectre = await spawn(BRAVO.path);
+    const shell = await spawn(BRAVO.path);
+    act(() => {
+      useTerminalStore.getState().updateDisplay(planchette, { surface: 'chat', label: 'Planchette' });
+      useTerminalStore.getState().updateDisplay(spectre, { surface: 'chat', label: 'Spectre' });
+      useTerminalStore.getState().updateDisplay(shell, { label: 'Build' });
+    });
+    useAppStore.setState({ projects: [{ ...ALPHA, iconUrl: 'alpha.png' }, BRAVO] });
+    render(<App />);
+    await pickView('Chats');
+    const banner = () => screen.getByRole('banner');
+    fireEvent.click(row(section('Chats'), 'Planchette'));
+    await waitFor(() => expect(cards()).toEqual([planchette]));
+    expect(banner().textContent).toContain('Alpha');
+    expect(banner().textContent).toContain(ALPHA.path);
+
+    fireEvent.click(row(section('Chats'), 'Spectre'), { metaKey: true, ctrlKey: true });
+    await waitFor(() => expect(cards()).toEqual([planchette, spectre].sort()));
+    expect(banner().textContent).toContain('2 projects');
+    expect(banner().textContent).toContain('2 chats');
+    expect(banner().textContent).not.toMatch(/Alpha|Bravo|\/code\//);
+    expect(banner().querySelectorAll('img')).toHaveLength(1);
+    expect(within(banner()).getByText('B')).toBeTruthy();
+
+    await pickView('Tasks');
+    act(() =>
+      useAppStore.getState().select({
+        kind: 'terminal',
+        stack: stackFrom([planchette, spectre, shell].map(terminalUnit)),
+        projectPath: ALPHA.path,
+      }),
+    );
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    expect(banner().textContent).toContain('2 chats, 1 terminal');
   });
 
   test('the title bar and ⌘I open a terminal in the task of the card in front, else in the project', async () => {
@@ -640,7 +710,7 @@ describe('stacking several from the sidebar', () => {
       useTerminalStore.getState().updateDisplay(ship1, { tags: ['Release'] });
       useTerminalStore.getState().updateDisplay(pricing, { tags: ['release'] });
     });
-    fireEvent.click(screen.getByRole('tab', { name: 'Tags' }));
+    await pickView('Tags');
     // A task opened under a tag brings its other terminals; ⌘ there keeps only those carrying the tag.
     const release = document.querySelector<HTMLElement>('[data-group="tag:release"]')!.parentElement!;
     fireEvent.click(row(release, 'Ship it'));
@@ -727,6 +797,7 @@ test('a project opens to the board or terminals it last showed, and its board st
 describe('creating from the sidebar', () => {
   test('a project row makes tasks and shells in that project, and a task row has the menu the board gives it', async () => {
     const ship = await spawn(ALPHA.path, 8);
+    await spawn(BRAVO.path);
     render(<App />);
     fireEvent.click(row(section('Projects'), 'Ship it'));
     await waitFor(() => expect(front()).toBe(ship));
@@ -765,7 +836,7 @@ describe('creating from the sidebar', () => {
 
     // A to-do with nothing open waits behind one To do row, whose menu starts the one picked.
     const todos = within(section('Projects')).getByRole('button', { name: /^To do/ });
-    expect(todos.textContent).toBe('To do1');
+    expect(todos.textContent).toBe('To do');
     fireEvent.click(todos);
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Plan it' }));
     await waitFor(() => expect(display(front()!)).toMatchObject({ taskId: 10, projectPath: ALPHA.path }));
@@ -851,7 +922,7 @@ test('next and previous task walk the tasks with something open, in the order th
   act(() => {
     useTerminalStore.getState().updateDisplay(pricing, { tags: ['a'] });
     useTerminalStore.getState().updateDisplay(docs, { tags: ['b'] });
-    useUIStore.getState().setSidebarGroupMode('tag');
+    useUIStore.getState().setSidebarView('tags');
   });
   next();
   await waitFor(() => expect(cards()).toEqual([docs]));
@@ -996,7 +1067,7 @@ describe('a chat on a project', () => {
     act(() => useTerminalStore.getState().updateDisplay(chat, { status: 'ready' }));
     // Stacked with a terminal, the menu names both as what they are; alone, it is a session's own, and closes it.
     fireEvent.contextMenu(chatRow());
-    expect(await screen.findByText('Close 2 sessions')).toBeTruthy();
+    expect(await screen.findByText('Close 1 chat, 1 terminal')).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 0));
     fireEvent.mouseDown(document.body);
     await waitFor(() => expect(document.querySelector('.context-menu')).toBeNull());
@@ -1023,6 +1094,70 @@ describe('a chat on a project', () => {
     act(() => useHomeChatStore.getState().setEnabled(false));
     vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
     vi.mocked(window.api.sandbox.status).mockResolvedValue([]);
+  });
+  test('pinned, it moves up into the band in pin order under its project avatar, and unpinned goes back first under its project', async () => {
+    const card = await spawn(BRAVO.path);
+    act(() => useTerminalStore.getState().updateDisplay(card, { surface: 'chat', label: 'Spectre' }));
+    const before = useHomeChatStore.getState();
+    const pins = (pinnedIds: string[]) => {
+      act(() => useHomeChatStore.setState({ pinnedIds }));
+      return { currentId: 'pricing', chats: useHomeChatStore.getState().chats, pinnedIds, following: {} };
+    };
+    vi.mocked(window.api.homeChat.pin).mockImplementation(async (id) =>
+      pins([...useHomeChatStore.getState().pinnedIds, id]),
+    );
+    vi.mocked(window.api.homeChat.unpin).mockImplementation(async (id) =>
+      pins(useHomeChatStore.getState().pinnedIds.filter((pin) => pin !== id)),
+    );
+    act(() =>
+      useHomeChatStore.setState({
+        enabled: true,
+        currentId: 'pricing',
+        chats: [{ id: 'pricing', title: 'Pricing questions', createdAt: '', activeAt: 1, working: false }],
+        pinnedIds: ['pricing'],
+      }),
+    );
+    render(<App />);
+    const band = () => within(sidebar()).getByRole('group', { name: 'Pinned chats' });
+    const inBand = () => [...band().querySelectorAll('[data-pinned]')].map((el) => el.textContent ?? '');
+    const bravoRows = () =>
+      within(section('Projects'))
+        .queryAllByRole('button')
+        .map((b) => b.textContent ?? '')
+        .filter((text) => text.includes('Spectre') || text.includes('Pricing page'));
+    expect(bravoRows()[0]).toContain('Spectre');
+
+    const menuOf = async (el: HTMLElement) => {
+      fireEvent.contextMenu(el);
+      return waitFor(() => document.querySelector<HTMLElement>('.context-menu')!);
+    };
+    fireEvent.click(within(await menuOf(row(section('Projects'), 'Spectre'))).getByText('Pin to top'));
+    await waitFor(() => expect(window.api.homeChat.pin).toHaveBeenCalledWith(card));
+    await waitFor(() => expect(inBand()).toHaveLength(2));
+    expect(inBand()[0]).toContain('Pricing questions');
+    expect(inBand()[1]).toContain('Spectre');
+    const pinnedRow = band().querySelector<HTMLElement>(`[data-chat="${card}"]`)!;
+    expect(within(pinnedRow).getByText('B')).toBeTruthy();
+    expect(within(section('Projects')).queryByText('Spectre')).toBeNull();
+    await pickView('Chats');
+    expect(within(section('Chats')).queryByText('Spectre')).toBeNull();
+
+    // With Chat off there is no band, and the chat is back in its place.
+    act(() => useHomeChatStore.setState({ enabled: false }));
+    expect(within(sidebar()).queryByRole('group', { name: 'Pinned chats' })).toBeNull();
+    await pickView('Projects');
+    expect(bravoRows()[0]).toContain('Spectre');
+    act(() => useHomeChatStore.setState({ enabled: true }));
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.mouseDown(document.body);
+    const menu = await menuOf(within(pinnedRowNow(card)).getByText('Spectre', { selector: 'span' }));
+    fireEvent.click(within(menu).getByText('Unpin'));
+    await waitFor(() => expect(window.api.homeChat.unpin).toHaveBeenCalledWith(card));
+    await waitFor(() => expect(inBand()).toEqual([expect.stringContaining('Pricing questions')]));
+    expect(bravoRows()[0]).toContain('Spectre');
+    expect(bravoRows()[1]).toContain('Pricing page');
+    act(() => useHomeChatStore.setState(before, true));
   });
 });
 
@@ -1061,11 +1196,12 @@ describe('the sidebar tree', () => {
     untrackedFiles: [{ path: 'b.ts', status: '?', additions: 12, deletions: 0 }],
   } as GitFileStatus;
 
-  test("a row's status dot stays hidden under its … while the menu it opened is open, and comes back when it closes", async () => {
+  test("a row's thinking glyph stays hidden under its … while the menu it opened is open, and comes back when it closes", async () => {
     seed('tidy', { taskId: 11, label: 'Tidy up', status: 'thinking' });
     render(<Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />);
     const tidy = document.querySelector<HTMLElement>('[data-sidebar-row][data-pty-id="tidy"]')!;
-    const dotHidden = () => !!tidy.querySelector('.status-dot')!.closest('[style*="visibility: hidden"]');
+    const dotHidden = () =>
+      !!within(tidy).getByRole('img', { name: 'Thinking', hidden: true }).closest('[style*="display: none"]');
     expect(dotHidden()).toBe(false);
 
     // The pointer leaves the row for the menu, which no longer hovers it.
@@ -1073,7 +1209,7 @@ describe('the sidebar tree', () => {
     expect(await screen.findByText('Rename terminal')).toBeTruthy();
     expect(dotHidden()).toBe(true);
 
-    // Closing it brings the dot back.
+    // Closing it brings the glyph back.
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     fireEvent.mouseDown(document.body);
     await waitFor(() => expect(dotHidden()).toBe(false));
@@ -1116,7 +1252,7 @@ describe('the sidebar tree', () => {
     seed('shell', { label: 'zsh' });
     seed('pricing', { projectPath: BRAVO.path, taskId: 3, label: 'Pricing page', status: 'thinking' });
     seed('home', { projectPath: HOME, label: 'Home shell' });
-    // Finished after it was last looked at, so it reads bright.
+    // Finished after it was last looked at, so it reads bold.
     tick(1000);
     useTerminalStore.getState().updateDisplay('tidy', { status: 'thinking' });
     useTerminalStore.getState().updateDisplay('tidy', { status: 'ready' });
@@ -1124,19 +1260,19 @@ describe('the sidebar tree', () => {
     render(<Sidebar onAddProject={() => {}} onCloneSelect={() => {}} />);
     const rows = () =>
       [
-        ...section(useUIStore.getState().sidebarGroupMode === 'tag' ? 'Tags' : 'Projects').querySelectorAll(
+        ...section(useUIStore.getState().sidebarView === 'tags' ? 'Tags' : 'Projects').querySelectorAll(
           '[data-group], [data-sidebar-row]',
         ),
-      ].map((el) => el.getAttribute('data-group') ?? el.textContent);
+      ].map((el) => el.getAttribute('data-group') ?? el.querySelector('button')!.textContent);
 
-    // To Do, In Progress by board order, In Review, with no diff beside a task that has one; a branch per terminal; shells last.
+    // To Do, In Progress by board order, In Review, with no diff beside a task that has one; a row per terminal; shells last.
     expect(rows()).toEqual([
       ALPHA.path,
       'Plan it',
-      'Tidy up',
+      'Tidy up, unread',
       'Ship it',
-      '└claude',
-      '└npm test',
+      'claude',
+      'npm test',
       'Write docs',
       'zsh',
       BRAVO.path,
@@ -1152,7 +1288,7 @@ describe('the sidebar tree', () => {
     });
     expect(rows()).toEqual(before);
     expect(within(section('Projects')).getByText('~')).toBeTruthy();
-    // A project with nothing going on offers a new task, whether or not some wait on its board.
+    // A project with nothing open is its header alone, whether or not to-dos wait on its board; its + still makes a task.
     const CHARLIE = { path: '/code/charlie', name: 'Charlie' };
     const DELTA = { path: '/code/delta', name: 'Delta' };
     act(() => {
@@ -1161,36 +1297,41 @@ describe('the sidebar tree', () => {
     });
     const group = (path: string) =>
       document.querySelector<HTMLElement>(`[data-project-path="${path}"]`)!.parentElement!;
-    expect(within(group(CHARLIE.path)).getByText('New task')).toBeTruthy();
-    expect(within(group(DELTA.path)).getByText('New task')).toBeTruthy();
-    expect(row(section('Projects'), 'Tidy up').dataset.bright).toBe('true');
-    expect(row(section('Projects'), 'Write docs').dataset.bright).toBeUndefined();
-    expect(row(section('Projects'), 'Tidy up').querySelector('[data-status="unread"]')).toBeTruthy();
+    for (const project of [CHARLIE, DELTA]) {
+      expect(group(project.path).querySelector('[data-sidebar-row]')).toBeNull();
+      expect(within(group(project.path)).queryByText('To do')).toBeNull();
+      expect(within(group(project.path)).queryByLabelText(`Hide ${project.name}`)).toBeNull();
+      expect(within(group(project.path)).getByLabelText(`New task in ${project.name}`)).toBeTruthy();
+    }
+    expect(bold(section('Projects'), 'Tidy up')).toBe(true);
+    expect(bold(section('Projects'), 'Write docs')).toBe(false);
 
-    // A folded project still shows what is working or waiting in it, as one mark: what wants you first.
-    const folded = (path: string) =>
-      within(document.querySelector<HTMLElement>(`[data-project-path="${path}"]`)!).getAllByTestId('group-mark');
+    // A folded project still shows something working in it; nothing else summarizes what it hides.
+    const thinking = (path: string) =>
+      within(document.querySelector<HTMLElement>(`[data-project-path="${path}"]`)!).queryByRole('img', {
+        name: 'Thinking',
+      });
     fireEvent.click(screen.getByLabelText('Hide Bravo'));
-    expect(folded(BRAVO.path).map((mark) => mark.dataset.state)).toEqual(['thinking']);
+    expect(thinking(BRAVO.path)).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Hide Alpha'));
-    expect(folded(ALPHA.path).map((mark) => mark.dataset.state)).toEqual(['unread']);
+    expect(thinking(ALPHA.path)).toBeNull();
     fireEvent.click(screen.getByLabelText('Show Alpha'));
 
-    // By tag: a task sits under each tag its terminals carry, listing only those terminals,
-    // with its project beside it; the rest go under No tag.
-    fireEvent.click(screen.getByRole('tab', { name: 'Tags' }));
+    // By tag: a task sits under each tag its terminals carry, listing only those terminals; the rest go under No tag,
+    // grouped by project in project order.
+    await pickView('Tags');
     expect(rows()).toEqual([
       'tag:docs',
-      'Ship itAlpha',
-      'Write docsAlpha',
+      'Ship it',
+      'Write docs',
       'tag:release',
-      'Ship itAlpha',
-      'tag:',
-      'Plan itAlpha',
-      'Tidy upAlpha',
-      'Pricing pageBravo',
-      'zshAlpha',
-      'Home shell~',
+      'Ship it',
+      'notag',
+      'Plan it',
+      'Tidy up, unread',
+      'zsh',
+      'Pricing page',
+      'Home shell',
     ]);
     expect(within(section('Tags')).getByText('No tag')).toBeTruthy();
     expect(within(section('Tags')).queryByText(/No tags yet/)).toBeNull();
@@ -1198,8 +1339,113 @@ describe('the sidebar tree', () => {
     // With nothing tagged, the view says how to get a tag rather than going blank.
     act(() => useTerminalStore.setState(useTerminalStore.getInitialState(), true));
     expect(within(section('Tags')).getByText(/No tags yet/)).toBeTruthy();
-    expect(useUIStore.getState().sidebarGroupMode).toBe('tag');
-    expect(window.api.globalSettings.set).toHaveBeenCalledWith('ui:sidebar-group', 'tag');
+    expect(useUIStore.getState().sidebarView).toBe('tags');
+    expect(window.api.globalSettings.set).toHaveBeenCalledWith('ui:sidebar-group', 'tags');
+  });
+
+  test("a task's several chats are named by what was first asked in each, not the task's name over again", async () => {
+    const first = await spawn(ALPHA.path, 8);
+    const second = await spawn(ALPHA.path, 8);
+    const third = await spawn(ALPHA.path, 8);
+    act(() => {
+      for (const id of [first, second, third]) {
+        useTerminalStore.getState().updateDisplay(id, { surface: 'chat', label: 'Ship it' });
+      }
+      useTerminalStore.getState().updateDisplay(third, { label: 'Release notes' });
+      const asked = (id: string, text: string) =>
+        useChatStore.getState().adopt({
+          info: { ...chatInfo(id), taskId: 8 },
+          nodes: [
+            {
+              id: `${id}-u`,
+              kind: 'user_message',
+              parentId: null,
+              createdAt: 0,
+              text,
+              attachments: [],
+              delivery: 'prompt',
+            },
+          ],
+          seq: 1,
+        });
+      asked(first, 'Fix the flaky upload test\nand then the docs');
+    });
+    render(<App />);
+    const projects = section('Projects');
+    expect(row(projects, 'Fix the flaky upload test')).toBeTruthy();
+    expect(row(projects, 'New chat')).toBeTruthy();
+    expect(row(projects, 'Release notes')).toBeTruthy();
+    expect(within(projects).getAllByText('Ship it', { selector: 'span' })).toHaveLength(1);
+  });
+
+  test('a chat with nothing sent to it is listed in no view until its first message names it', async () => {
+    const card = await spawn(BRAVO.path);
+    act(() => useTerminalStore.getState().updateDisplay(card, { surface: 'chat', label: '' }));
+    const chat = (id: string, title: string) => ({ id, title, createdAt: '', activeAt: 1, working: false });
+    const before = useHomeChatStore.getState();
+    act(() =>
+      useHomeChatStore.setState({
+        enabled: true,
+        currentId: 'blank',
+        chats: [chat('blank', 'New chat'), chat('pricing', 'Pricing questions')],
+        pinnedIds: [],
+        unread: { blank: true, pricing: true },
+      }),
+    );
+    render(<App />);
+    const listed = (name: string) =>
+      within(section(name))
+        .queryAllByRole('button')
+        .map((b) => b.textContent ?? '');
+    await pickView('Chats');
+    expect(listed('Chats').join()).toContain('Pricing questions');
+    expect(listed('Chats').join()).not.toContain('New chat');
+    await pickView('Inbox');
+    expect(listed('Inbox').join()).toContain('Pricing questions');
+    expect(listed('Inbox').join()).not.toContain('New chat');
+
+    act(() => {
+      useTerminalStore.getState().updateDisplay(card, { label: 'Spectre' });
+      useHomeChatStore.setState({ chats: [chat('blank', 'Rename the CLI'), chat('pricing', 'Pricing questions')] });
+    });
+    await pickView('Chats');
+    expect(listed('Chats').join()).toContain('Spectre');
+    expect(listed('Chats').join()).toContain('Rename the CLI');
+    act(() => useHomeChatStore.setState(before, true));
+  });
+
+  test('Inbox lists what wants you and what failed unseen, marking only the failure, and keeps the row on screen until you move on', async () => {
+    seed('tidy', { taskId: 11, label: 'Tidy up' });
+    seed('docs', { taskId: 9, label: 'Write docs' });
+    seed('shell', { label: 'zsh' });
+    tick(1000);
+    act(() => {
+      useTerminalStore.getState().updateDisplay('tidy', { status: 'thinking' });
+      useTerminalStore.getState().updateDisplay('tidy', { status: 'ready' });
+      useTerminalStore.getState().updateDisplay('docs', { status: 'error' });
+    });
+    render(<App />);
+    await pickView('Inbox');
+    const inbox = () => section('Inbox');
+    const listed = () =>
+      [...inbox().querySelectorAll<HTMLElement>('[data-sidebar-row]')].map((el) => el.dataset.ptyId).sort();
+    expect(listed()).toEqual(['docs', 'tidy']);
+    expect(within(inbox()).getByRole('img', { name: 'Failed' }).closest('[data-pty-id]')).toBe(
+      inbox().querySelector('[data-pty-id="docs"]'),
+    );
+    expect(within(inbox()).getAllByRole('img', { name: 'Failed' })).toHaveLength(1);
+    expect(bold(inbox(), 'Tidy up')).toBe(true);
+
+    // Opened, it is no longer bold but stays put under the pointer; opening something else lets it go.
+    fireEvent.click(row(inbox(), 'Tidy up'));
+    await waitFor(() => expect(bold(inbox(), 'Tidy up')).toBe(false));
+    expect(listed()).toEqual(['docs', 'tidy']);
+    fireEvent.click(row(inbox(), 'Write docs'));
+    await waitFor(() => expect(listed()).toEqual(['docs']));
+    // The failure seen and the view left, nothing is left to list.
+    await pickView('Projects');
+    await pickView('Inbox');
+    expect(within(inbox()).getByText('Nothing needs you.')).toBeTruthy();
   });
 });
 
@@ -1221,7 +1467,7 @@ test('on a first launch the sidebar stays closed until there is a project, then 
   expect(window.api.globalSettings.set).toHaveBeenCalledWith('ui:sidebar-shown', '0');
 });
 
-test('a section hidden or shown stays that way across a relaunch', async () => {
+test('the view picked and a section folded stay that way across a relaunch, and a grouping saved before views opens as its view', async () => {
   const stored = new Map<string, string>();
   vi.mocked(window.api.globalSettings.set).mockImplementation(async (key, value) => {
     stored.set(key, value);
@@ -1242,5 +1488,18 @@ test('a section hidden or shown stays that way across a relaunch', async () => {
   act(() => useUIStore.setState({ collapsedGroups: { [ALPHA.path]: true } }));
   await act(() => hydrateUIPreferences());
   expect(within(sidebar()).getByLabelText('Hide Alpha')).toBeTruthy();
+
+  await pickView('Chats');
+  expect(section('Chats')).toBeTruthy();
+  act(() => useUIStore.setState({ sidebarView: 'projects' }));
+  await act(() => hydrateUIPreferences());
+  expect(section('Chats')).toBeTruthy();
+
+  stored.set('ui:sidebar-group', 'tag');
+  await act(() => hydrateUIPreferences());
+  expect(section('Tags')).toBeTruthy();
+  stored.set('ui:sidebar-group', 'project');
+  await act(() => hydrateUIPreferences());
+  expect(section('Projects')).toBeTruthy();
   vi.mocked(window.api.globalSettings.get).mockResolvedValue(undefined);
 });

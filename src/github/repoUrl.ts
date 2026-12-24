@@ -105,3 +105,7 @@ export function repoRef(identity: RepoIdentity): string {
 export function cloneUrl(identity: RepoIdentity): string {
   return `https://${identity.host}/${identity.owner}/${identity.repo}.git`;
 }
+
+export function sshCloneUrl(identity: RepoIdentity): string {
+  return `git@${identity.host}:${identity.owner}/${identity.repo}.git`;
+}

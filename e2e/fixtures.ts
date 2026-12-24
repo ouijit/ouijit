@@ -9,8 +9,10 @@ import {
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
+import { connectSocket } from '../src/ouid/wire';
+import { getOuidSocketPath, setUserDataPath } from '../src/paths';
 import { TEMPLATE_REPO } from './templateRepo';
 
 const execFileAsync = promisify(execFile);
@@ -27,8 +29,8 @@ export const expect = new Proxy(baseExpect, {
 const runDir = process.env.OUIJIT_E2E_RUN_DIR ?? os.tmpdir();
 
 /** A git repo of the test's own, copied from one made once for the run. */
-export function createTestRepo(name = 'test-project'): { repoPath: string; cleanup: () => void } {
-  const tmpDir = fs.mkdtempSync(path.join(runDir, 'ouijit-e2e-'));
+export function createTestRepo(name = 'test-project', parent = runDir): { repoPath: string; cleanup: () => void } {
+  const tmpDir = fs.mkdtempSync(path.join(parent, 'ouijit-e2e-'));
   const repoPath = path.join(tmpDir, name);
   fs.cpSync(path.join(runDir, TEMPLATE_REPO), repoPath, { recursive: true });
   return {
@@ -101,12 +103,72 @@ type OuijitFixtures = {
   appPage: Page;
   testRepo: { repoPath: string; cleanup: () => void };
   userDataDir: string;
+  scratch: string;
 };
+
+/**
+ * ssh, stood in for by a script that runs the command here under a home of its
+ * own, every line each way held back for a while, and connecting slowly while
+ * `slow` exists.
+ */
+export function standinSsh(root: string): string {
+  // The ouid installed there runs unrecorded.
+  const recording = recordingFile();
+  if (recording) fs.writeFileSync(recording, JSON.stringify({ launched: 'ouid.cjs' }));
+  const relay = path.join(root, 'relay.cjs');
+  fs.writeFileSync(
+    relay,
+    `const { spawn } = require('node:child_process');
+const delay = Number(process.env.FAKE_SSH_LATENCY_MS);
+const child = spawn(process.argv[2], process.argv.slice(3), { stdio: ['pipe', 'pipe', 'inherit'] });
+const later = (write) => (chunk) => setTimeout(() => write(chunk), delay);
+process.stdin.on('data', later((chunk) => child.stdin.write(chunk)));
+process.stdin.on('end', () => setTimeout(() => child.stdin.end(), delay));
+child.stdout.on('data', later((chunk) => process.stdout.write(chunk)));
+child.on('exit', (code) => setTimeout(() => process.exit(code ?? 1), delay + 10));
+`,
+  );
+  const ssh = path.join(root, 'ssh');
+  fs.writeFileSync(
+    ssh,
+    `#!/bin/sh
+while [ $# -gt 1 ]; do
+  case "$1" in
+    -S|-o|-p|-O) shift 2 ;;
+    -A|-T) shift ;;
+    *) break ;;
+  esac
+done
+shift
+[ -e "$FAKE_SSH_SLOW" ] && sleep 3
+unset OUIJIT_E2E_CHAT SSH_AUTH_SOCK
+cd "$FAKE_REMOTE_HOME" && HOME="$FAKE_REMOTE_HOME" exec "$FAKE_NODE" '${relay}' /bin/sh -c "$1"
+`,
+    { mode: 0o755 },
+  );
+  return ssh;
+}
+
+/**
+ * End what runs from a stand-in machine's home, its ouid and holders, and wait
+ * for them to go: an ouid that is stopping still writes its state there.
+ */
+export async function endStandin(home: string): Promise<void> {
+  const running = () => spawnSync('pgrep', ['-f', '--', home]).status === 0;
+  for (const signal of ['-TERM', '-KILL']) {
+    spawnSync('pkill', [signal, '-f', '--', home]);
+    const deadline = Date.now() + 10_000;
+    while (running() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    if (!running()) return;
+  }
+  throw new Error(`Processes from ${home} would not end`);
+}
 
 /**
  * Agents that are only stand-ins, ahead of any real ones: `claude` runs the
  * stub agent, and the rest fail at once, as asking the real ones for their
- * models costs seconds.
+ * models costs seconds. And a `trash` that keeps what a test sends there out
+ * of the user's.
  */
 const agentPath = `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}${process.env.PATH}`;
 
@@ -176,15 +238,16 @@ export async function launchApp(
       ...homeEnv(userDataDir),
       OUIJIT_TEST_USER_DATA: userDataDir,
       OUIJIT_E2E: '1',
+      OUIJIT_E2E_OWNER: String(process.pid),
+      OUIJIT_OUID_NODE: recording ? path.join(__dirname, 'affected', 'node') : process.execPath,
       OUIJIT_E2E_STUB_AGENTS: '1',
       ...(display && { DISPLAY: await display }),
-      ...(recording && { OUIJIT_E2E_RECORDING: recording }),
+      ...(recording && { OUIJIT_E2E_RECORDING: recording, OUIJIT_E2E_NODE: process.execPath }),
       ...env,
     },
   });
   eachWindow(app, (page) => void fastAnimations(page).catch(() => {}));
   if (recording) keepRecording(app);
-  if (process.platform === 'darwin') await useOwnTrash(app, path.join(userDataDir, 'trash'));
   return app;
 }
 
@@ -220,19 +283,6 @@ function keepRecording(app: ElectronApplication): void {
   eachWindow(app, (page) => before(page, 'reload'));
 }
 
-/**
- * macOS has one Trash whatever HOME says, and refuses one of two folders of the
- * same name that reach it at once, as every test's `T-1` is.
- */
-async function useOwnTrash(app: ElectronApplication, dir: string): Promise<void> {
-  fs.mkdirSync(dir, { recursive: true });
-  await app.evaluate(({ shell }, trash) => {
-    const { rename, mkdtemp } = process.getBuiltinModule('node:fs/promises');
-    const { join, basename } = process.getBuiltinModule('node:path');
-    shell.trashItem = async (item) => rename(item, join(await mkdtemp(`${trash}/`), basename(item)));
-  }, dir);
-}
-
 /** Plays CSS transitions and animations through faster, rather than turning them off. */
 async function fastAnimations(page: Page): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
@@ -240,17 +290,108 @@ async function fastAnimations(page: Page): Promise<void> {
   await cdp.send('Animation.setPlaybackRate', { playbackRate: 20 });
 }
 
-export const test = base.extend<OuijitFixtures>({
-  testRepo: async ({}, use) => {
-    const repo = createTestRepo();
-    await use(repo);
-    repo.cleanup();
-  },
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
-  userDataDir: async ({}, use) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-userdata-'));
+/**
+ * ouid outlives the app, as it does for a user, so a test's own goes once the
+ * test is done: its terminals and chats with it.
+ */
+export async function endOuid(userDataDir: string): Promise<void> {
+  setUserDataPath(fs.realpathSync(userDataDir));
+  const socket = getOuidSocketPath();
+  setUserDataPath(userDataDir);
+  for (const candidate of new Set([socket, getOuidSocketPath()])) {
+    try {
+      const connection = await connectSocket(candidate, { timeoutMs: 2000 });
+      await connection.invoke('ouid:shutdown', []).catch(() => undefined);
+      connection.close();
+      const deadline = Date.now() + 10_000;
+      while (isRunning(connection.hello.pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    } catch {
+      // none running under this one
+    }
+  }
+}
+
+/** The pid of the ouid serving this userData, as it says itself. */
+export async function ouidPid(userDataDir: string): Promise<number> {
+  setUserDataPath(fs.realpathSync(userDataDir));
+  const socket = getOuidSocketPath();
+  setUserDataPath(userDataDir);
+  for (const candidate of new Set([socket, getOuidSocketPath()])) {
+    try {
+      const connection = await connectSocket(candidate, { timeoutMs: 2000 });
+      connection.close();
+      return connection.hello.pid;
+    } catch {
+      // none running under this one
+    }
+  }
+  throw new Error(`No ouid answers for ${userDataDir}`);
+}
+
+/** The ouijit CLI as the e2e driver, whose token belongs to no terminal, against the app under `userDataDir`. */
+export function cliFor(userDataDir: string): Cli {
+  const cliPath = path.resolve(__dirname, '..', 'dist-cli', 'ouijit.js');
+  let credentials: Promise<ApiCredentials> | undefined;
+
+  return async (args, { project } = {}) => {
+    const api = await (credentials ??= apiCredentials(userDataDir));
+    // The runner may itself be inside an Ouijit terminal, whose session would
+    // otherwise answer the markdown and preview commands.
+    const { OUIJIT_SESSION_ID: _, ...env } = process.env;
+    // The driver's token belongs to no terminal, so a command that needs a
+    // project has to name one.
+    const projectFlag = project ? '--project "$OUIJIT_E2E_PROJECT" ' : '';
+    try {
+      const { stdout } = await execFileAsync(
+        '/bin/sh',
+        ['-c', `"$OUIJIT_E2E_NODE" "$OUIJIT_E2E_CLI" ${projectFlag}${args}`],
+        {
+          cwd: os.tmpdir(),
+          env: {
+            ...env,
+            ...homeEnv(userDataDir),
+            OUIJIT_API_URL: api.url,
+            OUIJIT_API_TOKEN: api.token,
+            OUIJIT_E2E_NODE: process.execPath,
+            OUIJIT_E2E_CLI: cliPath,
+            OUIJIT_E2E_PROJECT: project ?? '',
+          },
+        },
+      );
+      return JSON.parse(stdout);
+    } catch (err) {
+      const stderr = (err as { stderr?: string }).stderr?.trim();
+      throw new Error(`ouijit ${args}: ${stderr || (err as Error).message}`);
+    }
+  };
+}
+
+export const test = base.extend<OuijitFixtures>({
+  /** A test's repos and user data, removed only once its app and ouid are gone: until then they work in it. */
+  scratch: async ({}, use) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-'));
     await use(dir);
     fs.rmSync(dir, { recursive: true, force: true });
+  },
+
+  testRepo: async ({ scratch }, use) => {
+    await use(createTestRepo('test-project', scratch));
+  },
+
+  userDataDir: async ({ scratch }, use) => {
+    const dir = path.join(scratch, 'user-data');
+    fs.mkdirSync(dir);
+    await use(dir);
+    await endOuid(dir);
   },
 
   electronApp: async ({ userDataDir }, use) => {
@@ -266,40 +407,7 @@ export const test = base.extend<OuijitFixtures>({
   },
 
   cli: async ({ electronApp: _app, userDataDir }, use) => {
-    const cliPath = path.resolve(__dirname, '..', 'dist-cli', 'ouijit.js');
-    let credentials: Promise<ApiCredentials> | undefined;
-
-    await use(async (args, { project } = {}) => {
-      const api = await (credentials ??= apiCredentials(userDataDir));
-      // The runner may itself be inside an Ouijit terminal, whose session would
-      // otherwise answer the markdown and preview commands.
-      const { OUIJIT_SESSION_ID: _, ...env } = process.env;
-      // The driver's token belongs to no terminal, so a command that needs a
-      // project has to name one.
-      const projectFlag = project ? '--project "$OUIJIT_E2E_PROJECT" ' : '';
-      try {
-        const { stdout } = await execFileAsync(
-          '/bin/sh',
-          ['-c', `"$OUIJIT_E2E_NODE" "$OUIJIT_E2E_CLI" ${projectFlag}${args}`],
-          {
-            cwd: os.tmpdir(),
-            env: {
-              ...env,
-              ...homeEnv(userDataDir),
-              OUIJIT_API_URL: api.url,
-              OUIJIT_API_TOKEN: api.token,
-              OUIJIT_E2E_NODE: process.execPath,
-              OUIJIT_E2E_CLI: cliPath,
-              OUIJIT_E2E_PROJECT: project ?? '',
-            },
-          },
-        );
-        return JSON.parse(stdout);
-      } catch (err) {
-        const stderr = (err as { stderr?: string }).stderr?.trim();
-        throw new Error(`ouijit ${args}: ${stderr || (err as Error).message}`);
-      }
-    });
+    await use(cliFor(userDataDir));
   },
 
   appPage: async ({ electronApp }, use) => {

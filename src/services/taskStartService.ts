@@ -69,6 +69,13 @@ export interface BeginTransitionOptions {
   surface?: TaskSurface;
   /** Its chat's agent, instead of the one the project's tasks open with. */
   agent?: ChatAgentId;
+  /** Its chat's model, chosen before its first message. */
+  model?: string;
+  /**
+   * False where nothing waits to type into it: a chat task with no hook message, agent or model to start
+   * with then opens no chat, so the chat a caller opens next on the task is its only one.
+   */
+  emptyChat?: boolean;
 }
 
 /**
@@ -199,6 +206,7 @@ async function runTransition(projectPath: string, opts: BeginTransitionOptions, 
     background,
     surface,
     agent,
+    model,
   } = opts;
   const taskNumber = task.taskNumber;
   const transitioningToInProgress = newStatus === 'in_progress';
@@ -343,6 +351,8 @@ async function runTransition(projectPath: string, opts: BeginTransitionOptions, 
     if (transitioningToInProgress) {
       if (interactiveHookOffered && !hookResult) {
         taskStartLog.info('start hook cancelled — moving to in_progress without a terminal', { taskNumber });
+      } else if (opts.emptyChat === false && taskSurface === 'chat' && !hookResult && !agent && !model) {
+        taskStartLog.info('nothing to send its chat — moving to in_progress without opening one', { taskNumber });
       } else {
         await spawnTerminalForInProgress(
           projectPath,
@@ -352,7 +362,7 @@ async function runTransition(projectPath: string, opts: BeginTransitionOptions, 
           hookResult?.sandbox ?? sandbox,
           slotId,
           background,
-          taskSurface === 'chat' ? { chat: resumed, agent } : null,
+          taskSurface === 'chat' ? { chat: resumed, agent, model } : null,
         );
       }
     } else if (hookResult && newStatus === 'in_review') {
@@ -395,7 +405,7 @@ async function spawnTerminalForInProgress(
   sandbox: SandboxPlacement | undefined,
   loadingSlot: string | null,
   background: boolean | undefined,
-  asChat: { chat: TaskChat | null; agent: ChatAgentId | undefined } | null,
+  asChat: { chat: TaskChat | null; agent: ChatAgentId | undefined; model?: string } | null,
 ): Promise<void> {
   if (!task.worktreePath) {
     // Worktree creation must have failed earlier; nothing to do.
@@ -409,6 +419,7 @@ async function spawnTerminalForInProgress(
       asChat.chat,
       {
         agent: asChat.agent,
+        ...(asChat.model && { model: asChat.model }),
         worktree,
         taskId: task.taskNumber,
         sandbox,

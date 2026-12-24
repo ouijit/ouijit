@@ -17,28 +17,26 @@ jobs:
   checks:
     uses: ./.github/workflows/checks.yml
 
-  renderer:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/install
-      - run: npx vitest run --project renderer
-
   e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/install
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb libgtk-3-0t64 libnss3 libgbm1 libasound2t64 libxss1 libxtst6
       # electron fetches its binary on first launch, which would otherwise come
-      # out of the first test's budget.
-      - run: node node_modules/electron/install.js
-      - run: npm run test:e2e:ci
+      # out of the first test's budget. Xvfb and the libraries Electron needs are
+      # on the runner image.
+      - run: |
+          node node_modules/electron/install.js & electron=$!
+          node e2e/build.mjs
+          wait $electron
+      - run: npm run test:e2e:ci -- --shard ${{ matrix.shard }}/${{ strategy.job-total }}
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-results
+          name: e2e-results-${{ matrix.shard }}
           path: e2e/results
           if-no-files-found: ignore

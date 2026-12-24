@@ -226,6 +226,8 @@ Examples:
       (pair: string, pairs: string[]) => [...pairs, pair],
       [] as string[],
     )
+    .option('--pin <chat-id>', 'pin a main chat conversation or a project chat, after the ones pinned already')
+    .option('--unpin <chat-id>', 'unpin a chat')
     .action(
       async (opts: {
         enable?: boolean;
@@ -236,8 +238,16 @@ Examples:
         launcher?: string;
         instructions?: string;
         wake: string[];
+        pin?: string;
+        unpin?: string;
       }) => {
         if (opts.enable && opts.disable) return printError('Give --enable or --disable, not both');
+        let pinned: string[] | undefined;
+        if (opts.pin !== undefined || opts.unpin !== undefined) {
+          const { pinned: current } = await get<{ pinned: string[] }>('/api/chat-settings');
+          pinned = current.filter((id) => id !== opts.unpin);
+          if (opts.pin !== undefined && !pinned.includes(opts.pin)) pinned.push(opts.pin);
+        }
         const body = defined({
           enabled: opts.enable ? true : opts.disable ? false : undefined,
           agent: agentFlag(opts.agent),
@@ -246,6 +256,7 @@ Examples:
           launcher: opts.launcher,
           instructions: opts.instructions,
           wake: parseWake(opts.wake),
+          pinned,
         });
         if (opts.instructions) body.instructions = await readBody(opts.instructions);
         printJson(await put('/api/chat-settings', body));

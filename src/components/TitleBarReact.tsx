@@ -1,3 +1,4 @@
+import { useAutomationStore } from '../stores/automationStore';
 import { useAppStore, selectIsCloning, type ProjectPage } from '../stores/appStore';
 import { currentHomeChatTitle, useHomeChatStore } from '../stores/homeChatStore';
 import { UNTITLED_CHAT } from '../chat/preferences';
@@ -25,6 +26,9 @@ import { showInListOrder } from './sidebar/SidebarRows';
 import { useSidebarShown } from './sidebar/sidebarShown';
 import { PanelsAway } from './terminal/PanelTabs';
 import { HistoryArrows } from './HistoryArrows';
+import { sessionCount } from './sessionCount';
+import { machineHostOf, useMachineStore } from '../stores/machineStore';
+import { machineNameOf, tildePath, useUnavailable } from './machines/machineState';
 
 const isMac = navigator.platform.toLowerCase().includes('mac');
 
@@ -46,8 +50,8 @@ const raisedGroup =
 const joinedButton =
   'w-9 h-full flex items-center justify-center text-text-secondary transition-all duration-150 ease-out hover:bg-background-tertiary hover:text-text-primary [&>svg]:w-5 [&>svg]:h-5';
 
-/** What the stack on screen holds: one task by name, a whole project or tag, or a count. */
-function useShownStackName(): string | null {
+/** What the stack on screen holds (one task by name, a whole project or tag, or a count), and the projects it spans. */
+function useShownStack(): { name: string | null; projectPaths: string[] } {
   const stack = useAppStore((s) => (s.selection.kind === 'terminal' ? s.selection.stack : null));
   const shape = useTerminalStore(
     useShallow((s) => {
@@ -67,8 +71,9 @@ function useShownStackName(): string | null {
       return {
         whole: more.length === 0 && unit.startsWith('project:') ? 'All terminals' : (tag ?? null),
         stacks: new Set(members.map(stackOf)).size,
-        terminals: members.length,
+        count: sessionCount(members.map((d) => d.surface)),
         shells: members.some((d) => d.taskId == null),
+        projects: [...new Set(members.map((d) => d.projectPath))].join('\n'),
         projectPath: front.projectPath,
         taskId: front.taskId,
       };
@@ -79,10 +84,29 @@ function useShownStackName(): string | null {
       ? (s.taskCacheByProject[shape.projectPath]?.find((t) => t.taskNumber === shape.taskId)?.name ?? null)
       : null,
   );
-  if (!shape) return null;
-  if (shape.whole) return shape.whole;
-  if (shape.stacks === 1) return taskName;
-  return shape.shells ? `${shape.terminals} terminals` : `${shape.stacks} tasks`;
+  if (!shape) return { name: null, projectPaths: [] };
+  const name = shape.whole ?? (shape.stacks === 1 ? taskName : shape.shells ? shape.count : `${shape.stacks} tasks`);
+  return { name, projectPaths: shape.projects.split('\n') };
+}
+
+/** The avatars of a stack's projects, overlapping as a pile. */
+function ProjectPile({ paths }: { paths: string[] }) {
+  const projects = useAppStore(
+    useShallow((s) => paths.flatMap((path) => s.projects.find((p) => p.path === path) ?? [])),
+  );
+  return (
+    <span className="flex items-center shrink-0">
+      {projects.slice(0, 3).map((p, i) => (
+        <span
+          key={p.path}
+          className={`flex rounded-[7px] bg-surface ring-2 ring-background ${i > 0 ? '-ml-2.5' : ''}`}
+          style={{ zIndex: 3 - i }}
+        >
+          <ProjectAvatar project={p} size={24} />
+        </span>
+      ))}
+    </span>
+  );
 }
 
 export function TitleBar() {
@@ -94,17 +118,30 @@ export function TitleBar() {
   const sidebarShown = useSidebarShown();
   const terminalLayout = useProjectStore((s) => s.terminalLayout);
   const flags = useProjectFlags(project && !cloning ? project.path : null);
+  const away = useUnavailable(project?.path);
+  const machines = useMachineStore((s) => s.machines);
+  const machineName = useMachineStore((s) =>
+    project && machineHostOf(project.path) ? machineNameOf(project.path, s.machines) : null,
+  );
 
+  const shownStack = useShownStack();
+  const stackName = shownStack.name;
+  const pile = selection.kind === 'terminal' && shownStack.projectPaths.length > 1 ? shownStack.projectPaths : null;
   const frontTask = useFrontTask();
   const openTerminal = () => openTerminalIn(frontTask);
   const terminalLabel = frontTask ? 'New task terminal' : project ? 'New project terminal' : 'New terminal';
   const chatLabel = frontTask ? 'New task chat' : 'New project chat';
-
-  const stackName = useShownStackName();
   const listView = usePanelStore((s) => s.listView);
   const pageTitle = (page: ProjectPage) => (page === 'pull-requests' ? LIST_TITLES[listView] : PAGE_TITLES[page]);
+  const automationName = useAutomationStore((s) =>
+    selection.kind === 'automation' ? (s.automations.find((a) => a.folder === selection.folder)?.name ?? '') : null,
+  );
   const page =
-    selection.kind === 'page' && !cloning ? pageTitle(selection.page) : selection.kind === 'chat' ? 'Chat' : stackName;
+    selection.kind === 'page' && !cloning
+      ? pageTitle(selection.page)
+      : selection.kind === 'chat'
+        ? 'Chat'
+        : (automationName ?? stackName);
   const showsTerminal = selection.kind === 'terminal';
   const onBoard = selection.kind === 'page' && selection.page === 'board' && !cloning;
   const hasTerminals = useTerminalStore(
@@ -133,7 +170,7 @@ export function TitleBar() {
       }
     >
       <div
-        className={`box-content h-9 flex items-center gap-2 ${isMac ? 'pt-4' : 'pt-2'} pb-2 pr-4 transition-[padding-left] duration-200`}
+        className={`box-content h-9 flex items-center gap-2 ${isMac ? 'pt-4' : 'pt-2'} pb-2 pr-4 [transition:padding-left_var(--sidebar-slide)]`}
         style={{ paddingLeft: `calc(var(--sidebar-offset, 0px) + ${leftPad}px)` }}
       >
         {!sidebarShown && !onSettings && (
@@ -150,11 +187,18 @@ export function TitleBar() {
             </Tooltip>
           </div>
         )}
-        {sidebarAway && <HistoryArrows />}
+        <HistoryArrows />
         {onChat && (
           <div className="flex items-center ml-1.5 min-w-0">
             <span className="text-[15px] font-semibold text-text-primary leading-none tracking-tight truncate">
               {chatTitle}
+            </span>
+          </div>
+        )}
+        {automationName !== null && !project && (
+          <div className="flex items-center ml-1.5 min-w-0">
+            <span className="text-[15px] font-semibold text-text-primary leading-none tracking-tight truncate">
+              {automationName}
             </span>
           </div>
         )}
@@ -165,10 +209,16 @@ export function TitleBar() {
         )}
         {project && !onChat && !onSettings && (
           <div className="flex items-center gap-3 ml-1.5 min-w-0">
-            <ProjectAvatar project={project} className="w-8 h-8 rounded-md text-xs" />
+            {pile ? (
+              <ProjectPile paths={pile} />
+            ) : (
+              <span className={away ? 'opacity-55' : undefined}>
+                <ProjectAvatar project={project} size={32} />
+              </span>
+            )}
             <div className="flex flex-col gap-[2px] min-w-0">
               <span className="text-[15px] font-semibold text-text-primary leading-none tracking-tight truncate">
-                {project.name}
+                {pile ? `${pile.length} projects` : project.name}
                 {page && (
                   <>
                     <Icon name="caret-right" className="inline-block w-3 h-3 mx-1.5 align-[-1px] text-text-tertiary" />
@@ -176,9 +226,17 @@ export function TitleBar() {
                   </>
                 )}
               </span>
-              <span className="text-[11px] font-mono text-text-tertiary leading-[1.3] truncate">
-                {project.path.replace(/^\/Users\/[^/]+/, '~')}
-              </span>
+              {!pile && (
+                <span className="flex items-center gap-1.5 text-[11px] font-mono text-text-tertiary leading-[1.3] min-w-0">
+                  {machineName && (
+                    <>
+                      <Icon name="hard-drives" className="w-[11px] h-[11px] shrink-0" />
+                      <span className="shrink-0 text-text-secondary">{machineName}</span>
+                    </>
+                  )}
+                  <span className="truncate">{tildePath(project.path, machines)}</span>
+                </span>
+              )}
             </div>
           </div>
         )}
@@ -216,8 +274,9 @@ export function TitleBar() {
             <div className={raisedGroup}>
               <Tooltip text={chatLabel} placement="bottom" referenceClassName="h-full flex">
                 <button
-                  className={joinedButton}
+                  className={`${joinedButton} disabled:opacity-35 disabled:pointer-events-none`}
                   aria-label={chatLabel}
+                  disabled={away}
                   onClick={() =>
                     void (frontTask
                       ? openTaskSessionInView(frontTask.projectPath, frontTask.task, 'chat')
@@ -229,21 +288,36 @@ export function TitleBar() {
               </Tooltip>
               <div aria-hidden className="w-px h-4 bg-ink/10" />
               <Tooltip text={terminalLabel} placement="bottom" referenceClassName="h-full flex">
-                <button className={joinedButton} aria-label={terminalLabel} onClick={openTerminal}>
+                <button
+                  className={`${joinedButton} disabled:opacity-35 disabled:pointer-events-none`}
+                  aria-label={terminalLabel}
+                  disabled={away}
+                  onClick={openTerminal}
+                >
                   <Icon name="terminal" />
                 </button>
               </Tooltip>
             </div>
           ) : (
             <Tooltip text={terminalLabel} placement="bottom">
-              <button className={raisedButton} aria-label={terminalLabel} onClick={openTerminal}>
+              <button
+                className={`${raisedButton} disabled:opacity-35 disabled:pointer-events-none`}
+                aria-label={terminalLabel}
+                disabled={away}
+                onClick={openTerminal}
+              >
                 <Icon name="terminal" />
               </button>
             </Tooltip>
           ))}
         {project && offersCreation && (
           <Tooltip text="New task" placement="bottom">
-            <button className={raisedButton} aria-label="New task" onClick={() => openTaskComposer()}>
+            <button
+              className={`${raisedButton} disabled:opacity-35 disabled:pointer-events-none`}
+              aria-label="New task"
+              disabled={away}
+              onClick={() => openTaskComposer()}
+            >
               <Icon name="plus" />
             </button>
           </Tooltip>

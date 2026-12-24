@@ -14,12 +14,24 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const BUILT = path.join(ROOT, '.vite-e2e');
 const PASSES = path.join(BUILT, 'passes');
 const INDEX = path.join(PASSES, 'index.json');
-const OUTPUTS = ['build', 'renderer'];
-const ASSETS = 'renderer/main_window/assets/';
+const OUID = 'dist-ouid/ouid.cjs';
+const OUTPUTS = ['.vite-e2e/build', '.vite-e2e/renderer', OUID, 'dist-ouid/holder.c', 'dist-cli/ouijit.js'];
+const ASSETS = '.vite-e2e/renderer/main_window/assets/';
 
 /** What a test runs on besides the built app. */
-const SURROUNDINGS = ['e2e', 'resources', 'package.json', 'package-lock.json', 'patches', 'scripts/download-nono.sh'];
-/** Results are written by the tests, and the rest is what download-nono.sh fetched. */
+const SURROUNDINGS = [
+  'e2e',
+  'resources',
+  'package.json',
+  'package-lock.json',
+  'patches',
+  'scripts/download-nono.sh',
+  'scripts/build-holder.mjs',
+  'scripts/build-ouid-payload.mjs',
+  'src/ouid/cliExecutable.mjs',
+  'src/ouid/nodeRuntime.json',
+];
+/** Results are written by the tests, and the rest is made by the scripts above. */
 const LEFT_OUT = ['e2e/results/', 'resources/bin/', 'resources/share/'];
 
 const sha = (content) => createHash('sha256').update(content).digest('hex');
@@ -36,13 +48,26 @@ export function listFiles(entry) {
     .map((item) => path.relative(ROOT, path.join(item.parentPath, item.name)));
 }
 
+/** What the tests themselves import from the app's source, and what that imports. */
+function importedByTests(files) {
+  const found = new Set(files.filter((file) => file.startsWith('e2e/') && file.endsWith('.ts')));
+  for (const file of found) {
+    const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    for (const [, specifier] of text.matchAll(/ from '(\.[^']+)'/g)) {
+      const target = path.join(path.dirname(file), specifier);
+      const source = [target, `${target}.ts`, `${target}/index.ts`].find((f) => /\.\w+$/.test(f) && listFiles(f)[0]);
+      if (source) found.add(source);
+    }
+  }
+  return [...found].filter((file) => file.startsWith('src/'));
+}
+
 const hashFiles = (files) =>
   sha(files.map((file) => `${file}\0${sha(fs.readFileSync(path.join(ROOT, file)))}\n`).join(''));
 
 export function currentState() {
-  const files = SURROUNDINGS.flatMap(listFiles)
-    .filter((file) => !LEFT_OUT.some((prefix) => file.startsWith(prefix)))
-    .sort();
+  const around = SURROUNDINGS.flatMap(listFiles).filter((file) => !LEFT_OUT.some((prefix) => file.startsWith(prefix)));
+  const files = [...around, ...importedByTests(around)].sort();
   const shared = sha(
     [
       hashFiles(files.filter((file) => !isTestFile(file))),
@@ -52,8 +77,8 @@ export function currentState() {
     ].join('\0'),
   );
   const outputs = {};
-  for (const file of OUTPUTS.flatMap((dir) => listFiles(path.join('.vite-e2e', dir)))) {
-    outputs[path.relative('.vite-e2e', file)] = sha(fs.readFileSync(path.join(ROOT, file)));
+  for (const file of OUTPUTS.flatMap(listFiles)) {
+    outputs[file] = sha(fs.readFileSync(path.join(ROOT, file)));
   }
   const context = (file) => sha(shared + hashFiles([file]));
   return { testFiles: files.filter(isTestFile), context, outputs };
@@ -95,7 +120,7 @@ const edits = new Map();
 /** Where `before` was edited to become `after`, as offsets into it. */
 function editsBetween(before, after, name) {
   const key = before + after;
-  if (!edits.has(key)) edits.set(key, findEdits(before, path.join(BUILT, name)));
+  if (!edits.has(key)) edits.set(key, findEdits(before, path.join(ROOT, name)));
   return edits.get(key);
 }
 
@@ -135,25 +160,28 @@ export function rememberTests(file, context, tests) {
 
 export const forgetPass = (id) => fs.rmSync(path.join(PASSES, `${id}.json`), { force: true });
 
-/** `launches` are the recordings of the app's launches in the test, one list of entries for each. */
-export function recordPass(id, launches, outputs) {
-  const recorded = launches.every(
-    (entries) => entries.some((entry) => entry.exited) && !entries.some((entry) => entry.missed),
-  );
-  const idle = recorded ? neverRan(launches.flat().flatMap((entry) => entry.scripts ?? [])) : {};
+/** `processes` are the recordings of the app and ouid in the test, one list of entries for each time one ran. */
+export function recordPass(id, processes, outputs) {
+  const lost = processes.filter((entries) => !entries.some((entry) => entry.exited) || entries.some((e) => e.missed));
+  const recorded = lost.every(([{ launched }]) => launched === path.basename(OUID));
+  const idle = recorded ? neverRan(processes.flat().flatMap((entry) => entry.scripts ?? [])) : {};
+  if (lost.length > 0) delete idle[OUID];
   fs.mkdirSync(path.join(PASSES, 'outputs'), { recursive: true });
   for (const name of Object.keys(idle)) {
     const copy = kept(outputs[name]);
-    if (!fs.existsSync(copy)) fs.copyFileSync(path.join(BUILT, name), copy, fs.constants.COPYFILE_FICLONE);
+    if (!fs.existsSync(copy)) fs.copyFileSync(path.join(ROOT, name), copy, fs.constants.COPYFILE_FICLONE);
   }
-  const pass = { launched: launches.length > 0, recorded, outputs, idle };
+  const pass = { launched: processes.length > 0, recorded, outputs, idle };
   fs.writeFileSync(path.join(PASSES, `${id}.json`), JSON.stringify(pass));
 }
 
 function neverRan(scripts) {
   const ran = {};
   for (const { url, functions } of scripts) {
-    const name = path.relative(fs.realpathSync(BUILT), fs.realpathSync(fileURLToPath(url)));
+    const name = path.relative(
+      fs.realpathSync(ROOT),
+      fs.realpathSync(url.startsWith('file:') ? fileURLToPath(url) : url),
+    );
     // Each function's ranges are nested, and follow the function around it.
     const ranges = functions.flatMap((entry) => entry.ranges);
     const now = new Uint8Array(ranges[0].endOffset);

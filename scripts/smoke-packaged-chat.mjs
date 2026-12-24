@@ -17,7 +17,7 @@
  * launcher cannot attach; the window is driven over Chromium's debugging port.
  */
 import { chromium } from '@playwright/test';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -27,11 +27,11 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 
 function packagedBinary() {
   const out = path.join(root, 'out');
-  const build = fs.existsSync(out) && fs.readdirSync(out).find((name) => name.startsWith('ouijit-'));
+  const build = fs.existsSync(out) && fs.readdirSync(out).find((name) => name.toLowerCase().startsWith('ouijit-'));
   if (!build) throw new Error('No packaged build in out/. Run `npm run package` first.');
   const dir = path.join(out, build);
-  const mac = path.join(dir, 'ouijit.app', 'Contents', 'MacOS', 'ouijit');
-  return fs.existsSync(mac) ? mac : path.join(dir, 'ouijit');
+  const macos = path.join(dir, 'Ouijit.app', 'Contents', 'MacOS');
+  return fs.existsSync(macos) ? path.join(macos, fs.readdirSync(macos)[0]) : path.join(dir, 'ouijit');
 }
 
 async function launch(binary, userData) {
@@ -81,20 +81,24 @@ const binary = packagedBinary();
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-smoke-'));
 console.log(`# ${path.relative(root, binary)}, user data in ${userData}`);
 
+let app = null;
 try {
-  const chatGroup = (page) =>
-    until(page, () => document.querySelector('[data-group="home-chat"]') !== null, null, 15000, 'the Chat group');
+  const pinnedChat = (page) =>
+    until(page, () => document.querySelector('[aria-label="Pinned chats"]') !== null, null, 15000, 'a pinned chat');
 
-  let app = await launch(binary, userData);
-  await chatGroup(app.page);
-  check(true, 'a first launch has the Chat group in the sidebar');
+  app = await launch(binary, userData);
+  await pinnedChat(app.page);
+  check(true, 'a first launch has Chat pinned in the sidebar');
 
   // Set to run sandboxed, Chat comes up there and answers a real turn.
-  await app.page.evaluate(() => window.api.globalSettings.set('homeChat:sandbox', 'nono'));
+  await app.page.evaluate(async () => {
+    await window.api.globalSettings.set('homeChat:sandbox', 'nono');
+    await window.api.homeChat.reconfigure();
+  });
   await app.close();
   app = await launch(binary, userData);
-  await chatGroup(app.page);
-  check(true, 'relaunched, the sidebar still has the Chat group');
+  await pinnedChat(app.page);
+  check(true, 'relaunched, Chat is still pinned in the sidebar');
   const id = await until(
     app.page,
     async () => (await window.api.homeChat.list()).currentId,
@@ -140,10 +144,20 @@ try {
   check(!reply.error, `Chat's turn runs${reply.error ? `: ${reply.error}` : ''}`);
   check(/packaged/i.test(reply.text), `Chat answers a turn (${JSON.stringify(reply.text)})`);
   await app.close();
+  app = null;
   console.log('# smoke passed');
 } catch (error) {
   console.error(String(error instanceof Error ? error.message : error));
   process.exitCode = 1;
 } finally {
+  await app?.close();
+  // ouid outlives the app by design, so the job the app started for this run is stopped here.
+  const plists = path.join(userData, 'ouid', 'launchd');
+  for (const file of fs.existsSync(plists) ? fs.readdirSync(plists) : []) {
+    if (!file.endsWith('.plist')) continue;
+    try {
+      execFileSync('/bin/launchctl', ['bootout', `gui/${os.userInfo().uid}/${file.slice(0, -6)}`], { stdio: 'ignore' });
+    } catch {}
+  }
   fs.rmSync(userData, { recursive: true, force: true });
 }

@@ -402,11 +402,7 @@ export async function getRangeDiffFiles(
 ): Promise<ChangedFile[] | null> {
   const range = `${baseRev}...${headRev}`;
   try {
-    const [numstat, nameStatus] = await Promise.all([
-      gitAsync(['diff', '--numstat', range], projectPath),
-      gitAsync(['diff', '--name-status', range], projectPath),
-    ]);
-    return parseNameStatus(nameStatus, parseNumstat(numstat));
+    return await diffFiles([range], projectPath);
   } catch {
     return null;
   }
@@ -637,7 +633,23 @@ export function createBranch(projectPath: string, branchName: string): { success
 }
 
 /** Checks out main and merges the current branch into it. */
-export function mergeIntoMain(projectPath: string): { success: boolean; error?: string; mergedBranch?: string } {
+export interface MergeResult {
+  success: boolean;
+  error?: string;
+  conflictFiles?: string[];
+  mergedBranch?: string;
+}
+
+/** git prints a merge's CONFLICT lines to stdout, which the error a failed command throws leaves out. */
+function conflictedFiles(projectPath: string): string[] {
+  try {
+    return execGitSync(['diff', '--name-only', '--diff-filter=U'], projectPath).split('\n').filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+export function mergeIntoMain(projectPath: string): MergeResult {
   try {
     // Get current branch name first
     let currentBranch: string;
@@ -679,8 +691,8 @@ export function mergeIntoMain(projectPath: string): { success: boolean; error?: 
     try {
       execGitSync(['merge', currentBranch], projectPath);
       return { success: true, mergedBranch: currentBranch };
-    } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : '';
+    } catch {
+      const conflictFiles = conflictedFiles(projectPath);
       // If merge fails, try to abort and go back
       try {
         execGitSync(['merge', '--abort'], projectPath);
@@ -694,8 +706,8 @@ export function mergeIntoMain(projectPath: string): { success: boolean; error?: 
         // Ignore checkout errors
       }
 
-      if (errorMsg.includes('CONFLICT')) {
-        return { success: false, error: 'Merge conflicts. Resolve manually.' };
+      if (conflictFiles.length > 0) {
+        return { success: false, error: 'Merge conflicts. Resolve manually.', conflictFiles };
       }
       return { success: false, error: 'Merge failed' };
     }
@@ -893,40 +905,41 @@ export async function gitAsync(args: string[], projectPath: string, maxBuffer?: 
 
 // ── Shared diff parsing helpers ──────────────────────────────────────
 
-function parseNumstat(output: string): Map<string, { additions: number; deletions: number }> {
-  const map = new Map<string, { additions: number; deletions: number }>();
-  if (!output) return map;
-  for (const line of output.split('\n')) {
-    const parts = line.split('\t');
-    if (parts.length >= 3) {
-      const additions = parts[0] === '-' ? 0 : parseInt(parts[0], 10) || 0;
-      const deletions = parts[1] === '-' ? 0 : parseInt(parts[1], 10) || 0;
-      map.set(parts[2], { additions, deletions });
-    }
-  }
-  return map;
+const LISTING_MAX_BUFFER = 10 * 1024 * 1024;
+
+async function diffFiles(diffArgs: string[], projectPath: string): Promise<ChangedFile[]> {
+  const output = await gitAsync(['diff', '--raw', '--numstat', '-z', ...diffArgs], projectPath, LISTING_MAX_BUFFER);
+  return parseRawNumstat(output);
 }
 
-/** Parses `git diff --name-status` output, enriched with numstat data. */
-function parseNameStatus(
-  output: string,
-  statsMap: Map<string, { additions: number; deletions: number }>,
-): ChangedFile[] {
+/**
+ * `-z` output: raw records first, `:<modes> <shas> <status>` then one path, or
+ * two for a rename or copy; then numstat records, `<add>\t<del>\t<path>`, or
+ * `<add>\t<del>\t` then two paths for a rename.
+ */
+function parseRawNumstat(output: string): ChangedFile[] {
+  const tokens = output.split('\0');
   const files: ChangedFile[] = [];
-  if (!output) return files;
-  for (const line of output.split('\n')) {
-    const parts = line.split('\t');
-    if (parts.length >= 2) {
-      const statusChar = parts[0][0] as ChangedFile['status'];
-      const filePath = statusChar === 'R' && parts.length >= 3 ? parts[2] : parts[1];
-      const stats = statsMap.get(filePath) || { additions: 0, deletions: 0 };
-      if (statusChar === 'R' && parts.length >= 3) {
-        files.push({ path: parts[2], status: 'R', oldPath: parts[1], ...stats });
+  const counts = new Map<string, { additions: number; deletions: number }>();
+  const count = (n: string) => (n === '-' ? 0 : parseInt(n, 10) || 0);
+  for (let i = 0; i < tokens.length;) {
+    const token = tokens[i++];
+    if (!token) continue;
+    if (token.startsWith(':')) {
+      const status = token.slice(token.lastIndexOf(' ') + 1)[0];
+      if (status === 'R' || status === 'C') {
+        files.push({ path: tokens[i + 1], status: 'R', oldPath: tokens[i], additions: 0, deletions: 0 });
+        i += 2;
       } else {
-        files.push({ path: parts[1], status: statusChar, ...stats });
+        files.push({ path: tokens[i++], status: status as ChangedFile['status'], additions: 0, deletions: 0 });
       }
+    } else {
+      const [additions, deletions, ...pathParts] = token.split('\t');
+      const target = pathParts.join('\t') || tokens[(i += 2) - 1];
+      counts.set(target, { additions: count(additions), deletions: count(deletions) });
     }
   }
+  for (const file of files) Object.assign(file, counts.get(file.path));
   return files;
 }
 
@@ -1006,49 +1019,86 @@ async function countOne(projectPath: string, relPath: string): Promise<ChangedFi
  * A `HEAD` base therefore yields the uncommitted changes alone, with no special
  * casing anywhere in here.
  */
-export async function getGitFileStatus(
+export function getGitFileStatus(
+  projectPath: string,
+  diffBase?: string,
+  defaultBase?: string,
+): Promise<GitFileStatus | null> {
+  const key = [path.resolve(projectPath), diffBase ?? '', defaultBase ?? ''].join('\0');
+  const waiting = statusWaitingForSlot.get(key);
+  if (waiting) return waiting;
+  const run = (async () => {
+    await takeStatusSlot();
+    statusWaitingForSlot.delete(key);
+    try {
+      return await readGitFileStatus(projectPath, diffBase, defaultBase);
+    } finally {
+      releaseStatusSlot();
+    }
+  })();
+  statusWaitingForSlot.set(key, run);
+  return run;
+}
+
+/**
+ * A request joins a run that has not started yet, never one that has: a run
+ * already reading the worktree may miss the edit the request was made for.
+ */
+const statusWaitingForSlot = new Map<string, Promise<GitFileStatus | null>>();
+
+/** Each run is up to four git processes at once. */
+const STATUS_RUNS_AT_ONCE = 4;
+let statusRunsActive = 0;
+const statusSlotQueue: Array<() => void> = [];
+
+function takeStatusSlot(): Promise<void> {
+  if (statusRunsActive < STATUS_RUNS_AT_ONCE) {
+    statusRunsActive++;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => statusSlotQueue.push(resolve));
+}
+
+function releaseStatusSlot(): void {
+  const next = statusSlotQueue.shift();
+  if (next) next();
+  else statusRunsActive--;
+}
+
+async function readGitFileStatus(
   projectPath: string,
   diffBase?: string,
   defaultBase?: string,
 ): Promise<GitFileStatus | null> {
   try {
-    let branch: string;
-    try {
-      branch = await gitAsync(['rev-parse', '--abbrev-ref', 'HEAD'], projectPath);
-    } catch {
-      return null; // Not a git repo
-    }
-
     const mainBranch = await getMainBranchAsync(projectPath);
     const fallback = defaultBase || mainBranch;
     const base = diffBase || fallback;
 
-    // Run all independent git commands in parallel
-    const [numstatResult, nameStatusResult, untrackedResult, commitsAheadResult] = await Promise.allSettled([
-      gitAsync(['diff', '--numstat', '--merge-base', base], projectPath),
-      gitAsync(['diff', '--name-status', '--merge-base', base], projectPath),
-      gitAsync(['ls-files', '--others', '--exclude-standard'], projectPath),
+    const [branchResult, changedResult, untrackedResult, commitsAheadResult] = await Promise.allSettled([
+      gitAsync(['rev-parse', '--abbrev-ref', 'HEAD'], projectPath),
+      diffFiles(['--merge-base', base], projectPath),
+      gitAsync(['ls-files', '-z', '--others', '--exclude-standard'], projectPath, LISTING_MAX_BUFFER),
       gitAsync(['rev-list', '--count', `${base}..HEAD`], projectPath),
     ]);
+    if (branchResult.status === 'rejected') return null; // Not a git repo
 
-    const statsMap = numstatResult.status === 'fulfilled' ? parseNumstat(numstatResult.value) : new Map();
-    const changedFiles =
-      nameStatusResult.status === 'fulfilled' ? parseNameStatus(nameStatusResult.value, statsMap) : [];
-
-    // Parse untracked file paths, then count what each one would add.
+    const changedFiles = changedResult.status === 'fulfilled' ? changedResult.value : [];
     const untrackedPaths =
-      untrackedResult.status === 'fulfilled' && untrackedResult.value
-        ? untrackedResult.value.split('\n').filter(Boolean)
-        : [];
+      untrackedResult.status === 'fulfilled' ? untrackedResult.value.split('\0').filter(Boolean) : [];
     const untrackedFiles = await countUntracked(projectPath, untrackedPaths);
-
-    // Parse commits ahead
     const commitsAheadOfMain =
-      commitsAheadResult.status === 'fulfilled' && commitsAheadResult.value
-        ? parseInt(commitsAheadResult.value, 10) || 0
-        : 0;
+      commitsAheadResult.status === 'fulfilled' ? parseInt(commitsAheadResult.value, 10) || 0 : 0;
 
-    return { branch, mainBranch, base, defaultBase: fallback, commitsAheadOfMain, changedFiles, untrackedFiles };
+    return {
+      branch: branchResult.value,
+      mainBranch,
+      base,
+      defaultBase: fallback,
+      commitsAheadOfMain,
+      changedFiles,
+      untrackedFiles,
+    };
   } catch {
     return null;
   }
@@ -1156,7 +1206,7 @@ export function mergeWorktreeBranch(
   branchToMerge: string,
   commitMessage?: string,
   targetBranch?: string,
-): { success: boolean; error?: string; mergedBranch?: string } {
+): MergeResult {
   try {
     const mergeTo = targetBranch || getMainBranch(projectPath);
 
@@ -1208,8 +1258,8 @@ export function mergeWorktreeBranch(
       const commitMsg = commitMessage || branchToMerge.replace(/-\d{10,}$/, '').replace(/-/g, ' ');
       execGitSync(['commit', '-m', commitMsg], projectPath);
       return { success: true, mergedBranch: branchToMerge };
-    } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : '';
+    } catch {
+      const conflictFiles = conflictedFiles(projectPath);
       // If merge fails, try to abort/reset
       try {
         execGitSync(['merge', '--abort'], projectPath);
@@ -1230,8 +1280,8 @@ export function mergeWorktreeBranch(
         }
       }
 
-      if (errorMsg.includes('CONFLICT')) {
-        return { success: false, error: 'Merge conflicts. Resolve manually.' };
+      if (conflictFiles.length > 0) {
+        return { success: false, error: 'Merge conflicts. Resolve manually.', conflictFiles };
       }
       return { success: false, error: 'Merge failed' };
     }

@@ -200,12 +200,15 @@ describe('terminals an agent opens and closes', () => {
     expect(useTerminalStore.getState().terminalsByProject[PROJECT]).toEqual(['pty-front', 'pty-other', shell]);
   });
 
-  test("opens a new chat on a started task the way its menu's New chat does, sends it the first message, and names it though another session on the task lands meanwhile", async () => {
+  test("opens a new chat on a started task the way its menu's New chat does, sends it the first message, and names it though another session on the task lands meanwhile, all without waiting on the agent to launch", async () => {
     // The task's terminal is still coming up under a placeholder, and gets its real id while the chat opens.
     useTerminalStore
       .getState()
       .addTerminal(PROJECT, 'loading-terminal', { taskId: 4, isLoading: true }, { background: true });
+    // ouid answers a start that is not eager, and a prompt, only once the agent has launched: here, never.
+    vi.mocked(window.api.chat.prompt).mockReturnValue(new Promise(() => {}));
     vi.mocked(window.api.chat.start).mockImplementation(async (options) => {
+      if (!options.eager) return new Promise(() => {});
       useTerminalStore.getState().rekeyTerminal('loading-terminal', 'pty-terminal');
       return {
         info: { id: options.id!, agent: options.agent, status: 'idle', background: [] } as never,
@@ -235,6 +238,14 @@ describe('terminals an agent opens and closes', () => {
     );
     expect(useTerminalStore.getState().displayStates[id]).toMatchObject({ surface: 'chat', taskId: 4 });
     expect(useTerminalStore.getState().order[0]).toBe('pty-front');
+
+    const onProject = await terminalOp({ action: 'open', projectPath: PROJECT, chat: { prompt: 'look around' } });
+    expect(onProject).toEqual({ ok: true, ptyId: expect.any(String) });
+    expect(window.api.chat.prompt).toHaveBeenCalledWith(
+      onProject.ptyId,
+      expect.objectContaining({ text: 'look around' }),
+      'auto',
+    );
 
     expect(await terminalOp({ action: 'open', projectPath: PROJECT, taskNumber: 9, chat: {} })).toEqual({
       ok: false,

@@ -4,6 +4,7 @@
 
 import transitionUpUrl from '../assets/sounds/transition_up.wav?url';
 import transitionDownUrl from '../assets/sounds/transition_down.wav?url';
+import { onResync } from '../services/serverResync';
 
 // Cached Audio elements (created lazily)
 let transitionUpAudio: HTMLAudioElement | null = null;
@@ -22,9 +23,14 @@ let readyAudioHydrationStarted = false;
 export async function hydrateNotificationSettings(): Promise<void> {
   if (readyAudioHydrationStarted) return;
   readyAudioHydrationStarted = true;
-  const value = await window.api.globalSettings.get('disableReadyAudio');
+  const value = await window.api.globalSettings.get('disableReadyAudio').catch((error: unknown) => {
+    readyAudioHydrationStarted = false;
+    throw error;
+  });
   readyAudioDisabled = value === '1';
 }
+
+onResync(hydrateNotificationSettings);
 
 export function setReadyAudioDisabled(disabled: boolean): void {
   readyAudioDisabled = disabled;

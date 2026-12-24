@@ -4,7 +4,8 @@
 
 import type { Command } from 'commander';
 import { get, post, patch, del, projectQuery } from '../api';
-import { printJson, printError } from '../output';
+import { printJson, printError, readBody } from '../output';
+import { startRefusal, taskChat } from '../chatStart';
 import { SANDBOX_FLAG, parseSandboxFlag, sandboxFlagHelp } from '../sandboxFlag';
 import { CHAT_AGENT_IDS, isChatAgentId } from '../../chat/model';
 
@@ -16,6 +17,11 @@ const SURFACE_HELP = 'open the task in this surface (terminal or chat) instead o
 const AGENT_FLAG = '--agent <agent>';
 const AGENT_HELP = `open the task as a chat with this agent, which gets its first message (${CHAT_AGENT_IDS.join('|')})`;
 
+const MODEL_FLAG = '--model <id>';
+const MODEL_HELP =
+  'open the task as a chat on this model, chosen before its first message; an id the agent lacks fails, listing those it has';
+const PROMPT_HELP = 'task prompt/description, or - to read it from stdin';
+
 const VALID_STATUSES = ['todo', 'in_progress', 'in_review', 'done'];
 
 interface HookFlags {
@@ -25,9 +31,17 @@ interface HookFlags {
   sandbox?: string;
   surface?: string;
   agent?: string;
+  model?: string;
 }
 
-type HookBody = { hookMode?: string; hookCommand?: string; hookSandbox?: string; surface?: string; agent?: string };
+type HookBody = {
+  hookMode?: string;
+  hookCommand?: string;
+  hookSandbox?: string;
+  surface?: string;
+  agent?: string;
+  model?: string;
+};
 
 /**
  * Resolve the --run-hook / --skip-hook / --hook-command flags into the
@@ -51,12 +65,22 @@ function resolveHookFlags(opts: HookFlags): HookBody | { error: string } {
     return { error: `--agent must be one of ${CHAT_AGENT_IDS.join(', ')}, not ${opts.agent}` };
   }
   if (opts.agent !== undefined && opts.surface === 'terminal') return { error: '--agent opens the task as a chat' };
+  if (opts.model !== undefined && opts.surface === 'terminal') return { error: '--model opens the task as a chat' };
   return {
     ...mode,
     ...(hookSandbox && { hookSandbox }),
     ...(opts.surface && { surface: opts.surface }),
     ...(opts.agent && { agent: opts.agent }),
+    ...(opts.model && { model: opts.model }),
   };
+}
+
+/** A task started with `--model` reports its chat's start, which fails on a model its agent does not have. */
+async function reportStart(project: string, taskNumber: number, model: string | undefined, result: unknown) {
+  const chat = model && (await taskChat(project, taskNumber));
+  const refused = chat && (await startRefusal(chat));
+  if (refused) throw new Error(`${refused}. Task ${taskNumber} is started; its chat did not start.`);
+  printJson(result);
 }
 
 function resolveHookMode(opts: HookFlags): { hookMode?: string; hookCommand?: string } | { error: string } {
@@ -179,10 +203,11 @@ Examples:
     .command('create')
     .description('Create a todo task')
     .argument('<name>', 'task name')
-    .option('--prompt <text>', 'task prompt/description')
+    .option('--prompt <text>', PROMPT_HELP)
     .action(async (name: string, opts: { prompt?: string }) => {
       const project = await requireProject();
-      const result = await post(`/api/tasks${projectQuery(project)}`, { name, prompt: opts.prompt });
+      const prompt = opts.prompt === undefined ? undefined : await readBody(opts.prompt);
+      const result = await post(`/api/tasks${projectQuery(project)}`, { name, prompt });
       if (!(result as { success?: boolean }).success) return printError('Failed to create task');
       printJson(result);
     });
@@ -198,6 +223,7 @@ Examples:
     .option(SANDBOX_FLAG, HOOK_SANDBOX_HELP)
     .option(SURFACE_FLAG, SURFACE_HELP)
     .option(AGENT_FLAG, AGENT_HELP)
+    .option(MODEL_FLAG, MODEL_HELP)
     .action(async (number: string, opts: { branch?: string } & HookFlags) => {
       const num = parseInt(number, 10);
       if (isNaN(num)) return printError('Task number must be an integer');
@@ -211,14 +237,14 @@ Examples:
       if (!(result as { success?: boolean }).success) {
         return printError((result as { error?: string }).error || 'Failed to start task');
       }
-      printJson(result);
+      await reportStart(project, num, opts.model, result);
     });
 
   task
     .command('create-and-start')
     .description('Create + start in one step')
     .argument('<name>', 'task name')
-    .option('--prompt <text>', 'task prompt/description')
+    .option('--prompt <text>', PROMPT_HELP)
     .option('--branch <name>', 'custom branch name')
     .option('--run-hook', 'run the configured start hook immediately, no dialog')
     .option('--skip-hook', 'spawn the terminal but run no hook')
@@ -226,20 +252,24 @@ Examples:
     .option(SANDBOX_FLAG, HOOK_SANDBOX_HELP)
     .option(SURFACE_FLAG, SURFACE_HELP)
     .option(AGENT_FLAG, AGENT_HELP)
+    .option(MODEL_FLAG, MODEL_HELP)
     .action(async (name: string, opts: { prompt?: string; branch?: string } & HookFlags) => {
       const hook = resolveHookFlags(opts);
       if ('error' in hook) return printError(hook.error);
       const project = await requireProject();
+      const prompt = opts.prompt === undefined ? undefined : await readBody(opts.prompt);
       const result = await post(`/api/tasks/start${projectQuery(project)}`, {
         name,
-        prompt: opts.prompt,
+        prompt,
         branchName: opts.branch,
         ...hook,
       });
       if (!(result as { success?: boolean }).success) {
         return printError((result as { error?: string }).error || 'Failed to create and start task');
       }
-      printJson(result);
+      const started = (result as { task?: { taskNumber?: number } }).task?.taskNumber;
+      if (started === undefined) return printJson(result);
+      await reportStart(project, started, opts.model, result);
     });
 
   task
@@ -349,10 +379,10 @@ Examples:
     .command('set-description')
     .description('Set task description')
     .argument('<number>', 'task number')
-    .argument('<text...>', 'description text')
+    .argument('<text...>', 'description text, or - to read it from stdin')
     .action(async (number: string, textParts: string[]) => {
       const num = parseInt(number, 10);
-      const desc = textParts.join(' ');
+      const desc = await readBody(textParts.join(' '));
       if (isNaN(num) || !desc) return printError('Usage: ouijit task set-description <number> <text>');
       const project = await requireProject();
       const result = await patch(`/api/tasks/${num}/description${projectQuery(project)}`, { description: desc });

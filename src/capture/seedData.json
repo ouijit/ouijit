@@ -112,6 +112,12 @@
       "branch": "billing-webhook-router-128",
       "mergeTarget": "main",
       "surface": "chat"
+    },
+    {
+      "name": "Fix resume.test.ts on main",
+      "status": "todo",
+      "prompt": "resume.test.ts fails on main since 9e07b1.",
+      "createdByRun": "run-seed-fix-red-main-3"
     }
   ],
   "hooks": [
@@ -226,6 +232,251 @@
           "kind": "assistant_message",
           "text": "The feed renders and the dashboard tests pass. Next I'll wire it into the layout.",
           "status": "completed"
+        }
+      ]
+    }
+  ],
+  "automations": [
+    {
+      "id": "watch-ci-on-main",
+      "name": "Watch CI on main",
+      "inProject": true,
+      "triggers": [
+        {
+          "kind": "schedule",
+          "every": 5
+        }
+      ],
+      "agent": "opencode",
+      "sandbox": "default",
+      "instructions": "Look at the latest CI run on main. If it failed and the failure is new, find the commit that broke it and make a to-do card naming the failing test and the likely cause. If you've already made one for it, leave it.",
+      "notes": "main green since 10:20. e2e chat-follow is flaky on macOS runners; only make a card if it fails twice in a row.",
+      "runs": [
+        {
+          "minutesAgo": 3,
+          "outcome": "done",
+          "summary": "main is green: 412 tests pass",
+          "seconds": 24,
+          "woke": {
+            "source": "schedule",
+            "words": "Schedule"
+          }
+        },
+        {
+          "minutesAgo": 8,
+          "outcome": "done",
+          "summary": "main is green: 412 tests pass",
+          "seconds": 31,
+          "woke": {
+            "source": "schedule",
+            "words": "Schedule"
+          }
+        },
+        {
+          "minutesAgo": 13,
+          "outcome": "done",
+          "summary": "main is green: 412 tests pass",
+          "seconds": 40,
+          "woke": {
+            "source": "schedule",
+            "words": "Schedule"
+          }
+        },
+        {
+          "minutesAgo": 44,
+          "outcome": "done",
+          "summary": "main is red: resume.test.ts, since 9e07b1; called Fix red main",
+          "seconds": 154,
+          "woke": {
+            "source": "schedule",
+            "words": "Schedule"
+          },
+          "nodes": [
+            {
+              "kind": "tool_call",
+              "tool": "read",
+              "name": "Read",
+              "title": "Read notes.md",
+              "input": {},
+              "output": "",
+              "files": [],
+              "status": "completed"
+            },
+            {
+              "kind": "tool_call",
+              "tool": "command",
+              "name": "Bash",
+              "title": "gh run list --branch main --limit 3",
+              "input": {},
+              "command": "gh run list --branch main --limit 3",
+              "output": "",
+              "files": [],
+              "status": "completed"
+            },
+            {
+              "kind": "assistant_message",
+              "text": "main is red since 9e07b1, “Resume tasks in parallel”. resume.test.ts fails: it expects tasks back in board order, and they now come back in the order they finish.",
+              "status": "completed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "review-handoff",
+      "name": "Review handoff",
+      "inProject": true,
+      "triggers": [
+        {
+          "kind": "event",
+          "on": "task-moved",
+          "to": "in_review",
+          "inProject": true
+        }
+      ],
+      "agent": "codex",
+      "sandbox": "default",
+      "instructions": "A task moved to In review. Read its diff against its description and leave me a short note in Chat with ouijit chat send: what changed, what to look at first, and anything the description asked for that the diff doesn't do.",
+      "notes": "T-4 has no test for the empty state; said so.",
+      "runs": [
+        {
+          "minutesAgo": 52,
+          "outcome": "done",
+          "summary": "T-4: the description asks for an empty state the diff doesn't add",
+          "seconds": 96,
+          "woke": {
+            "source": "event",
+            "key": "T-4:in_review",
+            "words": "T-4 moved to In review"
+          }
+        }
+      ]
+    },
+    {
+      "id": "morning-brief",
+      "name": "Morning brief",
+      "inProject": false,
+      "triggers": [
+        {
+          "kind": "schedule",
+          "at": "8:00",
+          "days": "weekdays"
+        }
+      ],
+      "agent": "claude",
+      "sandbox": "default",
+      "instructions": "Look over every project's board and what changed since yesterday's brief: tasks moved, pull requests opened or merged, chats left waiting. Send Chat six lines or fewer on what needs me today, most pressing first.",
+      "notes": "Yesterday's brief flagged T-4; still open.",
+      "runs": [
+        {
+          "minutesAgo": 180,
+          "outcome": "done",
+          "summary": "Brief sent to Chat: 4 lines, T-4 first",
+          "seconds": 118,
+          "woke": {
+            "source": "schedule",
+            "words": "Schedule"
+          }
+        }
+      ]
+    },
+    {
+      "id": "disk-space",
+      "name": "Disk space",
+      "inProject": false,
+      "triggers": [
+        {
+          "kind": "schedule",
+          "every": 60
+        }
+      ],
+      "agent": "claude",
+      "sandbox": "default",
+      "command": "df -h / | awk 'NR==2 { print $5 \" used, \" $4 \" free\" }'; [ $(df -P / | awk 'NR==2 { print $5 }' | tr -dc 0-9) -lt 90 ]",
+      "instructions": "",
+      "notes": "",
+      "runs": [
+        {
+          "minutesAgo": 20,
+          "outcome": "failed",
+          "summary": "Exited 1: 91% used, 9.1Gi free",
+          "seconds": 1,
+          "woke": {
+            "source": "schedule",
+            "words": "Schedule"
+          },
+          "output": "91% used, 9.1Gi free\n",
+          "exitCode": 1
+        },
+        {
+          "minutesAgo": 80,
+          "outcome": "done",
+          "summary": "88% used, 12Gi free",
+          "seconds": 1,
+          "woke": {
+            "source": "schedule",
+            "words": "Schedule"
+          },
+          "output": "88% used, 12Gi free\n",
+          "exitCode": 0
+        }
+      ]
+    },
+    {
+      "id": "fix-red-main",
+      "name": "Fix red main",
+      "inProject": true,
+      "triggers": [
+        {
+          "kind": "schedule",
+          "every": 5
+        }
+      ],
+      "agent": "codex",
+      "sandbox": "default",
+      "command": "gh run list --branch main --status failure --limit 1 --json databaseId,headSha,displayTitle --jq '.[]'",
+      "instructions": "The command printed main's latest failed CI run. Find the commit that broke it, and make a to-do card naming the failing test and the likely cause. If there's a card for it already, leave it.",
+      "notes": "Card made for resume.test.ts.",
+      "runs": [
+        {
+          "minutesAgo": 2,
+          "outcome": "done",
+          "summary": "Nothing to do",
+          "seconds": 1,
+          "woke": {
+            "source": "schedule",
+            "words": "Schedule"
+          },
+          "output": "",
+          "exitCode": 0
+        },
+        {
+          "minutesAgo": 7,
+          "outcome": "done",
+          "summary": "Nothing to do",
+          "seconds": 1,
+          "woke": {
+            "source": "schedule",
+            "words": "Schedule"
+          },
+          "output": "",
+          "exitCode": 0
+        },
+        {
+          "minutesAgo": 42,
+          "outcome": "done",
+          "summary": "Made a card: resume.test.ts fails since 9e07b1",
+          "seconds": 95,
+          "woke": {
+            "source": "cli",
+            "words": "CLI",
+            "caller": {
+              "run": "run-seed-watch-ci-on-main-4",
+              "automation": "watch-ci-on-main"
+            }
+          },
+          "output": "{\"databaseId\":4471,\"displayTitle\":\"Resume tasks in parallel\",\"headSha\":\"9e07b1c\"}\n",
+          "exitCode": 0
         }
       ]
     }

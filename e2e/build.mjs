@@ -1,5 +1,5 @@
 /**
- * Builds main, preload, and renderer for E2E tests.
+ * Builds the app, ouid and the CLI for E2E tests.
  *
  * Replicates the production-mode build that electron-forge's Vite plugin
  * performs, so the app loads from files (no dev server / no port conflicts).
@@ -11,6 +11,9 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildHolder } from '../scripts/build-holder.mjs';
+import { buildOuid } from '../scripts/build-ouid.mjs';
+import { buildCliExecutable } from '../scripts/build-ouid-payload.mjs';
 
 const external = [
   'electron',
@@ -28,7 +31,10 @@ const outputs = [
   `${outRoot}/build/preload.cjs`,
   `${outRoot}/renderer/main_window/index.html`,
   'dist-cli/ouijit.js',
-  `${outRoot}/build/cli/ouijit.js`,
+  'resources/bin/ouijit',
+  'resources/bin/ouijit-holder',
+  // What the app installs on a machine it adds.
+  'dist-ouid/ouid.cjs',
 ];
 
 // So that editing a comment leaves the build, and every pass on it, as it was.
@@ -36,10 +42,13 @@ const comments = false;
 
 /** Builds each part, and says which modules went into it if it can. */
 const parts = {
+  // ouid installs it from here as the `ouijit` every terminal and chat agent the e2e app opens runs.
   cli: async () => {
-    await import('../scripts/build-cli.mjs');
+    buildHolder('resources/bin/ouijit-holder');
+    await buildCliExecutable('resources/bin');
     return null;
   },
+  ouid: async () => (await buildOuid()).inputs,
   main: async () => {
     const main = await build({
       configFile: 'vite.main.config.mts',
@@ -53,7 +62,7 @@ const parts = {
           formats: ['cjs'],
         },
         rolldownOptions: {
-          external: [...external, 'node-pty', 'koffi'],
+          external: [...external, 'koffi', 'postject'],
           output: { comments },
         },
         minify: false,
@@ -142,6 +151,9 @@ const inputs = [
   'patches',
   'e2e/build.mjs',
   'scripts/build-cli.mjs',
+  'scripts/build-ouid.mjs',
+  'scripts/build-ouid-payload.mjs',
+  'scripts/build-holder.mjs',
 ];
 
 function listFiles(entry) {
@@ -194,11 +206,4 @@ await Promise.all(
   ),
 );
 
-// A packaged app finds its CLI beside main.js, and hands that path to every
-// session it starts; without a copy there, `ouijit` fails in every terminal
-// and chat agent the e2e app opens.
-fs.mkdirSync(`${outRoot}/build/cli`, { recursive: true });
-fs.copyFileSync('dist-cli/ouijit.js', `${outRoot}/build/cli/ouijit.js`);
-
 fs.writeFileSync(builtFrom, JSON.stringify(now));
-console.log('\nE2E build complete.');

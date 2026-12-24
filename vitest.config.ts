@@ -9,6 +9,7 @@ const SHARED_PROCESS = 'vmForks';
 
 export default defineConfig({
   test: {
+    globalSetup: ['./src/__tests__/holderGuard.ts'],
     projects: [
       {
         test: {
@@ -27,6 +28,7 @@ export default defineConfig({
       {
         test: {
           name: 'integration',
+          globalSetup: ['./src/__tests__/integration/build.ts'],
           setupFiles: ['./src/__tests__/agentGuard.ts', './src/__tests__/integration/setup.ts'],
           include: ['src/__tests__/integration/**/*.test.ts'],
           exclude: ['e2e/**', 'node_modules/**'],

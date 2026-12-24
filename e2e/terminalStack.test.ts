@@ -33,7 +33,7 @@ async function newShell(appPage: Page): Promise<string> {
 
 const projectOrder = (appPage: Page, projects: string[]): Promise<string[]> =>
   appPage.evaluate((projects) => {
-    const s = (window as any).__terminalStore.getState();
+    const s = (window as any).__terminalStore?.getState() ?? { order: [] };
     return s.order.map((id: string) => s.displayStates[id].projectPath).filter((p: string) => projects.includes(p));
   }, projects);
 
@@ -54,9 +54,10 @@ test('the sidebar navigates: a board from its project row, a terminal from the b
   electronApp,
   testRepo,
   userDataDir,
+  scratch,
 }) => {
   test.setTimeout(120_000);
-  const other = createTestRepo('other-project');
+  const other = createTestRepo('other-project', scratch);
   let relaunched: ElectronApplication | undefined;
   try {
     await appPage.evaluate(
@@ -118,7 +119,7 @@ test('the sidebar navigates: a board from its project row, a terminal from the b
     await pressInTerminal(appPage, 'w');
     await expect.poll(() => front(appPage), { timeout: 10_000 }).toBe(beforeReload[1]);
 
-    // Quitting ends the shells; resuming on the next launch brings them back in the same order.
+    // Quitting leaves the shells running; the next launch shows them in the same order.
     await appPage.clock.install();
     await openBoard(appPage, other.repoPath);
     await newShell(appPage);
@@ -129,11 +130,9 @@ test('the sidebar navigates: a board from its project row, a terminal from the b
 
     relaunched = await launchApp(userDataDir);
     const page = await relaunched.firstWindow();
-    await page.getByRole('button', { name: 'Reopen', exact: true }).click({ timeout: 20_000 });
     await expect.poll(() => projectOrder(page, projects), { timeout: 30_000 }).toEqual(beforeQuit);
   } finally {
     await relaunched?.close().catch(() => {});
-    other.cleanup();
   }
 });
 

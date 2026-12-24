@@ -8,7 +8,7 @@ import { purgeTask, trashTask } from '../taskTrash';
 const PROJECT = '/test/attachment-cleanup';
 
 async function makeAttachment(): Promise<string> {
-  const result = await saveAttachment(new Uint8Array([1, 2, 3]), 'png');
+  const result = await saveAttachment(new Uint8Array([1, 2, 3]), 'shot.png');
   expect(result.success).toBe(true);
   return result.path!;
 }

@@ -21,10 +21,10 @@ export default class PassReporter {
     const dir = path.join(process.env.OUIJIT_E2E_RECORDINGS, test.id);
     const passed = test.outcome() === 'expected' || (test.outcome() === 'skipped' && !fs.existsSync(dir));
     if (!passed || result.retry > 0) return forgetPass(test.id);
-    const launches = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+    const recordings = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
     recordPass(
       test.id,
-      launches.map((name) => readEntries(path.join(dir, name))),
+      recordings.map((name) => readEntries(path.join(dir, name))),
       this.state.outputs,
     );
     fs.rmSync(dir, { recursive: true, force: true });

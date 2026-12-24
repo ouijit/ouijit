@@ -20,6 +20,7 @@ import type {
   McpAction,
   SequencedChatEvent,
   CardChatSummary,
+  CardSession,
 } from './chat/model';
 import type { DriverProbe } from './agents';
 import type { ChatDelivery, ChatStartOptions } from './chat/startOptions';
@@ -60,6 +61,7 @@ import type {
   LinearScope,
 } from './linear/types';
 import type { DiffNote, SaveDiffNoteInput } from './diffNotes';
+import type { AutomationSummary, AutomationView, RunView, SkippedView, TriggerResult } from './automations/types';
 import type { TaskPurgeResult, TaskRestoreResult, TaskTrashResult, TaskTrashRisk, TrashContents } from './trashTypes';
 import type { MarkdownFile } from './markdownFiles';
 import type { DiffLensTarget } from './lens/worktreeSubject';
@@ -165,19 +167,8 @@ export type {
   PrFileVersions,
 } from './github/types';
 
-/**
- * Per-terminal UI state captured for cross-launch session restore.
- *
- * Lives in `lastSession:snapshot` global setting as JSON. Restoring the live
- * shell process is impossible across an app quit — these fields preserve the
- * configuration around it (plan attachment, panel layout, last runner script
- * to one-click re-run).
- */
-/** One persisted user-managed panel in the multi-panel snapshot shape. */
-/** Global-settings key the session snapshot persists under. */
-export const SNAPSHOT_KEY = 'lastSession:snapshot';
-
-export interface SnapshotPanel {
+/** One of a card's tabs, as ouid keeps it between windows. */
+export interface CardPanel {
   kind: 'runner' | 'browser' | 'plan';
   /** runner */
   scriptName?: string | null;
@@ -195,62 +186,188 @@ export interface SnapshotPanel {
   planPath?: string | null;
 }
 
-export interface SnapshotTerminalUi {
-  /** New shape: the ordered tab list. Absence means a legacy snapshot. */
-  panels?: SnapshotPanel[];
+export interface CardLayout {
+  panels?: CardPanel[];
   /** Index of the active panel within `panels`, or null when none was active. */
   activePanelIndex?: number | null;
   /** Whether the active panel was full-width. */
   panelFullWidth?: boolean;
   /** Automatic diff takeover state (separate from the panel tabs). */
   diffPanelOpen?: boolean;
-  /** Older snapshots omit it; restore those untagged. */
   tags?: string[];
-
-  // ── Legacy singleton fields (kept optional for back-compat) ──────────
-  planPath?: string | null;
-  planPanelOpen?: boolean;
-  browser?: {
-    url: string | null;
-    panelOpen: boolean;
-    fullWidth: boolean;
-  } | null;
-  runner?: {
-    scriptName: string | null;
-    scriptCommand: string;
-    panelOpen: boolean;
-    fullWidth: boolean;
-  } | null;
 }
 
-export interface SnapshotTerminal {
-  /** Live PTY id at capture time. Useful only for a renderer-reload reconnect
-   *  (PTYs survive); meaningless across a full quit. Older snapshots omit it. */
-  ptyId?: string;
-  projectPath: string;
-  taskNumber: number | null;
-  worktreePath: string | null;
-  worktreeBranch: string | null;
-  /** A backend, or the spec its session resolved to; omitted/'none' for a host shell. */
-  sandboxProvider?: SandboxPlacement;
-  /** A chat card comes back as its chat, resuming the conversation under the same id. */
-  surface?: 'chat';
-  chatAgent?: ChatAgentId;
-  label: string | null;
-  ordinalInProject: number;
-  isActiveInProject: boolean;
-  /** Place in the recency order across every project, 0 in front. Older snapshots omit it. */
-  recencyRank?: number;
-  ui: SnapshotTerminalUi;
+/**
+ * Each open card's panels and layout, and when it was last brought forward,
+ * kept by ouid so whichever window shows the card next puts it back the same.
+ * A chat card is kept even while its agent is stopped, which is the only
+ * record that the card is open.
+ */
+export interface CardState {
+  ui?: CardLayout;
+  focusedAt?: number;
+  chat?: boolean;
 }
 
-export interface LastSessionSnapshot {
-  version: 1;
-  capturedAt: string;
-  activeProjectPath: string | null;
-  terminals: SnapshotTerminal[];
-  /** Each project's last board or terminal stack. Older snapshots omit it. */
-  views?: Record<string, { stack: string } | { page: 'board' }>;
+/**
+ * `idle`: on, and dialed only once something needs it. `needs_install`: no
+ * Ouijit there, waiting for the user to agree to copy it. `needs_update`: its
+ * ouid speaks another protocol generation. `rebuilt`: a different ouid answers
+ * than the one first trusted there.
+ */
+export type MachineStatus =
+  | 'idle'
+  | 'connecting'
+  | 'installing'
+  | 'connected'
+  | 'needs_install'
+  | 'needs_update'
+  | 'needs_login'
+  | 'rebuilt'
+  | 'unreachable'
+  | 'unsupported';
+
+/** `removed` false: the machine couldn't be reached, and nothing changed. */
+/** When this launch's app process reached each step, in ms since the epoch. */
+export interface LaunchTimes {
+  processStartAt: number;
+  appReadyAt: number;
+  /** When the app had to start ouid; null when one was already running. */
+  ouidStartAt: number | null;
+  connectedAt: number;
+}
+
+/** ouid has not answered for a while, its output log saying why, or it is a newer Ouijit than the app. */
+export type OuidFailure = { reason: 'unanswered'; logPath: string } | { reason: 'newer'; version: string };
+
+export interface MachineRemoval {
+  removed: boolean;
+  /** What Ouijit installed there was deleted, as it is unless the machine was forgotten unreached. */
+  uninstalled: boolean;
+  machines: MachineInfo[];
+}
+
+export interface MachineInfo {
+  /** An ~/.ssh/config Host, or a target typed in as `user@host:port`. */
+  host: string;
+  enabled: boolean;
+  /** Typed in rather than found in ~/.ssh/config. */
+  added: boolean;
+  status: MachineStatus | null;
+  detail?: string;
+  /** The ouid running there. */
+  version?: string;
+  /** What installing would copy there, for the user to agree to. */
+  installs?: string;
+  /** Older than this computer's, and compatible: it runs on until the user updates it. */
+  update?: { from: string; to: string };
+  /** On Linux, where its ouid ends at logout: the command that keeps it running. */
+  linger?: string;
+  /** Why nothing sandboxed starts there: no nono could be verified for it. */
+  noSandbox?: string;
+  forwardAgent: boolean;
+  startAtBoot: boolean;
+  /** What it is called here: the name given when it was added, else its host. */
+  name: string;
+  /** Where ssh reaches it, `user@hostname[:port]`, as ~/.ssh/config resolves the host. */
+  target: string;
+  /** How many of its projects this computer lists. */
+  projects: number;
+  /** When it last answered, in ms since the epoch. */
+  lastSeen?: number;
+  /** When it will be dialed again by itself, in ms since the epoch. */
+  retryAt?: number;
+  /** Being added: not saved until its ouid answers. */
+  adding?: MachineAdding;
+  /** Its system as it reports it, e.g. `Ubuntu 24.04, x86_64`. */
+  system?: string;
+  /** The nono there, e.g. `0.9.2`, when one was verified and installed. */
+  sandbox?: string;
+  /** When rebuilt: short fingerprints of the ouid trusted before and the one answering now. */
+  identity?: { was: string; now: string };
+  /** Agent CLIs found there, as last checked. */
+  agents?: { agent: string; version?: string; installed: boolean; loggedIn?: boolean }[];
+  /** When `linger` was last checked, in ms since the epoch. */
+  lingerChecked?: number;
+  /** Updating to this release, once its chats finish their turns. */
+  updatingTo?: string;
+  /** Its home folder, as `ssh://host/...`, once connected. */
+  home?: string;
+}
+
+/** A machine part way through being added, or failed at it. */
+export interface MachineAdding {
+  step: 'connecting' | 'installing' | 'starting';
+  /** Why it failed, when it has; nothing was saved. */
+  error?: { reason: string; hint: string; login: boolean };
+  /** Reached, with nothing installed: what installing would copy there, for the user to agree to. */
+  consent?: { what: string; where: string; size?: string }[];
+}
+
+/** A Host from ~/.ssh/config, offered as a machine to add. */
+export interface SshHost {
+  host: string;
+  /** `user@hostname[:port]` as the config resolves it. */
+  target: string;
+}
+
+/** What runs on one machine, for Stop All and the menu bar. */
+export interface MachineSessions {
+  /** null for this computer. */
+  host: string | null;
+  name: string;
+  /** Terminals running an agent, and chats. */
+  agents: number;
+  /** Of those, how many have a turn running. */
+  working: number;
+  /** Terminals with no agent in them. */
+  terminals: number;
+  /** Agents that finished a turn or wait on an approval. */
+  waiting: { label: string; projectPath: string; sessionId: string }[];
+  /** Every terminal and chat there, labelled `<project> / <card>`. */
+  sessions: { label: string; projectPath: string; sessionId: string; working: boolean }[];
+}
+
+/** A folder on some machine, listed for the folder browser. */
+export interface FolderListing {
+  /** The folder listed, `ssh://host/...` on another machine. */
+  path: string;
+  home: string;
+  entries: { name: string; path: string; branch?: string }[];
+  /** Git folders opened lately on the same machine, with their branches. */
+  recent: { path: string; branch?: string }[];
+}
+
+export interface KeepAwakeStatus {
+  on: boolean;
+  /** Agents with a turn running on this computer. */
+  here: number;
+  /** Names of other machines where agents are working. */
+  elsewhere: string[];
+}
+
+export type MachineOption = 'forwardAgent' | 'startAtBoot';
+
+/** An API call one ouid hands another, about a session or project on that one's machine. */
+export interface ForwardedCall {
+  method: string;
+  segments: string[];
+  query: [string, string][];
+  body: Record<string, unknown>;
+  /** A sandboxed caller's, already allowed at its access by the machine it came from: what scope it had there. */
+  fromSandbox?: { scope: 'host' | 'sandbox' };
+}
+
+/** Linear's response to a request another machine's ouid relayed here. */
+export interface RelayAnswer {
+  status: number;
+  headers: [string, string][];
+  body: string;
+}
+
+export interface ForwardedAnswer {
+  status: number;
+  data: unknown;
 }
 
 export interface RunConfig {
@@ -293,6 +410,8 @@ export interface CliHookControl {
   surface?: 'terminal' | 'chat';
   /** The chat's agent, instead of the one the project's tasks open with. */
   agent?: ChatAgentId;
+  /** The chat's model, chosen before its first message. */
+  model?: string;
 }
 
 /** A CLI move as the window runs it: absent `sandbox` runs the hook where it or the project says. */
@@ -384,6 +503,8 @@ export interface PtyReconnectResult {
   /** Terminal cols at time of last resize (for accurate buffer replay) */
   lastCols?: number;
   lastRows?: number;
+  /** Set when the terminal had already ended: its exit was pushed before this answer, and may have reached the window first. */
+  exitCode?: number;
   error?: string;
 }
 
@@ -407,20 +528,22 @@ export interface PtyAPI {
   kill(ptyId: PtyId): void;
   setLabel(ptyId: PtyId, label: string): void;
   onData(ptyId: PtyId, callback: (data: string) => void): () => void;
-  onExit(ptyId: PtyId, callback: (exitCode: number) => void): () => void;
+  onExit(ptyId: PtyId, callback: (exitCode: number, killed: boolean) => void): () => void;
   getActiveSessions(): Promise<ActiveSession[]>;
   reconnect(ptyId: PtyId): Promise<PtyReconnectResult>;
-  /** Update window reference after reconnection */
-  setWindow(): void;
+  /** ouid started this terminal again after losing it; its card redraws. */
+  onRestarted(callback: (ptyId: PtyId) => void): () => void;
 }
 
 export interface ChatAPI {
-  probe(agent: ChatAgentId): Promise<DriverProbe>;
+  probe(agent: ChatAgentId, projectPath?: string, fresh?: boolean): Promise<DriverProbe>;
   start(options: ChatStartOptions): Promise<ChatSnapshot>;
   snapshot(id: string): Promise<ChatSnapshot | null>;
   listLive(): Promise<ChatSessionInfo[]>;
+  listCards(): Promise<CardSession[]>;
   since(id: string, seq: number): Promise<SequencedChatEvent[] | null>;
   latestForTask(projectPath: string, taskId: number): Promise<ChatSnapshot | null>;
+  emptyForTask(projectPath: string, taskId: number): Promise<ChatSessionInfo | null>;
   cardChats(projectPath: string): Promise<CardChatSummary[]>;
   prompt(
     id: string,
@@ -431,6 +554,10 @@ export interface ChatAPI {
   interrupt(id: string): Promise<void>;
   /** An image attachment as a data URL, or null for anything else. */
   attachmentPreview(path: string): Promise<string | null>;
+  /** A copy a finished reply kept of an image it showed, by its name in the reply's `images`. */
+  keptImage(id: string, name: string): Promise<string | null>;
+  /** An image a reply shows, read from the chat's machine as the file is now. */
+  localImage(id: string, href: string): Promise<string | null>;
   /** Bytes, or null for a file that is gone. */
   attachmentSize(path: string): Promise<number | null>;
   setModel(id: string, model: string): Promise<void>;
@@ -438,6 +565,7 @@ export interface ChatAPI {
   setMode(id: string, mode: string): Promise<void>;
   rewind(id: string, userMessageId: string): Promise<void>;
   compact(id: string): Promise<void>;
+  runUnsandboxed(id: string): Promise<void>;
   mcp(id: string, action: McpAction): Promise<void>;
   stopBackground(id: string, taskId: string): Promise<void>;
   backgroundOutput(id: string, taskId: string): Promise<string | null>;
@@ -449,6 +577,36 @@ export interface ChatAPI {
   onEvent(callback: (sessionId: string, event: SequencedChatEvent) => void): () => void;
   /** A card's chat not running has a message waiting for it. */
   onWanted(callback: (sessionId: string) => void): () => void;
+}
+
+/** Automations, addressed by folder: an ssh:// one is on that machine. */
+export interface AutomationsAPI {
+  list(): Promise<AutomationSummary[]>;
+  get(folder: string): Promise<AutomationView>;
+  /** Newest first; `before` a run's id, for the page after it. */
+  runs(folder: string, limit?: number, before?: string): Promise<RunView[]>;
+  /** Calls that started no run, newest first; with `since`, only those at or after it. */
+  skipped(folder: string, since?: number): Promise<SkippedView[]>;
+  seen(folder: string): Promise<void>;
+  /** With `at`, an ssh:// path on another machine, it is made there. */
+  create(body: Record<string, unknown>, at?: string): Promise<AutomationView & { secret?: string }>;
+  edit(folder: string, body: Record<string, unknown>): Promise<AutomationView & { secret?: string }>;
+  confirm(folder: string): Promise<AutomationView>;
+  pause(folder: string): Promise<AutomationView>;
+  resume(folder: string): Promise<AutomationView>;
+  run(folder: string): Promise<TriggerResult>;
+  delete(folder: string): Promise<void>;
+  rotateSecret(folder: string): Promise<{ secret: string }>;
+  setNotes(folder: string, notes: string): Promise<void>;
+  restoreNotes(folder: string, runId: string): Promise<void>;
+  hookFailed(
+    projectPath: string,
+    taskNumber: number | null,
+    hook: string,
+    label: string,
+    exitCode?: number,
+  ): Promise<void>;
+  onChanged(callback: () => void): () => void;
 }
 
 /** The app-wide chat: its conversations, each running under its settings, that steer the rest. */
@@ -468,6 +626,10 @@ export interface HomeChatAPI {
   /** To the trash. */
   delete(id: string): Promise<HomeChatState>;
   restore(id: string): Promise<HomeChatState>;
+  /** Appended to the pins. */
+  pin(id: string): Promise<HomeChatState>;
+  unpin(id: string): Promise<HomeChatState>;
+  setPinned(ids: string[]): Promise<HomeChatState>;
   onChanged(callback: (state: HomeChatState) => void): () => void;
 }
 
@@ -539,7 +701,7 @@ export interface TaskAPI {
     parentTaskNumber: number | null,
     mergeTarget?: string,
   ): Promise<{ success: boolean; error?: string }>;
-  saveAttachment(data: Uint8Array, ext: string): Promise<{ success: boolean; path?: string; error?: string }>;
+  saveAttachment(data: Uint8Array, name: string): Promise<{ success: boolean; path?: string; error?: string }>;
 }
 
 /** Git plumbing only; task operations live on TaskAPI. */
@@ -566,7 +728,7 @@ export interface WorktreeAPI {
   getMainBranch(projectPath: string): Promise<string>;
 }
 
-export type ProjectIconProblem = 'format' | 'size' | 'pixels' | 'project';
+export type ProjectIconProblem = 'format' | 'size' | 'pixels' | 'project' | 'machine';
 
 export type ProjectIconResult = { success: true } | { success: false; problem: ProjectIconProblem; error: string };
 
@@ -576,6 +738,7 @@ export interface Project {
   /** Custom icon color override; when unset the color is generated from the name. */
   iconColor?: string;
   iconUrl?: string;
+  iconTransparent?: boolean;
 }
 
 /**
@@ -607,6 +770,11 @@ export interface ElectronAPI {
   openProject(path: string): Promise<{ success: boolean; error?: string }>;
   /** Reveal a directory in the OS file manager (Finder, Explorer, ...) */
   openInFinder(path: string): Promise<{ success: boolean; error?: string }>;
+  /** macOS: whether the app and its background server have Full Disk Access, and the pane that grants it. */
+  fileAccess: {
+    status(): Promise<{ app: boolean; server: boolean }>;
+    openSettings(): Promise<void>;
+  };
   /** Open a file at a specific line in the user's editor (auto-detects, falls back to hook) */
   openFileInEditor(
     projectPath: string,
@@ -617,6 +785,7 @@ export interface ElectronAPI {
   openExternal(url: string): Promise<void>;
   pty: PtyAPI;
   chat: ChatAPI;
+  automations: AutomationsAPI;
   homeChat: HomeChatAPI;
   trash: TrashAPI;
   worktree: WorktreeAPI;
@@ -650,7 +819,8 @@ export interface ElectronAPI {
   /** Stop a clone and drop what it had written, or clear one that failed */
   cancelClone(projectPath: string): Promise<void>;
   retryClone(projectPath: string): Promise<StartCloneResult>;
-  onClonesChanged(callback: (jobs: CloneJob[]) => void): () => void;
+  /** `home` is the home of the machine whose clones `jobs` are, named as paths on it are. */
+  onClonesChanged(callback: (jobs: CloneJob[], home: string) => void): () => void;
   onCloneLanded(callback: (projectPath: string) => void): () => void;
   rendererListening(): void;
   /** Repos the signed-in `gh` user can clone */
@@ -658,8 +828,8 @@ export interface ElectronAPI {
   /** Whether a named repo exists */
   resolveGithubRepo(identity: RepoIdentity): Promise<ResolvedRepo>;
   showFolderPicker(options?: FolderPickerOptions): Promise<{ canceled: boolean; filePaths: string[] }>;
-  /** Get the folder new projects are created in (setting or built-in default) */
-  getDefaultProjectsFolder(): Promise<string>;
+  /** Get the folder new projects are created in (setting or built-in default), on the machine `on` names */
+  getDefaultProjectsFolder(on?: string): Promise<string>;
   /** Ask to change the projects folder; returns whether affected projects need a user decision */
   prepareProjectsFolderChange(newFolder: string): Promise<ProjectsFolderChangePlan>;
   /** Apply a projects folder change with the user's chosen action for affected projects */
@@ -677,13 +847,20 @@ export interface ElectronAPI {
   setProjectIcon(projectPath: string, image: Uint8Array): Promise<ProjectIconResult>;
   clearProjectIcon(projectPath: string): Promise<ProjectIconResult>;
   onFullscreenChange(callback: (isFullscreen: boolean) => void): () => void;
+  isFullscreen(): Promise<boolean>;
   onNavigate(callback: (direction: 'back' | 'forward') => void): () => void;
   /** Zoom pressed, with the window's zoom level for a browser tab's Actual Size. */
   onZoom(callback: (direction: ZoomDirection, windowLevel: number) => void): () => void;
   /** Zoom the window, keeping each browser tab's own zoom on top of it. */
   zoomWindow(direction: ZoomDirection): Promise<void>;
+  /** Resolves once ouid answers and every other call can be made, however long that takes. */
+  whenOuidReady(): Promise<LaunchTimes>;
   /** Listen for app update availability (Linux only) */
   onUpdateAvailable(callback: (info: { version: string; url: string }) => void): () => void;
+  /** Listen for what a check for updates is doing, and a restart waiting on chats (macOS) */
+  onUpdateStatus(callback: (status: UpdateStatus) => void): () => void;
+  /** Stop a restart waiting on chats to finish. */
+  cancelUpdate(): Promise<void>;
   /** Listen for a spawned shell that has no integration provider (fish/zsh/bash are integrated) */
   onShellUnsupported(callback: (info: { shell: string }) => void): () => void;
   /** Listen for a sandbox launcher that exited non-zero before starting the shell */
@@ -692,6 +869,45 @@ export interface ElectronAPI {
   /** Listen for "What's New" on first launch after update */
   onWhatsNew(callback: (info: { version: string; notes: string }) => void): () => void;
   onShowAbout(callback: (info: { version: string }) => void): () => void;
+  onOpenSettings(callback: () => void): () => void;
+  /** The app found ouid again after losing it. */
+  onOuidReconnected(callback: () => void): () => void;
+  onOuidFailed(callback: (failure: OuidFailure | null) => void): () => void;
+  machines: {
+    list(): Promise<MachineInfo[]>;
+    refreshAgents(): Promise<void>;
+    setEnabled(host: string, enabled: boolean): Promise<MachineInfo[]>;
+    /** Connects, installs and starts it; saved only once its ouid answers. Progress comes as `adding`. */
+    add(target: string, name?: string): Promise<MachineInfo[]>;
+    cancelAdd(host: string): Promise<MachineInfo[]>;
+    remove(host: string, forget?: boolean): Promise<MachineRemoval>;
+    sshHosts(): Promise<SshHost[]>;
+    cancelUpdate(host: string): Promise<MachineInfo[]>;
+    retrySandbox(host: string): Promise<MachineInfo[]>;
+    install(host: string): Promise<MachineInfo[]>;
+    trust(host: string): Promise<MachineInfo[]>;
+    connect(host: string): Promise<MachineInfo[]>;
+    loginCommand(host: string): Promise<{ command: string; cwd: string }>;
+    setOption(host: string, option: MachineOption, on: boolean): Promise<MachineInfo[]>;
+    onChanged(callback: (machines: MachineInfo[]) => void): () => void;
+    /** Folders on a machine, `~` for its home; `ssh://host/...` for another machine. */
+    listFolder(path: string): Promise<FolderListing>;
+  };
+  sessions: {
+    summary(): Promise<MachineSessions[]>;
+    /** Stops every terminal and chat on one machine, or on all with no host; resolves with how many are left. */
+    stopAll(host?: string | null): Promise<{ left: number }>;
+    onConfirmStopAll(callback: () => void): () => void;
+    onFocus(callback: (sessionId: string, projectPath: string) => void): () => void;
+  };
+  power: {
+    status(): Promise<KeepAwakeStatus>;
+    onChanged(callback: (status: KeepAwakeStatus) => void): () => void;
+  };
+  cards: {
+    states(): Promise<Record<string, CardState>>;
+    setState(id: string, state: CardState | null): void;
+  };
   /** Listen for CLI changes (sentinel file written by ouijit CLI) */
   onCliChange(
     callback: (payload: { project: string; action: string; resource: string; message?: string; ts: number }) => void,
@@ -1154,7 +1370,7 @@ export interface CliTerminalOp {
   /** open. Absent opens where the project's own would. */
   sandbox?: SandboxPlacement;
   /** open: a new chat, on the task as its menu's New chat opens or on the project as the sidebar's does, rather than a terminal. */
-  chat?: { id?: PtyId; agent?: ChatAgentId; prompt?: string };
+  chat?: { id?: PtyId; agent?: ChatAgentId; prompt?: string; model?: string };
 }
 
 /** Renderer's reply for a {@link CliTerminalOp}. */
@@ -1273,6 +1489,8 @@ export interface FailedCloneJob extends CloneJobBase {
   error: string;
   /** git's stderr, for a failure the message alone does not explain. */
   output?: string;
+  /** On another machine: gh is not signed in there, and GitHub accepted no SSH key from it. */
+  noAccess?: boolean;
 }
 
 export type CloneJob = (CloneJobBase & { status: 'cloning' }) | FailedCloneJob;
@@ -1338,3 +1556,12 @@ declare global {
 
 /** Zoom In, Zoom Out or Actual Size, from the View menu or its keys. */
 export type ZoomDirection = 'in' | 'out' | 'reset';
+
+export type UpdateStatus =
+  | { kind: 'checking' }
+  | { kind: 'downloading'; version: string | null }
+  | { kind: 'up-to-date' }
+  | { kind: 'failed' }
+  | { kind: 'install-failed' }
+  | { kind: 'restart-waiting'; chats: number }
+  | { kind: 'done' };

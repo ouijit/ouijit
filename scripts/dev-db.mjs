@@ -104,10 +104,11 @@ function reset() {
       removed++;
     }
   }
-  const seedDir = seedProjectDir();
-  if (existsSync(seedDir)) {
-    rmSync(seedDir, { recursive: true, force: true });
-    removed++;
+  for (const seeded of [seedProjectDir(), join(dir, 'automations')]) {
+    if (existsSync(seeded)) {
+      rmSync(seeded, { recursive: true, force: true });
+      removed++;
+    }
   }
   console.log(`Target: ${dir}`);
   if (removed > 0) {
@@ -195,7 +196,7 @@ async function seed() {
     const sortOrder = (sortByStatus[status] = (sortByStatus[status] ?? -1) + 1);
     const worktreePath = t.branch ? join(dirname(projectPath), `${projectName}-worktrees`, `T-${taskNumber}`) : null;
     const createdAt = new Date(Date.now() - (seedData.tasks.length - i) * 3600_000).toISOString();
-    return `INSERT INTO tasks (project_path, task_number, name, status, prompt, branch, worktree_path, merge_target, sort_order, created_at, parent_task_number, github_pr_number, github_issue_number, linear_issue_id, linear_issue_identifier, suggested_branch, surface) VALUES ('${esc(projectPath)}', ${taskNumber}, '${esc(t.name)}', '${esc(status)}', ${nullable(t.prompt)}, ${nullable(t.branch)}, ${nullable(worktreePath)}, ${nullable(t.mergeTarget)}, ${sortOrder}, '${esc(createdAt)}', ${t.parentTaskNumber ?? 'NULL'}, ${t.githubPrNumber ?? 'NULL'}, ${t.githubIssueNumber ?? 'NULL'}, ${nullable(t.linearIssueId)}, ${nullable(t.linearIssueIdentifier)}, ${nullable(t.suggestedBranch)}, ${nullable(t.surface)});`;
+    return `INSERT INTO tasks (project_path, task_number, name, status, prompt, branch, worktree_path, merge_target, sort_order, created_at, parent_task_number, github_pr_number, github_issue_number, linear_issue_id, linear_issue_identifier, suggested_branch, surface, created_by_run) VALUES ('${esc(projectPath)}', ${taskNumber}, '${esc(t.name)}', '${esc(status)}', ${nullable(t.prompt)}, ${nullable(t.branch)}, ${nullable(worktreePath)}, ${nullable(t.mergeTarget)}, ${sortOrder}, '${esc(createdAt)}', ${t.parentTaskNumber ?? 'NULL'}, ${t.githubPrNumber ?? 'NULL'}, ${t.githubIssueNumber ?? 'NULL'}, ${nullable(t.linearIssueId)}, ${nullable(t.linearIssueIdentifier)}, ${nullable(t.suggestedBranch)}, ${nullable(t.surface)}, ${nullable(t.createdByRun)});`;
   });
   const nextTaskNumber = seedData.tasks.length + 1;
   sql.push(
@@ -249,6 +250,75 @@ async function seed() {
     );
   }
 
+  // Automations — a folder each under the dev data folder, as getAutomationsRoot() keeps them for a dev build,
+  // with their runs, each run's delivery, and a transcript where one is given
+  const automationsDir = join(devDbDir(), 'automations');
+  for (const automation of seedData.automations ?? []) {
+    const dir = join(automationsDir, automation.id);
+    mkdirSync(dir, { recursive: true });
+    const project = automation.inProject ? projectPath : null;
+    const triggers = automation.triggers.map(({ inProject, ...trigger }) =>
+      inProject ? { ...trigger, project: projectPath } : trigger,
+    );
+    const frontmatter = [
+      ['name', automation.name],
+      ['project', project],
+      ['triggers', triggers],
+      ['agent', automation.agent],
+      ['sandbox', automation.sandbox],
+      ['state', 'active'],
+      ['cap', 30],
+      ['time-limit', 15],
+      ['run', automation.command],
+    ]
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => `${key}: ${JSON.stringify(value)}`);
+    writeFileSync(join(dir, 'automation.md'), `---\n${frontmatter.join('\n')}\n---\n\n${automation.instructions}\n`);
+    writeFileSync(join(dir, 'notes.md'), `${automation.notes}\n`);
+    for (const [index, run] of automation.runs.entries()) {
+      const runId = `run-seed-${automation.id}-${index + 1}`;
+      const sessionId = run.nodes ? `auto-seed-${automation.id}-${index + 1}` : null;
+      const startedAt = Date.now() - run.minutesAgo * 60_000;
+      const endedAt = startedAt + run.seconds * 1000;
+      const key = run.woke.key ?? `${run.woke.source}:${randomUUID()}`;
+      const caller = run.woke.caller ?? {};
+      const callerValues = [caller.session, caller.run, caller.automation].map(nullable).join(', ');
+      sql.push(
+        `INSERT INTO automation_runs (id, automation_id, session_id, trial, started_at, ended_at, outcome, summary, notes_before, notes_after, output, exit_code, caller_session, caller_run, caller_automation) VALUES ('${runId}', '${automation.id}', ${nullable(sessionId)}, 0, ${startedAt}, ${endedAt}, '${run.outcome}', '${esc(run.summary)}', NULL, NULL, ${run.output === undefined ? 'NULL' : `'${esc(run.output)}'`}, ${run.exitCode ?? 'NULL'}, ${callerValues});`,
+        `INSERT INTO automation_deliveries (automation_id, at, source, key, words, payload, status, run_id, caller_session, caller_run, caller_automation) VALUES ('${automation.id}', ${startedAt}, '${run.woke.source}', '${esc(key)}', '${esc(run.woke.words)}', NULL, 'accepted', '${runId}', ${callerValues});`,
+      );
+      if (!sessionId) continue;
+      const now = new Date(endedAt).toISOString();
+      const cwd = project ?? dir;
+      const info = {
+        id: sessionId,
+        role: 'automation',
+        label: automation.name,
+        agent: automation.agent,
+        agentSessionId: null,
+        projectPath: project ?? dir,
+        cwd,
+        worktreePath: null,
+        sandbox: null,
+        taskId: null,
+        status: 'exited',
+        capabilities: {},
+        models: [],
+        efforts: [],
+        modes: [],
+        commands: [],
+      };
+      const nodeInserts = run.nodes.map((node, position) => {
+        const nodeId = `seed-${automation.id}-${index}-${position}`;
+        const body = JSON.stringify({ id: nodeId, parentId: null, createdAt: startedAt, ...node });
+        return `INSERT INTO chat_nodes (session_id, node_id, position, body) VALUES ('${sessionId}', '${nodeId}', ${position}, '${esc(body)}');`;
+      });
+      sql.push(
+        `INSERT INTO chat_sessions (id, project_path, task_id, cwd, worktree_path, agent, agent_session_id, sandbox, info, seq, created_at, updated_at, role) VALUES ('${sessionId}', '${esc(project ?? dir)}', NULL, '${esc(cwd)}', NULL, '${esc(automation.agent)}', NULL, NULL, '${esc(JSON.stringify(info))}', 0, '${now}', '${now}', 'automation');\n${nodeInserts.join('\n')}`,
+      );
+    }
+  }
+
   // Plan markdown
   const plansDir = join(projectPath, 'plans');
   mkdirSync(plansDir, { recursive: true });
@@ -266,7 +336,7 @@ async function seed() {
 
   console.log(`Seeded demo project at ${projectPath}`);
   console.log(
-    `  ${seedData.tasks.length} tasks, ${seedData.hooks.length} hooks, ${seedData.scripts.length} scripts, ${(seedData.chats ?? []).length} chats`,
+    `  ${seedData.tasks.length} tasks, ${seedData.hooks.length} hooks, ${seedData.scripts.length} scripts, ${(seedData.chats ?? []).length} chats, ${(seedData.automations ?? []).length} automations`,
   );
 }
 

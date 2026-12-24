@@ -1,3 +1,5 @@
+import { listenForFullscreen } from '../components/fullscreen';
+import { listenForUpdateStatus } from '../components/updateStatus';
 import { useEffect } from 'react';
 import { useAppStore } from '../stores/appStore';
 import { SANDBOX_LABELS, type CliMove, type HookType, type TaskStatus, type TaskWithWorkspace } from '../types';
@@ -12,6 +14,8 @@ import { hookSandbox, hookTypeForTransition } from '../services/hookRun';
 import { useWaitingStore } from '../stores/waitingStore';
 import { completeTask } from '../services/taskCompletion';
 import { reloadTheme } from '../theme/themeManager';
+import { useStopAllStore } from '../stores/stopAllStore';
+import { focusTerminal, navigate, openProject } from '../components/navigation';
 import log from 'electron-log/renderer';
 
 const ipcLog = log.scope('ipcListeners');
@@ -22,12 +26,13 @@ type CliStart = CliMove & {
   branch: string;
 };
 
-function hookOptions({ hookMode, hookCommand, sandbox, surface, agent }: CliMove) {
+function hookOptions({ hookMode, hookCommand, sandbox, surface, agent, model }: CliMove) {
   return {
     hookControl: hookMode ? { mode: hookMode, command: hookCommand } : undefined,
     sandbox,
     surface,
     agent,
+    model,
   };
 }
 
@@ -106,6 +111,7 @@ async function spawnTerminalForCliStart(projectPath: string, start: CliStart): P
       task,
       ...hookOptions(control),
       background,
+      emptyChat: false,
     }),
   );
 }
@@ -125,7 +131,14 @@ async function runCliTransition(
     task,
     { ...transition, hookType: hookTypeForTransition(origStatus, newStatus) },
     (background, control) =>
-      beginTransition(projectPath, { origStatus, newStatus, task, ...hookOptions(control), background }),
+      beginTransition(projectPath, {
+        origStatus,
+        newStatus,
+        task,
+        ...hookOptions(control),
+        background,
+        emptyChat: false,
+      }),
   );
 }
 
@@ -161,11 +174,7 @@ export function useIPCListeners() {
   useEffect(() => {
     const cleanups: Array<() => void> = [];
 
-    cleanups.push(
-      window.api.onFullscreenChange((isFullscreen) => {
-        useAppStore.getState().setFullscreen(isFullscreen);
-      }),
-    );
+    cleanups.push(listenForFullscreen());
 
     // App update available (Linux — macOS uses native Squirrel dialog)
     cleanups.push(
@@ -178,6 +187,8 @@ export function useIPCListeners() {
         });
       }),
     );
+
+    cleanups.push(listenForUpdateStatus());
 
     cleanups.push(
       window.api.onSandboxLaunchFailed(({ provider, exitCode, error }) => {
@@ -230,6 +241,17 @@ export function useIPCListeners() {
     cleanups.push(
       window.api.onShowAbout(({ version }) => {
         useAppStore.getState().setAboutVersion(version);
+      }),
+    );
+
+    cleanups.push(window.api.sessions.onConfirmStopAll(() => useStopAllStore.getState().open(null)));
+    cleanups.push(window.api.onOpenSettings(() => useAppStore.getState().select({ kind: 'app-settings' })));
+    cleanups.push(
+      window.api.sessions.onFocus((sessionId, projectPath) => {
+        void navigate(async () => {
+          await focusTerminal(sessionId, { projectPath });
+          if (!(sessionId in useTerminalStore.getState().displayStates)) await openProject(projectPath);
+        });
       }),
     );
 
@@ -298,7 +320,7 @@ export function useIPCListeners() {
     // Clone progress arrives as pushes; the list is fetched once so a reload
     // mid-clone still shows what is in flight.
     void window.api.listClones().then((jobs) => useAppStore.getState().setCloneJobs(jobs));
-    cleanups.push(window.api.onClonesChanged((jobs) => useAppStore.getState().setCloneJobs(jobs)));
+    cleanups.push(window.api.onClonesChanged((jobs, home) => useAppStore.getState().setCloneJobs(jobs, home)));
     cleanups.push(
       window.api.onCloneLanded(async () => {
         useAppStore.getState().setProjects(await window.api.refreshProjects());

@@ -1,21 +1,35 @@
 name: Install
-description: Node and this repo's dependencies, from the cache when the lockfile has not changed.
+description: Node 22 and this repo's dependencies, from the cache when the lockfile has not changed.
 
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@v4
-      with:
-        node-version: 22
-    # What npm ci leaves behind, postinstall's downloads included.
+    # The runner image has Node 22, which setup-node takes 3s to find.
+    - id: runner
+      run: |
+        ls -d "$RUNNER_TOOL_CACHE"/node/22.*/x64/bin >> "$GITHUB_PATH"
+        echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
+      shell: bash
+    # What npm ci leaves behind, postinstall's downloads included. node-pty is compiled against the image's glibc.
     - id: modules
-      uses: actions/cache@v4
+      uses: actions/cache/restore@v4
       with:
         path: |
           node_modules
           resources/bin
           resources/share
-        key: modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json', 'patches/**', 'scripts/download-nono.sh') }}
+        key: modules-${{ steps.runner.outputs.image }}-${{ hashFiles('package-lock.json', 'patches/**', 'scripts/download-nono.sh', 'scripts/build-holder.mjs', 'src/ouid/holder.c', '.github/actions/install/action.yml') }}
     - if: steps.modules.outputs.cache-hit != 'true'
-      run: npm ci
+      # Without the Claude the SDK bundles, 780 MB that nothing here runs.
+      run: |
+        npm ci
+        rm -rf node_modules/@anthropic-ai/claude-agent-sdk-linux-*
       shell: bash
+    - if: steps.modules.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          node_modules
+          resources/bin
+          resources/share
+        key: ${{ steps.modules.outputs.cache-primary-key }}

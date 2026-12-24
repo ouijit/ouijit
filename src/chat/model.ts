@@ -65,6 +65,10 @@ export interface UserMessageNode extends AgentUserMessageNode {
   from?: string;
   /** Set going by another chat, which reports what comes of the turn it starts, so the turn ends without a sound. */
   quiet?: boolean;
+  /** Waiting in Ouijit's queue, behind the turn it was sent during or for the agent to start, and sent in turn. */
+  held?: boolean;
+  /** Handed to the agent mid-turn and not read by it yet: sent again if the agent goes before it does. */
+  unread?: boolean;
 }
 
 /** `decision` is something the user did; `event` is something that happened. */
@@ -79,6 +83,10 @@ export interface WakeNote {
   request?: WakeRequest;
   /** The ask whose outcome it tells; where that ask's node is in the transcript, the node shows it instead. */
   askId?: string;
+  /** What it is news of, as followed: a task's key, an automation's, or a chat's id. */
+  subject?: string;
+  /** The name `text` opens with, which a line showing the subject's icon leaves out. */
+  who?: string;
 }
 
 export interface WakeRequest {
@@ -128,7 +136,7 @@ export type ChatNode =
   Exclude<AgentChatNode, AgentUserMessageNode | AgentRequestNode> | UserMessageNode | RequestNode | AskNode;
 
 /** A card's own chat, or one of Chat's conversations, which the API grants Chat's reach. */
-export type ChatRole = 'card' | 'home';
+export type ChatRole = 'card' | 'home' | 'automation';
 
 /** A card's chat, on a task or on its project alone, as a menu lists it to open again. */
 export interface CardChatSummary {
@@ -139,6 +147,12 @@ export interface CardChatSummary {
   /** What the user first asked, which is what tells one chat from another. */
   firstMessage: string;
   updatedAt: string;
+}
+
+/** A card's chat as a window reopens it: running in ouid, or stored with its agent stopped. */
+export interface CardSession {
+  info: ChatSessionInfo;
+  live: boolean;
 }
 
 export interface ChatSessionInfo extends AgentSessionInfo {
@@ -339,4 +353,10 @@ export function parseSlashCommand(text: string, commands: ChatCommand[], agent: 
  */
 export function stillWorking(info: Pick<ChatSessionInfo, 'status' | 'background'>): boolean {
   return info.status === 'running' || (info.background?.length ?? 0) > 0;
+}
+
+/** A turn in progress, or one waiting on an approval, holds a restart: its agent would end with it. */
+/** An automation's run is not waited for: a restart fails it, and the next delivery starts another. */
+export function holdsRestart(info: Pick<ChatSessionInfo, 'status' | 'background' | 'role'>): boolean {
+  return info.role !== 'automation' && (stillWorking(info) || info.status === 'awaiting');
 }
