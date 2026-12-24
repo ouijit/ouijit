@@ -4,6 +4,7 @@ import { purgeHomeChat } from './chat/homeChat';
 import { chatHost, isProjectChat } from './chat/host';
 import { UNTITLED_CHAT } from './chat/preferences';
 import { getLogger } from './logger';
+import { isProtected } from './protectedPaths';
 import type { ChatSessionInfo } from './chat/model';
 import type { TrashContents, TrashedChatSummary } from './trashTypes';
 
@@ -50,11 +51,13 @@ export async function purgeChat(id: string): Promise<void> {
 /**
  * Deletes for good what has been in the trash past the retention period, or
  * everything with `all`. A branch with unmerged commits is only deleted with
- * `all`, which the user asks for knowing it.
+ * `all`, which the user asks for knowing it. Without `all` it runs unasked,
+ * so it leaves alone a project in a folder macOS guards.
  */
 export async function purgeTrash({ all, now = Date.now() }: { all: boolean; now?: number }): Promise<void> {
   const due = (trashedAt: string) => all || expired(trashedAt, now);
-  for (const task of getTrashedTasks().filter((t) => due(t.trashedAt))) {
+  const tasks = getTrashedTasks().filter((t) => due(t.trashedAt) && (all || !isProtected(t.projectPath)));
+  for (const task of tasks) {
     try {
       await purgeTask(task.projectPath, task.taskNumber, { deleteBranch: all });
     } catch (error) {

@@ -3,7 +3,7 @@ import { useAppStore } from '../../stores/appStore';
 import { useComposerStore } from '../../stores/composerStore';
 import { Icon } from '../terminal/Icon';
 import { MenuPopover } from '../ui/Menu';
-import { ProjectTile } from '../ProjectTile';
+import { ProjectAvatar } from '../ProjectAvatar';
 
 /** Which project the new-task sheet creates in, changeable without losing the draft. */
 export function ComposerProjectPicker({ projectPath }: { projectPath: string }) {
@@ -30,7 +30,7 @@ export function ComposerProjectPicker({ projectPath }: { projectPath: string }) 
           }`}
           onClick={() => setOpen(!open)}
         >
-          <ProjectTile project={current} />
+          <ProjectAvatar project={current} />
           <span className="truncate max-w-[16rem]">{current.name}</span>
           <Icon name="caret-down" className="w-3 h-3 opacity-60" />
         </button>
@@ -48,7 +48,7 @@ export function ComposerProjectPicker({ projectPath }: { projectPath: string }) 
             if (project.path !== projectPath) useComposerStore.getState().retarget(project.path);
           }}
         >
-          <ProjectTile project={project} />
+          <ProjectAvatar project={project} />
           <span className="flex-1 truncate">{project.name}</span>
           {project.path === projectPath && <Icon name="check" className="w-3.5 h-3.5 text-accent shrink-0" />}
         </button>

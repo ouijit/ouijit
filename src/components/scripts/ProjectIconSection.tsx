@@ -9,6 +9,7 @@ import {
 } from '../../utils/projectIcon';
 import type { ProjectIconProblem, ProjectIconResult } from '../../types';
 import { ProjectAvatar } from '../ProjectAvatar';
+import { machineHostOf } from '../../stores/machineStore';
 
 type Problem = ProjectIconProblem | 'failed';
 
@@ -17,6 +18,7 @@ const PROBLEM_HINTS: Record<Problem, string> = {
   size: `That image is over ${MAX_PROJECT_ICON_MB} MB.`,
   pixels: `That image is over ${MAX_PROJECT_ICON_MEGAPIXELS} megapixels.`,
   project: 'This project is no longer in Ouijit.',
+  machine: 'A project on a machine shows its initials.',
   failed: 'That didn’t work. Try again.',
 };
 
@@ -46,6 +48,7 @@ export function ProjectIconSection({ projectPath }: { projectPath: string }) {
 
   const isCustomColor = project.iconColor != null;
   const hasImage = !!project.iconUrl;
+  const onMachine = !!machineHostOf(projectPath);
 
   const persistColor = async (next: string | null) => {
     await window.api.setProjectIconColor(projectPath, next);
@@ -94,59 +97,61 @@ export function ProjectIconSection({ projectPath }: { projectPath: string }) {
     : dragging
       ? 'Drop to use it as the icon.'
       : hasImage
-        ? 'Shown in place of the initials.'
+        ? 'Shown in place of the initial.'
         : 'A PNG or JPEG, cropped to a square.';
 
   return (
     <div className="glass-bevel relative border border-bezel-panel rounded-[14px] overflow-hidden divide-y divide-separator bg-terminal-bg">
-      <div
-        className={`flex items-center gap-4 px-4 py-4 transition-colors ${dragging ? 'bg-accent/[0.08]' : ''}`}
-        onDragEnter={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragOver={(e) => e.preventDefault()}
-        onDragLeave={(e) => {
-          // Also fires when the pointer moves onto a child of the row.
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
-        }}
-        onDrop={onDrop}
-      >
-        {dragging ? (
-          <div className="w-12 h-12 shrink-0 rounded-md border border-dashed border-accent/70 bg-accent/[0.06]" />
-        ) : (
-          <ProjectAvatar project={{ ...project, iconColor: color }} className="w-12 h-12 rounded-md text-base" />
-        )}
-        <div className="flex-1 min-w-0">
-          <div className="text-sm text-text-primary">Image</div>
-          <div className={`text-xs mt-0.5 ${problem ? 'text-error' : 'text-text-tertiary'}`}>{imageHint}</div>
-        </div>
-        <div className="flex items-center gap-3 shrink-0">
-          {hasImage && (
-            <button
-              type="button"
-              onClick={() => void applyIcon(window.api.clearProjectIcon(projectPath))}
-              className="text-xs text-text-tertiary hover:text-text-primary outline-none focus-visible:underline"
-            >
-              Remove
-            </button>
+      {!onMachine && (
+        <div
+          className={`flex items-center gap-4 px-4 py-4 transition-colors ${dragging ? 'bg-accent/[0.08]' : ''}`}
+          onDragEnter={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragOver={(e) => e.preventDefault()}
+          onDragLeave={(e) => {
+            // Also fires when the pointer moves onto a child of the row.
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+          }}
+          onDrop={onDrop}
+        >
+          {dragging ? (
+            <div className="w-12 h-12 shrink-0 rounded-md border border-dashed border-accent/70 bg-accent/[0.06]" />
+          ) : (
+            <ProjectAvatar project={{ ...project, iconColor: color }} size={48} />
           )}
-          <button type="button" className="btn-secondary btn-compact" onClick={() => fileInput.current?.click()}>
-            {hasImage ? 'Replace…' : 'Choose…'}
-          </button>
-          <input
-            ref={fileInput}
-            type="file"
-            accept=".png,.jpg,.jpeg"
-            aria-label="Project image"
-            className="hidden"
-            onChange={(e) => {
-              void takeFile(e.target.files?.[0]);
-              e.target.value = '';
-            }}
-          />
+          <div className="flex-1 min-w-0">
+            <div className="text-sm text-text-primary">Image</div>
+            <div className={`text-xs mt-0.5 ${problem ? 'text-error' : 'text-text-tertiary'}`}>{imageHint}</div>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            {hasImage && (
+              <button
+                type="button"
+                onClick={() => void applyIcon(window.api.clearProjectIcon(projectPath))}
+                className="text-xs text-text-tertiary hover:text-text-primary outline-none focus-visible:underline"
+              >
+                Remove
+              </button>
+            )}
+            <button type="button" className="btn-secondary btn-compact" onClick={() => fileInput.current?.click()}>
+              {hasImage ? 'Replace…' : 'Choose…'}
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".png,.jpg,.jpeg"
+              aria-label="Project image"
+              className="hidden"
+              onChange={(e) => {
+                void takeFile(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+          </div>
         </div>
-      </div>
+      )}
       {!hasImage && (
         <label
           className="group flex items-center gap-4 px-4 py-3 transition-colors hover:bg-ink/[0.03]"
@@ -154,7 +159,7 @@ export function ProjectIconSection({ projectPath }: { projectPath: string }) {
         >
           <div className="flex-1 min-w-0">
             <div className="text-sm text-text-primary">Color</div>
-            <div className="text-xs text-text-tertiary mt-0.5">Behind the initials.</div>
+            <div className="text-xs text-text-tertiary mt-0.5">Behind the initial.</div>
           </div>
           <div className="flex items-center gap-3 shrink-0">
             {isCustomColor && (

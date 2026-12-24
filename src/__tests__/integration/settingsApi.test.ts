@@ -1,7 +1,7 @@
 /**
  * What `ouijit settings` reaches: a project's task opening, worktrees, lenses
  * and sandbox, and Chat's own settings, through the real router, database and
- * a real git repository, with the window the app is told through.
+ * a real git repository, with what the app is told.
  */
 
 import { describe, test, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
@@ -10,13 +10,13 @@ import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execSync } from 'node:child_process';
-import type { BrowserWindow } from 'electron';
 import { startHookServer, stopHookServer } from '../../hookServer';
 import { getApiPort } from '../../apiPort';
 import { issueToken } from '../../apiAuth';
-import { _resetCacheForTesting, setGlobalSetting } from '../../db';
+import { _resetCacheForTesting, getChatRepo, setGlobalSetting } from '../../db';
 import { sandboxCliAccessSettingKey } from '../../sandbox/types';
 import { taskOpeningKey } from '../../chat/preferences';
+import { onPush } from '../../ipc/helpers';
 
 const project = vi.hoisted(() => ({ path: '' }));
 
@@ -29,10 +29,7 @@ vi.mock('../../ptyManager', () => ({
 }));
 
 const sent: Array<[string, unknown[]]> = [];
-const window = {
-  isDestroyed: () => false,
-  webContents: { send: (channel: string, ...args: unknown[]) => sent.push([channel, args]) },
-};
+onPush((channel, args) => sent.push([channel, args]));
 
 let tmpDir: string;
 const host = () => issueToken('pty-host', 'host');
@@ -82,7 +79,7 @@ beforeAll(async () => {
   git('init -q -b main');
   git('-c user.email=t@t -c user.name=T commit -q --allow-empty -m init');
   git('branch release');
-  await startHookServer(window as unknown as BrowserWindow);
+  await startHookServer();
 });
 
 afterAll(async () => {
@@ -317,6 +314,7 @@ describe('where work runs', () => {
       launcher: null,
       wake: { turnEnded: true, asked: true, taskMoved: false, hookFailed: true },
       taskAgent: 'claude',
+      pinned: [],
     });
     expect(sent.some(([channel]) => channel === 'cli:chat-settings-changed')).toBe(true);
 
@@ -330,7 +328,43 @@ describe('where work runs', () => {
     expect((await request('GET', chat, host())).data.launcher).toBe('/usr/local/bin/my-sandbox');
     expect((await request('PUT', chat, host(), { launcher: '' })).data.launcher).toBeNull();
 
-    for (const bad of [{ enabled: 'yes' }, { agent: 'gpt' }, { sandbox: 'vm' }, { wake: { sleeping: true } }]) {
+    // Its pins, in the order given, and only its own conversations.
+    const at = new Date().toISOString();
+    for (const id of ['home-a', 'home-b']) {
+      getChatRepo().save(
+        {
+          id,
+          project_path: '/chat',
+          task_id: null,
+          cwd: '/chat',
+          worktree_path: null,
+          agent: 'claude',
+          agent_session_id: null,
+          sandbox: null,
+          role: 'home',
+          info: '{}',
+          seq: 0,
+          created_at: at,
+          updated_at: at,
+        },
+        [],
+        [],
+      );
+    }
+    expect((await request('PUT', chat, host(), { pinned: ['home-b', 'home-a'] })).data.pinned).toEqual([
+      'home-b',
+      'home-a',
+    ]);
+    expect((await request('GET', chat, host())).data.pinned).toEqual(['home-b', 'home-a']);
+
+    for (const bad of [
+      { enabled: 'yes' },
+      { agent: 'gpt' },
+      { sandbox: 'vm' },
+      { wake: { sleeping: true } },
+      { pinned: 'home-a' },
+      { pinned: ['home-a', 'home-nobody'] },
+    ]) {
       expect((await request('PUT', chat, host(), bad)).status).toBe(400);
     }
 

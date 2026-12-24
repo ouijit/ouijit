@@ -20,6 +20,7 @@ jobs:
       - uses: ./.github/actions/install
       - run: npm run check
       - run: npm run docs:check
+      - run: node scripts/check-beta-version.mjs
 
   test:
     strategy:
@@ -35,4 +36,9 @@ jobs:
       - run: |
           git config --global user.name "CI"
           git config --global user.email "ci@example.com"
-      - run: npx vitest run --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+      # A Secret Service of its own, unlocked, for the Linear key's libsecret test.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y gnome-keyring
+      - run: |
+          dbus-run-session -- sh -c 'echo -n ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && npx vitest run --shard ${{ matrix.shard }}/${{ strategy.job-total }}'

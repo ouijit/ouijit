@@ -18,7 +18,7 @@ runs:
           node_modules
           resources/bin
           resources/share
-        key: modules-${{ steps.runner.outputs.image }}-${{ hashFiles('package-lock.json', 'patches/**', 'scripts/download-nono.sh', '.github/actions/install/action.yml') }}
+        key: modules-${{ steps.runner.outputs.image }}-${{ hashFiles('package-lock.json', 'patches/**', 'scripts/download-nono.sh', 'scripts/build-holder.mjs', 'src/ouid/holder.c', '.github/actions/install/action.yml') }}
     - if: steps.modules.outputs.cache-hit != 'true'
       # Without the Claude the SDK bundles, 780 MB that nothing here runs.
       run: |

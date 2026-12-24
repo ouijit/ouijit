@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
+import { FoldBody } from '../ui/FoldBody';
 import { FadeLine } from '../ui/FadeLine';
 import { closeOpenMarkup, revealed, useReveal } from './useReveal';
 import { relativeToCard } from './cardPaths';
 import { Icon } from '../terminal/Icon';
 import { StatusGlyph } from '../terminal/StatusDot';
 import { ChatMarkdown } from './ChatMarkdown';
+import { draftFolder } from '../../chat/automationDraft';
 import {
   ChatNodeList,
   ChatNodeView,
   CopyAction,
+  SenderLine,
   Span,
   foldSummary,
   isEmptyThought,
@@ -87,10 +90,15 @@ function turnsOf(nodes: ChatNode[]): Turn[] {
     if (node.kind === 'request' && allowed(node)) continue;
     // Settled otherwise, it is a step the turn took, folded with the rest; only one waiting stands apart.
     const settled = node.kind === 'request' && node.status !== 'pending';
-    if (KEPT.includes(node.kind) && !settled && !isEnding(node)) current.kept.push(node);
+    if ((KEPT.includes(node.kind) && !settled && !isEnding(node)) || draftFolder(node)) current.kept.push(node);
     else if (!isEmptyThought(node)) current.body.push(node);
   }
   return turns;
+}
+
+/** A message no person sent here: Ouijit's news, or another agent's. */
+function line(opener: UserMessageNode | null | undefined): boolean {
+  return Boolean(opener?.wake || opener?.from);
 }
 
 function said(node: ChatNode): node is AssistantMessageNode {
@@ -300,17 +308,16 @@ function WorkFold({
       </div>
       {under}
       {expanded && (
-        <FoldBody live={Boolean(live)} context={context}>
+        <WorkSteps live={Boolean(live)} context={context}>
           <ChatNodeList nodes={work} context={context} thoughtsAsText />
-        </FoldBody>
+        </WorkSteps>
       )}
     </div>
   );
 }
 
-/** How much more of an opened fold each step shows. */
+/** How much more of an opened fold each Show earlier shows. */
 const FOLD_STEP_PX = 480;
-const FOLD_FADE_BELOW = 'linear-gradient(to bottom, black calc(100% - 64px), transparent)';
 const FOLD_FADE_ABOVE = 'linear-gradient(to top, black calc(100% - 64px), transparent)';
 
 function FoldStep({ onClick, children }: { onClick: () => void; children: ReactNode }) {
@@ -330,45 +337,12 @@ function FoldStep({ onClick, children }: { onClick: () => void; children: ReactN
  * opened while the turn runs, from the first otherwise. Which one is kept for
  * as long as it is open, so the turn ending moves nothing.
  */
-function FoldBody({ live, context, children }: { live: boolean; context: NodeContext; children: ReactNode }) {
+function WorkSteps({ live, context, children }: { live: boolean; context: NodeContext; children: ReactNode }) {
   const [fromNewest] = useState(live);
   return fromNewest ? (
     <NewestSteps context={context}>{children}</NewestSteps>
   ) : (
-    <StepsFromFirst>{children}</StepsFromFirst>
-  );
-}
-
-function StepsFromFirst({ children }: { children: ReactNode }) {
-  const [limit, setLimit] = useState(FOLD_STEP_PX);
-  const [height, setHeight] = useState(0);
-  const content = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const element = content.current;
-    if (!element) return;
-    const measure = () => setHeight(element.scrollHeight);
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  const clipped = height > limit;
-  return (
-    <div className="pl-5 pb-2 flex flex-col gap-1">
-      <div
-        className="overflow-hidden transition-[max-height] duration-300 ease-out"
-        style={{
-          maxHeight: limit,
-          ...(clipped && { maskImage: FOLD_FADE_BELOW, WebkitMaskImage: FOLD_FADE_BELOW }),
-        }}
-      >
-        <div ref={content} className="flex flex-col gap-2">
-          {children}
-        </div>
-      </div>
-      {clipped && <FoldStep onClick={() => setLimit(limit + FOLD_STEP_PX)}>Show more</FoldStep>}
-    </div>
+    <FoldBody className="pl-5 pb-2">{children}</FoldBody>
   );
 }
 
@@ -466,31 +440,29 @@ function RequestLine({ note, request }: { note: WakeNote; request: WakeRequest }
   );
 }
 
-/** A wake, as what happened: what the user did as a line each, a worker's request as a line of its own, and the rest as one caption. */
+/** A wake, as what happened: what the user did as a line each, a worker's request as a line of its own, and news as a line of whom it is about. */
 function WakeOpener({ node }: { node: UserMessageNode }) {
   if (node.notes?.length === 0) return null;
   if (!node.notes) {
-    return <div className="mb-2 text-[13px] text-text-tertiary whitespace-pre-wrap break-words">{node.text}</div>;
+    return <div className="text-[13px] text-text-tertiary whitespace-pre-wrap break-words">{node.text}</div>;
   }
-  const events = node.notes.filter((n) => n.kind === 'event' && !n.request).map((n) => n.text);
   return (
-    <div className="min-w-0 flex flex-col gap-1 mb-2">
+    <div className="min-w-0 flex flex-col">
       {node.notes.map((n, index) => {
         if (n.kind === 'decision' && n.command) {
           return <SettledLine key={index} summary={n.text} label={n.outcome ?? null} command={n.command} />;
         }
         if (n.kind === 'decision') {
           return (
-            <div key={index} className="flex items-center gap-2 text-[13px] text-text-secondary">
+            <div key={index} className="min-h-[22px] flex items-center gap-2 text-[13px] text-text-secondary">
               <Icon name="check" className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
               <FadeLine>{n.text}</FadeLine>
             </div>
           );
         }
-        if (!n.request) return null;
-        return <RequestLine key={index} note={n} request={n.request} />;
+        if (n.request) return <RequestLine key={index} note={n} request={n.request} />;
+        return <SenderLine key={index} subject={n.subject} line={n.text} who={n.who} />;
       })}
-      {events.length > 0 && <div className="text-[12px] text-text-tertiary break-words">{events.join(' · ')}</div>}
     </div>
   );
 }
@@ -553,7 +525,7 @@ function Said({ node, paced, onDone }: { node: AssistantMessageNode; paced: bool
   }, [done, node.id, onDone]);
   return (
     <div className="chat-said-in">
-      <ChatMarkdown text={done ? text : closeOpenMarkup(text)} complete={done} />
+      <ChatMarkdown text={done ? text : closeOpenMarkup(text)} complete={done} images={node.images} />
     </div>
   );
 }
@@ -676,6 +648,8 @@ export function ChatTurns({
   let held = false;
   // Notes of updates Chat said nothing to, carried into the next update's line.
   let carried: WakeNote[] = [];
+  // Turns that are only a line each, from another agent or Ouijit, stacked into the next one's.
+  const stacked: ReactNode[] = [];
   let working = false;
   const editedFrom = context.editingFrom ? turns.findIndex((turn) => turn.opener?.id === context.editingFrom) : -1;
   const shown = layouts.map((layout, index) => {
@@ -683,7 +657,7 @@ export function ChatTurns({
     const { turn, pieces, doing } = layout;
     const key = turn.opener?.id ?? turn.body[0]?.id ?? turn.kept[0]?.id ?? `turn-${index}`;
     // A message of the user's starts a new exchange, and stands further off than a turn Chat began.
-    const className = `group/turn min-w-0 flex flex-col gap-3 transition-opacity duration-150 ${turn.opener && !turn.opener.wake ? 'mt-3.5 first:mt-0' : ''} ${editedFrom !== -1 && index >= editedFrom ? 'opacity-40' : ''}`;
+    const className = `group/turn min-w-0 flex flex-col gap-3 transition-opacity duration-150 ${turn.opener && !line(turn.opener) ? 'mt-3.5 first:mt-0' : ''} ${editedFrom !== -1 && index >= editedFrom ? 'opacity-40' : ''}`;
     const lineView = (node: AskNode | NoticeNode) => <ChatNodeView key={node.id} node={node} context={context} />;
     // An ask or a failure shows where it happened from the moment it does, even behind words still being revealed.
     const linesIn = (from: Piece[]) => from.flatMap((piece) => (piece.kind === 'line' ? [lineView(piece.node)] : []));
@@ -807,6 +781,18 @@ export function ChatTurns({
         for (const node of turn.kept) items.push(<ChatNodeView key={node.id} node={node} context={context} />);
     }
     if (items.length === 0) return null;
+    if (opener && line(opener) && items.length === 1 && line(next) && !held && runs[index + 1] === null) {
+      stacked.push(items[0]);
+      return null;
+    }
+    if (opener && line(opener) && stacked.length > 0) {
+      items[0] = (
+        <div key="stacked" className="min-w-0 flex flex-col">
+          {stacked.splice(0)}
+          {items[0]}
+        </div>
+      );
+    }
     return (
       <div key={key} className={className}>
         {items}

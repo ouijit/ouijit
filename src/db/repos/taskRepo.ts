@@ -27,6 +27,10 @@ export interface TaskRow {
   trashed_at: string | null;
   /** A commit of the worktree's uncommitted changes when it was trashed, on top of its HEAD then. */
   trashed_changes: string | null;
+  /** The automation run whose agent or command created it. */
+  created_by_run: string | null;
+  /** The automation run whose agent or command started it. */
+  started_by_run: string | null;
 }
 
 const LIVE = 'trashed_at IS NULL';
@@ -221,6 +225,12 @@ export class TaskRepo {
     this.db
       .prepare('UPDATE tasks SET protected_refs = ? WHERE project_path = ? AND task_number = ?')
       .run(refs, projectPath, taskNumber);
+  }
+
+  setRun(projectPath: string, taskNumber: number, column: 'created_by_run' | 'started_by_run', runId: string): void {
+    this.db
+      .prepare(`UPDATE tasks SET ${column} = ? WHERE project_path = ? AND task_number = ?`)
+      .run(runId, projectPath, taskNumber);
   }
 
   updateSurface(projectPath: string, taskNumber: number, surface: 'terminal' | 'chat'): void {

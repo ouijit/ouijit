@@ -112,6 +112,14 @@ function adopt(nodes: ChatNode[], info: Partial<ChatSessionInfo> = {}): void {
   act(() => useChatStore.getState().adopt(snapshot));
 }
 
+const sidebar = () => screen.getByRole('complementary', { name: 'Sidebar' });
+const band = () => within(sidebar()).getByRole('group', { name: 'Pinned chats' });
+const section = (name: string) => within(sidebar()).getByRole('region', { name });
+const pickView = async (name: string) => {
+  fireEvent.click(within(sidebar()).getByRole('button', { name: 'View' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name }));
+};
+
 function App() {
   return (
     <>
@@ -136,6 +144,7 @@ beforeEach(() => {
       { id: CURRENT, title: 'Ship the settings page.', createdAt: '2026-11-10T00:00:00Z', activeAt: 2 },
       { id: 'home-2', title: 'Keychain recovery review', createdAt: '2026-11-09T00:00:00Z', activeAt: 1 },
     ],
+    pinnedIds: [CURRENT],
     following: {},
   });
   useHomeChatStore.getState().setEnabled(true);
@@ -295,12 +304,12 @@ describe('Chat', () => {
     );
   });
 
-  test('is off until turned on in Settings: no group, no page, and Chat never starts', async () => {
+  test('is off until turned on in Settings: no pins, no New chat, no page, and Chat never starts', async () => {
     useHomeChatStore.getState().setEnabled(false);
     vi.mocked(window.api.homeChat.start).mockClear();
     render(<App />);
-    const sidebar = screen.getByRole('complementary', { name: 'Sidebar' });
-    expect(sidebar.querySelector('[data-group="home-chat"]')).toBeNull();
+    expect(within(sidebar()).queryByRole('group', { name: 'Pinned chats' })).toBeNull();
+    expect(within(sidebar()).queryByRole('button', { name: 'New chat' })).toBeNull();
     act(() => useAppStore.getState().select({ kind: 'chat' }));
     expect(document.querySelector('.chat-turns')).toBeNull();
 
@@ -312,18 +321,19 @@ describe('Chat', () => {
     expect(window.api.globalSettings.set).toHaveBeenCalledWith('chat:enabled', '1');
     await waitFor(() => expect(window.api.homeChat.start).toHaveBeenCalledTimes(1));
     expect(await screen.findByRole('region', { name: 'Main chat' })).toBeTruthy();
-    expect(sidebar.querySelector('[data-group="home-chat"]')).not.toBeNull();
+    expect(within(band()).getByRole('button', { name: 'Ship the settings page.' })).toBeTruthy();
+    expect(within(sidebar()).getByRole('button', { name: 'New chat' })).toBeTruthy();
   });
 
-  test('marks a conversation working while it runs off screen, and unread once it ends, until it is opened', async () => {
+  test('marks a conversation thinking while it runs off screen, and bold in Chats and Inbox once it ends, until it is opened', async () => {
+    useUIStore.setState({ sidebarView: 'chats' });
     render(<App />);
-    const group = screen
-      .getByRole('complementary', { name: 'Sidebar' })
-      .querySelector<HTMLElement>('[data-group="home-chat"]')!;
-    const row = () =>
-      within(group)
+    const row = (view: string) =>
+      within(section(view))
         .getByRole('button', { name: /^Keychain recovery review/ })
         .closest<HTMLElement>('[data-sidebar-row]')!;
+    const bold = (view: string) =>
+      within(row(view)).getByText('Keychain recovery review', { selector: 'span' }).style.fontWeight === '600';
     const report = (working: boolean) =>
       act(() =>
         useHomeChatStore.getState().set({
@@ -333,33 +343,35 @@ describe('Chat', () => {
       );
 
     report(true);
-    expect(within(row()).getByLabelText('Working')).toBeTruthy();
+    expect(within(row('Chats')).getByRole('img', { name: 'Thinking' })).toBeTruthy();
+    expect(bold('Chats')).toBe(false);
     report(false);
-    expect(within(row()).queryByLabelText('Working')).toBeNull();
-    expect(within(row()).getByLabelText('Done, not yet read')).toBeTruthy();
+    expect(within(row('Chats')).queryByRole('img', { name: 'Thinking' })).toBeNull();
+    expect(bold('Chats')).toBe(true);
+    expect(row('Chats').textContent).toContain(', unread');
 
-    fireEvent.click(within(group).getByRole('button', { name: /^Keychain recovery review/ }));
+    await pickView('Inbox');
+    expect(bold('Inbox')).toBe(true);
+    fireEvent.click(within(section('Inbox')).getByRole('button', { name: /^Keychain recovery review/ }));
     expect(window.api.homeChat.switch).toHaveBeenCalledWith('home-2');
-    expect(within(row()).queryByLabelText('Done, not yet read')).toBeNull();
+    expect(bold('Inbox')).toBe(false);
 
     // One that ends while it is the one on screen was seen.
+    await pickView('Chats');
     report(true);
     report(false);
-    expect(within(row()).queryByLabelText('Done, not yet read')).toBeNull();
+    expect(bold('Chats')).toBe(false);
   });
 
-  test('sits above the projects, opens as a folded transcript, and has settings of its own', async () => {
+  test('is pinned above the views, opens as a folded transcript, lists the rest in Chats, and has settings of its own', async () => {
     adopt(transcript(), { status: 'running' });
     render(<App />);
 
-    // The group sits above the projects: a row per conversation, with no mark while it is idle.
-    const sidebar = screen.getByRole('complementary', { name: 'Sidebar' });
-    const group = sidebar.querySelector<HTMLElement>('[data-group="home-chat"]')!;
-    expect(group.compareDocumentPosition(within(sidebar).getByRole('region', { name: 'Projects' }))).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-    const current = within(group).getByRole('button', { name: 'Ship the settings page.' });
-    expect(current.closest('[data-sidebar-row]')!.querySelector('[data-status]')).toBeNull();
+    // The pins sit above the view, with no mark on a conversation while it is idle.
+    expect(band().compareDocumentPosition(section('Projects'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(band()).queryByText('Keychain recovery review')).toBeNull();
+    const current = within(band()).getByRole('button', { name: 'Ship the settings page.' });
+    expect(within(band()).queryByRole('img', { name: 'Thinking' })).toBeNull();
     fireEvent.click(current);
     expect(useAppStore.getState().selection).toEqual({ kind: 'chat' });
     expect(window.api.homeChat.switch).not.toHaveBeenCalled();
@@ -432,26 +444,64 @@ describe('Chat', () => {
       { timeout: 3000 },
     );
 
-    // Another conversation resumes in place of this one; the plus starts a fresh one; a row can be renamed.
-    fireEvent.click(within(group).getByRole('button', { name: 'Keychain recovery review' }));
+    // The unpinned one is in Chats, and resumes in place of this one; New chat, beside the title or the view's +, starts a fresh one.
+    await pickView('Chats');
+    const chats = () => section('Chats');
+    fireEvent.click(within(chats()).getByRole('button', { name: 'Keychain recovery review' }));
     expect(window.api.homeChat.switch).toHaveBeenCalledWith('home-2');
     expect(useHomeChatStore.getState().currentId).toBe('home-2');
-    fireEvent.click(within(group).getByRole('button', { name: 'Ship the settings page.' }));
+    fireEvent.click(within(band()).getByRole('button', { name: 'Ship the settings page.' }));
     expect(useHomeChatStore.getState().currentId).toBe(CURRENT);
-    fireEvent.click(within(group).getByRole('button', { name: 'New chat' }));
-    expect(window.api.homeChat.create).toHaveBeenCalledTimes(1);
-    fireEvent.contextMenu(within(group).getByRole('button', { name: 'Keychain recovery review' }));
+    const newChat = within(sidebar()).getAllByRole('button', { name: 'New chat' });
+    expect(newChat).toHaveLength(2);
+    for (const button of newChat) fireEvent.click(button);
+    expect(window.api.homeChat.create).toHaveBeenCalledTimes(2);
+
+    // Pinning moves a conversation from Chats to the end of the pins, and unpinning moves it back.
+    const menu = async (scope: HTMLElement, title: string) => {
+      fireEvent.contextMenu(within(scope).getByRole('button', { name: title }));
+      return waitFor(() => {
+        const open = document.querySelector<HTMLElement>('.context-menu--visible');
+        if (!open) throw new Error('the menu did not open');
+        return open;
+      });
+    };
+    const closed = () => waitFor(() => expect(document.querySelector('.context-menu')).toBeNull());
+    const pinned = (ids: string[]) =>
+      act(() => useHomeChatStore.getState().set({ ...useHomeChatStore.getState(), pinnedIds: ids }));
+    expect(within(await menu(band(), 'Ship the settings page.')).queryByText('Pin to top')).toBeNull();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    fireEvent.mouseDown(document.body);
+    await closed();
+    fireEvent.click(within(await menu(chats(), 'Keychain recovery review')).getByText('Pin to top'));
+    await closed();
+    expect(window.api.homeChat.pin).toHaveBeenCalledWith('home-2');
+    pinned([CURRENT, 'home-2']);
+    expect(within(chats()).getByText('No chats yet.')).toBeTruthy();
+    expect([...band().querySelectorAll<HTMLElement>('[data-chat]')].map((row) => row.dataset.chat)).toEqual([
+      CURRENT,
+      'home-2',
+    ]);
+    fireEvent.click(within(await menu(band(), 'Keychain recovery review')).getByText('Unpin'));
+    await closed();
+    expect(window.api.homeChat.unpin).toHaveBeenCalledWith('home-2');
+    pinned([CURRENT]);
+    expect(within(band()).queryByText('Keychain recovery review')).toBeNull();
+
+    // A row can be renamed in place.
+    fireEvent.contextMenu(within(chats()).getByRole('button', { name: 'Keychain recovery review' }));
     fireEvent.click(await screen.findByText('Rename'));
-    const field = await within(group).findByLabelText('Name');
+    const field = await within(chats()).findByLabelText('Name');
     fireEvent.change(field, { target: { value: 'Keychain' } });
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(window.api.homeChat.rename).toHaveBeenCalledWith('home-2', 'Keychain');
     vi.mocked(window.api.homeChat.delete).mockResolvedValueOnce({
       currentId: CURRENT,
       chats: [{ id: CURRENT, title: 'Ship the settings page.', createdAt: '2026-11-10T00:00:00Z', activeAt: 2 }],
+      pinnedIds: [CURRENT],
     });
     // Its "…" opens the same menu as right-click: what acts on the conversation itself is inside it.
-    fireEvent.click(within(group).getByRole('button', { name: 'More for Keychain recovery review' }));
+    fireEvent.click(within(chats()).getByRole('button', { name: 'More for Keychain recovery review' }));
     expect(screen.getByText('Rename')).toBeTruthy();
     // A conversation goes to the trash, asked first, and can be brought back for a few seconds after.
     fireEvent.click(await screen.findByText('Delete'));
@@ -460,7 +510,7 @@ describe('Chat', () => {
     fireEvent.click(screen.getByTestId('dialog-confirm'));
     await waitFor(() => expect(window.api.homeChat.delete).toHaveBeenCalledWith('home-2'));
     await act(async () => {});
-    expect(within(group).queryByRole('button', { name: 'Keychain recovery review' })).toBeNull();
+    expect(within(chats()).queryByRole('button', { name: 'Keychain recovery review' })).toBeNull();
     await waitFor(() =>
       expect(useProjectStore.getState().toasts.map((t) => t.message)).toContain('Conversation moved to trash'),
     );
@@ -468,9 +518,6 @@ describe('Chat', () => {
     vi.mocked(window.api.homeChat.restore).mockResolvedValueOnce(useHomeChatStore.getState());
     act(() => undo!.onAction!());
     await waitFor(() => expect(window.api.homeChat.restore).toHaveBeenCalledWith('home-2'));
-    fireEvent.click(within(group).getByRole('button', { name: 'Hide chats' }));
-    expect(within(group).queryByRole('button', { name: 'Keychain recovery review' })).toBeNull();
-    fireEvent.click(within(group).getByRole('button', { name: 'Show chats' }));
 
     // Its settings are Settings' Chat section, where a change of where it runs restarts the agent.
     expect(within(screen.getByRole('banner')).getByText('Ship the settings page.')).toBeTruthy();
@@ -560,7 +607,7 @@ describe('Chat', () => {
     expect(useAppStore.getState().selection).toEqual({ kind: 'chat' });
   });
 
-  test('shows what it waits on you for one card at a time above the composer, a line each where asked, and marks the row', async () => {
+  test('shows what it waits on you for one card at a time above the composer, a line each where asked, and bolds its pin', async () => {
     // Its own asks are in its transcript, as the main process puts them there.
     const asked = (askId: string, command: string, state: AskNode['state'], extra: Partial<AskNode> = {}) =>
       ({
@@ -659,11 +706,8 @@ describe('Chat', () => {
       expect(screen.getByRole('button', { name: new RegExp(`Asked to run ${command}.*Waiting on you`) })).toBeTruthy();
     }
 
-    // The row of the conversation carries a dot while anything waits.
-    const group = screen
-      .getByRole('complementary', { name: 'Sidebar' })
-      .querySelector<HTMLElement>('[data-group="home-chat"]')!;
-    expect(within(group).getByLabelText('3 waiting on you')).toBeTruthy();
+    // The conversation's pin is bold while anything waits.
+    expect(within(band()).getByRole('button', { name: 'Ship the settings page., waiting on you' })).toBeTruthy();
 
     // Stepped through, each takes the one place in turn.
     expect(within(card()).getByRole('button', { name: 'Previous' })).toHaveProperty('disabled', true);
@@ -814,45 +858,46 @@ describe('Chat', () => {
   });
 });
 
-describe("Chat's list in the sidebar", () => {
-  test('fades the end that has more past it, so a list left scrolled down still shows there are newer chats above', () => {
+describe('pinned chats', () => {
+  test('past five the pins scroll, fading the end with more past it, and say when an unread one is out of sight below', () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `home-${i}`);
     useHomeChatStore.getState().set({
       currentId: 'home-0',
-      chats: Array.from({ length: 10 }, (_, i) => ({
-        id: `home-${i}`,
+      chats: ids.map((id, i) => ({
+        id,
         title: `Conversation ${i}`,
         createdAt: '2026-11-10T00:00:00Z',
         activeAt: 10 - i,
       })),
+      pinnedIds: ids,
       following: {},
     });
-    // jsdom lays nothing out: ten rows of 28px in a box six rows tall.
+    useHomeChatStore.setState({ unread: { 'home-8': true } });
+    // jsdom lays nothing out: ten rows of 28px in a box five and a half rows tall.
     const tall = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(280);
-    const box = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(168);
+    const box = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(154);
     try {
       render(<App />);
-      const list = document.querySelector<HTMLElement>('[data-chat-list]')!;
+      const list = band();
       const fade = () => list.style.maskImage;
-      // At the top, only the bottom fades: there is more below, nothing above.
-      expect(fade()).toContain('transparent, black 0px');
-      expect(fade()).toContain('calc(100% - 28px)');
+      const scrollTo = (top: number) => {
+        list.scrollTop = top;
+        fireEvent.scroll(list);
+      };
+      // At the top, only the bottom fades, and the unread pin below is named.
+      const topFades = () => fade().startsWith('linear-gradient(transparent');
+      expect(topFades()).toBe(false);
+      expect(fade()).toMatch(/transparent\)$/);
+      expect(screen.getByRole('button', { name: 'Unread below' })).toBeTruthy();
 
-      // Scrolled partway, both ends do.
-      list.scrollTop = 60;
-      fireEvent.scroll(list);
-      expect(fade()).toContain('transparent, black 28px');
-      expect(fade()).toContain('calc(100% - 28px)');
+      // Scrolled down to it, the top fades too and the words go.
+      scrollTo(126);
+      expect(topFades()).toBe(true);
+      expect(screen.queryByRole('button', { name: 'Unread below' })).toBeNull();
 
-      // At the bottom, only the top: the newer chats are above.
-      list.scrollTop = 112;
-      fireEvent.scroll(list);
-      expect(fade()).toContain('transparent, black 28px');
-      expect(fade()).not.toContain('calc(100% - 28px)');
-
-      // Back at the top, the hint goes with it.
-      list.scrollTop = 0;
-      fireEvent.scroll(list);
-      expect(fade()).toContain('transparent, black 0px');
+      scrollTo(0);
+      expect(topFades()).toBe(false);
+      expect(screen.getByRole('button', { name: 'Unread below' })).toBeTruthy();
     } finally {
       tall.mockRestore();
       box.mockRestore();

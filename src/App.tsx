@@ -3,7 +3,8 @@ import { useIPCListeners } from './hooks/useIPCListeners';
 import { usePaletteShortcut } from './hooks/usePaletteShortcut';
 import { useTerminalShortcuts } from './components/terminal/terminalShortcuts';
 import { useHistoryShortcuts } from './components/HistoryArrows';
-import { useAppStore, restoredSelection, selectIsCloning } from './stores/appStore';
+import { useAppStore, namesCard, restoredSelection, selectIsCloning } from './stores/appStore';
+import { machineHostOf } from './stores/machineStore';
 import { useProjectStore } from './stores/projectStore';
 import { useExperimentalStore } from './stores/experimentalStore';
 import { TitleBar } from './components/TitleBarReact';
@@ -11,13 +12,16 @@ import { Sidebar } from './components/SidebarReact';
 import { MainView } from './components/MainView';
 import { ToastContainer } from './components/ui/ToastContainer';
 import { AddProjectDialog, type AddProjectResult, type AddProjectStep } from './components/dialogs/AddProjectDialog';
-import { ADD_PROJECT_EVENT, type ProjectSourceKind } from './components/projectSources';
+import { ADD_PROJECT_EVENT, type AddProjectRequest } from './components/projectSources';
 import { InitGitRepoDialog } from './components/dialogs/InitGitRepoDialog';
 import { WhatsNewDialog } from './components/dialogs/WhatsNewDialog';
 import { HelpDialog } from './components/dialogs/HelpDialog';
 import { AboutDialog } from './components/dialogs/AboutDialog';
+import { StopAllDialog } from './components/dialogs/StopAllDialog';
 import { MissingWorktreeDialog } from './components/dialogs/MissingWorktreeDialog';
 import { ConfirmPrompts } from './components/dialogs/ConfirmDialog';
+import { MachineSheet } from './components/machines/MachineSheet';
+import { AutomationSheetHost } from './components/automations/AutomationSheet';
 import { HookConfigDialog } from './components/dialogs/HookConfigDialog';
 import { GlobalRunHookDialog } from './components/dialogs/GlobalRunHookDialog';
 import { CommandPalette } from './components/CommandPalette';
@@ -28,13 +32,10 @@ import { listenForZoom } from './components/zoom';
 import { reconnectOrphanedSessions } from './components/terminal/terminalActions';
 import { reconnectChatSessions } from './components/chat/chatActions';
 import { hydrateNotificationSettings } from './utils/notifications';
-import {
-  carryIntoSnapshot,
-  installSessionAutoSave,
-  rememberSnapshotViews,
-} from './components/terminal/sessionSnapshot';
-import { isProjectChat, restoreProjectChats } from './components/terminal/sessionRestore';
+import { installCardSync } from './components/terminal/cardState';
+import { listenForReattach } from './components/terminal/reattach';
 import { installVisitTracker } from './services/visitTracker';
+import { onResync } from './services/serverResync';
 import { installCliPanelListener } from './services/cliPanelListener';
 import { installCliTagListener } from './services/cliTagListener';
 import { installCliTerminalListener } from './services/cliTerminalListener';
@@ -44,7 +45,9 @@ import { installHookStatusListener } from './services/hookStatusListener';
 import { useUIStore, hydrateUIPreferences } from './stores/uiStore';
 import { hydrateShortcuts } from './stores/shortcutStore';
 import log from 'electron-log/renderer';
-import type { LastSessionSnapshot } from './types';
+import logomarkUrl from './assets/ouijit-logomark.svg?url';
+import { launched, useLaunchStore, type LaunchState } from './stores/launchStore';
+import type { OuidFailure } from './types';
 
 const appLog = log.scope('app');
 
@@ -89,6 +92,88 @@ class ViewErrorBoundary extends Component<{ children: ReactNode }, { error: Erro
   }
 }
 
+// Quoted: Vite inlines a small asset as a data: URL, which unquoted breaks url().
+const LOGOMARK_MASK = `url(${JSON.stringify(logomarkUrl)})`;
+const LOADER_AFTER_MS = 150;
+const DOT_CYCLE_MS = 1300;
+const DOT_STAGGER_MS = 180;
+
+/**
+ * What the window shows while launching, whatever the phase; it asks nothing of
+ * ouid. It is mounted afresh as the phase changes, so its delay and its dots'
+ * phase go by the window's clock rather than by the mount.
+ */
+export function Launching() {
+  const [shown, setShown] = useState(() => performance.now() >= LOADER_AFTER_MS);
+  useEffect(() => {
+    if (shown) return;
+    const timer = setTimeout(() => setShown(true), LOADER_AFTER_MS - performance.now());
+    return () => clearTimeout(timer);
+  }, [shown]);
+  const failure = useLaunchStore((s) => s.failure);
+  const into = performance.now() % DOT_CYCLE_MS;
+  if (failure) return <OuidFailed failure={failure} />;
+  return (
+    <div className="h-screen flex items-center justify-center [-webkit-app-region:drag]">
+      {shown && (
+        <div role="status" aria-label="Starting Ouijit" className="launch-loader">
+          <div className="launch-mark" style={{ maskImage: LOGOMARK_MASK, WebkitMaskImage: LOGOMARK_MASK }} />
+          <div className="launch-dots">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <b key={i} style={{ animationDelay: `${i * DOT_STAGGER_MS - into}ms` }} />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OuidFailed({ failure }: { failure: OuidFailure }) {
+  return (
+    <div className="h-screen flex items-center justify-center [-webkit-app-region:drag]">
+      <div
+        role="alert"
+        className="flex flex-col gap-1 max-w-md px-6 text-center select-text [-webkit-app-region:no-drag]"
+      >
+        {failure.reason === 'newer' ? (
+          <>
+            <p className="text-sm text-text-primary">
+              Ouijit's background service is newer than this app ({failure.version.split('+')[0]})
+            </p>
+            <p className="text-xs text-text-secondary">Update Ouijit to use it.</p>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-text-primary">Ouijit's background service isn't answering</p>
+            <p className="text-xs text-error break-all">Its log is at {failure.logPath}</p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The window until ouid answers: nothing in `children` may ask anything of it before then. */
+export function Launch({ children }: { children: ReactNode }) {
+  const connecting = useLaunchStore((s) => s.phase === 'connecting');
+  return connecting ? <Launching /> : children;
+}
+
+/** Each step's ms since the app process started, and each part of restoring's ms since restoring began. */
+function logLaunch(times: LaunchState['times'], restoring: Record<string, number>): void {
+  const since = (at: number | null | undefined) =>
+    at == null || !times.processStartAt ? null : at - times.processStartAt;
+  appLog.info('launched', {
+    appReady: since(times.appReadyAt),
+    ouidStarted: since(times.ouidStartAt),
+    rendererStart: since(times.rendererStartAt),
+    ouidConnected: since(times.connectedAt),
+    restored: since(times.restoredAt),
+    restoring,
+  });
+}
+
 export function App() {
   useIPCListeners();
   usePaletteShortcut();
@@ -99,7 +184,7 @@ export function App() {
   const whatsNew = useAppStore((s) => s.whatsNew);
   const aboutVersion = useAppStore((s) => s.aboutVersion);
   const helpDialogOpen = useAppStore((s) => s.helpDialogOpen);
-  const [addProjectStep, setAddProjectStep] = useState<AddProjectStep | null>(null);
+  const [addProject, setAddProject] = useState<{ step: AddProjectStep; host: string | null } | null>(null);
   const cloning = useAppStore(selectIsCloning);
   const [gitInitPath, setGitInitPath] = useState<string | null>(null);
   const [initialized, setInitialized] = useState(false);
@@ -138,11 +223,7 @@ export function App() {
     hydrateNotificationSettings();
   }, []);
 
-  // Subscribe to terminal store changes so the cross-launch session snapshot
-  // stays current. Resume banner reads it on next launch.
-  useEffect(() => {
-    installSessionAutoSave();
-  }, []);
+  useEffect(() => listenForReattach(), []);
 
   useEffect(() => installVisitTracker(), []);
 
@@ -168,52 +249,56 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    window.api.getProjects().then(async (projects) => {
+    const began = Date.now();
+    const restoring: Record<string, number> = {};
+    const timed = <T,>(part: string, work: Promise<T>) => work.finally(() => (restoring[part] = Date.now() - began));
+    const restore = async () => {
+      const projects = await timed('projects', window.api.getProjects());
       useAppStore.getState().setProjects(projects);
 
-      // A persisted snapshot means "show the resume banner" only on a cold
-      // launch, where its PTYs are gone. When those PTYs are still alive the
-      // renderer merely reloaded: restore the prior selection so the user lands
-      // exactly where they were. (ResumeBanner uses the same live-PTY check to
-      // stay silent in that case.)
-      const pendingSnapshot = await window.api.globalSettings.get('lastSession:snapshot');
-
-      let snapshotPtysAlive = false;
-      let snapshot: LastSessionSnapshot | null = null;
-      if (pendingSnapshot) {
-        try {
-          snapshot = JSON.parse(pendingSnapshot) as LastSessionSnapshot;
-          const snapPtyIds = new Set((snapshot.terminals ?? []).map((t) => t.ptyId).filter(Boolean));
-          if (snapPtyIds.size > 0) {
-            const live = await window.api.pty.getActiveSessions();
-            snapshotPtysAlive = live.some((s) => snapPtyIds.has(s.ptyId));
-          }
-        } catch {
-          /* unparseable snapshot — treat as a cold launch */
-        }
-      }
-
-      // The sidebar lists every project's tasks and terminals from the first paint.
       await Promise.all([
-        useAppStore.getState().loadHomeRecents(),
-        hydrateUIPreferences(),
-        hydrateShortcuts(),
-        reconnectOrphanedSessions().then(() => reconnectChatSessions()),
+        timed('tasks', useAppStore.getState().loadHomeRecents()),
+        timed('preferences', hydrateUIPreferences()),
+        timed('shortcuts', hydrateShortcuts()),
       ]);
-      if (snapshot) await restoreProjectChats(snapshot);
-      const offered = (snapshot?.terminals ?? []).filter((t) => !isProjectChat(t));
-      const hasResumable = offered.length > 0;
-      if (hasResumable && !snapshotPtysAlive) carryIntoSnapshot(offered);
-
-      // As read at launch: the reconnect's saves rewrite the snapshot before views are back.
-      if (snapshot && (snapshotPtysAlive || !hasResumable)) rememberSnapshotViews(snapshot);
-      if (!hasResumable || snapshotPtysAlive) {
-        const restored = restoredSelection(await window.api.globalSettings.get('lastActiveView'), projects);
-        if (restored) useAppStore.getState().select(restored);
-      }
-
+      const lastView = await window.api.globalSettings.get('lastActiveView');
+      const shown = useAppStore.getState().selection;
+      const showLastView = () => {
+        const restored = restoredSelection(lastView, projects);
+        if (restored && useAppStore.getState().selection === shown) useAppStore.getState().select(restored);
+        useAppStore.setState({ awaitingLastView: !restored && namesCard(lastView) });
+      };
+      showLastView();
       setInitialized(true);
-    });
+      const times = launched();
+
+      // Terminals and chats come back onto a window already up, this computer's first, then each machine's over
+      // its connection; until the last view's own card is back, the window stays where it opened.
+      const here = (path: string) => !machineHostOf(path);
+      await timed('terminals', reconnectOrphanedSessions(here));
+      await timed('chats', reconnectChatSessions(here));
+      showLastView();
+      const there = (path: string) => !here(path);
+      await timed(
+        'machines',
+        reconnectOrphanedSessions(there).then(() => reconnectChatSessions(there)),
+      );
+      showLastView();
+      useAppStore.setState({ awaitingLastView: false });
+      // Only now: before the cards are back, what this window shows would overwrite what ouid kept.
+      installCardSync();
+      logLaunch(times, restoring);
+    };
+    const attempt = (): Promise<void> =>
+      restore().catch((error: unknown) => {
+        appLog.warn('could not restore; trying again once ouid is back', { error: String(error) });
+        useAppStore.setState({ awaitingLastView: false });
+        const off = onResync(() => {
+          off();
+          return attempt();
+        });
+      });
+    void attempt();
   }, []);
 
   const finalizeAddedProject = useCallback(async (addedPath: string) => {
@@ -222,10 +307,12 @@ export function App() {
     if (projects.some((p) => p.path === addedPath)) await openProjectPage(addedPath, 'board');
   }, []);
 
-  const handleAddExisting = useCallback(async () => {
-    const result = await window.api.showFolderPicker();
-    if (!result.canceled && result.filePaths.length > 0) {
-      const addedPath = result.filePaths[0];
+  const addFolder = useCallback(
+    async (addedPath: string) => {
+      if (useAppStore.getState().projects.some((p) => p.path === addedPath)) {
+        await openProjectPage(addedPath, 'board');
+        return;
+      }
       const addResult = await window.api.addProject(addedPath);
       if (addResult.success) {
         await finalizeAddedProject(addedPath);
@@ -235,8 +322,14 @@ export function App() {
       } else if (addResult.error) {
         useProjectStore.getState().addToast(addResult.error, 'error');
       }
-    }
-  }, [finalizeAddedProject]);
+    },
+    [finalizeAddedProject],
+  );
+
+  const handleAddExisting = useCallback(async () => {
+    const result = await window.api.showFolderPicker();
+    if (!result.canceled && result.filePaths.length > 0) await addFolder(result.filePaths[0]);
+  }, [addFolder]);
 
   const handleGitInitClose = useCallback(
     async (result: { initialized: boolean; initialCommit: boolean } | null) => {
@@ -253,40 +346,39 @@ export function App() {
     [gitInitPath, finalizeAddedProject],
   );
 
-  const handleAddProject = useCallback(() => setAddProjectStep('choose'), []);
+  const handleAddProject = useCallback(() => setAddProject({ step: 'choose', host: null }), []);
 
   const handleCloneSelect = useCallback((projectPath: string) => {
     useAppStore.getState().openPage(projectPath, 'board');
   }, []);
 
   const chooseProjectSource = useCallback(
-    (kind: ProjectSourceKind) => {
-      if (kind === 'add-existing') void handleAddExisting();
-      else setAddProjectStep(kind);
+    ({ kind, host }: AddProjectRequest) => {
+      if (kind === 'add-existing' && !host) void handleAddExisting();
+      else setAddProject({ step: kind === 'add-existing' ? 'browse' : kind, host });
     },
     [handleAddExisting],
   );
 
   useEffect(() => {
-    const onAddProject = (e: Event) => chooseProjectSource((e as CustomEvent<ProjectSourceKind>).detail);
+    const onAddProject = (e: Event) => chooseProjectSource((e as CustomEvent<AddProjectRequest>).detail);
     document.addEventListener(ADD_PROJECT_EVENT, onAddProject);
     return () => document.removeEventListener(ADD_PROJECT_EVENT, onAddProject);
   }, [chooseProjectSource]);
 
   const handleAddProjectClose = useCallback(
     async (result: AddProjectResult | null) => {
-      setAddProjectStep(null);
+      setAddProject(null);
       if (!result) return;
       if (result.kind === 'add-existing') await handleAddExisting();
+      else if (result.kind === 'add-path') await addFolder(result.projectPath);
       else if (result.kind === 'created') await finalizeAddedProject(result.projectPath);
       else handleCloneSelect(result.projectPath);
     },
-    [handleAddExisting, finalizeAddedProject, handleCloneSelect],
+    [handleAddExisting, addFolder, finalizeAddedProject, handleCloneSelect],
   );
 
-  if (!initialized) {
-    return <div className="flex h-screen overflow-hidden" style={{ visibility: 'hidden' }} />;
-  }
+  if (!initialized) return <Launching />;
 
   return (
     <div className="flex h-screen overflow-hidden">
@@ -303,7 +395,9 @@ export function App() {
           sidebar, so placed first it would swallow the sidebar's buttons. */}
       <Sidebar onAddProject={handleAddProject} onCloneSelect={handleCloneSelect} />
       <ToastContainer />
-      {addProjectStep && <AddProjectDialog initialStep={addProjectStep} onClose={handleAddProjectClose} />}
+      {addProject && (
+        <AddProjectDialog initialStep={addProject.step} initialHost={addProject.host} onClose={handleAddProjectClose} />
+      )}
       {gitInitPath && <InitGitRepoDialog folderPath={gitInitPath} onClose={handleGitInitClose} />}
       {whatsNew && (
         <WhatsNewDialog
@@ -319,8 +413,11 @@ export function App() {
       <GlobalRunHookDialog />
       <GlobalMissingWorktreeDialog />
       <GlobalEditorHookDialog />
+      <MachineSheet />
+      <AutomationSheetHost />
       <ConfirmPrompts />
       <CommandPalette />
+      <StopAllDialog />
     </div>
   );
 }

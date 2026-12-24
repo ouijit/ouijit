@@ -33,6 +33,7 @@ beforeAll(() => {
   process.env.HOME = home;
   process.env.SHELL = shell;
   process.env.PATH = '/usr/bin:/bin:/launch/only';
+  delete process.env.OUIJIT_E2E_STUB_AGENTS;
   delete process.env.GRAFANA_TOKEN;
   delete process.env.NVM_DIR;
 });
@@ -48,7 +49,7 @@ describe("the user's environment", () => {
     vi.resetModules();
     const { loadUserEnv, refreshUserEnv } = await import('../userEnv');
     const { hostEnv } = await import('../sessionEnv');
-    loadUserEnv();
+    await loadUserEnv();
 
     expect(process.env.GRAFANA_TOKEN).toBe('secret-1');
     expect(process.env.NVM_DIR).toBe(path.join(home, '.nvm'));

@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { guardHolders } from '../src/__tests__/holderLeaks';
 
 const realRoot = path.join(os.homedir(), 'Ouijit', 'worktrees');
 
@@ -28,15 +29,16 @@ function gitdirOf(worktree: string): string | null {
 // The real app, or another checkout's e2e run, may be starting tasks at the
 // same time, so only a worktree of one of this run's repos counts as a leak.
 // Workers inherit OUIJIT_E2E_RUN_DIR, and createTestRepo makes repos under it.
-export default function globalSetup(): () => void {
-  const runDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-run-')));
+export default function globalSetup(): () => Promise<void> {
+  const holders = guardHolders('ouijit-e2e-run-');
+  const runDir = holders.runDir;
   process.env.OUIJIT_E2E_RUN_DIR = runDir;
   const before = worktreeDirs();
-  return () => {
+  return async () => {
     const leaked = [...worktreeDirs()].filter(
       (dir) => !before.has(dir) && gitdirOf(dir)?.startsWith(runDir + path.sep),
     );
-    fs.rmSync(runDir, { recursive: true, force: true });
+    await holders.teardown();
     if (leaked.length > 0) {
       throw new Error(`The e2e run left worktrees in ${realRoot}:\n${leaked.join('\n')}`);
     }

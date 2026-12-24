@@ -8,7 +8,6 @@ import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { BrowserWindow } from 'electron';
 import { startHookServer, stopHookServer, CLI_REFERENCE } from '../../../hookServer';
 import { getApiPort } from '../../../apiPort';
 import { getCliReferencePath } from '../../../cliReferencePath';
@@ -19,6 +18,8 @@ import { installHomeChatWakes, onChatWanted } from '../../../chat/wake';
 import { homeChatState, installHomeChat } from '../../../chat/homeChat';
 import { getDriver } from '../../../chat/drivers';
 import { HOME_CHAT_SETTING_KEYS, UNTITLED_CHAT } from '../../../chat/preferences';
+import { createAutomation } from '../../../automations/service';
+import { setAutomationsRoot } from '../../../paths';
 import type { ChatSnapshot, UserMessageNode } from '../../../chat/model';
 import { loadCassette, loadCassettes, recording, recordingSpawn, replayingSpawn } from './cassette';
 import { writeFakeExecutable } from '../../fakeExecutable';
@@ -30,8 +31,6 @@ vi.mock('../../../ptyManager', () => ({
   getPtySpawnContext: () => null,
   getPtyTaskContext: () => null,
 }));
-
-const window = { isDestroyed: () => false, webContents: { send: () => {} } } as unknown as BrowserWindow;
 
 const CASSETTE = 'chat-following-claude';
 const PROJECT_CHAT = 'pty-project-chat';
@@ -89,12 +88,13 @@ beforeAll(async () => {
   );
   installHomeChatWakes();
   installHomeChat();
-  await startHookServer(window);
+  await startHookServer();
 });
 
 afterAll(async () => {
   await chatHost.stopAll();
   await stopHookServer();
+  setAutomationsRoot(null);
   process.env.PATH = originalPath;
   delete process.env.CLAUDE_CONFIG_DIR;
 });
@@ -132,6 +132,9 @@ describe('following', () => {
       await until(WORKER, settled(2));
       const told = await until(PROJECT_CHAT, settled(1));
       expect(wakes(told)).toEqual([`Ouijit: ${title}, chat ${WORKER}, finished its turn.`]);
+      // The transcript shows that news as a line under the worker's icon, its name left to the icon.
+      const news = told.nodes.find((n): n is UserMessageNode => n.kind === 'user_message' && n.wake === true)!;
+      expect(news.notes).toEqual([{ kind: 'event', text: `${title} finished its turn`, who: title, subject: WORKER }]);
       // The project chat reports the worker's turn, so that turn ends without a sound; the news it is told does not.
       expect(chatHost.snapshot(WORKER)!.info.quiet).toBe(true);
       expect(told.info.quiet).toBe(false);
@@ -208,6 +211,24 @@ describe('following', () => {
       );
       token = issueToken(PROJECT_CHAT, 'host');
       expect((await api('POST', `chats/${TASK_CHAT}/messages`, { text: 'Hello?' })).status).toBe(409);
+
+      // An automation is followed and unfollowed by its id, as a chat is.
+      setAutomationsRoot(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-following-automations-')));
+      const sentinel = await createAutomation({
+        name: 'PR sentinel',
+        agent: 'claude',
+        sandbox: 'none',
+        triggers: [{ kind: 'endpoint' }],
+        instructions: 'Watch the pull requests.',
+      });
+      token = issueToken(PROJECT_CHAT, 'host');
+      const automations = async () =>
+        ((await api('GET', 'following')).data as { automation?: string }[]).filter((f) => f.automation);
+      expect((await api('PUT', `following/chats/${sentinel.id}`, {})).status).toBe(200);
+      expect(await automations()).toEqual([{ automation: sentinel.id, name: 'PR sentinel', status: 'active' }]);
+      expect((await api('DELETE', `following/chats/${sentinel.id}`)).status).toBe(200);
+      expect(await automations()).toEqual([]);
+      expect((await api('PUT', 'following/chats/no-such-thing', {})).status).toBe(404);
 
       // A chat deleted takes what it followed with it.
       token = issueToken(PROJECT_CHAT, 'host');

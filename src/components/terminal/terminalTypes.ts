@@ -37,7 +37,7 @@ export interface AskRunChild {
   panelId?: string;
   /** Null once it has ended outside a tab. */
   runner: RegisteredTerminal | null;
-  panel?: { onData(data: string): void; onExit(exitCode: number): void };
+  panel?: { onData(data: string): void; onExit(exitCode: number, killed: boolean): void };
 }
 
 export interface RegisteredTerminal {
@@ -46,7 +46,7 @@ export interface RegisteredTerminal {
   command: string | undefined;
   readonly isRunner: boolean;
   readonly surface: TaskSurface;
-  readonly chatAgent: ChatAgentId | null;
+  chatAgent: ChatAgentId | null;
   chatFocus: (() => void) | null;
   label: string;
   tags: string[];
@@ -58,6 +58,7 @@ export interface RegisteredTerminal {
   worktreeBranch?: string;
   mergeTarget?: string;
   readonly xterm: XTerminal;
+  resync(): Promise<void>;
   panels: TerminalPanel[];
   activePanelId: string | null;
   panelFullWidth: boolean;
@@ -72,6 +73,7 @@ export interface RegisteredTerminal {
   getViewportElement(): HTMLDivElement;
   focus(): void;
   setAgentStatus(status: 'thinking' | 'ready' | 'error', quiet?: boolean): void;
+  announceReady(): void;
   pushDisplayState(patch: Record<string, unknown>): void;
   fit(): void;
   syncPtySize(): void;
@@ -96,4 +98,9 @@ export interface RegisteredTerminal {
   killRunnerChild(panelId: string): void;
   handleHookStatus(status: 'thinking' | 'ready'): void;
   setTags(tags: string[]): void;
+}
+
+export interface PtyExit {
+  exitCode: number;
+  killed: boolean;
 }

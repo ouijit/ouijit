@@ -11,6 +11,7 @@ import type {
 import { describeError } from '../utils/describeError';
 import { usePanelStore } from './panelStore';
 import { isFrozenForCapture } from '../capture/frozen';
+import { onResync } from '../services/serverResync';
 
 const linearLog = log.scope('linear');
 
@@ -205,3 +206,10 @@ export const useLinearStore = create<LinearStore>()((set, get) => ({
 
   reset: () => set({ ...INITIAL }),
 }));
+
+onResync(async () => {
+  const { projectPath } = useLinearStore.getState();
+  if (!projectPath) return;
+  await useLinearStore.getState().loadAvailability(projectPath);
+  await useLinearStore.getState().loadIssues(projectPath);
+});

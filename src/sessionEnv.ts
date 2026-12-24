@@ -1,16 +1,16 @@
 import { getApiPort } from './apiPort';
 import { refreshUserEnv, sandboxedEnv } from './userEnv';
-import { getWrapperBinDir, getUserDataPath, getCliPath } from './paths';
+import { getWrapperBinDir, getUserDataPath } from './paths';
 import { getShellIntegrationDir } from './shellIntegration';
-import { getVendoredNonoPath } from './sandbox/nono/binary';
 import { getSandboxProvider } from './sandbox/registry';
+import { sessionAgentSocket } from './sshAgent';
 import { isActiveSandbox, type SandboxBackendId, type SandboxLaunch, type SandboxSpec } from './sandbox/types';
 
 /**
  * The user's environment, as their shell builds it, for a process to start
  * from: `process.env`, read again first if a startup file has changed, less
- * the undefined values node-pty and child_process both reject. A sandboxed
- * one starts from less; see `sandboxedEnv`.
+ * the undefined values child_process rejects. A sandboxed one starts from
+ * less; see `sandboxedEnv`.
  */
 export async function hostEnv(sandbox?: SandboxSpec | null): Promise<Record<string, string>> {
   await refreshUserEnv();
@@ -42,13 +42,8 @@ export function ouijitSessionEnv(
     PATH: `${wrapperBinDir}:${base['PATH'] || ''}`,
     OUIJIT_USER_DATA: getUserDataPath(),
   };
-  const cliPath = getCliPath();
-  if (cliPath) env['OUIJIT_CLI_PATH'] = cliPath;
-  // nono's persistent-grant flow ends with `nono profile promote` run outside
-  // the sandbox, in an ordinary session, so every session needs the shim
-  // pointed at the vendored binary — not only sandboxed ones.
-  const vendoredNono = getVendoredNonoPath();
-  if (vendoredNono) env['OUIJIT_NONO_PATH'] = vendoredNono;
+  const agentSocket = sessionAgentSocket();
+  if (agentSocket) env['SSH_AUTH_SOCK'] = agentSocket;
   return env;
 }
 
@@ -80,6 +75,9 @@ export async function sandboxLaunch(
   target: SandboxTarget,
 ): Promise<{ launch: SandboxLaunch; cwd: string }> {
   const provider = getSandboxProvider(target.sandbox?.provider);
+  if (isActiveSandbox(target.sandbox?.provider) && !provider) {
+    throw new SandboxLaunchError(target.sandbox.provider, `The ${target.sandbox.provider} sandbox is not available`);
+  }
   if (!provider || !target.sandbox) return { launch, cwd: target.cwd };
   const context = {
     projectPath: target.projectPath,

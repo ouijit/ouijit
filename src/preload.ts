@@ -56,15 +56,24 @@ import type { ChatDelivery, ChatStartOptions } from './chat/startOptions';
 // These ensure channel names, argument types, and return types are all
 // checked against the IPC contract at compile time.
 
+// main binds ouid's channels once ouid answers, and the window opens before that: what is asked sooner waits, in order.
+let ouidAnswered = false;
+const ouidReady: Promise<import('./types').LaunchTimes> = ipcRenderer.invoke('app:ouid-ready').then((times) => {
+  ouidAnswered = true;
+  return times;
+});
+
 function typedInvoke<C extends keyof IpcInvokeContract>(
   channel: C,
   ...args: IpcInvokeContract[C]['args']
 ): Promise<IpcInvokeContract[C]['return']> {
-  return ipcRenderer.invoke(channel, ...args);
+  if (ouidAnswered) return ipcRenderer.invoke(channel, ...args);
+  return ouidReady.then(() => ipcRenderer.invoke(channel, ...args));
 }
 
 function typedSend<C extends keyof IpcSendContract>(channel: C, ...args: IpcSendContract[C]['args']): void {
-  ipcRenderer.send(channel, ...args);
+  if (ouidAnswered) ipcRenderer.send(channel, ...args);
+  else void ouidReady.then(() => ipcRenderer.send(channel, ...args));
 }
 
 function typedListen<C extends keyof IpcPushContract>(
@@ -86,6 +95,26 @@ ipcRenderer.on('show-about', (_event, info: AboutInfo) => {
   if (aboutSubscribers === 0) unclaimedAbout = info;
 });
 
+// Stop All Sessions… can open a window from cold too.
+let unclaimedStopAll = false;
+let stopAllSubscribers = 0;
+ipcRenderer.on('sessions:confirm-stop-all', () => {
+  if (stopAllSubscribers === 0) unclaimedStopAll = true;
+});
+
+function listenConfirmStopAll(callback: () => void): () => void {
+  stopAllSubscribers++;
+  if (unclaimedStopAll) {
+    unclaimedStopAll = false;
+    callback();
+  }
+  const unsubscribe = typedListen('sessions:confirm-stop-all', callback);
+  return () => {
+    stopAllSubscribers--;
+    unsubscribe();
+  };
+}
+
 function listenShowAbout(callback: (info: AboutInfo) => void): () => void {
   aboutSubscribers++;
   if (unclaimedAbout) {
@@ -106,6 +135,10 @@ contextBridge.exposeInMainWorld('api', {
   getProjects: () => typedInvoke('get-projects'),
   openProject: (path: string) => typedInvoke('open-project', path),
   openInFinder: (path: string) => typedInvoke('open-in-finder', path),
+  fileAccess: {
+    status: () => typedInvoke('file-access:status'),
+    openSettings: () => typedInvoke('file-access:open-settings'),
+  },
   openFileInEditor: (projectPath: string, workspaceRoot: string, filePath: string, line?: number) =>
     typedInvoke('open-file-in-editor', projectPath, workspaceRoot, filePath, line),
   openExternal: (url: string) => typedInvoke('open-external', url),
@@ -115,13 +148,13 @@ contextBridge.exposeInMainWorld('api', {
   listClones: () => typedInvoke('clone:list'),
   cancelClone: (projectPath: string) => typedInvoke('clone:cancel', projectPath),
   retryClone: (projectPath: string) => typedInvoke('clone:retry', projectPath),
-  onClonesChanged: (callback: (jobs: CloneJob[]) => void) => typedListen('clone:changed', callback),
+  onClonesChanged: (callback: (jobs: CloneJob[], home: string) => void) => typedListen('clone:changed', callback),
   onCloneLanded: (callback: (projectPath: string) => void) => typedListen('clone:landed', callback),
   rendererListening: () => typedSend('renderer:listening'),
   listGithubRepos: () => typedInvoke('github:user-repos'),
   resolveGithubRepo: (identity: RepoIdentity) => typedInvoke('github:resolve-repo', identity),
   showFolderPicker: (options?: FolderPickerOptions) => typedInvoke('show-folder-picker', options),
-  getDefaultProjectsFolder: () => typedInvoke('projects:get-default-folder'),
+  getDefaultProjectsFolder: (on?: string) => typedInvoke('projects:get-default-folder', on),
   prepareProjectsFolderChange: (newFolder: string) => typedInvoke('projects:prepare-folder-change', newFolder),
   applyProjectsFolderChange: (newFolder: string, action: ProjectsFolderChangeAction) =>
     typedInvoke('projects:apply-folder-change', newFolder, action),
@@ -155,7 +188,7 @@ contextBridge.exposeInMainWorld('api', {
     setLabel: (ptyId: PtyId, label: string) => typedSend('pty:set-label', ptyId, label),
     getActiveSessions: () => typedInvoke('pty:get-active-sessions'),
     reconnect: (ptyId: PtyId) => typedInvoke('pty:reconnect', ptyId),
-    setWindow: () => typedSend('pty:set-window'),
+    onRestarted: (callback: (ptyId: PtyId) => void) => typedListen('pty:restarted', callback),
 
     // Dynamic per-PTY channels — not in the contract since names are constructed at runtime
     onData: (ptyId: PtyId, callback: (data: string) => void): (() => void) => {
@@ -164,21 +197,25 @@ contextBridge.exposeInMainWorld('api', {
       ipcRenderer.on(channel, handler);
       return () => ipcRenderer.removeListener(channel, handler);
     },
-    onExit: (ptyId: PtyId, callback: (exitCode: number) => void): (() => void) => {
+    onExit: (ptyId: PtyId, callback: (exitCode: number, killed: boolean) => void): (() => void) => {
       const channel = `pty:exit:${ptyId}`;
-      const handler = (_event: Electron.IpcRendererEvent, exitCode: number) => callback(exitCode);
+      const handler = (_event: Electron.IpcRendererEvent, exitCode: number, how?: { killed?: boolean }) =>
+        callback(exitCode, how?.killed === true);
       ipcRenderer.on(channel, handler);
       return () => ipcRenderer.removeListener(channel, handler);
     },
   },
 
   chat: {
-    probe: (agent: ChatAgentId) => typedInvoke('chat:probe', agent),
+    probe: (agent: ChatAgentId, projectPath?: string, fresh?: boolean) =>
+      typedInvoke('chat:probe', agent, projectPath, fresh),
     start: (options: ChatStartOptions) => typedInvoke('chat:start', options),
     snapshot: (id: string) => typedInvoke('chat:snapshot', id),
     listLive: () => typedInvoke('chat:list-live'),
+    listCards: () => typedInvoke('chat:list-cards'),
     since: (id: string, seq: number) => typedInvoke('chat:since', id, seq),
     latestForTask: (projectPath: string, taskId: number) => typedInvoke('chat:latest-for-task', projectPath, taskId),
+    emptyForTask: (projectPath: string, taskId: number) => typedInvoke('chat:empty-for-task', projectPath, taskId),
     cardChats: (projectPath: string) => typedInvoke('chat:card-chats', projectPath),
     prompt: (
       id: string,
@@ -188,6 +225,8 @@ contextBridge.exposeInMainWorld('api', {
     answer: (id: string, requestId: string, answer: ChatAnswer) => typedInvoke('chat:answer', id, requestId, answer),
     interrupt: (id: string) => typedInvoke('chat:interrupt', id),
     attachmentPreview: (path: string) => typedInvoke('chat:attachment-preview', path),
+    keptImage: (id: string, name: string) => typedInvoke('chat:kept-image', id, name),
+    localImage: (id: string, href: string) => typedInvoke('chat:local-image', id, href),
     attachmentSize: (path: string) => typedInvoke('chat:attachment-size', path),
     setModel: (id: string, model: string) => typedInvoke('chat:set-model', id, model),
     setEffort: (id: string, effort: string) => typedInvoke('chat:set-effort', id, effort),
@@ -195,6 +234,7 @@ contextBridge.exposeInMainWorld('api', {
     setMode: (id: string, mode: string) => typedInvoke('chat:set-mode', id, mode),
     rewind: (id: string, userMessageId: string) => typedInvoke('chat:rewind', id, userMessageId),
     compact: (id: string) => typedInvoke('chat:compact', id),
+    runUnsandboxed: (id: string) => typedInvoke('chat:run-unsandboxed', id),
     stopBackground: (id: string, taskId: string) => typedInvoke('chat:stopBackground', id, taskId),
     backgroundOutput: (id: string, taskId: string) => typedInvoke('chat:backgroundOutput', id, taskId),
     fork: (id: string) => typedInvoke('chat:fork', id),
@@ -204,6 +244,27 @@ contextBridge.exposeInMainWorld('api', {
     restore: (id: string) => typedInvoke('chat:restore', id),
     onEvent: (callback: (sessionId: string, event: SequencedChatEvent) => void) => typedListen('chat:event', callback),
     onWanted: (callback: (sessionId: string) => void) => typedListen('chat:wanted', callback),
+  },
+
+  automations: {
+    list: () => typedInvoke('automations:list'),
+    get: (folder: string) => typedInvoke('automations:get', folder),
+    runs: (folder: string, limit?: number, before?: string) => typedInvoke('automations:runs', folder, limit, before),
+    skipped: (folder: string, since?: number) => typedInvoke('automations:skipped', folder, since),
+    seen: (folder: string) => typedInvoke('automations:seen', folder),
+    create: (body: Record<string, unknown>, at?: string) => typedInvoke('automations:create', body, at),
+    edit: (folder: string, body: Record<string, unknown>) => typedInvoke('automations:edit', folder, body),
+    confirm: (folder: string) => typedInvoke('automations:confirm', folder),
+    pause: (folder: string) => typedInvoke('automations:pause', folder),
+    resume: (folder: string) => typedInvoke('automations:resume', folder),
+    run: (folder: string) => typedInvoke('automations:run', folder),
+    delete: (folder: string) => typedInvoke('automations:delete', folder),
+    rotateSecret: (folder: string) => typedInvoke('automations:rotate-secret', folder),
+    setNotes: (folder: string, notes: string) => typedInvoke('automations:set-notes', folder, notes),
+    restoreNotes: (folder: string, runId: string) => typedInvoke('automations:restore-notes', folder, runId),
+    hookFailed: (projectPath: string, taskNumber: number | null, hook: string, label: string, exitCode?: number) =>
+      typedInvoke('automations:hook-failed', projectPath, taskNumber, hook, label, exitCode),
+    onChanged: (callback: () => void) => typedListen('automations:changed', callback),
   },
 
   homeChat: {
@@ -219,6 +280,9 @@ contextBridge.exposeInMainWorld('api', {
     rename: (id: string, title: string) => typedInvoke('homeChat:rename', id, title),
     delete: (id: string) => typedInvoke('homeChat:delete', id),
     restore: (id: string) => typedInvoke('homeChat:restore', id),
+    pin: (id: string) => typedInvoke('homeChat:pin', id),
+    unpin: (id: string) => typedInvoke('homeChat:unpin', id),
+    setPinned: (ids: string[]) => typedInvoke('homeChat:setPinned', ids),
     onChanged: (callback: (state: HomeChatState) => void) => typedListen('homeChat:changed', callback),
   },
 
@@ -278,7 +342,7 @@ contextBridge.exposeInMainWorld('api', {
       typedInvoke('task:create-from-task', projectPath, parentTaskNumber, name),
     setParent: (projectPath: string, taskNumber: number, parentTaskNumber: number | null, mergeTarget?: string) =>
       typedInvoke('task:set-parent', projectPath, taskNumber, parentTaskNumber, mergeTarget),
-    saveAttachment: (data: Uint8Array, ext: string) => typedInvoke('task:save-attachment', data, ext),
+    saveAttachment: (data: Uint8Array, name: string) => typedInvoke('task:save-attachment', data, name),
   },
 
   hooks: {
@@ -299,6 +363,8 @@ contextBridge.exposeInMainWorld('api', {
   onZoom: (callback: (direction: import('./types').ZoomDirection, windowLevel: number) => void) =>
     typedListen('zoom', callback),
   zoomWindow: (direction: import('./types').ZoomDirection) => typedInvoke('window:zoom', direction),
+  isFullscreen: () => typedInvoke('window:is-fullscreen'),
+  whenOuidReady: () => ouidReady,
 
   agentHooks: {
     onStatus: (callback: (ptyId: string, status: string) => void) => typedListen('agent-hook-status', callback),
@@ -362,6 +428,9 @@ contextBridge.exposeInMainWorld('api', {
 
   onUpdateAvailable: (callback: (info: { version: string; url: string }) => void) =>
     typedListen('update-available', callback),
+  onUpdateStatus: (callback: (status: import('./types').UpdateStatus) => void) =>
+    typedListen('update-status', callback),
+  cancelUpdate: () => typedInvoke('update:cancel'),
 
   onShellUnsupported: (callback: (info: { shell: string }) => void) => typedListen('shell-unsupported', callback),
 
@@ -372,6 +441,45 @@ contextBridge.exposeInMainWorld('api', {
   onWhatsNew: (callback: (info: { version: string; notes: string }) => void) => typedListen('whats-new', callback),
 
   onShowAbout: listenShowAbout,
+  onOpenSettings: (callback: () => void) => typedListen('open-settings', callback),
+  onOuidReconnected: (callback: () => void) => typedListen('ouid:reconnected', callback),
+  onOuidFailed: (callback: (failure: import('./types').OuidFailure | null) => void) =>
+    typedListen('ouid:failed', callback),
+  machines: {
+    list: () => typedInvoke('machines:list'),
+    refreshAgents: () => typedInvoke('machines:refresh-agents'),
+    setEnabled: (host: string, enabled: boolean) => typedInvoke('machines:set-enabled', host, enabled),
+    add: (target: string, name?: string) => typedInvoke('machines:add', target, name),
+    cancelAdd: (host: string) => typedInvoke('machines:cancel-add', host),
+    remove: (host: string, forget?: boolean) => typedInvoke('machines:remove', host, forget),
+    sshHosts: () => typedInvoke('machines:ssh-hosts'),
+    cancelUpdate: (host: string) => typedInvoke('machines:cancel-update', host),
+    retrySandbox: (host: string) => typedInvoke('machines:retry-sandbox', host),
+    install: (host: string) => typedInvoke('machines:install', host),
+    trust: (host: string) => typedInvoke('machines:trust', host),
+    connect: (host: string) => typedInvoke('machines:connect', host),
+    loginCommand: (host: string) => typedInvoke('machines:login-command', host),
+    setOption: (host: string, option: import('./types').MachineOption, on: boolean) =>
+      typedInvoke('machines:set-option', host, option, on),
+    onChanged: (callback: (machines: import('./types').MachineInfo[]) => void) =>
+      typedListen('machines:changed', callback),
+    listFolder: (path: string) => typedInvoke('fs:list-folder', path),
+  },
+  sessions: {
+    summary: () => typedInvoke('sessions:summary'),
+    stopAll: (host?: string | null) => typedInvoke('sessions:stop-all', host),
+    onConfirmStopAll: listenConfirmStopAll,
+    onFocus: (callback: (sessionId: string, projectPath: string) => void) => typedListen('sessions:focus', callback),
+  },
+  power: {
+    status: () => typedInvoke('power:status'),
+    onChanged: (callback: (status: import('./types').KeepAwakeStatus) => void) =>
+      typedListen('power:changed', callback),
+  },
+  cards: {
+    states: () => typedInvoke('card:states'),
+    setState: (id: string, state: import('./types').CardState | null) => typedSend('card:set-state', id, state),
+  },
 
   onCliChange: (
     callback: (payload: { project: string; action: string; resource: string; message?: string; ts: number }) => void,

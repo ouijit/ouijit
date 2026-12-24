@@ -1,4 +1,4 @@
-import { resumableChat } from '../components/chat/chatActions';
+import { emptyTaskChat, resumableChat } from '../components/chat/chatActions';
 import { projectDefaultSandbox } from '../stores/projectDataStore';
 import { hookForMove, moveSurface } from './chatSettings';
 import { hookSandbox } from './hookRun';
@@ -25,19 +25,46 @@ export async function resolveMove(
 }> {
   const surface = await moveSurface(projectPath, moveType, task, chosen.surface);
   const hook = await hookForMove(projectPath, moveType, surface);
-  if (surface !== 'chat' || moveType !== 'continue') return { surface, hookType: moveType, hook, resumed: null };
+  if (surface !== 'chat' || (moveType !== 'continue' && moveType !== 'start')) {
+    return { surface, hookType: moveType, hook, resumed: null };
+  }
   const projectDefault = await projectDefaultSandbox(projectPath);
   const sandbox = hookSandbox(chosen.sandbox, hook, projectDefault);
+  if (moveType === 'start') {
+    return {
+      surface,
+      hookType: moveType,
+      hook,
+      resumed: await emptyChat(projectPath, task.taskNumber, sandbox, chosen.agent),
+    };
+  }
   const resumed = await continuedChat(projectPath, task.taskNumber, sandbox, chosen.agent);
   if (resumed) return { surface, hookType: moveType, hook, resumed };
   // The new chat starts where the task was reopened, or the next reopening would not find it either.
   const start = await hookForMove(projectPath, 'start', surface);
+  const startHook = start && { ...start, sandbox: hook?.sandbox ?? projectDefault };
   return {
     surface,
     hookType: 'start',
-    hook: start && { ...start, sandbox: hook?.sandbox ?? projectDefault },
-    resumed: null,
+    hook: startHook,
+    resumed: await emptyChat(
+      projectPath,
+      task.taskNumber,
+      hookSandbox(chosen.sandbox, startHook, projectDefault),
+      chosen.agent,
+    ),
   };
+}
+
+/** A task never gets a second chat by starting: one with nothing sent to it yet takes the start hook instead. */
+async function emptyChat(
+  projectPath: string,
+  taskNumber: number,
+  sandbox: SandboxPlacement,
+  agent: ChatAgentId | undefined,
+): Promise<TaskChat | null> {
+  const empty = await emptyTaskChat(projectPath, taskNumber, sandbox);
+  return empty && (!agent || empty.agent === agent) ? empty : null;
 }
 
 /** The chat a reopened task picks back up: its latest where it is reopened, unless another agent was asked for. */

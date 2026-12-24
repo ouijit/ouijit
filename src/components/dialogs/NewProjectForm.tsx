@@ -4,21 +4,23 @@ import { ProjectLocationField, useProjectLocation } from './ProjectLocationField
 import { DIALOG_INPUT_CLASS } from './dialogStyles';
 
 interface NewProjectFormProps {
+  /** The machine to create it on; this computer when null. */
+  host: string | null;
   onCancel: () => void;
   onCreated: (projectPath: string) => void;
 }
 
 const NAME_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9 _-]*$/;
 
-export function NewProjectForm({ onCancel, onCreated }: NewProjectFormProps) {
+export function NewProjectForm({ host, onCancel, onCreated }: NewProjectFormProps) {
   const [name, setName] = useState('');
-  const { location, loadError, chooseLocation } = useProjectLocation();
+  const { location, loadError, chooseLocation, browser } = useProjectLocation(host);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const health = useAppStore((s) => s.health);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const gitMissing = health !== null && !health.git;
+  const gitMissing = !host && health !== null && !health.git;
   const isValid = NAME_REGEX.test(name) && !gitMissing && location !== null;
 
   useEffect(() => {
@@ -48,6 +50,8 @@ export function NewProjectForm({ onCancel, onCreated }: NewProjectFormProps) {
     },
     [isValid, handleCreate],
   );
+
+  if (browser) return browser;
 
   return (
     <>

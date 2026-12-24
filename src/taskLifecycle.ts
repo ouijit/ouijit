@@ -3,6 +3,7 @@
  * Extracted from IPC handlers to keep handlers as thin one-liner delegations.
  */
 
+import * as fs from 'node:fs/promises';
 import {
   getProjectTasks,
   getTaskByNumber,
@@ -159,25 +160,7 @@ export async function reorderTaskWithHooks(
 
 /** A stored task plus its resolved worktree, in the shape the renderer takes. */
 function toTaskWithWorkspace(task: TaskMetadata, worktree: WorktreeInfo | undefined): TaskWithWorkspace {
-  return {
-    taskNumber: task.taskNumber,
-    name: task.name,
-    status: task.status,
-    branch: task.branch,
-    worktreePath: worktree?.path || task.worktreePath,
-    createdAt: task.createdAt,
-    closedAt: task.closedAt,
-    mergeTarget: task.mergeTarget,
-    prompt: task.prompt,
-    order: task.order,
-    parentTaskNumber: task.parentTaskNumber,
-    githubPrNumber: task.githubPrNumber,
-    githubIssueNumber: task.githubIssueNumber,
-    linearIssueId: task.linearIssueId,
-    linearIssueIdentifier: task.linearIssueIdentifier,
-    suggestedBranch: task.suggestedBranch,
-    surface: task.surface,
-  };
+  return { ...task, worktreePath: worktree?.path || task.worktreePath };
 }
 
 /**
@@ -192,11 +175,24 @@ export async function getTasksWithWorkspaces(projectPath: string): Promise<TaskW
 }
 
 /**
- * Get a single task with its resolved worktree path.
+ * Get a single task with its resolved worktree path. Only a stored path that
+ * is gone asks git where the branch is checked out.
  */
 export async function getTaskWithWorkspace(projectPath: string, taskNumber: number): Promise<TaskWithWorkspace | null> {
   const task = await getTaskByNumber(projectPath, taskNumber);
   if (!task) return null;
+  if (!task.branch || (task.worktreePath && (await pathExists(task.worktreePath)))) {
+    return toTaskWithWorkspace(task, undefined);
+  }
   const worktrees = await listWorktrees(projectPath);
   return toTaskWithWorkspace(task, task.branch ? worktrees.find((w) => w.branch === task.branch) : undefined);
+}
+
+async function pathExists(p: string): Promise<boolean> {
+  try {
+    await fs.access(p);
+    return true;
+  } catch {
+    return false;
+  }
 }

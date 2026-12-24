@@ -3,6 +3,7 @@ import { useAppStore } from './appStore';
 import { useChatStore } from './chatStore';
 import type { ChatSendKey, HomeChatState, HomeChatSummary } from '../chat/preferences';
 import type { ChatAgentId } from '../chat/model';
+import { onResync } from '../services/serverResync';
 
 interface HomeChatStore extends HomeChatState {
   /** Whether chat is turned on; until it is, Chat never starts and none of it shows. */
@@ -27,6 +28,7 @@ function onScreen(id: string, currentId: string): boolean {
 export const useHomeChatStore = create<HomeChatStore>()((set) => ({
   currentId: '',
   chats: [],
+  pinnedIds: [],
   following: {},
   enabled: false,
   taskAgent: 'claude',
@@ -78,4 +80,5 @@ export function listenForHomeChat(): void {
   if (listening) return;
   listening = true;
   window.api.homeChat.onChanged((state) => useHomeChatStore.getState().set(state));
+  onResync(async () => useHomeChatStore.getState().set(await window.api.homeChat.list()));
 }

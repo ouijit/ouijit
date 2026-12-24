@@ -2,11 +2,14 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { imageMime } from './utils/imageMime';
 
-const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+
+export function markdownImageFile(markdownPath: string, src: string): string {
+  return path.resolve(path.dirname(markdownPath), decodeSrc(src.replace(/[?#].*$/, '')));
+}
 
 export async function readMarkdownImage(markdownPath: string, src: string): Promise<string | null> {
-  const imagePath = decodeSrc(src.replace(/[?#].*$/, ''));
-  return readImageDataUrl(path.resolve(path.dirname(markdownPath), imagePath));
+  return readImageDataUrl(markdownImageFile(markdownPath, src));
 }
 
 export async function readImageDataUrl(file: string): Promise<string | null> {

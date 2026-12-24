@@ -185,6 +185,8 @@ class AcpSession implements DriverSession {
   >();
   private readonly tools = new Map<string, ToolCallNode>();
   private turn = 0;
+  /** The agent numbers its tool calls, and this session its replies, afresh each time it starts; the chat outlives both. */
+  private readonly started = Date.now().toString(36);
   closing = false;
   private replaying = false;
   private readonly replayed: ChatNode[] = [];
@@ -264,6 +266,11 @@ class AcpSession implements DriverSession {
     });
   }
 
+  /** A loaded conversation is replayed under the ids its last replay gave it, so the transcript's copy is matched. */
+  private id(rest: string): string {
+    return this.replaying ? `${this.prefix}-${rest}` : `${this.prefix}-${this.started}-${rest}`;
+  }
+
   private emit(node: ChatNode): void {
     if (this.replaying) {
       const index = this.replayed.findIndex((existing) => existing.id === node.id);
@@ -276,7 +283,7 @@ class AcpSession implements DriverSession {
 
   private appendText(kind: 'assistant_message' | 'reasoning' | 'user_message', text: string): void {
     if (this.stream?.kind !== kind) {
-      const id = `${this.prefix}-${this.turn}-${this.counter++}`;
+      const id = this.id(`${this.turn}-${this.counter++}`);
       this.stream = { kind, id };
       const createdAt = Date.now();
       if (kind === 'user_message') {
@@ -366,7 +373,7 @@ class AcpSession implements DriverSession {
     const node: ToolCallNode = existing
       ? { ...existing }
       : {
-          id: `${this.prefix}-tool-${toolCallId}`,
+          id: this.id(`tool-${toolCallId}`),
           kind: 'tool_call',
           parentId: null,
           createdAt: Date.now(),
@@ -416,7 +423,7 @@ class AcpSession implements DriverSession {
         typeof toolCall.title === 'string'
           ? toolCall.title
           : (this.tools.get(String(toolCall.toolCallId))?.title ?? 'Allow this?'),
-      toolCallId: `${this.prefix}-tool-${String(toolCall.toolCallId)}`,
+      toolCallId: this.tools.get(String(toolCall.toolCallId))?.id ?? this.id(`tool-${String(toolCall.toolCallId)}`),
       options: options.map((option) => ({
         id: String(option.optionId),
         label: String(option.name),
@@ -460,7 +467,7 @@ class AcpSession implements DriverSession {
       .request<Json>('session/prompt', { sessionId: this.sessionId, prompt })
       .then((result) => {
         this.finishStreams();
-        if (result.stopReason === 'cancelled') this.emit(stoppedNode(`${this.prefix}-stopped-${this.turn}`));
+        if (result.stopReason === 'cancelled') this.emit(stoppedNode(this.id(`stopped-${this.turn}`)));
         else if (result.stopReason === 'refusal') this.notice('warning', 'The agent refused this request');
         else if (result.stopReason === 'max_tokens') this.notice('warning', 'The agent hit its token limit');
         this.sink.session({ status: 'idle' });

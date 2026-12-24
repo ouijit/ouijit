@@ -3,11 +3,13 @@ import { useAppStore, type ProjectPage } from './appStore';
 import { stackMembers, useTerminalStore } from './terminalStore';
 import { LIST_TITLES, usePanelStore, type OpenItem, type PanelList } from './panelStore';
 import { useHomeChatStore } from './homeChatStore';
+import { useAutomationStore } from './automationStore';
 
 /** Somewhere the user was, as much of it as going back restores. */
 export type Place =
   | { kind: 'terminal'; ptyId: string; stack: string }
   | { kind: 'chat'; conversation: string }
+  | { kind: 'automation'; folder: string; run: string | null }
   | { kind: 'page'; projectPath: string; page: ProjectPage; list: PanelList; open: OpenItem }
   | { kind: 'app-settings' };
 
@@ -29,6 +31,8 @@ export function currentPlace(): Place | null {
       const { listView, open } = usePanelStore.getState();
       return { kind: 'page', projectPath: selection.projectPath, page: selection.page, list: listView, open };
     }
+    case 'automation':
+      return { kind: 'automation', folder: selection.folder, run: selection.run };
     case 'app-settings':
       return { kind: 'app-settings' };
     case 'none':
@@ -43,6 +47,8 @@ export function samePlace(a: Place | null, b: Place | null): boolean {
       return a.ptyId === (b as typeof a).ptyId;
     case 'chat':
       return a.conversation === (b as typeof a).conversation;
+    case 'automation':
+      return a.folder === (b as typeof a).folder && a.run === (b as typeof a).run;
     case 'page': {
       const other = b as typeof a;
       if (a.projectPath !== other.projectPath || a.page !== other.page) return false;
@@ -73,6 +79,8 @@ export function stillThere(place: Place): boolean {
     }
     case 'page':
       return useAppStore.getState().projects.some((p) => p.path === place.projectPath);
+    case 'automation':
+      return useAutomationStore.getState().automations.some((a) => a.folder === place.folder);
     case 'app-settings':
       return true;
   }
@@ -95,6 +103,8 @@ export function placeName(place: Place): string {
     }
     case 'chat':
       return 'Chat';
+    case 'automation':
+      return useAutomationStore.getState().automations.find((a) => a.folder === place.folder)?.name ?? 'Automation';
     case 'page': {
       if (place.page === 'pull-requests') {
         const { open } = place;

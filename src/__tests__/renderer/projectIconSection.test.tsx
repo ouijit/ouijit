@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
 import { render, fireEvent, waitFor, screen } from '@testing-library/react';
 import { ProjectIconSection } from '../../components/scripts/ProjectIconSection';
-import { ProjectTile } from '../../components/ProjectTile';
+import { ProjectAvatar } from '../../components/ProjectAvatar';
 import { useAppStore } from '../../stores/appStore';
 import type { Project } from '../../types';
 
@@ -49,11 +49,11 @@ describe('a project icon', () => {
     fakeMainProcess();
   });
 
-  test('is the initials on the color until an image is set, and again once it is removed', async () => {
+  test('is the initial on the color until an image is set, and again once it is removed', async () => {
     const { container } = render(<ProjectIconSection projectPath={PATH} />);
-    const tile = () => render(<ProjectTile project={useAppStore.getState().projects[0]} />).container;
+    const tile = () => render(<ProjectAvatar project={useAppStore.getState().projects[0]} />).container;
 
-    expect(tile().textContent).toBe('MA');
+    expect(tile().textContent).toBe('M');
     expect(tile().querySelector('img')).toBeNull();
     expect(colorRow()).not.toBeNull();
     expect(screen.getByText('A PNG or JPEG, cropped to a square.')).toBeTruthy();
@@ -73,7 +73,7 @@ describe('a project icon', () => {
     fireEvent.change(imageInput(), { target: { files: [file(PNG, 'logo.png', 'image/png')] } });
     await waitFor(() => expect(useAppStore.getState().projects[0].iconUrl).toBe(ICON_URL));
     expect(window.api.setProjectIcon).toHaveBeenLastCalledWith(PATH, PNG);
-    expect(screen.getByText('Shown in place of the initials.')).toBeTruthy();
+    expect(screen.getByText('Shown in place of the initial.')).toBeTruthy();
     expect(colorRow()).toBeNull();
     expect(container.querySelector('img')?.getAttribute('src')).toBe(ICON_URL);
     expect(tile().querySelector('img')?.getAttribute('src')).toBe(ICON_URL);
@@ -81,21 +81,52 @@ describe('a project icon', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(useAppStore.getState().projects[0].iconUrl).toBeUndefined());
-    expect(tile().textContent).toBe('MA');
+    expect(tile().textContent).toBe('M');
     expect((colorRow() as HTMLInputElement).value).toBe('#123456');
   });
 
-  test('draws an image edge to edge in its badge, with nothing laid over it', () => {
-    const { container } = render(<ProjectTile project={{ name: 'My App', iconUrl: ICON_URL }} />);
-    const badge = container.firstElementChild as HTMLElement;
-    const img = badge.querySelector('img')!;
+  test('harmonizes every color to one lightness, keeps gray gray, and insets only a transparent image', () => {
+    const avatar = (project: Parameters<typeof ProjectAvatar>[0]['project']) =>
+      render(<ProjectAvatar project={project} />).container.firstElementChild as HTMLElement;
+    const letter = (tile: HTMLElement) => tile.lastElementChild as HTMLElement;
 
-    expect(badge.classList).toContain('w-4');
-    expect(badge.classList).toContain('h-4');
-    expect(badge.classList).toContain('overflow-hidden');
-    expect([...badge.children]).toEqual([img]);
-    expect([...img.classList]).toEqual(expect.arrayContaining(['w-full', 'h-full', 'object-cover']));
-    expect(badge.querySelector('[class*="ring"]')).toBeNull();
+    const pink = avatar({ name: 'heckasick', iconColor: '#ff0088' });
+    const orange = avatar({ name: 'prntc', iconColor: '#ff6600' });
+    const gray = avatar({ name: 'scratch-editor', iconColor: '#b5b5b5' });
+    const automatic = avatar({ name: 'odd jobs' });
+    expect([pink, orange, gray, automatic].map((tile) => letter(tile).textContent)).toEqual(['H', 'P', 'S', 'O']);
+
+    const ink = (tile: HTMLElement) => letter(tile).style.color;
+    const hue = (tile: HTMLElement) => ink(tile).match(/ ([\d.]+) \/ 1\)$/)?.[1];
+    for (const tile of [pink, orange, automatic]) {
+      expect(ink(tile)).toMatch(/^oklch\(var\(--avatar-ink-l\) var\(--avatar-ink-c\) [\d.]+ \/ 1\)$/);
+      expect(tile.style.background).toMatch(/^oklch\(var\(--avatar-fill-l\) var\(--avatar-fill-c\) [\d.]+ \/ 0\.16\)$/);
+    }
+    expect(new Set([pink, orange, automatic].map(hue)).size).toBe(3);
+    expect(ink(gray)).toMatch(/^oklch\(var\(--avatar-ink-l\) 0\.008 /);
+
+    const opaque = avatar({ name: 'amulet', iconUrl: ICON_URL, iconTransparent: false });
+    const transparent = avatar({ name: 'meza', iconColor: '#28f0ae', iconUrl: ICON_URL, iconTransparent: true });
+    for (const tile of [opaque, transparent]) {
+      expect(tile.textContent).toBe('');
+      expect(tile.style.background).toBe('');
+      expect(tile.classList).toContain('bg-surface');
+    }
+    expect([...opaque.querySelector('img')!.classList]).toEqual(
+      expect.arrayContaining(['w-full', 'h-full', 'object-cover']),
+    );
+    expect([...transparent.querySelector('img')!.classList]).toEqual(
+      expect.arrayContaining(['w-3/4', 'h-3/4', 'object-contain']),
+    );
+
+    expect(pink.style.width).toBe('16px');
+    const large = render(<ProjectAvatar project={{ name: 'heckasick', iconColor: '#ff0088' }} size={32} />).container
+      .firstElementChild as HTMLElement;
+    expect([large.style.width, large.style.borderRadius, letter(large).style.fontSize]).toEqual([
+      '32px',
+      '9px',
+      '18px',
+    ]);
   });
 
   test('takes a dropped file, and its color still persists and goes back to Automatic', async () => {

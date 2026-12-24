@@ -16,6 +16,7 @@ import { ProjectAvatar } from '../ProjectAvatar';
 import type { FieldMatch } from '../../utils/paletteScore';
 import type { MatchRange } from '../../utils/fuzzyMatch';
 import { Icon } from '../terminal/Icon';
+import { LoneBubble } from '../sidebar/ChatBubble';
 import { sandboxSuffix } from '../terminal/StatusDot';
 import { TerminalDot } from '../terminal/wantsYou';
 import { type PaletteItem } from './paletteItems';
@@ -92,7 +93,13 @@ export function PaletteRow({ item, match, selected, rowRef, onHover, onClick }: 
             )}
           </span>
 
-          <span className="w-32 shrink-0 text-[11px] text-text-tertiary truncate">
+          <span className={`${item.machine ? 'w-48' : 'w-32'} shrink-0 text-[11px] text-text-tertiary truncate`}>
+            {item.machine && (
+              <span className="text-text-secondary">
+                {item.machine}
+                {item.kind === 'project' ? ' ' : ' / '}
+              </span>
+            )}
             {highlight(item.context, contextRanges)}
           </span>
 
@@ -140,12 +147,14 @@ function Leading({ item }: { item: PaletteItem }) {
   }
 
   if (item.kind === 'project' && item.project) {
-    return <ProjectAvatar project={item.project} className="project-tile w-4 h-4 text-[8px]" />;
+    return <ProjectAvatar project={item.project} />;
   }
+
+  if (item.kind === 'chat') return <LoneBubble />;
 
   return (
     <span className="text-ink/40 [&>svg]:w-3.5 [&>svg]:h-3.5">
-      <Icon name={item.kind === 'task' ? 'kanban' : item.kind === 'chat' ? 'chat-circle' : 'terminal'} />
+      <Icon name={item.kind === 'task' ? 'kanban' : 'terminal'} />
     </span>
   );
 }

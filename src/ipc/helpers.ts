@@ -1,55 +1,79 @@
 /**
- * Type-safe IPC registration helpers.
- *
- * These wrappers ensure that handler functions receive only business args
- * (IpcMainInvokeEvent is stripped) and that their signatures match the contract.
- *
- * The `unknown[]` cast on `args` is the trust boundary between Electron's untyped IPC
- * layer and our typed contract. The contract types guarantee correctness at call sites
- * (preload.ts), so the cast here is safe as long as all callers go through the typed helpers.
+ * ouid's side of the typed contract. Handlers register here, and pushes go to
+ * every connected client: the app, and a local ouid following this one as a
+ * remote machine. `src/ouid/server.ts` carries both over its socket.
  */
 
-import { BrowserWindow, ipcMain } from 'electron';
 import type { IpcInvokeContract, IpcSendContract, IpcPushContract } from './contract';
 
-/**
- * Register a type-safe ipcMain.handle() handler.
- * The handler receives only the business args (event is stripped).
- */
+type Handler = (...args: unknown[]) => unknown;
+export type PushListener = (channel: string, args: unknown[]) => void;
+
+const handlers = new Map<string, Handler>();
+const senders = new Map<string, Handler>();
+const listeners = new Set<PushListener>();
+
 export function typedHandle<C extends keyof IpcInvokeContract>(
   channel: C,
   handler: (
     ...args: IpcInvokeContract[C]['args']
   ) => Promise<IpcInvokeContract[C]['return']> | IpcInvokeContract[C]['return'],
 ): void {
-  ipcMain.handle(channel, (_event: Electron.IpcMainInvokeEvent, ...args: unknown[]) =>
-    (handler as (...a: unknown[]) => unknown)(...args),
-  );
+  handlers.set(channel, handler as Handler);
 }
 
-/**
- * Register a type-safe ipcMain.on() handler (fire-and-forget, no response).
- * The handler receives only the business args (event is stripped).
- */
 export function typedOn<C extends keyof IpcSendContract>(
   channel: C,
   handler: (...args: IpcSendContract[C]['args']) => void,
 ): void {
-  ipcMain.on(channel, (_event: Electron.IpcMainEvent, ...args: unknown[]) => {
-    (handler as (...a: unknown[]) => void)(...args);
-  });
+  senders.set(channel, handler as Handler);
 }
 
-/**
- * Type-safe webContents.send() wrapper for main-to-renderer push channels.
- * Checks the BrowserWindow is still alive before sending.
- */
-export function typedPush<C extends keyof IpcPushContract>(
-  window: BrowserWindow,
-  channel: C,
-  ...args: IpcPushContract[C]['args']
-): void {
-  if (!window.isDestroyed()) {
-    window.webContents.send(channel, ...args);
+export function typedPush<C extends keyof IpcPushContract>(channel: C, ...args: IpcPushContract[C]['args']): void {
+  pushRaw(channel, args);
+}
+
+/** For the per-terminal channels, whose names are built at runtime. */
+export function pushRaw(channel: string, args: unknown[]): void {
+  for (const listener of listeners) {
+    try {
+      listener(channel, args);
+    } catch {
+      // A client that went away mid-push is dropped by its connection.
+    }
   }
+}
+
+export function onPush(listener: PushListener): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** Whether anyone is listening, which a request that needs the app's window answers first. */
+export function hasPushListeners(): boolean {
+  return listeners.size > 0;
+}
+
+export function invokeChannels(): string[] {
+  return [...handlers.keys()];
+}
+
+export function sendChannels(): string[] {
+  return [...senders.keys()];
+}
+
+export async function invoke(channel: string, args: unknown[]): Promise<unknown> {
+  const handler = handlers.get(channel);
+  if (!handler) throw new Error(`No handler for ${channel}`);
+  return handler(...args);
+}
+
+export function send(channel: string, args: unknown[]): void {
+  senders.get(channel)?.(...args);
+}
+
+export function _resetIpcForTesting(): void {
+  handlers.clear();
+  senders.clear();
+  listeners.clear();
 }

@@ -26,26 +26,35 @@ export async function deliverPrompt(
 ): Promise<string> {
   const node = messageNode(input);
   const userInput: UserInput & { id: string } = { id: node.id, text: node.text, attachments: node.attachments };
+  if (!busy && session.queued.length > 0) {
+    hold(session, node);
+    await drainQueue(session);
+    return node.id;
+  }
   if (!busy) {
     // Any the agent never read, from a turn that was stopped, stay where they were sent.
-    session.unread.clear();
+    for (const id of [...session.unread.keys()]) session.forgetUnread(id);
     session.emit({ type: 'node', node });
     session.emit({ type: 'session', patch: { status: 'running', quiet: node.quiet === true } });
     await runTurn(session, () => driver.prompt(userInput));
     return node.id;
   }
   const wantsSteer = delivery === 'steer' || (delivery === 'auto' && driver.capabilities.steer);
-  // Held by Ouijit during a compaction, which would otherwise take the message into what it summarizes.
-  const held = session.info.compacting || (!(wantsSteer && driver.capabilities.steer) && !driver.capabilities.queue);
+  // Held by Ouijit during a compaction, which would otherwise take the message into what it summarizes;
+  // and behind anything Ouijit holds already, which nothing sent after it may pass.
+  const held =
+    session.queued.length > 0 ||
+    !!session.info.compacting ||
+    (!(wantsSteer && driver.capabilities.steer) && !driver.capabilities.queue);
   if (held) {
     hold(session, node);
   } else if (wantsSteer && driver.capabilities.steer) {
-    session.emit({ type: 'node', node: { ...node, delivery: 'steer' } });
     session.unread.set(node.id, false);
+    session.emit({ type: 'node', node: { ...node, delivery: 'steer', unread: true } });
     await runTurn(session, () => driver.send(userInput, 'steer'));
   } else {
-    session.emit({ type: 'node', node: { ...node, delivery: 'queued' } });
     session.unread.set(node.id, false);
+    session.emit({ type: 'node', node: { ...node, delivery: 'queued', unread: true } });
     await runTurn(session, () => driver.send(userInput, 'queue'));
   }
   return node.id;
@@ -67,16 +76,23 @@ function messageNode(input: PromptInput): UserMessageNode {
   };
 }
 
-/** First in the queue, ahead of anything held before it: what starts the turn after a stop. */
-export function holdNext(session: HostedSession, input: PromptInput): string {
-  const node = { ...messageNode(input), delivery: 'queued' as const };
-  session.queued.unshift(node);
+/** A message for an agent that could not start, shown as sent and sent to it once it starts. */
+export function holdForLaunch(session: HostedSession, input: PromptInput): string {
+  const node = { ...messageNode(input), held: true };
+  session.queued.push(node);
   session.emit({ type: 'node', node });
   return node.id;
 }
 
-function hold(session: HostedSession, node: UserMessageNode): void {
-  const queued = { ...node, delivery: 'queued' as const };
+/** Last in Ouijit's queue, sent once the turn running now, and whatever was sent before it, is over. */
+export function holdForNextTurn(session: HostedSession, input: PromptInput): string {
+  const node = messageNode(input);
+  hold(session, node);
+  return node.id;
+}
+
+function hold(session: HostedSession, node: UserMessageNode, held = true): void {
+  const queued = { ...node, delivery: 'queued' as const, ...(held && { held: true }) };
   session.queued.push(queued);
   session.emit({ type: 'node', node: queued });
 }
@@ -87,15 +103,12 @@ function hold(session: HostedSession, node: UserMessageNode): void {
  */
 export function holdCommand(session: HostedSession, text: string, run: () => Promise<void>): string {
   const id = `user-${randomUUID()}`;
-  hold(session, {
-    id,
-    kind: 'user_message',
-    parentId: null,
-    createdAt: Date.now(),
-    text,
-    attachments: [],
-    delivery: 'queued',
-  });
+  // Not kept past a restart: the command goes with the turn it waited on.
+  hold(
+    session,
+    { id, kind: 'user_message', parentId: null, createdAt: Date.now(), text, attachments: [], delivery: 'queued' },
+    false,
+  );
   session.queuedCommands.set(id, run);
   return id;
 }
@@ -115,18 +128,34 @@ export async function endTurn(session: HostedSession): Promise<void> {
   await drainQueue(session);
 }
 
+let queuesHeld = false;
+
+/** While ouid waits to restart, a queued message waits for the next one, which sends it. */
+export function holdQueues(held: boolean): void {
+  queuesHeld = held;
+}
+
 async function drainQueue(session: HostedSession): Promise<void> {
+  if (queuesHeld) return;
   const next = session.queued.shift();
   if (!next || !session.driver) return;
   const driver = session.driver;
   const command = session.queuedCommands.get(next.id);
   session.queuedCommands.delete(next.id);
-  session.emit({ type: 'remove', ids: [next.id] });
-  if (command) return runTurn(session, command);
-  // Moved to the end: it is sent now, after whatever the finished turn wrote.
-  session.emit({ type: 'node', node: { ...next, delivery: 'prompt', createdAt: Date.now() } });
+  if (command) {
+    session.emit({ type: 'remove', ids: [next.id] });
+    return runTurn(session, command);
+  }
+  // Already after whatever the finished turn wrote, and ahead of the rest of the queue. Still held, and
+  // so sent again by the next ouid, until the agent has it.
+  const handed = { ...next, delivery: 'prompt' as const, createdAt: Date.now() };
+  session.emit({ type: 'node', node: handed });
   session.emit({ type: 'session', patch: { status: 'running', quiet: next.quiet === true } });
-  await runTurn(session, () => driver.prompt({ id: next.id, text: next.text, attachments: next.attachments }));
+  try {
+    await runTurn(session, () => driver.prompt({ id: next.id, text: next.text, attachments: next.attachments }));
+  } finally {
+    session.emit({ type: 'node', node: { ...handed, held: undefined } });
+  }
 }
 
 /** A driver call failing ends the turn with the failure in the transcript rather than an exception. */

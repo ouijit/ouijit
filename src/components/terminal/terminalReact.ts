@@ -27,12 +27,15 @@ import type { TaskSurface } from '../../chat/preferences';
 import { placementProvider } from '../../types';
 import { notifyReady, readyBody } from '../../utils/notifications';
 import { generateId } from '../../utils/ids';
-import { useTerminalStore, type TerminalStatus } from '../../stores/terminalStore';
+import { useTerminalStore, type TerminalDisplayState, type TerminalStatus } from '../../stores/terminalStore';
 import { diffBaseSettingKey } from '../../diffSource';
-import { parseOsc133ExitCodes } from './osc133';
-import type { TerminalPanel, RunnerPanel, BrowserPanel } from './panelTypes';
+import { oscReader } from './osc133';
+import { keptPanels, type TerminalPanel, type RunnerPanel, type BrowserPanel } from './panelTypes';
 import { terminalInstances } from './terminalRegistry';
-import type { AskRunChild, RegisteredTerminal, RunnerPanelScript } from './terminalTypes';
+import { onResync } from '../../services/serverResync';
+import type { AskRunChild, PtyExit, RegisteredTerminal, RunnerPanelScript } from './terminalTypes';
+import { machineHostOf, reachable, useMachineStore } from '../../stores/machineStore';
+import { machineNameOf } from '../machines/machineState';
 
 // ── Idle fallback timer constants ────────────────────────────────────
 const IDLE_FALLBACK_MS = 3000;
@@ -249,7 +252,10 @@ export async function hydrateTerminalFont(): Promise<void> {
   const [family, size] = await Promise.all([
     window.api.globalSettings.get('terminal:font-family'),
     window.api.globalSettings.get('terminal:font-size'),
-  ]);
+  ]).catch((error: unknown) => {
+    terminalFontHydrationStarted = false;
+    throw error;
+  });
   if (family?.trim()) cachedTerminalFontFamily = family.trim();
   const parsed = parseFloat((size ?? '').trim());
   if (Number.isFinite(parsed) && parsed > 0) cachedTerminalFontSize = parsed;
@@ -262,6 +268,12 @@ function applyCachedFontToAll(): void {
     t.fit();
   }
 }
+
+onResync(async () => {
+  if (terminalFontHydrationStarted) return;
+  await hydrateTerminalFont();
+  applyCachedFontToAll();
+});
 
 /**
  * Update only the font family. Pass null/empty to revert to the default.
@@ -308,7 +320,11 @@ export function shouldSkipPeriodicRefresh(): boolean {
   return Date.now() - lastDataDrivenRefresh < 10000;
 }
 
+/** Terminals whose status has been asked for. One never shown is left alone until a card asks. */
+const gitStatusWanted = new WeakSet<RegisteredTerminal>();
+
 function scheduleTerminalGitStatusRefresh(term: OuijitTerminal): void {
+  if (!gitStatusWanted.has(term)) return;
   const key = term.ptyId;
   const existing = pendingTerminalGitRefreshes.get(key);
   if (existing) clearTimeout(existing);
@@ -353,15 +369,17 @@ async function restoreDiffBase(term: OuijitTerminal): Promise<void> {
   const stored = await window.api.globalSettings.get(diffBaseKey(term));
   if (!stored || term.diffBase) return;
   term.diffBase = stored;
-  await refreshTerminalGitStatus(term);
+  if (gitStatusWanted.has(term)) await refreshTerminalGitStatus(term);
 }
 
 function applyGitStatus(term: RegisteredTerminal, fileStatus: GitFileStatus | null): void {
+  gitStatusWanted.add(term);
   term.gitFileStatus = fileStatus;
   term.pushDisplayState({ gitFileStatus: fileStatus });
 }
 
 export async function refreshTerminalGitStatus(term: RegisteredTerminal): Promise<void> {
+  gitStatusWanted.add(term);
   applyGitStatus(term, await window.api.getGitFileStatus(...statusArgs(term)));
 }
 
@@ -404,7 +422,7 @@ export class OuijitTerminal implements RegisteredTerminal {
   command: string | undefined;
   readonly isRunner: boolean;
   readonly surface: TaskSurface;
-  readonly chatAgent: ChatAgentId | null;
+  chatAgent: ChatAgentId | null;
   /** Set by the mounted chat view, so focusing the card focuses its composer. */
   chatFocus: (() => void) | null = null;
 
@@ -463,6 +481,7 @@ export class OuijitTerminal implements RegisteredTerminal {
   // ── Data side-effect throttling ─────────────────────────────────────
   private sideEffectTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingDataChunks: string[] = [];
+  private readOsc = oscReader();
 
   // ── Idle timer state ────────────────────────────────────────────────
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -531,7 +550,7 @@ export class OuijitTerminal implements RegisteredTerminal {
     this.xterm.loadAddon(new WebLinksAddon(openClickedLink, { urlRegex: LINK_PATTERN }));
 
     setupTerminalAppHotkeys(this.xterm, (data) => {
-      if (this.ptyId) window.api.pty.write(this.ptyId, data);
+      if (this.ptyId && this.reachable()) window.api.pty.write(this.ptyId, data);
     });
 
     // Minimal: React owns the card chrome around this.
@@ -552,6 +571,24 @@ export class OuijitTerminal implements RegisteredTerminal {
 
   // ── Display state push ─────────────────────────────────────────────
 
+  /** What its card shows, for registering it after it has been bound: until then, a push has nowhere to land. */
+  displayState(): Partial<TerminalDisplayState> {
+    return {
+      label: this.label,
+      status: this.status,
+      lastOscTitle: this.lastOscTitle,
+      sandboxProvider: this.sandboxProvider,
+      taskId: this.taskId,
+      worktreeBranch: this.worktreeBranch ?? null,
+      surface: this.surface,
+      tags: this.tags,
+      panels: this.panels.map((p) => ({ ...p })),
+      activePanelId: this.activePanelId,
+      panelFullWidth: this.panelFullWidth,
+      diffPanelOpen: this.diffPanelOpen,
+    };
+  }
+
   pushDisplayState(patch: Record<string, unknown>): void {
     if (!this.ptyId) return;
     useTerminalStore.getState().updateDisplay(this.ptyId, patch);
@@ -565,8 +602,16 @@ export class OuijitTerminal implements RegisteredTerminal {
   }
 
   private becomeReady(): void {
-    if (!this.setStatus('ready')) return;
-    notifyReady(this.getProjectName?.() ?? 'Ouijit', readyBody(this.label, this.lastOscTitle));
+    if (this.setStatus('ready')) this.announceReady();
+  }
+
+  /** The sound and notification for a turn that just ended. */
+  announceReady(): void {
+    const project = this.getProjectName?.() ?? 'Ouijit';
+    const remote = machineHostOf(this.projectPath)
+      ? `${machineNameOf(this.projectPath, useMachineStore.getState().machines)} / ${project} / ${this.label}`
+      : null;
+    notifyReady(remote ?? project, remote ? 'Finished. Ready for review.' : readyBody(this.label, this.lastOscTitle));
   }
 
   setProjectNameGetter(getter: () => string): void {
@@ -624,7 +669,12 @@ export class OuijitTerminal implements RegisteredTerminal {
 
   bind(
     ptyId: PtyId,
-    opts?: { onData?: (data: string) => void; onExit?: (exitCode: number) => void; skipSideEffects?: boolean },
+    opts?: {
+      onData?: (data: string) => void;
+      onExit?: (exitCode: number, killed: boolean) => void;
+      skipSideEffects?: boolean;
+      endedWith?: PtyExit;
+    },
   ): void {
     if (this.disposed) return;
     // Sandbox terminals register under a placeholder ptyId before the
@@ -646,7 +696,7 @@ export class OuijitTerminal implements RegisteredTerminal {
     this.bound = true;
 
     this.wireDataHandler(opts?.skipSideEffects, opts?.onData);
-    this.wireExitHandler(opts?.onExit);
+    this.wireExitHandler(opts?.onExit, opts?.endedWith);
     this.wireInputForwarding();
     this.wireResizeObserver();
   }
@@ -706,15 +756,33 @@ export class OuijitTerminal implements RegisteredTerminal {
       this.xterm.resize(currentCols, currentRows);
     }
 
-    const oscMatches = buffer.matchAll(/\x1b\]0;([^\x07]*)\x07/g);
-    let lastTitle = '';
-    for (const match of oscMatches) {
-      lastTitle = match[1];
-    }
+    const lastTitle = this.readOsc(buffer).titles.at(-1);
     if (lastTitle) {
       this.lastOscTitle = lastTitle;
       this.pushDisplayState({ lastOscTitle: lastTitle });
     }
+  }
+
+  private resyncing = false;
+
+  /**
+   * Redraw from ouid's copy of the output, after ouid restarted or started
+   * this terminal again. Output arriving meanwhile is already in that copy.
+   */
+  async resync(): Promise<void> {
+    if (this.disposed || this.resyncing) return;
+    this.resyncing = true;
+    try {
+      const result = await window.api.pty.reconnect(this.ptyId);
+      if (!result.success || this.disposed) return;
+      this.xterm.reset();
+      this.replayBuffer(result.bufferedOutput, result.lastCols, result.isAltScreen);
+    } finally {
+      this.resyncing = false;
+    }
+    this.lastSentCols = 0;
+    this.lastSentRows = 0;
+    this.syncPtySize();
   }
 
   /** Detach — disconnect resize observer but keep everything alive. */
@@ -799,6 +867,7 @@ export class OuijitTerminal implements RegisteredTerminal {
   /** Push the panel list + layout to the store. A fresh array + cloned panel
    *  objects are required for the store's shallow compare to detect changes. */
   syncPanels(): void {
+    this.panels = keptPanels(this.panels, this.activePanelId);
     this.pushDisplayState({
       panels: this.panels.map((p) => ({ ...p })),
       activePanelId: this.activePanelId,
@@ -1021,6 +1090,7 @@ export class OuijitTerminal implements RegisteredTerminal {
 
   private wireDataHandler(skipSideEffects?: boolean, onData?: (data: string) => void): void {
     this.cleanupData = window.api.pty.onData(this.ptyId, (data) => {
+      if (this.resyncing) return;
       const buf = this.xterm.buffer.active;
       const atBottom = buf.viewportY >= buf.baseY;
 
@@ -1051,14 +1121,21 @@ export class OuijitTerminal implements RegisteredTerminal {
     });
   }
 
-  private wireExitHandler(onExit?: (exitCode: number) => void): void {
-    this.cleanupExit = window.api.pty.onExit(this.ptyId, (exitCode) => {
+  private wireExitHandler(onExit?: (exitCode: number, killed: boolean) => void, endedWith?: PtyExit): void {
+    const exited = (exitCode: number, killed: boolean) => {
+      if (killed) {
+        this.pushDisplayState({ exited: true });
+        onExit?.(exitCode, true);
+        return;
+      }
       this.xterm.writeln('');
       const exitColor = exitCode === 0 ? '32' : '31';
       this.xterm.writeln(`\x1b[${exitColor}m● Process exited with code ${exitCode}\x1b[0m`);
       this.applyExitState(exitCode, { isPtyExit: true });
-      onExit?.(exitCode);
-    });
+      onExit?.(exitCode, false);
+    };
+    this.cleanupExit = window.api.pty.onExit(this.ptyId, exited);
+    if (endedWith) exited(endedWith.exitCode, endedWith.killed);
   }
 
   private applyExitState(exitCode: number, opts: { isPtyExit: boolean }): void {
@@ -1067,10 +1144,14 @@ export class OuijitTerminal implements RegisteredTerminal {
     this.maybeScheduleAutoClose(exitCode);
   }
 
+  private reachable(): boolean {
+    return reachable(this.projectPath, useMachineStore.getState().machines);
+  }
+
   private wireInputForwarding(): void {
     this.xterm.onData((data) => {
       const input = dropUnmeasuredMouseReports(data);
-      if (this.ptyId && input) {
+      if (this.ptyId && input && this.reachable()) {
         window.api.pty.write(this.ptyId, input);
       }
     });
@@ -1133,9 +1214,8 @@ export class OuijitTerminal implements RegisteredTerminal {
     const batch = this.pendingDataChunks.join('');
     this.pendingDataChunks.length = 0;
 
-    const oscMatches = batch.matchAll(/\x1b\]0;([^\x07]*)\x07/g);
-    for (const match of oscMatches) {
-      const newTitle = match[1];
+    const { titles, exitCodes } = this.readOsc(batch);
+    for (const newTitle of titles) {
       if (newTitle !== this.lastOscTitle) {
         this.lastOscTitle = newTitle;
         this.pushDisplayState({ lastOscTitle: newTitle });
@@ -1147,8 +1227,7 @@ export class OuijitTerminal implements RegisteredTerminal {
     // error status dot and autoCloseOnSuccess. A throttled batch may carry
     // multiple codes (e.g. `false; true`) — only the last one is meaningful
     // since the prior commands have already been visually superseded.
-    const codes = parseOsc133ExitCodes(batch);
-    if (codes.length > 0) this.handleCommandExit(codes[codes.length - 1]);
+    if (exitCodes.length > 0) this.handleCommandExit(exitCodes[exitCodes.length - 1]);
 
     scheduleTerminalGitStatusRefresh(this);
   }

@@ -66,6 +66,9 @@ const REDACTED_KEYS = new Set([
 function redact(value: unknown, kept: ReadonlySet<string>): unknown {
   if (Array.isArray(value)) return value.map((item) => redact(item, kept));
   if (!value || typeof value !== 'object') return value;
+  const record = value as Record<string, unknown>;
+  // Codex lists each MCP server it reaches, the account's apps among them, with every tool they offer.
+  if ('serverInfo' in record && !kept.has('serverInfo')) return { name: '__REDACTED__', authStatus: record.authStatus };
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>).map(([key, inner]) => [
       key,

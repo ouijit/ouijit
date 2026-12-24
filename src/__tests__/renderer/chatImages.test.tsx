@@ -1,6 +1,6 @@
-import { expect, test } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { ChatMarkdown } from '../../components/chat/ChatMarkdown';
+import { expect, test, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ChatMarkdown, ChatSessionContext } from '../../components/chat/ChatMarkdown';
 
 test('images shown one after another are one set, opened full size and stepped through', () => {
   const md = [
@@ -39,4 +39,25 @@ test('images shown one after another are one set, opened full size and stepped t
   // A lone image opens on its own, with nothing to step to.
   fireEvent.click(screen.getByAltText('one'));
   expect(screen.getByRole('dialog', { name: 'Image' }).textContent).toBe('');
+});
+
+test('a local image shows the copy its reply kept, or the file as it is now where it kept none, read from the chat it is in', async () => {
+  vi.mocked(window.api.chat.keptImage).mockImplementation(async (_id, name) => `data:image/png;base64,${name}`);
+  vi.mocked(window.api.chat.localImage).mockImplementation(async (_id, href) => `data:image/png;base64,live${href}`);
+  render(
+    <ChatSessionContext.Provider value="pty-chat">
+      <ChatMarkdown
+        text={'![kept](/tmp/shot.png)\n\nAnd ![live](/tmp/new.png) too.'}
+        complete
+        images={{ '/tmp/shot.png': 'abc.png' }}
+      />
+    </ChatSessionContext.Provider>,
+  );
+  await waitFor(() => expect(screen.getByAltText('kept').getAttribute('src')).toBe('data:image/png;base64,abc.png'));
+  await waitFor(() =>
+    expect(screen.getByAltText('live').getAttribute('src')).toBe('data:image/png;base64,live/tmp/new.png'),
+  );
+  expect(window.api.chat.keptImage).toHaveBeenCalledWith('pty-chat', 'abc.png');
+  expect(window.api.chat.localImage).toHaveBeenCalledWith('pty-chat', '/tmp/new.png');
+  expect(window.api.chat.localImage).not.toHaveBeenCalledWith('pty-chat', '/tmp/shot.png');
 });

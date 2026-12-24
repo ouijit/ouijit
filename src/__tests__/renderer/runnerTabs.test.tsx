@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import { PanelBar } from '../../components/terminal/PanelTabs';
 import { RUNNER_SUCCESS_MS, runnerPanelHandlers } from '../../components/terminal/terminalActions';
-import { uiFor } from '../../components/terminal/sessionSnapshot';
+import { uiFor } from '../../components/terminal/cardState';
 import { terminalInstances } from '../../components/terminal/terminalRegistry';
 import { DEFAULT_DISPLAY_STATE, useTerminalStore } from '../../stores/terminalStore';
 import type { RunnerPanel, TerminalPanel } from '../../components/terminal/panelTypes';
@@ -93,8 +93,8 @@ describe('runner tabs', () => {
 
     act(() => ran('build').onData(done(0)));
     act(() => ran('lint').onData(done(1)));
-    act(() => ran('dev').onExit(130));
-    act(() => ran('shell').onExit(0));
+    act(() => ran('dev').onExit(130, false));
+    act(() => ran('shell').onExit(0, false));
     expect(tabs()).toEqual(['Exited 0', 'npm run lint', 'npm run dev', 'Shell']);
 
     act(() => vi.advanceTimersByTime(RUNNER_SUCCESS_MS));
@@ -109,6 +109,26 @@ describe('runner tabs', () => {
     act(() => vi.advanceTimersByTime(RUNNER_SUCCESS_MS * 2));
     expect(tabs()).toEqual(['npm run lint', 'npm run dev', 'Shell', 'npm test']);
     expect(card.closePanel).toHaveBeenCalledTimes(1);
+  });
+
+  test('a hook that fails tells Chat; one ended by a kill only stops', () => {
+    const card = cardWith([
+      runner('failed', 'npm run setup', { source: 'hook', hookType: 'start' }),
+      runner('killed', 'npm run setup', { source: 'hook', hookType: 'review' }),
+    ]);
+    render(<PanelBar ptyId={PTY} />);
+    const ran = (id: string) => runnerPanelHandlers(card as unknown as RegisteredTerminal, id);
+    const wake = vi.mocked(window.api.homeChat.wake);
+    wake.mockClear();
+
+    act(() => ran('killed').onExit(129, true));
+    expect(wake).not.toHaveBeenCalled();
+    act(() => ran('failed').onExit(1, false));
+    expect(wake).toHaveBeenCalledTimes(1);
+    expect(wake.mock.calls[0][1]).toContain('The start hook');
+
+    act(() => vi.advanceTimersByTime(RUNNER_SUCCESS_MS));
+    expect(tabs()).toEqual(['npm run setup', 'npm run setup']);
   });
 
   test('those that do not fit wait behind +N by how they went, with the open one kept in the row', () => {

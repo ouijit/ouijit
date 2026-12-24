@@ -111,3 +111,22 @@ test('a background done hook closes its terminal once its command succeeds, and 
   await appPage.waitForTimeout(4_000);
   expect(await taskTerminals(cli, repoPath, failed.taskNumber)).toContain(failed.ptyId);
 });
+
+test('an exit code and a title still count when the output splits them across reads', async ({ appPage, testRepo }) => {
+  test.setTimeout(30_000);
+  await enterProject(appPage, testRepo.repoPath);
+  await appPage.keyboard.press(`${modifier}+i`);
+  await expect(appPage.locator('.project-card--active .xterm')).toBeVisible({ timeout: 10_000 });
+  const ptyId = await appPage.evaluate(() => (window as any).__terminalStore.getState().order[0] as string);
+  const display = () => appPage.evaluate((id) => (window as any).__terminalStore.getState().displayStates[id], ptyId);
+  await expect.poll(async () => (await display())?.status, { timeout: 10_000 }).toBe('ready');
+
+  // Longer apart than the window reads its output in batches.
+  await appPage.locator('.project-card--active .xterm').click();
+  await appPage.keyboard.type(
+    `printf '\\033]0;half'; sleep 1; printf 'way\\007\\033]133;D;'; sleep 1; printf '9\\007'; read`,
+  );
+  await appPage.keyboard.press('Enter');
+  await expect.poll(async () => (await display())?.status, { timeout: 10_000 }).toBe('error');
+  expect((await display())?.lastOscTitle).toBe('halfway');
+});

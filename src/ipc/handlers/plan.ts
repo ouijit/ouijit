@@ -1,11 +1,10 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { BrowserWindow, dialog } from 'electron';
-import { typedHandle } from '../helpers';
+import { typedHandle, typedPush } from '../helpers';
 import { getLogger } from '../../logger';
 import { resolveWithinBase, isSymlinkEscapeError } from '../../utils/pathSafety';
-import { readMarkdownImage } from '../../markdownImages';
-import { watchFileContents } from '../../fileWatch';
+import { markdownImageFile, readImageDataUrl } from '../../markdownImages';
+import { watchFile, watchFileContents } from '../../fileWatch';
 import { listMarkdownFiles } from '../../markdownFiles';
 
 const planLog = getLogger().scope('plan');
@@ -14,9 +13,23 @@ function isMarkdownFile(filePath: string): boolean {
   return path.extname(filePath).toLowerCase() === '.md';
 }
 
-const watchers = new Map<string, () => void>();
+interface PlanWatch {
+  stop: () => void;
+  images: Map<string, () => void>;
+}
 
-export function registerPlanHandlers(mainWindow: BrowserWindow): void {
+const watchers = new Map<string, PlanWatch>();
+
+function warn(message: string, planPath: string, err: unknown): void {
+  planLog.warn(message, { planPath, error: err instanceof Error ? err.message : String(err) });
+}
+
+function stopWatch(watch: PlanWatch): void {
+  watch.stop();
+  for (const stop of watch.images.values()) stop();
+}
+
+export function registerPlanHandlers(): void {
   typedHandle('plan:read', async (planPath) => {
     const resolved = path.resolve(planPath);
     if (!isMarkdownFile(resolved)) return null;
@@ -30,7 +43,25 @@ export function registerPlanHandlers(mainWindow: BrowserWindow): void {
   typedHandle('plan:read-image', async (planPath, src) => {
     const resolved = path.resolve(planPath);
     if (!isMarkdownFile(resolved)) return null;
-    return readMarkdownImage(resolved, src);
+    const file = markdownImageFile(resolved, src);
+    const watch = watchers.get(resolved);
+    // The panel shows each image as it was read, so a changed image re-sends the plan to be shown again.
+    if (watch && !watch.images.has(file)) {
+      try {
+        watch.images.set(
+          file,
+          watchFile(file, () => {
+            fs.promises.readFile(resolved, 'utf-8').then(
+              (content) => typedPush('plan:content-changed', planPath, content),
+              (err: unknown) => warn('failed to read plan file on image change', resolved, err),
+            );
+          }),
+        );
+      } catch (err) {
+        warn('failed to watch plan image', resolved, err);
+      }
+    }
+    return readImageDataUrl(file);
   });
 
   typedHandle('plan:watch', (planPath) => {
@@ -41,31 +72,21 @@ export function registerPlanHandlers(mainWindow: BrowserWindow): void {
     try {
       const stop = watchFileContents(
         resolved,
-        (content) => {
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('plan:content-changed', planPath, content);
-          }
-        },
-        (err) =>
-          planLog.warn('failed to read plan file on change', {
-            planPath: resolved,
-            error: err instanceof Error ? err.message : String(err),
-          }),
+        (content) => typedPush('plan:content-changed', planPath, content),
+        (err) => warn('failed to read plan file on change', resolved, err),
       );
-      watchers.set(resolved, stop);
+      watchers.set(resolved, { stop, images: new Map() });
       return { success: true };
     } catch (err) {
-      planLog.warn('failed to watch plan file', {
-        planPath: resolved,
-        error: err instanceof Error ? err.message : String(err),
-      });
+      warn('failed to watch plan file', resolved, err);
       return { success: false };
     }
   });
 
   typedHandle('plan:unwatch', (planPath) => {
     const resolved = path.resolve(planPath);
-    watchers.get(resolved)?.();
+    const watch = watchers.get(resolved);
+    if (watch) stopWatch(watch);
     watchers.delete(resolved);
   });
 
@@ -97,24 +118,9 @@ export function registerPlanHandlers(mainWindow: BrowserWindow): void {
   });
 
   typedHandle('plan:list-files', (dir) => listMarkdownFiles(dir));
-
-  typedHandle('plan:pick-file', async (defaultPath) => {
-    const targetWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
-    const result = await dialog.showOpenDialog(targetWindow, {
-      properties: ['openFile', 'showHiddenFiles'],
-      filters: [{ name: 'Markdown', extensions: ['md'] }],
-      defaultPath: defaultPath ?? undefined,
-      title: 'Select Markdown File',
-      buttonLabel: 'Open',
-    });
-    return {
-      canceled: result.canceled,
-      filePath: result.filePaths[0] ?? null,
-    };
-  });
 }
 
 export function cleanupPlanWatchers(): void {
-  for (const stop of watchers.values()) stop();
+  for (const watch of watchers.values()) stopWatch(watch);
   watchers.clear();
 }

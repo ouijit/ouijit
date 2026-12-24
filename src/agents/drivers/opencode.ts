@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { readFile } from 'node:fs/promises';
-import { binaryVersion, compareVersions, resolveAgentBinary } from '../binaries';
+import { binaryVersion, compareVersions, probeAgentBinary, resolveAgentBinary, UNSEEN } from '../binaries';
 import { exited, onLines, stderrTail, terminate, type AgentProcess } from '../process';
 import { startAcpSession } from './acp';
 import { OpencodeMcp, heldServers } from './opencodeMcp';
@@ -759,8 +759,9 @@ export function opencodeDriver(client: AgentClient): AgentDriver {
     },
 
     async probe() {
-      const binary = resolveAgentBinary('opencode', client);
+      const binary = probeAgentBinary('opencode', client);
       if (!binary) return { installed: false, problem: 'opencode is not installed. Install it from opencode.ai.' };
+      if (binary === UNSEEN) return { installed: true };
       return { installed: true, version: await binaryVersion(binary) };
     },
 

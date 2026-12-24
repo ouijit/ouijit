@@ -13,7 +13,6 @@ import {
   _resetCacheForTesting,
 } from '../../db';
 import { setWorktreesRoot } from '../../paths';
-import { setTrashItem } from '../../platform';
 import { saveAttachment } from '../../attachments';
 import { purgeTask, restoreTask, taskTrashRisk, trashTask } from '../../taskTrash';
 import { listTrash, purgeTrash } from '../../trash';
@@ -23,7 +22,6 @@ const DAY = 24 * 60 * 60 * 1000;
 
 let tmpDir: string;
 let repoDir: string;
-let trashDir: string;
 
 function git(args: string, cwd = repoDir): string {
   return execSync(`git ${args}`, { cwd, encoding: 'utf8' }).trim();
@@ -73,11 +71,8 @@ beforeEach(async () => {
   _resetCacheForTesting();
   tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'ouijit-trash-'));
   repoDir = path.join(tmpDir, 'project');
-  trashDir = path.join(tmpDir, 'system-trash');
   await fsp.mkdir(repoDir);
-  await fsp.mkdir(trashDir);
   setWorktreesRoot(path.join(tmpDir, 'worktrees'));
-  setTrashItem((p) => fsp.rename(p, path.join(trashDir, `${path.basename(p)}-${Date.now()}`)));
   git('init -q -b main');
   git('config user.email t@t');
   git('config user.name t');
@@ -88,7 +83,6 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  setTrashItem(async (p) => fsp.rm(p, { recursive: true, force: true }));
   await fsp.rm(tmpDir, { recursive: true, force: true });
 });
 
@@ -96,7 +90,7 @@ describe('a trashed task', () => {
   test('keeps its branch, description, chats, uncommitted changes and diff folds, and comes back whole', async () => {
     const worktree = await startedTask(1, 'feature', 3);
     const tip = git('rev-parse feature');
-    const attachment = (await saveAttachment(new Uint8Array([1, 2, 3]), 'png')).path!;
+    const attachment = (await saveAttachment(new Uint8Array([1, 2, 3]), 'shot.png')).path!;
     const description = `${'Plan. '.repeat(60)}![](${attachment})`;
     await setTaskDescription(repoDir, 1, description);
     chatWithMessages('pty-chat-1', 1, ['Start on the parser', 'Now the tests']);
@@ -159,7 +153,7 @@ describe('a trashed task', () => {
     await startedTask(1, 'unmerged', 2);
     await startedTask(2, 'merged', 0);
     await createTask(repoDir, 3, 'Never started');
-    const attachment = (await saveAttachment(new Uint8Array([4, 5, 6]), 'png')).path!;
+    const attachment = (await saveAttachment(new Uint8Array([4, 5, 6]), 'shot.png')).path!;
     await setTaskDescription(repoDir, 3, `![](${attachment})`);
     chatWithMessages('pty-chat-2', 2, ['hello']);
     for (const n of [1, 2, 3]) expect((await trashTask(repoDir, n)).success).toBe(true);
