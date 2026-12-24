@@ -46,8 +46,7 @@ test("a stopped chat's card comes back while its task is open, across a restart,
   expect(await cards()).toEqual(['pty-open-task', 'pty-project', 'pty-running']);
 });
 
-// src/ouid/cards.ts cardChats forgets only the cards of chats that still exist, and deleting a task deletes its chats.
-test.fails("a chat's card goes with its task when the task is deleted for good", async () => {
+test("a chat's card goes with its task when the task is deleted for good", async () => {
   let ouid = await startOuid();
   const project = await addProject(ouid);
   await fakeAcpAgent(ouid);
