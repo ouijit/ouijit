@@ -77,9 +77,9 @@ const SHOW_SHOWPIECE = false;
 
   <main class="ct-grid">
     <!-- Hero -->
-    <section class="ct-tile ct-span-6 ct-hero-copy">
+    <section class="ct-tile ct-span-4 ct-hero-copy">
       <Badge />
-      <h1 class="ct-h1">Ouijit makes you hyperproductive with&nbsp;agents</h1>
+      <h1 class="ct-h1">Ouijit makes you hyperproductive with agents</h1>
       <div class="ct-actions">
         <a class="glass-bevel relative border border-bezel ct-pill ct-pill--ink" href={DMG}>
           <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" set:html={inner(arrowDown)} />Download
@@ -96,12 +96,6 @@ const SHOW_SHOWPIECE = false;
     </section>
 
     <Hero />
-
-    <!-- Overview -->
-    <section class="ct-tile ct-span-12 ct-overview" aria-labelledby="overview">
-      <p class="ct-copy ct-copy--lg"><strong id="overview">See everything you have going.</strong> Ask one chat for a release and watch it hand out the work. Overview shows each agent it set going, what that agent is doing now, and the pull request that came of it. The one waiting on you says so.</p>
-      <Screenshot name="overview" alt="A chat getting a release ready, and beside it the Overview panel mapping the project chats, tasks, automations and pull requests it is following" />
-    </section>
 
     <!-- Plan: the showpiece. Hidden for now; set SHOW_SHOWPIECE to bring it back. -->
     {SHOW_SHOWPIECE && <Showpiece copy="Agents that know their task, environment, and the broader context of your work deliver better results." tail="Ouijit makes that happen." />}

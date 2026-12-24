@@ -10,7 +10,13 @@
   container-type: inline-size;
 }
 
-/* Sized to the tile, so "hyperproductive with agents" holds one line. */
+@media (max-width: 1100px) {
+  .ct-hero-copy {
+    height: auto;
+    padding-top: 140px;
+  }
+}
+
 .ct-hero-copy .ct-h1 {
   font-size: clamp(30px, 7.4cqi, 64px);
   line-height: 1.04;
@@ -1148,20 +1154,6 @@
   }
 }
 
-.ct-overview {
-  display: grid;
-  justify-items: center;
-  gap: 24px;
-  padding-inline: 0;
-  overflow: visible;
-}
-.ct-overview .ct-copy {
-  justify-self: start;
-  padding-inline: var(--ct-pad);
-}
-.ct-overview .shot {
-  width: 100%;
-}
 .ct-automation {
   display: grid;
   align-items: center;

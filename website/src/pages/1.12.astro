@@ -1,6 +1,6 @@
 ---
 import Site from '../layouts/Site.astro';
-import { ChatWindowMock } from '../components/release/ChatWindowMock';
+import { Screenshot } from '../components/site/Screenshot';
 import '../styles/pages/release-1-12.css';
 
 const chat = [
@@ -21,22 +21,6 @@ const withCode = (text: string) =>
   description="What's new in Ouijit 1.12: run every task from one chat, restore deleted tasks, back and forward buttons, reorganized settings."
   noindex
 >
-  <script is:inline>
-    if (new URLSearchParams(location.search).get('in') === 'hero' || window.self !== window.top) {
-      document.documentElement.dataset.framed = '';
-    }
-    // Following a #fragment inside an iframe also scrolls every page around it.
-    document.addEventListener('click', (event) => {
-      const link = event.target.closest('a[href^="#"]');
-      const target = link && document.getElementById(link.getAttribute('href').slice(1));
-      if (!target) return;
-      event.preventDefault();
-      const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY, behavior: smooth ? 'smooth' : 'auto' });
-      history.replaceState(null, '', link.getAttribute('href'));
-    });
-  </script>
-
   <main class="ct-grid">
     <header class="ct-tile ct-span-12 r112-head">
       <h1 class="ct-h1">What's new in 1.12</h1>
@@ -50,7 +34,7 @@ const withCode = (text: string) =>
       </div>
     </section>
     <section class="glass-bevel relative border border-bezel ct-tile ct-recess ct-span-7 ct-wall r112-screen">
-      <ChatWindowMock client:visible />
+      <Screenshot name="home-chat" alt="The main chat splitting work into three tasks and following them, with the plan it wrote open beside it" />
     </section>
 
     <section class="ct-tile ct-span-12 r112-also" id="also">
@@ -61,23 +45,10 @@ const withCode = (text: string) =>
     </section>
 
     <footer class="ct-tile ct-span-12 r112-note">
-      <p class="ct-fine" data-v="page">1.12 isn’t out yet. This page is unlisted until it ships.</p>
+      <p class="ct-fine">1.12 isn’t out yet. This page is unlisted until it ships.</p>
       <div class="ct-actions">
-        <a class="glass-bevel relative border border-bezel ct-pill ct-pill--sm" href="/changelog/" target="_top">Changelog</a>
+        <a class="glass-bevel relative border border-bezel ct-pill ct-pill--sm" href="/changelog/">Changelog</a>
       </div>
     </footer>
   </main>
-
-  <script is:inline>
-    // Inside the homepage's preview frame, a link should leave the frame, not navigate inside it.
-    if (document.documentElement.dataset.framed !== undefined) {
-      addEventListener('DOMContentLoaded', () =>
-        document.querySelectorAll('a[href]:not([href^="#"])').forEach((a) => (a.target = '_top')),
-      );
-      // Chrome keeps animating an off-screen frame. With an implicit root, a frame's observer measures against the top-level viewport.
-      new IntersectionObserver(([e]) => document.documentElement.toggleAttribute('data-offscreen', !e.isIntersecting)).observe(
-        document.documentElement,
-      );
-    }
-  </script>
 </Site>

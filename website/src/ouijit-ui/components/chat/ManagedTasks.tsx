@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Icon } from '../terminal/Icon';
 import { ContextUsage } from './ChatComposer';
-import { GroupMark, SidebarRow, StageIcon, mostUrgent } from './SidebarChats';
+import { GroupMark, SidebarRow, StageIcon, mostUrgent } from './SidebarRow';
 import type { FollowedFixture } from './types';
 
 export function BackgroundDots() {

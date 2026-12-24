@@ -18,7 +18,7 @@ import {
   ShellBody,
   type PanelTabFixture,
 } from '../../demo/MockPanels';
-import { CHAT_TITLE, PLAN, PREVIEW, PROJECT } from '../../demo/heroStories';
+import { PLAN, PREVIEW } from '../../demo/story';
 import { useGrowIn } from './useGrowIn';
 
 /**
@@ -56,12 +56,12 @@ const PAGE_TAB: PanelTabFixture = {
   body: (
     <PreviewBody
       fixture={{
-        url: 'localhost:4321/1.12',
+        url: `localhost:4321${PREVIEW.path}`,
         title: PREVIEW.title,
         page: (
           <iframe
             title={PREVIEW.title}
-            src={PREVIEW.frame}
+            src={PREVIEW.path}
             tabIndex={-1}
             loading="lazy"
             className="absolute top-0 left-0 border-0 origin-top-left"
@@ -313,7 +313,7 @@ function LoopChat({ loop }: { loop: Loop }) {
             kind: 'task',
             key: `loop-${b.task}`,
             name: b.title,
-            project: PROJECT.name,
+            project: 'ouijit',
             status: reached(loop, 6, n) ? 'done' : inReview ? 'in_review' : 'in_progress',
             state: inReview ? (reached(loop, 5, n) ? 'ready' : 'unread') : 'thinking',
             ...(working ? { background: 1 + ((n + loop.sub + cycle) % 3), backgroundTurn: true } : {}),
@@ -373,7 +373,7 @@ const STEERED: ChatFixtureNode[] = [
     kind: 'user',
     id: 'steer',
     text: 'Check the other integration tests for the same afterEach.',
-    from: { name: 'Chat', detail: CHAT_TITLE, chat: true },
+    from: { name: 'Chat', detail: 'Release', chat: true },
   },
   { kind: 'said', id: 'found', text: 'Two more files remove their tmpdir before pruning the worktree. Fixing both.' },
   {
@@ -393,8 +393,8 @@ const STEERED: ChatFixtureNode[] = [
 
 const PHRASES: Phrase[] = [
   {
-    say: 'Pull up the release page.',
-    runs: ['ouijit panel open browser localhost:4321/1.12'],
+    say: 'Pull up the automations docs.',
+    runs: ['ouijit panel open browser localhost:4321/docs/automations/'],
     does: (
       <Piece height={230}>
         <MockTabbedPanel tabs={[PLAN_TAB, PAGE_TAB]} active="page" />

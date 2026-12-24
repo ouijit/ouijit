@@ -1,19 +1,24 @@
 ---
-import HomeDemoScene from '../../demo/HomeDemoScene.tsx';
 import { DeskWash } from '../../demo/DeskWash';
+import { Screenshot } from '../../site/Screenshot';
+
+/* The main image: 'overview', or 'overview-sidebar' for the same window with its sidebar.
+   On the dev server, /?hero-image=<name> shows either one. */
+const IMAGE = 'overview';
 ---
 <section
-  class="glass-bevel relative border border-bezel ct-tile ct-recess ct-span-6 ct-hv desk-wash desk-wash--prism"
+  class="glass-bevel relative border border-bezel ct-tile ct-recess ct-span-8 ct-hv desk-wash desk-wash--prism"
   data-hero
   data-state="e"
   data-edge="e"
-  aria-hidden="true"
+  role="img"
+  aria-label="A chat getting a release ready, and beside it the Overview panel mapping the project chats, tasks, automations and pull requests it is following"
 >
   <DeskWash />
   <div class="ct-hv-sweep ct-hv-sweep--wash"><DeskWash /></div>
   <div class="ct-hv-cam" inert>
     <div class="ct-hv-obj">
-      <div class="ct-hv-window"><HomeDemoScene /></div>
+      <div class="ct-hv-window"><Screenshot name={IMAGE} alt="" fetchPriority="high" /></div>
     </div>
   </div>
   <div class="ct-hv-light"></div>
@@ -51,3 +56,13 @@ import { DeskWash } from '../../demo/DeskWash';
     });
   })();
 </script>
+
+{import.meta.env.DEV && (
+  <script is:inline>
+    const chosen = new URLSearchParams(location.search).get('hero-image');
+    if (chosen === 'overview' || chosen === 'overview-sidebar')
+      document.querySelectorAll('.ct-hv .shot').forEach((img) => {
+        img.src = `/assets/screenshots/${chosen}-${img.classList.contains('shot--dark') ? 'dark' : 'light'}.png`;
+      });
+  </script>
+)}

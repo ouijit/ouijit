@@ -1,17 +1,3 @@
-html[data-framed] [data-v='page'],
-html[data-framed] .ct-bar,
-html[data-framed] .ct-foot {
-  display: none;
-}
-
-html[data-framed][data-offscreen] * {
-  animation-play-state: paused !important;
-}
-
-html[data-framed] .r112-head {
-  padding-top: var(--ct-pad);
-}
-
 .r112-head {
   padding-top: 122px;
   padding-bottom: 8px;
