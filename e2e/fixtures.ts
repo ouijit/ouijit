@@ -142,20 +142,12 @@ type OuijitFixtures = {
   userDataDir: string;
 };
 
-/** A `claude` shim that runs the stub agent, and an empty ZDOTDIR, so terminals never reach a real agent. */
-function stubAgentEnv(): { PATH: string; ZDOTDIR: string } {
-  const dir = fs.mkdtempSync(path.join(process.env.OUIJIT_E2E_RUN_DIR ?? os.tmpdir(), 'ouijit-e2e-agents-'));
-  const bin = path.join(dir, 'bin');
-  const zdotdir = path.join(dir, 'zdotdir');
-  fs.mkdirSync(bin);
-  fs.mkdirSync(zdotdir);
-  const stub = path.resolve(__dirname, 'fixtures', 'stub-agent.js');
-  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec '${process.execPath}' '${stub}' "$@"\n`, { mode: 0o755 });
-  // The user's .zshrc may put a real `claude` back ahead of the stub.
-  return { PATH: `${bin}:${process.env.PATH}`, ZDOTDIR: zdotdir };
-}
-
-let agentEnv: { PATH: string; ZDOTDIR: string } | undefined;
+/**
+ * Agents that are only stand-ins, ahead of any real ones: `claude` runs the
+ * stub agent, and the rest fail at once, as asking the real ones for their
+ * models costs seconds.
+ */
+const agentPath = `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}${process.env.PATH}`;
 
 /**
  * A home of the app's own under its user data. Launching writes `~/.config/Ouijit`,
@@ -171,6 +163,8 @@ function homeEnv(userDataDir: string): Record<string, string> {
     XDG_DATA_HOME: path.join(home, '.local', 'share'),
     XDG_STATE_HOME: path.join(home, '.local', 'state'),
     XDG_CACHE_HOME: path.join(home, '.cache'),
+    // The user's .zshrc may put a real `claude` back ahead of the stub.
+    ZDOTDIR: path.join(home, '.zdotdir'),
   };
   for (const dir of Object.values(env)) fs.mkdirSync(dir, { recursive: true });
   // A prompt that wraps, as bash's does with a temp folder in it, is redrawn over the line above on a resize.
@@ -202,7 +196,6 @@ export async function launchApp(
   env: Record<string, string> = {},
   args: string[] = [],
 ): Promise<ElectronApplication> {
-  agentEnv ??= stubAgentEnv();
   if (process.env.OUIJIT_E2E_XVFB === '1') display ??= ownDisplay();
   // A relaunch into the same userData would otherwise find the last run's token.
   fs.rmSync(apiCredentialsPath(userDataDir), { force: true });
@@ -216,7 +209,7 @@ export async function launchApp(
     ],
     env: {
       ...process.env,
-      ...agentEnv,
+      PATH: agentPath,
       ...homeEnv(userDataDir),
       OUIJIT_TEST_USER_DATA: userDataDir,
       OUIJIT_E2E: '1',
