@@ -33,7 +33,7 @@ import { parseOsc133ExitCodes } from './osc133';
 import { keptPanels, type TerminalPanel, type RunnerPanel, type BrowserPanel } from './panelTypes';
 import { terminalInstances } from './terminalRegistry';
 import { onResync } from '../../services/serverResync';
-import type { AskRunChild, RegisteredTerminal, RunnerPanelScript } from './terminalTypes';
+import type { AskRunChild, PtyExit, RegisteredTerminal, RunnerPanelScript } from './terminalTypes';
 import { machineHostOf, reachable, useMachineStore } from '../../stores/machineStore';
 import { machineNameOf } from '../machines/machineState';
 
@@ -672,6 +672,7 @@ export class OuijitTerminal implements RegisteredTerminal {
       onData?: (data: string) => void;
       onExit?: (exitCode: number, killed: boolean) => void;
       skipSideEffects?: boolean;
+      endedWith?: PtyExit;
     },
   ): void {
     if (this.disposed) return;
@@ -694,7 +695,7 @@ export class OuijitTerminal implements RegisteredTerminal {
     this.bound = true;
 
     this.wireDataHandler(opts?.skipSideEffects, opts?.onData);
-    this.wireExitHandler(opts?.onExit);
+    this.wireExitHandler(opts?.onExit, opts?.endedWith);
     this.wireInputForwarding();
     this.wireResizeObserver();
   }
@@ -1129,8 +1130,8 @@ export class OuijitTerminal implements RegisteredTerminal {
     });
   }
 
-  private wireExitHandler(onExit?: (exitCode: number, killed: boolean) => void): void {
-    this.cleanupExit = window.api.pty.onExit(this.ptyId, (exitCode, killed) => {
+  private wireExitHandler(onExit?: (exitCode: number, killed: boolean) => void, endedWith?: PtyExit): void {
+    const exited = (exitCode: number, killed: boolean) => {
       if (killed) {
         this.pushDisplayState({ exited: true });
         onExit?.(exitCode, true);
@@ -1141,7 +1142,9 @@ export class OuijitTerminal implements RegisteredTerminal {
       this.xterm.writeln(`\x1b[${exitColor}m● Process exited with code ${exitCode}\x1b[0m`);
       this.applyExitState(exitCode, { isPtyExit: true });
       onExit?.(exitCode, false);
-    });
+    };
+    this.cleanupExit = window.api.pty.onExit(this.ptyId, exited);
+    if (endedWith) exited(endedWith.exitCode, endedWith.killed);
   }
 
   private applyExitState(exitCode: number, opts: { isPtyExit: boolean }): void {
