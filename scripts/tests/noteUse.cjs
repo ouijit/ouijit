@@ -47,6 +47,8 @@ exports.noteUse = function noteUse(root, noted) {
     const mentioned = value.split(root).slice(1);
     if (mentioned.some((rest) => !rest.startsWith('/node_modules/'))) noted.command(value);
   };
+  // A shell sets `_`, and npm a few more, to where the run was started from.
+  const inherited = { ...process.env };
   const command = (args) => {
     const options = args.find((arg) => arg && typeof arg === 'object' && !Array.isArray(arg));
     seen(args[0]);
@@ -58,7 +60,7 @@ exports.noteUse = function noteUse(root, noted) {
     const cwd = options?.cwd ? String(options.cwd) : process.cwd();
     if (inRepo(path.resolve(cwd))) noted.command(`${path.basename(String(args[0]))} in ${cwd}`);
     for (const [name, value] of Object.entries(options?.env ?? {})) {
-      if (!/^(PATH|PWD|OLDPWD|INIT_CWD|npm_.*)$/.test(name)) seen(value);
+      if (value !== inherited[name] && !/^(PATH|PWD|OLDPWD)$/.test(name)) seen(value);
     }
   };
   const processes = require('node:child_process');
