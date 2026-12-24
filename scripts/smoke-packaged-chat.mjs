@@ -10,6 +10,9 @@
  * Needs Claude Code installed and signed in: Chat runs a real turn, in its
  * sandbox. Uses a scratch user-data folder, never your own.
  *
+ * On macOS its icon shows in the Dock for a moment: hiding it from the start
+ * takes a changed Info.plist, which the build's signature covers.
+ *
  * The packaged app has the Node inspector fuse off, so Playwright's Electron
  * launcher cannot attach; the window is driven over Chromium's debugging port.
  */
@@ -33,7 +36,7 @@ function packagedBinary() {
 
 async function launch(binary, userData) {
   const app = spawn(binary, [`--remote-debugging-port=${PORT}`], {
-    env: { ...process.env, OUIJIT_TEST_USER_DATA: userData },
+    env: { ...process.env, OUIJIT_TEST_USER_DATA: userData, OUIJIT_TEST_HIDDEN: '1' },
     stdio: 'ignore',
   });
   let browser;

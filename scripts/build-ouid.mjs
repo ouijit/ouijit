@@ -8,11 +8,13 @@ import { build } from 'esbuild';
 import { copyFileSync } from 'node:fs';
 import path from 'node:path';
 
+/** Says where it was built, and from which files. */
 export async function buildOuid(outfile = 'dist-ouid/ouid.cjs') {
-  await build({
+  const { metafile } = await build({
     entryPoints: ['src/ouid/node.ts'],
     outfile,
     bundle: true,
+    metafile: true,
     platform: 'node',
     format: 'cjs',
     target: 'node22',
@@ -25,9 +27,9 @@ export async function buildOuid(outfile = 'dist-ouid/ouid.cjs') {
   });
   // Compiled on a machine this build has no holder for.
   copyFileSync(path.resolve(import.meta.dirname, '../src/ouid/holder.c'), path.join(path.dirname(outfile), 'holder.c'));
-  return outfile;
+  return { outfile, inputs: Object.keys(metafile.inputs) };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  console.log(`Built ${await buildOuid()}`);
+  console.log(`Built ${(await buildOuid()).outfile}`);
 }

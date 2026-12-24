@@ -1,0 +1,3 @@
+#!/bin/sh
+mkdir -p "$HOME/.Trash"
+for item in "$@"; do mv "$item" "$(mktemp -d "$HOME/.Trash/XXXXXX")/" || exit 1; done

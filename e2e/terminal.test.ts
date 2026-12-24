@@ -77,6 +77,7 @@ test('a background done hook closes its terminal once its command succeeds, and 
 }) => {
   test.setTimeout(60_000);
   const repoPath = testRepo.repoPath;
+  await appPage.clock.install();
   await enterProject(appPage, repoPath);
 
   const runDoneHook = async (name: string, command: string): Promise<{ taskNumber: number; ptyId: string }> => {
@@ -99,6 +100,7 @@ test('a background done hook closes its terminal once its command succeeds, and 
 
   const passed = await runDoneHook('Tidy on success', 'true');
   await expect.poll(() => status(appPage, passed.ptyId), { timeout: 10_000 }).toBe('success');
+  await appPage.clock.fastForward(4_000);
   await expect
     .poll(async () => (await taskTerminals(cli, repoPath, passed.taskNumber)).includes(passed.ptyId), {
       timeout: 8_000,
@@ -108,7 +110,7 @@ test('a background done hook closes its terminal once its command succeeds, and 
   const failed = await runDoneHook('Stay on failure', 'false');
   await expect.poll(() => status(appPage, failed.ptyId), { timeout: 10_000 }).toBe('error');
   // Past AUTO_CLOSE_GRACE_MS (3s), when a successful one would have closed.
-  await appPage.waitForTimeout(4_000);
+  await appPage.clock.fastForward(4_000);
   expect(await taskTerminals(cli, repoPath, failed.taskNumber)).toContain(failed.ptyId);
 });
 

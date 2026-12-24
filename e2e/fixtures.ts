@@ -1,32 +1,39 @@
-import { test as base, expect, _electron, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import {
+  test as base,
+  expect as baseExpect,
+  _electron,
+  type ElectronApplication,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { execFile, execSync, spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { connectSocket } from '../src/ouid/wire';
 import { getOuidSocketPath, setUserDataPath } from '../src/paths';
+import { MAIN, launchableElectron } from './launchable';
+import { TEMPLATE_REPO } from './templateRepo';
 
 const execFileAsync = promisify(execFile);
 
-/**
- * Creates a temporary git repo for testing.
- * Returns the path and a cleanup function.
- */
-export function createTestRepo(
-  name = 'test-project',
-  parent = process.env.OUIJIT_E2E_RUN_DIR ?? os.tmpdir(),
-): { repoPath: string; cleanup: () => void } {
+/** `expect`, polling sooner: Playwright waits 100, 250, 500, then 1000ms between tries. */
+export const expect = new Proxy(baseExpect, {
+  get: (target, name) =>
+    name === 'poll'
+      ? (actual: () => unknown, options?: { timeout?: number; intervals?: number[] }) =>
+          target.poll(actual, { intervals: [10, 10, 20, 20, 40], ...options })
+      : Reflect.get(target, name),
+});
+
+const runDir = process.env.OUIJIT_E2E_RUN_DIR ?? os.tmpdir();
+
+/** A git repo of the test's own, copied from one made once for the run. */
+export function createTestRepo(name = 'test-project', parent = runDir): { repoPath: string; cleanup: () => void } {
   const tmpDir = fs.mkdtempSync(path.join(parent, 'ouijit-e2e-'));
   const repoPath = path.join(tmpDir, name);
-  fs.mkdirSync(repoPath, { recursive: true });
-
-  execSync('git init', { cwd: repoPath, stdio: 'ignore' });
-  execSync('git config user.email "test@test.com"', { cwd: repoPath, stdio: 'ignore' });
-  execSync('git config user.name "Test"', { cwd: repoPath, stdio: 'ignore' });
-  fs.writeFileSync(path.join(repoPath, 'README.md'), '# Test Project\n');
-  execSync('git add . && git commit -m "init"', { cwd: repoPath, stdio: 'ignore' });
-
+  fs.cpSync(path.join(runDir, TEMPLATE_REPO), repoPath, { recursive: true });
   return {
     repoPath,
     cleanup: () => {
@@ -79,7 +86,7 @@ async function apiCredentials(userDataDir: string): Promise<ApiCredentials> {
     if (fs.existsSync(apiCredentialsPath(userDataDir))) {
       return JSON.parse(fs.readFileSync(apiCredentialsPath(userDataDir), 'utf8'));
     }
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 10));
   }
   throw new Error('The app never exposed its API credentials');
 }
@@ -100,33 +107,15 @@ type OuijitFixtures = {
   scratch: string;
 };
 
-/** A `claude` shim that runs the stub agent, and an empty ZDOTDIR, so terminals never reach a real agent. */
-function stubAgentEnv(): { PATH: string; ZDOTDIR: string } {
-  const dir = fs.mkdtempSync(path.join(process.env.OUIJIT_E2E_RUN_DIR ?? os.tmpdir(), 'ouijit-e2e-agents-'));
-  const bin = path.join(dir, 'bin');
-  const zdotdir = path.join(dir, 'zdotdir');
-  fs.mkdirSync(bin);
-  fs.mkdirSync(zdotdir);
-  const stub = path.resolve(__dirname, 'fixtures', 'stub-agent.js');
-  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec '${process.execPath}' '${stub}' "$@"\n`, { mode: 0o755 });
-  // What a test sends to the Trash goes to one of its own, never the user's.
-  const trash = path.join(dir, 'Trash');
-  fs.mkdirSync(trash);
-  fs.writeFileSync(
-    path.join(bin, 'trash'),
-    `#!/bin/sh\nfor p in "$@"; do d=$(mktemp -d '${trash}/XXXXXX') && mv "$p" "$d/" || exit 1; done\n`,
-    { mode: 0o755 },
-  );
-  // The user's .zshrc may put a real `claude` back ahead of the stub.
-  return { PATH: `${bin}:${process.env.PATH}`, ZDOTDIR: zdotdir };
-}
-
 /**
  * ssh, stood in for by a script that runs the command here under a home of its
  * own, every line each way held back for a while, and connecting slowly while
  * `slow` exists.
  */
 export function standinSsh(root: string): string {
+  // The ouid installed there runs unrecorded.
+  const recording = recordingFile();
+  if (recording) fs.writeFileSync(recording, JSON.stringify({ launched: 'ouid.cjs' }));
   const relay = path.join(root, 'relay.cjs');
   fs.writeFileSync(
     relay,
@@ -152,7 +141,7 @@ while [ $# -gt 1 ]; do
   esac
 done
 shift
-[ -e "$FAKE_SSH_SLOW" ] && sleep 3
+[ -e "$FAKE_SSH_SLOW" ] && sleep 1.5
 unset OUIJIT_E2E_CHAT SSH_AUTH_SOCK
 cd "$FAKE_REMOTE_HOME" && HOME="$FAKE_REMOTE_HOME" exec "$FAKE_NODE" '${relay}' /bin/sh -c "$1"
 `,
@@ -170,13 +159,19 @@ export async function endStandin(home: string): Promise<void> {
   for (const signal of ['-TERM', '-KILL']) {
     spawnSync('pkill', [signal, '-f', '--', home]);
     const deadline = Date.now() + 10_000;
-    while (running() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    while (running() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     if (!running()) return;
   }
   throw new Error(`Processes from ${home} would not end`);
 }
 
-let agentEnv: { PATH: string; ZDOTDIR: string } | undefined;
+/**
+ * Agents that are only stand-ins, ahead of any real ones: `claude` runs the
+ * stub agent, and the rest fail at once, as asking the real ones for their
+ * models costs seconds. And a `trash` that keeps what a test sends there out
+ * of the user's.
+ */
+const agentPath = `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}${process.env.PATH}`;
 
 /**
  * A home of the app's own under its user data. Launching writes `~/.config/Ouijit`,
@@ -192,6 +187,8 @@ function homeEnv(userDataDir: string): Record<string, string> {
     XDG_DATA_HOME: path.join(home, '.local', 'share'),
     XDG_STATE_HOME: path.join(home, '.local', 'state'),
     XDG_CACHE_HOME: path.join(home, '.cache'),
+    // The user's .zshrc may put a real `claude` back ahead of the stub.
+    ZDOTDIR: path.join(home, '.zdotdir'),
   };
   for (const dir of Object.values(env)) fs.mkdirSync(dir, { recursive: true });
   // A prompt that wraps, as bash's does with a temp folder in it, is redrawn over the line above on a resize.
@@ -218,29 +215,98 @@ function ownDisplay(): Promise<string> {
   });
 }
 
-export async function launchApp(userDataDir: string, env: Record<string, string> = {}): Promise<ElectronApplication> {
-  agentEnv ??= stubAgentEnv();
+export async function launchApp(
+  userDataDir: string,
+  env: Record<string, string> = {},
+  args: string[] = [],
+): Promise<ElectronApplication> {
   if (process.env.OUIJIT_E2E_XVFB === '1') display ??= ownDisplay();
   // A relaunch into the same userData would otherwise find the last run's token.
   fs.rmSync(apiCredentialsPath(userDataDir), { force: true });
-  return _electron.launch({
-    args: [path.resolve(__dirname, '..', '.vite-e2e', 'build', 'main.cjs'), '--no-sandbox', '--use-mock-keychain'],
+  const recording = recordingFile();
+  const app = await _electron.launch({
+    executablePath: launchableElectron() ?? undefined,
+    args: [
+      ...(process.env.OUIJIT_E2E_HEADFUL === '1' ? [] : ['-r', path.join(__dirname, 'silent.cjs')]),
+      ...(recording ? ['-r', path.join(__dirname, 'affected', 'recorder.cjs')] : []),
+      MAIN,
+      '--no-sandbox',
+      '--use-mock-keychain',
+      ...args,
+    ],
     env: {
       ...process.env,
-      ...agentEnv,
+      PATH: agentPath,
       ...homeEnv(userDataDir),
       OUIJIT_TEST_USER_DATA: userDataDir,
       OUIJIT_E2E: '1',
       OUIJIT_E2E_OWNER: String(process.pid),
-      OUIJIT_OUID_NODE: process.execPath,
+      OUIJIT_OUID_NODE: recording ? path.join(__dirname, 'affected', 'node') : process.execPath,
       OUIJIT_E2E_STUB_AGENTS: '1',
+      // Compressing what goes to a stand-in machine takes seconds: how macOS's tar, then GNU's, is told not to.
+      TAR_WRITER_OPTIONS: 'gzip:compression-level=0',
+      GZIP: '-1',
       ...(display && { DISPLAY: await display }),
+      ...(recording && { OUIJIT_E2E_RECORDING: recording, OUIJIT_E2E_NODE: process.execPath }),
       ...env,
     },
   });
+  eachWindow(app, (page) => void fastAnimations(page).catch(() => {}));
+  if (recording) keepRecording(app);
+  return app;
 }
 
-function isRunning(pid: number): boolean {
+/**
+ * Moves the app's clock past how long it leaves a lost ouid to come back, and
+ * between one start of it and the next, before it starts another.
+ */
+export async function skipOuidWait(app: ElectronApplication): Promise<void> {
+  await app.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 10_000;
+  });
+}
+
+/** The first window can be open already by the time a launch is answered. */
+function eachWindow(app: ElectronApplication, visit: (page: Page) => void): void {
+  app.windows().forEach(visit);
+  app.on('window', visit);
+}
+
+/** Where this launch says what it ran, for `affected/passes.mjs`. */
+function recordingFile(): string | null {
+  const recordings = process.env.OUIJIT_E2E_RECORDINGS;
+  if (!recordings) return null;
+  const dir = path.join(recordings, base.info().testId);
+  fs.mkdirSync(dir, { recursive: true });
+  return path.join(dir, `${fs.readdirSync(dir).length}.jsonl`);
+}
+
+/** What a page ran is lost once it goes, so call this before a test closes a window itself. */
+export async function takeRecording(app: ElectronApplication): Promise<void> {
+  await app.evaluate(() => (globalThis as any).takeRecording?.()).catch(() => {});
+}
+
+function keepRecording(app: ElectronApplication): void {
+  const before = <T extends object, K extends keyof T>(target: T, method: K) => {
+    const original = target[method] as (...args: unknown[]) => Promise<unknown>;
+    target[method] = (async (...args: unknown[]) => {
+      await takeRecording(app);
+      return original.apply(target, args);
+    }) as T[K];
+  };
+  before(app, 'close');
+  eachWindow(app, (page) => before(page, 'reload'));
+}
+
+/** Plays CSS transitions and animations through faster, rather than turning them off. */
+async function fastAnimations(page: Page): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Animation.enable');
+  await cdp.send('Animation.setPlaybackRate', { playbackRate: 20 });
+}
+
+export function isRunning(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -263,7 +329,7 @@ export async function endOuid(userDataDir: string): Promise<void> {
       await connection.invoke('ouid:shutdown', []).catch(() => undefined);
       connection.close();
       const deadline = Date.now() + 10_000;
-      while (isRunning(connection.hello.pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+      while (isRunning(connection.hello.pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
     } catch {
       // none running under this one
     }
@@ -366,5 +432,3 @@ export const test = base.extend<OuijitFixtures>({
     await use(page);
   },
 });
-
-export { expect } from '@playwright/test';
