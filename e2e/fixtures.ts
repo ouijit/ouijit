@@ -1,27 +1,75 @@
-import { test as base, expect, _electron, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import {
+  test as base,
+  expect as baseExpect,
+  _electron,
+  type ElectronApplication,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { execFile, execSync, spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
+import { TEMPLATE_REPO } from './templateRepo';
 
 const execFileAsync = promisify(execFile);
 
+const POLL_MS = [10, 10, 20, 20, 40];
+
 /**
- * Creates a temporary git repo for testing.
- * Returns the path and a cleanup function.
+ * `expect`, asking again sooner: Playwright waits 100, 250, 500, then 1000ms
+ * between tries, which is most of what a wait for the app costs.
  */
+export const expect = new Proxy(baseExpect, {
+  apply: (target, self, [actual, ...rest]: [unknown, ...unknown[]]) => {
+    const matchers = Reflect.apply(target, self, [actual, ...rest]);
+    return isLocator(actual) ? sooner(matchers) : matchers;
+  },
+  get: (target, name) =>
+    name === 'poll'
+      ? (actual: () => unknown, options?: { timeout?: number; intervals?: number[] }) =>
+          target.poll(actual, { intervals: POLL_MS, ...options })
+      : Reflect.get(target, name),
+}) as typeof baseExpect;
+
+const isLocator = (value: unknown): value is Locator =>
+  typeof value === 'object' && value !== null && '_selector' in value;
+
+type Matcher = (...args: unknown[]) => Promise<void>;
+
+function sooner(matchers: object): object {
+  return new Proxy(matchers, {
+    get: (target, name) => {
+      const member = Reflect.get(target, name) as unknown;
+      if (name === 'not') return sooner(member as object);
+      if (typeof member !== 'function') return member;
+      const matcher = member as Matcher;
+      return async (...args: unknown[]) => {
+        const last = args.at(-1);
+        const options = typeof last === 'object' && last !== null && 'timeout' in last ? last : null;
+        const expected = options ? args.slice(0, -1) : args;
+        const deadline = Date.now() + ((options?.timeout as number | undefined) ?? 5_000);
+        while (Date.now() < deadline - 250) {
+          try {
+            return await matcher(...expected, { timeout: 1 });
+          } catch {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+        }
+        return matcher(...expected, { timeout: Math.max(1, deadline - Date.now()) });
+      };
+    },
+  });
+}
+
+const runDir = process.env.OUIJIT_E2E_RUN_DIR ?? os.tmpdir();
+
+/** A git repo of the test's own, copied from one made once for the run. */
 export function createTestRepo(name = 'test-project'): { repoPath: string; cleanup: () => void } {
-  const tmpDir = fs.mkdtempSync(path.join(process.env.OUIJIT_E2E_RUN_DIR ?? os.tmpdir(), 'ouijit-e2e-'));
+  const tmpDir = fs.mkdtempSync(path.join(runDir, 'ouijit-e2e-'));
   const repoPath = path.join(tmpDir, name);
-  fs.mkdirSync(repoPath, { recursive: true });
-
-  execSync('git init', { cwd: repoPath, stdio: 'ignore' });
-  execSync('git config user.email "test@test.com"', { cwd: repoPath, stdio: 'ignore' });
-  execSync('git config user.name "Test"', { cwd: repoPath, stdio: 'ignore' });
-  fs.writeFileSync(path.join(repoPath, 'README.md'), '# Test Project\n');
-  execSync('git add . && git commit -m "init"', { cwd: repoPath, stdio: 'ignore' });
-
+  fs.cpSync(path.join(runDir, TEMPLATE_REPO), repoPath, { recursive: true });
   return {
     repoPath,
     cleanup: () => {
@@ -154,8 +202,13 @@ export async function launchApp(userDataDir: string, env: Record<string, string>
   if (process.env.OUIJIT_E2E_XVFB === '1') display ??= ownDisplay();
   // A relaunch into the same userData would otherwise find the last run's token.
   fs.rmSync(apiCredentialsPath(userDataDir), { force: true });
-  return _electron.launch({
-    args: [path.resolve(__dirname, '..', '.vite-e2e', 'build', 'main.cjs'), '--no-sandbox', '--use-mock-keychain'],
+  const app = await _electron.launch({
+    args: [
+      path.resolve(__dirname, '..', '.vite-e2e', 'build', 'main.cjs'),
+      '--no-sandbox',
+      '--use-mock-keychain',
+      '--disable-frame-rate-limit',
+    ],
     env: {
       ...process.env,
       ...agentEnv,
@@ -167,6 +220,15 @@ export async function launchApp(userDataDir: string, env: Record<string, string>
       ...env,
     },
   });
+  app.on('window', (page) => void fastAnimations(page).catch(() => {}));
+  return app;
+}
+
+/** Plays CSS transitions and animations through faster, rather than turning them off. */
+async function fastAnimations(page: Page): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Animation.enable');
+  await cdp.send('Animation.setPlaybackRate', { playbackRate: 20 });
 }
 
 export const test = base.extend<OuijitFixtures>({
@@ -237,5 +299,3 @@ export const test = base.extend<OuijitFixtures>({
     await use(page);
   },
 });
-
-export { expect } from '@playwright/test';

@@ -259,9 +259,9 @@ const MAX_PACED_GAP_MS = 1500;
  */
 export function replayingSpawn(
   cassettes: Cassette[],
-  options: { paced?: boolean | { maxGapMs: number }; folders?: CassetteFolders } = {},
+  options: { paced?: boolean | { maxGapMs?: number; speed?: number }; folders?: CassetteFolders } = {},
 ): typeof spawnAgentProcess & { pending(): string[] } {
-  const maxGapMs = typeof options.paced === 'object' ? options.paced.maxGapMs : MAX_PACED_GAP_MS;
+  const { maxGapMs = MAX_PACED_GAP_MS, speed = 1 } = typeof options.paced === 'object' ? options.paced : {};
   const live: { unconsumed: string[] }[] = [];
   let spawned = 0;
   const spawn: typeof spawnAgentProcess = (_file, _args, cwd) => {
@@ -348,7 +348,7 @@ export function replayingSpawn(
         }
         if (next.answers !== null && !answered.has(next.answers)) return blocked();
         if (options.paced && next.t !== undefined) {
-          const due = anchor.real + Math.min(Math.max(0, next.t - anchor.t), maxGapMs);
+          const due = anchor.real + Math.min(Math.max(0, next.t - anchor.t), maxGapMs) / speed;
           if (due > Date.now()) {
             waiting ??= setTimeout(() => {
               waiting = null;

@@ -7,7 +7,7 @@ import { loadCassettes, recordingSpawn, replayingSpawn } from './cassette';
 
 /**
  * For e2e runs: every agent a chat starts replays the recording at `spec` (a
- * folder and a name), at the pace it was recorded; or, with `record`, runs the
+ * folder and a name), at the pace it was recorded times OUIJIT_E2E_SPEED; or, with `record`, runs the
  * real Claude Code and writes that recording. Never set outside e2e.
  */
 export async function useRecordedAgents(spec: string, record: boolean): Promise<void> {
@@ -30,5 +30,5 @@ export async function useRecordedAgents(spec: string, record: boolean): Promise<
   });
   process.env.PATH = `${bin}${path.delimiter}${process.env.PATH ?? ''}`;
   process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-claude-'));
-  chatHost._setOptionsForTesting({ spawnProcess: replayingSpawn(cassettes, { paced: true }) });
+  chatHost._setOptionsForTesting({ spawnProcess: replayingSpawn(cassettes, { paced: { speed: Number(process.env.OUIJIT_E2E_SPEED ?? 1) } }) });
 }

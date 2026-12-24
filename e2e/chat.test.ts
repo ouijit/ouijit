@@ -8,17 +8,19 @@
  * A replayed agent's own commands don't run, so where the app has to see Chat
  * do something, the test calls the API as Chat.
  */
-import { test as base, expect, type ElectronApplication, type Page } from '@playwright/test';
+import { test as base, type ElectronApplication, type Page } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
-import { createTestRepo, launchApp } from './fixtures';
+import { createTestRepo, expect, launchApp } from './fixtures';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 
 const execFileAsync = promisify(execFile);
 const recording = process.env.RECORD_E2E_CHAT === '1';
 const TIMEOUT = recording ? 300_000 : 60_000;
+/** How many times faster than life the recording and the window's clock run. */
+const SPEED = Number(process.env.SP ?? 20);
 
 type Fixtures = {
   electronApp: ElectronApplication;
@@ -37,7 +39,7 @@ const test = base.extend<Fixtures>({
     const name = `chat-${info.title.split(':')[0].trim().replace(/\W+/g, '-').toLowerCase()}`;
     const app = await launchApp(userData, {
       OUIJIT_E2E_CHAT: path.join(__dirname, 'cassettes', name),
-      ...(recording && { OUIJIT_E2E_CHAT_RECORD: '1' }),
+      ...(recording ? { OUIJIT_E2E_CHAT_RECORD: '1' } : { OUIJIT_E2E_SPEED: String(SPEED) }),
     });
     await use(app);
     await app.close().catch(() => {});
@@ -49,6 +51,7 @@ const test = base.extend<Fixtures>({
     // The window itself, not an emulated viewport inside it, so layout and resize behave as they do for a person.
     await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1000, 640));
     await page.waitForFunction(() => window.innerWidth === 1000 && window.innerHeight === 640);
+    if (!recording) await speedUp(page, SPEED);
     await use(page);
   },
 });
@@ -90,6 +93,25 @@ async function turnChatOn(page: Page, repo: string): Promise<string> {
   return id;
 }
 
+/**
+ * Runs the page's clock `speed` times faster, the time each frame is given and
+ * its timers included. Frames stay real ones, laid out and observed in turn.
+ */
+function speedUp(page: Page, speed: number): Promise<void> {
+  return page.evaluate((speed) => {
+    const now = performance.now.bind(performance);
+    const start = now();
+    const scaled = (at: number) => start + (at - start) * speed;
+    performance.now = () => scaled(now());
+    const { requestAnimationFrame: frame, setTimeout: timeout, setInterval: interval } = window;
+    window.requestAnimationFrame = (callback) => frame.call(window, (at) => callback(scaled(at)));
+    window.setTimeout = ((handler: TimerHandler, ms = 0, ...args: unknown[]) =>
+      timeout(handler, ms / speed, ...args)) as typeof setTimeout;
+    window.setInterval = ((handler: TimerHandler, ms = 0, ...args: unknown[]) =>
+      interval(handler, ms / speed, ...args)) as typeof setInterval;
+  }, speed);
+}
+
 async function send(page: Page, text: string): Promise<void> {
   const composer = page.getByPlaceholder('Send a message');
   await composer.fill(text);
@@ -124,7 +146,7 @@ function sampleFrames(page: Page, id: string) {
           }
         });
         observer.observe(turns.parentElement!);
-        let settled = 0;
+        let settledAt: number | null = null;
         const tick = async () => {
           frames.push({
             said: [...document.querySelectorAll('.chat-turns .chat-said-in')].map((e) => e.textContent?.length ?? 0),
@@ -136,8 +158,9 @@ function sampleFrames(page: Page, id: string) {
             .filter((n) => n.kind === 'assistant_message')
             .reduce((sum, n) => sum + ('text' in n ? n.text.length : 0), 0);
           const shown = frames.at(-1)!.said.reduce((a, b) => a + b, 0);
-          settled = snapshot?.info.status === 'idle' && full && shown >= full * 0.98 ? settled + 1 : 0;
-          if (settled > 20) {
+          const settled = snapshot?.info.status === 'idle' && full && shown >= full * 0.98;
+          settledAt = settled ? (settledAt ?? performance.now()) : null;
+          if (settledAt !== null && performance.now() - settledAt > 350) {
             observer.disconnect();
             resolve({ frames, gaps });
           } else requestAnimationFrame(() => void tick());
@@ -177,11 +200,12 @@ test('turn: one line while Chat works, then what it says in order, its work fold
   await expect(appPage.getByRole('listbox', { name: 'Commands' })).toBeVisible();
   expect(await composerHeight()).toBe(resting);
   await appPage.getByLabel('Message').fill('');
+  const sampled = sampleFrames(appPage, id);
   await send(
     appPage,
     'Write two paragraphs about sandboxes for coding agents as a message. Then run `ouijit project list`. Then, under a "## Review" heading, write three paragraphs about reviewing an agent\'s work.',
   );
-  const { frames, gaps } = await sampleFrames(appPage, id);
+  const { frames, gaps } = await sampled;
 
   // Something is on screen from the start: the line saying what it is on, before a word of the reply.
   const firstSaid = frames.findIndex((f) => f.said.length > 0);
@@ -256,8 +280,9 @@ test('switching: going to another conversation and back shows the first one whol
 }) => {
   test.setTimeout(TIMEOUT);
   const first = await turnChatOn(appPage, testRepo.repoPath);
+  const sampled = sampleFrames(appPage, first);
   await send(appPage, 'Reply with three sentences about git worktrees.');
-  const { frames } = await sampleFrames(appPage, first);
+  const { frames } = await sampled;
   const shown = frames.at(-1)!.said.reduce((a, b) => a + b, 0);
   expect(shown).toBeGreaterThan(100);
 

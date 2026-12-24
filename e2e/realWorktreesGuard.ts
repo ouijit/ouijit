@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { makeTemplateRepo } from './templateRepo';
 
 const realRoot = path.join(os.homedir(), 'Ouijit', 'worktrees');
 
@@ -31,6 +32,7 @@ function gitdirOf(worktree: string): string | null {
 export default function globalSetup(): () => void {
   const runDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-run-')));
   process.env.OUIJIT_E2E_RUN_DIR = runDir;
+  makeTemplateRepo(runDir);
   const before = worktreeDirs();
   return () => {
     const leaked = [...worktreeDirs()].filter(
