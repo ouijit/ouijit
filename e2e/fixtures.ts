@@ -438,7 +438,7 @@ export const test = base.extend<OuijitFixtures>({
   scratch: async ({}, use) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ouijit-e2e-'));
     await use(dir);
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   },
 
   testRepo: async ({ scratch }, use) => {

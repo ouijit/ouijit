@@ -142,6 +142,6 @@ test('launch: the app is shown as soon as ouid answers, its terminals, chats and
     // The machine's ouid and its terminals' holders outlive the app's, as they would on a real machine.
     await machine.end();
     for (const repo of repos) repo.cleanup();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });

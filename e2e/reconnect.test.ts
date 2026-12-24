@@ -231,6 +231,6 @@ test('reconnect: after ouid is killed, replaced for an update, or dropped mid-la
     const log = path.join(userData, 'ouid', 'ouid.log');
     if (fs.existsSync(log)) await test.info().attach('ouid.log', { path: log });
     repo.cleanup();
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });

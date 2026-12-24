@@ -51,9 +51,16 @@ test('clicking an ouijit:// link printed in a terminal opens what it names', asy
 
   let cell: { x: number; y: number } | null = null;
   await expect.poll(async () => (cell = await cellOf(appPage, link)), { timeout: 10_000 }).not.toBeNull();
-  await appPage.mouse.move(cell!.x, cell!.y);
-  await expect(appPage.locator('.project-card--active .xterm-cursor-pointer')).toHaveCount(1, { timeout: 5_000 });
-  await appPage.mouse.click(cell!.x, cell!.y);
+  // Only entering another cell makes xterm look for a link again.
+  let x = cell!.x;
+  await expect
+    .poll(async () => {
+      x = x === cell!.x ? x + 20 : cell!.x;
+      await appPage.mouse.move(x, cell!.y);
+      return appPage.locator('.project-card--active .xterm-cursor-pointer').count();
+    })
+    .toBe(1);
+  await appPage.mouse.click(x, cell!.y);
 
   await expect
     .poll(() => selection(appPage), { timeout: 5_000 })
